@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import struct
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, BinaryIO
 
 import msgpack
@@ -27,17 +28,40 @@ def native_terrain_key(source: ElevationImportSource) -> str:
     return hashlib.sha256(f"v1:{source.model_dump_json()}".encode()).hexdigest()
 
 
+@dataclass(frozen=True)
+class TerrainInputs:
+    """The files a TD packet is computed from, resolved for one planet."""
+
+    map_dir: Path
+    mesh_path: Path
+    native_key: str | None
+    retained: tuple[ElevationImportSource, Path] | None
+
+
+def terrain_inputs(manager: MapManager, planet: str) -> TerrainInputs | None:
+    """Resolve the mesh and monthly climate of a planet, None without either.
+
+    Split from :func:`terrain_packet` so a caller that caches packets can
+    fingerprint the inputs without computing the packet.
+    """
+    map_dir = manager._maps_dir(planet)
+    mesh_path = find_mesh_file(map_dir) if map_dir is not None else None
+    if map_dir is None or mesh_path is None or not (map_dir / "climate_monthly.msgpack").is_file():
+        return None
+    retained = world_elevation_source(manager.world_dir, manager.branch, planet)
+    native_key = native_terrain_key(retained[0]) if retained else None
+    return TerrainInputs(map_dir, mesh_path, native_key, retained)
+
+
 def terrain_source(
     manager: MapManager, planet: str
 ) -> tuple[bytes, tuple[ElevationImportSource, Path] | None]:
     """Keep mesh and monthly climate together, using the same directory as the CLI."""
-    map_dir = manager._maps_dir(planet)
-    mesh_path = find_mesh_file(map_dir) if map_dir is not None else None
-    if map_dir is None or mesh_path is None or not (map_dir / "climate_monthly.msgpack").is_file():
+    inputs = terrain_inputs(manager, planet)
+    if inputs is None:
         return msgpack.packb(None), None
-    retained = world_elevation_source(manager.world_dir, manager.branch, planet)
-    native_key = native_terrain_key(retained[0]) if retained else None
-    return terrain_packet(map_dir, mesh_path, native_key), retained
+    packet = terrain_packet(inputs.map_dir, inputs.mesh_path, inputs.native_key)
+    return packet, inputs.retained
 
 
 def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None) -> bytes:
