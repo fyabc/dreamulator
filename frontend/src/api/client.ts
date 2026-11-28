@@ -1023,9 +1023,7 @@ export const api = {
     isStaticMode() ? staticApi.getBuildJob() : liveOnlyApi.getBuildJob(...args),
 
   getBuildPlan: (...args: Parameters<typeof liveOnlyApi.getBuildPlan>) =>
-    isStaticMode()
-      ? Promise.reject(new Error('not available in static mode'))
-      : liveOnlyApi.getBuildPlan(...args),
+    isStaticMode() ? staticApi.getBuildPlan(...args) : liveOnlyApi.getBuildPlan(...args),
 
   // Map write operations
   saveElevation: (...args: Parameters<typeof liveOnlyApi.saveElevation>) =>

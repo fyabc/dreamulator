@@ -60,6 +60,7 @@
     "done": "Build finished; the map has been refreshed",
     "failed": "Build failed",
     "note": "Builds write formal results; the map refreshes when it finishes.",
+    "staticNote": "This static site is a read-only snapshot; run dreamulator locally to build.",
     "noInput": "No input"
   },
   "parameterLab": {

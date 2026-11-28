@@ -31,6 +31,7 @@ from dreamulator.build_jobs import (
 )
 from dreamulator.engine.ephemeris import sky_ephemeris
 from dreamulator.models.catalog import load_entities
+from dreamulator.world_layer_status import BuildPlan, compute_build_plan
 from dreamulator.world_manager import STARTER_TEMPLATES, WorldManager
 from dreamulator.world_parameters import (
     WorldGridUpdate,
@@ -860,26 +861,6 @@ class BuildRequest(BaseModel):
     force: bool = Field(default=False, description="Re-run even if outputs exist")
 
 
-class LayerBuildState(BaseModel):
-    """One engine layer's freshness for the build plan."""
-
-    name: str
-    derived_fresh: str
-    input_source: str | None = None
-    last_build_time: str | None = None
-
-
-class BuildPlan(BaseModel):
-    """Which engine layers are out of date, and where a build should start."""
-
-    branch: str | None
-    fork_layer: str | None
-    read_only: bool
-    layers: list[LayerBuildState]
-    start_layer: str | None
-    recompute: list[str]
-
-
 class LabParameter(BaseModel):
     """One registry parameter value for the selected planet."""
 
@@ -933,52 +914,8 @@ def get_build_plan(world_name: str, branch: str | None = None) -> BuildPlan:
     layer that is not fresh and lists that layer plus everything downstream; a
     reference root is marked read-only.
     """
-    from dreamulator.engine import get_all_engines
-    from dreamulator.models.layers import get_layer_index
-    from dreamulator.world_layer_status import compute_layer_status
-
-    config, resolver, fork = _resolve_build_target(world_name, branch)
-    read_only = branch is None and (config.reference_anchor or world_name == "earth")
-    engine_layers = sorted({engine.layer for engine in get_all_engines()}, key=get_layer_index)
-    if fork is not None:
-        fork_index = get_layer_index(fork)
-        engine_layers = [layer for layer in engine_layers if get_layer_index(layer) >= fork_index]
-    states: list[LayerBuildState] = []
-    for layer in engine_layers:
-        # Compute per engine layer, not from world.yaml's ``layers`` dict: the
-        # dict only lists layers the template configured, while an engine can
-        # build a layer with defaults and produce derived data for it.
-        try:
-            status = compute_layer_status(
-                resolver.world_dir, layer, branch=branch, seed=config.seed.seed
-            )
-        except ValueError:
-            status = {}
-        states.append(
-            LayerBuildState(
-                name=layer.value,
-                derived_fresh=str(status.get("derived_fresh") or "absent"),
-                input_source=status.get("input_source"),
-                last_build_time=status.get("last_build_time"),
-            )
-        )
-    start_layer = (
-        None
-        if read_only
-        else next((state.name for state in states if state.derived_fresh != "fresh"), None)
-    )
-    recompute: list[str] = []
-    if start_layer is not None:
-        start_index = next(index for index, state in enumerate(states) if state.name == start_layer)
-        recompute = [state.name for state in states[start_index:]]
-    return BuildPlan(
-        branch=branch,
-        fork_layer=fork.value if fork is not None else None,
-        read_only=read_only,
-        layers=states,
-        start_layer=start_layer,
-        recompute=recompute,
-    )
+    _, resolver, _ = _resolve_build_target(world_name, branch)
+    return compute_build_plan(resolver.world_dir, branch)
 
 
 def _parameter_lab_read_only(world_name: str, branch: str | None) -> bool:

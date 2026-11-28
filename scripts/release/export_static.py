@@ -6,6 +6,8 @@ to frontend/public/data/ for static site hosting.
 Build jobs are process-local execution state and are not exported. The static
 client rejects startBuildJob and getBuildJob instead of requesting stale job files.
 Engine step timings and counters are part of the same non-exported snapshots.
+Each world and branch ships a build-plan snapshot so the static site can show
+the same layer strip as the local app, read-only and without build actions.
 Local region packs, numeric elevations, and recorded TD conditions are not exported.
 The browser extracts static regional heightmaps from the published global PNGs.
 Published worlds also ship their scientific TD inputs, independently of local results.
@@ -25,6 +27,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import shutil
 import sys
@@ -69,6 +72,7 @@ from dreamulator.map.models import map_metadata_result, sanitize_nonfinite  # no
 from dreamulator.map.pipeline_types import TerrainPipelineConfig  # noqa: E402
 from dreamulator.models.planet import Planet  # noqa: E402
 from dreamulator.resolver import LayerResolver  # noqa: E402
+from dreamulator.world_layer_status import compute_build_plan  # noqa: E402
 from dreamulator.world_manager import STARTER_TEMPLATES, _templates_dir  # noqa: E402
 from dreamulator.world_parameters import (  # noqa: E402
     MAX_BUILD_CELLS,
@@ -199,6 +203,11 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     except (FileNotFoundError, ValueError, yaml.YAMLError):
         settings = WorldParameters(reuses_mesh=False, read_only="published")
     result["world-parameters"] = settings.model_dump()
+
+    # Build plan snapshot: the static site renders the same read-only layer
+    # strip as the local app from this file; build actions stay local-only.
+    with contextlib.suppress(FileNotFoundError, ValueError, yaml.YAMLError):
+        result["build-plan"] = compute_build_plan(world_dir, branch).model_dump()
 
     # Render context for markdown documents (entity-addressed fact context:
     # system_catalog.yaml + per-layer summaries); loaded once per world/branch

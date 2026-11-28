@@ -72,7 +72,28 @@ describe('build job client', () => {
     await expect(api.getBuildGrid('sample')).rejects.toThrow('not available in static mode')
     await expect(api.startBuildJob('sample')).rejects.toThrow('not available in static mode')
     await expect(api.getBuildJob('sample', 'job')).rejects.toThrow('not available in static mode')
-    await expect(api.getBuildPlan('sample')).rejects.toThrow('not available in static mode')
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('reads the exported build plan in static mode', async () => {
+    vi.stubEnv('VITE_STATIC_MODE', 'true')
+    const plan = { branch: 'climate-dev', fork_layer: null, read_only: false,
+      layers: [{ name: 'climate', derived_fresh: 'fresh', input_source: null, last_build_time: null }],
+      start_layer: null, recompute: [] }
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => plan })
+    vi.stubGlobal('fetch', fetch)
+    await expect(api.getBuildPlan('sample', 'climate-dev')).resolves.toEqual(plan)
+    expect(String(fetch.mock.calls[0][0]))
+      .toBe('/data/worlds/sample/branches/climate-dev/build-plan.json')
+  })
+
+  it('returns null for the static build plan when the export lacks it', async () => {
+    vi.stubEnv('VITE_STATIC_MODE', 'true')
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 })
+    vi.stubGlobal('fetch', fetch)
+    await expect(api.getBuildPlan('sample')).resolves.toBeNull()
+    const urls = fetch.mock.calls.map(([url]) => String(url))
+    // The branch probe 404s and falls back to the root before giving up.
+    expect(urls).toEqual(['/data/worlds/sample/build-plan.json'])
   })
 })

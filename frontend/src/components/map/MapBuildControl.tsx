@@ -37,8 +37,9 @@ function readStoredJob(world: string, branch: string | null): string | null {
  *
  * Shows which engine layers are out of date, starts a background build from
  * the earliest one, and refreshes the map when it finishes. Builds are a
- * desktop, API-mode action; the control renders nothing in static mode and on
- * read-only reference roots.
+ * desktop, API-mode action; in static mode the strip renders read-only from
+ * the exported plan snapshot and the popover explains that instead of
+ * offering a build. Read-only reference roots render nothing in either mode.
  */
 export default function MapBuildControl({ world, branch, onBuilt }: Props) {
   const { t } = useTranslation('map')
@@ -53,7 +54,7 @@ export default function MapBuildControl({ world, branch, onBuilt }: Props) {
   const plan = useQuery({
     queryKey: planKey(world, branch),
     queryFn: () => api.getBuildPlan(world, branch),
-    enabled: !staticMode && !!world,
+    enabled: !!world,
     retry: false,
     staleTime: 10_000,
     refetchOnWindowFocus: true,
@@ -151,7 +152,6 @@ export default function MapBuildControl({ world, branch, onBuilt }: Props) {
     if (startedHere.current) onBuilt?.()
   }, [finished, world, queryClient, onBuilt])
 
-  if (staticMode) return null
   if (plan.isError) {
     return <div className="hidden shrink-0 items-center lg:flex">
       <span className="rounded border border-space-border px-2 py-0.5 text-xs text-slate-500"
@@ -160,7 +160,9 @@ export default function MapBuildControl({ world, branch, onBuilt }: Props) {
       </span>
     </div>
   }
-  const data: BuildPlan | undefined = plan.data
+  // Static mode resolves to null when the export lacks the plan; unify with
+  // the query's undefined so the strip hides rather than errors.
+  const data: BuildPlan | undefined = plan.data ?? undefined
   if (!data || data.read_only) return null
 
   // Show a finished success only while it still matches the current plan; a
@@ -209,15 +211,21 @@ export default function MapBuildControl({ world, branch, onBuilt }: Props) {
         {showJob && job?.state === 'failed' && failure && <p role="alert" className="break-words text-red-300">
           {t('buildPlan.failed')}: {failure}
         </p>}
-        {!active && start.isError && failure && <p role="alert" className="break-words text-red-300">{failure}</p>}
-        <button type="button" onClick={() => start.mutate()}
-          disabled={!data.start_layer || active || start.isPending}
-          className="inline-flex min-h-8 w-full items-center justify-center rounded border border-neon-cyan/40 bg-neon-cyan/10 px-3 text-sm font-medium text-neon-cyan hover:bg-neon-cyan/20 disabled:cursor-not-allowed disabled:opacity-40">
-          {active ? t('buildPlan.building')
-            : data.start_layer ? t('buildPlan.startFrom', { layer: label(data.start_layer) })
-            : t('buildPlan.fresh')}
-        </button>
-        <p className="text-gray-500">{t('buildPlan.note')}</p>
+        {!staticMode && !active && start.isError && failure && <p role="alert" className="break-words text-red-300">{failure}</p>}
+        {staticMode ? (
+          <p className="text-gray-500">{t('buildPlan.staticNote')}</p>
+        ) : (
+          <>
+            <button type="button" onClick={() => start.mutate()}
+              disabled={!data.start_layer || active || start.isPending}
+              className="inline-flex min-h-8 w-full items-center justify-center rounded border border-neon-cyan/40 bg-neon-cyan/10 px-3 text-sm font-medium text-neon-cyan hover:bg-neon-cyan/20 disabled:cursor-not-allowed disabled:opacity-40">
+              {active ? t('buildPlan.building')
+                : data.start_layer ? t('buildPlan.startFrom', { layer: label(data.start_layer) })
+                : t('buildPlan.fresh')}
+            </button>
+            <p className="text-gray-500">{t('buildPlan.note')}</p>
+          </>
+        )}
       </div>}
     </div>
   )

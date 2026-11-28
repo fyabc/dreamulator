@@ -60,6 +60,7 @@
     "done": "构建完成，地图已刷新",
     "failed": "构建失败",
     "note": "构建写入正式结果；完成后地图自动刷新。",
+    "staticNote": "静态站点是只读快照；构建请在本地运行 dreamulator。",
     "noInput": "无输入"
   },
   "parameterLab": {
