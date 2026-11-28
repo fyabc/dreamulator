@@ -38,6 +38,8 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel
+
 from dreamulator.models.layers import Layer
 from dreamulator.resolver import LayerResolver
 
@@ -45,6 +47,26 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+
+class LayerBuildState(BaseModel):
+    """One engine layer's freshness for the build plan."""
+
+    name: str
+    derived_fresh: str
+    input_source: str | None = None
+    last_build_time: str | None = None
+
+
+class BuildPlan(BaseModel):
+    """Which engine layers are out of date, and where a build should start."""
+
+    branch: str | None
+    fork_layer: str | None
+    read_only: bool
+    layers: list[LayerBuildState]
+    start_layer: str | None
+    recompute: list[str]
 
 
 def _tree_newest_mtime(root: Path | None) -> float | None:
@@ -189,3 +211,64 @@ def enrich_layer_summaries(
         info.update(status)
         out[name] = info
     return out
+
+
+def compute_build_plan(world_dir: Path, branch: str | None = None) -> BuildPlan:
+    """Describe the out-of-date engine layers of a world in build order.
+
+    Freshness compares each layer's recorded input projection when available
+    (registered shared parameters are attributed to their consumers; other
+    fields are conservative). Older builds without a record fall back to the
+    mtime heuristic of ``compute_layer_status``. The plan starts from the
+    earliest layer that is not fresh and lists that layer plus everything
+    downstream; a reference root is marked read-only and never starts a build.
+
+    Shared by the build-plan API route and the static exporter so both
+    surfaces describe freshness with the same logic.
+    """
+    from dreamulator.engine import get_all_engines
+    from dreamulator.io.loader import load_world
+    from dreamulator.models.layers import get_layer_index
+
+    config = load_world(world_dir)
+    resolver = LayerResolver(world_dir, branch)
+    fork = resolver.get_fork_layer()
+    read_only = branch is None and (config.reference_anchor or world_dir.name == "earth")
+    engine_layers = sorted({engine.layer for engine in get_all_engines()}, key=get_layer_index)
+    if fork is not None:
+        fork_index = get_layer_index(fork)
+        engine_layers = [layer for layer in engine_layers if get_layer_index(layer) >= fork_index]
+    states: list[LayerBuildState] = []
+    for layer in engine_layers:
+        # Compute per engine layer, not from world.yaml's ``layers`` dict: the
+        # dict only lists layers the template configured, while an engine can
+        # build a layer with defaults and produce derived data for it.
+        try:
+            status = compute_layer_status(world_dir, layer, branch=branch, seed=config.seed.seed)
+        except ValueError:
+            status = {}
+        states.append(
+            LayerBuildState(
+                name=layer.value,
+                derived_fresh=str(status.get("derived_fresh") or "absent"),
+                input_source=status.get("input_source"),
+                last_build_time=status.get("last_build_time"),
+            )
+        )
+    start_layer = (
+        None
+        if read_only
+        else next((state.name for state in states if state.derived_fresh != "fresh"), None)
+    )
+    recompute: list[str] = []
+    if start_layer is not None:
+        start_index = next(index for index, state in enumerate(states) if state.name == start_layer)
+        recompute = [state.name for state in states[start_index:]]
+    return BuildPlan(
+        branch=branch,
+        fork_layer=fork.value if fork is not None else None,
+        read_only=read_only,
+        layers=states,
+        start_layer=start_layer,
+        recompute=recompute,
+    )

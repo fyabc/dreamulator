@@ -234,6 +234,40 @@ def test_export_layer_data_branch_without_derived_degrades(
     assert "{{ entities.planet_test.solar_day_days | round2 }}" in sample["content"]
 
 
+def test_export_layer_data_ships_a_build_plan_snapshot(
+    export_static: Any, tmp_path: Path
+) -> None:
+    """The static site renders the same layer strip as the local app from the
+    exported plan: engine layers with freshness, and the branch fork scoping
+    of the live build-plan endpoint."""
+    world = tmp_path / "test-world"
+    _build_world(world)
+    # A plan needs a loadable world.yaml (metadata + seed); the bare fixture
+    # config is treated as unparseable and exports no plan, like other data.
+    _write(
+        world / "world.yaml",
+        "name: test-world\nmetadata:\n  name: test-world\n  created: '2026-11-28'\n"
+        "  modified: '2026-11-28'\nseed:\n  seed: 42\n",
+    )
+
+    plan = export_static._export_layer_data(world)["build-plan"]
+    assert plan["read_only"] is False
+    names = [layer["name"] for layer in plan["layers"]]
+    assert "astronomy" in names
+    astronomy = next(layer for layer in plan["layers"] if layer["name"] == "astronomy")
+    assert astronomy["derived_fresh"] == "fresh"
+    if plan["start_layer"] is not None:
+        assert plan["recompute"][0] == plan["start_layer"]
+
+    branch = world / "branches" / "climate-dev"
+    _write_yaml(branch / "branch.yaml", {"name": "climate-dev", "fork_layer": "climate"})
+    branched = export_static._export_layer_data(world, "climate-dev")["build-plan"]
+    assert branched["fork_layer"] == "climate"
+    branched_names = [layer["name"] for layer in branched["layers"]]
+    assert branched_names[0] == "climate"
+    assert set(branched_names) < set(names)
+
+
 def test_export_layer_data_keeps_the_resolved_catalog_epoch(
     export_static: Any, tmp_path: Path
 ) -> None:

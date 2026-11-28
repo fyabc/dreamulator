@@ -5,7 +5,7 @@
  * Only supports read operations; write operations throw.
  */
 
-import type { BuildGrid, BuildJob } from './buildJobs'
+import type { BuildGrid, BuildJob, BuildPlan } from './buildJobs'
 import type { SystemCatalog } from './catalogAdapter'
 import type { CivTerritory, GeoBoundaryCollection } from '../components/civmap/types'
 import type { RegionRefinementSource } from '../viewers/packs/types'
@@ -345,6 +345,13 @@ export const staticApi = {
   getBuildGrid: async (): Promise<BuildGrid> => notAvailable('getBuildGrid'),
   startBuildJob: async (): Promise<BuildJob> => notAvailable('startBuildJob'),
   getBuildJob: async (): Promise<BuildJob> => notAvailable('getBuildJob'),
+  // The exported plan snapshot renders the same read-only layer strip as the
+  // local app. Browser projects have no engine layers to describe, and older
+  // exports without the file simply hide the strip.
+  getBuildPlan: async (name: string, branch?: string | null): Promise<BuildPlan | null> => {
+    if (await browserProject(name)) return null
+    return fetchBranchAwareJson<BuildPlan>(name, branch, '/build-plan.json', '/build-plan.json')
+  },
   getClimateTrialInputs: async (world: string, planet: string, branch: string | null) =>
     (await browserEbmSource(world, planet, branch)).forcing,
   startClimateTrial: async (world: string, planet: string, branch: string | null,
