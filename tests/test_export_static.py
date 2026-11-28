@@ -234,6 +234,21 @@ def test_export_layer_data_branch_without_derived_degrades(
     assert "{{ entities.planet_test.solar_day_days | round2 }}" in sample["content"]
 
 
+def test_worlds_index_lists_every_exported_world_after_a_partial_run(
+    export_static: Any, tmp_path: Path
+) -> None:
+    """A partial ``--worlds`` export must not truncate the index: worlds
+    exported by an earlier run stay reachable from worlds.json."""
+    output = tmp_path / "out"
+    for name in ("earth", "nacrea"):
+        _write(output / "worlds" / name / "world.json", "{}")
+    _write(output / "worlds" / "broken" / "other.json", "{}")  # no world.json
+    (output / "worlds" / ".partial").mkdir(parents=True)  # hidden staging dir
+
+    assert export_static._write_worlds_index(output) == ["earth", "nacrea"]
+    assert json.loads((output / "worlds.json").read_text(encoding="utf-8")) == ["earth", "nacrea"]
+
+
 def test_export_layer_data_ships_a_build_plan_snapshot(
     export_static: Any, tmp_path: Path
 ) -> None:

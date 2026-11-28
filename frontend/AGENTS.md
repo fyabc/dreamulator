@@ -81,12 +81,18 @@ if (!data) return null
 2. `src/api/staticClient.ts` — 添加对应的静态数据读取方法
 3. `src/api/client.ts` — 确保 unified API 在静态模式下委托给 staticClient
 
-**改动后必须本地验证静态站**：
+**改动后必须本地验证静态站**，按改动范围选最省的一档：
 
-```bash
-cd frontend && npm run build:static:local && npm run preview:static
-# 打开 http://localhost:8026，确认页面功能正常、控制台无 404
-```
+| 改动范围 | 命令 | 耗时 | 说明 |
+|---|---|---|---|
+| 只改前端，快速迭代 | `npm run dev:static` → http://localhost:5174 | 启动 <1 s，HMR | 不导出、不 tsc、不打包，直接读 `public/data`。URL 用 `/#/worlds/...`（HashRouter）。开发模式有 StrictMode 双调用，Three.js 纹理上传等生产路径要以构建版为准 |
+| 只改前端，验收用 | `npm run build:static:local:frontend && npm run preview:static` → http://localhost:8026 | ≈35 s | 复用上一次导出的 `public/data`，tsc + 生产构建；产物与 Pages 一致 |
+| 数据或导出脚本变了 | `npm run build:static:local && npm run preview:static` | 数分钟 | 先跑 `export_static.py` 再构建。只想刷新一个世界可先 `npm run export -- --worlds nacrea`，再用上一档 |
+
+验收时打开对应端口，确认页面功能正常、控制台无 404；脚本化验证时静态站 URL 必须是
+`/#/...` 形式（HashRouter），本地 `dreamulator serve` 则是路径形式（BrowserRouter），
+形式写错不会报错，只会静默落到首页。
 
 > 本地静态导出/预览前，先在 `../data/worlds` 上构建（`uv run dreamulator build ...` 或
 > `uv run python ../scripts/release/publish_world_data.py`）；`export_static.py` 默认读 `../data/worlds`。
+> `public/data/` 约 750 MB 且已被 gitignore，首次验证前必须完整导出一次。
