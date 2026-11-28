@@ -153,8 +153,14 @@ npm run export
 # 构建静态站点（GitHub Pages，只读模式，base path 由 .env.static 控制）
 npm run build:static
 
-# 本地预览静态构建结果
+# 本地预览静态构建结果（含导出，数据未变时改用下面两条跳过导出）
 npm run build:static:local && npm run preview:static
+
+# 只改前端时的静态模式快速迭代（HMR，直接读 public/data，:5174）
+npm run dev:static
+
+# 只改前端时的静态验收构建（复用上次导出的 public/data）
+npm run build:static:local:frontend && npm run preview:static
 
 # 类型检查
 npx tsc --noEmit
@@ -165,6 +171,7 @@ npm run lint
 
 > **单命令启动**：`npm run build` 后，`uv run dreamulator serve` 同时提供 API 和前端。
 > 开发时仍可单独 `npm run dev` 使用 Vite HMR（代理到 :8000）。
+> 静态验证三档（dev:static / build:static:local:frontend / build:static:local）的取舍见 `frontend/AGENTS.md`。
 >
 > **静态模式**：`VITE_STATIC_MODE=true` 时前端读取预导出的 JSON（`scripts/release/export_static.py`），
 > 不依赖后端，但创建/删除/构建/验证/叙述等写操作不可用。

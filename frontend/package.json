@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:static": "vite --mode static-local --port 5174 --strictPort",
     "build": "tsc && vite build",
     "build:static": "uv run python ../scripts/release/export_static.py && tsc && vite build --mode static",
     "build:static:local": "uv run python ../scripts/release/export_static.py && tsc && vite build --mode static-local",
+    "build:static:local:frontend": "tsc && vite build --mode static-local",
     "export": "uv run python ../scripts/release/export_static.py",
     "preview": "vite preview",
     "preview:static": "vite preview --mode static-local --port 8026 --strictPort",

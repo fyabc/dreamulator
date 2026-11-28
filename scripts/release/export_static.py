@@ -790,6 +790,24 @@ def _export_starter_templates(output_dir: Path) -> None:
     )
 
 
+def _write_worlds_index(output_dir: Path) -> list[str]:
+    """Index every world present in the output, return the list.
+
+    A partial ``--worlds`` export must keep the other already-exported worlds
+    reachable: the index lists every output directory that holds a
+    ``world.json``, not only the worlds selected on this run.
+    """
+    worlds_dir = output_dir / "worlds"
+    names = sorted(
+        entry.name
+        for entry in worlds_dir.iterdir()
+        if entry.is_dir() and not entry.name.startswith(".") and (entry / "world.json").is_file()
+    )
+    with (output_dir / "worlds.json").open("w", encoding="utf-8") as f:
+        json.dump(names, f, ensure_ascii=False)
+    return names
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Export static world data and browser climate inputs, but not local results."
@@ -907,11 +925,10 @@ def main() -> None:
 
     # Write worlds index
     index_file = output_dir / "worlds.json"
-    with index_file.open("w", encoding="utf-8") as f:
-        json.dump(all_worlds, f, ensure_ascii=False)
+    indexed = _write_worlds_index(output_dir)
 
     print(f"\nDone! Worlds index: {index_file}")
-    print(f"Total: {len(all_worlds)} world(s) exported.")
+    print(f"Total: {len(all_worlds)} world(s) exported, {len(indexed)} world(s) indexed.")
 
 
 if __name__ == "__main__":
