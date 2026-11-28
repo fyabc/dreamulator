@@ -87,7 +87,7 @@ if (!data) return null
 |---|---|---|---|
 | 只改前端，快速迭代 | `npm run dev:static` → http://localhost:5174 | 启动 <1 s，HMR | 不导出、不 tsc、不打包，直接读 `public/data`。URL 用 `/#/worlds/...`（HashRouter）。开发模式有 StrictMode 双调用，Three.js 纹理上传等生产路径要以构建版为准 |
 | 只改前端，验收用 | `npm run build:static:local:frontend && npm run preview:static` → http://localhost:8026 | ≈35 s | 复用上一次导出的 `public/data`，tsc + 生产构建；产物与 Pages 一致 |
-| 数据或导出脚本变了 | `npm run build:static:local && npm run preview:static` | 数分钟 | 先跑 `export_static.py` 再构建。只想刷新一个世界可先 `npm run export -- --worlds nacrea`，再用上一档 |
+| 数据或导出脚本变了 | `npm run build:static:local && npm run preview:static` | 导出 15 秒起 + 构建 34 秒 | 先跑 `export_static.py` 再构建。网格与月度气候没重建时导出复用上次的编码产物（每行星目录下的 `.mesh-export.json` 记录输入指纹，源文件或编码器变了才重编码）；重建过大网格时导出回到数分钟。只想刷新一个世界可先 `npm run export -- --worlds nacrea`，再用上一档 |
 
 验收时打开对应端口，确认页面功能正常、控制台无 404；脚本化验证时静态站 URL 必须是
 `/#/...` 形式（HashRouter），本地 `dreamulator serve` 则是路径形式（BrowserRouter），

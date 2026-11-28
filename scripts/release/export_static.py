@@ -8,6 +8,9 @@ client rejects startBuildJob and getBuildJob instead of requesting stale job fil
 Engine step timings and counters are part of the same non-exported snapshots.
 Each world and branch ships a build-plan snapshot so the static site can show
 the same layer strip as the local app, read-only and without build actions.
+The two expensive per-planet encodes, the CVT mesh and the TD packet, are reused
+from the previous export while their inputs and the encoder are unchanged; the
+inputs are recorded in ``maps/<planet>/.mesh-export.json`` (see MESH_EXPORT_RECORD).
 Local region packs, numeric elevations, and recorded TD conditions are not exported.
 The browser extracts static regional heightmaps from the published global PNGs.
 Published worlds also ship their scientific TD inputs, independently of local results.
@@ -33,8 +36,10 @@ import shutil
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import msgpack
 import yaml
 
 # Ensure dreamulator package is importable when running as a script
@@ -63,6 +68,11 @@ from dreamulator.climate_trial import (  # noqa: E402
     resolve_trial_source,
 )
 from dreamulator.io.loader import load_world  # noqa: E402
+from dreamulator.map.export import (  # noqa: E402
+    FIELDS_FILENAME,
+    GEOMETRY_FILENAME,
+    MESH_FILENAME,
+)
 from dreamulator.map.koppen_product import (  # noqa: E402
     OBSERVED_KOPPEN_FILE,
     resolve_koppen_product,
@@ -70,6 +80,11 @@ from dreamulator.map.koppen_product import (  # noqa: E402
 from dreamulator.map.manager import MapManager  # noqa: E402
 from dreamulator.map.models import map_metadata_result, sanitize_nonfinite  # noqa: E402
 from dreamulator.map.pipeline_types import TerrainPipelineConfig  # noqa: E402
+from dreamulator.map.td_world_source import (  # noqa: E402
+    TerrainInputs,
+    terrain_inputs,
+    terrain_packet,
+)
 from dreamulator.models.planet import Planet  # noqa: E402
 from dreamulator.resolver import LayerResolver  # noqa: E402
 from dreamulator.world_layer_status import compute_build_plan  # noqa: E402
@@ -379,13 +394,16 @@ def _write_map_copy(src: Path, dest: Path, root_dest: Path | None) -> bool:
 def _write_map_bytes(data: bytes, dest: Path, root_dest: Path | None) -> bool:
     """Write generated map bytes unless they equal the root world's copy.
 
-    Returns whether the file was omitted (see :func:`_write_map_copy`).
+    Returns whether the file was omitted (see :func:`_write_map_copy`).  An
+    unchanged destination is left untouched so its identity stays stable
+    across exports (branch dedup verdicts are recorded against it).
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     if root_dest is not None and root_dest.is_file() and root_dest.read_bytes() == data:
         dest.unlink(missing_ok=True)
         return True
-    dest.write_bytes(data)
+    if not (dest.is_file() and dest.read_bytes() == data):
+        dest.write_bytes(data)
     return False
 
 
@@ -395,6 +413,147 @@ def _drop_duplicate(dest: Path, root_dest: Path | None) -> bool:
         dest.unlink()
         return True
     return False
+
+
+# Per-planet sidecar next to the exported mesh files. It records the inputs
+# of the expensive encodes (the CVT mesh, the TD packet) so an unchanged
+# source is not encoded again on the next export, and which branch files were
+# dropped as identical to root together with the identity of root's copy.
+MESH_EXPORT_RECORD = ".mesh-export.json"
+
+
+def _file_identity(path: Path | None) -> str | None:
+    """Size and mtime of a file, to recognise a rewrite across runs; None if absent."""
+    if path is None:
+        return None
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return f"{stat.st_size}:{stat.st_mtime_ns}"
+
+
+def _module_digest(*modules: Any) -> str:
+    """Digest of the source files that implement an encode.
+
+    Part of every fingerprint: a change to the encoder re-encodes every world
+    on the next export without a manual version bump.
+    """
+    import hashlib
+
+    digest = hashlib.sha256()
+    for module in modules:
+        if module.__file__ is None:
+            raise RuntimeError(f"{module.__name__} has no source file to fingerprint")
+        digest.update(Path(module.__file__).read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def _read_export_record(planet_out: Path) -> dict[str, Any]:
+    """The planet's export record; empty when absent or unreadable."""
+    try:
+        record = json.loads((planet_out / MESH_EXPORT_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def _write_export_record(planet_out: Path, record: dict[str, Any]) -> None:
+    """Persist the record, removing the file when nothing worth caching is left."""
+    path = planet_out / MESH_EXPORT_RECORD
+    if record:
+        path.write_text(json.dumps(record), encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _still_shared(identity: object, root_copy: Path | None) -> str | None:
+    """The identity when a file dropped as identical to root is still so.
+
+    A branch file dropped by an earlier export may be reused only while root
+    still carries the very file it was dropped for; a rebuilt root gives the
+    branch its own copy back.
+    """
+    if isinstance(identity, str) and identity == _file_identity(root_copy):
+        return identity
+    return None
+
+
+def _mesh_export_fingerprint(mesh_src: Path) -> str:
+    """Identity of everything the static mesh encode depends on.
+
+    The combined mesh and its split pair are a pure function of the source
+    mesh bytes and the encoder.  The source is identified by size and mtime
+    (a rebuilt mesh gets a new mtime).
+    """
+    import dreamulator.map.export as mesh_export
+    import dreamulator.map.models as mesh_models
+
+    return f"{_file_identity(mesh_src)}:{_module_digest(mesh_export, mesh_models)}"
+
+
+def _td_fingerprint(inputs: TerrainInputs) -> str:
+    """Identity of everything the TD packet depends on: monthly climate, mesh,
+    the retained elevation key and the encoder."""
+    import dreamulator.map.export as mesh_export
+    import dreamulator.map.models as mesh_models
+    import dreamulator.map.region_inputs as region_inputs
+    import dreamulator.map.td_world_source as td_source
+
+    monthly = _file_identity(inputs.map_dir / "climate_monthly.msgpack")
+    encoder = _module_digest(td_source, region_inputs, mesh_export, mesh_models)
+    return f"{monthly}|{_file_identity(inputs.mesh_path)}|{inputs.native_key}|{encoder}"
+
+
+def _reusable_mesh_cells(
+    record: dict[str, Any], fingerprint: str, planet_out: Path, root_planet_out: Path | None
+) -> tuple[int | None, dict[str, str]]:
+    """A mesh export that is still current: its cell count and shared halves.
+
+    Returns ``(cells, shared)``, or ``(None, {})`` when the mesh must be
+    encoded again.  The mesh section is written only after a complete encode
+    and dedup, so a matching fingerprint plus the combined mesh means the
+    files in ``planet_out`` came from this source and encoder.  A branch
+    directory may lack a split half because an earlier run dropped it as
+    identical to root; ``shared`` maps each such half to root's copy identity
+    (see :func:`_still_shared`).
+    """
+    if record.get("fingerprint") != fingerprint:
+        return None, {}
+    cells = record.get("num_cells")
+    recorded = record.get("shared")
+    if (
+        not isinstance(cells, int)
+        or cells < 0
+        or not (planet_out / MESH_FILENAME).is_file()
+        or not isinstance(recorded, dict)
+    ):
+        return None, {}
+    shared: dict[str, str] = {}
+    for name in (GEOMETRY_FILENAME, FIELDS_FILENAME):
+        if (planet_out / name).is_file():
+            continue  # Still here; the dedup re-decides against current bytes.
+        root_copy = root_planet_out / name if root_planet_out is not None else None
+        identity = _still_shared(recorded.get(name), root_copy)
+        if identity is None:
+            return None, {}
+        shared[name] = identity
+    return cells, shared
+
+
+def _reusable_td_packet(
+    record: dict[str, Any], fingerprint: str, planet_out: Path, root_planet_out: Path | None
+) -> bytes | str | None:
+    """The TD packet an earlier export wrote, ``"shared"`` when it was dropped
+    as identical to root and still is, or None when it must be computed again."""
+    section = record.get("td")
+    if not isinstance(section, dict) or section.get("fingerprint") != fingerprint:
+        return None
+    path = planet_out / "td-source.msgpack"
+    if path.is_file():
+        return path.read_bytes()  # The dedup re-decides against root's current bytes.
+    root_copy = root_planet_out / "td-source.msgpack" if root_planet_out is not None else None
+    return "shared" if _still_shared(section.get("root_shared"), root_copy) else None
 
 
 def _export_map_data(
@@ -430,11 +589,7 @@ def _export_map_data(
     Returns:
         List of planet IDs that have map data.
     """
-    from dreamulator.map.td_world_source import (
-        native_terrain_key,
-        terrain_source,
-        write_native_terrain,
-    )
+    from dreamulator.map.td_world_source import native_terrain_key, write_native_terrain
 
     manager = MapManager(world_dir, branch)
     root_manager = MapManager(world_dir)
@@ -454,6 +609,9 @@ def _export_map_data(
         root_planet_out = (
             root_maps_out / planet_id if branch is not None and root_maps_out is not None else None
         )
+        # Inputs of this planet's expensive encodes; rewritten at the end of
+        # the iteration (see MESH_EXPORT_RECORD).
+        record = _read_export_record(planet_out)
 
         root_planet_dir = root_manager._map_input_dir(planet_id) if branch is not None else None
         sources = [planet_dir]
@@ -501,8 +659,28 @@ def _export_map_data(
         ):
             shared_files.append(f"{planet_id}/climate_monthly.msgpack")
 
+        td_out = planet_out / "td-source.msgpack"
+        td_root_out = root_planet_out / "td-source.msgpack" if root_planet_out is not None else None
+        # "shared" when an earlier export dropped the packet as identical to
+        # root and root's copy is unchanged: nothing to write, only to declare.
+        td_shared = False
         try:
-            td_packet, retained = terrain_source(manager, planet_id)
+            inputs = terrain_inputs(manager, planet_id)
+            if inputs is None:
+                td_packet, retained = msgpack.packb(None), None
+                record.pop("td", None)
+            else:
+                retained = inputs.retained
+                fingerprint = _td_fingerprint(inputs)
+                cached = _reusable_td_packet(record, fingerprint, planet_out, root_planet_out)
+                td_shared = cached == "shared"
+                if cached is None:
+                    td_packet = terrain_packet(inputs.map_dir, inputs.mesh_path, inputs.native_key)
+                elif not td_shared:
+                    td_packet = cached  # The earlier packet; the dedup re-decides below.
+                else:
+                    td_packet = b""  # Nothing to write, only the shared declaration below.
+                record["td"] = {"fingerprint": fingerprint, "root_shared": None}
             if retained is not None:
                 world_out = maps_out_dir.parents[2] if branch else maps_out_dir.parent
                 native_name = f"{native_terrain_key(retained[0])}.bin.gz"
@@ -519,14 +697,18 @@ def _export_map_data(
         except (OSError, ValueError) as error:
             scope = f"{world_dir.name}/{branch}/{planet_id}"
             print(f"\n  WARNING: TD inputs unavailable for {scope}: {error}")
-            (planet_out / "td-source.msgpack").unlink(missing_ok=True)
+            td_out.unlink(missing_ok=True)
+            record.pop("td", None)
         else:
-            if _write_map_bytes(
-                td_packet,
-                planet_out / "td-source.msgpack",
-                root_planet_out / "td-source.msgpack" if root_planet_out is not None else None,
-            ):
+            # ``or`` keeps the short circuit: a still-shared packet is not written.
+            if td_shared or _write_map_bytes(td_packet, td_out, td_root_out):
                 shared_files.append(f"{planet_id}/td-source.msgpack")
+            if "td" in record:
+                # Absent means identical to root (dropped now or by an earlier
+                # export); remember root's copy so the verdict can be rechecked.
+                record["td"]["root_shared"] = (
+                    _file_identity(td_root_out) if not td_out.exists() else None
+                )
 
         # Copy yearly climate descriptors (UCC-01), if present.
         yearly_msgpack = _inherit("climate_yearly.msgpack")
@@ -563,14 +745,7 @@ def _export_map_data(
         # decodes in a worker — no main-thread JSON.parse of a 300 MB text).
         # Legacy gzip-JSON meshes convert once here, so static exports and
         # the dev API converge on one wire format.
-        from dreamulator.map.export import (
-            FIELDS_FILENAME,
-            GEOMETRY_FILENAME,
-            MESH_FILENAME,
-            find_mesh_file,
-            load_cvt_mesh,
-            save_cvt_mesh,
-        )
+        from dreamulator.map.export import find_mesh_file, load_cvt_mesh, save_cvt_mesh
 
         mesh_src = find_mesh_file(planet_dir)
         if mesh_src is None and root_planet_dir is not None and root_planet_dir.is_dir():
@@ -578,24 +753,52 @@ def _export_map_data(
             mesh_src = find_mesh_file(root_planet_dir)
         displayed_cells = None
         if mesh_src is not None:
-            try:
-                mesh = sanitize_nonfinite(load_cvt_mesh(mesh_src))
-                save_cvt_mesh(planet_out / MESH_FILENAME, mesh)
-                displayed_cells = mesh["num_cells"]
-                del mesh
+            # Encoding a large mesh costs minutes; keep the files an earlier
+            # export wrote while the source mesh and the encoder are unchanged.
+            fingerprint = _mesh_export_fingerprint(mesh_src)
+            cells, shared_halves = _reusable_mesh_cells(
+                record, fingerprint, planet_out, root_planet_out
+            )
+            if cells is None:
+                try:
+                    mesh = sanitize_nonfinite(load_cvt_mesh(mesh_src))
+                    save_cvt_mesh(planet_out / MESH_FILENAME, mesh)
+                    cells = int(mesh["num_cells"])
+                    del mesh
+                    shared_halves = {}
+                except Exception:
+                    print(
+                        f"\n  WARNING: {mesh_src} is not a loadable mesh "
+                        f"(possible LFS pointer) — skipping",
+                    )
+                    cells = None
+            displayed_cells = cells
+            if cells is None:
+                for key in ("fingerprint", "num_cells", "shared"):
+                    record.pop(key, None)
+            else:
                 if root_planet_out is not None:
                     # The combined mesh stays (the browser trial reads it from
                     # this directory); the split pair is a transport twin and
                     # can fall back to root when identical.
                     for split_name in (GEOMETRY_FILENAME, FIELDS_FILENAME):
-                        if _drop_duplicate(planet_out / split_name, root_planet_out / split_name):
+                        split_path = planet_out / split_name
+                        root_copy = root_planet_out / split_name
+                        if not split_path.is_file():
+                            if split_name in shared_halves:
+                                # Dropped by an earlier export and root's copy is
+                                # still the very file it was dropped for.
+                                shared_files.append(f"{planet_id}/{split_name}")
+                        elif _drop_duplicate(split_path, root_copy):
                             shared_files.append(f"{planet_id}/{split_name}")
-            except Exception:
-                print(
-                    f"\n  WARNING: {mesh_src} is not a loadable mesh "
-                    f"(possible LFS pointer) — skipping",
-                )
+                            identity = _file_identity(root_copy)
+                            if identity is not None:
+                                shared_halves[split_name] = identity
+                        else:
+                            shared_halves.pop(split_name, None)  # Kept: differs from root.
+                record.update(fingerprint=fingerprint, num_cells=cells, shared=shared_halves)
         _export_browser_trial(world_dir, planet_id, branch, planet_out, mesh_src, displayed_cells)
+        _write_export_record(planet_out, record)
 
         for filename in ("voronoi.json", "plates.json"):
             src_path = _inherit(filename)
@@ -790,22 +993,25 @@ def _export_starter_templates(output_dir: Path) -> None:
     )
 
 
-def _write_worlds_index(output_dir: Path) -> list[str]:
-    """Index every world present in the output, return the list.
+def _write_worlds_index(output_dir: Path, source_names: set[str]) -> tuple[list[str], list[str]]:
+    """Write ``worlds.json``; return the indexed names and the stale outputs.
 
     A partial ``--worlds`` export must keep the other already-exported worlds
-    reachable: the index lists every output directory that holds a
-    ``world.json``, not only the worlds selected on this run.
+    reachable, so the index lists every output directory that holds a
+    ``world.json`` — but only for worlds that still exist in the source: a
+    deleted world drops out even while its old output lingers.  Stale output
+    directories are reported, never removed here.
     """
     worlds_dir = output_dir / "worlds"
-    names = sorted(
+    present = sorted(
         entry.name
         for entry in worlds_dir.iterdir()
         if entry.is_dir() and not entry.name.startswith(".") and (entry / "world.json").is_file()
     )
+    names = [name for name in present if name in source_names]
     with (output_dir / "worlds.json").open("w", encoding="utf-8") as f:
         json.dump(names, f, ensure_ascii=False)
-    return names
+    return names, [name for name in present if name not in source_names]
 
 
 def main() -> None:
@@ -846,6 +1052,7 @@ def main() -> None:
     all_worlds = sorted(
         d.name for d in worlds_dir.iterdir() if d.is_dir() and not d.name.startswith(".")
     )
+    source_names = set(all_worlds)
 
     if args.worlds:
         # Filter to requested worlds
@@ -925,10 +1132,13 @@ def main() -> None:
 
     # Write worlds index
     index_file = output_dir / "worlds.json"
-    indexed = _write_worlds_index(output_dir)
+    indexed, stale = _write_worlds_index(output_dir, source_names)
 
     print(f"\nDone! Worlds index: {index_file}")
     print(f"Total: {len(all_worlds)} world(s) exported, {len(indexed)} world(s) indexed.")
+    for name in stale:
+        stale_dir = output_dir / "worlds" / name
+        print(f"WARNING: stale output for a deleted world, not indexed: {stale_dir}")
 
 
 if __name__ == "__main__":
