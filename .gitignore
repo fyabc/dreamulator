@@ -39,6 +39,7 @@ koppen_obs.json
 node_modules/
 frontend/node_modules/
 frontend/dist/
+frontend/dist-static/
 frontend/.vite/
 frontend/public/playground-runtime/
 frontend/.playground-runtime-*/

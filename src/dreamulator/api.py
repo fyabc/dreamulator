@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -18,6 +19,8 @@ from dreamulator.api_routes.narrate import router as narrate_router
 from dreamulator.api_routes.packs import router as packs_router
 from dreamulator.api_routes.region_refinement import router as region_refinement_router
 from dreamulator.api_routes.worlds import router as worlds_router
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Dreamulator API",
@@ -57,6 +60,25 @@ def health_check() -> dict[str, object]:
 # ---------------------------------------------------------------------------
 
 
+STATIC_BUILD_STAMP = 'name="dreamulator-build-mode" content="static"'
+
+
+def _is_static_build(dist: Path) -> bool:
+    """Whether ``dist`` holds a static-mode bundle.
+
+    The frontend build stamps its deployment mode into ``index.html`` (see
+    ``buildModeStamp`` in vite.config.ts). Static builds output to
+    ``frontend/dist-static``; a static bundle under ``dist/`` is a leftover
+    and makes the served UI behave like the read-only site. A bundle without
+    the stamp predates the marker and is served without a verdict.
+    """
+    index = dist / "index.html"
+    try:
+        return STATIC_BUILD_STAMP in index.read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
 def _find_frontend_dist() -> Path | None:
     """Walk up from project root to find frontend/dist/."""
     current = Path(__file__).resolve().parent
@@ -64,6 +86,12 @@ def _find_frontend_dist() -> Path | None:
         if (current / "pyproject.toml").exists():
             dist = current / "frontend" / "dist"
             if dist.exists():
+                if _is_static_build(dist):
+                    logger.warning(
+                        "frontend/dist holds a static-mode bundle, so the UI behaves like the "
+                        "read-only static site. Run `cd frontend && npm run build` for the "
+                        "API-mode UI; static builds go to frontend/dist-static/."
+                    )
                 return dist
             return None
         current = current.parent

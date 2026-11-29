@@ -172,6 +172,7 @@ npm run lint
 > **单命令启动**：`npm run build` 后，`uv run dreamulator serve` 同时提供 API 和前端。
 > 开发时仍可单独 `npm run dev` 使用 Vite HMR（代理到 :8000）。
 > 静态验证三档（dev:static / build:static:local:frontend / build:static:local）的取舍见 `frontend/AGENTS.md`。
+> 静态构建写 `dist-static/`，API 构建写 `dist/`；`dreamulator serve` 只挂载 `dist/`。
 >
 > **静态模式**：`VITE_STATIC_MODE=true` 时前端读取预导出的 JSON（`scripts/release/export_static.py`），
 > 不依赖后端，但创建/删除/构建/验证/叙述等写操作不可用。
