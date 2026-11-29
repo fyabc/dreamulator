@@ -37,6 +37,7 @@ import useGPUTerrain from '../viewers/map/useGPUTerrain'
 import { GRID_H, GRID_W } from '../playground/temperatureDraft'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
 import { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
+import { useDisplayTexture } from '../viewers/map/displayTexture'
 import useRafCoalesced from '../viewers/map/useRafCoalesced'
 import type { PointProjector } from '../viewers/map/types'
 import { normalisedToMeters } from '../viewers/map/utils/mapCoords'
@@ -81,7 +82,7 @@ export default function GlobeViewerPage() {
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError, awaitingBuild,
     bodyByName, planetRadiusM,
-    elevation, elevationDims, cvtMesh, voronoiCells, cellIdMap, terrainSource, setTerrainSource, canSelectTerrainSource, meshTextureSize,
+    elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, cellIdMap, terrainSource, setTerrainSource, canSelectTerrainSource, meshTextureSize,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, handleCellHover, selectedCells,
     selectCell, clearSelection,
@@ -139,6 +140,7 @@ export default function GlobeViewerPage() {
   // pass (and any data-driven re-bake) runs at most once per animation frame.
   const renderLayers = useRafCoalesced(display.state.layers)
   const trialTerrain = trial.preview?.terrain
+  const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
 
   const { texture: terrainTexture, renderComposite } = useGPUTerrain({
     elevation,
@@ -153,6 +155,7 @@ export default function GlobeViewerPage() {
     uccTexture,
     flipHorizontal: false,
     lowMemory: !desktopLayout,
+    displayTexture: trialTerrain ? null : displayRaster.texture,
     ...(trialTerrain && {
       elevation: trialTerrain.elevation, width: GRID_W, height: GRID_H,
       terrainSource: 'raster', meshWidth: GRID_W, meshHeight: GRID_H,

@@ -30,8 +30,8 @@ export default function ClimateLegend({
   const helpId = useId()
   const [helpOpen, setHelpOpen] = useState(false)
   const seaLevel = preview?.terrain.params.seaLevelM ?? meta?.sea_level_m ?? 0
-  const minElev = preview?.terrain.params.elevMinM ?? meta?.elevation_min_m
-  const maxElev = preview?.terrain.params.elevMaxM ?? meta?.elevation_max_m
+  const minElev = preview?.terrain.params.elevMinM ?? meta?.display_elevation_min_m ?? meta?.elevation_min_m
+  const maxElev = preview?.terrain.params.elevMaxM ?? meta?.display_elevation_max_m ?? meta?.elevation_max_m
   const scale = useMemo(() => {
     if (layer === 'terrain' && minElev != null && maxElev != null && minElev < maxElev) {
       const color = makeTerrainColor(minElev, maxElev, seaLevel, DEFAULT_WATER_DEPTH_FACTOR)

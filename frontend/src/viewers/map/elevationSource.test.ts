@@ -20,6 +20,14 @@ describe('global elevation sources', () => {
     expect(meshTextureDimensions(meta)).toEqual({ width: 2048, height: 1024 })
   })
 
+  it('keeps the 4K exchange contract when a display raster is present', () => {
+    const withDisplay = { ...meta, display_color: 'display/colour.jpg', display_width: 16384, display_height: 8192 }
+    expect(meshTextureDimensions(withDisplay)).toEqual({ width: 2048, height: 1024 })
+    const generated = { ...withDisplay, elevation_import: null, width: 4096, height: 2048 }
+    expect(meshTextureDimensions(generated)).toEqual({ width: 4096, height: 2048 })
+    expect(terrainSourceFor(generated, true, true, 'mesh')).toBe('mesh')
+  })
+
   it('prefers inherited ETOPO1 terrain without applying that default to replaced branch terrain', () => {
     const reference = { ...meta, planet_id: 'planet_earth', elevation_import: null, pipeline_version: 'etopo1-import' }
     expect(terrainSourceFor(reference, true, true, null)).toBe('raster')
