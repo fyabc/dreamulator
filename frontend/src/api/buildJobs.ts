@@ -13,6 +13,8 @@ export interface LayerBuildState {
   derived_fresh: 'fresh' | 'stale' | 'absent' | string
   input_source: string | null
   last_build_time: string | null
+  /** Which check produced the verdict; absent from older static exports. */
+  freshness_basis?: 'projection' | 'mtime' | string | null
 }
 
 /** Which layers are out of date and where a build should start. */
@@ -76,4 +78,57 @@ export interface BuildJob {
   stages: BuildStage[]
   result: BuildSummary | null
   error: string | null
+}
+
+/** Execution states every surface agrees on; validating counts as running, skipped as succeeded. */
+export type StageExecutionState = 'pending' | 'running' | 'succeeded' | 'failed' | 'not_run'
+
+export function stageExecutionState(state: BuildStage['state']): StageExecutionState {
+  switch (state) {
+    case 'validating':
+      return 'running'
+    case 'skipped':
+      return 'succeeded'
+    case 'pending':
+    case 'running':
+    case 'succeeded':
+    case 'failed':
+    case 'not_run':
+      return state
+  }
+}
+
+export function isBuildActive(job: BuildJob | null | undefined): boolean {
+  return job?.state === 'queued' || job?.state === 'running'
+}
+
+export const buildJobKey = (world: string, id: string | null) => ['buildJob', world, id] as const
+export const buildPlanKey = (world: string, branch: string | null) =>
+  ['buildPlan', world, branch] as const
+/** Shared by the map bar and the world page so a job started in one is found by the other. */
+export const buildJobStorageKey = (world: string, branch: string | null) =>
+  `dreamulator-build:${JSON.stringify([world, branch])}`
+
+/**
+ * What the surfaces need to know about a tracked job. `lost` is a stored id
+ * that no longer resolves (404) with no transport error; `terminal` is a job
+ * that stopped. Both are false while the status query itself is in error, so
+ * a flaky query never looks like a finished build.
+ */
+export function resolveBuildJobState({
+  id,
+  data,
+  error,
+}: {
+  id: string | null
+  data: BuildJob | null | undefined
+  error: Error | null
+}): { hasId: boolean; active: boolean; lost: boolean; terminal: boolean } {
+  const hasId = id !== null
+  return {
+    hasId,
+    active: hasId && !error && isBuildActive(data),
+    lost: hasId && !error && data === null,
+    terminal: !!data && !error && !isBuildActive(data),
+  }
 }

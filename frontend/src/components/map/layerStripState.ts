@@ -1,4 +1,9 @@
-import type { BuildJob, LayerBuildState } from '../../api/buildJobs'
+import {
+  stageExecutionState,
+  type BuildJob,
+  type LayerBuildState,
+  type StageExecutionState,
+} from '../../api/buildJobs'
 import type { AtlasIconName } from '../AtlasIcon'
 
 /** Visual state of one layer node in the build strip. */
@@ -25,12 +30,10 @@ export function layerIcon(name: string): AtlasIconName {
   return LAYER_ICONS[name] ?? 'layers'
 }
 
-const STAGE_STATES: Record<string, LayerNodeState> = {
+const STAGE_STATES: Record<StageExecutionState, LayerNodeState> = {
   pending: 'pending',
-  validating: 'running',
   running: 'running',
   succeeded: 'succeeded',
-  skipped: 'succeeded',
   failed: 'failed',
   not_run: 'not_run',
 }
@@ -79,7 +82,7 @@ export function layerNodeState(
 ): LayerNodeState {
   if (active) {
     const stage = job?.stages.find(candidate => !candidate.bootstrap && candidate.layer === layer.name)
-    if (stage) return STAGE_STATES[stage.state] ?? 'pending'
+    if (stage) return STAGE_STATES[stageExecutionState(stage.state)] ?? 'pending'
     if (recompute.has(layer.name)) return 'pending'
   }
   return planLayerState(layer, recompute)
