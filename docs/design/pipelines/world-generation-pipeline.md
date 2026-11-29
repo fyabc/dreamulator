@@ -55,6 +55,9 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 | 7/8 | 极地冰盖 | `:638` | 同 §8 极地冰盖（相位开始前先标记封闭盆地湖泊，见 §9） |
 | 8/8 | 导出 | `:650` | 同 §导出（大内流湖升级在本相位开头） |
 
+冰盖之后、导出之前还有 truth 阶段：物化 16K 高程 truth 并用它重采样网格，详见
+[地质管线](geological-pipeline.md) §10.1.1。
+
 全球网格上不做河网汇流；渲染用的汇流、河流与湖泊在高分辨率画布链上计算，见
 [canvas-chain.md](canvas-chain.md)。
 
@@ -68,7 +71,8 @@ stellar/planets 参数（astronomy）
       │  luminosity / orbit / tilt / rotation / greenhouse
       ▼
 GeologicalEngine ── terrain_pipeline 8 相位（默认跳过 6/8 气候）
-      │  maps/{planet}/: elevation / crust / plates / lakes / ice
+      │  地形完成后物化 16K truth，并重采样 200k 网格
+      │  maps/{planet}/terrain/truth.tif + mesh/ + geology/ + climate/ + display/
       ▼
 ClimateEngine ── 写回 mesh 气候字段
       ▼
@@ -77,8 +81,8 @@ EcologyEngine ── 群系 / NPP（消费 mesh 上的 T/P）
 CivilizationEngine ── 文明推演（消费地形/气候/生态底图）
 ```
 
-DAG 之外还有一条观看链：气候完成后可以运行 `dreamulator map display`，从网格生成
-16384×8192 的展示栅格（彩色图、16 位 DEM 与瓦片），供地图页、球面与导出图使用。它是纯派生
+DAG 之外还有一条观看链：气候完成后可以运行 `dreamulator map display`，优先从高程
+truth 生成 16384×8192 的展示栅格（彩色图、16 位 DEM 与瓦片），供地图页、球面与导出图使用。它是纯派生
 产物，不进入引擎 DAG，也不被后续层读取；技术参考见 [display-raster.md](display-raster.md)。
 
 ## 分支与增量重建

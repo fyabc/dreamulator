@@ -391,10 +391,11 @@ dreamulator map layers demo -l temperature_diff,koppen_agreement \
 
 ### 整球展示栅格（map display）
 
-把网格渲染成 16384×8192 的观看图：C1 插值、按物理场调制的细节、纬度感知的山体阴影和
-像素级群系着色。请在气候层构建完成后运行，颜色会读取 Köppen 与温度；没有气候时退回纯
-分层设色。命令只写 `maps/<planet>/display/` 并在 `map.yaml` 追加 `display_*` 键，不改变
-4K `elevation.png` 与交换分辨率。导入高程的世界不生成展示栅格。
+把网格渲染成 16384×8192 的观看图：纬度感知的山体阴影和像素级群系着色。生成世界已有
+`terrain/truth.tif` 时直接采样 truth 高程，C1 只提供冰、湖、群系与海岸等着色通道；旧世界
+仍从网格插值并合成细节。请在气候层构建完成后运行，颜色会读取 Köppen 与温度。命令只写
+`maps/<planet>/display/` 并在 `map.yaml` 追加 `display_*` 键，不改变 4K exchange 与交换
+分辨率。导入高程但没有 truth 栅格的世界仍拒绝生成。
 
 ```bash
 dreamulator map display demo --planet satellite_demo
@@ -408,6 +409,18 @@ dreamulator map display demo -p satellite_demo --levels 0,1,2        # 概览级
 缓存命中且产物齐全时数秒返回。静态站只发布彩色图与 `meta.json`，浏览器按设备档位
 （桌面最多 16K、手机最多 4K、低内存 2K）加载，并可回退到 4K 逐格烘焙。技术细节见
 [展示栅格](../design/pipelines/display-raster.md)。
+
+### 目录迁移（map migrate-layout）
+
+把旧世界平铺的 `maps/<planet>/` 文件移入 `terrain/`、`mesh/`、`geology/`、`climate/`
+子目录，并写入 `data_model.layout_version`。读取端仍保留旧路径回退，迁移可重复执行；
+规范文件已存在时不覆盖，冲突会列出。
+
+```bash
+dreamulator map migrate-layout demo --dry-run   # 只报告
+dreamulator map migrate-layout demo             # 迁移根世界与所有分支
+dreamulator map migrate-layout demo --branch climate-dev
+```
 
 ### 区域数据包（region pack）
 

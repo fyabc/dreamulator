@@ -55,9 +55,10 @@
 
 ### 3.1 网格文件
 
-主输入是 `maps/<planet>/cvt_mesh.msgpack.gz`。读取走 `find_mesh_file` 与
+主输入是 `mesh/cvt_mesh.msgpack.gz`（旧世界仍是平铺文件）。读取走 `find_mesh_file` 与
 `load_cvt_mesh_model`，所以旧格式的网格也能直接读。分支地图优先使用分支目录里的网格；
-分支没有自己的网格时，沿继承链回到父世界。
+分支没有自己的网格时，沿继承链回到父世界。若同目录存在 `terrain/truth.tif`，高程以
+truth 为准，网格只提供着色通道。
 
 ### 3.2 逐格字段
 
@@ -89,9 +90,9 @@
 
 ### 3.4 不读取的文件
 
-`elevation.png`、`temperature.png`、`precipitation.png`、月度气候文件、画布与 TD 数据都不读。
-展示栅格从网格重新插值，不从已经栅格化的图片上采样，因此不会继承 4K 图每格约 42 像素的
-阶梯边缘。
+`terrain/exchange.png`（旧名 `elevation.png`）、`temperature.png`、`precipitation.png`、
+月度气候文件、画布与 TD 数据都不读。展示栅格从网格或 `terrain/truth.tif` 插值，不从
+已经栅格化的 4K 图上升采样，因此不会继承 4K 图每格约 42 像素的阶梯边缘。
 
 ## 4 生成管线
 
@@ -123,6 +124,11 @@ Clough–Tocher 三次插值。这个插值在三角形边界上值连续、斜�
 倍角的余弦与正弦，这样相邻格子方向相反时不会在插值时互相抵消。
 
 ### 4.4 细节合成
+
+有高程 truth 时，展示栅格不再重复合成细节：块内从 `terrain/truth.tif` 双线性采样地表
+高程，C1 只提供冰、湖、群系与海岸等着色通道。这样展示 DEM 与 truth 逐像素一致，
+不会出现「truth 和展示各长一层山脊」的漂移；没有 truth 的旧世界仍走下面的网格派生路径。
+
 
 每个像素的细节幅度由四件事相乘：
 
@@ -208,6 +214,7 @@ uv run dreamulator map display demo --planet satellite_demo
 | 桌面 | 不超过 `min(display_width, MAX_TEXTURE_SIZE)` 的最大二档：16384、8192、4096、2048 |
 
 没有展示产物、尺寸不合法或 GPU 连 2048 都放不下时，返回 `bake`，走原来的逐格烘焙。
+`meta.json` 在有 truth 时记录 `truth_hash` 与 `terrain_source: truth`；缓存指纹也包含 truth 哈希。
 解码用 `createImageBitmap` 的缩放选项在合成线程完成，按档位直接缩放 JPEG，不先解出整张
 16K 位图。纹理采用 sRGB、水平重复、垂直夹取与 mipmap；解码失败时释放并回退。
 
@@ -220,9 +227,9 @@ uv run dreamulator map display demo --planet satellite_demo
 
 ## 7 资源与实测
 
-在 20 万格演示世界上，6 到 8 个进程生成 16384×8192 的完整产物约需 6 分钟；彩色图约 7.9 MB，
-16 位 DEM 约 147 MB。缓存命中时只读网格通道与 `meta.json`，在数秒内返回。生成时间是目前的
-主要成本，提速已登记在[路线图](../roadmap.md)的 P2 待办中。
+truth 版展示栅格在 20 万格演示世界上用 3 到 4 个进程约 6–10 分钟（3 进程 613 秒，4 进程 372 秒）；彩色图约 8.3 MB，16K DEM
+与 truth 逐像素一致，均为约 147 MB。进程数受可用内存限制，提速已登记在[路线图](../roadmap.md)
+的 P2 待办中；缓存命中时只读网格通道、truth 哈希与 `meta.json`，在数秒内返回。
 
 ## 8 已知限制
 
