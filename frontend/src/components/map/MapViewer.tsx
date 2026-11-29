@@ -72,6 +72,8 @@ interface MapViewerProps {
   onReady?: () => void
   /** Phone layout: skip idle pre-bakes that would hold extra 8 MB textures. */
   lowMemory?: boolean
+  /** L1 display colour texture (backend raster); falls back to the bake path. */
+  displayTexture?: THREE.Texture | null
   /** Bump to restore the initial centre and zoom. */
   viewResetRevision?: number
   hoveredCell: number | null
@@ -141,6 +143,7 @@ export default function MapViewer({
   onClearSelection,
   onReady,
   lowMemory = false,
+  displayTexture = null,
   viewResetRevision = 0,
   hoveredCell,
   selectedCells,
@@ -304,6 +307,7 @@ export default function MapViewer({
     uccTexture,
     flipHorizontal: false,  // PlaneGeometry, not SphereGeometry
     sunLonRad, sunDecRad, dayNight: dayNightNum, lowMemory,
+    displayTexture: trialTerrain ? null : displayTexture,
     ...(trialTerrain && {
       elevation: trialTerrain.elevation, width: GRID_W, height: GRID_H,
       terrainSource: 'raster', meshWidth: GRID_W, meshHeight: GRID_H,

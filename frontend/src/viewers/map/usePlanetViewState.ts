@@ -102,6 +102,8 @@ export interface PlanetViewState {
   // --- Raster + mesh data ---
   elevation: Float32Array | null
   elevationDims: { w: number; h: number }
+  /** L1 display colour image (backend-rendered); null while absent or loading. */
+  displayBlob: Blob | null
   terrainSource: TerrainSource
   setTerrainSource: (source: TerrainSource) => void
   canSelectTerrainSource: boolean
@@ -319,6 +321,12 @@ export function usePlanetViewState(
     queryKey: ['elevationBlob', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getElevationBlob(worldName!, selectedPlanet, selectedBranch),
     enabled: useOfficialMap && !!worldName && !!selectedPlanet,
+    retry: false,
+  })
+  const { data: formalDisplay } = useQuery({
+    queryKey: ['displayColor', worldName, selectedPlanet, selectedBranch],
+    queryFn: () => api.getDisplayColorBlob(worldName!, selectedPlanet, selectedBranch),
+    enabled: useOfficialMap && !!worldName && !!selectedPlanet && !!formalMeta?.display_color,
     retry: false,
   })
   const meta = saved?.metadata.surface ?? (useOfficialMap ? formalMeta : undefined)
@@ -612,7 +620,8 @@ export function usePlanetViewState(
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
     worldPlanetsError, platesError,
-    elevation, elevationDims, terrainSource, setTerrainSource, canSelectTerrainSource, meshTextureSize,
+    elevation, elevationDims, displayBlob: formalDisplay ?? null,
+    terrainSource, setTerrainSource, canSelectTerrainSource, meshTextureSize,
     cvtMesh: cvtMesh ?? null, voronoiCells, cellIdMap,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, hoveredCell, handleCellHover, lastCell, selectedCells,

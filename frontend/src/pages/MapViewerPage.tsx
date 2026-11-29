@@ -32,6 +32,7 @@ import QuickLayerSwitch from '../components/map/QuickLayerSwitch'
 import TimeModeToggle from '../components/map/TimeModeToggle'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
+import { useDisplayTexture } from '../viewers/map/displayTexture'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
@@ -66,7 +67,7 @@ export default function MapViewerPage() {
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, bodyByName, currentPlanetName, planetRadiusM,
     worldPlanetsError, platesError, metaError, elevError, cvtMeshError,
-    elevation, elevationDims, cvtMesh, voronoiCells, awaitingBuild, terrainSource, setTerrainSource, canSelectTerrainSource,
+    elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, awaitingBuild, terrainSource, setTerrainSource, canSelectTerrainSource,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, hoveredCell, handleCellHover, selectedCells,
     selectCell, clearSelection,
@@ -76,6 +77,7 @@ export default function MapViewerPage() {
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData, Boolean(uccTexture))
   const elevationReady = Boolean(elevation && elevationDims.w > 0)
   const desktopLayout = useIsDesktop()
+  const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
   const [mapPainted, setMapPainted] = useState(false)
   useEffect(() => {
     if (!elevationReady) setMapPainted(false)
@@ -280,6 +282,7 @@ export default function MapViewerPage() {
                     metadata={meta ?? null}
                     elevation={elevation}
                     terrainSource={terrainSource}
+                    displayTexture={displayRaster.texture}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={display.state.layers}
@@ -401,6 +404,7 @@ export default function MapViewerPage() {
                     metadata={meta ?? null}
                     elevation={elevation}
                     terrainSource={terrainSource}
+                    displayTexture={displayRaster.texture}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={display.state.layers}

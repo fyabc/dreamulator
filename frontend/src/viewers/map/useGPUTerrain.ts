@@ -49,6 +49,9 @@ void main() {
 /** Composite pass: blend layer textures in kind z-order. */
 const compositeFragmentShader = /* glsl */ `
 precision highp float;
+uniform sampler2D u_base;       // L1 display colour (precomputed backend raster)
+uniform float u_hasBase;        // 1 = use u_base as the terrain base
+uniform float u_baseOp;         // terrain opacity when u_base is active
 uniform sampler2D u_thematic;   // map mode (terrain / Köppen / Whittaker / NPP / cradle)
 uniform sampler2D u_fill;       // plates
 uniform sampler2D u_feature;    // boundaries (crust/plate)
@@ -67,7 +70,13 @@ vec3 blendLayer(vec3 dst, vec4 src, float op) {
 void main() {
   // Neutral dark background — visible when no thematic is active.
   vec3 color = vec3(0.12, 0.16, 0.22);
-  color = blendLayer(color, texture2D(u_thematic, vUv), u_thematicOp);
+  if (u_hasBase > 0.5) {
+    // The display raster already carries terrain colour, hillshade and biomes;
+    // overlays blend on top without a thematic bake at display resolution.
+    color = mix(color, texture2D(u_base, vUv).rgb, u_baseOp);
+  } else {
+    color = blendLayer(color, texture2D(u_thematic, vUv), u_thematicOp);
+  }
   color = blendLayer(color, texture2D(u_fill, vUv), u_fillOp);
   color = blendLayer(color, texture2D(u_feature, vUv), u_featureOp);
   color = blendLayer(color, texture2D(u_coastlines, vUv), u_coastlinesOp);
@@ -161,6 +170,9 @@ interface UseGPUTerrainOptions {
   dayNight?: number
   /** Phone layout: smaller textures and no full-resolution coastline bake. */
   lowMemory?: boolean
+  /** Backend-precomputed L1 display colour (16K JPEG). When present it is the
+   *  base terrain texture; overlays still composite at the baked (4K) size. */
+  displayTexture?: THREE.Texture | null
 }
 
 /** Internal composite state (one per bake/size). */
@@ -235,6 +247,7 @@ export default function useGPUTerrain({
   sunDecRad = 0,
   dayNight = 0,
   lowMemory = false,
+  displayTexture = null,
 }: UseGPUTerrainOptions): GPUTerrainResult {
   // --- Bake per-layer textures (DATA-driven only; opacity-independent) ---
   const needed = useMemo(() => neededOverlays(layers), [layers])
@@ -286,6 +299,9 @@ export default function useGPUTerrain({
       vertexShader,
       fragmentShader: compositeFragmentShader,
       uniforms: {
+        u_base: { value: displayTexture ?? b.terrainThematic },
+        u_hasBase: { value: displayTexture ? 1 : 0 },
+        u_baseOp: { value: layers.terrain ?? 1 },
         u_thematic: { value: b.terrainThematic },
         u_fill: { value: b.plates },
         u_feature: { value: b.boundaries },
@@ -309,7 +325,7 @@ export default function useGPUTerrain({
       fragmentShader: displayFragmentShader,
       uniforms: {
         u_colorMap: { value: target.texture },
-        u_directBase: { value: b.terrainWithCoastlines },
+        u_directBase: { value: displayTexture ?? b.terrainWithCoastlines },
         u_useComposite: { value: 0 },
         u_sunLonRad: { value: sunLonRad },
         u_sunDecRad: { value: sunDecRad },
@@ -399,6 +415,9 @@ export default function useGPUTerrain({
         break
       }
     }
+    u.u_base.value = displayTexture ?? baked.terrainThematic
+    u.u_hasBase.value = displayTexture ? 1 : 0
+    u.u_baseOp.value = terrainOpacity
     u.u_thematic.value = activeThematic
     u.u_thematicOp.value = thematicOp
     u.u_fill.value = baked.plates
@@ -409,7 +428,8 @@ export default function useGPUTerrain({
     u.u_coastlinesOp.value = coastOpacity
     const d = composite.displayMat.uniforms
     d.u_useComposite.value = overlayActive ? 1 : 0
-    d.u_directBase.value = coastOpacity > 0 ? baked.terrainWithCoastlines : baked.terrainThematic
+    d.u_directBase.value = displayTexture
+      ?? (coastOpacity > 0 ? baked.terrainWithCoastlines : baked.terrainThematic)
     // Minification: NearestFilter when cell layers are visible (crisp cell edges
     // when zoomed out), LinearFilter for smooth terrain-only view.
     // Keep mipmap filtering: the target is much larger than the canvas and a
@@ -417,7 +437,8 @@ export default function useGPUTerrain({
     composite.target.texture.minFilter = THREE.LinearMipmapLinearFilter
     composite.target.texture.magFilter = activeThematic === koppenTexture ? THREE.NearestFilter : THREE.LinearFilter
     uniformVersion.current++
-  }, [composite, baked, layers, overlayActive, coastOpacity, scalarThematic, koppenTexture, uccTexture])
+  }, [composite, baked, layers, overlayActive, coastOpacity, terrainOpacity, scalarThematic,
+      koppenTexture, uccTexture, displayTexture])
 
   // --- Sun uniforms on the display material (smooth slider, no re-composite) ---
   useEffect(() => {
@@ -500,9 +521,11 @@ export default function useGPUTerrain({
     ? null
     : needsFboForGlobe
       ? (composite?.target.texture ?? null)
-      : coastOpacity > 0
-        ? baked.terrainWithCoastlines
-        : baked.terrainThematic
+      : displayTexture
+        ? displayTexture
+        : coastOpacity > 0
+          ? baked.terrainWithCoastlines
+          : baked.terrainThematic
 
   return { material: composite?.displayMat ?? null, texture, renderComposite, warmOverlays }
 }
