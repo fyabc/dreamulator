@@ -249,7 +249,7 @@ graph TD
 
 Gaea 的输出不回流引擎（地形 bake 往返协议是另一条待办线）；它的消费方是：
 
-- 第 ③ 步着色：`dreamulator render --style satellite <pack 目录>`——见下节。
+- 第 ③ 步着色：`dreamulator region render --style satellite <pack 目录>`——见下节。
 - 第 ④ 步 Blender：EXR 高度做位移，着色贴图做 albedo，flow 掩膜辅助
   河流/水面材质。
 
@@ -264,7 +264,7 @@ Gaea 的输出不回流引擎（地形 bake 往返协议是另一条待办线）
 
 ```bash
 uv sync --extra media        # 首次需要（OpenEXR 读 Gaea 的高度 EXR）
-dreamulator render --style satellite <render-workdir>/demo-15_90_2350km
+dreamulator region render --style satellite <render-workdir>/demo-15_90_2350km
 # 读 <pack>/gaea-out/（有 refined-out 时优先），写 exports/canvas/<slug>/color/{albedo.png, preview.png}
 ```
 
@@ -364,9 +364,9 @@ Sea 的 Level（右击输 `400m` 最稳，或手算 −min/Height）。
 子命令，作风格参数；`--title` 可自定义标题）：
 
 ```bash
-dreamulator render --style survey <render-workdir>/demo-15_-100_2350km              # survey
-dreamulator render <pack> --style hand                              # topo.hand.png
-dreamulator render <pack> --style medieval --title "演示世界 · 海"
+dreamulator region render --style survey <render-workdir>/demo-15_-100_2350km              # survey
+dreamulator region render <pack> --style hand                              # topo.hand.png
+dreamulator region render <pack> --style medieval --title "演示世界 · 海"
 # 读 <pack>/input + <pack>/gaea-out，写 exports/canvas/<slug>/carto/
 ```
 
@@ -427,7 +427,7 @@ Earth 陆），`_lut_rgb` 查表上色；**查表值域用未 clamp 的引擎值
 ## 第③''步（变体腿）：中世纪羊皮纸插画图（medieval_render）
 
 ```bash
-dreamulator render --style survey <render-workdir>/demo-15_-100_2350km --style medieval
+dreamulator region render --style survey <render-workdir>/demo-15_-100_2350km --style medieval
 # 读 <pack>/input + <pack>/gaea-out，写 exports/canvas/<slug>/carto/medieval.png
 ```
 

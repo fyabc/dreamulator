@@ -79,6 +79,20 @@ uv run dreamulator serve --open
 浏览器自动打开 → 进入目标世界 → 选择行星 → 地图查看器（2D）或球面查看器（3D）。
 操作见[第 4 节](#4-在查看器中查看)。
 
+### 2.4 生成展示底图
+
+地图页与球面页在没有展示栅格时使用 4K 高程图逐格烘焙；要看到 16K 的平滑地形、山脊细节
+与山体阴影，在气候层构建完成后运行一次：
+
+```bash
+uv run dreamulator map display myworld --planet planet_gaia
+```
+
+命令写出 `maps/<planet>/display/colour.jpg`、16 位 DEM、瓦片与元数据，并在 `map.yaml`
+追加 `display_*` 键。刷新地图页或球面页后，浏览器按设备能力选择 16K、8K、4K 或 2K 档；
+不支持时自动回退到原路径。改动地形或气候后需要重新运行；产物未变时命令直接命中缓存。
+细节见 [CLI 参考](cli.md#整球展示栅格map-display)。
+
 ---
 
 ## 3. 配置参数
@@ -373,6 +387,11 @@ uv run dreamulator serve --open
 ├── plates.json             # 板块定义（名称、类型、cell 列表、欧拉极）
 ├── temperature.png / precipitation.png / koppen.json / climate_metadata.json
 ├── climate_monthly.msgpack # N×12 月度场（温度/降水/气压/风）
+├── display/                # 展示栅格（map display 生成；可选）
+│   ├── colour.jpg          # 16K 彩色观看图
+│   ├── dem16.tif           # 16K 16 位高程（仅本地）
+│   ├── tiles/              # 2048 见方 JPEG 金字塔（仅本地）
+│   └── meta.json           # 几何、刻度与指纹
 └── registry.yaml           # 图层依赖追踪（标记哪些下游层需要重算）
 
 <world>/branches/<name>/maps/<planet_id>/    # 分支地图（覆盖主地图，缺省沿继承链向上取）
@@ -397,6 +416,8 @@ git、不走 LFS**（`.gitignore` 已忽略）。发版由
 | `koppen.json` | ~4 MB |
 | `plates.json` | ~3 MB |
 | `elevation.png`（4096×2048 16-bit） | ~3 MB |
+| `display/colour.jpg`（16384×8192） | ~8 MB |
+| `display/dem16.tif`（16384×8192 16-bit） | ~147 MB（仅本地） |
 
 ---
 

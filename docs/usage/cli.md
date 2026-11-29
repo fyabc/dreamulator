@@ -77,7 +77,7 @@ dreamulator conlang tokenize <word>         # 显示 ASCIIPA 词的 token 分解
 
 ## 地形
 
-地形生成由 `dreamulator build` 统一管理（见 [build 命令](#构建build)）。`terrain` 子命令组现在只提供查看/导出工具。
+地形生成由 `dreamulator build` 统一管理（见 [build 命令](#构建build)）。查看、导出与出图属于地图呈现，归 `map` 命令组；旧的 `terrain …` 路径仍可用一个版本，运行时提示新名字。
 
 ### 生成地形
 
@@ -94,7 +94,7 @@ dreamulator build <world> --only geological
 ### 查看地形
 
 ```bash
-dreamulator terrain info earth --planet earth --branch terrain-dev
+dreamulator map info earth --planet earth --branch terrain-dev
 ```
 
 显示高程范围、板块数、种子、节点数等摘要信息。
@@ -102,7 +102,7 @@ dreamulator terrain info earth --planet earth --branch terrain-dev
 ### 打开输出目录
 
 ```bash
-dreamulator terrain open earth --planet earth --branch terrain-dev
+dreamulator map open earth --planet earth --branch terrain-dev
 ```
 
 在文件资源管理器中打开地形输出目录。
@@ -110,7 +110,7 @@ dreamulator terrain open earth --planet earth --branch terrain-dev
 ### 验证地形基准
 
 ```bash
-dreamulator terrain validate earth --planet earth --branch terrain-dev
+dreamulator map validate earth --planet earth --branch terrain-dev
 ```
 
 用种子 42 重新生成地形，与 `benchmark.json` 对比。偏差超阈值时退出码非零。
@@ -328,26 +328,27 @@ dreamulator guard archive demo --limit 20
 
 ---
 
-## 地图、区域与画布（map / region / canvas / render）
+## 地图、区域与画布（map / region / canvas）
 
-地图类产品按对象分为三组，再加一个共用的出图命令：
+地图类产品按对象分为三组：整颗星球的呈现与数据出口、单个区域的交换包与出图、大陆级画布生产链。
 
 | 命令 | 对象 | 用途 |
 |---|---|---|
 | `map layers` | 整颗星球 | 地图图层烘焙为彩色 PNG，与前端逐字节同色 |
 | `map globe` | 整颗星球 | 太空俯瞰镜头：地表与云纹理、双层云、大气和圆盘静帧 |
+| `map display` | 整颗星球 | L1 展示栅格：16K 彩色图、16 位 DEM 与瓦片金字塔 |
 | `region pack` | 单个区域 | 从世界高程与气候取样一个方形区域数据包。 |
 | `region build` | 单个区域 | 数据包的高清地形：terrain-diffusion 细化加水文（SPL 程序化侵蚀已于 2026-11-08 退役） |
 | `canvas …` | 全球画布 | 整块大陆的 90 m 画布链：规划、生成、侵蚀、水文、裁窗和总览图 |
-| `render` | 数据包 | 区域包与画布裁窗通用的出图：卫星真彩或制图风格 |
+| `region render` | 数据包 | 区域包与画布裁窗通用的出图：卫星真彩或制图风格 |
 
 两条出图路线的区别：
-- **区域路线**先用 `region pack` 准备窗口，再用 `region build` 细化并通过 `render` 出图。
+- **区域路线**先用 `region pack` 准备窗口，再用 `region build` 细化并通过 `region render` 出图。
   这条路线不经过全球画布，适合单张图和快速试验。
-- **画布路线**（`canvas plan` → `canvas generate` → `canvas run` → `canvas window` → `render`）先把整块
+- **画布路线**（`canvas plan` → `canvas generate` → `canvas run` → `canvas window` → `region render`）先把整块
   大陆生成为 90 m 画布并做完水文，裁出的窗口在画布之间连续，适合正式产品。
 
-`dreamulator export …` 是这些命令的旧路径，仍可用一个版本：运行时会提示新名字，帮助里不再列出。
+`dreamulator terrain info|export|validate|open`、顶层 `render` 与 `dreamulator export …` 是旧路径，仍可用一个版本：运行时会提示新名字，帮助里不再列出。
 
 ### 整球图层（map layers）
 
@@ -387,6 +388,26 @@ dreamulator map layers demo -l temperature_diff,koppen_agreement \
 `--compare-mesh` 指定差值图层的参照网格，两者必须是同一套格点。
 
 输出为 RGBA PNG（未着色处透明），文件名 `<layer>.png`。
+
+### 整球展示栅格（map display）
+
+把网格渲染成 16384×8192 的观看图：C1 插值、按物理场调制的细节、纬度感知的山体阴影和
+像素级群系着色。请在气候层构建完成后运行，颜色会读取 Köppen 与温度；没有气候时退回纯
+分层设色。命令只写 `maps/<planet>/display/` 并在 `map.yaml` 追加 `display_*` 键，不改变
+4K `elevation.png` 与交换分辨率。导入高程的世界不生成展示栅格。
+
+```bash
+dreamulator map display demo --planet satellite_demo
+dreamulator map display demo -p satellite_demo --force --workers 8   # 忽略缓存重算
+dreamulator map display demo -p satellite_demo --levels 0,1,2        # 概览级别（默认 0,1,2）
+```
+
+产物包括 `colour.jpg`（16K 彩色图）、`dem16.tif`（16K 16 位高程，仅本地）、
+`tiles/z{z}/`（2048 瓦片）与 `meta.json`。实际进程数按当前可用内存自动限制，`--workers`
+只是上限，实际值写在 `meta.json`，运行中内存不足时会减半进程数重试。在 20 万格世界上，6 到 8 个进程约需 6 分钟；
+缓存命中且产物齐全时数秒返回。静态站只发布彩色图与 `meta.json`，浏览器按设备档位
+（桌面最多 16K、手机最多 4K、低内存 2K）加载，并可回退到 4K 逐格烘焙。技术细节见
+[展示栅格](../design/pipelines/display-raster.md)。
 
 ### 区域数据包（region pack）
 
@@ -428,7 +449,7 @@ dreamulator region pack --from-image local.png --px-km 0.35 \
     --z-range=-200,3000 --climate-file local-climate.yaml \
     --lat -41 --lon 174 --out-res 3072 -o exports/local-pack
 dreamulator region build exports/local-pack --td <terrain-diffusion-repo>
-dreamulator render exports/local-pack --style survey -o exports/local-survey
+dreamulator region render exports/local-pack --style survey -o exports/local-survey
 ```
 
 `--z-range` 把整数图的全量程映射为米值。也可以改用 `--mapping-file mapping.yaml`，
@@ -496,7 +517,7 @@ dreamulator canvas run data/worlds/<world>/canvases/<画布名> --canvas <画布
 
 # S3 与出图
 dreamulator canvas window <画布目录> --lat 15 --lon -100 --span-km 550
-dreamulator render <窗口包> --style all                # topo、relief 与 biome 三张
+dreamulator region render <窗口包> --style all                # topo、relief 与 biome 三张
 dreamulator canvas mosaic data/worlds/<world>/canvases/<画布名> --step 2
 ```
 
@@ -536,7 +557,7 @@ dreamulator canvas mosaic data/worlds/<world>/canvases/<画布名> --step 2
 
 ```bash
 uv sync --extra media        # 首次需要（OpenEXR）
-dreamulator render data/worlds/demo/packs/demo-15_90_2350km --style satellite
+dreamulator region render data/worlds/demo/packs/demo-15_90_2350km --style satellite
 # 默认读 <pack>/gaea-out/（有 refined-out 时优先），写 exports/canvas/<slug>/color/{albedo.png, preview.png}
 # --gaea / --output 可覆盖；--no-texture 关闭植被纹理（默认开）
 ```
@@ -586,12 +607,12 @@ dreamulator region build <pack> --mode hydrology
 命令（`--style`）：
 
 ```bash
-dreamulator render <pack> --style survey                # 分层设色测绘图 topo.png（默认）
-dreamulator render <pack> --style relief                # 遥感自然色晕渲 relief.png
-dreamulator render <pack> --style biome                 # 群系图 biome.png
-dreamulator render <pack> --style all                   # 一键出 topo + relief + biome 三张
-dreamulator render <pack> --style hand                  # 旧印刷质感 topo.hand.png
-dreamulator render <pack> --style medieval --title "演示世界 · 未知海域"
+dreamulator region render <pack> --style survey                # 分层设色测绘图 topo.png（默认）
+dreamulator region render <pack> --style relief                # 遥感自然色晕渲 relief.png
+dreamulator region render <pack> --style biome                 # 群系图 biome.png
+dreamulator region render <pack> --style all                   # 一键出 topo + relief + biome 三张
+dreamulator region render <pack> --style hand                  # 旧印刷质感 topo.hand.png
+dreamulator region render <pack> --style medieval --title "演示世界 · 未知海域"
 # 读 <pack>/input + <pack>/gaea-out（或 --gaea 指向 refined-out）
 # survey → carto/{topo.svg, topo.png}；relief → carto/{relief.svg, relief.png}；
 # biome → carto/{biome.svg, biome.png}；hand → carto/topo.hand.png；medieval → carto/medieval.png

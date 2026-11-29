@@ -157,7 +157,7 @@ uv run dreamulator build myworld --only geological
 验证：
 
 ```bash
-uv run dreamulator terrain info myworld --planet planet_gaia
+uv run dreamulator map info myworld --planet planet_gaia
 ```
 
 预期输出（关键几行）：

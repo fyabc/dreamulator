@@ -77,6 +77,10 @@ EcologyEngine ── 群系 / NPP（消费 mesh 上的 T/P）
 CivilizationEngine ── 文明推演（消费地形/气候/生态底图）
 ```
 
+DAG 之外还有一条观看链：气候完成后可以运行 `dreamulator map display`，从网格生成
+16384×8192 的展示栅格（彩色图、16 位 DEM 与瓦片），供地图页、球面与导出图使用。它是纯派生
+产物，不进入引擎 DAG，也不被后续层读取；技术参考见 [display-raster.md](display-raster.md)。
+
 ## 分支与增量重建
 
 每个分支只重跑受影响的层（如 geological 层分叉只重跑地图段），引擎输出按层落在

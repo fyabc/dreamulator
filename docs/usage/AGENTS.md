@@ -8,7 +8,7 @@
 
 - `build-progress.md` 说明 API 后台构建、真实阶段、错误提示与任务状态的保存范围。
 - `getting-started.md` — 新手教程（零基础完整链路：创建世界 → 设参数 → 构建 → 查看 → 出图）
-- `cli.md` — CLI 命令参考（init、list、info、validate、schema、delete、branch、conlang、terrain、build、climate、data、narrate、guard、export、explore-seeds、serve）
+- `cli.md` — CLI 命令参考（init、list、info、validate、schema、delete、branch、conlang、build、climate、data、narrate、guard、map、region、canvas、serve）
 - `skills.md` — 项目技能速查（Claude Code 与 Codex 共用）（/grill-world 拷问、/read-map 读图、/narrate 叙述、/audit-doc 文档审计、/diagnose-climate 气候诊断）
 - `map-workflow.md` — 地图工作流指南（CVT 网格地形生成 → 查看器检查 → 可选 Gaea 精细化的完整流程）
 - `terrain-chain.md` — 地形视频链主手册（region pack → terrain-diffusion 细化 + 水文提取 → colorize/carto/blender 渲染腿）

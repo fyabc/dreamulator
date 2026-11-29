@@ -1534,6 +1534,15 @@ def export_equirectangular(
 线性归一化到 `[0, 65535]`，uint16 数组直接交给 Pillow 的 `I;16` 模式。
 编解码的可逆实现在 `elevation_codec.py`（`encode_elevation` / `decode_elevation`）。
 
+### 10.1.1 展示栅格（独立命令）
+
+上面的 4K 映射保留每个格子的常数颜色，是交换格式而不是观看格式。需要 16K 展示图时，
+在气候层构建完成后单独运行 `dreamulator map display`：它读取网格与气候字段，做球面 C1
+插值、按物理场调制的细节、山体阴影与群系着色，写出 `display/colour.jpg`、16 位 DEM 与
+瓦片金字塔，并在 `map.yaml` 追加 `display_*` 键。该命令不改变 `elevation.png`、
+`width/height` 或任何引擎数据，失败也不影响世界构建。技术细节见
+[展示栅格](display-raster.md)。
+
 ### 10.2 投影支持
 
 后端导出固定为**等距圆柱投影**（`MapProjection` 枚举仅 `EQUIRECTANGULAR`）——
