@@ -510,15 +510,10 @@ def hillshade(
     height_m: np.ndarray, km_per_px: float, azimuth_deg: float = 315.0, altitude_deg: float = 45.0
 ) -> np.ndarray:
     """Classic hillshade (0..1) for the preview composite — never baked into
-    the albedo."""
-    step_m = km_per_px * 1000.0
-    gy, gx = np.gradient(height_m, step_m)
-    slope = np.pi / 2.0 - np.arctan(np.hypot(gx, gy))
-    aspect = np.arctan2(-gx, gy)
-    az = np.radians(azimuth_deg)
-    alt = np.radians(altitude_deg)
-    hs = np.sin(alt) * np.sin(slope) + np.cos(alt) * np.cos(slope) * np.cos(az - aspect)
-    return np.asarray(np.clip(hs, 0.0, 1.0))
+    the albedo.  Shares the light model with the display raster."""
+    from dreamulator.map.cartography import hillshade as shared_hillshade
+
+    return shared_hillshade(height_m, km_per_px, azimuth_deg, altitude_deg)
 
 
 def compose_preview(albedo: np.ndarray, height_m: np.ndarray, km_per_px: float) -> np.ndarray:
