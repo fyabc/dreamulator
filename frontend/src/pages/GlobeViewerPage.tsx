@@ -22,12 +22,10 @@ import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
-import AwaitingBuildBanner from '../components/map/AwaitingBuildBanner'
 import ClimateLegend from '../components/map/ClimateLegend'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import AtlasIcon from '../components/AtlasIcon'
-import MapResultModeControl from '../components/map/MapResultModeControl'
-import MapBuildControl from '../components/map/MapBuildControl'
+import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { isMonthlyLayer } from '../components/map/climateTime'
 import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
@@ -298,10 +296,10 @@ export default function GlobeViewerPage() {
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col'}>
       <WorldContextSlot>
-        {trialReady && <MapResultModeControl mode={developmentReady ? trial.mode : 'official'} onChange={trial.selectMode}
-          ready={developmentReady} />}
-        {worldName && <MapBuildControl key={selectedBranch ?? 'root'} world={worldName}
-          branch={selectedBranch} onBuilt={() => trial.selectMode('official')} />}
+        {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
+          planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)}
+          awaitingBuild={awaitingBuild} mode={trial.mode} hasResult={trial.hasResult}
+          onModeChange={trial.selectMode} onRunClimate={openTrial} onBuilt={() => trial.selectMode('official')} />}
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanet?.name ?? selectedPlanet ?? t('title.globe')} view="globe"
@@ -387,9 +385,6 @@ export default function GlobeViewerPage() {
             {t('msg.tryTemperature')}
           </button>}
         </div>
-      )}
-      {awaitingBuild && !cleanMode && (
-        <AwaitingBuildBanner world={worldName} branch={selectedBranch} />
       )}
       {(metaError || elevError || cvtMeshError) && (
         <div className="bg-red-900/20 border-b border-red-700/30 px-4 py-2 text-sm text-red-300 text-center">

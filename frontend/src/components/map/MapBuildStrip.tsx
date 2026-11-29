@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../AtlasIcon'
 import type { BuildJob, BuildPlan } from '../../api/buildJobs'
 import { layerIcon, layerNodeState, type LayerNodeState } from './layerStripState'
+import { buildSummaryKind } from './mapTopStatusBarState'
 
 const NODE_CLASS: Record<LayerNodeState, string> = {
   fresh: 'border-emerald-700/50 bg-emerald-900/20 text-emerald-300/70',
@@ -57,24 +58,26 @@ export default function MapBuildStrip({ plan, job, active, open, onToggle }: Pro
   const { t } = useTranslation('map')
   const label = (name: string) => t(`worlds:layer.${name}`)
   const recompute = new Set(plan.recompute)
-  const pending = plan.start_layer ? plan.recompute.length : 0
   const done = job?.stages.filter(stage => stage.state === 'succeeded' || stage.state === 'skipped').length ?? 0
   const total = job?.stages.length ?? 0
   const nodes = plan.layers.map(layer => ({
     layer,
     state: layerNodeState(layer, { active, recompute, job }),
   }))
-  const summary = active
-    ? `${done}/${total || '…'}`
-    : pending ? t('buildPlan.count', { count: pending }) : ''
-  const aria = active
+  // Building, then the plan's verdict: never built, layers to rebuild, or current.
+  const kind = buildSummaryKind(plan, active)
+  const summary = kind === 'building'
+    ? t('buildPlan.summaryBuilding', { done, total: total || '…' })
+    : kind === 'pending' ? t('buildPlan.summaryPending', { count: plan.recompute.length })
+      : kind === 'unbuilt' ? t('buildPlan.summaryUnbuilt') : ''
+  const aria = kind === 'building'
     ? t('buildPlan.ariaBuilding', { done, total: total || '…' })
-    : pending
+    : kind === 'pending'
       ? t('buildPlan.ariaPending', {
-          count: pending,
+          count: plan.recompute.length,
           layers: plan.recompute.map(label).join(t('buildPlan.listSeparator')),
         })
-      : t('buildPlan.fresh')
+      : t(kind === 'unbuilt' ? 'buildPlan.summaryUnbuilt' : 'buildPlan.fresh')
 
   return (
     <button type="button" aria-expanded={open} aria-label={aria} title={t('buildPlan.title')}
