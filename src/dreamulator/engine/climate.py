@@ -259,6 +259,24 @@ class ClimateEngine(BaseEngine):
         self.report_step("export_climate")
         export_climate_layers(mesh, export_dir, config, climate_provenance=gcm_provenance)
 
+        if config.display_preview:
+            self.report_step("display_preview")
+            try:
+                from dreamulator.map.display_preview import generate_display_preview
+
+                preview = generate_display_preview(
+                    self.maps_output_dir / planet.id,
+                    planet.id,
+                    mesh,
+                    sea_level_m=float(config.sea_level_offset_m),
+                    radius_km=float(config.radius_km),
+                    seed=int(config.seed),
+                )
+                if preview is not None:
+                    logger.info("Display preview ready: %s", preview.get("width"))
+            except Exception as error:  # noqa: BLE001 - preview must not fail the build
+                logger.warning("Display preview failed: %s", error)
+
         # ---- 7. Write summary YAML ----
         self.report_step("summarize_climate")
         summary = climate_summary(mesh, planet, config)

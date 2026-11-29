@@ -186,7 +186,8 @@ uv run dreamulator build myworld --only climate
 ```
 
 这一步约 9 分钟：引擎计算温度场、风场、水汽输送、降水，最后做气候分类
-（[气候管线](../design/pipelines/climate-pipeline.md)）。
+（[气候管线](../design/pipelines/climate-pipeline.md)），并在结尾生成一次 4K truth
+预览，打开地图页即可先看到 truth 地形；16K 全量展示图另行运行 `map display`。
 
 验证：
 

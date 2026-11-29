@@ -36,6 +36,7 @@ export interface MapMetadata {
   display_height?: number | null
   display_levels?: number[] | null
   display_palette?: string | null
+  display_preview?: boolean | null
   display_elevation_min_m?: number | null
   display_elevation_max_m?: number | null
 }

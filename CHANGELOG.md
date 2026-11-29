@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 完整构建在气候层结束后自动生成 4K truth 预览，地图页无需等待 16K 展示图即可看到 truth 地形；`map display --preview` 可单独生成，已有全量展示图时不会降级覆盖。预览与全量共用 `display/` 契约，只在 `map.yaml` 增加 `display_preview` 标记。
+
 - 高程 truth 第一版：地图目录按 `terrain/`、`mesh/`、`geology/`、`climate/`、`display/` 分开；生成世界在地质导出前物化默认 8192×4096 的高程真值（16K 作为可选最终档），200k CVT 网格从 truth 按 Voronoi 面积加权重新采样，4K 交换图、展示栅格与区域包都读取 truth。旧世界保留平铺路径回退，`map migrate-layout` 可一次性整理目录。truth 只存高程，冰厚与湖泊掩膜仍由网格提供。
 
 - 新增 L1 展示栅格：`dreamulator map display` 从 CVT 网格生成 16384×8192 的观看图，做球面 C1 插值、按起伏与陆壳调制的 25–150 km 山脊细节、纬度感知山体阴影和群系着色，同时写出 16 位 DEM、2048 见方的塔层 0–2 与可复用的缓存记录。20 万格世界用 6 到 8 个进程约 6 分钟，彩色图约 8 MB；进程数按当前可用内存自适应，运行中内存不足时自动减半重试。山体阴影的坡度到明暗换算与区域、画布的卫星渲染共用同一模块。地图页与球面按设备能力加载 16K、8K、4K 或 2K 档，不支持或解码失败时回退到原来的 4K 逐格烘焙；4K `elevation.png` 与交换分辨率保持不变，导入高程的世界不生成展示栅格。静态站只发布彩色图与元数据，发布包排除 DEM 与瓦片，部署工作流新增 950 MiB 体积守卫。技术参考见 `docs/design/pipelines/display-raster.md`。

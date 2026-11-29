@@ -401,7 +401,11 @@ dreamulator map layers demo -l temperature_diff,koppen_agreement \
 dreamulator map display demo --planet satellite_demo
 dreamulator map display demo -p satellite_demo --force --workers 8   # 忽略缓存重算
 dreamulator map display demo -p satellite_demo --levels 0,1,2        # 概览级别（默认 0,1,2）
+dreamulator map display demo -p satellite_demo --preview             # 只出 4K 快速预览
 ```
+
+完整 `build` 在气候层完成后会自动生成 4K 预览，地图页立即可用；`--only geological`
+不触发预览，可手动运行 `map display --preview`。已有全量展示图时，预览不会降级覆盖它。
 
 产物包括 `colour.jpg`（16K 彩色图）、`dem16.tif`（16K 16 位高程，仅本地）、
 `tiles/z{z}/`（2048 瓦片）与 `meta.json`。实际进程数按当前可用内存自动限制，`--workers`
