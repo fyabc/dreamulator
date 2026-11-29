@@ -12,7 +12,8 @@ directory or a layout root (every canvas, or those ``--canvas`` names):
 * ``erode``     erosion and deposition, written as ``surface_process/`` increments
 * ``hydrology`` S2 out-of-core fill, lakes and river segments on the installed surface
 * ``run``       erode (optional) then hydrology, skipping finished steps
-* ``window``    S3 region window pack for ``dreamulator render`` (runs hydrology first if needed)
+* ``window``    S3 region window pack for ``dreamulator region render``
+             (runs hydrology first if needed)
 * ``mosaic``    full-resolution overview image
 
 Library code lives in ``map/td_canvas*.py`` (S1) and ``media/canvas_*.py`` (S2, S3); this module
@@ -858,7 +859,10 @@ def canvas_window(
     ),
     surface: str = typer.Option("auto", "--surface", help=_SURFACE_HELP),
 ) -> None:
-    """S3 window: crop a region pack for `dreamulator render` (runs S2 first if unfinished)."""
+    """S3 window: crop a region pack for `dreamulator region render`.
+
+    Runs S2 first if it is unfinished.
+    """
     from dreamulator.media.canvas_window import CanvasSource, crop_canvas_window
 
     _require_canvas_dir(canvas)

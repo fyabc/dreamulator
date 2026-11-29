@@ -52,11 +52,12 @@ app.add_typer(snapshot_app, name="snapshot")
 conlang_app = typer.Typer(help="Conlang tools for language design and sound change simulation.")
 app.add_typer(conlang_app, name="conlang")
 
-# Terrain subcommand group
+# Terrain inspection and export moved to `map`; the old group stays hidden for
+# one release so existing scripts keep working.
 terrain_app = typer.Typer(
-    help="Terrain inspection and export utilities. Use `build --only geological` to generate.",
+    help="Deprecated: use `dreamulator map info|export|validate|open`.",
 )
-app.add_typer(terrain_app, name="terrain")
+app.add_typer(terrain_app, name="terrain", hidden=True)
 
 # Guard (harness) subcommand group — stale detection + decision-record management
 guard_app = typer.Typer(
@@ -272,13 +273,20 @@ app.add_typer(climate_app, name="climate")
 
 # Map, region and canvas product groups plus the shared renderer — imported late
 # to avoid a circular import.  `export` keeps the pre-2026-11 paths, hidden.
-from dreamulator.cli_export import export_app, export_render, map_app, region_app  # noqa: E402
+from dreamulator.cli_export import (  # noqa: E402
+    _deprecated,
+    export_app,
+    export_render,
+    map_app,
+    region_app,
+)
 from dreamulator.cli_export_canvas import canvas_app  # noqa: E402
 
 app.add_typer(map_app, name="map")
 app.add_typer(region_app, name="region")
 app.add_typer(canvas_app, name="canvas")
-app.command("render")(export_render)
+region_app.command("render")(export_render)
+app.command("render", hidden=True)(_deprecated(export_render, "region render"))
 app.add_typer(export_app, name="export", hidden=True)
 
 # Data package group — versioned dev data packages (M1-P1), imported late.
@@ -1646,6 +1654,17 @@ def terrain_export(
     console.print(f"[green]Exported terrain data to {output}[/green]")
     for f in sorted(output.iterdir()):
         console.print(f"  {f.name}")
+
+
+# Terrain inspection and data export now belong to the `map` group; registering
+# the same callbacks there keeps one implementation for both paths.
+for _name, _command in (
+    ("info", terrain_info),
+    ("export", terrain_export),
+    ("validate", terrain_validate),
+    ("open", terrain_open),
+):
+    map_app.command(_name)(_command)
 
 
 if __name__ == "__main__":

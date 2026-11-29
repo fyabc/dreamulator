@@ -184,6 +184,22 @@ class MapMetadata(BaseModel):
     #: Set when the elevation raster was imported from an external tool
     #: (absent for pipeline-generated terrain).
     elevation_import: ElevationImportProvenance | None = None
+    #: L1 display raster (viewer product, separate from the 4K exchange raster).
+    display_color: str | None = Field(
+        default=None, description="Relative path of the display colour image"
+    )
+    display_width: int | None = Field(default=None, gt=0, description="Display raster width")
+    display_height: int | None = Field(default=None, gt=0, description="Display raster height")
+    display_levels: list[int] | None = Field(
+        default=None, description="Overview pyramid levels written next to the display raster"
+    )
+    display_palette: str | None = Field(default=None, description="Display colour palette name")
+    display_elevation_min_m: float | None = Field(
+        default=None, description="Display raster 16-bit encoding minimum"
+    )
+    display_elevation_max_m: float | None = Field(
+        default=None, description="Display raster 16-bit encoding maximum"
+    )
 
 
 def map_metadata_result(data: dict[str, Any]) -> dict[str, Any]:

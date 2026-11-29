@@ -31,14 +31,18 @@ def _commands(*path: str) -> list[str]:
 
 def test_object_groups_are_top_level() -> None:
     top = _commands()
-    for group in ("map", "region", "canvas", "render"):
+    for group in ("map", "region", "canvas"):
         assert group in top
-    assert "export" not in top  # hidden
+    # `terrain` and `render` moved into `map`/`region`; their old paths stay
+    # hidden for one release.
+    assert "render" not in top
+    assert "terrain" not in top
+    assert "export" not in top
 
 
 def test_group_contents() -> None:
-    assert _commands("map") == ["layers", "globe"]
-    assert _commands("region") == ["pack", "build"]
+    assert _commands("map") == ["layers", "globe", "display", "info", "export", "validate", "open"]
+    assert _commands("region") == ["pack", "build", "render"]
     assert _commands("canvas") == [
         "plan",
         "refine",
@@ -64,5 +68,10 @@ def test_old_paths_still_resolve() -> None:
         ("export", "render"),
         ("export", "canvas", "hydrology"),
         ("export", "canvas", "mesh-sea-lake"),
+        ("terrain", "info"),
+        ("terrain", "export"),
+        ("terrain", "validate"),
+        ("terrain", "open"),
+        ("render",),
     ):
         _help(*path)
