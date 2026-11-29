@@ -204,6 +204,7 @@ def run_terrain_pipeline(
     tectonic_state: TerrainPipelineResult | None = None,
     on_progress: Callable[[str], None] | None = None,
     on_tectonic_step: Callable[[int, int], None] | None = None,
+    on_truth_block: Callable[[int, int], None] | None = None,
 ) -> TerrainPipelineResult:
     """Run the terrain generation pipeline.
 
@@ -227,6 +228,7 @@ def run_terrain_pipeline(
             Requires an explicit downstream stage list and disabled stage caching.
         on_progress: Observe the start of each computed stage, excluding cache hits.
         on_tectonic_step: Observe completed tectonic iterations and their total.
+        on_truth_block: Observe completed truth blocks and their total.
 
     Returns:
         TerrainPipelineResult with generated data.
@@ -766,6 +768,13 @@ def run_terrain_pipeline(
             upgrade_large_endorheic_lakes(result.mesh.cells, config.sea_level_offset_m)
             from .terrain_truth import materialize_truth
 
+            def _truth_progress(done: int, total: int) -> None:
+                if on_truth_block is not None:
+                    on_truth_block(done, total)
+                step = max(1, total // 4)
+                if done == total or done % step == 0:
+                    _console.print(f"  [dim]truth blocks {done}/{total}[/dim]")
+
             meta = materialize_truth(
                 result.mesh,
                 layout.path("truth_tif", for_write=True).parent,
@@ -776,6 +785,7 @@ def run_terrain_pipeline(
                 width=config.truth_width,
                 height=config.truth_height,
                 block_px=config.truth_block_px,
+                on_progress=_truth_progress,
             )
             truth = read_truth(output_dir)
             if truth is None:  # pragma: no cover - materialize just wrote it

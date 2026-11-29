@@ -55,7 +55,7 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 | 7/8 | 极地冰盖 | `:638` | 同 §8 极地冰盖（相位开始前先标记封闭盆地湖泊，见 §9） |
 | 8/8 | 导出 | `:650` | 同 §导出（大内流湖升级在本相位开头） |
 
-冰盖之后、导出之前还有 truth 阶段：物化 16K 高程 truth 并用它重采样网格，详见
+冰盖之后、导出之前还有 truth 阶段：物化 8K 高程 truth 并用它重采样网格，详见
 [地质管线](geological-pipeline.md) §10.1.1。
 
 全球网格上不做河网汇流；渲染用的汇流、河流与湖泊在高分辨率画布链上计算，见
@@ -71,7 +71,7 @@ stellar/planets 参数（astronomy）
       │  luminosity / orbit / tilt / rotation / greenhouse
       ▼
 GeologicalEngine ── terrain_pipeline 8 相位（默认跳过 6/8 气候）
-      │  地形完成后物化 16K truth，并重采样 200k 网格
+      │  地形完成后物化 8K truth，并重采样 200k 网格
       │  maps/{planet}/terrain/truth.tif + mesh/ + geology/ + climate/ + display/
       ▼
 ClimateEngine ── 写回 mesh 气候字段

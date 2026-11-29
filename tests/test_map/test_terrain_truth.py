@@ -94,6 +94,24 @@ def test_materialize_is_deterministic_and_single_band(tmp_path: Path, mesh) -> N
     assert np.isfinite(truth.metres()).all()
 
 
+def test_materialize_reports_block_progress(tmp_path: Path, mesh) -> None:
+    calls: list[tuple[int, int]] = []
+    materialize_truth(
+        mesh,
+        tmp_path / "terrain",
+        planet_id="p",
+        sea_level_m=0.0,
+        radius_km=6371.0,
+        seed=7,
+        width=128,
+        height=64,
+        block_px=32,
+        workers=1,
+        on_progress=lambda done, total: calls.append((done, total)),
+    )
+    assert calls and calls[-1] == (8, 8)
+
+
 def test_area_mean_downsample_preserves_a_constant_field() -> None:
     values = np.full((64, 128), 1234, dtype=np.uint16)
     assert np.allclose(downsample_area_mean(values, 32, 16), 1234.0)

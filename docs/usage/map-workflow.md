@@ -384,7 +384,7 @@ uv run dreamulator serve --open
 <world>/maps/<planet_id>/              # 主世界地图
 ├── map.yaml                # MapMetadata、data_model 与 truth 引用
 ├── terrain/                # 高程权威与交换图
-│   ├── truth.tif           # 16K 高程 truth（生成世界）
+│   ├── truth.tif           # 8K 高程 truth（生成世界；16K 可选）
 │   ├── truth.json
 │   └── exchange.png        # 4K 16-bit 交换图（旧名 elevation.png）
 ├── mesh/                   # CVT 网格（合并 + 几何/字段拆分）
@@ -414,7 +414,7 @@ git、不走 LFS**（`.gitignore` 已忽略）。发版由
 | `koppen.json` | ~4 MB |
 | `plates.json` | ~3 MB |
 | `terrain/exchange.png`（4096×2048 16-bit） | ~3 MB |
-| `terrain/truth.tif`（16384×8192 16-bit） | ~147 MB（仅本地/发布包） |
+| `terrain/truth.tif`（8192×4096 16-bit） | ~37 MB（仅本地/发布包；16K 最终档约 147 MB） |
 | `display/colour.jpg`（16384×8192） | ~8 MB |
 | `display/dem16.tif`（16384×8192 16-bit） | ~147 MB（仅本地） |
 
