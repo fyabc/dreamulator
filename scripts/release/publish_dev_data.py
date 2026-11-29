@@ -144,16 +144,29 @@ def main() -> None:
         staging = Path(tmp)
         staging_maps = staging / "maps" / planet_id
         _run_importers(staging_maps, recipe)
-        from dreamulator.map.export import MESH_FILENAME
+        from dreamulator.map.export import find_mesh_file
+        from dreamulator.map.layout import PlanetLayout
 
-        _verify_clean_mesh(staging_maps / MESH_FILENAME)
+        layout = PlanetLayout.for_planet(staging_maps, planet_id)
+        mesh_path = find_mesh_file(staging_maps)
+        if mesh_path is None:
+            raise RuntimeError("staging has no mesh")
+        _verify_clean_mesh(mesh_path)
 
-        base_files = ["elevation.png", MESH_FILENAME, "plates.json", "map.yaml"]
+        # The package stays a flat four-file transport; installation maps the
+        # names into the canonical world layout.
+        base_files = [
+            ("elevation.png", layout.path("exchange_png")),
+            ("cvt_mesh.json", mesh_path),
+            ("plates.json", layout.path("plates_json")),
+            ("map.yaml", staging_maps / "map.yaml"),
+        ]
         files = []
-        for name in base_files:
-            p = staging_maps / name
+        for name, source in base_files:
             rel = f"maps/{planet_id}/{name}"
-            files.append(PackageFile(path=rel, sha256=file_sha256(p), size_bytes=p.stat().st_size))
+            files.append(
+                PackageFile(path=rel, sha256=file_sha256(source), size_bytes=source.stat().st_size)
+            )
 
         manifest = DevDataManifest(
             world=world,
@@ -171,8 +184,8 @@ def main() -> None:
         artifacts.mkdir(parents=True, exist_ok=True)
         tar_path = artifacts / asset_name
         with tarfile.open(tar_path, "w:gz") as tar:
-            for name in base_files:
-                tar.add(staging_maps / name, arcname=f"maps/{planet_id}/{name}")
+            for name, source in base_files:
+                tar.add(source, arcname=f"maps/{planet_id}/{name}")
             tar.add(staging / "manifest.json", arcname="manifest.json")
 
         package_sha256 = file_sha256(tar_path)

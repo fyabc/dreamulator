@@ -79,7 +79,8 @@ def test_monthly_roundtrip_preserves_values_and_bin_days(tmp_path: Path) -> None
     p = np.abs(rng.normal(5.0, 5.0, size=(137, 12)))
     bin_days = 686.98 / 12  # Martian month
     write_climate_monthly(tmp_path, t, p, bin_days=bin_days, month_0="ls_0")
-    t2, p2, bd2 = load_monthly_climate(tmp_path / "climate_monthly.msgpack")
+    monthly = tmp_path / "climate" / "climate_monthly.msgpack"
+    t2, p2, bd2 = load_monthly_climate(monthly)
     # int16 quantization: relative precision ~1e-4 of the range.
     np.testing.assert_allclose(t2, t, atol=0.02)
     np.testing.assert_allclose(p2, p, atol=0.02)

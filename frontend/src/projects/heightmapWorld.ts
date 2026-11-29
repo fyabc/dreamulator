@@ -420,9 +420,9 @@ async function worldFiles(world: HeightmapWorld) {
   files.set(`${geologicalInput}/elevation_sources/${heightmap.sha256}.bin`, heightmap.original)
   put(`maps/${heightmapPlanet}/map.yaml`, { planet_id: heightmapPlanet, projection: 'equirectangular',
     width: dimensions[0], height: dimensions[1], elevation_min_m: scale.minM, elevation_max_m: scale.maxM,
-    sea_level_m: scale.seaLevelM })
+    sea_level_m: scale.seaLevelM, data_model: { layout_version: 1 } })
   if (mapping.mode === 'threshold') {
-    files.set(`maps/${heightmapPlanet}/elevation.png`, await thresholdElevationPng(heightmap, mapping))
+    files.set(`maps/${heightmapPlanet}/terrain/exchange.png`, await thresholdElevationPng(heightmap, mapping))
   }
   put(heightmapCreationPath, { version: 1, id, title, created, seed, meshCells, filename: heightmap.filename,
     sha256: heightmap.sha256, params, mapping, temperature: Boolean(temperature) })
@@ -451,7 +451,9 @@ export async function readHeightmapSnapshot({ id, files, parse }: CreationSnapsh
       if (!original) throw new Error('Original heightmap is missing')
       return original
     }, () => parse(`${experimentDir}/temperature.json`),
-    async () => files.get(`maps/${heightmapPlanet}/elevation.png`))
+    async () =>
+      files.get(`maps/${heightmapPlanet}/terrain/exchange.png`) ??
+      files.get(`maps/${heightmapPlanet}/elevation.png`))
 }
 
 export async function readHeightmapWorldParts(id: string, value: unknown,

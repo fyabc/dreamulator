@@ -367,20 +367,22 @@ def _write_mesh_with_habitability(
     Overwrites the existing mesh file in place (matching the climate and ecology
     engines) so the frontend and downstream engines see the new fields.
     """
-    from ..map.export import LEGACY_MESH_FILENAME, MESH_FILENAME, iter_mesh_files, save_cvt_mesh
+    from ..map.export import iter_mesh_files, save_cvt_mesh
+    from ..map.layout import PlanetLayout, planet_root_for
 
     if planet_id is not None:
-        target = maps_output_dir / planet_id / MESH_FILENAME
-        legacy = maps_output_dir / planet_id / LEGACY_MESH_FILENAME
+        layout = PlanetLayout.for_planet(maps_output_dir / planet_id, planet_id)
+        target = layout.path("mesh_combined", for_write=True)
+        legacy = layout.root / "cvt_mesh.json"
         if target.exists() or legacy.exists():
             save_cvt_mesh(target, mesh)  # also removes the legacy twin
             logger.info("Updated mesh with habitability data: %s", target)
             return
 
     for mesh_path in iter_mesh_files(maps_output_dir):
-        canonical = mesh_path.with_name(MESH_FILENAME)
-        save_cvt_mesh(canonical, mesh)
-        logger.info("Updated mesh with habitability data: %s", canonical)
+        layout = PlanetLayout.for_planet(planet_root_for(mesh_path))
+        save_cvt_mesh(layout.path("mesh_combined", for_write=True), mesh)
+        logger.info("Updated mesh with habitability data: %s", layout.path("mesh_combined"))
 
 
 def _load_cvt_mesh(engine: CivilizationEngine) -> tuple[CVTMesh | None, list[str]]:

@@ -16,6 +16,7 @@ import yaml
 from dreamulator.resolver import LayerResolver
 
 from .elevation_codec import decode_elevation, encode_elevation
+from .layout import PlanetLayout, is_map_product
 from .models import (
     ElevationImportProvenance,
     MapLayerRegistry,
@@ -98,7 +99,8 @@ class MapManager:
             return None
         # For climate layer, verify climate files exist
         if layer == "climate":
-            if (maps_dir / "temperature.png").exists() or (maps_dir / "koppen.json").exists():
+            layout = PlanetLayout.for_planet(maps_dir)
+            if layout.exists("temperature_png") or layout.exists("koppen_json"):
                 return maps_dir
             return None
         return maps_dir
@@ -194,8 +196,8 @@ class MapManager:
         map_dir = self._map_input_dir(planet_id)
         if map_dir is None:
             return None
-        png_path = map_dir / "elevation.png"
-        if not png_path.exists():
+        png_path = PlanetLayout.for_planet(map_dir).read_path("exchange_png")
+        if png_path is None:
             return None
         with png_path.open("rb") as f:
             return decode_elevation(f.read())
@@ -211,9 +213,11 @@ class MapManager:
         max_m = metadata.elevation_max_m if metadata else 9_000.0
 
         map_dir = self._ensure_input_dir(planet_id)
-        png_path = map_dir / "elevation.png"
+        layout = PlanetLayout.for_planet(map_dir, planet_id)
+        png_path = layout.path("exchange_png", for_write=True)
         with png_path.open("wb") as f:
             f.write(encode_elevation(elevation, min_m, max_m))
+        layout.remove_legacy("exchange_png")
 
     def save_elevation_metres(self, planet_id: str, metres: np.ndarray) -> tuple[float, float]:
         """Save a heightmap given in metres; returns the (min, max) written to ``map.yaml``.
@@ -320,8 +324,8 @@ class MapManager:
         map_dir = self._map_input_dir(planet_id)
         if map_dir is None:
             return []
-        json_path = map_dir / "plates.json"
-        if not json_path.exists():
+        json_path = PlanetLayout.for_planet(map_dir).read_path("plates_json")
+        if json_path is None:
             return []
         with json_path.open("r", encoding="utf-8") as f:
             data = json.load(f)
@@ -339,10 +343,12 @@ class MapManager:
     def save_plates(self, planet_id: str, plates: list[TectonicPlate]) -> None:
         """Save tectonic plate definitions for a planet."""
         map_dir = self._ensure_input_dir(planet_id)
-        json_path = map_dir / "plates.json"
+        layout = PlanetLayout.for_planet(map_dir, planet_id)
+        json_path = layout.path("plates_json", for_write=True)
         data = {"plates": [p.model_dump(mode="json") for p in plates]}
         with json_path.open("w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
+        layout.remove_legacy("plates_json")
 
     # -------------------------------------------------------------------
     # Derived layer images
@@ -364,27 +370,26 @@ class MapManager:
         def _collect(maps_root: Path, *, overlay: bool = False) -> None:
             # Climate forks can supply only a subset of the map products.
             # A known product distinguishes an overlay from a diagnostic directory.
-            overlay_files = (
-                "map.yaml",
-                "climate_monthly.msgpack",
-                "climate_yearly.msgpack",
-                "cvt_mesh.msgpack.gz",
-                "cvt_mesh.json",
-                "voronoi.json",
-                "plates.json",
-                "temperature.png",
-                "koppen.json",
+            overlay_keys = (
+                "climate_monthly_msgpack",
+                "climate_yearly_msgpack",
+                "mesh_combined",
+                "mesh_geometry",
+                "mesh_fields",
+                "plates_json",
+                "temperature_png",
+                "koppen_json",
             )
-            names = sorted(
-                d.name
-                for d in maps_root.iterdir()
-                if d.is_dir()
-                and not d.name.startswith(("_", "."))  # skip hidden/temp dirs (e.g. _baseline)
-                and (
-                    (d / "elevation.png").exists()
-                    or (overlay and any((d / filename).is_file() for filename in overlay_files))
-                )
-            )
+            names = []
+            for d in maps_root.iterdir():
+                if not d.is_dir() or d.name.startswith(("_", ".")):
+                    continue
+                layout = PlanetLayout.for_planet(d)
+                if is_map_product(d) or (
+                    overlay and any(layout.exists(key) for key in overlay_keys)
+                ):
+                    names.append(d.name)
+            names.sort()
             for name in names:
                 if name not in seen:
                     seen.add(name)
@@ -494,11 +499,12 @@ class MapManager:
 
         # Elevation raster
         map_dir = self._map_input_dir(planet_id)
-        if map_dir and (map_dir / "elevation.png").exists():
+        layout = PlanetLayout.for_planet(map_dir) if map_dir else None
+        if layout is not None and layout.exists("exchange_png"):
             registry.raster_layers[MapLayerType.ELEVATION.value] = RasterLayerMeta(
                 layer_type=MapLayerType.ELEVATION,
                 source="imported",
-                file_path="input/elevation.png",
+                file_path="terrain/exchange.png",
                 resolution=resolution,
             )
 
@@ -507,16 +513,16 @@ class MapManager:
             registry.vector_layers["voronoi"] = VectorLayerMeta(
                 layer_id="voronoi",
                 format="voronoi-json",
-                file_path="input/voronoi.json",
+                file_path="voronoi.json",
                 depends_on=[MapLayerType.ELEVATION.value],
             )
 
         # Tectonic plates
-        if map_dir and (map_dir / "plates.json").exists():
+        if layout is not None and layout.exists("plates_json"):
             registry.vector_layers["plates"] = VectorLayerMeta(
                 layer_id="plates",
                 format="plates-json",
-                file_path="input/plates.json",
+                file_path="geology/plates.json",
                 depends_on=["voronoi"],
             )
 
@@ -539,7 +545,7 @@ class MapManager:
         registry.raster_layers[MapLayerType.ELEVATION.value] = RasterLayerMeta(
             layer_type=MapLayerType.ELEVATION,
             source="imported",
-            file_path="input/elevation.png",
+            file_path="terrain/exchange.png",
             resolution=resolution,
         )
 

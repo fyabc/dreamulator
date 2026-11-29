@@ -200,20 +200,22 @@ def _write_mesh_with_ecology(mesh: CVTMesh, maps_output_dir: Path, planet_id: st
     (matching the climate engine's ``_update_source_mesh``), falling back to a
     glob only when the planet id is unknown.
     """
-    from ..map.export import LEGACY_MESH_FILENAME, MESH_FILENAME, iter_mesh_files, save_cvt_mesh
+    from ..map.export import iter_mesh_files, save_cvt_mesh
+    from ..map.layout import PlanetLayout, planet_root_for
 
     if planet_id is not None:
-        target = maps_output_dir / planet_id / MESH_FILENAME
-        legacy = maps_output_dir / planet_id / LEGACY_MESH_FILENAME
+        layout = PlanetLayout.for_planet(maps_output_dir / planet_id, planet_id)
+        target = layout.path("mesh_combined", for_write=True)
+        legacy = layout.root / "cvt_mesh.json"
         if target.exists() or legacy.exists():
             save_cvt_mesh(target, mesh)  # also removes the legacy twin
             logger.info("Updated mesh with ecology data: %s", target)
             return
 
     for mesh_path in iter_mesh_files(maps_output_dir):
-        canonical = mesh_path.with_name(MESH_FILENAME)
-        save_cvt_mesh(canonical, mesh)
-        logger.info("Updated mesh with ecology data: %s", canonical)
+        layout = PlanetLayout.for_planet(planet_root_for(mesh_path))
+        save_cvt_mesh(layout.path("mesh_combined", for_write=True), mesh)
+        logger.info("Updated mesh with ecology data: %s", layout.path("mesh_combined"))
 
 
 def _load_cvt_mesh(engine: EcologyEngine) -> tuple[CVTMesh | None, list[str]]:

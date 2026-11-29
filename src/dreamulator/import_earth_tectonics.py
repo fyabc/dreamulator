@@ -569,9 +569,12 @@ def import_earth_tectonics(output_dir: Path, *, cache: Path | None = None) -> No
     assign_pb2002_boundaries(mesh, steps_path.read_text(encoding="utf-8"))
 
     # 4. Write outputs
+    from dreamulator.map.layout import PlanetLayout
     from dreamulator.map.models import sanitize_nonfinite
 
-    plates_path = output_dir / "plates.json"
+    plates_path = PlanetLayout.for_planet(output_dir, output_dir.name).path(
+        "plates_json", for_write=True
+    )
     plates_path.write_text(json.dumps(sanitize_nonfinite(plate_dicts), indent=2), encoding="utf-8")
     print(f"  Saved plates.json: {plates_path} ({len(plate_dicts)} plates)")
 

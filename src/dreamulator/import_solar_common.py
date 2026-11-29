@@ -296,10 +296,12 @@ def build_mesh_from_dem(
         # seas) override water_class after this call.
         c.water_class = "land"
 
-    from .map.export import MESH_FILENAME, save_cvt_mesh
+    from .map.export import save_cvt_mesh
+    from .map.layout import PlanetLayout
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    mesh_path = output_dir / MESH_FILENAME
+    layout = PlanetLayout.for_planet(output_dir, planet_id)
+    mesh_path = layout.path("mesh_combined", for_write=True)
     # No plate boundaries on these worlds → distance_to_boundary_km = inf;
     # save_cvt_mesh's JSON intermediate keeps non-finite values sanitized
     # (strict JSON, browser-safe).
@@ -321,7 +323,13 @@ def build_mesh_from_dem(
         lons=glon.ravel(),
     ).reshape(png_h, png_w)
     e_min, e_max = float(np.nanmin(dem)), float(np.nanmax(dem))
-    save_elevation_png(np.nan_to_num(png_grid, nan=e_min), output_dir, min_m=e_min, max_m=e_max)
+    save_elevation_png(
+        np.nan_to_num(png_grid, nan=e_min),
+        output_dir,
+        min_m=e_min,
+        max_m=e_max,
+        radius_km=radius_km,
+    )
 
     import yaml
 
@@ -338,6 +346,7 @@ def build_mesh_from_dem(
         "source": source,
         "source_resolution": source_resolution,
         "num_plates": 0,
+        "data_model": {"layout_version": 1},
     }
     with (output_dir / "map.yaml").open("w", encoding="utf-8") as f:
         yaml.dump(map_yaml, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
@@ -386,7 +395,11 @@ def write_climate_monthly(
     }
     if extra_metadata:
         payload.update(extra_metadata)
-    out = output_dir / "climate_monthly.msgpack"
+    from dreamulator.map.layout import PlanetLayout
+
+    out = PlanetLayout.for_planet(output_dir, output_dir.name).path(
+        "climate_monthly_msgpack", for_write=True
+    )
     out.write_bytes(msgpack.packb(payload))
     print(f"  Wrote {out.name} ({out.stat().st_size / 1e6:.1f} MB)")
 
@@ -452,14 +465,23 @@ def write_climate_secondary(
     mesh_path = find_mesh_file(output_dir)
     if mesh_path is None:
         raise FileNotFoundError(f"no mesh file under {output_dir}")
+    from dreamulator.map.layout import PlanetLayout
+
+    layout = PlanetLayout.for_planet(output_dir, output_dir.name)
     mesh = load_cvt_mesh_model(mesh_path)
     t_grid = export_equirectangular(mesh, width, height, field="temperature_C")
     p_grid = export_equirectangular(mesh, width, height, field="precipitation_mm")
     export_layer_png(
-        t_grid, output_dir / "temperature.png", float(t_grid.min()), float(t_grid.max())
+        t_grid,
+        layout.path("temperature_png", for_write=True),
+        float(t_grid.min()),
+        float(t_grid.max()),
     )
     export_layer_png(
-        p_grid, output_dir / "precipitation.png", float(p_grid.min()), float(p_grid.max())
+        p_grid,
+        layout.path("precipitation_png", for_write=True),
+        float(p_grid.min()),
+        float(p_grid.max()),
     )
     meta = {
         "source": source,
@@ -468,7 +490,9 @@ def write_climate_secondary(
         "koppen_classes": [],
         "export_resolution": [width, height],
     }
-    (output_dir / "climate_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    layout.path("climate_metadata_json", for_write=True).write_text(
+        json.dumps(meta, indent=2), encoding="utf-8"
+    )
     print("  Wrote temperature.png / precipitation.png / climate_metadata.json")
 
 
@@ -505,6 +529,7 @@ def write_ucc_yearly(
     """
     from .engine.climate_physics import potential_evapotranspiration_hamon_monthly
     from .map.export import find_mesh_file, load_cvt_mesh
+    from .map.layout import PlanetLayout
     from .map.ucc import (
         PHASE_CODE_LETTERS_V2,
         PROFILE_CURRENT,
@@ -515,7 +540,11 @@ def write_ucc_yearly(
         yearly_cell_arrays,
     )
 
-    t_monthly, p_monthly, bin_days = load_monthly_climate(output_dir / "climate_monthly.msgpack")
+    layout = PlanetLayout.for_planet(output_dir, output_dir.name)
+    monthly_path = layout.read_path("climate_monthly_msgpack")
+    if monthly_path is None:
+        raise FileNotFoundError(f"no climate_monthly.msgpack under {output_dir}")
+    t_monthly, p_monthly, bin_days = load_monthly_climate(monthly_path)
     n = t_monthly.shape[0]
 
     _mesh_path = find_mesh_file(output_dir)
@@ -584,7 +613,7 @@ def write_ucc_yearly(
         payload["lapse_rate_c_per_km"] = lapse_rate_c_per_km
     if extra_metadata:
         payload.update(extra_metadata)
-    out = output_dir / "climate_yearly.msgpack"
+    out = layout.path("climate_yearly_msgpack", for_write=True)
     out.write_bytes(msgpack.packb(payload))
     print(f"  Wrote {out.name} ({out.stat().st_size / 1e6:.1f} MB)")
 

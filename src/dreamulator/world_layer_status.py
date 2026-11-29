@@ -69,14 +69,14 @@ class LayerBuildState(BaseModel):
 def _is_map_product(directory: Path) -> bool:
     """Whether ``maps/<child>`` is a planet's map directory.
 
-    Mirrors the manager's planet discovery: hidden or temporary directories
-    (``_baseline`` and the like) and siblings without map metadata or a mesh
-    (``maps/ecology/``, reference boundaries) are not terrain products.
+    Hidden or temporary directories (``_baseline`` and the like) and siblings
+    without map metadata, a mesh or an exchange raster are not terrain products.
     """
-    name = directory.name
-    if name.startswith(("_", ".")):
+    from dreamulator.map.layout import is_map_product
+
+    if directory.name.startswith(("_", ".")):
         return False
-    return (directory / "map.yaml").is_file() or any(directory.glob("cvt_mesh.*"))
+    return is_map_product(directory)
 
 
 class BuildPlan(BaseModel):

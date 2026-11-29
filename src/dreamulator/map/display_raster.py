@@ -287,7 +287,9 @@ def _strike_from_relief(
     return np.cos(2.0 * strike), np.sin(2.0 * strike), np.clip(coherence, 0.0, 1.0)
 
 
-def collect_channels(mesh: CVTMesh) -> tuple[np.ndarray, np.ndarray, bool]:
+def collect_channels(
+    mesh: CVTMesh, *, coast_km: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray, bool]:
     """Cell unit vectors, the nine display channels and the climate flag.
 
     Cheap enough to run before the cache check: the expensive spherical C1
@@ -316,7 +318,7 @@ def collect_channels(mesh: CVTMesh) -> tuple[np.ndarray, np.ndarray, bool]:
     biome = _biome_rgb(cells)
     if not has_climate:
         biome = np.zeros_like(biome)
-    coast = _coast_distance(cells)
+    coast = _coast_distance(cells) if coast_km is None else np.asarray(coast_km, dtype=np.float64)
     values = np.column_stack(
         [elevation, relief, ice, continental, lake, biome[:, 0], biome[:, 1], biome[:, 2], coast]
     )
@@ -340,6 +342,7 @@ def build_display_fields(
     config: DisplayConfig,
     seed: int | None = None,
     channels: tuple[np.ndarray, np.ndarray, bool] | None = None,
+    truth: Any | None = None,
 ) -> DisplayFields:
     """Build the continuous channel field and the global detail context."""
     if channels is None:
@@ -393,8 +396,12 @@ def build_display_fields(
         lat_grid,
     )
     final = np.where(coarse_base > sea_level_m, coarse_base + coarse_detail, coarse_base)
-    elevation_min = float(np.floor((final.min() - 50.0) / 10.0) * 10.0)
-    elevation_max = float(np.ceil((final.max() + 50.0) / 10.0) * 10.0)
+    if truth is not None:
+        elevation_min = float(truth.meta["elevation_min_m"])
+        elevation_max = float(truth.meta["elevation_max_m"])
+    else:
+        elevation_min = float(np.floor((final.min() - 50.0) / 10.0) * 10.0)
+        elevation_max = float(np.ceil((final.max() + 50.0) / 10.0) * 10.0)
     lut = build_adaptive_terrain_lut(elevation_min, elevation_max, sea_level_m, config.palette)
 
     return DisplayFields(
@@ -652,26 +659,31 @@ def _render_block(
             height_px, padded_cols, len(CHANNEL_ORDER)
         )
         base = channels[..., CHANNEL_ORDER.index("elevation_m")]
-        detail = _detail(
-            xyz,
-            channels[..., CHANNEL_ORDER.index("relief_std_m")].reshape(-1),
-            channels[..., CHANNEL_ORDER.index("continental")].reshape(-1),
-            channels[..., CHANNEL_ORDER.index("coast_km")].reshape(-1),
-            base.reshape(-1),
-            fields.sea_level_m,
-            fields.radius_km,
-            config,
-            fields.seed,
-            fields.detail_normalizer,
-            fields.ridge_offset,
-            fields.coarse_strike_cos2,
-            fields.coarse_strike_sin2,
-            fields.coarse_coherence,
-            lon_grid.reshape(-1),
-            lat_grid.reshape(-1),
-        ).reshape(height_px, padded_cols)
-        land = base > fields.sea_level_m
-        final = np.where(land, np.maximum(base + detail, fields.sea_level_m + 1.0), base)
+        truth_values = _sample_worker_truth(lon_grid, lat_grid)
+        if truth_values is not None:
+            base = truth_values
+            final = base
+        else:
+            detail = _detail(
+                xyz,
+                channels[..., CHANNEL_ORDER.index("relief_std_m")].reshape(-1),
+                channels[..., CHANNEL_ORDER.index("continental")].reshape(-1),
+                channels[..., CHANNEL_ORDER.index("coast_km")].reshape(-1),
+                base.reshape(-1),
+                fields.sea_level_m,
+                fields.radius_km,
+                config,
+                fields.seed,
+                fields.detail_normalizer,
+                fields.ridge_offset,
+                fields.coarse_strike_cos2,
+                fields.coarse_strike_sin2,
+                fields.coarse_coherence,
+                lon_grid.reshape(-1),
+                lat_grid.reshape(-1),
+            ).reshape(height_px, padded_cols)
+            land = base > fields.sea_level_m
+            final = np.where(land, np.maximum(base + detail, fields.sea_level_m + 1.0), base)
         shaded = shade_and_colour(base, final, channels, fields, lat[:, 0])
         interior = (
             slice(HALO_PX, HALO_PX + rows),
@@ -695,10 +707,87 @@ def _render_block(
     return row, col, rgb, dem, down
 
 
+def elevation_block(fields: DisplayFields, row: int, col: int, block_px: int) -> np.ndarray:
+    """Quantized elevation of one display block, without colour or shading.
+
+    The terrain truth materializer uses the same C1 channels, strike frame and
+    detail as the viewing raster, so its elevation and the display DEM cannot
+    drift apart.  Called in worker processes.
+    """
+    config = fields.config
+    width, height = config.width, config.height
+    x0 = col * block_px
+    xs = np.arange(x0 - HALO_PX, x0 + block_px + HALO_PX) % width
+    lon = (-180.0 + (xs + 0.5) * (360.0 / width))[None, :]
+    padded_cols = block_px + 2 * HALO_PX
+    dem = np.empty((block_px, block_px), dtype=np.uint16)
+    for start in range(0, block_px, STRIP_PX):
+        stop = min(start + STRIP_PX, block_px)
+        rows = stop - start
+        ys = np.clip(
+            np.arange(row * block_px + start - HALO_PX, row * block_px + stop + HALO_PX),
+            0,
+            height - 1,
+        )
+        lat = (90.0 - (ys + 0.5) * (180.0 / height))[:, None]
+        height_px = rows + 2 * HALO_PX
+        lon_grid = np.broadcast_to(lon, (height_px, padded_cols)).copy()
+        lat_grid = np.broadcast_to(lat, (height_px, padded_cols)).copy()
+        xyz = _lonlat_to_xyz(lon_grid, lat_grid)
+        channels = bounded_c1(fields.c1, xyz, fields.face_min, fields.face_max).reshape(
+            height_px, padded_cols, len(CHANNEL_ORDER)
+        )
+        base = channels[..., CHANNEL_ORDER.index("elevation_m")]
+        truth_values = _sample_worker_truth(lon_grid, lat_grid)
+        if truth_values is not None:
+            base = truth_values
+            final = base
+        else:
+            detail = _detail(
+                xyz,
+                channels[..., CHANNEL_ORDER.index("relief_std_m")].reshape(-1),
+                channels[..., CHANNEL_ORDER.index("continental")].reshape(-1),
+                channels[..., CHANNEL_ORDER.index("coast_km")].reshape(-1),
+                base.reshape(-1),
+                fields.sea_level_m,
+                fields.radius_km,
+                config,
+                fields.seed,
+                fields.detail_normalizer,
+                fields.ridge_offset,
+                fields.coarse_strike_cos2,
+                fields.coarse_strike_sin2,
+                fields.coarse_coherence,
+                lon_grid.reshape(-1),
+                lat_grid.reshape(-1),
+            ).reshape(height_px, padded_cols)
+            land = base > fields.sea_level_m
+            final = np.where(land, np.maximum(base + detail, fields.sea_level_m + 1.0), base)
+        interior = (
+            slice(HALO_PX, HALO_PX + rows),
+            slice(HALO_PX, HALO_PX + block_px),
+        )
+        dem[start:stop] = _encode_dem(final[interior], fields)
+    return dem
+
+
 _WORKER_FIELDS: DisplayFields | None = None
+_WORKER_TRUTH: object | None = None
 
 
-def _write_worker_inputs(fields: DisplayFields, directory: Path) -> tuple[Path, Path]:
+def _sample_worker_truth(lon_grid: np.ndarray, lat_grid: np.ndarray) -> np.ndarray | None:
+    """Truth elevation for a strip, or None when this render is mesh-derived."""
+    truth = _WORKER_TRUTH
+    if truth is None:
+        return None
+    shape = lon_grid.shape
+    values = truth.sample(lon_grid.reshape(-1), lat_grid.reshape(-1))  # type: ignore[attr-defined]
+    return np.asarray(values).reshape(shape)
+
+
+def _write_worker_inputs(
+    fields: DisplayFields, directory: Path, *, truth_path: str | None = None
+) -> tuple[Path, Path]:
     """Serialise the channel inputs instead of pickling the whole C1 field.
 
     Eight workers each pickling a few-hundred-MB field over the Windows spawn
@@ -727,14 +816,21 @@ def _write_worker_inputs(fields: DisplayFields, directory: Path) -> tuple[Path, 
         "elevation_max_m": fields.elevation_max_m,
         "seed": fields.seed,
         "mesh_fingerprint": fields.mesh_fingerprint,
+        "truth_path": truth_path,
     }
     meta.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
     return arrays, meta
 
 
 def _init_worker(arrays_path: str, meta_path: str) -> None:
-    global _WORKER_FIELDS
+    global _WORKER_FIELDS, _WORKER_TRUTH
     payload = json.loads(Path(meta_path).read_text(encoding="utf-8"))
+    truth_path = payload.pop("truth_path", None)
+    _WORKER_TRUTH = None
+    if truth_path is not None:
+        from .terrain_truth import read_truth
+
+        _WORKER_TRUTH = read_truth(Path(truth_path).parent.parent)
     config_payload = payload.pop("config")
     config = DisplayConfig(**config_payload)
     with np.load(arrays_path) as data:
@@ -909,6 +1005,7 @@ def generate_display_raster(
     force: bool = False,
     sea_level_m: float | None = None,
     radius_km: float | None = None,
+    truth: Any | None = None,
 ) -> dict[str, Any]:
     """Generate the display raster, reusing a cached result when current."""
     config.validate()
@@ -918,7 +1015,8 @@ def generate_display_raster(
     channels = collect_channels(mesh)
     mesh_fp = mesh_fingerprint(*channels)
     config_fp = _config_fingerprint(config, levels)
-    fingerprint = _fingerprint(mesh_fp, config_fp)
+    truth_fp = None if truth is None else str(truth.meta.get("sha256", ""))
+    fingerprint = _fingerprint(f"{mesh_fp}|{truth_fp or ''}", config_fp)
     out_dir = Path(out_dir)
     if not force:
         cached = _cache_hit(out_dir, fingerprint)
@@ -931,6 +1029,7 @@ def generate_display_raster(
         config=config,
         seed=config.seed,
         channels=channels,
+        truth=truth,
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     if (out_dir / "tiles").exists():
@@ -946,7 +1045,8 @@ def generate_display_raster(
     full_rgb = np.empty((config.height, config.width, 3), dtype=np.uint8)
     full_dem = np.empty((config.height, config.width), dtype=np.uint16)
     down_rgb = np.empty((config.height // 2, config.width // 2, 3), dtype=np.uint8)
-    arrays_path, meta_path = _write_worker_inputs(fields, out_dir)
+    truth_path = None if truth is None else str(Path(out_dir).parent / "terrain" / "truth.tif")
+    arrays_path, meta_path = _write_worker_inputs(fields, out_dir, truth_path=truth_path)
     attempt = pool_size
     try:
         while True:
@@ -1016,6 +1116,9 @@ def generate_display_raster(
             )
 
     meta = _display_meta(fields, config_fp, levels, attempt)
+    if truth is not None:
+        meta["truth_hash"] = truth.meta.get("sha256")
+        meta["terrain_source"] = "truth"
     (out_dir / META_FILENAME).write_text(json.dumps(meta, indent=2), encoding="utf-8")
     files = [
         f"{DISPLAY_DIR}/{COLOUR_FILENAME}",

@@ -69,9 +69,9 @@ class GeologicalEngine(BaseEngine):
         "elevation_imports.yaml",
     ]
     output_files = [
-        "maps/{planet_id}/elevation.png",
-        "maps/{planet_id}/cvt_mesh.msgpack.gz",
-        "maps/{planet_id}/plates.json",
+        "maps/{planet_id}/terrain/exchange.png",
+        "maps/{planet_id}/mesh/cvt_mesh.msgpack.gz",
+        "maps/{planet_id}/geology/plates.json",
         "maps/{planet_id}/map.yaml",
     ]
 
@@ -163,9 +163,9 @@ class GeologicalEngine(BaseEngine):
                 engine_name=self.name,
                 success=True,
                 output_files=[
-                    f"maps/{planet_id}/elevation.png",
-                    f"maps/{planet_id}/cvt_mesh.msgpack.gz",
-                    f"maps/{planet_id}/plates.json",
+                    f"maps/{planet_id}/terrain/exchange.png",
+                    f"maps/{planet_id}/mesh/cvt_mesh.msgpack.gz",
+                    f"maps/{planet_id}/geology/plates.json",
                     f"maps/{planet_id}/map.yaml",
                 ],
                 warnings=warnings,
@@ -255,9 +255,9 @@ class GeologicalEngine(BaseEngine):
         )
 
         output_files = [
-            f"maps/{planet_id}/elevation.png",
-            f"maps/{planet_id}/cvt_mesh.msgpack.gz",
-            f"maps/{planet_id}/plates.json",
+            f"maps/{planet_id}/terrain/exchange.png",
+            f"maps/{planet_id}/mesh/cvt_mesh.msgpack.gz",
+            f"maps/{planet_id}/geology/plates.json",
             f"maps/{planet_id}/map.yaml",
         ]
 
@@ -302,7 +302,8 @@ class GeologicalEngine(BaseEngine):
             sample_elevation_import,
             validate_elevation_input_target,
         )
-        from dreamulator.map.export import MESH_FILENAME, save_cvt_mesh
+        from dreamulator.map.export import save_cvt_mesh
+        from dreamulator.map.layout import PlanetLayout
         from dreamulator.map.manager import MapManager
         from dreamulator.map.models import MapMetadata
 
@@ -315,6 +316,7 @@ class GeologicalEngine(BaseEngine):
         sample_elevation_import(mesh, imported)
         self.report_step("export")
         output_dir = self.maps_output_dir / planet_id
+        layout = PlanetLayout.for_planet(output_dir, planet_id)
         mgr = MapManager(self.world_dir, self._branch_name())
         mapping = source.provenance.mapping
         assert mapping is not None
@@ -331,16 +333,66 @@ class GeologicalEngine(BaseEngine):
         )
         mgr.save_map_metadata(planet_id, metadata)
         mgr.save_elevation_metres(planet_id, imported.metres)
-        save_cvt_mesh(output_dir / MESH_FILENAME, mesh)
+        save_cvt_mesh(layout.path("mesh_combined", for_write=True), mesh)
         mgr.save_plates(planet_id, [])
+        # The retained original image is the authority for imported worlds;
+        # record it instead of duplicating a 16K raster.
+        import json as _json
+
+        from dreamulator.map.layout import LAYOUT_VERSION
+
+        truth_meta = {
+            "version": 1,
+            "generator": "dreamulator.map.terrain_truth",
+            "planet_id": planet_id,
+            "projection": "equirectangular",
+            "width": int(imported.metres.shape[1]),
+            "height": int(imported.metres.shape[0]),
+            "encoding": {"kind": "retained_source"},
+            "elevation_min_m": float(imported.metres.min()),
+            "elevation_max_m": float(imported.metres.max()),
+            "sea_level_m": float(metadata.sea_level_m),
+            "radius_km": float(config.radius_km),
+            "source": "imported",
+            "parent_hash": None,
+            "sha256": source.sha256,
+            "retained_path": source.relative_path,
+            "derived": {},
+        }
+        layout.path("truth_json", for_write=True).write_text(
+            _json.dumps(truth_meta, indent=2), encoding="utf-8"
+        )
+        map_yaml = output_dir / "map.yaml"
+        if map_yaml.is_file():
+            import yaml as _yaml
+
+            data = _yaml.safe_load(map_yaml.read_text(encoding="utf-8")) or {}
+            data["truth"] = {
+                "source": "imported",
+                "hash": source.sha256,
+                "path": source.relative_path,
+                "width": truth_meta["width"],
+                "height": truth_meta["height"],
+                "sea_level_m": truth_meta["sea_level_m"],
+            }
+            data_model = data.get("data_model")
+            if not isinstance(data_model, dict):
+                data_model = {}
+            data_model["layout_version"] = LAYOUT_VERSION
+            data["data_model"] = data_model
+            map_yaml.write_text(
+                _yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
+            )
         # A legacy network would shadow the new CVT mesh in MapManager.get_voronoi().
         (output_dir / "voronoi.json").unlink(missing_ok=True)
         return EngineResult(
             engine_name=self.name,
             success=True,
             output_files=[
-                f"maps/{planet_id}/{name}"
-                for name in ("elevation.png", MESH_FILENAME, "plates.json", "map.yaml")
+                f"maps/{planet_id}/terrain/exchange.png",
+                f"maps/{planet_id}/mesh/cvt_mesh.msgpack.gz",
+                f"maps/{planet_id}/geology/plates.json",
+                f"maps/{planet_id}/map.yaml",
             ],
             warnings=warnings + imported.warnings,
             metadata={
@@ -390,11 +442,16 @@ class GeologicalEngine(BaseEngine):
 
         if mesh_path is None:
             return None, True
-        metadata_paths = [mesh_path.with_name("map.yaml")]
+        from dreamulator.map.layout import planet_root_for
+
+        metadata_paths = [planet_root_for(mesh_path) / "map.yaml"]
         if inherited and self._branch_name() and mesh_path.is_relative_to(self.maps_output_dir):
-            root_mesh = self.world_dir / "maps" / mesh_path.parent.name / mesh_path.name
+            planet_root = planet_root_for(mesh_path)
+            root_mesh = (
+                self.world_dir / "maps" / planet_root.name / mesh_path.relative_to(planet_root)
+            )
             if root_mesh.is_file():
-                metadata_paths.append(root_mesh.with_name("map.yaml"))
+                metadata_paths.append(planet_root_for(root_mesh) / "map.yaml")
         for metadata_path in metadata_paths:
             if metadata_path.is_file():
                 with metadata_path.open(encoding="utf-8") as stream:

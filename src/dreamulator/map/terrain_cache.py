@@ -102,6 +102,15 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "seed",
         ],
         "terrain": None,  # None = all fields except _TERRAIN_FP_EXCLUDES (see below)
+        "truth": [
+            "seed",
+            "radius_km",
+            "sea_level_offset_m",
+            "truth_width",
+            "truth_height",
+            "truth_block_px",
+            "truth_min_nodes",
+        ],
     }
 
     # sort keys for deterministic serialisation
@@ -126,7 +135,17 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
 # Fields excluded from the terrain-stage fingerprint: they only affect stages
 # after terrain (rivers / ice / export), so changing them must not invalidate
 # the terrain cache.
-_TERRAIN_FP_EXCLUDES = frozenset({"export_width", "export_height"})
+_TERRAIN_FP_EXCLUDES = frozenset(
+    {
+        "export_width",
+        "export_height",
+        "truth_enabled",
+        "truth_width",
+        "truth_height",
+        "truth_min_nodes",
+        "truth_block_px",
+    }
+)
 
 
 # ── cache store / load ────────────────────────────────────────────────
@@ -288,7 +307,7 @@ class CacheConfig:
 
     enabled: bool = True
     stages: list[str] = dc_field(
-        default_factory=lambda: ["mesh", "plates", "tectonics", "boundaries", "terrain"]
+        default_factory=lambda: ["mesh", "plates", "tectonics", "boundaries", "terrain", "truth"]
     )
     geography_hash: str = ""  # set by the pipeline before cache lookups
 
@@ -356,6 +375,7 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v45: the shelf retains the down-going plate's existing flexural footprint;
     # the forearc and final sea-level solve consume the resulting surface.
     "terrain": 46,  # v46: explicit slab-side source and shared contact-polarity contract
+    "truth": 2,  # v2: closed-basin land mask from connectivity, not truth pixel majority
 }
 
 
@@ -367,5 +387,6 @@ def _stage_dependencies(stage: str) -> list[str]:
         "tectonics": ["plates"],
         "boundaries": ["plates", "tectonics"],
         "terrain": ["tectonics", "boundaries"],
+        "truth": ["terrain"],
     }
     return _deps.get(stage, [])
