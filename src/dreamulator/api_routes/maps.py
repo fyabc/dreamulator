@@ -204,6 +204,24 @@ def get_elevation(
     return _file_response(request, png_path, "image/png")
 
 
+@router.get("/{world_name}/maps/{planet_id}/display")
+def get_display_colour(
+    world_name: str,
+    planet_id: str,
+    request: Request,
+    branch: str | None = None,
+) -> Response:
+    """Get the L1 display colour raster (viewing product, not the 4K exchange data)."""
+    mgr = _get_map_manager(world_name, branch)
+    colour = _map_file_overlay_first(mgr, planet_id, "display/colour.jpg")
+    if colour is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No display raster for '{planet_id}' (run `dreamulator map display`)",
+        )
+    return _file_response(request, colour, "image/jpeg")
+
+
 @router.get("/{world_name}/maps/{planet_id}/voronoi")
 def get_voronoi(
     world_name: str,

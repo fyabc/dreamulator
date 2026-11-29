@@ -707,3 +707,29 @@ def test_export_map_data_root_writes_placeholders(export_static: Any, tmp_path: 
     assert _json.loads((out / "planet_x" / "plates.json").read_text(encoding="utf-8")) == {
         "plates": []
     }
+
+
+def test_export_map_data_ships_display_colour_only(export_static: Any, tmp_path: Path) -> None:
+    """The static site consumes the viewing colour image; the 16-bit DEM and
+    the tile pyramid stay local and must not bloat the Pages payload."""
+    world = tmp_path / "test-world"
+    _build_world(world)
+    root_maps = world / "maps" / "planet_x"
+    root_maps.mkdir(parents=True)
+    (root_maps / "elevation.png").write_bytes(b"png")
+    display = root_maps / "display"
+    display.mkdir(parents=True)
+    (display / "colour.jpg").write_bytes(b"colour")
+    (display / "meta.json").write_text("{}", encoding="utf-8")
+    (display / "dem16.tif").write_bytes(b"dem")
+    (display / "tiles" / "z3").mkdir(parents=True)
+    (display / "tiles" / "z3" / "0_0.jpg").write_bytes(b"tile")
+
+    out = tmp_path / "out" / "maps"
+    export_static._export_map_data(world, out, branch=None)
+
+    planet_out = out / "planet_x" / "display"
+    assert (planet_out / "colour.jpg").read_bytes() == b"colour"
+    assert (planet_out / "meta.json").is_file()
+    assert not (planet_out / "dem16.tif").exists()
+    assert not (planet_out / "tiles").exists()

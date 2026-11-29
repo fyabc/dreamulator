@@ -197,6 +197,16 @@ def _is_derived_dir(path: Path) -> bool:
     return path.name == "derived" and path.parent.parent.name == "layers"
 
 
+def _is_display_bulk(path: Path) -> bool:
+    """Display rasters' heavy products stay local: only colour.jpg and meta.json
+    travel with the release.  The 16-bit DEM and the tile pyramid are large and
+    the static site does not consume them."""
+    parts = path.parts
+    if "display" not in parts:
+        return False
+    return path.name == "dem16.tif" or "tiles" in parts
+
+
 def _is_scratch(path: Path) -> bool:
     """Dev-scratch / backup artifacts that must not be published (climate_diff
     baselines like ``_baseline``, pickle caches like ``_cache``, ``*.bak`` and
@@ -226,7 +236,11 @@ def collect_generated(worlds_dir: Path) -> list[Path]:
             print(f"  {world.name}: excluding local-only branches: {', '.join(sorted(local_only))}")
 
         def _keep(p: Path, world: Path = world, local_only: set[str] = local_only) -> bool:
-            return not _is_scratch(p) and not under_local_only_branch(p, world, local_only)
+            return (
+                not _is_scratch(p)
+                and not _is_display_bulk(p)
+                and not under_local_only_branch(p, world, local_only)
+            )
 
         for maps_dir in world.rglob("maps"):
             if maps_dir.is_dir() and _is_generated_maps_dir(maps_dir):
