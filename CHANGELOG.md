@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- 新增 L1 展示栅格：`dreamulator map display` 从 CVT 网格生成 16384×8192 的观看图，做球面 C1 插值、按起伏与陆壳调制的 25–150 km 山脊细节、纬度感知山体阴影和群系着色，同时写出 16 位 DEM、2048 见方的塔层 0–2 与可复用的缓存记录。20 万格世界用 6 到 8 个进程约 6 分钟，彩色图约 8 MB；进程数按当前可用内存自适应，运行中内存不足时自动减半重试。山体阴影的坡度到明暗换算与区域、画布的卫星渲染共用同一模块。地图页与球面按设备能力加载 16K、8K、4K 或 2K 档，不支持或解码失败时回退到原来的 4K 逐格烘焙；4K `elevation.png` 与交换分辨率保持不变，导入高程的世界不生成展示栅格。静态站只发布彩色图与元数据，发布包排除 DEM 与瓦片，部署工作流新增 950 MiB 体积守卫。技术参考见 `docs/design/pipelines/display-raster.md`。
+
+- 命令行按对象归位：地形查看与导出并入 `map` 组（`info`、`export`、`validate`、`open`），区域出图并入 `region render`；旧的 `terrain …` 与顶层 `render` 保留为隐藏别名一个版本。
+
 ## [1.3.0] — 2026-11-22
 
 - 河深研究加入曼宁宽浅河道估算，使用独立河段坡度和已接受的估算河宽；在相同的 20 个标定断面和 20 个留出断面上，水深中位绝对相对误差为 30.2%，90% 的估计落在实测值的一半至两倍内，粗估检验通过。资料对照表记录坡度下限和未确认站点，正式地形尚未雕刻。

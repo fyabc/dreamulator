@@ -27,7 +27,7 @@ dreamulator canvas run data/worlds/<world>/canvases/<画布名>
 
 # S3：裁出区域窗口包（水文没做完或所用地表不一致时先补跑 S2）
 dreamulator canvas window <canvas_dir> --lat 15 --lon -100 --span-km 550
-dreamulator render <窗口包> --style all
+dreamulator region render <窗口包> --style all
 
 # 整张画布的超高清总览图（默认每 4 像素取平均，约 360 m 一像素）
 dreamulator canvas mosaic <canvas_dir> --step 2

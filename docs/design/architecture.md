@@ -57,7 +57,7 @@ dreamulator/
 |------|------|
 | `models/` | Pydantic 数据模型：世界（`WorldConfig`）、分支元数据、层级定义、恒星系、地图数据模型等 |
 | `engine/` | 模拟引擎。每个引擎继承 `BaseEngine`，声明 `layer`、`requires`、`input_files`、`output_files`；`pipeline.py` 拓扑排序后按序执行。已实现：`astronomy`（含纯函数模块 `stellar_physics.py`，输出含 `system_catalog.yaml` 天体统一目录）、`geological`（封装地形管线）、`climate`（含纯函数模块 `climate_physics.py`）；`physical_inputs.py` 统一解析卫星感知物理参数 + `build_system_catalog()` 天体目录合并（stellar.yaml + planets.yaml，后者为共享字段权威），`satellite_dynamics.py` 纯函数提供卫星系统派生量（希尔几何/互希尔间距/稳定极限/同步轨道半径；k₂/Q、J2 类时标待参数 authored 后接入） |
-| `map/` | 地图子系统：CVT 网格生成、板块构造（Cortial 2019 时间演化）、地形合成、边界检测、地理锚定、气候模拟、栅格编解码、外部高度图导入、地图 CRUD + 分支继承。算法原理见 [geological-pipeline.md](pipelines/geological-pipeline.md)，系统架构见 [map-system.md](pipelines/map-system.md) |
+| `map/` | 地图子系统：CVT 网格生成、板块构造（Cortial 2019 时间演化）、地形合成、边界检测、地理锚定、气候模拟、栅格编解码、外部高度图导入、展示栅格生成、地图 CRUD + 分支继承。算法原理见 [geological-pipeline.md](pipelines/geological-pipeline.md)，系统架构见 [map-system.md](pipelines/map-system.md)，展示栅格见 [display-raster.md](pipelines/display-raster.md) |
 | `civmap/` | 文明地图：真实地球国家/省份底图上的架空领土涂色与时间快照 |
 | `guard/` | 守护轴：校验、审计与设定维护（与生成轴 `engine/` 正交）。含事实上下文（扩展 `doc_render`）、几何/空间查询、过期检测、拷问编排。设计见 [harness.md](proposals/harness.md) |
 | `io/` | YAML 文件加载（支持分支继承链查找）和 JSON Schema 生成 |
@@ -211,6 +211,7 @@ Dreamulator 的核心是一套 Python 引擎与数据契约。CLI、本地前端
 
 - [geological-pipeline.md](pipelines/geological-pipeline.md) — 12 阶段地形生成管线技术参考（算法原理、数学公式、论文解读）
 - [map-system.md](pipelines/map-system.md) — 地图系统架构（数据模型、多投影 GPU 渲染、API 端点）
+- [display-raster.md](pipelines/display-raster.md) — L1 展示栅格（16K 彩色图、16 位 DEM、瓦片与查看器设备档位）
 - [climate-pipeline.md](pipelines/climate-pipeline.md) — 气候引擎实现架构（模块、执行顺序、各阶段物理）
 - [climate-validation.md](pipelines/climate-validation.md) — 真实地球数据验证方法
 

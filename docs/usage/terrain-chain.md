@@ -145,7 +145,7 @@ dreamulator region build <pack> --mode hydrology
 独立包完成构建后，可以先出一张测绘图，再检查输入与结果的对照图。
 
 ```bash
-dreamulator render exports/local-pack --style survey -o exports/local-survey
+dreamulator region render exports/local-pack --style survey -o exports/local-survey
 uv run python scripts/media/region_input_qa.py exports/local-pack --output exports/local-qa
 ```
 
@@ -260,17 +260,17 @@ Gaea 8K 路径；有 `height.meters.npy` 走本链路径（缺的掩膜读零）
 ## ③'/④ 渲染支持（共用）
 
 ```bash
-dreamulator render --style satellite <pack> --gaea <pack>/refined-out   # 卫星真彩（默认带
+dreamulator region render --style satellite <pack> --gaea <pack>/refined-out   # 卫星真彩（默认带
                                                   # 植被纹理，--no-texture 关闭）
-dreamulator render <pack> --style survey --gaea <pack>/refined-out      # 测绘图（默认无等高线，
+dreamulator region render <pack> --style survey --gaea <pack>/refined-out      # 测绘图（默认无等高线，
                                                                 # --contours 开启）
-dreamulator render <pack> --style relief                 # 遥感图（自然色晕渲，
+dreamulator region render <pack> --style relief                 # 遥感图（自然色晕渲，
                                                   # 见下；同样自动回退构建目录）
-dreamulator render <pack> --style biome                  # 群系图（分类平色 +
+dreamulator region render <pack> --style biome                  # 群系图（分类平色 +
                                                   # 类图例；不需要构建产物，
                                                   # 无 --gaea 时自动回退
                                                   # refined-out → gaea-out → input/）
-dreamulator render <pack> --style survey --gaea <pack>/refined-out \
+dreamulator region render <pack> --style survey --gaea <pack>/refined-out \
     --style hand            # 旧印刷质感 / --style medieval 中世纪
 blender -b -P scripts/media/blender/region_still.py -- \
     --datadir <pack> --render still_4k.png --res 3840x2160     # 4K 静帧
