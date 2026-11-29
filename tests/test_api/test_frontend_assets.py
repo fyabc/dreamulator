@@ -24,3 +24,22 @@ def test_serves_browser_runtime_assets(
     assert response.status_code == 200
     assert response.headers["content-type"] == content_type
     assert response.content == b"runtime asset"
+
+
+def test_recognises_a_static_bundle_by_its_build_mode_stamp(tmp_path: Path) -> None:
+    # Both bundles ship public/data, so the stamp vite injects into index.html
+    # is the only reliable sign of a static build.
+    assert api._is_static_build(tmp_path) is False  # no index.html at all
+    (tmp_path / "index.html").write_text(
+        '<html><head><meta name="dreamulator-build-mode" content="api"></head></html>',
+        encoding="utf-8",
+    )
+    assert api._is_static_build(tmp_path) is False
+    (tmp_path / "index.html").write_text(
+        '<html><head><meta name="dreamulator-build-mode" content="static"></head></html>',
+        encoding="utf-8",
+    )
+    assert api._is_static_build(tmp_path) is True
+    # A bundle from before the stamp carries no verdict.
+    (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
+    assert api._is_static_build(tmp_path) is False

@@ -91,7 +91,9 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: frontend/dist
+          # Static builds (VITE_STATIC_MODE) output to dist-static; dist/ is
+          # the API-mode bundle that `dreamulator serve` mounts.
+          path: frontend/dist-static
 
   deploy:
     environment:

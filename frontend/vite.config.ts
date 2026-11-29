@@ -37,6 +37,24 @@ function gitCommitHash(): string {
   }
 }
 
+/**
+ * Stamp the deployment mode into the built index.html so the API server can
+ * tell a static bundle (read-only site) from the API-mode app it is meant to
+ * serve; neither the copied data directory nor the bundled strings differ.
+ */
+function buildModeStamp(staticMode: boolean): Plugin {
+  return {
+    name: 'dreamulator-build-mode',
+    transformIndexHtml() {
+      return [{
+        tag: 'meta',
+        attrs: { name: 'dreamulator-build-mode', content: staticMode ? 'static' : 'api' },
+        injectTo: 'head',
+      }]
+    },
+  }
+}
+
 export default defineConfig(({ mode, isPreview }) => {
   // Load env vars from .env, .env.[mode], etc.
   const env = loadEnv(mode, process.cwd(), '')
@@ -56,7 +74,7 @@ export default defineConfig(({ mode, isPreview }) => {
     // Static previews still answer missing data files with 404 via the
     // preview-only middleware below, matching GitHub Pages for map fallbacks.
 
-    plugins: [react(), previewMissingData404(), !isPreview && mode !== 'test' && playgroundRuntime(env.VITE_STATIC_MODE === 'true')],
+    plugins: [react(), previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), !isPreview && mode !== 'test' && playgroundRuntime(env.VITE_STATIC_MODE === 'true')],
     worker: { format: 'es' },
 
     // Inject build-time constants so version numbers never go stale.
@@ -83,6 +101,10 @@ export default defineConfig(({ mode, isPreview }) => {
     // Support top-level await (required by Three.js WebGPU module)
     build: {
       target: ['chrome89', 'edge89', 'firefox89', 'safari15'],
+      // Static builds carry the exported world data and the static-mode flag;
+      // they go to their own directory so `dreamulator serve`, which mounts
+      // `dist/`, never hands out a read-only bundle as if it were the app.
+      outDir: env.VITE_STATIC_MODE === 'true' ? 'dist-static' : 'dist',
     },
     optimizeDeps: {
       esbuildOptions: {

@@ -96,3 +96,5 @@ if (!data) return null
 > 本地静态导出/预览前，先在 `../data/worlds` 上构建（`uv run dreamulator build ...` 或
 > `uv run python ../scripts/release/publish_world_data.py`）；`export_static.py` 默认读 `../data/worlds`。
 > `public/data/` 约 750 MB 且已被 gitignore，首次验证前必须完整导出一次。
+> 构建输出目录按模式分开：静态模式（`VITE_STATIC_MODE`）写 `dist-static/`，API 模式写 `dist/`；
+> `dreamulator serve` 只挂载 `dist/`，所以它永远不会把静态站当成应用发出去（Pages 工作流上传 `dist-static`）。
