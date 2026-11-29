@@ -52,7 +52,7 @@ def compute_effective_obliquity(
 
     NOTE: this helper is **not wired into the pipeline**.  The convention in
     this project is that ``config.axial_tilt_deg`` is already the *effective*
-    obliquity (nacrea authors 9.0° = its orbital inclination), so auto-applying
+    obliquity (the demo world authors 9.0° = its orbital inclination), so auto-applying
     the RMS here would double-count the parent's tilt.  Keep this function for
     documentation and for future worlds that author the intrinsic spin tilt.
 
@@ -403,12 +403,12 @@ def solve_held_hou_temperature(
 # Kaspi & Showman 2015 Fig. 8b (aquaplanet GCM, Ω-scan) — eddy (v′m′) peaks at
 # ~3.4 PW near Ω⊕ while the mean overturning carries ~1.5 PW, i.e. eddy/
 # (eddy+mean) ≈ 3.4/4.9 ≈ 0.69.  Slow-rotation branch exponent: the same eddy
-# curve falls to ~0.5 of its Earth peak at Ω = 0.318 (nacrea) → α = ln0.5/
+# curve falls to ~0.5 of its Earth peak at Ω = 0.318 (the demo moon) → α = ln0.5/
 # ln0.318 ≈ 0.6.  The eddy curve is nonmonotonic (peak near Ω⊕, weak at both
 # ends — fast rotation shrinks the eddy length scale); ``min(1, Ω)`` caps the
 # fast branch so Earth is the amplitude reference.  Independent cross-check:
-# the baroclinic-onset supercriticality a/L_R ≈ 2.4 for nacrea vs 7.8 for
-# Earth (nacrea design-notes 0008) puts nacrea just above eddy onset — the
+# the baroclinic-onset supercriticality a/L_R ≈ 2.4 for the demo moon vs 7.8 for
+# Earth puts the demo moon just above eddy onset — the
 # same "weakened but nonzero eddies" picture.
 _EDDY_SHARE_EARTH: float = 0.69
 _EDDY_OMEGA_EXPONENT: float = 0.6
@@ -463,7 +463,7 @@ def radiative_equilibrium_contrast(
 
     that enters the thermal Rossby number in
     ``climate_physics.hadley_extent_from_rotation``.  Weak-obliquity worlds
-    get a smaller Δ_H (their polar insolation is less depleted) — nacrea's
+    get a smaller Δ_H (their polar insolation is less depleted) — the demo moon's
     9° tilt gives ~0.13 vs Earth's ~0.24.
 
     Args:
@@ -599,7 +599,7 @@ def period_scaled_heat_capacity(
 
     The atmospheric column share C_atm (c_p·p_s/g) is period-independent and
     kept fixed at the Earth value — per-world p_s/g variations are second
-    order for this lumped constant (nacrea: 1 atm, g 4.7% above Earth's).
+    order for this lumped constant (the demo moon: 1 atm, g 4.7% above Earth's).
     Epistemic category: approx derivation (surface share anchored to Earth
     station-amplitude calibration, exponent from penetration physics).
 
@@ -643,7 +643,7 @@ def seasonal_heat_capacity(
     Both surface capacities are Earth-year calibrations, rescaled to the
     world's orbital period by ``period_scaled_heat_capacity`` (√P penetration
     depth, times the period-independent atmospheric share): a short-year world
-    (nacrea, ~100 d) participates with ~half the surface depth, amplifying
+    (the demo world, ~100 d) participates with ~half the surface depth, amplifying
     its seasonal response.  The ``coastal_scale_km`` blend length carries the
     same √P scaling — it is the inland reach of the ocean's thermal state in
     the seasonal response, i.e. the horizontal skin depth.  Earth's year
@@ -780,7 +780,7 @@ def monthly_temperature(
 # Effective thermal inertia of the tropical convergence band (days): the
 # shallow tropical thermocline + moisture-convergence reservoir the ITCZ
 # rides on.  Epistemic class: GCM/observation-fitted effective constant —
-# cross-verified 2026-10 with ExoPlaSim (nacrea aquaplanet, 99.7 d year:
+# cross-verified 2026-10 with ExoPlaSim (a demo-world aquaplanet, 99.7 d year:
 # realized rain-band migration 11.1° peak-to-peak; this τ gives ±5.9°),
 # while Earth's observed ±14°/±23.4° ratio is reproduced by construction
 # (the year-length rescale below is unity at 365.25 d).
@@ -805,7 +805,7 @@ def itcz_damping(
 
     so Earth is unchanged by construction and short-year worlds get a
     physically smaller migration instead of inheriting Earth's fitted value
-    (the 2026-10 nacrea diagnosis: a fixed 0.6 over-migrated a 99.7 d year,
+    (the 2026-10 demo-world diagnosis: a fixed 0.6 over-migrated a 99.7 d year,
     while the *realized* engine migration was zero because the background
     wind field never shifted — see ``meridional_shift_sample``).
     """
@@ -852,7 +852,7 @@ def meridional_shift_sample(
     structure) with the seasonal ITCZ: ``wind_m(lat) = wind_annual(lat − δ)``,
     δ = itcz(m) − mean(itcz).  Without this the monthly moisture budget sees a
     static convergence geometry and the rain band cannot migrate (the 2026-10
-    nacrea zero-migration finding).  Geography-tied components (stationary
+    demo-world zero-migration finding).  Geography-tied components (stationary
     waves, monsoon ΔP) are added on top unshifted.
 
     Inverse-distance (Shepard) blending over the 6 nearest cells keeps the

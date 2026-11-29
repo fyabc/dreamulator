@@ -71,7 +71,7 @@ def validate(config):
             raise ValueError('四个自转体的惯性矩须为正。')
         if any(v < 0 for key in ['radii_au', 'k2', 'k2tau_yr'] for v in s[key]):
             raise ValueError('半径／Love数／时滞不可为负。')
-        if s.get('all_permanent_figures') or s.get('multisource_nacrea'):
+        if s.get('all_permanent_figures') or s.get('multisource_demo'):
             raise ValueError('此验证后端仅支持原pairedCTL/J2-spin，不支持额外形状／多源。')
         if not math.isclose(state['G'], 39.476926421373, rel_tol=1e-12):
             raise ValueError('coupled_ctl固定kernel G与初态G不一致。')
@@ -86,7 +86,9 @@ def validate(config):
 
 def import_portable(state, names=None, pairs=None):
     n = len(state['particles'])
-    names = names or ['star_ignis', 'planet_aegis', 'satellite_nacrea', 'satellite_cadence', 'satellite_vigil'] + [f'planet_{i}' for i in range(5, n)]
+    base = ['star_demo', 'planet_giant', 'satellite_demo', 'satellite_inner', 'satellite_outer']
+    extras = ['planet_inner', 'planet_hothouse']
+    names = names or base + extras[:max(n - 5, 0)] + [f'planet_{i}' for i in range(7, n)]
     return validate({'schema_version': 1, 'model': 'coupled_ctl', 'units': ['yr', 'AU', 'Msun'],
                      'initial_state': copy.deepcopy(state), 'body_names': names,
                      'diagnostics': {'star': 0, 'host': 1, 'moons': [2, 3, 4], 'heat_body': 2, 'pairs': pairs or [[3, 4]]},

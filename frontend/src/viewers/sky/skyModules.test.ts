@@ -148,7 +148,7 @@ describe('phaseGeometry', () => {
 })
 
 describe('labelLayout', () => {
-  const item = (id: string, x: number, y: number, text = 'Aegis', radius = 8): LabelItem => ({
+  const item = (id: string, x: number, y: number, text = 'Gas Giant', radius = 8): LabelItem => ({
     id,
     x,
     y,
@@ -158,9 +158,9 @@ describe('labelLayout', () => {
   })
 
   it('estimates CJK text wider than Latin of the same length', () => {
-    expect(estimateTextWidth('巨械星', 11)).toBeCloseTo(33, 6)
-    expect(estimateTextWidth('Aegis', 11)).toBeCloseTo(5 * 11 * 0.58, 6)
-    expect(estimateTextWidth('巨械星-Aegis', 11)).toBeCloseTo(33 + 6 * 11 * 0.58, 6)
+    expect(estimateTextWidth('气态巨行星', 11)).toBeCloseTo(5 * 11, 6)
+    expect(estimateTextWidth('Gas Giant', 11)).toBeCloseTo(9 * 11 * 0.58, 6)
+    expect(estimateTextWidth('气态巨行星-Gas Giant', 11)).toBeCloseTo(5 * 11 + 10 * 11 * 0.58, 6)
   })
 
   it('gives an isolated marker the default above-middle label', () => {

@@ -3,7 +3,7 @@
 > UCC 主文档（规格书）——语义与分类约定的单一事实源。
 >
 > **文档族**：设计原则与候选轴锚点 `design-anchors.md` · 真实数据例证
-> `examples/`（地球观测 + 太阳系四天体 + nacrea 架空世界迁移夹具）·
+> `examples/`（地球观测 + 太阳系四天体 + 演示世界架空世界迁移夹具）·
 > 评审与研究记录 `research/`（清单见文末「相关文档」）。
 >
 > **实现**：描述量与分类在 `src/dreamulator/map/ucc.py`，简码语法的规范解析器
@@ -52,11 +52,11 @@ Köppen 实现跑在真实观测月度序列上，与 Beck et al. (2018) 的 Kö
 - **干燥度指数是窗口不变量**：$AI = P_{total} / E_{ref,total}$（AI 与 $E_{ref}$ 的定义见 §3 表与 §4）是两个总量的比值，
   不随窗口长短改变。同一个气候态在 100 地球日的窗口和在 365.25 地球日的窗口里
   应得到相同的 AI；不同的是累计量和「低于某阈值的实际时长」。对年长约 100 地球日
-  的 Nacrea，这意味着 UCC 的年降水量按参考年报告，不等于一个本地年的累计——两者
+  的演示世界，这意味着 UCC 的年降水量按参考年报告，不等于一个本地年的累计——两者
   都有意义，但只有前者可以直接跨世界比较。
 - **分箱均值不是天气**：「低于 0°C 的时间份额」是分箱平均温度低于阈值的时间
   份额，不是实际霜冻天数。月度分箱会抹掉日内的冻融循环，长太阳日世界（如
-  Nacrea）尤其如此。需要日内极端时，应增加更高频的输入或专门的诊断量，而不是
+  演示世界）尤其如此。需要日内极端时，应增加更高频的输入或专门的诊断量，而不是
   从月均值里猜。
 
 ## 3. 连续描述量
@@ -162,7 +162,7 @@ AI 与 deficit 不报告数值。冰缘以北的苔原（最暖月回到 0°C �
 **`climate_state`** 命名行星尺度的气候体制——cell 级分类所栖身的整体背景。
 通俗地说，它回答「这是哪一类行星气候」：金星**因为**是失控温室态才全热带·
 需求域外，Mars 因为是薄 CO₂ 冷体制才全极地。赋值机制 = 写入方声明并附
-provenance：太阳系四体由导入脚本写文献事实、earth 观测与引擎世界（nacrea）
+provenance：太阳系四体由导入脚本写文献事实、earth 观测与引擎世界（演示世界）
 写默认态；值域开放可扩（新状态由声明加入并在此登记，不需 bump profile
 版本）。显示层在 cell 面板声明块与例证文档头。
 
@@ -173,7 +173,7 @@ provenance：太阳系四体由导入脚本写文献事实、earth 观测与引�
 
 | 值 | 含义 | 判定线索（简；全文见样例） | 现行持有者 | 文献谱系 |
 |---|---|---|---|---|
-| `temperate` | 类地 N₂-H₂O 水文气候态 | N₂-H₂O、~0.5–10 bar、均温 −20…+30 °C | earth 观测、nacrea（引擎默认） | Wolf 2017 温和态 |
+| `temperate` | 类地 N₂-H₂O 水文气候态 | N₂-H₂O、~0.5–10 bar、均温 −20…+30 °C | earth 观测、演示世界（引擎默认） | Wolf 2017 温和态 |
 | `runaway_greenhouse` | 失控温室 | 表面 ≳ 450 °C、≳ 10 bar、水汽不冷凝 | Venus | Wolf 2017 / Goldblatt 2015 |
 | `thin_co2_cold` | 薄 CO₂ 冷气候态 | CO₂ 主导、≲ 1 kPa、均温 ≲ −40 °C | Mars | Haberle 2001 液态水有利域 |
 | `methane_hydrology` | 甲烷水文 | ~90–95 K、CH₄-N₂ 循环 | Titan | Schneider 2012 甲烷循环 |
@@ -189,7 +189,7 @@ provenance：太阳系四体由导入脚本写文献事实、earth 观测与引�
 | Venus | 8.0 | VIRA 深层近绝热（Seiff 1985；Zasova 2006） |
 | Mars | 2.5 | 环境值，尘辐射软化（干绝热 4.5 = g/Cp） |
 | Titan | 1.38 | Lindal 1983 Voyager 掩星；Huygens HASI（Fulchignoni 2005） |
-| nacrea（引擎） | 6.5 | 引擎默认声明：类地湿 N₂-O₂ 大气类比（标定域声明） |
+| 演示世界（引擎） | 6.5 | 引擎默认声明：类地湿 N₂-O₂ 大气类比（标定域声明） |
 | Moon | 未声明 | 无大气——不存在环境递减率 |
 
 已知口径注记：Mars -H 实测零点亮是**日均分箱口径**的结果（最热 cell 日均
@@ -440,9 +440,9 @@ profile 的表达范围内，引用 UCC 结果时不应外推：
 - `examples/earth.md` — Earth 观测 worked
   examples（33 命名地点 + 类覆盖，4b 创作验收审阅清单；脚本
   `scripts/climate/ucc_examples_earth.py` 生成）
-- `examples/nacrea.md` — Nacrea 迁移
+- `examples/demo.md` — 演示世界迁移
   语义夹具（同 profile 应用于架空世界的基线记录；脚本
-  `scripts/climate/ucc_examples_nacrea.py` 生成）
+  `scripts/climate/ucc_examples_demo.py` 生成）
 - `docs/knowledge/planetary_science/planetary_climate_taxonomy.md` — 无生命天体
   气候划分的学界实践（§8 演练的文献背景；UCC 候选轴的参照调研提炼）
 

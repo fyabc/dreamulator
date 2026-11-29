@@ -18,29 +18,13 @@
     "satellite_titan": "Titan",
     "satellite_triton": "Triton"
   },
-  "nacrea": {
-    "star_ignis": "Ignis",
-    "planet_ember": "Ember",
-    "planet_crucible": "Crucible",
-    "planet_aegis": "Aegis",
-    "planet_boreal": "Boreal",
-    "planet_glacis": "Glacis",
-    "planet_sentinel": "Sentinel",
-    "dwarf_relic": "Relic",
-    "dwarf_rime": "Rime",
-    "dwarf_russet": "Russet",
-    "satellite_nacrea": "Nacrea",
-    "satellite_cadence": "Cadence",
-    "satellite_vigil": "Vigil",
-    "satellite_cinder": "Cinder",
-    "satellite_frostine": "Frostine",
-    "satellite_umbra": "Umbra",
-    "satellite_sleet": "Sleet",
-    "satellite_shard": "Shard",
-    "satellite_rogue": "Rogue",
-    "satellite_vagrant": "Vagrant",
-    "satellite_guest": "Guest",
-    "satellite_grit": "Grit",
-    "satellite_glint": "Glint"
+  "demo": {
+    "star_demo": "Demo Star",
+    "planet_inner": "Inner Planet",
+    "planet_hothouse": "Hothouse",
+    "planet_giant": "Gas Giant",
+    "satellite_demo": "Habitable Moon",
+    "satellite_inner": "Inner Moon",
+    "satellite_outer": "Outer Moon"
   }
 }

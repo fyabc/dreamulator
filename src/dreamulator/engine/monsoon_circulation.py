@@ -160,7 +160,7 @@ _DRAG_RATE_LAND_S: float = 2.0e-4  # rough vegetation (C_D ≈ 0.03), ~20× wate
 # ε ≈ 0.015 is the boundary-layer frictional attenuation (the current is ~2 % of
 # the rotational-speed scale), a physical constant shared by every world — Ω and
 # the ITCZ excursion carry the world-dependence, so a slow rotator (small Ω,
-# small obliquity) gets a proportionally weak current (nacrea ≈ 0.21 m/s, Earth
+# small obliquity) gets a proportionally weak current (the demo moon ≈ 0.21 m/s, Earth
 # ≈ 1.7 m/s).  The amplitude is *not* a function of the local latitude φ, only
 # of the ITCZ latitude — this fixes sub-item 1's `f·v_n/k_d`, which grew with
 # local f and over-amplified ~6× once the monsoon trough moved poleward.  The
@@ -368,9 +368,9 @@ def pressure_anomaly_monthly(
     deratings are convective-heating parameterizations, and applying them
     to cold anomalies reversed the E/W Antarctic asymmetry, B3
     diagnostic 2026-09-25; applying no correction at all gave tropical
-    elevated terrain spurious permanent highs — nacrea's 7.8 km range
-    read +10.6 hPa and drained its equatorial islands, 永耀岛 P
-    436→148 mm/yr).  Epistemology: approximate derivation — the airmass
+    elevated terrain spurious permanent highs — the demo moon's 7.8 km range
+    read +10.6 hPa and drained its equatorial islands, the equatorial
+    hotspot island P 436→148 mm/yr).  Epistemology: approximate derivation — the airmass
     component is projected through M4's E (whose derivation domain is
     warm BL heating; inheritance declared), and the standard-lapse
     assumption over-corrects deep-inversion plateaux (winter Tibet, the

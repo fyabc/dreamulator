@@ -33,7 +33,7 @@ all dimensionless:
   rift phases follow restored extension, Heine et al. 2013, and present rifts
   geodetic poles, Saria et al. 2014; only the absolute frame is optimised,
   Tetley et al. 2019).  A prior, not a hard term: where the present map's
-  rifts, ridges and coasts contradict one another (nacrea plate 16) a hard
+  rifts, ridges and coasts contradict one another (demo world plate 16) a hard
   version drives speeds to 30–47 cm/yr;
 * **speed**: each group's angular speed stays near the continental-share law of
   ``paleo_kinematics.continental_speed_poles``; poles should be given in the

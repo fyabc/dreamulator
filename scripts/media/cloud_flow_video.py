@@ -25,7 +25,7 @@ Usage::
     uv run --with imageio-ffmpeg python scripts/media/cloud_flow_video.py \
         <clouds_dir> -o exports/video/cloudflow/<name>.mp4 \
         --res 720 --seconds 8 --sim-hours 24 \
-        --weather-pack exports/weather/nacrea-gcm-t42-712
+        --weather-pack exports/weather/demo-gcm
 """
 
 from __future__ import annotations
@@ -408,7 +408,7 @@ def main() -> None:
                 radius_km=model.planet_radius_km,
                 ocean_fraction=ocean_fraction,
             )
-            print("  storms follow the weather pack's tracks (incl. canon tropical)")
+            print("  storms follow the weather pack's tracks (incl. authored tropical)")
     elif rigid_storms:
         if (meta.get("cyclones") or {}).get("tracks"):
             print(

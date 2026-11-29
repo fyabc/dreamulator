@@ -9,13 +9,13 @@ summary; render it with ``dreamulator map layers <world> --mesh <out>``.
 ``[gcm]`` environment (netCDF4).
 
 Examples:
-    python scripts/climate/gcm/gcm_to_mesh.py --world data/worlds/nacrea \
-        --planet satellite_nacrea --nc <gcm-workdir>/runs/t42n/cold_712/MOST.00000.nc \
-        --out <gcm-workdir>/mesh/nacrea_t42_712/cvt_mesh.msgpack.gz
-    python scripts/climate/gcm/gcm_to_mesh.py --world data/worlds/nacrea \
-        --planet satellite_nacrea --nc <gcm-workdir>/runs/t42n/cold_712/MOST.00000.nc \
+    python scripts/climate/gcm/gcm_to_mesh.py --world data/worlds/demo \
+        --planet satellite_demo --nc <gcm-workdir>/runs/t42n/cold_712/MOST.00000.nc \
+        --out <gcm-workdir>/mesh/demo_t42_712/cvt_mesh.msgpack.gz
+    python scripts/climate/gcm/gcm_to_mesh.py --world data/worlds/demo \
+        --planet satellite_demo --nc <gcm-workdir>/runs/t42n/cold_712/MOST.00000.nc \
         --emit-fields \
-        data/worlds/nacrea/branches/gcm-t42-712/layers/climate/input/gcm_fields.msgpack.gz
+        data/worlds/demo/branches/<gcm-branch>/layers/climate/input/gcm_fields.msgpack.gz
 """
 
 from __future__ import annotations
@@ -72,8 +72,8 @@ def run_provenance(run_dir: Path) -> dict[str, object]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--world", required=True, help="world directory, e.g. data/worlds/nacrea")
-    ap.add_argument("--planet", required=True, help="planet id, e.g. satellite_nacrea")
+    ap.add_argument("--world", required=True, help="world directory, e.g. data/worlds/demo")
+    ap.add_argument("--planet", required=True, help="planet id, e.g. satellite_demo")
     ap.add_argument("--nc", required=True, help="postprocessed MOST.00000.nc")
     ap.add_argument("--mesh", default=None, help="source mesh (default: the world's built mesh)")
     ap.add_argument("--out", default=None, help="output mesh path (…/cvt_mesh.msgpack.gz)")

@@ -3,19 +3,19 @@
 
 Usage::
 
-    # Generate baseline for nacrea 200k (from committed data/worlds/)
-    uv run python tests/validation/baselines/generate_baseline.py nacrea
+    # Generate baseline for demo 200k (from committed data/worlds/)
+    uv run python tests/validation/baselines/generate_baseline.py demo
 
     # With custom planet ID and data dir
-    uv run python tests/validation/baselines/generate_baseline.py nacrea \\
-        --planet satellite_nacrea --data-dir data/worlds
+    uv run python tests/validation/baselines/generate_baseline.py demo \\
+        --planet satellite_demo --data-dir data/worlds
 
     # Specify output path
-    uv run python tests/validation/baselines/generate_baseline.py nacrea \\
-        --output tests/validation/baselines/nacrea-200k.json
+    uv run python tests/validation/baselines/generate_baseline.py demo \\
+        --output tests/validation/baselines/demo-200k.json
 
-The generated JSON snapshot is committed to the repo and used by
-``tests/validation/test_regression.py`` as the regression gate.
+The generated JSON snapshot is not committed: regenerate it after a build and
+use it locally with ``tests/validation/test_regression.py`` as the regression gate.
 """
 
 from __future__ import annotations
@@ -59,10 +59,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate a climate validation baseline snapshot",
     )
-    parser.add_argument("world", help="World name (e.g. 'nacrea')")
+    parser.add_argument("world", help="World name (e.g. 'demo')")
     parser.add_argument(
         "--planet",
-        default="satellite_nacrea",
+        default="satellite_demo",
         help="Planet ID within the world",
     )
     parser.add_argument(

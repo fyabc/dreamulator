@@ -14,7 +14,7 @@ files regenerate through their own importers / ``export_earth_yearly.py``
 
 Usage:
     uv run python scripts/climate/regen_climate_yearly.py <world> \
-        [--planet satellite_nacrea] [--branch some-branch] [--data-dir DIR]
+        [--planet satellite_demo] [--branch some-branch] [--data-dir DIR]
 
 Runs over every planet map dir of the world (or branch) by default; reports
 per-planet -H highland and modifier statistics.
@@ -61,7 +61,7 @@ def _modifier_stats(path: Path) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("world", help="world name, e.g. nacrea or earth")
+    parser.add_argument("world", help="world name, e.g. demo or earth")
     parser.add_argument("--planet", default=None, help="restrict to one planet map dir")
     parser.add_argument("--branch", default=None, help="branch name under branches/")
     parser.add_argument(
@@ -74,7 +74,7 @@ def main() -> None:
         "--climate-source",
         default=None,
         help="provenance label for where the monthly series came from "
-        "(e.g. 'gcm pack import (gcm-t42-712)' for a GCM-derived branch)",
+        "(e.g. 'gcm pack import' for a GCM-derived branch)",
     )
     args = parser.parse_args()
 

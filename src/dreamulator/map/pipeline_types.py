@@ -116,8 +116,8 @@ class TerrainPipelineConfig:
     num_plates: int = 20
     # Area-weighted mean surface speed of all plates (cm/yr) — a world input.
     # Plates carry only the conductive part of a world's heat loss; with
-    # heat-pipe volcanism the total heat flux does not set plate speed (nacrea
-    # design-note 0017), so the speed is authored and its plate-borne heat flux
+    # heat-pipe volcanism the total heat flux does not set plate speed (the
+    # hybrid heat-pipe and plate regime), so the speed is authored and its plate-borne heat flux
     # is checked against ``plate_heat_flow_budget_w_m2``.  Earth ≈ 5 cm/yr.
     # Every plate-motion change (pole assignment, each tectonic resample)
     # renormalises the rotation rates to this mean.
@@ -264,7 +264,7 @@ class TerrainPipelineConfig:
     # Multi-scale long-wavelength relief amplitude for continental interiors
     # (metres).  Analog of dynamic topography (mantle-driven ±500 m on Earth)
     # plus craton-scale swells; without it plate-interior continents are
-    # unrealistically flat tablelands (nacrea 2026-08 feedback).
+    # unrealistically flat tablelands (demo-world feedback).
     continental_undulation_m: float = 600.0
     # Per-plate continental-crust floor (fraction of the plate's cells).
     # The global top-N crust threshold can leave whole plates (and their
@@ -279,7 +279,7 @@ class TerrainPipelineConfig:
     # ``1 + geography_boundary_weight`` in a band around the coastline.  This
     # pins plate boundaries to continental margins instead of letting them run
     # through continent interiors / ocean basins.  0 disables the attraction.
-    # Calibrated on nacrea: 1.5 gave ~29% initial coast alignment; 4.0 raises it
+    # Calibrated on the demo world: 1.5 gave ~29% initial coast alignment; 4.0 raises it
     # to ~38% without over-fragmenting the final plate roster (higher weights
     # barely change the post-evolution map — the tectonic centroid drift is the
     # real bottleneck — see proposal §5.7).
@@ -374,7 +374,7 @@ class TerrainPipelineConfig:
     # Continental rift sea gate: full divergence rate (|v_n| at the boundary,
     # cm/yr) above which a continental rift drops below sea level into a rift
     # sea (Red Sea stage); below it the rift stays a shallow graben above sea
-    # level (East African Rift / Baikal).  Nacrea's coherent motion gives a
+    # level (East African Rift / Baikal).  The demo world's coherent motion gives a
     # bimodal divergence distribution (~2 and ~10 cm/yr); 6.0 splits the two.
     continental_rift_sea_rate_cm_yr: float = 6.0
     # Rift-sea along-axis shape (§3.6).  Propagating rifts show a systematic
@@ -411,7 +411,7 @@ class TerrainPipelineConfig:
     ice_sheet_enabled: bool = True
     # Dimensionless gate: q̄(lat)/q̄(equator) below this fraction → ice-eligible.
     # 0.50 crosses at ~67° on Earth (Antarctica in, Arctic-coast lands out)
-    # and ~62° on nacrea (ε = 14.9° darkens its poles) — the gate latitude
+    # and ~62° on the demo world (ε = 14.9° darkens its poles) — the gate latitude
     # follows each world's obliquity and stellar flux by construction.
     ice_sheet_insolation_fraction: float = 0.50
     ice_sheet_driving_stress_kpa: float = 40.0
@@ -550,7 +550,7 @@ class TerrainPipelineConfig:
     # thermal-Rossby scaling φ_H ≈ R_t^(1/2) with Δ_H from the model's own
     # radiative-equilibrium contrast (climate_physics.hadley_extent_from_rotation).
     # An explicit value pins the extent: pin 30 to reproduce the Earth baseline
-    # exactly; pin 90 for the GCM-evidenced global-cell regime (nacrea, whose
+    # exactly; pin 90 for the GCM-evidenced global-cell regime (the demo world, whose
     # axisymmetric derivation only reaches ~60° — escape hatch, see the
     # function docstring).  The engine clamps polar_cell_start to ≥ extent.
     hadley_extent_deg: float = 0.0  # Hadley poleward boundary (°); 0 = derive (Held-Hou)
@@ -632,7 +632,7 @@ class TerrainPipelineConfig:
     # state ⇒ operator longitude-independent).  Parameters c_g=60 m/s,
     # γ=(2d)⁻¹, r₁=(10d)⁻¹, r₀=(20d)⁻¹, A=1e6 m²/s are paper values (module
     # constants, not knobs).  Mutually exclusive with stationary_wave_enabled.
-    stationary_wave_v2_enabled: bool = False  # flip to True after earth+nacrea acceptance
+    stationary_wave_v2_enabled: bool = False  # flip to True after earth+demo acceptance
     # ── Wet monsoon-trough SLP closure (W-supply route round 1, 2026-09-24) ──
     # The deep-convective latent heating Q = L_v·P forces the validated
     # two-mode solver (stationary_wave_two_level); the baroclinic geopotential
@@ -651,7 +651,7 @@ class TerrainPipelineConfig:
     # GW6 product candidate (round-6 acceptance 9✓/3✗, 2026-09-24): the four
     # monsoon boxes land within ±25% of obs for the first time (Ganges 0.95×),
     # W contrast 0.97→3.2-4.2 (gate-unlock criterion met), Sahara 435→327,
-    # Köppen distribution match +9.7pp / Group R² 2.1×; nacrea regression all
+    # Köppen distribution match +9.7pp / Group R² 2.1×; demo-world regression all
     # guards pass.  **Default OFF = speed gate not met**: 6.4× baseline build
     # Default ON (2026-09-27 user ruling): the measured cost is 2.9× (1091 s
     # earth; the old 6.4× figure predates D1), which the user exempted from the
@@ -662,7 +662,7 @@ class TerrainPipelineConfig:
     # fit, calibration domain Earth).  Two passes scored κ −4.3 pp; ten passes
     # lower the equal-weight Köppen class agreement from 26.0% to 18.3% and the
     # wet-season phase match from 48.7% to 37.6%, so three sits near the best
-    # stopping point (2026-11-02, climate-engine-round.md §3.3).  nacrea
+    # stopping point (2026-11-02, climate-engine-round.md §3.3).  The demo world's
     # same-physics regression PASS (island/mountains/ledger all held).  Known
     # accepted residual: the West-Africa corridor family (Sahara/Sahel
     # overshoot, spurious wet-trough over the Sahara, Guinea overshoot) is
@@ -764,7 +764,9 @@ class TerrainPipelineConfig:
     # moisture onto land ~2× the observed ~268 mm/yr).  Shared across worlds.
     moisture_diffusivity_m2s: float = 1e6
     # Sub-planet hemisphere warming (for satellites tidally locked to a gas giant)
-    sub_planet_warming_c: float = 0.0  # °C warming on the sub-planet side (e.g. 1.0 for nacrea)
+    sub_planet_warming_c: float = (
+        0.0  # °C warming on the sub-planet side (e.g. 1.0 for the demo world)
+    )
     sub_planet_longitude_deg: float = 0.0  # longitude of the sub-planet point
     sub_planet_latitude_deg: float = 0.0  # latitude of the sub-planet point (0=equator)
     # Seasonality (3A.2): seasonal energy-balance model (North & Coakley 1979).

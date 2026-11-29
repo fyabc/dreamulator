@@ -17,7 +17,7 @@ the stage therefore runs after the cap.  Land cells are kept above the sea surfa
 coastline does not move.
 
 Epistemic class: ``k`` is an observation fit, 75 m per km of orogen relief (fit range
-50–100), which brings the interior 150 km-scale relief of nacrea's two main plateaus to
+50–100), which brings the interior 150 km-scale relief of the demo world's two main plateaus to
 260–290 m against Tibet 240 m and the Altiplano 304 m.  The band and the field's isotropy
 are numerical closures; strike-aligned structure is left to the canvas stage.
 """

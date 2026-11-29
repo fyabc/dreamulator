@@ -3,7 +3,7 @@
 numpy dispatches some kernels to AVX-512 code paths when the CPU has them, which changes
 results in the last bits.  The terrain stage used to draw random numbers inside loops gated by
 float thresholds, so one cell crossing a threshold shifted the shared rng stream and re-rolled
-the terrain downstream: the same inputs produced a different nacrea on another machine
+the terrain downstream: the same inputs produced a different demo on another machine
 (2026-10-15).  This test runs the pipeline in two subprocesses, one with numpy's AVX-512
 dispatch disabled, and requires (almost) identical elevations.  Before the fix a 5000-node
 mesh differed by more than 1 m in about 1200 cells.

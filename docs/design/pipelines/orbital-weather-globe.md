@@ -16,11 +16,11 @@
 一条命令完成纹理、气旋与预览：
 
 ```bash
-dreamulator map globe nacrea --branch gcm-t42-712 --grid 8192x4096 \
+dreamulator map globe demo --branch gcm-t42 --grid 8192x4096 \
     --cyclones --atmosphere
 # 或用气象图层包的一帧驱动条件场（云量、云层分层与太阳方向都来自模式天气）：
-dreamulator map globe nacrea --branch gcm-t42-712 \
-    --weather-pack exports/weather/nacrea-gcm-t42-712 --frame 400
+dreamulator map globe demo --branch gcm-t42 \
+    --weather-pack exports/weather/demo-gcm-t42 --frame 400
 ```
 
 数据流是单向的：
@@ -56,7 +56,7 @@ dreamulator map globe nacrea --branch gcm-t42-712 \
 或逐帧档取一档（风的丝缕定向在静帧路径仍用年均场）；云纹理在球面三维坐标逐点采样
 噪声合成——云量场经全局秩映射决定哪里有云、多厚，采样位置沿风向扭曲使云顺流弯曲，
 卷云沿风向拉丝，信风/锋面/对流/层云/急流五类天气状态权重按格点调制纹理风格；
-`--cyclones` 时叠加参数化气旋模板（带图层包时为真实移动温带轨迹加正典参数化
+`--cyclones` 时叠加参数化气旋模板（带图层包时为真实移动温带轨迹加既定参数化
 热带，见第 4 节）；最后由物理大气壳把地表、两层云壳与瑞利/米氏/臭氧散射
 合成全圆盘图。
 
@@ -151,18 +151,18 @@ unsharp。云头的破洞不另造一套噪声：`cloud_erosion_field` 从 L2 �
 作为形状/侵蚀分离（Frostbite 思路）中的侵蚀项，让 L3 继承周围云系的 detail/grain/
 MCC/Worley 质感；温带气旋在包络内用 lerp 替换底云，而不是 screen 叠加，避免云头
 被推到纯白，同时保留侵蚀孔洞。气旋不是外加的白盘：`warp_cyclone_texture` 先把
-L2 纹理按风暴轴做螺旋扭曲，眼区主动清除底云。尺度由环境决定（作者裁决 2026-10-25：
+L2 纹理按风暴轴做螺旋扭曲，眼区主动清除底云。尺度由环境决定（用户裁决 2026-10-25：
 风场数据优先于尺寸常数）：热带云盾取「风暴自身 Holland 风仍压过环境风跨盾差值」的
 最大半径（`coherent_shield_km`，截断 250–1500 km）——内热带弱风区允许 1500 km 级
 宽涡旋，副热带西风坡把云盾剪成 500–1000 km 紧凑核；温带逗号尺度沿用轨迹检出，
 但 |lat| > 70° 或 rmax > 800 km 的检出是绕极涡/行星波槽而非风暴，闸门剔除
-（实测 nacrea 包：−85° 检出 rmax ≈ 1700 km、反算 Vmax 200+ m/s）。
+（实测演示世界包：−85° 检出 rmax ≈ 1700 km、反算 Vmax 200+ m/s）。
 
 轨迹来源两档（`media/cyclone_tracks.py`，2026-10-24 接入）：带 `--weather-pack` 时
 `--cyclones` 的集合来自包内真实轨迹——移动温带气旋按渲染帧在轨迹点间插值（位置、
 中心/环境气压、rmax、外围半径与移动矢量，经度走短弧），准静止低压默认不画
 （`--stationary-lows` 仅 QA 用），包内 44 条热带轨迹弃用（T42 下是季风低压，不是
-分辨出的热带气旋）。热带气旋按正典参数化生成（作者裁决，设计笔记 0020）：每当地年
+分辨出的热带气旋）。热带气旋按既定参数化生成（用户裁决）：每当地年
 约 7 个，事件总数按包覆盖的当地年数抽取（`pack_local_years` 把逐帧轨道相位的每次回绕
 记为一整年，一个模式年的包约 3.75 个当地年），生成时刻与位置按 `tc_genesis_potential` 加权（剔除 |lat| < 8° 的格点，潜势
 场自带的季节性由此进入抽样），峰值强度取 `tc_potential_intensity` 的一部分并封顶，
@@ -216,18 +216,18 @@ GPI 至 −0.002、PI 至 −1 m/s），按「无潜势」截断到零。生成�
 卫星食使用 `EclipseShadow` 接口：中心经纬度、本影/半影角半径与最大暗化深度
 （圆形近似）。角半径以度计；影半径大于行星半径且居中时取 90° 饱和。渲染器在表面与云壳的直接日光上乘一个平滑的圆形剖面；
 大气入射散射按地表次点做同样的局部衰减。天文层负责从轨道数据算出这些量，
-渲染器不依赖具体的食源。Aegis 掩食 Nacrea 的实算本影半径约 66,653 km（9.78
+渲染器不依赖具体的食源。气态巨行星掩食演示世界的实算本影半径约 66,653 km（9.78
 个行星半径）、半影 77,948 km（11.43 个行星半径）。本影半径大于行星半径，中心食
 时食界在行星表面之外，整个可见半球都在本影内（接口取 90° 饱和），画面是全球
 均匀变暗。偏食时阴影不是以次食点为中心的圆斑，而是沿掩食轴的带：设轴偏离行星
 中心 $b$，表面上法线为 $\mathbf{n}$ 的点到轴的距离为
 $\rho^2 = R_p^2 + b^2 - 2bR_p(\mathbf{n}\cdot\mathbf{u}) - R_p^2(\mathbf{n}\cdot\mathbf{s})^2$，
 其中 $\mathbf{s}$ 是次食点方向、$\mathbf{u}$ 是轴的偏移方向；局部遮蔽率是恒星盘
-（角半径 0.447°）与 Aegis 盘（5.66°）在角距 $\delta=\arctan(\rho/d)$ 下的重叠
+（角半径 0.447°）与巨行星盘（5.66°）在角距 $\delta=\arctan(\rho/d)$ 下的重叠
 面积。最靠近轴的点落在晨昏线上（与次食点相差 90°），所以影子从晨昏线一侧进入
 昼半球。当前 `EclipseShadow` 的圆形剖面只是中心食与局部近似的接口；真实偏食的
 带形遮蔽场需要按上式逐点计算。4°/6° 的小阴影只是通用接口演示；小卫星
-（Cadence/Vigil）小于恒星角直径，用 `umbra_radius_deg = 0` 的环形/偏食剖面。
+（内卫星/外卫星）小于恒星角直径，用 `umbra_radius_deg = 0` 的环形/偏食剖面。
 
 多次散射用 Hillaire (2020) 的局部查找表近似：每个格点对一组均匀方向积分单次
 散射的角平均并乘以 1/(1−f_ms) 的几何级数，主光线步进在每个采样点叠加这一源项。
@@ -259,11 +259,11 @@ m/s）先换成角位移，经度项除以 `cos(latitude)`，经度周期采样�
 `weather_pack.frame`，模拟时长越出包范围时报错退出；不给包时回退年均风占位。
 
 风暴处理三档（`--storm-mode`，默认 `rigid`）。`rigid`：环境云只用环境风平流，
-风暴模板每帧从原始模板重新合成——位置取该帧时刻的真实轨迹（含正典热带，强度
+风暴模板每帧从原始模板重新合成——位置取该帧时刻的真实轨迹（含既定参数化热带，强度
 随生命史由 `TropicalCycloneSource` 给出，云盾与卷云幡按该帧局地风场求解，
 见第 4 节），热带旋臂按图案自转角速度
 （`pattern_spin_rate_rad_s`：Holland 切向风的角速度以模板自身径向云量廓线加权，
-正典风暴约 0.3–1 圈/天，落在观测的成熟台风云系转速带内）绕中心刚性旋转
+既定参数化风暴约 0.3–1 圈/天，落在观测的成熟台风云系转速带内）绕中心刚性旋转
 （`Cyclone.spin_deg` 平移螺旋相位，不重采样）。这样处理的原因：螺旋雨带是对流
 维持的风暴坐标系准定常特征，不是被动示踪物——把印好的模板放进「环境风 +
 Holland 涡旋」里平流，眼壁风每 ~5 圈/天的差速旋转会在一天内把旋臂差速卷绕上千
@@ -278,9 +278,9 @@ Holland 涡旋」里平流，眼壁风每 ~5 圈/天的差速旋转会在一天�
 
 ```bash
 uv run --with imageio-ffmpeg python scripts/media/cloud_flow_video.py \
-    <clouds_dir> -o exports/video/cloudflow/nacrea_cloudflow_720p.mp4 \
+    <clouds_dir> -o exports/video/cloudflow/demo_cloudflow_720p.mp4 \
     --res 720 --seconds 8 --sim-hours 24 --texture-width 2048 \
-    --weather-pack exports/weather/nacrea-gcm-t42-712
+    --weather-pack exports/weather/demo-gcm-t42
 ```
 
 这是原型：只输运现有纹理，不做凝结/蒸发与云量再生，大尺度云量场也保持静帧导出
@@ -307,7 +307,7 @@ uv run --with imageio-ffmpeg python scripts/media/cloud_flow_video.py \
 
 ```bash
 uv run --with imageio-ffmpeg python scripts/media/spin_video.py \
-    <clouds_dir> -o exports/video/spin/nacrea_spin_720p.mp4 --res 720 --seconds 8
+    <clouds_dir> -o exports/video/spin/demo_spin_720p.mp4 --res 720 --seconds 8
 ```
 
 经度偏移从 0 递减到 −360°，行星按自转方向（向东）转动；相机与太阳不动，所以
@@ -317,13 +317,13 @@ uv run --with imageio-ffmpeg python scripts/media/spin_video.py \
 
 ## 8. 状态与后续
 
-已实现：L2 纹理、L3 气旋模板（真实轨迹 + 正典热带）、L4 云系平流、L5 单次与多次
+已实现：L2 纹理、L3 气旋模板（真实轨迹 + 既定参数化热带）、L4 云系平流、L5 单次与多次
 散射大气、双层云壳与高壳卷云投影、海面太阳高光、卫星食通用接口与演示，以及
 全圆盘旋转与云流视频。条件场、风场、云顶分类与轨迹两档都已接入：年均档用网格
 字段的总云量、分层比例、地表风与合成占位轨迹；逐帧档用图层包的一帧（18 小时时间
 平均与 1 格距高斯平滑）驱动云量、云顶高度的两层分类、包内日下点、两层壳的平流风
 （`u_mid/v_mid` 与 `u_high/v_high`，小数帧线性插值）与移动温带气旋轨迹（准静止
-默认不画，热带按正典参数化）。待办按依赖顺序排列：
+默认不画，热带按既定参数化）。待办按依赖顺序排列：
 
 1. L5 夜面城市灯光（文明层）；卫星食的真实椭圆/移动几何由天文层逐帧提供；
 2. 次网格云组织：丝缕与侵蚀随逐帧风和天气体制定向（诊断与候选方向见第 3 节

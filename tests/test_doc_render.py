@@ -1,16 +1,18 @@
 """Tests for dreamulator.doc_render — Jinja2 template rendering for world docs.
 
 Covers the render_body semantics table (passthrough / degradation / source
-echo), the filter set, and parse_frontmatter. The render context is now the
-entity-addressed fact context (``guard/facts.py``); its loading and branch
-inheritance are tested in ``test_guard_facts.py``.
+echo), the filter set, parse_frontmatter, and one end-to-end anchor: a small
+templated world document rendered against a built ``system_catalog.yaml``
+through the entity-addressed fact context (``guard/facts.py``); its loading and
+branch inheritance are tested in ``test_guard_facts.py``.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+import yaml
 
 from dreamulator.doc_render import (
     load_render_context,
@@ -18,13 +20,16 @@ from dreamulator.doc_render import (
     render_body,
 )
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 # Synthetic context for render_body semantics tests. render_body is agnostic to
 # the key structure, so arbitrary role-like keys are fine here — the real
 # entity-addressed fact context is exercised via test_guard_facts.py and the
-# nacrea anchor tests below.
+# anchor test at the bottom of this file.
 CONTEXT: dict[str, object] = {
     "body": {
-        "name": "Nacrea",
+        "name": "Demo",
         "mass_earth": 1.2,
         "gravity_m_s2": 10.282,
         "axial_tilt_deg": 9.0,
@@ -210,103 +215,63 @@ def test_frontmatter_placeholders_not_rendered() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Real-world anchor tests (nacrea)
+# End-to-end anchor: a tiny world with one templated document
 #
-# These render the actual templated world documents against the committed
-# ``system_catalog.yaml`` (+ summaries) via the fact context, and pin the
-# rendered physical values. They mirror the authored-value anchors in
-# ``test_physical_inputs.py`` and catch drift between the template
-# placeholders, the filter set, and the derived data.
+# This renders a document through the entity-addressed fact context built from
+# a minimal ``system_catalog.yaml``, pinning the same placeholder/filter chain
+# the real world documents use.
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_GAIA_WORLD = _REPO_ROOT / "data" / "worlds" / "nacrea"
-# Derived data (system_catalog.yaml) is no longer committed — it is built locally
-# or downloaded from the worlds-data release during deploy. Skip these anchor
-# tests when it is absent (CI) rather than failing.
-_GAIA_CATALOG = _GAIA_WORLD / "layers" / "astronomy" / "derived" / "system_catalog.yaml"
-
-_DOC_ANCHORS: dict[str, list[str]] = {
-    "layers/astronomy/input/orbital_dynamics.md": [
-        "| 恒星季节角 | 19.9° |",
-        "南北纬 70°",
-        "**49.9 天**",
-        "**100 天**",
-        "**3.24 天（77.6 小时）**",
-        "**30.9 个**",
-        "每 3.24 天（会合拍）发生一次食",
-        "~0.0073 m/年",
+_ANCHOR_CATALOG: dict[str, object] = {
+    "stars": [
+        {"id": "star_test", "luminosity_sol": 0.1227, "mass_sol": 0.65, "temperature_k": 4365.0}
     ],
-    "layers/geological/input/physical_params.md": [
-        "1.20 M⊕",
-        "1.07 R⊕（6817 km）",
-        "10.28 m/s²（≈1.05g）",
-        "**3.24 地球日（77.6 小时）**",
-        "**100 地球日**",
-        "20° / ±70°",
-        "75 小时",
-    ],
-    "layers/astronomy/input/sky_phenomena.md": [
-        "**1255 W/m²**",
-        "**2.79 W/m²**",
-        "**约 821 倍**",
-    ],
-    "design-notes/0001-stellar-parameters.md": [
-        "0.1227 L☉",
-        "0.65 M☉",
-        "4365 K",
-        "29.4 Gyr",
-        "0.201",
-    ],
-    "layers/climate/input/long_term_cycles.md": [
-        "**0.92 S⊕**",
-        "日照 1255 W/m²",
-        "evolution_progress=0.2",
-        "29.4 Gyr 的 20.1%",
-        "24 r_H,m",
-        "当前 ~0.7 cm/年",
-    ],
-    "layers/geological/input/tidal_effects.md": [
-        "**9.2 Myr**",
-    ],
-    # Satellite-dynamics derived fields (#13): Hill geometry, stability
-    # metrics, sibling separations, synchronous-orbit economics.
-    "layers/astronomy/input/satellite_architecture.md": [
-        "723,277 km（10.14 R_p）",
-        "**32.1%**",
-        "≈ 0.252 r_H",
-        "≈ 0.373 r_H",
-        "24 个互希尔半径的径向净空",
-        "希尔球（66,602 km）",
-        "~9.2 Myr",
-    ],
-    "layers/civilization/input/space_age.md": [
-        "**96,122 km**（高度 89,305 km）",
-        "**66,602 km**（9.8 R_s）",
-        "r_sync (96,122 km) > R_H_s (66,602 km)",
-        "**1.44**",
-    ],
-    "layers/civilization/input/habitability_solutions.md": [
-        "r_sync (96,122 km) > R_H_s (66,602 km)",
-        "~0.7 cm/年外迁",
+    "bodies": [
+        {
+            "id": "planet_test",
+            "name": "Test Planet",
+            "body_type": "planet",
+            "parent_id": "star_test",
+            "physical": {"mass_earth": 1.2, "radius_km": 6817.0, "gravity_m_s2": 10.282},
+            "orbit": {"semi_major_axis_au": 0.3648, "period_days": 99.7025},
+            "derived": {
+                "solar_day_days": 3.2352,
+                "days_per_year": 30.9,
+                "instellation_w_m2": 1254.97,
+            },
+        }
     ],
 }
 
+_ANCHOR_DOC = """\
+---
+title: "Anchor"
+---
+太阳日 {{ entities.planet_test.solar_day_days | round2 }} 天
+年长 {{ entities.planet_test.days_per_year | round2 }} 天
+重力 {{ entities.planet_test.gravity_m_s2 | round2 }} m/s²
+"""
 
-@pytest.mark.skipif(
-    not _GAIA_CATALOG.exists(),
-    reason="nacrea derived data not present (built locally or downloaded in deploy)",
-)
-@pytest.mark.parametrize("rel_path", sorted(_DOC_ANCHORS))
-def test_nacrea_document_renders_anchored_values(rel_path: str) -> None:
-    context = load_render_context(_GAIA_WORLD)
-    assert context is not None, "nacrea must have a built system_catalog.yaml"
 
-    raw = (_GAIA_WORLD / rel_path).read_text(encoding="utf-8")
+def test_document_renders_anchored_values(tmp_path: Path) -> None:
+    world = tmp_path / "anchor-world"
+    doc_path = world / "layers" / "astronomy" / "input" / "anchor.md"
+    catalog_path = world / "layers" / "astronomy" / "derived" / "system_catalog.yaml"
+    doc_path.parent.mkdir(parents=True)
+    catalog_path.parent.mkdir(parents=True)
+    doc_path.write_text(_ANCHOR_DOC, encoding="utf-8")
+    with catalog_path.open("w", encoding="utf-8") as f:
+        yaml.safe_dump(_ANCHOR_CATALOG, f, allow_unicode=True)
+
+    context = load_render_context(world)
+    assert context is not None
+
+    raw = doc_path.read_text(encoding="utf-8")
     _fm, body = parse_frontmatter(raw)
     text, rendered = render_body(body, context)
 
     assert rendered is True
-    assert "{{" not in text, f"unresolved placeholder left in {rel_path}"
-    for anchor in _DOC_ANCHORS[rel_path]:
-        assert anchor in text, f"missing {anchor!r} in rendered {rel_path}"
+    assert "{{" not in text
+    assert "太阳日 3.24 天" in text
+    assert "年长 30.9 天" in text
+    assert "重力 10.28 m/s²" in text

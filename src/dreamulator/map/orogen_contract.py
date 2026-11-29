@@ -53,7 +53,7 @@ MARGIN_CONSUMED_KM = 180.0
 # resistance decelerates the plates (India–Asia slowed from ~15 to ~5 cm/yr after
 # contact) and Earth's largest collision has absorbed ~2500–3000 km since ~50 Ma.  In the
 # "specified present" mode continents do not move, so a synthetic boundary can keep
-# converging inside a continent for most of the evolution (nacrea: up to ~8000 km).
+# converging inside a continent for most of the evolution (the demo world: up to ~8000 km).
 # Observation fit, calibration domain = Cenozoic collisions.
 MAX_POST_COLLISION_CONVERGENCE_KM = 3000.0
 # Default post-collision continental subduction time before slab breakoff (My).
@@ -69,7 +69,7 @@ DEFAULT_BREAKOFF_MY = 10.0
 DEFAULT_UPPER_PLATE_RATIO = 0.026
 # The boundary reshaping after tectonic evolution (segment shaping, noise warping,
 # smoothing) moves the final boundary off the cells that converged during evolution:
-# on nacrea the distance from a final contact cell to the nearest evolution-convergent
+# on the demo world the distance from a final contact cell to the nearest evolution-convergent
 # cell has median ~100 km and 90th percentile ~400 km.  Each contact cell reads the
 # continuous convergent stretch of the nearest evolution-convergent cell within this
 # radius (numerical convention, set by the reshaping displacement).

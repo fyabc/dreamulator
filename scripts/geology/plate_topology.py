@@ -19,7 +19,7 @@ Outputs ``summary.json`` and, with ``--plot``, ``topology.png`` into ``--out-dir
 Usage::
 
     uv run python scripts/geology/plate_topology.py \\
-        data/worlds/nacrea/maps/satellite_nacrea --out-dir /tmp/topo --plot
+        data/worlds/demo/maps/satellite_demo --out-dir /tmp/topo --plot
 """
 
 from __future__ import annotations
@@ -307,7 +307,7 @@ def main() -> None:
         choices=("continental", "engine"),
         default="continental",
         help="continental: present pole speeds set by each plate's continental share "
-        "(axes kept, oceanic RMS speed kept); engine: plates.json as is (legacy nacrea)",
+        "(axes kept, oceanic RMS speed kept); engine: plates.json as is (legacy demo)",
     )
     args = ap.parse_args()
 

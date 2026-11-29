@@ -243,15 +243,15 @@ def test_worlds_index_lists_every_exported_world_after_a_partial_run(
     exported by an earlier run stay reachable from worlds.json. A world
     deleted from the source drops out, and its lingering output is reported."""
     output = tmp_path / "out"
-    for name in ("earth", "nacrea", "gone"):
+    for name in ("earth", "demo", "gone"):
         _write(output / "worlds" / name / "world.json", "{}")
     _write(output / "worlds" / "broken" / "other.json", "{}")  # no world.json
     (output / "worlds" / ".partial").mkdir(parents=True)  # hidden staging dir
 
-    indexed, stale = export_static._write_worlds_index(output, {"earth", "nacrea"})
-    assert indexed == ["earth", "nacrea"]
+    indexed, stale = export_static._write_worlds_index(output, {"earth", "demo"})
+    assert indexed == ["demo", "earth"]
     assert stale == ["gone"]
-    assert json.loads((output / "worlds.json").read_text(encoding="utf-8")) == ["earth", "nacrea"]
+    assert json.loads((output / "worlds.json").read_text(encoding="utf-8")) == ["demo", "earth"]
 
 
 def test_export_layer_data_ships_a_build_plan_snapshot(export_static: Any, tmp_path: Path) -> None:

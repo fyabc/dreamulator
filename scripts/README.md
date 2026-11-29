@@ -45,16 +45,16 @@ GCM 验证工具（`[gcm]` 可选 extra + Fortran 工具链，单位约定见
 - `diagnose_lapse_moisture.py` — 递减率干湿维度可行性实验（读产物手算定点，不动引擎）。
 - `ablate_heat_transport.py` — 热输送消融（§2.6③：三分支逐个关 ocean-currents/upwelling/
   maritime，隔离各机制对 T/P/D 的贡献；重跑气候，~15 min）。
-- `build_bridge_branches.py`、`build_bridge_branches_nacrea.py` — Earth↔Nacrea 单参数桥接
-  实验分支生成（fork astronomy 覆写自转/倾角/温室/光谱/通量/年长；分支已 gitignore）。
+- `build_bridge_branches.py` — Earth↔Demo 单参数桥接实验分支生成（fork astronomy
+  覆写自转/倾角/温室/光谱/通量/年长；分支已 gitignore）。
 - `ucc_obs_descriptors.py` — UCC L2 数据集构建（earth root 观测月度序列 → 描述量 +
   Beck Köppen 参照列 + provenance，msgpack 写入内部工作目录）。
 - `ucc_classify_experiments.py` — UCC 分类候选比较实验（分组候选/消融/扰动，profile
   v0/v1 冻结依据）。
 - `ucc_examples_earth.py` — Earth worked examples 数据表生成（~33 命名地点 + 未覆盖类的
   类中心点补位 → `docs/ucc/examples/earth-data.md`；读 L2 数据集 + root mesh 高程，秒级）。
-- `ucc_examples_nacrea.py` — Nacrea 迁移语义夹具生成（全局分布 + 预期核对 + 命名地理锚点 +
-  极值点 → `docs/ucc/examples/nacrea-data.md`；解析 mesh，~1 min）。
+- `ucc_examples_demo.py` — Demo 迁移语义夹具生成（全局分布 + 预期核对 + 坐标锚点 +
+  极值点 → `docs/ucc/examples/demo-data.md`；解析 mesh，~1 min）。
 - `regen_climate_yearly.py` — 引擎世界 climate_yearly.msgpack 免重建重导出（从盘上
   climate_monthly 反量化 + 共享 writer；描述量/分类语义变更后的刷新通道）。
 
@@ -106,9 +106,8 @@ Diviner 为观测级地表温度例外），provenance 随导出文件走。原�
   venus|titan`：全局分布 + 世界要点注记 + 命名地貌地点 + 极值点 →
   `docs/ucc/examples/<body>.md`）。
 
-## astro/ — 天文 N 体与恒星诊断（5 个）
+## astro/ — 天文 N 体与恒星诊断（1 个）
 
-- `rebound_nbody.py` — REBOUND 自旋-轨道积分（轨道稳定性、Laplace 共振角）。
 - `diagnose_stellar_physics.py` — 恒星物理公式（质光关系、演化时标）诊断。
 
 ## geology/ — 地质与古地理

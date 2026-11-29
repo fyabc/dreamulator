@@ -12,7 +12,7 @@ asymptotically good ordering (George 1973; Lipton, Rose and Tarjan 1979): each
 region is split at the median of its widest Cartesian coordinate, the cells on
 one side that touch the other side form a separator, and the separator is
 numbered after both halves, so eliminating either half creates no fill in the
-other.  Measured on nacrea's 200k-cell budget operator (2026-11-02), it gives
+other.  Measured on the demo world's 200k-cell budget operator (2026-11-02), it gives
 7% more factor nonzeros than minimum degree but factorises 35% faster, because
 the elimination falls into large dense supernodes that the dense kernels handle
 well.

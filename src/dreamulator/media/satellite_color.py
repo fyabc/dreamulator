@@ -642,7 +642,7 @@ def load_inputs(pack_dir: Path, gaea_dir: Path) -> ColorizeInputs:
     # polygon edges become organic ecotones (see WARP_* constants).
     km_per_px = float(meta["extent_km"]["x"]) / n
     cell_pitch_km = float(meta.get("cell_pitch_km", 0.0))
-    # Fallback for packs exported before v3.1: measured nacrea pitch ≈ 180 px @ 8K.
+    # Fallback for packs exported before v3.1: measured demo-world pitch ≈ 180 px @ 8K.
     cell_px = cell_pitch_km / km_per_px if cell_pitch_km > 0 else 180.0 * n / 8192.0
     biome_codes = apply_boundary_warp(biome_codes, cell_px, order=0).astype(np.uint8)
 

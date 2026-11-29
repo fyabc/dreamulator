@@ -384,7 +384,7 @@ def point_rotations(
     sides it moves with the mean.  Otherwise the segment follows its type rule
     (``segment_rotation``); a ridge, oceanic on both flanks by definition, always
     does.  Choosing per point instead lets parts of one segment ride different
-    plates, which shears it into folds within a few Myr at Nacrea's plate speeds.
+    plates, which shears it into folds within a few Myr at the demo world's plate speeds.
     ``continents`` = (positions, plates, tree) of the continental crust now.
     """
     w = segment_rotation(seg, omega)

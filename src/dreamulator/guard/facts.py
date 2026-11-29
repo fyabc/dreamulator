@@ -8,7 +8,7 @@
 
 - **实体寻址**：天体按稳定 ID 从 ``system_catalog.yaml`` 建表（``entities``）。
   body 的 ``physical`` / ``orbit`` / ``derived`` 拍平到顶层（
-  ``entities.satellite_nacrea.axial_tilt_deg``），``atmosphere`` /
+  ``entities.satellite_demo.axial_tilt_deg``），``atmosphere`` /
   ``hydrosphere`` / ``lithosphere`` 作为子系统保留嵌套（含 ``composition`` /
   ``crust_composition`` 等嵌套映射）。恒星原样键控。``orbits:`` 顶层条目是
   根数的权威存储（全精度 + Ω/ω/M₀/历元），合入对应实体并覆盖 ``bodies.orbit``
@@ -115,7 +115,7 @@ def build_fact_context(world_dir: Path, branch: str | None = None) -> dict[str, 
         "aggregates": _load_aggregates(resolver),
         "spatial": {},
         # The target body's sky view (angular diameters / magnitudes / eclipse),
-        # keyed by stable id (``sky.planet_aegis.angular_diameter_deg``).  Empty
+        # keyed by stable id (``sky.planet_giant.angular_diameter_deg``).  Empty
         # dict when the catalog has no sky section (older worlds / no satellite).
         "sky": catalog.get("sky") or {},
     }

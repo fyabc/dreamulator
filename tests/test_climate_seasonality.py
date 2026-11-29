@@ -207,7 +207,7 @@ class TestHeldHouEddyRelaxation:
         return float(np.mean(t))
 
     def test_held_hou_profile_shape(self) -> None:
-        """nacrea-like parameters: warm equator, cold pole, flat subtropics."""
+        """demo-like parameters: warm equator, cold pole, flat subtropics."""
         lat = self._uniform_lat()
         t = solve_held_hou_temperature(lat, 15.0, rotation_period_days=3.147)
         assert t.max() > t.min() + 25.0  # Ω²-scaled contrast ~30 K
@@ -244,12 +244,12 @@ class TestHeldHouEddyRelaxation:
         assert np.allclose(out[n:] - out[:n], 5.0)
 
     def test_eddy_diffusion_scaling(self) -> None:
-        """D_eddy: Earth (P=1 d) is the 0.69·D_land reference; nacrea ~half."""
+        """D_eddy: Earth (P=1 d) is the 0.69·D_land reference; demo ~half."""
         d_earth = eddy_diffusion_single_cell(1.0, 0.28)
         assert d_earth == pytest.approx(0.69 * 0.28)
-        d_nacrea = eddy_diffusion_single_cell(3.147, 0.28)
-        assert d_nacrea == pytest.approx(0.69 * 0.28 * 0.318**0.6, rel=0.01)
-        assert d_nacrea == pytest.approx(0.5 * d_earth, rel=0.05)
+        d_demo = eddy_diffusion_single_cell(3.147, 0.28)
+        assert d_demo == pytest.approx(0.69 * 0.28 * 0.318**0.6, rel=0.01)
+        assert d_demo == pytest.approx(0.5 * d_earth, rel=0.05)
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +300,7 @@ class TestPeriodScaledHeatCapacity:
         assert period_scaled_heat_capacity(4.0e7, 365.25) == 4.0e7
 
     def test_short_year_shrinks_surface_share_only(self) -> None:
-        """nacrea-like 100 d year: surface share ×√(100/365.25) ≈ 0.523."""
+        """demo-like 100 d year: surface share ×√(100/365.25) ≈ 0.523."""
         c_atm = 1.02e7
         c_land = period_scaled_heat_capacity(2.0e7, 100.0)
         expected = c_atm + (2.0e7 - c_atm) * (100.0 / 365.25) ** 0.5
@@ -635,8 +635,8 @@ class TestComputeSeasonalClimate:
         assert out["T_cold"].shape == (37,)
         assert out["P_factor"].shape == (37, 12)
 
-    def test_nacrea_small_seasons_no_nan(self) -> None:
-        """Nacrea: 9° obliquity, 67 d year → small but finite seasons, no NaN."""
+    def test_demo_small_seasons_no_nan(self) -> None:
+        """Demo: 9° obliquity, 67 d year → small but finite seasons, no NaN."""
         lat_rad = np.linspace(-np.pi / 2, np.pi / 2, 37)
         t_mean = np.full(37, 14.0)
         is_land = np.ones(37, dtype=bool)
@@ -661,10 +661,10 @@ class TestItczDampingAndShifts:
         assert itcz_damping(365.25) == pytest.approx(0.6)
 
     def test_damping_short_year_reduced(self) -> None:
-        d_nacrea = itcz_damping(99.7)
-        assert 0.3 < d_nacrea < 0.5  # GCM oracle: ±5.5° realized for ε=14.9°
-        assert d_nacrea < itcz_damping(365.25)
-        assert itcz_damping(50.0) < d_nacrea < itcz_damping(800.0)
+        d_demo = itcz_damping(99.7)
+        assert 0.3 < d_demo < 0.5  # GCM oracle: ±5.5° realized for ε=14.9°
+        assert d_demo < itcz_damping(365.25)
+        assert itcz_damping(50.0) < d_demo < itcz_damping(800.0)
 
     def test_damping_rejects_nonpositive_period(self) -> None:
         with pytest.raises(ValueError, match="positive"):

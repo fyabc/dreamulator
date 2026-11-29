@@ -54,7 +54,7 @@ uv run dreamulator branch create earth my-history --at civilization
 http://localhost:8000/worlds/<世界名>/civmap/<分支名>
 ```
 
-例如：`http://localhost:8000/worlds/earth/civmap/ERE-if`
+例如：`http://localhost:8000/worlds/earth/civmap/climate-dev`
 
 > 端口：`dreamulator serve`（API + 前端一体）是 **8000**；前端独立开发模式
 > （`cd frontend && npm run dev`）是 Vite 的 **5173**，二者同一套路由。

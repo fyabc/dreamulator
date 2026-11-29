@@ -53,11 +53,11 @@ data/worlds/*/canvases/
 .env
 
 # User-created worlds (the getting-started tutorial has every reader create one
-# under data/worlds/) are local content, not repo content.  Only the canonical
-# shipped worlds are tracked — add a negation here when a new world goes canonical.
+# under data/worlds/) are local content, not repo content.  Only the bundled
+# feature-demo worlds are tracked — add a negation here when a new world is bundled.
 data/worlds/*
 !data/worlds/earth/
-!data/worlds/nacrea/
+!data/worlds/demo/
 !data/worlds/AGENTS.md
 !data/worlds/CLAUDE.md
 
@@ -101,10 +101,9 @@ data/worlds/*/branches/*/layers/climate/input/gcm_fields.msgpack.gz
 # data/dev-data/index.json and is NOT ignored.
 data/dev-data/artifacts/
 
-# Earth–Nacrea bridging counterfactual branches (diagnostic, regeneratable via
+# Earth bridging counterfactual branches (diagnostic, regeneratable via
 # scripts/climate/build_bridge_branches.py; not authored worlds).
 data/worlds/earth/branches/bridge-*/
-data/worlds/nacrea/branches/bridge-*/
 
 # Import artifacts (duplicates of maps/, staging area for import-elevation)
 layers/geological/input/maps/

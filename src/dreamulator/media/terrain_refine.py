@@ -161,7 +161,7 @@ def _pack_map_dir(meta: dict[str, Any]) -> Path:
     """Branch-aware maps directory of the pack's source world/planet.
 
     A pack exported with ``--branch`` must refine against that branch's mesh
-    and monthly climate (e.g. ``gcm-t42-712``), not the root world's engine
+    and monthly climate (e.g. a GCM branch), not the root world's engine
     climate; MapManager applies the branch → root → legacy resolution order.
     """
     from dreamulator.map.manager import MapManager

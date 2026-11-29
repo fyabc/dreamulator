@@ -10,7 +10,7 @@ each epoch on present coordinates (``blocks.png``).
 
 Usage::
 
-    uv run python scripts/geology/paleo_blocks.py data/worlds/nacrea/maps/satellite_nacrea \\
+    uv run python scripts/geology/paleo_blocks.py data/worlds/demo/maps/satellite_demo \\
         --out-dir /tmp/blocks --plot
 """
 

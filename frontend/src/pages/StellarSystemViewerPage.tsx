@@ -207,7 +207,7 @@ export default function StellarSystemViewerPage() {
   // 6. Generate DataTextures from decoded elevation data + metadata
   // Waterless bodies (no hydrosphere / ~zero water coverage — Mars, Moon,
   // Venus, Titan) use the arid land ramp: below-datum lows are dark basins,
-  // never ocean blue.  Water worlds (Earth, nacrea) keep the ETOPO scheme.
+  // never ocean blue.  Water worlds (Earth, demo) keep the ETOPO scheme.
   const waterlessIds = useMemo(() => {
     const ids = new Set<string>()
     for (const body of catalog?.bodies ?? []) {

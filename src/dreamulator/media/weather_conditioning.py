@@ -2,7 +2,7 @@
 orbital weather-globe chain.
 
 The weather pack (:mod:`dreamulator.gcm.weather_pack`) stores instantaneous
-T42 fields every few hours (every 4 h for the nacrea canon).  This module turns
+T42 fields every few hours (every 4 h for the demo world).  This module turns
 one frame into the conditioning the media chain consumes: the large-scale
 cover (total cloud), the two-shell vertical split (the visible cloud top
 classifies deck versus cirrus), the sub-solar point and the advecting winds —

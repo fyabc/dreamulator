@@ -100,7 +100,7 @@ uv run dreamulator narrate myworld --branch pangea
 uv run dreamulator narrate myworld -m claude-opus-4-6   # 指定模型
 
 # 地图与画布（详见 docs/usage/cli.md）：map layers|globe、region pack|build、render
-uv run dreamulator canvas run data/worlds/nacrea/canvases/gcm-t42-712   # 生成后：侵蚀 + S2 水文
+uv run dreamulator canvas run data/worlds/demo/canvases/<画布名>   # 生成后：侵蚀 + S2 水文
 uv run dreamulator canvas window <画布> --lat 15 --lon -100 --span-km 550
 
 # 启动服务器（API + 前端，一条命令）
@@ -191,7 +191,7 @@ Claude Code 用 `/narrate earth` 调用，Codex 用 `$narrate earth` 调用。`n
 ### 引擎设计纪律（最高优先级）
 
 1. **第一性计算 > 先验启发式**：每个引擎决策优先从物理推导，尽量少引入启发式自变量。新增参数必须是可推导量（从自转/光度/倾角/海陆分布等物理量推出），不接受「为让结果像一点」的裸调。
-2. **同物理（所有世界同一套物理引擎）**：只差输入参数，不做单世界特调。改完必须在其他世界（如 nacrea）回归验证，指标不能退化。
+2. **同物理（所有世界同一套物理引擎）**：只差输入参数，不做单世界特调。改完必须在其他世界（如 demo）回归验证，指标不能退化。
 3. **不因一时变差而放弃第一性**：当第一性改动让验证指标暂时变差时，先判断「指标变差是物理错了，还是标定/口径没跟上」——物理错了才回退，标定没跟上就修标定或整体重推，而不是退回启发式。
 4. **避免过早优化**：为了第一性可适当放弃运行速度，先建立准确的模型，之后再回头优化。交互性（秒级~分钟级）是硬约束，但不能以牺牲正确性为代价去满足它。
 5. **减少互相矛盾的近似 > 继续增加机制数量**（astra 审计 §9）：先修守恒账本与状态一致，等「合同与预算稳定」后，剩余偏差才适合用来决定是否加动力学升级；不要用新门去修旧门的标定失效。
@@ -199,7 +199,7 @@ Claude Code 用 `/narrate earth` 调用，Codex 用 `$narrate earth` 调用。`n
 7. **每轮只新增一个闭合假设**（astra 审计 §7）：最多两轮事先约定的消融/参数实验；避免「加第三个门修第二个门」。持续需要垂直风切变/上层基本态/瞬变涡旋才能完成核心需求时，转向现成动力后端（GCM），而非自建「小 GCM」。
 8. **固定验证顺序**（astra 审计 §1/§8）：数据口径 → 守恒/自洽 → 大尺度过程 → 区域误差 → 下游用途；偏差图用于找线索，不直接决定加哪条规则。做干预实验归因（规定输入仅用于诊断、不进入产品），不凭偏差位置加补丁。
 9. **闭合的知识论分类**（astra 审计 §6.3）：每个闭合/参数注明认识论类别——守恒定律 / 近似推导 / 观测拟合 / 数值稳定化——及标定域与不确定度。将拟合参数从 config 移到代码常数，不会让它从经验参数变成第一性常数。
-10. **双轨验收**（astra 审计 shared-physics §8）：科学验收（预算/收敛/尺度/独立观测）与创作验收（世界意图是否实现）分开，不混用；模型派生的事实不称独立真值；无观测真值的世界（如 nacrea）不得以「维持原状」为科学验证——预测不符合作者意图时，调的是作者允许的输入或叙事，不是物理模型。
+10. **双轨验收**（astra 审计 shared-physics §8）：科学验收（预算/收敛/尺度/独立观测）与创作验收（世界意图是否实现）分开，不混用；模型派生的事实不称独立真值；无观测真值的世界（如 demo）不得以「维持原状」为科学验证——预测不符合作者意图时，调的是作者允许的输入或叙事，不是物理模型。
 
 ### 层级架构
 
@@ -321,7 +321,7 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 3. **每次 commit/push 前需用户确认**：先展示改动摘要（`git diff --stat` 或关键 diff），等用户明确说「提交/推送」再执行。
 4. **提交前先在 `data/worlds` 上构建验证**：改动涉及引擎/管线时，先跑
    ```bash
-   uv run dreamulator build nacrea --force
+   uv run dreamulator build demo --force
    ```
    让用户检查结果后再合并。
 5. **mypy/ruff 本地检查是硬门槛**：准备 commit 前至少跑 `uv run mypy src/` + `uv run ruff check src/ tests/`，零错误才能提交（发版前再加 `uv run ruff format --check src/ tests/`）。

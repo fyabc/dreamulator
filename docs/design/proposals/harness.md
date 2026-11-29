@@ -161,7 +161,7 @@ Layer 1: Validation（校验层） —— 自洽性守卫
 
 ### 3.3 一条质疑的生命周期
 
-无论问题从哪来（QQ 群 / GitHub issue / B 站弹幕），都走七步：
+无论问题从哪来（社群讨论 / GitHub issue / 视频弹幕），都走七步：
 
 ```
 ①捕获 → ②取证 → ③拷问/推演 → ④判定 → ⑤处置 → ⑥发布 → ⑦守望
@@ -171,7 +171,7 @@ Layer 1: Validation（校验层） —— 自洽性守卫
                              deprecated          重跑(回到③)
 ```
 
-使用场景（QQ 群实时拷问、GitHub issue→PR→CI、B 站评论区→批量拷问+自动同步 FAQ、多作者分支 merge 交叉验证、版本回溯、定时巡检）见 §14。
+使用场景（社群实时拷问、GitHub issue→PR→CI、视频评论区→批量拷问+自动同步 FAQ、多作者分支 merge 交叉验证、版本回溯、定时巡检）见 §14。
 
 ---
 
@@ -233,9 +233,9 @@ def build_fact_context(world_dir, branch=None) -> dict | None:
     """
     return {
         "entities": {
-            "star_ignis": ...,        # system_catalog.yaml（实体属性，稳定 ID）
-            "satellite_nacrea": ...,   # 目标体 Nacrea
-            "planet_aegis": ...,      # 母行星（父链）
+            "star_demo": ...,        # system_catalog.yaml（实体属性，稳定 ID）
+            "satellite_demo": ...,   # 目标体（演示世界）
+            "planet_giant": ...,      # 母行星（父链）
             # ... 其余天体按 ID
         },
         "aggregates": {
@@ -247,7 +247,7 @@ def build_fact_context(world_dir, branch=None) -> dict | None:
     }
 ```
 
-模板里天体属性按实体寻址：`{{ entities.satellite_nacrea.axial_tilt_deg }}`（旧的 `{{ body.axial_tilt_deg }}`
+模板里天体属性按实体寻址：`{{ entities.satellite_demo.axial_tilt_deg }}`（旧的 `{{ body.axial_tilt_deg }}`
 角色键已废弃，见 §5.3）。
 
 这套上下文**三用**：
@@ -267,7 +267,7 @@ def build_fact_context(world_dir, branch=None) -> dict | None:
 
 | 类型 | 例子 | 处理 |
 |---|---|---|
-| **实体属性**（有身份） | `satellite_nacrea.axial_tilt_deg`、`star_ignis.luminosity_sol` | 按实体稳定 ID 寻址，直接来自 `system_catalog.yaml` |
+| **实体属性**（有身份） | `satellite_demo.axial_tilt_deg`、`star_demo.luminosity_sol` | 按实体稳定 ID 寻址，直接来自 `system_catalog.yaml` |
 | **聚合统计**（无身份） | `climate.land_mean_t`、`ecology.biome_counts` | 命名归约查询（非实体，但需稳定名 + 溯源） |
 
 **证据**：曾经的 `world_parameters.yaml` 就是 `system_catalog.yaml` 的 `target_parameters` 段
@@ -288,14 +288,14 @@ P2）**落地后，实体键升到 UUID，获得 rename-proof。旧模板语法 
 
 ## 6. 几何/空间查询（`queries.py`）
 
-拷问矛盾的一大半是「几何没算」（巨眼崇拜、声呐航海、外卫星凌巨神星这类）。这些必须做成**纯函数查询**喂给 agent，而不是让 agent 心算：
+拷问矛盾的一大半是「几何没算」（天象历法、声呐航海、卫星凌巨行星这类）。这些必须做成**纯函数查询**喂给 agent，而不是让 agent 心算：
 
 ```python
 # guard/queries.py（纯函数，无 RNG，可单测）
-aegis_visibility(lon_deg) -> {visible, altitude_deg, angular_size_deg}
-    # 潮汐锁定几何：Aegis 11° 视直径、9° 倾角 → 某经度能否看到、仰角多少
+giant_visibility(lon_deg) -> {visible, altitude_deg, angular_size_deg}
+    # 潮汐锁定几何：巨行星 11° 视直径、9° 倾角 → 某经度能否看到、仰角多少
 satellite_transit(sat_id) -> "transit" | "occultation" | "neither"
-    # 内卫星凌巨神星 vs 外卫星被巨神星掩
+    # 内卫星凌巨行星 vs 外卫星被巨行星掩
 cell_facts(lon, lat) -> {koppen, domesticable_tags, distance_to_coast_km, ...}
     # 锚点空间查询
 ```
@@ -459,27 +459,27 @@ per-branch 可调——硬科幻世界默认 strict，软魔法分支可 lenient
 
 ## 14. 使用场景
 
-### 14.1 QQ 群实时拷问
+### 14.1 社群实时拷问
 
-群友：「你这卫星季节温差这么小，是不是引擎出 bug 了？红矮星耀斑不会烤没大气吗？」你在 Claude Code 里
-`/grill-world nacrea "群友质疑：季节温差太小 + 红矮星耀斑问题"`。skill 结构化出两条拷问（`seasonal-range`
+读者问：「你这卫星季节温差这么小，是不是引擎出 bug 了？红矮星耀斑不会烤没大气吗？」你在 Claude Code 里
+`/grill-world demo "质疑：季节温差太小 + 红矮星耀斑问题"`。skill 结构化出两条拷问（`seasonal-range`
 物理一致性 + `flare-retention` 天文一致性）→ 内核 `build_fact_context` + `queries` 取证 → griller/answerer
 互审 → 产出两条决策记录：季节温差 `accepted`（9° 倾角 + 67 天年的物理必然），耀斑 `proposed → accepted`
 （补写了磁层耦合依据，改 `stellar.yaml`）。`guard check` 自动发现 input 指纹变了，把受影响的记录标「需复核」。
-你把渲染结果（数字来自引擎）贴回群，并附「可复核」链接。**群聊里随口一问，变成了可追溯的台账**——
-三个月后有人问同样的问题，直接甩记录链接。
+你把渲染结果（数字来自引擎）贴回群里，并附「可复核」链接。**随口一问，变成了可追溯的台账**——
+三个月后有人问同样的问题，直接给记录链接。
 
 ### 14.2 GitHub issue → PR → CI
 
-网友提 issue：「裂谷海文明锚点在 Af/Aw，但驯化潜力全黑」。你开 feature 分支 `/grill-world` 确认矛盾
+网友提 issue：「某个文明锚点在 Af/Aw，但驯化潜力全黑」。你开 feature 分支 `/grill-world` 确认矛盾
 （`cell_facts(锚点)` 返回 domesticable_tags 全 low）→ 改锚点 → 提交 PR。CI 跑 `build` + `guard check`，
 PR 页 bot 自动评论：3 条决策记录 superseded、2 条下游派生过期。你逐条复核 → merge → 关 issue 时附
 决策记录链接。**评审者（甚至不懂物理的维护者）靠 CI 红绿灯判断「这次改动有没有弄脏旧结论」。**
 
-### 14.3 B 站评论区 → 批量拷问 + FAQ
+### 14.3 公开视频评论区 → 批量拷问 + FAQ
 
-视频《我用物理引擎造了颗宜居卫星》评论区涌现几十条质疑。一个轻量环节把高频问题聚类成 8 个维度条目 →
-`/grill-world --batch` 批量拷问 → 产出（a）决策记录台账（b）FAQ 页面 `docs/worldbuilding/nacrea-faq.md`，
+科普视频的评论区涌现几十条质疑。一个轻量环节把高频问题聚类成 8 个维度条目 →
+`/grill-world --batch` 批量拷问 → 产出（a）决策记录台账（b）FAQ 页面 `docs/worldbuilding/<world>-faq.md`，
 所有数字用 `{{ ... }}` 模板渲染。**FAQ 里的数字自动同步**——以后改倾角/潮汐，科普稿不用手动更新。
 回应视频直接贴 FAQ + 台账链接，质疑从「你骗我」变成「你的推导公式我能查」。
 
@@ -487,7 +487,7 @@ PR 页 bot 自动评论：3 条决策记录 superseded、2 条下游派生过期
 
 A 改气候、B 写文明、C 加卫星，三人并行。各自 feature 分支用 `doc_render` 按分支继承渲染（B 的文明文档
 渲染的是 B 分支的 world_parameters，不串 A 改了一半的参数）。merge 前 CI 跑 `guard check` + 跨层交叉验证：
-C 的新卫星会不会和 B 的「巨眼崇拜」矛盾？A 改的气候会不会推翻 B 的农业类型？发现矛盾 → `ai reconcile`
+C 的新卫星会不会和 B 写下的天象历法矛盾？A 改的气候会不会推翻 B 的农业类型？发现矛盾 → `ai reconcile`
 缝合或标 OPEN 升级。**矛盾在被读者发现之前，先被 merge 门禁拦截。**
 
 ### 14.5 版本回溯——「这个设定当初为什么这么定？」

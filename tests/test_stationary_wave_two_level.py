@@ -218,8 +218,8 @@ def test_no_rotation_limit():
     assert sol0["omega_mid"][EQ, 45] < 0
 
 
-def test_slow_rotation_nacrea():
-    """Ω = 0.318 Ω⊕（nacrea）：赤道波导按 L_R ∝ Ω^(-1/2) 加宽（14.6° → ~26°；
+def test_slow_rotation_demo():
+    """Ω = 0.318 Ω⊕（demo）：赤道波导按 L_R ∝ Ω^(-1/2) 加宽（14.6° → ~26°；
     实测 ψ̂ 1/e 宽比 1.54 vs 理论 1.77——源宽+阻尼稀释，断言取 1.3）。"""
     grid = make_wave_grid()
     z = np.zeros(grid.nlat)
@@ -227,10 +227,10 @@ def test_slow_rotation_nacrea():
     w_earth = _width_1e(
         solve_two_level_month(q, z, z, grid, OMEGA_EARTH, R_EARTH)["psi_hat"][:, 45], grid
     )
-    w_nacrea = _width_1e(
+    w_demo = _width_1e(
         solve_two_level_month(q, z, z, grid, 0.318 * OMEGA_EARTH, R_EARTH)["psi_hat"][:, 45], grid
     )
-    assert w_nacrea > 1.3 * w_earth, f"慢自转波导未加宽：{w_nacrea:.1f}° vs {w_earth:.1f}°"
+    assert w_demo > 1.3 * w_earth, f"慢自转波导未加宽：{w_demo:.1f}° vs {w_earth:.1f}°"
 
 
 class TestSubsidenceRainoutGate:

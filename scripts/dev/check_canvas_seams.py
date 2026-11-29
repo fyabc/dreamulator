@@ -10,7 +10,7 @@ determination, water, river presence and river flow (see
 
 Usage::
 
-    uv run python scripts/dev/check_canvas_seams.py data/worlds/nacrea/canvases/gcm-t42-712
+    uv run python scripts/dev/check_canvas_seams.py data/worlds/demo/canvases/<canvas>
     uv run python scripts/dev/check_canvas_seams.py <dir> --max-delta-m 60 --json out.json
 
 Exit codes: 0 when every category is fully measured and supplied thresholds

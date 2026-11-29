@@ -1,14 +1,14 @@
-"""Render the chosen Aegis-eclipse satellite still (b = 70,000 km).
+"""Render the chosen giant-planet-eclipse satellite still (b = 70,000 km).
 
 The eclipse geometry lives in :mod:`dreamulator.media.eclipse_geometry`
 (exact disk-overlap coverage, impact-parameter shadow placement).  This
-script pins the nacrea/Aegis constants and the framing: camera centre
-60E/15N, sun 40E/20N, the shadow offset toward 60E so the band runs to the
-right of the sub-stellar point, adjacent to the night crescent.
+script pins the demo system's giant-planet constants and the framing: camera
+centre 60E/15N, sun 40E/20N, the shadow offset toward 60E so the band runs to
+the right of the sub-stellar point, adjacent to the night crescent.
 
 Usage:
     uv run python scripts/media/render_satellite_still.py \
-        --export-dir exports/globe/nacrea
+        --export-dir exports/globe/demo
 """
 
 from __future__ import annotations
@@ -23,15 +23,15 @@ from PIL import Image
 from dreamulator.media.atmosphere_render import AtmosphereModel, render_globe_atmosphere
 from dreamulator.media.eclipse_geometry import eclipse_mask
 
-R_AEGIS = 71355.0
+R_GIANT = 71355.0
 R_STAR = 426116.0
 D_STAR = 54573303.0
 D_MOON = 723300.0
 
 CENTER_LON, CENTER_LAT = 60.0, 15.0
 SUN_LON, SUN_LAT = 40.0, 20.0
-DEFAULT_EXPORT = Path("exports/globe/nacrea")
-DEFAULT_OUT = Path("exports/video/eclipse/nacrea_eclipse_b70000.png")
+DEFAULT_EXPORT = Path("exports/globe/demo")
+DEFAULT_OUT = Path("exports/video/eclipse/demo_eclipse_b70000.png")
 DEFAULT_B_KM = 70000.0
 
 
@@ -47,9 +47,9 @@ def main() -> None:
     if not (export_dir / "meta.json").exists():
         raise SystemExit(
             f"{export_dir} has no meta.json; run\n"
-            "  uv run dreamulator map globe nacrea "
+            "  uv run dreamulator map globe demo "
             "--config <画布配置>.yaml "
-            "-o exports/globe/nacrea\n"
+            "-o exports/globe/demo\n"
             "first."
         )
 
@@ -86,7 +86,7 @@ def main() -> None:
         sun_lat_deg=SUN_LAT,
         shadow_lon_deg=CENTER_LON,
         shadow_lat_deg=SUN_LAT,
-        occluder_radius_km=R_AEGIS,
+        occluder_radius_km=R_GIANT,
         occluder_distance_km=D_MOON,
         star_radius_km=R_STAR,
         star_distance_km=D_STAR,

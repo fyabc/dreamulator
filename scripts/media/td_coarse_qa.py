@@ -172,7 +172,7 @@ def main() -> None:
     parser.add_argument(
         "--cases",
         nargs="+",
-        default=["external_350m", "earth_alps", "earth_himalaya", "nacrea_coarse"],
+        default=["external_350m", "earth_alps", "earth_himalaya", "demo_coarse"],
     )
     args = parser.parse_args()
     global OUT

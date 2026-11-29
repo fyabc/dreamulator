@@ -1,6 +1,6 @@
 """Regression test: cache-hit runs must replay every in-place cell field.
 
-Bug (2026-09-17, nacrea): stage pickles captured only part of each stage's
+Bug (2026-09-17, demo): stage pickles captured only part of each stage's
 in-place cell side effects — ``boundaries.pkl`` stored just
 ``boundary_cell_ids`` (losing ``distance_to_boundary_km`` /
 ``convergence_rate_cm_yr`` / ``tangential_fraction``), ``terrain.pkl`` stored

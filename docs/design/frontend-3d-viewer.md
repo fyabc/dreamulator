@@ -135,8 +135,8 @@ StellarSystemViewer
 | Earth | 0.0000426 | 6,371 km |
 | Jupiter | 0.000477 | 71,492 km |
 | Earth 轨道 | 1.0 | 149,597,871 km |
-| Ignis | 0.00197 | M 型红矮星 |
-| Aegis 轨道 | 0.2795 | 宜居带内 |
+| 红矮星 | 0.00197 | M 型 |
+| 气态巨行星轨道 | 0.2795 | 宜居带内 |
 
 在 1 AU 距离观察 Sol，视角约 0.53° — 仅约 1 像素。这是物理正确的，Space Engine 和 Universe Sandbox 行为一致。
 
@@ -252,7 +252,7 @@ equirectangular DataTexture → `PlanetMesh.terrainTexture`。
 catalog body 的 `hydrosphere.water_coverage`，缺省或 <0.5% = 无水）：
 
 - `adaptive_terrain` — NOAA ETOPO1 海洋 + ESRI Natural Earth 陆地混合板
-  （水面世界：Earth、nacrea 各行星）；
+  （水面世界：Earth、演示世界各行星）；
 - `adaptive_terrain_land` — 无水高程板（干旱色调，基准面以下为深盆地而非
   海洋蓝；Mars / Moon / Venus / Titan——2026-09-23 修复：此前全部天体共用
   ETOPO 板，Hellas 盆地/月海等低地被染成海洋蓝）。

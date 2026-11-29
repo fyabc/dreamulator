@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 # path only; the asymmetric path uses the flexure of the subducting plate.
 _TRENCH_RELIEF_M = 7000.0
 
-# Earth-envelope floors for deep-ocean cells (2026-09-30, nacrea #95271:
+# Earth-envelope floors for deep-ocean cells (2026-09-30, demo-world cell #95271:
 # a −10.5 km continental-crust cell directly on the coast).  Calibrated on the
 # real-Earth CVT mesh (ETOPO1 @ ~51 km cells): continental-crust seafloor is
 # never deeper than −5.3 km (observed min −5312 m; isostasy keeps ~35-km

@@ -4,7 +4,7 @@ Anchors: Jupiter-anchored ratio form returns the anchor exactly for Jupiter
 inputs; the literature cross-check (5 M_Jup at 1 Gyr ~ 5-12x Jupiter in
 Christensen et al. 2009) lands on the documented low side (~3.7x) because the
 single-point anchor omits dynamo-depth variation; the dipole chain reproduces
-nacrea's hand-derived numbers (coupled_magnetic.md).
+demo's hand-derived numbers (coupled_magnetic.md).
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def test_grid_edge_clamping_is_finite() -> None:
     )
 
 
-def test_dipole_chain_matches_nacrea_hand_derivation() -> None:
+def test_dipole_chain_matches_demo_hand_derivation() -> None:
     """400 uT at 71,355 km -> 1.453e27 A m^2; at 723,300 km -> 0.384 uT."""
     moment = dipole_moment_am2(400.0, 71355.0)
     assert moment == pytest.approx(1.453e27, rel=1e-3)

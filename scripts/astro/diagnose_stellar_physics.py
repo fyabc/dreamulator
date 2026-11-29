@@ -65,12 +65,12 @@ def main() -> None:
         print(f"   {m:5.2f} {lum:6.3f} {lr:6.3f} {r:6.3f} {rr:6.3f} {t:6.0f} {tr:6.0f} {sptype:>7}")
 
     print("=" * 68)
-    print("4. Nacrea Ignis (M from L=0.0745 inversion) at age 5.9 Gyr")
-    m_ignis = sp.invert_mass_from_luminosity(0.0745, age_gyr=5.9)
-    tau_ignis = sp.evolution_progress(5.9, m_ignis)
-    lum, r, t = _engine_at(m_ignis, tau=tau_ignis)
-    print(f"   M={m_ignis:.4f}  tau={tau_ignis:.3f}  L={lum:.4f}  R={r:.4f}  T={t:.1f} K")
-    print(f"   ref for M={m_ignis:.2f}: T~3800-3900 K (M0/K9), not {t:.0f} K")
+    print("4. Demo star (M from L=0.0745 inversion) at age 5.9 Gyr")
+    m_star = sp.invert_mass_from_luminosity(0.0745, age_gyr=5.9)
+    tau_star = sp.evolution_progress(5.9, m_star)
+    lum, r, t = _engine_at(m_star, tau=tau_star)
+    print(f"   M={m_star:.4f}  tau={tau_star:.3f}  L={lum:.4f}  R={r:.4f}  T={t:.1f} K")
+    print(f"   ref for M={m_star:.2f}: T~3800-3900 K (M0/K9), not {t:.0f} K")
 
 
 if __name__ == "__main__":

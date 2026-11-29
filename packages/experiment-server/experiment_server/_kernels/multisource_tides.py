@@ -1,7 +1,7 @@
 """Linear instantaneous equilibrium + first-order constant-lag tensor tides.
 
-Only Nacrea is treated with a combined tidal tensor. The tensor is the sum of
-all other monopoles. Includes cross terms, paired orbital reaction, spin torque
+Only the host body is treated with a combined tidal tensor. The tensor is the
+sum of all other monopoles. Includes cross terms, paired orbital reaction, spin torque
 and nonnegative heat. This is still linear equilibrium tide, not ocean modes,
 frequency-dependent rheology, thermal evolution or a dynamical deformable body.
 """

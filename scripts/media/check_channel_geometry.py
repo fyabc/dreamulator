@@ -207,7 +207,7 @@ def river_check(canvas: Path, calibration: Any, out: Path) -> dict[str, Any]:
             segments, colors="#1077be", linewidths=widths / 1000 * points_per_km, capstyle="round"
         )
     )
-    fig.savefig(out / "nacrea-width-comparison.png", dpi=200)
+    fig.savefig(out / "demo-width-comparison.png", dpi=200)
     plt.close(fig)
     np.savez_compressed(
         out / "river-window.npz",
@@ -300,7 +300,7 @@ def plot_sediment_exports(
         ylabel="Cumulative eroded-bed-equivalent volume (km³)",
         title="50,000-year diagnostic crop; not a modern flux",
     )
-    fig.savefig(out / "nacrea-sediment-exports.png", dpi=180)
+    fig.savefig(out / "demo-sediment-exports.png", dpi=180)
     plt.close(fig)
 
 

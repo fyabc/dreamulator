@@ -34,7 +34,7 @@
 从世界切窗时，第①步读取世界的构建产物，所以目标世界必须先构建过：
 
 ```bash
-dreamulator build nacrea       # geological + climate 两层
+dreamulator build demo       # geological + climate 两层
 ```
 
 构建产出 `maps/<planet>/cvt_mesh.msgpack.gz`（地形合成网格）与
@@ -58,12 +58,12 @@ flowchart LR
 ## ① dreamulator region pack（共用）
 
 ```bash
-dreamulator region pack nacrea --lat 15 --lon -100 --span-km 550 \
-    -o data/worlds/nacrea/packs/nacrea-15_-100_550km
+dreamulator region pack demo --lat 15 --lon -100 --span-km 550 \
+    -o data/worlds/demo/packs/demo-15_-100_550km
 
 # 气候通道改用 GCM 结果（固定气候分支）：
-dreamulator region pack nacrea --lat 15 --lon -100 --span-km 550 \
-    --branch gcm-t42-712 -o data/worlds/nacrea/packs/nacrea-15_-100_550km
+dreamulator region pack demo --lat 15 --lon -100 --span-km 550 \
+    --branch gcm-t42 -o data/worlds/demo/packs/demo-15_-100_550km
 ```
 
 从世界数据切出方形窗口数据包（`<pack>/input/`）：高程、气候通道
@@ -75,7 +75,7 @@ dreamulator region pack nacrea --lat 15 --lon -100 --span-km 550 \
 窗口数学与通道语义见
 [design/pipelines/region-pack.md](../design/pipelines/region-pack.md)。
 
-**GCM 气候分支导出**：加 `--branch gcm-t42-712`（气候层固定为 ExoPlaSim T42
+**GCM 气候分支导出**：加 `--branch gcm-t42`（气候层固定为 ExoPlaSim T42
 投影结果的分支，`climate_source: gcm`）时，降水/温度/径流/Köppen/群系全部取
 GCM 投影场而非引擎 EBM 模拟。同一窗口在两种气候源之间切换后，**必须做全量
 refine**（不能 `--reuse-height`）——TD 推理以温度/降水为条件场，气候源换了，
@@ -84,7 +84,7 @@ refine**（不能 `--reuse-height`）——TD 推理以温度/降水为条件场
 ## ② 区域构建与细节模式
 
 ```bash
-dreamulator region build data/worlds/nacrea/packs/nacrea-15_-100_550km \
+dreamulator region build data/worlds/demo/packs/demo-15_-100_550km \
     --td <terrain-diffusion-repo>
 ```
 
@@ -101,7 +101,7 @@ dreamulator region build data/worlds/nacrea/packs/nacrea-15_-100_550km \
 （23 km）形态上——不扭曲的话 0 m 等值线会是大段直线（实测曲折度
 9.1 vs 等高线 10.5），扭曲后 14.6 反超（2026-10-14 实验）。
 输出写 `<pack>/refined-out/`（词汇见「输出契约」）。旧包用 `--branch` 导出时
-（例如 `gcm-t42-712`），细化按包 meta 的 `source.branch` 解析该分支的 mesh
+（例如 `gcm-t42`），细化按包 meta 的 `source.branch` 解析该分支的 mesh
 与月度气候（`MapManager` 的 branch → root 解析顺序），条件场与月径流形状都
 跟随分支气候，不会回落到根世界的引擎气候。550 km 是单次
 推理的实用上限，更大的窗分块跑或后台长任务。**可复现性**：模型无
@@ -185,7 +185,7 @@ uv run python scripts/media/region_input_qa.py exports/local-pack --output expor
   1.6 倍）的细长水体按河谷处理（同填为陆地）；达到 MMU 且宽达门槛的
   按内流终点的盐湖/洼地保留（渲湖色，河到岸即止），但距海步桥
   ≤`OCEAN_MERGE_CAUSEWAY_KM`（3 km）的并入海洋渲海色（堤宽两三公里
-  的 below-sea 洼地实际就是海——风暴越堤 + nacrea 潮幅直接漫顶；河
+  的 below-sea 洼地实际就是海——风暴越堤 + 演示世界潮幅直接漫顶；河
   到此即入海）。未做此分类时全图 858 片内陆伪海坑（多 1–6 格）吞掉
   20 条河链、含两条最大干流——「河在平原凭空消失」的直接根因
   （2026-10-16 实证）；

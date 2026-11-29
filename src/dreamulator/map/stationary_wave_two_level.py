@@ -431,7 +431,7 @@ def compute_omega_wave_anomaly(
     n, n_months = p_monthly_mm.shape
     # Rate conversion needs seconds-per-stored-month: the monthly series is
     # a *reference-year* slice (CLIM-01/M2-A0④: 365.25/12-day months for
-    # every world — nacrea's ~8.3-day orbital month must not divide here,
+    # every world — the demo world's ~8.3-day orbital month must not divide here,
     # that would over-state the heating rate 3.65×).
     month_s = REFERENCE_MONTH_DAYS * 86400.0
 
@@ -542,7 +542,7 @@ def wet_trough_slp_anomaly(
     omega_planet = 2.0 * np.pi / (rotation_period_days * 86400.0)
     n, n_months = p_monthly_mm.shape
     # 月度序列 = 参考年切片（CLIM-01：所有世界 365.25/12 天/月——轨道月做分母
-    # 会把 nacrea 的加热率过计 3.65×）。
+    # 会把演示世界的加热率过计 3.65×）。
     month_s = REFERENCE_MONTH_DAYS * 86400.0
 
     # 静力映射常数（hPa per m²/s²）；p_s·ln3 的 p_s 用海平面值（SLP 语义）。

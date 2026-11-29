@@ -128,7 +128,7 @@ export default function WorldDetail() {
   const activeTab = availableTabs.includes(requestedTab) ? requestedTab : availableTabs[0]
   const legacyLayer = staticMode && activeTab === 'data' ? searchParams.get('layer') : null
 
-  // Branch and tab persisted in URL search params (?branch=ERE-if&tab=civilization)
+  // Branch and tab persisted in URL search params (?branch=climate-dev&tab=civilization)
   const selectedBranch = localWorld ? null : searchParams.get('branch') || null
 
   // Sync activeTab to URL

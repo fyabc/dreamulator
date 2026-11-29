@@ -278,12 +278,12 @@ class TestAstronomyEngine:
 def test_star_temperature_consistency_warning_threshold() -> None:
     """Authored T within 20% of the SB prediction: silent; beyond: warned.
 
-    Route-1 Ignis lists T=4365 vs predicted ~4328 (+0.9%) -> silent accept.
+    Route-1 demo star lists T=4365 vs predicted ~4328 (+0.9%) -> silent accept.
     """
     from dreamulator.engine.astronomy import _compute_star_derived
 
     quiet = _compute_star_derived(
-        "star_ignis",
+        "star_demo",
         mass=0.65,
         luminosity=0.1216,
         age_gyr=5.9,
@@ -292,7 +292,7 @@ def test_star_temperature_consistency_warning_threshold() -> None:
     )
     assert quiet == []
     loud = _compute_star_derived(
-        "star_ignis",
+        "star_demo",
         mass=0.65,
         luminosity=0.1216,
         age_gyr=5.9,

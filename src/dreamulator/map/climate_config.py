@@ -12,7 +12,7 @@ diagnostic scripts historically skipped:
 
 Skipping step 2 silently ran non-Earth worlds with Earth's default physical
 parameters (e.g. ``radius_km=6371``, ``greenhouse_warming_K`` default), which
-produced the wrong climate (the nacrea "20 vs 10 Köppen classes" discrepancy).
+produced the wrong climate (the demo world's "20 vs 10 Köppen classes" discrepancy).
 """
 
 from __future__ import annotations

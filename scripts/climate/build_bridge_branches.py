@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build Earth–Nacrea bridging counterfactual branches (audit shared-physics §8).
+"""Build Earth–Demo bridging counterfactual branches (audit shared-physics §8).
 
-Fixed Earth geography, one physical parameter changed toward Nacrea's value per
-branch, so the Earth→Nacrea climate difference can be attributed mechanism by
+Fixed Earth geography, one physical parameter changed toward Demo's value per
+branch, so the Earth→Demo climate difference can be attributed mechanism by
 mechanism.  The branches fork at ``astronomy`` (the earliest layer owning the
 physical inputs), override a single field in either ``stellar.yaml`` (spectrum /
 flux / year) or ``planets.yaml`` (rotation / obliquity / greenhouse), and share
@@ -11,7 +11,7 @@ the parent's imported ETOPO1 mesh (no re-import).
 Two combination branches go beyond a single axis:
 
 - ``year-tilt`` — year 99.98 d AND obliquity 9° together (tests whether the
-  combined short-year + low-obliquity reproduces Nacrea's absent D class).
+  combined short-year + low-obliquity reproduces Demo's absent D class).
 - ``rotation-derived`` — rotation 3.147 d with ``hadley_extent_deg=0`` (Held-Hou
   derivation instead of the Earth validation config's pinned 30°), so the
   circulation-cell expansion with slower spin is actually visible (audit §6).
@@ -39,7 +39,7 @@ from dreamulator.branch_manager import BranchManager
 from dreamulator.engine import get_all_engines
 from dreamulator.engine.pipeline import run_pipeline
 
-# Earth → Nacrea year: P = a^(3/2)/sqrt(M).  For M=1.0, P=99.98 d → a ≈ 0.4218 AU.
+# Earth → Demo year: P = a^(3/2)/sqrt(M).  For M=1.0, P=99.98 d → a ≈ 0.4218 AU.
 # Keep flux L/a^2 = 1.0 → L = a^2 ≈ 0.1779.
 _YEAR_SMA_AU = 0.4218
 _YEAR_LUM = 0.1779

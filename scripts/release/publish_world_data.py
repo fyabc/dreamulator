@@ -13,11 +13,10 @@ This script performs the whole "rebuild + publish" loop in one command:
      is gitignored, so it does not dirty the working tree). Procedural worlds run
      ``dreamulator build``; imported (real-data) worlds such as ``earth`` run their
      importer scripts instead.
-     Frozen-climate branches (``climate_source: gcm``, listed in ``_BRANCH_BUILDS``)
-     are built after their world; they need their pinned GCM field set present.
-  2. Package the generated maps + derived, plus the pinned GCM field sets
-     (``branches/<b>/layers/climate/input/gcm_fields.msgpack.gz``, too large for git),
-     into a tarball.
+     Frozen-climate branches (``climate_source: gcm``, if any are listed in
+     ``_BRANCH_BUILDS``) are built after their world; they need their pinned GCM
+     field set present.
+  2. Package the generated maps and derived directories into a tarball.
   3. Upload the tarball to the ``worlds-data`` release.  The tarball is packaged
      into ``exports/release/`` (gitignored) and stays there after the run, so a
      failed upload can retry without repackaging and the file doubles as an
@@ -26,7 +25,7 @@ This script performs the whole "rebuild + publish" loop in one command:
 Usage::
 
     uv run python scripts/release/publish_world_data.py                 # rebuild all + publish
-    uv run python scripts/release/publish_world_data.py --worlds nacrea # rebuild one world
+    uv run python scripts/release/publish_world_data.py --worlds demo # rebuild one world
     uv run python scripts/release/publish_world_data.py --skip-build    # publish only (built)
     uv run python scripts/release/publish_world_data.py --dry-run       # build+package, no upload
 """
@@ -41,7 +40,7 @@ from pathlib import Path
 
 DEFAULT_TAG = "worlds-data"
 TARBALL_NAME = "worlds-data.tar.gz"
-DEFAULT_WORLDS = ("nacrea", "earth")
+DEFAULT_WORLDS = ("demo", "earth")
 
 
 def _project_root() -> Path:
@@ -62,11 +61,8 @@ def _dreamulator_cli() -> Path:
 # Branches rebuilt after their world.  Frozen-climate branches (climate_source: gcm)
 # rebuild cheaply — the climate is applied from the pinned field set, not simulated —
 # and must follow the root so their inherited terrain is current (a stale field set
-# fails the build loudly instead of shipping).
-_BRANCH_BUILDS: dict[str, tuple[str, ...]] = {"nacrea": ("gcm-t42-712",)}
-
-# Pinned inputs that are too large for git and travel with the release instead.
-PINNED_INPUT_GLOB = "branches/*/layers/climate/input/gcm_fields.msgpack.gz"
+# fails the build loudly instead of shipping).  The bundled worlds have none.
+_BRANCH_BUILDS: dict[str, tuple[str, ...]] = {}
 
 
 def _build_world(world: str, worlds_dir: Path, branch: str | None = None) -> None:
@@ -238,7 +234,6 @@ def collect_generated(worlds_dir: Path) -> list[Path]:
         for derived_dir in world.rglob("derived"):
             if derived_dir.is_dir() and _is_derived_dir(derived_dir):
                 files.extend(p for p in derived_dir.rglob("*") if p.is_file() and _keep(p))
-        files.extend(p for p in world.glob(PINNED_INPUT_GLOB) if p.is_file() and _keep(p))
     return files
 
 
@@ -281,7 +276,7 @@ def main() -> None:
         "--worlds",
         nargs="*",
         default=list(DEFAULT_WORLDS),
-        help="Worlds to rebuild (default: nacrea earth)",
+        help="Worlds to rebuild (default: demo earth)",
     )
     parser.add_argument(
         "--worlds-dir",

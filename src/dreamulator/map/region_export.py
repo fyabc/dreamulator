@@ -485,7 +485,7 @@ def _export_glacier_mask(
     """Glacier-activity mask for Gaea's Glacier node (Reference input).
 
     Union of both evidence channels: observed/modelled ice thickness where
-    available (earth) and the engine's ice biome (worlds like nacrea carry the
+    available (earth) and the engine's ice biome (worlds like the demo world carry the
     EF ice-cap classification without a thickness field).  8-bit mask.
     """
     from PIL import Image

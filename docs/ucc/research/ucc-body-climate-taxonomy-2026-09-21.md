@@ -477,7 +477,7 @@ Köppen）。实际存在五类彼此独立的分类实践（第 5 类为 2026-0
    最有价值的三处：GrS 及其**几十个失败替代方案清单**（雨热相位描述量的实现级先例 +
    免费负结果）；Teacup Ae 短年行星实测教训（短年 → GDD 不足 → 苔原蔓延，productivity
    旋钮补偿 → 温带带消失——UCC「本地采样窗口契约 + 物理家族 profile」路线的独立外部
-   印证，与 nacrea 100 d 年直接相关）；反面教材 = 作者为迁就 ExoPlaSim 偏差把 GrS 阈值
+   印证，与演示世界 100 d 年直接相关）；反面教材 = 作者为迁就 ExoPlaSim 偏差把 GrS 阈值
    1.15→0.8 重调（模型偏差↔阈值耦合的活案例，印证 UCC profile 版本化 + provenance
    声明的动机）。其转述文献（Olson et al. 2001 WWF 生态区、Haxeltine & Prentice 1996
    BIOME3、IUCN Global Ecosystem Typology、ASCE Penman-Monteith / Hargreaves PET 等）

@@ -192,7 +192,7 @@ dreamulator 曾实现流水侵蚀（Fastscape 式隐式 stream power + 坡面扩
 | 月度常流判定的月累积不扣穿流湖的月蒸发，会把荒漠湖下游偏向常流 | 属实，已在 `c648a5e` 修复：过路湖按出口以下的蓄水亏缺逐月记账 |
 
 两边的定位差异是：它做局部米制（30 m）几何与游戏消费，强调按需生成、跨窗口一致与可编辑；本库做从恒星系到气候的全球
-因果链与正典一致性，局部尺度服从全球输入。下面几条思路与本库的引擎纪律相容，值得按第一性重做：
+因果链与设定一致性，局部尺度服从全球输入。下面几条思路与本库的引擎纪律相容，值得按第一性重做：
 
 1. **月度情相扣湖面月蒸发**：已实现，见上表第三条。
 2. **长任务的内存准入门**：它在计算前估算所需内存，可用量不足时拒绝开跑并保留记录。本库 S2 河网阶段放不进内存
@@ -211,7 +211,7 @@ dreamulator 曾实现流水侵蚀（Fastscape 式隐式 stream power + 坡面扩
 ### 4.2.2 构造-地表过程耦合：业界做法调研（2026-08-26）
 
 顺序管线「构造段 → 侵蚀段」在无抬升补偿时会把地形削成准平原（实测：地球锚定
-K₀ 下 nacrea 100 Myr 起伏度 1365→37 m）。各引擎如何处理构造与地表过程的时间耦合：
+K₀ 下演示世界 100 Myr 起伏度 1365→37 m）。各引擎如何处理构造与地表过程的时间耦合：
 
 | 引擎 | 耦合方式 | 要点 |
 |------|---------|------|
@@ -233,7 +233,7 @@ K₀ 下 nacrea 100 Myr 起伏度 1365→37 m）。各引擎如何处理构造�
 3. 自洽性检查：Cortial ε_c 给 e-fold 333 Myr（与造山后存活证据一致）；地球瞬时
    稳态锚定的 K₀=52 实测 e-fold ≈ 27 Myr，快 ~12×——稳态锚点不适用于无抬升
    补偿的顺序管线（0.05 mm/yr 是构造供给维持的值）。
-4. K₀ 扫描（nacrea 200k，100 Myr，2026-08-26）：K₀=52→20→10→5 均把陆地中位
+4. K₀ 扫描（演示世界 200k，100 Myr，2026-08-26）：K₀=52→20→10→5 均把陆地中位
    削到 ≤3 m（准平原化对 K₀ 不敏感）；**K₀=2** 保 p95 ≈ 1 km、max 7.5 km
    （山系残留 + 低地准平原——造山后世界的物理正确形态）。
 
@@ -248,7 +248,7 @@ K₀ 下 nacrea 100 Myr 起伏度 1365→37 m）。各引擎如何处理构造�
 | 工具 | 用途 | 与 Dreamulator 的关系 |
 |------|------|---------------------|
 | [**PlaSim**](https://www.mi.uni-hamburg.de/en/arbeitsgruppen/theoretische-meteorologie/modelle/plasim.html) | 中等复杂度 3D GCM。灵活、快速、支持任意轨道/物理参数 | Dreamulator 目前的 EBM + BFS 水汽比 PlaSim 简单 2–3 个数量级；长期"简化 GCM"方向可对标 PlaSim |
-| [**ExoPlaSim**](https://github.com/alphaparrot/ExoPlaSim) | PlaSim 扩展：潮汐锁定行星、非太阳光谱、超地球。pip 安装 + Python API。MNRAS (2022) 发表。**2026-08 已启动 PoC**——用 nacrea 参数配置 ExoPlaSim（T21/T42），对比 dreamulator 当前启发式气候输出，评估替代 `climate_simulator.py` 的可行性 | Dreamulator 的"简化 GCM"方向直接对标。ExoPlaSim 已解决：潮汐锁定、冰川模块、碳-硅酸盐风化。主要风险：Fortran 编译依赖（Windows 兼容性）、T21 分辨率 vs CVT 100K 网格的地形细节损失 |
+| [**ExoPlaSim**](https://github.com/alphaparrot/ExoPlaSim) | PlaSim 扩展：潮汐锁定行星、非太阳光谱、超地球。pip 安装 + Python API。MNRAS (2022) 发表。**2026-08 已启动 PoC**——用演示世界参数配置 ExoPlaSim（T21/T42），对比 dreamulator 当前启发式气候输出，评估替代 `climate_simulator.py` 的可行性 | Dreamulator 的"简化 GCM"方向直接对标。ExoPlaSim 已解决：潮汐锁定、冰川模块、碳-硅酸盐风化。主要风险：Fortran 编译依赖（Windows 兼容性）、T21 分辨率 vs CVT 100K 网格的地形细节损失 |
 | [**web-exoplasim-qol**](https://astervolans.github.io/web-exoplasim-qol/gcm/) | 这是 web-exoplasim 的浏览器分支，重点是参数解释和地图导入交互。 | 可参照它如何预览地图方向并区分估算与计算结果，不用它替换气候参照臂。和原版的差异见[专题调研](web-gcm-and-frontend.md#6-web-exoplasim-qol-的增强与边界)。 |
 | [**CESM / ROCKE-3D**](https://www.cesm.ucar.edu/) | 全复杂度地球系统模型（大气/海洋/陆地/海冰/碳循环耦合） | 精度标杆——Dreamulator 气候验证的参照系 |
 | **程序化云生成工业实现**（Guerrilla Decima HZD / Frostbite / SatelliteCloudGenerator / Gaia Sky / CloudNoiseGen） | weather map 三通道契约、形状/侵蚀噪声分离、locality 尺度多变、球面 3D 采样无缝、Perlin-Worley 平铺体积噪声 | L2 云纹理与 L1 图层包契约的对照系；取舍明细见 [knowledge/climatology/cloud_generation_competitors.md](../knowledge/climatology/cloud_generation_competitors.md) |
@@ -277,7 +277,7 @@ SotE `koppen.lua` 的 B 类阈值公式（`20·T + offset`，offset 由夏/冬�
 **通用性评估（对异星适应度）**：SotE 的「方向性」「2 月分解」「saldo」是**概念可借鉴**，
 但其**实现是 Earth 特调**——方向用 `6*lat/90` sigmoid 硬编码三圈环流、基础温度用 Earth
 观测纬度剖面（`80/68.5/59.5/43.1/21/5°` 分段线性）、Hadley/ITCZ 为预计算 Earth 场。对
-Nacrea 宽 Hadley 两圈体制（`hadley_extent=52`）或三圈纬度不同的行星会错位。dreamulator 的正确做法
+演示世界宽 Hadley 两圈体制（`hadley_extent=52`）或三圈纬度不同的行星会错位。dreamulator 的正确做法
 是**从自己的 `hadley_cell_wind`（`hadley_extent_deg`/`polar_cell_start_deg` 参数化）推导
 「向风方向」**，替换各向同性 `distance_to_coast`——抄概念、第一性重推实现（「第一性 > 先验」）。
 
@@ -481,7 +481,7 @@ lore drift）**」——这正是 Dreamulator 在 [vision.md](proposals/vision.m
 
 ## 八、宜居卫星设定参照
 
-> 2026-08-17 补：nacrea 的 Nacrea 是「宜居卫星」设定，本节梳理采用了这一母题的作品/游戏，
+> 2026-08-17 补：演示世界的演示世界是「宜居卫星」设定，本节梳理采用了这一母题的作品/游戏，
 > 作为设定参照与卖点依据（间奏曲 #8）。
 
 ### 8.1 电影 / 影视
@@ -519,15 +519,14 @@ lore drift）**」——这正是 Dreamulator 在 [vision.md](proposals/vision.m
 
 - **Kepler-1625b 候选 exomoon**：Teachey & Kipping (2018) 发现的海王星级候选卫星，位于宜居带——
   学界以「寻找潘多拉/恩多」作为 exomoon 探索的叙事锚点（[Space.com](https://www.space.com/42023-possible-exomoon-discovery-pandora-endor.html)）。
-- **磁层屏蔽**：Heller & Zuluaga (2013) 提出巨行星磁层可保护卫星大气（即 nacrea 决策记录
-  `0006-habitability-protection.md` 引用的机制）。
+- **磁层屏蔽**：Heller & Zuluaga (2013) 提出巨行星磁层可保护卫星大气，演示世界采用这一机制。
 - **关键论点**：绕红矮星气态巨行星的卫星**可能比被潮汐锁定的类地行星更宜居**（免受潮汐锁定之苦），
-  与 Nacrea「绕 M 矮星巨行星」设定同构（[IAA-CSIC](http://sir.caha.es/news/releases-mainmenu-163/habitable-moons-around-cool-nearby-stars-from-science-fiction-to-reality)）。
+  与演示世界「绕 M 矮星巨行星」设定同构（[IAA-CSIC](http://sir.caha.es/news/releases-mainmenu-163/habitable-moons-around-cool-nearby-stars-from-science-fiction-to-reality)）。
 
 ### 8.5 与 Dreamulator 的对比
 
-fiction 里的宜居卫星多为**地球级或更小**（潘多拉≈地球、恩多≈1/3 地球）。而 **Nacrea 是 1.2 M⊕
-的「超级卫星」**，比绝大多数虚构宜居卫星都大——这是 nacrea 相对稀缺的差异化定位，可作为卖点。
+fiction 里的宜居卫星多为**地球级或更小**（潘多拉≈地球、恩多≈1/3 地球）。而 **演示世界是 1.2 M⊕
+的「超级卫星」**，比绝大多数虚构宜居卫星都大——这是演示世界相对稀缺的差异化定位，可作为卖点。
 
 - [Pandora (Avatar) — Wikipedia](https://en.wikipedia.org/wiki/Pandora_(Avatar))
 

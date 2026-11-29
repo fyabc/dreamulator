@@ -292,8 +292,8 @@ class TestHabitableZoneCenter:
         d = habitable_zone_center(1.0, 5772.0)
         assert d == pytest.approx(1.263, rel=0.02)
 
-    def test_nacrea_hz_center(self):
-        """Nacrea-stub HZ center ≈ 0.27 AU."""
+    def test_demo_hz_center(self):
+        """Demo-stub HZ center ≈ 0.27 AU."""
         d = habitable_zone_center(0.0357, 3858.0)
         assert d == pytest.approx(0.2689, rel=0.01)
 
@@ -310,8 +310,8 @@ class TestKeplerOrbitalPeriod:
         P = kepler_orbital_period(1.0, 1.0)
         assert pytest.approx(365.25, rel=1e-4) == P
 
-    def test_aegis(self):
-        """Aegis: a=0.2795 AU, M=0.4499 M☉ → P≈80.45 days."""
+    def test_planet_giant(self):
+        """planet_giant: a=0.2795 AU, M=0.4499 M☉ → P≈80.45 days."""
         P = kepler_orbital_period(0.2795, 0.4499)
         assert pytest.approx(80.45, rel=0.01) == P
 
@@ -331,11 +331,11 @@ class TestSolarDay:
         assert pytest.approx(1.0 / (1.0 - 1.0 / 365.25), rel=1e-9) == P
         assert pytest.approx(1.0027, rel=1e-3) == P
 
-    def test_nacrea_locked_moon(self):
-        """Nacrea: locked to Aegis at 3.25 d, heliocentric year 67 d → 3.42 d.
+    def test_demo_locked_moon(self):
+        """Demo: locked to planet_giant at 3.25 d, heliocentric year 67 d → 3.42 d.
 
         Regression anchor: docs/knowledge/astrophysics/sidereal_solar_day.md
-        and nacrea physical_params.md both give 3.42 d (82.0 h).
+        and demo physical_params.md both give 3.42 d (82.0 h).
         """
         P = solar_day_days(3.25, 67.0)
         assert pytest.approx(3.42, rel=1e-2) == P
@@ -365,8 +365,8 @@ class TestPolarGeometry:
         """Earth ε=23.44° → polar circles at ±66.56°."""
         assert polar_circle_latitude_deg(23.44) == pytest.approx(66.56)
 
-    def test_polar_circle_nacrea(self):
-        """Nacrea ε=9° → ±81° (physical_params.md)."""
+    def test_polar_circle_demo(self):
+        """Demo ε=9° → ±81° (physical_params.md)."""
         assert polar_circle_latitude_deg(9.0) == pytest.approx(81.0)
 
     def test_zero_tilt_no_polar_day(self):
@@ -395,7 +395,7 @@ class TestPolarGeometry:
 
 
 class TestTemperatureOverride:
-    """Authored T_eff override (route-1 Ignis: slightly hotter/bluer than MLR).
+    """Authored T_eff override (route-1 demo star: slightly hotter/bluer than MLR).
 
     The (L, R, T) triple must stay Stefan-Boltzmann consistent: an authored
     temperature re-derives the radius, R = sqrt(L) / (T/T_sun)^2.
@@ -412,7 +412,7 @@ class TestTemperatureOverride:
 
     def test_no_override_gives_sb_temperature(self):
         p = compute_stellar_parameters(mass=0.65, luminosity=0.1216, age_gyr=5.9)
-        # SB prediction at the MLR radius (route-1 Ignis: ~4328 K, i.e. the
+        # SB prediction at the MLR radius (route-1 demo star: ~4328 K, i.e. the
         # authored 4365 is a +0.9% override — within the silent-accept band)
         assert p["temperature"] == pytest.approx(
             effective_temperature(p["luminosity"], p["radius"]), abs=0.2

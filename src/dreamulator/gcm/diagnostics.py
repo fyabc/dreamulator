@@ -43,7 +43,7 @@ def surface_height_m(ds: Any, gravity_m_s2: float) -> np.ndarray:
     """GCM surface height (m) from an output's ``sg`` geopotential, in file row order.
 
     The model's orography is fixed, but the first record of a run continued from
-    a restart does not carry it: on nacrea the first monthly record of a warm
+    a restart does not carry it: on the demo world the first monthly record of a warm
     start differs from the true orography by up to 105 m while every later record
     matches it to the bit (a cold start's first record is already correct). So the
     last record is read, after checking that all records past the first agree, and
@@ -114,9 +114,9 @@ def orbital_phase_of_records(
 
     ExoPlaSim's model calendar can drift against the true orbital year:
     ``configure()`` derives ``N_DAYS_PER_YEAR`` from the rotation period
-    (nacrea: 120 model days) while insolation follows ``SIDEREAL_YEAR``
-    (nacrea: 99.8 Earth days).  A model day is a sidereal rotation, about
-    3.09 Earth days on nacrea, so each model year spans about 370 Earth days,
+    (the demo world: 120 model days) while insolation follows ``SIDEREAL_YEAR``
+    (the demo world: 99.8 Earth days).  A model day is a sidereal rotation, about
+    3.09 Earth days on the demo moon, so each model year spans about 370 Earth days,
     roughly 3.7 orbital years; the record index therefore aliases through the
     seasons and a "month k" climatology mixes seasons.  Seasonal analysis
     (e.g. the C5 ITCZ-migration criterion) must bin records by orbital phase
@@ -132,7 +132,7 @@ def orbital_phase_of_records(
         steps_per_model_day: integration steps per 24 hours, ``1440 / MPSTEP``
             (45 min gives 32). Do not take the run's ``Timesteps / day`` diag
             line: that counts steps per sidereal model day (about 100 on
-            nacrea at 45 min) and would scale every phase wrongly.
+            the demo moon at 45 min) and would scale every phase wrongly.
         perihelion_day: day-of-year of perihelion passage (phase origin;
             0 keeps the raw orbital angle).
     """
@@ -154,7 +154,7 @@ def equinox_day_from_declination(
     zero crossing.  Passing it as ``perihelion_day`` to
     :func:`orbital_phase_of_records` gives phase 0 at the equinox, the engine's
     month origin.  The first harmonic ignores the equation of centre, so the
-    origin can be off by up to ``e·P/π`` (2.2 days for nacrea, a quarter of a
+    origin can be off by up to ``e·P/π`` (2.2 days for the demo world, a quarter of a
     month bin) — an approximate-derivation closure, adequate for monthly bins.
     """
     days = np.asarray(time_axis, dtype=float) / steps_per_model_day

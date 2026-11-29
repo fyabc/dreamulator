@@ -199,7 +199,7 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="Detect ocean bottlenecks")
-    parser.add_argument("mesh", nargs="?", default="data/worlds/nacrea/maps/satellite_nacrea")
+    parser.add_argument("mesh", nargs="?", default="data/worlds/demo/maps/satellite_demo")
     parser.add_argument("--top", type=int, default=15)
     args = parser.parse_args()
 

@@ -388,7 +388,7 @@ git、不走 LFS**（`.gitignore` 已忽略）。发版由
 `uv run python scripts/release/publish_world_data.py` 一条命令完成构建 + 打包 +
 上传（GitHub Releases 的 `worlds-data` tag），GitHub Pages 从 release 做静态导出。
 
-### 文件大小参考（200k cell，nacrea 实测）
+### 文件大小参考（200k cell，演示世界实测）
 
 | 文件 | 典型大小 |
 |------|----------|

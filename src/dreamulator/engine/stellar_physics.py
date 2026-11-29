@@ -256,7 +256,7 @@ def compute_stellar_parameters(
     Stefan-Boltzmann-consistent by re-deriving the radius from the adopted
     L and T, so an override shifts R away from the mass-radius relation —
     that deviation is the consistency metric the engine checks.  Use case:
-    slightly hotter/bluer spectrum than the MLR prediction (nacrea's Ignis,
+    slightly hotter/bluer spectrum than the MLR prediction (the demo star,
     +2% — shifts NIR fraction down, which matters for GCM greenhouse and
     Kopparapu HZ thresholds).
 
@@ -340,7 +340,7 @@ def compute_stellar_parameters(
 # ~33%), which pulled the solar inner edge to 0.976 AU — Earth's perihelion
 # (0.983 AU) visually grazed it in the frontend.  Official: 0.950 AU.
 # For planets above ~1 M⊕ the RG limit is slightly stronger (5 M⊕: Seff
-# 1.188); using the 1 M⊕ row is the standard simplification (nacrea 1.2 M⊕
+# 1.188); using the 1 M⊕ row is the standard simplification (the demo moon at 1.2 M⊕
 # shifts the inner edge <0.5%).
 HABITABLE_ZONE_COEFFICIENTS: dict[str, tuple[float, float, float, float, float]] = {
     "recent_venus": (1.776, 2.136e-4, 2.533e-8, -1.332e-11, -3.097e-15),
@@ -514,7 +514,7 @@ def solar_day_days(rotation_period_days: float, orbital_period_days: float) -> f
 
     A satellite tidally locked to its *planet* still has a finite solar day,
     because the relevant "year" is the host planet's heliocentric period
-    (Nacrea: 1/(1/3.25 − 1/67) ≈ 3.42 d; see sidereal_solar_day.md).
+    (the demo moon: 1/(1/3.25 − 1/67) ≈ 3.42 d).
 
     Args:
         rotation_period_days: Sidereal rotation period in days (> 0).

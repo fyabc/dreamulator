@@ -11,9 +11,9 @@ Examples:
     python scripts/climate/gcm/make_landmap.py --world earth \
         --mesh data/worlds/earth/maps/planet_earth/cvt_mesh.msgpack.gz \
         --out gcm_surf/earth_N032_surf_0172.sra
-    python scripts/climate/gcm/make_landmap.py --world nacrea \
-        --mesh data/worlds/nacrea/maps/satellite_nacrea/cvt_mesh.msgpack.gz \
-        --out gcm_surf/nacrea_N032_surf_0172.sra
+    python scripts/climate/gcm/make_landmap.py --world demo \
+        --mesh data/worlds/demo/maps/satellite_demo/cvt_mesh.msgpack.gz \
+        --out gcm_surf/demo_N032_surf_0172.sra
 """
 
 from __future__ import annotations

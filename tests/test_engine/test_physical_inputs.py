@@ -58,15 +58,15 @@ def _make_planet(pid: str, orbits: str) -> Planet:
     )
 
 
-# Mirrors the nacrea system: habitable moon around a gas giant at 0.2795 AU
+# Mirrors the demo system: habitable moon around a gas giant at 0.2795 AU
 # around a 0.0357 L_sun / 0.4499 M_sun M-dwarf.
 _GAIA_STELLAR: dict[str, Any] = {
-    "stars": [{"id": "star_ignis", "luminosity": 0.0357, "mass": 0.449864, "temperature": 3400.0}],
+    "stars": [{"id": "star_demo", "luminosity": 0.0357, "mass": 0.449864, "temperature": 3400.0}],
     "orbits": [
         # Heliocentric orbit (drives the seasonal insolation cycle): e = 0.005.
         {
-            "body_id": "planet_aegis",
-            "parent_id": "star_ignis",
+            "body_id": "planet_giant",
+            "parent_id": "star_demo",
             "semi_major_axis_au": 0.2795,
             "eccentricity": 0.005,
         },
@@ -75,8 +75,8 @@ _GAIA_STELLAR: dict[str, Any] = {
         # and its eccentricity (0.002, the tidal-heating source) must NOT be
         # mistaken for the heliocentric eccentricity.
         {
-            "body_id": "satellite_nacrea",
-            "parent_id": "planet_aegis",
+            "body_id": "satellite_demo",
+            "parent_id": "planet_giant",
             "semi_major_axis_au": 0.00494,
             "eccentricity": 0.002,
         },
@@ -87,7 +87,7 @@ _GAIA_STELLAR: dict[str, Any] = {
 def test_satellite_resolves_host_star_distance_and_period(tmp_path: Path) -> None:
     stellar = _write(tmp_path, "stellar.yaml", _GAIA_STELLAR)
     engine = _StubEngine({"stellar.yaml": stellar})
-    planet = _make_planet("satellite_nacrea", "planet_aegis")
+    planet = _make_planet("satellite_demo", "planet_giant")
 
     lum, dist, period, warnings = resolve_stellar_forcing(engine, planet)
 
@@ -104,10 +104,10 @@ def test_derived_luminosity_overrides_input(tmp_path: Path) -> None:
     derived = _write(
         tmp_path,
         "stellar_derived.yaml",
-        {"stars": [{"id": "star_ignis", "computed_luminosity": 0.036}]},
+        {"stars": [{"id": "star_demo", "computed_luminosity": 0.036}]},
     )
     engine = _StubEngine({"stellar.yaml": stellar, "stellar_derived.yaml": derived})
-    planet = _make_planet("planet_aegis", "star_ignis")
+    planet = _make_planet("planet_giant", "star_demo")
 
     lum, dist, period, warnings = resolve_stellar_forcing(engine, planet)
 
@@ -196,7 +196,7 @@ def test_heliocentric_eccentricity_ignores_satellite_orbit(tmp_path: Path) -> No
     """
     stellar = _write(tmp_path, "stellar.yaml", _GAIA_STELLAR)
     engine = _StubEngine({"stellar.yaml": stellar})
-    planet = _make_planet("satellite_nacrea", "planet_aegis")
+    planet = _make_planet("satellite_demo", "planet_giant")
 
     ecc, is_satellite, warnings = resolve_orbital_elements(engine, planet)
 
@@ -236,9 +236,9 @@ def test_resolve_and_apply_full_chain(tmp_path: Path) -> None:
         {
             "planets": [
                 {
-                    "id": "satellite_nacrea",
-                    "name": "Nacrea",
-                    "orbits": "planet_aegis",
+                    "id": "satellite_demo",
+                    "name": "Demo",
+                    "orbits": "planet_giant",
                     "mass": 1.2,
                     "radius": 1.07,
                     "rotation_period_days": 3.25,
@@ -268,34 +268,34 @@ def test_resolve_and_apply_full_chain(tmp_path: Path) -> None:
 
 
 # ===================================================================
-# nacrea system fixtures (shared by build_system_catalog tests)
+# demo system fixtures (shared by build_system_catalog tests)
 # ===================================================================
 
 _GAIA_STELLAR_WITH_BODIES: dict[str, Any] = {
-    "stars": [{"id": "star_ignis", "luminosity": 0.0414, "mass": 0.4665, "age_gyr": 5.9}],
+    "stars": [{"id": "star_demo", "luminosity": 0.0414, "mass": 0.4665, "age_gyr": 5.9}],
     "orbits": [
         {
-            "body_id": "planet_aegis",
-            "parent_id": "star_ignis",
+            "body_id": "planet_giant",
+            "parent_id": "star_demo",
             "semi_major_axis_au": 0.2504,
             "eccentricity": 0.005,
         },
         {
-            "body_id": "satellite_nacrea",
-            "parent_id": "planet_aegis",
+            "body_id": "satellite_demo",
+            "parent_id": "planet_giant",
             "semi_major_axis_au": 0.00494,
             "eccentricity": 0.002,
         },
     ],
-    "bodies": [{"id": "planet_aegis", "mass_earth": 508.5}],
+    "bodies": [{"id": "planet_giant", "mass_earth": 508.5}],
 }
 
 _GAIA_PLANET_YAML: dict[str, Any] = {
     "planets": [
         {
-            "id": "satellite_nacrea",
-            "name": "Nacrea",
-            "orbits": "planet_aegis",
+            "id": "satellite_demo",
+            "name": "Demo",
+            "orbits": "planet_giant",
             "mass": 1.2,
             "radius": 1.07,
             "rotation_period_days": 3.25,
@@ -314,7 +314,7 @@ def _gaia_stub(tmp_path: Path) -> _StubEngine:
     derived = _write(
         tmp_path,
         "stellar_derived.yaml",
-        {"stars": [{"id": "star_ignis", "computed_temperature": 3931.0}]},
+        {"stars": [{"id": "star_demo", "computed_temperature": 3931.0}]},
     )
     planets = _write(tmp_path, "planets.yaml", _GAIA_PLANET_YAML)
     return _StubEngine(
@@ -344,7 +344,7 @@ def _planet_model(pid: str, **overrides: Any) -> Planet:
 def test_consistency_check_passes_when_aligned() -> None:
     bodies = [
         {
-            "id": "satellite_nacrea",
+            "id": "satellite_demo",
             "mass_earth": 1.2,
             "radius_km": 1.07 * 6371.0,
             "rotation_period_days": 3.25,
@@ -352,24 +352,24 @@ def test_consistency_check_passes_when_aligned() -> None:
             "albedo": 0.30,
         }
     ]
-    assert check_body_field_consistency(bodies, [_planet_model("satellite_nacrea")]) == []
+    assert check_body_field_consistency(bodies, [_planet_model("satellite_demo")]) == []
 
 
 def test_consistency_check_detects_drift() -> None:
-    """The three real nacrea drifts fixed in 2026-08 must all be caught."""
+    """The three real demo drifts fixed in 2026-08 must all be caught."""
     bodies = [
-        {"id": "planet_aegis", "albedo": 0.34},  # vs 0.343 (0.87%)
+        {"id": "planet_giant", "albedo": 0.34},  # vs 0.343 (0.87%)
         {"id": "sat_c", "radius_km": 2840.0},  # vs 0.45 R⊕ = 2867 km (0.93%)
         {"id": "sat_v", "radius_km": 2470.0},  # vs 0.39 R⊕ = 2485 km (0.59%)
     ]
     planets = [
-        _planet_model("planet_aegis", albedo=0.343),
+        _planet_model("planet_giant", albedo=0.343),
         _planet_model("sat_c", mass=0.05, radius=0.45),
         _planet_model("sat_v", mass=0.03, radius=0.39),
     ]
     warnings = check_body_field_consistency(bodies, planets)
     assert len(warnings) == 3
-    assert any("planet_aegis" in w and "albedo" in w for w in warnings)
+    assert any("planet_giant" in w and "albedo" in w for w in warnings)
     assert any("sat_c" in w and "radius_km" in w for w in warnings)
     assert any("sat_v" in w and "radius_km" in w for w in warnings)
 
@@ -385,43 +385,43 @@ def test_consistency_check_skips_bodies_absent_from_planets() -> None:
 # ===================================================================
 
 
-def test_build_system_catalog_nacrea(tmp_path: Path) -> None:
+def test_build_system_catalog_demo(tmp_path: Path) -> None:
     catalog, warnings = build_system_catalog(_gaia_stub(tmp_path))
     assert warnings == []
     assert "reference_epoch" not in catalog
 
     # Stars carry computed physics + habitable zones
     (star,) = catalog["stars"]
-    assert star["id"] == "star_ignis"
+    assert star["id"] == "star_demo"
     assert star["luminosity_sol"] == pytest.approx(0.0414)
     assert star["temperature_k"] == pytest.approx(3931.0)
     assert "habitable_zone" in star
     assert star["habitable_zone_center_au"] == pytest.approx(0.2886, rel=1e-2)
 
-    # Union of bodies: planet_aegis (bodies only) + satellite_nacrea (planets only)
-    assert sorted(b["id"] for b in catalog["bodies"]) == ["planet_aegis", "satellite_nacrea"]
+    # Union of bodies: planet_giant (bodies only) + satellite_demo (planets only)
+    assert sorted(b["id"] for b in catalog["bodies"]) == ["planet_giant", "satellite_demo"]
     by_id = {b["id"]: b for b in catalog["bodies"]}
-    nacrea = by_id["satellite_nacrea"]
-    assert nacrea["in_planets_yaml"] is True
-    assert nacrea["orbit"]["period_days"] == pytest.approx(3.245, rel=1e-2)
-    assert nacrea["physical"]["gravity_m_s2"] == pytest.approx(10.28, rel=1e-3)
-    assert nacrea["atmosphere"]["greenhouse_factor"] == pytest.approx(62.0)
-    assert nacrea["derived"]["tidally_locked"] is True
-    assert nacrea["derived"]["solar_day_days"] == pytest.approx(3.42, rel=1e-2)
-    assert nacrea["derived"]["in_conservative_habitable_zone"] is True
-    # Calendar + instellation facts (the values nacrea docs derive by hand)
-    assert nacrea["derived"]["days_per_year"] == pytest.approx(19.6, rel=1e-2)
-    assert nacrea["derived"]["instellation_w_m2"] == pytest.approx(1361.0 * 0.6603, rel=1e-2)
-    assert nacrea["derived"]["season_length_days"] == pytest.approx(67.0 / 4.0, rel=1e-2)
-    assert nacrea["derived"]["polar_circle_latitude_deg"] == pytest.approx(81.0)
-    assert nacrea["derived"]["polar_day_at_pole_days"] == pytest.approx(33.5, rel=1e-2)
+    demo = by_id["satellite_demo"]
+    assert demo["in_planets_yaml"] is True
+    assert demo["orbit"]["period_days"] == pytest.approx(3.245, rel=1e-2)
+    assert demo["physical"]["gravity_m_s2"] == pytest.approx(10.28, rel=1e-3)
+    assert demo["atmosphere"]["greenhouse_factor"] == pytest.approx(62.0)
+    assert demo["derived"]["tidally_locked"] is True
+    assert demo["derived"]["solar_day_days"] == pytest.approx(3.42, rel=1e-2)
+    assert demo["derived"]["in_conservative_habitable_zone"] is True
+    # Calendar + instellation facts (the values demo docs derive by hand)
+    assert demo["derived"]["days_per_year"] == pytest.approx(19.6, rel=1e-2)
+    assert demo["derived"]["instellation_w_m2"] == pytest.approx(1361.0 * 0.6603, rel=1e-2)
+    assert demo["derived"]["season_length_days"] == pytest.approx(67.0 / 4.0, rel=1e-2)
+    assert demo["derived"]["polar_circle_latitude_deg"] == pytest.approx(81.0)
+    assert demo["derived"]["polar_day_at_pole_days"] == pytest.approx(33.5, rel=1e-2)
 
     # Parent planet's heliocentric orbit is the satellite's "year" (67 Earth days)
-    aegis = by_id["planet_aegis"]
-    assert aegis["orbit"]["period_days"] == pytest.approx(67.0, rel=1e-2)
+    giant = by_id["planet_giant"]
+    assert giant["orbit"]["period_days"] == pytest.approx(67.0, rel=1e-2)
 
     # Target body is flagged for the frontend; no role-flattened duplicate
-    assert catalog["target_body_id"] == "satellite_nacrea"
+    assert catalog["target_body_id"] == "satellite_demo"
     assert "target_parameters" not in catalog
 
 
@@ -442,7 +442,7 @@ def test_catalog_computed_stars_beat_stale_derived(tmp_path: Path) -> None:
 
     The astronomy engine calls ``build_system_catalog`` BEFORE writing
     ``stellar_derived.yaml``, so on a rebuild after input changes the on-disk
-    derived copy is one build stale.  The original bug: nacrea instellation
+    derived copy is one build stale.  The original bug: demo instellation
     came out with the pre-edit luminosity (736.6 instead of 1137.3 W/m²)
     while the star section and HZ used the new one.
     """
@@ -453,12 +453,12 @@ def test_catalog_computed_stars_beat_stale_derived(tmp_path: Path) -> None:
         "stellar_derived.yaml",
         {
             "stars": [
-                {"id": "star_ignis", "computed_luminosity": 0.0900, "computed_temperature": 3931.0}
+                {"id": "star_demo", "computed_luminosity": 0.0900, "computed_temperature": 3931.0}
             ]
         },
     )
     fresh = {
-        "star_ignis": {
+        "star_demo": {
             "luminosity": 0.0414,
             "mass": 0.4665,
             "radius": 0.44,
@@ -474,14 +474,14 @@ def test_catalog_computed_stars_beat_stale_derived(tmp_path: Path) -> None:
     # Without computed_stars the stale on-disk value still drives bodies
     # (documented disk-precedence fallback).
     cat_stale, _ = build_system_catalog(stub)
-    nac_stale = next(b for b in cat_stale["bodies"] if b["id"] == "satellite_nacrea")
+    nac_stale = next(b for b in cat_stale["bodies"] if b["id"] == "satellite_demo")
     assert nac_stale["derived"]["instellation_w_m2"] == pytest.approx(
         1361.0 * s_eff_stale, rel=1e-3
     )
 
     # With same-build computed_stars, the fresh values win everywhere.
     cat_fresh, _ = build_system_catalog(stub, computed_stars=fresh)
-    nac_fresh = next(b for b in cat_fresh["bodies"] if b["id"] == "satellite_nacrea")
+    nac_fresh = next(b for b in cat_fresh["bodies"] if b["id"] == "satellite_demo")
     assert nac_fresh["derived"]["instellation_w_m2"] == pytest.approx(
         1361.0 * s_eff_fresh, rel=1e-3
     )
@@ -542,14 +542,14 @@ def test_build_system_catalog_warns_on_drift(tmp_path: Path) -> None:
     """Duplicated fields that diverge surface as catalog warnings."""
     stellar = dict(_GAIA_STELLAR_WITH_BODIES)
     drifted_bodies = [
-        {"id": "satellite_nacrea", "mass_earth": 1.2, "albedo": 0.25}  # vs 0.30
+        {"id": "satellite_demo", "mass_earth": 1.2, "albedo": 0.25}  # vs 0.30
     ]
     stellar = {**stellar, "bodies": drifted_bodies}
     stellar_file = _write(tmp_path, "stellar.yaml", stellar)
     derived = _write(
         tmp_path,
         "stellar_derived.yaml",
-        {"stars": [{"id": "star_ignis", "computed_temperature": 3931.0}]},
+        {"stars": [{"id": "star_demo", "computed_temperature": 3931.0}]},
     )
     planets = _write(tmp_path, "planets.yaml", _GAIA_PLANET_YAML)
     engine = _StubEngine(
@@ -558,7 +558,7 @@ def test_build_system_catalog_warns_on_drift(tmp_path: Path) -> None:
 
     catalog, warnings = build_system_catalog(engine)
 
-    assert any("albedo" in w and "satellite_nacrea" in w for w in warnings)
+    assert any("albedo" in w and "satellite_demo" in w for w in warnings)
     assert any("albedo" in w for w in catalog.get("warnings", []))
 
 
@@ -571,10 +571,10 @@ def test_build_system_catalog_warns_on_drift(tmp_path: Path) -> None:
 def _dynamics_stub(
     tmp_path: Path,
     *,
-    aegis_tilt: float | None = 9.0,
-    nacrea_inclination: float | None = 9.0,
-    nacrea_a_au: float = 0.00494,
-    cadence: bool = False,
+    giant_tilt: float | None = 9.0,
+    demo_inclination: float | None = 9.0,
+    demo_a_au: float = 0.00494,
+    inner_moon: bool = False,
     explicit_orientation: bool = False,
 ) -> _StubEngine:
     """_gaia_stub variant with equatorial geometry + optional retrograde sibling.
@@ -585,26 +585,26 @@ def _dynamics_stub(
     """
     orbits: list[dict[str, Any]] = [
         {
-            "body_id": "planet_aegis",
-            "parent_id": "star_ignis",
+            "body_id": "planet_giant",
+            "parent_id": "star_demo",
             "semi_major_axis_au": 0.2504,
             "eccentricity": 0.005,
         },
         {
-            "body_id": "satellite_nacrea",
-            "parent_id": "planet_aegis",
-            "semi_major_axis_au": nacrea_a_au,
+            "body_id": "satellite_demo",
+            "parent_id": "planet_giant",
+            "semi_major_axis_au": demo_a_au,
             "eccentricity": 0.002,
             "longitude_ascending_node_deg": 40.0,
         },
     ]
-    if nacrea_inclination is not None:
-        orbits[1]["inclination_deg"] = nacrea_inclination
-    if cadence:
+    if demo_inclination is not None:
+        orbits[1]["inclination_deg"] = demo_inclination
+    if inner_moon:
         orbits.append(
             {
-                "body_id": "satellite_cadence",
-                "parent_id": "planet_aegis",
+                "body_id": "satellite_inner",
+                "parent_id": "planet_giant",
                 "semi_major_axis_au": 0.008,
                 "eccentricity": 0.0,
                 "inclination_deg": 171.0,  # retrograde capture fossil
@@ -614,25 +614,25 @@ def _dynamics_stub(
     # ``body_type`` semantics live in the stellar.yaml bodies section
     # (planets.yaml's planet_type is a composition class like ocean_world).
     bodies: list[dict[str, Any]] = [
-        {"id": "planet_aegis", "mass_earth": 508.5},
-        {"id": "satellite_nacrea", "mass_earth": 1.2, "body_type": "natural_satellite"},
+        {"id": "planet_giant", "mass_earth": 508.5},
+        {"id": "satellite_demo", "mass_earth": 1.2, "body_type": "natural_satellite"},
     ]
-    if aegis_tilt is not None:
-        bodies[0]["axial_tilt_deg"] = aegis_tilt
+    if giant_tilt is not None:
+        bodies[0]["axial_tilt_deg"] = giant_tilt
     if explicit_orientation:
         bodies[0].update(
             spin_axis_ecliptic_longitude_deg=0.0,
             prime_meridian_phase_at_epoch_deg=115.6789,
         )
-    if cadence:
+    if inner_moon:
         bodies.append(
-            {"id": "satellite_cadence", "mass_earth": 0.012, "body_type": "natural_satellite"}
+            {"id": "satellite_inner", "mass_earth": 0.012, "body_type": "natural_satellite"}
         )
     stellar = _write(
         tmp_path,
         "stellar.yaml",
         {
-            "stars": [{"id": "star_ignis", "luminosity": 0.0414, "mass": 0.4665, "age_gyr": 5.9}],
+            "stars": [{"id": "star_demo", "luminosity": 0.0414, "mass": 0.4665, "age_gyr": 5.9}],
             "orbits": orbits,
             "bodies": bodies,
         },
@@ -640,7 +640,7 @@ def _dynamics_stub(
     derived = _write(
         tmp_path,
         "stellar_derived.yaml",
-        {"stars": [{"id": "star_ignis", "computed_temperature": 3931.0}]},
+        {"stars": [{"id": "star_demo", "computed_temperature": 3931.0}]},
     )
     planets = _write(tmp_path, "planets.yaml", _GAIA_PLANET_YAML)
     return _StubEngine(
@@ -650,20 +650,20 @@ def _dynamics_stub(
 
 def test_catalog_satellite_dynamics_fields(tmp_path: Path) -> None:
     """Hill geometry, stability metrics, sibling separations, azimuth."""
-    catalog, warnings = build_system_catalog(_dynamics_stub(tmp_path, cadence=True))
+    catalog, warnings = build_system_catalog(_dynamics_stub(tmp_path, inner_moon=True))
 
     by_id = {b["id"]: b for b in catalog["bodies"]}
-    aegis = by_id["planet_aegis"]
-    nacrea = by_id["satellite_nacrea"]
-    cadence = by_id["satellite_cadence"]
+    giant = by_id["planet_giant"]
+    demo = by_id["satellite_demo"]
+    inner_moon = by_id["satellite_inner"]
 
-    # Aegis (508.5 M⊕ @ 0.2504 AU around 0.4665 M☉, e=0.005):
+    # planet_giant (508.5 M⊕ @ 0.2504 AU around 0.4665 M☉, e=0.005):
     # R_H ≈ 3.844e6 km (hand calc).
-    assert aegis["derived"]["hill_radius_km"] == pytest.approx(3.844e6, rel=1e-2)
+    assert giant["derived"]["hill_radius_km"] == pytest.approx(3.844e6, rel=1e-2)
 
-    # Nacrea: own Hill sphere ≈ 6.80e4 km, r_sync ≈ 9.85e4 km (1.2 M⊕, 3.25 d)
+    # Demo: own Hill sphere ≈ 6.80e4 km, r_sync ≈ 9.85e4 km (1.2 M⊕, 3.25 d)
     # → ratio 1.45: synchronous orbit beyond the Hill sphere.
-    n_derived = nacrea["derived"]
+    n_derived = demo["derived"]
     assert n_derived["hill_radius_km"] == pytest.approx(6.805e4, rel=1e-2)
     assert n_derived["synchronous_orbit_radius_km"] == pytest.approx(9.848e4, rel=1e-2)
     assert n_derived["synchronous_over_hill"] == pytest.approx(1.45, rel=1e-2)
@@ -672,19 +672,19 @@ def test_catalog_satellite_dynamics_fields(tmp_path: Path) -> None:
 
     # Sibling pair: mutual-Hill separation ≈ 5.11 on both sides.
     assert n_derived["mutual_hill_separation_to_outer"] == pytest.approx(5.11, abs=0.05)
-    c_derived = cadence["derived"]
+    c_derived = inner_moon["derived"]
     assert c_derived["prograde"] is False
     assert c_derived["a_rh_ratio"] == pytest.approx(0.312, abs=1e-3)
     assert c_derived["mutual_hill_separation_to_inner"] == pytest.approx(5.11, abs=0.05)
     assert "mutual_hill_separation_to_outer" not in c_derived
 
-    # Spin-axis azimuth: Nacrea (i=9 = tilt, Ω=40) is the equatorial
+    # Spin-axis azimuth: Demo (i=9 = tilt, Ω=40) is the equatorial
     # reference; the prograde orbital normal projects to Ω − 90°.
-    assert aegis["derived"]["equatorial_reference_satellite"] == "satellite_nacrea"
-    assert aegis["derived"]["spin_axis_ecliptic_longitude_deg"] == 310.0
+    assert giant["derived"]["equatorial_reference_satellite"] == "satellite_demo"
+    assert giant["derived"]["spin_axis_ecliptic_longitude_deg"] == 310.0
 
     # 5.11 < 10 mutual Hill radii → sibling-spacing warning (both channels).
-    assert any("mutual Hill separation" in w and "satellite_nacrea" in w for w in warnings)
+    assert any("mutual Hill separation" in w and "satellite_demo" in w for w in warnings)
     assert any("mutual Hill separation" in w for w in catalog.get("warnings", []))
 
 
@@ -692,32 +692,32 @@ def test_catalog_warns_stability_lines(tmp_path: Path) -> None:
     """a/R_H beyond the engineering safety line and the formal limit."""
     # 0.012 AU → a_rh ≈ 0.467: beyond the 0.38 prograde safety line, still
     # inside the 0.48 formal limit.
-    _, warnings = build_system_catalog(_dynamics_stub(tmp_path, nacrea_a_au=0.012))
-    assert any("engineering safety line" in w and "satellite_nacrea" in w for w in warnings)
+    _, warnings = build_system_catalog(_dynamics_stub(tmp_path, demo_a_au=0.012))
+    assert any("engineering safety line" in w and "satellite_demo" in w for w in warnings)
     assert not any("formal stability limit" in w for w in warnings)
 
     # 0.019 AU → a_rh ≈ 0.740: beyond the 0.48 formal stability limit.
-    _, warnings = build_system_catalog(_dynamics_stub(tmp_path, nacrea_a_au=0.019))
-    assert any("formal stability limit" in w and "satellite_nacrea" in w for w in warnings)
+    _, warnings = build_system_catalog(_dynamics_stub(tmp_path, demo_a_au=0.019))
+    assert any("formal stability limit" in w and "satellite_demo" in w for w in warnings)
 
 
 def test_catalog_warns_missing_equatorial_reference(tmp_path: Path) -> None:
     """A prograde satellite far off the parent's equator blocks the azimuth."""
-    catalog, warnings = build_system_catalog(_dynamics_stub(tmp_path, nacrea_inclination=30.0))
+    catalog, warnings = build_system_catalog(_dynamics_stub(tmp_path, demo_inclination=30.0))
     by_id = {b["id"]: b for b in catalog["bodies"]}
-    assert "equatorial_reference_satellite" not in by_id["planet_aegis"]["derived"]
-    assert "spin_axis_ecliptic_longitude_deg" not in by_id["planet_aegis"]["derived"]
-    assert any("no prograde satellite within" in w and "planet_aegis" in w for w in warnings)
+    assert "equatorial_reference_satellite" not in by_id["planet_giant"]["derived"]
+    assert "spin_axis_ecliptic_longitude_deg" not in by_id["planet_giant"]["derived"]
+    assert any("no prograde satellite within" in w and "planet_giant" in w for w in warnings)
     # The satellite itself still carries its inclination semantics.
-    assert by_id["satellite_nacrea"]["derived"]["prograde"] is True
+    assert by_id["satellite_demo"]["derived"]["prograde"] is True
 
 
 @pytest.mark.parametrize("inclination", [9.0, 30.0])
 def test_catalog_prefers_explicit_spin_orientation(tmp_path: Path, inclination: float) -> None:
     catalog, warnings = build_system_catalog(
-        _dynamics_stub(tmp_path, nacrea_inclination=inclination, explicit_orientation=True)
+        _dynamics_stub(tmp_path, demo_inclination=inclination, explicit_orientation=True)
     )
-    parent = next(body for body in catalog["bodies"] if body["id"] == "planet_aegis")
+    parent = next(body for body in catalog["bodies"] if body["id"] == "planet_giant")
     assert parent["derived"]["spin_axis_ecliptic_longitude_deg"] == 0.0
     assert parent["derived"]["prime_meridian_phase_at_epoch_deg"] == 115.6789
     assert "equatorial_reference_satellite" not in parent["derived"]
@@ -747,7 +747,7 @@ def test_build_system_catalog_binary_companion(tmp_path: Path) -> None:
         {
             "stars": [
                 {
-                    "id": "star_ignis",
+                    "id": "star_demo",
                     "luminosity": 0.0414,
                     "mass": 0.4665,
                     "radius": 0.70,  # needed for the sky view (angular size)
@@ -756,41 +756,41 @@ def test_build_system_catalog_binary_companion(tmp_path: Path) -> None:
             ],
             "orbits": [
                 {
-                    "body_id": "planet_aegis",
-                    "parent_id": "star_ignis",
+                    "body_id": "planet_giant",
+                    "parent_id": "star_demo",
                     "semi_major_axis_au": 0.2504,
                     "eccentricity": 0.005,
                 },
                 {
-                    "body_id": "satellite_nacrea",
-                    "parent_id": "planet_aegis",
+                    "body_id": "satellite_demo",
+                    "parent_id": "planet_giant",
                     "semi_major_axis_au": 0.00494,
                     "eccentricity": 0.002,
                 },
                 {
-                    "body_id": "satellite_cadence",
-                    "parent_id": "planet_aegis",
+                    "body_id": "satellite_inner",
+                    "parent_id": "planet_giant",
                     "semi_major_axis_au": 0.0113636,  # 1,700,000 km barycentre orbit
                     "eccentricity": 0.02,
                 },
                 {
-                    "body_id": "satellite_vigil",
-                    "parent_id": "satellite_cadence",  # moon of a moon
+                    "body_id": "satellite_outer",
+                    "parent_id": "satellite_inner",  # moon of a moon
                     "semi_major_axis_au": 1.0026738e-4,  # 15,000 km mutual orbit
                     "eccentricity": 0.0,
                 },
             ],
             "bodies": [
-                {"id": "planet_aegis", "mass_earth": 508.5},
-                {"id": "satellite_cadence", "mass_earth": 0.02},
-                {"id": "satellite_vigil", "mass_earth": 0.006},
+                {"id": "planet_giant", "mass_earth": 508.5},
+                {"id": "satellite_inner", "mass_earth": 0.02},
+                {"id": "satellite_outer", "mass_earth": 0.006},
             ],
         },
     )
     derived = _write(
         tmp_path,
         "stellar_derived.yaml",
-        {"stars": [{"id": "star_ignis", "computed_temperature": 3931.0}]},
+        {"stars": [{"id": "star_demo", "computed_temperature": 3931.0}]},
     )
     planets = _write(
         tmp_path,
@@ -798,9 +798,9 @@ def test_build_system_catalog_binary_companion(tmp_path: Path) -> None:
         {
             "planets": [
                 {
-                    "id": "satellite_nacrea",
-                    "name": "Nacrea",
-                    "orbits": "planet_aegis",
+                    "id": "satellite_demo",
+                    "name": "Demo",
+                    "orbits": "planet_giant",
                     "mass": 1.2,
                     "radius": 1.07,
                     "rotation_period_days": 3.25,
@@ -808,9 +808,9 @@ def test_build_system_catalog_binary_companion(tmp_path: Path) -> None:
                     "albedo": 0.30,
                 },
                 {
-                    "id": "satellite_cadence",
-                    "name": "Cadence",
-                    "orbits": "planet_aegis",
+                    "id": "satellite_inner",
+                    "name": "Inner Moon",
+                    "orbits": "planet_giant",
                     "mass": 0.02,
                     "radius": 0.3325,
                     "rotation_period_days": 1.3124,
@@ -818,9 +818,9 @@ def test_build_system_catalog_binary_companion(tmp_path: Path) -> None:
                     "albedo": 0.13,
                 },
                 {
-                    "id": "satellite_vigil",
-                    "name": "Vigil",
-                    "orbits": "satellite_cadence",
+                    "id": "satellite_outer",
+                    "name": "Outer Moon",
+                    "orbits": "satellite_inner",
                     "mass": 0.006,
                     "radius": 0.2605,
                     "rotation_period_days": 1.3124,
@@ -839,16 +839,16 @@ def test_build_system_catalog_binary_companion(tmp_path: Path) -> None:
     by_id = {b["id"]: b for b in catalog["bodies"]}
 
     # (1) summed-mass mutual-orbit period
-    vigil = by_id["satellite_vigil"]
-    assert vigil["parent_id"] == "satellite_cadence"
-    assert vigil["orbit"]["period_days"] == pytest.approx(1.3124, rel=3e-3)
+    outer_moon = by_id["satellite_outer"]
+    assert outer_moon["parent_id"] == "satellite_inner"
+    assert outer_moon["orbit"]["period_days"] == pytest.approx(1.3124, rel=3e-3)
 
     # (2) sky view: companion shares the barycentre's distance envelope
     sky = catalog["sky"]
-    assert "satellite_vigil" in sky
+    assert "satellite_outer" in sky
     d_near_km = (0.0113636 - 0.00494) * 1.496e8
-    assert sky["satellite_vigil"]["distance_km_near"] == pytest.approx(d_near_km, rel=1e-3)
-    assert sky["satellite_cadence"]["distance_km_near"] == pytest.approx(d_near_km, rel=1e-3)
+    assert sky["satellite_outer"]["distance_km_near"] == pytest.approx(d_near_km, rel=1e-3)
+    assert sky["satellite_inner"]["distance_km_near"] == pytest.approx(d_near_km, rel=1e-3)
 
 
 # ===================================================================
@@ -857,34 +857,34 @@ def test_build_system_catalog_binary_companion(tmp_path: Path) -> None:
 
 
 def _perihelion_stub(
-    tmp_path: Path, *, aegis_omega: float = 0.0, aegis_node: float = 0.0
+    tmp_path: Path, *, giant_omega: float = 0.0, giant_node: float = 0.0
 ) -> _StubEngine:
-    """Aegis (tilt 9, equatorial satellite Ω=0) around a star."""
+    """planet_giant (tilt 9, equatorial satellite Ω=0) around a star."""
     stellar = _write(
         tmp_path,
         "stellar.yaml",
         {
-            "stars": [{"id": "star_ignis", "luminosity": 0.0414, "mass": 0.4665}],
+            "stars": [{"id": "star_demo", "luminosity": 0.0414, "mass": 0.4665}],
             "orbits": [
                 {
-                    "body_id": "planet_aegis",
-                    "parent_id": "star_ignis",
+                    "body_id": "planet_giant",
+                    "parent_id": "star_demo",
                     "semi_major_axis_au": 0.2504,
                     "eccentricity": 0.03,
-                    "longitude_ascending_node_deg": aegis_node,
-                    "argument_of_periapsis_deg": aegis_omega,
+                    "longitude_ascending_node_deg": giant_node,
+                    "argument_of_periapsis_deg": giant_omega,
                 },
                 {
-                    "body_id": "satellite_nacrea",
-                    "parent_id": "planet_aegis",
+                    "body_id": "satellite_demo",
+                    "parent_id": "planet_giant",
                     "semi_major_axis_au": 0.00484,
                     "inclination_deg": 9.0,
                     "longitude_ascending_node_deg": 0.0,
                 },
             ],
             "bodies": [
-                {"id": "planet_aegis", "mass_earth": 508.5, "axial_tilt_deg": 9.0},
-                {"id": "satellite_nacrea", "mass_earth": 1.2, "body_type": "natural_satellite"},
+                {"id": "planet_giant", "mass_earth": 508.5, "axial_tilt_deg": 9.0},
+                {"id": "satellite_demo", "mass_earth": 1.2, "body_type": "natural_satellite"},
             ],
         },
     )
@@ -892,9 +892,9 @@ def _perihelion_stub(
 
 
 def test_perihelion_day_zero_when_perihelion_on_equinox(tmp_path: Path) -> None:
-    """nacrea geometry: ϖ=0 and λ_pole=270 → perihelion coincides with equinox."""
+    """demo geometry: ϖ=0 and λ_pole=270 → perihelion coincides with equinox."""
     engine = _perihelion_stub(tmp_path)
-    planet = _make_planet("satellite_nacrea", "planet_aegis")
+    planet = _make_planet("satellite_demo", "planet_giant")
     perihelion_day, warnings = resolve_perihelion_day(engine, planet, 99.98)
     assert warnings == []
     assert perihelion_day == pytest.approx(0.0, abs=1e-6)
@@ -902,8 +902,8 @@ def test_perihelion_day_zero_when_perihelion_on_equinox(tmp_path: Path) -> None:
 
 def test_perihelion_day_quarter_year_shift(tmp_path: Path) -> None:
     """ϖ = 90° → perihelion a quarter-year after the equinox."""
-    engine = _perihelion_stub(tmp_path, aegis_omega=90.0)
-    planet = _make_planet("satellite_nacrea", "planet_aegis")
+    engine = _perihelion_stub(tmp_path, giant_omega=90.0)
+    planet = _make_planet("satellite_demo", "planet_giant")
     perihelion_day, _ = resolve_perihelion_day(engine, planet, 100.0)
     assert perihelion_day == pytest.approx(25.0, abs=1e-6)
 
@@ -1094,33 +1094,33 @@ class TestWorldFirstDiagnostics:
         assert cfg.hadley_extent_deg == 30.0
 
 
-def _inclined_nacrea_stub(tmp_path: Path) -> _StubEngine:
-    """26-10-11 geometry: Aegis tilts 44.8°, nacrea orbits at 13.6° (not equatorial)."""
+def _inclined_demo_stub(tmp_path: Path) -> _StubEngine:
+    """26-10-11 geometry: planet_giant tilts 44.8°, demo orbits at 13.6° (not equatorial)."""
     stellar = _write(
         tmp_path,
         "stellar.yaml",
         {
-            "stars": [{"id": "star_ignis", "luminosity": 0.1227, "mass": 0.4665}],
+            "stars": [{"id": "star_demo", "luminosity": 0.1227, "mass": 0.4665}],
             "orbits": [
                 {
-                    "body_id": "planet_aegis",
-                    "parent_id": "star_ignis",
+                    "body_id": "planet_giant",
+                    "parent_id": "star_demo",
                     "semi_major_axis_au": 0.3648,
                     "eccentricity": 0.0679,
                     "longitude_ascending_node_deg": 131.099119,
                     "argument_of_periapsis_deg": 88.993305,
                 },
                 {
-                    "body_id": "satellite_nacrea",
-                    "parent_id": "planet_aegis",
+                    "body_id": "satellite_demo",
+                    "parent_id": "planet_giant",
                     "semi_major_axis_au": 0.0048348095,
                     "inclination_deg": 13.637092,
                     "longitude_ascending_node_deg": 137.41468,
                 },
             ],
             "bodies": [
-                {"id": "planet_aegis", "mass_earth": 508.5, "axial_tilt_deg": 44.8},
-                {"id": "satellite_nacrea", "mass_earth": 1.2, "body_type": "natural_satellite"},
+                {"id": "planet_giant", "mass_earth": 508.5, "axial_tilt_deg": 44.8},
+                {"id": "satellite_demo", "mass_earth": 1.2, "body_type": "natural_satellite"},
             ],
         },
     )
@@ -1128,9 +1128,9 @@ def _inclined_nacrea_stub(tmp_path: Path) -> _StubEngine:
 
 
 def test_perihelion_day_from_synchronous_satellite_orbit_normal(tmp_path: Path) -> None:
-    """Synchronous moon: its own orbit normal is the spin axis → φ = ϖ_Aegis − Ω_nacrea."""
-    engine = _inclined_nacrea_stub(tmp_path)
-    planet = _make_planet("satellite_nacrea", "planet_aegis")
+    """Synchronous moon: its own orbit normal is the spin axis → φ = ϖ_giant − Ω_demo."""
+    engine = _inclined_demo_stub(tmp_path)
+    planet = _make_planet("satellite_demo", "planet_giant")
     planet.rotation_period_days = 3.1336
     perihelion_day, warnings = resolve_perihelion_day(engine, planet, 99.82)
     assert warnings == []
@@ -1140,8 +1140,8 @@ def test_perihelion_day_from_synchronous_satellite_orbit_normal(tmp_path: Path) 
 
 def test_perihelion_day_none_for_non_synchronous_inclined_satellite(tmp_path: Path) -> None:
     """Not synchronous and no equatorial reference → underivable, with a warning."""
-    engine = _inclined_nacrea_stub(tmp_path)
-    planet = _make_planet("satellite_nacrea", "planet_aegis")
+    engine = _inclined_demo_stub(tmp_path)
+    planet = _make_planet("satellite_demo", "planet_giant")
     planet.rotation_period_days = 1.0
     perihelion_day, warnings = resolve_perihelion_day(engine, planet, 99.82)
     assert perihelion_day is None
@@ -1154,42 +1154,42 @@ def test_perihelion_day_none_for_non_synchronous_inclined_satellite(tmp_path: Pa
 
 
 def _mag_stellar() -> dict[str, Any]:
-    """Aegis (gas giant, raw body) + satellite nacrea around star_ignis."""
+    """planet_giant (gas giant, raw body) + satellite demo around star_demo."""
     return {
-        "stars": [{"id": "star_ignis", "luminosity": 0.0414, "mass": 0.4665, "age_gyr": 5.9}],
+        "stars": [{"id": "star_demo", "luminosity": 0.0414, "mass": 0.4665, "age_gyr": 5.9}],
         "orbits": [
             {
-                "body_id": "planet_aegis",
-                "parent_id": "star_ignis",
+                "body_id": "planet_giant",
+                "parent_id": "star_demo",
                 "semi_major_axis_au": 0.2504,
                 "eccentricity": 0.005,
             },
             {
-                "body_id": "satellite_nacrea",
-                "parent_id": "planet_aegis",
+                "body_id": "satellite_demo",
+                "parent_id": "planet_giant",
                 "semi_major_axis_au": 0.00494,
                 "eccentricity": 0.002,
             },
         ],
         "bodies": [
             {
-                "id": "planet_aegis",
+                "id": "planet_giant",
                 "mass_earth": 508.5,
                 "radius_km": 71355.0,
                 "rotation_period_days": 0.1864,
             },
             # body_type here is the orbital classification (raw stellar.yaml
             # semantics); without it the satellite would read as "terrestrial".
-            {"id": "satellite_nacrea", "body_type": "natural_satellite"},
+            {"id": "satellite_demo", "body_type": "natural_satellite"},
         ],
     }
 
 
-def _mag_planets(**aegis_overrides: Any) -> dict[str, Any]:
-    aegis: dict[str, Any] = {
-        "id": "planet_aegis",
-        "name": "Aegis",
-        "orbits": "star_ignis",
+def _mag_planets(**giant_overrides: Any) -> dict[str, Any]:
+    giant: dict[str, Any] = {
+        "id": "planet_giant",
+        "name": "Gas Giant",
+        "orbits": "star_demo",
         "planet_type": "gas_giant",
         "mass": 508.5,
         "radius": 11.2,
@@ -1197,18 +1197,18 @@ def _mag_planets(**aegis_overrides: Any) -> dict[str, Any]:
         "axial_tilt_deg": 44.8,
         "albedo": 0.343,
     }
-    aegis.update(aegis_overrides)
-    nacrea: dict[str, Any] = {
-        "id": "satellite_nacrea",
-        "name": "Nacrea",
-        "orbits": "planet_aegis",
+    giant.update(giant_overrides)
+    demo: dict[str, Any] = {
+        "id": "satellite_demo",
+        "name": "Demo",
+        "orbits": "planet_giant",
         "mass": 1.2,
         "radius": 1.07,
         "rotation_period_days": 3.25,
         "axial_tilt_deg": 9.0,
         "albedo": 0.30,
     }
-    return {"planets": [aegis, nacrea]}
+    return {"planets": [giant, demo]}
 
 
 def _mag_stub(tmp_path: Path, planets: dict[str, Any]) -> _StubEngine:
@@ -1226,23 +1226,23 @@ def test_catalog_magnetic_estimate_warns_on_authored_deviation(tmp_path: Path) -
         _mag_stub(tmp_path, _mag_planets(magnetic_field_strength=400.0))
     )
     by_id = {b["id"]: b for b in catalog["bodies"]}
-    aegis = by_id["planet_aegis"]
+    giant = by_id["planet_giant"]
 
     # Authored value passes through and wins; estimate lands in derived.
-    assert aegis["magnetic_field_strength_ut"] == 400.0
-    assert aegis["derived"]["magnetic_field_estimate_ut"] == pytest.approx(650.5, rel=1e-2)
+    assert giant["magnetic_field_strength_ut"] == 400.0
+    assert giant["derived"]["magnetic_field_estimate_ut"] == pytest.approx(650.5, rel=1e-2)
     radius_km = 11.2 * 6371.0
-    assert aegis["derived"]["magnetic_dipole_moment_am2"] == pytest.approx(
+    assert giant["derived"]["magnetic_dipole_moment_am2"] == pytest.approx(
         dipole_moment_am2(400.0, radius_km), rel=1e-3
     )
 
     # The satellite gets the parent's dipole field at its own orbit (r^-3).
     expected_at_orbit = 400.0 * (radius_km / (0.00494 * AU_KM)) ** 3
-    assert by_id["satellite_nacrea"]["derived"]["parent_magnetic_field_at_orbit_ut"] == (
+    assert by_id["satellite_demo"]["derived"]["parent_magnetic_field_at_orbit_ut"] == (
         pytest.approx(expected_at_orbit, rel=1e-3)
     )
 
-    assert any("planet_aegis" in w and "uT" in w and "deviation" in w for w in warnings), warnings
+    assert any("planet_giant" in w and "uT" in w and "deviation" in w for w in warnings), warnings
 
 
 def test_catalog_magnetic_estimate_fills_derived_without_author(tmp_path: Path) -> None:
@@ -1250,30 +1250,30 @@ def test_catalog_magnetic_estimate_fills_derived_without_author(tmp_path: Path) 
     from dreamulator.engine.planet_dynamo import dipole_moment_am2
 
     catalog, warnings = build_system_catalog(_mag_stub(tmp_path, _mag_planets()))
-    aegis = next(b for b in catalog["bodies"] if b["id"] == "planet_aegis")
-    assert "magnetic_field_strength_ut" not in aegis
-    estimate = aegis["derived"]["magnetic_field_estimate_ut"]
+    giant = next(b for b in catalog["bodies"] if b["id"] == "planet_giant")
+    assert "magnetic_field_strength_ut" not in giant
+    estimate = giant["derived"]["magnetic_field_estimate_ut"]
     assert estimate == pytest.approx(650.5, rel=1e-2)
-    assert aegis["derived"]["magnetic_dipole_moment_am2"] == pytest.approx(
+    assert giant["derived"]["magnetic_dipole_moment_am2"] == pytest.approx(
         dipole_moment_am2(estimate, 11.2 * 6371.0), rel=1e-3
     )
     assert not any("uT" in w for w in warnings)
 
     # Terrestrial satellite never gains an estimate (scaling domain).
-    nacrea = next(b for b in catalog["bodies"] if b["id"] == "satellite_nacrea")
-    assert "magnetic_field_estimate_ut" not in nacrea["derived"]
+    demo = next(b for b in catalog["bodies"] if b["id"] == "satellite_demo")
+    assert "magnetic_field_estimate_ut" not in demo["derived"]
 
 
 def test_catalog_magnetic_estimate_gates_on_type_and_rotation(tmp_path: Path) -> None:
     """Slow rotators and terrestrial bodies stay outside the scaling domain."""
     catalog, _ = build_system_catalog(_mag_stub(tmp_path, _mag_planets(rotation_period_days=10.0)))
-    aegis = next(b for b in catalog["bodies"] if b["id"] == "planet_aegis")
-    assert "magnetic_field_estimate_ut" not in aegis.get("derived", {})
+    giant = next(b for b in catalog["bodies"] if b["id"] == "planet_giant")
+    assert "magnetic_field_estimate_ut" not in giant.get("derived", {})
 
     # planet_type gate: same body declared terrestrial -> no estimate.
     catalog2, _ = build_system_catalog(_mag_stub(tmp_path, _mag_planets(planet_type="terrestrial")))
-    aegis2 = next(b for b in catalog2["bodies"] if b["id"] == "planet_aegis")
-    assert "magnetic_field_estimate_ut" not in aegis2.get("derived", {})
+    giant2 = next(b for b in catalog2["bodies"] if b["id"] == "planet_giant")
+    assert "magnetic_field_estimate_ut" not in giant2.get("derived", {})
 
 
 def test_catalog_magnetic_estimate_uses_authored_luminosity(tmp_path: Path) -> None:
@@ -1284,10 +1284,10 @@ def test_catalog_magnetic_estimate_uses_authored_luminosity(tmp_path: Path) -> N
     catalog, _ = build_system_catalog(
         _mag_stub(tmp_path, _mag_planets(intrinsic_luminosity_w=lum_w))
     )
-    aegis = next(b for b in catalog["bodies"] if b["id"] == "planet_aegis")
-    assert aegis["physical"]["intrinsic_luminosity_w"] == pytest.approx(lum_w)
+    giant = next(b for b in catalog["bodies"] if b["id"] == "planet_giant")
+    assert giant["physical"]["intrinsic_luminosity_w"] == pytest.approx(lum_w)
     # Catalog output is rounded to 0.1 uT.
-    assert aegis["derived"]["magnetic_field_estimate_ut"] == pytest.approx(
+    assert giant["derived"]["magnetic_field_estimate_ut"] == pytest.approx(
         estimate_magnetic_field_ut(508.5, 11.2 * 6371.0, 5.9, luminosity_w=lum_w),
         abs=0.1,
     )

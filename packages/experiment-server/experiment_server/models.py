@@ -13,7 +13,7 @@ def restore(config):
     sim.integrator.eps_rel = config['integration']['eps_rel']; sim.integrator.eps_abs = config['integration']['eps_abs']
     refs = ()
     if config['model'] == 'coupled_ctl':
-        from ._kernels.aegis_coupled_forces import attach
+        from ._kernels.giant_coupled_forces import attach
         refs = attach(sim, state['settings'], state['spin_state16'])
         assert [float(refs[0].y[i]) for i in range(16)] == state['spin_state16']
     assert sim.N == len(state['particles'])
@@ -39,7 +39,7 @@ def normal(inc, node):
 
 def budget(sim, config, refs):
     if refs:
-        from ._kernels.aegis_coupled_forces import diagnostics
+        from ._kernels.giant_coupled_forces import diagnostics
         d = diagnostics(sim, config['initial_state']['settings'], refs[0])
         return d['energy_plus_heat'], np.asarray(d['angular_momentum'])
     momentum = sum((p.m * np.cross(p.xyz, p.vxyz) for p in sim.particles), np.zeros(3))

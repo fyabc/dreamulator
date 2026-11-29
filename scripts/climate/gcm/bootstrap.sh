@@ -61,19 +61,19 @@ import exoplasim.pyfft991   # noqa: F401
 print("pyfft / pyfft991 import OK")
 EOF
 
-echo "== [4/4] 冒烟：映射 nacrea 参数（不跑模型）=="
+echo "== [4/4] 冒烟：映射 demo 参数（不跑模型）=="
 HERE="$(cd "$(dirname "$0")" && pwd)"
-WORLD="$HERE/../../../data/worlds/nacrea"
+WORLD="$HERE/../../../data/worlds/demo"
 if [ -d "$WORLD" ]; then
     PYTHONPATH="$HERE/../../../src" python3 - "$WORLD" <<'EOF'
 import sys
 from dreamulator.gcm.mapping import map_world
-params = map_world(sys.argv[1], "satellite_nacrea")
-print(f"nacrea mapping OK: radius={params.radius:.4f} R_E, "
+params = map_world(sys.argv[1], "satellite_demo")
+print(f"demo mapping OK: radius={params.radius:.4f} R_E, "
       f"flux={params.flux:.1f} W/m2, year={params.year:.1f} d")
 EOF
 else
-    echo "（仓库内未找到 nacrea 数据，跳过映射冒烟）"
+    echo "（仓库内未找到 demo 数据，跳过映射冒烟）"
 fi
 
 echo "完成。后续运行：source $VENV_DIR/bin/activate && python scripts/climate/gcm/run_exoplasim.py ..."

@@ -32,8 +32,7 @@ flux between its two shortwave bands.  A K star puts a larger share into the
 near-infrared band, so omitting it makes the model radiate as a G2 star and
 misjudges water-vapour absorption and the greenhouse response.
 
-Greenhouse handling: the greenhouse is composition-driven (route-1
-adjudication, ``data/worlds/nacrea/design-notes/0022-insolation-recalibration.md``).  With
+Greenhouse handling: the greenhouse is composition-driven.  With
 ``greenhouse_mode="none"`` (default) the CO₂ fraction of the world's
 atmosphere composition is passed as pCO2 and ExoPlaSim computes the
 greenhouse itself.  dreamulator's ``greenhouse_factor`` is the EBM's own
@@ -140,7 +139,7 @@ def gravity_from_mass_radius(mass_earth: float, radius_earth: float) -> float:
     """Surface gravity in m/s² from mass/radius in Earth units.
 
     Uses the ratio form ``g = g_Earth · (M/M⊕) / (R/R⊕)²`` so the result
-    matches the engine-side convention (Nacrea: 1.20 / 1.07² · 9.81 ≈ 10.28).
+    matches the engine-side convention (the demo moon: 1.20 / 1.07² · 9.81 ≈ 10.28).
     """
     if mass_earth <= 0 or radius_earth <= 0:
         raise MappingError(f"mass/radius must be positive, got {mass_earth}/{radius_earth}")
@@ -249,7 +248,7 @@ def map_planet(
     composition = dict(atmosphere.get("composition", {}))
     # The composition is a set of mole fractions, so it must close to one before
     # being multiplied by the total: anything else rescales the atmosphere
-    # silently.  nacrea's sums to 1.000112, which put the partial pressures
+    # silently.  The demo world's sums to 1.000112, which put the partial pressures
     # 0.011% above the total in every canonical run — harmless there, but a world
     # whose fractions summed to 1.05 would get a 5% heavier atmosphere with no
     # sign of it (2026-11-03).  A trace species may legitimately be left out, so

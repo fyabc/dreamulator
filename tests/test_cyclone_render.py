@@ -464,7 +464,7 @@ def test_coherent_shield_limited_by_ambient_shear() -> None:
     )
     flat = ct.coherent_shield_km(wind_lat=lat, wind_m_s=np.zeros_like(lat), **args)
     assert flat == ct.SHIELD_HI_KM
-    # 1.2 m/s per degree ≈ the nacrea subtropical westerly ramp: ~20 m/s
+    # 1.2 m/s per degree ≈ the demo subtropical westerly ramp: ~20 m/s
     # difference across a 1000 km shield.
     ramp = ct.coherent_shield_km(wind_lat=lat, wind_m_s=1.2 * lat, **args)
     assert ct.SHIELD_LO_KM <= ramp < ct.SHIELD_HI_KM
@@ -572,7 +572,7 @@ def test_extratropical_deficit_fades_at_life_edges() -> None:
     mid = ct.cyclones_at_frame(pack, 10.0)[0]
     edge = ct.cyclones_at_frame(pack, 0.25)[0]
     assert mid.deficit_hpa == 35.0
-    # Frame 0.25 of a 6-h frame cadence: 1.5 h into life → deficit ≈ 25%.
+    # Frame 0.25 of a 6-h frame interval: 1.5 h into life → deficit ≈ 25%.
     assert 0.2 * 35.0 < edge.deficit_hpa < 0.3 * 35.0
 
 

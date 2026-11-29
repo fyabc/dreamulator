@@ -292,8 +292,8 @@ def test_collision_cap_force_balance() -> None:
     from dreamulator.map.orogen_profile import collision_cap_m
 
     assert collision_cap_m(9.80665) == pytest.approx(5000.0, rel=1e-9)
-    nacrea = collision_cap_m(10.28)
-    assert 4700.0 < nacrea < 5000.0
+    demo = collision_cap_m(10.28)
+    assert 4700.0 < demo < 5000.0
     # Iran-like warm lithosphere: about one third of the force gives about a 2 km plateau
     assert collision_cap_m(9.80665, strength_factor=2.3 / 7.1) == pytest.approx(2000.0, rel=0.08)
 

@@ -95,7 +95,7 @@ def test_public_provenance_hides_local_gcm_paths() -> None:
     prov = {
         "source_nc": "/data/repo/private/gcm/runs/t42r/cold_712/MOST.00000.nc",
         "run_manifest": {
-            "input_paths": {"landmap": "private/gcm/surf/r22/nacrea_N064_surf_0172.sra"},
+            "input_paths": {"landmap": "private/gcm/surf/r22/demo_N064_surf_0172.sra"},
             "command": "run.py --landmap private/gcm/surf/a.sra --workdir 'private/gcm/runs/x'",
             "years": 30,
         },
@@ -105,7 +105,7 @@ def test_public_provenance_hides_local_gcm_paths() -> None:
     assert out["source_nc"] == "<gcm-workdir>/runs/t42r/cold_712/MOST.00000.nc"
     assert (
         out["run_manifest"]["input_paths"]["landmap"]
-        == "<gcm-workdir>/surf/r22/nacrea_N064_surf_0172.sra"
+        == "<gcm-workdir>/surf/r22/demo_N064_surf_0172.sra"
     )
     assert "private/" not in out["run_manifest"]["command"]
     assert out["run_manifest"]["years"] == 30 and out["list"] == ["<gcm-workdir>/runs/y", "kept"]

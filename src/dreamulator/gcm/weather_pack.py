@@ -161,7 +161,7 @@ class PackCalendar:
 
     ``hours_per_step`` is the real-time step (PlaSim's ``MPSTEP`` in minutes / 60);
     the model day is the sidereal rotation, so a slow rotator has many steps per
-    model day (nacrea: 101 steps of 45 min in 3.13 Earth days).
+    model day (the demo moon: 101 steps of 45 min in 3.13 Earth days).
     """
 
     hours_per_step: float

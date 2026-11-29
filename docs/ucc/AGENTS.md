@@ -2,8 +2,8 @@
 
 跨世界统一气候分类的单一主题目录。UCC 用「连续描述量 → 版本化分类 profile」两层
 结构替代「给每个地点贴一个 Köppen 式字母码」，目标是让用户在任意世界的地图上读到
-一致、可解释的气候描述。2026-09-24 文档收拢：原本分散在 `knowledge/climatology/`、
-`design/proposals/`、两个世界的 `design-notes/` 的 UCC 文档
+一致、可解释的气候描述。2026-09-24 文档收拢：原本分散在 `knowledge/climatology/` 与
+`design/proposals/` 的 UCC 文档
 统一迁入本目录。
 
 ## 文档列表
@@ -28,7 +28,8 @@
 每个世界两个文件（2026-10-04 重构）：**`<world>.md` = 手写解读**（世界图景、
 数据认知地位、UCC 视角的发现、读表指南——可随时手改）；**`<world>-data.md`
 = 生成数据表**（provenance 头 + 全局分布/站点/极值/覆盖检查，脚本再生、
-勿手改）。生成脚本只写 `-data.md`，绝不触碰手写文件。
+勿手改）。生成脚本只写 `-data.md`，绝不触碰手写文件。演示世界是唯一的例外：
+它没有叙事设定，所以两个文件都由脚本在构建之后生成，不手写。
 
 | 世界 | 手写解读 | 数据表（生成） | 数据源 | 生成脚本 |
 |---|---|---|---|---|
@@ -37,10 +38,12 @@
 | Moon | `moon.md` | `moon-data.md` | LDEM + Diviner GCP（观测态例外） | `--planet moon` |
 | Venus | `venus.md` | `venus-data.md` | Magellan + VCD v2.3（L4） | `--planet venus` |
 | Titan | `titan.md` | `titan-data.md` | TAM 水文 run（L4，CC-BY） | `--planet titan` |
-| Nacrea（架空世界） | `nacrea.md` | `nacrea-data.md` | `gcm-t42-712` 分支（气候正典；管线传入 `--map-dir`，脚本默认 root） | `scripts/climate/ucc_examples_nacrea.py` |
+| 演示世界（架空世界，无叙事） | `demo.md`（手写解读） | `demo-data.md`（脚本生成） | 根世界构建；有冻结气候分支时用 `--map-dir` 指定 | `scripts/climate/ucc_examples_demo.py` |
 
-前五个是 `earth` root 的额外 planet_ids（现实世界数据锚，永不 build）；`nacrea.md`
-是架空世界侧的迁移语义夹具（原 nacrea `design-notes/0010`；该编号现已由墟带系统笔记复用）。
+前五个是 `earth` root 的额外 planet_ids（现实世界数据锚，永不 build）；演示世界的
+两个例证文件是架空世界侧的迁移语义夹具：`demo.md` 手写夹具目的与维护说明，
+`demo-data.md` 在 `uv run dreamulator build demo` 之后由
+`scripts/climate/ucc_examples_demo.py` 生成、勿手改。
 
 ### `research/` — 评审与研究记录
 
@@ -58,7 +61,7 @@
   **§4.5（2026-11-04 补）**：PBS 已有第二个实现（web-exoplasim 的 95 陆地 + 9 海洋分区，
   对齐 koppenpasta 2.2.0），于是从灰色文献变成可测对象。它的累计口径把 PBS 切成两半——
   水分轴 Ar 是比值因而年长稳健（与 UCC 同路），热量轴 GDD/GInt 是绝对累计因而不稳健；
-  在 nacrea 上事先预测并验证了真热带外扩到约 40°，而「苔原误蔓延」不成立（热带贴着
+  在演示世界上事先预测并验证了真热带外扩到约 40°，而「苔原误蔓延」不成立（热带贴着
   20 度日上限，所以 GDD 不足压缩的是温带带宽）。Köppen 与 PBS 在同一世界朝**相反方向**
   失效，修法互相矛盾，所以不存在统一的按年长缩放补丁——这条直接支撑
   `design-anchors.md` §3.4.1 的生长季双量设计。**§3 第 15 条（2026-11-06 补）**：
@@ -72,7 +75,7 @@
 |---|---|
 | 描述量 + 分类 profile | `src/dreamulator/map/ucc.py`（`compute_descriptors()` / `classify_v0()` / `classify_v1()`） |
 | 导出格式 | `src/dreamulator/map/export.py` → `maps/<planet_id>/climate_yearly.msgpack` |
-| 一条命令重生成全部 | `scripts/climate/ucc_pipeline.py`（全部 yearly + 例证 + 新鲜度审计；`--plan` 只列动作，`--only fixtures,nacrea` 等可分域） |
+| 一条命令重生成全部 | `scripts/climate/ucc_pipeline.py`（全部 yearly + 例证 + 新鲜度审计；`--plan` 只列动作，`--only fixtures,demo` 等可分域） |
 | 时间约定 | `src/dreamulator/result_contract.py`（`REFERENCE_MONTH_DAYS` / `result_metadata()`） |
 | 前端呈现 | `frontend/src/components/map/MapCellInspector.tsx`（气候描述区，「实验功能」开关门控） |
 | 管线技术参考 | `docs/design/pipelines/climate-pipeline.md`（climate_yearly.msgpack 一节） |
@@ -80,7 +83,7 @@
 ## 状态与路线
 
 UCC-01（描述量 + L0/L1 测试 + climate_yearly 浏览 + L2 比较 + profile v0/v1 冻结 +
-知识文档 + 前端染色简码 + earth 观测派生 + 太阳系四天体 + nacrea 迁移夹具）**全线完成**。
+知识文档 + 前端染色简码 + earth 观测派生 + 太阳系四天体 + 演示世界迁移夹具）**全线完成**。
 **v2-α 已冻结（2026-10-04，`classify_v2` 为当前导出 profile）**：季节性后缀字母
 （形态 m/d + 相位 h/o，L2 消融证据 65.7% 压缩 + Köppen 恢复 98.7%/61%）、热侧
 域门 35 °C（Venus 翻 `An`）、显示字母表重构（A/C/D/E 同向 Köppen、B 永久留白、

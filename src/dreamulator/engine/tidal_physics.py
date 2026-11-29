@@ -7,7 +7,7 @@ independently unit-testable.
 
 Total tidal heat does not set plate speed: on a strongly tidally heated world
 most of the heat leaves by heat-pipe volcanism and plates carry only the
-conductive part (nacrea design-note 0017).  Plate speed is therefore a world
+conductive part (the hybrid heat-pipe and plate regime).  Plate speed is therefore a world
 input whose plate-borne heat flux is checked against the world's heat budget.
 See ``docs/knowledge/geology/tidal_plate_speed.md``.
 """
@@ -108,8 +108,8 @@ def tidal_potential_scale_m(
     """Tidal potential length scale ``Z = (M_p / M_m) · R⁴ / a³`` (metres).
 
     The tidal potential divided by surface gravity is the length scale of every
-    tidal deformation (bulge height, ocean equilibrium tide).  See nacrea's
-    ``tidal_effects.md`` (Z = 2267 m for Nacrea).
+    tidal deformation (bulge height, ocean equilibrium tide): Z = 2267 m for
+    the demo moon.
     """
     return (mass_primary_kg / mass_satellite_kg) * radius_m**4 / semi_major_axis_m**3
 
@@ -123,8 +123,8 @@ def ocean_equilibrium_tide_range_m(
 ) -> float:
     """Ocean equilibrium-tide peak-to-trough height (metres).
 
-    The ocean's radial response factor is ``(1 + k₂ − h₂)`` (fluid equilibrium;
-    tidal_effects.md).  The eccentricity tide breathes radially ∝ r⁻³ with
+    The ocean's radial response factor is ``(1 + k₂ − h₂)`` (fluid equilibrium).
+    The eccentricity tide breathes radially ∝ r⁻³ with
     r = a(1±e), so the fractional change is ``3e`` and the peak-to-trough ``6e``:
 
         range = (1 + k₂ − h₂) · Z · 6e
@@ -136,7 +136,7 @@ def ocean_natural_period_h(radius_m: float, gravity_m_s2: float, ocean_depth_m: 
     """Ocean shallow-water natural period ``T = 2πR / √(gH)`` in hours.
 
     ``H`` is the mean ocean depth; the result is the fundamental seiche/resonance
-    period of a global ocean (tidal_effects.md gives Nacrea 58.7 h).
+    period of a global ocean (58.7 h for the demo moon).
     """
     return 2.0 * math.pi * radius_m / math.sqrt(gravity_m_s2 * ocean_depth_m) / 3600.0
 
@@ -166,7 +166,7 @@ def resonant_tidal_range_m(
     """Resonant tidal range (peak-to-trough, metres) — the equilibrium-tide
     theoretical upper bound amplified by the ocean's shallow-water resonance.
 
-    This is the ~44 m value for Nacrea (tidal_effects.md): a perfect-fluid
+    This is the ~44 m value for the demo moon: a perfect-fluid
     sphere with global resonance.  Actual coastal ranges are topography-limited
     (open ocean 4–12 m, ordinary coasts 10–25 m, funnel estuaries 40–80 m), so
     the fact renders the theoretical bound, not a per-coast value.

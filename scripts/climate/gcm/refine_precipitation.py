@@ -2,8 +2,8 @@
 """Prepare a complete terrain-refined precipitation archive from a pinned GCM source.
 
 Example:
-    python scripts/climate/gcm/refine_precipitation.py --world data/worlds/nacrea \
-        --planet satellite_nacrea --baseline native-precipitation.npz \
+    python scripts/climate/gcm/refine_precipitation.py --world data/worlds/demo \
+        --planet satellite_demo --baseline native-precipitation.npz \
         --weather snapshots.nc --out refined-precipitation.npz
 
 This preparation leaves the world unchanged. The resulting archive is consumed

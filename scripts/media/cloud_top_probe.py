@@ -23,7 +23,7 @@ from dreamulator.gcm.weather_pack import load_pack
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
-PACK = Path("exports/weather/nacrea-gcm-t42-712")
+PACK = Path("exports/weather/demo-gcm")
 OUT = Path("exports/globe")
 
 

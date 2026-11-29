@@ -8,7 +8,7 @@ and ``plasim_namelist`` (time step).  Needs the ``[gcm]`` environment (netCDF4).
 
 Example:
     python scripts/climate/gcm/build_weather_pack.py <gcm-workdir>/runs/t42r/hf_712 \
-        --out exports/weather/nacrea-gcm-t42-712
+        --out exports/weather/demo-gcm
 """
 
 from __future__ import annotations

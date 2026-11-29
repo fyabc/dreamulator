@@ -11,9 +11,9 @@ Implements the measurement side of the acceptance criteria in
   regression.  A truth swap reports what the same Köppen classifier gives with the
   observed temperature and the model's precipitation, and the other way round, which
   says which stage costs the most.
-* **nacrea** (root parametric build against the GCM branch as a *reference*, not a
-  truth): zonal temperature and precipitation, land Köppen group shares and seasonal
-  amplitude, with the GCM's unreliable regions excluded.
+* **demo** (root parametric build against an optional GCM branch as a *reference*,
+  not a truth): zonal temperature and precipitation, land Köppen group shares and
+  seasonal amplitude, with the GCM's unreliable regions excluded.
 
 Stage timings come from the world's ``build_profile.json`` when present.
 
@@ -58,7 +58,7 @@ CONTINENTS: dict[str, tuple[float, float, float, float]] = {
     "Australia": (-45.0, -10.0, 112.0, 154.0),
 }
 
-#: The GCM's own unreliable regions, excluded from the nacrea comparison
+#: The GCM's own unreliable regions, excluded from the demo comparison
 #: (climate-validation §8): its slab ocean has no currents, so the mid-to-high
 #: latitude sea is cold-biased, and its ~310 km grid cannot resolve islands.
 GCM_EXCLUDED_OCEAN_LAT = (45.0, 75.0)
@@ -745,12 +745,12 @@ def zonal_means(
     return out
 
 
-def nacrea_table(branch: str) -> dict[str, Any]:
-    """The nacrea scorecard: root parametric build against the GCM branch."""
-    model = load_world("nacrea", "satellite_nacrea", None)
-    reference = load_world("nacrea", "satellite_nacrea", branch)
+def demo_table(branch: str | None) -> dict[str, Any]:
+    """The demo scorecard: root parametric build against an optional GCM branch."""
+    model = load_world("demo", "satellite_demo", None)
+    reference = load_world("demo", "satellite_demo", branch)
     if model.lat.size != reference.lat.size:
-        raise ValueError("the root build and the GCM branch use different meshes")
+        raise ValueError("the root build and the reference build use different meshes")
 
     # Exclude what the GCM cannot be trusted on (climate-validation §8).
     low, high = GCM_EXCLUDED_OCEAN_LAT
@@ -780,7 +780,11 @@ def nacrea_table(branch: str) -> dict[str, Any]:
         }
     return {
         "world": model.name,
-        "reference": f"nacrea/{branch} (a reference model, not a truth)",
+        "reference": (
+            f"demo/{branch} (a reference model, not a truth)"
+            if branch
+            else "demo root (no GCM branch supplied)"
+        ),
         "excluded": {
             "cold_sea_cells": int(cold_sea.sum()),
             "small_island_cells": int(small_island.sum()),
@@ -799,7 +803,7 @@ def nacrea_table(branch: str) -> dict[str, Any]:
             "reference": zonal_means(amplitude_reference, model.lat, land),
         },
         "land_koppen_group_share": groups,
-        "timings_s": stage_timings(WORLDS / "nacrea"),
+        "timings_s": stage_timings(WORLDS / "demo"),
     }
 
 
@@ -926,8 +930,8 @@ def _show_earth(table: dict[str, Any]) -> None:
         print(f"    {key:<24}{value * 100:5.1f}%")
 
 
-def _show_nacrea(table: dict[str, Any]) -> None:
-    print(f"\n=== nacrea: {table['world']} against {table['reference']}")
+def _show_demo(table: dict[str, Any]) -> None:
+    print(f"\n=== demo: {table['world']} against {table['reference']}")
     excluded = table["excluded"]
     print(
         f"  excluded {excluded['cold_sea_cells']} mid-latitude sea cells and "
@@ -959,10 +963,14 @@ def _show_nacrea(table: dict[str, Any]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--world", choices=["earth", "nacrea", "both"], default="both", help="which table to print"
+        "--world", choices=["earth", "demo", "both"], default="both", help="which table to print"
     )
     parser.add_argument("--earth-branch", default="climate-dev", help="Earth model branch")
-    parser.add_argument("--nacrea-branch", default="gcm-t42-712", help="nacrea reference branch")
+    parser.add_argument(
+        "--demo-branch",
+        default=None,
+        help="optional GCM branch to use as the demo reference; omit to use the root build",
+    )
     parser.add_argument("--json", type=Path, help="also write the tables to this JSON file")
     args = parser.parse_args()
 
@@ -970,9 +978,9 @@ def main() -> None:
     if args.world in ("earth", "both"):
         out["earth"] = earth_table(args.earth_branch)
         _show_earth(out["earth"])
-    if args.world in ("nacrea", "both"):
-        out["nacrea"] = nacrea_table(args.nacrea_branch)
-        _show_nacrea(out["nacrea"])
+    if args.world in ("demo", "both"):
+        out["demo"] = demo_table(args.demo_branch)
+        _show_demo(out["demo"])
     if args.json:
         args.json.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"\nwrote {args.json}")

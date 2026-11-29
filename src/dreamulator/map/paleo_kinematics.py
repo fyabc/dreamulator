@@ -284,7 +284,7 @@ def boundary_opening_rates(
 # results depend on the motion's geometry, not its overall speed (scaling every
 # pole by k only rescales time).  Category: numerical stabilization (noise floor
 # below which a boundary is treated as not moving); the defaults equal the
-# former 0.2 and 0.5 cm/yr floors at nacrea's present scale of 14 cm/yr.
+# former 0.2 and 0.5 cm/yr floors at the demo world's present scale of 14 cm/yr.
 MIN_OPENING_FRAC = 0.015
 MIN_MOTION_FRAC = 0.035
 

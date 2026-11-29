@@ -47,7 +47,7 @@ Epistemic status
 The geometry, density profiles and coefficients are derived or taken from the
 cited literature.  The vertical aerosol and ozone profiles are Earth-analogue
 inputs (``mie_scale`` / ``ozone_scale`` expose them); they are not derived from
-Nacrea's photochemistry.  Multiple scattering uses Hillaire's local isotropic
+the demo moon's photochemistry.  Multiple scattering uses Hillaire's local isotropic
 LUT, which roughly doubles the day-side in-scatter but cannot transport light
 from the day side into the deep night-side atmosphere; polarisation and
 spectral correlation between extinction and scattering are neglected.  The
@@ -721,7 +721,7 @@ def _march_segment(
 
     if eclipse is not None:
         # Local approximation: the shadow is sampled at the column's surface
-        # sub-point.  Aegis' umbra (9.8 planet radii) is far wider than the
+        # sub-point.  The gas giant's umbra (9.8 planet radii) is far wider than the
         # atmosphere's 91 km depth, so a column is essentially uniformly lit
         # or shadowed; the approximation breaks down only for small shadows.
         radiance = radiance * np.asarray(eclipse, dtype=np.float32)[..., None]
@@ -1000,7 +1000,7 @@ def render_globe_atmosphere(
     # ---- Eclipse shadow: direct sunlight on the surface and cloud shells ----
     # The atmosphere's in-scatter is attenuated by the same factor in
     # _march_segment, sampled at the surface sub-point.  That local
-    # approximation is good for Aegis' umbra (9.8 planet radii wide, far
+    # approximation is good for the gas giant's umbra (9.8 planet radii wide, far
     # deeper than the atmosphere) but not a full 3-D shadowed transport.
     # The astronomy interface supplies the sub-shadow point and angular
     # radii via EclipseShadow.

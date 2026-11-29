@@ -24,7 +24,7 @@ the browser. Its private creation artifacts are not published by this exporter.
 Usage:
     python scripts/release/export_static.py
     python scripts/release/export_static.py --output frontend/public/data
-    python scripts/release/export_static.py --worlds earth nacrea
+    python scripts/release/export_static.py --worlds earth demo
 """
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
 # Terrain pipeline configuration for the earthlike template.
 #
 # Copied into the world at `init`; editing it afterwards only affects that
-# world.  The values below are the quality-tuned set (ported from the nacrea
-# world); the full knob set and the engine defaults are documented in
+# world.  The values below are the quality-tuned set used by the bundled demo
+# world; the full knob set and the engine defaults are documented in
 # docs/usage/cli.md (Configuration).
 
 terrain:

@@ -1,6 +1,6 @@
 # 地形微调诊断指南
 
-> 基于 nacrea 实际迭代经验（2026-08）总结。面向设计了 geography.yaml 后需要
+> 基于演示世界实际迭代经验（2026-08）总结。面向设计了 geography.yaml 后需要
 > 对照生成结果反复微调的场景。
 
 ---
@@ -49,7 +49,7 @@ elevation = base(850m+板块偏移+大陆起伏)
 波长(km) ≈ 行星半径(km) / noise_scale
 ```
 
-| scale | nacrea 波长 | 地形含义 |
+| scale | 演示世界波长 | 地形含义 |
 |-------|------------|---------|
 | 0.5 | ~13,600 km | 全球级——全行星仅 2-3 波，同板块内几乎常数 |
 | 2.0 | ~3,400 km | 大陆级——单个大陆 2-3 个起伏区 |
@@ -138,7 +138,7 @@ elevation = base(850m+板块偏移+大陆起伏)
 ### 正确流程
 
 1. 编辑 `data/worlds/<world>/layers/geological/input/geography.yaml`
-2. `uv run dreamulator build nacrea`（geography.yaml 的改动由子阶段缓存按内容指纹
+2. `uv run dreamulator build demo`（geography.yaml 的改动由子阶段缓存按内容指纹
    自动失效对应阶段，无需 `--force`——`--force` 只用于强制全量重建）
 3. 刷新前端验证
 
@@ -146,7 +146,7 @@ elevation = base(850m+板块偏移+大陆起伏)
 
 - ❌ 以为改 geography.yaml 需要手动 `--force` → 不需要：`terrain_cache` 的阶段指纹
   含 `geography_hash`，改动会自动触发受影响阶段重算
-- ❌ strength 设太弱（|s| < 0.3）→ 被世界岛或其他大 feature 盖过
+- ❌ strength 设太弱（|s| < 0.3）→ 被主大陆或其他大 feature 盖过
 - ❌ pin_strength 设太小（< 0.2）→ 肉眼看不出来 → 以为 bug
 - ❌ 调了 `noise_amplitude` 忘记这是**全局参数** → 影响所有大陆
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Climate build diff tool — compare two nacrea climate outputs.
+"""Climate build diff tool — compare two demo climate outputs.
 
 Usage:
     uv run python scripts/climate/climate_diff.py \\
-        data/worlds/nacrea/maps/satellite_nacrea \\
-        data/worlds/nacrea/maps/satellite_nacrea
+        data/worlds/demo/maps/satellite_demo \\
+        data/worlds/demo/maps/satellite_demo
 
 Compares the two most recent mesh files and reports:
 - Global summaries (T, P, Köppen counts)
@@ -41,9 +41,9 @@ def load(path: str) -> tuple[list[dict], dict]:
 
 
 def main():
-    p = argparse.ArgumentParser(description="Diff two nacrea climate builds")
-    p.add_argument("old", help="Path to old build (e.g. data/worlds/nacrea/maps/satellite_nacrea)")
-    p.add_argument("new", help="Path to new build (e.g. data/worlds/nacrea/maps/satellite_nacrea)")
+    p = argparse.ArgumentParser(description="Diff two demo climate builds")
+    p.add_argument("old", help="Path to old build (e.g. data/worlds/demo/maps/satellite_demo)")
+    p.add_argument("new", help="Path to new build (e.g. data/worlds/demo/maps/satellite_demo)")
     p.add_argument("--top", type=int, default=10, help="Top-N cells to show (default 10)")
     p.add_argument("--band-width", type=float, default=10.0, help="Latitude band width (deg)")
     args = p.parse_args()

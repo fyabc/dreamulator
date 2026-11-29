@@ -1120,7 +1120,7 @@ def write_engine_climate_yearly(
     (12 equal reference months), the Hamon demand model, ``data_source:
     "model"``, and the world-level climate-state + lapse-rate declarations.
     ``climate_source`` optionally records where the monthly series came from
-    (e.g. ``"gcm pack import (gcm-t42-712)"`` for a branch whose mesh climate
+    (e.g. ``"gcm pack import (<branch>)"`` for a branch whose mesh climate
     is GCM-derived) — the engine declaration alone does not distinguish an
     engine-built root from a GCM-imported branch.  Called from
     :func:`export_climate_layers` during a build; the

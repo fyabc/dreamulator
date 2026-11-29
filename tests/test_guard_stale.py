@@ -68,7 +68,7 @@ def test_fingerprint_changes_with_yaml_content(tmp_path: Path) -> None:
     before = layer_input_fingerprint(world, None, "astronomy")
     _write_yaml(
         world / "layers" / "astronomy" / "input" / "stellar.yaml",
-        {"stars": [{"id": "star_ignis"}]},
+        {"stars": [{"id": "star_demo"}]},
     )
     after = layer_input_fingerprint(world, None, "astronomy")
     assert before != after

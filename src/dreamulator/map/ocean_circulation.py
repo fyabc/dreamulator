@@ -621,7 +621,7 @@ def apply_dirichlet_coastal(
     # Zero the coastal rows and put 1 on their diagonal, vectorised on CSR:
     # mask every stored entry of those rows at once, drop them, then add the
     # unit diagonal as a one-entry-per-row sparse term.  The former LIL
-    # round-trip edited one row at a time and cost 34 s of the nacrea ocean
+    # round-trip edited one row at a time and cost 34 s of the demo world's ocean
     # stage (2026-11-01 py-spy); the assembled matrix is the same.
     A = A.tocsr(copy=True)
     row_mask = np.zeros(A.shape[0], dtype=bool)
@@ -751,7 +751,7 @@ def solve_ocean_gyre(
 
     # u = k̂ × ∇ψ is already in m/s: the RHS was divided by ρ_w·H_ml, so ψ has
     # units m²/s and its gradient ∇ψ has units m/s directly — no further
-    # scaling by H_ml (that shrank speeds ~50×, leaving nacrea currents at
+    # scaling by H_ml (that shrank speeds ~50×, leaving demo-world currents at
     # ~0.9 cm/s instead of the physically expected ~50 cm/s surface flow).
     return psi, velocity
 

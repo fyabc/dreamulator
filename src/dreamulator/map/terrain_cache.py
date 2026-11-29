@@ -313,7 +313,7 @@ def build_stage_fingerprint(
     return _sha256_hex("|".join(parts).encode())
 
 
-# Per-stage cache payload schema versions (v2, 2026-09-17 nacrea landform-layer
+# Per-stage cache payload schema versions (v2, 2026-09-17 demo-world landform-layer
 # loss): stage pickles capture only part of a stage's in-place cell side
 # effects.  When a payload format gains fields — or a stage gains a new
 # in-place cell field — bump its version here so old pickles invalidate

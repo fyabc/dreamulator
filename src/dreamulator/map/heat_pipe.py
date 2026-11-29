@@ -1,7 +1,8 @@
 """Heat-pipe volcanic provinces of a tidally heated body (technical debt 44, phase C).
 
 Design: ``docs/design/proposals/island-catalog.md`` §1.4 and §3.2; the heat budget of the
-hybrid heat-pipe and plate regime is nacrea design-note 0017.  This module holds the pure
+hybrid heat-pipe and plate regime splits the global heat flow into a plate-borne conductive
+share and a heat-pipe volcanic share.  This module holds the pure
 parts: the tidal heating pattern, the province partition, the heat-pipe magma rate and the
 timeline of tidal heat flow.  ``island_catalog`` builds the volcanoes from them.
 
@@ -15,12 +16,12 @@ of |x·y|² (Beuthe 2013 eq. 36) it is, normalised to a global mean of 1,
     Ĥ = 2.5·(x² + y²) − 10·x²·y²,
 
 with maxima of 2.5 at the sub- and anti-primary points and at both poles, and zeros on the
-equator 90° from the primary.  The degree-3 tide (≈ R/a, about 1% for nacrea) is neglected.
+equator 90° from the primary.  The degree-3 tide (≈ R/a, about 1% for the demo moon) is neglected.
 
 Heat-pipe magma.  Plates carry the conductive share q_plate of the heat (half-space cooling of
 the authored plate speed, ``tidal_physics.plate_heat_flux_w_m2``); the local tidal heat beyond
 it leaves as magma, m = max(q(t)·a·Ĥ − q_plate, 0) / (ρ·L) with ρ = 3000 kg/m³ and L = 2 MJ/kg
-of latent plus sensible heat (0017 §4): 1 W/m² is about 5.26 km of rock per Myr.  ``a`` is the
+of latent plus sensible heat: 1 W/m² is about 5.26 km of rock per Myr.  ``a`` is the
 activity of the province in that tidal phase.
 
 Timeline.  The world gives the recent global heat flow (``recent``, a canonical trajectory) and

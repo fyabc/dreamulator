@@ -45,7 +45,7 @@ $$T = T_\oplus \cdot \frac{R}{R_\oplus} \cdot \frac{v_\oplus}{v}$$
 
 ## 在本项目（dreamulator）中的应用
 
-nacrea 的半径为 1.07 R⊕，取 T⊕ = 3–7 亿年：
+演示世界的半径为 1.07 R⊕，取 T⊕ = 3–7 亿年：
 
 | 板块速度的来源 | v | 周期 T |
 |---|---|---|
@@ -59,7 +59,7 @@ nacrea 的半径为 1.07 R⊕，取 T⊕ = 3–7 亿年：
 现状陆连裂谷的张裂时间多在 40 Myr 以内；张开极慢的裂谷用「伸展量 ÷ 现状速率」会严重高估，因为裂谷早期
 是全速率低于 10 mm/yr 的慢速阶段、破裂前约 10 Myr 才加速，Brune 等 2016），取 T ≈ 120 Myr，超大陆约在
 90 Myr 前拼成，拼合碰撞落在约 90–120 Myr。这就是
-`data/worlds/nacrea/layers/geological/input/plate_history.yaml` 中拼合缝合带的年龄窗口。
+`data/worlds/demo/layers/geological/input/plate_history.yaml` 中拼合缝合带的年龄窗口。
 
 ## 参考资料
 

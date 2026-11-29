@@ -1,22 +1,22 @@
-"""Eclipse video: Aegis occults the star over one full passage, start to end.
+"""Eclipse video: the giant planet occults the star over one full passage.
 
 Three motions share one timeline, all driven by the weather pack's own clock
 (``hours_since_start``): the sun's position comes from the pack's per-frame
 sub-solar point (the solar-day march), the eclipse phase is the sun's angular
-distance to the sub-Aegis zenith — nacrea is tidally locked, so Aegis hangs
-at longitude 0° on the equator and the impact parameter is
+distance to the sub-giant-planet zenith — demo is tidally locked, so the giant
+planet hangs at longitude 0° on the equator and the impact parameter is
 ``b = D_MOON · sin(psi)`` with psi that distance — and the clouds advect on
 the pack's per-frame winds.  The terrain and camera stay fixed (tidally
 locked: no rotation to draw).  Mid-eclipse lands at the video's centre; with
-Aegis's shadow wider than the planet, the whole day side drops into totality
-around mid-eclipse.
+the giant planet's shadow wider than the planet, the whole day side drops into
+totality around mid-eclipse.
 
 Usage:
     uv run --with imageio-ffmpeg python scripts/media/eclipse_flow_video.py \
-        exports/globe/nacrea-gcm-t42-712-f273-clear \
-        -o exports/video/eclipse/nacrea_eclipse_flow.mp4 \
-        --weather-pack exports/weather/nacrea-gcm-t42-712 \
-        --poster exports/video/eclipse/nacrea_eclipse_flow-poster
+        exports/globe/demo-gcm-f273-clear \
+        -o exports/video/eclipse/demo_eclipse_flow.mp4 \
+        --weather-pack exports/weather/demo-gcm \
+        --poster exports/video/eclipse/demo_eclipse_flow-poster
 """
 
 from __future__ import annotations
@@ -43,15 +43,15 @@ from dreamulator.media.weather_conditioning import (
     frame_from_pack,
 )
 
-# nacrea/Aegis canon (system catalog + design-notes 0005).
-R_AEGIS = 71355.0
+# Giant-planet geometry for the demo system (catalog constants).
+R_GIANT = 71355.0
 R_STAR = 426116.0
 D_STAR = 54573303.0
 D_MOON = 723300.0
-#: Sub-Aegis zenith: longitude 0 on the equator (tidally locked; canon).
-AEGIS_LON, AEGIS_LAT = 0.0, 0.0
-#: The eclipse band runs toward the sub-Aegis point from the sub-solar point.
-ALPHA_A = math.asin(R_AEGIS / D_MOON)
+#: Sub-giant-planet zenith: longitude 0 on the equator (tidally locked).
+GIANT_LON, GIANT_LAT = 0.0, 0.0
+#: The eclipse band runs toward the sub-giant-planet point from the sub-solar point.
+ALPHA_A = math.asin(R_GIANT / D_MOON)
 ALPHA_S = math.asin(R_STAR / D_STAR)
 
 
@@ -79,9 +79,9 @@ def _ffmpeg_exe() -> str:
 
 
 def _zenith_distance(sun_lon: float, sun_lat: float) -> float:
-    """Angular distance (deg) between the sub-solar point and the Aegis zenith."""
+    """Angular distance (deg) between the sub-solar point and the giant-planet zenith."""
     s = _great_circle(sun_lon, sun_lat)
-    a = _great_circle(AEGIS_LON, AEGIS_LAT)
+    a = _great_circle(GIANT_LON, GIANT_LAT)
     return math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(s, a))))))
 
 
@@ -151,7 +151,7 @@ def main() -> None:
     sun_lats = [float(v) for v in tmeta["subsolar_lat_deg"]]
 
     # Find mid-eclipse: the pack frame where the sun passes closest to the
-    # Aegis zenith (the star must clear the disk: psi < ~5.2° for totality).
+    # giant-planet zenith (the star must clear the disk: psi < ~5.2° for totality).
     if args.frame is not None:
         mid_frame = float(args.frame)
     else:
@@ -286,9 +286,9 @@ def main() -> None:
                 center_lat_deg=center_lat,
                 sun_lon_deg=sun_lon,
                 sun_lat_deg=sun_lat,
-                shadow_lon_deg=AEGIS_LON,
-                shadow_lat_deg=AEGIS_LAT,
-                occluder_radius_km=R_AEGIS,
+                shadow_lon_deg=GIANT_LON,
+                shadow_lat_deg=GIANT_LAT,
+                occluder_radius_km=R_GIANT,
                 occluder_distance_km=D_MOON,
                 star_radius_km=R_STAR,
                 star_distance_km=D_STAR,
