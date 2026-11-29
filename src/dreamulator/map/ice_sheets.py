@@ -22,7 +22,7 @@ Thermal gate (symmetric, dimensionless):
     Annual-mean TOA insolation below a fraction of the world's own
     equatorial value (``ice_sheet_insolation_fraction``) makes a land cell
     ice-eligible — the crossing latitude follows obliquity and stellar flux
-    (0.50 → ~67° on Earth, ~62° on nacrea whose ε = 14.9° darkens poles).
+    (0.50 → ~67° on Earth, ~62° on the demo world whose ε = 14.9° darkens poles).
     This is the classical insolation control on ice-sheet survival
     (Milankovitch).  Annual mean is obtained by averaging the daily-mean
     insolation (Hartmann 2016 eq. 3.7, ``climate_seasonality``) over a

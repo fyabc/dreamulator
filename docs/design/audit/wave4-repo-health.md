@@ -21,9 +21,9 @@
 | §11.3 模块名全错：cvt_generator.py（实 cvt_mesh.py）、euler_kinematics.py、boundary_classifier.py（实 boundary_detector.py）、terrain_synth.py（实 terrain_synthesizer.py）、climate_engine.py/hydrology_engine.py（实 map/climate_simulator.py、map/hydrology.py）；`scripts/migrate_voronoi_to_cvt.py` 不存在 | 对照 `src/dreamulator/map/` |
 | §11 MapProjection 声称有 HAMMER/LAMBERT_AZ——实际枚举仅 EQUIRECTANGULAR；MapLayerType 声称有 FLOW_ACCUMULATION/WIND/KOPPEN——实际无 | `models.py:46-49,561-575` |
 | §13 限制 6「板块固定，时间演化在 §17 中规划」与本文 §14（时间演化）及 `tectonic_simulator.py`（50 步演化：`_subduction_uplift:163`、`_collision_orogeny:227`、`_rift_plates:1053`）矛盾；「§17」引用本身不存在（全文仅 14 节）；§4:620-621、§5:663 也引用幽灵 §17 | `geological-pipeline.md:1814-1815` vs `tectonic_simulator.py` |
-| §13 限制 7「无热点：不生成火山岛链」与 §6.1 热点链步骤、`terrain_synthesizer.py:826`、nacrea `hotspot_count: 9` 矛盾 | `geological-pipeline.md:1816-1818` |
+| §13 限制 7「无热点：不生成火山岛链」与 §6.1 热点链步骤、`terrain_synthesizer.py:826`、demo `hotspot_count: 9` 矛盾 | `geological-pipeline.md:1816-1818` |
 | §13 未来工作 8「天体物理集成」已实现（`resolve_and_apply_physical_parameters`） | `geological-pipeline.md:1837-1838` |
-| §6.1「hotspot_count 默认 9」(:701) vs 代码默认 3（9 是 nacrea 覆写值，文档把世界特调当成默认值） | `pipeline_types.py:305` |
+| §6.1「hotspot_count 默认 9」(:701) vs 代码默认 3（9 是演示世界覆写值，文档把世界特调当成默认值） | `pipeline_types.py:305` |
 | §10.2 宣称支持 Lambert/Hammer (:1413-1436) vs 前端实际 Mollweide/Robinson（`helpContent.ts` PROJECTION_HELP）+ 后端枚举仅 EQUIRECTANGULAR | 双边证据 |
 | §10.1 伪代码 `scipy griddata(method="cubic")` vs 实际 cKDTree 最近邻 cell 映射 | `export.py:24-55` |
 | 头部「状态: 设计草案 · 2026-07-21」(:3) 与 pipelines/「已实现技术参考」定位矛盾 | :3 |
@@ -51,7 +51,7 @@
 核心机制（水汽收支、季风链、跨赤道西风带、_baroclinic_band σ 钳、E≈0.10、k_d、_EPS_U）逐项验证与代码一致。漂移：
 - `ebm_diffusion_land_wm2k` 写 0.2（:103,386）vs 代码 0.28（`pipeline_types.py:474`；D_land 标定未同步文档）；:386「≈0.6×」应为 0.8×。
 - **κ 叙事反转**：:154-155、:390-393 说 κ 是「代码内常量 3.75e5 m²/s，从 1e6 下调」——实际 κ 已是 config 字段 `moisture_diffusivity_m2s = 1e6`（`pipeline_types.py:526`），方向是标定到 1e6，文档把反向改动记成现状。
-- 「nacrea 走 legacy 路径」(:83-85,379) vs `nacrea/terrain_config.yaml:161` 已 `ebm_1d: true`。
+- 「演示世界走 legacy 路径」(:83-85,379) vs `demo/terrain_config.yaml:161` 已 `ebm_1d: true`。
 - 执行流程漏 Stage 3.5（aridity-gated subsidence warming，`climate_simulator.py:902`）。
 
 ### climate-validation.md — 轻微漂移【已修复 2026-09-15】
@@ -70,7 +70,7 @@
 
 ### 索引双向一致性
 
-- knowledge 9 个学科、worldbuilding（含 drafts/）、usage 文件清单、design/proposals 16 个：全部双向一致。
+- knowledge 9 个学科、worldbuilding、usage 文件清单、design/proposals 16 个：全部双向一致。
 - **F1** `docs/design/CLAUDE.md:22-28` 与 `docs/CLAUDE.md:48` 漏列 `pipelines/earth-real-data.md`。
 - **F2** `docs/CLAUDE.md:49` proposals 只列 10/16（漏 monthly-climate-display、geology-layer-improvement、climate-layer-improvement、climate-gcm-plan、climate-steady-coupling、unified-climate-taxonomy）；usage 节只列 4/8（有兜底指针，轻微）。
 

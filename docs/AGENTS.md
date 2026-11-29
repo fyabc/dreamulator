@@ -14,9 +14,10 @@ docs/
 ## ucc/ — 统一气候描述（UCC）
 
 跨世界统一气候分类的单一主题目录（2026-09-24 文档收拢）：`specification.md`（主文档/规格书）、
-`design-anchors.md`（设计原则 + 锚点体系 + 已否证方向）、`examples/`（地球观测 + 太阳系四天体 +
-nacrea 架空世界的 worked examples）、`research/`（专项评审、L2 分类实验、天体气候划分文献调研、
-时间基准二元性裁决）。详见 `ucc/AGENTS.md`。
+`design-anchors.md`（设计原则 + 锚点体系 + 已否证方向）、`examples/`（地球观测 + 太阳系四天体的
+worked examples；演示世界 `demo` 的例证由手写的 `demo.md` 与
+`scripts/climate/ucc_examples_demo.py` 在构建 `demo` 之后生成的 `demo-data.md` 组成）、
+`research/`（专项评审、L2 分类实验、天体气候划分文献调研、时间基准二元性裁决）。详见 `ucc/AGENTS.md`。
 
 ## knowledge/ — 学科知识库
 

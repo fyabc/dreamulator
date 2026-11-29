@@ -119,7 +119,7 @@ _P_CONVERGENCE_SENTINEL_ALPHA: float = 8.0
 
 
 #: Spreading passes for the sentinel excess.  Each pass moves water one cell
-#: outward, so this bounds how far a concentration spot can spill; the nacrea
+#: outward, so this bounds how far a concentration spot can spill; the demo world's
 #: spots are a few cells across.
 _SENTINEL_SPREAD_PASSES: int = 24
 
@@ -285,7 +285,7 @@ def simulate_climate(
     # the sea surface over the ocean.  Column-pressure terms (p_s = p0·e^(−z/H)
     # in the stationary-wave forcing) must not see the seafloor depth.
     atmos_surface_m = np.where(is_ocean, config.sea_level_offset_m, elevation_m)
-    # Inland lakes that are ocean-like in size (Caspian, Great Lakes, nacrea's
+    # Inland lakes that are ocean-like in size (Caspian, Great Lakes, the demo world's
     # endorheic seas) are ``water_class == "ocean"`` but *not* the open ocean:
     # they are continental water bodies that equilibrate with the overlying air,
     # not a deep maritime heat reservoir.  Stage 1 gives them the land (EBM)
@@ -326,7 +326,7 @@ def simulate_climate(
     # "derive" — the Held-Hou thermal-Rossby scaling φ_H ≈ R_t^(1/2) with Δ_H
     # from the model's own radiative-equilibrium contrast (same insolation
     # geometry as the EBM).  An explicit config value pins it (escape hatch
-    # for GCM-evidenced extents: nacrea's corrected-geometry GCM streamfunction
+    # for GCM-evidenced extents: the demo world's corrected-geometry GCM streamfunction
     # (ExoPlaSim T21, 2026-10-05) flips sign at ~47° with an eddy-driven
     # indirect cell poleward to 90° — two-cell regime the axisymmetric
     # formula misplaces, sitting on its regime cliff; see
@@ -384,7 +384,7 @@ def simulate_climate(
             # E1 (2026-09-16): eddy heat transport on top of the overturning.
             # Held-Hou is the axisymmetric (eddy-free) limit; the slow-rotation
             # eddy residual — weakened but nonzero, ~50% of Earth's eddy peak at
-            # nacrea's Ω = 0.318 (Kaspi & Showman 2015 Fig. 8b) — further
+            # the demo moon's Ω = 0.318 (Kaspi & Showman 2015 Fig. 8b) — further
             # flattens the profile toward the global mean.  Same (B, D, n(n+1))
             # machinery as the EBM branch, with the eddy-only D.  The ocean is
             # overwritten by the SST profile below; this acts on the land field.
@@ -485,7 +485,7 @@ def simulate_climate(
 
     # E2 (2026-09-16): archive the ice-albedo increment for the baroclinic
     # band.  The feedback is a *response* to the climate, not a radiative
-    # forcing — letting its sharpened gradient (the 58-72° ice edge on nacrea)
+    # forcing — letting its sharpened gradient (the 58-72° ice edge on the demo world)
     # steer the storm band is a positive coupling the single-pass annual chain
     # cannot equilibrate.  The precipitation budget feeds ``_baroclinic_band``
     # the ice-free field instead (land cells only — the ocean is overwritten by
@@ -521,7 +521,7 @@ def simulate_climate(
     # NOTE: the annual mean is a first-order proxy for "does the lake melt in
     # summer" (the exact criterion is summer T > 0).  They differ only for a
     # lake whose annual mean hugs 0 °C — but every lake large enough to be
-    # ocean-like (≥ 6e4 km²) sits far from freezing on the current Earth/nacrea
+    # ocean-like (≥ 6e4 km²) sits far from freezing on the current Earth and demo-world
     # meshes, so the proxy is safe.  Lower the lake-area threshold and it must
     # be re-derived from the summer temperature.
     _seasonal_lake = is_lake_ocean & (_land_t >= 0.0)
@@ -611,7 +611,7 @@ def simulate_climate(
         lapse,
     )
 
-    # Sub-planet hemisphere warming (e.g. nacrea: Aegis IR + reflected light)
+    # Sub-planet hemisphere warming (e.g. the demo moon: gas-giant IR + reflected light)
     if config.sub_planet_warming_c > 0:
         lon_rad = np.radians(np.array([c.lon for c in mesh.cells], dtype=np.float64))
         # Cosine falloff from sub-planet point, zero on anti-planet side
@@ -921,9 +921,9 @@ def simulate_climate(
     # R1 (2026-10): the background circulation (Hadley/Ferrel convergence
     # geometry) follows the seasonal ITCZ: wind_m(lat) = wind_annual(lat - δ),
     # δ = itcz(m) - mean(itcz).  Without the shift the monthly moisture budget
-    # sees a static convergence band and the rain belt cannot migrate (nacrea
+    # sees a static convergence band and the rain belt cannot migrate (demo-world
     # zero-migration diagnosis; ExoPlaSim oracle: ±5.5° realized migration for
-    # nacrea's 99.7 d year).  Geography-tied components (stationary waves,
+    # the demo world's 99.7 d year).  Geography-tied components (stationary waves,
     # monsoon ΔP) stay unshifted on top.
     _itcz_delta = np.asarray(itcz_lat_monthly, dtype=np.float64)
     _itcz_delta = _itcz_delta - float(_itcz_delta.mean())
@@ -1005,12 +1005,12 @@ def simulate_climate(
         # √P penetration scaling (2026-09-30, arm 2): the inland reach of the
         # ocean's *seasonal anomaly* is the horizontal skin depth λ=√(2K_h/ω)
         # ∝ √P — this monthly twin is periodic machinery, so the Earth-
-        # calibrated e-folding shrinks on short-year worlds (nacrea 1500→785
+        # calibrated e-folding shrinks on short-year worlds (the demo world: 1500→785
         # km).  The Stage-1 annual twin above is a steady-state level field
         # and keeps the unscaled length.  Composite note: the purely
         # advective share of Earth's 1500 km (u·τ of air masses) does not
         # scale with period; the √P form is the frequency-dependent part of
-        # the composite — approx-derivation class, measured on nacrea.
+        # the composite — approx-derivation class, measured on the demo world.
         _scale_km_monthly = config.maritime_advection_scale_km * seasonal_penetration_ratio(
             config.orbital_period_days
         )
@@ -1022,7 +1022,7 @@ def simulate_climate(
         # the lapse rate); a level pull here applies the same moderation a
         # second time, and the terminal aggregation then pushes the double-
         # count into the exported annual field (measured: mid-lat Dfb→Cfb /
-        # BSk→Dfa flips on Earth; nacrea polar coast +34 °C).  The anomaly
+        # BSk→Dfa flips on Earth; demo-world polar coast +34 °C).  The anomaly
         # form is mean-preserving by construction — both anomaly series
         # average to zero over the year — so it keeps the shape effects
         # (Moscow-type winter warming, the Arctic maritime-tundra summer
@@ -1482,7 +1482,7 @@ def simulate_climate(
         # heuristic radius — round 3's L_R waveguide was 2-4× too wide and
         # starved Guinea's cross-equatorial BL supply):
         #
-        #     φ_d = arcsin(k_d,ocean / (2Ω))     Earth 3.9°, nacrea 12.4°
+        #     φ_d = arcsin(k_d,ocean / (2Ω))     Earth 3.9°, demo world 12.4°
         #
         # world-generic through Ω; cosine taper φ_d → 2φ_d (a numerical
         # smoothness choice).  Ultra-slow rotators (k_d ≥ 2Ω) get φ_d = 90° —
@@ -1740,7 +1740,7 @@ def simulate_climate(
         # AI = P/PET compares accumulations over the same window (M2-A0④):
         # p_annual is a rate per 365.25-day reference year; Hamon with the
         # orbital month would accumulate PET over the local year instead
-        # (identical for Earth, ×3.65 too wet on nacrea's 100-day year).
+        # (identical for Earth, ×3.65 too wet on the demo world's 100-day year).
         _pet_annual = potential_evapotranspiration_hamon(t_monthly_C, _DAYS_PER_REFERENCE_MONTH)
         _dt_undo = subsidence_aridity_gate(
             _dt_subsidence, p_annual, t_mean_C, p_warm_mm, p_cold_mm, _pet_annual, elevation_m
@@ -2129,7 +2129,7 @@ def _ocean_surface_temperature(
     shift (the anchor's ``shift`` mechanism stays the sole level control).
     Slow rotators get stronger column diffusion (bigger cells smear anomalies
     faster — the same P^0.3 law as the annual EBM) and weak-obliquity worlds
-    get their own radiative shape (e.g. nacrea's 9° tilt flattens the
+    get their own radiative shape (e.g. the demo moon's 9° tilt flattens the
     mid-latitude ocean while depleting the polar annual insolation).
 
     Sea ice: the surface of an ice-covered ocean is NOT open water at the
@@ -2539,7 +2539,7 @@ def _froude_climb_share(
 # PET at the subsidence aridity gate must share that basis: feeding Hamon the
 # orbital month (orbital_period/12) made PET an *orbital-year accumulation*,
 # so AI = P/PET mixed a 365.25-day numerator with an orbital-year denominator —
-# on nacrea (100 d yr) AI read ×3.65 too wet (M2-A0④, 2026-09-18).
+# on the demo world (100 d yr) AI read ×3.65 too wet (M2-A0④, 2026-09-18).
 _DAYS_PER_REFERENCE_MONTH: float = 365.25 / 12.0
 
 # Land evapotranspiration as a fraction of the ocean evaporation *rate* at the
@@ -2744,7 +2744,7 @@ def _solve_moisture_budget(
         # permuted and SuperLU factorises it as it stands.  Every budget matrix
         # in a build shares this pattern, so the order is reused about a
         # hundred times; SuperLU's built-in minimum degree recomputed it on
-        # each call.  Nested dissection on nacrea's 200k mesh: 1.70 → 1.11 s
+        # each call.  Nested dissection on the demo world's 200k mesh: 1.70 → 1.11 s
         # per factorisation, results equal to round-off (2026-11-02).
         from dreamulator.map.sparse_ordering import nested_dissection_order
 
@@ -2762,7 +2762,7 @@ def _solve_moisture_budget(
     # operator, and the same field arrives repeatedly: each month is solved
     # two or three times by the pickup-gate Picard step, and the annual field
     # likewise.  Memoise by the field's content hash (bit-identical result by
-    # construction); the graph smoothing was 23 s of the nacrea climate stage
+    # construction); the graph smoothing was 23 s of the demo world's climate stage
     # (2026-11-01 py-spy).
     _wind_key = hashlib.blake2b(
         np.ascontiguousarray(wind, dtype=np.float64).tobytes(), digest_size=16
@@ -3063,7 +3063,7 @@ def _coastal_rainout_factor(
     with the *solar day* (diurnal land-sea circulation penetration ∝ √P_day,
     the same skin-depth family as the seasonal √P scalings): Earth's 1 d is
     the calibration anchor (L₀ = 250 km), a long-day world reaches farther
-    (nacrea: 82 h solar day → L ≈ 462 km ≈ 2.7 cells).  Tidally-locked worlds
+    (the demo moon: 82 h solar day → L ≈ 462 km ≈ 2.7 cells).  Tidally-locked worlds
     (no day-night cycle) keep the base L.  The eps magnitudes stay
     Earth-calibrated (not scaled by the larger diurnal amplitude —
     conservative, avoids double counting).
@@ -3493,7 +3493,7 @@ def _compute_precipitation_monthly_budget(
     )
     _rain_ann = (1.0 + _rain_ann) * _coastal_k - 1.0
     # ── CLIM-02 slice 4: sub-planet convective anchor as a k_rain modulation ──
-    # nacrea-only (sub_planet_warming_c > 0); conserving, replacing the former
+    # only where the world sets sub_planet_warming_c > 0; conserving, replacing the former
     # additive post-budget rain boost.
     _sub_k = _sub_planet_rainout_factor(lat_rad, lon_rad, config)
     _rain_ann = (1.0 + _rain_ann) * _sub_k - 1.0
@@ -3807,7 +3807,7 @@ def _compute_precipitation_monthly_budget(
     # ledger has no sink outside the budget).  Physically it says the condensate
     # a cell cannot process falls along the rest of the slope instead; that
     # sub-grid distribution is a declared approximation, but water is conserved
-    # exactly, which clipping was not — it removed 1.35% of nacrea's global
+    # exactly, which clipping was not — it removed 1.35% of the demo world's global
     # precipitation (2026-11-01).  Each pass hands every cell's excess to its
     # graph neighbours in proportion to their own remaining headroom, so water
     # only moves to cells that can hold it; a cell whose neighbours are all full

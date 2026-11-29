@@ -11,7 +11,7 @@ used by both engines.
 Satellite handling
 ------------------
 A body whose ``orbits`` field points at a planet rather than a star (e.g.
-the habitable moon nacrea, which orbits the gas giant Aegis) is walked up
+the tidally locked moon of the demo world, which orbits the gas giant) is walked up
 the ``orbits`` table in ``stellar.yaml`` until the host star is found.
 
 For the received stellar flux we use the **host planet's heliocentric
@@ -19,7 +19,7 @@ distance**, ignoring the satellite's own orbit around the planet.  With
 ``eps = a_moon / a_planet``, the time-averaged insolation correction is
 ``1/(1 - eps**2) - 1 ~ eps**2`` and the instantaneous extremes are
 ``~ +/-2*eps`` (both from averaging ``1/d^2`` over the moon's orbit).
-For nacrea (eps = 0.00494/0.2795 = 0.0177) the mean error is +0.03% and the
+For the demo world (eps = 0.00494/0.2795 = 0.0177) the mean error is +0.03% and the
 78-hour oscillation is +/-3.5% — far below climate-model and
 geomorphic-erosion resolution, and smaller than the host planet's own
 eccentricity modulation.  Moon orbits are Hill-sphere bounded (stable orbits
@@ -503,7 +503,7 @@ def _synchronous_satellite_pole(
     """Spin-axis azimuth of a synchronously rotating satellite, or None.
 
     A synchronous satellite sits in Cassini state 1: its spin axis stays within
-    a small angle of its own orbit normal (nacrea: about 1°), so the axis
+    a small angle of its own orbit normal (the demo moon: about 1°), so the axis
     projects to the orbit normal's ecliptic longitude ``Ω − 90°``.  Returns
     None for bodies orbiting a star, for unknown masses or elements, or when
     the rotation is not within ``_SYNCHRONOUS_TOLERANCE`` of the orbital period.
@@ -537,7 +537,7 @@ def resolve_perihelion_day(
 
     The spin axis comes, in order of preference, from the body itself when it
     is a synchronously rotating satellite (its own orbit normal, Cassini state
-    1 — nacrea: ``φ = ϖ_Aegis − Ω_nacrea``), otherwise from the heliocentric
+    1 — the demo moon: ``φ = ϖ_giant − Ω_moon``), otherwise from the heliocentric
     chain member's equatorial reference satellite.  Returns ``None`` when
     neither applies (Earth: not a satellite, and its moon is ecliptic, not
     equatorial).  The caller then keeps ``config.perihelion_day`` at its default
@@ -877,8 +877,7 @@ def check_body_field_consistency(
     planets.yaml is the authoritative source for shared physical fields (the
     engines consume it via ``apply_physical_parameters``); the ``bodies``
     section only supplements narrative and classification.  Divergences beyond
-    *rel_tol* are reported so authors reconcile them — three such drifts were
-    found and fixed in nacrea when this check was introduced (2026-08).
+    *rel_tol* are reported so authors reconcile them.
 
     Args:
         bodies: Raw ``bodies`` entries from stellar.yaml.
@@ -1523,7 +1522,7 @@ def _catalog_body_entry(
             hz["runaway_greenhouse_au"] <= helio_distance <= hz["max_greenhouse_au"]
         )
     # ---- Tidal range (satellites only): the resonant equilibrium tide ----
-    # The ~44 m fact for Nacrea (tidal_effects.md), engine-computed here so the
+    # The ~44 m tidal range of the demo moon, engine-computed here so the
     # ecology / geography / climate_zones / civilization docs render it from
     # `entities.<id>.tidal_range_m` instead of hardcoding it (tech debt 19).
     _ocean_depth_m = (
@@ -1905,7 +1904,7 @@ def _catalog_sky(
         # else: satellite of another planet — not part of this sky view.
 
     # Body views are flattened into the sky namespace keyed by stable id
-    # (``sky.planet_aegis.angular_diameter_deg``); the reserved ``eclipse`` and
+    # (``sky.planet_giant.angular_diameter_deg``); the reserved ``eclipse`` and
     # ``parallax_deg`` keys hold the non-body phenomena.  ``observer_id`` is
     # kept for self-description (it also appears as ``target_body_id``).
     result: dict[str, Any] = {"observer_id": observer_id, **bodies}
@@ -1964,7 +1963,7 @@ def resolve_tidal_lock(
     When ``config.plate_heat_flow_budget_w_m2`` is set, the heat flux carried
     by plates of ``config.plate_speed_mean_cm_yr`` (half-space cooling, see
     ``tidal_physics.plate_heat_flux_w_m2``) must not exceed it: plates carry
-    only the conductive part of the heat budget (nacrea design-note 0017).
+    only the conductive part of the heat budget (the hybrid heat-pipe and plate regime).
 
     Args:
         engine: Engine whose ``find_input`` resolves ``stellar.yaml``.

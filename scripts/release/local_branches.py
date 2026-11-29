@@ -45,9 +45,7 @@ def local_only_branches(root: Path, world_dir: Path) -> set[str]:
         return set()  # git not installed
     if proc.returncode not in (0, 1):  # 0 = some ignored, 1 = none ignored
         return set()
-    return {
-        Path(line).name for line in proc.stdout.decode("utf-8").splitlines() if line.strip()
-    }
+    return {Path(line).name for line in proc.stdout.decode("utf-8").splitlines() if line.strip()}
 
 
 def under_local_only_branch(path: Path, world_dir: Path, local_only: set[str]) -> bool:

@@ -1,0 +1,129 @@
+# 示例恒星系 — 天体物理参数（引擎的功能演示输入；数值为回归锚点，不含叙事设定）
+# 第一条是本世界建造的目标天体（引擎取 planets[0]）。
+planets:
+  # ================================================================
+  # 宜居卫星 — 环绕气态巨行星
+  # ================================================================
+  - id: satellite_demo
+    name: "宜居卫星 · Habitable Moon"
+    orbits: planet_giant
+    planet_type: ocean_world
+    mass: 1.20                    # M⊕
+    radius: 1.07                  # R⊕ (6817 km)
+    rotation_period_days: 3.1336  # 恒星自转日（近同步）；太阳日 ≈3.24 地球日
+    axial_tilt_deg: 19.9          # 恒星季节角时权均（长期波动带 17.55–22.05°，波动时标 ≫ 气候响应时间，
+    #   气候层读均值；与 astronomy/stellar.yaml 同源）
+    albedo: 0.30
+    atmosphere:
+      surface_pressure_atm: 1.0
+      composition:                # 摩尔分数，和 ≈ 1.0（CH4 为 1e-7 级痕量）
+        N2: 0.7795
+        O2: 0.2099
+        Ar: 0.0100
+        CO2: 0.000712             # 712 ppm 基线（故意非整数）。GCM 定标：712 ppm 下全球均温约 13.5°C
+        #   （地表网格口径），140–6000 ppm 只有一个平衡态。CO₂ 随地热混沌变化：万年尺度 356–1400 ppm，
+        #   千万年尺度极值 140–3000 ppm。碳酸盐-硅酸盐稳态自洽：稳态 V/W_eff = (712/280)^0.3 ≈ 1.32。
+        CH4: 0.0000001            # 100 ppb（痕量，非温室把手，~0.1-0.3 K 级）；寿命约 10 yr，
+        #   辐射效应 ΔF ≈ 0.36 W/m² → ΔT ≈ +0.3 K，计入 greenhouse_factor 总账
+      greenhouse_factor: 35.0     # 定值（S_eff 0.922 → Te 249.6 K）。712 ppm 下 GCM 约 13.5°C、引擎约 13.2°C，
+      #   在 ±2 K 偏差不确定度内一致。CO₂ 变化时的等效温室按 G ≈ 35.0 + 4.8×ln(pCO₂/712 ppm) K 换算；
+      #   引擎全球均温不含冰反照率反馈，改变强迫需用 GCM 重新定标
+    hydrosphere:
+      water_coverage: 0.722
+      salinity_ppt: 35.0
+      ocean_depth_km: 4.0         # 平均深度 4000 m
+    lithosphere:
+      has_plate_tectonics: true
+      # num_plates 为派生量（板块生成输出），不在 input 手写；实际值见 plates.json
+      volcanic_activity: 3.0      # 当代静息期约为地球 3 倍（板块排出大部分内热）
+    magnetic_field_strength: 30.0 # 潮汐加热维持熔融地核 → 发电机效应
+
+  # ================================================================
+  # 逆行捕获的内卫星 — 早期捕获，非共振单体；轨道要素见 stellar.yaml
+  # ================================================================
+  - id: satellite_inner
+    name: "内卫星 · Inner Moon"
+    orbits: planet_giant
+    planet_type: terrestrial
+    mass: 0.006                   # M⊕
+    radius: 0.2255                # R⊕ (1436.6 km)，ρ≈2.88 g/cm³（岩质+深部水层）
+    rotation_period_days: 6.54    # 同步自转 = 公转周期
+    axial_tilt_deg: 0.0           # 自转轴 ⊥ 轨道面
+    albedo: 0.13                  # 红褐暗面：原生托林 + 长期辐照 + 等离子体溅射
+
+  # ================================================================
+  # 逆行捕获的外卫星 — Charon 级小卫（约 0.37 个希尔半径处）
+  # ================================================================
+  - id: satellite_outer
+    name: "外卫星 · Outer Moon"
+    orbits: planet_giant
+    planet_type: terrestrial
+    mass: 3.05e-4                 # M⊕（Charon 级）
+    radius: 0.0965                # R⊕ (615 km)，ρ≈1.87 g/cm³（冰岩混合）
+    rotation_period_days: 10.29   # Hut 伪同步（随 e 带小幅漂移）
+    axial_tilt_deg: 0.0           # 自转轴 ⊥ 轨道面
+    albedo: 0.313                 # 处理结晶水冰（辐照压暗）
+
+  # ================================================================
+  # 行星 I：内行星 — 被剥夺地幔的铁核残骸
+  # ================================================================
+  - id: planet_inner
+    name: "内行星 · Inner Planet"
+    orbits: star_demo
+    planet_type: terrestrial
+    mass: 0.35                    # M⊕
+    radius: 0.63                  # R⊕ — ρ=7.8 g/cm³
+    rotation_period_days: 5.56    # 潮汐锁定于恒星（同步于 0.0515 AU 轨道）
+    axial_tilt_deg: 0.0
+    albedo: 0.10                  # 裸露金属表面
+    magnetic_field_strength: 5.0  # 残余铁核微弱磁场 (μT)
+    satellite_ids: []             # 无卫星
+
+  # ================================================================
+  # 行星 II：温室行星 — 温室大气下的次生岩石世界
+  # ================================================================
+  - id: planet_hothouse
+    name: "温室行星 · Hothouse"
+    orbits: star_demo
+    planet_type: terrestrial
+    mass: 0.90                    # M⊕
+    radius: 0.97                  # R⊕
+    rotation_period_days: 17.65   # 潮汐锁定于恒星（同步于 0.1113 AU 轨道）
+    axial_tilt_deg: 0.0
+    albedo: 0.15                  # 暗色玄武岩表面
+    atmosphere:
+      surface_pressure_atm: 90.0
+      composition:
+        CO2: 0.90
+        SO2: 0.05
+        N2: 0.05
+      greenhouse_factor: 248.0    # T_eq 372 K → 实际表面 ~620 K
+    volcanic_activity: 5.0        # 极高火山活动
+    satellite_ids: []
+
+  # ================================================================
+  # 行星 III：气态巨行星 — 宜居带内
+  # ================================================================
+  - id: planet_giant
+    name: "气态巨行星 · Gas Giant"
+    orbits: star_demo
+    planet_type: gas_giant
+    mass: 508.5                   # 1.6 M_J × 317.83 M⊕/M_J
+    radius: 11.2                  # ~1.0 R_J (Fortney et al. 2007, 1.6 M_J 冷气态巨行星)
+    rotation_period_days: 0.1863539  # 4.4725 h 快自转；远快于卫星公转，角动量正向传递
+    axial_tilt_deg: 44.8374718    # 高倾角自转轴；与宜居卫星在 ~1.05 r_L 处的拉普拉斯面几何
+    #   自洽给出恒星季节角 ~19.9°（气候层口径）
+    albedo: 0.343                 # Jupiter-like Bond albedo
+    atmosphere:
+      surface_pressure_atm: 1000.0
+      composition:
+        H2: 0.86
+        He: 0.135
+        CH4: 0.003
+        NH3: 0.002
+      greenhouse_factor: 0.0
+    magnetic_field_strength: 650.0  # Christensen 2009 标度律估算值（约 1.5× 木星）
+    satellite_ids:
+      - satellite_demo
+      - satellite_inner
+      - satellite_outer

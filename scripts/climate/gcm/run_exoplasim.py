@@ -7,13 +7,13 @@ diagnostics and renders overview.png.  Needs the ``[gcm]`` extra and a
 Fortran toolchain — see scripts/climate/gcm/bootstrap.sh.
 
 Examples:
-    # Nacrea, 2 sanity years (wind-aliveness smoke test)
-    python scripts/climate/gcm/run_exoplasim.py --world data/worlds/nacrea \
-        --planet satellite_nacrea --years 2 --workdir runs/nacrea_t21
+    # Demo, 2 sanity years (wind-aliveness smoke test)
+    python scripts/climate/gcm/run_exoplasim.py --world data/worlds/demo \
+        --planet satellite_demo --years 2 --workdir runs/demo_t21
 
     # Diagnose an existing run without re-running
-    python scripts/climate/gcm/run_exoplasim.py --world data/worlds/nacrea \
-        --planet satellite_nacrea --nc runs/nacrea_t21/MOST.00000.nc
+    python scripts/climate/gcm/run_exoplasim.py --world data/worlds/demo \
+        --planet satellite_demo --nc runs/demo_t21/MOST.00000.nc
 """
 
 from __future__ import annotations
@@ -36,10 +36,10 @@ from dreamulator.gcm.mapping import map_world  # noqa: E402
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--world", required=True, help="world directory or name (e.g. data/worlds/nacrea)"
+        "--world", required=True, help="world directory or name (e.g. data/worlds/demo)"
     )
     ap.add_argument(
-        "--planet", required=True, help="planet id in planets.yaml (e.g. satellite_nacrea)"
+        "--planet", required=True, help="planet id in planets.yaml (e.g. satellite_demo)"
     )
     ap.add_argument(
         "--host",

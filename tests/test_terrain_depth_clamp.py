@@ -1,5 +1,5 @@
 """Deep-ocean floor clamp: Earth-envelope caps for continental-crust and
-coast-adjacent ocean cells (2026-09-30, nacrea #95271 incident).
+coast-adjacent ocean cells (2026-09-30, demo #95271 incident).
 
 Real-Earth CVT reference (ETOPO1 @ ~51 km): continental-crust seafloor min
 −5312 m, coast-ring (first ocean ring) min −5979 m.  The clamp must enforce
@@ -51,7 +51,7 @@ def test_continental_crust_floor() -> None:
 
 
 def test_coast_ring_floor_oceanic() -> None:
-    # Oceanic trench axis directly on the coast (nacrea #95271 shape)
+    # Oceanic trench axis directly on the coast (demo #95271 shape)
     mesh = _mesh(
         [-2000.0, -9000.0, 50.0, -8000.0, -6500.0],
         ["oceanic", "oceanic", "continental", "oceanic", "oceanic"],

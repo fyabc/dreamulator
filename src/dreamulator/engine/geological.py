@@ -546,7 +546,7 @@ class GeologicalEngine(BaseEngine):
         """Auto-detect planet ID from planets.yaml or existing map directories.
 
         Returns:
-            Planet ID string (e.g. 'satellite_nacrea', 'earth').
+            Planet ID string (e.g. 'satellite_demo', 'earth').
         """
         import yaml
 

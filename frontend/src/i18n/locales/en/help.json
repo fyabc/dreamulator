@@ -225,7 +225,7 @@
     "temperatureSamples": "Try a climate experiment on the global map.",
     "temperatureSample": {
       "earth": "Earth climate sample",
-      "nacrea": "Nacrea climate sample"
+      "demo": "Demo world climate sample"
     },
     "title": "Getting started on the web",
     "contents": "Contents",

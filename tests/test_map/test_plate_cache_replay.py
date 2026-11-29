@@ -1,6 +1,6 @@
 """Regression test: cache-hit runs must re-apply cell plate assignments.
 
-Bug (2026-09-12, nacrea): a build whose plates/tectonics stages hit the
+Bug (2026-09-12, demo): a build whose plates/tectonics stages hit the
 terrain cache restores ``(plates, cell_plate_map)`` from the pickles, but the
 in-place ``cell.plate_id = ...`` side effects of ``generate_plates`` /
 ``run_tectonic_evolution`` are never replayed — and ``mesh.pkl`` was saved

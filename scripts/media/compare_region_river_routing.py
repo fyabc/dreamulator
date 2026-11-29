@@ -94,7 +94,7 @@ def main() -> None:
     cases = [
         ("alps", "earth_alps_360m", "pack"),
         ("external", "external_350m", "pack"),
-        ("nacrea", "nacrea_coarse_50km_full", "pack"),
+        ("demo", "demo_coarse_50km_full", "pack"),
         ("external_redraw", "external_350m", "redraw-pack"),
     ]
     report = {

@@ -12,7 +12,7 @@ Usage::
 
     uv run python scripts/climate/diagnose_monsoon_regional.py
     uv run python scripts/climate/diagnose_monsoon_regional.py \\
-        --world nacrea --branch "" --map satellite_nacrea
+        --world demo --branch "" --map satellite_demo
 """
 
 from __future__ import annotations

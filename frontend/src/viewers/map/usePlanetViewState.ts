@@ -537,7 +537,7 @@ export function usePlanetViewState(
     if (!selectedPlanet) return null
     return bodyByName.get(selectedPlanet)?.name ?? null
   }, [selectedPlanet, bodyByName])
-  // Catalog `radius` is in Earth radii (e.g. Nacrea 1.07); the particle
+  // Catalog `radius` is in Earth radii (e.g. 1.07); the particle
   // integrator converts m/s to degrees with the planet's own circumference.
   const planetRadiusM = useMemo(() => {
     if (saved) return saved.metadata.inputs.radius_km * 1000

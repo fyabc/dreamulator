@@ -7,15 +7,15 @@ describe('resolveCelestialName', () => {
   it('uses the active locale for a catalog body in either world', () => {
     expect(resolveCelestialName(chinese, 'earth', 'planet_earth', 'Earth')).toBe('地球')
     expect(resolveCelestialName(english, 'earth', 'planet_earth', 'Earth')).toBe('Earth')
-    expect(resolveCelestialName(chinese, 'nacrea', 'satellite_nacrea', '珠母星 · Nacrea')).toBe('珠母星')
-    expect(resolveCelestialName(english, 'nacrea', 'satellite_nacrea', '珠母星 · Nacrea')).toBe('Nacrea')
+    expect(resolveCelestialName(chinese, 'demo', 'satellite_demo', '宜居卫星 · Habitable Moon')).toBe('宜居卫星')
+    expect(resolveCelestialName(english, 'demo', 'satellite_demo', '宜居卫星 · Habitable Moon')).toBe('Habitable Moon')
   })
 
   it('falls back to the authored name without borrowing from another world or locale', () => {
     expect(resolveCelestialName(chinese, 'other', 'planet_earth', 'Terra')).toBe('Terra')
     expect(resolveCelestialName(undefined, 'earth', 'planet_earth', 'Earth')).toBe('Earth')
-    expect(resolveCelestialName(chinese, 'nacrea', 'dwarf_custom', 'Author · Name')).toBe('Author · Name')
-    expect(resolveCelestialName(chinese, 'nacrea', 'dwarf_custom', null)).toBe('dwarf_custom')
+    expect(resolveCelestialName(chinese, 'demo', 'dwarf_custom', 'Author · Name')).toBe('Author · Name')
+    expect(resolveCelestialName(chinese, 'demo', 'dwarf_custom', null)).toBe('dwarf_custom')
   })
 
   it('covers the same world and body IDs in both shipped locales', () => {

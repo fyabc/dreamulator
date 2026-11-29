@@ -57,9 +57,9 @@ def test_list_planets_branch_without_own_maps_falls_back_to_root(
 ) -> None:
     world_dir = tmp_path / "myworld"
     _make_map(world_dir / "maps", "earth")
-    (world_dir / "branches" / "l4-companion").mkdir(parents=True)
+    (world_dir / "branches" / "climate-dev").mkdir(parents=True)
 
-    mgr = MapManager(world_dir, branch="l4-companion")
+    mgr = MapManager(world_dir, branch="climate-dev")
     assert mgr.list_planets_with_maps() == ["earth"]
 
 

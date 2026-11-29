@@ -168,7 +168,7 @@ class TestPlasticMarginThickness:
         d = np.array([0.0, 90.0, 360.0, 5750.0])
         h = plastic_margin_thickness(d, gravity_m_s2=10.28)
         assert h[0] == 0.0
-        # 90 m 处约 39 m，5750 m 处约 312 m（τ₀ = 80 kPa，nacrea 的 g）
+        # 90 m 处约 39 m，5750 m 处约 312 m（τ₀ = 80 kPa，demo 的 g）
         assert 35.0 < h[1] < 43.0
         assert 300.0 < h[3] < 325.0
         # 四倍距离给两倍厚度

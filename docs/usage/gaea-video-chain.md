@@ -26,7 +26,7 @@ Build Options → 左侧 Terrain 页**，不是底部的 Terrain 页签），且
 该深度，深海沟在镜头里不可见，压平后垂直量程才能落进 10 km 上限，
 陆地部分保持全 16-bit 精度）。
 
-还原组合（以 nacrea-15_90_2350km 为例，换新区域时从新 meta.json 重算）：
+还原组合（以 demo-15_90_2350km 为例，换新区域时从新 meta.json 重算）：
 
 - **Terrain Definition**：Height = `height_gaea_png_range_m` 的
   max − min（首包 = 8787.84 − (−400) = **9188 m**）；Width =
@@ -149,7 +149,7 @@ graph TD
    输入（如 `20000m`）。
 4. **Glacier 冰川侵蚀（冰盖区）**。Erosion2 之后接 Glacier 节点，**Reference
    输入**接 `input/glacier.mask.png` 的 File 节点（= 冰厚>0 ∪ 群系ice
-   双源掩膜；nacrea 本区冰厚全 0、靠 EF/群系ice 的 120 cell 冰盖——
+   双源掩膜；演示世界本区冰厚全 0、靠 EF/群系ice 的 120 cell 冰盖——
    ice.m.png 全黑是真实状态不是 bug）——冰川只长在引擎算出的冰盖上
    （厚度 >0 处），在冰盖边缘刻出 U 形谷/冰斗，让河口深切这类地貌获得
    合法的冰川成因解释。起始参数：Thickness 中低（本区冰盖中等厚度）、
@@ -264,7 +264,7 @@ Gaea 的输出不回流引擎（地形 bake 往返协议是另一条待办线）
 
 ```bash
 uv sync --extra media        # 首次需要（OpenEXR 读 Gaea 的高度 EXR）
-dreamulator render --style satellite <render-workdir>/nacrea-15_90_2350km
+dreamulator render --style satellite <render-workdir>/demo-15_90_2350km
 # 读 <pack>/gaea-out/（有 refined-out 时优先），写 exports/canvas/<slug>/color/{albedo.png, preview.png}
 ```
 
@@ -321,7 +321,7 @@ Sea 的 Level（右击输 `400m` 最稳，或手算 −min/Height）。
 
 ```bash
 "/d/Blender 5.2/blender.exe" -b -P scripts/media/blender/region_still.py -- \
-    --datadir <render-workdir>/nacrea-15_-100_2350km \
+    --datadir <render-workdir>/demo-15_-100_2350km \
     --render still_4k.png --res 3840x2160 --samples 256
 # 写 exports/canvas/<slug>/renders/*.png + 同目录 scene.blend（可随时由脚本重建）
 ```
@@ -364,9 +364,9 @@ Sea 的 Level（右击输 `400m` 最稳，或手算 −min/Height）。
 子命令，作风格参数；`--title` 可自定义标题）：
 
 ```bash
-dreamulator render --style survey <render-workdir>/nacrea-15_-100_2350km              # survey
+dreamulator render --style survey <render-workdir>/demo-15_-100_2350km              # survey
 dreamulator render <pack> --style hand                              # topo.hand.png
-dreamulator render <pack> --style medieval --title "珠母星 · 海"
+dreamulator render <pack> --style medieval --title "演示世界 · 海"
 # 读 <pack>/input + <pack>/gaea-out，写 exports/canvas/<slug>/carto/
 ```
 
@@ -391,7 +391,7 @@ dreamulator render <pack> --style medieval --title "珠母星 · 海"
 ⑤**楷体注记**（KaiTi 字体栈）；⑥**边角磨白**（角落 vignette 向纸色
 收敛）。全部是
 印刷/材料层伪影，叠在色彩权威之上、不改地形语义。政区与 conlang
-注记按用户裁决移出本分支（下一层级）。图名用天体英文名（「Nacrea ——
+注记按用户裁决移出本分支（下一层级）。图名用天体英文名（「Habitable Moon ——
 15°N 100°W 附近」格式，`planet_display_name` 从 system_catalog.yaml
 的「中文名 · English」取英文部分；mpl 需设 CJK 字体栈——图例注记是
 中文）。**色阶单一事实源（10-13 用户裁决）**：分层设色与前端 terrain
@@ -427,7 +427,7 @@ Earth 陆），`_lut_rgb` 查表上色；**查表值域用未 clamp 的引擎值
 ## 第③''步（变体腿）：中世纪羊皮纸插画图（medieval_render）
 
 ```bash
-dreamulator render --style survey <render-workdir>/nacrea-15_-100_2350km --style medieval
+dreamulator render --style survey <render-workdir>/demo-15_-100_2350km --style medieval
 # 读 <pack>/input + <pack>/gaea-out，写 exports/canvas/<slug>/carto/medieval.png
 ```
 

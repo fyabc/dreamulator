@@ -1,8 +1,8 @@
 """Effective incision time of orogen relief, from a replay of the engine's own orogen profile.
 
 The incision clock of a mountain cell starts when its surface stands at its
-present height, not at collision onset (author ruling 2026-11-08,
-canvas-erosion-deposition proposal §3.3).  The orogen contract gives each
+present height, not at collision onset (canvas-erosion-deposition proposal §3.3).
+The orogen contract gives each
 convergent segment its onset age and retained shortening; replaying
 ``orogen_profile.orogen_relief`` with the shortening scaled back linearly in
 time (``f(τ) = max(0, 1 − τ / onset)`` at τ Myr before present) gives the

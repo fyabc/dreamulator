@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Generate the Nacrea UCC migration-fixture document (UCC-01 第四步 4b/4c).
+"""Generate the Demo UCC migration-fixture document (UCC-01 第四步 4b/4c).
 
 Applies the current UCC profile (already exported per-cell in the world's
-``climate_yearly.msgpack`` by ``export_climate_layers``) to Nacrea and records:
+``climate_yearly.msgpack`` by ``export_climate_layers``) to Demo and records:
 
 - the global class distribution + modifier/status tallies + descriptor quantiles;
 - 预期 vs 实际 (the plan-time migration expectations, judged honestly — reality
   differences are the point of a fixture, not something to hide);
-- representative sites at named geography anchors (geography.yaml) with monthly
-  series → descriptors → classification;
+- representative sites at coordinate anchors with monthly series → descriptors
+  → classification;
 - extreme cells (driest/wettest/coldest/warmest/most seasonal).
 
 The document is the migration-semantics fixture: thresholds are globally shared
@@ -16,14 +16,14 @@ The document is the migration-semantics fixture: thresholds are globally shared
 semantically correct — not earth-like — labels.  Future profile/engine/config
 changes that move these tables are conscious deltas to accept or investigate.
 
-Output: the generated-tables file ``docs/ucc/examples/nacrea-data.md``
+Output: the generated-tables file ``docs/ucc/examples/demo-data.md``
 (regenerate, don't hand-edit).  The handwritten companion
-``docs/ucc/examples/nacrea.md`` carries the fixture purpose (夹具目的) and
+``docs/ucc/examples/demo.md`` carries the fixture purpose (夹具目的) and
 maintenance prose — the script never touches it.
 
 Usage:
-    uv run python scripts/climate/ucc_examples_nacrea.py
-    uv run python scripts/climate/ucc_examples_nacrea.py --map-dir <maps dir> --out <path>
+    uv run python scripts/climate/ucc_examples_demo.py
+    uv run python scripts/climate/ucc_examples_demo.py --map-dir <maps dir> --out <path>
 """
 
 from __future__ import annotations
@@ -42,26 +42,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from dreamulator.map.export import find_mesh_file, load_cvt_mesh  # noqa: E402
 from dreamulator.map.ucc import status_short  # noqa: E402
 
-_DEFAULT_MAP = Path("data/worlds/nacrea/maps/satellite_nacrea")
-_DEFAULT_OUT = Path("docs/ucc/examples/nacrea-data.md")
+_DEFAULT_MAP = Path("data/worlds/demo/maps/satellite_demo")
+_DEFAULT_OUT = Path("docs/ucc/examples/demo-data.md")
 
-# Representative sites: (name, lat, lon, want) — anchors from geography.yaml
-# (named continents/oceans/features).  ``want`` forces the nearest cell of that
-# water class so an ocean anchor doesn't snap to a coastline cell.
+# Representative sites: (name, lat, lon, want).  Names describe the coordinate
+# anchoring the site, not an authored place.  ``want`` forces the nearest cell
+# of that water class so an ocean anchor doesn't snap to a coastline cell.
 SITES: list[tuple[str, float, float, str]] = [
-    ("Aegis深渊洋·向星点", 0.0, 0.0, "ocean"),
-    ("永耀岛（热点火山岛）", -0.8, 0.5, "land"),
-    ("虚空洋·背星点", 0.0, 180.0, "ocean"),
-    ("世界岛·中西部", -10.0, -100.0, "land"),
-    ("世界岛·东部内陆", -12.0, -60.0, "land"),
-    ("世界岛·北部", 28.0, -88.0, "land"),
-    ("大裂谷海·中段", -3.0, -91.5, "ocean"),
-    ("北极大陆", 86.0, 150.0, "land"),
-    ("前导点褶皱山系", -2.5, 94.0, "land"),
-    ("南方大陆1", -35.0, 120.0, "land"),
-    ("南方大陆2", -40.0, -35.0, "land"),
-    ("南大洋·90E", -39.0, 90.0, "ocean"),
-    ("南极浅海", -85.0, 0.0, "ocean"),
+    ("赤道向星点海面", 0.0, 0.0, "ocean"),
+    ("赤道热点火山岛", -0.8, 0.5, "land"),
+    ("赤道背星点海面", 0.0, 180.0, "ocean"),
+    ("西经100°大陆·中西部", -10.0, -100.0, "land"),
+    ("西经60°大陆·东部内陆", -12.0, -60.0, "land"),
+    ("北纬28°大陆·北部", 28.0, -88.0, "land"),
+    ("西经91.5°狭长海盆中段", -3.0, -91.5, "ocean"),
+    ("北纬86°冰盖大陆", 86.0, 150.0, "land"),
+    ("东经94°褶皱山系", -2.5, 94.0, "land"),
+    ("南纬35°大陆", -35.0, 120.0, "land"),
+    ("南纬40°大陆", -40.0, -35.0, "land"),
+    ("南纬39°东经90°海面", -39.0, 90.0, "ocean"),
+    ("南纬85°浅海", -85.0, 0.0, "ocean"),
 ]
 
 
@@ -250,7 +250,7 @@ def main() -> None:
             "✓" if supply_na_land == ood_land else "✗",
         ),
         (
-            "E6 cold 带（t_min<−3 且 t_max≥10）出现与否取决于季节振幅：Nacrea 弱季节"
+            "E6 cold 带（t_min<−3 且 t_max≥10）出现与否取决于季节振幅：Demo 弱季节"
             "（9° 倾角 + 短年）预期 cold 极少或为零——「无 D 类」的 UCC 对应物",
             f"cold cell 全网格 {int((th == 1).sum())}",
             "✓（记录值）",
@@ -354,17 +354,17 @@ def main() -> None:
     prov = y.get("provenance") or {}
     source_note = prov.get("climate_source") or "engine build（引擎构建导出）"
     doc = (
-        f"""# Nacrea · UCC 迁移语义夹具 — 数据表（{profile} × Nacrea）
+        f"""# Demo · UCC 迁移语义夹具 — 数据表（{profile} × Demo）
 
 > UCC-01 第四步 4b/4c 产物。本文档由脚本生成，勿手改——重生成：
-> `uv run python scripts/climate/ucc_examples_nacrea.py`
-> （气候正典读 `gcm-t42-712` 分支的 map 目录，见 `scripts/climate/ucc_pipeline.py`）
+> `uv run python scripts/climate/ucc_examples_demo.py`
+> （读 `data/worlds/demo/maps/satellite_demo` 根世界地图目录，见 `scripts/climate/ucc_pipeline.py`）
 > 数据 = `climate_yearly.msgpack`（`data_source: {data_source}`，
 > 来源：{source_note}，profile {profile}）+ `climate_monthly.msgpack`
 > + 网格文件。世界级声明：`climate_state: {climate_state}`，递减率
 > {f"{lapse} K/km" if lapse is not None else "未声明（-H 不适用）"}。
 > 夹具目的与维护说明见手写文档
-> `docs/ucc/examples/nacrea.md`；描述量与分类语义见
+> `docs/ucc/examples/demo.md`；描述量与分类语义见
 > `docs/ucc/specification.md`；Earth 侧对照例见
 > `docs/ucc/examples/earth.md`。
 > 生成日期：{today}。
@@ -424,7 +424,7 @@ t_mean 全域 {t_mean.min():.1f} .. {t_mean.max():.1f} °C；t_range 全域 0 ..
         + "\n".join(f"| {a} | {b} | {c} |" for a, b, c in checks)
         + """
 
-## 3. 代表地点（命名地理锚点，geography.yaml）
+## 3. 代表地点（坐标锚点）
 
 | # | 地点 | 纬 | 经 | 高程 m | T均 | T范围 | P | AI | deficit | 类码 |
 |---|------|----|----|--------|-----|-------|---|----|---------|------|

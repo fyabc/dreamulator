@@ -70,15 +70,15 @@ LAKE_MIN_WIDTH_KM = 1.5
 #: ocean merge back into it (stay water, render sea, rivers ending there
 #: reach the sea): a depression behind a bar a couple of kilometres wide is
 #: the ocean in all but name — storm overwash keeps such bars breached, and
-#: on nacrea the tidal range (±18–57 m quiescent) overtops them outright.
+#: on the demo moon the tidal range (±18–57 m quiescent) overtops them outright.
 #: Wider causeways keep genuine endorheic lagoons terminal.
 OCEAN_MERGE_CAUSEWAY_KM = 3.0
 #: Open-water evaporation factor on Hamon PET in the terminal-lake balance
 #: (terminal_lakes / terminal_equilibrium_routing).  Annual large-lake
 #: evaporation lands near a reference-ET surface (heat storage shifts the
 #: season, not much of the year; USGS SIR 2012-5202, Bai et al. 2023 WRR).
-#: 0.9 is a CALIBRATED value (epistemics: observation fit, 2026-10-18
-#: author ruling) — with order-derived receivers the big southern nacrea
+#: 0.9 is a CALIBRATED value (epistemics: observation fit) — with order-derived
+#: receivers the demo world's big southern
 #: basins sit at 99–100% of their P−E balance, and the ~1% inflow
 #: attribution shift of correct first-touch routing flipped the marginal
 #: ones terminal (their depth-sliced equilibrium water then shreds on the
@@ -1195,7 +1195,7 @@ def heal_inland_water(
       and width — endorheic terminal lakes (Dead Sea style), rendered as
       lakes — minus those within ``OCEAN_MERGE_CAUSEWAY_KM`` of the ocean,
       which merge back into it: a below-sea lagoon behind a bar a couple of
-      kilometres wide is the sea in all but name (storm overwash; on nacrea
+      kilometres wide is the sea in all but name (storm overwash; on the demo moon
       the tidal range overtops such bars outright), and a river ending
       there reaches the sea, not a puddle.
 

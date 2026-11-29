@@ -148,7 +148,7 @@ def resolve_terrain_stages(requested: list[str] | None) -> list[str]:
     return [s for s in all_stages if s in requested]
 
 
-# Per-cell fields each cached stage writes in place (2026-09-17 nacrea
+# Per-cell fields each cached stage writes in place (2026-09-17 demo-world
 # landform-layer loss): stage pickles must capture these alongside their
 # regular outputs, and cache hits must replay them onto the cells — otherwise
 # an all-cache-hit rebuild exports a mesh with these fields empty.  When a

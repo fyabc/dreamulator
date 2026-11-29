@@ -39,10 +39,10 @@ def test_run_query_entities_context(tmp_path: Path) -> None:
     catalog = {
         "stars": [],
         "bodies": [
-            {"id": "planet_aegis", "physical": {"radius_km": 71355.2, "albedo": 0.343}},
+            {"id": "planet_giant", "physical": {"radius_km": 71355.2, "albedo": 0.343}},
             {
-                "id": "satellite_nacrea",
-                "parent_id": "planet_aegis",
+                "id": "satellite_demo",
+                "parent_id": "planet_giant",
                 "orbit": {"semi_major_axis_au": 0.00494},
                 "physical": {"radius_km": 6817.0},
                 "derived": {"instellation_w_m2": 898.73},
@@ -55,8 +55,8 @@ def test_run_query_entities_context(tmp_path: Path) -> None:
         None,
         "sky_position",
         {
-            "observer_id": "satellite_nacrea",
-            "target_id": "planet_aegis",
+            "observer_id": "satellite_demo",
+            "target_id": "planet_giant",
             "lon_deg": 0.5,
             "lat_deg": -0.8,
         },

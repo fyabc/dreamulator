@@ -117,7 +117,7 @@ schema 版本 + 上游相位指纹 + geography 哈希，`build_stage_fingerprint
 若提供历史契约，地形与后续导出共同消费该契约；采用范围变化时另行建立并核验来源。
 这种续算保留已选定的构造格局，地形重算的海陆与高程变化仍需独立检查。
 
-**缓存负载必须覆盖相位的全部 in-place cell 副作用**（2026-09-17 nacrea 图层丢失教训）：
+**缓存负载必须覆盖相位的全部 in-place cell 副作用**（2026-09-17 演示世界图层丢失教训）：
 凡「计算过程直接改 `mesh.cells[*]` 字段」的相位，缓存负载要一并保存这些字段数组、
 命中时回放到 cells——否则全缓存命中的重建会导出空字段（inf 距离→null、缺失→None），
 前端图层静默消失。当前覆盖：tectonics → `cumulative_convergence_km`/
@@ -315,7 +315,7 @@ A = Σᵢ αᵢ - (n - 2)π
 
 | 参数 | 默认值 | 范围 | 物理含义 |
 |------|--------|------|----------|
-| `num_nodes` | 100,000 | 10K – 1M | CVT 节点数（分辨率；nacrea 主力用 200,000） |
+| `num_nodes` | 100,000 | 10K – 1M | CVT 节点数（分辨率；演示世界主力用 200,000） |
 | `jitter_sigma` | 0.3 | 0.0 – 0.5 | 随机扰动强度（× d_mean） |
 | `lloyd_iterations` | 8 | 0 – 20 | Lloyd 松弛迭代次数 |
 | `seed` | (world seed) | 任意 int | RNG 种子 |
@@ -378,11 +378,11 @@ def _voronoi_partition(
 板面积由 **可变密度 Poisson-disc 种子**与球面 Voronoi 几何共同决定：
 `select_plate_seeds` 中每个种子抽取对数均匀 size-factor（e^{U(-0.8, 0.8)}≈0.45–2.2）
 缩放其最小间距——大间距种子周围形成大板块、小间距种子挤成小板块，初始剖分
-即呈偏态（nacrea 实测 CV≈0.44）。无需额外的目标尺寸（Pareto）或速度参数。
+即呈偏态（演示世界实测 CV≈0.44）。无需额外的目标尺寸（Pareto）或速度参数。
 
 > **偏态的保持（构造重采样）**：构造演化的周期性重分区若是无权重的
 > "最近种子" Voronoi，则等价于 Lloyd 迭代——其吸引子是等面积的质心
-> Voronoi 剖分（CVT），会把初始偏态洗掉（nacrea 实测 50 步后 CV 0.44→0.22）。
+> Voronoi 剖分（CVT），会把初始偏态洗掉（演示世界实测 50 步后 CV 0.44→0.22）。
 > 因此重采样改用**乘法加权 Voronoi**（power diagram 的图版本）：每个板块
 > 持有出生时确定的持久权重 wᵢ（初始板块取初始面积、裂解碎片取碎片面积），
 > 波前 i 进入 cell 的代价为 cost/wᵢ，面积比 ∝ 权重比。规定权重后迭代吸引子
@@ -422,7 +422,7 @@ fBm 具有 1/f 功率谱（Mandelbrot 1967），因此 noise 等值面——即�
 ### 4.4 地理锚定（geography.yaml）
 
 默认的地壳分配（§4.3）是**纯程序化**的——大陆落在哪里完全由纬度偏好 + fBm
-噪声决定，作者无法控制。对于"样板世界"（如 nacrea），世界构建者往往已经在
+噪声决定，作者无法控制。对于想要固定海陆格局的世界（如演示世界），世界构建者往往已经在
 设定文档里写死了海陆格局（哪个大陆在哪、多大的洋），需要让引擎**按设定生成**。
 
 **业界先例**：Gleba 支持"自定义陆块概率图导入"来引导大陆生成；Azgaar 用
@@ -441,7 +441,7 @@ land_fraction_target: 0.28      # 缺省则用 config.target_land_fraction
 hemisphere_land_bias: 0.10      # >0 北半球偏陆（按 sin(lat) 平滑加权）
 reapply_after_tectonics: true   # 构造演化后重新锚定（见下）
 features:
-  - name: 世界岛
+  - name: 中央大陆
     lon: -90.0
     lat: 0.0
     radius_deg: 35.0            # 圆半径；拉长特征 = 半短轴（半宽）
@@ -545,7 +545,7 @@ fBm 的 seed = `config.seed + 500`（确定性）。按 score 降序取前
 `land_fraction_target × N` 个 cell 为 continental，其余 oceanic。这样：
 
 - 命名大陆（正场强）稳定落在锚点；命名大洋（负场）被压到阈值以下。
-- fBm 让海岸线保持分形、让弱场区（如前导点褶皱山系）叠加噪声产生复杂地形。
+- fBm 让海岸线保持分形、让弱场区（如前导点山系）叠加噪声产生复杂地形。
 - 目标比例按格数确定全局排序的初始陆壳选取数量。
 
 全局排序选取的是陆壳分配的初始数量。随后 `_fill_oceanic_specks` 填入大陆内部的小洋壳斑块，
@@ -570,7 +570,7 @@ fBm 的 seed = `config.seed + 500`（确定性）。按 score 降序取前
 #### 汇聚抬升抑制（roadmap #9 修复，2026-08）
 
 锚定只钉地壳的脆弱机制：横穿 authored 裂谷/海盆的汇聚边界会把 +4000 m 级
-抬升加在洋壳 cell 上，把裂谷推上海面（nacrea 大裂谷海曾测得 +927 m）。
+抬升加在洋壳 cell 上，把裂谷推上海面（演示世界的中央裂谷海曾测得 +927 m）。
 修复：合成阶段在入口重算偏置场（纯函数，与地壳锚定逐位一致），对**正抬升项**
 乘阻尼
 
@@ -583,7 +583,7 @@ damp = clip(2·bias + 2, 0.1, 1.0)   （bias < −0.5 时；否则 1.0，阈值�
 叠最坏基底仍 <0。正常造山带（bias ≥ −0.5）完全无感。
 
 仅有阻尼还不够：top-N 地壳阈值总会向 authored 海洋泄漏少量 continental cell
-（nacrea 裂谷核心 ~13%），它们拿 continental 双峰基准 + 板块偏移直接
+（演示世界裂谷核心 ~13%），它们拿 continental 双峰基准 + 板块偏移直接
 隆起成高原。因此 |bias| > 0.5 处**双峰基准服从作者**（负侧用 oceanic 基准、
 正侧用 continental 基准，`_apply_base_override`），锚定贯通到高程而不仅是
 地壳类型——这正是 roadmap #9 的验收要求。
@@ -648,7 +648,7 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
 - **offset 下游假设**：前端色标按水面 0 m 假设；
   `sea_level_offset_m ≠ 0` 仅用于实验性重建。
 - **钉扎与海陆比**：钉扎只动核支撑区，对 `land_fraction_target` 的扰动 ≤
-  核面积占比（nacrea 地峡 ≈0.3pp）；大陆级钉扎（>5% 表面）需自行调 target。
+  核面积占比（演示世界地峡 ≈0.3pp）；大陆级钉扎（>5% 表面）需自行调 target。
   钉扎后不重跑校准（全局平移会放大局部操作且 target 相对水面→迭代不适定）。
 - **参数需调优**：feature 的 radius/strength/elongation 是作者旋钮，需按渲染
   结果迭代（如"切开大陆"要求裂谷 `|strength|` 超过下伏大陆 strength）。
@@ -669,7 +669,7 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
 | 参数 | 默认值 | 范围 | 物理含义 |
 |------|--------|------|----------|
 | `num_plates` | 20 | 5 – 50 | 构造板块数量 |
-| `plate_speed_mean_cm_yr` | 5.0 | 1–25 | 全部板块的面积加权平均地表速度（世界输入；地球约 5，nacrea 12.5） |
+| `plate_speed_mean_cm_yr` | 5.0 | 1–25 | 全部板块的面积加权平均地表速度（世界输入；地球约 5，演示世界 12.5） |
 | `continental_fraction` | 0.35 | 0.1 – 0.8 | 大陆板块比例 |
 
 
@@ -701,7 +701,7 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
   （`plate_generator.py::normalise_plate_speeds`）。板块之间的速度比来自速度场、大陆
   减速与裂解扰动，绝对速度来自世界输入。
 - **板块排热检查**：总潮汐热流不决定板块速度。强潮汐加热的世界里大部分内热由热管火山
-  带出，板块只排出传导部分（nacrea design-note 0017）。按半空间冷却，洋底平均热流约
+  带出，板块只排出传导部分（见演示世界的热流输入）。按半空间冷却，洋底平均热流约
   正比于板块速度的平方根，`tidal_physics.py::plate_heat_flux_w_m2` 由平均速度与陆地
   比例给出板块所排热流；超过 `plate_heat_flow_budget_w_m2` 时引擎给出警告。
 - **速度场**：向量化叉积一次算出全部节点速度（单位球坐标 → 乘
@@ -725,11 +725,11 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
 ## 5. 构造时间演化
 
 > 时间演化由 `tectonic_simulator.py` 实现（`run_tectonic_evolution`，算法
-> `cortial2019`，`tectonic_steps` 控制步数，nacrea 为 50 步）。§5.1–§5.3 描述
+> `cortial2019`，`tectonic_steps` 控制步数，演示世界为 50 步）。§5.1–§5.3 描述
 > **当前实现**；威尔逊循环未实现部分与随时间变化的行星物理参数在 §13
 > 「未实现设计余量」。核心参考：Cortial et al. 2019（见[附录 D](#附录-d-论文解读--cortial-et-al-2019-procedural-tectonic-planets)）。
 
-**现状管线是「指定现状」模式（作者裁决 2026-10-20）**：有 geography.yaml 时，地壳类型由作者的海陆锚点决定，
+**现状管线是「指定现状」模式（用户裁决 2026-10-20）**：有 geography.yaml 时，地壳类型由作者的海陆锚点决定，
 演化期间板块边界被海岸吸附成本钉在大陆边缘，演化结束后按锚点重新锚定；构造演化只负责生成现状的板块边界、累积
 汇聚与伸展量和造山带，**不搬运地壳**，这是设计而非缺陷。大陆漂移由地质时间轴（地壳质点运动学，
 [geological-timeline.md](../proposals/geological-timeline.md)）和新世界的演化模式
@@ -764,7 +764,7 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
    多数票平滑（`_smooth_partition`）→ 飞地合并（`_merge_plate_enclaves` /
    `_merge_enclosed_plates`）。
 
-**时长模式**（`tectonic_duration_my > 0`，nacrea 与 earthlike 模板）：演化时长是世界输入；步长按该世界最快
+**时长模式**（`tectonic_duration_my > 0`，演示世界与 earthlike 模板）：演化时长是世界输入；步长按该世界最快
 板块的实际速度推导（`_auto_compute_dt`：`δt = 3 · √(4πR²/N) / v_max`，最快板块每步最多移动约 3 格），
 步数 = 时长 ÷ 步长（`_evolution_steps`），每步都重剖分；裂解率按每百万年给出（`rift_rate_per_my`），
 裂解冷却期约 8 Myr。未设时长时沿用步数模式（`tectonic_steps`，v_max 假定 10 cm/yr、每 10 步重剖分）。
@@ -876,7 +876,7 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 1. **接触格与类型**：汇聚边界上、速率高于 0.3 cm/yr、紧邻另一板块的格子。两侧各取该板块 500 km 内
    的陆壳占比：都过半为碰撞，俯冲侧取较小的板块；一侧过半为安第斯型，洋壳一侧俯冲；都不过半的洋—洋
    边界留给岛屿目录。同一板块对、相距 150 km 以内的接触格连成一段。
-2. **碰撞开始时刻与积分汇聚量**：演化结束后的边界整形会把边界移开（nacrea 上终态接触格到最近的演化
+2. **碰撞开始时刻与积分汇聚量**：演化结束后的边界整形会把边界移开（演示世界上终态接触格到最近的演化
    汇聚格中位约 100 km，90 分位约 400 km），所以每个接触格读取 400 km 内最近的演化汇聚格的
    `convergent_duration_my` 与 `convergent_run_km`。留存缩短量逐格计算（边界会弯折、斜交程度沿走向变化，
    整段共用一个中位数会把正面段的汇聚量套到斜交段上）；段内中位数作为摘要，逐格量另存于契约的完整记录。
@@ -890,9 +890,9 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 5. **留存缩短量**：碰撞格为 (min(积分汇聚量, 3000 km) − 180 km − 现今速率 × 断离时长) × (1 − 逃逸比)，
    不小于零，再加缩短比 × 碰撞前汇聚量（碰撞前的安第斯型阶段）；安第斯型为缩短比 × 积分汇聚量。3000 km 是
    地球最大碰撞（印度—亚洲）的量级：碰撞阻力让板块减速，而「指定现状」模式下大陆不动，合成边界可以在大陆
-   内部持续汇聚几乎整段演化（nacrea 最多约 8000 km）。断离时长缺省 10 My，缩短比缺省 0.026（地球洋陆边缘按汇聚量加权的观测值）。
+   内部持续汇聚几乎整段演化（演示世界最多约 8000 km）。断离时长缺省 10 My，缩短比缺省 0.026（地球洋陆边缘按汇聚量加权的观测值）。
 
-一致性提示：作者开始时刻超过构造演化长度；碰撞太年轻、尚未开始增厚的段数。nacrea 当前 26 个碰撞段的
+一致性提示：作者开始时刻超过构造演化长度；碰撞太年轻、尚未开始增厚的段数。演示世界当前 26 个碰撞段的
 开始时刻中位约 21 My、75 分位约 25 My，其中 13 段尚未开始增厚。
 
 ---
@@ -947,7 +947,7 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
    高程截面积为 A / 6.6。剖面两翼坡度都取 0.6°（地球格子平均翼部坡度的中位数，观测拟合；喜马拉雅前缘
    约 2.8° 的陡前缘类别留待以后）；顶部平均高程不超过
    上限再减去大陆基准高程：碰撞型上限由力平衡推出（`collision_cap_m`：Airy 补偿高原的浮力
-   ρc·g·h·(H0 + h·ρm/(2Δρ)) 等于以青藏 5.0 km 标定的可传递力，强度系数暂取 1；nacrea 约 4.82 km），
+   ρc·g·h·(H0 + h·ρm/(2Δρ)) 等于以青藏 5.0 km 标定的可传递力，强度系数暂取 1；演示世界约 4.82 km），
    安第斯型取阿尔蒂普拉诺 3.8 km 按 9.81/g 缩放（`andean_cap_m`）；截面积超过楔形容量时，
    多出的部分在上覆板块一侧铺成高原。每个非洋壳格子在所有边界段中取最高的剖面：前楔一侧是该段的俯冲板块，
    后楔一侧是边界以外的全部非洋壳格子（上覆高原可以跨越几块板块），距离沿该侧格子的图距离量；每段的搜索
@@ -963,8 +963,8 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
    青藏 240 m、阿尔蒂普拉诺 304 m 的水平；在网格尺度上青藏内部山脉遍布高原面、并不集中在古缝合带，所以场是
    分布式的。带通核沿造山带走向拉长（`orogen_strike_frame` 给出走向与一致度：造山带起伏先做 150 km 平滑，再取等高线方向，
    结构张量在 300 km 范围内平均，所以高原内部继承翼部的走向）；沿走向核宽为横向的 1 到 `orogen_mesoscale_anisotropy`
-   倍（缺省 3，数值闭合），按一致度过渡，走向不明确处退回各向同性。拉长后 nacrea 两块高原内部 150 km 尺度起伏为 265 m 与
-   257 m。nacrea 的现装地形不含此阶段，在其 `terrain_config.yaml` 中设为 0，全层重生成时切换。
+   倍（缺省 3，数值闭合），按一致度过渡，走向不明确处退回各向同性。拉长后演示世界两块高原内部 150 km 尺度起伏为 265 m 与
+   257 m。演示世界的现装地形不含此阶段，在其 `terrain_config.yaml` 中设为 0，全层重生成时切换。
    **亚格子起伏与峰顶**（阶段 C，`subgrid_relief.py`）：地形阶段之后，陆地格子写入 `relief_std_m`（格内
    高程标准差）与 `peak_elevation_m`（格内最高点）。μ = c·Δx·S / (1 + c·Δx·S / μ_sat)，S 为与陆地邻格平均
    高程差的平均坡度，Δx 为格距，c ≈ 0.97、μ_sat ≈ 2.9 km；峰顶 = 平均 + 3.5μ。标定用地球 2722 个被 Copernicus
@@ -1006,7 +1006,7 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
    全球均值 1），极大在向星点、背星点与两极，四个火山省按最近的极大划分（`province_index`）。当地热管热流 =
    max(q(t)·a·Ĥ − q_plate, 0)，q_plate 为板块按半空间冷却排出的热流（`tidal_physics.plate_heat_flux_w_m2`），
    每 W/m² 合每百万年 5.26 km 岩层（`heat_pipe_rate_km_my`）。`heat_segments` 把时间线分成静息段与潮汐期（阈值
-   `active_threshold_w_m2`）：最近 200 万年用世界给的正典热流，更早到 2000 万年按集合统计带种子抽取；潮汐期各火山省
+   `active_threshold_w_m2`）：最近 200 万年用世界给定的基准热流，更早到 2000 万年按集合统计带种子抽取；潮汐期各火山省
    的活跃度按 `province_activity_sigma_ln` 随机抽取，最近一期取 `latest_phase_activity`。每块地壳沿板块欧拉极回溯，
    离开所在板块即停止；每段内喷口密度 = 当地热管热流 ÷ 单口功率 2.4×10¹¹ W（木卫一 1.0×10¹⁴ W ÷ 417 个火山口），
    每口建一座 0.4° 的宽缓盾（木卫一盾的坡度 0.2–0.6°），体积 = 单口岩浆量 × min(火山间距 ÷ 板块速度, 段长) ×
@@ -1064,8 +1064,8 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 得每个陆壳 cell 到最近源的距离 `d`，再按 Hermite smoothstep 下压。源由 `interior_lowland_origin` 决定：
 缺省 `orogen` 取汇聚边界 cell（`boundary_type == "convergent"` 且 `distance_to_boundary_km == 0`）与全部带造山带
 起伏的 cell（活动与老造山带组合后大于 0，由调用方以 `orogen_support` 传入）的并集；`boundary` 只取汇聚边界 cell。
-造山带不是克拉通内部：宽高原从边界向内展宽数百千米，只按边界起算会把高原内部压到力平衡上限以下（nacrea 两块
-主要高原约 460 m），所以缺省从造山带覆盖范围的外缘起算。nacrea 的现装地形按 `boundary` 生成，在其
+造山带不是克拉通内部：宽高原从边界向内展宽数百千米，只按边界起算会把高原内部压到力平衡上限以下（演示世界两块
+主要高原约 460 m），所以缺省从造山带覆盖范围的外缘起算。演示世界的现装地形按 `boundary` 生成，在其
 `terrain_config.yaml` 中显式保留，计划中的全层重生成时切换。
 
 ```
@@ -1130,9 +1130,9 @@ age = max_age · d_div / (d_div + d_conv)
 
 不能同时到达两类边界的海洋 cell（孤立盆地）保持均匀 `oceanic_elevation_m`。
 
-**nacrea 参数**（活跃地质体 + 较高重力）：
+**演示世界参数**（活跃地质体 + 较高重力）：
 
-| 参数 | nacrea 值 | 地球参考 |
+| 参数 | 演示世界值 | 地球参考 |
 |------|----------|---------|
 | `ocean_ridge_depth_m` | 2500 | ~2500 |
 | `ocean_subsidence_coeff` | 350 | ~350 |
@@ -1171,9 +1171,9 @@ age = max_age · d_div / (d_div + d_conv)
    （海拔高于海平面且有海洋邻居）施加海岸过渡，不论地壳类型——O-C 俯冲带下插侧
    （物理上是海沟）和大陆海岸山一起平滑（§4.4 海岸过渡）。随后施加弧前楔（§7.1 第 2c 步）。
 7. **海平面末次微调**（技术债 47）：弧前楔等后处理在第 1 步之后改变了陆地面积。在最终地表上按同一口径再解一次
-   海平面，使陆面比例回到 `target_land_fraction`；此时淹没的陆壳已是陆架，海平面只需移动几十米（nacrea 约
+   海平面，使陆面比例回到 `target_land_fraction`；此时淹没的陆壳已是陆架，海平面只需移动几十米（演示世界约
    −18 m），露出陆架内缘一圈浅滩。陆架不重铺：它随海平面而定，重铺会让校准沿铺陆架之前的陡坡一路追下去
-   （nacrea 需压低约 480 m）。
+   （演示世界需压低约 480 m）。
 8. **地理钉扎** `_apply_geography_pins`：钉扎 authored 高程（最后覆盖）。`pin_exponent>1`
    （削峰）只放大「高于目标」的下压方向，低于目标（海沟）保持线性上拉——避免把
    feature 软边上的深沟 cell 对称指数化抬成山（§4.4 钉扎过抬修复）。拉动量不超过到目标的偏差
@@ -1182,7 +1182,7 @@ age = max_age · d_div / (d_div + d_conv)
    人工海峡）随后作用于所有格子。
 9. **不做渐近压缩**：格子值是格子平均高程，海沟的格子平均深度由第 2c 步的挠曲剖面给出，海洋深度上限
    `isostasy_max_ocean_depth_m` 只是沟轴点深度的检验量。陆地上限
-   `isostasy_max_continental_elevation_m`（峰顶高度，nacrea 8443 m）不再压缩格子平均高程，造山带的平均高程由
+   `isostasy_max_continental_elevation_m`（峰顶高度，演示世界 8443 m）不再压缩格子平均高程，造山带的平均高程由
    §7.1 第 2b 步的剖面上限约束；为抹平压缩台阶而设的陆地拉普拉斯平滑一并取消（对称版
    `cortial2019_gaussian` 仍保留旧的海沟凹槽、压缩与平滑）。
 
@@ -1276,7 +1276,7 @@ age = max_age · d_div / (d_div + d_conv)
 | `lake_depth_m` | 50 | 10 – 400 | 湖面低于溢流点深度 |
 
 > **noise_scale 与物理波长的换算**：OpenSimplex 在单位球面 (x,y,z) 上采样，
-> 特征波长 ≈ **R / scale**（R = 行星半径，nacrea = 6817 km）：
+> 特征波长 ≈ **R / scale**（R = 行星半径，演示世界 = 6817 km）：
 > scale 0.5 → ~13,600 km（全球级）；2.0 → ~3,400 km（大陆级）；
 > 3.0 → ~2,300 km（板块级）；5.0 → ~1,400 km（区域级）。
 
@@ -1424,7 +1424,7 @@ def check_polar_configuration(
    控制。年平均由逐日平均日照（Hartmann 2016 式 3.7，与气候层
    `climate_seasonality` 同一实现）对赤纬周期取样平均；太阳常数
    S₀ = 1361·L/d² 由恒星光度与轨道距离解析。门的穿越纬度因此跟随黄赤交角与
-   恒星通量走（0.50 在地球 ≈67°；在 ε=14.9° 极区更暗的 nacrea ≈62°），
+   恒星通量走（0.50 在地球 ≈67°；在 ε=14.9° 极区更暗的演示世界 ≈62°），
    换星无需调参。
 2. **海陆分域（南北不对称的来源）**：地球上北极圈陆地是苔原而南极承大陆穹丘，
    差异是地理的（北冰洋加热沿岸）而非天文的。以到最近海洋的测地距离
@@ -1438,9 +1438,9 @@ def check_polar_configuration(
 3. **穹丘剖面（完美塑性）**：冰厚 h(x) = √(2·τ_d·x/(ρ_i·g))，x 为到冰缘
    的测地距离（穹丘子图内从边界 cell 多源 Dijkstra；子图隔离保证冰只在陆地上
    传播、绝不穿过海洋）。驱动应力 τ_d = 40 kPa（观测冰盖范围 50–100 kPa，
-   Cuffey & Paterson 2010），世界重力直接进入——重力更大的世界冰更薄。nacrea
+   Cuffey & Paterson 2010），世界重力直接进入——重力更大的世界冰更薄。演示世界
    北极核心（≥77°N）冰面均值 ~2320 m、峰值 ~4856 m（南极 Bedmap2 地面冰均值
-   ~2048 m，Dome A 4093 m）；南半球暮光大陆全境距海 < 700 km，只出冰帽
+   ~2048 m，Dome A 4093 m）；南半球晨昏侧大陆全境距海 < 700 km，只出冰帽
    （≤500 m，斯瓦尔巴式景观）。
 
 | 参数 | 默认值 | 物理含义 |
@@ -1568,7 +1568,7 @@ CVT 管线输出直接对接现有 `MapManager` 和 `MapLayerRegistry`：
 # 创建/更新地图
 manager = MapManager(world_dir)
 manager.create_map(
-    planet_id="nacrea",
+    planet_id="demo",
     source="cvt_pipeline",
     cvt_mesh=cvt_result,
     layers={
@@ -1580,7 +1580,7 @@ manager.create_map(
 )
 
 # 注册图层
-registry = MapLayerRegistry(planet_id="nacrea")
+registry = MapLayerRegistry(planet_id="demo")
 registry.raster_layers["elevation"] = RasterLayerMeta(
     layer_type=MapLayerType.ELEVATION,
     source="engine-derived",
@@ -1640,7 +1640,7 @@ registry.raster_layers["elevation"] = RasterLayerMeta(
 
 ## 12. 性能
 
-当前基线：nacrea（200k 胞、构造 ×50）全量构建 **~391s**（geological 238s + climate 147s +
+当前基线：演示世界（200k 胞、构造 ×50）全量构建 **~391s**（geological 238s + climate 147s +
 ecology 5s；`build_profile.json` 逐阶段计时）。地质段内 tectonics（50 步演化 + 加权重采样）
 ~105s 占主导，其余为 terrain ~44s / mesh ~33s / export ~27s / plates ~13s。
 噪声内核为 **Numba JIT**（`noise_kernels.py`，`@njit(parallel=True)`；`opensimplex` 的

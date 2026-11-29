@@ -72,7 +72,7 @@ _OMEGA = 7.292115e-5
 #: Near-surface air density (kg/m³), Holland's reference value.
 _AIR_DENSITY_KG_M3 = 1.15
 
-#: Nacrea tropical-cyclone outer cloud shield (km): 2–3× Earth, 1500–2500 km
+#: Demo-moon tropical-cyclone outer cloud shield (km): 2–3× Earth, 1500–2500 km
 #: per the GCM scaling note.  The L1 track entry may override it.
 _TROPICAL_OUTER_KM = 1800.0
 
@@ -964,7 +964,7 @@ def synthetic_cyclones(
     extratropical storm track at 52–58°.  The extratropical comma scale is
     larger than Earth's because the deformation radius at 55° is about 3×
     Earth's at 45° (``docs/knowledge/climatology/day_length_effects.md``).
-    Counts follow the canon: 4–5 tropical storms per local year (a snapshot
+    Counts are fixed creative constants: 4–5 tropical storms per local year (a snapshot
     holds about one per hemisphere) and 2–3 extratropical systems per
     hemisphere.  Positions, phases, sizes and intensities are random draws —
     L1 replaces this function with real tracks.

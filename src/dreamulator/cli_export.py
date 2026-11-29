@@ -7,7 +7,7 @@ axis: ``/read-map`` skill, ``ai civ``, and CI auditing all need headless layer
 rasters without a browser or manual screenshots.
 
 Usage:
-    dreamulator map layers nacrea --layers terrain,koppen,biome,agriculture,habitability
+    dreamulator map layers demo --layers terrain,koppen,biome,agriculture,habitability
 """
 
 from __future__ import annotations
@@ -703,7 +703,7 @@ def export_region(
 def export_build(
     pack: Path = typer.Argument(
         help="Region pack ROOT dir (with input/ subdir), e.g. "
-        "data/worlds/nacrea/packs/nacrea-15_-100_550km"
+        "data/worlds/demo/packs/demo-15_-100_550km"
     ),
     td: Path | None = typer.Option(
         None,
@@ -812,7 +812,7 @@ def _canvas_sheet_home(pack: Path, kind: str) -> Path:
 def export_render(
     pack: Path = typer.Argument(
         help="Region pack ROOT dir (with input/ subdir), e.g. "
-        "data/worlds/nacrea/packs/nacrea-15_-100_550km"
+        "data/worlds/demo/packs/demo-15_-100_550km"
     ),
     style: str = typer.Option(
         "satellite",
@@ -850,7 +850,7 @@ def export_render(
         None,
         "--vegetation-palette",
         help="relief only: JSON biome-name→colour overrides (#rrggbb or [r,g,b]); "
-        "e.g. a world whose photosynthetic canon is not green",
+        "e.g. a world whose photosynthetic pigments are not green",
     ),
     svg: bool = typer.Option(False, "--svg/--no-svg", help="Also write the vector SVG sheet"),
 ) -> None:
@@ -1132,11 +1132,13 @@ def export_clouds(
         False,
         "--cyclones",
         help="Overlay L3 cyclone templates: with --weather-pack the pack's real moving "
-        "extratropical tracks plus canon-parametric tropical storms; otherwise the "
+        "extratropical tracks plus parametric tropical storms; otherwise the "
         "synthetic placeholder set",
     ),
     cyclone_seed: int = typer.Option(
-        31, "--cyclone-seed", help="Cyclone seed (synthetic set, or the tropical canon sampler)"
+        31,
+        "--cyclone-seed",
+        help="Cyclone seed (synthetic set, or the tropical parametric sampler)",
     ),
     debug: bool = typer.Option(
         False,
@@ -1179,7 +1181,7 @@ def export_clouds(
     fall back to the precipitation + SLP-anomaly placeholder.  The
     noise/warp/streak machinery is the permanent part.  ``--cyclones`` adds L3
     cyclone templates — with ``--weather-pack`` the set is the pack's real
-    moving extratropical tracks at that frame plus canon-parametric tropical
+    moving extratropical tracks at that frame plus parametric tropical
     storms (the pack's quasi-stationary lows stay hidden unless
     ``--stationary-lows``), without a pack it is the synthetic placeholder.
     ``--weather-pack`` switches the conditioning to the model's
@@ -1327,9 +1329,7 @@ def export_clouds(
             radius_km=radius_km,
             ocean_fraction=ocean_fraction,
         )
-        cyclone_source_label = (
-            "weather pack tracks (moving extratropical) + parametric tropical (canon)"
-        )
+        cyclone_source_label = "weather pack tracks (moving extratropical) + parametric tropical"
         n_extra = sum(c.kind == "extratropical" for c in cyclone_set)
         console.print(
             f"  cyclones: {len(cyclone_set)} from weather pack "

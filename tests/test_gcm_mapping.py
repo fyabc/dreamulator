@@ -72,7 +72,7 @@ def test_flux_scales_with_luminosity_and_distance() -> None:
 
 
 def test_year_from_kepler_matches_canon() -> None:
-    """Nacrea canon: a=0.3532 AU around a 0.59 M☉ star → ~99.8 24-hour days."""
+    """Demo canon: a=0.3532 AU around a 0.59 M☉ star → ~99.8 24-hour days."""
     dim_star = dict(STAR, mass=0.59)
     close_orbit = dict(ORBIT, semi_major_axis_au=0.3532124639)
     params = map_planet(PLANET, dim_star, close_orbit)
@@ -155,14 +155,14 @@ def test_map_world_earth_planet_orbits_star() -> None:
     assert params.startemp == pytest.approx(5772.0)
 
 
-def test_map_world_nacrea() -> None:
-    """End-to-end against the real nacrea inputs (E3 canon values)."""
+def test_map_world_demo() -> None:
+    """End-to-end against the real demo inputs (E3 canon values)."""
     import pathlib
 
-    world = pathlib.Path(__file__).resolve().parents[1] / "data" / "worlds" / "nacrea"
+    world = pathlib.Path(__file__).resolve().parents[1] / "data" / "worlds" / "demo"
     if not (world / "layers/astronomy/input/stellar.yaml").exists():
-        pytest.skip("nacrea world data not present")
-    params = map_world(world, "satellite_nacrea")
+        pytest.skip("demo world data not present")
+    params = map_world(world, "satellite_demo")
     assert params.radius == pytest.approx(1.07)
     assert params.gravity == pytest.approx(10.28, abs=0.01)
     assert params.rotationperiod == pytest.approx(3.1336)

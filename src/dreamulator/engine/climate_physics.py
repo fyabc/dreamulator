@@ -259,7 +259,7 @@ def lat_gradient_from_omega(
 
     Examples:
         Earth  (P=1.0):  45.0 × 1.0^0.3     = 45.0 °C
-        nacrea (P=3.23): 45.0 × 3.23^(-0.3) ≈ 31.6 °C
+        demo moon (P=3.23): 45.0 × 3.23^(-0.3) ≈ 31.6 °C
         Venus  (P=243):  45.0 × 243^(-0.3)  ≈  8.7 °C
     """
     omega_ratio = 1.0 / rotation_period_days  # Ω / Ω⊕
@@ -288,10 +288,10 @@ def hadley_extent_from_rotation(
     O(20%)).  The cap at 90° is the global-cell regime — for R_t ≳ 2.5 the
     axisymmetric cell fills the hemisphere.
 
-    Known limitation (why nacrea keeps an explicit override): the solstitial
+    Known limitation (why the demo world keeps an explicit override): the solstitial
     winter cell goes global far more readily than the equinox scaling
     predicts (Faulk et al. 2017: global cross-equatorial cell at Ω ≤ Ω⊕/8),
-    and nacrea's weak obliquity (9°) shrinks Δ_H — the axisymmetric formula
+    and the demo moon's weak obliquity (9°) shrinks Δ_H — the axisymmetric formula
     gives ~60° where the GCM evidence (ExoPlaSim PoC mass streamfunction,
     single-signed to the pole at Ω = 0.318) shows a global cell.  Worlds in
     that regime set ``hadley_extent_deg: 90`` explicitly (escape hatch).
@@ -1442,7 +1442,7 @@ def soil_bucket_monthly(
     # bisection reaches it to the requested tolerance.  Iterating the cycle
     # instead converges at the map's own slope, which is exactly 1 wherever a
     # year neither empties nor fills the store — those cells never closed
-    # (nacrea ran the 100-cycle cap out at a 0.57 mm residual, 2026-11-01).
+    # (the demo world ran the 100-cycle cap out at a 0.57 mm residual).
     low = np.zeros(n)
     high = np.full(n, float(capacity_mm))
     cycles = 0

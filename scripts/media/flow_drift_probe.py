@@ -19,8 +19,8 @@ from dreamulator.gcm.weather_pack import load_pack
 from dreamulator.media.cloud_advection import advect_equirect, advection_substeps
 from dreamulator.media.weather_conditioning import blend_weather_frames, frame_from_pack
 
-STILL = Path("exports/globe/nacrea-gcm-t42-712-f400")
-PACK = Path("exports/weather/nacrea-gcm-t42-712")
+STILL = Path("exports/globe/demo-gcm-f400")
+PACK = Path("exports/weather/demo-gcm")
 OUT = Path("exports/globe")
 W, H = 2048, 1024
 RADIUS_KM = 6816.97

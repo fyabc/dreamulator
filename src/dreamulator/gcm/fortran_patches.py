@@ -16,8 +16,8 @@ Patches (2026-10-26, T85 diagnosis):
   face coefficients ``duroff``/``dvroff``.  Storage stays non-negative only for
   ``Δt λ <= 1``, and ``Δt λ > 2`` makes an alternating mode grow.  The flow
   coefficient scales as ``4.2 / Δx · slope^0.18``, so finer grids raise ``λ``
-  faster than their shorter atmosphere step lowers ``Δt``: nacrea T85 at
-  20 min reached ``Δt λ = 3.57`` and crashed, and T42 at 45 min reaches 1.53.
+  faster than their shorter atmosphere step lowers ``Δt``: the demo world at
+  T85 with 20 min reached ``Δt λ = 3.57`` and crashed, and T42 at 45 min reaches 1.53.
   The patch derives ``n = ceil(Δt · max λ)`` from the coefficients actually in
   use (once, on the first routing call, identical on every MPI rank), routes
   ``n`` sub-steps of ``Δt / n`` with the land source held over the step, and
@@ -43,7 +43,7 @@ Patches (2026-10-26, T85 diagnosis):
   ``nspinit`` rebuilds ``sp`` from the orography.
 
 With all four, a continuous run and a run split by a restart are bit-identical
-(nacrea T42 and T85 checks, 2026-10-26).
+(demo-world T42 and T85 checks, 2026-10-26).
 
 - **High-frequency humidity output** (``plasim.f90``, ``gridpointd``).
   Spectral humidity ``sqout`` was refreshed only on ordinary output steps,

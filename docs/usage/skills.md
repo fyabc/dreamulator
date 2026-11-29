@@ -9,8 +9,8 @@ Claude Code 以 `/技能名 参数` 触发，Codex 以 `$技能名 参数` 触�
 
 | 技能 | 用途 | 触发示例 |
 |---|---|---|
-| `/grill-world` | 拷问世界设定（设定 vs 引擎派生事实 vs 理论），跨层找矛盾并产出决策记录 | `/grill-world nacrea civilizations` |
-| `/read-map` | 视觉 + 数据双路交叉校验读取地图图层，抽取海陆/气候/生态/文明结构 | `/read-map nacrea` |
+| `/grill-world` | 拷问世界设定（设定 vs 引擎派生事实 vs 理论），跨层找矛盾并产出决策记录 | `/grill-world demo civilizations` |
+| `/read-map` | 视觉 + 数据双路交叉校验读取地图图层，抽取海陆/气候/生态/文明结构 | `/read-map demo` |
 | `/narrate` | 生成世界口语化描述 | `/narrate earth --branch pangea` |
 | `/audit-doc` | 审计文档↔代码一致性（file:line 引用、反引号符号、参数字段是否仍存在），产出失效清单并记入 `docs/design/audit/` | `/audit-doc geological-pipeline` |
 | `/diagnose-climate` | 诊断气候引擎结果异常（Köppen 群系偏多/偏少、区域降水/温度异常），区分 Earth vs 架空世界，第一性定位根因 | `/diagnose-climate earth/climate-dev` |
@@ -72,4 +72,4 @@ pipelines/ 技术参考的守护者：检查文档中的 file:line 引用、反�
 - **触发**：`/diagnose-climate <world>[/<branch>]`
 - **依赖**：`scripts/climate/diagnose_*.py` 诊断脚本群 + `validate_climate.py` +
   `map/query.py::cell_facts`
-- **产出**：根因诊断 + 修复方案；修复须过 nacrea 回归（同物理原则）
+- **产出**：根因诊断 + 修复方案；修复须过演示世界回归（同物理原则）

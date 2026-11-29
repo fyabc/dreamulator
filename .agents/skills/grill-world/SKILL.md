@@ -1,6 +1,6 @@
 ---
 name: grill-world
-description: 拷问世界设定（设定 vs 引擎派生事实 vs 理论），跨层找矛盾并产出决策记录。当需要审一个世界/层/文明的自洽性时使用（如 grill-world nacrea civilizations）。
+description: 拷问世界设定（设定 vs 引擎派生事实 vs 理论），跨层找矛盾并产出决策记录。当需要审一个世界/层/文明的自洽性时使用（如 grill-world demo civilizations）。
 ---
 
 # grill-world — 世界设定拷问
@@ -38,7 +38,7 @@ description: 拷问世界设定（设定 vs 引擎派生事实 vs 理论），�
 | 地理锚点 | 文明锚点 vs 实际地形/海岸/板块 | geography + 地图 |
 | 气候一致性 | 农业/生活方式 vs Köppen/降水/季节 | climate_summary |
 | 生态一致性 | 驯化潜力 vs 作物/役畜/大型草食动物（如「锚点三高率低 → 起源内陆」） | ecology_summary + cell_facts |
-| 层内逻辑 | 同层设定自相矛盾（如「声呐航海」vs「洁净星空应天文导航」） | 该层 input |
+| 层内逻辑 | 同层设定自相矛盾（如设定的航海方式与设定的天空条件不相容） | 该层 input |
 | 跨层因果 | 上层是否依赖已推翻的下层设定 | 全链 |
 | 数值 | 文档手抄数字 vs 引擎输出 | derived + diff |
 | 边缘条件 | 极昼夜/日食季/潮汐极值 | 事实上下文 |
@@ -49,8 +49,3 @@ description: 拷问世界设定（设定 vs 引擎派生事实 vs 理论），�
 - 每条拷问 → `data/worlds/<world>/design-notes/00NN-<slug>.md`（ADR：`status` / `checked_against` / 结论）
 - 拷问确认自洽 → `accepted`；发现矛盾并改设定 → 旧记录 `superseded` + 新记录；OPEN → 升级用户
 - 反复出现的「这类矛盾」→ 沉淀为引擎不变式测试 / 新维度（改进环，harness.md §12）
-
-## 首例参照
-
-`data/worlds/nacrea/layers/civilization/input/civilizations.yaml` 的 #9 拷问：
-驯化潜力 vs 锚点、Aegis 地平线 vs「巨眼崇拜」、光污染 vs 声呐/天文——对应决策记录 0001–0006。

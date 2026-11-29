@@ -1,4 +1,4 @@
-"""Real-track and canon-parametric cyclone sources for the orbital chain (L3).
+"""Real-track and parametric cyclone sources for the orbital chain (L3).
 
 The weather pack's ``tracks.json`` carries TempestExtremes-style tracks with
 per-6-hour points (position, central and environment pressure, radii, motion
@@ -12,15 +12,14 @@ Selection rules (agreed with the GCM side, 2026-10-23):
   mostly land heat lows and basin lows, and drawing them as storms misleads;
 * the pack's tropical tracks are not used: at T42 they are monsoon
   depressions, not resolved tropical cyclones.  Tropical cyclones come from
-  the parametric canon instead (author ruling, design-notes 0020): about
-  8 per local year (a creative canon constant), genesis positions and seasons
-  drawn from ``tc_genesis_potential`` outside |lat| < 8°, intensity capped by
-  ``tc_potential_intensity``.  The cloud-shield size is not a canon constant:
-  it is the largest radius at which the storm's own wind still dominates the
-  ambient wind difference across the shield (author ruling 2026-10-25: the
-  wind data outrank the old 1500–2500 km canon size), so calm inner tropics
-  allow broad gyres and the westerly ramp toward the jet clips shields to
-  compact cores trailing downwind cirrus plumes.
+  the parametric model instead: about 8 per local year (a fixed creative
+  constant), genesis positions and seasons drawn from ``tc_genesis_potential``
+  outside |lat| < 8°, intensity capped by ``tc_potential_intensity``.  The
+  cloud-shield size is not a fixed constant: it is the largest radius at
+  which the storm's own wind still dominates the ambient wind difference
+  across the shield, so calm inner tropics allow broad gyres and the westerly
+  ramp toward the jet clips shields to compact cores trailing downwind
+  cirrus plumes.
 
 The tropical storms move with the pack's mid-level steering flow integrated
 from genesis, so recurvature emerges from the ambient wind rather than being
@@ -32,7 +31,7 @@ given (pack, seed).
 
 Epistemic status (per engine discipline §9): the extratropical half is model
 output passed through; the tropical half is a parametric template on top of
-model-derived potential fields — the count is a creative-canon constant, the
+model-derived potential fields — the count is a fixed creative constant, the
 position/season distribution and the intensity cap are model fields.
 """
 
@@ -50,9 +49,9 @@ from dreamulator.media.cyclone_render import Cyclone, holland_wind_m_s
 if TYPE_CHECKING:
     from dreamulator.gcm.weather_pack import WeatherPack
 
-#: Tropical cyclones per local year (canon, design-notes 0020).
+#: Tropical cyclones per local year (a fixed creative constant).
 TROPICAL_PER_YEAR = 7.0
-#: Genesis belt: no generation inside |lat| < 8° (canon).
+#: Genesis belt: no generation inside |lat| < 8° (a fixed creative rule).
 GENESIS_MIN_ABS_LAT = 8.0
 #: sin of the belt edge, the vorticity reference for the dead-zone burn rate.
 _SIN_MIN_LAT = math.sin(math.radians(GENESIS_MIN_ABS_LAT))
@@ -81,7 +80,7 @@ SHIELD_LO_KM = 250.0
 SHIELD_HI_KM = 1500.0
 #: Extratropical detection gates.  T42 resolves planetary-wave troughs, not
 #: individual frontal cyclones; detections this polar or with a core radius
-#: this large are the circumpolar vortex, not storms (measured in the nacrea
+#: this large are the circumpolar vortex, not storms (measured in the demo world's
 #: pack: detections at −85° with rmax ≈ 1700 km, "Vmax" 200+ m/s; tracked
 #: fronts stay in the 500–1000 km range).
 EXTRATROPICAL_MAX_ABS_LAT = 70.0
@@ -281,7 +280,7 @@ def pack_local_years(tmeta: dict[str, Any]) -> float:
 
     The phase lies in [0, 1) and wraps at every perihelion-to-perihelion year,
     so the span is the sum of the frame-to-frame advances with each wrap
-    counted as a full turn; a one-model-year nacrea pack spans about 3.7 local
+    counted as a full turn; a one-model-year demo-world pack spans about 3.7 local
     years.  A pack without a phase, or one advancing less than a twentieth of a
     year, counts as one year.
     """
@@ -324,7 +323,7 @@ def _lifecycle_vmax(tau: float, peak: float) -> float:
 
 
 class TropicalCycloneSource:
-    """Parametric tropical cyclones per the canon, drawn once from the pack.
+    """Parametric tropical cyclones per the fixed creative rule, drawn once from the pack.
 
     Genesis times follow the per-frame total of ``tc_genesis_potential``
     (so the seasonal peaks live in the field itself), positions follow the
@@ -392,7 +391,7 @@ class TropicalCycloneSource:
             duration_h = float(rng.uniform(96.0, 240.0))
             rmax_km = float(rng.uniform(100.0, 220.0))
             # Coherent shield at peak intensity against the ambient wind at
-            # genesis (see coherent_shield_km): the environment, not a canon
+            # genesis (see coherent_shield_km): the environment, not a fixed
             # constant, sizes the storm.  Invert Holland at Rmax for the peak
             # deficit, same as .at() does per frame.
             dp_peak = peak * peak * math.e * _AIR_DENSITY_KG_M3 / (_HOLLAND_B * 100.0)
@@ -517,7 +516,7 @@ class TropicalCycloneSource:
         return lat, lon, u, v, life_used
 
     def at(self, frame: float) -> list[Cyclone]:
-        """All canon tropical cyclones alive at ``frame``.
+        """All parametric tropical cyclones alive at ``frame``.
 
         A storm is alive while its life budget lasts; the budget burns at the
         frame rate outside the genesis belt and faster in the equatorial dead
@@ -577,7 +576,7 @@ def weather_cyclones_at_frame(
     tropical: TropicalCycloneSource | None = None,
     ocean_fraction: np.ndarray | None = None,
 ) -> list[Cyclone]:
-    """The frame's full cyclone set: real extratropical + canon tropical.
+    """The frame's full cyclone set: real extratropical + parametric tropical.
 
     ``tropical`` lets a frame sequence (the L4 video) reuse one source so the
     sampled genesis events stay identical across calls; without it a source is

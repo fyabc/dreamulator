@@ -1,6 +1,6 @@
 """Occultation geometry for rendering an eclipse on the planet's day side.
 
-A moon-sized occluder (Aegis for nacrea) between the star and the planet
+A large occluder (the gas giant for the tidally locked moon) between the star and the planet
 casts an eclipse whose local depth varies across the visible disk: for each
 surface normal the angular separation between the occluder centre and the
 star decides the fraction of the stellar disk still visible.  The geometry is
@@ -76,7 +76,7 @@ def eclipse_mask(
 
     The shadow centre is offset from the sub-stellar point by the impact
     parameter ``b_km`` toward ``shadow_lon_deg``/``shadow_lat_deg`` — the
-    occluder's zenith direction on the surface (the sub-Aegis point for a
+    occluder's zenith direction on the surface (the sub-planet point for a
     tidally locked moon), so the eclipse band advances toward the occluder
     as the star approaches it in the sky.  Only the day side can be
     eclipsed; the night side keeps its normal lighting.

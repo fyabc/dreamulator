@@ -28,16 +28,16 @@ Windows的work-dir可为 `D:/Data/experiments`。后台启动隐藏窗口，Linu
 
 `run`用于前台／调度器单组；`start --name a --name b`显式批量启动，容量检查先于launch。并发上限 `capacity --max-active N`，注册数量不限、不会自动启动列表全体；每组主要一个CPU核、数学库线程1。Windows暂不强制processor-group affinity，交由OS调度；Linux优先使用不同可用逻辑核。额度较大不表示单条BS多线程加速。
 
-`start --resume`仅明确恢复未闭合保存，完成／采样失败／资源裁剪不能重启或延长。保存检查点不会反复重启积分。旧Nacrea shell启动的活动worker不是本包worker，不直接接管其PID；它们跑完或明确停机后，可以 `import-state` 将已提交portable-state.json以新实验名导入，保留原epoch／粒子／16state，不能把t改0伪装新初态。
+`start --resume`仅明确恢复未闭合保存，完成／采样失败／资源裁剪不能重启或延长。保存检查点不会反复重启积分。旧Demo shell启动的活动worker不是本包worker，不直接接管其PID；它们跑完或明确停机后，可以 `import-state` 将已提交portable-state.json以新实验名导入，保留原epoch／粒子／16state，不能把t改0伪装新初态。
 
 ## 通用初始配置
 
-外部JSON指定 `schema_version`、`model`、`units`、`body_names`、`initial_state`、`diagnostics`、`integration`和`provenance`。没有隐式Nacrea preset或随机seed；所有粒子x/y/z/vx/vy/vz/m/r与实际历元必须明确。body_names和指定pair决定动态绘图面板。
+外部JSON指定 `schema_version`、`model`、`units`、`body_names`、`initial_state`、`diagnostics`、`integration`和`provenance`。没有隐式Demo preset或随机seed；所有粒子x/y/z/vx/vy/vz/m/r与实际历元必须明确。body_names和指定pair决定动态绘图面板。
 
 - `point_mass`：任意数量（至少2）的正质量粒子，保守N体／BS模型。示例 `experiment_server/examples/two-body.json`。不接受潮汐参数后静默忽略。
 - `coupled_ctl`：保留已核验的pairedCTL／J2-spin后端。结构为索引0恒星、1自转母星、2/3/4三颗自转卫星，四spin＋四累计heat共16维；可有其它保守外行星。body名称可变，但结构不是任意数目的自转天体。保留REBOUND5.1.1 ABI断言；不支持未验证的额外形状或多源潮汐。
 
-示例 `nacrea-zero.json`是原0年低Vigil e初态；`nacrea-blue-100k.json`是当前选择蓝线的真实成熟100k原始状态。二者不是同一物理干预历史。通用包可接收其它合法同模型配置，不重新拟合ψ、季节或周期。
+示例 `demo-zero.json` 是低偏心初态；`demo-blue-100k.json` 是同一干预轨迹在 100k 年后的成熟状态。二者不是同一物理干预历史。通用包可接收其它合法同模型配置，不重新拟合ψ、季节或周期。
 
 CTL完整settings包含radii_au／k2／k2tau_yr／inertias／j2_array；配置半径与粒子半径必须一致。`integration`指定eps_rel、eps_abs、interval_yr、checkpoint_yr，保存间隔是输出间隔整数倍，不是BS内部积分步长。严格拒绝未知模型／关键字段、无效索引、NaN、负质量／非法结构。
 
@@ -45,7 +45,7 @@ CTL完整settings包含radii_au／k2／k2tau_yr／inertias／j2_array；配置�
 
 ```text
 server variant -w /persistent/experiments --from-name base --name CTL045 --lag .45
-server variant -w /persistent/experiments --from-name base --name phase01 --phase-deg .1 --body satellite_vigil
+server variant -w /persistent/experiments --from-name base --name phase01 --phase-deg .1 --body satellite_outer
 ```
 
 `lag`相对显式 `provenance.reference_k2tau_yr`，不是反复乘已有倍率。相位变更记录能量／角动量变化，保留质量和16state；参数与相位对照分开，不随机抽很多seed直到凉。同参数同初态复算通常应重复，差异需先查平台／版本／缓存／恢复史，不能从两个不同历史断言唯一数值混沌。

@@ -29,7 +29,7 @@ the COND03 luminosity table enter — its known over-luminosity zero-point
 Domain and limits (documented, not silently applied):
 
 - Applicable to rapidly rotating fluid dynamos — giant planets in practice.
-  Terrestrial-core dynamos (Earth, Nacrea) are outside the domain and stay
+  Terrestrial-core dynamos (Earth, the tidally locked moon) are outside the domain and stay
   authored-only.
 - Saturn-like stably stratified conducting layers and Uranus/Neptune thin
   shell dynamos are excluded by the source paper; no such bodies are
@@ -159,9 +159,8 @@ def estimate_magnetic_field_ut(
 def dipole_moment_am2(field_ut: float, radius_km: float) -> float:
     """Magnetic dipole moment (A m^2) from a surface equatorial field.
 
-    B_eq = mu_0 m / (4 pi R^3) inverted; matches the hand derivation in
-    nacrea's ``layers/astronomy/input/coupled_magnetic.md`` (400 uT at
-    71,355 km -> 1.453e27 A m^2).
+    B_eq = mu_0 m / (4 pi R^3) inverted; the demo world's gas giant (400 uT at
+    71,355 km) corresponds to 1.453e27 A m^2.
     """
     r_m = radius_km * 1000.0
     return field_ut * 1e-6 * (4.0 * math.pi * r_m**3) / MU_0
@@ -171,6 +170,6 @@ def dipole_field_at_distance_ut(field_ut: float, radius_km: float, distance_km: 
     """Equatorial dipole field (microtesla) at ``distance_km`` from the centre.
 
     Pure geometric falloff B ~ r^-3 of a dipole: the parent planet's field at
-    a satellite's orbit (nacrea canon: 400 uT x (71,355/723,300)^3 ~ 0.38 uT).
+    a satellite's orbit (the demo world: 400 uT x (71,355/723,300)^3 ~ 0.38 uT).
     """
     return field_ut * (radius_km / distance_km) ** 3

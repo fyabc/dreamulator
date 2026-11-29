@@ -4,9 +4,9 @@
 实体参数化、无 RNG**，可单测——与 `stellar_physics.py` 同风格，是所有世界的
 「共享物理」。
 
-**关键原则**：这里是「原语」而非「命名查询」。具体拷问答案（「巨眼崇拜是否成立」
-= `sky_position(...).altitude_deg > 0 且 angular_size_deg > 阈值`）由调用方组合，
-不为每个拷问写一个函数。禁止 `aegis_`/`boreal_` 这类世界绑定命名。
+**关键原则**：这里是「原语」而非「命名查询」。具体拷问答案（「母行星在某地表点
+是否可见且视直径足够大」= `sky_position(...).altitude_deg > 0 且 angular_size_deg > 阈值`）
+由调用方组合，不为每个拷问写一个函数。禁止 `giant_`/`satellite_demo_` 这类世界绑定命名。
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ class AngularSizeParams(BaseModel):
 def angular_size(radius_km: float, distance_km: float) -> float:
     """天体视直径（角直径，度）：θ = 2·arctan(R / Δ)。
 
-    纯几何，与具体世界无关。锚定值：Aegis = ``angular_size(71355, 739013) ≈ 11.0°``。
+    纯几何，与具体世界无关。锚定值：演示世界的气态巨行星 = ``angular_size(71355, 739013) ≈ 11.0°``。
     """
     return math.degrees(2.0 * math.atan(radius_km / distance_km))
 
@@ -128,7 +128,7 @@ def sky_position(
 
     observer 必须潮汐锁定到 target（母行星固定在天空）。母行星固定在「正下点」
     （lon=0, lat=0），地表点看它的仰角 = 90° − 角距；视直径用轨道距离。锚定值：
-    ``sky_position(entities, "satellite_nacrea", "planet_aegis", 0.5, -0.8).altitude_deg ≈ 89``。
+    ``sky_position(entities, "satellite_demo", "planet_giant", 0.5, -0.8).altitude_deg ≈ 89``。
     """
     observer = entities[observer_id]
     target = entities[target_id]
@@ -226,7 +226,7 @@ def apparent_illuminance(
 ) -> float:
     """满相反射光照度（W/m²），用于「天体亮度 / 光污染」拷问。
 
-    锚定值：Aegis 满相 ≈ 1.91 W/m²（见 sky_phenomena.md）。
+    锚定值：演示世界的气态巨行星满相 ≈ 1.91 W/m²（见 sky_phenomena.md）。
     """
     observer = entities[observer_id]
     target = entities[target_id]
@@ -264,7 +264,7 @@ def tidal_amplitude(m_parent_kg: float, m_sat_kg: float, a_m: float, r_sat_m: fl
 # 这些是「天空可视量」的纯计算：视星等、反照率、本影几何、食季、恒星视差。
 # 与上面的「拷问原语」不同，它们直接服务 build_system_catalog 的 derived sky 段
 # （模板渲染 sky_phenomena.md 等），故不做 @query 注册
-# （不是守护轴「有哪些查询」的索引项）。公式与锚定值均出自 nacrea 的
+# （不是守护轴「有哪些查询」的索引项）。公式与锚定值均出自演示世界的
 # sky_phenomena.md / orbital_dynamics.md。
 
 
@@ -292,7 +292,7 @@ def stellar_apparent_magnitude(luminosity_sol: float, distance_au: float) -> flo
     """恒星视星等（以太阳在 1 AU 处 −26.74 等为基准）。
 
     ``m = −26.74 − 2.5·log10(L) + 5·log10(d_AU)``（sky_phenomena.md）。锚定值：
-    Ignis（L=0.0761, d=0.3536 AU）→ ≈ −26.20。
+    演示恒星（L=0.0761, d=0.3536 AU）→ ≈ −26.20。
     """
     return -26.74 - 2.5 * math.log10(luminosity_sol) + 5.0 * math.log10(distance_au)
 
@@ -310,8 +310,8 @@ def reflected_apparent_magnitude(
     """反射光视星等（满相 α=0 默认）。
 
     ``m = m★ − 2.5·log10[ p·Φ(α)·(R/Δ)²·(D★/a)² ]``（sky_phenomena.md），其中 Δ 为
-    天体–观测者距离、a 为天体–恒星距离、D★ 为恒星–观测者距离。锚定值：Aegis 满相
-    ≈ −19.6（sky_phenomena.md §2）。
+    天体–观测者距离、a 为天体–恒星距离、D★ 为恒星–观测者距离。锚定值：演示世界的
+    气态巨行星满相 ≈ −19.6（sky_phenomena.md §2）。
     """
     term = (
         geometric_albedo
@@ -332,7 +332,7 @@ def reflected_illuminance_w_m2(
 ) -> float:
     """满相反射光照度（W/m²，满相 α=0 默认）。
 
-    ``F = F★·p·Φ(α)·(R/Δ)²``（sky_phenomena.md 亮度参数表）。锚定值：Aegis 满相 ≈ 2.8 W/m²。
+    ``F = F★·p·Φ(α)·(R/Δ)²``。锚定值：演示世界的气态巨行星满相 ≈ 2.8 W/m²。
     """
     return (
         star_flux_w_m2

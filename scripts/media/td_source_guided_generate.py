@@ -36,7 +36,7 @@ PAD = 512
 SIZE = 2048
 AE_HASH = "bd3d81e93fc514deb0ab8494f2212d956f42bca1e76eb547da93bd66e539ff8a"
 FINE = ("earth_alps_360m", "earth_himalaya_360m", "external_350m")
-COARSE = ("earth_alps_46km_upscaled", "nacrea_coarse_50km")
+COARSE = ("earth_alps_46km_upscaled", "demo_coarse_50km")
 
 
 def file_hash(path: Path) -> str:

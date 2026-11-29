@@ -166,7 +166,7 @@ lloyd_iterations: 8   # Lloyd 松弛迭代次数（越高 cell 越均匀）
 |------|-----------|-----------------|
 | 快速原型 | 32768 | 4-5 |
 | 引擎默认 | 100000 | 8 |
-| 现行标准（earth / nacrea） | 200000 | 8 |
+| 现行标准（earth / 演示世界） | 200000 | 8 |
 
 **参考**：
 - `src/dreamulator/map/pipeline_types.py` — TerrainPipelineConfig
@@ -286,7 +286,7 @@ vector_layers:
 **概念**：默认地形是纯程序化的（大陆落在哪由纬度偏好 + fBm 决定，作者无法控制）。
 对于已经在设定文档里写死海陆格局的"样板世界"，用机器可读的 `geography.yaml`
 把命名地貌编码为**锚点**，引擎据此构建逐 cell 陆地偏置场并以全局阈值分配地壳，
-让"世界岛在 90°W、深渊洋在 0°"这类设定真正落地。
+让"主大陆在 90°W、远侧洋在 0°"这类设定真正落地。
 
 这是"受控想象引擎"的典型范例：作者给定宏观格局（锚点），程序补全微观细节
 （fBm 海岸线、岛链碎裂），两者经一个混合权重 (`anchor_weight`) 调和。
@@ -301,7 +301,7 @@ hemisphere_land_bias: 0.10      # >0 北半球偏陆（sin(lat) 平滑加权）
 reapply_after_tectonics: true   # 构造演化后重新锚定（防大陆随板块漂移）
 
 features:
-  - name: 世界岛
+  - name: 主大陆
     kind: continent             # continent/archipelago/plateau/ocean_basin/
     lon: -90.0                  #   rift_sea/shallow_sea/isthmus
     lat: 0.0
@@ -310,12 +310,12 @@ features:
     elongation: 1.6             # 半长轴/半短轴（≥1，1=圆）
     bearing_deg: 0.0            # 半长轴朝向（0=北，90=东）
 
-  - name: 大裂谷海
+  - name: 裂谷海
     kind: rift_sea
     lon: -90.0
     lat: 0.0
     radius_deg: 3.0
-    strength: -2.0              # 强度须超过世界岛(+0.85)才能切穿
+    strength: -2.0              # 强度须超过主大陆(+0.85)才能切穿
     elongation: 11.0            # 狭长裂谷
     bearing_deg: 0.0
 
@@ -352,7 +352,7 @@ features:
 **参考**：
 - `docs/design/pipelines/geological-pipeline.md` §4.4 — 地理锚定算法与注入点
 - `src/dreamulator/map/geography.py` — `GeographySpec` / `build_land_bias_field()` / `apply_geography_crust()`
-- `data/worlds/nacrea/layers/geological/input/geography.yaml` — nacrea 实例
+- `data/worlds/demo/layers/geological/input/geography.yaml` — 演示世界实例
 
 ---
 
@@ -376,17 +376,17 @@ features:
 | 太阳日 | **3.42 天（82.0 小时）** | 1/(1/3.25 − 1/67) |
 
 <!-- 模板化后（渲染时从事实上下文填充） -->
-| 太阳日 | **{{ entities.satellite_nacrea.solar_day_days | round2 }} 天（{{ entities.satellite_nacrea.solar_day_days | hours | round1 }} 小时）** | 1/(1/{{ entities.satellite_nacrea.rotation_period_days }} − 1/{{ entities.planet_aegis.period_days | round0 }}) |
+| 太阳日 | **{{ entities.satellite_demo.solar_day_days | round2 }} 天（{{ entities.satellite_demo.solar_day_days | hours | round1 }} 小时）** | 1/(1/{{ entities.satellite_demo.rotation_period_days }} − 1/{{ entities.planet_giant.period_days | round0 }}) |
 ```
 
 **Filter 清单**（`doc_render.build_environment()`）：
 
 | filter | 作用 | 示例 |
 |--------|------|------|
-| `round0`/`round1`/`round2` | 四舍五入到整数/1/2 位 | `{{ entities.planet_aegis.period_days \| round0 }}` → 67 |
-| `hours` | 天 → 小时（×24），常与 round 组合 | `{{ entities.satellite_nacrea.period_days \| hours \| round0 }}` → 78 |
-| `pct` | 小数 → 百分比字符串 | `{{ entities.star_ignis.evolution_progress \| pct }}` → 8.8% |
-| `group` | 千分位分组定长（`group`/`group(1)`） | `{{ entities.satellite_nacrea.hill_radius_km \| group }}` → 66,715 |
+| `round0`/`round1`/`round2` | 四舍五入到整数/1/2 位 | `{{ entities.planet_giant.period_days \| round0 }}` → 67 |
+| `hours` | 天 → 小时（×24），常与 round 组合 | `{{ entities.satellite_demo.period_days \| hours \| round0 }}` → 78 |
+| `pct` | 小数 → 百分比字符串 | `{{ entities.star_demo.evolution_progress \| pct }}` → 8.8% |
+| `group` | 千分位分组定长（`group`/`group(1)`） | `{{ entities.satellite_demo.hill_radius_km \| group }}` → 66,715 |
 | `"%.2f"\|format(...)` | 定长小数（保尾随零） | → 1.20 |
 
 **降级行为**（`render_body()` 返回 `(text, rendered)`）：
@@ -416,7 +416,7 @@ features:
 - `src/dreamulator/guard/facts.py::build_fact_context` — 事实上下文（实体 + 聚合）
 - `src/dreamulator/engine/physical_inputs.py::build_system_catalog` — `system_catalog.yaml` 的生产者（含卫星动力学派生量：`hill_radius_km`/`a_rh_ratio`/互希尔间距/`synchronous_orbit_radius_km`/自转轴方位；物理源 `engine/satellite_dynamics.py`）
 - `docs/design/roadmap.md` #22 — 世界参数单一来源（两阶段）背景
-- `data/worlds/nacrea/layers/astronomy/input/orbital_dynamics.md` — nacrea 模板化实例
+- `data/worlds/demo/layers/astronomy/input/orbital_dynamics.md` — 演示世界模板化实例
 
 ---
 
@@ -464,8 +464,8 @@ EBM 引擎的模拟结果，比如拿 GCM 当作这个世界气候的参照版�
 并要求在新网格上重跑 GCM，不会悄悄沿用旧数据。
 
 ```yaml
-# data/worlds/nacrea/branches/gcm-t42-712/branch.yaml
-name: gcm-t42-712
+# data/worlds/<world>/branches/<branch>/branch.yaml
+name: <branch>
 parent: null
 fork_layer: climate          # climate_source: gcm 要求在 climate 层分叉
 description: 气候层固定为 ExoPlaSim T42 GCM 结果（712 ppm 冷启动基线），不由气候引擎模拟

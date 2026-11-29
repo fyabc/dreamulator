@@ -5,14 +5,14 @@ import { temperatureInputCatalog, worldTemperatureParams } from './worldTemperat
 describe('world temperature trial inputs', () => {
   it('uses a moon’s own surface settings but its host’s orbit around the star', () => {
     const trial = worldTemperatureParams({
-      stars: [{ id: 'star_ignis', luminosity_sol: 0.1227 }],
+      stars: [{ id: 'star_demo', luminosity_sol: 0.1227 }],
       bodies: [
-        { id: 'planet_aegis', parent_id: 'star_ignis', orbit: { semi_major_axis_au: 0.3648, period_days: 99.7025 } },
-        { id: 'satellite_nacrea', name: 'Nacrea', parent_id: 'planet_aegis', orbit: { semi_major_axis_au: 0.004835, period_days: 3.1383 },
+        { id: 'planet_giant', parent_id: 'star_demo', orbit: { semi_major_axis_au: 0.3648, period_days: 99.7025 } },
+        { id: 'satellite_demo', name: 'Habitable Moon', parent_id: 'planet_giant', orbit: { semi_major_axis_au: 0.004835, period_days: 3.1383 },
           physical: { axial_tilt_deg: 19.9, rotation_period_days: 3.1336, albedo: 0.3 }, atmosphere: { greenhouse_factor: 35 } },
       ],
-    }, 'satellite_nacrea')
-    expect(trial).toMatchObject({ name: 'Nacrea', defaults: false, params: {
+    }, 'satellite_demo')
+    expect(trial).toMatchObject({ name: 'Habitable Moon', defaults: false, params: {
       luminosity: 0.1227, distanceAu: 0.3648, yearDays: 99.7025, tiltDeg: 19.9,
       rotationDays: 3.1336, albedo: 0.3, greenhouseK: 35,
     } })

@@ -21,7 +21,7 @@ currents):
 5. :func:`write_climate_secondary` — temperature/precipitation PNG + metadata
 6. :func:`write_ucc_yearly` — UCC descriptors + current-profile classification
 
-Time contract (knowledge doc §2): bins carry durations.  Earth/Nacrea use 12
+Time contract (knowledge doc §2): bins carry durations.  Earth and the demo world use 12
 equal *reference months* (365.25/12 d); Mars bins are Martian months
 (687/12 d ≈ 57.25 Earth-d), Titan's would be ~2.46 Earth-years each.  The
 monthly msgpack and the yearly UCC file therefore carry an explicit
@@ -362,7 +362,7 @@ def write_climate_monthly(
     """Write the quantized climate_monthly.msgpack (same schema as the engine).
 
     ``bin_days`` declares the duration of each of the 12 bins — reference month
-    for earth/nacrea, Martian month for Mars, etc.  P is mm *per bin*.
+    for earth and the demo world, Martian month for Mars, etc.  P is mm *per bin*.
     """
     from .map.export import _quantize_int16
 

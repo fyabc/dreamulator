@@ -1,8 +1,8 @@
 """Pure satellite-system dynamics functions — no IO, no RNG.
 
 Stability criteria, J2 secular rates, and constant-Q tidal timescales for
-planet–satellite systems.  Distilled from the 2026-09 REBOUND adjudication of
-the Nacrea satellite chain; physics, provenance and case-study numbers live in
+planet–satellite systems.  Distilled from the REBOUND adjudication of
+the demo world's satellite chain; physics, provenance and case-study numbers live in
 ``docs/knowledge/astrophysics/satellite_system_stability.md`` (criteria) and
 ``docs/knowledge/astrophysics/orbital-stability.md`` (numerical tooling).
 
@@ -29,7 +29,7 @@ import math
 #: Critical satellite orbit radius in planetary Hill radii (Domingos et al.
 #: 2006, restricted elliptic three-body problem).  Planetary eccentricity
 #: shrinks both limits (polynomial derating in their paper); the engineering
-#: safety lines validated on the Nacrea case are tighter still — prograde
+#: safety lines validated on the demo world's case are tighter still — prograde
 #: ≤0.38 (fast-chaos zone measured below the 0.48 nominal limit: 0.37 r_H
 #: survived ≥6000 yr, 0.41 r_H died within 25 yr), retrograde ≤0.5.
 PROGRADE_STABILITY_LIMIT_RH: float = 0.48
@@ -62,7 +62,7 @@ def synchronous_orbit_radius_km(m_body_earth: float, spin_period_days: float) ->
     whose period equals the sidereal rotation period.  Compare against the
     body's own Hill radius — r_sync > r_H means no stable synchronous orbit
     exists (the parent's tide strips anything beyond the Hill sphere), i.e.
-    the "GEO" of a tidally locked moon like Nacrea is dynamically forbidden.
+    the "GEO" of a tidally locked moon like the demo moon is dynamically forbidden.
     """
     gm_km3_s2 = m_body_earth * _EARTH_GM_KM3_S2
     t_s = spin_period_days * _SECONDS_PER_DAY
@@ -226,7 +226,7 @@ def spin_precession_period_yr(
 
     α = (3/2) Σ_s n_s² (m_s/(M_p+m_s)) ((C−A)/C) cos θ / ω_p, with the
     quadrupole coefficient (C−A)/C = J2 / (C/MR²) and θ the obliquity
-    (Murray & Dermott 1999 §5.9).  For Nacrea-on-Aegis (J2=0.008, C/MR²=0.26,
+    (Murray & Dermott 1999 §5.9).  For the demo moon orbiting its gas giant (J2=0.008, C/MR²=0.26,
     spin 0.4167 d) this gives ~604 yr — the ~550 yr design value sits inside
     the J2 uncertainty band (J2 0.006–0.010 → 806–645... i.e. 490–816 yr
     across the full Darwin–Radau range).  ``satellites``: (m_earth,

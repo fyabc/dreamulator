@@ -39,7 +39,7 @@
 观测降水替换的收益大于观测温度替换，因此本轮先追查降水段。
 两者都替换后仍有差距，不能把这一分类结果当作无误差的独立真值。
 
-Nacrea 根世界与 `gcm-t42-712` 分支的同期对照如下。
+演示世界根世界与 GCM 固定气候分支（`gcm-t42`）的同期对照如下。
 已排除 45–75° 的海洋和小于 GCM 格距的岛屿，可用格占 80.9%；GCM 是模型参照。
 
 | 项 | 模型 | GCM 参照 |
@@ -256,9 +256,9 @@ CVT 分区与单张投影画布使用各自球面足迹，浮点编码误差单�
 | Tier | 内容 | 状态 | 成本 |
 |---|---|---|---|
 | **T3 单调性 / 物理合理性**（先做） | 纯理论断言，零数据依赖（见 §7.4） | **已建** (8 tests: 5 pass + 3 xfail) | 最低 |
-| **T2 太阳系端元复现**（性价比最高） | Venus / Mars / airless / nacrea HZ 断言（见 §7.5） | **已建** (4 tests) | 低 |
+| **T2 太阳系端元复现**（性价比最高） | Venus / Mars / airless / 演示世界 HZ 断言（见 §7.5） | **已建** (4 tests) | 低 |
 | **T1 现代地球**（现有） | §1–5 的 ETOPO1 / Beck / ERA5 / GPCP 流程 | **已建**（降级为"一条证据线"） | — |
-| **T1 回归门**（新增） | nacrea 200k 基线快照 → CI 回归对比（见 §7.8） | **已建** (`tests/validation/test_regression.py`) | 中（~90s） |
+| **T1 回归门**（新增） | 演示世界 200k 基线快照 → CI 回归对比（见 §7.8） | **已建** (`tests/validation/test_regression.py`) | 中（~90s） |
 | **T4 古气候体制检验** | LGM 型（低 CO₂）/ 始新世型（高 CO₂ 无冰）边界条件 → 核查**体制**而非数值；定量对比用 DeepMIP 代理库 | 规划中 | 中 |
 | **T5 模型间比对 / JWST 仿真** | THAI 式比对需多个独立引擎 | 暂缓（单项目不现实） | 高 |
 
@@ -288,7 +288,7 @@ CVT 分区与单张投影画布使用各自球面足迹，浮点编码误差单�
 | Venus | L=1.0, d=0.723 AU, albedo=0.75, p=92 bar, GHG≈500 K | T_min > 300 K；全 cell > 50°C | ✅ `tests/validation/test_end_members.py` |
 | Mars | L=1.0, d=1.524 AU, albedo=0.25, p=0.006 bar, GHG≈3 K | T_mean < −40°C；无 Af/Aw/Cfa/Cfb 类 | ✅ 同上 |
 | 无大气裸岩 | GHG=0, albedo=0.1 | T_land_mean ≈ T_eq（误差 < 25°C） | ✅ 同上 |
-| nacrea HZ 中心 | L=0.0357, d=0.2795, GHG=78 K | T_mean > 0°C；T_max > 15°C；液态水体制存在；EF < 50% 陆地 | ✅ 同上 |
+| 演示世界 HZ 中心 | L=0.0357, d=0.2795, GHG=78 K | T_mean > 0°C；T_max > 15°C；液态水体制存在；EF < 50% 陆地 | ✅ 同上 |
 
 ### 7.6 替代数据（T4 及后续）
 
@@ -307,17 +307,17 @@ CVT 分区与单张投影画布使用各自球面足迹，浮点编码误差单�
 `tests/validation/`：T3 单调性断言 + T2 Venus/Mars 复现（§7.4/§7.5）。
 纯 Python 属性测试，与性能基准套件（perf plan §三）同期搭建，进 CI 门。
 
-### 7.8 T1 回归门（nacrea 200k 基线）
+### 7.8 T1 回归门（演示世界 200k 基线）
 
-**目标**：每次气候引擎代码变更后，在 nacrea 200k 数据集上重新运行气候模拟，
+**目标**：每次气候引擎代码变更后，在演示世界 200k 数据集上重新运行气候模拟，
 与提交的基线快照对比全局指标——防止无意中的精度退化。
 
-**基线快照**：`tests/validation/baselines/nacrea-200k.json`（schema v1）。
+**基线快照**：`tests/validation/baselines/demo-200k.json`（schema v1）。
 包含温度均值、降水均值、Köppen 分类分布、陆地占比。使用以下命令生成/更新：
 
 ```bash
-uv run python tests/validation/baselines/generate_baseline.py nacrea \
-    --planet satellite_nacrea
+uv run python tests/validation/baselines/generate_baseline.py demo \
+    --planet satellite_demo
 ```
 
 **回归测试**：`tests/validation/test_regression.py`（`@pytest.mark.slow`）。
@@ -377,7 +377,7 @@ uv run python tests/validation/baselines/generate_baseline.py nacrea \
 （`climate validate --generalize`）。
 
 **与「同物理 / 第一性」原则的呼应**：泛化得分正是「同物理」的可测量形态——引擎对
-Earth（三圈环流）、LGM（冷体制）、金星/火星（极端端元）、nacrea（宽 Hadley 两圈）用**同一套
+Earth（三圈环流）、LGM（冷体制）、金星/火星（极端端元）、演示世界（宽 Hadley 两圈）用**同一套
 代码路径**，泛化得分衡量的是这套路径在离开地球标定域后还剩多少正确性。
 
 ---
@@ -388,8 +388,8 @@ Earth（三圈环流）、LGM（冷体制）、金星/火星（极端端元）�
 分类不同，要求也不同。本节是验收口径的单一事实源；某一轮的具体目标指标与实验记录
 不写在这里，写在对应提案与 `CHANGELOG.md`。
 
-**测量工具**：`scripts/climate/scorecard.py` 一次给出地球与 nacrea 两张表，按本节的口径
-统计——地球各大洲等权、nacrea 排除 GCM 不可信区域，并附真值替换归因与各阶段耗时：
+**测量工具**：`scripts/climate/scorecard.py` 一次给出地球与演示世界两张表，按本节的口径
+统计——地球各大洲等权、演示世界排除 GCM 不可信区域，并附真值替换归因与各阶段耗时：
 
 ```bash
 uv run python scripts/climate/scorecard.py                      # 两张表
@@ -403,7 +403,7 @@ uv run python scripts/climate/scorecard.py --json scorecard.json
 
 并行化、缓存、向量化与纯重构属于这一类。要求是**逐位不变**：
 
-- nacrea 根世界与 `earth/climate-dev` 的逐格温度、降水、月度场与柯本分类全部与改动前
+- 演示世界根世界与 `earth/climate-dev` 的逐格温度、降水、月度场与柯本分类全部与改动前
   完全相同（不是「在容差内」，而是逐位相同）；
 - 全量测试通过；
 - 记录改动前后的气候阶段耗时。
@@ -502,7 +502,7 @@ uv run python scripts/climate/scorecard.py --json scorecard.json
 
 地球 10 万格与 20 万格构建的柯本类别占比相差不超过 1 个百分点（技术债 9 的量化口径）。
 
-**nacrea 对 GCM（参照，不是真值）**
+**演示世界对 GCM（参照，不是真值）**
 
 GCM 是另一个模型，它自身的已知缺陷不得当作引擎的错误（纪律第 10 条：模型派生的事实
 不称独立真值）。比较时排除 GCM 不可信的区域：
@@ -523,7 +523,7 @@ GCM 是另一个模型，它自身的已知缺陷不得当作引擎的错误（�
 
 **创作验收（与科学验收分开）**
 
-nacrea 的公开气候正典取自 GCM 分支，引擎改动不改正典，也不针对单个世界调参。
+演示世界的公开气候取自 GCM 固定气候分支，引擎改动不改这份公开气候，也不针对单个世界调参。
 预测不符合作者意图时，调的是作者允许的输入或叙事，不是物理模型；无观测真值的世界
 不得以「维持原状」充当科学验证。
 

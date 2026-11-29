@@ -1,8 +1,8 @@
 """Zonal sanity checks for ecology engine — verify latitude-band biome patterns.
 
-These tests load the nacrea mesh and check that biome distributions follow
+These tests load the demo mesh and check that biome distributions follow
 expected latitude-zonal patterns. Not pure unit tests — they require a
-nacrea mesh with climate data to exist.
+demo mesh with climate data to exist.
 """
 
 from collections import Counter
@@ -13,24 +13,24 @@ from dreamulator.engine.ecology_physics import WhittakerBiome
 
 
 @pytest.fixture(scope="module")
-def nacrea_cells():
-    """Load the nacrea satellite mesh (requires climate+ecology build)."""
-    mesh_dir = __import__("pathlib").Path("data/worlds/nacrea/maps/satellite_nacrea")
+def demo_cells():
+    """Load the demo satellite mesh (requires climate+ecology build)."""
+    mesh_dir = __import__("pathlib").Path("data/worlds/demo/maps/satellite_demo")
     try:
         from dreamulator.map.export import find_mesh_file, load_cvt_mesh
 
         mesh_file = find_mesh_file(mesh_dir)
         if mesh_file is None:
-            pytest.skip("nacrea mesh not available (LFS not pulled or not built)")
+            pytest.skip("demo mesh not available (LFS not pulled or not built)")
         mesh = load_cvt_mesh(mesh_file)
     except (FileNotFoundError, ValueError):
-        pytest.skip("nacrea mesh not available (LFS not pulled or not built)")
+        pytest.skip("demo mesh not available (LFS not pulled or not built)")
     cells = mesh["cells"]
-    # Climate-dev phase convention (2026-09-05): nacrea runs climate-only, so
+    # Climate-dev phase convention (2026-09-05): demo runs climate-only, so
     # biome stays empty until the pre-release full build (and any geological
     # re-export also clears it).  Skip rather than fail in that state.
     if cells and all(c.get("biome") is None for c in cells):
-        pytest.skip("nacrea ecology not built (climate-dev phase: biome empty)")
+        pytest.skip("demo ecology not built (climate-dev phase: biome empty)")
     return cells
 
 
@@ -89,10 +89,10 @@ def _dominant_biome_group(biome_counter: Counter) -> str:
     return "boreal"
 
 
-def test_tropical_band_dominated_by_tropical_biomes(nacrea_cells):
+def test_tropical_band_dominated_by_tropical_biomes(demo_cells):
     """0-15° latitude: tropical biomes should have noticeable presence.
 
-    Note: nacrea is a cold-biased world (land mean T 3.7 °C) orbiting an
+    Note: demo is a cold-biased world (land mean T 3.7 °C) orbiting an
     M dwarf.  Its equatorial band may not reach the 18 °C threshold needed
     for tropical biomes in many cells, especially at elevation.
     This test checks that tropical biomes at least *appear* in the tropics —
@@ -101,7 +101,7 @@ def test_tropical_band_dominated_by_tropical_biomes(nacrea_cells):
     """
     land_cells = [
         c
-        for c in nacrea_cells
+        for c in demo_cells
         if c.get("crust_type") == "continental"
         and abs(c["lat"]) <= 15
         and c.get("biome") != WhittakerBiome.OCEAN.value
@@ -115,14 +115,14 @@ def test_tropical_band_dominated_by_tropical_biomes(nacrea_cells):
         f"Counts: {biome_counts.most_common(8)}"
     )
     # For a well-tuned Earth-like planet, tropical > temperate.
-    # On cold nacrea, this may not hold — emit a diagnostic, not a failure.
+    # On cold demo, this may not hold — emit a diagnostic, not a failure.
     if tropical_count < temperate_count:
         import warnings
 
         warnings.warn(
             f"Tropical band (0-15°) has more temperate ({temperate_count}) "
             f"than tropical ({tropical_count}) cells — expected for a cold-biased "
-            f"planet like nacrea (land mean T {5.7}°C). Climate tuning (3A.4) "
+            f"planet like demo (land mean T {5.7}°C). Climate tuning (3A.4) "
             f"should shift this toward tropical dominance.",
             stacklevel=2,
         )
@@ -133,18 +133,18 @@ def test_tropical_band_dominated_by_tropical_biomes(nacrea_cells):
     "(2026-09); climate re-tuning is deferred to the next version.",
     strict=False,
 )
-def test_mid_latitude_dominated_by_temperate_biomes(nacrea_cells):
+def test_mid_latitude_dominated_by_temperate_biomes(demo_cells):
     """30-50° latitude: temperate biomes should dominate."""
     land_cells = [
         c
-        for c in nacrea_cells
+        for c in demo_cells
         if c.get("crust_type") == "continental"
         and 30 <= abs(c["lat"]) <= 50
         and c.get("biome") != WhittakerBiome.OCEAN.value
     ]
     biome_counts = Counter(c.get("biome") for c in land_cells)
     dom = _dominant_biome_group(biome_counts)
-    # nacrea's slow rotation (Ω=0.31 Ω⊕) pushes cold biomes equatorward;
+    # demo's slow rotation (Ω=0.31 Ω⊕) pushes cold biomes equatorward;
     # tundra can dominate 30-50° in the current build (world island
     # centred at −10°S with reduced elongation).
     assert dom in ("temperate", "boreal", "ocean"), (
@@ -153,11 +153,11 @@ def test_mid_latitude_dominated_by_temperate_biomes(nacrea_cells):
     )
 
 
-def test_high_latitude_dominated_by_boreal_cold_biomes(nacrea_cells):
+def test_high_latitude_dominated_by_boreal_cold_biomes(demo_cells):
     """60-75° latitude: boreal/cold biomes should dominate."""
     land_cells = [
         c
-        for c in nacrea_cells
+        for c in demo_cells
         if c.get("crust_type") == "continental"
         and 60 <= abs(c["lat"]) <= 75
         and c.get("biome") != WhittakerBiome.OCEAN.value
@@ -170,11 +170,11 @@ def test_high_latitude_dominated_by_boreal_cold_biomes(nacrea_cells):
     )
 
 
-def test_npp_latitude_gradient(nacrea_cells):
+def test_npp_latitude_gradient(demo_cells):
     """NPP should decrease from equator to poles (on average per band)."""
     land_cells = [
         c
-        for c in nacrea_cells
+        for c in demo_cells
         if c.get("crust_type") == "continental" and c.get("npp_gc_m2_yr") is not None
     ]
     # Group NPP by latitude band
@@ -194,11 +194,11 @@ def test_npp_latitude_gradient(nacrea_cells):
     )
 
 
-def test_npp_range_plausible(nacrea_cells):
+def test_npp_range_plausible(demo_cells):
     """Global NPP should be within 0-1425 gC/m^2/yr (Miami bound: 3000 g dry matter x 0.475)."""
     land_cells = [
         c
-        for c in nacrea_cells
+        for c in demo_cells
         if c.get("crust_type") == "continental" and c.get("npp_gc_m2_yr") is not None
     ]
     for c in land_cells:

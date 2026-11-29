@@ -19,7 +19,7 @@ from dreamulator.map.heat_pipe import (
     province_index,
 )
 
-NACREA = Path("data/worlds/nacrea/layers/geological/input/tidal_heat_history.yaml")
+DEMO = Path("data/worlds/demo/layers/geological/input/tidal_heat_history.yaml")
 
 
 def _history(recent: list[float], **kw: object) -> TidalHeatHistory:
@@ -75,13 +75,13 @@ def test_segments_from_recent_and_ensemble() -> None:
     assert [s.old_myr for s in again] == [s.old_myr for s in segs]
 
 
-def test_history_validation_and_nacrea_file() -> None:
+def test_history_validation_and_demo_file() -> None:
     with pytest.raises(ValidationError):
         _history([0.2], latest_phase_activity={"east": 1.0})
     with pytest.raises(ValidationError):
         _history([0.2], unknown_key=1)
     assert load_tidal_heat_history(None) is None
-    hist = load_tidal_heat_history(NACREA)
+    hist = load_tidal_heat_history(DEMO)
     assert hist is not None and len(hist.recent.heat_flow_w_m2) == 201
     assert hist.recent.heat_flow_w_m2[0] == pytest.approx(0.18, abs=0.02)  # 0014: ~0.19 W/m²
 

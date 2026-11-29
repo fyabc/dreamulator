@@ -90,7 +90,7 @@ describe('world data archives', () => {
 
   it('restores a temperature-only archive with its source branch, parameters, and exact normalized samples', async () => {
     const values = new Float32Array(GRID_W * GRID_H).fill(0.75)
-    const draft = { id: crypto.randomUUID(), planet: 'planet_earth', branch: 'ERE-if',
+    const draft = { id: crypto.randomUUID(), planet: 'planet_earth', branch: 'climate-dev',
       source: 'Earth terrain', defaults: false, updatedAt: 100, params: { ...EARTH_PARAMS, albedo: 0.4 },
       grid: new Blob([values.buffer]) }
     const world = { ...exampleProject(), id: 'earth', published: true as const, layers: [], temperatureDrafts: [draft] }

@@ -13,5 +13,5 @@
   },
   "diagnostics": {"primary": 0, "pairs": [[0, 1]]},
   "integration": {"eps_rel": 1e-11, "eps_abs": 1e-14, "interval_yr": 0.01, "checkpoint_yr": 0.1},
-  "provenance": {"purpose": "Generic conservative two-body example, not Nacrea physics"}
+  "provenance": {"purpose": "Generic conservative two-body example, not Demo physics"}
 }

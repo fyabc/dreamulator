@@ -15,16 +15,16 @@
 
 ```bash
 # 直接查看 JSON
-cat data/worlds/nacrea/build_profile.json
+cat data/worlds/demo/build_profile.json
 
 # 或用脚本格式化打印
-uv run python scripts/dev/profile_build.py nacrea --data-dir data/worlds
+uv run python scripts/dev/profile_build.py demo --data-dir data/worlds
 ```
 
-输出示例（nacrea 200k，seed=42，本机）：
+输出示例（演示世界 200k，seed=42，本机）：
 
 ```
-Build profile: nacrea (seed=42, total 347.4s)
+Build profile: demo (seed=42, total 347.4s)
 
   astronomy      0.6s   0%  ok
   geological   213.8s  62%  ok
@@ -55,7 +55,7 @@ Build profile: nacrea (seed=42, total 347.4s)
 ## 2. 内存诊断：profile_build.py --memory
 
 ```bash
-uv run python scripts/dev/profile_build.py nacrea --data-dir data/worlds --memory
+uv run python scripts/dev/profile_build.py demo --data-dir data/worlds --memory
 ```
 
 进程内运行管线 + `tracemalloc`，输出 Top 15 内存分配点。用于排查：
@@ -104,7 +104,7 @@ OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 uv run dreamulator build ...
 
 | 世界 | 气候段 | 其中降水 | 总构建 | 对照轮前 |
 |---|---|---|---|---|
-| nacrea（全量含地质） | 512.8 s | 356.9 s | ~803 s | 气候 1120 s（**−54%**） |
+| 演示世界（全量含地质） | 512.8 s | 356.9 s | ~803 s | 气候 1120 s（**−54%**） |
 | earth/climate-dev | 537.1 s | 397.7 s | 593.8 s（不含地质） | 气候 2738 s（含并跑竞争；**约 −80%**） |
 
 > **S 速度轮（2026-09-27）**：py-spy 行级归因重排靶点——原计划 S1（风链
@@ -155,12 +155,12 @@ OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 uv run dreamulator build ...
 uv add --dev py-spy
 
 # 生成 SVG 火焰图
-uv run py-spy record -o <profile-dir>/nacrea-flame.svg -- \
-    uv run dreamulator build nacrea --data-dir data/worlds --force
+uv run py-spy record -o <profile-dir>/demo-flame.svg -- \
+    uv run dreamulator build demo --data-dir data/worlds --force
 
 # 生成 speedscope 格式（可在 https://speedscope.app 缩放分析）
-uv run py-spy record --format speedscope -o <profile-dir>/nacrea.json -- \
-    uv run dreamulator build nacrea --data-dir data/worlds --force
+uv run py-spy record --format speedscope -o <profile-dir>/demo.json -- \
+    uv run dreamulator build demo --data-dir data/worlds --force
 ```
 
 SVG 用浏览器打开即可交互式浏览；speedscope 适合长构建（>5 min）的时间线分析。
@@ -285,16 +285,16 @@ source-map-explorer dist/assets/*.js
 
 ```bash
 # 1. 改前：保存基线
-cp data/worlds/nacrea/build_profile.json /tmp/baseline_profile.json
+cp data/worlds/demo/build_profile.json /tmp/baseline_profile.json
 
 # 2. 改代码 → 构建
-uv run dreamulator build nacrea --data-dir data/worlds --force
+uv run dreamulator build demo --data-dir data/worlds --force
 
 # 3. 对比
 uv run python -c "
 import json
 old = json.load(open('/tmp/baseline_profile.json'))
-new = json.load(open('data/worlds/nacrea/build_profile.json'))
+new = json.load(open('data/worlds/demo/build_profile.json'))
 old_t = old['total_wall_seconds']
 new_t = new['total_wall_seconds']
 print(f'Before: {old_t:.1f}s  After: {new_t:.1f}s  Δ: {new_t-old_t:+.1f}s ({100*(new_t-old_t)/old_t:+.1f}%)')

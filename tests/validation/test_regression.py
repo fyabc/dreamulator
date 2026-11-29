@@ -1,8 +1,9 @@
-"""Tier 1 (regression gate) — baseline comparison for nacrea 200k.
+"""Tier 1 (regression gate) — baseline comparison for demo 200k.
 
-Compares the current climate engine output against a committed baseline
-snapshot (``tests/validation/baselines/nacrea-200k.json``).  Fails when
-key metrics drift beyond tolerance — this is the CI safety net.
+Compares the current climate engine output against a locally generated
+baseline snapshot (``tests/validation/baselines/demo-200k.json``, written by
+``generate_baseline.py`` after a build).  Fails when key metrics drift beyond
+tolerance — this is the CI safety net.
 
 These tests are marked ``slow`` because they load the full 200k-cell CVT
 mesh and run the climate simulation (~90 s).  Run with::
@@ -62,8 +63,8 @@ def _data_dir() -> Path:
 
 
 def _load_baseline() -> dict[str, Any]:
-    """Load the nacrea 200k baseline snapshot."""
-    baseline_path = _find_project_root() / "tests" / "validation" / "baselines" / "nacrea-200k.json"
+    """Load the demo 200k baseline snapshot."""
+    baseline_path = _find_project_root() / "tests" / "validation" / "baselines" / "demo-200k.json"
     if not baseline_path.exists():
         pytest.skip(f"Baseline not found at {baseline_path}")
     with baseline_path.open("r", encoding="utf-8") as f:
@@ -71,8 +72,8 @@ def _load_baseline() -> dict[str, Any]:
 
 
 def _run_climate_on_world(
-    world: str = "nacrea",
-    planet: str = "satellite_nacrea",
+    world: str = "demo",
+    planet: str = "satellite_demo",
     seed: int = 42,
 ) -> tuple[dict[str, Any], Any]:
     """Load a world's CVT mesh (from committed data) and run climate."""
@@ -195,8 +196,8 @@ def _compute_metrics(mesh: Any) -> dict[str, Any]:
 
 
 @pytest.mark.slow
-class TestNacrea200kRegression:
-    """Compare current climate output against the nacrea-200k baseline.
+class TestDemo200kRegression:
+    """Compare current climate output against the demo-200k baseline.
 
     These tests load the full 200k-cell mesh and run the climate simulation
     (~90 s).  Run selectively with ``pytest -m slow``.
@@ -304,7 +305,7 @@ class TestNacrea200kRegression:
 
 @pytest.mark.slow
 def test_mesh_cell_count_matches_baseline():
-    """The committed mesh must have the same cell count as the baseline."""
+    """The on-disk mesh must have the same cell count as the baseline."""
     baseline = _load_baseline()
     expected = baseline["mesh_cells"]
 

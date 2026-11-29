@@ -120,7 +120,7 @@ mesh（`cvt_mesh.msgpack.gz`）的 per-cell 字段（`koppen_class`/`temperature
 > `scripts/earth/import_earth_climate.py` 是薄壳 CLI 入口。
 
 > **earth 基础世界从不 build 气候**：它的气候字段是**真实观测**，不是引擎模拟。验证时用它
-> 作 ground truth 去对比 nacrea 等生成世界的模拟精度（见 climate-validation.md）。
+> 作 ground truth 去对比演示世界等生成世界的模拟精度（见 climate-validation.md）。
 
 > **UCC 年度描述量也在 root 上（观测派生）**：`export_earth_yearly.py` 从观测月度序列
 > （NCEP/GPCP，即 root 的 `climate_monthly.msgpack`）逐 cell 计算 UCC 描述量与

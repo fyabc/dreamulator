@@ -153,7 +153,7 @@ SYNOPTIC_BASE = 0.2
 SYNOPTIC_AMP = 2.4
 
 #: Low-frequency fBm vector warp: bends cloud bands into swirls at synoptic
-#: scale (~3500 km, the nacrea storm-track eddy scale — the slow rotation
+#: scale (~3500 km, the demo moon's storm-track eddy scale — the slow rotation
 #: gives a deformation radius ~3× Earth's).
 WARP_WAVELENGTH_KM = 3500.0
 WARP_AMPLITUDE_KM = 150.0  # global swirl warp read as liquid marble (proto59 QA);
@@ -173,7 +173,7 @@ CIRRUS_OCTAVES = 3
 
 #: Cover-field thresholds (placeholder for the L1 GCM layer pack — see module
 #: docstring).  ``p_norm`` below the floor maps to clear sky; calibrated on
-#: the gcm-t42-712 field distribution for a global mean cover ≈ 0.24 (cirrus
+#: a GCM branch's field distribution for a global mean cover ≈ 0.24 (cirrus
 #: adds a thin haze on top — Earth-for-reference satellite means run ≈ 0.67
 #: including thin high cloud, but the opaque low fraction is ~0.3).
 COVER_PRECIP_FLOOR = 0.50  # p_norm ≈ 0.53 ↔ ~1300 mm/yr

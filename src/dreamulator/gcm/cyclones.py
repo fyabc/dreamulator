@@ -38,7 +38,7 @@ Earth's rate has systems about three times as wide.  The vorticity threshold
 scales with ``f``, i.e. divides by ``rotation_scale``.  The minimum lifetime,
 the stationary-track distance, the pressure drop and the translation speed keep
 their Earth values: they reject short-lived noise and mis-linked points at a
-6-hourly cadence and are not properties of the storms (on nacrea's GCM the
+6-hourly cadence and are not properties of the storms (on the demo world's GCM the
 northern-hemisphere systems live a few days, the southern ones about ten).  On
 a T42 grid (about 300 km) the radius of maximum wind cannot be smaller than one
 grid spacing; ``rmax_km`` is reported as resolved.

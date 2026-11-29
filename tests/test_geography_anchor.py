@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
@@ -27,8 +28,28 @@ from dreamulator.map.terrain_synthesizer import (
     synthesize_terrain,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-NACREA_GEOGRAPHY = REPO_ROOT / "data/worlds/nacrea/layers/geological/input/geography.yaml"
+SAMPLE_GEOGRAPHY: dict[str, object] = {
+    "version": 1,
+    "land_fraction_target": 0.278,
+    "features": [
+        {
+            "name": "continent",
+            "lon": 12.0,
+            "lat": -8.0,
+            "radius_deg": 35.0,
+            "elongation": 1.6,
+            "bearing_deg": 20.0,
+            "strength": 0.8,
+        },
+        {
+            "name": "ocean",
+            "lon": 170.0,
+            "lat": 4.0,
+            "radius_deg": 40.0,
+            "strength": -1.0,
+        },
+    ],
+}
 
 
 @pytest.fixture(scope="module")
@@ -49,11 +70,16 @@ def _config_with(spec: GeographySpec) -> TerrainPipelineConfig:
 # ---------------------------------------------------------------------------
 
 
-def test_load_nacrea_spec() -> None:
-    spec = load_geography_spec(NACREA_GEOGRAPHY)
+def test_load_spec_parses_target_and_features(tmp_path: Path) -> None:
+    path = tmp_path / "geography.yaml"
+    with path.open("w", encoding="utf-8") as f:
+        yaml.safe_dump(SAMPLE_GEOGRAPHY, f, allow_unicode=True)
+
+    spec = load_geography_spec(path)
     assert spec is not None
-    assert spec.features, "nacrea geography.yaml must define features"
+    assert [feature.name for feature in spec.features] == ["continent", "ocean"]
     assert spec.land_fraction_target == pytest.approx(0.278)
+    assert spec.features[0].elongation == pytest.approx(1.6)
     strengths = [f.strength for f in spec.features]
     assert any(s > 0 for s in strengths), "must have at least one land (positive-strength) feature"
     assert any(s < 0 for s in strengths), "must have at least one ocean (negative-strength) feature"

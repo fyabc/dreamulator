@@ -25,12 +25,12 @@ Frames and conventions (this module is the single authority for them):
      ``physical_inputs._synchronous_satellite_pole`` and the same sub-planet
      convention as ``sky_geometry.sky_position``).  ``rotation_period_days`` is
      deliberately ignored for locked bodies: the catalog's rotation value can
-     drift from the orbital period (nacrea: 3.1336 vs 3.1383 d) and the lock,
+     drift from the orbital period (the demo moon: 3.1336 vs 3.1383 d) and the lock,
      not the tabulated spin, fixes the frame.  The parent then stands exactly
-     at the zenith of (0, 0) at every instant — a declared convention matching
-     the "eternal shine" canon, not an approximation claim.  A real damped
+     at the zenith of (0, 0) at every instant — a declared convention, not an
+     approximation claim.  A real damped
      lock spins uniformly, so the parent's disk would rock by the equation of
-     centre (optical longitude libration, ±2e ≈ ±0.28° for nacrea) while the
+     centre (optical longitude libration, ±2e ≈ ±0.28° for the demo moon) while the
      stars turned uniformly; this frame instead pins the parent and lets that
      ±2e oscillation appear in the other bodies' apparent motion.  The two
      views differ by a ±2e rotation of the whole sky about the spin axis —
@@ -49,8 +49,8 @@ Frames and conventions (this module is the single authority for them):
      node-anchored phase convention (the orbit's own ascending node as t = 0
      meridian).  Any other body without the spin-axis azimuth raises
      ``ValueError`` — the catalog itself flags these as "not derivable", and an
-     error beats an invented azimuth (Aegis-surface observation is rejected
-     rather than silently wrong).
+     error beats an invented azimuth (an observation from the gas giant
+     itself is rejected rather than silently wrong).
 * **Equatorial coordinates** — the observer body's true equator: z is the spin
   axis, x is the ascending node of that equator on the ecliptic (the
   terrestrial vernal-equinox convention generalised — RA 0 is the observer
@@ -66,7 +66,7 @@ phase, reflected magnitude/illuminance, stellar magnitude) and
 :func:`stellar_physics.instellation`.  One recorded deviation from the catalog
 writer (``physical_inputs._sky_observation``): the reflected illuminance here
 uses the stellar flux *at the target*, not at the observer — identical at the
-nacrea anchor where the two distances coincide, and the first-principles choice
+demo-world anchor where the two distances coincide, and the first-principles choice
 for cross-planet targets.
 
 Rise/set samples the altitude over a window ``W = min(observer year,

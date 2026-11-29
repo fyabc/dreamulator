@@ -14,9 +14,9 @@
 
 | 子命令 | 功能 | 示例 |
 |--------|------|------|
-| `ai narrate` | 现有叙述功能迁移 | `dreamulator ai narrate --id aegis` |
-| `ai imagine` | 基于现有设定推演未来 | `dreamulator ai imagine --world earth/ERE-if --id ERE` |
-| `ai civ` | **地理→文明推演**：给定气候带（Köppen）+ 地理锚点 + 地形 + 邻近关系，用真实文明史类比建议可能孕育的文明种子（类型/经济基础/与邻区互动），锚定到 civilizations.yaml | `dreamulator ai civ --world nacrea --anchor "北方大陆南岸"` |
+| `ai narrate` | 现有叙述功能迁移 | `dreamulator ai narrate --id <entity_id>` |
+| `ai imagine` | 基于现有设定推演未来 | `dreamulator ai imagine --world earth/climate-dev --id <entity_id>` |
+| `ai civ` | **地理→文明推演**：给定气候带（Köppen）+ 地理锚点 + 地形 + 邻近关系，用真实文明史类比建议可能孕育的文明种子（类型/经济基础/与邻区互动），锚定到 civilizations.yaml | `dreamulator ai civ --world demo --anchor "北方大陆南岸"` |
 
 > `ai civ` 是命令组的**第四向**（前三个是「数据→叙事」「意图→数据」「Tags→名字/角色」）：
 > **气候画像 → 文明种子**。它补上文明种子设计缺失的那块——从气候
@@ -38,9 +38,9 @@
 | `ai perspective` | 针对同一历史事件生成多个利益相关方的"平行记录" | 战役的胜者史书 / 败者挽歌 / 平民日记 / 后世史学家评价 |
 | `ai linguistics` | 根据生态特征和文明 Tags 生成符合人造语言规则的地名/人名 | 极寒高山游牧部落城市名：Khar-Dûm |
 | `ai fork` | What-if 自动分支：提出假设 → 自动拉分支 → 修改参数 → 运行推演 → 生成差异报告 | 如果希克苏鲁伯陨石未撞击地球？ |
-| `ai tavern` | AI 扮演酒馆老板，搭配其他酒客插话，娓娓道来世界历史 | `dreamulator ai tavern --world earth/ERE-if --id ERE` |
+| `ai tavern` | AI 扮演酒馆老板，搭配其他酒客插话，娓娓道来世界历史 | `dreamulator ai tavern --world earth/climate-dev --id <entity_id>` |
 | `ai persona` | 将文明状态降维锻造成 SillyTavern V2 规范的角色卡 | 生成法纳尔官僚或安纳托利亚军阀的角色卡 |
-| `ai lorebook` | 将 DAG 节点树自动编译为 SillyTavern 兼容的 Lorebook | 导入 ERE 世界线进行跑团 |
+| `ai lorebook` | 将 DAG 节点树自动编译为 SillyTavern 兼容的 Lorebook | 导入世界线进行跑团 |
 | `ai oracle` | 交互式概率 What-if 推演终端，AI 扮演"神谕"给出带概率的预言 | "如果 1916 年我们没背刺同盟国？" |
 
 ## 5. TUI 交互式入口

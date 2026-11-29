@@ -118,7 +118,7 @@ def test_angular_size_stepped_units() -> None:
 
     assert _angular_size_text(11.4025) == "11.40°"
     assert _angular_size_text(0.892) == "0.89°"  # Sun-Moon scale stays degrees
-    assert _angular_size_text(0.08835) == "5.3′"  # Cadence
+    assert _angular_size_text(0.08835) == "5.3′"  # inner moon
     assert _angular_size_text(0.00066) == "2.4″"  # dwarf planets
     assert _angular_size_text(4e-05) == "0.1″"  # never rounds to nothing
 

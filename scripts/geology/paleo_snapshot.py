@@ -12,7 +12,7 @@ and continental fractions, filled-in and overlapping shares), one
 
 Usage::
 
-    uv run python scripts/geology/paleo_snapshot.py data/worlds/nacrea/maps/satellite_nacrea \\
+    uv run python scripts/geology/paleo_snapshot.py data/worlds/demo/maps/satellite_demo \\
         --solve-dir /tmp/solve --out-dir /tmp/snap --plot
 """
 

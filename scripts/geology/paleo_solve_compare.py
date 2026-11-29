@@ -10,7 +10,7 @@ under one set of weights is not a conclusion (§4.3).
 
 Usage::
 
-    uv run python scripts/geology/paleo_solve_compare.py data/worlds/nacrea/maps/satellite_nacrea \\
+    uv run python scripts/geology/paleo_solve_compare.py data/worlds/demo/maps/satellite_demo \\
         BASE_DIR RUN_DIR [RUN_DIR ...]
 """
 

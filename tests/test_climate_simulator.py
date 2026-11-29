@@ -647,7 +647,7 @@ class TestWindConventionPrecipitation:
     flip is retired (``_to_physical_wind`` survives only to feed the
     mirror-calibrated ocean chain).  These tests fail if the convention
     regresses — the mirror bug advected moisture E-W reversed (Earth's top-3
-    per-cell P biases + nacrea east-coast deserts).
+    per-cell P biases + demo east-coast deserts).
     """
 
     def test_to_physical_wind_flips_east_keeps_north(self) -> None:

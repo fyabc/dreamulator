@@ -23,7 +23,7 @@
 `entities` 是天文层 `system_catalog.yaml` 经 `models.catalog.load_entities` 展平后的实体表。该函数会合并 `orbits:` 段的全精度轨道根数。
 `at_days` 是距 catalog 历元的天数；`targets` 为 `None` 时报告观测者以外的全部实体，顺序与 catalog 相同。
 `stellar.yaml` 可为当前恒星系声明 `reference_epoch`，其中 `label` 命名第 0 天，`julian_date` 可记录
-儒略日数值及时间尺度。派生目录将该字段提供给天球视图，不参与轨道传播。Nacrea 的 J0 是正典轨道快照，
+儒略日数值及时间尺度。派生目录将该字段提供给天球视图，不参与轨道传播。演示世界的 J0 是基准轨道快照，
 不对应地球日期。没有声明时，天球只显示距历元的天数。
 未知天体抛 `KeyError`，自转轴无法确定或父链成环时抛 `ValueError`。
 
@@ -59,8 +59,8 @@ catalog 的自转周期在这一分支中不使用。其次读取 `spin_axis_ecl
 ## 3. 命令行与端点
 
 ```bash
-uv run dreamulator sky nacrea --from satellite_nacrea --lat -0.106 --lon 1.121 --at 61.979
-uv run dreamulator sky nacrea --at 61.979 --targets planet_aegis,satellite_cadence --json
+uv run dreamulator sky demo --from satellite_demo --lat -0.106 --lon 1.121 --at 61.979
+uv run dreamulator sky demo --at 61.979 --targets planet_giant,satellite_inner --json
 ```
 
 `--from` 省略时使用 catalog 的 `target_body_id`；`--targets` 取逗号分隔的天体编号或 `all`；`--json` 输出查询结果原文，
@@ -100,7 +100,7 @@ uv run dreamulator sky nacrea --at 61.979 --targets planet_aegis,satellite_caden
 ## 6. 已知限制
 
 - 传播只用天体中心的两体开普勒，不含卫星相互扰动与节点进动。
-- 锁定观测者把母天体钉在天顶，真实锁定天体匀速自转时母天体会按中心差摆动约 ±2e（nacrea 约 ±0.28°）；两种视图相差一个绕自转轴的
+- 锁定观测者把母天体钉在天顶，真实锁定天体匀速自转时母天体会按中心差摆动约 ±2e（演示世界约 ±0.28°）；两种视图相差一个绕自转轴的
   整体旋转，低于现有消费方的分辨率。
 - 理想球面地平，不含地形遮挡、大气折射和光行时。
 - 食、凌与连珠的时刻搜索尚未实现。

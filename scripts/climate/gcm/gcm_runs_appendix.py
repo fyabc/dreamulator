@@ -94,7 +94,7 @@ def _find_by_hash(digest: str) -> str | None:
 
 def _world(manifest: dict) -> tuple[str, str]:
     year = manifest["configure_kwargs"].get("year", 0.0)
-    return ("earth", "planet_earth") if abs(year - 365.25) < 1.0 else ("nacrea", "satellite_nacrea")
+    return ("earth", "planet_earth") if abs(year - 365.25) < 1.0 else ("demo", "satellite_demo")
 
 
 def rebuild_command(run: Path, manifest: dict) -> str:

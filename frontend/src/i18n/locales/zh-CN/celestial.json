@@ -18,29 +18,13 @@
     "satellite_titan": "土卫六",
     "satellite_triton": "海卫一"
   },
-  "nacrea": {
-    "star_ignis": "烬星",
-    "planet_ember": "焦星",
-    "planet_crucible": "鼎星",
-    "planet_aegis": "巨神星",
-    "planet_boreal": "沧星",
-    "planet_glacis": "霰星",
-    "planet_sentinel": "藩星",
-    "dwarf_relic": "璞星",
-    "dwarf_rime": "皚星",
-    "dwarf_russet": "赭星",
-    "satellite_nacrea": "珠母星",
-    "satellite_cadence": "韵珠星",
-    "satellite_vigil": "守珠星",
-    "satellite_cinder": "焦砾星",
-    "satellite_frostine": "凝冰星",
-    "satellite_umbra": "玄冰星",
-    "satellite_sleet": "霜冰星",
-    "satellite_shard": "玄石星",
-    "satellite_rogue": "逆石星",
-    "satellite_vagrant": "近客星",
-    "satellite_guest": "远客星",
-    "satellite_grit": "砾星",
-    "satellite_glint": "微芒星"
+  "demo": {
+    "star_demo": "示例恒星",
+    "planet_inner": "内行星",
+    "planet_hothouse": "温室行星",
+    "planet_giant": "气态巨行星",
+    "satellite_demo": "宜居卫星",
+    "satellite_inner": "内卫星",
+    "satellite_outer": "外卫星"
   }
 }

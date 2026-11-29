@@ -35,7 +35,7 @@ def test_surface_summary_uses_spherical_area_and_equal_seasons(tmp_path) -> None
 
 
 def test_phase_wraps_within_orbital_year() -> None:
-    # nacrea: 32 steps/day, orbital year 99.8 d, model calendar 120 d/yr.
+    # demo: 32 steps/day, orbital year 99.8 d, model calendar 120 d/yr.
     # Records every 30 model days (960 steps) over 2 model years (2400 d):
     # phase must wrap ~24 times, not follow the model-calendar month index.
     time_axis = np.arange(480, 24 * 960 + 481, 960, dtype=float)  # mid-window

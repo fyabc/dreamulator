@@ -67,7 +67,7 @@ def _build_mesh_with_climate() -> CVTMesh:
 
 def _write_world(tmp_path):
     """Write a minimal world dir: maps/<planet>/cvt_mesh.json + planets.yaml."""
-    planet_dir = tmp_path / "maps" / "satellite_nacrea"
+    planet_dir = tmp_path / "maps" / "satellite_demo"
     planet_dir.mkdir(parents=True)
     mesh = _build_mesh_with_climate()
     (planet_dir / "cvt_mesh.json").write_bytes(TypeAdapter(CVTMesh).dump_json(mesh))
@@ -76,8 +76,8 @@ def _write_world(tmp_path):
     geo_input.mkdir(parents=True)
     (geo_input / "planets.yaml").write_text(
         "planets:\n"
-        "  - id: satellite_nacrea\n"
-        "    name: Nacrea\n"
+        "  - id: satellite_demo\n"
+        "    name: Demo\n"
         "    orbits: star_a\n"
         "    mass: 1.0\n"
         "    radius: 1.0\n",
@@ -102,9 +102,9 @@ def test_ecology_engine_populates_p1_fields(tmp_path) -> None:
     # Reload the mesh and assert P1 fields are populated on land, None on ocean.
     from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
 
-    mesh_file = find_mesh_file(world / "maps" / "satellite_nacrea")
+    mesh_file = find_mesh_file(world / "maps" / "satellite_demo")
     if mesh_file is None:
-        pytest.skip("nacrea mesh not available (LFS not pulled or not built)")
+        pytest.skip("demo mesh not available (LFS not pulled or not built)")
     mesh = load_cvt_mesh_model(mesh_file)
     land = [c for c in mesh.cells if c.water_class == "land" and not c.is_lake]
     lake = [c for c in mesh.cells if c.is_lake]

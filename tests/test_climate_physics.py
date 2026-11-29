@@ -166,8 +166,8 @@ class TestHadleyExtentFromRotation:
         phi = hadley_extent_from_rotation(0.1812, rotation_period_days=1.0)
         assert 20.0 < phi < 30.0
 
-    def test_nacrea_hits_global_cap(self) -> None:
-        """nacrea forcing (Δ_H = 0.30, P = 3.147 d, a = 6817 km) caps at 90°."""
+    def test_demo_hits_global_cap(self) -> None:
+        """demo forcing (Δ_H = 0.30, P = 3.147 d, a = 6817 km) caps at 90°."""
         phi = hadley_extent_from_rotation(
             0.3015, radius_km=6817.0, gravity_m_s2=10.28, rotation_period_days=3.147
         )
@@ -890,7 +890,7 @@ class TestSubsidenceAridityGate:
         for orbital in (100.0, 200.0, 365.25):
             pet_orb = float(potential_evapotranspiration_hamon(t, orbital / 12.0)[0])
             assert pet_orb == pytest.approx(pet_ref * orbital / 365.25)
-        # nacrea (100 d yr): an orbital-basis PET paired with a reference-basis
+        # demo (100 d yr): an orbital-basis PET paired with a reference-basis
         # P inflates AI by 3.65 — the mixed-window bug the gate fix removes.
         assert pet_ref * 100.0 / 365.25 == pytest.approx(pet_ref / 3.6525)
 

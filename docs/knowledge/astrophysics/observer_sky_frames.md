@@ -24,10 +24,10 @@
    `n = (sin i · sin Ω, −sin i · cos Ω, cos i)`（角动量侧为北，逆行轨道同样如此），
    本初子午线 = **瞬时**指向主星的方向（Cassini 态 1，与
    `physical_inputs._synchronous_satellite_pole` 同物理）。关键纪律：**锁定天体忽略
-   `rotation_period_days`**——catalog 的自转值可以与轨道周期漂移（nacrea 实测
+   `rotation_period_days`**——catalog 的自转值可以与轨道周期漂移（演示世界实测
    3.1336 vs 3.1383 d，catalog 自带漂移警告），锁定而非表格自转决定框架。本初子午线
-   **瞬时**指向主星是声明的约定（对应「永耀」正典语义），不是近似声明：真实阻尼锁定
-   做均匀自转，主星盘心按中心差摆动（光学经度天平动 ±2e，nacrea ≈ ±0.28°）而恒星
+   **瞬时**指向主星是声明的约定（对应「主星固定在本初子午线上」的设定语义），不是近似声明：真实阻尼锁定
+   做均匀自转，主星盘心按中心差摆动（光学经度天平动 ±2e，演示世界 ≈ ±0.28°）而恒星
    均匀旋转；本约定反过来钉死主星，把 ±2e 振荡归入其他天体的视运动——两视图相差整
    个天球绕自转轴 ±2e 的刚体转动，低于现有消费方的分辨需求（均匀自转约定是 M4 候选
    修正；物理天平动需要 catalog 未携带的 (B−A)/C，弧秒级）。
@@ -38,7 +38,7 @@
 3. **非锁定卫星兜底**：`axial_tilt_deg` 为 0 或缺省时取自轨道法向，相位用同一
    「升交点锚定」约定（以轨道升交点为 t = 0 子午线）。其余情况（如缺方位的行星）
    **报错不猜**——catalog 本就把这些天体标记为「自转轴方位不可导出」
-   （nacrea 的 Aegis 即如此，从其表面观测被明确拒绝）。
+   （演示世界的气态巨行星即如此，从其表面观测被明确拒绝）。
 
 ## 3. 两体传播
 
@@ -57,9 +57,9 @@
   `sky_geometry.lambert_phase` 与 sky_phenomena.md 相位表）在 α = 90° 差 0.2。
 - 星等/照度复用 `sky_geometry.reflected_*`；**一处记录在案的偏离**：本链的反射
   照度用**目标处**星流量（`stellar_physics.instellation`），catalog 写入方
-  `_sky_observation` 用观测者处——在 nacrea 锚点两者等价，跨行星目标时本链才是
+  `_sky_observation` 用观测者处——在演示世界锚点两者等价，跨行星目标时本链才是
   第一性。
-- 黎明关系 α = 90° + h★ 成立到恒星视差项 asin(a/D★)（nacrea ≈ 0.76°）。
+- 黎明关系 α = 90° + h★ 成立到恒星视差项 asin(a/D★)（演示世界 ≈ 0.76°）。
 
 ## 5. 升落
 
@@ -78,5 +78,5 @@
 - 源码：`src/dreamulator/engine/ephemeris.py`（全部实现与约定文本）、
   `engine/sky_geometry.py`（光度原语）、`engine/stellar_physics.py`
   （周期/日照）、`engine/physical_inputs.py`（catalog 角度约定）。
-- 测试锚点：`tests/test_ephemeris.py`（EP1 冻结时刻 t = 61.979 d 的太阳高度、
-  Cadence/Vigil 距离与视直径、锁定主星天顶、满相扫描 −20.02 等）。
+- 测试锚点：`tests/test_ephemeris.py`（样片冻结时刻 t = 61.979 d 的太阳高度、
+  内卫星与外卫星的距离和视直径、锁定主星天顶、满相扫描 −20.02 等）。

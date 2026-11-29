@@ -1,0 +1,41 @@
+metadata:
+  name: demo
+  description: 演示世界 · 潮汐锁定卫星 —— K6 橙矮星宜居带内围绕气态巨行星运行的宜居卫星，用来展示引擎的功能范围；只含引擎输入，不含叙事设定。
+  dreamulator_version: 1.3.0
+  created: '2026-11-29T00:00:00+00:00'
+  modified: '2026-11-29T00:00:00+00:00'
+  tags:
+    - k-dwarf
+    - tidally-locked-moon
+    - habitable
+    - demo
+
+seed:
+  seed: 42
+
+layers:
+  physics:
+    configured: false
+    engine: ""
+  chemistry:
+    configured: false
+    engine: ""
+  astronomy:
+    configured: false
+    engine: astronomy
+  geological:
+    configured: false
+    engine: geological
+  climate:
+    configured: false
+    engine: climate
+  ecology:
+    configured: false
+    engine: ecology
+  civilization:
+    configured: false
+    engine: civilization
+
+# The body the pipeline builds: the first entry of geological/input/planets.yaml.
+planet_ids:
+  - satellite_demo

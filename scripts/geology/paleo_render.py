@@ -21,7 +21,7 @@ to encode existing frames without re-rendering).
 
 Usage::
 
-    uv run python scripts/geology/paleo_render.py data/worlds/nacrea/maps/satellite_nacrea \\
+    uv run python scripts/geology/paleo_render.py data/worlds/demo/maps/satellite_demo \\
         --solve-dir <workdir>/paleo_solve --out-dir <workdir>/paleo_video
 """
 
@@ -242,7 +242,7 @@ def render_frame(
 
     t = snap.t_myr
     when = "Present" if abs(t) < 1e-9 else f"-{t:g} Myr"
-    text = f"nacrea   {when}   |   {snap.check.plates} plates"
+    text = f"demo   {when}   |   {snap.check.plates} plates"
     draw.text(
         (26, height - 56),
         text,

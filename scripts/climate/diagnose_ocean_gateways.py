@@ -25,7 +25,7 @@ spacing are not resolved).
 
 Caveat: sill depths inherit the terrain pipeline's shelf profile.  On a coarse
 mesh the first ocean ring next to a coast sits at one depth (about -30 m at the
-default 200k-cell nacrea mesh), so many narrow straits share that sill.
+default 200k-cell demo mesh), so many narrow straits share that sill.
 
 Outputs ``gateways.json`` and, with ``--plot``, ``gateways_map.png`` into
 ``--out-dir``.
@@ -33,7 +33,7 @@ Outputs ``gateways.json`` and, with ``--plot``, ``gateways_map.png`` into
 Usage::
 
     uv run python scripts/climate/diagnose_ocean_gateways.py \
-        data/worlds/nacrea/maps/satellite_nacrea --out-dir /tmp/gateways --plot
+        data/worlds/demo/maps/satellite_demo --out-dir /tmp/gateways --plot
 """
 
 from __future__ import annotations

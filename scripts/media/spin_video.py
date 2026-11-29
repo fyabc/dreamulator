@@ -5,7 +5,7 @@ The cloud export directory must contain ``surface.png``, ``clouds.png`` and
 fixed, so the terminator does not move; the planet's textures rotate one full
 turn, then hold.  This is a rigid rotation: clouds do not evolve (L4).
 
-``--axis-tilt`` spins the textures about an inclined axis (nacrea's canon
+``--axis-tilt`` spins the textures about an inclined axis (the demo planet's
 axial tilt is 19.9°, matching the GCM's sub-solar latitude swing): every
 frame re-rotates the surface/cloud textures on the sphere, which costs a few
 seconds per frame instead of the longitude-shift fast path.
@@ -13,7 +13,7 @@ seconds per frame instead of the longitude-shift fast path.
 Usage::
 
     uv run --with imageio-ffmpeg python scripts/media/spin_video.py \
-        <clouds_dir> -o exports/video/spin/nacrea_spin_720p.mp4 --res 720 \
+        <clouds_dir> -o exports/video/spin/demo_spin_720p.mp4 --res 720 \
         --seconds 8 --axis-tilt 19.9
 
 The fast path (no tilt) reuses one atmosphere render for every frame;
@@ -173,7 +173,7 @@ def main() -> None:
         "--axis-tilt",
         type=float,
         default=0.0,
-        help="spin about an axis inclined by this many degrees (nacrea canon: 19.9)",
+        help="spin about an axis inclined by this many degrees (demo value: 19.9)",
     )
     parser.add_argument(
         "--axis-azimuth",

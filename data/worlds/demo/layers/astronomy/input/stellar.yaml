@@ -1,0 +1,149 @@
+# 示例恒星系统 — 1 颗 K6 橙矮星 + 2 颗内行星 + 1 颗宜居带气态巨行星 + 巨行星的 3 颗卫星
+# 本文件是引擎的功能演示输入：所有数值都是引擎的回归锚点，不含叙事设定。
+# 恒星：质量与光度为自变量（混合输入模式），引擎用质量-光度关系加金属丰度修正计算光度并与
+#   手写光度比较；有效温度为手写值，半径由 (L, T) 经 Stefan-Boltzmann 关系导出。
+name: "Demo System"
+reference_epoch:
+  label: J0
+
+description: |
+  一颗 K6 橙矮星的示例系统。内侧两颗岩石行星（内行星、温室行星）已被恒星潮汐锁定；
+  宜居带内有一颗快自转的气态巨行星，高倾角自转轴；巨行星有三颗卫星：一颗近同步自转的
+  宜居卫星（本世界建造的目标天体）、一颗逆行捕获的内卫星和一颗逆行捕获的外卫星。
+  两个逆行卫星的长期摄动与恒星四极矩共同维持宜居卫星的受迫偏心率，驱动潮汐加热。
+  天文目录以 J0 为历元；所有轨道根数为该历元的快照。
+
+stars:
+  - id: star_demo
+    name: "示例恒星 · Demo Star"
+    spectral_class: K6           # 名义光谱型：M=0.65 对应 K6/K7、T_eff=4365 对应 K5/K6 界，取 K6
+    luminosity_class: V
+    mass: 0.65                 # M☉ 自变量
+    luminosity: 0.1227        # L☉ 自变量；巨行星轨道处光照 0.92×地球（S_eff=0.922 @ a=0.3648 AU）
+    temperature: 4365.0        # K 手写有效温度（比质量-光度关系的自然值低约 0.5%，在一致性阈值内）；
+                               # <0.75 μm 份额 ≈0.33（K 星近红外占比高，GCM 光谱分割用此值）
+    metallicity: -0.19         # [Fe/H] 贫金属；引擎 Z 修正（Eker 2018：L∝Z^-0.1、R∝Z^+0.05）
+    age_gyr: 5.90
+    position:
+      x: 0.0
+      y: 0.0
+      z: 0.0
+
+orbits:
+  # 参考面 = 日心黄道系。巨行星轨道半长轴按年长锁定（在 M*=0.65 下精确给出 P=99.8 d）。
+  # ---- 内行星（恒星潮汐锁定） ----
+  - body_id: planet_inner
+    parent_id: star_demo
+    semi_major_axis_au: 0.0515
+    eccentricity: 0.005           # 恒星潮汐圆化残余
+    inclination_deg: 0.8          # 小互倾角
+    longitude_ascending_node_deg: 324.9
+    argument_of_periapsis_deg: 0.0   # 近圆，近点无定义
+    mean_anomaly_epoch_deg: 180.030705
+    epoch_year: 0.0
+
+  - body_id: planet_hothouse
+    parent_id: star_demo
+    semi_major_axis_au: 0.1113
+    eccentricity: 0.010           # 距恒星较远，恒星潮汐圆化效率低于内行星
+    inclination_deg: 0.4
+    longitude_ascending_node_deg: 157.3
+    argument_of_periapsis_deg: 0.0   # 近圆，近点无定义
+    mean_anomaly_epoch_deg: 212.298187
+    epoch_year: 0.0
+
+  # ---- 气态巨行星（宜居带内）----
+  # e=0.0679 为历元快照；距离季 = 通量摆幅 ±14%，近日点 ~22.9 d。
+  - body_id: planet_giant
+    parent_id: star_demo
+    semi_major_axis_au: 0.3648000000
+    eccentricity: 0.06786252      # 历元值
+    inclination_deg: 0.025812
+    longitude_ascending_node_deg: 131.099119
+    argument_of_periapsis_deg: 88.993305  # ϖ=220.1°
+    mean_anomaly_epoch_deg: 47.539366
+    epoch_year: 0.0
+
+  # ---- 宜居卫星：近同步自转，气候层有效倾角取恒星季节角时权均（planets.yaml axial_tilt_deg）----
+  # 基准面 = 日心黄道系。宜居卫星在 1.45 r_L 外侧，平衡面为拉普拉斯面近旁；历元倾角 13.6°
+  # 为轨道快照，自转轴倾角的时权均约 19.9°。
+  - body_id: satellite_demo
+    parent_id: planet_giant
+    semi_major_axis_au: 0.0048348095   # ~723,300 km
+    eccentricity: 0.0024175            # 历元值
+    inclination_deg: 13.637092
+    longitude_ascending_node_deg: 137.41468
+    argument_of_periapsis_deg: 247.930961
+    mean_anomaly_epoch_deg: 97.912075
+    epoch_year: 0.0
+
+  # ---- 逆行捕获的内卫星（轨道周期约 6.54 d，偏心率带 0.009–0.072）----
+  - body_id: satellite_inner
+    parent_id: planet_giant
+    semi_major_axis_au: 0.0078845945   # ~1,179,500 km ≈ 0.252 r_H；P≈6.54 d
+    eccentricity: 0.01675059
+    inclination_deg: 168.821896
+    longitude_ascending_node_deg: 290.545652
+    argument_of_periapsis_deg: 117.95592
+    mean_anomaly_epoch_deg: 164.805827
+    epoch_year: 0.0
+
+  # ---- 逆行捕获的外卫星（轨道周期约 11.8 d，偏心率带 0.099–0.228 → 伪同步自转 ~10.2 d）----
+  - body_id: satellite_outer
+    parent_id: planet_giant
+    semi_major_axis_au: 0.0116769194
+    eccentricity: 0.11903554
+    inclination_deg: 170.079498
+    longitude_ascending_node_deg: 178.12836
+    argument_of_periapsis_deg: 242.650103
+    mean_anomaly_epoch_deg: 330.18051
+    epoch_year: 0.0
+
+bodies:
+  # ---- 行星 I：内行星 ----
+  - id: planet_inner
+    name: "内行星 · Inner Planet"
+    body_type: "planet"
+    description:
+      surface: "被剥夺大部分地幔的铁核残骸（密度约 7.8 g/cm³），昼侧灼热裸露岩石（380–504°C），夜侧凝固金属霜，无大气"
+
+  # ---- 行星 II：温室行星 ----
+  - id: planet_hothouse
+    name: "温室行星 · Hothouse"
+    body_type: "planet"
+    description:
+      surface: "90 bar CO₂ 超临界温室大气，表面约 620 K，玄武岩平原与硫磺湖泊"
+
+  # ---- 行星 III：气态巨行星 ----
+  - id: planet_giant
+    name: "气态巨行星 · Gas Giant"
+    body_type: "planet"
+    j2: 0.04                      # 归一化四极矩（快自转流体的当前值）
+    k2_over_q: 7.0e-8             # 弱耗散潮汐响应（k₂≈0.35, Q≈5×10⁶）；卫星外迁与拉普拉斯半径由 system_catalog 计算
+    c_over_mr2: 0.26              # 主惯量系数（类木行星 Darwin–Radau 量级）
+
+  # ---- 宜居卫星 ----
+  - id: satellite_demo
+    name: "宜居卫星 · Habitable Moon"
+    body_type: "natural_satellite"
+    j2: 0.0008                    # 永久形状 J₂；高于流体静力平衡值，需冻结隆起之类的形状保存机制（模型未单独建模）
+    c_over_mr2: 0.33              # 惯量系数 C/MR²
+    k2_over_q: 4.5e-4             # k₂=0.20, Q≈445（固体本体耗散为主、陆架耗散为次；岩质 Q 文献带 100–500）
+    love_k2: 0.20                 # 洛夫数 k₂（比地球的 0.30 略刚，岩质行星常见 0.15–0.35）
+    love_h2: 0.40                 # 洛夫数 h₂（与 k₂ 等比例下调，h₂/k₂ 保持地球的约 2）
+    description:
+      surface: "宜居卫星，表面约 70% 被海洋覆盖。潮汐加热驱动板块构造与碳-硅酸盐循环，是长期气候稳定的能量来源。"
+
+  # ---- 逆行捕获的内卫星（Europa 大小的岩质天体，P≈6.54 d）----
+  - id: satellite_inner
+    name: "内卫星 · Inner Moon"
+    body_type: "natural_satellite"
+    description:
+      surface: "一颗逆行捕获的岩质卫星，半径约 1437 公里，轨道周期约 6.54 天。表面因托林沉积、长期辐照与等离子体溅射而呈红褐色并显著暗化；深部冰层在自身隔热下长期保留。它的长期摄动是维持宜居卫星潮汐加热的主要泵浦源之一；从宜居卫星看，近合时是一颗约 22 角分宽（0.69 倍满月）、视星等约 −11.5 的暗红巨珠。"
+
+  # ---- 逆行捕获的外卫星（Charon 级冰岩天体，P≈11.8 d）----
+  - id: satellite_outer
+    name: "外卫星 · Outer Moon"
+    body_type: "natural_satellite"
+    description:
+      surface: "一颗冰岩质捕获卫星，半径 615 公里，表面覆盖着辐照处理过的结晶水冰与托林斑块，呈中灰微蓝色。它的自转周期随轨道偏心率在 9.0–11.1 天之间漂移；从宜居卫星看，近合时是视直径约 4.1 角分、视星等约 −8.8 的亮珠。"

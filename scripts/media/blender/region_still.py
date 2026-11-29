@@ -38,8 +38,8 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-#: Sun defaults — warm light (nacrea's red dwarf astra), 35° above horizon
-#: from the south-east, ~0.5° angular diameter (astra is large in the sky).
+#: Sun defaults — warm light (demo's red dwarf star), 35° above horizon
+#: from the south-east, ~0.5° angular diameter (the star is large in the sky).
 SUN_COLOR = (1.0, 0.82, 0.62)
 SUN_ANGLE_DEG = 0.53
 SUN_AZIMUTH_DEG = 135.0

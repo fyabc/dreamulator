@@ -39,7 +39,7 @@ ExoPlaSim GCM 运行的结果，`build` 只导入预先算好的逐格字段，�
 [exoplasim-gcm.md](exoplasim-gcm.md) §9。
 
 ```bash
-dreamulator branch create nacrea gcm-t42-712 --at climate --climate-source gcm
+dreamulator branch create demo gcm-t42 --at climate --climate-source gcm
 ```
 
 ### 其他基础命令
@@ -122,7 +122,7 @@ dreamulator terrain validate earth --planet earth --branch terrain-dev
 ### 完整构建
 
 ```bash
-dreamulator build nacrea --data-dir data/worlds
+dreamulator build demo --data-dir data/worlds
 ```
 
 按 DAG 拓扑序执行所有引擎：`astronomy → geological → climate`。每层输出保存到对应的 `layers/<layer>/derived/` 目录。
@@ -130,9 +130,9 @@ dreamulator build nacrea --data-dir data/worlds
 ### 按层构建
 
 ```bash
-dreamulator build nacrea --only geological   # 只跑地质层（地形生成）
-dreamulator build nacrea --only climate      # 只跑气候层
-dreamulator build nacrea --layer climate     # 从气候层开始（跳过已完成的层）
+dreamulator build demo --only geological   # 只跑地质层（地形生成）
+dreamulator build demo --only climate      # 只跑气候层
+dreamulator build demo --layer climate     # 从气候层开始（跳过已完成的层）
 ```
 
 ### 分支构建
@@ -183,7 +183,7 @@ dreamulator ucc decode "Dt-H" --json                 # 机器可读（脚本/校
 ### 查看气候状态
 
 ```bash
-dreamulator climate info nacrea --data-dir data/worlds
+dreamulator climate info demo --data-dir data/worlds
 dreamulator climate info earth --branch climate-dev
 ```
 
@@ -279,11 +279,11 @@ dreamulator narrate earth --branch pangea  # 分支描述
 镜头规划、FUI 数据卡、前端星图）读取的载荷。
 
 ```bash
-# 永耀岛新机位在 EP1 冻结时刻的天空（表格）
-uv run dreamulator sky nacrea --from satellite_nacrea     --lat -0.106 --lon 1.121 --at 61.979
+# 向星点岛新机位在样片冻结时刻的天空（表格）
+uv run dreamulator sky demo --from satellite_demo     --lat -0.106 --lon 1.121 --at 61.979
 
 # 同一查询的 JSON（--targets 省略 = 除观测者外全部天体）
-uv run dreamulator sky nacrea --from satellite_nacrea     --at 61.979 --targets planet_aegis,satellite_cadence --json
+uv run dreamulator sky demo --from satellite_demo     --at 61.979 --targets planet_giant,satellite_inner --json
 ```
 
 选项：`--from`（观测天体，缺省取 catalog 的 `target_body_id`）、`--lat/--lon`
@@ -292,7 +292,7 @@ uv run dreamulator sky nacrea --from satellite_nacrea     --at 61.979 --targets 
 
 坐标系与约定（黄道/本体赤道/站心 ENU、自转轴阶梯、历元零点、升落窗口）见
 `docs/knowledge/astrophysics/observer_sky_frames.md`。注意：观测天体的自转轴方位
-不可导出时（catalog 会警告，如 nacrea 的 Aegis）查询明确报错，而不是猜一个方位。
+不可导出时（catalog 会警告，如演示世界的气态巨行星）查询明确报错，而不是猜一个方位。
 
 ## 守护轴（guard）
 
@@ -303,7 +303,7 @@ uv run dreamulator sky nacrea --from satellite_nacrea     --at 61.979 --targets 
 ### 过期检测
 
 ```bash
-dreamulator guard check nacrea [--branch <b>] [--data-dir <dir>]
+dreamulator guard check demo [--branch <b>] [--data-dir <dir>]
 ```
 
 命令检查模板引用、决策登记的输入和接受时的事实基线。输入不变时，也会比较事实。检查通过返回退出码 0；发现输入或事实变化返回 1；缺少产物、指纹或基线，或者模板无法求值时返回 2。
@@ -315,16 +315,16 @@ dreamulator guard check nacrea [--branch <b>] [--data-dir <dir>]
 ADR 是保存问题、依据和结论的决策记录。新记录放在世界或分支的设计笔记目录，以 `00NN-<slug>.md` 命名，并使用 `status: proposed`。
 
 ```bash
-dreamulator guard accept nacrea 0001
-dreamulator guard accept nacrea 0001 --branch variant
-dreamulator guard supersede nacrea 0001 --by 0002
-dreamulator guard deprecate nacrea 0001
-dreamulator guard archive nacrea --limit 20
+dreamulator guard accept demo 0001
+dreamulator guard accept demo 0001 --branch variant
+dreamulator guard supersede demo 0001 --by 0002
+dreamulator guard deprecate demo 0001
+dreamulator guard archive demo --limit 20
 ```
 
 接受命令先验证事实，再保存输入指纹和模板基线。已经接受的记录没有变化时，重复接受不会写文件；需要变更结论时，先另写并接受新记录，再以替代命令关联两者。替代记录必须已经存在且已接受。
 
-归档命令只隐藏超出容量的已接受记录，仍保留其结论并继续检查变化。弃用表示作者裁决前提失效。所有台账写命令都支持 `--branch`；写入分支前，该分支需要自己的设计笔记目录，继承的父世界记录保持原样。
+归档命令只隐藏超出容量的已接受记录，仍保留其结论并继续检查变化。弃用表示记录的前提失效。所有台账写命令都支持 `--branch`；写入分支前，该分支需要自己的设计笔记目录，继承的父世界记录保持原样。
 
 ---
 
@@ -355,14 +355,14 @@ headless 烘焙地图图层为彩色 PNG，颜色与前端渲染逐字节一致�
 前后端共读）。支撑 `/read-map` skill、`ai civ`、CI 审计——守护轴的取证腿。
 
 ```bash
-dreamulator map layers nacrea                                # 全部 5 层，分辨率取 map.yaml
-dreamulator map layers nacrea --layers terrain,koppen        # 指定图层（逗号分隔）
-dreamulator map layers nacrea --grid 4096x2048               # 指定输出分辨率 WxH
-dreamulator map layers nacrea -l terrain --graticule 30      # 叠加经纬网（每 30°，带标注；默认不叠加，与前端逐字节一致）
-dreamulator map layers nacrea --output out/ --data-dir data/worlds
-dreamulator map layers nacrea -l temperature,precipitation,pressure,slp  # 气候图层
-dreamulator map layers nacrea -l koppen,temperature --mesh <其他网格>    # 渲染另一份网格（如 GCM 投影）
-dreamulator map layers nacrea -l temperature_diff,koppen_agreement \
+dreamulator map layers demo                                # 全部 5 层，分辨率取 map.yaml
+dreamulator map layers demo --layers terrain,koppen        # 指定图层（逗号分隔）
+dreamulator map layers demo --grid 4096x2048               # 指定输出分辨率 WxH
+dreamulator map layers demo -l terrain --graticule 30      # 叠加经纬网（每 30°，带标注；默认不叠加，与前端逐字节一致）
+dreamulator map layers demo --output out/ --data-dir data/worlds
+dreamulator map layers demo -l temperature,precipitation,pressure,slp  # 气候图层
+dreamulator map layers demo -l koppen,temperature --mesh <其他网格>    # 渲染另一份网格（如 GCM 投影）
+dreamulator map layers demo -l temperature_diff,koppen_agreement \
     --mesh <网格A> --compare-mesh <网格B>                                  # 差值图层：A − B
 ```
 
@@ -393,15 +393,15 @@ dreamulator map layers nacrea -l temperature_diff,koppen_agreement \
 裁剪一个以千米为边长的正方形区域，产出外部渲染器（Gaea / Blender 链）直接消费的数据包：
 
 ```bash
-dreamulator region pack nacrea --lat 0 --lon 0 --span-km 2350
-# → data/worlds/nacrea/packs/nacrea-0_0_2350km/input/{height.meters.npy, height.png, height.gaea.png,
+dreamulator region pack demo --lat 0 --lon 0 --span-km 2350
+# → data/worlds/demo/packs/demo-0_0_2350km/input/{height.meters.npy, height.png, height.gaea.png,
 #    color.png, precipitation.mm.*, temperature.C.*, ice.m.*, npp.gc_m2_yr.*,
 #    headwaters.png, koppen.*, biome.*, meta.json}
 # pack 根目录布局：input/（引擎通道）+ gaea-out/（Gaea 产物）+ color/（着色产物）
-dreamulator region pack nacrea --lat 30 --lon -40 --span-km 1200 --output data/worlds/nacrea/packs/my-shot
-dreamulator region pack nacrea --no-climate   # 只出高度 + 配色（旧行为）
-dreamulator region pack nacrea --seafloor-clamp -800   # height.gaea.png 的海底压平深度
-dreamulator region pack nacrea --out-res 4096   # 数据包栅格分辨率（默认 2048，正方形）
+dreamulator region pack demo --lat 30 --lon -40 --span-km 1200 --output data/worlds/demo/packs/my-shot
+dreamulator region pack demo --no-climate   # 只出高度 + 配色（旧行为）
+dreamulator region pack demo --seafloor-clamp -800   # height.gaea.png 的海底压平深度
+dreamulator region pack demo --out-res 4096   # 数据包栅格分辨率（默认 2048，正方形）
 ```
 
 数据包的输出分辨率与源分辨率分开设置。导入过全球高程图的世界优先从保留的原图采样，气候仍取计算网格。没有保留原图的世界从网格插值高程。连续的网格通道使用格心插值，类别通道取最近格。所有通道共用同一方形输出窗口。
@@ -486,18 +486,18 @@ precipitation_mm: [80, 70, 80, 90, 100, 110, 110, 100, 90, 80, 80, 80]
 
 ```bash
 # S1：规划与生成（整张布局一次完成）
-dreamulator canvas plan nacrea                        # 写到 data/worlds/nacrea/canvases/<分支>/
-dreamulator canvas generate data/worlds/nacrea/canvases/gcm-t42-712 --td <terrain-diffusion 克隆> --gpus 0-7
-dreamulator canvas status data/worlds/nacrea/canvases/gcm-t42-712 --verify
+dreamulator canvas plan <world>                     # 写到 data/worlds/<world>/canvases/<画布名>/
+dreamulator canvas generate data/worlds/<world>/canvases/<画布名> --td <terrain-diffusion 克隆> --gpus 0-7
+dreamulator canvas status data/worlds/<world>/canvases/<画布名> --verify
 
 # 生成之后：侵蚀加水文，一条命令跑完整个布局
-dreamulator canvas run data/worlds/nacrea/canvases/gcm-t42-712
-dreamulator canvas run data/worlds/nacrea/canvases/gcm-t42-712 --canvas world-west --block 16
+dreamulator canvas run data/worlds/<world>/canvases/<画布名>
+dreamulator canvas run data/worlds/<world>/canvases/<画布名> --canvas <画布名> --block 16
 
 # S3 与出图
 dreamulator canvas window <画布目录> --lat 15 --lon -100 --span-km 550
 dreamulator render <窗口包> --style all                # topo、relief 与 biome 三张
-dreamulator canvas mosaic data/worlds/nacrea/canvases/gcm-t42-712 --step 2
+dreamulator canvas mosaic data/worlds/<world>/canvases/<画布名> --step 2
 ```
 
 各命令的要点：
@@ -536,7 +536,7 @@ dreamulator canvas mosaic data/worlds/nacrea/canvases/gcm-t42-712 --step 2
 
 ```bash
 uv sync --extra media        # 首次需要（OpenEXR）
-dreamulator render data/worlds/nacrea/packs/nacrea-15_90_2350km --style satellite
+dreamulator render data/worlds/demo/packs/demo-15_90_2350km --style satellite
 # 默认读 <pack>/gaea-out/（有 refined-out 时优先），写 exports/canvas/<slug>/color/{albedo.png, preview.png}
 # --gaea / --output 可覆盖；--no-texture 关闭植被纹理（默认开）
 ```
@@ -591,11 +591,11 @@ dreamulator render <pack> --style relief                # 遥感自然色晕渲 
 dreamulator render <pack> --style biome                 # 群系图 biome.png
 dreamulator render <pack> --style all                   # 一键出 topo + relief + biome 三张
 dreamulator render <pack> --style hand                  # 旧印刷质感 topo.hand.png
-dreamulator render <pack> --style medieval --title "珠母星 · 未知海域"
+dreamulator render <pack> --style medieval --title "演示世界 · 未知海域"
 # 读 <pack>/input + <pack>/gaea-out（或 --gaea 指向 refined-out）
 # survey → carto/{topo.svg, topo.png}；relief → carto/{relief.svg, relief.png}；
 # biome → carto/{biome.svg, biome.png}；hand → carto/topo.hand.png；medieval → carto/medieval.png
-# --title 自定义标题（默认「Nacrea —— 15°N 100°W 附近」式）
+# --title 自定义标题（默认「Demo —— 15°N 100°W 附近」式）
 # --res 网格分辨率（默认 2048） / --dpi PNG 输出 DPI
 # --contour-labels 等高线 inline 高程标注（默认关，仅 survey/hand）
 ```
@@ -624,13 +624,13 @@ refined-out → gaea-out → input/）。操作细节见
 #### 1. 纹理与静帧：map globe
 
 ```bash
-dreamulator map globe nacrea --branch gcm-t42-712 --grid 8192x4096 --globe-res 1600 --cyclones
+dreamulator map globe demo --branch gcm-t42 --grid 8192x4096 --globe-res 1600 --cyclones
 # 用气象图层包的一帧做条件场（云量/云层分层/太阳方向都来自模式自身天气）：
-dreamulator map globe nacrea --branch gcm-t42-712 \
-    --weather-pack exports/weather/nacrea-gcm-t42-712 --frame 1460
-# 同上，并叠加该帧真实气旋（移动温带轨迹 + 正典参数化热带）：
-dreamulator map globe nacrea --branch gcm-t42-712 \
-    --weather-pack exports/weather/nacrea-gcm-t42-712 --frame 1464 --cyclones
+dreamulator map globe demo --branch gcm-t42 \
+    --weather-pack exports/weather/demo-gcm-t42 --frame 1460
+# 同上，并叠加该帧真实气旋（移动温带轨迹 + 基准参数化热带）：
+dreamulator map globe demo --branch gcm-t42 \
+    --weather-pack exports/weather/demo-gcm-t42 --frame 1464 --cyclones
 ```
 
 `map globe` 的完整参数（`clouds` 为别名）：
@@ -648,11 +648,11 @@ dreamulator map globe nacrea --branch gcm-t42-712 \
 | `--center-lon/--center-lat` | 90/15 | 视图中心经纬度；带 `--weather-pack` 且未显式指定时，经度默认取该帧次太阳点（向阳面对着镜头） |
 | `--sun-lon/--sun-lat` | 中心−25°/20° | 次太阳点；带 `--weather-pack` 且未显式指定时，取包内该帧的日下点 |
 | `--cover-scale` | 1.0 | 云量倍率；0 = 跳过纹理合成，只出地表与无云圆盘 |
-| `--cyclones` | 关 | 叠加 L3 气旋模板：带 `--weather-pack` 时用包内真实移动温带轨迹 + 正典参数化热带；否则合成占位集 |
-| `--cyclone-seed` | 31 | 合成集种子；带包时为热带正典抽样种子 |
+| `--cyclones` | 关 | 叠加 L3 气旋模板：带 `--weather-pack` 时用包内真实移动温带轨迹 + 基准参数化热带；否则合成占位集 |
+| `--cyclone-seed` | 31 | 合成集种子；带包时为热带基准抽样种子 |
 | `--stationary-lows` | 关 | 仅 QA：同时画出包内准静止低压（默认不画，多为陆上热低压） |
 | `--weather-pack` | 无 | 气象图层包目录（`meta.json` + `fields/`，放在 `exports/weather/` 下，不进 git）：条件场切换为该包的逐帧云量 |
-| `--frame` | 0 | 图层包帧号（配合 `--weather-pack`；帧间隔见包的 `meta.json`，nacrea 正典包 4 小时一帧） |
+| `--frame` | 0 | 图层包帧号（配合 `--weather-pack`；帧间隔见包的 `meta.json`，演示世界的基准图层包 4 小时一帧） |
 | `--atmosphere/--no-atmosphere` | 开 | L5 物理大气壳；关闭退回旧版边缘光晕预览 |
 | `--data-dir` | 环境默认 | 覆盖世界数据目录 |
 
@@ -726,7 +726,7 @@ eclipse:                      # 卫星食影子（通用接口；天文层提供
   enabled: false
   center_lon_deg: 50
   center_lat_deg: 10
-  umbra_radius_deg: 90        # Aegis 的本影覆盖整个可见半球（见第 5 节）
+  umbra_radius_deg: 90        # 气态巨行星的本影覆盖整个可见半球（见第 5 节）
   penumbra_radius_deg: 90
   depth: 0.9
 ```
@@ -736,7 +736,7 @@ eclipse:                      # 卫星食影子（通用接口；天文层提供
 相机与恒星固定、晨昏线不动；地表与云纹理旋转一整圈，末尾定格。大气只预计算一次，每帧只重采样纹理，720p 240 帧约数分钟。
 
 ```bash
-uv run --with imageio-ffmpeg python scripts/media/spin_video.py <globe_dir> -o exports/spin/nacrea_spin_720p.mp4 --res 720 --seconds 8 --fps 30
+uv run --with imageio-ffmpeg python scripts/media/spin_video.py <globe_dir> -o exports/spin/demo_spin_720p.mp4 --res 720 --seconds 8 --fps 30
 ```
 
 | 选项 | 默认 | 说明 |
@@ -754,10 +754,10 @@ uv run --with imageio-ffmpeg python scripts/media/spin_video.py <globe_dir> -o e
 
 #### 4. 云系演化视频（L4 原型）
 
-同一份输出目录，把低云与卷云做半拉格朗日平流（BFECC 抑制扩散），固定机位、晨昏线不动。风源两档：`--weather-pack` 给定时用包内逐帧风（低/中云壳随中层风、卷云壳随高层风，帧间插值），且静帧含气旋时风暴中心与强度逐帧取自真实轨迹（含正典热带）；不带包时用年均风，快照风暴按环境风漂移。热带气旋叠加 Holland 涡旋，温带逗号默认只随环境风/锋面切变。
+同一份输出目录，把低云与卷云做半拉格朗日平流（BFECC 抑制扩散），固定机位、晨昏线不动。风源两档：`--weather-pack` 给定时用包内逐帧风（低/中云壳随中层风、卷云壳随高层风，帧间插值），且静帧含气旋时风暴中心与强度逐帧取自真实轨迹（含基准参数化热带）；不带包时用年均风，快照风暴按环境风漂移。热带气旋叠加 Holland 涡旋，温带逗号默认只随环境风/锋面切变。
 
 ```bash
-uv run --with imageio-ffmpeg python scripts/media/cloud_flow_video.py <globe_dir> -o exports/video/cloudflow/nacrea_cloudflow_720p.mp4 --res 720 --seconds 8 --fps 30 --sim-hours 24 --texture-width 2048 --weather-pack exports/weather/nacrea-gcm-t42-712
+uv run --with imageio-ffmpeg python scripts/media/cloud_flow_video.py <globe_dir> -o exports/video/cloudflow/demo_cloudflow_720p.mp4 --res 720 --seconds 8 --fps 30 --sim-hours 24 --texture-width 2048 --weather-pack exports/weather/demo-gcm-t42
 ```
 
 | 选项 | 默认 | 说明 |
@@ -778,12 +778,12 @@ uv run --with imageio-ffmpeg python scripts/media/cloud_flow_video.py <globe_dir
 
 `eclipse` 块是渲染侧的通用接口：天文层算好次食点、本影/半影角半径与最大暗化，渲染器在表面与云壳的直接日光上乘一个平滑圆形剖面；大气入射散射按地表次点做同样的局部衰减。`umbra_radius_deg = 0` 表示环形/偏食（掩食体小于恒星），只留下半影式变暗。
 
-Aegis 掩食 Nacrea 的实算（Nacrea 半径 6817 km、轨道 723,300 km、Aegis 半径 71,355 km、Ignis 4365 K）：
+气态巨行星掩食演示世界的实算（演示世界半径 6817 km、轨道 723,300 km、气态巨行星半径 R_g = 71,355 km、母星 4365 K）：
 
-- Aegis 角半径 5.66°，恒星角半径 0.447°（角半径比 12.65）；本影锥长 `L = R_Aegis·d★/(R★ − R_Aegis)` ≈ 10.98M km，在 Nacrea 轨道处收束到约 66,653 km（9.78 个 Nacrea 半径），半影约 77,948 km（11.43 个半径）；
+- 气态巨行星角半径 5.66°，恒星角半径 0.447°（角半径比 12.65）；本影锥长 `L = R_g·d★/(R★ − R_g)` ≈ 10.98M km，在演示世界轨道处收束到约 66,653 km（9.78 个演示世界半径），半影约 77,948 km（11.43 个半径）；
 - 中心食时本影半径大于行星半径，食界不落在行星表面上，整个可见半球都在本影内；接口中取本影与半影角半径 90° 表示全覆盖（角半径在 90° 处饱和），画面是**全球均匀变暗**，不是一个小圆斑；
-- 偏食时阴影不是以次食点为中心的圆斑，而是沿掩食轴的带。设掩食轴偏离行星中心 $b$，表面上法线为 $\mathbf{n}$ 的点到轴的距离为 $\rho^2 = R_p^2 + b^2 - 2bR_p(\mathbf{n}\cdot\mathbf{u}) - R_p^2(\mathbf{n}\cdot\mathbf{s})^2$，其中 $\mathbf{s}$ 是次食点方向、$\mathbf{u}$ 是轴的偏移方向；局部遮蔽率是恒星盘（角半径 0.447°）与 Aegis 盘（5.66°）在角距 $\delta=\arctan(\rho/d)$ 下的重叠面积。最靠近轴的点落在晨昏线上（与次食点相差 90°），所以影子从晨昏线一侧进入昼半球。当前 `EclipseShadow` 的圆形剖面是中心食与局部近似接口，真实偏食需要按上式逐点计算；
-- 小卫星（Cadence/Vigil）角半径约 0.07°/0.02°，小于恒星，只有环形/偏食，对应 `umbra_radius_deg: 0` 的半影式变暗。
+- 偏食时阴影不是以次食点为中心的圆斑，而是沿掩食轴的带。设掩食轴偏离行星中心 $b$，表面上法线为 $\mathbf{n}$ 的点到轴的距离为 $\rho^2 = R_p^2 + b^2 - 2bR_p(\mathbf{n}\cdot\mathbf{u}) - R_p^2(\mathbf{n}\cdot\mathbf{s})^2$，其中 $\mathbf{s}$ 是次食点方向、$\mathbf{u}$ 是轴的偏移方向；局部遮蔽率是恒星盘（角半径 0.447°）与巨行星盘（5.66°）在角距 $\delta=\arctan(\rho/d)$ 下的重叠面积。最靠近轴的点落在晨昏线上（与次食点相差 90°），所以影子从晨昏线一侧进入昼半球。当前 `EclipseShadow` 的圆形剖面是中心食与局部近似接口，真实偏食需要按上式逐点计算；
+- 小卫星（内卫星/外卫星）角半径约 0.07°/0.02°，小于恒星，只有环形/偏食，对应 `umbra_radius_deg: 0` 的半影式变暗。
 
 限制：大气入射散射按地表次点做局部衰减，不是三维遮蔽输运；阴影为圆形且静态，真实椭圆/移动食影需天文层逐帧提供参数。
 
@@ -799,9 +799,9 @@ Aegis 掩食 Nacrea 的实算（Nacrea 半径 6817 km、轨道 723,300 km、Aegi
 （Cortial-2019 对 seed 高度敏感：不同 seed 产出完全不同的星球，需工具链辅助选种子）。
 
 ```bash
-dreamulator explore-seeds nacrea --seeds 42,123,456         # 指定 seed
-dreamulator explore-seeds nacrea --count 10 --nodes 50000   # 随机 10 个 seed，5 万节点
-dreamulator explore-seeds nacrea --raw                      # 纯 seed（跳过 geography 锚定）
+dreamulator explore-seeds demo --seeds 42,123,456         # 指定 seed
+dreamulator explore-seeds demo --count 10 --nodes 50000   # 随机 10 个 seed，5 万节点
+dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 geography 锚定）
 ```
 
 | 选项 | 说明 | 默认 |
@@ -846,13 +846,13 @@ dreamulator serve --data-dir data/worlds  # 自定义数据目录
 
 **关键配置项**（小节 `planet:` / `terrain:` / `plates:` / `noise:` / `climate:` / `export:`
 与扁平顶层键都支持，加载时自动展平；真实完整示例见
-`data/worlds/nacrea/layers/geological/input/terrain_config.yaml`）：
+`data/worlds/demo/layers/geological/input/terrain_config.yaml`）：
 
 ```yaml
 terrain:
-  num_nodes: 100000         # CVT 分辨率（默认 10 万 cell；现行标准 20 万，如 nacrea）
+  num_nodes: 100000         # CVT 分辨率（默认 10 万 cell；现行标准 20 万，如 demo）
   lloyd_iterations: 8       # Lloyd 松弛迭代
-  hotspot_count: 3          # 热点链数量（默认 3；nacrea 覆写 9）
+  hotspot_count: 3          # 热点链数量（默认 3；demo 覆写 9）
   mountain_asymmetry: 0.4   # 山脉不对称度（0=对称， 1=强不对称）
   shelf_width_km: 150.0     # 大陆架宽度
   target_land_fraction: 0.29  # 陆地占比目标；缺省从 planets.yaml 的
@@ -869,7 +869,7 @@ plates:
                                # 大圆式长直线段（逐板块得分场过低频所致）
   plate_algorithm: cortial2019
   tectonic_algorithm: cortial2019   # 默认启用时间演化；"" = 静态板块
-  tectonic_steps: 0         # 演化步数（0 = 跳过演化；nacrea 覆写 50）
+  tectonic_steps: 0         # 演化步数（0 = 跳过演化；demo 覆写 50）
   tectonic_dt_my: 0.0       # 步长 Myr（0 = 自动缩放）
 
 noise:

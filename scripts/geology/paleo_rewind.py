@@ -43,7 +43,7 @@ plates and boundaries are PB2002 observations; the summary gains an
 Usage::
 
     uv run python scripts/geology/paleo_rewind.py \
-        data/worlds/nacrea/maps/satellite_nacrea --out-dir /tmp/paleo --plot
+        data/worlds/demo/maps/satellite_demo --out-dir /tmp/paleo --plot
 """
 
 from __future__ import annotations

@@ -39,7 +39,7 @@ intercomparison 按纬度×地方时（Limaye 2017）；系外行星宜居性也
 AI/deficit/C_TV 是窗口不变量；4d 四天体全部用本地周期（Mars 57.25d 火星月、
 Moon 2h 地方时箱、Titan 896.4d 箱、Venus 18.7d 箱），bin_days/window_days
 随文件声明。**用户前提里「前者固定 365.25d+12bin」在实现里并不存在**——那
-只是 earth/nacrea 引擎月度产品的分箱选择（`REFERENCE_MONTH_DAYS`），不是 UCC
+只是 earth/演示世界引擎月度产品的分箱选择（`REFERENCE_MONTH_DAYS`），不是 UCC
 的属性。
 
 跨天体可比性不来自相同窗口，而来自窗口不变量 + 随数据走的窗口声明。这是
