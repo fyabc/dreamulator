@@ -1,0 +1,187 @@
+# 世界数据模型入口
+
+> 状态：当前实现（2026-11-29）。本文是数据模型的索引，说明一个世界的数据放在哪里、
+> 谁是权威、哪些是派生，以及改变输入后哪些下游会过期。算法的细节留在各自的管线文档里，
+> 本文不重复。
+>
+> 高精度高程 truth 的重构方案见[高精度地形 truth 与派生数据模型](proposals/terrain-truth-model.md)，
+> 目前仍是草案，尚未实现。
+
+## 1 世界的四层结构
+
+一个世界由作者输入、引擎派生结果、地图产物和分支组成：
+
+```
+data/worlds/<world>/
+├── world.yaml                     # 世界身份、种子与全局声明
+├── layers/<layer>/
+│   ├── input/                     # 作者输入，YAML/JSON/图片
+│   └── derived/                   # 引擎结果，JSON/MessagePack
+├── maps/<planet>/                 # 地图、网格与气候产物
+└── branches/<name>/               # 分支，只保存分叉层及之后的数据
+```
+
+- **input 只由作者或作者授权的工具写入。** 引擎只读 input，写 derived。
+- **derived 可以重建。** 删除后按 input 与种子重算，结果确定。
+- **分支只存差异。** 分叉层之前的数据沿继承链从父世界读取；分支目录里没有的文件不是
+  缺失，而是继承。
+
+层级 DAG 为 `physics → chemistry → astronomy → geological → climate → ecology →
+civilization`。每一层声明自己的输入与输出，构建系统按拓扑序执行；构建计划与新鲜度
+判断见[世界生成管线](pipelines/world-generation-pipeline.md)。
+
+### 1.1 world.yaml、layers/ 与 maps/ 的职责
+
+三者回答不同粒度的问题，不应互相替代：
+
+| 位置 | 负责什么 | 不负责什么 |
+|------|----------|------------|
+| `world.yaml` | 世界身份、种子、层级清单、行星清单与数据布局版本 | 单个行星的高程 truth、栅格或哈希 |
+| `layers/<layer>/` | 该层的作者输入与层内派生结果（摘要、索引、投影记录） | 按行星组织的网格、栅格与 truth |
+| `maps/<planet>/` | 按行星组织的空间数据包：网格、高程、气候栅格、展示产物与 truth | 世界级身份与层级配置 |
+
+`planet_ids` 是行星清单的缓存，真正的行星定义在
+`layers/geological/input/planets.yaml`；两者不一致时以 `planets.yaml` 为准，清单用于
+快速列出构建目标。`world.yaml` 可以记录一个全局默认策略（例如生成世界默认使用
+16384×8192 的 truth），但实际分辨率、来源与哈希必须写在
+`maps/<planet>/terrain/truth.json`，不能出现两个权威。
+
+`layers/` 的 `input/` 与 `derived/` 是 DAG 和分支系统的稳定接口：分支在某一层分叉，
+目录镜像父世界，只保存分叉层及之后的数据。空间产物不放进 `layers/`，避免同一颗行星的
+网格出现在两个层级目录里。
+
+
+## 2 地图目录
+
+地图是地质层的主要派生结果，也是前端与区域链的入口。当前每个行星的地图目录是平铺的；
+按 `terrain/`、`mesh/`、`geology/`、`climate/`、`display/` 整理的目标布局见提案，尚未实施：
+
+```
+maps/<planet>/
+├── map.yaml
+├── cvt_mesh.msgpack.gz          # 合并网格，Python 侧权威
+├── mesh_geometry.msgpack.gz     # 几何半，前端传输
+├── mesh_fields.msgpack.gz       # 逐格字段半，前端传输
+├── elevation.png                # 4K 交换高程
+├── plates.json
+├── orogen_contract.json
+├── island_catalog.json
+├── temperature.png
+├── precipitation.png
+├── koppen.json
+├── climate_metadata.json
+├── climate_monthly.msgpack
+├── climate_monthly.npz
+├── climate_yearly.msgpack
+└── display/                     # L1 观看产物
+```
+
+各文件的内容与权威性如下：
+
+| 文件 | 内容 | 权威性 |
+|------|------|--------|
+| `map.yaml` | 行星身份、投影、分辨率、海平面、高程刻度与导入溯源 | 元数据 |
+| `cvt_mesh.msgpack.gz` | 200k 级 CVT 网格，含逐格高程与气候字段 | 当前的高程权威与模拟载体 |
+| `elevation.png` | 4096×2048 16 位交换高程图 | 由网格派生的交换格式 |
+| `plates.json` | 板块分组与欧拉极 | 地质层派生 |
+| `climate_monthly.msgpack` | 逐月气候场 | 气候层派生 |
+| `koppen.json`、温度与降水图层 | 气候分类与专题栅格 | 气候层派生 |
+| `display/` | 16384×8192 彩色图、16 位 DEM、瓦片与元数据 | 观看产物，由网格派生 |
+| `terrain_sources.npz` | 区域细化与画布的条件来源 | 地质层派生 |
+
+当前的权威顺序是「网格优先」：4K 图与展示栅格都从网格导出。作者正在评估的高精度 truth
+方案会把顺序改为「最高精度高程优先，网格是派生」，见文首提案。迁移完成前，下游代码应
+继续把网格视为高程权威。
+
+导入高程的世界还在地质层 `input/elevation_sources/` 保存原始文件，区域包优先从原图
+采样；网格与 4K 图仍是派生结果。导入的语义与重采样规则见[地图系统](pipelines/map-system.md)
+的「高程语义与导入契约」。
+
+## 3 分辨率阶梯
+
+不同用途使用不同的分辨率，层与层之间用明确的采样契约连接：
+
+| 阶梯 | 典型分辨率 | 来源 | 用途 |
+|------|------------|------|------|
+| L0 模拟网格 | 5 万–20 万格（约 50 km/格） | 板块、构造与地形合成 | 气候、生态、文明与所有逐格计算 |
+| L1 展示栅格 | 16384×8192（约 2.4 km/像素） | 网格插值加细节合成 | 地图页、球面、导出图与宣传素材 |
+| L2 画布 | 约 90 m/像素 | 整块大陆的 TD 生成、侵蚀与水文 | 区域查看、高清放大与区域包 |
+| L3 区域细化 | 约 30 m/像素 | Terrain Diffusion 局部细化 | 单区域高清出图与外部工具交换 |
+
+阶梯之间的关系不是简单地「放大」，而是各自的采样契约：L1 从 L0 派生，L2 读取 L0 与
+L1 的条件场并独立生成，L3 读取区域包与 L2 窗口。高精度 truth 方案的目标是让这些派生
+统一指向同一份权威高程，而不是各自选择起点。
+
+## 4 权威、来源与过期
+
+每条派生数据都应当能回答三个问题：从哪里来、用什么版本、什么时候过期。
+
+- **来源**：输入投影记录每个消费者读取的输入字段与文件指纹；分支继承的输入按解析后的
+  有效文件计算。
+- **版本**：网格、4K 图、展示栅格、区域包与画布条件场各自带内容哈希或指纹；调色板、
+  编码器、重采样器版本变化时，产物同样失效。
+- **过期**：构建计划优先比较输入投影，没有投影的旧构建回退到输入文件与派生文件的
+  修改时间。地图页顶部的层条带显示哪些层需要重算。
+
+高精度 truth 接入后，truth 的哈希会成为地质层的输入投影，`derived_from_truth` 会成为
+4K 图、网格与展示栅格的必备字段；没有这个字段的旧产物按 legacy 处理。目录迁移时
+`world.yaml` 记录 `data_model.layout_version`，旧世界按版本决定读取哪套路径。
+
+## 5 分支
+
+分支在某一层分叉，只保存分叉层及之后的数据：
+
+- 在 `astronomy` 层分叉：相同物理与化学定律下的不同恒星系；
+- 在 `geological` 层分叉：相同恒星系下的不同海陆与地形；
+- 在 `climate` 层分叉：相同地质条件下的不同气候。
+
+地图目录在分支中同样只存差异：与父世界逐字节相同的文件会省略并记入共享清单，静态
+客户端读取父世界的同名文件。高精度 truth 如果体积较大，分支是否各自保存还是共享父
+世界并只存差异，是提案中的开放问题。
+
+## 6 存储与发布
+
+- `maps/` 与 `layers/*/derived/` 是「input + 代码 + seed」的确定性产物，**不入 git**。
+- 世界构建数据通过 `scripts/release/publish_world_data.py` 打包到固定 release，
+  GitHub Pages 从 release 下载后做静态导出。
+- 静态站只发布前端需要的数据：4K 高程、月度气候、展示彩色图与元数据；16K DEM、瓦片、
+  画布与区域包留在本地。
+- 展示栅格的体积守卫、静态去重与发布裁剪见[地图系统](pipelines/map-system.md)与
+  [展示栅格](pipelines/display-raster.md)。
+
+## 7 传输
+
+API 与静态站共用同一套结果契约：
+
+- API 由 FastAPI 路由提供，权威端点表见 `/docs`；
+- 静态站由 `export_static.py` 导出，前端在静态模式下读取同名 JSON 与二进制文件；
+- 两边共用 `MapMetadata`、`MapResultMetadata` 与前端类型，任何新增字段都需要同时更新
+  导出脚本、静态客户端与统一客户端，规则见 `frontend/AGENTS.md`。
+
+## 8 文档分工与唯一事实源
+
+本文件只负责跨层的**文件布局、权威与派生关系、分辨率阶梯、过期判断、存储与发布**。
+其余细节留在各自的单一事实源，互相之间用指针连接，不重复清单：
+
+| 内容 | 单一事实源 |
+|------|------------|
+| 地图、网格与气候文件的路径、权威与派生 | 本文件 |
+| 投影、高程导入契约、网格序列化与地图 API | [地图系统](pipelines/map-system.md) |
+| 地形各相位、湖盆、冰盖与导出算法 | [地质管线](pipelines/geological-pipeline.md) |
+| 引擎 DAG、构建反馈与新鲜度 | [世界生成管线](pipelines/world-generation-pipeline.md) |
+| 区域包、区域条件场与 TD 细化的文件格式 | [区域数据包](pipelines/region-pack.md) |
+| L1 展示栅格的产物、缓存与查看器档位 | [展示栅格](pipelines/display-raster.md) |
+| 字段级 Pydantic 模型 | `src/dreamulator/map/models.py` |
+
+发生冲突时，文件路径与权威关系以本文件为准；算法与语义以对应管线文档为准。新增地图
+产物时，先在本文件登记路径、权威性与生命周期，再在实现文档里写算法。
+
+## 9 相关文档
+
+- [架构总览](architecture.md) — 目录结构、层级、分支与 input/derived 原则
+- [世界生成管线](pipelines/world-generation-pipeline.md) — 引擎 DAG、构建反馈与数据流
+- [地图系统](pipelines/map-system.md) — 网格、高程语义、导入契约与 API
+- [地质管线](pipelines/geological-pipeline.md) — 地形各相位与导出
+- [展示栅格](pipelines/display-raster.md) — L1 观看产物与查看器消费
+- [区域数据包](pipelines/region-pack.md) — 区域条件场、细化与移交
+- [高精度地形 truth 提案](proposals/terrain-truth-model.md) — 未实现的重构方案

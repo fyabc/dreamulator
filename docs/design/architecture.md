@@ -210,6 +210,7 @@ Dreamulator 的核心是一套 Python 引擎与数据契约。CLI、本地前端
 （板块、气候、生态），最终可视化时投影为 2D 栅格。设计文档：
 
 - [geological-pipeline.md](pipelines/geological-pipeline.md) — 12 阶段地形生成管线技术参考（算法原理、数学公式、论文解读）
+- [data-model.md](data-model.md) — 世界数据模型入口（目录、产物、分辨率阶梯、权威与派生）
 - [map-system.md](pipelines/map-system.md) — 地图系统架构（数据模型、多投影 GPU 渲染、API 端点）
 - [display-raster.md](pipelines/display-raster.md) — L1 展示栅格（16K 彩色图、16 位 DEM、瓦片与查看器设备档位）
 - [climate-pipeline.md](pipelines/climate-pipeline.md) — 气候引擎实现架构（模块、执行顺序、各阶段物理）
