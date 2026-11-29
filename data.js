@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1785851937267,
+  "lastUpdate": 1795932264296,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -118,6 +118,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00004200962984674447",
             "extra": "mean: 4.23285200000123 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "b039a4a8700c3392b8ce48f82fb67acfdf76baa1",
+          "message": "refactor(data): replace the canon world with a neutral demo world and move fictional settings out of the repo\n\nThe repository shipped the author's fiction as if it were sample data: a full\nnarrative world (world `nacrea` with named landmasses, three earth\nalternate-history branches and 26 design notes), plus narrative prose woven\nthrough docs, engine docstrings, tests, scripts, frontend catalogs and an\nexample package. Bundled worlds should demonstrate the engine, not publish a\nstory; fictional settings belong to the author and are published separately\nwhen mature.\n\nBundled worlds are now `earth` (real-data reference root) and `demo`: the same\nphysics skeleton as before — a tidally locked habitable moon around a gas\ngiant of a K6 dwarf — with neutral identifiers, no named geography, no design\nnotes and no narrative. Every numeric anchor is unchanged, so the physics and\nits regression coverage still hold; identifiers, display names, default paths\nand prose were renamed (nacrea → demo, satellite_nacrea → satellite_demo,\nplanet_aegis → planet_giant, and so on).\n\nDocs, design notes and knowledge-base case studies were rewritten to describe\nthe demo world or generic physics, keeping every number and design decision.\nTests that read files from the old world now use small synthetic fixtures or\nthe demo world; GCM-branch and full-system tooling that only made sense for\nthe fictional world moved to the author's private repository. Publishing now\nbuilds only the bundled worlds, and the static site exports only their data.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-11-29T13:59:54+08:00",
+          "tree_id": "b616c34a23afb88cf977cd8a81f2425b68365261",
+          "url": "https://github.com/fyabc/dreamulator/commit/b039a4a8700c3392b8ce48f82fb67acfdf76baa1"
+        },
+        "date": 1795932263703,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.4735984374373526,
+            "unit": "iter/sec",
+            "range": "stddev: 0.10954712646792",
+            "extra": "mean: 2.111493453 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 5.728939080085846,
+            "unit": "iter/sec",
+            "range": "stddev: 0.043094193565597794",
+            "extra": "mean: 174.55238850000399 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.477171035798557,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6456864292490969",
+            "extra": "mean: 403.6862959999989 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1062.0665308175553,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000553220462534195",
+            "extra": "mean: 941.5606000032994 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 254.0736905168713,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00007036162977889509",
+            "extra": "mean: 3.935866000000487 msec\nrounds: 5"
           }
         ]
       }
