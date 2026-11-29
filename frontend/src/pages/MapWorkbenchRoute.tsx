@@ -12,7 +12,8 @@ import { initialLayerState } from '../components/map/layerStateInit'
 import type { TemperatureOrigin } from '../playground/temperatureDraft'
 import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, heightmapPlanet } from '../projects/heightmapWorld'
 import { getProject, projectKey, worldOverviewPath } from '../projects/projectStore'
-import { RESULT_MODE_PARAM, resolveMapMode, resultModeValue, useTemperatureTrialPreview,
+import { RESULT_MODE_PARAM, developmentResultPresent, resolveMapMode, resultModeValue,
+  useTemperatureTrialPreview,
   type ClimateTrialTime, type MapMode, type MapTemperatureTrialSession } from '../viewers/map/useTemperatureTrialPreview'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 
@@ -97,6 +98,7 @@ function TemperatureTrialSession({ world, planet, branch, draft, saved, clean, i
   }, [world, planet, branch, draft, saved])
   const trial = useTemperatureTrialPreview(scope, mode, search.get('detail') === 'downscaled')
   const { report } = trial
+  const hasResult = developmentResultPresent(trial.available, ebmResult)
   const openPanel = useCallback(() => {
     panelTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setVisited(true)
@@ -115,9 +117,9 @@ function TemperatureTrialSession({ world, planet, branch, draft, saved, clean, i
       params.set(RESULT_MODE_PARAM, resultModeValue(next))
       return params
     })
-    if (next === 'trial' && !trial.available && !ebmResult) openPanel()
+    if (next === 'trial' && !hasResult) openPanel()
     if (next === 'official') setOpen(false)
-  }, [setSearch, trial.available, ebmResult, openPanel])
+  }, [setSearch, hasResult, openPanel])
   const showTrial = useCallback(() => {
     if (!ebmResult) setLayerState(trialLayerState('temperature'))
     selectMode('trial')
@@ -140,7 +142,7 @@ function TemperatureTrialSession({ world, planet, branch, draft, saved, clean, i
     ...trial, ebm: mode === 'trial' && ebmResult ? {
       result: ebmResult, layers: layerState, setLayers: setLayerState, time: trialTime, setTime: setTrialTime,
     } : null,
-    mode, layerState, setLayerState, open: open && !clean, openPanel, closePanel, attachPanel,
+    mode, hasResult, layerState, setLayerState, open: open && !clean, openPanel, closePanel, attachPanel,
     selectMode,
     replaceElevation: () => {
       if (draft || saved) return

@@ -5,6 +5,8 @@ import ProgressTimeline, { type TimelineItem } from '../ProgressTimeline'
 import { buildStageSteps } from './buildStageSteps'
 import { WorldBuildStageDetails } from './WorldBuildCard'
 
+// The timeline keeps `skipped` distinct from `succeeded` (a cache hit is
+// not a run); the layer strip folds them via stageExecutionState instead.
 const stateStyle: Record<BuildStage['state'], TimelineItem['state']> = {
   pending: 'pending', validating: 'active', running: 'active', succeeded: 'done',
   failed: 'failed', skipped: 'skipped', not_run: 'pending',

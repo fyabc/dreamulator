@@ -3,6 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../i18n', () => ({ default: { language: 'en' } }))
 
 import { api } from './client'
+import {
+  buildJobKey,
+  buildJobStorageKey,
+  buildPlanKey,
+  isBuildActive,
+  resolveBuildJobState,
+  stageExecutionState,
+  type BuildJob,
+} from './buildJobs'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -95,5 +104,50 @@ describe('build job client', () => {
     const urls = fetch.mock.calls.map(([url]) => String(url))
     // The branch probe 404s and falls back to the root before giving up.
     expect(urls).toEqual(['/data/worlds/sample/build-plan.json'])
+  })
+})
+
+describe('build job state helpers', () => {
+  const job = (state: BuildJob['state']): BuildJob => ({
+    id: 'job', world: 'w', branch: null, engine: null, start_layer: null, force: false, state,
+    created_at: '', started_at: null, updated_at: '', finished_at: null, elapsed_seconds: 0,
+    current_engine: null, stages: [], result: null, error: null,
+  })
+
+  it('folds validating into running and skipped into succeeded, keeping the rest', () => {
+    expect(stageExecutionState('validating')).toBe('running')
+    expect(stageExecutionState('skipped')).toBe('succeeded')
+    for (const state of ['pending', 'running', 'succeeded', 'failed', 'not_run'] as const) {
+      expect(stageExecutionState(state)).toBe(state)
+    }
+  })
+
+  it('treats queued and running as active', () => {
+    expect(isBuildActive(job('queued'))).toBe(true)
+    expect(isBuildActive(job('running'))).toBe(true)
+    expect(isBuildActive(job('succeeded'))).toBe(false)
+    expect(isBuildActive(null)).toBe(false)
+  })
+
+  it('shares the localStorage key format between the map bar and the world page', () => {
+    expect(buildJobStorageKey('w', 'b')).toBe('dreamulator-build:["w","b"]')
+    expect(buildJobStorageKey('w', null)).toBe('dreamulator-build:["w",null]')
+    expect(buildJobKey('w', 'job')).toEqual(['buildJob', 'w', 'job'])
+    expect(buildPlanKey('w', 'b')).toEqual(['buildPlan', 'w', 'b'])
+  })
+
+  it('resolves the tracker flags from the status query', () => {
+    expect(resolveBuildJobState({ id: null, data: undefined, error: null }))
+      .toEqual({ hasId: false, active: false, lost: false, terminal: false })
+    expect(resolveBuildJobState({ id: 'job', data: job('running'), error: null }))
+      .toEqual({ hasId: true, active: true, lost: false, terminal: false })
+    expect(resolveBuildJobState({ id: 'job', data: job('succeeded'), error: null }))
+      .toEqual({ hasId: true, active: false, lost: false, terminal: true })
+    // A stored id that no longer resolves is a lost job, not a finished one.
+    expect(resolveBuildJobState({ id: 'job', data: null, error: null }))
+      .toEqual({ hasId: true, active: false, lost: true, terminal: false })
+    // A failing status query must not look like a settled build.
+    expect(resolveBuildJobState({ id: 'job', data: job('failed'), error: new Error('network') }))
+      .toEqual({ hasId: true, active: false, lost: false, terminal: false })
   })
 })

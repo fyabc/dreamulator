@@ -66,10 +66,25 @@ export function useTemperatureTrialPreview(scope: string | null, mode: MapMode, 
   return { available, preview, texture: mode === 'trial' ? texture : null, report }
 }
 
+/**
+ * Whether a development result exists for the map, regardless of which mode is
+ * shown. `ebm` is only exposed in trial mode (it is the display switch), so
+ * readiness must not be derived from it or switching back to the official
+ * result would make the development option vanish.
+ */
+export function developmentResultPresent(
+  available: TemperaturePreview | null,
+  ebmResult: ClimateTrialResult | null,
+): boolean {
+  return available !== null || ebmResult !== null
+}
+
 export type MapTemperatureTrialSession = ReturnType<typeof useTemperatureTrialPreview> & {
   ebm: EbmMapView | null
   open: boolean
   mode: MapMode
+  /** A development result is loaded, whatever the current mode (see developmentResultPresent). */
+  hasResult: boolean
   layerState: LayerState
   setLayerState: (state: LayerState) => void
   selectMode: (mode: MapMode) => void
