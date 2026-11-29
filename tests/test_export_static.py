@@ -274,6 +274,7 @@ def test_export_layer_data_ships_a_build_plan_snapshot(export_static: Any, tmp_p
     assert "astronomy" in names
     astronomy = next(layer for layer in plan["layers"] if layer["name"] == "astronomy")
     assert astronomy["derived_fresh"] == "fresh"
+    assert astronomy["freshness_basis"] == "mtime"  # shipped so the UI can name the basis
     if plan["start_layer"] is not None:
         assert plan["recompute"][0] == plan["start_layer"]
 

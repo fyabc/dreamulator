@@ -115,12 +115,16 @@ def test_status_compares_recorded_projection(tmp_path: Path) -> None:
         write_input_projection(engine)
     assert load_input_projection(world / "layers/geological/derived") is not None
 
-    assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "fresh"
+    geological = compute_layer_status(world, "geological", seed=42)
+    assert geological["derived_fresh"] == "fresh"
+    assert geological["freshness_basis"] == "projection"
     assert compute_layer_status(world, "climate", seed=42)["derived_fresh"] == "fresh"
 
     _edit_planet(world, albedo=0.5)
     assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "fresh"
-    assert compute_layer_status(world, "climate", seed=42)["derived_fresh"] == "stale"
+    climate = compute_layer_status(world, "climate", seed=42)
+    assert climate["derived_fresh"] == "stale"
+    assert climate["freshness_basis"] == "projection"
 
     _edit_planet(world, axial_tilt_deg=30.0)
     assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "stale"

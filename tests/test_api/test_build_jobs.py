@@ -314,6 +314,8 @@ def test_build_plan_starts_at_the_first_layer_that_is_not_fresh(setup):
     assert [layer["name"] for layer in plan["layers"]] == ["astronomy", "climate"]
     assert plan["start_layer"] == "astronomy"
     assert plan["recompute"] == ["astronomy", "climate"]
+    # No derived data yet: no verdict basis to report.
+    assert [layer["freshness_basis"] for layer in plan["layers"]] == [None, None]
 
     world = manager.world_dir("sample")
     derived = world / "layers/astronomy/derived"
@@ -324,6 +326,8 @@ def test_build_plan_starts_at_the_first_layer_that_is_not_fresh(setup):
     plan = client.get("/api/worlds/sample/build-plan").json()
     assert plan["start_layer"] == "climate"
     assert plan["recompute"] == ["climate"]
+    astronomy = next(layer for layer in plan["layers"] if layer["name"] == "astronomy")
+    assert astronomy["freshness_basis"] == "mtime"  # no projection record: mtime fallback
 
 
 def test_build_plan_counts_derived_products_of_inputless_layers(setup):
