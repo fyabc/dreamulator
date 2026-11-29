@@ -1006,6 +1006,7 @@ def generate_display_raster(
     sea_level_m: float | None = None,
     radius_km: float | None = None,
     truth: Any | None = None,
+    on_progress: Any | None = None,
 ) -> dict[str, Any]:
     """Generate the display raster, reusing a cached result when current."""
     config.validate()
@@ -1057,8 +1058,10 @@ def generate_display_raster(
                     initargs=(str(arrays_path), str(meta_path)),
                 ) as pool:
                     futures = {pool.submit(_render_block, task): task for task in tasks}
-                    for future in as_completed(futures):
+                    for completed, future in enumerate(as_completed(futures), start=1):
                         row, col, rgb, dem, down = future.result()
+                        if on_progress is not None:
+                            on_progress(completed, len(tasks))
                         y, x = row * block_px, col * block_px
                         full_rgb[y : y + block_px, x : x + block_px] = rgb
                         full_dem[y : y + block_px, x : x + block_px] = dem

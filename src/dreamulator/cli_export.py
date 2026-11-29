@@ -1456,6 +1456,9 @@ def export_display(
         2_048, "--block", help="Block size in pixels (must divide the raster)"
     ),
     levels: str = typer.Option("0,1,2", "--levels", help="Overview levels to write, e.g. 0,1,2"),
+    preview: bool = typer.Option(
+        False, "--preview", help="Render the fast 4K truth-backed preview only"
+    ),
     seed: int | None = typer.Option(
         None, "--seed", help="Detail seed (defaults to the world seed)"
     ),
@@ -1528,6 +1531,30 @@ def export_display(
         palette="adaptive_terrain",
     )
     mesh = load_cvt_mesh_model(mesh_file)
+    if preview:
+        from dreamulator.map.display_preview import PREVIEW_WIDTH, generate_display_preview
+
+        preview_meta = generate_display_preview(
+            map_dir,
+            planet_id,
+            mesh,
+            sea_level_m=float(raw_meta.get("sea_level_m", 0.0)),
+            radius_km=float(raw_meta.get("radius_km", 6371.0)),
+            seed=config.seed,
+            workers=workers,
+        )
+        if preview_meta is None:
+            console.print("[red]No elevation truth available for a preview.[/red]")
+            raise typer.Exit(code=1) from None
+        if int(preview_meta.get("width", 0)) > PREVIEW_WIDTH:
+            console.print(
+                "[yellow]A larger display already exists; preview not regenerated.[/yellow]"
+            )
+        else:
+            console.print(
+                f"[green]preview ready[/green] ({PREVIEW_WIDTH}×2K) → {map_dir / 'display'}"
+            )
+        return
     out_dir = mm._ensure_maps_dir(planet_id) / "display"
     console.print(
         f"Rendering {width}×{height} display raster for {world}/{planet_id}"
@@ -1535,6 +1562,12 @@ def export_display(
         f"{'truth' if truth is not None else 'mesh'} terrain)…"
     )
     started = time.perf_counter()
+
+    def _display_progress(done: int, total: int) -> None:
+        step = max(1, total // 4)
+        if done == total or done % step == 0:
+            console.print(f"  [dim]display blocks {done}/{total}[/dim]")
+
     meta = generate_display_raster(
         mesh,
         config,
@@ -1545,9 +1578,12 @@ def export_display(
         sea_level_m=float(raw_meta.get("sea_level_m", 0.0)),
         radius_km=float(raw_meta.get("radius_km", 6371.0)),
         truth=truth,
+        on_progress=_display_progress,
     )
     elapsed = time.perf_counter() - started
+    console.print("  [dim]assembling colour, DEM and overviews…[/dim]")
 
+    raw_meta.pop("display_preview", None)
     raw_meta.update(
         {
             "display_color": f"display/{meta['colour']['file']}",
