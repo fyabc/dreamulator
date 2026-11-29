@@ -21,11 +21,26 @@ class WorldMetadata(BaseModel):
     tags: list[str] = Field(default_factory=list, description="Freeform tags for categorization")
 
 
+class DataModelConfig(BaseModel):
+    """On-disk data layout version (0 = the legacy flat map directory)."""
+
+    layout_version: int = Field(
+        default=0,
+        ge=0,
+        description="Map artifact layout version; 0 means the legacy flat layout",
+    )
+
+
 class WorldConfig(BaseModel):
     """Top-level world.yaml structure — the root of all world data."""
 
     metadata: WorldMetadata
     seed: SimulationSeed
+
+    data_model: DataModelConfig | None = Field(
+        default=None,
+        description="On-disk data layout version and migration state",
+    )
 
     # Branch metadata: None for root world, populated for branches
     branch: BranchMetadata | None = Field(

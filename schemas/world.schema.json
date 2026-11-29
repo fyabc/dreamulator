@@ -74,6 +74,20 @@
       "title": "ClimateSource",
       "type": "string"
     },
+    "DataModelConfig": {
+      "description": "On-disk data layout version (0 = the legacy flat map directory).",
+      "properties": {
+        "layout_version": {
+          "default": 0,
+          "description": "Map artifact layout version; 0 means the legacy flat layout",
+          "minimum": 0,
+          "title": "Layout Version",
+          "type": "integer"
+        }
+      },
+      "title": "DataModelConfig",
+      "type": "object"
+    },
     "EpochTimeScale": {
       "enum": [
         "TT",
@@ -814,6 +828,18 @@
     },
     "seed": {
       "$ref": "#/$defs/SimulationSeed"
+    },
+    "data_model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DataModelConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "On-disk data layout version and migration state"
     },
     "branch": {
       "anyOf": [
