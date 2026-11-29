@@ -62,12 +62,12 @@ from dreamulator.media.terrain_blend import RefinementMode
 from dreamulator.world_manager import WorldManager
 
 map_app = typer.Typer(
-    help="Whole-planet map products: coloured layer PNGs and the orbital globe view.",
+    help="Whole-planet map products: presentation images (layers, globe, display) and "
+    "data exports (info, export, validate, open).",
     no_args_is_help=True,
 )
 region_app = typer.Typer(
-    help="Single-region packs from world terrain and climate: pack, then build; "
-    "draw them with `dreamulator render`.",
+    help="Single-region packs from world terrain and climate: pack, build, render.",
     no_args_is_help=True,
 )
 #: Pre-2026-11 command paths (``dreamulator export …``), kept hidden for one release.
@@ -1423,8 +1423,134 @@ def export_clouds(
     console.print(f"  done in {elapsed:.1f}s")
 
 
+def export_display(
+    world: str = typer.Argument(..., help="World name"),
+    planet: str | None = typer.Option(None, "--planet", "-p", help="Planet ID"),
+    branch: str | None = typer.Option(None, "--branch", "-b", help="Branch name"),
+    force: bool = typer.Option(False, "--force", help="Regenerate even if the cache is current"),
+    workers: int | None = typer.Option(None, "--workers", "-w", help="Block worker count"),
+    width: int = typer.Option(16_384, "--width", help="Display raster width (2:1 with height)"),
+    height: int = typer.Option(8_192, "--height", help="Display raster height"),
+    block: int = typer.Option(
+        2_048, "--block", help="Block size in pixels (must divide the raster)"
+    ),
+    levels: str = typer.Option("0,1,2", "--levels", help="Overview levels to write, e.g. 0,1,2"),
+    seed: int | None = typer.Option(
+        None, "--seed", help="Detail seed (defaults to the world seed)"
+    ),
+    data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
+) -> None:
+    """Render the L1 display raster (16K colour, 16-bit DEM, 2048 tiles).
+
+    Run it after the climate layer: the colour uses Köppen and temperature when
+    they are present and falls back to pure hypsometric colour otherwise.  The
+    4K ``elevation.png`` and ``map.yaml`` width/height are left untouched; the
+    display metadata is added as separate keys.
+    """
+    from dreamulator.map.display_raster import (
+        DisplayConfig,
+        generate_display_raster,
+    )
+    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+
+    _set_data_dir(data_dir)
+    try:
+        level_list = [int(value) for value in levels.split(",") if value.strip()]
+    except ValueError:
+        console.print(f"[red]Invalid --levels '{levels}' (expected e.g. 0,1,2)[/red]")
+        raise typer.Exit(code=2) from None
+
+    mgr = WorldManager()
+    try:
+        world_dir = mgr.world_dir(world)
+    except FileNotFoundError:
+        console.print(f"[red]World '{world}' not found[/red]")
+        raise typer.Exit(code=1) from None
+    mm = MapManager(world_dir, branch)
+    planet_id = planet
+    if planet_id is None:
+        planets = mm.list_planets_with_maps()
+        if len(planets) != 1:
+            console.print(
+                f"[red]Specify --planet; this world has {len(planets)} mapped planets: "
+                f"{', '.join(planets) or 'none'}[/red]"
+            )
+            raise typer.Exit(code=2) from None
+        planet_id = planets[0]
+
+    map_dir = mm._maps_dir(planet_id)
+    mesh_file = find_mesh_file(map_dir) if map_dir is not None else None
+    if map_dir is None or mesh_file is None:
+        console.print(f"[red]No mesh file found for planet '{planet_id}'.[/red]")
+        raise typer.Exit(code=1) from None
+    raw_meta = yaml.safe_load((map_dir / "map.yaml").read_text(encoding="utf-8")) or {}
+    if raw_meta.get("elevation_import"):
+        console.print(
+            "[red]Display raster v1 does not support imported elevations: the 4K "
+            "imported raster is the authoritative terrain there.[/red]"
+        )
+        raise typer.Exit(code=1) from None
+
+    world_seed = 0
+    try:
+        world_seed = int(mgr.load_world(world).seed.seed)
+    except Exception:  # noqa: BLE001 - a missing seed falls back to zero
+        world_seed = 0
+    config = DisplayConfig(
+        width=width,
+        height=height,
+        block_px=block,
+        seed=world_seed if seed is None else seed,
+        palette="adaptive_terrain",
+    )
+    mesh = load_cvt_mesh_model(mesh_file)
+    out_dir = mm._ensure_maps_dir(planet_id) / "display"
+    console.print(
+        f"Rendering {width}×{height} display raster for {world}/{planet_id}"
+        f" ({mesh.num_cells:,} cells, seed {config.seed})…"
+    )
+    started = time.perf_counter()
+    meta = generate_display_raster(
+        mesh,
+        config,
+        out_dir,
+        levels=tuple(level_list),
+        workers=workers,
+        force=force,
+        sea_level_m=float(raw_meta.get("sea_level_m", 0.0)),
+        radius_km=float(raw_meta.get("radius_km", 6371.0)),
+    )
+    elapsed = time.perf_counter() - started
+
+    raw_meta.update(
+        {
+            "display_color": f"display/{meta['colour']['file']}",
+            "display_width": meta["width"],
+            "display_height": meta["height"],
+            "display_levels": meta["written_levels"],
+            "display_palette": meta["palette"],
+            "display_elevation_min_m": meta["elevation_min_m"],
+            "display_elevation_max_m": meta["elevation_max_m"],
+        }
+    )
+    (map_dir / "map.yaml").write_text(
+        yaml.safe_dump(raw_meta, sort_keys=False, allow_unicode=True), encoding="utf-8"
+    )
+    tiles = sum(
+        meta["levels"][str(level)]["cols"] * meta["levels"][str(level)]["rows"]
+        for level in meta["written_levels"]
+    )
+    workers_used = meta.get("workers")
+    worker_note = f"{workers_used} workers · " if workers_used else ""
+    console.print(
+        f"[green]done[/green] in {elapsed:.1f}s · {worker_note}{tiles} tiles · "
+        f"fingerprint {meta['fingerprint'][:12]} · {out_dir}"
+    )
+
+
 map_app.command("layers")(export_layers)
 map_app.command("globe")(export_clouds)
+map_app.command("display")(export_display)
 region_app.command("pack")(export_region)
 region_app.command("build")(export_build)
 
