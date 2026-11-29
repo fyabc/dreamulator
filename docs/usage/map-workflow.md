@@ -31,8 +31,9 @@ dreamulator 的地图系统采用**球面质心 Voronoi 镶嵌（Spherical CVT�
 
 地形生成**没有独立的 `map` 命令**——它由 `dreamulator build` 的 geological 层统一
 驱动（`terrain_config.yaml` + `geography.yaml` 配置），管线内部按固定顺序执行 8 个
-相位，依次是 CVT 网格、板块、构造演化、边界、地形、气候、极地冰盖和导出。`dreamulator build`
-默认跳过管线内的气候相位，气候由 climate 层的引擎单独构建。每个相位按输入内容指纹
+相位，依次是 CVT 网格、板块、构造演化、边界、地形、气候、极地冰盖、truth 物化与网格
+重采样、导出。`dreamulator build` 默认跳过管线内的气候相位，气候由 climate 层的引擎单独
+构建；truth 阶段只对节点数达到阈值（默认 10 万）的生成世界运行。每个相位按输入内容指纹
 缓存，改动只重跑受影响的部分。全量构建（200k，含 climate 层）基线
 ~391 s（v0.36.0 口径；性能剖析见 [design/profiling.md](../design/profiling.md)）。
 
@@ -381,18 +382,15 @@ uv run dreamulator serve --open
 
 ```
 <world>/maps/<planet_id>/              # 主世界地图
-├── map.yaml                # MapMetadata（CVT 参数、生成时间、投影、导入溯源）
-├── cvt_mesh.msgpack.gz     # CVT 网格（gzip 帧 MessagePack，主要数据：cell 坐标、邻居与属性）
-├── elevation.png           # 16-bit 等距圆柱高度图（渲染 + 外部交换）
-├── plates.json             # 板块定义（名称、类型、cell 列表、欧拉极）
-├── temperature.png / precipitation.png / koppen.json / climate_metadata.json
-├── climate_monthly.msgpack # N×12 月度场（温度/降水/气压/风）
-├── display/                # 展示栅格（map display 生成；可选）
-│   ├── colour.jpg          # 16K 彩色观看图
-│   ├── dem16.tif           # 16K 16 位高程（仅本地）
-│   ├── tiles/              # 2048 见方 JPEG 金字塔（仅本地）
-│   └── meta.json           # 几何、刻度与指纹
-└── registry.yaml           # 图层依赖追踪（标记哪些下游层需要重算）
+├── map.yaml                # MapMetadata、data_model 与 truth 引用
+├── terrain/                # 高程权威与交换图
+│   ├── truth.tif           # 16K 高程 truth（生成世界）
+│   ├── truth.json
+│   └── exchange.png        # 4K 16-bit 交换图（旧名 elevation.png）
+├── mesh/                   # CVT 网格（合并 + 几何/字段拆分）
+├── geology/                # plates / orogen / island / terrain_sources
+├── climate/                # 温度、降水、Köppen、月度/年度气候
+└── display/                # 展示栅格（map display 生成；可选）
 
 <world>/branches/<name>/maps/<planet_id>/    # 分支地图（覆盖主地图，缺省沿继承链向上取）
 ```
@@ -411,11 +409,12 @@ git、不走 LFS**（`.gitignore` 已忽略）。发版由
 
 | 文件 | 典型大小 |
 |------|----------|
-| `cvt_mesh.msgpack.gz` | ~32 MB |
+| `mesh/cvt_mesh.msgpack.gz` | ~31 MB（含气候字段时更大） |
 | `climate_monthly.msgpack` | ~23 MB |
 | `koppen.json` | ~4 MB |
 | `plates.json` | ~3 MB |
-| `elevation.png`（4096×2048 16-bit） | ~3 MB |
+| `terrain/exchange.png`（4096×2048 16-bit） | ~3 MB |
+| `terrain/truth.tif`（16384×8192 16-bit） | ~147 MB（仅本地/发布包） |
 | `display/colour.jpg`（16384×8192） | ~8 MB |
 | `display/dem16.tif`（16384×8192 16-bit） | ~147 MB（仅本地） |
 

@@ -4,8 +4,8 @@
 > 谁是权威、哪些是派生，以及改变输入后哪些下游会过期。算法的细节留在各自的管线文档里，
 > 本文不重复。
 >
-> 高精度高程 truth 的重构方案见[高精度地形 truth 与派生数据模型](proposals/terrain-truth-model.md)，
-> 目前仍是草案，尚未实现。
+> 高精度高程 truth 的实现与剩余项见[高精度地形 truth 与派生数据模型](proposals/terrain-truth-model.md)；
+> 目录布局、生成世界 truth、网格重采样与主要消费侧已落地。
 
 ## 1 世界的四层结构
 
@@ -53,26 +53,33 @@ civilization`。每一层声明自己的输入与输出，构建系统按拓扑�
 
 ## 2 地图目录
 
-地图是地质层的主要派生结果，也是前端与区域链的入口。当前每个行星的地图目录是平铺的；
-按 `terrain/`、`mesh/`、`geology/`、`climate/`、`display/` 整理的目标布局见提案，尚未实施：
+地图是地质层的主要派生结果，也是前端与区域链的入口。按产物类型分成子目录，旧世界的
+平铺文件仍可读取（canonical 优先，legacy 回退）：
 
 ```
 maps/<planet>/
 ├── map.yaml
-├── cvt_mesh.msgpack.gz          # 合并网格，Python 侧权威
-├── mesh_geometry.msgpack.gz     # 几何半，前端传输
-├── mesh_fields.msgpack.gz       # 逐格字段半，前端传输
-├── elevation.png                # 4K 交换高程
-├── plates.json
-├── orogen_contract.json
-├── island_catalog.json
-├── temperature.png
-├── precipitation.png
-├── koppen.json
-├── climate_metadata.json
-├── climate_monthly.msgpack
-├── climate_monthly.npz
-├── climate_yearly.msgpack
+├── terrain/
+│   ├── truth.tif                # 有权高程（生成世界 16384×8192）
+│   ├── truth.json               # 来源、编码、哈希与派生清单
+│   └── exchange.png             # 4K 交换高程（原 elevation.png）
+├── mesh/                        # 仿真网格
+│   ├── cvt_mesh.msgpack.gz
+│   ├── mesh_geometry.msgpack.gz
+│   └── mesh_fields.msgpack.gz
+├── geology/                     # 地质派生
+│   ├── plates.json
+│   ├── orogen_contract.json
+│   ├── island_catalog.json
+│   └── terrain_sources.npz
+├── climate/                     # 气候派生
+│   ├── temperature.png
+│   ├── precipitation.png
+│   ├── koppen.json
+│   ├── climate_metadata.json
+│   ├── climate_monthly.msgpack
+│   ├── climate_monthly.npz
+│   └── climate_yearly.msgpack
 └── display/                     # L1 观看产物
 ```
 
@@ -81,17 +88,17 @@ maps/<planet>/
 | 文件 | 内容 | 权威性 |
 |------|------|--------|
 | `map.yaml` | 行星身份、投影、分辨率、海平面、高程刻度与导入溯源 | 元数据 |
-| `cvt_mesh.msgpack.gz` | 200k 级 CVT 网格，含逐格高程与气候字段 | 当前的高程权威与模拟载体 |
-| `elevation.png` | 4096×2048 16 位交换高程图 | 由网格派生的交换格式 |
+| `terrain/truth.tif` | 最高可用分辨率的 elevation truth | 生成世界与导入世界的**高程权威** |
+| `terrain/exchange.png` | 4096×2048 16 位交换高程图 | 由 truth 派生 |
+| `mesh/cvt_mesh.msgpack.gz` | 200k 级 CVT 网格，含逐格高程与气候字段 | 由 truth 采样的模拟载体 |
 | `plates.json` | 板块分组与欧拉极 | 地质层派生 |
 | `climate_monthly.msgpack` | 逐月气候场 | 气候层派生 |
 | `koppen.json`、温度与降水图层 | 气候分类与专题栅格 | 气候层派生 |
 | `display/` | 16384×8192 彩色图、16 位 DEM、瓦片与元数据 | 观看产物，由网格派生 |
 | `terrain_sources.npz` | 区域细化与画布的条件来源 | 地质层派生 |
 
-当前的权威顺序是「网格优先」：4K 图与展示栅格都从网格导出。作者正在评估的高精度 truth
-方案会把顺序改为「最高精度高程优先，网格是派生」，见文首提案。迁移完成前，下游代码应
-继续把网格视为高程权威。
+权威顺序是「高程 truth 优先」：4K 交换图、CVT 网格的 `cell.elevation`、展示栅格与区域
+条件场都从 truth 派生。旧世界没有 truth 时回退到网格，并标记为 legacy。
 
 导入高程的世界还在地质层 `input/elevation_sources/` 保存原始文件，区域包优先从原图
 采样；网格与 4K 图仍是派生结果。导入的语义与重采样规则见[地图系统](pipelines/map-system.md)
@@ -104,7 +111,7 @@ maps/<planet>/
 | 阶梯 | 典型分辨率 | 来源 | 用途 |
 |------|------------|------|------|
 | L0 模拟网格 | 5 万–20 万格（约 50 km/格） | 板块、构造与地形合成 | 气候、生态、文明与所有逐格计算 |
-| L1 展示栅格 | 16384×8192（约 2.4 km/像素） | 网格插值加细节合成 | 地图页、球面、导出图与宣传素材 |
+| L1 展示栅格 | 16384×8192（约 2.4 km/像素） | 高程 truth；着色通道取网格 | 地图页、球面、导出图与宣传素材 |
 | L2 画布 | 约 90 m/像素 | 整块大陆的 TD 生成、侵蚀与水文 | 区域查看、高清放大与区域包 |
 | L3 区域细化 | 约 30 m/像素 | Terrain Diffusion 局部细化 | 单区域高清出图与外部工具交换 |
 
@@ -123,9 +130,9 @@ L1 的条件场并独立生成，L3 读取区域包与 L2 窗口。高精度 tru
 - **过期**：构建计划优先比较输入投影，没有投影的旧构建回退到输入文件与派生文件的
   修改时间。地图页顶部的层条带显示哪些层需要重算。
 
-高精度 truth 接入后，truth 的哈希会成为地质层的输入投影，`derived_from_truth` 会成为
-4K 图、网格与展示栅格的必备字段；没有这个字段的旧产物按 legacy 处理。目录迁移时
-`world.yaml` 记录 `data_model.layout_version`，旧世界按版本决定读取哪套路径。
+truth 的哈希进入地质层与气候层的输入投影，`derived_from_truth` 记录在气候元数据与
+展示栅格元数据中；没有 truth 的旧产物按 legacy 处理。`map.yaml` 的 `data_model.layout_version`
+记录布局版本，旧世界按版本读取 legacy 平铺路径。
 
 ## 5 分支
 

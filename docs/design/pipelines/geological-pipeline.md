@@ -1534,12 +1534,22 @@ def export_equirectangular(
 线性归一化到 `[0, 65535]`，uint16 数组直接交给 Pillow 的 `I;16` 模式。
 编解码的可逆实现在 `elevation_codec.py`（`encode_elevation` / `decode_elevation`）。
 
-### 10.1.1 展示栅格（独立命令）
+### 10.1.1 高程 truth 与网格重采样
+
+生成世界在地质导出前增加 truth 阶段：冰盖叠加完成后，用与展示栅格相同的 C1 通道、
+走向与确定性细节物化 16384×8192 的高程真值到 `terrain/truth.tif`，再按 CVT 胞元是
+站点 Voronoi 区的事实，把每个 truth 像素分给最近站点，以 `cos(lat)` 加权得到格子的
+面积平均高程、起伏标准差与峰顶。随后 4K 交换图由 truth 按整数块均值派生，网格保存
+truth 派生后的地表高程。truth 只存高程；冰厚、湖泊与海陆分类仍是独立 cell 字段，待
+表面掩膜设计后统一。节点数少于 `truth_min_nodes`（默认 10 万）的开发/测试网格跳过
+该阶段。
+
+### 10.1.2 展示栅格（独立命令）
 
 上面的 4K 映射保留每个格子的常数颜色，是交换格式而不是观看格式。需要 16K 展示图时，
-在气候层构建完成后单独运行 `dreamulator map display`：它读取网格与气候字段，做球面 C1
-插值、按物理场调制的细节、山体阴影与群系着色，写出 `display/colour.jpg`、16 位 DEM 与
-瓦片金字塔，并在 `map.yaml` 追加 `display_*` 键。该命令不改变 `elevation.png`、
+在气候层构建完成后单独运行 `dreamulator map display`：有 truth 时它直接采样 truth 高程，
+C1 只提供冰、湖、群系与海岸等着色通道；没有 truth 的旧世界仍从网格插值并合成细节。
+输出是 `display/colour.jpg`、16 位 DEM 与瓦片金字塔，并在 `map.yaml` 追加 `display_*` 键。该命令不改变 `elevation.png`、
 `width/height` 或任何引擎数据，失败也不影响世界构建。技术细节见
 [展示栅格](display-raster.md)。
 
