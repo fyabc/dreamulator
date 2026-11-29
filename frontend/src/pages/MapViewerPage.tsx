@@ -27,13 +27,11 @@ import MapStatusBar from '../components/map/MapStatusBar'
 import MapMinimap from '../components/map/MapMinimap'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
-import AwaitingBuildBanner from '../components/map/AwaitingBuildBanner'
 import MapDataLoading from '../components/map/MapDataLoading'
 import QuickLayerSwitch from '../components/map/QuickLayerSwitch'
 import TimeModeToggle from '../components/map/TimeModeToggle'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
-import MapResultModeControl from '../components/map/MapResultModeControl'
-import MapBuildControl from '../components/map/MapBuildControl'
+import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
@@ -182,10 +180,10 @@ export default function MapViewerPage() {
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col'}>
       <WorldContextSlot>
-        {trialReady && <MapResultModeControl mode={developmentReady ? trial.mode : 'official'} onChange={trial.selectMode}
-          ready={developmentReady} />}
-        {worldName && <MapBuildControl key={selectedBranch ?? 'root'} world={worldName}
-          branch={selectedBranch} onBuilt={() => trial.selectMode('official')} />}
+        {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
+          planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)}
+          awaitingBuild={awaitingBuild} mode={trial.mode} hasResult={trial.hasResult}
+          onModeChange={trial.selectMode} onRunClimate={openTrial} onBuilt={() => trial.selectMode('official')} />}
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanetName ?? selectedPlanet ?? t('title.mapFallback')} view="map"
@@ -245,9 +243,6 @@ export default function MapViewerPage() {
       </MapWorkbenchToolbar>
       )}
 
-      {awaitingBuild && !cleanMode && (
-        <AwaitingBuildBanner world={worldName} branch={selectedBranch} />
-      )}
       {/* Error banner */}
       {(metaError || elevError || cvtMeshError || worldPlanetsError) && (
         <div className="bg-red-900/20 border-b border-red-700/30 px-4 py-2 text-sm text-red-300 text-center">
