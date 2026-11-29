@@ -8,6 +8,7 @@ dreamulator 的地图系统为每颗有固体表面的行星提供 2D/3D 交互�
 > `frontend/src/components/map/`、`frontend/src/viewers/map/`。
 >
 > **使用指南**：完整的 Gaea 设计 → 导入 → 查看工作流见 [map-workflow.md](../../usage/map-workflow.md)。
+> 世界数据的整体目录、权威与派生关系见[数据模型入口](../data-model.md)。
 
 ## 参考项目
 
@@ -163,29 +164,10 @@ SVG 叠加层使用 **动态偏移副本** 方案：
 
 ## 数据位置
 
-地图数据遵循 `input/` + `derived/` 分离原则：
-
-```
-maps/
-├── <planet_id>/
-│   ├── map.yaml              # 元数据
-│   ├── cvt_mesh.msgpack.gz   # CVT 网格（gzip 帧 MessagePack；读端嗅探兼容旧 cvt_mesh.json）
-│   ├── elevation.png         # 4K 交换高程图（4096×2048）
-│   ├── plates.json           # 板块分组
-│   ├── temperature.png       # 气候温度图层
-│   ├── precipitation.png     # 气候降水图层
-│   ├── koppen.json           # Köppen 分类
-│   └── display/              # L1 展示栅格（map display 生成）
-│       ├── colour.jpg        # 16K 彩色观看图
-│       ├── dem16.tif         # 16K 16 位高程（仅本地）
-│       ├── tiles/            # 2048 见方 JPEG 金字塔（仅本地）
-│       └── meta.json         # 几何、刻度和指纹
-└── branches/<name>/maps/<planet_id>/   # 分支地图（覆盖主地图）
-```
-
-> **产物管理**：`maps/` 与 `layers/*/derived/` 是「input + 代码 + seed」的确定性构建产物，
-> 不入 git、不走 LFS（`.gitignore` 已忽略）；发版由 `scripts/release/publish_world_data.py`
-> 打包上传到 GitHub Releases 的 `worlds-data` tag。
+地图目录的完整清单、权威与派生关系、分支存储与发布规则见[数据模型入口](../data-model.md)。
+本节只保留地图特有的语义：地图数据遵循 `input/` + `derived/` 分离，分支地图存放在
+`branches/<name>/maps/<planet_id>/` 并通过 `LayerResolver` 继承；构建产物不入 git，
+由发布脚本打包到固定 release。高程导入与重采样的契约见下一节。
 
 ## 网格序列化（cvt_mesh.msgpack.gz）
 
