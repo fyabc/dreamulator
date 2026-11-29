@@ -107,6 +107,13 @@ def layout_version(root: Path) -> int:
         return 0
 
 
+def planet_root_for(artifact: Path) -> Path:
+    """Planet root that owns an artifact path, canonical or legacy."""
+    if artifact.parent.name in ARTIFACT_DIRS and (artifact.parent.parent / "map.yaml").is_file():
+        return artifact.parent.parent
+    return artifact.parent
+
+
 def is_map_product(directory: Path) -> bool:
     """Whether *directory* holds a planet map, in either layout."""
     if not directory.is_dir():
@@ -127,9 +134,7 @@ def iter_planet_dirs(maps_root: Path) -> list[Path]:
     return [
         child
         for child in sorted(maps_root.iterdir())
-        if child.is_dir()
-        and not child.name.startswith(("_", "."))
-        and is_map_product(child)
+        if child.is_dir() and not child.name.startswith(("_", ".")) and is_map_product(child)
     ]
 
 
@@ -207,7 +212,26 @@ def write_layout_version(root: Path, version: int = LAYOUT_VERSION) -> None:
         block = {}
     block["layout_version"] = version
     data["data_model"] = block
-    map_yaml.write_text(
+    map_yaml.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def write_world_layout_version(world_dir: Path, version: int = LAYOUT_VERSION) -> None:
+    """Record the layout version in world.yaml after a tree migration."""
+    world_yaml = world_dir / "world.yaml"
+    if not world_yaml.is_file():
+        return
+    try:
+        data: Any = yaml.safe_load(world_yaml.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return
+    if not isinstance(data, dict):
+        return
+    block = data.get("data_model")
+    if not isinstance(block, dict):
+        block = {}
+    block["layout_version"] = version
+    data["data_model"] = block
+    world_yaml.write_text(
         yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
     )
 

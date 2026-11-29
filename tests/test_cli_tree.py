@@ -41,7 +41,16 @@ def test_object_groups_are_top_level() -> None:
 
 
 def test_group_contents() -> None:
-    assert _commands("map") == ["layers", "globe", "display", "info", "export", "validate", "open"]
+    assert _commands("map") == [
+        "layers",
+        "globe",
+        "display",
+        "migrate-layout",
+        "info",
+        "export",
+        "validate",
+        "open",
+    ]
     assert _commands("region") == ["pack", "build", "render"]
     assert _commands("canvas") == [
         "plan",

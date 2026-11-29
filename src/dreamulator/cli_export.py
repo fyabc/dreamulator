@@ -634,9 +634,26 @@ def export_region(
             "branch": branch,
             **mesh_fingerprint(mesh_file),
         }
+        from dreamulator.map.layout import PlanetLayout
+        from dreamulator.map.terrain_truth import read_truth
+
+        truth = read_truth(map_dir)
         retained = world_elevation_source(world_dir, branch, planet_id)
         native_elevation = None
-        if retained is not None:
+        if truth is not None:
+            native_elevation = truth.metres()
+            elev_min, elev_max = float(native_elevation.min()), float(native_elevation.max())
+            source["px_km"] = (
+                3.141592653589793 * radius_km * max(2.0 / truth.width, 1.0 / truth.height)
+            )
+            source["elevation"] = {
+                "kind": "terrain_truth",
+                "sha256": truth.meta.get("sha256"),
+                "resolution": [truth.width, truth.height],
+                "sampling": "pixel_center_bilinear",
+                "parent_truth_hash": truth.meta.get("parent_hash"),
+            }
+        elif retained is not None:
             elevation_source, blob = retained
             native_elevation = read_elevation_source(elevation_source, blob, native=True).metres
             elev_min, elev_max = float(native_elevation.min()), float(native_elevation.max())
@@ -650,8 +667,12 @@ def export_region(
         if climate_monthly is not None:
             source["climate_monthly"] = {
                 "kind": "world_mesh",
-                "sha256": file_sha256(map_dir / "climate_monthly.msgpack"),
-                "td_temperature_reference": "source_surface_lapse" if retained else "mesh_surface",
+                "sha256": file_sha256(
+                    PlanetLayout.for_planet(map_dir, planet_id).path("climate_monthly_msgpack")
+                ),
+                "td_temperature_reference": (
+                    "source_surface_lapse" if (retained or truth) else "mesh_surface"
+                ),
             }
         pack_meta = export_region_pack(
             mesh,
@@ -1484,10 +1505,13 @@ def export_display(
         console.print(f"[red]No mesh file found for planet '{planet_id}'.[/red]")
         raise typer.Exit(code=1) from None
     raw_meta = yaml.safe_load((map_dir / "map.yaml").read_text(encoding="utf-8")) or {}
-    if raw_meta.get("elevation_import"):
+    from dreamulator.map.terrain_truth import read_truth
+
+    truth = read_truth(map_dir)
+    if raw_meta.get("elevation_import") and truth is None:
         console.print(
-            "[red]Display raster v1 does not support imported elevations: the 4K "
-            "imported raster is the authoritative terrain there.[/red]"
+            "[red]Imported elevation without a truth raster: the 4K imported "
+            "raster is the authoritative terrain there.[/red]"
         )
         raise typer.Exit(code=1) from None
 
@@ -1507,7 +1531,8 @@ def export_display(
     out_dir = mm._ensure_maps_dir(planet_id) / "display"
     console.print(
         f"Rendering {width}×{height} display raster for {world}/{planet_id}"
-        f" ({mesh.num_cells:,} cells, seed {config.seed})…"
+        f" ({mesh.num_cells:,} cells, seed {config.seed}, "
+        f"{'truth' if truth is not None else 'mesh'} terrain)…"
     )
     started = time.perf_counter()
     meta = generate_display_raster(
@@ -1519,6 +1544,7 @@ def export_display(
         force=force,
         sea_level_m=float(raw_meta.get("sea_level_m", 0.0)),
         radius_km=float(raw_meta.get("radius_km", 6371.0)),
+        truth=truth,
     )
     elapsed = time.perf_counter() - started
 
@@ -1548,9 +1574,56 @@ def export_display(
     )
 
 
+def export_migrate_layout(
+    world: str = typer.Argument(..., help="World name"),
+    branch: str | None = typer.Option(
+        None, "--branch", "-b", help="Only migrate this branch (default: all)"
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Report moves without changing files"),
+    data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
+) -> None:
+    """Move flat map artifacts into the canonical terrain/mesh/geology/climate layout."""
+    from dreamulator.map.layout import migrate_maps_tree, write_world_layout_version
+
+    _set_data_dir(data_dir)
+    mgr = WorldManager()
+    try:
+        world_dir = mgr.world_dir(world)
+    except FileNotFoundError:
+        console.print(f"[red]World '{world}' not found[/red]")
+        raise typer.Exit(code=1) from None
+
+    roots = [world_dir / "maps"]
+    branches_root = world_dir / "branches"
+    if branch is not None:
+        roots.append(branches_root / branch / "maps")
+    elif branches_root.is_dir():
+        roots.extend(sorted(child / "maps" for child in branches_root.iterdir() if child.is_dir()))
+
+    moved = conflicts = 0
+    for root in roots:
+        if not root.is_dir():
+            continue
+        report = migrate_maps_tree(root, dry_run=dry_run)
+        for planet, result in sorted(report.items()):
+            moved += len(result["moved"])
+            conflicts += len(result["conflicts"])
+            for line in result["moved"]:
+                console.print(f"[dim]{root.parent.name}/{planet}: {line}[/dim]")
+            for line in result["conflicts"]:
+                console.print(f"[yellow]conflict[/yellow] {root.parent.name}/{planet}: {line}")
+    if not dry_run:
+        write_world_layout_version(world_dir)
+    verb = "would move" if dry_run else "moved"
+    console.print(f"[green]{verb} {moved} file(s)[/green]; {conflicts} conflict(s)")
+    if conflicts:
+        raise typer.Exit(code=1)
+
+
 map_app.command("layers")(export_layers)
 map_app.command("globe")(export_clouds)
 map_app.command("display")(export_display)
+map_app.command("migrate-layout")(export_migrate_layout)
 region_app.command("pack")(export_region)
 region_app.command("build")(export_build)
 

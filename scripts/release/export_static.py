@@ -499,10 +499,15 @@ def _td_fingerprint(inputs: TerrainInputs) -> str:
     import dreamulator.map.models as mesh_models
     import dreamulator.map.region_inputs as region_inputs
     import dreamulator.map.td_world_source as td_source
+    from dreamulator.map.layout import PlanetLayout
 
-    monthly = _file_identity(inputs.map_dir / "climate_monthly.msgpack")
+    monthly_path = PlanetLayout.for_planet(inputs.map_dir).read_path("climate_monthly_msgpack")
+    monthly = _file_identity(monthly_path) if monthly_path is not None else None
     encoder = _module_digest(td_source, region_inputs, mesh_export, mesh_models)
-    return f"{monthly}|{_file_identity(inputs.mesh_path)}|{inputs.native_key}|{encoder}"
+    return (
+        f"{monthly}|{_file_identity(inputs.mesh_path)}|{inputs.native_key}|"
+        f"{inputs.truth_hash}|{encoder}"
+    )
 
 
 def _reusable_mesh_cells(
@@ -625,24 +630,24 @@ def _export_map_data(
             shutil.copyfile(observed_raster, raster_out)
 
         def _inherit(
-            name: str,
+            key: str,
             _dir: Path = planet_dir,
             _root: Path | None = root_planet_dir,
+            _planet: str = planet_id,
         ) -> Path | None:
-            """Branch overlay file, else the root world's (per-file branch
-            inheritance — a climate-fork branch's terrain products live only
-            in root)."""
-            p = _dir / name
-            if p.exists():
-                return p
-            if _root is not None:
-                p = _root / name
-                if p.exists():
-                    return p
+            """Branch overlay artifact, else the root world's, by logical key."""
+            from dreamulator.map.layout import PlanetLayout
+
+            for directory in (_dir, _root):
+                if directory is None:
+                    continue
+                path = PlanetLayout.for_planet(directory, _planet).read_path(key)
+                if path is not None:
+                    return path
             return None
 
         # Copy elevation PNG (binary), with root inheritance for overlays.
-        elevation_src = _inherit("elevation.png")
+        elevation_src = _inherit("exchange_png")
         if elevation_src is not None and _write_map_copy(
             elevation_src,
             planet_out / "elevation.png",
@@ -653,14 +658,14 @@ def _export_map_data(
         # L1 display raster: ship the viewing colour image and its metadata only.
         # The 16-bit DEM and the tile pyramid stay local (see publish_world_data),
         # and the 4K elevation.png above remains the exchange/readout raster.
-        display_colour = _inherit("display/colour.jpg")
+        display_colour = _inherit("display_colour")
         if display_colour is not None and _write_map_copy(
             display_colour,
             planet_out / "display" / "colour.jpg",
             root_planet_out / "display" / "colour.jpg" if root_planet_out is not None else None,
         ):
             shared_files.append(f"{planet_id}/display/colour.jpg")
-        display_meta = _inherit("display/meta.json")
+        display_meta = _inherit("display_meta")
         if display_meta is not None:
             _write_map_bytes(
                 display_meta.read_bytes(),
@@ -669,7 +674,7 @@ def _export_map_data(
             )
 
         # Copy monthly climate MessagePack (Phase 4 monthly display), if present.
-        monthly_msgpack = _inherit("climate_monthly.msgpack")
+        monthly_msgpack = _inherit("climate_monthly_msgpack")
         if monthly_msgpack is not None and _write_map_copy(
             monthly_msgpack,
             planet_out / "climate_monthly.msgpack",
@@ -729,7 +734,7 @@ def _export_map_data(
                 )
 
         # Copy yearly climate descriptors (UCC-01), if present.
-        yearly_msgpack = _inherit("climate_yearly.msgpack")
+        yearly_msgpack = _inherit("climate_yearly_msgpack")
         if yearly_msgpack is not None and _write_map_copy(
             yearly_msgpack,
             planet_out / "climate_yearly.msgpack",
@@ -739,7 +744,7 @@ def _export_map_data(
 
         # Export map metadata (map.yaml → meta.json) + result-contract metadata
         # (format_version + time convention, CONTRACT-01).
-        map_yaml = _inherit("map.yaml")
+        map_yaml = _inherit("map_yaml")
         if map_yaml is not None:
             meta = load_yaml(map_yaml)
             if meta:
@@ -818,8 +823,15 @@ def _export_map_data(
         _export_browser_trial(world_dir, planet_id, branch, planet_out, mesh_src, displayed_cells)
         _write_export_record(planet_out, record)
 
-        for filename in ("voronoi.json", "plates.json"):
-            src_path = _inherit(filename)
+        for filename, key in (("voronoi.json", "voronoi"), ("plates.json", "plates_json")):
+            if key == "voronoi":
+                src_path = None
+                for directory in (planet_dir, root_planet_dir):
+                    if directory is not None and (directory / "voronoi.json").is_file():
+                        src_path = directory / "voronoi.json"
+                        break
+            else:
+                src_path = _inherit(key)
             if src_path is None:
                 continue
             try:

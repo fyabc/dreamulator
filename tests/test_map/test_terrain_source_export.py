@@ -51,7 +51,7 @@ def test_capture_replays_cached_inputs_and_preserves_surface_and_source_envelope
         fields["combined_orogen_m"],
     )
     assert all(not a.flags.writeable for a in fields.values())
-    restored, meta = load_terrain_source_fields(tmp_path / "terrain_sources.npz")
+    restored, meta = load_terrain_source_fields(tmp_path / "geology" / "terrain_sources.npz")
     assert meta["cell_count"] == cfg.num_nodes
     assert meta["source"]["polarity_stage"] == "terrain-crust"
     assert meta["fields"]["cell_area_km2"]["units"] == "km²"
@@ -123,15 +123,14 @@ def test_capture_replays_cached_inputs_and_preserves_surface_and_source_envelope
         [c.elevation for c in original.mesh.cells],
         [c.elevation for c in replay.mesh.cells],
     )
-    assert (tmp_path / "terrain_sources.npz").exists()
+    sources_path = tmp_path / "geology" / "terrain_sources.npz"
+    assert sources_path.exists()
     with pytest.raises(ValueError, match="fingerprint"):
-        load_terrain_source_fields(
-            tmp_path / "terrain_sources.npz", expected_terrain_fingerprint="another"
-        )
+        load_terrain_source_fields(sources_path, expected_terrain_fingerprint="another")
     cfg.coastal_plain_width_km += 10
     run_terrain_pipeline(cfg, tmp_path, stages=stages, cache=cache)
-    assert not (tmp_path / "terrain_sources.npz").exists()
-    assert not (tmp_path / "terrain_sources.json").exists()
+    assert not sources_path.exists()
+    assert not (tmp_path / "geology" / "terrain_sources.json").exists()
 
 
 def test_source_capture_freezes_arrays_and_archive_rejects_corruption(tmp_path: Path) -> None:

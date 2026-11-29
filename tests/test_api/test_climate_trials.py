@@ -154,9 +154,13 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
     ).run()
     assert formal.success, formal.warnings
     formal_dir = formal_maps / "planet_gaia"
-    for actual, expected in zip(
-        trial.cells, load_cvt_mesh_model(formal_dir / MESH_FILENAME).cells, strict=True
-    ):
+    from dreamulator.map.export import find_mesh_file
+    from dreamulator.map.layout import PlanetLayout
+
+    formal_layout = PlanetLayout.for_planet(formal_dir, "planet_gaia")
+    formal_mesh = find_mesh_file(formal_dir)
+    assert formal_mesh is not None
+    for actual, expected in zip(trial.cells, load_cvt_mesh_model(formal_mesh).cells, strict=True):
         assert (actual.temperature_C, actual.precipitation_mm, actual.koppen_class) == (
             expected.temperature_C,
             expected.precipitation_mm,
@@ -164,9 +168,9 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
         )
     trial_monthly = client.get(f"{ENDPOINT}/{job_id}/products/monthly")
     assert trial_monthly.status_code == 200
-    assert msgpack.unpackb(trial_monthly.content) == msgpack.unpackb(
-        (formal_dir / "climate_monthly.msgpack").read_bytes()
-    )
+    formal_monthly = formal_layout.read_path("climate_monthly_msgpack")
+    assert formal_monthly is not None
+    assert msgpack.unpackb(trial_monthly.content) == msgpack.unpackb(formal_monthly.read_bytes())
     assert {path: path.read_bytes() for path in world.rglob("*") if path.is_file()} == before
 
     save_url = f"{ENDPOINT}/{job_id}/save"
@@ -218,11 +222,12 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
     assert (
         yaml.safe_load((fork_dir / "branch.yaml").read_text(encoding="utf-8"))["parent"] == "pinned"
     )
-    assert (fork_map / "elevation.png").read_bytes() == before[source_raster]
+    fork_layout = PlanetLayout.for_planet(fork_map, "planet_gaia")
+    assert fork_layout.path("exchange_png").read_bytes() == before[source_raster]
     fork_metadata = yaml.safe_load((fork_map / "map.yaml").read_text(encoding="utf-8"))
     assert fork_metadata["pipeline_version"] == "etopo1-import"
-    assert (fork_map / "plates.json").read_bytes() == before[plates_path]
-    assert (fork_map / "climate_monthly.msgpack").read_bytes() == rerun_monthly
+    assert fork_layout.path("plates_json").read_bytes() == before[plates_path]
+    assert fork_layout.path("climate_monthly_msgpack").read_bytes() == rerun_monthly
     assert (
         client.get(f"{ENDPOINT}/inputs", params={"branch": "tilted"}).json()["axial_tilt_deg"]
         == 63.44
@@ -243,7 +248,7 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
         layer_output_dir=fork_layer / "derived",
     ).run()
     assert rebuilt.success, rebuilt.warnings
-    assert (fork_map / "climate_monthly.msgpack").read_bytes() == rerun_monthly
+    assert fork_layout.path("climate_monthly_msgpack").read_bytes() == rerun_monthly
     assert {path: path.read_bytes() for path in before} == before
 
     archive = tmp_path / "sample.tar.gz"
@@ -256,9 +261,8 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
         client.get(f"{ENDPOINT}/inputs", params={"branch": "tilted"}).json()["axial_tilt_deg"]
         == 63.44
     )
-    assert (
-        restored / fork_map.relative_to(world) / "climate_monthly.msgpack"
-    ).read_bytes() == rerun_monthly
+    restored_fork = restored / fork_map.relative_to(world)
+    assert (restored_fork / "climate" / "climate_monthly.msgpack").read_bytes() == rerun_monthly
     assert client.get(f"{SAVED}/{job_id}").json() == result
     for asset, expected in products.items():
         assert client.get(f"{SAVED}/{job_id}/products/{asset}").content == expected

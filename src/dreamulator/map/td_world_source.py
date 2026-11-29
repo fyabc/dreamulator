@@ -36,6 +36,7 @@ class TerrainInputs:
     mesh_path: Path
     native_key: str | None
     retained: tuple[ElevationImportSource, Path] | None
+    truth_hash: str | None = None
 
 
 def terrain_inputs(manager: MapManager, planet: str) -> TerrainInputs | None:
@@ -44,13 +45,27 @@ def terrain_inputs(manager: MapManager, planet: str) -> TerrainInputs | None:
     Split from :func:`terrain_packet` so a caller that caches packets can
     fingerprint the inputs without computing the packet.
     """
+    from .layout import PlanetLayout
+
     map_dir = manager._maps_dir(planet)
     mesh_path = find_mesh_file(map_dir) if map_dir is not None else None
-    if map_dir is None or mesh_path is None or not (map_dir / "climate_monthly.msgpack").is_file():
+    if map_dir is None or mesh_path is None:
+        return None
+    layout = PlanetLayout.for_planet(map_dir, planet)
+    if not layout.exists("climate_monthly_msgpack"):
         return None
     retained = world_elevation_source(manager.world_dir, manager.branch, planet)
     native_key = native_terrain_key(retained[0]) if retained else None
-    return TerrainInputs(map_dir, mesh_path, native_key, retained)
+    from .terrain_truth import read_truth
+
+    truth = read_truth(map_dir)
+    return TerrainInputs(
+        map_dir,
+        mesh_path,
+        native_key,
+        retained,
+        None if truth is None else str(truth.meta.get("sha256")),
+    )
 
 
 def terrain_source(
@@ -84,6 +99,13 @@ def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None
     heights = np.fromiter(
         (cell.elevation for cell in mesh.cells), dtype="<f8", count=len(mesh.cells)
     )
+    from .terrain_truth import read_truth
+
+    truth = read_truth(map_dir)
+    if truth is not None:
+        lon = np.degrees(np.arctan2(mesh.cell_xyz[:, 1], mesh.cell_xyz[:, 0]))
+        lat = np.degrees(np.arcsin(np.clip(mesh.cell_xyz[:, 2], -1.0, 1.0)))
+        heights = truth.sample(lon, lat)
     fields = conditioning_fields(heights, temperature, precipitation)
     packet: bytes = msgpack.packb(
         {

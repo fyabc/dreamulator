@@ -13,6 +13,7 @@ Output files (written to ``layers/climate/derived/``):
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from typing import TYPE_CHECKING
@@ -81,10 +82,10 @@ class ClimateEngine(BaseEngine):
     ]
     output_files = [
         "climate_summary.yaml",
-        "maps/{planet_id}/temperature.png",
-        "maps/{planet_id}/precipitation.png",
-        "maps/{planet_id}/koppen.json",
-        "maps/{planet_id}/climate_metadata.json",
+        "maps/{planet_id}/climate/temperature.png",
+        "maps/{planet_id}/climate/precipitation.png",
+        "maps/{planet_id}/climate/koppen.json",
+        "maps/{planet_id}/climate/climate_metadata.json",
     ]
 
     def run(
@@ -247,7 +248,10 @@ class ClimateEngine(BaseEngine):
         self._update_source_mesh(mesh, mesh_target)
 
         # ---- 6. Export outputs ----
-        export_dir = self.maps_output_dir / planet.id
+        from dreamulator.map.layout import PlanetLayout
+
+        layout = PlanetLayout.for_planet(self.maps_output_dir / planet.id, planet.id)
+        export_dir = layout.path("temperature_png").parent
         export_dir.mkdir(parents=True, exist_ok=True)
 
         from dreamulator.map.export import export_climate_layers
@@ -281,10 +285,10 @@ class ClimateEngine(BaseEngine):
             engine_name=self.name,
             success=True,
             output_files=[
-                f"maps/{planet.id}/temperature.png",
-                f"maps/{planet.id}/precipitation.png",
-                f"maps/{planet.id}/koppen.json",
-                f"maps/{planet.id}/climate_metadata.json",
+                f"maps/{planet.id}/climate/temperature.png",
+                f"maps/{planet.id}/climate/precipitation.png",
+                f"maps/{planet.id}/climate/koppen.json",
+                f"maps/{planet.id}/climate/climate_metadata.json",
                 "climate_summary.yaml",
             ],
             warnings=warnings,
@@ -307,13 +311,36 @@ class ClimateEngine(BaseEngine):
         # raster + JSON outputs live in maps/{planet_id}/
         if not self.maps_output_dir.exists():
             return False
-        return any(self.maps_output_dir.glob("*/temperature.png"))
+        from ..map.layout import PlanetLayout, iter_planet_dirs
+
+        for planet in iter_planet_dirs(self.maps_output_dir):
+            layout = PlanetLayout.for_planet(planet)
+            if not layout.exists("temperature_png"):
+                continue
+            truth_meta = layout.read_path("truth_json")
+            climate_meta = layout.read_path("climate_metadata_json")
+            if truth_meta is None or climate_meta is None:
+                return True
+            try:
+                truth_hash = json.loads(truth_meta.read_text(encoding="utf-8")).get("sha256")
+                recorded = json.loads(climate_meta.read_text(encoding="utf-8")).get(
+                    "derived_from_truth"
+                )
+            except (OSError, ValueError):
+                return True
+            return not (recorded is not None and recorded != truth_hash)
+        return False
 
     def output_paths(self) -> list[Path]:
         """Resolved climate outputs across derived/ and maps/ (for dirty check)."""
         paths: list[Path] = [self.output_path("climate_summary.yaml")]
         if self.maps_output_dir.exists():
-            paths.extend(self.maps_output_dir.glob("*/temperature.png"))
+            from ..map.layout import PlanetLayout, iter_planet_dirs
+
+            for planet in iter_planet_dirs(self.maps_output_dir):
+                path = PlanetLayout.for_planet(planet).read_path("temperature_png")
+                if path is not None:
+                    paths.append(path)
         return paths
 
     def _write_yaml(self, filename: str, data: dict[str, object]) -> None:
@@ -533,20 +560,13 @@ def _materialize_writable_mesh(
     baseline mesh (M1-P0).  Byte-level copy: the sniffing loader handles
     either generation, and the next write-back converts to canonical.
     """
-    from ..map.export import LEGACY_MESH_FILENAME, MESH_FILENAME
+    from ..map.layout import PlanetLayout
 
-    target = maps_output_dir / planet_id / MESH_FILENAME
+    target = PlanetLayout.for_planet(maps_output_dir / planet_id, planet_id).path(
+        "mesh_combined", for_write=True
+    )
     if mesh_source is None or mesh_source == target:
         return target
-    try:
-        mesh_source.relative_to(maps_output_dir)
-        # Already inside this build's maps directory.  A legacy-named source
-        # redirects to the canonical sibling (the write-back converts it).
-        if mesh_source.name == LEGACY_MESH_FILENAME:
-            return mesh_source.with_name(MESH_FILENAME)
-        return mesh_source
-    except ValueError:
-        pass
     target.parent.mkdir(parents=True, exist_ok=True)
     # Copy when missing, and refresh a copy older than its source (the parent
     # terrain was rebuilt since the branch last materialized it).

@@ -712,6 +712,116 @@ def run_terrain_pipeline(
         result.stage_timings["ice"] = time.time() - t
         _stage_end(result.stage_timings["ice"])
 
+    # ---- Stage 7b: High-resolution elevation truth (generated worlds) ----
+    truth_meta: dict[str, object] | None = None
+    if (
+        "export" in ordered
+        and output_dir is not None
+        and result.mesh is not None
+        and config.truth_enabled
+        and config.num_nodes >= config.truth_min_nodes
+        and config.elevation_source != "imported"
+        and "terrain" in result.stages_completed
+        and "ice" in result.stages_completed
+        and "climate" not in ordered
+    ):
+        from .layout import PlanetLayout
+        from .terrain_truth import exchange_metres, read_truth
+        from .truth_sampling import (
+            TruthMeshStats,
+            apply_truth_stats,
+            coast_report,
+            sample_truth_to_mesh,
+            truth_mesh_sha256,
+        )
+        from .water_bodies import upgrade_large_endorheic_lakes
+
+        layout = PlanetLayout.for_planet(output_dir)
+        _stage_begin("truth", on_progress)
+        t = time.time()
+        truth_fp = build_stage_fingerprint("truth", config, upstream_fingerprints=upstream_fps)
+        if tc is not None and tc.has_valid("truth", truth_fp):
+            _console.print("  [dim]truth: cache hit, loading…[/dim]")
+            cached = tc.load("truth")
+            if cached is not None:
+                meta, elev, relief, peak, water_fraction, report = cached
+                truth_path = layout.read_path("truth_tif")
+                if truth_path is not None:
+                    truth = read_truth(output_dir)
+                    if truth is not None and truth.meta.get("sha256") == meta.get("sha256"):
+                        stats = TruthMeshStats(
+                            elevation=elev,
+                            relief_std=relief,
+                            peak=peak,
+                            water_fraction=water_fraction,
+                            weight=np.zeros(len(result.mesh.cells), dtype=np.float64),
+                        )
+                        apply_truth_stats(result.mesh, stats, sea_level_m=config.sea_level_offset_m)
+                        truth_meta = meta
+                        truth_meta["coast"] = report
+                        result.elevation_grid = exchange_metres(
+                            truth, config.export_width, config.export_height
+                        )
+        if truth_meta is None:
+            upgrade_large_endorheic_lakes(result.mesh.cells, config.sea_level_offset_m)
+            from .terrain_truth import materialize_truth
+
+            meta = materialize_truth(
+                result.mesh,
+                layout.path("truth_tif", for_write=True).parent,
+                planet_id=layout.planet_id,
+                sea_level_m=config.sea_level_offset_m,
+                radius_km=config.radius_km,
+                seed=config.seed,
+                width=config.truth_width,
+                height=config.truth_height,
+                block_px=config.truth_block_px,
+            )
+            truth = read_truth(output_dir)
+            if truth is None:  # pragma: no cover - materialize just wrote it
+                raise RuntimeError("truth raster was not written")
+            from .water_bodies import compute_land_mask
+
+            previous_land = compute_land_mask(result.mesh.cells, config.sea_level_offset_m)
+            stats = sample_truth_to_mesh(result.mesh, truth, sea_level_m=config.sea_level_offset_m)
+            apply_truth_stats(result.mesh, stats, sea_level_m=config.sea_level_offset_m)
+            report = coast_report(result.mesh, stats, previous_land=previous_land).as_dict()
+            if float(report["flipped_fraction"]) > 0.005:
+                _console.print(
+                    f"  [yellow]truth coast check: {report['flipped_cells']} cells "
+                    f"({float(report['flipped_fraction']):.2%}) changed land/sea class[/yellow]"
+                )
+            meta["derived"]["mesh"] = truth_mesh_sha256(result.mesh)
+            meta["derived"]["exchange"] = {
+                "width": config.export_width,
+                "height": config.export_height,
+                "resampler": "area-mean-v1",
+            }
+            meta["coast"] = report
+            layout.path("truth_json", for_write=True).write_text(
+                __import__("json").dumps(meta, indent=2), encoding="utf-8"
+            )
+            truth_meta = meta
+            result.elevation_grid = exchange_metres(
+                truth, config.export_width, config.export_height
+            )
+            if tc is not None:
+                tc.save(
+                    "truth",
+                    (
+                        meta,
+                        stats.elevation,
+                        stats.relief_std,
+                        stats.peak,
+                        stats.water_fraction,
+                        report,
+                    ),
+                    truth_fp,
+                )
+        result.stages_completed.append("truth")
+        result.stage_timings["truth"] = time.time() - t
+        _stage_end(result.stage_timings["truth"])
+
     # ---- Stage 8: Export ----
     if "export" in ordered:
         _stage_begin("export", on_progress)
@@ -736,18 +846,23 @@ def run_terrain_pipeline(
         )
 
         if output_dir is not None:
+            from .layout import PlanetLayout
+
+            layout = PlanetLayout.for_planet(output_dir)
             save_outputs(
                 result.mesh,
                 result.plates,
                 result.elevation_grid,
                 output_dir,
                 config,
+                planet_id=layout.planet_id,
+                truth_meta=truth_meta,
             )
             if result.orogen_contract is not None:
                 from .orogen_contract import save_orogen_contract
 
                 save_orogen_contract(
-                    output_dir / "orogen_contract.json",
+                    layout.path("orogen_contract_json", for_write=True),
                     result.orogen_contract,
                     mesh=result.mesh,
                     radius_km=config.radius_km,
@@ -757,16 +872,18 @@ def run_terrain_pipeline(
 
                 from .island_catalog import catalog_to_json
 
-                (output_dir / "island_catalog.json").write_text(
+                layout.path("island_catalog_json", for_write=True).write_text(
                     _json.dumps(catalog_to_json(result.island_catalog), ensure_ascii=False),
                     encoding="utf-8",
                 )
+                layout.remove_legacy("orogen_contract_json")
+                layout.remove_legacy("island_catalog_json")
             if source_fields:
                 from .island_source import catalogue_geometry
                 from .terrain_source_export import save_terrain_source_fields
 
                 save_terrain_source_fields(
-                    output_dir / "terrain_sources.npz",
+                    layout.path("terrain_sources_npz", for_write=True),
                     source_fields,
                     radius_km=config.radius_km,
                     source={
@@ -785,15 +902,17 @@ def run_terrain_pipeline(
                         ),
                     },
                 )
-            elif (output_dir / "terrain_sources.json").exists():
+                layout.remove_legacy("terrain_sources_npz")
+                layout.remove_legacy("terrain_sources_json")
+            elif layout.path("terrain_sources_json").exists():
                 import json as _source_json
 
-                source_path = output_dir / "terrain_sources.json"
+                source_path = layout.path("terrain_sources_json")
                 previous = _source_json.loads(source_path.read_text(encoding="utf-8"))
                 if previous.get("source", {}).get("terrain_fingerprint") != upstream_fps.get(
                     "terrain"
                 ):
-                    (output_dir / "terrain_sources.npz").unlink(missing_ok=True)
+                    layout.path("terrain_sources_npz").unlink(missing_ok=True)
                     source_path.unlink()
             result.output_dir = output_dir
 

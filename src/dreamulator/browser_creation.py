@@ -54,7 +54,8 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
     original = artifacts[ARTIFACTS[1]]
     original_path = original.relative_to(staged).as_posix()
     has_temperature = ARTIFACTS[2] in artifacts
-    derived_path = f"maps/{PLANET}/elevation.png"
+    derived_path = f"maps/{PLANET}/terrain/exchange.png"
+    legacy_derived_path = f"maps/{PLANET}/elevation.png"
     try:
         manifest = json.loads(artifacts[ARTIFACTS[0]].read_text(encoding="utf-8"))
         sources = load_elevation_sources(staged / GEO_INPUT / "elevation_imports.yaml")
@@ -78,14 +79,20 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
         f"maps/{PLANET}/map.yaml",
         original_path,
     }
+    derived_file = derived_path if (staged / derived_path).is_file() else legacy_derived_path
     if threshold:
-        expected.add(derived_path)
+        expected.add(derived_file)
     if has_temperature:
         expected.update({f"{EXPERIMENT}/metadata.json", f"{EXPERIMENT}/temperature.json"})
     actual = {path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()}
     if actual != expected:
         raise ValueError("Unexpected content in new-world snapshot")
-    for path in expected - {f"{EXPERIMENT}/temperature.json", original_path, derived_path}:
+    for path in expected - {
+        f"{EXPERIMENT}/temperature.json",
+        original_path,
+        derived_path,
+        legacy_derived_path,
+    }:
         if (staged / path).stat().st_size > 8192:
             raise ValueError("World creation metadata is too large")
     if original.stat().st_size > 32 * 1024**2:
@@ -117,7 +124,7 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
                 raise ValueError("Expected a 2:1 8- or 16-bit grayscale PNG")
             image.verify()
         if threshold:
-            with Image.open(staged / derived_path, formats=["PNG"]) as raster:
+            with Image.open(staged / derived_file, formats=["PNG"]) as raster:
                 if (
                     raster.mode not in {"I;16", "I"}
                     or raster.info.get("interlace")

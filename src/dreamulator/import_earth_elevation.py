@@ -221,6 +221,8 @@ def save_elevation_png(
     output_dir: Path,
     min_m: float = _ELEV_MIN_M,
     max_m: float = _ELEV_MAX_M,
+    *,
+    radius_km: float = _EARTH_RADIUS_KM,
 ) -> None:
     """Save elevation as 16-bit PNG with encoding metadata.
 
@@ -242,9 +244,53 @@ def save_elevation_png(
     data_16 = (normalized * 65535).astype(np.uint16)
 
     img = Image.fromarray(data_16, mode="I;16")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    png_path = output_dir / "elevation.png"
+    from dreamulator.map.layout import PlanetLayout
+
+    layout = PlanetLayout.for_planet(output_dir, planet_id=output_dir.name)
+    png_path = layout.path("exchange_png", for_write=True)
     img.save(str(png_path))
+
+    # The imported grid is the authoritative elevation for this world; keep a
+    # truth raster beside the 4K exchange.  It stays at the import resolution,
+    # not a synthesized 16K surface.
+    import hashlib
+    import json
+
+    import tifffile
+
+    truth_path = layout.path("truth_tif", for_write=True)
+    tifffile.imwrite(
+        truth_path,
+        data_16,
+        bigtiff=True,
+        tile=(512, 512),
+        compression="deflate",
+        photometric="minisblack",
+    )
+    truth_meta = {
+        "version": 1,
+        "generator": "dreamulator.map.terrain_truth",
+        "planet_id": output_dir.name,
+        "projection": "equirectangular",
+        "width": int(data_16.shape[1]),
+        "height": int(data_16.shape[0]),
+        "encoding": {
+            "dtype": "uint16",
+            "offset_m": float(png_min),
+            "scale_m": float(png_max - png_min) / 65535.0,
+        },
+        "elevation_min_m": float(png_min),
+        "elevation_max_m": float(png_max),
+        "sea_level_m": 0.0,
+        "radius_km": float(radius_km),
+        "source": "imported",
+        "parent_hash": None,
+        "sha256": hashlib.sha256(data_16.astype("<u2", copy=False).tobytes()).hexdigest(),
+        "derived": {},
+    }
+    layout.path("truth_json", for_write=True).write_text(
+        json.dumps(truth_meta, indent=2), encoding="utf-8"
+    )
     print(f"  Saved elevation PNG: {png_path} ({img.size[0]}×{img.size[1]})")
 
 
@@ -278,6 +324,9 @@ def save_yaml_map(
     if provenance:
         map_data["source"] = provenance.get("source", "")
         map_data["source_resolution"] = provenance.get("source_resolution", "")
+    from dreamulator.map.layout import LAYOUT_VERSION
+
+    map_data["data_model"] = {"layout_version": LAYOUT_VERSION}
     yaml_path = output_dir / "map.yaml"
     with yaml_path.open("w", encoding="utf-8") as f:
         yaml.dump(map_data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
@@ -412,9 +461,12 @@ def main() -> None:
     if not args.skip_mesh:
         mesh = build_cvt_mesh_from_grid(elevation, args.mesh_nodes, args.seed)
 
-        from dreamulator.map.export import MESH_FILENAME, save_cvt_mesh
+        from dreamulator.map.export import save_cvt_mesh
+        from dreamulator.map.layout import PlanetLayout
 
-        mesh_path = output_dir / MESH_FILENAME
+        mesh_path = PlanetLayout.for_planet(output_dir, output_dir.name).path(
+            "mesh_combined", for_write=True
+        )
         save_cvt_mesh(mesh_path, mesh)
         print(f"  Saved CVT mesh: {mesh_path} ({mesh_path.stat().st_size / (1024 * 1024):.1f} MB)")
 

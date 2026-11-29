@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Union
 import numpy as np
 from PIL import Image
 
+from .layout import LAYOUT_VERSION, PlanetLayout
 from .palettes import ColorStop, hex_to_rgb, sequential_color
 from .pipeline_types import TerrainPipelineConfig, make_equirect_grid
 
@@ -964,26 +965,18 @@ def load_cvt_mesh_model(path: Path) -> CVTMesh:
 
 
 def find_mesh_file(directory: Path) -> Path | None:
-    """Mesh file inside a planet map dir — canonical name first, legacy fallback."""
-    canonical = directory / MESH_FILENAME
-    if canonical.exists():
-        return canonical
-    legacy = directory / LEGACY_MESH_FILENAME
-    return legacy if legacy.exists() else None
+    """Mesh file inside a planet map dir — canonical layout first, legacy next."""
+    layout = PlanetLayout.for_planet(directory)
+    return layout.read_path("mesh_combined")
 
 
 def iter_mesh_files(base: Path) -> list[Path]:
-    """All planet mesh files under ``base/<planet_id>/`` (both generations,
-    canonical preferred per planet), excluding ``_``-prefixed scratch dirs."""
-    by_planet: dict[str, Path] = {}
-    if not base.exists():
-        return []
-    for name in (MESH_FILENAME, LEGACY_MESH_FILENAME):
-        for p in sorted(base.glob(f"*/{name}")):
-            if p.parent.name.startswith("_"):
-                continue
-            by_planet.setdefault(p.parent.name, p)
-    return list(by_planet.values())
+    """All planet mesh files under a maps root, canonical preferred per planet."""
+    from .layout import iter_planet_dirs
+
+    return [
+        mesh for planet in iter_planet_dirs(base) if (mesh := find_mesh_file(planet)) is not None
+    ]
 
 
 def save_outputs(
@@ -992,6 +985,9 @@ def save_outputs(
     elevation_grid: np.ndarray,
     output_dir: Path,
     config: TerrainPipelineConfig,
+    *,
+    planet_id: str | None = None,
+    truth_meta: dict[str, Any] | None = None,
 ) -> None:
     """Save all pipeline outputs to the given directory.
 
@@ -1011,30 +1007,34 @@ def save_outputs(
     import json
 
     output_dir.mkdir(parents=True, exist_ok=True)
+    layout = PlanetLayout.for_planet(output_dir, planet_id)
 
-    # 1. Elevation PNG
+    # 1. Elevation PNG (the derived exchange raster)
     elev_min = float(np.min(elevation_grid))
     elev_max = float(np.max(elevation_grid))
     # Round to nice values for PNG encoding
     png_min = min(-11_000, elev_min)
     png_max = max(9_000, elev_max)
-    export_elevation_png(elevation_grid, output_dir / "elevation.png", png_min, png_max)
+    exchange_path = layout.path("exchange_png", for_write=True)
+    export_elevation_png(elevation_grid, exchange_path, png_min, png_max)
 
     # 2. CVT Mesh — gzip-framed MessagePack via the canonical serializer
     #    (float truncation + non-finite→null semantics preserved through the
     #    JSON intermediate inside save_cvt_mesh).  Terrain export runs once
     #    per generation/import (not per climate build), so the 1-generation
     #    backup is cheap insurance for real-data root re-imports.
-    save_cvt_mesh(output_dir / MESH_FILENAME, mesh, backup_existing=True)
-    logger.info("  Saved CVT mesh: %s", output_dir / MESH_FILENAME)
+    mesh_path = layout.path("mesh_combined", for_write=True)
+    save_cvt_mesh(mesh_path, mesh, backup_existing=True)
+    logger.info("  Saved CVT mesh: %s", mesh_path)
 
     # 3. Plates JSON
     from .models import sanitize_nonfinite
 
     plates_data = sanitize_nonfinite([p.model_dump() for p in plates])
-    with open(output_dir / "plates.json", "w", encoding="utf-8") as f:
+    plates_path = layout.path("plates_json", for_write=True)
+    with open(plates_path, "w", encoding="utf-8") as f:
         json.dump(plates_data, f, indent=2, default=str)
-    logger.info("  Saved plates: %s", output_dir / "plates.json")
+    logger.info("  Saved plates: %s", plates_path)
 
     # 4. Write map.yaml with full generation metadata (replaces metadata.json).
     #    All identity/provenance fields are (re)written on every export:
@@ -1050,8 +1050,9 @@ def save_outputs(
         with map_yaml_path.open("r", encoding="utf-8") as _f:
             map_data = _yaml.safe_load(_f) or {}
 
-    # Identity + generation provenance (output_dir is maps/<planet_id>/)
-    map_data["planet_id"] = output_dir.name
+    # Identity + generation provenance; planet_id is explicit because a
+    # caller may sit in a subdirectory of the planet map.
+    map_data["planet_id"] = layout.planet_id
     map_data["projection"] = "equirectangular"
     map_data["width"] = config.export_width
     map_data["height"] = config.export_height
@@ -1070,14 +1071,31 @@ def save_outputs(
     map_data["radius_km"] = config.radius_km
     map_data["elevation_range_m"] = [round(elev_min, 1), round(elev_max, 1)]
     map_data["pipeline_version"] = "2.0-cvt"
+    data_model = map_data.get("data_model")
+    if not isinstance(data_model, dict):
+        data_model = {}
+    data_model["layout_version"] = LAYOUT_VERSION
+    map_data["data_model"] = data_model
+    if truth_meta is not None:
+        map_data["truth"] = {
+            "source": truth_meta.get("source"),
+            "hash": truth_meta.get("sha256"),
+            "path": "terrain/truth.tif",
+            "width": truth_meta.get("width"),
+            "height": truth_meta.get("height"),
+            "encoding": truth_meta.get("encoding"),
+            "sea_level_m": truth_meta.get("sea_level_m"),
+        }
 
     with map_yaml_path.open("w", encoding="utf-8") as _f:
         _yaml.dump(map_data, _f, default_flow_style=False, allow_unicode=True, sort_keys=False)
     logger.info("  Updated map.yaml (elevation range + metadata)")
+    for key in ("exchange_png", "mesh_combined", "mesh_geometry", "mesh_fields", "plates_json"):
+        layout.remove_legacy(key)
 
     # 5. Climate layers (if available)
     if _climate_data_available(mesh):
-        export_climate_layers(mesh, output_dir, config)
+        export_climate_layers(mesh, layout.path("temperature_png").parent, config)
 
 
 # ---------------------------------------------------------------------------
@@ -1234,11 +1252,13 @@ def load_climate_monthly(map_dir: Path) -> tuple[np.ndarray, np.ndarray]:
 
     import msgpack
 
-    path = map_dir / "climate_monthly.msgpack"
-    if not path.exists():
-        raise FileNotFoundError(f"monthly climate series missing: {path}")
-    scientific = map_dir / "climate_monthly.npz"
-    if scientific.exists():
+    layout = PlanetLayout.for_planet(map_dir)
+    monthly_path = layout.read_path("climate_monthly_msgpack")
+    if monthly_path is None:
+        raise FileNotFoundError(f"monthly climate series missing under {map_dir}")
+    path = monthly_path
+    scientific = layout.read_path("climate_monthly_npz")
+    if scientific is not None:
         with np.load(scientific, allow_pickle=False) as arrays:
             if (
                 str(arrays["format"]) != "climate-monthly-f32-v1"
@@ -1351,9 +1371,31 @@ def export_climate_layers(
         "eccentricity": config.eccentricity,
         "perihelion_day": config.perihelion_day,
     }
+    truth_meta_path = output_dir.parent / "terrain" / "truth.json"
+    if truth_meta_path.is_file():
+        import contextlib
+
+        with contextlib.suppress(OSError, ValueError):
+            climate_meta["derived_from_truth"] = json.loads(
+                truth_meta_path.read_text(encoding="utf-8")
+            ).get("sha256")
     meta_path = output_dir / "climate_metadata.json"
     with meta_path.open("w", encoding="utf-8") as _f:
         json.dump(climate_meta, _f, indent=2)
+    from .layout import PlanetLayout
+
+    planet_layout = PlanetLayout.for_planet(output_dir.parent)
+    for _key in (
+        "temperature_png",
+        "precipitation_png",
+        "koppen_json",
+        "climate_metadata_json",
+        "climate_monthly_msgpack",
+        "climate_monthly_npz",
+        "climate_yearly_msgpack",
+        "koppen_observed_msgpack",
+    ):
+        planet_layout.remove_legacy(_key)
     logger.info("  Exported climate_metadata.json")
 
     # 5. Monthly climate (Phase 4 monthly display) — compact MessagePack of the

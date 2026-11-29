@@ -374,25 +374,33 @@ def save_trial_branch(
                     run.output / "climate_summary.yaml",
                     climate / "derived" / "climate_summary.yaml",
                 )
+                from dreamulator.map.layout import PlanetLayout, planet_root_for
+
                 maps = staged / "maps" / planet_id
                 maps.mkdir(parents=True)
+                layout = PlanetLayout.for_planet(maps, planet_id)
                 (maps / "map.yaml").write_text(
                     yaml.safe_dump(surface.model_dump(mode="json")), encoding="utf-8"
                 )
-                plates = source.mesh_path.with_name("plates.json")
-                if plates.is_file():
-                    shutil.copyfile(plates, maps / plates.name)
-                for filename in (
-                    MESH_FILENAME,
-                    "elevation.png",
-                    "temperature.png",
-                    "precipitation.png",
-                    "koppen.json",
-                    "climate_metadata.json",
-                    "climate_monthly.npz",
-                    *(filename for filename, _ in _assets.values()),
-                ):
-                    shutil.copyfile(run.output / filename, maps / filename)
+                source_layout = PlanetLayout.for_planet(planet_root_for(source.mesh_path))
+                plates = source_layout.read_path("plates_json")
+                if plates is not None:
+                    shutil.copyfile(plates, layout.path("plates_json", for_write=True))
+                artifacts = {
+                    MESH_FILENAME: "mesh_combined",
+                    "elevation.png": "exchange_png",
+                    "temperature.png": "temperature_png",
+                    "precipitation.png": "precipitation_png",
+                    "koppen.json": "koppen_json",
+                    "climate_metadata.json": "climate_metadata_json",
+                    "climate_monthly.npz": "climate_monthly_npz",
+                    _assets["geometry"][0]: "mesh_geometry",
+                    _assets["fields"][0]: "mesh_fields",
+                    _assets["monthly"][0]: "climate_monthly_msgpack",
+                    _assets["yearly"][0]: "climate_yearly_msgpack",
+                }
+                for filename, key in artifacts.items():
+                    shutil.copyfile(run.output / filename, layout.path(key, for_write=True))
                 staged.rename(target)
         return TrialBranch(name=branch.name)
     except (OSError, ValueError, yaml.YAMLError) as error:

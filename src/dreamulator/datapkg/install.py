@@ -182,34 +182,49 @@ def install_files(
     from the recipe.  Writes the manifest into the target as provenance.
     """
     target_maps_dir.mkdir(parents=True, exist_ok=True)
+    from dreamulator.map.layout import PlanetLayout
 
-    for name in MESH_FILE_NAMES:
-        mesh_target = target_maps_dir / name
-        if not mesh_target.exists():
-            continue
-        existing = _mesh_params(mesh_target)
-        if existing is None:
-            raise InstallError("existing mesh file could not be parsed; refusing to overwrite")
-        if existing != (recipe.seed, recipe.mesh_nodes):
-            raise InstallError(
-                f"existing base terrain has different parameters "
-                f"(seed={existing[0]}, nodes={existing[1]}) than the recipe "
-                f"(seed={recipe.seed}, nodes={recipe.mesh_nodes}); "
-                "refusing to overwrite — re-fetch with a matching recipe, or "
-                "remove the existing maps directory first"
-            )
+    layout = PlanetLayout.for_planet(target_maps_dir, manifest.planet_id)
+    artifact_keys = {
+        "elevation.png": "exchange_png",
+        MESH_FILE_NAMES[0]: "mesh_combined",
+        MESH_FILE_NAMES[1]: "mesh_combined",
+        "plates.json": "plates_json",
+        "map.yaml": "map_yaml",
+    }
+
+    existing_mesh = layout.read_path("mesh_combined")
+    if existing_mesh is not None:
+        mesh_target = existing_mesh
+        if mesh_target.exists():
+            existing = _mesh_params(mesh_target)
+            if existing is None:
+                raise InstallError("existing mesh file could not be parsed; refusing to overwrite")
+            if existing != (recipe.seed, recipe.mesh_nodes):
+                raise InstallError(
+                    f"existing base terrain has different parameters "
+                    f"(seed={existing[0]}, nodes={existing[1]}) than the recipe "
+                    f"(seed={recipe.seed}, nodes={recipe.mesh_nodes}); "
+                    "refusing to overwrite — re-fetch with a matching recipe, or "
+                    "remove the existing maps directory first"
+                )
 
     for f in manifest.files:
         src = extract_dir / f.path
         name = Path(f.path).name
-        dst = target_maps_dir / name
-        tmp_dst = target_maps_dir / (name + ".tmp")
+        key = artifact_keys.get(name)
+        if key is None:
+            raise InstallError(f"unexpected base-terrain file: {name}")
+        dst = layout.path(key, for_write=True)
+        tmp_dst = dst.with_name(dst.name + ".tmp")
         shutil.copy2(src, tmp_dst)
         os.replace(tmp_dst, dst)
+        layout.remove_legacy(key)
 
-    installed_names = {Path(f.path).name for f in manifest.files}
     for name in MESH_FILE_NAMES:
-        if name not in installed_names:
+        if (target_maps_dir / name).is_file() and name not in {
+            Path(f.path).name for f in manifest.files
+        }:
             (target_maps_dir / name).unlink(missing_ok=True)
 
     (target_maps_dir / _INSTALL_MANIFEST_NAME).write_text(

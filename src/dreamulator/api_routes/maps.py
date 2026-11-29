@@ -95,20 +95,24 @@ def _map_dirs_overlay_first(mgr: MapManager, planet_id: str) -> list[Path]:
     return dirs
 
 
-def _map_file_overlay_first(mgr: MapManager, planet_id: str, filename: str) -> Path | None:
-    """First existing *filename* across the overlay-first candidate dirs."""
+def _map_file_overlay_first(mgr: MapManager, planet_id: str, key: str) -> Path | None:
+    """First existing logical artifact across the overlay-first candidate dirs."""
+    from dreamulator.map.layout import PlanetLayout
+
     for d in _map_dirs_overlay_first(mgr, planet_id):
-        candidate = d / filename
-        if candidate.exists():
+        candidate = PlanetLayout.for_planet(d, planet_id).read_path(key)
+        if candidate is not None:
             return candidate
     return None
 
 
-def _mgr_reading(mgr: MapManager, planet_id: str, filename: str) -> MapManager:
-    """The manager (branch overlay or root) whose map dir provides *filename*."""
+def _mgr_reading(mgr: MapManager, planet_id: str, key: str) -> MapManager:
+    """The manager (branch overlay or root) whose map dir provides *key*."""
+    from dreamulator.map.layout import PlanetLayout
+
     if mgr.branch is not None:
-        overlay = mgr.world_dir / "branches" / mgr.branch / "maps" / planet_id / filename
-        if not overlay.exists():
+        overlay = mgr.world_dir / "branches" / mgr.branch / "maps" / planet_id
+        if PlanetLayout.for_planet(overlay, planet_id).read_path(key) is None:
             return MapManager(mgr.world_dir, None)
     return mgr
 
@@ -168,7 +172,7 @@ def get_map_meta(
 ) -> dict[str, Any]:
     """Get map metadata for a planet."""
     mgr = _get_map_manager(world_name, branch)
-    meta = _mgr_reading(mgr, planet_id, "map.yaml").get_map_metadata_result(planet_id)
+    meta = _mgr_reading(mgr, planet_id, "map_yaml").get_map_metadata_result(planet_id)
     if meta is None:
         raise HTTPException(status_code=404, detail=f"No map metadata for '{planet_id}'")
     meta["koppen"], _ = resolve_koppen_product(_map_dirs_overlay_first(mgr, planet_id))
@@ -198,7 +202,7 @@ def get_elevation(
 ) -> Response:
     """Get elevation heightmap as 16-bit PNG."""
     mgr = _get_map_manager(world_name, branch)
-    png_path = _map_file_overlay_first(mgr, planet_id, "elevation.png")
+    png_path = _map_file_overlay_first(mgr, planet_id, "exchange_png")
     if png_path is None:
         raise HTTPException(status_code=404, detail=f"No elevation data for '{planet_id}'")
     return _file_response(request, png_path, "image/png")
@@ -213,7 +217,7 @@ def get_display_colour(
 ) -> Response:
     """Get the L1 display colour raster (viewing product, not the 4K exchange data)."""
     mgr = _get_map_manager(world_name, branch)
-    colour = _map_file_overlay_first(mgr, planet_id, "display/colour.jpg")
+    colour = _map_file_overlay_first(mgr, planet_id, "display_colour")
     if colour is None:
         raise HTTPException(
             status_code=404,
@@ -246,7 +250,7 @@ def get_plates(
     branch: str | None = None,
 ) -> list[dict[str, Any]]:
     """Get tectonic plate definitions for a planet."""
-    mgr = _mgr_reading(_get_map_manager(world_name, branch), planet_id, "plates.json")
+    mgr = _mgr_reading(_get_map_manager(world_name, branch), planet_id, "plates_json")
     plates = mgr.get_plates(planet_id)
     return [p.model_dump(mode="json") for p in plates]
 
@@ -267,10 +271,8 @@ def get_cvt_mesh_geometry(
     cache reuse — same convention as the combined mesh).  404 when the world
     predates the split; the client falls back to the combined mesh.
     """
-    from dreamulator.map.export import GEOMETRY_FILENAME
-
     mgr = _get_map_manager(world_name, branch)
-    geo_file = _map_file_overlay_first(mgr, planet_id, GEOMETRY_FILENAME)
+    geo_file = _map_file_overlay_first(mgr, planet_id, "mesh_geometry")
     if geo_file is None:
         raise HTTPException(
             status_code=404,
@@ -292,10 +294,8 @@ def get_cvt_mesh_fields(
     graph to decode or clone; the worker hands the column buffers to the main
     thread as transferables.  Same ETag/304 + application/gzip conventions.
     """
-    from dreamulator.map.export import FIELDS_FILENAME
-
     mgr = _get_map_manager(world_name, branch)
-    fields_file = _map_file_overlay_first(mgr, planet_id, FIELDS_FILENAME)
+    fields_file = _map_file_overlay_first(mgr, planet_id, "mesh_fields")
     if fields_file is None:
         raise HTTPException(
             status_code=404,
@@ -396,7 +396,7 @@ def get_climate_monthly(
     this endpoint streams the raw bytes.
     """
     mgr = _get_map_manager(world_name, branch)
-    monthly_file = _map_file_overlay_first(mgr, planet_id, "climate_monthly.msgpack")
+    monthly_file = _map_file_overlay_first(mgr, planet_id, "climate_monthly_msgpack")
     if monthly_file is None:
         raise HTTPException(
             status_code=404,
@@ -454,7 +454,7 @@ def get_climate_yearly(
     this endpoint streams the raw bytes.
     """
     mgr = _get_map_manager(world_name, branch)
-    yearly_file = _map_file_overlay_first(mgr, planet_id, "climate_yearly.msgpack")
+    yearly_file = _map_file_overlay_first(mgr, planet_id, "climate_yearly_msgpack")
     if yearly_file is None:
         raise HTTPException(
             status_code=404,

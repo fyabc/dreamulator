@@ -21,7 +21,7 @@ from dreamulator.engine.climate import ClimateEngine
 from dreamulator.engine.geological import GeologicalEngine
 from dreamulator.engine.pipeline import run_pipeline
 from dreamulator.map.elevation_input import SOURCE_MANIFEST, load_elevation_sources
-from dreamulator.map.export import MESH_FILENAME, load_cvt_mesh
+from dreamulator.map.export import find_mesh_file, load_cvt_mesh
 from dreamulator.map.manager import MapManager
 from dreamulator.world_manager import WorldManager
 from tests.test_map.test_import_elevation import _png8, _tiff_float
@@ -87,7 +87,8 @@ def test_import_build_and_deleted_products_reconstruct_from_input(imported_world
     result = _geo_build(world)
     assert result.metadata["elevation_source"] == "imported"
     assert result.metadata["radius_km"] == pytest.approx(6371 * 0.5)
-    mesh_path = world / "maps" / "planet_gaia" / MESH_FILENAME
+    mesh_path = find_mesh_file(world / "maps" / "planet_gaia")
+    assert mesh_path is not None
     mesh = load_cvt_mesh(mesh_path)
     assert mesh["num_cells"] == 256
     for cell in mesh["cells"]:
@@ -194,7 +195,9 @@ def test_full_climate_build_reads_imported_water_mask_and_sea_datum(imported_wor
     ]
     assert months[0].completed == 0 and months[0].pass_number == 1
     assert months[-1].completed == months[-1].total
-    mesh = load_cvt_mesh(world / "maps" / "planet_gaia" / MESH_FILENAME)
+    mesh_path = find_mesh_file(world / "maps" / "planet_gaia")
+    assert mesh_path is not None
+    mesh = load_cvt_mesh(mesh_path)
     for cell in mesh["cells"]:
         assert cell["water_class"] == ("land" if cell["lon"] < 0 else "ocean")
         assert cell["elevation"] == (5000 if cell["lon"] < 0 else 1000)
@@ -219,7 +222,9 @@ def test_geological_branch_import_and_inheritance_leave_parent_unchanged(importe
     _upload(client, branch="reversed", reverse=True)
     _geo_build(world, "reversed")
     for name, reversed_ in [("inherited", False), ("reversed", True)]:
-        mesh = load_cvt_mesh(world / "branches" / name / "maps" / "planet_gaia" / MESH_FILENAME)
+        branch_mesh = find_mesh_file(world / "branches" / name / "maps" / "planet_gaia")
+        assert branch_mesh is not None
+        mesh = load_cvt_mesh(branch_mesh)
         for cell in mesh["cells"]:
             land = (cell["lon"] >= 0) if reversed_ else (cell["lon"] < 0)
             assert cell["water_class"] == ("land" if land else "ocean")
@@ -232,7 +237,8 @@ def test_bad_retained_source_fails_even_with_existing_mesh(imported_world, damag
     world, client = imported_world
     _upload(client)
     _geo_build(world)
-    mesh_path = world / "maps" / "planet_gaia" / MESH_FILENAME
+    mesh_path = find_mesh_file(world / "maps" / "planet_gaia")
+    assert mesh_path is not None
     original = mesh_path.read_bytes()
     geo = world / "layers" / "geological" / "input"
     manifest = geo / SOURCE_MANIFEST
@@ -294,7 +300,7 @@ def test_import_samples_at_the_coordinates_written_to_the_mesh(tmp_path: Path) -
     )
     mesh = CVTMesh(seed=42, num_cells=1, cells=[VoronoiCell(id=0, lon=longitude, lat=0)])
     sample_elevation_import(mesh, imported)
-    path = tmp_path / MESH_FILENAME
+    path = tmp_path / "cvt_mesh.msgpack.gz"
     save_cvt_mesh(path, mesh)
     saved = load_cvt_mesh(path)["cells"][0]
     assert saved["lon"] == -53.8769

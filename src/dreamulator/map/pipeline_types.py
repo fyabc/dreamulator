@@ -815,6 +815,15 @@ class TerrainPipelineConfig:
     export_width: int = 4096
     export_height: int = 2048
 
+    # High-resolution elevation truth (map/terrain_truth.py).  Production
+    # worlds (>= 100k cells) materialize it at the end of the geological
+    # build; small development/test meshes skip it.
+    truth_enabled: bool = True
+    truth_width: int = 16_384
+    truth_height: int = 8_192
+    truth_block_px: int = 2_048
+    truth_min_nodes: int = 100_000
+
     # Isostasy — physical elevation limits (see isostasy_elevation_limits.md)
     isostasy_enabled: bool = False  # clip elevations beyond continental / oceanic limits
     isostasy_max_continental_elevation_m: float = 9000.0  # Earth ~8848; lower for higher-g planets

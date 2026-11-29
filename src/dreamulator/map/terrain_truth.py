@@ -1,0 +1,244 @@
+"""Authoritative high-resolution elevation raster ("terrain truth").
+
+The truth is a single-band, 2:1 equirectangular elevation raster at the
+highest resolution the world declares (16384x8192 for generated worlds).  It
+is materialized from the finished geological mesh: the same C1 channels, strike
+frame and deterministic detail as the viewing raster, but elevation only.  The
+4K exchange raster, the CVT mesh cell means and the display colour all derive
+from it; the engine never writes it back except through an explicit rebuild.
+
+Encoding is uint16 with a linear scale/offset recorded in ``truth.json``.  The
+content hash is over the raw little-endian uint16 pixels, so recompressing the
+TIFF does not change the truth identity.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
+
+import numpy as np
+
+from .display_raster import (
+    COARSE_HEIGHT,
+    COARSE_WIDTH,
+    DEFAULT_HEIGHT,
+    DEFAULT_WIDTH,
+    DisplayConfig,
+    DisplayFields,
+    _init_worker,
+    _plan_pool,
+    _write_worker_inputs,
+    build_display_fields,
+    collect_channels,
+    elevation_block,
+)
+from .layout import PlanetLayout
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from .models import CVTMesh
+
+TRUTH_VERSION = 1
+GENERATOR = "dreamulator.map.terrain_truth"
+
+
+@dataclass(frozen=True)
+class TruthRaster:
+    """Read-only view of a truth raster and its manifest."""
+
+    values: np.ndarray
+    meta: dict[str, Any]
+
+    @property
+    def width(self) -> int:
+        return int(self.meta["width"])
+
+    @property
+    def height(self) -> int:
+        return int(self.meta["height"])
+
+    @property
+    def encoding(self) -> dict[str, float]:
+        return cast("dict[str, float]", self.meta["encoding"])
+
+    def metres(self, values: np.ndarray | None = None) -> np.ndarray:
+        encoding = self.encoding
+        source = self.values if values is None else values
+        return encoding["offset_m"] + source.astype(np.float64) * encoding["scale_m"]
+
+    def sample(self, lon_deg: np.ndarray, lat_deg: np.ndarray) -> np.ndarray:
+        """Bilinear sample in metres at pixel centres of the raster grid."""
+        width, height = self.width, self.height
+        gx = (np.asarray(lon_deg) + 180.0) / 360.0 * width - 0.5
+        gy = (90.0 - np.asarray(lat_deg)) / 180.0 * height - 0.5
+        x0 = np.floor(gx).astype(np.int64)
+        y0 = np.floor(gy).astype(np.int64)
+        fx = gx - x0
+        fy = gy - y0
+        xa, xb = x0 % width, (x0 + 1) % width
+        ya = np.clip(y0, 0, height - 1)
+        yb = np.clip(y0 + 1, 0, height - 1)
+        values = (
+            self.values[ya, xa] * (1 - fx) * (1 - fy)
+            + self.values[ya, xb] * fx * (1 - fy)
+            + self.values[yb, xa] * (1 - fx) * fy
+            + self.values[yb, xb] * fx * fy
+        )
+        return np.asarray(self.metres(values))
+
+
+def truth_pixel_sha256(values: np.ndarray) -> str:
+    return hashlib.sha256(np.ascontiguousarray(values, dtype="<u2").tobytes()).hexdigest()
+
+
+def read_truth(planet_dir: Path) -> TruthRaster | None:
+    """Load a truth raster when one exists; legacy worlds return None."""
+    layout = PlanetLayout.for_planet(planet_dir)
+    tiff = layout.read_path("truth_tif")
+    meta_path = layout.read_path("truth_json")
+    if tiff is None or meta_path is None:
+        return None
+    import tifffile
+
+    meta: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
+    return TruthRaster(values=tifffile.imread(tiff), meta=meta)
+
+
+def _truth_worker(task: tuple[int, int, int]) -> tuple[int, int, np.ndarray]:
+    import dreamulator.map.display_raster as display_raster
+
+    row, col, block_px = task
+    fields: DisplayFields | None = display_raster._WORKER_FIELDS
+    if fields is None:  # pragma: no cover - initializer always runs
+        raise RuntimeError("truth worker was not initialised")
+    return row, col, elevation_block(fields, row, col, block_px)
+
+
+def materialize_truth(
+    mesh: CVTMesh,
+    out_dir: Path,
+    *,
+    planet_id: str,
+    sea_level_m: float,
+    radius_km: float,
+    seed: int,
+    width: int = DEFAULT_WIDTH,
+    height: int = DEFAULT_HEIGHT,
+    block_px: int = 2048,
+    workers: int | None = None,
+) -> dict[str, Any]:
+    """Materialize a generated world's elevation truth and its manifest."""
+    config = DisplayConfig(
+        width=width,
+        height=height,
+        block_px=block_px,
+        coarse_width=COARSE_WIDTH,
+        coarse_height=COARSE_HEIGHT,
+        seed=seed,
+    )
+    config.validate()
+    from .coast_distance import coast_distance_km
+
+    coast = coast_distance_km(mesh, sea_level_m)
+    channels = collect_channels(mesh, coast_km=coast)
+    fields = build_display_fields(
+        mesh,
+        sea_level_m=sea_level_m,
+        radius_km=radius_km,
+        config=config,
+        seed=seed,
+        channels=channels,
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cols = width // block_px
+    rows = height // block_px
+    tasks = [(row, col, block_px) for row in range(rows) for col in range(cols)]
+    pool_size = _plan_pool(len(tasks), workers, config)
+
+    full = np.empty((height, width), dtype=np.uint16)
+    arrays_path, meta_path = _write_worker_inputs(fields, out_dir)
+    attempt = pool_size
+    try:
+        while True:
+            try:
+                with ProcessPoolExecutor(
+                    max_workers=attempt,
+                    initializer=_init_worker,
+                    initargs=(str(arrays_path), str(meta_path)),
+                ) as pool:
+                    futures = [pool.submit(_truth_worker, task) for task in tasks]
+                    for future in as_completed(futures):
+                        row, col, block = future.result()
+                        full[
+                            row * block_px : (row + 1) * block_px,
+                            col * block_px : (col + 1) * block_px,
+                        ] = block
+                break
+            except (MemoryError, BrokenProcessPool):
+                if attempt <= 1:
+                    raise
+                attempt = max(1, attempt // 2)
+    finally:
+        arrays_path.unlink(missing_ok=True)
+        meta_path.unlink(missing_ok=True)
+
+    truth_path = out_dir / "truth.tif"
+    import tifffile
+
+    tifffile.imwrite(
+        truth_path,
+        full,
+        bigtiff=True,
+        tile=(512, 512),
+        compression="deflate",
+        photometric="minisblack",
+    )
+    meta: dict[str, Any] = {
+        "version": TRUTH_VERSION,
+        "generator": GENERATOR,
+        "planet_id": planet_id,
+        "projection": "equirectangular",
+        "width": width,
+        "height": height,
+        "encoding": {
+            "dtype": "uint16",
+            "offset_m": float(fields.elevation_min_m),
+            "scale_m": float(fields.elevation_max_m - fields.elevation_min_m) / 65535.0,
+        },
+        "elevation_min_m": float(fields.elevation_min_m),
+        "elevation_max_m": float(fields.elevation_max_m),
+        "sea_level_m": float(sea_level_m),
+        "radius_km": float(radius_km),
+        "source": "generated",
+        "parent_hash": None,
+        "sha256": truth_pixel_sha256(full),
+        "provisional": {
+            "mesh_fingerprint": fields.mesh_fingerprint,
+            "seed": int(seed),
+            "detail_wavelength_km": list(config.detail_wavelength_km),
+        },
+        "derived": {},
+    }
+    (out_dir / "truth.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return meta
+
+
+def exchange_metres(truth: TruthRaster, width: int, height: int) -> np.ndarray:
+    """4K exchange raster in metres, area-averaged from the truth."""
+    return truth.metres(downsample_area_mean(truth.values, width, height))
+
+
+def downsample_area_mean(values: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Area-mean downsample of a 2:1 raster to exactly (height, width)."""
+    source_h, source_w = values.shape
+    if source_h % height or source_w % width:
+        raise ValueError("truth dimensions must be integer multiples of the target")
+    fy, fx = source_h // height, source_w // width
+    reshaped = values.reshape(height, fy, width, fx).astype(np.float64)
+    return np.asarray(reshaped.mean(axis=(1, 3)))

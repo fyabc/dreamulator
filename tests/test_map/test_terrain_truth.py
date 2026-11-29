@@ -1,0 +1,187 @@
+"""High-resolution terrain truth: encoding, downsampling and mesh resampling."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+import pytest
+import tifffile
+import yaml
+
+from dreamulator.map.cvt_mesh import generate_cvt_mesh
+from dreamulator.map.display_raster import DisplayConfig, generate_display_raster
+from dreamulator.map.layout import PlanetLayout
+from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from dreamulator.map.terrain_pipeline import run_terrain_pipeline
+from dreamulator.map.terrain_truth import (
+    TruthRaster,
+    downsample_area_mean,
+    exchange_metres,
+    materialize_truth,
+    read_truth,
+)
+from dreamulator.map.truth_sampling import apply_truth_stats, sample_truth_to_mesh
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@pytest.fixture(scope="module")
+def mesh():
+    cfg = TerrainPipelineConfig(num_nodes=400, seed=7)
+    generated = generate_cvt_mesh(cfg)
+    for cell in generated.cells:
+        land = cell.z >= 0.0
+        cell.elevation = 800.0 if land else -1200.0
+        cell.water_class = "land" if land else "ocean"
+        if land:
+            cell.relief_std_m = 200.0
+            cell.crust_type = "continental"
+    return generated
+
+
+def _config() -> TerrainPipelineConfig:
+    cfg = TerrainPipelineConfig(
+        num_nodes=400,
+        num_plates=6,
+        lloyd_iterations=1,
+        tectonic_duration_my=10,
+        seed=7,
+        export_width=64,
+        export_height=32,
+    )
+    cfg.truth_min_nodes = 0
+    cfg.truth_width = 128
+    cfg.truth_height = 64
+    cfg.truth_block_px = 32
+    return cfg
+
+
+def test_materialize_is_deterministic_and_single_band(tmp_path: Path, mesh) -> None:
+    first = materialize_truth(
+        mesh,
+        tmp_path / "terrain",
+        planet_id="p",
+        sea_level_m=0.0,
+        radius_km=6371.0,
+        seed=7,
+        width=128,
+        height=64,
+        block_px=32,
+        workers=1,
+    )
+    second = materialize_truth(
+        mesh,
+        tmp_path / "terrain2",
+        planet_id="p",
+        sea_level_m=0.0,
+        radius_km=6371.0,
+        seed=7,
+        width=128,
+        height=64,
+        block_px=32,
+        workers=1,
+    )
+    assert first["sha256"] == second["sha256"]
+    assert first["encoding"]["dtype"] == "uint16"
+    with tifffile.TiffFile(tmp_path / "terrain" / "truth.tif") as tif:
+        assert len(tif.pages) == 1
+        assert tif.pages[0].shape == (64, 128)
+        assert tif.pages[0].dtype == np.uint16
+    truth = read_truth(tmp_path)
+    assert truth is not None and truth.width == 128 and truth.height == 64
+    assert np.isfinite(truth.metres()).all()
+
+
+def test_area_mean_downsample_preserves_a_constant_field() -> None:
+    values = np.full((64, 128), 1234, dtype=np.uint16)
+    assert np.allclose(downsample_area_mean(values, 32, 16), 1234.0)
+    with pytest.raises(ValueError, match="integer multiples"):
+        downsample_area_mean(values, 30, 15)
+
+
+def test_mesh_stats_follow_a_constant_truth(mesh) -> None:
+    values = np.full((32, 64), 100, dtype=np.uint16)
+    truth = TruthRaster(
+        values=values,
+        meta={
+            "width": 64,
+            "height": 32,
+            "encoding": {"offset_m": 0.0, "scale_m": 1.0},
+        },
+    )
+    stats = sample_truth_to_mesh(mesh, truth, sea_level_m=0.0, chunk_rows=8)
+    assert np.allclose(stats.elevation, 100.0)
+    assert np.allclose(stats.relief_std, 0.0, atol=1e-4)
+    assert np.allclose(stats.peak, 100.0)
+    assert np.allclose(stats.water_fraction, 0.0)
+
+
+def test_pipeline_writes_truth_and_resamples_the_mesh(tmp_path: Path) -> None:
+    cfg = _config()
+    stages = ["mesh", "plates", "boundaries", "terrain", "ice", "export"]
+    result = run_terrain_pipeline(cfg, tmp_path / "maps" / "p", stages=stages)
+    layout = PlanetLayout.for_planet(tmp_path / "maps" / "p")
+    assert layout.path("truth_tif").is_file()
+    assert layout.path("truth_json").is_file()
+    assert "truth" in result.stages_completed
+    meta = yaml.safe_load((tmp_path / "maps" / "p" / "map.yaml").read_text(encoding="utf-8"))
+    assert meta["truth"]["path"] == "terrain/truth.tif"
+    assert meta["truth"]["hash"]
+    truth = read_truth(tmp_path / "maps" / "p")
+    assert truth is not None
+    assert exchange_metres(truth, 64, 32).shape == (32, 64)
+    # The exported mesh elevation now comes from the truth's cell means.
+    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+
+    mesh_file = find_mesh_file(tmp_path / "maps" / "p")
+    assert mesh_file is not None
+    saved = load_cvt_mesh_model(mesh_file)
+    assert max(cell.elevation for cell in saved.cells) <= truth.metres().max() + 1.0
+    apply_truth_stats(
+        saved,
+        sample_truth_to_mesh(saved, truth, sea_level_m=0.0),
+    )
+
+
+def test_display_uses_truth_and_does_not_resynthesize_detail(tmp_path: Path, mesh) -> None:
+    terrain = tmp_path / "terrain"
+    terrain.mkdir()
+    materialize_truth(
+        mesh,
+        terrain,
+        planet_id="p",
+        sea_level_m=0.0,
+        radius_km=6371.0,
+        seed=7,
+        width=128,
+        height=64,
+        block_px=32,
+        workers=1,
+    )
+    truth = read_truth(tmp_path)
+    assert truth is not None
+    display = DisplayConfig(
+        width=128,
+        height=64,
+        block_px=32,
+        coarse_width=32,
+        coarse_height=16,
+        seed=7,
+        jpeg_quality=85,
+    )
+    meta = generate_display_raster(
+        mesh,
+        display,
+        tmp_path / "display",
+        levels=(0,),
+        workers=1,
+        truth=truth,
+    )
+    assert meta["terrain_source"] == "truth"
+    assert meta["truth_hash"] == truth.meta["sha256"]
+    assert np.array_equal(
+        tifffile.imread(tmp_path / "display" / "dem16.tif"),
+        truth.values,
+    )

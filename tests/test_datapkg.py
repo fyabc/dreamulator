@@ -297,8 +297,11 @@ def test_install_writes_files_and_provenance(tmp_path):
     verify_package(tar, extract, fingerprint=recipe_fingerprint(recipe))
     target = tmp_path / "target"
     install_files(extract, manifest, target, recipe)
-    for name in _BASE:
-        assert (target / name).exists()
+    from dreamulator.map.layout import PlanetLayout
+
+    layout = PlanetLayout.for_planet(target, "planet_earth")
+    for key in ("exchange_png", "mesh_combined", "plates_json", "map_yaml"):
+        assert layout.path(key).exists(), key
     assert (target / "dev-data-manifest.json").exists()
 
 
@@ -322,7 +325,9 @@ def test_install_idempotent_on_matching_mesh(tmp_path):
     (target / "cvt_mesh.json").write_bytes(_gzip_mesh(seed=42, num_cells=200_000))
     # matching params → proceeds (refreshes) rather than raising
     install_files(extract, manifest, target, recipe)
-    assert (target / "elevation.png").exists()
+    from dreamulator.map.layout import PlanetLayout
+
+    assert PlanetLayout.for_planet(target, "planet_earth").path("exchange_png").exists()
 
 
 def test_install_preserves_existing_observation_mesh_and_source_config(tmp_path):
@@ -359,7 +364,9 @@ def test_install_legacy_package_removes_stale_modern_base_mesh(tmp_path):
     save_cvt_mesh(target / MESH_FILENAME, {"seed": 42, "num_cells": 200_000, "cells": []})
     install_files(extract, manifest, target, recipe)
     assert not (target / MESH_FILENAME).exists()
-    assert find_mesh_file(target).name == "cvt_mesh.json"
+    mesh = find_mesh_file(target)
+    assert mesh is not None and mesh.name == "cvt_mesh.msgpack.gz"
+    assert mesh.parent.name == "mesh"
 
 
 def _fetch_fixture(tmp_path, monkeypatch):
@@ -404,7 +411,7 @@ def test_fetch_local_package_points_earth_to_branch(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "build earth --branch climate-dev" in result.output
     assert "--data-dir" in result.output
-    assert (tmp_path / "worlds/earth/maps/planet_earth/elevation.png").exists()
+    assert (tmp_path / "worlds/earth/maps/planet_earth/terrain/exchange.png").exists()
 
 
 def test_fetch_missing_gh_offers_local_install(tmp_path, monkeypatch):

@@ -738,8 +738,11 @@ def _write_monthly_msgpack(mesh: CVTMesh, output_dir: Path) -> None:
         monthly["slp_scale"] = _slp_s
         monthly["slp_offset"] = _slp_o
         monthly["slp_range_hpa"] = [float(np.min(slp_monthly)), float(np.max(slp_monthly))]
-    (output_dir / "climate_monthly.msgpack").write_bytes(msgpack.packb(monthly))
-    print(f"  Wrote climate_monthly.msgpack: {output_dir / 'climate_monthly.msgpack'}")
+    from dreamulator.map.layout import PlanetLayout
+
+    layout = PlanetLayout.for_planet(output_dir, output_dir.name)
+    layout.path("climate_monthly_msgpack", for_write=True).write_bytes(msgpack.packb(monthly))
+    print(f"  Wrote climate_monthly.msgpack: {layout.path('climate_monthly_msgpack')}")
 
 
 def _write_secondary_exports(
@@ -748,7 +751,9 @@ def _write_secondary_exports(
     from collections import Counter
 
     from dreamulator.map.export import export_equirectangular, export_layer_png
+    from dreamulator.map.layout import PlanetLayout
 
+    layout = PlanetLayout.for_planet(output_dir, output_dir.name)
     width, height = 4096, 2048
 
     # koppen.json — {cells, summary, num_cells} (simulated-export schema).
@@ -759,17 +764,20 @@ def _write_secondary_exports(
         "summary": dict(koppen_counter),
         "num_cells": mesh.num_cells,
     }
-    (output_dir / "koppen.json").write_text(json.dumps(koppen_data), encoding="utf-8")
+    layout.path("koppen_json", for_write=True).write_text(json.dumps(koppen_data), encoding="utf-8")
 
     # temperature.png / precipitation.png rasters (annual fields).
     temp_grid = export_equirectangular(mesh, width, height, field="temperature_C")
     precip_grid = export_equirectangular(mesh, width, height, field="precipitation_mm")
     export_layer_png(
-        temp_grid, output_dir / "temperature.png", float(temp_grid.min()), float(temp_grid.max())
+        temp_grid,
+        layout.path("temperature_png", for_write=True),
+        float(temp_grid.min()),
+        float(temp_grid.max()),
     )
     export_layer_png(
         precip_grid,
-        output_dir / "precipitation.png",
+        layout.path("precipitation_png", for_write=True),
         float(precip_grid.min()),
         float(precip_grid.max()),
     )
@@ -784,7 +792,9 @@ def _write_secondary_exports(
         "koppen_classes": sorted(koppen_counter.keys()),
         "export_resolution": [width, height],
     }
-    (output_dir / "climate_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    layout.path("climate_metadata_json", for_write=True).write_text(
+        json.dumps(meta, indent=2), encoding="utf-8"
+    )
     print("  Wrote koppen.json / temperature.png / precipitation.png / climate_metadata.json")
 
 
