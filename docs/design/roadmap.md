@@ -110,11 +110,13 @@
 
 | 优先级 | 模块 | 预计工作量 | 关键性 |
 |--------|------|-----------|--------|
-| **P0** | **全球展示栅格 L1**：从网格一键生成 16384×8192 全球栅格（C1 插值、按物理场调制的细节、山体阴影、像素级生物群系着色），地图页、球面与导出共用；分辨率阶梯与后续瓦片见[竞争定位与展示渲染](proposals/competitive-strategy.md) | 1–2 周 | ★★★★★ |
+| **P0** | **全球展示栅格 L1**：从网格一键生成 16384×8192 全球栅格（C1 插值、按物理场调制的细节、山体阴影、像素级生物群系着色），地图页、球面与导出共用；同批完成查看器接入（纹理预算、逐像素分类、增量加载、大气合成、图例适配），4K 路径保留回退；分辨率阶梯与后续瓦片见[竞争定位与展示渲染](proposals/competitive-strategy.md) | 1–2 周 | ★★★★★ |
 | **P0** | **演示世界地形修复批次与重新生成**：✅ 修复与重新生成已完成并入 main（2026-10-23，见 CHANGELOG）；剩余为冻结板块与构造实现（技术债 49）与经 release 分发新数据 | 剩余 1 周 | ★★★★★ |
 | **P1** | **草稿档与一键生成**：5 万网格的快速构建档，首页一键「生成世界」，去掉面向开发者的工程词汇；目标 1–2 分钟得到一个可看的世界，见[竞争定位与展示渲染](proposals/competitive-strategy.md) | 1 周 | ★★★★★ |
-| **P1** | **瓦片金字塔与无缝放大**：四叉树瓦片与流式加载，从太空滚轮无级放大到区域级不跳变，接入约 90 米画布与 30 米区域细化 | 2–4 周 | ★★★★★ |
-| **P1** | **对外演示与反馈入口**：用演示世界制作 60–90 秒展示片（生成、探索、修改三件事），静态站挂反馈入口；等 L1 展示栅格落地后启动 | 1 周（含渲染） | ★★★★ |
+| **P2** | **瓦片金字塔与无缝放大**：四叉树瓦片与流式加载，从太空滚轮无级放大到区域级不跳变，接入约 90 米画布与 30 米区域细化；并入「连续空间浏览」调研 | 2–4 周 | ★★★★★ |
+| **P1** | **参数实验台改版（演示级）**：按归属组编辑参数、显示影响层、保存后衔接构建；统一浏览器世界气候的呈现，收尾旧试算入口；完整级与按层开发台排在其后。见[参数归属提案](proposals/parameter-ownership.md)、[开发工作台](proposals/development-workbench.md) | 1–2 周 | ★★★★ |
+| **P1** | **对外演示与反馈入口**：用演示世界制作 60–90 秒展示片（生成、探索、修改三件事），静态站挂反馈入口；等 L1 展示栅格与草稿档、参数实验台就绪后启动 | 1 周（含渲染） | ★★★★ |
+| **P2** | **区域细化进度与安装引导**：区域任务记录阶段起止与子步骤（条件导出、推理、水文、发布），支持取消与断线重连并复用阶段时间线；补充本机安装引导与 doctor 预检，ModelScope 增加区域细化的 Python 权重族（区别于浏览器的 ONNX 模型）。见[地形细化知识](../knowledge/cartography/terrain_diffusion.md) | 1–2 周 | ★★★ |
 | **P2** | **发布清单与外部数据集固定**：发布与静态导出共用一份文件清单；ETOPO1、Beck、GSHHG、PB2002、NCEP/GPCP 与太阳系四天体改为带校验和的固定包，`dreamulator data fetch` 一条命令拉取与校验 | 1–2 周 | ★★★★ |
 | **P1** | **局部地形精细化管线**（全球输出 → 专业工具局部高清：export/import-region CLI + 16-bit GeoTIFF + Gaea 模板 + QGIS 矢量化；export 侧首片已落地 = `dreamulator region pack`，见 [blender-render-pipeline.md](proposals/blender-render-pipeline.md)；调研见 [gaea-refinement.md](proposals/gaea-refinement.md) §6） | 设计 0.5 周 + 实现 1–2 周 | ★★★★ |
 | **P1** | **全球画布链 S2–S5**（每块大陆整块生成，23 km 粗格、90 m 像素；S2 外存填平·汇流·湖级联与 S3 区域裁窗已并入 main，S4 校验器已实现并完成首个接缝样本，S5 全局概览待做（计划见 [canvas-chain.md](pipelines/canvas-chain.md) §6.1）；S1 画布已生成，可用于接入验收；降尺度基准冻结后集中更新终版数据）→ [canvas-chain.md](pipelines/canvas-chain.md) | S4/S5 各 1–2 周 | ★★★★ |
@@ -143,7 +145,7 @@
 | P3 | **nullschool 式粒子流可视化** ✅ 2026-10-23：风/洋流粒子平流拖尾并入 2D/3D 查看器；技术参考见 `pipelines/map-system.md` | — | ★★ |
 | P1 | **前端入口与用户旅程**：世界创建使用[统一入口](proposals/frontend-entry.md#统一创建入口)，平面和球面地图均可往返[气候实验台](pipelines/browser-playground.md)。 | 后续阶段见前端入口提案。 | ★★★★ |
 | P1 | **正式世界参数编辑**：在首次构建前及查看结果后使用同一个[世界参数入口](proposals/frontend-entry.md#正式世界参数编辑)，保存输入与重新构建分开。 | 在创作旅程打通后安排。 | ★★★★ |
-| P1 | **开发工作台：正式/开发结果与地图内构建**：第一、二阶段已实现（2026-11-24）——气候模式开关迁到世界栏并写入 URL，构建计划与地图内 `start_layer` 构建上线；参数实验台首批已实现（四个行星参数）；后续为网格/水覆盖登记、按层开发台与浏览器全层构建。见[参数归属提案](proposals/parameter-ownership.md)。见[开发工作台提案](proposals/development-workbench.md)。 | 四步，见提案。 | ★★★★ |
+| P1 | **开发工作台：正式/开发结果与地图内构建**：第一、二阶段已实现（2026-11-24）——气候模式开关迁到世界栏并写入 URL，构建计划与地图内 `start_layer` 构建上线；参数实验台首批已实现（四个行星参数）；后续为参数实验台演示级改版（P1）、网格/水覆盖登记、按层开发台（P2）与浏览器全层构建。见[参数归属提案](proposals/parameter-ownership.md)与[开发工作台提案](proposals/development-workbench.md)。 | 四步，见提案。 | ★★★★ |
 | P1 | **试算接入完整 EBM**：先复用本机正式气候管线并显示阶段进度。见[气候接入顺序](proposals/browser-playground.md#完整气候接入与验证顺序)。 | 先验收本机版本，再验证静态站的同核运行。 | ★★★★ |
 | P2 | **EPS 与 EPS++**：先验证 WebGPU 对原版 ExoPlaSim 的复现，再单独加入耦合扩展。见[时间模式设计](proposals/frontend-entry.md#气候求解器与时间模式)。 | 在试算结果与查看器契约稳定后推进。 | ★★★ |
 | P2 | **快速气候的云量与辐射**：评估逐月云量能否独立验证，并检查辐射反馈。见[柱辐射场提案](proposals/column-radiation-field.md)。 | 单独开展，不阻塞 EBM 试算。 | ★★★ |
@@ -161,7 +163,7 @@
 | P2 | 世界线 Diff 可视化（3D） | 2 周 | ★★★ |
 | P2 | Entity ID 系统（UUIDv7 + slug 双主键，为 DAG 精确寻址铺路） | 1 周 | ★★★ |
 | P2 | `ai` CLI 命令组 → [ai-cli-commands.md](proposals/ai-cli-commands.md)；critique/trace/reconcile 归 [harness.md](proposals/harness.md) | 2–3 周 | ★★★ |
-| P1 | **前端加载后续**（profile 优化轮 ①–④ 已收口：globe 17.1→14.4 s；剩余 = 字段级增量更新 + bake/WebGL init 懒化 + spatialReference 资产化（§七工程 6）） | 1–2 周 | ★★★★ |
+| P1 | **前端加载后续**（profile 优化轮 ①–④ 已收口：globe 17.1→14.4 s；剩余 = 字段级增量更新 + bake/WebGL init 懒化 + spatialReference 资产化（§七工程 6）；并入 L1 查看器接入同批完成） | 随 L1 | ★★★★ |
 | P2 | **geography.yaml 编辑原语补全**（overlays 段已承载局部刻海/补陆（09-30）；剩余原语 = `elevation_bias` 区域乘数、`lock_region`、`lake`/`inland_sea`） | 1–2 周 | ★★★ |
 | P2 | **edits.json 逐 cell 编辑系统**（管线后处理叠加层，seed 绑定；点击编辑 → 画笔 → 地形笔刷三期；设计见 [layer-control-model.md](proposals/layer-control-model.md)） | 1–2 周 | ★★★ |
 | P2 | **分辨率独立性验证**（geography.yaml 锚定特征在 100k/200k/500k 一致性；sub-cell 特征如北方陆间海连通性对分辨率敏感，需文档化边界） | 0.5 周 | ★★★ |
