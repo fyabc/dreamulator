@@ -23,11 +23,16 @@ Philosophy notes:
   formatting edits do not count.
 - Without a record (older builds) the mtime comparison below is the fallback,
   so a layer becomes projection-aware after its next successful build.
+  ``freshness_basis`` reports which of the two produced the verdict
+  (``projection`` / ``mtime``; None when the layer has no derived data), so
+  the interface can say when "inputs changed" is only a timestamp judgement.
 - Narrative ``.md`` edits never participate: only the engine's declared input
   files do.
 - The derived side for the geological layer includes ``maps/<planet>/``
   because the terrain pipeline's products (cvt mesh, elevation, plates)
-  live there, not in ``layers/geological/derived/``.
+  live there, not in ``layers/geological/derived/``.  Only directories that
+  are map products count (``map.yaml`` or a mesh), not sibling directories
+  such as ``maps/ecology/``.
 - This is a display heuristic; the pipeline's own dirty check and the guard
   fingerprints remain authoritative for rebuild and audit decisions.
 """
@@ -36,7 +41,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
@@ -48,6 +53,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+FreshnessBasis = Literal["projection", "mtime"]
+
 
 class LayerBuildState(BaseModel):
     """One engine layer's freshness for the build plan."""
@@ -56,6 +63,20 @@ class LayerBuildState(BaseModel):
     derived_fresh: str
     input_source: str | None = None
     last_build_time: str | None = None
+    freshness_basis: FreshnessBasis | None = None
+
+
+def _is_map_product(directory: Path) -> bool:
+    """Whether ``maps/<child>`` is a planet's map directory.
+
+    Mirrors the manager's planet discovery: hidden or temporary directories
+    (``_baseline`` and the like) and siblings without map metadata or a mesh
+    (``maps/ecology/``, reference boundaries) are not terrain products.
+    """
+    name = directory.name
+    if name.startswith(("_", ".")):
+        return False
+    return (directory / "map.yaml").is_file() or any(directory.glob("cvt_mesh.*"))
 
 
 class BuildPlan(BaseModel):
@@ -99,8 +120,9 @@ def compute_layer_status(
             exists, freshness compares projections instead of mtimes.
 
     Returns:
-        Dict with ``input_source``, ``input_doc_count``, ``derived_fresh``
-        and ``last_build_time`` — the LayerSummary extension fields.
+        Dict with ``input_source``, ``input_doc_count``, ``derived_fresh``,
+        ``last_build_time`` and ``freshness_basis`` — the LayerSummary
+        extension fields.
     """
     resolver = LayerResolver(world_dir, branch)
     source = resolver.resolve_layer(layer)
@@ -132,7 +154,7 @@ def compute_layer_status(
             planet_dirs = [
                 child
                 for child in sorted(maps_dir.iterdir())
-                if child.is_dir() and any(child.iterdir())
+                if child.is_dir() and _is_map_product(child)
             ]
             if planet_dirs:
                 derived_roots.extend(planet_dirs)
@@ -145,6 +167,7 @@ def compute_layer_status(
     derived_mtime = newest
 
     derived_fresh: str
+    basis: FreshnessBasis | None = None
     if derived_mtime is None:
         derived_fresh = "absent"
     else:
@@ -166,10 +189,12 @@ def compute_layer_status(
                     current = None
                 if current is not None:
                     projected = "fresh" if current == record else "stale"
+                    basis = "projection"
         if projected is None:
             projected = (
                 "stale" if input_mtime is not None and input_mtime > derived_mtime else "fresh"
             )
+            basis = "mtime"
         derived_fresh = projected
 
     return {
@@ -181,6 +206,7 @@ def compute_layer_status(
             if derived_mtime is not None
             else None
         ),
+        "freshness_basis": basis,
     }
 
 
@@ -219,9 +245,10 @@ def compute_build_plan(world_dir: Path, branch: str | None = None) -> BuildPlan:
     Freshness compares each layer's recorded input projection when available
     (registered shared parameters are attributed to their consumers; other
     fields are conservative). Older builds without a record fall back to the
-    mtime heuristic of ``compute_layer_status``. The plan starts from the
-    earliest layer that is not fresh and lists that layer plus everything
-    downstream; a reference root is marked read-only and never starts a build.
+    mtime heuristic of ``compute_layer_status``; each layer reports which
+    basis produced its verdict. The plan starts from the earliest layer that
+    is not fresh and lists that layer plus everything downstream; a reference
+    root is marked read-only and never starts a build.
 
     Shared by the build-plan API route and the static exporter so both
     surfaces describe freshness with the same logic.
@@ -253,6 +280,7 @@ def compute_build_plan(world_dir: Path, branch: str | None = None) -> BuildPlan:
                 derived_fresh=str(status.get("derived_fresh") or "absent"),
                 input_source=status.get("input_source"),
                 last_build_time=status.get("last_build_time"),
+                freshness_basis=status.get("freshness_basis"),
             )
         )
     start_layer = (

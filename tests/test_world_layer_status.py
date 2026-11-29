@@ -34,6 +34,7 @@ def test_status_fresh_when_derived_newer_than_input(tmp_path: Path) -> None:
     # Input older, derived newer → fresh.
     status = compute_layer_status(world, "astronomy")
     assert status["derived_fresh"] == "fresh"
+    assert status["freshness_basis"] == "mtime"  # no projection record exists
     assert status["input_source"] == "root"
     assert status["input_doc_count"] == 1
     assert isinstance(status["last_build_time"], str)
@@ -48,6 +49,7 @@ def test_status_stale_when_input_yaml_newer(tmp_path: Path) -> None:
     )
     status = compute_layer_status(world, "astronomy")
     assert status["derived_fresh"] == "stale"
+    assert status["freshness_basis"] == "mtime"
 
 
 def test_status_md_edit_does_not_mark_stale(tmp_path: Path) -> None:
@@ -67,6 +69,7 @@ def test_status_absent_without_derived(tmp_path: Path) -> None:
     world = _mini_world(tmp_path)
     status = compute_layer_status(world, "climate")  # no input anywhere
     assert status["derived_fresh"] == "absent"
+    assert status["freshness_basis"] is None
     assert status["input_source"] is None
     assert status["input_doc_count"] == 0
     assert status["last_build_time"] is None
@@ -110,6 +113,7 @@ def test_geological_uses_maps_products(tmp_path: Path) -> None:
     _write(world / "maps" / "sat_p" / "cvt_mesh.msgpack.gz")
     status = compute_layer_status(world, "geological")
     assert status["derived_fresh"] == "fresh"
+    assert status["freshness_basis"] == "mtime"
     # And stale when the input yaml is newer than the mesh.
     _write(
         world / "layers" / "geological" / "input" / "planets.yaml",
@@ -117,6 +121,28 @@ def test_geological_uses_maps_products(tmp_path: Path) -> None:
     )
     status = compute_layer_status(world, "geological")
     assert status["derived_fresh"] == "stale"
+
+
+def test_geological_ignores_non_product_map_dirs(tmp_path: Path) -> None:
+    # Siblings under maps/ that are not a planet's map directory (layer
+    # summaries, reference boundaries, hidden experiment dirs) are not
+    # terrain products and must not make the geological layer look built or
+    # freshly rebuilt.
+    world = tmp_path / "w"
+    _write(world / "layers" / "geological" / "input" / "planets.yaml")
+    _write(world / "maps" / "ecology" / "ecology_summary.yaml")
+    _write(world / "maps" / "earth_reference" / "adm0.geojson")
+    _write(world / "maps" / "_baseline" / "map.yaml")
+    _write(world / "maps" / "_baseline" / "cvt_mesh.msgpack.gz")
+    status = compute_layer_status(world, "geological")
+    assert status["derived_fresh"] == "absent"
+    assert status["last_build_time"] is None
+
+    _write(world / "maps" / "sat_p" / "map.yaml")
+    _write(world / "maps" / "sat_p" / "elevation.png")
+    status = compute_layer_status(world, "geological")
+    assert status["derived_fresh"] == "fresh"
+    assert status["freshness_basis"] == "mtime"
 
 
 def test_enrich_layer_summaries_attaches_fields(tmp_path: Path) -> None:

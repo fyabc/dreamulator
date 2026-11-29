@@ -910,9 +910,10 @@ def get_build_plan(world_name: str, branch: str | None = None) -> BuildPlan:
     (registered shared parameters are attributed to their consumers; other
     fields are conservative). Older builds without a record fall back to the
     mtime heuristic (input YAML newer than derived products; geological
-    products include ``maps/<planet>/``). The plan starts from the earliest
-    layer that is not fresh and lists that layer plus everything downstream; a
-    reference root is marked read-only.
+    products include ``maps/<planet>/``); each layer's ``freshness_basis``
+    says which of the two produced its verdict. The plan starts from the
+    earliest layer that is not fresh and lists that layer plus everything
+    downstream; a reference root is marked read-only.
     """
     _, resolver, _ = _resolve_build_target(world_name, branch)
     return compute_build_plan(resolver.world_dir, branch)
