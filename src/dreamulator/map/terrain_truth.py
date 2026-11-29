@@ -26,8 +26,6 @@ import numpy as np
 from .display_raster import (
     COARSE_HEIGHT,
     COARSE_WIDTH,
-    DEFAULT_HEIGHT,
-    DEFAULT_WIDTH,
     DisplayConfig,
     DisplayFields,
     _init_worker,
@@ -46,6 +44,8 @@ if TYPE_CHECKING:
 
 TRUTH_VERSION = 1
 GENERATOR = "dreamulator.map.terrain_truth"
+DEFAULT_TRUTH_WIDTH = 8_192
+DEFAULT_TRUTH_HEIGHT = 4_096
 
 
 @dataclass(frozen=True)
@@ -128,10 +128,11 @@ def materialize_truth(
     sea_level_m: float,
     radius_km: float,
     seed: int,
-    width: int = DEFAULT_WIDTH,
-    height: int = DEFAULT_HEIGHT,
+    width: int = DEFAULT_TRUTH_WIDTH,
+    height: int = DEFAULT_TRUTH_HEIGHT,
     block_px: int = 2048,
     workers: int | None = None,
+    on_progress: Any | None = None,
 ) -> dict[str, Any]:
     """Materialize a generated world's elevation truth and its manifest."""
     config = DisplayConfig(
@@ -173,8 +174,10 @@ def materialize_truth(
                     initargs=(str(arrays_path), str(meta_path)),
                 ) as pool:
                     futures = [pool.submit(_truth_worker, task) for task in tasks]
-                    for future in as_completed(futures):
+                    for completed, future in enumerate(as_completed(futures), start=1):
                         row, col, block = future.result()
+                        if on_progress is not None:
+                            on_progress(completed, len(tasks))
                         full[
                             row * block_px : (row + 1) * block_px,
                             col * block_px : (col + 1) * block_px,

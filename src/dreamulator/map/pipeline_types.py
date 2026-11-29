@@ -819,8 +819,8 @@ class TerrainPipelineConfig:
     # worlds (>= 100k cells) materialize it at the end of the geological
     # build; small development/test meshes skip it.
     truth_enabled: bool = True
-    truth_width: int = 16_384
-    truth_height: int = 8_192
+    truth_width: int = 8_192
+    truth_height: int = 4_096
     truth_block_px: int = 2_048
     truth_min_nodes: int = 100_000
 

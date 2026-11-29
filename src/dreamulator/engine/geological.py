@@ -239,6 +239,11 @@ class GeologicalEngine(BaseEngine):
                 geography_hash=geography_hash,
                 on_progress=self.report_step if self.on_step else None,
                 on_tectonic_step=report_tectonics if self.on_step else None,
+                on_truth_block=(
+                    (lambda completed, total: self.report_step("truth", completed, total))
+                    if self.on_step
+                    else None
+                ),
             )
         except RuntimeError as e:
             return EngineResult(

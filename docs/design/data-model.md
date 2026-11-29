@@ -43,7 +43,7 @@ civilization`。每一层声明自己的输入与输出，构建系统按拓扑�
 `planet_ids` 是行星清单的缓存，真正的行星定义在
 `layers/geological/input/planets.yaml`；两者不一致时以 `planets.yaml` 为准，清单用于
 快速列出构建目标。`world.yaml` 可以记录一个全局默认策略（例如生成世界默认使用
-16384×8192 的 truth），但实际分辨率、来源与哈希必须写在
+8192×4096 的 truth），但实际分辨率、来源与哈希必须写在
 `maps/<planet>/terrain/truth.json`，不能出现两个权威。
 
 `layers/` 的 `input/` 与 `derived/` 是 DAG 和分支系统的稳定接口：分支在某一层分叉，
@@ -60,7 +60,7 @@ civilization`。每一层声明自己的输入与输出，构建系统按拓扑�
 maps/<planet>/
 ├── map.yaml
 ├── terrain/
-│   ├── truth.tif                # 有权高程（生成世界 16384×8192）
+│   ├── truth.tif                # 有权高程（默认生成世界 8192×4096）
 │   ├── truth.json               # 来源、编码、哈希与派生清单
 │   └── exchange.png             # 4K 交换高程（原 elevation.png）
 ├── mesh/                        # 仿真网格

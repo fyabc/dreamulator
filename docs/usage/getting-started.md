@@ -148,8 +148,8 @@ seed:
 [CLI 参考](cli.md) 的「配置」一节。）
 
 构建地质层（地形管线：球面网格 → 板块 → 构造演化 → 地形合成 → 湖泊标记 → 冰盖 →
-16K 高程 truth 物化与网格重采样 → 导出；地形本身约 3–4 分钟，truth 物化在当前机器上
-另加约 5–10 分钟）：
+8K 高程 truth 物化与网格重采样 → 导出；地形本身约 3–4 分钟，truth 物化在当前机器上
+另加约 2–4 分钟）：
 
 ```bash
 uv run dreamulator build myworld --only geological
