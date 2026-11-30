@@ -1,32 +1,51 @@
 # Terrain pipeline configuration for the earthlike template.
 #
 # Copied into the world at `init`; editing it afterwards only affects that
-# world.  The values below are the quality-tuned set used by the bundled demo
-# world; the full knob set and the engine defaults are documented in
-# docs/usage/cli.md (Configuration).
+# world.  Terrain and noise values follow the bundled demo world's tuning;
+# world-specific physical values stay at Earth reference, and interior
+# lowlands are disabled after the 2026-12-01 ablation.  The full knob set and
+# engine defaults are documented in docs/usage/cli.md (Configuration).
 
 terrain:
   num_nodes: 200000        # CVT mesh resolution (engine default: 100k, visibly coarse)
+  jitter_sigma: 0.3        # CVT seed jitter before Lloyd relaxation
   lloyd_iterations: 8      # Lloyd relaxation iterations
   continental_elevation_m: 650.0   # eroded craton base (Earth land mode ~200–500 m)
   oceanic_elevation_m: -3800.0     # abyssal base
   boundary_influence_km: 250.0     # orogen shoulder half-width
   divergent_width_km: 100.0        # rift valley width
   transform_width_km: 60.0         # transform fault width
+  boundary_ridge_sigma_km: 80.0    # narrow mountain-crest half-width (km)
+  boundary_shoulder_strength: 0.3  # shoulder amplitude relative to the crest
+  boundary_noise: 0.10             # along-strike boundary roughness
   convergent_uplift_m: 5000.0      # peak uplift at continent–continent collision
-  divergent_depth_m: 1500.0        # rift floor depth / ridge crest scale
+  divergent_depth_m: 2000.0        # rift floor depth / ridge crest scale
                                # (weaker crests keep mid-ocean ridges submerged)
-  plate_elevation_spread_m: 500.0  # per-plate base elevation spread (oceanic
+  plate_elevation_spread_m: 800.0  # per-plate base elevation spread (oceanic
                                # plates take it undamped; too high lifts
                                # mid-ocean ridges above sea level)
   continental_undulation_m: 300.0  # intra-plate dynamic relief (cratons stay flat)
   mountain_asymmetry: 0.4  # mountain-range asymmetry (0 = symmetric)
   shelf_width_km: 150.0    # continental shelf on (>0) / off; width = coast to continent-ocean boundary
   terrain_algorithm: cortial2019_asymmetric  # terrain synthesis strategy
-  # Interior lowlands: lower deep continental interiors toward cratonic plains,
-  # so continents read as "low plains + orogenic belts" instead of high plateau.
-  interior_lowland_depth_m: 500.0          # max lowering of the deep interior
+  # Interior lowlands: lower deep continental interiors toward cratonic plains.
+  # The 2026-12-01 ablation found that at depth 500 m it removes most of the
+  # high terrain (4.1% of land above 1 km with it, 14.8% without) without
+  # changing continent fragmentation.  The mechanism is disabled for the
+  # earthlike template; the demo world keeps its own tuned value.
+  interior_lowland_enabled: false
+  interior_lowland_depth_m: 500.0          # max lowering when enabled
   interior_lowland_distance_scale_km: 600.0  # ramp distance from orogenic margins
+  interior_lowland_floor_m: 0.0            # soft clamp at sea level
+  interior_lowland_origin: boundary
+  # Orogen mesoscale relief is an optional 100–400 km texture; the demo tuning
+  # disables it until the mountain-belt area is fixed.
+  orogen_mesoscale_relief_m_per_km: 0.0
+  # Deposition fill leaves a fraction of closed basins as lakes instead of
+  # filling them to the spill point.
+  deposition_enabled: true
+  lake_fraction: 0.2
+  lake_depth_m: 50.0
 
 plates:
   num_plates: 20           # plate count (requested; rifting may increase it)
@@ -34,14 +53,14 @@ plates:
   tectonic_algorithm: cortial2019   # time evolution; "" = static plates
   tectonic_duration_my: 76.0  # evolution duration (My); δt from the fastest plate, steps = duration / δt
   tectonic_dt_my: 0.0      # step size in Myr (0 = auto-scale)
-  rift_rate_per_my: 0.0033  # plate rifting rate per My (lower = large plates survive)
+  rift_rate_per_my: 0.0031  # plate rifting rate per My (lower = large plates survive)
   boundary_warp: 0.6       # low-frequency warp of plate boundaries (0 = straight
                            # geodesics; 0.5–0.8 gives arc-shaped, segmented margins)
   boundary_uplift_noise: 0.8  # low-frequency uplift modulation along margins
-  continental_fraction_min: 0.38   # continental crust must comfortably exceed the
-  continental_fraction_max: 0.48   # emergent-land target (Earth: ~41% crust vs 29%
-                               # land); otherwise sea level drops below the craton
-                               # base and mid-ocean ridges emerge as land strips
+  continental_fraction_min: 0.28   # tuned together with the sea-level target
+  continental_fraction_max: 0.36   # (Earth: ~41% crust vs 29% land); higher
+                               # fractions push sea level into the continental
+                               # elevation tail and flatten the emergent land
   lat_bias: 0.33           # latitude weight in crust assignment (engine default
                            # 0.7 produces latitude-striped continents per plate;
                            # lower values let the fBm field shape organic continents)
@@ -49,6 +68,9 @@ plates:
                            # per-plate base frequency is near-linear within a
                            # plate, so coastlines come out as long straight
                            # segments; 4× adds Earth-like coastal wiggle
+  sea_level_auto: true     # solve sea level from the target land fraction
+  target_land_fraction: 0.292  # 1 − planets.yaml water_coverage (0.708)
+  shelf_break_depth_m: 130.0   # Earth shelf break; not the demo's low-sea-level 60 m
 
 noise:
   noise_scale: 2.0         # detail noise frequency; wavelength ≈ radius/scale
@@ -58,10 +80,8 @@ noise:
   noise_amplitude_land_m: 600.0
   noise_amplitude_ocean_m: 300.0
   regional_noise_scale: 3.0       # plate-scale swells (wavelength ≈ radius/3)
-  regional_noise_amplitude_land_m: 500.0   # at scale 3.0 this is near-constant
-                               # within a plate — high values park whole
-                               # continents at 2000+ m
-  regional_noise_amplitude_ocean_m: 500.0
+  regional_noise_amplitude_land_m: 1200.0  # plate-scale continental relief
+  regional_noise_amplitude_ocean_m: 800.0  # plate-scale seafloor relief
 
 # Ocean-floor age–depth subsidence: depth grows with distance from mid-ocean
 # ridges (plate cooling model), so shallow shelf area and mean abyssal depth
@@ -78,3 +98,13 @@ isostasy:
   enabled: true
   max_continental_elevation_m: 8848.0   # Earth: Everest
   max_ocean_depth_m: 11034.0            # Earth: Challenger Deep
+
+export:
+  export_width: 4096
+  export_height: 2048
+
+# Values kept at Earth reference rather than copied from the demo world:
+# plate speed (5 cm/yr), heat-flow budget (unset), tectonic duration (76 My)
+# and the gravity-scaled isostasy limits.  The demo's 12.5 cm/yr speed, 0.19
+# W/m² budget, 81 My duration and 60 m shelf break belong to its 1.07 R⊕,
+# 1.05 g tidally locked satellite and would not be the same physical world.
