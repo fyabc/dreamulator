@@ -311,6 +311,11 @@ A = Σᵢ αᵢ - (n - 2)π
 
 > `d_mean ≈ radius × √(4π/N)`，对于 `R = 6371 km`。
 
+所有「宽度、距离、带宽」参数与物理计算都以真实长度（km，球面测地距离）为单位，
+不用格数或 hop 次数；切换 `num_nodes` 只改变采样分辨率，不改变地形形态的尺度。
+参考实现是 `distance.geodesic_bfs`（逐边 `arccos(x·y)·R` 累加）；构造演化中间步骤
+为性能保留平均间距的 hop 步长。
+
 ### 参数表
 
 | 参数 | 默认值 | 范围 | 物理含义 |
@@ -418,6 +423,11 @@ fBm 具有 1/f 功率谱（Mandelbrot 1967），因此 noise 等值面——即�
 >   Self-Similarity and Fractional Dimension." *Science*, 156(3775), 636–638.
 > * Musgrave, F.K. et al. (1989). "The synthesis and rendering of eroded
 >   fractal terrains." *SIGGRAPH '89*.
+
+程序化管线里 `crust_type` 只保留 continental/oceanic 二分，不产生 `transitional`：
+地质上的过渡地壳由厚度与成分定义，不能用近海平面的高程代替。海陆与浅深由
+`water_class` 与 `elevation` 表达，`transitional` 仅作为真实地球 CRUST1.0 导入的
+合法取值保留。这样「land 但 oceanic」只剩火山岛与岛弧，本就应是洋壳。
 
 ### 4.4 地理锚定（geography.yaml）
 
@@ -657,6 +667,26 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
   随机分布。这是分支系统的预期语义（见
   [audit/wave3-architecture.md](../../audit/wave3-architecture.md) §4）。
 
+#### 板块边界对齐大陆边缘
+
+地球上的大陆—海洋边界就是（或曾是）板块边界，而随机 Voronoi 板块会把边界落在任意
+位置，使造山带与裂谷出现在锚定地貌之外。现行做法是保留 Voronoi 板块，只给分区加
+海岸代价，把边界吸到海岸附近（`geography.build_geography_coast_cost`）：
+
+```
+coast_cost = 1 + w · max(0, 1 − d / band)
+```
+
+其中 `d` 是到最近海岸格的测地距离，`band` 约为两倍平均格距，
+`w = geography_boundary_weight`（默认 4.0）。代价对 Dijkstra 分区的格进入成本加权，
+使大陆板块与海洋板块的生长前沿在海岸附近相遇。板块种子也按锚定连通域选择
+（`select_geography_seeds`：每个面积占比不低于 0.5% 的连通陆块放一个种子），其余
+种子按最远点采样铺开。同一固定海岸代价贯穿初始剖分、重采样和最终边界 warping，因此
+演化过程中边界不会漂离海岸。纯程序化世界没有锚定场，代价为空，行为不变。
+
+目标是把边界吸到海岸**附近**，不是精确重合：Voronoi 凸胞无法贴合非凸海岸线，精确
+重合需要让板块直接由 geography 派生（§13 未实现设计余量）。
+
 ### 4.5 板块数据模型
 
 板块模型为 `TectonicPlate`（`src/dreamulator/map/models.py`，§11）：`id`、`name`、
@@ -694,6 +724,18 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
   旋转轴；关闭时用随机单位旋转轴。潮汐锁定的天体（`tidally_locked`，由
   `physical_inputs.py::resolve_tidal_lock` 按自转周期与绕母体的开普勒周期相差不超过
   5% 推出）把速度场锚定在向星点与背星点的轴上。
+- **相干速度场**（`plate_generator.py::_coherent_velocity_field` 与
+  `_convection_harmonics`）：极向分量是 degree-2 场
+  `v(P) = A·c·(c·P − â)`（`c = P·â`，`â` 为潮汐轴）。同步自转卫星的潮汐耗散在向星点
+  与背星点最高、90° 环带最低，因此主模态是 degree-2 order-0 格局（Beuthe 2013）。
+  纯极向场是梯度场（无旋），刚体拟合出的欧拉极会被强制垂直潮汐轴，板块相对运动以
+  剪切为主、转换边界占比过高，所以叠加 `convection_harmonics` 个 degree-2 环向
+  对流胞 `c·(â_k×P)`：随机轴向、幅度为潮汐场的 `convection_harmonic_amp` 倍，
+  代表内部加热驱动的多胞对流涡量（差速旋转）。地球板块运动的 toroidal/poloidal
+  比值约为 0.2–0.6（Lithgow-Bertelloni & Richards 1993），环向胞是对这一比值的
+  机制化近似。每个板块的欧拉极由最小二乘
+  `min ‖ω_k×P_i − v(P_i)‖²` 得到；全局刚体旋转被板块吸收，净旋转不影响相对速度，
+  因此未单独实现。
 - **大陆减速与速度归一**：每个板块的转速乘以大陆减速系数
   `1 − (1 − continental_plate_speed_factor) × 大陆格子占比`
   （`plate_generator.py::continental_slowdown`），然后全部转速按同一比例缩放，使面积
@@ -715,6 +757,9 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
 
 | 参数 | 默认值 | 范围 | 物理含义 |
 |------|--------|------|----------|
+| `coherent_motion` | true | — | 用相干速度场拟合欧拉极；关闭时用随机单位轴 |
+| `convection_harmonics` | 3 | 0–8 | 叠加的 degree-2 环向对流胞数量 |
+| `convection_harmonic_amp` | 0.3 | 0–1 | 每个环向胞相对潮汐极向场的幅度 |
 | `plate_speed_mean_cm_yr` | 5.0 | 1–25 | 面积加权平均地表速度（世界输入） |
 | `plate_heat_flow_budget_w_m2` | 无 | 0.05–2 | 板块所排热流的上限（当代地表热流）；不设则不检查 |
 | `continental_plate_speed_factor` | 0.3 | 0.2–0.5 | 纯大陆板块相对纯大洋板块的速度比（地球非洲约 2 cm/yr、太平洋约 10 cm/yr） |
@@ -897,6 +942,38 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 
 ---
 
+### 6.2 边界几何整形
+
+边界在演化结束后统一整形（`_shape_boundary_segments` 与 `warp_boundaries`），让三类边界
+呈现各自的真实形态：
+
+- **汇聚边界**：海沟与岛弧按小圆弧弯曲（`trench_arc` 默认 1.0，弧矢高为弦长的
+  0.10–0.30，向洋凸；Frank 1968 的岛弧曲率）。
+- **离散边界**：分段洋脊加转换断层错列，而不是一条直线。`ridge_segment_length_km`
+  默认 150 km，`ridge_en_echelon_offset_km` 默认 100 km；错列按随机游走累加并重新
+  居中到运动学轴，形成 coherent 的阶梯而非逐段抖动。
+- **转换边界**：沿绕欧拉极的小圆拉直。
+- **带宽按类型分开**：`divergent_width_km` 默认 80 km，`transform_width_km` 默认
+  51 km（受 200k 网格约 51 km 的格距下限约束）。汇聚带宽度不是常数，由累积缩短量
+  推出：`orogen_width = min(orogen_width_max_km, orogen_width_base_km + k·S)`，
+  碰撞 `k = orogen_width_collision_rate`（0.35），俯冲 `k = 0.15`，上限 1200 km
+  （Davis, Suppe & Dahlen 1983 的临界楔；青藏约 0.4、安第斯约 0.1–0.2）。
+- **渗漏转换**：转换断层斜交时，切向速度占比 `v_t/v_total` 低于
+  `transform_leaky_threshold`（0.9）且存在伸展分量，就叠加拉分盆地沉降，深度随斜向度
+  线性增加，最大 `transform_leaky_basin_depth_m`（400 m）。
+- **海岸过渡**：排除海岸格后对陆地高程做图拉普拉斯平滑，海岸格目标取
+  `mountain_coast_ratio`（0.15）倍内侧高程；钉扎只放大下压方向，保证海沟仍是海底。
+- **分类判据**：基本类型由法向分量 `v_n` 的符号决定（远离为离散、相向为汇聚，
+  Stein & Wysession），切向分量 `tangential_fraction` 是独立量，只用于渗漏转换，
+  不覆盖基本类型；沿走向还按局部 `v_n` 子分段，避免段质心分类把弯曲边界整段归为一类。
+
+### 6.3 板块形状与裂解
+
+板块边界吸到海岸后，仍需避免出现带「洞」或过度细长的板块。分区采用递归小圆切割
+（`voronoi_partition_warped`），保证每个碎片是凸的；`_merge_enclosed_plates` 把单邻居
+包裹超过 240° 且面积小于 2% 的碎片并入邻居。构造演化中的裂解按 Poisson 过程处理，
+大板块更易开裂（`rift_base_rate`，默认 0.01/步），见 §5.3 与 §13。
+
 ## 7. 地形合成
 
 节点高程 = 双峰基准 + 边界构造效应 + 热点隆起 + 区域 fBm + 细节 fBm × 内部调制
@@ -1031,6 +1108,30 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 > （4 轮）+ 飞地合并 `_merge_plate_enclaves`，消除锯齿边界。per-plate 地壳下限
 > `crust_plate_floor`（默认 0.10）避免整板近零陆壳；泄漏陆壳 `_relabel_leaked_crust`
 > 在 base 前重标为洋壳（洒点岛屿只由岛弧/热点/钉扎涌现）。
+
+#### 大陆裂谷的半地堑形态
+
+真实大陆裂谷（东非、贝加尔、盆岭）的主体是半地堑，不是对称地堑：盆地由单一陡倾
+边界断层界定，一侧抬升成裂谷肩（footwall），另一侧下沉成盆地（hanging wall）；裂谷
+沿走向分段成约 70×130 km 的倾角域，相邻段极性交替（Scholz et al. 1998）。地形合成在地形
+阶段的离散边界分支实现四件事：
+
+- **加深裂谷海与速率门控**：大陆裂谷海深度取 0.8 倍，肩部抬升不作用于谷底。扩张速率
+  达到 `continental_rift_sea_rate_cm_yr`（默认 6 cm/yr，红海型）时裂谷降到海面以下；
+  慢速裂谷（东非型）保持为高出海面的浅地堑。
+- **半地堑不对称**：有符号距离 `ds = d · side · polarity`。`side` 由
+  `_divergent_side_sign` 按板块归属的规范顺序给出格在边界哪一侧；`polarity` 来自约
+  400 km 波长的平滑 fBm，取 ±1，相邻段极性交替。裂谷肩只在 `ds > 0` 的 footwall
+  一侧叠加，另一侧是 hanging-wall 盆地。
+- **断块**：裂谷带内叠加走向对齐的高频各向异性 fBm，只作用于 `|d| < σ_div`；振幅
+  `rift_fault_block_amp_m`（默认 1200 m，需高于区域噪声才能看见），产出沿走向拉长的
+  地垒与地堑。
+- **裂谷宽度**：由累积伸展量决定，`rift_valley_base_km`（40 km）+
+  `rift_valley_rate`（0.06 km/km）× 累积伸展量，上限 `rift_valley_max_km`（150 km）。
+
+洋中脊按全扩张速率分三档（快 > 9 cm/yr 单一轴部高地，慢 < 5 cm/yr 中央裂谷加两侧
+裂谷山，中间为过渡剖面），见 §7.5 末段；这些是经验剖面，未等同于 Small（1994）的
+全球剖面标定。
 
 ### 7.2 老造山带：沿古缝合带的残留山脊
 
