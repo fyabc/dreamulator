@@ -4,21 +4,31 @@
 Two checks, to keep docs faithful to the codebase as it evolves:
 
 1. **``file:line`` references** (``filename.ext:linenumber``) — the file must
-   exist (resolved by basename) and the line must be within the file's current
-   line count.
+   exist and the line must be within the file's current line count.  A reference
+   may name a repository path (``src/dreamulator/map/export.py:6``) or only a
+   basename; a basename shared by several code files is reported as ambiguous.
 2. **Backtick snake_case symbols** (`` `identifier` ``) — the identifier must
    appear somewhere in the codebase (``.py`` / ``.ts`` / ``.tsx``).  A snake_case
    identifier that no longer appears anywhere is a stale reference (renamed or
    removed symbol).  CamelCase and UPPERCASE identifiers (Köppen codes, class
    names, concept terms) are skipped as too noisy to classify automatically.
 
+Implemented pipeline references are checked strictly.  Proposals name planned
+symbols by design, so run them with ``--allow-missing-symbols``: file and line
+references still fail, while unknown symbols are reported as advisory.
+
+``archive/`` and ``audit/`` are historical snapshots; they are skipped by
+default and only scanned with ``--include-history``.
+
 Usage::
 
     uv run python scripts/dev/check_doc_refs.py                 # scan docs/design/pipelines
     uv run python scripts/dev/check_doc_refs.py --docs docs/design/pipelines docs/usage
+    uv run python scripts/dev/check_doc_refs.py --docs docs/design/proposals \
+        --allow-missing-symbols
 
-Exit code 1 when any reference is stale (file missing / line out of range /
-identifier not found in code), so it can gate a pre-commit or CI step.
+Exit code 1 when a strict reference is stale (file missing / line out of range /
+identifier not found in code), so it can gate a pre-push hook or CI step.
 """
 
 from __future__ import annotations
@@ -28,7 +38,9 @@ import re
 import sys
 from pathlib import Path
 
-_REF_LINE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*\.(?:py|ts|tsx|yaml|json)):(\d+)\b")
+_REF_LINE = re.compile(
+    r"\b((?:[A-Za-z0-9_.-]+/)*[A-Za-z_][A-Za-z0-9_]*\.(?:py|ts|tsx|yaml|json)):(\d+)\b"
+)
 _REF_BACKTICK = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)`")
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -88,6 +100,33 @@ def _line_count(path: Path) -> int:
         return sum(1 for _ in f)
 
 
+def _resolve_ref_file(
+    root: Path, basename_map: dict[str, list[Path]], ref: str
+) -> tuple[Path | None, str | None]:
+    """Resolve a ``file:line`` reference to one code file, or explain why not."""
+    if "/" in ref:
+        # Pipeline docs often write package-relative paths such as
+        # ``map/climate_simulator.py``; try the repository root first, then the
+        # source roots that such paths are relative to.
+        bases = (root, root / "src", root / "src" / "dreamulator", root / "frontend" / "src")
+        matches = [candidate for base in bases if (candidate := base / ref).is_file()]
+        if not matches:
+            return None, "FILE_NOT_FOUND"
+        if len(matches) > 1:
+            return None, f"AMBIGUOUS ({len(matches)} files)"
+        return matches[0], None
+    matches = basename_map.get(ref, [])
+    if not matches:
+        return None, "FILE_NOT_FOUND"
+    if len(matches) > 1:
+        return None, f"AMBIGUOUS ({len(matches)} files)"
+    return matches[0], None
+
+
+def _is_historical(rel: Path) -> bool:
+    return "archive" in rel.parts or "audit" in rel.parts
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -96,6 +135,16 @@ def main() -> None:
         default=["docs/design/pipelines"],
         help="Docs directories to scan (default: docs/design/pipelines — implemented pipelines)",
     )
+    parser.add_argument(
+        "--allow-missing-symbols",
+        action="store_true",
+        help="Report unknown backtick symbols as advisory (use for proposals)",
+    )
+    parser.add_argument(
+        "--include-history",
+        action="store_true",
+        help="Also scan archive/ and audit/ snapshots (off by default)",
+    )
     args = parser.parse_args()
 
     root = _find_project_root()
@@ -103,29 +152,35 @@ def main() -> None:
     idents = _code_identifiers(root)
 
     issues: list[tuple[str, str]] = []  # (location, reason)
-    line_total = sym_total = 0
+    advisory: list[str] = []
+    line_total = sym_total = skipped_total = 0
     for docs_dir in args.docs:
         base = root / docs_dir
         if not base.exists():
             print(f"WARNING: {docs_dir} not found, skipped", file=sys.stderr)
             continue
         for p in sorted(base.rglob("*.md")):
-            rel = str(p.relative_to(root))
+            rel = p.relative_to(root)
+            if not args.include_history and _is_historical(rel):
+                skipped_total += 1
+                continue
+            rel_text = rel.as_posix()
             text = p.read_text(encoding="utf-8")
 
             for m in _REF_LINE.finditer(text):
                 line_total += 1
                 fname, lineno = m.group(1), int(m.group(2))
-                matches = basename_map.get(fname, [])
-                if not matches:
-                    issues.append((f"{rel}: {fname}:{lineno}", "FILE_NOT_FOUND"))
-                elif len(matches) > 1:
-                    issues.append((f"{rel}: {fname}:{lineno}", f"AMBIGUOUS ({len(matches)} files)"))
-                else:
-                    n_lines = _line_count(matches[0])
+                target, reason = _resolve_ref_file(root, basename_map, fname)
+                if reason is not None:
+                    issues.append((f"{rel_text}: {fname}:{lineno}", reason))
+                elif target is not None:
+                    n_lines = _line_count(target)
                     if lineno > n_lines:
                         issues.append(
-                            (f"{rel}: {fname}:{lineno}", f"LINE_OUT_OF_RANGE ({n_lines} lines)")
+                            (
+                                f"{rel_text}: {fname}:{lineno}",
+                                f"LINE_OUT_OF_RANGE ({n_lines} lines)",
+                            )
                         )
 
             for m in _REF_BACKTICK.finditer(text):
@@ -135,9 +190,21 @@ def main() -> None:
                 if not _is_snake_case(name) or name in idents:
                     continue
                 sym_total += 1
-                issues.append((f"{rel}: `{name}`", "NOT_IN_CODE"))
+                location = f"{rel_text}: `{name}`"
+                if args.allow_missing_symbols:
+                    advisory.append(location)
+                else:
+                    issues.append((location, "NOT_IN_CODE"))
 
-    print(f"Scanned {args.docs}: {line_total} file:line refs, {sym_total} unknown symbols.")
+    mode = "advisory symbols" if args.allow_missing_symbols else "strict"
+    print(
+        f"Scanned {args.docs}: {line_total} file:line refs, {sym_total} unknown symbols "
+        f"({mode}); skipped {skipped_total} historical files."
+    )
+    if advisory:
+        print(f"\n{len(advisory)} advisory unknown symbols (planned in design):\n")
+        for loc in advisory:
+            print(f"  {loc}")
     if not issues:
         print("All references are valid.")
         return
