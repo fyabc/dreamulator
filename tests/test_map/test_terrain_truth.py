@@ -32,7 +32,7 @@ def mesh():
     cfg = TerrainPipelineConfig(num_nodes=400, seed=7)
     generated = generate_cvt_mesh(cfg)
     for cell in generated.cells:
-        land = cell.z >= 0.0
+        land = cell.y >= 0.0
         cell.elevation = 800.0 if land else -1200.0
         cell.water_class = "land" if land else "ocean"
         if land:
@@ -110,6 +110,43 @@ def test_materialize_reports_block_progress(tmp_path: Path, mesh) -> None:
         on_progress=lambda done, total: calls.append((done, total)),
     )
     assert calls and calls[-1] == (8, 8)
+
+
+def test_pixel_vectors_use_the_engine_north_y_convention() -> None:
+    """Sampling pixel centres must use the same frame as ``mesh.cell_xyz``."""
+    from dreamulator.map.display_raster import _lonlat_to_xyz
+    from dreamulator.map.pipeline_types import lonlat_to_xyz
+
+    lon = np.array([0.0, 90.0, -120.0])
+    lat = np.array([10.0, -45.0, 60.0])
+    expected = np.stack(lonlat_to_xyz(lon, lat), axis=-1).reshape(-1, 3)
+    assert np.allclose(_lonlat_to_xyz(lon, lat), expected)
+
+
+def test_materialized_truth_follows_geographic_latitude(tmp_path: Path) -> None:
+    """A latitude ramp must stay north-up; a z-north frame would rotate it away."""
+    cfg = TerrainPipelineConfig(num_nodes=400, seed=7)
+    ramp = generate_cvt_mesh(cfg)
+    for cell in ramp.cells:
+        cell.elevation = 2000.0 * cell.y
+        cell.water_class = "land" if cell.y >= 0.0 else "ocean"
+    materialize_truth(
+        ramp,
+        tmp_path / "terrain",
+        planet_id="p",
+        sea_level_m=0.0,
+        radius_km=6371.0,
+        seed=7,
+        width=128,
+        height=64,
+        block_px=32,
+        workers=1,
+    )
+    truth = read_truth(tmp_path)
+    assert truth is not None
+    metres = truth.metres()
+    assert metres[:8].mean() > 800.0
+    assert metres[-8:].mean() < -800.0
 
 
 def test_area_mean_downsample_preserves_a_constant_field() -> None:

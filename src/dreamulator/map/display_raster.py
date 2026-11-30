@@ -204,12 +204,15 @@ def _coarse_grid(
 
 
 def _lonlat_to_xyz(lon_deg: np.ndarray, lat_deg: np.ndarray) -> np.ndarray:
-    lon = np.radians(lon_deg)
-    lat = np.radians(lat_deg)
-    cos_lat = np.cos(lat)
-    return np.stack([cos_lat * np.cos(lon), cos_lat * np.sin(lon), np.sin(lat)], axis=-1).reshape(
-        -1, 3
-    )
+    """Pixel centres as unit vectors in the engine convention (y axis north).
+
+    This must match ``mesh.cell_xyz``; using a z-north frame here would rotate
+    every sampled field 90° about the x axis relative to the mesh.
+    """
+    from dreamulator.map.pipeline_types import lonlat_to_xyz
+
+    x, y, z = lonlat_to_xyz(lon_deg, lat_deg)
+    return np.stack([x, y, z], axis=-1).reshape(-1, 3)
 
 
 def _bilinear(grid: np.ndarray, lon_deg: np.ndarray, lat_deg: np.ndarray) -> np.ndarray:

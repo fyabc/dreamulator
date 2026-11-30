@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 修复展示栅格与 truth 的采样坐标系：像元中心改用网格的 y 轴朝北约定，展示图、truth 与海陆、气候等逐格图层重新对齐；旧 truth 与展示图需要用 `--force` 重建一次。地图页有展示纹理时仍会叠加当前主题图层，不再只显示底图。
+
+- CLI 的 Lloyd、构造、truth 与展示渲染统一使用同一套 Rich 进度条，显示描述、完成数、总数与预计剩余；truth 物化在准备阶段就报告阶段名，`map display` 显示通道、缓存、C1、worker、渲染块与组装各阶段。地图/球面页在 4K 预览期间显示提示并轻量轮询元数据，全量展示图生成后自动换图。
+
 - 完整构建在气候层结束后自动生成 4K truth 预览，地图页无需等待 16K 展示图即可看到 truth 地形；`map display --preview` 可单独生成，已有全量展示图时不会降级覆盖。预览与全量共用 `display/` 契约，只在 `map.yaml` 增加 `display_preview` 标记。
 
 - 高程 truth 第一版：地图目录按 `terrain/`、`mesh/`、`geology/`、`climate/`、`display/` 分开；生成世界在地质导出前物化默认 8192×4096 的高程真值（16K 作为可选最终档），200k CVT 网格从 truth 按 Voronoi 面积加权重新采样，4K 交换图、展示栅格与区域包都读取 truth。旧世界保留平铺路径回退，`map migrate-layout` 可一次性整理目录。truth 只存高程，冰厚与湖泊掩膜仍由网格提供。
