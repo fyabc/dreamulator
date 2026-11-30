@@ -404,15 +404,9 @@ def run_terrain_pipeline(
             progress_cb = on_tectonic_step
             _progress = None
             try:
-                from rich.progress import BarColumn, Progress, TextColumn, TimeRemainingColumn
+                from dreamulator.utils.progress import make_progress
 
-                _progress = Progress(
-                    TextColumn("[progress.description]{task.description}"),
-                    BarColumn(),
-                    TextColumn("[dim]{task.percentage:>3.0f}%[/]"),
-                    TimeRemainingColumn(),
-                    transient=True,
-                )
+                _progress = make_progress()
                 task_id = _progress.add_task(
                     "  Tectonic steps",
                     total=config.tectonic_steps,
@@ -766,27 +760,53 @@ def run_terrain_pipeline(
                         )
         if truth_meta is None:
             upgrade_large_endorheic_lakes(result.mesh.cells, config.sea_level_offset_m)
+            from dreamulator.utils.progress import make_progress
+
             from .terrain_truth import materialize_truth
+
+            truth_blocks = (config.truth_width // config.truth_block_px) * (
+                config.truth_height // config.truth_block_px
+            )
+            progress = make_progress()
+            task_id = progress.add_task("  Truth: preparing", total=truth_blocks)
+            stage_labels = {
+                "coast": "distance to coast",
+                "fields": "C1 channels and detail",
+                "blocks": "rendering blocks",
+                "write": "writing truth",
+            }
+
+            def _truth_stage(stage: str) -> None:
+                progress.update(task_id, description=f"  Truth: {stage_labels.get(stage, stage)}")
 
             def _truth_progress(done: int, total: int) -> None:
                 if on_truth_block is not None:
                     on_truth_block(done, total)
-                step = max(1, total // 4)
-                if done == total or done % step == 0:
-                    _console.print(f"  [dim]truth blocks {done}/{total}[/dim]")
+                progress.update(
+                    task_id,
+                    description="  Truth: rendering blocks",
+                    completed=done,
+                    total=total,
+                )
 
-            meta = materialize_truth(
-                result.mesh,
-                layout.path("truth_tif", for_write=True).parent,
-                planet_id=layout.planet_id,
-                sea_level_m=config.sea_level_offset_m,
-                radius_km=config.radius_km,
-                seed=config.seed,
-                width=config.truth_width,
-                height=config.truth_height,
-                block_px=config.truth_block_px,
-                on_progress=_truth_progress,
-            )
+            progress.start()
+            try:
+                meta = materialize_truth(
+                    result.mesh,
+                    layout.path("truth_tif", for_write=True).parent,
+                    planet_id=layout.planet_id,
+                    sea_level_m=config.sea_level_offset_m,
+                    radius_km=config.radius_km,
+                    seed=config.seed,
+                    width=config.truth_width,
+                    height=config.truth_height,
+                    block_px=config.truth_block_px,
+                    on_progress=_truth_progress,
+                    on_stage=_truth_stage,
+                )
+                progress.update(task_id, description="  Truth: complete", completed=truth_blocks)
+            finally:
+                progress.stop()
             truth = read_truth(output_dir)
             if truth is None:  # pragma: no cover - materialize just wrote it
                 raise RuntimeError("truth raster was not written")

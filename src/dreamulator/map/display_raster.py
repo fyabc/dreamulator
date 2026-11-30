@@ -1010,12 +1010,19 @@ def generate_display_raster(
     radius_km: float | None = None,
     truth: Any | None = None,
     on_progress: Any | None = None,
+    on_stage: Any | None = None,
 ) -> dict[str, Any]:
     """Generate the display raster, reusing a cached result when current."""
+
+    def _stage(name: str) -> None:
+        if on_stage is not None:
+            on_stage(name)
+
     config.validate()
     block_px = config.block_px
     sea = float(sea_level_m if sea_level_m is not None else 0.0)
     radius = float(radius_km if radius_km is not None else 6371.0)
+    _stage("channels")
     channels = collect_channels(mesh)
     mesh_fp = mesh_fingerprint(*channels)
     config_fp = _config_fingerprint(config, levels)
@@ -1023,9 +1030,12 @@ def generate_display_raster(
     fingerprint = _fingerprint(f"{mesh_fp}|{truth_fp or ''}", config_fp)
     out_dir = Path(out_dir)
     if not force:
+        _stage("cache")
         cached = _cache_hit(out_dir, fingerprint)
         if cached is not None:
+            _stage("cache-hit")
             return cached
+    _stage("fields")
     fields = build_display_fields(
         mesh,
         sea_level_m=sea,
@@ -1044,12 +1054,14 @@ def generate_display_raster(
     cols = config.width // block_px
     rows = config.height // block_px
     tasks = [(row, col, block_px, str(out_dir)) for row in range(rows) for col in range(cols)]
+    _stage("workers")
     pool_size = _plan_pool(len(tasks), workers, config)
 
     full_rgb = np.empty((config.height, config.width, 3), dtype=np.uint8)
     full_dem = np.empty((config.height, config.width), dtype=np.uint16)
     down_rgb = np.empty((config.height // 2, config.width // 2, 3), dtype=np.uint8)
     truth_path = None if truth is None else str(Path(out_dir).parent / "terrain" / "truth.tif")
+    _stage("blocks")
     arrays_path, meta_path = _write_worker_inputs(fields, out_dir, truth_path=truth_path)
     attempt = pool_size
     try:
@@ -1082,6 +1094,7 @@ def generate_display_raster(
         arrays_path.unlink(missing_ok=True)
         meta_path.unlink(missing_ok=True)
 
+    _stage("assemble")
     from PIL import Image
 
     Image.fromarray(full_rgb, "RGB").save(

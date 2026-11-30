@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import itertools
 import logging
-import sys
 from collections import defaultdict
 from typing import Any
 
@@ -162,16 +161,10 @@ def lloyd_relaxation(
         Relaxed points on unit sphere.
     """
     try:
-        from rich.progress import BarColumn, Progress, TextColumn
+        from dreamulator.utils.progress import make_progress
 
-        _prog = Progress(
-            TextColumn("  Lloyd relaxation"),
-            BarColumn(),
-            TextColumn("[dim]{task.completed}/{task.total}[/dim]"),
-            transient=True,
-            disable=sys.platform in ("emscripten", "wasi"),
-        )
-        _task = _prog.add_task("", total=iterations)
+        _prog = make_progress()
+        _task = _prog.add_task("  Lloyd relaxation", total=iterations)
         _prog.start()
         for i in range(iterations):
             logger.debug("Lloyd relaxation step %d/%d", i + 1, iterations)

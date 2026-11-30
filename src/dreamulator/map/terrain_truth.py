@@ -133,8 +133,14 @@ def materialize_truth(
     block_px: int = 2048,
     workers: int | None = None,
     on_progress: Any | None = None,
+    on_stage: Any | None = None,
 ) -> dict[str, Any]:
     """Materialize a generated world's elevation truth and its manifest."""
+
+    def _stage(name: str) -> None:
+        if on_stage is not None:
+            on_stage(name)
+
     config = DisplayConfig(
         width=width,
         height=height,
@@ -146,8 +152,10 @@ def materialize_truth(
     config.validate()
     from .coast_distance import coast_distance_km
 
+    _stage("coast")
     coast = coast_distance_km(mesh, sea_level_m)
     channels = collect_channels(mesh, coast_km=coast)
+    _stage("fields")
     fields = build_display_fields(
         mesh,
         sea_level_m=sea_level_m,
@@ -162,6 +170,7 @@ def materialize_truth(
     tasks = [(row, col, block_px) for row in range(rows) for col in range(cols)]
     pool_size = _plan_pool(len(tasks), workers, config)
 
+    _stage("blocks")
     full = np.empty((height, width), dtype=np.uint16)
     arrays_path, meta_path = _write_worker_inputs(fields, out_dir)
     attempt = pool_size
@@ -191,6 +200,7 @@ def materialize_truth(
         arrays_path.unlink(missing_ok=True)
         meta_path.unlink(missing_ok=True)
 
+    _stage("write")
     truth_path = out_dir / "truth.tif"
     import tifffile
 
