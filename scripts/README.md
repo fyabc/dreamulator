@@ -159,15 +159,23 @@ Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
   用于目视核查接缝。使用 `uv run python scripts/media/render_canvas_seam_products.py <left> <right>
   --lat <纬度> --lon <经度> --output exports/canvas-seams/window.png`。
 
-## dev/ — 开发工具（5 个）
+## dev/ — 开发工具（9 个）
 
-- `check_doc_refs.py` — 文档↔代码引用审计（`docs/design/pipelines/` 的 file:line 与反引号符号）；
-  **pre-push 钩子对 main 强制**（`.git/hooks/pre-push`，钩子内路径指向本组）。
+- `check_doc_refs.py` — 文档↔代码引用审计（`docs/design/pipelines/` 的 file:line 与反引号符号；
+  提案用 `--allow-missing-symbols` 查询模式）。
+- `check_code_doc_paths.py` — 代码、测试、脚本、前端 help JSON 与 skills 中的 `docs/...md` 路径
+  与锚点检查。
+- `check_markdown_links.py` — 根 README、`docs/**`、`scripts/README.md` 与包文档的相对链接和锚点。
 - `profile_build.py` — 构建性能剖析（产出 `build_profile.json`，见 `docs/design/profiling.md`）。
 - `prepare_civmap_data.py` — 文明地图底图数据下载与预处理。
 - `generate_planet_heightmap.py` — 外部高度图生成（世界创作辅助，配合地图导入工作流）。
+- `accept_elevation_import.py` — 高程导入结果的验收检查。
+- `sync_agent_skills.py` — 把 `.agents/skills/` 同步到 `.claude/skills/` 并校验一致性。
 - `check_canvas_seams.py` 按 `seam_pairs.json` 取样两侧画布的高程、冰厚、海陆、湖泊、河段与流量。
   缺少必需测量时退出码为 2；测量完整但有实际分歧或阈值超限时为 1；其余为 0。
+
+文档检查器由 pre-push 钩子在推送 `main` 时强制执行（`.git/hooks/pre-push`），CI 的
+`docs.yml` 在 PR 上运行同一组检查。
   未提供数值阈值时，退出码 0 只表示取样完成。
 
 ## 约定

@@ -10,7 +10,12 @@ dreamulator/
 │   ├── knowledge/           # 学科知识库（天体物理、地质、气候、生态、社会）
 │   ├── worldbuilding/       # 架空世界创建思路与方法论
 │   ├── usage/               # 用法指南（CLI、地图工作流、前端操作）
-│   └── design/              # 架构设计文档（架构、愿景、路线图、子系统设计文档）
+│   ├── design/              # 架构与设计文档
+│   │   ├── pipelines/       # 已实现管线技术参考，按学科分组
+│   │   ├── proposals/       # 活跃设计、候选与已否证方向，按学科分组
+│   │   ├── archive/         # 已终止或已被取代的设计
+│   │   └── audit/           # 历史审计快照
+│   └── ucc/                 # 统一气候描述（规格书、例证与评审研究）
 ├── data/
 │   ├── templates/           # 世界模板（minimal, earthlike）
 │   └── worlds/              # 世界实例
@@ -59,7 +64,7 @@ dreamulator/
 │   ├── earth/               # 真实地球数据导入与验证参考（import_earth_*、download_validation_data）
 │   ├── astro/               # 天文 N 体与恒星诊断（rebound_*、diagnose_stellar_physics）
 │   ├── release/             # 发布与静态导出（publish_world_data、export_static）
-│   └── dev/                 # 开发工具（check_doc_refs、profile_build、prepare_civmap_data）
+│   └── dev/                 # 开发工具（文档检查、profile_build、prepare_civmap_data）
 ├── .github/
 │   └── workflows/
 │       └── deploy-pages.yml # GitHub Pages 自动部署

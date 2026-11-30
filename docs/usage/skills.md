@@ -58,11 +58,13 @@ Claude Code 以 `/技能名 参数` 触发，Codex 以 `$技能名 参数` 触�
 ## /audit-doc — 文档↔代码一致性审计
 
 pipelines/ 技术参考的守护者：检查文档中的 file:line 引用、反引号符号（函数/字段/参数）
-是否仍存在于当前代码，产出失效清单并记入 `docs/design/audit/waveN-<slug>.md`。
+是否仍存在于当前代码；proposals 只强制文件与行号，未实现符号作为咨询。代码与 UI 中的
+`docs/...md` 路径、Markdown 链接与锚点也由同一组检查器覆盖。
 
 - **触发**：`/audit-doc <文档名或层级>`
-- **依赖**：`scripts/dev/check_doc_refs.py`（已挂为 pre-push 钩子，只 gate main）
-- **产出**：失效清单（映射表 + `文件:行号` 证据）；修复后重跑 `check_doc_refs.py` 确认归零
+- **依赖**：`check_doc_refs.py`、`check_code_doc_paths.py`、`check_markdown_links.py`
+  （均挂在 pre-push 钩子，只 gate main；CI 在 PR 上运行同一组）
+- **产出**：失效清单（映射表 + `文件:行号` 证据）；修复后重跑检查器确认归零
 
 ## /diagnose-climate — 气候引擎诊断
 
