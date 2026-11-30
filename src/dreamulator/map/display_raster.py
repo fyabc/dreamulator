@@ -166,6 +166,11 @@ class DisplayFields:
     lut: np.ndarray
     seed: int
     mesh_fingerprint: str
+    # Names of the channel columns carried by ``c1`` / ``face_min`` /
+    # ``face_max``.  The display path uses all of ``CHANNEL_ORDER``; the truth
+    # path requests only the four channels elevation needs, which cuts the C1
+    # evaluation roughly in half.
+    channel_names: tuple[str, ...] = CHANNEL_ORDER
 
 
 def _hex_rgb(value: str) -> tuple[float, float, float]:
@@ -251,8 +256,8 @@ def bounded_c1(
     coastal face can push a land pixel below sea level or a trench above it,
     which would move the coastline and break the 16-bit encoding range.
     """
-    value = np.asarray(field(xyz), dtype=np.float64)
-    ids, _ = field.linear.locate(xyz)
+    ids, bary = field.linear.locate(xyz)
+    value = np.asarray(field.evaluate_located(ids, bary, np.shape(xyz)[:-1]), dtype=np.float64)
     ids = np.asarray(ids).reshape(-1)
     flat = value.reshape(len(ids), -1)
     clipped = np.clip(flat, face_min[ids], face_max[ids])
@@ -370,20 +375,35 @@ def build_display_fields(
     seed: int | None = None,
     channels: tuple[np.ndarray, np.ndarray, bool] | None = None,
     truth: Any | None = None,
+    channel_names: tuple[str, ...] | None = None,
+    mesh_fingerprint_value: str | None = None,
 ) -> DisplayFields:
-    """Build the continuous channel field and the global detail context."""
+    """Build the continuous channel field and the global detail context.
+
+    ``channel_names`` describes the columns carried by ``channels`` (default:
+    all display channels).  Truth materialization passes only the four
+    elevation-related channels to avoid evaluating the colour/biome channels
+    at every pixel; ``mesh_fingerprint_value`` lets it keep the fingerprint of
+    the full display channels for the truth manifest.
+    """
     if channels is None:
         channels = collect_channels(mesh)
+    names = tuple(channel_names or CHANNEL_ORDER)
     xyz, values, has_climate = channels
+    if values.shape[1] != len(names):
+        raise ValueError(
+            f"channel values have {values.shape[1]} columns but {len(names)} names were given"
+        )
     c1 = SphericalC1Field(xyz, values)
     faces = c1.linear.faces
     face_values = values[faces]
     face_min = face_values.min(axis=1).astype(np.float32)
     face_max = face_values.max(axis=1).astype(np.float32)
 
+    col = {name: i for i, name in enumerate(names)}
     lon_grid, lat_grid, coarse_xyz = _coarse_grid(config.coarse_width, config.coarse_height)
     coarse = bounded_c1(c1, coarse_xyz, face_min, face_max)
-    coarse_relief = coarse[:, CHANNEL_ORDER.index("relief_std_m")].reshape(
+    coarse_relief = coarse[:, col["relief_std_m"]].reshape(
         config.coarse_height, config.coarse_width
     )
     cos2, sin2, coherence = _strike_from_relief(coarse_relief, radius_km)
@@ -401,14 +421,12 @@ def build_display_fields(
     ridge = (1.0 - np.abs(sample / normalizer)) ** 2
     ridge_offset = float(np.mean(ridge))
 
-    coarse_base = coarse[:, CHANNEL_ORDER.index("elevation_m")].reshape(
-        config.coarse_height, config.coarse_width
-    )
+    coarse_base = coarse[:, col["elevation_m"]].reshape(config.coarse_height, config.coarse_width)
     coarse_detail = _detail(
         coarse_xyz,
-        coarse[:, CHANNEL_ORDER.index("relief_std_m")],
-        coarse[:, CHANNEL_ORDER.index("continental")],
-        coarse[:, CHANNEL_ORDER.index("coast_km")],
+        coarse[:, col["relief_std_m"]],
+        coarse[:, col["continental"]],
+        coarse[:, col["coast_km"]],
         coarse_base,
         sea_level_m,
         radius_km,
@@ -448,7 +466,8 @@ def build_display_fields(
         elevation_max_m=elevation_max,
         lut=lut,
         seed=int(seed if seed is not None else config.seed),
-        mesh_fingerprint=mesh_fingerprint(xyz, values, has_climate),
+        mesh_fingerprint=mesh_fingerprint_value or mesh_fingerprint(xyz, values, has_climate),
+        channel_names=names,
     )
 
 
@@ -746,6 +765,9 @@ def elevation_block(fields: DisplayFields, row: int, col: int, block_px: int) ->
     """
     config = fields.config
     width, height = config.width, config.height
+    channel_names = fields.channel_names
+    idx = {name: i for i, name in enumerate(channel_names)}
+    n_channels = len(channel_names)
     x0 = col * block_px
     xs = np.arange(x0 - HALO_PX, x0 + block_px + HALO_PX) % width
     lon = (-180.0 + (xs + 0.5) * (360.0 / width))[None, :]
@@ -765,9 +787,9 @@ def elevation_block(fields: DisplayFields, row: int, col: int, block_px: int) ->
         lat_grid = np.broadcast_to(lat, (height_px, padded_cols)).copy()
         xyz = _lonlat_to_xyz(lon_grid, lat_grid)
         channels = bounded_c1(fields.c1, xyz, fields.face_min, fields.face_max).reshape(
-            height_px, padded_cols, len(CHANNEL_ORDER)
+            height_px, padded_cols, n_channels
         )
-        base = channels[..., CHANNEL_ORDER.index("elevation_m")]
+        base = channels[..., idx["elevation_m"]]
         truth_values = _sample_worker_truth(lon_grid, lat_grid)
         if truth_values is not None:
             base = truth_values
@@ -775,9 +797,9 @@ def elevation_block(fields: DisplayFields, row: int, col: int, block_px: int) ->
         else:
             detail = _detail(
                 xyz,
-                channels[..., CHANNEL_ORDER.index("relief_std_m")].reshape(-1),
-                channels[..., CHANNEL_ORDER.index("continental")].reshape(-1),
-                channels[..., CHANNEL_ORDER.index("coast_km")].reshape(-1),
+                channels[..., idx["relief_std_m"]].reshape(-1),
+                channels[..., idx["continental"]].reshape(-1),
+                channels[..., idx["coast_km"]].reshape(-1),
                 base.reshape(-1),
                 fields.sea_level_m,
                 fields.radius_km,
@@ -846,6 +868,7 @@ def _write_worker_inputs(
         "elevation_max_m": fields.elevation_max_m,
         "seed": fields.seed,
         "mesh_fingerprint": fields.mesh_fingerprint,
+        "channel_names": list(fields.channel_names),
         "truth_path": truth_path,
     }
     meta.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
@@ -891,6 +914,7 @@ def _init_worker(arrays_path: str, meta_path: str) -> None:
         lut=lut,
         seed=int(payload["seed"]),
         mesh_fingerprint=str(payload["mesh_fingerprint"]),
+        channel_names=tuple(payload.get("channel_names") or CHANNEL_ORDER),
     )
 
 

@@ -68,6 +68,17 @@ plates:
                            # per-plate base frequency is near-linear within a
                            # plate, so coastlines come out as long straight
                            # segments; 4× adds Earth-like coastal wiggle
+  # One continuous crust field with six seed nuclei, instead of independent
+  # per-plate continental draws.  Adjacent plates then share continent-scale
+  # crust, which keeps the land in a few large masses rather than many
+  # medium-sized fragments.  Default off; enable per world to try it.
+  continent_seeding_enabled: false
+  continent_count: 6       # seed nuclei; 0 = one global fBm field, no seeds
+  continent_size_variety: 0.4  # log-uniform seed size contrast
+  continent_seed_weight: 0.6   # weight of the seed-distance term
+  continent_coast_warp: 0.12   # high-frequency fBm that breaks the smooth
+                               # seed contour into fractal coast detail
+  continent_coast_warp_freq: 16  # 4 = broad lobes, 16 = bays/headlands
   sea_level_auto: true     # solve sea level from the target land fraction
   target_land_fraction: 0.292  # 1 − planets.yaml water_coverage (0.708)
   shelf_break_depth_m: 130.0   # Earth shelf break; not the demo's low-sea-level 60 m

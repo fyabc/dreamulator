@@ -341,8 +341,17 @@ class SphericalC1Field:
     def __call__(self, xyz: np.ndarray) -> np.ndarray:
         query = np.asarray(xyz, dtype=np.float64)
         ids, b = self.linear.locate(query)
-        shape = ids.shape
-        ids, b = ids.reshape(-1), b.reshape(-1, 3)
+        return self.evaluate_located(ids, b, ids.shape)
+
+    def evaluate_located(
+        self, ids: np.ndarray, b: np.ndarray, shape: tuple[int, ...]
+    ) -> np.ndarray:
+        """Evaluate at points already located by ``self.linear.locate``.
+
+        Callers that need the face ids (e.g. per-face clipping) would otherwise
+        pay for a second spherical locate over every pixel.
+        """
+        ids, b = np.asarray(ids).reshape(-1), np.asarray(b).reshape(-1, 3)
         points, faces = self.linear.points, self.linear.faces[ids]
         f = self.linear.values.reshape(len(points), -1)[faces]
         grad = self.gradient[faces]
