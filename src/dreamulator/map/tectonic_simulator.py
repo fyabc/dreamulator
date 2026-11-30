@@ -535,6 +535,15 @@ def _evolve_cortial2019(
     )
 
     prev_cell_map = cell_plate_map
+    # Crust is fixed during evolution; compute the continental mask once and
+    # reuse it for every plate-speed refresh instead of rescanning 200k cells
+    # each resample.
+    continental_mask = np.fromiter(
+        (c.crust_type == "continental" for c in mesh.cells),
+        dtype=np.bool_,
+        count=mesh.num_cells,
+    )
+    unit_xyz = _cell_xyz / np.maximum(np.linalg.norm(_cell_xyz, axis=1, keepdims=True), 1e-12)
     plate_birth_step: dict[str, int] = {p.id: 0 for p in plates}
     cooldown = max(1, num_steps // 20)  # ~5% of total run
     # Per-cell partition cost: unit by default; with authored geography this is
@@ -733,7 +742,14 @@ def _evolve_cortial2019(
         prev_cell_map = new_cell_map
         _rebuild_plate_cells(mesh, new_cell_map, plates)
         if needs_resample or len(plates) != n_before:
-            _refresh_plate_speeds(mesh, plates, config, slowdown_applied)
+            _refresh_plate_speeds(
+                mesh,
+                plates,
+                config,
+                slowdown_applied,
+                continental=continental_mask,
+                unit_xyz=unit_xyz,
+            )
 
         if progress_callback is not None:
             # A faulty progress callback must never kill the simulation
@@ -767,6 +783,9 @@ def _refresh_plate_speeds(
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     slowdown_applied: dict[str, float],
+    *,
+    continental: np.ndarray | None = None,
+    unit_xyz: np.ndarray | None = None,
 ) -> None:
     """Re-apply the continental slowdown from current cells and renormalise.
 
@@ -778,9 +797,12 @@ def _refresh_plate_speeds(
     from .plate_generator import continental_slowdown, normalise_plate_speeds
 
     alive = {p.id for p in plates}
-    continental = np.fromiter(
-        (c.crust_type == "continental" for c in mesh.cells), dtype=np.bool_, count=mesh.num_cells
-    )
+    if continental is None:
+        continental = np.fromiter(
+            (c.crust_type == "continental" for c in mesh.cells),
+            dtype=np.bool_,
+            count=mesh.num_cells,
+        )
     for p in plates:
         old = slowdown_applied.get(p.id)
         if old is None:
@@ -791,7 +813,7 @@ def _refresh_plate_speeds(
         slowdown_applied[p.id] = new
     for pid in [k for k in slowdown_applied if k not in alive]:
         del slowdown_applied[pid]
-    normalise_plate_speeds(mesh, plates, config)
+    normalise_plate_speeds(mesh, plates, config, unit_xyz=unit_xyz)
 
 
 def _rift_probability_per_step(config: TerrainPipelineConfig, dt_my: float) -> float:
