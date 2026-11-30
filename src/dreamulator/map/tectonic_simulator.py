@@ -671,16 +671,11 @@ def _evolve_cortial2019(
 
         # 3. Count cells that changed plate (Stage 1.2: vectorized;
         #    identical maps between resamples skip the scan entirely)
-        if needs_resample:
-            all_pids: dict[str, int] = {}
-
-            def _codes(m: dict[int, str], codes_out: dict[str, int]) -> np.ndarray:
-                return _codes_from_map(
-                    _n, m, codes_out, missing=codes_out.setdefault("", len(codes_out))
-                )
-
-            changed_mask = _codes(prev_cell_map, all_pids) != _codes(new_cell_map, all_pids)
-            n_changed = int(changed_mask.sum())
+        if needs_resample and logger.isEnabledFor(logging.INFO):
+            # Only the step log reads this count; skip the two 200k code
+            # arrays when INFO logging is off (the CLI build default).
+            get_previous = prev_cell_map.get
+            n_changed = sum(1 for cid, pid in new_cell_map.items() if get_previous(cid) != pid)
         else:
             n_changed = 0
 
@@ -739,8 +734,8 @@ def _evolve_cortial2019(
                 plate_weight[p.id] = float(max(len(p.cell_ids), 1))
 
         # 6. Update for next step
+        _rebuild_plate_cells(mesh, new_cell_map, plates, previous_map=prev_cell_map)
         prev_cell_map = new_cell_map
-        _rebuild_plate_cells(mesh, new_cell_map, plates)
         if needs_resample or len(plates) != n_before:
             _refresh_plate_speeds(
                 mesh,
@@ -1100,8 +1095,14 @@ def _rebuild_plate_cells(
     mesh: CVTMesh,
     cell_plate_map: dict[int, str],
     plates: list[TectonicPlate],
+    *,
+    previous_map: dict[int, str] | None = None,
 ) -> None:
-    """Rebuild each plate's cell list from the current cell→plate map."""
+    """Rebuild each plate's cell list from the current cell→plate map.
+
+    ``previous_map`` lets the caller skip pydantic attribute reads: only cells
+    whose owner changed need ``plate_id`` written.
+    """
     plate_cells: dict[str, list[int]] = {p.id: [] for p in plates}
     for cid, pid in cell_plate_map.items():
         if pid in plate_cells:
@@ -1109,9 +1110,16 @@ def _rebuild_plate_cells(
     cells = mesh.cells
     for p in plates:
         p.cell_ids = sorted(plate_cells.get(p.id, []))
-        for cid in p.cell_ids:
-            if cells[cid].plate_id != p.id:  # validated assignment is slow; skip no-ops
-                cells[cid].plate_id = p.id
+    if previous_map is None:
+        for p in plates:
+            for cid in p.cell_ids:
+                if cells[cid].plate_id != p.id:  # validated assignment is slow; skip no-ops
+                    cells[cid].plate_id = p.id
+    else:
+        get_previous = previous_map.get
+        for cid, pid in cell_plate_map.items():
+            if get_previous(cid) != pid:
+                cells[cid].plate_id = pid
 
 
 def _assign_distinct_seeds(
