@@ -1,6 +1,6 @@
 """Tier 2 — solar-system end-member reproduction.
 
-From ``docs/design/climate-validation.md`` §7.5: the most cost-effective
+From ``docs/design/pipelines/climate/climate-validation.md`` §7.5: the most cost-effective
 generalization test for an EBM-grade engine — can the physics produce the
 known end states from known parameters?
 """

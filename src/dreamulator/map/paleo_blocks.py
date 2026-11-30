@@ -1,6 +1,6 @@
 """Continental blocks and weld relations for the geological timeline (G1).
 
-Design: ``docs/design/proposals/geological-timeline.md`` §4.0, §4.5, §4.6.  The
+Design: ``docs/design/proposals/geology/geological-timeline.md`` §4.0, §4.5, §4.6.  The
 present continental crust is cut into rigid blocks along the present plate
 boundaries and the author's sutures.  Two blocks are *welded* while they move as
 one rigid body:

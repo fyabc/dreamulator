@@ -6,7 +6,7 @@ upsampled onto the Gaea output grid); Gaea 2's masks only modulate texture
 (slope → exposed rock, wear, alluvium, rivers, sea depth).  This mirrors the
 dayside.studio finding that production chains colour by slope + elevation +
 drainage + Köppen — except our climate layer is engine-computed, not painted
-(``docs/design/proposals/gaea-refinement.md`` §7 point 3).
+(``docs/design/proposals/map/gaea-refinement.md`` §7 point 3).
 
 Inputs (all on the same square grid — pack ``--out-res`` and the Gaea build
 share the window, registration is by construction):

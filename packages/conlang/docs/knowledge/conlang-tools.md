@@ -105,7 +105,7 @@ Lexurgy/Brassica（两者均已实现区别特征）。
    已超过多数开源 SCA；补齐**特征规则**（对标 Lexurgy）即可覆盖
    社区最佳实践（设计稿见 `docs/design/feature-rules.md`）。
 2. 校验回路借力 LingPy：生成女儿语后做同源检测往返验证
-   （设计见主仓 `docs/design/language-phylogeny.md`）。
+   （设计见主仓 `docs/design/proposals/content/language-phylogeny.md`）。
 3. 差异化空间明确：谱系树管理、借用建模、与世界状态（人口/迁徙/地图）
    耦合——Vulgarlang、Qonlang 等现有工具均不具备世界级推演，而 dreamulator 具备。
 4. 互操作优先于重做：Qonlang 的 MIT 项目 JSON、规则纯文本与 MCP 可作为

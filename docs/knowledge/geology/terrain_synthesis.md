@@ -1,7 +1,7 @@
 # 地形合成
 
 > 从 `src/dreamulator/map/terrain_synthesizer.py` 抽取。  
-> 详细算法参考：`docs/design/pipelines/geological-pipeline.md` §7
+> 详细算法参考：`docs/design/pipelines/geology/geological-pipeline.md` §7
 
 ---
 

@@ -13,7 +13,7 @@
 加噪引导的方式进入网络：条件场与噪声按 `cos(t)·cond + sin(t)·noise`
 混合，SNR 参数控制条件强度：数值越小，条件越强（本库在全球画布上的对照：高程通道取 1.0 时
 模型几乎不理会高程条件，取 0.05 时 92 km 波长的条件结构保留一半以上，见
-[canvas-conditioning-structure.md](../../design/proposals/canvas-conditioning-structure.md) 第 4 节）。另外，气温条件对生成
+[canvas-conditioning-structure.md](../../design/proposals/map/canvas-conditioning-structure.md) 第 4 节）。另外，气温条件对生成
 地形的起伏影响很大：同一块高地换成寒冷的气温，10 km 局部起伏可以增大到两倍以上，模型把寒冷的高地画成冰蚀高山。即使以真实地形的 23 km 块平均为条件，模型给出的 10 km 局部起伏也只有地球实测的约 30–60%（阿尔卑斯与喜马拉雅前缘，
 Copernicus GLO-90 对照），峰顶约 5.8 km；起伏的上限在模型本身。生成过程分两级：粗尺度 U-Net 先在
 64×64 tile 上重新生成粗图（一个条件像素对应 256×256 输出像素），
@@ -47,7 +47,7 @@ $s(z)=\operatorname{sign}(z)\sqrt{|z|}$，其中 $z$ 以米计。这是模型的
 可以有相同的均值与标准差。若假设格内高程服从高斯分布，第 5 百分位米值为均高减去约 1.64485 倍标准差；
 该系数来自[标准正态分位数](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html)，
 格内分布的高斯假设本身仍需观测检验。粗图直写的设计与验收见
-[画布条件场提案](../../design/proposals/canvas-conditioning-structure.md)第 4.2 节。
+[画布条件场提案](../../design/proposals/map/canvas-conditioning-structure.md)第 4.2 节。
 
 ## 原图的潜空间表示与一致性编辑
 
@@ -109,7 +109,7 @@ $M=I+H(T-I)$。这等价于保留原图的低频部分并替换高频部分；�
 局部地球对照显示，明确分频比高斯混合更充分地保留可信波段，但新增纹理仍会增加几何盆地。
 沿用原图洼地深度上限可以减少新增盆地，它也会抬高谷底并引入长波变化，须作为单独的排水修整输出。
 真实地球的高分辨率点值误差在加入生成细节后仍大于单纯插值；原图保留、纹理质量与真实地形恢复分别验收。
-版本化复现工具为 `scripts/media/td_source_detail_qa.py`。区域命令的分频与海岸处理由 `src/dreamulator/media/terrain_blend.py` 实现，模式与采用场合同由[区域包技术参考](../../design/pipelines/region-pack.md#7-区域构建模式)维护。符号约束遇到陆地被压到海平面以下时恢复该像素的原图值；浮点高程与独立海陆掩膜一并保存，整数灰度不能代替类别。
+版本化复现工具为 `scripts/media/td_source_detail_qa.py`。区域命令的分频与海岸处理由 `src/dreamulator/media/terrain_blend.py` 实现，模式与采用场合同由[区域包技术参考](../../design/pipelines/map/region-pack.md#7-区域构建模式)维护。符号约束遇到陆地被压到海平面以下时恢复该像素的原图值；浮点高程与独立海陆掩膜一并保存，整数灰度不能代替类别。
 
 [SDEdit](https://arxiv.org/abs/2108.01073)通过给输入加噪再去噪，在输入忠实度与生成真实感之间取舍。
 它需要修改生成过程，与生成后进行上述分频是两项独立方法；TD 的编码器、噪声日程与分块缓存适配仍需另外验证。
@@ -143,7 +143,7 @@ $M=I+H(T-I)$。这等价于保留原图的低频部分并替换高频部分；�
 3. **无缝只在同一张画布内成立。** 坐标原点和条件场属于一张画布；画布的正方形一旦放大或平移，同一地点的
    采样坐标就变了，得到的是另一张统计相似的地形，已生成的分块必须重算。两张画布之间也是两次独立生成，
    重叠区里要按归属规则取舍并混合（`blend_overlap`，见
-   [canvas-chain.md](../../design/pipelines/canvas-chain.md) 2.4 节）。
+   [canvas-chain.md](../../design/pipelines/map/canvas-chain.md) 2.4 节）。
 
 ## 与本库 SPL 链的分工
 

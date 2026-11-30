@@ -1,6 +1,6 @@
 """Receding-horizon solver for the motions of the continental blocks (G2, §4.6).
 
-Design: ``docs/design/proposals/geological-timeline.md`` §4.3–4.6.  The unknowns
+Design: ``docs/design/proposals/geology/geological-timeline.md`` §4.3–4.6.  The unknowns
 are the Euler poles of every weld group (``paleo_blocks``) in every stage of
 ``stage_myr``, going back from the present.  Present seafloor moves rigidly with
 the nearest continental block of its plate (a passive margin) and exists at a

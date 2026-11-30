@@ -2,7 +2,7 @@
 
 与生成轴（``engine`` / ``map`` / ``civmap``）正交：生成轴产出 derived 数据，
 守护轴校验「设定 vs derived vs 理论」的一致性并做过期检测。设计总纲见
-``docs/design/harness.md``。
+``docs/design/proposals/methodology/harness.md``。
 
 包结构（对应 harness.md §4.1）：
 

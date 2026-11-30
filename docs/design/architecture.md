@@ -1,7 +1,7 @@
 # 项目架构
 
 > 项目目录结构、模块职责与核心设计概念。2026-07-29 文档整理时从 `usage/project-structure.md` 迁入
-> （内容是架构设计而非使用说明）。操作类指南见 [../usage/](../usage/)，设计类文档见本目录其他文件。
+> （内容是架构设计而非使用说明）。操作类指南见 [../usage/](../usage)，设计类文档见本目录其他文件。
 
 ---
 
@@ -57,9 +57,9 @@ dreamulator/
 |------|------|
 | `models/` | Pydantic 数据模型：世界（`WorldConfig`）、分支元数据、层级定义、恒星系、地图数据模型等 |
 | `engine/` | 模拟引擎。每个引擎继承 `BaseEngine`，声明 `layer`、`requires`、`input_files`、`output_files`；`pipeline.py` 拓扑排序后按序执行。已实现：`astronomy`（含纯函数模块 `stellar_physics.py`，输出含 `system_catalog.yaml` 天体统一目录）、`geological`（封装地形管线）、`climate`（含纯函数模块 `climate_physics.py`）；`physical_inputs.py` 统一解析卫星感知物理参数 + `build_system_catalog()` 天体目录合并（stellar.yaml + planets.yaml，后者为共享字段权威），`satellite_dynamics.py` 纯函数提供卫星系统派生量（希尔几何/互希尔间距/稳定极限/同步轨道半径；k₂/Q、J2 类时标待参数 authored 后接入） |
-| `map/` | 地图子系统：CVT 网格生成、板块构造（Cortial 2019 时间演化）、地形合成、边界检测、地理锚定、气候模拟、栅格编解码、外部高度图导入、展示栅格生成、地图 CRUD + 分支继承。算法原理见 [geological-pipeline.md](pipelines/geological-pipeline.md)，系统架构见 [map-system.md](pipelines/map-system.md)，展示栅格见 [display-raster.md](pipelines/display-raster.md) |
+| `map/` | 地图子系统：CVT 网格生成、板块构造（Cortial 2019 时间演化）、地形合成、边界检测、地理锚定、气候模拟、栅格编解码、外部高度图导入、展示栅格生成、地图 CRUD + 分支继承。算法原理见 [geological-pipeline.md](pipelines/geology/geological-pipeline.md)，系统架构见 [map-system.md](pipelines/map/map-system.md)，展示栅格见 [display-raster.md](pipelines/map/display-raster.md) |
 | `civmap/` | 文明地图：真实地球国家/省份底图上的架空领土涂色与时间快照 |
-| `guard/` | 守护轴：校验、审计与设定维护（与生成轴 `engine/` 正交）。含事实上下文（扩展 `doc_render`）、几何/空间查询、过期检测、拷问编排。设计见 [harness.md](proposals/harness.md) |
+| `guard/` | 守护轴：校验、审计与设定维护（与生成轴 `engine/` 正交）。含事实上下文（扩展 `doc_render`）、几何/空间查询、过期检测、拷问编排。设计见 [harness.md](proposals/methodology/harness.md) |
 | `io/` | YAML 文件加载（支持分支继承链查找）和 JSON Schema 生成 |
 | `api.py` / `api_routes/` | FastAPI 应用与路由（worlds、narrate、maps、civmap），同时 serve `frontend/dist/` |
 | `resolver.py` | 层级数据解析器，沿分支继承链向上查找每层的实际数据来源（支持 `_inherit` 深度合并） |
@@ -73,7 +73,7 @@ dreamulator/
 | 脚本 | 用途 |
 |------|------|
 | `export_static.py` | 将世界数据导出为静态 JSON（GitHub Pages 静态模式前置步骤） |
-| `validate_climate.py` | 气候验证 CLI 薄壳（实现在 `dreamulator.validate_climate`；zonal 加权 RMSE、Cohen's Kappa），见 [climate-validation.md](pipelines/climate-validation.md) |
+| `validate_climate.py` | 气候验证 CLI 薄壳（实现在 `dreamulator.validate_climate`；zonal 加权 RMSE、Cohen's Kappa），见 [climate-validation.md](pipelines/climate/climate-validation.md) |
 | `import_earth_elevation.py` | ETOPO1 导入 CLI 薄壳（实现在 `dreamulator.import_earth_elevation`） |
 | `convert_koppen_map.py` | 转换 Beck et al. (2018) Köppen 参考数据 |
 | `prepare_civmap_data.py` | 文明地图底图数据下载与预处理 |
@@ -87,7 +87,7 @@ dreamulator/
 | `api/` | REST API 客户端。`client.ts`（统一入口）、`staticClient.ts`（静态模式只读）、`civmapClient.ts`、`mode.ts`（模式检测） |
 | `components/` | 全局 UI 组件 + `map/` 地图编辑器组件（图层面板、配色、帮助内容） |
 | `pages/` | 页面：首页、世界信息/列表/详情、2D 地图查看器、3D 球面查看器、恒星系查看器、文明地图编辑器、帮助页 |
-| `viewers/` | 可视化器：3D 恒星系（Three.js，详见 [frontend-3d-viewer.md](frontend-3d-viewer.md)）、3D 球面地球（见 [pipelines/map-system.md](pipelines/map-system.md)）、2D 多投影地图（`viewers/map/`，GPU 地形渲染） |
+| `viewers/` | 可视化器：3D 恒星系（Three.js，详见 [frontend-3d-viewer.md](frontend-3d-viewer.md)）、3D 球面地球（见 [pipelines/map-system.md](pipelines/map/map-system.md)）、2D 多投影地图（`viewers/map/`，GPU 地形渲染） |
 | `stores/` | Zustand 全局状态管理 |
 
 ## 核心概念
@@ -118,7 +118,7 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 - **derived/**（JSON）— 引擎计算的物理结果
 
 LLM 只修改 input，引擎负责计算 derived——防止 LLM "幻想"物理结果。
-这一分离在架构层面强制了因果箭头（详见 [vision.md](proposals/vision.md) 的设计哲学）。
+这一分离在架构层面强制了因果箭头（详见 [vision.md](proposals/methodology/vision.md) 的设计哲学）。
 
 input 下的 **Markdown 文档**（`*.md` 与 `design-notes/`）同样属于人类创作，但其中
 引用物理参数处应写 **Jinja2 占位符**（如 `{{ entities.satellite_demo.solar_day_days | round2 }}`），
@@ -138,7 +138,7 @@ input 下的 **Markdown 文档**（`*.md` 与 `design-notes/`）同样属于人�
 文档随演化静默漂移（silent drift / stale memory）。核心理念：**生成轴决定「能造出什么」，
 守护轴决定「造出的东西能不能信任」**。两个守护对象：**引擎代码**（[audit-plan.md](audit-plan.md)
 三波审计）与**世界设定**（设定维护工作流：拷问 → 补全 → 归档 → 过期检测）。设计总纲见
-[harness.md](proposals/harness.md)。
+[harness.md](proposals/methodology/harness.md)。
 
 - **事实上下文**：扩展 `doc_render.py` 渲染上下文至各层 `derived/*_summary.yaml`，作为
   文档模板、决策记录模板与 agent 事实库的单一来源；
@@ -168,7 +168,7 @@ input 下的 **Markdown 文档**（`*.md` 与 `design-notes/`）同样属于人�
 > **静态导出同步原则**：新增 API 端点或数据字段时，必须同步更新 `scripts/release/export_static.py`、
 > `frontend/src/api/staticClient.ts`、`frontend/src/api/client.ts` 三处，否则静态部署后功能缺失。
 
-全球地图的求解器接入方案把正式与试算来源、求解器能力和图层时间口径分开。计划中的[试算计算后端](proposals/browser-playground.md#完整气候接入与验证顺序)复用正式 EBM 管线，并通过同一结果描述接入后续 GCM；只有提供瞬时场的求解器才有「当前」模式。当前浏览器温度预览的实现见[气候实验台](pipelines/browser-playground.md)。
+全球地图的求解器接入方案把正式与试算来源、求解器能力和图层时间口径分开。计划中的[试算计算后端](proposals/frontend/browser-playground.md#完整气候接入与验证顺序)复用正式 EBM 管线，并通过同一结果描述接入后续 GCM；只有提供瞬时场的求解器才有「当前」模式。当前浏览器温度预览的实现见[气候实验台](pipelines/frontend/browser-playground.md)。
 
 ### 多端形态与能力边界
 
@@ -202,19 +202,19 @@ Dreamulator 的核心是一套 Python 引擎与数据契约。CLI、本地前端
 
 手机与窄屏（宽度小于 1024 px）作为纯浏览端：页面只挂载当前布局，避免同时创建两个 WebGL 上下文；地图纹理按 2048 px 宽烘焙，跳过全分辨率海岸线与常用覆盖层的预烘焙，观测柯本栅格也缩到 2048 px，以免共享显存和最大纹理尺寸成为黑屏来源。2D 地图支持单指平移与双指缩放。世界构建、地形细化与气候实验台不开放，界面提示改到电脑端操作；手机端的定位是查看地图、图例与单元格信息。
 
-静态站的地图去重与体积预算见[地图系统](pipelines/map-system.md)，浏览器试算与细化的能力边界见[浏览器实验台](pipelines/browser-playground.md)。
+静态站的地图去重与体积预算见[地图系统](pipelines/map/map-system.md)，浏览器试算与细化的能力边界见[浏览器实验台](pipelines/frontend/browser-playground.md)。
 
 ### 地图子系统
 
 行星地图采用**栅格高度图 + Voronoi 语义网络**混合表示：CVT 球面网格承载语义数据
 （板块、气候、生态），最终可视化时投影为 2D 栅格。设计文档：
 
-- [geological-pipeline.md](pipelines/geological-pipeline.md) — 12 阶段地形生成管线技术参考（算法原理、数学公式、论文解读）
+- [geological-pipeline.md](pipelines/geology/geological-pipeline.md) — 12 阶段地形生成管线技术参考（算法原理、数学公式、论文解读）
 - [data-model.md](data-model.md) — 世界数据模型入口（目录、产物、分辨率阶梯、权威与派生）
-- [map-system.md](pipelines/map-system.md) — 地图系统架构（数据模型、多投影 GPU 渲染、API 端点）
-- [display-raster.md](pipelines/display-raster.md) — L1 展示栅格（16K 彩色图、16 位 DEM、瓦片与查看器设备档位）
-- [climate-pipeline.md](pipelines/climate-pipeline.md) — 气候引擎实现架构（模块、执行顺序、各阶段物理）
-- [climate-validation.md](pipelines/climate-validation.md) — 真实地球数据验证方法
+- [map-system.md](pipelines/map/map-system.md) — 地图系统架构（数据模型、多投影 GPU 渲染、API 端点）
+- [display-raster.md](pipelines/map/display-raster.md) — L1 展示栅格（16K 彩色图、16 位 DEM、瓦片与查看器设备档位）
+- [climate-pipeline.md](pipelines/climate/climate-pipeline.md) — 气候引擎实现架构（模块、执行顺序、各阶段物理）
+- [climate-validation.md](pipelines/climate/climate-validation.md) — 真实地球数据验证方法
 
 操作指南见 [../usage/map-workflow.md](../usage/map-workflow.md) 和 [../usage/civmap-guide.md](../usage/civmap-guide.md)。
 

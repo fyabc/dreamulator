@@ -293,7 +293,7 @@ Köppen 在同一世界上那种 71% 的虚高。
 
 两者的修法相反，所以不存在一个统一的「按年长缩放」补丁。这把判据按量纲分成三类的必要性
 摆到了明面上（速率与比值可移植；瞬时阈值受窗口宽度影响；绝对时长不可移植），而这三分法已经
-写进 [气候管线文档](../../design/pipelines/climate-pipeline.md) 的 Köppen 一节。
+写进 [气候管线文档](../../design/pipelines/climate/climate-pipeline.md) 的 Köppen 一节。
 
 ## 5. 结语
 

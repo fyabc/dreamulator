@@ -240,7 +240,7 @@ def main() -> None:
 共同边界两侧是相隔一个格距的像素，因此剖面保留自然高差；相同位置的读取一致性另由逐值核对证明。
 [完整统计](report.json)记录来源、逐冰体校正、冰量与精度。
 
-方法依据为[既有亚格子冰面方案](../../../docs/design/proposals/canvas-glacial-landforms.md#404-初版细尺度覆冰与形态验收)
+方法依据为[既有亚格子冰面方案](../../../docs/design/proposals/map/canvas-glacial-landforms.md#404-初版细尺度覆冰与形态验收)
 以及[PISM 的独立参考高程约定](https://www.pism.io/docs/climate_forcing/atmosphere.html#adjustments-using-modeled-change-in-surface-elevation)。
 """
     (args.output / "README.md").write_text(text, encoding="utf-8")

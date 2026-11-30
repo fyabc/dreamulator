@@ -115,7 +115,7 @@ RTX 2070 SUPER、Chrome 155。
 
 | 它的做法 | 本库现状 | 可行的对应动作 |
 |---|---|---|
-| **迭代过程可见**：模式一边积分一边出图，并区分当前、月度和年均。 | EBM 在构建完成后发布月度和年均结果。数值迭代不是天气时间轴。 | EBM 显示计算阶段；GCM 从积分状态抽取瞬时帧。具体口径见[气候求解器与时间模式](proposals/frontend-entry.md#气候求解器与时间模式)。 |
+| **迭代过程可见**：模式一边积分一边出图，并区分当前、月度和年均。 | EBM 在构建完成后发布月度和年均结果。数值迭代不是天气时间轴。 | EBM 显示计算阶段；GCM 从积分状态抽取瞬时帧。具体口径见[气候求解器与时间模式](proposals/frontend/frontend-entry.md#气候求解器与时间模式)。 |
 | **参数面板即文档**：每个输入旁写明单位与陷阱（「CO₂ 填 bar 不是 ppm，550 ppm 填 0.00055」「只填 CO₂ 会得到纯 CO₂ 大气」） | 参数散在 yaml 与提案里，非专业用户无从下手 | 与正在做的非专业用户导入功能合并：导入面板直接给单位、范围与常见错误 |
 | **地形导入即用**：2:1 等距圆柱灰度 PNG 加可选陆地掩膜，灰度海平面阈值与最大高程两个数，浏览器本地读取不上传 | 本库有完整地形但没有「给外部模型用」的出口 | 一个导出命令产出同格式的两张图与参数清单，让本库的世界能直接喂给任何这类工具 |
 
@@ -130,7 +130,7 @@ RTX 2070 SUPER、Chrome 155。
 
 把三条路线分开看，答案不同。
 
-**工程可行性确实提高了。** [GCM 方案](proposals/climate-gcm-plan.md)不自研的三条理由里，隐含
+**工程可行性确实提高了。** [GCM 方案](proposals/climate/climate-gcm-plan.md)不自研的三条理由里，隐含
 一条是「重写一个 GCM 工程量太大」，而这个前提被推翻了：一个人在约一周内（10-25 建库、10-31
 已能跑 T42 并支持地形导入）完成了重写，规模是 40 万字节 TypeScript 加 12 万字节 WGSL，而 GPU
 路径的每步墙钟与原生 Fortran 相当甚至更快（见 §2）。它还顺带解掉了本库记录的两个痛点——自转周期不等于一天时的日照
@@ -195,7 +195,7 @@ NCEP 观测确认的。若 GCM 改为自研，它会与 EBM 共享同一套关�
 云少使行星反照率降到 26.7%，多吸收约 5 W/m²，这正是它大气顶净辐射还剩 +5 W/m²、温度每年还升
 0.22 K 的来源，而本机正典的净辐射在零附近振荡、温度平在 12.0 到 12.3 °C，已经平衡。
 
-**洋面云量差一成这一条值得单独追**，因为[柱辐射场的输入限制](proposals/column-radiation-field.md#2-输入限制与已有判决)的
+**洋面云量差一成这一条值得单独追**，因为[柱辐射场的输入限制](proposals/climate/column-radiation-field.md#2-输入限制与已有判决)的
 结论是分层云量目前只有 ExoPlaSim 能给（技术债 51）。若将来想让快速模式复用它的云顶结构，必须
 先知道它的云为什么与原版差一成；候选是 20 对 45 分钟的时间步长，或者重写的云方案与 Fortran 不
 等价。另有两处配置差异记此备查：它的界面没有平板海洋水平热扩散的旋钮（本机正典用 `NHDIFF=1`、
@@ -337,9 +337,9 @@ Dreamulator 可以将这一做法用于右侧检查栏。正式模式定位球�
 
 [Web‑ExoPlaSim QoL 的降尺度模块](https://github.com/Astervolans/web-exoplasim-qol/blob/9d311d538c1e0ea4aa6f6eb3f13f45a38479b922/src/model/climate/gcm/downscale/index.ts)将原始地形按输出格点重采样，并预计算模式网格四邻点的双线性权重。温度额外根据模式高程与细地形的差值修正。它从局部 3 × 3 模式网格回归温度递减率，在邻域高差不足 100 m 时采用 6.5 K/km，并将递减率限制在 0 至 9.8 K/km。该视图对降水等其他连续场只做插值，不重新计算大气。
 
-Dreamulator 的正式模拟使用不规则球面网格，不直接移植对方的高斯网格索引或回归。当前展示采用[地图系统的连续场插值和画布高程修正](pipelines/map-system.md)，保留原始模式网格供对照。
+Dreamulator 的正式模拟使用不规则球面网格，不直接移植对方的高斯网格索引或回归。当前展示采用[地图系统的连续场插值和画布高程修正](pipelines/map/map-system.md)，保留原始模式网格供对照。
 
-[Web‑ExoPlaSim QoL 的分类模块](https://github.com/Astervolans/web-exoplasim-qol/blob/9d311d538c1e0ea4aa6f6eb3f13f45a38479b922/src/model/climate/gcm/classification/index.ts)先降尺度逐月气温和降水，再逐像素重判柯本类别。它还为[海洋细分类](https://github.com/Astervolans/web-exoplasim-qol/blob/9d311d538c1e0ea4aa6f6eb3f13f45a38479b922/src/model/climate/classification/koppen/ocean/index.ts)降尺度表面温度与海冰。它用最冷月海温区分热带和温带海域，用逐月覆盖率区分季节性和常年海冰。Dreamulator 采用先插值再分类的顺序。海域分带和数据缺失时的处理见[气候地图技术参考](pipelines/browser-playground.md#地图内的气候试算)。
+[Web‑ExoPlaSim QoL 的分类模块](https://github.com/Astervolans/web-exoplasim-qol/blob/9d311d538c1e0ea4aa6f6eb3f13f45a38479b922/src/model/climate/gcm/classification/index.ts)先降尺度逐月气温和降水，再逐像素重判柯本类别。它还为[海洋细分类](https://github.com/Astervolans/web-exoplasim-qol/blob/9d311d538c1e0ea4aa6f6eb3f13f45a38479b922/src/model/climate/classification/koppen/ocean/index.ts)降尺度表面温度与海冰。它用最冷月海温区分热带和温带海域，用逐月覆盖率区分季节性和常年海冰。Dreamulator 采用先插值再分类的顺序。海域分带和数据缺失时的处理见[气候地图技术参考](pipelines/frontend/browser-playground.md#地图内的气候试算)。
 
 ## 参考资料
 

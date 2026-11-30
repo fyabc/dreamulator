@@ -350,9 +350,9 @@ h_cap = min((bed − snowline)·0.5, cap_max)    （snowline = 1200 m, cap_max =
 
 ## 6. 相关文档
 
-- `docs/design/pipelines/geological-pipeline.md` §8 —— 实现与参数表
+- `docs/design/pipelines/geology/geological-pipeline.md` §8 —— 实现与参数表
 - `docs/knowledge/geology/isostasy_elevation_limits.md` —— 高程的物理上界（岩石强度侧）
-- `docs/design/pipelines/climate-pipeline.md` —— 气候层的冰反照率与雪线判据（消费冰面高程）
+- `docs/design/pipelines/climate/climate-pipeline.md` —— 气候层的冰反照率与雪线判据（消费冰面高程）
 
 ## 参考资料
 

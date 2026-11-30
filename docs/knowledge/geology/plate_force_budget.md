@@ -69,7 +69,7 @@ Gianni 等（2026）给出了一个被此前忽视的机制。加利福尼亚湾
 列为**先验**而非派生量。
 
 把力矩平衡搬进来会影响三处，均登记在
-`docs/design/proposals/geological-timeline.md` 与 `geology-layer-improvement.md`：
+`docs/design/proposals/geology/geological-timeline.md` 与 `geology-layer-improvement.md`：
 
 1. 速度从先验变成派生量，减少自变量（纪律第 1 条）。
 2. 俯冲的主动与被动之分需要力收支才能判别，而那决定岛弧、增生楔与陆壳是否增生

@@ -193,15 +193,15 @@ uv run dreamulator serve
 | [文明地图指南](docs/usage/civmap-guide.md) | 真实地球底图、架空国家涂色、时间快照 |
 | [3D 可视化器](docs/usage/frontend-3d-viewer.md) | 恒星系视图 + 球面地球操作指南 |
 | [架构设计](docs/design/architecture.md) | 项目架构、层级系统、分支管理、input/derived 分离 |
-| [守护轴 / Harness](docs/design/proposals/harness.md) | 校验、审计与设定维护：与模拟引擎正交的守护轴 |
-| [地形管线](docs/design/pipelines/geological-pipeline.md) | 12 阶段算法、Cortial 2019 板块剖分、geography.yaml 锚定 |
-| [气候引擎](docs/design/pipelines/climate-pipeline.md) | 1D 谱解 EBM + Hadley 环流 + 质量守恒水汽预算 + 季风动力学 + Köppen 分类 |
+| [守护轴 / Harness](docs/design/proposals/methodology/harness.md) | 校验、审计与设定维护：与模拟引擎正交的守护轴 |
+| [地形管线](docs/design/pipelines/geology/geological-pipeline.md) | 12 阶段算法、Cortial 2019 板块剖分、geography.yaml 锚定 |
+| [气候引擎](docs/design/pipelines/climate/climate-pipeline.md) | 1D 谱解 EBM + Hadley 环流 + 质量守恒水汽预算 + 季风动力学 + Köppen 分类 |
 
 ## 路线图
 
 **当前状态**：Phase 1–2.5 已完成（项目骨架、CLI、3D/2D 可视化、地形真实感增强）；Phase 3A 气候引擎核心已合并、精度调优进行中（1D EBM、季节模型、质量守恒水汽预算、季风动力学、月度场、对照 Beck 2018 的真实地球验证）；守护轴 Harness 已实现（`dreamulator guard` CLI + API）；河网已落地、流水侵蚀转局地高清精修（3B）。后续方向：文明半格式化管理（3C）、世界线 Diff（3D）、LLM 叙事桥（3E）。
 
-完整路线图、竞品分析与设计参考见 [docs/design/roadmap.md](docs/design/roadmap.md)；项目长期愿景见 [docs/design/proposals/vision.md](docs/design/proposals/vision.md)。
+完整路线图、竞品分析与设计参考见 [docs/design/roadmap.md](docs/design/roadmap.md)；项目长期愿景见 [docs/design/proposals/methodology/vision.md](docs/design/proposals/methodology/vision.md)。
 
 ## 许可证
 

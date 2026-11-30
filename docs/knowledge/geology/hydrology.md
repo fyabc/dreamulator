@@ -4,8 +4,8 @@
 > `src/dreamulator/media/canvas_hydrology.py`（全局前沿参照实现）、
 > `src/dreamulator/media/canvas_hydrology_tiled.py`（分块三段式填平与汇流，含
 > `_hydrology_kernels.py` 的 numba 内核）与 `src/dreamulator/map/prog_erosion.py`（汇流、
-> 河网、湖泊）。设计：`docs/design/pipelines/geological-pipeline.md` §9、
-> `docs/design/pipelines/canvas-chain.md`。把结果画到图上的语义选择（洼地 fill/breach
+> 河网、湖泊）。设计：`docs/design/pipelines/geology/geological-pipeline.md` §9、
+> `docs/design/pipelines/map/canvas-chain.md`。把结果画到图上的语义选择（洼地 fill/breach
 > 二分、河链提取、湖渲色与门槛）见
 > [cartography/drainage_cartography.md](../cartography/drainage_cartography.md)。
 
@@ -85,7 +85,7 @@ $C_8 = \sum_i L_i\cos(8\theta_i)/\sum_i L_i$。正值表示方向集中在 45° 
 22.22%。这个比例是对照值，真实河网可以受山带与谷地影响而有优势方向。诊断同时报告
 全体线段、至少四个像素长的线段和至少 1 km 长的线段；最后两项衡量直线段，不能解释为
 整条河流的长度。解析斜坡按多个角度旋转后再走同一套路由与导出代码，才是离散方向误差
-的因果对照。诊断实现和运行入口见[画布链第 3.6.1 节](../../design/pipelines/canvas-chain.md#361-河线方向诊断)。
+的因果对照。诊断实现和运行入口见[画布链第 3.6.1 节](../../design/pipelines/map/canvas-chain.md#361-河线方向诊断)。
 
 ### 4.2 D∞ 的连续坡向与双接收格
 
@@ -348,7 +348,7 @@ $b\leq0$ 与 $2a+b\leq0$，即可约束整段导数。代码以 $10^{-9}$ m 的�
 原始接收图的无交叉性质不会自动传给平滑曲线。
 
 路由内核为 `src/dreamulator/map/river_routing.py`，区域正式链接入方式见
-[区域数据包第 7.1 节](../../design/pipelines/region-pack.md#71-区域水文的接收格与河线)。
+[区域数据包第 7.1 节](../../design/pipelines/map/region-pack.md#71-区域水文的接收格与河线)。
 研究入口 `scripts/media/constrained_receiver_local.py` 重导出相同内核，同窗口对照与独立线段
 交叉检查由 `scripts/media/compare_constrained_receivers.py` 维护。它借鉴 D16 的方向
 扩展与 GRASS `r.flow` 的下降、障碍检查原则，没有复现 D16 的完整规则。
@@ -386,7 +386,7 @@ $b\leq0$ 与 $2a+b\leq0$，即可约束整段导数。代码以 $10^{-9}$ m 的�
 不增加新的物理参数，也不要求高程最大的候选优先获准。
 
 画布内核位于 `src/dreamulator/media/canvas_routing.py`，正式接口见
-[画布链第 3.3 节](../../design/pipelines/canvas-chain.md#33-平地的排水顺序)。
+[画布链第 3.3 节](../../design/pipelines/map/canvas-chain.md#33-平地的排水顺序)。
 区域的稳定高程顺序取舍继续由第 4.4.1 节维护；两者共享长边可行性判据和单接收格水量语义。
 
 ## 5. 汇流累积（拓扑排序）

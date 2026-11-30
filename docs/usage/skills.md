@@ -19,7 +19,7 @@ Claude Code 以 `/技能名 参数` 触发，Codex 以 `$技能名 参数` 触�
 
 ## /grill-world — 世界设定拷问
 
-**守护轴（harness）的交互式入口**（设计见 [harness.md](../design/proposals/harness.md) §9、§14）。
+**守护轴（harness）的交互式入口**（设计见 [harness.md](../design/proposals/methodology/harness.md) §9、§14）。
 
 - **触发**：`/grill-world <world> [layer] [质疑]`
 - **依赖**（守护轴内核，均已落地）：

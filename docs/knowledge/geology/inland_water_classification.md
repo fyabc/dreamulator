@@ -3,10 +3,10 @@
 > 实现：`src/dreamulator/map/water_bodies.py`（分类）、`src/dreamulator/engine/ecology.py`
 > 与 `civilization.py`（下游消费）、`src/dreamulator/map/climate_simulator.py`（湖面
 > 温度机制）。管线细节见
-> [ecology-pipeline.md](../../design/pipelines/ecology-pipeline.md) 与
-> [civilization-pipeline.md](../../design/pipelines/civilization-pipeline.md)；
+> [ecology-pipeline.md](../../design/pipelines/ecology/ecology-pipeline.md) 与
+> [civilization-pipeline.md](../../design/pipelines/civilization/civilization-pipeline.md)；
 > 湖命运的 P−E 判决提案见
-> [水体分区水位与湖泊状态](../../design/proposals/water-body-levels.md)。
+> [水体分区水位与湖泊状态](../../design/proposals/map/water-body-levels.md)。
 
 梦想机的地表水划分用**两个正交字段**表达，缺一不可：
 

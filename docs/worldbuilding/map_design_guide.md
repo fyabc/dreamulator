@@ -4,7 +4,7 @@
 2026-08 重写；旧版"内置编辑器"工作流已随 ADR-001 废弃）。
 
 操作层面的完整流程见 [`../usage/map-workflow.md`](../usage/map-workflow.md)；
-算法原理见 [`../design/pipelines/geological-pipeline.md`](../design/pipelines/geological-pipeline.md)。
+算法原理见 [`../design/pipelines/geological-pipeline.md`](../design/pipelines/geology/geological-pipeline.md)。
 
 ## 参考资源
 
@@ -139,7 +139,7 @@ refugia（气候振荡期的物种蓄水池）。
    编辑 `terrain_config.yaml` + `geography.yaml` 迭代海陆格局
 2. **检查**：MapViewer 看板块/边界/高程图层；对照本文检查单
 3. **气候联调**：`build --only climate` 后看 Köppen 分布是否符合直觉
-4. **可选精细化**：Gaea 局部往返（[gaea-refinement.md](../design/proposals/gaea-refinement.md)，纸面阶段）
+4. **可选精细化**：Gaea 局部往返（[gaea-refinement.md](../design/proposals/map/gaea-refinement.md)，纸面阶段）
    或高度图导入模式
 5. **定稿**：地图产物是构建输出，已被 `.gitignore` 忽略、不入 git——设定
    （`terrain_config.yaml` + `geography.yaml` + 种子）即单一事实源，任何机器可重建

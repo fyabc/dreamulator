@@ -2,7 +2,7 @@
 
 按域分组，共 73 个脚本（含 gcm/ 子组 6 个）。一律在仓库根目录以 `uv run python scripts/<组>/<脚本>.py` 运行。
 新增脚本放入对应组；跨组通用工具放 `dev/`。本说明只到目录级——单个脚本的用途看其
-模块 docstring，气候诊断的方法论见 `docs/design/proposals/climate-layer-improvement.md` §6
+模块 docstring，气候诊断的方法论见 `docs/design/proposals/climate/climate-layer-improvement.md` §6
 与 `docs/usage/climate-validation-workflow.md`。
 
 ## climate/gcm/ — ExoPlaSim offline oracle（6 个）
@@ -117,10 +117,10 @@ Diviner 为观测级地表温度例外），provenance 随导出文件走。原�
   年龄、高程以及空缺与重叠面积；
   `--observed-age` 用观测年龄网格（Seton 等 2020）检验合成年龄，用于 earth 地图；`--history`
   改为逐步倒推（阶段欧拉极、补洋壳、造山带回退、裂谷合拢与板块合并）。设计见
-  `docs/design/proposals/geological-timeline.md`。
+  `docs/design/proposals/geology/geological-timeline.md`。
 - `plate_topology.py` — 板块拓扑层诊断：从引擎板块提取球面边界图（三联点与带类型的边界段），每个
   时刻栅格化并报告拓扑规则；`--walk` 跑逐步倒推（地壳质点、体积账本、作者缝合带，保留作对照），
-  `--plot` 画出各时刻的边界类型与三联点。设计见 `docs/design/proposals/geological-timeline.md`
+  `--plot` 画出各时刻的边界类型与三联点。设计见 `docs/design/proposals/geology/geological-timeline.md`
   （板块拓扑层在附录 A）。
 - `ocean_crust_transport.py` 提供外部历史模型示踪的搬运助手。它用已确认归属选择有效板块或变形网络，再调用 pyGPlates 的原生点搬运接口；未知重叠保留未确认状态，数值移除与俯冲消费另行核查。
 
@@ -135,7 +135,7 @@ Diviner 为观测级地表温度例外），provenance 随导出文件走。原�
 ## media/ — 视频素材与外部渲染链
 
 Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
-`docs/design/proposals/blender-render-pipeline.md`：工程与渲染输出入
+`docs/design/proposals/media/blender-render-pipeline.md`：工程与渲染输出入
 主仓库 `exports/`，不入 git；`.blend` 一律由脚本从数据包重建）。
 
 - `starfield.py` 把 HYG 星表（`ra_deg`/`dec_deg`/`vmag`/`ci`）转成渲染用的单位方向、像素半径、发射强度与色板；纯 numpy，不依赖 Blender。使用 `uv run python scripts/media/starfield.py --catalog <hyg.csv> --fov-deg 35`。

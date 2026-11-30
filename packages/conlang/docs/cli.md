@@ -62,7 +62,7 @@ $ conlang convert "həlˈəʊ" -f ipa --check
 | `xs` | `xsampa` |
 | `asc` | `asciipa` |
 
-> 参见 [`docs/asciipa-vs-xsampa.md`](./asciipa-vs-xsampa.md) 了解各方案的设计差异。
+> 参见 [`docs/asciipa-vs-xsampa.md`](asciipa-vs-xsampa.md) 了解各方案的设计差异。
 
 ### `conlang sca run`
 

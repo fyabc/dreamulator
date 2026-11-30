@@ -2,10 +2,10 @@
 
 本文档是 dreamulator 地图子系统的**操作手册**：如何生成地图、在查看器中查看与迭代、
 导入外部高度图。算法原理与配置字段全表的技术参考在
-[geological-pipeline.md](../design/pipelines/geological-pipeline.md)（管线）与
-[map-system.md](../design/pipelines/map-system.md)（系统架构）；本文不复述。
+[geological-pipeline.md](../design/pipelines/geology/geological-pipeline.md)（管线）与
+[map-system.md](../design/pipelines/map/map-system.md)（系统架构）；本文不复述。
 
-> **相关文档**：[地图系统架构](../design/pipelines/map-system.md) ·
+> **相关文档**：[地图系统架构](../design/pipelines/map/map-system.md) ·
 > [文明地图使用指南](civmap-guide.md) · [地形微调诊断](../worldbuilding/terrain_tuning_guide.md)
 
 ---
@@ -38,7 +38,7 @@ dreamulator 的地图系统采用**球面质心 Voronoi 镶嵌（Spherical CVT�
 ~391 s（v0.36.0 口径；性能剖析见 [design/profiling.md](../design/profiling.md)）。
 
 各相位的算法原理（Cortial 2019 板块演化、边界效应地形、fBm、海陆判定、封闭盆地
-湖泊）见 [geological-pipeline.md](../design/pipelines/geological-pipeline.md)。
+湖泊）见 [geological-pipeline.md](../design/pipelines/geology/geological-pipeline.md)。
 
 ---
 
@@ -102,7 +102,7 @@ uv run dreamulator map display myworld --planet planet_gaia
 ## 3. 配置参数
 
 地图生成的配置文件是 `layers/geological/input/terrain_config.yaml`（分支中可覆盖），
-完整字段表见 [geological-pipeline.md](../design/pipelines/geological-pipeline.md) 与
+完整字段表见 [geological-pipeline.md](../design/pipelines/geology/geological-pipeline.md) 与
 `TerrainPipelineConfig`（`src/dreamulator/map/pipeline_types.py`，字段注释即文档）。
 海陆分布的「创意设定」不在此文件——用 `geography.yaml` 地理锚定（大陆锚点 + 陆地
 偏置场，见 [design_patterns.md](../worldbuilding/design_patterns.md) 模式 9）。
@@ -124,7 +124,7 @@ uv run dreamulator map display myworld --planet planet_gaia
 
 **气候参数不在地形配置里**：温度/降水由气候引擎从恒星强迫（光度/轨道/倾角/温室）
 第一性推导，调气候请改 `stellar.yaml` / `planets.yaml` 或 climate 小节的物理旋钮
-（见 [climate-pipeline.md](../design/pipelines/climate-pipeline.md) §13 常数表）。
+（见 [climate-pipeline.md](../design/pipelines/climate/climate-pipeline.md) §13 常数表）。
 
 ---
 
@@ -162,7 +162,7 @@ UI 按学科组织为五个面板组（**地形 / 气候 / 生态 / 文明 / 开
 
 真实地球等使用观测分类的地图默认显示「观测网格」，不会拿其他来源的月度温度和降水重算类别。发布包包含同版原始分类时，可以切换到「高分辨率观测」。此时地图直接显示原始分类，不在类别之间插值；右栏单元格和统计仍按观测网格读取。
 
-南极和里海在两种视图中的颜色可能不同，分别见[南极的冰盖分类](../design/pipelines/earth-real-data.md#南极的柯本分类为何随显示模式变化)和[里海的水体掩膜](../design/pipelines/earth-real-data.md#里海为何会显示陆地柯本类别)。
+南极和里海在两种视图中的颜色可能不同，分别见[南极的冰盖分类](../design/pipelines/geology/earth-real-data.md#南极的柯本分类为何随显示模式变化)和[里海的水体掩膜](../design/pipelines/geology/earth-real-data.md#里海为何会显示陆地柯本类别)。
 
 「叠加图层」顶部的「粒子流」开关把风场/洋流从箭头切换为沿流场平流的粒子拖尾
 （nullschool 式）。风场粒子按风速着色（蓝=慢 → 红=快），洋流粒子按暖/寒着色
@@ -444,7 +444,7 @@ API 模式提供。面板接受 8 位或 16 位 PNG、16 位 TIFF、32 位浮点
   浮点图填满刻度的比例，界面会按源图位深换算）、纯白对应的高度，以及要假设的海底深度
   （图里没有水深，所有海格都取这个值）；值本身就是米
   的浮点 TIFF 用 `metres` 模式。不给映射时按地图现有的刻度当作 `range` 读。三种模式的
-  精确定义见[地图系统](../design/pipelines/map-system.md)的「高程语义与导入契约」一节。
+  精确定义见[地图系统](../design/pipelines/map/map-system.md)的「高程语义与导入契约」一节。
 - 预览和导入结果都会报告陆地占比、一级灰度对应多少米和海底是否为假设值。陆地占比分两种：「陆地占行星表面」
   按每行的球面面积加权，「陆地占图像像素」是等距圆柱图的
   像素比例，后者会高估高纬陆地。8 位图只有 256 级，陆地部分每级可能有几十米，能用 16 位就用 16 位。
@@ -511,7 +511,7 @@ uv run dreamulator serve --data-dir exports/elevation-import/<本次目录>/worl
 
 在 API 模式查看样例时检查温度、降水、月度图层和单元格读数，切换平面与球面后核对位置。
 导入、取消、错误恢复、预算和连续空间浏览的产品验收由
-[前端入口提案](../design/proposals/frontend-entry.md#8-分阶段验收)维护。
+[前端入口提案](../design/proposals/frontend/frontend-entry.md#8-分阶段验收)维护。
 
 ### 锚定灰度图格式规范
 
@@ -594,5 +594,5 @@ A: 不需要 `--force`——子阶段缓存按输入指纹自动失效，只重�
 ## 参考资料
 
 - **技术论文**: Cortial et al. 2019 *Procedural Tectonic Planets*（解读见
-  [geological-pipeline.md 附录](../design/pipelines/geological-pipeline.md)）
+  [geological-pipeline.md 附录](../design/pipelines/geology/geological-pipeline.md)）
 - **科普视频**: [Fractal Philosophy — *Maps: Fractals, Tectonics and the Fourth Dimension*](https://www.bilibili.com/video/BV1n2i7BrEmq)（B站中字）— 分形几何、板块动力学与高维空间映射的可视化讲解

@@ -142,7 +142,7 @@ L = |u|·τ —— 这是洋流对气候影响的距离标度，也是引擎 SST
 `scripts/climate/diagnose_ocean_gateways.py` 在世界网格上找出门槛落在给定海平面窗口内的海峡：分隔型（某片
 水体的唯一出口，给出门槛深度与被断开的面积）与捷径型（关闭后两侧仍连通但需绕行，给出绕行倍数），并估计
 门槛处宽度随海平面的变化。海平面本身随温度的变化见 [sea_level.md](sea_level.md)。
-详见 `docs/design/pipelines/geological-pipeline.md` §3.5（高程锚定 + sea_level_offset_m）
+详见 `docs/design/pipelines/geology/geological-pipeline.md` §3.5（高程锚定 + sea_level_offset_m）
 
 ## 4. 年际变率：ENSO 类振荡
 

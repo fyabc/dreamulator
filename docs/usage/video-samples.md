@@ -15,7 +15,7 @@
    `exports/weather/demo-gcm-t42`（2250 帧、4 小时间隔的逐帧云量、云顶高度、
    双层风场与太阳直射点，出自 20 分钟积分步长基准配置的高频年）。包的生成方法见
    [exoplasim-gcm.md](exoplasim-gcm.md) 与
-   [../design/pipelines/gcm-weather-pack.md](../design/pipelines/gcm-weather-pack.md)。
+   [../design/pipelines/gcm-weather-pack.md](../design/pipelines/climate/gcm-weather-pack.md)。
 3. **ffmpeg**：视频脚本优先找系统 ffmpeg，找不到就回退
    `imageio-ffmpeg`。手册统一用 `uv run --with imageio-ffmpeg python ...`，
    不污染项目依赖。
@@ -135,7 +135,7 @@ uv run --with imageio-ffmpeg python scripts/media/eclipse_flow_video.py \
 
 掩食几何（精确圆透镜交叠，非圆形暗斑近似）在
 `src/dreamulator/media/eclipse_geometry.py`，实现说明见
-[../design/pipelines/orbital-weather-globe.md](../design/pipelines/orbital-weather-globe.md)。
+[../design/pipelines/orbital-weather-globe.md](../design/pipelines/climate/orbital-weather-globe.md)。
 
 ## 5. 板块运动视频（paleo_solve → paleo_render）
 

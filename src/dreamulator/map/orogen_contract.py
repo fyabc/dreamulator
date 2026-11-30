@@ -1,6 +1,6 @@
 """History contract, orogen part: convergent boundary segments and their shortening history.
 
-Design: ``docs/design/proposals/history-contract.md`` §3 (contract) and
+Design: ``docs/design/proposals/geology/history-contract.md`` §3 (contract) and
 ``docs/knowledge/geology/orogen_topography.md`` §2 (retained shortening).  For every
 convergent boundary segment the contract gives the collision onset age, the
 convergence integrated since onset, the post-collision continental subduction time and,
@@ -64,7 +64,7 @@ DEFAULT_BREAKOFF_MY = 10.0
 # convergence-weighted ratio is 0.026, median 0.015, central Andes ~0.07.  No kinematic
 # criterion tested (upper-plate trenchward velocity, the Lallemand 2008 neutral-arc law,
 # slab-edge distance) predicts the per-margin ratio better than this constant
-# (docs/design/proposals/orogen-topography.md §4); the central Andes excess needs interface
+# (docs/design/proposals/geology/orogen-topography.md §4); the central Andes excess needs interface
 # friction, which a fictional world cannot derive.
 DEFAULT_UPPER_PLATE_RATIO = 0.026
 # The boundary reshaping after tectonic evolution (segment shaping, noise warping,

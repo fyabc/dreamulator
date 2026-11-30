@@ -108,7 +108,7 @@ GPlately 1.3.0 的 `_DefaultCollision` 对未单独配置的边界类型仍使�
 
 pyGPlates 1.0.0 的批量拓扑搬运会把刚命中的多边形移到搜索列表前部。在多边形重叠处，搜索顺序因此可能影响后续点的归属；实现见[版本固定的拓扑搬运源码](https://github.com/GPlates/GPlates/blob/PyGPlates-1.0.0/src/app-logic/TopologyReconstruct.cc)。已有可靠归属且该拓扑仍有效、仍包含示踪点时，可以显式调用该拓扑的 `reconstruct_point`，消除跨点搜索顺序的影响。没有可靠归属的重叠应单独标记，不能把固定遍历顺序当作物理归属证据。该处理属于数值稳定化；板块的阶段旋转和网络变形仍由[原生板块接口](https://www.gplates.org/docs/pygplates/generated/pygplates.ResolvedTopologicalBoundary.html#pygplates.ResolvedTopologicalBoundary.reconstruct_point)与[原生网络接口](https://www.gplates.org/docs/pygplates/generated/pygplates.ResolvedTopologicalNetwork.html#pygplates.ResolvedTopologicalNetwork.reconstruct_point)计算。
 
-本库的刚性旋转实现为 `src/dreamulator/map/paleo_kinematics.py` 中的 `rotation_matrices`，洋壳形成示踪仍是候选；生产契约由[历史契约](../../design/proposals/history-contract.md)维护。业界方法与初始化限制见 [GPlately 1.3.0 的 SeafloorGrid 文档](https://gplates.github.io/gplately/v1.3.0/oceans.html)。
+本库的刚性旋转实现为 `src/dreamulator/map/paleo_kinematics.py` 中的 `rotation_matrices`，洋壳形成示踪仍是候选；生产契约由[历史契约](../../design/proposals/geology/history-contract.md)维护。业界方法与初始化限制见 [GPlately 1.3.0 的 SeafloorGrid 文档](https://gplates.github.io/gplately/v1.3.0/oceans.html)。
 
 ## 不确定度与适用范围
 

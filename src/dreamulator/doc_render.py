@@ -4,7 +4,7 @@ World documents (``layers/*/input/*.md`` and ``design-notes/*.md``) may embed
 ``{{ ... }}`` placeholders referencing the single source of truth for world
 facts: the entity-addressed fact context built by
 ``guard/facts.py::build_fact_context`` (``system_catalog.yaml`` + per-layer
-``*_summary.yaml``, see ``docs/design/harness.md`` §5). Entities are keyed by
+``*_summary.yaml``, see ``docs/design/proposals/methodology/harness.md`` §5). Entities are keyed by
 stable ID (``{{ entities.satellite_demo.axial_tilt_deg }}``); per-layer
 aggregates live under ``aggregates.climate`` / ``.ecology`` / ``.civilization``.
 

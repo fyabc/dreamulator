@@ -1,7 +1,7 @@
 """Surface process on a regular grid: incision, threshold hillslopes, sediment, lake infill.
 
 The physics of the canvas erosion-deposition stage (design and calibration in
-``docs/design/proposals/canvas-erosion-deposition.md``; knowledge in
+``docs/design/proposals/map/canvas-erosion-deposition.md``; knowledge in
 ``docs/knowledge/geology/hydrology.md``).  Each time step:
 
 1. **Routing.**  Priority-Flood from the outlets (non-land cells and the grid

@@ -27,9 +27,9 @@
 
 ## 3. 当前文档入口
 
-- [地质管线](../pipelines/geological-pipeline.md#75-后处理顺序)维护当前洋脊路径及回退限制。
+- [地质管线](../pipelines/geology/geological-pipeline.md#75-后处理顺序)维护当前洋脊路径及回退限制。
 - [洋脊知识文档](../../knowledge/geology/mid_ocean_ridge_morphology.md)维护物理参照、单位及格均口径。
-- [地质改进提案](../proposals/geology-layer-improvement.md#10-年龄水深背景上的洋中脊轴部残差)维护剩余轴部候选。
-- [画布验收清单](../pipelines/canvas-acceptance.md)维护分项状态与证据要求。
+- [地质改进提案](../proposals/geology/geology-layer-improvement.md#10-年龄水深背景上的洋中脊轴部残差)维护剩余轴部候选。
+- [画布验收清单](../pipelines/map/canvas-acceptance.md)维护分项状态与证据要求。
 
 修订后的代码引用与 Markdown 链接重新检查通过。

@@ -1,6 +1,6 @@
 """Heat-pipe volcanic provinces of a tidally heated body (technical debt 44, phase C).
 
-Design: ``docs/design/proposals/island-catalog.md`` §1.4 and §3.2; the heat budget of the
+Design: ``docs/design/proposals/geology/island-catalog.md`` §1.4 and §3.2; the heat budget of the
 hybrid heat-pipe and plate regime splits the global heat flow into a plate-borne conductive
 share and a heat-pipe volcanic share.  This module holds the pure
 parts: the tidal heating pattern, the province partition, the heat-pipe magma rate and the

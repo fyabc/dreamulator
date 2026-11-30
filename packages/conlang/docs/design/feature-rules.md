@@ -169,7 +169,7 @@ C[+laryngeal] > ∅
   独立增量实现；
 - **类推与借用 pass**：特征系统不解决"例外系统化"问题——
   类推平整与借词绕过是独立的规则阶段（见 sound-change-library.md
-  §9 与主仓 `docs/design/language-phylogeny.md` §6），建议列为
+  §9 与主仓 `docs/design/proposals/content/language-phylogeny.md` §6），建议列为
   Phase 2 的后续独立项；
 - **社会语域过滤器**（roadmap Phase 2 第三项）：与本稿正交——
   语域是"对哪些词应用规则"的过滤器，特征是"规则怎么写"的表达能力。

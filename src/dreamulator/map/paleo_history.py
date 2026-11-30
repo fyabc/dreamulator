@@ -87,7 +87,7 @@ oceanic elevation follows the plate-cooling increment, so at ``t = 0`` every cel
 is exactly the present field.  Seeded RNG: same inputs and seed give the same
 history.
 
-Design: ``docs/design/proposals/geological-timeline.md`` §4.2–§4.4.
+Design: ``docs/design/proposals/geology/geological-timeline.md`` §4.2–§4.4.
 """
 
 from __future__ import annotations

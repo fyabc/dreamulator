@@ -130,7 +130,7 @@ Results: 1 succeeded, 0 failed, 4 skipped
 2. `hydrosphere` 下的 `water_coverage: 0.708` 改成 `0.65`——海洋覆盖率 65%，
    陆地比地球略多但保留开阔大洋。地形引擎的海平面校准目标默认就取
    「1 − 水覆盖率」：设定里写多少水，生成的地图上就有多少水，两者不会脱节
-   （细节见 [地质管线](../design/pipelines/geological-pipeline.md) §7.5）。
+   （细节见 [地质管线](../design/pipelines/geology/geological-pipeline.md) §7.5）。
 
 再改世界种子。`init` 给每个世界随机分配了一个种子（`world.yaml` 里的
 `seed.seed`），而引擎遵守「相同输入 + 相同种子 = 相同结果」。为了让你得到和本教程
@@ -186,7 +186,7 @@ uv run dreamulator build myworld --only climate
 ```
 
 这一步约 9 分钟：引擎计算温度场、风场、水汽输送、降水，最后做气候分类
-（[气候管线](../design/pipelines/climate-pipeline.md)），并在结尾生成一次 4K truth
+（[气候管线](../design/pipelines/climate/climate-pipeline.md)），并在结尾生成一次 4K truth
 预览，打开地图页即可先看到 truth 地形；16K 全量展示图另行运行 `map display`。
 
 验证：
@@ -268,7 +268,7 @@ uv run dreamulator map layers myworld --layers terrain,koppen --output export/
   （[CLI 参考](cli.md) 分支节）。
 - **精细地形与高清渲染**：区域裁剪 + 外部渲染器出影视级图像，见
   [CLI 参考](cli.md)「区域数据包」一节与
-  [区域数据包与 Blender 静帧](../design/pipelines/region-pack.md)。
+  [区域数据包与 Blender 静帧](../design/pipelines/map/region-pack.md)。
 - **地图迭代与地理锚定**：手绘大陆形状引导地形生成，见
   [地图工作流](map-workflow.md)。
 - **AI 叙述**：`uv run dreamulator narrate myworld` 让世界自己开口

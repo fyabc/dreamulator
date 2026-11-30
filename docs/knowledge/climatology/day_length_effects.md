@@ -154,7 +154,7 @@ Heller & Turner 2017）；Haqq-Misra & Heller（2018）在理想化的 GFDL GCM 
 
 数据来自 ExoPlaSim T42 的 712 ppm 运行（当前地形），与同一模式、同一分辨率的地球工业化前运行对照。环境指标取
 最后 10 个模式年的月平均输出；风暴统计取从它续算的 1 个模式年、6 小时一帧的瞬时场，用 TempestExtremes 的方法
-检测与追踪（`docs/design/pipelines/gcm-weather-pack.md`）。T42 网格约 300 km，解析不出热带气旋本身。月平均
+检测与追踪（`docs/design/pipelines/climate/gcm-weather-pack.md`）。T42 网格约 300 km，解析不出热带气旋本身。月平均
 指标的诊断脚本在 `<gcm-workdir>/tools/extreme_weather_indices.py` 与 `tools/gpi_offline.py`。
 
 | 指标 | 演示世界 | 地球（同模式） | 含义 |
@@ -187,7 +187,7 @@ Heller & Turner 2017）；Haqq-Misra & Heller（2018）在理想化的 GFDL GCM 
   基本不在 8–10° 以内生成，主生成带在 10–25°。T42 的 GCM 生成不了热带气旋本身，这一条的个数是按
   生成潜势换算的量级。
   自转标度估计的外围尺度不直接指定可见云盾。演示世界的云盾按局地环境风限制，当前渲染参数化与适用限制见
-  `docs/design/pipelines/orbital-weather-globe.md`；云盾、风场、降雨与风暴潮的范围应分别处理。
+  `docs/design/pipelines/climate/orbital-weather-globe.md`；云盾、风场、降雨与风暴潮的范围应分别处理。
 - **寒潮。** 锐利的极锋把冷空气挡在约 50° 以北；一个当地年约 100 个地球日，冬季约 50 个地球日，
   大陆冷高压来不及积累到地球那样深厚，所以 30–45° 的寒潮比地球温和得多。大波槽一旦南伸，冷空气
   覆盖的面积可达半球的四分之一，但这种事件少见。39 小时的长夜让辐射霜冻、逆温和盆地冷湖更强。
@@ -208,7 +208,7 @@ Heller & Turner 2017）；Haqq-Misra & Heller（2018）在理想化的 GFDL GCM 
 - 演示世界的 GCM 参照臂（`docs/usage/exoplasim-gcm.md`）开启了周日变化；常规输出是约 10 个太阳日的
   平均，高频续算（§12）每 1.5 小时保存一帧瞬时场，可以统计周日变化与风暴。GCM 没有模拟巨行星的
   食与辐射。气候引擎用常数 `sub_planet_warming_c`
-  近似近巨行星半球的增暖，没有计入食的冷却（`docs/design/proposals/climate-layer-improvement.md`
+  近似近巨行星半球的增暖，没有计入食的冷却（`docs/design/proposals/climate/climate-layer-improvement.md`
   §7 的「卫星特有光照」一条）。
 - 硅酸盐风化与潮汐热流的关系：`atmospheric_co2_ch4_history.md` §4.1 与 `../geology/tidal_plate_speed.md`。
 - 宽 Hadley 环流与弱斜压：`atmospheric_circulation.md`。

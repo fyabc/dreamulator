@@ -8,7 +8,7 @@ Each registry entry separates three concepts that are easy to conflate:
 
 The registry is the shared contract for the parameter lab, validation and the
 per-layer input projections described in
-``docs/design/proposals/parameter-ownership.md``.  It is a checked-in JSON file
+``docs/design/proposals/frontend/parameter-ownership.md``.  It is a checked-in JSON file
 so the frontend can import the same data without a second copy.
 
 This first slice covers the four planet physical parameters edited by the

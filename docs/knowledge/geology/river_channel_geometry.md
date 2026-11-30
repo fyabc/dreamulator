@@ -58,7 +58,7 @@ HyG 数据研究在河宽与水深之比大于 10 时采用这个水力半径近
 
 三角洲形态还取决于水流携沙能力、颗粒沉降、海浪、潮汐与岸流的再搬运。DeltaRCM 将水流和泥沙的路由相互反馈，并区分砂和泥；它不是把所有河口画成同一张扇形平原。较简单的方案也应先满足库存守恒与明确的岸线变化范围，再检查形态。局部窗口截断的上游供应不能由窗口内的侵蚀量补齐。
 
-本库累计出口诊断由 `run_surface_process` 的 `track_sediment_exports` 选项提供，实现接口见[画布管线的二次侵蚀阶段](../../design/pipelines/canvas-chain.md#29-二次侵蚀与沉积surface_process)。Landlab 的 ErosionDeposition 组件同样从侵蚀与搬运总量的质量平衡出发，再决定局地沉积。
+本库累计出口诊断由 `run_surface_process` 的 `track_sediment_exports` 选项提供，实现接口见[画布管线的二次侵蚀阶段](../../design/pipelines/map/canvas-chain.md#29-二次侵蚀与沉积surface_process)。Landlab 的 ErosionDeposition 组件同样从侵蚀与搬运总量的质量平衡出发，再决定局地沉积。
 
 ## 参考资料
 

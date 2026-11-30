@@ -14,7 +14,7 @@ Runs the complete CVT terrain generation pipeline:
 Rivers are not routed on the global mesh; the canvas chain computes drainage at high
 resolution.  Closed below-sea-level basins are marked as lakes before the ice sheets.
 
-See ``docs/design/pipelines/geological-pipeline.md`` for the algorithm
+See ``docs/design/pipelines/geology/geological-pipeline.md`` for the algorithm
 reference of stages 1-5/7-8 and ``climate-pipeline.md`` for stage 6.
 """
 

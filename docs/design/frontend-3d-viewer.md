@@ -3,7 +3,7 @@
 > 本文是 `frontend/src/viewers/` 恒星系查看器的**架构与设计说明**（文件结构、数据流、
 > 真实比例设计、标签去重叠）。操作指南见
 > [usage/frontend-3d-viewer.md](../usage/frontend-3d-viewer.md)；球面地球查看器
-> （GlobeViewer）的架构在 [pipelines/map-system.md](pipelines/map-system.md)
+> （GlobeViewer）的架构在 [pipelines/map-system.md](pipelines/map/map-system.md)
 > 「3D 球面渲染」节。
 
 ## 架构

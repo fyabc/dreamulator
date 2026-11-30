@@ -133,7 +133,7 @@ class TerrainPipelineConfig:
     # ---- Coherent plate motion (2026-08) ----
     # Replace the per-plate *random* Euler-pole direction (Cortial 2019) with a
     # coherent poloidal velocity field derived from tidal-heating geometry
-    # (docs/design/proposals/plate-motion-coherence.md): a degree-2 zonal flow
+    # (docs/design/proposals/geology/geology-layer-improvement.md): a degree-2 zonal flow
     # anchored to the tidal axis (upwelling at the sub-/anti-planet points,
     # convergence at the 90° ring).  Each plate's Euler pole is the rigid
     # rotation that best fits the field over its cells (least squares), so the
@@ -668,7 +668,7 @@ class TerrainPipelineConfig:
     # overshoot, spurious wet-trough over the Sahara, Guinea overshoot) is
     # registered as a single-layer-framework limitation — three independent
     # mechanism routes were falsified inside this framework.  Full record:
-    # docs/design/proposals/climate-layer-improvement.md §5 and
+    # docs/design/proposals/climate/climate-layer-improvement.md §5 and
     # docs/design/profiling.md §2.1.
     wet_trough_enabled: bool = True
     wet_trough_relaxation: float = 0.5  # Picard under-relaxation of the ΔP wet increment
@@ -700,7 +700,7 @@ class TerrainPipelineConfig:
     # observed Somali-sector anatomy.  Composed inside the wet-trough Picard
     # (recomputed each pass from the current trough state), blended by the
     # same equatorial-degeneracy taper (1−w_eq) as the wet increment.
-    # Design/acceptance: docs/design/proposals/climate-layer-improvement.md.
+    # Design/acceptance: docs/design/proposals/climate/climate-layer-improvement.md.
     monsoon_couplet_enabled: bool = False
     # The legacy uniform cross-equatorial westerly belt (ε_u·Ω·a, all
     # longitudes) — the couplet replaces it (H3: the belt's SCS contribution
