@@ -645,9 +645,20 @@ def _mesh_json_bytes(mesh: CVTMeshLike) -> bytes:
     return _truncate_float_precision(TypeAdapter(CVTMesh).dump_json(mesh))
 
 
+def _column_values(cells: list[dict[str, Any]], name: str) -> list[Any]:
+    """Extract one column with ``operator.itemgetter`` (C-level map) when every
+    cell has the key, falling back to ``dict.get`` for partial dicts."""
+    from operator import itemgetter
+
+    try:
+        return list(map(itemgetter(name), cells))
+    except KeyError:
+        return [c.get(name) for c in cells]
+
+
 def _pack_one_column(cells: list[dict[str, Any]], name: str, kind: str) -> dict[str, Any]:
     """Encode a single cell column (see the kind registry docstring)."""
-    vals = [c.get(name) for c in cells]
+    vals = _column_values(cells, name)
     if kind == "f":
         arr = np.asarray([np.nan if v is None else v for v in vals], dtype="<f4")
         return {"t": "f", "data": arr.tobytes()}

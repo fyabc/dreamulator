@@ -923,9 +923,10 @@ noise:
   noise_anisotropy: 0.3     # 各向异性噪声
 
 # truth 物化的分辨率。8192×4096 是默认最终档；快速迭代时可设为
-# 4096×2048，truth 阶段约省四分之三的时间，最终发布前再跑默认档。
+# 4096×2048，并把 truth_block_px 调到 1024 让更多块并行，实测约 53 s。
 truth_width: 8192
 truth_height: 4096
+truth_block_px: 2048
 ```
 
 **算法选择**（策略模式）：
