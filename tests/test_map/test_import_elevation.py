@@ -63,7 +63,7 @@ def test_record_elevation_import_writes_map_yaml(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# The metric import contract (nonspecialist-entry stage A)
+# The metric import contract (frontend-entry stage A)
 # ---------------------------------------------------------------------------
 
 
