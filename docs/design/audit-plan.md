@@ -79,6 +79,7 @@
 | 第八波 | [wave8-ridge-canvas-acceptance.md](audit/wave8-ridge-canvas-acceptance.md) | 洋脊现状与画布验收范围 |
 | 第九波 | [wave9-canvas-seam-readiness.md](audit/wave9-canvas-seam-readiness.md) | 跨画布接缝的产品与阶段来源 |
 | 第十波 | [wave10-canvas-seam-products.md](audit/wave10-canvas-seam-products.md) | 接缝输入准备与工具判定 |
+| 第十一波 | [wave11-docs-audit.md](audit/wave11-docs-audit.md) | 文档目录重组、链接、引用与提案状态（2026-11-30） |
 
 ---
 
