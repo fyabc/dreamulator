@@ -1,9 +1,8 @@
 # Docs PR gate (audit M0 / CI-03, 2026-09-17): run the reference/link
-# checkers on documentation changes. Previously check_doc_refs.py existed but
-# had no CI entry, and no Markdown link check ran at all (the 2026-09-17 audit
-# found 8+ dead README links shipped).
+# checkers on documentation changes. Code docstrings and UI help also name
+# docs paths, so code changes trigger the same job.
 #
-# Both scripts are stdlib-only — plain python, no dependency install.
+# All checkers are stdlib-only — plain python, no dependency install.
 
 name: docs
 
@@ -11,17 +10,29 @@ on:
   pull_request:
     paths:
       - "docs/**"
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "packages/**"
+      - "frontend/src/**"
+      - ".agents/skills/**"
+      - "benchmarks/**"
       - "README.md"
       - "README.zh-CN.md"
-      - "scripts/dev/**"
       - ".github/workflows/docs.yml"
   push:
     branches: [main]
     paths:
       - "docs/**"
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "packages/**"
+      - "frontend/src/**"
+      - ".agents/skills/**"
+      - "benchmarks/**"
       - "README.md"
       - "README.zh-CN.md"
-      - "scripts/dev/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -37,6 +48,12 @@ jobs:
 
       - name: pipelines file:line / symbol references
         run: python scripts/dev/check_doc_refs.py
+
+      - name: proposals file:line references (symbols advisory)
+        run: python scripts/dev/check_doc_refs.py --docs docs/design/proposals --allow-missing-symbols
+
+      - name: Code and UI docs-path references
+        run: python scripts/dev/check_code_doc_paths.py
 
       - name: Markdown link check
         run: python scripts/dev/check_markdown_links.py

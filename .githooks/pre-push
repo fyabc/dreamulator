@@ -66,6 +66,16 @@ uv run python scripts/dev/check_doc_refs.py
 echo "  ✓ doc refs ok"
 
 echo ""
+echo "→ proposal file:line refs (planned symbols advisory)"
+uv run python scripts/dev/check_doc_refs.py --docs docs/design/proposals --allow-missing-symbols
+echo "  ✓ proposal refs ok"
+
+echo ""
+echo "→ docs paths in code, tests and UI help"
+uv run python scripts/dev/check_code_doc_paths.py
+echo "  ✓ code doc paths ok"
+
+echo ""
 echo "→ Markdown links and anchors"
 uv run python scripts/dev/check_markdown_links.py
 echo "  ✓ links ok"
