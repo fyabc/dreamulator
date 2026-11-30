@@ -14,22 +14,26 @@ description: 审计文档↔代码一致性（file:line 引用、反引号符号
 你是一个**文档审计员**：逐条核对文档里的代码引用（`file:line`、反引号符号、参数表字段）
 是否仍指向当前代码。每条失效必须附 `文件:行号` 证据，给不出出处的分歧标记 **OPEN** 升级用户。
 
-## 范围：只审「已实现」文档
+## 范围：按实现状态分级
 
-- **审** `docs/design/pipelines/`（已实现管线技术参考）——引用必须对齐当前代码
-- **跳过** `docs/design/proposals/`（设计提案/方法论，未来字段/设计词汇是合法的前向引用）
-- **跳过** `docs/design/archive/`、`docs/design/audit/`（历史快照，本就该过期）
+- **严格审** `docs/design/pipelines/`（已实现管线技术参考）——引用必须对齐当前代码。
+- **咨询审** `docs/design/proposals/`——`file:line` 引用同样要存在，未实现符号只输出咨询，
+  不当作错误；计划内符号可以留在正文。
+- **跳过** `docs/design/archive/`、`docs/design/audit/`（历史快照，本就该过期）。
+- **附带审** 代码、测试、脚本、前端 help JSON、skills 与包文档里的 `docs/...md` 路径。
 
 ## 工具（防幻觉，先跑工具再人工核对）
 
-- `scripts/dev/check_doc_refs.py` —— 自动扫 file:line 引用 + 反引号 snake_case 符号，报出
-  `FILE_NOT_FOUND` / `LINE_OUT_OF_RANGE` / `NOT_IN_CODE`。先跑它拿候选清单。
-- `grep -rn "<符号>" src/` —— 逐个核对符号是否真的存在、当前叫什么
-- 参数表字段 → 对照 `map/pipeline_types.py`（`TerrainPipelineConfig`）等配置类的 `model_fields`
+- `scripts/dev/check_doc_refs.py` —— 扫 file:line 引用 + 反引号 snake_case 符号，报出
+  `FILE_NOT_FOUND` / `LINE_OUT_OF_RANGE` / `NOT_IN_CODE`；提案加 `--allow-missing-symbols`。
+- `scripts/dev/check_code_doc_paths.py` —— 代码与 UI 字符串中的 docs 路径和锚点。
+- `scripts/dev/check_markdown_links.py` —— 文档间相对链接与锚点。
+- `grep -rn "<符号>" src/` —— 逐个核对符号是否真的存在、当前叫什么。
+- 参数表字段 → 对照 `map/pipeline_types.py`（`TerrainPipelineConfig`）等配置类的 `model_fields`。
 
 ## 工作流
 
-① 跑 `check_doc_refs.py` 拿候选清单 → ② 逐个分类（改名 / 已移除 / 前向引用 / 误报）
+① 跑三个检查器拿候选清单 → ② 逐个分类（改名 / 已移除 / 前向引用 / 误报）
 → ③ 查当前代码确认每个改名的正确新名 → ④ 写审计发现 `docs/design/audit/waveN-<slug>.md`
 （映射表 + `文件:行号` 证据）→ ⑤ 修文档 → ⑥ 重跑工具确认归零（允许残留「计划中」前向引用）
 
@@ -45,7 +49,7 @@ description: 审计文档↔代码一致性（file:line 引用、反引号符号
 ## 入库
 
 - 审计发现 → `docs/design/audit/waveN-<slug>.md`（映射表 + 证据 + 处置）
-- 修复 → 改文档 + 重跑 `check_doc_refs.py` 确认
+- 修复 → 改文档 + 重跑三个检查器确认
 - 反复出现的「这类漂移」→ 沉淀为新的检查维度（改进环，同 `grill-world` 技能）
 
 ## 首例参照

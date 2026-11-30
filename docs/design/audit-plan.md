@@ -1,9 +1,9 @@
-# 三波审计计划
+# 审计计划与台账
 
-> 最后更新：2026-08-15（v0.27.0 发布节点起草）
-> 背景：项目规模已大（200k 网格全链路、前后端 + 知识库文档群），需要全面审计。
-> 但气候引擎仍在高频调参、简化 GCM PoC 刚启动，一次性全审会"审完即过期"。
-> 本计划按**变化速率**把审计拆成三波，各波有明确的启动判据与审计产物。
+> 最后更新：2026-11-30。本文维护审计原则、各波的启动判据与产物索引；具体发现与证据住在
+> `audit/waveN-<slug>.md`，不在本文复述。
+> 背景：项目规模大（200k 网格全链路、前后端 + 知识库文档群），一次性全审会「审完即过期」，
+> 因此按**变化速率**分波，每波有明确的启动判据与可验收的审计产物。
 
 ---
 
@@ -19,9 +19,9 @@
 
 ---
 
-## 二、三波安排
+## 二、审计波次与台账
 
-### 第一波：工程卫生 + 一致性审计（v0.27.0 节点即可启动）
+### 第一波：工程卫生 + 一致性审计（已执行，v0.27.0 节点启动）
 
 气候调参碰不到这些层，不会白审。
 
@@ -36,7 +36,7 @@
 | 前端二进制化前架构审视 ✅（评审见 `audit/wave1-binary-format-review.md`） | JSON→MessagePack/FlatBuffers（§七 P0）动工前的数据结构与 Worker 边界评审 | 评审纪要（已完成，MessagePack 落地） |
 | 地质管线漂移审计 ✅（见 `audit/wave1-geological-pipeline-drift.md`） | geological-pipeline.md 与实现的漂移定位 | 漂移清单 |
 
-### 第二波：物理审计（判据：Phase 3A 验收 M4 达成 **且** 简化 GCM PoC 出结论）
+### 第二波：物理审计（未启动；判据：Phase 3A 验收 M4 达成 **且** 简化 GCM PoC 出结论）
 
 **必须等的理由**：PoC 结论可能是"用 ExoPlaSim 替换/混合现有引擎"，届时现有
 旋钮清单整体作废；M4（空间准确率 >55%、Kappa >0.4，v0.27.0 为 53.6%）未达成
@@ -49,7 +49,7 @@
 | 物理不变式测试套件 | 见 §四 第 1 条 | `tests/test_invariants.py` |
 | 低阶模型差分测试 | 见 §四 第 2 条 | 参考解 + 阈值报警测试 |
 
-### 第三波：架构审计（判据：Phase 3B 启动前）
+### 第三波：架构审计（已执行，Phase 3B 启动前）
 
 3B 侵蚀将引入 `surface_evolution_steps` + `climate_coupling` + 地貌降水代理，
 是对 DAG 与四层控制模型（[layer-control-model.md](proposals/methodology/layer-control-model.md)）的
@@ -66,6 +66,19 @@
 > [audit/wave3-architecture.md](audit/wave3-architecture.md)。要点：proxy 默认
 > 耦合不破坏 DAG；`full` 耦合单趟不可行（留接口位）；发现两处实施坑——地质分叉
 > 分支静默丢失 geography.yaml、`TerrainCache` 未覆盖 erosion/rivers 阶段。
+
+### 第四至十一波：专题审计（按需启动）
+
+这些波由对应专题触发，不设统一启动门；产物是 `audit/` 下的快照。
+
+| 波次 | 产物 | 范围 |
+|------|------|------|
+| 第四波 | [wave4-repo-health.md](audit/wave4-repo-health.md) | 全库体检：文档组织、死代码与仓库卫生 |
+| 第六波 | [wave6-gcm-ebm-crosscheck.md](audit/wave6-gcm-ebm-crosscheck.md) | GCM 与 EBM 交叉核查 |
+| 第七波 | [wave7-proposal-hygiene.md](audit/wave7-proposal-hygiene.md) | 设计提案的公开整洁度、私有信息与状态头 |
+| 第八波 | [wave8-ridge-canvas-acceptance.md](audit/wave8-ridge-canvas-acceptance.md) | 洋脊现状与画布验收范围 |
+| 第九波 | [wave9-canvas-seam-readiness.md](audit/wave9-canvas-seam-readiness.md) | 跨画布接缝的产品与阶段来源 |
+| 第十波 | [wave10-canvas-seam-products.md](audit/wave10-canvas-seam-products.md) | 接缝输入准备与工具判定 |
 
 ---
 

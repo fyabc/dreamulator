@@ -1,13 +1,17 @@
 # 项目文档
 
-本目录包含 dreamulator 项目的所有文档，分为四个子目录：
+本目录包含 dreamulator 项目的所有文档，分为五个子目录：
 
 ```
 docs/
 ├── knowledge/       # 学科知识库（天体物理、地质、气候等真实科学知识）
 ├── worldbuilding/   # 架空世界创建思路与方法论
 ├── usage/           # 项目用法指南（CLI、API、前端操作说明）
-├── design/          # 架构设计文档（面向开发者，含设计决策记录）
+├── design/          # 架构设计文档（面向开发者）
+│   ├── pipelines/   # 已实现管线的技术参考，按学科分组
+│   ├── proposals/   # 活跃设计与方法论，按学科分组
+│   ├── archive/     # 已终止或已被技术参考取代的设计
+│   └── audit/       # 历史审计快照
 └── ucc/             # 统一气候描述（UCC）专门目录（规格书 + 例证 + 设计锚点 + 评审研究）
 ```
 
@@ -52,15 +56,15 @@ LLM 编写世界 input 文件时应参考这些文档确保物理合理性；开
 
 ## design/ — 架构设计文档
 
-存放面向开发者的架构与设计文档。分三类：
+存放面向开发者的架构与设计文档，按生命周期分组：
 
-- **根目录**：项目架构（`architecture.md`）、路线图（`roadmap.md`）、竞品分析（`competitor-analysis.md`）、审计计划（`audit-plan.md`）、性能剖析（`profiling.md`）与优化记录（`performance-optimizations.md`）
-- **`pipelines/`（已实现管线技术参考）**：世界生成管线总览（`world-generation-pipeline.md`）、地质层（`geological-pipeline.md`）、地图系统（`map-system.md`）、气候层（`climate-pipeline.md`）、生态层（`ecology-pipeline.md`）、文明层（`civilization-pipeline.md`）、气候验证（`climate-validation.md`）、真实地球数据导入（`earth-real-data.md`）
-- **`proposals/`（设计提案 + 方法论）**：愿景（`vision.md`）、守护轴（`harness.md`）、层级控制模型（`layer-control-model.md`）、生态层（`ecology-layer.md`）、文明层（`civilization-layer.md`）、语言谱系（`language-phylogeny.md`）、神话层积（`myth-strata.md`）、AI CLI（`ai-cli-commands.md`）、Moltke 引擎（`moltke-engine.md`）、Gaea 精细化（`gaea-refinement.md`）、Blender 渲染链（`blender-render-pipeline.md`）、气候改进系列（`climate-layer-improvement.md`、`climate-gcm-plan.md`、`climate-steady-coupling.md`）、前端入口（`frontend-entry.md`）、地质改进（`geology-layer-improvement.md`）、地质时间轴（`geological-timeline.md`）、演化模式（`evolution-mode.md`）
+- **根目录**：跨子系统的总览与规划——项目架构（`architecture.md`）、数据模型入口（`data-model.md`）、路线图（`roadmap.md`）、竞品分析（`competitor-analysis.md`）、审计计划与台账（`audit-plan.md`）、性能剖析（`profiling.md`）与优化记录（`performance-optimizations.md`）。
+- **`pipelines/`**：已实现管线的技术参考，与当前代码对齐。按 `astronomy/`、`geology/`、`climate/`、`map/`、`ecology/`、`civilization/`、`frontend/`、`methodology/` 分组；世界生成管线总览留在 `pipelines/` 根目录。
+- **`proposals/`**：活跃设计与方法论。已接受但未完全实现、候选方案与开放问题放这里；已实现部分只保留物理依据、取舍、已否证方向，并用指针指向 `pipelines/`。同样按学科分组，另有 `media/`、`methodology/`、`content/`。
+- **`archive/`**：已终止或已被技术参考完全取代、且没有独有未实现内容的设计；保留状态头与归档日期。
+- **`audit/`**：按波次保存的审计快照，属于历史记录，不随实现更新。
 
-> 统一气候分类（UCC）已于 2026-09-24 收拢到独立目录 [`ucc/`](ucc)，不再属于 `design/proposals/`。
-
-详见 `design/AGENTS.md`。
+统一气候描述（UCC）独立维护在 [`ucc/`](ucc)，不放在 `design/proposals/`。完整的文件清单、状态模板与归档判据见 `design/AGENTS.md`。
 
 ## 命名约定
 

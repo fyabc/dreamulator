@@ -1,11 +1,12 @@
 # 开发路线图
 
-> 最后更新：2026-11-22（v1.3.0 合版发布：浏览器端新建世界（地球高程示例、上传高度图或模板）
-> 与完整气候试算、统一的世界导航、Earth 观测与模型 Köppen 分离、文明地图领土数据；
-> 静态导出按内容去重分支地图，完整站点约 800 MB，低于 GitHub Pages 的 1 GB 上限。
-> 演示世界根世界重建五个可构建层，`gcm-t42` 按固定气候输入重算并保留科学冻结；
-> 全球画布链 S2 外存水文与 S3 区域裁窗见 [canvas-chain.md](pipelines/map/canvas-chain.md)。
-> v1.2.0 发版内容：20 分钟步长基准气候、画布覆冰 v7、新天气包与热带气旋修复。详情见 CHANGELOG）
+> 最后更新：2026-11-30（文档目录按学科重组，提案状态、链接与引用检查收口）。
+> v1.3.0 合版发布（2026-11-22）：浏览器端新建世界（地球高程示例、上传高度图或模板）与完整气候
+> 试算、统一的世界导航、Earth 观测与模型 Köppen 分离、文明地图领土数据；静态导出按内容去重
+> 分支地图，完整站点约 800 MB，低于 GitHub Pages 的 1 GB 上限。演示世界根世界重建五个可构建层，
+> `gcm-t42` 按固定气候输入重算并保留科学冻结；全球画布链 S2 外存水文与 S3 区域裁窗见
+> [canvas-chain.md](pipelines/map/canvas-chain.md)。v1.2.0 发版内容：20 分钟步长基准气候、
+> 画布覆冰 v7、新天气包与热带气旋修复。详情见 CHANGELOG。
 > 长期愿景与设计哲学见 [vision.md](proposals/methodology/vision.md)；竞品分析见 [competitor-analysis.md](competitor-analysis.md)；
 > 地形和前端可参考 [Heightcraft](competitor-analysis.md#424-heightcraft-的高程图超分辨率)与 [web-exoplasim-qol](web-gcm-and-frontend.md#6-web-exoplasim-qol-的增强与边界)的调研，不改变现有优先级；
 > 文明层详细设计见 [civilization-layer.md](proposals/civilization/civilization-layer.md)；
@@ -457,12 +458,12 @@
 
 - `docs/design/architecture.md` — 项目架构（层级架构与分支管理）
 - `docs/design/proposals/methodology/harness.md` — 守护轴总纲（校验/审计/设定维护：与生成轴正交；两个守护对象=引擎代码+世界设定；三级过期检测；决策记录台账）
-- `docs/design/audit-plan.md` — 三波审计计划（守护轴之「守护引擎」实例；工程卫生/物理/架构；启动判据与审计产物）
+- `docs/design/audit-plan.md` — 审计计划与台账（守护轴之「守护引擎」实例；各波启动判据与 audit/ 产物索引）
 - `docs/design/pipelines/geology/geological-pipeline.md` — 地形生成管线技术参考
 - `docs/design/pipelines/map/map-system.md` — 地图系统架构
 - `docs/design/pipelines/climate/climate-pipeline.md` — 气候引擎实现架构
 - `docs/design/pipelines/climate/climate-validation.md` — 气候引擎验证指南
-- `docs/design/proposals/ecology/ecology-layer.md` — 生态层设计方案（引擎已实现，技术参考暂住此文档）
+- `docs/design/proposals/ecology/ecology-layer.md` — 生态层 P1–P3 设计（P0/P1a 见 `pipelines/ecology/ecology-pipeline.md`）
 - `docs/design/proposals/civilization/civilization-layer.md` — 文明层详细架构设计（三层半格式化架构）
 - `docs/design/proposals/content/language-phylogeny.md` — 语言谱系子系统设计稿（待开发）
 - `docs/design/proposals/content/myth-strata.md` — 神话层累数据模型设计稿（待开发）
