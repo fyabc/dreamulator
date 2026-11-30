@@ -1,6 +1,8 @@
 # 生态层设计方案
 
-> 状态：设计阶段（P0 已实施 v0.20.0；本版重写 P1–P3 架构，2026-08-12）
+> 状态：部分实现。P0（群系 / NPP / 可驯化标签）与 P1a 已进入
+> [生态管线](../../pipelines/ecology/ecology-pipeline.md)；本文件维护 P1–P3 的物种、谱系与食物网设计。
+> 立项与架构重写日期 2026-08-12。
 > 配套：路线图见 [roadmap.md](../../roadmap.md)；数学模型见 [ecological_mathematical_models.md](../../../knowledge/ecology/ecological_mathematical_models.md)
 > 竞品调研：异星生命推演引擎见 [competitor-analysis.md](../../competitor-analysis.md)
 
@@ -10,7 +12,7 @@
 
 ### 0.1 当前状态
 
-P0 已全链路闭环（v0.20.0）：`EcologyEngine` 读气候数据，逐 cell 输出 `biome`（Whittaker 群系）、`npp_gc_m2_yr`（Miami NPP）、`domesticable_tags`（可驯化标签），写入 `cvt_mesh.json` + `ecology_summary.yaml`；前端有 Whittaker 群系 / NPP / 文明摇篮三个专题图层。
+P0 已全链路闭环：`EcologyEngine` 读气候数据，逐 cell 输出 `biome`（Whittaker 群系）、`npp_gc_m2_yr`（Miami NPP）、`domesticable_tags`（可驯化标签），并写入网格与生态摘要；前端有 Whittaker 群系、NPP 与文明摇篮专题图层。现行实现见[生态管线](../../pipelines/ecology/ecology-pipeline.md)。
 
 本版聚焦 P1–P3 的架构设计，解决两个根本问题：
 1. 如何把生态层从"逐 cell 静态标签"升级为"有物种、有谱系、有食物网的推演体系"；
