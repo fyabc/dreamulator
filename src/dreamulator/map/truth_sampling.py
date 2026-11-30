@@ -109,10 +109,12 @@ def sample_truth_to_mesh(
         lon = -180.0 + (np.arange(width) + 0.5) * (360.0 / width)
         lon_grid, lat_grid = np.meshgrid(lon, lat)
         cos_lat = np.cos(np.radians(lat))[:, None]
-        r = np.radians(lon_grid)
-        p = np.radians(lat_grid)
-        cos_p = np.cos(p)
-        xyz = np.stack([cos_p * np.cos(r), cos_p * np.sin(r), np.sin(p)], axis=-1).reshape(-1, 3)
+        # Pixel centres in the engine convention (y north, x-z equator plane),
+        # the same frame as ``mesh.cell_xyz``.
+        from .pipeline_types import lonlat_to_xyz
+
+        x, y, z = lonlat_to_xyz(lon_grid, lat_grid)
+        xyz = np.stack([x, y, z], axis=-1).reshape(-1, 3)
         ids = tree.query(xyz, workers=-1)[1]
         z = truth.metres(truth.values[y0:y1])
         weights = np.broadcast_to(cos_lat, z.shape).reshape(-1)
