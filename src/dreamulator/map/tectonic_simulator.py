@@ -145,6 +145,40 @@ def _plate_velocity_cm_yr(
 # =============================================================================
 
 
+def _codes_from_map(
+    n: int,
+    cell_plate_map: dict[int, str],
+    codes_out: dict[str, int],
+    *,
+    missing: int = -1,
+    assign_new: bool = True,
+) -> np.ndarray:
+    """Array-fill a cell→plate code map without a per-cell ``dict.get``.
+
+    Iterating the map's values in bulk and scattering into the key positions
+    is faster than calling ``m.get(i, "")`` for every cell id and keeps the
+    same code assignment order as the old loop (first appearance wins).
+    """
+    codes = np.full(n, missing, dtype=np.int64)
+    if not cell_plate_map:
+        return codes
+    keys = np.fromiter(cell_plate_map.keys(), dtype=np.int64, count=len(cell_plate_map))
+    values = list(cell_plate_map.values())
+    if assign_new:
+        codes[keys] = np.fromiter(
+            (codes_out.setdefault(pid, len(codes_out)) for pid in values),
+            dtype=np.int64,
+            count=len(values),
+        )
+    else:
+        codes[keys] = np.fromiter(
+            (codes_out.get(pid, missing) for pid in values),
+            dtype=np.int64,
+            count=len(values),
+        )
+    return codes
+
+
 def _accumulate_convergence(
     mesh: CVTMesh,
     cell_plate_map: dict[int, str],
@@ -180,9 +214,7 @@ def _accumulate_convergence(
         adj_offsets = np.concatenate([[0], np.cumsum(counts)])
         adj_nbrs = np.array([nid for c in mesh.cells for nid in c.neighbors], dtype=np.int64)
     plate_index = {p.id: k for k, p in enumerate(plates)}
-    code = np.fromiter(
-        (plate_index.get(cell_plate_map.get(i, ""), -1) for i in range(n)), dtype=np.int64, count=n
-    )
+    code = _codes_from_map(n, cell_plate_map, plate_index, missing=-1, assign_new=False)
     src = np.repeat(np.arange(n), np.diff(adj_offsets))
     dst = adj_nbrs
     cross = (code[src] >= 0) & (code[dst] >= 0) & (code[src] != code[dst])
@@ -634,14 +666,9 @@ def _evolve_cortial2019(
             all_pids: dict[str, int] = {}
 
             def _codes(m: dict[int, str], codes_out: dict[str, int]) -> np.ndarray:
-                arr = np.empty(_n, dtype=np.int64)
-                for i in range(_n):
-                    pid = m.get(i, "")
-                    code = codes_out.get(pid)
-                    if code is None:
-                        code = codes_out[pid] = len(codes_out)
-                    arr[i] = code
-                return arr
+                return _codes_from_map(
+                    _n, m, codes_out, missing=codes_out.setdefault("", len(codes_out))
+                )
 
             changed_mask = _codes(prev_cell_map, all_pids) != _codes(new_cell_map, all_pids)
             n_changed = int(changed_mask.sum())
