@@ -1562,26 +1562,51 @@ def export_display(
         f"{'truth' if truth is not None else 'mesh'} terrain)…"
     )
     started = time.perf_counter()
+    from dreamulator.utils.progress import make_progress
+
+    progress = make_progress()
+    task_id = progress.add_task("  Display: preparing", total=None)
+    stage_labels = {
+        "channels": "reading mesh channels",
+        "cache": "checking cache",
+        "cache-hit": "cache hit",
+        "fields": "building C1 fields and detail",
+        "workers": "planning block workers",
+        "blocks": "rendering blocks",
+        "assemble": "assembling colour, DEM and overviews",
+    }
+
+    def _stage(stage: str) -> None:
+        label = stage_labels.get(stage, stage)
+        progress.update(task_id, description=f"  Display: {label}")
 
     def _display_progress(done: int, total: int) -> None:
-        step = max(1, total // 4)
-        if done == total or done % step == 0:
-            console.print(f"  [dim]display blocks {done}/{total}[/dim]")
+        progress.update(
+            task_id,
+            description="  Display: rendering blocks",
+            completed=done,
+            total=total,
+        )
 
-    meta = generate_display_raster(
-        mesh,
-        config,
-        out_dir,
-        levels=tuple(level_list),
-        workers=workers,
-        force=force,
-        sea_level_m=float(raw_meta.get("sea_level_m", 0.0)),
-        radius_km=float(raw_meta.get("radius_km", 6371.0)),
-        truth=truth,
-        on_progress=_display_progress,
-    )
+    progress.start()
+    try:
+        meta = generate_display_raster(
+            mesh,
+            config,
+            out_dir,
+            levels=tuple(level_list),
+            workers=workers,
+            force=force,
+            sea_level_m=float(raw_meta.get("sea_level_m", 0.0)),
+            radius_km=float(raw_meta.get("radius_km", 6371.0)),
+            truth=truth,
+            on_progress=_display_progress,
+            on_stage=_stage,
+        )
+        progress.update(task_id, description="  Display: assembling", completed=100, total=100)
+    finally:
+        progress.stop()
     elapsed = time.perf_counter() - started
-    console.print("  [dim]assembling colour, DEM and overviews…[/dim]")
 
     raw_meta.pop("display_preview", None)
     raw_meta.update(
