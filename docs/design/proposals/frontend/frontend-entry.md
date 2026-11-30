@@ -359,13 +359,13 @@ GitHub Pages 只提供网页和文件，不能运行本机的 Python 与 CUDA �
 | 内容 | 当前状态与归属 |
 |------|----------------|
 | 高程契约与构建接线是首条旅程的基础。 | 技术定义由[地图系统](../../pipelines/map/map-system.md#高程语义与导入契约)维护，验收见[地图工作流](../../../usage/map-workflow.md#71-后端导入链验收)。 |
-| 月度温度、降水与风场已有接口和查看器。 | 原月度展示提案的交互与验收并入本文，实现由地图系统维护，不再排为未实现的后端导出。 |
+| 月度温度、降水与风场已有接口和查看器。 | 月度展示的交互与验收由本文维护，实现由地图系统维护。 |
 | 浏览器温度首图已有原型。 | 已实现架构见[浏览器气候实验台](../../pipelines/frontend/browser-playground.md)，入口体验并入本文，完整浏览器计算的候选仍见[浏览器计算提案](browser-playground.md)。 |
 | 产品形态的用户分层、三档计算与首条旅程属于本文。 | 本文共同定义这些内容，不另建复述它们的产品形态提案。 |
 | 实体编辑、AI 辅助、生态关系与文明创作有各自的领域设计。 | 本文定义工作台中的进入方式，[层级控制模型](../methodology/layer-control-model.md)、[AI 命令](ai-cli-commands.md)、[生态层](../ecology/ecology-layer.md)和[文明层](../civilization/civilization-layer.md)保留数据与领域交互定义。 |
 | 查看器、天球、时间轴与媒体渲染有各自职责。 | [恒星系架构](../../frontend-3d-viewer.md)、[天球星历](../../pipelines/astronomy/sky-ephemeris.md)、[地质时间轴](../geology/geological-timeline.md)与[渲染提案](../media/blender-render-pipeline.md)继续独立，本文只定义进入和返回的体验。 |
 
-`nonspecialist-entry.md` 和 `monthly-climate-display.md` 保留兼容指针，不保存第二份完整方案。
+本文是前端入口与用户旅程的唯一维护处，月度展示与专业入口不再保留兼容指针。
 本文不统一后台科学模型，也不承载每日进度；执行顺序由路线图维护。
 
 ## 8 分阶段验收
