@@ -1,8 +1,8 @@
 """Explicit plate-boundary graph for the backward walk (plate topology layer, T1).
 
-Design: ``docs/design/proposals/geology/geological-timeline.md`` appendix A.  Plates are not whatever
-cells their crust parcels happen to cover; they are closed by an explicit graph
-of boundary segments on the sphere:
+Design: ``docs/design/proposals/geology/geological-timeline.md`` appendix A.
+Plates are not whatever cells their crust parcels happen to cover; they are
+closed by an explicit graph of boundary segments on the sphere:
 
 * **nodes** are triple junctions;
 * **segments** are polylines between two nodes (or closed loops without a node),

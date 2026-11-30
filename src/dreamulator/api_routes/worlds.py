@@ -477,9 +477,10 @@ def get_sky(
     include_events: bool = True,
     branch: str | None = None,
 ) -> dict[str, Any]:
-    """The observer's sky above one surface point (``docs/design/pipelines/astronomy/sky-ephemeris.md`` §3).
+    """The observer's sky above one surface point.
 
-    Serves ``engine.ephemeris.sky_ephemeris`` (its result verbatim, no
+    See ``docs/design/pipelines/astronomy/sky-ephemeris.md`` §3.  Serves
+    ``engine.ephemeris.sky_ephemeris`` (its result verbatim, no
     envelope).  ``include_events=false`` is the slider fast path (~1 ms vs
     ~1 s); see the engine module for the frame conventions.  API-only by
     design: the output is parameterized, so it has no static mirror (packs
