@@ -805,9 +805,15 @@ def continental_slowdown(
     return 1.0 - (1.0 - config.continental_plate_speed_factor) * n_cont / len(cell_ids)
 
 
-def mean_surface_speed_cm_yr(mesh: CVTMesh, plates: list[TectonicPlate], radius_km: float) -> float:
+def mean_surface_speed_cm_yr(
+    mesh: CVTMesh,
+    plates: list[TectonicPlate],
+    radius_km: float,
+    *,
+    unit_xyz: np.ndarray | None = None,
+) -> float:
     """Area-weighted mean surface speed |ω × r| over all cells (cm/yr)."""
-    xyz = mesh.cell_xyz
+    xyz = mesh.cell_xyz if unit_xyz is None else unit_xyz
     area = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
     if area.sum() <= 0.0:
         area = np.ones(len(mesh.cells), dtype=np.float64)
@@ -818,14 +824,20 @@ def mean_surface_speed_cm_yr(mesh: CVTMesh, plates: list[TectonicPlate], radius_
         idx = np.asarray(p.cell_ids, dtype=np.int64)
         axis = np.array([p.euler_pole.x, p.euler_pole.y, p.euler_pole.z], dtype=np.float64)
         axis /= max(float(np.linalg.norm(axis)), 1e-12)
-        r = xyz[idx] / np.linalg.norm(xyz[idx], axis=1, keepdims=True)
+        r = xyz[idx]
+        if unit_xyz is None:
+            r = r / np.linalg.norm(r, axis=1, keepdims=True)
         sin_theta = np.linalg.norm(np.cross(axis, r), axis=1)
         total += p.euler_pole.omega_rad_yr * float((sin_theta * area[idx]).sum())
     return total * radius_km * 1e5 / float(area.sum())
 
 
 def normalise_plate_speeds(
-    mesh: CVTMesh, plates: list[TectonicPlate], config: TerrainPipelineConfig
+    mesh: CVTMesh,
+    plates: list[TectonicPlate],
+    config: TerrainPipelineConfig,
+    *,
+    unit_xyz: np.ndarray | None = None,
 ) -> None:
     """Scale every rotation rate so the mean surface speed is the world's input.
 
@@ -833,7 +845,7 @@ def normalise_plate_speeds(
     slowdown and rift perturbations; the absolute rate is the authored
     ``plate_speed_mean_cm_yr``.
     """
-    v = mean_surface_speed_cm_yr(mesh, plates, config.radius_km)
+    v = mean_surface_speed_cm_yr(mesh, plates, config.radius_km, unit_xyz=unit_xyz)
     if v <= 1e-12:
         return
     scale = config.plate_speed_mean_cm_yr / v
