@@ -71,12 +71,13 @@ void main() {
   // Neutral dark background — visible when no thematic is active.
   vec3 color = vec3(0.12, 0.16, 0.22);
   if (u_hasBase > 0.5) {
-    // The display raster already carries terrain colour, hillshade and biomes;
-    // overlays blend on top without a thematic bake at display resolution.
+    // The display raster already carries terrain colour, hillshade and biomes,
+    // so it replaces the terrain thematic bake as the base.  Other thematic
+    // modes (land/sea, Köppen, biome, monthly fields) still composite on top:
+    // the terrain thematic is switched off by u_thematicOp = 0 in that case.
     color = mix(color, texture2D(u_base, vUv).rgb, u_baseOp);
-  } else {
-    color = blendLayer(color, texture2D(u_thematic, vUv), u_thematicOp);
   }
+  color = blendLayer(color, texture2D(u_thematic, vUv), u_thematicOp);
   color = blendLayer(color, texture2D(u_fill, vUv), u_fillOp);
   color = blendLayer(color, texture2D(u_feature, vUv), u_featureOp);
   color = blendLayer(color, texture2D(u_coastlines, vUv), u_coastlinesOp);
@@ -306,7 +307,7 @@ export default function useGPUTerrain({
         u_fill: { value: b.plates },
         u_feature: { value: b.boundaries },
         u_coastlines: { value: b.coastlines },
-        u_thematicOp: { value: layers.terrain ?? 1 },
+        u_thematicOp: { value: displayTexture ? 0 : (layers.terrain ?? 1) },
         u_fillOp: { value: layers.plates ?? 0 },
         u_featureOp: { value: layers.boundaries ?? 0 },
         u_coastlinesOp: { value: layers.coastlines ?? 1 },
@@ -419,7 +420,10 @@ export default function useGPUTerrain({
     u.u_hasBase.value = displayTexture ? 1 : 0
     u.u_baseOp.value = terrainOpacity
     u.u_thematic.value = activeThematic
-    u.u_thematicOp.value = thematicOp
+    // The display raster is the terrain base when present; only blend the
+    // thematic texture for an actual overlay mode, never the terrain bake.
+    u.u_thematicOp.value =
+      displayTexture && activeThematic === baked.terrainThematic ? 0 : thematicOp
     u.u_fill.value = baked.plates
     u.u_feature.value = baked.boundaries
     u.u_coastlines.value = baked.coastlines
