@@ -1173,9 +1173,7 @@ def _trench_arc_relaxation(
     n_cells = mesh.num_cells
     pid_list = sorted(set(cell_plate_map.values()))
     pid_code = {pid: k for k, pid in enumerate(pid_list)}
-    codes = np.full(n_cells, -1, dtype=np.int64)
-    for cid, pid in cell_plate_map.items():
-        codes[cid] = pid_code[pid]
+    codes = _codes_from_map(n_cells, cell_plate_map, pid_code, assign_new=False)
     row_of = np.repeat(np.arange(n_cells), np.diff(adj_offsets))
 
     # ---- boundary cells grouped by plate pair ----------------------------
@@ -1193,9 +1191,8 @@ def _trench_arc_relaxation(
     # sagitta is capped by this below: an arc deeper than a quarter of the
     # retreat plate's width would pinch small plates into braided slivers
     # (interweave regression, 2026-08-06).
-    area_cells: dict[str, int] = {}
-    for _cid, pid in cell_plate_map.items():
-        area_cells[pid] = area_cells.get(pid, 0) + 1
+    area_counts = np.bincount(codes[codes >= 0], minlength=len(pid_list))
+    area_cells = {pid: int(area_counts[k]) for k, pid in enumerate(pid_list)}
     boundary_len: dict[str, int] = {}
     for (pa, pb), cells in pair_cells.items():
         boundary_len[pa] = boundary_len.get(pa, 0) + len(cells)
@@ -1260,7 +1257,7 @@ def _trench_arc_relaxation(
 
     pid_list2 = sorted(set(new_map.values()))
     code2 = {pid: k for k, pid in enumerate(pid_list2)}
-    codes2 = np.fromiter((code2[new_map[c]] for c in range(n_cells)), dtype=np.int64)
+    codes2 = _codes_from_map(n_cells, new_map, code2, assign_new=False)
     same = codes2[adj_nbrs] == codes2[row_of]
     graph = csr_matrix(
         (np.ones(int(same.sum()), dtype=np.int8), (row_of[same], adj_nbrs[same])),
@@ -1274,10 +1271,12 @@ def _trench_arc_relaxation(
             pieces[c] = 2
     split_plates = {pid_list2[k] for k in np.flatnonzero(pieces > 1).tolist()}
 
+    if not split_plates:
+        return new_map
     by_plate: dict[str, list[int]] = {}
     for cid, pid in new_map.items():
         by_plate.setdefault(pid, []).append(cid)
-    nb_of = [c.neighbors for c in mesh.cells] if split_plates else []
+    nb_of = [c.neighbors for c in mesh.cells]
     for pid, cells in by_plate.items():
         if pid not in split_plates:
             continue  # a single piece: nothing to absorb
@@ -1594,18 +1593,45 @@ def _smooth_partition(mesh: CVTMesh, cell_map: dict[int, str], rounds: int = 4) 
     band never reach a strict opposite majority).  Two-hop voting was tried
     and rejected (blocky staircases, metric regressed 38.6° → 46.1°).
     """
-    from collections import Counter
+    from .plate_generator import mesh_adjacency_csr
+
+    n = mesh.num_cells
+    pid_code: dict[str, int] = {}
+    codes = np.fromiter(
+        (pid_code.setdefault(pid, len(pid_code)) for pid in cell_map.values()),
+        dtype=np.int64,
+        count=n,
+    )
+    offsets, nbrs = mesh_adjacency_csr(mesh)
+    row = np.repeat(np.arange(n), np.diff(offsets))
+    pos = np.arange(nbrs.size) - offsets[row]
+    degree = np.diff(offsets)
+    n_codes = len(pid_code)
+    big = np.iinfo(np.int32).max
 
     for _ in range(rounds):
-        new_map = dict(cell_map)
-        for cid, cell in enumerate(mesh.cells):
-            pid = cell_map[cid]
-            votes = Counter(cell_map[v] for v in cell.neighbors)
-            top_pid, top_n = votes.most_common(1)[0]
-            if top_pid != pid and top_n * 2 > len(cell.neighbors):
-                new_map[cid] = top_pid
-        cell_map = new_map
-    return cell_map
+        nbr_codes = codes[nbrs]
+        valid = nbr_codes >= 0
+        votes = np.zeros((n, n_codes), dtype=np.int16)
+        np.add.at(votes, (row[valid], nbr_codes[valid]), 1)
+        top_n = votes.max(axis=1)
+        # Tie-break by the neighbour order, matching Counter.most_common's
+        # first-seen rule.
+        first = np.full((n, n_codes), big, dtype=np.int32)
+        np.minimum.at(first, (row[valid], nbr_codes[valid]), pos[valid].astype(np.int32))
+        first[~(votes == top_n[:, None])] = big
+        top_code = first.argmin(axis=1)
+        change = (top_code != codes) & (2 * top_n.astype(np.int64) > degree)
+        if not np.any(change):
+            break
+        codes[change] = top_code[change]
+
+    if not np.any(
+        codes != np.fromiter((pid_code[pid] for pid in cell_map.values()), dtype=np.int64, count=n)
+    ):
+        return cell_map
+    inv = {k: pid for pid, k in pid_code.items()}
+    return {cid: inv[int(code)] for cid, code in enumerate(codes.tolist())}
 
 
 def _shape_boundary_segments(
