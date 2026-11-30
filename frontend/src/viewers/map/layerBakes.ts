@@ -438,11 +438,13 @@ function buildCellPalettes(
     const isOcean = cell.water_class != null
       ? cell.water_class === 'ocean'
       : cell.elevation < seaLevel
-    // Lake surface (any water_class): rendered as water on the terrain and
-    // landsea bases, so a land-class lake no longer tints as green/brown land.
+    // Land-class lake surface: rendered as water on the terrain and landsea
+    // bases, so it no longer tints as green/brown land. Large closed seas are
+    // promoted to water_class "ocean" by the terrain pipeline; they keep the
+    // ocean colour rather than the lake cyan, matching display and minimap.
     // Frozen lakes (mean annual temperature < 0 °C, the engine's seasonal-lake
     // criterion) get a pale ice tint instead of the liquid-lake cyan.
-    if (cell.is_lake) {
+    if (cell.is_lake && !isOcean) {
       const frozen = cell.temperature_C != null && cell.temperature_C < 0
       terrainThematic.set(cell.id, frozen ? FROZEN_LAKE_COLOR : LAKE_COLOR)
       landseaThematic.set(cell.id, frozen ? FROZEN_LAKE_COLOR : LAKE_COLOR)

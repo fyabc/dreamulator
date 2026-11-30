@@ -71,6 +71,7 @@ CHANNEL_ORDER = (
     "biome_g",
     "biome_b",
     "coast_km",
+    "land_fraction",
 )
 
 
@@ -317,13 +318,36 @@ def collect_channels(
         dtype=np.float64,
     )
     lake = np.asarray([1.0 if cell.is_lake else 0.0 for cell in cells], dtype=np.float64)
+    # Authoritative land/ocean split.  The elevation sign is only a fallback for
+    # meshes without water_class.  Closed below-sea basins on land carry
+    # water_class "land"; they must keep the lake colour instead of the ocean
+    # colour even though their bed is below the datum.
+    has_land_class = any(cell.water_class == "land" for cell in cells)
+    land_fraction = np.asarray(
+        [
+            1.0 if (cell.water_class == "land" if has_land_class else cell.elevation > 0.0) else 0.0
+            for cell in cells
+        ],
+        dtype=np.float64,
+    )
     has_climate = any(cell.temperature_C is not None for cell in cells)
     biome = _biome_rgb(cells)
     if not has_climate:
         biome = np.zeros_like(biome)
     coast = _coast_distance(cells) if coast_km is None else np.asarray(coast_km, dtype=np.float64)
     values = np.column_stack(
-        [elevation, relief, ice, continental, lake, biome[:, 0], biome[:, 1], biome[:, 2], coast]
+        [
+            elevation,
+            relief,
+            ice,
+            continental,
+            lake,
+            biome[:, 0],
+            biome[:, 1],
+            biome[:, 2],
+            coast,
+            land_fraction,
+        ]
     )
     return xyz, values, has_climate
 
@@ -548,21 +572,24 @@ def shade_and_colour(
         return lut[index].astype(np.float32) / 255.0
 
     land = base_m > sea
+    land_mask = channels[..., CHANNEL_ORDER.index("land_fraction")] > 0.5
     colour = np.where(land[..., None], lut_rgb(final_m), lut_rgb(base_m))
 
+    if fields.has_climate and config.biome_tint > 0:
+        biome = channels[..., 5:8]
+        mix = (config.biome_tint * land_mask)[..., None]
+        colour = colour * (1.0 - mix) + biome * mix
+
+    # Lakes paint last so neither the biome tint nor the ocean LUT dilutes
+    # their colour; land-class lakes below the datum are still lakes.
     lake = channels[..., CHANNEL_ORDER.index("lake_fraction")] > 0.5
     lake_rgb = np.asarray([44.0, 92.0, 130.0], dtype=np.float32) / 255.0
-    colour = np.where((lake & land)[..., None], colour * 0.25 + lake_rgb * 0.75, colour)
+    colour = np.where((lake & land_mask)[..., None], colour * 0.25 + lake_rgb * 0.75, colour)
 
     ice = _smoothstep(channels[..., CHANNEL_ORDER.index("ice_thickness_m")] / 50.0)
     ice_rgb = np.asarray([0.91, 0.96, 0.98], dtype=np.float32)
     ice_mix = (ice * config.ice_blend * land)[..., None]
     colour = colour * (1.0 - ice_mix) + ice_rgb * ice_mix
-
-    if fields.has_climate and config.biome_tint > 0:
-        biome = channels[..., 5:8]
-        mix = (config.biome_tint * land)[..., None]
-        colour = colour * (1.0 - mix) + biome * mix
 
     shade = _hillshade(final_m, lat_rows, fields.radius_km, config, width, height)
     strength = np.where(land, config.hillshade_strength, config.ocean_shade_strength)

@@ -523,6 +523,7 @@ export default function MapViewerPage() {
                 {minimapOpen && <div className="p-3 pt-1">
                   <MapMinimap
                     elevation={elevation}
+                    displayBlob={displayBlob}
                     width={meta?.width ?? 2048}
                     height={meta?.height ?? 1024}
                     seaLevelFraction={meta && meta.elevation_max_m > meta.elevation_min_m

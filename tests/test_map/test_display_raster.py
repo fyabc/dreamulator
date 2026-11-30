@@ -13,12 +13,14 @@ import tifffile
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.display_raster import (
     CACHE_RECORD,
+    CHANNEL_ORDER,
     COLOUR_FILENAME,
     DEM_FILENAME,
     META_FILENAME,
     DisplayConfig,
     bounded_c1,
     build_display_fields,
+    collect_channels,
     generate_display_raster,
 )
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
@@ -164,6 +166,25 @@ def test_hillshade_exaggeration_changes_colour_not_dem(mesh, tmp_path: Path) -> 
     with Image.open(tmp_path / "strong" / "display" / COLOUR_FILENAME) as image:
         strong_rgb = np.asarray(image.convert("RGB"))
     assert not np.array_equal(plain_rgb, strong_rgb)
+
+
+def test_land_fraction_uses_water_class_not_the_datum() -> None:
+    """A below-sea land-class lake stays land; an ocean-like basin stays ocean."""
+    generated = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=400, seed=11))
+    for cell in generated.cells:
+        cell.water_class = "ocean"
+        cell.elevation = -100.0
+    land_lake, ocean_lake = generated.cells[0], generated.cells[1]
+    land_lake.elevation = -50.0
+    land_lake.water_class = "land"
+    land_lake.is_lake = True
+    ocean_lake.elevation = -50.0
+    ocean_lake.is_lake = True
+
+    _xyz, values, _has_climate = collect_channels(generated)
+    index = CHANNEL_ORDER.index("land_fraction")
+    assert values[land_lake.id, index] == 1.0
+    assert values[ocean_lake.id, index] == 0.0
 
 
 def test_coastline_and_water_are_preserved(mesh) -> None:

@@ -18,6 +18,9 @@ interface MapMinimapProps {
   height: number
   /** Sea level as a fraction of the elevation range (0–1), matching `elevation`. */
   seaLevelFraction: number
+  /** L1 display colour, when present: the minimap then shows the same water,
+   *  ice and biome colours as the main map instead of a flat elevation split. */
+  displayBlob?: Blob | null
   mapCenter: { lon: number; lat: number }
   zoom: number
   containerWidth: number
@@ -29,6 +32,7 @@ export default function MapMinimap({
   width: mapW,
   height: mapH,
   seaLevelFraction,
+  displayBlob,
   mapCenter,
   zoom,
   containerWidth: _cw,
@@ -38,32 +42,63 @@ export default function MapMinimap({
   const thumbW = 180
   const thumbH = Math.round((mapH / mapW) * thumbW)
 
-  // Render elevation thumbnail
+  // Render the display colour when available (same water/ice/lake colours as
+  // the main map); fall back to the flat elevation split.
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || !elevation) return
+    if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const imageData = ctx.createImageData(thumbW, thumbH)
-
-    for (let ty = 0; ty < thumbH; ty++) {
-      for (let tx = 0; tx < thumbW; tx++) {
-        const sx = Math.min(mapW - 1, Math.round((tx / thumbW) * mapW))
-        const sy = Math.min(mapH - 1, Math.round((ty / thumbH) * mapH))
-        const val = elevation[sy * mapW + sx]
-        const [r, g, b] = val > seaLevelFraction ? LAND_RGB : SEA_RGB
-
-        const idx = (ty * thumbW + tx) * 4
-        imageData.data[idx] = r
-        imageData.data[idx + 1] = g
-        imageData.data[idx + 2] = b
-        imageData.data[idx + 3] = 255
+    const paintElevation = () => {
+      if (!elevation) return
+      const imageData = ctx.createImageData(thumbW, thumbH)
+      for (let ty = 0; ty < thumbH; ty++) {
+        for (let tx = 0; tx < thumbW; tx++) {
+          const sx = Math.min(mapW - 1, Math.round((tx / thumbW) * mapW))
+          const sy = Math.min(mapH - 1, Math.round((ty / thumbH) * mapH))
+          const val = elevation[sy * mapW + sx]
+          const [r, g, b] = val > seaLevelFraction ? LAND_RGB : SEA_RGB
+          const idx = (ty * thumbW + tx) * 4
+          imageData.data[idx] = r
+          imageData.data[idx + 1] = g
+          imageData.data[idx + 2] = b
+          imageData.data[idx + 3] = 255
+        }
       }
+      ctx.putImageData(imageData, 0, 0)
     }
 
-    ctx.putImageData(imageData, 0, 0)
-  }, [elevation, mapW, mapH, seaLevelFraction, thumbW, thumbH])
+    ctx.clearRect(0, 0, thumbW, thumbH)
+    if (!displayBlob) {
+      paintElevation()
+      return
+    }
+
+    let cancelled = false
+    let bitmap: ImageBitmap | null = null
+    void createImageBitmap(displayBlob, {
+      resizeWidth: thumbW,
+      resizeHeight: thumbH,
+      resizeQuality: 'high',
+      colorSpaceConversion: 'none',
+    }).then(image => {
+      if (cancelled) {
+        image.close()
+        return
+      }
+      bitmap = image
+      ctx.drawImage(image, 0, 0, thumbW, thumbH)
+      image.close()
+      bitmap = null
+    }).catch(() => {
+      if (!cancelled) paintElevation()
+    })
+    return () => {
+      cancelled = true
+      bitmap?.close()
+    }
+  }, [displayBlob, elevation, mapW, mapH, seaLevelFraction, thumbW, thumbH])
 
   // Compute viewport rectangle in minimap pixel coordinates
   const getViewportRects = () => {
