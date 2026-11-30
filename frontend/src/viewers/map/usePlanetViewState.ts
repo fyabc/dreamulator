@@ -15,7 +15,7 @@
  * so React StrictMode double-mounting is safe.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useIsDesktop from '../../hooks/useIsDesktop'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -315,6 +315,10 @@ export function usePlanetViewState(
     queryKey: ['mapMeta', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getMapMeta(worldName!, selectedPlanet, selectedBranch),
     enabled: useOfficialMap && !!worldName && !!selectedPlanet,
+    // A 4K preview is replaced by the full display asynchronously; poll the
+    // small metadata document until the preview flag clears.
+    refetchInterval: query =>
+      !isStaticMode() && query.state.data?.display_preview ? 15_000 : false,
   })
 
   const { data: formalElevation, isError: formalElevationError } = useQuery({
@@ -561,6 +565,18 @@ export function usePlanetViewState(
 
   // --- Heightmap import (write op; live mode only) ---
   const queryClient = useQueryClient()
+  const wasDisplayPreview = useRef(false)
+  useEffect(() => {
+    if (formalMeta?.display_preview) {
+      wasDisplayPreview.current = true
+      return
+    }
+    if (!wasDisplayPreview.current) return
+    wasDisplayPreview.current = false
+    queryClient.invalidateQueries({
+      queryKey: ['displayColor', worldName, selectedPlanet, selectedBranch],
+    })
+  }, [formalMeta?.display_preview, queryClient, worldName, selectedPlanet, selectedBranch])
   const [importMsg, setImportMsg] = useState<ImportMessage | null>(null)
   const handleImported = useCallback(
     (r: ImportElevationResult) => {

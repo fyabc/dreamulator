@@ -158,7 +158,8 @@
     "loading": "加载中...",
     "noWorldOrPlanet": "未选择世界或行星",
     "noWorld": "未选择世界",
-    "hoverPrompt": "移动鼠标查看单元格信息"
+    "hoverPrompt": "移动鼠标查看单元格信息",
+    "displayPreview": "4K 预览"
   },
   "field": {
     "longitude": "经度:",

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
@@ -57,6 +57,7 @@ export default function MapTopStatusBar({
   onModeChange, onRunClimate, onBuilt,
 }: MapTopStatusBarProps) {
   const { t } = useTranslation('map')
+  const queryClient = useQueryClient()
   const staticMode = isStaticMode()
   const [open, setOpen] = useState(false)
   const wrapper = useRef<HTMLDivElement>(null)
@@ -72,7 +73,16 @@ export default function MapTopStatusBar({
   const tracker = useBuildJob(world, branch, { startLayer: plan.data?.start_layer ?? null }, {
     enabled: !staticMode,
     onFinished: (job, { startedHere }) => {
-      if (job?.state === 'succeeded' && startedHere) onBuilt()
+      if (job?.state === 'succeeded' && startedHere) {
+        for (const key of [
+          'mapMeta', 'elevationBlob', 'displayColor', 'plates', 'cvtMesh', 'voronoi',
+          'monthlyClimate', 'yearlyClimate',
+        ]) {
+          queryClient.invalidateQueries({ queryKey: [key, world, planet, branch] })
+        }
+        queryClient.invalidateQueries({ queryKey: buildPlanKey(world, branch) })
+        onBuilt()
+      }
     },
   })
   const job = tracker.job ?? null

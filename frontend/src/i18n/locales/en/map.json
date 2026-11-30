@@ -159,7 +159,8 @@
     "loading": "Loading...",
     "noWorldOrPlanet": "No world or planet selected",
     "noWorld": "No world selected",
-    "hoverPrompt": "Move the mouse to inspect cell info"
+    "hoverPrompt": "Move the mouse to inspect cell info",
+    "displayPreview": "4K preview"
   },
   "field": {
     "longitude": "Lon:",

@@ -186,6 +186,7 @@ def test_full_climate_build_reads_imported_water_mask_and_sea_datum(imported_wor
         "writeback",
         "save_climate",
         "export_climate",
+        "display_preview",
         "summarize_climate",
     ]
     months = [
