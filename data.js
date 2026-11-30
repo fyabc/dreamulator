@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795932264296,
+  "lastUpdate": 1796045601369,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -177,6 +177,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00007036162977889509",
             "extra": "mean: 3.935866000000487 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "a16e82c6d1b8e98f9da67072dafece48affa9bb5",
+          "message": "style: wrap docstring paths that exceed the line limit\n\nThe docs directory move lengthened four docstring and comment references\npast 100 columns. Wrap them without changing the documented paths.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T21:32:29+08:00",
+          "tree_id": "99582b30f3076e7bb51c3b0c0641222cf170ad96",
+          "url": "https://github.com/fyabc/dreamulator/commit/a16e82c6d1b8e98f9da67072dafece48affa9bb5"
+        },
+        "date": 1796045600313,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.41215779801706465,
+            "unit": "iter/sec",
+            "range": "stddev: 0.08686077869096581",
+            "extra": "mean: 2.426255198399999 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 4.505459621354482,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05958346196213819",
+            "extra": "mean: 221.95293800000115 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.1324860907333067,
+            "unit": "iter/sec",
+            "range": "stddev: 0.7476610894606093",
+            "extra": "mean: 468.93623566666537 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1153.6923577813036,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000685560406544577",
+            "extra": "mean: 866.7821999992498 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 243.3165446539555,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00008343338935395404",
+            "extra": "mean: 4.109872600000131 msec\nrounds: 5"
           }
         ]
       }
