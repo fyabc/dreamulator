@@ -21,9 +21,10 @@ for src in "$SOURCE_DIR"/*; do
 
     dst="$HOOKS_DIR/$name"
     cp "$src" "$dst"
+    chmod +x "$dst"
     echo "  installed: $dst"
 done
 
 echo ""
-echo "Hooks installed. Push to main will now run lint gates."
+echo "Hooks installed. Push to main will now run lint and documentation gates."
 echo "To skip in emergencies: git push --no-verify"

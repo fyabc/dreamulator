@@ -37,7 +37,13 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-_SCAN_GLOBS = ["README.md", "README.zh-CN.md", "docs/**/*.md", "packages/**/*.md"]
+_SCAN_GLOBS = [
+    "README.md",
+    "README.zh-CN.md",
+    "scripts/README.md",
+    "docs/**/*.md",
+    "packages/**/*.md",
+]
 
 # [text](target "title") / ![alt](target) — capture the target only.
 _INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(\s*([^)\s]+)(?:\s+[\"'][^)]*[\"'])?\s*\)")
