@@ -145,7 +145,7 @@ Dreamulator 的 DAG 管线：`physics → chemistry → astronomy → geological
 | [**TauDEM**](https://hydrology.usu.edu/taudem/taudem5/) | 它在数字高程上计算填洼、流向与汇水面积，支持 MPI 分条带处理。 | 它按 Tarboton 的三角面定义输出 D∞ 连续角度，明确区分角度场与双邻格分流；本库的理论与实现比较由[水文学](../knowledge/geology/hydrology.md)的第 4.2 节维护。 |
 | [**Fastscape**](https://fastscape.org/) | 河流切割 + 坡面扩散地表演化 | 轻量级，算法可参考 |
 
-洋壳形成历史参考 [GPlately 1.3.0 的 `SeafloorGrid`](https://gplates.github.io/gplately/v1.3.0/oceans.html)与[对应源码](https://github.com/GPlates/gplately/blob/v1.3.0/gplately/oceans.py)。它在有效历史洋脊两侧生成示踪点，保存出生年代与扩张速率，再按板块拓扑搬运和移除被消耗的点。初始老洋壳由距离与假定速率估龄，文档明确提示这些点可能残留；本库候选将初始化来源与历史出生记录分开，方案与验收由[地质时间轴第 4.1 节](proposals/geological-timeline.md#41-合成现状海底年龄与记忆段)维护。
+洋壳形成历史参考 [GPlately 1.3.0 的 `SeafloorGrid`](https://gplates.github.io/gplately/v1.3.0/oceans.html)与[对应源码](https://github.com/GPlates/gplately/blob/v1.3.0/gplately/oceans.py)。它在有效历史洋脊两侧生成示踪点，保存出生年代与扩张速率，再按板块拓扑搬运和移除被消耗的点。初始老洋壳由距离与假定速率估龄，文档明确提示这些点可能残留；本库候选将初始化来源与历史出生记录分开，方案与验收由[地质时间轴第 4.1 节](proposals/geology/geological-timeline.md#41-合成现状海底年龄与记忆段)维护。
 
 连续流线的实现参照是 [GRASS 的 `r.flow`](https://grass.osgeo.org/grass-stable/manuals/r.flow.html)。
 它在浮点坐标上沿坡向追踪，以高程下降与障碍检查控制终止，并分别输出流线、长度与流线密度。
@@ -201,8 +201,8 @@ dreamulator 曾实现流水侵蚀（Fastscape 式隐式 stream power + 坡面扩
    （Leopold 与 Maddock 一脉）。本库目前只有制图线宽，引入后可让 90 m 画布上的大河有可量的宽度，并为河槽下切提供尺度。成本中。
 4. **栅格方向偏差**：它用抖动节点上的 Delaunay 图做路由，避免将候选方向固定为 D8 的八方向。
    本库的长度加权诊断与旋转斜坡对照确认，Chaikin 平滑后的河线仍保留方向离散误差。
-   诊断入口见[画布链第 3.6.1 节](pipelines/canvas-chain.md#361-河线方向诊断)；路由改进需要同时验收汇流守恒、湖泊收支和跨块一致性。
-5. **河口沉积成三角洲**：本库二次侵蚀已有总泥沙账本，但总输出还包含边框和不可侵蚀表面的输出，不能直接当作入海库存。累计出口诊断已实现，后续先确认完整流域的外海出口，再做受库存约束的堆积，条件由[二次侵蚀提案第 6.2 节](proposals/canvas-erosion-deposition.md#62-河槽尺度与河口库存)维护。DeltaRCM 的[水沙反馈模型](https://esurf.copernicus.org/articles/3/67/2015/)提供科学参照。
+   诊断入口见[画布链第 3.6.1 节](pipelines/map/canvas-chain.md#361-河线方向诊断)；路由改进需要同时验收汇流守恒、湖泊收支和跨块一致性。
+5. **河口沉积成三角洲**：本库二次侵蚀已有总泥沙账本，但总输出还包含边框和不可侵蚀表面的输出，不能直接当作入海库存。累计出口诊断已实现，后续先确认完整流域的外海出口，再做受库存约束的堆积，条件由[二次侵蚀提案第 6.2 节](proposals/map/canvas-erosion-deposition.md#62-河槽尺度与河口库存)维护。DeltaRCM 的[水沙反馈模型](https://esurf.copernicus.org/articles/3/67/2015/)提供科学参照。
 6. **评价项的分列**：它的 E1 到 E9 把确定性、跨区连续、多尺度一致、水文相容和资源开销分开登记「通过、未通过、未测」。
    本库画布链的验收可以照此分列，与引擎纪律第 10 条的双轨验收一致。成本小。
 
@@ -303,7 +303,7 @@ SotE `koppen.lua` 的 B 类阈值公式（`20·T + offset`，offset 由夏/冬�
 
 **地质与地形**的新做法有四项。平行山脊用相量噪声（Tricard et al. 2019）生成，振幅以造山带抬升剖面的绝对高度
 为基数，因此高原内部仍有数百米的顺走向起伏；本库画布结构场的振幅以亚格子起伏为基数，高原内部趋于零，这正是
-[山系形态差距](proposals/terrain-morphology-gap.md)第 5 节第 4 条记下的剩余差距。它把结构写进侵蚀之前的初始面，
+[山系形态差距](proposals/geology/terrain-morphology-gap.md)第 5 节第 4 条记下的剩余差距。它把结构写进侵蚀之前的初始面，
 并让细节层在结构所在的波段让位，这支持本库「逐去噪步低频约束」的候选。远场变形按薄黏性板的思路（England &
 McKenzie 1982）从碰撞前缘做代价加权传播，在古缝合带与失败裂谷上立起板内山脉。岩性与矿床是规则表加物理门槛：
 按剥蚀深度定基底变质级，矿床用成矿系统框架（Wyborn et al. 1994；McCuaig & Hronsky 2014），只有气候型矿床
@@ -336,10 +336,10 @@ Ruthenberg 的耕作强度。框架可供本库生态与文明层参照，但阈
 | 工具 | 用途 | 与 Dreamulator 的关系 |
 |------|------|---------------------|
 | [**Madingley Model**](https://github.com/Madingley/Madingley) | 通用生态系统模型（UNEP WCMC）：个体级异养 + 功能群自养。C#/R/Python | Dreamulator P2 "简单食物网"的参照；Madingley 是网格化全球生态模型，输出 NPP/生物量/功能群分布 |
-| [**Biblaridion's Alien Biosphere**](https://www.youtube.com/playlist?list=PLB1C15C2225B4C9E8) | YouTube 方法论系列：物理约束→身体结构→进化枝→生态位→食物网→智慧生物；3D 示意图展示生物 | Dreamulator P3 异星物种推演的直接参照（已在 [ecology-layer.md](proposals/ecology-layer.md) §三详细分析）；其 3D 呈现维度（视觉是设定可信度的放大器）登记为 P3c 呈现层参照（2026-09-17） |
+| [**Biblaridion's Alien Biosphere**](https://www.youtube.com/playlist?list=PLB1C15C2225B4C9E8) | YouTube 方法论系列：物理约束→身体结构→进化枝→生态位→食物网→智慧生物；3D 示意图展示生物 | Dreamulator P3 异星物种推演的直接参照（已在 [ecology-layer.md](proposals/ecology/ecology-layer.md) §三详细分析）；其 3D 呈现维度（视觉是设定可信度的放大器）登记为 P3c 呈现层参照（2026-09-17） |
 | [**NetLogo**](https://ccl.northwestern.edu/netlogo/) | 基于 agent 的生态模拟平台 | 原型验证：食物网/种群动态/岛屿生物地理学 |
 | [**EcoSim**](https://github.com/EcoSim) | C++ 个体级生态系统模拟 | P2 食物网的算法参考 |
-| [**Blender + 文生 3D 工具族**](https://www.blender.org/)（Tripo / Meshy / Rodin / Hunyuan3D） | P3c 呈现层管线（2026-09-17 登记，详见 [ecology-layer.md](proposals/ecology-layer.md) §3.5 P3c）：creature spec → Blender Python 程序化建模；文生 3D 出基底网格（Tripo/Meshy 快、Rodin/Hunyuan3D 几何质量高、Hunyuan3D 开源可自部署）→ Blender 修拓扑/UV/PBR；视频侧 Blender + DaVinci Resolve（AI 视频生成只作空镜 b-roll） | 呈现层工具选型参照；AMD 集显环境 → EEVEE 优先 / Cycles CPU / 云渲染农场 |
+| [**Blender + 文生 3D 工具族**](https://www.blender.org/)（Tripo / Meshy / Rodin / Hunyuan3D） | P3c 呈现层管线（2026-09-17 登记，详见 [ecology-layer.md](proposals/ecology/ecology-layer.md) §3.5 P3c）：creature spec → Blender Python 程序化建模；文生 3D 出基底网格（Tripo/Meshy 快、Rodin/Hunyuan3D 几何质量高、Hunyuan3D 开源可自部署）→ Blender 修拓扑/UV/PBR；视频侧 Blender + DaVinci Resolve（AI 视频生成只作空镜 b-roll） | 呈现层工具选型参照；AMD 集显环境 → EEVEE 优先 / Cycles CPU / 云渲染农场 |
 
 ### 4.5 文明层
 
@@ -432,7 +432,7 @@ Ruthenberg 的耕作强度。框架可供本库生态与文明层参照，但阈
 
 ## 七、World Anvil 方法论参照（自洽性 vs 创造性）
 
-> 2026-08-16 补：守护轴（[harness.md](proposals/harness.md)）设计时调研 World Anvil 的**方法论**（非工具功能，
+> 2026-08-16 补：守护轴（[harness.md](proposals/methodology/harness.md)）设计时调研 World Anvil 的**方法论**（非工具功能，
 > 工具功能对比见 §三.3）。本节聚焦 World Anvil 对「自洽性 vs 创造性」矛盾的处理方式，作为守护轴
 > 「硬度旋钮 / 意图感知 / 后果映射」的业界参照。详表见
 > `docs/knowledge/agent-engineering/self-maintenance-patterns.md` §三。
@@ -441,7 +441,7 @@ Ruthenberg 的耕作强度。框架可供本库生态与文明层参照，但阈
 
 World Anvil 创始人 Janet Forbes & Dimitris Havlidis 合创的 **Agile Worldbuilding Method**
 核心口号是「**防止 over-worldbuilding（规则过多扼杀创造）和 under-worldbuilding（规则过少导致
-lore drift）**」——这正是 Dreamulator 在 [vision.md](proposals/vision.md) §7「混沌边缘」和四层控制模型
+lore drift）**」——这正是 Dreamulator 在 [vision.md](proposals/methodology/vision.md) §7「混沌边缘」和四层控制模型
 「约束分级」所表达张力的业界版本：
 
 | World Anvil 概念 | Dreamulator 对应 |
@@ -594,7 +594,7 @@ beta，一次性买断）。定位「行星尺度中间层，不替代地形工�
 体现了近景代入感与远景方向感需要共同设计。对本库的启示是先设计跨尺度旅程，再决定呈现预算；
 模型半径和轨道保持物理原值，呈现倍率另行标注。日志没有给出相机坐标精度的实现，相关方法仍需补查。
 
-这些来源进入[前端入口与用户旅程](proposals/frontend-entry.md)，完整交互实测仍由 10.1 的调研定义维护。
+这些来源进入[前端入口与用户旅程](proposals/frontend/frontend-entry.md)，完整交互实测仍由 10.1 的调研定义维护。
 
 
 ## 十一、OFMP：离线架空地图编辑器（2026-11-28 调研）

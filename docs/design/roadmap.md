@@ -4,12 +4,12 @@
 > 与完整气候试算、统一的世界导航、Earth 观测与模型 Köppen 分离、文明地图领土数据；
 > 静态导出按内容去重分支地图，完整站点约 800 MB，低于 GitHub Pages 的 1 GB 上限。
 > 演示世界根世界重建五个可构建层，`gcm-t42` 按固定气候输入重算并保留科学冻结；
-> 全球画布链 S2 外存水文与 S3 区域裁窗见 [canvas-chain.md](pipelines/canvas-chain.md)。
+> 全球画布链 S2 外存水文与 S3 区域裁窗见 [canvas-chain.md](pipelines/map/canvas-chain.md)。
 > v1.2.0 发版内容：20 分钟步长基准气候、画布覆冰 v7、新天气包与热带气旋修复。详情见 CHANGELOG）
-> 长期愿景与设计哲学见 [vision.md](proposals/vision.md)；竞品分析见 [competitor-analysis.md](competitor-analysis.md)；
+> 长期愿景与设计哲学见 [vision.md](proposals/methodology/vision.md)；竞品分析见 [competitor-analysis.md](competitor-analysis.md)；
 > 地形和前端可参考 [Heightcraft](competitor-analysis.md#424-heightcraft-的高程图超分辨率)与 [web-exoplasim-qol](web-gcm-and-frontend.md#6-web-exoplasim-qol-的增强与边界)的调研，不改变现有优先级；
-> 文明层详细设计见 [civilization-layer.md](proposals/civilization-layer.md)；
-> 生态层设计见 [ecology-layer.md](proposals/ecology-layer.md)；洋流系统见 [ocean_currents.md](../knowledge/climatology/ocean_currents.md)（物理）与 [climate-pipeline.md §6](pipelines/climate-pipeline.md)（实现）。
+> 文明层详细设计见 [civilization-layer.md](proposals/civilization/civilization-layer.md)；
+> 生态层设计见 [ecology-layer.md](proposals/ecology/ecology-layer.md)；洋流系统见 [ocean_currents.md](../knowledge/climatology/ocean_currents.md)（物理）与 [climate-pipeline.md §6](pipelines/climate/climate-pipeline.md)（实现）。
 
 ---
 
@@ -23,7 +23,7 @@
 | 气候精度 | Köppen 分布匹配 **68.9%**（vs Beck 2018，GW6-on validate 口径）；逐格空间一致率 28.0%；T 纬向 RMSE 2.08 °C。三条主病均在输送场（P 逐格 R² −0.78 / 风 R² −0.43 / 洋流 6% of SODA——水汽路由/定常结构/风应力旋度），机制轮挂起、输送场全局重标定轮为下一候选 |
 | 展示世界 | 演示世界：200k 节点（~51 km/cell）、~72% 海洋；公开气候 = 固定气候分支 `gcm-t42`（20 分钟步长 GCM，712 ppm CO₂）：全球均温 13.5 °C、陆地 11.2 °C、陆地年降水约 1040 mm |
 | 网格规模 | 主力分辨率 **200k**；盘上 msgpack.gz + 几何/气候分离存储双文件（−41%），worker 零拷贝 + ETag/304 |
-| 开发数据 | 版本化基础地形包已经实现，包边界与兼容性由[真实地球数据管线](pipelines/earth-real-data.md#11-版本化基础地形包)维护。 |
+| 开发数据 | 版本化基础地形包已经实现，包边界与兼容性由[真实地球数据管线](pipelines/geology/earth-real-data.md#11-版本化基础地形包)维护。 |
 | 未发布（main） | 无——v1.3.0 已含浏览器建世界与气候试算、统一世界导航、静态站地图去重与文明地图数据，数据随 `worlds-data` release 发布 |
 
 ---
@@ -36,9 +36,9 @@
 | 2 | 前端可视化 | ✅ v0.2.0–0.6.0 | 地图系统（栅格+Voronoi）、3D 恒星系、CivMap、3D 球面地球；见 CHANGELOG.md |
 | 2.5 | 地形真实感增强 | ✅ v0.7.0–0.8.0 | 板块剖分（Cortial 2019）、地形合成、海岸线、噪声标定；见 CHANGELOG.md |
 | 3A | 气候与流体引擎 | 🚧 | 核心已合并（v0.9.0），调优进行中；见 三 |
-| 3B | 侵蚀与河流生成 | 🚧 | 全球 200k 网格不做河网与流水侵蚀（尺度不匹配，§四 3B）；河流在高分辨率画布链上提取（[canvas-chain.md](pipelines/canvas-chain.md)），河谷雕刻归 Gaea 局地精修 |
-| 3B.5 | 生态层：气候→群系→承载力 | 🚧 | Whittaker + NPP + 可驯化标签 ✅（v0.20.0，含三个专题图层）；区域连通物种分布（P1）、食物网（P2）、异星物种推演（P3，见 [ecology-layer.md](proposals/ecology-layer.md) §3.5） |
-| 3C | 文明层半格式化管理 | 📋 | 事件溯源 + 状态机，设计见 [civilization-layer.md](proposals/civilization-layer.md) |
+| 3B | 侵蚀与河流生成 | 🚧 | 全球 200k 网格不做河网与流水侵蚀（尺度不匹配，§四 3B）；河流在高分辨率画布链上提取（[canvas-chain.md](pipelines/map/canvas-chain.md)），河谷雕刻归 Gaea 局地精修 |
+| 3B.5 | 生态层：气候→群系→承载力 | 🚧 | Whittaker + NPP + 可驯化标签 ✅（v0.20.0，含三个专题图层）；区域连通物种分布（P1）、食物网（P2）、异星物种推演（P3，见 [ecology-layer.md](proposals/ecology/ecology-layer.md) §3.5） |
+| 3C | 文明层半格式化管理 | 📋 | 事件溯源 + 状态机，设计见 [civilization-layer.md](proposals/civilization/civilization-layer.md) |
 | 3D | 世界线合并可视化 Diff | 📋 | DAG 影响半径分析 / Lyapunov 混沌预警 / 蒙特卡洛不确定性 |
 | 3E | LLM 叙事引擎 | 🚧 | 基础 `narrate` 已实现；史诗叙事桥（`narrative_bridge.py`）未做 |
 
@@ -46,7 +46,7 @@
 
 ## 三、Phase 3A 气候引擎子状态
 
-详见 [climate-pipeline.md](pipelines/climate-pipeline.md)。实现顺序与已否证方向单一事实源 = [climate-layer-improvement.md](proposals/climate-layer-improvement.md)。
+详见 [climate-pipeline.md](pipelines/climate/climate-pipeline.md)。实现顺序与已否证方向单一事实源 = [climate-layer-improvement.md](proposals/climate/climate-layer-improvement.md)。
 
 | 功能 | 状态 | 说明 |
 |------|------|------|
@@ -71,7 +71,7 @@
   高清精修；大陆内部低地由地形合成「内部低地」解决。DAG 约束：重启需地貌降水代理
   避免 geological→climate 环。见 `pipelines/geological-pipeline.md` §9.8。
 - **3C 文明层**：三层半格式化架构（实体修饰器 / 事件流 / LLM 渲染层）+ 策略模式建模
-  （HANDY / SDT / Tainter / 标签驱动），见 [civilization-layer.md](proposals/civilization-layer.md)。
+  （HANDY / SDT / Tainter / 标签驱动），见 [civilization-layer.md](proposals/civilization/civilization-layer.md)。
 - **3D 世界线 Diff**：地理热力图 + 文明状态对比；DAG 影响半径、混沌预警、蒙特卡洛置信区间。
 - **3E 叙事引擎**：`narrative_bridge.py` — LLM 读取 YAML/JSON 数据变动，生成世界线编年史。
 
@@ -100,58 +100,58 @@
 
 | 优先级 | 模块 | 预计工作量 | 关键性 |
 |--------|------|-----------|--------|
-| P1 | **M3 的剩余验收与加载优化**。分类、着色与例证已实现，后续按独立用途验证和 FE-01 资产加载推进，结果契约见[地图系统](pipelines/map-system.md#地图结果元数据与静态一致性)。 | 约 1 周 | ★★★★ |
+| P1 | **M3 的剩余验收与加载优化**。分类、着色与例证已实现，后续按独立用途验证和 FE-01 资产加载推进，结果契约见[地图系统](pipelines/map/map-system.md#地图结果元数据与静态一致性)。 | 约 1 周 | ★★★★ |
 | P2 | **M4 有边界的世界创作扩展**（四选一真实用户任务驱动；16 份 proposal 状态整理随后） | 按所选任务 | ★★★ |
 | P2 | **气候 rethinking 机制侧**（M2 实施框架 = ▶ 主线的阶段 A–E；输入契约/账本/迁移已收口，输送场主病待 GW6 域前置后的重标定轮） | 随主线 | ★★★★★ |
-| P1 | **气候引擎速度与准确度轮**已收口，后续方案与路线判决见[收口结论](proposals/climate-engine-round.md)。 | 后续按专项方案评估 | ★★★★；地面风、柱辐射场与季节热容量的限制由专项提案维护，副热带高压缺口见技术债 51。 |
+| P1 | **气候引擎速度与准确度轮**已收口，后续方案与路线判决见[收口结论](proposals/climate/climate-engine-round.md)。 | 后续按专项方案评估 | ★★★★；地面风、柱辐射场与季节热容量的限制由专项提案维护，副热带高压缺口见技术债 51。 |
 | P2 | **宽 Hadley 体制下副热带过干**（GCM 交叉核查：演示世界副热带降水约为 GCM 的三分之一，地球同纬带正常，属体制外推问题；首要线索为背景信风，先做规定低层风的干预实验）→ `audit/wave6-gcm-ebm-crosscheck.md` + `proposals/climate-layer-improvement.md` §7；同处登记高纬陆地季节振幅偏弱 | 随气候层开发 | ★★★★ |
 
 ### 既有待办
 
 | 优先级 | 模块 | 预计工作量 | 关键性 |
 |--------|------|-----------|--------|
-| **P0** | **全球展示栅格 L1**：✅ 2026-11-29 已实现 `dreamulator map display`（16K 彩色图、16 位 DEM、瓦片金字塔、缓存）与查看器按设备档位消费，图例读取展示高程范围，4K 路径保留回退，见[展示栅格](pipelines/display-raster.md)；剩余为逐像素分类、增量加载与大气合成，与瓦片流式加载（P2）一起推进；分辨率阶梯见[竞争定位与展示渲染](proposals/competitive-strategy.md) | 剩余随 P2 瓦片 | ★★★★★ |
+| **P0** | **全球展示栅格 L1**：✅ 2026-11-29 已实现 `dreamulator map display`（16K 彩色图、16 位 DEM、瓦片金字塔、缓存）与查看器按设备档位消费，图例读取展示高程范围，4K 路径保留回退，见[展示栅格](pipelines/map/display-raster.md)；剩余为逐像素分类、增量加载与大气合成，与瓦片流式加载（P2）一起推进；分辨率阶梯见[竞争定位与展示渲染](proposals/methodology/competitive-strategy.md) | 剩余随 P2 瓦片 | ★★★★★ |
 | **P0** | **演示世界地形修复批次与重新生成**：✅ 修复与重新生成已完成并入 main（2026-10-23，见 CHANGELOG）；剩余为冻结板块与构造实现（技术债 49）与经 release 分发新数据 | 剩余 1 周 | ★★★★★ |
 | **P2** | **L1 展示栅格生成提速**：当前 20 万格、16384×8192 用 6 到 8 个进程约 6 分钟，主要成本是逐点 C1 求值与细节合成；先做剖面，再评估批量求值、共享内存或 GPU，产物契约与视觉结果不变 | 1–2 周 | ★★★ |
 | **P2** | **L1 展示层粗糙度**：当前细节带为 25–150 km，幅度由格内起伏标准差决定，低地与缓丘的纹理弱于美术导向产品；计划补 5–25 km 细节带、按峰值的幅度、可选的坡面沟谷纹理，并收敛浅海白边。只改展示层，不改引擎高程 | 1–2 周 | ★★★★ |
-| **P1** | **高精度地形 truth 与数据模型重构**：🚧 第一版已落地（2026-11-30）：`maps/` 分为 terrain/mesh/geology/climate/display，生成世界在地质导出前物化默认 8K truth（16K 可选），CVT 网格从 truth 面积加权重采样，4K、展示栅格与区域包读取 truth；旧世界保留平铺路径回退。剩余：导入世界的细化升格、truth 编辑、目录迁移的兼容清理与生成提速。见[高精度地形 truth](proposals/terrain-truth-model.md) | 剩余 2–4 周 | ★★★★★ |
-| **P1** | **草稿档与一键生成**：5 万网格的快速构建档，首页一键「生成世界」，去掉面向开发者的工程词汇；目标 1–2 分钟得到一个可看的世界，见[竞争定位与展示渲染](proposals/competitive-strategy.md) | 1 周 | ★★★★★ |
+| **P1** | **高精度地形 truth 与数据模型重构**：🚧 第一版已落地（2026-11-30）：`maps/` 分为 terrain/mesh/geology/climate/display，生成世界在地质导出前物化默认 8K truth（16K 可选），CVT 网格从 truth 面积加权重采样，4K、展示栅格与区域包读取 truth；旧世界保留平铺路径回退。剩余：导入世界的细化升格、truth 编辑、目录迁移的兼容清理与生成提速。见[高精度地形 truth](proposals/map/terrain-truth-model.md) | 剩余 2–4 周 | ★★★★★ |
+| **P1** | **草稿档与一键生成**：5 万网格的快速构建档，首页一键「生成世界」，去掉面向开发者的工程词汇；目标 1–2 分钟得到一个可看的世界，见[竞争定位与展示渲染](proposals/methodology/competitive-strategy.md) | 1 周 | ★★★★★ |
 | **P2** | **瓦片金字塔与无缝放大**：四叉树瓦片与流式加载，从太空滚轮无级放大到区域级不跳变，接入约 90 米画布与 30 米区域细化；并入「连续空间浏览」调研 | 2–4 周 | ★★★★★ |
-| **P1** | **参数实验台改版（演示级）**：按归属组编辑参数、显示影响层、保存后衔接构建；统一浏览器世界气候的呈现，收尾旧试算入口；完整级与按层开发台排在其后。见[参数归属提案](proposals/parameter-ownership.md)、[开发工作台](proposals/development-workbench.md) | 1–2 周 | ★★★★ |
+| **P1** | **参数实验台改版（演示级）**：按归属组编辑参数、显示影响层、保存后衔接构建；统一浏览器世界气候的呈现，收尾旧试算入口；完整级与按层开发台排在其后。见[参数归属提案](proposals/frontend/parameter-ownership.md)、[开发工作台](proposals/frontend/development-workbench.md) | 1–2 周 | ★★★★ |
 | **P1** | **对外演示与反馈入口**：用演示世界制作 60–90 秒展示片（生成、探索、修改三件事），静态站挂反馈入口；等 L1 展示栅格与草稿档、参数实验台就绪后启动 | 1 周（含渲染） | ★★★★ |
 | **P2** | **区域细化进度与安装引导**：区域任务记录阶段起止与子步骤（条件导出、推理、水文、发布），支持取消与断线重连并复用阶段时间线；补充本机安装引导与 doctor 预检，ModelScope 增加区域细化的 Python 权重族（区别于浏览器的 ONNX 模型）。见[地形细化知识](../knowledge/cartography/terrain_diffusion.md) | 1–2 周 | ★★★ |
 | **P2** | **发布清单与外部数据集固定**：发布与静态导出共用一份文件清单；ETOPO1、Beck、GSHHG、PB2002、NCEP/GPCP 与太阳系四天体改为带校验和的固定包，`dreamulator data fetch` 一条命令拉取与校验 | 1–2 周 | ★★★★ |
-| **P1** | **局部地形精细化管线**（全球输出 → 专业工具局部高清：export/import-region CLI + 16-bit GeoTIFF + Gaea 模板 + QGIS 矢量化；export 侧首片已落地 = `dreamulator region pack`，见 [blender-render-pipeline.md](proposals/blender-render-pipeline.md)；调研见 [gaea-refinement.md](proposals/gaea-refinement.md) §6） | 设计 0.5 周 + 实现 1–2 周 | ★★★★ |
-| **P1** | **全球画布链 S2–S5**（每块大陆整块生成，23 km 粗格、90 m 像素；S2 外存填平·汇流·湖级联与 S3 区域裁窗已并入 main，S4 校验器已实现并完成首个接缝样本，S5 全局概览待做（计划见 [canvas-chain.md](pipelines/canvas-chain.md) §6.1）；S1 画布已生成，可用于接入验收；降尺度基准冻结后集中更新终版数据）→ [canvas-chain.md](pipelines/canvas-chain.md) | S4/S5 各 1–2 周 | ★★★★ |
-| P2 | **画布级二次沉积与溢口切穿（湖密度治理）**（TD 地形封闭盆地系统性偏多：向星点岛渲染级湖面占陆 9.2%，地球天然湖参照约 1.5–3%、盾状火山岛近零；治理机制是搬运-沉积充填与满溢湖溢口切穿，并补湿润高原的外流河下切；已产品化为 `canvas erode`，随全量重生成切换现行数据）→ [canvas-erosion-deposition.md](proposals/canvas-erosion-deposition.md) | 原型 1–2 周 + 画布放大 1 周 | ★★★★ |
-| P2 | **河网方向偏差治理**：最终河线与旋转斜坡诊断确认 D8 方向偏差仍在；路由候选须连同汇流守恒、湖泊收支和跨块一致性验收。→ [诊断入口](pipelines/canvas-chain.md#361-河线方向诊断) | 局部对照后估算 | ★★★ |
-| P3 | **河深粗估剩余误差**：核查两个明显偏深断面并评估简单优化；范围与验收见[河槽提案](proposals/canvas-erosion-deposition.md#621-河深粗估剩余误差)。 | 先做一次短时核查，必要时做一轮对照。 | 作为小型后续优化处理。 |
-| P3 | **水体分区水位与湖泊状态**：统一水位、湖命运与下游消费，草案暂不实施。见[水体提案](proposals/water-body-levels.md)。 | 2–3 周 | ★★★ |
+| **P1** | **局部地形精细化管线**（全球输出 → 专业工具局部高清：export/import-region CLI + 16-bit GeoTIFF + Gaea 模板 + QGIS 矢量化；export 侧首片已落地 = `dreamulator region pack`，见 [blender-render-pipeline.md](proposals/media/blender-render-pipeline.md)；调研见 [gaea-refinement.md](proposals/map/gaea-refinement.md) §6） | 设计 0.5 周 + 实现 1–2 周 | ★★★★ |
+| **P1** | **全球画布链 S2–S5**（每块大陆整块生成，23 km 粗格、90 m 像素；S2 外存填平·汇流·湖级联与 S3 区域裁窗已并入 main，S4 校验器已实现并完成首个接缝样本，S5 全局概览待做（计划见 [canvas-chain.md](pipelines/map/canvas-chain.md) §6.1）；S1 画布已生成，可用于接入验收；降尺度基准冻结后集中更新终版数据）→ [canvas-chain.md](pipelines/map/canvas-chain.md) | S4/S5 各 1–2 周 | ★★★★ |
+| P2 | **画布级二次沉积与溢口切穿（湖密度治理）**（TD 地形封闭盆地系统性偏多：向星点岛渲染级湖面占陆 9.2%，地球天然湖参照约 1.5–3%、盾状火山岛近零；治理机制是搬运-沉积充填与满溢湖溢口切穿，并补湿润高原的外流河下切；已产品化为 `canvas erode`，随全量重生成切换现行数据）→ [canvas-erosion-deposition.md](proposals/map/canvas-erosion-deposition.md) | 原型 1–2 周 + 画布放大 1 周 | ★★★★ |
+| P2 | **河网方向偏差治理**：最终河线与旋转斜坡诊断确认 D8 方向偏差仍在；路由候选须连同汇流守恒、湖泊收支和跨块一致性验收。→ [诊断入口](pipelines/map/canvas-chain.md#361-河线方向诊断) | 局部对照后估算 | ★★★ |
+| P3 | **河深粗估剩余误差**：核查两个明显偏深断面并评估简单优化；范围与验收见[河槽提案](proposals/map/canvas-erosion-deposition.md#621-河深粗估剩余误差)。 | 先做一次短时核查，必要时做一轮对照。 | 作为小型后续优化处理。 |
+| P3 | **水体分区水位与湖泊状态**：统一水位、湖命运与下游消费，草案暂不实施。见[水体提案](proposals/map/water-body-levels.md)。 | 2–3 周 | ★★★ |
 | P3 | **MC 世界管线（方向性）**：城市/建筑地图生成 → MC 风格摄影图 + 可玩扩展包；细化地形 → MC 自然地形版（Terrain Diffusion 初始目标）。城市与自然景观的旗舰参照、安装与工具链调研由作者侧工作档维护；城市层与 civmap/文明层联动待展开 | 待展开 | ★★★ |
-| P3 | **程序化视频制作工具库**（星场/天体/大气/天象分层模块 + 跨尺度连续相机，消费区域渲染链与气象场产物；随视频制作需求逐模块抽取，不预先抽象）→ [media-video-toolkit.md](proposals/media-video-toolkit.md) | 按需增量 | ★★★ |
-| P1 | **画布条件场的构造结构**（金字塔、同质山地与高原无镶边源于条件场只带格子平均；结构场、TD 细节配方、气候守恒重采样，以及黎明侧大陆、南部大陆与中央大陆东南的连续山带来源已进入生产；剩余为有来源的主谷、山前与高原坡折几何和沿岸平原宽度。向星点岛的例证见提案 §2 读法 5）→ [canvas-conditioning-structure.md](proposals/canvas-conditioning-structure.md) | 对照 2–3 天 + 实现 1 周 | ★★★★ |
-| P1 | **TD 粗图直写（路 A）**：细来源的局部对照显示布局与起伏收益；粗输入的低分位来源和后续细化漂移仍待解决，正式接入须分列验收。方案见[画布条件场提案](proposals/canvas-conditioning-structure.md)。 | 来源验证与接入约 1 周 | ★★★★ |
-| P2 | **原图驱动的 TD 地形细化（路 B）**：现有混合的地貌效果不足；后续比较潜空间 SDEdit 与逐步低频约束，粗统计直写单独验收。见[画布条件场提案](proposals/canvas-conditioning-structure.md)。 | 局部候选验证约 1 周 | ★★★★ |
-| P1 | **山系形态与地球的差距**（窄长山带、高原内部结构与镶边、老造山带宽度继承与分段、25–150 km 顺走向山脊；引擎部分随下一次全层重建，画布部分随同次画布重生成；[terrain-morphology-gap.md](proposals/terrain-morphology-gap.md)） | 2–4 周 | ★★★★ |
+| P3 | **程序化视频制作工具库**（星场/天体/大气/天象分层模块 + 跨尺度连续相机，消费区域渲染链与气象场产物；随视频制作需求逐模块抽取，不预先抽象）→ [media-video-toolkit.md](proposals/media/media-video-toolkit.md) | 按需增量 | ★★★ |
+| P1 | **画布条件场的构造结构**（金字塔、同质山地与高原无镶边源于条件场只带格子平均；结构场、TD 细节配方、气候守恒重采样，以及黎明侧大陆、南部大陆与中央大陆东南的连续山带来源已进入生产；剩余为有来源的主谷、山前与高原坡折几何和沿岸平原宽度。向星点岛的例证见提案 §2 读法 5）→ [canvas-conditioning-structure.md](proposals/map/canvas-conditioning-structure.md) | 对照 2–3 天 + 实现 1 周 | ★★★★ |
+| P1 | **TD 粗图直写（路 A）**：细来源的局部对照显示布局与起伏收益；粗输入的低分位来源和后续细化漂移仍待解决，正式接入须分列验收。方案见[画布条件场提案](proposals/map/canvas-conditioning-structure.md)。 | 来源验证与接入约 1 周 | ★★★★ |
+| P2 | **原图驱动的 TD 地形细化（路 B）**：现有混合的地貌效果不足；后续比较潜空间 SDEdit 与逐步低频约束，粗统计直写单独验收。见[画布条件场提案](proposals/map/canvas-conditioning-structure.md)。 | 局部候选验证约 1 周 | ★★★★ |
+| P1 | **山系形态与地球的差距**（窄长山带、高原内部结构与镶边、老造山带宽度继承与分段、25–150 km 顺走向山脊；引擎部分随下一次全层重建，画布部分随同次画布重生成；[terrain-morphology-gap.md](proposals/geology/terrain-morphology-gap.md)） | 2–4 周 | ★★★★ |
 | P3 | ~~构造-侵蚀 Δt 耦合~~——随流水侵蚀关闭搁置，重启再评估 | — | ★★ |
-| **P0** | 展示世界（见 §五）：演示世界的天文、地质、气候与五层构建已就绪并随静态站发布；Blender 区域静帧链 MVP 已落地（`region pack` + bpy 静帧），后续相机动画与整球渲染见 [blender-render-pipeline.md](proposals/blender-render-pipeline.md) 路线节 | — | ★★★★★ |
+| **P0** | 展示世界（见 §五）：演示世界的天文、地质、气候与五层构建已就绪并随静态站发布；Blender 区域静帧链 MVP 已落地（`region pack` + bpy 静帧），后续相机动画与整球渲染见 [blender-render-pipeline.md](proposals/media/blender-render-pipeline.md) 路线节 | — | ★★★★★ |
 | P1 | **月度矢量场展示** ✅ 2026-10-23：月度风场箭头与粒子流、洋流粒子流（洋流为年均场）；操作见 `usage/map-workflow.md` §4 | — | ★★★★ |
 | P1 | 文明层半格式化 Schema（3C） | 1–2 周 | ★★★★ |
-| P2 | 视频素材后续（Blender 链扩展：相机动画与整球渲染，多图层数据包已实现；见 [blender-render-pipeline.md](proposals/blender-render-pipeline.md) 路线节） | 按镜头排 | ★★★ |
+| P2 | 视频素材后续（Blender 链扩展：相机动画与整球渲染，多图层数据包已实现；见 [blender-render-pipeline.md](proposals/media/blender-render-pipeline.md) 路线节） | 按镜头排 | ★★★ |
 | P2 | **气象图层与太空镜头链**（L2 程序化云纹理 ✅ 2026-10-18：`map globe`，球面逐点 fBm + 流场扭曲 + 卷云拉丝；L3 参数化气旋模板 ✅ 2026-10-22；L5 大气渲染原型 ✅ 2026-10-22：恒星光谱定标、透射率表、多次散射表、云壳分层、云影与海面太阳高光；双层云壳（4 km 低云 + 9 km 卷云）✅ 2026-10-22；高壳卷云投影与卫星食通用接口 demo ✅ 2026-10-23；L4 云系平流原型 ✅ 2026-10-22（年均风占位，定稿等 L1 6 小时风场）；GCM 年均云量接入 ✅ 2026-10-23（总云量取代占位场，低/高云分配两层云壳）；L1 图层包单帧接入 ✅ 2026-10-24（逐帧云量 3 帧时间平均 + 1 格距高斯平滑、两层分配与包内日下点，`--weather-pack`/`--frame`）；L4 逐帧风场 ✅ 2026-10-24（低/中云壳 `u_mid/v_mid`、卷云壳 `u_high/v_high`，小数帧线性插值，`cloud_flow_video.py --weather-pack`）；L3 真实轨迹 ✅ 2026-10-24（移动温带气旋逐帧驱动模板、准静止默认不画、热带按 `tc_genesis_potential` 默认参数化，`media/cyclone_tracks.py`）；余云顶诊断、L5 夜面城市灯光、静帧纹理逐帧风定向；L2 路线二（真实卫星斑块拼贴）已登记待评估） | 随图层包批 | ★★★★ |
-| P3 | **天球星历的事件搜索与 N 体（M4）**：查询、命令行、端点、前端天球视图与背景天球已实现（[技术参考](pipelines/sky-ephemeris.md)）；剩余食、凌与连珠的时刻搜索，长时段节点进动接 REBOUND，按消费方需要启动 → [sky-ephemeris.md](proposals/sky-ephemeris.md) | 按需 | ★★ |
+| P3 | **天球星历的事件搜索与 N 体（M4）**：查询、命令行、端点、前端天球视图与背景天球已实现（[技术参考](pipelines/astronomy/sky-ephemeris.md)）；剩余食、凌与连珠的时刻搜索，长时段节点进动接 REBOUND，按消费方需要启动 → [sky-ephemeris.md](proposals/astronomy/sky-ephemeris.md) | 按需 | ★★ |
 | P3 | 高清行星系视图（类 Space Engine：真实周期轨道动画 + 高清天体渲染；原视频素材轮的轨道动画项拆出独立立项，2026-10-02） | 调研后估 | ★★ |
-| P3 | **海基接地冰（陆缘冰）**：现行架构无法表达——重建把可分辨的海一律判为无冰，GCM 只收到陆地掩膜与地表位势两个场。实测可接地的浅海约 390 万 km²（行星表面的 0.67%，北极画布 282 万、晨昏侧大陆画布 105 万），但气候杠杆很小：那些浅海已经常年封冻、反照率 0.60（高纬陆地只有 0.45），全球强迫约 −0.16 W/m²、约 −0.1~−0.2 K；主要影响是海平面约 −4 m 与极地海岸线观感。路线是异步耦合（自有浅冰求解器定接地范围 → 改写 GCM 的陆地掩膜与地表位势 → 开 ExoPlaSim 冰川开关取冰川反照率 → 迭代），见 [canvas-glacial-landforms.md](proposals/canvas-glacial-landforms.md) 6.1.1 | 调研后估 | ★ |
-| P3 | **热点火山岛建设剖面**（潮汐固定热点岛的盾状对数剖面 + 裂谷拉长选项，替换锚定幂核；形态判据实测 → [geology-layer-improvement.md](proposals/geology-layer-improvement.md) §9；2026-10-05 立项，优先级低） | 3–5 天 | ★ |
+| P3 | **海基接地冰（陆缘冰）**：现行架构无法表达——重建把可分辨的海一律判为无冰，GCM 只收到陆地掩膜与地表位势两个场。实测可接地的浅海约 390 万 km²（行星表面的 0.67%，北极画布 282 万、晨昏侧大陆画布 105 万），但气候杠杆很小：那些浅海已经常年封冻、反照率 0.60（高纬陆地只有 0.45），全球强迫约 −0.16 W/m²、约 −0.1~−0.2 K；主要影响是海平面约 −4 m 与极地海岸线观感。路线是异步耦合（自有浅冰求解器定接地范围 → 改写 GCM 的陆地掩膜与地表位势 → 开 ExoPlaSim 冰川开关取冰川反照率 → 迭代），见 [canvas-glacial-landforms.md](proposals/map/canvas-glacial-landforms.md) 6.1.1 | 调研后估 | ★ |
+| P3 | **热点火山岛建设剖面**（潮汐固定热点岛的盾状对数剖面 + 裂谷拉长选项，替换锚定幂核；形态判据实测 → [geology-layer-improvement.md](proposals/geology/geology-layer-improvement.md) §9；2026-10-05 立项，优先级低） | 3–5 天 | ★ |
 | P1 | LLM 叙事桥（3E 史诗叙事） | 2 周 | ★★★★ |
 | P3 | **UCC 天体区分度配套**（① 学界天体气候划分文献调研——部分已由 worldbuildingpasta 调研覆盖；② 前端天体 profile 声明显示） | 调研 1–2 天 | ★★ |
 | P3 | **nullschool 式粒子流可视化** ✅ 2026-10-23：风/洋流粒子平流拖尾并入 2D/3D 查看器；技术参考见 `pipelines/map-system.md` | — | ★★ |
-| P1 | **前端入口与用户旅程**：世界创建使用[统一入口](proposals/frontend-entry.md#统一创建入口)，平面和球面地图均可往返[气候实验台](pipelines/browser-playground.md)。 | 后续阶段见前端入口提案。 | ★★★★ |
-| P1 | **正式世界参数编辑**：在首次构建前及查看结果后使用同一个[世界参数入口](proposals/frontend-entry.md#正式世界参数编辑)，保存输入与重新构建分开。 | 在创作旅程打通后安排。 | ★★★★ |
-| P1 | **开发工作台：正式/开发结果与地图内构建**：第一、二阶段已实现（2026-11-24）——气候模式开关迁到世界栏并写入 URL，构建计划与地图内 `start_layer` 构建上线；参数实验台首批已实现（四个行星参数）；后续为参数实验台演示级改版（P1）、网格/水覆盖登记、按层开发台（P2）与浏览器全层构建。见[参数归属提案](proposals/parameter-ownership.md)与[开发工作台提案](proposals/development-workbench.md)。 | 四步，见提案。 | ★★★★ |
-| P1 | **试算接入完整 EBM**：先复用本机正式气候管线并显示阶段进度。见[气候接入顺序](proposals/browser-playground.md#完整气候接入与验证顺序)。 | 先验收本机版本，再验证静态站的同核运行。 | ★★★★ |
-| P2 | **EPS 与 EPS++**：先验证 WebGPU 对原版 ExoPlaSim 的复现，再单独加入耦合扩展。见[时间模式设计](proposals/frontend-entry.md#气候求解器与时间模式)。 | 在试算结果与查看器契约稳定后推进。 | ★★★ |
-| P2 | **快速气候的云量与辐射**：评估逐月云量能否独立验证，并检查辐射反馈。见[柱辐射场提案](proposals/column-radiation-field.md)。 | 单独开展，不阻塞 EBM 试算。 | ★★★ |
+| P1 | **前端入口与用户旅程**：世界创建使用[统一入口](proposals/frontend/frontend-entry.md#统一创建入口)，平面和球面地图均可往返[气候实验台](pipelines/frontend/browser-playground.md)。 | 后续阶段见前端入口提案。 | ★★★★ |
+| P1 | **正式世界参数编辑**：在首次构建前及查看结果后使用同一个[世界参数入口](proposals/frontend/frontend-entry.md#正式世界参数编辑)，保存输入与重新构建分开。 | 在创作旅程打通后安排。 | ★★★★ |
+| P1 | **开发工作台：正式/开发结果与地图内构建**：第一、二阶段已实现（2026-11-24）——气候模式开关迁到世界栏并写入 URL，构建计划与地图内 `start_layer` 构建上线；参数实验台首批已实现（四个行星参数）；后续为参数实验台演示级改版（P1）、网格/水覆盖登记、按层开发台（P2）与浏览器全层构建。见[参数归属提案](proposals/frontend/parameter-ownership.md)与[开发工作台提案](proposals/frontend/development-workbench.md)。 | 四步，见提案。 | ★★★★ |
+| P1 | **试算接入完整 EBM**：先复用本机正式气候管线并显示阶段进度。见[气候接入顺序](proposals/frontend/browser-playground.md#完整气候接入与验证顺序)。 | 先验收本机版本，再验证静态站的同核运行。 | ★★★★ |
+| P2 | **EPS 与 EPS++**：先验证 WebGPU 对原版 ExoPlaSim 的复现，再单独加入耦合扩展。见[时间模式设计](proposals/frontend/frontend-entry.md#气候求解器与时间模式)。 | 在试算结果与查看器契约稳定后推进。 | ★★★ |
+| P2 | **快速气候的云量与辐射**：评估逐月云量能否独立验证，并检查辐射反馈。见[柱辐射场提案](proposals/climate/column-radiation-field.md)。 | 单独开展，不阻塞 EBM 试算。 | ★★★ |
 | P3 | **草案七转正 + Hycean 调研**（创作线） | ①1–2 天 ②周级 | ★★ |
 | P2 | **earth 观测锚 1km 升级**（CHELSA/WorldClim 30″ 面积加权聚合；须在 LGM 分支之前） | 1–2 天 | ★★★ |
 | P2 | **地球历史气候分支**（`earth/branches/lgm`：ICE-6G_C + CHELSA-TraCE21k；模式重建非观测真值，provenance 声明） | ~1 周级 | ★★★ |
@@ -162,23 +162,23 @@
 | P2 | **星球连续可视化调研**：实测 Code Planet 从地表到整球的连续交互与设备要求，开发者记录与设计输入由前端入口提案承接；定义与来源见[竞品分析第十节](competitor-analysis.md#十地表到星球的连续可视化)。 | 调研后估。 | ★★★ |
 | P2 | **Gleba 实测调研**（本地 gleba.exe 零实测记录：CLI/headless 试验 + 问题对比 + 层设计借鉴）→ competitor-analysis.md 新增「Gleba 实测」节 | 2–3 天 | ★★★ |
 | P2 | **历史契约：统一现状管线、地质时间轴与演化模式的板块运动学**：地形合成从历史读取的量（洋底年龄、陆缘类型与年龄、汇聚边界段的缩短史、缝合带）按同一契约输出，提案 `proposals/history-contract.md`。造山带部分（§3）提前到技术债 43 阶段 A 之前（2026-10-21 决定），其余随时间轴，达标后退役 Cortial 时间演化 | 提案 2–3 天，实施随时间轴 | ★★★★ |
-| P2 | **地质时间轴**（大陆块运动学的约束求解生成历史时刻快照，作者缝合带与关键帧为输入，时刻分支接气候与生态，前端时间滑块；现状逐格不变）→ [geological-timeline.md](proposals/geological-timeline.md)（快照的边界表示即板块拓扑层，见该文附录 A）。G1–G3 与 §4.6–4.8 已实现；下一轮候选：陆缘分段张开（拉链式破裂，§4.7）、生成段大洋板块（G4） | G4–G5 各 1–2 周 | ★★★ |
+| P2 | **地质时间轴**（大陆块运动学的约束求解生成历史时刻快照，作者缝合带与关键帧为输入，时刻分支接气候与生态，前端时间滑块；现状逐格不变）→ [geological-timeline.md](proposals/geology/geological-timeline.md)（快照的边界表示即板块拓扑层，见该文附录 A）。G1–G3 与 §4.6–4.8 已实现；下一轮候选：陆缘分段张开（拉链式破裂，§4.7）、生成段大洋板块（G4） | G4–G5 各 1–2 周 | ★★★ |
 | P2 | 世界线 Diff 可视化（3D） | 2 周 | ★★★ |
 | P2 | Entity ID 系统（UUIDv7 + slug 双主键，为 DAG 精确寻址铺路） | 1 周 | ★★★ |
-| P2 | `ai` CLI 命令组 → [ai-cli-commands.md](proposals/ai-cli-commands.md)；critique/trace/reconcile 归 [harness.md](proposals/harness.md) | 2–3 周 | ★★★ |
+| P2 | `ai` CLI 命令组 → [ai-cli-commands.md](proposals/frontend/ai-cli-commands.md)；critique/trace/reconcile 归 [harness.md](proposals/methodology/harness.md) | 2–3 周 | ★★★ |
 | P1 | **前端加载后续**（profile 优化轮 ①–④ 已收口：globe 17.1→14.4 s；剩余 = 字段级增量更新 + bake/WebGL init 懒化 + spatialReference 资产化（§七工程 6）；展示底图已接入，这些优化仍独立排期） | 1–2 周 | ★★★★ |
 | P2 | **geography.yaml 编辑原语补全**（overlays 段已承载局部刻海/补陆（09-30）；剩余原语 = `elevation_bias` 区域乘数、`lock_region`、`lake`/`inland_sea`） | 1–2 周 | ★★★ |
-| P2 | **edits.json 逐 cell 编辑系统**（管线后处理叠加层，seed 绑定；点击编辑 → 画笔 → 地形笔刷三期；设计见 [layer-control-model.md](proposals/layer-control-model.md)） | 1–2 周 | ★★★ |
+| P2 | **edits.json 逐 cell 编辑系统**（管线后处理叠加层，seed 绑定；点击编辑 → 画笔 → 地形笔刷三期；设计见 [layer-control-model.md](proposals/methodology/layer-control-model.md)） | 1–2 周 | ★★★ |
 | P2 | **分辨率独立性验证**（geography.yaml 锚定特征在 100k/200k/500k 一致性；sub-cell 特征如北方陆间海连通性对分辨率敏感，需文档化边界） | 0.5 周 | ★★★ |
 | P3 | **外部编辑往返协议**（mesh ↔ 高分辨率栅格 ↔ 外部工具 ↔ 回贴 cell；P1 局部地形精细化管线为其 MVP 先行版）。**前置使能 = 地形 bake（2026-09-30 立项，设计草案待整理入库）**：精调后的全球地形冻结为直读基座（`baked_base` + manifest，类似 earth root 导入态），外部编辑不再被构建冲掉 | 远期 | ★★ |
 | P3 | **构造-地表全双向耦合**（侵蚀卸载/沉积载荷反作用于板块动力学；Underworld2+Badlands ALE 方案；需先解决地理锚定与动态板块协调） | 远期 | ★★ |
 | P3 | AI 顾问模式 / 实时协作 / 世界导出包 | 见 vision.md §9 | ★★ |
-| P3 | Moltke Engine — 独立实体引擎（ECS + 差分数据流 + 增量分支计算）→ [moltke-engine.md](proposals/moltke-engine.md) | 远期 | ★★ |
+| P3 | Moltke Engine — 独立实体引擎（ECS + 差分数据流 + 增量分支计算）→ [moltke-engine.md](proposals/methodology/moltke-engine.md) | 远期 | ★★ |
 | P3 | SDE 文明建模（Euler-Maruyama / Milstein / 泊松跳跃冲击） | 远期，依赖 Entity ID | ★★ |
-| P3 | **harness environment 统一底层**（ai 命令组统一跑在「事实上下文 + 原语/verifier 注册表 + 证据三分类」上）→ [harness.md](proposals/harness.md) §9.4 | 内核 0.5 周 | ★★ |
-| P2 | **基于地质时间的板块运动演化**（古造山带/裂谷随漂移-碰撞-裂解自然涌现，替代 `_apply_interior_landforms` 手动放置 → geological-pipeline §7.2）：新建世界走「演化模式」：geography.yaml 作为演化目标，逆向规划超大陆后正向运动学模拟出现状，与现行「指定模式」并存 → [evolution-mode.md](proposals/evolution-mode.md)（排在 geological-timeline M2 之后）。已有现状地形的世界的历史时刻快照另走 [geological-timeline.md](proposals/geological-timeline.md)，不改现状管线 | E1–E4 各 1–3 周 | ★★★ |
+| P3 | **harness environment 统一底层**（ai 命令组统一跑在「事实上下文 + 原语/verifier 注册表 + 证据三分类」上）→ [harness.md](proposals/methodology/harness.md) §9.4 | 内核 0.5 周 | ★★ |
+| P2 | **基于地质时间的板块运动演化**（古造山带/裂谷随漂移-碰撞-裂解自然涌现，替代 `_apply_interior_landforms` 手动放置 → geological-pipeline §7.2）：新建世界走「演化模式」：geography.yaml 作为演化目标，逆向规划超大陆后正向运动学模拟出现状，与现行「指定模式」并存 → [evolution-mode.md](proposals/geology/evolution-mode.md)（排在 geological-timeline M2 之后）。已有现状地形的世界的历史时刻快照另走 [geological-timeline.md](proposals/geology/geological-timeline.md)，不改现状管线 | E1–E4 各 1–3 周 | ★★★ |
 | P3 | **地质层速度**（terrain 已 56→17 s（09-29）；剩余 = tectonics ~97 s Dijkstra 重采样；债 11 缩放数据） | 评估 0.5 周 | ★★ |
-| P3 | **GCM PoC 跑通**（PoC 风场退化根因未明；定性结论已由 Kaspi & Showman 2015 兜底。升级候选（用户 09-24 间奏曲）：① ExoPlaSim baseline；② GPU 多卡 200k 节点级 GCM；③ 模拟数据训 ML 代理。前置 = ExoPlaSim GPU 化审计 + 网格-动力核匹配调研）→ [climate-gcm-plan.md](proposals/climate-gcm-plan.md) | 远期（资源到位可提级） | ★★→★★★ |
+| P3 | **GCM PoC 跑通**（PoC 风场退化根因未明；定性结论已由 Kaspi & Showman 2015 兜底。升级候选（用户 09-24 间奏曲）：① ExoPlaSim baseline；② GPU 多卡 200k 节点级 GCM；③ 模拟数据训 ML 代理。前置 = ExoPlaSim GPU 化审计 + 网格-动力核匹配调研）→ [climate-gcm-plan.md](proposals/climate/climate-gcm-plan.md) | 远期（资源到位可提级） | ★★→★★★ |
 | P3 | **EBM 全球冰反照率耦合**（EBM 全球均温锚定在固定反照率 0.3 的平衡温度加温室增温上，冰反照率只做局地降温，改倾角 14.9°→19.9° 时 EBM 全球均温仅变 0.06 K；现状按定标点用 GCM 重定标，复杂度与耦合面待评估）→ `solve_1d_ebm_temperature` / `ice_albedo_feedback` | 调研后估 | ★★★ |
 | P3 | **诊断缓存设计**（诊断脚本中间量落盘带版本号；已知属性：mesh 4 位小数截断致产物 vs rebuild 差 0.2pp） | 1 周 | ★★ |
 
@@ -245,7 +245,7 @@
     季风 v1 + GW6 湿槽已收口（git/proposal §2/§5 为史）。
 25. **水系图层内湖终点处理**（2026-09）— 内流湖绘制/展示方案：湖泊 vs 海洋渲染
     区分、外流河→外洋 vs 内流河→内湖终点的图层/图例语义。
-26. **气候层残余偏差归档** — 单一事实源 = [climate-layer-improvement.md](proposals/climate-layer-improvement.md) §0（逐格偏差 TOP）+ §7（已知局限清单）。
+26. **气候层残余偏差归档** — 单一事实源 = [climate-layer-improvement.md](proposals/climate/climate-layer-improvement.md) §0（逐格偏差 TOP）+ §7（已知局限清单）。
 27. **时间表示通用化：12 bin → 世界频谱派生**（2026-09-14 调研裁决）— 「月」=
     年 12 等分是地球历法遗产；通用化 = 强迫谱（Dobrovolskis 2013 解析展开）→ 逐频
     响应 → 表示层（bin 数世界派生 / 谐波系数）。现行存储不动；与技术债 1、
@@ -277,7 +277,7 @@
     snan 初始化未在别处提前触发，可基本排除读取未初始化变量。待办：在源码副本中加逐步诊断
     （全场最低气温及其格点），追到发散的过程后修复；属于改动 Fortran，需与上游未合并修复
     （PR #62、issue #69）一并决定是否维护 ExoPlaSim fork（见
-    [climate-gcm-plan.md](proposals/climate-gcm-plan.md)「上游维护状况与 fork 策略」）。
+    [climate-gcm-plan.md](proposals/climate/climate-gcm-plan.md)「上游维护状况与 fork 策略」）。
 31. **地形管线跨平台残余差异**（2026-10-15）— 同一输入在不同 CPU 与数学库上构建，地形原本会
     整片分叉：地形合成在受浮点阈值控制的循环里逐格抽随机数，一个格点越过阈值就让共享随机数流
     错位。四处已改为「先按格点数抽好整组、再按格点编号取值」，造山带截断改为平滑降到零，回归
@@ -313,8 +313,8 @@
     - **近海平面的连通性不保真**。23 km 条件场不能保证 90 m 像素上的门槛。当前演示世界接受 TD 的海峡与陆桥地形，不做生成后钉扎。新配方仍须检查关键海峡，自动审核尚未产品化。
     - **海岸与潮汐地貌缺失**。模型以地球高程数据训练，没有潮汐条件通道；演示世界的宽阔潮滩、潮汐水道与盐沼不能仅靠潮间带配色生成。
     - **跨进程不逐位可复现**。GPU 浮点执行顺序会使少量像素相差约 1 m，校验和用于传输与同一产物的续算检查，不证明跨进程逐位一致。
-    - **跨画布水文与概览未完成**。地形混合、匹配地表的两侧水文及 S4 分项验收仍是 S5 的前置条件，状态判据见[画布链第六节](pipelines/canvas-chain.md#6-已知限制与后续)。
-    - **冰缘已收口，残余根因在水平面重建**。冰缘塑性锥度已实现（[画布链 2.5.12 节](pipelines/canvas-chain.md#2512-冰缘的塑性锥度)），v7 全球冰量减少约 0.55%，冰范围不变、带外内陆逐位不变。残余为薄山地冰原被削过多与少数海相冰缘的圆弧足迹，修法是让水平面在靠近冰缘的数百千米尺度上开始下降，见冰川提案 6.1.2 节。
+    - **跨画布水文与概览未完成**。地形混合、匹配地表的两侧水文及 S4 分项验收仍是 S5 的前置条件，状态判据见[画布链第六节](pipelines/map/canvas-chain.md#6-已知限制与后续)。
+    - **冰缘已收口，残余根因在水平面重建**。冰缘塑性锥度已实现（[画布链 2.5.12 节](pipelines/map/canvas-chain.md#2512-冰缘的塑性锥度)），v7 全球冰量减少约 0.55%，冰范围不变、带外内陆逐位不变。残余为薄山地冰原被削过多与少数海相冰缘的圆弧足迹，修法是让水平面在靠近冰缘的数百千米尺度上开始下降，见冰川提案 6.1.2 节。
     - **冰盖范围在层间不一致（5–6 倍）**。同一个世界有两套互不相干的冰盖模型：行星网格上的 `map/ice_sheets.py` 按日照门控、只在陆地、23 km 分辨率，它的 `ice_thickness_m` 喂公开气候、生态、文明层与球面渲染；画布链的 `canvas_ice_surface` 用 GCM 的温度与降水在 90 m 上解浅冰方程，它喂画布与高清图。在同一 footprint 上实测，画布的冰面积是网格的 5.0 倍（北极画布：2.66e7 对 5.31e6 km²）与 6.0 倍（晨昏侧大陆画布：5.71e6 对 9.54e5 km²）。还有第三层不一致：产生基准气候的那次 GCM 运行 `glac` 与 `icez` 恒为零，它只通过地表位势看到了网格那套冰的高程，没有任何冰盖反照率。**现行取画布那套**（2026-11-02 决定，理由是它由 GCM 的温度与降水驱动并经浅冰求解，而网格那套是日照门控的启发式），所以要把网格的冰盖阶段对齐到画布的范围或退役它。影响范围已查清：网格的冰厚算进地表高程（`elevation` 含冰，`map/terrain_pipeline.py` 第 7 阶段），因而进入 GCM 的地表位势与随高度的递减率温度，并进入 `map/region_export.py` 的冰判据；生态层的 ICE 群系由温度（T ≤ −10 °C）判定、气候的冰反照率反馈同样是温度驱动，所以这两者只经高程间接受影响。对齐方式与下游重算范围待排期。
     - **条件场的物理信息有限**。构造结构已进入高程条件，模型接收五个通道。一级气候采用守恒重采样与地形暴露增量，局地动力降尺度及岩性、侵蚀史扩展见对应 proposal。
 
@@ -323,8 +323,8 @@
     纬向多数）；两层定常波在目标洋面响应过弱，改解年均态也不能补齐；跨地表参照（洋面对陆地）使符号反转为
     −0.9 到 −2.4 hPa；辐射驱动的下沉用观测柱辐射冷却驱动时**五个副高符号全对、量级达观测的 50% 到 110%**，
     但它需要柱长波，而长波取决于云顶高度——观测总云量与观测长波损失在热带的相关只有 −0.083，分层云量目前
-    只有 ExoPlaSim 能给。机制与路线判决见[地面风提案](proposals/surface-wind-from-pressure.md#32-洋面副高的上游缺口)，
-    输入限制见[柱辐射场提案](proposals/column-radiation-field.md)。同模型类的平行实现（World Orogen）走同样的「温度推气压」加
+    只有 ExoPlaSim 能给。机制与路线判决见[地面风提案](proposals/climate/surface-wind-from-pressure.md#32-洋面副高的上游缺口)，
+    输入限制见[柱辐射场提案](proposals/climate/column-radiation-field.md)。同模型类的平行实现（World Orogen）走同样的「温度推气压」加
     Held-Hou 与 Lindzen-Hou 标度，其自记残余误差也落在瞬变涡旋与上层基本态墙上，所以没有可借的解法。
     **下游影响已量化**：沿岸风偏弱 7 到 17 倍且两处反向，东西岸温差 ±0.5 K 对观测 −2.6 到 −3.7 K（冷舌缺失），
     热带洋面降水减蒸发逐格型相关 0.07——规定观测风的干预把后者提到 0.76、雨带移到观测的 6.7°N，所以这一条
@@ -415,7 +415,7 @@
     54.0% 只差约 2 个百分点，原先约 6.6 个百分点的差距大部分来自臭氧开关而不是重写本身。
     复现脚本与数据另存，不随仓库分发。
 
-54. **S2 河网外存化已完成。** 实现与内存约束由[画布链 §3.4](pipelines/canvas-chain.md#34-汇流)维护，
+54. **S2 河网外存化已完成。** 实现与内存约束由[画布链 §3.4](pipelines/map/canvas-chain.md#34-汇流)维护，
     world-west 的完整回归结果见 [CHANGELOG](../../CHANGELOG.md) 的未发布条目。
 
 ### 工程卫生
@@ -430,7 +430,7 @@
    实测 useUccLayer chunk 2.1 MB（gzip 540 KB）必载非按需；修法 = 资产化 + 按需加载。
    归 M3。
 7. **其他结果端点的同步仍需逐项验证**（CONTRACT-01）。气候地图已有公共元数据和真实文件一致性测试，
-   其余端点在新增消费方时补齐对照；当前覆盖见[地图系统](pipelines/map-system.md#地图结果元数据与静态一致性)。
+   其余端点在新增消费方时补齐对照；当前覆盖见[地图系统](pipelines/map/map-system.md#地图结果元数据与静态一致性)。
 8. **阶段缓存对模型演化的护栏**（2026-09-30 overlays 轮暴露并修复）— 09-17 教训
    （payload 须枚举 in-place 字段）已部分落实，但 unpickled 旧实例缺新增字段仍
    可崩（ice_thickness_m 实例已修，根因未除）；根治 = 阶段指纹纳入模型 schema 版本
@@ -448,7 +448,7 @@
    邦德反照率等字段住在 `layers/geological/input/planets.yaml`，状态检查只比较该层
    输入文件与产物的 mtime，于是改反照率会把地质层标成「输入已改」；但默认地形相位不读
    反照率，真正要重算的是气候及其下游。地形阶段缓存指纹也包含这类纯气候字段，会让缓存
-   无谓失效。修法与数据漂移防护见[参数归属提案](proposals/parameter-ownership.md)：
+   无谓失效。修法与数据漂移防护见[参数归属提案](proposals/frontend/parameter-ownership.md)：
    按引擎声明参数消费者，构建时记录按层输入投影，状态比较投影而不是文件 mtime，并以
    唯一写入点与重复扫描清理多文件手写。数据去重、参数登记表与按层输入投影已实现
    （2026-11-24）；参数实验台未排期。
@@ -456,16 +456,16 @@
 ## 八、内部文档链接
 
 - `docs/design/architecture.md` — 项目架构（层级架构与分支管理）
-- `docs/design/proposals/harness.md` — 守护轴总纲（校验/审计/设定维护：与生成轴正交；两个守护对象=引擎代码+世界设定；三级过期检测；决策记录台账）
+- `docs/design/proposals/methodology/harness.md` — 守护轴总纲（校验/审计/设定维护：与生成轴正交；两个守护对象=引擎代码+世界设定；三级过期检测；决策记录台账）
 - `docs/design/audit-plan.md` — 三波审计计划（守护轴之「守护引擎」实例；工程卫生/物理/架构；启动判据与审计产物）
-- `docs/design/pipelines/geological-pipeline.md` — 地形生成管线技术参考
-- `docs/design/pipelines/map-system.md` — 地图系统架构
-- `docs/design/pipelines/climate-pipeline.md` — 气候引擎实现架构
-- `docs/design/pipelines/climate-validation.md` — 气候引擎验证指南
-- `docs/design/proposals/ecology-layer.md` — 生态层设计方案（引擎已实现，技术参考暂住此文档）
-- `docs/design/proposals/civilization-layer.md` — 文明层详细架构设计（三层半格式化架构）
-- `docs/design/proposals/language-phylogeny.md` — 语言谱系子系统设计稿（待开发）
-- `docs/design/proposals/myth-strata.md` — 神话层累数据模型设计稿（待开发）
+- `docs/design/pipelines/geology/geological-pipeline.md` — 地形生成管线技术参考
+- `docs/design/pipelines/map/map-system.md` — 地图系统架构
+- `docs/design/pipelines/climate/climate-pipeline.md` — 气候引擎实现架构
+- `docs/design/pipelines/climate/climate-validation.md` — 气候引擎验证指南
+- `docs/design/proposals/ecology/ecology-layer.md` — 生态层设计方案（引擎已实现，技术参考暂住此文档）
+- `docs/design/proposals/civilization/civilization-layer.md` — 文明层详细架构设计（三层半格式化架构）
+- `docs/design/proposals/content/language-phylogeny.md` — 语言谱系子系统设计稿（待开发）
+- `docs/design/proposals/content/myth-strata.md` — 神话层累数据模型设计稿（待开发）
 - `docs/usage/map-workflow.md` — 地图工作流指南
 - `docs/usage/civmap-guide.md` — 文明地图使用指南
 - `docs/design/profiling.md` — 性能剖析与基准测试指南

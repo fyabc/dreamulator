@@ -1,6 +1,6 @@
 """Author-given paleo-sutures for the plate topology walk.
 
-Design: ``docs/design/proposals/geological-timeline.md`` §5.1.  A suture is a
+Design: ``docs/design/proposals/geology/geological-timeline.md`` §5.1.  A suture is a
 polyline of [lon, lat] points (GeoJSON order) in the optional
 ``layers/geological/input/plate_history.yaml``; going back past its collision
 age the plate holding it splits along it.  This module reads the file, measures

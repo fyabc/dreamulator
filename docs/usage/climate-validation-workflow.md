@@ -3,7 +3,7 @@
 气候引擎对真实地球观测数据验证的**操作步骤**：导入真实高程、下载参考数据、
 运行验证、保存报告。
 
-设计与原理见 [../design/pipelines/climate-validation.md](../design/pipelines/climate-validation.md)：
+设计与原理见 [../design/pipelines/climate-validation.md](../design/pipelines/climate/climate-validation.md)：
 数据源清单（§2）、验证指标说明（§5）、已知限制（§6）、多线证据策略（§7）。
 
 > 脚本默认指向 `data/worlds`。earth 验证世界的构建产物（`maps/`）已被 `.gitignore`
@@ -222,7 +222,7 @@ OVERALL: Climate engine FAILED validation - see above for details
 ```
 
 > 示例数字为 2026-09-14 M4/B0b 轮基线（earth/climate-dev，200k cells；完整指标表见
-> `docs/design/proposals/climate-layer-improvement.md` §0）。`Group R2`（0.103）偏低是
+> `docs/design/proposals/climate/climate-layer-improvement.md` §0）。`Group R2`（0.103）偏低是
 > 「D 群崩溃」（Dfc→ET 揭蔽）的量化体现；3b 空间准确率 32.1% < `_KOPPEN_MATCH_THRESHOLD`
 > 的 50% 阈值 → 整体仍 FAIL（M4 验收口径「逐 cell 30 类 ≥30%」已达标，门槛与验收口径
 > 是两套判据）。

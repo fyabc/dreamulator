@@ -6,7 +6,7 @@ description: 拷问世界设定（设定 vs 引擎派生事实 vs 理论），�
 # grill-world — 世界设定拷问
 
 > 与 `/grill-me` 的区别：grill-me 拷问「方案」（靠用户回答），本 skill 拷问「已写下的设定」
-> （靠引擎派生事实 + 几何，不靠用户记忆）。设计总纲见 `docs/design/harness.md` §9。
+> （靠引擎派生事实 + 几何，不靠用户记忆）。设计总纲见 `docs/design/proposals/methodology/harness.md` §9。
 
 ## 角色
 

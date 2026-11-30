@@ -42,6 +42,6 @@ $V_s=2\pi a^2H[1-\sin(R/a)/(R/a)]$。
 
 参考资料：
 
-- 火山体建成、沉降与目录汇总的参数来源见 [亚格子岛屿目录](../../design/proposals/island-catalog.md) 第 1 和第 3 节。
+- 火山体建成、沉降与目录汇总的参数来源见 [亚格子岛屿目录](../../design/proposals/geology/island-catalog.md) 第 1 和第 3 节。
 - Robinson, J. E. & Eakins, B. W. (2006). Calculated volumes of individual shield volcanoes at the young end of the Hawaiian Ridge. *Journal of Volcanology and Geothermal Research*, 151, 309–317。观测体积包含相应的底部参考与载荷约束，连续几何按这些参考分别解释。
 - 连续锥体的体积和球面积分由上述剖面直接积分，实现在 `map/island_source.py`，数值积分验证见 `tests/test_map/test_island_source.py`。

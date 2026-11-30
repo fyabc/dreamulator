@@ -1,6 +1,6 @@
 """td_canvas_structure — zero-mean tectonic structure for the TD height conditioning.
 
-Design: ``docs/design/proposals/canvas-conditioning-structure.md`` §4 step 2.  The mesh
+Design: ``docs/design/proposals/map/canvas-conditioning-structure.md`` §4 step 2.  The mesh
 stores each cell's mean elevation plus its sub-grid relief ``relief_std_m`` (μ); the plain
 conditioning carries only the mean, so TD sees smooth tents and plateaus.  This module adds the
 part of μ that lives at the conditioning scale back in, as an oriented pattern, while keeping

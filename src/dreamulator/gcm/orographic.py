@@ -1,7 +1,7 @@
 """Linear theory of orographic precipitation (Smith & Barstad 2004) — pure functions.
 
 Used to downscale GCM precipitation over terrain the GCM grid does not resolve
-(``docs/design/proposals/canvas-conditioning-structure.md`` §4.1).  For a uniform, saturated
+(``docs/design/proposals/map/canvas-conditioning-structure.md`` §4.1).  For a uniform, saturated
 upstream flow (U, V) over terrain ``h(x, y)`` on a regular grid, the orographic precipitation
 transfer function in Fourier space is
 

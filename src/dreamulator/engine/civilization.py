@@ -10,7 +10,7 @@ This is the first derived engine of the civilization layer: a thin bridge betwee
 climate/ecology and the Phase 3C semi-structured civilisation model.  It is NOT
 the 3C event-sourcing/state-machine engine — it only produces the two per-cell
 land-suitability layers that ``civilizations.yaml`` anchors on (roadmap §七
-"文明宜居/农业图层").  See ``docs/design/civilization-layer.md`` for 3C.
+"文明宜居/农业图层").  See ``docs/design/proposals/civilization/civilization-layer.md`` for 3C.
 
 The engine also carries the sky-culture hook (the civilization consumer designed
 into ``models/sky_background.py``): the optional authored input

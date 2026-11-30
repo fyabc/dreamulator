@@ -2,7 +2,7 @@
 
 ExoPlaSim is used as an *offline* validation oracle for the heuristic climate
 engine — never as a runtime engine in the build pipeline (design rationale in
-``docs/design/proposals/climate-gcm-plan.md``; how to run it in
+``docs/design/proposals/climate/climate-gcm-plan.md``; how to run it in
 ``docs/usage/exoplasim-gcm.md``).  This package is the thin
 adapter between dreamulator world inputs and ExoPlaSim runs:
 

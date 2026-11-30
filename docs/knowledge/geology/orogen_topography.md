@@ -1,7 +1,7 @@
 # 造山带与海沟的格子平均地形
 
-> 技术债 43 的物理依据与地球标定。引擎实现见 `docs/design/pipelines/geological-pipeline.md` §6.1（历史契约）、
-> §7.1 第 1、2b、2c 步与 §7.2；设计理由与已否证方向见 `docs/design/proposals/orogen-topography.md`。
+> 技术债 43 的物理依据与地球标定。引擎实现见 `docs/design/pipelines/geology/geological-pipeline.md` §6.1（历史契约）、
+> §7.1 第 1、2b、2c 步与 §7.2；设计理由与已否证方向见 `docs/design/proposals/geology/orogen-topography.md`。
 > 地球数字除特别说明外，均为 earth 根世界 20 万格网格（格距约 54 km）上 ETOPO 基岩的格子平均。
 
 ## 1 格子平均语义与亚格子起伏

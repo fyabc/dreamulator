@@ -2,7 +2,7 @@
 
 Pure functions: numpy arrays in, numpy arrays out.  No IO, no RNG, and the inputs
 are never modified, so a reconstruction cannot touch the present-day mesh it
-reads (design: ``docs/design/proposals/geological-timeline.md`` §4, §7).
+reads (design: ``docs/design/proposals/geology/geological-timeline.md`` §4, §7).
 
 Every present-day cell is treated as a crust parcel that rides on its plate.
 

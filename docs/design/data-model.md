@@ -4,7 +4,7 @@
 > 谁是权威、哪些是派生，以及改变输入后哪些下游会过期。算法的细节留在各自的管线文档里，
 > 本文不重复。
 >
-> 高精度高程 truth 的实现与剩余项见[高精度地形 truth 与派生数据模型](proposals/terrain-truth-model.md)；
+> 高精度高程 truth 的实现与剩余项见[高精度地形 truth 与派生数据模型](proposals/map/terrain-truth-model.md)；
 > 目录布局、生成世界 truth、网格重采样与主要消费侧已落地。
 
 ## 1 世界的四层结构
@@ -101,7 +101,7 @@ maps/<planet>/
 条件场都从 truth 派生。旧世界没有 truth 时回退到网格，并标记为 legacy。
 
 导入高程的世界还在地质层 `input/elevation_sources/` 保存原始文件，区域包优先从原图
-采样；网格与 4K 图仍是派生结果。导入的语义与重采样规则见[地图系统](pipelines/map-system.md)
+采样；网格与 4K 图仍是派生结果。导入的语义与重采样规则见[地图系统](pipelines/map/map-system.md)
 的「高程语义与导入契约」。
 
 ## 3 分辨率阶梯
@@ -153,8 +153,8 @@ truth 的哈希进入地质层与气候层的输入投影，`derived_from_truth`
   GitHub Pages 从 release 下载后做静态导出。
 - 静态站只发布前端需要的数据：4K 高程、月度气候、展示彩色图与元数据；16K DEM、瓦片、
   画布与区域包留在本地。
-- 展示栅格的体积守卫、静态去重与发布裁剪见[地图系统](pipelines/map-system.md)与
-  [展示栅格](pipelines/display-raster.md)。
+- 展示栅格的体积守卫、静态去重与发布裁剪见[地图系统](pipelines/map/map-system.md)与
+  [展示栅格](pipelines/map/display-raster.md)。
 
 ## 7 传输
 
@@ -173,11 +173,11 @@ API 与静态站共用同一套结果契约：
 | 内容 | 单一事实源 |
 |------|------------|
 | 地图、网格与气候文件的路径、权威与派生 | 本文件 |
-| 投影、高程导入契约、网格序列化与地图 API | [地图系统](pipelines/map-system.md) |
-| 地形各相位、湖盆、冰盖与导出算法 | [地质管线](pipelines/geological-pipeline.md) |
+| 投影、高程导入契约、网格序列化与地图 API | [地图系统](pipelines/map/map-system.md) |
+| 地形各相位、湖盆、冰盖与导出算法 | [地质管线](pipelines/geology/geological-pipeline.md) |
 | 引擎 DAG、构建反馈与新鲜度 | [世界生成管线](pipelines/world-generation-pipeline.md) |
-| 区域包、区域条件场与 TD 细化的文件格式 | [区域数据包](pipelines/region-pack.md) |
-| L1 展示栅格的产物、缓存与查看器档位 | [展示栅格](pipelines/display-raster.md) |
+| 区域包、区域条件场与 TD 细化的文件格式 | [区域数据包](pipelines/map/region-pack.md) |
+| L1 展示栅格的产物、缓存与查看器档位 | [展示栅格](pipelines/map/display-raster.md) |
 | 字段级 Pydantic 模型 | `src/dreamulator/map/models.py` |
 
 发生冲突时，文件路径与权威关系以本文件为准；算法与语义以对应管线文档为准。新增地图
@@ -187,8 +187,8 @@ API 与静态站共用同一套结果契约：
 
 - [架构总览](architecture.md) — 目录结构、层级、分支与 input/derived 原则
 - [世界生成管线](pipelines/world-generation-pipeline.md) — 引擎 DAG、构建反馈与数据流
-- [地图系统](pipelines/map-system.md) — 网格、高程语义、导入契约与 API
-- [地质管线](pipelines/geological-pipeline.md) — 地形各相位与导出
-- [展示栅格](pipelines/display-raster.md) — L1 观看产物与查看器消费
-- [区域数据包](pipelines/region-pack.md) — 区域条件场、细化与移交
-- [高精度地形 truth 提案](proposals/terrain-truth-model.md) — 未实现的重构方案
+- [地图系统](pipelines/map/map-system.md) — 网格、高程语义、导入契约与 API
+- [地质管线](pipelines/geology/geological-pipeline.md) — 地形各相位与导出
+- [展示栅格](pipelines/map/display-raster.md) — L1 观看产物与查看器消费
+- [区域数据包](pipelines/map/region-pack.md) — 区域条件场、细化与移交
+- [高精度地形 truth 提案](proposals/map/terrain-truth-model.md) — 未实现的重构方案

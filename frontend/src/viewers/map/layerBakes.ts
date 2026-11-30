@@ -1,6 +1,6 @@
 /**
  * layerBakes — CPU bake of per-layer textures (Step 3 of the layer refactor,
- * see docs/design/map-system.md).
+ * see docs/design/pipelines/map/map-system.md).
  *
  * Each layer KIND is baked into its own DataTexture, keyed only by DATA
  * dependencies (elevation, mesh, cell-id map, sizing) — never by opacity.

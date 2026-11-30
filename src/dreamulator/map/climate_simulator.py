@@ -4,7 +4,7 @@ Stage sequence — annual temperature (1D EBM or Held-Hou single-cell regime) +
 seasonal EBM, monsoon pressure-anomaly wind field, Stommel ocean gyres + SST
 advection, monthly mass-conserving moisture budget, Köppen classification.
 
-Architecture reference: ``docs/design/pipelines/climate-pipeline.md``.
+Architecture reference: ``docs/design/pipelines/climate/climate-pipeline.md``.
 
 Physical constants and composable functions are in
 ``src/dreamulator/engine/climate_physics.py``.  This module orchestrates them

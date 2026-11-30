@@ -1,6 +1,6 @@
 """Snapshots derived from the solved block motions (§4.6, §4.8).
 
-Design: ``docs/design/proposals/geological-timeline.md`` §4.6 and §4.8.  At a
+Design: ``docs/design/proposals/geology/geological-timeline.md`` §4.6 and §4.8.  At a
 time t every present parcel that existed then moves with its body: continental
 crust with its block, present seafloor with the nearest continental block of
 its plate (the solver's passive margins), seafloor of plates without continental

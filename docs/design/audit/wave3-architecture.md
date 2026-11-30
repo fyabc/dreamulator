@@ -161,7 +161,7 @@ build 跳过/脏判定走 `_is_dirty`（`pipeline.py:295-309`）——**mtime �
 
 不改代码。在地图/分支工作流文档写清「地质分叉分支必须携带 `geography.yaml`
 （及 `planets.yaml` / `geography_raster.png`）」——见
-[geological-pipeline.md](../pipelines/geological-pipeline.md) §3.5 末尾的 caveat。
+[geological-pipeline.md](../pipelines/geology/geological-pipeline.md) §3.5 末尾的 caveat。
 
 ---
 

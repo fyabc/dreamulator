@@ -26,7 +26,7 @@ stage poles change at drawn reorganizations scored by tectonic rules, consumed
 crust is restored behind trenches, active orogens are rolled back, and plates
 merge where a rift closes; the summary gains a ``history`` block (events and
 per-step counts) and ``--plot`` draws ``history.png``.  See
-``docs/design/proposals/geological-timeline.md`` §4 and §10.
+``docs/design/proposals/geology/geological-timeline.md`` §4 and §10.
 
 Outputs into ``--out-dir``: ``summary.json`` (age statistics, passive-margin
 ages, and per epoch the land, gap, overlap and dropped areas), one

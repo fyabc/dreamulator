@@ -15,7 +15,7 @@ the output against observed climatological data:
     - Köppen: cell-by-cell match rate against Beck et al. (2018) observed map
 
 Usage:
-    # Full validation (requires downloaded data — see docs/design/pipelines/climate-validation.md)
+    # Full validation (requires downloaded data — see docs/design/pipelines/climate/climate-validation.md)
     uv run python scripts/climate/validate_climate.py earth --branch terrain-dev
 
     # Include cell-by-cell Koppen spatial comparison (requires koppen_obs.json)

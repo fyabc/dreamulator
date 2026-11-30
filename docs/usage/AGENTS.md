@@ -1,7 +1,7 @@
 # 项目用法指南
 
 本目录存放 dreamulator 工具本身的使用说明（面向最终用户的操作指南）。
-架构设计、算法技术参考等面向开发者的文档位于 [`../design/`](../design/)
+架构设计、算法技术参考等面向开发者的文档位于 [`../design/`](../design)
 （2026-07-29 文档整理时迁入）。
 
 ## 文档列表
@@ -18,7 +18,7 @@
 - `civmap-guide.md` — 文明地图使用指南（真实地球底图、架空国家涂色、时间快照）
 - `video-samples.md` — 样片复现手册（静帧、云流、自转、掩食、板块运动五条链的一条命令重跑配方）
 - `frontend-3d-viewer.md` — 3D 恒星系可视化器操作（架构说明在 [design/frontend-3d-viewer.md](../design/frontend-3d-viewer.md)）
-- `sky-viewer.md` — 天球视图操作（星空观察者视角：沉浸环视 + 全天概览圆盘、时间滑块、相位与升落；架构说明在 [design/pipelines/sky-ephemeris.md](../design/pipelines/sky-ephemeris.md)）
+- `sky-viewer.md` — 天球视图操作（星空观察者视角：沉浸环视 + 全天概览圆盘、时间滑块、相位与升落；架构说明在 [design/pipelines/sky-ephemeris.md](../design/pipelines/astronomy/sky-ephemeris.md)）
 
 ## 相关设计文档
 

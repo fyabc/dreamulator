@@ -53,7 +53,7 @@ t 以百万年计），在约 70 Ma 以内成立，更老的洋底偏离这条�
 ## 与本库的关系
 
 常规非对称管线 `cortial2019_asymmetric` 有两条洋脊路径，具体实现见
-[地质管线第 7.5 节](../../design/pipelines/geological-pipeline.md#75-后处理顺序)。
+[地质管线第 7.5 节](../../design/pipelines/geology/geological-pipeline.md#75-后处理顺序)。
 
 | 路径 | 当前行为 |
 |---|---|
@@ -101,5 +101,5 @@ ExoPlaSim 的平板海洋不直接消费海底水深，但海陆掩膜和地表�
 - Parsons, B., Sclater, J. G. (1977). An analysis of the variation of ocean floor bathymetry and
   heat flow with age. *JGR* 82, 803–827. [原文](https://topex.ucsd.edu/geodynamics/parsons_sclater77.pdf)。
   该文给出洋底年龄与热下沉水深的关系。
-- 本库实现见 `docs/design/pipelines/geological-pipeline.md` 的地形合成一节与
+- 本库实现见 `docs/design/pipelines/geology/geological-pipeline.md` 的地形合成一节与
   [terrain_synthesis.md](terrain_synthesis.md)。

@@ -9,7 +9,7 @@ and downstream (Phase 3C actualisation / 3D Monte Carlo), never here.
 
 The candidates are the *derived skeleton* that hand-authored seeds (or ``ai civ``)
 select from — mirroring the ecology layer's "relationship skeleton → instantiator"
-split (see ``docs/design/ecology-layer.md`` §1).
+split (see ``docs/design/proposals/ecology/ecology-layer.md`` §1).
 """
 
 from __future__ import annotations

@@ -12,9 +12,9 @@ ExoPlaSim 是 PlaSim 的系外行星扩展版本（Paradise et al., MNRAS 2022�
 这种分支的气候层直接使用一次 GCM 运行的结果，`build` 只导入预先算好的逐格字段，不做模拟。
 
 为什么要接 GCM、各后端如何取舍、潮汐锁定卫星型世界需要哪些特化输入，这些设计讨论在
-[`../design/proposals/climate-gcm-plan.md`](../design/proposals/climate-gcm-plan.md)；
-固定气候分支的配置口径见 [`../design/pipelines/gcm-weather-pack.md`](../design/pipelines/gcm-weather-pack.md)，
-GCM 与引擎的逐项对比结论见[气候验证指南](../design/pipelines/climate-validation.md)。
+[`../design/proposals/climate-gcm-plan.md`](../design/proposals/climate/climate-gcm-plan.md)；
+固定气候分支的配置口径见 [`../design/pipelines/gcm-weather-pack.md`](../design/pipelines/climate/gcm-weather-pack.md)，
+GCM 与引擎的逐项对比结论见[气候验证指南](../design/pipelines/climate/climate-validation.md)。
 
 ---
 
@@ -483,7 +483,7 @@ python scripts/climate/gcm/run_exoplasim.py --world data/worlds/demo --planet sa
 ## 12. 高频快照与气象图层包
 
 太空俯瞰星球链需要模式自己的瞬时天气。做法是从已平衡的运行续算一段，打开瞬时快照，再把快照打成
-气象图层包（格式与方法见 `docs/design/pipelines/gcm-weather-pack.md`）：
+气象图层包（格式与方法见 `docs/design/pipelines/climate/gcm-weather-pack.md`）：
 
 ```bash
 # 1. 从基准运行续算 1 个模式年，20 分钟步长、每 4 步一帧瞬时快照，并打开风暴气候诊断

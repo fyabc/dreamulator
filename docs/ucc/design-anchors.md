@@ -226,7 +226,7 @@ ET/ED/EF pulse/EG 季节性梯度，见 [PBS 调研 §1.2 与 §3 第 15 条](re
 不另开码。
 
 一般化地说，判据按量纲分三类，三类的跨世界处理方式不同，这条纪律已写进
-[气候管线文档](../design/pipelines/climate-pipeline.md) 的 Köppen 一节：
+[气候管线文档](../design/pipelines/climate/climate-pipeline.md) 的 Köppen 一节：
 
 1. **速率与无量纲比值**（AI、deficit、集中度 CR、降水率）——折算到固定参照年即可移植，
    UCC 已全部走这条路。

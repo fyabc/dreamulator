@@ -890,7 +890,7 @@ def assign_euler_poles(
     With ``config.coherent_motion`` (default) the poles are fit (least squares)
     to a coherent poloidal velocity field derived from tidal-heating geometry,
     so plate-motion directions are coherent rather than random — see
-    ``docs/design/proposals/plate-motion-coherence.md``.  With it off, the
+    ``docs/design/proposals/geology/geology-layer-improvement.md``.  With it off, the
     original Cortial 2019 random-direction poles are used.
     """
     plate_cells: dict[str, list[int]] = {}

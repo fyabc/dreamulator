@@ -1,7 +1,7 @@
 # 板块构造模型
 
 > 从 `src/dreamulator/map/plate_generator.py` 和 `boundary_detector.py` 抽取。  
-> 详细算法参考：`docs/design/pipelines/geological-pipeline.md` §4
+> 详细算法参考：`docs/design/pipelines/geology/geological-pipeline.md` §4
 
 ---
 

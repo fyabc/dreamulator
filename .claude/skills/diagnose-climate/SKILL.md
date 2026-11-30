@@ -53,7 +53,7 @@ description: 诊断气候引擎结果异常（Köppen 群系偏多/偏少、某�
 ## 入库
 
 - 修复 → commit + memory 更新（climate-accuracy 等）+ `docs/knowledge/climatology/` 或
-  `docs/design/pipelines/climate-pipeline.md` 同步。
+  `docs/design/pipelines/climate/climate-pipeline.md` 同步。
 - 反复出现的「这类诊断」→ 沉淀为新的诊断脚本 / 不变式测试。
 
 ## 首例参照

@@ -1042,7 +1042,7 @@ class TestConvergenceSentinel:
         )
 
 
-# ── D1: low-Froude flow splitting (设计见 docs/design/proposals/climate-layer-improvement.md) ──
+# ── D1: low-Froude flow splitting (设计见 docs/design/proposals/climate/climate-layer-improvement.md) ──
 
 
 def test_froude_climb_share_supercritical_unchanged() -> None:

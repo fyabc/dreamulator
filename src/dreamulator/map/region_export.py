@@ -19,7 +19,7 @@ Produces the data pack consumed by the Blender minimal render chain
 
 With ``include_climate=True`` (the default) the pack also carries the
 same-resolution climate channels of the satellite-imagery contract
-(``docs/design/proposals/gaea-refinement.md`` §6 step 0 + §7):
+(``docs/design/proposals/map/gaea-refinement.md`` §6 step 0 + §7):
 
 * ``precipitation.mm.npy`` — float32 annual precipitation (mm), the Gaea 2
   rainfall-mask channel; ``precipitation.mm.png`` is the 16-bit visual twin,

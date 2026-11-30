@@ -3,7 +3,7 @@
 > 来源：2026-08 调研。核心文献：El Albani et al. 2010 *Nature* / 2014 *PLoS ONE* /
 > 2019 *PNAS*；Zhu et al. 2016 *Nat. Commun.*；Miao et al. 2024 *Sci. Adv.*；
 > Butterfield 2000/2005；Brocks et al. 2023 *Nat. Ecol. Evol.*；Planavsky et al. 2018。
-> 用途：生态层演化设计（`docs/design/proposals/ecology-layer.md` §2.7）的地球参照。
+> 用途：生态层演化设计（`docs/design/proposals/ecology/ecology-layer.md` §2.7）的地球参照。
 
 通常印象里「复杂生命」从埃迪卡拉纪（~635–541 Ma）才开始。但地球上比这早得多的
 宏体（肉眼可见大小）生物记录一直断断续续地出现：最早可以追到 21 亿年前。这些记录的

@@ -1,6 +1,6 @@
 /**
  * useGPUTerrain — GPU-composited layer rendering (Step 3 of the layer
- * refactor, see docs/design/map-system.md).
+ * refactor, see docs/design/pipelines/map/map-system.md).
  *
  * Bake/display separation:
  *  - `layerBakes.getLayerTextures()` bakes one DataTexture PER LAYER, keyed

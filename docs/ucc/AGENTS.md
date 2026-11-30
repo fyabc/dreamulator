@@ -78,7 +78,7 @@
 | 一条命令重生成全部 | `scripts/climate/ucc_pipeline.py`（全部 yearly + 例证 + 新鲜度审计；`--plan` 只列动作，`--only fixtures,demo` 等可分域） |
 | 时间约定 | `src/dreamulator/result_contract.py`（`REFERENCE_MONTH_DAYS` / `result_metadata()`） |
 | 前端呈现 | `frontend/src/components/map/MapCellInspector.tsx`（气候描述区，「实验功能」开关门控） |
-| 管线技术参考 | `docs/design/pipelines/climate-pipeline.md`（climate_yearly.msgpack 一节） |
+| 管线技术参考 | `docs/design/pipelines/climate/climate-pipeline.md`（climate_yearly.msgpack 一节） |
 
 ## 状态与路线
 

@@ -119,7 +119,7 @@ h_max 与 h_min 都不是观测定论，而是以太阳系天体为锚的经验�
 - 演示世界的潮汐热流统计、生物影响评估与灭绝频率外推：由世界的地质与生态输入给出。
 - 卫星自转-轨道失配如何决定潮汐热流：`docs/knowledge/astrophysics/satellite_system_stability.md` §10。
 - 热管火山省的实现（加热图样、潮汐热流时间线、喷口与盾状火山）：`src/dreamulator/map/heat_pipe.py` 与
-  `map/island_catalog.py`，设计见 `docs/design/proposals/island-catalog.md`。
+  `map/island_catalog.py`，设计见 `docs/design/proposals/geology/island-catalog.md`。
 - 火山 CO₂ 的地质历史框架：`docs/knowledge/climatology/atmospheric_co2_ch4_history.md`。
 
 ## 参考资料

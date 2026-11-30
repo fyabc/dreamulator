@@ -1,7 +1,7 @@
 """Climate engine scorecard: one table per world, for the acceptance criteria.
 
 Implements the measurement side of the acceptance criteria in
-``docs/design/pipelines/climate-validation.md`` §8.  Two tables:
+``docs/design/pipelines/climate/climate-validation.md`` §8.  Two tables:
 
 * **Earth** (model branch against the observations imported into ``earth`` root):
   Köppen class and group agreement, land temperature RMSE for the June–August and

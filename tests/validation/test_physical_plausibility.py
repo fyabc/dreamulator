@@ -1,6 +1,6 @@
 """Tier 3 — physical plausibility / monotonicity assertions.
 
-From ``docs/design/climate-validation.md`` §7.4: pure-theory tests that
+From ``docs/design/pipelines/climate/climate-validation.md`` §7.4: pure-theory tests that
 require no reference dataset. Passing tests guard the current behavior;
 xfail tests document physics the engine does not yet implement (they flip
 to XPASS — loudly — when the physics lands).

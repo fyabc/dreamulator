@@ -1,6 +1,6 @@
 """Sub-grid island catalogue: hotspots, island arcs, heat-pipe provinces, seamounts (debt 44, A–C).
 
-Design: ``docs/design/proposals/island-catalog.md``.  Almost every oceanic island is smaller
+Design: ``docs/design/proposals/geology/island-catalog.md``.  Almost every oceanic island is smaller
 than a 54 km cell, so volcanoes are kept as a catalogue (position, age, volume, relief above
 the surrounding seafloor) and the cells only receive the volcano volume as a cell mean plus
 summary fields computed on the final surface (``summarise_islands``).  Pure functions: the

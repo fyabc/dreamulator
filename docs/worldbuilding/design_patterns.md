@@ -171,7 +171,7 @@ lloyd_iterations: 8   # Lloyd 松弛迭代次数（越高 cell 越均匀）
 **参考**：
 - `src/dreamulator/map/pipeline_types.py` — TerrainPipelineConfig
 - `src/dreamulator/map/cvt_mesh.py` — `generate_cvt_mesh()`, `fibonacci_sphere()`
-- `docs/design/pipelines/geological-pipeline.md` §3 — CVT 网格生成算法
+- `docs/design/pipelines/geology/geological-pipeline.md` §3 — CVT 网格生成算法
 
 ---
 
@@ -256,7 +256,7 @@ vector_layers:
 **参考**：
 - `src/dreamulator/map/manager.py` — `mark_downstream_stale()` / `update_registry_on_elevation_change()`
 - `src/dreamulator/map/models.py` — MapMetadata, MapLayerRegistry, MapLayerType
-- `docs/design/pipelines/map-system.md` — 图层依赖关系 DAG
+- `docs/design/pipelines/map/map-system.md` — 图层依赖关系 DAG
 
 ---
 
@@ -265,7 +265,7 @@ vector_layers:
 **概念**：地形着色自动适配行星实际高程范围——色标断点基于 `elevMinM`/`elevMaxM`/
 `seaLevelM` 动态计算，无需手动调色；地球类/浅海/深谷世界同一套代码自动适配。
 配色方案（海洋 NOAA ETOPO1 + 陆地 ESRI Natural Earth）与断点公式见
-[map-system.md](../design/pipelines/map-system.md) 的渲染章节与
+[map-system.md](../design/pipelines/map/map-system.md) 的渲染章节与
 `src/viewers/map/utils/colorScales.ts` 的 `generateAdaptiveTerrainScale()`。
 
 ---
@@ -350,7 +350,7 @@ features:
 - `sea_level_offset_m ≠ 0` 时前端色标仍按 0 m（实验旋钮定位）
 
 **参考**：
-- `docs/design/pipelines/geological-pipeline.md` §4.4 — 地理锚定算法与注入点
+- `docs/design/pipelines/geology/geological-pipeline.md` §4.4 — 地理锚定算法与注入点
 - `src/dreamulator/map/geography.py` — `GeographySpec` / `build_land_bias_field()` / `apply_geography_crust()`
 - `data/worlds/demo/layers/geological/input/geography.yaml` — 演示世界实例
 
@@ -501,7 +501,7 @@ subduction_polarities:
 板块旋转保留编号；板块裂解后的父子继承和沿边界分段方向由后续历史契约扩展。
 
 参考实现为 `map/subduction_polarity.py` 与 `map/orogen_contract.py`，
-字段语义见 [历史契约 3.4](../design/proposals/history-contract.md#34-作者输入格式)。
+字段语义见 [历史契约 3.4](../design/proposals/geology/history-contract.md#34-作者输入格式)。
 
 ## 模式 14：固定来源的地形批次
 
@@ -521,8 +521,8 @@ subduction_polarities:
 地形版本改变后重新生成对应来源。地质来源导出属于可选的开发和生产准备入口，
 其输出与其他推导产物遵循相同的存储规则。
 
-接口见 [画布管线 2.5.2](../design/pipelines/canvas-chain.md#252-连续地形来源)
-与 [地质管线 7.6](../design/pipelines/geological-pipeline.md#76-参数表)。
+接口见 [画布管线 2.5.2](../design/pipelines/map/canvas-chain.md#252-连续地形来源)
+与 [地质管线 7.6](../design/pipelines/geology/geological-pipeline.md#76-参数表)。
 
 ## 模式 16：可移交的局部区域包
 
@@ -539,7 +539,7 @@ precipitation_mm: precipitation-monthly.npy
 
 两个空间数组的形状同为 `(N, N, 12)`，文件名相对于 YAML 所在目录解析。
 源像素尺度、高程映射、窗口放置假设与气候说明都随包归档；未给出输入的生态和冰厚仍保持缺失。
-完整参数由[局部图入口](../usage/cli.md#独立局部高度图)维护，输入契约由[区域包实现参考](../design/pipelines/region-pack.md)维护。
+完整参数由[局部图入口](../usage/cli.md#独立局部高度图)维护，输入契约由[区域包实现参考](../design/pipelines/map/region-pack.md)维护。
 源码为 `src/dreamulator/map/region_import.py` 与 `src/dreamulator/map/region_inputs.py`。
 
 ## 按来源尺度选择局部细化
@@ -587,7 +587,7 @@ planet_gaia:
 
 原图以 `input/elevation_sources/<sha256>.bin` 保存，解码器按内容识别格式。
 实现见 `map/elevation_input.py` 与 `engine/geological.py`，完整契约见
-[地图系统](../design/pipelines/map-system.md#高程语义与导入契约)。
+[地图系统](../design/pipelines/map/map-system.md#高程语义与导入契约)。
 
 ## 模式 19：用配方恢复真实基础地形
 
@@ -607,5 +607,5 @@ terrain_import:
 ```
 
 执行 `dreamulator data fetch earth --branch climate-dev` 时，命令按有效配方查询固定索引，校验发布包并准备基础地形。已有气候参考不能通过基础地形包覆盖。
-包边界与兼容性由[真实地球数据管线](../design/pipelines/earth-real-data.md#11-版本化基础地形包)维护，下载依赖和离线安装由[数据包用法](../usage/cli.md#数据包data)维护。
+包边界与兼容性由[真实地球数据管线](../design/pipelines/geology/earth-real-data.md#11-版本化基础地形包)维护，下载依赖和离线安装由[数据包用法](../usage/cli.md#数据包data)维护。
 实现见 `src/dreamulator/map/pipeline_types.py` 与 `src/dreamulator/datapkg/`。

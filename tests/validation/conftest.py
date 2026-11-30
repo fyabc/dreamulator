@@ -1,6 +1,6 @@
 """Shared fixtures for physical validation tests.
 
-See ``docs/design/climate-validation.md`` §7 (multi-line evidence strategy).
+See ``docs/design/pipelines/climate/climate-validation.md`` §7 (multi-line evidence strategy).
 These tests use small synthetic meshes (band-discretized spheres) — the
 goal is regime / plausibility behavior, not Earth-map accuracy.
 """

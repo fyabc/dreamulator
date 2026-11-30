@@ -296,7 +296,7 @@ uv run dreamulator sky demo --from satellite_demo     --at 61.979 --targets plan
 
 ## 守护轴（guard）
 
-守护轴（Harness）是校验 / 审计 / 设定维护的**第三条轨道**（总纲见 `docs/design/proposals/harness.md`）。
+守护轴（Harness）是校验 / 审计 / 设定维护的**第三条轨道**（总纲见 `docs/design/proposals/methodology/harness.md`）。
 `guard` 命令组做两件事：**过期检测**（`check`）与**决策记录（ADR）台账管理**
 （`accept` / `supersede` / `deprecate`）。
 
@@ -308,7 +308,7 @@ dreamulator guard check demo [--branch <b>] [--data-dir <dir>]
 
 命令检查模板引用、决策登记的输入和接受时的事实基线。输入不变时，也会比较事实。检查通过返回退出码 0；发现输入或事实变化返回 1；缺少产物、指纹或基线，或者模板无法求值时返回 2。
 
-`divergence: intentional` 只将声明过的输入变化转为提示，事实漂移仍需复核。完整判定和继承规则见[守护台账技术参考](../design/pipelines/guard-ledger.md)。
+`divergence: intentional` 只将声明过的输入变化转为提示，事实漂移仍需复核。完整判定和继承规则见[守护台账技术参考](../design/pipelines/methodology/guard-ledger.md)。
 
 ### 决策记录台账（ADR）
 
@@ -412,7 +412,7 @@ dreamulator map display demo -p satellite_demo --preview             # 只出 4K
 只是上限，实际值写在 `meta.json`，运行中内存不足时会减半进程数重试。在 20 万格世界上，6 到 8 个进程约需 6 分钟；
 缓存命中且产物齐全时数秒返回。静态站只发布彩色图与 `meta.json`，浏览器按设备档位
 （桌面最多 16K、手机最多 4K、低内存 2K）加载，并可回退到 4K 逐格烘焙。技术细节见
-[展示栅格](../design/pipelines/display-raster.md)。
+[展示栅格](../design/pipelines/map/display-raster.md)。
 
 ### 目录迁移（map migrate-layout）
 
@@ -470,7 +470,7 @@ dreamulator region render exports/local-pack --style survey -o exports/local-sur
 ```
 
 `--z-range` 把整数图的全量程映射为米值。也可以改用 `--mapping-file mapping.yaml`，
-其字段与[高程导入契约](../design/pipelines/map-system.md)的映射模型相同。
+其字段与[高程导入契约](../design/pipelines/map/map-system.md)的映射模型相同。
 已经带米值的浮点 TIFF 使用 `mode: metres`；无海底图使用 `mode: threshold`，
 并声明海面灰度阈值、陆地曲线、最高高程和假设海底深度。两种映射入口互斥。
 
@@ -564,9 +564,9 @@ dreamulator canvas mosaic data/worlds/<world>/canvases/<画布名> --step 2
   色表（`adaptive`、`pastel`、`gmt-etopo1`、`gmt-globe`、`gmt-relief`、`wikipedia`、`cross-blended`），`--sea` 选海洋颜色，
   `--intertidal LO,HI` 把海平面附近的高程带画成潮间带色（缺省 `-2,2`，`off` 关闭），`--exaggeration` 是晕渲的高程
   放大倍数（缺省 4），`--ice/--no-ice` 选是否叠加覆冰，`--quality` 是 JPEG 质量（缺省 95）。不加选项时就是共用的印刷
-  外观，见[画布链 2.8 节](../design/pipelines/canvas-chain.md#28-总览图)。`--surface` 与 `hydrology` 同义。
+  外观，见[画布链 2.8 节](../design/pipelines/map/canvas-chain.md#28-总览图)。`--surface` 与 `hydrology` 同义。
 
-布局规则、坐标约定、归属与混合、侵蚀、水文算法与输出契约见[画布链技术参考](../design/pipelines/canvas-chain.md)。
+布局规则、坐标约定、归属与混合、侵蚀、水文算法与输出契约见[画布链技术参考](../design/pipelines/map/canvas-chain.md)。
 
 ### 卫星真彩合成（render --style satellite）
 
@@ -594,7 +594,7 @@ Köppen 与群系各一份 uint8 类别码 `.npy` 加调色板配色 PNG。
 类别码在全网格上按类名字典序分配，同一世界不同区域的同类同码；`meta.json` 的
 `climate.*.legend` 只列本窗口出现的类，`missing` 字段给出缺值像素数。所有通道与高度
 共用同一正方形输出网格，套准由构造保证。技术参考见
-[design/pipelines/region-pack.md](../design/pipelines/region-pack.md)。
+[design/pipelines/region-pack.md](../design/pipelines/map/region-pack.md)。
 
 ### 区域构建（region build）
 

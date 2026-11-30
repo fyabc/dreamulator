@@ -8,7 +8,7 @@
 >
 > **实现**：描述量与分类在 `src/dreamulator/map/ucc.py`，简码语法的规范解析器
 > 是其中的 `parse_ucc_code()`；导出文件格式见
-> `docs/design/pipelines/climate-pipeline.md` 的 climate_yearly.msgpack 一节。
+> `docs/design/pipelines/climate/climate-pipeline.md` 的 climate_yearly.msgpack 一节。
 
 统一气候描述（Unified Climate Classification，UCC）要解决的问题是：让用户在任意
 世界的地图上读到一致、可解释的气候描述。它用「连续描述量 → 版本化分类 profile」
@@ -435,7 +435,7 @@ profile 的表达范围内，引用 UCC 结果时不应外推：
 - `docs/knowledge/climatology/climate_classification_comparison.md` — 四大分类体系比较（UCC 的调研背景）
 - `docs/knowledge/climatology/energy_balance.md` — Hamon PET 在引擎沉降干旱门中的另一处消费
 - `docs/knowledge/climatology/ocean_provinces.md` — 海洋分区体系（UCC 干湿轴不覆盖海洋）
-- `docs/design/pipelines/climate-pipeline.md` — climate_yearly.msgpack 导出格式
+- `docs/design/pipelines/climate/climate-pipeline.md` — climate_yearly.msgpack 导出格式
   与 `result_metadata()` 时间约定（实现层技术参考）
 - `examples/earth.md` — Earth 观测 worked
   examples（33 命名地点 + 类覆盖，4b 创作验收审阅清单；脚本
