@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 地图水体渲染统一：鸟瞰缩略图优先绘制主图的展示纹理，不再只按高程二值着色；海陆图层先按 `water_class` 判断海洋，再判断陆地类湖泊；展示栅格新增陆地掩膜通道，按 `water_class` 给湖泊上色并把湖泊颜色移到群系着色之后。海平面以下的小型陆地类湖泊不再误画成海洋，被升格为 ocean-like 的封闭海在各地图图层统一显示为海洋。
+
 - docs 完成整体审计与目录重组：`pipelines/` 与 `proposals/` 按学科分组，新增 `archive/` 收纳已终止设计，删除两个纯兼容指针；37 份提案补齐状态头并移除旧值与迁移叙事，地质改进与地形 truth 的实现细节归入对应管线，关键主题各只有一个事实源。新增代码与 UI 文档路径检查，扩展文档引用检查到提案与历史目录，pre-push 与 CI 运行同一组门禁；审计记录见 `docs/design/audit/wave11-docs-audit.md`。
 
 - 修复展示栅格与 truth 的采样坐标系：像元中心改用网格的 y 轴朝北约定，展示图、truth 与海陆、气候等逐格图层重新对齐；旧 truth 与展示图需要用 `--force` 重建一次。地图页有展示纹理时仍会叠加当前主题图层，不再只显示底图。
