@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- docs 完成整体审计与目录重组：`pipelines/` 与 `proposals/` 按学科分组，新增 `archive/` 收纳已终止设计，删除两个纯兼容指针；37 份提案补齐状态头并移除旧值与迁移叙事，地质改进与地形 truth 的实现细节归入对应管线，关键主题各只有一个事实源。新增代码与 UI 文档路径检查，扩展文档引用检查到提案与历史目录，pre-push 与 CI 运行同一组门禁；审计记录见 `docs/design/audit/wave11-docs-audit.md`。
+
 - 修复展示栅格与 truth 的采样坐标系：像元中心改用网格的 y 轴朝北约定，展示图、truth 与海陆、气候等逐格图层重新对齐；旧 truth 与展示图需要用 `--force` 重建一次。地图页有展示纹理时仍会叠加当前主题图层，不再只显示底图。
 
 - CLI 的 Lloyd、构造、truth 与展示渲染统一使用同一套 Rich 进度条，显示描述、完成数、总数与预计剩余；truth 物化在准备阶段就报告阶段名，`map display` 显示通道、缓存、C1、worker、渲染块与组装各阶段。地图/球面页在 4K 预览期间显示提示并轻量轮询元数据，全量展示图生成后自动换图。

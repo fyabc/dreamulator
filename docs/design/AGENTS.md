@@ -169,6 +169,7 @@ design/
 - `wave8-ridge-canvas-acceptance.md` — 洋脊与画布验收范围。
 - `wave9-canvas-seam-readiness.md` — 跨画布接缝的产品与阶段来源。
 - `wave10-canvas-seam-products.md` — 接缝输入准备与工具判定。
+- `wave11-docs-audit.md` — 文档目录重组、链接与引用检查、提案状态收口。
 
 ## 写作原则
 
