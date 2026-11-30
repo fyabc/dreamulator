@@ -5,7 +5,7 @@
 > [canvas-conditioning-structure.md](canvas-conditioning-structure.md)；画布链的现行实现见
 > [pipelines/canvas-chain.md](../../pipelines/map/canvas-chain.md)；冰量与海平面见[极地冰盖物理学](../../../knowledge/geology/ice_sheets.md)。
 >
-> **状态**：部分实现，最早记录日期 2026-10-28（更早的立项历史已合并，原文未记具体日期）。固定冰量的现今冰面更新与冰缘塑性锥度已实现，气候物质平衡与基底热状态已有独立数值试点。
+> **状态**：部分实现，最早记录日期 2026-10-28（更早的立项历史已合并，原文未记具体日期）。固定冰量的现今冰面更新与冰缘塑性锥度已实现，气候物质平衡与基底热状态已有独立数值试点；技术参考见[画布链](../../pipelines/map/canvas-chain.md)。
 > 历史冰量、海洋出口、跨画布共同求解与基岩侵蚀为后续方案。流水侵蚀与沉积见 [canvas-erosion-deposition.md](canvas-erosion-deposition.md)，它与本提案共用全局汇流（§4.6）。
 
 ---

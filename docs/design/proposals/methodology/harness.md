@@ -270,12 +270,11 @@ def build_fact_context(world_dir, branch=None) -> dict | None:
 | **实体属性**（有身份） | `satellite_demo.axial_tilt_deg`、`star_demo.luminosity_sol` | 按实体稳定 ID 寻址，直接来自 `system_catalog.yaml` |
 | **聚合统计**（无身份） | `climate.land_mean_t`、`ecology.biome_counts` | 命名归约查询（非实体，但需稳定名 + 溯源） |
 
-**证据**：曾经的 `world_parameters.yaml` 就是 `system_catalog.yaml` 的 `target_parameters` 段
-**按角色（body/orbit/derived）压平的重复**——天文部分早已是实体，只是丢了身份。事实上下文直接
-按实体寻址，消除了这个重复（技术债 #23 已清）。
+**证据**：`system_catalog.yaml` 的 `target_parameters` 段按角色（body/orbit/derived）覆盖世界参数。
+按实体 ID 直接寻址后，事实上下文不再需要一份压平的参数副本；`world_parameters.yaml` 不再存在。
 
 **收益**（对守护轴最实在的是第 3 条）：
-1. **单一数据源**：`world_parameters.yaml` 已删除，事实全部来自 `system_catalog`；
+1. **单一数据源**：事实全部来自 `system_catalog`；
 2. **稳定寻址**：实体键改名不破坏模板引用（字符串路径会）；
 3. **逐事实过期检测**：实体键 + 溯源（哪实体、哪引擎、哪输入）→ 从「哪里变了」升级到
    「什么变了、为什么变、哪些决策记录受影响」，比整世界 `input_checksum` 精确。
@@ -378,7 +377,7 @@ cell_facts(lon, lat) -> {koppen, domesticable_tags, distance_to_coast_km, ...}
 |---|---|---|
 | 事实上下文 | `guard/facts.py::build_fact_context` | 感知：实体 + derived summary |
 | 原语 / verifier 注册表 | `query_registry`（§6 的查询原语亦注册于此） | 真相：确定性可调用工具 |
-| 证据分级协议 | 本条（此前仅存于 grill-world skill 纪律） | 诚实：verified / cited / intentional |
+| 证据分级协议 | 本条；grill-world 技能引用同一协议 | 诚实：verified / cited / intentional |
 
 **verifier = 原语**：`QuerySpec.context` 已有 `None（无世界上下文）` 槽位——物理/化学 verifier
 （配平、密度-温度、能量预算）就是 `context=None` 的原语，与 `cell_facts`（`context="entities"`）
