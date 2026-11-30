@@ -89,8 +89,9 @@ uv run dreamulator serve --open
 uv run dreamulator map display myworld --planet planet_gaia
 ```
 
-完整 `build` 在气候完成后会先自动生成 4K truth 预览，地图页和球面页立即可用；要 16K
-全量时再运行上面的命令，它会替换预览并清除 `display_preview` 标记。命令写出
+完整 `build` 在气候完成后会先自动生成 4K truth 预览，地图页和球面页立即可用，并显示
+“4K 预览”提示；要 16K 全量时再运行上面的命令，它会替换预览并清除 `display_preview` 标记，
+打开中的页面检测到后会自动换图。命令写出
 `maps/<planet>/display/colour.jpg`、16 位 DEM、瓦片与元数据，并在 `map.yaml`
 追加 `display_*` 键。刷新地图页或球面页后，浏览器按设备能力选择 16K、8K、4K 或 2K 档；
 不支持时自动回退到原路径。改动地形或气候后需要重新运行；产物未变时命令直接命中缓存。

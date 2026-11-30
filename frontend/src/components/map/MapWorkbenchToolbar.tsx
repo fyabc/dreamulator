@@ -10,7 +10,7 @@ export const mapLayerDesktopWidth = 'lg:w-56'
 
 type WorkPanelToggle = { id: string; buttonId: string; open: boolean; onToggle: () => void; label?: string }
 
-export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, backRef, contextControls, switchTo, layerControls, timeControls, regionControls, trialPanel, layersOpen, onToggleLayers, children }: {
+export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, backRef, contextControls, switchTo, layerControls, timeControls, regionControls, trialPanel, layersOpen, onToggleLayers, notice, children }: {
   title: string
   subtitle?: string
   view: 'map' | 'globe' | 'region'
@@ -25,6 +25,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, 
   trialPanel?: WorkPanelToggle
   layersOpen: boolean
   onToggleLayers?: () => void
+  notice?: ReactNode
   children?: ReactNode
 }) {
   const { t } = useTranslation('map')
@@ -44,6 +45,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, 
             {subtitle ?? t(view === 'map' ? 'title.viewer' : 'title.globe')}
           </p>}
         </div>
+        {notice}
         {contextControls}
       </div>
       {(switchTo || regionControls) && (
