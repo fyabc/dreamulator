@@ -905,6 +905,15 @@ plates:
                                    # 基座之下、洋中脊出露成陆（引擎会告警）
   crust_noise_freq_scale: 4.0  # 地壳分配噪声频率倍率；默认 1.0 海岸线会呈
                                # 大圆式长直线段（逐板块得分场过低频所致）
+  continent_seeding_enabled: false  # 实验：用全局连续场加克拉通种子替换逐板块
+                               # 独立选格；关闭时保持原行为
+  continent_count: 6          # 大陆种子数（0 = 只用全局连续场）
+  continent_size_variety: 0.4 # 种子尺寸的对数均匀变化幅度
+  continent_seed_weight: 0.6  # 种子距离项在总得分中的权重（0–1）
+  continent_coast_warp: 0.12  # 给种子距离场加高频扰动，增加海岸细碎度
+                               # （0 = 圆滑的种子等值线）
+  continent_coast_warp_freq: 16  # 扰动的频率倍率；4 是大尺度起伏，
+                               # 16 更接近海湾/岬角尺度
   plate_algorithm: cortial2019
   tectonic_algorithm: cortial2019   # 默认启用时间演化；"" = 静态板块
   tectonic_steps: 0         # 演化步数（0 = 跳过演化；demo 覆写 50）
@@ -912,6 +921,11 @@ plates:
 
 noise:
   noise_anisotropy: 0.3     # 各向异性噪声
+
+# truth 物化的分辨率。8192×4096 是默认最终档；快速迭代时可设为
+# 4096×2048，truth 阶段约省四分之三的时间，最终发布前再跑默认档。
+truth_width: 8192
+truth_height: 4096
 ```
 
 **算法选择**（策略模式）：

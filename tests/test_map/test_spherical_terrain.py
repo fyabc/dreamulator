@@ -120,6 +120,10 @@ def test_c1_field_reproduces_vertices_and_joins_faces_smoothly() -> None:
     c1 = np.abs(field(q)[:, 0] - truth).max()
     linear = np.abs(field.linear(q)[:, 0] - truth).max()
     assert c1 < 0.35 * linear
+    # The located fast path must reproduce the direct call exactly; it lets
+    # per-face clipping reuse the locate instead of running it twice per pixel.
+    ids, bary = field.linear.locate(q)
+    np.testing.assert_array_equal(field(q), field.evaluate_located(ids, bary, ids.shape))
     # Directional derivative across a shared edge agrees from both faces.
     face = field.linear.faces[50]
     a, b = field.linear.points[face[0]], field.linear.points[face[1]]

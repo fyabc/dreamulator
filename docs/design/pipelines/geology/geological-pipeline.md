@@ -424,6 +424,16 @@ fBm 具有 1/f 功率谱（Mandelbrot 1967），因此 noise 等值面——即�
 > * Musgrave, F.K. et al. (1989). "The synthesis and rendering of eroded
 >   fractal terrains." *SIGGRAPH '89*.
 
+**实验选项：全局克拉通场（`continent_seeding_enabled`，默认关闭）**。逐板块独立选格会让
+相邻板块的陆壳斑块互不相关，默认参数下形成二十多个 >100 万 km² 的陆块。打开该选项后，
+整个网格改用一张连续场打分：按球面最远点选 `continent_count` 个种子（默认 6），每个种子
+带一个对数均匀的尺寸因子 `continent_size_variety`（默认 0.4），得分是种子距离项、
+5-octave fBm 与纬度项的组合，`continent_seed_weight`（默认 0.6）控制种子距离项的权重；
+`continent_coast_warp`（默认 0）再给种子距离项叠加一层高频 fBm，把光滑的种子等值线打碎成
+分形海岸，而大陆内部与大陆数基本不变；`continent_coast_warp_freq`（默认 4）控制这层噪声
+的频率，16 左右更接近海湾与岬角的尺度。全局取前 `continental_fraction` 比例的格为陆壳。种子是初始克拉通核，不是静态陆地掩膜，
+板块边界仍可穿过大陆内部。该选项关闭时保持上面的逐板块算法。
+
 程序化管线里 `crust_type` 只保留 continental/oceanic 二分，不产生 `transitional`：
 地质上的过渡地壳由厚度与成分定义，不能用近海平面的高程代替。海陆与浅深由
 `water_class` 与 `elevation` 表达，`transitional` 仅作为真实地球 CRUST1.0 导入的

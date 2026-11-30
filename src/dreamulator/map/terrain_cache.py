@@ -80,6 +80,12 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "continental_fraction_max",
             "lat_bias",
             "crust_noise_freq_scale",
+            "continent_seeding_enabled",
+            "continent_count",
+            "continent_size_variety",
+            "continent_seed_weight",
+            "continent_coast_warp",
+            "continent_coast_warp_freq",
             "seed",
         ],
         "tectonics": [

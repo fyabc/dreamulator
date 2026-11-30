@@ -1175,6 +1175,7 @@ def _trench_arc_relaxation(
         boundary_len[pb] = boundary_len.get(pb, 0) + len(cells)
     widths = {pid: area_cells.get(pid, 0) / max(1, boundary_len.get(pid, 1)) for pid in area_cells}
 
+    total_flipped = 0
     for (pa, pb), cells in pair_cells.items():
         pla, plb = plate_dict.get(pa), plate_dict.get(pb)
         if pla is None or plb is None:
@@ -1199,7 +1200,7 @@ def _trench_arc_relaxation(
             for sub_seg in _split_bent_segment(mesh, seg, depth=0):
                 if len(sub_seg) < 12:
                     continue
-                _relax_segment(
+                total_flipped += _relax_segment(
                     mesh,
                     new_map,
                     sub_seg,
@@ -1216,6 +1217,9 @@ def _trench_arc_relaxation(
                     subduction_polarities=subduction_polarities,
                     age_myr=age_myr,
                 )
+
+    if total_flipped == 0 and smooth_rng is None:
+        return new_map
 
     # Enclave guard: arc flips can sever thin boundary protrusions into
     # flying islands.  Absorb any disconnected fragment < 600 cells into its
@@ -1373,7 +1377,7 @@ def _relax_segment(
     adj_nbrs: np.ndarray | None = None,
     subduction_polarities: list[SubductionPolarity] | None = None,
     age_myr: float = 0.0,
-) -> None:
+) -> int:
     """Relax one boundary segment toward its kinematic small-circle arc.
 
     The boundary bulges into the *retreat side*: for oceanic subduction that
@@ -1421,7 +1425,7 @@ def _relax_segment(
     e0, e1 = pts[i], pts[j]
     chord = float(np.sqrt(d2[i, j]))
     if chord < 0.15:  # < ~1000 km — too short to carry a meaningful arc
-        return
+        return 0
     t3 = (e1 - e0) / chord
 
     side_ret = np.array(
@@ -1446,7 +1450,7 @@ def _relax_segment(
     n_so = np.cross(mid0, t3)
     nn = np.linalg.norm(n_so)
     if nn < 1e-9:
-        return
+        return 0
     n_so /= nn
     if (side_oth - side_ret) @ n_so < 0:
         n_so = -n_so
@@ -1458,7 +1462,7 @@ def _relax_segment(
     v_oth = _plate_velocity_cm_yr(other, mid, radius_km)
     approach = float((v_ret - v_oth) @ n_so)
     if approach < 0.5:
-        return  # not convergent (transform/divergent) — no arc forcing
+        return 0  # not convergent (transform/divergent) — no arc forcing
     # Tovish (1978): faster convergence → steeper dip → tighter arc.  The
     # sagitta/chord ratio is Frank-1968 observed ~0.07–0.08 (Aleutians 250 km /
     # 3000 km chord, Japan 150/2000, Kuril 120/1500); the old 0.10–0.30 ratio
@@ -1477,7 +1481,7 @@ def _relax_segment(
     cur += (s_target - cur) * 0.3
     arc_state[key] = cur
     if cur < 0.01:
-        return
+        return 0
     sag = cur * chord  # radians
 
     # Cap the arc on NARROW retreat plates (area/boundary ≈ half-strip-width).
@@ -1492,7 +1496,7 @@ def _relax_segment(
             cell_ang = float(np.sqrt(4.0 * np.pi / mesh.num_cells))
             sag = min(sag, 0.5 * half_w * cell_ang)
             if sag < 0.01:
-                return
+                return 0
 
     # Flip band hugs the ACTUAL boundary (BFS from boundary cells of both
     # sides): on bent sub-segments the chord cuts across the bend interior,
@@ -1532,6 +1536,7 @@ def _relax_segment(
             sag * radius_km,
             flipped,
         )
+    return flipped
 
 
 def _pairwise_sq(pts: np.ndarray) -> np.ndarray:

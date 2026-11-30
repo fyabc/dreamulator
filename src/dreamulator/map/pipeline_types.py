@@ -217,6 +217,38 @@ class TerrainPipelineConfig:
     # single-cell checkerboard scale).
     crust_noise_freq_scale: float = 1.0
 
+    # Continent seeding (experimental, default off).  Instead of drawing an
+    # independent continental fraction inside every plate, score the whole
+    # mesh with one continuous field: the distance to the nearest of N
+    # farthest-point seeds, plus fBm and a latitude term.  Continental crust
+    # then forms a few contiguous nuclei that cross plate boundaries, which is
+    # how Earth's continents are assembled from several plates.  The seeds are
+    # initial cratonic nuclei, not a static land mask; plate history still
+    # builds the mountains on top.
+    continent_seeding_enabled: bool = False
+    # Number of continent-scale seeds (0 = pure global fBm, no seeds).
+    # Earth has 6-7 continental-scale nuclei; this is an author input like
+    # the plate count, not a physical constant.
+    continent_count: int = 6
+    # Log-uniform size variation of the seeds: 0 = equal-sized continents,
+    # 0.4 gives Earth-like size contrast, 0.8 often merges into a
+    # supercontinent.
+    continent_size_variety: float = 0.4
+    # Weight of the seed-distance term against the combined latitude/fBm
+    # term: 0 = no seeds, 0.6 keeps 5-7 major continents across world seeds,
+    # 0.7 gives six near-equal continents.
+    continent_seed_weight: float = 0.6
+    # Coast roughness for the seeded field: add a high-frequency fBm term to
+    # the seed-distance score.  The seed term alone is a smooth radial field,
+    # so its contour is nearly circular; 0.1-0.2 breaks the coast into
+    # fractal detail without changing the number of major continents.
+    # 0 = smooth seed contour.
+    continent_coast_warp: float = 0.0
+    # Frequency multiplier of the coast-warp fBm relative to the base crust
+    # noise.  Higher values add smaller bays and headlands instead of
+    # continent-scale wobble: 4 gives broad lobes, 16 gives coastline detail.
+    continent_coast_warp_freq: float = 4.0
+
     # Sea level auto-calibration ("倒水")
     # True  = determine sea level from target land fraction (binary search on
     #         elevation × area distribution).  The elevation datum is shifted

@@ -535,6 +535,111 @@ def _relax_boundaries(
 # ---------------------------------------------------------------------------
 
 
+def _assign_global_continent_crust(
+    mesh: CVTMesh,
+    rng: np.random.Generator,
+    continental_fraction_min: float,
+    continental_fraction_max: float,
+    lat_bias: float,
+    crust_noise_freq_scale: float,
+    continent_count: int,
+    continent_size_variety: float,
+    continent_seed_weight: float,
+    continent_coast_warp: float,
+    continent_coast_warp_freq: float,
+) -> None:
+    """Assign continental crust from one continuous field over the whole mesh.
+
+    The field combines the angular distance to the nearest of N farthest-point
+    continent seeds, a global fBm texture, and a latitude term.  Seeds carry a
+    log-uniform size factor, so continents get Earth-like size contrast, and
+    the continental cells form a few contiguous nuclei that can cross plate
+    boundaries.  ``continent_coast_warp`` adds a high-frequency term to the
+    seed-distance score so the smooth seed contour gains fractal coast detail.
+    The top fraction drawn from
+    ``[continental_fraction_min, continental_fraction_max]`` becomes
+    continental crust.
+    """
+    from .noise_kernels import fbm_on_points
+
+    n = mesh.num_cells
+    xyz = np.empty((n, 3), dtype=np.float64)
+    lat = np.empty(n, dtype=np.float64)
+    for i, cell in enumerate(mesh.cells):
+        xyz[i] = (cell.x, cell.y, cell.z)
+        lat[i] = cell.lat
+
+    count = max(0, min(int(continent_count), n))
+    seed_weight = float(np.clip(continent_seed_weight, 0.0, 1.0))
+    if count > 0:
+        first = int(rng.integers(0, n))
+        seeds = [first]
+        min_dot = xyz @ xyz[first]
+        for _ in range(count - 1):
+            nxt = int(np.argmin(min_dot))
+            seeds.append(nxt)
+            min_dot = np.maximum(min_dot, xyz @ xyz[nxt])
+        sizes = np.exp(rng.uniform(-continent_size_variety, continent_size_variety, size=count))
+        dots = np.clip(xyz @ xyz[np.asarray(seeds)].T, -1.0, 1.0)
+        dist = np.arccos(dots) / sizes[None, :]
+        nearest = dist.min(axis=1)
+        dmax = float(nearest.max())
+        seed_term = 1.0 - nearest / (dmax if dmax > 0.0 else 1.0)
+    else:
+        seed_term = np.zeros(n, dtype=np.float64)
+        seed_weight = 0.0
+
+    # Draw both noise seeds unconditionally so turning the coast warp on does
+    # not shift the later continental-fraction draw (same-seed experiments).
+    noise_seed = int(rng.integers(0, 1 << 20))
+    warp_seed = int(rng.integers(0, 1 << 20))
+    base_freq = 2.0 / n**0.15 * crust_noise_freq_scale
+    coast_warp = max(0.0, float(continent_coast_warp))
+    if coast_warp > 0.0 and count > 0:
+        warp_noise = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            warp_seed,
+            octaves=5,
+            lacunarity=2.5,
+            persistence=0.5,
+            base_freq=base_freq * max(1.0, float(continent_coast_warp_freq)),
+        )
+        seed_term = seed_term + coast_warp * warp_noise
+    noise = fbm_on_points(
+        xyz[:, 0],
+        xyz[:, 1],
+        xyz[:, 2],
+        noise_seed,
+        octaves=5,
+        lacunarity=2.5,
+        persistence=0.5,
+        base_freq=base_freq,
+    )
+    lat_score = 1.0 - np.abs(lat) / 90.0
+    rest = 1.0 - seed_weight
+    lat_weight = float(np.clip(lat_bias, 0.0, 1.0))
+    score = seed_weight * seed_term + rest * (lat_weight * lat_score + (1.0 - lat_weight) * noise)
+
+    fraction = float(rng.uniform(continental_fraction_min, continental_fraction_max))
+    n_cont = max(1, int(len(mesh.cells) * fraction))
+    cut = float(np.partition(score, n - n_cont)[n - n_cont])
+    for i, cell in enumerate(mesh.cells):
+        cell.crust_type = "continental" if score[i] >= cut else "oceanic"
+
+    logger.warning(
+        "  CONTINENTS: seeds=%d fraction=%.3f weight=%.2f variety=%.2f warp=%.2f continental=%d/%d",
+        count,
+        fraction,
+        seed_weight,
+        continent_size_variety,
+        coast_warp,
+        n_cont,
+        n,
+    )
+
+
 def assign_crust_types(
     mesh: CVTMesh,
     cell_plate_map: dict[int, str],
@@ -543,6 +648,12 @@ def assign_crust_types(
     continental_fraction_max: float = 0.65,
     lat_bias: float = 0.7,
     crust_noise_freq_scale: float = 1.0,
+    continent_seeding_enabled: bool = False,
+    continent_count: int = 6,
+    continent_size_variety: float = 0.4,
+    continent_seed_weight: float = 0.6,
+    continent_coast_warp: float = 0.0,
+    continent_coast_warp_freq: float = 4.0,
 ) -> None:
     """Assign crust types to cells based on their plate.
 
@@ -571,8 +682,27 @@ def assign_crust_types(
     * Spencer, K. (2014). OpenSimplex — patent-free simplex noise
       implementation. https://github.com/KdotJPG/OpenSimplex2
 
+    With ``continent_seeding_enabled`` the per-plate loop is replaced by one
+    continuous global field (see ``_assign_global_continent_crust``).
+
     Modifies ``mesh.cells[*].crust_type`` in-place.
     """
+    if continent_seeding_enabled:
+        _assign_global_continent_crust(
+            mesh,
+            rng,
+            continental_fraction_min,
+            continental_fraction_max,
+            lat_bias,
+            crust_noise_freq_scale,
+            continent_count,
+            continent_size_variety,
+            continent_seed_weight,
+            continent_coast_warp,
+            continent_coast_warp_freq,
+        )
+        return
+
     plate_cells: dict[str, list[int]] = {}
     for cid, pid in cell_plate_map.items():
         plate_cells.setdefault(pid, []).append(cid)
@@ -1096,6 +1226,12 @@ def _generate_plates_impl(
             config.continental_fraction_max,
             config.lat_bias,
             config.crust_noise_freq_scale,
+            config.continent_seeding_enabled,
+            config.continent_count,
+            config.continent_size_variety,
+            config.continent_seed_weight,
+            config.continent_coast_warp,
+            config.continent_coast_warp_freq,
         )
 
     # 5. Euler poles

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 
 from .display_raster import (
+    CHANNEL_ORDER,
     COARSE_HEIGHT,
     COARSE_WIDTH,
     DisplayConfig,
@@ -34,6 +35,7 @@ from .display_raster import (
     build_display_fields,
     collect_channels,
     elevation_block,
+    mesh_fingerprint,
 )
 from .layout import PlanetLayout
 
@@ -46,6 +48,10 @@ TRUTH_VERSION = 1
 GENERATOR = "dreamulator.map.terrain_truth"
 DEFAULT_TRUTH_WIDTH = 8_192
 DEFAULT_TRUTH_HEIGHT = 4_096
+#: Channels the elevation/detail path actually reads.  Building a C1 field for
+#: only these (instead of all display channels) roughly halves the truth cost;
+#: colour, ice, lake and biome channels are display-only.
+TRUTH_CHANNELS = ("elevation_m", "relief_std_m", "continental", "coast_km")
 
 
 @dataclass(frozen=True)
@@ -154,7 +160,11 @@ def materialize_truth(
 
     _stage("coast")
     coast = coast_distance_km(mesh, sea_level_m)
-    channels = collect_channels(mesh, coast_km=coast)
+    full_channels = collect_channels(mesh, coast_km=coast)
+    full_fingerprint = mesh_fingerprint(*full_channels)
+    xyz, values, has_climate = full_channels
+    channel_index = [CHANNEL_ORDER.index(name) for name in TRUTH_CHANNELS]
+    channels = (xyz, values[:, channel_index], has_climate)
     _stage("fields")
     fields = build_display_fields(
         mesh,
@@ -163,6 +173,8 @@ def materialize_truth(
         config=config,
         seed=seed,
         channels=channels,
+        channel_names=TRUTH_CHANNELS,
+        mesh_fingerprint_value=full_fingerprint,
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     cols = width // block_px
