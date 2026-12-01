@@ -88,6 +88,8 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "continent_seed_weight",
             "continent_coast_warp",
             "continent_coast_warp_freq",
+            "crust_kinematic_inference",
+            "crust_kinematic_exponent",
             "seed",
         ],
         "tectonics": [
