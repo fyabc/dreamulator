@@ -159,9 +159,16 @@ class TerrainPipelineConfig:
     # dominated, single-type boundaries.  The toroidal cells add the divergent-
     # rotation component that diversifies the fitted poles like Earth's.
     # ``convection_harmonic_amp`` is each cell's amplitude relative to the tidal
-    # amplitude.
+    # amplitude.  With ``convection_harmonic_amp_auto`` the value is derived
+    # from plate-boundary density and internal heating (semi-derived closure,
+    # Earth-calibrated to 0.3); the explicit value is a fallback/author override.
     convection_harmonics: int = 3
     convection_harmonic_amp: float = 0.3
+    convection_harmonic_amp_auto: bool = True
+    # Internal heating fraction Q_internal / Q_total for the semi-derived
+    # closure.  Earth ≈ 0.37 (radiogenic ≈ 0.032 of 0.087 W/m² total); a
+    # tidally dominated world such as Nacrea is close to 1.
+    internal_heating_fraction: float = 0.37
     # Continental plates move slower than oceanic ones: thicker, buoyant
     # lithosphere (crust ~35 km + ~150 km cratonic root vs ~7 km oceanic
     # crust) resists motion and continental collision dissipates the driving
@@ -337,6 +344,11 @@ class TerrainPipelineConfig:
     # (Myr).  A short relaxation or a one-shot present-day solution uses this in
     # place of a full 76 Myr history.
     static_relief_duration_my: float = 30.0
+    # Stop a forward evolution at this time (Myr) to model a user-selected
+    # snapshot.  None = run the full tectonic_duration_my.  A quick preview can
+    # use a small positive value on the same forward run instead of a separate
+    # static solver.
+    tectonic_output_time_my: float | None = None
     # Number of time steps to simulate.  Cortial 2019 default: 125–250.
     tectonic_steps: int = 0
     # Time step duration in My.  0 = auto-scale from cell resolution

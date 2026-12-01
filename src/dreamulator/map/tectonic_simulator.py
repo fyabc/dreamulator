@@ -480,8 +480,11 @@ def _evolution_steps(
 ) -> tuple[int, float]:
     """(number of steps, δt in My): from the duration if set, else the step count."""
     dt_my = _auto_compute_dt(mesh, config, plates)
-    if config.tectonic_duration_my > 0.0:
-        return int(np.ceil(config.tectonic_duration_my / dt_my)), dt_my
+    duration = config.tectonic_duration_my
+    if config.tectonic_output_time_my is not None and config.tectonic_output_time_my > 0.0:
+        duration = config.tectonic_output_time_my
+    if duration > 0.0:
+        return int(np.ceil(duration / dt_my)), dt_my
     return config.tectonic_steps, dt_my
 
 
