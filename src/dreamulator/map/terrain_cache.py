@@ -381,7 +381,8 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v29–v33 (debt 44 phase A): hotspot volcanoes from the island catalogue.
     # v45: the shelf retains the down-going plate's existing flexural footprint;
     # the forearc and final sea-level solve consume the resulting surface.
-    "terrain": 46,  # v46: explicit slab-side source and shared contact-polarity contract
+    # v47: craton cores damp continental undulation (continent framework).
+    "terrain": 47,  # v47: craton-core damping from the continent framework
     "truth": 2,  # v2: closed-basin land mask from connectivity, not truth pixel majority
 }
 

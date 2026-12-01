@@ -915,7 +915,11 @@ plates:
   continent_coast_warp_freq: 16  # 扰动的频率倍率；4 是大尺度起伏，
                                # 16 更接近海湾/岬角尺度
   plate_algorithm: cortial2019
-  tectonic_algorithm: cortial2019   # 默认启用时间演化；"" = 静态板块
+  plate_subseeds: 1        # 每块板块的 Voronoi 子种子数；>1 允许凹形板块
+  plate_size_factor_min: -1.2  # 板块面积权重的对数均匀下限
+  plate_size_factor_max: 0.8   # 上限；越宽，极少数大板块越突出
+  tectonic_algorithm: cortial2019   # static = 现状运动学；"" = 不跑构造阶段
+  static_relief_duration_my: 30  # static 模式的有效构造时长（Myr）
   tectonic_steps: 0         # 演化步数（0 = 跳过演化；demo 覆写 50）
   tectonic_dt_my: 0.0       # 步长 Myr（0 = 自动缩放）
 
@@ -935,7 +939,7 @@ truth_block_px: 2048
 |--------|--------|
 | `plate_algorithm` | `cortial2019` |
 | `terrain_algorithm` | `cortial2019_gaussian`, `cortial2019_asymmetric` |
-| `tectonic_algorithm` | `cortial2019`（默认，时间演化）, `""`（静态板块） |
+| `tectonic_algorithm` | `static`（现状运动学）, `cortial2019`（时间演化）, `""`（跳过构造阶段） |
 
 ---
 

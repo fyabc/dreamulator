@@ -88,8 +88,8 @@ $$v_n = \mathbf{v}_{rel} \cdot \hat{\mathbf{n}} \quad (\text{法向，汇聚为�
 |----------|---------|
 | **convergent**（汇聚） | $v_n > 0.5$ cm/yr |
 | **divergent**（离散） | $v_n < -0.5$ cm/yr |
-| **transform**（转换） | $v_t / v_{total} > 0.7$（切向主导） |
-| **inactive**（非活动） | $|v_n|$、$v_t$ 均 ≤ 阈值（默认 0.5 cm/yr） |
+| **transform**（转换） | $v_t / v_{total} \ge 0.86$（切向主导，优先于法向判据） |
+| **inactive**（非活动） | $|v_n|$ ≤ 1 cm/yr（法向可忽略） |
 
 **各类型的地质效应**（自 design/pipelines/geological-pipeline.md §6 上浮，2026-08）：
 

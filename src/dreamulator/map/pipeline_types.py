@@ -114,6 +114,15 @@ class TerrainPipelineConfig:
 
     # Tectonic plates
     num_plates: int = 20
+    # Log-uniform plate seed size factors: a wider range gives a few large
+    # plates and several small ones (Earth-like area skew).  The old fixed
+    # -0.8..0.8 range produced too many medium plates.
+    plate_size_factor_min: float = -0.8
+    plate_size_factor_max: float = 0.8
+    # Sub-seeds per plate: 1 = one convex Voronoi region per plate; 2–3 lets a
+    # plate be a union of nearby Voronoi cells, producing concave/irregular
+    # outlines without remeshing.  Authored geography keeps one seed per region.
+    plate_subseeds: int = 1
     # Area-weighted mean surface speed of all plates (cm/yr) — a world input.
     # Plates carry only the conductive part of a world's heat loss; with
     # heat-pipe volcanism the total heat flux does not set plate speed (the
@@ -321,7 +330,13 @@ class TerrainPipelineConfig:
     # Algorithm for time evolution.  "" = no evolution (static).
     #   "cortial2019" — velocity-field tectonic effects (subduction,
     #       collision, ridge, erosion, rifting) on fixed Voronoi boundaries.
+    # "static" = one-shot present-day kinematics (boundary rates × effective
+    # duration); "cortial2019" = time evolution; "" = no tectonic stage.
     tectonic_algorithm: str = "cortial2019"
+    # Effective duration for the static solver's cumulative convergence/divergence
+    # (Myr).  A short relaxation or a one-shot present-day solution uses this in
+    # place of a full 76 Myr history.
+    static_relief_duration_my: float = 30.0
     # Number of time steps to simulate.  Cortial 2019 default: 125–250.
     tectonic_steps: int = 0
     # Time step duration in My.  0 = auto-scale from cell resolution

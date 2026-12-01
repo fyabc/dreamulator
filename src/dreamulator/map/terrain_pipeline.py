@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from .continent_framework import ContinentFramework
     from .island_catalog import IslandCatalog
     from .models import CVTMesh, TectonicPlate
     from .orogen_contract import OrogenContract
@@ -117,6 +118,7 @@ class TerrainPipelineResult:
     output_dir: Path | None = None
     orogen_contract: OrogenContract | None = None
     island_catalog: IslandCatalog | None = None
+    continent_framework: ContinentFramework | None = None
 
 
 def resolve_terrain_stages(requested: list[str] | None) -> list[str]:
@@ -566,9 +568,16 @@ def run_terrain_pipeline(
                 result.stages_completed.append("terrain")
                 result.stage_timings["terrain"] = time.time() - t
                 _stage_end(result.stage_timings["terrain"])
+        if result.mesh is not None and result.continent_framework is None:
+            from .continent_framework import build_continent_framework
+
+            result.continent_framework = build_continent_framework(
+                result.mesh, radius_km=config.radius_km
+            )
         if "terrain" not in result.stages_completed:
             _stage_begin("terrain", on_progress)
             t = time.time()
+            _pre_framework = result.continent_framework
             synthesize_terrain(
                 result.mesh,
                 result.plates,
@@ -576,6 +585,7 @@ def run_terrain_pipeline(
                 raster_bias=raster_bias,
                 orogen_contract=result.orogen_contract,
                 source_fields=source_fields,
+                craton_core=_pre_framework.craton_code.astype(bool),
             )
             result.stages_completed.append("terrain")
             result.stage_timings["terrain"] = time.time() - t
@@ -876,9 +886,26 @@ def run_terrain_pipeline(
         )
 
         if output_dir is not None:
+            import json as _json
+
+            from .continent_framework import (
+                build_continent_framework,
+                framework_to_json,
+            )
             from .layout import PlanetLayout
 
             layout = PlanetLayout.for_planet(output_dir)
+            if result.continent_framework is None:
+                result.continent_framework = build_continent_framework(
+                    result.mesh, radius_km=config.radius_km
+                )
+            layout.path("continents_json", for_write=True).write_text(
+                _json.dumps(
+                    framework_to_json(result.continent_framework),
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
             save_outputs(
                 result.mesh,
                 result.plates,
