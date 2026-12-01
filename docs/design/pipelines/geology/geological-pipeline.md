@@ -772,7 +772,8 @@ coast_cost = 1 + w · max(0, 1 − d / band)
 | `convection_harmonic_amp` | 0.3 | 0.2–0.6 | 每个环向胞相对潮汐极向场的幅度；地球 toroidal/poloidal 约 0.2–0.6（Lithgow-Bertelloni & Richards 1993），0.3 是观测拟合，不是普适物理常数 |
 | `convection_harmonic_amp_auto` | true | — | 用边界边占比与内部加热比例半推导幅度：`0.3·G·sqrt(f_int/0.37)`，截断 0.2–0.6 |
 | `internal_heating_fraction` | 0.37 | 0–1 | 内部加热/总热流；Earth≈0.37，Nacrea≈1（潮汐主导） |
-| `tectonic_output_time_my` | null | — | 正向演化截断时刻；快速预览用小的正值，与长演化共享同一过程 |
+| `tectonic_mode` | evolving | quick / evolving | quick 在 t=0 定格现状板块快照（不推进时间）；evolving 正向演化到 `tectonic_duration_my` |
+| `tectonic_output_time_my` | null | — | evolving 模式的快照时刻（Myr）；null 表示演化到完整时长，quick 模式忽略 |
 | `plate_speed_mean_cm_yr` | 5.0 | 1–25 | 面积加权平均地表速度（世界输入） |
 | `plate_heat_flow_budget_w_m2` | 无 | 0.05–2 | 板块所排热流的上限（当代地表热流）；不设则不检查 |
 | `continental_plate_speed_factor` | 0.3 | 0.2–0.5 | 纯大陆板块相对纯大洋板块的速度比（地球非洲约 2 cm/yr、太平洋约 10 cm/yr） |
@@ -787,10 +788,21 @@ coast_cost = 1 + w · max(0, 1 − d / band)
 > **当前实现**；威尔逊循环未实现部分与随时间变化的行星物理参数在 §13
 > 「未实现设计余量」。核心参考：Cortial et al. 2019（见[附录 D](#附录-d-论文解读--cortial-et-al-2019-procedural-tectonic-planets)）。
 
-`tectonic_algorithm: static` 是现状运动学模式：不推进时间、不重剖分、不裂解，直接用当前
-板块几何和欧拉极计算边界相对速度，统一乘以 `static_relief_duration_my` 得到有效累积汇聚/
-伸展量，供地形合成读取。`plate_subseeds > 1` 时，每块板块由若干邻近 Voronoi 子种子组成，
-轮廓可以凹、可以分段；无作者地理时生效，作者地理仍是一块区域一个种子。
+两档生成模式共享同一条正向模拟路径，只差演化时长：
+
+- `tectonic_mode: quick`：把现状板块解定格在 t = 0。初始板块剖分照常做边界分段、
+  扭曲与飞地/包围清理，但不推进时间，累积汇聚与伸展量为零。这是快速生成档，适合先看
+  板块与地形的大致形态。
+- `tectonic_mode: evolving`：沿同一路径正向演化到 `tectonic_duration_my`；如果用户要选
+  中间时刻，把 `tectonic_output_time_my` 设成该时刻（Myr），模拟跑到那里就停。两档的初始
+  板块、欧拉极、地壳与边界整形相同，差别只是时间推进，所以形态不会出现两套互不相干的解。
+
+旧世界的 `tectonic_algorithm: static` 仍作为 quick 的兼容别名（运行时给出弃用警告），
+`tectonic_algorithm: ""` 继续表示跳过整个构造阶段。默认值是 `evolving`，这样设了
+`tectonic_duration_my` 或 `tectonic_steps` 的世界保持原有行为；earthlike 模板显式选用 quick。
+
+`plate_subseeds > 1` 时，每块板块由若干邻近 Voronoi 子种子组成，轮廓可以凹、可以分段；
+无作者地理时生效，作者地理仍是一块区域一个种子。
 
 **现状管线是「指定现状」模式（用户裁决 2026-10-20）**：有 geography.yaml 时，地壳类型由作者的海陆锚点决定，
 演化期间板块边界被海岸吸附成本钉在大陆边缘，演化结束后按锚点重新锚定；构造演化只负责生成现状的板块边界、累积

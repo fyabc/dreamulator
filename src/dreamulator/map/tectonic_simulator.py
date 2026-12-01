@@ -258,87 +258,32 @@ def _accumulate_convergence(
 # Strategy registry
 # ---------------------------------------------------------------------------
 #
-# Each tectonic algorithm is a callable (mesh, plates, config) → (plates, cell_map).
-# Add new algorithms here and reference them by name in ``tectonic_algorithm``.
+# Accepted ``tectonic_algorithm`` values.  New forward algorithms register here
+# and share the boundary-shaping / cleanup tail in ``run_tectonic_evolution``.
 
 
 _TECTONIC_ALGORITHMS: dict[str, str] = {
     "cortial2019": "cortial2019",
-    "static": "static",
 }
 
+#: Generation modes for the shared forward simulation.  ``quick`` stops at
+#: t = 0 (no steps); ``evolving`` runs to the configured snapshot time.
+_TECTONIC_MODES = ("quick", "evolving")
 
-def _static_tectonic_solution(
-    mesh: CVTMesh,
-    plates: list[TectonicPlate],
-    config: TerrainPipelineConfig,
-    *,
-    coast_cost: np.ndarray | None = None,
-) -> tuple[list[TectonicPlate], dict[int, str]]:
-    """One-shot present-day kinematics for the static generation mode.
 
-    Plate shapes and Euler poles are used as generated; boundary relative
-    velocities are integrated over ``static_relief_duration_my`` to give the
-    effective cumulative convergence/divergence that terrain synthesis reads.
-    No plate re-partitioning, rifting or trench-arc evolution runs.
+def _resolve_tectonic_mode(config: TerrainPipelineConfig) -> str:
+    """Return ``quick`` or ``evolving`` for the configured generation mode.
+
+    ``tectonic_algorithm: static`` was the pre-unification one-shot solver;
+    it now selects quick mode so existing world files keep their behaviour.
     """
-    from .plate_generator import mesh_adjacency_csr
-
-    cell_map: dict[int, str] = {}
-    for p in plates:
-        for cid in p.cell_ids:
-            cell_map[cid] = p.id
-    # Apply the same boundary segmentation the evolved mode uses at its end:
-    # segmented ridges/transforms make the present-day plate outlines.
-    cell_map = _shape_boundary_segments(
-        mesh,
-        cell_map,
-        plates,
-        config.radius_km,
-        rng=np.random.default_rng(config.seed + 9100),
-        ridge_segment_length_km=config.ridge_segment_length_km,
-        ridge_en_echelon_offset_km=config.ridge_en_echelon_offset_km,
-    )
-    if config.boundary_warp > 0 and coast_cost is None:
-        weights = {p.id: float(max(len(p.cell_ids), 1)) for p in plates}
-        cell_map = warp_boundaries(mesh, cell_map, config, plate_weights=weights)
-        cell_map = _smooth_partition(mesh, cell_map)
-        _rebuild_plate_cells(mesh, cell_map, plates)
-    # Weighted Voronoi and multi-subseed plates can leave a plate half- or
-    # fully enclosed by one neighbour; real plates are not holes.  Reuse the
-    # same cleanup the evolved mode applies at the end of its run.
-    cell_map = _merge_plate_enclaves(mesh, cell_map)
-    cell_map, removed_ids = _merge_enclosed_plates(mesh, cell_map)
-    if removed_ids:
-        plates = [p for p in plates if p.id not in removed_ids]
-
-    n = mesh.num_cells
-    s_arr = np.zeros(n, dtype=np.float64)
-    e_arr = np.zeros(n, dtype=np.float64)
-    if config.static_relief_duration_my > 0.0:
-        offsets, nbrs = mesh_adjacency_csr(mesh)
-        _accumulate_convergence(
-            mesh,
-            cell_map,
-            plates,
-            config.radius_km,
-            config.static_relief_duration_my,
-            s_arr,
-            e_arr,
-            cell_xyz=np.asarray(mesh.cell_xyz, dtype=np.float64),
-            adj_offsets=offsets,
-            adj_nbrs=nbrs,
-        )
-    for cid, cell in enumerate(mesh.cells):
-        cell.cumulative_convergence_km = float(s_arr[cid])
-        cell.cumulative_divergence_km = float(e_arr[cid])
-    _rebuild_plate_cells(mesh, cell_map, plates)
-    logger.info(
-        "Static tectonic solution: %d plates, effective duration %.1f Myr",
-        len(plates),
-        config.static_relief_duration_my,
-    )
-    return plates, cell_map
+    if (config.tectonic_algorithm or "").strip() == "static":
+        logger.warning("tectonic_algorithm 'static' is deprecated; use tectonic_mode: quick")
+        return "quick"
+    mode = (config.tectonic_mode or "evolving").strip()
+    if mode not in _TECTONIC_MODES:
+        raise ValueError(f"Unknown tectonic mode '{mode}'. Available: {list(_TECTONIC_MODES)}")
+    return mode
 
 
 def run_tectonic_evolution(
@@ -349,7 +294,18 @@ def run_tectonic_evolution(
     progress_callback: Callable[[int, int], object] | None = None,
     raster_bias: np.ndarray | None = None,
 ) -> tuple[list[TectonicPlate], dict[int, str]]:
-    """Run tectonic time evolution (dispatches to configured algorithm).
+    """Run the tectonic stage on the shared forward path.
+
+    Both generation modes run the same pipeline (initial partition → forward
+    simulation → boundary shaping → enclave cleanup); they differ only in how
+    long the simulation runs:
+
+    - ``tectonic_mode: quick`` stops at t = 0, so the present-day plate
+      partition is shaped but no convergence accumulates.
+    - ``tectonic_mode: evolving`` runs to ``tectonic_output_time_my`` when set,
+      otherwise to ``tectonic_duration_my`` (or ``tectonic_steps``).
+
+    ``tectonic_algorithm: ""`` skips the stage entirely (plates-only path).
 
     Args:
         mesh: CVT mesh (cells modified in-place — elevation).
@@ -375,8 +331,8 @@ def run_tectonic_evolution(
 
     coast = build_geography_coast_cost(mesh, config, raster_bias=raster_bias)
     coast_cost = coast[0] if coast is not None else None
-    if (not algo or not evolves) and algo != "static":
-        # No evolution — reconstruct cell map from plate data
+    if not algo:
+        # No tectonic stage — reconstruct cell map from plate data
         cell_map: dict[int, str] = {}
         for p in plates:
             for cid in p.cell_ids:
@@ -391,50 +347,48 @@ def run_tectonic_evolution(
             _rebuild_plate_cells(mesh, cell_map, plates)
         return plates, cell_map
 
-    if algo not in _TECTONIC_ALGORITHMS:
+    if algo not in _TECTONIC_ALGORITHMS and algo != "static":
         raise ValueError(
             f"Unknown tectonic algorithm '{algo}'. Available: {sorted(_TECTONIC_ALGORITHMS.keys())}"
         )
-    if algo == "static":
-        return _static_tectonic_solution(mesh, plates, config, coast_cost=coast_cost)
-    if algo == "cortial2019":
-        plates_out, cell_map, plate_weight, arc_state = _evolve_cortial2019(
-            mesh,
-            plates,
-            config,
-            progress_callback=progress_callback,
-            coast_cost=coast_cost,
+    mode = _resolve_tectonic_mode(config)
+    plates_out, cell_map, plate_weight, arc_state = _evolve_cortial2019(
+        mesh,
+        plates,
+        config,
+        progress_callback=progress_callback,
+        coast_cost=coast_cost,
+        quick=mode == "quick",
+    )
+    cell_map = _smooth_partition(mesh, cell_map)
+    # Split each boundary into sub-segments and shape each by type
+    # (convergent → arc, divergent → en-echelon chain, transform → straight)
+    # — Earth's boundaries are segmented, not single uniform curves.
+    cell_map = _shape_boundary_segments(
+        mesh,
+        cell_map,
+        plates_out,
+        config.radius_km,
+        rng=np.random.default_rng(config.seed + 9100),
+        ridge_segment_length_km=config.ridge_segment_length_km,
+        ridge_en_echelon_offset_km=config.ridge_en_echelon_offset_km,
+    )
+    # Noise-warp the FINAL partition AFTER shaping (Cortial 2019 §3) — the
+    # warp re-partitions from centroids with a noise-warped distance, so
+    # placing it last keeps its irregular arcs instead of having the
+    # straighten/bow pass flatten them back into great circles.  A final
+    # majority-vote pass clears the warp's cell-lattice dog-teeth.
+    if config.boundary_warp > 0:
+        cell_map = warp_boundaries(
+            mesh, cell_map, config, plate_weights=plate_weight, coast_cost=coast_cost
         )
         cell_map = _smooth_partition(mesh, cell_map)
-        # Split each boundary into sub-segments and shape each by type
-        # (convergent → arc, divergent → en-echelon chain, transform → straight)
-        # — Earth's boundaries are segmented, not single uniform curves.
-        cell_map = _shape_boundary_segments(
-            mesh,
-            cell_map,
-            plates_out,
-            config.radius_km,
-            rng=np.random.default_rng(config.seed + 9100),
-            ridge_segment_length_km=config.ridge_segment_length_km,
-            ridge_en_echelon_offset_km=config.ridge_en_echelon_offset_km,
-        )
-        # Noise-warp the FINAL partition AFTER shaping (Cortial 2019 §3) — the
-        # warp re-partitions from centroids with a noise-warped distance, so
-        # placing it last keeps its irregular arcs instead of having the
-        # straighten/bow pass flatten them back into great circles.  A final
-        # majority-vote pass clears the warp's cell-lattice dog-teeth.
-        if config.boundary_warp > 0:
-            cell_map = warp_boundaries(
-                mesh, cell_map, config, plate_weights=plate_weight, coast_cost=coast_cost
-            )
-            cell_map = _smooth_partition(mesh, cell_map)
-        cell_map = _merge_plate_enclaves(mesh, cell_map)
-        cell_map, removed_ids = _merge_enclosed_plates(mesh, cell_map)
-        if removed_ids:
-            plates_out = [p for p in plates_out if p.id not in removed_ids]
-        _rebuild_plate_cells(mesh, cell_map, plates_out)
-        return plates_out, cell_map
-    raise ValueError(f"Tectonic algorithm '{algo}' not implemented")  # unreachable
+    cell_map = _merge_plate_enclaves(mesh, cell_map)
+    cell_map, removed_ids = _merge_enclosed_plates(mesh, cell_map)
+    if removed_ids:
+        plates_out = [p for p in plates_out if p.id not in removed_ids]
+    _rebuild_plate_cells(mesh, cell_map, plates_out)
+    return plates_out, cell_map
 
 
 def _rodrigues_rotate(
@@ -476,12 +430,21 @@ def _auto_compute_dt(
 
 
 def _evolution_steps(
-    mesh: CVTMesh, config: TerrainPipelineConfig, plates: list[TectonicPlate]
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    plates: list[TectonicPlate],
+    *,
+    quick: bool = False,
 ) -> tuple[int, float]:
-    """(number of steps, δt in My): from the duration if set, else the step count."""
+    """(number of steps, δt in My): from the snapshot time if set, else the step count.
+
+    ``quick`` is the present-day snapshot at t = 0, so it never steps.
+    """
     dt_my = _auto_compute_dt(mesh, config, plates)
+    if quick:
+        return 0, dt_my
     duration = config.tectonic_duration_my
-    if config.tectonic_output_time_my is not None and config.tectonic_output_time_my > 0.0:
+    if config.tectonic_output_time_my is not None:
         duration = config.tectonic_output_time_my
     if duration > 0.0:
         return int(np.ceil(duration / dt_my)), dt_my
@@ -523,6 +486,7 @@ def _evolve_cortial2019(
     *,
     progress_callback: Callable[[int, int], object] | None = None,
     coast_cost: np.ndarray | None = None,
+    quick: bool = False,
 ) -> tuple[list[TectonicPlate], dict[int, str], dict[str, float], dict[tuple[str, str], float]]:
     """Cortial et al. (2019) original — centroid rotation + re-Voronoi.
 
@@ -534,11 +498,13 @@ def _evolve_cortial2019(
     Voronoi so the skewed size distribution survives the Lloyd-style iteration
     instead of relaxing to near-equal areas (see ``voronoi_partition_warped``).
     ``arc_state`` carries the developed trench-arc sagittae so the final
-    boundary warp can re-apply the arcs it re-straightens.
+    boundary warp can re-apply the arcs it re-straightens.  ``quick`` stops at
+    t = 0 (no steps) and returns the initial partition with zero accumulated
+    convergence.
     """
     from .plate_generator import continental_slowdown, voronoi_partition_warped
 
-    num_steps, dt_my = _evolution_steps(mesh, config, plates)
+    num_steps, dt_my = _evolution_steps(mesh, config, plates, quick=quick)
     radius_km = config.radius_km
     rng = np.random.default_rng(config.seed)
     logger.info(
@@ -569,6 +535,12 @@ def _evolve_cortial2019(
     arc_state: dict[tuple[str, str], float] = {}
 
     if num_steps <= 0:
+        # Present-day snapshot at t = 0: no history has accumulated yet.
+        for cell in mesh.cells:
+            cell.cumulative_convergence_km = 0.0
+            cell.cumulative_divergence_km = 0.0
+            cell.convergent_duration_my = 0.0
+            cell.convergent_run_km = 0.0
         return plates, cell_plate_map, plate_weight, arc_state
 
     # Cumulative convergence / divergence arrays for the whole evolution

@@ -51,8 +51,9 @@ plates:
   num_plates: 20           # plate count (requested; rifting may increase it)
   internal_heating_fraction: 0.37  # Q_internal/Q_total; Earth ≈ 0.37
   plate_algorithm: cortial2019
-  tectonic_algorithm: cortial2019   # time evolution; "" = static plates
-  tectonic_duration_my: 76.0  # evolution duration (My); δt from the fastest plate, steps = duration / δt
+  tectonic_mode: quick       # quick = 现状快照（t=0）；evolving = 按 tectonic_duration_my 正向演化
+  tectonic_algorithm: cortial2019   # 正向模拟算法；"" = 不跑构造阶段
+  tectonic_duration_my: 76.0  # evolving 的总时长（My）；δt 由最快板块推出，步数 = 时长 / δt
   tectonic_dt_my: 0.0      # step size in Myr (0 = auto-scale)
   rift_rate_per_my: 0.0031  # plate rifting rate per My (lower = large plates survive)
   boundary_warp: 0.6       # low-frequency warp of plate boundaries (0 = straight
