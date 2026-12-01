@@ -30,6 +30,7 @@ References
 from __future__ import annotations
 
 import logging
+import math
 from collections import deque
 from typing import TYPE_CHECKING
 
@@ -855,6 +856,44 @@ def normalise_plate_speeds(
         p.euler_pole.omega_rad_yr *= scale
 
 
+# Earth calibration for the semi-derived toroidal amplitude.  Boundary edge
+# fraction is measured on the 200k-cell CVT mesh (0.017), internal heating
+# fraction 0.37 (radiogenic ~0.032 of 0.087 W/m^2 total).
+_EARTH_BOUNDARY_EDGE_FRACTION = 0.017
+_EARTH_INTERNAL_HEATING_FRACTION = 0.37
+_EARTH_TOROIDAL_AMP = 0.3
+
+
+def semi_derived_convection_amp(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    config: TerrainPipelineConfig,
+) -> float:
+    """Closure for the toroidal convection amplitude.
+
+    ``amp = 0.3 · G · sqrt(f_int / 0.37)``, clamped to 0.2–0.6, where ``G`` is
+    the plate-boundary edge fraction relative to Earth and ``f_int`` is the
+    internal-heating fraction.  Literature gives no first-principles TPR law;
+    this is an observation-fit closure with plate geometry as the primary term
+    and internal heating as a gate/modulator (tp research note 2026-12-02).
+    """
+    if not config.convection_harmonic_amp_auto:
+        return float(config.convection_harmonic_amp)
+    total = 0
+    cross = 0
+    for cid, cell in enumerate(mesh.cells):
+        for nb in cell.neighbors:
+            if cid < nb:
+                total += 1
+                if cell_plate_map.get(nb) != cell_plate_map.get(cid):
+                    cross += 1
+    density = cross / max(1, total)
+    geometry = density / _EARTH_BOUNDARY_EDGE_FRACTION
+    heating = max(1e-6, float(config.internal_heating_fraction))
+    amp = _EARTH_TOROIDAL_AMP * geometry * math.sqrt(heating / _EARTH_INTERNAL_HEATING_FRACTION)
+    return float(np.clip(amp, 0.2, 0.6))
+
+
 def coherent_poloidal_axis(config: TerrainPipelineConfig) -> np.ndarray:
     """Symmetry axis of the coherent poloidal flow.
 
@@ -958,6 +997,8 @@ def _assign_coherent_euler_poles(
     config: TerrainPipelineConfig,
     radius_cm: float,
     rng: np.random.Generator,
+    *,
+    toroidal_amp: float | None = None,
 ) -> list[TectonicPlate]:
     """Euler poles fit (least squares) to a coherent poloidal velocity field.
 
@@ -978,7 +1019,7 @@ def _assign_coherent_euler_poles(
         rng,
         poloidal_amp,
         config.convection_harmonics,
-        config.convection_harmonic_amp,
+        config.convection_harmonic_amp if toroidal_amp is None else toroidal_amp,
     )
 
     omega_fit: dict[str, np.ndarray] = {}
@@ -1028,6 +1069,8 @@ def assign_euler_poles(
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,
     rng: np.random.Generator,
+    *,
+    toroidal_amp: float | None = None,
 ) -> list[TectonicPlate]:
     """Create TectonicPlate objects with Euler poles.
 
@@ -1044,7 +1087,9 @@ def assign_euler_poles(
     radius_cm = config.radius_km * 1e5  # for cm/yr → rad/yr conversion
 
     if config.coherent_motion:
-        return _assign_coherent_euler_poles(mesh, plate_cells, config, radius_cm, rng)
+        return _assign_coherent_euler_poles(
+            mesh, plate_cells, config, radius_cm, rng, toroidal_amp=toroidal_amp
+        )
 
     plates: list[TectonicPlate] = []
 
@@ -1167,7 +1212,6 @@ def generate_plates(
     raise ValueError(f"Plate algorithm '{algo}' not implemented")  # unreachable
 
 
-
 def _expand_plate_seeds(
     mesh: CVTMesh,
     seeds: list[int],
@@ -1260,9 +1304,7 @@ def _generate_plates_impl(
 
         # 2. Spherical Voronoi partition (Cortial 2019 §3).  Multiple nearby
         #    sub-seeds let a plate be a union of Voronoi cells (concave outline).
-        sub_seeds, sub_ids = _expand_plate_seeds(
-            mesh, seeds, config.plate_subseeds
-        )
+        sub_seeds, sub_ids = _expand_plate_seeds(mesh, seeds, config.plate_subseeds)
         logger.info(
             "  Step 2/5: Spherical Voronoi partition (%d plates, %d seeds)",
             len(seeds),
@@ -1312,7 +1354,12 @@ def _generate_plates_impl(
 
     # 5. Euler poles
     logger.info("  Step 5/5: Assigning Euler poles")
-    plates = assign_euler_poles(mesh, cell_plate_map, config, rng)
+    toroidal_amp = semi_derived_convection_amp(mesh, cell_plate_map, config)
+    logger.info(
+        "  Toroidal amplitude: %.3f (boundary density and internal heating)",
+        toroidal_amp,
+    )
+    plates = assign_euler_poles(mesh, cell_plate_map, config, rng, toroidal_amp=toroidal_amp)
 
     for plate in plates:
         n_cont = sum(1 for c in plate.cell_ids if mesh.cells[c].crust_type == "continental")

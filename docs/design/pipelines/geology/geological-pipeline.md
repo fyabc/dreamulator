@@ -769,7 +769,10 @@ coast_cost = 1 + w · max(0, 1 − d / band)
 |------|--------|------|----------|
 | `coherent_motion` | true | — | 用相干速度场拟合欧拉极；关闭时用随机单位轴 |
 | `convection_harmonics` | 3 | 0–8 | 叠加的 degree-2 环向对流胞数量 |
-| `convection_harmonic_amp` | 0.3 | 0–1 | 每个环向胞相对潮汐极向场的幅度 |
+| `convection_harmonic_amp` | 0.3 | 0.2–0.6 | 每个环向胞相对潮汐极向场的幅度；地球 toroidal/poloidal 约 0.2–0.6（Lithgow-Bertelloni & Richards 1993），0.3 是观测拟合，不是普适物理常数 |
+| `convection_harmonic_amp_auto` | true | — | 用边界边占比与内部加热比例半推导幅度：`0.3·G·sqrt(f_int/0.37)`，截断 0.2–0.6 |
+| `internal_heating_fraction` | 0.37 | 0–1 | 内部加热/总热流；Earth≈0.37，Nacrea≈1（潮汐主导） |
+| `tectonic_output_time_my` | null | — | 正向演化截断时刻；快速预览用小的正值，与长演化共享同一过程 |
 | `plate_speed_mean_cm_yr` | 5.0 | 1–25 | 面积加权平均地表速度（世界输入） |
 | `plate_heat_flow_budget_w_m2` | 无 | 0.05–2 | 板块所排热流的上限（当代地表热流）；不设则不检查 |
 | `continental_plate_speed_factor` | 0.3 | 0.2–0.5 | 纯大陆板块相对纯大洋板块的速度比（地球非洲约 2 cm/yr、太平洋约 10 cm/yr） |
