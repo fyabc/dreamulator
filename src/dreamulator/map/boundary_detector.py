@@ -37,6 +37,11 @@ logger = logging.getLogger(__name__)
 # subduction / spreading is ~1 cm/yr (Alpine Fault oblique transform ~0.5,
 # Cascadia slow subduction ~3), so |v_n| < 1 cm/yr marks a transform.
 _CONVERGENT_THRESHOLD = 1.0  # cm/yr
+# Relative motion this tangential is a transform fault even when the normal
+# component exceeds the absolute threshold: Earth's oblique transforms (Alpine,
+# San Andreas) are nearly pure strike-slip, while oblique convergent margins
+# still keep a substantial normal component and remain convergent.
+_TRANSFORM_TANGENTIAL_FRACTION = 0.86
 
 
 # ---------------------------------------------------------------------------
@@ -165,6 +170,8 @@ def classify_boundary(
         "convergent", "divergent", or "transform".
     """
     if v_total < 1e-12:
+        return "transform"
+    if v_t / v_total >= _TRANSFORM_TANGENTIAL_FRACTION:
         return "transform"
 
     if v_n > _CONVERGENT_THRESHOLD:

@@ -72,7 +72,7 @@ plates:
   # per-plate continental draws.  Adjacent plates then share continent-scale
   # crust, which keeps the land in a few large masses rather than many
   # medium-sized fragments.  Default off; enable per world to try it.
-  continent_seeding_enabled: false
+  continent_seeding_enabled: true
   continent_count: 6       # seed nuclei; 0 = one global fBm field, no seeds
   continent_size_variety: 0.4  # log-uniform seed size contrast
   continent_seed_weight: 0.6   # weight of the seed-distance term

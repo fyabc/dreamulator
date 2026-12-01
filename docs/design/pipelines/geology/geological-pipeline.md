@@ -784,6 +784,11 @@ coast_cost = 1 + w · max(0, 1 − d / band)
 > **当前实现**；威尔逊循环未实现部分与随时间变化的行星物理参数在 §13
 > 「未实现设计余量」。核心参考：Cortial et al. 2019（见[附录 D](#附录-d-论文解读--cortial-et-al-2019-procedural-tectonic-planets)）。
 
+`tectonic_algorithm: static` 是现状运动学模式：不推进时间、不重剖分、不裂解，直接用当前
+板块几何和欧拉极计算边界相对速度，统一乘以 `static_relief_duration_my` 得到有效累积汇聚/
+伸展量，供地形合成读取。`plate_subseeds > 1` 时，每块板块由若干邻近 Voronoi 子种子组成，
+轮廓可以凹、可以分段；无作者地理时生效，作者地理仍是一块区域一个种子。
+
 **现状管线是「指定现状」模式（用户裁决 2026-10-20）**：有 geography.yaml 时，地壳类型由作者的海陆锚点决定，
 演化期间板块边界被海岸吸附成本钉在大陆边缘，演化结束后按锚点重新锚定；构造演化只负责生成现状的板块边界、累积
 汇聚与伸展量和造山带，**不搬运地壳**，这是设计而非缺陷。大陆漂移由地质时间轴（地壳质点运动学，
@@ -886,8 +891,9 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 3. **分段聚类分类**（`_classify_boundary_segments`）：按相邻板块对 `(plate_a, plate_b)`
    把边界 cell 聚类成连通段（`_cluster_cells`），每段用**段内平均法向**（指向另一侧板块的
    方向均值）+ 段质心的相对速度统一分类 → 边界类型连续成带，消除逐 cell `n̂` 噪声的斑驳。
-   判据：`v_t/v_total > 0.7` → transform，`v_n > +0.5 cm/yr` → convergent，
-   `v_n < −0.5` → divergent，否则 transform。
+   判据：`v_t/v_total ≥ 0.86` → transform（优先判据，保留斜向汇聚为汇聚）；
+   否则 `v_n > +1.0 cm/yr` → convergent，`v_n < −1.0` → divergent，其余 → transform。
+   用 Earth 的 PB2002 板块/欧拉极/边界类型做过对照，边界格总体一致率 88.8%。
 4. **边界链追踪**：将共享节点的同类边界段贪心连成链（`BoundaryChain`），
    供山脉走向、海沟线等线性特征生成使用。
 
@@ -973,9 +979,9 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
   线性增加，最大 `transform_leaky_basin_depth_m`（400 m）。
 - **海岸过渡**：排除海岸格后对陆地高程做图拉普拉斯平滑，海岸格目标取
   `mountain_coast_ratio`（0.15）倍内侧高程；钉扎只放大下压方向，保证海沟仍是海底。
-- **分类判据**：基本类型由法向分量 `v_n` 的符号决定（远离为离散、相向为汇聚，
-  Stein & Wysession），切向分量 `tangential_fraction` 是独立量，只用于渗漏转换，
-  不覆盖基本类型；沿走向还按局部 `v_n` 子分段，避免段质心分类把弯曲边界整段归为一类。
+- **分类判据**：先看切向占比 `v_t/v_total ≥ 0.86`，满足即判转换；否则按法向分量
+  `v_n` 的符号和 ±1 cm/yr 阈值区分汇聚/离散，剩余低速边界仍归转换。沿走向还按局部
+  `v_n` 子分段，避免段质心分类把弯曲边界整段归为一类。
 
 ### 6.3 板块形状与裂解
 

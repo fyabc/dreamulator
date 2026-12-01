@@ -664,6 +664,7 @@ def synthesize_terrain(
     raster_bias: np.ndarray | None = None,
     orogen_contract: OrogenContract | None = None,
     source_fields: dict[str, np.ndarray] | None = None,
+    craton_core: np.ndarray | None = None,
 ) -> None:
     """Synthesize terrain elevation (dispatches to configured algorithm).
 
@@ -727,6 +728,7 @@ def synthesize_terrain(
             mesh,
             plates,
             config,
+            craton_core=craton_core,
             geography_bias=geography_bias,
             uplift_mod=uplift_mod,
             orogen_contract=orogen_contract,
@@ -745,6 +747,7 @@ def _synthesize_gaussian(
     config: TerrainPipelineConfig,
     *,
     geography_bias: np.ndarray | None = None,
+    craton_core: np.ndarray | None = None,
     uplift_mod: np.ndarray | None = None,
 ) -> None:
     """Cortial 2019 §4 — symmetric Gaussian boundary mountain profiles."""
@@ -790,6 +793,8 @@ def _synthesize_gaussian(
         )
 
     und = _continental_undulation(mesh, config)
+    if craton_core is not None:
+        und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
     # Apply offsets to base elevation
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
@@ -952,6 +957,7 @@ def _synthesize_asymmetric(
     config: TerrainPipelineConfig,
     *,
     geography_bias: np.ndarray | None = None,
+    craton_core: np.ndarray | None = None,
     uplift_mod: np.ndarray | None = None,
     orogen_contract: OrogenContract,
     source_fields: dict[str, np.ndarray] | None = None,
@@ -1012,6 +1018,8 @@ def _synthesize_asymmetric(
             config.plate_elevation_spread_m,
         )
     und = _continental_undulation(mesh, config)
+    if craton_core is not None:
+        und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]

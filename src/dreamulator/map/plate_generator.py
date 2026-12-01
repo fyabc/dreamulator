@@ -58,6 +58,8 @@ def select_plate_seeds(
     mesh: CVTMesh,
     num_plates: int,
     rng: np.random.Generator,
+    size_factor_min: float = -0.8,
+    size_factor_max: float = 0.8,
 ) -> list[int]:
     """Select seed cells for tectonic plates (variable-density Poisson-disc).
 
@@ -97,7 +99,7 @@ def select_plate_seeds(
 
         cell = mesh.cells[cid]
         xyz = np.array([cell.x, cell.y, cell.z])
-        size_factor = float(np.exp(rng.uniform(-0.8, 0.8)))  # ~0.45–2.2
+        size_factor = float(np.exp(rng.uniform(size_factor_min, size_factor_max)))
         sep = base_sep * size_factor
 
         too_close = False
@@ -1165,6 +1167,56 @@ def generate_plates(
     raise ValueError(f"Plate algorithm '{algo}' not implemented")  # unreachable
 
 
+
+def _expand_plate_seeds(
+    mesh: CVTMesh,
+    seeds: list[int],
+    subseeds: int,
+    *,
+    counts: list[int] | None = None,
+) -> tuple[list[int], list[str]]:
+    """Split each plate seed into several nearby Voronoi seeds.
+
+    One seed per plate gives a convex Voronoi region; two or three nearby
+    sub-seeds give a plate that is a union of cells, so its outline can be
+    concave and segmented while the fixed CVT mesh is unchanged.
+    """
+    import math
+
+    fallback = max(1, int(subseeds))
+    if (counts is None and fallback <= 1) or not seeds:
+        return list(seeds), [f"plate_{i:03d}" for i in range(len(seeds))]
+    if counts is None:
+        counts = [fallback] * len(seeds)
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    cap = math.sqrt(4.0 * math.pi / max(len(seeds), 1)) * 1.25
+    cos_cap = math.cos(cap)
+    used: set[int] = set()
+    out_seeds: list[int] = []
+    out_ids: list[str] = []
+    for i, seed in enumerate(seeds):
+        pid = f"plate_{i:03d}"
+        chosen = [seed]
+        used.add(seed)
+        min_dot = xyz @ xyz[seed]
+        for _ in range(max(1, int(counts[i])) - 1):
+            dist = min_dot.copy()
+            dist[chosen] = 2.0
+            # Keep sub-seeds local to the primary's cap; far points would just
+            # recreate a second convex plate.
+            dist[min_dot < cos_cap] = 2.0
+            nxt = int(np.argmin(dist))
+            if min_dot[nxt] <= cos_cap or nxt in used:
+                break
+            chosen.append(nxt)
+            used.add(nxt)
+            min_dot = np.maximum(min_dot, xyz @ xyz[nxt])
+        for cid in chosen:
+            out_seeds.append(cid)
+            out_ids.append(pid)
+    return out_seeds, out_ids
+
+
 def _generate_plates_impl(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
@@ -1198,22 +1250,34 @@ def _generate_plates_impl(
     else:
         # 1. Seed selection
         logger.info("  Step 1/5: Selecting plate seeds")
-        seeds = select_plate_seeds(mesh, config.num_plates, rng)
+        seeds = select_plate_seeds(
+            mesh,
+            config.num_plates,
+            rng,
+            config.plate_size_factor_min,
+            config.plate_size_factor_max,
+        )
 
-        # 2. Spherical Voronoi partition (Cortial 2019 §3)
-        logger.info("  Step 2/5: Spherical Voronoi partition")
-        cell_plate_map = _voronoi_partition(mesh, seeds)
+        # 2. Spherical Voronoi partition (Cortial 2019 §3).  Multiple nearby
+        #    sub-seeds let a plate be a union of Voronoi cells (concave outline).
+        sub_seeds, sub_ids = _expand_plate_seeds(
+            mesh, seeds, config.plate_subseeds
+        )
+        logger.info(
+            "  Step 2/5: Spherical Voronoi partition (%d plates, %d seeds)",
+            len(seeds),
+            len(sub_seeds),
+        )
+        cell_plate_map = _voronoi_partition(mesh, sub_seeds, plate_ids=sub_ids)
 
     # 3. Boundary smoothing (Cortial 2019 "noise-warped geodetic distance")
     logger.info("  Step 3/5: Boundary smoothing (strength=%.2f)", config.boundary_noise)
     _relax_boundaries(mesh, cell_plate_map, config.boundary_noise, rng)
 
     # Log plate size distribution
+    plate_ids = sorted(set(cell_plate_map.values()))
     plate_sizes = sorted(
-        [
-            sum(1 for v in cell_plate_map.values() if v == f"plate_{i:03d}")
-            for i in range(len(seeds))
-        ],
+        [sum(1 for v in cell_plate_map.values() if v == pid) for pid in plate_ids],
         reverse=True,
     )
     logger.info(

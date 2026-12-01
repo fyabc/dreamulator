@@ -264,7 +264,69 @@ def _accumulate_convergence(
 
 _TECTONIC_ALGORITHMS: dict[str, str] = {
     "cortial2019": "cortial2019",
+    "static": "static",
 }
+
+
+def _static_tectonic_solution(
+    mesh: CVTMesh,
+    plates: list[TectonicPlate],
+    config: TerrainPipelineConfig,
+    *,
+    coast_cost: np.ndarray | None = None,
+) -> tuple[list[TectonicPlate], dict[int, str]]:
+    """One-shot present-day kinematics for the static generation mode.
+
+    Plate shapes and Euler poles are used as generated; boundary relative
+    velocities are integrated over ``static_relief_duration_my`` to give the
+    effective cumulative convergence/divergence that terrain synthesis reads.
+    No plate re-partitioning, rifting or trench-arc evolution runs.
+    """
+    from .plate_generator import mesh_adjacency_csr
+
+    cell_map: dict[int, str] = {}
+    for p in plates:
+        for cid in p.cell_ids:
+            cell_map[cid] = p.id
+    if config.boundary_warp > 0 and coast_cost is None:
+        weights = {p.id: float(max(len(p.cell_ids), 1)) for p in plates}
+        cell_map = warp_boundaries(mesh, cell_map, config, plate_weights=weights)
+        _rebuild_plate_cells(mesh, cell_map, plates)
+    # Weighted Voronoi and multi-subseed plates can leave a plate half- or
+    # fully enclosed by one neighbour; real plates are not holes.  Reuse the
+    # same cleanup the evolved mode applies at the end of its run.
+    cell_map = _merge_plate_enclaves(mesh, cell_map)
+    cell_map, removed_ids = _merge_enclosed_plates(mesh, cell_map)
+    if removed_ids:
+        plates = [p for p in plates if p.id not in removed_ids]
+
+    n = mesh.num_cells
+    s_arr = np.zeros(n, dtype=np.float64)
+    e_arr = np.zeros(n, dtype=np.float64)
+    if config.static_relief_duration_my > 0.0:
+        offsets, nbrs = mesh_adjacency_csr(mesh)
+        _accumulate_convergence(
+            mesh,
+            cell_map,
+            plates,
+            config.radius_km,
+            config.static_relief_duration_my,
+            s_arr,
+            e_arr,
+            cell_xyz=np.asarray(mesh.cell_xyz, dtype=np.float64),
+            adj_offsets=offsets,
+            adj_nbrs=nbrs,
+        )
+    for cid, cell in enumerate(mesh.cells):
+        cell.cumulative_convergence_km = float(s_arr[cid])
+        cell.cumulative_divergence_km = float(e_arr[cid])
+    _rebuild_plate_cells(mesh, cell_map, plates)
+    logger.info(
+        "Static tectonic solution: %d plates, effective duration %.1f Myr",
+        len(plates),
+        config.static_relief_duration_my,
+    )
+    return plates, cell_map
 
 
 def run_tectonic_evolution(
@@ -301,7 +363,7 @@ def run_tectonic_evolution(
 
     coast = build_geography_coast_cost(mesh, config, raster_bias=raster_bias)
     coast_cost = coast[0] if coast is not None else None
-    if not algo or not evolves:
+    if (not algo or not evolves) and algo != "static":
         # No evolution — reconstruct cell map from plate data
         cell_map: dict[int, str] = {}
         for p in plates:
@@ -321,6 +383,8 @@ def run_tectonic_evolution(
         raise ValueError(
             f"Unknown tectonic algorithm '{algo}'. Available: {sorted(_TECTONIC_ALGORITHMS.keys())}"
         )
+    if algo == "static":
+        return _static_tectonic_solution(mesh, plates, config, coast_cost=coast_cost)
     if algo == "cortial2019":
         plates_out, cell_map, plate_weight, arc_state = _evolve_cortial2019(
             mesh,
