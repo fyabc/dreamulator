@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 快速档与演化档统一到同一条正向模拟路径：新增 `tectonic_mode`（`quick` 在 t=0 定格现状板块快照，`evolving` 正向演化到 `tectonic_duration_my` 或 `tectonic_output_time_my` 指定的快照时刻）。移除独立的一次性静态求解器与 `static_relief_duration_my`；旧配置的 `tectonic_algorithm: static` 仍作为 quick 的兼容别名。
+
 - 板块环向幅度改为半推导闭合：`convection_harmonic_amp_auto` 用边界边占比与内部加热比例计算 `0.3·G·sqrt(f_int/0.37)`（截断 0.2–0.6），Earth 校准到 0.30、Nacrea 约 0.43；`internal_heating_fraction` 为作者/设定输入。新增 `tectonic_output_time_my`，正向演化可截断到用户选择的时刻。
 
 - 大陆/历史框架第一层：新增 `geology/continents.json`，从陆壳连通块记录大陆实体、克拉通核与主动/被动边缘；框架在地形之前构建，地形读取克拉通核做阻尼，不再由地形结果反推大陆。earthlike 模板默认启用全局克拉通场。

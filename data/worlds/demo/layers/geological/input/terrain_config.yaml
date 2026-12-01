@@ -75,6 +75,7 @@ plates:
   plate_speed_mean_cm_yr: 12.5
   plate_heat_flow_budget_w_m2: 0.19
   plate_algorithm: cortial2019  # plate partition strategy
+  tectonic_mode: evolving          # 正向演化到设定时长；quick = 现状快照（t=0）
   tectonic_algorithm: "cortial2019"  # time-evolution (""=none, "cortial2019")
   # 现行构造格局的演化时长（Myr）。步长按最快板块的实际速度推导（每步最多约 3 格），步数 = 时长 ÷ 步长。
   # 取 81 Myr，与此前「50 步 × 1.62 Myr」的名义时长一致，累计汇聚量的时间尺度不变。认识论类别：世界历史输入。

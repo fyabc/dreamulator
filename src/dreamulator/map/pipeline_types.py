@@ -334,20 +334,20 @@ class TerrainPipelineConfig:
     geography_boundary_weight: float = 4.0
 
     # ---- Tectonic time evolution (Cortial et al. 2019 §4–5) ----
-    # Algorithm for time evolution.  "" = no evolution (static).
-    #   "cortial2019" — velocity-field tectonic effects (subduction,
-    #       collision, ridge, erosion, rifting) on fixed Voronoi boundaries.
-    # "static" = one-shot present-day kinematics (boundary rates × effective
-    # duration); "cortial2019" = time evolution; "" = no tectonic stage.
+    # Algorithm for the forward simulation: "cortial2019" runs the Cortial
+    # evolution; "" skips the tectonic stage (legacy plates-only path).
     tectonic_algorithm: str = "cortial2019"
-    # Effective duration for the static solver's cumulative convergence/divergence
-    # (Myr).  A short relaxation or a one-shot present-day solution uses this in
-    # place of a full 76 Myr history.
-    static_relief_duration_my: float = 30.0
+    # Generation mode, both on the same forward path:
+    #   "quick"    — present-day snapshot: shape the initial plate partition and
+    #                stop at t = 0, so no time steps run.
+    #   "evolving" — forward simulation for tectonic_duration_my (or
+    #                tectonic_output_time_my when the user picks a snapshot).
+    # Default "evolving": a world that declares a duration or step count runs
+    # it, as before; quick must be opted into (the earthlike template does).
+    tectonic_mode: str = "evolving"
     # Stop a forward evolution at this time (Myr) to model a user-selected
-    # snapshot.  None = run the full tectonic_duration_my.  A quick preview can
-    # use a small positive value on the same forward run instead of a separate
-    # static solver.
+    # snapshot.  None = run the full tectonic_duration_my.  Ignored in quick
+    # mode, which always stops at t = 0.
     tectonic_output_time_my: float | None = None
     # Number of time steps to simulate.  Cortial 2019 default: 125–250.
     tectonic_steps: int = 0

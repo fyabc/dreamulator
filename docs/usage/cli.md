@@ -918,9 +918,9 @@ plates:
   plate_subseeds: 1        # 每块板块的 Voronoi 子种子数；>1 允许凹形板块
   plate_size_factor_min: -1.2  # 板块面积权重的对数均匀下限
   plate_size_factor_max: 0.8   # 上限；越宽，极少数大板块越突出
-  tectonic_algorithm: cortial2019   # static = 现状运动学；"" = 不跑构造阶段
-  static_relief_duration_my: 30  # static 模式的有效构造时长（Myr）
-  tectonic_output_time_my: null  # 正向演化截断到该时刻（Myr）；快速预览用小的正值
+  tectonic_mode: evolving  # quick = 现状快照（t=0）；evolving = 按 tectonic_duration_my 正向演化
+  tectonic_algorithm: cortial2019   # 正向模拟算法；"" = 不跑构造阶段
+  tectonic_output_time_my: null  # evolving 模式的快照时刻（Myr）；null = 演化到完整时长
   convection_harmonic_amp_auto: true  # 用边界密度 + 内部加热半推导环向幅度
   internal_heating_fraction: 0.37     # Q_internal/Q_total；Earth≈0.37，Nacrea≈1
   tectonic_steps: 0         # 演化步数（0 = 跳过演化；demo 覆写 50）
@@ -942,7 +942,8 @@ truth_block_px: 2048
 |--------|--------|
 | `plate_algorithm` | `cortial2019` |
 | `terrain_algorithm` | `cortial2019_gaussian`, `cortial2019_asymmetric` |
-| `tectonic_algorithm` | `static`（现状运动学）, `cortial2019`（时间演化）, `""`（跳过构造阶段） |
+| `tectonic_mode` | `quick`（现状快照 t=0）, `evolving`（正向演化到时长或快照时刻） |
+| `tectonic_algorithm` | `cortial2019`（正向模拟）, `""`（跳过构造阶段） |
 
 ---
 
