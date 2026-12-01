@@ -288,9 +288,21 @@ def _static_tectonic_solution(
     for p in plates:
         for cid in p.cell_ids:
             cell_map[cid] = p.id
+    # Apply the same boundary segmentation the evolved mode uses at its end:
+    # segmented ridges/transforms make the present-day plate outlines.
+    cell_map = _shape_boundary_segments(
+        mesh,
+        cell_map,
+        plates,
+        config.radius_km,
+        rng=np.random.default_rng(config.seed + 9100),
+        ridge_segment_length_km=config.ridge_segment_length_km,
+        ridge_en_echelon_offset_km=config.ridge_en_echelon_offset_km,
+    )
     if config.boundary_warp > 0 and coast_cost is None:
         weights = {p.id: float(max(len(p.cell_ids), 1)) for p in plates}
         cell_map = warp_boundaries(mesh, cell_map, config, plate_weights=weights)
+        cell_map = _smooth_partition(mesh, cell_map)
         _rebuild_plate_cells(mesh, cell_map, plates)
     # Weighted Voronoi and multi-subseed plates can leave a plate half- or
     # fully enclosed by one neighbour; real plates are not holes.  Reuse the
