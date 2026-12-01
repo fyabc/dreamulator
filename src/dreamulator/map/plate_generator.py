@@ -31,7 +31,8 @@ from __future__ import annotations
 
 import logging
 import math
-from collections import deque
+from collections import Counter, deque
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -540,6 +541,7 @@ def _relax_boundaries(
 
 def _assign_global_continent_crust(
     mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
     rng: np.random.Generator,
     continental_fraction_min: float,
     continental_fraction_max: float,
@@ -550,6 +552,8 @@ def _assign_global_continent_crust(
     continent_seed_weight: float,
     continent_coast_warp: float,
     continent_coast_warp_freq: float,
+    *,
+    kinematics: CrustKinematics | None = None,
 ) -> None:
     """Assign continental crust from one continuous field over the whole mesh.
 
@@ -575,14 +579,31 @@ def _assign_global_continent_crust(
     count = max(0, min(int(continent_count), n))
     seed_weight = float(np.clip(continent_seed_weight, 0.0, 1.0))
     if count > 0:
-        first = int(rng.integers(0, n))
+        # Continents nucleate on plates that inference marks continental:
+        # seeds skip strongly oceanic plates, and a seed's size follows the
+        # hosting plate's inferred fraction.  Seed spacing stays farthest-point,
+        # so the configured continent count remains distinct.
+        candidate_mask = np.ones(n, dtype=np.bool_)
+        seed_frac = np.ones(n, dtype=np.float64)
+        if kinematics is not None:
+            fractions = kinematics.plate_fractions
+            for cid, pid in cell_plate_map.items():
+                seed_frac[cid] = fractions.get(pid, 0.0)
+            candidate_mask = seed_frac > 0.12
+            if not candidate_mask.any():
+                candidate_mask = np.ones(n, dtype=np.bool_)
+        candidates = np.flatnonzero(candidate_mask)
+        first = int(candidates[rng.integers(0, len(candidates))])
         seeds = [first]
         min_dot = xyz @ xyz[first]
         for _ in range(count - 1):
-            nxt = int(np.argmin(min_dot))
+            masked = np.where(candidate_mask, min_dot, np.inf)
+            nxt = int(np.argmin(masked))
             seeds.append(nxt)
             min_dot = np.maximum(min_dot, xyz @ xyz[nxt])
         sizes = np.exp(rng.uniform(-continent_size_variety, continent_size_variety, size=count))
+        if kinematics is not None:
+            sizes = sizes * (0.5 + seed_frac[np.asarray(seeds)])
         dots = np.clip(xyz @ xyz[np.asarray(seeds)].T, -1.0, 1.0)
         dist = np.arccos(dots) / sizes[None, :]
         nearest = dist.min(axis=1)
@@ -625,7 +646,11 @@ def _assign_global_continent_crust(
     lat_weight = float(np.clip(lat_bias, 0.0, 1.0))
     score = seed_weight * seed_term + rest * (lat_weight * lat_score + (1.0 - lat_weight) * noise)
 
-    fraction = float(rng.uniform(continental_fraction_min, continental_fraction_max))
+    fraction = (
+        kinematics.target_fraction
+        if kinematics is not None
+        else float(rng.uniform(continental_fraction_min, continental_fraction_max))
+    )
     n_cont = max(1, int(len(mesh.cells) * fraction))
     cut = float(np.partition(score, n - n_cont)[n - n_cont])
     for i, cell in enumerate(mesh.cells):
@@ -643,6 +668,199 @@ def _assign_global_continent_crust(
     )
 
 
+@dataclass
+class CrustKinematics:
+    """Crust inference from the preliminary plate-motion field.
+
+    ``plate_fractions`` is the inferred continental fraction per plate and
+    ``target_fraction`` is the area-weighted continental fraction the fractions
+    were normalised to.  ``omega_fit`` is the preliminary rigid rotation of each
+    plate (cm/yr units) so the final Euler poles can reuse the same field.
+    """
+
+    plate_fractions: dict[str, float]
+    target_fraction: float
+    omega_fit: dict[str, np.ndarray]
+
+
+def _preliminary_omega_fit(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    config: TerrainPipelineConfig,
+    rng: np.random.Generator,
+) -> dict[str, np.ndarray]:
+    """Rigid rotation (cm/yr units) of each plate in the unslowed flow field.
+
+    This is the same coherent poloidal + toroidal field the final Euler poles
+    fit (``_assign_coherent_euler_poles``), minus the continental slowdown.
+    Speeds from this fit are the plate's forcing; after the slowdown a
+    continental plate moves slower, so the inferred ordering (fast = oceanic)
+    stays self-consistent.
+    """
+    plate_cells: dict[str, list[int]] = {}
+    for cid, pid in cell_plate_map.items():
+        plate_cells.setdefault(pid, []).append(cid)
+
+    poloidal_axis = coherent_poloidal_axis(config)
+    poloidal_amp = 2.0 * config.plate_speed_mean_cm_yr
+    toroidal_amp = semi_derived_convection_amp(mesh, cell_plate_map, config)
+    extra_fields = _convection_harmonics(
+        rng,
+        poloidal_amp,
+        config.convection_harmonics,
+        toroidal_amp,
+    )
+
+    omega_fit: dict[str, np.ndarray] = {}
+    for plate_id in sorted(plate_cells):
+        cell_ids = plate_cells[plate_id]
+        pts = np.array([[mesh.cells[c].x, mesh.cells[c].y, mesh.cells[c].z] for c in cell_ids])
+        pts /= np.linalg.norm(pts, axis=1, keepdims=True)
+        vel = coherent_velocity_field(pts, poloidal_axis, poloidal_amp, extra_fields)
+        omega_fit[plate_id] = _fit_rotation_vector(pts, vel)
+    return omega_fit
+
+
+def _plate_boundary_mix(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    omega_fit: dict[str, np.ndarray],
+) -> tuple[list[str], np.ndarray]:
+    """Per-plate cross-boundary edge counts by type.
+
+    Relative motion at each cross edge is classified with the same thresholds
+    as boundary detection, so a plate's perimeter composition reflects both its
+    shape and its Euler pole.  Returns ``(plate_ids, counts)`` where columns
+    are convergent / divergent / transform edge counts.
+    """
+    from .boundary_detector import _CONVERGENT_THRESHOLD, _TRANSFORM_TANGENTIAL_FRACTION
+
+    plate_ids = sorted(omega_fit)
+    index = {pid: i for i, pid in enumerate(plate_ids)}
+    n = mesh.num_cells
+    owner = np.full(n, -1, dtype=np.int64)
+    for cid, pid in cell_plate_map.items():
+        owner[cid] = index[pid]
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+
+    edge_i: list[int] = []
+    edge_j: list[int] = []
+    for i, cell in enumerate(mesh.cells):
+        oi = owner[i]
+        for nb in cell.neighbors:
+            if 0 <= nb < n and i < nb and owner[nb] != oi:
+                edge_i.append(i)
+                edge_j.append(nb)
+    counts = np.zeros((len(plate_ids), 3), dtype=np.float64)
+    if not edge_i:
+        return plate_ids, counts
+
+    i_arr = np.asarray(edge_i, dtype=np.int64)
+    j_arr = np.asarray(edge_j, dtype=np.int64)
+    mid = xyz[i_arr] + xyz[j_arr]
+    mid /= np.maximum(np.linalg.norm(mid, axis=1, keepdims=True), 1e-12)
+    normal = xyz[j_arr] - xyz[i_arr] * np.einsum("ij,ij->i", xyz[i_arr], xyz[j_arr])[:, None]
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+
+    omega = np.array([omega_fit[pid] for pid in plate_ids])
+    oi = owner[i_arr]
+    oj = owner[j_arr]
+    v_rel = np.cross(omega[oi], mid) - np.cross(omega[oj], mid)
+    v_n = np.einsum("ij,ij->i", v_rel, normal)
+    v_t_vec = v_rel - v_n[:, None] * normal
+    v_t = np.linalg.norm(v_t_vec, axis=1)
+    v_total = np.linalg.norm(v_rel, axis=1)
+    tangential = v_t / np.maximum(v_total, 1e-12)
+    kind = np.where(
+        tangential >= _TRANSFORM_TANGENTIAL_FRACTION,
+        2,
+        np.where(v_n > _CONVERGENT_THRESHOLD, 0, np.where(v_n < -_CONVERGENT_THRESHOLD, 1, 2)),
+    )
+    for k in range(3):
+        np.add.at(counts[:, k], oi, (kind == k).astype(np.float64))
+        np.add.at(counts[:, k], oj, (kind == k).astype(np.float64))
+    return plate_ids, counts
+
+
+def infer_crust_kinematics(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    config: TerrainPipelineConfig,
+    rng: np.random.Generator,
+) -> CrustKinematics:
+    """Infer per-plate continental fractions from plate motion and shape.
+
+    The closure combines three present-day correlations:
+
+    - **Speed**: continental lithosphere is buoyant and thick, so continental
+      plates move slower; fast motion requires oceanic slab pull.  The term is
+      ``log(v / v̄)`` and enters with a positive weight for more oceanic.
+    - **Boundary mix** (plate shape + Euler pole): a perimeter dominated by
+      divergent margins is a spreading plate creating young oceanic crust;
+      a convergent-dominated perimeter on a slow plate is a collision zone
+      carrying continental crust.  The term is ``f_div − f_conv``.
+    - **Scatter**: per-plate Gaussian noise keeps variety (real plates are not
+      a deterministic function of speed).
+
+    Fractions are normalised so their area-weighted mean equals the world's
+    drawn target fraction.  This is an observation-fit closure, not a
+    first-principles law (literature gives no unique mapping).
+    """
+    omega_fit = _preliminary_omega_fit(mesh, cell_plate_map, config, rng)
+    plate_ids, counts = _plate_boundary_mix(mesh, cell_plate_map, omega_fit)
+
+    cell_counts = Counter(cell_plate_map.values())
+    cells = np.array([float(cell_counts.get(pid, 0)) for pid in plate_ids], dtype=np.float64)
+    cells = np.maximum(cells, 1.0)
+    speed = np.array([float(np.linalg.norm(omega_fit[pid])) for pid in plate_ids])
+    mean_speed = float(np.sum(speed * cells) / np.sum(cells))
+    speed_ratio = speed / mean_speed if mean_speed > 0.0 else np.ones_like(speed)
+
+    totals = counts.sum(axis=1)
+    safe = np.maximum(totals, 1.0)
+    f_conv = counts[:, 0] / safe
+    f_div = counts[:, 1] / safe
+
+    noise = rng.normal(0.0, 0.35, size=len(plate_ids))
+    q = 0.6 * np.log(np.maximum(speed_ratio, 1e-3)) + 0.8 * (f_div - f_conv) + noise
+    mean_q = float(np.sum(q * cells) / np.sum(cells))
+    std_q = float(np.sqrt(np.sum((q - mean_q) ** 2 * cells) / np.sum(cells)))
+    z = (q - mean_q) / std_q if std_q > 1e-12 else np.zeros_like(q)
+
+    target = float(rng.uniform(config.continental_fraction_min, config.continental_fraction_max))
+    exponent = max(0.0, float(config.crust_kinematic_exponent))
+    fractions = np.clip(target * np.exp(-exponent * z), 0.02, 0.95)
+    for _ in range(3):
+        weighted = float(np.sum(fractions * cells) / np.sum(cells))
+        if weighted <= 1e-12:
+            break
+        fractions = np.clip(fractions * target / weighted, 0.02, 0.95)
+
+    for i, pid in enumerate(plate_ids):
+        logger.info(
+            "  CRUST %s: speed=%.2f× v̄, perimeter conv/div/trans=%.0f/%.0f/%.0f, "
+            "q=%+.2f, continental=%.2f",
+            pid,
+            speed_ratio[i],
+            counts[i, 0],
+            counts[i, 1],
+            counts[i, 2],
+            z[i],
+            fractions[i],
+        )
+    logger.info(
+        "  Crust inference: target fraction %.3f, weighted mean %.3f",
+        target,
+        float(np.sum(fractions * cells) / np.sum(cells)),
+    )
+    return CrustKinematics(
+        plate_fractions={pid: float(fractions[i]) for i, pid in enumerate(plate_ids)},
+        target_fraction=target,
+        omega_fit=omega_fit,
+    )
+
+
 def assign_crust_types(
     mesh: CVTMesh,
     cell_plate_map: dict[int, str],
@@ -657,11 +875,15 @@ def assign_crust_types(
     continent_seed_weight: float = 0.6,
     continent_coast_warp: float = 0.0,
     continent_coast_warp_freq: float = 4.0,
+    *,
+    kinematics: CrustKinematics | None = None,
 ) -> None:
     """Assign crust types to cells based on their plate.
 
     Each plate gets a random continental fraction uniformly in
-    ``[continental_fraction_min, continental_fraction_max]``.
+    ``[continental_fraction_min, continental_fraction_max]`` unless
+    ``kinematics`` is given: then the fractions come from
+    :func:`infer_crust_kinematics` instead of a uniform draw.
     Fractal Brownian Motion (fBm) — 5 octaves of 3D simplex noise with
     gentle amplitude scaling (persistence=0.45, lacunarity=2.0).  This
     keeps the fractal coastline character while suppressing the single-cell
@@ -693,6 +915,7 @@ def assign_crust_types(
     if continent_seeding_enabled:
         _assign_global_continent_crust(
             mesh,
+            cell_plate_map,
             rng,
             continental_fraction_min,
             continental_fraction_max,
@@ -703,6 +926,7 @@ def assign_crust_types(
             continent_seed_weight,
             continent_coast_warp,
             continent_coast_warp_freq,
+            kinematics=kinematics,
         )
         return
 
@@ -719,11 +943,14 @@ def assign_crust_types(
     from .noise_kernels import noise_on_points
 
     for plate_id, cell_ids in plate_cells.items():
-        continental_fraction = rng.uniform(continental_fraction_min, continental_fraction_max)
-        n_cont = max(1, int(len(cell_ids) * continental_fraction))
+        n_cells = len(cell_ids)
+        if kinematics is not None:
+            continental_fraction = kinematics.plate_fractions.get(plate_id, 0.0)
+        else:
+            continental_fraction = rng.uniform(continental_fraction_min, continental_fraction_max)
+        n_cont = max(1, int(n_cells * continental_fraction))
 
         noise_seed = rng.integers(0, 1 << 20)
-        n_cells = len(cell_ids)
         base_freq = (2.0 / max(n_cells, 1) ** 0.15) * crust_noise_freq_scale
         octaves = 5
         lacunarity = 2.5
@@ -999,6 +1226,7 @@ def _assign_coherent_euler_poles(
     rng: np.random.Generator,
     *,
     toroidal_amp: float | None = None,
+    omega_fit: dict[str, np.ndarray] | None = None,
 ) -> list[TectonicPlate]:
     """Euler poles fit (least squares) to a coherent poloidal velocity field.
 
@@ -1007,27 +1235,32 @@ def _assign_coherent_euler_poles(
     :func:`coherent_velocity_field`); each plate's rigid rotation is the best
     fit to that field over its cells, so plate-motion directions are coherent
     but diverse (not all ⊥ the tidal axis).
+
+    ``omega_fit`` reuses the preliminary fit computed by crust inference, so the
+    crust and the final poles respond to the same velocity field instead of two
+    independently drawn harmonic sets.
     """
-    poloidal_axis = coherent_poloidal_axis(config)
-    # Only speed ratios matter here: the rates are renormalised to the world's
-    # mean plate speed at the end (``normalise_plate_speeds``).
-    poloidal_amp = 2.0 * config.plate_speed_mean_cm_yr
+    if omega_fit is None:
+        poloidal_axis = coherent_poloidal_axis(config)
+        # Only speed ratios matter here: the rates are renormalised to the
+        # world's mean plate speed at the end (``normalise_plate_speeds``).
+        poloidal_amp = 2.0 * config.plate_speed_mean_cm_yr
 
-    # Internal-heating convection diversity (§ 方向 3): random extra cells
-    # generated ONCE so every plate sees the same global field.
-    extra_fields = _convection_harmonics(
-        rng,
-        poloidal_amp,
-        config.convection_harmonics,
-        config.convection_harmonic_amp if toroidal_amp is None else toroidal_amp,
-    )
+        # Internal-heating convection diversity (§ 方向 3): random extra cells
+        # generated ONCE so every plate sees the same global field.
+        extra_fields = _convection_harmonics(
+            rng,
+            poloidal_amp,
+            config.convection_harmonics,
+            config.convection_harmonic_amp if toroidal_amp is None else toroidal_amp,
+        )
 
-    omega_fit: dict[str, np.ndarray] = {}
-    for plate_id, cell_ids in sorted(plate_cells.items()):
-        pts = np.array([[mesh.cells[c].x, mesh.cells[c].y, mesh.cells[c].z] for c in cell_ids])
-        pts /= np.linalg.norm(pts, axis=1, keepdims=True)
-        vel = coherent_velocity_field(pts, poloidal_axis, poloidal_amp, extra_fields)
-        omega_fit[plate_id] = _fit_rotation_vector(pts, vel)
+        omega_fit = {}
+        for plate_id, cell_ids in sorted(plate_cells.items()):
+            pts = np.array([[mesh.cells[c].x, mesh.cells[c].y, mesh.cells[c].z] for c in cell_ids])
+            pts /= np.linalg.norm(pts, axis=1, keepdims=True)
+            vel = coherent_velocity_field(pts, poloidal_axis, poloidal_amp, extra_fields)
+            omega_fit[plate_id] = _fit_rotation_vector(pts, vel)
 
     plates: list[TectonicPlate] = []
     for plate_id, cell_ids in sorted(plate_cells.items()):
@@ -1071,6 +1304,7 @@ def assign_euler_poles(
     rng: np.random.Generator,
     *,
     toroidal_amp: float | None = None,
+    omega_fit: dict[str, np.ndarray] | None = None,
 ) -> list[TectonicPlate]:
     """Create TectonicPlate objects with Euler poles.
 
@@ -1088,7 +1322,13 @@ def assign_euler_poles(
 
     if config.coherent_motion:
         return _assign_coherent_euler_poles(
-            mesh, plate_cells, config, radius_cm, rng, toroidal_amp=toroidal_amp
+            mesh,
+            plate_cells,
+            config,
+            radius_cm,
+            rng,
+            toroidal_amp=toroidal_amp,
+            omega_fit=omega_fit,
         )
 
     plates: list[TectonicPlate] = []
@@ -1328,6 +1568,7 @@ def _generate_plates_impl(
     )
 
     # 4. Crust types
+    kinematics: CrustKinematics | None = None
     if coast is not None:
         # Authored geography: assign crust from the land-bias field via a
         # global threshold (realizes named continents/oceans).  The plate
@@ -1335,7 +1576,16 @@ def _generate_plates_impl(
         logger.info("  Step 4/5: Assigning crust types (authored geography)")
         apply_geography_crust(mesh, config, raster_bias=raster_bias)
     else:
-        logger.info("  Step 4/5: Assigning crust types")
+        if config.crust_kinematic_inference:
+            logger.info("  Step 4/5: Inferring crust types from plate kinematics")
+            kinematics = infer_crust_kinematics(
+                mesh,
+                cell_plate_map,
+                config,
+                np.random.default_rng(config.seed + 5100),
+            )
+        else:
+            logger.info("  Step 4/5: Assigning crust types")
         assign_crust_types(
             mesh,
             cell_plate_map,
@@ -1350,6 +1600,7 @@ def _generate_plates_impl(
             config.continent_seed_weight,
             config.continent_coast_warp,
             config.continent_coast_warp_freq,
+            kinematics=kinematics,
         )
 
     # 5. Euler poles
@@ -1359,7 +1610,14 @@ def _generate_plates_impl(
         "  Toroidal amplitude: %.3f (boundary density and internal heating)",
         toroidal_amp,
     )
-    plates = assign_euler_poles(mesh, cell_plate_map, config, rng, toroidal_amp=toroidal_amp)
+    plates = assign_euler_poles(
+        mesh,
+        cell_plate_map,
+        config,
+        rng,
+        toroidal_amp=toroidal_amp,
+        omega_fit=kinematics.omega_fit if kinematics is not None else None,
+    )
 
     for plate in plates:
         n_cont = sum(1 for c in plate.cell_ids if mesh.cells[c].crust_type == "continental")

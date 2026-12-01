@@ -265,6 +265,19 @@ class TerrainPipelineConfig:
     # continent-scale wobble: 4 gives broad lobes, 16 gives coastline detail.
     continent_coast_warp_freq: float = 4.0
 
+    # Crust inference from plate kinematics (observation-fit closure).
+    # Continental lithosphere is buoyant and slows its plate, while spreading
+    # ridges create oceanic crust, so fast plates and plates dominated by
+    # divergent margins carry less continental crust, and slow
+    # collision-dominated plates carry more.  When enabled, each plate's
+    # continental fraction comes from its preliminary Euler pole, boundary mix
+    # and plate area (plus per-plate random scatter) instead of a uniform draw;
+    # the global seed field receives the same plate term.
+    crust_kinematic_inference: bool = False
+    # Exponential sensitivity of the per-plate continental fraction to the
+    # kinematic score (0 = uniform fractions as before).
+    crust_kinematic_exponent: float = 0.8
+
     # Sea level auto-calibration ("倒水")
     # True  = determine sea level from target land fraction (binary search on
     #         elevation × area distribution).  The elevation datum is shifted

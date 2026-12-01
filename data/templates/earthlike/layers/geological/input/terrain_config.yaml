@@ -70,17 +70,22 @@ plates:
                            # per-plate base frequency is near-linear within a
                            # plate, so coastlines come out as long straight
                            # segments; 4× adds Earth-like coastal wiggle
-  # One continuous crust field with six seed nuclei, instead of independent
-  # per-plate continental draws.  Adjacent plates then share continent-scale
-  # crust, which keeps the land in a few large masses rather than many
-  # medium-sized fragments.  Default off; enable per world to try it.
-  continent_seeding_enabled: true
+  # Optional one continuous crust field with seed nuclei.  Off by default:
+  # per-plate kinematic inference keeps continents following plate outlines
+  # (irregular coasts), while the seed field trades that for fewer, rounder
+  # nuclei.  Enable per world when a few large round continents are wanted.
+  continent_seeding_enabled: false
   continent_count: 6       # seed nuclei; 0 = one global fBm field, no seeds
   continent_size_variety: 0.4  # log-uniform seed size contrast
   continent_seed_weight: 0.6   # weight of the seed-distance term
   continent_coast_warp: 0.12   # high-frequency fBm that breaks the smooth
                                # seed contour into fractal coast detail
   continent_coast_warp_freq: 16  # 4 = broad lobes, 16 = bays/headlands
+  # 地壳类型从板块形状与欧拉极推断：快板块/离散边缘为主的板块偏洋壳，慢板块/
+  # 碰撞边缘为主的板块偏陆壳，另加板块级随机散布。全局陆壳场再叠加这个板块项，
+  # 大陆会停在快速洋壳板块前，不再每块板块各长一坨。
+  crust_kinematic_inference: true
+  crust_kinematic_exponent: 0.8 # 陆壳比例对运动学分数的敏感度
   sea_level_auto: true     # solve sea level from the target land fraction
   target_land_fraction: 0.292  # 1 − planets.yaml water_coverage (0.708)
   shelf_break_depth_m: 130.0   # Earth shelf break; not the demo's low-sea-level 60 m

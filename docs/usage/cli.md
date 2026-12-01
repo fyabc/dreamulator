@@ -914,6 +914,8 @@ plates:
                                # （0 = 圆滑的种子等值线）
   continent_coast_warp_freq: 16  # 扰动的频率倍率；4 是大尺度起伏，
                                # 16 更接近海湾/岬角尺度
+  crust_kinematic_inference: true  # 从板块速度与周界类型推断陆壳比例
+  crust_kinematic_exponent: 0.8    # 陆壳比例对运动学分数的敏感度（0=均匀）
   plate_algorithm: cortial2019
   plate_subseeds: 1        # 每块板块的 Voronoi 子种子数；>1 允许凹形板块
   plate_size_factor_min: -1.2  # 板块面积权重的对数均匀下限
