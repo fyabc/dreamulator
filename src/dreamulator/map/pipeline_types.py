@@ -139,6 +139,19 @@ class TerrainPipelineConfig:
     # a boundary segment (elongated edge slivers, as oceanic microplates form).
     # 0 disables sliver carving.
     plate_sliver_max_area: float = 0.0
+    # Cross-boundary wedges: carve a small plate across a long inter-plate
+    # contact, splitting it into two shorter contacts.  The band follows the
+    # boundary for `wedge_length_km` and reaches `wedge_width_km` into each
+    # plate.  0 disables wedges.
+    plate_wedge_max_segment_km: float = 0.0
+    plate_wedge_length_km: float = 1200.0
+    plate_wedge_width_km: float = 500.0
+    plate_max_wedges: int = 16
+    # Merge plates smaller than this fraction of the surface into their
+    # majority neighbour after the roster is built.  Earth's smallest
+    # recognised plates are ~0.06%; the generated tail contains many
+    # sub-0.2% fragments that only add map clutter.  0 disables merging.
+    plate_min_area: float = 0.0
     # Sub-seeds per plate: 1 = one convex Voronoi region per plate; 2–3 lets a
     # plate be a union of nearby Voronoi cells, producing concave/irregular
     # outlines without remeshing.  Authored geography keeps one seed per region.

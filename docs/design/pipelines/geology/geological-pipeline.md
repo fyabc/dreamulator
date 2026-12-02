@@ -413,7 +413,16 @@ Poisson-disc + 等面积 Voronoi 得到的板块大小分布偏窄，小板块�
 - **形状保持**：quick 档在 roster 生成后跳过最终“从质心重做 Voronoi”的 warp，否则条带和
   凹形会被磨成紧凑凸块；evolving 档仍保留 warp，因为演化过程本身就会重剖分。
 
-实现：`plate_generator.py::generate_plate_roster`、`_carve_small_plate_slivers`；
+名单生成后还有一个**面积下限合并**（`plate_min_area`，模板 0.25%）：面积低于阈值的碎片并入
+周界最长的邻居，反复执行直到没有低于阈值的板块。Earth 参数下 110 个目标名单会先留下约
+76 块，按 0.25% 合并后得到约 56 块，与 PB2002 的 52 块接近；合并会略微抬高最大板块比例
+（约 24%）和边界段中位长度（约 3,500 km），属于“少板块、长边界”的取舍。
+
+可选的**跨边界小楔**（`plate_wedge_max_segment_km > 0`）会在长边界的段中点切出一个小型横跨板块，
+把一条长接触打断成两段；实测它增加了板块对数量，边界段中位反而略升（200k：56 主板块 + 24 楔
+得到 80 块、段中位 4,141 km，而 110 板块名单为 76 块、2,727 km），所以默认关闭，保留为工具。
+
+实现：`plate_generator.py::generate_plate_roster`、`_carve_small_plate_slivers`、`_carve_boundary_wedges`；
 缓存指纹包含 `plate_area_power_law`、`plate_area_scatter`、`plate_sliver_max_area`、
 `plate_weight_exponent`。
 
@@ -758,6 +767,11 @@ coast_cost = 1 + w · max(0, 1 − d / band)
 | `plate_area_power_law` | 0 | 0 – 1.5 | >0 时启用一次性名单，目标面积服从 `i^-exponent` 幂律 |
 | `plate_area_scatter` | 0.15 | 0 – 0.5 | 目标面积的对数正态散布 |
 | `plate_sliver_max_area` | 0 | 0 – 0.05 | 目标面积低于该比例的小板块改为从大板块边缘切条带；0 关闭 |
+| `plate_wedge_max_segment_km` | 0 | 0 – 5000 | >0 时长于该值的边界段中点切一个跨边界小楔；默认关闭 |
+| `plate_wedge_length_km` | 1200 | 400 – 3000 | 小楔沿边界的长度 |
+| `plate_wedge_width_km` | 500 | 100 – 1500 | 小楔向两侧伸入的深度 |
+| `plate_max_wedges` | 16 | 0 – 64 | 小楔数量上限 |
+| `plate_min_area` | 0 | 0 – 0.01 | 面积低于该比例的板块并入多数邻居；0 关闭 |
 | `plate_weight_exponent` | 1.0 | 0.1 – 1.0 | 演化重剖分时压缩出生面积权重的指数；越小越不容易滚出巨头 |
 | `plate_speed_mean_cm_yr` | 5.0 | 1–25 | 全部板块的面积加权平均地表速度（世界输入；地球约 5，演示世界 12.5） |
 | `continental_fraction` | 0.35 | 0.1 – 0.8 | 大陆板块比例 |

@@ -432,6 +432,183 @@ def _carve_small_plate_slivers(
     return cell_map
 
 
+def _segment_path(mesh: CVTMesh, cells: list[int]) -> list[int]:
+    """Order a boundary segment's cells along its graph diameter.
+
+    Returns cells from one end of the segment to the other, so a contiguous
+    slice is a contiguous stretch of the boundary (used to place wedges).
+    """
+    cellset = set(cells)
+    if not cellset:
+        return []
+    start = min(cellset)
+
+    def farthest(src: int) -> tuple[int, dict[int, int]]:
+        parent = {src: -1}
+        order = [src]
+        head = 0
+        while head < len(order):
+            u = order[head]
+            head += 1
+            for nb in mesh.cells[u].neighbors:
+                if nb in cellset and nb not in parent:
+                    parent[nb] = u
+                    order.append(nb)
+        return order[-1], parent
+
+    end_a, _ = farthest(start)
+    end_b, parent = farthest(end_a)
+    path: list[int] = []
+    cur = end_b
+    while cur != -1:
+        path.append(cur)
+        cur = parent.get(cur, -1)
+    path.reverse()
+    return path
+
+
+def _plate_is_connected(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    plate_id: str,
+    exclude: set[int],
+) -> bool:
+    cells = [c for c, p in cell_map.items() if p == plate_id and c not in exclude]
+    if not cells:
+        return True
+    seen = {cells[0]}
+    stack = [cells[0]]
+    while stack:
+        u = stack.pop()
+        for nb in mesh.cells[u].neighbors:
+            if cell_map.get(nb) == plate_id and nb not in exclude and nb not in seen:
+                seen.add(nb)
+                stack.append(nb)
+    return len(seen) == len(cells)
+
+
+def _carve_boundary_wedges(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    *,
+    radius_km: float,
+    max_segment_km: float,
+    wedge_length_km: float,
+    wedge_width_km: float,
+    max_wedges: int,
+    first_index: int = 200,
+) -> dict[int, str]:
+    """Split over-long inter-plate contacts with small cross-boundary plates.
+
+    For each boundary segment longer than ``max_segment_km``, a band
+    ``wedge_length_km`` long and ``wedge_width_km`` deep on each side is cut
+    from the two adjacent plates at the segment midpoint.  The new plate
+    straddles the contact, so that contact becomes two shorter contacts; both
+    donors must stay connected or the wedge is rejected.  Wedges are small
+    (tens of cells) but break the long arcs that make plate maps read as
+    Voronoi circles.
+    """
+    n = mesh.num_cells
+    hop_km = math.sqrt(4.0 * math.pi * radius_km**2 / n)
+    half = max(1, int(round(float(wedge_length_km) / hop_km / 2.0)))
+    depth = max(1, int(round(float(wedge_width_km) / hop_km)))
+    created = 0
+    for key, cells in _pair_boundary_segments(mesh, cell_map):
+        if created >= max_wedges:
+            break
+        a, b = key
+        valid = [c for c in cells if cell_map.get(c) in (a, b)]
+        if len(valid) < 6:
+            continue
+        if (len(valid) / 2.0) * hop_km < max_segment_km:
+            continue
+        path = _segment_path(mesh, valid)
+        if len(path) < 5:
+            continue
+        mid = len(path) // 2
+        run = path[max(0, mid - half) : mid + half + 1]
+        band = set(run)
+        frontier = list(run)
+        for _ in range(depth):
+            nxt: list[int] = []
+            for u in frontier:
+                for nb in mesh.cells[u].neighbors:
+                    if cell_map.get(nb) in (a, b) and nb not in band:
+                        band.add(nb)
+                        nxt.append(nb)
+            frontier = nxt
+        owners = {cell_map.get(c) for c in band}
+        if a not in owners or b not in owners:
+            continue
+        if not (
+            _plate_is_connected(mesh, cell_map, a, band)
+            and _plate_is_connected(mesh, cell_map, b, band)
+        ):
+            continue
+        pid = f"plate_{first_index + created:03d}"
+        for c in band:
+            cell_map[c] = pid
+        created += 1
+    if created:
+        logger.info("  Plate roster: %d cross-boundary wedges", created)
+    return cell_map
+
+
+def _merge_small_plates(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    min_area_fraction: float,
+) -> tuple[dict[int, str], int]:
+    """Merge plates below ``min_area_fraction`` into their majority neighbour.
+
+    The rank-size roster can produce a long tail of sub-0.2% fragments that
+    add map clutter without contributing tectonic structure.  Each is absorbed
+    by the neighbour sharing most of its boundary (area stays conserved and the
+    neighbour remains connected).  Repeats until no plate is below the
+    threshold or nothing changes.
+    """
+    cell_area = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
+    total_area = float(cell_area.sum())
+    merged = 0
+    for _ in range(8):
+        by_plate: dict[str, list[int]] = {}
+        for cid, pid in cell_map.items():
+            by_plate.setdefault(pid, []).append(cid)
+        small = sorted(
+            (
+                pid
+                for pid, cids in by_plate.items()
+                if float(cell_area[np.asarray(cids, dtype=np.int64)].sum()) / total_area
+                < min_area_fraction
+            ),
+            key=lambda pid: len(by_plate[pid]),
+        )
+        if not small:
+            break
+        changed = 0
+        for pid in small:
+            if pid not in by_plate:
+                continue
+            votes: Counter[str] = Counter()
+            for cid in by_plate[pid]:
+                for nb in mesh.cells[cid].neighbors:
+                    other = cell_map.get(nb)
+                    if other is not None and other != pid:
+                        votes[other] += 1
+            if not votes:
+                continue
+            target = votes.most_common(1)[0][0]
+            for cid in by_plate[pid]:
+                cell_map[cid] = target
+            by_plate.setdefault(target, []).extend(by_plate[pid])
+            del by_plate[pid]
+            merged += 1
+            changed += 1
+        if not changed:
+            break
+    return cell_map, merged
+
+
 def generate_plate_roster(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
@@ -529,14 +706,35 @@ def generate_plate_roster(
             target_by_id,
             float(config.plate_sliver_max_area),
         )
+    if config.plate_wedge_max_segment_km > 0.0:
+        cell_map = _carve_boundary_wedges(
+            mesh,
+            cell_map,
+            radius_km=config.radius_km,
+            max_segment_km=float(config.plate_wedge_max_segment_km),
+            wedge_length_km=float(config.plate_wedge_length_km),
+            wedge_width_km=float(config.plate_wedge_width_km),
+            max_wedges=int(config.plate_max_wedges),
+        )
 
+    if config.plate_min_area > 0.0:
+        cell_map, merged_small = _merge_small_plates(
+            mesh, cell_map, float(config.plate_min_area)
+        )
+        if merged_small:
+            logger.info("  Plate roster: merged %d plates below the area floor", merged_small)
     cell_map, removed = _merge_single_neighbour_plates(mesh, cell_map)
     if removed:
         logger.info("  Plate roster: merged %d one-neighbour plates", len(removed))
     present = sorted(set(cell_map.values()))
     actual = np.array([sum(1 for v in cell_map.values() if v == pid) / n for pid in present])
     rel_err = max(
-        abs(actual[i] / max(target_by_id[pid], 1e-9) - 1.0) for i, pid in enumerate(present)
+        (
+            abs(actual[i] / max(target_by_id[pid], 1e-9) - 1.0)
+            for i, pid in enumerate(present)
+            if pid in target_by_id
+        ),
+        default=0.0,
     )
     logger.info(
         "  Plate roster: %d plates, power law %.2f, max area error %.1f%%",
