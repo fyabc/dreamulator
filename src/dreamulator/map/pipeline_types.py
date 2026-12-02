@@ -139,6 +139,14 @@ class TerrainPipelineConfig:
     # a boundary segment (elongated edge slivers, as oceanic microplates form).
     # 0 disables sliver carving.
     plate_sliver_max_area: float = 0.0
+    # Maximum length/width ratio of a carved sliver.  Without a cap the
+    # boundary-following growth makes one-cell-wide ribbons thousands of km
+    # long; 4 keeps small plates in the range of Earth's microplates.
+    plate_sliver_max_aspect: float = 4.0
+    # Upper bound on the number of slivers carved per world.  Carving every
+    # sub-2% plate dominated the plates stage (100+ BFS carves at 200k); the
+    # 32 smallest plates keep the microplate character without the cost.
+    plate_max_slivers: int = 32
     # Cross-boundary wedges: carve a small plate across a long inter-plate
     # contact, splitting it into two shorter contacts.  The band follows the
     # boundary for `wedge_length_km` and reaches `wedge_width_km` into each

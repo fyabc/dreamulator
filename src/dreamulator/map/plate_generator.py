@@ -287,8 +287,9 @@ def _carve_one_sliver(
     cell_map: dict[int, str],
     plate_id: str,
     target_cells: int,
-    segments: list[tuple[tuple[str, str], list[int]]],
+    segments: list[tuple[tuple[str, str], list[int], list[int] | None]],
     used: set[tuple[str, str]],
+    max_aspect: float = 4.0,
 ) -> bool:
     """Carve an elongated edge sliver of ``target_cells`` from a large donor.
 
@@ -301,7 +302,7 @@ def _carve_one_sliver(
     n = mesh.num_cells
     counts = Counter(cell_map.values())
     xyz = mesh.cell_xyz
-    for key, cells in segments:
+    for si, (key, cells, path) in enumerate(segments[:8]):
         if key in used:
             continue
         a, b = key
@@ -318,22 +319,55 @@ def _carve_one_sliver(
         ctr = np.asarray([xyz[c] for c in cells], dtype=np.float64).mean(axis=0)
         ctr /= np.linalg.norm(ctr) or 1.0
         seed = max(seed_candidates, key=lambda c: float(np.dot(xyz[c], ctr)))
+        # Restrict the band to a CONTIGUOUS RUN of THIS boundary segment around
+        # the seed.  Allowing the whole segment lets the carve follow branches
+        # and other segments of the same plate pair, producing branched
+        # filaments thousands of km across.
+        aspect = max(1.0, float(max_aspect))
+        width_cells = max(2, int(round(math.sqrt(target_cells / aspect))))
+        max_hops = max(3, int(round(target_cells / width_cells)))
+        if path is None:
+            path = _segment_path(mesh, cells)
+            segments[si] = (key, cells, path)
+        donor_path = [c for c in path if cell_map.get(c) == donor]
+        if not donor_path:
+            continue
+        seed_xyz = xyz[seed]
+        run_half = max(2, max_hops // 2)
+        idx = max(
+            range(len(donor_path)),
+            key=lambda i: float(np.dot(xyz[donor_path[i]], seed_xyz)),
+        )
+        run = donor_path[max(0, idx - run_half) : idx + run_half + 1]
+        seg_boundary = set(run)
 
-        # Graph depth inside the donor from its boundary (any neighbour plate).
-        boundary = set()
-        for cid in range(n):
-            if cell_map.get(cid) != donor:
+        # Hop distance from the seed inside the donor, used to cap the sliver
+        # length (otherwise boundary-following growth yields long thin ribbons).
+        hop_dist: dict[int, int] = {seed: 0}
+        hop_queue: deque[int] = deque([seed])
+        while hop_queue:
+            u = hop_queue.popleft()
+            if hop_dist[u] >= max_hops + width_cells:
                 continue
-            if any(cell_map.get(nb) != donor for nb in mesh.cells[cid].neighbors):
-                boundary.add(cid)
-        depth: dict[int, int] = {c: 0 for c in boundary}
-        queue = deque(boundary)
-        while queue:
-            u = queue.popleft()
+            for nb in mesh.cells[u].neighbors:
+                if cell_map.get(nb) == donor and nb not in hop_dist:
+                    hop_dist[nb] = hop_dist[u] + 1
+                    hop_queue.append(nb)
+
+        # Depth from THIS run's boundary cells, local to the band.  A
+        # whole-donor 200k-cell BFS per attempt made the plates stage take
+        # minutes; the carve only needs depth up to its target width.
+        depth: dict[int, int] = {c: 0 for c in run}
+        depth_queue: deque[int] = deque(run)
+        depth_limit = width_cells + 2
+        while depth_queue:
+            u = depth_queue.popleft()
+            if depth[u] >= depth_limit:
+                continue
             for nb in mesh.cells[u].neighbors:
                 if cell_map.get(nb) == donor and nb not in depth:
                     depth[nb] = depth[u] + 1
-                    queue.append(nb)
+                    depth_queue.append(nb)
 
         dist: dict[int, float] = {seed: 1.0}
         heap: list[tuple[float, int]] = [(1.0, seed)]
@@ -346,7 +380,15 @@ def _carve_one_sliver(
             for nb in mesh.cells[u].neighbors:
                 if cell_map.get(nb) != donor:
                     continue
-                nd = d + 1.0 + 0.15 * min(depth.get(nb, 16), 16)
+                if hop_dist.get(nb, 10**9) > max_hops + width_cells:
+                    continue
+                on_boundary = any(cell_map.get(x) != donor for x in mesh.cells[nb].neighbors)
+                if on_boundary:
+                    if nb not in seg_boundary:
+                        continue  # stay on the chosen segment
+                    nd = d + 1.0
+                else:
+                    nd = d + 1.0 + 0.15 * min(depth.get(nb, width_cells * 2), width_cells * 2)
                 if nd < dist.get(nb, 1e18):
                     dist[nb] = nd
                     heapq.heappush(heap, (nd, nb))
@@ -381,6 +423,8 @@ def _carve_small_plate_slivers(
     cell_map: dict[int, str],
     target_by_id: dict[str, float],
     max_area: float,
+    max_aspect: float = 4.0,
+    max_slivers: int = 32,
 ) -> dict[int, str]:
     """Recut small plates as elongated slivers along large-plate boundaries.
 
@@ -396,6 +440,9 @@ def _carve_small_plate_slivers(
     small = [pid for pid, count in counts.items() if count / n < max_area]
     if not small:
         return cell_map
+    small = sorted(small, key=lambda pid: target_by_id.get(pid, 0.0))
+    if max_slivers > 0:
+        small = small[:max_slivers]
 
     groups: dict[str, list[int]] = {}
     for cid, pid in cell_map.items():
@@ -414,12 +461,23 @@ def _carve_small_plate_slivers(
             cell_map[cid] = target
 
     segments = _pair_boundary_segments(mesh, cell_map)
+    segments_with_paths: list[tuple[tuple[str, str], list[int], list[int] | None]] = [
+        (key, cells, None) for key, cells in segments
+    ]
     used: set[tuple[str, str]] = set()
     carved = 0
     for pid in sorted(small, key=lambda p: -target_by_id.get(p, 0.0)):
         target_cells = int(round(target_by_id.get(pid, 0.0) * n))
         target_cells = max(6, target_cells)
-        if _carve_one_sliver(mesh, cell_map, pid, target_cells, segments, used):
+        if _carve_one_sliver(
+            mesh,
+            cell_map,
+            pid,
+            target_cells,
+            segments_with_paths,
+            used,
+            max_aspect=float(max_aspect),
+        ):
             carved += 1
 
     cell_map, merged = _merge_disconnected_components(mesh, cell_map)
@@ -585,6 +643,12 @@ def _merge_small_plates(
         )
         if not small:
             break
+        # Current area of every plate, used to spread absorbed fragments
+        # across neighbours instead of growing the largest one.
+        area = {
+            pid: float(cell_area[np.asarray(cids, dtype=np.int64)].sum())
+            for pid, cids in by_plate.items()
+        }
         changed = 0
         for pid in small:
             if pid not in by_plate:
@@ -597,9 +661,15 @@ def _merge_small_plates(
                         votes[other] += 1
             if not votes:
                 continue
-            target = votes.most_common(1)[0][0]
+            # Prefer the SMALLEST neighbour with a non-negligible shared
+            # boundary, so one large plate does not accumulate every fragment
+            # and turn into a long composite ribbon.
+            top_votes = max(votes.values())
+            candidates = [q for q, v in votes.items() if v >= max(1, 0.1 * top_votes)]
+            target = min(candidates, key=lambda q: area.get(q, 0.0))
             for cid in by_plate[pid]:
                 cell_map[cid] = target
+            area[target] = area.get(target, 0.0) + area.get(pid, 0.0)
             by_plate.setdefault(target, []).extend(by_plate[pid])
             del by_plate[pid]
             merged += 1
@@ -705,6 +775,8 @@ def generate_plate_roster(
             cell_map,
             target_by_id,
             float(config.plate_sliver_max_area),
+            float(config.plate_sliver_max_aspect),
+            int(config.plate_max_slivers),
         )
     if config.plate_wedge_max_segment_km > 0.0:
         cell_map = _carve_boundary_wedges(
@@ -718,9 +790,7 @@ def generate_plate_roster(
         )
 
     if config.plate_min_area > 0.0:
-        cell_map, merged_small = _merge_small_plates(
-            mesh, cell_map, float(config.plate_min_area)
-        )
+        cell_map, merged_small = _merge_small_plates(mesh, cell_map, float(config.plate_min_area))
         if merged_small:
             logger.info("  Plate roster: merged %d plates below the area floor", merged_small)
     cell_map, removed = _merge_single_neighbour_plates(mesh, cell_map)
