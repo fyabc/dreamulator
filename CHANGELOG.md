@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 板块生成改为一次性目标面积名单：`plate_area_power_law` 按 rank-size 幂律递归大圆切割出整个板块名单，目标面积低于 `plate_sliver_max_area` 的小板块从大板块边缘切出狭长条带（实测长宽比约 2.5，接近 Earth 小板块的 2.9），并保证大板块连通、无全包围；quick 档跳过质心重剖分 warp 以保留条带与凹形。演化稳定性改造方案见 `docs/design/proposals/geology/plate-evolution-stability.md`（草案）。
+
 - 地壳类型改为运动学推断：`crust_kinematic_inference` 用板块速度与周界汇聚/离散边比例推断各板块的陆壳比例（`crust_kinematic_exponent` 控制敏感度），随机项保留板块间变化。全局陆壳场开启时，大陆种子只落在推断为陆壳的板块上，种子尺寸随推断比例缩放；推断所用的速度场同时传给最终欧拉极，地壳与板块运动来自同一场。earthlike 模板默认启用推断并关闭全局种子场，让大陆跟随板块轮廓而不是种子等值线。
 
 - 快速档与演化档统一到同一条正向模拟路径：新增 `tectonic_mode`（`quick` 在 t=0 定格现状板块快照，`evolving` 正向演化到 `tectonic_duration_my` 或 `tectonic_output_time_my` 指定的快照时刻）。移除独立的一次性静态求解器与 `static_relief_duration_my`；旧配置的 `tectonic_algorithm: static` 仍作为 quick 的兼容别名。

@@ -378,7 +378,11 @@ def run_tectonic_evolution(
     # placing it last keeps its irregular arcs instead of having the
     # straighten/bow pass flatten them back into great circles.  A final
     # majority-vote pass clears the warp's cell-lattice dog-teeth.
-    if config.boundary_warp > 0:
+    # In quick mode the one-shot roster already carries the intended plate
+    # shapes (elongated slivers, interlocking outlines).  Re-partitioning from
+    # plate centroids would round them back into compact Voronoi cells, so the
+    # final warp is skipped for a roster-generated present-day snapshot.
+    if config.boundary_warp > 0 and not (mode == "quick" and config.plate_area_power_law > 0.0):
         cell_map = warp_boundaries(
             mesh, cell_map, config, plate_weights=plate_weight, coast_cost=coast_cost
         )
@@ -455,12 +459,17 @@ def _plate_speeds(
     plate_ids: list[str],
     plate_weight: dict[str, float],
     fallback_areas: list[int] | None = None,
+    *,
+    exponent: float = 1.0,
 ) -> np.ndarray:
     """Per-plate expansion speed for the weighted re-partition.
 
     Speed = the persistent size weight normalised to mean 1 (only ratios
     matter).  A plate missing a weight — should not happen, the roster is
     reconciled after every rift/cleanup — falls back to its current area.
+    ``exponent`` compresses the weights before normalisation: the
+    multiplicative (Apollonius) Voronoi area grows superlinearly with speed,
+    so raw birth-area weights keep amplifying the largest plate over a run.
     """
     w = np.array(
         [
@@ -475,6 +484,8 @@ def _plate_speeds(
         ],
         dtype=np.float64,
     )
+    if exponent != 1.0:
+        w = np.power(w, max(0.0, float(exponent)))
     mean = float(w.mean())
     return w / mean if mean > 0 else w
 
@@ -693,6 +704,7 @@ def _evolve_cortial2019(
                     [p.id for p in plates],
                     plate_weight,
                     [len(p.cell_ids) for p in plates],
+                    exponent=config.plate_weight_exponent,
                 ),
                 locked=locked,
                 adj_offsets=_adj_offsets,
@@ -1678,8 +1690,11 @@ def _smooth_partition(mesh: CVTMesh, cell_map: dict[int, str], rounds: int = 4) 
 
     n = mesh.num_cells
     pid_code: dict[str, int] = {}
+    # Index by cell id, NOT by the map's insertion order: partitions seeded from
+    # a list of plate seeds insert those seed cells first, so `.values()` order
+    # does not match cell ids.  Misaligning them scrambles the whole partition.
     codes = np.fromiter(
-        (pid_code.setdefault(pid, len(pid_code)) for pid in cell_map.values()),
+        (pid_code.setdefault(cell_map[cid], len(pid_code)) for cid in range(n)),
         dtype=np.int64,
         count=n,
     )
@@ -1708,7 +1723,7 @@ def _smooth_partition(mesh: CVTMesh, cell_map: dict[int, str], rounds: int = 4) 
         codes[change] = top_code[change]
 
     if not np.any(
-        codes != np.fromiter((pid_code[pid] for pid in cell_map.values()), dtype=np.int64, count=n)
+        codes != np.fromiter((pid_code[cell_map[cid]] for cid in range(n)), dtype=np.int64, count=n)
     ):
         return cell_map
     inv = {k: pid for pid, k in pid_code.items()}
@@ -2084,36 +2099,53 @@ def warp_boundaries(
     unweighted Voronoi and partially re-uniformise the plate areas that the
     weighted tectonic resamples preserved.
     """
-    from scipy.spatial import cKDTree
-
     from .plate_generator import build_cell_cost, voronoi_partition_warped
 
+    cell_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells], dtype=np.float64)
+    cell_xyz /= np.maximum(np.linalg.norm(cell_xyz, axis=1, keepdims=True), 1e-12)
+
     present = sorted(set(cell_plate_map.values()))
-    centroids: list[np.ndarray] = []
     plate_ids: list[str] = []
     areas: list[int] = []
+    seeds: list[int] = []
     for pid in present:
         cids = [cid for cid, p in cell_plate_map.items() if p == pid]
         if not cids:
             continue
-        cx = float(np.mean([mesh.cells[c].x for c in cids]))
-        cy = float(np.mean([mesh.cells[c].y for c in cids]))
-        cz = float(np.mean([mesh.cells[c].z for c in cids]))
-        norm = float(np.sqrt(cx * cx + cy * cy + cz * cz)) or 1.0
-        centroids.append(np.array([cx / norm, cy / norm, cz / norm]))
+        ids = np.asarray(cids, dtype=np.int64)
+        ctr = cell_xyz[ids].mean(axis=0)
+        norm = float(np.linalg.norm(ctr)) or 1.0
+        ctr /= norm
+        # The seed must lie INSIDE its own plate.  A plate can be severed into
+        # disconnected pieces by boundary shaping, in which case the mean
+        # centroid falls inside a neighbour; picking the nearest cell of the
+        # plate itself (not the nearest mesh cell) keeps every seed distinct and
+        # prevents two plates from sharing one seed and collapsing into one.
+        seeds.append(int(cids[int(np.argmax(cell_xyz[ids] @ ctr))]))
         plate_ids.append(pid)
         areas.append(len(cids))
-
-    cell_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells], dtype=np.float64)
-    tree = cKDTree(cell_xyz)
-    seeds = _assign_distinct_seeds(tree, centroids)
-    cost = build_cell_cost(mesh, config.seed + 7777, config.boundary_warp)
+    cost = build_cell_cost(
+        mesh,
+        config.seed + 7777,
+        config.boundary_warp,
+        detail_amplitude=config.boundary_warp_detail,
+        detail_freq_ratio=config.boundary_warp_detail_freq,
+    )
     if coast_cost is not None:
         # Coast attraction + noise warp: both are ≥1 multipliers, so the coast
         # band stays high-cost (attracting boundaries) while the noise still
         # bends them into arcs (§5 方案 2).
         cost = cost * coast_cost
-    speed = _plate_speeds(plate_ids, plate_weights, areas) if plate_weights is not None else None
+    speed = (
+        _plate_speeds(
+            plate_ids,
+            plate_weights,
+            areas,
+            exponent=config.plate_weight_exponent,
+        )
+        if plate_weights is not None
+        else None
+    )
     warped = voronoi_partition_warped(mesh, seeds, plate_ids, cost, plate_speed=speed)
     logger.info("  Boundary warp: %d plates, amplitude=%.2f", len(plate_ids), config.boundary_warp)
     return warped

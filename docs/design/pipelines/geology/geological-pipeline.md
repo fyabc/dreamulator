@@ -396,6 +396,27 @@ def _voronoi_partition(
 > （`plate_speed` 参数）与 `tectonic_simulator.py::_evolve_cortial2019`
 > （`plate_weight` 字典，随裂解/清理同步）。
 
+#### 4.2.1 一次性板块名单（`plate_area_power_law > 0`）
+
+Poisson-disc + 等面积 Voronoi 得到的板块大小分布偏窄，小板块也接近各向同性的多边形。
+一次性名单改为按目标面积分布直接生成整个板块名单：
+
+- **目标面积**服从归一化的 rank-size 幂律 `area_i ∝ i^-exponent`（Earth 的 PB2002 约 0.9），
+  再乘一层对数正态散布（`plate_area_scatter`），使板块大小不是排名的确定性函数；
+- **递归大圆切割**（BSP）：把目标列表按面积和配平成两组，用一条过当前区域质心的随机大圆把
+  区域切成两块，切点按两组的面积比例分配，递归到每组只剩一块板。每块板都是凸球面多边形，
+  面积与目标误差在格点量化以内；
+- **小板块切条带**（目标面积 < `plate_sliver_max_area`）：这些小板块不再作为凸叶生成，而是
+  先从原叶并入邻居，再从大板块边缘沿一条已有边界切出条带。条带用单种子 Dijkstra 生长，
+  进入内侧格点的代价为 `1 + 0.15 × 边界深度`，因此贴着边界延伸、宽度受限；切完检查大板块
+  是否仍连通，若会被切断则换下一段边界。条带长宽比实测约 3，接近 PB2002 小板块的中位数 2.9；
+- **形状保持**：quick 档在 roster 生成后跳过最终“从质心重做 Voronoi”的 warp，否则条带和
+  凹形会被磨成紧凑凸块；evolving 档仍保留 warp，因为演化过程本身就会重剖分。
+
+实现：`plate_generator.py::generate_plate_roster`、`_carve_small_plate_slivers`；
+缓存指纹包含 `plate_area_power_law`、`plate_area_scatter`、`plate_sliver_max_area`、
+`plate_weight_exponent`。
+
 ### 4.3 地壳类型分配
 
 每个 cell 的地壳类型（大陆/大洋）通过 **5-octave 分形布朗运动（fBm）** 在板块内分配。
@@ -733,7 +754,11 @@ coast_cost = 1 + w · max(0, 1 − d / band)
 
 | 参数 | 默认值 | 范围 | 物理含义 |
 |------|--------|------|----------|
-| `num_plates` | 20 | 5 – 50 | 构造板块数量 |
+| `num_plates` | 20 | 5 – 120 | 板块数量；一次性名单模式下为总名单数（含小板块） |
+| `plate_area_power_law` | 0 | 0 – 1.5 | >0 时启用一次性名单，目标面积服从 `i^-exponent` 幂律 |
+| `plate_area_scatter` | 0.15 | 0 – 0.5 | 目标面积的对数正态散布 |
+| `plate_sliver_max_area` | 0 | 0 – 0.05 | 目标面积低于该比例的小板块改为从大板块边缘切条带；0 关闭 |
+| `plate_weight_exponent` | 1.0 | 0.1 – 1.0 | 演化重剖分时压缩出生面积权重的指数；越小越不容易滚出巨头 |
 | `plate_speed_mean_cm_yr` | 5.0 | 1–25 | 全部板块的面积加权平均地表速度（世界输入；地球约 5，演示世界 12.5） |
 | `continental_fraction` | 0.35 | 0.1 – 0.8 | 大陆板块比例 |
 

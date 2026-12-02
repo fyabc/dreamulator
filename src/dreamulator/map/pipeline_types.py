@@ -119,6 +119,26 @@ class TerrainPipelineConfig:
     # -0.8..0.8 range produced too many medium plates.
     plate_size_factor_min: float = -0.8
     plate_size_factor_max: float = 0.8
+    # Exponent compressing the birth-area weight before it drives the weighted
+    # re-partition.  The multiplicative (Apollonius) Voronoi area grows
+    # superlinearly with speed, so raw weights amplify size skew over a run
+    # (largest plate 9% -> 30%); <1 keeps the skew but stops the inflation.
+    plate_weight_exponent: float = 1.0
+    # One-shot plate roster: when > 0, the whole roster (major and minor
+    # plates) is generated at once as a weighted Voronoi whose target areas
+    # follow a normalized rank-size power law area_i ∝ i^-exponent (i = 1 is
+    # the largest).  Earth's PB2002 areas follow this with an exponent near
+    # 0.9 (one ~20% plate plus a long tail of small plates).  0 keeps the
+    # legacy unweighted partition.
+    plate_area_power_law: float = 0.0
+    # Log-normal scatter on the target areas, so plate sizes are not a
+    # deterministic function of rank.  0 = exact power law.
+    plate_area_scatter: float = 0.15
+    # Small-plate slivers: target areas below this fraction of the surface are
+    # not generated as convex BSP leaves but carved out of a large plate along
+    # a boundary segment (elongated edge slivers, as oceanic microplates form).
+    # 0 disables sliver carving.
+    plate_sliver_max_area: float = 0.0
     # Sub-seeds per plate: 1 = one convex Voronoi region per plate; 2–3 lets a
     # plate be a union of nearby Voronoi cells, producing concave/irregular
     # outlines without remeshing.  Authored geography keeps one seed per region.
@@ -188,6 +208,14 @@ class TerrainPipelineConfig:
     # instead of long straight lines).  Applied to the FINAL partition (after
     # tectonics) via a noise-weighted multi-source Dijkstra.
     boundary_warp: float = 0.0
+    # Second, higher-frequency warp component superposed on ``boundary_warp``.
+    # The base term bends a boundary at plate scale; this term adds ~500 km
+    # direction changes so a single long arc reads as several short segments
+    # (the scale contrast Earth's ridges and transform chains show).  0 = single
+    # frequency.
+    boundary_warp_detail: float = 0.0
+    # Frequency multiplier of the detail warp relative to the base term.
+    boundary_warp_detail_freq: float = 6.0
     # Trench arc curvature — Frank (1968) small-circle mechanism: a subducting
     # slab indents the surface as a rigid spherical cap, so the trench traces a
     # SMALL CIRCLE (island-arc curvature; radius ↔ slab dip ↔ convergence rate,

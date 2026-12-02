@@ -96,6 +96,7 @@ design/
 - `orogen-topography.md` — 造山带格子平均语义：设计理由、移交项与已否证方向。
 - `terrain-morphology-gap.md` — 山系形态与地球的差距及地质/画布的分工。
 - `evolution-mode.md` — 演化模式：以 geography 为演化目标反向规划历史，再正向模拟出当前状态。
+- `plate-evolution-stability.md` — 76 Myr 板块演化稳定性：面积账本、边界网络、裂解/合并与微板块寿命的改造方案（草案）。
 
 `climate/`：
 
