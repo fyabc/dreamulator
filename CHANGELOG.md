@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - 板块名单新增面积下限合并（`plate_min_area`，默认 0）：低于阈值的碎块按共享边界票数并入多数邻居，反复执行到没有小板块；同时加入可选的跨边界小楔（`plate_wedge_max_segment_km` 等，默认关闭）。110 目标名单在 0.25% 合并后 myworld 200k 为 56 块、最大 24.4%、前五 53.2%、边界段中位 3,535 km，无单邻居/全包围。
 
+- 条带小板块限制为连续边界段并加长宽比与数量上限（`plate_sliver_max_aspect`、`plate_max_slivers`），plates 阶段从 188 s 降到约 30 s；面积下限合并改为并入“共享边界足够多且面积最小”的邻居，碎片分散到大板块之间，myworld 200k 为 55 块、最大 24.7%、小板块长宽比中位 2.5/p90 4.5。
+
 - 地壳类型改为运动学推断：`crust_kinematic_inference` 用板块速度与周界汇聚/离散边比例推断各板块的陆壳比例（`crust_kinematic_exponent` 控制敏感度），随机项保留板块间变化。全局陆壳场开启时，大陆种子只落在推断为陆壳的板块上，种子尺寸随推断比例缩放；推断所用的速度场同时传给最终欧拉极，地壳与板块运动来自同一场。earthlike 模板默认启用推断并关闭全局种子场，让大陆跟随板块轮廓而不是种子等值线。
 
 - 快速档与演化档统一到同一条正向模拟路径：新增 `tectonic_mode`（`quick` 在 t=0 定格现状板块快照，`evolving` 正向演化到 `tectonic_duration_my` 或 `tectonic_output_time_my` 指定的快照时刻）。移除独立的一次性静态求解器与 `static_relief_duration_my`；旧配置的 `tectonic_algorithm: static` 仍作为 quick 的兼容别名。

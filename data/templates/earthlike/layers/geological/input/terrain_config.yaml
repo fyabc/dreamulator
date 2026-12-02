@@ -51,7 +51,9 @@ plates:
   num_plates: 110          # total roster (major + small plates); Earth boundary network has ~50 major + many microplates
   plate_area_power_law: 1.2   # rank-size area law area_i ∝ i^-1.2 (sharper major-plate tail)
   plate_area_scatter: 0.15    # log-normal scatter on target areas
-  plate_sliver_max_area: 0.02  # targets below 2% are carved as edge slivers
+  plate_sliver_max_area: 0.008    # targets below 0.8% are carved as edge slivers
+  plate_sliver_max_aspect: 4.0  # cap sliver length/width; prevents ribbon-like plates
+  plate_max_slivers: 32          # carve only the 32 smallest plates as slivers
   plate_wedge_max_segment_km: 0    # optional cross-boundary wedge splitting (off: adds contacts)
   plate_wedge_length_km: 1200       # wedge length along the boundary
   plate_wedge_width_km: 500         # wedge depth into each side

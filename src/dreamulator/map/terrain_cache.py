@@ -71,6 +71,8 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "plate_area_power_law",
             "plate_area_scatter",
             "plate_sliver_max_area",
+            "plate_sliver_max_aspect",
+            "plate_max_slivers",
             "plate_wedge_max_segment_km",
             "plate_wedge_length_km",
             "plate_wedge_width_km",
