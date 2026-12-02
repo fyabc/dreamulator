@@ -48,7 +48,11 @@ terrain:
   lake_depth_m: 50.0
 
 plates:
-  num_plates: 20           # plate count (requested; rifting may increase it)
+  num_plates: 52           # total roster (major + small plates); Earth PB2002 ≈ 52
+  plate_area_power_law: 0.9   # rank-size area law area_i ∝ i^-0.9; Earth ≈ 0.9
+  plate_area_scatter: 0.15    # log-normal scatter on target areas
+  plate_sliver_max_area: 0.02  # targets below 1.2% are carved as edge slivers
+  plate_weight_exponent: 0.4  # compress birth-area weights in the final warp
   internal_heating_fraction: 0.37  # Q_internal/Q_total; Earth ≈ 0.37
   plate_algorithm: cortial2019
   tectonic_mode: quick       # quick = 现状快照（t=0）；evolving = 按 tectonic_duration_my 正向演化
@@ -56,6 +60,8 @@ plates:
   tectonic_duration_my: 76.0  # evolving 的总时长（My）；δt 由最快板块推出，步数 = 时长 / δt
   tectonic_dt_my: 0.0      # step size in Myr (0 = auto-scale)
   rift_rate_per_my: 0.0031  # plate rifting rate per My (lower = large plates survive)
+  boundary_warp_detail: 0.35  # higher-frequency warp: breaks long arcs into segments
+  boundary_warp_detail_freq: 6.0  # detail frequency relative to the base warp
   boundary_warp: 0.6       # low-frequency warp of plate boundaries (0 = straight
                            # geodesics; 0.5–0.8 gives arc-shaped, segmented margins)
   boundary_uplift_noise: 0.8  # low-frequency uplift modulation along margins
