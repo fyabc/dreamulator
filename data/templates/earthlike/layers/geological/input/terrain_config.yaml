@@ -48,10 +48,15 @@ terrain:
   lake_depth_m: 50.0
 
 plates:
-  num_plates: 52           # total roster (major + small plates); Earth PB2002 ≈ 52
-  plate_area_power_law: 0.9   # rank-size area law area_i ∝ i^-0.9; Earth ≈ 0.9
+  num_plates: 110          # total roster (major + small plates); Earth boundary network has ~50 major + many microplates
+  plate_area_power_law: 1.2   # rank-size area law area_i ∝ i^-1.2 (sharper major-plate tail)
   plate_area_scatter: 0.15    # log-normal scatter on target areas
-  plate_sliver_max_area: 0.02  # targets below 1.2% are carved as edge slivers
+  plate_sliver_max_area: 0.02  # targets below 2% are carved as edge slivers
+  plate_wedge_max_segment_km: 0    # optional cross-boundary wedge splitting (off: adds contacts)
+  plate_wedge_length_km: 1200       # wedge length along the boundary
+  plate_wedge_width_km: 500         # wedge depth into each side
+  plate_max_wedges: 16
+  plate_min_area: 0.0025      # merge sub-0.25% fragments into their majority neighbour
   plate_weight_exponent: 0.4  # compress birth-area weights in the final warp
   internal_heating_fraction: 0.37  # Q_internal/Q_total; Earth ≈ 0.37
   plate_algorithm: cortial2019
