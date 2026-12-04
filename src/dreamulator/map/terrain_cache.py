@@ -104,6 +104,7 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "continent_coast_warp",
             "continent_coast_warp_freq",
             "crust_plate_quota",
+            "crust_connected_per_plate",
             "continent_min_area_fraction",
             "crust_kinematic_inference",
             "crust_kinematic_exponent",

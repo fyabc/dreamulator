@@ -11,7 +11,7 @@ terrain:
   jitter_sigma: 0.3        # CVT seed jitter before Lloyd relaxation
   lloyd_iterations: 8      # Lloyd relaxation iterations
   continental_elevation_m: 350.0   # eroded craton base (Earth land mode ~200–500 m)
-  initial_relief_amplitude_m: 4250.0  # inherited broad relief at t=0 (prior orogens/cratons)
+  initial_relief_amplitude_m: 2000.0  # inherited broad relief at t=0 (prior orogens/cratons)
   initial_relief_scale_km: 3000.0
   initial_relief_craton_factor: 0.5
   initial_relief_skew: 1.0
@@ -127,7 +127,7 @@ plates:
   plate_algorithm: cortial2019
   tectonic_mode: quick       # quick = 现状快照（t=0）；evolving = 按 tectonic_duration_my 正向演化
   tectonic_algorithm: cortial2019   # 正向模拟算法；"" = 不跑构造阶段
-  initial_boundary_age_my: 10.0  # t=0 = end of 10 Myr of prior boundary history
+  initial_boundary_age_my: 20.0  # t=0 = end of 10 Myr of prior boundary history
   tectonic_duration_my: 76.0  # evolving 的总时长（My）；δt 由最快板块推出，步数 = 时长 / δt
   tectonic_dt_my: 0.0      # step size in Myr (0 = auto-scale)
   rift_rate_per_my: 0.0031  # plate rifting rate per My (lower = large plates survive)
@@ -168,6 +168,7 @@ plates:
   # 地壳类型从板块形状与欧拉极推断：快板块/离散边缘为主的板块偏洋壳，慢板块/
   # 碰撞边缘为主的板块偏陆壳，另加板块级随机散布。全局陆壳场再叠加这个板块项，
   # 大陆会停在快速洋壳板块前，不再每块板块各长一坨。
+  crust_connected_per_plate: true  # one connected craton body per plate
   crust_kinematic_inference: true
   crust_kinematic_exponent: 0.8 # 陆壳比例对运动学分数的敏感度
   sea_level_auto: true     # solve sea level from the target land fraction

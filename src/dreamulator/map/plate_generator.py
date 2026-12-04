@@ -1558,6 +1558,7 @@ def _assign_global_continent_crust(
     *,
     kinematics: CrustKinematics | None = None,
     plate_quota: bool = False,
+    connected_per_plate: bool = False,
 ) -> None:
     """Assign continental crust from one continuous field over the whole mesh.
 
@@ -1655,16 +1656,67 @@ def _assign_global_continent_crust(
         if kinematics is not None
         else float(rng.uniform(continental_fraction_min, continental_fraction_max))
     )
+    if connected_per_plate and kinematics is not None:
+        # One connected craton body per plate: grow each plate's inferred
+        # continental quota inward from its highest-scoring cell.  This keeps
+        # the craton attached to its plate (a plate may still assemble several
+        # cratons into one landmass), but forbids two separate large landmasses
+        # on opposite margins of the same plate, which the unconstrained global
+        # field can produce.
+        connected_by_plate: dict[str, list[int]] = {}
+        for cid, pid in cell_plate_map.items():
+            connected_by_plate.setdefault(pid, []).append(cid)
+        continental = np.zeros(n, dtype=np.bool_)
+        for pid, cids in connected_by_plate.items():
+            fraction_here = float(np.clip(kinematics.plate_fractions.get(pid, 0.0), 0.0, 1.0))
+            target = int(round(fraction_here * len(cids)))
+            if target <= 0:
+                continue
+            if target >= len(cids):
+                continental[np.asarray(cids, dtype=np.int64)] = True
+                continue
+            plate_set = {int(c) for c in cids}
+            seed = max(cids, key=lambda c: float(score[c]))
+            selected: set[int] = {int(seed)}
+            frontier: list[tuple[float, int]] = []
+            in_frontier: set[int] = {int(seed)}
+
+            for v in mesh.cells[int(seed)].neighbors:
+                if v in plate_set and v not in in_frontier:
+                    heapq.heappush(frontier, (-float(score[v]), int(v)))
+                    in_frontier.add(int(v))
+            while len(selected) < target and frontier:
+                _, v = heapq.heappop(frontier)
+                in_frontier.discard(v)
+                if v in selected:
+                    continue
+                selected.add(v)
+                for w in mesh.cells[v].neighbors:
+                    if w in plate_set and w not in selected and w not in in_frontier:
+                        heapq.heappush(frontier, (-float(score[w]), int(w)))
+                        in_frontier.add(int(w))
+            continental[np.asarray(sorted(selected), dtype=np.int64)] = True
+        for i, cell in enumerate(mesh.cells):
+            cell.crust_type = "continental" if continental[i] else "oceanic"
+        n_cont = int(continental.sum())
+        logger.warning(
+            "  CONTINENTS: connected per plate (%d plates), continental=%d/%d",
+            len(connected_by_plate),
+            n_cont,
+            n,
+        )
+        return
+
     if plate_quota and kinematics is not None:
         # Per-plate quotas on the shared global field: each plate contributes
         # its inferred continental fraction, choosing its highest-scoring
         # cells.  Adjacent plates sample the same field, so their crust stays
         # continuous across the boundary instead of forming independent blobs.
-        by_plate: dict[str, list[int]] = {}
+        quota_by_plate: dict[str, list[int]] = {}
         for cid, pid in cell_plate_map.items():
-            by_plate.setdefault(pid, []).append(cid)
+            quota_by_plate.setdefault(pid, []).append(cid)
         continental = np.zeros(n, dtype=np.bool_)
-        for pid, cids in by_plate.items():
+        for pid, cids in quota_by_plate.items():
             k = int(round(kinematics.plate_fractions.get(pid, 0.0) * len(cids)))
             if k <= 0:
                 continue
@@ -1940,6 +1992,7 @@ def assign_crust_types(
     *,
     kinematics: CrustKinematics | None = None,
     plate_quota: bool = False,
+    connected_per_plate: bool = False,
 ) -> None:
     """Assign crust types to cells based on their plate.
 
@@ -1991,6 +2044,7 @@ def assign_crust_types(
             continent_coast_warp_freq,
             kinematics=kinematics,
             plate_quota=plate_quota,
+            connected_per_plate=connected_per_plate,
         )
         return
 
@@ -2675,6 +2729,7 @@ def _generate_plates_impl(
             config.continent_coast_warp_freq,
             kinematics=kinematics,
             plate_quota=config.crust_plate_quota,
+            connected_per_plate=bool(config.crust_connected_per_plate),
         )
 
     if coast is None and config.continent_min_area_fraction > 0.0:

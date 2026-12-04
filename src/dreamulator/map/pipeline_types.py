@@ -379,6 +379,12 @@ class TerrainPipelineConfig:
     # the field continuous across plate boundaries while honouring the kinematic
     # lithology inference.  Requires crust_kinematic_inference.
     crust_plate_quota: bool = False
+    # Connected per-plate continents: each plate's inferred continental
+    # fraction is realised as ONE connected craton body grown inside that
+    # plate.  A plate can therefore carry several assembled cratons, but not
+    # two separate large landmasses on opposite margins, which the global
+    # field otherwise allows.  Requires crust_kinematic_inference.
+    crust_connected_per_plate: bool = False
     # Continent cleanup: continental components smaller than this fraction of
     # the surface are converted to oceanic crust (small continental fragments
     # are rare on Earth; most small islands are oceanic arcs/hotspots).  0 off.
