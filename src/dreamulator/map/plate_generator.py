@@ -282,6 +282,164 @@ def _pair_boundary_segments(
     return segments
 
 
+def _carve_band_at(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    plate_id: str,
+    target_cells: int,
+    key: tuple[str, str],
+    cells: list[int],
+    path: list[int] | None,
+    seed: int,
+    *,
+    max_aspect: float = 4.0,
+    donor_hint: str | None = None,
+    noise: np.ndarray | None = None,
+) -> bool:
+    """Carve an edge band of ``target_cells`` from a donor at a given seed.
+
+    Grows a connected region from *seed* with a depth penalty, so the region
+    hugs the boundary and elongates along it.  The band is restricted to a
+    contiguous run of the chosen boundary segment around the seed; without
+    that restriction the growth follows branches and produces filaments
+    thousands of km across.  ``donor_hint`` forces the major plate as the
+    donor when the microplate is being placed on its margin.  ``noise``
+    modulates the depth cost so the outer edge varies in width, and a
+    quadratic along-run penalty tapers both ends, so the result is a lobed
+    sliver rather than a rectangular strip.  Rejects the attempt if the donor
+    would be split.  Returns True when the band was carved.
+    """
+    n = mesh.num_cells
+    counts = Counter(cell_map.values())
+    xyz = mesh.cell_xyz
+    a, b = key
+    if donor_hint is not None and donor_hint in (a, b):
+        donor = donor_hint
+    elif counts.get(a, 0) >= counts.get(b, 0):
+        donor = a
+    else:
+        donor = b
+    if counts.get(donor, 0) < max(3 * target_cells, int(0.02 * n)):
+        return False
+    if cell_map.get(seed) != donor:
+        seed_candidates = [c for c in cells if cell_map.get(c) == donor]
+        if not seed_candidates:
+            return False
+        seed_xyz = xyz[seed]
+        seed = max(seed_candidates, key=lambda c: float(np.dot(xyz[c], seed_xyz)))
+    # Restrict the band to a CONTIGUOUS RUN of THIS boundary segment around
+    # the seed.  Allowing the whole segment lets the carve follow branches
+    # and other segments of the same plate pair, producing branched
+    # filaments thousands of km across.
+    aspect = max(1.0, float(max_aspect))
+    width_cells = max(2, int(round(math.sqrt(target_cells / aspect))))
+    max_hops = max(3, int(round(target_cells / width_cells)))
+    if path is None:
+        path = _segment_path(mesh, cells)
+    donor_path = [c for c in path if cell_map.get(c) == donor]
+    if not donor_path:
+        return False
+    seed_xyz = xyz[seed]
+    run_half = max(2, max_hops // 2)
+    idx = max(
+        range(len(donor_path)),
+        key=lambda i: float(np.dot(xyz[donor_path[i]], seed_xyz)),
+    )
+    run = donor_path[max(0, idx - run_half) : idx + run_half + 1]
+    seg_boundary = set(run)
+    # Position along the run in [-1, 1]; the ends are made expensive so the
+    # band tapers instead of ending in a square cut.
+    run_pos = {
+        c: (i - idx) / max(1, run_half)
+        for i, c in enumerate(donor_path)
+        if idx - run_half <= i <= idx + run_half
+    }
+
+    # Hop distance from the seed inside the donor, used to cap the band
+    # length (otherwise boundary-following growth yields long thin ribbons).
+    hop_dist: dict[int, int] = {seed: 0}
+    hop_queue: deque[int] = deque([seed])
+    while hop_queue:
+        u = hop_queue.popleft()
+        if hop_dist[u] >= max_hops + width_cells:
+            continue
+        for nb in mesh.cells[u].neighbors:
+            if cell_map.get(nb) == donor and nb not in hop_dist:
+                hop_dist[nb] = hop_dist[u] + 1
+                hop_queue.append(nb)
+
+    # Depth from THIS run's boundary cells, local to the band.  A
+    # whole-donor 200k-cell BFS per attempt made the plates stage take
+    # minutes; the carve only needs depth up to its target width.
+    depth: dict[int, int] = {c: 0 for c in run}
+    depth_queue: deque[int] = deque(run)
+    depth_limit = width_cells + 2
+    while depth_queue:
+        u = depth_queue.popleft()
+        if depth[u] >= depth_limit:
+            continue
+        for nb in mesh.cells[u].neighbors:
+            if cell_map.get(nb) == donor and nb not in depth:
+                depth[nb] = depth[u] + 1
+                depth_queue.append(nb)
+
+    dist: dict[int, float] = {seed: 1.0}
+    heap: list[tuple[float, int]] = [(1.0, seed)]
+    chosen: list[int] = []
+    while heap and len(chosen) < target_cells:
+        d, u = heapq.heappop(heap)
+        if d > dist.get(u, 1e18):
+            continue
+        chosen.append(u)
+        for nb in mesh.cells[u].neighbors:
+            if cell_map.get(nb) != donor:
+                continue
+            if hop_dist.get(nb, 10**9) > max_hops + width_cells:
+                continue
+            on_boundary = any(cell_map.get(x) != donor for x in mesh.cells[nb].neighbors)
+            if on_boundary:
+                if nb not in seg_boundary:
+                    continue  # stay on the chosen segment
+                pos = run_pos.get(nb, 1.0)
+                nd = d + 1.0 + 0.9 * pos * pos
+            else:
+                nz = float(noise[nb]) if noise is not None else 0.0
+                depth_cost = max(0.03, 0.15 + 0.30 * nz)
+                # Radial distance from the seat turns the boundary-parallel
+                # strip into a lobed half-ellipse: the band cannot run away
+                # along the margin and end in a long rectangular arm.
+                radial = min(hop_dist.get(nb, 0), max_hops + width_cells) / max(1, max_hops)
+                nd = (
+                    d
+                    + 1.0
+                    + depth_cost * min(depth.get(nb, width_cells * 2), width_cells * 2)
+                    + 0.7 * radial * radial
+                )
+            if nd < dist.get(nb, 1e18):
+                dist[nb] = nd
+                heapq.heappush(heap, (nd, nb))
+    if len(chosen) < max(6, int(0.5 * target_cells)):
+        return False
+
+    chosen_set = set(chosen)
+    donor_rest = [cid for cid in range(n) if cell_map.get(cid) == donor and cid not in chosen_set]
+    if donor_rest:
+        seen = {donor_rest[0]}
+        stack = [donor_rest[0]]
+        while stack:
+            u = stack.pop()
+            for nb in mesh.cells[u].neighbors:
+                if cell_map.get(nb) == donor and nb not in chosen_set and nb not in seen:
+                    seen.add(nb)
+                    stack.append(nb)
+        if len(seen) < len(donor_rest):
+            return False  # carving would split the donor
+
+    for cid in chosen:
+        cell_map[cid] = plate_id
+    return True
+
+
 def _carve_one_sliver(
     mesh: CVTMesh,
     cell_map: dict[int, str],
@@ -294,24 +452,17 @@ def _carve_one_sliver(
     """Carve an elongated edge sliver of ``target_cells`` from a large donor.
 
     Iterates boundary segments longest-first, takes the larger plate as donor,
-    and grows a connected region from one boundary cell with a depth penalty
-    (cost ``1 + 3·depth``), so the region hugs the boundary and elongates along
-    it.  Rejects the attempt if the donor would be split.  Returns True when
+    and grows a connected region from one boundary cell with a depth penalty,
+    so the region hugs the boundary and elongates along it.  Returns True when
     the sliver was carved.
     """
-    n = mesh.num_cells
     counts = Counter(cell_map.values())
     xyz = mesh.cell_xyz
     for si, (key, cells, path) in enumerate(segments[:8]):
         if key in used:
             continue
         a, b = key
-        if counts.get(a, 0) >= counts.get(b, 0):
-            donor, _other = a, b
-        else:
-            donor, _other = b, a
-        if counts.get(donor, 0) < max(3 * target_cells, int(0.02 * n)):
-            continue
+        donor = a if counts.get(a, 0) >= counts.get(b, 0) else b
         seed_candidates = [c for c in cells if cell_map.get(c) == donor]
         if len(seed_candidates) < 3:
             continue
@@ -319,103 +470,86 @@ def _carve_one_sliver(
         ctr = np.asarray([xyz[c] for c in cells], dtype=np.float64).mean(axis=0)
         ctr /= np.linalg.norm(ctr) or 1.0
         seed = max(seed_candidates, key=lambda c: float(np.dot(xyz[c], ctr)))
-        # Restrict the band to a CONTIGUOUS RUN of THIS boundary segment around
-        # the seed.  Allowing the whole segment lets the carve follow branches
-        # and other segments of the same plate pair, producing branched
-        # filaments thousands of km across.
-        aspect = max(1.0, float(max_aspect))
-        width_cells = max(2, int(round(math.sqrt(target_cells / aspect))))
-        max_hops = max(3, int(round(target_cells / width_cells)))
         if path is None:
             path = _segment_path(mesh, cells)
             segments[si] = (key, cells, path)
-        donor_path = [c for c in path if cell_map.get(c) == donor]
-        if not donor_path:
-            continue
-        seed_xyz = xyz[seed]
-        run_half = max(2, max_hops // 2)
-        idx = max(
-            range(len(donor_path)),
-            key=lambda i: float(np.dot(xyz[donor_path[i]], seed_xyz)),
-        )
-        run = donor_path[max(0, idx - run_half) : idx + run_half + 1]
-        seg_boundary = set(run)
-
-        # Hop distance from the seed inside the donor, used to cap the sliver
-        # length (otherwise boundary-following growth yields long thin ribbons).
-        hop_dist: dict[int, int] = {seed: 0}
-        hop_queue: deque[int] = deque([seed])
-        while hop_queue:
-            u = hop_queue.popleft()
-            if hop_dist[u] >= max_hops + width_cells:
-                continue
-            for nb in mesh.cells[u].neighbors:
-                if cell_map.get(nb) == donor and nb not in hop_dist:
-                    hop_dist[nb] = hop_dist[u] + 1
-                    hop_queue.append(nb)
-
-        # Depth from THIS run's boundary cells, local to the band.  A
-        # whole-donor 200k-cell BFS per attempt made the plates stage take
-        # minutes; the carve only needs depth up to its target width.
-        depth: dict[int, int] = {c: 0 for c in run}
-        depth_queue: deque[int] = deque(run)
-        depth_limit = width_cells + 2
-        while depth_queue:
-            u = depth_queue.popleft()
-            if depth[u] >= depth_limit:
-                continue
-            for nb in mesh.cells[u].neighbors:
-                if cell_map.get(nb) == donor and nb not in depth:
-                    depth[nb] = depth[u] + 1
-                    depth_queue.append(nb)
-
-        dist: dict[int, float] = {seed: 1.0}
-        heap: list[tuple[float, int]] = [(1.0, seed)]
-        chosen: list[int] = []
-        while heap and len(chosen) < target_cells:
-            d, u = heapq.heappop(heap)
-            if d > dist.get(u, 1e18):
-                continue
-            chosen.append(u)
-            for nb in mesh.cells[u].neighbors:
-                if cell_map.get(nb) != donor:
-                    continue
-                if hop_dist.get(nb, 10**9) > max_hops + width_cells:
-                    continue
-                on_boundary = any(cell_map.get(x) != donor for x in mesh.cells[nb].neighbors)
-                if on_boundary:
-                    if nb not in seg_boundary:
-                        continue  # stay on the chosen segment
-                    nd = d + 1.0
-                else:
-                    nd = d + 1.0 + 0.15 * min(depth.get(nb, width_cells * 2), width_cells * 2)
-                if nd < dist.get(nb, 1e18):
-                    dist[nb] = nd
-                    heapq.heappush(heap, (nd, nb))
-        if len(chosen) < max(6, int(0.5 * target_cells)):
-            continue
-
-        chosen_set = set(chosen)
-        donor_rest = [
-            cid for cid in range(n) if cell_map.get(cid) == donor and cid not in chosen_set
-        ]
-        if donor_rest:
-            seen = {donor_rest[0]}
-            stack = [donor_rest[0]]
-            while stack:
-                u = stack.pop()
-                for nb in mesh.cells[u].neighbors:
-                    if cell_map.get(nb) == donor and nb not in chosen_set and nb not in seen:
-                        seen.add(nb)
-                        stack.append(nb)
-            if len(seen) < len(donor_rest):
-                continue  # carving would split the donor
-
-        for cid in chosen:
-            cell_map[cid] = plate_id
-        used.add(key)
-        return True
+        if _carve_band_at(
+            mesh,
+            cell_map,
+            plate_id,
+            target_cells,
+            key,
+            cells,
+            path,
+            seed,
+            max_aspect=max_aspect,
+        ):
+            used.add(key)
+            return True
     return False
+
+
+def _major_boundary_seats(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    major_ids: set[str],
+    count: int,
+    spacing_km: float,
+    radius_km: float,
+) -> list[tuple[tuple[str, str], list[int], list[int], int, str]]:
+    """Boundary seats along major plates, spread by farthest-point sampling.
+
+    Each candidate is one boundary cell on a major plate; the candidates
+    are sampled every half spacing along every major margin, then greedily
+    chosen to maximize the distance to the already chosen seats.  The result
+    is a list of ``(pair, segment cells, path, seed cell, major plate)``
+    tuples in which no two microplates land in the same corner of the world.
+    """
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    n = mesh.num_cells
+    hop_km = float(np.sqrt(4.0 * np.pi * float(radius_km) ** 2 / n))
+    step = max(2, int(round(max(1.0, spacing_km) / 2.0 / hop_km)))
+    candidates: list[tuple[tuple[str, str], list[int], list[int], int, str]] = []
+    for key, cells in _pair_boundary_segments(mesh, cell_map):
+        a, b = key
+        if a in major_ids and b in major_ids:
+            major = (
+                a
+                if sum(1 for c in cells if cell_map.get(c) == a)
+                >= sum(1 for c in cells if cell_map.get(c) == b)
+                else b
+            )
+        elif a in major_ids:
+            major = a
+        elif b in major_ids:
+            major = b
+        else:
+            continue
+        path = _segment_path(mesh, cells)
+        if len(path) < 3:
+            continue
+        for i in range(0, len(path), step):
+            seed = path[i]
+            if cell_map.get(seed) != major:
+                continue
+            candidates.append((key, cells, path, seed, major))
+    if not candidates:
+        return []
+    candidates.sort(key=lambda item: (item[0], item[3]))
+    selected: list[tuple[tuple[str, str], list[int], list[int], int, str]] = [candidates.pop(0)]
+    while candidates and len(selected) < count:
+        chosen_xyz = [xyz[item[3]] for item in selected]
+        best_index = 0
+        best_score = -2.0
+        for i, item in enumerate(candidates):
+            seed_xyz = xyz[item[3]]
+            score = min(float(np.dot(seed_xyz, other)) for other in chosen_xyz)
+            if score > best_score:
+                best_score = score
+                best_index = i
+        selected.append(candidates.pop(best_index))
+    return selected
 
 
 def _carve_small_plate_slivers(
@@ -425,19 +559,31 @@ def _carve_small_plate_slivers(
     max_area: float,
     max_aspect: float = 4.0,
     max_slivers: int = 32,
+    *,
+    spacing_km: float = 1500.0,
+    radius_km: float = 6371.0,
+    noise: np.ndarray | None = None,
 ) -> dict[int, str]:
-    """Recut small plates as elongated slivers along large-plate boundaries.
+    """Recut small plates as edge bands spread along major-plate margins.
 
-    The BSP roster generates small plates as isotropic convex leaves.  Here
-    every plate whose target area is below ``max_area`` is dissolved into its
-    neighbours and re-carved as an edge sliver of the same target area from a
-    large donor: a connected band that hugs an existing boundary and is much
-    longer than it is wide.  Slivers keep the donor connected and cannot
-    enclose it.
+    The BSP roster generates small plates as convex leaves, and depending on
+    how the recursive split groups them they can end up clustered in one
+    region.  On Earth microplates sit on the margins of the large plates
+    (Nazca, Cocos and Juan de Fuca along the Pacific; Anatolian and Aegean
+    along Eurasia).  Here every target below ``max_area`` that is large enough
+    to carve is dissolved into its neighbour and re-carved on a major margin.
+    Seats are sampled along all major boundaries and chosen farthest-first,
+    so the microplates are distributed around the large plates instead of
+    forming a cluster.  A failed carve restores the original leaf, keeping
+    the plate count and area distribution intact.
     """
     n = mesh.num_cells
     counts = Counter(cell_map.values())
-    small = [pid for pid, count in counts.items() if count / n < max_area]
+    # A band needs enough cells to be connected at all.  At 200k cells,
+    # 0.01% of the surface is ~20 cells; smaller targets are left as convex
+    # leaves instead of being dissolved and re-carved unsuccessfully.
+    min_cells = max(6, int(round(0.0001 * n)))
+    small = [pid for pid, count in counts.items() if count / n < max_area and count >= min_cells]
     if not small:
         return cell_map
     small = sorted(small, key=lambda pid: target_by_id.get(pid, 0.0))
@@ -447,9 +593,21 @@ def _carve_small_plate_slivers(
     groups: dict[str, list[int]] = {}
     for cid, pid in cell_map.items():
         groups.setdefault(pid, []).append(cid)
-    for pid in small:
+    major_count = min(7, len(target_by_id))
+    major_ids = {pid for pid in sorted(target_by_id, key=lambda p: -target_by_id[p])[:major_count]}
+    major_ids &= set(counts)
+    seats = _major_boundary_seats(
+        mesh, cell_map, major_ids, max(1, 2 * len(small)), spacing_km, radius_km
+    )
+    seat_index = 0
+    carved = 0
+    carved_ids: set[str] = set()
+    for pid in sorted(small, key=lambda p: -target_by_id.get(p, 0.0)):
+        cids = [c for c in groups.get(pid, []) if cell_map.get(c) == pid]
+        if not cids:
+            continue
         votes: Counter[str] = Counter()
-        for cid in groups[pid]:
+        for cid in cids:
             for nb in mesh.cells[cid].neighbors:
                 other = cell_map.get(nb)
                 if other is not None and other != pid:
@@ -457,37 +615,95 @@ def _carve_small_plate_slivers(
         if not votes:
             continue
         target = votes.most_common(1)[0][0]
-        for cid in groups[pid]:
+        for cid in cids:
             cell_map[cid] = target
-
-    segments = _pair_boundary_segments(mesh, cell_map)
-    segments_with_paths: list[tuple[tuple[str, str], list[int], list[int] | None]] = [
-        (key, cells, None) for key, cells in segments
-    ]
-    used: set[tuple[str, str]] = set()
-    carved = 0
-    for pid in sorted(small, key=lambda p: -target_by_id.get(p, 0.0)):
-        target_cells = int(round(target_by_id.get(pid, 0.0) * n))
-        target_cells = max(6, target_cells)
-        if _carve_one_sliver(
-            mesh,
-            cell_map,
-            pid,
-            target_cells,
-            segments_with_paths,
-            used,
-            max_aspect=float(max_aspect),
-        ):
+        target_cells = max(6, int(round(target_by_id.get(pid, 0.0) * n)))
+        success = False
+        while seat_index < len(seats) and not success:
+            key, cells, path, seed, major = seats[seat_index]
+            seat_index += 1
+            success = _carve_band_at(
+                mesh,
+                cell_map,
+                pid,
+                target_cells,
+                key,
+                cells,
+                path,
+                seed,
+                max_aspect=float(max_aspect),
+                donor_hint=major,
+                noise=noise,
+            )
+        if success:
             carved += 1
+            carved_ids.add(pid)
+            groups[target] = [c for c in groups.get(target, []) if cell_map.get(c) == target]
+            groups[target].extend(cids)
+            groups[pid] = []
+        else:
+            # Restore the convex leaf: dissolving it without a successful
+            # carve would silently hand its area to the majority neighbour.
+            for cid in cids:
+                cell_map[cid] = pid
 
+    if carved_ids and noise is not None:
+        _roughen_microplates(mesh, cell_map, carved_ids, noise)
     cell_map, merged = _merge_disconnected_components(mesh, cell_map)
     logger.info(
-        "  Plate roster: %d/%d small plates carved as slivers, merged %d fragments",
+        "  Plate roster: %d/%d small plates spread along major margins, merged %d fragments",
         carved,
         len(small),
         merged,
     )
     return cell_map
+
+
+def _roughen_microplates(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    plate_ids: set[str],
+    noise: np.ndarray,
+    *,
+    passes: int = 2,
+    threshold: float = 0.15,
+) -> None:
+    """Break the straight edges of freshly carved microplates.
+
+    A carved band inherits the donor's boundary on its inner side and a
+    constant-width offset on its outer side, so it reads as a rectangular
+    strip.  Adjacent-cell swaps across the microplate's boundary, driven by
+    the same medium-scale noise field used for the carve, crenulate both
+    sides without changing the plate's area or breaking its contact with the
+    donor.  Only the microplate's own cells move; the rest of the partition
+    is untouched.
+    """
+    n = mesh.num_cells
+    groups: dict[str, set[int]] = {pid: set() for pid in plate_ids}
+    for cid, pid in cell_map.items():
+        if pid in groups:
+            groups[pid].add(cid)
+    for pid, cells in groups.items():
+        for _ in range(passes):
+            visited: set[int] = set()
+            for cid in list(cells):
+                if cid in visited or cell_map.get(cid) != pid:
+                    continue
+                for nb in mesh.cells[cid].neighbors:
+                    if not (0 <= nb < n) or nb in visited:
+                        continue
+                    other = cell_map.get(nb)
+                    if other is None or other == pid:
+                        continue
+                    if float(noise[cid]) - float(noise[nb]) <= threshold:
+                        continue
+                    cell_map[cid] = other
+                    cell_map[nb] = pid
+                    cells.discard(cid)
+                    cells.add(nb)
+                    visited.add(cid)
+                    visited.add(nb)
+                    break
 
 
 def _segment_path(mesh: CVTMesh, cells: list[int]) -> list[int]:
@@ -679,6 +895,31 @@ def _merge_small_plates(
     return cell_map, merged
 
 
+def _resample_area_targets(shares: list[float], count: int) -> np.ndarray:
+    """Resample an empirical plate-area distribution to *count* ranks.
+
+    The table is sorted largest first.  Its empirical quantile function is
+    interpolated in log-share space at the quantiles of the requested ranks,
+    which preserves the shape of Earth's distribution when the counts match
+    and degrades gracefully when they do not.  Quantiles outside the table
+    clamp to its end points; in particular ranks beyond the table's length
+    all receive the smallest observed share (a real minimum plate size rather
+    than an extrapolated sub-cell sliver).
+    """
+    values = np.asarray([v for v in shares if v > 0.0], dtype=np.float64)
+    if values.size == 0:
+        raise ValueError("plate_area_target_shares contains no positive values")
+    values.sort()
+    values = values[::-1]
+    m = values.size
+    if count == m:
+        return values
+    q_src = (np.arange(m) + 0.5) / m
+    q_dst = (np.arange(count) + 0.5) / count
+    targets = np.exp(np.interp(q_dst, q_src, np.log(values)))
+    return targets
+
+
 def generate_plate_roster(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
@@ -686,10 +927,10 @@ def generate_plate_roster(
 ) -> dict[int, str]:
     """Generate the whole plate roster at once from a target area distribution.
 
-    Plate areas follow a normalized rank-size power law
-    ``area_i ∝ i^-exponent`` (with optional log-normal scatter), matching
-    Earth's PB2002 distribution (one ~20% plate plus a long tail).  The mesh is
-    split recursively by great-circle cuts:
+    Plate areas follow either an empirical target distribution
+    (``plate_area_target_shares``, Earth's PB2002 areas by default) or a
+    normalized rank-size power law ``area_i ∝ i^-exponent``, with optional
+    log-normal scatter.  The mesh is split recursively by great-circle cuts:
 
     1. split the target list into two groups with balanced area sums;
     2. cut the current convex region by a random great circle through its
@@ -697,20 +938,32 @@ def generate_plate_roster(
        (CVT cells are equal-area, so count fraction = area fraction);
     3. recurse until every group is a single plate.
 
-    Every region is an intersection of half-spaces, hence a convex spherical
-    polygon: no circular carve-outs, no fully enclosed plate, and areas match
-    the target distribution within cell quantisation.  The recursive split is
-    O(n log N) — one pass, no calibration loop.
+    Without the optional cut warp every region is an intersection of
+    half-spaces, hence a convex spherical polygon.  ``plate_cut_warp`` turns
+    each cut into a medium-wavelength fBm surface, so plate margins acquire
+    bays and headlands instead of staying straight convex arcs.  Areas still
+    match the target distribution exactly (the cut is a quantile of the
+    perturbed projection); a connectivity cleanup then removes any piece a
+    wavy cut strands.  The recursive split is O(n log N) — one pass, no
+    calibration loop.
     """
+    from .noise_kernels import fbm_on_points
+
     n = mesh.num_cells
     count = max(1, min(int(config.num_plates), n))
     xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
     xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
 
-    ranks = np.arange(1, count + 1, dtype=np.float64)
-    weights = ranks ** (-max(0.0, float(config.plate_area_power_law)))
+    empirical = config.plate_area_target_shares
+    if empirical:
+        weights = _resample_area_targets(list(empirical), count)
+    else:
+        ranks = np.arange(1, count + 1, dtype=np.float64)
+        weights = ranks ** (-max(0.0, float(config.plate_area_power_law)))
     scatter = max(0.0, float(config.plate_area_scatter))
-    if scatter > 0.0:
+    if scatter > 0.0 and not empirical:
+        # The empirical table already carries the observed scatter; perturbing
+        # it would defeat matching the reference distribution.
         weights = weights * rng.lognormal(0.0, scatter, size=count)
     targets = weights / weights.sum()
     order = np.argsort(-targets)
@@ -718,7 +971,9 @@ def generate_plate_roster(
 
     owner = np.full(n, -1, dtype=np.int64)
 
-    def split(cells: np.ndarray, plate_idx: list[int], group_targets: list[float]) -> None:
+    def split(
+        cells: np.ndarray, plate_idx: list[int], group_targets: list[float], level: int = 0
+    ) -> None:
         if len(plate_idx) == 1:
             owner[cells] = plate_idx[0]
             return
@@ -743,14 +998,51 @@ def generate_plate_roster(
 
         ctr = xyz[cells].mean(axis=0)
         ctr /= np.linalg.norm(ctr) or 1.0
-        tangent = rng.standard_normal(3)
-        tangent -= ctr * float(np.dot(ctr, tangent))
-        norm = float(np.linalg.norm(tangent))
-        tangent = tangent / norm if norm > 1e-12 else np.array([0.0, 0.0, 1.0])
-        normal = np.cross(ctr, tangent)
-        normal /= np.linalg.norm(normal) or 1.0
+        # Cut across the region's LONG axis: the piece boundaries become
+        # approximately perpendicular to its elongation, so repeated balanced
+        # splits converge to compact leaves instead of thin slabs.  Isotropic
+        # regions (the root sphere, round mid-level nodes) fall back to a
+        # random great circle, which is the only sensible direction there.
+        e1 = np.cross(ctr, np.array([0.0, 0.0, 1.0]))
+        if np.linalg.norm(e1) < 1e-6:
+            e1 = np.cross(ctr, np.array([0.0, 1.0, 0.0]))
+        e1 /= np.linalg.norm(e1) or 1.0
+        e2 = np.cross(ctr, e1)
+        uv = np.stack([xyz[cells] @ e1, xyz[cells] @ e2], axis=1)
+        uv -= uv.mean(axis=0)
+        evals, evecs = np.linalg.eigh(uv.T @ uv / max(len(cells), 1))
+        if evals[0] > 0.0 and evals[1] / evals[0] > 1.2:
+            normal = e1 * float(evecs[0, 1]) + e2 * float(evecs[1, 1])
+        else:
+            tangent = rng.standard_normal(3)
+            tangent -= ctr * float(np.dot(ctr, tangent))
+            norm = float(np.linalg.norm(tangent))
+            tangent = tangent / norm if norm > 1e-12 else np.array([0.0, 0.0, 1.0])
+            normal = np.cross(ctr, tangent)
+            normal /= np.linalg.norm(normal) or 1.0
 
         projection = xyz[cells] @ normal
+        if config.plate_cut_warp > 0.0:
+            # The warp amplitude shrinks with the region's angular size, so a
+            # big plate gets broad bays while a 0.1% leaf keeps a nearly
+            # straight cut.  The wavelength is physical (km), not tied to the
+            # region, so every boundary carries the same 1,500 km-scale
+            # meander.
+            amp = float(config.plate_cut_warp) * math.sqrt(len(cells) / n)
+            noise = fbm_on_points(
+                xyz[cells, 0],
+                xyz[cells, 1],
+                xyz[cells, 2],
+                config.seed + 8300 + level * 137,
+                octaves=2,
+                lacunarity=2.0,
+                persistence=0.5,
+                base_freq=2.0
+                * math.pi
+                * float(config.radius_km)
+                / max(1.0, float(config.plate_cut_warp_scale_km)),
+            )
+            projection = projection + amp * noise
         k = int(round(len(cells) * ratio))
         k = max(1, min(len(cells) - 1, k))
         cell_order = np.argsort(projection)
@@ -758,18 +1050,34 @@ def generate_plate_roster(
             cells[cell_order[:k]],
             [plate_idx[i] for i in group_a],
             [group_targets[i] for i in group_a],
+            level + 1,
         )
         split(
             cells[cell_order[k:]],
             [plate_idx[i] for i in group_b],
             [group_targets[i] for i in group_b],
+            level + 1,
         )
 
     split(np.arange(n, dtype=np.int64), list(range(count)), targets.tolist())
 
     cell_map = {cid: f"plate_{int(owner[cid]):03d}" for cid in range(n)}
     target_by_id = {f"plate_{i:03d}": targets[i] for i in range(count)}
+    if config.plate_cut_warp > 0.0:
+        cell_map, stranded = _merge_disconnected_components(mesh, cell_map)
+        if stranded:
+            logger.info("  Plate roster: merged %d fragments from warped cuts", stranded)
     if config.plate_sliver_max_area > 0.0:
+        carve_noise = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            config.seed + 13100,
+            octaves=3,
+            lacunarity=2.0,
+            persistence=0.5,
+            base_freq=2.0 * math.pi * float(config.radius_km) / 220.0,
+        )
         cell_map = _carve_small_plate_slivers(
             mesh,
             cell_map,
@@ -777,6 +1085,9 @@ def generate_plate_roster(
             float(config.plate_sliver_max_area),
             float(config.plate_sliver_max_aspect),
             int(config.plate_max_slivers),
+            spacing_km=float(config.plate_micro_spacing_km),
+            radius_km=float(config.radius_km),
+            noise=carve_noise,
         )
     if config.plate_wedge_max_segment_km > 0.0:
         cell_map = _carve_boundary_wedges(
@@ -1246,6 +1557,7 @@ def _assign_global_continent_crust(
     continent_coast_warp_freq: float,
     *,
     kinematics: CrustKinematics | None = None,
+    plate_quota: bool = False,
 ) -> None:
     """Assign continental crust from one continuous field over the whole mesh.
 
@@ -1343,10 +1655,30 @@ def _assign_global_continent_crust(
         if kinematics is not None
         else float(rng.uniform(continental_fraction_min, continental_fraction_max))
     )
-    n_cont = max(1, int(len(mesh.cells) * fraction))
-    cut = float(np.partition(score, n - n_cont)[n - n_cont])
-    for i, cell in enumerate(mesh.cells):
-        cell.crust_type = "continental" if score[i] >= cut else "oceanic"
+    if plate_quota and kinematics is not None:
+        # Per-plate quotas on the shared global field: each plate contributes
+        # its inferred continental fraction, choosing its highest-scoring
+        # cells.  Adjacent plates sample the same field, so their crust stays
+        # continuous across the boundary instead of forming independent blobs.
+        by_plate: dict[str, list[int]] = {}
+        for cid, pid in cell_plate_map.items():
+            by_plate.setdefault(pid, []).append(cid)
+        continental = np.zeros(n, dtype=np.bool_)
+        for pid, cids in by_plate.items():
+            k = int(round(kinematics.plate_fractions.get(pid, 0.0) * len(cids)))
+            if k <= 0:
+                continue
+            arr = np.asarray(cids, dtype=np.int64)
+            order = np.argsort(score[arr])[::-1]
+            continental[arr[order[:k]]] = True
+        for i, cell in enumerate(mesh.cells):
+            cell.crust_type = "continental" if continental[i] else "oceanic"
+        n_cont = int(continental.sum())
+    else:
+        n_cont = max(1, int(len(mesh.cells) * fraction))
+        cut = float(np.partition(score, n - n_cont)[n - n_cont])
+        for i, cell in enumerate(mesh.cells):
+            cell.crust_type = "continental" if score[i] >= cut else "oceanic"
 
     logger.warning(
         "  CONTINENTS: seeds=%d fraction=%.3f weight=%.2f variety=%.2f warp=%.2f continental=%d/%d",
@@ -1553,6 +1885,44 @@ def infer_crust_kinematics(
     )
 
 
+def _cleanup_small_continental_fragments(
+    mesh: CVTMesh,
+    min_area_fraction: float,
+) -> int:
+    """Convert tiny continental crust components to oceanic.
+
+    Earth's small islands are mostly oceanic arcs/hotspots; continental crust
+    fragments below ``min_area_fraction`` of the surface are rare.  Removing them
+    cuts crust-component and coastline clutter without touching the large
+    continents.  Returns the number of components removed.
+    """
+    n = mesh.num_cells
+    cell_area = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
+    total = float(cell_area.sum())
+    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    seen = np.zeros(n, dtype=np.bool_)
+    removed = 0
+    for start in range(n):
+        if not continental[start] or seen[start]:
+            continue
+        stack = [start]
+        seen[start] = True
+        comp = [start]
+        while stack:
+            u = stack.pop()
+            for nb in mesh.cells[u].neighbors:
+                if 0 <= nb < n and continental[nb] and not seen[nb]:
+                    seen[nb] = True
+                    stack.append(nb)
+                    comp.append(nb)
+        area = float(cell_area[np.asarray(comp, dtype=np.int64)].sum()) / total
+        if area < min_area_fraction:
+            for cid in comp:
+                mesh.cells[cid].crust_type = "oceanic"
+            removed += 1
+    return removed
+
+
 def assign_crust_types(
     mesh: CVTMesh,
     cell_plate_map: dict[int, str],
@@ -1569,6 +1939,7 @@ def assign_crust_types(
     continent_coast_warp_freq: float = 4.0,
     *,
     kinematics: CrustKinematics | None = None,
+    plate_quota: bool = False,
 ) -> None:
     """Assign crust types to cells based on their plate.
 
@@ -1619,6 +1990,7 @@ def assign_crust_types(
             continent_coast_warp,
             continent_coast_warp_freq,
             kinematics=kinematics,
+            plate_quota=plate_quota,
         )
         return
 
@@ -2224,13 +2596,16 @@ def _generate_plates_impl(
             coast_cost,
         )
     else:
-        if config.plate_area_power_law > 0.0:
-            # One-shot roster: weighted Voronoi calibrated to a rank-size area
-            # distribution (major and minor plates generated together).
+        if config.plate_area_target_shares or config.plate_area_power_law > 0.0:
+            # One-shot roster: recursive great-circle cuts calibrated to a
+            # target area distribution (major and minor plates generated
+            # together).
             logger.info(
-                "  Step 1-2/5: Weighted plate roster (%d plates, power law %.2f)",
+                "  Step 1-2/5: Weighted plate roster (%d plates, %s)",
                 config.num_plates,
-                config.plate_area_power_law,
+                "empirical shares"
+                if config.plate_area_target_shares
+                else f"power law {config.plate_area_power_law:.2f}",
             )
             cell_plate_map = generate_plate_roster(mesh, config, rng)
         else:
@@ -2299,7 +2674,19 @@ def _generate_plates_impl(
             config.continent_coast_warp,
             config.continent_coast_warp_freq,
             kinematics=kinematics,
+            plate_quota=config.crust_plate_quota,
         )
+
+    if coast is None and config.continent_min_area_fraction > 0.0:
+        removed_fragments = _cleanup_small_continental_fragments(
+            mesh, float(config.continent_min_area_fraction)
+        )
+        if removed_fragments:
+            logger.info(
+                "  Continent cleanup: removed %d fragments below %.2f%%",
+                removed_fragments,
+                100.0 * config.continent_min_area_fraction,
+            )
 
     # 5. Euler poles
     logger.info("  Step 5/5: Assigning Euler poles")
