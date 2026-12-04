@@ -492,6 +492,13 @@ class TerrainPipelineConfig:
     # (≤ 3 cells per step), steps = duration / δt, a re-partition every step.
     # 0 keeps the step-count mode above.  Closure class: world history input.
     tectonic_duration_my: float = 0.0
+    # Assumed time a boundary has already been active before t=0.  The shared
+    # initial state integrates the present Euler-pole rates over this duration
+    # to seed cumulative convergence/divergence, so the quick snapshot starts
+    # with mature orogens and rifts instead of zero history and evolving
+    # continues from the same inherited state.  0 keeps the old zero-history
+    # start.
+    initial_boundary_age_my: float = 0.0
     # ---- Plate rifting (Cortial 2019 §4.4) ----
     # Base Poisson rate λ₀ for plate rifting (Cortial 2019 §4.4).
     # P = λ·e^{-λ} where λ = λ₀ · A/A₀ (A₀ = world mean plate area).
