@@ -79,6 +79,7 @@ def run_pipeline(
     branch: str | None = None,
     start_layer: Layer | str | None = None,
     on_progress: Callable[[PipelineEvent], None] | None = None,
+    engine_parameters: dict[str, dict[str, object]] | None = None,
 ) -> list[EngineResult]:
     """Run the engine pipeline in dependency order.
 
@@ -164,6 +165,7 @@ def run_pipeline(
             layer_derived_dirs=layer_derived_dirs,
             resolver=resolver,
             on_progress=on_progress,
+            engine_parameters=engine_parameters,
         )
 
     results: list[EngineResult] = []
@@ -250,7 +252,7 @@ def run_pipeline(
             on_progress(PipelineEvent(engine.name, engine.layer, StageState.RUNNING))
             _attach_step_observer(engine, on_progress)
         try:
-            result = engine.run(force=should_force)
+            result = engine.run((engine_parameters or {}).get(engine.name), force=should_force)
         except Exception as error:
             if on_progress:
                 on_progress(
@@ -358,6 +360,7 @@ def _bootstrap_missing_upstream(
     layer_derived_dirs: dict[str, Path],
     resolver: LayerResolver,
     on_progress: Callable[[PipelineEvent], None] | None = None,
+    engine_parameters: dict[str, dict[str, object]] | None = None,
 ) -> None:
     """Build missing derived inputs from engines the fork filter excluded.
 
@@ -438,7 +441,7 @@ def _bootstrap_missing_upstream(
             )
             _attach_step_observer(engine, on_progress, bootstrap=True)
         try:
-            result = engine.run()
+            result = engine.run((engine_parameters or {}).get(engine.name))
         except Exception as error:
             if on_progress:
                 on_progress(

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from collections import deque
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -372,25 +373,78 @@ def run_tectonic_evolution(
         rng=np.random.default_rng(config.seed + 9100),
         ridge_segment_length_km=config.ridge_segment_length_km,
         ridge_en_echelon_offset_km=config.ridge_en_echelon_offset_km,
+        wobble_km=config.boundary_shape_wobble_km,
+        wobble_scale_km=config.boundary_shape_wobble_scale_km,
+        bend_km=config.boundary_shape_bend_km,
+        bend_scale_km=config.boundary_shape_bend_scale_km,
     )
     # Noise-warp the FINAL partition AFTER shaping (Cortial 2019 §3) — the
     # warp re-partitions from centroids with a noise-warped distance, so
     # placing it last keeps its irregular arcs instead of having the
     # straighten/bow pass flatten them back into great circles.  A final
     # majority-vote pass clears the warp's cell-lattice dog-teeth.
-    # In quick mode the one-shot roster already carries the intended plate
-    # shapes (elongated slivers, interlocking outlines).  Re-partitioning from
-    # plate centroids would round them back into compact Voronoi cells, so the
-    # final warp is skipped for a roster-generated present-day snapshot.
-    if config.boundary_warp > 0 and not (mode == "quick" and config.plate_area_power_law > 0.0):
+    # In quick mode the one-shot roster carries the intended plate shapes
+    # (elongated slivers, interlocking outlines).  A global re-partition from
+    # plate centroids rounds them back into compact Voronoi cells, so for a
+    # roster snapshot only cells near a boundary are allowed to move while the
+    # plate interiors (and slivers) are locked; this roughens the edges without
+    # destroying the roster's shapes.
+    locked_cells: dict[int, str] | None = None
+    roster = bool(config.plate_area_target_shares) or config.plate_area_power_law > 0.0
+    if mode == "quick" and roster:
+        band_km = float(config.roster_boundary_warp_band_km)
+        if band_km <= 0.0:
+            locked_cells = dict(cell_map)
+        else:
+            n = mesh.num_cells
+            hop_km = float(np.sqrt(4.0 * np.pi * config.radius_km**2 / n))
+            boundary = {
+                cid
+                for cid, cell in enumerate(mesh.cells)
+                if any(cell_map.get(nb) != cell_map[cid] for nb in cell.neighbors)
+            }
+            depth: dict[int, int] = {c: 0 for c in boundary}
+            queue = deque(boundary)
+            band = max(1, int(round(band_km / hop_km)))
+            while queue:
+                u = queue.popleft()
+                if depth[u] >= band:
+                    continue
+                for nb in mesh.cells[u].neighbors:
+                    if 0 <= nb < n and nb not in depth:
+                        depth[nb] = depth[u] + 1
+                        queue.append(nb)
+            locked_cells = {cid: pid for cid, pid in cell_map.items() if cid not in depth}
+    # With every cell locked the warp is a no-op, and the smoothing that
+    # follows it would erase the type-aware boundary shaping (a majority vote
+    # removes the bow crests and one-cell ridge steps).  Quick roster mode
+    # therefore skips both; the pre-shaping smoothing already removed the
+    # roster's lattice teeth.
+    fully_locked = locked_cells is not None and len(locked_cells) >= mesh.num_cells
+    if config.boundary_warp > 0 and not fully_locked:
         cell_map = warp_boundaries(
-            mesh, cell_map, config, plate_weights=plate_weight, coast_cost=coast_cost
+            mesh,
+            cell_map,
+            config,
+            plate_weights=plate_weight,
+            coast_cost=coast_cost,
+            locked_cells=locked_cells,
         )
         cell_map = _smooth_partition(mesh, cell_map)
     cell_map = _merge_plate_enclaves(mesh, cell_map)
     cell_map, removed_ids = _merge_enclosed_plates(mesh, cell_map)
     if removed_ids:
         plates_out = [p for p in plates_out if p.id not in removed_ids]
+    if mode == "quick" and roster and _roughen_boundaries(mesh, cell_map, config, plates_out):
+        from .plate_generator import _merge_disconnected_components
+
+        cell_map = _smooth_partition(mesh, cell_map, rounds=1)
+        # A long chain of swaps can strand a one-cell lobe across the boundary;
+        # keep every plate a single connected region after roughening.
+        cell_map, stranded = _merge_disconnected_components(mesh, cell_map)
+        if stranded:
+            logger.info("  Boundary swaps: merged %d stranded fragments", stranded)
+        cell_map = _merge_plate_enclaves(mesh, cell_map)
     _rebuild_plate_cells(mesh, cell_map, plates_out)
     return plates_out, cell_map
 
@@ -1740,6 +1794,10 @@ def _shape_boundary_segments(
     rng: np.random.Generator,
     ridge_segment_length_km: float = 120.0,
     ridge_en_echelon_offset_km: float = 60.0,
+    wobble_km: float = 150.0,
+    wobble_scale_km: float = 900.0,
+    bend_km: float = 0.0,
+    bend_scale_km: float = 5000.0,
 ) -> dict[int, str]:
     """Split each boundary into sub-segments and shape each by type.
 
@@ -1750,10 +1808,22 @@ def _shape_boundary_segments(
     (``_split_bent_segment``), then for each sub-segment bows it (convergent,
     parabola of ``sagitta`` toward the oceanic / faster side), steps it into an
     en-echelon chain (divergent, §3.2) or straightens it (transform, ``sag=0``),
-    by flipping the cells of a band around it.
+    by flipping the cells of a band around it.  A two-octave, zero-mean wobble
+    along the segment adds medium-wavelength bays and headlands, scaled by
+    boundary type (ridges most, arcs less, transforms least); cell-scale
+    sawteeth are not added.
     """
     cell_km = float(np.sqrt(4.0 * np.pi * radius_km**2 / mesh.num_cells))
     plate_dict = {p.id: p for p in plates}
+    plate_cells: dict[str, int] = {}
+    for pid in cell_map.values():
+        plate_cells[pid] = plate_cells.get(pid, 0) + 1
+    # Wobbling both sides of a boundary can split a microplate into fragments
+    # that the enclave cleanup then absorbs, eroding the observed plate-area
+    # tail.  Boundaries of plates below this share keep a quarter of the
+    # amplitude; the large-plate outlines still get the full medium-scale
+    # relief.
+    small_plate_limit = 0.008 * len(cell_map)
     new_map = dict(cell_map)
 
     pair_cells: dict[tuple[str, str], list[int]] = {}
@@ -1774,6 +1844,12 @@ def _shape_boundary_segments(
         pla, plb = plate_dict.get(pa), plate_dict.get(pb)
         if pla is None or plb is None:
             continue
+        # Microplates are deliberately carved as edge blobs on major margins.
+        # A full bow/en-echelon reshaping can shift the contact entirely past
+        # the blob and detach it from its major, so microplate pairs keep the
+        # carved base shape and receive only a gentle medium-scale wobble to
+        # break their remaining straight (polygonal) edges.
+        micro_pair = min(plate_cells.get(pa, 0), plate_cells.get(pb, 0)) < small_plate_limit
         n_seg_pair = 0
         bset = set(cells)
         while bset:
@@ -1866,22 +1942,61 @@ def _shape_boundary_segments(
                     mode = "straight"
                     sag = 0.0
                     sign = 1.0
+                if micro_pair:
+                    # Keep the carved base shape; the wobble below supplies all
+                    # of the microplate's medium-scale relief.
+                    mode = "straight"
+                    sag = 0.0
+                    sign = 1.0
 
                 n_sub = n_chunks if mode == "en_echelon" else 1
                 n_seg_pair += n_sub
                 seg_totals[mode] += n_sub
 
-                if mode == "en_echelon":
-                    band = _bfs_distance(
-                        mesh, set(sub_seg), 1.5 * cell_km + ridge_en_echelon_offset_km, cell_km
-                    )
+                # Medium-scale wobble: two full cycles-plus sine components
+                # along the segment.  Integer cycle counts give zero mean, so
+                # the displacement moves the boundary without changing either
+                # plate's area.  Ridges are the most jagged on Earth, arcs much
+                # less, transforms nearly straight.
+                chord_km = chord * radius_km
+                if micro_pair:
+                    # Microplates need shorter wavelengths and a slightly
+                    # stronger relative amplitude; their boundaries are short,
+                    # so a 1,200 km wave would barely bend them.
+                    type_factor = 0.6
+                    wave_scale = max(150.0, wobble_scale_km)
+                    length_scale = max(0.35, min(1.0, chord_km / 1000.0))
                 else:
-                    band = _bfs_distance(
-                        mesh,
-                        set(sub_seg),
-                        max(1.5 * sag * chord * radius_km, 1.5 * cell_km),
-                        cell_km,
-                    )
+                    type_factor = {"bow": 0.8, "en_echelon": 1.2, "straight": 0.25}[mode]
+                    wave_scale = max(150.0, wobble_scale_km)
+                    length_scale = min(1.0, max(0.25, chord_km / 1500.0))
+                wobble_amp = type_factor * max(0.0, wobble_km) * length_scale / radius_km
+                cycles_lo = max(1, int(round(chord_km / wave_scale)))
+                cycles_hi = max(2, int(round(chord_km / max(150.0, wave_scale * 0.5))))
+                phase_lo = float(rng.uniform(0.0, 2.0 * np.pi))
+                phase_hi = float(rng.uniform(0.0, 2.0 * np.pi))
+                # Very-low-frequency bend: one or two cycles along the whole
+                # segment, so the margin's strike changes direction (the
+                # mid-Atlantic Ridge's large step), not just ripples.
+                bend_amp = 0.0
+                cycles_bend = 0
+                phase_bend = 0.0
+                if not micro_pair and bend_km > 0.0:
+                    bend_factor = {"bow": 0.8, "en_echelon": 1.2, "straight": 0.25}[mode]
+                    bend_amp = bend_factor * max(0.0, bend_km) * length_scale / radius_km
+                    cycles_bend = max(1, int(round(chord_km / max(500.0, float(bend_scale_km)))))
+                    phase_bend = float(rng.uniform(0.0, 2.0 * np.pi))
+                base_mean = sign * (2.0 / 3.0) * sag * chord if mode == "bow" else 0.0
+                max_offset_km = (
+                    float(np.max(np.abs(offsets))) * radius_km if mode == "en_echelon" else 0.0
+                )
+                band_km = max(
+                    abs(base_mean) * radius_km + 2.0 * wobble_amp * radius_km,
+                    max_offset_km + 2.0 * wobble_amp * radius_km,
+                    (abs(bend_amp) + wobble_amp) * radius_km + 1.5 * cell_km,
+                    1.5 * cell_km,
+                )
+                band = _bfs_distance(mesh, set(sub_seg), band_km + 1.5 * cell_km, cell_km)
                 for cid in band:
                     if cell_map.get(cid) not in (pa, pb):
                         continue
@@ -1889,13 +2004,19 @@ def _shape_boundary_segments(
                     rel = p - e0
                     t = float(np.clip((rel @ t3) / chord, 0.0, 1.0))
                     h = float(rel @ n)  # perpendicular offset, + toward pb
+                    wobble = wobble_amp * (
+                        0.65 * np.sin(2.0 * np.pi * cycles_lo * t + phase_lo)
+                        + 0.35 * np.sin(2.0 * np.pi * cycles_hi * t + phase_hi)
+                    )
+                    if cycles_bend > 0:
+                        wobble += bend_amp * np.sin(2.0 * np.pi * cycles_bend * t + phase_bend)
                     if mode == "bow":
-                        h_shape = sign * 4.0 * sag * chord * t * (1.0 - t)
+                        h_shape = sign * 4.0 * sag * chord * t * (1.0 - t) - base_mean + wobble
                     elif mode == "en_echelon":
                         k = min(int(t * n_chunks), n_chunks - 1)
-                        h_shape = offsets[k]
+                        h_shape = offsets[k] + wobble
                     else:
-                        h_shape = 0.0
+                        h_shape = wobble
                     want_pb = h > h_shape
                     if want_pb != (cell_map.get(cid) == pb):
                         new_map[cid] = pb if want_pb else pa
@@ -2053,17 +2174,25 @@ def _merge_enclosed_plates(
                     v = xyz[cid] - ca
                     nb_angs.setdefault(npid, []).append(float(np.arctan2(v @ e2, v @ e1)))
 
-        best_pid, best_span = None, 0.0
+        ranked: list[tuple[float, str]] = []
         for b_pid, angs in nb_angs.items():
             if len(angs) < 2:
                 continue
             s = np.sort(np.asarray(angs))
             gaps = np.diff(np.concatenate([s, s[:1] + 2.0 * np.pi]))
             span = float(2.0 * np.pi - gaps.max())
-            if span > best_span:
-                best_pid, best_span = b_pid, span
-
-        if best_pid is not None and best_span > np.radians(enclosure_deg):
+            ranked.append((span, b_pid))
+        ranked.sort(reverse=True)
+        if not ranked:
+            continue
+        best_span, best_pid = ranked[0]
+        second_span = ranked[1][0] if len(ranked) > 1 else 0.0
+        # A microplate deliberately placed on a major margin has the major on
+        # one side and the adjacent plate on the other, so the second contact
+        # spans a large azimuth too.  Only a true hole — one neighbour
+        # wrapping nearly all the way around with no substantial second
+        # contact — is absorbed.
+        if best_span > np.radians(enclosure_deg) and second_span < np.radians(90.0):
             for cid in a_cells:
                 new_map[cid] = best_pid
             removed.add(a_pid)
@@ -2078,12 +2207,157 @@ def _merge_enclosed_plates(
     return new_map, removed
 
 
+def _boundary_edge_type(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    plate_dict: dict[str, TectonicPlate],
+    centroids: dict[str, np.ndarray],
+    cid: int,
+    nb: int,
+    radius_km: float,
+) -> str:
+    """Classify one cross-plate edge by relative plate motion.
+
+    Returns ``"convergent"`` when the two plates approach across the edge,
+    ``"divergent"`` when they separate, and ``"transform"`` otherwise.  This
+    mirrors the classification in ``_shape_boundary_segments`` so the two
+    passes agree on which margins are ridges, arcs and faults.
+    """
+    pid_a = cell_map.get(cid, "")
+    pid_b = cell_map.get(nb, "")
+    pa = plate_dict.get(pid_a)
+    pb = plate_dict.get(pid_b)
+    ca = centroids.get(pid_a)
+    cb = centroids.get(pid_b)
+    if pa is None or pb is None or ca is None or cb is None:
+        return "transform"
+    a = np.array([mesh.cells[cid].x, mesh.cells[cid].y, mesh.cells[cid].z], dtype=np.float64)
+    b = np.array([mesh.cells[nb].x, mesh.cells[nb].y, mesh.cells[nb].z], dtype=np.float64)
+    norm_a = float(np.linalg.norm(a)) or 1.0
+    norm_b = float(np.linalg.norm(b)) or 1.0
+    a /= norm_a
+    b /= norm_b
+    mid = a + b
+    norm_mid = float(np.linalg.norm(mid))
+    if norm_mid < 1e-9:
+        return "transform"
+    mid /= norm_mid
+    tangent = b - a
+    tangent -= mid * float(np.dot(mid, tangent))
+    norm_t = float(np.linalg.norm(tangent))
+    if norm_t < 1e-9:
+        return "transform"
+    tangent /= norm_t
+    normal = np.cross(mid, tangent)
+    normal /= float(np.linalg.norm(normal)) or 1.0
+    if float(np.dot(normal, cb - ca)) < 0.0:
+        normal = -normal
+    va = _plate_velocity_cm_yr(pa, mid, radius_km)
+    vb = _plate_velocity_cm_yr(pb, mid, radius_km)
+    v_n = float(np.dot(va - vb, normal))
+    if v_n > 0.5:
+        return "convergent"
+    if v_n < -0.5:
+        return "divergent"
+    return "transform"
+
+
+def _roughen_boundaries(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    config: TerrainPipelineConfig,
+    plates: list[TectonicPlate] | None = None,
+) -> int:
+    """Crenulate boundaries by swapping adjacent cells across the boundary.
+
+    A multi-phase fBm field acts as a normal-displacement field: an A-cell
+    whose noise exceeds its B-neighbour's by more than ``threshold`` swaps with
+    that neighbour.  Swapping (rather than flipping one cell) conserves each
+    plate's area and creates bays and headlands without leaving exclaves or
+    isolated slivers.  Passes cycle through the configured wavelength ladder.
+    ``roster_boundary_roughness_types`` restricts the swaps to the kinematic
+    boundary types that are actually jagged on Earth (ridge–transform
+    staircases); subduction arcs and transform faults keep their shaped
+    geometry.  Returns the number of swaps.
+    """
+    threshold = float(config.roster_boundary_roughness)
+    passes = max(0, int(config.roster_boundary_swap_passes))
+    if threshold <= 0.0 or passes <= 0:
+        return 0
+    from .noise_kernels import fbm_on_points
+
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    fallback_km = max(1.0, float(config.roster_boundary_roughness_scale_km))
+    scales_km = [
+        max(1.0, float(v)) for v in (config.roster_boundary_roughness_scales_km or [fallback_km])
+    ]
+    n = mesh.num_cells
+    allowed_types = {str(t).lower() for t in (config.roster_boundary_roughness_types or [])}
+    plate_dict: dict[str, TectonicPlate] | None = None
+    centroids: dict[str, np.ndarray] = {}
+    if allowed_types and plates:
+        sums: dict[str, np.ndarray] = {}
+        for cid, pid in cell_map.items():
+            acc = sums.get(pid)
+            if acc is None:
+                sums[pid] = xyz[cid].copy()
+            else:
+                acc += xyz[cid]
+        centroids = {pid: sums[pid] / (float(np.linalg.norm(sums[pid])) or 1.0) for pid in sums}
+        plate_dict = {p.id: p for p in plates}
+        logger.info("  Boundary roughening restricted to %s", sorted(allowed_types))
+    swaps = 0
+    for pass_index in range(passes):
+        scale_km = scales_km[pass_index % len(scales_km)]
+        base_freq = 2.0 * np.pi * float(config.radius_km) / scale_km
+        noise = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            config.seed + 5150 + pass_index * 101,
+            octaves=2,
+            lacunarity=2.0,
+            persistence=0.5,
+            base_freq=base_freq,
+        )
+        visited: set[int] = set()
+        for cid in range(n):
+            if cid in visited:
+                continue
+            pid = cell_map[cid]
+            for nb in mesh.cells[cid].neighbors:
+                if not (0 <= nb < n) or nb in visited:
+                    continue
+                other = cell_map.get(nb)
+                if other is None or other == pid:
+                    continue
+                if noise[cid] - noise[nb] <= threshold:
+                    continue
+                if plate_dict is not None:
+                    kind = _boundary_edge_type(
+                        mesh, cell_map, plate_dict, centroids, cid, nb, float(config.radius_km)
+                    )
+                    if kind not in allowed_types:
+                        continue
+                cell_map[cid] = other
+                cell_map[nb] = pid
+                visited.add(cid)
+                visited.add(nb)
+                swaps += 1
+                break
+    if swaps:
+        logger.info("  Boundary swaps: %d cells exchanged", swaps)
+    return swaps
+
+
 def warp_boundaries(
     mesh: CVTMesh,
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,
     plate_weights: dict[str, float] | None = None,
     coast_cost: np.ndarray | None = None,
+    locked_cells: dict[int, str] | None = None,
 ) -> dict[int, str]:
     """Re-partition as a noise-warped Voronoi of the current plate positions.
 
@@ -2146,6 +2420,8 @@ def warp_boundaries(
         if plate_weights is not None
         else None
     )
-    warped = voronoi_partition_warped(mesh, seeds, plate_ids, cost, plate_speed=speed)
+    warped = voronoi_partition_warped(
+        mesh, seeds, plate_ids, cost, plate_speed=speed, locked=locked_cells
+    )
     logger.info("  Boundary warp: %d plates, amplitude=%.2f", len(plate_ids), config.boundary_warp)
     return warped

@@ -31,6 +31,7 @@ See ``docs/design/pipelines/geology/geological-pipeline.md`` §5 for detailed al
 from __future__ import annotations
 
 import logging
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -656,6 +657,56 @@ _TERRAIN_ALGORITHMS: dict[str, str] = {
 }
 
 
+def _initial_relief(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    craton_core: np.ndarray | None = None,
+) -> np.ndarray:
+    """Broad inherited relief on continental crust (the world-start uplands).
+
+    A zero-mean fBm field at ``initial_relief_scale_km`` wavelength represents
+    topography inherited from the world's pre-history.  Quick and evolving modes
+    both start from this field; the 76 Myr run adds its own orogens on top
+    instead of starting from a flat continent.  Craton cores are damped by
+    ``initial_relief_craton_factor``.
+    """
+    n = mesh.num_cells
+    amplitude = float(config.initial_relief_amplitude_m)
+    if amplitude <= 0.0 or n == 0:
+        return np.zeros(n, dtype=np.float64)
+    from .noise_kernels import fbm_on_points
+
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    scale_km = max(1.0, float(config.initial_relief_scale_km))
+    # unit-sphere angular frequency for a physical wavelength of scale_km
+    base_freq = 2.0 * math.pi * float(config.radius_km) / scale_km
+    values = fbm_on_points(
+        xyz[:, 0],
+        xyz[:, 1],
+        xyz[:, 2],
+        config.seed + 910,
+        octaves=3,
+        lacunarity=2.0,
+        persistence=0.6,
+        base_freq=base_freq,
+    )
+    skew = float(getattr(config, "initial_relief_skew", 0.0))
+    if skew > 0.0:
+        t = np.clip((1.6 * values + 0.1) / 0.9, 0.0, 1.0)
+        upland = t * t * (3.0 - 2.0 * t)
+        power = max(1.0, float(getattr(config, "initial_relief_skew_power", 1.0)))
+        if power != 1.0:
+            upland = upland**power
+        values = (1.0 - skew) * values + skew * upland
+    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    relief = np.where(continental, amplitude * values, 0.0)
+    if craton_core is not None:
+        factor = float(np.clip(config.initial_relief_craton_factor, 0.0, 1.0))
+        relief = np.where(np.asarray(craton_core, dtype=bool), relief * factor, relief)
+    return relief
+
+
 def synthesize_terrain(
     mesh: CVTMesh,
     plates: list[TectonicPlate],
@@ -1033,6 +1084,10 @@ def _synthesize_asymmetric(
     from .plate_generator import coherent_poloidal_axis
 
     base += dynamic_topography(mesh, coherent_poloidal_axis(config))
+    initial_relief = _initial_relief(mesh, config, craton_core=craton_core)
+    if np.any(initial_relief):
+        base += initial_relief
+        capture_source_field(source_fields, "initial_relief_m", initial_relief)
 
     # 2. Asymmetric boundary effects
     logger.info(

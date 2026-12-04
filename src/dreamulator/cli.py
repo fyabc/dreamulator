@@ -471,6 +471,9 @@ def build(
         None, "--only", help="Run only this engine and its dependencies"
     ),
     seed: int | None = typer.Option(None, help="Override RNG seed"),
+    no_truth: bool = typer.Option(
+        False, "--no-truth", help="Skip the high-resolution truth raster (faster dev builds)"
+    ),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
     """Run the simulation pipeline for a world or branch."""
@@ -526,6 +529,7 @@ def build(
         only_engine=only,
         branch=branch,
         start_layer=layer,
+        engine_parameters=({"geological": {"truth_enabled": False}} if no_truth else None),
     )
 
     # Report results

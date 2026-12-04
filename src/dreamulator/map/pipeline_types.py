@@ -134,6 +134,20 @@ class TerrainPipelineConfig:
     # Log-normal scatter on the target areas, so plate sizes are not a
     # deterministic function of rank.  0 = exact power law.
     plate_area_scatter: float = 0.15
+    # Medium-scale warp of the recursive BSP cuts.  Each great-circle cut is
+    # displaced by an fBm field (amplitude in radians at the full-sphere cut,
+    # scaled down with the region size), so plate margins are born with bays
+    # and headlands at ``plate_cut_warp_scale_km`` wavelengths instead of
+    # being straight convex cuts.  0 keeps the cut straight.
+    plate_cut_warp: float = 0.0
+    plate_cut_warp_scale_km: float = 1500.0
+    # Empirical target area distribution, sorted largest first and expressed
+    # as percent of the surface (Earth's PB2002 areas are the reference).
+    # When non-empty it replaces the power law above; the table is resampled
+    # to ``num_plates`` ranks by interpolating its empirical quantile
+    # function, so the same distribution works for any plate count.  Ranks
+    # beyond the table's length clamp to its smallest share.
+    plate_area_target_shares: list[float] | None = None
     # Small-plate slivers: target areas below this fraction of the surface are
     # not generated as convex BSP leaves but carved out of a large plate along
     # a boundary segment (elongated edge slivers, as oceanic microplates form).
@@ -143,10 +157,43 @@ class TerrainPipelineConfig:
     # boundary-following growth makes one-cell-wide ribbons thousands of km
     # long; 4 keeps small plates in the range of Earth's microplates.
     plate_sliver_max_aspect: float = 4.0
+    # Multi-scale boundary roughness: fBm wavelengths in km, cycled across the
+    # roster boundary swap passes.  Spreading the passes over several scales
+    # gives the boundary simultaneous cell-scale crenulation and larger
+    # meanders, the way Earth's plate outlines behave, instead of a uniform
+    # sawtooth at one wavelength.  Empty falls back to the single
+    # ``roster_boundary_roughness_scale_km``.
+    roster_boundary_roughness_scales_km: list[float] | None = None
+    # Boundary types (``convergent``, ``divergent``, ``transform``) that the
+    # fine swap roughening applies to.  Earth's jagged margins are mostly
+    # ridge–transform staircases, while subduction margins are smooth arcs and
+    # transforms are straight, so restricting the swaps to divergent boundaries
+    # keeps the kinematic character instead of adding sawteeth everywhere.
+    # Empty or None applies the swaps to every boundary.
+    roster_boundary_roughness_types: list[str] | None = None
+    # Quick roster snapshots roughen only the boundary band during the final
+    # warp; plate interiors stay locked.  Band width in km (0 = skip the warp).
+    roster_boundary_warp_band_km: float = 200.0
+    # Quick roster: coherent boundary roughening.  Boundary cells whose fBm value
+    # exceeds this threshold are moved to the neighbouring plate, turning smooth
+    # great-circle arcs into bays/headlands.  0 disables.
+    roster_boundary_roughness: float = 0.0
+    # Wavelength of the roughening field (km).
+    roster_boundary_roughness_scale_km: float = 400.0
+    # Number of swap passes for the boundary perturbation (each pass uses a
+    # new noise phase; adjacent boundary cells exchange owners, so plate areas
+    # are conserved and no exclaves are created).
+    roster_boundary_swap_passes: int = 3
     # Upper bound on the number of slivers carved per world.  Carving every
     # sub-2% plate dominated the plates stage (100+ BFS carves at 200k); the
     # 32 smallest plates keep the microplate character without the cost.
     plate_max_slivers: int = 32
+    # Minimum great-circle spacing between microplate seats on major-plate
+    # margins.  The roster places small plates at farthest-point seats along
+    # the major boundaries, so they spread around the large plates instead of
+    # clustering in whichever region the recursive split happened to leave
+    # them.
+    plate_micro_spacing_km: float = 1500.0
     # Cross-boundary wedges: carve a small plate across a long inter-plate
     # contact, splitting it into two shorter contacts.  The band follows the
     # boundary for `wedge_length_km` and reaches `wedge_width_km` into each
@@ -259,6 +306,20 @@ class TerrainPipelineConfig:
     # 0 = straight divergent boundary (no segmentation).
     ridge_segment_length_km: float = 150.0
     ridge_en_echelon_offset_km: float = 100.0
+    # Medium-scale wobble of the shaped boundary.  Each sub-segment gets a
+    # two-octave 1D displacement along its length, scaled by boundary type
+    # (ridges 1.2x, arcs 0.8x, transforms 0.25x) and by the segment's chord,
+    # so large plates acquire bays and headlands at 400-1,500 km wavelengths
+    # without adding cell-scale sawteeth.  Zero disables the wobble.
+    boundary_shape_wobble_km: float = 0.0
+    boundary_shape_wobble_scale_km: float = 900.0
+    # Very-low-frequency bend of a shaped boundary: one or two full sine
+    # cycles along the segment, so the margin's overall strike changes
+    # direction (the mid-Atlantic Ridge's large step) instead of only
+    # rippling around a great circle.  Amplitude in km, wavelength in km.
+    # Zero disables the bend.
+    boundary_shape_bend_km: float = 0.0
+    boundary_shape_bend_scale_km: float = 5000.0
     # Per-plate continental fraction range.  Each plate is assigned a random
     # continental cell ratio uniformly in [min, max].  Earth ≈ 0.29 land
     # (emergent), but the crust-type continental fraction should be higher
@@ -313,6 +374,15 @@ class TerrainPipelineConfig:
     # noise.  Higher values add smaller bays and headlands instead of
     # continent-scale wobble: 4 gives broad lobes, 16 gives coastline detail.
     continent_coast_warp_freq: float = 4.0
+    # With the global crust field, assign continental crust per plate quota
+    # (each plate's inferred fraction) rather than one global top-N: this keeps
+    # the field continuous across plate boundaries while honouring the kinematic
+    # lithology inference.  Requires crust_kinematic_inference.
+    crust_plate_quota: bool = False
+    # Continent cleanup: continental components smaller than this fraction of
+    # the surface are converted to oceanic crust (small continental fragments
+    # are rare on Earth; most small islands are oceanic arcs/hotspots).  0 off.
+    continent_min_area_fraction: float = 0.0
 
     # Crust inference from plate kinematics (observation-fit closure).
     # Continental lithosphere is buoyant and slows its plate, while spreading
@@ -442,6 +512,21 @@ class TerrainPipelineConfig:
     #   "cortial2019_asymmetric" — asymmetric profiles + hotspots + landforms
     terrain_algorithm: str = "cortial2019_asymmetric"
     continental_elevation_m: float = 850.0
+    # Broad inherited relief on continental crust at t=0 (world-start uplands):
+    # zero-mean fBm at `initial_relief_scale_km`, amplitude in metres.  This is the
+    # initial condition shared by quick and evolving modes, representing topography
+    # inherited from the world's pre-history rather than built by the 76 Myr run.
+    initial_relief_amplitude_m: float = 0.0
+    initial_relief_scale_km: float = 2500.0
+    initial_relief_craton_factor: float = 0.5
+    # Skew the inherited field toward broad uplands with low plains between
+    # them: 0 = zero-mean fBm, 1 = smoothstep(-0.1, 0.8, 1.6·fBm) as in the
+    # World Orogen start-world base relief.  A positive-skewed field keeps the
+    # land median low while creating a high plateau tail.
+    initial_relief_skew: float = 0.0
+    # Power applied to the skewed upland term; >1 makes plains broader and
+    # uplands sharper (low land median, high plateau tail).
+    initial_relief_skew_power: float = 1.0
     oceanic_elevation_m: float = -3800.0
     boundary_influence_km: float = 500.0
     # Per-type boundary widths (km), decoupled from boundary_influence_km (which

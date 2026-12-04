@@ -516,7 +516,7 @@ class GeologicalEngine(BaseEngine):
         cfg, land_fraction_authored = self._load_terrain_config()
 
         # Apply parameter overrides (terrain knobs from CLI/API)
-        for key in ("num_nodes", "num_plates", "seed", "tectonic_steps"):
+        for key in ("num_nodes", "num_plates", "seed", "tectonic_steps", "truth_enabled"):
             if key in pars:
                 setattr(cfg, key, pars[key])
 
