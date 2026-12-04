@@ -283,6 +283,9 @@ from dreamulator.cli_export import (  # noqa: E402
 from dreamulator.cli_export_canvas import canvas_app  # noqa: E402
 
 app.add_typer(map_app, name="map")
+from dreamulator.cli_plate import plates_command  # noqa: E402
+
+map_app.command("plates")(plates_command)
 app.add_typer(region_app, name="region")
 app.add_typer(canvas_app, name="canvas")
 region_app.command("render")(export_render)

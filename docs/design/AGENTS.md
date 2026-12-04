@@ -61,6 +61,7 @@ design/
 
 - `map-system.md` — 地图子系统（球面网格、高程语义、导入契约、API 与静态一致性）。
 - `display-raster.md` — L1 展示栅格：16K 彩色图、16 位 DEM、瓦片、缓存指纹与查看器档位。
+- `plate-inference.md` — 全球高程图 → 板块边界概率场与分区；模型、特征与输出契约。
 - `region-pack.md` — 区域数据包、局部高度图与 Blender 静帧。
 - `canvas-chain.md` — 全球画布链（连续地质来源、气候反馈、覆冰、两档高清图与外存水文）。
 - `canvas-acceptance.md` — 画布链分项验收清单。

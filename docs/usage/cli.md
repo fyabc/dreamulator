@@ -337,6 +337,7 @@ dreamulator guard archive demo --limit 20
 | `map layers` | 整颗星球 | 地图图层烘焙为彩色 PNG，与前端逐字节同色 |
 | `map globe` | 整颗星球 | 太空俯瞰镜头：地表与云纹理、双层云、大气和圆盘静帧 |
 | `map display` | 整颗星球 | L1 展示栅格：16K 彩色图、16 位 DEM 与瓦片金字塔 |
+| `map plates` | 整颗星球 | 从全球 2:1 高程图推断板块边界与板块分区 |
 | `region pack` | 单个区域 | 从世界高程与气候取样一个方形区域数据包。 |
 | `region build` | 单个区域 | 数据包的高清地形：terrain-diffusion 细化加水文（SPL 程序化侵蚀已于 2026-11-08 退役） |
 | `canvas …` | 全球画布 | 整块大陆的 90 m 画布链：规划、生成、侵蚀、水文、裁窗和总览图 |
@@ -388,6 +389,35 @@ dreamulator map layers demo -l temperature_diff,koppen_agreement \
 `--compare-mesh` 指定差值图层的参照网格，两者必须是同一套格点。
 
 输出为 RGBA PNG（未着色处透明），文件名 `<layer>.png`。
+
+### 板块边界推断（map plates）
+
+从任意全球 2:1 等距圆柱高程图推断板块边界。该命令不在默认构建链里，
+只在显式执行时运行；模型和特征是地球标定的，对架空世界的结果应视为参考而非物理真值。
+模型以扁平树数组随包发布，运行时只依赖已有的 NumPy 和 Numba，不需要额外安装。
+
+```bash
+# 带海底的全球高程图（mapping 取图的高程范围）
+dreamulator map plates world.png --mapping range --min-m -11000 --max-m 9000 \
+    --ocean-mode full -o exports/plates/world
+
+# 只有陆地高程的图；海洋由中轴脊 + 年龄–深度 + 陆架估算
+dreamulator map plates land-only.png --mapping threshold --sea-level 0.5 \
+    --ocean-mode backfill -o exports/plates/land-only
+
+# 复用已构建的 200k 网格，避免首次生成
+dreamulator map plates data/worlds/earth/maps/planet_earth/elevation.png \
+    --mapping range --min-m -10765.7 --max-m 7487.4 \
+    --mesh data/worlds/earth/maps/planet_earth/cvt_mesh.msgpack.gz \
+    --geojson -o exports/plates/earth
+```
+
+输入必须是 2:1、宽度不超过 4096；`--mapping-file` 可读入 `ElevationMapping` YAML。若高程图旁边有 `map.yaml` 且没有显式改高程映射，CLI 会自动采用其中的 `elevation_min_m`/`elevation_max_m`/`sea_level_m`。
+默认输出 `exports/plates/<stem>/`，包含 `plates.png`、`plate-ids.png`、
+`plate-boundaries.png`、`boundary-field.png`、`plates.json` 和 `run.json`；
+`--geojson` 额外写出 `plate-boundaries.geojson`。首次运行若没有网格缓存，会先生成并缓存
+200k 基础 CVT 网格；之后单次推断通常在 1–2 分钟内。详细算法和模型卡见
+[板块边界推断](../design/pipelines/map/plate-inference.md)。
 
 ### 整球展示栅格（map display）
 

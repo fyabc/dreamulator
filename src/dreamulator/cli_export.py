@@ -62,8 +62,8 @@ from dreamulator.media.terrain_blend import RefinementMode
 from dreamulator.world_manager import WorldManager
 
 map_app = typer.Typer(
-    help="Whole-planet map products: presentation images (layers, atlas, globe, display) "
-    "and data exports (info, export, validate, open).",
+    help="Whole-planet map products: presentation images (layers, atlas, globe, display), "
+    "plate inference, and data exports (info, export, validate, open).",
     no_args_is_help=True,
 )
 region_app = typer.Typer(

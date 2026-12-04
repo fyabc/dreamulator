@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "model_id": "earth-gbt-pb2002-v1",
+  "model_format": "hgb-tree-npz-v1",
+  "training_sklearn": "1.9.1",
+  "runtime_dependencies": ["numpy", "numba"],
+  "feature_resolution": [4096, 2048],
+  "features": [
+    "elev",
+    "anom_s",
+    "anom_m",
+    "relief",
+    "relief_200",
+    "slope",
+    "coh",
+    "rough",
+    "log_dist_coast",
+    "log_dist_deep",
+    "log_dist_trench"
+  ],
+  "calibration": "Global Earth elevation at 4096x2048 with PB2002 plate-boundary labels",
+  "license": "Project-generated weights; MIT for this repository. PB2002 polygons are not redistributed.",
+  "variants": {
+    "full": {
+      "file": "earth_full_trees.npz",
+      "sha256": "e066fe5d3bc0f8da90e6093f5d72326cc3b6749a4e8605a8116d4f276adc818f",
+      "bytes": 826578,
+      "description": "Trained on Earth with real seafloor elevation."
+    },
+    "backfill": {
+      "file": "earth_backfill_trees.npz",
+      "sha256": "930148a3d2c675ba6abe8592b39395df65613f5c7a26d8edbd09cf4deb735d37",
+      "bytes": 833986,
+      "description": "Trained on Earth with the ocean replaced by the medial-axis age-depth backfill used at inference time."
+    }
+  }
+}
