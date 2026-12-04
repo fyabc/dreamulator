@@ -445,6 +445,42 @@ def run_tectonic_evolution(
         if stranded:
             logger.info("  Boundary swaps: merged %d stranded fragments", stranded)
         cell_map = _merge_plate_enclaves(mesh, cell_map)
+    # Remove hairline necks and slender protrusions from the plates big enough
+    # to read as continents.  Earth's large plates have no connections
+    # narrower than the 200 km scale (erosion-split test), while the carved
+    # and shaped outlines can grow chain-like lobes joined by a few cells.
+    # A morphological opening reassigns the thin cells to their majority
+    # neighbour; any lobe that loses its connection is cleaned up by the
+    # connectivity pass below.
+    cell_map = _remove_plate_necks(mesh, cell_map)
+    # Final guarantee: every plate is a single connected region.  Shaping,
+    # enclosure cleanup and rifting can strand a lobe that survives the
+    # size-thresholded enclave merge; keeping only the largest component and
+    # reassigning the rest to its majority neighbour removes the exclaves
+    # without moving the main partition.
+    from .plate_generator import _merge_disconnected_components
+
+    cell_map, stranded = _merge_disconnected_components(mesh, cell_map)
+    if stranded:
+        logger.info("  Merged %d stranded plate fragments", stranded)
+    # Canonical IDs: merges and cleanup consume plate ids in an order that can
+    # depend on internal iteration order, so the same geometric partition can
+    # come back with different plate_XXX labels across runs.  Renaming by
+    # area (largest first, ties by smallest cell id) makes the labels a pure
+    # function of the final geometry, which keeps the frontend's plate names
+    # reproducible.
+    areas: dict[str, float] = {}
+    first_cell: dict[str, int] = {}
+    for cid, pid in cell_map.items():
+        areas[pid] = areas.get(pid, 0.0) + float(mesh.cells[cid].area_km2)
+        first_cell[pid] = min(first_cell.get(pid, cid), cid)
+    order = sorted(areas, key=lambda pid: (-areas[pid], first_cell[pid]))
+    rename = {pid: f"plate_{i:03d}" for i, pid in enumerate(order)}
+    if any(old != new for old, new in rename.items()):
+        cell_map = {cid: rename[pid] for cid, pid in cell_map.items()}
+        for plate in plates_out:
+            plate.id = rename.get(plate.id, plate.id)
+        plates_out.sort(key=lambda plate: plate.id)
     _rebuild_plate_cells(mesh, cell_map, plates_out)
     return plates_out, cell_map
 
@@ -542,6 +578,103 @@ def _plate_speeds(
         w = np.power(w, max(0.0, float(exponent)))
     mean = float(w.mean())
     return w / mean if mean > 0 else w
+
+
+def _remove_plate_necks(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    *,
+    max_radius: int = 8,
+    min_share: float = 0.01,
+    min_lobe_fraction: float = 0.05,
+) -> dict[int, str]:
+    """Cut narrow necks that join a small lobe to a plate's main body.
+
+    Eroding a plate from its boundary eventually separates a lobe connected
+    through a thin neck; the first erosion radius where that happens gives
+    the neck's half-width.  The lobe and the neck are then reassigned to the
+    surrounding plate, leaving the main body compact.  Earth's plates show no
+    such splits at the 200 km scale, so this removes a generator artefact
+    rather than a real plate shape.  Only plates above ``min_share`` are
+    processed; genuine long microplate slivers stay untouched.
+    """
+    n = mesh.num_cells
+    area = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
+    total = float(area.sum())
+    by_plate: dict[str, list[int]] = {}
+    for cid, pid in cell_map.items():
+        by_plate.setdefault(pid, []).append(cid)
+    new_map = dict(cell_map)
+    for pid, cids in by_plate.items():
+        cells = {int(cid) for cid in cids if new_map.get(cid) == pid}
+        if total <= 0.0 or len(cells) < 200:
+            continue
+        if float(area[np.asarray(sorted(cells), dtype=np.int64)].sum()) / total < min_share:
+            continue
+        dist: dict[int, int] = {}
+        queue: deque[int] = deque()
+        for cid in cells:
+            if any(new_map.get(nb) != pid for nb in mesh.cells[cid].neighbors if 0 <= nb < n):
+                dist[cid] = 0
+                queue.append(cid)
+        while queue:
+            u = queue.popleft()
+            for nb in mesh.cells[u].neighbors:
+                if nb in cells and nb not in dist:
+                    dist[nb] = dist[u] + 1
+                    queue.append(nb)
+        remove: set[int] = set()
+        for k in range(1, max_radius + 1):
+            eroded = {cid for cid in cells if dist.get(cid, 0) >= k}
+            if not eroded:
+                break
+            seen: set[int] = set()
+            comps: list[list[int]] = []
+            for start in eroded:
+                if start in seen:
+                    continue
+                comp = [start]
+                seen.add(start)
+                stack = [start]
+                while stack:
+                    u = stack.pop()
+                    for nb in mesh.cells[u].neighbors:
+                        if nb in eroded and nb not in seen:
+                            seen.add(nb)
+                            comp.append(nb)
+                            stack.append(nb)
+                comps.append(comp)
+            if len(comps) < 2:
+                continue
+            comps.sort(key=len, reverse=True)
+            if len(comps[1]) < max(20, int(min_lobe_fraction * len(cells))):
+                continue
+            for comp in comps[1:]:
+                region = set(comp)
+                frontier = list(comp)
+                for _ in range(k):
+                    nxt: list[int] = []
+                    for u in frontier:
+                        for nb in mesh.cells[u].neighbors:
+                            if nb in cells and nb not in region:
+                                region.add(nb)
+                                nxt.append(nb)
+                    frontier = nxt
+                remove |= region
+            break
+        if not remove:
+            continue
+        for cid in remove:
+            if new_map.get(cid) != pid:
+                continue
+            votes: dict[str, int] = {}
+            for nb in mesh.cells[cid].neighbors:
+                other = new_map.get(nb)
+                if other is not None and other != pid:
+                    votes[other] = votes.get(other, 0) + 1
+            if votes:
+                new_map[cid] = max(votes, key=lambda key: votes[key])
+    return new_map
 
 
 def _seed_initial_boundary_state(

@@ -862,6 +862,39 @@ def run_terrain_pipeline(
         result.stage_timings["truth"] = time.time() - t
         _stage_end(result.stage_timings["truth"])
 
+    # Canonical plate ids, last chance: downstream stages (terrain/ice) may
+    # rebuild plate membership in an internal order, so the same geometric
+    # partition can reach the export with different plate_XXX labels.  Name
+    # each region by area (largest first, ties by smallest cell id) so the
+    # final labels are a pure function of the geometry.
+    if result.mesh is not None and result.plates:
+        groups: dict[str, list[int]] = {}
+        for cell in result.mesh.cells:
+            if cell.plate_id:
+                groups.setdefault(cell.plate_id, []).append(cell.id)
+        if groups:
+            areas = {
+                pid: sum(result.mesh.cells[cid].area_km2 for cid in cids)
+                for pid, cids in groups.items()
+            }
+            first_cell = {pid: min(cids) for pid, cids in groups.items()}
+            order = sorted(groups, key=lambda pid: (-areas[pid], first_cell[pid]))
+            rename = {old: f"plate_{i:03d}" for i, old in enumerate(order)}
+            if any(old != new for old, new in rename.items()):
+                for cell in result.mesh.cells:
+                    if cell.plate_id in rename:
+                        cell.plate_id = rename[cell.plate_id]
+                for plate in result.plates:
+                    old_id = plate.id
+                    plate.id = rename.get(old_id, old_id)
+                    if old_id in groups:
+                        plate.cell_ids = groups[old_id]
+                present = set(rename.values())
+                result.plates = sorted(
+                    (plate for plate in result.plates if plate.id in present),
+                    key=lambda plate: plate.id,
+                )
+
     # ---- Stage 8: Export ----
     if "export" in ordered:
         _stage_begin("export", on_progress)

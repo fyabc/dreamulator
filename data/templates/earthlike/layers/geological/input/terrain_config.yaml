@@ -11,6 +11,11 @@ terrain:
   jitter_sigma: 0.3        # CVT seed jitter before Lloyd relaxation
   lloyd_iterations: 8      # Lloyd relaxation iterations
   continental_elevation_m: 650.0   # eroded craton base (Earth land mode ~200–500 m)
+  initial_relief_amplitude_m: 5000.0  # inherited broad relief at t=0 (prior orogens/cratons)
+  initial_relief_scale_km: 3000.0
+  initial_relief_craton_factor: 0.5
+  initial_relief_skew: 1.0
+  initial_relief_skew_power: 1.0
   oceanic_elevation_m: -3800.0     # abyssal base
   boundary_influence_km: 250.0     # orogen shoulder half-width
   divergent_width_km: 100.0        # rift valley width

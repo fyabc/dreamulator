@@ -679,7 +679,7 @@ def _roughen_microplates(
     is untouched.
     """
     n = mesh.num_cells
-    groups: dict[str, set[int]] = {pid: set() for pid in plate_ids}
+    groups: dict[str, set[int]] = {pid: set() for pid in sorted(plate_ids)}
     for cid, pid in cell_map.items():
         if pid in groups:
             groups[pid].add(cid)
