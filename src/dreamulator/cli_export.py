@@ -62,8 +62,8 @@ from dreamulator.media.terrain_blend import RefinementMode
 from dreamulator.world_manager import WorldManager
 
 map_app = typer.Typer(
-    help="Whole-planet map products: presentation images (layers, globe, display) and "
-    "data exports (info, export, validate, open).",
+    help="Whole-planet map products: presentation images (layers, atlas, globe, display) "
+    "and data exports (info, export, validate, open).",
     no_args_is_help=True,
 )
 region_app = typer.Typer(
@@ -1681,7 +1681,79 @@ def export_migrate_layout(
         raise typer.Exit(code=1)
 
 
+def export_atlas(
+    world: str = typer.Argument(help="World name"),
+    maps: str = typer.Option(
+        "boundary-types,crust,elevation,plates",
+        "--maps",
+        "-m",
+        help="Comma-separated atlas sheets: boundary-types,crust,elevation,plates",
+    ),
+    planet: str | None = typer.Option(None, "--planet", "-p", help="Planet ID"),
+    branch: str | None = typer.Option(None, "--branch", "-b", help="Branch name"),
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Output directory (default: exports/map-atlas/<world>-<planet>)",
+    ),
+    data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
+    dpi: int = typer.Option(180, "--dpi", help="Raster resolution"),
+    font: Path | None = typer.Option(
+        None, "--font", help="Optional CJK font file for titles and legends"
+    ),
+) -> None:
+    """Render the standard geological atlas (GPlates-style reference sheets)."""
+    _set_data_dir(data_dir)
+    from dreamulator.map.atlas import ATLAS_MAPS, render_atlas
+    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+
+    requested = [name.strip() for name in maps.split(",") if name.strip()]
+    invalid = [name for name in requested if name not in ATLAS_MAPS]
+    if not requested or invalid:
+        console.print(f"[red]Unknown atlas sheet(s): {', '.join(invalid) or '(none)'}[/red]")
+        console.print(f"  Valid sheets: {', '.join(ATLAS_MAPS)}")
+        raise typer.Exit(code=2) from None
+
+    mgr = WorldManager()
+    try:
+        world_dir = mgr.world_dir(world)
+    except FileNotFoundError:
+        console.print(f"[red]World '{world}' not found[/red]")
+        raise typer.Exit(code=1) from None
+    mm = MapManager(world_dir, branch)
+    planet_id = planet
+    if planet_id is None:
+        planets = mm.list_planets_with_maps()
+        if not planets:
+            console.print("[red]No map data found for this world.[/red]")
+            raise typer.Exit(code=1) from None
+        planet_id = planets[0]
+    map_dir = mm._maps_dir(planet_id)
+    mesh_file = find_mesh_file(map_dir) if map_dir is not None else None
+    if mesh_file is None:
+        console.print(f"[red]No mesh file found for planet '{planet_id}'.[/red]")
+        raise typer.Exit(code=1) from None
+    mesh = load_cvt_mesh_model(mesh_file)
+    out = output or (Path("exports") / "map-atlas" / f"{world}-{planet_id}")
+    console.print(
+        f"Rendering {len(requested)} atlas sheet(s) for {world}/{planet_id} "
+        f"({mesh.num_cells:,} cells) → {out}"
+    )
+    paths = render_atlas(
+        mesh,
+        f"{world}/{planet_id}",
+        out,
+        maps=tuple(requested),
+        dpi=dpi,
+        font_path=font,
+    )
+    for path in paths:
+        console.print(f"  [green]{path}[/green]")
+
+
 map_app.command("layers")(export_layers)
+map_app.command("atlas")(export_atlas)
 map_app.command("globe")(export_clouds)
 map_app.command("display")(export_display)
 map_app.command("migrate-layout")(export_migrate_layout)

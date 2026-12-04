@@ -114,6 +114,7 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "tectonic_dt_my",
             "tectonic_duration_my",
             "tectonic_output_time_my",
+            "initial_boundary_age_my",
             "tectonic_mode",
             "tectonic_algorithm",
             "resample_every",

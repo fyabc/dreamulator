@@ -544,6 +544,97 @@ def _plate_speeds(
     return w / mean if mean > 0 else w
 
 
+def _seed_initial_boundary_state(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    plates: list[TectonicPlate],
+    age_my: float,
+    radius_km: float,
+) -> None:
+    """Seed t=0 with the boundary history that came before it.
+
+    For every cross-plate boundary cell, the present Euler poles give the
+    relative normal velocity.  Integrating it over ``age_my`` — the assumed
+    time the boundary has already been active at t=0 — fills the cumulative
+    convergence/divergence and convergent-run fields.  Quick mode therefore
+    opens with mature orogen and rift widths rather than a zero-history start,
+    and evolving mode begins from exactly the same inherited state and adds
+    its own steps.  The cumulative values are capped at the orogen contract's
+    3,000 km convergence and a 1,000 km divergence floor, so a fast boundary
+    cannot manufacture an arbitrarily wide belt.
+    """
+    n = mesh.num_cells
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    plate_dict = {p.id: p for p in plates}
+    sums: dict[str, np.ndarray] = {}
+    for cid, pid in cell_map.items():
+        acc = sums.get(pid)
+        if acc is None:
+            sums[pid] = xyz[cid].copy()
+        else:
+            acc += xyz[cid]
+    centroids = {pid: sums[pid] / (float(np.linalg.norm(sums[pid])) or 1.0) for pid in sums}
+
+    for cell in mesh.cells:
+        cell.cumulative_convergence_km = 0.0
+        cell.cumulative_divergence_km = 0.0
+        cell.convergent_duration_my = 0.0
+        cell.convergent_run_km = 0.0
+    if age_my <= 0.0:
+        return
+
+    for cid in range(n):
+        pid_a = cell_map.get(cid)
+        pa = plate_dict.get(pid_a) if pid_a is not None else None
+        ca = centroids.get(pid_a) if pid_a is not None else None
+        if pa is None or ca is None:
+            continue
+        best_conv = 0.0
+        best_div = 0.0
+        a = xyz[cid]
+        for nb in mesh.cells[cid].neighbors:
+            if not (0 <= nb < n):
+                continue
+            qid = cell_map.get(nb)
+            if qid is None or qid == pid_a:
+                continue
+            pb = plate_dict.get(qid)
+            cb = centroids.get(qid)
+            if pb is None or cb is None:
+                continue
+            b = xyz[nb]
+            mid = a + b
+            norm_mid = float(np.linalg.norm(mid))
+            if norm_mid < 1e-9:
+                continue
+            mid /= norm_mid
+            tangent = b - a
+            tangent -= mid * float(np.dot(mid, tangent))
+            norm_t = float(np.linalg.norm(tangent))
+            if norm_t < 1e-9:
+                continue
+            tangent /= norm_t
+            normal = np.cross(mid, tangent)
+            normal /= float(np.linalg.norm(normal)) or 1.0
+            if float(np.dot(normal, cb - ca)) < 0.0:
+                normal = -normal
+            va = _plate_velocity_cm_yr(pa, mid, radius_km)
+            vb = _plate_velocity_cm_yr(pb, mid, radius_km)
+            v_n = float(np.dot(va - vb, normal))
+            if v_n > 0.0:
+                best_conv = max(best_conv, v_n)
+            else:
+                best_div = max(best_div, -v_n)
+        if best_conv > 0.1:
+            km = min(3000.0, best_conv * 10.0 * age_my)
+            mesh.cells[cid].cumulative_convergence_km = km
+            mesh.cells[cid].convergent_duration_my = age_my
+            mesh.cells[cid].convergent_run_km = km
+        if best_div > 0.1:
+            mesh.cells[cid].cumulative_divergence_km = min(1000.0, best_div * 10.0 * age_my)
+
+
 def _evolve_cortial2019(
     mesh: CVTMesh,
     plates: list[TectonicPlate],
@@ -585,6 +676,16 @@ def _evolve_cortial2019(
         for cid in p.cell_ids:
             cell_plate_map[cid] = p.id
 
+    # Shared initial state: give t=0 the boundary history that preceded it.
+    # Quick mode returns this seeded state; evolving starts from it and adds.
+    _seed_initial_boundary_state(
+        mesh,
+        cell_plate_map,
+        plates,
+        float(config.initial_boundary_age_my),
+        float(config.radius_km),
+    )
+
     # Persistent per-plate size weights — area at birth.  The re-partition
     # divides space proportionally to these (multiplicatively weighted
     # Voronoi), so the birth-time size skew survives the Lloyd-style
@@ -600,12 +701,8 @@ def _evolve_cortial2019(
     arc_state: dict[tuple[str, str], float] = {}
 
     if num_steps <= 0:
-        # Present-day snapshot at t = 0: no history has accumulated yet.
-        for cell in mesh.cells:
-            cell.cumulative_convergence_km = 0.0
-            cell.cumulative_divergence_km = 0.0
-            cell.convergent_duration_my = 0.0
-            cell.convergent_run_km = 0.0
+        # Quick snapshot at t = 0: the inherited boundary state seeded above
+        # is already written to the cells and is returned unchanged.
         return plates, cell_plate_map, plate_weight, arc_state
 
     # Cumulative convergence / divergence arrays for the whole evolution
@@ -616,13 +713,16 @@ def _evolve_cortial2019(
     _n = mesh.num_cells
     _cell_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells], dtype=np.float64)
     _tree = cKDTree(_cell_xyz)
-    s_arr = np.zeros(_n, dtype=np.float64)  # cumulative convergence (km)
-    e_arr = np.zeros(_n, dtype=np.float64)  # cumulative divergence (km)
+    # Start from the shared t=0 state instead of zero: the inherited
+    # convergence/divergence is the history before t=0, and the run fields
+    # let the orogen contract treat the boundary as already active.
+    s_arr = np.array([c.cumulative_convergence_km for c in mesh.cells], dtype=np.float64)
+    e_arr = np.array([c.cumulative_divergence_km for c in mesh.cells], dtype=np.float64)
     # Continuous convergent stretch per cell (history contract §3.3): time and
     # convergence since the cell last became a convergent boundary; reset when
     # the boundary leaves it.
-    run_my = np.zeros(_n, dtype=np.float64)
-    run_km = np.zeros(_n, dtype=np.float64)
+    run_my = np.array([c.convergent_duration_my for c in mesh.cells], dtype=np.float64)
+    run_km = np.array([c.convergent_run_km for c in mesh.cells], dtype=np.float64)
 
     # Pre-build CSR adjacency for fast BFS (trench-arc relaxation).
     # Flattened neighbour lists: offsets[i]..offsets[i+1]-1 index into nbrs_flat.

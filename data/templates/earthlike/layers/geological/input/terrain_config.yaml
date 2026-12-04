@@ -122,6 +122,7 @@ plates:
   plate_algorithm: cortial2019
   tectonic_mode: quick       # quick = 现状快照（t=0）；evolving = 按 tectonic_duration_my 正向演化
   tectonic_algorithm: cortial2019   # 正向模拟算法；"" = 不跑构造阶段
+  initial_boundary_age_my: 10.0  # t=0 = end of 10 Myr of prior boundary history
   tectonic_duration_my: 76.0  # evolving 的总时长（My）；δt 由最快板块推出，步数 = 时长 / δt
   tectonic_dt_my: 0.0      # step size in Myr (0 = auto-scale)
   rift_rate_per_my: 0.0031  # plate rifting rate per My (lower = large plates survive)
@@ -152,7 +153,7 @@ plates:
   # per-plate kinematic inference keeps continents following plate outlines
   # (irregular coasts), while the seed field trades that for fewer, rounder
   # nuclei.  Enable per world when a few large round continents are wanted.
-  continent_seeding_enabled: false
+  continent_seeding_enabled: true
   continent_count: 6       # seed nuclei; 0 = one global fBm field, no seeds
   continent_size_variety: 0.4  # log-uniform seed size contrast
   continent_seed_weight: 0.6   # weight of the seed-distance term
