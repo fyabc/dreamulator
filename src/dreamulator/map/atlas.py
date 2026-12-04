@@ -93,6 +93,37 @@ def _base_axes(title: str, font: Any) -> tuple[Any, Any]:
     return fig, ax
 
 
+def _plate_boundary_segments(
+    mesh: CVTMesh,
+    pid: np.ndarray,
+    btype: np.ndarray,
+    lon: np.ndarray,
+    lat: np.ndarray,
+) -> dict[str, list[list[tuple[float, float]]]]:
+    """Projected cross-plate edges grouped by boundary type.
+
+    A plate boundary is drawn as the mesh edge between two neighbouring cells
+    of different plates, so the line follows the actual partition rather than
+    a fitted curve.  Dateline-crossing edges are skipped (Mollweide would wrap
+    them across the map).
+    """
+    n = mesh.num_cells
+    segments: dict[str, list[list[tuple[float, float]]]] = {kind: [] for kind in BOUNDARY_COLORS}
+    for i, cell in enumerate(mesh.cells):
+        for j in cell.neighbors:
+            if not (0 <= j < n) or i >= j or pid[j] == pid[i]:
+                continue
+            if abs(float(lon[j]) - float(lon[i])) > np.pi:
+                continue
+            kind = btype[i] if btype[i] in BOUNDARY_COLORS else btype[j]
+            if kind not in BOUNDARY_COLORS:
+                kind = "transform"
+            x1, y1 = _mollweide_xy(lon[i], lat[i])
+            x2, y2 = _mollweide_xy(lon[j], lat[j])
+            segments[kind].append([(float(x1), float(y1)), (float(x2), float(y2))])
+    return segments
+
+
 def _boundary_and_coast_masks(mesh: CVTMesh) -> tuple[np.ndarray, np.ndarray]:
     n = mesh.num_cells
     pid = np.array([c.plate_id or "" for c in mesh.cells])
@@ -245,16 +276,26 @@ def render_atlas(
         ax.scatter(
             *_mollweide_xy(lon[coast], lat[coast]), s=0.5, c="#1f4e79", linewidths=0, zorder=3
         )
-        for kind, color in BOUNDARY_COLORS.items():
-            ids = np.flatnonzero(boundary & (btype == kind))
-            ax.scatter(
-                *_mollweide_xy(lon[ids], lat[ids]),
-                s=0.35,
-                c=color,
-                alpha=0.55,
-                linewidths=0,
-                zorder=4,
+        from matplotlib.collections import LineCollection
+
+        boundary_segs = _plate_boundary_segments(mesh, pid, btype, lon, lat)
+        all_segs = [seg for segs in boundary_segs.values() for seg in segs]
+        if all_segs:
+            ax.add_collection(
+                LineCollection(all_segs, colors="white", linewidths=1.2, alpha=0.75, zorder=5)
             )
+        for kind, color in BOUNDARY_COLORS.items():
+            if boundary_segs[kind]:
+                ax.add_collection(
+                    LineCollection(
+                        boundary_segs[kind],
+                        colors=color,
+                        linewidths=0.7,
+                        alpha=0.95,
+                        zorder=6,
+                    )
+                )
+        _legend(ax, font)
         cbar = fig.colorbar(image, ax=ax, orientation="horizontal", fraction=0.035, pad=0.06)
         cbar.set_label("elevation (m)", fontproperties=font, fontsize=9)
         cbar.ax.tick_params(labelsize=8)
