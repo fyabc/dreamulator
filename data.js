@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796045601369,
+  "lastUpdate": 1796356121747,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -236,6 +236,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00008343338935395404",
             "extra": "mean: 4.109872600000131 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "b4f60c52c404b08c2271792b07e1b11747d07614",
+          "message": "feat(map): shared t=0 boundary history and geology atlas command\n\n- Seed quick and evolving from the same inherited boundary state\n  (initial_boundary_age_my) and use the craton-seeded continental field,\n  so t=0 is the end of prior history rather than a zero-history start.\n- Add `dreamulator map atlas` for GPlates-style reference sheets\n  (boundary types, crust, elevation, plate partition) with selectable\n  sheets, DPI and optional CJK font.\n- Sync the earthlike template and retire the temporary plotting script.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T11:46:12+08:00",
+          "tree_id": "a95ce1999f95b33b04662d6c4d65859b53bd55e8",
+          "url": "https://github.com/fyabc/dreamulator/commit/b4f60c52c404b08c2271792b07e1b11747d07614"
+        },
+        "date": 1796356121353,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.28396103426828767,
+            "unit": "iter/sec",
+            "range": "stddev: 0.41412961562281264",
+            "extra": "mean: 3.5216099370000022 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.9306671121736927,
+            "unit": "iter/sec",
+            "range": "stddev: 0.054719946872909236",
+            "extra": "mean: 254.40974050000165 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.656246620169992,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9569306602135234",
+            "extra": "mean: 603.7748169999967 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 913.400498720802,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000661375495712337",
+            "extra": "mean: 1.09480999999505 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 197.61545337013422,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00005603314418414276",
+            "extra": "mean: 5.060333000005812 msec\nrounds: 5"
           }
         ]
       }
