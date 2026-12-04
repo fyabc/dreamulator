@@ -10,8 +10,8 @@ terrain:
   num_nodes: 200000        # CVT mesh resolution (engine default: 100k, visibly coarse)
   jitter_sigma: 0.3        # CVT seed jitter before Lloyd relaxation
   lloyd_iterations: 8      # Lloyd relaxation iterations
-  continental_elevation_m: 650.0   # eroded craton base (Earth land mode ~200–500 m)
-  initial_relief_amplitude_m: 5000.0  # inherited broad relief at t=0 (prior orogens/cratons)
+  continental_elevation_m: 350.0   # eroded craton base (Earth land mode ~200–500 m)
+  initial_relief_amplitude_m: 4250.0  # inherited broad relief at t=0 (prior orogens/cratons)
   initial_relief_scale_km: 3000.0
   initial_relief_craton_factor: 0.5
   initial_relief_skew: 1.0
