@@ -1058,6 +1058,10 @@ class TerrainPipelineConfig:
     # broad intra-plate swells are visible even on high-elevation plates
     # (plate_elevation_spread_m can push base elevation to 2000m+).
     regional_noise_amplitude_land_m: float = 1800.0
+    # Damp high-frequency land noise away from active plate boundaries.  The
+    # craton interiors should be broad low plains, not a white-noise field.
+    interior_noise_floor: float = 0.35
+    interior_noise_distance_scale_km: float = 1200.0
     regional_noise_amplitude_ocean_m: float = 1200.0
 
     # Climate simulation (Phase 3A: Energy Balance Model + wind + precipitation)

@@ -1395,22 +1395,23 @@ def _synthesize_asymmetric(
         config.noise_amplitude_ocean_m,
     )
 
-    # Boundary-proximity factor.
-    # Near boundaries: up to 1.5× noise (rugged mountains).
-    # Plate interiors: 1.2× base noise (enough texture on high plateaus).
-    shoulder_sigma = config.boundary_influence_km
-    interior_factor = np.full(n, 1.2, dtype=np.float64)
+    # Boundary-proximity factor: active margins keep rugged noise; stable
+    # continental interiors are damped toward broad low plains.  The ocean
+    # keeps its own texture and is not damped here.
+    land_noise = base >= 0.0
+    interior_factor = np.ones(n, dtype=np.float64)
+    floor = min(1.0, max(0.0, float(config.interior_noise_floor)))
+    scale_km = max(100.0, float(config.interior_noise_distance_scale_km))
     for i, cell in enumerate(mesh.cells):
+        if not land_noise[i]:
+            continue
         d = cell.distance_to_boundary_km
-        if d is not None and d < 1.2 * shoulder_sigma:
-            interior_factor[i] = 1.2 + 0.3 * float(
-                _dual_boundary_falloff(
-                    np.array([d]),
-                    config.boundary_ridge_sigma_km,
-                    shoulder_sigma,
-                    config.boundary_shoulder_strength,
-                )[0]
-            )
+        if d is None:
+            d = scale_km
+        factor = floor + (1.0 - floor) * min(float(d) / scale_km, 1.0)
+        if craton_core is not None and bool(craton_core[i]):
+            factor *= 0.7
+        interior_factor[i] = factor
 
     # 6. Combine
     logger.info("  Step 6/6: Combining components")
