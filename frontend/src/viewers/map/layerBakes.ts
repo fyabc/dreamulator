@@ -468,9 +468,15 @@ function buildCellPalettes(
       const c = palette.get(cell.plate_id)
       if (c) plates.set(cell.id, c)
     }
-    // Boundary/crust feature
+    // Boundary/crust feature.  boundary_type is propagated several cells
+    // inland for terrain forcing; only the plate-edge cells (distance 0) are
+    // the visible boundary.  Older meshes without the distance field fall
+    // back to the propagated type.
     const bType = cell.boundary_type as BoundaryType | null
-    if (bType) {
+    const atPlateEdge =
+      bType != null &&
+      (cell.distance_to_boundary_km == null || cell.distance_to_boundary_km <= 1e-6)
+    if (atPlateEdge) {
       boundaries.set(cell.id, BOUNDARY_COLORS[bType])
     } else if (cell.hotspot_id) {
       boundaries.set(cell.id, HOTSPOT_COLOR)

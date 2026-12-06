@@ -2064,7 +2064,7 @@ def _assign_nucleus_thickness_crust(
             offset = (
                 float(nucleus_satellite_offset)
                 * radius0
-                * float(rng.uniform(0.65, 1.0))
+                * float(rng.uniform(0.85, 1.25))
             )
             sat_center = (
                 centre
@@ -2128,7 +2128,7 @@ def _assign_nucleus_thickness_crust(
                 xyz,
                 sat_radius0,
                 rng,
-                nucleus_local_warp_amplitude,
+                nucleus_local_warp_amplitude * 1.5,
                 nucleus_local_warp_scale_factor,
             )
             field = np.maximum(field, sat_field)
@@ -2191,11 +2191,20 @@ def _assign_nucleus_thickness_crust(
                 math.log(max(1.0, float(nucleus_aspect_max))),
             )
         )
-        micro_n = min(8, harmonics)
-        micro_amps = rng.normal(0.0, 0.11 / (1.0 + 0.10 * np.arange(micro_n)))
-        _harmonic_floor(micro_amps, nucleus_harmonic_floor, rng)
+        micro_n = min(16, harmonics)
+        micro_amps = rng.normal(0.0, 0.16 / (1.0 + 0.08 * np.arange(micro_n)))
+        _harmonic_floor(micro_amps, max(0.16, nucleus_harmonic_floor), rng)
         micro_phases = rng.uniform(0.0, 2.0 * math.pi, size=micro_n)
-        micro_cap = 0.45 * max(0.18, float(micro_radius0) * 2.0) / micro_aspect
+        # Cap a micro against its actual nearest neighbour, not against its
+        # own radius.  The old cap (0.45 * 2R) truncated every micro to a
+        # small ellipse and erased the higher harmonics.
+        other_centers = list(centers_for_seeds) + micro_centers
+        other_angles = [
+            math.acos(max(-1.0, min(1.0, float(micro_center @ other))))
+            for other in other_centers
+        ]
+        nearest_other = min(other_angles) if other_angles else math.pi
+        micro_cap = 0.45 * nearest_other / micro_aspect
         micro_field = _star_nucleus_field(
             xyz,
             micro_center,
@@ -2212,9 +2221,66 @@ def _assign_nucleus_thickness_crust(
             xyz,
             micro_radius0,
             rng,
-            nucleus_local_warp_amplitude,
+            nucleus_local_warp_amplitude * 1.5,
             nucleus_local_warp_scale_factor,
         )
+        # Give a microcontinent 1–2 external sibling nuclei so it is not a
+        # single capped ellipse.  They overlap the parent near the rim and
+        # read as lobes/peninsulas rather than thickening its interior.
+        n_micro_sat = int(rng.integers(2, 4))
+        for _ in range(n_micro_sat):
+            theta = float(rng.uniform(0.0, 2.0 * math.pi))
+            offset = micro_radius0 * float(rng.uniform(0.85, 1.25))
+            sat_center = (
+                micro_center + (micro_u * math.cos(theta) + micro_v * math.sin(theta)) * offset
+            )
+            sat_center /= max(float(np.linalg.norm(sat_center)), 1e-12)
+            sat_helper = (
+                np.array([0.0, 1.0, 0.0])
+                if abs(sat_center[1]) < 0.9
+                else np.array([1.0, 0.0, 0.0])
+            )
+            sat_u = np.cross(sat_center, sat_helper)
+            sat_u /= max(float(np.linalg.norm(sat_u)), 1e-12)
+            sat_v = np.cross(sat_center, sat_u)
+            sat_rot = float(rng.uniform(0.0, 2.0 * math.pi))
+            cos_r, sin_r = math.cos(sat_rot), math.sin(sat_rot)
+            sat_u, sat_v = (
+                sat_u * cos_r + sat_v * sin_r,
+                -sat_u * sin_r + sat_v * cos_r,
+            )
+            sat_aspect = math.exp(
+                rng.uniform(
+                    math.log(max(1.0, float(nucleus_aspect_min))),
+                    math.log(max(1.0, float(nucleus_aspect_max))),
+                )
+            )
+            sat_radius0 = micro_radius0 * float(rng.uniform(0.4, 0.6))
+            sat_n = min(10, micro_n)
+            sat_amps = rng.normal(0.0, 0.16 / (1.0 + 0.08 * np.arange(sat_n)))
+            _harmonic_floor(sat_amps, max(0.16, nucleus_harmonic_floor), rng)
+            sat_phases = rng.uniform(0.0, 2.0 * math.pi, size=sat_n)
+            sat_cap = 0.45 * max(0.18, sat_radius0 * 2.0) / sat_aspect
+            sat_field = _star_nucleus_field(
+                xyz,
+                sat_center,
+                sat_radius0,
+                sat_aspect,
+                sat_u,
+                sat_v,
+                sat_amps,
+                sat_phases,
+                sat_cap,
+            )
+            sat_field = sat_field + _local_nucleus_warp(
+                mesh,
+                xyz,
+                sat_radius0,
+                rng,
+                nucleus_local_warp_amplitude,
+                nucleus_local_warp_scale_factor,
+            )
+            field = np.maximum(field, sat_field)
         field = np.maximum(field, micro_field)
         micro_centers.append(micro_center)
 
