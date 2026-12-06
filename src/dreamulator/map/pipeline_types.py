@@ -859,6 +859,11 @@ class TerrainPipelineConfig:
     ice_cap_max_m: float = 500.0
     # Per-plate random base elevation offset (creates inter-plate variation)
     plate_elevation_spread_m: float = 1500.0
+    # Fraction of that offset retained by continental crust.  The offset is a
+    # crude dynamic-topography term; applying it fully to a large continent
+    # lowers an entire plate's land below sea level and shreds it into shallow
+    # seas.  Oceanic cells keep the full offset.
+    plate_offset_land_fraction: float = 0.1
     # Asymmetric mountain profile: 0=symmetric, 0.4=moderate, 1.0=extreme
     mountain_asymmetry: float = 0.4
     # Sub-grid island catalogue (map/island_catalog.py): hotspot chains, island arcs and

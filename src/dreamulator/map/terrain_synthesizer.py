@@ -92,11 +92,6 @@ _ANCHOR_SUPPRESS_BIAS_THRESHOLD = -0.5
 _ANCHOR_SUPPRESS_FLOOR = 0.1
 
 
-# Plate-interior continental cells receive only this fraction of the uniform
-# per-plate offset; the rest is replaced by multi-scale undulation so cratons
-# stay low while plates still differ (Earth: cratons 0–800 m, not +2 km shelves).
-_PLATE_OFFSET_LAND_FRACTION = 0.4
-
 
 # ---------------------------------------------------------------------------
 # Ocean floor age-depth subsidence (plate-cooling model)
@@ -976,7 +971,7 @@ def _synthesize_gaussian(
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]
             if cell.crust_type == "continental":
-                base[i] += _PLATE_OFFSET_LAND_FRACTION * off + und[i]
+                base[i] += config.plate_offset_land_fraction * off + und[i]
             else:
                 base[i] += off
 
@@ -1200,7 +1195,7 @@ def _synthesize_asymmetric(
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]
             if cell.crust_type == "continental":
-                base[i] += _PLATE_OFFSET_LAND_FRACTION * off + und[i]
+                base[i] += config.plate_offset_land_fraction * off + und[i]
             elif not age_valid[i]:  # seafloor of known age: depth is set by the age
                 base[i] += off
     # dynamic topography of the mantle flow, degree-2 about the poloidal axis
