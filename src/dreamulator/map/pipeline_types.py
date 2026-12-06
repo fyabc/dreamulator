@@ -1376,6 +1376,13 @@ class TerrainPipelineConfig:
     ocean_ridge_depth_m: float = 2500.0  # depth at mid-ocean ridge (age=0)
     ocean_subsidence_coeff: float = 350.0  # sqrt(age) multiplier, Earth ≈ 350
     ocean_max_age_myr: float = 100.0  # steady-state age (lithosphere equilibrates)
+    # Quick-history ocean crust age cap.  The terrain age-depth model clamps
+    # separately at ocean_max_age_myr.
+    ocean_crust_max_age_myr: float = 180.0
+    # Quick-history age scale: 1.0 is the literal distance / half-rate age;
+    # values >1 stretch the surviving ocean floor older when the random ridge
+    # network is denser than Earth's.
+    ocean_crust_age_scale: float = 1.0
     ocean_max_age_depth_m: float = 5500.0  # max depth from cooling alone (no trench)
 
     # Fluvial erosion / sediment routing was removed (2026-08-26): at the 200k

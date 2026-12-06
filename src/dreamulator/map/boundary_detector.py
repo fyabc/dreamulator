@@ -575,6 +575,82 @@ def _propagate_boundary_type(
 # ---------------------------------------------------------------------------
 
 
+def _assign_quick_history(mesh: CVTMesh, config: TerrainPipelineConfig) -> None:
+    """Fill the P3 quick-history fields from present ridges and boundary rates.
+
+    Oceanic crust age is geodesic distance from the nearest divergent boundary
+    divided by that boundary's half-spreading rate.  Continental coastal cells
+    get a margin type and the oldest adjacent ocean-floor age; collision ages
+    reuse the tectonic-stage convergence duration where available.
+    """
+    from .distance import geodesic_bfs_with_source
+
+    n = mesh.num_cells
+    oceanic = np.array([c.crust_type == "oceanic" for c in mesh.cells], dtype=np.bool_)
+    ridges = [
+        i
+        for i, c in enumerate(mesh.cells)
+        if c.boundary_type == "divergent" and oceanic[i]
+    ]
+    ages = np.full(n, np.nan, dtype=np.float64)
+    if ridges:
+        reached = geodesic_bfs_with_source(
+            mesh,
+            ridges,
+            config.radius_km,
+            can_expand=lambda cid: bool(oceanic[cid]),
+        )
+        max_age = max(0.0, float(config.ocean_crust_max_age_myr))
+        for cid, (src, distance_km) in reached.items():
+            if not oceanic[cid]:
+                continue
+            rate_cm_yr = abs(float(mesh.cells[src].convergence_rate_cm_yr or 0.0))
+            half_rate_km_myr = max(0.05, 0.5 * rate_cm_yr) * 10.0
+            ages[cid] = min(
+                max_age,
+                distance_km / half_rate_km_myr * max(0.1, float(config.ocean_crust_age_scale)),
+            )
+    for cid, age in enumerate(ages):
+        if np.isfinite(age):
+            mesh.cells[cid].crust_age_myr = float(age)
+
+    # Margin types and ages on continental coast cells.
+    for _cid, cell in enumerate(mesh.cells):
+        if cell.crust_type != "continental":
+            if cell.convergent_duration_my > 0.0:
+                cell.orogen_age_myr = float(cell.convergent_duration_my)
+            continue
+        if cell.convergent_duration_my > 0.0:
+            cell.orogen_age_myr = float(cell.convergent_duration_my)
+        ocean_neighbours = [
+            nb for nb in cell.neighbors if mesh.cells[nb].crust_type == "oceanic"
+        ]
+        if not ocean_neighbours:
+            continue
+        across = [
+            nb
+            for nb in cell.neighbors
+            if mesh.cells[nb].plate_id
+            and mesh.cells[nb].plate_id != cell.plate_id
+            and mesh.cells[nb].boundary_type
+        ]
+        kinds = {mesh.cells[nb].boundary_type for nb in across}
+        if "convergent" in kinds:
+            other_continental = any(
+                mesh.cells[nb].boundary_type == "convergent"
+                and mesh.cells[nb].crust_type == "continental"
+                for nb in across
+            )
+            cell.margin_type = "collision" if other_continental else "active"
+        elif "transform" in kinds:
+            cell.margin_type = "transform"
+        else:
+            cell.margin_type = "passive"
+        nearby = [ages[nb] for nb in ocean_neighbours if np.isfinite(ages[nb])]
+        if nearby:
+            cell.margin_age_myr = float(max(nearby))
+
+
 def detect_boundaries(
     mesh: CVTMesh,
     plates: list[TectonicPlate],
@@ -648,6 +724,7 @@ def detect_boundaries(
     logger.info("  Step 5/5: Propagating boundary types to nearby cells")
     _propagate_boundary_type(mesh, boundary_cell_ids, config)
 
+    _assign_quick_history(mesh, config)
     # Summary
     n_convergent = sum(1 for c in boundary_cell_ids if mesh.cells[c].boundary_type == "convergent")
     n_divergent = sum(1 for c in boundary_cell_ids if mesh.cells[c].boundary_type == "divergent")

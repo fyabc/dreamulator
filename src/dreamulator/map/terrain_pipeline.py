@@ -169,6 +169,10 @@ _BOUNDARIES_CELL_FIELDS = (
     "convergence_rate_cm_yr",
     "tangential_fraction",
     "boundary_type",
+    "crust_age_myr",
+    "margin_type",
+    "margin_age_myr",
+    "orogen_age_myr",
 )
 # 2026-09-30 (user-reported all-cache-hit corruption): the plate path writes
 # more in-place cell fields than the stage payloads captured — crust_type

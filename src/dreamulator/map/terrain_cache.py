@@ -218,6 +218,8 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "boundary_convergent_arc_length_km",
             "boundary_convergent_segment_gap_km",
             "boundary_convergent_segment_length_jitter",
+            "ocean_crust_max_age_myr",
+            "ocean_crust_age_scale",
             "seed",
         ],
         "terrain": None,  # None = all fields except _TERRAIN_FP_EXCLUDES (see below)
@@ -478,7 +480,7 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # re-partition (debt 46); v6: + convergent_duration_my / convergent_run_km
     # (history contract §3.3).
     "tectonics": 9,  # v9: one-sided path + merged main bow for convergent arcs
-    "boundaries": 4,  # v4: convergent arcs split by short transform gaps
+    "boundaries": 6,  # v6: scalable quick-history ocean ages
     # v3 (2026-09-30): deep-ocean floor clamp — continental-crust / coast-ring
     # Earth envelopes (_clamp_deep_ocean_floors in terrain_synthesizer).
     # v4 (2026-10-20): continental shelf on submerged continental crust with a

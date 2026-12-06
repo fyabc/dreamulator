@@ -162,6 +162,20 @@ def _compute_ocean_age_depth(
     )
     # unreached cells carry −1 distances; they are masked out below, keep their age finite
     age_myr = config.ocean_max_age_myr * np.clip(fraction, 0.0, 1.0)
+    # P3 quick history stores the ridge-distance / half-rate age on the mesh;
+    # prefer it over the heuristic fraction whenever present.
+    stored = np.array(
+        [
+            float(c.crust_age_myr) if c.crust_age_myr is not None else np.nan
+            for c in mesh.cells
+        ],
+        dtype=np.float64,
+    )
+    has_stored = np.array(
+        [c.crust_type == "oceanic" for c in mesh.cells], dtype=np.bool_
+    ) & np.isfinite(stored)
+    age_myr[has_stored] = stored[has_stored]
+    valid = valid | has_stored
 
     # ---- Age → depth ----
     depth_m = config.ocean_ridge_depth_m + config.ocean_subsidence_coeff * np.sqrt(age_myr)
