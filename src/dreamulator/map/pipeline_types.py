@@ -891,13 +891,26 @@ class TerrainPipelineConfig:
     # How far back the present plate motion is traced for a hotspot chain (Myr).
     # Earth's Hawaii-Emperor chain spans ~80 Myr; short values give only a few
     # volcanoes.
-    island_hotspot_backtrack_my: float = 40.0
+    island_hotspot_backtrack_my: float = 60.0
     # Past plate motion is unknown in a procedural world.  A nonzero tilt of
     # the Euler axis at a random age produces the kind of bend seen in the
     # Hawaii-Emperor chain; 0 keeps a single small-circle track.
-    island_hotspot_bend_angle_deg: float = 0.0
+    island_hotspot_bend_angle_deg: float = 15.0
     # Relative jitter of the along-chain eruption interval (0 = regular).
-    island_hotspot_spacing_jitter: float = 0.0
+    island_hotspot_spacing_jitter: float = 0.3
+    # Effective along-chain centre spacing.  The flexural spacing (~45 km) is
+    # much smaller than a 50 km cell; sampling it literally merges consecutive
+    # cones into a continuous ridge.  Use a larger display spacing so the map
+    # shows discrete islands with gaps, while the catalogue still records each
+    # edifice.
+    island_hotspot_spacing_km: float = 200.0
+    # Fraction of oceanic hotspots that grow a long track.  Earth has 49
+    # hotspots, but many are weak, continental, or leave only an isolated
+    # volcano rather than a visible chain.
+    island_hotspot_chain_probability: float = 0.55
+    # Relative spread of chain age; 0 = every chain uses the full backtrack
+    # window, 1 = chains can be as short as half of it.
+    island_hotspot_age_variation: float = 0.6
     # Tidal heat history from tidal_heat_history.yaml (map/heat_pipe.py), loaded by the
     # engine: drives the heat-pipe volcanic provinces of a tidally heated body.  None = no
     # heat-pipe provinces.

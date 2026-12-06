@@ -297,8 +297,24 @@ def _build_island_catalog(
         speed_km_yr = abs(omega) * float(np.linalg.norm(np.cross(axis, hs))) * radius_km
         if speed_km_yr <= 1e-9:
             continue
+        spacing_km = max(
+            spacing_km,
+            max(0.0, float(config.island_hotspot_spacing_km)),
+        )
         interval_yr = spacing_km / speed_km_yr
-        max_age_yr = max(0.0, float(config.island_hotspot_backtrack_my)) * 1e6
+        base_age_yr = max(0.0, float(config.island_hotspot_backtrack_my)) * 1e6
+        strength = max(1e-6, flux / _FLUX_MEDIAN_KM3_YR)
+        chain_p = min(
+            1.0,
+            max(0.0, float(config.island_hotspot_chain_probability))
+            * min(1.5, max(0.3, strength**0.25)),
+        )
+        if rng.random() > chain_p:
+            max_age_yr = 0.0
+        else:
+            variation = min(1.0, max(0.0, float(config.island_hotspot_age_variation)))
+            max_age_yr = base_age_yr * float(rng.uniform(1.0 - variation, 1.0))
+        used_cells: set[int] = set()
         bend_deg = float(config.island_hotspot_bend_angle_deg)
         bend_angle = 0.0
         bend_age = float("inf")
@@ -328,6 +344,14 @@ def _build_island_catalog(
             cj = int(cj)
             if cells[cj].plate_id != cell0.plate_id or not oceanic[cj]:
                 break  # the track left the plate or ran onto continental crust
+            if cj in used_cells:
+                step_yr = interval_yr * float(
+                    rng.uniform(1.0 - spacing_jitter, 1.0 + spacing_jitter)
+                )
+                age_yr += step_yr
+                k += 1
+                continue
+            used_cells.add(cj)
             step_yr = interval_yr * float(rng.uniform(1.0 - spacing_jitter, 1.0 + spacing_jitter))
             if k == 0:
                 volume = flux * step_yr * _ABOVE_FLOOR_SHARE
