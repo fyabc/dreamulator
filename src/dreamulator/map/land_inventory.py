@@ -66,7 +66,13 @@ def inventory_land(
     n = mesh.num_cells
     lon = np.array([c.lon for c in mesh.cells], dtype=np.float64)
     lat = np.array([c.lat for c in mesh.cells], dtype=np.float64)
+    xyz = mesh.cell_xyz / np.maximum(
+        np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True), 1e-12
+    )
     area = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
+    thickness = np.array(
+        [float(c.crust_thickness_km or 0.0) for c in mesh.cells], dtype=np.float64
+    )
     land = np.array([c.elevation >= sea_level_m for c in mesh.cells], dtype=np.bool_)
     seen = np.zeros(n, dtype=np.bool_)
     regions: list[LandRegion] = []
@@ -87,13 +93,21 @@ def inventory_land(
         if region_area < min_area_km2:
             continue
         w = area[ids]
+        centre = np.average(xyz[ids], axis=0, weights=w)
+        centre /= max(float(np.linalg.norm(centre)), 1e-12)
+        # A concave/dateline-crossing continent can have its centroid in an
+        # ocean.  Report the thickest interior cell as the representative
+        # point, so the map marker sits on the continent rather than in water.
+        representative = ids[int(np.argmax(thickness[ids]))]
+        centre_lon = float(lon[representative])
+        centre_lat = float(lat[representative])
         regions.append(
             LandRegion(
                 region_id=-1,
                 kind=_kind(region_area),
                 area_km2=region_area,
-                lon=float(np.average(lon[ids], weights=w)),
-                lat=float(np.average(lat[ids], weights=w)),
+                lon=centre_lon,
+                lat=centre_lat,
                 cell_count=len(ids),
                 lon_min=float(np.min(lon[ids])),
                 lon_max=float(np.max(lon[ids])),
