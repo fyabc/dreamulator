@@ -2936,7 +2936,13 @@ def _apply_continental_shelf(
         source_fields, "shelf_shore_depth_m", np.full(len(elevation), -shore_level)
     )
     touched, z_new = _shelf_profile(
-        mesh, elevation, config, -shore_level, shelf_noise, source_fields=source_fields
+        mesh,
+        elevation,
+        config,
+        -shore_level,
+        shelf_noise,
+        rng,
+        source_fields=source_fields,
     )
     if active_flexure is not None:
         eligible = ~active_flexure[touched]
@@ -2952,6 +2958,7 @@ def _shelf_profile(
     config: TerrainPipelineConfig,
     shore_depth: float,
     shelf_noise: np.ndarray,
+    rng: np.random.Generator,
     *,
     source_fields: dict[str, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -3073,9 +3080,26 @@ def _shelf_profile(
             for c in mesh.cells
         ]
     )
-    belt = np.where(active, _ACTIVE_MARGIN_SHELF_KM, _PASSIVE_MARGIN_SHELF_KM)
     coast = np.unique(source[seeds])
-    width[coast] = np.maximum(width[coast], belt[coast])
+    # `shelf_width_km` is a target MEAN, not a uniform floor.  Draw each coast
+    # from a log-normal around it, with active margins narrower as on Earth;
+    # the COB/drowned margin still wins where it is farther out.
+    mean_width = max(0.0, float(config.shelf_width_km))
+    sigma = max(0.0, float(config.shelf_width_variation))
+    target_mean = np.where(active[coast], 0.45 * mean_width, mean_width)
+    if mean_width > 0.0 and sigma > 0.0:
+        # log-normal whose arithmetic mean is target_mean
+        sampled = np.exp(
+            np.log(np.maximum(target_mean, 1e-6))
+            - 0.5 * sigma**2
+            + sigma * rng.standard_normal(len(coast))
+        )
+        sampled = np.clip(sampled, 0.25 * target_mean, 3.0 * target_mean)
+        width[coast] = np.maximum(width[coast], sampled)
+    elif mean_width > 0.0:
+        width[coast] = np.maximum(width[coast], target_mean)
+    type_width = np.zeros(n)
+    type_width[coast] = target_mean
 
     if source_fields is not None:
         from .terrain_source_export import capture_source_field
@@ -3092,7 +3116,7 @@ def _shelf_profile(
         type_field = np.zeros(n)
         active_field = np.zeros(n, dtype=bool)
         drowned_field[reachable] = drowned_width[coastal_source[reachable]] * 1000
-        type_field[reachable] = belt[coastal_source[reachable]] * 1000
+        type_field[reachable] = type_width[coastal_source[reachable]] * 1000
         active_field[reachable] = active[coastal_source[reachable]]
         capture_source_field(source_fields, "shelf_coast_drowned_width_m", drowned_field)
         capture_source_field(source_fields, "shelf_coast_type_width_m", type_field)

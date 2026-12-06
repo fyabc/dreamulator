@@ -915,10 +915,12 @@ class TerrainPipelineConfig:
     # engine: drives the heat-pipe volcanic provinces of a tidally heated body.  None = no
     # heat-pipe provinces.
     tidal_heat_history: TidalHeatHistory | None = None
-    # Continental shelf on/off switch (<= 0 disables the stage).  The shelf
-    # width itself is not a parameter: it is the distance from the coastline
-    # to the continent–ocean boundary of the submerged continental crust.
+    # Continental shelf on/off and target mean platform width (<= 0 disables
+    # the stage).  Per-coast widths are drawn around this mean with a
+    # log-normal spread; the COB/drowned margin can extend the result farther.
+    # Active margins use 45% of the target mean, as on Earth.
     shelf_width_km: float = 150.0
+    shelf_width_variation: float = 0.5
     # Shelf-break depth (m below sea level) ≈ the long-term lowstand: Earth's
     # mean break of 132 m (Shepard 1963) sits at the Last Glacial Maximum sea
     # level of −134 m (Lambeck et al. 2014).  Closure class: approximate
