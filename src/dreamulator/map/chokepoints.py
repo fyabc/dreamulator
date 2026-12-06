@@ -79,9 +79,11 @@ def detect_chokepoints(
     *,
     max_width_km: float = 300.0,
     min_land_area_km2: float = 1.0e5,
+    min_both_land_area_km2: float = 4.0e5,
+    min_isthmus_piece_km2: float = 1.0e6,
     max_land_components: int = 25,
-    max_straits: int = 40,
-    max_isthmuses: int = 20,
+    max_straits: int = 20,
+    max_isthmuses: int = 10,
 ) -> list[Chokepoint]:
     """Return straits and isthmuses on *mesh* at the current sea level.
 
@@ -114,6 +116,8 @@ def detect_chokepoints(
         xa = xyz[np.asarray(ids_a, dtype=np.int64)]
         for ib in range(ia + 1, len(selected)):
             ids_b, area_b = selected[ib]
+            if min(area_a, area_b) < min_both_land_area_km2:
+                continue
             xb = xyz[np.asarray(ids_b, dtype=np.int64)]
             dist, _ = _nearest_pair(xa, xb)
             width = dist * radius
@@ -173,7 +177,8 @@ def detect_chokepoints(
             for comp in thinned_comps:
                 if comp and comp[0] in orig_set and all(c in orig_set for c in comp):
                     pieces.append(comp)
-            big = [p for p in pieces if area[p].sum() >= max(5.0e4, 0.01 * original_area)]
+            min_piece = max(min_isthmus_piece_km2, 0.01 * original_area)
+            big = [p for p in pieces if area[p].sum() >= min_piece]
             if len(big) < 2:
                 continue
             best: tuple[float, int, int] | None = None

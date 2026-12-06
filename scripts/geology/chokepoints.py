@@ -107,6 +107,8 @@ def main() -> None:
     ap.add_argument("--terrain-png", type=Path, default=None, help="background terrain image")
     ap.add_argument("--max-width-km", type=float, default=300.0)
     ap.add_argument("--min-land-area-km2", type=float, default=1.0e5)
+    ap.add_argument("--min-both-land-area-km2", type=float, default=4.0e5)
+    ap.add_argument("--min-isthmus-piece-km2", type=float, default=1.0e6)
     ap.add_argument("--sea-level-m", type=float, default=0.0)
     ap.add_argument("--plot", action="store_true")
     args = ap.parse_args()
@@ -120,6 +122,8 @@ def main() -> None:
         sea_level_m=args.sea_level_m,
         max_width_km=args.max_width_km,
         min_land_area_km2=args.min_land_area_km2,
+        min_both_land_area_km2=args.min_both_land_area_km2,
+        min_isthmus_piece_km2=args.min_isthmus_piece_km2,
     )
     args.out_dir.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -127,6 +131,8 @@ def main() -> None:
         "sea_level_m": args.sea_level_m,
         "max_width_km": args.max_width_km,
         "min_land_area_km2": args.min_land_area_km2,
+        "min_both_land_area_km2": args.min_both_land_area_km2,
+        "min_isthmus_piece_km2": args.min_isthmus_piece_km2,
         "chokepoints": [
             {
                 "kind": p.kind,
