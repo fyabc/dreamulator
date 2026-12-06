@@ -1438,6 +1438,53 @@ def _synthesize_asymmetric(
     capture_source_field(source_fields, "orogen_cap_m", orogen_cap)
     elevation = apply_orogen_cap(elevation, orogen_cap, sea_level)
     capture_source_field(source_fields, "after_orogen_cap_m", elevation)
+    # Plateau mesoscale relief: high land not already covered by the orogen
+    # support needs its own 100–400 km ranges/basins, otherwise the smooth
+    # Airy/thickness cap is a flat tableland.  The field is zero-mean, so the
+    # plateau mean stays put.
+    plateau_relief_k = float(config.plateau_mesoscale_relief_m_per_km)
+    plateau_threshold = float(config.plateau_mesoscale_threshold_m)
+    if plateau_relief_k > 0.0:
+        from .orogen_mesoscale_relief import (
+            apply_orogen_mesoscale_relief,
+            mesoscale_relief_field,
+            orogen_strike_frame,
+        )
+
+        plateau_support = elevation - sea_level > plateau_threshold
+        if bool(plateau_support.any()):
+            plateau_scale = np.where(
+                plateau_support, np.maximum(elevation - sea_level, 0.0), 0.0
+            )
+            plateau_strike, plateau_coherence = orogen_strike_frame(
+                mesh.cell_xyz,
+                plateau_scale,
+                plateau_support,
+                config.radius_km,
+            )
+            plateau_field = mesoscale_relief_field(
+                mesh.cell_xyz,
+                plateau_support,
+                config.radius_km,
+                config.seed + 810,
+                strike=plateau_strike,
+                coherence=plateau_coherence,
+                anisotropy=max(1.0, float(config.orogen_mesoscale_anisotropy)),
+            )
+            elevation, plateau_delta = apply_orogen_mesoscale_relief(
+                elevation,
+                plateau_scale,
+                plateau_field,
+                plateau_relief_k,
+                sea_level,
+            )
+            capture_source_field(source_fields, "plateau_mesoscale_relief_m", plateau_delta)
+            logger.info(
+                "  Plateau mesoscale relief: %d cells, k=%.0f m/km",
+                int(plateau_support.sum()),
+                plateau_relief_k,
+            )
+
     if config.orogen_mesoscale_relief_m_per_km > 0.0:
         from .orogen_mesoscale_relief import (
             apply_orogen_mesoscale_relief,
