@@ -234,6 +234,51 @@ def _continental_undulation(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.
     return generate_fbm_on_cells(mesh, und_cfg) * config.continental_undulation_m
 
 
+#: Upper-mantle density used by the first-order Airy conversion (kg/m^3).
+_MANTLE_DENSITY_KG_M3 = 3300.0
+
+
+def _continental_airy_anomaly(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.ndarray:
+    """Airy elevation anomaly from continental crust thickness and density.
+
+    ``base_elevation`` is the reference at the area-weighted mean continental
+    thickness.  Each kilometre of thicker (or lighter) crust raises the surface
+    by ``(rho_m - rho_c) / rho_m * 1000`` metres.  Oceanic cells return zero;
+    the ocean floor is handled by the age–depth model.
+    """
+    n = mesh.num_cells
+    out = np.zeros(n, dtype=np.float64)
+    if not config.continental_airy_enabled:
+        return out
+    continental = [i for i, cell in enumerate(mesh.cells) if cell.crust_type == "continental"]
+    if not continental:
+        return out
+    thickness = np.array(
+        [float(mesh.cells[i].crust_thickness_km or 0.0) for i in continental],
+        dtype=np.float64,
+    )
+    area = np.array([float(mesh.cells[i].area_km2) for i in continental], dtype=np.float64)
+    if config.continental_airy_reference_thickness_km > 0.0:
+        reference = float(config.continental_airy_reference_thickness_km)
+    else:
+        reference = float(np.average(thickness, weights=area))
+    density = np.array(
+        [
+            float(mesh.cells[i].crust_density_kg_m3 or 2800.0)
+            for i in continental
+        ],
+        dtype=np.float64,
+    )
+    anomaly = (
+        (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+        * (thickness - reference)
+        * 1000.0
+        * max(0.0, float(config.continental_airy_gain))
+    )
+    out[np.asarray(continental, dtype=np.int64)] = anomaly
+    return out
+
+
 def _apply_base_override(
     base: np.ndarray,
     geography_bias: np.ndarray | None,
@@ -966,12 +1011,13 @@ def _synthesize_gaussian(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
+    airy = _continental_airy_anomaly(mesh, config)
     # Apply offsets to base elevation
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]
             if cell.crust_type == "continental":
-                base[i] += config.plate_offset_land_fraction * off + und[i]
+                base[i] += config.plate_offset_land_fraction * off + und[i] + airy[i]
             else:
                 base[i] += off
 
@@ -1191,11 +1237,12 @@ def _synthesize_asymmetric(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
+    airy = _continental_airy_anomaly(mesh, config)
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]
             if cell.crust_type == "continental":
-                base[i] += config.plate_offset_land_fraction * off + und[i]
+                base[i] += config.plate_offset_land_fraction * off + und[i] + airy[i]
             elif not age_valid[i]:  # seafloor of known age: depth is set by the age
                 base[i] += off
     # dynamic topography of the mantle flow, degree-2 about the poloidal axis

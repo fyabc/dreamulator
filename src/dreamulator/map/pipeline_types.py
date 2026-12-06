@@ -864,6 +864,18 @@ class TerrainPipelineConfig:
     # lowers an entire plate's land below sea level and shreds it into shallow
     # seas.  Oceanic cells keep the full offset.
     plate_offset_land_fraction: float = 0.1
+    # First-order Airy isostasy for the continental base: thicker, lighter
+    # crust floats higher.  The reference thickness is the area-weighted
+    # continental mean, so enabling it redistributes relief without changing
+    # the mean continental base.  Densities come from the crust-density field
+    # and a 3300 kg/m3 mantle.
+    continental_airy_enabled: bool = False
+    # 0 = derive the reference from the mesh's area-weighted mean thickness.
+    continental_airy_reference_thickness_km: float = 0.0
+    # The procedural thickness field is relative (15–38 km), not an absolute
+    # Earth crust column.  This scale keeps the Airy anomaly from turning every
+    # craton into a Tibet-scale plateau; 1.0 = full density-contrast Airy.
+    continental_airy_gain: float = 1.0
     # Asymmetric mountain profile: 0=symmetric, 0.4=moderate, 1.0=extreme
     mountain_asymmetry: float = 0.4
     # Sub-grid island catalogue (map/island_catalog.py): hotspot chains, island arcs and
