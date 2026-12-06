@@ -198,6 +198,15 @@ def edifice_subsidence_m(age_myr: float) -> float:
     return float(_EDIFICE_SUBSIDENCE_M * (1.0 - np.exp(-age_myr / _EDIFICE_SUBSIDENCE_MY)))
 
 
+def _present_relief_m(v: Volcano) -> float:
+    """Built edifice relief after tectonic subsidence and thermal ageing (m)."""
+    if v.kind == "heatpipe":
+        return float(v.relief_m)
+    age = 0.0 if np.isnan(v.age_myr) else float(v.age_myr)
+    sinking = edifice_subsidence_m(age) + _THERMAL_SUBSIDENCE_M_PER_MY * age
+    return max(0.0, float(v.relief_m) - sinking)
+
+
 def _lonlat(v: np.ndarray) -> tuple[float, float]:
     lat = float(np.degrees(np.arcsin(np.clip(v[1], -1.0, 1.0))))
     lon = float(np.degrees(np.arctan2(v[2], v[0])))
@@ -705,8 +714,10 @@ def volcano_cell_mean(mesh: CVTMesh, cat: IslandCatalog, radius_km: float) -> np
         w = np.maximum(1.0 - d / max(v.base_radius_km, 1e-9), 0.0)
         if w.sum() <= 0.0:
             nb, w = np.array([v.cell]), np.array([1.0])
-        # an old edifice has sunk relative to the floor around it
-        standing = max(v.relief_m - _sinking_m(v), 0.0)
+        # An old edifice has sunk relative to the floor and lost its
+        # subaerial part; do not let a chain of old cones keep accumulating
+        # into a continuous ridge.
+        standing = _present_relief_m(v)
         share = standing / max(v.relief_m, 1e-9)
         vol_m3_per_km2 = v.volume_km3 * share * 1e9 / 1e6  # km³ → m·km²
         out[nb] += vol_m3_per_km2 * (w / w.sum()) / area[nb]
@@ -739,16 +750,19 @@ def summarise_islands(
         if v.kind == "seamount" and floor > -_SEAMOUNT_MIN_FLOOR_DEPTH_M:
             v.status = "dropped"
             continue
-        summit0 = floor + v.relief_m
         age = 0.0 if np.isnan(v.age_myr) else v.age_myr
+        present_relief = _present_relief_m(v)
+        summit0 = floor + present_relief
         if floor > 0.0:  # a volcano standing on land, not an island
-            v.summit_m = float(floor + v.relief_m * np.exp(-age / _SUBAERIAL_DECAY_MY))
+            v.summit_m = float(floor + present_relief * np.exp(-age / _SUBAERIAL_DECAY_MY))
             v.status = "land volcano"
             continue
-        if summit0 > 0.0:  # erosion and subsidence together (calibrated on Kauai)
-            summit = summit0 * float(np.exp(-age / _SUBAERIAL_DECAY_MY))
-        else:
-            summit = summit0 - _sinking_m(v) - _THERMAL_SUBSIDENCE_M_PER_MY * age
+        # subaerial erosion of the part above sea level
+        summit = (
+            summit0 * float(np.exp(-age / _SUBAERIAL_DECAY_MY))
+            if summit0 > 0.0
+            else summit0
+        )
         v.summit_m = float(summit)
         if summit > 0.0:
             r = summit / max(v.relief_m, 1e-9) * v.base_radius_km  # same flank slope
