@@ -557,6 +557,131 @@ def apply_boundary_effects(
     return delta_h
 
 
+def plate_forced_relief(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    *,
+    subducting: np.ndarray | None = None,
+) -> np.ndarray:
+    """Land/ocean-specific correction from the final plate boundary types.
+
+    The base boundary profiles already contain collision, rift, ridge and
+    trench terms.  This pass is a separate, intentionally small correction
+    applied after them and before sea-level calibration, so the land mask can
+    respond to the final plate kinematics instead of being frozen by the crust
+    field.  It is zero by default.
+    """
+    from collections import deque
+
+    n = mesh.num_cells
+    delta = np.zeros(n, dtype=np.float64)
+    sub_mask = subducting if subducting is not None else np.zeros(n, dtype=bool)
+    if (
+        config.plate_force_land_convergent_m == 0.0
+        and config.plate_force_land_divergent_m == 0.0
+        and config.plate_force_ocean_convergent_m == 0.0
+        and config.plate_force_ocean_divergent_m == 0.0
+    ):
+        return delta
+    sigma = max(10.0, float(config.plate_force_influence_km))
+    sigma_noise = np.zeros(n, dtype=np.float64)
+    if config.plate_force_influence_variation > 0.0:
+        from .noise_kernels import fbm_on_points
+
+        sigma_noise = fbm_on_points(
+            np.asarray([c.x for c in mesh.cells]),
+            np.asarray([c.y for c in mesh.cells]),
+            np.asarray([c.z for c in mesh.cells]),
+            int(config.seed) + 7320,
+            octaves=3,
+            lacunarity=2.2,
+            persistence=0.55,
+            base_freq=2.0 * math.pi * float(config.radius_km) / 1800.0,
+        )
+        sigma_noise = np.clip(sigma_noise, -1.0, 1.0)
+
+    # Convergent side: the thicker continental plate is the overriding / upper
+    # plate in a collision; for ocean margins the subducting mask is more
+    # reliable.  Divergent side reuses the half-graben side convention.
+    conv_side = np.zeros(n, dtype=np.float64)
+    conv_boundary: dict[int, float] = {}
+    conv_source: dict[int, int] = {}
+    queue: deque[int] = deque()
+    for i, cell in enumerate(mesh.cells):
+        if cell.boundary_type != "convergent" or cell.plate_id is None:
+            continue
+        other = None
+        other_id = None
+        for nid in cell.neighbors:
+            npid = mesh.cells[nid].plate_id
+            if npid is not None and npid != cell.plate_id:
+                other = mesh.cells[nid]
+                other_id = npid
+                break
+        if other is None or other_id is None:
+            continue
+        my_h = float(cell.crust_thickness_km or 0.0)
+        other_h = float(other.crust_thickness_km or 0.0)
+        if abs(my_h - other_h) > 1e-6:
+            conv_boundary[i] = 1.0 if my_h > other_h else -1.0
+        else:
+            conv_boundary[i] = 1.0 if cell.plate_id < other_id else -1.0
+        conv_source[i] = i
+        queue.append(i)
+    while queue:
+        cid = queue.popleft()
+        src = conv_source[cid]
+        for nid in mesh.cells[cid].neighbors:
+            if nid in conv_source:
+                continue
+            conv_source[nid] = src
+            queue.append(nid)
+    for cid, src in conv_source.items():
+        conv_side[cid] = conv_boundary[src]
+    div_side = _divergent_side_sign(mesh)
+
+    for i, cell in enumerate(mesh.cells):
+        btype = cell.boundary_type or ""
+        if btype not in ("convergent", "divergent"):
+            continue
+        dist = cell.distance_to_boundary_km
+        if dist is None or dist > 2.5 * sigma:
+            continue
+        local_sigma = sigma * (
+            1.0
+            + float(config.plate_force_influence_variation)
+            * 0.4
+            * float(sigma_noise[i])
+        )
+        falloff = math.exp(-0.5 * (float(dist) / max(20.0, local_sigma)) ** 2)
+        rate = min(1.5, abs(float(cell.convergence_rate_cm_yr or 0.0)) / 5.0) ** 0.5
+        land = cell.crust_type == "continental"
+        if btype == "convergent":
+            subducting_near = bool(sub_mask[i]) or any(
+                bool(sub_mask[nb]) for nb in cell.neighbors
+            )
+            one_side = (
+                not bool(sub_mask[i])
+                if subducting_near
+                else conv_side[i] > 0.0
+            )
+            amplitude = (
+                config.plate_force_land_convergent_m
+                if land
+                else config.plate_force_ocean_convergent_m
+            )
+        else:
+            one_side = div_side[i] > 0.0
+            amplitude = (
+                -config.plate_force_land_divergent_m
+                if land
+                else config.plate_force_ocean_divergent_m
+            )
+        if one_side:
+            delta[i] = amplitude * falloff * rate
+    return delta
+
+
 def apply_elevation_pin_values(
     elevation: np.ndarray,
     pins: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
@@ -3069,70 +3194,285 @@ def _apply_island_arcs(
     geography_bias: np.ndarray | None = None,
     uplift_mod: np.ndarray | None = None,
     subducting: np.ndarray | None = None,
+    height_override: float | None = None,
 ) -> np.ndarray:
-    """Island arc uplift at O-O convergent boundaries.
+    """Discrete volcanic island-arc provinces on overriding oceanic plates.
 
-    At oceanic-oceanic subduction zones, a volcanic arc forms on the
-    overriding plate, ~100–300 km from the trench.  This creates chains
-    of islands like Japan, the Aleutians, and the Marianas.  With ``subducting``
-    (the down-going side from ``trench_flexure``) those cells get no arc.
-
-    Modifies *elevation* in-place.
-
-    References:
-      Stern, R.J. (2002). "Subduction zones." *Reviews of Geophysics*, 40(4).
-      — island arc formation at O-O convergent margins, arc-trench gap.
+    The arc axis is sampled in open ocean at ``island_arc_center_offset_km``
+    from the trench, not on the coastal boundary cell.  A smooth chain field
+    cuts the margin into provinces separated by gaps; each province grows a
+    short chain of volcano centres with random along-strike spacing.  Every
+    centre gets its own width and height, and the local seafloor is shoaled
+    toward an arc-crust depth before the volcanic uplift is added.
     """
-    arc_height = config.island_arc_height_m
+    arc_height = (
+        float(height_override)
+        if height_override is not None
+        else float(config.island_arc_height_m)
+    )
     if arc_height <= 0:
         return elevation
+    density = max(0.0, float(config.island_arc_density))
+    if density <= 0.0:
+        return elevation
+    from .noise_kernels import fbm_on_points
 
-    # Find O-O convergent boundary cells (both sides are oceanic)
-    arc_cells: set[int] = set()
+    n = len(mesh.cells)
+    boundary_cells: set[int] = set()
     for i, cell in enumerate(mesh.cells):
         if cell.boundary_type != "convergent":
             continue
         if getattr(cell, "crust_type", "") != "oceanic":
             continue
-        # Check if the neighbouring plate also has oceanic crust
+        if (
+            subducting is not None
+            and subducting[i]
+            and not config.island_arc_include_subducting
+        ):
+            continue
         for nid in cell.neighbors:
-            nb = mesh.cells[nid]
-            if (
-                getattr(nb, "plate_id", "") != cell.plate_id
-                and getattr(nb, "crust_type", "") == "oceanic"
-            ):
-                arc_cells.add(i)
+            if getattr(mesh.cells[nid], "plate_id", "") != cell.plate_id:
+                boundary_cells.add(i)
                 break
-
-    if not arc_cells:
+    if not boundary_cells:
         return elevation
 
-    # Geodesic BFS from arc boundary cells: arc is ~1-2 cells wide on the
-    # overriding side (arc-trench gap + arc width).
-    arc_width_km = 200.0
-    arc_affected = geodesic_bfs(mesh, arc_cells, config.radius_km, max_dist_km=arc_width_km)
-
-    # Gaussian arc uplift: peak at ~150 km from trench
-    sigma = arc_width_km * 0.4
-    peak_dist = arc_width_km * 0.35
-    arc_count = 0
-
-    damp = _anchor_uplift_damping(geography_bias, len(elevation))
-    mod = uplift_mod if uplift_mod is not None else np.ones(len(elevation), dtype=np.float64)
-    for cid, d_km in arc_affected.items():
-        weight = np.exp(-((d_km - peak_dist) ** 2) / (2 * sigma * sigma))
-        dz = arc_height * weight * damp[cid] * mod[cid]
-        # Only uplift cells that are oceanic (don't push continental crust)
-        if subducting is not None and subducting[cid]:
+    # Move offshore into open ocean so the arc does not weld to the continent.
+    rng = np.random.default_rng(int(config.seed) + 8450)
+    offset_km = max(80.0, float(config.island_arc_center_offset_km))
+    search = geodesic_bfs(
+        mesh, boundary_cells, config.radius_km, max_dist_km=offset_km * 1.25
+    )
+    candidates: list[int] = []
+    for cid, dist_km in search.items():
+        cell = mesh.cells[cid]
+        if getattr(cell, "crust_type", "") != "oceanic":
             continue
-        if getattr(mesh.cells[cid], "crust_type", "") != "continental":
-            elevation[cid] += dz
+        if (
+            subducting is not None
+            and subducting[cid]
+            and not config.island_arc_include_subducting
+        ):
+            continue
+        if dist_km < 0.5 * offset_km:
+            continue
+        if any(
+            getattr(mesh.cells[nb], "crust_type", "") == "continental"
+            for nb in cell.neighbors
+        ):
+            continue
+        candidates.append(cid)
+    if not candidates:
+        candidates = list(boundary_cells)
+    max_candidates = max(100, int(config.island_arc_max_candidates))
+    if len(candidates) > max_candidates:
+        order = rng.permutation(len(candidates))[:max_candidates]
+        candidates = [candidates[int(i)] for i in order]
+
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+
+    chain = fbm_on_points(
+        mesh.cell_xyz[:, 0],
+        mesh.cell_xyz[:, 1],
+        mesh.cell_xyz[:, 2],
+        int(config.seed) + 8400,
+        octaves=3,
+        lacunarity=2.0,
+        persistence=0.55,
+        base_freq=2.0
+        * math.pi
+        * float(config.radius_km)
+        / max(200.0, float(config.island_arc_chain_scale_km)),
+    )
+    chain = 0.5 * (chain + 1.0)
+
+    # Arc provinces: the smooth chain field cuts the margin into contiguous
+    # stretches separated by gaps.  Without this gate every convergent margin
+    # receives a row of volcanoes and the arcs look evenly stencilled.
+    base_gap = min(0.98, max(0.0, float(config.island_arc_gap_fraction)))
+    gap_fraction = min(0.98, max(0.0, 1.0 - (1.0 - base_gap) * density))
+    if gap_fraction > 0.0 and len(candidates) > 1:
+        chain_at_candidates = np.asarray([chain[cid] for cid in candidates])
+        keep = max(1, int(round(len(candidates) * (1.0 - gap_fraction))))
+        keep = min(keep, len(candidates))
+        cutoff = float(np.partition(chain_at_candidates, len(candidates) - keep)[
+            len(candidates) - keep
+        ])
+        candidates = [cid for cid in candidates if float(chain[cid]) >= cutoff]
+    if not candidates:
+        return elevation
+
+    min_rate = max(0.0, float(config.island_arc_min_rate_cm_yr))
+    rates = {
+        cid: abs(float(mesh.cells[cid].convergence_rate_cm_yr or 0.0))
+        for cid in candidates
+    }
+    if min_rate > 0.0:
+        candidates = [cid for cid in candidates if rates[cid] >= min_rate]
+    if not candidates:
+        return elevation
+
+    spacing_km = max(60.0, float(config.island_arc_spacing_km))
+    rate_power = max(0.0, float(config.island_arc_rate_weight))
+    weights = np.array(
+        [
+            0.05 + rate_power * (rates[cid] / 5.0) ** 0.7
+            for cid in candidates
+        ],
+        dtype=np.float64,
+    )
+    weights /= max(float(weights.sum()), 1e-12)
+    order = rng.choice(
+        np.arange(len(candidates)), size=len(candidates), replace=False, p=weights
+    )
+
+    # Two-level placement.  Province seeds are sparse; each seed grows a
+    # short chain along the local boundary tangent.  A single centre per seed
+    # would still tick regularly along the margin, and a single-level
+    # Poisson-disk draw produces a uniform field of dots.  The chain has
+    # variable length and its centres have variable gaps, so the result reads
+    # as a few arc systems separated by open ocean.
+    province_spacing_km = max(
+        spacing_km * 2.5,
+        float(config.island_arc_province_spacing_km) / math.sqrt(density),
+    )
+    province_dot = math.cos(province_spacing_km / float(config.radius_km))
+    province_seeds: list[int] = []
+    for oi in order:
+        cid = candidates[int(oi)]
+        if province_seeds and max(
+            float(xyz[cid] @ xyz[other]) for other in province_seeds
+        ) > province_dot:
+            continue
+        province_seeds.append(cid)
+
+    candidate_array = np.asarray(candidates, dtype=np.int64)
+    candidate_xyz = xyz[candidate_array]
+    centres: list[int] = []
+    max_centres = int(config.island_arc_max_centres)
+    for seed in province_seeds:
+        if len(centres) >= max_centres:
+            break
+        seed_vec = xyz[seed]
+        helper = (
+            np.array([0.0, 1.0, 0.0])
+            if abs(seed_vec[1]) < 0.9
+            else np.array([1.0, 0.0, 0.0])
+        )
+        axis_u = np.cross(seed_vec, helper)
+        axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
+        rel = candidate_xyz - seed_vec[None, :]
+        near = np.linalg.norm(rel, axis=1) <= math.sin(
+            float(config.island_arc_province_length_km) / float(config.radius_km)
+        )
+        if int(np.count_nonzero(near)) < 3:
+            near = np.ones(len(candidates), dtype=np.bool_)
+        local = rel[near]
+        if local.shape[0] >= 3:
+            cov = local.T @ local
+            eigvals, eigvecs = np.linalg.eigh(cov)
+            tangent = eigvecs[:, int(np.argmax(eigvals))]
+            tangent = tangent - seed_vec * float(tangent @ seed_vec)
+            tangent /= max(float(np.linalg.norm(tangent)), 1e-12)
+        else:
+            tangent = axis_u
+        normal = np.cross(seed_vec, tangent)
+        normal /= max(float(np.linalg.norm(normal)), 1e-12)
+        t_all = local @ tangent
+        s_all = local @ normal
+        perp_km = max(250.0, 1.2 * float(config.island_arc_center_offset_km))
+        along = np.abs(s_all) * float(config.radius_km) <= perp_km
+        if int(np.count_nonzero(along)) < 2:
+            along = np.ones(local.shape[0], dtype=np.bool_)
+        local = local[along]
+        t_values = t_all[along]
+        local_ids = candidate_array[near][along]
+        if local_ids.size == 0:
+            continue
+        length_km = max(
+            float(config.island_arc_province_length_km)
+            * float(rng.uniform(0.5, 1.4)),
+            spacing_km * 1.2,
+        )
+        half_angle = length_km / float(config.radius_km)
+        in_length = np.abs(t_values) <= half_angle
+        if int(np.count_nonzero(in_length)) < 2:
+            in_length = np.ones(local_ids.size, dtype=np.bool_)
+        local_ids = local_ids[in_length]
+        t_values = t_values[in_length]
+        density_scale = math.sqrt(density)
+        n_min = max(1, int(round(config.island_arc_province_centres_min * density_scale)))
+        n_max = max(
+            n_min,
+            int(round(config.island_arc_province_centres_max * density_scale)),
+        )
+        n_centres = int(rng.integers(n_min, n_max + 1))
+        n_centres = min(n_centres, int(local_ids.size), max_centres - len(centres))
+        if n_centres <= 0:
+            continue
+        # Draw child centres at random along the province instead of laying
+        # them on equal bins.  Equal bins recreate a small regular lattice
+        # inside every chain; a random draw leaves both clusters and gaps.
+        if float(t_values.max()) <= float(t_values.min()):
+            child_ids = [int(local_ids[int(rng.integers(0, local_ids.size))])]
+        else:
+            local_weights = np.array(
+                [0.05 + rate_power * (rates[int(cid)] / 5.0) ** 0.7 for cid in local_ids],
+                dtype=np.float64,
+            )
+            local_weights /= max(float(local_weights.sum()), 1e-12)
+            min_gap = max(40.0, 0.25 * spacing_km) / float(config.radius_km)
+            picked: list[int] = []
+            picked_t: list[float] = []
+            for _ in range(max(8, 4 * n_centres)):
+                if len(picked) >= n_centres:
+                    break
+                choice = int(
+                    rng.choice(np.arange(local_ids.size), p=local_weights)
+                )
+                if choice in picked:
+                    continue
+                if any(abs(float(t_values[choice]) - t_other) < min_gap for t_other in picked_t):
+                    continue
+                picked.append(choice)
+                picked_t.append(float(t_values[choice]))
+            child_ids = [int(local_ids[index]) for index in picked]
+        centres.extend(child_ids[: max_centres - len(centres)])
+    base_width = max(60.0, float(config.island_arc_width_km))
+    damp = _anchor_uplift_damping(geography_bias, n)
+    mod = uplift_mod if uplift_mod is not None else np.ones(n, dtype=np.float64)
+    arc_count = 0
+    for centre in centres:
+        width = base_width * float(rng.uniform(0.65, 1.45))
+        height = arc_height * (0.45 + 1.15 * float(chain[centre]))
+        affected = geodesic_bfs(mesh, {centre}, config.radius_km, max_dist_km=width)
+        sigma = width * 0.42
+        for cid, d_km in affected.items():
+            if (
+                subducting is not None
+                and subducting[cid]
+                and not config.island_arc_include_subducting
+            ):
+                continue
+            if getattr(mesh.cells[cid], "crust_type", "") == "continental":
+                continue
+            weight = math.exp(-0.5 * (d_km / sigma) ** 2)
+            if (
+                config.island_arc_base_depth_m < 0.0
+                and config.island_arc_base_weight > 0.0
+                and elevation[cid] < config.island_arc_base_depth_m
+            ):
+                elevation[cid] += (
+                    config.island_arc_base_depth_m - elevation[cid]
+                ) * float(config.island_arc_base_weight) * weight
+            elevation[cid] += height * weight * damp[cid] * mod[cid]
             arc_count += 1
     logger.info(
-        "  Island arcs: %d boundary cells → %d arc cells (height=%.0f m)",
-        len(arc_cells),
+        "  Island arcs: %d boundary cells → %d centres / %d arc cells",
+        len(boundary_cells),
+        len(centres),
         arc_count,
-        arc_height,
     )
     return elevation
 

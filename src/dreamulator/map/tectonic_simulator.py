@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections import deque
+from collections import Counter, deque
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -361,7 +361,11 @@ def run_tectonic_evolution(
         coast_cost=coast_cost,
         quick=mode == "quick",
     )
-    cell_map = _smooth_partition(mesh, cell_map)
+    cell_map = _smooth_partition(
+        mesh,
+        cell_map,
+        protected_cells=_small_plate_mask(mesh, cell_map),
+    )
     # Split each boundary into sub-segments and shape each by type
     # (convergent → arc, divergent → en-echelon chain, transform → straight)
     # — Earth's boundaries are segmented, not single uniform curves.
@@ -373,11 +377,28 @@ def run_tectonic_evolution(
         rng=np.random.default_rng(config.seed + 9100),
         ridge_segment_length_km=config.ridge_segment_length_km,
         ridge_en_echelon_offset_km=config.ridge_en_echelon_offset_km,
+        sagitta=float(config.boundary_convergent_sagitta),
+        arc_length_km=float(config.boundary_convergent_arc_length_km),
+        divergent_max_offset_km=float(config.boundary_divergent_max_offset_km),
         wobble_km=config.boundary_shape_wobble_km,
         wobble_scale_km=config.boundary_shape_wobble_scale_km,
         bend_km=config.boundary_shape_bend_km,
         bend_scale_km=config.boundary_shape_bend_scale_km,
     )
+    if config.boundary_post_shape_smooth_rounds > 0:
+        counts = Counter(cell_map.values())
+        small_limit = max(20, int(round(0.005 * mesh.num_cells)))
+        small_ids = {pid for pid, count in counts.items() if count < small_limit}
+        protected_cells = np.array(
+            [cell_map.get(i) in small_ids for i in range(mesh.num_cells)],
+            dtype=np.bool_,
+        )
+        cell_map = _smooth_partition(
+            mesh,
+            cell_map,
+            rounds=int(config.boundary_post_shape_smooth_rounds),
+            protected_cells=protected_cells,
+        )
     # Noise-warp the FINAL partition AFTER shaping (Cortial 2019 §3) — the
     # warp re-partitions from centroids with a noise-warped distance, so
     # placing it last keeps its irregular arcs instead of having the
@@ -430,7 +451,11 @@ def run_tectonic_evolution(
             coast_cost=coast_cost,
             locked_cells=locked_cells,
         )
-        cell_map = _smooth_partition(mesh, cell_map)
+        cell_map = _smooth_partition(
+            mesh,
+            cell_map,
+            protected_cells=_small_plate_mask(mesh, cell_map),
+        )
     cell_map = _merge_plate_enclaves(mesh, cell_map)
     cell_map, removed_ids = _merge_enclosed_plates(mesh, cell_map)
     if removed_ids:
@@ -458,11 +483,116 @@ def run_tectonic_evolution(
     # size-thresholded enclave merge; keeping only the largest component and
     # reassigning the rest to its majority neighbour removes the exclaves
     # without moving the main partition.
-    from .plate_generator import _merge_disconnected_components
+    from .plate_generator import (
+        _cohere_plates_to_continents,
+        _merge_disconnected_components,
+        _merge_round_microplates,
+        _protect_thick_crust_cores,
+        _restore_ocean_microplates,
+    )
 
     cell_map, stranded = _merge_disconnected_components(mesh, cell_map)
     if stranded:
         logger.info("  Merged %d stranded plate fragments", stranded)
+    # Re-apply the continental constraint after boundary shaping.  Shape
+    # wobble, ridge staircases and neck removal can create fresh cuts through
+    # continental crust; dissolve those into the nearest retained plate while
+    # keeping only the thin rift/suture boundaries selected by the coherence
+    # pass.
+    if getattr(config, "continent_plate_coherence", False):
+        cell_map, groups, changed = _cohere_plates_to_continents(
+            mesh,
+            cell_map,
+            float(config.continent_plate_group_min_area_fraction),
+            max_plates_per_group=int(config.continent_plate_max_per_group),
+            min_plate_share_fraction=float(config.continent_plate_min_share_fraction),
+            max_rift_thickness_km=float(config.continent_rift_max_thickness_km),
+        )
+        if changed:
+            logger.info(
+                "  Final continental repair: %d groups, %d cells reassigned",
+                groups,
+                changed,
+            )
+            cell_map, stranded = _merge_disconnected_components(mesh, cell_map)
+            if stranded:
+                logger.info("  Final continental repair: merged %d fragments", stranded)
+    # Boundary shaping, swaps and neck removal can still cut a thick craton
+    # core after the plate-generation protection pass.  Re-apply the core
+    # constraint on the final partition, then restore single-component
+    # topology.  Thin shelves and margins are deliberately not protected.
+    core_protection_km = float(
+        getattr(config, "plate_core_protection_thickness_km", 0.0) or 0.0
+    )
+    if core_protection_km > 0.0:
+        cell_map, cores, protected = _protect_thick_crust_cores(
+            mesh,
+            cell_map,
+            core_protection_km,
+        )
+        if protected:
+            logger.info(
+                "  Final plate cores: protected %d components, %d cells reassigned",
+                cores,
+                protected,
+            )
+            cell_map, stranded = _merge_disconnected_components(mesh, cell_map)
+            if stranded:
+                logger.info("  Final plate cores: merged %d stranded fragments", stranded)
+    # Boundary shaping and continental repair can absorb several small ocean
+    # plates.  Restore them on the final map, after all geometry changes, and
+    # create their plate records from the donor's Euler pole.  Doing this in
+    # the plate stage alone loses them to later shaping and cleanup.
+    if getattr(config, "plate_micro_restore", False) and len(plates_out) < int(
+        config.num_plates
+    ):
+        old_ids = set(cell_map.values())
+        cell_map, _restored = _restore_ocean_microplates(
+            mesh,
+            cell_map,
+            int(config.num_plates),
+            target_fraction=float(config.plate_micro_restore_fraction),
+            spacing_km=float(config.plate_micro_restore_spacing_km),
+            radius_km=float(config.radius_km),
+            seed=int(config.seed),
+            target_aspect=float(config.plate_micro_restore_aspect),
+        )
+        by_id = {plate.id: plate for plate in plates_out}
+        for new_id in sorted(set(cell_map.values()) - old_ids):
+            votes: Counter[str] = Counter()
+            for cid, pid in cell_map.items():
+                if pid != new_id:
+                    continue
+                for nb in mesh.cells[cid].neighbors:
+                    other = cell_map.get(nb)
+                    if other is not None and other in by_id:
+                        votes[other] += 1
+            if not votes:
+                continue
+            donor = by_id[votes.most_common(1)[0][0]]
+            plates_out.append(
+                TectonicPlate(
+                    id=new_id,
+                    name=f"Plate {len(plates_out) + 1}",
+                    type=donor.type,
+                    cell_ids=[],
+                    euler_pole=EulerPole(
+                        x=donor.euler_pole.x,
+                        y=donor.euler_pole.y,
+                        z=donor.euler_pole.z,
+                        omega_rad_yr=donor.euler_pole.omega_rad_yr,
+                    ),
+                )
+            )
+            by_id[new_id] = plates_out[-1]
+        if _restored:
+            logger.info("  Final ocean microplates: added %d plates", _restored)
+    if getattr(config, "plate_micro_min_aspect", 0.0) > 1.0:
+        cell_map, _round_removed = _merge_round_microplates(
+            mesh,
+            cell_map,
+            float(config.plate_micro_min_aspect),
+        )
     # Canonical IDs: merges and cleanup consume plate ids in an order that can
     # depend on internal iteration order, so the same geometric partition can
     # come back with different plate_XXX labels across runs.  Renaming by
@@ -482,6 +612,10 @@ def run_tectonic_evolution(
             plate.id = rename.get(plate.id, plate.id)
         plates_out.sort(key=lambda plate: plate.id)
     _rebuild_plate_cells(mesh, cell_map, plates_out)
+    # Continental repair can dissolve a plate that lived entirely inside one
+    # continent.  Drop empty entries so the boundary stage and export never
+    # see a plate with no cells.
+    plates_out = [plate for plate in plates_out if plate.cell_ids]
     return plates_out, cell_map
 
 
@@ -884,6 +1018,20 @@ def _evolve_cortial2019(
     )
 
     prev_cell_map = cell_plate_map
+    # Thick craton cores stay locked to their current plate during every
+    # re-partition.  Without this, a moving Voronoi boundary can sweep across a
+    # core even though plate generation protected it.
+    core_protection_cells: list[int] = []
+    core_protection_km = float(
+        getattr(config, "plate_core_protection_thickness_km", 0.0) or 0.0
+    )
+    if core_protection_km > 0.0:
+        core_protection_cells = [
+            cid
+            for cid, cell in enumerate(mesh.cells)
+            if float(getattr(cell, "crust_thickness_km", 0.0) or 0.0)
+            >= core_protection_km
+        ]
     # Crust is fixed during evolution; compute the continental mask once and
     # reuse it for every plate-speed refresh instead of rescanning 200k cells
     # each resample.
@@ -971,11 +1119,17 @@ def _evolve_cortial2019(
                     if code is not None:
                         for cid in np.where(cur_codes == code)[0].tolist():
                             locked[cid] = pid
+            if core_protection_cells:
+                for cid in core_protection_cells:
+                    core_pid = prev_cell_map.get(cid) or cell_plate_map.get(cid)
+                    if core_pid:
+                        locked[cid] = core_pid
             if locked:
                 logger.info(
-                    "  Voronoi: %d cells locked for %d oceanic newborn(s)",
+                    "  Voronoi: %d cells locked (%d core, %d oceanic newborn groups)",
                     len(locked),
-                    len({v for v in locked.values()}),
+                    len(core_protection_cells),
+                    len(newborn_pids),
                 )
             # Pass the real plate ids (new_seeds[i] ↔ plates[i]) so rifted
             # plates keep their identity; index-based naming would orphan cells.
@@ -1251,7 +1405,15 @@ def _rift_plates(
             )
         )
         # BFS from each seed to partition the plate's cells
-        new_ids = _partition_cells(mesh, plate.cell_ids, seed_ids, rng)
+        new_ids = _partition_cells(
+            mesh,
+            plate.cell_ids,
+            seed_ids,
+            rng,
+            core_thickness_km=float(
+                getattr(config, "plate_core_protection_thickness_km", 0.0) or 0.0
+            ),
+        )
         # Filter out empty partitions (can happen with edge-positioned seeds)
         new_ids = [g for g in new_ids if g]
 
@@ -1330,6 +1492,8 @@ def _partition_cells(
     plate_cells: list[int],
     seeds: list[int],
     rng: np.random.Generator,
+    *,
+    core_thickness_km: float = 0.0,
 ) -> list[list[int]]:
     """Partition *plate_cells* into *len(seeds)* groups via recursive plane cuts.
 
@@ -1380,6 +1544,42 @@ def _partition_cells(
         return [left] + cut(right, k - 1)
 
     groups = cut(np.arange(len(plate_cells)), n_seeds)
+
+    if core_thickness_km > 0.0:
+        core_local = [
+            i
+            for i, cid in enumerate(plate_cells)
+            if float(getattr(mesh.cells[cid], "crust_thickness_km", 0.0) or 0.0)
+            >= core_thickness_km
+        ]
+        if core_local:
+            local_of = {cid: i for i, cid in enumerate(plate_cells)}
+            group_of = np.empty(len(plate_cells), dtype=np.int64)
+            for gi, group in enumerate(groups):
+                group_of[group] = gi
+            core_mask = np.zeros(len(plate_cells), dtype=np.bool_)
+            core_mask[np.asarray(core_local, dtype=np.int64)] = True
+            seen = np.zeros(len(plate_cells), dtype=np.bool_)
+            for start in core_local:
+                if seen[start]:
+                    continue
+                stack = [start]
+                seen[start] = True
+                split_groups: set[int] = set()
+                while stack:
+                    u = stack.pop()
+                    split_groups.add(int(group_of[u]))
+                    cid = plate_cells[u]
+                    for nb in mesh.cells[cid].neighbors:
+                        j = local_of.get(nb)
+                        if j is not None and core_mask[j] and not seen[j]:
+                            seen[j] = True
+                            stack.append(j)
+                if len(split_groups) > 1:
+                    # A rift cut would slice a thick craton core.  Reject the
+                    # whole partition; the caller treats one piece as "no rift".
+                    return [list(plate_cells)]
+
     return [[plate_cells[i] for i in g] for g in groups]
 
 
@@ -1703,6 +1903,27 @@ def _trench_arc_relaxation(
     return new_map
 
 
+def _ordered_boundary_cells(mesh: CVTMesh, seg: list[int]) -> list[int] | None:
+    """Return a simple contiguous ordering of a boundary cell set, if possible."""
+    from collections import deque
+
+    segset = set(seg)
+    endpoints = [cid for cid in seg if sum(nb in segset for nb in mesh.cells[cid].neighbors) == 1]
+    if not endpoints:
+        return None
+    order = [endpoints[0]]
+    seen = {order[0]}
+    queue = deque(order)
+    while queue:
+        u = queue.popleft()
+        for nb in mesh.cells[u].neighbors:
+            if nb in segset and nb not in seen:
+                seen.add(nb)
+                order.append(nb)
+                queue.append(nb)
+    return order if len(order) == len(seg) else None
+
+
 def _split_bent_segment(
     mesh: CVTMesh,
     seg: list[int],
@@ -1962,7 +2183,24 @@ def _seg_mid(mesh: CVTMesh, seg: list[int]) -> np.ndarray:
     return np.asarray(v / np.linalg.norm(v))
 
 
-def _smooth_partition(mesh: CVTMesh, cell_map: dict[int, str], rounds: int = 4) -> dict[int, str]:
+def _small_plate_mask(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    limit_fraction: float = 0.005,
+) -> np.ndarray:
+    counts = Counter(cell_map.values())
+    limit = max(20, int(round(limit_fraction * mesh.num_cells)))
+    small = {pid for pid, count in counts.items() if count < limit}
+    return np.array([cell_map.get(i) in small for i in range(mesh.num_cells)], dtype=np.bool_)
+
+
+def _smooth_partition(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    rounds: int = 4,
+    *,
+    protected_cells: np.ndarray | None = None,
+) -> dict[int, str]:
     """Majority-vote smoothing of the final partition (removes dog-teeth).
 
     The cell-lattice Voronoi re-partition makes boundaries staircase-zigzag
@@ -2005,6 +2243,8 @@ def _smooth_partition(mesh: CVTMesh, cell_map: dict[int, str], rounds: int = 4) 
         first[~(votes == top_n[:, None])] = big
         top_code = first.argmin(axis=1)
         change = (top_code != codes) & (2 * top_n.astype(np.int64) > degree)
+        if protected_cells is not None:
+            change &= ~protected_cells
         if not np.any(change):
             break
         codes[change] = top_code[change]
@@ -2024,6 +2264,8 @@ def _shape_boundary_segments(
     radius_km: float,
     *,
     sagitta: float = 0.15,
+    arc_length_km: float = 0.0,
+    divergent_max_offset_km: float = 0.0,
     rng: np.random.Generator,
     ridge_segment_length_km: float = 120.0,
     ridge_en_echelon_offset_km: float = 60.0,
@@ -2077,6 +2319,13 @@ def _shape_boundary_segments(
         pla, plb = plate_dict.get(pa), plate_dict.get(pb)
         if pla is None or plb is None:
             continue
+        # Trace one side of the contact.  `pair_cells` contains both cell rows;
+        # ordering that thick band interleaves the two sides and turns the
+        # "arc" into a zigzag.  The band relocation below still moves cells on
+        # both sides, but the path frame comes from a single row.
+        cells = [cid for cid in cells if cell_map.get(cid) == pa]
+        if not cells:
+            continue
         # Microplates are deliberately carved as edge blobs on major margins.
         # A full bow/en-echelon reshaping can shift the contact entirely past
         # the blob and detach it from its major, so microplate pairs keep the
@@ -2097,7 +2346,28 @@ def _shape_boundary_segments(
                         bset.remove(v)
                         seg.append(v)
                         stack.append(v)
-            for sub_seg in _split_bent_segment(mesh, seg, depth=0):
+            raw_segments = _split_bent_segment(mesh, seg, depth=0)
+            if arc_length_km > 0.0:
+                max_cells = max(8, int(round(arc_length_km / cell_km)))
+                # A boundary is one continuous contact, not a chain of
+                # independent short arcs.  `_split_bent_segment` breaks at
+                # every strong bend; bowing each piece separately gives a
+                # chain of tiny arcs and a curvature radius far below Earth's
+                # subduction arcs.  Merge all raw pieces back into one ordered
+                # path first, then cut it only at the arc-length budget.
+                merged_cells: set[int] = set()
+                for raw_seg in raw_segments:
+                    merged_cells.update(raw_seg)
+                merged_order = _ordered_boundary_cells(mesh, list(merged_cells))
+                if merged_order is None:
+                    merged_order = list(merged_cells)
+                split_segments: list[list[int]] = []
+                for start in range(0, len(merged_order), max_cells):
+                    piece = merged_order[start : start + max_cells]
+                    if len(piece) >= 8:
+                        split_segments.append(piece)
+                raw_segments = split_segments
+            for sub_seg in raw_segments:
                 if len(sub_seg) < 8:
                     continue
                 pts = np.array(
@@ -2119,6 +2389,17 @@ def _shape_boundary_segments(
                 n /= nn
                 pb_cells = [c for c in sub_seg if cell_map.get(c) == pb]
                 pa_cells = [c for c in sub_seg if cell_map.get(c) == pa]
+                if not pb_cells and pa_cells:
+                    # The path is one-sided; fetch the adjacent opposite row
+                    # just for the oceanic-fraction / side-mean estimate.
+                    pb_cells = list(
+                        {
+                            nb
+                            for cid in pa_cells
+                            for nb in mesh.cells[cid].neighbors
+                            if cell_map.get(nb) == pb
+                        }
+                    )
                 if not pb_cells or not pa_cells:
                     continue
                 side_pb = np.mean(
@@ -2169,6 +2450,9 @@ def _shape_boundary_segments(
                     )
                     offsets = np.concatenate(([0.0], np.cumsum(steps)))
                     offsets -= offsets.mean()
+                    if divergent_max_offset_km > 0.0:
+                        cap = float(divergent_max_offset_km)
+                        offsets = np.clip(offsets, -cap, cap)
                     offsets /= radius_km  # radians, to compare with h
                 else:
                     # transform / short ridge → straighten (sag = 0)
@@ -2200,7 +2484,11 @@ def _shape_boundary_segments(
                     wave_scale = max(150.0, wobble_scale_km)
                     length_scale = max(0.35, min(1.0, chord_km / 1000.0))
                 else:
-                    type_factor = {"bow": 0.8, "en_echelon": 1.2, "straight": 0.25}[mode]
+                    # Convergent arcs should read as broad, low-frequency
+                    # bows; most of their character comes from `sagitta`, not
+                    # from medium-wave wobble.  Transform faults stay nearly
+                    # straight.  Ridges keep the strongest segmentation.
+                    type_factor = {"bow": 0.05, "en_echelon": 1.0, "straight": 0.10}[mode]
                     wave_scale = max(150.0, wobble_scale_km)
                     length_scale = min(1.0, max(0.25, chord_km / 1500.0))
                 wobble_amp = type_factor * max(0.0, wobble_km) * length_scale / radius_km
@@ -2215,7 +2503,7 @@ def _shape_boundary_segments(
                 cycles_bend = 0
                 phase_bend = 0.0
                 if not micro_pair and bend_km > 0.0:
-                    bend_factor = {"bow": 0.8, "en_echelon": 1.2, "straight": 0.25}[mode]
+                    bend_factor = {"bow": 0.05, "en_echelon": 1.0, "straight": 0.10}[mode]
                     bend_amp = bend_factor * max(0.0, bend_km) * length_scale / radius_km
                     cycles_bend = max(1, int(round(chord_km / max(500.0, float(bend_scale_km)))))
                     phase_bend = float(rng.uniform(0.0, 2.0 * np.pi))

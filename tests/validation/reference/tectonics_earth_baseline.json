@@ -1,0 +1,59 @@
+{
+  "metrics": {
+    "area": {
+      "continental_area_km2": 169016322.91550002,
+      "continental_fraction": 0.33136267187054985,
+      "oceanic_area_km2": 341048138.96669996,
+      "residual_fraction": null,
+      "target_continental_fraction": null,
+      "total_area_km2": 510064461.8822
+    },
+    "crust": {
+      "coastline_complexity": 39.640712967453,
+      "component_count": 26,
+      "continental_area_fraction": 0.33136267187054985,
+      "large_component_count": 3,
+      "largest_component_share": 0.8416723611649113,
+      "oceanic_thickness_median_km": null,
+      "thickness_max_km": null,
+      "thickness_median_km": null,
+      "thickness_min_km": null,
+      "top5_component_share": 0.9976223762358093
+    },
+    "plates": {
+      "area_cv": 2.144783879505235,
+      "area_gini": 0.8148157524309694,
+      "aspect_median": 1.9111735437721185,
+      "aspect_p90": 3.717342564373262,
+      "boundary_pair_count": 141,
+      "boundary_segment_count": 150,
+      "boundary_segment_length_median_km": 631.2589491210947,
+      "boundary_segment_length_p90_km": 2350.8083265269565,
+      "count": 52,
+      "disconnected_plates": 0,
+      "single_neighbour_plates": 0,
+      "top10_share": 0.903186140633329,
+      "top1_share": 0.20504609411654018,
+      "top3_share": 0.43380106804030144,
+      "top5_share": 0.6376376927636525,
+      "unassigned_area_share": 0.0
+    },
+    "terrain": {
+      "coastline_complexity": 62.45361489854352,
+      "land_above_1km_fraction": 0.2584492034812604,
+      "land_above_2km_fraction": 0.10797808792662883,
+      "land_component_count": 253,
+      "land_elevation_median_m": 421.2673,
+      "land_elevation_p90_m": 2116.1749,
+      "land_fraction": 0.29071766112093206,
+      "land_max_m": 6303.945,
+      "large_land_component_count": 6,
+      "largest_land_component_share": 0.5344391455756892,
+      "ocean_mean_depth_m": 3687.629707157903,
+      "ocean_shallow_fraction": 0.09693243122540773
+    }
+  },
+  "num_cells": 200000,
+  "sea_level_m": 0.0,
+  "source": "data/worlds/earth/maps/planet_earth/cvt_mesh.msgpack.gz"
+}

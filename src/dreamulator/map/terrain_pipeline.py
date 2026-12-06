@@ -179,7 +179,7 @@ _BOUNDARIES_CELL_FIELDS = (
 # every authored continent vanished.  Payloads now capture + replay all
 # in-place fields of their stage (schema versions bumped to invalidate the
 # old pickles).
-_PLATES_CELL_FIELDS = ("crust_type",)
+_PLATES_CELL_FIELDS = ("crust_type", "crust_thickness_km", "crust_density_kg_m3")
 
 
 def _cell_field_arrays(mesh: CVTMesh, fields: tuple[str, ...]) -> dict[str, np.ndarray]:

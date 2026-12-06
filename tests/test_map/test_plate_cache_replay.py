@@ -55,3 +55,31 @@ class TestPlateIdCacheReplay:
         data = _read_exported_mesh(tmp_path)
         missing = sum(1 for c in data["cells"] if not c.get("plate_id"))
         assert missing == 0, f"exported cvt_mesh.json: {missing} cells without plate_id"
+
+
+def test_cache_hit_replays_crust_thickness_and_density(tmp_path):
+    """P1 writes crust thickness/density in the plates stage; cache must keep them."""
+    from dreamulator.map.terrain_cache import CacheConfig
+    from dreamulator.map.terrain_pipeline import run_terrain_pipeline
+
+    cfg = TerrainPipelineConfig(
+        num_nodes=150,
+        seed=42,
+        lloyd_iterations=2,
+        num_plates=6,
+        tectonic_steps=3,
+        export_width=64,
+        export_height=32,
+        crust_thickness_field_enabled=True,
+        continent_count=4,
+    )
+    cache = CacheConfig(enabled=True, geography_hash="")
+    r1 = run_terrain_pipeline(cfg, tmp_path, cache=cache)
+    thickness = [c.crust_thickness_km for c in r1.mesh.cells]
+    density = [c.crust_density_kg_m3 for c in r1.mesh.cells]
+    assert all(value is not None for value in thickness)
+    assert all(value is not None for value in density)
+
+    r2 = run_terrain_pipeline(cfg, tmp_path, cache=cache)
+    assert [c.crust_thickness_km for c in r2.mesh.cells] == thickness
+    assert [c.crust_density_kg_m3 for c in r2.mesh.cells] == density

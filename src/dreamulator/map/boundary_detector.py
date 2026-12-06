@@ -285,6 +285,11 @@ def _classify_boundary_segments(
     plate_map: dict[str, TectonicPlate],
     cell_plate_map: dict[int, str],
     radius_cm: float,
+    *,
+    convergent_arc_length_km: float = 0.0,
+    convergent_gap_km: float = 0.0,
+    convergent_length_jitter: float = 0.25,
+    seed: int = 0,
 ) -> tuple[set[int], dict[int, tuple[str, float, float]]]:
     """Classify boundary cells by plate-pair segments (continuous bands).
 
@@ -314,6 +319,7 @@ def _classify_boundary_segments(
 
     cell_result: dict[int, tuple[str, float, float]] = {}
     boundary_cell_ids: set[int] = set()
+    arc_rng = np.random.default_rng(int(seed) + 7331)
 
     for (pa, pb), edges in pair_edges.items():
         plate_a = plate_map[pa]
@@ -364,20 +370,101 @@ def _classify_boundary_segments(
             for cat in ("convergent", "divergent", "transform"):
                 cat_cells = {cid for cid in segment if _category(cid) == cat}
                 for sub in _cluster_cells(mesh, cat_cells):
-                    if sub:
-                        _assign_segment_type(
+                    if not sub:
+                        continue
+                    _assign_segment_type(
+                        mesh,
+                        sub,
+                        plate_a,
+                        plate_b,
+                        pb,
+                        cell_plate_map,
+                        radius_cm,
+                        cell_result,
+                        boundary_cell_ids,
+                    )
+                    if cat == "convergent":
+                        _split_convergent_into_arcs(
                             mesh,
-                            sub,
-                            plate_a,
-                            plate_b,
-                            pb,
-                            cell_plate_map,
-                            radius_cm,
+                            set(sub),
                             cell_result,
-                            boundary_cell_ids,
+                            arc_length_km=convergent_arc_length_km,
+                            gap_length_km=convergent_gap_km,
+                            length_jitter=convergent_length_jitter,
+                            radius_km=radius_cm / 1e5,
+                            rng=arc_rng,
                         )
 
     return boundary_cell_ids, cell_result
+
+
+def _ordered_boundary_cells(mesh: CVTMesh, cells: set[int]) -> list[int]:
+    """Order a one-cell-wide boundary row into a path (best effort)."""
+    if not cells:
+        return []
+    adjacency = {
+        cid: [n for n in mesh.cells[cid].neighbors if n in cells] for cid in cells
+    }
+    start = min(
+        (cid for cid in cells if len(adjacency[cid]) <= 1),
+        default=min(cells),
+    )
+    ordered: list[int] = []
+    seen: set[int] = set()
+    current = start
+    while current not in seen:
+        seen.add(current)
+        ordered.append(current)
+        candidates = [n for n in adjacency[current] if n not in seen]
+        if not candidates:
+            break
+        # At a branch, continue along the least-branched neighbour.
+        current = min(candidates, key=lambda cid: len(adjacency[cid]))
+    if len(ordered) < len(cells):
+        ordered.extend(sorted(cells - seen))
+    return ordered
+
+
+def _split_convergent_into_arcs(
+    mesh: CVTMesh,
+    cells: set[int],
+    cell_result: dict[int, tuple[str, float, float]],
+    *,
+    arc_length_km: float,
+    gap_length_km: float,
+    length_jitter: float,
+    radius_km: float,
+    rng: np.random.Generator,
+) -> int:
+    """Reclassify short contiguous gaps in a convergent row as transform.
+
+    The arcs themselves keep their classified type.  The gaps are too short to
+    be mistaken for independent plate contacts, but they are exactly the
+    transform faults / arc junctions that segment Earth's subduction zones.
+    Returns the number of gap cells reclassified.
+    """
+    if arc_length_km <= 0.0 or gap_length_km <= 0.0 or len(cells) < 8:
+        return 0
+    cell_km = float(np.sqrt(4.0 * np.pi * radius_km**2 / max(mesh.num_cells, 1)))
+    arc_cells = max(6, int(round(arc_length_km / max(cell_km, 1e-9))))
+    gap_cells = max(1, int(round(gap_length_km / max(cell_km, 1e-9))))
+    if len(cells) <= arc_cells + gap_cells:
+        return 0
+    ordered = _ordered_boundary_cells(mesh, cells)
+    jitter = max(0.0, float(length_jitter))
+    changed = 0
+    index = 0
+    while index < len(ordered):
+        arc = max(6, int(round(arc_cells * float(rng.uniform(1.0 - jitter, 1.0 + jitter)))))
+        index += min(arc, len(ordered) - index)
+        if index >= len(ordered):
+            break
+        gap = max(1, int(round(gap_cells * float(rng.uniform(0.7, 1.3)))))
+        for cid in ordered[index : index + gap]:
+            cell_result[cid] = ("transform", 0.0, 1.0)
+            changed += 1
+        index += gap
+    return changed
 
 
 # ---------------------------------------------------------------------------
@@ -534,6 +621,10 @@ def detect_boundaries(
         plate_map,
         cell_plate_map,
         radius_cm,
+        convergent_arc_length_km=config.boundary_convergent_arc_length_km,
+        convergent_gap_km=config.boundary_convergent_segment_gap_km,
+        convergent_length_jitter=config.boundary_convergent_segment_length_jitter,
+        seed=config.seed,
     )
 
     # 3. Write boundary properties to cells
