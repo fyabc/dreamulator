@@ -31,6 +31,7 @@ class LandRegion:
     lon_max: float
     lat_min: float
     lat_max: float
+    cell_ids: list[int]
 
 
 #: Area classes in km².  The middle class is the subcontinent band; the small
@@ -113,6 +114,7 @@ def inventory_land(
                 lon_max=float(np.max(lon[ids])),
                 lat_min=float(np.min(lat[ids])),
                 lat_max=float(np.max(lat[ids])),
+                cell_ids=ids,
             )
         )
     regions.sort(key=lambda r: r.area_km2, reverse=True)
