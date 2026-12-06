@@ -24,7 +24,6 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.collections import LineCollection
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
@@ -76,8 +75,9 @@ def _plate_boundary_segments(mesh) -> dict[str, list[list[tuple[float, float]]]]
     """Great-circle edge segments between cells of different plates, by type."""
     verts = np.asarray(mesh.vertices, dtype=np.float64)
     verts /= np.maximum(np.linalg.norm(verts, axis=1, keepdims=True), 1e-12)
-    lon = np.degrees(np.arctan2(verts[:, 1], verts[:, 0]))
-    lat = np.degrees(np.arcsin(np.clip(verts[:, 2], -1.0, 1.0)))
+    # CVT convention: y is north and z is longitude (see xyz_to_lonlat).
+    lon = np.degrees(np.arctan2(verts[:, 2], verts[:, 0]))
+    lat = np.degrees(np.arcsin(np.clip(verts[:, 1], -1.0, 1.0)))
     segments: dict[str, list[list[tuple[float, float]]]] = {
         kind: [] for kind in _BOUNDARY_COLORS
     }
@@ -137,16 +137,24 @@ def _plot(mesh_path: Path, regions, out: Path) -> None:
     )
     segments = _plate_boundary_segments(mesh)
     for btype, geometry in segments.items():
-        if geometry:
-            ax.add_collection(
-                LineCollection(
-                    geometry,
-                    colors=_BOUNDARY_COLORS[btype],
-                    linewidths=0.35,
-                    alpha=0.9,
-                    zorder=4,
-                )
-            )
+        if not geometry:
+            continue
+        # LineCollection's Mollweide path transform misplaces the short edge
+        # chords.  Scatter the edge vertices with the same offset transform as
+        # the land cells; at 200k resolution the dense vertices read as a thin
+        # boundary line and stay in the correct projection position.
+        points = np.asarray([p for segment in geometry for p in segment])
+        ax.scatter(
+            points[:, 0],
+            points[:, 1],
+            s=0.55,
+            marker=".",
+            color=_BOUNDARY_COLORS[btype],
+            linewidths=0,
+            alpha=0.9,
+            rasterized=True,
+            zorder=4,
+        )
     ax.set_xticks(np.radians([-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150]))
     ax.set_xticklabels(
         ["150W", "120W", "90W", "60W", "30W", "0", "30E", "60E", "90E", "120E", "150E"],

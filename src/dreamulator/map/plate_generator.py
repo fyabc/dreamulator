@@ -1809,6 +1809,176 @@ def _select_continent_seeds(
     return seeds
 
 
+def _compound_nucleus_field(
+    mesh: CVTMesh,
+    xyz: np.ndarray,
+    rng: np.random.Generator,
+    centre: np.ndarray,
+    radius0: float,
+    *,
+    other_centers: np.ndarray,
+    harmonics: int,
+    mid_gain: float,
+    harmonic_floor: float,
+    clip_bay_strength: float,
+    local_warp_amplitude: float,
+    local_warp_scale_factor: float,
+    aspect_min: float,
+    aspect_max: float,
+    elongation: float,
+    warp_angle: float,
+    warp_radial: float,
+    lobe_count: int,
+    lobe_radius_min: float,
+    lobe_radius_max: float,
+    lobe_offset_min: float,
+    lobe_offset_max: float,
+    lobe_strength_min: float,
+    lobe_strength_max: float,
+    subcore_count: int,
+    subcore_radius: float,
+) -> tuple[np.ndarray, list[tuple[np.ndarray, float]]]:
+    """Build one compound land nucleus (primary star + outer lobes + subcores).
+
+    The same builder is used by main continents, microcontinents and detached
+    satellite nuclei.  ``other_centers`` excludes the current primary and is
+    used for both the primary cap and each lobe's own cap.
+    """
+    from .noise_kernels import fbm_on_points
+
+    helper = (
+        np.array([0.0, 1.0, 0.0])
+        if abs(centre[1]) < 0.9
+        else np.array([1.0, 0.0, 0.0])
+    )
+    axis_u = np.cross(centre, helper)
+    axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
+    axis_v = np.cross(centre, axis_u)
+    rot = float(rng.uniform(0.0, 2.0 * math.pi))
+    cos_r, sin_r = math.cos(rot), math.sin(rot)
+    axis_u, axis_v = (
+        axis_u * cos_r + axis_v * sin_r,
+        -axis_u * sin_r + axis_v * cos_r,
+    )
+    aspect = math.exp(
+        rng.uniform(
+            math.log(max(1.0, float(aspect_min))),
+            math.log(max(1.0, float(aspect_max))),
+        )
+    )
+    amplitudes = np.empty(harmonics, dtype=np.float64)
+    amplitudes[0] = rng.normal(0.0, 0.08 + 0.08 * elongation)
+    if harmonics > 1:
+        amplitudes[1] = rng.normal(0.0, 0.14 + 0.18 * elongation)
+    for k in range(2, harmonics):
+        base = 0.16 / (1.0 + 0.12 * k)
+        gain_k = mid_gain if 3 <= k <= 8 else 1.0
+        amplitudes[k] = gain_k * rng.normal(0.0, base)
+    _harmonic_floor(amplitudes, harmonic_floor, rng)
+    phases = rng.uniform(0.0, 2.0 * math.pi, size=harmonics)
+
+    other_dots = np.clip(other_centers @ centre, -1.0, 1.0) if len(other_centers) else np.empty(0)
+    nearest = float(np.arccos(other_dots).min()) if other_dots.size else math.pi
+    radius_cap = 0.45 * nearest / aspect
+    rel = xyz - centre[None, :]
+    dx = (rel @ axis_u) / aspect
+    dy = rel @ axis_v
+    radius = np.hypot(dx, dy)
+    angle = np.arctan2(dy, dx)
+    if warp_angle > 0.0:
+        warp = fbm_on_points(
+            xyz[:, 0], xyz[:, 1], xyz[:, 2], int(rng.integers(0, 1 << 20)),
+            octaves=3, lacunarity=2.1, persistence=0.55,
+            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 1800.0,
+        )
+        angle = angle + warp_angle * (warp - float(warp.mean()))
+    if warp_radial > 0.0:
+        warp_r = fbm_on_points(
+            xyz[:, 0], xyz[:, 1], xyz[:, 2], int(rng.integers(0, 1 << 20)),
+            octaves=3, lacunarity=2.1, persistence=0.55,
+            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 900.0,
+        )
+        radius = radius * np.exp(warp_radial * (warp_r - float(warp_r.mean())))
+    log_radius = np.zeros(len(xyz), dtype=np.float64)
+    for k in range(harmonics):
+        log_radius += amplitudes[k] * np.cos((k + 1) * angle + phases[k])
+    raw_radius = radius0 * np.exp(np.clip(log_radius, -0.9, 0.9))
+    max_raw = float(np.max(raw_radius))
+    clip_ratio = max(0.0, max_raw / max(radius_cap, 1e-9) - 1.0)
+    group_radius = np.minimum(raw_radius, radius_cap)
+    out = 1.0 - radius / np.maximum(group_radius, 1e-9)
+    out = np.where(xyz @ centre > 1e-9, out, -np.inf)
+    if clip_bay_strength > 0.0 and clip_ratio > 0.05:
+        phase_a = float(rng.uniform(0.0, 2.0 * math.pi))
+        bay = (
+            clip_bay_strength
+            * min(1.0, clip_ratio)
+            * (0.5 + 0.5 * np.cos(2.0 * angle + phase_a))
+        )
+        out = out - bay
+    out = out + _local_nucleus_warp(
+        mesh, xyz, radius0, rng, local_warp_amplitude, local_warp_scale_factor
+    )
+
+    subs: list[tuple[np.ndarray, float]] = []
+    for _ in range(max(0, subcore_count)):
+        theta = float(rng.uniform(0.0, 2.0 * math.pi))
+        offset = float(rng.uniform(0.15, 0.60)) * radius0
+        sub_center = centre + (axis_u * math.cos(theta) + axis_v * math.sin(theta)) * offset
+        sub_center /= max(float(np.linalg.norm(sub_center)), 1e-12)
+        subs.append((sub_center, max(0.02, subcore_radius * radius0)))
+
+    for _ in range(max(0, lobe_count)):
+        theta = float(rng.uniform(0.0, 2.0 * math.pi))
+        offset = radius0 * float(rng.uniform(lobe_offset_min, lobe_offset_max))
+        lobe_center = centre + (
+            axis_u * math.cos(theta) + axis_v * math.sin(theta)
+        ) * offset
+        lobe_center /= max(float(np.linalg.norm(lobe_center)), 1e-12)
+        lobe_helper = (
+            np.array([0.0, 1.0, 0.0])
+            if abs(lobe_center[1]) < 0.9
+            else np.array([1.0, 0.0, 0.0])
+        )
+        lobe_u = np.cross(lobe_center, lobe_helper)
+        lobe_u /= max(float(np.linalg.norm(lobe_u)), 1e-12)
+        lobe_v = np.cross(lobe_center, lobe_u)
+        lobe_rot = float(rng.uniform(0.0, 2.0 * math.pi))
+        c, sn = math.cos(lobe_rot), math.sin(lobe_rot)
+        lobe_u, lobe_v = lobe_u * c + lobe_v * sn, -lobe_u * sn + lobe_v * c
+        lobe_aspect = math.exp(
+            rng.uniform(
+                math.log(max(1.0, aspect_min)),
+                math.log(max(1.0, aspect_max)),
+            )
+        )
+        lobe_radius0 = radius0 * float(rng.uniform(lobe_radius_min, lobe_radius_max))
+        lobe_n = min(16, harmonics)
+        lobe_amps = rng.normal(
+            0.0, 0.16 / (1.0 + 0.08 * np.arange(lobe_n))
+        )
+        _harmonic_floor(lobe_amps, max(0.16, harmonic_floor), rng)
+        lobe_phases = rng.uniform(0.0, 2.0 * math.pi, size=lobe_n)
+        lobe_dots = (
+            np.clip(other_centers @ lobe_center, -1.0, 1.0)
+            if len(other_centers)
+            else np.empty(0)
+        )
+        lobe_nearest = float(np.arccos(lobe_dots).min()) if lobe_dots.size else math.pi
+        lobe_cap = 0.45 * lobe_nearest / lobe_aspect
+        lobe_field = _star_nucleus_field(
+            xyz, lobe_center, lobe_radius0, lobe_aspect,
+            lobe_u, lobe_v, lobe_amps, lobe_phases, lobe_cap,
+        )
+        strength = float(rng.uniform(lobe_strength_min, lobe_strength_max))
+        lobe_field = strength * lobe_field + _local_nucleus_warp(
+            mesh, xyz, lobe_radius0, rng,
+            local_warp_amplitude * 1.5, local_warp_scale_factor,
+        )
+        out = np.maximum(out, lobe_field)
+    return out, subs
+
+
 def _assign_nucleus_thickness_crust(
     mesh: CVTMesh,
     rng: np.random.Generator,
@@ -1919,219 +2089,43 @@ def _assign_nucleus_thickness_crust(
     subcore_centers: list[tuple[np.ndarray, float]] = []
     for ci, seed in enumerate(seeds):
         centre = xyz[seed]
-        helper = np.array([0.0, 1.0, 0.0]) if abs(centre[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
-        axis_u = np.cross(centre, helper)
-        axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
-        axis_v = np.cross(centre, axis_u)
-        # Rotate the tangent frame and stretch one axis.  This is what makes a
-        # continent read as a body rather than a disc; the Fourier harmonics
-        # then add lobes on top of the anisotropic base.
-        rot = float(rng.uniform(0.0, 2.0 * math.pi))
-        cos_r, sin_r = math.cos(rot), math.sin(rot)
-        axis_u, axis_v = (
-            axis_u * cos_r + axis_v * sin_r,
-            -axis_u * sin_r + axis_v * cos_r,
-        )
-        aspect = math.exp(
-            rng.uniform(
-                math.log(max(1.0, float(nucleus_aspect_min))),
-                math.log(max(1.0, float(nucleus_aspect_max))),
-            )
-        )
-        # Star-shaped Fourier boundary: low harmonics give elongation and
-        # lobes, high harmonics give bays and headlands.  The contour stays
-        # connected by construction, unlike a threshold on a noisy field.
-        amplitudes = np.empty(harmonics, dtype=np.float64)
-        amplitudes[0] = rng.normal(0.0, 0.08 + 0.08 * stretch)
-        if harmonics > 1:
-            amplitudes[1] = rng.normal(0.0, 0.14 + 0.18 * stretch)
-        mid_gain = max(0.0, float(nucleus_mid_harmonic_gain))
-        for k in range(2, harmonics):
-            base = 0.16 / (1.0 + 0.12 * k)
-            # Boost only the k=3–8 band.  Higher harmonics are the
-            # cell-scale crenulation that already comes from the edge warp;
-            # amplifying them too turns the coast into island speckle.
-            gain_k = mid_gain if 3 <= k <= 8 else 1.0
-            amplitudes[k] = gain_k * rng.normal(0.0, base)
-        _harmonic_floor(amplitudes, nucleus_harmonic_floor, rng)
-        phases = rng.uniform(0.0, 2.0 * math.pi, size=harmonics)
         radius0 = float(nucleus_radius_factor) * mean_spacing * float(sizes[ci])
-        for _ in range(max(0, int(nucleus_subcore_count))):
-            theta = float(rng.uniform(0.0, 2.0 * math.pi))
-            offset = float(rng.uniform(0.15, 0.60)) * radius0
-            sub_center = (
-                centre
-                + (axis_u * math.cos(theta) + axis_v * math.sin(theta)) * offset
-            )
-            sub_center /= max(float(np.linalg.norm(sub_center)), 1e-12)
-            subcore_centers.append(
-                (sub_center, max(0.02, float(nucleus_subcore_radius) * radius0))
-            )
-        # Cap each nucleus by the distance to its nearest neighbour so two
-        # Fourier lobes cannot grow into one supercontinent.  The 0.45 factor
-        # leaves an ocean gap of at least 10% of the centre distance.
-        other_dots = np.clip(centers_for_seeds @ centre, -1.0, 1.0)
-        other_angles = np.arccos(other_dots)
-        # Exclude self by INDEX, not by an angle threshold: arccos(1) is not
-        # exactly zero for every seed, and the tiny numerical residue was
-        # mistaken for a real neighbour (cap ≈ 0), deleting that nucleus.
-        other_angles = np.delete(other_angles, ci)
-        nearest_group = float(other_angles.min()) if other_angles.size else math.pi
-        rel = xyz - centre[None, :]
-        dx = (rel @ axis_u) / aspect
-        dy = rel @ axis_v
-        radius = np.hypot(dx, dy)
-        angle = np.arctan2(dy, dx)
-        # Optional domain warp breaks the radial symmetry of the Fourier
-        # star.  It is off by default: a strong warp turns the contour into
-        # speckle, and the harmonic mix already supplies the irregularity.
-        if nucleus_warp_angle > 0.0:
-            warp_angle = fbm_on_points(
-                xyz[:, 0],
-                xyz[:, 1],
-                xyz[:, 2],
-                int(rng.integers(0, 1 << 20)),
-                octaves=3,
-                lacunarity=2.1,
-                persistence=0.55,
-                base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 1800.0,
-            )
-            angle = angle + nucleus_warp_angle * (warp_angle - float(warp_angle.mean()))
-        if nucleus_warp_radial > 0.0:
-            warp_radius = fbm_on_points(
-                xyz[:, 0],
-                xyz[:, 1],
-                xyz[:, 2],
-                int(rng.integers(0, 1 << 20)),
-                octaves=3,
-                lacunarity=2.1,
-                persistence=0.55,
-                base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 900.0,
-            )
-            radius = radius * np.exp(
-                nucleus_warp_radial * (warp_radius - float(warp_radius.mean()))
-            )
-        log_radius = np.zeros(n, dtype=np.float64)
-        for k in range(harmonics):
-            log_radius += amplitudes[k] * np.cos((k + 1) * angle + phases[k])
-        raw_radius = radius0 * np.exp(np.clip(log_radius, -0.9, 0.9))
-        radius_cap = 0.45 * nearest_group / aspect
-        max_raw = float(np.max(raw_radius))
-        clip_ratio = max(0.0, max_raw / max(radius_cap, 1e-9) - 1.0)
-        group_radius = np.minimum(raw_radius, radius_cap)
-        nucleus_field = 1.0 - radius / np.maximum(group_radius, 1e-9)
-        # The tangent-plane radius is also zero at the ANTIPODE of the seed
-        # (both tangent projections vanish there).  Without a hemisphere mask
-        # every nucleus silently paints an identical second continent at its
-        # antipode; this is why continents came in near-identical antipodal
-        # pairs.  A nucleus only owns its own hemisphere.
-        nucleus_field = np.where(xyz @ centre > 1e-9, nucleus_field, -np.inf)
-        if nucleus_clip_bay_strength > 0.0 and clip_ratio > 0.05:
-            # A clipped nucleus is an ellipse because the neighbour cap is a
-            # constant.  Carve a few broad bays into that ellipse instead of
-            # moving the cap outward, so the neighbour clearance is preserved.
-            phase_a = float(rng.uniform(0.0, 2.0 * math.pi))
-            bay = (
-                float(nucleus_clip_bay_strength)
-                * min(1.0, clip_ratio)
-                * (0.5 + 0.5 * np.cos(2.0 * angle + phase_a))
-            )
-            nucleus_field = nucleus_field - bay
-        nucleus_field = nucleus_field + _local_nucleus_warp(
-            mesh,
-            xyz,
-            radius0,
-            rng,
-            nucleus_local_warp_amplitude,
-            nucleus_local_warp_scale_factor,
-        )
-        field = np.maximum(field, nucleus_field)
-
-        # Compound continent: add small independent Fourier nuclei around the
-        # main seed.  They weld to the parent (their cap excludes the parent
-        # group) and give the coastline a lobed, non-elliptical outline.
+        other_centers = np.delete(centers_for_seeds, ci, axis=0)
         sat_min = max(1, int(nucleus_satellite_min))
         sat_max = max(sat_min, int(nucleus_satellite_max))
         n_sat = int(rng.integers(sat_min, sat_max + 1))
-        for _ in range(n_sat):
-            sat_strength = float(
-                rng.uniform(
-                    float(nucleus_satellite_strength_min),
-                    float(nucleus_satellite_strength_max),
-                )
-            )
-            theta = float(rng.uniform(0.0, 2.0 * math.pi))
-            offset = (
-                float(nucleus_satellite_offset)
-                * radius0
-                * float(rng.uniform(0.85, 1.25))
-            )
-            sat_center = (
-                centre
-                + (axis_u * math.cos(theta) + axis_v * math.sin(theta)) * offset
-            )
-            sat_center /= max(float(np.linalg.norm(sat_center)), 1e-12)
-            sat_aspect = math.exp(
-                rng.uniform(
-                    math.log(max(1.0, float(nucleus_aspect_min))),
-                    math.log(max(1.0, float(nucleus_aspect_max))),
-                )
-            )
-            sat_helper = (
-                np.array([0.0, 1.0, 0.0])
-                if abs(sat_center[1]) < 0.9
-                else np.array([1.0, 0.0, 0.0])
-            )
-            sat_u = np.cross(sat_center, sat_helper)
-            sat_u /= max(float(np.linalg.norm(sat_u)), 1e-12)
-            sat_v = np.cross(sat_center, sat_u)
-            sat_rot = float(rng.uniform(0.0, 2.0 * math.pi))
-            cos_r, sin_r = math.cos(sat_rot), math.sin(sat_rot)
-            sat_u, sat_v = (
-                sat_u * cos_r + sat_v * sin_r,
-                -sat_u * sin_r + sat_v * cos_r,
-            )
-            sat_n = min(8, harmonics)
-            sat_amps = rng.normal(
-                0.0, 0.12 / (1.0 + 0.10 * np.arange(sat_n))
-            )
-            _harmonic_floor(sat_amps, nucleus_harmonic_floor, rng)
-            sat_phases = rng.uniform(0.0, 2.0 * math.pi, size=sat_n)
-            sat_radius0 = float(nucleus_satellite_radius) * radius0
-            # Cap a satellite by the distance from ITS OWN centre to the nearest
-            # other main seed, not by the parent's distance.  Satellites sit
-            # offset toward their parent's rim; using the parent distance let
-            # them reach across the ocean gap and weld neighbouring continents
-            # into a supercontinent.
-            other_seed_dots = np.clip(
-                xyz[np.delete(np.asarray(seeds), ci)] @ sat_center, -1.0, 1.0
-            )
-            sat_nearest_other = (
-                float(np.arccos(other_seed_dots).min())
-                if other_seed_dots.size
-                else math.pi
-            )
-            sat_cap = 0.45 * sat_nearest_other / sat_aspect
-            sat_field = sat_strength * _star_nucleus_field(
-                xyz,
-                sat_center,
-                sat_radius0,
-                sat_aspect,
-                sat_u,
-                sat_v,
-                sat_amps,
-                sat_phases,
-                sat_cap,
-            )
-            sat_field = sat_field + _local_nucleus_warp(
-                mesh,
-                xyz,
-                sat_radius0,
-                rng,
-                nucleus_local_warp_amplitude * 1.5,
-                nucleus_local_warp_scale_factor,
-            )
-            field = np.maximum(field, sat_field)
+        sat_radius = float(nucleus_satellite_radius)
+        sat_offset = float(nucleus_satellite_offset)
+        nucleus_field, subs = _compound_nucleus_field(
+            mesh,
+            xyz,
+            rng,
+            centre,
+            radius0,
+            other_centers=other_centers,
+            harmonics=harmonics,
+            mid_gain=max(0.0, float(nucleus_mid_harmonic_gain)),
+            harmonic_floor=float(nucleus_harmonic_floor),
+            clip_bay_strength=float(nucleus_clip_bay_strength),
+            local_warp_amplitude=float(nucleus_local_warp_amplitude),
+            local_warp_scale_factor=float(nucleus_local_warp_scale_factor),
+            aspect_min=float(nucleus_aspect_min),
+            aspect_max=float(nucleus_aspect_max),
+            elongation=max(0.0, float(stretch)),
+            warp_angle=float(nucleus_warp_angle),
+            warp_radial=float(nucleus_warp_radial),
+            lobe_count=n_sat,
+            lobe_radius_min=sat_radius * 0.85,
+            lobe_radius_max=sat_radius * 1.15,
+            lobe_offset_min=sat_offset * 0.85,
+            lobe_offset_max=sat_offset * 1.25,
+            lobe_strength_min=float(nucleus_satellite_strength_min),
+            lobe_strength_max=float(nucleus_satellite_strength_max),
+            subcore_count=max(0, int(nucleus_subcore_count)),
+            subcore_radius=float(nucleus_subcore_radius),
+        )
+        subcore_centers.extend(subs)
+        field = np.maximum(field, nucleus_field)
 
     # Independent microcontinents (Zealandia / Madagascar scale).  They are
     # separate small Fourier nuclei placed away from the main seeds, so they
@@ -2171,116 +2165,37 @@ def _assign_nucleus_thickness_crust(
                 break
         if micro_center is None:
             continue
-        micro_helper = (
-            np.array([0.0, 1.0, 0.0])
-            if abs(micro_center[1]) < 0.9
-            else np.array([1.0, 0.0, 0.0])
-        )
-        micro_u = np.cross(micro_center, micro_helper)
-        micro_u /= max(float(np.linalg.norm(micro_u)), 1e-12)
-        micro_v = np.cross(micro_center, micro_u)
-        micro_rot = float(rng.uniform(0.0, 2.0 * math.pi))
-        cos_r, sin_r = math.cos(micro_rot), math.sin(micro_rot)
-        micro_u, micro_v = (
-            micro_u * cos_r + micro_v * sin_r,
-            -micro_u * sin_r + micro_v * cos_r,
-        )
-        micro_aspect = math.exp(
-            rng.uniform(
-                math.log(max(1.0, float(nucleus_aspect_min))),
-                math.log(max(1.0, float(nucleus_aspect_max))),
-            )
-        )
-        micro_n = min(16, harmonics)
-        micro_amps = rng.normal(0.0, 0.16 / (1.0 + 0.08 * np.arange(micro_n)))
-        _harmonic_floor(micro_amps, max(0.16, nucleus_harmonic_floor), rng)
-        micro_phases = rng.uniform(0.0, 2.0 * math.pi, size=micro_n)
-        # Cap a micro against its actual nearest neighbour, not against its
-        # own radius.  The old cap (0.45 * 2R) truncated every micro to a
-        # small ellipse and erased the higher harmonics.
-        other_centers = list(centers_for_seeds) + micro_centers
-        other_angles = [
-            math.acos(max(-1.0, min(1.0, float(micro_center @ other))))
-            for other in other_centers
-        ]
-        nearest_other = min(other_angles) if other_angles else math.pi
-        micro_cap = 0.45 * nearest_other / micro_aspect
-        micro_field = _star_nucleus_field(
-            xyz,
-            micro_center,
-            micro_radius0,
-            micro_aspect,
-            micro_u,
-            micro_v,
-            micro_amps,
-            micro_phases,
-            micro_cap,
-        )
-        micro_field = micro_field + _local_nucleus_warp(
+        other_centers = np.asarray(list(centers_for_seeds) + micro_centers)
+        n_micro_sat = int(rng.integers(3, 6))
+        micro_field, subs = _compound_nucleus_field(
             mesh,
             xyz,
-            micro_radius0,
             rng,
-            nucleus_local_warp_amplitude * 1.5,
-            nucleus_local_warp_scale_factor,
+            micro_center,
+            micro_radius0,
+            other_centers=other_centers,
+            harmonics=harmonics,
+            mid_gain=max(0.0, float(nucleus_mid_harmonic_gain)),
+            harmonic_floor=max(0.16, float(nucleus_harmonic_floor)),
+            clip_bay_strength=float(nucleus_clip_bay_strength),
+            local_warp_amplitude=float(nucleus_local_warp_amplitude) * 1.5,
+            local_warp_scale_factor=float(nucleus_local_warp_scale_factor),
+            aspect_min=float(nucleus_aspect_min),
+            aspect_max=float(nucleus_aspect_max),
+            elongation=max(0.0, float(stretch)),
+            warp_angle=float(nucleus_warp_angle),
+            warp_radial=float(nucleus_warp_radial),
+            lobe_count=n_micro_sat,
+            lobe_radius_min=0.55,
+            lobe_radius_max=0.85,
+            lobe_offset_min=0.9,
+            lobe_offset_max=1.25,
+            lobe_strength_min=float(nucleus_satellite_strength_min),
+            lobe_strength_max=float(nucleus_satellite_strength_max),
+            subcore_count=max(0, int(nucleus_subcore_count)),
+            subcore_radius=float(nucleus_subcore_radius),
         )
-        # Give a microcontinent 1–2 external sibling nuclei so it is not a
-        # single capped ellipse.  They overlap the parent near the rim and
-        # read as lobes/peninsulas rather than thickening its interior.
-        n_micro_sat = int(rng.integers(2, 4))
-        for _ in range(n_micro_sat):
-            theta = float(rng.uniform(0.0, 2.0 * math.pi))
-            offset = micro_radius0 * float(rng.uniform(0.85, 1.25))
-            sat_center = (
-                micro_center + (micro_u * math.cos(theta) + micro_v * math.sin(theta)) * offset
-            )
-            sat_center /= max(float(np.linalg.norm(sat_center)), 1e-12)
-            sat_helper = (
-                np.array([0.0, 1.0, 0.0])
-                if abs(sat_center[1]) < 0.9
-                else np.array([1.0, 0.0, 0.0])
-            )
-            sat_u = np.cross(sat_center, sat_helper)
-            sat_u /= max(float(np.linalg.norm(sat_u)), 1e-12)
-            sat_v = np.cross(sat_center, sat_u)
-            sat_rot = float(rng.uniform(0.0, 2.0 * math.pi))
-            cos_r, sin_r = math.cos(sat_rot), math.sin(sat_rot)
-            sat_u, sat_v = (
-                sat_u * cos_r + sat_v * sin_r,
-                -sat_u * sin_r + sat_v * cos_r,
-            )
-            sat_aspect = math.exp(
-                rng.uniform(
-                    math.log(max(1.0, float(nucleus_aspect_min))),
-                    math.log(max(1.0, float(nucleus_aspect_max))),
-                )
-            )
-            sat_radius0 = micro_radius0 * float(rng.uniform(0.4, 0.6))
-            sat_n = min(10, micro_n)
-            sat_amps = rng.normal(0.0, 0.16 / (1.0 + 0.08 * np.arange(sat_n)))
-            _harmonic_floor(sat_amps, max(0.16, nucleus_harmonic_floor), rng)
-            sat_phases = rng.uniform(0.0, 2.0 * math.pi, size=sat_n)
-            sat_cap = 0.45 * max(0.18, sat_radius0 * 2.0) / sat_aspect
-            sat_field = _star_nucleus_field(
-                xyz,
-                sat_center,
-                sat_radius0,
-                sat_aspect,
-                sat_u,
-                sat_v,
-                sat_amps,
-                sat_phases,
-                sat_cap,
-            )
-            sat_field = sat_field + _local_nucleus_warp(
-                mesh,
-                xyz,
-                sat_radius0,
-                rng,
-                nucleus_local_warp_amplitude,
-                nucleus_local_warp_scale_factor,
-            )
-            field = np.maximum(field, sat_field)
+        subcore_centers.extend(subs)
         field = np.maximum(field, micro_field)
         micro_centers.append(micro_center)
 
