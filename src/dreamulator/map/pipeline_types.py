@@ -880,8 +880,24 @@ class TerrainPipelineConfig:
     mountain_asymmetry: float = 0.4
     # Sub-grid island catalogue (map/island_catalog.py): hotspot chains, island arcs and
     # seamounts; the counts, spacings and sizes are derived or Earth-calibrated, not configured.
-    # False = no catalogue (tests that need a bare surface).
+    # False = no catalogue (tests that need a bare surface), but hotspot chains
+    # may still run independently below.
     island_catalog_enabled: bool = True
+    # Hotspot chains are independent of the full island catalogue: fixed mantle
+    # hotspots + plate backtracking build age-progressive seamount chains.
+    # They remain available when the catalog is off and the procedural arc pass
+    # is used.
+    island_hotspot_chains_enabled: bool = True
+    # How far back the present plate motion is traced for a hotspot chain (Myr).
+    # Earth's Hawaii-Emperor chain spans ~80 Myr; short values give only a few
+    # volcanoes.
+    island_hotspot_backtrack_my: float = 40.0
+    # Past plate motion is unknown in a procedural world.  A nonzero tilt of
+    # the Euler axis at a random age produces the kind of bend seen in the
+    # Hawaii-Emperor chain; 0 keeps a single small-circle track.
+    island_hotspot_bend_angle_deg: float = 0.0
+    # Relative jitter of the along-chain eruption interval (0 = regular).
+    island_hotspot_spacing_jitter: float = 0.0
     # Tidal heat history from tidal_heat_history.yaml (map/heat_pipe.py), loaded by the
     # engine: drives the heat-pipe volcanic provinces of a tidally heated body.  None = no
     # heat-pipe provinces.

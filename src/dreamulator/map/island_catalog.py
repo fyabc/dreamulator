@@ -7,9 +7,9 @@ summary fields computed on the final surface (``summarise_islands``).  Pure func
 same mesh, plates and config always give the same catalogue.
 
 Hotspot chains.  Each hotspot is fixed in the mantle; the plate it sits on is traced back
-along its present Euler pole for ``_BACKTRACK_MY``.  A new volcano opens every ``λ`` along the
-track, where the flexural stress of the previous edifice vanishes (ten Brink 1991; Hieronymus &
-Bercovici 1999): ``λ = c·α``, α the flexural parameter of the oceanic plate
+along its present Euler pole for ``island_hotspot_backtrack_my``.  A new volcano opens every
+``λ`` along the track, where the flexural stress of the previous edifice vanishes (ten Brink
+1991; Hieronymus & Bercovici 1999): ``λ = c·α``, α the flexural parameter of the oceanic plate
 (``trench_flexure.flexural_parameter_km``, Te 25 km), so ``λ ∝ g^(−¼)`` and does not depend on
 plate speed.  The eruption interval is λ / plate speed; the volcano's volume above the original
 seafloor is the hotspot's magma flux times that interval times the share not sunk into the
@@ -221,7 +221,12 @@ def build_island_catalog(
     *,
     orogen_contract: OrogenContract | None = None,
 ) -> IslandCatalog:
-    """Hotspot-chain, arc, heat-pipe volcanoes and seamounts of the present map."""
+    """Hotspot-chain, arc, heat-pipe volcanoes and seamounts of the present map.
+
+    When the full catalogue is off but ``island_hotspot_chains_enabled`` is on,
+    only the fixed-hotspot chains are returned; the procedural arc pass remains
+    responsible for arcs.
+    """
     return _build_island_catalog(mesh, plates, config, orogen_contract=orogen_contract)
 
 
@@ -252,7 +257,10 @@ def _build_island_catalog(
     orogen_contract: OrogenContract | None = None,
 ) -> IslandCatalog:
     cat = IslandCatalog()
-    if not config.island_catalog_enabled:
+    build_hotspots = bool(
+        config.island_catalog_enabled or config.island_hotspot_chains_enabled
+    )
+    if not build_hotspots:
         return cat
     rng = np.random.default_rng(int(config.seed) + 4400)
     cells = mesh.cells
@@ -290,15 +298,43 @@ def _build_island_catalog(
         if speed_km_yr <= 1e-9:
             continue
         interval_yr = spacing_km / speed_km_yr
+        max_age_yr = max(0.0, float(config.island_hotspot_backtrack_my)) * 1e6
+        bend_deg = float(config.island_hotspot_bend_angle_deg)
+        bend_angle = 0.0
+        bend_age = float("inf")
+        axis2 = axis
+        if bend_deg > 0.0 and max_age_yr > 15.0e6:
+            bend_angle = float(np.radians(bend_deg)) * (1.0 if rng.random() < 0.5 else -1.0)
+            helper = (
+                np.array([0.0, 1.0, 0.0])
+                if abs(axis[1]) < 0.9
+                else np.array([1.0, 0.0, 0.0])
+            )
+            perp = np.cross(axis, helper)
+            perp /= max(float(np.linalg.norm(perp)), 1e-12)
+            axis2 = _rotate(axis, perp, bend_angle)
+            bend_age = max_age_yr * float(rng.uniform(0.35, 0.75))
+        spacing_jitter = max(0.0, float(config.island_hotspot_spacing_jitter))
+        age_yr = 0.0
+        last_age_yr = 0.0
         k = 0
-        while (age_yr := k * interval_yr) <= _BACKTRACK_MY * 1e6:
-            # the volcano built age_yr ago has since moved with the plate: rotate forward
-            pos = _rotate(hs, axis, omega * age_yr)
+        while age_yr <= max_age_yr:
+            if age_yr <= bend_age:
+                pos = _rotate(hs, axis, omega * age_yr)
+            else:
+                pos_bend = _rotate(hs, axis, omega * bend_age)
+                pos = _rotate(pos_bend, axis2, omega * (age_yr - bend_age))
             _, cj = tree.query(pos)
             cj = int(cj)
             if cells[cj].plate_id != cell0.plate_id or not oceanic[cj]:
                 break  # the track left the plate or ran onto continental crust
-            volume = float(flux * interval_yr) * _ABOVE_FLOOR_SHARE
+            step_yr = interval_yr * float(rng.uniform(1.0 - spacing_jitter, 1.0 + spacing_jitter))
+            if k == 0:
+                volume = flux * step_yr * _ABOVE_FLOOR_SHARE
+            else:
+                volume = flux * (age_yr - last_age_yr) * _ABOVE_FLOOR_SHARE
+            # Individual eruptions vary; keep the chain from looking stamped.
+            volume *= float(np.exp(0.35 * rng.standard_normal()))
             relief, radius = _cone(volume, g)
             lon, lat = _lonlat(pos)
             cat.volcanoes.append(
@@ -315,7 +351,12 @@ def _build_island_catalog(
                     relief_m=relief,
                 )
             )
+            last_age_yr = age_yr
+            age_yr += step_yr
             k += 1
+
+    if not config.island_catalog_enabled:
+        return cat
 
     # ---- island arcs: volcanoes along the arc axis of ocean–ocean margins ----
     dist, _age, _ = _arc_geometry(
