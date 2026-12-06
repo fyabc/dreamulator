@@ -1561,6 +1561,14 @@ def _synthesize_asymmetric(
             label="Final sea-level trim",
         )
     capture_source_field(source_fields, "after_final_sea_level_m", elevation)
+    # The final trim and the forearc can expose a new coastline after the main
+    # coastal-plain pass.  Re-run the land-side plain on the actual final
+    # shoreline so no 3–5 km cell sits directly at the sea edge.
+    if config.final_coastal_smoothing_enabled:
+        elevation = _apply_coastal_plain(
+            mesh, elevation, config, rng, source_fields=source_fields
+        )
+        capture_source_field(source_fields, "after_final_coastal_plain_m", elevation)
     # islands of positive overlays, cut from the actual sea surface
     elevation = _apply_overlay_archipelago_texture(mesh, config, elevation)
     capture_source_field(source_fields, "after_overlay_archipelago_m", elevation)

@@ -933,6 +933,11 @@ class TerrainPipelineConfig:
     # largely untouched.  The smoothing effect fades linearly from full
     # strength at sea level to zero at this elevation.
     coastal_plain_max_elevation_m: float = 500.0
+    # Run the coastal-plain pass once more after the final sea-level trim.
+    # The trim/forearc can create new coastline cells after the first pass;
+    # without this final pass a 3–5 km mountain can sit directly on the final
+    # shoreline.
+    final_coastal_smoothing_enabled: bool = True
     # Island arc height at O-O convergent boundaries (m); used only with the island catalogue
     # off (the catalogue builds arc crust and arc volcanoes, map/island_catalog.py).
     island_arc_height_m: float = 1500.0
