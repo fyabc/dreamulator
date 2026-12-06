@@ -2166,7 +2166,11 @@ def _assign_nucleus_thickness_crust(
         if micro_center is None:
             continue
         other_centers = np.asarray(list(centers_for_seeds) + micro_centers)
-        n_micro_sat = int(rng.integers(3, 6))
+        sat_min = max(1, int(nucleus_satellite_min))
+        sat_max = max(sat_min, int(nucleus_satellite_max))
+        n_micro_sat = int(rng.integers(sat_min, sat_max + 1))
+        sat_radius = float(nucleus_satellite_radius)
+        sat_offset = float(nucleus_satellite_offset)
         micro_field, subs = _compound_nucleus_field(
             mesh,
             xyz,
@@ -2186,10 +2190,10 @@ def _assign_nucleus_thickness_crust(
             warp_angle=float(nucleus_warp_angle),
             warp_radial=float(nucleus_warp_radial),
             lobe_count=n_micro_sat,
-            lobe_radius_min=0.55,
-            lobe_radius_max=0.85,
-            lobe_offset_min=0.9,
-            lobe_offset_max=1.25,
+            lobe_radius_min=sat_radius * 0.85,
+            lobe_radius_max=sat_radius * 1.15,
+            lobe_offset_min=sat_offset * 0.85,
+            lobe_offset_max=sat_offset * 1.25,
             lobe_strength_min=float(nucleus_satellite_strength_min),
             lobe_strength_max=float(nucleus_satellite_strength_max),
             subcore_count=max(0, int(nucleus_subcore_count)),
