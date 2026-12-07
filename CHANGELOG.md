@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 本地 CLI 和静态浏览器的世界构建共用 TypeScript 快速气候核心。结果记录实际求解器和地表来源，温度、降水与其他气候字段继续通过现有地图数据格式提供。
+- 全球地图的气候实验台在开发者模式下提供 OurWebEPS 预览。模型从当前世界的地质网格生成高程与海陆条件，通过 WebGPU 批量推进时间步，并在地图上显示运行结果。
+
 - 板块生成改为一次性目标面积名单：`plate_area_power_law` 按 rank-size 幂律递归大圆切割出整个板块名单，目标面积低于 `plate_sliver_max_area` 的小板块从大板块边缘切出狭长条带（实测长宽比约 2.5，接近 Earth 小板块的 2.9），并保证大板块连通、无全包围；quick 档跳过质心重剖分 warp 以保留条带与凹形。演化稳定性改造方案见 `docs/design/proposals/geology/plate-evolution-stability.md`（草案）。
 
 - 板块名单新增面积下限合并（`plate_min_area`，默认 0）：低于阈值的碎块按共享边界票数并入多数邻居，反复执行到没有小板块；同时加入可选的跨边界小楔（`plate_wedge_max_segment_km` 等，默认关闭）。110 目标名单在 0.25% 合并后 myworld 200k 为 56 块、最大 24.4%、前五 53.2%、边界段中位 3,535 km，无单邻居/全包围。
