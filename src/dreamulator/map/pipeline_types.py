@@ -884,6 +884,19 @@ class TerrainPipelineConfig:
     # the cratonic root and long-term erosion as full compensation: craton
     # interiors stay low, while thin margins and orogens respond at full gain.
     continental_airy_craton_damping: float = 0.0
+    # Tectonic isostatic thickness field, separate from the nucleated area
+    # field.  The area field defines where continental crust is; its
+    # inward-thickening profile would turn every craton into a dome if used
+    # directly in Airy.  This field is flat at the cratonic base away from the
+    # coast and tapers to a slightly thinner rift shoulder at the coast.  The
+    # strong thinning of the submerged margin is handled by the shelf profile,
+    # not by this land-side taper.  Closure class: observation fit (Earth
+    # cratonic crust 30–40 km; land-side rifted shoulders stay within a few km
+    # of the cratonic base, while the COB crust is 15–25 km under water).
+    tectonic_thickness_field_enabled: bool = True
+    tectonic_base_thickness_km: float = 32.0
+    tectonic_margin_thickness_km: float = 30.0
+    tectonic_margin_width_km: float = 200.0
     # Asymmetric mountain profile: 0=symmetric, 0.4=moderate, 1.0=extreme
     mountain_asymmetry: float = 0.4
     # Sub-grid island catalogue (map/island_catalog.py): hotspot chains, island arcs and
@@ -1049,6 +1062,12 @@ class TerrainPipelineConfig:
     # Lake surface depth below the calibrated sea level (m).  Reference:
     # Caspian Sea −28 m, Dead Sea −430 m, Great Salt Lake −1280 m.
     lake_depth_m: float = 50.0
+    # Fraction of a closed below-sea basin's area left as a lake after the
+    # basin is filled to its spill level.  The remaining area becomes land;
+    # large endorheic seas are filled rather than left as one giant lake.
+    # Observation fit: Earth's endorheic basins are mostly sediment-filled,
+    # with lakes occupying a small fraction of the basin floor.
+    closed_basin_lake_fraction: float = 0.05
 
     # Large-scale hillslope diffusion on the CVT mesh
     # (mesh_surface_process.py).  The diffusivity is an *effective* value for

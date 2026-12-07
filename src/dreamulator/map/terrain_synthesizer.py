@@ -259,10 +259,49 @@ def _continental_undulation(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.
 _MANTLE_DENSITY_KG_M3 = 3300.0
 
 
+def _tectonic_thickness_km(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.ndarray:
+    """Isostatic crustal thickness: flat cratonic base, rifted margin taper.
+
+    The nucleated thickness field defines continental *area*; its inward
+    thickening is a shape field, not a tectonic thickness.  Feeding it directly
+    to Airy makes every craton a dome.  This field keeps the interior at
+    ``tectonic_base_thickness_km`` and thins toward the coast over
+    ``tectonic_margin_width_km`` by a smoothstep.  Oceanic cells return zero.
+    """
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    continental = [i for i, cell in enumerate(mesh.cells) if cell.crust_type == "continental"]
+    if not continental:
+        return out
+    base = max(1.0, float(config.tectonic_base_thickness_km))
+    margin = min(base, max(1.0, float(config.tectonic_margin_thickness_km)))
+    width = max(1.0, float(config.tectonic_margin_width_km))
+    ocean = [i for i, cell in enumerate(mesh.cells) if cell.crust_type == "oceanic"]
+    coast_dist: dict[int, float] = {}
+    if ocean:
+        from .distance import geodesic_bfs
+
+        coast_dist = geodesic_bfs(
+            mesh,
+            ocean,
+            config.radius_km,
+            max_dist_km=width * 1.5,
+            can_expand=lambda i: mesh.cells[i].crust_type != "oceanic",
+        )
+    for i in continental:
+        d = coast_dist.get(i)
+        frac = 1.0 if d is None else min(max(d / width, 0.0), 1.0)
+        smooth = frac * frac * (3.0 - 2.0 * frac)
+        out[i] = margin + (base - margin) * smooth
+    return out
+
+
 def _continental_airy_anomaly(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
     craton_core: np.ndarray | None = None,
+    *,
+    thickness_km: np.ndarray | None = None,
 ) -> np.ndarray:
     """Airy elevation anomaly from continental crust thickness and density.
 
@@ -281,13 +320,24 @@ def _continental_airy_anomaly(
     continental = [i for i, cell in enumerate(mesh.cells) if cell.crust_type == "continental"]
     if not continental:
         return out
-    thickness = np.array(
-        [float(mesh.cells[i].crust_thickness_km or 0.0) for i in continental],
-        dtype=np.float64,
-    )
+    if thickness_km is None:
+        thickness = np.array(
+            [float(mesh.cells[i].crust_thickness_km or 0.0) for i in continental],
+            dtype=np.float64,
+        )
+    else:
+        source = np.asarray(thickness_km, dtype=np.float64)
+        if source.shape != (n,):
+            raise ValueError("Airy thickness must have one value per cell")
+        thickness = source[np.asarray(continental, dtype=np.int64)]
     area = np.array([float(mesh.cells[i].area_km2) for i in continental], dtype=np.float64)
     if config.continental_airy_reference_thickness_km > 0.0:
         reference = float(config.continental_airy_reference_thickness_km)
+    elif thickness_km is not None:
+        # The tectonic field is anchored at the flat cratonic base; the
+        # area-weighted mean would be pulled down by the rifted margins and
+        # float every craton interior above its intended base.
+        reference = float(config.tectonic_base_thickness_km)
     else:
         reference = float(np.average(thickness, weights=area))
     density = np.array(
@@ -1271,7 +1321,14 @@ def _synthesize_asymmetric(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
-    airy = _continental_airy_anomaly(mesh, config, craton_core)
+    iso_thickness = (
+        _tectonic_thickness_km(mesh, config)
+        if config.tectonic_thickness_field_enabled
+        else None
+    )
+    airy = _continental_airy_anomaly(
+        mesh, config, craton_core, thickness_km=iso_thickness
+    )
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]
@@ -2866,6 +2923,93 @@ def _apply_interior_lowlands(
     return elevation, clamped
 
 
+def _fill_closed_water_basins(
+    mesh: CVTMesh,
+    elevation: np.ndarray,
+    sea_level: float,
+    config: TerrainPipelineConfig,
+) -> np.ndarray:
+    """Fill every closed below-sea basin to its spill level, leaving a small lake.
+
+    The clamped-basin pass only touches the interior-lowland overshoot.  A
+    broad tectonic low (or a flat cratonic base) can instead put a whole
+    below-sea depression behind a rim, disconnected from the global ocean;
+    left alone it becomes one giant endorheic sea.  This pass finds every
+    below-sea component except the global ocean, fills it to the spill level
+    the ocean would reach, and leaves only ``closed_basin_lake_fraction`` of
+    its area (the deepest cells) as a lake at ``spill − lake_depth_m``.
+    """
+    from collections import deque
+
+    from .hydrology import priority_flood_fill
+
+    n = mesh.num_cells
+    below = elevation < sea_level
+    if not bool(np.any(below)):
+        return elevation
+    neighbors = [c.neighbors for c in mesh.cells]
+
+    comp = np.full(n, -1, dtype=np.int32)
+    components: list[list[int]] = []
+    for s in range(n):
+        if not below[s] or comp[s] >= 0:
+            continue
+        cid = len(components)
+        cells: list[int] = []
+        q: deque[int] = deque([s])
+        comp[s] = cid
+        while q:
+            i = q.popleft()
+            cells.append(i)
+            for j in neighbors[i]:
+                if below[j] and comp[j] < 0:
+                    comp[j] = cid
+                    q.append(j)
+        components.append(cells)
+    if len(components) < 2:
+        return elevation
+    ocean = int(np.argmax([len(c) for c in components]))
+    global_ocean = below & (comp == ocean)
+    if not bool(np.any(~global_ocean)):
+        return elevation
+
+    # Spill level from the global ocean only: closed basins are not seeds.
+    spill, _ = priority_flood_fill(elevation, ~global_ocean, neighbors)
+    fraction = min(1.0, max(0.0, float(config.closed_basin_lake_fraction)))
+    lake_depth = float(config.lake_depth_m)
+    n_filled = 0
+    n_lake = 0
+    for cid, cells in enumerate(components):
+        if cid == ocean:
+            continue
+        ids = np.asarray(cells, dtype=np.int64)
+        level = float(np.max(spill[ids]))
+        if level <= sea_level:
+            level = sea_level + 1.0
+        keep = int(round(fraction * len(ids)))
+        order = ids[np.argsort(elevation[ids])]
+        lake_ids = order[:keep] if keep > 0 else order[:0]
+        lake_set = set(lake_ids.tolist())
+        for i in ids:
+            if int(i) in lake_set:
+                elevation[i] = max(level - lake_depth, elevation[i])
+                mesh.cells[i].is_lake = True
+            else:
+                elevation[i] = max(level, elevation[i])
+                mesh.cells[i].is_lake = False
+        n_filled += len(ids) - len(lake_ids)
+        n_lake += len(lake_ids)
+    if n_filled or n_lake:
+        logger.info(
+            "  Closed-basin fill: %d cells to spill, %d cells left as lakes "
+            "(lake area fraction=%.0f%%)",
+            n_filled,
+            n_lake,
+            fraction * 100,
+        )
+    return elevation
+
+
 def _apply_deposition_fill(
     mesh: CVTMesh,
     elevation: np.ndarray,
@@ -2880,9 +3024,12 @@ def _apply_deposition_fill(
     level**, the lowest outlet to the global ocean, so they drain again (Landlab
     SinkFiller; Tucker et al. 2001).  This adjusts *inland* elevation without
     touching the calibrated coastline, and — crucially — does **not** fill
-    natural seas/straits (which were never clamped).  A fraction of basins are
-    left partially unfilled as **lakes** at ``spill − lake_depth_m``, marked
-    ``is_lake``.
+    natural seas/straits (which were never clamped).  A fraction of those
+    basins are left partially unfilled as **lakes** at ``spill − lake_depth_m``,
+    marked ``is_lake``.  A second pass then fills every other closed below-sea
+    basin to its spill level and leaves only a small lake area
+    (``closed_basin_lake_fraction``); otherwise a broad tectonic low becomes
+    one giant endorheic sea.
 
     References:
       * Tucker, G.E., Lancaster, S.T., Gasparini, N.M., Bras, R.L., & Rybarczyk,
@@ -2910,55 +3057,58 @@ def _apply_deposition_fill(
     # Only the interior-lowlands overshoot (clamped cells) below their spill
     # level is filled — natural seas/straits are never clamped, so are untouched.
     depressed = clamped & (filled > elevation)
-    if not bool(np.any(depressed)):
-        return elevation
+    if bool(np.any(depressed)):
+        rng = np.random.default_rng(config.seed + 900)
+        lake_depth = config.lake_depth_m
+        visited = np.zeros(n, dtype=bool)
+        n_filled = 0
+        n_lake = 0
+        # One uniform per cell, addressed by the basin's lowest cell id: the
+        # draw a basin gets must not depend on how many basins (or small pits)
+        # were met before it, which shifts with float noise in the test.
+        basin_u = rng.random(n)
+        for s in range(n):
+            if not depressed[s] or visited[s]:
+                continue
+            basin: list[int] = []
+            bq: deque[int] = deque([s])
+            visited[s] = True
+            while bq:
+                i = bq.popleft()
+                basin.append(i)
+                for j in neighbors[i]:
+                    if depressed[j] and not visited[j]:
+                        visited[j] = True
+                        bq.append(j)
 
-    rng = np.random.default_rng(config.seed + 900)
-    lake_depth = config.lake_depth_m
-    visited = np.zeros(n, dtype=bool)
-    n_filled = 0
-    n_lake = 0
-    # One uniform per cell, addressed by the basin's lowest cell id: the draw a
-    # basin gets must not depend on how many basins (or small pits) were met
-    # before it, which shifts with float noise in the depression test.
-    basin_u = rng.random(n)
-    for s in range(n):
-        if not depressed[s] or visited[s]:
-            continue
-        basin: list[int] = []
-        bq: deque[int] = deque([s])
-        visited[s] = True
-        while bq:
-            i = bq.popleft()
-            basin.append(i)
-            for j in neighbors[i]:
-                if depressed[j] and not visited[j]:
-                    visited[j] = True
-                    bq.append(j)
+            if len(basin) >= 20 and basin_u[min(basin)] < config.lake_fraction:
+                # Leave a lake: fill to spill − lake_depth (never below the
+                # floor).  Only large basins become lakes; tiny noise pits are
+                # always filled.
+                for i in basin:
+                    target = filled[i] - lake_depth
+                    if target > elevation[i]:
+                        elevation[i] = target
+                    mesh.cells[i].is_lake = True
+                n_lake += len(basin)
+            else:
+                for i in basin:
+                    elevation[i] = filled[i]
+                n_filled += len(basin)
 
-        if len(basin) >= 20 and basin_u[min(basin)] < config.lake_fraction:
-            # Leave a lake: fill to spill − lake_depth (never below the floor).
-            # Only large basins become lakes; tiny noise pits are always filled.
-            for i in basin:
-                target = filled[i] - lake_depth
-                if target > elevation[i]:
-                    elevation[i] = target
-                mesh.cells[i].is_lake = True
-            n_lake += len(basin)
-        else:
-            for i in basin:
-                elevation[i] = filled[i]
-            n_filled += len(basin)
+        if n_filled or n_lake:
+            logger.info(
+                "  Deposition fill: %d cells to spill level, %d cells left as lakes "
+                "(frac=%.0f%% of %d basins)",
+                n_filled,
+                n_lake,
+                config.lake_fraction * 100,
+                int(np.sum(visited)),
+            )
 
-    if n_filled or n_lake:
-        logger.info(
-            "  Deposition fill: %d cells to spill level, %d cells left as lakes "
-            "(frac=%.0f%% of %d basins)",
-            n_filled,
-            n_lake,
-            config.lake_fraction * 100,
-            int(np.sum(visited)),
-        )
+    # A broad tectonic low can leave a whole below-sea depression behind a
+    # rim; fill every closed basin, not only the clamped overshoot.
+    elevation = _fill_closed_water_basins(mesh, elevation, sea_level, config)
     return elevation
 
 

@@ -1093,10 +1093,15 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 1. **基准高程**：按地壳类型双峰分配——continental `continental_elevation_m`
    （默认 850 m）、oceanic `oceanic_elevation_m`（默认 −3800 m）两个常量；若 `ocean_age_depth_enabled`，
    已知年龄的洋壳替换为年龄-深度剖面（见 §7.4）。陆壳再叠加厚度驱动的 Airy 异常（默认开启）：
-   `(ρm−ρc)/ρm · (t−t_ref) · gain`，`t_ref` 取面积加权平均陆壳厚度，`gain` 默认 1.0，密度取每格
-   `crust_density_kg_m3`、地幔 3300 kg/m³。克拉通核心的异常按 `continental_airy_craton_damping`
-   （默认 0）压平：厚而冷的岩石圈根和长期剥蚀补偿了核内厚度差，所以克拉通保持低平原，只有薄陆缘和
-   造山带按全增益响应。每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
+   `(ρm−ρc)/ρm · (t−t_ref) · gain`，`gain` 默认 1.0，密度取每格 `crust_density_kg_m3`、
+   地幔 3300 kg/m³。`t` 取构造等静厚度场 `_tectonic_thickness_km`，不复用陆核面积场的
+   `crust_thickness_km`：面积场中心厚、边缘薄，直接进入 Airy 会把每个克拉通抬成穹窿。构造场在
+   克拉通内部是 `tectonic_base_thickness_km`（默认 32 km）的平场，向海岸在
+   `tectonic_margin_width_km`（默认 200 km）内平滑减薄到 `tectonic_margin_thickness_km`
+   （默认 30 km）；更强的陆缘减薄发生在海面以下，由陆架剖面负责。`t_ref` 取构造场基准厚度，
+   所以平坦克拉通落在 `continental_elevation_m` 上。克拉通核心的异常再按
+   `continental_airy_craton_damping`（默认 0）压平：厚而冷的岩石圈根和长期剥蚀补偿了核内厚度差。
+   每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
    `plate_offset_land_fraction`，默认 0.1×），已知年龄的洋底不加（深度由年龄决定）；陆地叠加多尺度起伏 `_continental_undulation`
    （`continental_undulation_m`，默认 600 m），它代表地幔流场之外的岩石圈厚度差与小尺度对流造成的
    1000–5000 km 起伏（地球大陆残余地形 ±1–2 km，Stephenson et al. 2024），属启发式。
@@ -1363,8 +1368,10 @@ age = max_age · d_div / (d_div + d_conv)
    （quick 用 `initial_boundary_age_my`，evolving 用模拟时长）；未声明历史的世界不改变地形。
    降水因子需要 terrain → climate 两遍构建，当前不引入。该步只更新陆地，跨境输出体积记入
    下一步的陆架沉积供给。
-4. **沉积填充** `_apply_deposition_fill`（见 §7.3）：把低于海平面的闭合盆地填到溢流
-   点，留一小部分为内流湖。填充量计入 `sediment_thickness_m`。
+4. **沉积填充** `_apply_deposition_fill`（见 §7.3）：先把内部低地钳过的盆地填到溢流点；
+   随后 `_fill_closed_water_basins` 找出所有不与全球海洋连通的低于海平面盆地，按从全球
+   海洋起算的溢口水位填充，只把盆地面积的 `closed_basin_lake_fraction`（默认 5%，取最深处）
+   留作湖。这样宽阔构造低地不会变成一个巨型内流海。填充量计入 `sediment_thickness_m`。
 5. **岛弧** `_apply_island_arcs`：只在 `island_catalog_enabled` 关闭时运行（岛弧高度加隆起调制）；缺省由岛屿目录
    给出岛弧（见地形合成第 3 步）。
 6. **大陆架** `_apply_continental_shelf`：陆架铺在与海岸相连的淹没大陆地壳上，宽度是海岸线到陆洋边界的
@@ -1467,6 +1474,10 @@ age = max_age · d_div / (d_div + d_conv)
 | `continental_airy_reference_thickness_km` | 0 | 0 – 60 | Airy 参考厚度；0 = 面积加权平均 |
 | `continental_airy_gain` | 1.0 | 0 – 1 | Airy 响应增益（1 = 全部密度差） |
 | `continental_airy_craton_damping` | 0.0 | 0 – 1 | 克拉通核内异常缩放（0 = 完全补偿） |
+| `tectonic_thickness_field_enabled` | true | — | 构造等静厚度场（替代面积场进入 Airy） |
+| `tectonic_base_thickness_km` | 32 | 25 – 45 | 克拉通平场厚度 |
+| `tectonic_margin_thickness_km` | 30 | 20 – 32 | 海岸侧裂谷肩厚度 |
+| `tectonic_margin_width_km` | 200 | 50 – 500 | 平场到海岸的减薄宽度 |
 | `convergent_uplift_m` | 4000 | 1000 – 5000 | 汇聚边界山脉振幅 |
 | `divergent_depth_m` | 2000 | 500 – 2000 | 离散边界山脊振幅 |
 | `boundary_influence_km` | 500 | 100 – 2000 | 边界效应影响半径 |
@@ -1496,6 +1507,7 @@ age = max_age · d_div / (d_div + d_conv)
 | `deposition_enabled` | true | — | 沉积填充开关 |
 | `lake_fraction` | 0.2 | 0 – 1 | 留作外流湖的盆地比例 |
 | `lake_depth_m` | 50 | 10 – 400 | 湖面低于溢流点深度 |
+| `closed_basin_lake_fraction` | 0.05 | 0 – 0.5 | 所有封闭盆地填到溢口后留作湖的面积比例 |
 
 > **noise_scale 与物理波长的换算**：OpenSimplex 在单位球面 (x,y,z) 上采样，
 > 特征波长 ≈ **R / scale**（R = 行星半径，演示世界 = 6817 km）：
