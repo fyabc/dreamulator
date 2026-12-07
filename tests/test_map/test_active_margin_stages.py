@@ -38,7 +38,7 @@ def test_synthesis_preserves_the_computed_incoming_plate_at_shelf_stage(
         footprints.append(values[2].copy())
         return values
 
-    def inspect_shelf(mesh, elevation, config, rng, *, active_flexure=None):
+    def inspect_shelf(mesh, elevation, config, rng, *, active_flexure=None, **kwargs):
         assert active_flexure is not None
         np.testing.assert_array_equal(active_flexure, footprints[-1])
         assert active_flexure.any(), "fixture must have a down-going plate"
@@ -46,8 +46,12 @@ def test_synthesis_preserves_the_computed_incoming_plate_at_shelf_stage(
         before = elevation.copy()
         old_rng = np.random.default_rng()
         old_rng.bit_generator.state = copy.deepcopy(rng.bit_generator.state)
-        legacy = original_shelf(mesh, before.copy(), config, old_rng)
-        out = original_shelf(mesh, elevation, config, rng, active_flexure=active_flexure)
+        # Sediment args must go to both calls: the comparison is about active
+        # flexure, not about the surface-process supply.
+        legacy = original_shelf(mesh, before.copy(), config, old_rng, **kwargs)
+        out = original_shelf(
+            mesh, elevation, config, rng, active_flexure=active_flexure, **kwargs
+        )
         np.testing.assert_array_equal(out[active_flexure], before[active_flexure])
         np.testing.assert_array_equal(out[~active_flexure], legacy[~active_flexure])
         assert rng.bit_generator.state == old_rng.bit_generator.state

@@ -137,11 +137,13 @@ def hillslope_diffusion(
     diffusivity_m2_yr: float,
     elapsed_myr: float,
     sea_level_m: float = 0.0,
-) -> tuple[np.ndarray, DiffusionBudget]:
+) -> tuple[np.ndarray, DiffusionBudget, np.ndarray]:
     """Relax land relief with one implicit finite-volume diffusion step.
 
     Sea cells are held at ``sea_level_m`` and are not modified.  The returned
-    elevation array is a new array; ``mesh`` is not touched.
+    elevation array is a new array; ``mesh`` is not touched.  The third array
+    is the per-cell volume (m³) exchanged across land-sea faces, positive into
+    the sea cell: it is the sediment supply later deposited on the shelf.
     """
     n = len(mesh.cells)
     h = np.asarray(elevation_m, dtype=np.float64)
@@ -170,29 +172,37 @@ def hillslope_diffusion(
     # set, zero time or zero diffusivity make the step a no-op.
     noop = n_land == 0 or elapsed_myr <= 0.0 or diffusivity_m2_yr <= 0.0
     if noop:
-        return h.copy(), DiffusionBudget(
-            initial_land_volume_m3=initial_volume,
-            final_land_volume_m3=initial_volume,
-            exported_volume_m3=0.0,
-            residual_m3=0.0,
-            diffusivity_m2_yr=float(diffusivity_m2_yr),
-            elapsed_myr=float(elapsed_myr),
-            land_cells=n_land,
-            sea_cells=n_sea,
+        return (
+            h.copy(),
+            DiffusionBudget(
+                initial_land_volume_m3=initial_volume,
+                final_land_volume_m3=initial_volume,
+                exported_volume_m3=0.0,
+                residual_m3=0.0,
+                diffusivity_m2_yr=float(diffusivity_m2_yr),
+                elapsed_myr=float(elapsed_myr),
+                land_cells=n_land,
+                sea_cells=n_sea,
+            ),
+            np.zeros(n, dtype=np.float64),
         )
 
     radius_m = radius_km * 1000.0
     ei, ej, conductance = _edge_conductances(mesh, areas_m2, radius_m)
     if ei.size == 0:
-        return h.copy(), DiffusionBudget(
-            initial_land_volume_m3=initial_volume,
-            final_land_volume_m3=initial_volume,
-            exported_volume_m3=0.0,
-            residual_m3=0.0,
-            diffusivity_m2_yr=float(diffusivity_m2_yr),
-            elapsed_myr=float(elapsed_myr),
-            land_cells=n_land,
-            sea_cells=n_sea,
+        return (
+            h.copy(),
+            DiffusionBudget(
+                initial_land_volume_m3=initial_volume,
+                final_land_volume_m3=initial_volume,
+                exported_volume_m3=0.0,
+                residual_m3=0.0,
+                diffusivity_m2_yr=float(diffusivity_m2_yr),
+                elapsed_myr=float(elapsed_myr),
+                land_cells=n_land,
+                sea_cells=n_sea,
+            ),
+            np.zeros(n, dtype=np.float64),
         )
 
     k = diffusivity_m2_yr * conductance
@@ -234,17 +244,31 @@ def hillslope_diffusion(
     result[land] = solution
 
     delta = float(np.sum(areas_m2[land] * (solution - h[land])))
-    exported = float(dt_yr * np.sum(k[mixed] * (solution[index[land_end]] - sea_level_m)))
+    face_flux = dt_yr * k[mixed] * (solution[index[land_end]] - sea_level_m)
+    exported = float(np.sum(face_flux))
     final_volume = initial_volume + delta
     residual = delta + exported
 
-    return result, DiffusionBudget(
-        initial_land_volume_m3=initial_volume,
-        final_land_volume_m3=final_volume,
-        exported_volume_m3=exported,
-        residual_m3=residual,
-        diffusivity_m2_yr=float(diffusivity_m2_yr),
-        elapsed_myr=float(elapsed_myr),
-        land_cells=n_land,
-        sea_cells=n_sea,
+    # Per-sea-cell supply: the volume that crossed the coast there.  Negative
+    # values mean the sea fed material back into a drowned land cell.
+    supply = np.zeros(n, dtype=np.float64)
+    if mixed.any():
+        sea_end = np.where(land_i[mixed], ej[mixed], ei[mixed])
+        supply = np.asarray(
+            np.bincount(sea_end, weights=face_flux, minlength=n), dtype=np.float64
+        )
+
+    return (
+        result,
+        DiffusionBudget(
+            initial_land_volume_m3=initial_volume,
+            final_land_volume_m3=final_volume,
+            exported_volume_m3=exported,
+            residual_m3=residual,
+            diffusivity_m2_yr=float(diffusivity_m2_yr),
+            elapsed_myr=float(elapsed_myr),
+            land_cells=n_land,
+            sea_cells=n_sea,
+        ),
+        supply,
     )

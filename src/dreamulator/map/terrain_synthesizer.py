@@ -72,6 +72,13 @@ _COAST_RING_FLOOR_M = -6000.0
 # margins.
 _CONTINENTAL_SLOPE_M_PER_KM = 1000.0 * float(np.tan(np.radians(4.0)))
 
+#: Share of a shelf segment's accommodation space that hillslope-exported
+#: sediment may fill before the rest bypasses to the deep sea.  Numerical
+#: margin (closure class: numerical stabilisation): filling to 100 % would
+#: plane the shelf to sea level, removing the shore-to-break profile that the
+#: shelf physics is meant to produce.
+_SHELF_SEDIMENT_FILL_CAP = 0.8
+
 # Drowned continental margin by margin type: the thinned continental crust that
 # the two-class crust partition (continental crust ≈ land) leaves out.  Global
 # mean shelf widths from the GSFM seafloor map: passive margins 88 km, active
@@ -1534,11 +1541,21 @@ def _synthesize_asymmetric(
     capture_source_field(source_fields, "interior_lowland_clamped_mask", clamped)
     # Large-scale hillslope relaxation before the basin fill: the fill and the
     # shelf then read the relaxed surface, and no second coast/shelf rule is
-    # introduced.  Sediment exported here is currently lost to the sea ledger;
-    # the coarse deposition slice will route it to basins and the shelf.
-    elevation = _apply_hillslope_diffusion(mesh, elevation, config, sea_level)
+    # introduced.  Positive net change is local sediment deposition; the
+    # volume that crosses the coast is handed to the shelf as its sediment
+    # supply instead of vanishing from the ledger.
+    elevation, diffusion_supply = _apply_hillslope_diffusion(
+        mesh, elevation, config, sea_level
+    )
+    # Diffusion redistributes mass locally but is not a sediment-producing
+    # process, so only the basin fill and the shelf wedge below are recorded
+    # as sediment thickness.
+    sediment_thickness = np.zeros(len(elevation), dtype=np.float64)
     capture_source_field(source_fields, "after_hillslope_diffusion_m", elevation)
+    pre_fill = elevation.copy()
     elevation = _apply_deposition_fill(mesh, elevation, config, clamped)
+    # Interior basin fill is deposited sediment as well.
+    sediment_thickness += np.maximum(elevation - pre_fill, 0.0)
     capture_source_field(source_fields, "after_deposition_fill_m", elevation)
     if not config.island_catalog_enabled:
         elevation = _apply_island_arcs(
@@ -1551,7 +1568,14 @@ def _synthesize_asymmetric(
         )
     shelf_sources = {"source_fields": source_fields} if source_fields is not None else {}
     elevation = _apply_continental_shelf(
-        mesh, elevation, config, rng, active_flexure=subducting, **shelf_sources
+        mesh,
+        elevation,
+        config,
+        rng,
+        active_flexure=subducting,
+        sediment_supply_m3=diffusion_supply,
+        sediment_thickness_m=sediment_thickness,
+        **shelf_sources,
     )
     capture_source_field(source_fields, "before_coastal_plain_m", elevation)
     elevation = _apply_coastal_plain(mesh, elevation, config, rng, source_fields=source_fields)
@@ -1602,9 +1626,11 @@ def _synthesize_asymmetric(
     # land limit is a peak height (orogen means are capped by the profile) and the ocean
     # limit a trench-axis depth (trench means come from the flexure profile).
 
-    # Write post-processed elevation back to cells
+    # Write post-processed elevation and the surface-process sediment ledger
+    # back to cells.  The shelf stage adds its marine wedge to the same array.
     for i, cell in enumerate(mesh.cells):
         cell.elevation = float(elevation[i])
+        cell.sediment_thickness_m = float(max(sediment_thickness[i], 0.0))
 
     _log_synthesis_stats(elevation, sea_level, n)
     _compute_quality_metrics(mesh, sea_level)
@@ -1687,19 +1713,23 @@ def _apply_hillslope_diffusion(
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     sea_level_m: float,
-) -> np.ndarray:
-    """One implicit hillslope-diffusion step (mesh_surface_process)."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """One implicit hillslope-diffusion step (mesh_surface_process).
+
+    Returns the relaxed elevation and the per-sea-cell sediment supply (m³).
+    """
+    zeros = np.zeros(len(elevation), dtype=np.float64)
     if not config.hillslope_diffusion_enabled:
-        return elevation
+        return elevation, zeros
     elapsed_myr = _diffusion_elapsed_myr(config)
     if elapsed_myr <= 0.0 or config.hillslope_diffusivity_m2_yr <= 0.0:
-        return elevation
+        return elevation, zeros
     from .mesh_surface_process import gravity_scaled_diffusivity, hillslope_diffusion
 
     diffusivity = gravity_scaled_diffusivity(
         config.hillslope_diffusivity_m2_yr, config.gravity_m_s2
     )
-    relaxed, budget = hillslope_diffusion(
+    relaxed, budget, supply = hillslope_diffusion(
         mesh,
         elevation,
         radius_km=config.radius_km,
@@ -1716,7 +1746,7 @@ def _apply_hillslope_diffusion(
         budget.exported_volume_m3,
         budget.residual_m3,
     )
-    return relaxed
+    return relaxed, supply
 
 
 def _divergent_side_sign(mesh: CVTMesh) -> np.ndarray:
@@ -2975,6 +3005,8 @@ def _apply_continental_shelf(
     rng: np.random.Generator,
     *,
     active_flexure: np.ndarray | None = None,
+    sediment_supply_m3: np.ndarray | None = None,
+    sediment_thickness_m: np.ndarray | None = None,
     source_fields: dict[str, np.ndarray] | None = None,
 ) -> np.ndarray:
     """Continental shelf and slope (see ``_shelf_profile`` for the physics).
@@ -3017,6 +3049,12 @@ def _apply_continental_shelf(
         -shore_level,
         shelf_noise,
         rng,
+        sediment_supply_m3=sediment_supply_m3,
+        sediment_thickness_m=sediment_thickness_m,
+        # The down-going plate keeps its incoming seafloor; it is not a shelf
+        # substrate in this call, so neither the profile nor its sediment is
+        # applied there.
+        eligible_mask=None if active_flexure is None else ~active_flexure,
         source_fields=source_fields,
     )
     if active_flexure is not None:
@@ -3035,6 +3073,9 @@ def _shelf_profile(
     shelf_noise: np.ndarray,
     rng: np.random.Generator,
     *,
+    sediment_supply_m3: np.ndarray | None = None,
+    sediment_thickness_m: np.ndarray | None = None,
+    eligible_mask: np.ndarray | None = None,
     source_fields: dict[str, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Continental shelf on submerged continental crust, continental slope beyond it.
@@ -3225,6 +3266,63 @@ def _shelf_profile(
     # The slope only deepens: the original seafloor wins where it is shallower
     # (seamounts, ridges, shallow-sea features).  The shelf itself overwrites.
     z_new = np.where(on_shelf, z_new, np.maximum(z_new, elevation[touched]))
+
+    # Sediment supply from hillslope export: raise each coast segment's shelf
+    # as a shore-thick wedge, filling a taper that is full at the shore and
+    # zero at the break.  This deposits into the existing profile instead of
+    # stacking a bump on top of it, and keeps the break at its original depth
+    # so the slope beyond it starts without a step.  The cap keeps the shelf
+    # below sea level; the remainder bypasses to the deep sea.
+    if sediment_supply_m3 is not None:
+        supply_in = np.asarray(sediment_supply_m3, dtype=np.float64)
+        if supply_in.shape != elevation.shape:
+            raise ValueError("sediment supply must have one value per cell")
+        thickness: np.ndarray | None = None
+        if sediment_thickness_m is not None:
+            thickness = np.asarray(sediment_thickness_m, dtype=np.float64)
+            if thickness.shape != elevation.shape:
+                raise ValueError("sediment thickness must have one value per cell")
+        if eligible_mask is not None:
+            eligible = np.asarray(eligible_mask, dtype=bool)
+            if eligible.shape != elevation.shape:
+                raise ValueError("eligible mask must have one value per cell")
+            eligible = eligible[touched]
+        else:
+            eligible = np.ones(len(touched), dtype=bool)
+        shelf_flat = on_shelf & eligible
+        shelf_ids = touched[shelf_flat]
+        if shelf_ids.size:
+            src = source[shelf_ids]
+            platform_depth = np.maximum(sea_level - z_new[shelf_flat], 0.0)
+            # Wedge taper: full thickness at the shore, zero at the shelf
+            # break.  This keeps the break at its original depth, so the
+            # slope beyond it starts without a step; a uniform platform rise
+            # would leave a cliff at the break.
+            taper = 1.0 - np.clip(dist[shelf_ids] / np.maximum(width[src], 1e-6), 0.0, 1.0)
+            accommodation = platform_depth * taper * (area[shelf_ids] * 1e6)
+            # Negative face flux (sea feeding a drowned land cell) is not
+            # deposition; clamp it out of the wedge budget.
+            supply_cell = np.maximum(supply_in[shelf_ids], 0.0)
+            supply_src = np.bincount(src, weights=supply_cell, minlength=n)
+            accom_src = np.bincount(src, weights=accommodation, minlength=n)
+            fill = np.divide(
+                supply_src, accom_src, out=np.zeros(n, dtype=np.float64), where=accom_src > 0.0
+            )
+            fill = np.clip(fill, 0.0, _SHELF_SEDIMENT_FILL_CAP)
+            deposited = platform_depth * taper * fill[src]
+            z_new[shelf_flat] = sea_level - (platform_depth - deposited)
+            if thickness is not None:
+                thickness[shelf_ids] += deposited
+            supplied = float(np.sum(supply_cell))
+            placed = float(np.sum(deposited * area[shelf_ids] * 1e6))
+            if supplied > 0.0:
+                logger.info(
+                    "  Shelf sediment: %.3e m³ placed of %.3e m³ supplied "
+                    "(%.0f%%, rest bypasses)",
+                    placed,
+                    supplied,
+                    100.0 * placed / supplied,
+                )
 
     coast_sources = np.unique(source[seeds])
     logger.info(

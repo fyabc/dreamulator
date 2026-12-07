@@ -549,7 +549,7 @@ def run_terrain_pipeline(
             t = time.time()
             cached_arrays = tc.load("terrain")
             if cached_arrays is not None:
-                _el, _cr, _bt, _lf, _hs, _lk, _cat = cached_arrays
+                _el, _cr, _bt, _lf, _hs, _lk, _sd, _cat = cached_arrays
                 from .island_catalog import remember_synthesis_catalog
 
                 remember_synthesis_catalog(_cat)
@@ -560,6 +560,7 @@ def run_terrain_pipeline(
                     result.mesh.cells[_i].landform = str(_lf[_i]) if _lf[_i] else None
                     result.mesh.cells[_i].hotspot_id = str(_hs[_i]) if _hs[_i] else None
                     result.mesh.cells[_i].is_lake = bool(_lk[_i])
+                    result.mesh.cells[_i].sediment_thickness_m = float(_sd[_i])
                 from .orogen_contract import resolve_contract_polarities
 
                 resolve_contract_polarities(
@@ -605,11 +606,23 @@ def run_terrain_pipeline(
                 _hotspot = np.array([c.hotspot_id or "" for c in result.mesh.cells], dtype=object)
                 # deposition fill leaves some closed basins as lakes
                 _lake = np.array([c.is_lake for c in result.mesh.cells], dtype=bool)
+                _sediment = np.array(
+                    [c.sediment_thickness_m for c in result.mesh.cells], dtype=np.float64
+                )
                 from .island_catalog import peek_synthesis_catalog
 
                 tc.save(
                     "terrain",
-                    (_elev, _crust, _btype, _landform, _hotspot, _lake, peek_synthesis_catalog()),
+                    (
+                        _elev,
+                        _crust,
+                        _btype,
+                        _landform,
+                        _hotspot,
+                        _lake,
+                        _sediment,
+                        peek_synthesis_catalog(),
+                    ),
                     terrain_fp,
                 )
 

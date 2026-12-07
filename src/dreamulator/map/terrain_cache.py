@@ -505,7 +505,9 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v47: craton cores damp continental undulation (continent framework).
     # v48: island arcs form gapped provinces with irregular along-chain spacing.
     # v49: large-scale hillslope diffusion before the basin fill.
-    "terrain": 49,  # v49: hillslope diffusion on the mesh
+    # v50: hillslope/export sediment deposited on the shelf, with the
+    # sediment thickness in the stage payload.
+    "terrain": 50,  # v50: shelf sediment supply and thickness
     "truth": 2,  # v2: closed-basin land mask from connectivity, not truth pixel majority
 }
 
