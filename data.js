@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796356121747,
+  "lastUpdate": 1796658521931,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -295,6 +295,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00005603314418414276",
             "extra": "mean: 5.060333000005812 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "5255464f59f33d94dfac00c69e45121ea7b4f108",
+          "message": "style: apply ruff format across the merged tree\n\nThe pre-push formatting gate reformatted twelve files that predated the\nterrain merge. No behaviour changes.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-07T23:47:55+08:00",
+          "tree_id": "3339ee9719ec5a9a8121446648d833d64839a958",
+          "url": "https://github.com/fyabc/dreamulator/commit/5255464f59f33d94dfac00c69e45121ea7b4f108"
+        },
+        "date": 1796658521333,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.32161034717957954,
+            "unit": "iter/sec",
+            "range": "stddev: 0.1623823006301788",
+            "extra": "mean: 3.109352695800001 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 4.36536938670966,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05238754454856055",
+            "extra": "mean: 229.07568899999475 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.8582786558170519,
+            "unit": "iter/sec",
+            "range": "stddev: 0.8594685421708093",
+            "extra": "mean: 538.1324253333352 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 862.4514181114619,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00013156563225266872",
+            "extra": "mean: 1.1594856000002096 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 193.05408394712546,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00013698702256376497",
+            "extra": "mean: 5.179895600001316 msec\nrounds: 5"
           }
         ]
       }
