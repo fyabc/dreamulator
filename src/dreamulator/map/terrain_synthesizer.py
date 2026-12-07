@@ -259,13 +259,20 @@ def _continental_undulation(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.
 _MANTLE_DENSITY_KG_M3 = 3300.0
 
 
-def _continental_airy_anomaly(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.ndarray:
+def _continental_airy_anomaly(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    craton_core: np.ndarray | None = None,
+) -> np.ndarray:
     """Airy elevation anomaly from continental crust thickness and density.
 
     ``base_elevation`` is the reference at the area-weighted mean continental
     thickness.  Each kilometre of thicker (or lighter) crust raises the surface
-    by ``(rho_m - rho_c) / rho_m * 1000`` metres.  Oceanic cells return zero;
-    the ocean floor is handled by the age–depth model.
+    by ``(rho_m - rho_c) / rho_m * 1000`` metres.  Craton cores are damped by
+    ``continental_airy_craton_damping``: their thick lithospheric root and
+    long-term erosion compensate crustal thickening, so the anomaly there
+    should not become a broad plateau.  Oceanic cells return zero; the ocean
+    floor is handled by the age–depth model.
     """
     n = mesh.num_cells
     out = np.zeros(n, dtype=np.float64)
@@ -296,7 +303,13 @@ def _continental_airy_anomaly(mesh: CVTMesh, config: TerrainPipelineConfig) -> n
         * 1000.0
         * max(0.0, float(config.continental_airy_gain))
     )
-    out[np.asarray(continental, dtype=np.int64)] = anomaly
+    ids = np.asarray(continental, dtype=np.int64)
+    if craton_core is not None:
+        core = np.asarray(craton_core, dtype=bool)
+        if core.shape == (n,):
+            damping = min(1.0, max(0.0, float(config.continental_airy_craton_damping)))
+            anomaly = np.where(core[ids], anomaly * damping, anomaly)
+    out[ids] = anomaly
     return out
 
 
@@ -1032,7 +1045,7 @@ def _synthesize_gaussian(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
-    airy = _continental_airy_anomaly(mesh, config)
+    airy = _continental_airy_anomaly(mesh, config, craton_core)
     # Apply offsets to base elevation
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
@@ -1258,7 +1271,7 @@ def _synthesize_asymmetric(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
-    airy = _continental_airy_anomaly(mesh, config)
+    airy = _continental_airy_anomaly(mesh, config, craton_core)
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]

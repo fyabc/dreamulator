@@ -869,13 +869,21 @@ class TerrainPipelineConfig:
     # continental mean, so enabling it redistributes relief without changing
     # the mean continental base.  Densities come from the crust-density field
     # and a 3300 kg/m3 mantle.
-    continental_airy_enabled: bool = False
+    continental_airy_enabled: bool = True
     # 0 = derive the reference from the mesh's area-weighted mean thickness.
     continental_airy_reference_thickness_km: float = 0.0
-    # The procedural thickness field is relative (15–38 km), not an absolute
-    # Earth crust column.  This scale keeps the Airy anomaly from turning every
-    # craton into a Tibet-scale plateau; 1.0 = full density-contrast Airy.
+    # 1.0 = full density-contrast Airy.  The procedural thickness field is
+    # relative (15–38 km), not an absolute Earth crust column; the mean base
+    # still comes from continental_elevation_m.
     continental_airy_gain: float = 1.0
+    # Cratons are cold, thick-rooted and resist vertical motion: their crustal
+    # thickness variations are compensated by the lithospheric root and
+    # long-term erosion rather than expressed as surface relief.  The Airy
+    # anomaly inside craton cores is scaled by this factor (1 = no damping,
+    # 0 = craton cores keep the mean base).  The calibrated default 0 treats
+    # the cratonic root and long-term erosion as full compensation: craton
+    # interiors stay low, while thin margins and orogens respond at full gain.
+    continental_airy_craton_damping: float = 0.0
     # Asymmetric mountain profile: 0=symmetric, 0.4=moderate, 1.0=extreme
     mountain_asymmetry: float = 0.4
     # Sub-grid island catalogue (map/island_catalog.py): hotspot chains, island arcs and

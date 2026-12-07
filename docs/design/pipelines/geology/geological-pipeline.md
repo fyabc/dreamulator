@@ -1092,8 +1092,12 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 
 1. **基准高程**：按地壳类型双峰分配——continental `continental_elevation_m`
    （默认 850 m）、oceanic `oceanic_elevation_m`（默认 −3800 m）两个常量；若 `ocean_age_depth_enabled`，
-   已知年龄的洋壳替换为年龄-深度剖面（见 §7.4）。每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
-   0.4×），已知年龄的洋底不加（深度由年龄决定）；陆地叠加多尺度起伏 `_continental_undulation`
+   已知年龄的洋壳替换为年龄-深度剖面（见 §7.4）。陆壳再叠加厚度驱动的 Airy 异常（默认开启）：
+   `(ρm−ρc)/ρm · (t−t_ref) · gain`，`t_ref` 取面积加权平均陆壳厚度，`gain` 默认 1.0，密度取每格
+   `crust_density_kg_m3`、地幔 3300 kg/m³。克拉通核心的异常按 `continental_airy_craton_damping`
+   （默认 0）压平：厚而冷的岩石圈根和长期剥蚀补偿了核内厚度差，所以克拉通保持低平原，只有薄陆缘和
+   造山带按全增益响应。每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
+   `plate_offset_land_fraction`，默认 0.1×），已知年龄的洋底不加（深度由年龄决定）；陆地叠加多尺度起伏 `_continental_undulation`
    （`continental_undulation_m`，默认 600 m），它代表地幔流场之外的岩石圈厚度差与小尺度对流造成的
    1000–5000 km 起伏（地球大陆残余地形 ±1–2 km，Stephenson et al. 2024），属启发式。
    **动力地形**（`dynamic_topography.py`，技术债 43 阶段 E 第 2 步）：引擎地幔流场的径向分量只有绕极向轴
@@ -1459,6 +1463,10 @@ age = max_age · d_div / (d_div + d_conv)
 |------|--------|------|----------|
 | `continental_elevation_m` | 850 | 400 – 1500 | 大陆基准高程 |
 | `oceanic_elevation_m` | -3800 | -5000 – -2000 | 海底基准高程 |
+| `continental_airy_enabled` | true | — | 厚度/密度驱动的大陆 Airy 基准 |
+| `continental_airy_reference_thickness_km` | 0 | 0 – 60 | Airy 参考厚度；0 = 面积加权平均 |
+| `continental_airy_gain` | 1.0 | 0 – 1 | Airy 响应增益（1 = 全部密度差） |
+| `continental_airy_craton_damping` | 0.0 | 0 – 1 | 克拉通核内异常缩放（0 = 完全补偿） |
 | `convergent_uplift_m` | 4000 | 1000 – 5000 | 汇聚边界山脉振幅 |
 | `divergent_depth_m` | 2000 | 500 – 2000 | 离散边界山脊振幅 |
 | `boundary_influence_km` | 500 | 100 – 2000 | 边界效应影响半径 |
