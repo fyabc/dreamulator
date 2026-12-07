@@ -1532,6 +1532,12 @@ def _synthesize_asymmetric(
     )
     capture_source_field(source_fields, "after_interior_lowlands_m", elevation)
     capture_source_field(source_fields, "interior_lowland_clamped_mask", clamped)
+    # Large-scale hillslope relaxation before the basin fill: the fill and the
+    # shelf then read the relaxed surface, and no second coast/shelf rule is
+    # introduced.  Sediment exported here is currently lost to the sea ledger;
+    # the coarse deposition slice will route it to basins and the shelf.
+    elevation = _apply_hillslope_diffusion(mesh, elevation, config, sea_level)
+    capture_source_field(source_fields, "after_hillslope_diffusion_m", elevation)
     elevation = _apply_deposition_fill(mesh, elevation, config, clamped)
     capture_source_field(source_fields, "after_deposition_fill_m", elevation)
     if not config.island_catalog_enabled:
@@ -1657,6 +1663,60 @@ def _smooth_land_discontinuities(
         nbr_mean = np.divide(nbr_sum, nbr_count, out=np.full_like(nbr_sum, elevation), where=valid)
         # Blend:  (1 - blend) * self  +  blend * neighbours
         elevation[valid] = (1.0 - blend) * elevation[valid] + blend * nbr_mean[valid]
+
+
+def _diffusion_elapsed_myr(config: TerrainPipelineConfig) -> float:
+    """Relaxation window declared by the world's tectonic history.
+
+    Evolving worlds have run the forward simulation for a known time; quick
+    worlds snapshot the present boundary configuration after
+    ``initial_boundary_age_my`` of prior history.  A world that declares
+    neither has no recorded erosion window and is left untouched.
+    """
+    if config.surface_diffusion_time_myr > 0.0:
+        return float(config.surface_diffusion_time_myr)
+    if config.tectonic_mode == "evolving":
+        if config.tectonic_output_time_my is not None:
+            return float(config.tectonic_output_time_my)
+        return float(config.tectonic_duration_my)
+    return float(config.initial_boundary_age_my)
+
+
+def _apply_hillslope_diffusion(
+    mesh: CVTMesh,
+    elevation: np.ndarray,
+    config: TerrainPipelineConfig,
+    sea_level_m: float,
+) -> np.ndarray:
+    """One implicit hillslope-diffusion step (mesh_surface_process)."""
+    if not config.hillslope_diffusion_enabled:
+        return elevation
+    elapsed_myr = _diffusion_elapsed_myr(config)
+    if elapsed_myr <= 0.0 or config.hillslope_diffusivity_m2_yr <= 0.0:
+        return elevation
+    from .mesh_surface_process import gravity_scaled_diffusivity, hillslope_diffusion
+
+    diffusivity = gravity_scaled_diffusivity(
+        config.hillslope_diffusivity_m2_yr, config.gravity_m_s2
+    )
+    relaxed, budget = hillslope_diffusion(
+        mesh,
+        elevation,
+        radius_km=config.radius_km,
+        diffusivity_m2_yr=diffusivity,
+        elapsed_myr=elapsed_myr,
+        sea_level_m=sea_level_m,
+    )
+    logger.info(
+        "  Hillslope diffusion: D=%.0f m²/yr, t=%.1f Myr, land=%d, "
+        "exported=%.3e m³, residual=%.1f m³",
+        diffusivity,
+        elapsed_myr,
+        budget.land_cells,
+        budget.exported_volume_m3,
+        budget.residual_m3,
+    )
+    return relaxed
 
 
 def _divergent_side_sign(mesh: CVTMesh) -> np.ndarray:

@@ -1042,6 +1042,22 @@ class TerrainPipelineConfig:
     # Caspian Sea −28 m, Dead Sea −430 m, Great Salt Lake −1280 m.
     lake_depth_m: float = 50.0
 
+    # Large-scale hillslope diffusion on the CVT mesh
+    # (mesh_surface_process.py).  The diffusivity is an *effective* value for
+    # topography at the 100 km scale, not soil creep.  Calibration (observation
+    # fit at the mesh scale): at Earth gravity and a 20 Myr history window,
+    # 50 m²/yr attenuates sub-200 km roughness while keeping the 300+ km
+    # mountain belts; the orogen-decay estimate of 300 m²/yr also erased the
+    # 500 km scale and cut interior relief by half.  Flux scales with surface
+    # gravity; a precipitation factor waits for a two-pass build because
+    # terrain runs before climate.  0 disables the stage.
+    hillslope_diffusion_enabled: bool = True
+    hillslope_diffusivity_m2_yr: float = 50.0
+    # Relaxation window in Myr.  0 derives it from the world's declared
+    # tectonic history: evolving uses the simulated time, quick uses
+    # initial_boundary_age_my (prior boundary history at the t=0 snapshot).
+    surface_diffusion_time_myr: float = 0.0
+
     # Noise
     noise_scale: float = 2.0
     noise_octaves: int = 6

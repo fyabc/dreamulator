@@ -504,7 +504,8 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # the forearc and final sea-level solve consume the resulting surface.
     # v47: craton cores damp continental undulation (continent framework).
     # v48: island arcs form gapped provinces with irregular along-chain spacing.
-    "terrain": 48,  # v48: gapped, irregular island-arc provinces
+    # v49: large-scale hillslope diffusion before the basin fill.
+    "terrain": 49,  # v49: hillslope diffusion on the mesh
     "truth": 2,  # v2: closed-basin land mask from connectivity, not truth pixel majority
 }
 
