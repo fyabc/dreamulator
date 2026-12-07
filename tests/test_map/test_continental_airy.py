@@ -12,8 +12,10 @@ from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_synthesizer import (
     _airy_convergence_uplift,
+    _airy_rift_subsidence,
     _continental_airy_anomaly,
     _convergence_thickening_km,
+    _rift_root_from_valley,
     _tectonic_thickness_km,
 )
 
@@ -167,3 +169,42 @@ def test_convergence_airy_is_not_craton_damped() -> None:
     np.testing.assert_allclose(anomaly[continental], expected, atol=1e-6)
     uplift = _airy_convergence_uplift(m, conv, config)
     np.testing.assert_allclose(uplift[continental], anomaly[continental])
+
+
+def test_rift_root_preserves_valley_volume_and_broadens() -> None:
+    m, _lat = _polar_cap_mesh()
+    source = int(np.flatnonzero([c.lat > 60.0 for c in m.cells])[0])
+    m.cells[source].boundary_type = "divergent"
+    direct = np.zeros(m.num_cells)
+    direct[source] = -1000.0
+    config = _config(rift_thinning_width_km=200.0)
+    thin = _rift_root_from_valley(m, config, direct)
+    assert thin[source] > 0.0
+    # The root spreads beyond the single source cell.
+    assert np.count_nonzero(thin) > 1
+    contrast = (3300.0 - 2800.0) / 3300.0
+    root = thin * contrast * 1000.0
+    areas = np.array([c.area_km2 for c in m.cells])
+    direct_volume = float(areas[source] * 1000.0)
+    root_volume = float(np.sum(areas * root))
+    assert root_volume == pytest.approx(direct_volume, rel=1e-9)
+
+
+def test_rift_airy_lowers_the_base_and_is_not_damped() -> None:
+    m, _lat = _polar_cap_mesh()
+    config = _config(continental_airy_craton_damping=0.0)
+    base_thickness = np.full(m.num_cells, 32.0)
+    thin = np.full(m.num_cells, 5.0)
+    core = np.ones(m.num_cells, dtype=bool)
+    anomaly = _continental_airy_anomaly(
+        m,
+        config,
+        core,
+        thickness_km=base_thickness,
+        rift_thinning_km=thin,
+    )
+    continental = np.array([c.crust_type == "continental" for c in m.cells])
+    expected = -(3300.0 - 2800.0) / 3300.0 * 5.0 * 1000.0
+    np.testing.assert_allclose(anomaly[continental], expected, atol=1e-6)
+    subsidence = _airy_rift_subsidence(m, thin, config)
+    np.testing.assert_allclose(subsidence[continental], -expected)

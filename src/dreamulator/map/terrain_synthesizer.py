@@ -349,6 +349,74 @@ def _convergence_thickening_km(
     return out
 
 
+def _rift_root_from_valley(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    boundary_delta: np.ndarray,
+) -> np.ndarray:
+    """Convert the direct continental rift valley into a broader Airy root.
+
+    The direct divergent profile is already calibrated to Earth graben depths.
+    Spreading its negative part with a wider geodesic Gaussian and
+    renormalising to the same volume gives a root with the same mass anomaly
+    but a broader footprint.  The caller removes the direct valley; the Airy
+    root replaces it, so the sea-level trim sees no net volume change.
+    """
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    sigma = max(50.0, float(config.rift_thinning_width_km))
+    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    divergent = np.array([c.boundary_type == "divergent" for c in mesh.cells])
+    direct = np.where(divergent & continental, np.minimum(boundary_delta, 0.0), 0.0)
+    sources = np.flatnonzero(direct < 0.0)
+    if sources.size == 0:
+        return out
+    search = geodesic_bfs_with_source(
+        mesh,
+        sources.tolist(),
+        config.radius_km,
+        max_dist_km=3.0 * sigma,
+        can_expand=lambda i: bool(continental[i]),
+    )
+    root = np.zeros(n, dtype=np.float64)
+    for cid, (source, distance_km) in search.items():
+        if continental[cid]:
+            root[cid] = -direct[source] * math.exp(-0.5 * (distance_km / sigma) ** 2)
+    areas = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
+    direct_volume = float(np.sum(areas[continental] * (-direct[continental])))
+    spread_volume = float(np.sum(areas[continental] * root[continental]))
+    if direct_volume <= 0.0 or spread_volume <= 0.0:
+        return out
+    root *= direct_volume / spread_volume
+    gain = max(0.0, float(config.continental_airy_gain))
+    for i, cell in enumerate(mesh.cells):
+        if not continental[i]:
+            continue
+        density = float(cell.crust_density_kg_m3 or 2800.0)
+        contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+        if contrast > 0.0 and gain > 0.0:
+            out[i] = root[i] / (contrast * 1000.0 * gain)
+    return out
+
+
+def _airy_rift_subsidence(
+    mesh: CVTMesh,
+    rift_thinning_km: np.ndarray,
+    config: TerrainPipelineConfig,
+) -> np.ndarray:
+    """Airy subsidence (m, positive magnitude) from rift thinning."""
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    gain = max(0.0, float(config.continental_airy_gain))
+    for i, cell in enumerate(mesh.cells):
+        if cell.crust_type != "continental":
+            continue
+        density = float(cell.crust_density_kg_m3 or 2800.0)
+        contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+        out[i] = contrast * max(0.0, float(rift_thinning_km[i])) * 1000.0 * gain
+    return out
+
+
 def _airy_convergence_uplift(
     mesh: CVTMesh,
     convergence_thickness_km: np.ndarray,
@@ -379,6 +447,7 @@ def _continental_airy_anomaly(
     *,
     thickness_km: np.ndarray | None = None,
     convergence_thickness_km: np.ndarray | None = None,
+    rift_thinning_km: np.ndarray | None = None,
 ) -> np.ndarray:
     """Airy elevation anomaly from continental crust thickness and density.
 
@@ -440,6 +509,12 @@ def _continental_airy_anomaly(
         # Convergence roots are not craton-compensated: the belt thickens
         # whatever crust it crosses.
         anomaly = anomaly + contrast * np.maximum(conv_source[ids], 0.0) * 1000.0 * gain
+    if rift_thinning_km is not None:
+        rift_source = np.asarray(rift_thinning_km, dtype=np.float64)
+        if rift_source.shape != (n,):
+            raise ValueError("Airy rift thinning must have one value per cell")
+        # Extension thins the crust regardless of cratonic compensation.
+        anomaly = anomaly - contrast * np.maximum(rift_source[ids], 0.0) * 1000.0 * gain
     out[ids] = anomaly
     return out
 
@@ -1402,11 +1477,44 @@ def _synthesize_asymmetric(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
+    # Boundary profiles and trench flexure do not depend on the base elevation;
+    # computing them first lets the rift valley be converted into an Airy root
+    # before the base is built (and avoids counting the valley twice).
+    from .trench_flexure import trench_relief
+
+    trench, _axis_offset, subducting = trench_relief(
+        mesh, plates, orogen_contract, config.radius_km, config.gravity_m_s2
+    )
+    boundary_delta, transform_boost = _asymmetric_boundary_effects(
+        mesh,
+        config,
+        geography_bias=geography_bias,
+        uplift_mod=uplift_mod,
+        plate_offsets=plate_offsets,
+        cont_frac=_neighbor_continental_fraction(mesh),
+        continental_orogens_from_contract=True,
+        subducting=subducting,
+    )
+    continental_mask = np.array([c.crust_type == "continental" for c in mesh.cells])
+    divergent_mask = np.array([c.boundary_type == "divergent" for c in mesh.cells])
+    rift_thinning = np.zeros(n, dtype=np.float64)
     if config.tectonic_thickness_field_enabled:
         iso_thickness: np.ndarray | None = _tectonic_thickness_km(mesh, config)
         convergence_thickening = _convergence_thickening_km(
             mesh, config, orogen_contract
         )
+        if config.rift_thinning_enabled:
+            rift_thinning = _rift_root_from_valley(mesh, config, boundary_delta)
+            # The root replaces the direct continental valley; the shoulders
+            # keep their positive profile.
+            direct_valley = np.where(
+                divergent_mask & continental_mask, np.minimum(boundary_delta, 0.0), 0.0
+            )
+            boundary_delta = boundary_delta - direct_valley
+            capture_source_field(source_fields, "rift_root_m", _airy_rift_subsidence(
+                mesh, rift_thinning, config
+            ))
+            capture_source_field(source_fields, "rift_thinning_km", rift_thinning)
     else:
         iso_thickness = None
         convergence_thickening = np.zeros(n, dtype=np.float64)
@@ -1416,6 +1524,7 @@ def _synthesize_asymmetric(
         craton_core,
         thickness_km=iso_thickness,
         convergence_thickness_km=convergence_thickening,
+        rift_thinning_km=rift_thinning,
     )
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
@@ -1435,28 +1544,14 @@ def _synthesize_asymmetric(
         base += initial_relief
         capture_source_field(source_fields, "initial_relief_m", initial_relief)
 
-    # 2. Asymmetric boundary effects
+    # 2. Asymmetric boundary effects (profiles are computed above; the forearc
+    # wedge needs the base + trench surface)
     logger.info(
         "  Step 2/6: Asymmetric boundary profiles (asymmetry=%.2f)", config.mountain_asymmetry
-    )
-    from .trench_flexure import trench_relief
-
-    trench, _axis_offset, subducting = trench_relief(
-        mesh, plates, orogen_contract, config.radius_km, config.gravity_m_s2
     )
     from .trench_flexure import forearc
 
     forearc_surface, forearc_km = forearc(mesh, orogen_contract, base + trench, config.radius_km)
-    boundary_delta, transform_boost = _asymmetric_boundary_effects(
-        mesh,
-        config,
-        geography_bias=geography_bias,
-        uplift_mod=uplift_mod,
-        plate_offsets=plate_offsets,
-        cont_frac=_neighbor_continental_fraction(mesh),
-        continental_orogens_from_contract=True,
-        subducting=subducting,
-    )
     from .orogen_profile import orogen_relief
 
     contributions: dict[str, np.ndarray] | None = {} if source_fields is not None else None

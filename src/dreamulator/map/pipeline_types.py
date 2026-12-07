@@ -909,6 +909,14 @@ class TerrainPipelineConfig:
     convergence_thickening_enabled: bool = True
     convergence_thickening_width_km: float = 300.0
     convergence_thickening_max_km: float = 35.0
+    # Rift thinning replaces the direct continental rift valley with an Airy
+    # root of the same anomalous volume but a broader footprint.  The direct
+    # valley is calibrated to Earth graben depths; spreading its negative
+    # volume avoids adding an independent thinning that would shift the whole
+    # land surface through the sea-level trim.  Observation fit: East African
+    # and Red Sea rift widths, root broader than the graben.
+    rift_thinning_enabled: bool = True
+    rift_thinning_width_km: float = 200.0
     # Asymmetric mountain profile: 0=symmetric, 0.4=moderate, 1.0=extreme
     mountain_asymmetry: float = 0.4
     # Sub-grid island catalogue (map/island_catalog.py): hotspot chains, island arcs and

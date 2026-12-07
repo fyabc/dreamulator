@@ -1106,7 +1106,11 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
    `convergence_thickening_width_km`（默认 300 km），上限
    `convergence_thickening_max_km`（默认 35 km，代表临界楔强度上限之后的侧向逃逸）。
    Airy 根抬升在合并阶段从直接造山带高程中扣除，所以同一座山不会被计算两次；根核比
-   直接山带更宽，结果是山带基部加宽、峰高基本不变。每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
+   直接山带更宽，结果是山带基部加宽、峰高基本不变。
+   **裂谷减薄**：`_rift_root_from_valley` 取大陆离散边界直接裂谷剖面的负部，用更宽的
+   测地高斯重铺，并按面积归一化到与原谷底相同的异常体积；Airy 根替代直接谷底，肩部
+   正剖面保留。裂谷因此加宽而总体积不变，海平面校准不会因新增负体积把内陆整体抬高。
+   每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
    `plate_offset_land_fraction`，默认 0.1×），已知年龄的洋底不加（深度由年龄决定）；陆地叠加多尺度起伏 `_continental_undulation`
    （`continental_undulation_m`，默认 600 m），它代表地幔流场之外的岩石圈厚度差与小尺度对流造成的
    1000–5000 km 起伏（地球大陆残余地形 ±1–2 km，Stephenson et al. 2024），属启发式。
@@ -1486,6 +1490,8 @@ age = max_age · d_div / (d_div + d_conv)
 | `convergence_thickening_enabled` | true | — | 汇聚缩短→地壳增厚开关 |
 | `convergence_thickening_width_km` | 300 | 100 – 800 | 增厚高斯核宽度 σ |
 | `convergence_thickening_max_km` | 35 | 10 – 50 | 增厚上限（临界楔侧向逃逸） |
+| `rift_thinning_enabled` | true | — | 裂谷谷底→Airy 根重铺开关 |
+| `rift_thinning_width_km` | 200 | 50 – 500 | 裂谷根高斯核宽度 σ |
 | `convergent_uplift_m` | 4000 | 1000 – 5000 | 汇聚边界山脉振幅 |
 | `divergent_depth_m` | 2000 | 500 – 2000 | 离散边界山脊振幅 |
 | `boundary_influence_km` | 500 | 100 – 2000 | 边界效应影响半径 |
