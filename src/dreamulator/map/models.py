@@ -249,6 +249,55 @@ class VoronoiCell(BaseModel):
         description="Crust type: 'continental', 'oceanic', or 'transitional'",
     )
 
+    # Crust state (history contract / random-world tectonics P0).  Optional so
+    # imported Earth meshes and older caches remain valid; the plates stage
+    # fills thickness and density when the nucleated crust field is enabled.
+    crust_thickness_km: float | None = Field(
+        default=None,
+        description=(
+            "Crustal thickness in km. Continental crust is 15–42 km, oceanic "
+            "crust about 7 km; None means the world does not carry a thickness field."
+        ),
+    )
+    crust_density_kg_m3: float | None = Field(
+        default=None,
+        description="Bulk crust density used by the isostatic terrain model.",
+    )
+    crust_age_myr: float | None = Field(
+        default=None,
+        description=(
+            "Crust age in Myr. Oceanic crust records time since the ridge; "
+            "continental crust may record its last rifting or collision event."
+        ),
+    )
+    margin_type: str | None = Field(
+        default=None,
+        description="Margin type: 'passive', 'active', 'transform', 'collision', or None.",
+    )
+    margin_age_myr: float | None = Field(
+        default=None,
+        description="Age of the present continental margin in Myr.",
+    )
+    orogen_age_myr: float | None = Field(
+        default=None,
+        description="Age since the current orogeny started in Myr.",
+    )
+    shortening_km: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="Cumulative collision shortening recorded on this cell in km.",
+    )
+    extension_beta: float = Field(
+        default=1.0,
+        ge=1.0,
+        description="Rift stretching factor β; crust thins as h0 / β.",
+    )
+    sediment_thickness_m: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="Sediment thickness on this cell in metres.",
+    )
+
     # Distance to nearest plate boundary. Optional because meshes without any
     # plate boundary (e.g. imported real-Earth elevations) have no finite value;
     # such cells serialise as null (JSON has no Infinity — see sanitize_nonfinite).

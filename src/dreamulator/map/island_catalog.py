@@ -7,9 +7,9 @@ summary fields computed on the final surface (``summarise_islands``).  Pure func
 same mesh, plates and config always give the same catalogue.
 
 Hotspot chains.  Each hotspot is fixed in the mantle; the plate it sits on is traced back
-along its present Euler pole for ``_BACKTRACK_MY``.  A new volcano opens every ``λ`` along the
-track, where the flexural stress of the previous edifice vanishes (ten Brink 1991; Hieronymus &
-Bercovici 1999): ``λ = c·α``, α the flexural parameter of the oceanic plate
+along its present Euler pole for ``island_hotspot_backtrack_my``.  A new volcano opens every
+``λ`` along the track, where the flexural stress of the previous edifice vanishes (ten Brink
+1991; Hieronymus & Bercovici 1999): ``λ = c·α``, α the flexural parameter of the oceanic plate
 (``trench_flexure.flexural_parameter_km``, Te 25 km), so ``λ ∝ g^(−¼)`` and does not depend on
 plate speed.  The eruption interval is λ / plate speed; the volcano's volume above the original
 seafloor is the hotspot's magma flux times that interval times the share not sunk into the
@@ -198,6 +198,15 @@ def edifice_subsidence_m(age_myr: float) -> float:
     return float(_EDIFICE_SUBSIDENCE_M * (1.0 - np.exp(-age_myr / _EDIFICE_SUBSIDENCE_MY)))
 
 
+def _present_relief_m(v: Volcano) -> float:
+    """Built edifice relief after tectonic subsidence and thermal ageing (m)."""
+    if v.kind == "heatpipe":
+        return float(v.relief_m)
+    age = 0.0 if np.isnan(v.age_myr) else float(v.age_myr)
+    sinking = edifice_subsidence_m(age) + _THERMAL_SUBSIDENCE_M_PER_MY * age
+    return max(0.0, float(v.relief_m) - sinking)
+
+
 def _lonlat(v: np.ndarray) -> tuple[float, float]:
     lat = float(np.degrees(np.arcsin(np.clip(v[1], -1.0, 1.0))))
     lon = float(np.degrees(np.arctan2(v[2], v[0])))
@@ -221,7 +230,12 @@ def build_island_catalog(
     *,
     orogen_contract: OrogenContract | None = None,
 ) -> IslandCatalog:
-    """Hotspot-chain, arc, heat-pipe volcanoes and seamounts of the present map."""
+    """Hotspot-chain, arc, heat-pipe volcanoes and seamounts of the present map.
+
+    When the full catalogue is off but ``island_hotspot_chains_enabled`` is on,
+    only the fixed-hotspot chains are returned; the procedural arc pass remains
+    responsible for arcs.
+    """
     return _build_island_catalog(mesh, plates, config, orogen_contract=orogen_contract)
 
 
@@ -252,7 +266,10 @@ def _build_island_catalog(
     orogen_contract: OrogenContract | None = None,
 ) -> IslandCatalog:
     cat = IslandCatalog()
-    if not config.island_catalog_enabled:
+    build_hotspots = bool(
+        config.island_catalog_enabled or config.island_hotspot_chains_enabled
+    )
+    if not build_hotspots:
         return cat
     rng = np.random.default_rng(int(config.seed) + 4400)
     cells = mesh.cells
@@ -289,16 +306,68 @@ def _build_island_catalog(
         speed_km_yr = abs(omega) * float(np.linalg.norm(np.cross(axis, hs))) * radius_km
         if speed_km_yr <= 1e-9:
             continue
+        spacing_km = max(
+            spacing_km,
+            max(0.0, float(config.island_hotspot_spacing_km)),
+        )
         interval_yr = spacing_km / speed_km_yr
+        base_age_yr = max(0.0, float(config.island_hotspot_backtrack_my)) * 1e6
+        strength = max(1e-6, flux / _FLUX_MEDIAN_KM3_YR)
+        chain_p = min(
+            1.0,
+            max(0.0, float(config.island_hotspot_chain_probability))
+            * min(1.5, max(0.3, strength**0.25)),
+        )
+        if rng.random() > chain_p:
+            max_age_yr = 0.0
+        else:
+            variation = min(1.0, max(0.0, float(config.island_hotspot_age_variation)))
+            max_age_yr = base_age_yr * float(rng.uniform(1.0 - variation, 1.0))
+        used_cells: set[int] = set()
+        bend_deg = float(config.island_hotspot_bend_angle_deg)
+        bend_angle = 0.0
+        bend_age = float("inf")
+        axis2 = axis
+        if bend_deg > 0.0 and max_age_yr > 15.0e6:
+            bend_angle = float(np.radians(bend_deg)) * (1.0 if rng.random() < 0.5 else -1.0)
+            helper = (
+                np.array([0.0, 1.0, 0.0])
+                if abs(axis[1]) < 0.9
+                else np.array([1.0, 0.0, 0.0])
+            )
+            perp = np.cross(axis, helper)
+            perp /= max(float(np.linalg.norm(perp)), 1e-12)
+            axis2 = _rotate(axis, perp, bend_angle)
+            bend_age = max_age_yr * float(rng.uniform(0.35, 0.75))
+        spacing_jitter = max(0.0, float(config.island_hotspot_spacing_jitter))
+        age_yr = 0.0
+        last_age_yr = 0.0
         k = 0
-        while (age_yr := k * interval_yr) <= _BACKTRACK_MY * 1e6:
-            # the volcano built age_yr ago has since moved with the plate: rotate forward
-            pos = _rotate(hs, axis, omega * age_yr)
+        while age_yr <= max_age_yr:
+            if age_yr <= bend_age:
+                pos = _rotate(hs, axis, omega * age_yr)
+            else:
+                pos_bend = _rotate(hs, axis, omega * bend_age)
+                pos = _rotate(pos_bend, axis2, omega * (age_yr - bend_age))
             _, cj = tree.query(pos)
             cj = int(cj)
             if cells[cj].plate_id != cell0.plate_id or not oceanic[cj]:
                 break  # the track left the plate or ran onto continental crust
-            volume = float(flux * interval_yr) * _ABOVE_FLOOR_SHARE
+            if cj in used_cells:
+                step_yr = interval_yr * float(
+                    rng.uniform(1.0 - spacing_jitter, 1.0 + spacing_jitter)
+                )
+                age_yr += step_yr
+                k += 1
+                continue
+            used_cells.add(cj)
+            step_yr = interval_yr * float(rng.uniform(1.0 - spacing_jitter, 1.0 + spacing_jitter))
+            if k == 0:
+                volume = flux * step_yr * _ABOVE_FLOOR_SHARE
+            else:
+                volume = flux * (age_yr - last_age_yr) * _ABOVE_FLOOR_SHARE
+            # Individual eruptions vary; keep the chain from looking stamped.
+            volume *= float(np.exp(0.35 * rng.standard_normal()))
             relief, radius = _cone(volume, g)
             lon, lat = _lonlat(pos)
             cat.volcanoes.append(
@@ -315,7 +384,12 @@ def _build_island_catalog(
                     relief_m=relief,
                 )
             )
+            last_age_yr = age_yr
+            age_yr += step_yr
             k += 1
+
+    if not config.island_catalog_enabled:
+        return cat
 
     # ---- island arcs: volcanoes along the arc axis of ocean–ocean margins ----
     dist, _age, _ = _arc_geometry(
@@ -640,8 +714,10 @@ def volcano_cell_mean(mesh: CVTMesh, cat: IslandCatalog, radius_km: float) -> np
         w = np.maximum(1.0 - d / max(v.base_radius_km, 1e-9), 0.0)
         if w.sum() <= 0.0:
             nb, w = np.array([v.cell]), np.array([1.0])
-        # an old edifice has sunk relative to the floor around it
-        standing = max(v.relief_m - _sinking_m(v), 0.0)
+        # An old edifice has sunk relative to the floor and lost its
+        # subaerial part; do not let a chain of old cones keep accumulating
+        # into a continuous ridge.
+        standing = _present_relief_m(v)
         share = standing / max(v.relief_m, 1e-9)
         vol_m3_per_km2 = v.volume_km3 * share * 1e9 / 1e6  # km³ → m·km²
         out[nb] += vol_m3_per_km2 * (w / w.sum()) / area[nb]
@@ -674,16 +750,19 @@ def summarise_islands(
         if v.kind == "seamount" and floor > -_SEAMOUNT_MIN_FLOOR_DEPTH_M:
             v.status = "dropped"
             continue
-        summit0 = floor + v.relief_m
         age = 0.0 if np.isnan(v.age_myr) else v.age_myr
+        present_relief = _present_relief_m(v)
+        summit0 = floor + present_relief
         if floor > 0.0:  # a volcano standing on land, not an island
-            v.summit_m = float(floor + v.relief_m * np.exp(-age / _SUBAERIAL_DECAY_MY))
+            v.summit_m = float(floor + present_relief * np.exp(-age / _SUBAERIAL_DECAY_MY))
             v.status = "land volcano"
             continue
-        if summit0 > 0.0:  # erosion and subsidence together (calibrated on Kauai)
-            summit = summit0 * float(np.exp(-age / _SUBAERIAL_DECAY_MY))
-        else:
-            summit = summit0 - _sinking_m(v) - _THERMAL_SUBSIDENCE_M_PER_MY * age
+        # subaerial erosion of the part above sea level
+        summit = (
+            summit0 * float(np.exp(-age / _SUBAERIAL_DECAY_MY))
+            if summit0 > 0.0
+            else summit0
+        )
         v.summit_m = float(summit)
         if summit > 0.0:
             r = summit / max(v.relief_m, 1e-9) * v.base_radius_km  # same flank slope

@@ -84,7 +84,8 @@ def test_catalogue_chains_and_summaries(built) -> None:
     for v in hot:
         by_src.setdefault(v.source, []).append(v.age_myr)
     for ages in by_src.values():
-        assert ages == sorted(ages) and ages[0] == 0.0 and ages[-1] <= 20.0 + 1e-9
+        assert ages == sorted(ages) and ages[0] == 0.0
+        assert ages[-1] <= cfg.island_hotspot_backtrack_my + 1e-9
     contrib = volcano_cell_mean(res.mesh, cat, cfg.radius_km)
     assert (contrib >= 0.0).all() and contrib.max() <= max(v.relief_m for v in hot) + 1e-6
     summ = summarise_islands(res.mesh, cat, contrib, cfg.sea_level_offset_m)
@@ -105,8 +106,26 @@ def test_disabled_catalogue_is_empty(built) -> None:
     cfg, res = built
     from dataclasses import replace
 
-    off = replace(cfg, island_catalog_enabled=False)
+    off = replace(
+        cfg,
+        island_catalog_enabled=False,
+        island_hotspot_chains_enabled=False,
+    )
     assert build_island_catalog(res.mesh, res.plates, off).volcanoes == []
+
+
+def test_hotspot_chains_survive_catalogue_off(built) -> None:
+    cfg, res = built
+    from dataclasses import replace
+
+    off = replace(
+        cfg,
+        island_catalog_enabled=False,
+        island_hotspot_chains_enabled=True,
+    )
+    cat = build_island_catalog(res.mesh, res.plates, off)
+    kinds = {v.kind for v in cat.volcanoes}
+    assert kinds == {"hotspot"}
 
 
 def test_island_arc_on_overriding_plate(built) -> None:

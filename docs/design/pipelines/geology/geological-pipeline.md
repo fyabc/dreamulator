@@ -75,8 +75,9 @@
 - **板块 Cortial 2019 Voronoi 剖分**: 加权 Voronoi 重分区（替代早期洪水填充），
   产生自然的不规则板块边界（参考真实地球板块的非凸性）。
 - **欧拉极运动学**: 板块运动使用刚体旋转（`v = ω × P`），确保球面上的运动自洽性。
-- **河谷雕刻归 Gaea**: 51 km 网格上流水侵蚀只会产生单 cell 宽人工沟壑，故地质层不做
-  流水侵蚀；河谷雕刻归管线最后一步的 Gaea 局地高清精修（米级）。
+- **河谷雕刻归 Gaea**: 51 km 网格上河道下切只会产生单 cell 宽人工沟壑，故地质层不做
+  河道侵蚀；河谷雕刻归管线最后一步的 Gaea 局地高清精修（米级）。地质层只做网格尺度之上
+  的坡面扩散与沉积供给（§7.5）。
 
 
 ---
@@ -1015,7 +1016,7 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 `resolve_contract_polarities` 在地形阶段的陆壳恢复和整理完成后保存 `terrain-crust` 快照，
 海沟与岛弧共享其接触类型和侧别，陆架读取同一次海沟计算的作用域。
 缓存命中时从已恢复的地壳建立相同快照，造山段缩短史保持原数值。
-加载契约除几何签名外，还校验接触格的板块归属和相邻板块对。terrain 缓存版本为 46。
+加载契约除几何签名外，还校验接触格的板块归属和相邻板块对。terrain 缓存版本为 50。
 
 1. **接触格与类型**：汇聚边界上、速率高于 0.3 cm/yr、紧邻另一板块的格子。两侧各取该板块 500 km 内
    的陆壳占比：都过半为碰撞，俯冲侧取较小的板块；一侧过半为安第斯型，洋壳一侧俯冲；都不过半的洋—洋
@@ -1091,8 +1092,26 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 
 1. **基准高程**：按地壳类型双峰分配——continental `continental_elevation_m`
    （默认 850 m）、oceanic `oceanic_elevation_m`（默认 −3800 m）两个常量；若 `ocean_age_depth_enabled`，
-   已知年龄的洋壳替换为年龄-深度剖面（见 §7.4）。每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
-   0.4×），已知年龄的洋底不加（深度由年龄决定）；陆地叠加多尺度起伏 `_continental_undulation`
+   已知年龄的洋壳替换为年龄-深度剖面（见 §7.4）。陆壳再叠加厚度驱动的 Airy 异常（默认开启）：
+   `(ρm−ρc)/ρm · (t−t_ref) · gain`，`gain` 默认 1.0，密度取每格 `crust_density_kg_m3`、
+   地幔 3300 kg/m³。`t` 取构造等静厚度场 `_tectonic_thickness_km`，不复用陆核面积场的
+   `crust_thickness_km`：面积场中心厚、边缘薄，直接进入 Airy 会把每个克拉通抬成穹窿。构造场在
+   克拉通内部是 `tectonic_base_thickness_km`（默认 32 km）的平场，向海岸在
+   `tectonic_margin_width_km`（默认 200 km）内平滑减薄到 `tectonic_margin_thickness_km`
+   （默认 30 km）；更强的陆缘减薄发生在海面以下，由陆架剖面负责。`t_ref` 取构造场基准厚度，
+   所以平坦克拉通落在 `continental_elevation_m` 上。克拉通核心的异常再按
+   `continental_airy_craton_damping`（默认 0）压平：厚而冷的岩石圈根和长期剥蚀补偿了核内厚度差。
+   **汇聚增厚**：`_convergence_thickening_km` 把造山契约的留存缩短量 `L` 换算成地壳增厚，
+   在接触格周围按测地高斯铺开：峰值 `L·t_base/(√(2π)σ)`，宽度
+   `convergence_thickening_width_km`（默认 300 km），上限
+   `convergence_thickening_max_km`（默认 35 km，代表临界楔强度上限之后的侧向逃逸）。
+   Airy 根抬升在合并阶段从直接造山带高程中扣除，所以同一座山不会被计算两次；根核比
+   直接山带更宽，结果是山带基部加宽、峰高基本不变。
+   **裂谷减薄**：`_rift_root_from_valley` 取大陆离散边界直接裂谷剖面的负部，用更宽的
+   测地高斯重铺，并按面积归一化到与原谷底相同的异常体积；Airy 根替代直接谷底，肩部
+   正剖面保留。裂谷因此加宽而总体积不变，海平面校准不会因新增负体积把内陆整体抬高。
+   每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
+   `plate_offset_land_fraction`，默认 0.1×），已知年龄的洋底不加（深度由年龄决定）；陆地叠加多尺度起伏 `_continental_undulation`
    （`continental_undulation_m`，默认 600 m），它代表地幔流场之外的岩石圈厚度差与小尺度对流造成的
    1000–5000 km 起伏（地球大陆残余地形 ±1–2 km，Stephenson et al. 2024），属启发式。
    **动力地形**（`dynamic_topography.py`，技术债 43 阶段 E 第 2 步）：引擎地幔流场的径向分量只有绕极向轴
@@ -1350,41 +1369,53 @@ age = max_age · d_div / (d_div + d_conv)
    1 − 水覆盖率，保证设定文档与生成地形不脱节）。
 2. **内部低地** `_apply_interior_lowlands`（见 §7.3）：以汇聚边界为源做多源 BFS，
    大陆内部按 `depth × smoothstep(d/scale)` 下压。
-3. **沉积填充** `_apply_deposition_fill`（见 §7.3）：把低于海平面的闭合盆地填到溢流
-   点，留一小部分为内流湖。
-4. **岛弧** `_apply_island_arcs`：只在 `island_catalog_enabled` 关闭时运行（岛弧高度加隆起调制）；缺省由岛屿目录
+3. **坡面扩散** `_apply_hillslope_diffusion`（`mesh_surface_process.py`）：在 CVT 网格上做
+   一次隐式有限体积线性扩散，松弛网格尺度的尖峰。相邻格通过共享 Voronoi 边交换体积，
+   隐式 backward-Euler 一次稀疏求解（200k 网格约 6 秒），海域固定在海平面作为基准面。
+   有效扩散系数在网格尺度上标定：地球重力、20 Myr 历史窗口下取 50 m²/yr，衰减 200 km 以下
+   的粗糙度而保留 300 km 以上的山带；系数随地表重力缩放。时间取世界声明的构造历史
+   （quick 用 `initial_boundary_age_my`，evolving 用模拟时长）；未声明历史的世界不改变地形。
+   降水因子需要 terrain → climate 两遍构建，当前不引入。该步只更新陆地，跨境输出体积记入
+   下一步的陆架沉积供给。
+4. **沉积填充** `_apply_deposition_fill`（见 §7.3）：先把内部低地钳过的盆地填到溢流点；
+   随后 `_fill_closed_water_basins` 找出所有不与全球海洋连通的低于海平面盆地，按从全球
+   海洋起算的溢口水位填充，只把盆地面积的 `closed_basin_lake_fraction`（默认 5%，取最深处）
+   留作湖。这样宽阔构造低地不会变成一个巨型内流海。填充量计入 `sediment_thickness_m`。
+5. **岛弧** `_apply_island_arcs`：只在 `island_catalog_enabled` 关闭时运行（岛弧高度加隆起调制）；缺省由岛屿目录
    给出岛弧（见地形合成第 3 步）。
-5. **大陆架** `_apply_continental_shelf`：陆架铺在与海岸相连的淹没大陆地壳上，宽度是海岸线到陆洋边界的
+6. **大陆架** `_apply_continental_shelf`：陆架铺在与海岸相连的淹没大陆地壳上，宽度是海岸线到陆洋边界的
    距离（`_shelf_profile`）；地壳划分没有拉薄陆缘这一档，所以每段海岸另按陆缘类型补一条淹没陆缘带（被动 88 km、
    主动 31 km，Harris et al. 2014；离汇聚或转换边界不足 `boundary_influence_km` 的海岸为主动），陆架取两者中
    较远的一个；平台从岸边线性降到坡折深度 `shelf_break_depth_m`，坡折以外按约 4° 的陆坡降到
    原有海底；距离从海陆 Voronoi 边量起，每格取剖面在本格范围内的平均。`shelf_width_km <= 0` 关闭此步。
-   物理依据见
+   坡面扩散跨境输出的体积按岸段聚合，作为沉积供给抬升陆架平台：沉积楔在岸边最厚、到坡折减为零，
+   因此坡折不产生台阶；每段陆架最多填到 80% 的容纳空间，其余按深海越层处理，计入
+   `sediment_thickness_m`。物理依据见
    `docs/knowledge/geology/continental_margins.md`。
    常规非对称合成通过 `active_flexure` 传入同一次 `trench_relief` 计算的下沉板块挠曲作用域；
    这些格保留入沟海底与挠曲地形，陆架和陆坡用于其余陆缘基底。随机数消耗保持一致，
-   弧前楔、海底限深与末次海平面校准继续消费实际地表。terrain 缓存版本为 46。
+   弧前楔、海底限深与末次海平面校准继续消费实际地表。terrain 缓存版本为 50。
    高斯合成采用原有海沟表达，陆架调用沿用该算法的作用域。
    极性来源与共同接触快照见 6.1 节，连续来源的采用范围见
    [画布管线 2.5.2](../map/canvas-chain.md#252-连续地形来源)。
-6. **沿海平原** `_apply_coastal_plain`（`coastal_plain_width_km`）：对所有陆上 cell
+7. **沿海平原** `_apply_coastal_plain`（`coastal_plain_width_km`）：对所有陆上 cell
    （海拔高于海平面且有海洋邻居）施加海岸过渡，不论地壳类型——O-C 俯冲带下插侧
    （物理上是海沟）和大陆海岸山一起平滑（§4.4 海岸过渡）。随后施加弧前楔（§7.1 第 2c 步）。
-7. **海平面末次微调**（技术债 47）：弧前楔等后处理在第 1 步之后改变了陆地面积。在最终地表上按同一口径再解一次
+8. **海平面末次微调**（技术债 47）：弧前楔等后处理在第 1 步之后改变了陆地面积。在最终地表上按同一口径再解一次
    海平面，使陆面比例回到 `target_land_fraction`；此时淹没的陆壳已是陆架，海平面只需移动几十米（演示世界约
    −18 m），露出陆架内缘一圈浅滩。陆架不重铺：它随海平面而定，重铺会让校准沿铺陆架之前的陡坡一路追下去
    （演示世界需压低约 480 m）。
-8. **地理钉扎** `_apply_geography_pins`：钉扎 authored 高程（最后覆盖）。`pin_exponent>1`
+9. **地理钉扎** `_apply_geography_pins`：钉扎 authored 高程（最后覆盖）。`pin_exponent>1`
    （削峰）只放大「高于目标」的下压方向，低于目标（海沟）保持线性上拉——避免把
    feature 软边上的深沟 cell 对称指数化抬成山（§4.4 钉扎过抬修复）。拉动量不超过到目标的偏差
    （最多拉到目标）。分两遍：`pin_crosses_sea_level` 为假的地物（默认，大陆平均海拔一类）只作用于与
    目标同侧的格子——正目标只动陆地、负目标只动海洋——所以不改变海岸线；标为真的地物（陆桥、
    人工海峡）随后作用于所有格子。
-9. **不做渐近压缩**：格子值是格子平均高程，海沟的格子平均深度由第 2c 步的挠曲剖面给出，海洋深度上限
-   `isostasy_max_ocean_depth_m` 只是沟轴点深度的检验量。陆地上限
-   `isostasy_max_continental_elevation_m`（峰顶高度，演示世界 8443 m）不再压缩格子平均高程，造山带的平均高程由
-   §7.1 第 2b 步的剖面上限约束；为抹平压缩台阶而设的陆地拉普拉斯平滑一并取消（对称版
-   `cortial2019_gaussian` 仍保留旧的海沟凹槽、压缩与平滑）。
+10. **不做渐近压缩**：格子值是格子平均高程，海沟的格子平均深度由第 2c 步的挠曲剖面给出，海洋深度上限
+    `isostasy_max_ocean_depth_m` 只是沟轴点深度的检验量。陆地上限
+    `isostasy_max_continental_elevation_m`（峰顶高度，演示世界 8443 m）不再压缩格子平均高程，造山带的平均高程由
+    §7.1 第 2b 步的剖面上限约束；为抹平压缩台阶而设的陆地拉普拉斯平滑一并取消（对称版
+    `cortial2019_gaussian` 仍保留旧的海沟凹槽、压缩与平滑）。
 
 常规非对称管线的洋中脊有两条路径。`ocean_age_depth_enabled` 开启时，年龄有效的洋壳格以
 年龄—水深关系替换背景高程；边界阶段的 `age_depth_ridges` 对洋壳离散格停用额外脊顶剖面，
@@ -1448,6 +1479,19 @@ age = max_age · d_div / (d_div + d_conv)
 |------|--------|------|----------|
 | `continental_elevation_m` | 850 | 400 – 1500 | 大陆基准高程 |
 | `oceanic_elevation_m` | -3800 | -5000 – -2000 | 海底基准高程 |
+| `continental_airy_enabled` | true | — | 厚度/密度驱动的大陆 Airy 基准 |
+| `continental_airy_reference_thickness_km` | 0 | 0 – 60 | Airy 参考厚度；0 = 面积加权平均 |
+| `continental_airy_gain` | 1.0 | 0 – 1 | Airy 响应增益（1 = 全部密度差） |
+| `continental_airy_craton_damping` | 0.0 | 0 – 1 | 克拉通核内异常缩放（0 = 完全补偿） |
+| `tectonic_thickness_field_enabled` | true | — | 构造等静厚度场（替代面积场进入 Airy） |
+| `tectonic_base_thickness_km` | 32 | 25 – 45 | 克拉通平场厚度 |
+| `tectonic_margin_thickness_km` | 30 | 20 – 32 | 海岸侧裂谷肩厚度 |
+| `tectonic_margin_width_km` | 200 | 50 – 500 | 平场到海岸的减薄宽度 |
+| `convergence_thickening_enabled` | true | — | 汇聚缩短→地壳增厚开关 |
+| `convergence_thickening_width_km` | 300 | 100 – 800 | 增厚高斯核宽度 σ |
+| `convergence_thickening_max_km` | 35 | 10 – 50 | 增厚上限（临界楔侧向逃逸） |
+| `rift_thinning_enabled` | true | — | 裂谷谷底→Airy 根重铺开关 |
+| `rift_thinning_width_km` | 200 | 50 – 500 | 裂谷根高斯核宽度 σ |
 | `convergent_uplift_m` | 4000 | 1000 – 5000 | 汇聚边界山脉振幅 |
 | `divergent_depth_m` | 2000 | 500 – 2000 | 离散边界山脊振幅 |
 | `boundary_influence_km` | 500 | 100 – 2000 | 边界效应影响半径 |
@@ -1471,9 +1515,13 @@ age = max_age · d_div / (d_div + d_conv)
 | `interior_lowland_depth_m` | 600 | 200 – 1200 | 内部低地下压量 |
 | `interior_lowland_distance_scale_km` | 1500 | 500 – 3000 | 下压 0→满深距离 |
 | `interior_lowland_floor_m` | 0 | 0 – 200 | 下压后离海平面最低高度 |
+| `hillslope_diffusion_enabled` | true | — | 网格坡面扩散开关 |
+| `hillslope_diffusivity_m2_yr` | 50 | 10 – 300 | 有效扩散系数（地球重力，网格尺度标定） |
+| `surface_diffusion_time_myr` | 0 | 0 – 200 | 扩散时间；0 = 取世界构造历史 |
 | `deposition_enabled` | true | — | 沉积填充开关 |
 | `lake_fraction` | 0.2 | 0 – 1 | 留作外流湖的盆地比例 |
 | `lake_depth_m` | 50 | 10 – 400 | 湖面低于溢流点深度 |
+| `closed_basin_lake_fraction` | 0.05 | 0 – 0.5 | 所有封闭盆地填到溢口后留作湖的面积比例 |
 
 > **noise_scale 与物理波长的换算**：OpenSimplex 在单位球面 (x,y,z) 上采样，
 > 特征波长 ≈ **R / scale**（R = 行星半径，演示世界 = 6817 km）：
@@ -1692,14 +1740,18 @@ def check_polar_configuration(
 `upgrade_large_endorheic_lakes` 读取这些标记，把面积不小于 6×10⁴ km² 且大部分由湖泊
 cell 组成的封闭水体升级为 `water_class` 为 "ocean" 的类海水体（§8）。
 
-### 9.3 流水侵蚀（为什么没有）
+### 9.3 流水侵蚀（为什么没有河道下切）
 
-200k 地质层不做流水侵蚀（stream power 下切与坡面扩散），也不做沉积物搬运。尺度理由
-与不做汇流相同：在 51 km 网格上，流水侵蚀只会产生单 cell 宽的人工沟壑；而且
-detachment-limited 模型没有输沙极限，会过度夷平或造出深谷（任何不少于 1 Myr 的时长、
-任何合理的 K₀ 下，干流都会直接下切到基准面，参数无解）。河谷雕刻归管线最后一步的
-Gaea 局地高清精修（米级，§10），大陆内部低地由地形合成的「内部低地」机制解决，而不是
-靠侵蚀。详见 `docs/knowledge/geology/hydrology.md` 与 `competitor-analysis.md` §4.2。
+200k 地质层不做河道下切、河流网络或湖泊水文。尺度理由与不做汇流相同：在 51 km 网格上，
+stream power 下切只会产生单 cell 宽的人工沟壑；而且 detachment-limited 模型没有输沙极限，
+会过度夷平或造出深谷（任何不少于 1 Myr 的时长、任何合理的 K₀ 下，干流都会直接下切到
+基准面，参数无解）。河谷雕刻归管线最后一步的 Gaea 局地高清精修（米级，§10），大陆内部
+低地由地形合成的「内部低地」机制解决。
+
+地形合成只做网格尺度之上的质量输运：一次隐式坡面扩散松弛陆地起伏（§7.5 第 3 步），并把
+跨境输出体积作为陆架沉积供给（§7.5 第 6 步）。坡面扩散不是河道侵蚀，不产生单 cell 沟壑；
+它保留的总量账本是陆地体积变化加上跨境输出体积。详见
+`docs/knowledge/geology/hydrology.md` 与 `competitor-analysis.md` §4.2。
 
 
 ---

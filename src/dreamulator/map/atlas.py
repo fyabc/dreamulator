@@ -75,12 +75,56 @@ def _base_axes(title: str, font: Any) -> tuple[Any, Any]:
         lam = np.deg2rad(lon_deg)
         phi = np.linspace(-np.pi / 2, np.pi / 2, 200)
         x, y = _mollweide_xy(np.full_like(phi, lam), phi)
-        ax.plot(x, y, color="#d9d9d9", lw=0.45, zorder=0)
+        ax.plot(
+            x,
+            y,
+            color="#9e9e9e",
+            lw=0.4,
+            ls=(0, (2, 2)),
+            alpha=0.8,
+            zorder=8,
+        )
+        lx, ly = _mollweide_xy(lam, np.deg2rad(-72.0))
+        label = "0°" if lon_deg == 0 else f"{abs(lon_deg)}°{'E' if lon_deg > 0 else 'W'}"
+        ax.text(
+            float(lx),
+            float(ly),
+            label,
+            ha="center",
+            va="top",
+            fontsize=6,
+            color="#555555",
+            fontproperties=font,
+            zorder=9,
+            bbox={"boxstyle": "round,pad=0.05", "fc": "white", "alpha": 0.55, "lw": 0},
+        )
     for lat_deg in (-60, -30, 0, 30, 60):
         phi = np.deg2rad(lat_deg)
         lam = np.linspace(-np.pi, np.pi, 400)
         x, y = _mollweide_xy(lam, np.full_like(lam, phi))
-        ax.plot(x, y, color="#d9d9d9", lw=0.45, zorder=0)
+        ax.plot(
+            x,
+            y,
+            color="#9e9e9e",
+            lw=0.4,
+            ls=(0, (2, 2)),
+            alpha=0.8,
+            zorder=8,
+        )
+        lx, ly = _mollweide_xy(np.deg2rad(4.0), phi)
+        label = "0°" if lat_deg == 0 else f"{abs(lat_deg)}°{'N' if lat_deg > 0 else 'S'}"
+        ax.text(
+            float(lx),
+            float(ly),
+            label,
+            ha="left",
+            va="center",
+            fontsize=6,
+            color="#555555",
+            fontproperties=font,
+            zorder=9,
+            bbox={"boxstyle": "round,pad=0.05", "fc": "white", "alpha": 0.55, "lw": 0},
+        )
     t = np.linspace(-np.pi / 2, np.pi / 2, 400)
     lam = np.linspace(-np.pi, np.pi, 800)
     lam_grid, lat_grid = np.meshgrid(lam, t)

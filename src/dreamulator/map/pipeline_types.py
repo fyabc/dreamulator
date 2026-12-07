@@ -320,6 +320,28 @@ class TerrainPipelineConfig:
     # Zero disables the bend.
     boundary_shape_bend_km: float = 0.0
     boundary_shape_bend_scale_km: float = 5000.0
+    # Convergent main-bow sagitta as a fraction of the segment chord.  This is
+    # the one broad curve per arc; 0.06 on a ~1,200 km arc gives an Earth-scale
+    # curvature radius (~1,000-2,000 km) without the high-frequency wobble that
+    # made the boundary look cusped.
+    boundary_convergent_sagitta: float = 0.15
+    # Maximum length of one convergent arc before it is split into the next
+    # arc/cusp.  Earth's island arcs are ~1,000–2,000 km long; one 4,000 km bow
+    # reads as a single smooth curve instead of an arc chain.
+    boundary_convergent_arc_length_km: float = 0.0
+    # Long convergent stretches are split into arcs separated by short
+    # transform gaps.  Earth's subduction arcs are bounded by transforms and
+    # triple junctions; without these gaps a single plate contact stays
+    # convergent for tens of thousands of kilometres.  The gap is reclassified
+    # as transform and its normal rate is zeroed.
+    boundary_convergent_segment_gap_km: float = 0.0
+    boundary_convergent_segment_length_jitter: float = 0.25
+    # Cap on cumulative en-echelon offset along a divergent ridge.  0 leaves
+    # the random walk unbounded (the old >180° meander failure).
+    boundary_divergent_max_offset_km: float = 0.0
+    # Majority-vote smoothing passes after boundary shaping.  This removes
+    # cell-scale meanders and loops without erasing the long arc.
+    boundary_post_shape_smooth_rounds: int = 0
     # Per-plate continental fraction range.  Each plate is assigned a random
     # continental cell ratio uniformly in [min, max].  Earth ≈ 0.29 land
     # (emergent), but the crust-type continental fraction should be higher
@@ -329,6 +351,17 @@ class TerrainPipelineConfig:
     #   0.6–0.9 → supercontinent / Pangaea-like
     continental_fraction_min: float = 0.28
     continental_fraction_max: float = 0.36
+    # Extra continental area allocated to submerged shelves / passive margins.
+    # Earth has ~33% continental crust but ~29% land; the difference is shelf.
+    # This budget is added to the target continental fraction without changing
+    # the authored land fraction, so sea-level calibration turns it into shelf.
+    crust_shelf_budget_fraction: float = 0.0
+    # Provisional pre-crust boundary affinity.  Divergent boundaries repel
+    # continental nuclei; convergent boundaries attract them.  Applied as a
+    # small field term before the continental-area quantile.
+    crust_boundary_divergent_avoid: float = 0.0
+    crust_boundary_convergent_bonus: float = 0.0
+    crust_boundary_influence_km: float = 600.0
     # Latitude bias for crust-type assignment (0–1).  Higher values
     # concentrate continental crust near the equator.  Qualitatively,
     # faster-rotating planets have stronger Coriolis-driven latitude
@@ -356,10 +389,20 @@ class TerrainPipelineConfig:
     # Earth has 6-7 continental-scale nuclei; this is an author input like
     # the plate count, not a physical constant.
     continent_count: int = 6
+    # Sampling strategy for continent nuclei.  Nested per-strategy settings:
+    #   {"strategy": "random|farthest|clustered", "random": {...},
+    #    "farthest": {"jitter": ...}, "clustered": {...}}
+    # Empty keeps the legacy farthest-point behavior.
+    continent_sampling: dict[str, Any] = field(default_factory=dict)
     # Log-uniform size variation of the seeds: 0 = equal-sized continents,
     # 0.4 gives Earth-like size contrast, 0.8 often merges into a
     # supercontinent.
     continent_size_variety: float = 0.4
+    # Randomly choose among the nearly-farthest seed cells instead of the
+    # exact argmin.  This breaks the exact antipodal pairing of farthest-point
+    # sampling, which otherwise gives paired continents the same cap distance
+    # and nearly identical clipped shapes.
+    continent_seed_jitter: float = 0.0
     # Weight of the seed-distance term against the combined latitude/fBm
     # term: 0 = no seeds, 0.6 keeps 5-7 major continents across world seeds,
     # 0.7 gives six near-equal continents.
@@ -374,6 +417,91 @@ class TerrainPipelineConfig:
     # noise.  Higher values add smaller bays and headlands instead of
     # continent-scale wobble: 4 gives broad lobes, 16 gives coastline detail.
     continent_coast_warp_freq: float = 4.0
+    # Coast-detail perturbation for connected per-plate growth: a zero-mean
+    # fBm at 50-300 km wavelengths added to the growth priority, so the quota
+    # contour does not follow a smooth score isocline.  The quota (area) and
+    # connectivity are unchanged.  0 disables it.
+    continent_coast_detail_amplitude: float = 0.0
+    continent_coast_detail_scale_km: float = 150.0
+    # Nucleated crust thickness field (random-world tectonics P1).  When
+    # enabled, continental crust is the area above a thickness contour of a
+    # single global field built from continent-scale nuclei, and every cell
+    # stores `crust_thickness_km`.  This replaces the per-plate fBm/quota
+    # assignment; `crust_connected_per_plate` is ignored on this path.
+    crust_thickness_field_enabled: bool = False
+    # Peak thickness at a nucleus centre.  Earth cratons are 35–42 km.
+    crust_nucleus_peak_thickness_km: float = 38.0
+    # Thickness at the continent-ocean boundary (the threshold contour).
+    crust_nucleus_min_thickness_km: float = 15.0
+    # Radial profile exponent: 1 is linear, <1 keeps a broad craton plateau and
+    # a short marginal taper.
+    crust_nucleus_profile_power: float = 0.6
+    # Each continent is a chain of sub-nuclei, not one radial disc.  More
+    # sub-nuclei give more lobes and peninsulas; elongation controls how
+    # stretched each chain is.
+    crust_nucleus_harmonics: int = 12
+    # Multiplier on the k>=2 Fourier amplitudes.  The low-order terms set the
+    # overall elongation; this gain adds the mid-scale bays and peninsulas that
+    # make a continent-ocean boundary read as Earth-like rather than elliptical.
+    crust_nucleus_mid_harmonic_gain: float = 1.0
+    # Carve broad bays into nuclei whose Fourier boundary is clipped by the
+    # neighbour-distance cap.  Without this, a strongly elongated clipped
+    # nucleus reads as a plain ellipse.  0 disables the correction.
+    crust_nucleus_clip_bay_strength: float = 0.0
+    # Local field noise for every nucleus, applied after the neighbour cap.
+    # Its wavelength is scaled by that nucleus's own radius, so microcontinents
+    # and satellites get the same shape perturbation as main continents.
+    crust_nucleus_local_warp_amplitude: float = 0.0
+    crust_nucleus_local_warp_scale_factor: float = 0.6
+    # Minimum magnitude for Fourier orders 3–5.  Stops a nucleus from
+    # collapsing to an ellipse when the random draw for those orders is near
+    # zero; higher orders stay unforced to avoid star-shaped arms.
+    crust_nucleus_harmonic_floor: float = 0.0
+    # Interior craton sub-cores: each main nucleus gets this many secondary
+    # thickness peaks.  They create internal highs and saddles without moving
+    # the COB, so a continent is not one smooth dome.
+    crust_nucleus_subcore_count: int = 0
+    crust_nucleus_subcore_strength: float = 0.3
+    crust_nucleus_subcore_radius: float = 0.35
+    # Compound-continent satellites: small independent Fourier nuclei offset
+    # from the main seed.  Their union gives an irregular multi-lobed outline
+    # without the radial arms of a single high-harmonic star.
+    crust_nucleus_satellite_count: int = 0
+    crust_nucleus_satellite_min: int = 1
+    crust_nucleus_satellite_max: int = 3
+    crust_nucleus_satellite_strength_min: float = 0.55
+    crust_nucleus_satellite_strength_max: float = 1.0
+    crust_nucleus_satellite_radius: float = 0.45
+    crust_nucleus_satellite_offset: float = 0.65
+    # Independent microcontinents (Zealandia/Madagascar scale).  Count is
+    # sampled in [min,max] and each area is sampled as a fraction of the
+    # planet surface; 0 count disables the tail.
+    crust_microcontinent_min: int = 0
+    crust_microcontinent_max: int = 3
+    crust_microcontinent_area_min: float = 0.001
+    crust_microcontinent_area_max: float = 0.008
+    # Nested microcontinent sampling policy:
+    #   {"strategy": "tail|random", "count": {"min":..,"max":..},
+    #    "area": {"min":..,"max":..}, "placement": "random"}
+    crust_microcontinent_sampling: dict[str, Any] = field(default_factory=dict)
+    crust_nucleus_elongation: float = 0.35
+    crust_nucleus_radius_factor: float = 0.30
+    # Each nucleus gets a random long/short-axis ratio.  A Fourier star with
+    # only radial harmonics stays too circular; the tangent-plane stretch turns
+    # the nucleus into an elongated body before harmonics add bays.
+    crust_nucleus_aspect_min: float = 1.25
+    crust_nucleus_aspect_max: float = 2.2
+    crust_nucleus_warp_angle: float = 0.4
+    crust_nucleus_warp_radial: float = 0.0
+    # Edge-warp amplitude and wavelength of the field.  The warp makes the
+    # thickness contour fractal instead of a smooth seed isocontour.
+    crust_nucleus_edge_warp: float = 0.08
+    crust_nucleus_edge_warp_scale_km: float = 600.0
+    # Medium-scale coastline meander (bays and peninsulas at ~1,000–2,000 km),
+    # independent of the radial Fourier lobes so it adds sinuosity without
+    # creating star-shaped arms.
+    crust_nucleus_coast_meander: float = 0.0
+    crust_nucleus_coast_meander_scale_km: float = 1500.0
     # With the global crust field, assign continental crust per plate quota
     # (each plate's inferred fraction) rather than one global top-N: this keeps
     # the field continuous across plate boundaries while honouring the kinematic
@@ -385,10 +513,86 @@ class TerrainPipelineConfig:
     # two separate large landmasses on opposite margins, which the global
     # field otherwise allows.  Requires crust_kinematic_inference.
     crust_connected_per_plate: bool = False
+    # Rift-drift margins: on divergent boundaries between two continental
+    # plates, stretch the margin on both sides with one shared along-strike
+    # distance profile, so the two margins are conjugate (South America/Africa
+    # style) rather than independently grown.  The pre-rift coast is the more
+    # seaward of the two current coasts; the less stretched side is thinned
+    # back to it and loses the band between, while no new land is created.
+    crust_rift_margins: bool = False
+    crust_rift_noise_km: float = 300.0
+    crust_rift_noise_scale_km: float = 900.0
+    crust_rift_max_km: float = 4000.0
+    # Crust thickness model for the conjugate margin pass: unstretched
+    # continental thickness, the thickness at which thinned crust becomes
+    # oceanic, and the inland width of the stretched margin beyond the new COB.
+    # The rift axis stretches the margin (β = h0/h); the COB is the h = h_c
+    # isocontour, so no binary coast line is moved and no land is created.
+    crust_rift_thickness_km: float = 35.0
+    crust_rift_cob_thickness_km: float = 15.0
+    crust_rift_taper_km: float = 350.0
+    crust_rift_max_coast_km: float = 500.0
+    crust_rift_max_asymmetry_km: float = 600.0
+    crust_rift_max_beta: float = 10.0
+    # Per-pair cap on how much continental crust one conjugate margin pair
+    # may remove, as a fraction of the pair's two plates' continental area.
+    # 0 disables the pass; 0.1 keeps a single boundary from carving a whole sea.
+    crust_rift_max_loss_fraction: float = 0.1
+    # Absolute per-pair cap as a fraction of the planet's surface, so a pair
+    # with a very large continental area still cannot carve a whole sea.
+    crust_rift_max_loss_surface_fraction: float = 0.0025
     # Continent cleanup: continental components smaller than this fraction of
     # the surface are converted to oceanic crust (small continental fragments
     # are rare on Earth; most small islands are oceanic arcs/hotspots).  0 off.
     continent_min_area_fraction: float = 0.0
+    # Continent-plate coherence: after the crust field is assigned, each large
+    # continental component is welded to its dominant plate.  This removes
+    # arbitrary plate boundaries through craton interiors; the remaining
+    # boundaries follow the continent margin.  It is a geometric coherence
+    # pass, not a kinematic reconstruction.
+    continent_plate_coherence: bool = False
+    continent_plate_group_min_area_fraction: float = 0.01
+    # Maximum number of plates retained inside one large continental
+    # component.  1 reproduces the original whole-continent weld; 2–3 keep
+    # intracontinental collision/rift boundaries instead of erasing them.
+    # Plates outside the retained set are merged into the nearest retained
+    # plate inside the same component.
+    continent_plate_max_per_group: int = 1
+    # Minimum share of a continental component's area for a plate to be kept
+    # as one of the intracontinental plates.  Smaller tags are merged into the
+    # nearest retained plate, so raising the maximum does not keep slivers.
+    continent_plate_min_share_fraction: float = 0.10
+    # Only keep an intracontinental plate boundary when its mean crust
+    # thickness is at most this value.  Thin boundaries are the weak zones
+    # where a designed rift or suture can plausibly sit; thicker boundaries
+    # are random cuts and are dissolved into the nearest retained plate.
+    # 0 disables the filter and keeps the largest N plates regardless.
+    continent_rift_max_thickness_km: float = 0.0
+    # Restore oceanic microplates after continental welding.  The land
+    # protection pass removes plates that lived inside continents; this pass
+    # carves new small plates along major ocean margins until the roster is
+    # back near ``num_plates``.  Off by default; random worlds with P2c on.
+    plate_micro_restore: bool = False
+    # Fraction of the surface targeted by each restored ocean microplate.
+    plate_micro_restore_fraction: float = 0.002
+    # Great-circle spacing between candidate microplate seats on major ocean
+    # margins.  Smaller values place more, shorter bands.
+    plate_micro_restore_spacing_km: float = 600.0
+    # Length/width ratio targeted when carving restored ocean microplates.
+    plate_micro_restore_aspect: float = 3.0
+    # Small plates below this aspect are merged into their majority neighbour.
+    # They would otherwise survive as round discs after carving/smoothing.
+    plate_micro_min_aspect: float = 0.0
+    # Thick-crust core protection.  When positive, every connected component
+    # with crust at least this thick is assigned to its dominant plate before
+    # the continent-coherence pass.  This keeps random plate boundaries out of
+    # craton cores while still allowing boundaries through thinner shelves and
+    # margins.  0 disables the protection.
+    plate_core_protection_thickness_km: float = 0.0
+    # Passive-margin buffer: where a provisional divergent boundary runs along
+    # a continental edge, move the boundary oceanward by this many km so the
+    # continental edge becomes a passive margin instead of an active rift.
+    plate_passive_margin_width_km: float = 0.0
 
     # Crust inference from plate kinematics (observation-fit closure).
     # Continental lithosphere is buoyant and slows its plate, while spreading
@@ -423,6 +627,19 @@ class TerrainPipelineConfig:
     # strait scenarios; terrain post-processing and the climate land mask read
     # it, but frontend colour scales still assume a 0 m surface.
     sea_level_offset_m: float = 0.0
+    # P2c plate-forced terrain correction, applied after the base boundary
+    # profiles and before sea-level calibration.  Positive land-convergent
+    # values raise collision belts; land-divergent values deepen rifts;
+    # ocean-convergent values deepen trenches; ocean-divergent values raise
+    # ridges.  All four default to 0 (no correction).
+    plate_force_land_convergent_m: float = 0.0
+    plate_force_land_divergent_m: float = 0.0
+    plate_force_ocean_convergent_m: float = 0.0
+    plate_force_ocean_divergent_m: float = 0.0
+    plate_force_influence_km: float = 300.0
+    # Along-strike modulation of the plate-force width.  Earth's O-C forearcs
+    # and collision belts are not constant-width; 0 keeps a fixed Gaussian.
+    plate_force_influence_variation: float = 0.0
 
     # ---- Authored geography (continent anchoring, map/geography.py) ----
     # GeographySpec loaded from geography.yaml by the engine. None = pure
@@ -642,20 +859,109 @@ class TerrainPipelineConfig:
     ice_cap_max_m: float = 500.0
     # Per-plate random base elevation offset (creates inter-plate variation)
     plate_elevation_spread_m: float = 1500.0
+    # Fraction of that offset retained by continental crust.  The offset is a
+    # crude dynamic-topography term; applying it fully to a large continent
+    # lowers an entire plate's land below sea level and shreds it into shallow
+    # seas.  Oceanic cells keep the full offset.
+    plate_offset_land_fraction: float = 0.1
+    # First-order Airy isostasy for the continental base: thicker, lighter
+    # crust floats higher.  The reference thickness is the area-weighted
+    # continental mean, so enabling it redistributes relief without changing
+    # the mean continental base.  Densities come from the crust-density field
+    # and a 3300 kg/m3 mantle.
+    continental_airy_enabled: bool = True
+    # 0 = derive the reference from the mesh's area-weighted mean thickness.
+    continental_airy_reference_thickness_km: float = 0.0
+    # 1.0 = full density-contrast Airy.  The procedural thickness field is
+    # relative (15–38 km), not an absolute Earth crust column; the mean base
+    # still comes from continental_elevation_m.
+    continental_airy_gain: float = 1.0
+    # Cratons are cold, thick-rooted and resist vertical motion: their crustal
+    # thickness variations are compensated by the lithospheric root and
+    # long-term erosion rather than expressed as surface relief.  The Airy
+    # anomaly inside craton cores is scaled by this factor (1 = no damping,
+    # 0 = craton cores keep the mean base).  The calibrated default 0 treats
+    # the cratonic root and long-term erosion as full compensation: craton
+    # interiors stay low, while thin margins and orogens respond at full gain.
+    continental_airy_craton_damping: float = 0.0
+    # Tectonic isostatic thickness field, separate from the nucleated area
+    # field.  The area field defines where continental crust is; its
+    # inward-thickening profile would turn every craton into a dome if used
+    # directly in Airy.  This field is flat at the cratonic base away from the
+    # coast and tapers to a slightly thinner rift shoulder at the coast.  The
+    # strong thinning of the submerged margin is handled by the shelf profile,
+    # not by this land-side taper.  Closure class: observation fit (Earth
+    # cratonic crust 30–40 km; land-side rifted shoulders stay within a few km
+    # of the cratonic base, while the COB crust is 15–25 km under water).
+    tectonic_thickness_field_enabled: bool = True
+    tectonic_base_thickness_km: float = 32.0
+    tectonic_margin_thickness_km: float = 30.0
+    tectonic_margin_width_km: float = 200.0
+    # Convergence thickening: retained shortening is converted to crustal
+    # thickening and spread as a geodesic Gaussian around contact cells.
+    # Peak Δt = L · t_base / (sqrt(2π)·σ); the cap represents the critical-wedge
+    # strength limit beyond which shortening escapes laterally.  The Airy
+    # uplift from this thickening is subtracted from the direct orogen relief
+    # at combine time, so the mountain root and the mountain body are not
+    # counted twice; the root kernel is broader, which widens the belt.
+    # Closure class: observational fit (Earth collision shortening vs crust
+    # thickness; Tibet as the capping case).
+    convergence_thickening_enabled: bool = True
+    convergence_thickening_width_km: float = 300.0
+    convergence_thickening_max_km: float = 35.0
+    # Rift thinning replaces the direct continental rift valley with an Airy
+    # root of the same anomalous volume but a broader footprint.  The direct
+    # valley is calibrated to Earth graben depths; spreading its negative
+    # volume avoids adding an independent thinning that would shift the whole
+    # land surface through the sea-level trim.  Observation fit: East African
+    # and Red Sea rift widths, root broader than the graben.
+    rift_thinning_enabled: bool = True
+    rift_thinning_width_km: float = 200.0
     # Asymmetric mountain profile: 0=symmetric, 0.4=moderate, 1.0=extreme
     mountain_asymmetry: float = 0.4
     # Sub-grid island catalogue (map/island_catalog.py): hotspot chains, island arcs and
     # seamounts; the counts, spacings and sizes are derived or Earth-calibrated, not configured.
-    # False = no catalogue (tests that need a bare surface).
+    # False = no catalogue (tests that need a bare surface), but hotspot chains
+    # may still run independently below.
     island_catalog_enabled: bool = True
+    # Hotspot chains are independent of the full island catalogue: fixed mantle
+    # hotspots + plate backtracking build age-progressive seamount chains.
+    # They remain available when the catalog is off and the procedural arc pass
+    # is used.
+    island_hotspot_chains_enabled: bool = True
+    # How far back the present plate motion is traced for a hotspot chain (Myr).
+    # Earth's Hawaii-Emperor chain spans ~80 Myr; short values give only a few
+    # volcanoes.
+    island_hotspot_backtrack_my: float = 60.0
+    # Past plate motion is unknown in a procedural world.  A nonzero tilt of
+    # the Euler axis at a random age produces the kind of bend seen in the
+    # Hawaii-Emperor chain; 0 keeps a single small-circle track.
+    island_hotspot_bend_angle_deg: float = 15.0
+    # Relative jitter of the along-chain eruption interval (0 = regular).
+    island_hotspot_spacing_jitter: float = 0.3
+    # Effective along-chain centre spacing.  The flexural spacing (~45 km) is
+    # much smaller than a 50 km cell; sampling it literally merges consecutive
+    # cones into a continuous ridge.  Use a larger display spacing so the map
+    # shows discrete islands with gaps, while the catalogue still records each
+    # edifice.
+    island_hotspot_spacing_km: float = 200.0
+    # Fraction of oceanic hotspots that grow a long track.  Earth has 49
+    # hotspots, but many are weak, continental, or leave only an isolated
+    # volcano rather than a visible chain.
+    island_hotspot_chain_probability: float = 0.55
+    # Relative spread of chain age; 0 = every chain uses the full backtrack
+    # window, 1 = chains can be as short as half of it.
+    island_hotspot_age_variation: float = 0.6
     # Tidal heat history from tidal_heat_history.yaml (map/heat_pipe.py), loaded by the
     # engine: drives the heat-pipe volcanic provinces of a tidally heated body.  None = no
     # heat-pipe provinces.
     tidal_heat_history: TidalHeatHistory | None = None
-    # Continental shelf on/off switch (<= 0 disables the stage).  The shelf
-    # width itself is not a parameter: it is the distance from the coastline
-    # to the continent–ocean boundary of the submerged continental crust.
+    # Continental shelf on/off and target mean platform width (<= 0 disables
+    # the stage).  Per-coast widths are drawn around this mean with a
+    # log-normal spread; the COB/drowned margin can extend the result farther.
+    # Active margins use 45% of the target mean, as on Earth.
     shelf_width_km: float = 150.0
+    shelf_width_variation: float = 0.5
     # Shelf-break depth (m below sea level) ≈ the long-term lowstand: Earth's
     # mean break of 132 m (Shepard 1963) sits at the Last Glacial Maximum sea
     # level of −134 m (Lambeck et al. 2014).  Closure class: approximate
@@ -670,9 +976,57 @@ class TerrainPipelineConfig:
     # largely untouched.  The smoothing effect fades linearly from full
     # strength at sea level to zero at this elevation.
     coastal_plain_max_elevation_m: float = 500.0
+    # Run the coastal-plain pass once more after the final sea-level trim.
+    # The trim/forearc can create new coastline cells after the first pass;
+    # without this final pass a 3–5 km mountain can sit directly on the final
+    # shoreline.
+    final_coastal_smoothing_enabled: bool = True
     # Island arc height at O-O convergent boundaries (m); used only with the island catalogue
     # off (the catalogue builds arc crust and arc volcanoes, map/island_catalog.py).
     island_arc_height_m: float = 1500.0
+    # Along-strike island-arc chains: width, gap and wavelength modulation.
+    island_arc_width_km: float = 200.0
+    island_arc_chain_scale_km: float = 1500.0
+    # Along-strike spacing between volcanic centres inside one arc province.
+    island_arc_spacing_km: float = 1000.0
+    # Contiguous fraction of a margin that can host arcs.  The chain field
+    # selects this fraction; the rest is left as a gap, so arcs form provinces
+    # instead of a continuous row along every convergent boundary.
+    island_arc_gap_fraction: float = 0.0
+    # Minimum convergence rate (cm/yr) for an arc province.  Very slow
+    # margins remain trenches without emergent volcanoes.
+    island_arc_min_rate_cm_yr: float = 0.0
+    # Distance of the volcanic arc axis from the trench boundary.  Arc centres
+    # are sampled in the open ocean at this offset, not on the coastal cell.
+    island_arc_center_offset_km: float = 250.0
+    # User-facing creative multiplier for island-arc density.  1.0 leaves the
+    # nominal configuration unchanged; >1 opens more of the margin to arcs
+    # (smaller gap), packs provinces closer, and adds centres per province.
+    island_arc_density: float = 1.0
+    # Island arcs form provinces, not a continuous row along every margin.
+    # Province seeds are spaced at least this far apart; each seed grows a
+    # short chain of volcano centres of the requested length.
+    island_arc_province_spacing_km: float = 2200.0
+    island_arc_province_length_km: float = 900.0
+    island_arc_province_centres_min: int = 2
+    island_arc_province_centres_max: int = 6
+    # Safety cap on the number of arc centres sampled per pass.
+    island_arc_max_centres: int = 200
+    island_arc_max_candidates: int = 3000
+    # Weight of convergence rate in the arc-centre sampling.  Higher values
+    # cluster volcanoes on fast/strong subduction instead of uniform spacing.
+    island_arc_rate_weight: float = 1.0
+    # Arc crust is thicker than abyssal ocean crust.  Shoal the local seafloor
+    # toward this depth before adding the volcanic uplift, so island arcs do
+    # not require 4–6 km of uplift from normal abyssal depth.
+    island_arc_base_depth_m: float = 0.0
+    island_arc_base_weight: float = 0.0
+    # Include the subducting side as a narrow forearc/island chain.  Off by
+    # default; on for worlds that need more emergent arcs.
+    island_arc_include_subducting: bool = False
+    # Extra arc uplift applied after the final sea-level trim.  It spends a
+    # separate island-arc land budget and is not reabsorbed by the global solve.
+    island_arc_post_height_m: float = 0.0
     # Interior lowlands: lower the deep continental interior (far from active
     # convergent boundaries) toward cratonic lowland elevation, so continents
     # read as "low plains + orogenic belts" instead of a uniform high plateau.
@@ -701,6 +1055,10 @@ class TerrainPipelineConfig:
     # 75 brings plateau interiors to Tibet/Altiplano levels (240–304 m); range 50–100.
     # 0 disables (legacy, for worlds whose accepted terrain predates the stage).
     orogen_mesoscale_relief_m_per_km: float = 75.0
+    # Additional band-passed relief on high plateaus that are not orogen cells.
+    # Their smooth Airy/thickness cap otherwise reads as a flat tableland.
+    plateau_mesoscale_threshold_m: float = 2500.0
+    plateau_mesoscale_relief_m_per_km: float = 0.0
     # Along/cross-strike kernel width ratio of that relief at full strike coherence: ranges and
     # basins run parallel to the belt (Earth's 25–150 km band is strike-parallel, parallel
     # share 0.65). Numerical closure informed by internal ranges ~3–5x longer than wide;
@@ -724,6 +1082,28 @@ class TerrainPipelineConfig:
     # Lake surface depth below the calibrated sea level (m).  Reference:
     # Caspian Sea −28 m, Dead Sea −430 m, Great Salt Lake −1280 m.
     lake_depth_m: float = 50.0
+    # Fraction of a closed below-sea basin's area left as a lake after the
+    # basin is filled to its spill level.  The remaining area becomes land;
+    # large endorheic seas are filled rather than left as one giant lake.
+    # Observation fit: Earth's endorheic basins are mostly sediment-filled,
+    # with lakes occupying a small fraction of the basin floor.
+    closed_basin_lake_fraction: float = 0.05
+
+    # Large-scale hillslope diffusion on the CVT mesh
+    # (mesh_surface_process.py).  The diffusivity is an *effective* value for
+    # topography at the 100 km scale, not soil creep.  Calibration (observation
+    # fit at the mesh scale): at Earth gravity and a 20 Myr history window,
+    # 50 m²/yr attenuates sub-200 km roughness while keeping the 300+ km
+    # mountain belts; the orogen-decay estimate of 300 m²/yr also erased the
+    # 500 km scale and cut interior relief by half.  Flux scales with surface
+    # gravity; a precipitation factor waits for a two-pass build because
+    # terrain runs before climate.  0 disables the stage.
+    hillslope_diffusion_enabled: bool = True
+    hillslope_diffusivity_m2_yr: float = 50.0
+    # Relaxation window in Myr.  0 derives it from the world's declared
+    # tectonic history: evolving uses the simulated time, quick uses
+    # initial_boundary_age_my (prior boundary history at the t=0 snapshot).
+    surface_diffusion_time_myr: float = 0.0
 
     # Noise
     noise_scale: float = 2.0
@@ -741,6 +1121,10 @@ class TerrainPipelineConfig:
     # broad intra-plate swells are visible even on high-elevation plates
     # (plate_elevation_spread_m can push base elevation to 2000m+).
     regional_noise_amplitude_land_m: float = 1800.0
+    # Damp high-frequency land noise away from active plate boundaries.  The
+    # craton interiors should be broad low plains, not a white-noise field.
+    interior_noise_floor: float = 0.35
+    interior_noise_distance_scale_km: float = 1200.0
     regional_noise_amplitude_ocean_m: float = 1200.0
 
     # Climate simulation (Phase 3A: Energy Balance Model + wind + precipitation)
@@ -1059,6 +1443,13 @@ class TerrainPipelineConfig:
     ocean_ridge_depth_m: float = 2500.0  # depth at mid-ocean ridge (age=0)
     ocean_subsidence_coeff: float = 350.0  # sqrt(age) multiplier, Earth ≈ 350
     ocean_max_age_myr: float = 100.0  # steady-state age (lithosphere equilibrates)
+    # Quick-history ocean crust age cap.  The terrain age-depth model clamps
+    # separately at ocean_max_age_myr.
+    ocean_crust_max_age_myr: float = 180.0
+    # Quick-history age scale: 1.0 is the literal distance / half-rate age;
+    # values >1 stretch the surviving ocean floor older when the random ridge
+    # network is denser than Earth's.
+    ocean_crust_age_scale: float = 1.0
     ocean_max_age_depth_m: float = 5500.0  # max depth from cooling alone (no trench)
 
     # Fluvial erosion / sediment routing was removed (2026-08-26): at the 200k

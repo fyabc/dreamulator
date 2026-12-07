@@ -34,7 +34,7 @@ import logging
 import math
 from collections import Counter, deque
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -194,7 +194,10 @@ def _merge_disconnected_components(
     """
     new_map = dict(cell_map)
     merged = 0
-    for _ in range(4):
+    # A merge can give another plate a new exclave, so keep iterating until a
+    # pass makes no change.  Four passes were enough for the legacy Poisson
+    # path but not for a heavily warped roster cut.
+    for _ in range(20):
         by_plate: dict[str, list[int]] = {}
         for cid, pid in new_map.items():
             by_plate.setdefault(pid, []).append(cid)
@@ -920,6 +923,102 @@ def _resample_area_targets(shares: list[float], count: int) -> np.ndarray:
     return targets
 
 
+def _restore_ocean_microplates(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    target_count: int,
+    *,
+    target_fraction: float,
+    spacing_km: float,
+    radius_km: float,
+    seed: int,
+    target_aspect: float = 3.0,
+) -> tuple[dict[int, str], int]:
+    """Carve new microplates along oceanic margins after continental welding.
+
+    Continental protection can remove every plate that lived wholly inside a
+    continent, leaving a roster that is too sparse in the ocean.  This pass
+    samples boundary seats on the largest remaining plates, rejects contacts
+    dominated by continental crust, and carves a small connected band from the
+    donor.  New ids are created here; ``assign_euler_poles`` later fits their
+    motion from the global velocity field.
+    """
+    from .noise_kernels import fbm_on_points
+
+    n = mesh.num_cells
+    current = len(set(cell_map.values()))
+    if target_count <= current or target_fraction <= 0.0:
+        return cell_map, 0
+    counts = Counter(cell_map.values())
+    major_ids = {pid for pid, _ in counts.most_common(min(10, len(counts)))}
+    seats = _major_boundary_seats(
+        mesh,
+        cell_map,
+        major_ids,
+        max(8, 24 * (target_count - current)),
+        spacing_km,
+        radius_km,
+    )
+    if not seats:
+        return cell_map, 0
+    noise = fbm_on_points(
+        mesh.cell_xyz[:, 0],
+        mesh.cell_xyz[:, 1],
+        mesh.cell_xyz[:, 2],
+        seed + 17200,
+        octaves=3,
+        lacunarity=2.0,
+        persistence=0.5,
+        base_freq=2.0 * math.pi * float(radius_km) / 260.0,
+    )
+    target_cells = max(24, int(round(target_fraction * n)))
+    next_index = 1 + max(
+        (
+            int(pid.split("_")[1])
+            for pid in counts
+            if pid.startswith("plate_") and pid.split("_")[1].isdigit()
+        ),
+        default=-1,
+    )
+    added = 0
+    for key, cells, path, seat, major in seats:
+        if current + added >= target_count:
+            break
+        if not cells:
+            continue
+        ocean = sum(
+            1
+            for cid in cells
+            if getattr(mesh.cells[cid], "crust_type", "") != "continental"
+        )
+        if ocean / len(cells) < 0.75:
+            continue
+        pid = f"plate_{next_index + added:03d}"
+        if _carve_band_at(
+            mesh,
+            cell_map,
+            pid,
+            target_cells,
+            key,
+            cells,
+            path,
+            seat,
+            max_aspect=max(1.0, float(target_aspect)),
+            donor_hint=major,
+            noise=noise,
+        ):
+            added += 1
+    if added:
+        cell_map, stranded = _merge_disconnected_components(mesh, cell_map)
+        logger.info(
+            "  Ocean microplates: added %d plates (target %d, stranded %d)",
+            added,
+            target_count,
+            stranded,
+        )
+    return cell_map, added
+
+
 def generate_plate_roster(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
@@ -1150,6 +1249,18 @@ def _connected_components(mesh: CVTMesh, labels: np.ndarray) -> list[list[int]]:
                     stack.append(nb)
         comps.append(comp)
     return comps
+
+
+def _largest_component_share(mesh: CVTMesh, mask: np.ndarray) -> float:
+    """Area share of the largest connected component of *mask* (0 if empty)."""
+    total = float(sum(cell.area_km2 for cell, keep in zip(mesh.cells, mask, strict=True) if keep))
+    if total <= 0.0:
+        return 0.0
+    largest = 0.0
+    for comp in _connected_components(mesh, mask):
+        area = float(sum(mesh.cells[cid].area_km2 for cid in comp))
+        largest = max(largest, area)
+    return largest / total
 
 
 def select_geography_seeds(
@@ -1542,6 +1653,676 @@ def _relax_boundaries(
     )
 
 
+def _harmonic_floor(
+    amplitudes: np.ndarray,
+    floor: float,
+    rng: np.random.Generator,
+) -> None:
+    """Force a minimum magnitude on Fourier orders 3–5 (indices 2–4)."""
+    if floor <= 0.0:
+        return
+    for idx in range(2, min(5, len(amplitudes))):
+        if abs(float(amplitudes[idx])) < floor:
+            amplitudes[idx] = floor if rng.random() < 0.5 else -floor
+
+
+def _local_nucleus_warp(
+    mesh: CVTMesh,
+    xyz: np.ndarray,
+    radius0: float,
+    rng: np.random.Generator,
+    amplitude: float,
+    scale_factor: float,
+) -> np.ndarray:
+    """Multi-scale field perturbation at a wavelength relative to the nucleus."""
+    if amplitude <= 0.0:
+        return np.zeros(len(xyz), dtype=np.float64)
+    from .noise_kernels import fbm_on_points
+
+    radius_km = _mesh_radius_km(mesh)
+    scale_km = max(80.0, float(scale_factor) * float(radius0) * radius_km)
+    warp = fbm_on_points(
+        xyz[:, 0],
+        xyz[:, 1],
+        xyz[:, 2],
+        int(rng.integers(0, 1 << 20)),
+        octaves=3,
+        lacunarity=2.1,
+        persistence=0.6,
+        base_freq=2.0 * math.pi * radius_km / scale_km,
+    )
+    return float(amplitude) * (warp - float(warp.mean()))
+
+
+def _star_nucleus_field(
+    xyz: np.ndarray,
+    center: np.ndarray,
+    radius0: float,
+    aspect: float,
+    axis_u: np.ndarray,
+    axis_v: np.ndarray,
+    amplitudes: np.ndarray,
+    phases: np.ndarray,
+    radius_cap: float,
+) -> np.ndarray:
+    """One hemisphere-local Fourier-star field for a compound nucleus."""
+    rel = xyz - center[None, :]
+    dx = (rel @ axis_u) / max(aspect, 1e-9)
+    dy = rel @ axis_v
+    radius = np.hypot(dx, dy)
+    angle = np.arctan2(dy, dx)
+    log_radius = np.zeros(len(xyz), dtype=np.float64)
+    for k, (amp, phase) in enumerate(zip(amplitudes, phases, strict=True)):
+        log_radius += amp * np.cos((k + 1) * angle + phase)
+    raw = radius0 * np.exp(np.clip(log_radius, -0.9, 0.9))
+    group = np.minimum(raw, radius_cap)
+    value = 1.0 - radius / np.maximum(group, 1e-9)
+    return np.where(xyz @ center > 1e-9, value, -np.inf)
+
+
+def _select_continent_seeds(
+    mesh: CVTMesh,
+    rng: np.random.Generator,
+    count: int,
+    *,
+    strategy: str,
+    farthest_jitter: float,
+    sampling: dict[str, object] | None,
+) -> list[int]:
+    """Select continent nuclei according to the configured sampling policy."""
+    n = mesh.num_cells
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    policy = sampling or {}
+    if strategy == "random":
+        cfg = policy.get("random")
+        cfg = cfg if isinstance(cfg, dict) else {}
+        # Constrained by default: the unconstrained draw lets several nuclei
+        # share one hemisphere and produces a supercontinent.  An explicit
+        # zero disables either guard.
+        min_sep_deg = max(0.0, float(cfg.get("min_separation_deg", 50.0)))
+        min_dot = math.cos(math.radians(min_sep_deg))
+        cluster_radius_deg = max(0.0, float(cfg.get("cluster_radius_deg", 60.0)))
+        cluster_dot = math.cos(math.radians(cluster_radius_deg))
+        max_cluster_seeds = max(1, int(cfg.get("max_cluster_seeds", 2)))
+        max_attempts = max(1000, count * 1000)
+        chosen: list[int] = []
+        for _ in range(max_attempts):
+            if len(chosen) >= count:
+                break
+            cid = int(rng.integers(0, n))
+            if cid in chosen:
+                continue
+            dots = xyz[cid] @ xyz[chosen].T if chosen else np.empty(0)
+            if chosen and float(dots.max()) > min_dot:
+                continue
+            clustered = int(np.count_nonzero(dots >= cluster_dot))
+            if cluster_radius_deg > 0.0 and clustered >= max_cluster_seeds:
+                continue
+            chosen.append(cid)
+        if len(chosen) < count:
+            # Relax the separation only after the constrained draw fails.
+            remaining = [i for i in range(n) if i not in set(chosen)]
+            extra = rng.choice(remaining, size=count - len(chosen), replace=False)
+            chosen.extend(int(i) for i in extra)
+        return chosen
+    if strategy == "clustered":
+        cfg = policy.get("clustered")
+        cfg = cfg if isinstance(cfg, dict) else {}
+        group_count = max(1, min(count, int(cfg.get("group_count", max(2, count // 3)))))
+        spread_deg = max(1.0, float(cfg.get("group_spread_deg", 25.0)))
+        spread_dot = math.cos(math.radians(spread_deg))
+        group_centers = [int(i) for i in rng.choice(n, size=group_count, replace=False)]
+        seeds: list[int] = []
+        used: set[int] = set()
+        for idx in range(count):
+            center = xyz[group_centers[idx % group_count]]
+            for _ in range(80):
+                cid = int(rng.integers(0, n))
+                if cid in used:
+                    continue
+                if float(xyz[cid] @ center) >= spread_dot:
+                    seeds.append(cid)
+                    used.add(cid)
+                    break
+            else:
+                cid = int(rng.integers(0, n))
+                while cid in used:
+                    cid = int(rng.integers(0, n))
+                seeds.append(cid)
+                used.add(cid)
+        return seeds
+    # Farthest-point sampling with the historical jitter option.
+    first = int(rng.integers(0, n))
+    seeds = [first]
+    min_dot = xyz @ xyz[first]
+    for _ in range(count - 1):
+        nxt = int(np.argmin(min_dot))
+        if farthest_jitter > 0.0:
+            farthest_angle = math.acos(max(-1.0, min(1.0, float(min_dot[nxt]))))
+            limit = math.cos(max(0.0, (1.0 - farthest_jitter)) * farthest_angle)
+            candidates = np.flatnonzero(min_dot <= limit)
+            if candidates.size:
+                nxt = int(candidates[int(rng.integers(0, candidates.size))])
+        seeds.append(nxt)
+        min_dot = np.maximum(min_dot, xyz @ xyz[nxt])
+    return seeds
+
+
+def _compound_nucleus_field(
+    mesh: CVTMesh,
+    xyz: np.ndarray,
+    rng: np.random.Generator,
+    centre: np.ndarray,
+    radius0: float,
+    *,
+    other_centers: np.ndarray,
+    harmonics: int,
+    mid_gain: float,
+    harmonic_floor: float,
+    clip_bay_strength: float,
+    local_warp_amplitude: float,
+    local_warp_scale_factor: float,
+    aspect_min: float,
+    aspect_max: float,
+    elongation: float,
+    warp_angle: float,
+    warp_radial: float,
+    lobe_count: int,
+    lobe_radius_min: float,
+    lobe_radius_max: float,
+    lobe_offset_min: float,
+    lobe_offset_max: float,
+    lobe_strength_min: float,
+    lobe_strength_max: float,
+    subcore_count: int,
+    subcore_radius: float,
+) -> tuple[np.ndarray, list[tuple[np.ndarray, float]]]:
+    """Build one compound land nucleus (primary star + outer lobes + subcores).
+
+    The same builder is used by main continents, microcontinents and detached
+    satellite nuclei.  ``other_centers`` excludes the current primary and is
+    used for both the primary cap and each lobe's own cap.
+    """
+    from .noise_kernels import fbm_on_points
+
+    helper = (
+        np.array([0.0, 1.0, 0.0])
+        if abs(centre[1]) < 0.9
+        else np.array([1.0, 0.0, 0.0])
+    )
+    axis_u = np.cross(centre, helper)
+    axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
+    axis_v = np.cross(centre, axis_u)
+    rot = float(rng.uniform(0.0, 2.0 * math.pi))
+    cos_r, sin_r = math.cos(rot), math.sin(rot)
+    axis_u, axis_v = (
+        axis_u * cos_r + axis_v * sin_r,
+        -axis_u * sin_r + axis_v * cos_r,
+    )
+    aspect = math.exp(
+        rng.uniform(
+            math.log(max(1.0, float(aspect_min))),
+            math.log(max(1.0, float(aspect_max))),
+        )
+    )
+    amplitudes = np.empty(harmonics, dtype=np.float64)
+    amplitudes[0] = rng.normal(0.0, 0.08 + 0.08 * elongation)
+    if harmonics > 1:
+        amplitudes[1] = rng.normal(0.0, 0.14 + 0.18 * elongation)
+    for k in range(2, harmonics):
+        base = 0.16 / (1.0 + 0.12 * k)
+        gain_k = mid_gain if 3 <= k <= 8 else 1.0
+        amplitudes[k] = gain_k * rng.normal(0.0, base)
+    _harmonic_floor(amplitudes, harmonic_floor, rng)
+    phases = rng.uniform(0.0, 2.0 * math.pi, size=harmonics)
+
+    other_dots = np.clip(other_centers @ centre, -1.0, 1.0) if len(other_centers) else np.empty(0)
+    nearest = float(np.arccos(other_dots).min()) if other_dots.size else math.pi
+    radius_cap = 0.45 * nearest / aspect
+    rel = xyz - centre[None, :]
+    dx = (rel @ axis_u) / aspect
+    dy = rel @ axis_v
+    radius = np.hypot(dx, dy)
+    angle = np.arctan2(dy, dx)
+    if warp_angle > 0.0:
+        warp = fbm_on_points(
+            xyz[:, 0], xyz[:, 1], xyz[:, 2], int(rng.integers(0, 1 << 20)),
+            octaves=3, lacunarity=2.1, persistence=0.55,
+            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 1800.0,
+        )
+        angle = angle + warp_angle * (warp - float(warp.mean()))
+    if warp_radial > 0.0:
+        warp_r = fbm_on_points(
+            xyz[:, 0], xyz[:, 1], xyz[:, 2], int(rng.integers(0, 1 << 20)),
+            octaves=3, lacunarity=2.1, persistence=0.55,
+            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 900.0,
+        )
+        radius = radius * np.exp(warp_radial * (warp_r - float(warp_r.mean())))
+    log_radius = np.zeros(len(xyz), dtype=np.float64)
+    for k in range(harmonics):
+        log_radius += amplitudes[k] * np.cos((k + 1) * angle + phases[k])
+    raw_radius = radius0 * np.exp(np.clip(log_radius, -0.9, 0.9))
+    max_raw = float(np.max(raw_radius))
+    clip_ratio = max(0.0, max_raw / max(radius_cap, 1e-9) - 1.0)
+    group_radius = np.minimum(raw_radius, radius_cap)
+    out = 1.0 - radius / np.maximum(group_radius, 1e-9)
+    out = np.where(xyz @ centre > 1e-9, out, -np.inf)
+    if clip_bay_strength > 0.0 and clip_ratio > 0.05:
+        phase_a = float(rng.uniform(0.0, 2.0 * math.pi))
+        bay = (
+            clip_bay_strength
+            * min(1.0, clip_ratio)
+            * (0.5 + 0.5 * np.cos(2.0 * angle + phase_a))
+        )
+        out = out - bay
+    out = out + _local_nucleus_warp(
+        mesh, xyz, radius0, rng, local_warp_amplitude, local_warp_scale_factor
+    )
+
+    subs: list[tuple[np.ndarray, float]] = []
+    for _ in range(max(0, subcore_count)):
+        theta = float(rng.uniform(0.0, 2.0 * math.pi))
+        offset = float(rng.uniform(0.15, 0.60)) * radius0
+        sub_center = centre + (axis_u * math.cos(theta) + axis_v * math.sin(theta)) * offset
+        sub_center /= max(float(np.linalg.norm(sub_center)), 1e-12)
+        subs.append((sub_center, max(0.02, subcore_radius * radius0)))
+
+    for _ in range(max(0, lobe_count)):
+        theta = float(rng.uniform(0.0, 2.0 * math.pi))
+        offset = radius0 * float(rng.uniform(lobe_offset_min, lobe_offset_max))
+        lobe_center = centre + (
+            axis_u * math.cos(theta) + axis_v * math.sin(theta)
+        ) * offset
+        lobe_center /= max(float(np.linalg.norm(lobe_center)), 1e-12)
+        lobe_helper = (
+            np.array([0.0, 1.0, 0.0])
+            if abs(lobe_center[1]) < 0.9
+            else np.array([1.0, 0.0, 0.0])
+        )
+        lobe_u = np.cross(lobe_center, lobe_helper)
+        lobe_u /= max(float(np.linalg.norm(lobe_u)), 1e-12)
+        lobe_v = np.cross(lobe_center, lobe_u)
+        lobe_rot = float(rng.uniform(0.0, 2.0 * math.pi))
+        c, sn = math.cos(lobe_rot), math.sin(lobe_rot)
+        lobe_u, lobe_v = lobe_u * c + lobe_v * sn, -lobe_u * sn + lobe_v * c
+        lobe_aspect = math.exp(
+            rng.uniform(
+                math.log(max(1.0, aspect_min)),
+                math.log(max(1.0, aspect_max)),
+            )
+        )
+        lobe_radius0 = radius0 * float(rng.uniform(lobe_radius_min, lobe_radius_max))
+        lobe_n = min(16, harmonics)
+        lobe_amps = rng.normal(
+            0.0, 0.16 / (1.0 + 0.08 * np.arange(lobe_n))
+        )
+        _harmonic_floor(lobe_amps, max(0.16, harmonic_floor), rng)
+        lobe_phases = rng.uniform(0.0, 2.0 * math.pi, size=lobe_n)
+        lobe_dots = (
+            np.clip(other_centers @ lobe_center, -1.0, 1.0)
+            if len(other_centers)
+            else np.empty(0)
+        )
+        lobe_nearest = float(np.arccos(lobe_dots).min()) if lobe_dots.size else math.pi
+        lobe_cap = 0.45 * lobe_nearest / lobe_aspect
+        lobe_field = _star_nucleus_field(
+            xyz, lobe_center, lobe_radius0, lobe_aspect,
+            lobe_u, lobe_v, lobe_amps, lobe_phases, lobe_cap,
+        )
+        strength = float(rng.uniform(lobe_strength_min, lobe_strength_max))
+        lobe_field = strength * lobe_field + _local_nucleus_warp(
+            mesh, xyz, lobe_radius0, rng,
+            local_warp_amplitude * 1.5, local_warp_scale_factor,
+        )
+        out = np.maximum(out, lobe_field)
+    return out, subs
+
+
+def _assign_nucleus_thickness_crust(
+    mesh: CVTMesh,
+    rng: np.random.Generator,
+    target_fraction: float,
+    *,
+    continent_count: int,
+    continent_sampling: dict[str, object] | None = None,
+    microcontinent_sampling: dict[str, object] | None = None,
+    boundary_types: dict[int, str] | None = None,
+    boundary_divergent_avoid: float = 0.0,
+    boundary_convergent_bonus: float = 0.0,
+    boundary_influence_km: float = 600.0,
+    continent_size_variety: float,
+    continent_seed_jitter: float,
+    continent_coast_warp: float,
+    continent_coast_warp_freq: float,
+    crust_noise_freq_scale: float,
+    coast_detail_amplitude: float,
+    coast_detail_scale_km: float,
+    peak_thickness_km: float,
+    min_thickness_km: float,
+    nucleus_harmonics: int = 12,
+    nucleus_mid_harmonic_gain: float = 1.0,
+    nucleus_clip_bay_strength: float = 0.0,
+    nucleus_local_warp_amplitude: float = 0.0,
+    nucleus_local_warp_scale_factor: float = 0.6,
+    nucleus_harmonic_floor: float = 0.0,
+    nucleus_subcore_count: int = 0,
+    nucleus_subcore_strength: float = 0.3,
+    nucleus_subcore_radius: float = 0.35,
+    nucleus_satellite_count: int = 0,
+    nucleus_satellite_min: int = 1,
+    nucleus_satellite_max: int = 3,
+    nucleus_satellite_strength_min: float = 0.55,
+    nucleus_satellite_strength_max: float = 1.0,
+    nucleus_satellite_radius: float = 0.45,
+    nucleus_satellite_offset: float = 0.65,
+    microcontinent_min: int = 0,
+    microcontinent_max: int = 3,
+    microcontinent_area_min: float = 0.001,
+    microcontinent_area_max: float = 0.008,
+    nucleus_elongation: float = 0.35,
+    nucleus_radius_factor: float = 0.30,
+    nucleus_aspect_min: float = 1.25,
+    nucleus_aspect_max: float = 2.2,
+    nucleus_warp_angle: float = 0.4,
+    nucleus_warp_radial: float = 0.0,
+    profile_power: float,
+    edge_warp: float,
+    edge_warp_scale_km: float,
+    coast_meander: float = 0.0,
+    coast_meander_scale_km: float = 1500.0,
+) -> None:
+    """Assign crust from one continuous, nucleated thickness field.
+
+    Continental crust is not drawn per plate.  Farthest-point sampling places
+    ``continent_count`` nuclei; each nucleus has a star-shaped Fourier boundary
+    ``R(phi)`` and a thickness profile that increases inward.  The union is
+    the maximum over nuclei, with each nucleus capped by the distance to its
+    nearest neighbour so two nuclei cannot grow into one supercontinent.  A
+    low-frequency warp and a 300 km detail term roughen the contour.  The
+    continental area is the area above the thickness contour chosen to hit
+    ``target_fraction``; the same contour is the continent-ocean boundary.
+    Every cell receives ``crust_thickness_km`` and ``crust_density_kg_m3`` so
+    later stages can use the thickness directly.
+    """
+    from .noise_kernels import fbm_on_points
+
+    n = mesh.num_cells
+    xyz = np.empty((n, 3), dtype=np.float64)
+    area = np.empty(n, dtype=np.float64)
+    for i, cell in enumerate(mesh.cells):
+        xyz[i] = (cell.x, cell.y, cell.z)
+        area[i] = float(cell.area_km2)
+    total_area = float(area.sum())
+    target_area = float(np.clip(target_fraction, 0.0, 1.0)) * total_area
+
+    count = max(1, min(int(continent_count), n))
+    sampling_strategy = str(
+        (continent_sampling or {}).get("strategy", "random")
+        if isinstance(continent_sampling, dict)
+        else "random"
+    )
+    seeds = _select_continent_seeds(
+        mesh,
+        rng,
+        count,
+        strategy=sampling_strategy,
+        farthest_jitter=float(continent_seed_jitter),
+        sampling=continent_sampling if isinstance(continent_sampling, dict) else None,
+    )
+
+    logger.warning(
+        "  CONTINENT SEEDS (%s): %s",
+        sampling_strategy,
+        ", ".join(
+            f"({mesh.cells[seed].lon:.0f},{mesh.cells[seed].lat:.0f})" for seed in seeds
+        ),
+    )
+    sizes = np.exp(
+        rng.uniform(-max(0.0, continent_size_variety), max(0.0, continent_size_variety), size=count)
+    )
+    mean_spacing = math.sqrt(4.0 * math.pi / count)
+    harmonics = max(4, int(nucleus_harmonics))
+    stretch = max(0.0, float(nucleus_elongation))
+    centers_for_seeds = xyz[np.asarray(seeds)]
+    field = np.full(n, -np.inf, dtype=np.float64)
+    subcore_centers: list[tuple[np.ndarray, float]] = []
+    for ci, seed in enumerate(seeds):
+        centre = xyz[seed]
+        radius0 = float(nucleus_radius_factor) * mean_spacing * float(sizes[ci])
+        other_centers = np.delete(centers_for_seeds, ci, axis=0)
+        sat_min = max(1, int(nucleus_satellite_min))
+        sat_max = max(sat_min, int(nucleus_satellite_max))
+        n_sat = int(rng.integers(sat_min, sat_max + 1))
+        sat_radius = float(nucleus_satellite_radius)
+        sat_offset = float(nucleus_satellite_offset)
+        nucleus_field, subs = _compound_nucleus_field(
+            mesh,
+            xyz,
+            rng,
+            centre,
+            radius0,
+            other_centers=other_centers,
+            harmonics=harmonics,
+            mid_gain=max(0.0, float(nucleus_mid_harmonic_gain)),
+            harmonic_floor=float(nucleus_harmonic_floor),
+            clip_bay_strength=float(nucleus_clip_bay_strength),
+            local_warp_amplitude=float(nucleus_local_warp_amplitude),
+            local_warp_scale_factor=float(nucleus_local_warp_scale_factor),
+            aspect_min=float(nucleus_aspect_min),
+            aspect_max=float(nucleus_aspect_max),
+            elongation=max(0.0, float(stretch)),
+            warp_angle=float(nucleus_warp_angle),
+            warp_radial=float(nucleus_warp_radial),
+            lobe_count=n_sat,
+            lobe_radius_min=sat_radius * 0.85,
+            lobe_radius_max=sat_radius * 1.15,
+            lobe_offset_min=sat_offset * 0.85,
+            lobe_offset_max=sat_offset * 1.25,
+            lobe_strength_min=float(nucleus_satellite_strength_min),
+            lobe_strength_max=float(nucleus_satellite_strength_max),
+            subcore_count=max(0, int(nucleus_subcore_count)),
+            subcore_radius=float(nucleus_subcore_radius),
+        )
+        subcore_centers.extend(subs)
+        field = np.maximum(field, nucleus_field)
+
+    # Independent microcontinents (Zealandia / Madagascar scale).  They are
+    # separate small Fourier nuclei placed away from the main seeds, so they
+    # form their own continental fragments instead of thickening a parent.
+    micro_cfg = microcontinent_sampling if isinstance(microcontinent_sampling, dict) else {}
+    micro_count_cfg = micro_cfg.get("count")
+    micro_area_cfg = micro_cfg.get("area")
+    if isinstance(micro_count_cfg, dict):
+        microcontinent_min = int(micro_count_cfg.get("min", microcontinent_min))
+        microcontinent_max = int(micro_count_cfg.get("max", microcontinent_max))
+    if isinstance(micro_area_cfg, dict):
+        microcontinent_area_min = float(micro_area_cfg.get("min", microcontinent_area_min))
+        microcontinent_area_max = float(micro_area_cfg.get("max", microcontinent_area_max))
+    micro_min = max(0, int(microcontinent_min))
+    micro_max = max(micro_min, int(microcontinent_max))
+    micro_count = int(rng.integers(micro_min, micro_max + 1)) if micro_max > 0 else 0
+    micro_centers: list[np.ndarray] = []
+    for _ in range(micro_count):
+        area_fraction = float(
+            rng.uniform(
+                max(1e-5, float(microcontinent_area_min)),
+                max(1e-5, float(microcontinent_area_max)),
+            )
+        )
+        micro_radius0 = 2.0 * math.sqrt(area_fraction)
+        micro_center = None
+        for _attempt in range(80):
+            candidate = xyz[int(rng.integers(0, n))]
+            too_close = False
+            for other in list(centers_for_seeds) + micro_centers:
+                angle = math.acos(max(-1.0, min(1.0, float(candidate @ other))))
+                if angle < max(0.18, 2.0 * micro_radius0):
+                    too_close = True
+                    break
+            if not too_close:
+                micro_center = candidate
+                break
+        if micro_center is None:
+            continue
+        other_centers = np.asarray(list(centers_for_seeds) + micro_centers)
+        sat_min = max(1, int(nucleus_satellite_min))
+        sat_max = max(sat_min, int(nucleus_satellite_max))
+        n_micro_sat = int(rng.integers(sat_min, sat_max + 1))
+        sat_radius = float(nucleus_satellite_radius)
+        sat_offset = float(nucleus_satellite_offset)
+        micro_field, subs = _compound_nucleus_field(
+            mesh,
+            xyz,
+            rng,
+            micro_center,
+            micro_radius0,
+            other_centers=other_centers,
+            harmonics=harmonics,
+            mid_gain=max(0.0, float(nucleus_mid_harmonic_gain)),
+            harmonic_floor=max(0.16, float(nucleus_harmonic_floor)),
+            clip_bay_strength=float(nucleus_clip_bay_strength),
+            local_warp_amplitude=float(nucleus_local_warp_amplitude) * 1.5,
+            local_warp_scale_factor=float(nucleus_local_warp_scale_factor),
+            aspect_min=float(nucleus_aspect_min),
+            aspect_max=float(nucleus_aspect_max),
+            elongation=max(0.0, float(stretch)),
+            warp_angle=float(nucleus_warp_angle),
+            warp_radial=float(nucleus_warp_radial),
+            lobe_count=n_micro_sat,
+            lobe_radius_min=sat_radius * 0.85,
+            lobe_radius_max=sat_radius * 1.15,
+            lobe_offset_min=sat_offset * 0.85,
+            lobe_offset_max=sat_offset * 1.25,
+            lobe_strength_min=float(nucleus_satellite_strength_min),
+            lobe_strength_max=float(nucleus_satellite_strength_max),
+            subcore_count=max(0, int(nucleus_subcore_count)),
+            subcore_radius=float(nucleus_subcore_radius),
+        )
+        subcore_centers.extend(subs)
+        field = np.maximum(field, micro_field)
+        micro_centers.append(micro_center)
+
+    # Low-frequency warp and 300 km detail roughen the union contour.
+    if edge_warp > 0.0:
+        warp = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            int(rng.integers(0, 1 << 20)),
+            octaves=4,
+            lacunarity=2.2,
+            persistence=0.55,
+            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / max(50.0, edge_warp_scale_km),
+        )
+        field = field + edge_warp * (warp - float(warp.mean()))
+    if coast_meander > 0.0:
+        meander = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            int(rng.integers(0, 1 << 20)),
+            octaves=3,
+            lacunarity=2.1,
+            persistence=0.55,
+            base_freq=2.0
+            * math.pi
+            * _mesh_radius_km(mesh)
+            / max(200.0, coast_meander_scale_km),
+        )
+        field = field + coast_meander * (meander - float(meander.mean()))
+    if continent_coast_warp > 0.0:
+        base_freq = 2.0 / n**0.15 * crust_noise_freq_scale
+        coast = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            int(rng.integers(0, 1 << 20)),
+            octaves=5,
+            lacunarity=2.5,
+            persistence=0.5,
+            base_freq=base_freq * max(1.0, float(continent_coast_warp_freq)),
+        )
+        field = field + continent_coast_warp * (coast - float(coast.mean()))
+    if coast_detail_amplitude > 0.0:
+        detail = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            int(rng.integers(0, 1 << 20)),
+            octaves=3,
+            lacunarity=2.0,
+            persistence=0.6,
+            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / max(30.0, coast_detail_scale_km),
+        )
+        field = field + coast_detail_amplitude * (detail - float(detail.mean()))
+
+    if boundary_types:
+        field = field + _provisional_boundary_affinity(
+            mesh,
+            boundary_types,
+            divergent_avoid=float(boundary_divergent_avoid),
+            convergent_bonus=float(boundary_convergent_bonus),
+            influence_km=float(boundary_influence_km),
+        )
+
+    # Area-weighted quantile of the field gives the continent-ocean boundary.
+    order = np.argsort(field)[::-1]
+    cumulative = np.cumsum(area[order])
+    cut_index = int(np.searchsorted(cumulative, target_area, side="left"))
+    cut_index = min(max(cut_index, 0), n - 1)
+    threshold = float(field[order[cut_index]])
+    continental = field >= threshold
+    if not bool(continental.any()):
+        continental[order[0]] = True
+
+    high = float(field[continental].max())
+    span = max(high - threshold, 1e-9)
+    h_min = max(2.0, float(min_thickness_km))
+    h_max = max(h_min + 1.0, float(peak_thickness_km))
+    norm = np.clip((field - threshold) / span, 0.0, 1.0)
+    if subcore_centers and nucleus_subcore_strength > 0.0:
+        subcore = np.zeros(n, dtype=np.float64)
+        for sub_center, sigma in subcore_centers:
+            angle = np.arccos(np.clip(xyz @ sub_center, -1.0, 1.0))
+            subcore = np.maximum(
+                subcore,
+                np.exp(-0.5 * (angle / max(sigma, 1e-9)) ** 2),
+            )
+        norm = np.clip(
+            norm + float(nucleus_subcore_strength) * subcore * (1.0 - norm),
+            0.0,
+            1.0,
+        )
+    thickness = h_min + (h_max - h_min) * norm ** max(0.1, float(profile_power))
+    density = 2700.0 + 100.0 * norm
+    for i, cell in enumerate(mesh.cells):
+        if continental[i]:
+            cell.crust_type = "continental"
+            cell.crust_thickness_km = float(thickness[i])
+            cell.crust_density_kg_m3 = float(density[i])
+        else:
+            cell.crust_type = "oceanic"
+            cell.crust_thickness_km = 7.0
+            cell.crust_density_kg_m3 = 2900.0
+
+    logger.warning(
+        "  CONTINENTS: nucleated thickness field (%d nuclei), continental=%.1f%% of area, "
+        "threshold=%.3f, thickness %.1f–%.1f km",
+        count,
+        100.0 * float(area[continental].sum()) / max(total_area, 1e-9),
+        threshold,
+        h_min,
+        h_max,
+    )
+
+
+def _mesh_radius_km(mesh: CVTMesh) -> float:
+    """Planet radius implied by the mesh area (km)."""
+    total_area = float(sum(c.area_km2 for c in mesh.cells))
+    return math.sqrt(max(total_area, 1.0) / (4.0 * math.pi))
+
+
 def _assign_global_continent_crust(
     mesh: CVTMesh,
     cell_plate_map: dict[int, str],
@@ -1559,6 +2340,8 @@ def _assign_global_continent_crust(
     kinematics: CrustKinematics | None = None,
     plate_quota: bool = False,
     connected_per_plate: bool = False,
+    coast_detail_amplitude: float = 0.0,
+    coast_detail_scale_km: float = 150.0,
 ) -> None:
     """Assign continental crust from one continuous field over the whole mesh.
 
@@ -1651,6 +2434,26 @@ def _assign_global_continent_crust(
     lat_weight = float(np.clip(lat_bias, 0.0, 1.0))
     score = seed_weight * seed_term + rest * (lat_weight * lat_score + (1.0 - lat_weight) * noise)
 
+    # Coast-detail perturbation: a zero-mean fBm at 50-300 km wavelengths is
+    # added only to the growth priority (not to the quota), so the craton edge
+    # cannot settle on a smooth score isocline.  The seed still uses the base
+    # score, and the quota and connectivity are unchanged.
+    coast_detail = np.zeros(n, dtype=np.float64)
+    if coast_detail_amplitude > 0.0:
+        total_area = float(sum(c.area_km2 for c in mesh.cells))
+        radius_km = math.sqrt(max(total_area, 1.0) / (4.0 * math.pi))
+        detail = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            int(noise_seed) + 990001,
+            octaves=3,
+            lacunarity=2.0,
+            persistence=0.6,
+            base_freq=2.0 * math.pi * radius_km / max(30.0, coast_detail_scale_km),
+        )
+        coast_detail = (detail - float(detail.mean())) * coast_detail_amplitude
+
     fraction = (
         kinematics.target_fraction
         if kinematics is not None
@@ -1683,7 +2486,7 @@ def _assign_global_continent_crust(
 
             for v in mesh.cells[int(seed)].neighbors:
                 if v in plate_set and v not in in_frontier:
-                    heapq.heappush(frontier, (-float(score[v]), int(v)))
+                    heapq.heappush(frontier, (-float(score[v] + coast_detail[v]), int(v)))
                     in_frontier.add(int(v))
             while len(selected) < target and frontier:
                 _, v = heapq.heappop(frontier)
@@ -1693,7 +2496,7 @@ def _assign_global_continent_crust(
                 selected.add(v)
                 for w in mesh.cells[v].neighbors:
                     if w in plate_set and w not in selected and w not in in_frontier:
-                        heapq.heappush(frontier, (-float(score[w]), int(w)))
+                        heapq.heappush(frontier, (-float(score[w] + coast_detail[w]), int(w)))
                         in_frontier.add(int(w))
             continental[np.asarray(sorted(selected), dtype=np.int64)] = True
         for i, cell in enumerate(mesh.cells):
@@ -1859,6 +2662,116 @@ def _plate_boundary_mix(
     return plate_ids, counts
 
 
+def provisional_boundary_types(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    omega_fit: dict[str, np.ndarray],
+) -> dict[int, str]:
+    """Classify cross-plate edges with the preliminary Euler poles.
+
+    This is the pre-crust analogue of the final boundary detector.  It is
+    intentionally not written to ``cell.boundary_type``: it is only an input
+    to continental-nucleus growth and is replaced by the final classification
+    after the plate roster and Euler poles are final.
+    """
+    from .boundary_detector import _CONVERGENT_THRESHOLD, _TRANSFORM_TANGENTIAL_FRACTION
+
+    plate_ids = sorted(omega_fit)
+    index = {pid: i for i, pid in enumerate(plate_ids)}
+    n = mesh.num_cells
+    owner = np.full(n, -1, dtype=np.int64)
+    for cid, pid in cell_plate_map.items():
+        owner[cid] = index.get(pid, -1)
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    out: dict[int, str] = {}
+    for i, cell in enumerate(mesh.cells):
+        if owner[i] < 0:
+            continue
+        for nb in cell.neighbors:
+            if not (0 <= nb < n) or i >= nb or owner[nb] < 0 or owner[nb] == owner[i]:
+                continue
+            mid = xyz[i] + xyz[nb]
+            norm_mid = float(np.linalg.norm(mid))
+            if norm_mid < 1e-12:
+                continue
+            mid /= norm_mid
+            normal = xyz[nb] - xyz[i] * float(np.dot(xyz[i], xyz[nb]))
+            norm_n = float(np.linalg.norm(normal))
+            if norm_n < 1e-12:
+                continue
+            normal /= norm_n
+            v_rel = np.cross(omega_fit[plate_ids[owner[i]]], mid) - np.cross(
+                omega_fit[plate_ids[owner[nb]]], mid
+            )
+            v_n = float(np.dot(v_rel, normal))
+            v_t = float(np.linalg.norm(v_rel - v_n * normal))
+            v_total = float(np.linalg.norm(v_rel))
+            tangential = v_t / max(v_total, 1e-12)
+            if tangential >= _TRANSFORM_TANGENTIAL_FRACTION:
+                kind = "transform"
+            elif v_n > _CONVERGENT_THRESHOLD:
+                kind = "convergent"
+            elif v_n < -_CONVERGENT_THRESHOLD:
+                kind = "divergent"
+            else:
+                kind = "transform"
+            out[i] = kind
+            out[nb] = kind
+    return out
+
+
+def _provisional_boundary_affinity(
+    mesh: CVTMesh,
+    boundary_types: dict[int, str],
+    *,
+    divergent_avoid: float,
+    convergent_bonus: float,
+    influence_km: float,
+) -> np.ndarray:
+    """Soft field bonus/penalty around provisional boundary types."""
+    n = mesh.num_cells
+    affinity = np.zeros(n, dtype=np.float64)
+    if not boundary_types or (divergent_avoid <= 0.0 and convergent_bonus <= 0.0):
+        return affinity
+    total_area = float(sum(c.area_km2 for c in mesh.cells))
+    radius_km = math.sqrt(max(total_area, 1.0) / (4.0 * math.pi))
+    hop_km = math.sqrt(4.0 * math.pi * radius_km**2 / max(n, 1))
+    max_hops = max(1, int(round(float(influence_km) / max(hop_km, 1e-9))))
+    sigma_km = max(50.0, float(influence_km) * 0.5)
+
+    def distances(kind: str) -> np.ndarray:
+        dist = np.full(n, np.inf, dtype=np.float64)
+        queue: deque[int] = deque()
+        for cid, value in boundary_types.items():
+            if value == kind:
+                dist[cid] = 0.0
+                queue.append(cid)
+        while queue:
+            u = queue.popleft()
+            if dist[u] >= max_hops:
+                continue
+            for nb in mesh.cells[u].neighbors:
+                if 0 <= nb < n and not np.isfinite(dist[nb]):
+                    dist[nb] = dist[u] + 1.0
+                    queue.append(nb)
+        return dist * hop_km
+
+    if divergent_avoid > 0.0:
+        d_div = distances("divergent")
+        valid = np.isfinite(d_div)
+        affinity[valid] -= divergent_avoid * np.exp(
+            -0.5 * (d_div[valid] / sigma_km) ** 2
+        )
+    if convergent_bonus > 0.0:
+        d_conv = distances("convergent")
+        valid = np.isfinite(d_conv)
+        affinity[valid] += convergent_bonus * np.exp(
+            -0.5 * (d_conv[valid] / sigma_km) ** 2
+        )
+    return affinity
+
+
 def infer_crust_kinematics(
     mesh: CVTMesh,
     cell_plate_map: dict[int, str],
@@ -1971,8 +2884,322 @@ def _cleanup_small_continental_fragments(
         if area < min_area_fraction:
             for cid in comp:
                 mesh.cells[cid].crust_type = "oceanic"
+                mesh.cells[cid].crust_thickness_km = 7.0
+                mesh.cells[cid].crust_density_kg_m3 = 2900.0
             removed += 1
     return removed
+
+
+def _create_passive_margin_buffers(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    boundary_types: dict[int, str],
+    width_km: float,
+    radius_km: float,
+) -> tuple[dict[int, str], int]:
+    """Push active divergent boundaries away from continental edges.
+
+    A mature passive margin is not an active plate boundary.  Where the
+    provisional kinematics put a divergent edge directly on a continental
+    margin, transfer a narrow band of the adjacent oceanic plate to the
+    continental plate, moving the boundary seaward.  This leaves the
+    continent-ocean transition inside the continental plate instead of
+    labelling every shelf edge as a young rift.
+    """
+    if width_km <= 0.0 or not boundary_types:
+        return cell_plate_map, 0
+    n = mesh.num_cells
+    hop_km = math.sqrt(4.0 * math.pi * radius_km**2 / max(n, 1))
+    max_hops = max(1, int(round(float(width_km) / max(hop_km, 1e-9))))
+    moves = 0
+    seen_target: set[int] = set()
+    for cid, kind in boundary_types.items():
+        if kind != "divergent" or not (0 <= cid < n):
+            continue
+        cell = mesh.cells[cid]
+        cell_pid = cell_plate_map.get(cid)
+        for nb in cell.neighbors:
+            if not (0 <= nb < n):
+                continue
+            other = mesh.cells[nb]
+            other_pid = cell_plate_map.get(nb)
+            if not cell_pid or not other_pid or other_pid == cell_pid:
+                continue
+            if cell.crust_type == "continental" and other.crust_type == "oceanic":
+                target, donor, start = cell_pid, other_pid, nb
+            elif other.crust_type == "continental" and cell.crust_type == "oceanic":
+                target, donor, start = other_pid, cell_pid, cid
+            else:
+                continue
+            if not target or not donor:
+                continue
+            key = id(target)
+            queue: deque[int] = deque([start])
+            dist = {start: 0}
+            while queue:
+                u = queue.popleft()
+                if cell_plate_map.get(u) != donor:
+                    continue
+                if mesh.cells[u].crust_type == "oceanic" and cell_plate_map.get(u) == donor:
+                    cell_plate_map[u] = target
+                    moves += 1
+                if dist[u] >= max_hops:
+                    continue
+                for nid in mesh.cells[u].neighbors:
+                    if nid in dist or not (0 <= nid < n):
+                        continue
+                    if cell_plate_map.get(nid) == donor:
+                        dist[nid] = dist[u] + 1
+                        queue.append(nid)
+            seen_target.add(key)
+    if moves:
+        cell_plate_map, stranded = _merge_disconnected_components(mesh, cell_plate_map)
+        logger.info(
+            "  Passive margins: moved %d oceanic cells offshore (%d groups, stranded %d)",
+            moves,
+            len(seen_target),
+            stranded,
+        )
+    return cell_plate_map, moves
+
+
+def _merge_round_microplates(
+    mesh: CVTMesh,
+    cell_map: dict[int, str],
+    min_aspect: float,
+    max_area_fraction: float = 0.008,
+) -> tuple[dict[int, str], int]:
+    """Merge small, nearly circular plates into their majority neighbour."""
+    if min_aspect <= 1.0:
+        return cell_map, 0
+    total_area = float(sum(c.area_km2 for c in mesh.cells))
+    groups: dict[str, list[int]] = {}
+    for cid, pid in cell_map.items():
+        groups.setdefault(pid, []).append(cid)
+    removed = 0
+    for pid, ids in sorted(groups.items(), key=lambda item: len(item[1])):
+        if len(ids) < 12 or cell_map.get(ids[0]) != pid:
+            continue
+        area = float(sum(mesh.cells[c].area_km2 for c in ids))
+        if area > max_area_fraction * total_area:
+            continue
+        xyz = np.array([[mesh.cells[c].x, mesh.cells[c].y, mesh.cells[c].z] for c in ids])
+        ctr = xyz.mean(axis=0)
+        ctr /= max(float(np.linalg.norm(ctr)), 1e-12)
+        rel = xyz - ctr
+        helper = np.array([0.0, 1.0, 0.0]) if abs(ctr[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
+        u = np.cross(ctr, helper)
+        u /= max(float(np.linalg.norm(u)), 1e-12)
+        v = np.cross(ctr, u)
+        xy = np.stack([rel @ u, rel @ v], axis=1)
+        eig = np.linalg.eigvalsh(xy.T @ xy / max(len(ids), 1))
+        aspect = math.sqrt(max(eig[1], 1e-12) / max(eig[0], 1e-12))
+        if aspect >= min_aspect:
+            continue
+        votes: Counter[str] = Counter()
+        for cid in ids:
+            for nb in mesh.cells[cid].neighbors:
+                other = cell_map.get(nb)
+                if other is not None and other != pid:
+                    votes[other] += 1
+        if not votes:
+            continue
+        target = votes.most_common(1)[0][0]
+        for cid in ids:
+            cell_map[cid] = target
+        removed += 1
+    if removed:
+        cell_map, stranded = _merge_disconnected_components(mesh, cell_map)
+        logger.info("  Microplates: merged %d round plates (stranded %d)", removed, stranded)
+    return cell_map, removed
+
+
+def _protect_thick_crust_cores(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    min_thickness_km: float,
+) -> tuple[dict[int, str], int, int]:
+    """Keep plate boundaries out of thick continental cores.
+
+    Plate labels are generated before the crust field.  A random boundary can
+    therefore cut a craton even though the continent is later welded as a
+    whole.  This pass finds connected components with crust at least
+    *min_thickness_km* thick and assigns every core cell to the plate that
+    already owns the largest share of that core.  Thin shelves, margins and
+    oceanic crust are untouched, so a continent can still span several plates
+    at its edges while its craton remains one kinematic body.
+
+    Returns the updated map, the number of protected core components, and the
+    number of reassigned cells.
+    """
+    n = mesh.num_cells
+    if n == 0 or min_thickness_km <= 0.0:
+        return dict(cell_plate_map), 0, 0
+    core = np.asarray(
+        [
+            float(getattr(cell, "crust_thickness_km", 0.0) or 0.0) >= min_thickness_km
+            for cell in mesh.cells
+        ],
+        dtype=np.bool_,
+    )
+    if not core.any():
+        return dict(cell_plate_map), 0, 0
+
+    seen = np.zeros(n, dtype=np.bool_)
+    groups = 0
+    changed = 0
+    for start in range(n):
+        if not core[start] or seen[start]:
+            continue
+        stack = [start]
+        seen[start] = True
+        comp: list[int] = []
+        while stack:
+            u = stack.pop()
+            comp.append(u)
+            for nb in mesh.cells[u].neighbors:
+                if 0 <= nb < n and core[nb] and not seen[nb]:
+                    seen[nb] = True
+                    stack.append(nb)
+        by_plate: dict[str, float] = {}
+        for cid in comp:
+            pid = cell_plate_map.get(cid)
+            if pid is not None:
+                by_plate[pid] = by_plate.get(pid, 0.0) + float(mesh.cells[cid].area_km2)
+        if not by_plate:
+            continue
+        dominant = max(by_plate, key=lambda pid: by_plate[pid])
+        groups += 1
+        for cid in comp:
+            if cell_plate_map.get(cid) != dominant:
+                cell_plate_map[cid] = dominant
+                changed += 1
+    return cell_plate_map, groups, changed
+
+
+def _cohere_plates_to_continents(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    min_area_fraction: float,
+    *,
+    max_plates_per_group: int = 1,
+    min_plate_share_fraction: float = 0.10,
+    max_rift_thickness_km: float = 0.0,
+) -> tuple[dict[int, str], int, int]:
+    """Repair plate labels inside large continental components.
+
+    Plate labels are generated before the crust field, so a random plate
+    boundary can run through a craton.  This pass groups every connected
+    continental component above *min_area_fraction* of the surface and keeps
+    either its dominant plate (``max_plates_per_group=1``) or up to
+    ``max_plates_per_group`` plates whose area share reaches
+    ``min_plate_share_fraction``.  Cells on the remaining plates are merged
+    into the nearest retained plate inside the same component.
+
+    Keeping two or three plates preserves intracontinental collision and rift
+    boundaries instead of erasing them.  The thick-core protection pass runs
+    before this one, so a retained boundary cannot cut a craton core.
+    """
+    n = mesh.num_cells
+    total_area = float(sum(c.area_km2 for c in mesh.cells))
+    if total_area <= 0.0:
+        return dict(cell_plate_map), 0, 0
+    continental = np.asarray([c.crust_type == "continental" for c in mesh.cells], dtype=np.bool_)
+    seen = np.zeros(n, dtype=np.bool_)
+    changed = 0
+    groups = 0
+    for start in range(n):
+        if not continental[start] or seen[start]:
+            continue
+        stack = [start]
+        seen[start] = True
+        comp: list[int] = []
+        while stack:
+            u = stack.pop()
+            comp.append(u)
+            for nb in mesh.cells[u].neighbors:
+                if 0 <= nb < n and continental[nb] and not seen[nb]:
+                    seen[nb] = True
+                    stack.append(nb)
+        comp_area = float(sum(mesh.cells[c].area_km2 for c in comp))
+        if comp_area < min_area_fraction * total_area:
+            continue
+        groups += 1
+        by_plate: dict[str, float] = {}
+        for cid in comp:
+            pid = cell_plate_map.get(cid)
+            if pid is not None:
+                by_plate[pid] = by_plate.get(pid, 0.0) + float(mesh.cells[cid].area_km2)
+        if not by_plate:
+            continue
+        comp_area = float(sum(mesh.cells[cid].area_km2 for cid in comp))
+        ranked = sorted(by_plate, key=lambda pid: (-by_plate[pid], pid))
+        limit = max(1, int(max_plates_per_group))
+        comp_set = set(comp)
+
+        def boundary_thickness(
+            pid: str,
+            kept_ids: set[str],
+            *,
+            comp: list[int] = comp,
+            comp_set: set[int] = comp_set,
+        ) -> float | None:
+            """Mean thickness of the contact between *pid* and kept plates."""
+            values: list[float] = []
+            for cid in comp:
+                if cell_plate_map.get(cid) != pid:
+                    continue
+                for nb in mesh.cells[cid].neighbors:
+                    if nb not in comp_set:
+                        continue
+                    other = cell_plate_map.get(nb)
+                    if other in kept_ids:
+                        values.append(
+                            0.5
+                            * (
+                                float(getattr(mesh.cells[cid], "crust_thickness_km", 0.0) or 0.0)
+                                + float(getattr(mesh.cells[nb], "crust_thickness_km", 0.0) or 0.0)
+                            )
+                        )
+            return float(np.mean(values)) if values else None
+
+        kept = [ranked[0]]
+        for pid in ranked[1:]:
+            if len(kept) >= limit:
+                break
+            if by_plate[pid] < min_plate_share_fraction * comp_area:
+                continue
+            if max_rift_thickness_km > 0.0:
+                mean_h = boundary_thickness(pid, set(kept))
+                if mean_h is None or mean_h > max_rift_thickness_km:
+                    continue
+            kept.append(pid)
+        kept_set = set(kept)
+        if len(kept_set) >= len(by_plate):
+            continue
+        # Multi-source BFS from the retained plates, restricted to this
+        # component.  Every dropped cell joins the nearest retained plate, so
+        # the result stays connected within the component and no plate is
+        # left as an isolated tag.
+        owner: dict[int, str] = {}
+        queue: deque[int] = deque()
+        for cid in comp:
+            pid = cell_plate_map.get(cid)
+            if pid in kept_set:
+                owner[cid] = pid
+                queue.append(cid)
+        while queue:
+            u = queue.popleft()
+            for nb in mesh.cells[u].neighbors:
+                if nb in comp_set and nb not in owner:
+                    owner[nb] = owner[u]
+                    queue.append(nb)
+        for cid in comp:
+            pid = owner.get(cid, kept[0])
+            if cell_plate_map.get(cid) != pid:
+                cell_plate_map[cid] = pid
+                changed += 1
+    return cell_plate_map, groups, changed
 
 
 def assign_crust_types(
@@ -1985,7 +3212,10 @@ def assign_crust_types(
     crust_noise_freq_scale: float = 1.0,
     continent_seeding_enabled: bool = False,
     continent_count: int = 6,
+    continent_sampling: dict[str, object] | None = None,
+    microcontinent_sampling: dict[str, object] | None = None,
     continent_size_variety: float = 0.4,
+    continent_seed_jitter: float = 0.0,
     continent_seed_weight: float = 0.6,
     continent_coast_warp: float = 0.0,
     continent_coast_warp_freq: float = 4.0,
@@ -1993,6 +3223,47 @@ def assign_crust_types(
     kinematics: CrustKinematics | None = None,
     plate_quota: bool = False,
     connected_per_plate: bool = False,
+    coast_detail_amplitude: float = 0.0,
+    coast_detail_scale_km: float = 150.0,
+    thickness_field: bool = False,
+    shelf_budget_fraction: float = 0.0,
+    provisional_boundary_types: dict[int, str] | None = None,
+    provisional_divergent_avoid: float = 0.0,
+    provisional_convergent_bonus: float = 0.0,
+    provisional_influence_km: float = 600.0,
+    nucleus_peak_thickness_km: float = 38.0,
+    nucleus_min_thickness_km: float = 15.0,
+    nucleus_harmonics: int = 12,
+    nucleus_mid_harmonic_gain: float = 1.0,
+    nucleus_clip_bay_strength: float = 0.0,
+    nucleus_local_warp_amplitude: float = 0.0,
+    nucleus_local_warp_scale_factor: float = 0.6,
+    nucleus_harmonic_floor: float = 0.0,
+    nucleus_subcore_count: int = 0,
+    nucleus_subcore_strength: float = 0.3,
+    nucleus_subcore_radius: float = 0.35,
+    nucleus_satellite_count: int = 0,
+    nucleus_satellite_min: int = 1,
+    nucleus_satellite_max: int = 3,
+    nucleus_satellite_strength_min: float = 0.55,
+    nucleus_satellite_strength_max: float = 1.0,
+    nucleus_satellite_radius: float = 0.45,
+    nucleus_satellite_offset: float = 0.65,
+    microcontinent_min: int = 0,
+    microcontinent_max: int = 3,
+    microcontinent_area_min: float = 0.001,
+    microcontinent_area_max: float = 0.008,
+    nucleus_elongation: float = 0.35,
+    nucleus_radius_factor: float = 0.30,
+    nucleus_aspect_min: float = 1.25,
+    nucleus_aspect_max: float = 2.2,
+    nucleus_warp_angle: float = 0.4,
+    nucleus_warp_radial: float = 0.0,
+    nucleus_profile_power: float = 0.6,
+    nucleus_edge_warp: float = 0.08,
+    nucleus_edge_warp_scale_km: float = 600.0,
+    nucleus_coast_meander: float = 0.0,
+    nucleus_coast_meander_scale_km: float = 1500.0,
 ) -> None:
     """Assign crust types to cells based on their plate.
 
@@ -2024,10 +3295,110 @@ def assign_crust_types(
       implementation. https://github.com/KdotJPG/OpenSimplex2
 
     With ``continent_seeding_enabled`` the per-plate loop is replaced by one
-    continuous global field (see ``_assign_global_continent_crust``).
+    continuous global field (see ``_assign_global_continent_crust``).  With
+    ``thickness_field`` the global field is instead built from nucleated
+    Fourier boundaries and every cell also receives ``crust_thickness_km`` and
+    ``crust_density_kg_m3`` (see ``_assign_nucleus_thickness_crust``).
 
-    Modifies ``mesh.cells[*].crust_type`` in-place.
+    Modifies ``mesh.cells[*].crust_type`` (and thickness/density on the
+    nucleated path) in-place.
     """
+    if thickness_field:
+        fraction = (
+            kinematics.target_fraction
+            if kinematics is not None
+            else float(rng.uniform(continental_fraction_min, continental_fraction_max))
+        )
+        fraction = min(
+            0.75,
+            fraction + max(0.0, float(shelf_budget_fraction)),
+        )
+        nucleus_kwargs: dict[str, Any] = {
+            "continent_count": continent_count,
+            "continent_sampling": continent_sampling,
+            "microcontinent_sampling": microcontinent_sampling,
+            "boundary_types": provisional_boundary_types,
+            "boundary_divergent_avoid": provisional_divergent_avoid,
+            "boundary_convergent_bonus": provisional_convergent_bonus,
+            "boundary_influence_km": provisional_influence_km,
+            "continent_size_variety": continent_size_variety,
+            "continent_seed_jitter": continent_seed_jitter,
+            "continent_coast_warp": continent_coast_warp,
+            "continent_coast_warp_freq": continent_coast_warp_freq,
+            "crust_noise_freq_scale": crust_noise_freq_scale,
+            "coast_detail_amplitude": coast_detail_amplitude,
+            "coast_detail_scale_km": coast_detail_scale_km,
+            "peak_thickness_km": nucleus_peak_thickness_km,
+            "min_thickness_km": nucleus_min_thickness_km,
+            "nucleus_harmonics": nucleus_harmonics,
+            "nucleus_mid_harmonic_gain": nucleus_mid_harmonic_gain,
+            "nucleus_clip_bay_strength": nucleus_clip_bay_strength,
+            "nucleus_local_warp_amplitude": nucleus_local_warp_amplitude,
+            "nucleus_local_warp_scale_factor": nucleus_local_warp_scale_factor,
+            "nucleus_harmonic_floor": nucleus_harmonic_floor,
+            "nucleus_subcore_count": nucleus_subcore_count,
+            "nucleus_subcore_strength": nucleus_subcore_strength,
+            "nucleus_subcore_radius": nucleus_subcore_radius,
+            "nucleus_satellite_count": nucleus_satellite_count,
+            "nucleus_satellite_min": nucleus_satellite_min,
+            "nucleus_satellite_max": nucleus_satellite_max,
+            "nucleus_satellite_strength_min": nucleus_satellite_strength_min,
+            "nucleus_satellite_strength_max": nucleus_satellite_strength_max,
+            "nucleus_satellite_radius": nucleus_satellite_radius,
+            "nucleus_satellite_offset": nucleus_satellite_offset,
+            "microcontinent_min": microcontinent_min,
+            "microcontinent_max": microcontinent_max,
+            "microcontinent_area_min": microcontinent_area_min,
+            "microcontinent_area_max": microcontinent_area_max,
+            "nucleus_elongation": nucleus_elongation,
+            "nucleus_radius_factor": nucleus_radius_factor,
+            "nucleus_aspect_min": nucleus_aspect_min,
+            "nucleus_aspect_max": nucleus_aspect_max,
+            "nucleus_warp_angle": nucleus_warp_angle,
+            "nucleus_warp_radial": nucleus_warp_radial,
+            "profile_power": nucleus_profile_power,
+            "edge_warp": nucleus_edge_warp,
+            "edge_warp_scale_km": nucleus_edge_warp_scale_km,
+        }
+        sampling_cfg = continent_sampling if isinstance(continent_sampling, dict) else {}
+        random_cfg = sampling_cfg.get("random")
+        random_cfg = random_cfg if isinstance(random_cfg, dict) else {}
+        sampling_strategy = str(sampling_cfg.get("strategy", "random"))
+        default_share = 0.45 if sampling_strategy == "random" else 0.0
+        max_largest_share = float(
+            random_cfg.get("max_largest_continent_share", default_share)
+        )
+        if sampling_strategy != "random":
+            max_largest_share = 0.0
+        resample_attempts = (
+            max(1, int(random_cfg.get("resample_attempts", 6)))
+            if max_largest_share > 0.0
+            else 1
+        )
+        for attempt in range(resample_attempts):
+            _assign_nucleus_thickness_crust(mesh, rng, fraction, **nucleus_kwargs)
+            if max_largest_share <= 0.0:
+                break
+            continental_mask = np.array(
+                [cell.crust_type == "continental" for cell in mesh.cells], dtype=np.bool_
+            )
+            largest_share = _largest_component_share(mesh, continental_mask)
+            if largest_share <= max_largest_share:
+                if attempt > 0:
+                    logger.warning(
+                        "  CONTINENT RESAMPLE: accepted attempt %d (largest %.1f%%)",
+                        attempt + 1,
+                        100.0 * largest_share,
+                    )
+                break
+            logger.warning(
+                "  CONTINENT RESAMPLE: attempt %d largest %.1f%% > %.1f%%, drawing again",
+                attempt + 1,
+                100.0 * largest_share,
+                100.0 * max_largest_share,
+            )
+        return
+
     if continent_seeding_enabled:
         _assign_global_continent_crust(
             mesh,
@@ -2045,6 +3416,8 @@ def assign_crust_types(
             kinematics=kinematics,
             plate_quota=plate_quota,
             connected_per_plate=connected_per_plate,
+            coast_detail_amplitude=coast_detail_amplitude,
+            coast_detail_scale_km=coast_detail_scale_km,
         )
         return
 
@@ -2358,6 +3731,8 @@ def _assign_coherent_euler_poles(
     crust and the final poles respond to the same velocity field instead of two
     independently drawn harmonic sets.
     """
+    if omega_fit is not None:
+        omega_fit = dict(omega_fit)
     if omega_fit is None:
         poloidal_axis = coherent_poloidal_axis(config)
         # Only speed ratios matter here: the rates are renormalised to the
@@ -2379,6 +3754,30 @@ def _assign_coherent_euler_poles(
             pts /= np.linalg.norm(pts, axis=1, keepdims=True)
             vel = coherent_velocity_field(pts, poloidal_axis, poloidal_amp, extra_fields)
             omega_fit[plate_id] = _fit_rotation_vector(pts, vel)
+
+    # Ocean microplates are carved after the preliminary crust-inference fit.
+    # Give each one the rotation of the plate it borders most, so a restored
+    # sliver moves with its local neighbourhood instead of inheriting a
+    # globally averaged pole.
+    cell_to_plate = {
+        cid: pid for pid, cell_ids in plate_cells.items() for cid in cell_ids
+    }
+    mean_omega = np.mean(np.stack(list(omega_fit.values())), axis=0)
+    for plate_id, cell_ids in sorted(plate_cells.items()):
+        if plate_id in omega_fit:
+            continue
+        votes: Counter[str] = Counter()
+        for cid in cell_ids:
+            for nb in mesh.cells[cid].neighbors:
+                other = cell_to_plate.get(nb)
+                if other is not None and other in omega_fit:
+                    votes[other] += 1
+        donor = votes.most_common(1)[0][0] if votes else None
+        omega_fit[plate_id] = (
+            np.array(omega_fit[donor], dtype=np.float64, copy=True)
+            if donor is not None
+            else np.array(mean_omega, dtype=np.float64, copy=True)
+        )
 
     plates: list[TectonicPlate] = []
     for plate_id, cell_ids in sorted(plate_cells.items()):
@@ -2619,6 +4018,302 @@ def _expand_plate_seeds(
     return out_seeds, out_ids
 
 
+def _euler_velocity_cm_yr(plate: TectonicPlate, pos: np.ndarray, radius_km: float) -> np.ndarray:
+    """Surface velocity (cm/yr) of a plate at a unit-sphere position."""
+    ep = plate.euler_pole
+    axis = np.array([ep.x, ep.y, ep.z], dtype=np.float64)
+    return np.cross(axis, pos) * float(ep.omega_rad_yr) * float(radius_km) * 1e5
+
+
+def _carve_rift_margins(
+    mesh: CVTMesh,
+    cell_plate_map: dict[int, str],
+    plates: list[TectonicPlate],
+    config: TerrainPipelineConfig,
+) -> int:
+    """Make divergent continental margins conjugate by stretching the margin.
+
+    A passive margin pair (South America/Africa) is the two halves of one
+    rift: the continent-ocean boundaries on either side of the widening ocean
+    share the same along-strike position.  For every divergent boundary
+    between two continental plates this pass measures the current coast
+    distance on each side, takes the more seaward coast as the shared
+    pre-rift line, and stretches the less advanced side back to it.  The
+    continent-ocean boundary is the ``h = h_c`` isocontour of a stretching
+    profile ``h = h0 / beta``; only existing continental crust is thinned, so
+    the pass can never paint a strip of new land or cut an inland sea between
+    the coast and the boundary.  Closing the ocean therefore fits the two
+    margins together.  The craton interior outside the stretched band is left
+    alone.
+
+    Returns the number of cells whose crust type changed.
+    """
+    if not config.crust_rift_margins:
+        return 0
+    from scipy.spatial import cKDTree
+
+    from .noise_kernels import fbm_on_points
+
+    n = mesh.num_cells
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    hop_km = float(np.sqrt(4.0 * np.pi * float(config.radius_km) ** 2 / n))
+    max_km = max(200.0, float(config.crust_rift_max_km))
+    h0_km = max(10.0, float(config.crust_rift_thickness_km))
+    h_c_km = min(max(2.0, float(config.crust_rift_cob_thickness_km)), h0_km - 1.0)
+    beta_c = h0_km / h_c_km
+    taper_km = max(50.0, float(config.crust_rift_taper_km))
+    max_coast_km = max(50.0, float(config.crust_rift_max_coast_km))
+    max_asymmetry_km = max(0.0, float(config.crust_rift_max_asymmetry_km))
+    max_beta = max(beta_c + 0.1, float(config.crust_rift_max_beta))
+    amplitude_km = max(0.0, float(config.crust_rift_noise_km))
+    scale_km = max(50.0, float(config.crust_rift_noise_scale_km))
+    if amplitude_km > 0.0:
+        noise = fbm_on_points(
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            config.seed + 13200,
+            octaves=3,
+            lacunarity=2.0,
+            persistence=0.5,
+            base_freq=2.0 * math.pi * float(config.radius_km) / scale_km,
+        )
+    else:
+        noise = np.zeros(n, dtype=np.float64)
+    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    cell_area = np.array([float(c.area_km2) for c in mesh.cells], dtype=np.float64)
+    by_plate: dict[str, list[int]] = {}
+    for cid, pid in cell_plate_map.items():
+        by_plate.setdefault(pid, []).append(cid)
+    sums: dict[str, np.ndarray] = {}
+    for pid, cids in by_plate.items():
+        sums[pid] = xyz[np.asarray(cids, dtype=np.int64)].sum(axis=0)
+    centroids = {pid: sums[pid] / (float(np.linalg.norm(sums[pid])) or 1.0) for pid in sums}
+    plate_dict = {p.id: p for p in plates}
+    max_hops = max(1, int(round(max_km / hop_km)))
+    changed = 0
+    margins = 0
+    skipped_far = 0
+    skipped_asym = 0
+    skipped_cap = 0
+    capped_pairs = 0
+    total_lost_km2 = 0.0
+    processed: set[tuple[str, str]] = set()
+    for key, cells in _pair_boundary_segments(mesh, cell_plate_map):
+        if key in processed:
+            continue
+        processed.add(key)
+        if len(cells) * hop_km / 2.0 < 1500.0:
+            continue
+        pa_id, pb_id = key
+        pa = plate_dict.get(pa_id)
+        pb = plate_dict.get(pb_id)
+        if pa is None or pb is None or not cells:
+            continue
+        mid = xyz[np.asarray(cells, dtype=np.int64)].mean(axis=0)
+        mid /= float(np.linalg.norm(mid)) or 1.0
+        tangent = centroids[pb_id] - centroids[pa_id]
+        tangent -= mid * float(np.dot(mid, tangent))
+        norm_t = float(np.linalg.norm(tangent))
+        if norm_t < 1e-9:
+            continue
+        tangent /= norm_t
+        normal = np.cross(mid, tangent)
+        normal /= float(np.linalg.norm(normal)) or 1.0
+        if float(np.dot(normal, centroids[pb_id] - centroids[pa_id])) < 0.0:
+            normal = -normal
+        va = _euler_velocity_cm_yr(pa, mid, config.radius_km)
+        vb = _euler_velocity_cm_yr(pb, mid, config.radius_km)
+        v_n = float(np.dot(va - vb, normal))
+        if v_n >= -0.3:
+            continue
+        frac_a = float(continental[np.asarray(by_plate[pa_id], dtype=np.int64)].mean())
+        frac_b = float(continental[np.asarray(by_plate[pb_id], dtype=np.int64)].mean())
+        if min(frac_a, frac_b) < 0.1:
+            continue
+        path = _segment_path(mesh, cells)
+        if len(path) < 3:
+            continue
+        tree = cKDTree(xyz[np.asarray(path, dtype=np.int64)])
+        sides: dict[str, tuple[dict[int, int], np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
+        for pid in (pa_id, pb_id):
+            side_boundary = [c for c in cells if cell_plate_map.get(c) == pid]
+            if not side_boundary:
+                continue
+            dist: dict[int, int] = {int(c): 0 for c in side_boundary}
+            queue: deque[int] = deque(int(c) for c in side_boundary)
+            while queue:
+                u = queue.popleft()
+                if dist[u] >= max_hops:
+                    continue
+                for nb in mesh.cells[u].neighbors:
+                    if cell_plate_map.get(nb) == pid and nb not in dist:
+                        dist[nb] = dist[u] + 1
+                        queue.append(nb)
+            profile: dict[int, list[float]] = {}
+            for cid, hops in dist.items():
+                if not continental[cid]:
+                    continue
+                if any(not continental[nb] for nb in mesh.cells[cid].neighbors if 0 <= nb < n):
+                    idx = int(tree.query(xyz[cid])[1])
+                    profile.setdefault(idx, []).append(hops * hop_km)
+            if not profile:
+                continue
+            path_idx = np.arange(len(path), dtype=np.float64)
+            profile_values = np.full(len(path), np.nan, dtype=np.float64)
+            for idx, values in profile.items():
+                profile_values[idx] = float(np.median(values))
+            valid = np.isfinite(profile_values)
+            if not bool(valid.any()):
+                continue
+            profile_values = np.interp(path_idx, path_idx[valid], profile_values[valid])
+            window = 5
+            padded = np.pad(profile_values, (window // 2, window // 2), mode="edge")
+            profile_values = np.convolve(padded, np.ones(window) / window, mode="valid")
+            all_ids = np.asarray(list(dist.keys()), dtype=np.int64)
+            distances_km = np.asarray([dist[int(c)] for c in all_ids], dtype=np.float64) * hop_km
+            _, nearest = tree.query(xyz[all_ids])
+            sides[pid] = (dist, all_ids, distances_km, nearest, profile_values)
+        if len(sides) < 2:
+            continue
+        # One shared pre-rift margin line: the more seaward of the two
+        # current coasts.  The less advanced side is stretched back to it; the
+        # more advanced side stays.  Taking the maximum, rather than the
+        # average, means the pass only ever removes continental crust.  An
+        # average would sit inland of one side and require new land to reach,
+        # which is what painted the long uniform strips.
+        prof_a = sides[pa_id][4]
+        prof_b = sides[pb_id][4]
+        shared_profile = np.maximum(prof_a, prof_b)
+        window = 5
+        padded = np.pad(shared_profile, (window // 2, window // 2), mode="edge")
+        shared_profile = np.convolve(padded, np.ones(window) / window, mode="valid")
+        asymmetry_km = float(np.median(np.abs(prof_a - prof_b)))
+        if asymmetry_km > max_asymmetry_km:
+            # The two "coasts" are at very different distances: one profile
+            # is picking up a distant continental edge, not the other half of
+            # a rift.  Forcing them onto one line would remove a huge band.
+            skipped_asym += 1
+            continue
+        if float(np.median(shared_profile)) > max_coast_km:
+            # The boundary is not a rifted margin: its "coast" is the far edge
+            # of a continent interior.  Thinning a margin that wide would
+            # remove a whole continent rather than shape a passive margin.
+            skipped_far += 1
+            continue
+        noise_path = noise[np.asarray(path, dtype=np.int64)]
+        pair_cids = np.asarray(by_plate[pa_id] + by_plate[pb_id], dtype=np.int64)
+        pair_cont_area = float(cell_area[pair_cids][continental[pair_cids]].sum())
+        pair_cap = max(0.0, float(config.crust_rift_max_loss_fraction)) * pair_cont_area
+        surface_cap = max(0.0, float(config.crust_rift_max_loss_surface_fraction)) * (
+            4.0 * math.pi * float(config.radius_km) ** 2
+        )
+        if surface_cap > 0.0:
+            pair_cap = min(pair_cap, surface_cap) if pair_cap > 0.0 else surface_cap
+        if pair_cap <= 0.0:
+            skipped_cap += 1
+            continue
+        pair_lost = 0.0
+        capped = False
+        for pid in (pa_id, pb_id):
+            _, all_ids, distances_km, nearest, old_profile = sides[pid]
+            # Target COB: the shared line plus along-strike stretching noise,
+            # never landward of this side's current coast (no land creation)
+            # and never beyond the widest rifted margin.
+            target = np.maximum(shared_profile + amplitude_km * noise_path, old_profile)
+            target = np.minimum(target, max_coast_km)
+            target = np.maximum(target, old_profile)
+            target = np.maximum(target, 1.0)
+            # Stretching profile beta(d) = 1 + (beta_edge - 1)(1 - d/W)^2
+            # with crust thickness h(d) = h0 / beta(d).  beta_edge is solved
+            # so that h = h_c at the target COB; inland of it the margin keeps
+            # thinning for taper_km.
+            width = target + taper_km
+            ratio = np.clip(target / width, 0.0, 0.999)
+            beta_edge = 1.0 + (beta_c - 1.0) / np.maximum((1.0 - ratio) ** 2, 1e-4)
+            beta_edge = np.clip(beta_edge, 1.0, max_beta)
+            local_target = target[nearest]
+            local_width = width[nearest]
+            local_beta = beta_edge[nearest]
+            selected = distances_km < local_target
+            if not bool(selected.any()):
+                continue
+            candidates: list[tuple[float, int, float]] = []
+            for cid, distance_km, width_km, beta_km in zip(
+                all_ids[selected],
+                distances_km[selected],
+                local_width[selected],
+                local_beta[selected],
+                strict=True,
+            ):
+                if not continental[cid]:
+                    continue
+                ratio_d = min(float(distance_km) / float(width_km), 1.0)
+                beta = 1.0 + (float(beta_km) - 1.0) * (1.0 - ratio_d) ** 2
+                thickness_km = h0_km / beta
+                if thickness_km < h_c_km:
+                    candidates.append((float(distance_km), int(cid), float(cell_area[cid])))
+                else:
+                    # Keep the stretched but still continental part of the
+                    # margin consistent with the same beta profile; this is
+                    # the shelf/slope substrate the terrain stage reads.
+                    current = mesh.cells[cid].crust_thickness_km
+                    if current is None or thickness_km < current:
+                        mesh.cells[cid].crust_thickness_km = float(thickness_km)
+                        _norm = float(
+                            np.clip((thickness_km - h_c_km) / max(h0_km - h_c_km, 1e-9), 0.0, 1.0)
+                        )
+                        mesh.cells[cid].crust_density_kg_m3 = 2700.0 + 100.0 * _norm
+            # Nearest-to-boundary first: if the per-pair cap binds, the margin
+            # retreats only part way instead of a single pair carving a whole
+            # sea out of the continent.
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            for _, cid, area_km2 in candidates:
+                if pair_lost + area_km2 > pair_cap + 1e-9:
+                    capped = True
+                    break
+                continental[cid] = False
+                mesh.cells[cid].crust_type = "oceanic"
+                mesh.cells[cid].crust_thickness_km = 7.0
+                mesh.cells[cid].crust_density_kg_m3 = 2900.0
+                pair_lost += area_km2
+                changed += 1
+        if pair_lost > 0.0:
+            margins += 1
+            total_lost_km2 += pair_lost
+        if capped:
+            capped_pairs += 1
+    if skipped_cap:
+        logger.info(
+            "  Rift margins: skipped %d pairs with a zero per-pair loss cap",
+            skipped_cap,
+        )
+    if skipped_asym:
+        logger.info(
+            "  Rift margins: skipped %d pairs with coast asymmetry beyond %.0f km",
+            skipped_asym,
+            max_asymmetry_km,
+        )
+    if skipped_far:
+        logger.info(
+            "  Rift margins: skipped %d pairs whose shared coast is beyond %.0f km",
+            skipped_far,
+            max_coast_km,
+        )
+    if capped_pairs:
+        logger.info("  Rift margins: %d pairs hit the per-pair loss cap", capped_pairs)
+    if changed:
+        logger.info(
+            "  Rift margins: %d conjugate margins, %d crust cells changed, "
+            "%.0f km² continental crust removed",
+            margins,
+            changed,
+            total_lost_km2,
+        )
+    return changed
+
+
 def _generate_plates_impl(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
@@ -2713,6 +4408,11 @@ def _generate_plates_impl(
             )
         else:
             logger.info("  Step 4/5: Assigning crust types")
+        provisional_types: dict[int, str] = {}
+        if kinematics is not None and kinematics.omega_fit:
+            provisional_types = provisional_boundary_types(
+                mesh, cell_plate_map, kinematics.omega_fit
+            )
         assign_crust_types(
             mesh,
             cell_plate_map,
@@ -2723,15 +4423,130 @@ def _generate_plates_impl(
             config.crust_noise_freq_scale,
             config.continent_seeding_enabled,
             config.continent_count,
+            config.continent_sampling,
+            config.crust_microcontinent_sampling,
             config.continent_size_variety,
+            config.continent_seed_jitter,
             config.continent_seed_weight,
             config.continent_coast_warp,
             config.continent_coast_warp_freq,
             kinematics=kinematics,
             plate_quota=config.crust_plate_quota,
             connected_per_plate=bool(config.crust_connected_per_plate),
+            coast_detail_amplitude=config.continent_coast_detail_amplitude,
+            coast_detail_scale_km=config.continent_coast_detail_scale_km,
+            thickness_field=bool(config.crust_thickness_field_enabled),
+            shelf_budget_fraction=config.crust_shelf_budget_fraction,
+            provisional_boundary_types=provisional_types,
+            provisional_divergent_avoid=config.crust_boundary_divergent_avoid,
+            provisional_convergent_bonus=config.crust_boundary_convergent_bonus,
+            provisional_influence_km=config.crust_boundary_influence_km,
+            nucleus_peak_thickness_km=config.crust_nucleus_peak_thickness_km,
+            nucleus_min_thickness_km=config.crust_nucleus_min_thickness_km,
+            nucleus_harmonics=config.crust_nucleus_harmonics,
+            nucleus_mid_harmonic_gain=config.crust_nucleus_mid_harmonic_gain,
+            nucleus_clip_bay_strength=config.crust_nucleus_clip_bay_strength,
+            nucleus_local_warp_amplitude=config.crust_nucleus_local_warp_amplitude,
+            nucleus_local_warp_scale_factor=config.crust_nucleus_local_warp_scale_factor,
+            nucleus_harmonic_floor=config.crust_nucleus_harmonic_floor,
+            nucleus_subcore_count=config.crust_nucleus_subcore_count,
+            nucleus_subcore_strength=config.crust_nucleus_subcore_strength,
+            nucleus_subcore_radius=config.crust_nucleus_subcore_radius,
+            nucleus_satellite_count=config.crust_nucleus_satellite_count,
+            nucleus_satellite_min=config.crust_nucleus_satellite_min,
+            nucleus_satellite_max=config.crust_nucleus_satellite_max,
+            nucleus_satellite_strength_min=config.crust_nucleus_satellite_strength_min,
+            nucleus_satellite_strength_max=config.crust_nucleus_satellite_strength_max,
+            nucleus_satellite_radius=config.crust_nucleus_satellite_radius,
+            nucleus_satellite_offset=config.crust_nucleus_satellite_offset,
+            microcontinent_min=config.crust_microcontinent_min,
+            microcontinent_max=config.crust_microcontinent_max,
+            microcontinent_area_min=config.crust_microcontinent_area_min,
+            microcontinent_area_max=config.crust_microcontinent_area_max,
+            nucleus_elongation=config.crust_nucleus_elongation,
+            nucleus_radius_factor=config.crust_nucleus_radius_factor,
+            nucleus_aspect_min=config.crust_nucleus_aspect_min,
+            nucleus_aspect_max=config.crust_nucleus_aspect_max,
+            nucleus_warp_angle=config.crust_nucleus_warp_angle,
+            nucleus_warp_radial=config.crust_nucleus_warp_radial,
+            nucleus_profile_power=config.crust_nucleus_profile_power,
+            nucleus_edge_warp=config.crust_nucleus_edge_warp,
+            nucleus_edge_warp_scale_km=config.crust_nucleus_edge_warp_scale_km,
+            nucleus_coast_meander=config.crust_nucleus_coast_meander,
+            nucleus_coast_meander_scale_km=config.crust_nucleus_coast_meander_scale_km,
         )
+        if config.plate_passive_margin_width_km > 0.0:
+            cell_plate_map, _mar = _create_passive_margin_buffers(
+                mesh,
+                cell_plate_map,
+                provisional_types,
+                float(config.plate_passive_margin_width_km),
+                float(config.radius_km),
+            )
+        if config.plate_core_protection_thickness_km > 0.0:
+            cell_plate_map, cores, protected = _protect_thick_crust_cores(
+                mesh,
+                cell_plate_map,
+                float(config.plate_core_protection_thickness_km),
+            )
+            if protected:
+                logger.info(
+                    "  Plate cores: protected %d thick components, %d cells reassigned",
+                    cores,
+                    protected,
+                )
+        if config.continent_plate_coherence:
+            cell_plate_map, groups, changed = _cohere_plates_to_continents(
+                mesh,
+                cell_plate_map,
+                float(config.continent_plate_group_min_area_fraction),
+                max_plates_per_group=int(config.continent_plate_max_per_group),
+                min_plate_share_fraction=float(config.continent_plate_min_share_fraction),
+                max_rift_thickness_km=float(config.continent_rift_max_thickness_km),
+            )
+            if changed:
+                logger.info(
+                    "  Continent coherence: %d groups, %d cells welded to their dominant plate",
+                    groups,
+                    changed,
+                )
+            # The multi-plate coherence pass may reassign core cells while it
+            # routes dropped plates to the nearest retained one.  Protect the
+            # cores once more after that routing so no retained boundary can
+            # end up cutting a craton.
+            if config.plate_core_protection_thickness_km > 0.0:
+                cell_plate_map, cores, protected = _protect_thick_crust_cores(
+                    mesh,
+                    cell_plate_map,
+                    float(config.plate_core_protection_thickness_km),
+                )
+                if protected:
+                    logger.info(
+                        "  Plate cores: re-protected %d components, %d cells reassigned",
+                        cores,
+                        protected,
+                    )
+            cell_plate_map, stranded = _merge_disconnected_components(mesh, cell_plate_map)
+            if stranded:
+                logger.info("  Continent coherence: merged %d stranded fragments", stranded)
 
+    if config.plate_micro_restore and coast is None:
+        cell_plate_map, _restored = _restore_ocean_microplates(
+            mesh,
+            cell_plate_map,
+            int(config.num_plates),
+            target_fraction=float(config.plate_micro_restore_fraction),
+            spacing_km=float(config.plate_micro_restore_spacing_km),
+            radius_km=float(config.radius_km),
+            seed=int(config.seed),
+            target_aspect=float(config.plate_micro_restore_aspect),
+        )
+    if coast is None and config.plate_micro_min_aspect > 1.0:
+        cell_plate_map, _round_removed = _merge_round_microplates(
+            mesh,
+            cell_plate_map,
+            float(config.plate_micro_min_aspect),
+        )
     if coast is None and config.continent_min_area_fraction > 0.0:
         removed_fragments = _cleanup_small_continental_fragments(
             mesh, float(config.continent_min_area_fraction)
@@ -2758,6 +4573,8 @@ def _generate_plates_impl(
         toroidal_amp=toroidal_amp,
         omega_fit=kinematics.omega_fit if kinematics is not None else None,
     )
+    if config.crust_rift_margins:
+        _carve_rift_margins(mesh, cell_plate_map, plates, config)
 
     for plate in plates:
         n_cont = sum(1 for c in plate.cell_ids if mesh.cells[c].crust_type == "continental")
@@ -2770,5 +4587,18 @@ def _generate_plates_impl(
             plate.type.value,
             plate.euler_pole.omega_rad_yr * config.radius_km * 1e5,
         )
+    from .boundary_network import extract_boundary_network
+
+    network = extract_boundary_network(mesh, cell_plate_map)
+    logger.info(
+        "  Boundary network: %d pairs, %d segments, %d junctions, "
+        "median %.0f km, longest %.0f km, >1500 km %d",
+        network.pair_count,
+        len(network.segments),
+        network.junction_cells,
+        network.median_segment_km,
+        network.longest_segment_km,
+        network.segments_over_1500_km,
+    )
 
     return plates, cell_plate_map

@@ -95,17 +95,84 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "sub_planet_latitude_deg",
             "continental_fraction_min",
             "continental_fraction_max",
+            "crust_shelf_budget_fraction",
+            "crust_boundary_divergent_avoid",
+            "crust_boundary_convergent_bonus",
+            "crust_boundary_influence_km",
             "lat_bias",
             "crust_noise_freq_scale",
             "continent_seeding_enabled",
             "continent_count",
             "continent_size_variety",
+            "continent_seed_jitter",
+            "continent_sampling",
             "continent_seed_weight",
             "continent_coast_warp",
             "continent_coast_warp_freq",
+            "continent_coast_detail_amplitude",
+            "continent_coast_detail_scale_km",
+            "crust_thickness_field_enabled",
+            "crust_nucleus_peak_thickness_km",
+            "crust_nucleus_min_thickness_km",
+            "crust_nucleus_profile_power",
+            "crust_nucleus_harmonics",
+            "crust_nucleus_mid_harmonic_gain",
+            "crust_nucleus_clip_bay_strength",
+            "crust_nucleus_local_warp_amplitude",
+            "crust_nucleus_local_warp_scale_factor",
+            "crust_nucleus_harmonic_floor",
+            "crust_nucleus_subcore_count",
+            "crust_nucleus_subcore_strength",
+            "crust_nucleus_subcore_radius",
+            "crust_nucleus_satellite_count",
+            "crust_nucleus_satellite_min",
+            "crust_nucleus_satellite_max",
+            "crust_nucleus_satellite_strength_min",
+            "crust_nucleus_satellite_strength_max",
+            "crust_nucleus_satellite_radius",
+            "crust_nucleus_satellite_offset",
+            "crust_microcontinent_min",
+            "crust_microcontinent_max",
+            "crust_microcontinent_area_min",
+            "crust_microcontinent_area_max",
+            "crust_microcontinent_sampling",
+            "crust_nucleus_elongation",
+            "crust_nucleus_radius_factor",
+            "crust_nucleus_aspect_min",
+            "crust_nucleus_aspect_max",
+            "crust_nucleus_warp_angle",
+            "crust_nucleus_warp_radial",
+            "crust_nucleus_edge_warp",
+            "crust_nucleus_edge_warp_scale_km",
+            "crust_nucleus_coast_meander",
+            "crust_nucleus_coast_meander_scale_km",
             "crust_plate_quota",
             "crust_connected_per_plate",
+            "crust_rift_margins",
+            "crust_rift_noise_km",
+            "crust_rift_noise_scale_km",
+            "crust_rift_max_km",
+            "crust_rift_thickness_km",
+            "crust_rift_cob_thickness_km",
+            "crust_rift_taper_km",
+            "crust_rift_max_coast_km",
+            "crust_rift_max_asymmetry_km",
+            "crust_rift_max_beta",
+            "crust_rift_max_loss_fraction",
+            "crust_rift_max_loss_surface_fraction",
             "continent_min_area_fraction",
+            "continent_plate_coherence",
+            "continent_plate_group_min_area_fraction",
+            "continent_plate_max_per_group",
+            "continent_plate_min_share_fraction",
+            "continent_rift_max_thickness_km",
+            "plate_micro_restore",
+            "plate_micro_restore_fraction",
+            "plate_micro_restore_spacing_km",
+            "plate_micro_restore_aspect",
+            "plate_micro_min_aspect",
+            "plate_core_protection_thickness_km",
+            "plate_passive_margin_width_km",
             "crust_kinematic_inference",
             "crust_kinematic_exponent",
             "seed",
@@ -139,11 +206,20 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "boundary_shape_wobble_scale_km",
             "boundary_shape_bend_km",
             "boundary_shape_bend_scale_km",
+            "boundary_convergent_sagitta",
+            "boundary_convergent_arc_length_km",
+            "boundary_divergent_max_offset_km",
+            "boundary_post_shape_smooth_rounds",
             "seed",
         ],
         "boundaries": [
             "boundary_inner_sigma",
             "boundary_outer_sigma",
+            "boundary_convergent_arc_length_km",
+            "boundary_convergent_segment_gap_km",
+            "boundary_convergent_segment_length_jitter",
+            "ocean_crust_max_age_myr",
+            "ocean_crust_age_scale",
             "seed",
         ],
         "terrain": None,  # None = all fields except _TERRAIN_FP_EXCLUDES (see below)
@@ -389,16 +465,22 @@ def build_stage_fingerprint(
 #                  tangential_fraction
 #   terrain v2:    + landform
 _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
+    # v2: + the P0 crust-state fields on VoronoiCell (crust_thickness_km,
+    # crust_density_kg_m3, …).  Old mesh pickles predate the Pydantic fields,
+    # so they must not be replayed.
+    "mesh": 2,
     # v2: + crust_type cell field (all-cache-hit corruption fix); v3 (debt 46): rotation
     # rates normalised to the mean plate speed; v4: oceanic specks inside continents filled
-    # in the crust partition.
-    "plates": 4,
+    # in the crust partition; v5: + crust_thickness_km / crust_density_kg_m3
+    # (nucleated thickness field, random-world tectonics P1); v6: constrained random
+    # continent sampling with field-level supercontinent rejection.
+    "plates": 6,
     # v3: + elevation / crust_type; v4: full-distance rotation (debt 33);
     # v5: continental slowdown re-evaluated and rates renormalised every
     # re-partition (debt 46); v6: + convergent_duration_my / convergent_run_km
     # (history contract §3.3).
-    "tectonics": 7,  # v7: crust partition fills oceanic specks (re-anchor)
-    "boundaries": 3,  # v3: + boundary_type cell field
+    "tectonics": 9,  # v9: one-sided path + merged main bow for convergent arcs
+    "boundaries": 6,  # v6: scalable quick-history ocean ages
     # v3 (2026-09-30): deep-ocean floor clamp — continental-crust / coast-ring
     # Earth envelopes (_clamp_deep_ocean_floors in terrain_synthesizer).
     # v4 (2026-10-20): continental shelf on submerged continental crust with a
@@ -421,7 +503,11 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v45: the shelf retains the down-going plate's existing flexural footprint;
     # the forearc and final sea-level solve consume the resulting surface.
     # v47: craton cores damp continental undulation (continent framework).
-    "terrain": 47,  # v47: craton-core damping from the continent framework
+    # v48: island arcs form gapped provinces with irregular along-chain spacing.
+    # v49: large-scale hillslope diffusion before the basin fill.
+    # v50: hillslope/export sediment deposited on the shelf, with the
+    # sediment thickness in the stage payload.
+    "terrain": 50,  # v50: shelf sediment supply and thickness
     "truth": 2,  # v2: closed-basin land mask from connectivity, not truth pixel majority
 }
 

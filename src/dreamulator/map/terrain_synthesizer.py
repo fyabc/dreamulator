@@ -72,6 +72,13 @@ _COAST_RING_FLOOR_M = -6000.0
 # margins.
 _CONTINENTAL_SLOPE_M_PER_KM = 1000.0 * float(np.tan(np.radians(4.0)))
 
+#: Share of a shelf segment's accommodation space that hillslope-exported
+#: sediment may fill before the rest bypasses to the deep sea.  Numerical
+#: margin (closure class: numerical stabilisation): filling to 100 % would
+#: plane the shelf to sea level, removing the shore-to-break profile that the
+#: shelf physics is meant to produce.
+_SHELF_SEDIMENT_FILL_CAP = 0.8
+
 # Drowned continental margin by margin type: the thinned continental crust that
 # the two-class crust partition (continental crust ≈ land) leaves out.  Global
 # mean shelf widths from the GSFM seafloor map: passive margins 88 km, active
@@ -91,11 +98,6 @@ _ACTIVE_MARGIN_SHELF_KM = 31.0
 _ANCHOR_SUPPRESS_BIAS_THRESHOLD = -0.5
 _ANCHOR_SUPPRESS_FLOOR = 0.1
 
-
-# Plate-interior continental cells receive only this fraction of the uniform
-# per-plate offset; the rest is replaced by multi-scale undulation so cratons
-# stay low while plates still differ (Earth: cratons 0–800 m, not +2 km shelves).
-_PLATE_OFFSET_LAND_FRACTION = 0.4
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +169,20 @@ def _compute_ocean_age_depth(
     )
     # unreached cells carry −1 distances; they are masked out below, keep their age finite
     age_myr = config.ocean_max_age_myr * np.clip(fraction, 0.0, 1.0)
+    # P3 quick history stores the ridge-distance / half-rate age on the mesh;
+    # prefer it over the heuristic fraction whenever present.
+    stored = np.array(
+        [
+            float(c.crust_age_myr) if c.crust_age_myr is not None else np.nan
+            for c in mesh.cells
+        ],
+        dtype=np.float64,
+    )
+    has_stored = np.array(
+        [c.crust_type == "oceanic" for c in mesh.cells], dtype=np.bool_
+    ) & np.isfinite(stored)
+    age_myr[has_stored] = stored[has_stored]
+    valid = valid | has_stored
 
     # ---- Age → depth ----
     depth_m = config.ocean_ridge_depth_m + config.ocean_subsidence_coeff * np.sqrt(age_myr)
@@ -237,6 +253,270 @@ def _continental_undulation(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.
         noise_lacunarity=2.2,
     )
     return generate_fbm_on_cells(mesh, und_cfg) * config.continental_undulation_m
+
+
+#: Upper-mantle density used by the first-order Airy conversion (kg/m^3).
+_MANTLE_DENSITY_KG_M3 = 3300.0
+
+
+def _tectonic_thickness_km(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.ndarray:
+    """Isostatic crustal thickness: flat cratonic base, rifted margin taper.
+
+    The nucleated thickness field defines continental *area*; its inward
+    thickening is a shape field, not a tectonic thickness.  Feeding it directly
+    to Airy makes every craton a dome.  This field keeps the interior at
+    ``tectonic_base_thickness_km`` and thins toward the coast over
+    ``tectonic_margin_width_km`` by a smoothstep.  Oceanic cells return zero.
+    """
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    continental = [i for i, cell in enumerate(mesh.cells) if cell.crust_type == "continental"]
+    if not continental:
+        return out
+    base = max(1.0, float(config.tectonic_base_thickness_km))
+    margin = min(base, max(1.0, float(config.tectonic_margin_thickness_km)))
+    width = max(1.0, float(config.tectonic_margin_width_km))
+    ocean = [i for i, cell in enumerate(mesh.cells) if cell.crust_type == "oceanic"]
+    coast_dist: dict[int, float] = {}
+    if ocean:
+        from .distance import geodesic_bfs
+
+        coast_dist = geodesic_bfs(
+            mesh,
+            ocean,
+            config.radius_km,
+            max_dist_km=width * 1.5,
+            can_expand=lambda i: mesh.cells[i].crust_type != "oceanic",
+        )
+    for i in continental:
+        d = coast_dist.get(i)
+        frac = 1.0 if d is None else min(max(d / width, 0.0), 1.0)
+        smooth = frac * frac * (3.0 - 2.0 * frac)
+        out[i] = margin + (base - margin) * smooth
+    return out
+
+
+def _convergence_thickening_km(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    contract: OrogenContract | None,
+) -> np.ndarray:
+    """Crustal thickening from retained convergence shortening.
+
+    Each contact cell with retained shortening ``L`` thickens the crust by
+    ``L · t_base / (sqrt(2π)·σ)`` at the contact and lets it decay with a
+    geodesic Gaussian of width ``σ``.  Only continental cells thicken; the
+    result is capped at ``convergence_thickening_max_km`` (critical-wedge
+    strength limit).  Overlapping segments take the nearest contact, matching
+    the direct orogen's nearest-segment selection.
+    """
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    if contract is None or not config.convergence_thickening_enabled:
+        return out
+    retained = getattr(contract, "retained_km", None)
+    if not retained:
+        return out
+    sigma = max(50.0, float(config.convergence_thickening_width_km))
+    cap = max(0.0, float(config.convergence_thickening_max_km))
+    if cap <= 0.0:
+        return out
+    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    sources = [
+        int(k)
+        for k, v in retained.items()
+        if float(v) > 0.0 and 0 <= int(k) < n and continental[int(k)]
+    ]
+    if not sources:
+        return out
+    search = geodesic_bfs_with_source(
+        mesh,
+        sources,
+        config.radius_km,
+        max_dist_km=3.0 * sigma,
+        can_expand=lambda i: bool(continental[i]),
+    )
+    base_km = max(1.0, float(config.tectonic_base_thickness_km))
+    norm = math.sqrt(2.0 * math.pi) * sigma
+    for cid, (source, distance_km) in search.items():
+        if not continental[cid]:
+            continue
+        length_km = float(retained[source])
+        thickening = length_km * base_km / norm * math.exp(
+            -0.5 * (distance_km / sigma) ** 2
+        )
+        out[cid] = min(cap, max(0.0, thickening))
+    return out
+
+
+def _rift_root_from_valley(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    boundary_delta: np.ndarray,
+) -> np.ndarray:
+    """Convert the direct continental rift valley into a broader Airy root.
+
+    The direct divergent profile is already calibrated to Earth graben depths.
+    Spreading its negative part with a wider geodesic Gaussian and
+    renormalising to the same volume gives a root with the same mass anomaly
+    but a broader footprint.  The caller removes the direct valley; the Airy
+    root replaces it, so the sea-level trim sees no net volume change.
+    """
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    sigma = max(50.0, float(config.rift_thinning_width_km))
+    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    divergent = np.array([c.boundary_type == "divergent" for c in mesh.cells])
+    direct = np.where(divergent & continental, np.minimum(boundary_delta, 0.0), 0.0)
+    sources = np.flatnonzero(direct < 0.0)
+    if sources.size == 0:
+        return out
+    search = geodesic_bfs_with_source(
+        mesh,
+        sources.tolist(),
+        config.radius_km,
+        max_dist_km=3.0 * sigma,
+        can_expand=lambda i: bool(continental[i]),
+    )
+    root = np.zeros(n, dtype=np.float64)
+    for cid, (source, distance_km) in search.items():
+        if continental[cid]:
+            root[cid] = -direct[source] * math.exp(-0.5 * (distance_km / sigma) ** 2)
+    areas = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
+    direct_volume = float(np.sum(areas[continental] * (-direct[continental])))
+    spread_volume = float(np.sum(areas[continental] * root[continental]))
+    if direct_volume <= 0.0 or spread_volume <= 0.0:
+        return out
+    root *= direct_volume / spread_volume
+    gain = max(0.0, float(config.continental_airy_gain))
+    for i, cell in enumerate(mesh.cells):
+        if not continental[i]:
+            continue
+        density = float(cell.crust_density_kg_m3 or 2800.0)
+        contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+        if contrast > 0.0 and gain > 0.0:
+            out[i] = root[i] / (contrast * 1000.0 * gain)
+    return out
+
+
+def _airy_rift_subsidence(
+    mesh: CVTMesh,
+    rift_thinning_km: np.ndarray,
+    config: TerrainPipelineConfig,
+) -> np.ndarray:
+    """Airy subsidence (m, positive magnitude) from rift thinning."""
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    gain = max(0.0, float(config.continental_airy_gain))
+    for i, cell in enumerate(mesh.cells):
+        if cell.crust_type != "continental":
+            continue
+        density = float(cell.crust_density_kg_m3 or 2800.0)
+        contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+        out[i] = contrast * max(0.0, float(rift_thinning_km[i])) * 1000.0 * gain
+    return out
+
+
+def _airy_convergence_uplift(
+    mesh: CVTMesh,
+    convergence_thickness_km: np.ndarray,
+    config: TerrainPipelineConfig,
+) -> np.ndarray:
+    """Airy uplift (m) produced by convergence thickening, undamped by craton."""
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    gain = max(0.0, float(config.continental_airy_gain))
+    for i, cell in enumerate(mesh.cells):
+        if cell.crust_type != "continental":
+            continue
+        density = float(cell.crust_density_kg_m3 or 2800.0)
+        contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+        out[i] = (
+            contrast
+            * max(0.0, float(convergence_thickness_km[i]))
+            * 1000.0
+            * gain
+        )
+    return out
+
+
+def _continental_airy_anomaly(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    craton_core: np.ndarray | None = None,
+    *,
+    thickness_km: np.ndarray | None = None,
+    convergence_thickness_km: np.ndarray | None = None,
+    rift_thinning_km: np.ndarray | None = None,
+) -> np.ndarray:
+    """Airy elevation anomaly from continental crust thickness and density.
+
+    ``base_elevation`` is the reference at the area-weighted mean continental
+    thickness.  Each kilometre of thicker (or lighter) crust raises the surface
+    by ``(rho_m - rho_c) / rho_m * 1000`` metres.  Craton cores are damped by
+    ``continental_airy_craton_damping``: their thick lithospheric root and
+    long-term erosion compensate crustal thickening, so the anomaly there
+    should not become a broad plateau.  Oceanic cells return zero; the ocean
+    floor is handled by the age–depth model.
+    """
+    n = mesh.num_cells
+    out = np.zeros(n, dtype=np.float64)
+    if not config.continental_airy_enabled:
+        return out
+    continental = [i for i, cell in enumerate(mesh.cells) if cell.crust_type == "continental"]
+    if not continental:
+        return out
+    if thickness_km is None:
+        thickness = np.array(
+            [float(mesh.cells[i].crust_thickness_km or 0.0) for i in continental],
+            dtype=np.float64,
+        )
+    else:
+        source = np.asarray(thickness_km, dtype=np.float64)
+        if source.shape != (n,):
+            raise ValueError("Airy thickness must have one value per cell")
+        thickness = source[np.asarray(continental, dtype=np.int64)]
+    area = np.array([float(mesh.cells[i].area_km2) for i in continental], dtype=np.float64)
+    if config.continental_airy_reference_thickness_km > 0.0:
+        reference = float(config.continental_airy_reference_thickness_km)
+    elif thickness_km is not None:
+        # The tectonic field is anchored at the flat cratonic base; the
+        # area-weighted mean would be pulled down by the rifted margins and
+        # float every craton interior above its intended base.
+        reference = float(config.tectonic_base_thickness_km)
+    else:
+        reference = float(np.average(thickness, weights=area))
+    density = np.array(
+        [
+            float(mesh.cells[i].crust_density_kg_m3 or 2800.0)
+            for i in continental
+        ],
+        dtype=np.float64,
+    )
+    gain = max(0.0, float(config.continental_airy_gain))
+    contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+    anomaly = contrast * (thickness - reference) * 1000.0 * gain
+    ids = np.asarray(continental, dtype=np.int64)
+    if craton_core is not None:
+        core = np.asarray(craton_core, dtype=bool)
+        if core.shape == (n,):
+            damping = min(1.0, max(0.0, float(config.continental_airy_craton_damping)))
+            anomaly = np.where(core[ids], anomaly * damping, anomaly)
+    if convergence_thickness_km is not None:
+        conv_source = np.asarray(convergence_thickness_km, dtype=np.float64)
+        if conv_source.shape != (n,):
+            raise ValueError("Airy convergence thickness must have one value per cell")
+        # Convergence roots are not craton-compensated: the belt thickens
+        # whatever crust it crosses.
+        anomaly = anomaly + contrast * np.maximum(conv_source[ids], 0.0) * 1000.0 * gain
+    if rift_thinning_km is not None:
+        rift_source = np.asarray(rift_thinning_km, dtype=np.float64)
+        if rift_source.shape != (n,):
+            raise ValueError("Airy rift thinning must have one value per cell")
+        # Extension thins the crust regardless of cratonic compensation.
+        anomaly = anomaly - contrast * np.maximum(rift_source[ids], 0.0) * 1000.0 * gain
+    out[ids] = anomaly
+    return out
 
 
 def _apply_base_override(
@@ -557,6 +837,131 @@ def apply_boundary_effects(
     return delta_h
 
 
+def plate_forced_relief(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    *,
+    subducting: np.ndarray | None = None,
+) -> np.ndarray:
+    """Land/ocean-specific correction from the final plate boundary types.
+
+    The base boundary profiles already contain collision, rift, ridge and
+    trench terms.  This pass is a separate, intentionally small correction
+    applied after them and before sea-level calibration, so the land mask can
+    respond to the final plate kinematics instead of being frozen by the crust
+    field.  It is zero by default.
+    """
+    from collections import deque
+
+    n = mesh.num_cells
+    delta = np.zeros(n, dtype=np.float64)
+    sub_mask = subducting if subducting is not None else np.zeros(n, dtype=bool)
+    if (
+        config.plate_force_land_convergent_m == 0.0
+        and config.plate_force_land_divergent_m == 0.0
+        and config.plate_force_ocean_convergent_m == 0.0
+        and config.plate_force_ocean_divergent_m == 0.0
+    ):
+        return delta
+    sigma = max(10.0, float(config.plate_force_influence_km))
+    sigma_noise = np.zeros(n, dtype=np.float64)
+    if config.plate_force_influence_variation > 0.0:
+        from .noise_kernels import fbm_on_points
+
+        sigma_noise = fbm_on_points(
+            np.asarray([c.x for c in mesh.cells]),
+            np.asarray([c.y for c in mesh.cells]),
+            np.asarray([c.z for c in mesh.cells]),
+            int(config.seed) + 7320,
+            octaves=3,
+            lacunarity=2.2,
+            persistence=0.55,
+            base_freq=2.0 * math.pi * float(config.radius_km) / 1800.0,
+        )
+        sigma_noise = np.clip(sigma_noise, -1.0, 1.0)
+
+    # Convergent side: the thicker continental plate is the overriding / upper
+    # plate in a collision; for ocean margins the subducting mask is more
+    # reliable.  Divergent side reuses the half-graben side convention.
+    conv_side = np.zeros(n, dtype=np.float64)
+    conv_boundary: dict[int, float] = {}
+    conv_source: dict[int, int] = {}
+    queue: deque[int] = deque()
+    for i, cell in enumerate(mesh.cells):
+        if cell.boundary_type != "convergent" or cell.plate_id is None:
+            continue
+        other = None
+        other_id = None
+        for nid in cell.neighbors:
+            npid = mesh.cells[nid].plate_id
+            if npid is not None and npid != cell.plate_id:
+                other = mesh.cells[nid]
+                other_id = npid
+                break
+        if other is None or other_id is None:
+            continue
+        my_h = float(cell.crust_thickness_km or 0.0)
+        other_h = float(other.crust_thickness_km or 0.0)
+        if abs(my_h - other_h) > 1e-6:
+            conv_boundary[i] = 1.0 if my_h > other_h else -1.0
+        else:
+            conv_boundary[i] = 1.0 if cell.plate_id < other_id else -1.0
+        conv_source[i] = i
+        queue.append(i)
+    while queue:
+        cid = queue.popleft()
+        src = conv_source[cid]
+        for nid in mesh.cells[cid].neighbors:
+            if nid in conv_source:
+                continue
+            conv_source[nid] = src
+            queue.append(nid)
+    for cid, src in conv_source.items():
+        conv_side[cid] = conv_boundary[src]
+    div_side = _divergent_side_sign(mesh)
+
+    for i, cell in enumerate(mesh.cells):
+        btype = cell.boundary_type or ""
+        if btype not in ("convergent", "divergent"):
+            continue
+        dist = cell.distance_to_boundary_km
+        if dist is None or dist > 2.5 * sigma:
+            continue
+        local_sigma = sigma * (
+            1.0
+            + float(config.plate_force_influence_variation)
+            * 0.4
+            * float(sigma_noise[i])
+        )
+        falloff = math.exp(-0.5 * (float(dist) / max(20.0, local_sigma)) ** 2)
+        rate = min(1.5, abs(float(cell.convergence_rate_cm_yr or 0.0)) / 5.0) ** 0.5
+        land = cell.crust_type == "continental"
+        if btype == "convergent":
+            subducting_near = bool(sub_mask[i]) or any(
+                bool(sub_mask[nb]) for nb in cell.neighbors
+            )
+            one_side = (
+                not bool(sub_mask[i])
+                if subducting_near
+                else conv_side[i] > 0.0
+            )
+            amplitude = (
+                config.plate_force_land_convergent_m
+                if land
+                else config.plate_force_ocean_convergent_m
+            )
+        else:
+            one_side = div_side[i] > 0.0
+            amplitude = (
+                -config.plate_force_land_divergent_m
+                if land
+                else config.plate_force_ocean_divergent_m
+            )
+        if one_side:
+            delta[i] = amplitude * falloff * rate
+    return delta
+
+
 def apply_elevation_pin_values(
     elevation: np.ndarray,
     pins: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
@@ -846,12 +1251,13 @@ def _synthesize_gaussian(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
+    airy = _continental_airy_anomaly(mesh, config, craton_core)
     # Apply offsets to base elevation
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]
             if cell.crust_type == "continental":
-                base[i] += _PLATE_OFFSET_LAND_FRACTION * off + und[i]
+                base[i] += config.plate_offset_land_fraction * off + und[i] + airy[i]
             else:
                 base[i] += off
 
@@ -1071,11 +1477,60 @@ def _synthesize_asymmetric(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
+    # Boundary profiles and trench flexure do not depend on the base elevation;
+    # computing them first lets the rift valley be converted into an Airy root
+    # before the base is built (and avoids counting the valley twice).
+    from .trench_flexure import trench_relief
+
+    trench, _axis_offset, subducting = trench_relief(
+        mesh, plates, orogen_contract, config.radius_km, config.gravity_m_s2
+    )
+    boundary_delta, transform_boost = _asymmetric_boundary_effects(
+        mesh,
+        config,
+        geography_bias=geography_bias,
+        uplift_mod=uplift_mod,
+        plate_offsets=plate_offsets,
+        cont_frac=_neighbor_continental_fraction(mesh),
+        continental_orogens_from_contract=True,
+        subducting=subducting,
+    )
+    continental_mask = np.array([c.crust_type == "continental" for c in mesh.cells])
+    divergent_mask = np.array([c.boundary_type == "divergent" for c in mesh.cells])
+    rift_thinning = np.zeros(n, dtype=np.float64)
+    if config.tectonic_thickness_field_enabled:
+        iso_thickness: np.ndarray | None = _tectonic_thickness_km(mesh, config)
+        convergence_thickening = _convergence_thickening_km(
+            mesh, config, orogen_contract
+        )
+        if config.rift_thinning_enabled:
+            rift_thinning = _rift_root_from_valley(mesh, config, boundary_delta)
+            # The root replaces the direct continental valley; the shoulders
+            # keep their positive profile.
+            direct_valley = np.where(
+                divergent_mask & continental_mask, np.minimum(boundary_delta, 0.0), 0.0
+            )
+            boundary_delta = boundary_delta - direct_valley
+            capture_source_field(source_fields, "rift_root_m", _airy_rift_subsidence(
+                mesh, rift_thinning, config
+            ))
+            capture_source_field(source_fields, "rift_thinning_km", rift_thinning)
+    else:
+        iso_thickness = None
+        convergence_thickening = np.zeros(n, dtype=np.float64)
+    airy = _continental_airy_anomaly(
+        mesh,
+        config,
+        craton_core,
+        thickness_km=iso_thickness,
+        convergence_thickness_km=convergence_thickening,
+        rift_thinning_km=rift_thinning,
+    )
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
             off = plate_offsets[cell.plate_id]
             if cell.crust_type == "continental":
-                base[i] += _PLATE_OFFSET_LAND_FRACTION * off + und[i]
+                base[i] += config.plate_offset_land_fraction * off + und[i] + airy[i]
             elif not age_valid[i]:  # seafloor of known age: depth is set by the age
                 base[i] += off
     # dynamic topography of the mantle flow, degree-2 about the poloidal axis
@@ -1089,28 +1544,14 @@ def _synthesize_asymmetric(
         base += initial_relief
         capture_source_field(source_fields, "initial_relief_m", initial_relief)
 
-    # 2. Asymmetric boundary effects
+    # 2. Asymmetric boundary effects (profiles are computed above; the forearc
+    # wedge needs the base + trench surface)
     logger.info(
         "  Step 2/6: Asymmetric boundary profiles (asymmetry=%.2f)", config.mountain_asymmetry
-    )
-    from .trench_flexure import trench_relief
-
-    trench, _axis_offset, subducting = trench_relief(
-        mesh, plates, orogen_contract, config.radius_km, config.gravity_m_s2
     )
     from .trench_flexure import forearc
 
     forearc_surface, forearc_km = forearc(mesh, orogen_contract, base + trench, config.radius_km)
-    boundary_delta, transform_boost = _asymmetric_boundary_effects(
-        mesh,
-        config,
-        geography_bias=geography_bias,
-        uplift_mod=uplift_mod,
-        plate_offsets=plate_offsets,
-        cont_frac=_neighbor_continental_fraction(mesh),
-        continental_orogens_from_contract=True,
-        subducting=subducting,
-    )
     from .orogen_profile import orogen_relief
 
     contributions: dict[str, np.ndarray] | None = {} if source_fields is not None else None
@@ -1123,6 +1564,19 @@ def _synthesize_asymmetric(
         forearc_km=forearc_km,
         segment_contributions=contributions,
     )
+    if np.any(convergence_thickening):
+        # The Airy root is already in the base; remove the same uplift from the
+        # direct orogen so the mountain is not counted twice.  The root kernel
+        # is broader, so the belt widens at its base while the crest keeps the
+        # direct profile.
+        convergence_root = _airy_convergence_uplift(
+            mesh, convergence_thickening, config
+        )
+        orogen = np.maximum(orogen - convergence_root, 0.0)
+        capture_source_field(source_fields, "convergence_root_m", convergence_root)
+        capture_source_field(
+            source_fields, "convergence_thickness_km", convergence_thickening
+        )
     if contributions is not None:
         for sid, layer in contributions.items():
             capture_source_field(source_fields, "orogen.segment." + sid, layer)
@@ -1214,22 +1668,23 @@ def _synthesize_asymmetric(
         config.noise_amplitude_ocean_m,
     )
 
-    # Boundary-proximity factor.
-    # Near boundaries: up to 1.5× noise (rugged mountains).
-    # Plate interiors: 1.2× base noise (enough texture on high plateaus).
-    shoulder_sigma = config.boundary_influence_km
-    interior_factor = np.full(n, 1.2, dtype=np.float64)
+    # Boundary-proximity factor: active margins keep rugged noise; stable
+    # continental interiors are damped toward broad low plains.  The ocean
+    # keeps its own texture and is not damped here.
+    land_noise = base >= 0.0
+    interior_factor = np.ones(n, dtype=np.float64)
+    floor = min(1.0, max(0.0, float(config.interior_noise_floor)))
+    scale_km = max(100.0, float(config.interior_noise_distance_scale_km))
     for i, cell in enumerate(mesh.cells):
+        if not land_noise[i]:
+            continue
         d = cell.distance_to_boundary_km
-        if d is not None and d < 1.2 * shoulder_sigma:
-            interior_factor[i] = 1.2 + 0.3 * float(
-                _dual_boundary_falloff(
-                    np.array([d]),
-                    config.boundary_ridge_sigma_km,
-                    shoulder_sigma,
-                    config.boundary_shoulder_strength,
-                )[0]
-            )
+        if d is None:
+            d = scale_km
+        factor = floor + (1.0 - floor) * min(float(d) / scale_km, 1.0)
+        if craton_core is not None and bool(craton_core[i]):
+            factor *= 0.7
+        interior_factor[i] = factor
 
     # 6. Combine
     logger.info("  Step 6/6: Combining components")
@@ -1271,6 +1726,53 @@ def _synthesize_asymmetric(
     capture_source_field(source_fields, "orogen_cap_m", orogen_cap)
     elevation = apply_orogen_cap(elevation, orogen_cap, sea_level)
     capture_source_field(source_fields, "after_orogen_cap_m", elevation)
+    # Plateau mesoscale relief: high land not already covered by the orogen
+    # support needs its own 100–400 km ranges/basins, otherwise the smooth
+    # Airy/thickness cap is a flat tableland.  The field is zero-mean, so the
+    # plateau mean stays put.
+    plateau_relief_k = float(config.plateau_mesoscale_relief_m_per_km)
+    plateau_threshold = float(config.plateau_mesoscale_threshold_m)
+    if plateau_relief_k > 0.0:
+        from .orogen_mesoscale_relief import (
+            apply_orogen_mesoscale_relief,
+            mesoscale_relief_field,
+            orogen_strike_frame,
+        )
+
+        plateau_support = elevation - sea_level > plateau_threshold
+        if bool(plateau_support.any()):
+            plateau_scale = np.where(
+                plateau_support, np.maximum(elevation - sea_level, 0.0), 0.0
+            )
+            plateau_strike, plateau_coherence = orogen_strike_frame(
+                mesh.cell_xyz,
+                plateau_scale,
+                plateau_support,
+                config.radius_km,
+            )
+            plateau_field = mesoscale_relief_field(
+                mesh.cell_xyz,
+                plateau_support,
+                config.radius_km,
+                config.seed + 810,
+                strike=plateau_strike,
+                coherence=plateau_coherence,
+                anisotropy=max(1.0, float(config.orogen_mesoscale_anisotropy)),
+            )
+            elevation, plateau_delta = apply_orogen_mesoscale_relief(
+                elevation,
+                plateau_scale,
+                plateau_field,
+                plateau_relief_k,
+                sea_level,
+            )
+            capture_source_field(source_fields, "plateau_mesoscale_relief_m", plateau_delta)
+            logger.info(
+                "  Plateau mesoscale relief: %d cells, k=%.0f m/km",
+                int(plateau_support.sum()),
+                plateau_relief_k,
+            )
+
     if config.orogen_mesoscale_relief_m_per_km > 0.0:
         from .orogen_mesoscale_relief import (
             apply_orogen_mesoscale_relief,
@@ -1303,7 +1805,23 @@ def _synthesize_asymmetric(
     )
     capture_source_field(source_fields, "after_interior_lowlands_m", elevation)
     capture_source_field(source_fields, "interior_lowland_clamped_mask", clamped)
+    # Large-scale hillslope relaxation before the basin fill: the fill and the
+    # shelf then read the relaxed surface, and no second coast/shelf rule is
+    # introduced.  Positive net change is local sediment deposition; the
+    # volume that crosses the coast is handed to the shelf as its sediment
+    # supply instead of vanishing from the ledger.
+    elevation, diffusion_supply = _apply_hillslope_diffusion(
+        mesh, elevation, config, sea_level
+    )
+    # Diffusion redistributes mass locally but is not a sediment-producing
+    # process, so only the basin fill and the shelf wedge below are recorded
+    # as sediment thickness.
+    sediment_thickness = np.zeros(len(elevation), dtype=np.float64)
+    capture_source_field(source_fields, "after_hillslope_diffusion_m", elevation)
+    pre_fill = elevation.copy()
     elevation = _apply_deposition_fill(mesh, elevation, config, clamped)
+    # Interior basin fill is deposited sediment as well.
+    sediment_thickness += np.maximum(elevation - pre_fill, 0.0)
     capture_source_field(source_fields, "after_deposition_fill_m", elevation)
     if not config.island_catalog_enabled:
         elevation = _apply_island_arcs(
@@ -1316,7 +1834,14 @@ def _synthesize_asymmetric(
         )
     shelf_sources = {"source_fields": source_fields} if source_fields is not None else {}
     elevation = _apply_continental_shelf(
-        mesh, elevation, config, rng, active_flexure=subducting, **shelf_sources
+        mesh,
+        elevation,
+        config,
+        rng,
+        active_flexure=subducting,
+        sediment_supply_m3=diffusion_supply,
+        sediment_thickness_m=sediment_thickness,
+        **shelf_sources,
     )
     capture_source_field(source_fields, "before_coastal_plain_m", elevation)
     elevation = _apply_coastal_plain(mesh, elevation, config, rng, source_fields=source_fields)
@@ -1347,6 +1872,14 @@ def _synthesize_asymmetric(
             label="Final sea-level trim",
         )
     capture_source_field(source_fields, "after_final_sea_level_m", elevation)
+    # The final trim and the forearc can expose a new coastline after the main
+    # coastal-plain pass.  Re-run the land-side plain on the actual final
+    # shoreline so no 3–5 km cell sits directly at the sea edge.
+    if config.final_coastal_smoothing_enabled:
+        elevation = _apply_coastal_plain(
+            mesh, elevation, config, rng, source_fields=source_fields
+        )
+        capture_source_field(source_fields, "after_final_coastal_plain_m", elevation)
     # islands of positive overlays, cut from the actual sea surface
     elevation = _apply_overlay_archipelago_texture(mesh, config, elevation)
     capture_source_field(source_fields, "after_overlay_archipelago_m", elevation)
@@ -1359,9 +1892,11 @@ def _synthesize_asymmetric(
     # land limit is a peak height (orogen means are capped by the profile) and the ocean
     # limit a trench-axis depth (trench means come from the flexure profile).
 
-    # Write post-processed elevation back to cells
+    # Write post-processed elevation and the surface-process sediment ledger
+    # back to cells.  The shelf stage adds its marine wedge to the same array.
     for i, cell in enumerate(mesh.cells):
         cell.elevation = float(elevation[i])
+        cell.sediment_thickness_m = float(max(sediment_thickness[i], 0.0))
 
     _log_synthesis_stats(elevation, sea_level, n)
     _compute_quality_metrics(mesh, sea_level)
@@ -1420,6 +1955,64 @@ def _smooth_land_discontinuities(
         nbr_mean = np.divide(nbr_sum, nbr_count, out=np.full_like(nbr_sum, elevation), where=valid)
         # Blend:  (1 - blend) * self  +  blend * neighbours
         elevation[valid] = (1.0 - blend) * elevation[valid] + blend * nbr_mean[valid]
+
+
+def _diffusion_elapsed_myr(config: TerrainPipelineConfig) -> float:
+    """Relaxation window declared by the world's tectonic history.
+
+    Evolving worlds have run the forward simulation for a known time; quick
+    worlds snapshot the present boundary configuration after
+    ``initial_boundary_age_my`` of prior history.  A world that declares
+    neither has no recorded erosion window and is left untouched.
+    """
+    if config.surface_diffusion_time_myr > 0.0:
+        return float(config.surface_diffusion_time_myr)
+    if config.tectonic_mode == "evolving":
+        if config.tectonic_output_time_my is not None:
+            return float(config.tectonic_output_time_my)
+        return float(config.tectonic_duration_my)
+    return float(config.initial_boundary_age_my)
+
+
+def _apply_hillslope_diffusion(
+    mesh: CVTMesh,
+    elevation: np.ndarray,
+    config: TerrainPipelineConfig,
+    sea_level_m: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """One implicit hillslope-diffusion step (mesh_surface_process).
+
+    Returns the relaxed elevation and the per-sea-cell sediment supply (m³).
+    """
+    zeros = np.zeros(len(elevation), dtype=np.float64)
+    if not config.hillslope_diffusion_enabled:
+        return elevation, zeros
+    elapsed_myr = _diffusion_elapsed_myr(config)
+    if elapsed_myr <= 0.0 or config.hillslope_diffusivity_m2_yr <= 0.0:
+        return elevation, zeros
+    from .mesh_surface_process import gravity_scaled_diffusivity, hillslope_diffusion
+
+    diffusivity = gravity_scaled_diffusivity(
+        config.hillslope_diffusivity_m2_yr, config.gravity_m_s2
+    )
+    relaxed, budget, supply = hillslope_diffusion(
+        mesh,
+        elevation,
+        radius_km=config.radius_km,
+        diffusivity_m2_yr=diffusivity,
+        elapsed_myr=elapsed_myr,
+        sea_level_m=sea_level_m,
+    )
+    logger.info(
+        "  Hillslope diffusion: D=%.0f m²/yr, t=%.1f Myr, land=%d, "
+        "exported=%.3e m³, residual=%.1f m³",
+        diffusivity,
+        elapsed_myr,
+        budget.land_cells,
+        budget.exported_volume_m3,
+        budget.residual_m3,
+    )
+    return relaxed, supply
 
 
 def _divergent_side_sign(mesh: CVTMesh) -> np.ndarray:
@@ -2526,6 +3119,93 @@ def _apply_interior_lowlands(
     return elevation, clamped
 
 
+def _fill_closed_water_basins(
+    mesh: CVTMesh,
+    elevation: np.ndarray,
+    sea_level: float,
+    config: TerrainPipelineConfig,
+) -> np.ndarray:
+    """Fill every closed below-sea basin to its spill level, leaving a small lake.
+
+    The clamped-basin pass only touches the interior-lowland overshoot.  A
+    broad tectonic low (or a flat cratonic base) can instead put a whole
+    below-sea depression behind a rim, disconnected from the global ocean;
+    left alone it becomes one giant endorheic sea.  This pass finds every
+    below-sea component except the global ocean, fills it to the spill level
+    the ocean would reach, and leaves only ``closed_basin_lake_fraction`` of
+    its area (the deepest cells) as a lake at ``spill − lake_depth_m``.
+    """
+    from collections import deque
+
+    from .hydrology import priority_flood_fill
+
+    n = mesh.num_cells
+    below = elevation < sea_level
+    if not bool(np.any(below)):
+        return elevation
+    neighbors = [c.neighbors for c in mesh.cells]
+
+    comp = np.full(n, -1, dtype=np.int32)
+    components: list[list[int]] = []
+    for s in range(n):
+        if not below[s] or comp[s] >= 0:
+            continue
+        cid = len(components)
+        cells: list[int] = []
+        q: deque[int] = deque([s])
+        comp[s] = cid
+        while q:
+            i = q.popleft()
+            cells.append(i)
+            for j in neighbors[i]:
+                if below[j] and comp[j] < 0:
+                    comp[j] = cid
+                    q.append(j)
+        components.append(cells)
+    if len(components) < 2:
+        return elevation
+    ocean = int(np.argmax([len(c) for c in components]))
+    global_ocean = below & (comp == ocean)
+    if not bool(np.any(~global_ocean)):
+        return elevation
+
+    # Spill level from the global ocean only: closed basins are not seeds.
+    spill, _ = priority_flood_fill(elevation, ~global_ocean, neighbors)
+    fraction = min(1.0, max(0.0, float(config.closed_basin_lake_fraction)))
+    lake_depth = float(config.lake_depth_m)
+    n_filled = 0
+    n_lake = 0
+    for cid, cells in enumerate(components):
+        if cid == ocean:
+            continue
+        ids = np.asarray(cells, dtype=np.int64)
+        level = float(np.max(spill[ids]))
+        if level <= sea_level:
+            level = sea_level + 1.0
+        keep = int(round(fraction * len(ids)))
+        order = ids[np.argsort(elevation[ids])]
+        lake_ids = order[:keep] if keep > 0 else order[:0]
+        lake_set = set(lake_ids.tolist())
+        for i in ids:
+            if int(i) in lake_set:
+                elevation[i] = max(level - lake_depth, elevation[i])
+                mesh.cells[i].is_lake = True
+            else:
+                elevation[i] = max(level, elevation[i])
+                mesh.cells[i].is_lake = False
+        n_filled += len(ids) - len(lake_ids)
+        n_lake += len(lake_ids)
+    if n_filled or n_lake:
+        logger.info(
+            "  Closed-basin fill: %d cells to spill, %d cells left as lakes "
+            "(lake area fraction=%.0f%%)",
+            n_filled,
+            n_lake,
+            fraction * 100,
+        )
+    return elevation
+
+
 def _apply_deposition_fill(
     mesh: CVTMesh,
     elevation: np.ndarray,
@@ -2540,9 +3220,12 @@ def _apply_deposition_fill(
     level**, the lowest outlet to the global ocean, so they drain again (Landlab
     SinkFiller; Tucker et al. 2001).  This adjusts *inland* elevation without
     touching the calibrated coastline, and — crucially — does **not** fill
-    natural seas/straits (which were never clamped).  A fraction of basins are
-    left partially unfilled as **lakes** at ``spill − lake_depth_m``, marked
-    ``is_lake``.
+    natural seas/straits (which were never clamped).  A fraction of those
+    basins are left partially unfilled as **lakes** at ``spill − lake_depth_m``,
+    marked ``is_lake``.  A second pass then fills every other closed below-sea
+    basin to its spill level and leaves only a small lake area
+    (``closed_basin_lake_fraction``); otherwise a broad tectonic low becomes
+    one giant endorheic sea.
 
     References:
       * Tucker, G.E., Lancaster, S.T., Gasparini, N.M., Bras, R.L., & Rybarczyk,
@@ -2570,55 +3253,58 @@ def _apply_deposition_fill(
     # Only the interior-lowlands overshoot (clamped cells) below their spill
     # level is filled — natural seas/straits are never clamped, so are untouched.
     depressed = clamped & (filled > elevation)
-    if not bool(np.any(depressed)):
-        return elevation
+    if bool(np.any(depressed)):
+        rng = np.random.default_rng(config.seed + 900)
+        lake_depth = config.lake_depth_m
+        visited = np.zeros(n, dtype=bool)
+        n_filled = 0
+        n_lake = 0
+        # One uniform per cell, addressed by the basin's lowest cell id: the
+        # draw a basin gets must not depend on how many basins (or small pits)
+        # were met before it, which shifts with float noise in the test.
+        basin_u = rng.random(n)
+        for s in range(n):
+            if not depressed[s] or visited[s]:
+                continue
+            basin: list[int] = []
+            bq: deque[int] = deque([s])
+            visited[s] = True
+            while bq:
+                i = bq.popleft()
+                basin.append(i)
+                for j in neighbors[i]:
+                    if depressed[j] and not visited[j]:
+                        visited[j] = True
+                        bq.append(j)
 
-    rng = np.random.default_rng(config.seed + 900)
-    lake_depth = config.lake_depth_m
-    visited = np.zeros(n, dtype=bool)
-    n_filled = 0
-    n_lake = 0
-    # One uniform per cell, addressed by the basin's lowest cell id: the draw a
-    # basin gets must not depend on how many basins (or small pits) were met
-    # before it, which shifts with float noise in the depression test.
-    basin_u = rng.random(n)
-    for s in range(n):
-        if not depressed[s] or visited[s]:
-            continue
-        basin: list[int] = []
-        bq: deque[int] = deque([s])
-        visited[s] = True
-        while bq:
-            i = bq.popleft()
-            basin.append(i)
-            for j in neighbors[i]:
-                if depressed[j] and not visited[j]:
-                    visited[j] = True
-                    bq.append(j)
+            if len(basin) >= 20 and basin_u[min(basin)] < config.lake_fraction:
+                # Leave a lake: fill to spill − lake_depth (never below the
+                # floor).  Only large basins become lakes; tiny noise pits are
+                # always filled.
+                for i in basin:
+                    target = filled[i] - lake_depth
+                    if target > elevation[i]:
+                        elevation[i] = target
+                    mesh.cells[i].is_lake = True
+                n_lake += len(basin)
+            else:
+                for i in basin:
+                    elevation[i] = filled[i]
+                n_filled += len(basin)
 
-        if len(basin) >= 20 and basin_u[min(basin)] < config.lake_fraction:
-            # Leave a lake: fill to spill − lake_depth (never below the floor).
-            # Only large basins become lakes; tiny noise pits are always filled.
-            for i in basin:
-                target = filled[i] - lake_depth
-                if target > elevation[i]:
-                    elevation[i] = target
-                mesh.cells[i].is_lake = True
-            n_lake += len(basin)
-        else:
-            for i in basin:
-                elevation[i] = filled[i]
-            n_filled += len(basin)
+        if n_filled or n_lake:
+            logger.info(
+                "  Deposition fill: %d cells to spill level, %d cells left as lakes "
+                "(frac=%.0f%% of %d basins)",
+                n_filled,
+                n_lake,
+                config.lake_fraction * 100,
+                int(np.sum(visited)),
+            )
 
-    if n_filled or n_lake:
-        logger.info(
-            "  Deposition fill: %d cells to spill level, %d cells left as lakes "
-            "(frac=%.0f%% of %d basins)",
-            n_filled,
-            n_lake,
-            config.lake_fraction * 100,
-            int(np.sum(visited)),
-        )
+    # A broad tectonic low can leave a whole below-sea depression behind a
+    # rim; fill every closed basin, not only the clamped overshoot.
+    elevation = _fill_closed_water_basins(mesh, elevation, sea_level, config)
     return elevation
 
 
@@ -2678,6 +3364,8 @@ def _apply_continental_shelf(
     rng: np.random.Generator,
     *,
     active_flexure: np.ndarray | None = None,
+    sediment_supply_m3: np.ndarray | None = None,
+    sediment_thickness_m: np.ndarray | None = None,
     source_fields: dict[str, np.ndarray] | None = None,
 ) -> np.ndarray:
     """Continental shelf and slope (see ``_shelf_profile`` for the physics).
@@ -2714,7 +3402,19 @@ def _apply_continental_shelf(
         source_fields, "shelf_shore_depth_m", np.full(len(elevation), -shore_level)
     )
     touched, z_new = _shelf_profile(
-        mesh, elevation, config, -shore_level, shelf_noise, source_fields=source_fields
+        mesh,
+        elevation,
+        config,
+        -shore_level,
+        shelf_noise,
+        rng,
+        sediment_supply_m3=sediment_supply_m3,
+        sediment_thickness_m=sediment_thickness_m,
+        # The down-going plate keeps its incoming seafloor; it is not a shelf
+        # substrate in this call, so neither the profile nor its sediment is
+        # applied there.
+        eligible_mask=None if active_flexure is None else ~active_flexure,
+        source_fields=source_fields,
     )
     if active_flexure is not None:
         eligible = ~active_flexure[touched]
@@ -2730,7 +3430,11 @@ def _shelf_profile(
     config: TerrainPipelineConfig,
     shore_depth: float,
     shelf_noise: np.ndarray,
+    rng: np.random.Generator,
     *,
+    sediment_supply_m3: np.ndarray | None = None,
+    sediment_thickness_m: np.ndarray | None = None,
+    eligible_mask: np.ndarray | None = None,
     source_fields: dict[str, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Continental shelf on submerged continental crust, continental slope beyond it.
@@ -2851,9 +3555,26 @@ def _shelf_profile(
             for c in mesh.cells
         ]
     )
-    belt = np.where(active, _ACTIVE_MARGIN_SHELF_KM, _PASSIVE_MARGIN_SHELF_KM)
     coast = np.unique(source[seeds])
-    width[coast] = np.maximum(width[coast], belt[coast])
+    # `shelf_width_km` is a target MEAN, not a uniform floor.  Draw each coast
+    # from a log-normal around it, with active margins narrower as on Earth;
+    # the COB/drowned margin still wins where it is farther out.
+    mean_width = max(0.0, float(config.shelf_width_km))
+    sigma = max(0.0, float(config.shelf_width_variation))
+    target_mean = np.where(active[coast], 0.45 * mean_width, mean_width)
+    if mean_width > 0.0 and sigma > 0.0:
+        # log-normal whose arithmetic mean is target_mean
+        sampled = np.exp(
+            np.log(np.maximum(target_mean, 1e-6))
+            - 0.5 * sigma**2
+            + sigma * rng.standard_normal(len(coast))
+        )
+        sampled = np.clip(sampled, 0.25 * target_mean, 3.0 * target_mean)
+        width[coast] = np.maximum(width[coast], sampled)
+    elif mean_width > 0.0:
+        width[coast] = np.maximum(width[coast], target_mean)
+    type_width = np.zeros(n)
+    type_width[coast] = target_mean
 
     if source_fields is not None:
         from .terrain_source_export import capture_source_field
@@ -2870,7 +3591,7 @@ def _shelf_profile(
         type_field = np.zeros(n)
         active_field = np.zeros(n, dtype=bool)
         drowned_field[reachable] = drowned_width[coastal_source[reachable]] * 1000
-        type_field[reachable] = belt[coastal_source[reachable]] * 1000
+        type_field[reachable] = type_width[coastal_source[reachable]] * 1000
         active_field[reachable] = active[coastal_source[reachable]]
         capture_source_field(source_fields, "shelf_coast_drowned_width_m", drowned_field)
         capture_source_field(source_fields, "shelf_coast_type_width_m", type_field)
@@ -2904,6 +3625,63 @@ def _shelf_profile(
     # The slope only deepens: the original seafloor wins where it is shallower
     # (seamounts, ridges, shallow-sea features).  The shelf itself overwrites.
     z_new = np.where(on_shelf, z_new, np.maximum(z_new, elevation[touched]))
+
+    # Sediment supply from hillslope export: raise each coast segment's shelf
+    # as a shore-thick wedge, filling a taper that is full at the shore and
+    # zero at the break.  This deposits into the existing profile instead of
+    # stacking a bump on top of it, and keeps the break at its original depth
+    # so the slope beyond it starts without a step.  The cap keeps the shelf
+    # below sea level; the remainder bypasses to the deep sea.
+    if sediment_supply_m3 is not None:
+        supply_in = np.asarray(sediment_supply_m3, dtype=np.float64)
+        if supply_in.shape != elevation.shape:
+            raise ValueError("sediment supply must have one value per cell")
+        thickness: np.ndarray | None = None
+        if sediment_thickness_m is not None:
+            thickness = np.asarray(sediment_thickness_m, dtype=np.float64)
+            if thickness.shape != elevation.shape:
+                raise ValueError("sediment thickness must have one value per cell")
+        if eligible_mask is not None:
+            eligible = np.asarray(eligible_mask, dtype=bool)
+            if eligible.shape != elevation.shape:
+                raise ValueError("eligible mask must have one value per cell")
+            eligible = eligible[touched]
+        else:
+            eligible = np.ones(len(touched), dtype=bool)
+        shelf_flat = on_shelf & eligible
+        shelf_ids = touched[shelf_flat]
+        if shelf_ids.size:
+            src = source[shelf_ids]
+            platform_depth = np.maximum(sea_level - z_new[shelf_flat], 0.0)
+            # Wedge taper: full thickness at the shore, zero at the shelf
+            # break.  This keeps the break at its original depth, so the
+            # slope beyond it starts without a step; a uniform platform rise
+            # would leave a cliff at the break.
+            taper = 1.0 - np.clip(dist[shelf_ids] / np.maximum(width[src], 1e-6), 0.0, 1.0)
+            accommodation = platform_depth * taper * (area[shelf_ids] * 1e6)
+            # Negative face flux (sea feeding a drowned land cell) is not
+            # deposition; clamp it out of the wedge budget.
+            supply_cell = np.maximum(supply_in[shelf_ids], 0.0)
+            supply_src = np.bincount(src, weights=supply_cell, minlength=n)
+            accom_src = np.bincount(src, weights=accommodation, minlength=n)
+            fill = np.divide(
+                supply_src, accom_src, out=np.zeros(n, dtype=np.float64), where=accom_src > 0.0
+            )
+            fill = np.clip(fill, 0.0, _SHELF_SEDIMENT_FILL_CAP)
+            deposited = platform_depth * taper * fill[src]
+            z_new[shelf_flat] = sea_level - (platform_depth - deposited)
+            if thickness is not None:
+                thickness[shelf_ids] += deposited
+            supplied = float(np.sum(supply_cell))
+            placed = float(np.sum(deposited * area[shelf_ids] * 1e6))
+            if supplied > 0.0:
+                logger.info(
+                    "  Shelf sediment: %.3e m³ placed of %.3e m³ supplied "
+                    "(%.0f%%, rest bypasses)",
+                    placed,
+                    supplied,
+                    100.0 * placed / supplied,
+                )
 
     coast_sources = np.unique(source[seeds])
     logger.info(
@@ -3069,70 +3847,285 @@ def _apply_island_arcs(
     geography_bias: np.ndarray | None = None,
     uplift_mod: np.ndarray | None = None,
     subducting: np.ndarray | None = None,
+    height_override: float | None = None,
 ) -> np.ndarray:
-    """Island arc uplift at O-O convergent boundaries.
+    """Discrete volcanic island-arc provinces on overriding oceanic plates.
 
-    At oceanic-oceanic subduction zones, a volcanic arc forms on the
-    overriding plate, ~100–300 km from the trench.  This creates chains
-    of islands like Japan, the Aleutians, and the Marianas.  With ``subducting``
-    (the down-going side from ``trench_flexure``) those cells get no arc.
-
-    Modifies *elevation* in-place.
-
-    References:
-      Stern, R.J. (2002). "Subduction zones." *Reviews of Geophysics*, 40(4).
-      — island arc formation at O-O convergent margins, arc-trench gap.
+    The arc axis is sampled in open ocean at ``island_arc_center_offset_km``
+    from the trench, not on the coastal boundary cell.  A smooth chain field
+    cuts the margin into provinces separated by gaps; each province grows a
+    short chain of volcano centres with random along-strike spacing.  Every
+    centre gets its own width and height, and the local seafloor is shoaled
+    toward an arc-crust depth before the volcanic uplift is added.
     """
-    arc_height = config.island_arc_height_m
+    arc_height = (
+        float(height_override)
+        if height_override is not None
+        else float(config.island_arc_height_m)
+    )
     if arc_height <= 0:
         return elevation
+    density = max(0.0, float(config.island_arc_density))
+    if density <= 0.0:
+        return elevation
+    from .noise_kernels import fbm_on_points
 
-    # Find O-O convergent boundary cells (both sides are oceanic)
-    arc_cells: set[int] = set()
+    n = len(mesh.cells)
+    boundary_cells: set[int] = set()
     for i, cell in enumerate(mesh.cells):
         if cell.boundary_type != "convergent":
             continue
         if getattr(cell, "crust_type", "") != "oceanic":
             continue
-        # Check if the neighbouring plate also has oceanic crust
+        if (
+            subducting is not None
+            and subducting[i]
+            and not config.island_arc_include_subducting
+        ):
+            continue
         for nid in cell.neighbors:
-            nb = mesh.cells[nid]
-            if (
-                getattr(nb, "plate_id", "") != cell.plate_id
-                and getattr(nb, "crust_type", "") == "oceanic"
-            ):
-                arc_cells.add(i)
+            if getattr(mesh.cells[nid], "plate_id", "") != cell.plate_id:
+                boundary_cells.add(i)
                 break
-
-    if not arc_cells:
+    if not boundary_cells:
         return elevation
 
-    # Geodesic BFS from arc boundary cells: arc is ~1-2 cells wide on the
-    # overriding side (arc-trench gap + arc width).
-    arc_width_km = 200.0
-    arc_affected = geodesic_bfs(mesh, arc_cells, config.radius_km, max_dist_km=arc_width_km)
-
-    # Gaussian arc uplift: peak at ~150 km from trench
-    sigma = arc_width_km * 0.4
-    peak_dist = arc_width_km * 0.35
-    arc_count = 0
-
-    damp = _anchor_uplift_damping(geography_bias, len(elevation))
-    mod = uplift_mod if uplift_mod is not None else np.ones(len(elevation), dtype=np.float64)
-    for cid, d_km in arc_affected.items():
-        weight = np.exp(-((d_km - peak_dist) ** 2) / (2 * sigma * sigma))
-        dz = arc_height * weight * damp[cid] * mod[cid]
-        # Only uplift cells that are oceanic (don't push continental crust)
-        if subducting is not None and subducting[cid]:
+    # Move offshore into open ocean so the arc does not weld to the continent.
+    rng = np.random.default_rng(int(config.seed) + 8450)
+    offset_km = max(80.0, float(config.island_arc_center_offset_km))
+    search = geodesic_bfs(
+        mesh, boundary_cells, config.radius_km, max_dist_km=offset_km * 1.25
+    )
+    candidates: list[int] = []
+    for cid, dist_km in search.items():
+        cell = mesh.cells[cid]
+        if getattr(cell, "crust_type", "") != "oceanic":
             continue
-        if getattr(mesh.cells[cid], "crust_type", "") != "continental":
-            elevation[cid] += dz
+        if (
+            subducting is not None
+            and subducting[cid]
+            and not config.island_arc_include_subducting
+        ):
+            continue
+        if dist_km < 0.5 * offset_km:
+            continue
+        if any(
+            getattr(mesh.cells[nb], "crust_type", "") == "continental"
+            for nb in cell.neighbors
+        ):
+            continue
+        candidates.append(cid)
+    if not candidates:
+        candidates = list(boundary_cells)
+    max_candidates = max(100, int(config.island_arc_max_candidates))
+    if len(candidates) > max_candidates:
+        order = rng.permutation(len(candidates))[:max_candidates]
+        candidates = [candidates[int(i)] for i in order]
+
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+
+    chain = fbm_on_points(
+        mesh.cell_xyz[:, 0],
+        mesh.cell_xyz[:, 1],
+        mesh.cell_xyz[:, 2],
+        int(config.seed) + 8400,
+        octaves=3,
+        lacunarity=2.0,
+        persistence=0.55,
+        base_freq=2.0
+        * math.pi
+        * float(config.radius_km)
+        / max(200.0, float(config.island_arc_chain_scale_km)),
+    )
+    chain = 0.5 * (chain + 1.0)
+
+    # Arc provinces: the smooth chain field cuts the margin into contiguous
+    # stretches separated by gaps.  Without this gate every convergent margin
+    # receives a row of volcanoes and the arcs look evenly stencilled.
+    base_gap = min(0.98, max(0.0, float(config.island_arc_gap_fraction)))
+    gap_fraction = min(0.98, max(0.0, 1.0 - (1.0 - base_gap) * density))
+    if gap_fraction > 0.0 and len(candidates) > 1:
+        chain_at_candidates = np.asarray([chain[cid] for cid in candidates])
+        keep = max(1, int(round(len(candidates) * (1.0 - gap_fraction))))
+        keep = min(keep, len(candidates))
+        cutoff = float(np.partition(chain_at_candidates, len(candidates) - keep)[
+            len(candidates) - keep
+        ])
+        candidates = [cid for cid in candidates if float(chain[cid]) >= cutoff]
+    if not candidates:
+        return elevation
+
+    min_rate = max(0.0, float(config.island_arc_min_rate_cm_yr))
+    rates = {
+        cid: abs(float(mesh.cells[cid].convergence_rate_cm_yr or 0.0))
+        for cid in candidates
+    }
+    if min_rate > 0.0:
+        candidates = [cid for cid in candidates if rates[cid] >= min_rate]
+    if not candidates:
+        return elevation
+
+    spacing_km = max(60.0, float(config.island_arc_spacing_km))
+    rate_power = max(0.0, float(config.island_arc_rate_weight))
+    weights = np.array(
+        [
+            0.05 + rate_power * (rates[cid] / 5.0) ** 0.7
+            for cid in candidates
+        ],
+        dtype=np.float64,
+    )
+    weights /= max(float(weights.sum()), 1e-12)
+    order = rng.choice(
+        np.arange(len(candidates)), size=len(candidates), replace=False, p=weights
+    )
+
+    # Two-level placement.  Province seeds are sparse; each seed grows a
+    # short chain along the local boundary tangent.  A single centre per seed
+    # would still tick regularly along the margin, and a single-level
+    # Poisson-disk draw produces a uniform field of dots.  The chain has
+    # variable length and its centres have variable gaps, so the result reads
+    # as a few arc systems separated by open ocean.
+    province_spacing_km = max(
+        spacing_km * 2.5,
+        float(config.island_arc_province_spacing_km) / math.sqrt(density),
+    )
+    province_dot = math.cos(province_spacing_km / float(config.radius_km))
+    province_seeds: list[int] = []
+    for oi in order:
+        cid = candidates[int(oi)]
+        if province_seeds and max(
+            float(xyz[cid] @ xyz[other]) for other in province_seeds
+        ) > province_dot:
+            continue
+        province_seeds.append(cid)
+
+    candidate_array = np.asarray(candidates, dtype=np.int64)
+    candidate_xyz = xyz[candidate_array]
+    centres: list[int] = []
+    max_centres = int(config.island_arc_max_centres)
+    for seed in province_seeds:
+        if len(centres) >= max_centres:
+            break
+        seed_vec = xyz[seed]
+        helper = (
+            np.array([0.0, 1.0, 0.0])
+            if abs(seed_vec[1]) < 0.9
+            else np.array([1.0, 0.0, 0.0])
+        )
+        axis_u = np.cross(seed_vec, helper)
+        axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
+        rel = candidate_xyz - seed_vec[None, :]
+        near = np.linalg.norm(rel, axis=1) <= math.sin(
+            float(config.island_arc_province_length_km) / float(config.radius_km)
+        )
+        if int(np.count_nonzero(near)) < 3:
+            near = np.ones(len(candidates), dtype=np.bool_)
+        local = rel[near]
+        if local.shape[0] >= 3:
+            cov = local.T @ local
+            eigvals, eigvecs = np.linalg.eigh(cov)
+            tangent = eigvecs[:, int(np.argmax(eigvals))]
+            tangent = tangent - seed_vec * float(tangent @ seed_vec)
+            tangent /= max(float(np.linalg.norm(tangent)), 1e-12)
+        else:
+            tangent = axis_u
+        normal = np.cross(seed_vec, tangent)
+        normal /= max(float(np.linalg.norm(normal)), 1e-12)
+        t_all = local @ tangent
+        s_all = local @ normal
+        perp_km = max(250.0, 1.2 * float(config.island_arc_center_offset_km))
+        along = np.abs(s_all) * float(config.radius_km) <= perp_km
+        if int(np.count_nonzero(along)) < 2:
+            along = np.ones(local.shape[0], dtype=np.bool_)
+        local = local[along]
+        t_values = t_all[along]
+        local_ids = candidate_array[near][along]
+        if local_ids.size == 0:
+            continue
+        length_km = max(
+            float(config.island_arc_province_length_km)
+            * float(rng.uniform(0.5, 1.4)),
+            spacing_km * 1.2,
+        )
+        half_angle = length_km / float(config.radius_km)
+        in_length = np.abs(t_values) <= half_angle
+        if int(np.count_nonzero(in_length)) < 2:
+            in_length = np.ones(local_ids.size, dtype=np.bool_)
+        local_ids = local_ids[in_length]
+        t_values = t_values[in_length]
+        density_scale = math.sqrt(density)
+        n_min = max(1, int(round(config.island_arc_province_centres_min * density_scale)))
+        n_max = max(
+            n_min,
+            int(round(config.island_arc_province_centres_max * density_scale)),
+        )
+        n_centres = int(rng.integers(n_min, n_max + 1))
+        n_centres = min(n_centres, int(local_ids.size), max_centres - len(centres))
+        if n_centres <= 0:
+            continue
+        # Draw child centres at random along the province instead of laying
+        # them on equal bins.  Equal bins recreate a small regular lattice
+        # inside every chain; a random draw leaves both clusters and gaps.
+        if float(t_values.max()) <= float(t_values.min()):
+            child_ids = [int(local_ids[int(rng.integers(0, local_ids.size))])]
+        else:
+            local_weights = np.array(
+                [0.05 + rate_power * (rates[int(cid)] / 5.0) ** 0.7 for cid in local_ids],
+                dtype=np.float64,
+            )
+            local_weights /= max(float(local_weights.sum()), 1e-12)
+            min_gap = max(40.0, 0.25 * spacing_km) / float(config.radius_km)
+            picked: list[int] = []
+            picked_t: list[float] = []
+            for _ in range(max(8, 4 * n_centres)):
+                if len(picked) >= n_centres:
+                    break
+                choice = int(
+                    rng.choice(np.arange(local_ids.size), p=local_weights)
+                )
+                if choice in picked:
+                    continue
+                if any(abs(float(t_values[choice]) - t_other) < min_gap for t_other in picked_t):
+                    continue
+                picked.append(choice)
+                picked_t.append(float(t_values[choice]))
+            child_ids = [int(local_ids[index]) for index in picked]
+        centres.extend(child_ids[: max_centres - len(centres)])
+    base_width = max(60.0, float(config.island_arc_width_km))
+    damp = _anchor_uplift_damping(geography_bias, n)
+    mod = uplift_mod if uplift_mod is not None else np.ones(n, dtype=np.float64)
+    arc_count = 0
+    for centre in centres:
+        width = base_width * float(rng.uniform(0.65, 1.45))
+        height = arc_height * (0.45 + 1.15 * float(chain[centre]))
+        affected = geodesic_bfs(mesh, {centre}, config.radius_km, max_dist_km=width)
+        sigma = width * 0.42
+        for cid, d_km in affected.items():
+            if (
+                subducting is not None
+                and subducting[cid]
+                and not config.island_arc_include_subducting
+            ):
+                continue
+            if getattr(mesh.cells[cid], "crust_type", "") == "continental":
+                continue
+            weight = math.exp(-0.5 * (d_km / sigma) ** 2)
+            if (
+                config.island_arc_base_depth_m < 0.0
+                and config.island_arc_base_weight > 0.0
+                and elevation[cid] < config.island_arc_base_depth_m
+            ):
+                elevation[cid] += (
+                    config.island_arc_base_depth_m - elevation[cid]
+                ) * float(config.island_arc_base_weight) * weight
+            elevation[cid] += height * weight * damp[cid] * mod[cid]
             arc_count += 1
     logger.info(
-        "  Island arcs: %d boundary cells → %d arc cells (height=%.0f m)",
-        len(arc_cells),
+        "  Island arcs: %d boundary cells → %d centres / %d arc cells",
+        len(boundary_cells),
+        len(centres),
         arc_count,
-        arc_height,
     )
     return elevation
 

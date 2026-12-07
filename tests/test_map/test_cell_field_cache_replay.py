@@ -38,6 +38,9 @@ class TestCellFieldCacheReplay:
             lloyd_iterations=2,
             num_plates=8,
             tectonic_steps=8,
+            # Exercise the terrain-stage sediment payload: a zero window would
+            # leave sediment_thickness_m at zero and make its replay vacuous.
+            surface_diffusion_time_myr=5.0,
             export_width=128,
             export_height=64,
         )
@@ -60,6 +63,10 @@ class TestCellFieldCacheReplay:
         )
         assert any(c.convergence_rate_cm_yr for c in r1.mesh.cells)
         assert any(c.cumulative_convergence_km for c in r1.mesh.cells)
+        assert any(c.sediment_thickness_m > 0.0 for c in r1.mesh.cells), (
+            "fixture produced no surface-process sediment — the sediment field "
+            "replay comparison would be vacuous"
+        )
 
         # Run 2: every stage cache-hits — in-place side effects must replay.
         r2 = run_terrain_pipeline(cfg, tmp_path, cache=cache)

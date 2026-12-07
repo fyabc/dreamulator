@@ -285,6 +285,11 @@ def _classify_boundary_segments(
     plate_map: dict[str, TectonicPlate],
     cell_plate_map: dict[int, str],
     radius_cm: float,
+    *,
+    convergent_arc_length_km: float = 0.0,
+    convergent_gap_km: float = 0.0,
+    convergent_length_jitter: float = 0.25,
+    seed: int = 0,
 ) -> tuple[set[int], dict[int, tuple[str, float, float]]]:
     """Classify boundary cells by plate-pair segments (continuous bands).
 
@@ -314,6 +319,7 @@ def _classify_boundary_segments(
 
     cell_result: dict[int, tuple[str, float, float]] = {}
     boundary_cell_ids: set[int] = set()
+    arc_rng = np.random.default_rng(int(seed) + 7331)
 
     for (pa, pb), edges in pair_edges.items():
         plate_a = plate_map[pa]
@@ -364,20 +370,101 @@ def _classify_boundary_segments(
             for cat in ("convergent", "divergent", "transform"):
                 cat_cells = {cid for cid in segment if _category(cid) == cat}
                 for sub in _cluster_cells(mesh, cat_cells):
-                    if sub:
-                        _assign_segment_type(
+                    if not sub:
+                        continue
+                    _assign_segment_type(
+                        mesh,
+                        sub,
+                        plate_a,
+                        plate_b,
+                        pb,
+                        cell_plate_map,
+                        radius_cm,
+                        cell_result,
+                        boundary_cell_ids,
+                    )
+                    if cat == "convergent":
+                        _split_convergent_into_arcs(
                             mesh,
-                            sub,
-                            plate_a,
-                            plate_b,
-                            pb,
-                            cell_plate_map,
-                            radius_cm,
+                            set(sub),
                             cell_result,
-                            boundary_cell_ids,
+                            arc_length_km=convergent_arc_length_km,
+                            gap_length_km=convergent_gap_km,
+                            length_jitter=convergent_length_jitter,
+                            radius_km=radius_cm / 1e5,
+                            rng=arc_rng,
                         )
 
     return boundary_cell_ids, cell_result
+
+
+def _ordered_boundary_cells(mesh: CVTMesh, cells: set[int]) -> list[int]:
+    """Order a one-cell-wide boundary row into a path (best effort)."""
+    if not cells:
+        return []
+    adjacency = {
+        cid: [n for n in mesh.cells[cid].neighbors if n in cells] for cid in cells
+    }
+    start = min(
+        (cid for cid in cells if len(adjacency[cid]) <= 1),
+        default=min(cells),
+    )
+    ordered: list[int] = []
+    seen: set[int] = set()
+    current = start
+    while current not in seen:
+        seen.add(current)
+        ordered.append(current)
+        candidates = [n for n in adjacency[current] if n not in seen]
+        if not candidates:
+            break
+        # At a branch, continue along the least-branched neighbour.
+        current = min(candidates, key=lambda cid: len(adjacency[cid]))
+    if len(ordered) < len(cells):
+        ordered.extend(sorted(cells - seen))
+    return ordered
+
+
+def _split_convergent_into_arcs(
+    mesh: CVTMesh,
+    cells: set[int],
+    cell_result: dict[int, tuple[str, float, float]],
+    *,
+    arc_length_km: float,
+    gap_length_km: float,
+    length_jitter: float,
+    radius_km: float,
+    rng: np.random.Generator,
+) -> int:
+    """Reclassify short contiguous gaps in a convergent row as transform.
+
+    The arcs themselves keep their classified type.  The gaps are too short to
+    be mistaken for independent plate contacts, but they are exactly the
+    transform faults / arc junctions that segment Earth's subduction zones.
+    Returns the number of gap cells reclassified.
+    """
+    if arc_length_km <= 0.0 or gap_length_km <= 0.0 or len(cells) < 8:
+        return 0
+    cell_km = float(np.sqrt(4.0 * np.pi * radius_km**2 / max(mesh.num_cells, 1)))
+    arc_cells = max(6, int(round(arc_length_km / max(cell_km, 1e-9))))
+    gap_cells = max(1, int(round(gap_length_km / max(cell_km, 1e-9))))
+    if len(cells) <= arc_cells + gap_cells:
+        return 0
+    ordered = _ordered_boundary_cells(mesh, cells)
+    jitter = max(0.0, float(length_jitter))
+    changed = 0
+    index = 0
+    while index < len(ordered):
+        arc = max(6, int(round(arc_cells * float(rng.uniform(1.0 - jitter, 1.0 + jitter)))))
+        index += min(arc, len(ordered) - index)
+        if index >= len(ordered):
+            break
+        gap = max(1, int(round(gap_cells * float(rng.uniform(0.7, 1.3)))))
+        for cid in ordered[index : index + gap]:
+            cell_result[cid] = ("transform", 0.0, 1.0)
+            changed += 1
+        index += gap
+    return changed
 
 
 # ---------------------------------------------------------------------------
@@ -488,6 +575,82 @@ def _propagate_boundary_type(
 # ---------------------------------------------------------------------------
 
 
+def _assign_quick_history(mesh: CVTMesh, config: TerrainPipelineConfig) -> None:
+    """Fill the P3 quick-history fields from present ridges and boundary rates.
+
+    Oceanic crust age is geodesic distance from the nearest divergent boundary
+    divided by that boundary's half-spreading rate.  Continental coastal cells
+    get a margin type and the oldest adjacent ocean-floor age; collision ages
+    reuse the tectonic-stage convergence duration where available.
+    """
+    from .distance import geodesic_bfs_with_source
+
+    n = mesh.num_cells
+    oceanic = np.array([c.crust_type == "oceanic" for c in mesh.cells], dtype=np.bool_)
+    ridges = [
+        i
+        for i, c in enumerate(mesh.cells)
+        if c.boundary_type == "divergent" and oceanic[i]
+    ]
+    ages = np.full(n, np.nan, dtype=np.float64)
+    if ridges:
+        reached = geodesic_bfs_with_source(
+            mesh,
+            ridges,
+            config.radius_km,
+            can_expand=lambda cid: bool(oceanic[cid]),
+        )
+        max_age = max(0.0, float(config.ocean_crust_max_age_myr))
+        for cid, (src, distance_km) in reached.items():
+            if not oceanic[cid]:
+                continue
+            rate_cm_yr = abs(float(mesh.cells[src].convergence_rate_cm_yr or 0.0))
+            half_rate_km_myr = max(0.05, 0.5 * rate_cm_yr) * 10.0
+            ages[cid] = min(
+                max_age,
+                distance_km / half_rate_km_myr * max(0.1, float(config.ocean_crust_age_scale)),
+            )
+    for cid, age in enumerate(ages):
+        if np.isfinite(age):
+            mesh.cells[cid].crust_age_myr = float(age)
+
+    # Margin types and ages on continental coast cells.
+    for _cid, cell in enumerate(mesh.cells):
+        if cell.crust_type != "continental":
+            if cell.convergent_duration_my > 0.0:
+                cell.orogen_age_myr = float(cell.convergent_duration_my)
+            continue
+        if cell.convergent_duration_my > 0.0:
+            cell.orogen_age_myr = float(cell.convergent_duration_my)
+        ocean_neighbours = [
+            nb for nb in cell.neighbors if mesh.cells[nb].crust_type == "oceanic"
+        ]
+        if not ocean_neighbours:
+            continue
+        across = [
+            nb
+            for nb in cell.neighbors
+            if mesh.cells[nb].plate_id
+            and mesh.cells[nb].plate_id != cell.plate_id
+            and mesh.cells[nb].boundary_type
+        ]
+        kinds = {mesh.cells[nb].boundary_type for nb in across}
+        if "convergent" in kinds:
+            other_continental = any(
+                mesh.cells[nb].boundary_type == "convergent"
+                and mesh.cells[nb].crust_type == "continental"
+                for nb in across
+            )
+            cell.margin_type = "collision" if other_continental else "active"
+        elif "transform" in kinds:
+            cell.margin_type = "transform"
+        else:
+            cell.margin_type = "passive"
+        nearby = [ages[nb] for nb in ocean_neighbours if np.isfinite(ages[nb])]
+        if nearby:
+            cell.margin_age_myr = float(max(nearby))
+
+
 def detect_boundaries(
     mesh: CVTMesh,
     plates: list[TectonicPlate],
@@ -534,6 +697,10 @@ def detect_boundaries(
         plate_map,
         cell_plate_map,
         radius_cm,
+        convergent_arc_length_km=config.boundary_convergent_arc_length_km,
+        convergent_gap_km=config.boundary_convergent_segment_gap_km,
+        convergent_length_jitter=config.boundary_convergent_segment_length_jitter,
+        seed=config.seed,
     )
 
     # 3. Write boundary properties to cells
@@ -557,6 +724,7 @@ def detect_boundaries(
     logger.info("  Step 5/5: Propagating boundary types to nearby cells")
     _propagate_boundary_type(mesh, boundary_cell_ids, config)
 
+    _assign_quick_history(mesh, config)
     # Summary
     n_convergent = sum(1 for c in boundary_cell_ids if mesh.cells[c].boundary_type == "convergent")
     n_divergent = sum(1 for c in boundary_cell_ids if mesh.cells[c].boundary_type == "divergent")
