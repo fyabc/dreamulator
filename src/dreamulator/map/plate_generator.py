@@ -987,9 +987,7 @@ def _restore_ocean_microplates(
         if not cells:
             continue
         ocean = sum(
-            1
-            for cid in cells
-            if getattr(mesh.cells[cid], "crust_type", "") != "continental"
+            1 for cid in cells if getattr(mesh.cells[cid], "crust_type", "") != "continental"
         )
         if ocean / len(cells) < 0.75:
             continue
@@ -1846,11 +1844,7 @@ def _compound_nucleus_field(
     """
     from .noise_kernels import fbm_on_points
 
-    helper = (
-        np.array([0.0, 1.0, 0.0])
-        if abs(centre[1]) < 0.9
-        else np.array([1.0, 0.0, 0.0])
-    )
+    helper = np.array([0.0, 1.0, 0.0]) if abs(centre[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
     axis_u = np.cross(centre, helper)
     axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
     axis_v = np.cross(centre, axis_u)
@@ -1887,15 +1881,25 @@ def _compound_nucleus_field(
     angle = np.arctan2(dy, dx)
     if warp_angle > 0.0:
         warp = fbm_on_points(
-            xyz[:, 0], xyz[:, 1], xyz[:, 2], int(rng.integers(0, 1 << 20)),
-            octaves=3, lacunarity=2.1, persistence=0.55,
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            int(rng.integers(0, 1 << 20)),
+            octaves=3,
+            lacunarity=2.1,
+            persistence=0.55,
             base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 1800.0,
         )
         angle = angle + warp_angle * (warp - float(warp.mean()))
     if warp_radial > 0.0:
         warp_r = fbm_on_points(
-            xyz[:, 0], xyz[:, 1], xyz[:, 2], int(rng.integers(0, 1 << 20)),
-            octaves=3, lacunarity=2.1, persistence=0.55,
+            xyz[:, 0],
+            xyz[:, 1],
+            xyz[:, 2],
+            int(rng.integers(0, 1 << 20)),
+            octaves=3,
+            lacunarity=2.1,
+            persistence=0.55,
             base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 900.0,
         )
         radius = radius * np.exp(warp_radial * (warp_r - float(warp_r.mean())))
@@ -1910,11 +1914,7 @@ def _compound_nucleus_field(
     out = np.where(xyz @ centre > 1e-9, out, -np.inf)
     if clip_bay_strength > 0.0 and clip_ratio > 0.05:
         phase_a = float(rng.uniform(0.0, 2.0 * math.pi))
-        bay = (
-            clip_bay_strength
-            * min(1.0, clip_ratio)
-            * (0.5 + 0.5 * np.cos(2.0 * angle + phase_a))
-        )
+        bay = clip_bay_strength * min(1.0, clip_ratio) * (0.5 + 0.5 * np.cos(2.0 * angle + phase_a))
         out = out - bay
     out = out + _local_nucleus_warp(
         mesh, xyz, radius0, rng, local_warp_amplitude, local_warp_scale_factor
@@ -1931,14 +1931,10 @@ def _compound_nucleus_field(
     for _ in range(max(0, lobe_count)):
         theta = float(rng.uniform(0.0, 2.0 * math.pi))
         offset = radius0 * float(rng.uniform(lobe_offset_min, lobe_offset_max))
-        lobe_center = centre + (
-            axis_u * math.cos(theta) + axis_v * math.sin(theta)
-        ) * offset
+        lobe_center = centre + (axis_u * math.cos(theta) + axis_v * math.sin(theta)) * offset
         lobe_center /= max(float(np.linalg.norm(lobe_center)), 1e-12)
         lobe_helper = (
-            np.array([0.0, 1.0, 0.0])
-            if abs(lobe_center[1]) < 0.9
-            else np.array([1.0, 0.0, 0.0])
+            np.array([0.0, 1.0, 0.0]) if abs(lobe_center[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
         )
         lobe_u = np.cross(lobe_center, lobe_helper)
         lobe_u /= max(float(np.linalg.norm(lobe_u)), 1e-12)
@@ -1954,26 +1950,33 @@ def _compound_nucleus_field(
         )
         lobe_radius0 = radius0 * float(rng.uniform(lobe_radius_min, lobe_radius_max))
         lobe_n = min(16, harmonics)
-        lobe_amps = rng.normal(
-            0.0, 0.16 / (1.0 + 0.08 * np.arange(lobe_n))
-        )
+        lobe_amps = rng.normal(0.0, 0.16 / (1.0 + 0.08 * np.arange(lobe_n)))
         _harmonic_floor(lobe_amps, max(0.16, harmonic_floor), rng)
         lobe_phases = rng.uniform(0.0, 2.0 * math.pi, size=lobe_n)
         lobe_dots = (
-            np.clip(other_centers @ lobe_center, -1.0, 1.0)
-            if len(other_centers)
-            else np.empty(0)
+            np.clip(other_centers @ lobe_center, -1.0, 1.0) if len(other_centers) else np.empty(0)
         )
         lobe_nearest = float(np.arccos(lobe_dots).min()) if lobe_dots.size else math.pi
         lobe_cap = 0.45 * lobe_nearest / lobe_aspect
         lobe_field = _star_nucleus_field(
-            xyz, lobe_center, lobe_radius0, lobe_aspect,
-            lobe_u, lobe_v, lobe_amps, lobe_phases, lobe_cap,
+            xyz,
+            lobe_center,
+            lobe_radius0,
+            lobe_aspect,
+            lobe_u,
+            lobe_v,
+            lobe_amps,
+            lobe_phases,
+            lobe_cap,
         )
         strength = float(rng.uniform(lobe_strength_min, lobe_strength_max))
         lobe_field = strength * lobe_field + _local_nucleus_warp(
-            mesh, xyz, lobe_radius0, rng,
-            local_warp_amplitude * 1.5, local_warp_scale_factor,
+            mesh,
+            xyz,
+            lobe_radius0,
+            rng,
+            local_warp_amplitude * 1.5,
+            local_warp_scale_factor,
         )
         out = np.maximum(out, lobe_field)
     return out, subs
@@ -2074,9 +2077,7 @@ def _assign_nucleus_thickness_crust(
     logger.warning(
         "  CONTINENT SEEDS (%s): %s",
         sampling_strategy,
-        ", ".join(
-            f"({mesh.cells[seed].lon:.0f},{mesh.cells[seed].lat:.0f})" for seed in seeds
-        ),
+        ", ".join(f"({mesh.cells[seed].lon:.0f},{mesh.cells[seed].lat:.0f})" for seed in seeds),
     )
     sizes = np.exp(
         rng.uniform(-max(0.0, continent_size_variety), max(0.0, continent_size_variety), size=count)
@@ -2225,10 +2226,7 @@ def _assign_nucleus_thickness_crust(
             octaves=3,
             lacunarity=2.1,
             persistence=0.55,
-            base_freq=2.0
-            * math.pi
-            * _mesh_radius_km(mesh)
-            / max(200.0, coast_meander_scale_km),
+            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / max(200.0, coast_meander_scale_km),
         )
         field = field + coast_meander * (meander - float(meander.mean()))
     if continent_coast_warp > 0.0:
@@ -2760,15 +2758,11 @@ def _provisional_boundary_affinity(
     if divergent_avoid > 0.0:
         d_div = distances("divergent")
         valid = np.isfinite(d_div)
-        affinity[valid] -= divergent_avoid * np.exp(
-            -0.5 * (d_div[valid] / sigma_km) ** 2
-        )
+        affinity[valid] -= divergent_avoid * np.exp(-0.5 * (d_div[valid] / sigma_km) ** 2)
     if convergent_bonus > 0.0:
         d_conv = distances("convergent")
         valid = np.isfinite(d_conv)
-        affinity[valid] += convergent_bonus * np.exp(
-            -0.5 * (d_conv[valid] / sigma_km) ** 2
-        )
+        affinity[valid] += convergent_bonus * np.exp(-0.5 * (d_conv[valid] / sigma_km) ** 2)
     return affinity
 
 
@@ -3365,15 +3359,11 @@ def assign_crust_types(
         random_cfg = random_cfg if isinstance(random_cfg, dict) else {}
         sampling_strategy = str(sampling_cfg.get("strategy", "random"))
         default_share = 0.45 if sampling_strategy == "random" else 0.0
-        max_largest_share = float(
-            random_cfg.get("max_largest_continent_share", default_share)
-        )
+        max_largest_share = float(random_cfg.get("max_largest_continent_share", default_share))
         if sampling_strategy != "random":
             max_largest_share = 0.0
         resample_attempts = (
-            max(1, int(random_cfg.get("resample_attempts", 6)))
-            if max_largest_share > 0.0
-            else 1
+            max(1, int(random_cfg.get("resample_attempts", 6))) if max_largest_share > 0.0 else 1
         )
         for attempt in range(resample_attempts):
             _assign_nucleus_thickness_crust(mesh, rng, fraction, **nucleus_kwargs)
@@ -3759,9 +3749,7 @@ def _assign_coherent_euler_poles(
     # Give each one the rotation of the plate it borders most, so a restored
     # sliver moves with its local neighbourhood instead of inheriting a
     # globally averaged pole.
-    cell_to_plate = {
-        cid: pid for pid, cell_ids in plate_cells.items() for cid in cell_ids
-    }
+    cell_to_plate = {cid: pid for pid, cell_ids in plate_cells.items() for cid in cell_ids}
     mean_omega = np.mean(np.stack(list(omega_fit.values())), axis=0)
     for plate_id, cell_ids in sorted(plate_cells.items()):
         if plate_id in omega_fit:

@@ -99,7 +99,6 @@ _ANCHOR_SUPPRESS_BIAS_THRESHOLD = -0.5
 _ANCHOR_SUPPRESS_FLOOR = 0.1
 
 
-
 # ---------------------------------------------------------------------------
 # Ocean floor age-depth subsidence (plate-cooling model)
 # ---------------------------------------------------------------------------
@@ -172,10 +171,7 @@ def _compute_ocean_age_depth(
     # P3 quick history stores the ridge-distance / half-rate age on the mesh;
     # prefer it over the heuristic fraction whenever present.
     stored = np.array(
-        [
-            float(c.crust_age_myr) if c.crust_age_myr is not None else np.nan
-            for c in mesh.cells
-        ],
+        [float(c.crust_age_myr) if c.crust_age_myr is not None else np.nan for c in mesh.cells],
         dtype=np.float64,
     )
     has_stored = np.array(
@@ -342,9 +338,7 @@ def _convergence_thickening_km(
         if not continental[cid]:
             continue
         length_km = float(retained[source])
-        thickening = length_km * base_km / norm * math.exp(
-            -0.5 * (distance_km / sigma) ** 2
-        )
+        thickening = length_km * base_km / norm * math.exp(-0.5 * (distance_km / sigma) ** 2)
         out[cid] = min(cap, max(0.0, thickening))
     return out
 
@@ -431,12 +425,7 @@ def _airy_convergence_uplift(
             continue
         density = float(cell.crust_density_kg_m3 or 2800.0)
         contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
-        out[i] = (
-            contrast
-            * max(0.0, float(convergence_thickness_km[i]))
-            * 1000.0
-            * gain
-        )
+        out[i] = contrast * max(0.0, float(convergence_thickness_km[i])) * 1000.0 * gain
     return out
 
 
@@ -487,10 +476,7 @@ def _continental_airy_anomaly(
     else:
         reference = float(np.average(thickness, weights=area))
     density = np.array(
-        [
-            float(mesh.cells[i].crust_density_kg_m3 or 2800.0)
-            for i in continental
-        ],
+        [float(mesh.cells[i].crust_density_kg_m3 or 2800.0) for i in continental],
         dtype=np.float64,
     )
     gain = max(0.0, float(config.continental_airy_gain))
@@ -928,23 +914,14 @@ def plate_forced_relief(
         if dist is None or dist > 2.5 * sigma:
             continue
         local_sigma = sigma * (
-            1.0
-            + float(config.plate_force_influence_variation)
-            * 0.4
-            * float(sigma_noise[i])
+            1.0 + float(config.plate_force_influence_variation) * 0.4 * float(sigma_noise[i])
         )
         falloff = math.exp(-0.5 * (float(dist) / max(20.0, local_sigma)) ** 2)
         rate = min(1.5, abs(float(cell.convergence_rate_cm_yr or 0.0)) / 5.0) ** 0.5
         land = cell.crust_type == "continental"
         if btype == "convergent":
-            subducting_near = bool(sub_mask[i]) or any(
-                bool(sub_mask[nb]) for nb in cell.neighbors
-            )
-            one_side = (
-                not bool(sub_mask[i])
-                if subducting_near
-                else conv_side[i] > 0.0
-            )
+            subducting_near = bool(sub_mask[i]) or any(bool(sub_mask[nb]) for nb in cell.neighbors)
+            one_side = not bool(sub_mask[i]) if subducting_near else conv_side[i] > 0.0
             amplitude = (
                 config.plate_force_land_convergent_m
                 if land
@@ -1500,9 +1477,7 @@ def _synthesize_asymmetric(
     rift_thinning = np.zeros(n, dtype=np.float64)
     if config.tectonic_thickness_field_enabled:
         iso_thickness: np.ndarray | None = _tectonic_thickness_km(mesh, config)
-        convergence_thickening = _convergence_thickening_km(
-            mesh, config, orogen_contract
-        )
+        convergence_thickening = _convergence_thickening_km(mesh, config, orogen_contract)
         if config.rift_thinning_enabled:
             rift_thinning = _rift_root_from_valley(mesh, config, boundary_delta)
             # The root replaces the direct continental valley; the shoulders
@@ -1511,9 +1486,9 @@ def _synthesize_asymmetric(
                 divergent_mask & continental_mask, np.minimum(boundary_delta, 0.0), 0.0
             )
             boundary_delta = boundary_delta - direct_valley
-            capture_source_field(source_fields, "rift_root_m", _airy_rift_subsidence(
-                mesh, rift_thinning, config
-            ))
+            capture_source_field(
+                source_fields, "rift_root_m", _airy_rift_subsidence(mesh, rift_thinning, config)
+            )
             capture_source_field(source_fields, "rift_thinning_km", rift_thinning)
     else:
         iso_thickness = None
@@ -1569,14 +1544,10 @@ def _synthesize_asymmetric(
         # direct orogen so the mountain is not counted twice.  The root kernel
         # is broader, so the belt widens at its base while the crest keeps the
         # direct profile.
-        convergence_root = _airy_convergence_uplift(
-            mesh, convergence_thickening, config
-        )
+        convergence_root = _airy_convergence_uplift(mesh, convergence_thickening, config)
         orogen = np.maximum(orogen - convergence_root, 0.0)
         capture_source_field(source_fields, "convergence_root_m", convergence_root)
-        capture_source_field(
-            source_fields, "convergence_thickness_km", convergence_thickening
-        )
+        capture_source_field(source_fields, "convergence_thickness_km", convergence_thickening)
     if contributions is not None:
         for sid, layer in contributions.items():
             capture_source_field(source_fields, "orogen.segment." + sid, layer)
@@ -1741,9 +1712,7 @@ def _synthesize_asymmetric(
 
         plateau_support = elevation - sea_level > plateau_threshold
         if bool(plateau_support.any()):
-            plateau_scale = np.where(
-                plateau_support, np.maximum(elevation - sea_level, 0.0), 0.0
-            )
+            plateau_scale = np.where(plateau_support, np.maximum(elevation - sea_level, 0.0), 0.0)
             plateau_strike, plateau_coherence = orogen_strike_frame(
                 mesh.cell_xyz,
                 plateau_scale,
@@ -1810,9 +1779,7 @@ def _synthesize_asymmetric(
     # introduced.  Positive net change is local sediment deposition; the
     # volume that crosses the coast is handed to the shelf as its sediment
     # supply instead of vanishing from the ledger.
-    elevation, diffusion_supply = _apply_hillslope_diffusion(
-        mesh, elevation, config, sea_level
-    )
+    elevation, diffusion_supply = _apply_hillslope_diffusion(mesh, elevation, config, sea_level)
     # Diffusion redistributes mass locally but is not a sediment-producing
     # process, so only the basin fill and the shelf wedge below are recorded
     # as sediment thickness.
@@ -1876,9 +1843,7 @@ def _synthesize_asymmetric(
     # coastal-plain pass.  Re-run the land-side plain on the actual final
     # shoreline so no 3–5 km cell sits directly at the sea edge.
     if config.final_coastal_smoothing_enabled:
-        elevation = _apply_coastal_plain(
-            mesh, elevation, config, rng, source_fields=source_fields
-        )
+        elevation = _apply_coastal_plain(mesh, elevation, config, rng, source_fields=source_fields)
         capture_source_field(source_fields, "after_final_coastal_plain_m", elevation)
     # islands of positive overlays, cut from the actual sea surface
     elevation = _apply_overlay_archipelago_texture(mesh, config, elevation)
@@ -3676,8 +3641,7 @@ def _shelf_profile(
             placed = float(np.sum(deposited * area[shelf_ids] * 1e6))
             if supplied > 0.0:
                 logger.info(
-                    "  Shelf sediment: %.3e m³ placed of %.3e m³ supplied "
-                    "(%.0f%%, rest bypasses)",
+                    "  Shelf sediment: %.3e m³ placed of %.3e m³ supplied (%.0f%%, rest bypasses)",
                     placed,
                     supplied,
                     100.0 * placed / supplied,
@@ -3859,9 +3823,7 @@ def _apply_island_arcs(
     toward an arc-crust depth before the volcanic uplift is added.
     """
     arc_height = (
-        float(height_override)
-        if height_override is not None
-        else float(config.island_arc_height_m)
+        float(height_override) if height_override is not None else float(config.island_arc_height_m)
     )
     if arc_height <= 0:
         return elevation
@@ -3877,11 +3839,7 @@ def _apply_island_arcs(
             continue
         if getattr(cell, "crust_type", "") != "oceanic":
             continue
-        if (
-            subducting is not None
-            and subducting[i]
-            and not config.island_arc_include_subducting
-        ):
+        if subducting is not None and subducting[i] and not config.island_arc_include_subducting:
             continue
         for nid in cell.neighbors:
             if getattr(mesh.cells[nid], "plate_id", "") != cell.plate_id:
@@ -3893,26 +3851,17 @@ def _apply_island_arcs(
     # Move offshore into open ocean so the arc does not weld to the continent.
     rng = np.random.default_rng(int(config.seed) + 8450)
     offset_km = max(80.0, float(config.island_arc_center_offset_km))
-    search = geodesic_bfs(
-        mesh, boundary_cells, config.radius_km, max_dist_km=offset_km * 1.25
-    )
+    search = geodesic_bfs(mesh, boundary_cells, config.radius_km, max_dist_km=offset_km * 1.25)
     candidates: list[int] = []
     for cid, dist_km in search.items():
         cell = mesh.cells[cid]
         if getattr(cell, "crust_type", "") != "oceanic":
             continue
-        if (
-            subducting is not None
-            and subducting[cid]
-            and not config.island_arc_include_subducting
-        ):
+        if subducting is not None and subducting[cid] and not config.island_arc_include_subducting:
             continue
         if dist_km < 0.5 * offset_km:
             continue
-        if any(
-            getattr(mesh.cells[nb], "crust_type", "") == "continental"
-            for nb in cell.neighbors
-        ):
+        if any(getattr(mesh.cells[nb], "crust_type", "") == "continental" for nb in cell.neighbors):
             continue
         candidates.append(cid)
     if not candidates:
@@ -3949,18 +3898,15 @@ def _apply_island_arcs(
         chain_at_candidates = np.asarray([chain[cid] for cid in candidates])
         keep = max(1, int(round(len(candidates) * (1.0 - gap_fraction))))
         keep = min(keep, len(candidates))
-        cutoff = float(np.partition(chain_at_candidates, len(candidates) - keep)[
-            len(candidates) - keep
-        ])
+        cutoff = float(
+            np.partition(chain_at_candidates, len(candidates) - keep)[len(candidates) - keep]
+        )
         candidates = [cid for cid in candidates if float(chain[cid]) >= cutoff]
     if not candidates:
         return elevation
 
     min_rate = max(0.0, float(config.island_arc_min_rate_cm_yr))
-    rates = {
-        cid: abs(float(mesh.cells[cid].convergence_rate_cm_yr or 0.0))
-        for cid in candidates
-    }
+    rates = {cid: abs(float(mesh.cells[cid].convergence_rate_cm_yr or 0.0)) for cid in candidates}
     if min_rate > 0.0:
         candidates = [cid for cid in candidates if rates[cid] >= min_rate]
     if not candidates:
@@ -3969,16 +3915,11 @@ def _apply_island_arcs(
     spacing_km = max(60.0, float(config.island_arc_spacing_km))
     rate_power = max(0.0, float(config.island_arc_rate_weight))
     weights = np.array(
-        [
-            0.05 + rate_power * (rates[cid] / 5.0) ** 0.7
-            for cid in candidates
-        ],
+        [0.05 + rate_power * (rates[cid] / 5.0) ** 0.7 for cid in candidates],
         dtype=np.float64,
     )
     weights /= max(float(weights.sum()), 1e-12)
-    order = rng.choice(
-        np.arange(len(candidates)), size=len(candidates), replace=False, p=weights
-    )
+    order = rng.choice(np.arange(len(candidates)), size=len(candidates), replace=False, p=weights)
 
     # Two-level placement.  Province seeds are sparse; each seed grows a
     # short chain along the local boundary tangent.  A single centre per seed
@@ -3994,9 +3935,10 @@ def _apply_island_arcs(
     province_seeds: list[int] = []
     for oi in order:
         cid = candidates[int(oi)]
-        if province_seeds and max(
-            float(xyz[cid] @ xyz[other]) for other in province_seeds
-        ) > province_dot:
+        if (
+            province_seeds
+            and max(float(xyz[cid] @ xyz[other]) for other in province_seeds) > province_dot
+        ):
             continue
         province_seeds.append(cid)
 
@@ -4008,11 +3950,7 @@ def _apply_island_arcs(
         if len(centres) >= max_centres:
             break
         seed_vec = xyz[seed]
-        helper = (
-            np.array([0.0, 1.0, 0.0])
-            if abs(seed_vec[1]) < 0.9
-            else np.array([1.0, 0.0, 0.0])
-        )
+        helper = np.array([0.0, 1.0, 0.0]) if abs(seed_vec[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
         axis_u = np.cross(seed_vec, helper)
         axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
         rel = candidate_xyz - seed_vec[None, :]
@@ -4044,8 +3982,7 @@ def _apply_island_arcs(
         if local_ids.size == 0:
             continue
         length_km = max(
-            float(config.island_arc_province_length_km)
-            * float(rng.uniform(0.5, 1.4)),
+            float(config.island_arc_province_length_km) * float(rng.uniform(0.5, 1.4)),
             spacing_km * 1.2,
         )
         half_angle = length_km / float(config.radius_km)
@@ -4081,9 +4018,7 @@ def _apply_island_arcs(
             for _ in range(max(8, 4 * n_centres)):
                 if len(picked) >= n_centres:
                     break
-                choice = int(
-                    rng.choice(np.arange(local_ids.size), p=local_weights)
-                )
+                choice = int(rng.choice(np.arange(local_ids.size), p=local_weights))
                 if choice in picked:
                     continue
                 if any(abs(float(t_values[choice]) - t_other) < min_gap for t_other in picked_t):
@@ -4117,8 +4052,10 @@ def _apply_island_arcs(
                 and elevation[cid] < config.island_arc_base_depth_m
             ):
                 elevation[cid] += (
-                    config.island_arc_base_depth_m - elevation[cid]
-                ) * float(config.island_arc_base_weight) * weight
+                    (config.island_arc_base_depth_m - elevation[cid])
+                    * float(config.island_arc_base_weight)
+                    * weight
+                )
             elevation[cid] += height * weight * damp[cid] * mod[cid]
             arc_count += 1
     logger.info(

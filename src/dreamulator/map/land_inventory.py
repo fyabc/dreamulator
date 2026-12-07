@@ -67,13 +67,9 @@ def inventory_land(
     n = mesh.num_cells
     lon = np.array([c.lon for c in mesh.cells], dtype=np.float64)
     lat = np.array([c.lat for c in mesh.cells], dtype=np.float64)
-    xyz = mesh.cell_xyz / np.maximum(
-        np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True), 1e-12
-    )
+    xyz = mesh.cell_xyz / np.maximum(np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True), 1e-12)
     area = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
-    thickness = np.array(
-        [float(c.crust_thickness_km or 0.0) for c in mesh.cells], dtype=np.float64
-    )
+    thickness = np.array([float(c.crust_thickness_km or 0.0) for c in mesh.cells], dtype=np.float64)
     land = np.array([c.elevation >= sea_level_m for c in mesh.cells], dtype=np.bool_)
     seen = np.zeros(n, dtype=np.bool_)
     regions: list[LandRegion] = []

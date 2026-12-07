@@ -106,10 +106,7 @@ def extract_boundary_network(mesh: CVTMesh, cell_map: dict[int, str]) -> Boundar
                         stack.append(nb)
                         component.append(nb)
             junctions = sum(
-                1
-                for u in component
-                for nb in mesh.cells[u].neighbors
-                if nb in junction_cells
+                1 for u in component for nb in mesh.cells[u].neighbors if nb in junction_cells
             )
             segments.append(
                 BoundarySegment(

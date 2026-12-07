@@ -254,9 +254,7 @@ def hillslope_diffusion(
     supply = np.zeros(n, dtype=np.float64)
     if mixed.any():
         sea_end = np.where(land_i[mixed], ej[mixed], ei[mixed])
-        supply = np.asarray(
-            np.bincount(sea_end, weights=face_flux, minlength=n), dtype=np.float64
-        )
+        supply = np.asarray(np.bincount(sea_end, weights=face_flux, minlength=n), dtype=np.float64)
 
     return (
         result,

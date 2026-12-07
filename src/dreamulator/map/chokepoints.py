@@ -100,11 +100,9 @@ def detect_chokepoints(
     land_comps = _components(mesh, land)
     sizes = np.array([area[c].sum() for c in land_comps])
     order = np.argsort(sizes)[::-1]
-    selected = [
-        (land_comps[i], float(sizes[i]))
-        for i in order
-        if sizes[i] >= min_land_area_km2
-    ][:max_land_components]
+    selected = [(land_comps[i], float(sizes[i])) for i in order if sizes[i] >= min_land_area_km2][
+        :max_land_components
+    ]
 
     # A strait joins two distinct large land components across a narrow water gap.
     water_idx = np.flatnonzero(water)

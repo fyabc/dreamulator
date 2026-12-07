@@ -11,9 +11,7 @@ from dreamulator.map.plate_generator import (
 
 
 def test_large_continent_is_welded_to_dominant_plate():
-    mesh = generate_cvt_mesh(
-        TerrainPipelineConfig(num_nodes=1000, seed=7, lloyd_iterations=2)
-    )
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=1000, seed=7, lloyd_iterations=2))
     cell_map: dict[int, str] = {}
     for cell in mesh.cells:
         cell.plate_id = "a" if cell.lon < 0.0 else "b"
@@ -30,9 +28,7 @@ def test_large_continent_is_welded_to_dominant_plate():
 
 
 def test_small_fragment_is_not_welded():
-    mesh = generate_cvt_mesh(
-        TerrainPipelineConfig(num_nodes=400, seed=7, lloyd_iterations=2)
-    )
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=400, seed=7, lloyd_iterations=2))
     cell_map: dict[int, str] = {}
     for cell in mesh.cells:
         cell.plate_id = "a" if cell.lon < 0.0 else "b"
@@ -46,9 +42,7 @@ def test_small_fragment_is_not_welded():
 
 
 def test_thick_core_is_not_cut_by_plate_boundary():
-    mesh = generate_cvt_mesh(
-        TerrainPipelineConfig(num_nodes=1000, seed=7, lloyd_iterations=2)
-    )
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=1000, seed=7, lloyd_iterations=2))
     cell_map: dict[int, str] = {}
     core_ids: set[int] = set()
     for cell in mesh.cells:
@@ -67,9 +61,7 @@ def test_thick_core_is_not_cut_by_plate_boundary():
 
 
 def test_continent_coherence_keeps_three_plates():
-    mesh = generate_cvt_mesh(
-        TerrainPipelineConfig(num_nodes=1000, seed=7, lloyd_iterations=2)
-    )
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=1000, seed=7, lloyd_iterations=2))
     cell_map: dict[int, str] = {}
     for cell in mesh.cells:
         cell.crust_type = "continental"

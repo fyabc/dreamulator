@@ -49,9 +49,7 @@ def test_synthesis_preserves_the_computed_incoming_plate_at_shelf_stage(
         # Sediment args must go to both calls: the comparison is about active
         # flexure, not about the surface-process supply.
         legacy = original_shelf(mesh, before.copy(), config, old_rng, **kwargs)
-        out = original_shelf(
-            mesh, elevation, config, rng, active_flexure=active_flexure, **kwargs
-        )
+        out = original_shelf(mesh, elevation, config, rng, active_flexure=active_flexure, **kwargs)
         np.testing.assert_array_equal(out[active_flexure], before[active_flexure])
         np.testing.assert_array_equal(out[~active_flexure], legacy[~active_flexure])
         assert rng.bit_generator.state == old_rng.bit_generator.state

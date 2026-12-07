@@ -402,9 +402,7 @@ def _ordered_boundary_cells(mesh: CVTMesh, cells: set[int]) -> list[int]:
     """Order a one-cell-wide boundary row into a path (best effort)."""
     if not cells:
         return []
-    adjacency = {
-        cid: [n for n in mesh.cells[cid].neighbors if n in cells] for cid in cells
-    }
+    adjacency = {cid: [n for n in mesh.cells[cid].neighbors if n in cells] for cid in cells}
     start = min(
         (cid for cid in cells if len(adjacency[cid]) <= 1),
         default=min(cells),
@@ -587,11 +585,7 @@ def _assign_quick_history(mesh: CVTMesh, config: TerrainPipelineConfig) -> None:
 
     n = mesh.num_cells
     oceanic = np.array([c.crust_type == "oceanic" for c in mesh.cells], dtype=np.bool_)
-    ridges = [
-        i
-        for i, c in enumerate(mesh.cells)
-        if c.boundary_type == "divergent" and oceanic[i]
-    ]
+    ridges = [i for i, c in enumerate(mesh.cells) if c.boundary_type == "divergent" and oceanic[i]]
     ages = np.full(n, np.nan, dtype=np.float64)
     if ridges:
         reached = geodesic_bfs_with_source(
@@ -622,9 +616,7 @@ def _assign_quick_history(mesh: CVTMesh, config: TerrainPipelineConfig) -> None:
             continue
         if cell.convergent_duration_my > 0.0:
             cell.orogen_age_myr = float(cell.convergent_duration_my)
-        ocean_neighbours = [
-            nb for nb in cell.neighbors if mesh.cells[nb].crust_type == "oceanic"
-        ]
+        ocean_neighbours = [nb for nb in cell.neighbors if mesh.cells[nb].crust_type == "oceanic"]
         if not ocean_neighbours:
             continue
         across = [

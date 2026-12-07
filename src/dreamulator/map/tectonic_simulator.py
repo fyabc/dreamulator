@@ -521,9 +521,7 @@ def run_tectonic_evolution(
     # core after the plate-generation protection pass.  Re-apply the core
     # constraint on the final partition, then restore single-component
     # topology.  Thin shelves and margins are deliberately not protected.
-    core_protection_km = float(
-        getattr(config, "plate_core_protection_thickness_km", 0.0) or 0.0
-    )
+    core_protection_km = float(getattr(config, "plate_core_protection_thickness_km", 0.0) or 0.0)
     if core_protection_km > 0.0:
         cell_map, cores, protected = _protect_thick_crust_cores(
             mesh,
@@ -543,9 +541,7 @@ def run_tectonic_evolution(
     # plates.  Restore them on the final map, after all geometry changes, and
     # create their plate records from the donor's Euler pole.  Doing this in
     # the plate stage alone loses them to later shaping and cleanup.
-    if getattr(config, "plate_micro_restore", False) and len(plates_out) < int(
-        config.num_plates
-    ):
+    if getattr(config, "plate_micro_restore", False) and len(plates_out) < int(config.num_plates):
         old_ids = set(cell_map.values())
         cell_map, _restored = _restore_ocean_microplates(
             mesh,
@@ -1022,15 +1018,12 @@ def _evolve_cortial2019(
     # re-partition.  Without this, a moving Voronoi boundary can sweep across a
     # core even though plate generation protected it.
     core_protection_cells: list[int] = []
-    core_protection_km = float(
-        getattr(config, "plate_core_protection_thickness_km", 0.0) or 0.0
-    )
+    core_protection_km = float(getattr(config, "plate_core_protection_thickness_km", 0.0) or 0.0)
     if core_protection_km > 0.0:
         core_protection_cells = [
             cid
             for cid, cell in enumerate(mesh.cells)
-            if float(getattr(cell, "crust_thickness_km", 0.0) or 0.0)
-            >= core_protection_km
+            if float(getattr(cell, "crust_thickness_km", 0.0) or 0.0) >= core_protection_km
         ]
     # Crust is fixed during evolution; compute the continental mask once and
     # reuse it for every plate-speed refresh instead of rescanning 200k cells

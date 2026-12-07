@@ -8,9 +8,7 @@ from dreamulator.map.pipeline_types import TerrainPipelineConfig
 
 
 def _mesh(num_nodes: int = 600):
-    return generate_cvt_mesh(
-        TerrainPipelineConfig(num_nodes=num_nodes, seed=7, lloyd_iterations=2)
-    )
+    return generate_cvt_mesh(TerrainPipelineConfig(num_nodes=num_nodes, seed=7, lloyd_iterations=2))
 
 
 def test_two_plate_mosaic_has_one_pair_segment():

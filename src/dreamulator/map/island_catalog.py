@@ -266,9 +266,7 @@ def _build_island_catalog(
     orogen_contract: OrogenContract | None = None,
 ) -> IslandCatalog:
     cat = IslandCatalog()
-    build_hotspots = bool(
-        config.island_catalog_enabled or config.island_hotspot_chains_enabled
-    )
+    build_hotspots = bool(config.island_catalog_enabled or config.island_hotspot_chains_enabled)
     if not build_hotspots:
         return cat
     rng = np.random.default_rng(int(config.seed) + 4400)
@@ -330,11 +328,7 @@ def _build_island_catalog(
         axis2 = axis
         if bend_deg > 0.0 and max_age_yr > 15.0e6:
             bend_angle = float(np.radians(bend_deg)) * (1.0 if rng.random() < 0.5 else -1.0)
-            helper = (
-                np.array([0.0, 1.0, 0.0])
-                if abs(axis[1]) < 0.9
-                else np.array([1.0, 0.0, 0.0])
-            )
+            helper = np.array([0.0, 1.0, 0.0]) if abs(axis[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
             perp = np.cross(axis, helper)
             perp /= max(float(np.linalg.norm(perp)), 1e-12)
             axis2 = _rotate(axis, perp, bend_angle)
@@ -758,11 +752,7 @@ def summarise_islands(
             v.status = "land volcano"
             continue
         # subaerial erosion of the part above sea level
-        summit = (
-            summit0 * float(np.exp(-age / _SUBAERIAL_DECAY_MY))
-            if summit0 > 0.0
-            else summit0
-        )
+        summit = summit0 * float(np.exp(-age / _SUBAERIAL_DECAY_MY)) if summit0 > 0.0 else summit0
         v.summit_m = float(summit)
         if summit > 0.0:
             r = summit / max(v.relief_m, 1e-9) * v.base_radius_km  # same flank slope
