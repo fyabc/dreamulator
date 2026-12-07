@@ -1101,7 +1101,12 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
    （默认 30 km）；更强的陆缘减薄发生在海面以下，由陆架剖面负责。`t_ref` 取构造场基准厚度，
    所以平坦克拉通落在 `continental_elevation_m` 上。克拉通核心的异常再按
    `continental_airy_craton_damping`（默认 0）压平：厚而冷的岩石圈根和长期剥蚀补偿了核内厚度差。
-   每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
+   **汇聚增厚**：`_convergence_thickening_km` 把造山契约的留存缩短量 `L` 换算成地壳增厚，
+   在接触格周围按测地高斯铺开：峰值 `L·t_base/(√(2π)σ)`，宽度
+   `convergence_thickening_width_km`（默认 300 km），上限
+   `convergence_thickening_max_km`（默认 35 km，代表临界楔强度上限之后的侧向逃逸）。
+   Airy 根抬升在合并阶段从直接造山带高程中扣除，所以同一座山不会被计算两次；根核比
+   直接山带更宽，结果是山带基部加宽、峰高基本不变。每板块叠加均匀偏移 ±`plate_elevation_spread_m`（陆地取
    `plate_offset_land_fraction`，默认 0.1×），已知年龄的洋底不加（深度由年龄决定）；陆地叠加多尺度起伏 `_continental_undulation`
    （`continental_undulation_m`，默认 600 m），它代表地幔流场之外的岩石圈厚度差与小尺度对流造成的
    1000–5000 km 起伏（地球大陆残余地形 ±1–2 km，Stephenson et al. 2024），属启发式。
@@ -1478,6 +1483,9 @@ age = max_age · d_div / (d_div + d_conv)
 | `tectonic_base_thickness_km` | 32 | 25 – 45 | 克拉通平场厚度 |
 | `tectonic_margin_thickness_km` | 30 | 20 – 32 | 海岸侧裂谷肩厚度 |
 | `tectonic_margin_width_km` | 200 | 50 – 500 | 平场到海岸的减薄宽度 |
+| `convergence_thickening_enabled` | true | — | 汇聚缩短→地壳增厚开关 |
+| `convergence_thickening_width_km` | 300 | 100 – 800 | 增厚高斯核宽度 σ |
+| `convergence_thickening_max_km` | 35 | 10 – 50 | 增厚上限（临界楔侧向逃逸） |
 | `convergent_uplift_m` | 4000 | 1000 – 5000 | 汇聚边界山脉振幅 |
 | `divergent_depth_m` | 2000 | 500 – 2000 | 离散边界山脊振幅 |
 | `boundary_influence_km` | 500 | 100 – 2000 | 边界效应影响半径 |

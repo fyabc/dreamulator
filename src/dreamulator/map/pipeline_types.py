@@ -897,6 +897,18 @@ class TerrainPipelineConfig:
     tectonic_base_thickness_km: float = 32.0
     tectonic_margin_thickness_km: float = 30.0
     tectonic_margin_width_km: float = 200.0
+    # Convergence thickening: retained shortening is converted to crustal
+    # thickening and spread as a geodesic Gaussian around contact cells.
+    # Peak Δt = L · t_base / (sqrt(2π)·σ); the cap represents the critical-wedge
+    # strength limit beyond which shortening escapes laterally.  The Airy
+    # uplift from this thickening is subtracted from the direct orogen relief
+    # at combine time, so the mountain root and the mountain body are not
+    # counted twice; the root kernel is broader, which widens the belt.
+    # Closure class: observational fit (Earth collision shortening vs crust
+    # thickness; Tibet as the capping case).
+    convergence_thickening_enabled: bool = True
+    convergence_thickening_width_km: float = 300.0
+    convergence_thickening_max_km: float = 35.0
     # Asymmetric mountain profile: 0=symmetric, 0.4=moderate, 1.0=extreme
     mountain_asymmetry: float = 0.4
     # Sub-grid island catalogue (map/island_catalog.py): hotspot chains, island arcs and

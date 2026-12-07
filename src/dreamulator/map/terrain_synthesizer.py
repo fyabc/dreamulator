@@ -296,12 +296,89 @@ def _tectonic_thickness_km(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.n
     return out
 
 
+def _convergence_thickening_km(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    contract: OrogenContract | None,
+) -> np.ndarray:
+    """Crustal thickening from retained convergence shortening.
+
+    Each contact cell with retained shortening ``L`` thickens the crust by
+    ``L · t_base / (sqrt(2π)·σ)`` at the contact and lets it decay with a
+    geodesic Gaussian of width ``σ``.  Only continental cells thicken; the
+    result is capped at ``convergence_thickening_max_km`` (critical-wedge
+    strength limit).  Overlapping segments take the nearest contact, matching
+    the direct orogen's nearest-segment selection.
+    """
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    if contract is None or not config.convergence_thickening_enabled:
+        return out
+    retained = getattr(contract, "retained_km", None)
+    if not retained:
+        return out
+    sigma = max(50.0, float(config.convergence_thickening_width_km))
+    cap = max(0.0, float(config.convergence_thickening_max_km))
+    if cap <= 0.0:
+        return out
+    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    sources = [
+        int(k)
+        for k, v in retained.items()
+        if float(v) > 0.0 and 0 <= int(k) < n and continental[int(k)]
+    ]
+    if not sources:
+        return out
+    search = geodesic_bfs_with_source(
+        mesh,
+        sources,
+        config.radius_km,
+        max_dist_km=3.0 * sigma,
+        can_expand=lambda i: bool(continental[i]),
+    )
+    base_km = max(1.0, float(config.tectonic_base_thickness_km))
+    norm = math.sqrt(2.0 * math.pi) * sigma
+    for cid, (source, distance_km) in search.items():
+        if not continental[cid]:
+            continue
+        length_km = float(retained[source])
+        thickening = length_km * base_km / norm * math.exp(
+            -0.5 * (distance_km / sigma) ** 2
+        )
+        out[cid] = min(cap, max(0.0, thickening))
+    return out
+
+
+def _airy_convergence_uplift(
+    mesh: CVTMesh,
+    convergence_thickness_km: np.ndarray,
+    config: TerrainPipelineConfig,
+) -> np.ndarray:
+    """Airy uplift (m) produced by convergence thickening, undamped by craton."""
+    n = len(mesh.cells)
+    out = np.zeros(n, dtype=np.float64)
+    gain = max(0.0, float(config.continental_airy_gain))
+    for i, cell in enumerate(mesh.cells):
+        if cell.crust_type != "continental":
+            continue
+        density = float(cell.crust_density_kg_m3 or 2800.0)
+        contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+        out[i] = (
+            contrast
+            * max(0.0, float(convergence_thickness_km[i]))
+            * 1000.0
+            * gain
+        )
+    return out
+
+
 def _continental_airy_anomaly(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
     craton_core: np.ndarray | None = None,
     *,
     thickness_km: np.ndarray | None = None,
+    convergence_thickness_km: np.ndarray | None = None,
 ) -> np.ndarray:
     """Airy elevation anomaly from continental crust thickness and density.
 
@@ -347,18 +424,22 @@ def _continental_airy_anomaly(
         ],
         dtype=np.float64,
     )
-    anomaly = (
-        (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
-        * (thickness - reference)
-        * 1000.0
-        * max(0.0, float(config.continental_airy_gain))
-    )
+    gain = max(0.0, float(config.continental_airy_gain))
+    contrast = (_MANTLE_DENSITY_KG_M3 - density) / _MANTLE_DENSITY_KG_M3
+    anomaly = contrast * (thickness - reference) * 1000.0 * gain
     ids = np.asarray(continental, dtype=np.int64)
     if craton_core is not None:
         core = np.asarray(craton_core, dtype=bool)
         if core.shape == (n,):
             damping = min(1.0, max(0.0, float(config.continental_airy_craton_damping)))
             anomaly = np.where(core[ids], anomaly * damping, anomaly)
+    if convergence_thickness_km is not None:
+        conv_source = np.asarray(convergence_thickness_km, dtype=np.float64)
+        if conv_source.shape != (n,):
+            raise ValueError("Airy convergence thickness must have one value per cell")
+        # Convergence roots are not craton-compensated: the belt thickens
+        # whatever crust it crosses.
+        anomaly = anomaly + contrast * np.maximum(conv_source[ids], 0.0) * 1000.0 * gain
     out[ids] = anomaly
     return out
 
@@ -1321,13 +1402,20 @@ def _synthesize_asymmetric(
     und = _continental_undulation(mesh, config)
     if craton_core is not None:
         und = np.where(np.asarray(craton_core, dtype=bool), 0.5 * und, und)
-    iso_thickness = (
-        _tectonic_thickness_km(mesh, config)
-        if config.tectonic_thickness_field_enabled
-        else None
-    )
+    if config.tectonic_thickness_field_enabled:
+        iso_thickness: np.ndarray | None = _tectonic_thickness_km(mesh, config)
+        convergence_thickening = _convergence_thickening_km(
+            mesh, config, orogen_contract
+        )
+    else:
+        iso_thickness = None
+        convergence_thickening = np.zeros(n, dtype=np.float64)
     airy = _continental_airy_anomaly(
-        mesh, config, craton_core, thickness_km=iso_thickness
+        mesh,
+        config,
+        craton_core,
+        thickness_km=iso_thickness,
+        convergence_thickness_km=convergence_thickening,
     )
     for i, cell in enumerate(mesh.cells):
         if cell.plate_id and cell.plate_id in plate_offsets:
@@ -1381,6 +1469,19 @@ def _synthesize_asymmetric(
         forearc_km=forearc_km,
         segment_contributions=contributions,
     )
+    if np.any(convergence_thickening):
+        # The Airy root is already in the base; remove the same uplift from the
+        # direct orogen so the mountain is not counted twice.  The root kernel
+        # is broader, so the belt widens at its base while the crest keeps the
+        # direct profile.
+        convergence_root = _airy_convergence_uplift(
+            mesh, convergence_thickening, config
+        )
+        orogen = np.maximum(orogen - convergence_root, 0.0)
+        capture_source_field(source_fields, "convergence_root_m", convergence_root)
+        capture_source_field(
+            source_fields, "convergence_thickness_km", convergence_thickening
+        )
     if contributions is not None:
         for sid, layer in contributions.items():
             capture_source_field(source_fields, "orogen.segment." + sid, layer)

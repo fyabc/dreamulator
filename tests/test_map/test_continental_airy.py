@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -10,7 +11,9 @@ import pytest
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_synthesizer import (
+    _airy_convergence_uplift,
     _continental_airy_anomaly,
+    _convergence_thickening_km,
     _tectonic_thickness_km,
 )
 
@@ -121,3 +124,46 @@ def test_tectonic_thickness_without_ocean_is_the_base() -> None:
         cell.crust_type = "continental"
     thick = _tectonic_thickness_km(m, config)
     np.testing.assert_allclose(thick, 30.0)
+
+
+def test_convergence_thickening_decays_and_caps() -> None:
+    m, _lat = _polar_cap_mesh()
+    source = int(np.flatnonzero([c.lat > 60.0 for c in m.cells])[0])
+    contract = SimpleNamespace(retained_km={source: 1000.0})
+    config = _config(
+        tectonic_base_thickness_km=32.0,
+        convergence_thickening_width_km=200.0,
+        convergence_thickening_max_km=40.0,
+    )
+    thick = _convergence_thickening_km(m, config, contract)
+    assert thick[source] == pytest.approx(40.0)  # capped
+    positive = thick[thick > 0.0]
+    assert positive.size > 1
+    assert np.any((positive > 0.0) & (positive < 40.0))
+    # Beyond three sigma (600 km) the root has died out.
+    xyz = m.cell_xyz / np.linalg.norm(m.cell_xyz, axis=1, keepdims=True)
+    far = np.arccos(np.clip(xyz @ xyz[source], -1.0, 1.0)) * 1500.0 > 700.0
+    assert np.all(thick[far] == 0.0)
+
+
+def test_convergence_airy_is_not_craton_damped() -> None:
+    m, _lat = _polar_cap_mesh()
+    config = _config(
+        tectonic_base_thickness_km=32.0,
+        continental_airy_craton_damping=0.0,
+    )
+    base_thickness = np.full(m.num_cells, 32.0)
+    conv = np.full(m.num_cells, 10.0)
+    core = np.ones(m.num_cells, dtype=bool)
+    anomaly = _continental_airy_anomaly(
+        m,
+        config,
+        core,
+        thickness_km=base_thickness,
+        convergence_thickness_km=conv,
+    )
+    continental = np.array([c.crust_type == "continental" for c in m.cells])
+    expected = (3300.0 - 2800.0) / 3300.0 * 10.0 * 1000.0
+    np.testing.assert_allclose(anomaly[continental], expected, atol=1e-6)
+    uplift = _airy_convergence_uplift(m, conv, config)
+    np.testing.assert_allclose(uplift[continental], anomaly[continental])
