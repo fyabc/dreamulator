@@ -12,10 +12,10 @@ planets:
     atmosphere:
       surface_pressure_atm: 1.0  # 字段单位 atm（1 atm = 1013.25 hPa）
       composition:
-        N2: 0.7808
+        N2: 0.780838
         O2: 0.2095
         Ar: 0.0093
-        CO2: 0.0004
+        CO2: 0.000362
       greenhouse_factor: 33.0    # ~33 K greenhouse warming
     hydrosphere:
       water_coverage: 0.708

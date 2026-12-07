@@ -8,7 +8,7 @@ const job: TerrainJob = {
   raster: { width: 1, height: 1, values: new Float32Array(1) }, spanKm: 150, sea: 0,
   recipe: { method: 'redraw', seed: 42, residualGain: 1 },
 }
-const gpu: WebGpuDevice = { adapter: {}, kind: 'hardware', name: 'test GPU' }
+const gpu: WebGpuDevice = { adapter: {} as GPUAdapter, kind: 'hardware', name: 'test GPU' }
 
 function stubWorker() {
   const worker = {

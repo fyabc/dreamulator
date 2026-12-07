@@ -49,6 +49,7 @@ interface MapViewerProps {
   elevation: Float32Array | null
   terrainSource?: TerrainSource
   voronoiCells: VoronoiCell[]
+  windCells?: VoronoiCell[]
   cvtMesh?: CVTMesh | null
   layers?: Record<ColorMode, number>
   onZoomChange?: (zoom: number) => void
@@ -59,6 +60,7 @@ interface MapViewerProps {
     containerHeight: number
   }) => void
   onCursorMove?: (info: CursorInfo | null) => void
+  inspectTerrainOnTap?: boolean
   onCellHover?: (cellId: number | null) => void
   onCellClick?: (cellId: number, ctrlKey: boolean) => void
   /** Fills a form with the clicked point (region centre). Takes precedence over
@@ -70,6 +72,7 @@ interface MapViewerProps {
   /** Fired once the first frame with the baked terrain has been presented;
    *  the page keeps its loading placeholder up until then. */
   onReady?: () => void
+  onScalarFrameRendered?: () => void
   /** Phone layout: skip idle pre-bakes that would hold extra 8 MB textures. */
   lowMemory?: boolean
   /** L1 display colour texture (backend raster); falls back to the bake path. */
@@ -134,14 +137,17 @@ export default function MapViewer({
   voronoiCells,
   cvtMesh,
   layers,
+  windCells,
   onZoomChange,
   onViewStateChange,
   onCursorMove,
+  inspectTerrainOnTap = false,
   onCellHover,
   onCellClick,
   onPickPoint,
   onClearSelection,
   onReady,
+  onScalarFrameRendered,
   lowMemory = false,
   displayTexture = null,
   viewResetRevision = 0,
@@ -321,6 +327,10 @@ export default function MapViewer({
   const gpuWarmRef = useRef(gpuWarmOverlays)
   gpuCompositeRef.current = gpuRenderComposite
   gpuWarmRef.current = gpuWarmOverlays
+  const scalarFrameRef = useRef({ scalarThematic, onScalarFrameRendered })
+  useEffect(() => {
+    scalarFrameRef.current = { scalarThematic, onScalarFrameRendered }
+  }, [scalarThematic, onScalarFrameRendered])
 
   // Pre-bake and upload the common overlays while the page is idle: the first
   // temperature/precipitation selection then costs only one composite pass.
@@ -481,6 +491,7 @@ export default function MapViewer({
   // --- Continuous render loop ---
   useEffect(() => {
     let rafId: number
+    let renderedScalar: typeof scalarThematic = null
     const loop = () => {
       const renderer = rendererRef.current
       const scene = sceneRef.current
@@ -510,6 +521,11 @@ export default function MapViewer({
         // Compose layer textures into the shared target (cheap fullscreen quad).
         gpuCompositeRef.current?.(renderer)
         renderer.render(scene, camera)
+        const scalarFrame = scalarFrameRef.current
+        if (scalarFrame.scalarThematic !== renderedScalar) {
+          renderedScalar = scalarFrame.scalarThematic
+          if (renderedScalar) scalarFrame.onScalarFrameRendered?.()
+        }
         if (!readyNotified.current) {
           readyNotified.current = true
           onReadyRef.current?.()
@@ -736,9 +752,10 @@ export default function MapViewer({
         (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
       // Plain click pans (desktop); a tap selects the cell on touch devices.
       if (!ctrl && !isTouch) return
-      if (!cellIdMap && !trialTemperature) return
+      const canReadRaster = inspectTerrainOnTap || Boolean(trialTemperature)
+      if (!cellIdMap && !canReadRaster) return
       const cellId = cellAtLonLat(ll.lon, ll.lat)
-      if (cellId >= 0 || trialTemperature) {
+      if (cellId >= 0 || canReadRaster) {
         if (cellId >= 0) onCellClick?.(cellId, ctrl)
         // A tap fires no mousemove, so update cursor/hover explicitly.
         const ep = lonLatToArrayPixel(ll, mapW, mapH)
@@ -755,7 +772,7 @@ export default function MapViewer({
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [cellIdMap, cellAtLonLat, trialTemperature, unproject, onCellClick, onPickPoint, elevation, elevMin, elevMax, mapW, mapH, onCursorMove, onCellHover, terrainSource, voronoiCells],
+    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, elevation, elevMin, elevMax, mapW, mapH, onCursorMove, onCellHover, terrainSource, voronoiCells],
   )
 
   const handleDoubleClick = useCallback(
@@ -864,7 +881,7 @@ export default function MapViewer({
           <FlowParticles
             projectRef={mapPointProjectRef}
             kind="wind"
-            cells={voronoiCells}
+            cells={windCells ?? voronoiCells}
             opacity={layers?.winds ?? 0}
             monthlyWindEast={monthlyWindEast}
             monthlyWindNorth={monthlyWindNorth}
@@ -896,6 +913,7 @@ export default function MapViewer({
         selectedCells={selectedCells}
         regionBoundary={regionBoundary}
         currentOpacity={particleMode || trialTemperature ? 0 : layers?.currents ?? 0}
+        windCells={windCells}
         windOpacity={particleMode || trialTemperature ? 0 : layers?.winds ?? 0}
         monthlyWindEast={monthlyWindEast}
         monthlyWindNorth={monthlyWindNorth}

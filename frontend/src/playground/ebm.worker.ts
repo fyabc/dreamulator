@@ -1,5 +1,6 @@
 import { decode } from '@msgpack/msgpack'
-import type { ClimateTrialForcing, ClimateTrialJob, SavedClimateTrial } from '../api/climateTrials'
+import type { BrowserClimateSolver, ClimateTrialForcing, ClimateTrialJob, SavedClimateTrial } from '../api/climateTrials'
+import type { OrogenGridForcing } from '../climate-core/orogenGridExchange'
 
 export type BrowserHeightmapMapping =
   | { mode: 'range'; min_m: number; max_m: number; sea_level_m: number }
@@ -9,6 +10,7 @@ export type BrowserHeightmapMapping =
 export interface BrowserEbmRequest {
   runtime: string
   solver: string
+  climateSolver: BrowserClimateSolver
   mesh: string | { image: Blob; name: string; sha256: string; mapping: BrowserHeightmapMapping }
   cells: number
   forcing: Partial<ClimateTrialForcing>
@@ -55,7 +57,8 @@ self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
     py.unpackArchive(await resource(request.solver), 'zip', { extractDir: '/solver' })
 
     error = 'browser_source'
-    py.globals.set('trial_request', JSON.stringify({ config: request.config, forcing: request.forcing }))
+    py.globals.set('trial_request', JSON.stringify({ config: request.config, forcing: request.forcing,
+      solver: request.climateSolver }))
     py.globals.set('report_progress', (json: string) => send({ progress: JSON.parse(json) as Progress }))
     if (typeof request.mesh === 'string') {
       send({ progress: { stage: 'reading' } })
@@ -85,6 +88,16 @@ Path('/elevation.png').unlink()
 `)
     }
     error = 'browser_run'
+    if (request.climateSolver === 'orogen') {
+      const { solveOrogenGrid } = await import('../climate-core/orogenGridExchange')
+      py.globals.set('solve_orogen_grid', (forcing: string) => {
+        const surface = new Uint8Array(py.FS.readFile('/surface.f64'))
+        const { packed, metadata } = solveOrogenGrid(JSON.parse(forcing) as OrogenGridForcing,
+          new Float64Array(surface.buffer), stage => send({ progress: { stage: `fast.${stage}` } }))
+        py.FS.writeFile('/climate.f32', new Uint8Array(packed.buffer))
+        return JSON.stringify(metadata)
+      })
+    }
     await py.runPythonAsync(`
 import json, sys
 from pathlib import Path
@@ -93,11 +106,19 @@ if '/solver' not in sys.path:
 from dreamulator.climate_trial import BROWSER_TRIAL_MAX_CELLS, TrialForcing, TrialSource, compute_trial
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 request = json.loads(trial_request)
+
+def solve_grid(surface, forcing):
+    import numpy as np
+    surface.astype('<f8', copy=False).tofile('/surface.f64')
+    metadata = json.loads(solve_orogen_grid(json.dumps(forcing, allow_nan=False)))
+    return np.fromfile('/climate.f32', dtype='<f4'), metadata
+
 compute_trial(
     TrialSource(TerrainPipelineConfig.from_dict(request['config']), Path('/mesh.bin')),
     TrialForcing.model_validate(request['forcing']), Path('/result'),
     BROWSER_TRIAL_MAX_CELLS * 32 * 1024,
     diagnostic_pngs=False, on_progress=lambda progress: report_progress(progress.model_dump_json()),
+    fast_grid_solver=solve_grid if request['solver'] == 'orogen' else None,
 )
 `)
 
@@ -127,6 +148,8 @@ result = Path('/result')
     const monthly = read('climate_monthly.msgpack')
     const yearly = read('climate_yearly.msgpack')
     const inputs = JSON.parse(py.FS.readFile('/result/inputs.json', { encoding: 'utf8' })) as SavedClimateTrial['inputs']
+    // The static solver archive ships Python sources without installed package metadata.
+    inputs.solver_version = __APP_VERSION__
     send({ products: { geometry, fields, monthly, yearly, geometryBytes, fieldBytes, terrain, inputs } },
       [...buffers, monthly, yearly, geometryBytes, fieldBytes, ...(terrain ? [terrain] : [])])
   } catch (cause) {

@@ -23,7 +23,8 @@ export default function SavedClimateTrials({ world }: { world: string }) {
     {query.data?.length === 0 && <p className="text-gray-400">{t('ebm.saved.empty')}</p>}
     {!!query.data?.length && <ul className="divide-y divide-space-border border-y border-space-border">
       {query.data.map(result => {
-        const label = t('ebm.saved.entry', { planet: result.planet, date: date.format(new Date(result.saved_at)) })
+        const model = result.solver === 'orogen' ? t('ebm.model.fast.name') : 'EBM'
+        const label = t('ebm.saved.entry', { model, planet: result.planet, date: date.format(new Date(result.saved_at)) })
         return <li key={result.id} className="flex items-center gap-2 py-1">
           <Link to={savedClimateMapPath(world, result)} className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded px-2 hover:bg-space-surface">
             <span className="min-w-0 break-words">

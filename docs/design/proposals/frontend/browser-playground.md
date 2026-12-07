@@ -1,7 +1,7 @@
 # 浏览器计算路线
 
-> 状态：部分实现。温度预览和限量网格的完整 EBM 已接入，扩大网格规模与运行后端仍待验证。
-> 立项日期：2026-10-23。
+> 状态：部分实现。立项日期：2026-10-23。
+> 现行实现：[浏览器计算接口](../../pipelines/frontend/browser-playground.md)与[独立 EPS 地图入口](../../pipelines/climate/ourwebeps-code-map.md#先选对入口)。未实现：扩大网格规模，以及正式开放 EPS 与 EPS++。
 
 ## 目标与已有基础
 
@@ -23,9 +23,31 @@
 1. **本机 EBM 和结构化进度见[技术参考](../../pipelines/frontend/browser-playground.md#本机-ebm)。** 验收用相同输入、网格和引擎版本对照年均、逐月结果和分类，覆盖 4K 地球模型样例及演示世界。取消能力以执行后端能够安全终止任务为准。
 2. **本机 EBM 的独立结果保存见[技术参考](../../pipelines/frontend/browser-playground.md#草稿结果与备份)。**
 3. **将静态站作为独立验收门槛。** [技术参考](../../pipelines/frontend/browser-playground.md#完整-ebm)维护浏览器完整 EBM 的接入方式。以相同输入比较浏览器和原生串行产物的网格、年均和逐月数据、分类和水汽收支。提高支持的网格规模前，须独立验收首次加载、耗时、内存和取消，不通过降级计算冒充完整 EBM。
-4. **再接 EPS，最后扩展 EPS++。** EPS 在同初始条件、边界条件、物理开关、分辨率和时间步长下，对照固定版本的 Fortran ExoPlaSim。短程检查数值与预算，长程比较气候统计和空间分布，不要求两个混沌轨迹长期逐格一致。[ExoPlaSim 的快照与高频输出](https://exoplasim.readthedocs.io/en/latest/source/exoplasim.html)可作为拆分积分步长与显示采样频率的参照。EPS++ 在 EPS 通过对照后逐项加入耦合过程，先检查守恒，再验证气候影响。用户看到的时间模式由[气候求解器与时间模式](frontend-entry.md#气候求解器与时间模式)定义。
+4. **再接 EPS，最后扩展 EPS++。** 两者的接入与验收遵循下文的[浏览器环流模式设计](#浏览器环流模式设计)。
 
 EBM 和 GCM 的输出对齐不要求同时拥有全部物理过程。云量列入独立科学工作：先验证逐格逐月的云量诊断能否通过独立参照，再决定短波与长波反馈是否能改善辐射收支、温度和降水。总云量不能替代云顶结构，也不以降水着色冒充云。已有约束、候选与否证结果由[柱辐射场提案](../climate/column-radiation-field.md)维护。它不阻塞完整 EBM 的试算接入，也不为 EBM 增加瞬时云帧。
+
+## 浏览器环流模式设计
+
+**EPS 的职责是独立实现一个能与 ExoPlaSim 对照的大气环流基线。** 原生 Fortran ExoPlaSim 3.4.2 和 [WebEPS 的 WebGPU 实现](https://github.com/ryoung48/web-exoplasim/blob/170ed28611ed56ef994626be3ada1c843ba26405/docs/climate/exoplasim-webgpu.md)作为对照工具。外部 WebEPS 入口用上游求解器验证[地图侧即时快照接口](../../pipelines/frontend/browser-playground.md#eps-即时快照接口)。地球观测主干不参加模拟，也不写入模型结果。
+
+公开手册、论文和固定版本的原版对照共同提供方程、输入和检验依据。实现模块记录科学来源和验证用例，发布前核查实际打包模块、随站资产与许可。现行对照版本和分发边界见[独立 EPS 的来源与分发边界](../../pipelines/climate/ourwebeps-validation.md#独立-eps-的来源与分发边界)。
+
+### 独立 EPS 的 T21 规格
+
+[核心与基准规格](../climate/eps-core.md)定义干湿基准、复现规程与数值验收。[独立实现复验](../../pipelines/climate/ourwebeps-validation.md)记录现有入口和实际分发边界。
+正式接入保留求解器版本、有效强迫、输入指纹、原生网格、单位和统计窗。优先开放真正进入求解器的自转、倾角、偏心率、辐照、气压和二氧化碳。地图交互的时间模式由[前端入口提案](frontend-entry.md#气候求解器与时间模式)维护。
+
+EPS++ 从独立 EPS 延伸，共用动力核心和数据接口。海洋耦合先核对关闭扩展时的基线复现和开启后的热量收支，再与同输入的 EPS 比较区域温度、风与降水。
+
+### 开发者预览与正式开放
+
+开发者预览见[源码导航](../../pipelines/climate/ourwebeps-code-map.md#先选对入口)。
+正式开放前，按世界分支和图层契约验收有效输入、保存、恢复及下游读取。发布验收还包括冻结的数值口径、目标设备实卡复验和成品来源检查。
+
+### EPS 精度策略与对照口径
+
+[独立 EPS 精度说明](../../pipelines/climate/ourwebeps-precision.md)维护算术选择及长期复验边界。[外部 WebEPS 接入复验](../../pipelines/climate/ourwebeps-validation.md#外部-webeps-的接入复验)核对同一外部引擎在页面适配前后的行为。原版 ExoPlaSim 用作独立实现的数值对照。
 
 ## 验收与不采用的方向
 

@@ -98,7 +98,8 @@
     "footerBuilt": "构建于"
   },
   "devMode": {
-    "toggle": "开发者模式"
+    "toggle": "开发者模式",
+    "forced": "此预览始终开启开发者模式。"
   },
   "experimental": {
     "toggle": "实验功能"

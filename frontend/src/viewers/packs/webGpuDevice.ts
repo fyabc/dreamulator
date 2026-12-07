@@ -14,8 +14,8 @@ interface BrowserGpu {
   requestAdapter(options: { powerPreference: 'high-performance' }): Promise<BrowserAdapter | null>
 }
 
-export type WebGpuDevice = {
-  adapter: BrowserAdapter
+export type WebGpuDevice<Adapter extends BrowserAdapter = GPUAdapter> = {
+  adapter: Adapter
   kind: 'hardware' | 'software' | 'unknown'
   name: string | null
 }
@@ -30,9 +30,11 @@ export function getWebGpuDevice() {
   })
 }
 
+export function detectWebGpu(): Promise<WebGpuDevice | null>
+export function detectWebGpu(gpu: BrowserGpu): Promise<WebGpuDevice<BrowserAdapter> | null>
 export async function detectWebGpu(
-  gpu = (globalThis.navigator as (Navigator & { gpu?: BrowserGpu }) | undefined)?.gpu,
-): Promise<WebGpuDevice | null> {
+  gpu: BrowserGpu | undefined = globalThis.navigator?.gpu,
+): Promise<WebGpuDevice<BrowserAdapter> | null> {
   try {
     const adapter = await gpu?.requestAdapter({ powerPreference: 'high-performance' })
     if (!adapter) return null

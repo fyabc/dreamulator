@@ -105,6 +105,8 @@ export default defineConfig(({ mode, isPreview }) => {
       // they go to their own directory so `dreamulator serve`, which mounts
       // `dist/`, never hands out a read-only bundle as if it were the app.
       outDir: env.VITE_STATIC_MODE === 'true' ? 'dist-static' : 'dist',
+      // Vite emits Worker assets before Rollup removes the disabled loader.
+      rollupOptions: env.VITE_OUR_WEB_EPS_PREVIEW === '1' ? undefined : { external: ['./ourEpsPreview'] },
     },
     optimizeDeps: {
       esbuildOptions: {

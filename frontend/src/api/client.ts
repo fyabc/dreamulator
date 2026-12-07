@@ -923,6 +923,9 @@ async function getClimateProducts(path: string): Promise<ClimateTrialProducts> {
 }
 
 export const api = {
+  startBrowserWorldBuild: (world: string, planet: string, signal: AbortSignal) =>
+    staticApi.startClimateTrial(world, planet, null, {}, signal, 'build'),
+
   getClimateTrialInputs: (world: string, planet: string, branch: string | null) => isStaticMode()
     ? staticApi.getClimateTrialInputs(world, planet, branch)
     : fetchJson<ClimateTrialForcing>(`${climateTrialsPath(world, planet)}/inputs${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, { cache: 'no-store' }),

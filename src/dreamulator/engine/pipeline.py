@@ -80,6 +80,7 @@ def run_pipeline(
     start_layer: Layer | str | None = None,
     on_progress: Callable[[PipelineEvent], None] | None = None,
     engine_parameters: dict[str, dict[str, object]] | None = None,
+    prefer_fast_climate: bool = False,
 ) -> list[EngineResult]:
     """Run the engine pipeline in dependency order.
 
@@ -92,6 +93,7 @@ def run_pipeline(
         branch: Branch name to build (None for root world).
         start_layer: Start building from this layer (skip earlier layers).
         on_progress: Observe engine boundaries and reported steps without estimating progress.
+        prefer_fast_climate: Use the CLI fast climate solver when its runtime and inputs support it.
 
     Returns:
         List of EngineResults from each engine run.
@@ -197,6 +199,11 @@ def run_pipeline(
             layer_output_dir=layer_output_dir,
             maps_output_dir=maps_output_dir,
         )
+        if prefer_fast_climate and engine.name == "climate":
+            from .climate import ClimateEngine
+
+            if isinstance(engine, ClimateEngine):
+                engine.prefer_fast_solver = True
 
         # Skip if outputs exist and engine was neither forced nor stale.
         # --force bypasses everything; stale means an upstream engine

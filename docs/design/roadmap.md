@@ -151,7 +151,8 @@
 | P1 | **正式世界参数编辑**：在首次构建前及查看结果后使用同一个[世界参数入口](proposals/frontend/frontend-entry.md#正式世界参数编辑)，保存输入与重新构建分开。 | 在创作旅程打通后安排。 | ★★★★ |
 | P1 | **开发工作台：正式/开发结果与地图内构建**：第一、二阶段已实现（2026-11-24）——气候模式开关迁到世界栏并写入 URL，构建计划与地图内 `start_layer` 构建上线；参数实验台首批已实现（四个行星参数）；后续为参数实验台演示级改版（P1）、网格/水覆盖登记、按层开发台（P2）与浏览器全层构建。见[参数归属提案](proposals/frontend/parameter-ownership.md)与[开发工作台提案](proposals/frontend/development-workbench.md)。 | 四步，见提案。 | ★★★★ |
 | P1 | **试算接入完整 EBM**：先复用本机正式气候管线并显示阶段进度。见[气候接入顺序](proposals/frontend/browser-playground.md#完整气候接入与验证顺序)。 | 先验收本机版本，再验证静态站的同核运行。 | ★★★★ |
-| P2 | **EPS 与 EPS++**：先验证 WebGPU 对原版 ExoPlaSim 的复现，再单独加入耦合扩展。见[时间模式设计](proposals/frontend/frontend-entry.md#气候求解器与时间模式)。 | 在试算结果与查看器契约稳定后推进。 | ★★★ |
+| P1 | **独立浏览器 EPS**提供 T21 干湿计算和海陆地图预览。[正式开放](proposals/frontend/browser-playground.md#开发者预览与正式开放)需要接入世界强迫和结果保存。 | 验收沿用固定的原版参照、短程配对和季节统计。 | ★★★★ |
+| P2 | **EPS++**：基线通过后，单独验证守恒的海洋热输运。见[浏览器环流模式设计](proposals/frontend/browser-playground.md#浏览器环流模式设计)。 | 依赖独立 EPS 的物理基线，不依赖更高分辨率。 | ★★★ |
 | P2 | **快速气候的云量与辐射**：评估逐月云量能否独立验证，并检查辐射反馈。见[柱辐射场提案](proposals/climate/column-radiation-field.md)。 | 单独开展，不阻塞 EBM 试算。 | ★★★ |
 | P3 | **草案七转正 + Hycean 调研**（创作线） | ①1–2 天 ②周级 | ★★ |
 | P2 | **earth 观测锚 1km 升级**（CHELSA/WorldClim 30″ 面积加权聚合；须在 LGM 分支之前） | 1–2 天 | ★★★ |

@@ -44,7 +44,7 @@ A fantasy world building and simulation tool grounded in real science. Starting 
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/) (Python package manager)
-- Node.js 20+ and npm
+- Node.js 22.18+ for the default fast CLI climate solver. npm is needed to build the web UI.
 
 ### Installation
 
@@ -61,6 +61,10 @@ uv sync --all-extras
 # or upgrading dependencies, then review and commit the lockfile changes)
 cd frontend && npm ci && cd ..
 ```
+
+For CLI-only use, the Python install and a supported Node.js executable in
+`PATH` are sufficient. The fast solver ships with Dreamulator and runs offline.
+When Node is unavailable, CLI builds use the Python EBM.
 
 ### Create Your First World
 
@@ -197,7 +201,7 @@ See `docs/usage/cli.md` for deployment options and the `dreamulator serve` comma
 | [Architecture](docs/design/architecture.md) | Project architecture, layer system, branching, input/derived separation |
 | [Harness / Guard Axis](docs/design/proposals/methodology/harness.md) | Validation, audit, and setting-maintenance: the guard axis orthogonal to the simulation engine |
 | [Terrain Pipeline](docs/design/pipelines/geology/geological-pipeline.md) | 12-stage algorithm, Cortial 2019 plate partitioning, geography.yaml anchoring |
-| [Climate Engine](docs/design/pipelines/climate/climate-pipeline.md) | 1D spectral EBM + Hadley circulation + mass-conserving moisture budget + monsoon dynamics + Köppen classification |
+| [Climate Engine](docs/design/pipelines/climate/climate-pipeline.md) | Fast seasonal climate in TypeScript, Python EBM compatibility, frozen GCM fields, and shared map outputs |
 
 ## Roadmap
 

@@ -10,7 +10,7 @@ const maxAssetBytes = 32 * 2 ** 20
 
 export function restoreBrowserEbm(id: string, value: unknown, assets: SavedBrowserEbm['assets']): SavedBrowserEbm {
   const metadata = value as SavedBrowserEbm['metadata'] | null
-  if (!metadata || metadata.id !== id || metadata.format !== 1 || metadata.solver !== 'ebm' ||
+  if (!metadata || metadata.id !== id || metadata.format !== 1 || !['ebm', 'orogen'].includes(metadata.solver) ||
       typeof metadata.planet !== 'string' || !identifier.test(metadata.planet) ||
       !(metadata.branch === null || (typeof metadata.branch === 'string' && identifier.test(metadata.branch))) ||
       !Number.isFinite(Date.parse(metadata.saved_at)) || !Number.isSafeInteger(metadata.cells) ||

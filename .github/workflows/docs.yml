@@ -2,7 +2,8 @@
 # checkers on documentation changes. Code docstrings and UI help also name
 # docs paths, so code changes trigger the same job.
 #
-# All checkers are stdlib-only — plain python, no dependency install.
+# The documentation checks run with the standard library. The agent and
+# guard regression tests use pytest and PyYAML.
 
 name: docs
 
@@ -16,6 +17,12 @@ on:
       - "packages/**"
       - "frontend/src/**"
       - ".agents/skills/**"
+      - ".claude/skills/**"
+      - ".githooks/**"
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - "**/AGENTS.md"
+      - "**/CLAUDE.md"
       - "benchmarks/**"
       - "README.md"
       - "README.zh-CN.md"
@@ -30,6 +37,12 @@ on:
       - "packages/**"
       - "frontend/src/**"
       - ".agents/skills/**"
+      - ".claude/skills/**"
+      - ".githooks/**"
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - "**/AGENTS.md"
+      - "**/CLAUDE.md"
       - "benchmarks/**"
       - "README.md"
       - "README.zh-CN.md"
@@ -41,19 +54,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: pipelines file:line / symbol references
-        run: python scripts/dev/check_doc_refs.py
+      - name: Documentation checks
+        env:
+          DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python scripts/dev/check_docs.py --base "${DOCS_BASE:-HEAD}"
 
-      - name: proposals file:line references (symbols advisory)
-        run: python scripts/dev/check_doc_refs.py --docs docs/design/proposals --allow-missing-symbols
-
-      - name: Code and UI docs-path references
-        run: python scripts/dev/check_code_doc_paths.py
-
-      - name: Markdown link check
-        run: python scripts/dev/check_markdown_links.py
+      - name: Agent instructions and documentation guard tests
+        run: |
+          python -m pip install pytest PyYAML
+          python -m pytest -o addopts= -q tests/test_agent_instructions.py tests/test_doc_hygiene.py

@@ -1,5 +1,48 @@
 {
   "badge": "Experimental",
+  "epsPreview": {
+    "open": "Open EPS live preview",
+    "title": "EPS live preview",
+    "run": "Model run",
+    "subtitle": "T21 aquaplanet · Development only",
+    "start": "Run EPS",
+    "pause": "Pause",
+    "resume": "Resume",
+    "stop": "Stop",
+    "current": "Current",
+    "temperature": "2 m air temperature",
+    "world": {
+      "description": "Uses the current terrain and sea level on a 64 × 32 Gaussian grid. This preview uses standard forcing and shows the current temperature and wind.",
+      "inputUnavailable": "Waiting for the map surface and surface gravity.",
+      "loading": "Preparing the model terrain and starting WebGPU…",
+      "landCells": "Land grid cells",
+      "peak": "Highest model terrain",
+      "temperature": "Lowest atmospheric layer temperature"
+    },
+    "wind": "Lowest-layer winds",
+    "description": "This all-ocean planet runs on a 64 × 32 Gaussian grid with 10 atmospheric layers. The preview does not use or save world data. The wind field is still being checked against ExoPlaSim.",
+    "details": "Technical details",
+    "time": "Model time",
+    "step": "Model step",
+    "stepRate": "Model steps/s",
+    "frameRate": "Map updates/s",
+    "frameRateHelp": "New model snapshots drawn on the map, not the screen refresh rate.",
+    "modelTime": "Year {{year}}, month {{month}}, day {{day}}, {{hour}}:{{minute}}",
+    "point": "Map reading",
+    "pointHint": "Hover over the map after the first frame arrives.",
+    "coordinates": "Latitude and longitude",
+    "eastWind": "Eastward component",
+    "northWind": "Northward component",
+    "status": {
+      "idle": "Ready to run",
+      "loading": "Starting WebGPU and computing the first frame…",
+      "running": "Running",
+      "pausing": "Finishing queued steps…",
+      "paused": "Paused",
+      "stopped": "Stopped",
+      "failed": "The EPS run stopped with an error."
+    }
+  },
   "ebm": {
     "title": "Climate Lab",
     "previewTitle": "Climate Lab · Temperature Preview",
@@ -23,8 +66,10 @@
         "name": "EBM",
         "help": "The energy balance model runs Dreamulator’s fast climate solver and provides annual and monthly layers."
       },
+      "fast": { "name": "Fast climate" },
       "eps": {
         "name": "EPS",
+        "previewHelp": "Runs the current world’s terrain with the experimental WebGPU climate model.",
         "help": "A WebGPU reimplementation of ExoPlaSim that simulates atmospheric circulation one time step at a time. (In development)"
       },
       "epsPlus": {
@@ -58,7 +103,7 @@
       "restoredHelp": "You are viewing a saved trial. Its layers and elevation come from this run and do not change when the official map is rebuilt.",
       "newTrial": "Start a new trial",
       "empty": "This world has no saved climate trials yet.",
-      "entry": "EBM · {{planet}} · {{date}}",
+      "entry": "{{model}} · {{planet}} · {{date}}",
       "scope": "{{branch}}, {{cells}} grid cells",
       "delete": "Delete",
       "deleteNamed": "Delete the trial “{{name}}”?",
@@ -77,7 +122,7 @@
     },
     "stage": {
       "queued": "Start local computation",
-      "browserQueued": "Prepare browser trial",
+      "browserQueued": "Prepare browser computation",
       "browserRuntime": "Load browser solver",
       "browserMesh": "Build the model grid from the original heightmap",
       "reading": "Read the geological mesh",
@@ -88,7 +133,17 @@
       "koppen": "Classify climates",
       "writeback": "Prepare cell data",
       "export": "Export map layers",
-      "loading": "Load trial layers"
+      "fastPrepare": "Prepare the climate grid",
+      "fast": {
+        "initialTemperature": "Compute initial temperature and ice",
+        "initialCirculation": "Compute initial winds and ocean transport",
+        "coupledTemperature": "Recompute temperature with ocean transport",
+        "circulation": "Update winds and ocean transport",
+        "precipitation": "Solve moisture budget and precipitation",
+        "finalTemperature": "Compute final monthly temperature"
+      },
+      "fastProject": "Project climate onto the world grid",
+      "loading": "Load climate layers"
     },
     "error": {
       "browser_grid_limit": "This grid exceeds the browser EBM’s size limit. Use a local server or switch to the temperature preview.",

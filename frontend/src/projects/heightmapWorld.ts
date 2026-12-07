@@ -91,8 +91,13 @@ export function heightmapMapMetadata(world: HeightmapWorld): MapResultMetadata {
 export function heightmapEbmSource({ params, heightmap, mapping, seed, meshCells }: HeightmapWorld): BrowserEbmSource {
   const forcing = { axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays,
     albedo: params.albedo, greenhouse_warming_k: params.greenhouseK }
+  // The fast core uses its own surface albedo and longwave radiation. Preserve explicit legacy settings.
+  const buildSolver = params.albedo === EARTH_PARAMS.albedo && params.greenhouseK === EARTH_PARAMS.greenhouseK
+    ? 'orogen' : 'ebm'
   return { cells: meshCells, forcing, mesh: { image: heightmap.original, name: heightmap.filename, sha256: heightmap.sha256, mapping },
-    config: { seed, num_nodes: meshCells, elevation_source: 'imported', stellar_luminosity_sol: params.luminosity,
+    buildSolver, config: { seed, num_nodes: meshCells, elevation_source: 'imported',
+      sea_level_offset_m: mapping.mode === 'range' ? mapping.sea_level_m : 0,
+      stellar_luminosity_sol: params.luminosity,
       orbital_distance_au: params.distanceAu, orbital_period_days: params.yearDays, variable_lapse_rate: params.variableLapse,
       axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays, albedo: params.albedo,
       greenhouse_warming_K: params.greenhouseK } }
@@ -411,7 +416,7 @@ async function worldFiles(world: HeightmapWorld) {
     rotation_period_days: params.rotationDays, axial_tilt_deg: params.tiltDeg, albedo: params.albedo,
     atmosphere: { surface_pressure_atm: 1, composition: { N2: 0.78, O2: 0.21, Ar: 0.01 }, greenhouse_factor: params.greenhouseK },
   }] })
-  put(`${geologicalInput}/terrain_config.yaml`, { num_nodes: meshCells })
+  put(`${geologicalInput}/terrain_config.yaml`, { num_nodes: meshCells, seed })
   put(`${geologicalInput}/elevation_imports.yaml`, { [heightmapPlanet]: { sha256: heightmap.sha256, provenance: {
     source_format: `png-${heightmap.raster.depth}bit`, source_filename: heightmap.filename, source_resolution: dimensions,
     output_resolution: dimensions, mapping, imported_at: created,

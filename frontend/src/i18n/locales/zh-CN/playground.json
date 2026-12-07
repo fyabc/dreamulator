@@ -1,5 +1,48 @@
 {
   "badge": "实验",
+  "epsPreview": {
+    "open": "打开 EPS 实时预览",
+    "title": "EPS 实时预览",
+    "run": "运行状态",
+    "subtitle": "T21 全海洋行星 · 仅供开发验证",
+    "start": "运行 EPS",
+    "pause": "暂停",
+    "resume": "继续",
+    "stop": "停止",
+    "current": "当前",
+    "temperature": "2 米气温",
+    "world": {
+      "description": "读取当前高程和海陆分布，在 64 × 32 高斯网格上运行。预览使用标准气候强迫，显示当前气温和风场。",
+      "inputUnavailable": "正在等待地图地表数据和天体重力。",
+      "loading": "正在转换模式地形并启动 WebGPU…",
+      "landCells": "陆地格点",
+      "peak": "模式地形最高点",
+      "temperature": "最低大气层气温"
+    },
+    "wind": "最低大气层风场",
+    "description": "样例是一颗全海洋行星，使用 64 × 32 高斯网格和 10 层大气。预览不读取或保存世界数据，风场仍在与 ExoPlaSim 原版对照验证。",
+    "details": "技术详情",
+    "time": "模式时间",
+    "step": "模式步数",
+    "stepRate": "模式步/秒",
+    "frameRate": "地图更新/秒",
+    "frameRateHelp": "统计画到地图上的新模式快照，不是屏幕刷新率。",
+    "modelTime": "第 {{year}} 年 {{month}} 月 {{day}} 日 {{hour}}:{{minute}}",
+    "point": "点位读数",
+    "pointHint": "首帧出现后，将鼠标移到地图上查看读数。",
+    "coordinates": "纬度和经度",
+    "eastWind": "向东分量",
+    "northWind": "向北分量",
+    "status": {
+      "idle": "等待运行",
+      "loading": "正在启动 WebGPU 并计算首帧…",
+      "running": "正在运行",
+      "pausing": "正在完成已排队的时间步…",
+      "paused": "已暂停",
+      "stopped": "已停止",
+      "failed": "EPS 运行出错，已停止。"
+    }
+  },
   "ebm": {
     "title": "气候实验台",
     "previewTitle": "气候实验台 · 温度预览",
@@ -23,8 +66,10 @@
         "name": "EBM",
         "help": "能量平衡模型。使用 Dreamulator 的气候管线快速求解，提供年均和逐月图层。"
       },
+      "fast": { "name": "快速气候" },
       "eps": {
         "name": "EPS",
+        "previewHelp": "使用当前世界的地形运行实验性的 WebGPU 气候模型。",
         "help": "在 WebGPU 上复现 ExoPlaSim 的大气环流模型，按时间步推进气候。（开发中）"
       },
       "epsPlus": {
@@ -58,7 +103,7 @@
       "restoredHelp": "正在查看已保存的试算结果。图层和高程来自这次试算，不会随正式地图重新构建而变化。",
       "newTrial": "开始新试算",
       "empty": "此世界还没有保存过气候试算。",
-      "entry": "EBM · {{planet}} · {{date}}",
+      "entry": "{{model}} · {{planet}} · {{date}}",
       "scope": "{{branch}}，{{cells}} 个网格单元",
       "delete": "删除",
       "deleteNamed": "删除试算「{{name}}」？",
@@ -77,7 +122,7 @@
     },
     "stage": {
       "queued": "启动本机计算",
-      "browserQueued": "准备浏览器试算",
+      "browserQueued": "准备浏览器计算",
       "browserRuntime": "载入浏览器计算组件",
       "browserMesh": "从原始高程生成模式网格",
       "reading": "读取已有地质网格",
@@ -88,7 +133,17 @@
       "koppen": "计算气候分类",
       "writeback": "整理模式单元数据",
       "export": "导出地图图层",
-      "loading": "载入试算图层"
+      "fastPrepare": "准备气候计算网格",
+      "fast": {
+        "initialTemperature": "计算初始温度和冰雪",
+        "initialCirculation": "计算初始风场与海洋输热",
+        "coupledTemperature": "结合海洋输热重算温度",
+        "circulation": "更新风场与海洋输热",
+        "precipitation": "求解水汽收支与降水",
+        "finalTemperature": "计算最终逐月温度"
+      },
+      "fastProject": "将气候映射回世界网格并分类",
+      "loading": "载入气候图层"
     },
     "error": {
       "browser_grid_limit": "此网格超过浏览器完整 EBM 的规模上限。请使用本机版，或改用温度预览。",

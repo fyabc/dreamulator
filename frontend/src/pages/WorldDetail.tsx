@@ -784,10 +784,10 @@ export default function WorldDetail() {
                 derived={localWorld ? latestClimate && (
                   <dl className="grid grid-cols-2 gap-4 text-sm">
                     {[
-                      [t('browserOverview.climate.solver'), `EBM ${latestClimate.inputs.solver_version}`],
+                      [t('browserOverview.climate.solver'), `${latestClimate.solver === 'orogen' ? t('playground:ebm.model.fast.name') : 'EBM'} ${latestClimate.inputs.solver_version}`],
                       [t('parameters.grid'), format.format(latestClimate.cells)],
                       [t('field.axialTilt'), `${format.format(latestClimate.inputs.forcing.axial_tilt_deg)}°`],
-                      [t('field.albedo'), format.format(latestClimate.inputs.forcing.albedo)],
+                      ...(latestClimate.solver === 'ebm' ? [[t('field.albedo'), format.format(latestClimate.inputs.forcing.albedo)]] : []),
                     ].map(([label, value]) => <div key={label}>
                       <dt className="text-gray-400">{label}</dt>
                       <dd className="mt-0.5 tabular-nums">{value}</dd>

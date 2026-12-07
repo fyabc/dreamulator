@@ -588,3 +588,188 @@ dreamulator.engine.climate_physics.bulk_ocean_evaporation                # 块�
 - climlab: Rose, B.E.J. https://climlab.readthedocs.io/（`EBM` / `EBM_seasonal` 的对标实现）.
 - [Energy Balance Model — Wikipedia](https://en.wikipedia.org/wiki/Energy_balance_model)
 - [Climate Sensitivity — IPCC AR6](https://www.ipcc.ch/report/ar6/wg1/)
+
+## 二维季节能量平衡
+
+在二维球面上，温度随纬度和经度变化。各格按海陆比例和结冰状态取有效面热容量 $C$。给定一个周期内的
+太阳加热、反照率和海洋输热后，可以把强迫投影到年均、周年和半年三个分量。令 $n$ 为分量的阶数，
+$\omega$ 为轨道角频率，则三个温度分量分别满足
+
+$$
+(B_n + \mathcal L + \mathcal U + \mathrm{i}n\omega C)\widehat T_n = \widehat F_n.
+$$
+
+$B_n$ 表示温度变化引起的单位面积热量损失。$\mathcal L$ 表示扩散造成的热量流出，$\mathcal U$
+表示年均风沿上风方向输送温度造成的局地变化。非零频率的储热项使温度峰值晚于加热峰值，海洋的较大热容量也减小了振幅。
+扩散在相邻格之间计算共享热通量，两个格子的热量变化相反。经度首尾相接，极点的经向热通量为零。求解时，
+沿纬圈直接解相邻格之间的耦合并在粗网格上消除大尺度误差。[二维季节求解](../../../frontend/src/climate-core/seasonalEnergyBalance.ts)
+
+以 World Orogen 为参照的温度核心用有限轮反馈更新积雪、海冰和海陆储热。雨量可估计云对短波吸收的影响，
+湿地与开阔海面可增加热带季节温度的蒸发阻尼。月中的近地气温还受到高程、风输送的位温和冬季逆温影响。
+这些闭合采用地球条件下的近似和经验参数，并在两个反馈阶段之间传递温度与积雪状态。[温度阶段](../../../frontend/src/climate-core/orogenTemperature.ts) · [North 与 Coakley，1979](https://faculty.washington.edu/battisti/589paleo2005/Papers/NorthCoakley.pdf) · [World Orogen 温度参考](https://github.com/raguilar011095/planet_heightmap_generation/blob/47edc28acc17719b6bed03e211d20eb87441c2be/v2/js/climate/temperature.js)
+
+#### 二氧化碳分压与辐射强迫
+
+快速核心接收 CO₂ 分压 `pco2Bar` 和行星总表压 `meanSeaLevelPressureHpa`。总表压须包含 CO₂。
+这两个量采用干空气口径。换算成同一单位后，相除得到 CO₂ 摩尔分数。快速核心采用 Myhre 等人
+从地球大气辐射传输计算拟合出的对数关系。快速核心将 362 ppm 定义为零强迫点，与用于
+1981–2010 年观测评分的地球默认输入一致。
+
+$$
+C_{\mathrm{ppm}} = 10^6\frac{p_{\mathrm{CO_2}}}{p_{\mathrm{total}}},
+\qquad \Delta F_{\mathrm{CO_2}}=5.35\ln\left(\frac{C_{\mathrm{ppm}}}{362}\right)\,\mathrm{W/m^2}.
+$$
+
+求解器将这项辐射强迫从线性出射长波的 203.3 W/m² 截距中扣除。CO₂ 从 362 ppm 加倍到 724 ppm 时，
+同一温度下的有效散热减少约 3.71 W/m²。显式传入 362 ppm 或省略 CO₂ 输入均施加零强迫。诊断调用可以直接指定通量。
+参考浓度和长波截距共同决定任意浓度下的散热。固定截距时，降低参考浓度会使同一浓度下的有效散热减少。
+这个近似适用于近地球背景大气的浓度变化。压力在此用于换算摩尔分数，压强展宽、背景气体和重力引起的吸收变化
+由更完整的辐射方案处理。零分压超出对数式的适用范围。[温室强迫实现](../../../frontend/src/climate-core/orogenGreenhouse.ts) · [现代地球设定](../../../data/worlds/earth/layers/geological/input/planets.yaml) · [Myhre 等，1998](https://doi.org/10.1029/98GL01908)
+
+### 季节冰反照率反馈
+
+季节反照率随月度温度阈值切换（固定点迭代 3 次）：
+
+$$\alpha(T_{summer}) = \begin{cases} \alpha_{ice} & T_{summer} < T_{freeze}\\ \alpha_{land} & T_{summer} \ge T_{freeze} \end{cases}$$
+
+- **副极地（Dfc，60°N）**：夏季融雪 → 反照率降 → 表面变暗 → 更暖；
+- **冰盖（EF，80°N）**：夏季仍冻结 → 反照率维持高 → 反射太阳 → 仍冷。
+
+这是区分 Dfc 与 EF 的本质（ice-albedo 双稳态）。不冻 cell 的季节振幅按
+$(1-\alpha_{ice})/(1-\alpha_{land})$ 缩小。
+
+### 光谱冰反照率（恒星光谱依赖）
+
+冰/雪在可见光（λ ≲ 1.1 µm）高反照、近红外（λ > 1.1 µm）强吸收，所以有效冰反照率
+取决于宿主恒星光谱（Shields et al. 2012, *Astrobiology* 12:1023）：太阳型星能量集中在
+可见 → 高冰反照（雪 0.8、冰 0.5）；M 矮星能量集中在红外 → 低冰反照（雪 0.6→0.47、
+冰 0.3→0.24），从而**抑制 M 矮星的冰反照率反馈**、拓宽宜居带。
+
+$$α_{ice}(T_{eff}) = \frac{\int α(λ)\,B_λ(T_{eff})\,dλ}{\int B_λ(T_{eff})\,dλ}$$
+
+本项目用**两段式简化**（非 Shields 逐字公式——原文用实测光谱反照率曲线 + 非普朗克
+M 矮谱）：
+
+$$α_{eff} = α_{vis}\,f_{vis} + α_{nir}\,(1-f_{vis})$$
+
+- $α_{vis}$ = `ice_albedo_surface`（默认 0.7，太阳谱下雪/冰反照）；
+- $α_{nir}$ = 0.2（近红外冰反照，代码 `_ICE_NIR_ALBEDO`）；
+- $f_{vis}$ = 黑体谱 λ < 1.1 µm 能量占比（不完全普朗克积分 `_blackbody_fraction_below`）。
+
+归一化使太阳（5772 K）精确返回 `ice_albedo_surface`（地球行为不变）：
+
+| 恒星 | T_eff | α_ice_eff |
+|------|:---:|:---:|
+| 太阳 | 5772 K | 0.700 |
+| 3930.8 K 黑体 | 3930.8 K | 0.563 |
+| 3300 K 黑体 | 3300 K | 0.486 |
+
+`stellar_temperature_k`（默认 5772）从天文层 `stellar_derived.yaml` 的 `computed_temperature`
+注入，是推导量而非自由旋钮。源码 `climate_physics.spectral_ice_albedo`。
+
+快速核心的 `stellarTemperatureK` 使用同一套 1.1 µm 分段和太阳谱归一化。它保留 5772 K 时
+Orogen 的季节雪反照率 0.325，以及常年冰雪和海冰反照率 0.60。按 Nacrea T42-712 的 4365 K
+光谱，两者分别为 0.303 和 0.525。温度求解用自己的雪冰覆盖率加权这些反照率，再计算吸收短波。
+季节冰雪覆盖、基础纬度反照率和陆地云仍由快速核心的原有机制求得。这是地球标定的两段光学近似。
+[快速核心冰雪反照率](../../../frontend/src/climate-core/orogenAlbedo.ts) · [ExoPlaSim 的双波段辐射](https://doi.org/10.1093/mnras/stac172)
+
+### 海陆热容量差（海洋性 vs 大陆性）
+
+海洋混合层热容量大（$\rho_w c_p H_{ml} \approx 2\times10^8$ J/m²/K），陆地+大气
+$\approx 2\times10^7$。热容量随距海岸距离指数插值（`seasonal_heat_capacity`，~500 km
+e-folding）。这决定 C（海洋性）vs D（大陆性）分野——伦敦 Cfb vs 温尼伯 Dfb 相差 ~27°C。
+
+### 有效热容量的周期标度（√P 穿透深度）
+
+上表常数是**地球年标定值**——周期强迫下介质只在热穿透（皮肤）深度内储热：
+
+$$\delta = \sqrt{2\kappa/\omega} \propto \sqrt{P_{orb}}$$
+
+即短年世界的季节参与层更浅、有效热容量更小（Lohmann 2020 对海洋的标度分析
+$h_T = \sqrt{k_v\,\Delta t}$，Eq. 21，并强调有效热容量「反映热量渗入介质的速率」、
+是强迫周期的属性而非介质独有；$\delta=\sqrt{2\kappa/\omega}$ 是半无限固体周期导热的
+经典结果，Carslaw & Jaeger / Turcotte & Schubert 教材）。大气柱份额 $C_{atm} =
+c_p\,p_s/g \approx 1.02\times10^7$ J/m²/K（Lohmann 2020 同值）不随周期变化——大气
+质量就在那里，穿透物理只作用于表面份额：
+
+$$C(P) = C_{atm} + (C_{earth} - C_{atm})\cdot\sqrt{P/P_{earth}}$$
+
+实现：`climate_seasonality.period_scaled_heat_capacity`（`seasonal_heat_capacity` 的
+`orbital_period_days` 参数与湖容量 override 同走此函数）。地球（P = 365.25 d）精确
+回退原值（ratio = 1）；nacrea 短年（P ≈ 100 d）表面份额 ×√(100/365.25) ≈ 0.523 →
+陆地 2×10⁷ → 1.5×10⁷、海洋 2×10⁸ → 1.1×10⁸（≈29 m 等效混合层），季节振幅放大。
+认识论类别：近似推导（份额分解的大气项来自推导常数；表面项锚在地球站点振幅标定，
+指数来自穿透物理；逐世界 $p_s/g$ 差异对集总常数二阶，取地球值）。
+
+**同一比例的水平对应物（2026-09-30 第二臂）**：海洋影响的内陆 reach 也是周期
+强迫的穿透深度——水平扩散皮肤深度 $\lambda = \sqrt{2K_h/\omega} \propto \sqrt{P}$。
+两个 Earth 标定的空间尺度随 `seasonal_penetration_ratio(P)` 重标定：
+
+- `seasonal_coastal_scale_km`（容量沿海混合 e 折，250 km）——季节机械的一部分；
+- 月度 4.1-B 距平弛豫长度（`maritime_advection_scale_km` 1500 km 的**月度孪生**
+  分支，nacrea → 785 km）——周期机械；**年平孪生是稳态场，不缩**。
+
+注意：地球 1500 km 是「平流（u·τ 气团尺度）+ 涡旋扩散」的复合标定，纯平流份额
+不随周期变化——√P 形式只标度复合中频率依赖的部分（近似推导类，nacrea 实测收口）。
+
+### 内湖热容量（淡水湖，介于海陆之间）
+
+大型内湖（里海/五大湖/程序化世界的内流海，`is_lake=True` 且 `water_class="ocean"`）
+不是海洋混合层：它们是**大陆性水体**，表面温度与上空大陆空气平衡，且淡水在 0°C 封冻。
+处理分两档（`climate_simulator.py` Stage 1）：
+
+- **季节性冰湖**（年均陆地温度 T≥0）：表面温度取陆地 EBM 温度（而非开洋 SST 剖面），
+  热容量 `seasonal_lake_heat_capacity = 4×10⁷` J/m²/K（≈ ρ_w·c_p·10 m 季节性温跃层，
+  介于陆地 2×10⁷ 与海洋 2×10⁸ 之间），月度温度再钳制 ≥0°C（淡水冰点，物理常数非地球标定）。
+  五大湖实测：冬季 0°C（观测 ~1°C）、夏季 ~19°C（观测 ~20°C）。
+- **永久冰湖**（年均 T<0，如 nacrea 78–80°N 内流海）：保留海冰面剖面（`_ocean_surface_temperature`
+  的冰分支已正确），因为封冻湖表面即冰面。
+
+### 方向性海洋调节（东西向海陆不对称，4.1-B）
+
+季节 EBM 的辐射余弦在深内陆给出 ~2× 观测振幅（莫斯科冬 −25 vs 观测 −9），因为缺**东西向**
+海洋调节——盛行西风把海洋的小振幅季节循环送进内陆。修法是**方向性海洋调节**，双孪生分工
+（`maritime_advection_scale_km`）：**年平版**（Stage 1，带冰门）把陆地年温向上风向海洋 SST
+弛豫，定年水平；**月度版**（`simulate_climate` Stage 2 后）为**距平式**——只把陆地季节距平
+向上风向海洋的距平阻尼，年均水平严格不变（水平弛豫会与年平版双重计费）：
+
+```
+A_land[m] ← (1−w)·A_land[m] + w·A_ocean[m],   w = exp(−dist_upwind / L)
+A[m] = t[m] − ⟨t⟩（季节距平；⟨⟩ = 年均，两条距平序列年均皆为零 ⇒ 保均值）
+```
+
+- `dist_upwind`：沿**物理风**（`east_north_basis` 约定，与前端 `wind_east_m_s` 一致；原始
+  `hadley_cell_wind` 的 `east = north × r̂` 指向物理西，需翻转 east 分量）逆推的上风向离岸距离；
+- L = 1500 km 海洋气团 e 折长度；
+- **振幅阻尼自然涌现**：海洋季节距平远小于陆地（海洋热容量大），阻尼把陆地过负的冬距平与
+  过正的夏距平同时压向海洋形状——冬暖、夏凉、年均不变；深内陆与高地过大的季节振幅同向受益。
+- 遗留（§7 冬季季风）：annual 西风带把哈尔滨逆推到暖渤海 → 误暖 +12.5，真实冬季应由西伯利亚
+  冷高压外流主导，待技术债 24 修方向。
+
+### 对应源码
+
+```python
+dreamulator.engine.climate_seasonality.monthly_temperature(
+    q_monthly, t_mean_c, heat_capacity, *, olr_b_wm2k, diffusion_wm2k,
+    orbital_period_days, albedo, ice_albedo, ice_threshold_c, ice_albedo_feedback,
+) -> np.ndarray  # (N, 12) 月度温度 °C
+
+dreamulator.engine.climate_seasonality.compute_seasonal_climate(...)  # 高层入口
+```
+
+### 可调参数
+
+| 参数 | 默认 | 含义 |
+|------|------|------|
+| `ebm_olr_b_wm2k` | 2.0 | 辐射阻尼 $B_{rad}$（W/m²/K，与年平 EBM 共用） |
+| `ebm_diffusion_wm2k` | 0.35 | 经向扩散 $D$（与年平 EBM 共用） |
+| `seasonal_land_heat_capacity` | 2.0e7 | 陆地+大气热容量 $C_{land}$（J/m²/K，**地球年标定值**——按世界年长 √P 自动重标定，见上节） |
+| `seasonal_ocean_heat_capacity` | 2.0e8 | 海洋混合层热容量 $C_{ocean}$（J/m²/K，同上） |
+| `seasonal_lake_heat_capacity` | 4.0e7 | 内湖季节性温跃层热容量 $C_{lake}$（J/m²/K，~10 m，同上） |
+| `seasonal_coastal_scale_km` | 500.0 | 海洋调节 e-folding 长度（km，季节机械 → 随年长 √P 重标定） |
+| `maritime_advection_scale_km` | 1500.0 | 方向性海洋调节 e-folding 长度（km，0 关闭；年平稳态版不缩，月度距平孪生随 √P） |
+| `seasonal_ice_albedo` | true | 季节冰反照率反馈开关 |
+| `ice_albedo_surface` | 0.7 | 雪/冰反照率（太阳谱下；其他恒星按 `spectral_ice_albedo` 光谱加权） |
+| `seasonal_ice_threshold_c` | 0.0 | 夏季温度低于此值视为冻结（°C） |
+
+---

@@ -9,6 +9,11 @@ const localStages = [
 ]
 const browserStages = ['queued', 'browserRuntime', ...localStages.slice(1)]
 const browserHeightmapStages = ['queued', 'browserRuntime', 'browserMesh', ...localStages.slice(1)]
+const fastBuildStages = [
+  'queued', 'browserRuntime', 'browserMesh', 'reading', 'fastPrepare',
+  'fast.initialTemperature', 'fast.initialCirculation', 'fast.coupledTemperature',
+  'fast.circulation', 'fast.precipitation', 'fast.finalTemperature', 'fastProject', 'export', 'loading',
+]
 
 export function EbmTrialProgress({ phase, job, interrupted, open, starting, browser, format, embedded = false }: {
   phase: string
@@ -21,7 +26,8 @@ export function EbmTrialProgress({ phase, job, interrupted, open, starting, brow
   embedded?: boolean
 }) {
   const { t } = useTranslation('playground')
-  const stages = browser ? job?.builds_mesh ? browserHeightmapStages : browserStages : localStages
+  const stages = job?.solver === 'orogen' ? fastBuildStages
+    : browser ? job?.builds_mesh ? browserHeightmapStages : browserStages : localStages
   const stageLabel = (stage: string) => t(`ebm.stage.${browser && stage === 'queued' ? 'browserQueued' : stage}`, { defaultValue: stage })
   const title = useId()
   const section = useRef<HTMLElement>(null)

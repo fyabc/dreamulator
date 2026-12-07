@@ -18,6 +18,7 @@ from dreamulator import __version__
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from dreamulator.map.fast_climate import FastGridSolver
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
     from dreamulator.models.planet import Planet
 
@@ -141,6 +142,7 @@ def compute_trial(
     *,
     diagnostic_pngs: bool = True,
     on_progress: Callable[[TrialProgress], None] | None = None,
+    fast_grid_solver: FastGridSolver | None = None,
 ) -> None:
     """Run the production solver and exporter without touching the input files."""
     from dreamulator.map.climate_simulator import simulate_climate
@@ -199,10 +201,29 @@ def compute_trial(
     (output / "inputs.json").write_text(trial_inputs.model_dump_json(), encoding="utf-8")
     (output / "config.json").write_text(config_json, encoding="utf-8")
 
-    simulate_climate(mesh, source.config, on_progress=phase, on_precipitation_month=month)
+    if fast_grid_solver is None:
+        simulate_climate(mesh, source.config, on_progress=phase, on_precipitation_month=month)
+    else:
+        from dreamulator.map.fast_climate import solve_fast_climate
+
+        phase("fastPrepare")
+        solve_fast_climate(
+            mesh,
+            source.config,
+            source.planet,
+            source.config.seed,
+            fast_grid_solver,
+            on_project=lambda: phase("fastProject"),
+        )
     phase("export")
     save_cvt_mesh(output / MESH_FILENAME, mesh)
-    export_climate_layers(mesh, output, source.config, diagnostic_pngs=diagnostic_pngs)
+    export_climate_layers(
+        mesh,
+        output,
+        source.config,
+        diagnostic_pngs=diagnostic_pngs,
+        climate_solver="orogen" if fast_grid_solver is not None else None,
+    )
     if source.primary and source.planet is not None:
         import yaml
 

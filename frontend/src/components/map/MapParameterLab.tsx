@@ -1,17 +1,18 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import ParameterLab from './ParameterLab'
 
 export const parameterPanelId = 'map-parameter-lab'
 export const parameterButtonId = 'map-parameter-lab-button'
 
-export function MapParameterLab({ open, onClose, world, planet, branch, openBuild }: {
+export function MapParameterLab({ open, onClose, world, planet, branch, openBuild, climateLab }: {
   open: boolean
   onClose: () => void
   world?: string
   planet?: string
   branch: string | null
   openBuild?: () => void
+  climateLab?: ReactNode
 }) {
   const { t } = useTranslation('map')
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -35,6 +36,10 @@ export function MapParameterLab({ open, onClose, world, planet, branch, openBuil
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-2">
         <ParameterLab world={world} planet={planet} branch={branch} openBuild={openBuild} />
+        {climateLab && <details className="mt-3 border-t border-space-border pt-2">
+          <summary className="min-h-9 cursor-pointer text-sm font-medium text-gray-200">{t('workbench.climateTrial')}</summary>
+          {climateLab}
+        </details>}
       </div>
     </section>
   )

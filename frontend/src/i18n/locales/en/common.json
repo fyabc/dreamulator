@@ -98,7 +98,8 @@
     "footerBuilt": "Built on"
   },
   "devMode": {
-    "toggle": "Developer mode"
+    "toggle": "Developer mode",
+    "forced": "Developer mode is always enabled in this preview."
   },
   "experimental": {
     "toggle": "Experimental features"

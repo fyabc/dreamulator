@@ -1,30 +1,20 @@
 #!/bin/sh
-# Install git hooks from .githooks/ into .git/hooks/.
-# Run once after cloning or whenever hooks are updated.
-#
-# Usage: bash .githooks/setup.sh
-
+# Install a dispatcher so each worktree runs its own versioned pre-push hook.
 set -e
 
-HOOKS_DIR=".git/hooks"
-SOURCE_DIR=".githooks"
-
-if [ ! -d "$HOOKS_DIR" ]; then
-    echo "Error: $HOOKS_DIR not found — are you in the repo root?"
-    exit 1
+cd "$(git rev-parse --show-toplevel)"
+HOOKS_DIR=$(git rev-parse --git-path hooks)
+mkdir -p "$HOOKS_DIR"
+cat > "$HOOKS_DIR/pre-push" <<'HOOK'
+#!/bin/sh
+set -e
+cd "$(git rev-parse --show-toplevel)"
+if [ -f .githooks/pre-push ]; then
+    exec sh .githooks/pre-push "$@"
 fi
-
-for src in "$SOURCE_DIR"/*; do
-    name=$(basename "$src")
-    # Skip this script itself
-    [ "$name" = "setup.sh" ] && continue
-
-    dst="$HOOKS_DIR/$name"
-    cp "$src" "$dst"
-    chmod +x "$dst"
-    echo "  installed: $dst"
-done
-
-echo ""
-echo "Hooks installed. Push to main will now run lint and documentation gates."
-echo "To skip in emergencies: git push --no-verify"
+if command -v git-lfs >/dev/null 2>&1; then
+    exec git lfs pre-push "$@"
+fi
+HOOK
+chmod +x "$HOOKS_DIR/pre-push"
+echo "Installed the versioned pre-push dispatcher at $HOOKS_DIR/pre-push"

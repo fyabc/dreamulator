@@ -621,10 +621,10 @@ def zonal_pressure_profile(
 ) -> np.ndarray:
     """Zonal-mean sea-level pressure (hPa) from the three-cell geometry.
 
-    The belts sit where the circulation puts them — trough at the ITCZ, high at
-    the Hadley edge, low where the polar cell begins, high at the pole — so their
-    *positions* come from the same quantities as ``hadley_cell_wind`` and are not
-    free.  Their amplitudes are the Earth-anchored constants above.
+    The curve is centred on the ITCZ. The Hadley edge and polar-cell start
+    set the subtropical high and subpolar low in that coordinate. The curve
+    retains its polar endpoint beyond 90 degrees from the ITCZ. Its amplitudes
+    are the Earth-anchored constants above.
 
     Scaling to other worlds follows geostrophy: a belt's pressure contrast is
     Δp ~ ρ f u L, and the engine's zonal wind already scales as u ∝ Ω^(1/3)
@@ -635,7 +635,7 @@ def zonal_pressure_profile(
 
     Args:
         lat_rad: Latitudes in radians, shape (N,).
-        itcz_lat_deg: Annual-mean ITCZ latitude (the trough's position).
+        itcz_lat_deg: ITCZ latitude for the requested period (the trough's position).
         hadley_extent_deg: Hadley cell edge (the subtropical high's position).
         polar_cell_start_deg: Polar cell start (the subpolar low's position).
         rotation_period_days: Rotation period in Earth days (1.0 = Earth).
@@ -651,7 +651,7 @@ def zonal_pressure_profile(
     omega_ratio = 1.0 / max(float(rotation_period_days), 1e-9)
     amplitude = omega_ratio ** (4.0 / 3.0) * (h / 30.0)
 
-    absolute = np.abs(lat_deg)
+    absolute = np.minimum(np.abs(lat_deg), 90.0)
     profile = np.zeros_like(lat_deg)
 
     # Trough → subtropical high over the Hadley cell, then high → subpolar low

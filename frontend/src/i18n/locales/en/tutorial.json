@@ -28,7 +28,7 @@
     "parameters": "Open World parameters. The source heightmap is saved; the rest of the world hasn’t been built yet.",
     "build": "You can keep the default of 18,432 spherical cells. Save any changes before selecting Build.",
     "building": "Wait for the layers to finish building before opening the map. You can leave this page in the meantime.",
-    "browserBuild": "Select Build. The browser runs the energy-balance model for the whole climate and saves it; keep the page open while it runs.",
+    "browserBuild": "Select Build. The browser runs the climate model and saves the result; keep the page open while it runs.",
     "map": "Your world is built. Open the map to see the official temperature layer.",
     "monthly": "Switch to Monthly on the right and select a bar to see that month. If the climate layer is not active, choose Temperature in the layers panel first.",
     "climate": "Open the Parameter lab: on the desktop build, edit and save parameters here and start the computation from the build plan in the top bar; in the browser, the browser trial produces a development result. Edit, then open Region refinement to continue.",

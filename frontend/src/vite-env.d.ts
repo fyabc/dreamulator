@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+/// <reference types="@webgpu/types" />
 
 /** Injected by Vite define — auto-synced with package.json version. */
 declare const __APP_VERSION__: string

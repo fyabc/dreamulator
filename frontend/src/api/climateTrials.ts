@@ -9,6 +9,8 @@ export type ClimateTrialForcing = {
   greenhouse_warming_k: number
 }
 
+export type BrowserClimateSolver = 'ebm' | 'orogen'
+
 export interface ClimateTrialJob {
   id: string
   state: 'queued' | 'running' | 'succeeded' | 'failed'
@@ -22,6 +24,7 @@ export interface ClimateTrialJob {
   error: string | null
   error_detail?: string
   builds_mesh?: true
+  solver?: BrowserClimateSolver
 }
 
 export interface ClimateTrialProducts {
@@ -33,7 +36,7 @@ export interface ClimateTrialProducts {
 export interface SavedClimateTrial {
   id: string
   format: 1
-  solver: 'ebm'
+  solver: BrowserClimateSolver
   planet: string
   branch: string | null
   saved_at: string

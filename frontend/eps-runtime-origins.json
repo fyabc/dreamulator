@@ -1,0 +1,59 @@
+{
+  "formatVersion": 1,
+  "groups": [
+    {
+      "id": "spectral-transforms",
+      "files": ["spectralTransform.ts", "spectralWebGpu.ts", "stockSpectralWebGpuStages.ts", "spectralWindProjection.ts", "spectralWebGpuProbe.ts", "sigmaColumn.ts"],
+      "basis": "Gaussian quadrature, normalized associated Legendre functions and the sphere's gradient and curl identities. The paired stock case uses ten equal sigma layers.",
+      "implementation": "The repository generates basis and quadrature tables numerically and implements its own CPU and WGSL transforms. The stock path derives the real 64-point mixed-radix stages from the Fourier identities for even and odd longitude subsequences and paired real spectra. It independently implements cosine-weighted grid interfaces and paired-hemisphere projection. Validation uses analytic modes, independent CPU output and offline native transform arrays. The browser does not load native or WebEPS transform code or tables."
+    },
+    {
+      "id": "dry-dynamics",
+      "files": ["dryCore.ts", "dryMassTransfers.ts", "dryWebGpu.ts", "gravityWaves.ts", "heldSuarez.ts", "stockAdiabaticForecastWgsl.ts", "stockAdiabaticTransformsWgsl.ts", "stockAdiabaticWebGpu.ts", "stockAdiabaticWgsl.ts", "stockDissipationWgsl.ts", "stockDryStep.ts", "stockSpectralWritebackWgsl.ts", "stockTimeFilter.ts"],
+      "basis": "The hydrostatic primitive equations, sigma-coordinate continuity, Lin (2004) on integrated mass transfer, the Held–Suarez benchmark, and PlaSim reference manual chapters 1 and 2.",
+      "implementation": "The independent dry benchmark uses its own time integration and mass-transfer representation. The compatibility step independently implements the reference's semi-implicit two-time-level update, diffusion and dissipation heating. The experimental adiabatic shaders batch the repository equations across spectral planes and reconstruct the vapor mean from the shared interface fluxes. Synthetic waves, Isca statistics and stock native spectrum traces test distinct properties."
+    },
+    {
+      "id": "vapor-and-atmosphere-coupling",
+      "files": ["moistTransport.ts", "coupledSpectralVapor.ts", "spectralVaporStep.ts", "stockAtmosphereStep.ts", "stockVaporRepairWgsl.ts", "stockThermodynamics.ts", "moistColumn.ts"],
+      "basis": "Conservative tracer transport, water and moist air thermodynamics, and the PlaSim reference's spectral humidity and negative-humidity correction.",
+      "implementation": "The historical grid-face tracer is independent of the compatibility path. The compatibility path retains separate time levels and reimplements prediction, signed supply, humidity correction and writeback from the reference behavior. Both use generated test columns and offline native handoff records, not a native executable at runtime."
+    },
+    {
+      "id": "boundary-layer",
+      "files": ["boundaryLayerMixing.ts", "columnDiffusion.ts", "stockBoundaryLayer.ts", "stockColumnBoundaryWgsl.ts", "surfaceSensibleHeat.ts", "surfaceWindStress.ts", "verticalWindMixing.ts"],
+      "basis": "Reference manual sections 3.1 and 3.6, the bulk turbulent-flux relations, Louis stability functions, Charnock roughness and the ECHAM free-convection combination.",
+      "implementation": "The compatibility path reads the reference time layers for exchange and mixing and applies flux and dissipation to the independently built column solver. The experimental WGSL kernel ports the repository surface exchange and implicit diffusion from their CPU definitions. Prescribed stable and unstable columns and native Earth-model and synchronously rotating case snapshots test these handoffs."
+    },
+    {
+      "id": "wet-column",
+      "files": ["convectiveParcel.ts", "dryConvectiveAdjustment.ts", "kuoConvection.ts", "precipitationPhase.ts", "shallowConvection.ts", "stockColumnStep.ts", "stockColumnConvectionWgsl.ts", "stockColumnFalloutWgsl.ts", "stockColumnWebGpu.ts", "stockColumnWebGpuKernels.ts", "stockColumnWebGpuLayout.ts", "stockConvection.ts", "stockRainPhysics.ts", "stratiformCloud.ts"],
+      "basis": "Reference manual section 3.4 for Kuo convection, shallow mixing, condensation, rain and snow, and cloud diagnosis. Native input and output traces establish the evaluated time layers, branch conditions and call order.",
+      "implementation": "The compatibility column separately calculates parcel ascent, the grid-wide dry adjustment decision, precipitation falling through layers and cloud fields for the next step. The experimental WGSL kernels port those same CPU rules and use a grid-wide flag for failure to converge during dry adjustment. Synthetic cases exercise rare branches in addition to replaying native fixed inputs."
+    },
+    {
+      "id": "radiative-transfer",
+      "files": ["clearSkyLongwave.ts", "cloudLongwave.ts", "cloudShortwave.ts", "longwaveColumn.ts", "radiativePaths.ts", "shortwaveColumn.ts", "stellarForcing.ts", "stockLongwave.ts", "stockLongwaveWebGpu.ts", "stockRadiation.ts", "stockShortwave.ts", "stockShortwaveWebGpu.ts"],
+      "basis": "Orbital geometry, reference manual section 3.3, the ExoPlaSim paper and the shortwave and longwave parameterizations cited in the pipeline reference.",
+      "implementation": "The compatibility shortwave and longwave paths independently reconstruct optical paths, band overlap and boundary transmission for the pinned settings. The experimental GPU radiation kernels port the repository's own CPU transfer formulas. They share atmospheric inputs and return both sets of fluxes through one buffer. The historical idealized path retains its own fitting and cloud approximations. Neither path imports a reference shader, executable or spectral asset."
+    },
+    {
+      "id": "surface-reservoirs",
+      "files": ["landColumn.ts", "landSurface.ts", "seaIce.ts", "slabOcean.ts", "stockLandColumn.ts", "stockLandSurfaceWgsl.ts", "stockOceanIce.ts", "stockOceanIceWebGpu.ts", "stockOceanIceWgsl.ts", "stockRunoff.ts", "stockSurfaceExchange.ts", "stockSurfaceStep.ts", "stockSurfaceWebGpu.ts", "sharedSurfaceBoundary.ts"],
+      "basis": "Heat capacities, conductive and phase-change budgets, and the reference's slab ocean, thermodynamic ice, land and runoff settings and state handoffs.",
+      "implementation": "Independent reservoir stepping uses scalar or generated grid inputs, including terrain and boundary state when requested. Prescribed forcing and read-only native replays test cold start, restart, active ice, snow and heat redistribution. Reference restart binaries stay in the validation workflow."
+    },
+    {
+      "id": "startup-and-run-contract",
+      "files": ["aquaplanetCheckpoint.ts", "checkpointArrays.ts", "pairedColdStart.ts", "seasonalComparisonInput.ts", "stockColdStart.ts", "stockCoupledCheckpoint.ts", "stockCoupledClock.ts", "stockCoupledProbe.ts", "stockCoupledProbe.worker.ts", "stockCoupledStep.ts", "stockCoupledWebGpu.ts"],
+      "basis": "Dreamulator's worker and checkpoint contracts, the native startup/calendar behavior, and the effective settings in native diagnostics.",
+      "implementation": "The worker consumes validated scenario values or independently encoded warm state as input and orchestrates the repository's own modules. The run and checkpoint schemas reject incompatible state and keep the native data outside the distributed worker."
+    },
+    {
+      "id": "diagnostics-and-experimental-entrypoints",
+      "files": ["aquaplanetClimate.ts", "dryLive.worker.ts", "dryWebGpuProbe.worker.ts", "moistAquaplanet.ts", "radiativeAquaplanet.ts", "radiativeAquaplanetProbe.ts", "stockAtmosphereEnergy.ts", "stockCoupledDiagnostics.ts", "stockSeaLevelPressure.ts"],
+      "basis": "Dreamulator benchmark and reporting contracts, hydrostatic column budgets, the stock sea-level pressure reduction, and the actual native write and accumulation windows.",
+      "implementation": "The historical dry and wet entrypoints remain distinct from the compatibility worker. The diagnostics report physical fluxes and inventory changes, numerical adjustments and sampling windows separately; they do not contain a reference solver or reproduce its output writer."
+    }
+  ]
+}

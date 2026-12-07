@@ -54,6 +54,9 @@ design/
 
 - `climate-pipeline.md` — 气候层实现架构与参数（EBM、风场、洋流、降水、GCM 球面统计与 TD 消费）。
 - `climate-validation.md` — 气候验证设计（数据源清单、指标、多线证据策略）。
+- `ourwebeps-code-map.md` 说明独立环流核心的 TypeScript、WebGPU 与验证入口。
+- `ourwebeps-precision.md` 说明数值精度、季节验收及已知差异。
+- `ourwebeps-validation.md` 汇总干湿基准、组合积分、外部预览复验和分发核对。
 - `gcm-weather-pack.md` — GCM 气象图层包（高频瞬时快照、云量分层与云顶、气旋检测与追踪）。
 - `orbital-weather-globe.md` — 太空俯瞰星球媒体链（云纹理、气旋模板、大气与 L1 接口）。
 
@@ -101,6 +104,7 @@ design/
 
 `climate/`：
 
+- `eps-core.md` 说明独立 T21 核心规格与原生对照口径。
 - `climate-layer-improvement.md` — 参数化气候引擎的残余、候选与已否证方向；§7 是残余登记处。
 - `climate-engine-round.md` — 气候迭代的收口结论与路线判决。
 - `climate-gcm-plan.md` — 全动力学 GCM 的远期备选。
@@ -172,6 +176,7 @@ design/
 - `wave9-canvas-seam-readiness.md` — 跨画布接缝的产品与阶段来源。
 - `wave10-canvas-seam-products.md` — 接缝输入准备与工具判定。
 - `wave11-docs-audit.md` — 文档目录重组、链接与引用检查、提案状态收口。
+- `wave12-climate-doc-sync.md` — 气候合版后的入口说明、验证记录和文档守护核对。
 
 ## 写作原则
 
@@ -243,17 +248,9 @@ design/
 `archive/` 与 `audit/`（历史快照）、根目录（总览与规划）。**只有 `pipelines/` 的引用必须
 对齐当前代码**；`proposals/` 的未来字段与设计词汇是合法的前向引用，历史目录默认跳过。
 
-- **工具**：
-  - `scripts/dev/check_doc_refs.py` 扫 `pipelines/` 的 `file:line` 引用与反引号 snake_case
-    符号；`--docs docs/design/proposals --allow-missing-symbols` 对提案只强制文件与行号，
-    未实现符号作为咨询输出。
-  - `scripts/dev/check_code_doc_paths.py` 扫代码、测试、脚本、前端源码与 help JSON、skills
-    和包文档中的 `docs/...md` 路径，校验文件与锚点，并比对两种 help 语言。
-  - `scripts/dev/check_markdown_links.py` 校验 `docs/**`、根 README、`scripts/README.md`
-    与包文档的相对链接和锚点。
-- **pre-push**：推 `main` 时依次运行上述三项检查（严格 pipelines + 提案咨询 + 代码路径 +
-  Markdown 链接）。以 tracked `.githooks/pre-push` 为唯一来源，更新后运行
-  `bash .githooks/setup.sh` 安装；CI 在 PR 上运行同一组检查。
+- **动笔前找到现行事实源。** 先读目标目录规则和现有索引。更新已有负责文档时，只补本次改变的事实，其他文档使用链接。新增文件前确认现有文档的职责无法容纳。默认算法、开关、参数、数据格式和实现状态先对照入口与相应测试，提交说明写明核对了哪项事实和哪份文档。
+- **统一检查入口**为 `python scripts/dev/check_docs.py`。日常检查用 `HEAD`，合版或审阅指定目标时加 `--base <ref>`。入口调用管线及提案的代码引用检查、代码及界面中的文档路径检查、Markdown 链接及锚点检查。它同时核对新增或改动状态头的提案，以及新加入公开文档的明确本机路径。现行代码引用优先链接文件与函数名，历史取证同时记录对应提交。
+- **推送与 CI**使用同一检查入口。用 `bash .githooks/setup.sh` 安装本地入口，可从普通克隆或关联工作树执行。推送到 `main` 时按远端基线检查新增内容。CI 也检查 agent 规则的导入、大小和技能镜像。
 - **审计发现**记入 `audit/waveN-<slug>.md`（映射表 + `文件:行号` 证据），修复后重跑检查器
   确认归零。斜杠技能 `/audit-doc` 封装了这条流程。
 

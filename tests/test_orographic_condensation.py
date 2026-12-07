@@ -119,6 +119,32 @@ class TestOrographicCondensation:
             "orographic condensation broke the exact ΣP = ΣE identity"
         )
 
+    def test_variable_wind_conserves_water_across_shared_edge(self) -> None:
+        """Unequal tangent winds on a curved grid still exchange one common flux."""
+        cells = []
+        for index, lon in enumerate((0.0, 30.0)):
+            angle = math.radians(lon)
+            cells.append(
+                VoronoiCell(
+                    id=index,
+                    lon=lon,
+                    lat=0.0,
+                    x=math.cos(angle),
+                    y=0.0,
+                    z=math.sin(angle),
+                    area_km2=1e7 * (index + 1),
+                    elevation=0.0,
+                    neighbors=[1 - index],
+                )
+            )
+        mesh = CVTMesh(seed=42, num_cells=2, cells=cells, adjacency={"0": [1], "1": [0]})
+        wind = np.array([[0.0, 0.0, 2.0], [-4.0, 0.0, 8.0 * math.sqrt(0.75)]])
+
+        _, precipitation, evaporation, areas = _run_budget(mesh, wind)
+
+        assert precipitation[0] < evaporation[0] < precipitation[1]
+        assert precipitation @ areas == pytest.approx(evaporation @ areas, rel=1e-12)
+
     def test_windward_wet_leeward_dry(self):
         """Condensation rains on the windward slope; the lee column dries.
 

@@ -2,6 +2,10 @@ import { lazy, Suspense } from 'react'
 import { HashRouter, BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import Layout from './components/Layout'
 import { isStaticMode } from './api/mode'
+import { DeveloperModeOverride } from './stores/devModeStore'
+
+const EpsPreviewPage = import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1'
+  ? lazy(() => import('./pages/EpsPreviewPage')) : null
 
 // Keep viewer and documentation dependencies behind their routes.
 const HomePage = lazy(() => import('./pages/HomePage'))
@@ -65,6 +69,9 @@ function App() {
             <Route path="playground" element={<PlaygroundPage />} />
             <Route path="help" element={<HelpPage />} />
           </Route>
+          {EpsPreviewPage && !staticMode && <Route element={<DeveloperModeOverride.Provider value><Layout /></DeveloperModeOverride.Provider>}>
+            <Route path="/dev/eps" element={<EpsPreviewPage />} />
+          </Route>}
           {/* Full-page workspaces (no Layout wrapper) */}
           <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
           <Route path="worlds/:worldName/civmap" element={<CivMapEditorPage />} />

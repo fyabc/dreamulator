@@ -23,7 +23,7 @@ import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { ColorMode } from '../../viewers/map/types'
 import { marineKoppenBands } from '../../viewers/map/koppenDownscale'
 import { LAYER_HELP, LAYER_GROUPS, type LayerHelpEntry } from './helpContent'
-import { useDevModeStore } from '../../stores/devModeStore'
+import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
 import { climateWindowLabel } from './climateTime'
 
@@ -183,7 +183,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
     return <span className={`shrink-0 text-[9px] ${dimmed ? 'text-amber-300/40' : 'text-amber-300/70'}`}>·{label}</span>
   }
 
-  const devMode = useDevModeStore((s) => s.devMode)
+  const { enabled: devMode } = useDeveloperMode()
   const experimental = useExperimentalStore((s) => s.experimental)
   const groups = useMemo<LayerGroup<Id>[]>(
     () =>

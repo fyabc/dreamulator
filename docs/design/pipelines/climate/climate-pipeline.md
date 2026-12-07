@@ -25,6 +25,61 @@
 
 ---
 
+## 求解器与入口
+
+| 场景 | 当前路径 |
+| --- | --- |
+| CLI 世界构建 | `dreamulator build` 在 Node.js 22.18 或更新版本可用且输入兼容时，默认运行 TypeScript 快速气候核心。Python 负责构建顺序、世界输入、分支与产物。 |
+| 浏览器世界构建 | 从高度图创建的浏览器世界默认使用同一 TypeScript 核心。Worker 通过 Pyodide 生成地质网格、转换数据和导出。兼容条件见[浏览器高度图世界构建](../frontend/browser-playground.md#浏览器高度图世界构建)。 |
+| API 世界构建和气候试算 | 这些入口的参数化气候使用 Python 能量平衡模型（EBM）。静态站的气候试算通过 Pyodide 执行。 |
+| CLI 兼容路径 | Node.js 不可用或版本过旧，或世界保存了 EBM 的反照率、温室增温覆盖值，或显式设定零 CO₂ 时，使用 Python EBM。 |
+| 冻结 GCM 分支 | 气候层读取导入的全球环流模型（GCM）定版场，写回世界网格并导出气候层。 |
+| 观测锚点 | Earth 主干保存真实地球数据。气候模型在分支运行。 |
+
+核心入口是 [气候层引擎](../../../../src/dreamulator/engine/climate.py)。地质引擎的默认阶段跳过气候相位，由气候层管理正式结果；显式请求地形管线的气候相位时，仍由 Python EBM 执行。参见 [Python EBM 的公式与参数](#1-架构总览)及[浏览器气候运行时](../frontend/browser-playground.md)。
+
+### 快速引擎的来源与改进
+
+快速气候核心以 World Orogen 的气候算法为复现基线，对照提交 `47edc28` 的源码与运行结果。核心沿用季节温度、风、洋流和降水之间的耦合顺序。Dreamulator 加入了由世界参数驱动的轨道日照与 CO₂ 辐射强迫、考虑恒星光谱的冰雪反照率，以及球面 CVT 网格和气候图层的适配。[World Orogen 气候源码](https://github.com/raguilar011095/planet_heightmap_generation/tree/47edc28acc17719b6bed03e211d20eb87441c2be/v2/js/climate)
+
+World Orogen 的该参考版本按 GNU GPL v3.0 发布。当前快速核心各模块的代码来源与分发许可尚待逐项核对。[上游许可证](https://github.com/raguilar011095/planet_heightmap_generation/blob/47edc28acc17719b6bed03e211d20eb87441c2be/LICENSE)
+
+### 快速引擎的输入和网格
+
+Python 解析世界与分支输入，得到轨道年长、倾角、偏心率、近日点相位、半长轴处辐照度、恒星有效温度、自转角速度、半径、重力、参考海平面气压和 CO₂ 分压。CO₂ 分压由大气中的摩尔分数和总表压得到。未给出 CO₂ 成分时，核心采用基线长波参数。[Python 适配器](../../../../src/dreamulator/map/fast_climate.py)
+
+快速核心固定使用 360 × 180 的经纬网，即 64,800 个 1° 格。每个经纬格用 3 × 3 个球面面积加权采样点估算与 CVT 的交叠，按照地质层的海陆分类计算陆地比例、陆地平均高程和全格平均高程。温度与洋流在 1° 网格计算，气压、近地风和柱水汽主要在 3° 网格计算。CVT 格数和高程图的像素分辨率可独立于这两档求解网格调整。
+
+Python 将行星强迫以 JSON、地表格点数组以二进制交给离线 Node 子进程。子进程输出月场和运行元数据，Python 再转换为世界数据。随 Python 安装包分发的核心可以直接运行。[Node 入口](../../../../src/dreamulator/node_climate.mjs)
+
+### 快速求解顺序
+
+1. **计算初始温度与冰雪。** 根据轨道位置与太阳赤纬计算各纬度的日平均辐照。二维能量平衡用年平均、一年一次和一年两次的周期分量求季节温度，陆地、开阔海面和覆冰海面使用不同的有效储热。线性长波描述温度越高、向外散热越多的响应。CO₂ 对长波的附加强迫为 `5.35 ln(x / 362 ppm)` W/m²，其中 `x` 是 CO₂ 摩尔分数。季节雪、常年冰雪和海冰按恒星光谱加权计算反照率，回馈吸收的短波。[温度实现](../../../../frontend/src/climate-core/orogenTemperature.ts) · [能量平衡与物理依据](../../../knowledge/climatology/energy_balance.md#二维季节能量平衡)
+2. **由温差诊断气压、风和海洋输热。** 气压由温度场推算的纬向气压带、区域热力异常和海上副热带脊合成，全球均值对齐输入的参考气压。低层风按气压梯度、科里奥利力和线性摩擦的平衡求得。风应力驱动洋流诊断，平流、涌升等过程给出混合层净热通量。把风与海洋输热送回温度求解，再用更新后的温度重算风、气压和洋流。[气压与风](../../../../frontend/src/climate-core/orogenCirculation.ts) · [洋流与海洋输热](../../../../frontend/src/climate-core/orogenOcean.ts)
+3. **由水汽输送计算降水。** 在六个季节时点用有限体积法计算柱水汽的水平输送和蒸发、降水收支。水汽求解后，将结果投回 1° 格网，应用地形和锋面降水参数化，再插值到十二个月。柱水汽预算与订正后的地图降水分开核对。[降水实现](../../../../frontend/src/climate-core/orogenRain.ts) · [水汽收支](../../../knowledge/climatology/precipitation.md#六个季节点的柱水汽预算)
+4. **完成月温。** 降水诊断的陆面湿度和云反照率进入最后一轮温度求解，产出十二段代表性的近地面气温。CLI 日志与浏览器构建面板报告各计算阶段。两端共享球面网格投影与二进制字段打包。[核心调度](../../../../frontend/src/climate-core/orogenClimate.ts) · [球面网格适配](../../../../src/dreamulator/map/fast_climate.py) · [字段打包](../../../../frontend/src/climate-core/orogenGridExchange.ts)
+
+模型求的是周期气候。日平均辐照、固定次数的水热反馈和诊断环流使它能快速给出月平均值。昼夜温差、瞬时天气、深海环流和逐年冰量变化需要更完整的气候模型。
+
+### 图层导出与输出格式
+
+Python 按采样足迹将月场映回 CVT，并按地形高差修正温度。输出的第一个月段从北半球春分起算，此后按一个轨道年的十二等分排列。模式内部使用行星实际的年长，外发降水率则累积为 365.25 地球日参照年的等效月降水量，每个参考月为 365.25/12 地球日。柯本分类使用最终的月温和月降水，分类规则与 Python EBM 共用。[柯本分类](../../../knowledge/climatology/koppen_classification.md) · [时间基准约定](../../../ucc/specification.md)
+
+| 产物 | 内容 |
+| --- | --- |
+| `mesh/cvt_mesh.msgpack.gz` | 格点年均气温、年降水、最冷与最热月温、绝对年均海平面气压、年均风与洋流以及柯本分类。 |
+| `temperature.png`、`precipitation.png`、`koppen.json` | 年均气温与年降水的量化地图，以及逐格分类。量化范围见 `climate_metadata.json`。 |
+| `climate_monthly.msgpack` | 按 CVT 格点顺序保存逐月气温、降水、风矢量及气压异常。每个字段以 int16 和各自的比例、偏移量编码。快速核心用海平面气压减去同纬带海洋均值，得到月气压异常。没有海洋的纬带使用整带均值。 |
+| `climate_monthly.npz` | 保存同批月温、月降水的 float32 科学数组，以 SHA-256 绑定同批显示包。气候月场读取器优先使用这份文件，只有显示包的旧产物可以直接反量化。 |
+| `climate_yearly.msgpack` | 由月场计算统一气候描述（UCC）、连续描述量和缺失状态，供分类及下游使用。引擎结果用参照年，观测导入可声明各自的统计窗口。 |
+| `climate_metadata.json` 与 `climate_summary.yaml` | 分别保存地图编码与气候摘要。两者均通过 `climate_solver` 记录实际运行的求解器，取值为 `orogen`、`ebm` 或 `gcm`。 |
+
+模型气候图层写入 `maps/<planet>/climate/`。构建存在权威高程元数据时，气候元数据还保存 `derived_from_truth`。全球地图、生态层及区域细化沿用共用的地图和气候包格式。年度包的分类编码、数据来源及两种年长基准见 [UCC 规范](../../../ucc/specification.md)。[导出实现](../../../../src/dreamulator/map/export.py) · [地图结果契约](../../data-model.md#4-权威来源与过期) · [画布气候通道](../map/canvas-chain.md#25-条件场与气候通道)
+
+### 验证口径
+
+用 Earth 的同地形模型分支与真实观测比较月度气温、降水、气压和柯本分布。先对齐地形、时间窗和统计网格，再检查区域误差。Nacrea 使用 `gcm-t42-712` 做跨世界对照，GCM 输出作为模型参照。运行速度单独记录核心求解、网格转换和产物导出；同为 1° 求解网格时，20 万格世界的导出耗时可以超过核心计算。[气候验证方法](climate-validation.md) · [验证工作流](../../../usage/climate-validation-workflow.md)
+
 ## 目录
 
 1. [架构总览](#1-架构总览)
@@ -91,8 +146,8 @@
 
 | 调用方 | 入口 | 场景 |
 |--------|------|------|
-| 地形管线 | `terrain_pipeline.py:615`（Stage 6） | 显式指定 stages 时在地形管线内顺跑气候；`dreamulator build` 默认由 `ClimateEngine` 构建气候 |
-| DAG 引擎 | `ClimateEngine.run()`（`climate.py:184`） | 独立重建气候层（`--only climate` / 分支气候分叉） |
+| 地形管线 | [地形管线](../../../../src/dreamulator/map/terrain_pipeline.py)的气候阶段 | 显式指定 stages 时在地形管线内顺跑气候；`dreamulator build` 默认由 `ClimateEngine` 构建气候 |
+| DAG 引擎 | [气候引擎](../../../../src/dreamulator/engine/climate.py)的 `ClimateEngine.run()` | 独立重建气候层（`--only climate` / 分支气候分叉） |
 | 验证器 | `src/dreamulator/validate_climate.py` | 内存重建后逐格对观测基准 |
 | 诊断脚本 | `scripts/climate/diagnose_*.py` | 经 `climate_config.load_climate_config` 加载与构建完全相同的配置 |
 

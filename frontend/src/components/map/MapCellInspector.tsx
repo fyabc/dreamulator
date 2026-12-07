@@ -19,7 +19,7 @@ import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { YearlyClimateData } from '../../api/yearlyClimate'
 import { precipitationBasisKey, uccCode } from '../../api/yearlyClimate'
 import { observedTempAt, observedPrecipAt, observedWindAt, observedCurrentAt, observedSlpAnomAt } from '../../viewers/map/spatialReference'
-import { useDevModeStore } from '../../stores/devModeStore'
+import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
 import { climateWindowLabel, countSubzeroMonths } from './climateTime'
 import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
@@ -399,7 +399,7 @@ function CellDetails({
   const { t } = useTranslation('map')
   const [displayMode, setDisplayMode] = useState<'default' | 'full'>('default')
   const [showDecl, setShowDecl] = useState(false)
-  const devMode = useDevModeStore((s) => s.devMode)
+  const { enabled: devMode } = useDeveloperMode()
   const experimental = useExperimentalStore((s) => s.experimental)
   const highlightGroup = activeColorMode ? COLOR_MODE_TO_GROUP[activeColorMode] ?? null : null
   const elevM = cell.elevation

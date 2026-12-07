@@ -1,0 +1,332 @@
+"""Run the shared TypeScript climate core on a world mesh using an offline Node process."""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
+
+import numpy as np
+from rich.console import Console
+from scipy.sparse import csr_matrix
+
+from dreamulator.engine.climate_physics import SOLAR_CONSTANT, koppen_classify
+from dreamulator.engine.climate_seasonality import seasonal_precip_extremes, warm_cold_half_precip
+from dreamulator.gcm.mapping import mvelp_from_perihelion_day
+from dreamulator.gcm.to_mesh import band_ocean_anomaly
+
+from .export import build_export_tree
+from .water_bodies import resolve_land_mask
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from dreamulator.models.planet import Planet
+
+    from .models import CVTMesh
+    from .pipeline_types import TerrainPipelineConfig
+
+_COLUMNS = 360
+_ROWS = 180
+_MONTHS = 12
+_PACKAGE = Path(__file__).resolve().parents[1]
+_console = Console()
+type FastGridSolver = Callable[[np.ndarray, dict[str, object]], tuple[np.ndarray, dict[str, float]]]
+
+
+def fast_climate_runtime() -> str | None:
+    """Find a Node runtime that can directly load the bundled TypeScript sources."""
+    node = shutil.which("node")
+    if node is None:
+        return None
+    try:
+        version = (
+            subprocess.check_output([node, "--version"], encoding="utf-8", timeout=5)
+            .strip()
+            .removeprefix("v")
+        )
+        major, minor, *_ = (int(piece) for piece in version.split("."))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return node if (major, minor) >= (22, 18) else None
+
+
+def _core_path() -> Path:
+    packaged = _PACKAGE / "_node_climate" / "climate-core" / "orogenGridExchange.ts"
+    if packaged.is_file():
+        return packaged
+    checkout = _PACKAGE.parents[1] / "frontend" / "src" / "climate-core" / "orogenGridExchange.ts"
+    if checkout.is_file():
+        return checkout
+    raise ValueError("The shared TypeScript climate module is missing from this installation")
+
+
+def _footprints(mesh: CVTMesh) -> csr_matrix:
+    """Estimate spherical CVT–climate overlaps with a 3 × 3 footprint per climate grid cell."""
+    step = 3
+    width, height = step * _COLUMNS, step * _ROWS
+    longitude = np.radians(-180 + (np.arange(width) + 0.5) * 360 / width)
+    latitude = np.radians(90 - (np.arange(height) + 0.5) * 180 / height)
+    cosine = np.cos(latitude)[:, None]
+    xyz = np.column_stack(
+        (
+            (cosine * np.cos(longitude)[None, :]).ravel(),
+            np.repeat(np.sin(latitude), width),
+            (cosine * np.sin(longitude)[None, :]).ravel(),
+        )
+    )
+    _, cells = build_export_tree(mesh).query(xyz)
+    grid = (np.arange(height) // step)[:, None] * _COLUMNS + (np.arange(width) // step)[None, :]
+    latitude_edges = np.linspace(np.pi / 2, -np.pi / 2, height + 1)
+    weights = np.repeat(-np.diff(np.sin(latitude_edges)), width)
+    return csr_matrix((weights, (cells, grid.ravel())), shape=(mesh.num_cells, _ROWS * _COLUMNS))
+
+
+def _forcing(config: TerrainPipelineConfig, planet: Planet | None, seed: int) -> dict[str, object]:
+    """Map the resolved world forcing to the same physical inputs used in the fast core."""
+    period_days = config.orbital_period_days
+    values: dict[str, object] = {
+        "columns": _COLUMNS,
+        "seed": seed & 0xFFFFFFFF,
+        "obliquityDeg": config.axial_tilt_deg,
+        "planet": {
+            "orbitalPeriodS": period_days * 86400,
+            "fluxAtSemimajorAxisWm2": SOLAR_CONSTANT
+            * config.stellar_luminosity_sol
+            / config.orbital_distance_au**2,
+            "stellarTemperatureK": config.stellar_temperature_k,
+            "rotationRadPerS": math.tau / (config.rotation_period_days * 86400),
+            "radiusM": config.radius_km * 1000,
+            "gravityMs2": config.gravity_m_s2,
+            "meanSeaLevelPressureHpa": config.surface_pressure_hpa,
+            "eccentricity": config.eccentricity,
+            "periapsisSolarLongitudeDeg": (
+                mvelp_from_perihelion_day(config.perihelion_day, period_days) + 180
+            )
+            % 360,
+        },
+    }
+    if (
+        planet is not None
+        and planet.atmosphere is not None
+        and "CO2" in planet.atmosphere.composition
+    ):
+        values["pco2Bar"] = (
+            planet.atmosphere.composition["CO2"] * config.surface_pressure_hpa / 1000
+        )
+    return values
+
+
+def _monthly_mesh_fields(
+    monthly: np.ndarray,
+    annual: np.ndarray,
+    footprints: csr_matrix,
+    mesh: CVTMesh,
+    equinox_month: float,
+) -> tuple[list[np.ndarray], np.ndarray]:
+    """Map monthly means to CVT footprints and start the exported year at spring equinox."""
+    areas = np.asarray(footprints.sum(axis=1)).ravel()
+    empty = areas == 0
+    lat = np.array([cell.lat for cell in mesh.cells])
+    lon = np.array([cell.lon for cell in mesh.cells])
+    rows = np.minimum(_ROWS - 1, ((90 - lat) * _ROWS / 180).astype(int))
+    columns = (((lon + 180) % 360) * _COLUMNS / 360).astype(int)
+    nearest = rows * _COLUMNS + columns
+    phase_index = (np.arange(_MONTHS) + int(equinox_month)) % _MONTHS
+    fraction = equinox_month % 1
+    divisor = np.where(empty, 1.0, areas)[:, None]
+
+    def project(values: np.ndarray) -> np.ndarray:
+        mapped = np.asarray(footprints @ values.T) / divisor
+        mapped[empty] = values[:, nearest[empty]].T
+        return mapped.astype(np.float32)
+
+    fields = [
+        project((1 - fraction) * field[phase_index] + fraction * field[(phase_index + 1) % _MONTHS])
+        for field in monthly
+    ]
+    return fields, project(annual)
+
+
+def solve_fast_climate(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    planet: Planet | None,
+    seed: int,
+    solve_grid: FastGridSolver,
+    *,
+    on_project: Callable[[], None] | None = None,
+) -> dict[str, float]:
+    """Prepare the spherical overlaps and write the solver's result back to the CVT mesh."""
+    if mesh.num_cells == 0:
+        raise ValueError("Quick climate requires a nonempty terrain mesh")
+    start = time.perf_counter()
+    is_land = resolve_land_mask(mesh.cells, config.sea_level_offset_m)
+    height_km = np.array([cell.elevation for cell in mesh.cells]) / 1000
+    above_sea_km = np.maximum(height_km - config.sea_level_offset_m / 1000, 0)
+    footprints = _footprints(mesh)
+    area = np.asarray(footprints.sum(axis=0)).ravel()
+    land_area = np.asarray(footprints.T @ is_land.astype(float)).ravel()
+    land_height = np.asarray(footprints.T @ (above_sea_km * is_land)).ravel()
+    surface = np.stack(
+        (
+            np.clip(land_area / area, 0, 1),
+            np.divide(land_height, land_area, out=np.zeros_like(land_area), where=land_area > 0),
+            land_height / area,
+        )
+    )
+    preparing = time.perf_counter() - start
+    start = time.perf_counter()
+    packed, metadata = solve_grid(surface, _forcing(config, planet, seed))
+    points = _ROWS * _COLUMNS
+    if packed.size != (7 * _MONTHS + 1) * points or not np.isfinite(packed).all():
+        raise ValueError("Invalid grid returned by the TypeScript climate core")
+    fields = packed[:-points].reshape(7, _MONTHS, points)
+    carried_temperature = packed[-points:]
+    exchange_seconds = time.perf_counter() - start
+    if on_project is not None:
+        on_project()
+    start = time.perf_counter()
+    anomaly = band_ocean_anomaly(
+        fields[2].reshape(_MONTHS, _ROWS, _COLUMNS),
+        (1 - surface[0]).reshape(_ROWS, _COLUMNS),
+    ).reshape(_MONTHS, -1)
+    monthly, static = _monthly_mesh_fields(
+        np.concatenate((fields, anomaly[None]), axis=0),
+        np.stack((surface[1], carried_temperature)),
+        footprints,
+        mesh,
+        float(metadata["orogenEquinoxMonth"]),
+    )
+    t, p, slp, we, wn, oe, on, dp = monthly
+    local_height, ocean_anomaly = static.T
+    # Keep the grid's mean land height while restoring differences within each CVT footprint.
+    t += ((local_height - above_sea_km) * config.lapse_rate_c_km)[:, None]
+    p *= np.float32(365.25 * 86400 / (_MONTHS * float(metadata["rainMonthSeconds"])))
+    np.maximum(p, 0, out=p)
+    _write_mesh_fields(mesh, config, is_land, t, p, slp, we, wn, oe, on, dp, ocean_anomaly)
+    seconds = float(metadata["seconds"])
+    return {
+        "prepare_grid": preparing,
+        "solve_grid": seconds,
+        "grid_exchange": max(0.0, exchange_seconds - seconds),
+        "project_climate": time.perf_counter() - start,
+    }
+
+
+def simulate_fast_climate(
+    mesh: CVTMesh, config: TerrainPipelineConfig, planet: Planet, seed: int, node: str
+) -> dict[str, float]:
+    """Run the shared mesh adapter with a local Node process as the grid solver."""
+
+    def solve_grid(
+        surface: np.ndarray, forcing: dict[str, object]
+    ) -> tuple[np.ndarray, dict[str, float]]:
+        with TemporaryDirectory(prefix="dreamulator-climate-") as tmp:
+            directory = Path(tmp)
+            surface.astype("<f8", copy=False).tofile(directory / "surface.f64")
+            (directory / "forcing.json").write_text(
+                json.dumps(forcing, allow_nan=False), encoding="utf-8"
+            )
+            completed = subprocess.run(
+                [node, str(_PACKAGE / "node_climate.mjs"), str(_core_path()), tmp],
+                stdout=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+                check=False,
+            )
+            if completed.returncode:
+                raise ValueError(f"Node quick climate exited with code {completed.returncode}")
+            return np.fromfile(directory / "climate.f32", dtype="<f4"), json.loads(completed.stdout)
+
+    _console.print(f"  [dim]Prepare 360 × 180 climate grid from {mesh.num_cells:,} cells[/dim]")
+
+    def report_projection() -> None:
+        _console.print(
+            "  [dim]Project monthly climate to the world mesh and classify Köppen zones[/dim]"
+        )
+
+    timings = solve_fast_climate(
+        mesh, config, planet, seed, solve_grid, on_project=report_projection
+    )
+    timings["node_climate"] = timings.pop("solve_grid")
+    timings["node_exchange"] = timings.pop("grid_exchange")
+    return timings
+
+
+def _write_mesh_fields(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    is_land: np.ndarray,
+    t: np.ndarray,
+    p: np.ndarray,
+    slp: np.ndarray,
+    we: np.ndarray,
+    wn: np.ndarray,
+    oe: np.ndarray,
+    on: np.ndarray,
+    dp: np.ndarray,
+    ocean_anomaly: np.ndarray,
+) -> None:
+    from .climate_simulator import _graph_distance_to_coast
+
+    mean, cold, hot = t.mean(axis=1), t.min(axis=1), t.max(axis=1)
+    annual = p.sum(axis=1)
+    warm_rain, cold_rain = warm_cold_half_precip(t, p)
+    dry_summer, wet_winter, dry_winter, wet_summer = seasonal_precip_extremes(t, p)
+    codes = koppen_classify(
+        t_mean_c=mean,
+        t_cold_c=cold,
+        t_hot_c=hot,
+        p_annual_mm=annual,
+        p_dry_mm=p.min(axis=1),
+        p_wet_mm=p.max(axis=1),
+        p_warm_mm=warm_rain,
+        p_cold_mm=cold_rain,
+        p_dry_summer_mm=dry_summer,
+        p_wet_winter_mm=wet_winter,
+        p_dry_winter_mm=dry_winter,
+        p_wet_summer_mm=wet_summer,
+        is_land=is_land,
+        t_months_ge10=(t >= 10).sum(axis=1),
+    )
+    coast, _ = _graph_distance_to_coast(
+        mesh.cells, mesh.num_cells, is_land, radius_km=config.radius_km
+    )
+    for key, value in (
+        ("temperature_C", mean),
+        ("precipitation_mm", annual),
+        ("temperature_coldest_month_C", cold),
+        ("temperature_hottest_month_C", hot),
+        ("slp_annual_hpa", slp.mean(axis=1)),
+        ("pressure_anomaly_annual_hpa", dp.mean(axis=1)),
+        ("wind_east_m_s", we.mean(axis=1)),
+        ("wind_north_m_s", wn.mean(axis=1)),
+        ("ocean_current_east_m_s", np.where(is_land, 0, oe.mean(axis=1))),
+        ("ocean_current_north_m_s", np.where(is_land, 0, on.mean(axis=1))),
+        ("sst_anomaly_c", np.where(is_land, 0, ocean_anomaly)),
+    ):
+        for cell, number in zip(mesh.cells, value, strict=True):
+            setattr(cell, key, float(number))
+    for cell, code, distance in zip(mesh.cells, codes, coast, strict=True):
+        cell.koppen_class = str(code)
+        cell.distance_to_coast_km = float(distance) if np.isfinite(distance) else None
+    for key, field in (
+        ("_t_monthly_c", t),
+        ("_p_monthly_mm", p),
+        ("_pressure_monthly", dp),
+        ("_wind_east_monthly", we),
+        ("_wind_north_monthly", wn),
+    ):
+        object.__setattr__(mesh, key, field)
+    _console.print(
+        f"  Annual temperature {mean.min():.1f}–{mean.max():.1f} °C, "
+        f"precipitation {annual.min():.0f}–{annual.max():.0f} mm/yr"
+    )

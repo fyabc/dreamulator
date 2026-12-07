@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pytest
 
 from dreamulator.gcm.surface import (
+    KCODE_GEOPOTENTIAL,
     KCODE_LAND_MASK,
     gaussian_latitudes,
     grid_land_elevation,
@@ -13,6 +18,11 @@ from dreamulator.gcm.surface import (
     uniform_longitudes,
     write_sra,
 )
+from dreamulator.map.export import find_mesh_file
+from scripts.climate.gcm.make_landmap import write_eps_boundary
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_gaussian_latitudes_ascending_symmetric() -> None:
@@ -53,19 +63,39 @@ def test_write_sra_rejects_wrong_shape(tmp_path) -> None:
         write_sra(tmp_path / "x.sra", KCODE_LAND_MASK, np.zeros((3, 3)), 4, 8)
 
 
+def test_shared_eps_boundary_preserves_native_order_and_values(tmp_path: Path) -> None:
+    mesh = tmp_path / "source.msgpack.gz"
+    mesh.write_bytes(b"mesh provenance fixture")
+    field_shape = (32, 64)
+    mask = np.zeros(field_shape)
+    mask[-1, 1] = mask[0, -1] = 1
+    surface = np.zeros(field_shape)
+    surface[-1, 1], surface[0, -1] = 1234.56789, 5.4321
+    native_mask = write_sra(tmp_path / "mask.sra", KCODE_LAND_MASK, mask, *field_shape)
+    native_topo = write_sra(tmp_path / "topo.sra", KCODE_GEOPOTENTIAL, surface, *field_shape)
+    browser = tmp_path / "surface.json"
+    write_eps_boundary(browser, mesh, native_mask, native_topo, 9.8)
+    pack = json.loads(browser.read_text(encoding="utf-8"))
+    assert pack["landMask"][1] == 1 and pack["landMask"][-1] == 1
+    assert sum(pack["landMask"]) == 2
+    assert pack["surfaceGeopotentialM2PerS2"][1] == 1234.568
+    assert pack["surfaceGeopotentialM2PerS2"][-1] == 5.432
+    assert pack["gravityMPerS2"] == 9.8
+    assert pack["latitudesDeg"][0] > 85 and pack["latitudesDeg"][-1] < -85
+    assert pack["longitudesDeg"][1] == 5.625
+    assert pack["sha256"]["mesh"] == hashlib.sha256(mesh.read_bytes()).hexdigest()
+    native_topo_digest = hashlib.sha256(native_topo.read_bytes()).hexdigest()
+    assert pack["sha256"]["nativeTopography"] == native_topo_digest
+    with pytest.raises(ValueError, match="field code 129"):
+        write_eps_boundary(browser, mesh, native_mask, native_mask, 9.8)
+
+
 def test_land_mask_from_earth_mesh() -> None:
     import pathlib
 
-    mesh = (
-        pathlib.Path(__file__).resolve().parents[1]
-        / "data"
-        / "worlds"
-        / "earth"
-        / "maps"
-        / "planet_earth"
-        / "cvt_mesh.msgpack.gz"
-    )
-    if not mesh.exists():
+    map_dir = pathlib.Path(__file__).resolve().parents[1] / "data/worlds/earth/maps/planet_earth"
+    mesh = find_mesh_file(map_dir)
+    if mesh is None:
         pytest.skip("earth root mesh not present")
     mask, frac = land_mask_from_mesh(mesh, 32, 64)
     assert mask.shape == (32, 64)

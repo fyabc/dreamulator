@@ -204,6 +204,26 @@ class TestClimateSimulatorEndToEnd:
             f"Expected all {sim_mesh.num_cells} cells populated, got {n_populated}"
         )
 
+    def test_slp_thermal_anomaly_preserves_latitude_band_mean(
+        self, mesh: CVTMesh, config: TerrainPipelineConfig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dreamulator.map import climate_simulator
+
+        monkeypatch.setattr(
+            climate_simulator,
+            "zonal_pressure_profile",
+            lambda lat, **kwargs: np.full_like(lat, kwargs["surface_pressure_hpa"]),
+        )
+        climate_simulator.simulate_climate(mesh, config)
+
+        latitudes = np.array([c.lat for c in mesh.cells])
+        slp = np.array([c.slp_annual_hpa for c in mesh.cells], dtype=np.float64)
+        assert np.ptp(slp) > 0.01
+        for latitude in np.unique(latitudes):
+            np.testing.assert_allclose(
+                slp[latitudes == latitude].mean(), config.surface_pressure_hpa, rtol=0, atol=1e-9
+            )
+
     def test_hadley_derive_path_does_not_crash(self, mesh: CVTMesh) -> None:
         """``hadley_extent_deg=0`` (derive) with subsidence warming must not crash.
 
@@ -460,7 +480,8 @@ class TestColdTrap:
         w_sat = np.array([1e9, 1.0, 0.5])
         k_rain_field = np.array([40.6, 40.6, 40.6])
         neg, src, dst, c_in = self._no_edges(3)
-        w_capped, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, c_in)
+        area_m2 = np.array([1.0, 2.0, 3.0]) * 1e6
+        w_capped, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, c_in, area_m2)
 
         assert np.all(w_capped <= w_sat + 1e-9)
         assert w_capped[0] == pytest.approx(25.0)  # warm → untouched
@@ -477,7 +498,7 @@ class TestColdTrap:
         w_sat = np.full(4, 1e9)
         k_rain_field = np.full(4, 40.6)
         neg, src, dst, c_in = self._no_edges(4)
-        w_capped, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, c_in)
+        w_capped, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, c_in, np.ones(4))
 
         assert np.allclose(w_capped, w)
         assert np.allclose(p, w * k_rain_field)
@@ -502,7 +523,7 @@ class TestColdTrap:
         dst = np.array([0])
         c_in = np.array([-5.0])
 
-        w_capped, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, c_in)
+        w_capped, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, c_in, np.ones(2))
 
         assert w_capped[1] == pytest.approx(2.0)  # capped
         assert p[1] == pytest.approx(2.0 * k)  # cold cell rains only its capped column
@@ -511,10 +532,8 @@ class TestColdTrap:
         # Global conservation: ΣP == Σ k·W_unconstrained.
         assert p.sum() == pytest.approx(k * w.sum(), rel=1e-12)
 
-    def test_excess_split_by_inflow_share(self) -> None:
-        """Two inflow edges split the routed excess ∝ their arriving *flux*
-        (|c|·W_source — the edge with 3× |c| from a wetter source carries
-        30 vs 8 of flux, so shares are 30/38 and 8/38)."""
+    def test_excess_volume_split_by_inflow_share(self) -> None:
+        """Upwind cells of different sizes receive their share of the same water volume."""
         from dreamulator.map.climate_simulator import _apply_cold_trap
 
         k = 40.6
@@ -526,14 +545,16 @@ class TestColdTrap:
         src = np.array([2, 2])
         dst = np.array([0, 1])
         c_in = np.array([-3.0, -1.0])
+        area_m2 = np.array([1.0, 2.0, 3.0]) * 1e6
 
-        _, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, c_in)
+        _, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, c_in, area_m2)
 
-        excess = (6.0 - 2.0) * k
+        excess_volume = (6.0 - 2.0) * k * area_m2[2]
         f0, f1 = 3.0 * 10.0, 1.0 * 8.0  # arriving fluxes |c|·W_source
-        assert p[0] == pytest.approx(10.0 * k + excess * f0 / (f0 + f1))
-        assert p[1] == pytest.approx(8.0 * k + excess * f1 / (f0 + f1))
-        assert p.sum() == pytest.approx(k * w.sum(), rel=1e-12)
+        assert p[0] == pytest.approx(10.0 * k + excess_volume * f0 / (f0 + f1) / area_m2[0])
+        assert p[1] == pytest.approx(8.0 * k + excess_volume * f1 / (f0 + f1) / area_m2[1])
+        assert p[2] == pytest.approx(2.0 * k)
+        assert p @ area_m2 == pytest.approx(k * (w @ area_m2), rel=1e-12)
 
 
 # ---------------------------------------------------------------------------

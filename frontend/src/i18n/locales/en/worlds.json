@@ -222,14 +222,14 @@
       "notBuilt": "No computed results for this layer.",
       "heightmap": "The global heightmap is imported, but the grid has not been generated.",
       "savedGrid": "The global heightmap and climate grid are saved.",
-      "savedClimate": "EBM climate is saved and available on the map.",
+      "savedClimate": "The saved climate layers are available on the map.",
       "noNotes": "This browser world has no design notes."
     },
     "climate": { "solver": "Solver" }
   },
   "browserBuild": {
     "mobileUnavailable": "World builds and terrain refinement need a desktop GPU and memory. Please use a computer; existing worlds remain browsable on a phone.",
-    "scope": "Build the global grid and EBM climate in this browser. Later layers are not generated.",
+    "scope": "Build the global grid and climate in this browser. Later layers are not generated.",
     "checkHelp": "Check the base settings and source files saved in this browser without starting a build.",
     "noSettings": "This world has no saved base settings.",
     "backupScope": "Includes the world settings, original elevation, climate results, and regions saved in this browser.",
@@ -238,6 +238,12 @@
     "saved": "The grid and climate are saved in this browser.",
     "cancelled": "Build cancelled. Existing results were not changed.",
     "failed": "Could not build the grid and climate. Try again.",
+    "errorDetails": "Technical details",
+    "error": {
+      "browser_grid_limit": "This grid exceeds the browser build limit. Choose a smaller grid in World Parameters.",
+      "browser_run": "The climate solver could not finish. Try rebuilding.",
+      "browser_products": "The climate layers could not be loaded. Try rebuilding."
+    },
     "saveFailed": "The build finished, but the result could not be saved. Check your browser's available storage."
   },
   "parameters": {

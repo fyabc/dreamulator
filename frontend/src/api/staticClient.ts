@@ -355,10 +355,11 @@ export const staticApi = {
   getClimateTrialInputs: async (world: string, planet: string, branch: string | null) =>
     (await browserEbmSource(world, planet, branch)).forcing,
   startClimateTrial: async (world: string, planet: string, branch: string | null,
-    forcing: Partial<ClimateTrialForcing>, signal: AbortSignal) => {
+    forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, purpose: 'trial' | 'build' = 'trial') => {
     const source = await browserEbmSource(world, planet, branch, signal)
     const { startBrowserEbm } = await import('../playground/browserEbm')
     return startBrowserEbm({ config: source.config, cells: source.cells, mesh: source.mesh, forcing,
+      climateSolver: purpose === 'build' ? source.buildSolver ?? 'ebm' : 'ebm',
       runtime: new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
       solver: new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href }, signal, { world, planet, branch })
   },
@@ -416,7 +417,7 @@ export const staticApi = {
       const world = await browserHeightmap(name)
       if (!world || branch) return []
       const { heightmapPlanet } = await import('../projects/heightmapWorld')
-      return [{ id: heightmapPlanet, name: world.title, radius: 1, axial_tilt_deg: world.params.tiltDeg }]
+      return [{ id: heightmapPlanet, name: world.title, mass: 1, radius: 1, axial_tilt_deg: world.params.tiltDeg }]
     }
     return fetchStaticJson<any[]>(`${astronomyScope(name, branch)}/planets.json`, () => [])
   },

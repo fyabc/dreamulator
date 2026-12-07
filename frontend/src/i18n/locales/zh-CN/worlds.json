@@ -222,14 +222,14 @@
       "notBuilt": "尚无此层的计算结果。",
       "heightmap": "已导入全球高度图，尚未生成计算网格。",
       "savedGrid": "已保存全球高度图及气候计算网格。",
-      "savedClimate": "已保存 EBM 气候。打开地图即可查看。",
+      "savedClimate": "已保存气候图层。打开地图即可查看。",
       "noNotes": "这个浏览器世界没有设计笔记。"
     },
     "climate": { "solver": "求解器" }
   },
   "browserBuild": {
     "mobileUnavailable": "构建世界和地形细化需要电脑端的显卡与内存，请在电脑上操作。手机上仍可浏览已有世界。",
-    "scope": "在浏览器中构建全球网格与 EBM 气候，不生成后续层。",
+    "scope": "在浏览器中构建全球网格与气候。",
     "checkHelp": "检查此浏览器保存的基础设定与源文件，不会启动构建。",
     "noSettings": "此世界没有保存基础设定。",
     "backupScope": "备份此浏览器保存的世界设定、原始高程、气候结果和区域成果。",
@@ -238,6 +238,12 @@
     "saved": "网格和气候已保存到此浏览器。",
     "cancelled": "构建已取消，原有结果不变。",
     "failed": "未能构建网格和气候，请重试。",
+    "errorDetails": "查看技术详情",
+    "error": {
+      "browser_grid_limit": "网格超过浏览器构建上限。请在「世界参数」中减少网格数量。",
+      "browser_run": "气候计算未完成，请重新构建。",
+      "browser_products": "气候图层载入失败，请重新构建。"
+    },
     "saveFailed": "计算已完成，但无法保存结果。请检查浏览器的可用存储空间。"
   },
   "parameters": {

@@ -14,6 +14,13 @@ GCM 验证工具（`[gcm]` 可选 extra + Fortran 工具链，单位约定见
 - `run_exoplasim.py` — 世界→GCM 参数映射 → 运行 → 诊断 → overview.png；`--restart` 暖启动，`--nc` 可只诊断已有 run
 - `gcm_runs_appendix.py` — 一组运行 → 带配置表、实际轨道、结果摘要与复现命令的 Markdown 附录
 - `compare_resolution.py` 比较已有 GCM 运行，读取模式实际采用的扩散参数，按共同物理时间窗口统计温度与辐射，并输出纬度预算和晴空辐射分解。
+- `compare_eps_shallow_ablation.py` 核对两组实卡报告的源码、适配器和逐日窗口，统计只改变浅对流、干调整、辐射温湿取样或垂直动量混合中的一项所造成的差异。
+- `prepare_gpcp_eps_reference.py` 将 NOAA PSL 的 GPCP 月降水观测汇总到 T21 高斯纬带，并记录源文件校验和。
+- `compare_eps_gpcp.py` 将原版和浏览器的首个完整地球轨道分别与同一份 GPCP 年均降水对照，保留时钟和输入摘要。
+- `make_eps_seasonal_manifest.py` 核对原版与浏览器共用的海陆和地形，并用原版运行诊断确定季节时钟、云辐射设置以及陆面积雪和海冰的有效反照率。
+- `verify_eps_stock_pair.py` 核对组合候选的冷启动请求与原版季节归档是否使用同一组有效物理输入，并输出校验回执。用 `uv run python -m scripts.climate.gcm.verify_eps_stock_pair` 调用。
+- `compare_eps_stock_seasons.py` 从已配对的原版日归档与浏览器检查点比较通量和十层环流；未完整覆盖的季节只报告时长。
+- `score_eps_stock_seasons.py` 将已配对季节报告与事先冻结的原版精度门槛比较，并核对 Worker 构建和统计窗。
 - `bootstrap.sh` — 任意 Ubuntu 容器/WSL 环境引导（含 pyfft/meson 坑的修复）
 - `make_landmap.py` — 世界网格 → ExoPlaSim `.sra` 海陆掩膜与地表位势
 - `gcm_to_mesh.py` — GCM 结果投影到世界网格：`--out` 输出对比用网格，供 `dreamulator map layers --mesh` 与 EBM 对比；`--emit-fields` 输出固定气候分支（`climate_source: gcm`）的字段文件
@@ -159,10 +166,11 @@ Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
   用于目视核查接缝。使用 `uv run python scripts/media/render_canvas_seam_products.py <left> <right>
   --lat <纬度> --lon <经度> --output exports/canvas-seams/window.png`。
 
-## dev/ — 开发工具（9 个）
+## dev/ — 开发工具（10 个）
 
 - `check_doc_refs.py` — 文档↔代码引用审计（`docs/design/pipelines/` 的 file:line 与反引号符号；
   提案用 `--allow-missing-symbols` 查询模式）。
+- `check_docs.py` 运行文档引用、链接以及变更内容检查。使用 `--base <ref>` 指定比较基线。
 - `check_code_doc_paths.py` — 代码、测试、脚本、前端 help JSON 与 skills 中的 `docs/...md` 路径
   与锚点检查。
 - `check_markdown_links.py` — 根 README、`docs/**`、`scripts/README.md` 与包文档的相对链接和锚点。

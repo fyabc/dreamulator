@@ -23,20 +23,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from .display_raster import (
-    CHANNEL_ORDER,
-    COARSE_HEIGHT,
-    COARSE_WIDTH,
-    DisplayConfig,
-    DisplayFields,
-    _init_worker,
-    _plan_pool,
-    _write_worker_inputs,
-    build_display_fields,
-    collect_channels,
-    elevation_block,
-    mesh_fingerprint,
-)
 from .layout import PlanetLayout
 
 if TYPE_CHECKING:
@@ -120,10 +106,10 @@ def _truth_worker(task: tuple[int, int, int]) -> tuple[int, int, np.ndarray]:
     import dreamulator.map.display_raster as display_raster
 
     row, col, block_px = task
-    fields: DisplayFields | None = display_raster._WORKER_FIELDS
+    fields = display_raster._WORKER_FIELDS
     if fields is None:  # pragma: no cover - initializer always runs
         raise RuntimeError("truth worker was not initialised")
-    return row, col, elevation_block(fields, row, col, block_px)
+    return row, col, display_raster.elevation_block(fields, row, col, block_px)
 
 
 def materialize_truth(
@@ -142,6 +128,20 @@ def materialize_truth(
     on_stage: Any | None = None,
 ) -> dict[str, Any]:
     """Materialize a generated world's elevation truth and its manifest."""
+    # Browser consumers read truth metadata without importing the native generator.
+    from .coast_distance import coast_distance_km
+    from .display_raster import (
+        CHANNEL_ORDER,
+        COARSE_HEIGHT,
+        COARSE_WIDTH,
+        DisplayConfig,
+        _init_worker,
+        _plan_pool,
+        _write_worker_inputs,
+        build_display_fields,
+        collect_channels,
+        mesh_fingerprint,
+    )
 
     def _stage(name: str) -> None:
         if on_stage is not None:
@@ -156,7 +156,6 @@ def materialize_truth(
         seed=seed,
     )
     config.validate()
-    from .coast_distance import coast_distance_km
 
     _stage("coast")
     coast = coast_distance_km(mesh, sea_level_m)

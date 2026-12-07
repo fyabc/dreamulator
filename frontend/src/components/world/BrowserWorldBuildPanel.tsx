@@ -46,7 +46,7 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     setCancelled(false)
     setPhase('queued')
     try {
-      let current = await api.startClimateTrial(project.id, heightmapPlanet, null, {}, run.signal)
+      let current = await api.startBrowserWorldBuild(project.id, heightmapPlanet, run.signal)
       while (!run.signal.aborted) {
         setJob(current)
         setPhase(current.stage)
@@ -106,9 +106,14 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
       {job && !cancelled && <span className="text-gray-400">{t('build.elapsed', { seconds: Math.floor(job.elapsed_seconds) })}</span>}
     </div>}
     {build.isPending && phase !== 'saving' && <p className="text-sm text-gray-400">{t('browserBuild.keepOpen')}</p>}
-    {reason && <p role="alert" className="break-words text-sm text-red-300">
-      {t(`playground:ebm.error.${reason}`, { defaultValue: t(phase === 'saving' ? 'browserBuild.saveFailed' : 'browserBuild.failed') })}
-    </p>}
+    {reason && <div className="break-words text-sm text-red-300">
+      <p role="alert">{t(`browserBuild.error.${reason}`, {
+        defaultValue: t(`playground:ebm.error.${reason}`, { defaultValue: t(phase === 'saving' ? 'browserBuild.saveFailed' : 'browserBuild.failed') }),
+      })}</p>
+      {job?.error_detail && <details className="mt-1"><summary>{t('browserBuild.errorDetails')}</summary>
+        <p className="whitespace-pre-wrap">{job.error_detail}</p>
+      </details>}
+    </div>}
     {phase && !cancelled && <WorldBuildStageDetails running={build.isPending}>
       <EbmTrialProgress phase={phase === 'saving' ? 'loading' : phase} job={job} interrupted={build.isError}
         open={visible && build.isPending} starting={false} browser format={format} embedded />

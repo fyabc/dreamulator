@@ -16,10 +16,14 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import subprocess
+import time
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 import numpy as np
 import yaml
+from rich.console import Console
 
 from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, TrialForcing
 from dreamulator.engine.base import BaseEngine, EngineResult
@@ -38,6 +42,7 @@ if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh
 
 logger = logging.getLogger(__name__)
+_console = Console()
 
 
 class ClimateEngine(BaseEngine):
@@ -49,6 +54,7 @@ class ClimateEngine(BaseEngine):
 
     name = "climate"
     layer = Layer.CLIMATE
+    prefer_fast_solver: bool = False
     consumed_parameters = frozenset(
         {
             "planet.axial_tilt_deg",
@@ -178,22 +184,15 @@ class ClimateEngine(BaseEngine):
                 warnings=warnings + ["No CVT mesh found in geological derived data", recovery],
             )
 
-        # ---- 4b. Materialize a branch-local mesh copy ----
-        # Climate writes its fields back into the mesh file.  When the mesh was
-        # inherited from outside this build's maps directory (typically the
-        # root world's mesh, via a branch that forked before climate), writing
-        # in place would leak branch climate fields into the shared parent
-        # baseline — copy first, then all writes stay inside the branch
-        # (M1-P0: 分支不回写父世界 / base-mesh isolation).
-        mesh_target = _materialize_writable_mesh(mesh_source, self.maps_output_dir, planet.id)
-
         # ---- 5. Climate: pinned GCM result, or simulate ----
         # A climate_source: gcm branch is frozen to an imported ExoPlaSim result:
         # never simulated (``force`` included), only written onto the inherited
         # mesh so the downstream layers build from the GCM climate.
         climate_source = self._climate_source()
+        climate_solver = "ebm"
         gcm_provenance: dict[str, object] | None = None
         if climate_source is ClimateSource.GCM:
+            climate_solver = "gcm"
             self.report_step(
                 "pinned_climate", plan=("reading", "pinned_climate", *self._output_steps)
             )
@@ -205,8 +204,6 @@ class ClimateEngine(BaseEngine):
             gcm_provenance = pinned
             phase_timings: dict[str, float] = {}
         else:
-            from dreamulator.map.climate_simulator import simulate_climate
-
             # Override from parameters dict
             pars = parameters or {}
             for key in (
@@ -233,19 +230,45 @@ class ClimateEngine(BaseEngine):
             def report_basin(completed: int, total: int) -> None:
                 self.report_step("ocean", completed, total)
 
-            phase_timings = simulate_climate(
-                mesh,
-                config,
-                on_progress=self.report_step if self.on_step else None,
-                on_precipitation_month=report_month if self.on_step else None,
-                on_ocean_basin=report_basin if self.on_step else None,
-            )
+            node, fallback = self._fast_runtime
+            if fallback is not None:
+                warnings.append(fallback)
+                logger.warning("%s", fallback)
+            if node is not None:
+                from dreamulator.map.fast_climate import simulate_fast_climate
+
+                climate_solver = "orogen"
+                self.report_step(
+                    "fast_climate", plan=("reading", "fast_climate", *self._output_steps)
+                )
+                try:
+                    phase_timings = simulate_fast_climate(mesh, config, planet, self.seed, node)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    return EngineResult(
+                        engine_name=self.name, success=False, warnings=[*warnings, str(error)]
+                    )
+            else:
+                from dreamulator.map.climate_simulator import simulate_climate
+
+                phase_timings = simulate_climate(
+                    mesh,
+                    config,
+                    on_progress=self.report_step if self.on_step else None,
+                    on_precipitation_month=report_month if self.on_step else None,
+                    on_ocean_basin=report_basin if self.on_step else None,
+                )
 
         # ---- 5b. Write climate data back to the source mesh file ----
         # The frontend reads the mesh (geological layer) and expects
         # koppen_class / temperature_C / precipitation_mm to be populated.
         self.report_step("save_climate")
+        if climate_solver == "orogen":
+            _console.print("  [dim]Save climate fields to the world mesh[/dim]")
+        save_start = time.perf_counter()
+        mesh_target = _materialize_writable_mesh(mesh_source, self.maps_output_dir, planet.id)
         self._update_source_mesh(mesh, mesh_target)
+        if climate_solver == "orogen":
+            phase_timings["save_mesh"] = time.perf_counter() - save_start
 
         # ---- 6. Export outputs ----
         from dreamulator.map.layout import PlanetLayout
@@ -257,7 +280,18 @@ class ClimateEngine(BaseEngine):
         from dreamulator.map.export import export_climate_layers
 
         self.report_step("export_climate")
-        export_climate_layers(mesh, export_dir, config, climate_provenance=gcm_provenance)
+        if climate_solver == "orogen":
+            _console.print("  [dim]Export map layers and climate packs[/dim]")
+        export_start = time.perf_counter()
+        export_climate_layers(
+            mesh,
+            export_dir,
+            config,
+            climate_provenance=gcm_provenance,
+            climate_solver=climate_solver,
+        )
+        if climate_solver == "orogen":
+            phase_timings["export_products"] = time.perf_counter() - export_start
 
         if config.display_preview:
             self.report_step("display_preview")
@@ -281,6 +315,7 @@ class ClimateEngine(BaseEngine):
         self.report_step("summarize_climate")
         summary = climate_summary(mesh, planet, config)
         summary["climate_source"] = climate_source.value
+        summary["climate_solver"] = climate_solver
         if gcm_provenance is not None:
             summary["gcm_provenance"] = gcm_provenance
         self._write_yaml("climate_summary.yaml", summary)
@@ -318,22 +353,48 @@ class ClimateEngine(BaseEngine):
                 "koppen_class_counts": koppen_counts,
                 "phase_timings": phase_timings,
                 "climate_source": climate_source.value,
+                "climate_solver": climate_solver,
             },
         )
 
     def outputs_exist(self) -> bool:
         """Climate outputs span two directories: maps/ and layers/climate/derived/."""
         # climate_summary.yaml lives in layer_output_dir
-        if not self.output_path("climate_summary.yaml").exists():
+        summary_path = self.output_path("climate_summary.yaml")
+        if not summary_path.exists():
             return False
         # raster + JSON outputs live in maps/{planet_id}/
         if not self.maps_output_dir.exists():
             return False
         from ..map.layout import PlanetLayout, iter_planet_dirs
 
+        require_fast = (
+            self.prefer_fast_solver
+            and self._climate_source() is not ClimateSource.GCM
+            and self._fast_runtime[0] is not None
+        )
+        if require_fast:
+            try:
+                summary = yaml.safe_load(summary_path.read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError):
+                return False
+            if not isinstance(summary, dict) or summary.get("climate_solver") != "orogen":
+                return False
+
         for planet in iter_planet_dirs(self.maps_output_dir):
             layout = PlanetLayout.for_planet(planet)
             if not layout.exists("temperature_png"):
+                continue
+            if require_fast and not all(
+                layout.exists(key)
+                for key in (
+                    "precipitation_png",
+                    "koppen_json",
+                    "climate_metadata_json",
+                    "climate_monthly_msgpack",
+                    "climate_yearly_msgpack",
+                )
+            ):
                 continue
             truth_meta = layout.read_path("truth_json")
             climate_meta = layout.read_path("climate_metadata_json")
@@ -346,8 +407,43 @@ class ClimateEngine(BaseEngine):
                 )
             except (OSError, ValueError):
                 return True
-            return not (recorded is not None and recorded != truth_hash)
+            if recorded is None or recorded == truth_hash:
+                return True
         return False
+
+    @cached_property
+    def _fast_runtime(self) -> tuple[str | None, str | None]:
+        """Select the CLI runtime while honoring saved overrides for the legacy EBM."""
+        if not self.prefer_fast_solver:
+            return None, None
+        forcing_path = self.find_input(CLIMATE_FORCING_FILENAME)
+        if forcing_path is not None:
+            try:
+                forcing = TrialForcing.model_validate(
+                    yaml.safe_load(forcing_path.read_text(encoding="utf-8"))
+                )
+            except (OSError, ValueError, yaml.YAMLError):
+                return None, None  # resolve_config reports invalid forcing as a build failure.
+            if forcing.albedo is not None or forcing.greenhouse_warming_k is not None:
+                return (
+                    None,
+                    "Using EBM because this build has a saved albedo or greenhouse override.",
+                )
+        planet_path = self.find_input("planets.yaml")
+        if planet_path:
+            planets, _ = load_planets(planet_path)
+            atmosphere = planets[0].atmosphere if planets else None
+            if atmosphere is not None and atmosphere.composition.get("CO2") == 0:
+                return (
+                    None,
+                    "Using EBM for this build because its atmosphere explicitly sets zero CO₂.",
+                )
+        from dreamulator.map.fast_climate import fast_climate_runtime
+
+        node = fast_climate_runtime()
+        if node is None:
+            return None, "Using EBM because quick climate requires Node.js 22.18 or newer."
+        return node, None
 
     def output_paths(self) -> list[Path]:
         """Resolved climate outputs across derived/ and maps/ (for dirty check)."""
@@ -372,7 +468,7 @@ class ClimateEngine(BaseEngine):
         """Write climate-populated mesh back to the canonical mesh file.
 
         ``target`` is the mesh's writable location — for branch builds this is
-        the branch-local copy materialized before the simulation (step 4b), so
+        the branch-local copy materialized before saving the results, so
         branch climate fields never leak into the parent world's baseline
         mesh.  For root builds the target is the canonical
         ``maps/{planet_id}/cvt_mesh.msgpack.gz``; the legacy layer-based

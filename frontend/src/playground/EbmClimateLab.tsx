@@ -7,7 +7,6 @@ import { api } from '../api/client'
 import type { ClimateTrialForcing, ClimateTrialResult } from '../api/climateTrials'
 import { savedClimateKey, savedClimateMapPath } from '../api/climateTrials'
 import { projectsKey } from '../projects/projectStore'
-import { ClimateModelPicker } from './ClimateModelPicker'
 import { EbmTrialProgress } from './EbmTrialProgress'
 
 const fields = [
@@ -123,7 +122,6 @@ export default function EbmClimateLab({ search, open, onResult, onShow, onPrevie
     setCancelled(false)
     start.mutate({ forcing: current, signal: controller.current.signal })
   }}>
-    <ClimateModelPicker />
     <p className="text-xs leading-relaxed text-gray-300">{t(browser ? 'ebm.browser.description' : 'ebm.description')}</p>
     {inputs.isPending && <p role="status" className="text-xs text-gray-300">{t('ebm.readingInputs')}</p>}
     {current && <fieldset disabled={busy} className="space-y-2">

@@ -1,0 +1,61 @@
+import { useTranslation } from 'react-i18next'
+import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
+
+export function EpsTrialControls({ trial, inputReady, onRun }: { trial: OurEpsDemo; inputReady: boolean; onRun: () => void }) {
+  const { t, i18n } = useTranslation('playground')
+  const running = ['loading', 'running', 'pausing', 'paused'].includes(trial.status)
+  const number = (value: number) => value.toLocaleString(i18n.language, { maximumFractionDigits: 1 })
+  return <div className="space-y-3">
+    <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.world.description')}</p>
+    <div className="flex flex-wrap gap-2">
+      {running
+        ? <button type="button" className="atlas-tool-button min-h-9 text-xs"
+            disabled={trial.status === 'loading' || trial.status === 'pausing'}
+            onClick={trial.status === 'paused' ? trial.resume : trial.pause}>
+            {t(trial.status === 'paused' ? 'epsPreview.resume' : 'epsPreview.pause')}
+          </button>
+        : <button type="button" className="atlas-tool-button min-h-9 text-xs" disabled={!inputReady} onClick={onRun}>
+            {t(trial.status === 'idle' ? 'action.run' : 'action.recompute')}
+          </button>}
+      {running && <button type="button" className="atlas-tool-button min-h-9 text-xs" onClick={trial.stop}>{t('epsPreview.stop')}</button>}
+    </div>
+    {!inputReady && !running && <p role="status" className="text-xs text-gray-300">{t('epsPreview.world.inputUnavailable')}</p>}
+    {trial.status !== 'idle' && <p role="status" className="text-sm text-gray-100">
+      {t(trial.status === 'loading' ? 'epsPreview.world.loading' : `epsPreview.status.${trial.status}`)}
+    </p>}
+    {trial.error && <details className="text-xs text-gray-300">
+      <summary>{t('epsPreview.details')}</summary><p className="mt-1 break-words" role="alert">{trial.error}</p>
+    </details>}
+    {trial.surface && <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 border-t border-space-border pt-3 text-xs tabular-nums text-gray-200">
+      <dt>{t('epsPreview.world.landCells')}</dt><dd data-testid="eps-land-cells" className="text-right">{number(trial.surface.landCells)}</dd>
+      <dt>{t('epsPreview.world.peak')}</dt><dd data-testid="eps-peak" className="text-right">{number(trial.surface.peakM)} m</dd>
+      <dt>{t('epsPreview.stepRate')}</dt><dd className="text-right">{trial.rates ? number(trial.rates.stepsPerSecond) : '—'}</dd>
+      <dt title={t('epsPreview.frameRateHelp')}>{t('epsPreview.frameRate')}</dt><dd className="text-right">{trial.rates ? number(trial.rates.framesPerSecond) : '—'}</dd>
+      {trial.device && <><dt>WebGPU</dt><dd className="break-words text-right">{trial.device}</dd></>}
+    </dl>}
+  </div>
+}
+
+export function EpsCurrentReadings({ trial, point }: { trial: OurEpsDemo; point: { lat: number; lon: number } | null }) {
+  const { t, i18n } = useTranslation('playground')
+  const format = (value: number, digits = 2) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
+  const frame = trial.result?.frame
+  const date = frame?.modelDate
+  const sample = point && trial.result ? trial.result.live.sample(point.lat, point.lon) : null
+  return <div className="space-y-2 border-b border-space-border pb-3 text-xs text-gray-200">
+    <h2 className="font-semibold">{t('epsPreview.current')} · EPS</h2>
+    <dl className="space-y-1.5 tabular-nums">
+      <div><dt className="text-gray-400">{t('epsPreview.time')}</dt>
+        <dd>{date ? t('epsPreview.modelTime', { ...date, hour: String(date.hour).padStart(2, '0'),
+          minute: String(date.minute).padStart(2, '0') }) : '—'}</dd></div>
+      <div className="flex justify-between gap-2">
+        <dt>{t('epsPreview.step')}</dt><dd data-testid="eps-step">{frame ? format(frame.step, 0) : '—'}</dd>
+      </div>
+      {sample && <>
+        <div><dt className="text-gray-400">{t('epsPreview.world.temperature')}</dt><dd>{format(sample.temperatureC)} °C</dd></div>
+        <div className="flex justify-between gap-2"><dt>{t('epsPreview.eastWind')}</dt><dd>{format(sample.windEastMs)} m/s</dd></div>
+        <div className="flex justify-between gap-2"><dt>{t('epsPreview.northWind')}</dt><dd>{format(sample.windNorthMs)} m/s</dd></div>
+      </>}
+    </dl>
+  </div>
+}

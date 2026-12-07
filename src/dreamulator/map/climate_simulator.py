@@ -75,6 +75,7 @@ from dreamulator.engine.monsoon_circulation import (
     cross_equatorial_monsoon_wind,
     monsoon_boundary_layer_wind,
     pressure_anomaly_monthly,
+    zonal_mean_monthly,
 )
 from dreamulator.engine.stellar_physics import solar_day_days
 from dreamulator.map.water_bodies import resolve_land_mask
@@ -766,12 +767,15 @@ def simulate_climate(
     # ocean beside a hot continent is part of the subtropical high.  The
     # subsidence-driven remainder of those highs is the next piece of the
     # proposal; for now the field is assembled, exported and measured.
-    _t_band_mean = np.empty_like(t_monthly_C)
-    _band_edges = np.arange(-90.0, 90.0 + 2.0, 2.0)
-    for _lo, _hi in zip(_band_edges[:-1], _band_edges[1:], strict=True):
-        _band = (lat_deg >= _lo) & (lat_deg < _hi)
-        if _band.any():
-            _t_band_mean[_band] = t_monthly_C[_band].mean(axis=0)
+    # Undo the land elevation cooling in both the grid cell and its reference.
+    # A surface-temperature reference would retain the band's altitude cooling
+    # and lower the pressure throughout a band with high terrain.
+    _slp_elevation_m = np.where(is_land, np.maximum(elevation_m, 0.0), 0.0)
+    _t_band_mean = zonal_mean_monthly(
+        altitude_lapse_rate(t_monthly_C, -_slp_elevation_m[:, None], _lapse_by_cell[:, None]),
+        lat_deg,
+        band_deg=2.0,
+    )
     _slp_monthly = np.stack(
         [
             zonal_pressure_profile(
@@ -787,7 +791,7 @@ def simulate_climate(
         axis=1,
     ) + thermal_pressure_anomaly(
         t_monthly_C - _t_band_mean,
-        elevation_m,
+        _slp_elevation_m,
         _t_band_mean,
         lapse_rate_c_per_km=_lapse_by_cell,
         surface_pressure_hpa=config.surface_pressure_hpa,
@@ -2380,19 +2384,15 @@ def _apply_cold_trap(
     src: np.ndarray,
     dst: np.ndarray,
     c_in: np.ndarray,
+    area_m2: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Cold-trap saturation cap with upwind routing (CLIM-02 slice 2).
 
     A cold air column cannot hold more water than its Clausius–Clapeyron
-    ``W_sat(T)``, so the reported column is capped — but the capped rainout
-    ``k·(W − W_sat)`` is no longer destroyed (the former silent mass
-    deletion).  Physically the excess condensed while the air was still warm:
-    it rains out *upwind* of the saturated column (the Antarctic coast, not
-    the plateau — astra rethinking §2.1/§5.2), so the excess rate is routed
-    back along the cell's inflow edges proportionally to the actual arriving
-    flux.  With the routed share included as precipitation,
-    ΣA·(rainout + routed) = ΣA·k·W_unconstrained, so the budget's exact
-    global conservation survives the cap.
+    ``W_sat(T)``, so the reported column is capped. The corresponding excess
+    rainout is distributed upwind in proportion to the incoming moisture
+    fluxes. Multiply by the cold cell's area before distributing and divide
+    by each receiving cell's area to recover its precipitation rate.
 
     Args:
         w: Solved (unconstrained) column water, mm.
@@ -2404,6 +2404,7 @@ def _apply_cold_trap(
         dst: Directed-edge destination-cell indices.
         c_in: Attenuated advection coefficients (the actual arriving flux is
             |c_in|·W[dst]).
+        area_m2: Area of each cell, in m².
 
     Returns:
         (capped W, P) with P = k·W_capped + routed excess, both shape (N,).
@@ -2412,20 +2413,20 @@ def _apply_cold_trap(
     excess_rate = k_rain_field * np.maximum(w - w_sat, 0.0)
     p_routed = np.zeros_like(w)
     if excess_rate.any():
-        neg_idx = np.flatnonzero(neg)
-        inflow_e = (-c_in[neg_idx]) * w[dst[neg_idx]]  # arriving flux per edge
-        inflow_tot = np.bincount(src[neg_idx], weights=inflow_e, minlength=w.size)
-        has_inflow = inflow_tot > 1e-12
-        tot_at_src = np.where(has_inflow, inflow_tot, 1.0)
-        over_src = excess_rate[src[neg_idx]] > 0.0
-        share = np.where(
-            over_src & has_inflow[src[neg_idx]],
-            excess_rate[src[neg_idx]] * inflow_e / tot_at_src[src[neg_idx]],
+        inflow_to, inflow_from = src[neg], dst[neg]
+        inflow_rate = -c_in[neg] * w[inflow_from]
+        inflow_total = np.bincount(inflow_to, weights=inflow_rate, minlength=w.size)
+        has_inflow = inflow_total > 1e-12
+        inflow_denominator = np.where(has_inflow, inflow_total, 1.0)
+        excess_volume = excess_rate * area_m2
+        edge_volume = np.where(
+            has_inflow[inflow_to],
+            excess_volume[inflow_to] * inflow_rate / inflow_denominator[inflow_to],
             0.0,
         )
-        p_routed += np.bincount(dst[neg_idx], weights=share, minlength=w.size)
-        # Overshoot from local sources with no inflow: the cell keeps its own rain.
-        local_only = (excess_rate > 0.0) & ~has_inflow
+        p_routed = np.bincount(inflow_from, weights=edge_volume, minlength=w.size) / area_m2
+        # Cells without inflow keep their excess as local rain.
+        local_only = ~has_inflow
         p_routed[local_only] += excess_rate[local_only]
     w = np.minimum(w, w_sat)
     return w, w * k_rain_field + p_routed
@@ -2713,11 +2714,10 @@ def _solve_moisture_budget(
         _wdeg = np.maximum(_wdeg, 1.0)
         _avg = sparse.csr_matrix((np.ones(len(src)), (src, dst)), shape=(n, n))
         _avg = sparse.diags(1.0 / _wdeg) @ _avg
-        # Outward tangent unit vector from src → dst, and great-circle edge
-        # length.
+        # For a spherical Voronoi face, the chord between its cell centres
+        # gives the shared normal in the tangent plane at the geodesic
+        # midpoint. Reversing the pair negates this normal.
         edge_vec = nodes_xyz[dst] - nodes_xyz[src]
-        radial = np.einsum("ij,ij->i", edge_vec, nodes_xyz[src])
-        edge_vec = edge_vec - radial[:, None] * nodes_xyz[src]
         en = np.linalg.norm(edge_vec, axis=1)
         valid = en > 1e-9
         edge_dir = np.zeros_like(edge_vec)
@@ -2782,9 +2782,8 @@ def _solve_moisture_budget(
         wind = _smoothed
 
     # Outward wind component across the edge (m/s): positive = outflow from src.
-    # Use the edge-averaged wind so the two directed edges of each neighbour pair
-    # carry equal-and-opposite fluxes — with a per-cell wind the upwind scheme
-    # would not be conservative (mass balance breaks where the wind varies).
+    # Project the same edge-averaged wind onto opposite normals so the two
+    # cells agree on the direction and magnitude of the shared flux.
     u_out = np.einsum("ij,ij->i", 0.5 * (wind[src] + wind[dst]), edge_dir)
 
     # Upwind advection coefficient c = u_out · l / A · s_per_year  [1/yr].
@@ -2980,7 +2979,7 @@ def _solve_moisture_budget(
     # Cold trap: saturation cap + upwind routing of the excess rainout
     # (CLIM-02 slice 2 — the excess rains where the air was still warm).
     w_sat = column_water_saturation(temperature_c)
-    w, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, _c_in)
+    w, p = _apply_cold_trap(w, w_sat, k_rain_field, neg, src, dst, _c_in, area_m2)
     # Orographic condensation comes from the *transiting* flux, not the local
     # column, so it bypasses the cold-trap cap.
     return w, p + p_oro

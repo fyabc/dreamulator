@@ -300,3 +300,13 @@ $P_i=P_p w_i / (\sum_{i\in p} A_i w_i/\sum_{i\in p}A_i)$。
   冷阱路由、收敛哨兵；温度（降水相态与 q_sat 的输入）
 - `atmospheric_circulation.md` — 风场（水汽输送 + 海岸辐合的驱动力）
 - `koppen_classification.md` — 降水阈值（Köppen 分类输入）
+
+## 六个季节点的柱水汽预算
+
+快速气候核心在六个季节点分别求稳态柱水汽。格边平流取上风格的水量，扩散也按共用格边计算，因此两格的
+输运相抵。降水随柱相对湿度非线性增大。第一遍求解使用当时的降水估算可蒸发的陆地水量，第二遍加入雪融水和
+土壤蓄水。海冰抑制其覆盖部分的海面蒸发。
+
+地图降水另经地形分配和经验锋面降水订正，再通过对降水平方根插值来重建十二个月。水量账本的收敛阈值适用
+于粗网格求解阶段，地图订正后的水量须单独检查。[TypeScript 降水与水量账本](../../../frontend/src/climate-core/orogenRain.ts) ·
+[World Orogen 柱水汽参考](https://github.com/raguilar011095/planet_heightmap_generation/blob/47edc28acc17719b6bed03e211d20eb87441c2be/v2/js/climate/rain.js)

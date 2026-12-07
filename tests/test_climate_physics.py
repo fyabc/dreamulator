@@ -1153,6 +1153,20 @@ class TestZonalPressureProfile:
         assert span_slow < span_earth  # 慢自转 → 气压对比更弱
         assert abs(np.mean(earth) - PRESSURE_GLOBAL_MEAN_HPA) < 15.0
 
+    def test_shifted_profile_joins_the_polar_endpoint_in_both_hemispheres(self) -> None:
+        from dreamulator.engine.climate_physics import (
+            PRESSURE_GLOBAL_MEAN_HPA,
+            PRESSURE_POLAR_HIGH_HPA,
+            zonal_pressure_profile,
+        )
+
+        for sign in (-1, 1):
+            latitudes = np.radians(sign * np.array([-79.99, -80.0, -80.01, -90.0]))
+            pressure = zonal_pressure_profile(latitudes, itcz_lat_deg=sign * 10.0)
+            endpoint = PRESSURE_GLOBAL_MEAN_HPA + PRESSURE_POLAR_HIGH_HPA
+            assert 0.0 < endpoint - pressure[0] < 1e-5
+            np.testing.assert_array_equal(pressure[1:], np.full(3, endpoint))
+
 
 class TestThermalPressureAnomaly:
     """热力气压距平：柱温订正到海平面，暖冷两支同一处理。"""

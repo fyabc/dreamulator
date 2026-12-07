@@ -9,7 +9,7 @@ import { elevationPng, readElevationPng } from '../viewers/packs/elevationRaster
 import { readBrowserParameters, writeBrowserParameters } from './worldParameters'
 import { exportWorldData, importWorldData } from './worldDataArchive'
 import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, exportHeightmapWorld, heightmapDiagnostics,
-  heightmapDisplayScale, heightmapGrid, heightmapMapMetadata, heightmapPlanet, heightmapStats, importHeightmapWorld,
+  heightmapDisplayScale, heightmapEbmSource, heightmapGrid, heightmapMapMetadata, heightmapPlanet, heightmapStats, importHeightmapWorld,
   rangeMapping, readHeightmapInput, savedTemperature, temperatureInputFingerprint, thresholdSeaLevel,
   type HeightmapInput, type HeightmapMapping, type HeightmapWorld } from './heightmapWorld'
 import { readBrowserWorldOverview } from './browserWorldOverview'
@@ -80,6 +80,17 @@ describe('heightmap mapping diagnostics', () => {
 })
 
 describe('heightmap world snapshots', () => {
+  it('selects the fast build and preserves the source elevation datum and legacy overrides', async () => {
+    const world = await fixture()
+    const mapping = rangeMapping({ ...world.params, seaLevelM: 150 })
+    expect(heightmapEbmSource({ ...world, mapping })).toMatchObject({
+      buildSolver: 'orogen', config: { sea_level_offset_m: 150, seed: world.seed },
+    })
+    for (const overrides of [{ albedo: 0.2 }, { greenhouseK: 12 }]) {
+      expect(heightmapEbmSource({ ...world, params: { ...world.params, ...overrides } }).buildSolver).toBe('ebm')
+    }
+  })
+
   it('reads authored astronomy and geology settings separately from derived data', async () => {
     const overview = await readBrowserWorldOverview(await exportHeightmapWorld(await fixture()))
     expect(overview.inputs).toEqual(['astronomy', 'geological'])

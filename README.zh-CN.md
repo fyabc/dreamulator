@@ -44,7 +44,7 @@
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/)（Python 包管理器）
-- Node.js 20+ 和 npm
+- 默认的 CLI 快速气候构建需要 Node.js 22.18 或更新版本。构建网页还需要 npm。
 
 ### 安装
 
@@ -60,6 +60,9 @@ uv sync --all-extras
 # 升级依赖时用 `npm install <package>`，审阅后提交清单与锁文件变化）
 cd frontend && npm ci && cd ..
 ```
+
+只使用 CLI 时，安装 Python 依赖并把支持的 Node.js 放进 `PATH` 即可。快速气候求解器随
+Dreamulator 一起分发，可以离线运行。Node.js 不可用时，CLI 构建会使用 Python EBM。
 
 ### 创建你的第一个世界
 
@@ -195,7 +198,7 @@ uv run dreamulator serve
 | [架构设计](docs/design/architecture.md) | 项目架构、层级系统、分支管理、input/derived 分离 |
 | [守护轴 / Harness](docs/design/proposals/methodology/harness.md) | 校验、审计与设定维护：与模拟引擎正交的守护轴 |
 | [地形管线](docs/design/pipelines/geology/geological-pipeline.md) | 12 阶段算法、Cortial 2019 板块剖分、geography.yaml 锚定 |
-| [气候引擎](docs/design/pipelines/climate/climate-pipeline.md) | 1D 谱解 EBM + Hadley 环流 + 质量守恒水汽预算 + 季风动力学 + Köppen 分类 |
+| [气候引擎](docs/design/pipelines/climate/climate-pipeline.md) | 说明 TypeScript 快速气候、Python EBM 兼容路径、冻结 GCM 和共用地图产物。 |
 
 ## 路线图
 

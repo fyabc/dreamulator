@@ -66,9 +66,9 @@ describe('portable elevation projects', () => {
 })
 
 describe('world data archives', () => {
-  it('includes all saved EBM assets and preserves the source branch and experiment inputs', async () => {
+  it.each(['ebm', 'orogen'] as const)('preserves saved %s climate products and their source inputs', async solver => {
     const trial: SavedBrowserEbm = {
-      metadata: { id: crypto.randomUUID(), format: 1, solver: 'ebm', planet: 'planet_earth',
+      metadata: { id: crypto.randomUUID(), format: 1, solver, planet: 'planet_earth',
         branch: 'tilt-test', saved_at: '2026-01-01T00:00:00Z', cells: 320, elapsed_seconds: 5,
         inputs: { solver_version: '1.2.0', mesh_sha256: 'a'.repeat(64), config_sha256: 'b'.repeat(64), radius_km: 6371,
           forcing: { axial_tilt_deg: 63.44, albedo: 0.3, rotation_period_days: 1, greenhouse_warming_k: 33 } },

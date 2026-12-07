@@ -34,8 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from dreamulator.engine.climate_physics import koppen_classify
-from dreamulator.engine.climate_seasonality import seasonal_precip_extremes
+from dreamulator.gcm.earth_evaluation import CONTINENTS, OCEAN_BASINS, box_mask, koppen_from_monthly
 from dreamulator.import_solar_common import load_monthly_climate
 from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
 
@@ -44,19 +43,6 @@ if TYPE_CHECKING:
 
 ROOT = Path.cwd()
 WORLDS = ROOT / "data" / "worlds"
-
-#: Continents as longitude/latitude boxes, in the six-way split used by the
-#: comparable implementations, so the equal-weight mean is comparable too.  A box
-#: is (lat_min, lat_max, lon_min, lon_max); land cells outside every box (small
-#: islands, Antarctica) are reported separately and do not enter the mean.
-CONTINENTS: dict[str, tuple[float, float, float, float]] = {
-    "North America": (15.0, 84.0, -170.0, -52.0),
-    "South America": (-56.0, 15.0, -82.0, -34.0),
-    "Europe": (35.0, 72.0, -11.0, 40.0),
-    "Africa": (-35.0, 37.0, -18.0, 52.0),
-    "Asia": (5.0, 78.0, 40.0, 180.0),
-    "Australia": (-45.0, -10.0, 112.0, 154.0),
-}
 
 #: The GCM's own unreliable regions, excluded from the demo comparison
 #: (climate-validation §8): its slab ocean has no currents, so the mid-to-high
@@ -148,18 +134,6 @@ UPWELLING_COASTS: dict[str, tuple[float, float, float, float, float]] = {
 #: skips the cell instead of scoring noise.
 CALM_M_S: float = 0.5
 
-#: Ocean basins for the equal-weight pressure statistics, so a basin's share of
-#: the sea does not set its share of the score: (lat_min, lat_max, lon_min,
-#: lon_max).  A box whose lon_min exceeds lon_max crosses the date line.
-OCEAN_BASINS: dict[str, tuple[float, float, float, float]] = {
-    "N Atlantic": (5.0, 65.0, -80.0, 0.0),
-    "S Atlantic": (-50.0, 5.0, -60.0, 20.0),
-    "N Pacific": (5.0, 60.0, 120.0, -100.0),
-    "S Pacific": (-50.0, 5.0, 160.0, -75.0),
-    "Indian": (-45.0, 25.0, 40.0, 115.0),
-    "Southern": (-70.0, -50.0, -180.0, 180.0),
-}
-
 #: Centres of action: the named pressure features whose place and strength the
 #: wind structure depends on.  (lat_min, lat_max, lon_min, lon_max, sign) with
 #: sign −1 for a low and +1 for a high; a box may cross the date line.
@@ -194,16 +168,6 @@ BASIN_CONTRASTS: dict[str, tuple[float, float, float, float, float, float]] = {
 #: 11 degrees — so the curve is reported, not a single number
 #: (climate-validation, ocean criteria).
 OCEAN_SMOOTHING_PASSES: tuple[int, ...] = (0, 4, 16)
-
-
-def box_mask(
-    lat: np.ndarray, lon: np.ndarray, box: tuple[float, float, float, float]
-) -> np.ndarray:
-    """Cells inside a lat/lon box; a box with lon_min > lon_max crosses the date line."""
-    lat0, lat1, lon0, lon1 = box
-    within_lat = (lat >= lat0) & (lat <= lat1)
-    within_lon = (lon >= lon0) & (lon <= lon1) if lon0 <= lon1 else (lon >= lon0) | (lon <= lon1)
-    return within_lat & within_lon
 
 
 def zonal_departure(values: np.ndarray, lat: np.ndarray, step: float = 2.0) -> np.ndarray:
@@ -525,34 +489,6 @@ def wet_season_phase_match(p_model: np.ndarray, p_obs: np.ndarray, mask: np.ndar
     gap = np.abs(wet_model - wet_obs)
     gap = np.minimum(gap, 12 - gap)
     return float(np.mean(gap <= 1))
-
-
-def koppen_from_monthly(
-    t_monthly: np.ndarray, p_monthly: np.ndarray, is_land: np.ndarray
-) -> np.ndarray:
-    """Köppen codes from monthly temperature and precipitation (the engine's rules)."""
-    p_dry_summer, p_wet_winter, p_dry_winter, p_wet_summer = seasonal_precip_extremes(
-        t_monthly, p_monthly
-    )
-    order = np.argsort(t_monthly, axis=1)
-    rows = np.arange(t_monthly.shape[0])[:, None]
-    codes = koppen_classify(
-        t_mean_c=t_monthly.mean(axis=1),
-        t_cold_c=t_monthly.min(axis=1),
-        t_hot_c=t_monthly.max(axis=1),
-        p_annual_mm=p_monthly.sum(axis=1),
-        p_dry_mm=p_monthly.min(axis=1),
-        p_wet_mm=p_monthly.max(axis=1),
-        p_warm_mm=p_monthly[rows, order[:, 6:]].sum(axis=1),
-        p_cold_mm=p_monthly[rows, order[:, :6]].sum(axis=1),
-        p_dry_summer_mm=p_dry_summer,
-        p_wet_winter_mm=p_wet_winter,
-        p_dry_winter_mm=p_dry_winter,
-        p_wet_summer_mm=p_wet_summer,
-        is_land=is_land,
-        t_months_ge10=(t_monthly >= 10.0).sum(axis=1),
-    )
-    return np.array(codes, dtype=object)
 
 
 def koppen_obs_codes(path: Path, count: int) -> np.ndarray:

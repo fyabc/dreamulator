@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import AtlasIcon, { type AtlasIconName } from './AtlasIcon'
 import LanguageSwitcher from './LanguageSwitcher'
 import VersionStamp from './VersionStamp'
-import { useDevModeStore } from '../stores/devModeStore'
+import { useDeveloperMode, useDevModeStore } from '../stores/devModeStore'
 import { useExperimentalStore } from '../stores/experimentalStore'
 import { isStaticMode } from '../api/mode'
 import { worldDataPath, worldOverviewPath } from '../projects/projectStore'
@@ -67,7 +67,7 @@ export default function Sidebar({
       window.removeEventListener('resize', dismissHint)
     }
   }, [hint])
-  const devMode = useDevModeStore((s) => s.devMode)
+  const { enabled: devMode, forced: devModeForced } = useDeveloperMode()
   const setDevMode = useDevModeStore((s) => s.setDevMode)
   const experimental = useExperimentalStore((s) => s.experimental)
   const setExperimental = useExperimentalStore((s) => s.setExperimental)
@@ -233,15 +233,15 @@ export default function Sidebar({
         <div className={collapsed ? 'md:hidden' : ''}>
           <LanguageSwitcher />
         </div>
-        {/* Developer-mode toggle — reveals diagnostic layers (ΔT/ΔP error heatmaps).
-            Hidden in static mode: the public read-only release has no diagnostic
-            layers to expose. */}
-        {!isStaticMode() && (
+        {/* Enable developer mode on local and explicitly opted-in static previews. */}
+        {(!isStaticMode() || import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1') && (
           <div className={['mt-2', collapsed ? 'md:hidden' : ''].join(' ')}>
-            <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
+            <label className={`flex items-center gap-2 text-xs text-gray-400 ${devModeForced ? 'cursor-default' : 'cursor-pointer'}`}
+              title={devModeForced ? t('devMode.forced') : undefined}>
               <input
                 type="checkbox"
                 checked={devMode}
+                disabled={devModeForced}
                 onChange={(e) => setDevMode(e.target.checked)}
                 className="h-3.5 w-3.5"
               />

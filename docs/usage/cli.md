@@ -127,6 +127,12 @@ dreamulator build demo --data-dir data/worlds
 
 按 DAG 拓扑序执行所有引擎：`astronomy → geological → climate`。每层输出保存到对应的 `layers/<layer>/derived/` 目录。
 
+CLI 在可用时默认使用快速气候核心。将 **Node.js 22.18 或更新版本**放在 `PATH` 中即可离线计算。
+Python 负责世界构建、网格转换和输出，Node 运行 TypeScript 气候核心。快速核心在 1° 全球网格求解，再把结果映射到
+世界的 CVT 网格。输出仍存入现有的逐月、年均气候包与地图图层，`climate_summary.yaml` 记录实际的 `climate_solver`。
+Node 不可用、分支保存了旧 EBM 的反照率或温室增温覆盖值，或大气明确设为零 CO₂ 时，CLI 使用 EBM。
+指定已有 GCM 气候数据的分支继续使用冻结的 GCM 结果。
+
 ### 按层构建
 
 ```bash

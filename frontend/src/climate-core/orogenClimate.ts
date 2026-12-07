@@ -1,0 +1,46 @@
+import { solveOrogenTemperature, type OrogenTemperatureInput } from './orogenTemperature.ts'
+import { solveOrogenCirculation } from './orogenCirculation.ts'
+import { solveOrogenOcean } from './orogenOcean.ts'
+import { interpolateClimateMonths, solveOrogenRain } from './orogenRain.ts'
+
+export interface OrogenClimateInput extends Pick<OrogenTemperatureInput,
+  'columns' | 'landFraction' | 'meanLandHeightKm' | 'obliquityDeg' | 'greenhouseWm2' | 'pco2Bar' | 'seed' | 'planet'> {
+  meanHeightKm: Float64Array
+  precipitationScale?: number
+}
+
+export type OrogenClimateStage = 'initialTemperature' | 'initialCirculation' | 'coupledTemperature'
+  | 'circulation' | 'precipitation' | 'finalTemperature'
+
+/** Run the reference coupling order on a prepared latitude-longitude surface. */
+export function solveOrogenClimate(
+  input: OrogenClimateInput,
+  onStage?: (stage: OrogenClimateStage) => void,
+) {
+  onStage?.('initialTemperature')
+  const dry = solveOrogenTemperature(input)
+  onStage?.('initialCirculation')
+  const firstWind = solveOrogenCirculation({ ...input, monthlyNearSurfaceC: dry.monthlyNearSurfaceC,
+    monthlyInversionC: dry.monthlyInversionC, iceDomeHeightKm: dry.iceDomeHeightKm })
+  const firstOcean = solveOrogenOcean({ ...input, monthlySeaLevelC: dry.monthlySeaLevelC, ...firstWind })
+  onStage?.('coupledTemperature')
+  const warm = solveOrogenTemperature({ ...input, initial: dry.state, wind: firstWind,
+    windBelts: firstWind.belts, oceanHeat: firstOcean })
+  onStage?.('circulation')
+  const circulation = solveOrogenCirculation({ ...input, monthlyNearSurfaceC: warm.monthlyNearSurfaceC,
+    monthlyInversionC: warm.monthlyInversionC, iceDomeHeightKm: warm.iceDomeHeightKm })
+  const ocean = solveOrogenOcean({ ...input, monthlySeaLevelC: warm.monthlySeaLevelC, ...circulation })
+  onStage?.('precipitation')
+  const precipitation = solveOrogenRain({ ...input, ...circulation,
+    monthlyNearSurfaceC: warm.monthlyNearSurfaceC, monthlySeaLevelC: warm.monthlySeaLevelC,
+    monthlySeaIceFraction: warm.monthlySeaIceFraction })
+  onStage?.('finalTemperature')
+  const temperature = solveOrogenTemperature({ ...input, initial: warm.state, wind: circulation,
+    windBelts: circulation.belts, oceanHeat: ocean, rainMmPerMonth: precipitation.monthlyRainMm })
+  const points = input.landFraction.length
+  const anchors = new Float64Array(6 * points)
+  for (let index = 0; index < 6; index++) {
+    anchors.set(temperature.monthlyNearSurfaceC.subarray(2 * index * points, (2 * index + 1) * points), index * points)
+  }
+  return { temperature, circulation, ocean, precipitation, monthlyAirC: interpolateClimateMonths(anchors, false) }
+}

@@ -228,3 +228,13 @@ span{r₀, Ar₀, …, A^{k−1}r₀}）中取残差 ‖b − Ax‖₂ 最小的
 - Gordon, A. L. (2005). "Oceanography of the Indonesian Seas and their throughflow." *Oceanography* 18. doi:10.5670/oceanog.2005.01
 - Sprintall, J. et al. (2014). "The Indonesian seas and their role in the coupled ocean–climate system." *Nat. Geosci.* 7. doi:10.1038/ngeo2188
 - Cane, M. A. & Molnar, P. (2001). "Closing of the Indonesian seaway as a precursor to east African aridification around 3–4 million years ago." *Nature* 411. doi:10.1038/35075500
+
+## 季节风应力与混合层供热
+
+快速气候核心用年均风应力和第一年谐波驱动 Stommel 流函数。陆地和完全开阔的纬圈提供边界值。热带的洋流
+季节变化较强，向高纬逐渐衰减。风还通过逐月的 Ekman 输运驱动沿岸及开阔海面的上升流。
+
+海温梯度、洋流与温跃层深度共同决定海洋每月向混合层供热或吸热的强度。诊断性的翻转输热把热量分配到有
+连通极地水道的海域。模型在逐月限制局地供热幅值后扣除海洋面积加权平均值，使全球积分为零。
+[TypeScript 洋流与供热](../../../frontend/src/climate-core/orogenOcean.ts) ·
+[World Orogen 海洋参考](https://github.com/raguilar011095/planet_heightmap_generation/blob/47edc28acc17719b6bed03e211d20eb87441c2be/v2/js/climate/ocean.js)

@@ -5,6 +5,8 @@ import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
 import { temperaturePreviewPixels, type TemperaturePreview } from '../../playground/temperaturePreview'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import type { ClimateTrialResult } from '../../api/climateTrials'
+import type { EpsInputReader } from './useEpsMapSource'
+import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { climateRasterPixels } from './climateDownscale'
 import { temperatureColor } from './utils/colorScales'
 
@@ -81,6 +83,9 @@ export function developmentResultPresent(
 
 export type MapTemperatureTrialSession = ReturnType<typeof useTemperatureTrialPreview> & {
   ebm: EbmMapView | null
+  epsDemo: OurEpsDemo | null
+  epsDemoAvailable: boolean
+  registerEpsSource?: (source: EpsInputReader | null) => void
   open: boolean
   mode: MapMode
   /** A development result is loaded, whatever the current mode (see developmentResultPresent). */

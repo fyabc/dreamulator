@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react'
 import { create } from 'zustand'
 
 /** Developer-mode flag — gates diagnostic layers (ΔT/ΔP error heatmaps) that
@@ -29,3 +30,11 @@ export const useDevModeStore = create<DevModeState>((set) => ({
     set({ devMode: on })
   },
 }))
+
+export const DeveloperModeOverride = createContext(false)
+
+export function useDeveloperMode() {
+  const forced = useContext(DeveloperModeOverride)
+  const preference = useDevModeStore(state => state.devMode)
+  return { enabled: forced || preference, forced }
+}

@@ -1,0 +1,64 @@
+# OurWebEPS 源码导航
+
+OurWebEPS 是 Dreamulator 的独立浏览器通用环流模型（GCM）。它的 TypeScript 实现在 `frontend/src/eps/`。本文从实际入口说明一个时间步如何在 TypeScript 与 WebGPU 之间流转。模型的物理背景见[GCM 机制](../../../knowledge/climatology/gcm_mechanisms.md)，舍入如何影响积分见[精度敏感点](ourwebeps-precision.md)，具体验收口径见[核心规格](../../proposals/climate/eps-core.md)。
+
+## 先选对入口
+
+| 要找什么 | 从哪里读 |
+| --- | --- |
+| 核对独立 EPS 与原版的组合积分 | 命令行 `node frontend/eps-dry-webgpu.mjs --stock-step <请求文件> --require-hardware` 驱动浏览器。[组合 Worker](../../../../frontend/src/eps/stockCoupledProbe.worker.ts)申请实卡，运行单步或多日积分，并把日报和断点交给宿主。 |
+| 检查某个算子或跑湿全海洋基准 | [算子验证 Worker](../../../../frontend/src/eps/dryWebGpuProbe.worker.ts)承载球谐变换、干动力和湿基准等探针。它的 `--stock-alignment` 不是组合积分的入口。 |
+| 查看独立干核的实时帧 | [干核实时 Worker](../../../../frontend/src/eps/dryLive.worker.ts)按 Held–Suarez 理想化配置推进，并传回可显示的格点帧。[实时帧探针](../../../../frontend/src/eps/dryLiveProbe.ts)用来核对这个接口。 |
+| 在全球地图里运行 EPS | 用 `VITE_OUR_WEB_EPS_PREVIEW=1` 构建或启动开发站，开启开发者模式，在气候实验台的「气候模型」中选择 EPS 并运行。本机站的气候实验台位于地图的参数实验台内。[地图地表输入](../../../../frontend/src/viewers/map/useEpsMapSource.ts)读取当前世界和分支的地图数据。[实时 Worker](../../../../frontend/src/eps/stockMapClimate.worker.ts)准备 T21 下边界并推进模型。 |
+| 查看外部 WebEPS 对照预览 | [`/dev/eps` 所用的预览适配器](../../../../frontend/src/playground/epsPreview.ts)启动外部 WebEPS Worker，供对照使用。 |
+
+EPS 试算沿用地图当前选择的地形来源。[地表转换](../../../../frontend/src/eps/mapSurface.ts)在 64 × 32 高斯网格中心读取海陆类别，并在每个格框内按面积计算陆地平均高程。原始高程图依据地图海平面判定海陆，球面网格沿用已有的海陆分类。陆地高度以海平面为参考，海洋位势为零。Worker 用天体重力把海拔换算成地表位势。河流路由使用重采样后的地表，动力核心使用保留至 T21 的谱地形。开发预览使用十层大气、900 秒步长和标准气候强迫，读取天体半径与重力，其余轨道、大气成分及地表物性使用固定预览设置。
+
+全球地图在开发结果中显示当前步的最低大气层气温和风场，地图本身继续使用原世界图层与渲染器。[工作台会话](../../../../frontend/src/pages/MapWorkbenchRoute.tsx)在切换平面与球面时保留模型实例。切到正式模式可查看已保存的世界图层，再切回开发结果可查看实时图层。暂停保留模型状态，停止终止 Worker 并保留最后一帧。选择 EBM、刷新或离开当前世界、分支或天体会结束 EPS 会话。当前的即时结果只保留在会话内。
+
+## 一个组合时间步
+
+1. [输入组装](../../../../frontend/src/eps/stockCoupledProbe.ts)核对日历、表面边界与参数摘要，构建各算子。[组合时钟](../../../../frontend/src/eps/stockCoupledClock.ts)区分名义步长、谱推进间隔和物理计算间隔。[冷启动](../../../../frontend/src/eps/stockColdStart.ts)生成初始谱场；[断点编码](../../../../frontend/src/eps/stockCoupledCheckpoint.ts)保存大气的两个时间层、前步云和地表库存，供续跑使用。
+2. [组合步](../../../../frontend/src/eps/stockCoupledStep.ts)先调用[大气预报](../../../../frontend/src/eps/stockAtmosphereStep.ts)。[干动力](../../../../frontend/src/eps/stockDryStep.ts)推进风、温度和表压，[谱水汽](../../../../frontend/src/eps/spectralVaporStep.ts)用同一步的风、垂直速度和压力推进水汽，并向对流提供动力输运贡献。
+3. [辐射和柱过程的调度](../../../../frontend/src/eps/radiativeAquaplanet.ts)先计算[地表交换和边界层混合](../../../../frontend/src/eps/stockBoundaryLayer.ts)。[短波](../../../../frontend/src/eps/stockShortwave.ts)和[长波](../../../../frontend/src/eps/stockLongwave.ts)读取绝热预报及前步云；辐射加热随后与混合倾向一起进入[柱过程交接](../../../../frontend/src/eps/stockColumnStep.ts)，再计算[对流](../../../../frontend/src/eps/stockConvection.ts)、[凝结和降水](../../../../frontend/src/eps/stockRainPhysics.ts)及[分层云](../../../../frontend/src/eps/stratiformCloud.ts)。本步诊断出的云供下一步辐射使用。
+4. [地表步](../../../../frontend/src/eps/stockSurfaceStep.ts)把本步热量和降水交给[陆面](../../../../frontend/src/eps/stockLandColumn.ts)及[海冰和混合层](../../../../frontend/src/eps/stockOceanIce.ts)。[海面交换](../../../../frontend/src/eps/stockSurfaceExchange.ts)用更新后的冰盖和海温设置下步所需的反照率、粗糙度和湿度。组合步把柱过程产生的倾向写回大气谱状态。
+5. [日报](../../../../frontend/src/eps/stockCoupledDiagnostics.ts)和[大气能量账本](../../../../frontend/src/eps/stockAtmosphereEnergy.ts)按同一时钟记录状态与通量。它们不推进求解器；Worker 保存断点后，宿主用[断点存储器](../../../../frontend/eps-aquaplanet-checkpoint.mjs)核对日报链。
+
+## WebGPU 算到哪里
+
+[CPU 球谐变换](../../../../frontend/src/eps/spectralTransform.ts)管理高斯网格、谱系数及双精度参考变换。组合积分的 WebGPU 路径由 [WebGPU 谱变换](../../../../frontend/src/eps/spectralWebGpu.ts)分配缓冲、提交计算并批量读回；原版交接所用的经度和纬度计算阶段在 [`stockSpectralWebGpuStages.ts`](../../../../frontend/src/eps/stockSpectralWebGpuStages.ts)。着色器用 WGSL 编写，作为字符串由 TypeScript 生成，而不是一个另行下载的求解器文件。
+
+CPU 经度变换在 T21 参考网格上直接求和。高分辨率研究配置使用双精度快速傅里叶变换。T42 的 128 个经度点按基 2 分解，T63 的 192 个经度点分成三个 64 点变换后再合成。两档使用相同的纬度积分和频谱归一化。快速傅里叶变换改变了经向求和顺序，舍入后的谱量可能影响湿过程的分支选择，长期气候仍需在相同轨道相位复核。
+
+CPU 谱分析将高斯求积权重预乘到基函数表中，并把同一模态的纬度项放在连续位置。高分辨率的谱合成按经向波数分组，连续读取同组球谐项。两种重排保留各自的纬度和球谐次数累加顺序，继续使用双精度。标量分析、合成、梯度和风场重建使用同一组表。[CPU 球谐变换](../../../../frontend/src/eps/spectralTransform.ts)
+
+默认路径的 GPU 谱变换使用单精度中间量。组合步在 CPU 双精度上重建水汽、计算输运投影，并在湿过程之后完成水汽谱写回。动力入口和柱物理入口都以双精度重建绝对表压，柱物理入口也以双精度重建气温。绝热阶段的格点重建、倾向计算和谱投影也使用 CPU 双精度。柱物理后的温度与动量倾向用 CPU 双精度投影。WebGPU 计算柱物理所用的预报后风场和耗散所需的谱变换，每个正式步有三次 GPU 读回。默认路径的柱物理、海陆边界、时间调度及统计在 Worker 的 CPU 侧运行。查数值偏差时，先对比同一份输入在 CPU 和 WebGPU 的第一个不同阶段，再看后续物理过程是否放大该差异。[谱水汽](../../../../frontend/src/eps/spectralVaporStep.ts) · [干动力 WebGPU 步进](../../../../frontend/src/eps/dryWebGpu.ts)
+
+组合探针可通过请求中的 `radiationBackend` 试用 WebGPU 辐射。设为 `webgpu` 时，长波和短波共用气压、比湿、臭氧及同一份输入缓冲区。两套内核分别计算整张网格的上下行通量，再合并为一次读回。设为 `compare` 时，探针也在 CPU 上计算相同气柱并报告两种辐射的差异。`longwaveBackend` 提供仅切换长波的对照。默认探针和地图实验台在 CPU 上计算辐射。辐射加热和地表热通量经同一接口交给湿过程与海陆储库。[共享辐射缓冲区](../../../../frontend/src/eps/stockLongwaveWebGpu.ts) · [短波内核](../../../../frontend/src/eps/stockShortwaveWebGpu.ts) · [组合探针](../../../../frontend/src/eps/stockCoupledProbe.worker.ts)
+
+设置 `columnBackend` 为 `webgpu` 可在同一条 GPU 链上推进辐射、地表交换、边界层混合、对流、降水与成云。内核按阶段提交，湿过程直接读取缓冲区里的辐射加热。干调整为每个气柱保存候选结果，降水阶段读取全局失败标记，决定本步是否采用这些结果。阶段之间保留气柱数据，仅在结束时读回更新后的气柱、地表交换和诊断通量。谱写回、动力和海陆储库沿用原接口。设为 `compare` 时，探针用相同的入步气柱和 GPU 辐射通量回放 CPU 柱物理。[气柱布局](../../../../frontend/src/eps/stockColumnWebGpuLayout.ts) · [边界层内核](../../../../frontend/src/eps/stockColumnBoundaryWgsl.ts) · [对流内核](../../../../frontend/src/eps/stockColumnConvectionWgsl.ts) · [降水内核](../../../../frontend/src/eps/stockColumnFalloutWgsl.ts)
+
+### 高分辨率大气试验路径
+
+设置 `adiabaticBackend` 为 `webgpu` 时，高斯网格重建、绝热倾向、隐式重力波推进、水汽输运、湿过程后的谱投影以及耗散加热在 GPU 上计算。`compare` 路径逐阶段回放相同的入步场，并记录 CPU 双精度与 GPU 单精度的差异。GPU 绝热预报保留各层之间共用的水汽通量，CPU 根据其面积积分校正各层平均输运。水汽非负修复和水量账使用 CPU 双精度。[GPU 大气步进](../../../../frontend/src/eps/stockAdiabaticWebGpu.ts) · [双精度水汽修复](../../../../frontend/src/eps/spectralVaporStep.ts)
+
+同时开启 `columnBackend` 的 `webgpu` 路径时，预报后的风和可直接还原的温度距平由 GPU 缓冲传给气柱。GPU 从等距 σ 层重建辐射的压力界面、黑体发射和云液水路径。气柱输出的风和温度增量连同耗散所需的表压和比湿，在 GPU 缓冲区之间传递。写回内核完成当前步的耗散与滤波，固定步长时同次提交下一步预报。每个正式步仍需读回气柱结果供海陆储库更新，并读回大气谱和下一步预报供水汽修复及诊断。[气柱输入和辐射准备](../../../../frontend/src/eps/stockLongwaveWebGpu.ts) · [谱写回](../../../../frontend/src/eps/stockSpectralWritebackWgsl.ts) · [组合步](../../../../frontend/src/eps/stockCoupledStep.ts)
+
+设置 `vaporRepairBackend` 为 `webgpu` 时，水汽修复按气柱、纬度圈、全球三个尺度分配供水。比湿、对流输运量、气柱更新后的比湿以及上一时间步的云场通过 GPU 缓冲区传递。组合探针仍逐步读回一份场用于主机上的海陆储库与双精度水量诊断。设为 `compare` 时供水与修复量由 GPU 和 CPU 分别从同一份预报场计算，以 CPU 的值推进积分。[修复与湿倾向内核](../../../../frontend/src/eps/stockVaporRepairWgsl.ts) · [GPU 大气缓冲区](../../../../frontend/src/eps/stockAdiabaticWebGpu.ts) · [GPU 气柱缓冲区](../../../../frontend/src/eps/stockLongwaveWebGpu.ts)
+
+组合探针可用 `oceanIceBackend` 的 `compare` 模式回放相同地表热通量下的海冰与混合层。GPU 先计算单格冰雪交换，再归并超过冰厚上限的热量并返还给海洋，最后更新混合层。混合层将相对冰点的温度距平存成粗量和小数两部分。每次升降温先累加到小数部分，从而保留微弱热通量带来的变化。回放输出与 CPU 海洋的同输入结果比较。回放模式以 CPU 的海洋储库状态推进积分。[海冰与混合层的 GPU 回放](../../../../frontend/src/eps/stockOceanIceWebGpu.ts) · [海冰与混合层内核](../../../../frontend/src/eps/stockOceanIceWgsl.ts)
+
+设置 `surfaceBackend` 为 `webgpu` 时，GPU 从辐射、蒸发、降水和应力更新陆面温度、五层土壤、雪水、河流、海冰和混合层。河流按已有的东西和南北边率输送水，两端采用同一条边的供水深度并按高斯面积换算。新的比湿边界、粗糙度和双波段反照率供下一步气柱使用。`compare` 模式用同一输入核对 GPU 与 CPU 地表输出。[GPU 地表步进](../../../../frontend/src/eps/stockSurfaceWebGpu.ts) · [陆地与径流内核](../../../../frontend/src/eps/stockLandSurfaceWgsl.ts)
+
+### 整步批量推进
+
+在组合探针同时启用大气、气柱、水汽修复和地表的 GPU 路径，再用 `batchSteps` 设定一次提交的正式步数，范围为 1 至 32。宿主先上传这一批的逐步辐照。每个时间步依次推进大气预报、气柱、谱写回和海陆储库。两层大气谱、云场、陆地、海冰、海洋和热量小数保留在设备上。批次内累加气柱和地表通量，并记录水热收支。冷启动的三个预热小步和使用其海洋平均通量的首个正式步沿用组合步接口。[批量积分调度](../../../../frontend/src/eps/stockCoupledWebGpu.ts) · [组合探针](../../../../frontend/src/eps/stockCoupledProbe.worker.ts)
+
+步数探针在各批末读回。按日运行时，一个输出窗口可依次提交多批命令，只在该窗口末读回。按日文件使用 `stock-gpu-batch-daily-v1` 格式，保存窗口范围、大气水热收支、全球辐射和地表热通量、储库闭合残差，以及日末海温与覆冰率。大气能量库存使用批次末已有的谱状态重建。断点保留温度储库的小数部分，可在同精度路径续跑。逐格气候统计与逐步大气能量拆分使用参考日报。[断点](../../../../frontend/src/eps/stockCoupledCheckpoint.ts) · [GPU 地表预算](../../../../frontend/src/eps/stockLandSurfaceWgsl.ts) · [水汽预算](../../../../frontend/src/eps/stockVaporRepairWgsl.ts)
+
+日报用经向波数为零的球谐直接求各纬度的平均温度和东向风。长积分探针可以在日报请求设定 `dailyEnergy` 为 `window`，只在窗口首末重建两时间层的能量，仍逐步累计边界通量、水量和气候场。该模式报告全天能量变化扣除外部通量和水汽修复后的差额，其中包含时间滤波。逐步能量拆分使用默认日报。[纬向平均算子](../../../../frontend/src/eps/spectralTransform.ts) · [日报](../../../../frontend/src/eps/stockCoupledDiagnostics.ts) · [大气能量账本](../../../../frontend/src/eps/stockAtmosphereEnergy.ts)
+
+## 验证与分发
+
+- `.test.ts` 单元测试放在对应算子附近。逐步对照和长期统计使用 [`scripts/climate/gcm/`](../../../../scripts/climate/gcm) 的 Python 工具，负责配对原版输入、检查原版归档、对齐日报和评分。工具用法见[原版对照指南](../../../usage/exoplasim-gcm.md)，局地物理通过不代替长期气候验收。
+- [`eps-worker-bundle-audit.mjs`](../../../../frontend/eps-worker-bundle-audit.mjs)验证三个回归与探针 Worker 的实际打包边界。[`eps-runtime-origins-audit.mjs`](../../../../frontend/eps-runtime-origins-audit.mjs)核对这些入口的可达模块是否全部登记了来源。地图演示另有构建开关，其交付成品需要单独核验。[来源与分发边界](ourwebeps-validation.md#独立-eps-的来源与分发边界)
