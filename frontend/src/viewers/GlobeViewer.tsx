@@ -741,15 +741,6 @@ function GlobeScene({
       <CellPolygon key={`sel-${id}`} vertices={vertices!} region={regionMap.get(id)!} color="#f0c040" opacity={0.55} />
     ))
 
-  const sphereGeometry = useMemo(() => {
-    const geom = new THREE.SphereGeometry(SPHERE_RADIUS, 64, 32)
-    const uv = geom.attributes.uv
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i))
-    uv.needsUpdate = true
-    return geom
-  }, [])
-  useEffect(() => () => sphereGeometry.dispose(), [sphereGeometry])
-
   return (
     <>
       <Stars radius={50} depth={30} count={2000} factor={4} saturation={0} fade speed={0.2} />
@@ -761,7 +752,6 @@ function GlobeScene({
       {/* Planet sphere with pointer events (disabled in clean mode so mouse
           movement over the recorded globe draws no highlight polygons) */}
       <mesh
-        geometry={sphereGeometry}
         onPointerMove={interactive ? (e: any) => {
           // Skip hit-testing while a button is held: this is an OrbitControls
           // rotation/zoom, and updating the hovered cell per pointermove would
@@ -772,7 +762,7 @@ function GlobeScene({
           const uv = e.uv as { x: number; y: number } | undefined
           if (uv) {
             const lon = uv.x * 360 - 180
-            const lat = (1 - uv.y) * 180 - 90
+            const lat = uv.y * 180 - 90
             onCellHover?.(lon, lat)
           }
         } : undefined}
@@ -793,7 +783,7 @@ function GlobeScene({
             if (!uv) return
             e.stopPropagation()
             const lon = uv.x * 360 - 180
-            const lat = (1 - uv.y) * 180 - 90
+            const lat = uv.y * 180 - 90
             onPickPoint(lon, lat)
             onCellHover?.(lon, lat)
             return
@@ -805,7 +795,7 @@ function GlobeScene({
           e.stopPropagation()
           if (uv) {
             const lon = uv.x * 360 - 180
-            const lat = (1 - uv.y) * 180 - 90
+            const lat = uv.y * 180 - 90
             onCellClick?.(lon, lat, ctrl)
             // A tap fires no pointermove, so refresh the cursor coords too.
             onCellHover?.(lon, lat)
@@ -815,12 +805,13 @@ function GlobeScene({
           const uv = e.uv as { x: number; y: number } | undefined
           if (uv) {
             const lon = uv.x * 360 - 180
-            const lat = (1 - uv.y) * 180 - 90
+            const lat = uv.y * 180 - 90
             const ctrl = !!(e.nativeEvent as MouseEvent)?.ctrlKey || !!(e.nativeEvent as MouseEvent)?.metaKey
             onCellClick?.(lon, lat, ctrl)
           }
         } : undefined}
       >
+        <sphereGeometry args={[SPHERE_RADIUS, 64, 32]} />
         {texture && scalePreview && regionDetail ? (
           <GlobeRegionMaterial map={texture} detail={regionDetail} />
         ) : texture ? (

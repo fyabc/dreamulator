@@ -359,7 +359,9 @@ export default function useGPUTerrain({
     (layers.slp ?? 0) > 0
   const coastOpacity = layers.coastlines ?? 1
   const terrainOpacity = layers.terrain ?? 1
-  const overlayActive = needsFboForGlobe || (coastOpacity > 0 && coastOpacity < 1) || (terrainOpacity > 0 && terrainOpacity < 1)
+  const overlayActive = needsFboForGlobe
+    || (coastOpacity > 0 && coastOpacity < 1)
+    || (terrainOpacity > 0 && terrainOpacity < 1)
 
   // Dispose composite resources when they are replaced / on unmount.
   useEffect(() => {
@@ -431,7 +433,8 @@ export default function useGPUTerrain({
     u.u_coastlines.value = baked.coastlines
     u.u_fillOp.value = layers.plates ?? 0
     u.u_featureOp.value = layers.boundaries ?? 0
-    u.u_coastlinesOp.value = coastOpacity
+    const isDisplayTerrain = Boolean(displayTexture) && activeThematic === baked.terrainThematic
+    u.u_coastlinesOp.value = isDisplayTerrain ? 0 : coastOpacity
     const d = composite.displayMat.uniforms
     d.u_useComposite.value = overlayActive ? 1 : 0
     d.u_directBase.value = displayTexture

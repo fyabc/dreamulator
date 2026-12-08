@@ -21,7 +21,6 @@ import { useTranslation } from 'react-i18next'
 import MapLayerRadio from './MapLayerRadio'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { ColorMode } from '../../viewers/map/types'
-import { marineKoppenBands } from '../../viewers/map/koppenDownscale'
 import { LAYER_HELP, LAYER_GROUPS, type LayerHelpEntry } from './helpContent'
 import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
@@ -149,14 +148,14 @@ function HelpIcon() {
 /* ------------------------------------------------------------------ */
 
 export default function MapLayerPanel(props: MapLayerPanelProps) {
-  return <MapLayerTree {...props} catalog={LAYER_HELP} marineLegend />
+  return <MapLayerTree {...props} catalog={LAYER_HELP} />
 }
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,
   monthlyData = null, monthIndex = null, onMonthlyModeChange, detail, isEarth, particleMode = false, onParticleModeChange,
-  catalog, layerControls, mainControls, groupCatalog = LAYER_GROUPS, expandGroups = false, marineLegend = false }: MapLayerPanelProps<Id> & {
+  catalog, layerControls, mainControls, groupCatalog = LAYER_GROUPS, expandGroups = false }: MapLayerPanelProps<Id> & {
   catalog: readonly PanelLayer<Id>[]; groupCatalog?: readonly { id: string; label: string }[]
-  layerControls?: (id: Id) => ReactNode; mainControls?: ReactNode; expandGroups?: boolean; marineLegend?: boolean
+  layerControls?: (id: Id) => ReactNode; mainControls?: ReactNode; expandGroups?: boolean
 }) {
   const { t } = useTranslation('map')
   const panelId = useId()
@@ -333,17 +332,6 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
             : detail.pending ? 'panel.downscaling' : 'panel.downscaledReadout')}
         </p>}
       </div>}
-      {section === 'main' && marineLegend && !(detail?.observed && detail.downscaled && !detail.pending) && state.layers['koppen' as Id] > 0 && (!available || available.has('koppen' as Id)) && (
-        <div role="group" aria-label={t('koppen.marineLegend')} title={t('koppen.marineHint')}
-          className="flex flex-wrap gap-x-2 gap-y-1 text-[10px] text-gray-300">
-          {Object.entries(marineKoppenBands).map(([code, color]) => (
-            <span className="inline-flex items-center gap-1" key={code}>
-              <span aria-hidden="true" className="size-2 rounded-sm" style={{ backgroundColor: color }} />
-              {t(`koppen.${code}`)}
-            </span>
-          ))}
-        </div>
-      )}
       {/* Wind/current display style.  The layer opacities still control the
           strength; this switch only swaps arrows for advected particles. */}
       {section === 'overlays' && onParticleModeChange && (
