@@ -35,6 +35,8 @@ import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import { useDisplayTexture } from '../viewers/map/displayTexture'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
+import { MapPanelExpandButtons } from '../components/map/MapPanelCollapse'
+import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
 import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
 import { isStaticMode } from '../api/mode'
@@ -91,16 +93,12 @@ export default function MapViewerPage() {
   }, [elevationReady, selectedPlanet, selectedBranch, terrainSource])
   const loadingMessage = elevError ? t('label.noMapData')
     : elevation && elevationDims.w === 0 ? t('label.decodingHeightmap') : t('label.mapDataLoading')
-  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(() =>
-    localStorage.getItem('dreamulator-map-left-panel') === '1')
-  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(() =>
-    localStorage.getItem('dreamulator-map-right-panel') === '1')
-  useEffect(() => {
-    try { localStorage.setItem('dreamulator-map-left-panel', leftPanelCollapsed ? '1' : '0') } catch { return }
-  }, [leftPanelCollapsed])
-  useEffect(() => {
-    try { localStorage.setItem('dreamulator-map-right-panel', rightPanelCollapsed ? '1' : '0') } catch { return }
-  }, [rightPanelCollapsed])
+  const {
+    leftPanelCollapsed,
+    setLeftPanelCollapsed,
+    rightPanelCollapsed,
+    setRightPanelCollapsed,
+  } = useMapPanelCollapse()
   // Stable empty set — clean mode suppresses hover/selection highlights without
   // changing cell-picking state underneath.
   const emptySelection = useMemo(() => new Set<number>(), [])
@@ -492,23 +490,13 @@ export default function MapViewerPage() {
                     viewResetRevision={viewResetRevision}
                   />}
 
-                  {!cleanMode && leftPanelCollapsed && (
-                    <div className="absolute left-2 top-2 z-30">
-                      <button type="button" onClick={() => setLeftPanelCollapsed(false)}
-                        title={t('workbench.showLayerPanel')} aria-label={t('workbench.showLayerPanel')}
-                        className="inline-flex size-8 items-center justify-center rounded border border-space-border bg-space-panel/90 text-gray-300 shadow-lg hover:border-neon-cyan hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-                        <AtlasIcon name="layers" className="size-4" />
-                      </button>
-                    </div>
-                  )}
-                  {!cleanMode && rightPanelCollapsed && (
-                    <div className="absolute right-2 top-2 z-30">
-                      <button type="button" onClick={() => setRightPanelCollapsed(false)}
-                        title={t('workbench.showInspectorPanel')} aria-label={t('workbench.showInspectorPanel')}
-                        className="inline-flex size-8 items-center justify-center rounded border border-space-border bg-space-panel/90 text-gray-300 shadow-lg hover:border-neon-cyan hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-                        <AtlasIcon name="chart" className="size-4" />
-                      </button>
-                    </div>
+                  {!cleanMode && (
+                    <MapPanelExpandButtons
+                      leftCollapsed={leftPanelCollapsed}
+                      rightCollapsed={rightPanelCollapsed}
+                      onExpandLeft={() => setLeftPanelCollapsed(false)}
+                      onExpandRight={() => setRightPanelCollapsed(false)}
+                    />
                   )}
 
                   {/* Recording control — float in the map view's bottom-right

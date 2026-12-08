@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 
 from dreamulator.cli import app
 
-runner = CliRunner(env={"COLUMNS": "120"})
+runner = CliRunner(env={"COLUMNS": "120", "NO_COLOR": "1", "TERM": "dumb"})
 
 
 def test_help_does_not_import_sklearn() -> None:

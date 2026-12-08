@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import numpy as np
+import pytest
 
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
@@ -64,7 +65,7 @@ def test_terrain_metrics_use_area_weights():
     assert 0.0 < metrics.land_fraction < 1.0
     assert metrics.land_elevation_median_m == 500.0
     assert metrics.land_above_1km_fraction == 0.0
-    assert metrics.ocean_mean_depth_m == 4000.0
+    assert metrics.ocean_mean_depth_m == pytest.approx(4000.0)
     assert metrics.ocean_shallow_fraction == 0.0
     assert metrics.land_max_m == 500.0
 

@@ -29,6 +29,8 @@ import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { isMonthlyLayer } from '../components/map/climateTime'
 import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
+import { MapPanelExpandButtons } from '../components/map/MapPanelCollapse'
+import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import QuickLayerSwitch from '../components/map/QuickLayerSwitch'
 import TimeModeToggle from '../components/map/TimeModeToggle'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
@@ -119,6 +121,12 @@ export default function GlobeViewerPage() {
   const [regionMoveRevision, setRegionMoveRevision] = useState(0)
   const [regionPicking, setRegionPicking] = useState(false)
   const [regionPickedPoint, setRegionPickedPoint] = useState<{ lon: number; lat: number } | null>(null)
+  const {
+    leftPanelCollapsed,
+    setLeftPanelCollapsed,
+    rightPanelCollapsed,
+    setRightPanelCollapsed,
+  } = useMapPanelCollapse()
   const globeToStellar = useCrossScaleZoomStore((s) => s.globeToStellar)
   const globeToRegion = useCrossScaleZoomStore((s) => s.globeToRegion)
   const pickRegionPoint = (lon: number, lat: number) =>
@@ -584,8 +592,15 @@ export default function GlobeViewerPage() {
         {/* === Desktop layout (≥ md) === */}
         <div className="hidden lg:flex absolute inset-0">
           {/* Left panel: layers */}
-          {!cleanMode && (
+          {!cleanMode && !leftPanelCollapsed && (
           <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto p-3 space-y-4">
+            <div className="flex items-center justify-end">
+              <button type="button" onClick={() => setLeftPanelCollapsed(true)}
+                title={t('workbench.hideLayerPanel')} aria-label={t('workbench.hideLayerPanel')}
+                className="inline-flex size-6 items-center justify-center rounded text-gray-400 hover:bg-space-surface hover:text-gray-200">
+                <AtlasIcon name="close" className="size-3.5" />
+              </button>
+            </div>
             {layers}
             <div className="mt-3 pt-3 border-t border-space-border">
               <SunControl
@@ -712,6 +727,15 @@ export default function GlobeViewerPage() {
           />
           </>}
 
+          {!cleanMode && (
+            <MapPanelExpandButtons
+              leftCollapsed={leftPanelCollapsed}
+              rightCollapsed={rightPanelCollapsed}
+              onExpandLeft={() => setLeftPanelCollapsed(false)}
+              onExpandRight={() => setRightPanelCollapsed(false)}
+            />
+          )}
+
           {/* Recording controls — float in the globe view's bottom-right corner
               (the view area has spare room; the top bar is already crowded).
               Fully hidden in clean mode: the mouse is not controllable during a
@@ -746,9 +770,16 @@ export default function GlobeViewerPage() {
       </div>
 
       {/* Right panel: cell inspector */}
-      {!cleanMode && (
+      {!cleanMode && !rightPanelCollapsed && (
       <div ref={element => { if (element) element.inert = trial.open }}
         className="w-52 shrink-0 bg-space-panel/50 border-l border-space-border overflow-y-auto p-3">
+        <div className="mb-2 flex items-center justify-end">
+          <button type="button" onClick={() => setRightPanelCollapsed(true)}
+            title={t('workbench.hideInspectorPanel')} aria-label={t('workbench.hideInspectorPanel')}
+            className="inline-flex size-6 items-center justify-center rounded text-gray-400 hover:bg-space-surface hover:text-gray-200">
+            <AtlasIcon name="close" className="size-3.5" />
+          </button>
+        </div>
         {inspection}
       </div>
       )}

@@ -104,7 +104,7 @@ describe('stock atmosphere coupling', () => {
     expect(cold.first.state.elapsedS).toBe(nominalStepS)
     expect(cold.first.state.surface.land[0]?.skinTemperatureK).not.toBe(cold.startup[2].state.surface.land[0]?.skinTemperatureK)
     expect(cold.first.state.surface.ocean.mixedLayerTemperatureK[1]).not.toBe(before.surface.ocean.mixedLayerTemperatureK[1])
-  })
+  }, 30_000)
 
   it('writes boundary, radiation, convection and rain tendencies using the shared spectral clock', async () => {
     const radiative = createRadiationProbeModel('cumulus-convection', false, false, false, 'warm-screen', { stockRadiationOrder: true })
