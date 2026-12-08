@@ -315,7 +315,7 @@
         },
         {
           "title": "Model grid and downscaling",
-          "content": "Under Main layers, Model grid shows the original grid results. Downscaled interpolates supported continuous fields such as temperature, precipitation, and pressure. When imported fine terrain and precipitation data are available, it also adjusts the temperature for elevation differences. This changes only the map display, not the simulation or overlays. The inspector and chart continue to use model-grid data."
+          "content": "At the top of the layer panel, Model grid shows the original grid results. Downscaled interpolates supported continuous fields such as temperature, precipitation, and pressure. When imported fine terrain and precipitation data are available, it also adjusts the temperature for elevation differences. This changes only the map display, not the simulation or overlays. The inspector and chart continue to use model-grid data."
         }
       ]
     },

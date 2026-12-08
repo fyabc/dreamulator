@@ -6,10 +6,12 @@
  *  - `thematic` — whole-map coloring over the base, at most one active
  *                 (radio with a "none" option, slot:thematic)
  *  - `fill` / `feature` — freely stackable overlays (eye toggle + opacity
- *                 slider, GIS-style), grouped with a tri-state group checkbox
+ *                 slider, GIS-style)
  *
- * Groups (地形·海陆 / 地质构造 / 气候 / …) are thematic UI organisation
+ * Groups (地形 / 气候 / 生态 / 文明 / 开发) are thematic UI organisation
  * only; compositing z-order is kind-driven: base → thematic → fill → feature.
+ * Each group lists its main layers (radio rows) first and its overlays
+ * (eye-toggle + slider rows) right below, so one discipline is one list.
  *
  * The flat `layers: Record<ColorMode, number>` opacity map remains the single
  * source of truth — this panel enforces the slot constraints on change, so
@@ -118,19 +120,6 @@ function Chevron({ open }: { open: boolean }) {
   )
 }
 
-/** Tri-state group checkbox: check (all) / minus (some) / empty (none). */
-function GroupCheck({ state }: { state: 'all' | 'some' | 'none' }) {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-         className={state === 'none' ? 'text-gray-600' : 'text-neon-cyan'}>
-      <rect x="3.5" y="3.5" width="17" height="17" rx="4" />
-      {state === 'all' && <polyline points="8 12.5 11 15.5 16.5 9" strokeWidth="2.5" />}
-      {state === 'some' && <line x1="8" y1="12" x2="16" y2="12" strokeWidth="2.5" />}
-    </svg>
-  )
-}
-
 /** Help-circle icon — links to the layer reference in the help page. */
 function HelpIcon() {
   return (
@@ -155,11 +144,15 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
   monthlyData = null, monthIndex = null, onMonthlyModeChange, detail, isEarth, particleMode = false, onParticleModeChange,
   catalog, layerControls, mainControls, groupCatalog = LAYER_GROUPS, expandGroups = false }: MapLayerPanelProps<Id> & {
   catalog: readonly PanelLayer<Id>[]; groupCatalog?: readonly { id: string; label: string }[]
-  layerControls?: (id: Id) => ReactNode; mainControls?: ReactNode; expandGroups?: boolean
+  /** Extra controls under the active radio row. */
+  layerControls?: (id: Id) => ReactNode
+  /** Controls above the groups (the region pack's raster source switch). */
+  mainControls?: ReactNode
+  /** Start every group open regardless of what is visible. */
+  expandGroups?: boolean
 }) {
   const { t } = useTranslation('map')
   const panelId = useId()
-  const [section, setSection] = useState<'main' | 'overlays'>('main')
   /** Remember the last explicit non-zero opacity so toggles can restore it. */
   const lastNonZero = useRef<Record<string, number>>({})
 
@@ -235,16 +228,16 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
     [catalog, state.layers, state.inspectedLayer, onChange],
   )
 
-  /** Groups with nothing visible start collapsed; the rest start open. */
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
-    const init: Record<string, boolean> = {}
-    for (const g of groups) {
-      const members = [...g.radioMembers, ...g.toggleMembers]
-      const anyVisible = members.some((l) => (state.layers[l.id] ?? l.defaultOpacity) > 0)
-      init[g.id] = !expandGroups && !anyVisible
-    }
-    return init
-  })
+  /** Groups the user has folded or unfolded by hand. */
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
+  /** Groups with nothing visible start collapsed; the rest start open.  The
+   *  start state follows visibility until the user toggles a group, because a
+   *  group only appears once its data loads and would otherwise miss the
+   *  initial pass. */
+  const isCollapsed = useCallback(
+    (g: LayerGroup<Id>) => folded[g.id] ?? (!expandGroups && ![...g.radioMembers, ...g.toggleMembers].some((l) => opacityOf(l) > 0)),
+    [folded, expandGroups, opacityOf],
+  )
 
   /** Select a base/thematic layer into its slot. */
   const selectSlotLayer = useCallback(
@@ -276,32 +269,12 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
     [state.layers, setLayerOpacity],
   )
 
-  /** Group tri-state (fill/feature members only): all-visible → hide all;
-   *  else → show all. Ctrl/Cmd+click resets members to defaults. */
-  const toggleGroup = useCallback(
-    (g: LayerGroup<Id>, e: React.MouseEvent) => {
-    const members = g.toggleMembers.filter(layer => !available || available.has(layer.id))
-    const allVisible = members.every(layer => opacityOf(layer) > 0)
-      const patch: Partial<Record<Id, number>> = {}
-    for (const l of members) {
-        if (e.ctrlKey || e.metaKey) {
-          patch[l.id] = l.defaultOpacity
-        } else if (allVisible) {
-          patch[l.id] = 0
-        } else {
-          patch[l.id] = lastNonZero.current[l.id] ?? (l.defaultOpacity > 0 ? l.defaultOpacity : 0.8)
-        }
-      }
-      applyPatch(patch)
-    },
-    [available, opacityOf, applyPatch],
+  const toggleCollapse = useCallback(
+    (g: LayerGroup<Id>) => setFolded((f) => ({ ...f, [g.id]: !isCollapsed(g) })),
+    [isCollapsed],
   )
 
-  const toggleCollapse = useCallback((gid: string) => {
-    setCollapsed((c) => ({ ...c, [gid]: !c[gid] }))
-  }, [])
-
-  /** One-line summary for radio-only group headers (active member or 无). */
+  /** One-line summary for group headers (active main layer or 无). */
   const radioSummary = (g: LayerGroup<Id>): string => {
     const active = g.radioMembers.find((l) => opacityOf(l) > 0)
     return active ? t(active.label) : t('panel.none')
@@ -309,15 +282,8 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
 
   return (
     <div className="space-y-3">
-      <div className="flex overflow-hidden rounded-md border border-space-border" role="group" aria-label={t('panel.layerType')}>
-        {(['main', 'overlays'] as const).map(type => <button key={type} type="button"
-          aria-pressed={section === type} onClick={() => setSection(type)}
-          className={`flex-1 px-2 py-1.5 text-xs first:border-r first:border-space-border focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-neon-cyan ${section === type ? 'bg-space-surface text-gray-100' : 'text-gray-400 hover:text-gray-100'}`}>
-          {t(type === 'main' ? 'panel.mainLayers' : 'panel.overlayLayers')}
-        </button>)}
-      </div>
-      {section === 'main' && mainControls}
-      {section === 'main' && detail && <div className="space-y-1.5">
+      {mainControls}
+      {detail && <div className="space-y-1.5">
         <div role="group" aria-label={t('panel.detailTitle')} title={t(detail.observed ? 'panel.observedHint' : 'panel.detailHint')}
           className="flex rounded-md border border-space-border">
           {(detail.observed && !detail.available ? [false] : [false, true]).map(downscaled => <button key={String(downscaled)} type="button"
@@ -334,7 +300,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
       </div>}
       {/* Wind/current display style.  The layer opacities still control the
           strength; this switch only swaps arrows for advected particles. */}
-      {section === 'overlays' && onParticleModeChange && (
+      {onParticleModeChange && (
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-space-border">
           <div className="min-w-0 cursor-help" title={t('panel.particlesHint')}>
             <span className="text-sm text-gray-300">{t('panel.particles')}</span>
@@ -357,39 +323,23 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
           </button>
         </div>
       )}
-      {groups.map(group => section === 'main' ? { ...group, toggleMembers: [] } : { ...group, radioMembers: [] }).map((g) => {
-        if (!g.radioMembers.length && !g.toggleMembers.length) return null
-        const hasToggles = g.toggleMembers.length > 0
-        const toggleCount = g.toggleMembers.filter(layer => !available || available.has(layer.id)).length
-        const visCount = g.toggleMembers.filter(layer => opacityOf(layer) > 0).length
-        const checkState = visCount === 0 ? 'none' : visCount === toggleCount ? 'all' : 'some'
-        const open = !collapsed[g.id]
+      {groups.map((g) => {
+        const open = !isCollapsed(g)
         return (
           <section key={g.id}>
             <div className="flex items-center gap-1 select-none">
               <button
                 type="button"
-                onClick={() => toggleCollapse(g.id)}
+                onClick={() => toggleCollapse(g)}
                 aria-expanded={open}
                 className="p-0.5 text-gray-500 hover:text-gray-300"
                 title={open ? t('panel.collapse') : t('panel.expand')}
               >
                 <Chevron open={open} />
               </button>
-              {hasToggles && (
-                <button
-                  type="button"
-                  onClick={(e) => toggleGroup(g, e)}
-                  disabled={toggleCount === 0}
-                  className="p-0.5 rounded hover:bg-gray-700/40 disabled:opacity-40"
-                  title={t('panel.groupToggle')}
-                >
-                  <GroupCheck state={checkState} />
-                </button>
-              )}
               <button
                 type="button"
-                onClick={() => toggleCollapse(g.id)}
+                onClick={() => toggleCollapse(g)}
                 className="flex-1 text-left text-sm text-gray-300 hover:text-white"
               >
                 {t(g.label)}
@@ -406,11 +356,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                   <HelpIcon />
                 </a>
               )}
-              {hasToggles ? (
-                <span className="text-[10px] font-mono tabular-nums text-gray-600">
-                  {visCount}/{g.toggleMembers.length}
-                </span>
-              ) : (
+              {g.radioMembers.length > 0 && (
                 <span className="text-[10px] text-gray-600 truncate max-w-[72px]">
                   {radioSummary(g)}
                 </span>
