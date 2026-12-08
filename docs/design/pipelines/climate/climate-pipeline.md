@@ -157,7 +157,7 @@ Python 按采样足迹将月场映回 CVT，并按地形高差修正温度。输
 |--------|------|------|
 | 地形管线 | [地形管线](../../../../src/dreamulator/map/terrain_pipeline.py)的气候阶段 | 显式指定 stages 时在地形管线内顺跑气候；`dreamulator build` 默认由 `ClimateEngine` 构建气候 |
 | DAG 引擎 | [气候引擎](../../../../src/dreamulator/engine/climate.py)的 `ClimateEngine.run()` | 独立重建气候层（`--only climate` / 分支气候分叉） |
-| 验证器 | `src/dreamulator/validate_climate.py` | 内存重建后逐格对观测基准 |
+| 验证器 | `src/dreamulator/validate_climate.py` | 读取已构建的模型分支，按选定的观测基准评分。 |
 | 诊断脚本 | `scripts/climate/diagnose_*.py` | 经 `climate_config.load_climate_config` 加载与构建完全相同的配置 |
 
 无论从哪个入口进来，调参文件都是同一个 `terrain_config.yaml`（climate 分支的在

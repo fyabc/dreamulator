@@ -23,8 +23,9 @@ uv run python scripts/earth/download_validation_data.py
 下载完成后可离线运行：
 ```bash
 uv run python scripts/earth/import_earth_elevation.py --skip-download
+uv run dreamulator build earth --branch climate-dev --only climate
 uv run python scripts/climate/convert_koppen_map.py
-uv run dreamulator climate validate earth --spatial
+uv run dreamulator climate validate earth --branch climate-dev --spatial
 ```
 
 ---
@@ -38,7 +39,7 @@ uv run dreamulator climate validate earth --spatial
 | **T3 物理合理性** | `test_physical_plausibility.py` | 7 纯理论断言（单调性、无大气极限、倾角振幅）+ 3 xfail（未实现物理） | 无 | < 1s | ✅ 每次 push |
 | **T2 太阳系端元** | `test_end_members.py` | Venus 温室 / Mars 冰封 / 裸岩黑体 / 演示世界 HZ 宜居性 | 无（合成网格） | < 1s | ✅ 每次 push |
 | **T1 回归门** | `test_regression.py` | 演示世界 200k 基线对比：温度、降水、Köppen 组分布、陆地占比 | 已提交的演示世界 CVT mesh | ~90s | ❌ `@pytest.mark.slow`（手动触发） |
-| **T1 现代地球** | `dreamulator climate validate`（CLI） | Earth DEM → Köppen/ERA5/GPCP 对比（zonal mean + cell-by-cell） | ETOPO1 (~400 MB) + Beck/ERA5/GPCP | ~60-120s | ❌ 需网络 + 参考数据下载 |
+| **T1 现代地球** | `dreamulator climate validate`（CLI） | 读取模型分支保存的气候，与 ERA5、GPCP 和 Beck 参考比较。 | 已构建的模型网格。逐格比较还需要 Beck 参考。 | 秒级，随网格规模变化。 | 准备产物后可离线执行。 |
 
 **运行速查**：
 
@@ -50,7 +51,7 @@ pytest tests/validation/ -m "not slow"
 pytest tests/validation/ -m slow -v
 
 # 现代地球验证（需先准备数据，见 §1-4）
-dreamulator climate validate earth --dataset all
+dreamulator climate validate earth --branch climate-dev --dataset all
 ```
 
 **标记说明**：
@@ -153,84 +154,37 @@ curl "https://downloads.psl.noaa.gov/Datasets/gpcp/precip.mon.mean.nc" \
 dreamulator climate validate earth --branch climate-dev
 
 # 仅验证温度（ERA5）
-dreamulator climate validate earth --dataset era5
+dreamulator climate validate earth --branch climate-dev --dataset era5
 
 # 仅验证降水（GPCP）
-dreamulator climate validate earth --dataset gpcp
+dreamulator climate validate earth --branch climate-dev --dataset gpcp
 
 # 仅验证 Köppen 分布匹配（Beck 2018）
-dreamulator climate validate earth --dataset beck2018
+dreamulator climate validate earth --branch climate-dev --dataset beck2018
 
 # 额外加逐 cell 空间准确率（需 koppen_obs.json，见 §2）
-dreamulator climate validate earth --dataset beck2018 --spatial
+dreamulator climate validate earth --branch climate-dev --dataset beck2018 --spatial
 
 # 保存验证报告
-dreamulator climate validate earth --output-dir reports/climate/
+dreamulator climate validate earth --branch climate-dev --output-dir reports/climate/
 ```
 
 **`--spatial` 说明**：默认**不含**逐 cell 空间对比（3b）；加 `--spatial` 才跑
 `validate_koppen_spatial`（需要 `koppen_obs.json`）。分布匹配（3）与空间准确率（3b）
 是两个独立指标——见 §6 结尾的指标辨析。
 
-**输出示例**（当前 climate-dev 200k 网格实际输出）：
+命令评分指定分支已保存的模型。若分支从生态等下游层分叉，使用该分支继承的气候产物。
+气候层或更早分叉的分支需要自己的构建结果。Earth 主干提供真实观测，验证命令会要求选定模型分支。
+报告输出请求分支、实际产物分支和求解器。要验证当前代码，先用 `build --only climate --force`
+重建该分支，再运行验证。
 
-```
-Validating climate engine against real Earth observations...
-  World: earth  Planet: planet_earth
-  Mesh: 200000 cells
-
-============================================================
-1. Temperature Validation (zonal mean vs ERA5)
-------------------------------------------------------------
-  RMSE:  2.06 C  (threshold: 5.0 C)
-  Bias:  +1.1 C
-  R2:    0.992
-  Result: PASS
-
-============================================================
-2. Precipitation Validation (zonal mean vs GPCP)
-------------------------------------------------------------
-  RMSE:  336 mm/yr  (threshold: 800.0 mm/yr)
-  Bias:  -178 mm/yr
-  R2:    0.724
-  Result: PASS
-
-============================================================
-3. Koppen Classification Validation (vs Beck et al. 2018)
-------------------------------------------------------------
-  Distribution match: 61.2% (threshold: 50%)
-  Group R2:   0.103
-  Result: PASS
-
-============================================================
-3b. Koppen Spatial Accuracy (cell-by-cell vs Beck 2018)
-------------------------------------------------------------
-  Overall accuracy: 32.1%
-  Group kappa:      0.538
-  Cohen's Kappa:    0.273
-  Result: FAIL
-
-============================================================
-4. Land Fraction Check
-------------------------------------------------------------
-  Simulated: 29.1%  (Earth: 29.0%)
-  Result: PASS
-
-============================================================
-OVERALL: Climate engine FAILED validation - see above for details
-============================================================
-```
-
-> 示例数字为 2026-09-14 M4/B0b 轮基线（earth/climate-dev，200k cells；完整指标表见
-> `docs/design/proposals/climate/climate-layer-improvement.md` §0）。`Group R2`（0.103）偏低是
-> 「D 群崩溃」（Dfc→ET 揭蔽）的量化体现；3b 空间准确率 32.1% < `_KOPPEN_MATCH_THRESHOLD`
-> 的 50% 阈值 → 整体仍 FAIL（M4 验收口径「逐 cell 30 类 ≥30%」已达标，门槛与验收口径
-> 是两套判据）。
+逐格验证从产物所属分支读取 Beck 参考。新生成的参考记录格点编号和经纬度的摘要。
+已有参考用种子和格数校验，并在报告中标明该校验范围。需要确认逐格身份时，在本次评分的网格上重新采样。
 
 ### 5.2 保存验证报告
 
 ```bash
-dreamulator climate validate earth --output-dir reports/climate/
+dreamulator climate validate earth --branch climate-dev --output-dir reports/climate/
 ```
 
 生成 `reports/climate/climate_validation.json`。
@@ -272,8 +226,7 @@ uv run pytest tests/validation/test_regression.py -m slow -v
 （~5 min/个）——验证的是「当前代码」。日常攻关工作流：`build --only climate --force`
 一次 + 产物模式批量跑诊断（秒级）；改了引擎代码尚未构建、或需要 config 覆盖
 （`--no-ebm-1d`、`--itcz` 等扫掠参数）时才用 `--rebuild`。
-`diagnose_precip_budget.py` 与 `validate_climate.py` **始终重跑**（前者需要 W 场等
-产物中不存在的求解器中间量；后者是官方验证入口，语义就是「验证当前代码」）。
+`diagnose_precip_budget.py` 会重跑旧模型以取得柱水汽等中间量。`climate validate` 读取模型构建产物。
 注意 `diagnose_wind_divergence.py` 两模式的风场来源不同（产物 = 上次构建的真实
 风场含季风异常；rebuild = 0.4×地转 + 0.6×三圈的解析重建——这是该脚本自己的近似，
 引擎本身已无地转风分量，构建的真实年风 = 三圈背景 + 跨赤道西风带 + 季风异常的矢量

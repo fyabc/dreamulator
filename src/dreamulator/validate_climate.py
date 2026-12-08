@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Validate the dreamulator climate engine against real Earth observations.
+"""Validate saved model climate results against real Earth observations.
 
-Always re-runs the climate simulation (no artifact mode): this is the official
-validation entry (shared with the ``dreamulator climate validate`` CLI) — its
-semantics are "validate the *current code*", which stored build artifacts
-cannot express.  For fast artifact-based checks use the default mode of the
-``scripts/climate/diagnose_*`` scripts.
-
-Runs the climate simulation on a real-Earth elevation CVT mesh, then compares
-the output against observed climatological data:
+Build the intended model branch before validating it. This entry reads the
+saved climate fields and compares them against observed climatological data:
 
     - Temperature: zonal-mean comparison against ERA5 climatology (1981–2010)
     - Precipitation: zonal-mean comparison against GPCP v2.3
@@ -17,18 +11,17 @@ the output against observed climatological data:
 Usage:
     # Full validation (requires downloaded data — see
     # docs/design/pipelines/climate/climate-validation.md)
-    uv run python scripts/climate/validate_climate.py earth --branch terrain-dev
+    uv run dreamulator climate validate earth --branch climate-dev
 
     # Include cell-by-cell Koppen spatial comparison (requires koppen_obs.json)
-    uv run python scripts/climate/validate_climate.py earth --dataset beck2018 --spatial
+    uv run dreamulator climate validate earth --branch climate-dev --dataset beck2018 --spatial
 
     # Save the validation report
-    uv run python scripts/climate/validate_climate.py earth --output-dir reports/climate/
+    uv run dreamulator climate validate earth --branch climate-dev --output-dir reports/climate/
 
 Output:
     - Validation report printed to stdout
     - climate_validation.json — metrics saved to output directory
-    - Optional: temperature_comparison.png, precipitation_comparison.png
 
 Reference data sources:
     - ERA5 monthly temperature (0.25°): https://cds.climate.copernicus.eu/
@@ -39,7 +32,10 @@ Reference data sources:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
+import struct
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -47,6 +43,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+import yaml
 
 if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh
@@ -409,6 +406,78 @@ def _load_mesh(world_dir: Path, planet_id: str, branch: str | None = None) -> CV
             return load_cvt_mesh_model(mesh_file)
 
     return None
+
+
+def _saved_model_result(
+    world_dir: Path, planet_id: str, branch: str | None
+) -> tuple[CVTMesh, Path, Path, dict[str, Any]]:
+    """Read the mesh and climate provenance from the same owning scope."""
+    from dreamulator.io.loader import load_world
+    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.koppen_product import has_observed_koppen
+    from dreamulator.map.layout import PlanetLayout
+    from dreamulator.models.layers import Layer, get_layer_index
+    from dreamulator.resolver import LayerResolver
+
+    resolver = LayerResolver(world_dir, branch)
+    climate_index = get_layer_index(Layer.CLIMATE)
+    for scope in resolver.iter_scope_dirs():
+        if scope == world_dir:
+            break
+        fork = LayerResolver(world_dir, scope.name).get_fork_layer()
+        if fork is None or get_layer_index(fork) <= climate_index:
+            break
+    if scope == world_dir and (world_dir.name == "earth" or load_world(world_dir).reference_anchor):
+        raise ValueError("Select an Earth model branch with --branch to validate saved climate.")
+
+    directories = [scope / "maps" / planet_id]
+    directories.extend(
+        scope / "layers" / "geological" / location / "maps" / planet_id
+        for location in ("derived", "input")
+    )
+    for directory in directories:
+        mesh_path = find_mesh_file(directory)
+        if mesh_path is None:
+            continue
+        if has_observed_koppen(directory):
+            raise ValueError("The selected map contains observed climate. Select a model result.")
+        layout = PlanetLayout.for_planet(directory)
+        metadata_path = layout.read_path("climate_metadata_json")
+        summary_path = scope / "layers" / "climate" / "derived" / "climate_summary.yaml"
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path else {}
+        if not metadata_path and not summary_path.is_file():
+            break
+        if not isinstance(metadata, dict):
+            raise ValueError("Invalid saved climate metadata")
+        if "climate_solver" not in metadata and summary_path.is_file():
+            summary = yaml.safe_load(summary_path.read_text(encoding="utf-8"))
+            subject = summary.get("planet") if isinstance(summary, dict) else None
+            if isinstance(subject, dict) and subject.get("id") == planet_id:
+                metadata["climate_solver"] = summary.get("climate_solver")
+            elif metadata_path is None:
+                break
+        mesh = load_cvt_mesh_model(mesh_path)
+        if any(
+            cell.temperature_C is not None
+            or cell.precipitation_mm is not None
+            or cell.koppen_class is not None
+            for cell in mesh.cells
+        ):
+            return mesh, directory, scope, metadata
+        break
+    raise ValueError(
+        f"No saved model climate for {planet_id} in {scope.name}. "
+        "Build the climate layer before running validation."
+    )
+
+
+def koppen_sampling_grid_sha256(mesh: CVTMesh) -> str:
+    """Identify the indexed coordinates used to sample per-cell observations."""
+    digest = hashlib.sha256()
+    row = struct.Struct("<qdd")
+    for cell in mesh.cells:
+        digest.update(row.pack(cell.id, cell.lon, cell.lat))
+    return digest.hexdigest()
 
 
 def build_earth_validation_config(
@@ -790,12 +859,26 @@ def validate_koppen_spatial(mesh: CVTMesh, obs_path: Path) -> dict[str, Any]:
     if not obs_path.exists():
         return {"error": f"Observed Koppen data not found: {obs_path}"}
 
-    with obs_path.open("r", encoding="utf-8") as f:
-        obs_data = json.load(f)
+    try:
+        with obs_path.open("r", encoding="utf-8") as f:
+            obs_data = json.load(f)
+    except (OSError, ValueError) as error:
+        return {"error": f"Unable to read observed Koppen data ({error})"}
+    if not isinstance(obs_data, dict):
+        return {"error": "Invalid observed Koppen file"}
 
     obs_cells: dict[str, str] = obs_data.get("cells", {})
-    if not obs_cells:
+    if not isinstance(obs_cells, dict) or not obs_cells:
         return {"error": "No cells in observed Koppen data"}
+    expected_grid = obs_data.get("sampling_grid_sha256")
+    if expected_grid is not None:
+        if expected_grid != koppen_sampling_grid_sha256(mesh):
+            return {"error": "Beck data was sampled on a different mesh. Resample it."}
+        alignment = "indexed_coordinates_sha256"
+    else:
+        if obs_data.get("num_cells") != mesh.num_cells or obs_data.get("seed") != mesh.seed:
+            return {"error": "Legacy Beck data has a different mesh count or seed. Resample it."}
+        alignment = "legacy_seed_and_cell_count"
 
     # Compare cell by cell (only where both have valid land classes)
     n_compared = 0
@@ -884,6 +967,7 @@ def validate_koppen_spatial(mesh: CVTMesh, obs_path: Path) -> dict[str, Any]:
         "n_compared": n_compared,
         "per_group": per_group,
         "top_confusions": top_confusions,
+        "grid_alignment": alignment,
     }
 
 
@@ -1086,7 +1170,7 @@ def run_validation(
     data_dir: str | None = None,
     datasets: DatasetId | list[DatasetId] = "all",
 ) -> dict[str, Any]:
-    """Run the full climate validation pipeline.
+    """Score saved model climate without building or simulating it.
 
     Args:
         world_name: Name of the world to validate against.
@@ -1108,17 +1192,22 @@ def run_validation(
         _ds_list: list[DatasetId] = [datasets]
     else:
         _ds_list = list(datasets)
+    if not _ds_list or any(dataset not in _DATASET_CHOICES for dataset in _ds_list):
+        return {"error": "Select a reference dataset from all, era5, gpcp, beck2018."}
 
     _run_all = "all" in _ds_list
     _run_temp = _run_all or "era5" in _ds_list
     _run_precip = _run_all or "gpcp" in _ds_list
     _run_koppen = _run_all or "beck2018" in _ds_list
+    if spatial and not _run_koppen:
+        return {"error": "Spatial validation requires --dataset beck2018 or all."}
 
     project_root = _find_project_root()
 
     # Determine world directory
-    if data_dir:
-        world_dir = project_root / data_dir / world_name
+    configured_data = data_dir or os.environ.get("DREAMULATOR_DATA_DIR")
+    if configured_data:
+        world_dir = Path(configured_data).resolve() / world_name
     else:
         world_dir = project_root / "data" / "worlds" / world_name
         if not world_dir.exists():
@@ -1127,32 +1216,29 @@ def run_validation(
     if not world_dir.exists():
         return {"error": f"World directory not found: {world_dir}"}
 
-    # Load mesh (searches branch dir + parent world)
-    mesh = _load_mesh(world_dir, planet_id, branch)
-    if mesh is None:
-        return {
-            "error": f"No CVT mesh found for {planet_id} in {world_dir}. "
-            f"Run 'uv run python scripts/earth/import_earth_elevation.py' first."
-        }
-
-    print("Validating climate engine against real Earth observations...")
-    print(f"  World: {world_name}  Planet: {planet_id}")
+    try:
+        mesh, map_dir, scope, metadata = _saved_model_result(world_dir, planet_id, branch)
+    except (OSError, ValueError, yaml.YAMLError) as error:
+        return {"error": str(error)}
+    model_branch = None if scope == world_dir else scope.name
+    solver = metadata.get("climate_solver") or "unknown"
+    print("Validating saved model climate against real Earth observations...")
+    print(f"  World: {world_name}  Planet: {planet_id}  Branch: {branch or 'root'}")
+    print(f"  Saved result: {model_branch or 'root'}  Solver: {solver}")
     print(f"  Mesh: {mesh.num_cells} cells")
     print()
 
-    # Run climate simulation on this mesh
-    from dreamulator.map.climate_simulator import simulate_climate
-
-    config = build_earth_validation_config(
-        mesh.num_cells, world_dir=world_dir, planet_id=planet_id, branch=branch
-    )
-
-    print("Running climate simulation on real Earth elevation...")
-    simulate_climate(mesh, config)
-    print()
-
-    # --- Run validations ---
-    results: dict[str, Any] = {"planet": planet_id, "mesh_cells": mesh.num_cells}
+    results: dict[str, Any] = {
+        "planet": planet_id,
+        "mesh_cells": mesh.num_cells,
+        "model_result": {
+            "world": world_name,
+            "requested_branch": branch,
+            "source_branch": model_branch,
+            "solver": solver,
+            "map_directory": map_dir.relative_to(world_dir).as_posix(),
+        },
+    }
 
     # 1. Temperature
     if _run_temp:
@@ -1220,24 +1306,16 @@ def run_validation(
         print("=" * 60)
         print("3b. Koppen Spatial Accuracy (cell-by-cell vs Beck 2018)")
         print("-" * 60)
-        # Look for koppen_obs.json in maps/ or old climate reference directory
+        # Per-cell reference files are scoped to the grid that was scored.
         obs_candidates = [
-            world_dir / "branches" / (branch or "") / "maps" / planet_id / "koppen_obs.json",
-            world_dir / "maps" / planet_id / "koppen_obs.json",
-            world_dir
-            / "branches"
-            / (branch or "")
-            / "layers"
-            / "climate"
-            / "reference"
-            / "koppen_obs.json",
-            world_dir / "layers" / "climate" / "reference" / "koppen_obs.json",
+            map_dir / "koppen_obs.json",
+            scope / "layers" / "climate" / "reference" / "koppen_obs.json",
         ]
         obs_path = next((p for p in obs_candidates if p.exists()), None)
         if obs_path is None:
             print(
-                "  SKIP: koppen_obs.json not found. "
-                "Run scripts/climate/convert_koppen_map.py first."
+                "  ERROR: koppen_obs.json not found for this model result. "
+                "Sample Beck on the saved mesh with scripts/climate/convert_koppen_map.py."
             )
             kval_spatial: dict[str, Any] = {"error": "koppen_obs.json not found"}
         else:
@@ -1249,6 +1327,8 @@ def run_validation(
                 print(f"  Group accuracy:   {kval_spatial['group_accuracy']:.1%}")
                 print(f"  Cohen's Kappa:    {kval_spatial['cohens_kappa']:.3f}")
                 print(f"  Cells compared:   {kval_spatial['n_compared']}")
+                if kval_spatial["grid_alignment"] == "legacy_seed_and_cell_count":
+                    print("  Grid alignment: legacy seed and cell count. No coordinate digest.")
                 if kval_spatial.get("per_group"):
                     for g, stats in kval_spatial["per_group"].items():
                         print(
@@ -1280,21 +1360,20 @@ def run_validation(
 
     # --- Overall verdict ---
     check_results = [tval, pval, kval, lval]
-    if _run_koppen and spatial and "error" not in kval_spatial:
+    if _run_koppen and spatial:
         check_results.append(kval_spatial)
-    # Only consider actually-run validations for the pass threshold
-    active_results = [r for r in check_results if "error" not in r and not r.get("skipped")]
+    active_results = [result for result in check_results if not result.get("skipped")]
     all_passed = len(active_results) > 0 and all(r.get("passed", False) for r in active_results)
     results["overall_passed"] = all_passed
     results["datasets_requested"] = _ds_list
 
     print("=" * 60)
     if all_passed:
-        print("OVERALL: Climate engine VALIDATED against Earth observations")
+        print("OVERALL: Saved model climate PASSED validation against Earth observations")
     elif not active_results:
         print("OVERALL: No validations were run (all skipped)")
     else:
-        print("OVERALL: Climate engine FAILED validation - see above for details")
+        print("OVERALL: Saved model climate FAILED validation - see above for details")
     print("=" * 60)
 
     # --- Save report ---
@@ -1316,7 +1395,7 @@ def run_validation(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Validate dreamulator climate engine against real Earth data",
+        description="Validate saved Dreamulator model climate against real Earth data",
     )
     parser.add_argument("world", help="World name (e.g. 'earth')")
     parser.add_argument("--planet", default="planet_earth", help="Planet ID within the world")

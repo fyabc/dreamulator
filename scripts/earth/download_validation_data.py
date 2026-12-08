@@ -19,7 +19,7 @@ After download, the following commands can run offline:
     uv run python scripts/earth/import_earth_elevation.py --skip-download
     uv run python scripts/climate/convert_koppen_map.py --tif <cached_zip>
     uv run python scripts/earth/import_earth_climate.py
-    uv run dreamulator climate validate earth --spatial
+    uv run dreamulator climate validate earth --branch climate-dev --spatial
 
 The download respects ``HTTPS_PROXY`` / ``HTTP_PROXY`` environment variables
 (configured via ``settings.local.json`` in the project root).
@@ -238,9 +238,10 @@ def main() -> None:
     else:
         print("All validation data ready. You can now run:")
         print("  uv run python scripts/earth/import_earth_elevation.py --skip-download")
+        print("  uv run dreamulator build earth --branch climate-dev --only climate")
         print("  uv run python scripts/climate/convert_koppen_map.py")
         print("  uv run python scripts/earth/import_earth_climate.py")
-        print("  uv run dreamulator climate validate earth --spatial")
+        print("  uv run dreamulator climate validate earth --branch climate-dev --spatial")
 
 
 if __name__ == "__main__":

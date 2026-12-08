@@ -29,7 +29,7 @@ GCM 验证工具（`[gcm]` 可选 extra + Fortran 工具链，单位约定见
 
 围绕 earth/climate-dev 验证环与气候攻关的诊断脚本群。
 
-- `validate_climate.py` — 主验证入口：纬向 T/P vs ERA5/GPCP + Köppen 分布/空间 vs Beck + 陆地比。
+- `validate_climate.py` 读取已保存的模型结果，对照 ERA5、GPCP 和 Beck 参考，并检查陆地比例。
 - `station_diagnostics.py`、`diagnose_monsoon_regional.py` — 26 基准站 / 8 季风区逐月对照
   （**读构建产物，秒级**；先 `dreamulator build --only climate` 再跑）。
 - `diagnose_*.py` — 各攻关项专用诊断（Köppen 混淆/空间、纬向剖面、降水预算、风场散度、

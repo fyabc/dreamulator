@@ -84,7 +84,7 @@
   对比观测数据 → RMSE, R², 匹配率
 ```
 
-**快速验证**（无需下载额外数据）：仅使用 zonal mean 参考值（已内嵌在 `src/dreamulator/validate_climate.py` 中）。
+**快速验证**读取已保存的模型气候，使用 `src/dreamulator/validate_climate.py` 内置的纬向观测参考。验证当前代码时先构建模型分支。
 
 **完整验证**（需下载数据）：逐 cell 对比 Beck et al. (2018) Köppen 观测图。
 

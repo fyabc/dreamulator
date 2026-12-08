@@ -182,6 +182,7 @@ def main() -> None:
 
     from dreamulator.map.export import find_mesh_file, load_cvt_mesh
     from dreamulator.map.models import CVTMesh
+    from dreamulator.validate_climate import koppen_sampling_grid_sha256
 
     # Find project root
     project_root = _find_project_root()
@@ -230,7 +231,12 @@ def main() -> None:
         "resolution": f"{_grid_label(beck)} ({beck.shape[1]}x{beck.shape[0]})",
         "num_cells": mesh.num_cells,
         "seed": mesh.seed,
-        "mesh_path": str(mesh_path.relative_to(project_root)),
+        "mesh_path": (
+            mesh_path.relative_to(project_root).as_posix()
+            if mesh_path.is_relative_to(project_root)
+            else mesh_path.name
+        ),
+        "sampling_grid_sha256": koppen_sampling_grid_sha256(mesh),
         "cells": obs_classes,
         "class_distribution": dict(counts.most_common()),
     }

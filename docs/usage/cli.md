@@ -202,7 +202,7 @@ dreamulator climate validate earth --branch climate-dev
 dreamulator climate validate earth --branch climate-dev --spatial  # 含逐 cell 空间对比
 ```
 
-对比 ERA5 温度、GPCP 降水、Beck et al. Koppen 参考数据。输出 RMSE、R²、匹配率。
+读取已构建的模型分支，与 ERA5 温度、GPCP 降水和 Beck 柯本参考比较。报告注明实际产物分支和求解器。
 
 需要验证依赖：`uv sync --extra validation`
 

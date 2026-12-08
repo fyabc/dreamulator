@@ -39,9 +39,11 @@ def _detect_planet_id(
     data_dir: Path | None = None,
 ) -> str | None:
     """Auto-detect the first terrestrial planet ID from the world config."""
+    import os
+
     import yaml
 
-    base = data_dir or Path("data/worlds")
+    base = data_dir or Path(os.environ.get("DREAMULATOR_DATA_DIR", "data/worlds"))
     world_dir = base / world
     if not world_dir.exists():
         return None
@@ -182,16 +184,16 @@ def climate_validate(
     output_dir: Path | None = typer.Option(None, "--output-dir", "-o", help="Save report JSON"),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
-    """Validate climate simulation against real Earth observations.
+    """Validate a saved model climate against real Earth observations.
 
-    Runs the climate engine on the world's elevation data and compares
-    temperature, precipitation, and Koppen classification against
-    ERA5/GPCP/Beck et al. reference data.
+    Reads the result created by a previous build. Compares temperature,
+    precipitation, and Köppen classification with ERA5, GPCP, and Beck
+    references. Select the model branch when validating Earth.
 
     Examples:
-        dreamulator climate validate earth                    # all datasets
-        dreamulator climate validate earth --dataset era5     # temperature only
-        dreamulator climate validate earth --dataset beck2018 --spatial  # Koppen cell-by-cell
+        dreamulator climate validate earth --branch climate-dev
+        dreamulator climate validate earth --branch climate-dev --dataset era5
+        dreamulator climate validate earth --branch climate-dev --dataset beck2018 --spatial
     """
     _set_data_dir(data_dir)
 
