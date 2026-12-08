@@ -49,6 +49,7 @@ import { useObservedKoppen } from './useObservedKoppen'
 import { isMonthlyLayer, monthFromSearch } from '../../components/map/climateTime'
 import { useYearlyClimate } from './useYearlyClimate'
 import { useUccLayer } from './useUccLayer'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import type { EbmMapView } from './useTemperatureTrialPreview'
 import type { ColorMode, CVTMesh, MapMetadata, VoronoiCell } from './types'
 
@@ -93,6 +94,9 @@ export interface PlanetViewState {
   // --- Particle-flow display for wind / ocean-current layers (?particles=1) ---
   particleMode: boolean
   setParticleMode: (v: boolean) => void
+  /** Real-time GPU hillshade relief on the terrain layer (?relief=1). */
+  hillshade: boolean
+  setHillshade: (v: boolean) => void
 
   // --- Lighting (?sun=&season=&night=, shared with the other view) ---
   sunLongitudeDeg: number
@@ -249,15 +253,32 @@ export function usePlanetViewState(
 
   // --- Particle-flow display (wind / current layers) ---
   // URL-backed so the 2D↔3D switch and shared links keep the display style.
-  const particleMode = searchParams.get('particles') === '1'
+  const storedParticleMode = useMapDisplaySettings((s) => s.particleMode)
+  const setStoredParticleMode = useMapDisplaySettings((s) => s.setParticleMode)
+  const storedHillshade = useMapDisplaySettings((s) => s.hillshade)
+  const setStoredHillshade = useMapDisplaySettings((s) => s.setHillshade)
+  const particleMode = searchParams.get('particles') === '1' || storedParticleMode
   const setParticleMode = useCallback((v: boolean) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (v) next.set('particles', '1')
-      else next.delete('particles')
-      return next
-    }, { replace: true })
-  }, [setSearchParams])
+    setStoredParticleMode(v)
+    if (!v && searchParams.has('particles')) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('particles')
+        return next
+      }, { replace: true })
+    }
+  }, [setStoredParticleMode, searchParams, setSearchParams])
+  const hillshade = searchParams.get('relief') === '1' || storedHillshade
+  const setHillshade = useCallback((v: boolean) => {
+    setStoredHillshade(v)
+    if (!v && searchParams.has('relief')) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('relief')
+        return next
+      }, { replace: true })
+    }
+  }, [setStoredHillshade, searchParams, setSearchParams])
 
   const activeColorMode = inspectionLayerId(layerState)
 
@@ -689,7 +710,7 @@ export function usePlanetViewState(
     downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: koppenDownscale.pending,
     observedPending: observedKoppen.pending, observedFailed: observedKoppen.failed,
     koppenObserved: koppenActive && koppenProduct.source === 'observed', koppenObservedRaster: observedRaster,
-    particleMode, setParticleMode,
+    particleMode, setParticleMode, hillshade, setHillshade,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
     selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError,

@@ -600,7 +600,9 @@
     "showLayer": "显示 {{label}}",
     "opacity": "{{label}}透明度",
     "particles": "粒子流",
-    "particlesHint": "风场/洋流由箭头切换为粒子拖尾；月度模式下风随月份变化"
+    "particlesHint": "风场/洋流由箭头切换为粒子拖尾；月度模式下风随月份变化",
+    "hillshade": "地形起伏",
+    "hillshadeHint": "在 GPU 上实时叠加山体阴影（西北光源），增强山脉与沟谷立体感"
   },
   "hint": {
     "staticReadonly": "静态模式不可写",

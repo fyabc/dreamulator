@@ -72,7 +72,7 @@ export default function MapViewerPage() {
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer,
     monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
-    particleMode, setParticleMode,
+    particleMode, hillshade,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, bodyByName, currentPlanetName, planetRadiusM,
@@ -212,8 +212,7 @@ export default function MapViewerPage() {
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}
     monthlyMode={epsDemo ? false : trialActive ? typeof trial.preview?.period === 'number' : monthlyMode} monthlyData={trialActive || epsDemo ? null : monthlyData}
     temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : typeof trial.preview?.period === 'number' ? trial.preview.label : undefined}
-    monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
-    particleMode={particleMode} onParticleModeChange={setParticleMode} />
+    monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
   const legend = (inline = false) => !cleanMode && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
     currentTemperature={Boolean(epsDemo)} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
     monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange}
@@ -323,6 +322,7 @@ export default function MapViewerPage() {
                     terrainSource={terrainSource}
                     baseImage={baseImage}
                     readout={readout}
+                    hillshade={hillshade}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={display.state.layers}
@@ -444,6 +444,7 @@ export default function MapViewerPage() {
                     terrainSource={terrainSource}
                     baseImage={baseImage}
                     readout={readout}
+                    hillshade={hillshade}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={display.state.layers}

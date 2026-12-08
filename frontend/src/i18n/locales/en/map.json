@@ -601,7 +601,9 @@
     "showLayer": "Show {{label}}",
     "opacity": "{{label}} opacity",
     "particles": "Particle flow",
-    "particlesHint": "Show winds/currents as advected particle trails; monthly mode follows the selected month"
+    "particlesHint": "Show winds/currents as advected particle trails; monthly mode follows the selected month",
+    "hillshade": "Terrain relief",
+    "hillshadeHint": "Real-time GPU hillshade (NW light) to highlight mountain ridges and valleys"
   },
   "hint": {
     "staticReadonly": "Not writable in static mode",

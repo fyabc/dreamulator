@@ -60,11 +60,19 @@ uniform float u_thematicOp;
 uniform float u_fillOp;
 uniform float u_featureOp;
 uniform float u_coastlinesOp;
+uniform sampler2D u_elevMap;    // 16-bit packed elevation (R=hi, G=lo, B=land)
+uniform vec2 u_elevSize;        // elevation texture dimensions (w, h)
+uniform float u_hillshade;      // 1 = apply real-time GPU hillshade relief
 varying vec2 vUv;
 
 vec3 blendLayer(vec3 dst, vec4 src, float op) {
   float a = src.a * op;
   return mix(dst, src.rgb, a);
+}
+
+float unpackElev(vec2 uv) {
+  vec4 e = texture2D(u_elevMap, uv);
+  return (e.r * 255.0 * 256.0 + e.g * 255.0) / 65535.0;
 }
 
 void main() {
@@ -79,6 +87,24 @@ void main() {
     color = mix(color, texture2D(u_base, vUv).rgb, u_baseOp);
   }
   color = blendLayer(color, texture2D(u_thematic, vUv), u_thematicOp);
+  if (u_hillshade > 0.5) {
+    vec2 texel = 1.0 / max(u_elevSize, vec2(1.0));
+    float eL = unpackElev(vec2(fract(vUv.x - texel.x), vUv.y));
+    float eR = unpackElev(vec2(fract(vUv.x + texel.x), vUv.y));
+    float eD = unpackElev(vec2(vUv.x, clamp(vUv.y - texel.y, 0.0, 1.0)));
+    float eU = unpackElev(vec2(vUv.x, clamp(vUv.y + texel.y, 0.0, 1.0)));
+    float cosLat = max(0.18, cos((vUv.y - 0.5) * 3.14159265));
+    float zScale = 38.0;
+    float dzdx = (eR - eL) * zScale / cosLat;
+    float dzdy = (eU - eD) * zScale;
+    vec3 n = normalize(vec3(-dzdx, -dzdy, 1.0));
+    // NW 315 deg azimuth, 45 deg altitude light source
+    vec3 light = normalize(vec3(-0.5, 0.5, 0.70710678));
+    float shade = clamp(dot(n, light), 0.0, 1.0);
+    float isLand = texture2D(u_elevMap, vUv).b;
+    float strength = mix(0.22, 0.58, isLand);
+    color *= (1.0 - strength * (1.0 - shade));
+  }
   color = blendLayer(color, texture2D(u_fill, vUv), u_fillOp);
   color = blendLayer(color, texture2D(u_feature, vUv), u_featureOp);
   color = blendLayer(color, texture2D(u_coastlines, vUv), u_coastlinesOp);
@@ -177,6 +203,10 @@ interface UseGPUTerrainOptions {
    *  the baked elevation truth.  When present it is the base terrain texture;
    *  overlays still composite at the baked (4K) size. */
   baseImage?: THREE.Texture | null
+  /** Real-time GPU hillshade relief over the active terrain/thematic map. */
+  hillshade?: boolean
+  /** Optional higher-resolution elevation raster (e.g. 8K truth) for hillshade. */
+  reliefRaster?: { data: Float32Array; width: number; height: number; minM: number; maxM: number } | null
 }
 
 /** Internal composite state (one per bake/size). */
@@ -252,6 +282,8 @@ export default function useGPUTerrain({
   dayNight = 0,
   lowMemory = false,
   baseImage = null,
+  hillshade = false,
+  reliefRaster = null,
 }: UseGPUTerrainOptions): GPUTerrainResult {
   // --- Bake per-layer textures (DATA-driven only; opacity-independent) ---
   const needed = useMemo(() => neededOverlays(layers), [layers])
@@ -264,6 +296,45 @@ export default function useGPUTerrain({
     }, needed)
   }, [elevation, width, height, seaLevel, elevMinM, elevMaxM, waterDepthFactor, flipHorizontal,
       cvtMesh, cellIdMap, terrainSource, meshWidth, meshHeight, needed, lowMemory])
+
+  // Pack elevation into a 16-bit RGBA8 DataTexture (R=hi, G=lo, B=land) only
+  // while real-time GPU hillshade is enabled; disposed immediately when off.
+  const elevTexture = useMemo(() => {
+    if (!hillshade) return null
+    const src = reliefRaster?.data ?? elevation
+    const w = reliefRaster?.width ?? width
+    const h = reliefRaster?.height ?? height
+    const minM = reliefRaster?.minM ?? elevMinM
+    const maxM = reliefRaster?.maxM ?? elevMaxM
+    if (!src || w <= 1 || h <= 1 || src.length < w * h) return null
+    const span = maxM - minM || 1
+    const buf = new Uint8Array(w * h * 4)
+    for (let y = 0; y < h; y++) {
+      const srcRow = (h - 1 - y) * w
+      const dstRow = y * w * 4
+      for (let x = 0; x < w; x++) {
+        const norm = Math.max(0, Math.min(1, src[srcRow + x]))
+        const q = Math.round(norm * 65535)
+        const di = dstRow + x * 4
+        buf[di] = (q >> 8) & 255
+        buf[di + 1] = q & 255
+        buf[di + 2] = minM + norm * span > seaLevel ? 255 : 0
+        buf[di + 3] = 255
+      }
+    }
+    const tex = new THREE.DataTexture(buf as unknown as BufferSource, w, h, THREE.RGBAFormat)
+    tex.wrapS = THREE.RepeatWrapping
+    tex.wrapT = THREE.ClampToEdgeWrapping
+    tex.minFilter = THREE.LinearFilter
+    tex.magFilter = THREE.LinearFilter
+    tex.colorSpace = THREE.NoColorSpace
+    tex.needsUpdate = true
+    return { tex, w, h }
+  }, [hillshade, reliefRaster, elevation, width, height, elevMinM, elevMaxM, seaLevel])
+
+  useEffect(() => {
+    return () => { elevTexture?.tex.dispose() }
+  }, [elevTexture])
 
   const overrideWidth = Math.max(scalarThematic?.texture.image.width ?? 0, koppenTexture?.image.width ?? 0)
   const overrideHeight = Math.max(scalarThematic?.texture.image.height ?? 0, koppenTexture?.image.height ?? 0)
@@ -315,6 +386,9 @@ export default function useGPUTerrain({
         u_fillOp: { value: layers.plates ?? 0 },
         u_featureOp: { value: layers.boundaries ?? 0 },
         u_coastlinesOp: { value: layers.coastlines ?? 1 },
+        u_elevMap: { value: b.terrainThematic },
+        u_elevSize: { value: new THREE.Vector2(1, 1) },
+        u_hillshade: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -348,7 +422,11 @@ export default function useGPUTerrain({
   // The coastline feature layer is pre-baked into a dedicated globe texture at
   // bake time, avoiding the FBO colour-space round-trip issue with
   // MeshStandardMaterial's PBR pipeline on the 3D globe.
+  // Terrain relief only applies on satellite imagery and terrain elevation layers.
+  const isReliefLayer = (layers.satellite ?? 0) > 0 || (layers.terrain ?? 0) > 0
+  const hillshadeActive = Boolean(hillshade && elevTexture && isReliefLayer)
   const needsFboForGlobe =
+    hillshadeActive ||
     (layers.koppen ?? 0) > 0 || (layers.ucc ?? 0) > 0 || (layers.landsea ?? 0) > 0 ||
     (layers.plates ?? 0) > 0 || (layers.boundaries ?? 0) > 0 ||
     (layers.biomes ?? 0) > 0 || (layers.npp ?? 0) > 0 ||
@@ -437,6 +515,9 @@ export default function useGPUTerrain({
     u.u_featureOp.value = layers.boundaries ?? 0
     const isBasePicture = Boolean(baseImage) && activeThematic === baked.terrainThematic
     u.u_coastlinesOp.value = isBasePicture ? 0 : coastOpacity
+    u.u_elevMap.value = elevTexture?.tex ?? baked.terrainThematic
+    u.u_elevSize.value.set(elevTexture?.w ?? 1, elevTexture?.h ?? 1)
+    u.u_hillshade.value = hillshadeActive && activeThematic === baked.terrainThematic ? 1 : 0
     const d = composite.displayMat.uniforms
     d.u_useComposite.value = overlayActive ? 1 : 0
     d.u_directBase.value = baseImage
@@ -449,7 +530,7 @@ export default function useGPUTerrain({
     composite.target.texture.magFilter = activeThematic === koppenTexture ? THREE.NearestFilter : THREE.LinearFilter
     uniformVersion.current++
   }, [composite, baked, layers, overlayActive, coastOpacity, terrainOpacity, scalarThematic,
-      koppenTexture, uccTexture, baseImage])
+      koppenTexture, uccTexture, baseImage, elevTexture, hillshadeActive])
 
   // --- Sun uniforms on the display material (smooth slider, no re-composite) ---
   useEffect(() => {

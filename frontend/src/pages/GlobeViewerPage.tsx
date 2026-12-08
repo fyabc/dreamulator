@@ -87,7 +87,7 @@ export default function GlobeViewerPage() {
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer,
     monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
-    particleMode, setParticleMode,
+    particleMode, hillshade,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError, awaitingBuild,
@@ -197,6 +197,8 @@ export default function GlobeViewerPage() {
     flipHorizontal: false,
     lowMemory: !desktopLayout,
     baseImage: trialTerrain ? null : baseImage,
+    hillshade: trialTerrain ? false : hillshade,
+    reliefRaster: trialTerrain ? null : readout,
     ...(trialTerrain && {
       elevation: trialTerrain.elevation, width: GRID_W, height: GRID_H,
       terrainSource: 'raster', meshWidth: GRID_W, meshHeight: GRID_H,
@@ -345,8 +347,7 @@ export default function GlobeViewerPage() {
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}
     monthlyMode={epsDemo ? false : trialActive ? typeof trial.preview?.period === 'number' : monthlyMode} monthlyData={trialActive || epsDemo ? null : monthlyData}
     temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : typeof trial.preview?.period === 'number' ? trial.preview.label : undefined}
-    monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
-    particleMode={particleMode} onParticleModeChange={setParticleMode} />
+    monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
   const legend = (inline = false) => !cleanMode && displayTexture && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
     currentTemperature={Boolean(epsDemo)} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
     monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange}

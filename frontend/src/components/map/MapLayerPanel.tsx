@@ -56,9 +56,6 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
    *  layers (ΔT/ΔP vs observed zonal climatology) which are meaningless on
    *  fictional worlds. */
   isEarth: boolean
-  /** Render wind/current layers as advected particle trails instead of arrows. */
-  particleMode?: boolean
-  onParticleModeChange?: (mode: boolean) => void
 }
 
 /** A group with its member layers, split by interaction style. */
@@ -135,7 +132,7 @@ export default function MapLayerPanel(props: MapLayerPanelProps) {
 }
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,
-  monthlyData = null, monthIndex = null, onMonthlyModeChange, isEarth, particleMode = false, onParticleModeChange,
+  monthlyData = null, monthIndex = null, onMonthlyModeChange, isEarth,
   catalog, layerControls, mainControls, groupCatalog = LAYER_GROUPS, expandGroups = false }: MapLayerPanelProps<Id> & {
   catalog: readonly PanelLayer<Id>[]; groupCatalog?: readonly { id: string; label: string }[]
   /** Extra controls under the active radio row. */
@@ -277,31 +274,6 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
   return (
     <div className="space-y-3">
       {mainControls}
-      {/* Wind/current display style.  The layer opacities still control the
-          strength; this switch only swaps arrows for advected particles. */}
-      {onParticleModeChange && (
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-space-border">
-          <div className="min-w-0 cursor-help" title={t('panel.particlesHint')}>
-            <span className="text-sm text-gray-300">{t('panel.particles')}</span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={particleMode}
-            disabled={available != null && !available.has('winds' as Id) && !available.has('currents' as Id)}
-            onClick={() => onParticleModeChange(!particleMode)}
-            className={`relative shrink-0 w-8 h-4 rounded-full transition-colors ${
-              particleMode ? 'bg-neon-cyan/60' : 'bg-gray-600'
-            }`}
-          >
-            <span
-              className={`absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white transition-transform ${
-                particleMode ? 'translate-x-4' : ''
-              }`}
-            />
-          </button>
-        </div>
-      )}
       {groups.map((g) => {
         const open = !isCollapsed(g)
         return (

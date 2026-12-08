@@ -84,6 +84,8 @@ interface MapViewerProps {
   /** Raster behind the cursor readout: the elevation truth while it is the
    *  terrain source; null reads the exchange raster. */
   readout?: ElevationRaster | null
+  /** Real-time GPU hillshade relief over the active map. */
+  hillshade?: boolean
   /** Bump to restore the initial centre and zoom. */
   viewResetRevision?: number
   hoveredCell: number | null
@@ -162,6 +164,7 @@ export default function MapViewer({
   lowMemory = false,
   baseImage = null,
   readout = null,
+  hillshade = false,
   viewResetRevision = 0,
   hoveredCell,
   selectedCells,
@@ -334,6 +337,8 @@ export default function MapViewer({
     flipHorizontal: false,  // PlaneGeometry, not SphereGeometry
     sunLonRad, sunDecRad, dayNight: dayNightNum, lowMemory,
     baseImage: trialTerrain ? null : baseImage,
+    hillshade: trialTerrain ? false : hillshade,
+    reliefRaster: trialTerrain ? null : readout,
     ...(trialTerrain && {
       elevation: trialTerrain.elevation, width: GRID_W, height: GRID_H,
       terrainSource: 'raster', meshWidth: GRID_W, meshHeight: GRID_H,
