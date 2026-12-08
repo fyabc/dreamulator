@@ -154,6 +154,8 @@
     "error": {
       "climate_invalid_period": "Climate requires positive rotation and stellar orbital periods.",
       "climate_stellar_synchronous": "This climate model does not yet support rotation synchronized with the star. It requires a model that can resolve the day and night sides.",
+      "climate_legacy_sub_planet": "This model cannot apply the saved parent-planet warming. Use the legacy climate build to keep this setting.",
+      "climate_legacy_radiation": "This model cannot apply the saved Bond albedo or equivalent greenhouse warming override. Use the legacy climate build to keep these settings.",
       "fast_runtime": "Fast climate requires Node.js 22.18 or newer.",
       "fast_obliquity_range": "Fast climate trials support tilt from 0° to 90°.",
       "fast_zero_co2": "Fast climate does not support explicitly zero CO₂. Check your atmosphere settings.",

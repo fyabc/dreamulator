@@ -393,7 +393,8 @@ export const staticApi = {
     const rotation = forcing.rotation_period_days ?? source.forcing.rotation_period_days
     const year = source.climateInput
       ? source.climateInput.orbitalPeriodS / secondsPerClimateDay : Number(source.config.orbital_period_days)
-    const blocker = climateSolver === 'orogen' ? fastClimateBlocker(rotation, year, source.co2MoleFraction)
+    const blocker = climateSolver === 'orogen'
+      ? fastClimateBlocker(rotation, year, source.co2MoleFraction, source.climateInput)
       : stellarSynchronizationBlocker(rotation, year)
     if (blocker) throw new Error(blocker)
     const { startBrowserEbm } = await import('../playground/browserEbm')

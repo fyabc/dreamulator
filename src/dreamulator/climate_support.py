@@ -1,8 +1,14 @@
 """Capability checks for the physical inputs supported by climate entry points."""
 
+from __future__ import annotations
+
 import json
 import math
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from dreamulator.climate_input import ClimateInput
 
 _STELLAR_SYNC_TOLERANCE: float = json.loads(
     Path(__file__).with_suffix(".json").read_text(encoding="utf-8")
@@ -19,12 +25,34 @@ def stellar_synchronization_blocker(rotation_days: float, stellar_year_days: flo
 
 
 def fast_climate_blocker(
-    rotation_days: float, stellar_year_days: float, co2_mole_fraction: float | None
+    rotation_days: float,
+    stellar_year_days: float,
+    co2_mole_fraction: float | None,
+    physical: ClimateInput | None = None,
 ) -> str | None:
-    """Apply the fast core's orbital and CO₂ restrictions before starting a run."""
+    """Apply the fast core's capability limits before starting a run."""
     orbital_blocker = stellar_synchronization_blocker(rotation_days, stellar_year_days)
     if orbital_blocker:
         return orbital_blocker
+    if physical is not None:
+        legacy = legacy_radiation_blocker(
+            physical.legacy_sub_planet_warming_k,
+            physical.legacy_albedo_override,
+            physical.legacy_greenhouse_override_k,
+        )
+        if legacy:
+            return legacy
     if co2_mole_fraction == 0:
         return "fast_zero_co2"
+    return None
+
+
+def legacy_radiation_blocker(
+    sub_planet_warming_k: float, albedo_override: float | None, greenhouse_override_k: float | None
+) -> str | None:
+    """Identify authored temperature or reflectivity settings that require the legacy solver."""
+    if sub_planet_warming_k > 0:
+        return "climate_legacy_sub_planet"
+    if albedo_override is not None or greenhouse_override_k is not None:
+        return "climate_legacy_radiation"
     return None

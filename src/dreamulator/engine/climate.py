@@ -25,8 +25,9 @@ import numpy as np
 import yaml
 from rich.console import Console
 
+from dreamulator.browser_creation import CREATION
 from dreamulator.climate_input import ClimateInput
-from dreamulator.climate_support import stellar_synchronization_blocker
+from dreamulator.climate_support import legacy_radiation_blocker, stellar_synchronization_blocker
 from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateForcing
 from dreamulator.engine.base import BaseEngine, EngineResult
 from dreamulator.engine.physical_inputs import (
@@ -194,6 +195,7 @@ class ClimateEngine(BaseEngine):
         climate_source = self._climate_source()
         climate_solver = "ebm"
         physical_input: ClimateInput | None = None
+        legacy_reason: str | None = None
         gcm_provenance: dict[str, object] | None = None
         if climate_source is ClimateSource.GCM:
             climate_solver = "gcm"
@@ -262,10 +264,7 @@ class ClimateEngine(BaseEngine):
                     "fast_climate", plan=("reading", "fast_climate", *self._output_steps)
                 )
                 try:
-                    co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere else None
-                    physical_input = ClimateInput.from_config(
-                        config, co2, stellar_epoch_mean_anomaly_deg(self, planet.id)
-                    )
+                    physical_input = self.physical_input(config, planet)
                     phase_timings = simulate_fast_climate(
                         mesh, config, planet, self.seed, node, climate_input=physical_input
                     )
@@ -276,6 +275,11 @@ class ClimateEngine(BaseEngine):
             else:
                 from dreamulator.map.climate_simulator import simulate_climate
 
+                legacy_reason = legacy_radiation_blocker(
+                    config.sub_planet_warming_c, *self._legacy_radiation_overrides(planet)
+                )
+                if legacy_reason:
+                    physical_input = self.physical_input(config, planet)
                 phase_timings = simulate_climate(
                     mesh,
                     config,
@@ -355,6 +359,8 @@ class ClimateEngine(BaseEngine):
         summary["climate_solver"] = climate_solver
         if physical_input is not None:
             summary["climate_input"] = physical_input.model_dump(by_alias=True)
+        if legacy_reason:
+            summary["climate_compatibility_reason"] = legacy_reason
         if gcm_provenance is not None:
             summary["gcm_provenance"] = gcm_provenance
         self._write_yaml("climate_summary.yaml", summary)
@@ -451,38 +457,44 @@ class ClimateEngine(BaseEngine):
     @cached_property
     def _fast_runtime(self) -> tuple[str | None, str | None, bool]:
         """Select the runtime for explicit branch settings or compatible CLI builds."""
-        forcing_path = self.find_input(CLIMATE_FORCING_FILENAME)
-        forcing = None
-        if forcing_path is not None:
-            try:
-                forcing = BranchClimateForcing.model_validate(
-                    yaml.safe_load(forcing_path.read_text(encoding="utf-8"))
-                )
-            except (OSError, ValueError, yaml.YAMLError):
-                return None, None, False  # resolve_config reports invalid forcing.
-        required = forcing is not None and forcing.solver == "orogen"
+        try:
+            required = self.branch_forcing.solver == "orogen"
+        except ValueError:
+            return None, None, False  # resolve_config reports invalid forcing.
         if not self.prefer_fast_solver and not required:
             return None, None, False
-        if forcing and (forcing.albedo is not None or forcing.greenhouse_warming_k is not None):
+        planet_path = self.find_input("planets.yaml")
+        planets = load_planets(planet_path)[0] if planet_path else []
+        planet = planets[0] if planets else None
+        path = self.find_input("terrain_config.yaml")
+        terrain = TerrainPipelineConfig.from_yaml(path) if path else TerrainPipelineConfig()
+        legacy = legacy_radiation_blocker(
+            terrain.sub_planet_warming_c, *self._legacy_radiation_overrides(planet)
+        )
+        if legacy == "climate_legacy_sub_planet":
+            return (
+                None,
+                "The required fast core cannot apply the saved parent-planet warming."
+                if required
+                else "Using legacy EBM to apply the saved parent-planet warming.",
+                required,
+            )
+        if legacy == "climate_legacy_radiation":
             return (
                 None,
                 "The required fast core cannot apply saved albedo or greenhouse overrides."
                 if required
-                else "Using EBM because this build has a saved albedo or greenhouse override.",
+                else "Using legacy EBM for a saved albedo or greenhouse override.",
                 required,
             )
-        planet_path = self.find_input("planets.yaml")
-        if planet_path:
-            planets, _ = load_planets(planet_path)
-            atmosphere = planets[0].atmosphere if planets else None
-            if atmosphere is not None and atmosphere.composition.get("CO2") == 0:
-                return (
-                    None,
-                    "The required fast core does not support explicit zero CO₂."
-                    if required
-                    else "Using EBM because this build explicitly sets zero CO₂.",
-                    required,
-                )
+        if planet and planet.atmosphere and planet.atmosphere.composition.get("CO2") == 0:
+            return (
+                None,
+                "The required fast core does not support explicit zero CO₂."
+                if required
+                else "Using EBM because this build explicitly sets zero CO₂.",
+                required,
+            )
         from dreamulator.map.fast_climate import fast_climate_runtime
 
         node = fast_climate_runtime()
@@ -495,6 +507,49 @@ class ClimateEngine(BaseEngine):
                 required,
             )
         return node, None, required
+
+    @cached_property
+    def branch_forcing(self) -> BranchClimateForcing:
+        """Read the inherited climate forcing file without consulting derived results."""
+        path = self.find_input(CLIMATE_FORCING_FILENAME)
+        if path is None:
+            return BranchClimateForcing()
+        try:
+            return BranchClimateForcing.model_validate(
+                yaml.safe_load(path.read_text(encoding="utf-8"))
+            )
+        except (OSError, ValueError, yaml.YAMLError) as error:
+            raise ValueError(f"Invalid climate forcing in {path.name}") from error
+
+    def _legacy_radiation_overrides(
+        self, planet: Planet | None
+    ) -> tuple[float | None, float | None]:
+        """Identify explicit climate overrides and customised legacy heightmap settings."""
+        albedo = self.branch_forcing.albedo
+        greenhouse = self.branch_forcing.greenhouse_warming_k
+        if planet is not None and (self.world_dir / CREATION).is_file():
+            if albedo is None and planet.albedo != TerrainPipelineConfig.albedo:
+                albedo = planet.albedo
+            atmosphere = planet.atmosphere
+            if (
+                greenhouse is None
+                and atmosphere is not None
+                and atmosphere.greenhouse_factor != TerrainPipelineConfig.greenhouse_warming_K
+            ):
+                greenhouse = atmosphere.greenhouse_factor
+        return albedo, greenhouse
+
+    def physical_input(self, config: TerrainPipelineConfig, planet: Planet) -> ClimateInput:
+        """Capture the resolved physical conditions and any required compatibility settings."""
+        co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere else None
+        albedo, greenhouse = self._legacy_radiation_overrides(planet)
+        return ClimateInput.from_config(
+            config,
+            co2,
+            stellar_epoch_mean_anomaly_deg(self, planet.id),
+            legacy_albedo_override=albedo,
+            legacy_greenhouse_override_k=greenhouse,
+        )
 
     def output_paths(self) -> list[Path]:
         """Resolved climate outputs across derived/ and maps/ (for dirty check)."""
@@ -565,14 +620,7 @@ class ClimateEngine(BaseEngine):
         path = self.find_input("terrain_config.yaml")
         config = TerrainPipelineConfig.from_yaml(path) if path else TerrainPipelineConfig()
         warnings = resolve_and_apply_physical_parameters(self, config, planet=planet)
-        forcing = self.find_input(CLIMATE_FORCING_FILENAME)
-        if forcing is not None:
-            try:
-                BranchClimateForcing.model_validate(
-                    yaml.safe_load(forcing.read_text(encoding="utf-8"))
-                ).apply(config)
-            except (OSError, ValueError, yaml.YAMLError) as error:
-                raise ValueError(f"Invalid climate forcing in {forcing.name}") from error
+        self.branch_forcing.apply(config)
         source = load_elevation_sources(self.find_input(SOURCE_MANIFEST)).get(planet.id)
         if source is not None:
             mapping = source.provenance.mapping

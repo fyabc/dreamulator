@@ -175,7 +175,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
       if (!eps.enabled || !epsSource?.read || !epsSource.forcing || !validClimateTrialParameters(parameters)) return
       const { read, forcing: worldForcing } = epsSource
       const forcing = epsForcingWithTrialParameters(worldForcing, parameters)
-      if (stellarSynchronizationBlocker(forcing.rotationPeriodDays, forcing.orbitalPeriodDays)) return
+      if (forcing.legacyRadiationBlocker || stellarSynchronizationBlocker(forcing.rotationPeriodDays, forcing.orbitalPeriodDays)) return
       eps.start(() => ({ ...read(), forcing }))
       writeResultMode('trial')
     }} />

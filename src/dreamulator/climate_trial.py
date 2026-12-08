@@ -136,7 +136,7 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
         _is_reference_anchor,
         geological_mesh_candidates,
     )
-    from dreamulator.engine.physical_inputs import load_planets, stellar_epoch_mean_anomaly_deg
+    from dreamulator.engine.physical_inputs import load_planets
     from dreamulator.io.loader import load_world
     from dreamulator.resolver import LayerResolver
 
@@ -177,7 +177,7 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere is not None else None
     return TrialSource(
         config, mesh_path, planet, planet is planets[0], co2,
-        epoch_mean_anomaly_deg=stellar_epoch_mean_anomaly_deg(engine, planet_id),
+        climate_input=engine.physical_input(config, planet),
     )
 
 
@@ -244,7 +244,7 @@ def compute_trial(
     year = physical.orbital_period_s / 86400
     co2 = physical.co2_mole_fraction if fast_grid_solver is not None else None
     blocker = (
-        fast_climate_blocker(rotation, year, co2)
+        fast_climate_blocker(rotation, year, co2, physical)
         if fast_grid_solver is not None
         else stellar_synchronization_blocker(rotation, year)
     )

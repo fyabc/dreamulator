@@ -57,11 +57,13 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
   const valid = parameters !== null && validClimateTrialParameters(parameters)
   const fastBlocker = valid && inputs.data
     ? parameters.axial_tilt_deg > 90 ? 'fast_obliquity_range' : fastClimateBlocker(
-        parameters.rotation_period_days, inputs.data.orbital_period_days, inputs.data.co2_mole_fraction,
+        parameters.rotation_period_days, inputs.data.orbital_period_days,
+        inputs.data.co2_mole_fraction, inputs.data.climate_input,
       )
     : null
   const epsBlocker = valid && epsForcing
-    ? stellarSynchronizationBlocker(parameters.rotation_period_days, epsForcing.orbitalPeriodDays)
+    ? stellarSynchronizationBlocker(parameters.rotation_period_days, epsForcing.orbitalPeriodDays) ??
+      epsForcing.legacyRadiationBlocker ?? null
     : null
   const settings = (disabled: boolean) => parameters && <TrialParameters
     values={parameters} disabled={disabled} onChange={(key, value) => setOverrides(previous => ({ ...previous, [key]: value }))} />

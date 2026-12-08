@@ -87,7 +87,7 @@ function fail(error: unknown) {
 /** Initialize the reference cold step followed by resident GPU batches. */
 async function openMapClimate(runId: string, input: EpsMapInput) {
   const { rotationPeriodDays, orbitalPeriodDays } = input.forcing
-  const blocker = stellarSynchronizationBlocker(rotationPeriodDays, orbitalPeriodDays)
+  const blocker = stellarSynchronizationBlocker(rotationPeriodDays, orbitalPeriodDays) ?? input.forcing.legacyRadiationBlocker
   if (blocker) throw new RangeError(blocker)
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (adapter?.info.isFallbackAdapter !== false) throw new Error('OurWebEPS requires a hardware WebGPU adapter.')

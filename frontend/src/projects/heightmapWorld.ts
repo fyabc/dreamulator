@@ -4,7 +4,7 @@ import { elevationPng, isJpegBytes, jpegToGrayscalePng, readElevationPng, type E
 import { hasProjectHeightmap, maxSourceBytes, type LocalProject } from './elevationProject'
 import type { SavedClimateTrial } from '../api/climateTrials'
 import type { CatalogBody } from '../api/catalogAdapter'
-import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
+import { legacyRadiationBlocker, secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
 import type { MappingDiagnostic } from '../api/elevationImport'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
@@ -99,9 +99,6 @@ export function heightmapEbmSource(
   const greenhouseK = atmosphere?.greenhouse_factor ?? params.greenhouseK
   const forcing = { axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays,
     albedo: params.albedo, greenhouse_warming_k: greenhouseK }
-  // The fast core uses its own surface albedo and longwave radiation. Preserve explicit legacy settings.
-  const buildSolver = params.albedo === EARTH_PARAMS.albedo && greenhouseK === EARTH_PARAMS.greenhouseK
-    ? 'orogen' : 'ebm'
   const radiusEarth = physical?.radius_earth ?? 1
   const gravityMPerS2 = 9.81 * (physical?.mass_earth ?? 1) / radiusEarth ** 2
   const seaLevelPressurePa = 101_325 * (atmosphere?.surface_pressure_atm ?? 1)
@@ -120,7 +117,10 @@ export function heightmapEbmSource(
     periapsisSolarLongitudeDeg: 0,
     epochMeanAnomalyDeg: null,
     legacySubPlanetWarmingK: 0,
+    legacyAlbedoOverride: params.albedo === EARTH_PARAMS.albedo ? null : params.albedo,
+    legacyGreenhouseOverrideK: greenhouseK === EARTH_PARAMS.greenhouseK ? null : greenhouseK,
   }
+  const buildSolver = legacyRadiationBlocker(climateInput) ? 'ebm' : 'orogen'
   return { cells: meshCells, forcing, mesh: { image: heightmap.original, name: heightmap.filename, sha256: heightmap.sha256, mapping },
     buildSolver, co2MoleFraction, climateInput, config: { seed, num_nodes: meshCells, elevation_source: 'imported',
       sea_level_offset_m: mapping.mode === 'range' ? mapping.sea_level_m : 0,

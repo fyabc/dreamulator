@@ -287,7 +287,7 @@
       "albedo": {
         "label": "Bond albedo",
         "constraint": "0 to 1 (unitless)",
-        "help": "Fraction of incoming radiation reflected back into space. For example, 0.3 means 30% is reflected."
+        "help": "Fraction of incoming radiation reflected back into space. Used for the astronomy equilibrium temperature and the legacy climate calculation."
       },
       "inherited": "This branch uses its upstream body settings and cannot change them independently.",
       "unavailable": "This body's settings cannot be edited here."

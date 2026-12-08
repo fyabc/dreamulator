@@ -1,4 +1,5 @@
 import policy from '../../../src/dreamulator/climate_support.json'
+import { legacyRadiationBlocker, type ClimateInput } from '../climate-core/climateInput'
 
 /** Check the spin against the orbit receiving starlight, including for moons. */
 export function stellarSynchronizationBlocker(rotationDays: number, stellarYearDays: number) {
@@ -12,6 +13,7 @@ export function stellarSynchronizationBlocker(rotationDays: number, stellarYearD
 }
 
 /** Apply the fast core's orbital and CO₂ restrictions before starting a run. */
-export function fastClimateBlocker(rotationDays: number, stellarYearDays: number, co2?: number | null) {
-  return stellarSynchronizationBlocker(rotationDays, stellarYearDays) ?? (co2 === 0 ? 'fast_zero_co2' : null)
+export function fastClimateBlocker(rotationDays: number, stellarYearDays: number, co2?: number | null, input?: ClimateInput) {
+  return stellarSynchronizationBlocker(rotationDays, stellarYearDays) ??
+    legacyRadiationBlocker(input) ?? (co2 === 0 ? 'fast_zero_co2' : null)
 }

@@ -115,11 +115,11 @@
       },
       "albedo": {
         "label": "Bond albedo",
-        "help": "Fraction of incident radiation reflected back to space. Affects the climate radiation balance and the astronomy equilibrium temperature."
+        "help": "Fraction of incident radiation reflected back to space. Used for the astronomy equilibrium temperature and the legacy climate calculation."
       },
       "greenhouse_warming_k": {
-        "label": "Greenhouse warming",
-        "help": "Extra warming from the atmosphere, in kelvin. Affects the climate layer only."
+        "label": "Equivalent greenhouse warming",
+        "help": "A temperature offset in kelvin used by the legacy climate model. Modern models take CO₂ from the atmosphere's composition."
       }
     }
   },

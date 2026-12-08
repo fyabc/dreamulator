@@ -97,6 +97,7 @@ describe('heightmap world snapshots', () => {
     })
     expect(heightmapEbmSource(world, { greenhouse_factor: 40 })).toMatchObject({
       buildSolver: 'ebm', forcing: { greenhouse_warming_k: 40 },
+      climateInput: { legacyGreenhouseOverrideK: 40, legacyAlbedoOverride: null },
     })
     for (const overrides of [{ albedo: 0.2 }, { greenhouseK: 12 }]) {
       expect(heightmapEbmSource({ ...world, params: { ...world.params, ...overrides } }).buildSolver).toBe('ebm')

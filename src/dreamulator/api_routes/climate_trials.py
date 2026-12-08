@@ -263,6 +263,7 @@ def start_trial(
         physical.rotation_period_s / 86400,
         physical.orbital_period_s / 86400,
         physical.co2_mole_fraction,
+        physical,
     )
     if blocker:
         raise HTTPException(409, blocker)

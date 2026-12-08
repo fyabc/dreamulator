@@ -57,3 +57,25 @@ def test_cli_keeps_legacy_saved_greenhouse_override(tmp_path: Path) -> None:
     assert node is None
     assert not required
     assert reason and "saved albedo or greenhouse override" in reason
+
+
+def test_cli_uses_legacy_parent_warming_unless_fast_is_pinned(tmp_path: Path) -> None:
+    geological = tmp_path / "layers/geological/input"
+    geological.mkdir(parents=True)
+    (geological / "terrain_config.yaml").write_text(
+        "climate:\n  sub_planet_warming_c: 1.8\n", encoding="utf-8"
+    )
+    climate = tmp_path / "layers/climate/input"
+    climate.mkdir(parents=True)
+    directories = {"geological": geological, "climate": climate}
+    engine = ClimateEngine(tmp_path, 1, layer_input_dirs=directories)
+    engine.prefer_fast_solver = True
+    node, reason, required = engine._fast_runtime
+    assert node is None and not required
+    assert reason and "Using legacy EBM" in reason and "parent-planet warming" in reason
+
+    (climate / "climate_forcing.yaml").write_text("solver: orogen\n", encoding="utf-8")
+    pinned = ClimateEngine(tmp_path, 1, layer_input_dirs=directories)
+    node, reason, required = pinned._fast_runtime
+    assert node is None and required
+    assert reason and "required fast core" in reason

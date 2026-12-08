@@ -1,6 +1,6 @@
 import type { SystemCatalog } from '../api/catalogAdapter'
 import type { ClimateTrialParameters } from '../api/climateTrials'
-import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput.ts'
+import { legacyRadiationBlocker, secondsPerClimateDay, type ClimateInput, type LegacyRadiationBlocker } from '../climate-core/climateInput.ts'
 
 const atmospherePa = 101_325
 const earthYearDays = 365.25
@@ -15,6 +15,7 @@ export interface EpsMapForcing {
   seaLevelPressurePa: number
   co2MoleFraction: number
   co2AssumedZero?: true
+  legacyRadiationBlocker?: LegacyRadiationBlocker
   periapsisSolarLongitudeDeg: number
   epochMeanAnomalyDeg: number
 }
@@ -26,6 +27,7 @@ export function epsForcingWithTrialParameters(forcing: EpsMapForcing, parameters
 
 /** Convert resolved world conditions to the stock EPS preview's forcing. */
 export function epsForcingFromClimateInput(input: ClimateInput): EpsMapForcing {
+  const legacy = legacyRadiationBlocker(input)
   return {
     rotationPeriodDays: input.rotationPeriodS / secondsPerClimateDay,
     orbitalPeriodDays: input.orbitalPeriodS / secondsPerClimateDay,
@@ -35,6 +37,7 @@ export function epsForcingFromClimateInput(input: ClimateInput): EpsMapForcing {
     seaLevelPressurePa: input.seaLevelPressurePa,
     co2MoleFraction: input.co2MoleFraction ?? 0,
     ...(input.co2MoleFraction === null && { co2AssumedZero: true }),
+    ...(legacy && { legacyRadiationBlocker: legacy }),
     periapsisSolarLongitudeDeg: input.periapsisSolarLongitudeDeg,
     epochMeanAnomalyDeg: input.epochMeanAnomalyDeg ?? 0,
   }

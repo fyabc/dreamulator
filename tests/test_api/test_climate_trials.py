@@ -111,6 +111,31 @@ def test_trial_rejects_stellar_synchronization_and_explicit_zero_co2(trial_world
     assert not climate_trials._runs
 
 
+def test_trial_exposes_and_rejects_saved_legacy_radiation(trial_world) -> None:
+    client, world, mesh_path = trial_world
+    save_cvt_mesh(mesh_path, {"num_cells": 1, "cells": []})
+    branch_inputs = world / "branches/pinned/layers/climate/input"
+    branch_inputs.mkdir(parents=True)
+    (branch_inputs / "climate_forcing.yaml").write_text(
+        "albedo: 0\ngreenhouse_warming_k: 45\n", encoding="utf-8"
+    )
+    options = client.get(f"{ENDPOINT}/inputs", params={"branch": "pinned"}).json()
+    assert options["climate_input"]["legacyAlbedoOverride"] == 0
+    assert options["climate_input"]["legacyGreenhouseOverrideK"] == 45
+    blocked = client.post(ENDPOINT, json={"branch": "pinned"})
+    assert blocked.status_code == 409
+    assert blocked.json() == {"detail": "climate_legacy_radiation"}
+
+    terrain = world / "layers/geological/input/terrain_config.yaml"
+    terrain.write_text("climate:\n  sub_planet_warming_c: 1.8\n", encoding="utf-8")
+    physical = client.get(f"{ENDPOINT}/inputs").json()["climate_input"]
+    assert physical["legacySubPlanetWarmingK"] == 1.8
+    blocked = client.post(ENDPOINT, json={})
+    assert blocked.status_code == 409
+    assert blocked.json() == {"detail": "climate_legacy_sub_planet"}
+    assert not climate_trials._runs
+
+
 def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     trial_world, tmp_path, monkeypatch
 ) -> None:
