@@ -35,7 +35,7 @@ import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import { useDisplayTexture } from '../viewers/map/displayTexture'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
-import { MapPanelExpandButtons } from '../components/map/MapPanelCollapse'
+import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
 import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
 import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
@@ -413,14 +413,7 @@ export default function MapViewerPage() {
           {/* Left panel: layers */}
           {!cleanMode && !leftPanelCollapsed && (
           <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
-            <div className="flex items-center gap-1.5 border-b border-space-border px-2">
-              <button type="button" onClick={() => setLeftPanelCollapsed(true)}
-                title={t('workbench.collapseLayerPanel')} aria-label={t('workbench.collapseLayerPanel')}
-                className="inline-flex size-6 items-center justify-center rounded text-gray-400 hover:bg-space-surface hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-                <AtlasIcon name="back" className="size-3.5" />
-              </button>
-              <h2 className="text-xs font-semibold uppercase leading-none tracking-wide text-gray-500">{t('workbench.layerPanel')}</h2>
-            </div>
+            <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
             <div className="space-y-4 p-3">
               {layers}
               {platesError && selectedPlanet && (

@@ -824,7 +824,11 @@ function GlobeScene({
         {texture && scalePreview && regionDetail ? (
           <GlobeRegionMaterial map={texture} detail={regionDetail} />
         ) : texture ? (
-          <meshStandardMaterial map={texture} roughness={0.9} metalness={0.05} />
+          dayNight ? (
+            <meshStandardMaterial map={texture} roughness={0.9} metalness={0.05} />
+          ) : (
+            <meshBasicMaterial map={texture} toneMapped={false} />
+          )
         ) : (
           <meshStandardMaterial color="#4488aa" roughness={0.8} metalness={0.1} />
         )}

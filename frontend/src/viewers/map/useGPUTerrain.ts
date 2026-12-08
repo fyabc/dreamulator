@@ -119,6 +119,7 @@ void main() {
     color.rgb = mix(night, color.rgb, t);
   }
   gl_FragColor = color;
+  #include <colorspace_fragment>
 }
 `
 
@@ -292,9 +293,10 @@ export default function useGPUTerrain({
     // reads as a dashed line.
     target.texture.generateMipmaps = true
     target.texture.minFilter = THREE.LinearMipmapLinearFilter
-    // Composite target stores sRGB (matches the sRGB source DataTextures) so the
-    // PBR downstream decodes it symmetrically with the pre-baked texture path.
-    target.texture.colorSpace = THREE.SRGBColorSpace
+    // Composite target stores linear RGB (sampled from sRGB inputs in WebGL2
+    // without sRGB-encoding the FBO output), so downstream materials/shaders
+    // receive true linear values without double-gamma darkening.
+    target.texture.colorSpace = THREE.LinearSRGBColorSpace
 
     const compMat = new THREE.ShaderMaterial({
       vertexShader,
