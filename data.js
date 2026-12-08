@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796740853592,
+  "lastUpdate": 1796743085025,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -413,6 +413,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000979496292759826",
             "extra": "mean: 5.04864140000052 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "bb202cd36ca7b25661a077d1991bb2705b80757a",
+          "message": "release: bump version to 1.4.0\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-08T23:17:18+08:00",
+          "tree_id": "892cf5c70f170597833d0e9690e68cf07b9cb2ee",
+          "url": "https://github.com/fyabc/dreamulator/commit/bb202cd36ca7b25661a077d1991bb2705b80757a"
+        },
+        "date": 1796743084580,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.30141753033641666,
+            "unit": "iter/sec",
+            "range": "stddev: 0.1330253395827974",
+            "extra": "mean: 3.3176570681999977 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.815872192504683,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05228739630802554",
+            "extra": "mean: 262.0632845000017 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.629616189199123,
+            "unit": "iter/sec",
+            "range": "stddev: 0.974337217381725",
+            "extra": "mean: 613.641424666658 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 934.4126422322425,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000127488345274446",
+            "extra": "mean: 1.070190999996612 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 196.58687441343164,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00005775352824839192",
+            "extra": "mean: 5.086809599998787 msec\nrounds: 5"
           }
         ]
       }
