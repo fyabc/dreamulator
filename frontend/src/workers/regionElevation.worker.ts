@@ -69,7 +69,8 @@ self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequest>) => {
       const blob = data.format === 'png' ? await elevationPng(raster, data.metadata) : elevationTiff(raster, data.metadata)
       self.postMessage({ kind: 'file', blob } satisfies ElevationWorkerResult)
     }
-  } catch {
+  } catch (error) {
+    console.error('[regionElevation.worker]', error)
     self.postMessage({ kind: 'error' } satisfies ElevationWorkerResult)
   }
 }

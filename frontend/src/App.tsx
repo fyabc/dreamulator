@@ -18,6 +18,7 @@ const SkyViewerPage = lazy(() => import('./pages/SkyViewerPage'))
 const CivMapEditorPage = lazy(() => import('./pages/CivMapEditorPage'))
 const PackViewerPage = lazy(() => import('./pages/PackViewerPage'))
 const HelpPage = lazy(() => import('./pages/HelpPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const PlaygroundPage = lazy(() => import('./pages/PlaygroundPage'))
 const ImportPage = lazy(() => import('./pages/ImportPage'))
 const NewWorldPage = lazy(() => import('./pages/NewWorldPage'))
@@ -68,6 +69,7 @@ function App() {
             <Route path="packs" element={<PackViewerPage />} />
             <Route path="playground" element={<PlaygroundPage />} />
             <Route path="help" element={<HelpPage />} />
+            <Route path="settings" element={<SettingsPage />} />
           </Route>
           {EpsPreviewPage && !staticMode && <Route element={<DeveloperModeOverride.Provider value><Layout /></DeveloperModeOverride.Provider>}>
             <Route path="/dev/eps" element={<EpsPreviewPage />} />

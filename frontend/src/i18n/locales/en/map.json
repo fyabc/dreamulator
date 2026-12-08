@@ -560,6 +560,9 @@
     "snowLine": "Snow line",
     "scaleHint": "True scale · 1 unit = 1 AU",
     "transitionToStellar": "Switch to stellar view",
+    "transitionToRegion": "Switch to regional map",
+    "transitionToGlobal": "Switch to global map",
+    "transitionToGlobe": "Switch to 3D globe",
     "loadingGlobe": "Loading 3D globe..."
   },
   "legend": {
@@ -668,6 +671,8 @@
     "open": "View region",
     "openPack": "Open existing regional map: {{name}}",
     "back": "← Back to the global selection",
+    "scrollToRegion": "Scroll in further for regional map (or click)",
+    "scrollToGlobal": "Scroll out further for global map (or click)",
     "help": "Region refinement help (opens in a new tab)",
     "hint": {
       "toggle": "Show or hide the region refinement controls.",

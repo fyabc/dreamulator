@@ -103,5 +103,29 @@
   },
   "experimental": {
     "toggle": "Experimental features"
+  },
+  "settings": {
+    "nav": "Settings",
+    "title": "Settings",
+    "subtitle": "Manage language, cross-scale wheel navigation, and developer options.",
+    "general": {
+      "title": "General & Language",
+      "desc": "Choose the interface display language."
+    },
+    "zoom": {
+      "title": "Cross-scale Wheel Transitions",
+      "desc": "Switch automatically to the adjacent scale view when scrolling past a zoom boundary.",
+      "reset": "Reset all",
+      "stellarToGlobe": "Stellar system → zoom in to 3D globe",
+      "globeToStellar": "3D globe → zoom out to stellar system",
+      "globeToRegion": "3D globe → zoom in to regional map",
+      "mapToStellar": "2D global map → zoom out to stellar system",
+      "mapToRegion": "2D global map → zoom in to regional map",
+      "regionToGlobal": "Regional map → zoom out to global map"
+    },
+    "developer": {
+      "title": "Developer & Experimental",
+      "desc": "Toggle developer diagnostics and experimental features."
+    }
   }
 }

@@ -559,6 +559,9 @@
     "snowLine": "雪线",
     "scaleHint": "真实比例 · 1 单位 = 1 AU",
     "transitionToStellar": "转入星系视图",
+    "transitionToRegion": "转入区域地图",
+    "transitionToGlobal": "转入全球地图",
+    "transitionToGlobe": "转入球面地图",
     "loadingGlobe": "加载 3D 地球..."
   },
   "legend": {
@@ -667,6 +670,8 @@
     "open": "查看区域",
     "openPack": "打开已有区域地图：{{name}}",
     "back": "← 返回全球选区",
+    "scrollToRegion": "继续放大进入区域地图（或点击进入）",
+    "scrollToGlobal": "继续缩小返回全球地图（或点击返回）",
     "help": "区域细化帮助（在新标签页打开）",
     "hint": {
       "toggle": "展开或收起区域细化。",

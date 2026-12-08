@@ -1,4 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useCrossScaleZoomStore } from '../../stores/crossScaleZoomSettings'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
@@ -38,6 +40,8 @@ interface Props {
 
 export default function RegionalExtractView({ world, planet, branch, radiusKm, selection, globalReturn, regionParams, sourceControl }: Props) {
   const { t } = useTranslation('map')
+  const navigate = useNavigate()
+  const regionToGlobal = useCrossScaleZoomStore((s) => s.regionToGlobal)
   const staticMode = isStaticMode()
   const { lat, lon, spanKm } = selection
   const window = useMemo(() => regionPackWindow({ lat, lon, spanKm }, radiusKm), [lat, lon, spanKm, radiusKm])
@@ -170,7 +174,8 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
         </>}>
         {preview || saved ? <><PackMap window={window} base={conditions.layer ? conditions.preview : savedRasters.isError ? null : base}
           loading={conditions.layer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
-          rivers={null} graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin} />
+          rivers={null} graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin}
+          onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined} />
           {savedRasters.isError && <p role="alert" className="absolute left-3 top-3 z-[500] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-red-300">
             {t('packs.results.unreadable')}
           </p>}</> : (

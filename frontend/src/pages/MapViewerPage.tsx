@@ -8,7 +8,7 @@
  * (Three.js plane + SVG overlay), the minimap, and the map-specific panels.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import useIsDesktop from '../hooks/useIsDesktop'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -38,7 +38,9 @@ import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../compone
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
 import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
 import { isStaticMode } from '../api/mode'
-import { readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
+import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { isMonthlyLayer } from '../components/map/climateTime'
 import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
@@ -111,6 +113,36 @@ export default function MapViewerPage() {
   const [viewResetRevision, setViewResetRevision] = useState(0)
   const [regionPicking, setRegionPicking] = useState(false)
   const [regionPickedPoint, setRegionPickedPoint] = useState<{ lon: number; lat: number } | null>(null)
+  const handleZoomInPastMax = useCallback((center: { lon: number; lat: number }, zoom: number) => {
+    if (!worldName || !selectedPlanet) return
+    const radiusKm = planetRadiusM / 1000
+    const nextWindow = computeRegionWindowForZoom(center, radiusKm, zoom)
+    const encoded = encodeRegionWindow(nextWindow)
+    const params = new URLSearchParams({
+      world: worldName,
+      planet: selectedPlanet,
+      radius: String(radiusKm),
+      view: 'map',
+      [REGION_WINDOW_PARAM]: encoded,
+    })
+    if (selectedBranch) params.set('branch', selectedBranch)
+    const climateResult = searchParams.get('climateResult')
+    if (climateResult) params.set('climateResult', climateResult)
+    const returnParams = new URLSearchParams(searchParams)
+    returnParams.set(REGION_WINDOW_PARAM, encoded)
+    const regionReturn = `/worlds/${encodeURIComponent(worldName)}/map/${encodeURIComponent(selectedPlanet)}?${returnParams}`
+    navigate(`/packs?${params}`, { state: { regionReturn } })
+  }, [worldName, selectedPlanet, planetRadiusM, selectedBranch, searchParams, navigate])
+  const mapToRegion = useCrossScaleZoomStore((s) => s.mapToRegion)
+  const mapToStellar = useCrossScaleZoomStore((s) => s.mapToStellar)
+  const handleZoomOutPastMin = useCallback(() => {
+    if (!worldName) return
+    const params = new URLSearchParams()
+    if (selectedPlanet) params.set('focus', selectedPlanet)
+    if (selectedBranch) params.set('branch', selectedBranch)
+    const query = params.toString()
+    navigate(`/worlds/${encodeURIComponent(worldName)}/viewer3d${query ? `?${query}` : ''}`)
+  }, [worldName, selectedPlanet, selectedBranch, navigate])
 
   // Left panel drawer (mobile only)
   const [leftPanelOpen, setLeftPanelOpen] = useState(false)
@@ -328,6 +360,8 @@ export default function MapViewerPage() {
                     showGraticule={!cleanMode}
                     onZoomChange={setDisplayZoom}
                     onViewStateChange={setViewState}
+                    onZoomInPastMax={mapToRegion ? handleZoomInPastMax : undefined}
+                    onZoomOutPastMin={mapToStellar && !meta?.browser_heightmap ? handleZoomOutPastMin : undefined}
                     viewResetRevision={viewResetRevision}
                     lowMemory
                   />}
@@ -453,6 +487,8 @@ export default function MapViewerPage() {
                     showGraticule={!cleanMode}
                     onZoomChange={setDisplayZoom}
                     onViewStateChange={setViewState}
+                    onZoomInPastMax={mapToRegion ? handleZoomInPastMax : undefined}
+                    onZoomOutPastMin={mapToStellar && !meta?.browser_heightmap ? handleZoomOutPastMin : undefined}
                     viewResetRevision={viewResetRevision}
                   />}
 

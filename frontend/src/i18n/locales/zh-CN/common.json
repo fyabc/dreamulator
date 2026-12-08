@@ -103,5 +103,29 @@
   },
   "experimental": {
     "toggle": "实验功能"
+  },
+  "settings": {
+    "nav": "设置",
+    "title": "设置",
+    "subtitle": "管理语言、地图跨尺度滚轮切换以及开发与实验选项。",
+    "general": {
+      "title": "常规与语言",
+      "desc": "切换界面显示语言。"
+    },
+    "zoom": {
+      "title": "跨尺度滚轮切换",
+      "desc": "在缩放边界继续滚动鼠标滚轮时，自动切换到相邻尺度的视图。",
+      "reset": "全部恢复默认",
+      "stellarToGlobe": "行星系视图 → 放大进入全球 3D 球面地图",
+      "globeToStellar": "全球 3D 球面地图 → 缩小返回行星系视图",
+      "globeToRegion": "全球 3D 球面地图 → 放大进入区域地图",
+      "mapToStellar": "全球 2D 地图 → 缩小返回行星系视图",
+      "mapToRegion": "全球 2D 地图 → 放大进入区域地图",
+      "regionToGlobal": "区域地图 → 缩小返回全球地图"
+    },
+    "developer": {
+      "title": "开发与实验功能",
+      "desc": "启用面向开发者和仍在演进中的实验特性。"
+    }
   }
 }

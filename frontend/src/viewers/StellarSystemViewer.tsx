@@ -25,6 +25,8 @@ import OrbitLine from './OrbitLine'
 import HabitableZoneRing from './HabitableZoneRing'
 import InfoPanel from './InfoPanel'
 import ErrorBoundary from '../components/ErrorBoundary'
+import CrossScaleZoomHint from '../components/map/CrossScaleZoomHint'
+import { createOvershootDetector } from './map/crossScaleZoom'
 import { computeOrbitalPosition, earthRadiiToAU, solarRadiiToAU } from './utils/scale'
 import {
   orbitFrameDirection, orbitFrameNormal, orbitFrameRadius, stellarCloseUpDistance, stellarFrameDistance, stellarNearPlane,
@@ -91,6 +93,8 @@ interface StellarSystemViewerProps {
   starCatalog?: Map<string, CatalogStar>
   /** Called when the user selects or deselects a body. */
   onSelectionChange?: (body: SelectedBody) => void
+  /** Called when the user scrolls in past minDistance on a focused body with map data. */
+  onZoomInToGlobe?: () => void
 }
 
 // ---------------------------------------------------------------------------
@@ -427,13 +431,49 @@ export default function StellarSystemViewer({
   bodyCatalog,
   starCatalog,
   onSelectionChange,
+  onZoomInToGlobe,
 }: StellarSystemViewerProps) {
   const { t } = useTranslation('map')
+  const canvasWrapRef = useRef<HTMLDivElement>(null)
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
   const flightRef = useRef<CameraFlight | null>(null)
   const pivotRadiusRef = useRef<number | null>(null)
   const [cameraDistanceLabel, setCameraDistanceLabel] = useState('')
   const lastDistanceLabel = useRef('')
+  const [zoomInProgress, setZoomInProgress] = useState(0)
+  const onZoomInToGlobeRef = useRef(onZoomInToGlobe)
+  onZoomInToGlobeRef.current = onZoomInToGlobe
+  const zoomInOvershootRef = useRef(createOvershootDetector())
+  const zoomInDecayTimerRef = useRef<number>(0)
+
+  useEffect(() => {
+    const element = canvasWrapRef.current
+    if (!element) return
+    const onWheel = (event: WheelEvent) => {
+      const controls = controlsRef.current
+      if (!controls || !onZoomInToGlobeRef.current) return
+      const minDist = Math.max(controls.minDistance, 1e-6)
+      if (event.deltaY < 0 && controls.getDistance() <= minDist * 1.15) {
+        const step = zoomInOvershootRef.current.push(Math.abs(event.deltaY))
+        setZoomInProgress(step.progress)
+        if (zoomInDecayTimerRef.current) window.clearTimeout(zoomInDecayTimerRef.current)
+        if (step.triggered) {
+          onZoomInToGlobeRef.current()
+          setZoomInProgress(0)
+        } else {
+          zoomInDecayTimerRef.current = window.setTimeout(() => setZoomInProgress(0), 650)
+        }
+        return
+      }
+      zoomInOvershootRef.current.reset()
+      setZoomInProgress(0)
+    }
+    element.addEventListener('wheel', onWheel, { passive: true })
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      if (zoomInDecayTimerRef.current) window.clearTimeout(zoomInDecayTimerRef.current)
+    }
+  }, [])
 
   // The page passes the catalog's merged body list (stellar.yaml +
   // planets.yaml joined server-side, planets.yaml taking priority for shared
@@ -538,6 +578,8 @@ export default function StellarSystemViewer({
     <div className="absolute inset-0 flex flex-col">
       <div className="relative min-h-0 flex-1 bg-[#030308]">
         <ErrorBoundary message={t('viewer.renderError')}>
+          <div ref={canvasWrapRef} className="relative h-full w-full">
+          {onZoomInToGlobe && <CrossScaleZoomHint label={t('viewer.transitionToGlobe')} progress={zoomInProgress} />}
           <Suspense
             fallback={
               <div className="flex items-center justify-center h-full text-gray-300">
@@ -579,6 +621,7 @@ export default function StellarSystemViewer({
               />
             </Canvas>
           </Suspense>
+          </div>
         </ErrorBoundary>
         {detailsOpen && <InfoPanel
           key={selected?.data.id}

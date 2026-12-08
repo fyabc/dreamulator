@@ -11,7 +11,8 @@
  * planet sphere shows real terrain colours instead of a procedural tint.
  */
 
-import { useParams, useSearchParams, Link } from 'react-router-dom'
+import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom'
+import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { useQuery, useQueries } from '@tanstack/react-query'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,6 +38,8 @@ export default function StellarSystemViewerPage() {
   const { worldName } = useParams<{ worldName: string }>()
   const celestialName = useCelestialName(worldName)
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const stellarToGlobe = useCrossScaleZoomStore((s) => s.stellarToGlobe)
   const selectedBranch = searchParams.get('branch') || null
   const requestedBodyId = searchParams.get('focus')
   const [detailsBodyId, setDetailsBodyId] = useState<string | null>(null)
@@ -351,6 +354,7 @@ export default function StellarSystemViewerPage() {
             }}
             selectedPlanetCvtMesh={selectedPlanetCvtMesh ?? null}
             bodyCatalog={bodyCatalog}
+            onZoomInToGlobe={stellarToGlobe && mapPath ? () => navigate(`${worldPath}/globe/${mapPath}${branchQuery}`) : undefined}
             starCatalog={starCatalog}
             onSelectionChange={handleSelectionChange}
           />

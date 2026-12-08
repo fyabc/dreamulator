@@ -21,6 +21,9 @@ import { useTranslation } from 'react-i18next'
 import type { TrialTerrain } from '../../playground/temperaturePreview'
 import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
 import useRafCoalesced from '../../viewers/map/useRafCoalesced'
+import { computeRegionWindowForZoom, createOvershootDetector } from '../../viewers/map/crossScaleZoom'
+import { encodeRegionWindow, readRegionBoundary } from '../../viewers/map/regionWindow'
+import CrossScaleZoomHint from './CrossScaleZoomHint'
 import MapSvgOverlay from './MapSvgOverlay'
 import FlowParticles from './FlowParticles'
 import { normalisedToMeters } from '../../viewers/map/utils/mapCoords'
@@ -107,6 +110,10 @@ interface MapViewerProps {
   planetRadiusM?: number
   /** Render the SVG graticule. Off in clean/recording mode. */
   showGraticule?: boolean
+  /** Fired when the user deliberately scrolls in past MAX_ZOOM. */
+  onZoomInPastMax?: (center: LonLat, zoom: number) => void
+  /** Fired when the user deliberately scrolls out past zoom=1. */
+  onZoomOutPastMin?: () => void
 }
 
 export interface CursorInfo {
@@ -170,6 +177,8 @@ export default function MapViewer({
   particleMode = false,
   planetRadiusM,
   showGraticule = true,
+  onZoomInPastMax,
+  onZoomOutPastMin,
 }: MapViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -715,17 +724,68 @@ export default function MapViewer({
   // React attaches wheel listeners passively, so preventDefault() inside an
   // onWheel handler is ignored and logs a console warning; attach our own with
   // { passive: false } so the page does not scroll under the map.
+  const onZoomInPastMaxRef = useRef(onZoomInPastMax)
+  onZoomInPastMaxRef.current = onZoomInPastMax
+  const onZoomOutPastMinRef = useRef(onZoomOutPastMin)
+  onZoomOutPastMinRef.current = onZoomOutPastMin
+  const zoomInOvershootRef = useRef(createOvershootDetector())
+  const zoomOutOvershootRef = useRef(createOvershootDetector())
+  const [zoomInProgress, setZoomInProgress] = useState(0)
+  const [zoomOutProgress, setZoomOutProgress] = useState(0)
+  const zoomDecayTimerRef = useRef<number>(0)
   useEffect(() => {
     const element = containerRef.current
     if (!element) return
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
+      if (event.deltaY < 0 && zoomRef.current >= MAX_ZOOM - 1e-6 && onZoomInPastMaxRef.current) {
+        zoomOutOvershootRef.current.reset()
+        setZoomOutProgress(0)
+        const step = zoomInOvershootRef.current.push(Math.abs(event.deltaY))
+        setZoomInProgress(step.progress)
+        if (zoomDecayTimerRef.current) window.clearTimeout(zoomDecayTimerRef.current)
+        if (step.triggered) {
+          onZoomInPastMaxRef.current({ ...mapCenterRef.current }, MAX_ZOOM)
+          setZoomInProgress(0)
+        } else {
+          zoomDecayTimerRef.current = window.setTimeout(() => setZoomInProgress(0), 650)
+        }
+        return
+      }
+      if (event.deltaY > 0 && zoomRef.current <= 1 + 1e-6 && onZoomOutPastMinRef.current) {
+        zoomInOvershootRef.current.reset()
+        setZoomInProgress(0)
+        const step = zoomOutOvershootRef.current.push(event.deltaY)
+        setZoomOutProgress(step.progress)
+        if (zoomDecayTimerRef.current) window.clearTimeout(zoomDecayTimerRef.current)
+        if (step.triggered) {
+          onZoomOutPastMinRef.current()
+          setZoomOutProgress(0)
+        } else {
+          zoomDecayTimerRef.current = window.setTimeout(() => setZoomOutProgress(0), 650)
+        }
+        return
+      }
+      zoomInOvershootRef.current.reset()
+      zoomOutOvershootRef.current.reset()
+      setZoomInProgress(0)
+      setZoomOutProgress(0)
       const factor = event.deltaY > 0 ? 0.9 : 1.1
       syncZoom(Math.max(1, Math.min(MAX_ZOOM, zoomRef.current * factor)))
     }
     element.addEventListener('wheel', onWheel, { passive: false })
-    return () => element.removeEventListener('wheel', onWheel)
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      if (zoomDecayTimerRef.current) window.clearTimeout(zoomDecayTimerRef.current)
+    }
   }, [syncZoom])
+
+  const previewRegionBoundary = useMemo(() => {
+    if (zoomInProgress <= 0) return null
+    const radiusKm = (planetRadiusM ?? 6371000) / 1000
+    const nextWindow = computeRegionWindowForZoom(mapCenter, radiusKm, MAX_ZOOM)
+    return readRegionBoundary(encodeRegionWindow(nextWindow), radiusKm)
+  }, [zoomInProgress, mapCenter, planetRadiusM])
 
   // --- Click ---
   // Picking mode (region centre) consumes plain clicks and taps; otherwise
@@ -898,6 +958,19 @@ export default function MapViewer({
         </div>
       )}
 
+      {onZoomInPastMax && (
+        <CrossScaleZoomHint
+          label={t('viewer.transitionToRegion')}
+          progress={zoomInProgress}
+        />
+      )}
+      {onZoomOutPastMin && (
+        <CrossScaleZoomHint
+          label={t('viewer.transitionToStellar')}
+          progress={zoomOutProgress}
+        />
+      )}
+
       {/* Cell hover/selection highlights — SVG overlay (never baked into the texture,
           (Equirectangular previously baked these into the GPU texture; the SVG
           overlay avoids a full texture re-bake on every hover.) */}
@@ -911,7 +984,7 @@ export default function MapViewer({
         cvtMesh={cvtMesh}
         hoveredCell={hoveredCell}
         selectedCells={selectedCells}
-        regionBoundary={regionBoundary}
+        regionBoundary={previewRegionBoundary ?? regionBoundary}
         currentOpacity={particleMode || trialTemperature ? 0 : layers?.currents ?? 0}
         windCells={windCells}
         windOpacity={particleMode || trialTemperature ? 0 : layers?.winds ?? 0}

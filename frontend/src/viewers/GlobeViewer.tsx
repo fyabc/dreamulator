@@ -23,6 +23,9 @@ import * as THREE from 'three'
 
 import { sunDirection } from './utils/solar'
 import { measureFromStart } from '../utils/perf'
+import CrossScaleZoomHint from '../components/map/CrossScaleZoomHint'
+import { computeRegionWindowForZoom, createOvershootDetector } from './map/crossScaleZoom'
+import { encodeRegionWindow, readRegionBoundary } from './map/regionWindow'
 import type { PointProjector } from './map/types'
 import type { RegionWindow } from './map/regionWindow'
 import type { LonLat } from './map/utils/mapCoords'
@@ -61,6 +64,10 @@ interface GlobeViewerProps {
   renderComposite?: (renderer: THREE.WebGLRenderer) => void
   onTransition?: () => void
   transitionLabel?: string
+  /** Fired when the user deliberately scrolls in past minDistance to enter regional map. */
+  onZoomInPastMin?: (center: LonLat) => void
+  /** Planet radius in km used to compute the regional preview outline. */
+  planetRadiusKm?: number
   onCellHover?: (lon: number, lat: number) => void
   onCellClick?: (lon: number, lat: number, ctrlKey: boolean) => void
   /** Fills a form with the clicked point (region centre); takes precedence over
@@ -340,6 +347,7 @@ interface GlobeSceneProps {
   texture: THREE.Texture | null
   renderComposite?: (renderer: THREE.WebGLRenderer) => void
   distanceRef: React.MutableRefObject<number>
+  cameraLonLatRef: React.MutableRefObject<LonLat>
   onCellHover?: (lon: number, lat: number) => void
   onCellClick?: (lon: number, lat: number, ctrlKey: boolean) => void
   onPickPoint?: (lon: number, lat: number) => void
@@ -381,7 +389,7 @@ interface NorthAnimState {
 }
 
 function GlobeScene({
-  texture, renderComposite, distanceRef, onCellHover, onCellClick, onPickPoint, viewResetRevision = 0, onHoverOut,
+  texture, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, viewResetRevision = 0, onHoverOut,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
@@ -498,6 +506,11 @@ function GlobeScene({
     }
     const distance = camera.position.length()
     distanceRef.current = distance
+    if (distance > 0) {
+      const lat = Math.asin(Math.max(-1, Math.min(1, camera.position.y / distance))) * (180 / Math.PI)
+      const lon = Math.atan2(-camera.position.z, camera.position.x) * (180 / Math.PI)
+      cameraLonLatRef.current = { lon, lat }
+    }
     if (camera instanceof THREE.PerspectiveCamera) {
       const near = scalePreview ? Math.min(0.1, (distance - SPHERE_RADIUS) * 0.25) : 0.1
       if (near > 0 && near !== camera.near) {
@@ -728,6 +741,15 @@ function GlobeScene({
       <CellPolygon key={`sel-${id}`} vertices={vertices!} region={regionMap.get(id)!} color="#f0c040" opacity={0.55} />
     ))
 
+  const sphereGeometry = useMemo(() => {
+    const geom = new THREE.SphereGeometry(SPHERE_RADIUS, 64, 32)
+    const uv = geom.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i))
+    uv.needsUpdate = true
+    return geom
+  }, [])
+  useEffect(() => () => sphereGeometry.dispose(), [sphereGeometry])
+
   return (
     <>
       <Stars radius={50} depth={30} count={2000} factor={4} saturation={0} fade speed={0.2} />
@@ -739,6 +761,7 @@ function GlobeScene({
       {/* Planet sphere with pointer events (disabled in clean mode so mouse
           movement over the recorded globe draws no highlight polygons) */}
       <mesh
+        geometry={sphereGeometry}
         onPointerMove={interactive ? (e: any) => {
           // Skip hit-testing while a button is held: this is an OrbitControls
           // rotation/zoom, and updating the hovered cell per pointermove would
@@ -749,7 +772,7 @@ function GlobeScene({
           const uv = e.uv as { x: number; y: number } | undefined
           if (uv) {
             const lon = uv.x * 360 - 180
-            const lat = uv.y * 180 - 90
+            const lat = (1 - uv.y) * 180 - 90
             onCellHover?.(lon, lat)
           }
         } : undefined}
@@ -770,7 +793,7 @@ function GlobeScene({
             if (!uv) return
             e.stopPropagation()
             const lon = uv.x * 360 - 180
-            const lat = uv.y * 180 - 90
+            const lat = (1 - uv.y) * 180 - 90
             onPickPoint(lon, lat)
             onCellHover?.(lon, lat)
             return
@@ -782,7 +805,7 @@ function GlobeScene({
           e.stopPropagation()
           if (uv) {
             const lon = uv.x * 360 - 180
-            const lat = uv.y * 180 - 90
+            const lat = (1 - uv.y) * 180 - 90
             onCellClick?.(lon, lat, ctrl)
             // A tap fires no pointermove, so refresh the cursor coords too.
             onCellHover?.(lon, lat)
@@ -792,13 +815,12 @@ function GlobeScene({
           const uv = e.uv as { x: number; y: number } | undefined
           if (uv) {
             const lon = uv.x * 360 - 180
-            const lat = uv.y * 180 - 90
+            const lat = (1 - uv.y) * 180 - 90
             const ctrl = !!(e.nativeEvent as MouseEvent)?.ctrlKey || !!(e.nativeEvent as MouseEvent)?.metaKey
             onCellClick?.(lon, lat, ctrl)
           }
         } : undefined}
       >
-        <sphereGeometry args={[SPHERE_RADIUS, 64, 32]} />
         {texture && scalePreview && regionDetail ? (
           <GlobeRegionMaterial map={texture} detail={regionDetail} />
         ) : texture ? (
@@ -832,32 +854,11 @@ function GlobeScene({
 }
 
 // ---------------------------------------------------------------------------
-// Transition overlay
-// ---------------------------------------------------------------------------
-
-function TransitionPrompt({ progress, label }: { progress: number; label: string }) {
-  if (progress <= 0) return null
-  const pct = Math.round(progress * 100)
-  return (
-    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-      <div className="flex flex-col items-center gap-2">
-        <span className="text-xs text-neon-cyan/80 tracking-wider animate-pulse">{label}</span>
-        <div className="w-48 h-1.5 rounded-full bg-white/10 overflow-hidden">
-          <div className="h-full rounded-full bg-gradient-to-r from-neon-cyan/60 to-neon-cyan transition-[width] duration-75 ease-linear"
-            style={{ width: `${pct}%` }} />
-        </div>
-        <span className="text-[10px] text-gray-500 font-mono tabular-nums">{pct}%</span>
-      </div>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
 
 export default function GlobeViewer({
-  texture, renderComposite, onTransition, transitionLabel,
+  texture, renderComposite, onTransition, transitionLabel, onZoomInPastMin, planetRadiusKm = 6371,
   onCellHover, onCellClick, onPickPoint, viewResetRevision, onHoverOut, onDistanceChange,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, scalePreview = false, regionFlight, regionDetail,
@@ -869,8 +870,54 @@ export default function GlobeViewer({
   const resolvedLabel = transitionLabel ?? t('viewer.transitionToStellar')
   const viewerRef = useRef<HTMLDivElement>(null)
   const distanceRef = useRef(TRANSITION_START_DIST - 1)
+  const cameraLonLatRef = useRef<LonLat>({ lon: 0, lat: 0 })
   const [progress, setProgress] = useState(0)
+  const [zoomInProgress, setZoomInProgress] = useState(0)
+  const [previewCenter, setPreviewCenter] = useState<LonLat | null>(null)
   const navigateRef = useRef(false)
+  const onZoomInPastMinRef = useRef(onZoomInPastMin)
+  onZoomInPastMinRef.current = onZoomInPastMin
+  const zoomInOvershootRef = useRef(createOvershootDetector())
+  const zoomInDecayTimerRef = useRef<number>(0)
+
+  useEffect(() => {
+    const element = viewerRef.current
+    if (!element) return
+    const minDist = scalePreview ? GLOBE_PREVIEW_MIN_DISTANCE : 1.2
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0 && distanceRef.current <= minDist + 0.08 && onZoomInPastMinRef.current) {
+        const step = zoomInOvershootRef.current.push(Math.abs(event.deltaY))
+        setZoomInProgress(step.progress)
+        setPreviewCenter({ ...cameraLonLatRef.current })
+        if (zoomInDecayTimerRef.current) window.clearTimeout(zoomInDecayTimerRef.current)
+        if (step.triggered) {
+          onZoomInPastMinRef.current({ ...cameraLonLatRef.current })
+          setZoomInProgress(0)
+          setPreviewCenter(null)
+        } else {
+          zoomInDecayTimerRef.current = window.setTimeout(() => {
+            setZoomInProgress(0)
+            setPreviewCenter(null)
+          }, 650)
+        }
+        return
+      }
+      zoomInOvershootRef.current.reset()
+      setZoomInProgress(0)
+      setPreviewCenter(null)
+    }
+    element.addEventListener('wheel', onWheel, { passive: true })
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      if (zoomInDecayTimerRef.current) window.clearTimeout(zoomInDecayTimerRef.current)
+    }
+  }, [scalePreview])
+
+  const previewRegionBoundary = useMemo(() => {
+    if (zoomInProgress <= 0 || !previewCenter) return null
+    const nextWindow = computeRegionWindowForZoom(previewCenter, planetRadiusKm, 20)
+    return readRegionBoundary(encodeRegionWindow(nextWindow), planetRadiusKm)
+  }, [zoomInProgress, previewCenter, planetRadiusKm])
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -893,7 +940,8 @@ export default function GlobeViewer({
 
   return (
     <div ref={viewerRef} className="w-full h-full relative">
-      {onTransition && <TransitionPrompt progress={progress} label={resolvedLabel} />}
+      {onTransition && <CrossScaleZoomHint progress={progress} label={resolvedLabel} />}
+      {onZoomInPastMin && <CrossScaleZoomHint progress={zoomInProgress} label={t('viewer.transitionToRegion')} />}
       <Suspense fallback={<div className="flex items-center justify-center h-full text-gray-500">{t('viewer.loadingGlobe')}</div>}>
         <Canvas
           camera={{ position: [0, 0, GLOBE_OVERVIEW_DISTANCE], fov: 40 }}
@@ -902,12 +950,13 @@ export default function GlobeViewer({
         >
           <GlobeScene
             texture={texture} renderComposite={renderComposite} distanceRef={distanceRef}
+            cameraLonLatRef={cameraLonLatRef}
             onCellHover={onCellHover} onCellClick={onCellClick} onPickPoint={onPickPoint}
             viewResetRevision={viewResetRevision}
             onHoverOut={onHoverOut}
             vertices={vertices} regions={regions}
             hoveredCellId={hoveredCellId} selectedCellIds={selectedCellIds}
-            regionBoundary={regionBoundary}
+            regionBoundary={previewRegionBoundary ?? regionBoundary}
             regionFocus={regionFocus}
             regionMoveRevision={regionMoveRevision}
             scalePreview={scalePreview}
