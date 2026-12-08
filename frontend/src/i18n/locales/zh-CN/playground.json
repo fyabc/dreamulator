@@ -12,8 +12,11 @@
     "current": "当前",
     "temperature": "2 米气温",
     "world": {
-      "description": "读取当前高程和海陆分布，在 64 × 32 高斯网格上运行。预览使用标准气候强迫，显示当前气温和风场。",
-      "inputUnavailable": "正在等待地图地表数据和天体重力。",
+      "description": "读取当前地表、恒星轨道和大气输入，在 64 × 32 高斯网格上运行并显示当前气温和风场。",
+      "inputUnavailable": "需要地图地表，以及天体的重力、自转、倾角、恒星轨道和大气压。",
+      "forcing": "本次运行的世界参数",
+      "orbit": "入射通量 {{flux}} W/m²，公转 {{orbit}} 天，自转 {{rotation}} 天，倾角 {{tilt}}°，离心率 {{eccentricity}}。",
+      "atmosphere": "海平面气压 {{pressure}} hPa，CO₂ {{co2}} ppm。",
       "loading": "正在转换模式地形并启动 WebGPU…",
       "landCells": "陆地格点",
       "peak": "模式地形最高点",
@@ -45,14 +48,11 @@
   },
   "ebm": {
     "title": "气候实验台",
-    "previewTitle": "气候实验台 · 温度预览",
-    "description": "全局试算使用当前分支已有的地质网格。参数和结果仅用于本次地图会话，不改写正式世界。",
+    "description": "快速气候试算使用当前分支的地质网格。参数和结果仅用于本次地图会话，不改写正式世界。",
     "browser": {
-      "description": "在此浏览器运行完整 EBM。自建世界从原始高程生成网格，已发布世界使用当前分支的网格。首次运行需要下载计算组件；数据不会上传。",
+      "description": "在此浏览器运行 TypeScript 快速气候核心。自建世界从原始高程生成网格，已发布世界使用当前分支的网格。首次运行需要下载计算组件；数据不会上传。",
       "cancel": "取消试算",
-      "cancelled": "试算已取消。可以调整参数后重跑。",
-      "usePreview": "改用温度预览",
-      "useEbm": "返回完整 EBM"
+      "cancelled": "试算已取消。可以调整参数后重跑。"
     },
     "readingInputs": "正在读取世界参数…",
     "show": "查看试算结果",
@@ -66,7 +66,7 @@
         "name": "EBM",
         "help": "能量平衡模型。使用 Dreamulator 的气候管线快速求解，提供年均和逐月图层。"
       },
-      "fast": { "name": "快速气候" },
+      "fast": { "name": "快速气候", "help": "使用共享快速核心生成年均和逐月气候。此处可以调整倾角与自转周期。" },
       "eps": {
         "name": "EPS",
         "previewHelp": "使用当前世界的地形运行实验性的 WebGPU 气候模型。",
@@ -134,6 +134,7 @@
       "writeback": "整理模式单元数据",
       "export": "导出地图图层",
       "fastPrepare": "准备气候计算网格",
+      "fastLocalSolve": "准备网格并求解快速气候",
       "fast": {
         "initialTemperature": "计算初始温度和冰雪",
         "initialCirculation": "计算初始风场与海洋输热",
@@ -146,13 +147,16 @@
       "loading": "载入气候图层"
     },
     "error": {
-      "browser_grid_limit": "此网格超过浏览器完整 EBM 的规模上限。请使用本机版，或改用温度预览。",
-      "browser_unavailable": "此地图没有发布完整 EBM 所需的计算输入。可以改用温度预览。",
-      "browser_incompatible": "此浏览器缺少完整 EBM 所需的功能。请尝试新版浏览器或本机版。",
+      "fast_runtime": "快速气候需要 Node.js 22.18 或更新版本。",
+      "fast_zero_co2": "快速气候暂不支持显式设置为零的 CO₂。请检查大气设定。",
+      "fast_legacy_override": "快速气候试算可调整倾角和自转周期。",
+      "browser_grid_limit": "此网格超过浏览器气候试算的规模上限。请使用本机版。",
+      "browser_unavailable": "此地图没有发布快速气候所需的计算输入。",
+      "browser_incompatible": "此浏览器缺少气候计算所需的功能。请尝试新版浏览器或本机版。",
       "browser_runtime": "未能启动浏览器计算组件。请检查网络后重试。",
-      "browser_source": "未能读取当前分支的 EBM 输入。请检查网络后重试。",
-      "browser_run": "完整 EBM 运行失败。可以重试，或改用温度预览。",
-      "browser_products": "未能载入完整 EBM 的试算图层。请重新运行。",
+      "browser_source": "未能读取当前分支的气候输入。请检查网络后重试。",
+      "browser_run": "气候试算失败。可以重试，或查看技术详情。",
+      "browser_products": "未能载入气候试算图层。请重新运行。",
       "browser_expired": "本次浏览器试算已结束或被清理。请重新运行。",
       "reference_anchor": "真实地球主干只展示参照数据。请切换到模型分支运行试算。",
       "build_inputs": "缺少已构建的天文数据或天体参数。请先构建世界。",
@@ -161,8 +165,8 @@
       "memory_budget": "当前可用内存不足以计算此网格。请释放内存，或先用较小的网格构建世界。",
       "trial_busy": "本机已有一个气候试算正在运行。请等待它完成后重试。",
       "timed_out": "气候试算超过本机运行时限。可以用较小的网格重试。",
-      "params": "请填写四项有效参数，自转周期必须大于零。",
-      "generic": "无法完成本机气候试算。请重试，或查看技术详情。"
+      "params": "请输入有效的倾角与自转周期，自转周期必须大于零。",
+      "generic": "无法完成气候试算。请重试，或查看技术详情。"
     }
   },
   "trial": {

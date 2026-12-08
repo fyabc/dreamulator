@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { SavedBrowserEbm, SavedClimateTrial } from '../api/climateTrials'
+import { resolveEpsMapForcing } from '../eps/mapForcing'
 import { EARTH_PARAMS, GRID_H, GRID_W } from '../playground/temperatureDraft'
 import { elevationPng, readElevationPng } from '../viewers/packs/elevationRaster'
 import { readBrowserParameters, writeBrowserParameters } from './worldParameters'
@@ -12,7 +13,7 @@ import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, exportHeig
   heightmapDisplayScale, heightmapEbmSource, heightmapGrid, heightmapMapMetadata, heightmapPlanet, heightmapStats, importHeightmapWorld,
   rangeMapping, readHeightmapInput, savedTemperature, temperatureInputFingerprint, thresholdSeaLevel,
   type HeightmapInput, type HeightmapMapping, type HeightmapWorld } from './heightmapWorld'
-import { readBrowserWorldOverview } from './browserWorldOverview'
+import { readBrowserHeightmapCatalog, readBrowserWorldOverview } from './browserWorldOverview'
 
 async function fixture(real?: string): Promise<HeightmapWorld> {
   const blob = real ? new Blob([Uint8Array.from(await readFile(real))]) : await elevationPng({ width: 4, height: 2,
@@ -97,6 +98,19 @@ describe('heightmap world snapshots', () => {
     expect(overview.stellarSystem?.stars[0]).toMatchObject({ id: 'star_primary', luminosity_sol: 1.05 })
     expect(overview.stellarSystem?.orbits[0]).toMatchObject({ body_id: heightmapPlanet, parent_id: 'star_primary' })
     expect(overview.planets[0]).toMatchObject({ id: heightmapPlanet, mass: 1, radius: 1 })
+  })
+
+  it('provides EPS forcing from an unbuilt heightmap world and uses saved parameter edits', async () => {
+    const archive = await exportHeightmapWorld(await fixture())
+    const defaults = { min_cells: 100, max_cells: 200_000, num_cells: 18_432,
+      planet: { rotation_period_days: 1, albedo: 0.306 } }
+    const edited = await writeBrowserParameters(archive, {
+      revision: 'original', planet: { rotation_period_days: 2.5, albedo: 0.306 },
+    }, defaults)
+    expect(resolveEpsMapForcing(await readBrowserHeightmapCatalog(edited), heightmapPlanet)).toMatchObject({
+      rotationPeriodDays: 2.5, obliquityDeg: 24, orbitalPeriodDays: 410,
+      stellarFluxWPerM2: 1361 * 1.05, seaLevelPressurePa: 101_325, co2MoleFraction: 0,
+    })
   })
 
   it('opens the newest matching saved climate while preserving map settings', async () => {

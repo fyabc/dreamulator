@@ -1,5 +1,7 @@
 import { parse } from 'yaml'
-import { readCreationSnapshot } from './creationSnapshot'
+import { readCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
+import type { CatalogBody, SystemCatalog } from '../api/catalogAdapter'
+import { heightmapCreationPath, heightmapPlanet } from './heightmapWorld'
 import { worldLayers } from './worldLayers'
 
 type SnapshotEntry = Record<string, unknown> & { id: string }
@@ -9,7 +11,11 @@ function entries(value: unknown): SnapshotEntry[] {
   return Array.isArray(value) ? value.filter((item): item is SnapshotEntry => typeof item?.id === 'string') : []
 }
 export async function readBrowserWorldOverview(archive: Blob) {
-  const snapshot = await readCreationSnapshot(archive)
+  return readOverview(await readCreationSnapshot(archive))
+}
+
+/** Read the formal world inputs of a browser project. */
+async function readOverview(snapshot: CreationSnapshot) {
   const readInput = async (path: string) => {
     const file = snapshot.files.get(path)
     return file ? parse(await file.text(), { version: '1.1' }) : null
@@ -27,4 +33,38 @@ export async function readBrowserWorldOverview(archive: Blob) {
   const paths = Array.from(snapshot.files.keys())
   const inputs = worldLayers.filter(layer => paths.some(path => path.startsWith(`layers/${layer}/input/`) && path.endsWith('.yaml')))
   return { world, stellarSystem, planets: entries(geology?.planets), inputs }
+}
+
+/** Provide the catalog fields required by the map before a heightmap world is built. */
+export async function readBrowserHeightmapCatalog(archive: Blob): Promise<SystemCatalog> {
+  const snapshot = await readCreationSnapshot(archive)
+  const [{ stellarSystem, planets }, creation] = await Promise.all([
+    readOverview(snapshot), snapshot.parse(heightmapCreationPath),
+  ])
+  const planet = planets.find(entry => entry.id === heightmapPlanet)
+  const orbit = stellarSystem?.orbits.find(entry => entry.body_id === heightmapPlanet)
+  if (!planet || !orbit) throw new Error('Browser world is missing its planet or stellar orbit')
+  const body: CatalogBody = {
+    id: planet.id,
+    name: typeof planet.name === 'string' ? planet.name : undefined,
+    parent_id: orbit.parent_id,
+    orbit: {
+      semi_major_axis_au: orbit.semi_major_axis_au,
+      eccentricity: orbit.eccentricity,
+      period_days: typeof creation?.params?.yearDays === 'number' ? creation.params.yearDays : undefined,
+    },
+    physical: {
+      mass_earth: planet.mass as number | undefined,
+      radius_earth: planet.radius as number | undefined,
+      rotation_period_days: planet.rotation_period_days as number | undefined,
+      axial_tilt_deg: planet.axial_tilt_deg as number | undefined,
+      albedo: planet.albedo as number | undefined,
+    },
+    atmosphere: planet.atmosphere as CatalogBody['atmosphere'],
+  }
+  return { bodies: [body], stars: stellarSystem?.stars.map(star => ({
+    id: star.id,
+    luminosity_sol: star.luminosity_sol as number | undefined,
+    mass_sol: star.mass_sol as number | undefined,
+  })) }
 }

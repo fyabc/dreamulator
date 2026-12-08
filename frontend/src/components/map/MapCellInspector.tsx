@@ -1503,7 +1503,7 @@ export function MobileCellCard({
     : false
 
   return (
-    <div ref={element => { if (element) element.inert = Boolean(covered) }}
+    <div hidden={covered}
       className="shrink-0 border-t border-space-border bg-space-panel">
     <details className="text-xs">
       <summary className="min-h-10 cursor-pointer px-3 py-3 text-gray-300 hover:text-neon-cyan">

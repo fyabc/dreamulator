@@ -1,4 +1,4 @@
-"""Local trial products use formal EBM fields and never write to their source world."""
+"""Local trial products use formal climate fields and never write to their source world."""
 
 from __future__ import annotations
 
@@ -85,9 +85,13 @@ def test_unfinished_trial_cannot_be_saved(trial_world, tmp_path) -> None:
     assert not (world / "experiments").exists()
 
 
-def test_branch_trial_matches_formal_ebm_and_saves_independently(
+def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     trial_world, tmp_path, monkeypatch
 ) -> None:
+    from dreamulator.map.fast_climate import fast_climate_runtime
+
+    if fast_climate_runtime() is None:
+        pytest.skip("Requires Node.js 22.18 or newer")
     client, world, mesh_path = trial_world
     mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=320, lloyd_iterations=1, seed=5))
     for cell in mesh.cells:
@@ -138,7 +142,7 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
     formal_maps = tmp_path / "formal-maps"
     formal_output = tmp_path / "formal-derived"
     formal_output.mkdir()
-    formal = ClimateEngine(
+    formal_engine = ClimateEngine(
         world,
         5,
         layer_input_dirs={
@@ -151,8 +155,11 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
         },
         maps_output_dir=formal_maps,
         layer_output_dir=formal_output,
-    ).run()
+    )
+    formal_engine.prefer_fast_solver = True
+    formal = formal_engine.run()
     assert formal.success, formal.warnings
+    assert formal.metadata["climate_solver"] == "orogen"
     formal_dir = formal_maps / "planet_gaia"
     from dreamulator.map.export import find_mesh_file
     from dreamulator.map.layout import PlanetLayout
@@ -189,6 +196,7 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
     response = client.post(save_url)
     assert response.status_code == 200, response.text
     result = response.json()
+    assert result["solver"] == "orogen"
     assert result["id"] == job_id
     assert result["branch"] == "pinned"
     assert result["surface"]["width"] == 128
@@ -212,6 +220,14 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
         "detail": "trial_source_changed"
     }
     mesh_path.write_bytes(before[mesh_path])
+    planets_path = world / "layers/geological/input/planets.yaml"
+    planets = yaml.safe_load(before[planets_path])
+    planets["planets"][0]["atmosphere"]["composition"]["CO2"] = 0.0008
+    planets_path.write_text(yaml.safe_dump(planets), encoding="utf-8")
+    assert client.post(fork_url, json={"name": "tilted"}).json() == {
+        "detail": "trial_source_changed"
+    }
+    planets_path.write_bytes(before[planets_path])
     assert client.post(fork_url, json={"name": "tilted"}).status_code == 201
     assert client.post(fork_url, json={"name": "tilted"}).json() == {
         "detail": "trial_branch_exists"
@@ -248,6 +264,7 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
         layer_output_dir=fork_layer / "derived",
     ).run()
     assert rebuilt.success, rebuilt.warnings
+    assert rebuilt.metadata["climate_solver"] == "orogen"
     assert fork_layout.path("climate_monthly_msgpack").read_bytes() == rerun_monthly
     assert {path: path.read_bytes() for path in before} == before
 

@@ -26,6 +26,7 @@ function useParameterEdit({ world, branch }: Scope, revision: string | null) {
       setDraft(null)
       void client.invalidateQueries({ queryKey: ['buildGrid', world, branch] })
       void client.invalidateQueries({ queryKey: ['world', world] })
+      void client.invalidateQueries({ queryKey: ['systemCatalog', world] })
       void client.invalidateQueries({ queryKey: projectKey(world) })
     },
   })

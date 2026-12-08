@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EpsInputReader } from '../viewers/map/useEpsMapSource'
+import type { EpsMapForcing } from '../eps/mapForcing'
 import { initialLayerState } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
 import type { EpsPreviewFrame, EpsPreviewStatus, startEpsPreview } from './epsPreview'
@@ -21,6 +22,7 @@ export function useOurEpsDemo(allowed: boolean) {
   const [error, setError] = useState<string | null>(null)
   const [device, setDevice] = useState<string | null>(null)
   const [surface, setSurface] = useState<{ landCells: number; peakM: number } | null>(null)
+  const [forcing, setForcing] = useState<EpsMapForcing | null>(null)
   const [layers, setLayers] = useState(initialDemoLayers)
   const [rates, setRates] = useState<{ stepsPerSecond: number; framesPerSecond: number } | null>(null)
   const counters = useRef({ step: 0, frames: 0 })
@@ -42,6 +44,7 @@ export function useOurEpsDemo(allowed: boolean) {
     setError(null)
     setDevice(null)
     setSurface(null)
+    setForcing(null)
     setLayers(initialDemoLayers())
   }, [closeWorker])
 
@@ -78,6 +81,7 @@ export function useOurEpsDemo(allowed: boolean) {
     counters.current = { step: 0, frames: 0 }
     setResult(null)
     setSurface(null)
+    setForcing(null)
     setDevice(null)
     setError(null)
     setStatus('loading')
@@ -87,6 +91,7 @@ export function useOurEpsDemo(allowed: boolean) {
       control.current = startOurEpsPreview(readInput(), {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
+        forcing: setForcing,
         step: step => { counters.current.step = step },
       })
     }).catch(reason => {
@@ -99,7 +104,7 @@ export function useOurEpsDemo(allowed: boolean) {
     closeWorker()
     setStatus('stopped')
   }
-  return { enabled, active, status, result, error, device, surface, layers, setLayers, rates, countRenderedFrame,
+  return { enabled, active, status, result, error, device, surface, forcing, layers, setLayers, rates, countRenderedFrame,
     start, stop, exit, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
 

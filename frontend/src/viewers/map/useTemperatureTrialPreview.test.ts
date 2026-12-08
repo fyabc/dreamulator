@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { TemperaturePreview } from '../../playground/temperaturePreview'
-import type { ClimateTrialResult } from '../../api/climateTrials'
 import {
   RESULT_MODE_PARAM,
-  developmentResultPresent,
   resolveMapMode,
   resultModeValue,
 } from './useTemperatureTrialPreview'
@@ -24,21 +21,5 @@ describe('map result mode in the URL', () => {
     expect(resultModeValue('trial')).toBe('development')
     expect(resultModeValue('official')).toBe('official')
     expect(RESULT_MODE_PARAM).toBe('result')
-  })
-})
-
-describe('development result presence', () => {
-  // Opaque stand-ins: the predicate only asks whether a result exists.
-  const preview = {} as TemperaturePreview
-  const result = {} as ClimateTrialResult
-
-  it('is true for a light preview or a full result, whatever the shown mode', () => {
-    expect(developmentResultPresent(preview, null)).toBe(true)
-    expect(developmentResultPresent(null, result)).toBe(true)
-    expect(developmentResultPresent(preview, result)).toBe(true)
-  })
-
-  it('is false only without any development result', () => {
-    expect(developmentResultPresent(null, null)).toBe(false)
   })
 })

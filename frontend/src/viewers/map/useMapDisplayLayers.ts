@@ -19,10 +19,6 @@ const annualFields = {
 
 const epsStaticLayers: ColorMode[] = ['terrain', 'landsea', 'coastlines', 'plates', 'boundaries']
 
-export function availableTrialLayers(hasTemperature: boolean): ReadonlySet<ColorMode> {
-  return new Set<ColorMode>(hasTemperature ? ['terrain', 'landsea', 'coastlines', 'temperature'] : ['terrain', 'landsea', 'coastlines'])
-}
-
 export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean) {
   const available = new Set<ColorMode>(['terrain', 'landsea', 'coastlines'])
   for (const [id, field] of Object.entries(annualFields)) {
@@ -43,22 +39,13 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
 
 export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official: LayerState,
   setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean) {
-  const trialMode = trial.hasResult && trial.mode === 'trial' && !trial.ebm && !trial.epsDemo
-  const hasTrialTemperature = Boolean(trial.preview)
-  const available = useMemo(() => trialMode ? availableTrialLayers(hasTrialTemperature) : availableWorldLayers(mesh, monthly, hasUcc),
-    [trialMode, hasTrialTemperature, mesh, monthly, hasUcc])
+  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc), [mesh, monthly, hasUcc])
   const epsAvailable = useMemo(() => new Set<ColorMode>([
     ...epsStaticLayers.filter(layer => available.has(layer)), 'temperature', 'winds',
   ]), [available])
   if (trial.epsDemo) return {
     state: trial.epsDemo.layers, onChange: trial.epsDemo.setLayers, available: epsAvailable,
-    trialInspectionLayer: inspectionLayerId(trial.epsDemo.layers), texture: null,
+    trialInspectionLayer: inspectionLayerId(trial.epsDemo.layers),
   }
-  return {
-    state: trialMode ? trial.layerState : official,
-    onChange: trialMode ? trial.setLayerState : setOfficial,
-    available,
-    trialInspectionLayer: inspectionLayerId(trial.layerState),
-    texture: trial.layerState.layers.temperature > 0 ? trial.texture : null,
-  }
+  return { state: official, onChange: setOfficial, available, trialInspectionLayer: inspectionLayerId(official) }
 }

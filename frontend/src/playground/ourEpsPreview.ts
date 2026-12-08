@@ -1,16 +1,17 @@
 import type { StockMapClimateCommand, StockMapClimateReply } from '../eps/stockMapClimate.worker'
+import type { EpsMapForcing } from '../eps/mapForcing'
 import type { EpsMapInput } from '../eps/mapSurface'
 import { createEpsLiveClimate } from './epsLiveClimate'
 import type { EpsPreviewEvents, EpsPreviewStatus } from './epsPreview'
 
-/** Advance the independent Worker on demand so only one model frame can be in flight. */
+/** Control the independent integrator and draw only the newest published snapshot. */
 export function startOurEpsPreview(input: EpsMapInput, events: EpsPreviewEvents & {
   surface: (landCells: number, peakM: number) => void
+  forcing: (values: EpsMapForcing) => void
 }) {
   let worker: Worker | undefined
   let live: ReturnType<typeof createEpsLiveClimate> | undefined
   let status: EpsPreviewStatus = 'loading'
-  let awaitingStep = false
   let animation: number | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
 
@@ -37,19 +38,26 @@ export function startOurEpsPreview(input: EpsMapInput, events: EpsPreviewEvents 
     setStatus('failed')
   }
 
-  function send(command: StockMapClimateCommand, timeoutMs: number) {
+  /** Keep an independent watchdog while the Worker is initializing or running. */
+  function monitor(timeoutMs: number) {
     clearTimeout(timeout)
     timeout = setTimeout(() => fail(new Error('Timed out waiting for the OurWebEPS Worker.')), timeoutMs)
+  }
+
+  function send(command: StockMapClimateCommand, timeoutMs: number) {
+    monitor(timeoutMs)
     worker?.postMessage(command)
   }
 
-  function requestStep() {
-    if (!worker || awaitingStep || animation !== undefined) return
-    animation = requestAnimationFrame(() => {
-      animation = undefined
-      awaitingStep = true
-      send({ type: 'advance' }, status === 'loading' ? 120_000 : 30_000)
-    })
+  /** Publish a single current frame to the map, including the final frame on pause. */
+  function publishLatestFrame() {
+    animation = undefined
+    if (live?.latest) events.frame({ live, frame: live.latest })
+  }
+
+  function drawLatestFrame() {
+    if (animation !== undefined) return
+    animation = requestAnimationFrame(publishLatestFrame)
   }
 
   setStatus('loading')
@@ -60,22 +68,25 @@ export function startOurEpsPreview(input: EpsMapInput, events: EpsPreviewEvents 
     worker.onmessageerror = () => fail('Could not decode an OurWebEPS Worker message.')
     worker.onmessage = ({ data }: MessageEvent<StockMapClimateReply>) => {
       if (!worker) return
-      clearTimeout(timeout)
       try {
         if (data.type === 'error') return fail(data.message)
         if (data.type === 'ready') {
           live = createEpsLiveClimate(data.run)
           events.device(data.device)
           events.surface(data.landCells, data.peakM)
-        } else {
-          awaitingStep = false
-          if (!live?.accept(data.frame) || !live.latest) throw new Error('Unexpected OurWebEPS frame.')
+          events.forcing(data.forcing)
+        } else if (data.type === 'paused') {
+          clearTimeout(timeout)
+          cancelAnimation()
+          publishLatestFrame()
+          setStatus('paused')
+          return
+        } else if (live?.accept(data.frame) && live.latest) {
           events.step(live.latest.step)
-          events.frame({ live, frame: live.latest })
+          drawLatestFrame()
           if (status === 'loading') setStatus('running')
         }
-        if (status === 'pausing') setStatus('paused')
-        if (status === 'loading' || status === 'running') requestStep()
+        monitor(30_000)
       } catch (error) {
         fail(error)
       }
@@ -88,13 +99,13 @@ export function startOurEpsPreview(input: EpsMapInput, events: EpsPreviewEvents 
   return {
     pause() {
       if (!worker || status !== 'running') return
-      cancelAnimation()
-      setStatus(awaitingStep ? 'pausing' : 'paused')
+      setStatus('pausing')
+      send({ type: 'pause' }, 30_000)
     },
     resume() {
       if (!worker || status !== 'paused') return
       setStatus('running')
-      requestStep()
+      send({ type: 'resume' }, 30_000)
     },
     stop() {
       close()

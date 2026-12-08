@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { availableTrialLayers, availableWorldLayers } from './useMapDisplayLayers'
+import { availableWorldLayers } from './useMapDisplayLayers'
 import { trialTerrainCell } from './trialInspection'
 import type { CVTMesh, VoronoiCell } from './types'
 
@@ -20,13 +20,6 @@ describe('map data availability', () => {
     expect(layers).not.toContain('pressureError')
   })
 
-  it('only enables trial temperature after a result exists', () => {
-    expect(availableTrialLayers(false)).not.toContain('temperature')
-    expect(availableTrialLayers(true)).toContain('temperature')
-    expect(availableTrialLayers(true)).toContain('coastlines')
-    expect(availableTrialLayers(true)).not.toContain('precipitation')
-    expect(availableTrialLayers(true)).not.toContain('biomes')
-  })
 
   it('keeps the inspection geometry without copying any official result', () => {
     const terrain = trialTerrainCell(cell)

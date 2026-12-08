@@ -30,6 +30,7 @@ export interface CatalogStar {
 }
 
 export interface CatalogBodyDerived {
+  spin_axis_ecliptic_longitude_deg?: number | null
   tidally_locked?: boolean
   instellation_w_m2?: number
   instellation_earth_ratio?: number

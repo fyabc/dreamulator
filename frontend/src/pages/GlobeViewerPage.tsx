@@ -20,6 +20,7 @@ import MapStatusBar from '../components/map/MapStatusBar'
 import MapLayerPanel from '../components/map/MapLayerPanel'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
+import { inspectorDesktopPane, MapTrialPaneSlot } from '../components/map/MapInspectorFields'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
 import ClimateLegend from '../components/map/ClimateLegend'
@@ -34,7 +35,6 @@ import TimeModeToggle from '../components/map/TimeModeToggle'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
 import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
 import useGPUTerrain from '../viewers/map/useGPUTerrain'
-import { GRID_H, GRID_W } from '../playground/temperatureDraft'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
 import { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
 import { useDisplayTexture } from '../viewers/map/displayTexture'
@@ -72,10 +72,9 @@ export default function GlobeViewerPage() {
   const randomTip = useMemo(() => getRandomTip(t), [t])
 
   const trial = useMapTemperatureTrial()
-  const { hasResult, epsDemo } = trial
+  const { epsDemo } = trial
   const epsMap = useEpsDemoMap(epsDemo)
-  const trialActive = hasResult && trial.mode === 'trial' && !trial.ebm && !epsDemo
-  const vs = usePlanetViewState(worldName, planetId, 'globe', trialActive, trial.ebm)
+  const vs = usePlanetViewState(worldName, planetId, 'globe', trial.ebm)
   const {
     selectedBranch,
     cleanMode, setCleanMode,
@@ -93,7 +92,7 @@ export default function GlobeViewerPage() {
     hoveredCell, hoveredCellData, inspectorCell, selectedCellData, selectedCellObjects,
     importMsg, setImportMsg, handleImported,
   } = vs
-  useEpsMapSource(trial.registerEpsSource, vs)
+  useEpsMapSource(trial.registerEpsSource, vs, worldName)
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData, Boolean(uccTexture))
 
   // Auto spin (?spin=1): slow continuous orbit for recording.  Independent of
@@ -144,7 +143,6 @@ export default function GlobeViewerPage() {
   // Opacity sliders fire many events per frame; coalesce so the composite
   // pass (and any data-driven re-bake) runs at most once per animation frame.
   const renderLayers = useRafCoalesced(display.state.layers)
-  const trialTerrain = epsDemo ? null : trial.preview?.terrain
   const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
 
   const { texture: terrainTexture, renderComposite } = useGPUTerrain({
@@ -160,13 +158,7 @@ export default function GlobeViewerPage() {
     uccTexture,
     flipHorizontal: false,
     lowMemory: !desktopLayout,
-    displayTexture: trialTerrain ? null : displayRaster.texture,
-    ...(trialTerrain && {
-      elevation: trialTerrain.elevation, width: GRID_W, height: GRID_H,
-      terrainSource: 'raster', meshWidth: GRID_W, meshHeight: GRID_H,
-      seaLevel: trialTerrain.params.seaLevelM, elevMinM: trialTerrain.params.elevMinM, elevMaxM: trialTerrain.params.elevMaxM,
-      cvtMesh: null, cellIdMap: null, monthlyTemperature: display.texture,
-    }),
+    displayTexture: displayRaster.texture,
   })
 
   const renderGlobe = useCallback((renderer: Parameters<typeof renderComposite>[0]) => {
@@ -245,13 +237,13 @@ export default function GlobeViewerPage() {
 
   const handleCellClickLonLat = useCallback((lon: number, lat: number, ctrlKey: boolean) => {
     if (!cellIdMap) {
-      if (trialActive || epsDemo) handleCellHoverLonLat(lon, lat)
+      if (epsDemo) handleCellHoverLonLat(lon, lat)
       return
     }
     const cellId = cellAtLonLat(lon, lat)
     if (cellId < 0) return
     selectCell(cellId, ctrlKey)
-  }, [cellIdMap, cellAtLonLat, selectCell, trialActive, epsDemo, handleCellHoverLonLat])
+  }, [cellIdMap, cellAtLonLat, selectCell, epsDemo, handleCellHoverLonLat])
 
   // --- URLs ---
   const branchQS = selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''
@@ -277,33 +269,30 @@ export default function GlobeViewerPage() {
   }
 
   const currentPlanet = selectedPlanet ? bodyByName.get(selectedPlanet) : undefined
-  const inspectionLayer = trialActive ? display.trialInspectionLayer : vs.activeColorMode
-  const showTimeControl = trialActive
-    ? Boolean(trial.preview?.periods?.length) && inspectionLayer === 'temperature'
-    : isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
+  const inspectionLayer = vs.activeColorMode
+  const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
   const inspection = <div className="space-y-3">
     {epsDemo && <EpsCurrentReadings trial={epsDemo} point={selectedCells.size === 1 ? selectedCellData : cursor} />}
     {!epsDemo && showTimeControl && <div className="border-b border-space-border pb-3">
-      <MapTimeControl mesh={cvtMesh} trialMode={trialActive} preview={trial.preview}
+      <MapTimeControl mesh={cvtMesh}
         layer={inspectionLayer}
-        monthlyData={monthlyData} loading={monthlyLoading} monthlyMode={monthlyMode} cell={trialActive ? null : inspectorCell}
+        monthlyData={monthlyData} loading={monthlyLoading} monthlyMode={monthlyMode} cell={inspectorCell}
         onMonthlyModeChange={handleMonthlyModeChange} monthIndex={monthlyMonth} onSelectMonth={selectMonth} />
     </div>}
-    <MapCellInspector trialMode={trialActive || Boolean(epsDemo)} trial={epsDemo ? null : trial.preview} cursor={cursor}
+    <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanet?.name ?? selectedPlanet} selectedCells={selectedCellObjects}
-    activeColorMode={epsDemo ? display.trialInspectionLayer : trialActive ? display.texture ? 'temperature' : 'terrain' : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
+    activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
-    monthlyMode={epsDemo ? false : trialActive ? typeof trial.preview?.period === 'number' : monthlyMode} monthlyData={trialActive || epsDemo ? null : monthlyData}
-    temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : typeof trial.preview?.period === 'number' ? trial.preview.label : undefined}
+    monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
+    temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
-    detail={epsDemo ? undefined : layerDetail(display.available, display.state.layers.temperature > 0 && Boolean(trial.preview))}
+    detail={epsDemo ? undefined : layerDetail(display.available)}
     particleMode={particleMode} onParticleModeChange={setParticleMode} />
   const legend = (inline = false) => !cleanMode && displayTexture && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
     currentTemperature={Boolean(epsDemo)} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
-    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta}
-    preview={trialActive ? trial.preview : null} />
+    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} />
 
   return (
     <div className={cleanMode
@@ -322,13 +311,13 @@ export default function GlobeViewerPage() {
             {t('status.displayPreview')}
           </span>
         ) : undefined}
-        backTo={searchParams.has('draft') || (!meta?.browser_heightmap && searchParams.has('climateResult')) ? worldDataPath(worldName, selectedBranch) :
+        backTo={(!meta?.browser_heightmap && searchParams.has('climateResult')) ? worldDataPath(worldName, selectedBranch) :
           `/worlds/${worldName}${selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/map/${selectedPlanet}${mapQS}` : undefined}
-        timeControls={!trialActive && <TimeModeToggle current={Boolean(epsDemo)} monthlyMode={monthlyMode}
+        timeControls={<TimeModeToggle current={Boolean(epsDemo)} monthlyMode={monthlyMode}
           onChange={handleMonthlyModeChange} />}
         layerControls={<QuickLayerSwitch state={display.state} onChange={display.onChange}
-          available={display.available} disabled={trialActive} />}
+          available={display.available} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
             climateResult={!epsDemo && meta?.browser_heightmap && trial.mode === 'trial' ? searchParams.get('climateResult') ?? undefined : undefined}
@@ -339,7 +328,7 @@ export default function GlobeViewerPage() {
             }}
             onRegionScale={scalePreview && regionFocus
               ? (scale) => setRegionFlight({ window: regionFocus, scale, radiusKm: planetRadiusM / 1000 }) : undefined}
-            scaleDetail={!trialActive && detailEnabled ? regionDetail ? 'ready' : savedWorld.isPending || (savedDetail && detail.isPending)
+            scaleDetail={detailEnabled ? regionDetail ? 'ready' : savedWorld.isPending || (savedDetail && detail.isPending)
               ? 'loading' : savedWorld.isError || detail.isError ? 'failed' : 'missing' : undefined}
             scaleAltitudeKm={globeZoom > 1 ? (globeZoom - 1) * planetRadiusM / 1000 : undefined}
             selectedPoint={selectedCells.size === 1 ? selectedCellData : null}
@@ -347,13 +336,13 @@ export default function GlobeViewerPage() {
             onPickModeChange={setRegionPicking} />
         ) : undefined}
         trialPanel={labAvailable
-          ? { id: parameterPanelId, buttonId: parameterButtonId, compact: trial.epsDemoAvailable, open: trial.open, onToggle: trial.open ? trial.closePanel : openTrial, label: t('workbench.parameterLab') }
-          : trialReady ? { id: trialPanelId, buttonId: trialButtonId, compact: trial.epsDemoAvailable, open: trial.open, onToggle: trial.open ? trial.closePanel : openTrial, label: t('workbench.parameterLab') } : undefined}
+          ? { id: parameterPanelId, buttonId: parameterButtonId, compact: trial.compactLabButton, open: trial.open, onToggle: trial.open ? trial.closePanel : openTrial, label: t('workbench.parameterLab') }
+          : trialReady ? { id: trialPanelId, buttonId: trialButtonId, compact: trial.compactLabButton, open: trial.open, onToggle: trial.open ? trial.closePanel : openTrial, label: t('workbench.parameterLab') } : undefined}
         layersOpen={leftPanelOpen && !trial.open} onToggleLayers={() => {
           if (trial.open) trial.closePanel()
           setLeftPanelOpen(open => !open)
         }}>
-        {!trialActive && canSelectTerrainSource && <TerrainSourceSelect value={terrainSource} onChange={setTerrainSource}
+        {canSelectTerrainSource && <TerrainSourceSelect value={terrainSource} onChange={setTerrainSource}
           width={elevationDims.w} height={elevationDims.h} cells={cvtMesh?.cells.length} />}
         {selectedPlanet && (
           <ImportElevationButton
@@ -382,7 +371,6 @@ export default function GlobeViewerPage() {
           nameOf={id => bodyByName.get(id)?.name ?? id} onSelect={id => {
             const next = new URLSearchParams(searchParams)
             next.delete(REGION_WINDOW_PARAM)
-            next.delete('draft')
             next.delete('climateResult')
             const qs = next.toString()
             navigate(`/worlds/${worldName}/globe/${id}${qs ? `?${qs}` : ''}`)
@@ -412,9 +400,9 @@ export default function GlobeViewerPage() {
       )}
 
       {/* Main content */}
-      <div className="relative isolate min-h-0 flex-1">
+      <div className="relative isolate flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* === Mobile layout (visible only < md) === */}
-        <div className="flex flex-col min-h-0 lg:hidden absolute inset-0">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:hidden">
           <div className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
               {!displayTexture ? (
@@ -471,7 +459,7 @@ export default function GlobeViewerPage() {
                 globePointProjectRef={globePointProjectRef}
               />
             )}
-            {!trialActive && <>{particleMode ? (
+            <>{particleMode ? (
               <>
                 <FlowParticles
                   projectRef={globePointProjectRef}
@@ -523,7 +511,7 @@ export default function GlobeViewerPage() {
               windOpacity={display.state.layers.windError ?? 0}
               deviation
             />
-            </>}
+            </>
             {legend()}
           </div>
           {!cleanMode && (
@@ -533,7 +521,7 @@ export default function GlobeViewerPage() {
               cursor={cursor}
               onClose={clearSelection}
               covered={trial.open}
-              trialMode={trialActive || Boolean(epsDemo)} trial={epsDemo ? null : trial.preview}
+              trialMode={Boolean(epsDemo)}
               inspection={inspection}
             />
           )}
@@ -556,7 +544,7 @@ export default function GlobeViewerPage() {
       </div>
 
         {/* === Desktop layout (≥ md) === */}
-        <div className="hidden lg:flex absolute inset-0">
+        <div className="hidden min-h-0 min-w-0 flex-1 lg:flex">
           {/* Left panel: layers */}
           {!cleanMode && (
           <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto p-3 space-y-4">
@@ -630,7 +618,7 @@ export default function GlobeViewerPage() {
               globePointProjectRef={globePointProjectRef}
             />
           )}
-          {!trialActive && <>{particleMode ? (
+          <>{particleMode ? (
             <>
               <FlowParticles
                 projectRef={globePointProjectRef}
@@ -682,7 +670,7 @@ export default function GlobeViewerPage() {
             windOpacity={display.state.layers.windError ?? 0}
             deviation
           />
-          </>}
+          </>
 
           {/* Recording controls — float in the globe view's bottom-right corner
               (the view area has spare room; the top bar is already crowded).
@@ -712,21 +700,20 @@ export default function GlobeViewerPage() {
           )}
         </div>
         {!cleanMode && (
-          <MapStatusBar cursor={cursor} zoom={globeZoom} hoveredCell={trialActive ? null : hoveredCellData} trial={epsDemo ? null : trial.preview}
+          <MapStatusBar cursor={cursor} zoom={globeZoom} hoveredCell={hoveredCellData}
             legend={legend(true)} onResetView={() => setViewResetRevision(revision => revision + 1)} />
         )}
       </div>
 
       {/* Right panel: cell inspector */}
       {!cleanMode && (
-      <div ref={element => { if (element) element.inert = trial.open }}
-        className="w-52 shrink-0 bg-space-panel/50 border-l border-space-border overflow-y-auto p-3">
+      <div hidden={trial.open} className={`${inspectorDesktopPane} overflow-y-auto p-3`}>
         {inspection}
       </div>
       )}
     </div>
 
-    <div className="contents" ref={trial.attachPanel} />
+    <MapTrialPaneSlot open={trial.open} desktop={desktopLayout} attach={trial.attachPanel} />
 
 {/* Help is now a standalone page at /help, opened via the ? button above. */}
   </div>

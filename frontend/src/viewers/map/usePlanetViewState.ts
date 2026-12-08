@@ -67,7 +67,7 @@ export interface PlanetViewState {
   handleMonthlyModeChange: (mode: boolean) => void
   selectMonth: (index: number) => void
   displayingMonthly: boolean
-  layerDetail: (available: ReadonlySet<ColorMode>, trialTemperature: boolean) => MapLayerDetail | undefined
+  layerDetail: (available: ReadonlySet<ColorMode>) => MapLayerDetail | undefined
 
   // --- Particle-flow display for wind / ocean-current layers (?particles=1) ---
   particleMode: boolean
@@ -148,7 +148,6 @@ export function usePlanetViewState(
   /** Planet ID from the route (optional segment on /map, mandatory on /globe). */
   routePlanetId: string | undefined,
   viewKind: PlanetViewKind,
-  trialActive = false,
   ebm?: EbmMapView | null,
 ): PlanetViewState {
   const { t } = useTranslation('map')
@@ -310,7 +309,7 @@ export function usePlanetViewState(
 
   // --- Map data queries ---
   const saved = ebm?.result.saved
-  const useOfficialMap = !(savedRoute && (saved || trialActive))
+  const useOfficialMap = !(savedRoute && saved)
   const { data: formalMeta, isError: formalMetaError } = useQuery({
     queryKey: ['mapMeta', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getMapMeta(worldName!, selectedPlanet, selectedBranch),
@@ -436,7 +435,7 @@ export function usePlanetViewState(
   const native = useMemo(() => importedElevation && elevation && meta && elevation.length === elevationDims.w * elevationDims.h ? {
     elevation, width: elevationDims.w, height: elevationDims.h, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM,
   } : null, [importedElevation, elevation, meta, elevationDims, seaLevelM])
-  const koppenActive = !trialActive && activeMainLayer === 'koppen'
+  const koppenActive = activeMainLayer === 'koppen'
   const legacyObservation = worldName === 'earth' && selectedPlanet === 'planet_earth' && !selectedBranch &&
     formalMeta?.pipeline_version === 'etopo1-import'
   const koppenProduct = koppenProductFor(formalMeta?.koppen, legacyObservation, !!ebm)
@@ -446,8 +445,8 @@ export function usePlanetViewState(
   const { texture: scalarThematic, data: monthlyData, loading: monthlyLoading, displayingMonthly } = useMonthlyClimate({
     worldName, planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
     trialData: ebm?.result.monthly,
-    field: !trialActive && isScalarLayer(activeMainLayer) ? activeMainLayer : null,
-    active: !trialActive && (koppenActive || monthlyMode || isMonthlyLayer(activeColorMode)),
+    field: isScalarLayer(activeMainLayer) ? activeMainLayer : null,
+    active: koppenActive || monthlyMode || isMonthlyLayer(activeColorMode),
     monthlyMode, downscale, native, seaLevelM,
     cvtMesh: cvtMesh ?? null, cellIdMap,
     ...meshTextureSize, flipHorizontal: false,
@@ -456,7 +455,7 @@ export function usePlanetViewState(
     downscale, monthlyData, cvtMesh ?? null, cellIdMap,
     meshTextureSize.width, meshTextureSize.height, seaLevelM, native)
   const koppenTexture = observedKoppen.texture ?? koppenDownscale.texture
-  const layerDetail: PlanetViewState['layerDetail'] = (available, trialTemperature) => {
+  const layerDetail: PlanetViewState['layerDetail'] = available => {
     if (koppenActive && koppenProduct.source === 'observed') {
       return available.has('koppen') ? {
         observed: true, downscaled: observedRaster && observedDetail && !observedKoppen.failed,
@@ -465,7 +464,7 @@ export function usePlanetViewState(
     }
     return {
       downscaled: downscale, onChange: setDownscale, pending: koppenDownscale.pending,
-      available: trialActive ? trialTemperature : koppenDownscale.available ||
+      available: koppenDownscale.available ||
         (Boolean(cvtMesh) && isScalarLayer(activeMainLayer) && available.has(activeMainLayer)),
     }
   }

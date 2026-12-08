@@ -7,7 +7,7 @@ from dreamulator.map.layout import PlanetLayout
 def test_cli_rebuilds_ebm_cache_and_repairs_incomplete_fast_cache(tmp_path: Path) -> None:
     engine = ClimateEngine(tmp_path, 1)
     engine.prefer_fast_solver = True
-    engine.__dict__["_fast_runtime"] = ("node", None)
+    engine.__dict__["_fast_runtime"] = ("node", None, False)
     summary = engine.output_path("climate_summary.yaml")
     summary.parent.mkdir(parents=True)
     summary.write_text("climate_source: engine\n", encoding="utf-8")
@@ -53,6 +53,7 @@ def test_cli_keeps_legacy_saved_greenhouse_override(tmp_path: Path) -> None:
     )
     engine = ClimateEngine(tmp_path, 1, layer_input_dirs={"climate": input_directory})
     engine.prefer_fast_solver = True
-    node, reason = engine._fast_runtime
+    node, reason, required = engine._fast_runtime
     assert node is None
+    assert not required
     assert reason and "saved albedo or greenhouse override" in reason

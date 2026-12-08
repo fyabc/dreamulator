@@ -1,4 +1,5 @@
 import type { createT21SpectralTables } from './spectralTransform'
+import type { EpsMapForcing } from './mapForcing'
 
 export type EpsMapSurface =
   | { kind: 'mesh'; samples: Float64Array }
@@ -8,6 +9,7 @@ export interface EpsMapInput {
   surface: EpsMapSurface
   radiusM: number
   gravityMPerS2: number
+  forcing: EpsMapForcing
 }
 
 type T21Grid = ReturnType<typeof createT21SpectralTables>['grid']

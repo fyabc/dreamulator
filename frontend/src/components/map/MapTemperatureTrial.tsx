@@ -3,45 +3,43 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 import { isStaticMode } from '../../api/mode'
 import type { ClimateTrialResult } from '../../api/climateTrials'
-import type { TemperaturePreview } from '../../playground/temperaturePreview'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { EpsTrialControls } from './OurEpsDemo'
+import { trialPaneContent } from './MapInspectorFields'
 import { ClimateModelPicker } from '../../playground/ClimateModelPicker'
 
-const TemperatureLab = lazy(() => import('../../playground/TemperatureLab'))
 const EbmClimateLab = lazy(() => import('../../playground/EbmClimateLab'))
 const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
 export const trialPanelId = 'map-climate-trial'
 export const trialButtonId = 'map-climate-trial-button'
 
-export function MapTemperatureTrial({ open, onClose, search, onPreview, onResult, onShow, onSavedError, epsDemo, epsSourceReady, onRunEps, embedded = false }: {
+export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, onSavedError, epsDemo, epsSourceReady, onRunEps, referenceOnly, embedded = false }: {
   open: boolean
   onClose: () => void
   search: URLSearchParams
-  onPreview: (preview: TemperaturePreview | null) => void
   onResult: (result: ClimateTrialResult) => void
   onShow: () => void
   onSavedError: () => void
   epsDemo?: OurEpsDemo
   epsSourceReady: boolean
   onRunEps: () => void
+  referenceOnly: boolean
   embedded?: boolean
 }) {
   const { t } = useTranslation('playground')
   const location = useLocation()
-  const [previewMode, setPreviewMode] = useState(false)
   const [requestedModel, setModel] = useState<'ebm' | 'eps'>('ebm')
   const model = epsDemo ? requestedModel : 'ebm'
-  const saved = !search.has('draft') && search.has('climateResult')
-  const browser = isStaticMode() && !search.has('draft') && !saved
-  const preview = search.has('draft') || (browser && previewMode)
+  const saved = search.has('climateResult')
   const closeButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (open) closeButton.current?.focus({ preventScroll: true })
   }, [open])
 
-  const content = <>
-    {!preview && (!saved || epsDemo) && <div className="mb-3">
+  const content = referenceOnly
+    ? <p role="status" className="text-xs leading-relaxed text-gray-300">{t('ebm.error.reference_anchor')}</p>
+    : <>
+    {(!saved || epsDemo) && <div className="mb-3">
       <ClimateModelPicker value={model} epsAvailable={Boolean(epsDemo)} onChange={value => {
         if (value === 'ebm') epsDemo?.exit()
         setModel(value)
@@ -49,20 +47,13 @@ export function MapTemperatureTrial({ open, onClose, search, onPreview, onResult
     </div>}
     {model === 'eps' && epsDemo && <EpsTrialControls trial={epsDemo} inputReady={epsSourceReady} onRun={onRunEps} />}
     <div hidden={model === 'eps'}>
-      {import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && !isStaticMode() && !saved && !preview &&
+      {import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && !isStaticMode() && !saved &&
         <Link to="/dev/eps" state={{ backTo: location.pathname + location.search }} className="atlas-tool-button mb-3 text-xs">
           {t('epsPreview.open')}
         </Link>}
       <Suspense fallback={<p role="status" className="text-xs text-gray-400">{t('ebm.readingInputs')}</p>}>
-        {preview ? <>
-          {browser && <button type="button" onClick={() => setPreviewMode(false)} className="atlas-tool-button mb-2 min-h-9 text-xs">
-            {t('ebm.browser.useEbm')}
-          </button>}
-          <TemperatureLab search={search} map={{ onPreview, onShowPreview: onShow }} />
-        </>
-          : saved ? <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
-          : <EbmClimateLab search={search} open={open && model === 'ebm'} onResult={onResult} onShow={onShow}
-              onPreviewMode={browser ? () => setPreviewMode(true) : undefined} />}
+        {saved ? <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
+          : <EbmClimateLab search={search} open={open && model === 'ebm'} onResult={onResult} onShow={onShow} />}
       </Suspense>
     </div>
   </>
@@ -70,7 +61,7 @@ export function MapTemperatureTrial({ open, onClose, search, onPreview, onResult
 
   return (
     <section id={trialPanelId} hidden={!open} aria-labelledby={`${trialPanelId}-title`}
-      className={`${open ? 'flex' : 'hidden'} absolute inset-x-0 bottom-0 z-[35] max-h-[min(100%,48dvh)] flex-col rounded-t-lg border border-space-border bg-space-panel shadow-xl lg:inset-y-0 lg:left-auto lg:right-0 lg:w-80 lg:max-h-none lg:rounded-none`}
+      className={`${open ? 'flex' : 'hidden'} ${trialPaneContent}`}
       onKeyDown={event => {
         if (event.key !== 'Escape' || event.defaultPrevented) return
         event.preventDefault()
@@ -79,7 +70,7 @@ export function MapTemperatureTrial({ open, onClose, search, onPreview, onResult
       }}>
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-space-border px-3 py-1">
         <h2 id={`${trialPanelId}-title`} className="text-sm font-semibold text-gray-100">
-          {t(preview ? 'ebm.previewTitle' : saved ? 'ebm.saved.title' : 'map:parameterLab.browserTitle')}
+          {t(saved ? 'ebm.saved.title' : 'map:parameterLab.browserTitle')}
         </h2>
         <button ref={closeButton} type="button" onClick={onClose} className="atlas-tool-button text-xs">{t('trial.collapse')}</button>
       </header>

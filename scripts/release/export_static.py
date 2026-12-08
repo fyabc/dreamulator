@@ -338,8 +338,16 @@ def _export_browser_trial(
         mesh_name = MESH_FILENAME if same_mesh else "climate_trial_mesh.bin"
         config = asdict(source.config)
         forcing = TrialForcing.from_config(source.config).model_dump(mode="json")
+        co2 = source.co2_mole_fraction
         ready = json.dumps(
-            {**manifest, "cells": cells, "mesh": mesh_name, "forcing": forcing, "config": config},
+            {
+                **manifest,
+                "cells": cells,
+                "mesh": mesh_name,
+                "forcing": forcing,
+                "config": config,
+                **({"co2MoleFraction": co2} if co2 is not None else {}),
+            },
             allow_nan=False,
             separators=(",", ":"),
         )

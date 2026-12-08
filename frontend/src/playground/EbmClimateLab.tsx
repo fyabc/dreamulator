@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { api } from '../api/client'
+import { isStaticMode } from '../api/mode'
 import type { ClimateTrialForcing, ClimateTrialResult } from '../api/climateTrials'
 import { savedClimateKey, savedClimateMapPath } from '../api/climateTrials'
 import { projectsKey } from '../projects/projectStore'
@@ -12,20 +13,17 @@ import { EbmTrialProgress } from './EbmTrialProgress'
 const fields = [
   { key: 'axial_tilt_deg', label: 'tilt', min: 0, max: 90 },
   { key: 'rotation_period_days', label: 'rotation', min: 0 },
-  { key: 'albedo', label: 'albedo', min: 0, max: 1 },
-  { key: 'greenhouse_warming_k', label: 'greenhouse', min: 0 },
 ] as const
 
 function errorCode(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export default function EbmClimateLab({ search, open, onResult, onShow, onPreviewMode }: {
+export default function EbmClimateLab({ search, open, onResult, onShow }: {
   search: URLSearchParams
   open: boolean
   onResult: (result: ClimateTrialResult) => void
   onShow: () => void
-  onPreviewMode?: () => void
 }) {
   const { t, i18n } = useTranslation('playground')
   const queryClient = useQueryClient()
@@ -41,14 +39,17 @@ export default function EbmClimateLab({ search, open, onResult, onShow, onPrevie
   const [branchName, setBranchName] = useState('')
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
-  const browser = Boolean(onPreviewMode)
+  const browser = isStaticMode()
   const inputs = useQuery({
     queryKey: ['climate-trial-inputs', world, planet, branch],
     queryFn: () => api.getClimateTrialInputs(world, planet, branch), retry: false,
   })
   const start = useMutation({
     mutationFn: async ({ forcing, signal }: { forcing: ClimateTrialForcing; signal: AbortSignal }) => ({
-      job: await api.startClimateTrial(world, planet, branch, forcing, signal), forcing,
+      job: await api.startClimateTrial(world, planet, branch, {
+        axial_tilt_deg: forcing.axial_tilt_deg,
+        rotation_period_days: forcing.rotation_period_days,
+      }, signal), forcing,
     }),
   })
   const id = start.data?.job.id
@@ -194,9 +195,6 @@ export default function EbmClimateLab({ search, open, onResult, onShow, onPrevie
       {retry && <button type="button" className="atlas-tool-button text-xs" onClick={() => void retry()}>{t('trial.retry')}</button>}
       <details className="text-gray-300"><summary className="cursor-pointer">{t('error.details')}</summary>
         <p className="max-h-40 overflow-auto whitespace-pre-wrap break-words">{job?.error_detail ?? reason}</p></details>
-    </div>}
-    {onPreviewMode && !busy && <div className="border-t border-space-border pt-2">
-      <button type="button" onClick={onPreviewMode} className="atlas-tool-button min-h-9 text-xs">{t('ebm.browser.usePreview')}</button>
     </div>}
   </form>
 }

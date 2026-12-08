@@ -109,7 +109,7 @@ export async function saveBrowserEbm(id: string, scope: BrowserJob['scope'], loa
   return result.metadata
 }
 
-export type BrowserEbmSource = Pick<BrowserEbmRequest, 'config' | 'cells' | 'mesh'> & {
+export type BrowserEbmSource = Pick<BrowserEbmRequest, 'config' | 'cells' | 'mesh' | 'co2MoleFraction'> & {
   forcing: ClimateTrialForcing
   buildSolver?: BrowserClimateSolver
 }

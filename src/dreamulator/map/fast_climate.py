@@ -87,7 +87,9 @@ def _footprints(mesh: CVTMesh) -> csr_matrix:
     return csr_matrix((weights, (cells, grid.ravel())), shape=(mesh.num_cells, _ROWS * _COLUMNS))
 
 
-def _forcing(config: TerrainPipelineConfig, planet: Planet | None, seed: int) -> dict[str, object]:
+def _forcing(
+    config: TerrainPipelineConfig, planet: Planet | None, seed: int, co2_mole_fraction: float | None
+) -> dict[str, object]:
     """Map the resolved world forcing to the same physical inputs used in the fast core."""
     period_days = config.orbital_period_days
     values: dict[str, object] = {
@@ -111,14 +113,10 @@ def _forcing(config: TerrainPipelineConfig, planet: Planet | None, seed: int) ->
             % 360,
         },
     }
-    if (
-        planet is not None
-        and planet.atmosphere is not None
-        and "CO2" in planet.atmosphere.composition
-    ):
-        values["pco2Bar"] = (
-            planet.atmosphere.composition["CO2"] * config.surface_pressure_hpa / 1000
-        )
+    if co2_mole_fraction is None and planet is not None and planet.atmosphere is not None:
+        co2_mole_fraction = planet.atmosphere.composition.get("CO2")
+    if co2_mole_fraction is not None:
+        values["pco2Bar"] = co2_mole_fraction * config.surface_pressure_hpa / 1000
     return values
 
 
@@ -161,6 +159,7 @@ def solve_fast_climate(
     solve_grid: FastGridSolver,
     *,
     on_project: Callable[[], None] | None = None,
+    co2_mole_fraction: float | None = None,
 ) -> dict[str, float]:
     """Prepare the spherical overlaps and write the solver's result back to the CVT mesh."""
     if mesh.num_cells == 0:
@@ -182,7 +181,7 @@ def solve_fast_climate(
     )
     preparing = time.perf_counter() - start
     start = time.perf_counter()
-    packed, metadata = solve_grid(surface, _forcing(config, planet, seed))
+    packed, metadata = solve_grid(surface, _forcing(config, planet, seed, co2_mole_fraction))
     points = _ROWS * _COLUMNS
     if packed.size != (7 * _MONTHS + 1) * points or not np.isfinite(packed).all():
         raise ValueError("Invalid grid returned by the TypeScript climate core")
@@ -219,10 +218,8 @@ def solve_fast_climate(
     }
 
 
-def simulate_fast_climate(
-    mesh: CVTMesh, config: TerrainPipelineConfig, planet: Planet, seed: int, node: str
-) -> dict[str, float]:
-    """Run the shared mesh adapter with a local Node process as the grid solver."""
+def node_grid_solver(node: str) -> FastGridSolver:
+    """Create the same offline Node bridge for builds and climate trials."""
 
     def solve_grid(
         surface: np.ndarray, forcing: dict[str, object]
@@ -246,6 +243,13 @@ def simulate_fast_climate(
                 raise ValueError(f"Node quick climate exited with code {completed.returncode}")
             return np.fromfile(directory / "climate.f32", dtype="<f4"), json.loads(completed.stdout)
 
+    return solve_grid
+
+
+def simulate_fast_climate(
+    mesh: CVTMesh, config: TerrainPipelineConfig, planet: Planet, seed: int, node: str
+) -> dict[str, float]:
+    """Run the shared mesh adapter with a local Node process as the grid solver."""
     _console.print(f"  [dim]Prepare 360 × 180 climate grid from {mesh.num_cells:,} cells[/dim]")
 
     def report_projection() -> None:
@@ -254,7 +258,7 @@ def simulate_fast_climate(
         )
 
     timings = solve_fast_climate(
-        mesh, config, planet, seed, solve_grid, on_project=report_projection
+        mesh, config, planet, seed, node_grid_solver(node), on_project=report_projection
     )
     timings["node_climate"] = timings.pop("solve_grid")
     timings["node_exchange"] = timings.pop("grid_exchange")

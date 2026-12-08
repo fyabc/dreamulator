@@ -1,11 +1,10 @@
-import { memo, useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
-import type { TemperaturePreview } from '../../playground/temperaturePreview'
 import { MODEL_JANUARY_INDEX } from '../../playground/temperatureDraft'
 import type { CVTMesh, VoronoiCell } from '../../viewers/map/types'
 import AtlasIcon from '../AtlasIcon'
-import { cellMonthlySeries, climateWindowLabel, isMonthlyLayer, monthlyLayers, officialMonthlyMeans, trialLandTemperatureMeans, type MonthlyLayer } from './climateTime'
+import { cellMonthlySeries, climateWindowLabel, isMonthlyLayer, monthlyLayers, officialMonthlyMeans, type MonthlyLayer } from './climateTime'
 
 interface TimeControlProps {
   monthlyMode: boolean
@@ -115,24 +114,24 @@ function cachedMonthlyMeans(layer: MonthlyLayer, monthly: MonthlyClimateData,
   return means
 }
 
-export const MapTimeControl = memo(function MapTimeControl({ trialMode, preview, mesh, layer, monthlyData, cell, ...official }:
+export const MapTimeControl = memo(function MapTimeControl({ mesh, layer, monthlyData, cell, ...official }:
   Omit<TimeControlProps, 'climateAvailable' | 'series' | 'hideModeToggleOnDesktop'> & {
-    trialMode: boolean; preview: TemperaturePreview | null; mesh: CVTMesh | null
+    mesh: CVTMesh | null
     layer: string | null; monthlyData: MonthlyClimateData | null
     /** Hovered or pinned cell: the chart follows it instead of the layer mean. */
     cell?: VoronoiCell | null
   }) {
   const { t } = useTranslation('map')
   const monthlyLayer = isMonthlyLayer(layer) ? layer : null
-  const means = useMemo(() => !trialMode && monthlyData && mesh && monthlyLayer
-    ? cachedMonthlyMeans(monthlyLayer, monthlyData, mesh) : undefined, [trialMode, monthlyData, mesh, monthlyLayer])
-  const cellValues = useMemo(() => !trialMode && monthlyData && mesh && monthlyLayer && cell
+  const means = useMemo(() => monthlyData && mesh && monthlyLayer
+    ? cachedMonthlyMeans(monthlyLayer, monthlyData, mesh) : undefined, [monthlyData, mesh, monthlyLayer])
+  const cellValues = useMemo(() => monthlyData && mesh && monthlyLayer && cell
     ? cellMonthlySeries(monthlyLayer, monthlyData, mesh.cells, cell) : undefined,
-  [trialMode, monthlyData, mesh, monthlyLayer, cell])
+  [monthlyData, mesh, monthlyLayer, cell])
   // Pre-compute the two quick-switch layers' means during idle so the first
   // selection does not pay the cells × months scan on the click.
   useEffect(() => {
-    if (trialMode || !monthlyData || !mesh) return
+    if (!monthlyData || !mesh) return
     let cancelled = false
     const layers: MonthlyLayer[] = ['temperature', 'precipitation']
     let index = 0
@@ -148,9 +147,8 @@ export const MapTimeControl = memo(function MapTimeControl({ trialMode, preview,
     }
     schedule()
     return () => { cancelled = true }
-  }, [trialMode, monthlyData, mesh])
+  }, [monthlyData, mesh])
 
-  if (trialMode) return <TrialTimeControl preview={preview} layer={layer} />
   const values = cellValues ?? means
   const scope = cellValues ? 'cell' as const : 'layer' as const
   return <TimeControl {...official} climateAvailable hideModeToggleOnDesktop loading={official.loading && monthlyLayer != null} series={values && monthlyLayer ? {
@@ -159,28 +157,3 @@ export const MapTimeControl = memo(function MapTimeControl({ trialMode, preview,
     first: monthlyData?.month0 === 'vernal_equinox' && values.length === 12 ? MODEL_JANUARY_INDEX : 0,
   } : undefined} />
 })
-
-function TrialTimeControl({ preview, layer }: { preview: TemperaturePreview | null; layer: string | null }) {
-  const [lastMonth, setLastMonth] = useState(0)
-  const monthly = preview?.monthly
-  const terrain = preview?.terrain
-  const periods = preview?.periods
-  const means = useMemo(() => layer === 'temperature' && monthly && terrain && periods
-    ? trialLandTemperatureMeans(periods.map(({ modelIndex }) => monthly[modelIndex]), terrain) : undefined,
-  [layer, monthly, terrain, periods])
-  const index = periods?.findIndex(({ modelIndex }) => modelIndex === preview?.period) ?? -1
-  const selectMonth = (month: number) => {
-    const period = periods?.[month]
-    if (period) {
-      setLastMonth(month)
-      preview?.selectPeriod(period.modelIndex)
-    }
-  }
-  return <TimeControl monthlyMode={index >= 0} monthIndex={index} climateAvailable={Boolean(periods?.length)}
-    onMonthlyModeChange={monthlyMode => {
-      if (monthlyMode && index < 0) selectMonth(lastMonth)
-      if (!monthlyMode) preview?.selectPeriod('annual')
-    }} onSelectMonth={selectMonth} series={means && periods ? {
-      layer: 'temperature', means, labelAt: month => periods[month].label, first: 0, scope: 'layer',
-    } : undefined} />
-}

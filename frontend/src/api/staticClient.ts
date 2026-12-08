@@ -18,6 +18,7 @@ import type { ParameterDefaults } from '../projects/worldParameters'
 import type { ClimateTrialForcing } from './climateTrials'
 import type { BrowserEbmSource } from '../playground/browserEbm'
 import type { HeightmapWorld } from '../projects/heightmapWorld'
+import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
 
 interface DocumentMeta {
@@ -73,10 +74,13 @@ async function browserEbmSource(world: string, planet: string, branch: string | 
     signal?.throwIfAborted()
     if (!input) throw new Error('browser_unavailable')
     if (input.meshCells > 20_000) throw new Error('browser_grid_limit')
-    const parameters = await staticApi.getWorldParameters(world, branch)
+    const [parameters, catalog] = await Promise.all([
+      staticApi.getWorldParameters(world, branch), staticApi.getSystemCatalog(world, branch),
+    ])
     const planetSettings = parameters.planet
-    return heightmapEbmSource(planetSettings ? { ...input, params: { ...input.params,
+    const source = heightmapEbmSource(planetSettings ? { ...input, params: { ...input.params,
       rotationDays: planetSettings.rotation_period_days, albedo: planetSettings.albedo } } : input)
+    return { ...source, co2MoleFraction: catalog.bodies?.find(body => body.id === planet)?.atmosphere?.composition?.CO2 }
   }
   const scope = `/worlds/${encodeURIComponent(world)}${branch ? `/branches/${encodeURIComponent(branch)}` : ''}`
   const directory = `${DATA_BASE}${scope}/maps/${encodeURIComponent(planet)}/`
@@ -357,9 +361,14 @@ export const staticApi = {
   startClimateTrial: async (world: string, planet: string, branch: string | null,
     forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, purpose: 'trial' | 'build' = 'trial') => {
     const source = await browserEbmSource(world, planet, branch, signal)
+    if (purpose === 'trial' && (forcing.albedo !== undefined || forcing.greenhouse_warming_k !== undefined)) {
+      throw new Error('fast_legacy_override')
+    }
+    if (purpose === 'trial' && source.co2MoleFraction === 0) throw new Error('fast_zero_co2')
     const { startBrowserEbm } = await import('../playground/browserEbm')
     return startBrowserEbm({ config: source.config, cells: source.cells, mesh: source.mesh, forcing,
-      climateSolver: purpose === 'build' ? source.buildSolver ?? 'ebm' : 'ebm',
+      climateSolver: purpose === 'build' ? source.buildSolver ?? 'ebm' : 'orogen',
+      co2MoleFraction: purpose === 'trial' ? source.co2MoleFraction : undefined,
       runtime: new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
       solver: new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href }, signal, { world, planet, branch })
   },
@@ -422,8 +431,13 @@ export const staticApi = {
     return fetchStaticJson<any[]>(`${astronomyScope(name, branch)}/planets.json`, () => [])
   },
 
-  getSystemCatalog: (name: string, branch?: string | null) =>
-    fetchStaticJson<SystemCatalog>(`${astronomyScope(name, branch)}/system_catalog.json`),
+  getSystemCatalog: async (name: string, branch?: string | null): Promise<SystemCatalog> => {
+    const project = await browserProject(name)
+    if (!project) return fetchStaticJson<SystemCatalog>(`${astronomyScope(name, branch)}/system_catalog.json`)
+    if (branch || !project.creationSnapshot || !hasProjectHeightmap(project)) return {}
+    const { readBrowserHeightmapCatalog } = await import('../projects/browserWorldOverview')
+    return readBrowserHeightmapCatalog(project.creationSnapshot)
+  },
 
   getSky: async (name: string, query: SkyQuery, signal?: AbortSignal) => {
     const { runBrowserSky } = await import('../viewers/sky/browserSky')

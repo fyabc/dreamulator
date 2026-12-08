@@ -1,31 +1,39 @@
 import type { EpsLiveFrame, EpsLiveRun } from '../playground/epsLiveClimate'
 import { HELD_SUAREZ_CONFIG } from './heldSuarez'
+import { epsCo2MassFraction, type EpsMapForcing } from './mapForcing'
 import { SIGMA_LAYER_COUNT } from './sigmaColumn'
 import { createT21SpectralTransform } from './spectralTransform'
 import { regridEpsSurface, type EpsMapInput } from './mapSurface'
 import { createT21WebGpuTransform } from './spectralWebGpu'
 import { createStockRestAtmosphere } from './stockColdStart'
 import { prepareStockComparisonRun } from './stockCoupledProbe'
-import type { StockCoupledState } from './stockCoupledStep'
+import { createStockAdiabaticWebGpu } from './stockAdiabaticWebGpu'
+import { stockGpuMaxBatchSteps } from './stockColumnWebGpu'
+import { createStockColumnWebGpu } from './stockLongwaveWebGpu'
+import { createStockSurfaceWebGpu } from './stockSurfaceWebGpu'
+import { createStockCoupledWebGpu } from './stockCoupledWebGpu'
 
-export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput } | { type: 'advance' }
+export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput } | { type: 'pause' | 'resume' }
 export type StockMapClimateReply =
-  | { type: 'ready'; run: EpsLiveRun; device: string; landCells: number; peakM: number }
+  | { type: 'ready'; run: EpsLiveRun; device: string; landCells: number; peakM: number; forcing: EpsMapForcing }
   | { type: 'frame'; frame: EpsLiveFrame }
+  | { type: 'paused' }
   | { type: 'error'; message: string }
 
 const secondsPerStep = 900
-const stepsPerDay = 96
-const daysPerMonth = 30
-const daysPerYear = 12 * daysPerMonth
+const secondsPerDay = 86_400
+const snapshotIntervalMs = 100
 
 /** Regrid the active world's surface and prepare the stock cold start. */
-async function prepareMapClimate({ surface: source, radiusM, gravityMPerS2 }: EpsMapInput) {
+async function prepareMapClimate({ surface: source, radiusM, gravityMPerS2, forcing }: EpsMapInput) {
   if (![radiusM, gravityMPerS2].every(value => Number.isFinite(value) && value > 0)) {
     throw new RangeError('EPS requires a positive radius and surface gravity')
   }
+  const rotationPeriodS = forcing.rotationPeriodDays * secondsPerDay
+  const stepsPerSolarDay = Math.round(rotationPeriodS / secondsPerStep)
+  const stepsPerOrbit = Math.round(forcing.orbitalPeriodDays * secondsPerDay / secondsPerStep)
   const geometry = { ...HELD_SUAREZ_CONFIG, radiusM, gravityMPerS2,
-    rotationRadPerS: 2 * Math.PI / (secondsPerStep * stepsPerDay) }
+    rotationRadPerS: 2 * Math.PI / rotationPeriodS, referencePressurePa: forcing.seaLevelPressurePa }
   const transform = createT21SpectralTransform(radiusM)
   const { mask, elevationM } = regridEpsSurface(source, transform.grid)
   const raw = elevationM.map(value => value * gravityMPerS2)
@@ -42,29 +50,31 @@ async function prepareMapClimate({ surface: source, radiusM, gravityMPerS2 }: Ep
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(surface))
   const boundarySha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
   const manifest = { format: 'dreamulator-eps-seasonal-comparison-v6', boundarySha256,
-    rotationPeriodDays: 1, orbitalPeriodDays: daysPerYear, stellarFluxWPerM2: 1361,
-    eccentricity: 0, obliquityDeg: 23.44, periapsisSolarLongitudeDeg: 0, epochMeanAnomalyDeg: 0,
+    ...forcing,
     epochPrimeMeridianRightAscensionDeg: 0, radiusM: parameters.radiusM, referencePressurePa: parameters.referencePressurePa,
-    carbonDioxideMassFraction: 0.0006, waterContinuumPerGPerCm2: 0.024, convectiveCloudRainfallDayS: 86_400,
+    carbonDioxideMassFraction: epsCo2MassFraction(forcing.co2MoleFraction, parameters.gasConstantJPerKgK),
+    waterContinuumPerGPerCm2: 0.024, convectiveCloudRainfallDayS: secondsPerDay,
     criticalRelativeHumidityByLayer: Array.from({ length: SIGMA_LAYER_COUNT }, (_, layer) =>
       layer === 0 || layer === SIGMA_LAYER_COUNT - 1 ? 0.95 : 0.85),
     shortwaveVisibleFraction: 0.5, shortwaveRayleighSpectralScale: 1, openOceanAlbedo: oceanOptics.openWater[0],
     initialSeaTemperatureK: 288, initialLandTemperatureK: 288, warmLandSnowAlbedo: landOptics.meltingSnow[0],
     coldLandSnowAlbedo: landOptics.coldSnow[0], seaIceAlbedoAt273K: oceanOptics.iceAt273K[0],
     maximumSeaIceAlbedo: oceanOptics.maximumIce[0],
-    stockCalendar: { stepS: secondsPerStep, startStep: 0, stepsPerSolarDay: stepsPerDay, stepsPerOrbit: daysPerYear * stepsPerDay } }
-  const clock = { startStep: 0, nominalStepS: secondsPerStep, spectralStepS: secondsPerStep, landStepS: secondsPerStep,
+    stockCalendar: { stepS: secondsPerStep, startStep: 0, stepsPerSolarDay, stepsPerOrbit } }
+  const clock = { startStep: 0, nominalStepS: secondsPerStep, spectralStepS: rotationPeriodS / stepsPerSolarDay, landStepS: secondsPerStep,
     iceStepS: secondsPerStep, oceanStepS: secondsPerStep }
   const model = await prepareStockComparisonRun({ surface, comparison: JSON.stringify({ format: 'dreamulator-eps-stock-step-v2',
     manifest, clock, parameters, seaLevelPressurePa: geometry.referencePressurePa }) })
-  return { model, landCells: mask.reduce((total, value) => total + value, 0), peakM: Math.max(...elevationM) }
+  return { model, clock, stepsPerOrbit, landCells: mask.reduce((total, value) => total + value, 0), peakM: Math.max(...elevationM) }
 }
 
-/** Express elapsed model seconds on the trial's 360-day calendar. */
-function modelDate(elapsedS: number) {
-  const day = Math.floor(elapsedS / 86_400)
-  return { year: Math.floor(day / daysPerYear) + 1, month: Math.floor(day % daysPerYear / daysPerMonth) + 1,
-    day: day % daysPerMonth + 1, hour: Math.floor(elapsedS % 86_400 / 3600), minute: Math.floor(elapsedS % 3600 / 60) }
+/** Divide each elapsed stellar orbit into twelve model months with 24-hour days. */
+function modelDate(step: number, stepsPerOrbit: number) {
+  const months = Math.floor(step * 12 / stepsPerOrbit)
+  const elapsed = (step - Math.ceil(months * stepsPerOrbit / 12)) * secondsPerStep
+  return { year: Math.floor(months / 12) + 1, month: months % 12 + 1,
+    day: Math.floor(elapsed / secondsPerDay) + 1, hour: Math.floor(elapsed % secondsPerDay / 3600),
+    minute: Math.floor(elapsed % 3600 / 60) }
 }
 
 /** Report initialization or integration errors to the host, which terminates the Worker. */
@@ -73,35 +83,43 @@ function fail(error: unknown) {
   self.postMessage(reply)
 }
 
-/** Open the coupled model on hardware WebGPU and expose one completed step per request. */
+/** Initialize the reference cold step followed by resident GPU batches. */
 async function openMapClimate(runId: string, input: EpsMapInput) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (adapter?.info.isFallbackAdapter !== false) throw new Error('OurWebEPS requires a hardware WebGPU adapter.')
-  const { model, landCells, peakM } = await prepareMapClimate(input)
+  const { model, clock, stepsPerOrbit, landCells, peakM } = await prepareMapClimate(input)
   const device = await adapter.requestDevice()
   void device.lost.then(info => fail(new Error(info.message || 'The WebGPU device was lost.')))
   const spectral = await createT21WebGpuTransform(device, model.parameters.radiusM, 'stock')
-  const coupled = model.couple(spectral)
+  let state = (await model.advanceCold(spectral)).first.state
+  const atmosphere = await createStockAdiabaticWebGpu(device, model.parameters, model.terrain, 'webgpu')
+  const columns = await createStockColumnWebGpu(device, model.grid.points, model.parameters, true)
+  const surface = await createStockSurfaceWebGpu(device, model.grid, model.parameters, model.surfaceConfig)
+  if (!atmosphere.batched || !columns.batched) throw new Error('OurWebEPS could not initialize GPU batching')
+  const batch = createStockCoupledWebGpu(device, clock, state, atmosphere.batched, columns.batched, surface.batched,
+    model.radiationConstants(), model.cloudSettings(), model.landMask, model.sunlight)
   const { latitudesRad, longitudesRad } = model.grid
-  const run: EpsLiveRun = { format: 1, runId, solver: 'eps', solverVersion: 'ourwebeps-stock-world-surface-v1', secondsPerStep,
+  const run: EpsLiveRun = { format: 1, runId, solver: 'eps', solverVersion: 'ourwebeps-stock-map-v2', secondsPerStep,
     grid: { latitudeCentersDeg: Float64Array.from(latitudesRad, value => value * 180 / Math.PI),
       longitudeCount: longitudesRad.length, firstLongitudeDeg: longitudesRad[0] * 180 / Math.PI } }
-  let state: StockCoupledState | undefined
   return {
-    run, landCells, peakM,
+    run, landCells, peakM, forcing: input.forcing,
     device: adapter.info.description || [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join(' ') || 'WebGPU',
-    /** Advance the retained map simulation state and emit the current temperature and wind frame. */
+    /** Advance one bounded group of model steps independent of the display. */
     async advance() {
-      const result = state ? await coupled.advance(state) : (await coupled.advanceColdStart(model.coldInitialState())).first
-      state = result.state
+      state = await batch.advance(stockGpuMaxBatchSteps)
+    },
+    /** Reconstruct and publish the most recent temperature and wind snapshot. */
+    async publish() {
       const { temperatureAnomalyK, vorticity, divergence } = state.atmosphere.dry.current.layers[SIGMA_LAYER_COUNT - 1]
       const fields = await spectral.batch({ synthesize: [[temperatureAnomalyK]], windFromVorticityDivergence: [[vorticity, divergence]] })
       const wind = fields.windFromVorticityDivergence[0]
       const lowestLayerTemperatureK = Float32Array.from(fields.synthesize[0], value => value + model.parameters.referenceTemperatureK)
       const lowestLayerWindEastMs = Float32Array.from(wind.east)
       const lowestLayerWindNorthMs = Float32Array.from(wind.north)
-      const frame: EpsLiveFrame = { kind: 'instantaneous', runId, step: state.elapsedS / secondsPerStep,
-        modelDate: modelDate(state.elapsedS), lowestLayerTemperatureK, lowestLayerWindEastMs, lowestLayerWindNorthMs }
+      const step = state.elapsedS / secondsPerStep
+      const frame: EpsLiveFrame = { kind: 'instantaneous', runId, step,
+        modelDate: modelDate(step, stepsPerOrbit), lowestLayerTemperatureK, lowestLayerWindEastMs, lowestLayerWindNorthMs }
       const reply: StockMapClimateReply = { type: 'frame', frame }
       self.postMessage(reply, { transfer: [lowestLayerTemperatureK.buffer, lowestLayerWindEastMs.buffer, lowestLayerWindNorthMs.buffer] })
     },
@@ -109,16 +127,54 @@ async function openMapClimate(runId: string, input: EpsMapInput) {
 }
 
 let climate: Awaited<ReturnType<typeof openMapClimate>> | undefined
+let running = false
+let busy = false
+let scheduled: ReturnType<typeof setTimeout> | undefined
+let lastSnapshotMs = -Infinity
 
-/** Open or advance the map simulation in response to the host's command. */
+/** Run one batch at a time and yield to pause messages between batches. */
+async function advanceClimate() {
+  scheduled = undefined
+  if (!climate || !running) return
+  busy = true
+  try {
+    await climate.advance()
+    if (!running || performance.now() - lastSnapshotMs >= snapshotIntervalMs) {
+      await climate.publish()
+      lastSnapshotMs = performance.now()
+    }
+    if (running) scheduled = setTimeout(advanceClimate, 0)
+    else self.postMessage({ type: 'paused' } satisfies StockMapClimateReply)
+  } catch (error) {
+    running = false
+    fail(error)
+  } finally {
+    busy = false
+  }
+}
+
+/** Start, pause or resume the simulation without depending on render frames. */
 self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
   try {
     if (data.type === 'start') {
       climate = await openMapClimate(data.runId, data.input)
-      const reply: StockMapClimateReply = { type: 'ready', run: climate.run, device: climate.device, landCells: climate.landCells, peakM: climate.peakM }
+      const reply: StockMapClimateReply = { type: 'ready', run: climate.run, device: climate.device, landCells: climate.landCells,
+        peakM: climate.peakM, forcing: climate.forcing }
       self.postMessage(reply)
-    } else if (climate) {
-      await climate.advance()
+      await climate.publish()
+      lastSnapshotMs = performance.now()
+      running = true
+      scheduled = setTimeout(advanceClimate, 0)
+    } else if (data.type === 'pause' && climate && running) {
+      running = false
+      clearTimeout(scheduled)
+      if (!busy) {
+        await climate.publish()
+        self.postMessage({ type: 'paused' } satisfies StockMapClimateReply)
+      }
+    } else if (data.type === 'resume' && climate && !running) {
+      running = true
+      scheduled = setTimeout(advanceClimate, 0)
     }
   } catch (error) {
     fail(error)

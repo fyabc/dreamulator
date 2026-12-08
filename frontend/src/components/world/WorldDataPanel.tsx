@@ -4,7 +4,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../AtlasIcon'
 import { isStaticMode } from '../../api/mode'
-import { temperatureTrialMapPath } from '../../playground/temperatureDraft'
 import { projectButton } from '../projects/SaveProjectResult'
 import { elevationSource, projectBytes } from '../../projects/elevationProject'
 import { deleteProject, getProject, projectKey, projectRegionPath, projectsKey, publishedWorld, removeProjectLayer, restoreWorld, updateProject } from '../../projects/projectStore'
@@ -114,11 +113,10 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
         <h3 className="text-sm font-medium text-gray-200">{t('temperatureDrafts')}</h3>
         <ul className="divide-y divide-space-border border-y border-space-border text-sm">
           {drafts.map(draft => <li key={draft.id} className="flex flex-wrap items-center gap-x-3 px-3 py-1">
-            <Link to={temperatureTrialMapPath({ world: id, planet: draft.planet, branch: draft.branch }, draft.id)}
-              className="flex min-h-11 min-w-0 flex-1 basis-48 flex-col justify-center break-words py-1.5 text-neon-cyan hover:underline">
+            <div className="flex min-h-11 min-w-0 flex-1 basis-48 flex-col justify-center break-words py-1.5">
               {draft.source}
               <span className="text-xs text-gray-400">{draft.branch || t('rootBranch')} · {new Date(draft.updatedAt).toLocaleString(i18n.language)}</span>
-            </Link>
+            </div>
             <button type="button" className="min-h-11 px-2 text-red-300 hover:underline disabled:opacity-50" disabled={busy}
               aria-label={t('deleteDraftNamed', { name: draft.source })}
               onClick={() => { if (window.confirm(t('deleteDraftNamed', { name: draft.source }))) removeDraft.mutate(draft.id) }}>{t('deleteDraft')}</button>

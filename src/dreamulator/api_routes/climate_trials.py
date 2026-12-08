@@ -27,6 +27,7 @@ from dreamulator.branch_manager import BranchManager
 from dreamulator.build_jobs import local_compute_slot
 from dreamulator.climate_trial import (
     CLIMATE_FORCING_FILENAME,
+    BranchClimateForcing,
     TrialForcing,
     TrialInputs,
     TrialProgress,
@@ -61,6 +62,7 @@ _assets: dict[Asset, tuple[str, str]] = {
 
 
 class TrialJob(BaseModel):
+    solver: Literal["orogen"] = "orogen"
     id: str
     state: Literal["queued", "running", "succeeded", "failed"]
     stage: str
@@ -75,7 +77,7 @@ class TrialJob(BaseModel):
 
 class SavedTrial(BaseModel):
     format: Literal[1] = 1
-    solver: Literal["ebm"] = "ebm"
+    solver: Literal["ebm", "orogen"] = "ebm"
     id: str
     planet: str
     branch: str | None
@@ -182,7 +184,7 @@ def _execute(run: _Run, world: Path, request: TrialRequest, memory: int) -> None
             reason = run.output / "error.txt"
             error = reason.read_text(encoding="utf-8") if reason.is_file() else "worker_failed"
             logger.warning(
-                "EBM trial %s exited %d; see %s", run.output.name, result.returncode, log.name
+                "Climate trial %s exited %d; see %s", run.output.name, result.returncode, log.name
             )
     except subprocess.TimeoutExpired:
         error = "timed_out"
@@ -301,14 +303,16 @@ def save_trial(world_name: str, planet_id: str, job_id: str) -> SavedTrial:
             raise HTTPException(409, "trial_surface_missing")
         try:
             request = TrialRequest.model_validate_json((run.output / "request.json").read_bytes())
+            inputs = TrialInputs.model_validate_json((run.output / "inputs.json").read_bytes())
             result = SavedTrial(
                 id=job_id,
+                solver=inputs.solver,
                 planet=planet_id,
                 branch=request.branch,
                 saved_at=datetime.now(UTC),
                 cells=status.cells,
                 elapsed_seconds=status.elapsed_seconds,
-                inputs=TrialInputs.model_validate_json((run.output / "inputs.json").read_bytes()),
+                inputs=inputs,
                 surface=MapMetadata.model_validate_json((run.output / "surface.json").read_bytes()),
             )
             store.mkdir(exist_ok=True, parents=True)
@@ -350,7 +354,9 @@ def save_trial_branch(
             with source.mesh_path.open("rb") as stream:
                 mesh_hash = hashlib.file_digest(stream, "sha256").hexdigest()
             config_hash = hashlib.sha256(
-                trial_config_json(source.config).encode("utf-8")
+                trial_config_json(source.config, co2_mole_fraction=source.co2_mole_fraction).encode(
+                    "utf-8"
+                )
             ).hexdigest()
             if (mesh_hash, config_hash) != (inputs.mesh_sha256, inputs.config_sha256):
                 raise HTTPException(409, "trial_source_changed")
@@ -367,8 +373,13 @@ def save_trial_branch(
                     branch.name, "climate", parent=request.branch
                 )
                 climate = staged / "layers" / "climate"
+                forcing = BranchClimateForcing(
+                    axial_tilt_deg=inputs.forcing.axial_tilt_deg,
+                    rotation_period_days=inputs.forcing.rotation_period_days,
+                    solver="orogen",
+                )
                 (climate / "input" / CLIMATE_FORCING_FILENAME).write_text(
-                    yaml.safe_dump(inputs.forcing.model_dump(exclude_none=True)), encoding="utf-8"
+                    yaml.safe_dump(forcing.model_dump(exclude_none=True)), encoding="utf-8"
                 )
                 shutil.copyfile(
                     run.output / "climate_summary.yaml",

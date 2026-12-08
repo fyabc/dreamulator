@@ -15,6 +15,7 @@ export interface BrowserEbmRequest {
   cells: number
   forcing: Partial<ClimateTrialForcing>
   config: Record<string, unknown>
+  co2MoleFraction?: number
 }
 
 type Progress = Pick<ClimateTrialJob, 'stage' | 'cells' | 'months_done' | 'months_total' | 'moisture_pass'>
@@ -58,7 +59,7 @@ self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
 
     error = 'browser_source'
     py.globals.set('trial_request', JSON.stringify({ config: request.config, forcing: request.forcing,
-      solver: request.climateSolver }))
+      solver: request.climateSolver, co2MoleFraction: request.co2MoleFraction }))
     py.globals.set('report_progress', (json: string) => send({ progress: JSON.parse(json) as Progress }))
     if (typeof request.mesh === 'string') {
       send({ progress: { stage: 'reading' } })
@@ -114,7 +115,8 @@ def solve_grid(surface, forcing):
     return np.fromfile('/climate.f32', dtype='<f4'), metadata
 
 compute_trial(
-    TrialSource(TerrainPipelineConfig.from_dict(request['config']), Path('/mesh.bin')),
+    TrialSource(TerrainPipelineConfig.from_dict(request['config']), Path('/mesh.bin'),
+                co2_mole_fraction=request.get('co2MoleFraction')),
     TrialForcing.model_validate(request['forcing']), Path('/result'),
     BROWSER_TRIAL_MAX_CELLS * 32 * 1024,
     diagnostic_pngs=False, on_progress=lambda progress: report_progress(progress.model_dump_json()),

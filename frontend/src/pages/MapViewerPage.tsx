@@ -20,7 +20,7 @@ import AtlasIcon from '../components/AtlasIcon'
 import MapLayerPanel from '../components/map/MapLayerPanel'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
-import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
+import { inspectorDesktopPane, MapInspectorPane, MapTrialPaneSlot } from '../components/map/MapInspectorFields'
 import MapLegend from '../components/map/MapLegend'
 import ClimateLegend from '../components/map/ClimateLegend'
 import MapStatusBar from '../components/map/MapStatusBar'
@@ -57,10 +57,9 @@ export default function MapViewerPage() {
   const { t } = useTranslation('map')
 
   const trial = useMapTemperatureTrial()
-  const { hasResult, epsDemo } = trial
+  const { epsDemo } = trial
   const epsMap = useEpsDemoMap(epsDemo)
-  const trialActive = hasResult && trial.mode === 'trial' && !trial.ebm && !epsDemo
-  const vs = usePlanetViewState(worldName, routePlanetId, 'map', trialActive, trial.ebm)
+  const vs = usePlanetViewState(worldName, routePlanetId, 'map', trial.ebm)
   const {
     selectedBranch,
     cleanMode, setCleanMode,
@@ -78,7 +77,7 @@ export default function MapViewerPage() {
     hoveredCellData, inspectorCell, selectedCellData, selectedCellObjects,
     importMsg, setImportMsg, handleImported,
   } = vs
-  useEpsMapSource(trial.registerEpsSource, vs)
+  useEpsMapSource(trial.registerEpsSource, vs, worldName)
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData, Boolean(uccTexture))
   const elevationReady = Boolean(elevation && elevationDims.w > 0)
   const desktopLayout = useIsDesktop()
@@ -145,39 +144,36 @@ export default function MapViewerPage() {
   const globeQS = globeSearch.size ? `?${globeSearch}` : ''
   const backSearch = new URLSearchParams()
   if (selectedBranch) backSearch.set('branch', selectedBranch)
-  if (searchParams.has('draft') || (!meta?.browser_heightmap && searchParams.has('climateResult'))) {
+  if ((!meta?.browser_heightmap && searchParams.has('climateResult'))) {
     backSearch.set('tab', 'data')
   } else if (trialFromClimate) {
     backSearch.set('tab', 'climate')
     if (selectedPlanet) backSearch.set('planet', selectedPlanet)
   }
-  const inspectionLayer = trialActive ? display.trialInspectionLayer : vs.activeColorMode
-  const showTimeControl = trialActive
-    ? Boolean(trial.preview?.periods?.length) && inspectionLayer === 'temperature'
-    : isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
+  const inspectionLayer = vs.activeColorMode
+  const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
   const inspection = <div className="space-y-3">
     {epsDemo && <EpsCurrentReadings trial={epsDemo} point={selectedCells.size === 1 ? selectedCellData : cursor} />}
     {!epsDemo && showTimeControl && <div className="border-b border-space-border pb-3">
-      <MapTimeControl mesh={cvtMesh} trialMode={trialActive} preview={trial.preview}
+      <MapTimeControl mesh={cvtMesh}
         layer={inspectionLayer}
-        monthlyData={monthlyData} loading={monthlyLoading} monthlyMode={monthlyMode} cell={trialActive ? null : inspectorCell}
+        monthlyData={monthlyData} loading={monthlyLoading} monthlyMode={monthlyMode} cell={inspectorCell}
         onMonthlyModeChange={handleMonthlyModeChange} monthIndex={monthlyMonth} onSelectMonth={selectMonth} />
     </div>}
-    <MapCellInspector trialMode={trialActive || Boolean(epsDemo)} trial={epsDemo ? null : trial.preview} cursor={cursor}
+    <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanetName} selectedCells={selectedCellObjects}
-    activeColorMode={epsDemo ? display.trialInspectionLayer : trialActive ? display.texture ? 'temperature' : 'terrain' : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
+    activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
-    monthlyMode={epsDemo ? false : trialActive ? typeof trial.preview?.period === 'number' : monthlyMode} monthlyData={trialActive || epsDemo ? null : monthlyData}
-    temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : typeof trial.preview?.period === 'number' ? trial.preview.label : undefined}
+    monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
+    temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
-    detail={epsDemo ? undefined : layerDetail(display.available, display.state.layers.temperature > 0 && Boolean(trial.preview))}
+    detail={epsDemo ? undefined : layerDetail(display.available)}
     particleMode={particleMode} onParticleModeChange={setParticleMode} />
   const legend = (inline = false) => !cleanMode && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
     currentTemperature={Boolean(epsDemo)} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
-    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta}
-    preview={trialActive ? trial.preview : null} />
+    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} />
 
   if (!worldName) {
     return <div className="text-center py-12 text-gray-400">{t('status.noWorld')}</div>
@@ -202,10 +198,10 @@ export default function MapViewerPage() {
         ) : undefined}
         backTo={`/worlds/${worldName}${backSearch.size ? `?${backSearch}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/globe/${selectedPlanet}${globeQS}` : undefined}
-        timeControls={!trialActive && <TimeModeToggle current={Boolean(epsDemo)} monthlyMode={monthlyMode}
+        timeControls={<TimeModeToggle current={Boolean(epsDemo)} monthlyMode={monthlyMode}
           onChange={handleMonthlyModeChange} />}
         layerControls={<QuickLayerSwitch state={display.state} onChange={display.onChange}
-          available={display.available} disabled={trialActive} />}
+          available={display.available} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
             climateResult={!epsDemo && meta?.browser_heightmap && trial.mode === 'trial' ? searchParams.get('climateResult') ?? undefined : undefined}
@@ -216,13 +212,13 @@ export default function MapViewerPage() {
             onPickModeChange={setRegionPicking} />
         ) : undefined}
         trialPanel={labAvailable
-          ? { id: parameterPanelId, buttonId: parameterButtonId, compact: trial.epsDemoAvailable, open: trialOpen, onToggle: trialOpen ? trial.closePanel : openTrial, label: t('workbench.parameterLab') }
-          : trialReady ? { id: trialPanelId, buttonId: trialButtonId, compact: trial.epsDemoAvailable, open: trialOpen, onToggle: trialOpen ? trial.closePanel : openTrial, label: t('workbench.parameterLab') } : undefined}
+          ? { id: parameterPanelId, buttonId: parameterButtonId, compact: trial.compactLabButton, open: trialOpen, onToggle: trialOpen ? trial.closePanel : openTrial, label: t('workbench.parameterLab') }
+          : trialReady ? { id: trialPanelId, buttonId: trialButtonId, compact: trial.compactLabButton, open: trialOpen, onToggle: trialOpen ? trial.closePanel : openTrial, label: t('workbench.parameterLab') } : undefined}
         layersOpen={leftPanelOpen && !trialOpen} onToggleLayers={() => {
           if (trialOpen) trial.closePanel()
           setLeftPanelOpen(open => !open)
         }}>
-        {!trialActive && canSelectTerrainSource && <TerrainSourceSelect value={terrainSource} onChange={setTerrainSource}
+        {canSelectTerrainSource && <TerrainSourceSelect value={terrainSource} onChange={setTerrainSource}
           width={elevationDims.w} height={elevationDims.h} cells={cvtMesh?.cells.length} />}
         {selectedPlanet && (
           <ImportElevationButton
@@ -281,9 +277,9 @@ export default function MapViewerPage() {
       )}
 
       {/* Main content */}
-      <div className="relative isolate flex min-h-0 flex-1">
+      <div className="relative isolate flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* === Mobile layout (default, hidden ≥ md) === */}
-        <div className="flex flex-col flex-1 min-w-0 lg:hidden">
+        <div className="flex flex-col flex-1 min-h-0 min-w-0 lg:hidden">
           {/* Map area — full width */}
           <div className="flex-1 flex flex-col min-h-0">
             {elevationReady ? (
@@ -297,8 +293,6 @@ export default function MapViewerPage() {
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={display.state.layers}
-                    trialTemperature={display.texture}
-                    trialTerrain={epsDemo ? null : trial.preview?.terrain}
 
                     onCursorMove={setCursor}
                     inspectTerrainOnTap={Boolean(epsDemo)}
@@ -345,7 +339,7 @@ export default function MapViewerPage() {
                     cursor={cursor}
                     onClose={clearSelection}
                     covered={trialOpen}
-                    trialMode={trialActive || Boolean(epsDemo)} trial={epsDemo ? null : trial.preview}
+                    trialMode={Boolean(epsDemo)}
                     inspection={inspection}
                   />
                 )}
@@ -377,7 +371,7 @@ export default function MapViewerPage() {
         </div>
 
         {/* === Desktop layout (≥ lg, hidden by default) === */}
-        <div className="hidden lg:flex flex-1 min-h-0">
+        <div className="hidden lg:flex flex-1 min-h-0 min-w-0">
           {/* Left panel: layers */}
           {!cleanMode && !leftPanelCollapsed && (
           <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
@@ -422,8 +416,6 @@ export default function MapViewerPage() {
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={display.state.layers}
-                    trialTemperature={display.texture}
-                    trialTerrain={epsDemo ? null : trial.preview?.terrain}
 
                     onCursorMove={setCursor}
                     inspectTerrainOnTap={Boolean(epsDemo)}
@@ -504,7 +496,7 @@ export default function MapViewerPage() {
                   )}
                 </div>
                 {!cleanMode && (
-                  <MapStatusBar cursor={cursor} zoom={displayZoom} hoveredCell={trialActive ? null : hoveredCellData} trial={epsDemo ? null : trial.preview}
+                  <MapStatusBar cursor={cursor} zoom={displayZoom} hoveredCell={hoveredCellData}
                     legend={legend(true)} onResetView={() => setViewResetRevision(revision => revision + 1)} />
                 )}
               </>
@@ -515,10 +507,10 @@ export default function MapViewerPage() {
 
           {/* Right panel: cell inspector + minimap */}
           {!cleanMode && !rightPanelCollapsed && (
-          <MapInspectorPane panelRef={element => { if (element) element.inert = trialOpen }}
+          <MapInspectorPane
             title={t('workbench.inspectorPanel')} onCollapse={() => setRightPanelCollapsed(true)}
             collapseLabel={t('workbench.collapseInspectorPanel')}
-            className={`flex ${inspectorDesktopPane}`} footer={elevation && (
+            className={`${trialOpen ? 'hidden' : 'flex'} ${inspectorDesktopPane}`} footer={elevation && (
               <div className="shrink-0 border-t border-space-border">
                 <div className="flex items-center justify-between gap-2 px-2">
                   <h3 className="text-xs font-semibold uppercase leading-none tracking-wide text-gray-500">
@@ -559,7 +551,7 @@ export default function MapViewerPage() {
           )}
         </div>
 
-        <div className="contents" ref={trial.attachPanel} />
+        <MapTrialPaneSlot open={trialOpen} desktop={desktopLayout} attach={trial.attachPanel} />
 
 {/* Help is now a standalone page at /help, opened via the ? button above. */}
       </div>

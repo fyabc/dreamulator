@@ -4,7 +4,7 @@ import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 export function EpsTrialControls({ trial, inputReady, onRun }: { trial: OurEpsDemo; inputReady: boolean; onRun: () => void }) {
   const { t, i18n } = useTranslation('playground')
   const running = ['loading', 'running', 'pausing', 'paused'].includes(trial.status)
-  const number = (value: number) => value.toLocaleString(i18n.language, { maximumFractionDigits: 1 })
+  const number = (value: number, digits = 1) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
   return <div className="space-y-3">
     <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.world.description')}</p>
     <div className="flex flex-wrap gap-2">
@@ -25,6 +25,20 @@ export function EpsTrialControls({ trial, inputReady, onRun }: { trial: OurEpsDe
     </p>}
     {trial.error && <details className="text-xs text-gray-300">
       <summary>{t('epsPreview.details')}</summary><p className="mt-1 break-words" role="alert">{trial.error}</p>
+    </details>}
+    {trial.forcing && <details className="space-y-1 text-xs text-gray-300">
+      <summary>{t('epsPreview.world.forcing')}</summary>
+      <p data-testid="eps-forcing">{t('epsPreview.world.orbit', {
+        flux: number(trial.forcing.stellarFluxWPerM2),
+        orbit: number(trial.forcing.orbitalPeriodDays, 4),
+        rotation: number(trial.forcing.rotationPeriodDays, 4),
+        tilt: number(trial.forcing.obliquityDeg, 2),
+        eccentricity: number(trial.forcing.eccentricity, 5),
+      })}</p>
+      <p>{t('epsPreview.world.atmosphere', {
+        pressure: number(trial.forcing.seaLevelPressurePa / 100),
+        co2: number(trial.forcing.co2MoleFraction * 1e6),
+      })}</p>
     </details>}
     {trial.surface && <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 border-t border-space-border pt-3 text-xs tabular-nums text-gray-200">
       <dt>{t('epsPreview.world.landCells')}</dt><dd data-testid="eps-land-cells" className="text-right">{number(trial.surface.landCells)}</dd>

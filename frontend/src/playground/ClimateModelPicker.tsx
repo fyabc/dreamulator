@@ -37,7 +37,7 @@ export function ClimateModelPicker({ value, onChange, epsAvailable }: {
         aria-labelledby={`${id}-label ${id}-value`}
         onClick={() => expanded ? close() : setExpanded(true)}
         className="atlas-tool-button min-h-9 min-w-24 justify-between text-xs focus-visible:outline focus-visible:outline-neon-cyan">
-        <span id={`${id}-value`}>{t(`ebm.model.${value}.name`)}</span>
+        <span id={`${id}-value`}>{t(`ebm.model.${value === 'ebm' ? 'fast' : value}.name`)}</span>
         <svg aria-hidden="true" viewBox="0 0 16 16" className={`size-4 motion-safe:transition-transform ${expanded ? 'rotate-180' : ''}`}
           fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="m4 6 4 4 4-4" />
@@ -61,7 +61,7 @@ export function ClimateModelPicker({ value, onChange, epsAvailable }: {
           close(true)
         }}
         className={`flex min-h-10 w-full items-center justify-between rounded px-2 text-left text-xs hover:bg-space-surface focus-visible:outline focus-visible:outline-neon-cyan ${model === value ? 'font-semibold text-neon-cyan' : enabled ? 'text-gray-200' : 'cursor-not-allowed text-gray-400'}`}>
-        {t(`ebm.model.${model}.name`)}
+        {t(`ebm.model.${model === 'ebm' ? 'fast' : model}.name`)}
         {model === value && <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none"
           stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="m3.5 8 3 3 6-6" />
@@ -70,7 +70,7 @@ export function ClimateModelPicker({ value, onChange, epsAvailable }: {
       })}
       {models.map(model => <p key={model} id={`${id}-${model}-help`} role="tooltip" hidden={(hovered ?? focused) !== model}
         className="mx-2 my-1.5 border-t border-space-border pt-2 text-xs leading-relaxed text-gray-300">
-        {t(model === 'eps' && epsAvailable ? 'ebm.model.eps.previewHelp' : `ebm.model.${model}.help`)}
+        {t(model === 'eps' && epsAvailable ? 'ebm.model.eps.previewHelp' : `ebm.model.${model === 'ebm' ? 'fast' : model}.help`)}
       </p>)}
     </div>
   </div>

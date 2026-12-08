@@ -25,7 +25,7 @@ import numpy as np
 import yaml
 from rich.console import Console
 
-from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, TrialForcing
+from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateForcing
 from dreamulator.engine.base import BaseEngine, EngineResult
 from dreamulator.engine.physical_inputs import (
     load_planets,
@@ -230,10 +230,12 @@ class ClimateEngine(BaseEngine):
             def report_basin(completed: int, total: int) -> None:
                 self.report_step("ocean", completed, total)
 
-            node, fallback = self._fast_runtime
+            node, fallback, required_fast = self._fast_runtime
             if fallback is not None:
                 warnings.append(fallback)
                 logger.warning("%s", fallback)
+            if required_fast and node is None:
+                return EngineResult(engine_name=self.name, success=False, warnings=warnings)
             if node is not None:
                 from dreamulator.map.fast_climate import simulate_fast_climate
 
@@ -380,9 +382,7 @@ class ClimateEngine(BaseEngine):
         from ..map.layout import PlanetLayout, iter_planet_dirs
 
         require_fast = (
-            self.prefer_fast_solver
-            and self._climate_source() is not ClimateSource.GCM
-            and self._fast_runtime[0] is not None
+            self._climate_source() is not ClimateSource.GCM and self._fast_runtime[0] is not None
         )
         if require_fast:
             try:
@@ -423,23 +423,28 @@ class ClimateEngine(BaseEngine):
         return False
 
     @cached_property
-    def _fast_runtime(self) -> tuple[str | None, str | None]:
-        """Select the CLI runtime while honoring saved overrides for the legacy EBM."""
-        if not self.prefer_fast_solver:
-            return None, None
+    def _fast_runtime(self) -> tuple[str | None, str | None, bool]:
+        """Select the runtime for explicit branch settings or compatible CLI builds."""
         forcing_path = self.find_input(CLIMATE_FORCING_FILENAME)
+        forcing = None
         if forcing_path is not None:
             try:
-                forcing = TrialForcing.model_validate(
+                forcing = BranchClimateForcing.model_validate(
                     yaml.safe_load(forcing_path.read_text(encoding="utf-8"))
                 )
             except (OSError, ValueError, yaml.YAMLError):
-                return None, None  # resolve_config reports invalid forcing as a build failure.
-            if forcing.albedo is not None or forcing.greenhouse_warming_k is not None:
-                return (
-                    None,
-                    "Using EBM because this build has a saved albedo or greenhouse override.",
-                )
+                return None, None, False  # resolve_config reports invalid forcing.
+        required = forcing is not None and forcing.solver == "orogen"
+        if not self.prefer_fast_solver and not required:
+            return None, None, False
+        if forcing and (forcing.albedo is not None or forcing.greenhouse_warming_k is not None):
+            return (
+                None,
+                "The required fast core cannot apply saved albedo or greenhouse overrides."
+                if required
+                else "Using EBM because this build has a saved albedo or greenhouse override.",
+                required,
+            )
         planet_path = self.find_input("planets.yaml")
         if planet_path:
             planets, _ = load_planets(planet_path)
@@ -447,14 +452,23 @@ class ClimateEngine(BaseEngine):
             if atmosphere is not None and atmosphere.composition.get("CO2") == 0:
                 return (
                     None,
-                    "Using EBM for this build because its atmosphere explicitly sets zero CO₂.",
+                    "The required fast core does not support explicit zero CO₂."
+                    if required
+                    else "Using EBM because this build explicitly sets zero CO₂.",
+                    required,
                 )
         from dreamulator.map.fast_climate import fast_climate_runtime
 
         node = fast_climate_runtime()
         if node is None:
-            return None, "Using EBM because quick climate requires Node.js 22.18 or newer."
-        return node, None
+            return (
+                None,
+                "The required fast core needs Node.js 22.18 or newer."
+                if required
+                else "Using EBM because quick climate requires Node.js 22.18 or newer.",
+                required,
+            )
+        return node, None, required
 
     def output_paths(self) -> list[Path]:
         """Resolved climate outputs across derived/ and maps/ (for dirty check)."""
@@ -528,7 +542,7 @@ class ClimateEngine(BaseEngine):
         forcing = self.find_input(CLIMATE_FORCING_FILENAME)
         if forcing is not None:
             try:
-                TrialForcing.model_validate(
+                BranchClimateForcing.model_validate(
                     yaml.safe_load(forcing.read_text(encoding="utf-8"))
                 ).apply(config)
             except (OSError, ValueError, yaml.YAMLError) as error:

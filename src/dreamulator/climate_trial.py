@@ -1,4 +1,4 @@
-"""Compute an isolated EBM result from a world's existing geological mesh."""
+"""Compute an isolated climate result from a world's geological mesh."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import sys
 from dataclasses import dataclass, fields
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from dreamulator import __version__
 
@@ -46,12 +46,20 @@ class TrialForcing(BaseModel):
     @classmethod
     def from_config(cls, config: TerrainPipelineConfig) -> TrialForcing:
         return cls.model_validate(
-            {name: getattr(config, cls.config_field(name)) for name in cls.model_fields}
+            {name: getattr(config, cls.config_field(name)) for name in TrialForcing.model_fields}
         )
 
     def apply(self, config: TerrainPipelineConfig) -> None:
-        for name, value in self.model_dump(exclude_none=True).items():
+        for name, value in self.model_dump(
+            include=set(TrialForcing.model_fields), exclude_none=True
+        ).items():
             setattr(config, self.config_field(name), value)
+
+
+class BranchClimateForcing(TrialForcing):
+    """Persist the solver of a trial adopted as a branch."""
+
+    solver: Literal["orogen"] | None = None
 
 
 class TrialRequest(BaseModel):
@@ -59,6 +67,13 @@ class TrialRequest(BaseModel):
 
     branch: str | None = Field(default=None, pattern=r"^[\w-][\w.-]*$")
     forcing: TrialForcing = Field(default_factory=TrialForcing)
+
+    @field_validator("forcing")
+    @classmethod
+    def _validate_fast_overrides(cls, forcing: TrialForcing) -> TrialForcing:
+        if forcing.albedo is not None or forcing.greenhouse_warming_k is not None:
+            raise ValueError("Fast trials accept tilt and rotation overrides")
+        return forcing
 
 
 class TrialProgress(BaseModel):
@@ -71,6 +86,7 @@ class TrialProgress(BaseModel):
 
 
 class TrialInputs(BaseModel):
+    solver: Literal["ebm", "orogen"] = "ebm"
     solver_version: str
     mesh_sha256: str
     config_sha256: str
@@ -84,6 +100,7 @@ class TrialSource:
     mesh_path: Path
     planet: Planet | None = None
     primary: bool = False
+    co2_mole_fraction: float | None = None
 
 
 def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) -> TrialSource:
@@ -94,6 +111,7 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
         geological_mesh_candidates,
     )
     from dreamulator.engine.physical_inputs import load_planets
+    from dreamulator.io.loader import load_world
     from dreamulator.resolver import LayerResolver
 
     if branch is None and _is_reference_anchor(world_dir):
@@ -129,16 +147,22 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     if mesh_path is None:
         raise TrialUnavailableError("build_mesh")
     config, _ = engine.resolve_config(planet)
-    return TrialSource(config, mesh_path, planet, planet is planets[0])
+    config.seed = load_world(world_dir).seed.seed
+    co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere is not None else None
+    return TrialSource(config, mesh_path, planet, planet is planets[0], co2)
 
 
-def trial_config_json(config: TerrainPipelineConfig) -> str:
+def trial_config_json(
+    config: TerrainPipelineConfig, *, co2_mole_fraction: float | None = None
+) -> str:
     settings = {
         field.name: value
         for field in fields(config)
         if (value := getattr(config, field.name)) is None
         or isinstance(value, (str, float, int, bool))
     }
+    if co2_mole_fraction is not None:
+        settings["co2_mole_fraction"] = co2_mole_fraction
     return json.dumps(settings, sort_keys=True, separators=(",", ":"))
 
 
@@ -198,8 +222,11 @@ def compute_trial(
         for name, field in defaults:
             setattr(cell, name, field.get_default(call_default_factory=True))
     forcing.apply(source.config)
-    config_json = trial_config_json(source.config)
+    co2 = source.co2_mole_fraction if fast_grid_solver is not None else None
+    config_json = trial_config_json(source.config, co2_mole_fraction=co2)
+    solver: Literal["ebm", "orogen"] = "orogen" if fast_grid_solver is not None else "ebm"
     trial_inputs = TrialInputs(
+        solver=solver,
         solver_version=__version__,
         mesh_sha256=mesh_sha256,
         config_sha256=hashlib.sha256(config_json.encode("utf-8")).hexdigest(),
@@ -214,6 +241,8 @@ def compute_trial(
     else:
         from dreamulator.map.fast_climate import solve_fast_climate
 
+        if co2 == 0:
+            raise TrialUnavailableError("fast_zero_co2")
         phase("fastPrepare")
         solve_fast_climate(
             mesh,
@@ -222,6 +251,7 @@ def compute_trial(
             source.config.seed,
             fast_grid_solver,
             on_project=lambda: phase("fastProject"),
+            co2_mole_fraction=co2,
         )
     phase("export")
     save_cvt_mesh(output / MESH_FILENAME, mesh)
@@ -230,7 +260,7 @@ def compute_trial(
         output,
         source.config,
         diagnostic_pngs=diagnostic_pngs,
-        climate_solver="orogen" if fast_grid_solver is not None else None,
+        climate_solver=solver,
     )
     if source.primary and source.planet is not None:
         import yaml
@@ -239,6 +269,7 @@ def compute_trial(
 
         summary = climate_summary(mesh, source.planet, source.config)
         summary["climate_source"] = "engine"
+        summary["climate_solver"] = solver
         (output / "climate_summary.yaml").write_text(
             yaml.safe_dump(summary, allow_unicode=True), encoding="utf-8"
         )
@@ -285,8 +316,15 @@ def _worker() -> None:
         request = TrialRequest.model_validate_json((output / "request.json").read_bytes())
         world = Path(world_dir)
         source = resolve_trial_source(world, planet_id, request.branch)
+        from dreamulator.map.fast_climate import fast_climate_runtime, node_grid_solver
+
+        node = fast_climate_runtime()
+        if node is None:
+            raise TrialUnavailableError("fast_runtime")
         _capture_surface(world, planet_id, request.branch, output)
-        compute_trial(source, request.forcing, output, budget)
+        compute_trial(
+            source, request.forcing, output, budget, fast_grid_solver=node_grid_solver(node)
+        )
     except (TrialUnavailableError, MemoryError) as error:
         reason = "memory_budget" if isinstance(error, MemoryError) else str(error)
         (output / "error.txt").write_text(reason, encoding="utf-8")
