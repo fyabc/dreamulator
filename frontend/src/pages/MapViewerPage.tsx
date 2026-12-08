@@ -28,7 +28,6 @@ import MapMinimap from '../components/map/MapMinimap'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
 import MapDataLoading from '../components/map/MapDataLoading'
-import QuickLayerSwitch from '../components/map/QuickLayerSwitch'
 import TimeModeToggle from '../components/map/TimeModeToggle'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
@@ -237,8 +236,6 @@ export default function MapViewerPage() {
         switchTo={selectedPlanet ? `/worlds/${worldName}/globe/${selectedPlanet}${globeQS}` : undefined}
         timeControls={!trialActive && <TimeModeToggle current={Boolean(epsDemo)} monthlyMode={monthlyMode}
           onChange={handleMonthlyModeChange} />}
-        layerControls={<QuickLayerSwitch state={display.state} onChange={display.onChange}
-          available={display.available} disabled={trialActive} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
             climateResult={!epsDemo && meta?.browser_heightmap && trial.mode === 'trial' ? searchParams.get('climateResult') ?? undefined : undefined}

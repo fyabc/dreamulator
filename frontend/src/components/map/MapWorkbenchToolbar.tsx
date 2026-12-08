@@ -10,7 +10,7 @@ export const mapLayerDesktopWidth = 'lg:w-56'
 
 type WorkPanelToggle = { id: string; buttonId: string; open: boolean; onToggle: () => void; compact?: boolean; label?: string }
 
-export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, backRef, contextControls, switchTo, layerControls, timeControls, regionControls, trialPanel, panelControls, layersOpen, onToggleLayers, notice, children }: {
+export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, trialPanel, panelControls, layersOpen, onToggleLayers, notice, children }: {
   title: string
   subtitle?: string
   view: 'map' | 'globe' | 'region'
@@ -19,7 +19,6 @@ export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, 
   backRef?: Ref<HTMLAnchorElement>
   contextControls?: ReactNode
   switchTo?: string
-  layerControls?: ReactNode
   timeControls?: ReactNode
   regionControls?: ReactNode
   trialPanel?: WorkPanelToggle
@@ -52,7 +51,6 @@ export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, 
       {(switchTo || regionControls) && (
         <div className="col-span-2 col-start-1 row-start-2 flex items-center gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1 lg:gap-2">
           {timeControls}
-          {layerControls}
           {switchTo && <nav aria-label={t('workbench.views')} className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-space-border bg-space-bg p-0.5">
             {(['map', 'globe'] as const).map((item) => {
               const label = t(item === 'map' ? 'workbench.flat' : 'workbench.globe')
