@@ -17,6 +17,8 @@
     "inspectorPanel": "指标面板",
     "closeLayers": "关闭图层",
     "body": "天体",
+    "switchBody": "切换天体",
+    "switchBodyHint": "切换天体：选择要查看的行星或卫星。图层、时间和光照设置保持不变。",
     "resultMode": "结果",
     "official": "正式",
     "development": "开发",

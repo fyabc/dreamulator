@@ -28,7 +28,7 @@ import AtlasIcon from '../components/AtlasIcon'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { isMonthlyLayer } from '../components/map/climateTime'
-import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
+import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
 import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import TimeModeToggle from '../components/map/TimeModeToggle'
@@ -53,6 +53,7 @@ import TerrainSourceSelect from '../components/map/TerrainSourceSelect'
 import GeographyRasterButton from '../components/map/GeographyRasterButton'
 import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
 import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { bodySwitchQuery } from '../viewers/map/bodySwitch'
 import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { savedGlobeRegion } from '../viewers/map/utils/globeRegionDetail'
@@ -292,6 +293,10 @@ export default function GlobeViewerPage() {
   const handleTransition = useCallback(() => {
     navigate(`/worlds/${worldName}/viewer3d${stellarQS}`)
   }, [navigate, worldName, stellarQS])
+  const selectBody = useCallback((id: string) => {
+    if (!worldName) return
+    navigate(`/worlds/${worldName}/globe/${id}${bodySwitchQuery(searchParams)}`)
+  }, [worldName, searchParams, navigate])
 
   // --- Mobile panel state ---
   const [leftPanelOpen, setLeftPanelOpen] = useState(false)
@@ -351,6 +356,8 @@ export default function GlobeViewerPage() {
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanet?.name ?? selectedPlanet ?? t('title.globe')} view="globe"
+        bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
+          nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
         notice={meta?.display_preview ? (
           <span className="inline-flex shrink-0 items-center rounded border border-space-border bg-space-surface px-1.5 py-0.5 text-[10px] text-neon-cyan">
             {t('status.displayPreview')}
@@ -409,16 +416,6 @@ export default function GlobeViewerPage() {
             )
           }
         />
-
-        {!!mapPlanets?.length && <MapBodySelector planets={mapPlanets} selected={selectedPlanet}
-          nameOf={id => bodyByName.get(id)?.name ?? id} onSelect={id => {
-            const next = new URLSearchParams(searchParams)
-            next.delete(REGION_WINDOW_PARAM)
-            next.delete('draft')
-            next.delete('climateResult')
-            const qs = next.toString()
-            navigate(`/worlds/${worldName}/globe/${id}${qs ? `?${qs}` : ''}`)
-          }} />}
         {!meta?.browser_heightmap && <Link to={`/worlds/${worldName}/viewer3d${stellarQS}`} className="atlas-tool-button text-sm">
           {t('label.stellarShort')}
         </Link>}

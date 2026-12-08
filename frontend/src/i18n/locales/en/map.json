@@ -17,6 +17,8 @@
     "inspectorPanel": "Metrics panel",
     "closeLayers": "Close layers",
     "body": "Body",
+    "switchBody": "Switch body",
+    "switchBodyHint": "Switch body: choose the planet or moon to view. Layer, time and lighting settings are kept.",
     "resultMode": "Result",
     "official": "Official",
     "development": "Development",

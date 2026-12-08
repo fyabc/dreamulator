@@ -201,6 +201,10 @@
     "spin": {
       "action": "Auto rotate (3D)",
       "description": "Slow continuous orbit of the 3D globe (~120s per revolution). Pauses while dragging or during the N-key north-pole fly, resumes on release. Also reachable via ?spin=1; combined with clean view (?clean=1&spin=1) it is the standard recording posture."
+    },
+    "switchBody": {
+      "action": "Switch body",
+      "description": "On the flat map and globe, the body name in the top bar is a dropdown (hover for a hint). Choose another planet or moon to switch; layer, time and lighting settings are kept. On narrow screens it is under Map tools."
     }
   },
   "concept": {

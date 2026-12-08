@@ -33,13 +33,14 @@ import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import { useDisplayTexture } from '../viewers/map/displayTexture'
 import WorldContextSlot from '../components/map/WorldContextSlot'
-import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
+import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
 import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
 import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
 import { isStaticMode } from '../api/mode'
 import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { bodySwitchQuery } from '../viewers/map/bodySwitch'
 import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { isMonthlyLayer } from '../components/map/climateTime'
@@ -140,6 +141,10 @@ export default function MapViewerPage() {
     const query = params.toString()
     navigate(`/worlds/${encodeURIComponent(worldName)}/viewer3d${query ? `?${query}` : ''}`)
   }, [worldName, selectedPlanet, selectedBranch, navigate])
+  const selectBody = useCallback((id: string) => {
+    if (!worldName) return
+    navigate(`/worlds/${worldName}/map/${id}${bodySwitchQuery(searchParams)}`)
+  }, [worldName, searchParams, navigate])
 
   // Left panel drawer (mobile only)
   const [leftPanelOpen, setLeftPanelOpen] = useState(false)
@@ -227,6 +232,8 @@ export default function MapViewerPage() {
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanetName ?? selectedPlanet ?? t('title.mapFallback')} view="map"
+        bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
+          nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
         notice={meta?.display_preview ? (
           <span className="inline-flex shrink-0 items-center rounded border border-space-border bg-space-surface px-1.5 py-0.5 text-[10px] text-neon-cyan">
             {t('status.displayPreview')}
@@ -277,12 +284,6 @@ export default function MapViewerPage() {
             )
           }
         />
-
-        {!!mapPlanets?.length && <MapBodySelector planets={mapPlanets} selected={selectedPlanet}
-          nameOf={id => bodyByName.get(id)?.name ?? id} onSelect={id => {
-            const qs = selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''
-            navigate(`/worlds/${worldName}/map/${id}${qs}`)
-          }} />}
       </MapWorkbenchToolbar>
       )}
 

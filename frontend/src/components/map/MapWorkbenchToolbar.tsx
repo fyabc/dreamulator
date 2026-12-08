@@ -10,10 +10,19 @@ export const mapLayerDesktopWidth = 'lg:w-56'
 
 type WorkPanelToggle = { id: string; buttonId: string; open: boolean; onToggle: () => void; compact?: boolean; label?: string }
 
-export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, trialPanel, panelControls, layersOpen, onToggleLayers, notice, children }: {
+/** Bodies a map can show; the title becomes a body switch whenever one is known. */
+export interface MapBodyMenu {
+  planets: string[]
+  selected: string
+  nameOf: (id: string) => string
+  onSelect: (id: string) => void
+}
+
+export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, trialPanel, panelControls, layersOpen, onToggleLayers, notice, children }: {
   title: string
   subtitle?: string
   view: 'map' | 'globe' | 'region'
+  bodies?: MapBodyMenu
   backTo: string
   backLabel?: string
   backRef?: Ref<HTMLAnchorElement>
@@ -40,7 +49,9 @@ export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, 
         <Link ref={backRef} to={backTo} className="inline-flex size-11 shrink-0 items-center justify-center rounded text-gray-300 hover:bg-space-surface"
           aria-label={backText} title={backText}><AtlasIcon name="back" /></Link>
         <div className="min-w-0">
-          <h1 className="hidden truncate text-lg font-semibold text-gray-100 sm:block" title={title}>{title}</h1>
+          {bodies
+            ? <h1 className="hidden min-w-0 sm:block" aria-label={title}><MapTitleSelect {...bodies} /></h1>
+            : <h1 className="hidden truncate text-lg font-semibold text-gray-100 sm:block" title={title}>{title}</h1>}
           {(subtitle || view !== 'region') && <p className="hidden truncate text-xs text-gray-400 lg:block">
             {subtitle ?? t(view === 'map' ? 'title.viewer' : 'title.globe')}
           </p>}
@@ -77,7 +88,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, 
           className="atlas-tool-button text-sm lg:hidden" onClick={onToggleLayers}>
           <AtlasIcon name="layers" className="size-4" /> {t('workbench.layers')}
         </button>}
-        {children && <details ref={tools} className="group relative" onKeyDown={(event) => {
+        {(children || bodies) && <details ref={tools} className={`group relative${children ? '' : ' sm:hidden'}`} onKeyDown={(event) => {
           if (event.key !== 'Escape' || !tools.current?.open || !event.currentTarget.contains(event.target as Node)) return
           event.preventDefault()
           tools.current.open = false
@@ -92,6 +103,9 @@ export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, 
             <span className="hidden 2xl:inline">{t('workbench.tools')}</span>
           </summary>
           <div className="absolute right-0 top-full mt-2 flex max-h-[55dvh] w-64 max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-space-border bg-space-panel p-3 shadow-lg">
+            {/* The title switch is hidden below sm, so narrow screens switch
+                bodies from here instead. */}
+            {bodies && <div className="sm:hidden"><MapBodySelector {...bodies} /></div>}
             {children}
           </div>
         </details>}
@@ -99,6 +113,26 @@ export function MapWorkbenchToolbar({ title, subtitle, view, backTo, backLabel, 
           label={t(view === 'region' ? 'packs.help' : 'control.helpButton')} />
       </div>
     </header>
+  )
+}
+
+/** The map title doubles as a body switch: a native select whose option list
+ *  matches every other dropdown, restyled into a page title while closed
+ *  (see `.map-title-select`). */
+function MapTitleSelect({ planets, selected, nameOf, onSelect }: MapBodyMenu) {
+  const { t } = useTranslation('map')
+  return (
+    <label className="group -mx-1 hidden min-w-0 items-center gap-1 sm:flex">
+      <select value={selected} onChange={(event) => onSelect(event.target.value)} aria-label={t('workbench.switchBody')}
+        title={t('workbench.switchBodyHint')}
+        className="map-title-select min-w-0 max-w-full cursor-pointer truncate rounded border-0 bg-transparent px-1 text-gray-100 hover:bg-space-surface hover:text-white focus-visible:outline focus-visible:outline-neon-cyan">
+        {planets.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
+      </select>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+        strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 text-gray-400 group-hover:text-gray-200">
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </label>
   )
 }
 
