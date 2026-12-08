@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796658521931,
+  "lastUpdate": 1796740853592,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -354,6 +354,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00013698702256376497",
             "extra": "mean: 5.179895600001316 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "a5a9dbdfe8c82bc5a8a5d5e3308e714588347ae5",
+          "message": "fix(climate): resolve nested mesh trials and inherited truth hash\n\nMatch maps/<planet_id>/mesh/cvt_mesh.* in resolve_trial_source so EBM\ntrials work with the nested mesh layout, and pass the inherited\nterrain/truth.json path into export_climate_layers so climate branches\nrecord derived_from_truth.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-08T21:47:51+08:00",
+          "tree_id": "8e6d01b8cbb652d888c13206dec9b7911a5bfaf4",
+          "url": "https://github.com/fyabc/dreamulator/commit/a5a9dbdfe8c82bc5a8a5d5e3308e714588347ae5"
+        },
+        "date": 1796740853150,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.29480459507295065,
+            "unit": "iter/sec",
+            "range": "stddev: 0.2276263712813385",
+            "extra": "mean: 3.3920773852000026 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.8374090624471804,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05774083573556812",
+            "extra": "mean: 260.59249449999555 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.6589767343908282,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9548158950892273",
+            "extra": "mean: 602.7812080000009 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 939.9888554915278,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00007168941972317284",
+            "extra": "mean: 1.0638424000006808 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 198.07308952461887,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000979496292759826",
+            "extra": "mean: 5.04864140000052 msec\nrounds: 5"
           }
         ]
       }
