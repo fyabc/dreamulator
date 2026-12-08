@@ -26,6 +26,7 @@ ARTIFACTS: dict[str, str] = {
     "map_yaml": "map.yaml",
     "truth_tif": "terrain/truth.tif",
     "truth_json": "terrain/truth.json",
+    "truth_png": "terrain/truth.png",
     "exchange_png": "terrain/exchange.png",
     "mesh_combined": "mesh/cvt_mesh.msgpack.gz",
     "mesh_geometry": "mesh/mesh_geometry.msgpack.gz",

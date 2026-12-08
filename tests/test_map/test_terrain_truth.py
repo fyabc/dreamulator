@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import os
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 import tifffile
 import yaml
+from PIL import Image
 
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.display_raster import DisplayConfig, generate_display_raster
@@ -17,6 +20,7 @@ from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 from dreamulator.map.terrain_truth import (
     TruthRaster,
     downsample_area_mean,
+    ensure_truth_png,
     exchange_metres,
     materialize_truth,
     read_truth,
@@ -240,3 +244,53 @@ def test_display_uses_truth_and_does_not_resynthesize_detail(tmp_path: Path, mes
         tifffile.imread(tmp_path / "display" / "dem16.tif"),
         truth.values,
     )
+
+
+def _write_truth(planet: Path, values: np.ndarray, encoding: dict[str, object]) -> Path:
+    terrain = planet / "terrain"
+    terrain.mkdir(parents=True)
+    tiff = terrain / "truth.tif"
+    tifffile.imwrite(tiff, values)
+    (terrain / "truth.json").write_text(json.dumps({"encoding": encoding}), encoding="utf-8")
+    return tiff
+
+
+def test_ensure_truth_png_keeps_the_codes_and_follows_the_tiff(tmp_path: Path) -> None:
+    planet = tmp_path / "planet_a"
+    planet.mkdir()
+    values = (np.arange(32, dtype=np.uint32).reshape(4, 8) * 1959).astype(np.uint16)
+    tiff = _write_truth(planet, values, {"dtype": "uint16", "offset_m": -7590.0, "scale_m": 0.2})
+
+    png = ensure_truth_png(planet)
+
+    assert png == planet / "terrain" / "truth.png"
+    assert np.array_equal(np.asarray(Image.open(png)), values)
+    # Unchanged TIFF: the existing rendition is reused, not re-encoded.
+    stamp = png.stat().st_mtime_ns
+    assert ensure_truth_png(planet) == png
+    assert png.stat().st_mtime_ns == stamp
+    # A newer TIFF replaces the rendition.
+    rebuilt = (values // 2 + 7).astype(np.uint16)
+    tifffile.imwrite(tiff, rebuilt)
+    newer = png.stat().st_mtime_ns + 2_000_000_000
+    os.utime(tiff, ns=(newer, newer))
+    assert ensure_truth_png(planet) == png
+    assert np.array_equal(np.asarray(Image.open(png)), rebuilt)
+
+
+def test_ensure_truth_png_skips_worlds_without_a_uint16_truth(tmp_path: Path) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert ensure_truth_png(empty) is None
+
+    # An import records the retained source image, not a uint16 raster.
+    imported = tmp_path / "imported"
+    imported.mkdir()
+    terrain = imported / "terrain"
+    terrain.mkdir()
+    (terrain / "truth.tif").touch()
+    (terrain / "truth.json").write_text(
+        json.dumps({"encoding": {"kind": "retained_source"}}), encoding="utf-8"
+    )
+    assert ensure_truth_png(imported) is None
+    assert not (terrain / "truth.png").exists()

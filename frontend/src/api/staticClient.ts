@@ -588,6 +588,12 @@ export const staticApi = {
     return fetchBranchAwareBlob(name, branch, path, path)
   },
 
+  getTruthPngBlob: async (name: string, planetId: string, branch?: string | null) => {
+    if (await browserProject(name)) return null
+    const path = `/maps/${planetId}/truth.png`
+    return fetchBranchAwareBlob(name, branch, path, path)
+  },
+
   getObservedKoppen: (world: string, planet: string, branch: string | null, signal: AbortSignal) => {
     const scope = branch ? `/branches/${encodeURIComponent(branch)}` : ''
     return fetchStaticBlob(`/worlds/${encodeURIComponent(world)}${scope}/maps/${encodeURIComponent(planet)}/koppen-observed.msgpack.gz`, signal)

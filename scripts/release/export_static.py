@@ -655,6 +655,27 @@ def _export_map_data(
         ):
             shared_files.append(f"{planet_id}/elevation.png")
 
+        # Elevation truth for the browser: a 16-bit PNG rendition of
+        # terrain/truth.tif, written next to it when missing.  The viewer reads
+        # it only while the terrain source is the truth.
+        from dreamulator.map.terrain_truth import ensure_truth_png
+
+        truth_png: Path | None = None
+        for directory in (planet_dir, root_planet_dir):
+            if directory is not None:
+                truth_png = ensure_truth_png(directory)
+                if truth_png is not None:
+                    break
+        truth_out = planet_out / "truth.png"
+        if truth_png is None:
+            truth_out.unlink(missing_ok=True)
+        elif _write_map_copy(
+            truth_png,
+            truth_out,
+            root_planet_out / "truth.png" if root_planet_out is not None else None,
+        ):
+            shared_files.append(f"{planet_id}/truth.png")
+
         # L1 display raster: ship the viewing colour image and its metadata only.
         # The 16-bit DEM and the tile pyramid stay local (see publish_world_data),
         # and the 4K elevation.png above remains the exchange/readout raster.

@@ -39,6 +39,17 @@ export interface MapMetadata {
   display_preview?: boolean | null
   display_elevation_min_m?: number | null
   display_elevation_max_m?: number | null
+  /** Elevation truth, the terrain authority, when the world has one.  Imports
+   *  that only record the retained source image carry no `encoding`. */
+  truth?: {
+    source?: string | null
+    hash?: string | null
+    path?: string | null
+    width?: number | null
+    height?: number | null
+    encoding?: { dtype?: string; offset_m?: number; scale_m?: number } | null
+    sea_level_m?: number | null
+  } | null
 }
 
 // ---------------------------------------------------------------------------

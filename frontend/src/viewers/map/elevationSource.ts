@@ -1,16 +1,68 @@
 import type { MapMetadata } from './types'
 
+/** Data behind the terrain and land/sea bakes: a pixel raster or the CVT mesh. */
 export type TerrainSource = 'raster' | 'mesh'
+
+/** Where the terrain picture comes from, as offered by the layer source menu. */
+export type BaseSource = 'display' | 'truth' | 'raster' | 'mesh'
+
+/** A decoded elevation raster: values normalised to [0, 1] between minM and maxM. */
+export interface ElevationRaster {
+  data: Float32Array
+  width: number
+  height: number
+  minM: number
+  maxM: number
+}
 
 export function hasOriginalTerrain(meta: MapMetadata | undefined) {
   return Boolean(meta?.elevation_import || meta?.pipeline_version === 'etopo1-import')
 }
 
-export function terrainSourceFor(meta: MapMetadata | undefined, hasMesh: boolean, hasRaster: boolean,
-  requested: string | null): TerrainSource {
-  const original = hasRaster && hasOriginalTerrain(meta)
-  if (hasMesh && (!original || requested === 'mesh')) return 'mesh'
-  return 'raster'
+/** The truth raster when the browser can read it: a uint16 raster with a linear scale. */
+export function truthRasterMeta(meta: MapMetadata | undefined): { width: number; height: number; minM: number; maxM: number } | null {
+  const truth = meta?.truth
+  const encoding = truth?.encoding
+  const { width, height } = truth ?? {}
+  if (!truth || !encoding || encoding.dtype !== 'uint16' || width == null || height == null ||
+    !(width > 0) || width !== 2 * height || typeof encoding.offset_m !== 'number' ||
+    typeof encoding.scale_m !== 'number' || !(encoding.scale_m > 0)) return null
+  return { width, height, minM: encoding.offset_m, maxM: encoding.offset_m + 65535 * encoding.scale_m }
+}
+
+/** Terrain sources the viewer can offer, in menu order (model grid first). */
+export function terrainSourceOptions(meta: MapMetadata | undefined, hasMesh: boolean, hasRaster: boolean,
+  truthOffered = false): BaseSource[] {
+  const options: BaseSource[] = []
+  if (hasMesh) options.push('mesh')
+  if (hasOriginalTerrain(meta) && hasRaster) options.push('raster')
+  if (truthOffered && truthRasterMeta(meta)) options.push('truth')
+  if (meta?.display_color) options.push('display')
+  return options
+}
+
+/** The source a request resolves to.  A request the world cannot satisfy
+ *  falls back to the default: the display raster, else the imported heightmap
+ *  when it is the terrain authority, else the model mesh. */
+export function terrainSourceFor(options: readonly BaseSource[], meta: MapMetadata | undefined,
+  requested: string | null): BaseSource {
+  if (requested && (options as readonly string[]).includes(requested)) return requested as BaseSource
+  if (options.includes('display')) return 'display'
+  if (options.includes('raster') && hasOriginalTerrain(meta)) return 'raster'
+  return options.includes('mesh') ? 'mesh' : 'raster'
+}
+
+/** Data behind the terrain and land/sea bakes.  The display and truth sources
+ *  only replace the terrain picture; the bakes keep the world's default base. */
+export function terrainBaseFor(source: BaseSource, meta: MapMetadata | undefined, hasMesh: boolean): TerrainSource {
+  if (source === 'mesh') return 'mesh'
+  if (source === 'raster') return 'raster'
+  return hasMesh && !hasOriginalTerrain(meta) ? 'mesh' : 'raster'
+}
+
+/** Short resolution name of a 2:1 raster: 4096 wide reads as "4K". */
+export function rasterTier(width: number): string {
+  return width >= 2048 && width % 1024 === 0 ? `${width / 1024}K` : String(width)
 }
 
 export function meshTextureDimensions(meta: MapMetadata | null | undefined) {

@@ -208,6 +208,35 @@ def get_elevation(
     return _file_response(request, png_path, "image/png")
 
 
+@router.get("/{world_name}/maps/{planet_id}/truth")
+def get_truth_elevation(
+    world_name: str,
+    planet_id: str,
+    request: Request,
+    branch: str | None = None,
+) -> Response:
+    """Get the elevation truth as a 16-bit PNG.
+
+    The browser rendition of ``terrain/truth.tif`` (same uint16 codes), which
+    the viewer loads only when the terrain source is set to the truth.  It is
+    written next to the TIFF on first request and rebuilt when the TIFF changes.
+    """
+    from dreamulator.map.terrain_truth import ensure_truth_png
+
+    mgr = _get_map_manager(world_name, branch)
+    png_path = next(
+        (
+            found
+            for d in _map_dirs_overlay_first(mgr, planet_id)
+            if (found := ensure_truth_png(d)) is not None
+        ),
+        None,
+    )
+    if png_path is None:
+        raise HTTPException(status_code=404, detail=f"No elevation truth for '{planet_id}'")
+    return _file_response(request, png_path, "image/png")
+
+
 @router.get("/{world_name}/maps/{planet_id}/display")
 def get_display_colour(
     world_name: str,

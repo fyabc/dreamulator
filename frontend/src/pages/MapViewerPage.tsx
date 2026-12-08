@@ -13,7 +13,8 @@ import useIsDesktop from '../hooks/useIsDesktop'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import ImportElevationButton from '../components/map/ImportElevationButton'
-import TerrainSourceSelect from '../components/map/TerrainSourceSelect'
+import LayerSourceSelect from '../components/map/LayerSourceSelect'
+import { useLayerSource } from '../hooks/useLayerSource'
 import GeographyRasterButton from '../components/map/GeographyRasterButton'
 import MapViewer from '../components/map/MapViewer'
 import AtlasIcon from '../components/AtlasIcon'
@@ -41,6 +42,7 @@ import { parameterButtonId, parameterPanelId } from '../components/map/MapParame
 import { isStaticMode } from '../api/mode'
 import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
 import { bodySwitchQuery } from '../viewers/map/bodySwitch'
+import { terrainPicture } from '../viewers/map/layerSource'
 import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { isMonthlyLayer } from '../components/map/climateTime'
@@ -69,13 +71,13 @@ export default function MapViewerPage() {
     selectedBranch,
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer,
-    monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly, layerDetail,
+    monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
     particleMode, setParticleMode,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, bodyByName, currentPlanetName, planetRadiusM,
     worldPlanetsError, platesError, metaError, elevError, cvtMeshError,
-    elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, awaitingBuild, terrainSource, setTerrainSource, canSelectTerrainSource,
+    elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, awaitingBuild, terrainSource,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, hoveredCell, handleCellHover, selectedCells,
     selectCell, clearSelection,
@@ -87,6 +89,8 @@ export default function MapViewerPage() {
   const elevationReady = Boolean(elevation && elevationDims.w > 0)
   const desktopLayout = useIsDesktop()
   const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
+  const { baseImage, readout, terrainRange } = terrainPicture(vs, displayRaster.texture)
+  const layerSource = useLayerSource(vs, display, { active: trialActive, hasPreview: Boolean(trial.preview) }, Boolean(epsDemo))
   const [mapPainted, setMapPainted] = useState(false)
   useEffect(() => {
     if (!elevationReady) setMapPainted(false)
@@ -202,18 +206,17 @@ export default function MapViewerPage() {
     activeColorMode={epsDemo ? display.trialInspectionLayer : trialActive ? display.texture ? 'temperature' : 'terrain' : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
-  const panelAvailable = displayRaster.texture && activeMainLayer === 'terrain' && display.available
+  const panelAvailable = baseImage && activeMainLayer === 'terrain' && display.available
     ? new Set([...display.available].filter((id) => id !== 'coastlines'))
     : display.available
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}
     monthlyMode={epsDemo ? false : trialActive ? typeof trial.preview?.period === 'number' : monthlyMode} monthlyData={trialActive || epsDemo ? null : monthlyData}
     temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : typeof trial.preview?.period === 'number' ? trial.preview.label : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
-    detail={epsDemo ? undefined : layerDetail(display.available, display.state.layers.temperature > 0 && Boolean(trial.preview))}
     particleMode={particleMode} onParticleModeChange={setParticleMode} />
   const legend = (inline = false) => !cleanMode && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
     currentTemperature={Boolean(epsDemo)} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
-    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta}
+    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange}
     preview={trialActive ? trial.preview : null} />
 
   if (!worldName) {
@@ -234,11 +237,7 @@ export default function MapViewerPage() {
       <MapWorkbenchToolbar title={currentPlanetName ?? selectedPlanet ?? t('title.mapFallback')} view="map"
         bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
           nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
-        notice={meta?.display_preview ? (
-          <span className="inline-flex shrink-0 items-center rounded border border-space-border bg-space-surface px-1.5 py-0.5 text-[10px] text-neon-cyan">
-            {t('status.displayPreview')}
-          </span>
-        ) : undefined}
+        notice={<LayerSourceSelect model={layerSource} />}
         backTo={`/worlds/${worldName}${backSearch.size ? `?${backSearch}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/globe/${selectedPlanet}${globeQS}` : undefined}
         timeControls={!trialActive && <TimeModeToggle current={Boolean(epsDemo)} monthlyMode={monthlyMode}
@@ -259,8 +258,6 @@ export default function MapViewerPage() {
           if (trialOpen) trial.closePanel()
           setLeftPanelOpen(open => !open)
         }}>
-        {!trialActive && canSelectTerrainSource && <TerrainSourceSelect value={terrainSource} onChange={setTerrainSource}
-          width={elevationDims.w} height={elevationDims.h} cells={cvtMesh?.cells.length} />}
         {selectedPlanet && (
           <ImportElevationButton
             worldName={worldName!}
@@ -324,7 +321,8 @@ export default function MapViewerPage() {
                     metadata={meta ?? null}
                     elevation={elevation}
                     terrainSource={terrainSource}
-                    displayTexture={displayRaster.texture}
+                    baseImage={baseImage}
+                    readout={readout}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={display.state.layers}
@@ -444,7 +442,8 @@ export default function MapViewerPage() {
                     metadata={meta ?? null}
                     elevation={elevation}
                     terrainSource={terrainSource}
-                    displayTexture={displayRaster.texture}
+                    baseImage={baseImage}
+                    readout={readout}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={display.state.layers}

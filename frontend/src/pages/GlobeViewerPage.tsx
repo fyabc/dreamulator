@@ -49,11 +49,13 @@ import GlobeCurrentArrows from '../components/map/GlobeCurrentArrows'
 import GlobeWindArrows from '../components/map/GlobeWindArrows'
 import FlowParticles from '../components/map/FlowParticles'
 import ImportElevationButton from '../components/map/ImportElevationButton'
-import TerrainSourceSelect from '../components/map/TerrainSourceSelect'
+import LayerSourceSelect from '../components/map/LayerSourceSelect'
+import { useLayerSource } from '../hooks/useLayerSource'
 import GeographyRasterButton from '../components/map/GeographyRasterButton'
 import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
 import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
 import { bodySwitchQuery } from '../viewers/map/bodySwitch'
+import { terrainPicture } from '../viewers/map/layerSource'
 import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { savedGlobeRegion } from '../viewers/map/utils/globeRegionDetail'
@@ -84,13 +86,13 @@ export default function GlobeViewerPage() {
     selectedBranch,
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer,
-    monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly, layerDetail,
+    monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
     particleMode, setParticleMode,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError, awaitingBuild,
     bodyByName, planetRadiusM,
-    elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, cellIdMap, terrainSource, setTerrainSource, canSelectTerrainSource, meshTextureSize,
+    elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, cellIdMap, terrainSource, meshTextureSize,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, handleCellHover, selectedCells,
     selectCell, clearSelection,
@@ -178,6 +180,8 @@ export default function GlobeViewerPage() {
   const renderLayers = useRafCoalesced(display.state.layers)
   const trialTerrain = epsDemo ? null : trial.preview?.terrain
   const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
+  const { baseImage, readout, terrainRange } = terrainPicture(vs, displayRaster.texture)
+  const layerSource = useLayerSource(vs, display, { active: trialActive, hasPreview: Boolean(trial.preview) }, Boolean(epsDemo))
 
   const { texture: terrainTexture, renderComposite } = useGPUTerrain({
     elevation,
@@ -192,7 +196,7 @@ export default function GlobeViewerPage() {
     uccTexture,
     flipHorizontal: false,
     lowMemory: !desktopLayout,
-    displayTexture: trialTerrain ? null : displayRaster.texture,
+    baseImage: trialTerrain ? null : baseImage,
     ...(trialTerrain && {
       elevation: trialTerrain.elevation, width: GRID_W, height: GRID_H,
       terrainSource: 'raster', meshWidth: GRID_W, meshHeight: GRID_H,
@@ -242,23 +246,28 @@ export default function GlobeViewerPage() {
   }, [cellIdMap, meshTextureSize.width, meshTextureSize.height])
 
   const handleCellHoverLonLat = useCallback((lon: number, lat: number) => {
-    const mapW = elevationDims.w
-    const mapH = elevationDims.h
+    // Readouts sample the elevation truth while it is the terrain source.
+    const mapW = readout?.width ?? elevationDims.w
+    const mapH = readout?.height ?? elevationDims.h
+    const minM = readout?.minM ?? elevMin
+    const maxM = readout?.maxM ?? elevMax
     const px = Math.floor((((lon + 180) % 360 + 360) % 360) / 360 * mapW)
     const py = Math.min(mapH - 1, Math.floor(((90 - lat) / 180) * mapH))
-    const elev = elevation
-      ? (elevation?.[Math.max(0, Math.min(mapH - 1, py)) * mapW + Math.max(0, Math.min(mapW - 1, px))] ?? 0)
+    const source = readout?.data ?? elevation
+    const elev = source
+      ? (source[Math.max(0, Math.min(mapH - 1, py)) * mapW + Math.max(0, Math.min(mapW - 1, px))] ?? 0)
       : 0
 
     const cellId = cellIdMap ? cellAtLonLat(lon, lat) : -1
     if (cellId >= 0) {
       handleCellHover(cellId)
-      const meshElev = terrainSource === 'mesh' ? voronoiCells[cellId]?.elevation : undefined
+      // The truth picture is read per pixel; the cell mean stands in for the bakes.
+      const meshElev = !readout && terrainSource === 'mesh' ? voronoiCells[cellId]?.elevation : undefined
       setCursor({
         lon: Math.round(lon * 100) / 100,
         lat: Math.round(lat * 100) / 100,
-        elevation: meshElev == null ? elev : (meshElev - elevMin) / (elevMax - elevMin || 1),
-        elevationM: meshElev != null ? Math.round(meshElev) : Math.round(normalisedToMeters(elev, elevMin, elevMax)),
+        elevation: meshElev == null ? elev : (meshElev - minM) / (maxM - minM || 1),
+        elevationM: meshElev != null ? Math.round(meshElev) : Math.round(normalisedToMeters(elev, minM, maxM)),
         pixelX: px,
         pixelY: py,
       })
@@ -268,12 +277,12 @@ export default function GlobeViewerPage() {
         lon: Math.round(lon * 100) / 100,
         lat: Math.round(lat * 100) / 100,
         elevation: elev,
-        elevationM: Math.round(normalisedToMeters(elev, elevMin, elevMax)),
+        elevationM: Math.round(normalisedToMeters(elev, minM, maxM)),
         pixelX: px,
         pixelY: py,
       })
     }
-  }, [elevation, elevationDims, elevMin, elevMax, cellIdMap, cellAtLonLat, voronoiCells, terrainSource, handleCellHover, setCursor])
+  }, [elevation, elevationDims, elevMin, elevMax, readout, cellIdMap, cellAtLonLat, voronoiCells, terrainSource, handleCellHover, setCursor])
 
   const handleCellClickLonLat = useCallback((lon: number, lat: number, ctrlKey: boolean) => {
     if (!cellIdMap) {
@@ -330,18 +339,17 @@ export default function GlobeViewerPage() {
     activeColorMode={epsDemo ? display.trialInspectionLayer : trialActive ? display.texture ? 'temperature' : 'terrain' : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
-  const panelAvailable = displayRaster.texture && activeMainLayer === 'terrain' && display.available
+  const panelAvailable = baseImage && activeMainLayer === 'terrain' && display.available
     ? new Set([...display.available].filter((id) => id !== 'coastlines'))
     : display.available
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}
     monthlyMode={epsDemo ? false : trialActive ? typeof trial.preview?.period === 'number' : monthlyMode} monthlyData={trialActive || epsDemo ? null : monthlyData}
     temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : typeof trial.preview?.period === 'number' ? trial.preview.label : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
-    detail={epsDemo ? undefined : layerDetail(display.available, display.state.layers.temperature > 0 && Boolean(trial.preview))}
     particleMode={particleMode} onParticleModeChange={setParticleMode} />
   const legend = (inline = false) => !cleanMode && displayTexture && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
     currentTemperature={Boolean(epsDemo)} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
-    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta}
+    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange}
     preview={trialActive ? trial.preview : null} />
 
   return (
@@ -358,11 +366,7 @@ export default function GlobeViewerPage() {
       <MapWorkbenchToolbar title={currentPlanet?.name ?? selectedPlanet ?? t('title.globe')} view="globe"
         bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
           nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
-        notice={meta?.display_preview ? (
-          <span className="inline-flex shrink-0 items-center rounded border border-space-border bg-space-surface px-1.5 py-0.5 text-[10px] text-neon-cyan">
-            {t('status.displayPreview')}
-          </span>
-        ) : undefined}
+        notice={<LayerSourceSelect model={layerSource} />}
         backTo={searchParams.has('draft') || (!meta?.browser_heightmap && searchParams.has('climateResult')) ? worldDataPath(worldName, selectedBranch) :
           `/worlds/${worldName}${selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/map/${selectedPlanet}${mapQS}` : undefined}
@@ -392,8 +396,6 @@ export default function GlobeViewerPage() {
           if (trial.open) trial.closePanel()
           setLeftPanelOpen(open => !open)
         }}>
-        {!trialActive && canSelectTerrainSource && <TerrainSourceSelect value={terrainSource} onChange={setTerrainSource}
-          width={elevationDims.w} height={elevationDims.h} cells={cvtMesh?.cells.length} />}
         {selectedPlanet && (
           <ImportElevationButton
             worldName={worldName!}

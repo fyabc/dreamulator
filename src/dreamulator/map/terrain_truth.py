@@ -102,6 +102,56 @@ def read_truth(planet_dir: Path) -> TruthRaster | None:
     return TruthRaster(values=tifffile.imread(tiff), meta=meta)
 
 
+#: PNG compression of the browser rendition: level 6 lands within 2 % of the
+#: best level at a third of the encoding time.
+TRUTH_PNG_COMPRESS_LEVEL = 6
+
+
+def ensure_truth_png(planet_dir: Path, truth: TruthRaster | None = None) -> Path | None:
+    """Path to the PNG rendition of the truth, writing it when absent or stale.
+
+    Browsers have no TIFF reader, so the truth is also kept as a 16-bit
+    grayscale PNG carrying the TIFF's uint16 codes unchanged; the
+    ``encoding`` in ``truth.json`` decodes both.  The PNG is a derived cache:
+    it is written atomically and rebuilt whenever the TIFF is newer.  Worlds
+    without a truth raster return None, and so do imports that only record
+    the retained source image instead of a uint16 raster.
+    """
+    layout = PlanetLayout.for_planet(planet_dir)
+    tiff = layout.read_path("truth_tif")
+    if tiff is None:
+        return None
+    png = layout.path("truth_png", for_write=True)
+    try:
+        if png.stat().st_mtime_ns >= tiff.stat().st_mtime_ns:
+            return png
+    except OSError:
+        pass
+    manifest = layout.read_path("truth_json")
+    meta = truth.meta if truth is not None else None
+    if meta is None:
+        if manifest is None:
+            return None
+        meta = json.loads(manifest.read_text(encoding="utf-8"))
+    encoding = meta.get("encoding")
+    if not isinstance(encoding, dict) or encoding.get("dtype") != "uint16":
+        return None
+    if truth is not None:
+        values = np.ascontiguousarray(truth.values, dtype=np.uint16)
+    else:
+        import tifffile
+
+        values = tifffile.imread(tiff).astype(np.uint16)
+    import os
+
+    from PIL import Image
+
+    partial = png.with_name(f"{png.name}.{os.getpid()}.tmp")
+    Image.fromarray(values).save(partial, format="PNG", compress_level=TRUTH_PNG_COMPRESS_LEVEL)
+    os.replace(partial, png)
+    return png
+
+
 def _truth_worker(task: tuple[int, int, int]) -> tuple[int, int, np.ndarray]:
     import dreamulator.map.display_raster as display_raster
 

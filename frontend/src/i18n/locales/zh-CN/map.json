@@ -123,12 +123,27 @@
       }
     }
   },
-  "terrainSource": {
-    "label": "地形来源",
-    "help": "地形来源说明",
-    "hint": "原始高程保留高程图细节。计算网格显示引擎使用的格点高程。此处只切换底图，不改变气候等专题图层的降尺度设置。",
-    "raster": "原始高程（{{width}} × {{height}}）",
-    "mesh": "计算网格（{{cells}} 格）"
+  "source": {
+    "label": "图层来源",
+    "display": "展示 {{tier}}",
+    "displayPreview": "预览 {{tier}}",
+    "truth": "真值 {{tier}}",
+    "raster": "原图 {{tier}}",
+    "mesh": "模型网格",
+    "smooth": "平滑插值",
+    "observedGrid": "观测网格",
+    "observedRaster": "高分观测",
+    "loading": "正在读取所选来源的数据…",
+    "hintDisplay": "后端渲染的观看用展示图：在高程真值上叠加山体阴影和群系着色。只用于观看，不用于科学判读。",
+    "hintDisplayPreview": "构建结束后自动生成的展示图预览。运行 dreamulator map display 生成 16K 全量图后自动替换。",
+    "hintTruth": "高程权威栅格，按高程配色如实显示并带海岸线；光标读数取自这份栅格。",
+    "hintTruthFailed": "高程真值读取失败，地图暂时显示默认来源。换一个来源再切回来可以重试。",
+    "hintRaster": "作者导入的原始高程图（{{width}} × {{height}}），按原图分辨率显示。",
+    "hintMesh": "引擎求解用的模型网格（{{cells}} 格），如实显示每一格的结果。",
+    "hintSmooth": "把模型网格的格点值插值成平滑画面，不增加信息；读数与统计仍取网格值。",
+    "hintObservedGrid": "逐格的 Beck 观测分类，不使用月度温度和降水重新分类。",
+    "hintObservedRaster": "直接显示 Beck 原始分类图；未分类区域不区分海冰，读数与统计仍按观测网格。",
+    "hintObservedFailed": "原始观测加载失败，已保留观测网格。"
   },
   "layer": {
     "terrain": "地形",
@@ -159,8 +174,7 @@
     "loading": "加载中...",
     "noWorldOrPlanet": "未选择世界或行星",
     "noWorld": "未选择世界",
-    "hoverPrompt": "移动鼠标查看单元格信息",
-    "displayPreview": "4K 预览"
+    "hoverPrompt": "移动鼠标查看单元格信息"
   },
   "field": {
     "longitude": "经度:",
@@ -577,18 +591,6 @@
     "monthlyMissing": "没有可用的月度数据，图层颜色仍按完整时段的结果显示。"
   },
   "panel": {
-    "detailTitle": "图层显示分辨率",
-    "modelGrid": "模式网格",
-    "downscaled": "降尺度",
-    "detailHint": "降尺度不改变求解网格或叠加图层。柯本分类需要完整的逐月温度和降水。",
-    "downscaling": "正在计算降尺度分类，暂时显示模式网格。",
-    "downscaledReadout": "地图显示降尺度估计；单元格与统计仍使用模式网格。",
-    "observedGrid": "观测网格",
-    "observedRaster": "高分辨率观测",
-    "observedHint": "直接显示 Beck 观测分类，不使用逐月温度和降水重新分类。",
-    "observedLoading": "正在加载原始观测，暂时显示观测网格。",
-    "observedFailed": "原始观测加载失败，已保留观测网格。",
-    "observedReadout": "地图显示 Beck 原始分类。未分类区域不区分海冰；单元格与统计仍按观测网格显示。",
     "layerUnavailable": "当前数据不包含此图层。",
     "none": "无",
     "collapse": "折叠",

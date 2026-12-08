@@ -686,6 +686,16 @@ const readApi = {
           }`,
         ),
 
+  /** Elevation truth as a 16-bit PNG (the browser rendition of terrain/truth.tif). */
+  getTruthPngBlob: (name: string, planetId: string, branch?: string | null) =>
+    isStaticMode()
+      ? staticApi.getTruthPngBlob(name, planetId, branch)
+      : fetchBlob(
+          `/worlds/${encodeURIComponent(name)}/maps/${encodeURIComponent(planetId)}/truth${
+            branch ? `?branch=${encodeURIComponent(branch)}` : ''
+          }`,
+        ),
+
   getObservedKoppen: (world: string, planet: string, branch: string | null, signal: AbortSignal) =>
     isStaticMode() ? staticApi.getObservedKoppen(world, planet, branch, signal) : fetchBlob(
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/koppen-observed${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, signal,
