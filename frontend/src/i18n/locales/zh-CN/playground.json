@@ -155,6 +155,7 @@
       "climate_invalid_period": "气候计算需要有效且大于零的自转周期和绕恒星公转周期。",
       "climate_stellar_synchronous": "当前模型尚不支持被恒星潮汐锁定的天体。这类气候需要分别计算昼面和夜面。",
       "fast_runtime": "快速气候需要 Node.js 22.18 或更新版本。",
+      "fast_obliquity_range": "快速气候试算支持 0° 至 90° 的轴倾角。",
       "fast_zero_co2": "快速气候暂不支持显式设置为零的 CO₂。请检查大气设定。",
       "fast_legacy_override": "快速气候试算可调整倾角和自转周期。",
       "browser_grid_limit": "此网格超过浏览器气候试算的规模上限。请使用本机版。",

@@ -1,4 +1,5 @@
 import type { SystemCatalog } from '../api/catalogAdapter'
+import type { ClimateTrialParameters } from '../api/climateTrials'
 import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput.ts'
 
 const atmospherePa = 101_325
@@ -16,6 +17,11 @@ export interface EpsMapForcing {
   co2AssumedZero?: true
   periapsisSolarLongitudeDeg: number
   epochMeanAnomalyDeg: number
+}
+
+/** Apply the session's spin and obliquity without changing the world's forcing. */
+export function epsForcingWithTrialParameters(forcing: EpsMapForcing, parameters: ClimateTrialParameters): EpsMapForcing {
+  return { ...forcing, rotationPeriodDays: parameters.rotation_period_days, obliquityDeg: parameters.axial_tilt_deg }
 }
 
 /** Convert resolved world conditions to the stock EPS preview's forcing. */

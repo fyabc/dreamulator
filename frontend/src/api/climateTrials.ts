@@ -10,6 +10,13 @@ export type ClimateTrialForcing = {
   greenhouse_warming_k: number
 }
 
+export type ClimateTrialParameters = Pick<ClimateTrialForcing, 'axial_tilt_deg' | 'rotation_period_days'>
+
+export function validClimateTrialParameters({ axial_tilt_deg, rotation_period_days }: ClimateTrialParameters) {
+  return Number.isFinite(axial_tilt_deg) && axial_tilt_deg >= 0 && axial_tilt_deg <= 180 &&
+    Number.isFinite(rotation_period_days) && rotation_period_days > 0
+}
+
 export type ClimateTrialOptions = ClimateTrialForcing & {
   orbital_period_days: number
   co2_mole_fraction?: number | null

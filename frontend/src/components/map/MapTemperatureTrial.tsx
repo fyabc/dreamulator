@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 import { isStaticMode } from '../../api/mode'
 import { api } from '../../api/client'
-import { fastClimateBlocker } from '../../api/climateSupport'
-import { climateTrialOptionsKey } from '../../api/climateTrials'
-import type { ClimateTrialForcing, ClimateTrialResult } from '../../api/climateTrials'
+import { fastClimateBlocker, stellarSynchronizationBlocker } from '../../api/climateSupport'
+import { climateTrialOptionsKey, validClimateTrialParameters } from '../../api/climateTrials'
+import type { ClimateTrialParameters, ClimateTrialResult } from '../../api/climateTrials'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
+import type { EpsMapSource } from '../../viewers/map/useEpsMapSource'
 import { EpsTrialControls } from './OurEpsDemo'
 import { trialPaneContent } from './MapInspectorFields'
 import { ClimateModelPicker } from '../../playground/ClimateModelPicker'
@@ -17,7 +18,7 @@ const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
 export const trialPanelId = 'map-climate-trial'
 export const trialButtonId = 'map-climate-trial-button'
 
-export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, onSavedError, epsDemo, epsSourceReady, epsBlocker, epsCo2AssumedZero, onRunEps, referenceOnly, embedded = false }: {
+export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, onSavedError, epsDemo, epsSource, onRunEps, referenceOnly, embedded = false }: {
   open: boolean
   onClose: () => void
   search: URLSearchParams
@@ -25,10 +26,8 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
   onShow: () => void
   onSavedError: () => void
   epsDemo?: OurEpsDemo
-  epsSourceReady: boolean
-  epsBlocker?: string | null
-  epsCo2AssumedZero?: true
-  onRunEps: () => void
+  epsSource?: EpsMapSource | null
+  onRunEps: (parameters: ClimateTrialParameters) => void
   referenceOnly: boolean
   embedded?: boolean
 }) {
@@ -46,11 +45,26 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
     enabled: Boolean(world && planet && !referenceOnly && !saved),
     retry: false,
   })
-  const [overrides, setOverrides] = useState<Partial<ClimateTrialForcing>>({})
-  const fastBlocker = inputs.data ? fastClimateBlocker(
-    overrides.rotation_period_days ?? inputs.data.rotation_period_days,
-    inputs.data.orbital_period_days, inputs.data.co2_mole_fraction,
-  ) : null
+  const [overrides, setOverrides] = useState<Partial<ClimateTrialParameters>>({})
+  const epsForcing = epsSource?.forcing
+  const defaults = inputs.data ?? (epsForcing && {
+    axial_tilt_deg: epsForcing.obliquityDeg, rotation_period_days: epsForcing.rotationPeriodDays,
+  })
+  const parameters = defaults ? {
+    axial_tilt_deg: overrides.axial_tilt_deg ?? defaults.axial_tilt_deg,
+    rotation_period_days: overrides.rotation_period_days ?? defaults.rotation_period_days,
+  } : null
+  const valid = parameters !== null && validClimateTrialParameters(parameters)
+  const fastBlocker = valid && inputs.data
+    ? parameters.axial_tilt_deg > 90 ? 'fast_obliquity_range' : fastClimateBlocker(
+        parameters.rotation_period_days, inputs.data.orbital_period_days, inputs.data.co2_mole_fraction,
+      )
+    : null
+  const epsBlocker = valid && epsForcing
+    ? stellarSynchronizationBlocker(parameters.rotation_period_days, epsForcing.orbitalPeriodDays)
+    : null
+  const settings = (disabled: boolean) => parameters && <TrialParameters
+    values={parameters} disabled={disabled} onChange={(key, value) => setOverrides(previous => ({ ...previous, [key]: value }))} />
   const closeButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (open) closeButton.current?.focus({ preventScroll: true })
@@ -66,8 +80,9 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
         setModel(value)
       }} />
     </div>}
-    {model === 'eps' && epsDemo && <EpsTrialControls trial={epsDemo} inputReady={epsSourceReady}
-      inputBlocker={epsBlocker} co2AssumedZero={epsCo2AssumedZero} onRun={onRunEps} />}
+    {model === 'eps' && epsDemo && <EpsTrialControls trial={epsDemo} inputReady={Boolean(epsSource?.read)}
+      inputBlocker={parameters && !valid ? 'params' : epsBlocker} co2AssumedZero={epsForcing?.co2AssumedZero}
+      settings={settings} onRun={() => { if (valid) onRunEps(parameters) }} />}
     <div hidden={model === 'eps'}>
       {import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && !isStaticMode() && !saved &&
         <Link to="/dev/eps" state={{ backTo: location.pathname + location.search }} className="atlas-tool-button mb-3 text-xs">
@@ -76,7 +91,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
       <Suspense fallback={<p role="status" className="text-xs text-gray-400">{t('ebm.readingInputs')}</p>}>
         {saved ? <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
           : <EbmClimateLab search={search} open={open && model === 'ebm'} onResult={onResult} onShow={onShow}
-              inputs={inputs} blocker={fastBlocker} overrides={overrides} setOverrides={setOverrides} />}
+              inputs={inputs} blocker={fastBlocker} parameters={parameters} settings={model === 'ebm' ? settings : undefined} />}
       </Suspense>
     </div>
   </>
@@ -100,4 +115,27 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
       <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-2">{content}</div>
     </section>
   )
+}
+
+const spinFields = [
+  { key: 'axial_tilt_deg', label: 'tilt', max: 180 },
+  { key: 'rotation_period_days', label: 'rotation', max: undefined },
+] as const
+
+function TrialParameters({ values, disabled, onChange }: {
+  values: ClimateTrialParameters
+  disabled: boolean
+  onChange: (key: keyof ClimateTrialParameters, value: number) => void
+}) {
+  const { t } = useTranslation('playground')
+  return <fieldset disabled={disabled} className="space-y-2">
+    <legend className="mb-2 text-xs font-semibold text-gray-200">{t('params.title')}</legend>
+    {spinFields.map(({ key, label, max }) => <label key={key} className="flex items-center justify-between gap-2 text-xs text-gray-300">
+      <span>{t(`params.${label}`)}</span>
+      <input type="number" required step="any" min={0} max={max}
+        value={Number.isFinite(values[key]) ? values[key] : ''}
+        onChange={event => onChange(key, event.target.valueAsNumber)}
+        className="w-24 shrink-0 rounded border border-space-border bg-space-surface px-2 py-1.5 text-right text-sm tabular-nums text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-70" />
+    </label>)}
+  </fieldset>
 }

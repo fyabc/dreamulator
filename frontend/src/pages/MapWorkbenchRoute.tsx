@@ -6,6 +6,9 @@ import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import type { ClimateTrialResult } from '../api/climateTrials'
+import { validClimateTrialParameters } from '../api/climateTrials'
+import { stellarSynchronizationBlocker } from '../api/climateSupport'
+import { epsForcingWithTrialParameters } from '../eps/mapForcing'
 import { MapTemperatureTrial, trialButtonId } from '../components/map/MapTemperatureTrial'
 import { useDeveloperMode } from '../stores/devModeStore'
 import { useOurEpsDemo } from '../playground/useOurEpsDemo'
@@ -162,16 +165,18 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
   }
   const climateLab = (embedded = false) => <MapTemperatureTrial search={input} embedded={embedded}
     open={session.open} onClose={closePanel} onResult={reportEbmResult} onShow={showTrial}
-    onSavedError={showSavedError} epsSourceReady={Boolean(epsSource?.read)} epsBlocker={epsSource?.blocker}
-    epsCo2AssumedZero={epsSource?.co2AssumedZero}
+    onSavedError={showSavedError} epsSource={epsSource}
     referenceOnly={referenceOnly}
     epsDemo={eps.enabled ? { ...eps, exit: () => {
       eps.exit()
       if (eps.active && mode === 'trial' && !ebmResult) writeResultMode('official')
     } } : undefined}
-    onRunEps={() => {
-      if (!eps.enabled || !epsSource?.read) return
-      eps.start(epsSource.read)
+    onRunEps={parameters => {
+      if (!eps.enabled || !epsSource?.read || !epsSource.forcing || !validClimateTrialParameters(parameters)) return
+      const { read, forcing: worldForcing } = epsSource
+      const forcing = epsForcingWithTrialParameters(worldForcing, parameters)
+      if (stellarSynchronizationBlocker(forcing.rotationPeriodDays, forcing.orbitalPeriodDays)) return
+      eps.start(() => ({ ...read(), forcing }))
       writeResultMode('trial')
     }} />
   return <>

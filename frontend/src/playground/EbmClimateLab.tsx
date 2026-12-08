@@ -1,33 +1,28 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
-import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialResult } from '../api/climateTrials'
-import { savedClimateKey, savedClimateMapPath } from '../api/climateTrials'
+import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialParameters, ClimateTrialResult } from '../api/climateTrials'
+import { savedClimateKey, savedClimateMapPath, validClimateTrialParameters } from '../api/climateTrials'
 import { projectsKey } from '../projects/projectStore'
 import { EbmTrialProgress } from './EbmTrialProgress'
-
-const fields = [
-  { key: 'axial_tilt_deg', label: 'tilt', min: 0, max: 90 },
-  { key: 'rotation_period_days', label: 'rotation', min: 0 },
-] as const
 
 function errorCode(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export default function EbmClimateLab({ search, open, onResult, onShow, inputs, blocker, overrides, setOverrides }: {
+export default function EbmClimateLab({ search, open, onResult, onShow, inputs, blocker, parameters, settings }: {
   search: URLSearchParams
   open: boolean
   onResult: (result: ClimateTrialResult) => void
   onShow: () => void
   inputs: UseQueryResult<ClimateTrialOptions>
   blocker: string | null
-  overrides: Partial<ClimateTrialForcing>
-  setOverrides: Dispatch<SetStateAction<Partial<ClimateTrialForcing>>>
+  parameters: ClimateTrialParameters | null
+  settings?: (disabled: boolean) => ReactNode
 }) {
   const { t, i18n } = useTranslation('playground')
   const queryClient = useQueryClient()
@@ -72,12 +67,10 @@ export default function EbmClimateLab({ search, open, onResult, onShow, inputs, 
     onResult({ ...products.data, forcing: submission.forcing })
   }, [submission, products.data, onResult])
 
-  const current = inputs.data ? { ...inputs.data, ...overrides } : null
-  const valid = current && fields.every(field => {
-    const value = current[field.key]
-    return Number.isFinite(value) && (field.key === 'rotation_period_days' ? value > 0 : value >= field.min) &&
-      (!('max' in field) || value <= field.max)
-  })
+  const current = inputs.data && parameters ? { ...inputs.data, ...parameters } : null
+  const valid = current && validClimateTrialParameters(current)
+  const previousResult = lastResult && (lastResult.axial_tilt_deg !== current?.axial_tilt_deg ||
+    lastResult.rotation_period_days !== current?.rotation_period_days)
   const loadingProducts = job?.state === 'succeeded' && products.isPending
   const running = job?.state === 'queued' || job?.state === 'running'
   const busy = start.isPending || running || loadingProducts
@@ -126,18 +119,7 @@ export default function EbmClimateLab({ search, open, onResult, onShow, inputs, 
     {inputs.data && inputs.data.co2_mole_fraction == null && !blocker &&
       <p className="text-xs text-amber-200">{t('ebm.model.fast.missingCo2')}</p>}
     {inputs.isPending && <p role="status" className="text-xs text-gray-300">{t('ebm.readingInputs')}</p>}
-    {current && <fieldset disabled={busy} className="space-y-2">
-      <legend className="mb-2 text-xs font-semibold text-gray-200">{t('params.title')}</legend>
-      {fields.map(field => <label key={field.key} className="flex items-center justify-between gap-2 text-xs text-gray-300">
-        <span>{t(`params.${field.label}`)}</span>
-        <input type="number" required step="any" min={field.min} max={'max' in field ? field.max : undefined}
-          value={Number.isFinite(current[field.key]) ? current[field.key] : ''}
-          onChange={event => {
-            const value = event.target.valueAsNumber
-            setOverrides(previous => ({ ...previous, [field.key]: value }))
-          }} className="w-24 shrink-0 rounded border border-space-border bg-space-surface px-2 py-1.5 text-right text-sm tabular-nums text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-70" />
-      </label>)}
-    </fieldset>}
+    {settings?.(busy)}
     {current && !valid && <p className="text-xs text-amber-200">{t('ebm.error.params')}</p>}
     {current && <div className="flex flex-wrap items-center gap-2">
       <button type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'} disabled={!valid || Boolean(blocker) || busy || saving} className="atlas-tool-button min-h-9 text-xs">
@@ -154,7 +136,7 @@ export default function EbmClimateLab({ search, open, onResult, onShow, inputs, 
     {cancelled && <p role="status" className="text-xs text-gray-300">{t('ebm.browser.cancelled')}</p>}
     {phase && <EbmTrialProgress phase={phase} job={job} interrupted={Boolean(error)} open={open} starting={start.isPending} browser={browser} format={format} />}
     {lastResult && phase === 'done' && !error && <p className="text-xs text-gray-300">
-      {t(fields.some(({ key }) => lastResult[key] !== current?.[key]) ? 'status.previousResult' : 'ebm.ready', {
+      {t(previousResult ? 'status.previousResult' : 'ebm.ready', {
         cells: format.format(job?.cells ?? 0), seconds: format.format(job?.elapsed_seconds ?? 0),
       })}
     </p>}

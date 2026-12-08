@@ -155,6 +155,7 @@
       "climate_invalid_period": "Climate requires positive rotation and stellar orbital periods.",
       "climate_stellar_synchronous": "This climate model does not yet support rotation synchronized with the star. It requires a model that can resolve the day and night sides.",
       "fast_runtime": "Fast climate requires Node.js 22.18 or newer.",
+      "fast_obliquity_range": "Fast climate trials support tilt from 0° to 90°.",
       "fast_zero_co2": "Fast climate does not support explicitly zero CO₂. Check your atmosphere settings.",
       "fast_legacy_override": "Fast climate trials support tilt and rotation overrides.",
       "browser_grid_limit": "This grid exceeds the browser trial size limit. Use a local server.",

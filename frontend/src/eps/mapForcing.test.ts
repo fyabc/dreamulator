@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SystemCatalog } from '../api/catalogAdapter'
 import { fastClimateBlocker, stellarSynchronizationBlocker } from '../api/climateSupport'
-import { epsCo2MassFraction, epsForcingFromClimateInput, resolveEpsMapForcing } from './mapForcing'
+import { epsCo2MassFraction, epsForcingFromClimateInput, epsForcingWithTrialParameters, resolveEpsMapForcing } from './mapForcing'
 import { fastGridForcing } from '../climate-core/orogenGridExchange'
 import type { ClimateInput } from '../climate-core/climateInput'
 
@@ -66,5 +66,12 @@ describe('EPS map forcing', () => {
     const unset = { ...input, co2MoleFraction: null }
     expect(fastGridForcing({ columns: 360, climateInput: unset }).pco2Bar).toBeUndefined()
     expect(epsForcingFromClimateInput(unset).co2AssumedZero).toBe(true)
+  })
+
+  it('freezes trial spin settings on the EPS run while preserving the world input', () => {
+    const world = resolveEpsMapForcing(catalog, 'moon')!
+    const run = epsForcingWithTrialParameters(world, { axial_tilt_deg: 110, rotation_period_days: 2.25 })
+    expect(run).toEqual({ ...world, obliquityDeg: 110, rotationPeriodDays: 2.25 })
+    expect(world).toMatchObject({ obliquityDeg: 18, rotationPeriodDays: 4 })
   })
 })

@@ -1,15 +1,18 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 
-export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZero, onRun }: {
-  trial: OurEpsDemo; inputReady: boolean; inputBlocker?: string | null; co2AssumedZero?: true; onRun: () => void
+export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZero, settings, onRun }: {
+  trial: OurEpsDemo; inputReady: boolean; inputBlocker?: string | null; co2AssumedZero?: true
+  settings: (disabled: boolean) => ReactNode; onRun: () => void
 }) {
   const { t, i18n } = useTranslation('playground')
   const running = ['loading', 'running', 'pausing', 'paused'].includes(trial.status)
   const number = (value: number, digits = 1) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
   return <div className="space-y-3">
     <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.world.description')}</p>
-    {inputReady && co2AssumedZero && <p className="text-xs text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
+    {inputReady && !inputBlocker && co2AssumedZero && <p className="text-xs text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
+    {settings(running)}
     <div className="flex flex-wrap gap-2">
       {running
         ? <button type="button" className="atlas-tool-button min-h-9 text-xs"
@@ -17,12 +20,13 @@ export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZe
             onClick={trial.status === 'paused' ? trial.resume : trial.pause}>
             {t(trial.status === 'paused' ? 'epsPreview.resume' : 'epsPreview.pause')}
           </button>
-        : <button type="button" className="atlas-tool-button min-h-9 text-xs" disabled={!inputReady} onClick={onRun}>
+        : <button type="button" className="atlas-tool-button min-h-9 text-xs"
+            disabled={!inputReady || Boolean(inputBlocker)} onClick={onRun}>
             {t(trial.status === 'idle' ? 'action.run' : 'action.recompute')}
           </button>}
       {running && <button type="button" className="atlas-tool-button min-h-9 text-xs" onClick={trial.stop}>{t('epsPreview.stop')}</button>}
     </div>
-    {!inputReady && !running && <p role="status" className="text-xs text-gray-300">
+    {(!inputReady || inputBlocker) && !running && <p role="status" className="text-xs text-gray-300">
       {t(inputBlocker ? `ebm.error.${inputBlocker}` : 'epsPreview.world.inputUnavailable')}
     </p>}
     {trial.status !== 'idle' && <p role="status" className="text-sm text-gray-100">

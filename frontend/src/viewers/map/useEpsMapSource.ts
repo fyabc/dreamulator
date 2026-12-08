@@ -1,14 +1,14 @@
 import { useLayoutEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
-import { stellarSynchronizationBlocker } from '../../api/climateSupport'
 import { climateInputKey } from '../../api/climateTrials'
 import { epsForcingFromClimateInput, resolveEpsMapForcing } from '../../eps/mapForcing'
+import type { EpsMapForcing } from '../../eps/mapForcing'
 import type { EpsMapInput } from '../../eps/mapSurface'
 import type { PlanetViewState } from './usePlanetViewState'
 
 export type EpsInputReader = () => EpsMapInput
-export type EpsMapSource = { read: EpsInputReader | null; blocker: string | null; co2AssumedZero?: true }
+export type EpsMapSource = { read: EpsInputReader | null; forcing: EpsMapForcing | null }
 
 /** Register a snapshot of the same world surface used by the current map renderer. */
 export function useEpsMapSource(register: ((source: EpsMapSource | null) => void) | undefined,
@@ -35,8 +35,6 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
   const forcing = useMemo(() => input ? epsForcingFromClimateInput(input)
     : legacy ? resolveEpsMapForcing(catalog, view.selectedPlanet) : null,
   [input, legacy, catalog, view.selectedPlanet])
-  const blocker = forcing ? stellarSynchronizationBlocker(forcing.rotationPeriodDays, forcing.orbitalPeriodDays) : null
-  const co2AssumedZero = forcing?.co2AssumedZero
   const body = view.bodyByName.get(view.selectedPlanet)
   const massEarth = body?.mass ?? body?.physical?.mass_earth
   const radiusM = input?.radiusM ?? planetRadiusM
@@ -44,7 +42,7 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
     ?? 3.986004418e14 * massEarth / planetRadiusM ** 2
   const { w: width, h: height } = elevationDims
   const source = useMemo<EpsInputReader | null>(() => {
-    if (!register || !meta || !forcing || blocker || !Number.isFinite(gravityMPerS2) || gravityMPerS2 <= 0) return null
+    if (!register || !meta || !forcing || !Number.isFinite(gravityMPerS2) || gravityMPerS2 <= 0) return null
     const { sea_level_m: seaLevelM, elevation_min_m: minM, elevation_max_m: maxM } = meta
     if (terrainSource === 'mesh' && voronoiCells.length) return () => {
       const samples = new Float64Array(voronoiCells.length * 5)
@@ -60,10 +58,10 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
     return () => ({ radiusM, gravityMPerS2, forcing, surface: {
       kind: 'raster', elevation, width, height, minM, maxM, seaLevelM,
     } })
-  }, [register, meta, forcing, blocker, gravityMPerS2, radiusM, terrainSource, voronoiCells, elevation, width, height])
+  }, [register, meta, forcing, gravityMPerS2, radiusM, terrainSource, voronoiCells, elevation, width, height])
 
   useLayoutEffect(() => {
-    register?.({ read: source, blocker, co2AssumedZero })
+    register?.({ read: source, forcing })
     return () => register?.(null)
-  }, [register, source, blocker, co2AssumedZero])
+  }, [register, source, forcing])
 }

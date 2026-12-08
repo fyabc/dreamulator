@@ -386,6 +386,9 @@ export const staticApi = {
     if (purpose === 'trial' && (forcing.albedo !== undefined || forcing.greenhouse_warming_k !== undefined)) {
       throw new Error('fast_legacy_override')
     }
+    if (purpose === 'trial' && (forcing.axial_tilt_deg ?? source.forcing.axial_tilt_deg) > 90) {
+      throw new Error('fast_obliquity_range')
+    }
     const climateSolver = purpose === 'build' ? source.buildSolver ?? 'ebm' : 'orogen'
     const rotation = forcing.rotation_period_days ?? source.forcing.rotation_period_days
     const year = source.climateInput
