@@ -1,201 +1,305 @@
-# 宜居卫星地形生成管线配置 (CVT Pipeline v2.0) — 引擎的功能演示输入，地形完全程序生成
-#
-# 用于 dreamulator terrain generate 命令的配置文件。
-#
-# 用法:
-#   uv run dreamulator terrain generate demo --planet satellite_demo \
-#     --config data/worlds/demo/layers/geological/input/terrain_config.yaml
-#
-# 数据来源:
-#   planets.yaml       — 天体物理参数（权威来源；本文件里的物理字段若与之不一致，以 planets.yaml 为准）
-#
-# 本世界不带 geography.yaml：海陆分布由板块剖分与地壳分配随机生成（纯程序地形）。
+# 宜居卫星地形生成管线配置 (CVT Pipeline v2.0) — 完整对齐新版 P0–P4 管线，保留 demo 物理参数。
 
-# ── 行星基本参数 ──────────────────────────────────────────────────────────────
 planet:
   seed: 42
-  radius_km: 6817.0            # 1.07 R_earth
-  gravity_m_s2: 10.28          # 1.05g (G*1.2M_earth/(1.07R_earth)^2)
-  rotation_period_days: 3.138   # 潮汐锁定于巨行星（= 公转周期；权威值在 planets.yaml，引擎会覆盖）
-
-# ── CVT 网格 + 地形合成 ───────────────────────────────────────────────────────
+  radius_km: 6817.0
+  gravity_m_s2: 10.28
+  rotation_period_days: 3.138
 terrain:
-  num_nodes: 200000            # 20 万个 Voronoi cell
+  num_nodes: 200000
   jitter_sigma: 0.3
   lloyd_iterations: 8
-  continental_elevation_m: 650.0  # 剥蚀后克拉通基准（地球陆表众数 ~200–500m，非均值 840m）
-  oceanic_elevation_m: -3800.0 # 海洋平均深度 ~4000m
-  boundary_influence_km: 250.0       # shoulder sigma — wide flank base width (km)
-  # 汇聚带宽度已改为按累积汇聚量推导（orogen_width_*，§3.6），不再用 convergent_width_km。
-  divergent_width_km: 100.0          # 裂谷带宽（地球 30–80 km；51km 网格下限 ~1 cell）
-  transform_width_km: 60.0           # 转换断层带宽（地球 1–5 km 亚网格，取 ~1 cell）
-  # Dual-component mountain profile (v0.25): narrow ridge Gaussian + wide shoulder
-  # Gaussian.  Ridge sigma controls how sharp the range crest is; shoulder
-  # strength controls the flank plateau height relative to the crest.
-  boundary_ridge_sigma_km: 80.0      # narrow ridge crest half-width (km).  Smaller = sharper peaks
-  boundary_shoulder_strength: 0.3    # shoulder amplitude ratio (0=no shoulder, 1=equal to ridge)
-  convergent_uplift_m: 5000.0  # 山峰 ~8000m（5000×1.3 C-C 造山）
+  continental_elevation_m: 350.0
+  initial_relief_amplitude_m: 2000.0
+  initial_relief_scale_km: 3000.0
+  initial_relief_craton_factor: 0.5
+  initial_relief_skew: 1.0
+  initial_relief_skew_power: 1.0
+  oceanic_elevation_m: -3800.0
+  boundary_influence_km: 250.0
+  plate_force_land_convergent_m: 900
+  plate_force_land_divergent_m: 700
+  plate_force_ocean_convergent_m: 7000
+  plate_force_ocean_divergent_m: 300
+  plate_force_influence_km: 300
+  plate_force_influence_variation: 0.8
+  divergent_width_km: 100.0
+  transform_width_km: 60.0
+  boundary_ridge_sigma_km: 80.0
+  boundary_shoulder_strength: 0.3
+  boundary_noise: 0.1
+  convergent_uplift_m: 5000.0
   divergent_depth_m: 2000.0
-  plate_elevation_spread_m: 800.0   # 板块间海拔差异（克拉通相对平坦，陆表起伏 ~100–300m）
-  continental_undulation_m: 300.0   # 动态地形起伏（克拉通相对平坦）
-  boundary_noise: 0.10
-  # terrain_algorithm: cortial2019_asymmetric  # terrain synthesis strategy
-  # mountain_asymmetry: 0.4                    # 0=symmetric, 1=strongly asymmetric
-  # ── 内部低地 ──────────────────────────────────────────────────────
-  # 大陆深部（远离汇聚边界的克拉通内部）系统性下压到低地海拔，解决
-  # "大陆主体都是 ≥1000m 高原、缺少平原"的问题（地球陆均高 ~350-500m）。
-  # 下压量 = depth × smoothstep(距最近汇聚边界距离 / scale)，被 floor 钳制在
-  # 海平面之上 → 校准后的海岸线不变。造山带/古造山带（后续阶段叠加）仍可高出。
-  interior_lowland_enabled: true
-  interior_lowland_depth_m: 500.0        # 深部最大下压量（m）
-  interior_lowland_distance_scale_km: 600.0   # 下压从 0 → 满深的距离（km，≈1.5× boundary_influence）
-  interior_lowland_floor_m: 0.0          # 软钳制到海平面（先保住海岸线，28% 陆地）
-  # 下压的起点：boundary 只从汇聚边界起算，会把向内展宽的高原内部也压低约 460 m；
-  # 引擎缺省 orogen 从造山带覆盖范围起算，高原保持力平衡上限给出的高度。本世界沿用 boundary。
+  plate_elevation_spread_m: 800.0
+  plate_offset_land_fraction: 0.1
+  continental_airy_enabled: true
+  continental_airy_reference_thickness_km: 0.0
+  continental_airy_gain: 1.0
+  continental_airy_craton_damping: 0.0
+  tectonic_base_thickness_km: 32.0
+  tectonic_margin_thickness_km: 30.0
+  tectonic_margin_width_km: 200.0
+  continental_undulation_m: 300.0
+  mountain_asymmetry: 0.4
+  shelf_width_km: 100.0
+  shelf_width_variation: 0.5
+  terrain_algorithm: cortial2019_asymmetric
+  interior_lowland_enabled: false
+  interior_lowland_depth_m: 500.0
+  interior_lowland_distance_scale_km: 600.0
+  interior_lowland_floor_m: 0.0
   interior_lowland_origin: boundary
-  # 造山带中尺度起伏（引擎缺省 75 m/km）：本世界关闭。
-  orogen_mesoscale_relief_m_per_km: 0.0
-  # ── 沉积填充 ──────────────────────────────────────────────────────
-  # 内部低地把深部压到海平面以下，floor 软钳制把它们钳到 ~0m（保住海岸线）。
-  # 沉积填充接着把「被钳平的孤立盆地」填到溢流点（通往海洋的最低出口），
-  # 使其重新排水（Landlab SinkFiller / Tucker 2001）——调整内陆海拔、不动海岸线。
-  # 留一小部分盆地不填满（填到溢流点 − lake_depth），作为外流湖（is_lake）。
+  orogen_mesoscale_relief_m_per_km: 75.0
+  plateau_mesoscale_threshold_m: 2500
+  plateau_mesoscale_relief_m_per_km: 75.0
+  island_catalog_enabled: false
+  island_hotspot_chains_enabled: true
+  island_hotspot_backtrack_my: 60.0
+  island_hotspot_bend_angle_deg: 15
+  island_hotspot_spacing_jitter: 0.3
+  island_hotspot_spacing_km: 200
+  island_hotspot_chain_probability: 0.55
+  island_hotspot_age_variation: 0.6
+  island_arc_height_m: 3000
+  island_arc_include_subducting: true
+  island_arc_post_height_m: 1800
+  island_arc_width_km: 220
+  island_arc_density: 1.6
+  island_arc_gap_fraction: 0.72
+  island_arc_chain_scale_km: 1500
+  island_arc_spacing_km: 220
+  island_arc_min_rate_cm_yr: 1.0
+  island_arc_rate_weight: 1.5
+  island_arc_province_spacing_km: 2200
+  island_arc_province_length_km: 900
+  island_arc_province_centres_min: 2
+  island_arc_province_centres_max: 5
+  island_arc_center_offset_km: 250
+  island_arc_base_depth_m: -2000
+  island_arc_base_weight: 0.8
   deposition_enabled: true
-  lake_fraction: 0.2                  # 留作内流湖的盆地比例
-  lake_depth_m: 50.0                  # 湖面低于海平面的深度（m；参考里海 −28m）
-
-# ── 构造板块 ──────────────────────────────────────────────────────────────────
-# 注意: num_plates 是**生成请求**（种子数）；构造演化（裂解）后实际板块数
-# 以 plates.json 为准。板块速度：面积加权平均 12.5 cm/yr，是地球（约 5 cm/yr）的 2.5 倍。
-# 板块只排出内热中的传导部分，其余由热管火山带出，所以总潮汐热流不决定板块速度。
-# 按半空间冷却，这一速度的板块排出约 0.13 W/m²，须低于当代静息期热流 0.19 W/m²
-# （模型集合实测值）。
+  lake_fraction: 0.2
+  lake_depth_m: 50.0
 plates:
-  num_plates: 20
+  num_plates: 80
+  plate_area_target_shares:
+  - 20.5046
+  - 11.4721
+  - 11.4034
+  - 10.8636
+  - 9.52
+  - 9.0132
+  - 8.1956
+  - 3.7521
+  - 3.1537
+  - 2.4403
+  - 1.751
+  - 1.0658
+  - 1.0398
+  - 0.9603
+  - 0.5938
+  - 0.5833
+  - 0.5772
+  - 0.4348
+  - 0.3344
+  - 0.3012
+  - 0.1896
+  - 0.1634
+  - 0.1378
+  - 0.1269
+  - 0.1106
+  - 0.1014
+  - 0.1001
+  - 0.0991
+  - 0.0915
+  - 0.0832
+  - 0.0819
+  - 0.075
+  - 0.0695
+  - 0.0638
+  - 0.0637
+  - 0.0602
+  - 0.0538
+  - 0.0498
+  - 0.0486
+  - 0.0404
+  - 0.0366
+  - 0.0333
+  - 0.0279
+  - 0.0244
+  - 0.0235
+  - 0.0215
+  - 0.0192
+  - 0.0186
+  - 0.0141
+  - 0.0067
+  - 0.0029
+  - 0.0009
+  plate_area_scatter: 0.0
+  plate_sliver_max_area: 0.008
+  plate_sliver_max_aspect: 3.5
+  plate_max_slivers: 40
+  plate_micro_spacing_km: 1800
+  plate_wedge_max_segment_km: 0
+  plate_wedge_length_km: 1200
+  plate_wedge_width_km: 500
+  plate_max_wedges: 16
+  plate_min_area: 2.0e-05
+  plate_weight_exponent: 0.4
+  internal_heating_fraction: 0.37
+  plate_algorithm: cortial2019
+  plate_cut_warp: 0.1
+  plate_cut_warp_scale_km: 2500
+  tectonic_mode: quick
+  tectonic_algorithm: cortial2019
+  initial_boundary_age_my: 20.0
+  tectonic_duration_my: 81.0
+  tectonic_dt_my: 0.0
+  rift_rate_per_my: 0.0031
+  boundary_warp_detail: 0.35
+  boundary_warp_detail_freq: 6.0
+  roster_boundary_warp_band_km: 0
+  ridge_segment_length_km: 600
+  ridge_en_echelon_offset_km: 250
+  boundary_shape_wobble_km: 30
+  boundary_shape_wobble_scale_km: 2400
+  boundary_shape_bend_km: 0
+  boundary_shape_bend_scale_km: 6000
+  boundary_convergent_sagitta: 0.06
+  boundary_convergent_arc_length_km: 1200
+  boundary_convergent_segment_gap_km: 200
+  boundary_convergent_segment_length_jitter: 0.25
+  boundary_divergent_max_offset_km: 450
+  boundary_post_shape_smooth_rounds: 2
+  boundary_warp: 0.6
+  boundary_uplift_noise: 0.8
+  continental_fraction_min: 0.28
+  continental_fraction_max: 0.36
+  crust_shelf_budget_fraction: 0.025
+  crust_boundary_divergent_avoid: 0.1
+  crust_boundary_convergent_bonus: 0.25
+  crust_boundary_influence_km: 600
+  lat_bias: 0.33
+  crust_noise_freq_scale: 4.0
+  continent_seeding_enabled: false
+  continent_count: 6
+  continent_sampling:
+    strategy: random
+    random:
+      min_separation_deg: 50
+      cluster_radius_deg: 60
+      max_cluster_seeds: 2
+      max_largest_continent_share: 0.45
+      resample_attempts: 6
+    farthest:
+      jitter: 0.08
+    clustered:
+      group_count: 4
+      group_spread_deg: 25
+  continent_size_variety: 0.6
+  continent_seed_jitter: 0.3
+  continent_seed_weight: 0.6
+  continent_coast_warp: 0.1
+  continent_coast_warp_freq: 16
+  continent_coast_detail_amplitude: 0.05
+  continent_coast_detail_scale_km: 300
+  crust_connected_per_plate: false
+  crust_thickness_field_enabled: true
+  crust_nucleus_peak_thickness_km: 38.0
+  crust_nucleus_min_thickness_km: 15.0
+  crust_nucleus_profile_power: 1.8
+  crust_nucleus_harmonics: 12
+  crust_nucleus_mid_harmonic_gain: 2.5
+  crust_nucleus_clip_bay_strength: 0.48
+  crust_nucleus_local_warp_amplitude: 0.1
+  crust_nucleus_local_warp_scale_factor: 0.5
+  crust_nucleus_harmonic_floor: 0.12
+  crust_nucleus_subcore_count: 3
+  crust_nucleus_subcore_strength: 0.35
+  crust_nucleus_subcore_radius: 0.4
+  crust_nucleus_satellite_min: 2
+  crust_nucleus_satellite_max: 4
+  crust_nucleus_satellite_strength_min: 0.7
+  crust_nucleus_satellite_strength_max: 1.0
+  crust_nucleus_satellite_radius: 0.45
+  crust_nucleus_satellite_offset: 0.95
+  crust_microcontinent_sampling:
+    strategy: random
+    count:
+      min: 5
+      max: 9
+    area:
+      min: 0.003
+      max: 0.012
+  crust_microcontinent_min: 3
+  crust_microcontinent_max: 6
+  crust_microcontinent_area_min: 0.001
+  crust_microcontinent_area_max: 0.012
+  crust_nucleus_elongation: 0.35
+  crust_nucleus_radius_factor: 0.3
+  crust_nucleus_aspect_min: 1.9
+  crust_nucleus_aspect_max: 2.2
+  crust_nucleus_warp_angle: 0.4
+  crust_nucleus_warp_radial: 0.0
+  crust_nucleus_edge_warp: 0.14
+  crust_nucleus_edge_warp_scale_km: 600.0
+  crust_nucleus_coast_meander: 0.18
+  crust_nucleus_coast_meander_scale_km: 1500.0
+  continent_min_area_fraction: 0.0005
+  continent_plate_coherence: true
+  continent_plate_group_min_area_fraction: 0.01
+  continent_plate_max_per_group: 3
+  continent_plate_min_share_fraction: 0.1
+  continent_rift_max_thickness_km: 22.0
+  plate_micro_restore: true
+  plate_micro_restore_fraction: 0.0006
+  plate_micro_restore_aspect: 5.0
+  plate_micro_min_aspect: 2.0
+  plate_micro_restore_spacing_km: 600
+  plate_core_protection_thickness_km: 30.0
+  plate_passive_margin_width_km: 400
+  crust_rift_margins: true
+  crust_rift_noise_km: 150
+  crust_rift_noise_scale_km: 1500
+  crust_rift_max_km: 4000
+  crust_rift_thickness_km: 35
+  crust_rift_cob_thickness_km: 15
+  crust_rift_taper_km: 350
+  crust_rift_max_coast_km: 500
+  crust_rift_max_asymmetry_km: 600
+  crust_rift_max_beta: 10
+  crust_rift_max_loss_fraction: 0.1
+  crust_rift_max_loss_surface_fraction: 0.0025
+  crust_kinematic_inference: true
+  crust_kinematic_exponent: 0.8
+  sea_level_auto: true
+  target_land_fraction: 0.278
+  ocean_crust_age_scale: 1.5
+  shelf_break_depth_m: 60.0
   plate_speed_mean_cm_yr: 12.5
   plate_heat_flow_budget_w_m2: 0.19
-  plate_algorithm: cortial2019  # plate partition strategy
-  tectonic_mode: evolving          # 正向演化到设定时长；quick = 现状快照（t=0）
-  tectonic_algorithm: "cortial2019"  # time-evolution (""=none, "cortial2019")
-  # 现行构造格局的演化时长（Myr）。步长按最快板块的实际速度推导（每步最多约 3 格），步数 = 时长 ÷ 步长。
-  # 取 81 Myr，与此前「50 步 × 1.62 Myr」的名义时长一致，累计汇聚量的时间尺度不变。认识论类别：世界历史输入。
-  tectonic_duration_my: 81.0
-  # 板块大小偏态：select_plate_seeds 用可变密度采样使初始剖分偏态（CV≈0.44），
-  # 裂解用加权 Dijkstra 产生不等大碎片，裂解率调低避免大盘被过度拆解。
-  # 构造重采样为乘法加权 Voronoi（plate_weight 持久权重 = 出生面积），
-  # 偏态在 Lloyd 型迭代中保持而非被洗掉（见 roadmap #6、terrain-pipeline.md §3.2）。
-  rift_rate_per_my: 0.0031           # 板块裂解率（每百万年），= 此前每步 0.005 ÷ 1.62 Myr
-  # Cortial 2019 §3 边界噪声扭曲：0=平直测地边界；低频 fBm 扭曲使边界弯曲成
-  # 弧形（岛弧/造山带分段弯曲），而非绵延平直（见 terrain-pipeline.md §3.2）。
-  boundary_warp: 0.6              # 噪声扭曲幅度（实验：0.3→0.6，对齐 irregular 区间 0.5-0.8）
-  boundary_uplift_noise: 0.8      # 岛弧/洋脊隆起低频随机调制 → 大岛+附属岛层级
-  continental_fraction_min: 0.28   # target ~28% emergent land
-  continental_fraction_max: 0.36
-
-  lat_bias: 0.33  # tidally-locked, weak latitude preference
-
-  # ---- 海平面自动校准 ("倒水") -------------------------------------------
-  # 启用后，通过二分查找确定海平面高度，使得露出水面的陆地面积比例
-  # 恰好等于 target_land_fraction。海平面自动成为 0 m 基准面。
-  # 关闭后使用固定的双模基底 (continental_elevation_m / oceanic_elevation_m)。
-  # 隐含水预算（等效均匀深度）在校准日志中报告。
-  sea_level_auto: true
-  # 目标露出陆地比例 [0, 1]。本世界为海洋世界，陆地较少。
-  target_land_fraction: 0.278
-  # 陆架坡折深度（m，海平面以下）约等于长期最低海面的幅度：地球坡折平均 132 m，与末次冰盛期
-  # 海平面 −134 m 几乎重合。本世界冷端低海面约 −60 m，由此取 60 m。
-  # 认识论类别：近似推导，低海面幅度来自 GCM 外推，不确定度约 ±20 m。
-  shelf_break_depth_m: 60.0
-
-# ── 噪声参数 ──────────────────────────────────────────────────────────────────
 noise:
-  noise_scale: 2.0            # 细节噪声频率: 波长 ≈ 6817/2.0 ≈ 3400 km (大陆级)
+  noise_scale: 2.0
   noise_octaves: 6
   noise_persistence: 0.5
   noise_lacunarity: 2.0
   noise_amplitude_land_m: 600.0
   noise_amplitude_ocean_m: 300.0
-  # noise_scale 与物理波长的换算：波长(km) ≈ 行星半径(km) / scale
-  # R=6817 km: scale 0.5→13600 km(全球级), 2.0→3400 km(大陆级),
-  #            3.0→2300 km(板块级), 5.0→1400 km(区域级)
-  regional_noise_scale: 3.0      # 板块级起伏（波长 ~2300 km）
+  regional_noise_scale: 3.0
   regional_noise_amplitude_land_m: 1200.0
   regional_noise_amplitude_ocean_m: 800.0
-
-# ── 洋底年龄-深度沉降（板块冷却模型）──────────────────────────────────────────
-# 洋底深度随距洋中脊距离增加而加深：depth = ridge + coeff·sqrt(age)
-# 解决三个问题：① 浅水过多（0-500m 14.8% vs 地球 8%）→ 洋中脊附近浅、
-# 渐深；② 均深偏浅（3015m vs 地球 3682m）→ old basins 达 5500m 拉高均值；
-# ③ 极值过深（海沟 16km）→ 基底线从 -2500 起算而非均匀 -3800，海沟叠加
-# 后不再超 12km。
+  interior_noise_floor: 0.35
+  interior_noise_distance_scale_km: 1200
 ocean:
   age_depth_enabled: true
-  ridge_depth_m: 2500.0         # 洋中脊深度
-  subsidence_coeff: 350.0       # sqrt(age) 系数
-  max_age_myr: 100.0            # 稳态年龄（岩石圈热平衡）
-  max_age_depth_m: 5500.0       # 纯冷却最大深度（海沟叠加另计）
-
-# ── 气候参数（慢自转标定，roadmap 3A.3a） ─────────────────────────────────────
-# 自转 Ω=0.319 Ω⊕（75.3h）：科氏力弱 → 经向热输送更强 →
-# 赤道-极地温差小于地球的 40°C。环流为两圈体制：Hadley 胞 0–52° +
-# 涡旋驱动的间接胞 52–90°（Ferrel 型、抵极，无极地胞）——GCM 质量流函数
-# 符号翻转纬度实测（ExoPlaSim T21；与 Kaspi & Showman 2015 的
-# Ω 体制判据、Held-Hou 量级三方一致）。
-climate:
-  # ── 温度：两圈 EBM（Hadley 0–52° 翻转 + 52–90° 涡旋扩散） ──
-  # hadley_extent_deg=52：温度闭合走扩散 EBM 分支——52° 以外的间接胞是
-  # 涡旋驱动的，经向输送用扩散表示且 D ∝ P_rot^0.3（Kaspi & Showman 2015，
-  # Ω 标度自动）；52° 以内叠加 Held-Hou 下沉增温补偿（subsidence_warming_c
-  # 共享默认 1.0，经干湿门释放）= Hadley 下沉支机制。该分支在 Earth 上验证过。
-  # ebm_1d=true 启用；ebm_diffusion_* 走共享默认（不单独调参）。
-  ebm_1d: true
-  # ebm_olr_b_wm2k: 2.0           # 线性 OLR 系数 B（Budyko 1969，默认）
-  # ebm_diffusion_wm2k: 0.35      # 总经向扩散 D（季节 B_eff 用，默认）
-  # ebm_diffusion_land_wm2k: 0.28 # 陆地大气输送（大陆度用，默认；×P_rot^0.3 标度）
-  # 3A.3: ice-albedo feedback — T<-10C → albedo 0.7 → less solar abs → cooler
-  variable_lapse_rate: true  # T-dependent Γ: tropical highlands stay warmer
-  ice_albedo_feedback: true
-  ice_albedo_max_cooling_c: 3.0   # K dwarf (K6): ice albedo in NIR is much lower (~0.2 vs ~0.7 visible)
-  ice_albedo_threshold_c: -5.0    # default -10; lower = earlier activation
-  hadley_extent_deg: 52.0     # Hadley 胞极向边界 = GCM 流函数符号翻转纬度
-    # （ExoPlaSim T21 实测 52.6°：陆掩膜+海冰+K6 4365 K 光谱，pCO2 450–1500 ppm 四臂同值、
-    # 对成分鲁棒；体制结论两圈不变）。Held-Hou 热罗斯贝推导在本体制贴悬崖边且偏宽，
-    # 故显式钉 GCM 实测值而非走推导。
-  polar_cell_start_deg: 90.0  # 无极地胞：52–90° 为涡旋驱动间接胞（Ferrel 型）抵极
-  # storm_track_amplitude_mm 用共享默认 900：幅度公式自带 Ω^0.3 标度，
-  # 慢自转自动得到减弱的斜压雨出增强；斜压带位置由引擎从经向温度梯度推导
-  # （GCM 结论：慢自转行星瞬变涡旋减弱而不为零）。
-  # Sub-planet hemisphere warming: tidally-locked to gas giant → the
-  # sub-planet point receives the giant's IR + reflected starlight
-  # E_sub = (A_g·F_star + σT_A⁴)·(R_p/d)² ≈ (427+189)×0.0102 ≈ 6.3 W/m²
-  # （A_g=0.34、F_star@巨行星轨道=1255 W/m²、T_A=240.2 K、d=723 300 km ≈ 10.15 R_p；
-  # Heller & Barnes 2013 框架——比 ~270–300 W/m² 失控温室阈低两个量级，即
-  # 老年冷巨行星的 modest 辐照体制）。向星半球均值 ≈3.1 W/m²、全球均值
-  # ≈1.56 W/m²。局地响应被侧向输送阻尼（λ_local ≈ B_eff + 2D ≈ 3.5 W/m²K）→
-  # ΔT_sub ≈ 6.3/3.5 ≈ 1.8 K = 下方钉值。该固定经向温度梯度在慢自转（科氏
-  # 环流本征弱）下驱动风场与洋流的纵向结构。
-  sub_planet_warming_c: 1.8
-  sub_planet_longitude_deg: 0.0  # 向星点
-  # 水汽输送：蒸发基准用共享物理默认（能量限制 ~1000 mm @15°C），
-  # 不单世界覆盖（蒸发是水的物理属性，不随恒星/卫星变化）。
-
-# ── 导出设置 ──────────────────────────────────────────────────────────────────
+  ridge_depth_m: 2500.0
+  subsidence_coeff: 350.0
+  max_age_myr: 100.0
+  max_age_depth_m: 5500.0
+isostasy:
+  enabled: true
+  max_continental_elevation_m: 8848.0
+  max_ocean_depth_m: 11034.0
 export:
   export_width: 4096
   export_height: 2048
-
-# ── 均衡高程极限 ────────────────────────────────────────────────────────────
-# 陆 max = 8848 × g_earth/g = 8848 × 9.81/10.28 ≈ 8443 m
-# （h_max ∝ 1/g：高重力行星的山峰被自身重量压低）
-# 海 max = 11034 × g/g_earth ≈ 11550 m（非精确标度，取略深于地球；
-# 板片 pull ∝ g 增强 vs 薄岩石圈弯曲减弱，两效应大致抵消）
-isostasy:
-  enabled: true
-  max_continental_elevation_m: 8443.0   # 地球 ~8848
-  max_ocean_depth_m: 11550.0            # 地球 ~11034
-
-# ── 流水侵蚀 / 沉积（已移除）────────────────────────────────────────────
-# 尺度结论：51 km 网格（200k）上真实河谷（5–50 km 宽）全部亚网格，流水侵蚀在
-# 此分辨率只会产生单 cell 宽人工沟壑，且 detachment-limited 无输沙极限会过度夷平/
-# 造深谷。大陆内部低地由地形合成的「内部低地」解决（非侵蚀）。河网（流量累积/河流
-# 矢量图层）保留，见 hydrology.py / river_generator.py。

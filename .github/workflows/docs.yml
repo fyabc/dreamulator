@@ -64,7 +64,12 @@ jobs:
       - name: Documentation checks
         env:
           DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python scripts/dev/check_docs.py --base "${DOCS_BASE:-HEAD}"
+        run: |
+          BASE="${DOCS_BASE:-HEAD}"
+          if ! git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
+            BASE="HEAD~1"
+          fi
+          python scripts/dev/check_docs.py --base "$BASE"
 
       - name: Agent instructions and documentation guard tests
         run: |

@@ -24,6 +24,8 @@ import { kmToLonLat, lonLatToKm, regionFrameZooms, type PackWindow } from './pac
 import { projectedRegionGraticule } from './regionGraticule'
 import type { RiverData } from './types'
 import type { RegionContext } from './useRegionContext'
+import { createOvershootDetector } from '../map/crossScaleZoom'
+import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 
 interface PackMapProps {
   window: PackWindow
@@ -37,6 +39,8 @@ interface PackMapProps {
   pin: LonLat | null
   onHover: (ll: LonLat | null) => void
   onLockPoint: (ll: LonLat) => void
+  /** Fired when the user deliberately scrolls out past minZoom to return to the global map. */
+  onZoomOutPastMin?: () => void
 }
 
 const GRATICULE_INK = '#8c7355'
@@ -87,6 +91,7 @@ export default function PackMap({
   pin,
   onHover,
   onLockPoint,
+  onZoomOutPastMin,
 }: PackMapProps) {
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
@@ -100,8 +105,44 @@ export default function PackMap({
   const changeFrame = useRef<((showFullArea: boolean) => void) | null>(null)
   const hoverRef = useRef(onHover)
   const lockRef = useRef(onLockPoint)
+  const zoomOutPastMinRef = useRef(onZoomOutPastMin)
+  const zoomOutOvershootRef = useRef(createOvershootDetector())
+  const [atMinZoom, setAtMinZoom] = useState(false)
+  const [zoomOutProgress, setZoomOutProgress] = useState(0)
+  const zoomOutDecayTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null)
   hoverRef.current = onHover
   lockRef.current = onLockPoint
+  zoomOutPastMinRef.current = onZoomOutPastMin
+
+  useEffect(() => {
+    const element = containerRef.current
+    if (!element) return
+    const onWheel = (event: WheelEvent) => {
+      const map = mapRef.current
+      if (!map || !zoomOutPastMinRef.current) return
+      const isAtMin = map.getZoom() <= map.getMinZoom() + 1e-3
+      setAtMinZoom(isAtMin)
+      if (event.deltaY > 0 && isAtMin) {
+        const step = zoomOutOvershootRef.current.push(event.deltaY)
+        setZoomOutProgress(step.progress)
+        if (zoomOutDecayTimerRef.current) globalThis.clearTimeout(zoomOutDecayTimerRef.current)
+        if (step.triggered) {
+          zoomOutPastMinRef.current()
+          setZoomOutProgress(0)
+        } else {
+          zoomOutDecayTimerRef.current = globalThis.setTimeout(() => setZoomOutProgress(0), 650)
+        }
+        return
+      }
+      zoomOutOvershootRef.current.reset()
+      setZoomOutProgress(0)
+    }
+    element.addEventListener('wheel', onWheel, { passive: true })
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      if (zoomOutDecayTimerRef.current) globalThis.clearTimeout(zoomOutDecayTimerRef.current)
+    }
+  }, [])
   // Base raster load state (the topo composite is ~10 MB and the first render
   // of a pack can take tens of seconds server-side) — a debug-grade badge.
   const [baseLoading, setBaseLoading] = useState(false)
@@ -350,6 +391,12 @@ export default function PackMap({
   return (
     <>
       <div ref={containerRef} className="absolute inset-0 cursor-crosshair !bg-space-bg" />
+      {onZoomOutPastMin && atMinZoom && (
+        <CrossScaleZoomHint
+          label={t('viewer.transitionToGlobal')}
+          progress={zoomOutProgress}
+        />
+      )}
       {base && <button type="button" onClick={() => changeFrame.current?.(frameAction === 'fit')}
         className="atlas-tool-button absolute right-3 top-3 z-[500] min-h-11 text-xs lg:min-h-8"
         title={t(`packs.frame.${frameAction}Hint`)}>

@@ -20,7 +20,7 @@ import MapStatusBar from '../components/map/MapStatusBar'
 import MapLayerPanel from '../components/map/MapLayerPanel'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
-import { inspectorDesktopPane, MapTrialPaneSlot } from '../components/map/MapInspectorFields'
+import { inspectorDesktopPane, MapInspectorPane, MapTrialPaneSlot } from '../components/map/MapInspectorFields'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
 import ClimateLegend from '../components/map/ClimateLegend'
@@ -30,6 +30,8 @@ import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { isMonthlyLayer } from '../components/map/climateTime'
 import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
+import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
+import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import QuickLayerSwitch from '../components/map/QuickLayerSwitch'
 import TimeModeToggle from '../components/map/TimeModeToggle'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
@@ -51,7 +53,9 @@ import ImportElevationButton from '../components/map/ImportElevationButton'
 import TerrainSourceSelect from '../components/map/TerrainSourceSelect'
 import GeographyRasterButton from '../components/map/GeographyRasterButton'
 import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
-import { readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
+import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { savedGlobeRegion } from '../viewers/map/utils/globeRegionDetail'
 import { isStaticMode } from '../api/mode'
 import { openProjectRaster } from '../projects/elevationProject'
@@ -116,8 +120,36 @@ export default function GlobeViewerPage() {
   const [regionMoveRevision, setRegionMoveRevision] = useState(0)
   const [regionPicking, setRegionPicking] = useState(false)
   const [regionPickedPoint, setRegionPickedPoint] = useState<{ lon: number; lat: number } | null>(null)
+  const {
+    leftPanelCollapsed,
+    setLeftPanelCollapsed,
+    rightPanelCollapsed,
+    setRightPanelCollapsed,
+  } = useMapPanelCollapse()
+  const globeToStellar = useCrossScaleZoomStore((s) => s.globeToStellar)
+  const globeToRegion = useCrossScaleZoomStore((s) => s.globeToRegion)
   const pickRegionPoint = (lon: number, lat: number) =>
     setRegionPickedPoint({ lon: Math.round(lon * 100) / 100, lat: Math.round(lat * 100) / 100 })
+  const handleZoomInPastMin = useCallback((center: { lon: number; lat: number }) => {
+    if (!worldName || !selectedPlanet) return
+    const radiusKm = planetRadiusM / 1000
+    const nextWindow = computeRegionWindowForZoom(center, radiusKm, 20)
+    const encoded = encodeRegionWindow(nextWindow)
+    const params = new URLSearchParams({
+      world: worldName,
+      planet: selectedPlanet,
+      radius: String(radiusKm),
+      view: 'globe',
+      [REGION_WINDOW_PARAM]: encoded,
+    })
+    if (selectedBranch) params.set('branch', selectedBranch)
+    const climateResult = searchParams.get('climateResult')
+    if (climateResult) params.set('climateResult', climateResult)
+    const returnParams = new URLSearchParams(searchParams)
+    returnParams.set(REGION_WINDOW_PARAM, encoded)
+    const regionReturn = `/worlds/${encodeURIComponent(worldName)}/globe/${encodeURIComponent(selectedPlanet)}?${returnParams}`
+    navigate(`/packs?${params}`, { state: { regionReturn } })
+  }, [worldName, selectedPlanet, planetRadiusM, selectedBranch, searchParams, navigate])
   const scalePreview = searchParams.get('zoomPreview') === '1' && !cleanMode
   const [regionFlight, setRegionFlight] = useState<GlobeRegionFlight | null>(null)
   const detailEnabled = isStaticMode() && scalePreview && activeMainLayer === 'terrain' && !!worldName && !!selectedPlanet && !!regionFocus
@@ -284,7 +316,10 @@ export default function GlobeViewerPage() {
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
-  const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
+  const panelAvailable = displayRaster.texture && activeMainLayerId(display.state) === 'terrain' && display.available
+    ? new Set([...display.available].filter((id) => id !== 'coastlines'))
+    : display.available
+  const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
     temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
@@ -431,7 +466,9 @@ export default function GlobeViewerPage() {
               !desktopLayout && <GlobeViewer
                 texture={displayTexture}
                 renderComposite={renderGlobe}
-                onTransition={meta?.browser_heightmap ? undefined : handleTransition}
+                onTransition={globeToStellar && !meta?.browser_heightmap ? handleTransition : undefined}
+                onZoomInPastMin={globeToRegion ? handleZoomInPastMin : undefined}
+                planetRadiusKm={planetRadiusM / 1000}
                 onCellHover={handleCellHoverLonLat}
                 onCellClick={handleCellClickLonLat}
                 onPickPoint={regionPicking ? pickRegionPoint : undefined}
@@ -546,8 +583,10 @@ export default function GlobeViewerPage() {
         {/* === Desktop layout (≥ md) === */}
         <div className="hidden min-h-0 min-w-0 flex-1 lg:flex">
           {/* Left panel: layers */}
-          {!cleanMode && (
-          <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto p-3 space-y-4">
+          {!cleanMode && !leftPanelCollapsed && (
+          <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
+            <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
+            <div className="p-3 space-y-4">
             {layers}
             <div className="mt-3 pt-3 border-t border-space-border">
               <SunControl
@@ -557,6 +596,7 @@ export default function GlobeViewerPage() {
                   enabled={dayNightEnabled}
                   onEnabledChange={setDayNightEnabled}
                 />
+            </div>
             </div>
           </div>
           )}
@@ -590,7 +630,9 @@ export default function GlobeViewerPage() {
             desktopLayout && <GlobeViewer
               texture={displayTexture}
               renderComposite={renderGlobe}
-              onTransition={handleTransition}
+              onTransition={globeToStellar ? handleTransition : undefined}
+              onZoomInPastMin={globeToRegion ? handleZoomInPastMin : undefined}
+              planetRadiusKm={planetRadiusM / 1000}
               onCellHover={handleCellHoverLonLat}
               onCellClick={handleCellClickLonLat}
               onPickPoint={regionPicking ? pickRegionPoint : undefined}
@@ -672,6 +714,15 @@ export default function GlobeViewerPage() {
           />
           </>
 
+          {!cleanMode && (
+            <MapPanelExpandButtons
+              leftCollapsed={leftPanelCollapsed}
+              rightCollapsed={rightPanelCollapsed && !trial.open}
+              onExpandLeft={() => setLeftPanelCollapsed(false)}
+              onExpandRight={() => setRightPanelCollapsed(false)}
+            />
+          )}
+
           {/* Recording controls — float in the globe view's bottom-right corner
               (the view area has spare room; the top bar is already crowded).
               Fully hidden in clean mode: the mouse is not controllable during a
@@ -706,10 +757,12 @@ export default function GlobeViewerPage() {
       </div>
 
       {/* Right panel: cell inspector */}
-      {!cleanMode && (
-      <div hidden={trial.open} className={`${inspectorDesktopPane} overflow-y-auto p-3`}>
+      {!cleanMode && !rightPanelCollapsed && (
+      <MapInspectorPane
+        header={<MapPanelHeader side="right" onCollapse={() => setRightPanelCollapsed(true)} />}
+        className={`${trial.open ? 'hidden' : 'flex'} ${inspectorDesktopPane}`}>
         {inspection}
-      </div>
+      </MapInspectorPane>
       )}
     </div>
 

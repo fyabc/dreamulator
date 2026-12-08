@@ -1,0 +1,46 @@
+# TypeScript climate engine (EPS / climate-core) tests.
+# Separated from frontend.yml because these are CPU-intensive numerical
+# simulations rather than UI/viewer tests.
+#
+# Node 20 matches frontend.yml and deploy-pages.yml.
+
+name: frontend-climate
+
+on:
+  pull_request:
+    paths:
+      - "frontend/src/eps/**"
+      - "frontend/src/climate-core/**"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - ".github/workflows/frontend-climate.yml"
+  push:
+    branches: [main]
+    paths:
+      - "frontend/src/eps/**"
+      - "frontend/src/climate-core/**"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - ".github/workflows/frontend-climate.yml"
+  workflow_dispatch:
+
+jobs:
+  climate-engine-ts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests (EPS & climate-core)
+        run: npx vitest run src/eps src/climate-core --maxWorkers=2

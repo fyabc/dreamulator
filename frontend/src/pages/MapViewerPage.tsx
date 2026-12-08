@@ -8,7 +8,7 @@
  * (Three.js plane + SVG overlay), the minimap, and the map-specific panels.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import useIsDesktop from '../hooks/useIsDesktop'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -35,10 +35,14 @@ import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import { useDisplayTexture } from '../viewers/map/displayTexture'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapBodySelector, MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
+import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
+import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
 import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
 import { isStaticMode } from '../api/mode'
-import { readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
+import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { isMonthlyLayer } from '../components/map/climateTime'
 import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
@@ -88,16 +92,12 @@ export default function MapViewerPage() {
   }, [elevationReady, selectedPlanet, selectedBranch, terrainSource])
   const loadingMessage = elevError ? t('label.noMapData')
     : elevation && elevationDims.w === 0 ? t('label.decodingHeightmap') : t('label.mapDataLoading')
-  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(() =>
-    localStorage.getItem('dreamulator-map-left-panel') === '1')
-  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(() =>
-    localStorage.getItem('dreamulator-map-right-panel') === '1')
-  useEffect(() => {
-    try { localStorage.setItem('dreamulator-map-left-panel', leftPanelCollapsed ? '1' : '0') } catch { return }
-  }, [leftPanelCollapsed])
-  useEffect(() => {
-    try { localStorage.setItem('dreamulator-map-right-panel', rightPanelCollapsed ? '1' : '0') } catch { return }
-  }, [rightPanelCollapsed])
+  const {
+    leftPanelCollapsed,
+    setLeftPanelCollapsed,
+    rightPanelCollapsed,
+    setRightPanelCollapsed,
+  } = useMapPanelCollapse()
   // Stable empty set — clean mode suppresses hover/selection highlights without
   // changing cell-picking state underneath.
   const emptySelection = useMemo(() => new Set<number>(), [])
@@ -110,6 +110,36 @@ export default function MapViewerPage() {
   const [viewResetRevision, setViewResetRevision] = useState(0)
   const [regionPicking, setRegionPicking] = useState(false)
   const [regionPickedPoint, setRegionPickedPoint] = useState<{ lon: number; lat: number } | null>(null)
+  const handleZoomInPastMax = useCallback((center: { lon: number; lat: number }, zoom: number) => {
+    if (!worldName || !selectedPlanet) return
+    const radiusKm = planetRadiusM / 1000
+    const nextWindow = computeRegionWindowForZoom(center, radiusKm, zoom)
+    const encoded = encodeRegionWindow(nextWindow)
+    const params = new URLSearchParams({
+      world: worldName,
+      planet: selectedPlanet,
+      radius: String(radiusKm),
+      view: 'map',
+      [REGION_WINDOW_PARAM]: encoded,
+    })
+    if (selectedBranch) params.set('branch', selectedBranch)
+    const climateResult = searchParams.get('climateResult')
+    if (climateResult) params.set('climateResult', climateResult)
+    const returnParams = new URLSearchParams(searchParams)
+    returnParams.set(REGION_WINDOW_PARAM, encoded)
+    const regionReturn = `/worlds/${encodeURIComponent(worldName)}/map/${encodeURIComponent(selectedPlanet)}?${returnParams}`
+    navigate(`/packs?${params}`, { state: { regionReturn } })
+  }, [worldName, selectedPlanet, planetRadiusM, selectedBranch, searchParams, navigate])
+  const mapToRegion = useCrossScaleZoomStore((s) => s.mapToRegion)
+  const mapToStellar = useCrossScaleZoomStore((s) => s.mapToStellar)
+  const handleZoomOutPastMin = useCallback(() => {
+    if (!worldName) return
+    const params = new URLSearchParams()
+    if (selectedPlanet) params.set('focus', selectedPlanet)
+    if (selectedBranch) params.set('branch', selectedBranch)
+    const query = params.toString()
+    navigate(`/worlds/${encodeURIComponent(worldName)}/viewer3d${query ? `?${query}` : ''}`)
+  }, [worldName, selectedPlanet, selectedBranch, navigate])
 
   // Left panel drawer (mobile only)
   const [leftPanelOpen, setLeftPanelOpen] = useState(false)
@@ -165,7 +195,10 @@ export default function MapViewerPage() {
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
-  const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
+  const panelAvailable = displayRaster.texture && activeMainLayerId(display.state) === 'terrain' && display.available
+    ? new Set([...display.available].filter((id) => id !== 'coastlines'))
+    : display.available
+  const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
     temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
@@ -322,6 +355,8 @@ export default function MapViewerPage() {
                     showGraticule={!cleanMode}
                     onZoomChange={setDisplayZoom}
                     onViewStateChange={setViewState}
+                    onZoomInPastMax={mapToRegion ? handleZoomInPastMax : undefined}
+                    onZoomOutPastMin={mapToStellar && !meta?.browser_heightmap ? handleZoomOutPastMin : undefined}
                     viewResetRevision={viewResetRevision}
                     lowMemory
                   />}
@@ -375,14 +410,7 @@ export default function MapViewerPage() {
           {/* Left panel: layers */}
           {!cleanMode && !leftPanelCollapsed && (
           <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
-            <div className="flex items-center gap-1.5 border-b border-space-border px-2">
-              <button type="button" onClick={() => setLeftPanelCollapsed(true)}
-                title={t('workbench.collapseLayerPanel')} aria-label={t('workbench.collapseLayerPanel')}
-                className="inline-flex size-6 items-center justify-center rounded text-gray-400 hover:bg-space-surface hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-                <AtlasIcon name="back" className="size-3.5" />
-              </button>
-              <h2 className="text-xs font-semibold uppercase leading-none tracking-wide text-gray-500">{t('workbench.layerPanel')}</h2>
-            </div>
+            <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
             <div className="space-y-4 p-3">
               {layers}
               {platesError && selectedPlanet && (
@@ -445,26 +473,18 @@ export default function MapViewerPage() {
                     showGraticule={!cleanMode}
                     onZoomChange={setDisplayZoom}
                     onViewStateChange={setViewState}
+                    onZoomInPastMax={mapToRegion ? handleZoomInPastMax : undefined}
+                    onZoomOutPastMin={mapToStellar && !meta?.browser_heightmap ? handleZoomOutPastMin : undefined}
                     viewResetRevision={viewResetRevision}
                   />}
 
-                  {!cleanMode && leftPanelCollapsed && (
-                    <div className="absolute left-2 top-2 z-30">
-                      <button type="button" onClick={() => setLeftPanelCollapsed(false)}
-                        title={t('workbench.showLayerPanel')} aria-label={t('workbench.showLayerPanel')}
-                        className="inline-flex size-8 items-center justify-center rounded border border-space-border bg-space-panel/90 text-gray-300 shadow-lg hover:border-neon-cyan hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-                        <AtlasIcon name="layers" className="size-4" />
-                      </button>
-                    </div>
-                  )}
-                  {!cleanMode && rightPanelCollapsed && (
-                    <div className="absolute right-2 top-2 z-30">
-                      <button type="button" onClick={() => setRightPanelCollapsed(false)}
-                        title={t('workbench.showInspectorPanel')} aria-label={t('workbench.showInspectorPanel')}
-                        className="inline-flex size-8 items-center justify-center rounded border border-space-border bg-space-panel/90 text-gray-300 shadow-lg hover:border-neon-cyan hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-                        <AtlasIcon name="chart" className="size-4" />
-                      </button>
-                    </div>
+                  {!cleanMode && (
+                    <MapPanelExpandButtons
+                      leftCollapsed={leftPanelCollapsed}
+                      rightCollapsed={rightPanelCollapsed && !trialOpen}
+                      onExpandLeft={() => setLeftPanelCollapsed(false)}
+                      onExpandRight={() => setRightPanelCollapsed(false)}
+                    />
                   )}
 
                   {/* Recording control — float in the map view's bottom-right
@@ -508,8 +528,7 @@ export default function MapViewerPage() {
           {/* Right panel: cell inspector + minimap */}
           {!cleanMode && !rightPanelCollapsed && (
           <MapInspectorPane
-            title={t('workbench.inspectorPanel')} onCollapse={() => setRightPanelCollapsed(true)}
-            collapseLabel={t('workbench.collapseInspectorPanel')}
+            header={<MapPanelHeader side="right" onCollapse={() => setRightPanelCollapsed(true)} />}
             className={`${trialOpen ? 'hidden' : 'flex'} ${inspectorDesktopPane}`} footer={elevation && (
               <div className="shrink-0 border-t border-space-border">
                 <div className="flex items-center justify-between gap-2 px-2">

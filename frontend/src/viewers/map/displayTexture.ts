@@ -63,7 +63,9 @@ export async function decodeDisplayTexture(blob: Blob, tier: DisplayTier): Promi
       resizeQuality: 'high',
       colorSpaceConversion: 'none',
       premultiplyAlpha: 'none',
-      imageOrientation: 'none',
+      // WebGL ignores texture.flipY for ImageBitmap sources, so flip at decode
+      // time to match baked DataTextures (v = 0 south, v = 1 north).
+      imageOrientation: 'flipY',
     })
   } catch {
     return null

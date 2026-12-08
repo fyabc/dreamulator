@@ -3,11 +3,7 @@ import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon, { type AtlasIconName } from './AtlasIcon'
-import LanguageSwitcher from './LanguageSwitcher'
 import VersionStamp from './VersionStamp'
-import { useDeveloperMode, useDevModeStore } from '../stores/devModeStore'
-import { useExperimentalStore } from '../stores/experimentalStore'
-import { isStaticMode } from '../api/mode'
 import { worldDataPath, worldOverviewPath } from '../projects/projectStore'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import { heightmapMapPath } from '../projects/heightmapWorld'
@@ -67,18 +63,11 @@ export default function Sidebar({
       window.removeEventListener('resize', dismissHint)
     }
   }, [hint])
-  const { enabled: devMode, forced: devModeForced } = useDeveloperMode()
-  const setDevMode = useDevModeStore((s) => s.setDevMode)
-  const experimental = useExperimentalStore((s) => s.experimental)
-  const setExperimental = useExperimentalStore((s) => s.setExperimental)
 
   const navItems: NavigationItem[] = [
     { path: '/', label: t('nav.home'), icon: 'home' },
     { path: '/worlds', label: t('nav.worlds'), icon: 'globe' },
     { path: '/new-world', label: t('worlds:action.newWorld'), icon: 'import' },
-  ]
-  const utilityItems: NavigationItem[] = [
-    { path: '/help', label: t('nav.help'), icon: 'help' },
   ]
 
   // World-specific nav items (shown when viewing a world)
@@ -187,9 +176,6 @@ export default function Sidebar({
             {renderNavLinks(worldNavItems)}
           </div>
         )}
-        <div className="mt-3 space-y-1 border-t border-space-border pt-3">
-          {renderNavLinks(utilityItems)}
-        </div>
       </nav>
 
       {collapsed && hint && createPortal(
@@ -204,8 +190,43 @@ export default function Sidebar({
         document.body,
       )}
 
-      {/* Footer with collapse toggle */}
-      <div className="p-4 border-t border-space-border">
+      {/* Footer with help + settings + collapse toggle */}
+      <div className="p-4 border-t border-space-border space-y-1">
+        {/* Help link */}
+        <Link
+          to="/help"
+          onClick={onClose}
+          title={collapsed ? t('nav.help') : undefined}
+          className={[
+            'flex items-center gap-2 rounded-lg px-2 py-2 text-xs transition-colors',
+            collapsed ? 'justify-center' : '',
+            location.pathname === '/help'
+              ? 'bg-space-surface text-neon-cyan'
+              : 'text-gray-300 hover:bg-space-surface hover:text-gray-100',
+          ].join(' ')}
+        >
+          <AtlasIcon name="help" className="h-5 w-5 shrink-0" />
+          <span className={collapsed ? 'md:hidden' : ''}>{t('nav.help')}</span>
+        </Link>
+        {/* Settings link */}
+        <Link
+          to="/settings"
+          onClick={onClose}
+          title={collapsed ? t('settings.nav') : undefined}
+          className={[
+            'flex items-center gap-2 rounded-lg px-2 py-2 text-xs transition-colors',
+            collapsed ? 'justify-center' : '',
+            location.pathname === '/settings'
+              ? 'bg-space-surface text-neon-cyan'
+              : 'text-gray-300 hover:bg-space-surface hover:text-gray-100',
+          ].join(' ')}
+        >
+          <svg className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span className={collapsed ? 'md:hidden' : ''}>{t('settings.nav')}</span>
+        </Link>
         {/* Desktop collapse toggle */}
         <button
           onClick={onToggleCollapse}
@@ -229,42 +250,6 @@ export default function Sidebar({
         <p className={['text-xs text-gray-400 mt-2 text-center', collapsed ? 'md:hidden' : ''].join(' ')}>
           <VersionStamp />
         </p>
-        {/* Language switcher */}
-        <div className={collapsed ? 'md:hidden' : ''}>
-          <LanguageSwitcher />
-        </div>
-        {/* Enable developer mode on local and explicitly opted-in static previews. */}
-        {(!isStaticMode() || import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1') && (
-          <div className={['mt-2', collapsed ? 'md:hidden' : ''].join(' ')}>
-            <label className={`flex items-center gap-2 text-xs text-gray-400 ${devModeForced ? 'cursor-default' : 'cursor-pointer'}`}
-              title={devModeForced ? t('devMode.forced') : undefined}>
-              <input
-                type="checkbox"
-                checked={devMode}
-                disabled={devModeForced}
-                onChange={(e) => setDevMode(e.target.checked)}
-                className="h-3.5 w-3.5"
-              />
-              <span>{t('devMode.toggle')}</span>
-            </label>
-          </div>
-        )}
-        {/* Experimental-features toggle — reveals features still under
-            development (UCC climate layer + cell climate descriptors).  Hidden
-            in static mode along with the features it gates. */}
-        {!isStaticMode() && (
-          <div className={['mt-2', collapsed ? 'md:hidden' : ''].join(' ')}>
-            <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={experimental}
-                onChange={(e) => setExperimental(e.target.checked)}
-                className="h-3.5 w-3.5"
-              />
-              <span>{t('experimental.toggle')}</span>
-            </label>
-          </div>
-        )}
       </div>
     </aside>
   )

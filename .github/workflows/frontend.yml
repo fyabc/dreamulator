@@ -40,7 +40,7 @@ jobs:
         run: npm run type-check
 
       - name: Unit tests (vitest)
-        run: npx vitest run
+        run: npx vitest run src --exclude 'src/eps/**' --exclude 'src/climate-core/**' --maxWorkers=2
 
       - name: Lint
         run: npm run lint
