@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796744016169,
+  "lastUpdate": 1796765968021,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -531,6 +531,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0006220339227737843",
             "extra": "mean: 5.337790799995901 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "7ae9b0a844582a1efcdf8d03236a22c3744bc88c",
+          "message": "feat(frontend): move coastlines to settings, smooth Köppen coastlines, and upgrade downscale to 4K\n\n- Remove the Coastlines layer from MapLayerPanel and move it to the Map\n  Display section of Settings (showCoastlines, default on, hidden on\n  Satellite Imagery and Elevation Truth).\n- Bilinearly interpolate signed elevation in koppenDownscale so smoothed\n  Köppen land/ocean boundaries and coastlines match at pixel precision, and\n  disable the 200K coastline overlay when smoothed Köppen is active.\n- Load 8K elevation truth automatically on desktop when Terrain Relief is\n  enabled on the Satellite Imagery layer.\n- Raise desktop smooth-interpolation cap from 2K to 4K (mobile stays 2K)\n  and show the tier on the button label (平滑 4K / Smooth 4K).\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T05:37:20+08:00",
+          "tree_id": "343137f1dbb181d39ef3985bdcebe9e8fc530331",
+          "url": "https://github.com/fyabc/dreamulator/commit/7ae9b0a844582a1efcdf8d03236a22c3744bc88c"
+        },
+        "date": 1796765967624,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.2813955376313654,
+            "unit": "iter/sec",
+            "range": "stddev: 0.5648506559054286",
+            "extra": "mean: 3.5537166239999975 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.820209240385935,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05026224248672566",
+            "extra": "mean: 261.76576649999816 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.6620916614897023,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9500950202826581",
+            "extra": "mean: 601.651535333327 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 861.2025660407,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00012704870475101072",
+            "extra": "mean: 1.1611669999979313 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 152.01321590752428,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0026543231771808235",
+            "extra": "mean: 6.578375399993774 msec\nrounds: 5"
           }
         ]
       }
