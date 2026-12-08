@@ -66,9 +66,14 @@
         "name": "EBM",
         "help": "The energy balance model runs Dreamulator’s fast climate solver and provides annual and monthly layers."
       },
-      "fast": { "name": "Fast climate", "help": "Generates annual and monthly climate layers with the shared fast core. This trial supports tilt and rotation overrides." },
+      "fast": {
+        "name": "Fast climate",
+        "help": "Generates annual and monthly climate layers with the shared fast core. This trial supports tilt and rotation overrides.",
+        "missingCo2": "This world has no CO₂ setting. Fast climate uses its reference longwave parameters, equivalent to 362 ppm in its CO₂ adjustment."
+      },
       "eps": {
         "name": "EPS",
+        "missingCo2": "This world has no CO₂ setting. The EPS preview assumes 0 ppm.",
         "previewHelp": "Runs the current world’s terrain with the experimental WebGPU climate model.",
         "help": "A WebGPU reimplementation of ExoPlaSim that simulates atmospheric circulation one time step at a time. (In development)"
       },
@@ -147,6 +152,8 @@
       "loading": "Load climate layers"
     },
     "error": {
+      "climate_invalid_period": "Climate requires positive rotation and stellar orbital periods.",
+      "climate_stellar_synchronous": "This climate model does not yet support rotation synchronized with the star. It requires a model that can resolve the day and night sides.",
       "fast_runtime": "Fast climate requires Node.js 22.18 or newer.",
       "fast_zero_co2": "Fast climate does not support explicitly zero CO₂. Check your atmosphere settings.",
       "fast_legacy_override": "Fast climate trials support tilt and rotation overrides.",

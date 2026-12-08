@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import shutil
 import subprocess
 import time
@@ -15,9 +14,9 @@ import numpy as np
 from rich.console import Console
 from scipy.sparse import csr_matrix
 
-from dreamulator.engine.climate_physics import SOLAR_CONSTANT, koppen_classify
+from dreamulator.climate_input import ClimateInput
+from dreamulator.engine.climate_physics import koppen_classify
 from dreamulator.engine.climate_seasonality import seasonal_precip_extremes, warm_cold_half_precip
-from dreamulator.gcm.mapping import mvelp_from_perihelion_day
 from dreamulator.gcm.to_mesh import band_ocean_anomaly
 
 from .export import build_export_tree
@@ -88,36 +87,21 @@ def _footprints(mesh: CVTMesh) -> csr_matrix:
 
 
 def _forcing(
-    config: TerrainPipelineConfig, planet: Planet | None, seed: int, co2_mole_fraction: float | None
+    config: TerrainPipelineConfig,
+    planet: Planet | None,
+    seed: int,
+    co2_mole_fraction: float | None,
+    climate_input: ClimateInput | None = None,
 ) -> dict[str, object]:
-    """Map the resolved world forcing to the same physical inputs used in the fast core."""
-    period_days = config.orbital_period_days
-    values: dict[str, object] = {
-        "columns": _COLUMNS,
-        "seed": seed & 0xFFFFFFFF,
-        "obliquityDeg": config.axial_tilt_deg,
-        "planet": {
-            "orbitalPeriodS": period_days * 86400,
-            "fluxAtSemimajorAxisWm2": SOLAR_CONSTANT
-            * config.stellar_luminosity_sol
-            / config.orbital_distance_au**2,
-            "stellarTemperatureK": config.stellar_temperature_k,
-            "rotationRadPerS": math.tau / (config.rotation_period_days * 86400),
-            "radiusM": config.radius_km * 1000,
-            "gravityMs2": config.gravity_m_s2,
-            "meanSeaLevelPressureHpa": config.surface_pressure_hpa,
-            "eccentricity": config.eccentricity,
-            "periapsisSolarLongitudeDeg": (
-                mvelp_from_perihelion_day(config.perihelion_day, period_days) + 180
-            )
-            % 360,
-        },
-    }
+    """Pack the shared physical conditions with fast grid settings."""
     if co2_mole_fraction is None and planet is not None and planet.atmosphere is not None:
         co2_mole_fraction = planet.atmosphere.composition.get("CO2")
-    if co2_mole_fraction is not None:
-        values["pco2Bar"] = co2_mole_fraction * config.surface_pressure_hpa / 1000
-    return values
+    physical = climate_input or ClimateInput.from_config(config, co2_mole_fraction)
+    return {
+        "columns": _COLUMNS,
+        "seed": seed & 0xFFFFFFFF,
+        "climateInput": physical.model_dump(by_alias=True),
+    }
 
 
 def _monthly_mesh_fields(
@@ -160,6 +144,7 @@ def solve_fast_climate(
     *,
     on_project: Callable[[], None] | None = None,
     co2_mole_fraction: float | None = None,
+    climate_input: ClimateInput | None = None,
 ) -> dict[str, float]:
     """Prepare the spherical overlaps and write the solver's result back to the CVT mesh."""
     if mesh.num_cells == 0:
@@ -181,7 +166,9 @@ def solve_fast_climate(
     )
     preparing = time.perf_counter() - start
     start = time.perf_counter()
-    packed, metadata = solve_grid(surface, _forcing(config, planet, seed, co2_mole_fraction))
+    packed, metadata = solve_grid(
+        surface, _forcing(config, planet, seed, co2_mole_fraction, climate_input)
+    )
     points = _ROWS * _COLUMNS
     if packed.size != (7 * _MONTHS + 1) * points or not np.isfinite(packed).all():
         raise ValueError("Invalid grid returned by the TypeScript climate core")
@@ -247,7 +234,13 @@ def node_grid_solver(node: str) -> FastGridSolver:
 
 
 def simulate_fast_climate(
-    mesh: CVTMesh, config: TerrainPipelineConfig, planet: Planet, seed: int, node: str
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    planet: Planet,
+    seed: int,
+    node: str,
+    *,
+    climate_input: ClimateInput | None = None,
 ) -> dict[str, float]:
     """Run the shared mesh adapter with a local Node process as the grid solver."""
     _console.print(f"  [dim]Prepare 360 × 180 climate grid from {mesh.num_cells:,} cells[/dim]")
@@ -258,7 +251,8 @@ def simulate_fast_climate(
         )
 
     timings = solve_fast_climate(
-        mesh, config, planet, seed, node_grid_solver(node), on_project=report_projection
+        mesh, config, planet, seed, node_grid_solver(node), on_project=report_projection,
+        climate_input=climate_input,
     )
     timings["node_climate"] = timings.pop("solve_grid")
     timings["node_exchange"] = timings.pop("grid_exchange")

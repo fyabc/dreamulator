@@ -331,6 +331,7 @@ def _export_browser_trial(
     manifest: dict[str, object] = {"version": 1}
     try:
         source = resolve_trial_source(world_dir, planet, branch)
+        manifest["climateInput"] = source.physical_input().model_dump(by_alias=True)
         same_mesh = source.mesh_path == displayed_mesh and displayed_cells is not None
         cells = displayed_cells if same_mesh else load_cvt_mesh(source.mesh_path)["num_cells"]
         if cells > BROWSER_TRIAL_MAX_CELLS:

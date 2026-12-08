@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
-import { savedClimateKey, type ClimateTrialJob } from '../../api/climateTrials'
+import { climateTrialOptionsKey, savedClimateKey, type ClimateTrialJob } from '../../api/climateTrials'
+import { fastClimateBlocker, stellarSynchronizationBlocker } from '../../api/climateSupport'
 import { worldParametersKey } from '../../api/worldParameters'
 import { EbmTrialProgress } from '../../playground/EbmTrialProgress'
 import { hasProjectHeightmap, type LocalProject } from '../../projects/elevationProject'
@@ -23,6 +24,19 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
   const archive = project.creationSnapshot
   const grid = useQuery({ queryKey: worldParametersKey(project.id, null), queryFn: () => api.getWorldParameters(project.id, null),
     enabled: hasMap && visible, retry: false })
+  const climate = useQuery({
+    queryKey: [...climateTrialOptionsKey(project.id), heightmapPlanet, null],
+    queryFn: () => api.getClimateTrialInputs(project.id, heightmapPlanet, null),
+    enabled: hasMap && visible,
+    retry: false,
+  })
+  const climateInputs = climate.data
+  const legacy = climateInputs?.build_solver === 'ebm'
+  const blocker = climateInputs
+    ? legacy
+      ? stellarSynchronizationBlocker(climateInputs.rotation_period_days, climateInputs.orbital_period_days)
+      : fastClimateBlocker(climateInputs.rotation_period_days, climateInputs.orbital_period_days, climateInputs.co2_mole_fraction)
+    : null
   const backup = useMutation({ mutationFn: async () => downloadWorldBackup(project),
     onSuccess: () => { if (archive) tutorialMilestone({ type: 'backup', world: project.id }) } })
   const checkSettings = async () => {
@@ -91,11 +105,16 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
         setCancelled(true)
         controller.current?.abort()
       }}>{t('action.cancel')}</button>}
-      <button type="button" disabled={!hasMap || build.isPending || grid.isPending} className={buildPrimaryAction}
+      <button type="button" disabled={!hasMap || build.isPending || grid.isPending || climate.isPending || Boolean(blocker)}
+        className={buildPrimaryAction}
         data-tutorial-anchor="browserBuild" title={t('browserBuild.scope')}
         onClick={() => build.mutate()}>{t(build.isError ? 'build.retry' : 'action.buildWorld')}</button>
     </>}>
     {!hasMap && <p className="text-sm text-gray-400">{t('browserBuild.noHeightmap')}</p>}
+    {blocker && <p role="status" className="text-sm text-amber-200">{t(`playground:ebm.error.${blocker}`)}</p>}
+    {legacy && !blocker && <p className="text-sm text-gray-300">{t('browserBuild.legacySolver')}</p>}
+    {!legacy && climateInputs && climateInputs.co2_mole_fraction == null && !blocker &&
+      <p className="text-sm text-amber-200">{t('playground:ebm.model.fast.missingCo2')}</p>}
     {backup.isError && <p role="alert" className="text-sm text-red-300">{t('worldData.exportFailed')}</p>}
     {phase && <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
       <div className="space-y-1" role="status">

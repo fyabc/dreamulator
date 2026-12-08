@@ -25,11 +25,14 @@ import numpy as np
 import yaml
 from rich.console import Console
 
+from dreamulator.climate_input import ClimateInput
+from dreamulator.climate_support import stellar_synchronization_blocker
 from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateForcing
 from dreamulator.engine.base import BaseEngine, EngineResult
 from dreamulator.engine.physical_inputs import (
     load_planets,
     resolve_and_apply_physical_parameters,
+    stellar_epoch_mean_anomaly_deg,
 )
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.models.branch import BranchMetadata, ClimateSource
@@ -190,6 +193,7 @@ class ClimateEngine(BaseEngine):
         # mesh so the downstream layers build from the GCM climate.
         climate_source = self._climate_source()
         climate_solver = "ebm"
+        physical_input: ClimateInput | None = None
         gcm_provenance: dict[str, object] | None = None
         if climate_source is ClimateSource.GCM:
             climate_solver = "gcm"
@@ -219,6 +223,20 @@ class ClimateEngine(BaseEngine):
                 if key in pars:
                     setattr(config, key, pars[key])
 
+            blocker = stellar_synchronization_blocker(
+                config.rotation_period_days, config.orbital_period_days
+            )
+            if blocker:
+                reason = (
+                    "The climate solver averages sunlight over a day and cannot model "
+                    "stellar synchronous rotation."
+                    if blocker == "climate_stellar_synchronous"
+                    else "Climate requires positive, finite rotation and orbital periods."
+                )
+                return EngineResult(
+                    engine_name=self.name, success=False, warnings=[*warnings, reason]
+                )
+
             moisture_pass = 0
 
             def report_month(completed: int, total: int) -> None:
@@ -244,7 +262,13 @@ class ClimateEngine(BaseEngine):
                     "fast_climate", plan=("reading", "fast_climate", *self._output_steps)
                 )
                 try:
-                    phase_timings = simulate_fast_climate(mesh, config, planet, self.seed, node)
+                    co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere else None
+                    physical_input = ClimateInput.from_config(
+                        config, co2, stellar_epoch_mean_anomaly_deg(self, planet.id)
+                    )
+                    phase_timings = simulate_fast_climate(
+                        mesh, config, planet, self.seed, node, climate_input=physical_input
+                    )
                 except (OSError, ValueError, subprocess.SubprocessError) as error:
                     return EngineResult(
                         engine_name=self.name, success=False, warnings=[*warnings, str(error)]
@@ -329,6 +353,8 @@ class ClimateEngine(BaseEngine):
         summary = climate_summary(mesh, planet, config)
         summary["climate_source"] = climate_source.value
         summary["climate_solver"] = climate_solver
+        if physical_input is not None:
+            summary["climate_input"] = physical_input.model_dump(by_alias=True)
         if gcm_provenance is not None:
             summary["gcm_provenance"] = gcm_provenance
         self._write_yaml("climate_summary.yaml", summary)

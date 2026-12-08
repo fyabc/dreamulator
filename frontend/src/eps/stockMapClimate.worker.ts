@@ -1,4 +1,5 @@
 import type { EpsLiveFrame, EpsLiveRun } from '../playground/epsLiveClimate'
+import { stellarSynchronizationBlocker } from '../api/climateSupport'
 import { HELD_SUAREZ_CONFIG } from './heldSuarez'
 import { epsCo2MassFraction, type EpsMapForcing } from './mapForcing'
 import { SIGMA_LAYER_COUNT } from './sigmaColumn'
@@ -85,6 +86,9 @@ function fail(error: unknown) {
 
 /** Initialize the reference cold step followed by resident GPU batches. */
 async function openMapClimate(runId: string, input: EpsMapInput) {
+  const { rotationPeriodDays, orbitalPeriodDays } = input.forcing
+  const blocker = stellarSynchronizationBlocker(rotationPeriodDays, orbitalPeriodDays)
+  if (blocker) throw new RangeError(blocker)
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (adapter?.info.isFallbackAdapter !== false) throw new Error('OurWebEPS requires a hardware WebGPU adapter.')
   const { model, clock, stepsPerOrbit, landCells, peakM } = await prepareMapClimate(input)

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
-import type { ClimateTrialForcing, ClimateTrialResult } from '../api/climateTrials'
+import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialResult } from '../api/climateTrials'
 import { savedClimateKey, savedClimateMapPath } from '../api/climateTrials'
 import { projectsKey } from '../projects/projectStore'
 import { EbmTrialProgress } from './EbmTrialProgress'
@@ -19,11 +19,15 @@ function errorCode(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export default function EbmClimateLab({ search, open, onResult, onShow }: {
+export default function EbmClimateLab({ search, open, onResult, onShow, inputs, blocker, overrides, setOverrides }: {
   search: URLSearchParams
   open: boolean
   onResult: (result: ClimateTrialResult) => void
   onShow: () => void
+  inputs: UseQueryResult<ClimateTrialOptions>
+  blocker: string | null
+  overrides: Partial<ClimateTrialForcing>
+  setOverrides: Dispatch<SetStateAction<Partial<ClimateTrialForcing>>>
 }) {
   const { t, i18n } = useTranslation('playground')
   const queryClient = useQueryClient()
@@ -32,7 +36,6 @@ export default function EbmClimateLab({ search, open, onResult, onShow }: {
   const world = search.get('world') ?? ''
   const planet = search.get('planet') ?? ''
   const branch = search.get('branch') || null
-  const [overrides, setOverrides] = useState<Partial<ClimateTrialForcing>>({})
   const shownId = useRef<string | null>(null)
   const [lastResult, setLastResult] = useState<ClimateTrialForcing | null>(null)
   const [cancelled, setCancelled] = useState(false)
@@ -40,10 +43,6 @@ export default function EbmClimateLab({ search, open, onResult, onShow }: {
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const browser = isStaticMode()
-  const inputs = useQuery({
-    queryKey: ['climate-trial-inputs', world, planet, branch],
-    queryFn: () => api.getClimateTrialInputs(world, planet, branch), retry: false,
-  })
   const start = useMutation({
     mutationFn: async ({ forcing, signal }: { forcing: ClimateTrialForcing; signal: AbortSignal }) => ({
       job: await api.startClimateTrial(world, planet, branch, {
@@ -117,13 +116,15 @@ export default function EbmClimateLab({ search, open, onResult, onShow }: {
 
   return <form className="space-y-3" onSubmit={event => {
     event.preventDefault()
-    if (!current || !valid || busy || saving) return
+    if (!current || !valid || blocker || busy || saving) return
     controller.current?.abort()
     controller.current = new AbortController()
     setCancelled(false)
     start.mutate({ forcing: current, signal: controller.current.signal })
   }}>
     <p className="text-xs leading-relaxed text-gray-300">{t(browser ? 'ebm.browser.description' : 'ebm.description')}</p>
+    {inputs.data && inputs.data.co2_mole_fraction == null && !blocker &&
+      <p className="text-xs text-amber-200">{t('ebm.model.fast.missingCo2')}</p>}
     {inputs.isPending && <p role="status" className="text-xs text-gray-300">{t('ebm.readingInputs')}</p>}
     {current && <fieldset disabled={busy} className="space-y-2">
       <legend className="mb-2 text-xs font-semibold text-gray-200">{t('params.title')}</legend>
@@ -139,7 +140,7 @@ export default function EbmClimateLab({ search, open, onResult, onShow }: {
     </fieldset>}
     {current && !valid && <p className="text-xs text-amber-200">{t('ebm.error.params')}</p>}
     {current && <div className="flex flex-wrap items-center gap-2">
-      <button type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'} disabled={!valid || busy || saving} className="atlas-tool-button min-h-9 text-xs">
+      <button type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'} disabled={!valid || Boolean(blocker) || busy || saving} className="atlas-tool-button min-h-9 text-xs">
         {t(lastResult ? 'action.recompute' : 'action.run')}
       </button>
       {lastResult && <button type="button" onClick={onShow} className="atlas-tool-button min-h-9 text-xs">{t('ebm.show')}</button>}
@@ -149,6 +150,7 @@ export default function EbmClimateLab({ search, open, onResult, onShow }: {
         setCancelled(true)
       }} className="atlas-tool-button min-h-9 text-xs">{t('ebm.browser.cancel')}</button>}
     </div>}
+    {valid && blocker && <p role="status" className="text-xs text-amber-200">{t(`ebm.error.${blocker}`)}</p>}
     {cancelled && <p role="status" className="text-xs text-gray-300">{t('ebm.browser.cancelled')}</p>}
     {phase && <EbmTrialProgress phase={phase} job={job} interrupted={Boolean(error)} open={open} starting={start.isPending} browser={browser} format={format} />}
     {lastResult && phase === 'done' && !error && <p className="text-xs text-gray-300">

@@ -85,6 +85,32 @@ def test_unfinished_trial_cannot_be_saved(trial_world, tmp_path) -> None:
     assert not (world / "experiments").exists()
 
 
+def test_trial_rejects_stellar_synchronization_and_explicit_zero_co2(trial_world) -> None:
+    client, world, mesh_path = trial_world
+    save_cvt_mesh(mesh_path, {"num_cells": 1, "cells": []})
+    settings = client.get(f"{ENDPOINT}/inputs").json()
+    year = settings["orbital_period_days"]
+    assert year > 300
+    assert settings["co2_mole_fraction"] == 0.0004
+    assert settings["climate_input"]["orbitalPeriodS"] == year * 86400
+    assert settings["climate_input"]["seaLevelPressurePa"] == 101325.0
+    response = client.post(ENDPOINT, json={"forcing": {"rotation_period_days": year}})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "climate_stellar_synchronous"}
+    planets_path = world / "layers/geological/input/planets.yaml"
+    planets = yaml.safe_load(planets_path.read_text(encoding="utf-8"))
+    planet = planets["planets"][0]
+    planet["rotation_period_days"] = year
+    planet["atmosphere"]["composition"]["CO2"] = 0
+    planets_path.write_text(yaml.safe_dump(planets), encoding="utf-8")
+    assert client.get(f"{ENDPOINT}/inputs").json()["rotation_period_days"] == year
+    assert client.post(ENDPOINT, json={}).json() == {"detail": "climate_stellar_synchronous"}
+    response = client.post(ENDPOINT, json={"forcing": {"rotation_period_days": 1}})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "fast_zero_co2"}
+    assert not climate_trials._runs
+
+
 def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     trial_world, tmp_path, monkeypatch
 ) -> None:
@@ -202,6 +228,10 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     assert result["surface"]["width"] == 128
     assert result["surface"]["pipeline_version"] == "etopo1-import"
     assert result["inputs"]["forcing"]["axial_tilt_deg"] == 23.4
+    assert result["inputs"]["climate_input"]["obliquityDeg"] == 23.4
+    assert result["inputs"]["climate_input"]["co2MoleFraction"] == 0.0004
+    summary = yaml.safe_load((formal_output / "climate_summary.yaml").read_text(encoding="utf-8"))
+    assert summary["climate_input"] == result["inputs"]["climate_input"]
     assert result["inputs"]["mesh_sha256"] == hashlib.sha256(before[mesh_path]).hexdigest()
     assert client.post(save_url).json() == result
     assert client.post(save_url.replace("planet_gaia", "planet_other")).status_code == 404

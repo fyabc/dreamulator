@@ -1,12 +1,15 @@
 import { useTranslation } from 'react-i18next'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 
-export function EpsTrialControls({ trial, inputReady, onRun }: { trial: OurEpsDemo; inputReady: boolean; onRun: () => void }) {
+export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZero, onRun }: {
+  trial: OurEpsDemo; inputReady: boolean; inputBlocker?: string | null; co2AssumedZero?: true; onRun: () => void
+}) {
   const { t, i18n } = useTranslation('playground')
   const running = ['loading', 'running', 'pausing', 'paused'].includes(trial.status)
   const number = (value: number, digits = 1) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
   return <div className="space-y-3">
     <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.world.description')}</p>
+    {inputReady && co2AssumedZero && <p className="text-xs text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
     <div className="flex flex-wrap gap-2">
       {running
         ? <button type="button" className="atlas-tool-button min-h-9 text-xs"
@@ -19,7 +22,9 @@ export function EpsTrialControls({ trial, inputReady, onRun }: { trial: OurEpsDe
           </button>}
       {running && <button type="button" className="atlas-tool-button min-h-9 text-xs" onClick={trial.stop}>{t('epsPreview.stop')}</button>}
     </div>
-    {!inputReady && !running && <p role="status" className="text-xs text-gray-300">{t('epsPreview.world.inputUnavailable')}</p>}
+    {!inputReady && !running && <p role="status" className="text-xs text-gray-300">
+      {t(inputBlocker ? `ebm.error.${inputBlocker}` : 'epsPreview.world.inputUnavailable')}
+    </p>}
     {trial.status !== 'idle' && <p role="status" className="text-sm text-gray-100">
       {t(trial.status === 'loading' ? 'epsPreview.world.loading' : `epsPreview.status.${trial.status}`)}
     </p>}

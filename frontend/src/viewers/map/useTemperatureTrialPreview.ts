@@ -1,7 +1,7 @@
 import { useOutletContext } from 'react-router-dom'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import type { ClimateTrialResult } from '../../api/climateTrials'
-import type { EpsInputReader } from './useEpsMapSource'
+import type { EpsMapSource } from './useEpsMapSource'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 
 export type MapMode = 'official' | 'trial'
@@ -37,7 +37,7 @@ export type MapTemperatureTrialSession = {
   ebm: EbmMapView | null
   epsDemo: OurEpsDemo | null
   compactLabButton: boolean
-  registerEpsSource?: (source: EpsInputReader | null) => void
+  registerEpsSource?: (source: EpsMapSource | null) => void
   open: boolean
   mode: MapMode
   /** A development result is loaded, whatever the current mode. */

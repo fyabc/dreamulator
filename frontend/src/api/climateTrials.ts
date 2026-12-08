@@ -1,12 +1,20 @@
 import type { CVTMesh, MapMetadata } from '../viewers/map/types'
 import type { MonthlyClimateData } from './monthlyClimate'
 import type { YearlyClimateData } from './yearlyClimate'
+import type { ClimateInput } from '../climate-core/climateInput'
 
 export type ClimateTrialForcing = {
   axial_tilt_deg: number
   rotation_period_days: number
   albedo: number
   greenhouse_warming_k: number
+}
+
+export type ClimateTrialOptions = ClimateTrialForcing & {
+  orbital_period_days: number
+  co2_mole_fraction?: number | null
+  build_solver?: BrowserClimateSolver
+  climate_input?: ClimateInput
 }
 
 export type BrowserClimateSolver = 'ebm' | 'orogen'
@@ -48,6 +56,7 @@ export interface SavedClimateTrial {
     config_sha256: string
     forcing: ClimateTrialForcing
     radius_km: number
+    climate_input?: ClimateInput | null
   }
   surface: MapMetadata
 }
@@ -65,6 +74,8 @@ export type ClimateTrialResult = ClimateTrialProducts & {
 }
 
 export const savedClimateKey = (world: string) => ['saved-climate-trials', world] as const
+export const climateTrialOptionsKey = (world: string) => ['climate-trial-inputs', world] as const
+export const climateInputKey = (world: string) => ['climate-input', world] as const
 
 export function savedClimateMapPath(world: string, result: SavedClimateTrial) {
   const search = new URLSearchParams({ climateResult: result.id })

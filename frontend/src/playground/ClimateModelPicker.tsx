@@ -4,10 +4,12 @@ import { useTranslation } from 'react-i18next'
 const models = ['ebm', 'eps', 'epsPlus'] as const
 type ClimateModel = typeof models[number]
 
-export function ClimateModelPicker({ value, onChange, epsAvailable }: {
+export function ClimateModelPicker({ value, onChange, epsAvailable, fastBlocker, epsBlocker }: {
   value: 'ebm' | 'eps'
   onChange: (value: 'ebm' | 'eps') => void
   epsAvailable: boolean
+  fastBlocker?: string | null
+  epsBlocker?: string | null
 }) {
   const { t } = useTranslation('playground')
   const id = useId()
@@ -15,6 +17,7 @@ export function ClimateModelPicker({ value, onChange, epsAvailable }: {
   const [expanded, setExpanded] = useState(false)
   const [hovered, setHovered] = useState<ClimateModel | null>(null)
   const [focused, setFocused] = useState<ClimateModel | null>(null)
+  const blockers = { ebm: fastBlocker, eps: epsBlocker, epsPlus: null }
 
   function close(restoreFocus = false) {
     setExpanded(false)
@@ -47,7 +50,7 @@ export function ClimateModelPicker({ value, onChange, epsAvailable }: {
     <div id={`${id}-choices`} role="group" aria-labelledby={`${id}-label`} hidden={!expanded}
       onPointerLeave={() => setHovered(null)} className="mt-1.5 rounded-md border border-space-border bg-space-bg p-1">
       {models.map(model => {
-        const enabled = model === 'ebm' || (model === 'eps' && epsAvailable)
+        const enabled = !blockers[model] && (model === 'ebm' || (model === 'eps' && epsAvailable))
         return <button key={model} type="button" aria-disabled={!enabled}
         aria-pressed={model === value} aria-describedby={`${id}-${model}-help`}
         onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(model) }}
@@ -60,7 +63,7 @@ export function ClimateModelPicker({ value, onChange, epsAvailable }: {
           onChange(model)
           close(true)
         }}
-        className={`flex min-h-10 w-full items-center justify-between rounded px-2 text-left text-xs hover:bg-space-surface focus-visible:outline focus-visible:outline-neon-cyan ${model === value ? 'font-semibold text-neon-cyan' : enabled ? 'text-gray-200' : 'cursor-not-allowed text-gray-400'}`}>
+        className={`flex min-h-10 w-full items-center justify-between rounded px-2 text-left text-xs hover:bg-space-surface focus-visible:outline focus-visible:outline-neon-cyan ${!enabled ? 'cursor-not-allowed text-gray-400' : model === value ? 'font-semibold text-neon-cyan' : 'text-gray-200'}`}>
         {t(`ebm.model.${model === 'ebm' ? 'fast' : model}.name`)}
         {model === value && <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none"
           stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -70,7 +73,8 @@ export function ClimateModelPicker({ value, onChange, epsAvailable }: {
       })}
       {models.map(model => <p key={model} id={`${id}-${model}-help`} role="tooltip" hidden={(hovered ?? focused) !== model}
         className="mx-2 my-1.5 border-t border-space-border pt-2 text-xs leading-relaxed text-gray-300">
-        {t(model === 'eps' && epsAvailable ? 'ebm.model.eps.previewHelp' : `ebm.model.${model === 'ebm' ? 'fast' : model}.help`)}
+        {t(blockers[model] ? `ebm.error.${blockers[model]}`
+          : model === 'eps' && epsAvailable ? 'ebm.model.eps.previewHelp' : `ebm.model.${model === 'ebm' ? 'fast' : model}.help`)}
       </p>)}
     </div>
   </div>

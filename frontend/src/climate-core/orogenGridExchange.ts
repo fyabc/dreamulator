@@ -1,8 +1,31 @@
 import { solveOrogenClimate, type OrogenClimateInput, type OrogenClimateStage } from './orogenClimate.ts'
 import { orogenEquinoxMonth } from './orogenPlanet.ts'
 import { rainMonthSeconds } from './orogenRainBudget.ts'
+import type { ClimateInput } from './climateInput.ts'
 
 export type OrogenGridForcing = Omit<OrogenClimateInput, 'landFraction' | 'meanLandHeightKm' | 'meanHeightKm'>
+export type FastClimateGridRequest = Pick<OrogenGridForcing, 'columns' | 'seed'> & { climateInput: ClimateInput }
+
+/** Convert shared physical input to the fast core's native units. */
+export function fastGridForcing({ columns, seed, climateInput: input }: FastClimateGridRequest): OrogenGridForcing {
+  if (input.version !== 1) throw new RangeError('Unsupported climate input version')
+  const meanSeaLevelPressureHpa = input.seaLevelPressurePa / 100
+  return {
+    columns, seed, obliquityDeg: input.obliquityDeg,
+    planet: {
+      orbitalPeriodS: input.orbitalPeriodS,
+      fluxAtSemimajorAxisWm2: input.stellarFluxWPerM2,
+      stellarTemperatureK: input.stellarTemperatureK,
+      rotationRadPerS: 2 * Math.PI / input.rotationPeriodS,
+      radiusM: input.radiusM,
+      gravityMs2: input.gravityMPerS2,
+      meanSeaLevelPressureHpa,
+      eccentricity: input.eccentricity,
+      periapsisSolarLongitudeDeg: input.periapsisSolarLongitudeDeg,
+    },
+    ...(input.co2MoleFraction !== null && { pco2Bar: input.co2MoleFraction * meanSeaLevelPressureHpa / 1000 }),
+  }
+}
 
 /** Read the three surface columns and pack the result for the shared Python CVT projection. */
 export function solveOrogenGrid(

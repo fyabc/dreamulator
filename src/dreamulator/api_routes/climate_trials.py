@@ -25,11 +25,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from dreamulator.branch_manager import BranchManager
 from dreamulator.build_jobs import local_compute_slot
+from dreamulator.climate_support import fast_climate_blocker
 from dreamulator.climate_trial import (
     CLIMATE_FORCING_FILENAME,
     BranchClimateForcing,
     TrialForcing,
     TrialInputs,
+    TrialOptions,
     TrialProgress,
     TrialRequest,
     TrialSource,
@@ -239,16 +241,31 @@ def _read_saved(entry: Path) -> SavedTrial:
 
 
 @router.get(f"{_route}/inputs")
-def get_trial_inputs(world_name: str, planet_id: str, branch: str | None = None) -> TrialForcing:
+def get_trial_inputs(world_name: str, planet_id: str, branch: str | None = None) -> TrialOptions:
     _, source = _source(world_name, planet_id, branch)
-    return TrialForcing.from_config(source.config)
+    physical = source.physical_input()
+    return TrialOptions(
+        **TrialForcing.from_config(source.config).model_dump(),
+        orbital_period_days=physical.orbital_period_s / 86400,
+        co2_mole_fraction=physical.co2_mole_fraction,
+        climate_input=physical,
+    )
 
 
 @router.post(_route, status_code=202)
 def start_trial(
     world_name: str, planet_id: str, request: TrialRequest, background_tasks: BackgroundTasks
 ) -> TrialJob:
-    world, _ = _source(world_name, planet_id, request.branch)
+    world, source = _source(world_name, planet_id, request.branch)
+    request.forcing.apply(source.config)
+    physical = source.physical_input()
+    blocker = fast_climate_blocker(
+        physical.rotation_period_s / 86400,
+        physical.orbital_period_s / 86400,
+        physical.co2_mole_fraction,
+    )
+    if blocker:
+        raise HTTPException(409, blocker)
     available = available_memory_bytes()
     memory = min(_limit, available // 2) if available is not None else _limit
     if memory < 512 * 1024**2:

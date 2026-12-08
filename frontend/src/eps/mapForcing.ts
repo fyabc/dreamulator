@@ -1,4 +1,5 @@
 import type { SystemCatalog } from '../api/catalogAdapter'
+import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput.ts'
 
 const atmospherePa = 101_325
 const earthYearDays = 365.25
@@ -12,8 +13,25 @@ export interface EpsMapForcing {
   obliquityDeg: number
   seaLevelPressurePa: number
   co2MoleFraction: number
+  co2AssumedZero?: true
   periapsisSolarLongitudeDeg: number
   epochMeanAnomalyDeg: number
+}
+
+/** Convert resolved world conditions to the stock EPS preview's forcing. */
+export function epsForcingFromClimateInput(input: ClimateInput): EpsMapForcing {
+  return {
+    rotationPeriodDays: input.rotationPeriodS / secondsPerClimateDay,
+    orbitalPeriodDays: input.orbitalPeriodS / secondsPerClimateDay,
+    stellarFluxWPerM2: input.stellarFluxWPerM2,
+    eccentricity: input.eccentricity,
+    obliquityDeg: input.obliquityDeg,
+    seaLevelPressurePa: input.seaLevelPressurePa,
+    co2MoleFraction: input.co2MoleFraction ?? 0,
+    ...(input.co2MoleFraction === null && { co2AssumedZero: true }),
+    periapsisSolarLongitudeDeg: input.periapsisSolarLongitudeDeg,
+    epochMeanAnomalyDeg: input.epochMeanAnomalyDeg ?? 0,
+  }
 }
 
 /** Wrap an orbital angle into one revolution. */
@@ -44,7 +62,8 @@ export function resolveEpsMapForcing(catalog: SystemCatalog | undefined, bodyId:
   const obliquityDeg = target.physical?.axial_tilt_deg ?? NaN
   const eccentricity = orbiter.orbit?.eccentricity ?? orbit?.eccentricity ?? 0
   const seaLevelPressurePa = atmospherePa * (target.atmosphere?.surface_pressure_atm ?? NaN)
-  const co2MoleFraction = target.atmosphere?.composition?.CO2 ?? 0
+  const configuredCo2 = target.atmosphere?.composition?.CO2
+  const co2MoleFraction = configuredCo2 ?? 0
   if (![axisAu, orbitalPeriodDays, stellarFluxWPerM2, rotationPeriodDays, seaLevelPressurePa].every(
     value => Number.isFinite(value) && value > 0,
   ) || !(obliquityDeg >= 0 && obliquityDeg <= 180) || !(eccentricity >= 0 && eccentricity < 1)
@@ -60,7 +79,9 @@ export function resolveEpsMapForcing(catalog: SystemCatalog | undefined, bodyId:
   const epochMeanAnomalyDeg = wrapDegrees(orbit?.mean_anomaly_epoch_deg ?? 0)
   if (![periapsisSolarLongitudeDeg, epochMeanAnomalyDeg].every(Number.isFinite)) return null
   return { rotationPeriodDays, orbitalPeriodDays, stellarFluxWPerM2, eccentricity, obliquityDeg,
-    seaLevelPressurePa, co2MoleFraction, periapsisSolarLongitudeDeg, epochMeanAnomalyDeg }
+    seaLevelPressurePa, co2MoleFraction, periapsisSolarLongitudeDeg, epochMeanAnomalyDeg,
+    ...(configuredCo2 == null && { co2AssumedZero: true }),
+  }
 }
 
 /** Convert the volume fraction to a mass fraction in the stock dry-air background. */

@@ -15,8 +15,10 @@ import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
 import type { StarterFiles, StarterSettings, StarterTemplate } from '../projects/starterWorld'
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
 import type { ParameterDefaults } from '../projects/worldParameters'
-import type { ClimateTrialForcing } from './climateTrials'
+import type { ClimateTrialForcing, ClimateTrialOptions } from './climateTrials'
+import { fastClimateBlocker, stellarSynchronizationBlocker } from './climateSupport'
 import type { BrowserEbmSource } from '../playground/browserEbm'
+import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
 import type { HeightmapWorld } from '../projects/heightmapWorld'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
@@ -63,34 +65,45 @@ function browserHeightmap(id: string) {
   return load
 }
 
-async function browserEbmSource(world: string, planet: string, branch: string | null, signal?: AbortSignal): Promise<BrowserEbmSource> {
-  if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined' || typeof DecompressionStream === 'undefined') {
-    throw new Error('browser_incompatible')
-  }
-  const project = await browserProject(world)
-  if (project) {
-    const { heightmapPlanet, heightmapEbmSource } = await import('../projects/heightmapWorld')
-    const input = !branch && planet === heightmapPlanet ? await browserHeightmap(world) : null
-    signal?.throwIfAborted()
-    if (!input) throw new Error('browser_unavailable')
-    if (input.meshCells > 20_000) throw new Error('browser_grid_limit')
-    const [parameters, catalog] = await Promise.all([
-      staticApi.getWorldParameters(world, branch), staticApi.getSystemCatalog(world, branch),
-    ])
-    const planetSettings = parameters.planet
-    const source = heightmapEbmSource(planetSettings ? { ...input, params: { ...input.params,
-      rotationDays: planetSettings.rotation_period_days, albedo: planetSettings.albedo } } : input)
-    return { ...source, co2MoleFraction: catalog.bodies?.find(body => body.id === planet)?.atmosphere?.composition?.CO2 }
-  }
+async function browserHeightmapClimateSource(world: string, planet: string, branch: string | null) {
+  const { heightmapPlanet, heightmapEbmSource } = await import('../projects/heightmapWorld')
+  const input = !branch && planet === heightmapPlanet ? await browserHeightmap(world) : null
+  if (!input) throw new Error('browser_unavailable')
+  const catalog = await staticApi.getSystemCatalog(world, branch)
+  const body = catalog.bodies?.find(entry => entry.id === planet)
+  const params = { ...input.params,
+    tiltDeg: body?.physical?.axial_tilt_deg ?? input.params.tiltDeg,
+    rotationDays: body?.physical?.rotation_period_days ?? input.params.rotationDays,
+    albedo: body?.physical?.albedo ?? input.params.albedo }
+  return heightmapEbmSource({ ...input, params }, body?.atmosphere, body?.physical)
+}
+
+async function publishedClimateSource(world: string, planet: string, branch: string | null, signal?: AbortSignal) {
   const scope = `/worlds/${encodeURIComponent(world)}${branch ? `/branches/${encodeURIComponent(branch)}` : ''}`
   const directory = `${DATA_BASE}${scope}/maps/${encodeURIComponent(planet)}/`
   const response = await fetch(`${directory}climate_trial.json`, { ...FETCH_INIT, signal })
   if (response.status === 404 || response.headers.get('content-type')?.includes('text/html')) {
-    throw new Error('browser_unavailable')
+    return null
   }
   if (!response.ok) throw new Error('browser_source')
-  const data = await response.json() as { version: number } & ((BrowserEbmSource & { mesh: string }) | { reason: string })
-  if (data.version !== 1) throw new Error('browser_unavailable')
+  const data = await response.json() as { version: number; climateInput?: ClimateInput } &
+    ((BrowserEbmSource & { mesh: string }) | { reason: string })
+  return data.version === 1 ? { data, directory } : null
+}
+
+async function browserEbmSource(world: string, planet: string, branch: string | null, signal?: AbortSignal): Promise<BrowserEbmSource> {
+  if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined' || typeof DecompressionStream === 'undefined') {
+    throw new Error('browser_incompatible')
+  }
+  if (await browserProject(world)) {
+    const source = await browserHeightmapClimateSource(world, planet, branch)
+    signal?.throwIfAborted()
+    if (source.cells > 20_000) throw new Error('browser_grid_limit')
+    return source
+  }
+  const published = await publishedClimateSource(world, planet, branch, signal)
+  if (!published) throw new Error('browser_unavailable')
+  const { data, directory } = published
   if ('reason' in data) throw new Error(data.reason)
   if (!['cvt_mesh.msgpack.gz', 'climate_trial_mesh.bin'].includes(data.mesh) || !data.config ||
       !data.forcing || !Number.isInteger(data.cells) || data.cells < 1) throw new Error('browser_source')
@@ -356,19 +369,39 @@ export const staticApi = {
     if (await browserProject(name)) return null
     return fetchBranchAwareJson<BuildPlan>(name, branch, '/build-plan.json', '/build-plan.json')
   },
-  getClimateTrialInputs: async (world: string, planet: string, branch: string | null) =>
-    (await browserEbmSource(world, planet, branch)).forcing,
+  getClimateInput: async (world: string, planet: string, branch: string | null): Promise<ClimateInput | null> => {
+    if (await browserProject(world)) {
+      return (await browserHeightmapClimateSource(world, planet, branch)).climateInput ?? null
+    }
+    return (await publishedClimateSource(world, planet, branch))?.data.climateInput ?? null
+  },
+  getClimateTrialInputs: async (world: string, planet: string, branch: string | null): Promise<ClimateTrialOptions> => {
+    const source = await browserEbmSource(world, planet, branch)
+    return { ...source.forcing, orbital_period_days: Number(source.config.orbital_period_days),
+      co2_mole_fraction: source.co2MoleFraction, build_solver: source.buildSolver, climate_input: source.climateInput }
+  },
   startClimateTrial: async (world: string, planet: string, branch: string | null,
     forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, purpose: 'trial' | 'build' = 'trial') => {
     const source = await browserEbmSource(world, planet, branch, signal)
     if (purpose === 'trial' && (forcing.albedo !== undefined || forcing.greenhouse_warming_k !== undefined)) {
       throw new Error('fast_legacy_override')
     }
-    if (purpose === 'trial' && source.co2MoleFraction === 0) throw new Error('fast_zero_co2')
+    const climateSolver = purpose === 'build' ? source.buildSolver ?? 'ebm' : 'orogen'
+    const rotation = forcing.rotation_period_days ?? source.forcing.rotation_period_days
+    const year = source.climateInput
+      ? source.climateInput.orbitalPeriodS / secondsPerClimateDay : Number(source.config.orbital_period_days)
+    const blocker = climateSolver === 'orogen' ? fastClimateBlocker(rotation, year, source.co2MoleFraction)
+      : stellarSynchronizationBlocker(rotation, year)
+    if (blocker) throw new Error(blocker)
     const { startBrowserEbm } = await import('../playground/browserEbm')
-    return startBrowserEbm({ config: source.config, cells: source.cells, mesh: source.mesh, forcing,
-      climateSolver: purpose === 'build' ? source.buildSolver ?? 'ebm' : 'orogen',
-      co2MoleFraction: purpose === 'trial' ? source.co2MoleFraction : undefined,
+    return startBrowserEbm({ config: source.config, cells: source.cells, mesh: source.mesh, forcing: {
+      axial_tilt_deg: source.forcing.axial_tilt_deg,
+      rotation_period_days: source.forcing.rotation_period_days,
+      ...forcing,
+    },
+      climateSolver,
+      co2MoleFraction: source.co2MoleFraction,
+      climateInput: source.climateInput,
       runtime: new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
       solver: new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href }, signal, { world, planet, branch })
   },

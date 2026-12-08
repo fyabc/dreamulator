@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from dreamulator import __version__
+from dreamulator.climate_input import ClimateInput
+from dreamulator.climate_support import fast_climate_blocker, stellar_synchronization_blocker
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -62,6 +64,14 @@ class BranchClimateForcing(TrialForcing):
     solver: Literal["orogen"] | None = None
 
 
+class TrialOptions(TrialForcing):
+    """Effective defaults and the inputs needed to check model availability."""
+
+    orbital_period_days: float
+    co2_mole_fraction: float | None = None
+    climate_input: ClimateInput
+
+
 class TrialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -92,6 +102,7 @@ class TrialInputs(BaseModel):
     config_sha256: str
     forcing: TrialForcing
     radius_km: float
+    climate_input: ClimateInput | None = None
 
 
 @dataclass(frozen=True)
@@ -101,6 +112,21 @@ class TrialSource:
     planet: Planet | None = None
     primary: bool = False
     co2_mole_fraction: float | None = None
+    epoch_mean_anomaly_deg: float | None = None
+    climate_input: ClimateInput | None = None
+
+    def physical_input(self) -> ClimateInput:
+        """Use the resolved conditions with the rotation and tilt of this trial."""
+        if self.climate_input is not None:
+            return self.climate_input.model_copy(
+                update={
+                    "rotation_period_s": self.config.rotation_period_days * 86400,
+                    "obliquity_deg": self.config.axial_tilt_deg,
+                }
+            )
+        return ClimateInput.from_config(
+            self.config, self.co2_mole_fraction, self.epoch_mean_anomaly_deg
+        )
 
 
 def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) -> TrialSource:
@@ -110,7 +136,7 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
         _is_reference_anchor,
         geological_mesh_candidates,
     )
-    from dreamulator.engine.physical_inputs import load_planets
+    from dreamulator.engine.physical_inputs import load_planets, stellar_epoch_mean_anomaly_deg
     from dreamulator.io.loader import load_world
     from dreamulator.resolver import LayerResolver
 
@@ -149,7 +175,10 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     config, _ = engine.resolve_config(planet)
     config.seed = load_world(world_dir).seed.seed
     co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere is not None else None
-    return TrialSource(config, mesh_path, planet, planet is planets[0], co2)
+    return TrialSource(
+        config, mesh_path, planet, planet is planets[0], co2,
+        epoch_mean_anomaly_deg=stellar_epoch_mean_anomaly_deg(engine, planet_id),
+    )
 
 
 def trial_config_json(
@@ -209,6 +238,18 @@ def compute_trial(
         progress.months_done, progress.months_total = done, total
         publish()
 
+    forcing.apply(source.config)
+    physical = source.physical_input()
+    rotation = physical.rotation_period_s / 86400
+    year = physical.orbital_period_s / 86400
+    co2 = physical.co2_mole_fraction if fast_grid_solver is not None else None
+    blocker = (
+        fast_climate_blocker(rotation, year, co2)
+        if fast_grid_solver is not None
+        else stellar_synchronization_blocker(rotation, year)
+    )
+    if blocker:
+        raise TrialUnavailableError(blocker)
     publish()
     with source.mesh_path.open("rb") as stream:
         mesh_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -221,8 +262,6 @@ def compute_trial(
     for cell in mesh.cells:
         for name, field in defaults:
             setattr(cell, name, field.get_default(call_default_factory=True))
-    forcing.apply(source.config)
-    co2 = source.co2_mole_fraction if fast_grid_solver is not None else None
     config_json = trial_config_json(source.config, co2_mole_fraction=co2)
     solver: Literal["ebm", "orogen"] = "orogen" if fast_grid_solver is not None else "ebm"
     trial_inputs = TrialInputs(
@@ -232,8 +271,11 @@ def compute_trial(
         config_sha256=hashlib.sha256(config_json.encode("utf-8")).hexdigest(),
         forcing=TrialForcing.from_config(source.config),
         radius_km=source.config.radius_km,
+        climate_input=physical,
     )
-    (output / "inputs.json").write_text(trial_inputs.model_dump_json(), encoding="utf-8")
+    (output / "inputs.json").write_text(
+        trial_inputs.model_dump_json(by_alias=True), encoding="utf-8"
+    )
     (output / "config.json").write_text(config_json, encoding="utf-8")
 
     if fast_grid_solver is None:
@@ -241,8 +283,6 @@ def compute_trial(
     else:
         from dreamulator.map.fast_climate import solve_fast_climate
 
-        if co2 == 0:
-            raise TrialUnavailableError("fast_zero_co2")
         phase("fastPrepare")
         solve_fast_climate(
             mesh,
@@ -251,7 +291,7 @@ def compute_trial(
             source.config.seed,
             fast_grid_solver,
             on_project=lambda: phase("fastProject"),
-            co2_mole_fraction=co2,
+            climate_input=physical,
         )
     phase("export")
     save_cvt_mesh(output / MESH_FILENAME, mesh)
@@ -270,6 +310,7 @@ def compute_trial(
         summary = climate_summary(mesh, source.planet, source.config)
         summary["climate_source"] = "engine"
         summary["climate_solver"] = solver
+        summary["climate_input"] = physical.model_dump(by_alias=True)
         (output / "climate_summary.yaml").write_text(
             yaml.safe_dump(summary, allow_unicode=True), encoding="utf-8"
         )

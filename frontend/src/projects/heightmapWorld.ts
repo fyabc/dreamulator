@@ -3,6 +3,8 @@ import type { KernelResult } from '../playground/temperature.worker'
 import { elevationPng, isJpegBytes, jpegToGrayscalePng, readElevationPng, type ElevationRaster } from '../viewers/packs/elevationRaster'
 import { hasProjectHeightmap, maxSourceBytes, type LocalProject } from './elevationProject'
 import type { SavedClimateTrial } from '../api/climateTrials'
+import type { CatalogBody } from '../api/catalogAdapter'
+import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
 import type { MappingDiagnostic } from '../api/elevationImport'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
@@ -88,19 +90,46 @@ export function heightmapMapMetadata(world: HeightmapWorld): MapResultMetadata {
     time: { reference_year_days: 365.25, reference_month_days: 365.25 / 12 }, browser_heightmap: true }
 }
 
-export function heightmapEbmSource({ params, heightmap, mapping, seed, meshCells }: HeightmapWorld): BrowserEbmSource {
+export function heightmapEbmSource(
+  { params, heightmap, mapping, seed, meshCells }: HeightmapWorld,
+  atmosphere?: CatalogBody['atmosphere'],
+  physical?: CatalogBody['physical'],
+): BrowserEbmSource {
+  const co2MoleFraction = atmosphere?.composition?.CO2
+  const greenhouseK = atmosphere?.greenhouse_factor ?? params.greenhouseK
   const forcing = { axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays,
-    albedo: params.albedo, greenhouse_warming_k: params.greenhouseK }
+    albedo: params.albedo, greenhouse_warming_k: greenhouseK }
   // The fast core uses its own surface albedo and longwave radiation. Preserve explicit legacy settings.
-  const buildSolver = params.albedo === EARTH_PARAMS.albedo && params.greenhouseK === EARTH_PARAMS.greenhouseK
+  const buildSolver = params.albedo === EARTH_PARAMS.albedo && greenhouseK === EARTH_PARAMS.greenhouseK
     ? 'orogen' : 'ebm'
+  const radiusEarth = physical?.radius_earth ?? 1
+  const gravityMPerS2 = 9.81 * (physical?.mass_earth ?? 1) / radiusEarth ** 2
+  const seaLevelPressurePa = 101_325 * (atmosphere?.surface_pressure_atm ?? 1)
+  const climateInput: ClimateInput = {
+    version: 1,
+    rotationPeriodS: params.rotationDays * secondsPerClimateDay,
+    orbitalPeriodS: params.yearDays * secondsPerClimateDay,
+    stellarFluxWPerM2: 1361 * params.luminosity / params.distanceAu ** 2,
+    stellarTemperatureK: 5772,
+    obliquityDeg: params.tiltDeg,
+    eccentricity: 0,
+    radiusM: radiusEarth * 6_371_000,
+    gravityMPerS2,
+    seaLevelPressurePa,
+    co2MoleFraction: co2MoleFraction ?? null,
+    periapsisSolarLongitudeDeg: 0,
+    epochMeanAnomalyDeg: null,
+    legacySubPlanetWarmingK: 0,
+  }
   return { cells: meshCells, forcing, mesh: { image: heightmap.original, name: heightmap.filename, sha256: heightmap.sha256, mapping },
-    buildSolver, config: { seed, num_nodes: meshCells, elevation_source: 'imported',
+    buildSolver, co2MoleFraction, climateInput, config: { seed, num_nodes: meshCells, elevation_source: 'imported',
       sea_level_offset_m: mapping.mode === 'range' ? mapping.sea_level_m : 0,
       stellar_luminosity_sol: params.luminosity,
       orbital_distance_au: params.distanceAu, orbital_period_days: params.yearDays, variable_lapse_rate: params.variableLapse,
       axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays, albedo: params.albedo,
-      greenhouse_warming_K: params.greenhouseK } }
+      radius_km: climateInput.radiusM / 1000, gravity_m_s2: gravityMPerS2,
+      surface_pressure_hpa: seaLevelPressurePa / 100,
+      greenhouse_warming_K: greenhouseK } }
 }
 
 export async function readHeightmapInput(blob: Blob, name: string): Promise<HeightmapInput> {

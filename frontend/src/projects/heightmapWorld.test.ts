@@ -87,6 +87,17 @@ describe('heightmap world snapshots', () => {
     expect(heightmapEbmSource({ ...world, mapping })).toMatchObject({
       buildSolver: 'orogen', config: { sea_level_offset_m: 150, seed: world.seed },
     })
+    expect(heightmapEbmSource(world, { composition: { CO2: 0.000712 }, surface_pressure_atm: 2 })).toMatchObject({
+      buildSolver: 'orogen', co2MoleFraction: 0.000712, config: { surface_pressure_hpa: 2026.5 },
+      climateInput: { version: 1, co2MoleFraction: 0.000712, seaLevelPressurePa: 202650,
+        orbitalPeriodS: 410 * 86_400, radiusM: 6_371_000 },
+    })
+    expect(heightmapEbmSource(world, { composition: { CO2: 0 } })).toMatchObject({
+      buildSolver: 'orogen', co2MoleFraction: 0,
+    })
+    expect(heightmapEbmSource(world, { greenhouse_factor: 40 })).toMatchObject({
+      buildSolver: 'ebm', forcing: { greenhouse_warming_k: 40 },
+    })
     for (const overrides of [{ albedo: 0.2 }, { greenhouseK: 12 }]) {
       expect(heightmapEbmSource({ ...world, params: { ...world.params, ...overrides } }).buildSolver).toBe('ebm')
     }

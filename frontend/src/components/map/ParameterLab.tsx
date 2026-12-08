@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
+import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
 import type { LabParameter, ParameterLabState } from '../../api/parameterLab'
 import { worldParametersKey } from '../../api/worldParameters'
 import HoverHelp from '../HoverHelp'
@@ -84,6 +85,9 @@ export default function ParameterLab({ world, branch, planet, openBuild }: {
     void queryClient.invalidateQueries({ queryKey: ['world', world] })
     void queryClient.invalidateQueries({ queryKey: ['branches', world] })
     void queryClient.invalidateQueries({ queryKey: worldParametersKey(world, next.branch) })
+    void queryClient.invalidateQueries({ queryKey: climateTrialOptionsKey(world) })
+    void queryClient.invalidateQueries({ queryKey: climateInputKey(world) })
+    void queryClient.invalidateQueries({ queryKey: ['systemCatalog', world] })
   }
 
   const save = useMutation({

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
+import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
 import { isStaticMode } from '../../api/mode'
 import { validPlanetValues, worldParametersKey, type PlanetValues, type WorldParameters, type WorldParameterUpdate, type WorldPlanet } from '../../api/worldParameters'
 import { projectKey } from '../../projects/projectStore'
@@ -27,6 +28,8 @@ function useParameterEdit({ world, branch }: Scope, revision: string | null) {
       void client.invalidateQueries({ queryKey: ['buildGrid', world, branch] })
       void client.invalidateQueries({ queryKey: ['world', world] })
       void client.invalidateQueries({ queryKey: ['systemCatalog', world] })
+      void client.invalidateQueries({ queryKey: climateTrialOptionsKey(world) })
+      void client.invalidateQueries({ queryKey: climateInputKey(world) })
       void client.invalidateQueries({ queryKey: projectKey(world) })
     },
   })

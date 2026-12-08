@@ -14,7 +14,7 @@ import type {
 } from './elevationImport'
 import { decodeMonthlyClimate, type MonthlyClimateData } from './monthlyClimate'
 import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
-import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialProducts, ClimateTrialResult, SavedClimateTrial } from './climateTrials'
+import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialOptions, ClimateTrialProducts, ClimateTrialResult, SavedClimateTrial } from './climateTrials'
 import i18n from '../i18n'
 import type { CVTMesh, CVTVertex, CVTRegion, VoronoiCell } from '../viewers/map/types'
 import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RegionDevice, RegionRefinementJob,
@@ -928,7 +928,19 @@ export const api = {
 
   getClimateTrialInputs: (world: string, planet: string, branch: string | null) => isStaticMode()
     ? staticApi.getClimateTrialInputs(world, planet, branch)
-    : fetchJson<ClimateTrialForcing>(`${climateTrialsPath(world, planet)}/inputs${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, { cache: 'no-store' }),
+    : fetchJson<ClimateTrialOptions>(`${climateTrialsPath(world, planet)}/inputs${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, { cache: 'no-store' }),
+
+  getClimateInput: async (world: string, planet: string, branch: string | null) => {
+    if (isStaticMode()) return staticApi.getClimateInput(world, planet, branch)
+    try {
+      return (await api.getClimateTrialInputs(world, planet, branch)).climate_input ?? null
+    } catch (error) {
+      // EPS can use existing catalog and raster data before there is a trial mesh.
+      if (error instanceof ApiError && error.status === 409 &&
+          ['build_mesh', 'build_inputs'].includes(error.message)) return null
+      throw error
+    }
+  },
 
   startClimateTrial: (world: string, planet: string, branch: string | null, forcing: Partial<ClimateTrialForcing>, signal: AbortSignal) => isStaticMode()
     ? staticApi.startClimateTrial(world, planet, branch, forcing, signal)

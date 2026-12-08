@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { SystemCatalog } from '../api/catalogAdapter'
-import { epsCo2MassFraction, resolveEpsMapForcing } from './mapForcing'
+import { fastClimateBlocker, stellarSynchronizationBlocker } from '../api/climateSupport'
+import { epsCo2MassFraction, epsForcingFromClimateInput, resolveEpsMapForcing } from './mapForcing'
+import { fastGridForcing } from '../climate-core/orogenGridExchange'
+import type { ClimateInput } from '../climate-core/climateInput'
 
 const catalog: SystemCatalog = {
   stars: [{ id: 'star', mass_sol: 1, luminosity_sol: 0.25 }],
@@ -38,5 +41,30 @@ describe('EPS map forcing', () => {
     expect(resolveEpsMapForcing(replaceMoon(1), 'moon')?.co2MoleFraction).toBe(0)
     expect(epsCo2MassFraction(0, 287)).toBe(0)
     expect(epsCo2MassFraction(0.001, 287)).toBeCloseTo(0.001518, 6)
+  })
+
+  it('distinguishes locking to a planet from locking to its star', () => {
+    const moon = resolveEpsMapForcing(catalog, 'moon')!
+    expect(stellarSynchronizationBlocker(moon.rotationPeriodDays, moon.orbitalPeriodDays)).toBeNull()
+    expect(stellarSynchronizationBlocker(130.03, moon.orbitalPeriodDays)).toBe('climate_stellar_synchronous')
+    expect(stellarSynchronizationBlocker(130.2, moon.orbitalPeriodDays)).toBeNull()
+    expect(fastClimateBlocker(4, 130, 0)).toBe('fast_zero_co2')
+    expect(fastClimateBlocker(4, 130)).toBeNull()
+  })
+
+  it('adapts the same seasonal orbit and atmosphere to the two solvers', () => {
+    const input: ClimateInput = { version: 1, rotationPeriodS: 345600, orbitalPeriodS: 11232000,
+      stellarFluxWPerM2: 1361, stellarTemperatureK: 4365, obliquityDeg: 18, eccentricity: 0.1,
+      radiusM: 6371000, gravityMPerS2: 9.81, seaLevelPressurePa: 81060, co2MoleFraction: 0.001,
+      periapsisSolarLongitudeDeg: 130, epochMeanAnomalyDeg: 350, legacySubPlanetWarmingK: 0 }
+    const fast = fastGridForcing({ columns: 360, seed: 42, climateInput: input })
+    const eps = epsForcingFromClimateInput(input)
+    expect(fast.planet?.periapsisSolarLongitudeDeg).toBe(eps.periapsisSolarLongitudeDeg)
+    expect(fast.planet?.orbitalPeriodS).toBe(eps.orbitalPeriodDays * 86400)
+    expect(fast.planet?.meanSeaLevelPressureHpa).toBe(eps.seaLevelPressurePa / 100)
+    expect(fast.pco2Bar).toBeCloseTo(eps.co2MoleFraction * eps.seaLevelPressurePa / 100000, 12)
+    const unset = { ...input, co2MoleFraction: null }
+    expect(fastGridForcing({ columns: 360, climateInput: unset }).pco2Bar).toBeUndefined()
+    expect(epsForcingFromClimateInput(unset).co2AssumedZero).toBe(true)
   })
 })

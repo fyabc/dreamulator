@@ -431,6 +431,15 @@ def _heliocentric_chain_member(body_id: str, index: _StellarIndex) -> str | None
     return None
 
 
+def stellar_epoch_mean_anomaly_deg(engine: BaseEngine, body_id: str) -> float | None:
+    """Read the epoch phase of the orbit carrying this body around its star."""
+    index = _index_stellar_data(engine)
+    member = _heliocentric_chain_member(body_id, index)
+    if member is None:
+        return None
+    return _as_float(index.orbits[member].get("mean_anomaly_epoch_deg"))
+
+
 def _equatorial_reference(parent_id: str, index: _StellarIndex) -> tuple[str, float] | None:
     """``(satellite_id, ascending_node_deg)`` of the equatorial reference, or None.
 

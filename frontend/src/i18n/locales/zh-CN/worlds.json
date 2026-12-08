@@ -228,6 +228,7 @@
     "climate": { "solver": "求解器" }
   },
   "browserBuild": {
+    "legacySolver": "本次构建使用旧版能量平衡模型，以应用已保存的反照率或等效温室增温。",
     "mobileUnavailable": "构建世界和地形细化需要电脑端的显卡与内存，请在电脑上操作。手机上仍可浏览已有世界。",
     "scope": "在浏览器中构建全球网格与气候。",
     "checkHelp": "检查此浏览器保存的基础设定与源文件，不会启动构建。",
@@ -395,6 +396,7 @@
       "koppen": "计算柯本气候分类",
       "writeback": "整理气候字段",
       "pinned_climate": "应用导入的 GCM 气候",
+      "fast_climate": "运行快速气候核心",
       "save_climate": "将气候字段写入网格",
       "export_climate": "导出气候图层",
       "summarize_climate": "写入气候摘要",

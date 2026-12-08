@@ -9,7 +9,7 @@ import type { ClimateTrialResult } from '../api/climateTrials'
 import { MapTemperatureTrial, trialButtonId } from '../components/map/MapTemperatureTrial'
 import { useDeveloperMode } from '../stores/devModeStore'
 import { useOurEpsDemo } from '../playground/useOurEpsDemo'
-import type { EpsInputReader } from '../viewers/map/useEpsMapSource'
+import type { EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { MapParameterLab, parameterButtonId } from '../components/map/MapParameterLab'
 import { initialLayerState } from '../components/map/layerStateInit'
 import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, heightmapPlanet } from '../projects/heightmapWorld'
@@ -57,8 +57,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
   const [search, setSearch] = useSearchParams()
   const { enabled: developerMode } = useDeveloperMode()
   const staticMode = isStaticMode()
-  const [epsSource, setEpsSource] = useState<EpsInputReader | null>(null)
-  const registerEpsSource = useCallback((source: EpsInputReader | null) => setEpsSource(() => source), [])
+  const [epsSource, setEpsSource] = useState<EpsMapSource | null>(null)
   const [visited, setVisited] = useState(initiallyOpen || Boolean(saved))
   const [revision, setRevision] = useState(0)
   const [layerState, setLayerState] = useState(() => trialLayerState(saved ? 'temperature' : null))
@@ -142,7 +141,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
     } : null,
     epsDemo: mode === 'trial' && eps.active ? eps : null,
     compactLabButton: epsRequested,
-    registerEpsSource: eps.enabled ? registerEpsSource : undefined,
+    registerEpsSource: eps.enabled ? setEpsSource : undefined,
     hasResult, mode, open: open && !clean, openPanel, closePanel, attachPanel,
     selectMode,
     replaceElevation: () => {
@@ -161,24 +160,25 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
       }, { replace: true })
     },
   }
-  const canEmbedClimate = referenceOnly || eps.enabled || (import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1')
   const climateLab = (embedded = false) => <MapTemperatureTrial search={input} embedded={embedded}
     open={session.open} onClose={closePanel} onResult={reportEbmResult} onShow={showTrial}
-    onSavedError={showSavedError} epsSourceReady={Boolean(epsSource)} referenceOnly={referenceOnly}
+    onSavedError={showSavedError} epsSourceReady={Boolean(epsSource?.read)} epsBlocker={epsSource?.blocker}
+    epsCo2AssumedZero={epsSource?.co2AssumedZero}
+    referenceOnly={referenceOnly}
     epsDemo={eps.enabled ? { ...eps, exit: () => {
       eps.exit()
       if (eps.active && mode === 'trial' && !ebmResult) writeResultMode('official')
     } } : undefined}
     onRunEps={() => {
-      if (!eps.enabled || !epsSource) return
-      eps.start(epsSource)
+      if (!eps.enabled || !epsSource?.read) return
+      eps.start(epsSource.read)
       writeResultMode('trial')
     }} />
   return <>
     <Outlet context={session} />
     {scope && visited && createPortal(staticMode ? climateLab()
       : <MapParameterLab open={session.open} onClose={closePanel} world={world} planet={planet} branch={branch}
-          climateLab={canEmbedClimate ? climateLab(true) : undefined} />,
+          climateLab={climateLab(true)} />,
     panelHost, scope)}
   </>
 }

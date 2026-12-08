@@ -66,9 +66,14 @@
         "name": "EBM",
         "help": "能量平衡模型。使用 Dreamulator 的气候管线快速求解，提供年均和逐月图层。"
       },
-      "fast": { "name": "快速气候", "help": "使用共享快速核心生成年均和逐月气候。此处可以调整倾角与自转周期。" },
+      "fast": {
+        "name": "快速气候",
+        "help": "使用共享快速核心生成年均和逐月气候。此处可以调整倾角与自转周期。",
+        "missingCo2": "本世界未设置 CO₂。快速气候沿用参考长波参数，在 CO₂ 辐射订正中相当于 362 ppm。"
+      },
       "eps": {
         "name": "EPS",
+        "missingCo2": "本世界未设置 CO₂。EPS 预览按 0 ppm 运行。",
         "previewHelp": "使用当前世界的地形运行实验性的 WebGPU 气候模型。",
         "help": "在 WebGPU 上复现 ExoPlaSim 的大气环流模型，按时间步推进气候。（开发中）"
       },
@@ -147,6 +152,8 @@
       "loading": "载入气候图层"
     },
     "error": {
+      "climate_invalid_period": "气候计算需要有效且大于零的自转周期和绕恒星公转周期。",
+      "climate_stellar_synchronous": "当前模型尚不支持被恒星潮汐锁定的天体。这类气候需要分别计算昼面和夜面。",
       "fast_runtime": "快速气候需要 Node.js 22.18 或更新版本。",
       "fast_zero_co2": "快速气候暂不支持显式设置为零的 CO₂。请检查大气设定。",
       "fast_legacy_override": "快速气候试算可调整倾角和自转周期。",
