@@ -316,7 +316,8 @@ class TestTerrainPipeline:
         assert "plates" in result.stages_completed
         assert "tectonics" in result.stages_completed
         assert "terrain" in result.stages_completed
-        assert "climate" in result.stages_completed
+        assert "climate" not in result.stages_completed
+        assert all(cell.temperature_C is None for cell in result.mesh.cells)
         assert "export" in result.stages_completed
         assert "rivers" not in result.stages_completed  # drainage lives on the canvas chain
 
@@ -331,6 +332,23 @@ class TestTerrainPipeline:
         assert result.mesh is not None
         assert result.stages_completed == ["mesh"]
         assert result.plates == []
+
+    def test_explicit_legacy_climate_stage(self, monkeypatch, caplog):
+        """A requested legacy climate stage still computes climate and explains the solver."""
+        from dreamulator.map import climate_simulator
+        from dreamulator.map.terrain_pipeline import run_terrain_pipeline
+
+        def mark_climate(mesh, config):
+            for cell in mesh.cells:
+                cell.temperature_C = 12.0
+
+        monkeypatch.setattr(climate_simulator, "simulate_climate", mark_climate)
+        config = TerrainPipelineConfig(num_nodes=100, seed=42, lloyd_iterations=1)
+        result = run_terrain_pipeline(config, stages=["mesh", "climate"])
+        assert result.stages_completed == ["mesh", "climate"]
+        assert result.mesh is not None
+        assert all(cell.temperature_C == 12.0 for cell in result.mesh.cells)
+        assert "explicit terrain climate stage uses legacy EBM" in caplog.text
 
     def test_determinism(self):
         """Same config should produce identical results."""

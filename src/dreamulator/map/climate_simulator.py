@@ -78,7 +78,7 @@ from dreamulator.engine.monsoon_circulation import (
     zonal_mean_monthly,
 )
 from dreamulator.engine.stellar_physics import solar_day_days
-from dreamulator.map.water_bodies import resolve_land_mask
+from dreamulator.map.water_bodies import graph_distance_to_coast, resolve_land_mask
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -534,11 +534,11 @@ def simulate_climate(
     # so the elevation cooling still acts on the moderated coastal lowlands and
     # the high ice sheet stays cold.  The ice-covered ocean's SST (~−2 °C) is
     # already cold, so this is automatically ice-aware.
-    distance_to_coast_km, nearest_sst = _graph_distance_to_coast(
-        mesh.cells, n, is_land, radius_km=config.radius_km, ocean_value=t_mean_C
+    distance_to_coast_km, nearest_sst = graph_distance_to_coast(
+        mesh.cells, is_land, radius_km=config.radius_km, ocean_value=t_mean_C
     )
     assert nearest_sst is not None  # ocean_value always passed
-    # Ocean-less worlds: _graph_distance_to_coast has no seed cells, so
+    # Ocean-less worlds: graph_distance_to_coast has no seed cells, so
     # nearest_sst is NaN.  Mask the maritime term to exactly zero there —
     # (NaN − T)·0 would still be NaN, so sanitise the SST too.
     _has_sst = np.isfinite(nearest_sst)
@@ -2233,75 +2233,6 @@ def _sigmoid(x: np.ndarray, center: float | np.ndarray, width: float) -> np.ndar
         Sigmoid values in [0, 1].
     """
     return 1.0 / (1.0 + np.exp(-(x - center) / (width / 4.0)))
-
-
-def _graph_distance_to_coast(
-    cells: list[VoronoiCell],
-    n: int,
-    is_land: np.ndarray,
-    *,
-    radius_km: float = 6371.0,
-    ocean_value: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray | None]:
-    """Shortest graph-path distance from each cell to the nearest ocean (km).
-
-    Multi-source Dijkstra: all ocean cells start at distance 0.  The
-    distance between adjacent cells is the great-circle arc length
-    computed from their unit-sphere coordinates.  Landlocked cells that
-    cannot reach any ocean (should never happen on a connected mesh)
-    get infinity.
-
-    When ``ocean_value`` is supplied, the Dijkstra also propagates that
-    per-cell value from the nearest ocean to every cell (a land cell inherits
-    its *nearest* ocean's value — e.g. the SST for coastal moderation).
-
-    Args:
-        cells: All VoronoiCell objects.
-        n: Number of cells.
-        is_land: Boolean land mask, shape (n,).
-        radius_km: Planet radius in km.
-        ocean_value: Optional per-cell value to propagate from the nearest ocean.
-
-    Returns:
-        Distance to nearest ocean in km, shape (n,).  Ocean cells = 0.
-        If ``ocean_value`` is given, also returns the nearest ocean's value.
-    """
-    import heapq
-
-    dist = np.full(n, np.inf, dtype=np.float64)
-    val = np.full(n, np.nan, dtype=np.float64)
-    visited = np.zeros(n, dtype=bool)
-
-    # Seed: all ocean cells at distance 0
-    heap: list[tuple[float, int]] = []
-    for i in range(n):
-        if not is_land[i]:
-            dist[i] = 0.0
-            if ocean_value is not None:
-                val[i] = ocean_value[i]
-            heapq.heappush(heap, (0.0, i))
-
-    while heap:
-        d, i = heapq.heappop(heap)
-        if visited[i]:
-            continue
-        visited[i] = True
-        for j in cells[i].neighbors:
-            if j < 0 or j >= n or visited[j]:
-                continue
-            # Great-circle distance between cell centres (unit sphere)
-            ci, cj = cells[i], cells[j]
-            dot = ci.x * cj.x + ci.y * cj.y + ci.z * cj.z
-            dot = max(-1.0, min(1.0, dot))
-            edge_km = radius_km * np.arccos(dot)
-            nd = d + edge_km
-            if nd < dist[j]:
-                dist[j] = nd
-                if ocean_value is not None:
-                    val[j] = val[i]
-                heapq.heappush(heap, (nd, j))
-
-    return dist, val if ocean_value is not None else None
 
 
 def _upwind_distance_to_coast(

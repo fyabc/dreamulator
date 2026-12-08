@@ -37,7 +37,7 @@
 | 冻结 GCM 分支 | 气候层读取导入的全球环流模型（GCM）定版场，写回世界网格并导出气候层。 |
 | 观测锚点 | Earth 主干保存真实地球数据。气候模型在分支运行。 |
 
-核心入口是 [气候层引擎](../../../../src/dreamulator/engine/climate.py)。地质引擎的默认阶段跳过气候相位，由气候层管理正式结果；显式请求地形管线的气候相位时，仍由 Python EBM 执行。参见 [Python EBM 的公式与参数](#1-架构总览)及[浏览器气候运行时](../frontend/browser-playground.md)。
+正式气候入口是[气候层引擎](../../../../src/dreamulator/engine/climate.py)。默认地形阶段计算地质。显式请求地形管线的气候阶段时，管线说明使用 Python EBM 并执行兼容计算。参见 [Python EBM 的公式与参数](#1-架构总览)及[浏览器气候运行时](../frontend/browser-playground.md)。
 
 参数化正式构建和快核试算会校验自转周期与绕恒星公转周期。两者相差不超过 0.1% 时，日平均辐照模型无法表示近似固定的昼夜分布，运行入口会返回对应原因。冻结 GCM 分支仍按照导入场的处理规则构建。[模型能力检查](../frontend/browser-playground.md#模型能力检查)
 
@@ -309,7 +309,7 @@ OHT），照搬到异星是隐式地球标定——传入 `config` 时叠加过�
   `coastal_moderation_scale_km` 指数衰减（默认 None = 推导值 ≈421 km：边界层
   平流图像 L=U·ρcp·h/λ，R2 2026-10 取代裸常数 500；config 可显式覆盖）；在直减率**之前**施加，高冰盖仍
   冷；冰覆海洋 SST ~−2 °C 使其自动冰感知（:311-331，距离场来自
-  `_graph_distance_to_coast` :1918）。
+  共用的[海岸距离计算](../../../../src/dreamulator/map/water_bodies.py)）。
 - **年平向风海洋平流 4.1-B**（方向性）：陆地年温向**上风向**海洋的 SST 弛豫，按
   `maritime_advection_scale_km`（默认 1500 km，气团 e 折长度，Berg 1944）衰减——盛行
   西风把海洋暖量送进中纬大陆。冰门：年温 < −10 °C 的极地冰盖不参与（避免被冷洋面
@@ -973,10 +973,8 @@ terrain_config + 物理参数解析，保证诊断与构建读同样的配置。
 
 地形管线（`map/terrain_pipeline.py`）中气候的位置：
 
-- **Stage 6 Climate**（:615-627）：`simulate_climate(result.mesh, config)` 在地形合成
-  （Stage 5）之后原地执行；配置与 DAG 引擎同源（同一 terrain_config.yaml）。
-  `GeologicalEngine` 的默认阶段列表不含这一相位，因为 `ClimateEngine` 才是气候字段的
-  权威来源；只有显式指定 stages 时地形管线才会内嵌运行气候。
+- **气候兼容阶段。** 当 `stages` 明确包含 `climate` 时，`simulate_climate(result.mesh, config)`
+  在地形合成后原地执行。默认地形构建使用地质阶段。世界的正式气候由 `ClimateEngine` 计算。
 - **封闭盆地湖泊**（:630-636）：气候相位之后、冰盖之前，`mark_closed_basin_lakes`
   把与全球海洋不连通的低于海平面盆地标记为 `is_lake`，沉积填充已标记的湖泊保持不变
   （见 [geological-pipeline.md](../geology/geological-pipeline.md) §9）。地形管线不做河网汇流。

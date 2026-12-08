@@ -31,10 +31,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from station_diagnostics import STATIONS, _nearest_cell  # noqa: E402
 
-from dreamulator.map.climate_simulator import (  # noqa: E402
-    _graph_distance_to_coast,
-    simulate_climate,
-)
+from dreamulator.map.climate_simulator import simulate_climate  # noqa: E402
+from dreamulator.map.water_bodies import graph_distance_to_coast  # noqa: E402
 from dreamulator.validate_climate import _load_mesh, build_earth_validation_config  # noqa: E402
 
 
@@ -78,15 +76,12 @@ def main() -> None:
     )
     simulate_climate(mesh, config)
 
-    n = mesh.num_cells
     is_land = np.array([c.water_class == "land" for c in mesh.cells], dtype=bool)
     nodes_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells], dtype=np.float64)
     t_monthly = np.asarray(mesh._t_monthly_c, dtype=np.float64)  # (N, 12)
     t_mean = t_monthly.mean(axis=1)
 
-    dist, _ = _graph_distance_to_coast(
-        mesh.cells, n, is_land, radius_km=config.radius_km, ocean_value=None
-    )
+    dist, _ = graph_distance_to_coast(mesh.cells, is_land, radius_km=config.radius_km)
 
     names = ["Moscow", "Urumqi", "Denver", "Harbin", "Beijing", "Chicago", "Anchorage"]
 

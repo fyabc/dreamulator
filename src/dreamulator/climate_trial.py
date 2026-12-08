@@ -209,7 +209,6 @@ def compute_trial(
     fast_grid_solver: FastGridSolver | None = None,
 ) -> None:
     """Run the production solver and exporter without touching the input files."""
-    from dreamulator.map.climate_simulator import simulate_climate
     from dreamulator.map.export import (
         DYNAMIC_CELL_FIELDS,
         MESH_FILENAME,
@@ -282,6 +281,8 @@ def compute_trial(
     (output / "config.json").write_text(config_json, encoding="utf-8")
 
     if fast_grid_solver is None:
+        from dreamulator.map.climate_simulator import simulate_climate
+
         simulate_climate(mesh, source.config, on_progress=phase, on_precipitation_month=month)
     else:
         from dreamulator.map.fast_climate import solve_fast_climate

@@ -26,6 +26,7 @@ of the data source.
 
 from __future__ import annotations
 
+import heapq
 import math
 import struct
 from collections import deque
@@ -296,6 +297,72 @@ def resolve_land_mask(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> np.
     if not is_land.any():
         is_land = compute_land_mask(cells, sea_level_m)
     return is_land
+
+
+def graph_distance_to_coast(
+    cells: list[VoronoiCell],
+    is_land: np.ndarray,
+    *,
+    radius_km: float = 6371.0,
+    ocean_value: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Shortest graph-path distance from each cell to the nearest ocean (km).
+
+    Multi-source Dijkstra: all ocean cells start at distance 0.  The
+    distance between adjacent cells is the great-circle arc length
+    computed from their unit-sphere coordinates.  Landlocked cells that
+    cannot reach any ocean (should never happen on a connected mesh)
+    get infinity.
+
+    When ``ocean_value`` is supplied, the Dijkstra also propagates that
+    per-cell value from the nearest ocean to every cell (a land cell inherits
+    its *nearest* ocean's value — e.g. the SST for coastal moderation).
+
+    Args:
+        cells: All VoronoiCell objects.
+        is_land: Boolean land mask, shape (n,).
+        radius_km: Planet radius in km.
+        ocean_value: Optional per-cell value to propagate from the nearest ocean.
+
+    Returns:
+        Distance to nearest ocean in km, shape (n,).  Ocean cells = 0.
+        If ``ocean_value`` is given, also returns the nearest ocean's value.
+    """
+    n = len(cells)
+    dist = np.full(n, np.inf, dtype=np.float64)
+    val = np.full(n, np.nan, dtype=np.float64)
+    visited = np.zeros(n, dtype=bool)
+
+    # Seed: all ocean cells at distance 0
+    heap: list[tuple[float, int]] = []
+    for i in range(n):
+        if not is_land[i]:
+            dist[i] = 0.0
+            if ocean_value is not None:
+                val[i] = ocean_value[i]
+            heapq.heappush(heap, (0.0, i))
+
+    while heap:
+        d, i = heapq.heappop(heap)
+        if visited[i]:
+            continue
+        visited[i] = True
+        for j in cells[i].neighbors:
+            if j < 0 or j >= n or visited[j]:
+                continue
+            # Great-circle distance between cell centres (unit sphere)
+            ci, cj = cells[i], cells[j]
+            dot = ci.x * cj.x + ci.y * cj.y + ci.z * cj.z
+            dot = max(-1.0, min(1.0, dot))
+            edge_km = radius_km * np.arccos(dot)
+            nd = d + edge_km
+            if nd < dist[j]:
+                dist[j] = nd
+                if ocean_value is not None:
+                    val[j] = val[i]
+                heapq.heappush(heap, (nd, j))
+
+    return dist, val if ocean_value is not None else None
 
 
 def upgrade_large_endorheic_lakes(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> int:

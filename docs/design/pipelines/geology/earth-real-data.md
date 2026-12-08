@@ -110,7 +110,7 @@ mesh（`cvt_mesh.msgpack.gz`）的 per-cell 字段（`koppen_class`/`temperature
 
 观测导入还将同一份 Beck 分类保存为 `koppen-observed.msgpack.gz`，保留原始 4320 × 2160 格点和类别编号。若只需为已导入的观测地图补这个文件，可运行 `uv run python scripts/earth/import_earth_climate.py --koppen-raster-only --beck-tif <Beck_KG_V1_present_0p083.tif 的路径>`，无需构建地球主世界或改写网格。发布和静态导出按实际提供网格的结果目录分发该栅格；有独立模型网格的分支不会继承它。前端提供观测网格和原始观测两个显示选项，不使用较粗的 NCEP 和 GPCP 月值重算观测类别。
 
-> 派生字段来源：最热/最冷月 = NCEP 月均 max/min；距岸距离 = `_graph_distance_to_coast`
+> 派生字段来源：最热/最冷月 = NCEP 月均 max/min；距岸距离 = `graph_distance_to_coast`
 > （`water_class` 图 Dijkstra）；风 = NCEP `uwnd/vwnd.mon.ltm.nc` 年均。
 > **风是 sigma 0.995（~40m）近地面风**，比 10m 风系统偏弱 ~2–3 倍（NCEP derived surface
 > 无 10m 风）；量级仅供参考，方向正确。`sst_anomaly_c` 无对应观测场，保持 None

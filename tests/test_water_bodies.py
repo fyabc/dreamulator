@@ -1,10 +1,29 @@
 """Tests for water_bodies land/ocean classification helpers."""
 
+import numpy as np
+
 from dreamulator.map.models import VoronoiCell
 from dreamulator.map.water_bodies import (
     compute_land_mask,
+    graph_distance_to_coast,
     upgrade_large_endorheic_lakes,
 )
+
+
+def test_coast_distance_and_nearest_ocean_value() -> None:
+    cells = [
+        VoronoiCell(id=0, lon=0, lat=0, x=1, neighbors=[1]),
+        VoronoiCell(id=1, lon=90, lat=0, z=1, neighbors=[0, 2]),
+        VoronoiCell(id=2, lon=180, lat=0, x=-1, neighbors=[1]),
+        VoronoiCell(id=3, lon=0, lat=90, y=1, neighbors=[]),
+    ]
+    land = np.array([False, True, True, True])
+    distance, nearest = graph_distance_to_coast(
+        cells, land, radius_km=2000, ocean_value=np.array([12.0, 0.0, 0.0, 0.0])
+    )
+    np.testing.assert_allclose(distance, [0, 1000 * np.pi, 2000 * np.pi, np.inf])
+    assert nearest is not None
+    np.testing.assert_allclose(nearest, [12, 12, 12, np.nan])
 
 
 def _cell(

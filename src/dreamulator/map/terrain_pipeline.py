@@ -7,7 +7,7 @@ Runs the complete CVT terrain generation pipeline:
        subduction + collision)
     4. Boundary detection (velocity decomposition + classification)
     5. Terrain synthesis (bimodal base + boundary effects + fBm noise)
-    6. Climate simulation (see climate_simulator + pipelines/climate-pipeline.md)
+    6. Explicit legacy climate simulation (see pipelines/climate-pipeline.md)
     7. Polar ice sheets (appended post-pass; coastline untouched)
     8. Export (equirectangular raster + PNG + JSON)
 
@@ -124,7 +124,7 @@ class TerrainPipelineResult:
 def resolve_terrain_stages(requested: list[str] | None) -> list[str]:
     """Resolve requested stages to an ordered list.
 
-    If ``requested`` is None, returns all stages in order.
+    If ``requested`` is None, returns the standard terrain stages.
     Otherwise validates and returns the requested stages in pipeline order.
     """
     all_stages = [
@@ -139,7 +139,7 @@ def resolve_terrain_stages(requested: list[str] | None) -> list[str]:
     ]
 
     if requested is None:
-        return all_stages
+        return [stage for stage in all_stages if stage != "climate"]
 
     # Validate
     for s in requested:
@@ -217,7 +217,7 @@ def run_terrain_pipeline(
     Args:
         config: Pipeline configuration.
         output_dir: Directory for output files. If None, no files are saved.
-        stages: Optional list of stages to run. If None, runs all stages.
+        stages: Optional list of stages to run. If None, runs the terrain stages.
             Valid stages: mesh, plates, tectonics, boundaries, terrain,
             climate, ice, export.
         cache: Optional caching configuration. When enabled, intermediate
@@ -703,6 +703,10 @@ def run_terrain_pipeline(
     # ---- Stage 6: Climate ----
     if "climate" in ordered:
         _stage_begin("climate", on_progress)
+        logger.warning(
+            "The explicit terrain climate stage uses legacy EBM. "
+            "Build the climate layer for the world's configured climate solver."
+        )
         try:
             from .climate_simulator import simulate_climate
 

@@ -20,7 +20,7 @@ from dreamulator.engine.climate_seasonality import seasonal_precip_extremes, war
 from dreamulator.gcm.to_mesh import band_ocean_anomaly
 
 from .export import build_export_tree
-from .water_bodies import resolve_land_mask
+from .water_bodies import graph_distance_to_coast, resolve_land_mask
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -273,8 +273,6 @@ def _write_mesh_fields(
     dp: np.ndarray,
     ocean_anomaly: np.ndarray,
 ) -> None:
-    from .climate_simulator import _graph_distance_to_coast
-
     mean, cold, hot = t.mean(axis=1), t.min(axis=1), t.max(axis=1)
     annual = p.sum(axis=1)
     warm_rain, cold_rain = warm_cold_half_precip(t, p)
@@ -295,9 +293,7 @@ def _write_mesh_fields(
         is_land=is_land,
         t_months_ge10=(t >= 10).sum(axis=1),
     )
-    coast, _ = _graph_distance_to_coast(
-        mesh.cells, mesh.num_cells, is_land, radius_km=config.radius_km
-    )
+    coast, _ = graph_distance_to_coast(mesh.cells, is_land, radius_km=config.radius_km)
     for key, value in (
         ("temperature_C", mean),
         ("precipitation_mm", annual),

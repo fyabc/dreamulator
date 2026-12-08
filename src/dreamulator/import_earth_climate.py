@@ -627,10 +627,10 @@ def import_earth_climate(
     slp_monthly = slp_monthly[:, _MARCH_FIRST]
 
     # Coast distance from the water mask (graph Dijkstra from ocean cells).
-    from dreamulator.map.climate_simulator import _graph_distance_to_coast
+    from dreamulator.map.water_bodies import graph_distance_to_coast
 
     is_land_arr = np.array([c.water_class == "land" for c in mesh.cells], dtype=bool)
-    dist_to_coast, _ = _graph_distance_to_coast(mesh.cells, len(mesh.cells), is_land_arr)
+    dist_to_coast, _ = graph_distance_to_coast(mesh.cells, is_land_arr)
 
     for i, c in enumerate(mesh.cells):
         c.temperature_C = float(t_annual[i])

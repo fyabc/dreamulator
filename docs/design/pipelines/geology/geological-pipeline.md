@@ -85,7 +85,7 @@
 ## 2. 执行顺序
 
 `run_terrain_pipeline(config, output_dir, stages, ...)`（`terrain_pipeline.py:189`）按固定
-顺序执行 8 个相位（`_STAGE_NAMES` :69-78，控制台 `1/8`-`8/8`）；`stages` 参数可选子集，
+顺序执行所选阶段。七个地质阶段用于默认构建，旧气候作为显式兼容阶段。`stages` 参数可选子集，
 `resolve_terrain_stages` 校验阶段名称，并按管线顺序列出选定阶段，供执行器与构建时间线使用。调用方提供选定阶段所需的前置状态。
 行号锚为 `terrain_pipeline.py` 当前值，
 细节章节在 §3-§10 展开。
@@ -97,7 +97,7 @@
 | 3/8 | tectonics | `:325` | `run_tectonic_evolution`（§5）+ `apply_geography_crust` 重锚定 | 演化后 plates 与累积构造量 → 4、5 |
 | 4/8 | boundaries | `:424` | `detect_boundaries`（§6） | `boundary_type` → 5 |
 | 5/8 | terrain | `:465` | `synthesize_terrain`（§7）；`compute_land_mask` → `water_class` 写入 | `elevation` / 海陆掩膜 → 6-8 |
-| 6/8 | climate | `:615` | `simulate_climate`；`GeologicalEngine` 的默认阶段列表跳过此相位，因为气候引擎才是气候字段的权威来源（细节见 [climate-pipeline.md](../climate/climate-pipeline.md) §10） | 温度 / 降水 / Köppen / 风 / 洋流 |
+| 6/8 | climate | `:615` | `stages` 明确选中 `climate` 后调用旧版 `simulate_climate`。正式气候由气候层引擎计算（见 [climate-pipeline.md](../climate/climate-pipeline.md) §10）。 | 温度 / 降水 / Köppen / 风 / 洋流 |
 | 7/8 | ice | `:638` | `apply_polar_ice_sheets`（§8 极地冰盖：日照门 + 海陆分域 + 完美塑性穹丘） | `ice_thickness_m` / 冰面 `elevation` → 8 |
 | 8/8 | export | `:650` | `upgrade_large_endorheic_lakes` → `export_equirectangular` + `save_outputs`（§10） | 栅格 PNG + plates.json + cvt_mesh.msgpack.gz |
 
