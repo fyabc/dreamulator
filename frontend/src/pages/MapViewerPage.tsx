@@ -72,7 +72,7 @@ export default function MapViewerPage() {
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer,
     monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
-    particleMode, hillshade,
+    particleMode, hillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, bodyByName, currentPlanetName, planetRadiusM,
@@ -206,10 +206,11 @@ export default function MapViewerPage() {
     activeColorMode={epsDemo ? display.trialInspectionLayer : trialActive ? display.texture ? 'temperature' : 'terrain' : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
-  const panelAvailable = baseImage && (activeMainLayer === 'satellite' || activeMainLayer === 'terrain') && display.available
-    ? new Set([...display.available].filter((id) => id !== 'coastlines'))
-    : display.available
-  const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}
+  const effectiveLayers = useMemo(
+    () => ({ ...display.state.layers, coastlines: showCoastlines ? 1 : 0 }),
+    [display.state.layers, showCoastlines],
+  )
+  const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={epsDemo ? false : trialActive ? typeof trial.preview?.period === 'number' : monthlyMode} monthlyData={trialActive || epsDemo ? null : monthlyData}
     temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : typeof trial.preview?.period === 'number' ? trial.preview.label : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
@@ -325,7 +326,7 @@ export default function MapViewerPage() {
                     hillshade={hillshade}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
-                    layers={display.state.layers}
+                    layers={effectiveLayers}
                     trialTemperature={display.texture}
                     trialTerrain={epsDemo ? null : trial.preview?.terrain}
 
@@ -447,7 +448,7 @@ export default function MapViewerPage() {
                     hillshade={hillshade}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
-                    layers={display.state.layers}
+                    layers={effectiveLayers}
                     trialTemperature={display.texture}
                     trialTerrain={epsDemo ? null : trial.preview?.terrain}
 

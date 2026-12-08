@@ -514,7 +514,8 @@ export default function useGPUTerrain({
     u.u_fillOp.value = layers.plates ?? 0
     u.u_featureOp.value = layers.boundaries ?? 0
     const isBasePicture = Boolean(baseImage) && activeThematic === baked.terrainThematic
-    u.u_coastlinesOp.value = isBasePicture ? 0 : coastOpacity
+    const hasOwnCoastline = isBasePicture || (Boolean(koppenTexture) && activeThematic === koppenTexture)
+    u.u_coastlinesOp.value = hasOwnCoastline ? 0 : coastOpacity
     u.u_elevMap.value = elevTexture?.tex ?? baked.terrainThematic
     u.u_elevSize.value.set(elevTexture?.w ?? 1, elevTexture?.h ?? 1)
     u.u_hillshade.value = hillshadeActive && activeThematic === baked.terrainThematic ? 1 : 0

@@ -131,7 +131,7 @@
     "truth": "Truth {{tier}}",
     "raster": "Source {{tier}}",
     "mesh": "Model grid",
-    "smooth": "Smooth",
+    "smooth": "Smooth {{tier}}",
     "observedGrid": "Obs grid",
     "observedRaster": "Obs raster",
     "loading": "Loading the selected source…",

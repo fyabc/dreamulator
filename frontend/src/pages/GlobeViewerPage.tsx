@@ -87,7 +87,7 @@ export default function GlobeViewerPage() {
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer,
     monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
-    particleMode, hillshade,
+    particleMode, hillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError, awaitingBuild,
@@ -177,7 +177,11 @@ export default function GlobeViewerPage() {
   // --- GPU texture ---
   // Opacity sliders fire many events per frame; coalesce so the composite
   // pass (and any data-driven re-bake) runs at most once per animation frame.
-  const renderLayers = useRafCoalesced(display.state.layers)
+  const effectiveLayers = useMemo(
+    () => ({ ...display.state.layers, coastlines: showCoastlines ? 1 : 0 }),
+    [display.state.layers, showCoastlines],
+  )
+  const renderLayers = useRafCoalesced(effectiveLayers)
   const trialTerrain = epsDemo ? null : trial.preview?.terrain
   const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
   const { baseImage, readout, terrainRange } = terrainPicture(vs, displayRaster.texture)
@@ -341,10 +345,7 @@ export default function GlobeViewerPage() {
     activeColorMode={epsDemo ? display.trialInspectionLayer : trialActive ? display.texture ? 'temperature' : 'terrain' : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
-  const panelAvailable = baseImage && (activeMainLayer === 'satellite' || activeMainLayer === 'terrain') && display.available
-    ? new Set([...display.available].filter((id) => id !== 'coastlines'))
-    : display.available
-  const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}
+  const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={epsDemo ? false : trialActive ? typeof trial.preview?.period === 'number' : monthlyMode} monthlyData={trialActive || epsDemo ? null : monthlyData}
     temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : typeof trial.preview?.period === 'number' ? trial.preview.label : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />

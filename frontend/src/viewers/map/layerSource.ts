@@ -20,7 +20,7 @@ export function terrainPicture(vs: PlanetViewState, displayTexture: THREE.Textur
     const displayMax = vs.meta?.display_elevation_max_m
     const terrainRange = displayMin != null && displayMax != null
       ? { minM: displayMin, maxM: displayMax } : null
-    return { baseImage: displayTexture, readout: null, terrainRange }
+    return { baseImage: displayTexture, readout: vs.truthRaster, terrainRange }
   }
   if (vs.activeMainLayer === 'terrain' && vs.baseSource === 'truth') {
     const readout = vs.truthRaster

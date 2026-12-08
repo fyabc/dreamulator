@@ -111,6 +111,8 @@
     "mapDisplay": {
       "title": "Map Display",
       "desc": "Configure live 2D and 3D map rendering; changes take effect immediately.",
+      "coastlines": "Show coastlines",
+      "coastlinesHint": "Overlay coastline outlines on terrain and thematic layers (hidden on Satellite Imagery and Elevation Truth).",
       "hillshade": "Terrain relief (hillshade)",
       "hillshadeHint": "Applies only to Satellite Imagery and Terrain layers, rendering real-time NW hillshade on the GPU.",
       "particles": "Flow particles (winds / currents)",

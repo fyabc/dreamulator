@@ -97,6 +97,8 @@ export interface PlanetViewState {
   /** Real-time GPU hillshade relief on the terrain layer (?relief=1). */
   hillshade: boolean
   setHillshade: (v: boolean) => void
+  /** Draw coastline outlines on thematic layers (from mapDisplaySettings). */
+  showCoastlines: boolean
 
   // --- Lighting (?sun=&season=&night=, shared with the other view) ---
   sunLongitudeDeg: number
@@ -257,6 +259,7 @@ export function usePlanetViewState(
   const setStoredParticleMode = useMapDisplaySettings((s) => s.setParticleMode)
   const storedHillshade = useMapDisplaySettings((s) => s.hillshade)
   const setStoredHillshade = useMapDisplaySettings((s) => s.setHillshade)
+  const showCoastlines = useMapDisplaySettings((s) => s.showCoastlines)
   const particleMode = searchParams.get('particles') === '1' || storedParticleMode
   const setParticleMode = useCallback((v: boolean) => {
     setStoredParticleMode(v)
@@ -493,7 +496,10 @@ export function usePlanetViewState(
       return next
     }, { replace: true })
   }, [setSearchParams, baseSourceDefault])
-  const truthWanted = activeMainLayer === 'terrain' && baseSource === 'truth' && truthMeta !== null
+  const truthWanted = truthMeta !== null && (
+    (activeMainLayer === 'terrain' && baseSource === 'truth') ||
+    (activeMainLayer === 'satellite' && hillshade && desktopLayout)
+  )
   const { data: truthBase, isLoading: truthLoading, isError: truthError } = useQuery({
     queryKey: ['truthBase', worldName, selectedPlanet, selectedBranch],
     queryFn: async () => {
@@ -542,7 +548,7 @@ export function usePlanetViewState(
   })
   const koppenDownscale = useKoppenDownscale(koppenActive && koppenProduct.source === 'model' && koppenProduct.same_grid_monthly,
     downscale, monthlyData, cvtMesh ?? null, cellIdMap,
-    meshTextureSize.width, meshTextureSize.height, seaLevelM, native)
+    meshTextureSize.width, meshTextureSize.height, seaLevelM, native, showCoastlines)
   const koppenTexture = observedKoppen.texture ?? koppenDownscale.texture
   // The smooth picture needs the mesh (and, for Köppen, a full year of monthly data).
   const smoothAvailable = koppenActive ? koppenDownscale.available
@@ -710,7 +716,7 @@ export function usePlanetViewState(
     downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: koppenDownscale.pending,
     observedPending: observedKoppen.pending, observedFailed: observedKoppen.failed,
     koppenObserved: koppenActive && koppenProduct.source === 'observed', koppenObservedRaster: observedRaster,
-    particleMode, setParticleMode, hillshade, setHillshade,
+    particleMode, setParticleMode, hillshade, setHillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
     selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError,

@@ -77,12 +77,13 @@ export interface KoppenRasterInput {
   height: number
   seaLevelM: number
   native: ClimateRasterTerrain | null
+  coastlines?: boolean
   tMonthly: Float32Array
   pMonthly: Float32Array
 }
 
 export function koppenRasterPixels({
-  cells, cellIds, meshWidth, meshHeight, width, height, seaLevelM, native, tMonthly, pMonthly,
+  cells, cellIds, meshWidth, meshHeight, width, height, seaLevelM, native, coastlines = false, tMonthly, pMonthly,
 }: KoppenRasterInput) {
   const byId = new Map(cells.map((cell, index) => [cell.id, index]))
   const isLand = cells.map(cell => !isOceanCell(cell, seaLevelM))
@@ -117,8 +118,10 @@ export function koppenRasterPixels({
 
   const colors = new Map(Object.entries({ ...KOPPEN_COLORS, ...marineKoppenBands }).map(([code, hex]) => [code, parseInt(hex.slice(1), 16)]))
   const pixels = new Uint8Array(width * height * 4)
+  const landMask = coastlines ? new Uint8Array(width * height) : null
   const surface = native ? climateRasterSurface(native, width, height) : null
   const modelHeight = cells.map(cell => Math.max(0, cell.elevation - seaLevelM))
+  const signedElev = cells.map(cell => cell.elevation - seaLevelM)
   const temperature = new Float64Array(MONTHS), rain = new Float64Array(MONTHS), order = new Uint8Array(MONTHS)
   const neighbors = new Int32Array(4), weights = new Float64Array(4)
   const columns = Array.from({ length: width }, (_, column) => {
@@ -137,7 +140,6 @@ export function koppenRasterPixels({
       if (!surface && index < 0) continue
       const fineHeight = surface?.(column, row)
       if (fineHeight != null && !Number.isFinite(fineHeight)) continue
-      const land = fineHeight == null ? isLand[index] : fineHeight >= 0
       neighbors[0] = grid[north * gridWidth + west]
       neighbors[1] = grid[north * gridWidth + east]
       neighbors[2] = grid[south * gridWidth + west]
@@ -146,6 +148,23 @@ export function koppenRasterPixels({
       weights[1] = eastWeight * (1 - fraction)
       weights[2] = (1 - eastWeight) * fraction
       weights[3] = eastWeight * fraction
+      let land: boolean
+      if (fineHeight != null) {
+        land = fineHeight >= 0
+      } else {
+        // Bilinearly interpolate signed elevation so the smoothed Köppen
+        // coastline is smooth instead of jagged 200K cell blocks.
+        let elevSum = 0, elevWeight = 0
+        for (let corner = 0; corner < 4; corner++) {
+          const neighbor = neighbors[corner], weight = weights[corner]
+          if (neighbor >= 0 && weight > 0) {
+            elevSum += weight * signedElev[neighbor]
+            elevWeight += weight
+          }
+        }
+        land = elevWeight > 0 ? elevSum / elevWeight >= 0 : isLand[index]
+      }
+      if (landMask && land) landMask[(height - 1 - row) * width + column] = 1
       let weightSum = 0, heightSum = 0, lapseSum = 0
       temperature.fill(0)
       rain.fill(0)
@@ -186,6 +205,26 @@ export function koppenRasterPixels({
       pixels[offset + 1] = color >> 8
       pixels[offset + 2] = color
       pixels[offset + 3] = 255
+    }
+  }
+  if (landMask) {
+    for (let y = 0; y < height; y++) {
+      const rowOff = y * width
+      for (let x = 0; x < width; x++) {
+        const idx = rowOff + x
+        if (!landMask[idx]) continue
+        const left = rowOff + ((x - 1 + width) % width)
+        const right = rowOff + ((x + 1) % width)
+        const edge = !landMask[left] || !landMask[right]
+          || (y > 0 && !landMask[idx - width]) || (y < height - 1 && !landMask[idx + width])
+        if (edge) {
+          const p = idx * 4
+          pixels[p] = 20
+          pixels[p + 1] = 20
+          pixels[p + 2] = 20
+          pixels[p + 3] = 255
+        }
+      }
     }
   }
   return pixels

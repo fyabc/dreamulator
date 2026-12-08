@@ -333,15 +333,6 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     group: 'climate',
     monthlyCapable: true,
   },
-  {
-    id: 'coastlines',
-    label: 'help:layer.coastlines.label',
-    desc: 'help:layer.coastlines.desc',
-    detail: 'help:layer.coastlines.detail',
-    defaultOpacity: 0.6,
-    kind: 'feature',
-    group: 'terrain',
-  },
 ]
 
 // ---------------------------------------------------------------------------

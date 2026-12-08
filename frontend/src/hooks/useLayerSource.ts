@@ -73,7 +73,11 @@ export function useLayerSource(
       case 'grid': return plan.kind === 'observed'
         ? { id, label: t('source.observedGrid'), hint: t('source.hintObservedGrid') }
         : { id, label: t('source.mesh'), hint: t('source.hintMesh', { cells }) }
-      case 'smooth': return { id, label: t('source.smooth'), hint: t('source.hintSmooth') }
+      case 'smooth': return {
+        id,
+        label: t('source.smooth', { tier: rasterTier(Math.min(vs.meshTextureSize.width, 4096)) }),
+        hint: t('source.hintSmooth'),
+      }
       case 'observedRaster': return { id, label: t('source.observedRaster'), hint: t('source.hintObservedRaster') }
       default: return { id, label: id, hint: '' }
     }

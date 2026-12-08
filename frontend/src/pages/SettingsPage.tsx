@@ -29,6 +29,8 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const setHillshade = useMapDisplaySettings((s) => s.setHillshade)
   const particleMode = useMapDisplaySettings((s) => s.particleMode)
   const setParticleMode = useMapDisplaySettings((s) => s.setParticleMode)
+  const showCoastlines = useMapDisplaySettings((s) => s.showCoastlines)
+  const setShowCoastlines = useMapDisplaySettings((s) => s.setShowCoastlines)
 
   const showDevSection = !isStaticMode() || import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   const card = compact
@@ -55,6 +57,18 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
           <p className="text-xs text-gray-400 mt-0.5">{t('settings.mapDisplay.desc')}</p>
         </div>
         <div className="space-y-3">
+          <label className="flex items-start gap-3 text-sm text-gray-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showCoastlines}
+              onChange={(e) => setShowCoastlines(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-space-border accent-neon-cyan"
+            />
+            <span className="min-w-0">
+              <span className="block">{t('settings.mapDisplay.coastlines')}</span>
+              <span className="block text-xs text-gray-400 mt-0.5">{t('settings.mapDisplay.coastlinesHint')}</span>
+            </span>
+          </label>
           <label className="flex items-start gap-3 text-sm text-gray-200 cursor-pointer">
             <input
               type="checkbox"

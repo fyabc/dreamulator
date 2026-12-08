@@ -130,7 +130,7 @@
     "truth": "真值 {{tier}}",
     "raster": "原图 {{tier}}",
     "mesh": "模型网格",
-    "smooth": "平滑插值",
+    "smooth": "平滑 {{tier}}",
     "observedGrid": "观测网格",
     "observedRaster": "高分观测",
     "loading": "正在读取所选来源的数据…",
