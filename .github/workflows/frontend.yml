@@ -40,7 +40,7 @@ jobs:
         run: npm run type-check
 
       - name: Unit tests (vitest)
-        run: npx vitest run
+        run: npx vitest run src
 
       - name: Lint
         run: npm run lint
