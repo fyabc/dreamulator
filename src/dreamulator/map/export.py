@@ -1340,6 +1340,7 @@ def export_climate_layers(
     climate_provenance: dict[str, object] | None = None,
     diagnostic_pngs: bool = True,
     climate_solver: str | None = None,
+    truth_meta_path: Path | None = None,
 ) -> None:
     """Export climate metadata, classification and monthly and yearly cell data.
 
@@ -1392,13 +1393,13 @@ def export_climate_layers(
         "eccentricity": config.eccentricity,
         "perihelion_day": config.perihelion_day,
     }
-    truth_meta_path = output_dir.parent / "terrain" / "truth.json"
-    if truth_meta_path.is_file():
+    resolved_truth_meta = truth_meta_path or (output_dir.parent / "terrain" / "truth.json")
+    if resolved_truth_meta.is_file():
         import contextlib
 
         with contextlib.suppress(OSError, ValueError):
             climate_meta["derived_from_truth"] = json.loads(
-                truth_meta_path.read_text(encoding="utf-8")
+                resolved_truth_meta.read_text(encoding="utf-8")
             ).get("sha256")
     if climate_solver is not None:
         climate_meta["climate_solver"] = climate_solver

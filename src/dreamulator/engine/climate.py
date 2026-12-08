@@ -283,12 +283,23 @@ class ClimateEngine(BaseEngine):
         if climate_solver == "orogen":
             _console.print("  [dim]Export map layers and climate packs[/dim]")
         export_start = time.perf_counter()
+        truth_meta_path = layout.read_path("truth_json")
+        if truth_meta_path is None and mesh_source is not None:
+            source_planet_dir = (
+                mesh_source.parent.parent
+                if mesh_source.parent.name == "mesh"
+                else mesh_source.parent
+            )
+            truth_meta_path = PlanetLayout.for_planet(source_planet_dir, planet.id).read_path(
+                "truth_json"
+            )
         export_climate_layers(
             mesh,
             export_dir,
             config,
             climate_provenance=gcm_provenance,
             climate_solver=climate_solver,
+            truth_meta_path=truth_meta_path,
         )
         if climate_solver == "orogen":
             phase_timings["export_products"] = time.perf_counter() - export_start

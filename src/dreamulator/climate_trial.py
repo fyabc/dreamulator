@@ -117,7 +117,15 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     candidates, _ = geological_mesh_candidates(
         derived, inputs, base / "maps", planet_id=planet_id, world_dir=world_dir
     )
-    mesh_path = next((path for path in candidates if path.parent.name == planet_id), None)
+    mesh_path = next(
+        (
+            path
+            for path in candidates
+            if path.parent.name == planet_id
+            or (path.parent.name == "mesh" and path.parent.parent.name == planet_id)
+        ),
+        None,
+    )
     if mesh_path is None:
         raise TrialUnavailableError("build_mesh")
     config, _ = engine.resolve_config(planet)

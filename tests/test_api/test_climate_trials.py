@@ -270,3 +270,59 @@ def test_branch_trial_matches_formal_ebm_and_saves_independently(
     assert client.get(SAVED).json() == []
     assert client.get(f"{SAVED}/{job_id}").status_code == 404
     assert {path: (restored / path.relative_to(world)).read_bytes() for path in before} == before
+
+
+def test_trial_resolves_mesh_under_nested_mesh_dir(trial_world) -> None:
+    from dreamulator.climate_trial import resolve_trial_source
+
+    _client, world, mesh_path = trial_world
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=80, seed=5, lloyd_iterations=1))
+    nested_mesh = mesh_path.parent / "mesh" / mesh_path.name
+    nested_mesh.parent.mkdir(parents=True, exist_ok=True)
+    save_cvt_mesh(nested_mesh, mesh)
+
+    source = resolve_trial_source(world, "planet_gaia", branch="pinned")
+    assert source.mesh_path == nested_mesh
+
+
+def test_climate_branch_inherits_derived_from_truth(trial_world) -> None:
+    import json
+
+    _client, world, mesh_path = trial_world
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=80, seed=5, lloyd_iterations=1))
+    for cell in mesh.cells:
+        cell.elevation = 500.0 if cell.lon < 0 else -500.0
+    nested_mesh = mesh_path.parent / "mesh" / mesh_path.name
+    nested_mesh.parent.mkdir(parents=True, exist_ok=True)
+    save_cvt_mesh(nested_mesh, mesh)
+
+    truth_dir = world / "maps" / "planet_gaia" / "terrain"
+    truth_dir.mkdir(parents=True, exist_ok=True)
+    expected_sha = "deadbeef" * 8
+    (truth_dir / "truth.json").write_text(json.dumps({"sha256": expected_sha}), encoding="utf-8")
+
+    branch_dir = world / "branches" / "ebm_branch"
+    branch_dir.mkdir(parents=True, exist_ok=True)
+    (branch_dir / "branch.yaml").write_text(
+        "name: ebm_branch\nfork_layer: climate\n", encoding="utf-8"
+    )
+    layers = LayerResolver(world, "ebm_branch").resolve_all_layers()
+    result = ClimateEngine(
+        world,
+        5,
+        layer_input_dirs={
+            layer.value: source.input_dir for layer, source in layers.items() if source.input_dir
+        },
+        layer_derived_dirs={
+            layer.value: source.derived_dir
+            for layer, source in layers.items()
+            if source.derived_dir
+        },
+        maps_output_dir=branch_dir / "maps",
+        layer_output_dir=branch_dir / "layers" / "climate" / "derived",
+    ).run(force=True)
+    assert result.success, result.warnings
+
+    meta_path = branch_dir / "maps" / "planet_gaia" / "climate" / "climate_metadata.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta.get("derived_from_truth") == expected_sha
