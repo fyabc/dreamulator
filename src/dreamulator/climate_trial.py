@@ -148,7 +148,11 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     derived = {
         layer.value: source.derived_dir for layer, source in layers.items() if source.derived_dir
     }
-    engine = ClimateEngine(world_dir, 0, layer_input_dirs=inputs, layer_derived_dirs=derived)
+    base = world_dir / "branches" / branch if branch is not None else world_dir
+    engine = ClimateEngine(
+        world_dir, 0, layer_input_dirs=inputs, layer_derived_dirs=derived,
+        layer_output_dir=base / "layers" / "climate" / "derived", maps_output_dir=base / "maps",
+    )
     planet_path = engine.find_input("planets.yaml")
     if planet_path is None or engine.find_input("stellar_derived.yaml") is None:
         raise TrialUnavailableError("build_inputs")
@@ -157,7 +161,6 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     if planet is None:
         raise TrialUnavailableError("body_not_supported")
 
-    base = world_dir / "branches" / branch if branch is not None else world_dir
     candidates, _ = geological_mesh_candidates(
         derived, inputs, base / "maps", planet_id=planet_id, world_dir=world_dir
     )

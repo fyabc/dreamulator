@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import BaseModel
 
 if TYPE_CHECKING:
     from dreamulator.climate_input import ClimateInput
@@ -13,6 +15,16 @@ if TYPE_CHECKING:
 _STELLAR_SYNC_TOLERANCE: float = json.loads(
     Path(__file__).with_suffix(".json").read_text(encoding="utf-8")
 )["stellarSyncRelativeTolerance"]
+
+ClimateSolver = Literal["orogen", "ebm", "gcm"]
+
+
+class ClimateBuildChoice(BaseModel):
+    """Selected climate solver and its compatibility or blocking reason."""
+
+    solver: ClimateSolver
+    reason: str | None = None
+    blocked: bool = False
 
 
 def stellar_synchronization_blocker(rotation_days: float, stellar_year_days: float) -> str | None:

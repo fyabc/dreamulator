@@ -29,6 +29,7 @@ from dreamulator.build_jobs import (
     build_jobs,
     local_compute_slot,
 )
+from dreamulator.climate_support import ClimateBuildChoice
 from dreamulator.engine.ephemeris import sky_ephemeris
 from dreamulator.models.catalog import load_entities
 from dreamulator.world_layer_status import BuildPlan, compute_build_plan
@@ -916,8 +917,34 @@ def get_build_plan(world_name: str, branch: str | None = None) -> BuildPlan:
     earliest layer that is not fresh and lists that layer plus everything
     downstream; a reference root is marked read-only.
     """
-    _, resolver, _ = _resolve_build_target(world_name, branch)
-    return compute_build_plan(resolver.world_dir, branch)
+    from dreamulator.engine.climate import ClimateEngine
+    from dreamulator.models.layers import Layer
+
+    config, resolver, _ = _resolve_build_target(world_name, branch)
+    plan = compute_build_plan(resolver.world_dir, branch)
+    if not plan.read_only and any(layer.name == Layer.CLIMATE for layer in plan.layers):
+        layers = resolver.resolve_all_layers()
+        root = resolver.world_dir
+        base = root / "branches" / branch if branch is not None else root
+        climate = ClimateEngine(
+            root,
+            config.seed.seed,
+            layer_input_dirs={
+                layer.value: source.input_dir
+                for layer, source in layers.items()
+                if source.input_dir
+            },
+            layer_derived_dirs={
+                layer.value: source.derived_dir
+                for layer, source in layers.items()
+                if source.derived_dir
+            },
+            layer_output_dir=base / "layers" / "climate" / "derived",
+            maps_output_dir=base / "maps",
+        )
+        climate.prefer_fast_solver = True
+        plan.climate_build = climate.climate_build_choice()
+    return plan
 
 
 def _parameter_lab_read_only(world_name: str, branch: str | None) -> bool:
@@ -1143,14 +1170,29 @@ def _prepare_build(
             branch=req.branch,
             start_layer=start_layer,
             on_progress=on_progress,
+            prefer_fast_climate=True,
         )
         failed = [result for result in results if not result.success]
+        climate_build = next(
+            (
+                ClimateBuildChoice.model_validate(
+                    {
+                        "solver": result.metadata["climate_solver"],
+                        "reason": result.metadata.get("climate_solver_reason"),
+                    }
+                )
+                for result in results
+                if result.engine_name == "climate" and "climate_solver" in result.metadata
+            ),
+            None,
+        )
         return BuildSummary(
             status="failed" if failed else "success",
             engines_run=len(results),
             success=len(results) - len(failed),
             failed=len(failed),
             errors=[warning for result in failed for warning in result.warnings],
+            climate_build=climate_build,
         )
 
     return world_dir, run
@@ -1181,7 +1223,7 @@ def build_world(world_name: str, req: BuildRequest | None = None) -> dict[str, A
     assert finished.result is not None
     if finished.result.status == "no_engines":
         return {"status": "no_engines", "message": "No engines registered"}
-    return finished.result.model_dump(mode="json")
+    return finished.result.model_dump(mode="json", exclude_none=True)
 
 
 @router.post("/{world_name}/build-jobs", response_model=BuildJob, status_code=202)

@@ -56,7 +56,7 @@ def test_cli_keeps_legacy_saved_greenhouse_override(tmp_path: Path) -> None:
     node, reason, required = engine._fast_runtime
     assert node is None
     assert not required
-    assert reason and "saved albedo or greenhouse override" in reason
+    assert reason == "climate_legacy_radiation"
 
 
 def test_cli_uses_legacy_parent_warming_unless_fast_is_pinned(tmp_path: Path) -> None:
@@ -72,10 +72,10 @@ def test_cli_uses_legacy_parent_warming_unless_fast_is_pinned(tmp_path: Path) ->
     engine.prefer_fast_solver = True
     node, reason, required = engine._fast_runtime
     assert node is None and not required
-    assert reason and "Using legacy EBM" in reason and "parent-planet warming" in reason
+    assert reason == "climate_legacy_sub_planet"
 
     (climate / "climate_forcing.yaml").write_text("solver: orogen\n", encoding="utf-8")
     pinned = ClimateEngine(tmp_path, 1, layer_input_dirs=directories)
     node, reason, required = pinned._fast_runtime
     assert node is None and required
-    assert reason and "required fast core" in reason
+    assert reason == "climate_legacy_sub_planet"

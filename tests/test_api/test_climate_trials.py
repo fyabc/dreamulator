@@ -13,7 +13,7 @@ import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dreamulator.api_routes import climate_trials
+from dreamulator.api_routes import climate_trials, worlds
 from dreamulator.engine.climate import ClimateEngine
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.export import (
@@ -49,10 +49,12 @@ def trial_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestCl
         "name: pinned\nfork_layer: climate\nclimate_source: gcm\n", encoding="utf-8"
     )
     monkeypatch.setattr(climate_trials, "_manager", manager)
+    monkeypatch.setattr(worlds, "_manager", manager)
     monkeypatch.setattr(climate_trials, "_runs", {})
     monkeypatch.setenv("DREAMULATOR_CLIMATE_WORKERS", "1")
     app = FastAPI()
     app.include_router(climate_trials.router)
+    app.include_router(worlds.router)
     return TestClient(app), world, world / "maps/planet_gaia" / MESH_FILENAME
 
 
@@ -134,6 +136,81 @@ def test_trial_exposes_and_rejects_saved_legacy_radiation(trial_world) -> None:
     assert blocked.status_code == 409
     assert blocked.json() == {"detail": "climate_legacy_sub_planet"}
     assert not climate_trials._runs
+
+
+def test_api_formal_build_uses_its_planned_climate_solver(trial_world) -> None:
+    from dreamulator.map.fast_climate import fast_climate_runtime
+
+    if fast_climate_runtime() is None:
+        pytest.skip("Requires Node.js 22.18 or newer")
+    client, world, mesh_path = trial_world
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=320, lloyd_iterations=1, seed=5))
+    for cell in mesh.cells:
+        cell.elevation = 500.0 if cell.lon < 0 else -500.0
+    save_cvt_mesh(mesh_path, mesh)
+    mesh_path.with_name("map.yaml").write_text(
+        "planet_id: planet_gaia\nwidth: 128\nheight: 64\n", encoding="utf-8"
+    )
+    branch = world / "branches/auto-climate"
+    branch.mkdir()
+    (branch / "branch.yaml").write_text(
+        "name: auto-climate\nfork_layer: climate\n", encoding="utf-8"
+    )
+    endpoint = "/api/worlds/sample"
+    response = client.get(f"{endpoint}/build-plan", params={"branch": branch.name})
+    assert response.status_code == 200, response.text
+    planned = response.json()["climate_build"]
+    assert planned == {"solver": "orogen", "reason": None, "blocked": False}
+    build = client.post(
+        f"{endpoint}/build-jobs", json={"branch": branch.name, "engine": "climate", "force": True}
+    )
+    assert build.status_code == 202, build.text
+    job = client.get(f"{endpoint}/build-jobs/{build.json()['id']}").json()
+    assert job["state"] == "succeeded", job
+    assert job["result"]["climate_build"] == planned
+
+    planets_path = world / "layers/geological/input/planets.yaml"
+    summary_path = branch / "layers/climate/derived/climate_summary.yaml"
+    planets_text = planets_path.read_text(encoding="utf-8")
+    summary_text = summary_path.read_text(encoding="utf-8")
+    planets = yaml.safe_load(planets_text)
+    planets["planets"][0]["atmosphere"]["greenhouse_factor"] = 45
+    planets_path.write_text(yaml.safe_dump(planets), encoding="utf-8")
+    summary = yaml.safe_load(summary_text)
+    summary["climate_solver"] = "ebm"
+    summary_path.write_text(yaml.safe_dump(summary), encoding="utf-8")
+    prior_legacy = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
+    assert prior_legacy["climate_build"] == {
+        "solver": "ebm",
+        "reason": "climate_legacy_radiation",
+        "blocked": False,
+    }
+    summary.pop("climate_solver")
+    summary.pop("climate_source")
+    summary_path.write_text(yaml.safe_dump(summary), encoding="utf-8")
+    assert (
+        client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()["climate_build"]
+        == prior_legacy["climate_build"]
+    )
+    planets_path.write_text(planets_text, encoding="utf-8")
+    summary_path.write_text(summary_text, encoding="utf-8")
+
+    forcing = branch / "layers/climate/input/climate_forcing.yaml"
+    forcing.parent.mkdir(parents=True, exist_ok=True)
+    forcing.write_text("greenhouse_warming_k: 45\n", encoding="utf-8")
+    compatibility = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
+    assert compatibility["climate_build"] == {
+        "solver": "ebm",
+        "reason": "climate_legacy_radiation",
+        "blocked": False,
+    }
+    forcing.write_text("solver: orogen\ngreenhouse_warming_k: 45\n", encoding="utf-8")
+    pinned = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
+    assert pinned["climate_build"] == {
+        "solver": "orogen",
+        "reason": "climate_legacy_radiation",
+        "blocked": True,
+    }
 
 
 def test_branch_trial_matches_formal_fast_climate_and_saves_independently(

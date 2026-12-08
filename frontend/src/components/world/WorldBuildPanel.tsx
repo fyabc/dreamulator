@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
+import { buildPlanKey } from '../../api/buildJobs'
 import { worldParametersKey } from '../../api/worldParameters'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import WorldBuildCard, { buildPrimaryAction, buildSecondaryAction, WorldBuildGridStatus } from './WorldBuildCard'
@@ -35,6 +36,17 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
     enabled: visible && !readOnly,
     retry: false,
   })
+  const plan = useQuery({
+    queryKey: buildPlanKey(world, branch),
+    queryFn: () => api.getBuildPlan(world, branch),
+    enabled: visible && !readOnly,
+    retry: false,
+  })
+  const plannedClimate = plan.data?.climate_build
+  const lastClimate = job?.result?.climate_build
+  const sameClimate = plannedClimate && lastClimate &&
+    plannedClimate.solver === lastClimate.solver && plannedClimate.reason === lastClimate.reason && !plannedClimate.blocked
+  const choice = sameClimate ? lastClimate : plannedClimate
 
   const snapshotUrl = api.getWorldSnapshotUrl(world)
   const jobTimestamp = job?.finished_at ?? job?.updated_at
@@ -75,7 +87,7 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
           type="button"
           data-tutorial-anchor="build"
           onClick={() => start.mutate()}
-          disabled={start.isPending || active || grid.isPending}
+          disabled={start.isPending || active || grid.isPending || Boolean(plannedClimate?.blocked)}
           className={buildPrimaryAction}
           title={t('build.fullScope')}
         >
@@ -84,6 +96,18 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
       )}>
       {readOnly ? <p className="text-sm text-gray-400">{t('build.referenceRoot')}</p> : (
         <>
+          {choice && <div className="space-y-1 text-sm">
+            <p>{t(sameClimate ? 'build.climateUsed' : choice.blocked ? 'build.climateBlocked' : 'build.climatePlanned', {
+              model: t(`build.climateSolver.${choice.solver}`),
+            })}</p>
+            {choice.reason && <p className="text-xs text-amber-200">
+              {t(`build.climateReason.${choice.reason}`)}
+            </p>}
+          </div>}
+          {lastClimate && !sameClimate && <div className="space-y-1 text-xs text-gray-400">
+            <p>{t('build.climateUsed', { model: t(`build.climateSolver.${lastClimate.solver}`) })}</p>
+            {lastClimate.reason && <p>{t(`build.climateReason.${lastClimate.reason}`)}</p>}
+          </div>}
           {(start.error || active || job) && <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
             <div className="space-y-1" role="status">
               {start.error && <p className="text-amber-300">{conflict ? t('build.busy') : t('build.startError', { error: start.error.message })}</p>}

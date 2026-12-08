@@ -341,6 +341,23 @@
     "snapshotScope": "Includes all branches, built layers, and regions saved in this world.",
     "snapshotAfterBuild": "Wait for the build to finish and its status to update before downloading a backup.",
     "target": "Build target: {{branch}}",
+    "climatePlanned": "Climate solver for the next build: {{model}}",
+    "climateUsed": "Climate solver used: {{model}}",
+    "climateBlocked": "{{model}} cannot run with these settings",
+    "climateSolver": {
+      "orogen": "Fast climate",
+      "ebm": "Legacy energy balance model",
+      "gcm": "Imported GCM result"
+    },
+    "climateReason": {
+      "climate_legacy_sub_planet": "The saved parent-planet warming requires the legacy climate solver.",
+      "climate_legacy_radiation": "The saved albedo or equivalent greenhouse warming requires the legacy climate solver.",
+      "fast_zero_co2": "The fast core requires a positive CO₂ concentration.",
+      "fast_runtime": "The fast core requires Node.js 22.18 or newer.",
+      "climate_stellar_synchronous": "The climate solver needs separate day and night calculations for rotation synchronized with the star.",
+      "climate_invalid_period": "Climate requires positive rotation and stellar orbital periods.",
+      "climate_invalid_forcing": "The climate input settings could not be read."
+    },
     "fullScope": "Run the full world pipeline locally for the selected build target.",
     "savedMap": "Map results available",
     "savedGrid": "{{cells}} cells",

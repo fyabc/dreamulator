@@ -93,7 +93,7 @@ def run_pipeline(
         branch: Branch name to build (None for root world).
         start_layer: Start building from this layer (skip earlier layers).
         on_progress: Observe engine boundaries and reported steps without estimating progress.
-        prefer_fast_climate: Use the CLI fast climate solver when its runtime and inputs support it.
+        prefer_fast_climate: Use fast climate when the runtime and inputs support it.
 
     Returns:
         List of EngineResults from each engine run.

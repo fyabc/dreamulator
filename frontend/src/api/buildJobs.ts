@@ -25,6 +25,13 @@ export interface BuildPlan {
   layers: LayerBuildState[]
   start_layer: string | null
   recompute: string[]
+  climate_build?: ClimateBuildChoice | null
+}
+
+export interface ClimateBuildChoice {
+  solver: 'orogen' | 'ebm' | 'gcm'
+  reason: string | null
+  blocked: boolean
 }
 
 export interface BuildGrid {
@@ -38,6 +45,7 @@ export interface BuildSummary {
   success: number
   failed: number
   errors: string[]
+  climate_build?: ClimateBuildChoice | null
 }
 
 export interface BuildStep {

@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
+from dreamulator.climate_support import ClimateBuildChoice  # noqa: TC001 — Pydantic model field.
 from dreamulator.models.layers import Layer
 from dreamulator.resolver import LayerResolver
 
@@ -88,6 +89,7 @@ class BuildPlan(BaseModel):
     layers: list[LayerBuildState]
     start_layer: str | None
     recompute: list[str]
+    climate_build: ClimateBuildChoice | None = None
 
 
 def _tree_newest_mtime(root: Path | None) -> float | None:

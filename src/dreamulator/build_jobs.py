@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from dreamulator.climate_support import ClimateBuildChoice  # noqa: TC001 — Pydantic model field.
 from dreamulator.engine.progress import PipelineEvent, StageState
 from dreamulator.models.layers import Layer  # noqa: TC001 — Pydantic resolves this at runtime.
 
@@ -37,6 +38,7 @@ class BuildSummary(BaseModel):
     success: int = 0
     failed: int = 0
     errors: list[str] = Field(default_factory=list)
+    climate_build: ClimateBuildChoice | None = None
 
 
 class BuildStep(BaseModel):

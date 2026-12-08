@@ -341,6 +341,23 @@
     "snapshotScope": "备份所有分支、已有图层和世界内保存的区域成果。",
     "snapshotAfterBuild": "当前不能下载世界备份，请等待构建状态确认。",
     "target": "构建目标：{{branch}}",
+    "climatePlanned": "下次构建使用的气候模型：{{model}}",
+    "climateUsed": "本次构建使用的气候模型：{{model}}",
+    "climateBlocked": "当前设定下无法运行{{model}}",
+    "climateSolver": {
+      "orogen": "快速气候",
+      "ebm": "旧版能量平衡模型",
+      "gcm": "已导入的 GCM 结果"
+    },
+    "climateReason": {
+      "climate_legacy_sub_planet": "已保存的母行星增温需要旧版气候模型。",
+      "climate_legacy_radiation": "已保存的反照率或等效温室增温需要旧版气候模型。",
+      "fast_zero_co2": "快速核心需要大于零的 CO₂ 浓度。",
+      "fast_runtime": "快速核心需要 Node.js 22.18 或更新版本。",
+      "climate_stellar_synchronous": "被恒星潮汐锁定的天体需要分别计算昼面和夜面。",
+      "climate_invalid_period": "气候计算需要有效且大于零的自转周期和绕恒星公转周期。",
+      "climate_invalid_forcing": "无法读取气候输入设定。"
+    },
     "fullScope": "在本机运行当前构建目标的完整世界管线。",
     "savedMap": "已有地图结果",
     "savedGrid": "{{cells}} 个单元",

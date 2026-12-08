@@ -222,7 +222,9 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     # Build plan snapshot: the static site renders the same read-only layer
     # strip as the local app from this file; build actions stay local-only.
     with contextlib.suppress(FileNotFoundError, ValueError, yaml.YAMLError):
-        result["build-plan"] = compute_build_plan(world_dir, branch).model_dump()
+        result["build-plan"] = compute_build_plan(world_dir, branch).model_dump(
+            exclude={"climate_build"}
+        )
 
     # Render context for markdown documents (entity-addressed fact context:
     # system_catalog.yaml + per-layer summaries); loaded once per world/branch
