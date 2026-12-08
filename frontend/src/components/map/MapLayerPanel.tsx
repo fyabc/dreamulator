@@ -289,7 +289,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
           {(detail.observed && !detail.available ? [false] : [false, true]).map(downscaled => <button key={String(downscaled)} type="button"
             aria-pressed={detail.downscaled === downscaled} disabled={downscaled && !detail.available}
             onClick={() => detail.onChange(downscaled)}
-            className={`flex-1 px-2 py-1.5 text-xs first:rounded-l-md first:border-r first:border-space-border last:rounded-r-md focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-neon-cyan disabled:opacity-45 ${detail.downscaled === downscaled ? 'bg-neon-cyan/15 text-gray-100' : 'text-gray-400 hover:text-gray-100'}`}>
+            className={`flex-auto px-2 py-1.5 text-xs first:rounded-l-md first:border-r first:border-space-border last:rounded-r-md focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-neon-cyan disabled:opacity-45 ${detail.downscaled === downscaled ? 'bg-neon-cyan/15 text-gray-100' : 'text-gray-400 hover:text-gray-100'}`}>
             {t(detail.observed ? (downscaled ? 'panel.observedRaster' : 'panel.observedGrid') : (downscaled ? 'panel.downscaled' : 'panel.modelGrid'))}
           </button>)}
         </div>
