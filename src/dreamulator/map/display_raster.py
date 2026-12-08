@@ -85,7 +85,7 @@ class DisplayConfig:
     coarse_width: int = COARSE_WIDTH
     coarse_height: int = COARSE_HEIGHT
     seed: int = 0
-    style: str = "terrain"
+    style: str = "satellite"
     palette: str = "adaptive_terrain"
     detail_strength: float = 1.0
     detail_wavelength_km: tuple[float, float] = (25.0, 150.0)
@@ -94,11 +94,11 @@ class DisplayConfig:
     coast_taper_km: float = 40.0
     hillshade_azimuth_deg: float = 315.0
     hillshade_altitude_deg: float = 45.0
-    hillshade_strength: float = 0.62
+    hillshade_strength: float = 0.0
     hillshade_z_factor: float = 12.0
-    ocean_shade_strength: float = 0.22
+    ocean_shade_strength: float = 0.0
     biome_tint: float = 0.22
-    ice_blend: float = 0.85
+    ice_blend: float = 0.90
     jpeg_quality: int = 90
 
     def validate(self) -> None:
@@ -191,12 +191,38 @@ def _coast_distance(cells: list[Any]) -> np.ndarray:
     return np.full(len(cells), 1.0e6, dtype=np.float64)
 
 
+#: Natural low-saturation surface reflectance colours (NASA Blue Marble style)
+#: for the satellite imagery display raster.
+_SATELLITE_BIOME_RGB: dict[str, tuple[float, float, float]] = {
+    "tropical_rainforest": (0.11, 0.24, 0.09),
+    "tropical_seasonal_forest": (0.17, 0.30, 0.12),
+    "tropical_savanna": (0.42, 0.44, 0.22),
+    "tropical_desert": (0.74, 0.64, 0.46),
+    "temperate_rainforest": (0.12, 0.26, 0.13),
+    "temperate_forest": (0.20, 0.32, 0.15),
+    "temperate_grassland": (0.46, 0.47, 0.27),
+    "temperate_desert": (0.66, 0.59, 0.45),
+    "boreal_forest": (0.15, 0.24, 0.15),
+    "taiga": (0.15, 0.24, 0.15),
+    "tundra": (0.44, 0.43, 0.36),
+    "polar_ice": (0.88, 0.91, 0.94),
+    "ice": (0.88, 0.91, 0.94),
+    "alpine": (0.48, 0.46, 0.43),
+}
+
+
 def _biome_rgb(cells: list[Any]) -> np.ndarray:
-    colors = {key: _hex_rgb(value) for key, value in whittaker_colors().items()}
-    fallback = (0.45, 0.42, 0.32)
+    whittaker = {key: _hex_rgb(value) for key, value in whittaker_colors().items()}
+    fallback = (0.44, 0.40, 0.32)
     values = np.zeros((len(cells), 3), dtype=np.float64)
     for index, cell in enumerate(cells):
-        values[index] = colors.get(cell.biome or "", fallback) if cell.biome else fallback
+        name = cell.biome or ""
+        if name in _SATELLITE_BIOME_RGB:
+            values[index] = _SATELLITE_BIOME_RGB[name]
+        elif name in whittaker:
+            values[index] = whittaker[name]
+        else:
+            values[index] = fallback
     return values
 
 
@@ -592,29 +618,62 @@ def shade_and_colour(
 
     land = base_m > sea
     land_mask = channels[..., CHANNEL_ORDER.index("land_fraction")] > 0.5
-    colour = np.where(land[..., None], lut_rgb(final_m), lut_rgb(base_m))
+    if config.style == "satellite":
+        # Natural ocean depth ramp: deep abyssal navy -> mid-ocean blue -> coastal teal.
+        depth_m = np.maximum(sea - base_m, 0.0)
+        shallow = _smoothstep(1.0 - depth_m / 250.0)
+        mid = _smoothstep(1.0 - depth_m / 2500.0)
+        deep_rgb = np.asarray([0.035, 0.095, 0.21], dtype=np.float32)
+        mid_rgb = np.asarray([0.06, 0.17, 0.34], dtype=np.float32)
+        shelf_rgb = np.asarray([0.14, 0.39, 0.48], dtype=np.float32)
+        ocean_colour = deep_rgb + (mid_rgb - deep_rgb) * mid[..., None]
+        ocean_colour = ocean_colour + (shelf_rgb - ocean_colour) * shallow[..., None]
 
-    if fields.has_climate and config.biome_tint > 0:
-        biome = channels[..., 5:8]
-        mix = (config.biome_tint * land_mask)[..., None]
-        colour = colour * (1.0 - mix) + biome * mix
+        # Natural land surface: biome reflectance + alpine bare rock + high-elevation snow.
+        elev_above = np.maximum(final_m - sea, 0.0)
+        if fields.has_climate:
+            land_colour = channels[..., 5:8].astype(np.float32)
+        else:
+            bare_low = np.asarray([0.42, 0.38, 0.30], dtype=np.float32)
+            bare_high = np.asarray([0.52, 0.48, 0.42], dtype=np.float32)
+            land_colour = (
+                bare_low + (bare_high - bare_low) * _smoothstep(elev_above / 3000.0)[..., None]
+            )
+        rock_rgb = np.asarray([0.46, 0.43, 0.39], dtype=np.float32)
+        rock_mix = (0.55 * _smoothstep((elev_above - 2200.0) / 2000.0)).astype(np.float32)[
+            ..., None
+        ]
+        land_colour = land_colour * (1.0 - rock_mix) + rock_rgb * rock_mix
+        snow_rgb = np.asarray([0.89, 0.92, 0.95], dtype=np.float32)
+        snow_mix = (0.88 * _smoothstep((elev_above - 4200.0) / 1400.0)).astype(np.float32)[
+            ..., None
+        ]
+        land_colour = land_colour * (1.0 - snow_mix) + snow_rgb * snow_mix
+        colour = np.where(land[..., None], land_colour, ocean_colour)
+    else:
+        colour = np.where(land[..., None], lut_rgb(final_m), lut_rgb(base_m))
+        if fields.has_climate and config.biome_tint > 0:
+            biome = channels[..., 5:8]
+            mix = (config.biome_tint * land_mask)[..., None]
+            colour = colour * (1.0 - mix) + biome * mix
 
     # Lakes paint last so neither the biome tint nor the ocean LUT dilutes
     # their colour; land-class lakes below the datum are still lakes.
     lake = channels[..., CHANNEL_ORDER.index("lake_fraction")] > 0.5
-    lake_rgb = np.asarray([44.0, 92.0, 130.0], dtype=np.float32) / 255.0
-    colour = np.where((lake & land_mask)[..., None], colour * 0.25 + lake_rgb * 0.75, colour)
+    lake_rgb = np.asarray([28.0, 68.0, 108.0], dtype=np.float32) / 255.0
+    colour = np.where((lake & land_mask)[..., None], colour * 0.2 + lake_rgb * 0.8, colour)
 
     ice = _smoothstep(channels[..., CHANNEL_ORDER.index("ice_thickness_m")] / 50.0)
-    ice_rgb = np.asarray([0.91, 0.96, 0.98], dtype=np.float32)
+    ice_rgb = np.asarray([0.90, 0.94, 0.97], dtype=np.float32)
     ice_mix = (ice * config.ice_blend * land)[..., None]
     colour = colour * (1.0 - ice_mix) + ice_rgb * ice_mix
 
-    shade = _hillshade(final_m, lat_rows, fields.radius_km, config, width, height)
-    strength = np.where(land, config.hillshade_strength, config.ocean_shade_strength)
-    factor = 1.0 - strength * (1.0 - shade)
-    colour = np.clip(colour * factor[..., None], 0.0, 1.0)
-    return np.clip(colour * 255.0, 0, 255).round().astype(np.uint8)
+    if config.hillshade_strength > 0.0 or config.ocean_shade_strength > 0.0:
+        shade = _hillshade(final_m, lat_rows, fields.radius_km, config, width, height)
+        strength = np.where(land, config.hillshade_strength, config.ocean_shade_strength)
+        factor = 1.0 - strength * (1.0 - shade)
+        colour = np.clip(colour * factor[..., None], 0.0, 1.0)
+    return np.asarray(np.clip(colour * 255.0, 0, 255).round(), dtype=np.uint8)
 
 
 def _block_pixels(

@@ -3,8 +3,8 @@ import { layerSourcePlan } from './layerSource'
 
 const baseInput = {
   layer: 'terrain',
-  baseSource: 'display' as const,
-  baseOptions: ['display', 'truth', 'mesh'] as const,
+  baseSource: 'mesh' as const,
+  baseOptions: ['mesh', 'truth'] as const,
   terrainBase: 'mesh' as const,
   smooth: false,
   smoothAvailable: false,
@@ -14,11 +14,19 @@ const baseInput = {
 }
 
 describe('layerSourcePlan', () => {
-  it('lists all terrain products on the terrain layer', () => {
+  it('shows the display raster as a read-only source on the satellite layer', () => {
+    expect(layerSourcePlan({ ...baseInput, layer: 'satellite' })).toEqual({
+      kind: 'satellite',
+      value: 'display',
+      ids: ['display'],
+    })
+  })
+
+  it('lists elevation products on the terrain layer', () => {
     expect(layerSourcePlan(baseInput)).toEqual({
       kind: 'terrain',
-      value: 'display',
-      ids: ['display', 'truth', 'mesh'],
+      value: 'mesh',
+      ids: ['mesh', 'truth'],
     })
   })
 

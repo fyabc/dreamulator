@@ -13,20 +13,24 @@ export interface TerrainPicture {
   terrainRange: { minM: number; maxM: number } | null
 }
 
-/** Resolve the selected terrain source into what the 2D and 3D renderers draw. */
+/** Resolve the selected layer source into what the 2D and 3D renderers draw. */
 export function terrainPicture(vs: PlanetViewState, displayTexture: THREE.Texture | null): TerrainPicture {
-  const baseImage = vs.baseSource === 'truth' ? vs.truthImage : vs.baseSource === 'display' ? displayTexture : null
-  const readout = vs.baseSource === 'truth' ? vs.truthRaster : null
-  const displayMin = vs.meta?.display_elevation_min_m
-  const displayMax = vs.meta?.display_elevation_max_m
-  const terrainRange = vs.baseSource === 'display' && displayMin != null && displayMax != null
-    ? { minM: displayMin, maxM: displayMax }
-    : readout ? { minM: readout.minM, maxM: readout.maxM } : null
-  return { baseImage, readout, terrainRange }
+  if (vs.activeMainLayer === 'satellite') {
+    const displayMin = vs.meta?.display_elevation_min_m
+    const displayMax = vs.meta?.display_elevation_max_m
+    const terrainRange = displayMin != null && displayMax != null
+      ? { minM: displayMin, maxM: displayMax } : null
+    return { baseImage: displayTexture, readout: null, terrainRange }
+  }
+  if (vs.activeMainLayer === 'terrain' && vs.baseSource === 'truth') {
+    const readout = vs.truthRaster
+    return { baseImage: vs.truthImage, readout, terrainRange: readout ? { minM: readout.minM, maxM: readout.maxM } : null }
+  }
+  return { baseImage: null, readout: null, terrainRange: null }
 }
 
 /** What the selector drives for the active layer. */
-export type LayerSourceKind = 'terrain' | 'climate' | 'observed' | 'fixed'
+export type LayerSourceKind = 'satellite' | 'terrain' | 'climate' | 'observed' | 'fixed'
 
 export interface LayerSourcePlan {
   kind: LayerSourceKind
@@ -64,6 +68,7 @@ export interface LayerSourceInput {
 export function layerSourcePlan(input: LayerSourceInput): LayerSourcePlan | null {
   const { layer } = input
   if (!layer) return null
+  if (layer === 'satellite') return { kind: 'satellite', value: 'display', ids: ['display'] }
   if (layer === 'terrain') return { kind: 'terrain', value: input.baseSource, ids: [...input.baseOptions] }
   if (layer === 'landsea') {
     const bakeSources = input.baseOptions.filter(id => id === 'raster' || id === 'mesh')

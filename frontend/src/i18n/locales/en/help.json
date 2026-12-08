@@ -1,5 +1,6 @@
 {
   "layerGroup": {
+    "imagery": "Imagery",
     "terrain": "Terrain",
     "climate": "Climate",
     "ecology": "Ecology",
@@ -7,9 +8,14 @@
     "dev": "Dev"
   },
   "layer": {
+    "satellite": {
+      "label": "Satellite Imagery",
+      "desc": "Pre-rendered shaded relief with biomes, ice caps, and lakes (default when available)",
+      "detail": "Viewing raster pre-rendered by the backend from elevation truth and climate biomes, combining hillshade, biome tinting, polar ice caps, and inland lakes. For visual exploration only; switch to Terrain to inspect pure elevation values."
+    },
     "terrain": {
       "label": "Terrain",
-      "desc": "Adaptive hypsometric shading (default thematic layer)",
+      "desc": "Pure hypsometric elevation tint (switchable between model grid and elevation truth)",
       "detail": "Adaptive hypsometric tint. Deep-sea blue → shallow cyan → lowland green → highland brown → snow white. Mutually exclusive with other thematic layers. On by default."
     },
     "landsea": {

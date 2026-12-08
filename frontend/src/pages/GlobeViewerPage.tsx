@@ -100,7 +100,7 @@ export default function GlobeViewerPage() {
     importMsg, setImportMsg, handleImported,
   } = vs
   useEpsMapSource(trial.registerEpsSource, vs)
-  const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData, Boolean(uccTexture))
+  const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData, Boolean(uccTexture), Boolean(meta?.display_color))
 
   // Auto spin (?spin=1): slow continuous orbit for recording.  Independent of
   // clean mode so ?clean=1&spin=1 is the standard recording posture.
@@ -339,7 +339,7 @@ export default function GlobeViewerPage() {
     activeColorMode={epsDemo ? display.trialInspectionLayer : trialActive ? display.texture ? 'temperature' : 'terrain' : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
   </div>
-  const panelAvailable = baseImage && activeMainLayer === 'terrain' && display.available
+  const panelAvailable = baseImage && (activeMainLayer === 'satellite' || activeMainLayer === 'terrain') && display.available
     ? new Set([...display.available].filter((id) => id !== 'coastlines'))
     : display.available
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={panelAvailable} isEarth={worldName === 'earth'}

@@ -3,8 +3,8 @@ import type { MapMetadata } from './types'
 /** Data behind the terrain and land/sea bakes: a pixel raster or the CVT mesh. */
 export type TerrainSource = 'raster' | 'mesh'
 
-/** Where the terrain picture comes from, as offered by the layer source menu. */
-export type BaseSource = 'display' | 'truth' | 'raster' | 'mesh'
+/** Where the terrain elevation picture comes from, as offered by the layer source menu. */
+export type BaseSource = 'truth' | 'raster' | 'mesh'
 
 /** A decoded elevation raster: values normalised to [0, 1] between minM and maxM. */
 export interface ElevationRaster {
@@ -30,24 +30,22 @@ export function truthRasterMeta(meta: MapMetadata | undefined): { width: number;
   return { width, height, minM: encoding.offset_m, maxM: encoding.offset_m + 65535 * encoding.scale_m }
 }
 
-/** Terrain sources the viewer can offer, in menu order (model grid first). */
+/** Terrain elevation sources the viewer can offer, in menu order (model grid first). */
 export function terrainSourceOptions(meta: MapMetadata | undefined, hasMesh: boolean, hasRaster: boolean,
   truthOffered = false): BaseSource[] {
   const options: BaseSource[] = []
   if (hasMesh) options.push('mesh')
   if (hasOriginalTerrain(meta) && hasRaster) options.push('raster')
   if (truthOffered && truthRasterMeta(meta)) options.push('truth')
-  if (meta?.display_color) options.push('display')
   return options
 }
 
 /** The source a request resolves to.  A request the world cannot satisfy
- *  falls back to the default: the display raster, else the imported heightmap
- *  when it is the terrain authority, else the model mesh. */
+ *  falls back to the default: the imported heightmap when it is the terrain
+ *  authority, else the model mesh. */
 export function terrainSourceFor(options: readonly BaseSource[], meta: MapMetadata | undefined,
   requested: string | null): BaseSource {
   if (requested && (options as readonly string[]).includes(requested)) return requested as BaseSource
-  if (options.includes('display')) return 'display'
   if (options.includes('raster') && hasOriginalTerrain(meta)) return 'raster'
   return options.includes('mesh') ? 'mesh' : 'raster'
 }

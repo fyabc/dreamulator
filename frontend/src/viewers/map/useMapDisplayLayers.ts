@@ -23,8 +23,8 @@ export function availableTrialLayers(hasTemperature: boolean): ReadonlySet<Color
   return new Set<ColorMode>(hasTemperature ? ['terrain', 'landsea', 'coastlines', 'temperature'] : ['terrain', 'landsea', 'coastlines'])
 }
 
-export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean) {
-  const available = new Set<ColorMode>(['terrain', 'landsea', 'coastlines'])
+export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false) {
+  const available = new Set<ColorMode>(hasDisplay ? ['satellite', 'terrain', 'landsea', 'coastlines'] : ['terrain', 'landsea', 'coastlines'])
   for (const [id, field] of Object.entries(annualFields)) {
     if (mesh?.cells.some(cell => cell[field] != null)) available.add(id as ColorMode)
   }
@@ -42,11 +42,11 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
 }
 
 export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official: LayerState,
-  setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean) {
+  setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false) {
   const trialMode = trial.hasResult && trial.mode === 'trial' && !trial.ebm && !trial.epsDemo
   const hasTrialTemperature = Boolean(trial.preview)
-  const available = useMemo(() => trialMode ? availableTrialLayers(hasTrialTemperature) : availableWorldLayers(mesh, monthly, hasUcc),
-    [trialMode, hasTrialTemperature, mesh, monthly, hasUcc])
+  const available = useMemo(() => trialMode ? availableTrialLayers(hasTrialTemperature) : availableWorldLayers(mesh, monthly, hasUcc, hasDisplay),
+    [trialMode, hasTrialTemperature, mesh, monthly, hasUcc, hasDisplay])
   const epsAvailable = useMemo(() => new Set<ColorMode>([
     ...epsStaticLayers.filter(layer => available.has(layer)), 'temperature', 'winds',
   ]), [available])

@@ -214,7 +214,7 @@ export type ViewerColorMode = 'terrain' | 'landsea' | 'plates' | 'boundaries' | 
 
 /** Layer colour modes shared by the 2D map and 3D globe pages. */
 export type ColorMode =
-  'terrain' | 'landsea' | 'plates' | 'boundaries' | 'coastlines' | 'koppen'
+  'satellite' | 'terrain' | 'landsea' | 'plates' | 'boundaries' | 'coastlines' | 'koppen'
   | 'ucc' | 'currents' | 'winds' | 'biomes' | 'npp' | 'domesticable' | 'soil' | 'provinces'
   | 'temperature' | 'precipitation' | 'temperatureError' | 'precipitationError'
   | 'pressureError' | 'windError' | 'currentError' | 'pressure' | 'slp' | 'habitable'

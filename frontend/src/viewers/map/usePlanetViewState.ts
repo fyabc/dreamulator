@@ -200,20 +200,14 @@ export function usePlanetViewState(
   }
 
   // --- Layers (?layer= deep link, slot semantics identical to panel clicks) ---
+  const hadLayerParam = useRef(searchParams.has('layer'))
+  const satelliteDefaultApplied = useRef<string | null>(null)
   const [officialLayers, setOfficialLayers] = useState<LayerState>(() =>
     initialLayerState(searchParams.get('layer'), worldName === 'earth'))
   const layerState = ebm?.layers ?? officialLayers
   const setLayerState = ebm?.setLayers ?? setOfficialLayers
   const activeMainLayer = activeMainLayerId(layerState)
   const officialMainLayer = activeMainLayerId(officialLayers)
-  useEffect(() => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (officialMainLayer && officialMainLayer !== 'terrain') next.set('layer', officialMainLayer)
-      else next.delete('layer')
-      return next
-    }, { replace: true })
-  }, [officialMainLayer, setSearchParams])
 
   const [officialMonthlyMode, setOfficialMonthlyMode] = useState(
     () => searchParams.get('monthly') === '1' || searchParams.get('play') === '1',
@@ -368,6 +362,27 @@ export function usePlanetViewState(
   const metaError = useOfficialMap && formalMetaError
   const elevError = useOfficialMap && formalElevationError
 
+  const defaultMainLayer = formalMeta?.display_color ? 'satellite' : 'terrain'
+  // When a world ships a display raster and the URL did not pick a layer,
+  // default to the satellite imagery layer once per planet/branch load.
+  useEffect(() => {
+    const key = `${worldName ?? ''}:${selectedPlanet}:${selectedBranch ?? ''}`
+    if (!formalMeta?.display_color || hadLayerParam.current || satelliteDefaultApplied.current === key) return
+    satelliteDefaultApplied.current = key
+    setOfficialLayers(prev => {
+      if (activeMainLayerId(prev) !== 'terrain') return prev
+      return { ...prev, layers: { ...prev.layers, terrain: 0, satellite: 1 } }
+    })
+  }, [formalMeta?.display_color, worldName, selectedPlanet, selectedBranch])
+  useEffect(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (officialMainLayer && officialMainLayer !== defaultMainLayer) next.set('layer', officialMainLayer)
+      else next.delete('layer')
+      return next
+    }, { replace: true })
+  }, [officialMainLayer, defaultMainLayer, setSearchParams])
+
   // Decode the elevation PNG once per blob — both pages render from the same
   // Float32Array; the 3D texture bake also needs the decoded dimensions.
   const importedElevation = Boolean(meta?.elevation_import)
@@ -457,7 +472,7 @@ export function usePlanetViewState(
       return next
     }, { replace: true })
   }, [setSearchParams, baseSourceDefault])
-  const truthWanted = baseSource === 'truth' && truthMeta !== null
+  const truthWanted = activeMainLayer === 'terrain' && baseSource === 'truth' && truthMeta !== null
   const { data: truthBase, isLoading: truthLoading, isError: truthError } = useQuery({
     queryKey: ['truthBase', worldName, selectedPlanet, selectedBranch],
     queryFn: async () => {

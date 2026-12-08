@@ -30,16 +30,13 @@ describe('global elevation sources', () => {
     expect(meshTextureDimensions(withDisplay)).toEqual({ width: 2048, height: 1024 })
     const generated = { ...withDisplay, elevation_import: null, width: 4096, height: 2048 }
     expect(meshTextureDimensions(generated)).toEqual({ width: 4096, height: 2048 })
-    // A built world offers the model mesh and the display picture; the exchange
-    // raster repeats the mesh and stays out of the menu.
-    expect(terrainSourceOptions(generated, true, true)).toEqual(['mesh', 'display'])
-    expect(terrainSourceFor(['display', 'mesh'], generated, null)).toBe('display')
-    expect(terrainSourceFor(['display', 'mesh'], generated, 'mesh')).toBe('mesh')
-    expect(terrainSourceFor(['display', 'mesh'], generated, 'raster')).toBe('display')
-    // The display picture only replaces the terrain: the bakes keep the mesh.
-    expect(terrainBaseFor('display', generated, true)).toBe('mesh')
+    // A built world offers the model mesh on Terrain (display raster is its own Satellite layer).
+    expect(terrainSourceOptions(generated, true, true)).toEqual(['mesh'])
+    expect(terrainSourceFor(['mesh'], generated, null)).toBe('mesh')
+    expect(terrainSourceFor(['mesh'], generated, 'mesh')).toBe('mesh')
+    expect(terrainSourceFor(['mesh'], generated, 'raster')).toBe('mesh')
     expect(terrainBaseFor('mesh', generated, true)).toBe('mesh')
-    expect(terrainBaseFor('display', withDisplay, true)).toBe('raster')
+    expect(terrainBaseFor('raster', withDisplay, true)).toBe('raster')
   })
 
   it('prefers inherited ETOPO1 terrain without applying that default to replaced branch terrain', () => {
@@ -66,8 +63,8 @@ describe('global elevation sources', () => {
     expect(truthRasterMeta(generated)).toEqual({ width: 8192, height: 4096, minM: -7590, maxM: -7590 + 65535 * 0.2 })
     expect(terrainSourceOptions(generated, true, true)).toEqual(['mesh'])
     expect(terrainSourceOptions(generated, true, true, true)).toEqual(['mesh', 'truth'])
-    expect(terrainSourceFor(['display', 'truth', 'mesh'], generated, 'truth')).toBe('truth')
-    expect(terrainSourceFor(['display', 'mesh'], generated, 'truth')).toBe('display')
+    expect(terrainSourceFor(['mesh', 'truth'], generated, 'truth')).toBe('truth')
+    expect(terrainSourceFor(['mesh'], generated, 'truth')).toBe('mesh')
     expect(terrainBaseFor('truth', generated, true)).toBe('mesh')
   })
 
