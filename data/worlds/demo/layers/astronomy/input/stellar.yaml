@@ -19,9 +19,8 @@ stars:
     spectral_class: K6           # 名义光谱型：M=0.65 对应 K6/K7、T_eff=4365 对应 K5/K6 界，取 K6
     luminosity_class: V
     mass: 0.65                 # M☉ 自变量
-    luminosity: 0.1227        # L☉ 自变量；巨行星轨道处光照 0.92×地球（S_eff=0.922 @ a=0.3648 AU）
-    temperature: 4365.0        # K 手写有效温度（比质量-光度关系的自然值低约 0.5%，在一致性阈值内）；
-                               # <0.75 μm 份额 ≈0.33（K 星近红外占比高，GCM 光谱分割用此值）
+    luminosity: 0.1260        # 单位为太阳光度。巨行星在半长轴处收到约 1,289 W/m²。
+    temperature: 4365.0       # 有效温度以 K 计。短于 0.75 μm 的辐照约占三分之一。
     metallicity: -0.19         # [Fe/H] 贫金属；引擎 Z 修正（Eker 2018：L∝Z^-0.1、R∝Z^+0.05）
     age_gyr: 5.90
     position:

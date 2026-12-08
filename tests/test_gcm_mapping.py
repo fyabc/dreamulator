@@ -156,7 +156,7 @@ def test_map_world_earth_planet_orbits_star() -> None:
 
 
 def test_map_world_demo() -> None:
-    """End-to-end against the real demo inputs (E3 canon values)."""
+    """Resolve the bundled moon's stellar orbit and atmospheric composition."""
     import pathlib
 
     world = pathlib.Path(__file__).resolve().parents[1] / "data" / "worlds" / "demo"
@@ -168,9 +168,10 @@ def test_map_world_demo() -> None:
     assert params.rotationperiod == pytest.approx(3.1336)
     assert params.obliquity == pytest.approx(19.9)
     assert params.eccentricity == pytest.approx(0.06786252)
-    assert params.flux == pytest.approx(1361.0 * 0.1227 / 0.3648**2, rel=1e-6)
+    assert params.flux == pytest.approx(1361.0 * 0.1260 / 0.3648**2, rel=1e-6)
     assert params.year == pytest.approx(99.8, abs=0.5)  # year-locked scaling
     assert params.pressure == pytest.approx(1.0 * ATM_TO_BAR)
+    assert params.pco2 == pytest.approx(0.0014 * ATM_TO_BAR)
     assert any("greenhouse" in w for w in params.warnings)
     # K6 star (route-1 recalibration): the explicit temperature field drives
     # ExoPlaSim's spectral partition (visible fraction ~0.33 at 4365 K vs the

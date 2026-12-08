@@ -5,7 +5,7 @@ import { temperatureInputCatalog, worldTemperatureParams } from './worldTemperat
 describe('world temperature trial inputs', () => {
   it('uses a moon’s own surface settings but its host’s orbit around the star', () => {
     const trial = worldTemperatureParams({
-      stars: [{ id: 'star_demo', luminosity_sol: 0.1227 }],
+      stars: [{ id: 'star_demo', luminosity_sol: 0.1260 }],
       bodies: [
         { id: 'planet_giant', parent_id: 'star_demo', orbit: { semi_major_axis_au: 0.3648, period_days: 99.7025 } },
         { id: 'satellite_demo', name: 'Habitable Moon', parent_id: 'planet_giant', orbit: { semi_major_axis_au: 0.004835, period_days: 3.1383 },
@@ -13,7 +13,7 @@ describe('world temperature trial inputs', () => {
       ],
     }, 'satellite_demo')
     expect(trial).toMatchObject({ name: 'Habitable Moon', defaults: false, params: {
-      luminosity: 0.1227, distanceAu: 0.3648, yearDays: 99.7025, tiltDeg: 19.9,
+      luminosity: 0.1260, distanceAu: 0.3648, yearDays: 99.7025, tiltDeg: 19.9,
       rotationDays: 3.1336, albedo: 0.3, greenhouseK: 35,
     } })
     expect(isTemperatureParams(trial.params)).toBe(true)

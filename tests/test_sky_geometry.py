@@ -1,8 +1,7 @@
 """Tests for dreamulator.engine.sky_geometry — sky phenomenon primitives.
 
-Anchor values from the demo catalog (route-1 canon: planet_giant 11.3°,
-star_demo −26.65, planet_giant full −20.0 / 2.79 W/m², central continent 89°,
-outer-moon occultation).
+The bundled system supplies reference values for the giant planet’s angular
+size, stellar brightness, full-phase illumination, and satellite occultations.
 """
 
 from __future__ import annotations
@@ -42,7 +41,7 @@ ENTITIES: dict[str, dict[str, object]] = {
         "parent_id": "planet_giant",
         "semi_major_axis_au": 0.0048348095,
         "radius_km": 6817.0,
-        "instellation_w_m2": 1254.97,
+        "instellation_w_m2": 1288.60,
     },
     "satellite_inner": {
         "id": "satellite_inner",
@@ -116,9 +115,9 @@ def test_hill_radius_moon() -> None:
 
 
 def test_apparent_illuminance_planet_giant_full_phase() -> None:
-    # demo catalog：planet_giant 满相照度 2.79 W/m²（引擎目录 illuminance_full_w_m2）。
+    # The giant planet's full-phase irradiance at the demo moon is about 2.87 W/m².
     assert apparent_illuminance(ENTITIES, "satellite_demo", "planet_giant") == pytest.approx(
-        2.79, abs=0.05
+        2.87, abs=0.05
     )
 
 
@@ -144,13 +143,11 @@ def test_lambert_phase_half_moon() -> None:
 
 
 def test_stellar_apparent_magnitude_star_demo() -> None:
-    # star_demo（L=0.1227, d=0.3648 AU）→ −26.65（demo catalog §1）。
-    assert stellar_apparent_magnitude(0.1227, 0.3648) == pytest.approx(-26.65, abs=0.02)
+    assert stellar_apparent_magnitude(0.1260, 0.3648) == pytest.approx(-26.68, abs=0.02)
 
 
 def test_reflected_apparent_magnitude_planet_giant_full() -> None:
-    # planet_giant 满相 ≈ −20.0（demo catalog §2；引擎目录 apparent_magnitude_full）。
-    m_star = stellar_apparent_magnitude(0.1227, 0.3648)
+    m_star = stellar_apparent_magnitude(0.1260, 0.3648)
     m = reflected_apparent_magnitude(
         star_magnitude=m_star,
         geometric_albedo=geometric_albedo_from_bond(0.343),
@@ -159,19 +156,18 @@ def test_reflected_apparent_magnitude_planet_giant_full() -> None:
         star_body_distance_au=0.3648,
         star_observer_distance_au=0.3648,
     )
-    assert m == pytest.approx(-20.02, abs=0.05)
+    assert m == pytest.approx(-20.05, abs=0.05)
 
 
 def test_reflected_illuminance_planet_giant_full() -> None:
-    # planet_giant 满相照度 ≈ 2.79 W/m²（demo catalog §2 亮度参数表）。
-    flux = 1361.0 * 0.1227 / 0.3648**2
+    flux = 1361.0 * 0.1260 / 0.3648**2
     f = reflected_illuminance_w_m2(
         star_flux_w_m2=flux,
         geometric_albedo=geometric_albedo_from_bond(0.343),
         radius_km=71355.0,
         observer_distance_km=723_277.0,
     )
-    assert f == pytest.approx(2.79, abs=0.02)
+    assert f == pytest.approx(2.87, abs=0.02)
 
 
 def test_umbra_length_planet_giant() -> None:

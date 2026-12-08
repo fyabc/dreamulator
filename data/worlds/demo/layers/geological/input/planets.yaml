@@ -16,18 +16,13 @@ planets:
     albedo: 0.30
     atmosphere:
       surface_pressure_atm: 1.0
-      composition:                # 摩尔分数，和 ≈ 1.0（CH4 为 1e-7 级痕量）
-        N2: 0.7795
+      composition:               # 摩尔分数之和为 1。CH₄ 浓度为 100 ppb。
+        N2: 0.7786999
         O2: 0.2099
         Ar: 0.0100
-        CO2: 0.000712             # 712 ppm 基线（故意非整数）。GCM 定标：712 ppm 下全球均温约 13.5°C
-        #   （地表网格口径），140–6000 ppm 只有一个平衡态。CO₂ 随地热混沌变化：万年尺度 356–1400 ppm，
-        #   千万年尺度极值 140–3000 ppm。碳酸盐-硅酸盐稳态自洽：稳态 V/W_eff = (712/280)^0.3 ≈ 1.32。
-        CH4: 0.0000001            # 100 ppb（痕量，非温室把手，~0.1-0.3 K 级）；寿命约 10 yr，
-        #   辐射效应 ΔF ≈ 0.36 W/m² → ΔT ≈ +0.3 K，计入 greenhouse_factor 总账
-      greenhouse_factor: 35.0     # 定值（S_eff 0.922 → Te 249.6 K）。712 ppm 下 GCM 约 13.5°C、引擎约 13.2°C，
-      #   在 ±2 K 偏差不确定度内一致。CO₂ 变化时的等效温室按 G ≈ 35.0 + 4.8×ln(pCO₂/712 ppm) K 换算；
-      #   引擎全球均温不含冰反照率反馈，改变强迫需用 GCM 重新定标
+        CO2: 0.0014              # 1,400 ppm。快速气候从总表压和摩尔分数计算 CO₂ 分压。
+        CH4: 0.0000001
+      greenhouse_factor: 35.0    # 旧版能量平衡模型采用的等效增温，单位为 K。
     hydrosphere:
       water_coverage: 0.722
       salinity_ppt: 35.0
