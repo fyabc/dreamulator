@@ -21,8 +21,7 @@ export interface EpsModelDate {
   readonly minute: number
 }
 
-export type EpsLiveFrame = {
-  readonly kind: 'instantaneous'
+type EpsClimateFields = {
   readonly runId: string
   readonly step: number
   readonly modelDate: EpsModelDate
@@ -31,8 +30,11 @@ export type EpsLiveFrame = {
 } & ({ readonly airTemperature2mK: Float32Array; readonly lowestLayerTemperatureK?: never }
   | { readonly lowestLayerTemperatureK: Float32Array; readonly airTemperature2mK?: never })
 
+export type EpsLiveFrame = EpsClimateFields & { readonly kind: 'instantaneous' }
+export type EpsMonthlyFrame = EpsClimateFields & { readonly kind: 'monthly'; readonly fromStep: number }
+
 /** Read the displayed air temperature at the height supplied by the solver. */
-export function epsFrameTemperatureK(frame: EpsLiveFrame) {
+export function epsFrameTemperatureK(frame: EpsClimateFields) {
   return frame.lowestLayerTemperatureK ?? frame.airTemperature2mK
 }
 
@@ -51,7 +53,7 @@ function isModelDate(date: EpsModelDate | undefined): boolean {
   if (!date) return false
   const { year, month, day, hour, minute } = date
   return [year, month, day, hour, minute].every(Number.isSafeInteger)
-    && month > 0 && day > 0 && hour >= 0 && hour < 24 && minute >= 0 && minute < 60
+    && year > 0 && month > 0 && month <= 12 && day > 0 && hour >= 0 && hour < 24 && minute >= 0 && minute < 60
 }
 
 export function createEpsLiveClimate(run: EpsLiveRun) {
@@ -77,6 +79,15 @@ export function createEpsLiveClimate(run: EpsLiveRun) {
     return row * longitudeCount + column
   }
 
+  /** Check that a frame is on this run's grid and has complete finite fields. */
+  function valid(frame: EpsClimateFields) {
+    const fields = [epsFrameTemperatureK(frame), frame.lowestLayerWindEastMs, frame.lowestLayerWindNorthMs]
+    return Number.isSafeInteger(frame.step) && frame.step >= 0 && Number.isFinite(frame.step * run.secondsPerStep)
+      && isModelDate(frame.modelDate)
+      && fields.every(values => values instanceof Float32Array && values.length === points && values.every(Number.isFinite))
+  }
+
+  let lastMonthStep = 0
   return {
     grid: run.grid,
     cellIndex,
@@ -84,23 +95,31 @@ export function createEpsLiveClimate(run: EpsLiveRun) {
     accept(frame: EpsLiveFrame): boolean {
       if (frame.runId !== run.runId || (latest && frame.step <= latest.step)) return false
       const modelElapsedSeconds = frame.step * run.secondsPerStep
-      const fields = [epsFrameTemperatureK(frame), frame.lowestLayerWindEastMs, frame.lowestLayerWindNorthMs]
-      if (frame.kind !== 'instantaneous' || !Number.isSafeInteger(frame.step) || frame.step < 0
-        || !Number.isFinite(modelElapsedSeconds) || !isModelDate(frame.modelDate)
-        || !fields.every(values => values instanceof Float32Array && values.length === points && values.every(Number.isFinite))) {
+      if (frame.kind !== 'instantaneous' || !valid(frame)) {
         throw new RangeError('Invalid EPS instantaneous frame')
       }
       latest = { ...frame, modelElapsedSeconds }
       return true
     },
-    sample(latitudeDeg: number, longitudeDeg: number) {
+    /** Accept completed windows independently of current frame ordering. */
+    acceptMonth(frame: EpsMonthlyFrame): boolean {
+      if (frame.runId !== run.runId || frame.step <= lastMonthStep) return false
+      const { day, hour, minute } = frame.modelDate ?? {}
+      if (frame.kind !== 'monthly' || !valid(frame) || !Number.isSafeInteger(frame.fromStep)
+        || frame.fromStep < lastMonthStep || frame.fromStep >= frame.step || day !== 1 || hour !== 0 || minute !== 0) {
+        throw new RangeError('Invalid EPS monthly window')
+      }
+      lastMonthStep = frame.step
+      return true
+    },
+    sample(latitudeDeg: number, longitudeDeg: number, frame: EpsClimateFields | null = latest) {
       const index = cellIndex(latitudeDeg, longitudeDeg)
-      if (!latest || index === null) return null
+      if (!frame || index === null) return null
       return {
         index,
-        temperatureC: epsFrameTemperatureK(latest)[index] - 273.15,
-        windEastMs: latest.lowestLayerWindEastMs[index],
-        windNorthMs: latest.lowestLayerWindNorthMs[index],
+        temperatureC: epsFrameTemperatureK(frame)[index] - 273.15,
+        windEastMs: frame.lowestLayerWindEastMs[index],
+        windNorthMs: frame.lowestLayerWindNorthMs[index],
       }
     },
   }

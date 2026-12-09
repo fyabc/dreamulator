@@ -10,6 +10,11 @@
     "resume": "Resume",
     "stop": "Stop",
     "current": "Current",
+    "monthly": "Monthly mean",
+    "firstMonth": "Monthly layers are available after the first full model month.",
+    "timeView": "EPS time view",
+    "modelMonth": "Year {{year}}, month {{month}}",
+    "sampleSteps": "Steps averaged",
     "temperature": "2 m air temperature",
     "world": {
       "resolution": "Model resolution",
@@ -22,7 +27,8 @@
       "loading": "Preparing the model terrain and starting WebGPU…",
       "landCells": "Land grid cells",
       "peak": "Highest model terrain",
-      "temperature": "Lowest atmospheric layer temperature"
+      "temperature": "Lowest atmospheric layer temperature",
+      "monthTemperature": "Monthly mean temperature at the lowest atmospheric layer"
     },
     "wind": "Lowest-layer winds",
     "description": "This all-ocean planet runs on a 64 × 32 Gaussian grid with 10 atmospheric layers. The preview does not use or save world data. The wind field is still being checked against ExoPlaSim.",
@@ -38,6 +44,9 @@
     "coordinates": "Latitude and longitude",
     "eastWind": "Eastward component",
     "northWind": "Northward component",
+    "temperatureShort": "Temp.",
+    "eastWindShort": "Eastward",
+    "northWindShort": "Northward",
     "status": {
       "idle": "Ready to run",
       "loading": "Starting WebGPU and computing the first frame…",

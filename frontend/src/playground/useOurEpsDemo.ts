@@ -5,7 +5,7 @@ import type { EpsLiveGrid } from './epsLiveClimate'
 import type { EpsMapForcing } from '../eps/mapForcing'
 import { initialLayerState } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
-import type { EpsPreviewFrame, EpsPreviewStatus, startEpsPreview } from './epsPreview'
+import type { EpsPreviewFrame, EpsPreviewMonth, EpsPreviewStatus, startEpsPreview } from './epsPreview'
 
 const loadOurEpsDemo = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   ? () => import('./ourEpsPreview') : null
@@ -23,6 +23,8 @@ export function useOurEpsDemo(allowed: boolean) {
   const [visible, setVisible] = useState(false)
   const [status, setStatus] = useState<EpsPreviewStatus | 'idle'>('idle')
   const [result, setResult] = useState<EpsPreviewFrame | null>(null)
+  const [recentMonths, setRecentMonths] = useState<EpsPreviewMonth[]>([])
+  const [selectedMonth, selectMonth] = useState<EpsPreviewMonth | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [device, setDevice] = useState<string | null>(null)
   const [surface, setSurface] = useState<{ landCells: number; peakM: number } | null>(null)
@@ -33,6 +35,7 @@ export function useOurEpsDemo(allowed: boolean) {
   const pending = useRef<AbortController | null>(null)
   const control = useRef<ReturnType<typeof startEpsPreview> | null>(null)
   const active = enabled && visible
+  const months = selectedMonth && !recentMonths.includes(selectedMonth) ? [selectedMonth, ...recentMonths] : recentMonths
 
   const closeWorker = useCallback(() => {
     pending.current?.abort()
@@ -44,6 +47,8 @@ export function useOurEpsDemo(allowed: boolean) {
     closeWorker()
     setVisible(false)
     setResult(null)
+    setRecentMonths([])
+    selectMonth(null)
     setStatus('idle')
     setError(null)
     setDevice(null)
@@ -85,6 +90,8 @@ export function useOurEpsDemo(allowed: boolean) {
     pending.current = request
     counters.current = { step: 0, frames: 0 }
     setResult(null)
+    setRecentMonths([])
+    selectMonth(null)
     setSurface(null)
     setGrid(null)
     setForcing(null)
@@ -96,6 +103,7 @@ export function useOurEpsDemo(allowed: boolean) {
       if (request.signal.aborted) return
       control.current = startOurEpsPreview(readInput(), resolution, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
+        month: month => setRecentMonths(previous => [...previous.slice(-11), month]),
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
         forcing: setForcing, grid: setGrid,
         step: step => { counters.current.step = step },
@@ -110,7 +118,8 @@ export function useOurEpsDemo(allowed: boolean) {
     closeWorker()
     setStatus('stopped')
   }
-  return { enabled, active, status, result, error, device, surface, forcing, resolution, setResolution, grid, layers, setLayers, rates, countRenderedFrame,
+  return { enabled, active, status, result, months, selectedMonth, selectMonth, displayed: selectedMonth ?? result,
+    error, device, surface, forcing, resolution, setResolution, grid, layers, setLayers, rates, countRenderedFrame,
     start, stop, exit, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
 

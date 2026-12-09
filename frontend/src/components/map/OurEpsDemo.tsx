@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { stockSpectralGrids } from '../../eps/stockSpectralGrid'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
+import { FieldValue } from './MapInspectorFields'
 
 export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZero, settings, onRun }: {
   trial: OurEpsDemo; inputReady: boolean; inputBlocker?: string | null; co2AssumedZero?: true
@@ -72,25 +73,61 @@ export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZe
   </div>
 }
 
-export function EpsCurrentReadings({ trial, point }: { trial: OurEpsDemo; point: { lat: number; lon: number } | null }) {
+/** The default view follows the integrator. Choosing a month holds that completed window. */
+export function EpsMapTimeControl({ trial, className }: { trial: OurEpsDemo; className: string }) {
+  const { t } = useTranslation('playground')
+  return <div role="group" aria-label={t('epsPreview.timeView')}
+    className={`shrink-0 items-center gap-0.5 rounded border border-space-border bg-space-bg p-0.5 ${className}`}>
+    <button type="button" aria-pressed={!trial.selectedMonth} onClick={() => trial.selectMonth(null)}
+      className={`min-h-9 rounded px-2.5 text-xs focus-visible:outline focus-visible:outline-neon-cyan lg:text-sm ${
+        trial.selectedMonth ? 'text-gray-300 hover:bg-space-surface' : 'bg-space-surface font-semibold text-gray-100 ring-1 ring-inset ring-neon-cyan/30'}`}>
+      {t('epsPreview.current')}
+    </button>
+    <select aria-label={t('epsPreview.monthly')} disabled={trial.months.length === 0}
+      value={trial.selectedMonth?.frame.step ?? ''}
+      title={trial.months.length === 0 ? t('epsPreview.firstMonth') : t('epsPreview.monthly')}
+      onChange={event => trial.selectMonth(trial.months.find(month => month.frame.step === Number(event.target.value)) ?? null)}
+      className={`min-h-9 max-w-36 rounded bg-space-bg px-2 text-xs text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-40 lg:text-sm ${
+        trial.selectedMonth ? 'ring-1 ring-inset ring-neon-cyan/30' : ''}`}>
+      <option value="" disabled>{t('epsPreview.monthly')}</option>
+      {trial.months.map(({ frame }) => (
+        <option key={frame.step} value={frame.step}>{t('epsPreview.modelMonth', { ...frame.modelDate })}</option>
+      ))}
+    </select>
+  </div>
+}
+
+export function EpsMapReadings({ trial, point }: { trial: OurEpsDemo; point: { lat: number; lon: number } | null }) {
   const { t, i18n } = useTranslation('playground')
   const format = (value: number, digits = 2) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
-  const frame = trial.result?.frame
+  const view = trial.displayed
+  const frame = view?.frame
   const date = frame?.modelDate
-  const sample = point && trial.result ? trial.result.live.sample(point.lat, point.lon) : null
+  const monthly = frame?.kind === 'monthly'
+  const sample = point && view ? view.live.sample(point.lat, point.lon, view.frame) : null
   return <div className="space-y-2 border-b border-space-border pb-3 text-xs text-gray-200">
-    <h2 className="font-semibold">{t('epsPreview.current')} · EPS</h2>
+    <EpsMapTimeControl trial={trial} className="flex lg:hidden" />
+    <h2 className="font-semibold">{t(monthly ? 'epsPreview.monthly' : 'epsPreview.current')} · EPS</h2>
     <dl className="space-y-1.5 tabular-nums">
       <div><dt className="text-gray-400">{t('epsPreview.time')}</dt>
-        <dd>{date ? t('epsPreview.modelTime', { ...date, hour: String(date.hour).padStart(2, '0'),
+        <dd>{date ? monthly ? t('epsPreview.modelMonth', { ...date })
+          : t('epsPreview.modelTime', { ...date, hour: String(date.hour).padStart(2, '0'),
           minute: String(date.minute).padStart(2, '0') }) : '—'}</dd></div>
       <div className="flex justify-between gap-2">
-        <dt>{t('epsPreview.step')}</dt><dd data-testid="eps-step">{frame ? format(frame.step, 0) : '—'}</dd>
+        <dt>{t(monthly ? 'epsPreview.sampleSteps' : 'epsPreview.step')}</dt>
+        <dd data-testid="eps-step">{frame ? format(monthly ? frame.step - frame.fromStep : frame.step, 0) : '—'}</dd>
       </div>
       {sample && <>
-        <div><dt className="text-gray-400">{t('epsPreview.world.temperature')}</dt><dd>{format(sample.temperatureC)} °C</dd></div>
-        <div className="flex justify-between gap-2"><dt>{t('epsPreview.eastWind')}</dt><dd>{format(sample.windEastMs)} m/s</dd></div>
-        <div className="flex justify-between gap-2"><dt>{t('epsPreview.northWind')}</dt><dd>{format(sample.windNorthMs)} m/s</dd></div>
+        <FieldValue label={t('epsPreview.temperatureShort')}
+          hint={t(monthly ? 'epsPreview.world.monthTemperature' : 'epsPreview.world.temperature')}>
+          {format(sample.temperatureC)} °C
+        </FieldValue>
+        <FieldValue label={t('epsPreview.eastWindShort')} hint={t('epsPreview.eastWind')}>
+          {format(sample.windEastMs)} m/s
+        </FieldValue>
+        <FieldValue label={t('epsPreview.northWindShort')} hint={t('epsPreview.northWind')}>
+          {format(sample.windNorthMs)} m/s
+        </FieldValue>
       </>}
     </dl>
   </div>

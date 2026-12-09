@@ -10,6 +10,11 @@
     "resume": "继续",
     "stop": "停止",
     "current": "当前",
+    "monthly": "月均",
+    "firstMonth": "首个完整模式月结束后可查看月均图层。",
+    "timeView": "EPS 时间视图",
+    "modelMonth": "第 {{year}} 年 {{month}} 月",
+    "sampleSteps": "累计步数",
     "temperature": "2 米气温",
     "world": {
       "resolution": "模式分辨率",
@@ -22,7 +27,8 @@
       "loading": "正在转换模式地形并启动 WebGPU…",
       "landCells": "陆地格点",
       "peak": "模式地形最高点",
-      "temperature": "最低大气层气温"
+      "temperature": "最低大气层气温",
+      "monthTemperature": "最低大气层月均气温"
     },
     "wind": "最低大气层风场",
     "description": "样例是一颗全海洋行星，使用 64 × 32 高斯网格和 10 层大气。预览不读取或保存世界数据，风场仍在与 ExoPlaSim 原版对照验证。",
@@ -38,6 +44,9 @@
     "coordinates": "纬度和经度",
     "eastWind": "向东分量",
     "northWind": "向北分量",
+    "temperatureShort": "气温",
+    "eastWindShort": "东分量",
+    "northWindShort": "北分量",
     "status": {
       "idle": "等待运行",
       "loading": "正在启动 WebGPU 并计算首帧…",

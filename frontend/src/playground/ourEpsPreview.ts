@@ -3,13 +3,14 @@ import type { EpsMapForcing } from '../eps/mapForcing'
 import type { EpsMapInput } from '../eps/mapSurface'
 import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
 import { createEpsLiveClimate, type EpsLiveRun } from './epsLiveClimate'
-import type { EpsPreviewEvents, EpsPreviewStatus } from './epsPreview'
+import type { EpsPreviewEvents, EpsPreviewMonth, EpsPreviewStatus } from './epsPreview'
 
 /** Control the independent integrator and draw only the newest published snapshot. */
 export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, events: EpsPreviewEvents & {
   grid: (grid: EpsLiveRun['grid']) => void
   surface: (landCells: number, peakM: number) => void
   forcing: (values: EpsMapForcing) => void
+  month: (month: EpsPreviewMonth) => void
 }) {
   let worker: Worker | undefined
   let live: ReturnType<typeof createEpsLiveClimate> | undefined
@@ -84,6 +85,8 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           publishLatestFrame()
           setStatus('paused')
           return
+        } else if (data.type === 'month') {
+          if (live?.acceptMonth(data.frame)) events.month({ live, frame: data.frame })
         } else if (live?.accept(data.frame) && live.latest) {
           events.step(live.latest.step)
           drawLatestFrame()

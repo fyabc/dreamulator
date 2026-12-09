@@ -1,4 +1,4 @@
-import type { EpsLiveFrame, EpsLiveRun } from '../playground/epsLiveClimate'
+import type { EpsLiveFrame, EpsLiveRun, EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import type { EpsMapForcing } from './mapForcing'
 import type { EpsMapInput } from './mapSurface'
 import { selectStockSpectralGrid, type StockSpectralResolution } from './stockSpectralGrid'
@@ -7,6 +7,7 @@ export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsM
 export type StockMapClimateReply =
   | { type: 'ready'; run: EpsLiveRun; device: string; landCells: number; peakM: number; forcing: EpsMapForcing }
   | { type: 'frame'; frame: EpsLiveFrame }
+  | { type: 'month'; frame: EpsMonthlyFrame }
   | { type: 'paused' }
   | { type: 'error'; message: string }
 

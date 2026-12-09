@@ -1,4 +1,4 @@
-import type { EpsLiveFrame, EpsLiveRun } from '../playground/epsLiveClimate'
+import type { EpsLiveFrame, EpsLiveRun, EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import { stellarSynchronizationBlocker } from '../api/climateSupport'
 import { HELD_SUAREZ_CONFIG } from './heldSuarez'
 import { epsCo2MassFraction } from './mapForcing'
@@ -13,6 +13,8 @@ import { stockGpuMaxBatchSteps } from './stockColumnWebGpu'
 import { createStockColumnWebGpu } from './stockLongwaveWebGpu'
 import { createStockSurfaceWebGpu } from './stockSurfaceWebGpu'
 import { createStockCoupledWebGpu } from './stockCoupledWebGpu'
+import { stockMapDate, stockMapMonthAt, type StockMapMonth } from './stockMapCalendar'
+import { createStockMapMonthlyWebGpu } from './stockMapMonthlyWebGpu'
 import type { StockMapClimateReply } from './stockMapClimate.worker'
 
 const secondsPerStep = 900
@@ -62,15 +64,6 @@ async function prepareMapClimate({ surface: source, radiusM, gravityMPerS2, forc
   return { model, clock, stepsPerOrbit, landCells: mask.reduce((total, value) => total + value, 0), peakM: Math.max(...elevationM) }
 }
 
-/** Divide each elapsed stellar orbit into twelve model months with 24-hour days. */
-function modelDate(step: number, stepsPerOrbit: number) {
-  const months = Math.floor(step * 12 / stepsPerOrbit)
-  const elapsed = (step - Math.ceil(months * stepsPerOrbit / 12)) * secondsPerStep
-  return { year: Math.floor(months / 12) + 1, month: months % 12 + 1,
-    day: Math.floor(elapsed / secondsPerDay) + 1, hour: Math.floor(elapsed % secondsPerDay / 3600),
-    minute: Math.floor(elapsed % 3600 / 60) }
-}
-
 /** Initialize the reference cold step followed by resident GPU batches. */
 export async function openMapClimate(runId: string, input: EpsMapInput, onError: (error: Error) => void) {
   const { rotationPeriodDays, orbitalPeriodDays } = input.forcing
@@ -91,64 +84,90 @@ export async function openMapClimate(runId: string, input: EpsMapInput, onError:
   const batch = createStockCoupledWebGpu(device, clock, initial, atmosphere.batched, columns.batched, surface.batched,
     model.radiationConstants(), model.cloudSettings(), model.landMask, model.sunlight)
   const lowestLayerSpectra = atmosphere.batched.lowestLayerSpectra
-  const displayReadback = device.createBuffer({
-    label: 'EPS map temperature and wind',
+  const readbackBuffer = (label: string) => device.createBuffer({
+    label,
     size: 3 * model.grid.points * Float32Array.BYTES_PER_ELEMENT,
     usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
   })
+  const displayReadback = readbackBuffer('EPS current temperature and wind')
+  let month = stepsPerOrbit >= 12 ? stockMapMonthAt(0, stepsPerOrbit) : null
+  const monthly = month && await createStockMapMonthlyWebGpu(device, lowestLayerSpectra)
+  const monthlyReadback = monthly && readbackBuffer('EPS monthly temperature and wind')
+  if (monthly) {
+    // Preheating does not advance the model clock. Only its first formal step is sampled.
+    const encoder = device.createCommandEncoder({ label: 'EPS first formal sample' })
+    monthly.encodeSample(encoder)
+    device.queue.submit([encoder.finish()])
+  }
   let elapsedS = initial.elapsedS
   const { latitudesRad, longitudesRad } = model.grid
   const run: EpsLiveRun = { format: 1, runId, solver: 'eps', solverVersion: 'ourwebeps-stock-map-v2', secondsPerStep,
     grid: { latitudeCentersDeg: Float64Array.from(latitudesRad, value => value * 180 / Math.PI),
       longitudeCount: longitudesRad.length, firstLongitudeDeg: longitudesRad[0] * 180 / Math.PI } }
 
-  /** Reconstruct temperature and wind on the device at the current integration boundary. */
-  const encodeSnapshot = (encoder: GPUCommandEncoder) =>
-    spectral.encodeTemperatureAndWind(encoder, lowestLayerSpectra, displayReadback)
+  const step = () => elapsedS / secondsPerStep
+
+  /** Append the due fields to the same GPU submission as the integration batch. */
+  function encodeFrames(encoder: GPUCommandEncoder, capture: boolean, closedMonth: StockMapMonth | null) {
+    if (capture) spectral.encodeTemperatureAndWind(encoder, lowestLayerSpectra, displayReadback)
+    if (closedMonth && monthlyReadback) monthly?.encodeOutput(encoder, spectral, monthlyReadback)
+  }
 
   /** Copy the display planes to independent arrays before unmapping the staging buffer. */
-  async function readSnapshot() {
-    await displayReadback.mapAsync(GPUMapMode.READ)
+  async function readFields(buffer: GPUBuffer, samples = 1) {
+    await buffer.mapAsync(GPUMapMode.READ)
     try {
-      return spectral.readTemperatureAndWind(new Float32Array(displayReadback.getMappedRange()),
-        model.parameters.referenceTemperatureK)
+      return spectral.readTemperatureAndWind(new Float32Array(buffer.getMappedRange()),
+        model.parameters.referenceTemperatureK, samples)
     } finally {
-      displayReadback.unmap()
+      buffer.unmap()
     }
   }
 
-  /** Publish a frame only after the associated formal time step has completed. */
-  function postSnapshot({ temperatureK, windEastMs, windNorthMs }: Awaited<ReturnType<typeof readSnapshot>>) {
-    const step = elapsedS / secondsPerStep
-    const frame: EpsLiveFrame = { kind: 'instantaneous', runId, step,
-      modelDate: modelDate(step, stepsPerOrbit), lowestLayerTemperatureK: temperatureK,
+  const readMonth = (closedMonth: StockMapMonth | null) => closedMonth && monthlyReadback
+    ? readFields(monthlyReadback, closedMonth.untilStep - closedMonth.fromStep) : null
+
+  /** Post both products with their own time coordinate and transfer ownership of the fields. */
+  function postFields({ temperatureK, windEastMs, windNorthMs }: Awaited<ReturnType<typeof readFields>>,
+    closedMonth: StockMapMonth | null = null) {
+    const fields = { runId, lowestLayerTemperatureK: temperatureK,
       lowestLayerWindEastMs: windEastMs, lowestLayerWindNorthMs: windNorthMs }
-    const reply: StockMapClimateReply = { type: 'frame', frame }
+    const frame: EpsLiveFrame | EpsMonthlyFrame = closedMonth
+      ? { ...fields, kind: 'monthly', step: closedMonth.untilStep, fromStep: closedMonth.fromStep,
+        modelDate: stockMapDate(closedMonth.fromStep, stepsPerOrbit, secondsPerStep) }
+      : { ...fields, kind: 'instantaneous', step: step(), modelDate: stockMapDate(step(), stepsPerOrbit, secondsPerStep) }
+    const reply: StockMapClimateReply = frame.kind === 'monthly' ? { type: 'month', frame } : { type: 'frame', frame }
     self.postMessage(reply, { transfer: [temperatureK.buffer, windEastMs.buffer, windNorthMs.buffer] })
+    if (closedMonth) month = stockMapMonthAt(closedMonth.untilStep, stepsPerOrbit)
   }
 
   return {
     run, landCells, peakM, forcing: input.forcing,
     device: adapter.info.description || [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join(' ') || 'WebGPU',
-    /** Advance one bounded batch and append a due snapshot to the same GPU submission. */
+    /** Stop batches at model month boundaries so each step enters exactly one window. */
     async advance(withSnapshot: boolean) {
-      if (!withSnapshot) {
-        elapsedS = (await batch.advance(stockGpuMaxBatchSteps)).elapsedS
-        return
-      }
-      const [state, fields] = await Promise.all([
-        batch.advance(stockGpuMaxBatchSteps, stockGpuMaxBatchSteps, encodeSnapshot),
-        readSnapshot(),
+      const steps = Math.min(stockGpuMaxBatchSteps, month ? month.untilStep - step() : Infinity)
+      const closedMonth = month && step() + steps === month.untilStep ? month : null
+      const [state, fields, means] = await Promise.all([
+        batch.advance(steps, steps, withSnapshot || closedMonth
+          ? encoder => encodeFrames(encoder, withSnapshot, closedMonth) : undefined, monthly?.encodeSample),
+        withSnapshot ? readFields(displayReadback) : null,
+        readMonth(closedMonth),
       ])
       elapsedS = state.elapsedS
-      postSnapshot(fields)
+      if (fields) postFields(fields)
+      if (means) postFields(means, closedMonth)
     },
     /** Publish the current boundary separately at startup or when pausing between snapshots. */
     async publish() {
       const encoder = device.createCommandEncoder({ label: 'EPS map snapshot' })
-      encodeSnapshot(encoder)
+      // A very short first month can finish at the cold-start boundary.
+      const closedMonth = month?.untilStep === step() ? month : null
+      encodeFrames(encoder, true, closedMonth)
       device.queue.submit([encoder.finish()])
-      postSnapshot(await readSnapshot())
+      const [fields, means] = await Promise.all([readFields(displayReadback), readMonth(closedMonth)])
+      postFields(fields)
+      if (means) postFields(means, closedMonth)
     },
   }
 }

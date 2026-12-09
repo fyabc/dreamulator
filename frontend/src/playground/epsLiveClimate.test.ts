@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEpsLiveClimate, type EpsLiveFrame, type EpsLiveRun } from './epsLiveClimate'
+import { createEpsLiveClimate, type EpsLiveFrame, type EpsLiveRun, type EpsMonthlyFrame } from './epsLiveClimate'
 
 const run: EpsLiveRun = {
   format: 1, runId: 'run-1', solver: 'eps', solverVersion: 'fixture', secondsPerStep: 2700,
@@ -55,6 +55,19 @@ describe('EPS live climate on a native Gaussian grid', () => {
     expect(live.accept(later)).toBe(false)
     expect(live.accept({ ...later, step: 8, runId: 'run-2' })).toBe(false)
     expect(live.latest?.step).toBe(4)
+  })
+
+  it('keeps a completed month separate from the current snapshot and samples the chosen frame', () => {
+    const live = createEpsLiveClimate(run)
+    const month: EpsMonthlyFrame = { ...frame, kind: 'monthly', fromStep: 0, step: 20, airTemperature2mK: field(283.15) }
+    live.accept({ ...frame, step: 32 })
+    expect(live.acceptMonth(month)).toBe(true)
+    expect(live.acceptMonth(month)).toBe(false)
+    expect(live.acceptMonth({ ...month, runId: 'previous-run', fromStep: 20, step: 40 })).toBe(false)
+    expect(() => live.acceptMonth({ ...month, fromStep: 19, step: 40 })).toThrow(RangeError)
+    expect(live.latest?.step).toBe(32)
+    expect(live.sample(43, -45)?.temperatureC).toBeCloseTo(7)
+    expect(live.sample(43, -45, month)?.temperatureC).toBeCloseTo(17)
   })
 
   it('rejects malformed grid definitions and frames without replacing the last good frame', () => {

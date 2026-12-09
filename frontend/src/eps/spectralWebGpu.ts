@@ -401,15 +401,15 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
   }
 
   /** Decode the three display planes with the same temperature and wind scaling as the stock transform. */
-  function readTemperatureAndWind(values: Float32Array, referenceTemperatureK: number) {
-    const temperatureK = values.subarray(0, grid.points).map(value => value + referenceTemperatureK)
+  function readTemperatureAndWind(values: Float32Array, referenceTemperatureK: number, samples = 1) {
+    const temperatureK = values.subarray(0, grid.points).map(value => value / samples + referenceTemperatureK)
     const windEastMs = values.slice(grid.points, 2 * grid.points)
     const windNorthMs = values.slice(2 * grid.points)
-    if (stock) {
+    if (stock || samples !== 1) {
       for (let point = 0; point < grid.points; point++) {
-        const cosine = latitudeCosines[Math.floor(point / grid.longitudesRad.length)]
-        windEastMs[point] /= cosine
-        windNorthMs[point] /= cosine
+        const cosine = stock ? latitudeCosines[Math.floor(point / grid.longitudesRad.length)] : 1
+        windEastMs[point] /= cosine * samples
+        windNorthMs[point] /= cosine * samples
       }
     }
     return { temperatureK, windEastMs, windNorthMs }

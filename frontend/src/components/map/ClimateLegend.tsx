@@ -20,7 +20,7 @@ interface ClimateLegendProps {
   yearlyData: YearlyClimateData | null
   meta?: MapMetadata
   preview?: TemperaturePreview | null
-  currentTemperature?: boolean
+  epsTemperatureLabel?: string
   /** Elevation range of the terrain picture on screen (display raster or
    *  truth); null falls back to the exchange raster's range. */
   terrainRange?: { minM: number; maxM: number } | null
@@ -28,7 +28,7 @@ interface ClimateLegendProps {
 
 export default function ClimateLegend({
   layer, mesh, displayingMonthly, monthlyMode, monthlyLoading, monthlyData, monthIndex, yearlyData, meta, preview,
-  inline = false, currentTemperature = false, terrainRange = null,
+  inline = false, epsTemperatureLabel, terrainRange = null,
 }: ClimateLegendProps & { inline?: boolean }) {
   const { t, i18n } = useTranslation(['map', 'help'])
   const helpId = useId()
@@ -48,11 +48,11 @@ export default function ClimateLegend({
     }
     if (!isScalarLayer(layer)) return null
     const values = displayingMonthly ? scalarMonthValues(layer, monthlyData) : undefined
-    if (!(layer === 'temperature' && (preview || currentTemperature)) && !mesh?.cells.some((cell, index) => Number.isFinite(
+    if (!(layer === 'temperature' && (preview || epsTemperatureLabel)) && !mesh?.cells.some((cell, index) => Number.isFinite(
       scalarValue(layer, cell, seaLevel, values, index * (monthlyData?.months ?? 0) + monthIndex, monthIndex),
     ))) return null
     return scalarScale(layer, displayingMonthly, mesh?.cells, seaLevel)
-  }, [layer, minElev, maxElev, seaLevel, preview, currentTemperature, displayingMonthly, monthlyData, mesh, monthIndex])
+  }, [layer, minElev, maxElev, seaLevel, preview, epsTemperatureLabel, displayingMonthly, monthlyData, mesh, monthIndex])
 
   if (!scale || !layer) return null
   const windowName = climateWindowLabel(t, monthlyData, monthIndex)
@@ -61,7 +61,7 @@ export default function ClimateLegend({
     : t(precipitationBasisKey(yearlyData), { days: yearlyData?.windowDays })
   const name = t(`layer.${layer}.label`, { ns: 'help' })
   const label = layer === 'temperature'
-    ? currentTemperature ? t('playground:epsPreview.world.temperature')
+    ? epsTemperatureLabel ? epsTemperatureLabel
       : preview && typeof preview.period === 'number' ? `${t('inspector.windowTemp')} · ${preview.label}`
       : displayingMonthly ? `${t('inspector.windowTemp')} · ${basis}` : t('inspector.periodTemp')
     : layer === 'precipitation' ? t('precipWindow.total', { basis })

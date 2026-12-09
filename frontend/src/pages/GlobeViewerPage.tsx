@@ -39,7 +39,7 @@ import useGPUTerrain from '../viewers/map/useGPUTerrain'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
 import { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
 import { useDisplayTexture } from '../viewers/map/displayTexture'
-import { EpsCurrentReadings } from '../components/map/OurEpsDemo'
+import { EpsMapReadings, EpsMapTimeControl } from '../components/map/OurEpsDemo'
 import { useEpsMapSource } from '../viewers/map/useEpsMapSource'
 import { useEpsDemoMap } from '../viewers/map/useEpsDemoMap'
 import useRafCoalesced from '../viewers/map/useRafCoalesced'
@@ -321,10 +321,13 @@ export default function GlobeViewerPage() {
   }
 
   const currentPlanet = selectedPlanet ? bodyByName.get(selectedPlanet) : undefined
+  const epsTemperatureLabel = epsDemo
+    ? t(epsDemo.selectedMonth ? 'playground:epsPreview.world.monthTemperature' : 'playground:epsPreview.world.temperature')
+    : undefined
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
   const inspection = <div className="space-y-3">
-    {epsDemo && <EpsCurrentReadings trial={epsDemo} point={selectedCells.size === 1 ? selectedCellData : cursor} />}
+    {epsDemo && <EpsMapReadings trial={epsDemo} point={selectedCells.size === 1 ? selectedCellData : cursor} />}
     {!epsDemo && showTimeControl && <div className="border-b border-space-border pb-3">
       <MapTimeControl mesh={cvtMesh}
         layer={inspectionLayer}
@@ -338,10 +341,10 @@ export default function GlobeViewerPage() {
   </div>
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
-    temperaturePeriodLabel={epsDemo ? t('playground:epsPreview.current') : undefined}
+    temperaturePeriodLabel={epsDemo ? t(epsDemo.selectedMonth ? 'time.monthly' : 'playground:epsPreview.current') : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
   const legend = (inline = false) => !cleanMode && displayTexture && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
-    currentTemperature={Boolean(epsDemo)} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
+    epsTemperatureLabel={epsTemperatureLabel} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
     monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
 
   return (
@@ -362,8 +365,8 @@ export default function GlobeViewerPage() {
         backTo={(!meta?.browser_heightmap && searchParams.has('climateResult')) ? worldDataPath(worldName, selectedBranch) :
           `/worlds/${worldName}${selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/map/${selectedPlanet}${mapQS}` : undefined}
-        timeControls={<TimeModeToggle current={Boolean(epsDemo)} monthlyMode={monthlyMode}
-          onChange={handleMonthlyModeChange} />}
+        timeControls={epsDemo ? <EpsMapTimeControl trial={epsDemo} className="hidden lg:inline-flex" />
+          : <TimeModeToggle monthlyMode={monthlyMode} onChange={handleMonthlyModeChange} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
             climateResult={!epsDemo && meta?.browser_heightmap && trial.mode === 'trial' ? searchParams.get('climateResult') ?? undefined : undefined}

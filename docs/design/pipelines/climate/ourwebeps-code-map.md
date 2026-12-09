@@ -66,6 +66,10 @@ CPU 谱分析将高斯求积权重预乘到基函数表中，并把同一模态�
 
 日报用经向波数为零的球谐直接求各纬度的平均温度和东向风。长积分探针可以在日报请求设定 `dailyEnergy` 为 `window`，只在窗口首末重建两时间层的能量，仍逐步累计边界通量、水量和气候场。该模式报告全天能量变化扣除外部通量和水汽修复后的差额，其中包含时间滤波。逐步能量拆分使用默认日报。[纬向平均算子](../../../../frontend/src/eps/spectralTransform.ts) · [日报](../../../../frontend/src/eps/stockCoupledDiagnostics.ts) · [大气能量账本](../../../../frontend/src/eps/stockAtmosphereEnergy.ts)
 
+### 地图月均
+
+地图 Worker 按公转周期等分十二个模式月，在整步边界结束每个窗口。每个正式步完成谱写回后，GPU 累加最低大气层的温度距平、涡度和辐散谱。首个正式步也参与累计。月底将谱和重建为气温与东西、南北风分量，再除以窗口内的步数。球谐合成与风场重建都是线性变换，因此可以把重建和读回集中到月底。实时画面的取样频率独立于月均统计。[模式时钟](../../../../frontend/src/eps/stockMapCalendar.ts) · [月均累计](../../../../frontend/src/eps/stockMapMonthlyWebGpu.ts) · [地图运行器](../../../../frontend/src/eps/stockMapClimateRuntime.ts)
+
 ## 验证与分发
 
 - `.test.ts` 单元测试放在对应算子附近。逐步对照和长期统计使用 [`scripts/climate/gcm/`](../../../../scripts/climate/gcm) 的 Python 工具，负责配对原版输入、检查原版归档、对齐日报和评分。工具用法见[原版对照指南](../../../usage/exoplasim-gcm.md)，局地物理通过不代替长期气候验收。

@@ -8,7 +8,7 @@ const noWinds: VoronoiCell[] = []
 
 /** Prepare both map projections from the same live Gaussian grid. */
 export function useEpsDemoMap(demo: OurEpsDemo | null) {
-  const frame = demo?.result ?? null
+  const frame = demo?.displayed ?? null
   const live = frame?.live
   const temperature = Boolean(demo && demo.layers.layers.temperature > 0)
   const wind = Boolean(demo && demo.layers.layers.winds > 0)
@@ -25,10 +25,10 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
   const thematic = useMemo<ScalarTexture | null>(() => texture ? { layer: 'temperature', texture } : null, [texture])
   const cells = useMemo(() => frame && wind ? makeWindGlyphs(frame) : noWinds, [frame, wind])
   const lastFrame = useRef<typeof frame>(null)
-  const countRenderedFrame = demo?.countRenderedFrame
+  const countRenderedFrame = frame?.frame.kind === 'instantaneous' ? demo?.countRenderedFrame : undefined
   const reportGlobeFrame = useCallback(() => {
     if ((texture || wind) && frame && frame !== lastFrame.current) countRenderedFrame?.()
     lastFrame.current = frame
   }, [frame, texture, wind, countRenderedFrame])
-  return { thematic, cells, reportGlobeFrame }
+  return { thematic, cells, reportGlobeFrame, countRenderedFrame }
 }
