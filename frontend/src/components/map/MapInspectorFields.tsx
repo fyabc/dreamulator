@@ -71,9 +71,9 @@ export function FieldGroup({ icon, label, defaultOpen = false, alwaysOpen = fals
   </div>
 }
 
-export function FieldValue({ label, children }: { label: string; children: ReactNode }) {
+export function FieldValue({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return <div className="flex justify-between gap-2">
-    <dt className="text-gray-500">{label}</dt>
+    <dt className="text-gray-500" title={hint}>{label}</dt>
     <dd className="text-right font-mono">{children}</dd>
   </div>
 }

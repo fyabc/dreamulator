@@ -116,7 +116,34 @@
       "hillshade": "Terrain relief (hillshade)",
       "hillshadeHint": "Applies only to Satellite Imagery and Terrain layers, rendering real-time NW hillshade on the GPU.",
       "particles": "Flow particles (winds / currents)",
-      "particlesHint": "Switch wind and ocean-current overlays from arrows to advected particle trails."
+      "particlesHint": "Switch wind and ocean-current overlays from arrows to advected particle trails.",
+      "inspector": {
+        "title": "Inspector details",
+        "grid": {
+          "label": "Grid information",
+          "hint": "Show the cell ID and area."
+        },
+        "geology": {
+          "label": "Geology details",
+          "hint": "Show subgrid relief, peaks and islands, trench depth, and plate convergence history."
+        },
+        "climate": {
+          "label": "Climate statistics details",
+          "hint": "Show precipitation scaled to 365.25 days, data sources, and model details."
+        },
+        "currents": {
+          "label": "Ocean current components",
+          "hint": "Show the eastward and northward flow components."
+        },
+        "ecology": {
+          "label": "Ecology details",
+          "hint": "Show the biogeographic province."
+        },
+        "civilization": {
+          "label": "Civilization details",
+          "hint": "Show plant and animal domestication potential."
+        }
+      }
     },
     "general": {
       "title": "General & Language",

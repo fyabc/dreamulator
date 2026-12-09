@@ -2,36 +2,52 @@ import { create } from 'zustand'
 
 const STORAGE_KEY = 'dreamulator-map-display-settings'
 
-export interface MapDisplaySettingsState {
+export const inspectorDetailKeys = ['grid', 'geology', 'climate', 'currents', 'ecology', 'civilization'] as const
+type InspectorDetail = typeof inspectorDetailKeys[number]
+
+interface MapDisplayPreferences {
   /** Real-time GPU hillshade relief on satellite imagery and terrain layers. */
   hillshade: boolean
   /** Render wind and ocean-current layers as advected particle trails instead of arrows. */
   particleMode: boolean
   /** Draw coastline outlines on thematic layers (hidden on satellite imagery and truth). */
   showCoastlines: boolean
+  inspectorDetails: Partial<Record<InspectorDetail, boolean>>
+}
+
+export interface MapDisplaySettingsState extends MapDisplayPreferences {
   setHillshade: (enabled: boolean) => void
   setParticleMode: (enabled: boolean) => void
   setShowCoastlines: (enabled: boolean) => void
+  setInspectorDetail: (detail: InspectorDetail, enabled: boolean) => void
 }
 
-function loadInitial(): { hillshade: boolean; particleMode: boolean; showCoastlines: boolean } {
+const defaults: MapDisplayPreferences = {
+  hillshade: false,
+  particleMode: false,
+  showCoastlines: true,
+  inspectorDetails: {},
+}
+
+function loadInitial(): MapDisplayPreferences {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { hillshade: false, particleMode: false, showCoastlines: true }
-    const parsed = JSON.parse(raw) as Partial<{ hillshade: boolean; particleMode: boolean; showCoastlines: boolean }>
+    if (!raw) return defaults
+    const parsed = JSON.parse(raw) as Partial<MapDisplayPreferences>
     return {
       hillshade: Boolean(parsed.hillshade),
       particleMode: Boolean(parsed.particleMode),
       showCoastlines: parsed.showCoastlines ?? true,
+      inspectorDetails: parsed.inspectorDetails ?? {},
     }
   } catch {
-    return { hillshade: false, particleMode: false, showCoastlines: true }
+    return defaults
   }
 }
 
-function save(state: { hillshade: boolean; particleMode: boolean; showCoastlines: boolean }) {
+function save({ hillshade, particleMode, showCoastlines, inspectorDetails }: MapDisplayPreferences) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ hillshade, particleMode, showCoastlines, inspectorDetails }))
   } catch {
     // ignore storage quota / private mode errors
   }
@@ -41,14 +57,18 @@ export const useMapDisplaySettings = create<MapDisplaySettingsState>((set, get) 
   ...loadInitial(),
   setHillshade: (hillshade) => {
     set({ hillshade })
-    save({ hillshade, particleMode: get().particleMode, showCoastlines: get().showCoastlines })
+    save(get())
   },
   setParticleMode: (particleMode) => {
     set({ particleMode })
-    save({ hillshade: get().hillshade, particleMode, showCoastlines: get().showCoastlines })
+    save(get())
   },
   setShowCoastlines: (showCoastlines) => {
     set({ showCoastlines })
-    save({ hillshade: get().hillshade, particleMode: get().particleMode, showCoastlines })
+    save(get())
+  },
+  setInspectorDetail: (detail, enabled) => {
+    set((state) => ({ inspectorDetails: { ...state.inspectorDetails, [detail]: enabled } }))
+    save(get())
   },
 }))

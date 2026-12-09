@@ -21,6 +21,7 @@ import { precipitationBasisKey, uccCode } from '../../api/yearlyClimate'
 import { observedTempAt, observedPrecipAt, observedWindAt, observedCurrentAt, observedSlpAnomAt } from '../../viewers/map/spatialReference'
 import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import { climateWindowLabel, countSubzeroMonths } from './climateTime'
 import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
 import { sampleTemperature, summarizeTemperature, type TemperaturePreview } from '../../playground/temperaturePreview'
@@ -28,7 +29,7 @@ import { trialTerrainCell, type InspectedCell } from '../../viewers/map/trialIns
 import { displayKoppenClass } from '../../viewers/map/koppenDownscale'
 import { isOceanCell } from '../../viewers/map/scalarLayers'
 import AtlasIcon from '../AtlasIcon'
-import { CoordinateFields, FieldGroup, MapInspectorBody } from './MapInspectorFields'
+import { CoordinateFields, FieldGroup, FieldValue, MapInspectorBody } from './MapInspectorFields'
 
 interface MapCellInspectorProps {
   trial?: TemperaturePreview | null
@@ -94,6 +95,7 @@ const COLOR_MODE_TO_GROUP: Partial<Record<ColorMode, string>> = {
   windError: 'dev',
   currentError: 'dev',
   pressure: 'climate',
+  slp: 'climate',
   winds: 'climate',
   currents: 'climate',
   biomes: 'ecology',
@@ -305,7 +307,7 @@ function PlanetSummary({
           <dd className="font-mono text-right">{fmtKm2(totalArea)}</dd>
         </div>
         <div className="flex justify-between">
-          <dt className="text-gray-500">{t('inspector.crustRatio')}</dt>
+          <dt className="text-gray-500" title={t('tooltip.crustRatio')}>{t('inspector.crustRatio')}</dt>
           <dd className="font-mono text-right">
             {hasCrust ? `${crustPct}% / ${(100 - Number(crustPct)).toFixed(1)}%` : '—'}
           </dd>
@@ -313,7 +315,7 @@ function PlanetSummary({
         <div className="flex justify-between">
           <dt className="text-gray-500">{t('inspector.elevationRange')}</dt>
           <dd className="font-mono text-right">
-            {formatNumber(Math.round(elevMin))} ~ {formatNumber(Math.round(elevMax))} m
+            {formatNumber(Math.round(elevMin))}–{formatNumber(Math.round(elevMax))} m
           </dd>
         </div>
         <div className="flex justify-between">
@@ -401,10 +403,14 @@ function CellDetails({
   const [showDecl, setShowDecl] = useState(false)
   const { enabled: devMode } = useDeveloperMode()
   const experimental = useExperimentalStore((s) => s.experimental)
+  const details = useMapDisplaySettings((s) => s.inspectorDetails)
   const highlightGroup = activeColorMode ? COLOR_MODE_TO_GROUP[activeColorMode] ?? null : null
   const elevM = cell.elevation
   const koppen = displayKoppenClass(cell, seaLevelM)
   const isLand = cell.water_class != null ? cell.water_class === 'land' : cell.elevation > 0
+  const isOcean = !cell.is_lake && isOceanCell(cell, seaLevelM)
+  const { ocean_current_east_m_s: currentEast, ocean_current_north_m_s: currentNorth } = cell
+  const hasCurrent = isOcean && currentEast != null && currentNorth != null
   const boundaryClass = cell.boundary_type
     ? BOUNDARY_COLORS[cell.boundary_type] ?? 'bg-gray-800 text-gray-300'
     : null
@@ -414,7 +420,7 @@ function CellDetails({
   const monthName = climateWindowLabel(t, monthlyData, monthIndex)
   const idx = cellIndexById.get(cell.id)
   const nMonths = monthlyData?.months ?? 12
-  const coldMonths = temperature ? temperature.coldMonths : !cell.is_lake && isOceanCell(cell, seaLevelM) && monthlyData && idx != null && idx < monthlyData.numCells
+  const coldMonths = temperature ? temperature.coldMonths : isOcean && monthlyData && idx != null && idx < monthlyData.numCells
     ? countSubzeroMonths(nMonths, month => monthlyData.tMonthly[idx * nMonths + month]) : null
   const hasMonthly = monthlyMode && monthlyData != null && idx !== undefined &&
     idx < monthlyData.numCells && monthIndex >= 0 && monthIndex < nMonths
@@ -426,6 +432,12 @@ function CellDetails({
   const mSlp = hasMonthly && monthlyData!.slpMonthly
     ? monthlyData!.slpMonthly[idx! * nMonths + monthIndex]
     : undefined
+  const pressure = cell.slp_reduction_unreliable ? null
+    : mPressure ?? (activeColorMode === 'pressure' ? cell.pressure_anomaly_annual_hpa : null)
+  const slp = cell.slp_reduction_unreliable ? null
+    : mSlp ?? (activeColorMode === 'slp' ? cell.slp_annual_hpa : null)
+  const hasPressure = pressure != null && Number.isFinite(pressure)
+  const hasSlp = slp != null && Number.isFinite(slp)
   const mWindU = hasMonthly && monthlyData!.windEastMonthly
     ? monthlyData!.windEastMonthly[idx! * nMonths + monthIndex]
     : undefined
@@ -437,6 +449,7 @@ function CellDetails({
   const hasYearly = yearlyData != null && idx !== undefined
   const yi = hasYearly ? idx! : -1
   const precipBasis = t(precipitationBasisKey(yearlyData), { days: yearlyData?.windowDays })
+  const precipHint = t('precipWindow.total', { basis: precipBasis })
   const normalizedPrecip = yearlyData?.pTotalBasis === 'local_window' ? yearlyData.pTotalRef365Mm?.[yi] : undefined
   const climateSource = yearlyData?.provenance?.climate_source === 'gcm'
     ? 'gcm-climatology' : yearlyData?.dataSource
@@ -511,17 +524,20 @@ function CellDetails({
   const hasClimate = Boolean(
     temperature || coldMonths != null || koppen || cell.temperature_C != null || cell.precipitation_mm != null ||
     (cell.wind_east_m_s != null && cell.wind_north_m_s != null) ||
-    (cell.ocean_current_east_m_s != null && cell.ocean_current_north_m_s != null) ||
+    hasCurrent || hasPressure || hasSlp ||
     (monthlyMode && monthlyData != null && idx !== undefined),
   )
+  const showProvince = (details.ecology === true || activeColorMode === 'provinces') && Boolean(cell.biogeographic_province)
+  const tags = cell.domesticable_tags
+  const showDomesticable = (details.civilization === true || activeColorMode === 'domesticable') && tags && tags.length > 0
   const hasEcology = Boolean(
     cell.biome || cell.npp_gc_m2_yr != null ||
-    cell.soil_type || cell.soil_fertility || cell.biogeographic_province,
+    cell.soil_type || cell.soil_fertility || showProvince,
   )
   const hasCivilization = Boolean(
     cell.habitable_coast != null || cell.agricultural_core != null ||
     cell.habitability_score != null || cell.agriculture_score != null ||
-    (cell.domesticable_tags && cell.domesticable_tags.length > 0),
+    showDomesticable,
   )
 
   // Δ* vs the per-grid observed climatology (the same values the ΔT/ΔP/ΔSLP/
@@ -537,10 +553,10 @@ function CellDetails({
         return { u: cell.wind_east_m_s - owE, v: cell.wind_north_m_s - owN }
       })()
     : null
-  const devCurrent = (cell.ocean_current_east_m_s != null && cell.ocean_current_north_m_s != null)
+  const devCurrent = devMode && isEarth && hasCurrent
     ? (() => {
         const [ocE, ocN] = observedCurrentAt(cell.lat, cell.lon)
-        return { u: cell.ocean_current_east_m_s - ocE, v: cell.ocean_current_north_m_s - ocN }
+        return { u: currentEast - ocE, v: currentNorth - ocN }
       })()
     : null
   // ΔSLP is monthly (canonical ΔP = SLP − same-month ocean band mean, full
@@ -558,7 +574,7 @@ function CellDetails({
   return (
     <div className="space-y-2 text-sm">
       <div className="flex items-center gap-2">
-        <span className="text-neon-cyan font-semibold">Cell #{cell.id}</span>
+        {details.grid === true && <span className="text-neon-cyan font-semibold">{t('inspector.cellId', { id: cell.id })}</span>}
         <span
           className={`text-xs px-1.5 py-0.5 rounded ${
             isLand ? 'bg-green-900/30 text-green-300' : 'bg-blue-900/30 text-blue-300'
@@ -587,14 +603,9 @@ function CellDetails({
               {elevM.toFixed(1)} m
             </dd>
           </div>
-          <div className="flex justify-between">
-            <dt className="text-gray-500">{t('inspector.area')}</dt>
-            <dd className="font-mono">
-              {cell.area_km2 !== undefined
-                ? `${formatNumber(Math.round(cell.area_km2))} km²`
-                : '—'}
-            </dd>
-          </div>
+          {details.grid === true && cell.area_km2 != null && (
+            <FieldValue label={t('inspector.area')}>{formatNumber(Math.round(cell.area_km2))} km²</FieldValue>
+          )}
         </FieldGroup>
 
         {hasGeology && (
@@ -644,37 +655,35 @@ function CellDetails({
                   : '—'}
               </dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500" title={t('tooltip.reliefStd')}>{t('inspector.reliefStd')}</dt>
-              <dd className="font-mono">
-                {cell.relief_std_m != null ? `${formatNumber(Math.round(cell.relief_std_m))} m` : '—'}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500" title={t('tooltip.peakElevation')}>{t('inspector.peakElevation')}</dt>
-              <dd className="font-mono">
-                {cell.peak_elevation_m != null ? `${formatNumber(Math.round(cell.peak_elevation_m))} m` : '—'}
-              </dd>
-            </div>
-            {cell.trench_axis_elevation_m != null && (
+            {details.geology === true && cell.relief_std_m != null && (
+              <FieldValue label={t('inspector.reliefStd')} hint={t('tooltip.reliefStd')}>
+                {formatNumber(Math.round(cell.relief_std_m))} m
+              </FieldValue>
+            )}
+            {details.geology === true && cell.peak_elevation_m != null && (
+              <FieldValue label={t('inspector.peakElevation')} hint={t('tooltip.peakElevation')}>
+                {formatNumber(Math.round(cell.peak_elevation_m))} m
+              </FieldValue>
+            )}
+            {details.geology === true && cell.trench_axis_elevation_m != null && (
               <div className="flex justify-between">
                 <dt className="text-gray-500" title={t('tooltip.trenchAxis')}>{t('inspector.trenchAxis')}</dt>
                 <dd className="font-mono">{Math.round(cell.trench_axis_elevation_m)} m</dd>
               </div>
             )}
-            {cell.convergent_duration_my != null && cell.convergent_duration_my > 0 && (
+            {details.geology === true && cell.convergent_duration_my != null && cell.convergent_duration_my > 0 && (
               <div className="flex justify-between">
                 <dt className="text-gray-500" title={t('tooltip.convergentDuration')}>{t('inspector.convergentDuration')}</dt>
                 <dd className="font-mono">{cell.convergent_duration_my.toFixed(1)} Myr</dd>
               </div>
             )}
-            {cell.convergent_run_km != null && cell.convergent_run_km > 0 && (
+            {details.geology === true && cell.convergent_run_km != null && cell.convergent_run_km > 0 && (
               <div className="flex justify-between">
                 <dt className="text-gray-500" title={t('tooltip.convergentRun')}>{t('inspector.convergentRun')}</dt>
                 <dd className="font-mono">{formatNumber(Math.round(cell.convergent_run_km))} km</dd>
               </div>
             )}
-            {(cell.island_count ?? 0) > 0 && (
+            {details.geology === true && (cell.island_count ?? 0) > 0 && (
               <div className="flex justify-between">
                 <dt className="text-gray-500" title={t('tooltip.subgridIslands')}>{t('inspector.subgridIslands')}</dt>
                 <dd className="font-mono">
@@ -712,9 +721,9 @@ function CellDetails({
             defaultOpen={displayMode === 'full' || highlightGroup === 'climate'}
           >
             {koppen && (
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-1">
                 <dt className="text-gray-500" title={t('tooltip.koppen')}>{t('inspector.koppenClimate')}</dt>
-                <dd className="text-cyan-300">
+                <dd className="text-right text-cyan-300">
                   {t(KOPPEN_NAMES[koppen] ?? koppen)}
                   <span className="text-gray-500 ml-1">({koppen})</span>
                 </dd>
@@ -727,51 +736,43 @@ function CellDetails({
             )}
             {coldMonths != null && <ColdMonthsRow count={coldMonths} />}
             {!hasMonthly && cell.temperature_hottest_month_C != null && cell.temperature_coldest_month_C != null && (
-                  <div className="flex justify-between">
-                    <dt className="text-gray-500">{t('inspector.hottestColdest')}</dt>
-                    <dd className="font-mono">
-                      {cell.temperature_hottest_month_C.toFixed(1)} / {cell.temperature_coldest_month_C.toFixed(1)} °C
-                    </dd>
-                  </div>
+              <FieldValue label={t('inspector.hottestColdest')} hint={t('tooltip.hottestColdest')}>
+                {cell.temperature_hottest_month_C.toFixed(1)}/{cell.temperature_coldest_month_C.toFixed(1)} °C
+              </FieldValue>
             )}
             {hasMonthly ? (
-              <div className="flex justify-between gap-2">
-                <dt className="text-gray-500">{monthlyData?.binDays != null
+              <FieldValue label={t('inspector.precipTotal')} hint={monthlyData?.binDays != null
                   ? t('inspector.windowPrecipDuration', { duration: formatDurationDays(monthlyData.binDays) })
-                  : t('inspector.windowPrecip')}</dt>
-                <dd className="font-mono shrink-0">{mPrecip != null && Number.isFinite(mPrecip) ? `${Math.round(mPrecip)} mm` : '—'}</dd>
-              </div>
+                  : t('inspector.windowPrecip')}>
+                {mPrecip != null && Number.isFinite(mPrecip) ? `${Math.round(mPrecip)} mm` : '—'}
+              </FieldValue>
             ) : (
               cell.precipitation_mm != null && Number.isFinite(cell.precipitation_mm) && (
-                <div className="flex justify-between">
-                  <dt className="text-gray-500">{t('precipWindow.total', { basis: precipBasis })}</dt>
-                  <dd className="font-mono">{Math.round(cell.precipitation_mm)} mm</dd>
-                </div>
+                <FieldValue label={t('inspector.precipTotal')} hint={precipHint}>
+                  {Math.round(cell.precipitation_mm)} mm
+                </FieldValue>
               )
             )}
-            {!hasMonthly && normalizedPrecip != null && Number.isFinite(normalizedPrecip) && (
-              <div className="flex justify-between gap-2">
-                <dt className="text-gray-500">{t('inspector.normalizedPrecip')}</dt>
-                <dd className="font-mono shrink-0">{Math.round(normalizedPrecip)} mm</dd>
-              </div>
+            {details.climate === true && !hasMonthly && normalizedPrecip != null && Number.isFinite(normalizedPrecip) && (
+              <FieldValue label={t('inspector.normalizedPrecip')} hint={t('tooltip.normalizedPrecip', { basis: t('precipWindow.referenceYear') })}>
+                {Math.round(normalizedPrecip)} mm
+              </FieldValue>
             )}
-            {!hasMonthly && climateSource && (
+            {details.climate === true && climateSource && (
               <div className="flex justify-between gap-2">
                 <dt className="text-gray-500">{t('inspector.climateSource')}</dt>
                 <dd>{t(`uccSource.${climateSource}`, { defaultValue: climateSource })}</dd>
               </div>
             )}
-            {hasMonthly && mPressure !== undefined && (
-              <div className="flex justify-between">
-                <dt className="text-gray-500">{t('inspector.pressureAnomaly')}</dt>
-                <dd className="font-mono">{mPressure >= 0 ? '+' : ''}{mPressure.toFixed(1)} hPa</dd>
-              </div>
+            {hasPressure && (
+              <FieldValue label={t(hasMonthly && mPressure == null ? 'inspector.annualPressureAnomaly' : 'inspector.pressureAnomaly')}>
+                {pressure >= 0 ? '+' : ''}{pressure.toFixed(1)} hPa
+              </FieldValue>
             )}
-            {hasMonthly && mSlp !== undefined && (
-              <div className="flex justify-between">
-                <dt className="text-gray-500">{t('inspector.slpAbsolute')}</dt>
-                <dd className="font-mono">{mSlp.toFixed(1)} hPa</dd>
-              </div>
+            {hasSlp && (
+              <FieldValue label={t(hasMonthly && mSlp == null ? 'inspector.annualSlp' : 'inspector.slpAbsolute')}>
+                {slp.toFixed(1)} hPa
+              </FieldValue>
             )}
             {cell.distance_to_coast_km != null && (
               <div className="flex justify-between">
@@ -784,8 +785,61 @@ function CellDetails({
             ) : (cell.wind_east_m_s != null && cell.wind_north_m_s != null) ? (
               <WindDetail u={cell.wind_east_m_s} v={cell.wind_north_m_s} />
             ) : null}
-            {(cell.ocean_current_east_m_s != null && cell.ocean_current_north_m_s != null) && (
-              <OceanCurrentDetail u={cell.ocean_current_east_m_s} v={cell.ocean_current_north_m_s} sstAnom={cell.sst_anomaly_c ?? 0} />
+            {hasCurrent && (
+              <OceanCurrentDetail u={currentEast} v={currentNorth} sstAnom={cell.sst_anomaly_c ?? 0} showComponents={details.currents === true} />
+            )}
+            {details.climate === true && yearlyData?.profile && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowDecl((v) => !v)}
+                  className="text-[10px] text-gray-600 hover:text-gray-300"
+                  aria-expanded={showDecl}
+                >
+                  {t('inspector.climateDeclaration')}
+                </button>
+                {showDecl && (
+                  <div className="mt-1 ml-3 space-y-0.5 text-[10px] text-gray-500">
+                    <div>{t('inspector.uccProfile', { profile: yearlyData.profile })}</div>
+                    {yearlyData.climateState && (
+                      <div>
+                        {t('inspector.declClimateState')}:{' '}
+                        {t(`uccClimateState.${yearlyData.climateState}`, {
+                          defaultValue: yearlyData.climateState,
+                        })}
+                        {yearlyData.lapseRateCPerKm != null &&
+                          ` · ${t('inspector.declLapseRate', { rate: yearlyData.lapseRateCPerKm })}`}
+                      </div>
+                    )}
+                    <div>
+                      {t('inspector.declDemandModel')}:{' '}
+                      {yearlyData.demandModel
+                        ? `${yearlyData.demandModel}${yearlyData.demandDaylengthH != null ? ` · ${t('inspector.declDaylength', { hours: yearlyData.demandDaylengthH })}` : ''}`
+                        : t('inspector.declDemandNone')}
+                    </div>
+                    {declBinDays != null && declWindowDays != null && (
+                      <div>
+                        {t('inspector.declTimeBasis')}:{' '}
+                        {t('inspector.declTimeBasisValue', {
+                          months: yearlyData.months,
+                          bin: formatDurationDays(declBinDays),
+                          window: formatDurationDays(declWindowDays),
+                        })}
+                      </div>
+                    )}
+                    {declProvenanceEntries.length > 0 && (
+                      <div>
+                        <div className="text-gray-600">{t('inspector.declProvenance')}</div>
+                        {declProvenanceEntries.map(([k, v]) => (
+                          <div key={k} className="ml-2 break-words">
+                            <span className="font-mono text-gray-600">{k}</span> — {formatProvenanceValue(v)}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </FieldGroup>
         )}
@@ -816,26 +870,19 @@ function CellDetails({
               <dt className="text-gray-500" title={t('tooltip.descMeanTemp')}>{t('inspector.descMeanTemp')}</dt>
               <dd className="font-mono">{yearlyData!.tMeanC[yi].toFixed(1)} °C</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500">{t('inspector.descMinMaxTemp')}</dt>
-              <dd className="font-mono">
-                {yearlyData!.tMinC[yi].toFixed(1)} / {yearlyData!.tMaxC[yi].toFixed(1)} °C
-              </dd>
-            </div>
+            <FieldValue label={t('inspector.descMinMaxTemp')} hint={t('tooltip.descMinMaxTemp')}>
+              {yearlyData!.tMinC[yi].toFixed(1)}/{yearlyData!.tMaxC[yi].toFixed(1)} °C
+            </FieldValue>
             <div className="flex justify-between">
               <dt className="text-gray-500" title={t('tooltip.descTempRange')}>{t('inspector.descTempRange')}</dt>
               <dd className="font-mono">{yearlyData!.tRangeC[yi].toFixed(1)} °C</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500" title={t('tooltip.descBelowFreeze')}>
-                {t('inspector.descBelowFreeze', { threshold: yearlyData!.freezeThresholdC })}
-              </dt>
-              <dd className="font-mono">{(yearlyData!.tBelowFrac[yi] * 100).toFixed(0)}%</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500">{t('precipWindow.total', { basis: precipBasis })}</dt>
-              <dd className="font-mono">{Number.isFinite(yearlyData!.pTotalMm[yi]) ? `${Math.round(yearlyData!.pTotalMm[yi])} mm` : '—'}</dd>
-            </div>
+            <FieldValue label={t('inspector.descBelowFreeze', { threshold: yearlyData!.freezeThresholdC })} hint={t('tooltip.descBelowFreeze')}>
+              {(yearlyData!.tBelowFrac[yi] * 100).toFixed(0)}%
+            </FieldValue>
+            <FieldValue label={t('inspector.precipTotal')} hint={precipHint}>
+              {Number.isFinite(yearlyData!.pTotalMm[yi]) ? `${Math.round(yearlyData!.pTotalMm[yi])} mm` : '—'}
+            </FieldValue>
             <div className="flex justify-between">
               <dt className="text-gray-500" title={t('tooltip.descAridity')}>{t('inspector.descAridity')}</dt>
               <dd className="font-mono">
@@ -860,63 +907,6 @@ function CellDetails({
                   : yearlyData!.concentration[yi].toFixed(2)}
               </dd>
             </div>
-            {yearlyData!.profile ? (
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowDecl((v) => !v)}
-                  className="text-[10px] text-gray-600 hover:text-gray-300"
-                  title={t('inspector.uccDeclToggle')}
-                >
-                  {showDecl ? '▾' : '▸'} {t('inspector.uccProfile', { profile: yearlyData!.profile })}
-                  {yearlyData!.climateState &&
-                    ` · ${t(`uccClimateState.${yearlyData!.climateState}`, {
-                      defaultValue: yearlyData!.climateState,
-                    })}`}
-                  {yearlyData!.dataSource && ` · ${t(`uccSource.${yearlyData!.dataSource}`)}`}
-                </button>
-                {showDecl && (
-                  <div className="mt-1 ml-3 space-y-0.5 text-[10px] text-gray-500">
-                    {yearlyData!.climateState && (
-                      <div>
-                        {t('inspector.declClimateState')}:{' '}
-                        {t(`uccClimateState.${yearlyData!.climateState}`, {
-                          defaultValue: yearlyData!.climateState,
-                        })}
-                        {yearlyData!.lapseRateCPerKm != null &&
-                          ` · ${t('inspector.declLapseRate', { rate: yearlyData!.lapseRateCPerKm })}`}
-                      </div>
-                    )}
-                    <div>
-                      {t('inspector.declDemandModel')}:{' '}
-                      {yearlyData!.demandModel
-                        ? `${yearlyData!.demandModel}${yearlyData!.demandDaylengthH != null ? ` · ${t('inspector.declDaylength', { hours: yearlyData!.demandDaylengthH })}` : ''}`
-                        : t('inspector.declDemandNone')}
-                    </div>
-                    {declBinDays != null && declWindowDays != null && (
-                      <div>
-                        {t('inspector.declTimeBasis')}:{' '}
-                        {t('inspector.declTimeBasisValue', {
-                          months: yearlyData!.months,
-                          bin: formatDurationDays(declBinDays),
-                          window: formatDurationDays(declWindowDays),
-                        })}
-                      </div>
-                    )}
-                    {declProvenanceEntries.length > 0 && (
-                      <div>
-                        <div className="text-gray-600">{t('inspector.declProvenance')}</div>
-                        {declProvenanceEntries.map(([k, v]) => (
-                          <div key={k} className="ml-2 break-words">
-                            <span className="font-mono text-gray-600">{k}</span> — {formatProvenanceValue(v)}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : null}
           </FieldGroup>
           ) : (
             hasClimate && (
@@ -972,17 +962,17 @@ function CellDetails({
               </div>
             )}
             {devCurrent != null && (
-              <div className="flex justify-between">
-                <dt className="text-gray-500">{t('inspector.currentDeviation')}</dt>
-                <dd className="font-mono text-xs">
+              <div className="flex justify-between gap-1">
+                <dt className="text-gray-500" title={t('tooltip.currentDeviation')}>{t('inspector.currentDeviation')}</dt>
+                <dd className="whitespace-nowrap font-mono text-xs">
                   <span className={devCurrent.u > 0 ? 'text-red-400' : devCurrent.u < 0 ? 'text-blue-400' : 'text-gray-400'}>
                     {devCurrent.u > 0 ? '+' : ''}{devCurrent.u.toFixed(2)}E
                   </span>
-                  <span className="text-gray-600 mx-1">/</span>
+                  <span className="text-gray-600">/</span>
                   <span className={devCurrent.v > 0 ? 'text-red-400' : devCurrent.v < 0 ? 'text-blue-400' : 'text-gray-400'}>
                     {devCurrent.v > 0 ? '+' : ''}{devCurrent.v.toFixed(2)}N
                   </span>
-                  <span className="text-gray-500 ml-1">m/s</span>
+                  <span className="text-gray-500"> m/s</span>
                 </dd>
               </div>
             )}
@@ -998,7 +988,7 @@ function CellDetails({
           >
             {cell.biome && (
               <div className="flex justify-between">
-                <dt className="text-gray-500">{t('inspector.whittakerBiome')}</dt>
+                <dt className="text-gray-500" title={t('tooltip.whittakerBiome')}>{t('inspector.whittakerBiome')}</dt>
                 <dd className="text-green-300">{t(BIOME_LABELS[cell.biome] ?? cell.biome)}</dd>
               </div>
             )}
@@ -1022,7 +1012,7 @@ function CellDetails({
                 </dd>
               </div>
             )}
-            {cell.biogeographic_province && (
+            {showProvince && (
               <div className="flex justify-between">
                 <dt className="text-gray-500" title={t('tooltip.province')}>{t('inspector.biogeographicProvince')}</dt>
                 <dd className="font-mono">{cell.biogeographic_province}</dd>
@@ -1050,14 +1040,11 @@ function CellDetails({
                 <dd className="font-mono text-green-400">{cell.agriculture_score.toFixed(1)}</dd>
               </div>
             )}
-            {cell.domesticable_tags && cell.domesticable_tags.length > 0 && (
+            {showDomesticable && (
               <div className="flex justify-between">
                 <dt className="text-gray-500">{t('inspector.domesticable')}</dt>
-                <dd className="text-xs text-amber-300">
-                  {cell.domesticable_tags
-                    .filter((tag: string) => tag.endsWith('_high'))
-                    .map((tag: string) => t(TAG_LABELS[tag] ?? tag))
-                    .join(' · ') || '—'}
+                <dd className="text-right text-xs text-amber-300">
+                  {tags.filter((tag) => tag.endsWith('_high')).map((tag) => t(TAG_LABELS[tag] ?? tag)).join(' · ') || '—'}
                 </dd>
               </div>
             )}
@@ -1078,8 +1065,8 @@ function WindDetail({ u, v }: { u: number; v: number }) {
   const dirIdx = Math.round((Math.atan2(u, v) * 180 / Math.PI + 360) % 360 / 45) % 8
   return (
     <>
-      <div className="flex justify-between">
-        <dt className="text-gray-500">{t('inspector.windDirection')}</dt>
+      <div className="flex justify-between gap-1">
+        <dt className="text-gray-500" title={t('tooltip.windDirection')}>{t('inspector.windDirection')}</dt>
         <dd className="font-mono">{DIR_LABELS[dirIdx]} · {speed.toFixed(1)} m/s</dd>
       </div>
     </>
@@ -1092,7 +1079,7 @@ function WindDetail({ u, v }: { u: number; v: number }) {
 
 const DIR_LABELS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 
-function OceanCurrentDetail({ u, v, sstAnom }: { u: number; v: number; sstAnom: number }) {
+function OceanCurrentDetail({ u, v, sstAnom, showComponents }: { u: number; v: number; sstAnom: number; showComponents: boolean }) {
   const { t } = useTranslation('map')
   const speed = Math.sqrt(u * u + v * v) * 100  // m/s → cm/s
   const dirIdx = Math.round((Math.atan2(u, v) * 180 / Math.PI + 360) % 360 / 45) % 8
@@ -1102,10 +1089,10 @@ function OceanCurrentDetail({ u, v, sstAnom }: { u: number; v: number; sstAnom: 
   const uc = u * 100; const vc = v * 100
   return (
     <>
-      <div className="flex justify-between">
-        <dt className="text-gray-500">{t('inspector.currentDirection')}</dt>
+      <div className="flex justify-between gap-1">
+        <dt className="text-gray-500" title={t('tooltip.currentDirection')}>{t('inspector.currentDirection')}</dt>
         <dd className="font-mono" style={{ color }}>
-          {DIR_LABELS[dirIdx]}（{label}）
+          {DIR_LABELS[dirIdx]} · {label}
         </dd>
       </div>
       <div className="flex justify-between">
@@ -1114,14 +1101,10 @@ function OceanCurrentDetail({ u, v, sstAnom }: { u: number; v: number; sstAnom: 
           {speed.toFixed(2)} cm/s
         </dd>
       </div>
-      <div className="flex justify-between">
-        <dt className="text-gray-500">{t('inspector.eastComponent')}</dt>
-        <dd className="font-mono">{uc >= 0 ? '+' : ''}{uc.toFixed(1)}</dd>
-      </div>
-      <div className="flex justify-between">
-        <dt className="text-gray-500">{t('inspector.northComponent')}</dt>
-        <dd className="font-mono">{vc >= 0 ? '+' : ''}{vc.toFixed(1)}</dd>
-      </div>
+      {showComponents && <>
+        <FieldValue label={t('inspector.eastComponent')}>{uc >= 0 ? '+' : ''}{uc.toFixed(1)} cm/s</FieldValue>
+        <FieldValue label={t('inspector.northComponent')}>{vc >= 0 ? '+' : ''}{vc.toFixed(1)} cm/s</FieldValue>
+      </>}
     </>
   )
 }
@@ -1147,7 +1130,9 @@ function trialColdMonths(trial: TemperaturePreview, point: { lon: number; lat: n
 function TemperatureRow({ value, monthly, hint }: { value?: number | null; monthly: boolean; hint?: string }) {
   const { t } = useTranslation('map')
   return <div className="flex justify-between">
-    <dt className="text-gray-500">{t(monthly ? 'inspector.windowTemp' : 'inspector.periodTemp')}</dt>
+    <dt className="text-gray-500" title={t(monthly ? 'inspector.windowTemp' : 'inspector.periodTemp')}>
+      {t('inspector.meanTemp')}
+    </dt>
     <dd className="font-mono" title={hint}>{value != null && Number.isFinite(value) ? `${value.toFixed(1)} °C` : '—'}</dd>
   </div>
 }
@@ -1211,7 +1196,7 @@ function MultiCellStats({ cells, trial, seaLevelM }: { cells: InspectedCell[]; t
           <dt className="text-gray-500">{t('inspector.elevationRange')}</dt>
           <dd className="font-mono text-right">
             {isFinite(elevMin) ? `${Math.round(elevMin)}` : '—'}
-            {' ~ '}
+            {'–'}
             {isFinite(elevMax) ? `${Math.round(elevMax)}` : '—'} m
           </dd>
         </div>
@@ -1226,7 +1211,7 @@ function MultiCellStats({ cells, trial, seaLevelM }: { cells: InspectedCell[]; t
 
         {tempCount > 0 && (
           <div className="flex justify-between">
-            <dt className="text-gray-500">{t('inspector.avgTemp')}{typeof trial?.period === 'number' ? ` · ${trial.label}` : ''}</dt>
+            <dt className="text-gray-500" title={typeof trial?.period === 'number' ? trial.label : undefined}>{t('inspector.avgTemp')}</dt>
             <dd className="font-mono text-right" title={trial ? t('playground:trial.selectedSamples', { count: tempCount }) : undefined}>{(tempSum / tempCount).toFixed(1)} °C</dd>
           </div>
         )}
@@ -1351,10 +1336,9 @@ function WorldStats({ cvtMesh, planetName, yearlyData, trialMode, trial, seaLeve
             <dt className="text-gray-500">{t('inspector.tempRange')}</dt>
             <dd className="font-mono">{tempMean == null ? '—' : `${(temperature?.min ?? stats.tempMin).toFixed(0)} ~ ${(temperature?.max ?? stats.tempMax).toFixed(0)} °C`}</dd>
           </div>
-          <div className="flex justify-between">
-            <dt className="text-gray-500">{t('inspector.globalPrecip')} · {t(precipitationBasisKey(yearlyData), { days: yearlyData?.windowDays })}</dt>
-            <dd className="font-mono shrink-0">{stats.precipMean == null ? '—' : `${Math.round(stats.precipMean)} mm`}</dd>
-          </div>
+          <FieldValue label={t('inspector.globalPrecip')} hint={t('precipWindow.total', { basis: t(precipitationBasisKey(yearlyData), { days: yearlyData?.windowDays }) })}>
+            {stats.precipMean == null ? '—' : `${Math.round(stats.precipMean)} mm`}
+          </FieldValue>
           <div className="flex justify-between">
             <dt className="text-gray-500">{t('inspector.koppenCount')}</dt>
             <dd className="font-mono text-cyan-300">{stats.koppen.size || '—'}</dd>
@@ -1492,6 +1476,7 @@ export function MobileCellCard({
   inspection: ReactNode
 }) {
   const { t } = useTranslation('map')
+  const showGrid = useMapDisplaySettings((s) => s.inspectorDetails.grid === true)
   const cell = trialMode && sourceCell ? trialTerrainCell(sourceCell) : sourceCell
   const koppen = cell ? displayKoppenClass(cell, seaLevelM) : null
   const temperature = trial && cell ? sampleTemperature(trial.field, cell) : cell?.temperature_C
@@ -1515,7 +1500,7 @@ export function MobileCellCard({
       <div className="flex items-center gap-2 mb-1">
         {cell ? (
           <>
-            <span className="text-neon-cyan font-semibold">Cell #{cell.id}</span>
+            {showGrid && <span className="text-neon-cyan font-semibold">{t('inspector.cellId', { id: cell.id })}</span>}
             <span className={`px-1.5 py-0.5 rounded ${isLand ? 'bg-green-900/30 text-green-300' : 'bg-blue-900/30 text-blue-300'}`}>
               {isLand ? t('inspector.land') : t('inspector.ocean')}
             </span>

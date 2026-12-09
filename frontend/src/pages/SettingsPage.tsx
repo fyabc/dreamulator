@@ -7,7 +7,7 @@ import {
   useCrossScaleZoomStore,
   type CrossScaleZoomKey,
 } from '../stores/crossScaleZoomSettings'
-import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
+import { inspectorDetailKeys, useMapDisplaySettings } from '../stores/mapDisplaySettings'
 
 const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
   { key: 'stellarToGlobe', labelKey: 'settings.zoom.stellarToGlobe' },
@@ -31,6 +31,8 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const setParticleMode = useMapDisplaySettings((s) => s.setParticleMode)
   const showCoastlines = useMapDisplaySettings((s) => s.showCoastlines)
   const setShowCoastlines = useMapDisplaySettings((s) => s.setShowCoastlines)
+  const inspectorDetails = useMapDisplaySettings((s) => s.inspectorDetails)
+  const setInspectorDetail = useMapDisplaySettings((s) => s.setInspectorDetail)
 
   const showDevSection = !isStaticMode() || import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   const card = compact
@@ -93,6 +95,25 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
               <span className="block text-xs text-gray-400 mt-0.5">{t('settings.mapDisplay.particlesHint')}</span>
             </span>
           </label>
+        </div>
+        <div className="border-t border-space-border pt-4">
+          <fieldset className="min-w-0 space-y-3">
+            <legend className="text-sm font-medium text-gray-100">{t('settings.mapDisplay.inspector.title')}</legend>
+            {inspectorDetailKeys.map((detail) => (
+              <label key={detail} className="flex cursor-pointer items-start gap-3 text-sm text-gray-200">
+                <input
+                  type="checkbox"
+                  checked={inspectorDetails[detail] === true}
+                  onChange={(event) => setInspectorDetail(detail, event.target.checked)}
+                  className="mt-0.5 size-4 shrink-0 rounded border-space-border accent-neon-cyan"
+                />
+                <span className="min-w-0">
+                  <span className="block">{t(`settings.mapDisplay.inspector.${detail}.label`)}</span>
+                  <span className="mt-0.5 block text-xs text-gray-400">{t(`settings.mapDisplay.inspector.${detail}.hint`)}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
         </div>
       </section>
 

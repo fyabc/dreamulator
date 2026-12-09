@@ -35,8 +35,11 @@ function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMon
     : t(spec.landOnly ? 'time.landMean' : 'time.globalMean', { layer: layerLabel })
     : undefined
   const formatValue = (value: number) => Number.isFinite(value) ? `${value.toFixed(1)} ${spec?.unit}` : '—'
-  const max = plot ? Math.max(1, ...plot.means.filter(Number.isFinite).map(Math.abs)) : 1
-  const signed = plot?.means.some(value => value < 0)
+  const values = plot?.means.filter(Number.isFinite) ?? []
+  const min = Math.min(0, ...values)
+  const max = Math.max(0, ...values)
+  const range = max - min || 1
+  const zeroTop = 100 * (1 + min / range)
 
   return (
     <div className="space-y-2">
@@ -66,7 +69,9 @@ function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMon
             {plot.labelAt(monthIndex)} · {formatValue(plot.means[monthIndex])}
           </span>}
         </div>
-        <p id={hintId} className="text-[11px] text-gray-400">{t('time.chartHint')}</p>
+        <p id={hintId} className="text-[11px] text-gray-400">
+          {t(monthlyMode ? 'time.chartReturnHint' : 'time.chartHint')}
+        </p>
         <div className="flex gap-0.5" role="group" aria-label={name} aria-describedby={hintId}>
           {plot.means.map((_, slot) => {
             const index = (plot.first + slot) % plot.means.length
@@ -75,13 +80,18 @@ function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMon
             const active = monthlyMode && monthIndex === index
             const label = `${plot.labelAt(index)} · ${formatValue(value)}`
             return <button key={index} type="button" aria-pressed={active} aria-label={label} title={label}
-              disabled={!valid} onClick={() => onSelectMonth(index)}
+              disabled={!valid} onClick={() => {
+                if (active) onMonthlyModeChange(false)
+                else onSelectMonth(index)
+              }}
               className={`min-w-0 flex-1 rounded-sm px-px pb-0.5 text-[9px] tabular-nums hover:bg-neon-cyan/10 focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-40 ${active ? 'bg-neon-cyan/15 text-neon-cyan' : 'text-gray-400'}`}>
               <span className="relative block h-11" aria-hidden="true">
-                <span className={`absolute inset-x-0 h-px bg-space-border ${signed ? 'top-1/2' : 'bottom-0'}`} />
+                <span className="absolute inset-x-0 h-px bg-space-border"
+                  style={{ top: `clamp(0px, ${zeroTop}%, calc(100% - 1px))` }} />
                 {valid && <span className="absolute inset-x-0.5 rounded-[1px]" style={{
-                  height: `${Math.max(3, Math.abs(value) / max * (signed ? 48 : 96))}%`,
-                  [value < 0 ? 'top' : 'bottom']: signed ? '50%' : 0, backgroundColor: `rgb(${spec.color(value).join(',')})`,
+                  height: `${100 * Math.abs(value) / range}%`,
+                  bottom: `${100 * (Math.min(0, value) - min) / range}%`,
+                  backgroundColor: `rgb(${spec.color(value).join(',')})`,
                 }} />}
               </span>
               {slot + 1}
