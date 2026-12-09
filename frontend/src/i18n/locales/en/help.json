@@ -35,8 +35,8 @@
     },
     "ucc": {
       "label": "UCC Classification",
-      "desc": "UCC v1 classification (supply-driven hues)",
-      "detail": "Unified Climate Classification (UCC) profile v1 main-class colouring: the supply–demand grade picks the hue family (arid = warm red-orange / semi-arid = pale warm / transitional = olive-gold / humid = green — the Köppen reading habit where dry is warm-coloured), and the thermal band (polar/cold/temperate/tropical) shifts value within the family (colder = greyer); ocean cells use deep blues with the thermal band only (no supply axis). Classes are computed at export time with frozen, globally shared thresholds — the frontend never re-classifies. Modifiers (strong seasonality / seasonal water stress) appear in the cell panel's climate descriptors group. The layer is empty on exports that predate the classification fields. Mutually exclusive with other thematic layers (single thematic slot, radio)."
+      "desc": "Colour by thermal band and supply–demand grade",
+      "detail": "Enable Experimental features in the API version to view Unified Climate Classification (UCC). On land, hue indicates the supply–demand grade and shade indicates the thermal band. The ocean uses thermal bands alone. Model grid shows the classes stored in the data file. If the monthly and yearly data match, Smooth reclassifies interpolated temperature and precipitation. Climate descriptors in the inspector still show the original grid class, modifiers and statistics."
     },
     "koppen": {
       "label": "Köppen Climate",
@@ -363,7 +363,7 @@
         },
         {
           "title": "Cell readings",
-          "content": "The metrics panel switches by selection:\n\n**0 selected** — shows the hovered cell (coords, elevation, crust, plate, climate); leaving → planet summary\n**1 selected** — locks that cell (no jump back on mouse leave)\n**>1 selected** — multi-select stats (count, area, elevation range/mean, mean temp/precip, dominant Köppen)\n\nSelected cells highlight yellow; hovered cells highlight blue.\n\nThe single-cell「📊 Climate descriptors」group shows the continuous UCC descriptors (time-weighted mean temperature, seasonal range, time below 0°C, reference-year precipitation, aridity index AI, same-period deficit, precipitation concentration), independent of monthly mode; maps without a climate build (including the Earth reference root) show a fallback hint instead."
+          "content": "The metrics panel switches by selection:\n\n**0 selected** — shows the hovered cell (coords, elevation, crust, plate, climate); leaving → planet summary\n**1 selected** — locks that cell (no jump back on mouse leave)\n**>1 selected** — multi-select stats (count, area, elevation range/mean, mean temp/precip, dominant Köppen)\n\nSelected cells highlight yellow; hovered cells highlight blue."
         }
       ]
     },

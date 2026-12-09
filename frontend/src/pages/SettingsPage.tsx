@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import LanguageSwitcher from '../components/LanguageSwitcher'
-import { isStaticMode } from '../api/mode'
-import { useDeveloperMode, useDevModeStore } from '../stores/devModeStore'
+import { experimentalFeaturesAvailable } from '../api/mode'
+import { developerModeAvailable, useDeveloperMode, useDevModeStore } from '../stores/devModeStore'
 import { useExperimentalStore } from '../stores/experimentalStore'
 import {
   useCrossScaleZoomStore,
@@ -34,7 +34,6 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const inspectorDetails = useMapDisplaySettings((s) => s.inspectorDetails)
   const setInspectorDetail = useMapDisplaySettings((s) => s.setInspectorDetail)
 
-  const showDevSection = !isStaticMode() || import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   const card = compact
     ? 'rounded-lg border border-space-border bg-space-bg/60 p-4 space-y-3'
     : 'rounded-xl border border-space-border bg-space-panel p-5 space-y-4'
@@ -148,11 +147,11 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
       </section>
 
       {/* Developer & Experimental */}
-      {showDevSection && (
+      {developerModeAvailable && (
         <section className={card}>
           <div>
-            <h2 className="text-base font-medium text-gray-100">{t('settings.developer.title')}</h2>
-            <p className="text-xs text-gray-400 mt-0.5">{t('settings.developer.desc')}</p>
+            <h2 className="text-base font-medium text-gray-100">{t(experimentalFeaturesAvailable ? 'settings.developer.title' : 'devMode.toggle')}</h2>
+            {experimentalFeaturesAvailable && <p className="text-xs text-gray-400 mt-0.5">{t('settings.developer.desc')}</p>}
           </div>
           <div className="space-y-3">
             <label
@@ -168,7 +167,7 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
               />
               <span>{t('devMode.toggle')}</span>
             </label>
-            {!isStaticMode() && (
+            {experimentalFeaturesAvailable && (
               <label className="flex items-center gap-3 text-sm text-gray-200 cursor-pointer">
                 <input
                   type="checkbox"

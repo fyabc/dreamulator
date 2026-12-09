@@ -1,28 +1,36 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
+import type { YearlyClimateData } from '../../api/yearlyClimate'
 import type { ClimateRasterTerrain } from './climateDownscale'
-import { hasKoppenMonths, type KoppenRasterInput } from './koppenDownscale'
+import { hasKoppenMonths } from './koppenDownscale'
 import { makeTexture } from './layerBakes'
 import type { CVTMesh } from './types'
+import type { ClimateClassWorkerInput } from './climateClassDownscale.worker'
+import { uccDownscaleSettings } from './uccDownscale'
 
-export function useKoppenDownscale(active: boolean, enabled: boolean, monthly: MonthlyClimateData | null,
+export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled: boolean,
+  monthly: MonthlyClimateData | null, yearly: YearlyClimateData | null,
   mesh: CVTMesh | null, cellIds: Uint32Array | null, meshWidth: number, meshHeight: number,
   seaLevelM: number, native: ClimateRasterTerrain | null, coastlines = false) {
-  const input = useMemo<KoppenRasterInput | null>(() => {
-    if (!active || !mesh || !cellIds || !monthly || !hasKoppenMonths(monthly, mesh.cells.length)) return null
-    if (!mesh.cells.some(cell => cell.koppen_class || Number.isFinite(cell.temperature_coldest_month_C))) return null
-    return {
+  const ucc = useMemo(() => kind === 'ucc' && monthly ? uccDownscaleSettings(monthly, yearly) : null,
+    [kind, monthly, yearly])
+  const input = useMemo<ClimateClassWorkerInput | null>(() => {
+    if (!kind || !mesh || !cellIds || !monthly || !hasKoppenMonths(monthly, mesh.cells.length)) return null
+    if (kind === 'ucc' && !ucc) return null
+    if (kind === 'koppen' && !mesh.cells.some(cell => cell.koppen_class || Number.isFinite(cell.temperature_coldest_month_C))) return null
+    const common = {
       cells: mesh.cells.map(({ id, elevation, water_class, koppen_class }) => ({ id, elevation, water_class, koppen_class })),
       cellIds, meshWidth, meshHeight, width: Math.min(meshWidth, 4096), height: Math.min(meshHeight, 2048),
       seaLevelM, native, coastlines, tMonthly: monthly.tMonthly, pMonthly: monthly.pMonthly,
     }
-  }, [active, mesh, cellIds, monthly, meshWidth, meshHeight, seaLevelM, native, coastlines])
-  const [cachedResult, setResult] = useState<{ input: KoppenRasterInput; pixels: Uint8Array | null } | null>(null)
+    return ucc ? { ...common, kind: 'ucc', ...ucc } : { ...common, kind: 'koppen' }
+  }, [kind, ucc, mesh, cellIds, monthly, meshWidth, meshHeight, seaLevelM, native, coastlines])
+  const [cachedResult, setResult] = useState<{ input: ClimateClassWorkerInput; pixels: Uint8Array | null } | null>(null)
   const result = cachedResult?.input === input ? cachedResult : null
 
   useEffect(() => {
     if (!input || !enabled || result) return
-    const worker = new Worker(new URL('./koppenDownscale.worker.ts', import.meta.url), { type: 'module' })
+    const worker = new Worker(new URL('./climateClassDownscale.worker.ts', import.meta.url), { type: 'module' })
     const finish = (pixels: Uint8Array | null) => {
       worker.terminate()
       setResult({ input, pixels })

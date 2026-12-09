@@ -11,6 +11,7 @@
  */
 
 import type { ColorMode } from '../../viewers/map/types'
+import { experimentalFeaturesAvailable } from '../../api/mode'
 
 /** Minimal translation function shape (matches i18next's `t`). */
 type TFunc = (key: string, options?: Record<string, unknown>) => string
@@ -423,7 +424,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     id: `map-${g.id}`,
     title: g.label,
     icon: g.icon,
-    render: (t: TFunc) => LAYER_HELP.filter((l) => l.group === g.id).map((l) => ({
+    render: (t: TFunc) => LAYER_HELP.filter(l => l.group === g.id && (!l.experimentalOnly || experimentalFeaturesAvailable)).map((l) => ({
       title: t(l.label),
       content: `${t(l.detail)}\n\n${t('help:layerEntrySuffix', { opacity: Math.round(l.defaultOpacity * 100), kind: t(kindKey(l.kind)) })}`,
     })),

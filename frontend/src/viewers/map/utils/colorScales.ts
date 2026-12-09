@@ -31,6 +31,12 @@ export const KOPPEN_COLORS: Record<string, string> = palettesJson.categorical.ko
  *  family (colder = greyer). */
 export const UCC_COLORS: Record<string, string> = palettesJson.categorical.ucc
 
+/** Use a neutral land tint or the marine palette when there is no supply grade. */
+export function uccClassColor(thermal: string, supply: string | null, isOcean: boolean): string | undefined {
+  const key = supply ? `${thermal}/${supply}` : isOcean ? thermal : `${thermal}/na`
+  return UCC_COLORS[key]
+}
+
 /** Whittaker biome colors (categorical, 12 land + ocean). */
 export const WHITTAKER_COLORS: Record<string, string> = palettesJson.categorical.whittaker
 

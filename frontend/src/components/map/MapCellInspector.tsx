@@ -26,8 +26,9 @@ import { climateWindowLabel, countSubzeroMonths } from './climateTime'
 import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
 import { sampleTemperature, summarizeTemperature, type TemperaturePreview } from '../../playground/temperaturePreview'
 import { trialTerrainCell, type InspectedCell } from '../../viewers/map/trialInspection'
-import { displayKoppenClass } from '../../viewers/map/koppenDownscale'
+import { displayKoppenClass, koppenClassColor } from '../../viewers/map/koppenDownscale'
 import { isOceanCell } from '../../viewers/map/scalarLayers'
+import { uccClassColor } from '../../viewers/map/utils/colorScales'
 import AtlasIcon from '../AtlasIcon'
 import { CoordinateFields, FieldGroup, FieldValue, MapInspectorBody } from './MapInspectorFields'
 
@@ -119,6 +120,23 @@ const KOPPEN_NAMES: Record<string, string> = {
   ET: 'koppen.ET', EF: 'koppen.EF',
   Ocean: 'koppen.Ocean',
   SeaTrop: 'koppen.SeaTrop', SeaTemp: 'koppen.SeaTemp',
+}
+
+function ClimateClassCode({ code, color, hint }: { code: string; color?: string; hint?: string }) {
+  if (!color) return <span className="font-mono text-gray-400" title={hint}>{code}</span>
+
+  // Relative sRGB luminance. Above this crossover black gives higher contrast than white.
+  const rgb = Number.parseInt(color.slice(1), 16)
+  const linear = (shift: number) => {
+    const channel = ((rgb >> shift) & 0xff) / 255
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  }
+  const luminance = 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+  return <span
+    className="inline-block whitespace-nowrap rounded px-1 font-mono font-medium"
+    style={{ backgroundColor: color, color: luminance > 0.179 ? '#000' : '#fff' }}
+    title={hint}
+  >{code}</span>
 }
 
 const BIOME_LABELS: Record<string, string> = {
@@ -470,6 +488,9 @@ function CellDetails({
   // demand model's domain, …) shows the plain thermal name — the status rows
   // below carry the reason.
   const uccIsOcean = cell.water_class != null ? cell.water_class === 'ocean' : cell.elevation < 0
+  const uccColor = uccThermal && (uccSupplyCode === 255 || uccSupply)
+    ? uccClassColor(uccThermal, uccSupply ?? null, uccIsOcean)
+    : undefined
   const uccClassKey = uccThermal
     ? uccSupply
       ? `uccClass.${uccThermal}/${uccSupply}`
@@ -723,9 +744,9 @@ function CellDetails({
             {koppen && (
               <div className="flex justify-between gap-1">
                 <dt className="text-gray-500" title={t('tooltip.koppen')}>{t('inspector.koppenClimate')}</dt>
-                <dd className="text-right text-cyan-300">
-                  {t(KOPPEN_NAMES[koppen] ?? koppen)}
-                  <span className="text-gray-500 ml-1">({koppen})</span>
+                <dd className="text-right">
+                  {t(KOPPEN_NAMES[koppen] ?? koppen)}{' '}
+                  <ClimateClassCode code={koppen} color={koppenClassColor(koppen)} />
                 </dd>
               </div>
             )}
@@ -788,7 +809,7 @@ function CellDetails({
             {hasCurrent && (
               <OceanCurrentDetail u={currentEast} v={currentNorth} sstAnom={cell.sst_anomaly_c ?? 0} showComponents={details.currents === true} />
             )}
-            {details.climate === true && yearlyData?.profile && (
+            {details.climate === true && yearlyData && (
               <div>
                 <button
                   type="button"
@@ -800,7 +821,7 @@ function CellDetails({
                 </button>
                 {showDecl && (
                   <div className="mt-1 ml-3 space-y-0.5 text-[10px] text-gray-500">
-                    <div>{t('inspector.uccProfile', { profile: yearlyData.profile })}</div>
+                    {experimental && yearlyData.profile && <div>{t('inspector.uccProfile', { profile: yearlyData.profile })}</div>}
                     {yearlyData.climateState && (
                       <div>
                         {t('inspector.declClimateState')}:{' '}
@@ -858,11 +879,11 @@ function CellDetails({
             key={`yearly-${displayMode}-${highlightGroup}`}
             defaultOpen={displayMode === 'full' || highlightGroup === 'climate'}
           >
-            {uccClassKey && (
+            {uccShortCode && (
               <div className="flex justify-between">
                 <dt className="text-gray-500" title={t('tooltip.uccClass')}>{t('inspector.uccClass')}</dt>
-                <dd className="font-mono" title={uccFullName ?? undefined}>
-                  {uccShortCode}
+                <dd>
+                  <ClimateClassCode code={uccShortCode} color={uccColor} hint={uccFullName ?? undefined} />
                 </dd>
               </div>
             )}
@@ -1227,9 +1248,9 @@ function MultiCellStats({ cells, trial, seaLevelM }: { cells: InspectedCell[]; t
             <div className="border-t border-space-border pt-1 mt-1" />
             <div className="flex justify-between">
               <dt className="text-gray-500">{t('inspector.dominantClimate')}</dt>
-              <dd className="text-cyan-300">
-                {t(KOPPEN_NAMES[dominantKoppen] ?? dominantKoppen)}
-                <span className="text-gray-500 ml-1">({dominantKoppen})</span>
+              <dd className="text-right">
+                {t(KOPPEN_NAMES[dominantKoppen] ?? dominantKoppen)}{' '}
+                <ClimateClassCode code={dominantKoppen} color={koppenClassColor(dominantKoppen)} />
               </dd>
             </div>
             <p className="text-[10px] text-gray-600">
@@ -1530,7 +1551,10 @@ export function MobileCellCard({
             {t('inspector.elevation')} {elevM >= 0 ? '+' : ''}{elevM.toFixed(1)}m
           </span>
           {koppen && (
-            <span className="text-cyan-300">{t(KOPPEN_NAMES[koppen] ?? koppen)}</span>
+            <span>
+              {t(KOPPEN_NAMES[koppen] ?? koppen)}{' '}
+              <ClimateClassCode code={koppen} color={koppenClassColor(koppen)} />
+            </span>
           )}
           {temperature != null && <span>{temperature.toFixed(1)}°C</span>}
           {cell.precipitation_mm != null && <span>{Math.round(cell.precipitation_mm)}mm</span>}

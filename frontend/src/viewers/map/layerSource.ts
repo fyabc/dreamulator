@@ -80,7 +80,7 @@ export function layerSourcePlan(input: LayerSourceInput): LayerSourcePlan | null
     const ids = input.observedRaster ? ['grid', 'observedRaster'] : ['grid']
     return { kind: 'observed', value: input.observedDetail && input.observedRaster ? 'observedRaster' : 'grid', ids }
   }
-  if (layer === 'koppen' || isScalarLayer(layer)) {
+  if (layer === 'koppen' || layer === 'ucc' || isScalarLayer(layer)) {
     return { kind: 'climate', value: input.smooth && input.smoothAvailable ? 'smooth' : 'grid',
       ids: input.smoothAvailable ? ['grid', 'smooth'] : ['grid'] }
   }

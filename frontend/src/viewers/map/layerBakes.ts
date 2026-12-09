@@ -28,12 +28,12 @@ import type { CVTMesh, BoundaryType } from './types'
 import type { CellIdMap } from './useCellIdMap'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { YearlyClimateData } from '../../api/yearlyClimate'
-import { displayKoppenClass, marineKoppenBands } from './koppenDownscale'
+import { displayKoppenClass, koppenClassColor } from './koppenDownscale'
 import { scalarColor, scalarMonthValues, scalarScale, scalarValue, type ScalarLayer } from './scalarLayers'
 import {
   PLATE_COLORS,
   KOPPEN_COLORS,
-  UCC_COLORS,
+  uccClassColor,
   WHITTAKER_COLORS,
   SOIL_COLORS,
 } from './utils/colorScales'
@@ -426,7 +426,7 @@ function buildCellPalettes(
 
     // Köppen thematic
     const kc = displayKoppenClass(cell, seaLevel)
-    const climateColor = kc === 'SeaTrop' || kc === 'SeaTemp' ? marineKoppenBands[kc] : kc && KOPPEN_COLORS[kc]
+    const climateColor = kc && koppenClassColor(kc)
     if (climateColor) {
       koppen.set(cell.id, hexRgb(climateColor))
     } else if (isOcean) {
@@ -780,8 +780,7 @@ export function bakeUccLayer(
     // neutral `<thermal>/na` land tints — never the ocean colour.
     const cell = cvtMesh.cells[i]
     const isOcean = cell.water_class != null ? cell.water_class === 'ocean' : cell.elevation < 0
-    const key = supply ? `${thermal}/${supply}` : isOcean ? thermal : `${thermal}/na`
-    const hex = UCC_COLORS[key]
+    const hex = uccClassColor(thermal, supply, isOcean)
     if (hex == null) continue
     colors.set(cell.id, hexRgb(hex))
   }

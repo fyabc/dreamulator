@@ -43,13 +43,14 @@ import { solarDeclinationDeg } from '../utils/solar'
 import useCellIdMap from './useCellIdMap'
 import { useMonthlyClimate } from './useMonthlyClimate'
 import { isScalarLayer } from './scalarLayers'
-import { useKoppenDownscale } from './useKoppenDownscale'
+import { useClimateClassDownscale } from './useClimateClassDownscale'
 import { koppenProductFor } from './observedKoppen'
 import { useObservedKoppen } from './useObservedKoppen'
 import { isMonthlyLayer, monthFromSearch } from '../../components/map/climateTime'
 import { useYearlyClimate } from './useYearlyClimate'
 import { useUccLayer } from './useUccLayer'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
+import { useExperimentalStore } from '../../stores/experimentalStore'
 import type { EbmMapView } from './useTemperatureTrialPreview'
 import type { ColorMode, CVTMesh, MapMetadata, VoronoiCell } from './types'
 
@@ -150,7 +151,7 @@ export interface PlanetViewState {
 
   // --- Monthly/UCC climate products ---
   scalarThematic: ReturnType<typeof useMonthlyClimate>['texture']
-  koppenTexture: ReturnType<typeof useKoppenDownscale>['texture']
+  koppenTexture: ReturnType<typeof useClimateClassDownscale>['texture']
   monthlyData: ReturnType<typeof useMonthlyClimate>['data']
   monthlyLoading: boolean
   monthlyMonth: number
@@ -530,6 +531,8 @@ export function usePlanetViewState(
     elevation, width: elevationDims.w, height: elevationDims.h, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM,
   } : null, [importedElevation, elevation, meta, elevationDims, seaLevelM])
   const koppenActive = activeMainLayer === 'koppen'
+  const experimental = useExperimentalStore((state) => state.experimental)
+  const uccActive = experimental && activeMainLayer === 'ucc'
   const legacyObservation = worldName === 'earth' && selectedPlanet === 'planet_earth' && !selectedBranch &&
     formalMeta?.pipeline_version === 'etopo1-import'
   const koppenProduct = koppenProductFor(formalMeta?.koppen, legacyObservation, !!ebm)
@@ -540,25 +543,26 @@ export function usePlanetViewState(
     worldName, planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
     trialData: ebm?.result.monthly,
     field: isScalarLayer(activeMainLayer) ? activeMainLayer : null,
-    active: koppenActive || monthlyMode || isMonthlyLayer(activeColorMode),
+    active: koppenActive || uccActive || monthlyMode || isMonthlyLayer(activeColorMode),
     monthlyMode, downscale, native, seaLevelM,
     cvtMesh: cvtMesh ?? null, cellIdMap,
     ...meshTextureSize, flipHorizontal: false,
   })
-  const koppenDownscale = useKoppenDownscale(koppenActive && koppenProduct.source === 'model' && koppenProduct.same_grid_monthly,
-    downscale, monthlyData, cvtMesh ?? null, cellIdMap,
-    meshTextureSize.width, meshTextureSize.height, seaLevelM, native, showCoastlines)
-  const koppenTexture = observedKoppen.texture ?? koppenDownscale.texture
-  // The smooth picture needs the mesh (and, for Köppen, a full year of monthly data).
-  const smoothAvailable = koppenActive ? koppenDownscale.available
-    : isScalarLayer(activeMainLayer) && Boolean(cvtMesh)
   const officialYearly = useYearlyClimate(ebm || !useOfficialMap ? undefined : worldName, selectedPlanet, selectedBranch)
   const yearlyProduct = ebm ? ebm.result.yearly : officialYearly
   const yearlyData = yearlyProduct && cvtMesh && yearlyProduct.numCells === cvtMesh.cells.length ? yearlyProduct : null
-  const uccTexture = useUccLayer(
-    yearlyData, cvtMesh ?? null, cellIdMap,
+  const classification = uccActive ? 'ucc'
+    : koppenActive && koppenProduct.source === 'model' && koppenProduct.same_grid_monthly ? 'koppen' : null
+  const climateClass = useClimateClassDownscale(classification, downscale, monthlyData, yearlyData,
+    cvtMesh ?? null, cellIdMap, meshTextureSize.width, meshTextureSize.height, seaLevelM, native, showCoastlines)
+  const koppenTexture = observedKoppen.texture ?? (koppenActive ? climateClass.texture : null)
+  const smoothAvailable = koppenActive || uccActive ? climateClass.available
+    : isScalarLayer(activeMainLayer) && Boolean(cvtMesh)
+  const uccGrid = useUccLayer(
+    experimental ? yearlyData : null, cvtMesh ?? null, cellIdMap,
     meshTextureSize.width, meshTextureSize.height, false,
   )
+  const uccTexture = (uccActive ? climateClass.texture : null) ?? uccGrid
 
   useEffect(() => {
     setSearchParams((prev) => {
@@ -712,7 +716,7 @@ export function usePlanetViewState(
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer, activeColorMode,
     monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
-    downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: koppenDownscale.pending,
+    downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: climateClass.pending,
     observedPending: observedKoppen.pending, observedFailed: observedKoppen.failed,
     koppenObserved: koppenActive && koppenProduct.source === 'observed', koppenObservedRaster: observedRaster,
     particleMode, setParticleMode, hillshade, setHillshade, showCoastlines,

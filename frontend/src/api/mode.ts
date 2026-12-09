@@ -7,3 +7,6 @@
 
 export const isStaticMode = (): boolean =>
   import.meta.env.VITE_STATIC_MODE === 'true'
+
+/** Shared deployment gate for experimental settings and their consumers. */
+export const experimentalFeaturesAvailable = !isStaticMode()
