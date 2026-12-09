@@ -16,6 +16,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import * as THREE from 'three'
 import useIsDesktop from '../../hooks/useIsDesktop'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -28,10 +29,16 @@ import type { TemperatureOrigin } from '../../playground/temperatureDraft'
 import { saveLastWorld } from '../../utils/lastWorld'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import { initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
-import type { LayerState, MapLayerDetail } from '../../components/map/MapLayerPanel'
+import type { LayerState } from '../../components/map/MapLayerPanel'
 import { decodePngToFloat32 } from './utils/imageCodec'
 import { readElevationPng } from '../packs/elevationRaster'
-import { hasOriginalTerrain, meshTextureDimensions, terrainSourceFor, type TerrainSource } from './elevationSource'
+import {
+  hasOriginalTerrain, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
+  type BaseSource, type ElevationRaster, type TerrainSource,
+} from './elevationSource'
+import { maxTextureSize } from './displayTexture'
+import { decodeTruthBase, useTruthTexture } from './useTruthBase'
+import { truthTierWidth } from './truthBaseImage'
 import { solarDeclinationDeg } from '../utils/solar'
 import useCellIdMap from './useCellIdMap'
 import { useMonthlyClimate } from './useMonthlyClimate'
@@ -42,6 +49,7 @@ import { useObservedKoppen } from './useObservedKoppen'
 import { isMonthlyLayer, monthFromSearch } from '../../components/map/climateTime'
 import { useYearlyClimate } from './useYearlyClimate'
 import { useUccLayer } from './useUccLayer'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import type { EbmMapView } from './useTemperatureTrialPreview'
 import type { ColorMode, CVTMesh, MapMetadata, VoronoiCell } from './types'
 
@@ -67,11 +75,30 @@ export interface PlanetViewState {
   handleMonthlyModeChange: (mode: boolean) => void
   selectMonth: (index: number) => void
   displayingMonthly: boolean
-  layerDetail: (available: ReadonlySet<ColorMode>) => MapLayerDetail | undefined
+  /** Smooth (interpolated) picture for climate layers (?detail=downscaled). */
+  downscale: boolean
+  setDownscale: (enabled: boolean) => void
+  /** Earth's observed Köppen: the original Beck raster instead of the cell classes. */
+  observedDetail: boolean
+  setObservedDetail: (enabled: boolean) => void
+  /** Whether the smooth picture can be computed for the active main layer. */
+  smoothAvailable: boolean
+  /** The smooth picture is being computed (Köppen reclassification); the grid shows meanwhile. */
+  smoothPending: boolean
+  observedPending: boolean
+  observedFailed: boolean
+  /** The active Köppen layer is Earth's observed product, and whether its original raster is published. */
+  koppenObserved: boolean
+  koppenObservedRaster: boolean
 
   // --- Particle-flow display for wind / ocean-current layers (?particles=1) ---
   particleMode: boolean
   setParticleMode: (v: boolean) => void
+  /** Real-time GPU hillshade relief on the terrain layer (?relief=1). */
+  hillshade: boolean
+  setHillshade: (v: boolean) => void
+  /** Draw coastline outlines on thematic layers (from mapDisplaySettings). */
+  showCoastlines: boolean
 
   // --- Lighting (?sun=&season=&night=, shared with the other view) ---
   sunLongitudeDeg: number
@@ -104,9 +131,18 @@ export interface PlanetViewState {
   elevationDims: { w: number; h: number }
   /** L1 display colour image (backend-rendered); null while absent or loading. */
   displayBlob: Blob | null
+  /** Data behind the terrain and land/sea bakes (raster or mesh). */
   terrainSource: TerrainSource
-  setTerrainSource: (source: TerrainSource) => void
-  canSelectTerrainSource: boolean
+  /** Terrain picture source (?terrain=): display raster, elevation truth,
+   *  imported heightmap or model mesh, whichever the world offers. */
+  baseSource: BaseSource
+  baseSourceOptions: BaseSource[]
+  setBaseSource: (source: BaseSource) => void
+  /** Elevation truth, decoded only while it is the terrain source. */
+  truthRaster: ElevationRaster | null
+  truthImage: THREE.Texture | null
+  truthPending: boolean
+  truthFailed: boolean
   meshTextureSize: { width: number; height: number }
   cvtMesh: CVTMesh | null
   voronoiCells: VoronoiCell[]
@@ -169,20 +205,14 @@ export function usePlanetViewState(
   }
 
   // --- Layers (?layer= deep link, slot semantics identical to panel clicks) ---
+  const hadLayerParam = useRef(searchParams.has('layer'))
+  const satelliteDefaultApplied = useRef<string | null>(null)
   const [officialLayers, setOfficialLayers] = useState<LayerState>(() =>
     initialLayerState(searchParams.get('layer'), worldName === 'earth'))
   const layerState = ebm?.layers ?? officialLayers
   const setLayerState = ebm?.setLayers ?? setOfficialLayers
   const activeMainLayer = activeMainLayerId(layerState)
   const officialMainLayer = activeMainLayerId(officialLayers)
-  useEffect(() => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (officialMainLayer && officialMainLayer !== 'terrain') next.set('layer', officialMainLayer)
-      else next.delete('layer')
-      return next
-    }, { replace: true })
-  }, [officialMainLayer, setSearchParams])
 
   const [officialMonthlyMode, setOfficialMonthlyMode] = useState(
     () => searchParams.get('monthly') === '1' || searchParams.get('play') === '1',
@@ -224,15 +254,33 @@ export function usePlanetViewState(
 
   // --- Particle-flow display (wind / current layers) ---
   // URL-backed so the 2D↔3D switch and shared links keep the display style.
-  const particleMode = searchParams.get('particles') === '1'
+  const storedParticleMode = useMapDisplaySettings((s) => s.particleMode)
+  const setStoredParticleMode = useMapDisplaySettings((s) => s.setParticleMode)
+  const storedHillshade = useMapDisplaySettings((s) => s.hillshade)
+  const setStoredHillshade = useMapDisplaySettings((s) => s.setHillshade)
+  const showCoastlines = useMapDisplaySettings((s) => s.showCoastlines)
+  const particleMode = searchParams.get('particles') === '1' || storedParticleMode
   const setParticleMode = useCallback((v: boolean) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (v) next.set('particles', '1')
-      else next.delete('particles')
-      return next
-    }, { replace: true })
-  }, [setSearchParams])
+    setStoredParticleMode(v)
+    if (!v && searchParams.has('particles')) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('particles')
+        return next
+      }, { replace: true })
+    }
+  }, [setStoredParticleMode, searchParams, setSearchParams])
+  const hillshade = searchParams.get('relief') === '1' || storedHillshade
+  const setHillshade = useCallback((v: boolean) => {
+    setStoredHillshade(v)
+    if (!v && searchParams.has('relief')) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('relief')
+        return next
+      }, { replace: true })
+    }
+  }, [setStoredHillshade, searchParams, setSearchParams])
 
   const activeColorMode = inspectionLayerId(layerState)
 
@@ -337,6 +385,27 @@ export function usePlanetViewState(
   const metaError = useOfficialMap && formalMetaError
   const elevError = useOfficialMap && formalElevationError
 
+  const defaultMainLayer = formalMeta?.display_color ? 'satellite' : 'terrain'
+  // When a world ships a display raster and the URL did not pick a layer,
+  // default to the satellite imagery layer once per planet/branch load.
+  useEffect(() => {
+    const key = `${worldName ?? ''}:${selectedPlanet}:${selectedBranch ?? ''}`
+    if (!formalMeta?.display_color || hadLayerParam.current || satelliteDefaultApplied.current === key) return
+    satelliteDefaultApplied.current = key
+    setOfficialLayers(prev => {
+      if (activeMainLayerId(prev) !== 'terrain') return prev
+      return { ...prev, layers: { ...prev.layers, terrain: 0, satellite: 1 } }
+    })
+  }, [formalMeta?.display_color, worldName, selectedPlanet, selectedBranch])
+  useEffect(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (officialMainLayer && officialMainLayer !== defaultMainLayer) next.set('layer', officialMainLayer)
+      else next.delete('layer')
+      return next
+    }, { replace: true })
+  }, [officialMainLayer, defaultMainLayer, setSearchParams])
+
   // Decode the elevation PNG once per blob — both pages render from the same
   // Float32Array; the 3D texture bake also needs the decoded dimensions.
   const importedElevation = Boolean(meta?.elevation_import)
@@ -410,14 +479,39 @@ export function usePlanetViewState(
   }, [meta, desktopLayout])
   const cellIdMap = useCellIdMap({ cvtMesh: cvtMesh ?? null, ...meshTextureSize })
   const hasMesh = Boolean(cvtMesh?.cells.length)
-  const terrainSource = terrainSourceFor(meta, hasMesh, !!elevation, searchParams.get('terrain'))
-  const canSelectTerrainSource = originalTerrain && !!elevation && hasMesh
-  const setTerrainSource = (source: TerrainSource) => setSearchParams((prev) => {
-    const next = new URLSearchParams(prev)
-    if (source === 'raster') next.delete('terrain')
-    else next.set('terrain', source)
-    return next
+  // --- Terrain picture source (?terrain=) ---
+  // The elevation truth is an 8192 × 4096 raster (about 270 MB decoded with
+  // its picture), so it is offered on the desktop layout only.
+  const truthMeta = useOfficialMap ? truthRasterMeta(formalMeta) : null
+  const baseSourceOptions = terrainSourceOptions(meta, hasMesh, !!elevation, desktopLayout && truthMeta !== null)
+  const baseSourceDefault = terrainSourceFor(baseSourceOptions, meta, null)
+  const baseSource = terrainSourceFor(baseSourceOptions, meta, searchParams.get('terrain'))
+  const terrainSource = terrainBaseFor(baseSource, meta, hasMesh)
+  const setBaseSource = useCallback((source: BaseSource) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (source === baseSourceDefault) next.delete('terrain')
+      else next.set('terrain', source)
+      return next
+    }, { replace: true })
+  }, [setSearchParams, baseSourceDefault])
+  const truthWanted = truthMeta !== null && (
+    (activeMainLayer === 'terrain' && baseSource === 'truth') ||
+    (activeMainLayer === 'satellite' && hillshade && desktopLayout)
+  )
+  const { data: truthBase, isLoading: truthLoading, isError: truthError } = useQuery({
+    queryKey: ['truthBase', worldName, selectedPlanet, selectedBranch],
+    queryFn: async () => {
+      if (!truthMeta) throw new Error('This world has no elevation truth')
+      const blob = await api.getTruthPngBlob(worldName!, selectedPlanet, selectedBranch)
+      if (!blob) throw new Error('No elevation truth was published for this world')
+      return decodeTruthBase(blob, truthMeta, meta?.sea_level_m ?? 0, truthTierWidth(truthMeta.width, maxTextureSize()))
+    },
+    enabled: truthWanted && !!worldName && !!selectedPlanet,
+    retry: false,
+    staleTime: Infinity,
   })
+  const truthImage = useTruthTexture(truthWanted ? truthBase ?? null : null)
 
   // --- Lighting (?sun=&season=&night=) ---
   const [sunLongitudeDeg, setSunLongitudeDeg] = useState(() => {
@@ -453,21 +547,11 @@ export function usePlanetViewState(
   })
   const koppenDownscale = useKoppenDownscale(koppenActive && koppenProduct.source === 'model' && koppenProduct.same_grid_monthly,
     downscale, monthlyData, cvtMesh ?? null, cellIdMap,
-    meshTextureSize.width, meshTextureSize.height, seaLevelM, native)
+    meshTextureSize.width, meshTextureSize.height, seaLevelM, native, showCoastlines)
   const koppenTexture = observedKoppen.texture ?? koppenDownscale.texture
-  const layerDetail: PlanetViewState['layerDetail'] = available => {
-    if (koppenActive && koppenProduct.source === 'observed') {
-      return available.has('koppen') ? {
-        observed: true, downscaled: observedRaster && observedDetail && !observedKoppen.failed,
-        available: observedRaster, pending: observedKoppen.pending, failed: observedKoppen.failed, onChange: setObservedDetail,
-      } : undefined
-    }
-    return {
-      downscaled: downscale, onChange: setDownscale, pending: koppenDownscale.pending,
-      available: koppenDownscale.available ||
-        (Boolean(cvtMesh) && isScalarLayer(activeMainLayer) && available.has(activeMainLayer)),
-    }
-  }
+  // The smooth picture needs the mesh (and, for Köppen, a full year of monthly data).
+  const smoothAvailable = koppenActive ? koppenDownscale.available
+    : isScalarLayer(activeMainLayer) && Boolean(cvtMesh)
   const officialYearly = useYearlyClimate(ebm || !useOfficialMap ? undefined : worldName, selectedPlanet, selectedBranch)
   const yearlyProduct = ebm ? ebm.result.yearly : officialYearly
   const yearlyData = yearlyProduct && cvtMesh && yearlyProduct.numCells === cvtMesh.cells.length ? yearlyProduct : null
@@ -579,7 +663,7 @@ export function usePlanetViewState(
   const [importMsg, setImportMsg] = useState<ImportMessage | null>(null)
   const handleImported = useCallback(
     (r: ImportElevationResult) => {
-      for (const key of ['elevationBlob', 'voronoi', 'cvtMesh', 'plates', 'mapMeta']) {
+      for (const key of ['elevationBlob', 'truthBase', 'voronoi', 'cvtMesh', 'plates', 'mapMeta']) {
         queryClient.invalidateQueries({
           queryKey: [key, worldName, selectedPlanet, selectedBranch],
         })
@@ -627,8 +711,11 @@ export function usePlanetViewState(
     selectedBranch,
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer, activeColorMode,
-    monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly, layerDetail,
-    particleMode, setParticleMode,
+    monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
+    downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: koppenDownscale.pending,
+    observedPending: observedKoppen.pending, observedFailed: observedKoppen.failed,
+    koppenObserved: koppenActive && koppenProduct.source === 'observed', koppenObservedRaster: observedRaster,
+    particleMode, setParticleMode, hillshade, setHillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
     selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError,
@@ -636,7 +723,10 @@ export function usePlanetViewState(
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
     worldPlanetsError, platesError,
     elevation, elevationDims, displayBlob: formalDisplay ?? null,
-    terrainSource, setTerrainSource, canSelectTerrainSource, meshTextureSize,
+    terrainSource, baseSource, baseSourceOptions, setBaseSource,
+    truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,
+    truthPending: truthWanted && truthLoading, truthFailed: truthWanted && truthError,
+    meshTextureSize,
     cvtMesh: cvtMesh ?? null, voronoiCells, cellIdMap,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, hoveredCell, handleCellHover, lastCell, selectedCells,

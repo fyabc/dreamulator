@@ -75,7 +75,7 @@ export default function MapTopStatusBar({
     onFinished: (job, { startedHere }) => {
       if (job?.state === 'succeeded' && startedHere) {
         for (const key of [
-          'mapMeta', 'elevationBlob', 'displayColor', 'plates', 'cvtMesh', 'voronoi',
+          'mapMeta', 'elevationBlob', 'displayColor', 'truthBase', 'plates', 'cvtMesh', 'voronoi',
           'monthlyClimate', 'yearlyClimate',
         ]) {
           queryClient.invalidateQueries({ queryKey: [key, world, planet, branch] })

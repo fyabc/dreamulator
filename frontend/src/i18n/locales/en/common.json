@@ -107,7 +107,17 @@
   "settings": {
     "nav": "Settings",
     "title": "Settings",
-    "subtitle": "Manage language, cross-scale wheel navigation, and developer options.",
+    "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, and developer options live.",
+    "mapDisplay": {
+      "title": "Map Display",
+      "desc": "Configure live 2D and 3D map rendering; changes take effect immediately.",
+      "coastlines": "Show coastlines",
+      "coastlinesHint": "Overlay coastline outlines on terrain and thematic layers (hidden on Satellite Imagery and Elevation Truth).",
+      "hillshade": "Terrain relief (hillshade)",
+      "hillshadeHint": "Applies only to Satellite Imagery and Terrain layers, rendering real-time NW hillshade on the GPU.",
+      "particles": "Flow particles (winds / currents)",
+      "particlesHint": "Switch wind and ocean-current overlays from arrows to advected particle trails."
+    },
     "general": {
       "title": "General & Language",
       "desc": "Choose the interface display language."

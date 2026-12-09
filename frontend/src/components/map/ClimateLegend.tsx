@@ -21,18 +21,21 @@ interface ClimateLegendProps {
   meta?: MapMetadata
   preview?: TemperaturePreview | null
   currentTemperature?: boolean
+  /** Elevation range of the terrain picture on screen (display raster or
+   *  truth); null falls back to the exchange raster's range. */
+  terrainRange?: { minM: number; maxM: number } | null
 }
 
 export default function ClimateLegend({
   layer, mesh, displayingMonthly, monthlyMode, monthlyLoading, monthlyData, monthIndex, yearlyData, meta, preview,
-  inline = false, currentTemperature = false,
+  inline = false, currentTemperature = false, terrainRange = null,
 }: ClimateLegendProps & { inline?: boolean }) {
   const { t, i18n } = useTranslation(['map', 'help'])
   const helpId = useId()
   const [helpOpen, setHelpOpen] = useState(false)
   const seaLevel = preview?.terrain.params.seaLevelM ?? meta?.sea_level_m ?? 0
-  const minElev = preview?.terrain.params.elevMinM ?? meta?.display_elevation_min_m ?? meta?.elevation_min_m
-  const maxElev = preview?.terrain.params.elevMaxM ?? meta?.display_elevation_max_m ?? meta?.elevation_max_m
+  const minElev = preview?.terrain.params.elevMinM ?? terrainRange?.minM ?? meta?.elevation_min_m
+  const maxElev = preview?.terrain.params.elevMaxM ?? terrainRange?.maxM ?? meta?.elevation_max_m
   const scale = useMemo(() => {
     if (layer === 'terrain' && minElev != null && maxElev != null && minElev < maxElev) {
       const color = makeTerrainColor(minElev, maxElev, seaLevel, DEFAULT_WATER_DEPTH_FACTOR)

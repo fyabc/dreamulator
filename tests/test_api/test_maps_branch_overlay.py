@@ -109,6 +109,33 @@ def test_branch_elevation_falls_back_to_root(client: TestClient) -> None:
     assert r.content == ROOT_ELEVATION
 
 
+def test_branch_truth_is_served_as_a_png_rendition(client: TestClient, tmp_path: Path) -> None:
+    """Without a truth the endpoint is a plain 404; with one, the branch falls
+    back to the root world's TIFF and receives its codes in a 16-bit PNG."""
+    from io import BytesIO
+
+    import numpy as np
+    import tifffile
+    from PIL import Image
+
+    assert client.get(f"{BASE}/truth").status_code == 404
+
+    root = tmp_path / "worlds" / "test-world" / "maps" / PLANET
+    values = (np.arange(16, dtype=np.uint32).reshape(2, 8) * 4093).astype(np.uint16)
+    (root / "terrain").mkdir()
+    tifffile.imwrite(root / "terrain" / "truth.tif", values)
+    _write(
+        root / "terrain" / "truth.json",
+        '{"encoding": {"dtype": "uint16", "offset_m": -10.0, "scale_m": 0.001}}',
+    )
+
+    r = client.get(f"{BASE}/truth{BRANCH_Q}")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+    assert np.array_equal(np.asarray(Image.open(BytesIO(r.content))), values)
+    assert (root / "terrain" / "truth.png").is_file()
+
+
 def test_branch_climate_monthly_prefers_overlay(client: TestClient) -> None:
     """The branch's own climate product wins over root's — no fallback."""
     r = client.get(f"{BASE}/climate-monthly{BRANCH_Q}")

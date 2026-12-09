@@ -100,8 +100,8 @@ export function useMonthlyClimate({
   const texture = useMemo<ScalarTexture | null>(() => {
     if (!cvtMesh || !cellIdMap || field === null) return null
     if (downscale) {
-      const outputWidth = Math.min(width, 2048)
-      const outputHeight = Math.min(height, 1024)
+      const outputWidth = Math.min(width, 4096)
+      const outputHeight = Math.min(height, 2048)
       const hit = downscaleCache.find(entry => entry.field === field && entry.monthly === monthly &&
         entry.month === month && entry.monthlyValues === displayingMonthly &&
         entry.native === native && entry.cvtMesh === cvtMesh &&

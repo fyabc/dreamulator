@@ -19,8 +19,8 @@ const annualFields = {
 
 const epsStaticLayers: ColorMode[] = ['terrain', 'landsea', 'coastlines', 'plates', 'boundaries']
 
-export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean) {
-  const available = new Set<ColorMode>(['terrain', 'landsea', 'coastlines'])
+export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false) {
+  const available = new Set<ColorMode>(hasDisplay ? ['satellite', 'terrain', 'landsea', 'coastlines'] : ['terrain', 'landsea', 'coastlines'])
   for (const [id, field] of Object.entries(annualFields)) {
     if (mesh?.cells.some(cell => cell[field] != null)) available.add(id as ColorMode)
   }
@@ -38,8 +38,10 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
 }
 
 export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official: LayerState,
-  setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean) {
-  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc), [mesh, monthly, hasUcc])
+  setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null,
+  hasUcc: boolean, hasDisplay = false) {
+  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay),
+    [mesh, monthly, hasUcc, hasDisplay])
   const epsAvailable = useMemo(() => new Set<ColorMode>([
     ...epsStaticLayers.filter(layer => available.has(layer)), 'temperature', 'winds',
   ]), [available])

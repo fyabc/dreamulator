@@ -8,6 +8,7 @@ import { worldDataPath, worldOverviewPath } from '../projects/projectStore'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import { heightmapMapPath } from '../projects/heightmapWorld'
 import type { WorldScope } from './world/useWorldScope'
+import { useSettingsDrawerStore } from '../stores/settingsDrawerStore'
 
 interface SidebarProps {
   open: boolean
@@ -41,6 +42,7 @@ export default function Sidebar({
 }: SidebarProps) {
   const location = useLocation()
   const { t } = useTranslation()
+  const settingsOpen = useSettingsDrawerStore((s) => s.open)
   const closeButton = useRef<HTMLButtonElement>(null)
   const hintElement = useRef<HTMLDivElement>(null)
   const [hint, setHint] = useState<SidebarHint | null>(null)
@@ -208,15 +210,18 @@ export default function Sidebar({
           <AtlasIcon name="help" className="h-5 w-5 shrink-0" />
           <span className={collapsed ? 'md:hidden' : ''}>{t('nav.help')}</span>
         </Link>
-        {/* Settings link */}
-        <Link
-          to="/settings"
-          onClick={onClose}
+        {/* Settings slide-over drawer trigger */}
+        <button
+          type="button"
+          onClick={() => {
+            onClose()
+            useSettingsDrawerStore.getState().toggleDrawer()
+          }}
           title={collapsed ? t('settings.nav') : undefined}
           className={[
-            'flex items-center gap-2 rounded-lg px-2 py-2 text-xs transition-colors',
+            'flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs transition-colors',
             collapsed ? 'justify-center' : '',
-            location.pathname === '/settings'
+            settingsOpen || location.pathname === '/settings'
               ? 'bg-space-surface text-neon-cyan'
               : 'text-gray-300 hover:bg-space-surface hover:text-gray-100',
           ].join(' ')}
@@ -226,7 +231,7 @@ export default function Sidebar({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
           <span className={collapsed ? 'md:hidden' : ''}>{t('settings.nav')}</span>
-        </Link>
+        </button>
         {/* Desktop collapse toggle */}
         <button
           onClick={onToggleCollapse}

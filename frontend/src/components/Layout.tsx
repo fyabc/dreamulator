@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, Outlet } from 'react-router-dom'
 import AtlasIcon from './AtlasIcon'
 import Sidebar from './Sidebar'
+import SettingsDrawer from './SettingsDrawer'
 import WorkflowTutorial from '../tutorial/WorkflowTutorial'
 import WorldContext from './world/WorldContext'
 import { useWorldScope } from './world/useWorldScope'
@@ -91,6 +92,7 @@ export default function Layout() {
         </main>
         <WorkflowTutorial />
       </div>
+      <SettingsDrawer />
     </div>
   )
 }

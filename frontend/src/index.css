@@ -164,6 +164,21 @@ summary.atlas-tool-button::-webkit-details-marker { display: none; }
 
 .atlas-region-field { image-rendering: pixelated; }
 
+/* The map title is a native <select>, so its option list gets the same picker
+   UI as every other dropdown.  Only the closed control is restyled into a page
+   title.  The declaration order keeps `none` for engines without base-select. */
+.map-title-select { --title-size: 1.125rem; --title-leading: 1.75rem; appearance: none;
+  font-size: var(--title-size); font-weight: 600; line-height: var(--title-leading); }
+@supports (appearance: base-select) {
+  .map-title-select { appearance: base-select; }
+  .map-title-select::picker-icon { display: none; }
+  /* Options inherit from the select: keep the list at regular UI size while the
+     closed value carries the title font. */
+  .map-title-select option { font-size: .75rem; font-weight: 400; line-height: 1rem; }
+  .map-title-select::value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--title-size); font-weight: 600; line-height: var(--title-leading); }
+}
+
 @media (min-width: 768px) {
   .atlas-workbench { height: calc(100dvh - var(--atlas-context-height, 0rem)); }
   .atlas-system-workspace { min-height: calc(100dvh - var(--atlas-context-height, 0rem)); }

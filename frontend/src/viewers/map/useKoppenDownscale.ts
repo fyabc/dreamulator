@@ -7,16 +7,16 @@ import type { CVTMesh } from './types'
 
 export function useKoppenDownscale(active: boolean, enabled: boolean, monthly: MonthlyClimateData | null,
   mesh: CVTMesh | null, cellIds: Uint32Array | null, meshWidth: number, meshHeight: number,
-  seaLevelM: number, native: ClimateRasterTerrain | null) {
+  seaLevelM: number, native: ClimateRasterTerrain | null, coastlines = false) {
   const input = useMemo<KoppenRasterInput | null>(() => {
     if (!active || !mesh || !cellIds || !monthly || !hasKoppenMonths(monthly, mesh.cells.length)) return null
     if (!mesh.cells.some(cell => cell.koppen_class || Number.isFinite(cell.temperature_coldest_month_C))) return null
     return {
       cells: mesh.cells.map(({ id, elevation, water_class, koppen_class }) => ({ id, elevation, water_class, koppen_class })),
-      cellIds, meshWidth, meshHeight, width: Math.min(meshWidth, 2048), height: Math.min(meshHeight, 1024),
-      seaLevelM, native, tMonthly: monthly.tMonthly, pMonthly: monthly.pMonthly,
+      cellIds, meshWidth, meshHeight, width: Math.min(meshWidth, 4096), height: Math.min(meshHeight, 2048),
+      seaLevelM, native, coastlines, tMonthly: monthly.tMonthly, pMonthly: monthly.pMonthly,
     }
-  }, [active, mesh, cellIds, monthly, meshWidth, meshHeight, seaLevelM, native])
+  }, [active, mesh, cellIds, monthly, meshWidth, meshHeight, seaLevelM, native, coastlines])
   const [cachedResult, setResult] = useState<{ input: KoppenRasterInput; pixels: Uint8Array | null } | null>(null)
   const result = cachedResult?.input === input ? cachedResult : null
 

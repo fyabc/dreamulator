@@ -142,7 +142,7 @@ def test_hillshade_exaggeration_changes_colour_not_dem(mesh, tmp_path: Path) -> 
 
     plain = generate_display_raster(
         mesh,
-        _config(block_px=32),
+        replace(_config(block_px=32), hillshade_strength=0.62),
         tmp_path / "plain" / "display",
         levels=(0,),
         workers=1,
@@ -150,7 +150,7 @@ def test_hillshade_exaggeration_changes_colour_not_dem(mesh, tmp_path: Path) -> 
     )
     strong = generate_display_raster(
         mesh,
-        replace(_config(block_px=32), hillshade_z_factor=24.0),
+        replace(_config(block_px=32), hillshade_strength=0.62, hillshade_z_factor=24.0),
         tmp_path / "strong" / "display",
         levels=(0,),
         workers=1,

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { importedRasterSpacingKm, meshTextureDimensions, terrainSourceFor } from './elevationSource'
+import {
+  importedRasterSpacingKm, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
+} from './elevationSource'
 import { getLayerTextures } from './layerBakes'
 import type { CVTMesh, MapMetadata } from './types'
 
@@ -11,12 +13,15 @@ const meta: MapMetadata = {
 }
 
 describe('global elevation sources', () => {
+  const ofImport = (hasRaster = true) => terrainSourceOptions(meta, true, hasRaster)
+
   it('defaults to the imported heightmap without changing native grid layers', () => {
-    expect(terrainSourceFor(meta, true, true, null)).toBe('raster')
-    expect(terrainSourceFor(meta, true, true, 'gray')).toBe('raster')
-    expect(terrainSourceFor(meta, true, true, 'mesh')).toBe('mesh')
-    expect(terrainSourceFor(meta, false, true, 'mesh')).toBe('raster')
-    expect(terrainSourceFor(meta, true, false, null)).toBe('mesh')
+    expect(ofImport()).toEqual(['mesh', 'raster'])
+    expect(terrainSourceFor(ofImport(), meta, null)).toBe('raster')
+    expect(terrainSourceFor(ofImport(), meta, 'gray')).toBe('raster')
+    expect(terrainSourceFor(ofImport(), meta, 'mesh')).toBe('mesh')
+    expect(terrainSourceFor(terrainSourceOptions(meta, false, true), meta, 'mesh')).toBe('raster')
+    expect(terrainSourceFor(ofImport(false), meta, null)).toBe('mesh')
     expect(meshTextureDimensions(meta)).toEqual({ width: 2048, height: 1024 })
   })
 
@@ -25,17 +30,42 @@ describe('global elevation sources', () => {
     expect(meshTextureDimensions(withDisplay)).toEqual({ width: 2048, height: 1024 })
     const generated = { ...withDisplay, elevation_import: null, width: 4096, height: 2048 }
     expect(meshTextureDimensions(generated)).toEqual({ width: 4096, height: 2048 })
-    expect(terrainSourceFor(generated, true, true, 'mesh')).toBe('mesh')
+    // A built world offers the model mesh on Terrain (display raster is its own Satellite layer).
+    expect(terrainSourceOptions(generated, true, true)).toEqual(['mesh'])
+    expect(terrainSourceFor(['mesh'], generated, null)).toBe('mesh')
+    expect(terrainSourceFor(['mesh'], generated, 'mesh')).toBe('mesh')
+    expect(terrainSourceFor(['mesh'], generated, 'raster')).toBe('mesh')
+    expect(terrainBaseFor('mesh', generated, true)).toBe('mesh')
+    expect(terrainBaseFor('raster', withDisplay, true)).toBe('raster')
   })
 
   it('prefers inherited ETOPO1 terrain without applying that default to replaced branch terrain', () => {
     const reference = { ...meta, planet_id: 'planet_earth', elevation_import: null, pipeline_version: 'etopo1-import' }
-    expect(terrainSourceFor(reference, true, true, null)).toBe('raster')
-    expect(terrainSourceFor(reference, true, true, 'gray')).toBe('raster')
-    expect(terrainSourceFor(reference, true, true, 'mesh')).toBe('mesh')
-    expect(terrainSourceFor(reference, true, false, 'gray')).toBe('mesh')
-    expect(terrainSourceFor({ ...reference, pipeline_version: undefined }, true, true, null)).toBe('mesh')
-    expect(terrainSourceFor({ ...reference, pipeline_version: 'generated' }, true, true, 'gray')).toBe('mesh')
+    const loaded = () => terrainSourceOptions(reference, true, true)
+    const withoutRaster = () => terrainSourceOptions(reference, true, false)
+    expect(terrainSourceFor(loaded(), reference, null)).toBe('raster')
+    expect(terrainSourceFor(loaded(), reference, 'gray')).toBe('raster')
+    expect(terrainSourceFor(loaded(), reference, 'mesh')).toBe('mesh')
+    expect(terrainSourceFor(withoutRaster(), reference, 'gray')).toBe('mesh')
+    expect(terrainSourceFor(withoutRaster(), reference, null)).toBe('mesh')
+    const replaced = { ...reference, pipeline_version: undefined }
+    expect(terrainSourceFor(terrainSourceOptions(replaced, true, true), replaced, 'gray')).toBe('mesh')
+    expect(terrainSourceFor(terrainSourceOptions(reference, true, true), reference, 'raster')).toBe('raster')
+  })
+
+  it('offers the elevation truth only as a uint16 raster, and only where it can be decoded', () => {
+    expect(truthRasterMeta(meta)).toBeNull()
+    const retained = { ...meta, truth: { source: 'imported', path: 'source.png', width: 4096, height: 2048,
+      encoding: { kind: 'retained_source' } } as unknown as MapMetadata['truth'] }
+    expect(truthRasterMeta(retained)).toBeNull()
+    const generated = { ...meta, elevation_import: null, truth: { source: 'generated', width: 8192, height: 4096,
+      encoding: { dtype: 'uint16', offset_m: -7590, scale_m: 0.2 } } }
+    expect(truthRasterMeta(generated)).toEqual({ width: 8192, height: 4096, minM: -7590, maxM: -7590 + 65535 * 0.2 })
+    expect(terrainSourceOptions(generated, true, true)).toEqual(['mesh'])
+    expect(terrainSourceOptions(generated, true, true, true)).toEqual(['mesh', 'truth'])
+    expect(terrainSourceFor(['mesh', 'truth'], generated, 'truth')).toBe('truth')
+    expect(terrainSourceFor(['mesh'], generated, 'truth')).toBe('mesh')
+    expect(terrainBaseFor('truth', generated, true)).toBe('mesh')
   })
 
   it('estimates original row spacing only for a native-size imported raster', () => {

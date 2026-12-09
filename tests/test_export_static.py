@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 from typing import TYPE_CHECKING, Any
 
 import msgpack
@@ -736,3 +737,36 @@ def test_export_map_data_ships_display_colour_only(export_static: Any, tmp_path:
     assert (planet_out / "meta.json").is_file()
     assert not (planet_out / "dem16.tif").exists()
     assert not (planet_out / "tiles").exists()
+
+
+def test_export_map_data_ships_the_truth_only_while_it_exists(
+    export_static: Any, tmp_path: Path
+) -> None:
+    """The viewer reads the elevation truth as a 16-bit PNG.  It is rendered
+    from terrain/truth.tif when that exists and dropped once it is gone."""
+    import tifffile
+
+    world = tmp_path / "test-world"
+    _build_world(world)
+    root_maps = world / "maps" / "planet_x"
+    root_maps.mkdir(parents=True)
+    (root_maps / "elevation.png").write_bytes(b"png")
+    out = tmp_path / "out" / "maps"
+    truth_out = out / "planet_x" / "truth.png"
+
+    export_static._export_map_data(world, out, branch=None)
+    assert not truth_out.exists()
+
+    values = (np.arange(16, dtype=np.uint32).reshape(2, 8) * 4093).astype(np.uint16)
+    (root_maps / "terrain").mkdir()
+    tifffile.imwrite(root_maps / "terrain" / "truth.tif", values)
+    (root_maps / "terrain" / "truth.json").write_text(
+        json.dumps({"encoding": {"dtype": "uint16", "offset_m": 0.0, "scale_m": 1.0}}),
+        encoding="utf-8",
+    )
+    export_static._export_map_data(world, out, branch=None)
+    assert truth_out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    shutil.rmtree(root_maps / "terrain")
+    export_static._export_map_data(world, out, branch=None)
+    assert not truth_out.exists()

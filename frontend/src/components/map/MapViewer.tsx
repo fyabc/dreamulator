@@ -12,7 +12,7 @@
  */
 
 import MapWindArrows, { type WindArrowProjector } from './MapWindArrows'
-import { meshTextureDimensions, type TerrainSource } from '../../viewers/map/elevationSource'
+import { meshTextureDimensions, type ElevationRaster, type TerrainSource } from '../../viewers/map/elevationSource'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { WebGLRenderer } from 'three'
@@ -79,8 +79,14 @@ interface MapViewerProps {
   onScalarFrameRendered?: () => void
   /** Phone layout: skip idle pre-bakes that would hold extra 8 MB textures. */
   lowMemory?: boolean
-  /** L1 display colour texture (backend raster); falls back to the bake path. */
-  displayTexture?: THREE.Texture | null
+  /** Pre-rendered terrain picture (display raster or baked elevation truth);
+   *  null uses the bake path. */
+  baseImage?: THREE.Texture | null
+  /** Raster behind the cursor readout: the elevation truth while it is the
+   *  terrain source; null reads the exchange raster. */
+  readout?: ElevationRaster | null
+  /** Real-time GPU hillshade relief over the active map. */
+  hillshade?: boolean
   /** Bump to restore the initial centre and zoom. */
   viewResetRevision?: number
   hoveredCell: number | null
@@ -157,7 +163,9 @@ export default function MapViewer({
   onReady,
   onScalarFrameRendered,
   lowMemory = false,
-  displayTexture = null,
+  baseImage = null,
+  readout = null,
+  hillshade = false,
   viewResetRevision = 0,
   hoveredCell,
   selectedCells,
@@ -231,6 +239,12 @@ export default function MapViewer({
   const seaLevel = metadata?.sea_level_m ?? 0.0
   const elevMin = metadata?.elevation_min_m ?? -11000
   const elevMax = metadata?.elevation_max_m ?? 9000
+  // Cursor readouts sample the elevation truth while it is the terrain source.
+  const readoutData = readout?.data ?? elevation
+  const readW = readout?.width ?? mapW
+  const readH = readout?.height ?? mapH
+  const readMin = readout?.minM ?? elevMin
+  const readMax = readout?.maxM ?? elevMax
 
 
   // Cell-ID map and layer bakes.  On phones both are capped at 2048 px wide
@@ -324,7 +338,9 @@ export default function MapViewer({
     uccTexture,
     flipHorizontal: false,  // PlaneGeometry, not SphereGeometry
     sunLonRad, sunDecRad, dayNight: dayNightNum, lowMemory,
-    displayTexture: trialTerrain ? null : displayTexture,
+    baseImage: trialTerrain ? null : baseImage,
+    hillshade: trialTerrain ? false : hillshade,
+    reliefRaster: trialTerrain ? null : readout,
     ...(trialTerrain && {
       elevation: trialTerrain.elevation, width: GRID_W, height: GRID_H,
       terrainSource: 'raster', meshWidth: GRID_W, meshHeight: GRID_H,
@@ -603,7 +619,7 @@ export default function MapViewer({
       rafRef.current = requestAnimationFrame(() => {
         rafRef.current = 0
         const pos = lastMousePos.current
-        if (!pos || !elevation) return
+        if (!pos || !readoutData) return
 
         const ll = unproject(pos.px, pos.py)
         // Out of lat range
@@ -614,24 +630,25 @@ export default function MapViewer({
         }
 
         // Elevation lookup
-        const ep = lonLatToArrayPixel(ll, mapW, mapH)
-        const elev = ep ? (elevation[ep.py * mapW + ep.px] ?? 0) : 0
+        const ep = lonLatToArrayPixel(ll, readW, readH)
+        const elev = ep ? (readoutData[ep.py * readW + ep.px] ?? 0) : 0
 
         // Cell lookup (KD-tree on desktop, cell-ID map on phones)
         const cellId = cellIdMap ? cellAtLonLat(ll.lon, ll.lat) : -1
         if (cellIdMap) onCellHover?.(cellId >= 0 ? cellId : null)
-        const meshElev = terrainSource === 'mesh' && cellId >= 0 ? voronoiCells[cellId]?.elevation : undefined
+        // The truth picture is read per pixel; the cell mean stands in for the bakes.
+        const meshElev = !readout && terrainSource === 'mesh' && cellId >= 0 ? voronoiCells[cellId]?.elevation : undefined
         onCursorMove?.({
           lon: Math.round(ll.lon * 100) / 100,
           lat: Math.round(ll.lat * 100) / 100,
-          elevation: meshElev == null ? elev : (meshElev - elevMin) / (elevMax - elevMin || 1),
-          elevationM: meshElev ?? normalisedToMeters(elev, elevMin, elevMax),
+          elevation: meshElev == null ? elev : (meshElev - readMin) / (readMax - readMin || 1),
+          elevationM: meshElev ?? normalisedToMeters(elev, readMin, readMax),
           pixelX: ep?.px ?? 0,
           pixelY: ep?.py ?? 0,
         })
       })
     },
-    [elevation, isDragging, zoom, mapCenter, vp, mapW, mapH, elevMin, elevMax,
+    [readoutData, readW, readH, readMin, readMax, readout, isDragging, zoom, mapCenter, vp,
      onCursorMove, onCellHover, cellIdMap, cellAtLonLat, terrainSource, voronoiCells],
   )
 
@@ -825,21 +842,21 @@ export default function MapViewer({
       if (cellId >= 0 || canReadRaster) {
         if (cellId >= 0) onCellClick?.(cellId, ctrl)
         // A tap fires no mousemove, so update cursor/hover explicitly.
-        const ep = lonLatToArrayPixel(ll, mapW, mapH)
-        const elev = ep && elevation ? (elevation[ep.py * mapW + ep.px] ?? 0) : 0
-        const meshElev = terrainSource === 'mesh' ? voronoiCells[cellId]?.elevation : undefined
+        const ep = lonLatToArrayPixel(ll, readW, readH)
+        const elev = ep && readoutData ? (readoutData[ep.py * readW + ep.px] ?? 0) : 0
+        const meshElev = !readout && terrainSource === 'mesh' ? voronoiCells[cellId]?.elevation : undefined
         onCursorMove?.({
           lon: Math.round(ll.lon * 100) / 100,
           lat: Math.round(ll.lat * 100) / 100,
-          elevation: meshElev == null ? elev : (meshElev - elevMin) / (elevMax - elevMin || 1),
-          elevationM: meshElev ?? normalisedToMeters(elev, elevMin, elevMax),
+          elevation: meshElev == null ? elev : (meshElev - readMin) / (readMax - readMin || 1),
+          elevationM: meshElev ?? normalisedToMeters(elev, readMin, readMax),
           pixelX: ep?.px ?? 0,
           pixelY: ep?.py ?? 0,
         })
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, elevation, elevMin, elevMax, mapW, mapH, onCursorMove, onCellHover, terrainSource, voronoiCells],
+    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, readout, onCursorMove, onCellHover, terrainSource, voronoiCells],
   )
 
   const handleDoubleClick = useCallback(

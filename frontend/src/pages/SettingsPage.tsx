@@ -7,6 +7,7 @@ import {
   useCrossScaleZoomStore,
   type CrossScaleZoomKey,
 } from '../stores/crossScaleZoomSettings'
+import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
 
 const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
   { key: 'stellarToGlobe', labelKey: 'settings.zoom.stellarToGlobe' },
@@ -17,25 +18,29 @@ const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
   { key: 'regionToGlobal', labelKey: 'settings.zoom.regionToGlobal' },
 ]
 
-export default function SettingsPage() {
+export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation('common')
   const { enabled: devMode, forced: devModeForced } = useDeveloperMode()
   const setDevMode = useDevModeStore((s) => s.setDevMode)
   const experimental = useExperimentalStore((s) => s.experimental)
   const setExperimental = useExperimentalStore((s) => s.setExperimental)
   const zoomStore = useCrossScaleZoomStore()
+  const hillshade = useMapDisplaySettings((s) => s.hillshade)
+  const setHillshade = useMapDisplaySettings((s) => s.setHillshade)
+  const particleMode = useMapDisplaySettings((s) => s.particleMode)
+  const setParticleMode = useMapDisplaySettings((s) => s.setParticleMode)
+  const showCoastlines = useMapDisplaySettings((s) => s.showCoastlines)
+  const setShowCoastlines = useMapDisplaySettings((s) => s.setShowCoastlines)
 
   const showDevSection = !isStaticMode() || import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
+  const card = compact
+    ? 'rounded-lg border border-space-border bg-space-bg/60 p-4 space-y-3'
+    : 'rounded-xl border border-space-border bg-space-panel p-5 space-y-4'
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
-      <header className="border-b border-space-border pb-4">
-        <h1 className="text-2xl font-semibold text-gray-100">{t('settings.title')}</h1>
-        <p className="mt-1 text-sm text-gray-400">{t('settings.subtitle')}</p>
-      </header>
-
+    <div className={compact ? 'space-y-4' : 'space-y-6'}>
       {/* General / Language */}
-      <section className="rounded-xl border border-space-border bg-space-panel p-5 space-y-4">
+      <section className={card}>
         <div>
           <h2 className="text-base font-medium text-gray-100">{t('settings.general.title')}</h2>
           <p className="text-xs text-gray-400 mt-0.5">{t('settings.general.desc')}</p>
@@ -45,8 +50,54 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      {/* Map display (terrain relief, flow particles) */}
+      <section className={card}>
+        <div>
+          <h2 className="text-base font-medium text-gray-100">{t('settings.mapDisplay.title')}</h2>
+          <p className="text-xs text-gray-400 mt-0.5">{t('settings.mapDisplay.desc')}</p>
+        </div>
+        <div className="space-y-3">
+          <label className="flex items-start gap-3 text-sm text-gray-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showCoastlines}
+              onChange={(e) => setShowCoastlines(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-space-border accent-neon-cyan"
+            />
+            <span className="min-w-0">
+              <span className="block">{t('settings.mapDisplay.coastlines')}</span>
+              <span className="block text-xs text-gray-400 mt-0.5">{t('settings.mapDisplay.coastlinesHint')}</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 text-sm text-gray-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hillshade}
+              onChange={(e) => setHillshade(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-space-border accent-neon-cyan"
+            />
+            <span className="min-w-0">
+              <span className="block">{t('settings.mapDisplay.hillshade')}</span>
+              <span className="block text-xs text-gray-400 mt-0.5">{t('settings.mapDisplay.hillshadeHint')}</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 text-sm text-gray-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={particleMode}
+              onChange={(e) => setParticleMode(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-space-border accent-neon-cyan"
+            />
+            <span className="min-w-0">
+              <span className="block">{t('settings.mapDisplay.particles')}</span>
+              <span className="block text-xs text-gray-400 mt-0.5">{t('settings.mapDisplay.particlesHint')}</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
       {/* Map cross-scale wheel transitions */}
-      <section className="rounded-xl border border-space-border bg-space-panel p-5 space-y-4">
+      <section className={card}>
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-base font-medium text-gray-100">{t('settings.zoom.title')}</h2>
@@ -77,7 +128,7 @@ export default function SettingsPage() {
 
       {/* Developer & Experimental */}
       {showDevSection && (
-        <section className="rounded-xl border border-space-border bg-space-panel p-5 space-y-4">
+        <section className={card}>
           <div>
             <h2 className="text-base font-medium text-gray-100">{t('settings.developer.title')}</h2>
             <p className="text-xs text-gray-400 mt-0.5">{t('settings.developer.desc')}</p>
@@ -110,6 +161,19 @@ export default function SettingsPage() {
           </div>
         </section>
       )}
+    </div>
+  )
+}
+
+export default function SettingsPage() {
+  const { t } = useTranslation('common')
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 p-6">
+      <header className="border-b border-space-border pb-4">
+        <h1 className="text-2xl font-semibold text-gray-100">{t('settings.title')}</h1>
+        <p className="mt-1 text-sm text-gray-400">{t('settings.subtitle')}</p>
+      </header>
+      <SettingsContent />
     </div>
   )
 }

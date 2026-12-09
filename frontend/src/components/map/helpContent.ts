@@ -51,6 +51,7 @@ export type LayerKind = 'base' | 'thematic' | 'fill' | 'feature'
 
 /** UI layer groups (organisation only — not compositing order). */
 export const LAYER_GROUPS: { id: string; label: string; icon: string }[] = [
+  { id: 'imagery', label: 'help:layerGroup.imagery', icon: '🛰️' },
   { id: 'terrain', label: 'help:layerGroup.terrain', icon: '⛰️' },
   { id: 'climate', label: 'help:layerGroup.climate', icon: '🌦️' },
   { id: 'ecology', label: 'help:layerGroup.ecology', icon: '🌿' },
@@ -85,6 +86,15 @@ export interface LayerHelpEntry {
 }
 
 export const LAYER_HELP: LayerHelpEntry[] = [
+  {
+    id: 'satellite',
+    label: 'help:layer.satellite.label',
+    desc: 'help:layer.satellite.desc',
+    detail: 'help:layer.satellite.detail',
+    defaultOpacity: 1,
+    kind: 'thematic',
+    group: 'imagery',
+  },
   {
     id: 'terrain',
     label: 'help:layer.terrain.label',
@@ -323,15 +333,6 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     group: 'climate',
     monthlyCapable: true,
   },
-  {
-    id: 'coastlines',
-    label: 'help:layer.coastlines.label',
-    desc: 'help:layer.coastlines.desc',
-    detail: 'help:layer.coastlines.detail',
-    defaultOpacity: 0.6,
-    kind: 'feature',
-    group: 'terrain',
-  },
 ]
 
 // ---------------------------------------------------------------------------
@@ -361,6 +362,7 @@ export const CONTROL_HELP: ControlHelpEntry[] = [
   { action: 'help:control.dblClickPlanet.action', description: 'help:control.dblClickPlanet.description' },
   { action: 'help:control.clean.action', description: 'help:control.clean.description' },
   { action: 'help:control.spin.action', description: 'help:control.spin.description' },
+  { action: 'help:control.switchBody.action', description: 'help:control.switchBody.description' },
 ]
 
 // ---------------------------------------------------------------------------

@@ -14,10 +14,11 @@
     "tools": "Map tools",
     "layers": "Layers",
     "layerPanel": "Layers panel",
-    "inspectorPanel": "Metrics panel",    "quickLayers": "Quick layers",
-    "quick": { "terrain": "Terrain", "temperature": "Temperature", "precipitation": "Precipitation", "koppen": "Köppen" },
+    "inspectorPanel": "Metrics panel",
     "closeLayers": "Close layers",
     "body": "Body",
+    "switchBody": "Switch body",
+    "switchBodyHint": "Switch body: choose the planet or moon to view. Layer, time and lighting settings are kept.",
     "resultMode": "Result",
     "official": "Official",
     "development": "Development",
@@ -123,12 +124,27 @@
       }
     }
   },
-  "terrainSource": {
-    "label": "Terrain source",
-    "help": "About terrain sources",
-    "hint": "Original elevation preserves heightmap detail. The model mesh shows the cell elevations used by the engine. This changes the basemap, not downscaling for climate or other thematic layers.",
-    "raster": "Original elevation ({{width}} × {{height}})",
-    "mesh": "Model mesh ({{cells}} cells)"
+  "source": {
+    "label": "Layer source",
+    "display": "Display {{tier}}",
+    "displayPreview": "Preview {{tier}}",
+    "truth": "Truth {{tier}}",
+    "raster": "Source {{tier}}",
+    "mesh": "Model grid",
+    "smooth": "Smooth {{tier}}",
+    "observedGrid": "Obs grid",
+    "observedRaster": "Obs raster",
+    "loading": "Loading the selected source…",
+    "hintDisplay": "Viewing picture rendered by the backend: hillshade and biome colours over the elevation truth. For looking, not for scientific reading.",
+    "hintDisplayPreview": "Fast preview rendered after the build. It is replaced automatically once `dreamulator map display` renders the full 16K picture.",
+    "hintTruth": "The authoritative elevation raster, coloured by height as it is, with its coastline. Cursor readouts come from this raster.",
+    "hintTruthFailed": "The elevation truth could not be loaded; the map shows the default source for now. Switch to another source and back to retry.",
+    "hintRaster": "The author's imported heightmap ({{width}} × {{height}}) at its original resolution.",
+    "hintMesh": "The model grid ({{cells}} cells) the engine solves on, shown cell by cell as it is.",
+    "hintSmooth": "The model grid's cell values interpolated into a smooth picture. It adds no information; readouts and statistics still use the grid.",
+    "hintObservedGrid": "The observed Beck classification per cell, without reclassifying monthly temperature and precipitation.",
+    "hintObservedRaster": "The original Beck classification map. Unclassified areas do not distinguish sea ice; readouts and statistics still use the observation grid.",
+    "hintObservedFailed": "The original observations could not be loaded. The observation grid is still shown."
   },
   "layer": {
     "terrain": "Terrain",
@@ -159,8 +175,7 @@
     "loading": "Loading...",
     "noWorldOrPlanet": "No world or planet selected",
     "noWorld": "No world selected",
-    "hoverPrompt": "Move the mouse to inspect cell info",
-    "displayPreview": "4K preview"
+    "hoverPrompt": "Move the mouse to inspect cell info"
   },
   "field": {
     "longitude": "Lon:",
@@ -577,32 +592,18 @@
     "monthlyMissing": "No monthly data available. Any colors shown use the full-period result."
   },
   "panel": {
-    "layerType": "Layer type",
-    "mainLayers": "Main layers",
-    "detailTitle": "Layer display resolution",
-    "modelGrid": "Model grid",
-    "downscaled": "Downscaled",
-    "detailHint": "Downscaling does not change the model grid or overlays. Köppen requires a full year of monthly temperature and precipitation.",
-    "downscaling": "Downscaling climate classes. Showing the model grid for now.",
-    "downscaledReadout": "The map shows downscaled estimates. Cells and statistics still use the model grid.",
-    "observedGrid": "Observation grid",
-    "observedRaster": "High-res observations",
-    "observedHint": "Shows the Beck classification directly, without reclassifying monthly temperature and precipitation.",
-    "observedLoading": "Loading the original observations. The observation grid is shown for now.",
-    "observedFailed": "The original observations could not be loaded. The observation grid is still shown.",
-    "observedReadout": "The map shows the original Beck classes. Unclassified areas do not distinguish sea ice. Cells and statistics still use the observation grid.",
-    "overlayLayers": "Overlays",
     "layerUnavailable": "This layer is not present in the current data.",
     "none": "None",
     "collapse": "Collapse",
     "expand": "Expand",
-    "groupToggle": "Toggle group (Ctrl/⌘+click: reset to default)",
     "layerHelp": "{{label}} layer help",
     "hideLayer": "Hide {{label}}",
     "showLayer": "Show {{label}}",
     "opacity": "{{label}} opacity",
     "particles": "Particle flow",
-    "particlesHint": "Show winds/currents as advected particle trails; monthly mode follows the selected month"
+    "particlesHint": "Show winds/currents as advected particle trails; monthly mode follows the selected month",
+    "hillshade": "Terrain relief",
+    "hillshadeHint": "Real-time GPU hillshade (NW light) to highlight mountain ridges and valleys"
   },
   "hint": {
     "staticReadonly": "Not writable in static mode",
