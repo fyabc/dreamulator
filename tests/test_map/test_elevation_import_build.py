@@ -148,16 +148,18 @@ def test_full_climate_build_reads_imported_water_mask_and_sea_datum(imported_wor
         data={"mode": "metres", "sea_level_m": 2000},
     )
     assert response.status_code == 200, response.text
-    from dreamulator.map import climate_simulator
+    from dreamulator.map import fast_climate
 
-    original = climate_simulator.simulate_climate
+    if fast_climate.fast_climate_runtime() is None:
+        pytest.skip("Requires Node.js 22.18 or newer")
+    original = fast_climate.simulate_fast_climate
     used_datums = []
 
-    def capture(mesh, config, **kwargs):
+    def capture(mesh, config, *args, **kwargs):
         used_datums.append(config.sea_level_offset_m)
-        return original(mesh, config, **kwargs)
+        return original(mesh, config, *args, **kwargs)
 
-    monkeypatch.setattr(climate_simulator, "simulate_climate", capture)
+    monkeypatch.setattr(fast_climate, "simulate_fast_climate", capture)
     events = []
     results = run_pipeline(
         [AstronomyEngine, GeologicalEngine, ClimateEngine],
@@ -178,24 +180,12 @@ def test_full_climate_build_reads_imported_water_mask_and_sea_datum(imported_wor
     climate_steps = [event.step for event in events if event.engine == "climate" and event.step]
     assert list(dict.fromkeys(step.name for step in climate_steps)) == [
         "reading",
-        "temperature",
-        "wind",
-        "ocean",
-        "precipitation",
-        "koppen",
-        "writeback",
+        "fast_climate",
         "save_climate",
         "export_climate",
         "display_preview",
         "summarize_climate",
     ]
-    months = [
-        step
-        for step in climate_steps
-        if step.name == "precipitation" and step.completed is not None
-    ]
-    assert months[0].completed == 0 and months[0].pass_number == 1
-    assert months[-1].completed == months[-1].total
     mesh_path = find_mesh_file(world / "maps" / "planet_gaia")
     assert mesh_path is not None
     mesh = load_cvt_mesh(mesh_path)

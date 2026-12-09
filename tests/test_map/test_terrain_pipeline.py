@@ -333,22 +333,12 @@ class TestTerrainPipeline:
         assert result.stages_completed == ["mesh"]
         assert result.plates == []
 
-    def test_explicit_legacy_climate_stage(self, monkeypatch, caplog):
-        """A requested legacy climate stage still computes climate and explains the solver."""
-        from dreamulator.map import climate_simulator
+    def test_retired_terrain_climate_stage_directs_to_climate_build(self):
         from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 
-        def mark_climate(mesh, config):
-            for cell in mesh.cells:
-                cell.temperature_C = 12.0
-
-        monkeypatch.setattr(climate_simulator, "simulate_climate", mark_climate)
         config = TerrainPipelineConfig(num_nodes=100, seed=42, lloyd_iterations=1)
-        result = run_terrain_pipeline(config, stages=["mesh", "climate"])
-        assert result.stages_completed == ["mesh", "climate"]
-        assert result.mesh is not None
-        assert all(cell.temperature_C == 12.0 for cell in result.mesh.cells)
-        assert "explicit terrain climate stage uses legacy EBM" in caplog.text
+        with pytest.raises(ValueError, match="dreamulator build WORLD --only climate"):
+            run_terrain_pipeline(config, stages=["mesh", "climate"])
 
     def test_determinism(self):
         """Same config should produce identical results."""

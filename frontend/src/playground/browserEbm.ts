@@ -1,4 +1,4 @@
-import type { BrowserClimateSolver, ClimateTrialForcing, ClimateTrialJob, ClimateTrialProducts, SavedBrowserEbm } from '../api/climateTrials'
+import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialProducts, SavedBrowserEbm } from '../api/climateTrials'
 import type { MapMetadata } from '../viewers/map/types'
 import { composeSplitMesh, isSplitFields, isSplitGeometry } from '../api/meshColumns'
 import { decodeMonthlyClimate } from '../api/monthlyClimate'
@@ -26,7 +26,7 @@ export function startBrowserEbm(request: BrowserEbmRequest, signal: AbortSignal,
   const job: ClimateTrialJob = {
     id, state: 'running', stage: 'browserRuntime', cells: request.cells, months_done: null,
     months_total: null, moisture_pass: null, elapsed_seconds: 0, stage_seconds: 0, error: null,
-    solver: request.climateSolver,
+    solver: 'orogen',
     ...(typeof request.mesh !== 'string' && { builds_mesh: true }),
   }
   const startedAt = performance.now()
@@ -100,7 +100,7 @@ export async function saveBrowserEbm(id: string, scope: BrowserJob['scope'], loa
   const [surface, elevation] = await loadSurface().catch(() => { throw new Error('trial_surface_missing') })
   const { saveBrowserClimateResult } = await import('../projects/projectStore')
   const result: SavedBrowserEbm = {
-    metadata: { id: crypto.randomUUID(), format: 1, solver: entry.job.solver ?? 'ebm', planet: scope.planet,
+    metadata: { id: crypto.randomUUID(), format: 1, solver: 'orogen', planet: scope.planet,
       branch: scope.branch, saved_at: new Date().toISOString(), cells: entry.job.cells,
       elapsed_seconds: entry.job.elapsed_seconds, inputs: entry.inputs, surface },
     assets: { ...entry.archive, elevation },
@@ -111,5 +111,4 @@ export async function saveBrowserEbm(id: string, scope: BrowserJob['scope'], loa
 
 export type BrowserEbmSource = Pick<BrowserEbmRequest, 'config' | 'cells' | 'mesh' | 'co2MoleFraction' | 'climateInput'> & {
   forcing: ClimateTrialForcing
-  buildSolver?: BrowserClimateSolver
 }

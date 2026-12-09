@@ -3,12 +3,6 @@ import { useTranslation } from 'react-i18next'
 import type { ClimateTrialJob } from '../api/climateTrials'
 import ProgressTimeline, { type TimelineItem } from '../components/ProgressTimeline'
 
-const localStages = [
-  'queued', 'reading', 'temperature', 'wind', 'ocean', 'precipitation',
-  'koppen', 'writeback', 'export', 'loading',
-]
-const browserStages = ['queued', 'browserRuntime', ...localStages.slice(1)]
-const browserHeightmapStages = ['queued', 'browserRuntime', 'browserMesh', ...localStages.slice(1)]
 const localFastStages = ['queued', 'reading', 'fastPrepare', 'fastProject', 'export', 'loading']
 const browserFastStages = [
   'reading', 'fastPrepare',
@@ -27,14 +21,9 @@ export function EbmTrialProgress({ phase, job, interrupted, open, starting, brow
   embedded?: boolean
 }) {
   const { t } = useTranslation('playground')
-  let stages = localStages
-  if (job?.solver === 'orogen') {
-    stages = browser
-      ? ['queued', 'browserRuntime', ...(job.builds_mesh ? ['browserMesh'] : []), ...browserFastStages]
-      : localFastStages
-  } else if (browser) {
-    stages = job?.builds_mesh ? browserHeightmapStages : browserStages
-  }
+  const stages = browser
+    ? ['queued', 'browserRuntime', ...(job?.builds_mesh ? ['browserMesh'] : []), ...browserFastStages]
+    : localFastStages
   const stageLabel = (stage: string) => {
     if (browser && stage === 'queued') return t('ebm.stage.browserQueued')
     if (!browser && stage === 'fastPrepare') return t('ebm.stage.fastLocalSolve')

@@ -20,7 +20,6 @@ export function validClimateTrialParameters({ axial_tilt_deg, rotation_period_da
 export type ClimateTrialOptions = ClimateTrialForcing & {
   orbital_period_days: number
   co2_mole_fraction?: number | null
-  build_solver?: BrowserClimateSolver
   climate_input?: ClimateInput
 }
 

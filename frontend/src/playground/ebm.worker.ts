@@ -1,5 +1,5 @@
 import { decode } from '@msgpack/msgpack'
-import type { BrowserClimateSolver, ClimateTrialForcing, ClimateTrialJob, SavedClimateTrial } from '../api/climateTrials'
+import type { ClimateTrialForcing, ClimateTrialJob, SavedClimateTrial } from '../api/climateTrials'
 import type { FastClimateGridRequest } from '../climate-core/orogenGridExchange'
 import type { ClimateInput } from '../climate-core/climateInput'
 
@@ -11,7 +11,6 @@ export type BrowserHeightmapMapping =
 export interface BrowserEbmRequest {
   runtime: string
   solver: string
-  climateSolver: BrowserClimateSolver
   mesh: string | { image: Blob; name: string; sha256: string; mapping: BrowserHeightmapMapping }
   cells: number
   forcing: Partial<ClimateTrialForcing>
@@ -61,7 +60,7 @@ self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
 
     error = 'browser_source'
     py.globals.set('trial_request', JSON.stringify({ config: request.config, forcing: request.forcing,
-      solver: request.climateSolver, co2MoleFraction: request.co2MoleFraction, climateInput: request.climateInput }))
+      co2MoleFraction: request.co2MoleFraction, climateInput: request.climateInput }))
     py.globals.set('report_progress', (json: string) => send({ progress: JSON.parse(json) as Progress }))
     if (typeof request.mesh === 'string') {
       send({ progress: { stage: 'reading' } })
@@ -91,16 +90,14 @@ Path('/elevation.png').unlink()
 `)
     }
     error = 'browser_run'
-    if (request.climateSolver === 'orogen') {
-      const { fastGridForcing, solveOrogenGrid } = await import('../climate-core/orogenGridExchange')
-      py.globals.set('solve_orogen_grid', (forcing: string) => {
-        const surface = new Uint8Array(py.FS.readFile('/surface.f64'))
-        const { packed, metadata } = solveOrogenGrid(fastGridForcing(JSON.parse(forcing) as FastClimateGridRequest),
-          new Float64Array(surface.buffer), stage => send({ progress: { stage: `fast.${stage}` } }))
-        py.FS.writeFile('/climate.f32', new Uint8Array(packed.buffer))
-        return JSON.stringify(metadata)
-      })
-    }
+    const { fastGridForcing, solveOrogenGrid } = await import('../climate-core/orogenGridExchange')
+    py.globals.set('solve_orogen_grid', (forcing: string) => {
+      const surface = new Uint8Array(py.FS.readFile('/surface.f64'))
+      const { packed, metadata } = solveOrogenGrid(fastGridForcing(JSON.parse(forcing) as FastClimateGridRequest),
+        new Float64Array(surface.buffer), stage => send({ progress: { stage: `fast.${stage}` } }))
+      py.FS.writeFile('/climate.f32', new Uint8Array(packed.buffer))
+      return JSON.stringify(metadata)
+    })
     await py.runPythonAsync(`
 import json, sys
 from pathlib import Path
@@ -124,7 +121,7 @@ compute_trial(
     TrialForcing.model_validate(request['forcing']), Path('/result'),
     BROWSER_TRIAL_MAX_CELLS * 32 * 1024,
     diagnostic_pngs=False, on_progress=lambda progress: report_progress(progress.model_dump_json()),
-    fast_grid_solver=solve_grid if request['solver'] == 'orogen' else None,
+    fast_grid_solver=solve_grid,
 )
 `)
 

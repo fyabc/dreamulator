@@ -85,7 +85,7 @@
 ## 2. 执行顺序
 
 `run_terrain_pipeline(config, output_dir, stages, ...)`（`terrain_pipeline.py:189`）按固定
-顺序执行所选阶段。七个地质阶段用于默认构建，旧气候作为显式兼容阶段。`stages` 参数可选子集，
+顺序执行所选阶段。默认构建包含七个地质阶段，气候由独立的气候层构建。`stages` 参数可选子集，
 `resolve_terrain_stages` 校验阶段名称，并按管线顺序列出选定阶段，供执行器与构建时间线使用。调用方提供选定阶段所需的前置状态。
 行号锚为 `terrain_pipeline.py` 当前值，
 细节章节在 §3-§10 展开。
@@ -715,7 +715,7 @@ field = clip(Σ feature 贡献 + hemisphere·sin(lat) + raster_weight · raster_
 `terrain_config.yaml` 新增 `sea_level_offset_m`（默认 0）。校准（"倒水"）仍按
 `target_land_fraction` 求 datum；offset 移动**水面标量**而非地形数组——冰期是水体
 移动不是地形移动。大陆架/沿海平原/岛弧 transitional 判定/海陆分类/气候陆海掩膜
-（`climate_simulator.py`）均读该值。前端色标仍假设 0 m——定位为实验旋钮。
+（`fast_climate.py`）均使用此海平面基准。
 
 #### 已知限制
 
@@ -1903,7 +1903,7 @@ registry.raster_layers["elevation"] = RasterLayerMeta(
 `boundary_detector.py`（边界检测/分类/链追踪）、`terrain_synthesizer.py`（地形合成）、
 `tectonic_simulator.py`（构造时间演化，§5）、`hydrology.py`（填洼与封闭盆地湖泊，§9）、
 `export.py`（栅格导出）、`elevation_codec.py`（高度图 PNG 编解码）、
-`climate_simulator.py`（气候，见 climate-pipeline.md）、`manager.py`（地图 CRUD +
+`fast_climate.py`（球面网格与共享气候核心的适配）、`manager.py`（地图 CRUD +
 分支继承 + 图层注册）。
 
 

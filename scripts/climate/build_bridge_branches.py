@@ -1,20 +1,9 @@
 #!/usr/bin/env python3
 """Build Earth–Demo bridging counterfactual branches (audit shared-physics §8).
 
-Fixed Earth geography, one physical parameter changed toward Demo's value per
-branch, so the Earth→Demo climate difference can be attributed mechanism by
-mechanism.  The branches fork at ``astronomy`` (the earliest layer owning the
-physical inputs), override a single field in either ``stellar.yaml`` (spectrum /
-flux / year) or ``planets.yaml`` (rotation / obliquity / greenhouse), and share
-the parent's imported ETOPO1 mesh (no re-import).
-
-Two combination branches go beyond a single axis:
-
-- ``year-tilt`` — year 99.98 d AND obliquity 9° together (tests whether the
-  combined short-year + low-obliquity reproduces Demo's absent D class).
-- ``rotation-derived`` — rotation 3.147 d with ``hadley_extent_deg=0`` (Held-Hou
-  derivation instead of the Earth validation config's pinned 30°), so the
-  circulation-cell expansion with slower spin is actually visible (audit §6).
+The branches share the imported Earth mesh. Each changes an authored input
+used by the fast climate core. The combined year and tilt experiment changes
+both to the values listed below.
 
 The branches are gitignored (``data/worlds/earth/branches/bridge-*/``) — they are
 diagnostic counterfactuals, not authored worlds.
@@ -47,23 +36,19 @@ _YEAR_LUM = 0.1779
 _AXES: list[str] = [
     "rotation",
     "tilt",
-    "greenhouse",
     "spectrum",
     "flux",
     "year",
     "year-tilt",
-    "rotation-derived",
 ]
 
 _AXIS_DESC: dict[str, str] = {
     "rotation": "rotation 0.9973 -> 3.147 d",
     "tilt": "obliquity 23.44 -> 9.0 deg",
-    "greenhouse": "greenhouse 33 -> 62 K",
     "spectrum": "T_eff 5772 -> 4055 K (flux kept)",
     "flux": "luminosity 1.0 -> 0.61 (spectrum kept)",
     "year": "year 365.25 -> 99.98 d (flux kept)",
     "year-tilt": "year 99.98 d + obliquity 9 deg",
-    "rotation-derived": "rotation 3.147 d + hadley_extent derived",
 }
 
 
@@ -88,10 +73,6 @@ def _load_stellar() -> Any:
     return _load("layers/astronomy/input/stellar.yaml")
 
 
-def _load_terrain() -> Any:
-    return _load("layers/geological/input/terrain_config.yaml")
-
-
 def _set_year(stellar: Any) -> None:
     """Year 365.25 → 99.98 d (orbit a) with flux kept (luminosity compensation)."""
     for orb in stellar["orbits"]:
@@ -106,7 +87,6 @@ def _set_year(stellar: Any) -> None:
 _FILE_LAYOUT: dict[str, tuple[str, str]] = {
     "planets": ("planets.yaml", "geological"),
     "stellar": ("stellar.yaml", "astronomy"),
-    "terrain": ("terrain_config.yaml", "geological"),
 }
 
 
@@ -114,16 +94,12 @@ def _overrides(axis: str) -> dict[str, Any]:
     """Return {file: doc} for every input file this branch overrides."""
     planets = _load_planets()
     stellar = _load_stellar()
-    terrain = _load_terrain()
 
     if axis == "rotation":
         planets["planets"][0]["rotation_period_days"] = 3.147
         return {"planets": planets}
     if axis == "tilt":
         planets["planets"][0]["axial_tilt_deg"] = 9.0
-        return {"planets": planets}
-    if axis == "greenhouse":
-        planets["planets"][0]["atmosphere"]["greenhouse_factor"] = 62.0
         return {"planets": planets}
     if axis == "spectrum":
         stellar["stars"][0]["temperature"] = 4055.0
@@ -138,10 +114,6 @@ def _overrides(axis: str) -> dict[str, Any]:
         _set_year(stellar)
         planets["planets"][0]["axial_tilt_deg"] = 9.0
         return {"stellar": stellar, "planets": planets}
-    if axis == "rotation-derived":
-        planets["planets"][0]["rotation_period_days"] = 3.147
-        terrain["climate"]["hadley_extent_deg"] = 0.0
-        return {"planets": planets, "terrain": terrain}
     raise ValueError(f"unknown axis: {axis}")
 
 

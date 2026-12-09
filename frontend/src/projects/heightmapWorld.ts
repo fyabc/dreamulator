@@ -1,10 +1,9 @@
-import { GRID_H, GRID_W, MODEL_JANUARY_INDEX, EARTH_PARAMS, isTemperatureParams, type PlanetParams } from '../playground/temperatureDraft'
-import type { KernelResult } from '../playground/temperature.worker'
+import { GRID_H, GRID_W, EARTH_PARAMS, isTemperatureParams, type PlanetParams } from '../playground/temperatureDraft'
 import { elevationPng, isJpegBytes, jpegToGrayscalePng, readElevationPng, type ElevationRaster } from '../viewers/packs/elevationRaster'
 import { hasProjectHeightmap, maxSourceBytes, type LocalProject } from './elevationProject'
 import type { SavedClimateTrial } from '../api/climateTrials'
 import type { CatalogBody } from '../api/catalogAdapter'
-import { legacyRadiationBlocker, secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
+import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
 import type { MappingDiagnostic } from '../api/elevationImport'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
@@ -120,9 +119,8 @@ export function heightmapEbmSource(
     legacyAlbedoOverride: params.albedo === EARTH_PARAMS.albedo ? null : params.albedo,
     legacyGreenhouseOverrideK: greenhouseK === EARTH_PARAMS.greenhouseK ? null : greenhouseK,
   }
-  const buildSolver = legacyRadiationBlocker(climateInput) ? 'ebm' : 'orogen'
   return { cells: meshCells, forcing, mesh: { image: heightmap.original, name: heightmap.filename, sha256: heightmap.sha256, mapping },
-    buildSolver, co2MoleFraction, climateInput, config: { seed, num_nodes: meshCells, elevation_source: 'imported',
+    co2MoleFraction, climateInput, config: { seed, num_nodes: meshCells, elevation_source: 'imported',
       sea_level_offset_m: mapping.mode === 'range' ? mapping.sea_level_m : 0,
       stellar_luminosity_sol: params.luminosity,
       orbital_distance_au: params.distanceAu, orbital_period_days: params.yearDays, variable_lapse_rate: params.variableLapse,
@@ -371,11 +369,6 @@ export function thresholdSeaLevel(input: HeightmapInput): number {
 
 function validGrid(values: unknown): values is number[] {
   return Array.isArray(values) && values.length === GRID_W * GRID_H && values.every(Number.isFinite)
-}
-
-export function savedTemperature(result: KernelResult, fingerprint: string, version: string): SavedTemperature {
-  return { fingerprint, version, annual: result.annual,
-    monthly: [...result.monthly.slice(MODEL_JANUARY_INDEX), ...result.monthly.slice(0, MODEL_JANUARY_INDEX)] }
 }
 
 function readTemperature(value: unknown): SavedTemperature {

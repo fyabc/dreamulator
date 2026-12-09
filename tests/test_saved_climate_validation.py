@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from dreamulator.map import climate_simulator
+from dreamulator.map import fast_climate
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.export import MESH_FILENAME, load_cvt_mesh_model, save_cvt_mesh
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
@@ -17,7 +17,7 @@ from dreamulator.validate_climate import (
 from dreamulator.world_manager import WorldManager
 
 
-def _model_map(scope: Path, temperature: float) -> Path:
+def _model_map(scope: Path, temperature: float, solver: str = "orogen") -> Path:
     directory = scope / "maps" / "planet_gaia"
     mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=180, seed=42, lloyd_iterations=1))
     for cell in mesh.cells:
@@ -27,7 +27,7 @@ def _model_map(scope: Path, temperature: float) -> Path:
     mesh_path = directory / MESH_FILENAME
     save_cvt_mesh(mesh_path, mesh)
     (directory / "climate_metadata.json").write_text(
-        '{"koppen_source": "model", "climate_solver": "orogen"}', encoding="utf-8"
+        json.dumps({"koppen_source": "model", "climate_solver": solver}), encoding="utf-8"
     )
     return mesh_path
 
@@ -40,24 +40,25 @@ def _branch(world: Path, name: str, layer: str, parent: str | None = None) -> Pa
     return directory
 
 
-def test_validation_scores_saved_model_without_rebuilding(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("solver", ["orogen", "ebm"])
+def test_validation_scores_saved_model_without_rebuilding(tmp_path, monkeypatch, solver) -> None:
     world = WorldManager(tmp_path).create_world("saved", seed=42, template="earthlike")
     _model_map(world, 15)
     model = _branch(world, "model", "climate")
-    mesh_path = _model_map(model, 23)
+    mesh_path = _model_map(model, 23, solver)
     _branch(world, "later", "ecology", parent="model")
     contents = mesh_path.read_bytes()
 
     def reject_rebuild(*args, **kwargs):
         pytest.fail("validation must read the saved climate")
 
-    monkeypatch.setattr(climate_simulator, "simulate_climate", reject_rebuild)
+    monkeypatch.setattr(fast_climate, "simulate_fast_climate", reject_rebuild)
     report = run_validation(
         "saved", "planet_gaia", branch="later", datasets="era5", data_dir=str(tmp_path)
     )
     assert report["model_result"]["requested_branch"] == "later"
     assert report["model_result"]["source_branch"] == "model"
-    assert report["model_result"]["solver"] == "orogen"
+    assert report["model_result"]["solver"] == solver
     assert report["temperature"] == validate_zonal_temperature(load_cvt_mesh_model(mesh_path))
     assert mesh_path.read_bytes() == contents
 

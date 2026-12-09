@@ -105,6 +105,18 @@ class GeologicalEngine(BaseEngine):
         self.report_step("prepare_terrain")
         pars = parameters or {}
 
+        stages_val = pars.get("stages")
+        if isinstance(stages_val, str):
+            requested = [stage.strip() for stage in stages_val.split(",")]
+        elif isinstance(stages_val, list):
+            requested = [str(stage) for stage in stages_val]
+        else:
+            requested = list(self._generated_steps)
+        try:
+            stage_list = resolve_terrain_stages(requested)
+        except ValueError as error:
+            return EngineResult(engine_name=self.name, success=False, warnings=[str(error)])
+
         # ---- Load configuration ----
         config, config_warnings = self._load_config(pars)
         warnings.extend(config_warnings)
@@ -172,28 +184,8 @@ class GeologicalEngine(BaseEngine):
                 metadata={"planet_id": planet_id, "elevation_source": "imported"},
             )
 
-        # ---- Parse optional stage list ----
-        stage_list: list[str] | None = None
-        stages_val: object = None  # track whether user supplied custom stages
-        if "stages" in pars:
-            stages_val = pars["stages"]
-            if isinstance(stages_val, str):
-                stage_list = [s.strip() for s in stages_val.split(",")]
-            elif isinstance(stages_val, list):
-                stage_list = [str(s) for s in stages_val]
-
-        if stage_list is None:
-            # Stage 0.0a: the climate engine is authoritative for climate
-            # fields; skip the terrain pipeline's in-line climate pass
-            # (~123 s at 100k cells + duplicated climate raster export).
-            # Polar ice sheets stack on top of the terrain, leaving the
-            # calibrated coastline untouched.  Rivers are routed on the canvas
-            # chain, not on the global mesh.
-            stage_list = list(self._generated_steps)
-
         if self.on_step:
-            planned = resolve_terrain_stages(stage_list)
-            self.report_step("prepare_terrain", plan=("prepare_terrain", *planned))
+            self.report_step("prepare_terrain", plan=("prepare_terrain", *stage_list))
         # ---- Run pipeline ----
         logger.info(
             "Running terrain pipeline: %d nodes, %d plates, seed=%d",

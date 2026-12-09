@@ -205,7 +205,7 @@ P=0、Eref>0 时 AI=0；P=Eref=0 时 AI 未定义。P>0、Eref=0 应单列“无
 
 现有实现仍有需先核清的输入问题：Hamon 使用固定 12 小时日长近似；降水预算中有 365.25 年尺度换算和 `/12`，PET 使用 `orbital_period_days/12`；月度温度还受到年值校正。365.25 可以作为合法参考时间单位，问题是必须区分每地球年的率与每当地年的累计量。在时间和通量契约核实前，不能把当前 Earth/演示世界输出当作 UCC 的科学真值。
 
-代码入口：[climate_physics.py](../../../src/dreamulator/engine/climate_physics.py) 的 `koppen_classify()` / `potential_evapotranspiration_hamon()`、[climate_simulator.py](../../../src/dreamulator/map/climate_simulator.py) 的月度预算与 PET 消费链，以及 [月度解码](../../../frontend/src/api/monthlyClimate.ts) / [显示 hook](../../../frontend/src/viewers/map/useMonthlyClimate.ts) 中现有 12 bin 和相位约定。仅替换汽化潜热与摩尔质量也不足以实现跨压力/组分/重力的通用 PET，还需辐射供能、空气动力输送与饱和物性等闭合条件。
+代码入口：[climate_physics.py](../../../src/dreamulator/engine/climate_physics.py) 的 `koppen_classify()` / `potential_evapotranspiration_hamon()`、[climate_simulator.py](https://github.com/fyabc/dreamulator/blob/47e4334c7b4f40687ce88f2ba4d61caef0d35373/src/dreamulator/map/climate_simulator.py) 的月度预算与 PET 消费链，以及 [月度解码](../../../frontend/src/api/monthlyClimate.ts) / [显示 hook](../../../frontend/src/viewers/map/useMonthlyClimate.ts) 中现有 12 bin 和相位约定。仅替换汽化潜热与摩尔质量也不足以实现跨压力/组分/重力的通用 PET，还需辐射供能、空气动力输送与饱和物性等闭合条件。
 
 ## 6. 是否需要更多测试例？需要，但要改变组织方式
 

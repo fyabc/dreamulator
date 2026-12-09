@@ -36,6 +36,8 @@
 
 ## 与引擎实现的对应关系
 
+现行快核的调度和数据契约见[气候管线](../../design/pipelines/climate/climate-pipeline.md)。下表中引用 `climate_simulator.py` 的行记录[已归档的旧版实现](../../design/archive/python-ebm.md)。
+
 | 知识文档 | 引擎模块 | 输出 |
 |---------|---------|------|
 | `energy_balance.md` | `climate_physics.py:equilibrium_temperature()` | 全球平均温度 |

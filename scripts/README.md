@@ -32,9 +32,7 @@ GCM 验证工具（`[gcm]` 可选 extra + Fortran 工具链，单位约定见
 - `validate_climate.py` 读取已保存的模型结果，对照 ERA5、GPCP 和 Beck 参考，并检查陆地比例。
 - `station_diagnostics.py`、`diagnose_monsoon_regional.py` — 26 基准站 / 8 季风区逐月对照
   （**读构建产物，秒级**；先 `dreamulator build --only climate` 再跑）。
-- `diagnose_*.py` — 各攻关项专用诊断（Köppen 混淆/空间、纬向剖面、降水预算、风场散度、
-  雨影、大陆度与干燥度扫掠、海洋平流、季节分解等；多数**重跑模拟**，~5 min/个，
-  注意 `--world-dir data/worlds`）。
+- `diagnose_*.py` 读取保存的气候，检查柯本分类、纬向剖面、月度气温和风、海峡水深等。物理输入变化后，请先用正式气候构建命令更新产物。
 - `climate_diff.py` — 两次构建的差异对比（全局摘要 + 纬度带平均 + Top-N 变化细胞）。
 - `convert_koppen_map.py` — Beck Köppen GeoTIFF → 网格观测参考。
 - `detect_ocean_bottlenecks.py` — 海盆连通瓶颈探测（洋流求解上下文）。
@@ -47,13 +45,10 @@ GCM 验证工具（`[gcm]` 可选 extra + Fortran 工具链，单位约定见
   全局/纬向带/区域/极端格 + Köppen agreement，秒级）。
 - `diagnose_monsoon_dp_shape.py` — 季风 ΔP vs NCEP SLP 框对标（A 陆地-only/D 陆−海对比双口径 + g(W)/
   aridity-keep/`_dt_subsidence` 证伪，Stage C；读产物，秒级）。
-- `diagnose_desert_wetness.py` — §5 沙漠过湿归因：默认存档模式（秒级，GPCP 海洋格 f(ΔSST) 对流门
-  标定 + SST 距平结构核查）；`--ablation` 三引擎重跑（季风/κ 消融逐盒归因，~15 min）。
+- `diagnose_desert_wetness.py` 对照保存的海表温度距平与 GPCP 降水。定常波诊断选项需要此前独立归档的中间字段。
 - `diagnose_lapse_moisture.py` — 递减率干湿维度可行性实验（读产物手算定点，不动引擎）。
-- `ablate_heat_transport.py` — 热输送消融（§2.6③：三分支逐个关 ocean-currents/upwelling/
-  maritime，隔离各机制对 T/P/D 的贡献；重跑气候，~15 min）。
 - `build_bridge_branches.py` — Earth↔Demo 单参数桥接实验分支生成（fork astronomy
-  覆写自转/倾角/温室/光谱/通量/年长；分支已 gitignore）。
+  覆写自转、倾角、光谱、通量或年长；分支已 gitignore）。
 - `ucc_obs_descriptors.py` — UCC L2 数据集构建（earth root 观测月度序列 → 描述量 +
   Beck Köppen 参照列 + provenance，msgpack 写入内部工作目录）。
 - `ucc_classify_experiments.py` — UCC 分类候选比较实验（分组候选/消融/扰动，profile

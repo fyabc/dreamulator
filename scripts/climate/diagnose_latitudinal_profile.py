@@ -1,27 +1,7 @@
 #!/usr/bin/env python3
-"""Zonal T/P profile diagnostic — vs ERA5 / GPCP, with land/ocean split.
+"""Compare the saved model’s latitude profiles with ERA5 temperature and GPCP rain.
 
-Compares the mesh's zonal-mean temperature (vs ERA5) and precipitation (vs
-GPCP).  By default reads the fields stored by the **last build** (artifact
-mode, seconds); ``--rebuild`` re-runs the climate engine first (~5 min) to
-validate the *current code*.  The reference is
-a *full* zonal mean (land + ocean), so the clean comparison is against the
-combined model mean; land-only and ocean-only model means are printed as
-additional diagnostic columns (they show where the land-ocean contrast drives
-the gradient, but have no separate reference).
-
-Interpretation (the core of the "engine bug vs parameter tuning" separation):
-  - a **shape** error in the zonal gradient (wrong position of the ITCZ peak,
-    wrong subtropical dry zone, wrong pole-equator temperature slope) is an
-    *engine* (physics) problem, since it appears on the Earth baseline too;
-  - an **amplitude-only** error (same shape, wrong magnitude) is a *parameter*
-    (calibration) problem.
-
-Usage::
-
-    uv run python scripts/climate/diagnose_latitudinal_profile.py            # last build
-    uv run python scripts/climate/diagnose_latitudinal_profile.py --rebuild  # re-simulate
-    uv run python scripts/climate/diagnose_latitudinal_profile.py --band 5
+Rebuild the desired world branch with dreamulator build before scoring new code.
 """
 
 from __future__ import annotations
@@ -35,19 +15,6 @@ import numpy as np
 
 def _find_project_root() -> Path:
     return Path(__file__).resolve().parents[2]
-
-
-def _load_mesh(world_dir: Path, planet_id: str, branch: str | None = None) -> object | None:
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
-
-    search_dirs = [world_dir]
-    if branch:
-        search_dirs.insert(0, world_dir / "branches" / branch)
-    for base in search_dirs:
-        p = find_mesh_file(base / "maps" / planet_id)
-        if p is not None:
-            return load_cvt_mesh_model(p)
-    return None
 
 
 def _zonal_means(
@@ -135,77 +102,34 @@ def main() -> None:
     parser.add_argument("--world", default="earth")
     parser.add_argument("--planet", default="planet_earth")
     parser.add_argument("--world-dir", default="data/worlds")
-    parser.add_argument("--branch", default="climate-dev")
+    parser.add_argument("--branch", default="climate-dev", help="use an empty string for root")
     parser.add_argument("--band", type=float, default=5.0)
-    parser.add_argument(
-        "--rebuild",
-        action="store_true",
-        help="re-run the climate engine instead of reading the last build's stored fields",
-    )
-    parser.add_argument(
-        "--no-auto-lat-gradient",
-        action="store_false",
-        dest="auto_lat_gradient",
-        default=True,
-        help="disable auto_lat_gradient (--rebuild only)",
-    )
-    parser.add_argument(
-        "--no-diffusive-heat-transport",
-        action="store_false",
-        dest="diffusive_heat_transport",
-        default=True,
-        help="disable graph-Laplacian diffusive heat transport (--rebuild only)",
-    )
-    parser.add_argument(
-        "--lat-gradient-c",
-        type=float,
-        default=45.0,
-        help="manual equator-to-pole temperature difference when auto_lat_gradient is off "
-        "(--rebuild only)",
-    )
-    parser.add_argument(
-        "--no-ebm-1d",
-        action="store_false",
-        dest="ebm_1d",
-        default=True,
-        help="disable the 1D EBM temperature path, legacy sin^2 + diffusion (--rebuild only)",
-    )
+    parser.add_argument("--rebuild", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     t_start = time.time()
 
     from dreamulator.validate_climate import _ZONAL_PRECIP_REF, _ZONAL_TEMP_REF
 
-    root = _find_project_root()
-    world_dir = root / args.world_dir / args.world
-
-    print(f"Loading Earth mesh ({args.world}, branch={args.branch}) ...")
-    mesh = _load_mesh(world_dir, args.planet, args.branch)
-    if mesh is None:
-        print("  ERROR: no mesh found")
-        return
-
     if args.rebuild:
-        print(f"Running climate engine on {mesh.num_cells} cells ...")
-        from dreamulator.map.climate_config import load_climate_config
-        from dreamulator.map.climate_simulator import simulate_climate
-
-        config = load_climate_config(
-            world_dir, args.world, args.planet, args.branch, mesh.num_cells
+        parser.error(
+            "Build separately with dreamulator build WORLD --only climate --force, "
+            "then rerun this diagnostic."
         )
-        config.lat_gradient_c = args.lat_gradient_c
-        config.auto_lat_gradient = args.auto_lat_gradient
-        config.diffusive_heat_transport = args.diffusive_heat_transport
-        config.ebm_1d = args.ebm_1d
-        simulate_climate(mesh, config)
-    else:
-        print("Artifact mode: using the last build's stored fields (--rebuild to re-simulate)")
-        if not any(c.temperature_C is not None for c in mesh.cells[:5000]):
-            print(
-                "  ERROR: mesh carries no built temperature_C — run "
-                f"`dreamulator build {args.world} --branch {args.branch} --only climate` "
-                "first, or pass --rebuild"
-            )
-            return
+
+    from dreamulator.validate_climate import load_saved_model_climate
+
+    world_dir = _find_project_root() / args.world_dir / args.world
+    try:
+        mesh, _, scope, metadata = load_saved_model_climate(
+            world_dir, args.planet, args.branch or None
+        )
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    solver = metadata.get("climate_solver") or "unknown solver"
+    print(f"Saved climate from {scope.name} ({solver}).")
+
+    if any(c.temperature_C is None or c.precipitation_mm is None for c in mesh.cells):
+        parser.error("The saved climate lacks complete annual temperature and rain fields.")
 
     # Temperature
     t_comb, t_land, t_ocean, centers = _zonal_means(mesh, "temperature_C", args.band)
@@ -217,8 +141,7 @@ def main() -> None:
     p_ref = _ref_at_centers(_ZONAL_PRECIP_REF, centers)
     _report("Precipitation", p_comb, p_land, p_ocean, p_ref, centers, "mm/yr")
 
-    mode = "rebuild" if args.rebuild else "artifact"
-    print(f"\n(total {time.time() - t_start:.1f}s, {mode} mode)")
+    print(f"\n(total {time.time() - t_start:.1f}s, saved-result mode)")
 
 
 if __name__ == "__main__":

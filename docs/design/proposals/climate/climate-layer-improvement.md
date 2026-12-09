@@ -72,9 +72,9 @@ GCM 的近地面球面统计、有限面积长期降水、高频状态和 TD 气
 
 ### 现行实现
 
-月度海陆热力对比气压异常 ΔP 驱动季风边界层风，实现见[气候管线第 4 节](../../pipelines/climate/climate-pipeline.md#4-气压)：
+月度海陆热力对比气压异常 ΔP 驱动季风边界层风，实现见[气候管线第 4 节](../../archive/python-ebm.md#4-气压)：
 温度异常以同纬海洋均值为参照，静力响应乘边界层投影因子，高程结构按异常符号分支，冷支只取气团分量，
-再按马赛克噪声尺度平滑并求梯度。定常波两趟回路（④）的 v1 与 v2 见[第 5.6 节](../../pipelines/climate/climate-pipeline.md#56-④-定常波两趟回路v1-默认关v2-两层-gill-已实施默认关)。
+再按马赛克噪声尺度平滑并求梯度。定常波两趟回路（④）的 v1 与 v2 见[第 5.6 节](../../archive/python-ebm.md#56-④-定常波两趟回路v1-默认关v2-两层-gill-已实施默认关)。
 
 ### 设计依据
 
@@ -145,7 +145,7 @@ R&H 签名只在非物理的极区基本态下偶然出现过一次，基本态�
 
 三圈环流背景（经向分量与 Ω^−1/3 标度，Hill 2019）、跨赤道西风带、季风边界层异常与逐月地形阻挡组成月度风场，
 年风是十二个月的矢量平均。风矢量统一在物理东基上合成，只有标定过的洋流链在入口换回镜像约定。
-实现见[气候管线第 5 节](../../pipelines/climate/climate-pipeline.md#5-风场)。
+实现见[气候管线第 5 节](../../archive/python-ebm.md#5-风场)。
 
 ### 设计依据
 
@@ -179,7 +179,7 @@ R&H 签名只在非物理的极区基本态下偶然出现过一次，基本态�
 ### 现行实现
 
 Stommel 正压流函数、半拉格朗日海温平流、涌升冷却与洋向陆距平平流，极向海洋热输送以过程化偏差叠加在地球观测锚定的
-SST 剖面上（地球强迫下偏差为零）。实现见[气候管线第 6 节](../../pipelines/climate/climate-pipeline.md#6-洋流)与第 3.2 节。
+SST 剖面上（地球强迫下偏差为零）。实现见[气候管线第 6 节](../../archive/python-ebm.md#6-洋流)与第 3.2 节。
 
 ### 残余与候选
 
@@ -210,7 +210,7 @@ SST 剖面上（地球强迫下偏差为零）。实现见[气候管线第 6 节
 逐月柱水汽的质量守恒预算 ∇·(W·u) + W/τ = E、P = W/τ（Held & Soden 2006），一阶迎风有限体积加湍流扩散，
 陆地蒸散按 Budyko 再循环取固定点（Savenije 1995；van der Ent & Savenije 2011）。风暴路径、SST 对流门与湿槽都是对雨出率
 k_rain 的质量守恒乘性调制，冷陷阱给柱水汽设饱和上限，海岸不对称因子随离岸距离衰减。实现见
-[气候管线第 7 节](../../pipelines/climate/climate-pipeline.md#7-降水)与第 5.7 节。
+[气候管线第 7 节](../../archive/python-ebm.md#7-降水)与第 5.7 节。
 
 ### 设计依据
 
@@ -287,7 +287,7 @@ k_rain 的质量守恒乘性调制，冷陷阱给柱水汽设饱和上限，海�
 ### 现行实现
 
 Köppen 三字母按 Kottek et al. 2006 的月数判据（b 为至少 4 个月 ≥ 10 °C，c 为 1–3 个月，d 为最冷月低于 −38 °C 优先），
-月数从交接后的月温序列计数；判据选的是年的份额而不是绝对天数，见[气候管线第 8 节](../../pipelines/climate/climate-pipeline.md#8-köppen-分类)。
+月数从交接后的月温序列计数；判据选的是年的份额而不是绝对天数，见[气候管线第 8 节](../../archive/python-ebm.md#8-köppen-分类)。
 
 ### 残余
 
@@ -312,7 +312,7 @@ Köppen 三字母按 Kottek et al. 2006 的月数判据（b 为至少 4 个月 �
 ### 诊断工具
 
 `scripts/climate/` 下的 `validate_climate`（纬向温度、降水与 Köppen）、`station_diagnostics`（26 个基准站的逐月温度、
-降水与风向）、`diagnose_koppen_confusion`、`diagnose_latitudinal_profile`（海陆拆分的纬向剖面）、`diagnose_precip_budget`
+降水与风向）、`diagnose_koppen_confusion`、`diagnose_latitudinal_profile`（海陆拆分的纬向剖面）
 （输送与预算分解）、`diagnose_monsoon_dp_shape`（季风 ΔP 与 NCEP 海平面气压的框对标）、`diagnose_climate_bias`
 （逐格模型减观测的排序）与 `climate_diff`（两次构建对比）。逐格观测由 `generate_climate_obs` 生成并绑定网格。
 **月份口径陷阱**：模型第 0 月是三月（春分），NCEP 与观测的第 0 月是一月，逐月对标须按 (model_m + 2) mod 12 映射，

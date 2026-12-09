@@ -16,7 +16,7 @@ _STELLAR_SYNC_TOLERANCE: float = json.loads(
     Path(__file__).with_suffix(".json").read_text(encoding="utf-8")
 )["stellarSyncRelativeTolerance"]
 
-ClimateSolver = Literal["orogen", "ebm", "gcm"]
+ClimateSolver = Literal["orogen", "gcm"]
 
 
 class ClimateBuildChoice(BaseModel):

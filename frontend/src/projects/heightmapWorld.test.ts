@@ -11,7 +11,7 @@ import { readBrowserParameters, writeBrowserParameters } from './worldParameters
 import { exportWorldData, importWorldData } from './worldDataArchive'
 import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, exportHeightmapWorld, heightmapDiagnostics,
   heightmapDisplayScale, heightmapEbmSource, heightmapGrid, heightmapMapMetadata, heightmapPlanet, heightmapStats, importHeightmapWorld,
-  rangeMapping, readHeightmapInput, savedTemperature, temperatureInputFingerprint, thresholdSeaLevel,
+  rangeMapping, readHeightmapInput, temperatureInputFingerprint, thresholdSeaLevel,
   type HeightmapInput, type HeightmapMapping, type HeightmapWorld } from './heightmapWorld'
 import { readBrowserHeightmapCatalog, readBrowserWorldOverview } from './browserWorldOverview'
 
@@ -23,8 +23,8 @@ async function fixture(real?: string): Promise<HeightmapWorld> {
   const mapping = rangeMapping(params)
   const fingerprint = await temperatureInputFingerprint(heightmap, params, mapping)
   const grid = (value: number) => new Array<number>(GRID_W * GRID_H).fill(value)
-  const temperature = savedTemperature({ annual: grid(13), monthly: Array.from({ length: 12 }, (_, month) => grid(month)),
-    globalMeanC: 13, annualMeanC: 13, minC: 0, maxC: 13, elapsedS: 1 }, fingerprint, 'fixture-v1')
+  const temperature = { annual: grid(13), monthly: Array.from({ length: 12 }, (_, month) => grid((month + 10) % 12)),
+    fingerprint, version: 'fixture-v1' }
   return { id: 'fixture-imported-world', title: '测试世界', created: '2026-11-21T00:00:00Z', seed: 42,
     meshCells: 256, heightmap, params, mapping, temperature }
 }
@@ -81,27 +81,26 @@ describe('heightmap mapping diagnostics', () => {
 })
 
 describe('heightmap world snapshots', () => {
-  it('selects the fast build and preserves the source elevation datum and legacy overrides', async () => {
+  it('preserves the source elevation datum and incompatible saved overrides', async () => {
     const world = await fixture()
     const mapping = rangeMapping({ ...world.params, seaLevelM: 150 })
     expect(heightmapEbmSource({ ...world, mapping })).toMatchObject({
-      buildSolver: 'orogen', config: { sea_level_offset_m: 150, seed: world.seed },
+      config: { sea_level_offset_m: 150, seed: world.seed },
     })
     expect(heightmapEbmSource(world, { composition: { CO2: 0.000712 }, surface_pressure_atm: 2 })).toMatchObject({
-      buildSolver: 'orogen', co2MoleFraction: 0.000712, config: { surface_pressure_hpa: 2026.5 },
+      co2MoleFraction: 0.000712, config: { surface_pressure_hpa: 2026.5 },
       climateInput: { version: 1, co2MoleFraction: 0.000712, seaLevelPressurePa: 202650,
         orbitalPeriodS: 410 * 86_400, radiusM: 6_371_000 },
     })
     expect(heightmapEbmSource(world, { composition: { CO2: 0 } })).toMatchObject({
-      buildSolver: 'orogen', co2MoleFraction: 0,
+      co2MoleFraction: 0,
     })
     expect(heightmapEbmSource(world, { greenhouse_factor: 40 })).toMatchObject({
-      buildSolver: 'ebm', forcing: { greenhouse_warming_k: 40 },
+      forcing: { greenhouse_warming_k: 40 },
       climateInput: { legacyGreenhouseOverrideK: 40, legacyAlbedoOverride: null },
     })
-    for (const overrides of [{ albedo: 0.2 }, { greenhouseK: 12 }]) {
-      expect(heightmapEbmSource({ ...world, params: { ...world.params, ...overrides } }).buildSolver).toBe('ebm')
-    }
+    const overridden = heightmapEbmSource({ ...world, params: { ...world.params, albedo: 0.2 } })
+    expect(overridden.climateInput?.legacyAlbedoOverride).toBe(0.2)
   })
 
   it('reads authored astronomy and geology settings separately from derived data', async () => {

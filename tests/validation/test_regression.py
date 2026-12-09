@@ -1,14 +1,12 @@
 """Tier 1 (regression gate) — baseline comparison for demo 200k.
 
 Compares the current climate engine output against a locally generated
-baseline snapshot (``tests/validation/baselines/demo-200k.json``, written by
+baseline snapshot (``exports/climate/baselines/demo-200000.json``, written by
 ``generate_baseline.py`` after a build).  Fails when key metrics drift beyond
 tolerance — this is the CI safety net.
 
-These tests are marked ``slow`` because they load the full 200k-cell CVT
-mesh and run the climate simulation (~90 s).  Run with::
-
-    pytest tests/validation/test_regression.py -m slow
+Compare a freshly built world to a previously recorded snapshot of the same
+solver and mesh. Run with `pytest tests/validation/test_regression.py -m slow`.
 """
 
 from __future__ import annotations
@@ -64,82 +62,11 @@ def _data_dir() -> Path:
 
 def _load_baseline() -> dict[str, Any]:
     """Load the demo 200k baseline snapshot."""
-    baseline_path = _find_project_root() / "tests" / "validation" / "baselines" / "demo-200k.json"
+    baseline_path = _find_project_root() / "exports" / "climate" / "baselines" / "demo-200000.json"
     if not baseline_path.exists():
         pytest.skip(f"Baseline not found at {baseline_path}")
     with baseline_path.open("r", encoding="utf-8") as f:
         return json.load(f)  # type: ignore[no-any-return]
-
-
-def _run_climate_on_world(
-    world: str = "demo",
-    planet: str = "satellite_demo",
-    seed: int = 42,
-) -> tuple[dict[str, Any], Any]:
-    """Load a world's CVT mesh (from committed data) and run climate."""
-    from dreamulator.map.climate_simulator import simulate_climate
-    from dreamulator.map.models import CVTMesh
-    from dreamulator.map.pipeline_types import TerrainPipelineConfig
-
-    world_dir = _data_dir() / world
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh
-
-    mesh_file = find_mesh_file(world_dir / "maps" / planet)
-    if mesh_file is None:
-        pytest.skip(
-            f"Mesh not found under {world_dir / 'maps' / planet} —"
-            f" run 'dreamulator build {world}' first"
-        )
-
-    mesh_data = load_cvt_mesh(mesh_file)
-
-    num_cells = mesh_data.get("num_cells", len(mesh_data.get("cells", [])))
-    mesh = CVTMesh(**mesh_data)
-
-    # Resolve climate parameters from map.yaml if available
-    map_yaml = world_dir / "maps" / planet / "map.yaml"
-    radius_km = 6371.0
-    if map_yaml.exists():
-        import yaml
-
-        with map_yaml.open("r", encoding="utf-8") as f:
-            _mm = yaml.safe_load(f) or {}
-        radius_km = float(_mm.get("radius_km", radius_km))
-
-    # Resolve climate parameters from terrain_config.yaml (world-specific tuning:
-    # auto_lat_gradient, Hadley/polar cell boundaries, ice-albedo feedback, etc.).
-    # Fall back to defaults when the file is missing.
-    terrain_cfg_path = world_dir / "layers" / "geological" / "input" / "terrain_config.yaml"
-    if terrain_cfg_path.exists():
-        config = TerrainPipelineConfig.from_yaml(terrain_cfg_path)
-    else:
-        config = TerrainPipelineConfig()
-
-    # Apply world physical parameters over climate defaults
-    cm_path = world_dir / "maps" / planet / "climate_metadata.json"
-    if cm_path.exists():
-        with cm_path.open("r", encoding="utf-8") as f:
-            cm = json.load(f)
-        for k in (
-            "stellar_luminosity_sol",
-            "orbital_distance_au",
-            "orbital_period_days",
-            "axial_tilt_deg",
-            "greenhouse_warming_K",
-            "rotation_period_days",
-            "eccentricity",
-        ):
-            if k in cm:
-                setattr(config, k, float(cm[k]))
-        if "albedo" in cm:
-            config.albedo = float(cm["albedo"])
-
-    config.seed = seed
-    config.radius_km = radius_km
-    config.num_nodes = num_cells
-
-    simulate_climate(mesh, config)
-    return mesh_data, mesh
 
 
 def _compute_metrics(mesh: Any) -> dict[str, Any]:
@@ -199,8 +126,7 @@ def _compute_metrics(mesh: Any) -> dict[str, Any]:
 class TestDemo200kRegression:
     """Compare current climate output against the demo-200k baseline.
 
-    These tests load the full 200k-cell mesh and run the climate simulation
-    (~90 s).  Run selectively with ``pytest -m slow``.
+    Build demo before running these read-only comparisons.
     """
 
     @pytest.fixture(scope="class")
@@ -208,8 +134,22 @@ class TestDemo200kRegression:
         return _load_baseline()
 
     @pytest.fixture(scope="class")
-    def current(self) -> dict[str, Any]:
-        _, mesh = _run_climate_on_world()
+    def current(self, baseline) -> dict[str, Any]:
+        from dreamulator.validate_climate import (
+            koppen_sampling_grid_sha256,
+            load_saved_model_climate,
+        )
+
+        if baseline.get("schema_version") != 2:
+            pytest.skip("Regenerate the baseline with solver and grid metadata.")
+        try:
+            mesh, _, _, metadata = load_saved_model_climate(
+                _data_dir() / baseline["world"], baseline["planet"], baseline["branch"]
+            )
+        except (OSError, ValueError) as error:
+            pytest.skip(str(error))
+        assert metadata.get("climate_solver") == baseline["climate_solver"]
+        assert koppen_sampling_grid_sha256(mesh) == baseline["sampling_grid_sha256"]
         return _compute_metrics(mesh)
 
     # -- Temperature ---------------------------------------------------------

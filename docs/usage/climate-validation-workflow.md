@@ -206,55 +206,22 @@ uv run pytest tests/validation/test_regression.py -m slow -v
 
 ---
 
-## 6. 诊断脚本（区分引擎 bug vs 参数调参）
+## 6. 诊断脚本
 
-除了上面的验证 CLI（综合评分），还有五个**交互式诊断脚本**，用于在"引擎 bug"与
-"参数待微调"之间做二分。核心原则：**现代地球是唯一有「标准答案」的基准**
-（Beck 2018 / ERA5 / GPCP）；系统性偏差若在地球与演示世界上都出现 → 引擎 bug，
-只在演示世界出现 → 参数微调。
-
-| 脚本 | 内容 | 何时用 |
-|---|---|---|
-| `scripts/climate/diagnose_koppen_spatial.py` | 经纬网格 + 两极合并的 Köppen 空间准确率热图（逐 bin 排序） | 找出空间上最差/最好的区域 |
-| `scripts/climate/diagnose_latitudinal_profile.py` | 5° 分带、海陆分离的纬向 T/P 剖面 vs ERA5/GPCP，逐带偏差表 + **形状(引擎) vs 幅度(参数)** 判读 | 判断纬向梯度形状对不对 |
-| `scripts/climate/diagnose_koppen_confusion.py` | 完整混淆矩阵 + 逐群 precision/recall/f1 + top 混淆对 + BWk/ET 调参目标验证 | 找出哪类 Köppen 最易错、错成哪类 |
-| `scripts/climate/diagnose_wind_divergence.py` | 风场辐合/辐散纬向剖面（产物=上次构建风场；`--rebuild`=解析重建，ITCZ/Hadley 边界可扫） | 定位风场/辐合带异常 |
-| `scripts/climate/diagnose_precip_budget.py` | 降水预算项分解（守恒预算 P = k·W + P_oro + P_route，地形凝结/海岸/向星调制/冷阱路由均在预算内核）+ 土壤桶 ET/径流 + 收敛哨兵裁剪检查 | 判断降水幅度由哪一项主导、哨兵裁剪是否实质 |
-
-**两种模式（2026-09-08 E-lite）**：前四个脚本**默认读构建产物**（`cvt_mesh.json`
-里已存的气候字段，秒级）——验证的是「上次构建」；加 `--rebuild` 先重跑气候引擎
-（~5 min/个）——验证的是「当前代码」。日常攻关工作流：`build --only climate --force`
-一次 + 产物模式批量跑诊断（秒级）；改了引擎代码尚未构建、或需要 config 覆盖
-（`--no-ebm-1d`、`--itcz` 等扫掠参数）时才用 `--rebuild`。
-`diagnose_precip_budget.py` 会重跑旧模型以取得柱水汽等中间量。`climate validate` 读取模型构建产物。
-注意 `diagnose_wind_divergence.py` 两模式的风场来源不同（产物 = 上次构建的真实
-风场含季风异常；rebuild = 0.4×地转 + 0.6×三圈的解析重建——这是该脚本自己的近似，
-引擎本身已无地转风分量，构建的真实年风 = 三圈背景 + 跨赤道西风带 + 季风异常的矢量
-平均），对比看**带状结构**（赤道/±60° 辐合、±30° 辐散）而非数值全等。
+这些脚本读取正式构建保存的气候。要验证当前代码，先在目标分支构建一次，再对同一批产物运行所需诊断。地球主干是观测参照，模型气候应保存在分支上。
 
 ```bash
-uv run python scripts/climate/diagnose_koppen_spatial.py             # 产物模式（秒级）
-uv run python scripts/climate/diagnose_latitudinal_profile.py
+uv run dreamulator build earth --branch climate-dev --only climate --force
+uv run python scripts/climate/diagnose_koppen_spatial.py
 uv run python scripts/climate/diagnose_koppen_confusion.py
+uv run python scripts/climate/diagnose_latitudinal_profile.py
 uv run python scripts/climate/diagnose_wind_divergence.py
-uv run python scripts/climate/diagnose_koppen_confusion.py --rebuild # 重跑模拟（~5 min）
-uv run python scripts/climate/diagnose_precip_budget.py              # 始终重跑
+uv run python scripts/climate/diagnose_monthly_validation.py --observations /path/to/ncep
 ```
 
-**公共参数**（五个脚本一致）：
+空间诊断按经纬度统计柯本分类正确率，混淆矩阵显示最常互相误分的类别。二者都核对 Beck 观测采样网格。纬向剖面诊断对照 ERA5 气温和 GPCP 降水，分别列出全带、陆地和海洋统计。风场诊断从保存的年均近地风计算辐散。月度验证将月气温和可用的月风换算为地球日历月，再与 NCEP 比较。
 
-```bash
---world earth              # 世界名（默认 earth）
---planet planet_earth      # 星球 ID（默认 planet_earth）
---branch climate-dev       # 分支（默认 climate-dev）
---world-dir data/worlds    # 世界数据目录（默认 data/worlds）
-```
-
-> **说明**：五个脚本默认跑在 `data/worlds/earth` 的 `climate-dev` 分支 **200k**
-> Earth 网格上，`koppen_obs.json` 参考以相同 200k mesh 生成、存于
-> `maps/planet_earth/`（与 mesh 并排）。cell-by-cell 准确率（31.8%）低于分布匹配
-> （59.2%）——这是两个不同指标，空间准确率天然更低。诊断结论以**相对对比**
-> （调参前后、地球 vs 演示世界）为准。
+各脚本默认读取 `earth` 下的 `climate-dev`，可以用 `--world`、`--planet`、`--branch` 和 `--world-dir` 指定模型结果。依赖柱水汽预算、旧雨影或旧海温平流中间量的实验可以从仓库历史复现。
 
 ## 7. 两次构建的差异对比
 

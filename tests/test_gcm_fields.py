@@ -227,3 +227,29 @@ def test_engine_applies_pinned_climate_or_explains_why_not(tmp_path: Path) -> No
     provenance = engine._apply_pinned_gcm_climate(mesh)
     assert provenance == {"source_nc": "MOST.00000.nc", "pco2_ppm": 712}
     assert mesh.cells[0].koppen_class == "Cfb"
+
+
+def test_pinned_gcm_build_does_not_need_fast_runtime(tmp_path: Path, monkeypatch) -> None:
+    from dreamulator.map import fast_climate
+    from dreamulator.map.export import MESH_FILENAME, save_cvt_mesh
+    from dreamulator.world_manager import WorldManager
+
+    monkeypatch.setattr(fast_climate, "fast_climate_runtime", lambda: None)
+    world = WorldManager(tmp_path).create_world("gcm-world", seed=42, template="earthlike")
+    branch = BranchManager(world).create_branch("pinned", "climate", climate_source="gcm")
+    geological = world / "layers" / "geological" / "input"
+    (geological / "terrain_config.yaml").write_text(
+        "export:\n  export_width: 64\n  export_height: 32\n", encoding="utf-8"
+    )
+    mesh = _mesh()
+    mesh_path = world / "maps" / "planet_gaia" / MESH_FILENAME
+    save_cvt_mesh(mesh_path, mesh)
+    before = mesh_path.read_bytes()
+    save_field_set(branch / "layers" / "climate" / "input" / GCM_FIELDS_FILENAME, _field_set(mesh))
+
+    engine = _engine(world, "pinned")
+    assert not engine.climate_build_choice().blocked
+    result = engine.run()
+    assert result.success, result.warnings
+    assert result.metadata["climate_solver"] == "gcm"
+    assert mesh_path.read_bytes() == before

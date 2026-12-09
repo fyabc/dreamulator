@@ -32,7 +32,7 @@ dreamulator/
 │   │   ├── tectonic_simulator.py # 构造时间演化（旋转/俯冲/碰撞/裂解/海沟弧）
 │   │   ├── terrain_synthesizer.py # 地形合成（边界效应 + fBm + 海平面校准）
 │   │   ├── geography.py     # 配置化海陆锚定（geography.yaml 偏置场）
-│   │   ├── climate_simulator.py # EBM 温度 + 地转风 + BFS 水汽 + Köppen
+│   │   ├── fast_climate.py  # TypeScript 快速气候核心的球面网格适配
 │   │   ├── elevation_codec.py  # 高度图 PNG ↔ numpy 编解码
 │   │   ├── importer.py      # 外部高度图导入（PNG/TIFF 解码 + 重采样）
 │   ├── gcm/             # ExoPlaSim offline-oracle 薄适配层（mapping/runner/

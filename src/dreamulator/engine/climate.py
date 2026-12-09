@@ -1,4 +1,4 @@
-"""Climate engine — EBM temperature, geostrophic wind, precipitation, ocean currents.
+"""Build world climate from the shared fast core or a pinned GCM result.
 
 Reads planet parameters from the geological layer and stellar parameters from the
 astronomy layer, then computes gridded climate data using the spherical CVT mesh.
@@ -29,8 +29,7 @@ from dreamulator.browser_creation import CREATION
 from dreamulator.climate_input import ClimateInput
 from dreamulator.climate_support import (
     ClimateBuildChoice,
-    legacy_radiation_blocker,
-    stellar_synchronization_blocker,
+    fast_climate_blocker,
 )
 from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateForcing
 from dreamulator.engine.base import BaseEngine, EngineResult
@@ -53,8 +52,12 @@ logger = logging.getLogger(__name__)
 _console = Console()
 
 _SOLVER_NOTICES = {
-    "climate_legacy_sub_planet": "the saved parent-planet warming is active",
-    "climate_legacy_radiation": "a saved albedo or greenhouse override is active",
+    "climate_legacy_sub_planet": "the fast core cannot apply the saved parent-planet warming",
+    "climate_legacy_radiation": (
+        "the fast core cannot apply the saved Bond albedo or equivalent greenhouse override"
+    ),
+    "climate_invalid_period": "climate requires positive, finite rotation and orbital periods",
+    "climate_stellar_synchronous": "the fast core cannot model stellar synchronous rotation",
     "fast_zero_co2": "the fast core cannot represent explicit zero CO₂",
     "fast_runtime": "the fast core needs Node.js 22.18 or newer",
     "climate_invalid_forcing": "the climate forcing file is invalid",
@@ -70,7 +73,6 @@ class ClimateEngine(BaseEngine):
 
     name = "climate"
     layer = Layer.CLIMATE
-    prefer_fast_solver: bool = False
     consumed_parameters = frozenset(
         {
             "planet.axial_tilt_deg",
@@ -80,16 +82,7 @@ class ClimateEngine(BaseEngine):
         }
     )
     _output_steps = ("save_climate", "export_climate", "summarize_climate")
-    progress_steps = (
-        "reading",
-        "temperature",
-        "wind",
-        "ocean",
-        "precipitation",
-        "koppen",
-        "writeback",
-        *_output_steps,
-    )
+    progress_steps = ("reading", "fast_climate", *_output_steps)
     requires = ["astronomy", "geological"]  # geological data is loaded via maps, not DAG
     input_files = [
         "stellar.yaml",  # → astronomy input (star luminosity, orbits)
@@ -166,22 +159,38 @@ class ClimateEngine(BaseEngine):
         # Use the first terrestrial planet
         planet = planets[0]
 
-        # ---- 2-3. Resolve physical parameters (shared with geological engine) ----
-        # Stellar luminosity and heliocentric distance come from the astronomy
-        # layer (satellite-aware: moons resolve against their host star);
-        # planet physics (tilt/rotation/radius/greenhouse) from planets.yaml.
-        # Climate tuning knobs (lat_gradient_c, circulation cell boundaries,
-        # precipitation efficiencies, ...) live in terrain_config.yaml — the
-        # same file the geological engine's in-pipeline climate pass reads,
-        # so the standalone climate build and the terrain pipeline cannot
-        # diverge.  Canonical physical forcing (luminosity, distance, tilt,
-        # rotation, greenhouse) is still resolved from planets.yaml/stellar
-        # below and overrides anything in terrain_config.yaml.
+        # Resolve inputs before opening the mesh or making any result writable.
+        climate_source = self._climate_source()
+        physical_input: ClimateInput | None = None
+        node: str | None = None
         try:
             config, config_warnings = self.resolve_config(planet)
-        except ValueError as e:
-            return EngineResult(engine_name=self.name, success=False, warnings=warnings + [str(e)])
-        warnings.extend(config_warnings)
+            warnings.extend(config_warnings)
+            if climate_source is not ClimateSource.GCM:
+                overrides = parameters or {}
+                unsupported = sorted(set(overrides) - {"lapse_rate_c_km"})
+                if unsupported:
+                    raise ValueError(
+                        f"Unsupported fast climate overrides: {', '.join(unsupported)}"
+                    )
+                if "lapse_rate_c_km" in overrides:
+                    lapse_rate = overrides["lapse_rate_c_km"]
+                    if not isinstance(lapse_rate, (int, float)):
+                        raise ValueError("The lapse rate must be a number in K/km")
+                    config.lapse_rate_c_km = float(lapse_rate)
+                physical_input = self.physical_input(config, planet)
+                node, blocker = self._fast_selection(config, physical_input)
+                if blocker:
+                    return EngineResult(
+                        engine_name=self.name,
+                        success=False,
+                        warnings=[*warnings, f"Cannot build climate: {_SOLVER_NOTICES[blocker]}."],
+                        metadata={"climate_solver": "orogen", "climate_solver_reason": blocker},
+                    )
+        except (OSError, ValueError, yaml.YAMLError) as error:
+            return EngineResult(
+                engine_name=self.name, success=False, warnings=[*warnings, str(error)]
+            )
 
         # ---- 4. Load CVT mesh with elevation ----
         mesh, mesh_source, mwarnings = _load_cvt_mesh_from_geological(
@@ -204,11 +213,7 @@ class ClimateEngine(BaseEngine):
         # A climate_source: gcm branch is frozen to an imported ExoPlaSim result:
         # never simulated (``force`` included), only written onto the inherited
         # mesh so the downstream layers build from the GCM climate.
-        climate_source = self._climate_source()
-        climate_solver = "ebm"
-        physical_input: ClimateInput | None = None
-        legacy_reason: str | None = None
-        solver_reason: str | None = None
+        climate_solver = "orogen"
         gcm_provenance: dict[str, object] | None = None
         if climate_source is ClimateSource.GCM:
             climate_solver = "gcm"
@@ -223,84 +228,17 @@ class ClimateEngine(BaseEngine):
             gcm_provenance = pinned
             phase_timings: dict[str, float] = {}
         else:
-            # Override from parameters dict
-            pars = parameters or {}
-            for key in (
-                "lapse_rate_c_km",
-                "lat_gradient_c",
-                "hadley_extent_deg",
-                "polar_cell_start_deg",
-                "greenhouse_warming_K",
-                "evaporation_base_mm",
-                "wind_blocking_height_m",
-                "itcz_lag_days",
-            ):
-                if key in pars:
-                    setattr(config, key, pars[key])
+            from dreamulator.map.fast_climate import simulate_fast_climate
 
-            blocker = stellar_synchronization_blocker(
-                config.rotation_period_days, config.orbital_period_days
-            )
-            if blocker:
-                reason = (
-                    "The climate solver averages sunlight over a day and cannot model "
-                    "stellar synchronous rotation."
-                    if blocker == "climate_stellar_synchronous"
-                    else "Climate requires positive, finite rotation and orbital periods."
+            assert node is not None and physical_input is not None
+            self.report_step("fast_climate")
+            try:
+                phase_timings = simulate_fast_climate(
+                    mesh, config, planet, self.seed, node, climate_input=physical_input
                 )
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
                 return EngineResult(
-                    engine_name=self.name, success=False, warnings=[*warnings, reason]
-                )
-
-            moisture_pass = 0
-
-            def report_month(completed: int, total: int) -> None:
-                nonlocal moisture_pass
-                if completed == 0:
-                    moisture_pass += 1
-                self.report_step("precipitation", completed, total, pass_number=moisture_pass)
-
-            def report_basin(completed: int, total: int) -> None:
-                self.report_step("ocean", completed, total)
-
-            node, solver_reason, required_fast = self._fast_runtime
-            if solver_reason is not None:
-                prefix = "Required fast core unavailable" if required_fast else "Using legacy EBM"
-                fallback = f"{prefix}: {_SOLVER_NOTICES[solver_reason]}."
-                warnings.append(fallback)
-                logger.warning("%s", fallback)
-            if required_fast and node is None:
-                return EngineResult(engine_name=self.name, success=False, warnings=warnings)
-            if node is not None:
-                from dreamulator.map.fast_climate import simulate_fast_climate
-
-                climate_solver = "orogen"
-                self.report_step(
-                    "fast_climate", plan=("reading", "fast_climate", *self._output_steps)
-                )
-                try:
-                    physical_input = self.physical_input(config, planet)
-                    phase_timings = simulate_fast_climate(
-                        mesh, config, planet, self.seed, node, climate_input=physical_input
-                    )
-                except (OSError, ValueError, subprocess.SubprocessError) as error:
-                    return EngineResult(
-                        engine_name=self.name, success=False, warnings=[*warnings, str(error)]
-                    )
-            else:
-                from dreamulator.map.climate_simulator import simulate_climate
-
-                legacy_reason = legacy_radiation_blocker(
-                    config.sub_planet_warming_c, *self._legacy_radiation_overrides(planet)
-                )
-                if legacy_reason:
-                    physical_input = self.physical_input(config, planet)
-                phase_timings = simulate_climate(
-                    mesh,
-                    config,
-                    on_progress=self.report_step if self.on_step else None,
-                    on_precipitation_month=report_month if self.on_step else None,
-                    on_ocean_basin=report_basin if self.on_step else None,
+                    engine_name=self.name, success=False, warnings=[*warnings, str(error)]
                 )
 
         # ---- 5b. Write climate data back to the source mesh file ----
@@ -374,8 +312,6 @@ class ClimateEngine(BaseEngine):
         summary["climate_solver"] = climate_solver
         if physical_input is not None:
             summary["climate_input"] = physical_input.model_dump(by_alias=True)
-        if solver_reason or legacy_reason:
-            summary["climate_compatibility_reason"] = solver_reason or legacy_reason
         if gcm_provenance is not None:
             summary["gcm_provenance"] = gcm_provenance
         self._write_yaml("climate_summary.yaml", summary)
@@ -414,7 +350,6 @@ class ClimateEngine(BaseEngine):
                 "phase_timings": phase_timings,
                 "climate_source": climate_source.value,
                 "climate_solver": climate_solver,
-                "climate_solver_reason": solver_reason,
             },
         )
 
@@ -429,9 +364,7 @@ class ClimateEngine(BaseEngine):
             return False
         from ..map.layout import PlanetLayout, iter_planet_dirs
 
-        require_fast = (
-            self._climate_source() is not ClimateSource.GCM and self._fast_runtime[0] is not None
-        )
+        require_fast = self._climate_source() is not ClimateSource.GCM
         if require_fast:
             try:
                 summary = yaml.safe_load(summary_path.read_text(encoding="utf-8"))
@@ -470,65 +403,39 @@ class ClimateEngine(BaseEngine):
                 return True
         return False
 
-    @cached_property
-    def _fast_runtime(self) -> tuple[str | None, str | None, bool]:
-        """Select the runtime for formal builds with a stable compatibility reason."""
-        try:
-            required = self.branch_forcing.solver == "orogen"
-        except ValueError:
-            return None, "climate_invalid_forcing", True
-        if not self.prefer_fast_solver and not required:
-            return None, None, False
-        planet_path = self.find_input("planets.yaml")
-        planets = load_planets(planet_path)[0] if planet_path else []
-        planet = planets[0] if planets else None
-        path = self.find_input("terrain_config.yaml")
-        terrain = TerrainPipelineConfig.from_yaml(path) if path else TerrainPipelineConfig()
-        legacy = legacy_radiation_blocker(
-            terrain.sub_planet_warming_c, *self._legacy_radiation_overrides(planet)
+    @staticmethod
+    def _fast_selection(
+        config: TerrainPipelineConfig, physical_input: ClimateInput
+    ) -> tuple[str | None, str | None]:
+        """Check the resolved forcing and locate the shared climate runtime."""
+        blocker = fast_climate_blocker(
+            config.rotation_period_days,
+            config.orbital_period_days,
+            physical_input.co2_mole_fraction,
+            physical_input,
         )
-        if legacy:
-            return None, legacy, required
-        if planet and planet.atmosphere and planet.atmosphere.composition.get("CO2") == 0:
-            return None, "fast_zero_co2", required
+        if blocker:
+            return None, blocker
         from dreamulator.map.fast_climate import fast_climate_runtime
 
         node = fast_climate_runtime()
-        if node is None:
-            return None, "fast_runtime", required
-        return node, None, required
+        return (node, None) if node is not None else (None, "fast_runtime")
 
     def climate_build_choice(self) -> ClimateBuildChoice:
-        """Describe the model that will be used if this climate layer is rebuilt."""
+        """Describe the model and whether its inputs permit a new build."""
         if self._climate_source() is ClimateSource.GCM:
             return ClimateBuildChoice(solver="gcm")
         try:
-            node, reason, required = self._fast_runtime
-        except (OSError, ValueError, yaml.YAMLError):
-            return ClimateBuildChoice(
-                solver="orogen", reason="climate_invalid_forcing", blocked=True
-            )
-        selection = ClimateBuildChoice(
-            solver="orogen" if node or required else "ebm",
-            reason=reason,
-            blocked=required and node is None,
-        )
-        planet_path = self.find_input("planets.yaml")
-        planets = load_planets(planet_path)[0] if planet_path else []
-        if planets and not selection.blocked:
-            try:
+            planet_path = self.find_input("planets.yaml")
+            planets = load_planets(planet_path)[0] if planet_path else []
+            if planets:
                 config, _ = self.resolve_config(planets[0])
-            except (OSError, ValueError, yaml.YAMLError):
-                selection.reason = "climate_invalid_forcing"
-                selection.blocked = True
-                return selection
-            blocker = stellar_synchronization_blocker(
-                config.rotation_period_days, config.orbital_period_days
-            )
-            if blocker:
-                selection.reason = blocker
-                selection.blocked = True
-        return selection
+                _, reason = self._fast_selection(config, self.physical_input(config, planets[0]))
+            else:
+                reason = "climate_invalid_forcing"
+        except (OSError, ValueError, yaml.YAMLError):
+            reason = "climate_invalid_forcing"
+        return ClimateBuildChoice(solver="orogen", reason=reason, blocked=reason is not None)
 
     @cached_property
     def branch_forcing(self) -> BranchClimateForcing:

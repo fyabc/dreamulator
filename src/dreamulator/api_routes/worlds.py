@@ -942,7 +942,6 @@ def get_build_plan(world_name: str, branch: str | None = None) -> BuildPlan:
             layer_output_dir=base / "layers" / "climate" / "derived",
             maps_output_dir=base / "maps",
         )
-        climate.prefer_fast_solver = True
         plan.climate_build = climate.climate_build_choice()
     return plan
 
@@ -1170,7 +1169,6 @@ def _prepare_build(
             branch=req.branch,
             start_layer=start_layer,
             on_progress=on_progress,
-            prefer_fast_climate=True,
         )
         failed = [result for result in results if not result.success]
         climate_build = next(
@@ -1179,6 +1177,7 @@ def _prepare_build(
                     {
                         "solver": result.metadata["climate_solver"],
                         "reason": result.metadata.get("climate_solver_reason"),
+                        "blocked": "climate_solver_reason" in result.metadata,
                     }
                 )
                 for result in results

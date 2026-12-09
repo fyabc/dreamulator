@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from dreamulator import __version__
 from dreamulator.climate_input import ClimateInput
-from dreamulator.climate_support import fast_climate_blocker, stellar_synchronization_blocker
+from dreamulator.climate_support import fast_climate_blocker
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -150,8 +150,12 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     }
     base = world_dir / "branches" / branch if branch is not None else world_dir
     engine = ClimateEngine(
-        world_dir, 0, layer_input_dirs=inputs, layer_derived_dirs=derived,
-        layer_output_dir=base / "layers" / "climate" / "derived", maps_output_dir=base / "maps",
+        world_dir,
+        0,
+        layer_input_dirs=inputs,
+        layer_derived_dirs=derived,
+        layer_output_dir=base / "layers" / "climate" / "derived",
+        maps_output_dir=base / "maps",
     )
     planet_path = engine.find_input("planets.yaml")
     if planet_path is None or engine.find_input("stellar_derived.yaml") is None:
@@ -179,7 +183,11 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     config.seed = load_world(world_dir).seed.seed
     co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere is not None else None
     return TrialSource(
-        config, mesh_path, planet, planet is planets[0], co2,
+        config,
+        mesh_path,
+        planet,
+        planet is planets[0],
+        co2,
         climate_input=engine.physical_input(config, planet),
     )
 
@@ -206,7 +214,7 @@ def compute_trial(
     *,
     diagnostic_pngs: bool = True,
     on_progress: Callable[[TrialProgress], None] | None = None,
-    fast_grid_solver: FastGridSolver | None = None,
+    fast_grid_solver: FastGridSolver,
 ) -> None:
     """Run the production solver and exporter without touching the input files."""
     from dreamulator.map.export import (
@@ -234,22 +242,14 @@ def compute_trial(
         progress.months_done = progress.months_total = progress.moisture_pass = None
         publish()
 
-    def month(done: int, total: int) -> None:
-        if done == 0:
-            progress.moisture_pass = (progress.moisture_pass or 0) + 1
-        progress.months_done, progress.months_total = done, total
-        publish()
-
+    if forcing.albedo is not None or forcing.greenhouse_warming_k is not None:
+        raise TrialUnavailableError("fast_legacy_override")
     forcing.apply(source.config)
     physical = source.physical_input()
     rotation = physical.rotation_period_s / 86400
     year = physical.orbital_period_s / 86400
-    co2 = physical.co2_mole_fraction if fast_grid_solver is not None else None
-    blocker = (
-        fast_climate_blocker(rotation, year, co2, physical)
-        if fast_grid_solver is not None
-        else stellar_synchronization_blocker(rotation, year)
-    )
+    co2 = physical.co2_mole_fraction
+    blocker = fast_climate_blocker(rotation, year, co2, physical)
     if blocker:
         raise TrialUnavailableError(blocker)
     publish()
@@ -265,9 +265,8 @@ def compute_trial(
         for name, field in defaults:
             setattr(cell, name, field.get_default(call_default_factory=True))
     config_json = trial_config_json(source.config, co2_mole_fraction=co2)
-    solver: Literal["ebm", "orogen"] = "orogen" if fast_grid_solver is not None else "ebm"
     trial_inputs = TrialInputs(
-        solver=solver,
+        solver="orogen",
         solver_version=__version__,
         mesh_sha256=mesh_sha256,
         config_sha256=hashlib.sha256(config_json.encode("utf-8")).hexdigest(),
@@ -280,23 +279,18 @@ def compute_trial(
     )
     (output / "config.json").write_text(config_json, encoding="utf-8")
 
-    if fast_grid_solver is None:
-        from dreamulator.map.climate_simulator import simulate_climate
+    from dreamulator.map.fast_climate import solve_fast_climate
 
-        simulate_climate(mesh, source.config, on_progress=phase, on_precipitation_month=month)
-    else:
-        from dreamulator.map.fast_climate import solve_fast_climate
-
-        phase("fastPrepare")
-        solve_fast_climate(
-            mesh,
-            source.config,
-            source.planet,
-            source.config.seed,
-            fast_grid_solver,
-            on_project=lambda: phase("fastProject"),
-            climate_input=physical,
-        )
+    phase("fastPrepare")
+    solve_fast_climate(
+        mesh,
+        source.config,
+        source.planet,
+        source.config.seed,
+        fast_grid_solver,
+        on_project=lambda: phase("fastProject"),
+        climate_input=physical,
+    )
     phase("export")
     save_cvt_mesh(output / MESH_FILENAME, mesh)
     export_climate_layers(
@@ -304,7 +298,7 @@ def compute_trial(
         output,
         source.config,
         diagnostic_pngs=diagnostic_pngs,
-        climate_solver=solver,
+        climate_solver="orogen",
     )
     if source.primary and source.planet is not None:
         import yaml
@@ -313,7 +307,7 @@ def compute_trial(
 
         summary = climate_summary(mesh, source.planet, source.config)
         summary["climate_source"] = "engine"
-        summary["climate_solver"] = solver
+        summary["climate_solver"] = "orogen"
         summary["climate_input"] = physical.model_dump(by_alias=True)
         (output / "climate_summary.yaml").write_text(
             yaml.safe_dump(summary, allow_unicode=True), encoding="utf-8"

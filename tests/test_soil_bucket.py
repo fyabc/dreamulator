@@ -105,33 +105,3 @@ class TestSoilBucketContract:
             soil_bucket_monthly(p, e_pot[:, :6], capacity_mm=150.0)
         with pytest.raises(ValueError, match="capacity_mm"):
             soil_bucket_monthly(p, e_pot, capacity_mm=0.0)
-
-
-class TestSoilBucketIntegration:
-    def test_bucket_changes_land_et_and_conserves(self):
-        """In the full simulator the bucket pass must (a) actually change the
-        land water cycle vs the memoryless Budyko pass and (b) keep the final
-        field on the conserved budget (ΣA·P core identity per solve)."""
-        from dreamulator.map.climate_simulator import simulate_climate
-        from dreamulator.map.pipeline_types import TerrainPipelineConfig
-        from tests.test_climate_simulator import _build_test_mesh
-
-        results = {}
-        for enabled in (False, True):
-            mesh = _build_test_mesh(num_bands=10, cells_per_band=10)
-            config = TerrainPipelineConfig(
-                seed=42,
-                num_nodes=100,
-                soil_bucket_enabled=enabled,
-            )
-            debug: dict[str, np.ndarray] = {}
-            simulate_climate(mesh, config, debug=debug)
-            p = np.array([c.precipitation_mm for c in mesh.cells])
-            results[enabled] = p
-
-        p_off, p_on = results[False], results[True]
-        # (a) the bucket is not a no-op on a world with land + seasonality
-        assert not np.allclose(p_off, p_on), "soil bucket had no effect — wiring broken"
-        # (b) global totals stay close (the bucket redistributes ET in time;
-        #     the atmospheric budget re-solves to conserve around it)
-        assert abs(p_on.sum() - p_off.sum()) / p_off.sum() < 0.10

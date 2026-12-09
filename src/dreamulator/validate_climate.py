@@ -47,7 +47,6 @@ import yaml
 
 if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh
-    from dreamulator.map.pipeline_types import TerrainPipelineConfig
 
 # ---------------------------------------------------------------------------
 # Baseline / report schema version (increment when structure changes)
@@ -376,39 +375,7 @@ def _load_lgm_reference() -> dict[str, Any]:
     return _LGM_REF_CACHE
 
 
-def _load_mesh(world_dir: Path, planet_id: str, branch: str | None = None) -> CVTMesh | None:
-    """Load CVT mesh from a world's map directory.
-
-    Searches unified maps/ directory first, then old layer-based locations.
-    """
-    # Determine base directories (branch overlay → root)
-    if branch:
-        branch_dir = world_dir / "branches" / branch
-        search_dirs = [branch_dir, world_dir]
-    else:
-        search_dirs = [world_dir]
-
-    # Build search dirs: new maps/ structure first, then old locations
-    search_dirs_out = []
-    for base in search_dirs:
-        # New unified structure
-        search_dirs_out.append(base / "maps" / planet_id)
-    for base in search_dirs:
-        # Old layer-based structure (backward compat)
-        for sub in ("derived", "input"):
-            search_dirs_out.append(base / "layers" / "geological" / sub / "maps" / planet_id)
-
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
-
-    for d in search_dirs_out:
-        mesh_file = find_mesh_file(d)
-        if mesh_file is not None:
-            return load_cvt_mesh_model(mesh_file)
-
-    return None
-
-
-def _saved_model_result(
+def load_saved_model_climate(
     world_dir: Path, planet_id: str, branch: str | None
 ) -> tuple[CVTMesh, Path, Path, dict[str, Any]]:
     """Read the mesh and climate provenance from the same owning scope."""
@@ -478,81 +445,6 @@ def koppen_sampling_grid_sha256(mesh: CVTMesh) -> str:
     for cell in mesh.cells:
         digest.update(row.pack(cell.id, cell.lon, cell.lat))
     return digest.hexdigest()
-
-
-def build_earth_validation_config(
-    num_nodes: int,
-    *,
-    world_dir: Path | None = None,
-    planet_id: str = "planet_earth",
-    branch: str | None = "climate-dev",
-    lat_gradient_c: float = 45.0,
-    auto_lat_gradient: bool = True,
-    diffusive_heat_transport: bool = True,
-    ebm_1d: bool = True,
-) -> TerrainPipelineConfig:
-    """Single source of truth for the Earth (climate-dev) validation config.
-
-    M2-A0 (2026-09-17): **world-first**.  When *world_dir* is given, the base
-    is the world's authored inputs — ``planets.yaml`` physical parameters +
-    ``terrain_config.yaml`` knobs, exactly what ``dreamulator build earth
-    --branch climate-dev`` consumes — and only the explicit experiment
-    toggles below are overlaid.  The former hardcoded physical values
-    (rotation 1.0 d vs the authored 0.9973 sidereal day, e = 0 vs the
-    authored 0.0167) silently validated a parallel planet; they survive only
-    in the no-world fallback (unit tests / contexts without the data tree).
-
-    ``ebm_1d=True`` is the shared-physics default — the 1D Energy Balance Model
-    (North 1975 / climlab) formally solving
-    ``0 = D∇²T + Q(φ)(1−α) − (A + B·T)`` for the zonal-mean temperature, the
-    same code path the demo world enables via its ``terrain_config.yaml``.  Pass it off
-    (with ``auto_lat_gradient=True`` + ``diffusive_heat_transport=True``) to
-    reproduce the legacy sin² + graph-diffusion baseline for comparison.
-    """
-    from dreamulator.map.pipeline_types import TerrainPipelineConfig
-
-    if world_dir is not None:
-        from dreamulator.map.climate_config import load_world_climate_config
-
-        # Authored world inputs (physical + knob base).  Warnings are logged
-        # by the loader path; validation re-simulation mirrors the build.
-        config, _warnings = load_world_climate_config(world_dir, planet_id, branch)
-    else:
-        config = TerrainPipelineConfig(
-            radius_km=6371.0,
-            rotation_period_days=1.0,
-            stellar_luminosity_sol=1.0,
-            orbital_distance_au=1.0,
-            axial_tilt_deg=23.44,
-            greenhouse_warming_K=33.0,
-        )
-
-    # Experiment toggles — the only fields this function owns.  Physics
-    # (rotation, orbit, pressure, greenhouse, luminosity, radius) comes from
-    # the world when world_dir is given.
-    config.seed = 42
-    config.lat_gradient_c = lat_gradient_c
-    config.auto_lat_gradient = auto_lat_gradient
-    config.diffusive_heat_transport = diffusive_heat_transport
-    config.ebm_1d = ebm_1d
-    # P3: observational anchor (annual-mean Hadley edge ~30°, the value the
-    # baseline was calibrated with).  The Held-Hou derivation gives 23.3°
-    # for Earth — within the axisymmetric theory's ~20% uncertainty, but
-    # the baseline metrics are tuned at 30, so Earth pins it.
-    config.hadley_extent_deg = 30.0
-    config.lapse_rate_c_km = 6.5
-    config.evaporation_base_mm = 1000.0
-    config.wind_blocking_height_m = 3000.0
-    config.itcz_lag_days = 30
-    # ④ v2 two-level Gill response: default OFF until the desert-P supply-side
-    # bias is fixed and the subsidence gate recalibrated (2026-09-17
-    # calibration found no monotone signal — see _SUBSIDENCE_GATE_KNOTS_W).
-    # Measurement runs 2026-09-17 proved the gated flag is a no-op (≤0.2 mm
-    # mean P change, 0.1 pp metric delta at both root and branch contexts);
-    # flip this pin together with the default when recalibration lands.
-    config.stationary_wave_v2_enabled = False
-    config.num_nodes = num_nodes
-    return config
 
 
 def validate_zonal_temperature(mesh: CVTMesh) -> dict[str, Any]:
@@ -839,6 +731,35 @@ def validate_koppen_distribution(mesh: CVTMesh) -> dict[str, Any]:
     }
 
 
+def load_koppen_reference(mesh: CVTMesh, obs_path: Path) -> tuple[dict[str, str], str]:
+    """Read a categorical reference only when it matches the model grid."""
+    if not obs_path.exists():
+        raise ValueError(f"Observed Koppen data not found: {obs_path}")
+
+    try:
+        with obs_path.open("r", encoding="utf-8") as f:
+            obs_data = json.load(f)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Unable to read observed Koppen data ({error})") from error
+    if not isinstance(obs_data, dict):
+        raise ValueError("Invalid observed Koppen file")
+
+    obs_cells: dict[str, str] = obs_data.get("cells", {})
+    if not isinstance(obs_cells, dict) or not obs_cells:
+        raise ValueError("No cells in observed Koppen data")
+    expected_grid = obs_data.get("sampling_grid_sha256")
+    if expected_grid is not None:
+        if expected_grid != koppen_sampling_grid_sha256(mesh):
+            raise ValueError("Beck data was sampled on a different mesh. Resample it.")
+        alignment = "indexed_coordinates_sha256"
+    else:
+        if obs_data.get("num_cells") != mesh.num_cells or obs_data.get("seed") != mesh.seed:
+            raise ValueError("Legacy Beck data has a different mesh count or seed. Resample it.")
+        alignment = "legacy_seed_and_cell_count"
+
+    return obs_cells, alignment
+
+
 def validate_koppen_spatial(mesh: CVTMesh, obs_path: Path) -> dict[str, Any]:
     """Cell-by-cell spatial comparison of simulated vs observed Koppen classes.
 
@@ -856,29 +777,10 @@ def validate_koppen_spatial(mesh: CVTMesh, obs_path: Path) -> dict[str, Any]:
     Returns:
         Dict with spatial validation metrics.
     """
-    if not obs_path.exists():
-        return {"error": f"Observed Koppen data not found: {obs_path}"}
-
     try:
-        with obs_path.open("r", encoding="utf-8") as f:
-            obs_data = json.load(f)
-    except (OSError, ValueError) as error:
-        return {"error": f"Unable to read observed Koppen data ({error})"}
-    if not isinstance(obs_data, dict):
-        return {"error": "Invalid observed Koppen file"}
-
-    obs_cells: dict[str, str] = obs_data.get("cells", {})
-    if not isinstance(obs_cells, dict) or not obs_cells:
-        return {"error": "No cells in observed Koppen data"}
-    expected_grid = obs_data.get("sampling_grid_sha256")
-    if expected_grid is not None:
-        if expected_grid != koppen_sampling_grid_sha256(mesh):
-            return {"error": "Beck data was sampled on a different mesh. Resample it."}
-        alignment = "indexed_coordinates_sha256"
-    else:
-        if obs_data.get("num_cells") != mesh.num_cells or obs_data.get("seed") != mesh.seed:
-            return {"error": "Legacy Beck data has a different mesh count or seed. Resample it."}
-        alignment = "legacy_seed_and_cell_count"
+        obs_cells, alignment = load_koppen_reference(mesh, obs_path)
+    except ValueError as error:
+        return {"error": str(error)}
 
     # Compare cell by cell (only where both have valid land classes)
     n_compared = 0
@@ -1217,7 +1119,7 @@ def run_validation(
         return {"error": f"World directory not found: {world_dir}"}
 
     try:
-        mesh, map_dir, scope, metadata = _saved_model_result(world_dir, planet_id, branch)
+        mesh, map_dir, scope, metadata = load_saved_model_climate(world_dir, planet_id, branch)
     except (OSError, ValueError, yaml.YAMLError) as error:
         return {"error": str(error)}
     model_branch = None if scope == world_dir else scope.name

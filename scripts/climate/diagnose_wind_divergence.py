@@ -1,31 +1,7 @@
 #!/usr/bin/env python3
-"""Zonal-mean surface-wind divergence diagnostic.
+"""Summarize the latitude profile of horizontal divergence from saved surface winds.
 
-Computes the horizontal divergence ∇·u of the surface wind field on the CVT
-graph (finite-volume flux through each Voronoi cell boundary) and reports its
-zonal-mean latitude profile.  The pattern is the physical check for the
-first-principles precipitation direction:
-
-    divergence < 0  →  convergence → rising air → rain (ITCZ, polar front)
-    divergence > 0  →  divergence → sinking air → dry (subtropical high)
-
-Expected Earth signature: convergence at the equator and ~±60°, divergence at
-~±30° (the Hadley descending branch).
-
-Modes: by default diverges the **last build's stored wind field**
-(``wind_east/north_m_s``, artifact mode, seconds — the field that actually
-drove the build's precipitation); ``--rebuild`` re-derives the wind
-analytically (1D EBM → pressure → geostrophic + three-cell blend) and accepts
-the parameter sweeps below (``--itcz`` shifts the circulation with the seasonal
-thermal equator).  The two modes use different wind sources — compare band
-*structure*, not exact values.  (Zonal-mean divergence is invariant to the
-east-component sign convention; see roadmap tech debt 24.)
-
-Usage::
-
-    uv run python scripts/climate/diagnose_wind_divergence.py             # last build
-    uv run python scripts/climate/diagnose_wind_divergence.py --rebuild   # analytical
-    uv run python scripts/climate/diagnose_wind_divergence.py --rebuild --itcz 14
+Rebuild the desired world branch with dreamulator build before scoring new code.
 """
 
 from __future__ import annotations
@@ -41,17 +17,50 @@ def _find_project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def _load_mesh(world_dir: Path, planet_id: str, branch: str | None = None):
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+def _surface_divergence(
+    nodes_xyz: np.ndarray,
+    wind: np.ndarray,
+    neighbors: list[list[int]],
+    areas_ster: np.ndarray,
+) -> np.ndarray:
+    """Finite-volume surface divergence ∇·u (1/radian) on the CVT graph.
 
-    search_dirs = [world_dir]
-    if branch:
-        search_dirs.insert(0, world_dir / "branches" / branch)
-    for base in search_dirs:
-        p = find_mesh_file(base / "maps" / planet_id)
-        if p is not None:
-            return load_cvt_mesh_model(p)
-    return None
+    ``div_i = (1/A_i) ∮ u · n̂ dl``, discretised over the Voronoi edges as the
+    net outward flux of the edge-averaged wind.  Positive = outward flux
+    (divergence → sinking / dry); negative = inward flux (convergence → rising
+    / rain).  ``areas_ster`` is each cell's area in steradians (area_km2/R²).
+
+    Args:
+        nodes_xyz: Unit sphere coordinates, shape (N, 3).
+        wind: Surface wind vectors (m/s), shape (N, 3).
+        neighbors: Per-cell neighbour index lists.
+        areas_ster: Per-cell area in steradians, shape (N,).
+
+    Returns:
+        Surface divergence in 1/radian, shape (N,).
+    """
+    n = len(nodes_xyz)
+    div = np.zeros(n, dtype=np.float64)
+    for i in range(n):
+        xi = nodes_xyz[i]
+        for j in neighbors[i]:
+            if j < 0 or j >= n:
+                continue
+            xj = nodes_xyz[j]
+            # tangent unit vector from i toward j (outward edge normal)
+            d = xj - xi
+            d = d - float(np.dot(d, xi)) * xi
+            dn = float(np.linalg.norm(d))
+            if dn < 1e-12:
+                continue
+            d = d / dn
+            # edge length (angular, unit sphere)
+            length = float(np.arccos(np.clip(float(np.dot(xi, xj)), -1.0, 1.0)))
+            # outward flux of the edge-averaged wind
+            flux = 0.5 * (float(np.dot(wind[i], d)) + float(np.dot(wind[j], d))) * length
+            div[i] += flux
+        div[i] /= areas_ster[i]
+    return div
 
 
 def main() -> None:
@@ -59,118 +68,48 @@ def main() -> None:
     parser.add_argument("--world", default="earth")
     parser.add_argument("--planet", default="planet_earth")
     parser.add_argument("--world-dir", default="data/worlds")
-    parser.add_argument("--branch", default="climate-dev")
-    parser.add_argument(
-        "--rebuild",
-        action="store_true",
-        help="re-derive the wind analytically (parameter sweeps below) instead of "
-        "diverging the last build's stored wind field",
-    )
-    parser.add_argument(
-        "--itcz", type=float, default=0.0, help="ITCZ latitude (°) for the wind (--rebuild only)"
-    )
+    parser.add_argument("--branch", default="climate-dev", help="use an empty string for root")
     parser.add_argument("--n-band", type=int, default=9, help="latitude bands for the report")
-    parser.add_argument("--hadley-extent", type=float, default=30.0, help="--rebuild only")
-    parser.add_argument("--polar-cell-start", type=float, default=60.0, help="--rebuild only")
-    parser.add_argument("--rotation-period", type=float, default=1.0, help="--rebuild only")
-    parser.add_argument("--obliquity", type=float, default=23.44, help="--rebuild only")
-    parser.add_argument("--albedo", type=float, default=0.306, help="--rebuild only")
-    parser.add_argument("--radius", type=float, default=6371.0)
+    parser.add_argument("--radius", type=float, default=6371.0, help="planet radius in km")
+    parser.add_argument("--rebuild", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     t_start = time.time()
 
-    root = _find_project_root()
-    world_dir = root / args.world_dir / args.world
-    mesh = _load_mesh(world_dir, args.planet, args.branch)
-    if mesh is None:
-        print("ERROR: no mesh found")
-        return
-    n = mesh.num_cells
-    print(f"Loaded {n} cells ({args.world}, branch={args.branch})")
-
-    from dreamulator.map.climate_simulator import _surface_divergence
-
-    lat_deg = np.array([c.lat for c in mesh.cells], dtype=np.float64)
-    lat_rad = np.radians(lat_deg)
-    elevation_m = np.array([c.elevation for c in mesh.cells], dtype=np.float64)
-    nodes_xyz = np.zeros((n, 3), dtype=np.float64)
-    for i, c in enumerate(mesh.cells):
-        nodes_xyz[i, 0] = c.x
-        nodes_xyz[i, 1] = c.y
-        nodes_xyz[i, 2] = c.z
-
-    neighbors = [list(c.neighbors) for c in mesh.cells]
-
     if args.rebuild:
-        from dreamulator.engine.climate_physics import (
-            coriolis_parameter,
-            hadley_cell_wind,
-            pressure_from_temperature,
-            terrain_wind_blocking,
-        )
-        from dreamulator.engine.climate_seasonality import solve_1d_ebm_temperature
-        from dreamulator.map.climate_simulator import (
-            _compute_graph_gradient,
-            _geostrophic_wind,
-        )
-        from dreamulator.map.pipeline_types import TerrainPipelineConfig
-
-        config = TerrainPipelineConfig(
-            ebm_1d=True,
-            hadley_extent_deg=args.hadley_extent,
-            polar_cell_start_deg=args.polar_cell_start,
-            rotation_period_days=args.rotation_period,
-            axial_tilt_deg=args.obliquity,
-            albedo=args.albedo,
-            radius_km=args.radius,
+        parser.error(
+            "Build separately with dreamulator build WORLD --only climate --force, "
+            "then rerun this diagnostic."
         )
 
-        # Zonal temperature (1D EBM) → pressure → geostrophic wind.
-        t_zonal = solve_1d_ebm_temperature(
-            lat_rad, 15.0, albedo=config.albedo, obliquity_deg=config.axial_tilt_deg
-        )
-        pressure = pressure_from_temperature(t_zonal, elevation_m, config.gravity_m_s2, 1013.25)
-        grad_p = _compute_graph_gradient(mesh, pressure, nodes_xyz)
-        f_cor = coriolis_parameter(lat_rad, config.rotation_period_days)
-        wind_geo = _geostrophic_wind(grad_p, f_cor, nodes_xyz)
-        wind_cell = hadley_cell_wind(
-            lat_rad,
-            nodes_xyz,
-            hadley_extent_deg=config.hadley_extent_deg,
-            polar_cell_start_deg=config.polar_cell_start_deg,
-            rotation_period_days=config.rotation_period_days,
-            itcz_lat_deg=args.itcz,
-        )
-        wind = 0.4 * wind_geo + 0.6 * wind_cell
-        wind = terrain_wind_blocking(wind, elevation_m, config.wind_blocking_height_m)
-    else:
-        print(
-            "Artifact mode: diverging the last build's stored wind field "
-            "(--rebuild for the analytical probe with parameter sweeps)"
-        )
-        if not any(c.wind_east_m_s is not None for c in mesh.cells[:5000]):
-            print(
-                "  ERROR: mesh carries no built wind field — run "
-                f"`dreamulator build {args.world} --branch {args.branch} --only climate` "
-                "first, or pass --rebuild"
-            )
-            return
-        from dreamulator.map.ocean_circulation import east_north_basis
+    from dreamulator.validate_climate import load_saved_model_climate
 
-        # Stored components are true-east/true-north (climate_simulator flips
-        # the internal mirrored basis before storage); east_north_basis is the
-        # matching true basis, so this composition is the physical wind.
-        we = np.array([c.wind_east_m_s or 0.0 for c in mesh.cells], dtype=np.float64)
-        wn = np.array([c.wind_north_m_s or 0.0 for c in mesh.cells], dtype=np.float64)
-        east, north = east_north_basis(nodes_xyz)
-        wind = we[:, None] * east + wn[:, None] * north
+    world_dir = _find_project_root() / args.world_dir / args.world
+    try:
+        mesh, _, scope, metadata = load_saved_model_climate(
+            world_dir, args.planet, args.branch or None
+        )
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    solver = metadata.get("climate_solver") or "unknown solver"
+    print(f"Saved climate from {scope.name} ({solver}).")
+
+    from dreamulator.map.ocean_circulation import east_north_basis
+
+    if any(c.wind_east_m_s is None or c.wind_north_m_s is None for c in mesh.cells):
+        parser.error("The saved climate does not contain a complete annual wind field.")
+    lat_deg = np.array([c.lat for c in mesh.cells], dtype=np.float64)
+    nodes_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells], dtype=np.float64)
+    neighbors = [list(c.neighbors) for c in mesh.cells]
+    we = np.array([c.wind_east_m_s for c in mesh.cells], dtype=np.float64)
+    wn = np.array([c.wind_north_m_s for c in mesh.cells], dtype=np.float64)
+    east, north = east_north_basis(nodes_xyz)
+    wind = we[:, None] * east + wn[:, None] * north
 
     areas_ster = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64) / (args.radius**2)
     div = _surface_divergence(nodes_xyz, wind, neighbors, areas_ster)
 
     # Zonal-mean divergence in latitude bands.
-    mode = "rebuild" if args.rebuild else "artifact"
-    print(f"\nSurface-wind divergence div(u) (1/radian), mode={mode}, ITCZ = {args.itcz:+g} deg")
+    print("\nSurface-wind divergence div(u) (m/s per radian)")
     print(f"{'lat':>6} {'divergence':>12}   sign")
     for b in range(args.n_band):
         lo = -90.0 + b * (180.0 / args.n_band)
@@ -182,7 +121,7 @@ def main() -> None:
         sign = "convergence (rising/rain)" if d < 0 else "divergence (sinking/dry)"
         print(f"{(lo + hi) / 2:>+6.1f} {d:>+12.3e}   {sign}")
 
-    print(f"\n(total {time.time() - t_start:.1f}s, {mode} mode)")
+    print(f"\n(total {time.time() - t_start:.1f}s, saved-result mode)")
 
 
 if __name__ == "__main__":

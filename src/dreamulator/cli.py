@@ -533,7 +533,6 @@ def build(
         branch=branch,
         start_layer=layer,
         engine_parameters=({"geological": {"truth_enabled": False}} if no_truth else None),
-        prefer_fast_climate=True,
     )
 
     # Report results

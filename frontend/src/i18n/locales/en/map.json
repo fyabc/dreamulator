@@ -115,11 +115,11 @@
       },
       "albedo": {
         "label": "Bond albedo",
-        "help": "Fraction of incident radiation reflected back to space. Used for the astronomy equilibrium temperature and the legacy climate calculation."
+        "help": "Fraction of incident radiation reflected back to space. Used for the astronomy equilibrium temperature."
       },
       "greenhouse_warming_k": {
         "label": "Equivalent greenhouse warming",
-        "help": "A temperature offset in kelvin used by the legacy climate model. Modern models take CO₂ from the atmosphere's composition."
+        "help": "Equivalent greenhouse warming in kelvin. Fast climate calculates longwave forcing from atmospheric CO₂."
       }
     }
   },

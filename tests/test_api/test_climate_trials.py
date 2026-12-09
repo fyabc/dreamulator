@@ -51,7 +51,6 @@ def trial_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestCl
     monkeypatch.setattr(climate_trials, "_manager", manager)
     monkeypatch.setattr(worlds, "_manager", manager)
     monkeypatch.setattr(climate_trials, "_runs", {})
-    monkeypatch.setenv("DREAMULATOR_CLIMATE_WORKERS", "1")
     app = FastAPI()
     app.include_router(climate_trials.router)
     app.include_router(worlds.router)
@@ -181,9 +180,9 @@ def test_api_formal_build_uses_its_planned_climate_solver(trial_world) -> None:
     summary_path.write_text(yaml.safe_dump(summary), encoding="utf-8")
     prior_legacy = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
     assert prior_legacy["climate_build"] == {
-        "solver": "ebm",
+        "solver": "orogen",
         "reason": "climate_legacy_radiation",
-        "blocked": False,
+        "blocked": True,
     }
     summary.pop("climate_solver")
     summary.pop("climate_source")
@@ -200,9 +199,9 @@ def test_api_formal_build_uses_its_planned_climate_solver(trial_world) -> None:
     forcing.write_text("greenhouse_warming_k: 45\n", encoding="utf-8")
     compatibility = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
     assert compatibility["climate_build"] == {
-        "solver": "ebm",
+        "solver": "orogen",
         "reason": "climate_legacy_radiation",
-        "blocked": False,
+        "blocked": True,
     }
     forcing.write_text("solver: orogen\ngreenhouse_warming_k: 45\n", encoding="utf-8")
     pinned = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
@@ -211,6 +210,20 @@ def test_api_formal_build_uses_its_planned_climate_solver(trial_world) -> None:
         "reason": "climate_legacy_radiation",
         "blocked": True,
     }
+
+    from dreamulator.map.export import find_mesh_file
+
+    branch_mesh = find_mesh_file(branch / "maps" / "planet_gaia")
+    assert branch_mesh is not None
+    before = branch_mesh.read_bytes()
+    blocked = client.post(
+        f"{endpoint}/build-jobs", json={"branch": branch.name, "engine": "climate", "force": True}
+    )
+    assert blocked.status_code == 202
+    job = client.get(f"{endpoint}/build-jobs/{blocked.json()['id']}").json()
+    assert job["state"] == "failed"
+    assert job["result"]["climate_build"] == pinned["climate_build"]
+    assert branch_mesh.read_bytes() == before
 
 
 def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
@@ -284,7 +297,6 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
         maps_output_dir=formal_maps,
         layer_output_dir=formal_output,
     )
-    formal_engine.prefer_fast_solver = True
     formal = formal_engine.run()
     assert formal.success, formal.warnings
     assert formal.metadata["climate_solver"] == "orogen"

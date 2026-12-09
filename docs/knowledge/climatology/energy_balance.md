@@ -1,8 +1,6 @@
 # 能量平衡模型 (Energy Balance Model)
 
-> 本文档描述 dreamulator 气候引擎（Phase 3A）的大气能量平衡模型与降水物理。
-> 对应源码：`src/dreamulator/engine/climate_physics.py`、`climate_seasonality.py`、
-> `src/dreamulator/map/climate_simulator.py`。
+> 本文介绍辐射平衡、季节性和水汽收支。旧版一维实现见[技术归档](../../design/archive/python-ebm.md)。现行快速核心的温度方法见[二维季节能量平衡](#二维季节能量平衡)。
 
 ---
 

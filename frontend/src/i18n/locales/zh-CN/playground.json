@@ -154,8 +154,8 @@
     "error": {
       "climate_invalid_period": "气候计算需要有效且大于零的自转周期和绕恒星公转周期。",
       "climate_stellar_synchronous": "当前模型尚不支持被恒星潮汐锁定的天体。这类气候需要分别计算昼面和夜面。",
-      "climate_legacy_sub_planet": "当前模型无法应用已保存的母行星增温。要保留这个设定，请使用旧版气候构建。",
-      "climate_legacy_radiation": "当前模型无法应用已保存的邦德反照率或等效温室增温覆盖值。要保留这些设定，请使用旧版气候构建。",
+      "climate_legacy_sub_planet": "快速气候目前无法计算已保存的母行星增温。请移除该设置后再运行。",
+      "climate_legacy_radiation": "快速气候目前无法使用已保存的邦德反照率或等效温室增温覆盖值。请移除这些覆盖值，温室效应改用大气 CO₂ 含量设定。",
       "fast_runtime": "快速气候需要 Node.js 22.18 或更新版本。",
       "fast_obliquity_range": "快速气候试算支持 0° 至 90° 的轴倾角。",
       "fast_zero_co2": "快速气候暂不支持显式设置为零的 CO₂。请检查大气设定。",

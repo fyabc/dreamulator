@@ -64,7 +64,7 @@ cd frontend && npm ci && cd ..
 
 For CLI-only use, the Python install and a supported Node.js executable in
 `PATH` are sufficient. The fast solver ships with Dreamulator and runs offline.
-When Node is unavailable, CLI builds use the Python EBM.
+Climate builds report an error if Node.js is unavailable. Saved climate remains readable.
 
 ### Create Your First World
 
@@ -201,7 +201,7 @@ See `docs/usage/cli.md` for deployment options and the `dreamulator serve` comma
 | [Architecture](docs/design/architecture.md) | Project architecture, layer system, branching, input/derived separation |
 | [Harness / Guard Axis](docs/design/proposals/methodology/harness.md) | Validation, audit, and setting-maintenance: the guard axis orthogonal to the simulation engine |
 | [Terrain Pipeline](docs/design/pipelines/geology/geological-pipeline.md) | 12-stage algorithm, Cortial 2019 plate partitioning, geography.yaml anchoring |
-| [Climate Engine](docs/design/pipelines/climate/climate-pipeline.md) | Fast seasonal climate in TypeScript, Python EBM compatibility, frozen GCM fields, and shared map outputs |
+| [Climate Engine](docs/design/pipelines/climate/climate-pipeline.md) | Fast seasonal climate in TypeScript, frozen GCM fields, and shared map outputs |
 
 ## Roadmap
 

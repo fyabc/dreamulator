@@ -158,6 +158,7 @@ design/
 
 ### archive/ — 已归档设计
 
+- `python-ebm.md` 记录已退役的 Python 气候求解器及保存结果的历史口径。
 - `moist-static-energy-convergence.md` — 湿静力能辐合闭合的阶段 0 终止说明（已否证终止，2026-11-30 归档）。
 
 ### audit/ — 审计快照

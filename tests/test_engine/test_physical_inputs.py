@@ -1057,41 +1057,19 @@ def _make_input_contract_world(
     return world
 
 
-class TestWorldFirstDiagnostics:
-    """M2-A0: every world (earth included) loads its authored world inputs."""
+def test_formal_climate_config_uses_authored_world_inputs(tmp_path: Path) -> None:
+    from dreamulator.engine.climate import ClimateEngine
+    from dreamulator.engine.physical_inputs import load_planets
 
-    def test_load_climate_config_uses_world_inputs(self, tmp_path: Path) -> None:
-        from dreamulator.map.climate_config import load_climate_config
-
-        world = _make_input_contract_world(tmp_path)
-        cfg = load_climate_config(world, "earth", "planet_x", None, 123)
-        # The authored values — NOT the former hardcoded validation planet
-        # (rotation 1.0 / e 0 / default pressure pinning).
-        assert cfg.rotation_period_days == pytest.approx(0.9973)
-        assert cfg.eccentricity == pytest.approx(0.0167)
-        assert cfg.surface_pressure_hpa == pytest.approx(1013.25)
-        assert cfg.num_nodes == 123
-
-    def test_build_earth_validation_config_world_first(self, tmp_path: Path) -> None:
-        from dreamulator.validate_climate import build_earth_validation_config
-
-        world = _make_input_contract_world(tmp_path, rotation_days=0.9, eccentricity=0.05)
-        cfg = build_earth_validation_config(999, world_dir=world, planet_id="planet_x", branch=None)
-        # Physics from the world…
-        assert cfg.rotation_period_days == pytest.approx(0.9)
-        assert cfg.eccentricity == pytest.approx(0.05)
-        # …experiment knobs still pinned.
-        assert cfg.hadley_extent_deg == 30.0
-        assert cfg.ebm_1d is True
-        assert cfg.num_nodes == 999
-
-    def test_build_earth_validation_config_no_world_fallback(self) -> None:
-        from dreamulator.validate_climate import build_earth_validation_config
-
-        cfg = build_earth_validation_config(50)
-        # Legacy hardcoded block survives for contexts without a data tree.
-        assert cfg.rotation_period_days == 1.0
-        assert cfg.hadley_extent_deg == 30.0
+    world = _make_input_contract_world(tmp_path)
+    engine = ClimateEngine(world, 42)
+    path = engine.find_input("planets.yaml")
+    assert path is not None
+    planets, _ = load_planets(path)
+    config, _ = engine.resolve_config(planets[0])
+    assert config.rotation_period_days == pytest.approx(0.9973)
+    assert config.eccentricity == pytest.approx(0.0167)
+    assert config.surface_pressure_hpa == pytest.approx(1013.25)
 
 
 def _inclined_demo_stub(tmp_path: Path) -> _StubEngine:

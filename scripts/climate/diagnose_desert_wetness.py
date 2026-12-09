@@ -1,58 +1,13 @@
 #!/usr/bin/env python3
-"""§5 沙漠过湿归因 + SST 对流门标定（2026-09-13 诊断轮，Stage C 方法论）。
+"""Compare saved precipitation and SST anomalies with the observed climate.
 
-两种模式：
-
-**默认（存档模式，秒级）** — 读 earth/climate-dev 归档产物 + `climate_obs.json`：
-
-1. **f(ΔSST) 经验抑制曲线**（§5-α 对流门标定）：海洋格
-   e_rel = P_obs/纬向带均值(GPCP) vs ΔSST = SST − 纬向带均 SST（5° 带、面积加权）。
-   物理：WTG（Sobel et al. 2001，热带自由对流层温度水平均匀）→ 海洋对流不
-   稳定度由局地 SST 相对纬向均值的距平决定；SST 对流阈值族（Johnson & Xie
-   2010，~27.5 °C 且随区域变化）；冷洋流海岸雾沙漠（Garreaud et al. 2002
-   海岸低族；Xie & Philander 1994 冷舌-ITCZ 耦合）。
-   实测结点：热带 e_rel 0.94@ΔSST=0 → 0.84@−1 → 0.60@−2；外热带
-   1.00@0 → 0.82@−3 → 0.65@−5 → 0.24@−7（热带敏感得多 = WTG 预期）。
-2. **模型 ΔSST 结构核查**：`sst_anomaly_c` std 0.17 °C、极值 ±1.4（南极冰缘），
-   索马里上升流/加拉帕戈斯/秘鲁/加那利/本格拉各洋流盒 |ΔSST| < 0.3，热带 SST
-   顶在 28.0 暖池上限——真实寒流距平 −4~−8 °C。**结论：ΔSST 门在现状下无输入
-   可触发（空转），§5-α 实施被 §4 洋流/SST 结构阻塞。**
-
-**--ablation（消融模式，~15 min，引擎重跑 ×3）** — A 基线 / B 季风异常关 /
-C κ 扩散关，逐盒归因。2026-09-13 结论：
-
-- 内陆沙漠过湿**过决定**（多通道供给）：撒哈拉腹地 B/A 0.54（季风热低压平流
-  ~46%）、C/A 0.41（κ ~59%）、Budyko 再循环 ET 248 mm（ET/E_pot 0.21）；澳洲
-  沙漠 B/A 0.36（季风 64%）；无季风时撒哈拉仍 308（obs 27）。
-- **纬向对称杠杆决定性证伪**：恒河 κ 依赖 78%（C/A 0.22）、华南 65%，均高于
-  撒哈拉（59%）；季风占恒河 49%。任何纬向 κ 削减 / k_rain 帽 / W 帽打验收
-  （恒河 −650、华南 −1236 已偏干）比打沙漠更狠——与 Stage C 的 `_dt_subsidence`
-  纬向对称证伪同墙。RH 判据同轮证伪（模型 T 被 P 偏差反向污染：7 月撒哈拉
-  30.5 °C < 恒河 34.9 °C，与实况倒置 → RH 门方向打反）。
-- **F 线（水分路由）新锚点**：西高止季风贡献 ≈0（B/A 1.02）+ 阿拉伯海海上
-  降水 795 vs obs 356（水汽在到岸前海上雨出）+ 几内亚湾去季风反而更湿
-  （1410→2468，B/A 1.75）= 西非水分被撒哈拉热低压（B2 揭蔽、ΔP 5× 过深）
-  错误北抽。
-- **B 族（赤道干带：加拉帕戈斯 +2611/索马里 +957/东太平冷舌）对季风与 κ 均
-  不敏感**（B/A ≥ 1.06、冷舌 C/A 1.07）= 纯背景辐合 + 均匀暖 SST → 归 §4
-  （SST 距平结构死亡）+ §5-α（门曲线已标定待实施）。
-- 内陆/暖岸族（A3+A1：撒哈拉腹地、澳洲、卡拉哈里、波斯湾、红海）根治 =
-  ④ 副热带反气旋的经度结构：Rodwell & Hoskins 2001（季风加热 → 西侧 Rossby
-  下沉 = 沙漠与季风是同一枚硬币两面）、Gill 1980 线性斜压响应 = 轻量候选
-  实现路径（从模型自身加热场算定常波响应，负反馈自正则）。
-
-Usage::
-
-    uv run python scripts/climate/diagnose_desert_wetness.py
-    uv run python scripts/climate/diagnose_desert_wetness.py --ablation
+The optional wave-gate calibration requires the corresponding archived fields.
 """
 
 from __future__ import annotations
 
 import argparse
-import gzip
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -292,199 +247,20 @@ def run_wave_gate_calibration(map_dir: Path) -> None:
         )
 
 
-def run_ablation(world_dir: Path) -> None:
-    """3 engine re-runs: baseline / monsoon-anomaly off / kappa off."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from diagnose_precip_budget import _load_mesh
-
-    from dreamulator.map.climate_config import load_climate_config
-
-    cases = (("A基线", ""), ("B无季风", "no_monsoon"), ("C无κ扩散", "no_kappa"))
-    results: dict[str, dict] = {}
-    for label, patch in cases:
-        mesh = _load_mesh(world_dir, "planet_earth", "climate-dev")
-        cfg = load_climate_config(world_dir, "earth", "planet_earth", "climate-dev", mesh.num_cells)
-        import dreamulator.map.climate_simulator as cs
-
-        orig = None
-        if patch == "no_monsoon":
-            orig = cs.monsoon_boundary_layer_wind
-            cs.monsoon_boundary_layer_wind = lambda *args, _n=mesh.num_cells, **kw: np.zeros(
-                (12, _n, 3)
-            )
-        elif patch == "no_kappa":
-            cfg.moisture_diffusivity_m2s = 0.0
-
-        debug: dict[str, np.ndarray] = {}
-        cs.simulate_climate(mesh, cfg, debug=debug)
-        if orig is not None:
-            cs.monsoon_boundary_layer_wind = orig
-
-        lat = np.array([c.lat for c in mesh.cells])
-        lon = np.array([c.lon for c in mesh.cells])
-        elev = np.array([c.elevation for c in mesh.cells])
-        final, et, epot = debug["final"], debug.get("land_et"), debug.get("land_epot")
-        rec: dict[str, dict] = {}
-        for name, la0, la1, lo0, lo1 in _BOXES:
-            sel = (lat >= la0) & (lat <= la1) & (lon >= lo0) & (lon <= lo1)
-            land = sel & (elev >= 0.0)
-            use = land if land.sum() > 0 else sel
-            entry = {"P": float(final[use].mean())}
-            if land.sum() > 0 and et is not None and epot is not None:
-                entry["ET"] = float(et[land].mean())
-                entry["ETpot"] = float(epot[land].mean())
-            rec[name] = entry
-        results[label] = rec
-        print(f"[{label}] done", flush=True)
-
-    print("\n== box annual P (mm) by ablation ==")
-    print(f"{'box':<14}{'A':>8}{'B无季风':>9}{'C无κ':>8}{'B/A':>7}{'C/A':>7}{'ET':>7}{'ET/pot':>8}")
-    for name, *_ in _BOXES:
-        ra = results["A基线"][name]
-        rb = results["B无季风"][name]
-        rc = results["C无κ扩散"][name]
-        pa = max(ra["P"], 1e-9)
-        et_s = f"{ra.get('ET', float('nan')):>7.0f}" if "ET" in ra else "      -"
-        r_s = f"{ra['ET'] / max(ra['ETpot'], 1e-9):>8.2f}" if "ET" in ra else "       -"
-        print(
-            f"{name:<14}{ra['P']:>8.0f}{rb['P']:>9.0f}{rc['P']:>8.0f}"
-            f"{rb['P'] / pa:>7.2f}{rc['P'] / pa:>7.2f}{et_s}{r_s}"
-        )
-
-
-def run_pickup_gate_calibration(world_dir: Path) -> None:
-    """§5-β 对流临界雨出门标定：x = W₀/W_sat 分箱 vs 观测（一次 flag-off 引擎重跑）。
-
-    门的输入是水分收支 pass-1 的柱水汽 W₀（flag-off 构建即可取得——debug 键
-    ``w_column_annual`` 无条件落盘）。对每个 x 分箱（陆/洋分列）输出：格数、
-    W₀ 与模型 P 的中位数、观测 P 的中位数、两者的比值，以及 f_τ = 9d/τ_obs
-    （τ_obs = W₀/(P_obs/365.25)）。f_τ 是「所需门因子」的保守上界：门压制后
-    水汽会再平衡（干区 W 升高），所以实际所需压制比 f_τ 浅。
-
-    已知局限（诚实登记）：单条 monotone 曲线分不开同 x 不同命运的格子——
-    萨赫勒（x≈0.26，观测比模型湿）与撒哈拉（x≈0.19，观测比模型干 10 倍）几乎
-    同档；孟加拉湾（x≈0.54）需要增强而非压制。这些格子的补偿来自自释放回路
-    （过境洋面少漏、下游基过临界），不来自结点本身。结点骨架按物理形态定
-    （Neelin-Peters-Hales 2009 抬升 + 陆地临界偏低），数据只微调中部斜率。
-    """
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from diagnose_precip_budget import _load_mesh
-
-    import dreamulator.map.climate_simulator as cs
-    from dreamulator.engine.climate_physics import (
-        column_water_saturation,
-        convective_pickup_gate,
-    )
-    from dreamulator.map.climate_config import load_climate_config
-
-    mesh = _load_mesh(world_dir, "planet_earth", "climate-dev")
-    cfg = load_climate_config(world_dir, "earth", "planet_earth", "climate-dev", mesh.num_cells)
-    debug: dict[str, np.ndarray] = {}
-    cs.simulate_climate(mesh, cfg, debug=debug)
-
-    lat = np.array([c.lat for c in mesh.cells])
-    lon = np.array([c.lon for c in mesh.cells])
-    elev = np.array([c.elevation for c in mesh.cells])
-    t_mean = np.array([c.temperature_C for c in mesh.cells])
-    is_land = elev >= 0.0
-    w0 = debug["w_column_annual"]
-    p_mod = debug["final"]
-    with open(
-        world_dir / "branches" / "climate-dev" / "maps" / "planet_earth" / "climate_obs.json",
-        encoding="utf-8",
-    ) as f:
-        obs = json.load(f)
-    p_obs = np.full(len(lat), np.nan)
-    for cid, v in obs["cells"].items():
-        if "p_obs_mm" in v:
-            p_obs[int(cid)] = v["p_obs_mm"]
-
-    w_sat = column_water_saturation(t_mean)
-    x = np.clip(w0 / np.maximum(w_sat, 0.5), 0.0, 1.0)
-    f_cur = convective_pickup_gate(w0, t_mean)
-    tau_obs = w0 / np.maximum(p_obs, 1e-9) * 365.25  # days
-    f_tau = 9.0 / np.maximum(tau_obs, 1e-9)
-
-    print(f"cells: {len(lat)} (land {int(is_land.sum())}); x range {x.min():.2f}..{x.max():.2f}")
-    for label, mask in (("LAND", is_land), ("OCEAN", ~is_land)):
-        print(f"\n== {label}: x-bin table (n≥30) ==")
-        print(
-            f"{'x bin':>12}{'n':>7}{'medW0':>7}{'medPmod':>8}{'medPobs':>8}"
-            f"{'obs:mod':>8}{'f_tau':>7}"
-        )
-        for lo in np.arange(0.0, 1.0, 0.05):
-            m = mask & (x >= lo) & (x < lo + 0.05) & np.isfinite(p_obs)
-            if m.sum() < 30:
-                continue
-            print(
-                f"{lo:>5.2f}-{lo + 0.05:<5.2f}{m.sum():>7}{np.median(w0[m]):>7.1f}"
-                f"{np.median(p_mod[m]):>8.0f}{np.median(p_obs[m]):>8.0f}"
-                f"{np.median(p_obs[m]) / max(np.median(p_mod[m]), 1e-9):>8.2f}"
-                f"{np.median(f_tau[m]):>7.2f}"
-            )
-
-    print("\n== knot draft: median f_tau in ±0.05 windows at the knot x positions ==")
-    for kx in (0.20, 0.35, 0.50, 0.65, 0.80):
-        m = (np.abs(x - kx) <= 0.05) & np.isfinite(p_obs)
-        tag = "all"
-        if m.sum() >= 30:
-            print(f"  x={kx:.2f} [{tag}]: f_tau med {np.median(f_tau[m]):.2f} (n={int(m.sum())})")
-        else:
-            print(f"  x={kx:.2f} [{tag}]: n={int(m.sum())} too few")
-
-    print("\n== boxes: x / current-knot f / f_tau ==")
-    print(f"{'box':<14}{'n':>6}{'x':>6}{'f_cur':>7}{'f_tau':>7}")
-    for name, la0, la1, lo0, lo1 in _BOXES:
-        m = (lat >= la0) & (lat <= la1) & (lon >= lo0) & (lon <= lo1) & np.isfinite(p_obs)
-        if m.sum() == 0:
-            print(f"{name:<14} EMPTY")
-            continue
-        print(
-            f"{name:<14}{m.sum():>6}{np.nanmean(x[m]):>6.2f}"
-            f"{np.nanmean(f_cur[m]):>7.2f}{np.nanmedian(f_tau[m]):>7.2f}"
-        )
-
-
 def main() -> None:
     root = _find_project_root()
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument(
-        "--ablation",
-        action="store_true",
-        help="run the 3-case engine ablation (~15 min) instead of archive mode",
-    )
-    ap.add_argument(
-        "--wave-gate",
-        action="store_true",
-        help="calibrate the ④ v2 subsidence-drying gate (archive-based, ~1 min)",
-    )
-    ap.add_argument(
-        "--pickup-gate",
-        action="store_true",
-        help="calibrate the §5-β convective pickup gate (one engine re-run, ~4 min)",
-    )
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--wave-gate", action="store_true", help="use archived subsidence diagnostics")
     ap.add_argument("--world", default="earth")
     ap.add_argument("--branch", default="climate-dev")
     ap.add_argument("--world-dir", default=str(root / "data" / "worlds"))
     args = ap.parse_args()
     world_dir = Path(args.world_dir) / args.world
-    if args.ablation:
-        run_ablation(world_dir)
-    elif args.pickup_gate:
-        run_pickup_gate_calibration(world_dir)
-    elif args.wave_gate:
-        map_dir = (
-            world_dir / "branches" / args.branch / "maps" / f"planet_{args.world}"
-            if args.branch
-            else world_dir / "maps" / f"planet_{args.world}"
-        )
+    scope = world_dir / "branches" / args.branch if args.branch else world_dir
+    map_dir = scope / "maps" / f"planet_{args.world}"
+    if args.wave_gate:
         run_wave_gate_calibration(map_dir)
     else:
-        map_dir = (
-            world_dir / "branches" / args.branch / "maps" / f"planet_{args.world}"
-            if args.branch
-            else world_dir / "maps" / f"planet_{args.world}"
-        )
         run_archive_mode(map_dir)
 
 

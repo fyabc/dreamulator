@@ -7,9 +7,8 @@ Runs the complete CVT terrain generation pipeline:
        subduction + collision)
     4. Boundary detection (velocity decomposition + classification)
     5. Terrain synthesis (bimodal base + boundary effects + fBm noise)
-    6. Explicit legacy climate simulation (see pipelines/climate-pipeline.md)
-    7. Polar ice sheets (appended post-pass; coastline untouched)
-    8. Export (equirectangular raster + PNG + JSON)
+    6. Polar ice sheets (appended post-pass; coastline untouched)
+    7. Export (equirectangular raster + PNG + JSON)
 
 Rivers are not routed on the global mesh; the canvas chain computes drainage at high
 resolution.  Closed below-sea-level basins are marked as lakes before the ice sheets.
@@ -64,7 +63,6 @@ VALID_STAGES = frozenset(
         "tectonics",
         "boundaries",
         "terrain",
-        "climate",
         "ice",
         "export",
     }
@@ -72,14 +70,13 @@ VALID_STAGES = frozenset(
 
 # Stage display names for stdout
 _STAGE_NAMES: dict[str, str] = {
-    "mesh": "1/8  CVT Mesh",
-    "plates": "2/8  Plate Tectonics",
-    "tectonics": "3/8  Tectonic Evolution",
-    "boundaries": "4/8  Boundary Detection",
-    "terrain": "5/8  Terrain Synthesis",
-    "climate": "6/8  Climate Simulation",
-    "ice": "7/8  Polar Ice Sheets",
-    "export": "8/8  Export",
+    "mesh": "1/7  CVT Mesh",
+    "plates": "2/7  Plate Tectonics",
+    "tectonics": "3/7  Tectonic Evolution",
+    "boundaries": "4/7  Boundary Detection",
+    "terrain": "5/7  Terrain Synthesis",
+    "ice": "6/7  Polar Ice Sheets",
+    "export": "7/7  Export",
 }
 
 
@@ -133,16 +130,19 @@ def resolve_terrain_stages(requested: list[str] | None) -> list[str]:
         "tectonics",
         "boundaries",
         "terrain",
-        "climate",
         "ice",
         "export",
     ]
 
     if requested is None:
-        return [stage for stage in all_stages if stage != "climate"]
+        return all_stages
 
     # Validate
     for s in requested:
+        if s == "climate":
+            raise ValueError(
+                "Climate is a separate build layer. Run dreamulator build WORLD --only climate."
+            )
         if s not in VALID_STAGES:
             raise ValueError(f"Unknown stage '{s}'. Valid stages: {sorted(VALID_STAGES)}")
 
@@ -700,25 +700,6 @@ def run_terrain_pipeline(
                 if _v.kind == "hotspot":
                     result.mesh.cells[_v.cell].hotspot_id = _v.source
 
-    # ---- Stage 6: Climate ----
-    if "climate" in ordered:
-        _stage_begin("climate", on_progress)
-        logger.warning(
-            "The explicit terrain climate stage uses legacy EBM. "
-            "Build the climate layer for the world's configured climate solver."
-        )
-        try:
-            from .climate_simulator import simulate_climate
-
-            t = time.time()
-            simulate_climate(result.mesh, config)
-            result.stages_completed.append("climate")
-            result.stage_timings["climate"] = time.time() - t
-            _stage_end(result.stage_timings["climate"])
-        except NotImplementedError as e:
-            _console.print(f"  [dim]skipped: {type(e).__name__}[/]")
-            logger.info("  skipped: %s", str(e).split("\n")[0])
-
     # ---- Closed-basin lakes: below-sea-level basins cut off from the global ocean are
     #      lakes (climate, ecology, civilization and the land/ocean split read is_lake).
     #      Marked on the terrain surface, before the ice sheets stack onto land. ----
@@ -750,7 +731,6 @@ def run_terrain_pipeline(
         and config.elevation_source != "imported"
         and "terrain" in result.stages_completed
         and "ice" in result.stages_completed
-        and "climate" not in ordered
     ):
         from .layout import PlanetLayout
         from .terrain_truth import exchange_metres, read_truth

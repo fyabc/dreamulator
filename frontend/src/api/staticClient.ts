@@ -16,7 +16,7 @@ import type { StarterFiles, StarterSettings, StarterTemplate } from '../projects
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
 import type { ParameterDefaults } from '../projects/worldParameters'
 import type { ClimateTrialForcing, ClimateTrialOptions } from './climateTrials'
-import { fastClimateBlocker, stellarSynchronizationBlocker } from './climateSupport'
+import { fastClimateBlocker } from './climateSupport'
 import type { BrowserEbmSource } from '../playground/browserEbm'
 import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
 import type { HeightmapWorld } from '../projects/heightmapWorld'
@@ -378,24 +378,21 @@ export const staticApi = {
   getClimateTrialInputs: async (world: string, planet: string, branch: string | null): Promise<ClimateTrialOptions> => {
     const source = await browserEbmSource(world, planet, branch)
     return { ...source.forcing, orbital_period_days: Number(source.config.orbital_period_days),
-      co2_mole_fraction: source.co2MoleFraction, build_solver: source.buildSolver, climate_input: source.climateInput }
+      co2_mole_fraction: source.co2MoleFraction, climate_input: source.climateInput }
   },
   startClimateTrial: async (world: string, planet: string, branch: string | null,
     forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, purpose: 'trial' | 'build' = 'trial') => {
     const source = await browserEbmSource(world, planet, branch, signal)
-    if (purpose === 'trial' && (forcing.albedo !== undefined || forcing.greenhouse_warming_k !== undefined)) {
+    if (forcing.albedo !== undefined || forcing.greenhouse_warming_k !== undefined) {
       throw new Error('fast_legacy_override')
     }
     if (purpose === 'trial' && (forcing.axial_tilt_deg ?? source.forcing.axial_tilt_deg) > 90) {
       throw new Error('fast_obliquity_range')
     }
-    const climateSolver = purpose === 'build' ? source.buildSolver ?? 'ebm' : 'orogen'
     const rotation = forcing.rotation_period_days ?? source.forcing.rotation_period_days
     const year = source.climateInput
       ? source.climateInput.orbitalPeriodS / secondsPerClimateDay : Number(source.config.orbital_period_days)
-    const blocker = climateSolver === 'orogen'
-      ? fastClimateBlocker(rotation, year, source.co2MoleFraction, source.climateInput)
-      : stellarSynchronizationBlocker(rotation, year)
+    const blocker = fastClimateBlocker(rotation, year, source.co2MoleFraction, source.climateInput)
     if (blocker) throw new Error(blocker)
     const { startBrowserEbm } = await import('../playground/browserEbm')
     return startBrowserEbm({ config: source.config, cells: source.cells, mesh: source.mesh, forcing: {
@@ -403,7 +400,6 @@ export const staticApi = {
       rotation_period_days: source.forcing.rotation_period_days,
       ...forcing,
     },
-      climateSolver,
       co2MoleFraction: source.co2MoleFraction,
       climateInput: source.climateInput,
       runtime: new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,

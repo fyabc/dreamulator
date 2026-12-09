@@ -228,7 +228,6 @@
     "climate": { "solver": "Solver" }
   },
   "browserBuild": {
-    "legacySolver": "This build uses the previous energy balance model to apply your saved albedo or greenhouse warming.",
     "mobileUnavailable": "World builds and terrain refinement need a desktop GPU and memory. Please use a computer; existing worlds remain browsable on a phone.",
     "scope": "Build the global grid and climate in this browser. Later layers are not generated.",
     "checkHelp": "Check the base settings and source files saved in this browser without starting a build.",
@@ -287,7 +286,7 @@
       "albedo": {
         "label": "Bond albedo",
         "constraint": "0 to 1 (unitless)",
-        "help": "Fraction of incoming radiation reflected back into space. Used for the astronomy equilibrium temperature and the legacy climate calculation."
+        "help": "Fraction of incoming radiation reflected back into space. Used to calculate the astronomical equilibrium temperature."
       },
       "inherited": "This branch uses its upstream body settings and cannot change them independently.",
       "unavailable": "This body's settings cannot be edited here."
@@ -350,8 +349,8 @@
       "gcm": "Imported GCM result"
     },
     "climateReason": {
-      "climate_legacy_sub_planet": "The saved parent-planet warming requires the legacy climate solver.",
-      "climate_legacy_radiation": "The saved albedo or equivalent greenhouse warming requires the legacy climate solver.",
+      "climate_legacy_sub_planet": "Fast climate cannot apply the saved parent-planet warming. Remove this setting before running.",
+      "climate_legacy_radiation": "Fast climate cannot apply the saved Bond albedo or equivalent greenhouse warming overrides. Remove these overrides and set atmospheric CO₂ to specify greenhouse forcing.",
       "fast_zero_co2": "The fast core requires a positive CO₂ concentration.",
       "fast_runtime": "The fast core requires Node.js 22.18 or newer.",
       "climate_stellar_synchronous": "The climate solver needs separate day and night calculations for rotation synchronized with the star.",

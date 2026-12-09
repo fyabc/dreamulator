@@ -251,44 +251,17 @@ CVT 分区与单张投影画布使用各自球面足迹，浮点编码误差单�
 | **太阳系端元压测** | Venus（737 K / 92 bar）、Mars（CO₂ 坍塌）、faint-young-Sun、金星宜居史（Way et al. 2020） | 机制级证伪：已知参数复现已知终态 |
 | **理想化 + 过程诊断** | Held-Suarez、aquaplanet（APE）、Taylor 图、Hadley 宽度 / ITCZ 位置、ECS 多线约束（Sherwood et al. 2020） | 动力与过程物理符合理论 |
 
-### 7.3 本引擎分层验证计划
+### 7.3 分层验证
 
-| Tier | 内容 | 状态 | 成本 |
-|---|---|---|---|
-| **T3 单调性 / 物理合理性**（先做） | 纯理论断言，零数据依赖（见 §7.4） | **已建** (8 tests: 5 pass + 3 xfail) | 最低 |
-| **T2 太阳系端元复现**（性价比最高） | Venus / Mars / airless / 演示世界 HZ 断言（见 §7.5） | **已建** (4 tests) | 低 |
-| **T1 现代地球**（现有） | §1–5 的 ETOPO1 / Beck / ERA5 / GPCP 流程 | **已建**（降级为"一条证据线"） | — |
-| **T1 回归门**（新增） | 演示世界 200k 基线快照 → CI 回归对比（见 §7.8） | **已建** (`tests/validation/test_regression.py`) | 中（~90s） |
-| **T4 古气候体制检验** | LGM 型（低 CO₂）/ 始新世型（高 CO₂ 无冰）边界条件 → 核查**体制**而非数值；定量对比用 DeepMIP 代理库 | 规划中 | 中 |
-| **T5 模型间比对 / JWST 仿真** | THAI 式比对需多个独立引擎 | 暂缓（单项目不现实） | 高 |
+现代地球用于校验实际空间误差，演示世界的同网格快照用于防止回归。无观测的理想化试验检查模型对物理输入的响应。古气候和系外模型比较另行组织，避免把观测误差和模式分歧合为一个分数。
 
-### 7.4 T3 单调性断言清单（设计）
+### 7.4 理想化断言
 
-不需要任何数据集，只需理论——捕获最严重的地球过拟合 bug：
+`tests/validation/test_physical_plausibility.py` 用相同海陆地形比较 TypeScript 快核对恒星辐照和 CO₂ 浓度的响应。季节辐照的独立单元测试还检查轴倾角对年内温度振幅的作用。
 
-- 全球均温随 `stellar_luminosity_sol`、`greenhouse_warming_K` 单调上升
-- 冰-反照率反馈产生双稳态：光照低于阈值 → 雪球态（全球海洋封冻）
-- 高倾角 → 极地增温、赤道降温（年均）
-- 快自转 → Hadley 胞变窄（当前 30° 边界为可配置常数，此项待行星化后方可断言，
-  见 climate-pipeline.md §13）
-- 无大气极限：`greenhouse_warming_K=0` 时 T_surf → T_eq（黑体）
-- 日照相同的快/慢自转世界：慢自转经向温度梯度更弱
+### 7.5 太阳系端元
 
-实现形态：`tests/validation/test_physical_plausibility.py`（小网格 n=144 快速跑），
-可进 CI（已集成）。共 8 个测试：5 pass（光照/温室/反照率单调性、无大气极限、
-倾角季节性振幅）+ 3 xfail（冰-反照率双稳态、高倾角极地增温、Hadley 宽度自转依赖待后续实现）。
-
-### 7.5 T2 端元复现（设计）
-
-对 EBM 级引擎，这是**最有效的单一泛化检验**——恰好覆盖奇幻世界会触及的
-光度/气压/温室极端：
-
-| 端元 | 输入参数 | 断言 | 状态 |
-|---|---|---|---|
-| Venus | L=1.0, d=0.723 AU, albedo=0.75, p=92 bar, GHG≈500 K | T_min > 300 K；全 cell > 50°C | ✅ `tests/validation/test_end_members.py` |
-| Mars | L=1.0, d=1.524 AU, albedo=0.25, p=0.006 bar, GHG≈3 K | T_mean < −40°C；无 Af/Aw/Cfa/Cfb 类 | ✅ 同上 |
-| 无大气裸岩 | GHG=0, albedo=0.1 | T_land_mean ≈ T_eq（误差 < 25°C） | ✅ 同上 |
-| 演示世界 HZ 中心 | L=0.0357, d=0.2795, GHG=78 K | T_mean > 0°C；T_max > 15°C；液态水体制存在；EF < 50% 陆地 | ✅ 同上 |
+金星、火星和无大气天体的物理条件超出快速核心的类地设定。它们的观测或已归档的模式参考可以作为后续端元验证资料。太阳系参照世界的气候由数据导入流程提供。
 
 ### 7.6 替代数据（T4 及后续）
 
@@ -302,37 +275,17 @@ CVT 分区与单张投影画布使用各自球面足迹，浮点编码误差单�
   裸岩（Greene et al. 2023）、1c 排除厚 CO₂（2023）、内行星热再分配弱
   （Ducrot et al. 2024；Gillon et al. 2025 首批热相曲线）。
 
-### 7.7 首个实现 PR
+### 7.8 演示世界回归
 
-`tests/validation/`：T3 单调性断言 + T2 Venus/Mars 复现（§7.4/§7.5）。
-纯 Python 属性测试，与性能基准套件（perf plan §三）同期搭建，进 CI 门。
-
-### 7.8 T1 回归门（演示世界 200k 基线）
-
-**目标**：每次气候引擎代码变更后，在演示世界 200k 数据集上重新运行气候模拟，
-与提交的基线快照对比全局指标——防止无意中的精度退化。
-
-**基线快照**：`tests/validation/baselines/demo-200k.json`（schema v1）。
-包含温度均值、降水均值、Köppen 分类分布、陆地占比。使用以下命令生成/更新：
+先从已验收的正式气候结果生成本地基线，再用候选代码正式构建并运行回归。基线写入 `exports/climate/baselines/`，保留实际求解器和网格坐标摘要，记录全球均温、陆海均温、降水、柯本主类和陆地比例。回归比较要求两批结果使用同一求解器与网格。
 
 ```bash
-uv run python tests/validation/baselines/generate_baseline.py demo \
-    --planet satellite_demo
+uv run python tests/validation/baselines/generate_baseline.py demo --planet satellite_demo
+uv run dreamulator build demo --only climate --force
+uv run pytest tests/validation/test_regression.py -m slow
 ```
 
-**回归测试**：`tests/validation/test_regression.py`（`@pytest.mark.slow`）。
-加载提交的 200k CVT mesh，运行气候模拟，逐项对比基线指标。各指标容差：
-
-- 全球均温：±2.0°C
-- 陆地/海洋均温：±3.0 / ±2.0°C
-- 全球/陆地降水：±200 mm/yr
-- Köppen 组分布：±8 pp
-- 陆地占比：±2%（绝对）
-
-**运行**：`pytest tests/validation/test_regression.py -m slow`
-
-**CI 集成**：默认 CI 跳过 slow 测试（`pyproject.toml` 中 addopts 排除 `slow`）。
-回归门在代码评审阶段由开发者手动运行，或通过独立的 `slow` CI job 触发。
+允许的全球均温差为 2 °C，陆地与海洋均温差分别为 3 °C 和 2 °C。全球和陆地降水均值允许相差 200 mm/年。柯本主类允许相差 8 个百分点，陆地比例允许相差 2 个百分点。
 
 ### 7.9 泛化得分（分层复合 + 并列报告）
 
@@ -373,7 +326,7 @@ uv run python tests/validation/baselines/generate_baseline.py demo \
 
 **落地顺序**：① 下载 LGM 单时间片 T/P，重采样到 CVT mesh（复用 `convert_koppen_map.py`
 采样模式），生成 `lgm_obs.json`；② `validate_climate.py` 加「LGM 准确率」列与地球并列；
-③ 补 Titan + TRAPPIST 断言进 `test_end_members.py`；④ 汇总成三列并列报告
+③ 为泰坦和 TRAPPIST 设置独立端元验证；④ 汇总成三列并列报告
 （`climate validate --generalize`）。
 
 **与「同物理 / 第一性」原则的呼应**：泛化得分正是「同物理」的可测量形态——引擎对

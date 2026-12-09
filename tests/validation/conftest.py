@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pytest
 
 from dreamulator.map.models import CVTMesh, VoronoiCell
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
@@ -93,14 +94,22 @@ def build_validation_mesh(
     return mesh
 
 
-def run_climate(mesh: CVTMesh, **config_overrides) -> dict:
-    """Run simulate_climate on *mesh* (in place) and return summary stats."""
-    from dreamulator.map.climate_simulator import simulate_climate
+def run_climate(mesh: CVTMesh, *, co2: float | None = None, **config_overrides) -> dict:
+    """Run the production fast core on a synthetic terrain and return summary stats."""
+    from dreamulator.map.fast_climate import (
+        fast_climate_runtime,
+        node_grid_solver,
+        solve_fast_climate,
+    )
+
+    node = fast_climate_runtime()
+    if node is None:
+        pytest.skip("Requires Node.js 22.18 or newer")
 
     config = TerrainPipelineConfig()
     for key, value in config_overrides.items():
         setattr(config, key, value)
-    simulate_climate(mesh, config)
+    solve_fast_climate(mesh, config, None, mesh.seed, node_grid_solver(node), co2_mole_fraction=co2)
 
     t = np.array([c.temperature_C for c in mesh.cells], dtype=np.float64)
     p = np.array([c.precipitation_mm for c in mesh.cells], dtype=np.float64)
