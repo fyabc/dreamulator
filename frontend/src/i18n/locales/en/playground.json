@@ -12,7 +12,9 @@
     "current": "Current",
     "temperature": "2 m air temperature",
     "world": {
-      "description": "Uses the current terrain, stellar orbit and atmosphere on a 64 × 32 Gaussian grid and shows the current temperature and wind.",
+      "resolution": "Model resolution",
+      "runGrid": "Run grid",
+      "description": "Uses the current terrain, stellar orbit and atmosphere on the selected Gaussian grid and shows the current temperature and wind.",
       "inputUnavailable": "Requires map terrain and the body's gravity, rotation, tilt, stellar orbit and atmospheric pressure.",
       "forcing": "World inputs for this run",
       "orbit": "Stellar flux {{flux}} W/m², orbit {{orbit}} days, rotation {{rotation}} days, tilt {{tilt}}°, eccentricity {{eccentricity}}.",

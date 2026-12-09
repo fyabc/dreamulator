@@ -3,7 +3,7 @@
   "groups": [
     {
       "id": "spectral-transforms",
-      "files": ["spectralTransform.ts", "spectralWebGpu.ts", "stockSpectralWebGpuStages.ts", "spectralWindProjection.ts", "spectralWebGpuProbe.ts", "sigmaColumn.ts"],
+      "files": ["spectralTransform.ts", "stockSpectralGrid.ts", "spectralWebGpu.ts", "stockSpectralWebGpuStages.ts", "spectralWindProjection.ts", "spectralWebGpuProbe.ts", "sigmaColumn.ts"],
       "basis": "Gaussian quadrature, normalized associated Legendre functions and the sphere's gradient and curl identities. The paired stock case uses ten equal sigma layers.",
       "implementation": "The repository generates basis and quadrature tables numerically and implements its own CPU and WGSL transforms. The stock path derives the real 64-point mixed-radix stages from the Fourier identities for even and odd longitude subsequences and paired real spectra. It independently implements cosine-weighted grid interfaces and paired-hemisphere projection. Validation uses analytic modes, independent CPU output and offline native transform arrays. The browser does not load native or WebEPS transform code or tables."
     },

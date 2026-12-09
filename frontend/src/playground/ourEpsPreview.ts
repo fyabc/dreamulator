@@ -1,11 +1,13 @@
 import type { StockMapClimateCommand, StockMapClimateReply } from '../eps/stockMapClimate.worker'
 import type { EpsMapForcing } from '../eps/mapForcing'
 import type { EpsMapInput } from '../eps/mapSurface'
-import { createEpsLiveClimate } from './epsLiveClimate'
+import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
+import { createEpsLiveClimate, type EpsLiveRun } from './epsLiveClimate'
 import type { EpsPreviewEvents, EpsPreviewStatus } from './epsPreview'
 
 /** Control the independent integrator and draw only the newest published snapshot. */
-export function startOurEpsPreview(input: EpsMapInput, events: EpsPreviewEvents & {
+export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, events: EpsPreviewEvents & {
+  grid: (grid: EpsLiveRun['grid']) => void
   surface: (landCells: number, peakM: number) => void
   forcing: (values: EpsMapForcing) => void
 }) {
@@ -75,6 +77,7 @@ export function startOurEpsPreview(input: EpsMapInput, events: EpsPreviewEvents 
           events.device(data.device)
           events.surface(data.landCells, data.peakM)
           events.forcing(data.forcing)
+          events.grid(data.run.grid)
         } else if (data.type === 'paused') {
           clearTimeout(timeout)
           cancelAnimation()
@@ -91,7 +94,7 @@ export function startOurEpsPreview(input: EpsMapInput, events: EpsPreviewEvents 
         fail(error)
       }
     }
-    send({ type: 'start', runId: crypto.randomUUID(), input }, 120_000)
+    send({ type: 'start', runId: crypto.randomUUID(), input, resolution }, 120_000)
   } catch (error) {
     fail(error)
   }

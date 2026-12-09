@@ -47,7 +47,7 @@ import useRafCoalesced from '../viewers/map/useRafCoalesced'
 import type { PointProjector } from '../viewers/map/types'
 import { normalisedToMeters } from '../viewers/map/utils/mapCoords'
 import GlobeCurrentArrows from '../components/map/GlobeCurrentArrows'
-import GlobeWindArrows from '../components/map/GlobeWindArrows'
+import MapWindArrows from '../components/map/MapWindArrows'
 import FlowParticles from '../components/map/FlowParticles'
 import ImportElevationButton from '../components/map/ImportElevationButton'
 import TerrainSourceSelect from '../components/map/TerrainSourceSelect'
@@ -526,7 +526,7 @@ export default function GlobeViewerPage() {
                   voronoiCells={voronoiCells}
                   currentOpacity={display.state.layers.currents ?? 0}
                 />
-                <GlobeWindArrows
+                <MapWindArrows
                   projectRef={globeProjectRef}
                   voronoiCells={epsDemo ? epsMap.cells : voronoiCells}
                   windOpacity={display.state.layers.winds ?? 0}
@@ -542,7 +542,7 @@ export default function GlobeViewerPage() {
               currentOpacity={display.state.layers.currentError ?? 0}
               deviation
             />
-            <GlobeWindArrows
+            <MapWindArrows
               projectRef={globeProjectRef}
               voronoiCells={voronoiCells}
               windOpacity={display.state.layers.windError ?? 0}
@@ -690,7 +690,7 @@ export default function GlobeViewerPage() {
                 voronoiCells={voronoiCells}
                 currentOpacity={display.state.layers.currents ?? 0}
               />
-              <GlobeWindArrows
+              <MapWindArrows
                 projectRef={globeProjectRef}
                 voronoiCells={epsDemo ? epsMap.cells : voronoiCells}
                 windOpacity={display.state.layers.winds ?? 0}
@@ -706,7 +706,7 @@ export default function GlobeViewerPage() {
             currentOpacity={display.state.layers.currentError ?? 0}
             deviation
           />
-          <GlobeWindArrows
+          <MapWindArrows
             projectRef={globeProjectRef}
             voronoiCells={voronoiCells}
             windOpacity={display.state.layers.windError ?? 0}

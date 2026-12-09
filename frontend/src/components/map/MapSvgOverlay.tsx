@@ -27,7 +27,6 @@ interface MapSvgOverlayProps {
 
   // Data
   voronoiCells: VoronoiCell[]
-  windCells?: VoronoiCell[]
   /** CVT mesh data for polygon rendering (optional). */
   cvtMesh?: CVTMesh | null
 
@@ -59,7 +58,6 @@ export default function MapSvgOverlay({
   zoom,
   panWrapOffset,
   voronoiCells,
-  windCells = voronoiCells,
   cvtMesh,
   hoveredCell,
   selectedCells,
@@ -320,14 +318,14 @@ export default function MapSvgOverlay({
 
   // Wind arrows — identical algorithm, wind_east_m_s / wind_north_m_s fields
   const windArrowElements = useMemo(() => {
-    if (windOpacity <= 0 || windCells.length === 0) return null
+    if (windOpacity <= 0 || voronoiCells.length === 0) return null
 
     type WCell = { lon: number; lat: number; u: number; v: number; speed: number; tC: number }
     const wcells: WCell[] = []
     let maxSpd = 0
     const useMonthly = !!(monthlyWindEast && monthlyWindNorth)
-    for (let i = 0; i < windCells.length; i++) {
-      const c = windCells[i]
+    for (let i = 0; i < voronoiCells.length; i++) {
+      const c = voronoiCells[i]
       let u: number, v: number
       if (useMonthly) {
         u = (monthlyWindEast as Float32Array)[i * 12 + month]
@@ -409,7 +407,7 @@ export default function MapSvgOverlay({
         {elements}
       </g>
     )
-  }, [windOpacity, windCells, project, viewWidth, viewHeight, zoom, monthlyWindEast, monthlyWindNorth, month])
+  }, [windOpacity, voronoiCells, project, viewWidth, viewHeight, zoom, monthlyWindEast, monthlyWindNorth, month])
 
   return (
     <svg

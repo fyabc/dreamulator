@@ -11,6 +11,7 @@
  * mapCenter.lon wraps modulo 360° so it never overflows.
  */
 
+import MapWindArrows, { type WindArrowProjector } from './MapWindArrows'
 import { meshTextureDimensions, type TerrainSource } from '../../viewers/map/elevationSource'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -201,6 +202,7 @@ export default function MapViewer({
   const containerRef2 = useRef({ width: 800, height: 400 })
   /** Allocation-free projector handed to the particle overlay. */
   const mapPointProjectRef = useRef<PointProjector | null>(null)
+  const windArrowProjectRef = useRef<WindArrowProjector | null>(null)
 
   // Sync helpers: update BOTH state and ref immediately
   const syncMapCenter = useCallback((mc: LonLat) => {
@@ -496,6 +498,11 @@ export default function MapViewer({
     )
     mapPointProjectRef.current = projector
   }
+
+  // The equirectangular projection keeps east horizontal and north vertical.
+  windArrowProjectRef.current = windCells ? (lon, lat) => ({
+    ...project(lon, lat), edgeFade: 1, zoomScale: zoom, ex: 1, ey: 0, nx: 0, ny: -1,
+  }) : null
 
   // --- Continuous render loop ---
   useEffect(() => {
@@ -971,6 +978,10 @@ export default function MapViewer({
         />
       )}
 
+      {windCells && !particleMode && !trialTemperature && <MapWindArrows
+        projectRef={windArrowProjectRef} flatViewport={containerSize}
+        voronoiCells={windCells} windOpacity={layers?.winds ?? 0} />}
+
       {/* Cell hover/selection highlights — SVG overlay (never baked into the texture,
           (Equirectangular previously baked these into the GPU texture; the SVG
           overlay avoids a full texture re-bake on every hover.) */}
@@ -986,8 +997,7 @@ export default function MapViewer({
         selectedCells={selectedCells}
         regionBoundary={previewRegionBoundary ?? regionBoundary}
         currentOpacity={particleMode || trialTemperature ? 0 : layers?.currents ?? 0}
-        windCells={windCells}
-        windOpacity={particleMode || trialTemperature ? 0 : layers?.winds ?? 0}
+        windOpacity={windCells || particleMode || trialTemperature ? 0 : layers?.winds ?? 0}
         monthlyWindEast={monthlyWindEast}
         monthlyWindNorth={monthlyWindNorth}
         month={month}

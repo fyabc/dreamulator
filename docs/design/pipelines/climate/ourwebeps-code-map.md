@@ -9,14 +9,16 @@ OurWebEPS 是 Dreamulator 的独立浏览器通用环流模型（GCM）。它的
 | 核对独立 EPS 与原版的组合积分 | 命令行 `node frontend/eps-dry-webgpu.mjs --stock-step <请求文件> --require-hardware` 驱动浏览器。[组合 Worker](../../../../frontend/src/eps/stockCoupledProbe.worker.ts)申请实卡，运行单步或多日积分，并把日报和断点交给宿主。 |
 | 检查某个算子或跑湿全海洋基准 | [算子验证 Worker](../../../../frontend/src/eps/dryWebGpuProbe.worker.ts)承载球谐变换、干动力和湿基准等探针。它的 `--stock-alignment` 不是组合积分的入口。 |
 | 查看独立干核的实时帧 | [干核实时 Worker](../../../../frontend/src/eps/dryLive.worker.ts)按 Held–Suarez 理想化配置推进，并传回可显示的格点帧。[实时帧探针](../../../../frontend/src/eps/dryLiveProbe.ts)用来核对这个接口。 |
-| 在全球地图里运行 EPS | 用 `VITE_OUR_WEB_EPS_PREVIEW=1` 构建或启动开发站，开启开发者模式，在气候实验台的「气候模型」中选择 EPS 并运行。本机站的气候实验台位于地图的参数实验台内。[地图地表输入](../../../../frontend/src/viewers/map/useEpsMapSource.ts)读取当前世界和分支的地图数据。[实时 Worker](../../../../frontend/src/eps/stockMapClimate.worker.ts)准备 T21 下边界并推进模型。 |
+| 在全球地图里运行 EPS | 用 `VITE_OUR_WEB_EPS_PREVIEW=1` 构建或启动开发站，开启开发者模式，在气候实验台的「气候模型」中选择 EPS 和模式分辨率后运行。本机站的气候实验台位于地图的参数实验台内。[地图地表输入](../../../../frontend/src/viewers/map/useEpsMapSource.ts)读取当前世界和分支的地图数据。[实时 Worker](../../../../frontend/src/eps/stockMapClimate.worker.ts)选择网格并加载[地图运行入口](../../../../frontend/src/eps/stockMapClimateRuntime.ts)。 |
 | 查看外部 WebEPS 对照预览 | [`/dev/eps` 所用的预览适配器](../../../../frontend/src/playground/epsPreview.ts)启动外部 WebEPS Worker，供对照使用。 |
 
-EPS 试算沿用地图当前选择的地形来源。地表转换在 64 × 32 高斯网格中心读取海陆类别，并在每个格框内按面积计算陆地平均高程。原始高程图依据地图海平面判定海陆，球面网格沿用已有的海陆分类。陆地高度以海平面为参考，海洋位势为零。Worker 用天体重力把海拔换算成地表位势。河流路由使用重采样后的地表，动力核心使用保留至 T21 的谱地形。 [地表转换](../../../../frontend/src/eps/mapSurface.ts)
+EPS 试算沿用地图当前选择的地形来源。默认是 T21（64 × 32），可以为新运行选择 T42（128 × 64）。地表转换在所选高斯网格中心读取海陆类别，并在每个格框内按面积计算陆地平均高程。原始高程图依据地图海平面判定海陆，球面网格沿用已有的海陆分类。陆地高度以海平面为参考，海洋位势为零。Worker 用天体重力把海拔换算成地表位势。河流路由使用重采样后的地表，动力核心将地形截断到当前模式的最高波数。 [地表转换](../../../../frontend/src/eps/mapSurface.ts)
 
-开发预览使用十层大气和 900 秒步长。自转、倾角、海平面气压和 CO₂ 取自目标天体，入射通量、公转期和离心率取自绕恒星的轨道。卫星沿宿主链查找这条决定季节的轨道。给定自转轴方位时按轨道角度计算近日点季节。同步卫星缺少方位时用其轨道法线近似。缺少相应角度时，采用近日点与春分重合的初始季节约定。CO₂ 浓度按固定的干空气背景换算为质量分数，地表光学和混合层沿用标准预览设置。 [世界强迫解析](../../../../frontend/src/eps/mapForcing.ts)
+两档预览都使用十层大气和 900 秒步长。每次新运行先在独立 Worker 中固定网格，再加载分配谱数组和 WebGPU 缓冲区的数值模块。T21 沿用 64 点的 GPU 经度变换，T42 沿用研究配置的 GPU 经度直接求和。两档共用纬度投影与批推进。暂停或切换地图投影会保留已选网格。[网格选择](../../../../frontend/src/eps/stockSpectralGrid.ts) · [WebGPU 谱变换](../../../../frontend/src/eps/spectralWebGpu.ts)
 
-全球地图在开发结果中显示当前步的最低大气层气温和风场。Worker 完成参考冷启动后，每批在 GPU 上推进 32 步。快照按约 100 毫秒的最小间隔发布，页面在绘制时读取最新帧。工作台在切换平面与球面时保留模型实例。切到正式模式可查看已保存的世界图层，再切回开发结果可查看实时图层。暂停等当前批次结束并保留模型状态，停止终止 Worker 并保留最后一帧。选择 EBM、刷新或离开当前世界、分支或天体会结束 EPS 会话。即时结果在会话内可查看。 [地图 Worker](../../../../frontend/src/eps/stockMapClimate.worker.ts) · [工作台会话](../../../../frontend/src/pages/MapWorkbenchRoute.tsx)
+自转、倾角、海平面气压和 CO₂ 取自目标天体，入射通量、公转期和离心率取自绕恒星的轨道。卫星沿宿主链查找这条决定季节的轨道。给定自转轴方位时按轨道角度计算近日点季节。同步卫星缺少方位时用其轨道法线近似。缺少相应角度时，采用近日点与春分重合的初始季节约定。CO₂ 浓度按固定的干空气背景换算为质量分数，地表光学和混合层沿用标准预览设置。 [世界强迫解析](../../../../frontend/src/eps/mapForcing.ts)
+
+全球地图在开发结果中显示当前步的最低大气层气温和风场。Worker 完成参考冷启动后，每批在 GPU 上推进 32 步。Worker 按约 100 毫秒的间隔安排快照。在需要发帧的批次里，GPU 用末步的最低大气层谱系数重建气温和风，并把三份格点场写入同一次提交的读回缓冲。首帧和暂停时可以在当前步单独重建。页面在绘制时读取最新帧。工作台在切换平面与球面时保留模型实例。切到正式模式可查看已保存的世界图层，再切回开发结果可查看实时图层。暂停等当前批次结束并保留模型状态，停止终止 Worker 并保留最后一帧。选择 EBM、刷新或离开当前世界、分支或天体会结束 EPS 会话。即时结果在会话内可查看。 [地图 Worker](../../../../frontend/src/eps/stockMapClimate.worker.ts) · [工作台会话](../../../../frontend/src/pages/MapWorkbenchRoute.tsx)
 
 观测参照世界的主干只展示参照数据。实验台在该范围显示切换分支的说明，模型分支才可作为 EBM 或 EPS 试算的入口。地图和球面在桌面共用一个右栏位置，参数实验台打开后接替指标面板。窄屏在地图下方为实验台保留空间。 [试算入口](../../../../frontend/src/pages/MapWorkbenchRoute.tsx) · [共用侧栏](../../../../frontend/src/components/map/MapInspectorFields.tsx)
 

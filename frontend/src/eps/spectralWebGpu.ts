@@ -20,6 +20,13 @@ interface TransformJob<Result> extends TransformCommand {
   decode: (values: Float64Array) => Result
 }
 
+interface GpuTemperatureWindSpectra {
+  buffer: GPUBuffer
+  temperatureOffsetBytes: number
+  vorticityOffsetBytes: number
+  divergenceOffsetBytes: number
+}
+
 /** Generate the WGSL source and layouts for the selected spectral transform profile. */
 function shader({ grid, cosine, basis, longitudeStep }: SpectralTables, stock: boolean, radiusM: number) {
   return `
@@ -222,17 +229,19 @@ function stockCoefficientTables({ basis, grid }: SpectralTables, inverseLaplacia
   return [projection, wind, meridionalGradient]
 }
 
-/** Initialize a batched T21 transform backend on the supplied GPU device. */
+/** Initialize a batched spectral transform backend on the supplied GPU device. */
 export async function createT21WebGpuTransform(device: GPUDevice, radiusM: number, profile: 'standard' | 'stock' = 'standard') {
   const tables = createT21SpectralTables(radiusM)
   const { grid, cosine, sine, basis } = tables
   const stock = profile === 'stock'
-  const stockStages = stock ? stockLongitudeWebGpuStages(tables.longitudeStep) + stockLatitudeWebGpuStages() : ''
-  const module = device.createShaderModule({ label: 'T21 spectral transform', code: shader(tables, stock, radiusM) + stockStages })
+  const stockFft = stock && grid.longitudesRad.length === 64
+  const stockLatitude = stock ? stockLatitudeWebGpuStages() : ''
+  const stockLongitude = stockFft ? stockLongitudeWebGpuStages(tables.longitudeStep) : ''
+  const module = device.createShaderModule({ label: 'EPS spectral transform', code: shader(tables, stock, radiusM) + stockLongitude + stockLatitude })
   const { messages } = await module.getCompilationInfo()
   const errors = messages.filter(message => message.type === 'error')
   if (errors.length > 0) {
-    throw new Error(errors.map(error => `T21 WGSL ${error.lineNum}:${error.linePos}: ${error.message}`).join('\n'))
+    throw new Error(errors.map(error => `EPS WGSL ${error.lineNum}:${error.linePos}: ${error.message}`).join('\n'))
   }
   const bufferTypes = ['read-only-storage', 'read-only-storage', 'storage', 'storage'] as const
   const bindGroupLayout = device.createBindGroupLayout({
@@ -243,7 +252,7 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
   const pipeline = (entryPoint: string, constants?: Record<string, number>) =>
     device.createComputePipelineAsync({ layout, compute: { module, entryPoint, constants } })
   /** Select the forward or inverse longitude transform for the configured profile. */
-  const longitudePipeline = (operation: 'analyze' | 'synthesize', channels = 1) => stock
+  const longitudePipeline = (operation: 'analyze' | 'synthesize', channels = 1) => stockFft
     ? pipeline(operation === 'analyze' ? 'stockAnalyzeLongitude' : 'stockSynthesizeLongitude')
     : pipeline(operation === 'analyze' ? 'analyzeLongitude' : 'synthesizeLongitude', { CHANNELS: channels })
   const [analyzeLongitude, analyzeLatitude, synthesizeLatitude, synthesizeLongitude,
@@ -256,14 +265,24 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
     stock ? pipeline('stockProjectTendency') : undefined,
     stock ? pipeline('stockProjectTendency', { STOCK_MOMENTUM: 1 }) : undefined,
   ])
+  const analyzeTendencyLongitude = !stock || stockFft ? analyzeLongitude : await longitudePipeline('analyze', 3)
   const phaseLength = 2 * cosine.length
   const inverseLaplacian = Float64Array.from({ length: T21_TRUNCATION + 1 }, (_, degree) =>
     degree === 0 ? 0 : 1 / (-degree * (degree + 1) / radiusM ** 2),
   )
   const coefficientsParts: ArrayLike<number>[] = [basis.scalar, basis.east, basis.north, grid.latitudeWeights, inverseLaplacian]
   const latitudeCosines = grid.latitudeSines.map(latitudeSine => Math.sqrt(1 - latitudeSine ** 2))
-  if (stock) coefficientsParts.push(...stockCoefficientTables(tables, inverseLaplacian, latitudeCosines))
-  const packed = new Float32Array(coefficientsParts.reduce((size, part) => size + part.length, phaseLength))
+  if (stock) {
+    const [projection, wind, meridionalGradient] = stockCoefficientTables(tables, inverseLaplacian, latitudeCosines)
+    coefficientsParts.push(projection)
+    // The WGSL wind table starts on a vec2 boundary. T42 has 43 scalar inverse-Laplacian entries.
+    const windOffset = coefficientsParts.reduce((size, part) => size + part.length, phaseLength)
+    if (windOffset % 2) coefficientsParts.push([0])
+    coefficientsParts.push(wind, meridionalGradient)
+  }
+  const coefficientCount = coefficientsParts.reduce((size, part) => size + part.length, phaseLength)
+  // The storage struct itself also has the alignment of its vec2 members.
+  const packed = new Float32Array(coefficientCount + coefficientCount % 2)
   for (let index = 0; index < cosine.length; index++) {
     packed[2 * index] = cosine[index]
     packed[2 * index + 1] = sine[index]
@@ -277,8 +296,9 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
   const spectralValues = 2 * T21_MODE_COUNT
   const maxBytes = 2 * Math.max(grid.points, spectralValues) * FLOAT_BYTES
   const seriesLength = grid.latitudesRad.length * (cosine.length / grid.longitudesRad.length)
-  const longitudeAnalysisInvocations = stock ? grid.points : seriesLength
-  const coefficients = device.createBuffer({ size: packed.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+  const longitudeAnalysisInvocations = stockFft ? grid.points : seriesLength
+  const coefficients = device.createBuffer({ label: 'EPS spectral tables', size: packed.byteLength,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
   const source = device.createBuffer({ size: stock ? 3 * grid.points * FLOAT_BYTES : maxBytes,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
   const series = device.createBuffer({ size: (stock ? 6 : 4) * seriesLength * FLOAT_BYTES, usage: GPUBufferUsage.STORAGE })
@@ -303,10 +323,21 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
     return next
   }
 
+  /** Encode the same latitude and longitude stages for hosted and resident inputs. */
+  function encodeStages(encoder: GPUCommandEncoder, stages: readonly ComputeStage[]) {
+    for (const [stage, count] of stages) {
+      const pass = encoder.beginComputePass()
+      pass.setPipeline(stage)
+      pass.setBindGroup(0, bindings)
+      pass.dispatchWorkgroups(Math.ceil(count / WORKGROUP_SIZE))
+      pass.end()
+    }
+  }
+
   /** Submit the queued transform commands and decode their packed float32 readback. */
   async function dispatch(jobs: readonly TransformCommand[]) {
-    if (destroyed) throw new Error('T21 WebGPU transform is destroyed')
-    if (busy) throw new Error('T21 WebGPU transform is already running')
+    if (destroyed) throw new Error('EPS WebGPU transform is destroyed')
+    if (busy) throw new Error('EPS WebGPU transform is already running')
     if (jobs.length === 0) return []
     busy = true
     try {
@@ -331,13 +362,7 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
       inputOffset = 0
       for (const { input, stages, outputLength } of jobs) {
         if (jobs.length > 1 && upload) commands.copyBufferToBuffer(upload, inputOffset, source, 0, input.byteLength)
-        for (const [stage, count] of stages) {
-          const pass = commands.beginComputePass()
-          pass.setPipeline(stage)
-          pass.setBindGroup(0, bindings)
-          pass.dispatchWorkgroups(Math.ceil(count / WORKGROUP_SIZE))
-          pass.end()
-        }
+        encodeStages(commands, stages)
         const outputBytes = outputLength * FLOAT_BYTES
         commands.copyBufferToBuffer(target, 0, readTarget, outputOffset, outputBytes)
         inputOffset += input.byteLength
@@ -360,6 +385,34 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
     } finally {
       busy = false
     }
+  }
+
+  /** Append the live map fields to an existing command buffer from on-device spectra. */
+  function encodeTemperatureAndWind(encoder: GPUCommandEncoder, spectra: GpuTemperatureWindSpectra, output: GPUBuffer) {
+    const spectrumBytes = spectralValues * FLOAT_BYTES
+    const planeBytes = grid.points * FLOAT_BYTES
+    encoder.copyBufferToBuffer(spectra.buffer, spectra.temperatureOffsetBytes, source, 0, spectrumBytes)
+    encodeStages(encoder, [[synthesizeLatitude, seriesLength], [synthesizeLongitude, grid.points]])
+    encoder.copyBufferToBuffer(target, 0, output, 0, planeBytes)
+    encoder.copyBufferToBuffer(spectra.buffer, spectra.vorticityOffsetBytes, source, 0, spectrumBytes)
+    encoder.copyBufferToBuffer(spectra.buffer, spectra.divergenceOffsetBytes, source, spectrumBytes, spectrumBytes)
+    encodeStages(encoder, [[windLatitude, seriesLength], [synthesizeVectorLongitude, 2 * grid.points]])
+    encoder.copyBufferToBuffer(target, 0, output, planeBytes, 2 * planeBytes)
+  }
+
+  /** Decode the three display planes with the same temperature and wind scaling as the stock transform. */
+  function readTemperatureAndWind(values: Float32Array, referenceTemperatureK: number) {
+    const temperatureK = values.subarray(0, grid.points).map(value => value + referenceTemperatureK)
+    const windEastMs = values.slice(grid.points, 2 * grid.points)
+    const windNorthMs = values.slice(2 * grid.points)
+    if (stock) {
+      for (let point = 0; point < grid.points; point++) {
+        const cosine = latitudeCosines[Math.floor(point / grid.longitudesRad.length)]
+        windEastMs[point] /= cosine
+        windNorthMs[point] /= cosine
+      }
+    }
+    return { temperatureK, windEastMs, windNorthMs }
   }
 
   /** Pack complex spectral inputs into the GPU's channel-major float32 layout. */
@@ -453,7 +506,7 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
         },
       }
     },
-    /** Build the scalar grid reconstruction job for one T21 spectrum. */
+    /** Build the scalar grid reconstruction job for one spectrum. */
     synthesize(spectrum: RealSpectrum): TransformJob<Float64Array> {
       return {
         input: packSpectra(spectrum), stages: [[synthesizeLatitude, seriesLength], [synthesizeLongitude, grid.points]],
@@ -500,7 +553,7 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
     packGridChannel(input, 0, scalar, momentum ? 2 : 0)
     packGridChannel(input, 1, east, 1)
     packGridChannel(input, 2, north, 1)
-    return { input, stages: [[analyzeLongitude, 3 * grid.points], [latitude, T21_MODE_COUNT]],
+    return { input, stages: [[analyzeTendencyLongitude, 3 * longitudeAnalysisInvocations], [latitude, T21_MODE_COUNT]],
       outputLength: (momentum ? 2 : 1) * spectralValues }
   }
 
@@ -547,12 +600,13 @@ export async function createT21WebGpuTransform(device: GPUDevice, radiusM: numbe
     analyze: single(makeJob.analyze), synthesize: single(makeJob.synthesize), gradient: single(makeJob.gradient),
     analyzeVector: single(makeJob.analyzeVector), windFromVorticityDivergence: single(makeJob.windFromVorticityDivergence),
     batch,
+    encodeTemperatureAndWind, readTemperatureAndWind,
     projectStockTendencies: stock ? projectStockTendencies : undefined,
     /** Report the number of GPU result transfers completed by this transform. */
     get readbackCount() { return readbacks },
     /** Release the GPU buffers once the transform backend is idle. */
     destroy() {
-      if (busy) throw new Error('T21 WebGPU transform is already running')
+      if (busy) throw new Error('EPS WebGPU transform is already running')
       if (destroyed) return
       destroyed = true
       for (const buffer of [coefficients, source, series, target, readback]) buffer.destroy()

@@ -1,19 +1,20 @@
 /**
- * GlobeWindArrows — rAF-driven canvas overlay for surface wind arrows
- * on the 3D globe.  Screen-space direction comes from the globe projector
+ * MapWindArrows — rAF-driven canvas overlay for surface wind arrows
+ * on the globe and live flat maps.  Screen-space direction comes from the globe projector
  * (analytical tangent projection, no numerical finite differences).
  */
 import { useEffect, useRef, useCallback } from 'react'
 import type { VoronoiCell } from '../../viewers/map/types'
 import { observedWindAt } from '../../viewers/map/spatialReference'
 
-type ProjectFn = (lon: number, lat: number) => ({
+export type WindArrowProjector = (lon: number, lat: number) => ({
   x: number; y: number; edgeFade: number; zoomScale: number
   ex: number; ey: number; nx: number; ny: number
 }) | null
 
 interface Props {
-  projectRef: React.MutableRefObject<ProjectFn | null>
+  projectRef: React.MutableRefObject<WindArrowProjector | null>
+  flatViewport?: { width: number; height: number }
   voronoiCells: VoronoiCell[]
   windOpacity: number
   /** Monthly wind (tech debt 24): N×12 east/north components in mesh-cell
@@ -41,8 +42,8 @@ function devColor(dMag: number): string {
   return `hsl(${240 - (clamped / 10) * 240}, 70%, 50%)`
 }
 
-export default function GlobeWindArrows({
-  projectRef, voronoiCells, windOpacity,
+export default function MapWindArrows({
+  projectRef, flatViewport, voronoiCells, windOpacity,
   monthlyWindEast = null, monthlyWindNorth = null, month = 0,
   deviation = false,
 }: Props) {
@@ -99,7 +100,7 @@ export default function GlobeWindArrows({
     const canvas = canvasRef.current
     const project = projectRef.current
     if (!canvas || !project) { rafRef.current = requestAnimationFrame(draw); return }
-    const r3f = document.querySelector('canvas[data-engine]') as HTMLCanvasElement | null
+    const r3f = flatViewport ? null : document.querySelector('canvas[data-engine]')
     if (r3f) {
       const r = r3f.getBoundingClientRect()
       if (canvas.width !== r.width || canvas.height !== r.height) {
@@ -110,12 +111,16 @@ export default function GlobeWindArrows({
     }
     const ctx = canvas.getContext('2d')
     if (!ctx) { rafRef.current = requestAnimationFrame(draw); return }
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    const width = flatViewport?.width ?? canvas.width
+    const height = flatViewport?.height ?? canvas.height
+    if (flatViewport) ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
+    ctx.clearRect(0, 0, width, height)
+    const margin = flatViewport ? 80 : 50
 
     for (const a of arrowsRef.current) {
       const p = project(a.lon, a.lat)
       if (!p || p.edgeFade < 0.01) continue
-      if (p.x < -50 || p.x > canvas.width + 50 || p.y < -50 || p.y > canvas.height + 50) continue
+      if (p.x < -margin || p.x > width + margin || p.y < -margin || p.y > height + margin) continue
 
       const spd = Math.sqrt(a.u * a.u + a.v * a.v)
       if (spd < 1e-9) continue
@@ -126,17 +131,22 @@ export default function GlobeWindArrows({
       if (dm < 0.5) continue
       const sx = dx / dm; const sy = dy / dm
 
-      ctx.globalAlpha = windOpacity * p.edgeFade
-      const len = (1.5 + 13.5 * Math.sqrt(Math.min(spd / (maxSpdRef.current || 1), 1))) * ARROW_SCALE * (p.zoomScale ?? 1)
+      const alpha = windOpacity * p.edgeFade
+      ctx.globalAlpha = flatViewport ? alpha * 0.8 : alpha
+      const relativeSpeed = Math.sqrt(Math.min(spd / (maxSpdRef.current || 1), 1))
+      const len = flatViewport
+        ? Math.min((1 + 8 * relativeSpeed) * p.zoomScale, 40)
+        : (1.5 + 13.5 * relativeSpeed) * ARROW_SCALE * (p.zoomScale ?? 1)
       const tx = p.x + sx * len; const ty = p.y + sy * len
       const hl = len * 0.38
 
-      ctx.strokeStyle = a.color; ctx.lineWidth = Math.max(1, len * 0.13); ctx.lineCap = 'round'
+      ctx.strokeStyle = a.color; ctx.lineWidth = Math.max(flatViewport ? 0.8 : 1, len * 0.13); ctx.lineCap = 'round'
       ctx.beginPath()
       ctx.moveTo(p.x - sx * len * 0.3, p.y - sy * len * 0.3)
       ctx.lineTo(tx - sx * hl * 0.5, ty - sy * hl * 0.5)
       ctx.stroke()
 
+      if (flatViewport) ctx.globalAlpha = alpha * 0.85
       ctx.fillStyle = a.color
       const ha = Math.atan2(sy, sx)
       ctx.beginPath(); ctx.moveTo(tx, ty)
@@ -145,9 +155,17 @@ export default function GlobeWindArrows({
       ctx.closePath(); ctx.fill()
     }
     rafRef.current = requestAnimationFrame(draw)
-  }, [windOpacity, projectRef])
+  }, [windOpacity, projectRef, flatViewport])
 
   useEffect(() => { rafRef.current = requestAnimationFrame(draw); return () => cancelAnimationFrame(rafRef.current) }, [draw])
   if (windOpacity <= 0) return null
+  if (flatViewport) {
+    if (flatViewport.width < 1 || flatViewport.height < 1) return null
+    const dpr = window.devicePixelRatio || 1
+    return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[9]"
+      width={Math.max(1, Math.round(flatViewport.width * dpr))}
+      height={Math.max(1, Math.round(flatViewport.height * dpr))}
+      style={{ width: flatViewport.width, height: flatViewport.height }} />
+  }
   return <canvas ref={canvasRef} className="pointer-events-none" style={{ position: 'fixed', zIndex: 10, left: 0, top: 0 }} />
 }

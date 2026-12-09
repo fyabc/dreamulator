@@ -31,8 +31,9 @@ export function createStockCoupledWebGpu(device: GPUDevice, clock: StockCoupledC
       maxLandHeatResidualJPerM2: 0, maxMixedHeatResidualJPerM2: 0, maxIceHeatResidualJPerM2: 0, maxIceSnowResidualKgPerM2: 0,
       snowfallKgPerM2: 0, surfaceLatentHeatJPerM2: 0 } }
 
-  /** Queue an output window in bounded submissions and read only the final state. */
-  async function advance(steps: number, batchSize = steps): Promise<StockCoupledState> {
+  /** Queue bounded submissions. Optional output is appended after the last formal step. */
+  async function advance(steps: number, batchSize = steps,
+    encodeOutput?: (encoder: GPUCommandEncoder) => void): Promise<StockCoupledState> {
     if (busy || failed) throw new Error('Stock GPU batch integrator is unavailable')
     if (!Number.isSafeInteger(steps) || !Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > stockGpuMaxBatchSteps
       || steps < 1 || steps > batchSize * 12) throw new RangeError('Invalid stock GPU batch window')
@@ -61,6 +62,7 @@ export function createStockCoupledWebGpu(device: GPUDevice, clock: StockCoupledC
           atmosphere.encodeReadback(encoder)
           columns.encodeReadback(encoder)
           surface.encodeReadback(encoder)
+          encodeOutput?.(encoder)
         }
         device.queue.submit([encoder.finish()])
         submissions++

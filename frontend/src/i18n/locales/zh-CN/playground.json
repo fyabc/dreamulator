@@ -12,7 +12,9 @@
     "current": "当前",
     "temperature": "2 米气温",
     "world": {
-      "description": "读取当前地表、恒星轨道和大气输入，在 64 × 32 高斯网格上运行并显示当前气温和风场。",
+      "resolution": "模式分辨率",
+      "runGrid": "运行网格",
+      "description": "读取当前地表、恒星轨道和大气输入，在所选高斯网格上运行并显示当前气温和风场。",
       "inputUnavailable": "需要地图地表，以及天体的重力、自转、倾角、恒星轨道和大气压。",
       "forcing": "本次运行的世界参数",
       "orbit": "入射通量 {{flux}} W/m²，公转 {{orbit}} 天，自转 {{rotation}} 天，倾角 {{tilt}}°，离心率 {{eccentricity}}。",

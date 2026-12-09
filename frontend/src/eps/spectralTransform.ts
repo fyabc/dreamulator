@@ -1,8 +1,10 @@
-export const T21_TRUNCATION = 21
+import { initializeStockSpectralGrid } from './stockSpectralGrid'
+
+const { truncation, latitudes: LATITUDES, longitudes: LONGITUDES } = initializeStockSpectralGrid()
+// Existing probe APIs keep their names. All operators use this Worker’s selected grid.
+export const T21_TRUNCATION = truncation
 export const T21_MODE_COUNT = (T21_TRUNCATION + 1) * (T21_TRUNCATION + 2) / 2
 
-const LATITUDES = 32
-const LONGITUDES = 64
 const ORDERS = T21_TRUNCATION + 1
 const POINTS = LATITUDES * LONGITUDES
 
@@ -16,7 +18,7 @@ export interface HorizontalVector {
   readonly north: Float64Array
 }
 
-/** Index a degree and order in the degree-major T21 coefficient array. */
+/** Index a degree and order in the degree-major spectral coefficient array. */
 export function t21ModeIndex(degree: number, order: number): number {
   return degree * (degree + 1) / 2 + order
 }
@@ -117,7 +119,7 @@ function gaussianLatitudes() {
       const correction = polynomial / derivative
       sine -= correction
       if (Math.abs(correction) <= Number.EPSILON) break
-      if (iteration === 19) throw new Error('T21 Gaussian latitude did not converge')
+      if (iteration === 19) throw new Error('EPS Gaussian latitude did not converge')
     }
     const { derivative } = legendre(LATITUDES, sine)
     const weight = 2 / ((1 - sine * sine) * derivative ** 2)
@@ -174,10 +176,10 @@ function latitudeBasis(sines: readonly number[], radiusM: number) {
   return { scalar, east, north }
 }
 
-/** Validate the shape of a complex T21 spectrum. */
+/** Validate the shape of a complex spectrum. */
 export function requireSpectrum(spectrum: RealSpectrum) {
   if (spectrum.real.length !== T21_MODE_COUNT || spectrum.imaginary.length !== T21_MODE_COUNT) {
-    throw new RangeError(`Expected ${T21_MODE_COUNT} T21 spectral coefficients`)
+    throw new RangeError(`Expected ${T21_MODE_COUNT} spectral coefficients`)
   }
   for (let degree = 0; degree <= T21_TRUNCATION; degree++) {
     if (spectrum.imaginary[t21ModeIndex(degree, 0)] !== 0) {
@@ -186,9 +188,9 @@ export function requireSpectrum(spectrum: RealSpectrum) {
   }
 }
 
-/** Require a field with one value at every T21 Gaussian grid point. */
+/** Require a field with one value at every Gaussian grid point. */
 export function requireGridField(field: Float64Array) {
-  if (field.length !== POINTS) throw new RangeError(`Expected ${POINTS} T21 grid points`)
+  if (field.length !== POINTS) throw new RangeError(`Expected ${POINTS} Gaussian grid points`)
 }
 
 /** Build the Gaussian grid, harmonic basis and longitude phases for a sphere radius. */
@@ -216,7 +218,7 @@ export function createT21SpectralTables(radiusM: number) {
   return { grid, basis, cosine, sine, longitudeStep }
 }
 
-/** Construct the double-precision scalar and vector transforms on the T21 grid. */
+/** Construct the double-precision scalar and vector transforms on the selected Gaussian grid. */
 export function createT21SpectralTransform(radiusM: number) {
   const { grid, basis, cosine, sine, longitudeStep } = createT21SpectralTables(radiusM)
   const weights = grid.latitudeWeights
@@ -299,7 +301,7 @@ export function createT21SpectralTransform(radiusM: number) {
     return series
   }
 
-  /** Project a real grid field into T21 spectral coefficients. */
+  /** Project a real grid field into spectral coefficients. */
   function analyze(field: Float64Array): RealSpectrum {
     const series = longitudeAnalysis(field)
     const spectrum = complexBuffer(T21_MODE_COUNT)
@@ -387,7 +389,7 @@ export function createT21SpectralTransform(radiusM: number) {
     return field
   }
 
-  /** Reconstruct a scalar grid field from the T21 spectrum. */
+  /** Reconstruct a scalar grid field from the spectrum. */
   function synthesize(spectrum: RealSpectrum): Float64Array {
     requireSpectrum(spectrum)
     return render(spectrum, synthesis ? synthesis.scalar : basis.scalar)

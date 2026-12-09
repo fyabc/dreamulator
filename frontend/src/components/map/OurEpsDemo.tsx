@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { stockSpectralGrids } from '../../eps/stockSpectralGrid'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 
 export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZero, settings, onRun }: {
@@ -13,6 +14,16 @@ export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZe
     <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.world.description')}</p>
     {inputReady && !inputBlocker && co2AssumedZero && <p className="text-xs text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
     {settings(running)}
+    <label className="flex items-center justify-between gap-2 text-xs text-gray-300">
+      <span>{t('epsPreview.world.resolution')}</span>
+      <select value={trial.resolution} disabled={running}
+        onChange={event => trial.setResolution(event.target.value === '42' ? 42 : 21)}
+        className="rounded border border-space-border bg-space-surface px-2 py-1.5 text-xs text-gray-200 disabled:opacity-70">
+        {Object.values(stockSpectralGrids).map(grid => <option key={grid.truncation} value={grid.truncation}>
+          T{grid.truncation} · {grid.longitudes} × {grid.latitudes}
+        </option>)}
+      </select>
+    </label>
     <div className="flex flex-wrap gap-2">
       {running
         ? <button type="button" className="atlas-tool-button min-h-9 text-xs"
@@ -50,6 +61,8 @@ export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZe
       })}</p>
     </details>}
     {trial.surface && <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 border-t border-space-border pt-3 text-xs tabular-nums text-gray-200">
+      {trial.grid && <><dt>{t('epsPreview.world.runGrid')}</dt>
+        <dd data-testid="eps-grid" className="text-right">{trial.grid.longitudeCount} × {trial.grid.latitudeCentersDeg.length}</dd></>}
       <dt>{t('epsPreview.world.landCells')}</dt><dd data-testid="eps-land-cells" className="text-right">{number(trial.surface.landCells)}</dd>
       <dt>{t('epsPreview.world.peak')}</dt><dd data-testid="eps-peak" className="text-right">{number(trial.surface.peakM)} m</dd>
       <dt>{t('epsPreview.stepRate')}</dt><dd className="text-right">{trial.rates ? number(trial.rates.stepsPerSecond) : '—'}</dd>

@@ -855,6 +855,13 @@ export async function createStockAdiabaticWebGpu(device: GPUDevice, config: DryC
   const batchLedgerBytes = 4 * floatBytes
   const batched = vaporWriteback && batchVaporBudget && {
     forecastView: forecastView(),
+    // Writeback leaves the latest formal step in source. Each spectrum is a contiguous plane.
+    lowestLayerSpectra: {
+      buffer: source,
+      temperatureOffsetBytes: (gridFields.TEMPERATURE + levels - 1) * spectralValues * floatBytes,
+      vorticityOffsetBytes: (gridFields.VORTICITY + levels - 1) * spectralValues * floatBytes,
+      divergenceOffsetBytes: (gridFields.DIVERGENCE + levels - 1) * spectralValues * floatBytes,
+    },
     /** Initialize the resident leapfrog state and configure the formal step clocks. */
     seed(dry: StockDryHistory, vapor: SpectralVaporState, spectralSpanS: number, physicalSpanS: number) {
       seedForecast(dry, vapor, spectralSpanS, physicalSpanS)

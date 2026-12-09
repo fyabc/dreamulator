@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EpsInputReader } from '../viewers/map/useEpsMapSource'
+import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
+import type { EpsLiveGrid } from './epsLiveClimate'
 import type { EpsMapForcing } from '../eps/mapForcing'
 import { initialLayerState } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
@@ -16,6 +18,8 @@ function initialDemoLayers(): LayerState {
 /** Own the independent run for as long as its world and branch stay open. */
 export function useOurEpsDemo(allowed: boolean) {
   const enabled = allowed && loadOurEpsDemo !== null
+  const [resolution, setResolution] = useState<StockSpectralResolution>(21)
+  const [grid, setGrid] = useState<EpsLiveGrid | null>(null)
   const [visible, setVisible] = useState(false)
   const [status, setStatus] = useState<EpsPreviewStatus | 'idle'>('idle')
   const [result, setResult] = useState<EpsPreviewFrame | null>(null)
@@ -44,6 +48,7 @@ export function useOurEpsDemo(allowed: boolean) {
     setError(null)
     setDevice(null)
     setSurface(null)
+    setGrid(null)
     setForcing(null)
     setLayers(initialDemoLayers())
   }, [closeWorker])
@@ -81,6 +86,7 @@ export function useOurEpsDemo(allowed: boolean) {
     counters.current = { step: 0, frames: 0 }
     setResult(null)
     setSurface(null)
+    setGrid(null)
     setForcing(null)
     setDevice(null)
     setError(null)
@@ -88,10 +94,10 @@ export function useOurEpsDemo(allowed: boolean) {
     setVisible(true)
     void loadOurEpsDemo().then(({ startOurEpsPreview }) => {
       if (request.signal.aborted) return
-      control.current = startOurEpsPreview(readInput(), {
+      control.current = startOurEpsPreview(readInput(), resolution, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
-        forcing: setForcing,
+        forcing: setForcing, grid: setGrid,
         step: step => { counters.current.step = step },
       })
     }).catch(reason => {
@@ -104,7 +110,7 @@ export function useOurEpsDemo(allowed: boolean) {
     closeWorker()
     setStatus('stopped')
   }
-  return { enabled, active, status, result, error, device, surface, forcing, layers, setLayers, rates, countRenderedFrame,
+  return { enabled, active, status, result, error, device, surface, forcing, resolution, setResolution, grid, layers, setLayers, rates, countRenderedFrame,
     start, stop, exit, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
 
