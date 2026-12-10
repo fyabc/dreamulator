@@ -6,12 +6,15 @@ import { selectStockSpectralGrid, type StockSpectralResolution } from './stockSp
 
 export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput; resolution: StockSpectralResolution; restart?: StockMapCheckpoint }
   | { type: 'pause' | 'resume' | 'checkpoint' }
+  | { type: 'exportClimate'; year: number }
 export type StockMapClimateReply =
   | { type: 'ready'; run: EpsLiveRun; device: string; landCells: number; peakM: number; forcing: EpsMapForcing }
   | { type: 'frame'; frame: EpsLiveFrame }
   | { type: 'month'; frame: EpsMonthlyFrame }
   | { type: 'paused' }
   | { type: 'checkpoint'; value: StockMapCheckpoint }
+  | { type: 'archiveReady'; year: number }
+  | { type: 'climateArchive'; archive: Blob | null }
   | { type: 'error'; message: string }
 
 const snapshotIntervalMs = 100
@@ -65,6 +68,7 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
         peakM: climate.peakM, forcing: climate.forcing }
       self.postMessage(reply)
       for (const frame of climate.recentMonths) self.postMessage({ type: 'month', frame } satisfies StockMapClimateReply)
+      if (climate.archiveYear) self.postMessage({ type: 'archiveReady', year: climate.archiveYear } satisfies StockMapClimateReply)
       await climate.publish()
       lastSnapshotMs = performance.now()
       if (data.restart) self.postMessage({ type: 'paused' } satisfies StockMapClimateReply)
@@ -86,6 +90,9 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
       if (!climate || running || busy) throw new Error('EPS must reach a paused step before saving')
       const value = await climate.checkpoint()
       self.postMessage({ type: 'checkpoint', value } satisfies StockMapClimateReply)
+    } else if (data.type === 'exportClimate') {
+      const archive = climate?.archiveYear === data.year ? climate.exportClimate() : null
+      self.postMessage({ type: 'climateArchive', archive } satisfies StockMapClimateReply)
     }
   } catch (error) {
     fail(error)

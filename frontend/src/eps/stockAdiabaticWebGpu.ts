@@ -858,6 +858,7 @@ export async function createStockAdiabaticWebGpu(device: GPUDevice, config: DryC
     // Writeback leaves the latest formal step in source. Each spectrum is a contiguous plane.
     lowestLayerSpectra: {
       buffer: source,
+      logPressureOffsetBytes: gridFields.PRESSURE * spectralValues * floatBytes,
       temperatureOffsetBytes: (gridFields.TEMPERATURE + levels - 1) * spectralValues * floatBytes,
       vorticityOffsetBytes: (gridFields.VORTICITY + levels - 1) * spectralValues * floatBytes,
       divergenceOffsetBytes: (gridFields.DIVERGENCE + levels - 1) * spectralValues * floatBytes,

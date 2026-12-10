@@ -42,6 +42,8 @@
       "clear": "清除",
       "clearHelp": "结束本次 EPS 运行并清除地图上的结果，保留已保存的断点。",
       "show": "在地图显示 EPS",
+      "exportClimate": "下载第 {{year}} 年气候",
+      "exportFailed": "未能下载 EPS 气候结果，请重试。",
       "details": "运行详情",
       "location": "在此浏览器使用 WebGPU 计算，断点也保存在此浏览器。",
       "settingsHint": "EPS 使用此浏览器的 WebGPU 计算。这里的参数用于下次从地图工具栏启动 EPS。",
@@ -72,7 +74,12 @@
       "landCells": "陆地格点",
       "peak": "模式地形最高点",
       "temperature": "最低大气层气温",
-      "monthTemperature": "最低大气层月均气温"
+      "monthTemperature": "最低大气层月均气温",
+      "lowestLayerShort": "最低层气温",
+      "monthSurfaceTemperature": "2 米气温",
+      "monthSurfaceTemperatureHelp": "所选模式月内距地面 2 米的平均气温。",
+      "monthPrecipitation": "月累计降水",
+      "monthPrecipitationHelp": "所选模式月内的降水总量，以毫米水当量计。"
     },
     "wind": "最低大气层风场",
     "description": "样例是一颗全海洋行星，使用 64 × 32 高斯网格和 10 层大气。预览不读取或保存世界数据，风场仍在与 ExoPlaSim 原版对照验证。",

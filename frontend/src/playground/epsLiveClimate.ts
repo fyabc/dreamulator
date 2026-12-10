@@ -31,7 +31,14 @@ type EpsClimateFields = {
   | { readonly lowestLayerTemperatureK: Float32Array; readonly airTemperature2mK?: never })
 
 export type EpsLiveFrame = EpsClimateFields & { readonly kind: 'instantaneous' }
-export type EpsMonthlyFrame = EpsClimateFields & { readonly kind: 'monthly'; readonly fromStep: number }
+export interface EpsMonthlySurfaceClimate {
+  readonly airTemperature2mK: Float32Array
+  /** Water equivalent accumulated over this exact model month, in millimetres. */
+  readonly precipitationMm: Float32Array
+  readonly seaLevelPressureHpa?: Float32Array
+}
+export type EpsMonthlyFrame = EpsClimateFields & { readonly kind: 'monthly'; readonly fromStep: number;
+  readonly surfaceClimate?: EpsMonthlySurfaceClimate }
 
 /** Read the displayed air temperature at the height supplied by the solver. */
 export function epsFrameTemperatureK(frame: EpsClimateFields) {
@@ -54,6 +61,17 @@ function isModelDate(date: EpsModelDate | undefined): boolean {
   const { year, month, day, hour, minute } = date
   return [year, month, day, hour, minute].every(Number.isSafeInteger)
     && year > 0 && month > 0 && month <= 12 && day > 0 && hour >= 0 && hour < 24 && minute >= 0 && minute < 60
+}
+
+/** Legacy map months have display fields but no surface diagnostics. */
+function validSurfaceClimate(surface: EpsMonthlySurfaceClimate | undefined, points: number) {
+  return surface === undefined || Boolean(surface &&
+    surface.airTemperature2mK instanceof Float32Array && surface.airTemperature2mK.length === points &&
+    surface.airTemperature2mK.every(value => Number.isFinite(value) && value > 0) &&
+    surface.precipitationMm instanceof Float32Array && surface.precipitationMm.length === points &&
+    surface.precipitationMm.every(value => Number.isFinite(value) && value >= 0) &&
+    (surface.seaLevelPressureHpa === undefined || (surface.seaLevelPressureHpa instanceof Float32Array &&
+      surface.seaLevelPressureHpa.length === points && surface.seaLevelPressureHpa.every(value => Number.isFinite(value) && value > 0))))
 }
 
 export function createEpsLiveClimate(run: EpsLiveRun) {
@@ -106,7 +124,8 @@ export function createEpsLiveClimate(run: EpsLiveRun) {
       if (frame.runId !== run.runId || frame.step <= lastMonthStep) return false
       const { day, hour, minute } = frame.modelDate ?? {}
       if (frame.kind !== 'monthly' || !valid(frame) || !Number.isSafeInteger(frame.fromStep)
-        || frame.fromStep < lastMonthStep || frame.fromStep >= frame.step || day !== 1 || hour !== 0 || minute !== 0) {
+        || frame.fromStep < lastMonthStep || frame.fromStep >= frame.step || day !== 1 || hour !== 0 || minute !== 0
+        || !validSurfaceClimate(frame.surfaceClimate, points)) {
         throw new RangeError('Invalid EPS monthly window')
       }
       lastMonthStep = frame.step

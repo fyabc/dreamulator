@@ -9,6 +9,7 @@ import type { LayerState } from '../components/map/MapLayerPanel'
 import type { EpsPreviewFrame, EpsPreviewMonth, EpsPreviewStatus } from './epsPreview'
 import type { startOurEpsPreview } from './ourEpsPreview'
 import { loadEpsCheckpoint, saveEpsCheckpoint } from './epsCheckpointStore'
+import { downloadBlob } from '../utils/downloadBlob'
 
 const loadOurEpsDemo = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   ? () => import('./ourEpsPreview') : null
@@ -23,6 +24,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
   const enabled = allowed && loadOurEpsDemo !== null
   const [resolution, setResolution] = useState<StockSpectralResolution>(21)
   const [runResolution, setRunResolution] = useState<StockSpectralResolution | null>(null)
+  const [archiveYear, setArchiveYear] = useState<number | null>(null)
+  const [exportStatus, setExportStatus] = useState<'exporting' | 'failed' | null>(null)
   const [grid, setGrid] = useState<EpsLiveGrid | null>(null)
   const [visible, setVisible] = useState(false)
   const [status, setStatus] = useState<EpsPreviewStatus | 'idle'>('idle')
@@ -58,6 +61,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
     selectMonth(null)
     setStatus('idle')
     setRunResolution(null)
+    setArchiveYear(null)
+    setExportStatus(null)
     setCheckpointStatus(null)
     setError(null)
     setDevice(null)
@@ -119,6 +124,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
     setError(null)
     setCheckpointStatus(null)
     setRunResolution(selectedResolution)
+    setArchiveYear(null)
+    setExportStatus(null)
     setStatus('loading')
     setVisible(true)
     void loadOurEpsDemo().then(({ startOurEpsPreview }) => {
@@ -132,6 +139,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
         month: month => setRecentMonths(previous => [...previous.slice(1 - stockMapMonthHistory), month]),
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
         forcing: setForcing, grid: setGrid,
+        archiveReady: setArchiveYear,
         step: step => { counters.current.step = step },
       }, restart)
     }).catch(reason => {
@@ -168,8 +176,26 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
     start(readInput, savedCheckpoint)
     return true
   }
+  /** Download the selected run's latest complete orbit, leaving the Worker running. */
+  const exportClimate = async () => {
+    const worker = control.current
+    const request = pending.current
+    if (!worker || !request || !checkpointScope || !archiveYear || exportStatus === 'exporting') return
+    setExportStatus('exporting')
+    try {
+      const archive = await worker.exportClimate(archiveYear)
+      if (!archive) throw new Error('No complete EPS climate window')
+      if (request.signal.aborted) return
+      const world = (JSON.parse(checkpointScope) as string[])[0]
+      downloadBlob(archive, `${world}-eps-year-${archiveYear}.json`)
+      setExportStatus(null)
+    } catch {
+      if (!request.signal.aborted) setExportStatus('failed')
+    }
+  }
   return { enabled, active, status, result, months, selectedMonth, selectMonth, displayed: selectedMonth ?? result,
     savedCheckpoint, checkpointStatus, save, restore,
+    archiveYear, exportClimate, exportStatus,
     error, device, surface, forcing, resolution, setResolution, runResolution, grid, layers, setLayers, rates, countRenderedFrame,
     start, stop, exit, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }

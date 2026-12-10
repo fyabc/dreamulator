@@ -82,4 +82,15 @@ describe('EPS live climate on a native Gaussian grid', () => {
     expect(() => live.accept({ ...frame, step: 1, modelDate: { ...frame.modelDate, minute: 60 } })).toThrow(RangeError)
     expect(live.latest?.step).toBe(0)
   })
+
+  it('checks monthly surface diagnostics while accepting older display-only months', () => {
+    const live = createEpsLiveClimate(run)
+    const firstMonth: EpsMonthlyFrame = { ...frame, kind: 'monthly', fromStep: 0, step: 20 }
+    const nextMonth = { ...firstMonth, fromStep: 20, step: 40, modelDate: { ...frame.modelDate, month: 2 } }
+    const surfaceClimate = { airTemperature2mK: field(280), precipitationMm: field(0) }
+    expect(live.acceptMonth(firstMonth)).toBe(true)
+    expect(() => live.acceptMonth({ ...nextMonth, surfaceClimate: { ...surfaceClimate, precipitationMm: field(-1) } })).toThrow(RangeError)
+    expect(() => live.acceptMonth({ ...nextMonth, surfaceClimate: { ...surfaceClimate, airTemperature2mK: new Float32Array(16) } })).toThrow(RangeError)
+    expect(live.acceptMonth({ ...nextMonth, surfaceClimate })).toBe(true)
+  })
 })

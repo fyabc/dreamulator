@@ -12,6 +12,7 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
   surface: (landCells: number, peakM: number) => void
   forcing: (values: EpsMapForcing) => void
   month: (month: EpsPreviewMonth) => void
+  archiveReady: (year: number) => void
 }, restart?: StockMapCheckpoint) {
   let worker: Worker | undefined
   let live: ReturnType<typeof createEpsLiveClimate> | undefined
@@ -19,6 +20,7 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
   let animation: number | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
   let saving: { resolve: (value: StockMapCheckpoint) => void; reject: (error: Error) => void } | undefined
+  let exporting: { resolve: (value: Blob | null) => void; reject: (error: Error) => void } | undefined
 
   function setStatus(next: EpsPreviewStatus) {
     status = next
@@ -37,6 +39,8 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
     worker = undefined
     saving?.reject(new Error('The EPS checkpoint request ended before completion.'))
     saving = undefined
+    exporting?.reject(new Error('The EPS climate export ended before completion.'))
+    exporting = undefined
   }
 
   function fail(error: unknown) {
@@ -95,6 +99,13 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           saving?.resolve(data.value)
           saving = undefined
           return
+        } else if (data.type === 'archiveReady') {
+          events.archiveReady(data.year)
+          return
+        } else if (data.type === 'climateArchive') {
+          exporting?.resolve(data.archive)
+          exporting = undefined
+          return
         } else if (data.type === 'month') {
           if (live?.acceptMonth(data.frame)) events.month({ live, frame: data.frame })
         } else if (live?.accept(data.frame) && live.latest) {
@@ -113,6 +124,14 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
   }
 
   return {
+    /** Export closed statistics without pausing the integration. */
+    exportClimate(year: number) {
+      return new Promise<Blob | null>((resolve, reject) => {
+        if (!worker || exporting) return reject(new Error('EPS climate export is unavailable'))
+        exporting = { resolve, reject }
+        worker.postMessage({ type: 'exportClimate', year } satisfies StockMapClimateCommand)
+      })
+    },
     pause() {
       if (!worker || status !== 'running') return
       setStatus('pausing')

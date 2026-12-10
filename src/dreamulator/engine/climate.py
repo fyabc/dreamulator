@@ -225,6 +225,17 @@ class ClimateEngine(BaseEngine):
                 return EngineResult(
                     engine_name=self.name, success=False, warnings=[*warnings, pinned]
                 )
+            if pinned.get("source") == "ourwebeps":
+                physical_input = self.physical_input(config, planet)
+                if pinned.get("climate_input") != physical_input.model_dump(by_alias=True):
+                    return EngineResult(
+                        engine_name=self.name,
+                        success=False,
+                        warnings=[
+                            *warnings,
+                            "Pinned EPS inputs changed. Run EPS for the current inputs.",
+                        ],
+                    )
             gcm_provenance = pinned
             phase_timings: dict[str, float] = {}
         else:

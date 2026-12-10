@@ -15,5 +15,9 @@ export interface StockMapCheckpoint {
   readonly obliquityDeg: number
   readonly state: string
   readonly monthlySums: Float32Array | null
+  /** Surface diagnostics for a partial month. Older checkpoints lack this field. */
+  readonly surfaceMonthlySums?: Float32Array | null
+  readonly pressureMonthlySums?: Float32Array | null
   readonly months: readonly EpsMonthlyFrame[]
+  readonly completeYear?: readonly EpsMonthlyFrame[]
 }

@@ -42,6 +42,8 @@
       "clear": "Clear",
       "clearHelp": "Stop EPS and remove its result from the map. Saved checkpoints stay available.",
       "show": "Show EPS on map",
+      "exportClimate": "Download year {{year}} climate",
+      "exportFailed": "Could not download the EPS climate result. Try again.",
       "details": "Run details",
       "location": "Runs with WebGPU in this browser. Checkpoints are saved in this browser.",
       "settingsHint": "EPS runs with WebGPU in this browser. These settings apply the next time you start EPS from the map toolbar.",
@@ -72,7 +74,12 @@
       "landCells": "Land grid cells",
       "peak": "Highest model terrain",
       "temperature": "Lowest atmospheric layer temperature",
-      "monthTemperature": "Monthly mean temperature at the lowest atmospheric layer"
+      "monthTemperature": "Monthly mean temperature at the lowest atmospheric layer",
+      "lowestLayerShort": "Lowest-layer temp.",
+      "monthSurfaceTemperature": "2 m air temp.",
+      "monthSurfaceTemperatureHelp": "Mean air temperature 2 metres above the surface for the selected model month.",
+      "monthPrecipitation": "Precipitation",
+      "monthPrecipitationHelp": "Accumulated precipitation for the selected model month, in millimetres of water equivalent."
     },
     "wind": "Lowest-layer winds",
     "description": "This all-ocean planet runs on a 64 × 32 Gaussian grid with 10 atmospheric layers. The preview does not use or save world data. The wind field is still being checked against ExoPlaSim.",

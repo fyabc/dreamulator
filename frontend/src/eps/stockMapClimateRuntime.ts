@@ -19,6 +19,7 @@ import { encodeStockCoupledCheckpoint } from './stockCoupledCheckpoint'
 import { stockMapMonthHistory, stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 import type { StockMapClimateReply } from './stockMapClimate.worker'
+import { encodeEpsClimateArchive, epsMeshSourceSha256, isCompleteEpsYear } from './stockMapClimateArchive'
 
 const secondsPerStep = 900
 const secondsPerDay = 86_400
@@ -89,31 +90,41 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   void device.lost.then(info => onError(new Error(info.message || 'The WebGPU device was lost.')))
   device.addEventListener('uncapturederror', event => onError(new Error(event.error.message)))
   const spectral = await createT21WebGpuTransform(device, model.parameters.radiusM, 'stock')
-  const initial = restoredState ?? (await model.advanceCold(spectral)).first.state
-  let state = initial
+  const initial = restoredState ? { state: restoredState, columns: null } : (await model.advanceCold(spectral)).first
+  let state = initial.state
   const atmosphere = await createStockAdiabaticWebGpu(device, model.parameters, model.terrain, 'webgpu')
   const columns = await createStockColumnWebGpu(device, model.grid.points, model.parameters, true)
   const surface = await createStockSurfaceWebGpu(device, model.grid, model.parameters, model.surfaceConfig)
   if (!atmosphere.batched || !columns.batched) throw new Error('OurWebEPS could not initialize GPU batching')
-  const batch = createStockCoupledWebGpu(device, clock, initial, atmosphere.batched, columns.batched, surface.batched,
+  const batch = createStockCoupledWebGpu(device, clock, initial.state, atmosphere.batched, columns.batched, surface.batched,
     model.radiationConstants(), model.cloudSettings(), model.landMask, model.sunlight)
   const lowestLayerSpectra = atmosphere.batched.lowestLayerSpectra
-  const readbackBuffer = (label: string) => device.createBuffer({
+  const readbackBuffer = (label: string, planes: number) => device.createBuffer({
     label,
-    size: 3 * model.grid.points * Float32Array.BYTES_PER_ELEMENT,
+    size: planes * model.grid.points * Float32Array.BYTES_PER_ELEMENT,
     usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
   })
-  const displayReadback = readbackBuffer('EPS current temperature and wind')
+  const displayReadback = readbackBuffer('EPS current temperature and wind', 3)
   let month = stepsPerOrbit >= 12 ? stockMapMonthAt(restart?.step ?? 0, stepsPerOrbit) : null
-  const monthly = month && await createStockMapMonthlyWebGpu(device, lowestLayerSpectra)
-  const monthlyReadback = monthly && readbackBuffer('EPS monthly temperature and wind')
+  const monthly = month && await createStockMapMonthlyWebGpu(device, lowestLayerSpectra, columns.batched.surfaceClimateView,
+    model.grid.points, model.readSeaLevelPressure)
+  const monthlyReadback = monthly && device.createBuffer({ label: 'EPS monthly climate', size: monthly.outputBytes,
+    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+  // A legacy mid-month checkpoint resumes its original display statistics. Its first complete
+  // surface diagnostics will be for the following month, once every step has been sampled.
+  let surfaceMonthComplete = !restart || restart.surfaceMonthlySums != null || restart.step === month?.fromStep
+  let pressureMonthComplete = !restart || restart.pressureMonthlySums != null || restart.step === month?.fromStep
   if (restart) {
-    if (monthly && restart.monthlySums !== null) monthly.restore(restart.monthlySums)
-    else if (monthly || restart.monthlySums !== null) throw new TypeError('EPS checkpoint is missing matching monthly sums')
-  } else if (monthly) {
+    if (monthly && restart.monthlySums !== null) {
+      monthly.restore(restart.monthlySums, restart.surfaceMonthlySums, restart.pressureMonthlySums)
+    } else if (monthly || restart.monthlySums !== null || restart.surfaceMonthlySums != null || restart.pressureMonthlySums != null) {
+      throw new TypeError('EPS checkpoint is missing matching monthly sums')
+    }
+  } else if (monthly && initial.columns) {
     // Preheating does not advance the model clock. Only its first formal step is sampled.
     const encoder = device.createCommandEncoder({ label: 'EPS first formal sample' })
-    monthly.encodeSample(encoder)
+    const { surface, precipitation } = initial.columns
+    monthly.seed(encoder, surface.airTemperature2MK, precipitation.convectiveKgPerM2PerS, precipitation.stratiformKgPerM2PerS)
     device.queue.submit([encoder.finish()])
   }
   const { latitudesRad, longitudesRad } = model.grid
@@ -123,6 +134,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
 
   const step = () => state.elapsedS / secondsPerStep
   const recentMonths: EpsMonthlyFrame[] = []
+  let completeYear: readonly EpsMonthlyFrame[] = []
   if (restart) {
     const validator = createEpsLiveClimate(run)
     const completed = month ? (month.year - 1) * 12 + month.month - 1 : 0
@@ -141,7 +153,19 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     if (completed && recentMonths[recentMonths.length - 1]?.step !== month?.fromStep) {
       throw new TypeError('EPS checkpoint monthly history does not reach the current window')
     }
+    if (restart.completeYear?.length) {
+      const archiveValidator = createEpsLiveClimate(run)
+      if (!isCompleteEpsYear(restart.completeYear, stepsPerOrbit, runId)
+        || restart.completeYear.some(frame => frame.step > restart.step || !archiveValidator.acceptMonth(frame))) {
+        throw new TypeError('EPS checkpoint has an invalid completed year')
+      }
+      completeYear = restart.completeYear
+    }
   }
+
+  const source = { meshSha256: await epsMeshSourceSha256(input.surface),
+    comparisonSha256: model.inputs.comparisonSha256, surfaceSha256: model.inputs.surfaceSha256,
+    radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2 }
 
   /** Append the due fields to the same GPU submission as the integration batch. */
   function encodeFrames(encoder: GPUCommandEncoder, capture: boolean, closedMonth: StockMapMonth | null) {
@@ -150,26 +174,32 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   }
 
   /** Copy the display planes to independent arrays before unmapping the staging buffer. */
-  async function readFields(buffer: GPUBuffer, samples = 1) {
+  async function readFields(buffer: GPUBuffer, closedMonth: StockMapMonth | null = null) {
     await buffer.mapAsync(GPUMapMode.READ)
     try {
-      return spectral.readTemperatureAndWind(new Float32Array(buffer.getMappedRange()),
+      const values = new Float32Array(buffer.getMappedRange())
+      const samples = closedMonth ? closedMonth.untilStep - closedMonth.fromStep : 1
+      const display = spectral.readTemperatureAndWind(values.subarray(0, 3 * model.grid.points),
         model.parameters.referenceTemperatureK, samples)
+      const surfaceClimate = closedMonth && surfaceMonthComplete
+        ? monthly?.readSurfaceClimate(values, samples, secondsPerStep, pressureMonthComplete) : undefined
+      return { ...display, surfaceClimate }
     } finally {
       buffer.unmap()
     }
   }
 
   const readMonth = (closedMonth: StockMapMonth | null) => closedMonth && monthlyReadback
-    ? readFields(monthlyReadback, closedMonth.untilStep - closedMonth.fromStep) : null
+    ? readFields(monthlyReadback, closedMonth) : null
 
   /** Post both products with their own time coordinate and transfer ownership of the fields. */
-  function postFields({ temperatureK, windEastMs, windNorthMs }: Awaited<ReturnType<typeof readFields>>,
+  function postFields({ temperatureK, windEastMs, windNorthMs, surfaceClimate }: Awaited<ReturnType<typeof readFields>>,
     closedMonth: StockMapMonth | null = null) {
     const fields = { runId, lowestLayerTemperatureK: temperatureK,
       lowestLayerWindEastMs: windEastMs, lowestLayerWindNorthMs: windNorthMs }
     const frame: EpsLiveFrame | EpsMonthlyFrame = closedMonth
       ? { ...fields, kind: 'monthly', step: closedMonth.untilStep, fromStep: closedMonth.fromStep,
+        ...(surfaceClimate && { surfaceClimate }),
         modelDate: stockMapDate(closedMonth.fromStep, stepsPerOrbit, secondsPerStep) }
       : { ...fields, kind: 'instantaneous', step: step(), modelDate: stockMapDate(step(), stepsPerOrbit, secondsPerStep) }
     if (frame.kind === 'monthly') {
@@ -177,14 +207,29 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       if (recentMonths.length > stockMapMonthHistory) recentMonths.shift()
       // Keep a bounded copy for the next checkpoint. Instantaneous frames still transfer their buffers.
       self.postMessage({ type: 'month', frame } satisfies StockMapClimateReply)
+      if (frame.modelDate.month === 12 && isCompleteEpsYear(recentMonths, stepsPerOrbit, runId)) {
+        completeYear = [...recentMonths]
+        self.postMessage({ type: 'archiveReady', year: frame.modelDate.year } satisfies StockMapClimateReply)
+      }
     } else {
       self.postMessage({ type: 'frame', frame } satisfies StockMapClimateReply, { transfer: [temperatureK.buffer, windEastMs.buffer, windNorthMs.buffer] })
     }
-    if (closedMonth) month = stockMapMonthAt(closedMonth.untilStep, stepsPerOrbit)
+    if (closedMonth) {
+      month = stockMapMonthAt(closedMonth.untilStep, stepsPerOrbit)
+      surfaceMonthComplete = true
+      pressureMonthComplete = true
+    }
   }
 
   return {
     run, landCells, peakM, forcing: input.forcing, recentMonths,
+    get archiveYear() { return completeYear[0]?.modelDate.year },
+    /** Return the most recent complete orbit, even while the next orbit is running. */
+    exportClimate() {
+      if (!completeYear.length) return null
+      return encodeEpsClimateArchive(run, resolution, stepsPerOrbit, input.forcing, source,
+        model.terrain.map(value => value / input.gravityMPerS2), model.landMask, completeYear)
+    },
     device: adapter.info.description || [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join(' ') || 'WebGPU',
     /** Stop batches at model month boundaries so each step enters exactly one window. */
     async advance(withSnapshot: boolean) {
@@ -202,10 +247,12 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     },
     /** Save the formal state together with the monthly data at the same paused step. */
     async checkpoint(): Promise<StockMapCheckpoint> {
-      const monthlySums = await monthly?.checkpoint() ?? null
+      const sums = await monthly?.checkpoint()
       return { format: 1, solverVersion: stockMapSolverVersion, runId, resolution, step: step(),
         rotationPeriodDays, obliquityDeg: input.forcing.obliquityDeg,
-        state: encodeStockCoupledCheckpoint(state, model.inputs), monthlySums, months: recentMonths }
+        state: encodeStockCoupledCheckpoint(state, model.inputs), monthlySums: sums?.spectralSums ?? null,
+        surfaceMonthlySums: surfaceMonthComplete ? sums?.surfaceSums ?? null : null,
+        pressureMonthlySums: pressureMonthComplete ? sums?.pressureSums ?? null : null, months: recentMonths, completeYear }
     },
     /** Publish the current boundary separately at startup or when pausing between snapshots. */
     async publish() {

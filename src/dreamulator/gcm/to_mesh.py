@@ -221,6 +221,128 @@ def phase_climatology(values: np.ndarray, phase: np.ndarray, n_bins: int = 12) -
     return out
 
 
+def project_orbital_climate(
+    mesh: CVTMesh,
+    lat_grid: np.ndarray,
+    lon_grid: np.ndarray,
+    *,
+    tas_m: np.ndarray,
+    pr_m: np.ndarray,
+    psl_m: np.ndarray,
+    u_m: np.ndarray,
+    v_m: np.ndarray,
+    ocean_grid: np.ndarray,
+    zsurf: np.ndarray | None,
+    sea_level_m: float,
+    provenance: dict[str, Any],
+    clouds_grid: dict[str, np.ndarray] | None = None,
+    precipitation_field: NativePrecipitationField | None = None,
+    precipitation_coverage: CvtPrecipitationCoverage | None = None,
+) -> GcmFieldSet:
+    """Project twelve aligned climatological months to the shared pinned field set."""
+    from dreamulator.engine.climate_physics import koppen_classify
+    from dreamulator.engine.climate_seasonality import (
+        seasonal_precip_extremes,
+        warm_cold_half_precip,
+    )
+
+    cells = mesh.cells
+    lat = np.array([c.lat for c in cells], dtype=float)
+    lon = np.array([c.lon for c in cells], dtype=float)
+    elev = np.array([c.elevation for c in cells], dtype=float)
+    is_land = elev >= sea_level_m
+    z_cell = np.where(is_land, np.maximum(elev - sea_level_m, 0.0), 0.0)
+
+    def to_cells(grid_field: np.ndarray) -> np.ndarray:
+        return bilinear_to_points(lat_grid, lon_grid, grid_field, lat, lon)
+
+    t_monthly = to_cells(tas_m).T  # (N, 12)
+    z_gcm = np.zeros_like(lat)
+    if zsurf is not None:
+        z_gcm = to_cells(np.maximum(zsurf, 0.0))
+        t_monthly = t_monthly + LAPSE_K_PER_M * (z_gcm - z_cell)[:, None]
+    slp_unreliable = is_land & (z_gcm >= SLP_UNRELIABLE_HEIGHT_M)
+    p_monthly = np.maximum(to_cells(pr_m).T, 0.0)
+    if precipitation_field is not None:
+        if precipitation_coverage is None:
+            from dreamulator.gcm.cvt_area import cvt_precipitation_coverage
+
+            precipitation_coverage = cvt_precipitation_coverage(
+                precipitation_field.partition, lat, lon
+            )
+        precipitation_coverage.check_sites(precipitation_field.partition, lat, lon)
+        p_monthly = (
+            precipitation_coverage.cells.means(precipitation_field.component_monthly_mm)
+            .sum(axis=0)
+            .T
+        )
+    dp_monthly = to_cells(band_ocean_anomaly(psl_m, ocean_grid)).T
+    u_monthly, v_monthly = to_cells(u_m).T, to_cells(v_m).T
+
+    t_mean, t_cold, t_hot = t_monthly.mean(axis=1), t_monthly.min(axis=1), t_monthly.max(axis=1)
+    p_annual = p_monthly.sum(axis=1)
+    p_warm, p_cold = warm_cold_half_precip(t_monthly, p_monthly)
+    p_dry_s, p_wet_w, p_dry_w, p_wet_s = seasonal_precip_extremes(t_monthly, p_monthly)
+    koppen = koppen_classify(
+        t_mean_c=t_mean,
+        t_cold_c=t_cold,
+        t_hot_c=t_hot,
+        p_annual_mm=p_annual,
+        p_dry_mm=p_monthly.min(axis=1),
+        p_wet_mm=p_monthly.max(axis=1),
+        p_warm_mm=p_warm,
+        p_cold_mm=p_cold,
+        p_dry_summer_mm=p_dry_s,
+        p_wet_winter_mm=p_wet_w,
+        p_dry_winter_mm=p_dry_w,
+        p_wet_summer_mm=p_wet_s,
+        is_land=is_land,
+        t_months_ge10=(t_monthly >= 10.0).sum(axis=1),
+    )
+
+    reference_geometry = mesh_reference_geometry(mesh)
+    if precipitation_field is not None and precipitation_coverage is not None:
+        reference_geometry["precipitation_area_km2"] = precipitation_coverage.cells.area_km2
+        reference_geometry["precipitation_geometric_area_km2"] = (
+            precipitation_coverage.geometric_area_km2
+        )
+        provenance = {
+            **provenance,
+            "precipitation_source": {
+                **precipitation_field.metadata,
+                "sampling": precipitation_coverage.metadata["sampling"],
+                "target_coverage": precipitation_coverage.metadata,
+            },
+        }
+
+    return GcmFieldSet(
+        num_cells=mesh.num_cells,
+        mesh_fingerprint=mesh_fingerprint(mesh),
+        annual={
+            "temperature_C": t_mean,
+            "temperature_hottest_month_C": t_hot,
+            "temperature_coldest_month_C": t_cold,
+            "precipitation_mm": p_annual,
+            "pressure_anomaly_annual_hpa": dp_monthly.mean(axis=1),
+            "slp_annual_hpa": to_cells(psl_m.mean(axis=0)),
+            "wind_east_m_s": u_monthly.mean(axis=1),
+            "wind_north_m_s": v_monthly.mean(axis=1),
+            **{k: np.clip(to_cells(v), 0.0, 1.0) for k, v in (clouds_grid or {}).items()},
+        },
+        monthly={
+            "t_monthly_c": t_monthly,
+            "p_monthly_mm": p_monthly,
+            "wind_east_monthly": u_monthly,
+            "wind_north_monthly": v_monthly,
+            "pressure_monthly": dp_monthly,
+        },
+        koppen=[None if k is None else str(k) for k in koppen],
+        slp_reduction_unreliable=slp_unreliable,
+        reference_geometry=reference_geometry,
+        provenance=provenance,
+    )
+
+
 def compute_field_set(
     nc_path: str | Path,
     mesh: CVTMesh,
@@ -236,11 +358,6 @@ def compute_field_set(
     """Per-cell GCM climate of ``nc_path`` on ``mesh`` (see the module docstring)."""
     import netCDF4
 
-    from dreamulator.engine.climate_physics import koppen_classify
-    from dreamulator.engine.climate_seasonality import (
-        seasonal_precip_extremes,
-        warm_cold_half_precip,
-    )
     from dreamulator.gcm.diagnostics import (
         equinox_day_from_declination,
         orbital_phase_of_records,
@@ -280,7 +397,6 @@ def compute_field_set(
         spectral_smooth(tail("psl") / 100.0, lat_grid, SLP_SMOOTHING_N0), phase
     )  # hPa
     ocean_grid = np.asarray(ds["lsm"][0], dtype=float)[order, :] < 0.5
-    dp_m = band_ocean_anomaly(psl_m, ocean_grid)
     if "uas" in ds.variables and "vas" in ds.variables:
         u_m, v_m = phase_climatology(tail("uas"), phase), phase_climatology(tail("vas"), phase)
         wind_source = "uas/vas (10 m)"
@@ -301,91 +417,21 @@ def compute_field_set(
     if "sg" in ds.variables:  # surface geopotential (m²/s²) → GCM surface height (m)
         zsurf = surface_height_m(ds, gravity_m_s2)[order, :]
 
-    cells = mesh.cells
-    lat = np.array([c.lat for c in cells], dtype=float)
-    lon = np.array([c.lon for c in cells], dtype=float)
-    elev = np.array([c.elevation for c in cells], dtype=float)
-    is_land = elev >= sea_level_m
-    z_cell = np.where(is_land, np.maximum(elev - sea_level_m, 0.0), 0.0)
-
-    def to_cells(grid_field: np.ndarray) -> np.ndarray:
-        return bilinear_to_points(lat_grid, lon_grid, grid_field, lat, lon)
-
-    t_monthly = to_cells(tas_m).T  # (N, 12)
-    z_gcm = np.zeros_like(lat)
-    if zsurf is not None:
-        z_gcm = to_cells(np.maximum(zsurf, 0.0))
-        t_monthly = t_monthly + LAPSE_K_PER_M * (z_gcm - z_cell)[:, None]
-    slp_unreliable = is_land & (z_gcm >= SLP_UNRELIABLE_HEIGHT_M)
-    p_monthly = np.maximum(to_cells(pr_m).T, 0.0)
-    if precipitation_field is not None:
-        if precipitation_coverage is None:
-            from dreamulator.gcm.cvt_area import cvt_precipitation_coverage
-
-            precipitation_coverage = cvt_precipitation_coverage(
-                precipitation_field.partition, lat, lon
-            )
-        precipitation_coverage.check_sites(precipitation_field.partition, lat, lon)
-        p_monthly = (
-            precipitation_coverage.cells.means(precipitation_field.component_monthly_mm)
-            .sum(axis=0)
-            .T
-        )
-    dp_monthly = to_cells(dp_m).T
-    u_monthly, v_monthly = to_cells(u_m).T, to_cells(v_m).T
-
-    t_mean, t_cold, t_hot = t_monthly.mean(axis=1), t_monthly.min(axis=1), t_monthly.max(axis=1)
-    p_annual = p_monthly.sum(axis=1)
-    p_warm, p_cold = warm_cold_half_precip(t_monthly, p_monthly)
-    p_dry_s, p_wet_w, p_dry_w, p_wet_s = seasonal_precip_extremes(t_monthly, p_monthly)
-    koppen = koppen_classify(
-        t_mean_c=t_mean,
-        t_cold_c=t_cold,
-        t_hot_c=t_hot,
-        p_annual_mm=p_annual,
-        p_dry_mm=p_monthly.min(axis=1),
-        p_wet_mm=p_monthly.max(axis=1),
-        p_warm_mm=p_warm,
-        p_cold_mm=p_cold,
-        p_dry_summer_mm=p_dry_s,
-        p_wet_winter_mm=p_wet_w,
-        p_dry_winter_mm=p_dry_w,
-        p_wet_summer_mm=p_wet_s,
-        is_land=is_land,
-        t_months_ge10=(t_monthly >= 10.0).sum(axis=1),
-    )
-
-    reference_geometry = mesh_reference_geometry(mesh)
-    if precipitation_field is not None and precipitation_coverage is not None:
-        reference_geometry["precipitation_area_km2"] = precipitation_coverage.cells.area_km2
-        reference_geometry["precipitation_geometric_area_km2"] = (
-            precipitation_coverage.geometric_area_km2
-        )
-
-    return GcmFieldSet(
-        num_cells=mesh.num_cells,
-        mesh_fingerprint=mesh_fingerprint(mesh),
-        annual={
-            "temperature_C": t_mean,
-            "temperature_hottest_month_C": t_hot,
-            "temperature_coldest_month_C": t_cold,
-            "precipitation_mm": p_annual,
-            "pressure_anomaly_annual_hpa": dp_monthly.mean(axis=1),
-            "slp_annual_hpa": to_cells(psl_m.mean(axis=0)),
-            "wind_east_m_s": u_monthly.mean(axis=1),
-            "wind_north_m_s": v_monthly.mean(axis=1),
-            **{k: np.clip(to_cells(v), 0.0, 1.0) for k, v in clouds_grid.items()},
-        },
-        monthly={
-            "t_monthly_c": t_monthly,
-            "p_monthly_mm": p_monthly,
-            "wind_east_monthly": u_monthly,
-            "wind_north_monthly": v_monthly,
-            "pressure_monthly": dp_monthly,
-        },
-        koppen=[None if k is None else str(k) for k in koppen],
-        slp_reduction_unreliable=slp_unreliable,
-        reference_geometry=reference_geometry,
+    return project_orbital_climate(
+        mesh,
+        lat_grid,
+        lon_grid,
+        tas_m=tas_m,
+        pr_m=pr_m,
+        psl_m=psl_m,
+        u_m=u_m,
+        v_m=v_m,
+        ocean_grid=ocean_grid,
+        zsurf=zsurf,
+        sea_level_m=sea_level_m,
+        clouds_grid=clouds_grid,
+        precipitation_field=precipitation_field,
+        precipitation_coverage=precipitation_coverage,
         provenance={
             "source_nc": str(nc_path),
             "tail_years": n_tail / 12,
@@ -393,17 +439,6 @@ def compute_field_set(
             "phase_origin": phase_origin,
             "lapse_k_per_m": LAPSE_K_PER_M if zsurf is not None else None,
             "precipitation_basis": "mm per Earth year (365.25/12 days per month)",
-            **(
-                {
-                    "precipitation_source": {
-                        **precipitation_field.metadata,
-                        "sampling": precipitation_coverage.metadata["sampling"],
-                        "target_coverage": precipitation_coverage.metadata,
-                    }
-                }
-                if precipitation_field is not None and precipitation_coverage is not None
-                else {}
-            ),
             "wind_source": wind_source,
             "slp_smoothing": f"Hoskins spectral filter, 0.1 at n = {SLP_SMOOTHING_N0}",
             "sea_level_m": sea_level_m,

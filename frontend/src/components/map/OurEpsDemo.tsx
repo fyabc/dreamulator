@@ -58,6 +58,10 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, canStart, viewing, 
             resolution: trial.savedCheckpoint.resolution, step: number(trial.savedCheckpoint.step, 0),
           })}>{t('epsPreview.checkpoint.restore')}</button>}
         {!viewing && trial.result && <button type="button" className={button} onClick={onShow}>{t('epsPreview.runBar.show')}</button>}
+        {trial.archiveYear && (trial.status === 'running' || trial.status === 'paused') && <button type="button" className={button}
+          disabled={trial.exportStatus === 'exporting'} onClick={() => { void trial.exportClimate() }}>
+          {t('epsPreview.runBar.exportClimate', { year: trial.archiveYear })}
+        </button>}
         {(trial.forcing || trial.error) && <button type="button" className={button} aria-expanded={detailsOpen}
           aria-controls={detailsId} onClick={() => setDetailsOpen(open => !open)}>{t('epsPreview.runBar.details')}</button>}
       </div>
@@ -92,6 +96,7 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, canStart, viewing, 
       <p role={trial.checkpointStatus === 'saved' ? 'status' : 'alert'} className="text-gray-300">
         {t(`epsPreview.checkpoint.${trial.checkpointStatus}`)}
       </p>}
+    {trial.exportStatus === 'failed' && <p role="alert" className="text-amber-200">{t('epsPreview.runBar.exportFailed')}</p>}
     {canStart && !running && (!inputReady || inputBlocker) && <p role="status" className="text-amber-200">
       {t(inputBlocker ? `ebm.error.${inputBlocker}` : 'epsPreview.world.inputUnavailable')}
     </p>}
@@ -144,6 +149,7 @@ export function EpsMapReadings({ trial, point }: { trial: OurEpsDemo; point: { l
   const frame = view?.frame
   const date = frame?.modelDate
   const monthly = frame?.kind === 'monthly'
+  const surfaceClimate = monthly ? frame.surfaceClimate : undefined
   const sample = point && view ? view.live.sample(point.lat, point.lon, view.frame) : null
   return <div className="space-y-2 border-b border-space-border pb-3 text-xs text-gray-200">
     <EpsMapTimeControl trial={trial} className="flex lg:hidden" />
@@ -158,10 +164,18 @@ export function EpsMapReadings({ trial, point }: { trial: OurEpsDemo; point: { l
         <dd data-testid="eps-step">{frame ? format(monthly ? frame.step - frame.fromStep : frame.step, 0) : '—'}</dd>
       </div>
       {sample && <>
-        <FieldValue label={t('epsPreview.temperatureShort')}
+        <FieldValue label={t(surfaceClimate ? 'epsPreview.world.lowestLayerShort' : 'epsPreview.temperatureShort')}
           hint={t(monthly ? 'epsPreview.world.monthTemperature' : 'epsPreview.world.temperature')}>
           {format(sample.temperatureC)} °C
         </FieldValue>
+        {surfaceClimate && <>
+          <FieldValue label={t('epsPreview.world.monthSurfaceTemperature')} hint={t('epsPreview.world.monthSurfaceTemperatureHelp')}>
+            {format(surfaceClimate.airTemperature2mK[sample.index] - 273.15)} °C
+          </FieldValue>
+          <FieldValue label={t('epsPreview.world.monthPrecipitation')} hint={t('epsPreview.world.monthPrecipitationHelp')}>
+            {format(surfaceClimate.precipitationMm[sample.index])} mm
+          </FieldValue>
+        </>}
         <FieldValue label={t('epsPreview.eastWindShort')} hint={t('epsPreview.eastWind')}>
           {format(sample.windEastMs)} m/s
         </FieldValue>

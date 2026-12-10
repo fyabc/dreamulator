@@ -52,6 +52,33 @@ def _detect_planet_id(
     return pids[0] if pids else None
 
 
+@climate_app.command("adopt-eps")
+def climate_adopt_eps(
+    world: str = typer.Argument(help="World whose terrain was used by EPS"),
+    archives: list[Path] = typer.Argument(
+        help="Downloaded whole-year climate files from one EPS run"
+    ),
+    name: str = typer.Option(..., "--as", help="Name for the new pinned climate branch"),
+    branch: str | None = typer.Option(None, "--branch", "-b", help="Source world branch"),
+    planet: str | None = typer.Option(None, "--planet", help="Primary planet ID"),
+    data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
+) -> None:
+    """Build a climate branch from complete years downloaded from the EPS map runner."""
+    from dreamulator.gcm.eps_archive import adopt_eps_climate
+
+    _set_data_dir(data_dir)
+    try:
+        world_dir = WorldManager().world_dir(world)
+        selected = planet or _detect_planet_id(world, branch, data_dir)
+        if selected is None:
+            raise ValueError("Supply the primary planet ID with --planet")
+        adopt_eps_climate(world_dir, selected, branch, name, archives)
+    except (ValueError, OSError) as error:
+        console.print(str(error), markup=False, style="red")
+        raise typer.Exit(code=1) from None
+    console.print(f"Built and adopted EPS climate as {name}", markup=False)
+
+
 # ---------------------------------------------------------------------------
 # climate info
 # ---------------------------------------------------------------------------
