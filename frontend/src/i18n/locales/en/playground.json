@@ -15,6 +15,17 @@
     "timeView": "EPS time view",
     "modelMonth": "Year {{year}}, month {{month}}",
     "sampleSteps": "Steps averaged",
+    "checkpoint": {
+      "save": "Save checkpoint",
+      "pauseAndSave": "Pause and save",
+      "restore": "Restore checkpoint",
+      "saving": "Saving…",
+      "saved": "Checkpoint saved in this browser.",
+      "available": "Saved checkpoint · T{{resolution}} · Step {{step}}",
+      "help": "This browser keeps the latest saved checkpoint for each body on each world branch.",
+      "readError": "Could not load the local checkpoint.",
+      "writeError": "Could not save the checkpoint. Try again."
+    },
     "temperature": "2 m air temperature",
     "world": {
       "resolution": "Model resolution",

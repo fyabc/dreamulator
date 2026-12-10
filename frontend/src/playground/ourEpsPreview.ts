@@ -2,6 +2,7 @@ import type { StockMapClimateCommand, StockMapClimateReply } from '../eps/stockM
 import type { EpsMapForcing } from '../eps/mapForcing'
 import type { EpsMapInput } from '../eps/mapSurface'
 import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
+import type { StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import { createEpsLiveClimate, type EpsLiveRun } from './epsLiveClimate'
 import type { EpsPreviewEvents, EpsPreviewMonth, EpsPreviewStatus } from './epsPreview'
 
@@ -11,12 +12,13 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
   surface: (landCells: number, peakM: number) => void
   forcing: (values: EpsMapForcing) => void
   month: (month: EpsPreviewMonth) => void
-}) {
+}, restart?: StockMapCheckpoint) {
   let worker: Worker | undefined
   let live: ReturnType<typeof createEpsLiveClimate> | undefined
   let status: EpsPreviewStatus = 'loading'
   let animation: number | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
+  let saving: { resolve: (value: StockMapCheckpoint) => void; reject: (error: Error) => void } | undefined
 
   function setStatus(next: EpsPreviewStatus) {
     status = next
@@ -33,6 +35,8 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
     clearTimeout(timeout)
     worker?.terminate()
     worker = undefined
+    saving?.reject(new Error('The EPS checkpoint request ended before completion.'))
+    saving = undefined
   }
 
   function fail(error: unknown) {
@@ -84,20 +88,26 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           cancelAnimation()
           publishLatestFrame()
           setStatus('paused')
+          if (saving) send({ type: 'checkpoint' }, 30_000)
+          return
+        } else if (data.type === 'checkpoint') {
+          clearTimeout(timeout)
+          saving?.resolve(data.value)
+          saving = undefined
           return
         } else if (data.type === 'month') {
           if (live?.acceptMonth(data.frame)) events.month({ live, frame: data.frame })
         } else if (live?.accept(data.frame) && live.latest) {
           events.step(live.latest.step)
           drawLatestFrame()
-          if (status === 'loading') setStatus('running')
+          if (status === 'loading' && !restart) setStatus('running')
         }
         monitor(30_000)
       } catch (error) {
         fail(error)
       }
     }
-    send({ type: 'start', runId: crypto.randomUUID(), input, resolution }, 120_000)
+    send({ type: 'start', runId: restart?.runId ?? crypto.randomUUID(), input, resolution, restart }, 120_000)
   } catch (error) {
     fail(error)
   }
@@ -109,9 +119,23 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
       send({ type: 'pause' }, 30_000)
     },
     resume() {
-      if (!worker || status !== 'paused') return
+      if (!worker || status !== 'paused' || saving) return
       setStatus('running')
       send({ type: 'resume' }, 30_000)
+    },
+    /** Stop at a completed batch before reading the persisted solver state. */
+    checkpoint() {
+      return new Promise<StockMapCheckpoint>((resolve, reject) => {
+        if (!worker || saving || (status !== 'running' && status !== 'paused')) {
+          reject(new Error('The EPS run cannot be saved at this time.'))
+          return
+        }
+        saving = { resolve, reject }
+        if (status === 'running') {
+          setStatus('pausing')
+          send({ type: 'pause' }, 30_000)
+        } else send({ type: 'checkpoint' }, 30_000)
+      })
     },
     stop() {
       close()

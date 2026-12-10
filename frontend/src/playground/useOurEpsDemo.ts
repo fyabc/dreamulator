@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EpsInputReader } from '../viewers/map/useEpsMapSource'
 import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
+import { stockMapMonthHistory, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import type { EpsLiveGrid } from './epsLiveClimate'
 import type { EpsMapForcing } from '../eps/mapForcing'
 import { initialLayerState } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
-import type { EpsPreviewFrame, EpsPreviewMonth, EpsPreviewStatus, startEpsPreview } from './epsPreview'
+import type { EpsPreviewFrame, EpsPreviewMonth, EpsPreviewStatus } from './epsPreview'
+import type { startOurEpsPreview } from './ourEpsPreview'
+import { loadEpsCheckpoint, saveEpsCheckpoint } from './epsCheckpointStore'
 
 const loadOurEpsDemo = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   ? () => import('./ourEpsPreview') : null
@@ -16,12 +19,14 @@ function initialDemoLayers(): LayerState {
 }
 
 /** Own the independent run for as long as its world and branch stay open. */
-export function useOurEpsDemo(allowed: boolean) {
+export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) {
   const enabled = allowed && loadOurEpsDemo !== null
   const [resolution, setResolution] = useState<StockSpectralResolution>(21)
   const [grid, setGrid] = useState<EpsLiveGrid | null>(null)
   const [visible, setVisible] = useState(false)
   const [status, setStatus] = useState<EpsPreviewStatus | 'idle'>('idle')
+  const [savedCheckpoint, setSavedCheckpoint] = useState<StockMapCheckpoint | null>(null)
+  const [checkpointStatus, setCheckpointStatus] = useState<'saving' | 'saved' | 'readError' | 'writeError' | null>(null)
   const [result, setResult] = useState<EpsPreviewFrame | null>(null)
   const [recentMonths, setRecentMonths] = useState<EpsPreviewMonth[]>([])
   const [selectedMonth, selectMonth] = useState<EpsPreviewMonth | null>(null)
@@ -33,7 +38,8 @@ export function useOurEpsDemo(allowed: boolean) {
   const [rates, setRates] = useState<{ stepsPerSecond: number; framesPerSecond: number } | null>(null)
   const counters = useRef({ step: 0, frames: 0 })
   const pending = useRef<AbortController | null>(null)
-  const control = useRef<ReturnType<typeof startEpsPreview> | null>(null)
+  const control = useRef<ReturnType<typeof startOurEpsPreview> | null>(null)
+  const saving = useRef(false)
   const active = enabled && visible
   const months = selectedMonth && !recentMonths.includes(selectedMonth) ? [selectedMonth, ...recentMonths] : recentMonths
 
@@ -50,6 +56,7 @@ export function useOurEpsDemo(allowed: boolean) {
     setRecentMonths([])
     selectMonth(null)
     setStatus('idle')
+    setCheckpointStatus(null)
     setError(null)
     setDevice(null)
     setSurface(null)
@@ -62,6 +69,16 @@ export function useOurEpsDemo(allowed: boolean) {
   useEffect(() => {
     if (!enabled) exit()
   }, [enabled, exit])
+  useEffect(() => {
+    if (!enabled || !checkpointScope) return
+    let active = true
+    void loadEpsCheckpoint(checkpointScope).then(value => {
+      if (active) setSavedCheckpoint(previous => previous ?? value)
+    }).catch(() => {
+      if (active) setCheckpointStatus(previous => previous ?? 'readError')
+    })
+    return () => { active = false }
+  }, [enabled, checkpointScope])
 
   useEffect(() => {
     if (!active || status !== 'running') {
@@ -83,7 +100,7 @@ export function useOurEpsDemo(allowed: boolean) {
   }, [active, status])
 
   const countRenderedFrame = useCallback(() => { counters.current.frames++ }, [])
-  const start = (readInput: EpsInputReader) => {
+  const start = (readInput: EpsInputReader, restart?: StockMapCheckpoint) => {
     if (!enabled || !loadOurEpsDemo) return
     closeWorker()
     const request = new AbortController()
@@ -97,17 +114,23 @@ export function useOurEpsDemo(allowed: boolean) {
     setForcing(null)
     setDevice(null)
     setError(null)
+    setCheckpointStatus(null)
+    if (restart) setResolution(restart.resolution)
     setStatus('loading')
     setVisible(true)
     void loadOurEpsDemo().then(({ startOurEpsPreview }) => {
       if (request.signal.aborted) return
-      control.current = startOurEpsPreview(readInput(), resolution, {
+      const input = readInput()
+      // Restore the experiment's overrides, then let the solver check the effective inputs.
+      const forcing = restart ? { ...input.forcing, rotationPeriodDays: restart.rotationPeriodDays,
+        obliquityDeg: restart.obliquityDeg } : input.forcing
+      control.current = startOurEpsPreview({ ...input, forcing }, restart?.resolution ?? resolution, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
-        month: month => setRecentMonths(previous => [...previous.slice(-11), month]),
+        month: month => setRecentMonths(previous => [...previous.slice(1 - stockMapMonthHistory), month]),
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
         forcing: setForcing, grid: setGrid,
         step: step => { counters.current.step = step },
-      })
+      }, restart)
     }).catch(reason => {
       if (request.signal.aborted) return
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -118,7 +141,32 @@ export function useOurEpsDemo(allowed: boolean) {
     closeWorker()
     setStatus('stopped')
   }
+  const save = async () => {
+    const worker = control.current
+    const request = pending.current
+    if (!worker || !request || !checkpointScope || saving.current) return
+    saving.current = true
+    setCheckpointStatus('saving')
+    try {
+      const value = await worker.checkpoint()
+      await saveEpsCheckpoint(checkpointScope, value)
+      if (!request.signal.aborted) {
+        setSavedCheckpoint(value)
+        setCheckpointStatus('saved')
+      }
+    } catch {
+      if (!request.signal.aborted) setCheckpointStatus('writeError')
+    } finally {
+      saving.current = false
+    }
+  }
+  const restore = (readInput: EpsInputReader) => {
+    if (!savedCheckpoint) return false
+    start(readInput, savedCheckpoint)
+    return true
+  }
   return { enabled, active, status, result, months, selectedMonth, selectMonth, displayed: selectedMonth ?? result,
+    savedCheckpoint, checkpointStatus, save, restore,
     error, device, surface, forcing, resolution, setResolution, grid, layers, setLayers, rates, countRenderedFrame,
     start, stop, exit, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }

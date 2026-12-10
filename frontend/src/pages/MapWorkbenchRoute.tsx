@@ -90,7 +90,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
   })
   const referenceOnly = !branch && (world === 'earth' || worldMeta?.reference_anchor === true)
   const eps = useOurEpsDemo(epsRequested && !referenceOnly && Boolean(branch || worldMeta ||
-    (browserWorld && hasProjectHeightmap(browserWorld))))
+    (browserWorld && hasProjectHeightmap(browserWorld))), world && planet ? JSON.stringify([world, planet, branch]) : null)
   // The result source lives in the URL so refresh, share and back/forward keep it.
   const mode: MapMode = referenceOnly ? 'official' : resolveMapMode(search.get(RESULT_MODE_PARAM), saved)
   const input = useMemo(() => {
@@ -178,6 +178,9 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
       if (forcing.legacyRadiationBlocker || stellarSynchronizationBlocker(forcing.rotationPeriodDays, forcing.orbitalPeriodDays)) return
       eps.start(() => ({ ...read(), forcing }))
       writeResultMode('trial')
+    }}
+    onRestoreEps={() => {
+      if (epsSource?.read && eps.restore(epsSource.read)) writeResultMode('trial')
     }} />
   return <>
     <Outlet context={session} />

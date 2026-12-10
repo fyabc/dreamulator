@@ -18,7 +18,7 @@ const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
 export const trialPanelId = 'map-climate-trial'
 export const trialButtonId = 'map-climate-trial-button'
 
-export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, onSavedError, epsDemo, epsSource, onRunEps, referenceOnly, embedded = false }: {
+export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, onSavedError, epsDemo, epsSource, onRunEps, onRestoreEps, referenceOnly, embedded = false }: {
   open: boolean
   onClose: () => void
   search: URLSearchParams
@@ -28,6 +28,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
   epsDemo?: OurEpsDemo
   epsSource?: EpsMapSource | null
   onRunEps: (parameters: ClimateTrialParameters) => void
+  onRestoreEps: () => void
   referenceOnly: boolean
   embedded?: boolean
 }) {
@@ -65,8 +66,14 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
     ? stellarSynchronizationBlocker(parameters.rotation_period_days, epsForcing.orbitalPeriodDays) ??
       epsForcing.legacyRadiationBlocker ?? null
     : null
-  const settings = (disabled: boolean) => parameters && <TrialParameters
-    values={parameters} disabled={disabled} onChange={(key, value) => setOverrides(previous => ({ ...previous, [key]: value }))} />
+  const settings = (disabled: boolean) => {
+    const activeForcing = disabled ? epsDemo?.forcing : null
+    const values = activeForcing ? {
+      axial_tilt_deg: activeForcing.obliquityDeg, rotation_period_days: activeForcing.rotationPeriodDays,
+    } : parameters
+    return values && <TrialParameters values={values} disabled={disabled}
+      onChange={(key, value) => setOverrides(previous => ({ ...previous, [key]: value }))} />
+  }
   const closeButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (open) closeButton.current?.focus({ preventScroll: true })
@@ -84,7 +91,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
     </div>}
     {model === 'eps' && epsDemo && <EpsTrialControls trial={epsDemo} inputReady={Boolean(epsSource?.read)}
       inputBlocker={parameters && !valid ? 'params' : epsBlocker} co2AssumedZero={epsForcing?.co2AssumedZero}
-      settings={settings} onRun={() => { if (valid) onRunEps(parameters) }} />}
+      settings={settings} onRun={() => { if (valid) onRunEps(parameters) }} onRestore={onRestoreEps} />}
     <div hidden={model === 'eps'}>
       {import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && !isStaticMode() && !saved &&
         <Link to="/dev/eps" state={{ backTo: location.pathname + location.search }} className="atlas-tool-button mb-3 text-xs">

@@ -15,6 +15,17 @@
     "timeView": "EPS 时间视图",
     "modelMonth": "第 {{year}} 年 {{month}} 月",
     "sampleSteps": "累计步数",
+    "checkpoint": {
+      "save": "保存断点",
+      "pauseAndSave": "暂停并保存",
+      "restore": "恢复断点",
+      "saving": "正在保存…",
+      "saved": "断点已保存到此浏览器。",
+      "available": "已存断点 · T{{resolution}} · 第 {{step}} 步",
+      "help": "此浏览器为每个世界分支的每颗天体保留最近保存的一份断点。",
+      "readError": "无法读取本地断点。",
+      "writeError": "保存断点失败，请重试。"
+    },
     "temperature": "2 米气温",
     "world": {
       "resolution": "模式分辨率",

@@ -4,12 +4,14 @@ import { stockSpectralGrids } from '../../eps/stockSpectralGrid'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { FieldValue } from './MapInspectorFields'
 
-export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZero, settings, onRun }: {
+export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZero, settings, onRun, onRestore }: {
   trial: OurEpsDemo; inputReady: boolean; inputBlocker?: string | null; co2AssumedZero?: true
-  settings: (disabled: boolean) => ReactNode; onRun: () => void
+  settings: (disabled: boolean) => ReactNode; onRun: () => void; onRestore: () => void
 }) {
   const { t, i18n } = useTranslation('playground')
   const running = ['loading', 'running', 'pausing', 'paused'].includes(trial.status)
+  const saving = trial.checkpointStatus === 'saving'
+  const canSave = trial.status === 'running' || trial.status === 'paused'
   const number = (value: number, digits = 1) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
   return <div className="space-y-3">
     <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.world.description')}</p>
@@ -28,7 +30,7 @@ export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZe
     <div className="flex flex-wrap gap-2">
       {running
         ? <button type="button" className="atlas-tool-button min-h-9 text-xs"
-            disabled={trial.status === 'loading' || trial.status === 'pausing'}
+            disabled={saving || trial.status === 'loading' || trial.status === 'pausing'}
             onClick={trial.status === 'paused' ? trial.resume : trial.pause}>
             {t(trial.status === 'paused' ? 'epsPreview.resume' : 'epsPreview.pause')}
           </button>
@@ -36,8 +38,21 @@ export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZe
             disabled={!inputReady || Boolean(inputBlocker)} onClick={onRun}>
             {t(trial.status === 'idle' ? 'action.run' : 'action.recompute')}
           </button>}
-      {running && <button type="button" className="atlas-tool-button min-h-9 text-xs" onClick={trial.stop}>{t('epsPreview.stop')}</button>}
+      {running && <button type="button" className="atlas-tool-button min-h-9 text-xs" disabled={saving} onClick={trial.stop}>{t('epsPreview.stop')}</button>}
+      {(canSave || saving) && <button type="button" className="atlas-tool-button min-h-9 text-xs"
+        disabled={saving} onClick={() => { void trial.save() }} title={t('epsPreview.checkpoint.help')}>
+        {t(saving ? 'epsPreview.checkpoint.saving' : trial.status === 'running' ? 'epsPreview.checkpoint.pauseAndSave' : 'epsPreview.checkpoint.save')}
+      </button>}
+      {!running && trial.savedCheckpoint && <button type="button" className="atlas-tool-button min-h-9 text-xs"
+        disabled={!inputReady} onClick={onRestore}>{t('epsPreview.checkpoint.restore')}</button>}
     </div>
+    {trial.savedCheckpoint && <p className="text-xs text-gray-300" title={t('epsPreview.checkpoint.help')}>
+      {t('epsPreview.checkpoint.available', { resolution: trial.savedCheckpoint.resolution, step: number(trial.savedCheckpoint.step, 0) })}
+    </p>}
+    {trial.checkpointStatus && trial.checkpointStatus !== 'saving' &&
+      <p role={trial.checkpointStatus === 'saved' ? 'status' : 'alert'} className="text-xs text-gray-300">
+        {t(`epsPreview.checkpoint.${trial.checkpointStatus}`)}
+      </p>}
     {(!inputReady || inputBlocker) && !running && <p role="status" className="text-xs text-gray-300">
       {t(inputBlocker ? `ebm.error.${inputBlocker}` : 'epsPreview.world.inputUnavailable')}
     </p>}

@@ -31,6 +31,26 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
     divergenceOffsetBytes: 2 * planeBytes }
 
   return {
+    /** Restore the partial month without converting the original float32 sums. */
+    restore(values: Float32Array) {
+      if (!(values instanceof Float32Array) || values.length !== 3 * valuesPerPlane || !values.every(Number.isFinite)) {
+        throw new TypeError('Invalid EPS monthly checkpoint sums')
+      }
+      device.queue.writeBuffer(buffer, 0, values.slice())
+    },
+    /** Read the incomplete month at a paused batch boundary. */
+    async checkpoint() {
+      const readback = device.createBuffer({ size: 3 * planeBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+      try {
+        const encoder = device.createCommandEncoder({ label: 'EPS monthly checkpoint' })
+        encoder.copyBufferToBuffer(buffer, 0, readback, 0, 3 * planeBytes)
+        device.queue.submit([encoder.finish()])
+        await readback.mapAsync(GPUMapMode.READ)
+        return new Float32Array(readback.getMappedRange()).slice()
+      } finally {
+        readback.destroy()
+      }
+    },
     /** Sample exactly one completed formal step without changing the solver state. */
     encodeSample(encoder: GPUCommandEncoder) {
       const pass = encoder.beginComputePass()
