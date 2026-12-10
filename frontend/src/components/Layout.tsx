@@ -1,16 +1,94 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, Outlet } from 'react-router-dom'
+import { Link, Outlet, useMatch, useSearchParams } from 'react-router-dom'
 import AtlasIcon from './AtlasIcon'
 import Sidebar from './Sidebar'
 import SettingsDrawer from './SettingsDrawer'
 import WorkflowTutorial from '../tutorial/WorkflowTutorial'
 import WorldContext from './world/WorldContext'
 import { useWorldScope } from './world/useWorldScope'
+import { WorldParameterEditor } from './world/WorldParameterEditor'
+import { WorldParameterContext, worldParametersButtonId, type WorldParameterSection } from './world/worldParameterWorkspace'
+import { readWorkspaceDraft, writeWorkspaceDraft } from '../utils/workspaceDraftStorage'
+import { isStaticMode } from '../api/mode'
+import { tutorialMilestone } from '../tutorial/tutorialProgress'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { worldParametersKey } from '../api/worldParameters'
+
+const climateLayers = new Set(['temperature', 'precipitation', 'pressure', 'slp', 'koppen', 'ucc', 'winds', 'currents'])
+const draftCountsKey = 'dreamulator-parameter-workspace-draft-counts-v1'
 
 export default function Layout() {
   const { t } = useTranslation()
   const scope = useWorldScope()
+  const worldId = scope?.id
+  const [search] = useSearchParams()
+  const map = useMatch('/worlds/:worldName/:view/:planetId?')?.params
+  const region = Boolean(useMatch('/packs'))
+  const stellar = map?.view === 'viewer3d'
+  const focus = stellar ? search.get('focus') : null
+  const catalog = useQuery({
+    queryKey: ['systemCatalog', worldId, scope?.branch],
+    queryFn: () => api.getSystemCatalog(scope!.id, scope!.branch),
+    enabled: Boolean(scope && focus), retry: false,
+  })
+  const selectedPlanet = map?.planetId ?? (catalog.data?.bodies?.some(body => body.id === focus) ? focus : null)
+    ?? (region ? search.get('planet') : null)
+  const previousLayer = search.get('layer')
+  const preferred: WorldParameterSection = stellar ? 'astronomy'
+    : previousLayer && climateLayers.has(previousLayer) ? 'climate' : 'terrain'
+  const requested = search.get('trial') === 'climate' ||
+    (import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1' && search.get('ourEpsPreview') === '1')
+    ? 'climate' : search.get('tab') === 'parameters' ? 'terrain' : null
+  const scopeKey = scope ? JSON.stringify([isStaticMode() ? window.location.pathname : import.meta.env.BASE_URL,
+    scope.id, scope.branch]) : null
+  const [editor, setEditor] = useState<{ key: string; section: WorldParameterSection } | null>(null)
+  const [climateHost, setClimateHost] = useState<HTMLDivElement | null>(null)
+  const [draftCounts, setDraftCounts] = useState(() => readWorkspaceDraft<Record<string, Record<string, number>>>(draftCountsKey) ?? {})
+  const editorTrigger = useRef<HTMLElement | null>(null)
+  const editorOpen = editor !== null && editor.key === scopeKey && search.get('clean') !== '1'
+  const worldParameters = useQuery({
+    queryKey: worldParametersKey(scope?.id ?? '', scope?.branch ?? null),
+    queryFn: () => api.getWorldParameters(scope!.id, scope!.branch),
+    enabled: Boolean(scope && editorOpen && !selectedPlanet), retry: false,
+  })
+  const planet = selectedPlanet ?? worldParameters.data?.planet?.id ?? null
+  const section = editorOpen ? editor.section : preferred
+  const dirty = scopeKey ? Object.values(draftCounts[scopeKey] ?? {}).reduce((total, count) => total + count, 0) : 0
+  useEffect(() => {
+    if (requested && scopeKey) setEditor({ key: scopeKey, section: requested })
+  }, [requested, scopeKey])
+  useEffect(() => { writeWorkspaceDraft(draftCountsKey, draftCounts) }, [draftCounts])
+  const reportDraft = useCallback((key: string, count: number) => {
+    if (!scopeKey) return
+    setDraftCounts(previous => {
+      const group = previous[scopeKey] ?? {}
+      if ((group[key] ?? 0) === count) return previous
+      const next = { ...group }
+      if (count) next[key] = count
+      else delete next[key]
+      return { ...previous, [scopeKey]: next }
+    })
+  }, [scopeKey])
+  const openEditor = useCallback((next = preferred) => {
+    if (!scopeKey || !worldId) return
+    editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setEditor({ key: scopeKey, section: next })
+    if (next === 'climate') tutorialMilestone({ type: 'labOpened', world: worldId })
+    else if (!map?.view && !scope?.branch) tutorialMilestone({ type: 'parametersOpened', world: worldId })
+  }, [map?.view, preferred, scopeKey, scope?.branch, worldId])
+  const closeEditor = useCallback(() => {
+    setEditor(null)
+    const trigger = editorTrigger.current
+    if (trigger && trigger.isConnected && trigger !== document.body && getComputedStyle(trigger).visibility === 'visible') {
+      trigger.focus({ preventScroll: true })
+    } else {
+      const button = document.getElementById(worldParametersButtonId)
+      if (button && getComputedStyle(button).visibility === 'visible') button.focus({ preventScroll: true })
+      else menu.current?.focus({ preventScroll: true })
+    }
+  }, [])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const menu = useRef<HTMLButtonElement>(null)
@@ -62,6 +140,12 @@ export default function Layout() {
         scope={scope}
         onClose={closeSidebar}
         onToggleCollapse={toggleCollapse}
+        editorOpen={editorOpen}
+        onOpenEditor={!scope || search.get('clean') === '1' ? undefined : () => {
+          setSidebarOpen(false)
+          if (editorOpen) closeEditor()
+          else openEditor()
+        }}
       />
 
       <div className={`${scope ? 'atlas-world-shell' : ''} flex flex-col flex-1 min-w-0`}>
@@ -75,6 +159,7 @@ export default function Layout() {
             aria-label={t('action.toggleMenu')}
             aria-expanded={sidebarOpen}
             aria-controls="site-sidebar"
+            data-tutorial-anchor="parametersMenu"
           >
             <AtlasIcon name="menu" />
           </button>
@@ -84,12 +169,23 @@ export default function Layout() {
         </header>
 
         {scope && <div className={`sticky top-14 z-20 flex h-9 shrink-0 items-center border-b border-space-border bg-space-panel px-3 sm:px-5 md:top-0`}>
-          <WorldContext scope={scope} />
+          <WorldContext scope={scope} draftCount={dirty} onEditDraft={() => openEditor(
+            scopeKey && Object.keys(draftCounts[scopeKey] ?? {}).some(key => key.startsWith('climate:')) ? 'climate'
+              : scopeKey && draftCounts[scopeKey]?.grid ? 'terrain' : 'astronomy'
+          )} />
         </div>}
 
-        <main id="main-content" ref={main} tabIndex={-1} className="flex-1 overflow-auto relative">
-          <Outlet />
-        </main>
+        <WorldParameterContext.Provider value={{ scope, planet, open: editorOpen, section, climateHost, openEditor, closeEditor, reportDraft }}>
+          <div className={`flex min-w-0 flex-1 flex-col md:flex-row ${editorOpen ? 'atlas-parameter-split' : ''}`}>
+            <main id="main-content" ref={main} tabIndex={-1} className="relative min-w-0 flex-1 overflow-auto">
+              <Outlet />
+            </main>
+            {scope && scopeKey && <WorldParameterEditor key={scopeKey} world={scope.id} branch={scope.branch}
+              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section}
+              selectSection={next => setEditor({ key: scopeKey, section: next })}
+              close={closeEditor} climateHost={setClimateHost} reportDraft={reportDraft} />}
+          </div>
+        </WorldParameterContext.Provider>
         <WorkflowTutorial />
       </div>
       <SettingsDrawer />

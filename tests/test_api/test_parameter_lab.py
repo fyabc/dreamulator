@@ -93,10 +93,15 @@ def test_save_rejects_out_of_range_values(setup) -> None:
 
 def test_save_as_branch_forks_at_the_earliest_consumer(setup) -> None:
     client, manager = setup
+    state = _lab(client)
     response = client.post(
         "/api/worlds/sample/parameter-lab/branch",
         params={"planet": "planet_terra"},
-        json={"name": "albedo-high", "values": {"planet.albedo": 0.4}},
+        json={
+            "name": "albedo-high",
+            "revision": state["revision"],
+            "values": {"planet.albedo": 0.4},
+        },
     )
     assert response.status_code == 200, response.text
     state = response.json()
@@ -111,6 +116,17 @@ def test_save_as_branch_forks_at_the_earliest_consumer(setup) -> None:
     assert data["planets"][0]["albedo"] == 0.4
 
     assert _value(_lab(client, "albedo-high"), "planet.albedo") == 0.4
+
+
+def test_save_as_branch_rejects_stale_world_inputs_without_creating_a_branch(setup) -> None:
+    client, manager = setup
+    response = client.post(
+        "/api/worlds/sample/parameter-lab/branch",
+        params={"planet": "planet_terra"},
+        json={"name": "stale-edit", "revision": "stale", "values": {"planet.albedo": 0.4}},
+    )
+    assert response.status_code == 409
+    assert not (manager.world_dir("sample") / "branches/stale-edit").exists()
 
 
 def test_save_as_branch_for_climate_only_parameter_forks_at_climate(setup) -> None:

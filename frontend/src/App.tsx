@@ -59,14 +59,14 @@ function App() {
               <Route path="projects" element={<Navigate to="/worlds" replace />} />
               <Route path="projects/:projectId" element={<LegacyProjectLink />} />
             </>}
-            <Route path="worlds/:worldName" element={<WorldDetail />} />
             <Route element={<MapWorkbenchRoute />}>
+              <Route path="worlds/:worldName" element={<WorldDetail />} />
               <Route path="worlds/:worldName/map" element={<MapViewerPage />} />
               <Route path="worlds/:worldName/map/:planetId" element={<MapViewerPage />} />
               <Route path="worlds/:worldName/globe/:planetId?" element={<GlobeViewerPage />} />
+              <Route path="worlds/:worldName/viewer3d" element={<StellarSystemViewerPage />} />
+              <Route path="packs" element={<PackViewerPage />} />
             </Route>
-            <Route path="worlds/:worldName/viewer3d" element={<StellarSystemViewerPage />} />
-            <Route path="packs" element={<PackViewerPage />} />
             <Route path="playground" element={<PlaygroundPage />} />
             <Route path="help" element={<HelpPage />} />
             <Route path="settings" element={<SettingsPage />} />

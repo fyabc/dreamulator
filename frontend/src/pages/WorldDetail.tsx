@@ -12,7 +12,6 @@ import CivMapEntry from '../components/civmap/CivMapEntry'
 import LayerTabSection from '../components/world/LayerTabSection'
 import TemperatureTrialEntry from '../components/world/TemperatureTrialEntry'
 import WorldBuildPanel from '../components/world/WorldBuildPanel'
-import WorldParametersPanel from '../components/world/WorldParametersPanel'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
 import { getProject, projectKey, projectRegionPath, worldOverviewPath } from '../projects/projectStore'
 import { hasProjectHeightmap } from '../projects/elevationProject'
@@ -107,13 +106,11 @@ export default function WorldDetail() {
     | 'design-notes'
     | 'narrate'
     | 'data'
-    | 'parameters'
   const availableTabs: TabType[] = staticMode
-    ? ['overview', 'data', 'parameters', 'astronomy', 'planets', 'climate', 'ecology', 'civilization', 'design-notes']
+    ? ['overview', 'data', 'astronomy', 'planets', 'climate', 'ecology', 'civilization', 'design-notes']
     : [
         'overview',
         'data',
-        'parameters',
         'astronomy',
         'planets',
         'climate',
@@ -158,7 +155,7 @@ export default function WorldDetail() {
   const archive = localWorld?.creationSnapshot
   const localOverview = useQuery({ queryKey: ['browser-world-overview', worldName, localWorld?.updatedAt],
     queryFn: async () => (await import('../projects/browserWorldOverview')).readBrowserWorldOverview(archive!),
-    enabled: !!archive && activeTab !== 'data' && activeTab !== 'parameters', retry: false, staleTime: Infinity })
+    enabled: !!archive && activeTab !== 'data', retry: false, staleTime: Infinity })
   const overviewMaps = useQuery({ queryKey: ['mapPlanets', worldName, selectedBranch],
     queryFn: () => api.listMapPlanets(worldName!, selectedBranch),
     enabled: !!world && !localWorld,
@@ -211,7 +208,6 @@ export default function WorldDetail() {
     'design-notes': t('tab.designNotes'),
     narrate: t('tab.narrate'),
     data: t('worldData.title'),
-    parameters: t('parameters.title'),
   }
   const waiting = isLoading || (staticMode && !!worldName && browserWorld.isPending)
   const offlineData = staticMode && !!error && browserWorld.data?.published === true
@@ -220,7 +216,7 @@ export default function WorldDetail() {
   const map = localMap ?? (worldName && firstMappedPlanet ? `${worldOverviewPath(worldName)}/map${guideMap
     ? `/${encodeURIComponent(firstMappedPlanet)}?layer=temperature`
     : selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}` : null)
-  const showBuild = activeTab === 'overview' || activeTab === 'parameters'
+  const showBuild = activeTab === 'overview'
   const snapshot = localOverview.data
   const overviewWorld = localWorld ? snapshot?.world : world
   const overviewSystem = localWorld ? snapshot?.stellarSystem : world?.stellar_system
@@ -307,7 +303,6 @@ export default function WorldDetail() {
               {(offlineData ? ['data'] as const : availableTabs).map((tab) => (
                 <button
                   key={tab}
-                  data-tutorial-anchor={tab === 'parameters' ? 'parameters' : undefined}
                   aria-current={activeTab === tab ? 'page' : undefined}
                   onClick={() => setActiveTabAndPersist(tab)}
                   className={`px-3 sm:px-4 py-2 font-medium transition-colors border-b-2 whitespace-nowrap shrink-0 ${
@@ -320,10 +315,6 @@ export default function WorldDetail() {
                 </button>
               ))}
             </div>
-
-            {activeTab === 'parameters' && !offlineData && (
-              <WorldParametersPanel key={JSON.stringify([worldName, selectedBranch])} world={worldName} branch={selectedBranch} />
-            )}
 
             {(activeTab === 'data' || offlineData) && <Suspense fallback={<p>{t('worldData.loading')}</p>}>
               <WorldDataPanel key={worldName} id={worldName} published={!localWorld} publishedAvailable={!!world} />

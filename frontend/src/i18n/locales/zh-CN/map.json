@@ -102,7 +102,7 @@
     "reload": "重新读取",
     "readOnly": "这个世界只读，不能修改参数。",
     "unavailable": "该天体没有可编辑的行星参数。",
-    "forkBlocked": "该参数需要从更早的层分叉，当前分支不能修改。",
+    "forkBlocked": "另存为分支时从更早的层写入。",
     "missing": "尚未定义",
     "impact": "影响层：{{layers}}",
     "startLayer": "构建将从{{layer}}开始",

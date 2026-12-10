@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -10,18 +10,13 @@ import type { ClimateTrialParameters, ClimateTrialResult } from '../../api/clima
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import type { EpsMapSource } from '../../viewers/map/useEpsMapSource'
 import { EpsTrialControls } from './OurEpsDemo'
-import { trialPaneContent } from './MapInspectorFields'
 import { ClimateModelPicker } from '../../playground/ClimateModelPicker'
 import { persistClimateWorkspaceDraft, readClimateWorkspaceDraft, type ClimateEditScope } from '../../playground/climateWorkspaceDraft'
 
 const EbmClimateLab = lazy(() => import('../../playground/EbmClimateLab'))
 const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
-export const trialPanelId = 'map-climate-trial'
-export const trialButtonId = 'map-climate-trial-button'
-
-export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, onSavedError, epsDemo, epsSource, onRunEps, onRestoreEps, referenceOnly, onDraftCount, embedded = false }: {
+export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedError, epsDemo, epsSource, onRunEps, onRestoreEps, referenceOnly, onDraftCount }: {
   open: boolean
-  onClose: () => void
   search: URLSearchParams
   onResult: (result: ClimateTrialResult) => void
   onShow: () => void
@@ -32,10 +27,10 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
   onRestoreEps: () => void
   onDraftCount: (count: number) => void
   referenceOnly: boolean
-  embedded?: boolean
 }) {
   const { t } = useTranslation('playground')
   const location = useLocation()
+  const formal = !isStaticMode()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [requestedModel, setModel] = useState<'ebm' | 'eps'>('ebm')
@@ -50,7 +45,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
     enabled: Boolean(world && planet && !referenceOnly && !saved),
     retry: false,
   })
-  const draftKey = `dreamulator-climate-edit-v1:${JSON.stringify([embedded ? import.meta.env.BASE_URL : window.location.pathname, world, planet, branch])}`
+  const draftKey = `dreamulator-climate-edit-v1:${JSON.stringify([formal ? import.meta.env.BASE_URL : window.location.pathname, world, planet, branch])}`
   const [draft, setDraft] = useState(() => readClimateWorkspaceDraft(draftKey))
   const [branchName, setBranchName] = useState('')
   const [savedInputs, setSavedInputs] = useState(false)
@@ -59,7 +54,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
   const lab = useQuery({
     queryKey: ['parameterLab', world, branch, planet, 'climate'],
     queryFn: () => api.getParameterLab(world, planet, branch, 'climate'),
-    enabled: embedded && open && !referenceOnly && !saved && Boolean(inputs.data),
+    enabled: formal && open && !referenceOnly && !saved && Boolean(inputs.data),
     retry: false,
   })
   const epsForcing = epsSource?.forcing
@@ -73,7 +68,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
   } : null
   const changedFields = spinFields.filter(({ key }) => draft?.changes[key] !== undefined)
   const count = changedFields.length
-  useEffect(() => { onDraftCount(saved || referenceOnly ? 0 : count) }, [count, onDraftCount, saved, referenceOnly])
+  useEffect(() => { if (!saved && !referenceOnly) onDraftCount(count) }, [count, onDraftCount, saved, referenceOnly])
   useEffect(() => { persistClimateWorkspaceDraft(draftKey, draft) }, [draftKey, draft])
   const valid = parameters !== null && validClimateTrialParameters(parameters)
   const fastBlocker = valid && inputs.data
@@ -94,11 +89,13 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
       if (!parameters || !revision) throw new Error('Missing climate editor revision')
       const values = Object.fromEntries(changedFields.map(({ key }) => [`planet.${key}`, parameters[key]]))
       return scope === 'world'
-        ? api.saveParameterLabBranch(world, planet, branch, branchName.trim(), values, revision)
+        ? api.saveParameterLabBranch(world, planet, branch, branchName.trim(), values, { climate: revision })
         : api.saveParameterLab(world, planet, branch, revision, values, 'climate')
     },
     onSuccess: async (next) => {
       setDraft(null)
+      persistClimateWorkspaceDraft(draftKey, null)
+      onDraftCount(0)
       setSavedInputs(true)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: climateTrialOptionsKey(world) }),
@@ -117,7 +114,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
     },
   })
   const staleDraft = Boolean(revision && lab.data && revision !== lab.data.revision)
-  const canSave = embedded && Boolean(lab.data && !lab.data.read_only && revision && count && valid &&
+  const canSave = formal && Boolean(lab.data && !lab.data.read_only && revision && count && valid &&
     !staleDraft && model === 'ebm' && parameters && parameters.axial_tilt_deg <= 90 &&
     (scope === 'climate' ? !fastBlocker && lab.data.parameters.every(parameter => parameter.editable)
       : /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(branchName.trim())))
@@ -158,11 +155,6 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
     } : parameters
     return values && <TrialParameters values={values} disabled={disabled || save.isPending} onChange={change} />
   }
-  const closeButton = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (open) closeButton.current?.focus({ preventScroll: true })
-  }, [open])
-
   const content = referenceOnly
     ? <p role="status" className="text-xs leading-relaxed text-gray-300">{t('ebm.error.reference_anchor')}</p>
     : <>
@@ -174,7 +166,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
       }} />
     </div>}
     {!saved && <div className="mb-3 space-y-1.5 border-b border-space-border pb-2 text-xs">
-      {embedded && <label className="flex items-center justify-between gap-1 text-gray-300">
+      {formal && <label className="flex items-center justify-between gap-1 text-gray-300">
         <span>{t('workspace.scope')}</span>
         <select value={scope} disabled={save.isPending} onChange={event => {
           const next = event.target.value === 'world' ? 'world' : 'climate'
@@ -202,7 +194,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
             className="text-neon-cyan underline underline-offset-2">{t('workspace.undo')}</button>
           </div>)}
         </details>
-        {embedded && <>
+        {formal && <>
           {model === 'eps' ? <p className="text-gray-400">{t('workspace.epsDraft')}</p>
             : lab.data && !lab.data.read_only && <>
               {scope === 'world' ? <label className="block text-gray-300">
@@ -244,26 +236,7 @@ export function MapTemperatureTrial({ open, onClose, search, onResult, onShow, o
       </Suspense>
     </div>
   </>
-  if (embedded) return content
-
-  return (
-    <section id={trialPanelId} hidden={!open} aria-labelledby={`${trialPanelId}-title`}
-      className={`${open ? 'flex' : 'hidden'} ${trialPaneContent}`}
-      onKeyDown={event => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return
-        event.preventDefault()
-        event.stopPropagation()
-        onClose()
-      }}>
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-space-border px-3 py-1">
-        <h2 id={`${trialPanelId}-title`} className="text-sm font-semibold text-gray-100">
-          {t(saved ? 'ebm.saved.title' : 'map:parameterLab.browserTitle')}
-        </h2>
-        <button ref={closeButton} type="button" onClick={onClose} className="atlas-tool-button text-xs">{t('trial.collapse')}</button>
-      </header>
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-2">{content}</div>
-    </section>
-  )
+  return content
 }
 
 const spinFields = [

@@ -21,7 +21,7 @@ import AtlasIcon from '../components/AtlasIcon'
 import MapLayerPanel from '../components/map/MapLayerPanel'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
-import { inspectorDesktopPane, MapInspectorPane, MapTrialPaneSlot } from '../components/map/MapInspectorFields'
+import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
 import MapLegend from '../components/map/MapLegend'
 import ClimateLegend from '../components/map/ClimateLegend'
 import MapStatusBar from '../components/map/MapStatusBar'
@@ -37,9 +37,6 @@ import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
 import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
-import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
-import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
-import { isStaticMode } from '../api/mode'
 import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
 import { bodySwitchQuery } from '../viewers/map/bodySwitch'
 import { terrainPicture } from '../viewers/map/layerSource'
@@ -153,13 +150,8 @@ export default function MapViewerPage() {
   // Left panel drawer (mobile only)
   const [leftPanelOpen, setLeftPanelOpen] = useState(false)
   const trialFromClimate = searchParams.get('trial') === 'climate'
-  const labAvailable = !isStaticMode() && Boolean(worldName && selectedPlanet)
   const trialReady = Boolean(worldName && selectedPlanet && meta && elevation)
   const trialOpen = trial.open
-  const openTrial = () => {
-    setLeftPanelOpen(false)
-    trial.openPanel()
-  }
   const openClimate = () => {
     setLeftPanelOpen(false)
     trial.openPanel('climate')
@@ -256,9 +248,6 @@ export default function MapViewerPage() {
             pickedPoint={regionPickedPoint}
             onPickModeChange={setRegionPicking} />
         ) : undefined}
-        trialPanel={labAvailable
-          ? { id: parameterPanelId, buttonId: parameterButtonId, compact: trial.compactLabButton, open: trialOpen, onToggle: trialOpen ? trial.closePanel : openTrial, label: t('workbench.parameterLab') }
-          : trialReady ? { id: trialPanelId, buttonId: trialButtonId, compact: trial.compactLabButton, open: trialOpen, onToggle: trialOpen ? trial.closePanel : openTrial, label: t('workbench.parameterLab') } : undefined}
         layersOpen={leftPanelOpen && !trialOpen} onToggleLayers={() => {
           if (trialOpen) trial.closePanel()
           setLeftPanelOpen(open => !open)
@@ -578,7 +567,6 @@ export default function MapViewerPage() {
           )}
         </div>
 
-        <MapTrialPaneSlot open={trialOpen} desktop={desktopLayout} attach={trial.attachPanel} />
 
 {/* Help is now a standalone page at /help, opened via the ? button above. */}
       </div>

@@ -1,0 +1,25 @@
+import { createContext, useContext } from 'react'
+import type { WorldScope } from './useWorldScope'
+
+export type WorldParameterSection = 'astronomy' | 'terrain' | 'climate'
+
+export const worldParametersPanelId = 'world-parameter-workspace'
+export const worldParametersButtonId = 'world-parameter-workspace-button'
+
+export interface WorldParameterWorkspace {
+  scope: WorldScope | null
+  planet: string | null
+  open: boolean
+  section: WorldParameterSection
+  climateHost: HTMLElement | null
+  openEditor: (section?: WorldParameterSection) => void
+  closeEditor: () => void
+  reportDraft: (key: string, count: number) => void
+}
+
+export const WorldParameterContext = createContext<WorldParameterWorkspace | null>(null)
+
+/** The world layout owns the editor so changing views preserves its session. */
+export function useWorldParameterWorkspace() {
+  return useContext(WorldParameterContext)
+}

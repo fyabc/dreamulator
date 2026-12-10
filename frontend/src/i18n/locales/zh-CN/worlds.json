@@ -247,6 +247,14 @@
     "saveFailed": "计算已完成，但无法保存结果。请检查浏览器的可用存储空间。"
   },
   "parameters": {
+    "edit": "修改参数",
+    "climateNeedsPlanet": "需要先为世界配置可模拟气候的行星。",
+    "noPlanet": "当前世界没有可编辑的行星参数。",
+    "editorSection": {
+      "astronomy": "天文",
+      "terrain": "地形",
+      "climate": "气候"
+    },
     "title": "世界参数",
     "intro": "在这里管理本世界的各项参数。保存修改后，需重新构建世界才能应用新设定。",
     "introReadOnly": "在这里查看本世界的各项参数。",

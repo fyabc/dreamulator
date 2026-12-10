@@ -141,6 +141,15 @@ body {
 .atlas-world-shell { --atlas-context-height: 2.25rem; }
 .atlas-workbench { height: calc(100dvh - 3.5rem - var(--atlas-context-height, 0rem)); min-height: 23rem; isolation: isolate; }
 .atlas-system-workspace { min-height: calc(100dvh - 3.5rem - var(--atlas-context-height, 0rem)); }
+.atlas-parameter-split { height: calc(100dvh - 3.5rem - var(--atlas-context-height)); min-height: 0; }
+.atlas-parameter-split .atlas-workbench { height: 100%; min-height: 0; }
+.atlas-parameter-split .atlas-system-workspace { min-height: 100%; }
+.atlas-parameter-split .atlas-map-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+.atlas-parameter-split .atlas-map-view-controls { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; }
+.atlas-parameter-split .atlas-map-tools { grid-column: 2; grid-row: 1; }
+@media (min-width: 768px) {
+  .atlas-parameter-split { height: calc(100dvh - var(--atlas-context-height)); }
+}
 @layer components {
   /* Keep this in the components layer so utilities such as `hidden` and
      `lg:inline-flex` can override the display value. */

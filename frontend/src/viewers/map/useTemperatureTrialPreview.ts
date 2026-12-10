@@ -1,3 +1,4 @@
+import type { WorldParameterSection } from '../../components/world/worldParameterWorkspace'
 import { useOutletContext } from 'react-router-dom'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import type { ClimateTrialResult } from '../../api/climateTrials'
@@ -25,7 +26,6 @@ export function resultModeValue(mode: MapMode): 'official' | 'development' {
   return mode === 'trial' ? 'development' : 'official'
 }
 export type ClimateTrialTime = { monthly: boolean; month: number }
-export type MapLabPanel = 'parameters' | 'climate'
 export type EbmMapView = {
   result: ClimateTrialResult
   layers: LayerState
@@ -37,16 +37,14 @@ export type EbmMapView = {
 export type MapTemperatureTrialSession = {
   ebm: EbmMapView | null
   epsDemo: OurEpsDemo | null
-  compactLabButton: boolean
   registerEpsSource?: (source: EpsMapSource | null) => void
   open: boolean
   mode: MapMode
   /** A development result is loaded, whatever the current mode. */
   hasResult: boolean
   selectMode: (mode: MapMode) => void
-  openPanel: (panel?: MapLabPanel) => void
+  openPanel: (panel?: WorldParameterSection) => void
   closePanel: () => void
-  attachPanel: (slot: HTMLDivElement | null) => void
   replaceElevation: () => void
 }
 

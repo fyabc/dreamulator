@@ -9,6 +9,7 @@ import { hasProjectHeightmap } from '../projects/elevationProject'
 import { heightmapMapPath } from '../projects/heightmapWorld'
 import type { WorldScope } from './world/useWorldScope'
 import { useSettingsDrawerStore } from '../stores/settingsDrawerStore'
+import { worldParametersButtonId, worldParametersPanelId } from './world/worldParameterWorkspace'
 
 interface SidebarProps {
   open: boolean
@@ -16,6 +17,8 @@ interface SidebarProps {
   scope: WorldScope | null
   onClose: () => void
   onToggleCollapse: () => void
+  editorOpen?: boolean
+  onOpenEditor?: () => void
 }
 
 interface NavigationItem {
@@ -39,6 +42,8 @@ export default function Sidebar({
   scope,
   onClose,
   onToggleCollapse,
+  editorOpen,
+  onOpenEditor,
 }: SidebarProps) {
   const location = useLocation()
   const { t } = useTranslation()
@@ -77,11 +82,14 @@ export default function Sidebar({
   const search = new URLSearchParams(location.search)
   const detailTab = search.get('tab') ?? 'overview'
   const branchQuery = scope?.branch ? `?${new URLSearchParams({ branch: scope.branch })}` : ''
+  const mapParams = new URLSearchParams(branchQuery)
+  if (search.get('result') === 'development') mapParams.set('result', 'development')
+  const mapQuery = mapParams.size ? `?${mapParams}` : ''
   const worldPath = scope ? worldOverviewPath(scope.id) : ''
   const worldNavItems: NavigationItem[] = scope ? [
     { path: `${worldPath}${branchQuery}`, label: t('nav.overview'), icon: 'overview', tab: scope.browserWorld ? 'overview' : undefined },
     ...(!scope.browserWorld || hasProjectHeightmap(scope.browserWorld) ? [{
-      path: scope.browserWorld ? heightmapMapPath(scope.id) : `${worldPath}/globe${branchQuery}`,
+      path: scope.browserWorld ? heightmapMapPath(scope.id) : `${worldPath}/globe${mapQuery}`,
       label: t('nav.map'), icon: 'globe' as const, matchMap: true,
     }] : []),
     ...(scope.browserWorld
@@ -176,6 +184,17 @@ export default function Sidebar({
               <p className="truncate" title={scope.name}>{scope.name}</p>
             </div>
             {renderNavLinks(worldNavItems)}
+            {onOpenEditor && <button id={worldParametersButtonId} type="button"
+              data-tutorial-anchor="parameters" aria-label={t('worlds:parameters.edit')}
+              aria-controls={worldParametersPanelId} aria-expanded={editorOpen}
+              onClick={onOpenEditor} title={collapsed ? t('worlds:parameters.edit') : undefined}
+              className={`flex w-full items-center gap-3 rounded-lg border px-4 py-2.5 text-left text-sm font-medium focus-visible:outline focus-visible:outline-neon-cyan ${
+                collapsed ? 'md:justify-center md:px-0 md:py-3' : ''} ${
+                editorOpen ? 'border-space-border bg-space-surface text-neon-cyan'
+                  : 'border-transparent text-gray-400 hover:bg-space-surface hover:text-gray-200'}`}>
+              <AtlasIcon name="sliders" className="size-5 shrink-0" />
+              <span className={collapsed ? 'md:hidden' : ''}>{t('worlds:parameters.edit')}</span>
+            </button>}
           </div>
         )}
       </nav>

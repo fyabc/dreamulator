@@ -247,6 +247,14 @@
     "saveFailed": "The build finished, but the result could not be saved. Check your browser's available storage."
   },
   "parameters": {
+    "edit": "Edit parameters",
+    "climateNeedsPlanet": "Configure a planet for climate simulation first.",
+    "noPlanet": "This world has no editable planet parameters.",
+    "editorSection": {
+      "astronomy": "Astronomy",
+      "terrain": "Terrain",
+      "climate": "Climate"
+    },
     "title": "World parameters",
     "intro": "Manage this world's parameters here. After saving changes, rebuild the world to apply them.",
     "introReadOnly": "View this world's parameters here.",

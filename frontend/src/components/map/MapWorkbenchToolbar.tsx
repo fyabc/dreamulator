@@ -8,8 +8,6 @@ const layerPanelId = 'map-layer-panel'
 const layerButtonId = 'map-layer-button'
 export const mapLayerDesktopWidth = 'lg:w-56'
 
-type WorkPanelToggle = { id: string; buttonId: string; open: boolean; onToggle: () => void; compact?: boolean; label?: string }
-
 /** Bodies a map can show; the title becomes a body switch whenever one is known. */
 export interface MapBodyMenu {
   planets: string[]
@@ -18,7 +16,7 @@ export interface MapBodyMenu {
   onSelect: (id: string) => void
 }
 
-export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, trialPanel, panelControls, layersOpen, onToggleLayers, notice, children }: {
+export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, layersOpen, onToggleLayers, notice, children }: {
   title: string
   subtitle?: string
   view: 'map' | 'globe' | 'region'
@@ -30,7 +28,6 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   switchTo?: string
   timeControls?: ReactNode
   regionControls?: ReactNode
-  trialPanel?: WorkPanelToggle
   panelControls?: ReactNode
   layersOpen: boolean
   onToggleLayers?: () => void
@@ -41,10 +38,9 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   const tools = useRef<HTMLDetailsElement>(null)
   const toolsButton = useRef<HTMLElement>(null)
   const backText = backLabel ?? t('action.back')
-  const trialLabel = trialPanel?.label ?? t('workbench.climateTrial')
 
   return (
-    <header className="relative z-30 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-space-border bg-space-panel px-2 py-1.5 xl:grid-cols-[minmax(0,1fr)_auto_auto] lg:gap-3 lg:px-4 lg:py-2 2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <header className="atlas-map-toolbar relative z-30 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-space-border bg-space-panel px-2 py-1.5 xl:grid-cols-[minmax(0,1fr)_auto_auto] lg:gap-3 lg:px-4 lg:py-2 2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       <div className="flex min-w-0 items-center gap-2">
         <Link ref={backRef} to={backTo} className="inline-flex size-11 shrink-0 items-center justify-center rounded text-gray-300 hover:bg-space-surface"
           aria-label={backText} title={backText}><AtlasIcon name="back" /></Link>
@@ -60,7 +56,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
         {contextControls}
       </div>
       {(switchTo || regionControls) && (
-        <div className="col-span-2 col-start-1 row-start-2 flex items-center gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1 lg:gap-2">
+        <div className="atlas-map-view-controls col-span-2 col-start-1 row-start-2 flex items-center gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1 lg:gap-2">
           {timeControls}
           {switchTo && <nav aria-label={t('workbench.views')} className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-space-border bg-space-bg p-0.5">
             {(['map', 'globe'] as const).map((item) => {
@@ -76,14 +72,8 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
           {regionControls}
         </div>
       )}
-      <div className="col-start-2 row-start-1 flex items-center justify-end gap-1.5 xl:col-start-3 lg:gap-2">
+      <div className="atlas-map-tools col-start-2 row-start-1 flex items-center justify-end gap-1.5 xl:col-start-3 lg:gap-2">
         {panelControls}
-        {trialPanel && <button id={trialPanel.buttonId} type="button" onClick={trialPanel.onToggle}
-          className={`atlas-tool-button ${trialPanel.compact ? 'inline-flex' : 'hidden lg:inline-flex'} text-sm font-medium !border-neon-cyan/30 !text-neon-cyan/90 aria-expanded:!border-neon-cyan/60 aria-expanded:!text-neon-cyan`}
-          data-tutorial-anchor="lab" aria-label={trialLabel} title={trialLabel}
-          aria-expanded={trialPanel.open} aria-controls={trialPanel.id}>
-          <AtlasIcon name="flask" className="size-4" /> <span className="hidden 2xl:inline">{trialLabel}</span>
-        </button>}
         {onToggleLayers && <button id={layerButtonId} type="button" aria-expanded={layersOpen} aria-controls={layersOpen ? layerPanelId : undefined}
           className="atlas-tool-button text-sm lg:hidden" onClick={onToggleLayers}>
           <AtlasIcon name="layers" className="size-4" /> {t('workbench.layers')}

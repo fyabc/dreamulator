@@ -341,11 +341,16 @@ def save_as_branch(
     planet_id: str | None,
     values: dict[str, float],
     *,
+    revision: str | None = None,
     climate_revision: str | None = None,
 ) -> dict[str, Any]:
     """Create a branch at the earliest consumer layer and save the values."""
     if not values:
         raise ValueError("No parameter values were provided")
+    if revision is not None:
+        world_inputs = read_lab(world_dir, base_branch, planet_id, read_only=False)
+        if world_inputs["revision"] != revision:
+            raise ParameterLabConflictError("revision")
     if climate_revision is not None:
         base = read_climate_lab(world_dir, base_branch, planet_id, read_only=False)
         if base["revision"] != climate_revision:

@@ -82,6 +82,8 @@ export default function MapTopStatusBar({
           queryClient.invalidateQueries({ queryKey: [key, world, planet, branch] })
         }
         queryClient.invalidateQueries({ queryKey: buildPlanKey(world, branch) })
+        queryClient.invalidateQueries({ queryKey: ['systemCatalog', world, branch] })
+        queryClient.invalidateQueries({ queryKey: ['habitable-zones', world, branch] })
         onBuilt()
       }
     },

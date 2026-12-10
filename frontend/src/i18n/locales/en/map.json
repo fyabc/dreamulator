@@ -103,7 +103,7 @@
     "reload": "Reload",
     "readOnly": "This world is read-only; its parameters cannot be changed.",
     "unavailable": "This body has no editable planet parameters.",
-    "forkBlocked": "This parameter needs an earlier fork; the current branch cannot change it.",
+    "forkBlocked": "Save as a branch from an earlier layer.",
     "missing": "Not defined",
     "impact": "Affected layers: {{layers}}",
     "startLayer": "The build will start at {{layer}}",

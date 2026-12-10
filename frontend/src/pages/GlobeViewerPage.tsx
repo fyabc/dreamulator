@@ -20,7 +20,7 @@ import MapStatusBar from '../components/map/MapStatusBar'
 import MapLayerPanel from '../components/map/MapLayerPanel'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
-import { inspectorDesktopPane, MapInspectorPane, MapTrialPaneSlot } from '../components/map/MapInspectorFields'
+import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
 import ClimateLegend from '../components/map/ClimateLegend'
@@ -33,8 +33,6 @@ import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbe
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
 import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import TimeModeToggle from '../components/map/TimeModeToggle'
-import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
-import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
 import useGPUTerrain from '../viewers/map/useGPUTerrain'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
 import { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
@@ -309,11 +307,6 @@ export default function GlobeViewerPage() {
   // --- Mobile panel state ---
   const [leftPanelOpen, setLeftPanelOpen] = useState(false)
   const trialReady = Boolean(worldName && selectedPlanet && meta && elevation)
-  const labAvailable = !isStaticMode() && Boolean(worldName && selectedPlanet)
-  const openTrial = () => {
-    setLeftPanelOpen(false)
-    trial.openPanel()
-  }
   const openClimate = () => {
     setLeftPanelOpen(false)
     trial.openPanel('climate')
@@ -389,9 +382,6 @@ export default function GlobeViewerPage() {
             pickedPoint={regionPickedPoint}
             onPickModeChange={setRegionPicking} />
         ) : undefined}
-        trialPanel={labAvailable
-          ? { id: parameterPanelId, buttonId: parameterButtonId, compact: trial.compactLabButton, open: trial.open, onToggle: trial.open ? trial.closePanel : openTrial, label: t('workbench.parameterLab') }
-          : trialReady ? { id: trialPanelId, buttonId: trialButtonId, compact: trial.compactLabButton, open: trial.open, onToggle: trial.open ? trial.closePanel : openTrial, label: t('workbench.parameterLab') } : undefined}
         layersOpen={leftPanelOpen && !trial.open} onToggleLayers={() => {
           if (trial.open) trial.closePanel()
           setLeftPanelOpen(open => !open)
@@ -774,7 +764,6 @@ export default function GlobeViewerPage() {
       )}
     </div>
 
-    <MapTrialPaneSlot open={trial.open} desktop={desktopLayout} attach={trial.attachPanel} />
 
 {/* Help is now a standalone page at /help, opened via the ? button above. */}
   </div>

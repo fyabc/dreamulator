@@ -437,7 +437,7 @@ const liveOnlyApi = {
     branch: string | null,
     branchName: string,
     values: Record<string, number>,
-    climateRevision?: string,
+    revision?: { world?: string; climate?: string },
   ) => {
     const query = new URLSearchParams()
     if (planet) query.set('planet', planet)
@@ -445,7 +445,8 @@ const liveOnlyApi = {
     const suffix = query.size ? `?${query}` : ''
     return fetchJson<ParameterLabState>(
       `/worlds/${encodeURIComponent(name)}/parameter-lab/branch${suffix}`,
-      { method: 'POST', body: JSON.stringify({ name: branchName, values, climate_revision: climateRevision }) },
+      { method: 'POST', body: JSON.stringify({ name: branchName, values,
+        revision: revision?.world, climate_revision: revision?.climate }) },
     )
   },
 

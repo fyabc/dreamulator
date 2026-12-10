@@ -44,14 +44,14 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   }, [pathname, search, progress.step, update])
 
   useEffect(() => {
-    const main = document.getElementById('main-content')
+    const shell = document.querySelector('.atlas-shell')
     const card = panel.current
-    if (!card || !main || !anchorKeys) return
+    if (!card || !shell || !anchorKeys) return
     const names = anchorKeys.split(' ')
     let frame = 0
     const measure = () => {
       frame = 0
-      const candidates = [...main.querySelectorAll<HTMLElement>('[data-tutorial-anchor]')]
+      const candidates = [...shell.querySelectorAll<HTMLElement>('[data-tutorial-anchor]')]
       const found = names.map(name => candidates.find(element => element.dataset.tutorialAnchor === name &&
         isRendered(element))).find(Boolean) ?? null
       const changed = target.current !== found
@@ -73,17 +73,19 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
     }
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure) }
     const observer = new MutationObserver(schedule)
-    observer.observe(main, { childList: true, subtree: true, attributes: true,
+    observer.observe(shell, { childList: true, subtree: true, attributes: true,
       attributeFilter: ['data-tutorial-anchor', 'hidden', 'open', 'aria-expanded'] })
     const resize = new ResizeObserver(schedule)
     resize.observe(card)
-    resize.observe(main)
+    resize.observe(shell)
+    shell.addEventListener('transitionend', schedule)
     window.addEventListener('scroll', schedule, { capture: true, passive: true })
     window.addEventListener('resize', schedule)
     schedule()
     return () => {
       observer.disconnect()
       resize.disconnect()
+      shell.removeEventListener('transitionend', schedule)
       window.removeEventListener('scroll', schedule, true)
       window.removeEventListener('resize', schedule)
       window.cancelAnimationFrame(frame)
@@ -99,7 +101,9 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   </aside>, document.body)
 
   const name = anchorKeys && guide.anchors.find(anchor => anchor === layout.name) || progress.step
-  const message = progress.flow === 'browser' && name === 'configure' ? 'configureBrowser'
+  const message = name === 'parametersMenu' ? name
+    : name === 'parameters' && progress.step === 'climate' ? 'climate'
+    : progress.flow === 'browser' && name === 'configure' ? 'configureBrowser'
     : progress.flow === 'browser' && name === 'build' ? 'browserBuild'
       : progress.flow === 'browser' && name === 'backup' ? 'browserBackup'
         : progress.flow === 'browser' && name === 'refine' ? 'browserRefineRun' : name
@@ -132,7 +136,7 @@ function locateTarget(element: HTMLElement | null) {
 }
 
 function isRendered(element: HTMLElement) {
-  if (!element.getClientRects().length || element.closest('[hidden]')) return false
+  if (!element.getClientRects().length || element.closest('[hidden]') || getComputedStyle(element).visibility !== 'visible') return false
   for (let details = element.closest('details:not([open])'); details;
     details = details.parentElement?.closest('details:not([open])') ?? null) {
     if (!details.querySelector(':scope > summary')?.contains(element)) return false

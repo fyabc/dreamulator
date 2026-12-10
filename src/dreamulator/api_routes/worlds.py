@@ -903,6 +903,7 @@ class ParameterLabBranchSave(BaseModel):
 
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
     values: dict[str, float]
+    revision: str | None = None
     climate_revision: str | None = None
 
 
@@ -1050,6 +1051,7 @@ def save_parameter_lab_branch(
                 update.name,
                 planet,
                 update.values,
+                revision=update.revision,
                 climate_revision=update.climate_revision,
             )
         return ParameterLabState.model_validate(state)

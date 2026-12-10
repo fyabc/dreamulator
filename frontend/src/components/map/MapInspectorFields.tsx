@@ -15,16 +15,6 @@ export function MapInspectorPane({ children, header, footer, panelRef, labelledB
 
 const desktopPaneWidth = 'w-52'
 export const inspectorDesktopPane = `${desktopPaneWidth} shrink-0 border-l border-space-border bg-space-panel/50`
-export const trialPaneContent = 'min-h-0 w-full flex-1 flex-col border-t border-space-border bg-space-panel lg:border-l lg:border-t-0'
-
-export function MapTrialPaneSlot({ open, desktop, attach }: {
-  open: boolean; desktop: boolean; attach: Ref<HTMLDivElement>
-}) {
-  return <div ref={attach} hidden={!open} className={open
-    ? `flex min-h-0 shrink-0 flex-col ${desktop ? desktopPaneWidth : 'max-h-[48%]'}`
-    : 'hidden'} />
-}
-
 export function MapInspectorBody({ details, stats, detailsLabel, onClose }: {
   details: ReactNode; stats?: ReactNode; detailsLabel?: string; onClose?: () => void
 }) {

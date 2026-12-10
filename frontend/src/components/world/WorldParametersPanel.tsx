@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
@@ -7,8 +7,10 @@ import { isStaticMode } from '../../api/mode'
 import { validPlanetValues, worldParametersKey, type PlanetValues, type WorldParameters, type WorldParameterUpdate, type WorldPlanet } from '../../api/worldParameters'
 import { projectKey } from '../../projects/projectStore'
 import AtlasIcon from '../AtlasIcon'
+import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 
 type Scope = { world: string; branch: string | null }
+type WorkspaceScope = Scope & { workspaceKey: string; reportDraft: (key: string, count: number) => void }
 const inputClass = 'min-h-10 w-full rounded-md border border-space-border bg-space-bg px-2.5 text-gray-100 tabular-nums aria-[invalid=true]:border-amber-200/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan sm:min-h-9'
 const rowsClass = 'divide-y divide-space-border border-y border-space-border'
 
@@ -17,15 +19,18 @@ function groupStatus(readOnly: WorldParameters['read_only']) {
   return readOnly === 'inherited' ? 'parameters.inheritedLabel' : 'parameters.readOnlyLabel'
 }
 
-function useParameterEdit({ world, branch }: Scope, revision: string | null) {
+function useParameterEdit({ world, branch }: Scope, revision: string | null, storageKey: string) {
   const client = useQueryClient()
-  const [draft, setDraft] = useState<{ values: Record<string, string>; revision: string } | null>(null)
+  const [draft, setDraft] = useState(() => readWorkspaceDraft<{ values: Record<string, string>; revision: string }>(storageKey))
+  useEffect(() => { writeWorkspaceDraft(storageKey, draft) }, [draft, storageKey])
   const save = useMutation({
     mutationFn: (update: WorldParameterUpdate) => api.saveWorldParameters(world, branch, update),
     onSuccess: updated => {
       client.setQueryData(worldParametersKey(world, branch), updated)
       setDraft(null)
+      writeWorkspaceDraft(storageKey, null)
       void client.invalidateQueries({ queryKey: ['buildGrid', world, branch] })
+      void client.invalidateQueries({ queryKey: ['buildPlan', world, branch] })
       void client.invalidateQueries({ queryKey: ['world', world] })
       void client.invalidateQueries({ queryKey: ['systemCatalog', world] })
       void client.invalidateQueries({ queryKey: climateTrialOptionsKey(world) })
@@ -129,10 +134,12 @@ function ParameterRow({ id, label, help, restriction, value, hint, children }: {
   </div>
 }
 
-function GridEditor({ world, branch, settings }: Scope & { settings: WorldParameters }) {
+function GridEditor({ world, branch, settings, workspaceKey, reportDraft }: WorkspaceScope & { settings: WorldParameters }) {
   const { t, i18n } = useTranslation('worlds')
-  const editor = useParameterEdit({ world, branch }, settings.revision)
+  const editor = useParameterEdit({ world, branch }, settings.revision, `dreamulator-world-grid-draft-v1:${workspaceKey}`)
   const value = editor.draft?.values.cells ?? String(settings.num_cells ?? '')
+  useEffect(() => { reportDraft('grid', value !== String(settings.num_cells ?? '') ? 1 : 0) },
+    [reportDraft, settings.num_cells, value])
   const cells = Number(value)
   const valid = value.trim() !== '' && Number.isSafeInteger(cells) && cells >= settings.min_cells && cells <= settings.max_cells
   const canSave = valid && !editor.changedElsewhere && cells !== settings.num_cells && !editor.save.isPending
@@ -180,9 +187,11 @@ function GridEditor({ world, branch, settings }: Scope & { settings: WorldParame
   )
 }
 
-function PlanetEditor({ world, branch, settings }: Scope & { settings: WorldPlanet }) {
+function PlanetEditor({ world, branch, settings, workspaceKey, reportDraft }: WorkspaceScope & { settings: WorldPlanet }) {
   const { t, i18n } = useTranslation('worlds')
-  const editor = useParameterEdit({ world, branch }, settings.revision)
+  const editor = useParameterEdit({ world, branch }, settings.revision, `dreamulator-world-browser-planet-draft-v1:${workspaceKey}`)
+  const draftCount = Object.entries(editor.draft?.values ?? {}).filter(([key, value]) => value !== String(settings[key as keyof PlanetValues])).length
+  useEffect(() => { reportDraft('browser-planet', draftCount) }, [draftCount, reportDraft])
   const fields = ['rotation_period_days', 'albedo'] as const
   const value = (field: keyof PlanetValues) => editor.draft?.values[field] ?? String(settings[field])
   const values = { rotation_period_days: Number(value('rotation_period_days')), albedo: Number(value('albedo')) }
@@ -231,16 +240,17 @@ function PlanetEditor({ world, branch, settings }: Scope & { settings: WorldPlan
   )
 }
 
-export default function WorldParametersPanel({ world, branch }: Scope) {
+export default function WorldParametersPanel({ world, branch, section, workspaceKey, reportDraft }: WorkspaceScope & {
+  section: 'astronomy' | 'terrain'
+}) {
   const { t } = useTranslation('worlds')
   const query = useQuery({ queryKey: worldParametersKey(world, branch),
     queryFn: () => api.getWorldParameters(world, branch), retry: false })
   const editable = Boolean(query.data?.revision || query.data?.planet?.revision)
   const readOnly = query.data?.read_only
   return (
-    <section aria-labelledby="world-parameters-title" className="space-y-5 rounded-xl border border-space-border bg-space-panel p-4 sm:p-6">
+    <section className="space-y-4">
       <header className="space-y-1">
-        <h2 id="world-parameters-title" className="text-lg font-semibold text-gray-100">{t('parameters.title')}</h2>
         {query.data && <p className="max-w-prose text-sm leading-relaxed text-gray-300">
           {t(editable ? (isStaticMode() ? 'parameters.browser' : 'parameters.intro') :
             readOnly === 'reference' || readOnly === 'published' ? `parameters.readOnly.${readOnly}` : 'parameters.introReadOnly')}
@@ -249,8 +259,10 @@ export default function WorldParametersPanel({ world, branch }: Scope) {
       {query.isPending ? <p role="status" className="text-sm text-gray-300">{t('status.loading')}</p> :
         query.isError ? <p role="alert" className="text-sm text-amber-200">{t('parameters.loadError')}</p> :
           <div className="max-w-2xl space-y-5">
-            {query.data.planet && <PlanetEditor world={world} branch={branch} settings={query.data.planet} />}
-            <GridEditor world={world} branch={branch} settings={query.data} />
+            {section === 'astronomy' && query.data.planet &&
+              <PlanetEditor world={world} branch={branch} settings={query.data.planet} workspaceKey={workspaceKey} reportDraft={reportDraft} />}
+            {section === 'terrain' &&
+              <GridEditor world={world} branch={branch} settings={query.data} workspaceKey={workspaceKey} reportDraft={reportDraft} />}
           </div>}
     </section>
   )

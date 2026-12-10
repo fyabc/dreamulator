@@ -14,11 +14,13 @@ describe('workflow tutorial', () => {
     const importStep: TutorialProgress = { flow: 'local', step: 'source' }
     const parameters = markMilestone(importStep, { type: 'imported', world })
     expect(parameters.step).toBe('parameters')
+    expect(guideForRoute(parameters, overviewPath, '').anchors).toEqual(['parameters', 'parametersMenu'])
+    expect(markMilestone(parameters, { type: 'parametersOpened', world }).step).toBe('build')
     expect(observeTutorialRoute(parameters, '/worlds/other', '?tab=parameters')).toBe(parameters)
     const build = observeTutorialRoute({ ...parameters, muted: true }, overviewPath, '?tab=parameters')
     expect(build).toMatchObject({ step: 'build', muted: false })
     expect(guideForRoute(build, overviewPath, '?tab=astronomy')).toMatchObject({
-      active: false, to: `${overviewPath}?tab=parameters`, anchors: ['building', 'build'],
+      active: false, to: overviewPath, anchors: ['building', 'build'],
     })
     expect(markMilestone(build, { type: 'built', world, branch })).toBe(build)
     const map = markMilestone(build, { type: 'built', world })
@@ -30,7 +32,7 @@ describe('workflow tutorial', () => {
     expect(guideForRoute(monthly, mapPath, '').anchors).toEqual(['monthly'])
     const climate = observeTutorialRoute(monthly, mapPath, '?layer=temperature&monthly=1')
     expect(climate.step).toBe('climate')
-    expect(guideForRoute(climate, mapPath, '').anchors).toEqual(['lab'])
+    expect(guideForRoute(climate, mapPath, '').anchors).toEqual(['parameters', 'parametersMenu'])
     expect(guideForRoute(climate, '/help', '')).toMatchObject({
       active: false, to: `${mapPath}?layer=temperature&trial=climate`,
     })

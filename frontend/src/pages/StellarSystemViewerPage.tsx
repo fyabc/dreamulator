@@ -29,6 +29,9 @@ import { useCelestialName } from '../i18n/celestialNames'
 import { decodePngToFloat32, generatePlanetTexture } from '../viewers/map/utils/imageCodec'
 import type { SelectedBody } from '../viewers/InfoPanel'
 import type { StellarFocusMode } from '../viewers/utils/stellarCamera'
+import MapTopStatusBar from '../components/map/MapTopStatusBar'
+import WorldContextSlot from '../components/map/WorldContextSlot'
+import { useWorldParameterWorkspace } from '../components/world/worldParameterWorkspace'
 
 const actionClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border border-space-border px-2.5 text-sm font-medium text-gray-200 hover:bg-space-surface'
 const combineQueryData = <Data,>(results: { data?: Data }[]) => results.map(({ data }) => data)
@@ -36,6 +39,7 @@ const combineQueryData = <Data,>(results: { data?: Data }[]) => results.map(({ d
 export default function StellarSystemViewerPage() {
   const { t } = useTranslation('common')
   const { worldName } = useParams<{ worldName: string }>()
+  const editor = useWorldParameterWorkspace()
   const celestialName = useCelestialName(worldName)
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -258,6 +262,12 @@ export default function StellarSystemViewerPage() {
 
   return (
     <div className="atlas-system-workspace flex flex-col">
+      {worldName && (selectedPlanetId || bodies[0]?.id) && <WorldContextSlot>
+        <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
+          planet={selectedPlanetId ?? bodies[0].id} resultReady={false} browserWorld={false}
+          awaitingBuild={false} mode="official" hasResult={false} onModeChange={() => {}}
+          onRunClimate={() => editor?.openEditor('climate')} onBuilt={() => {}} />
+      </WorldContextSlot>}
       <header className="space-y-2 border-b border-space-border bg-space-bg px-3 py-2 sm:px-5 sm:py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
           <div className="flex min-w-0 items-center gap-2.5">

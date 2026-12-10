@@ -22,7 +22,7 @@ type Milestone =
   | { type: 'imported'; world: string }
   | { type: 'built' | 'backup'; world: string; branch?: string | null }
   | { type: 'forked'; world: string; planet: string; base: string | null; branch: string }
-  | { type: 'monthly' | 'labOpened' | 'regionOpened'; world: string }
+  | { type: 'monthly' | 'labOpened' | 'parametersOpened' | 'regionOpened'; world: string }
   | { type: 'regionResult'; world: string; planet: string; branch: string | null }
 
 const sameBranch = (left: string | null | undefined, right: string | null | undefined) =>
@@ -34,6 +34,9 @@ export function markMilestone(progress: TutorialProgress, event: Milestone): Tut
       step: progress.flow === 'browser' ? 'build' : 'parameters' } : progress
   }
   if (event.world !== progress.world) return progress
+  if (event.type === 'parametersOpened' && progress.step === 'parameters') {
+    return { ...progress, step: 'build', muted: false }
+  }
   if (event.type === 'built' && !event.branch && (progress.step === 'parameters' || progress.step === 'build')) {
     return { ...progress, step: 'map', muted: false }
   }
@@ -117,13 +120,13 @@ export function guideForRoute(progress: TutorialProgress, pathname: string, sear
   switch (progress.step) {
     case 'source': return { active: pathname === '/new-world' && route.query.get('start') === 'heightmap', to: tutorialStartPath,
       anchors: ['configure', 'upload'], chapter: 1 }
-    case 'parameters': return { active: route.detail && !route.branch, to: data, anchors: ['parameters'], chapter: 1 }
+    case 'parameters': return { active: route.detail && !route.branch, to: world, anchors: ['parameters', 'parametersMenu'], chapter: 1 }
     case 'build': return browser
       ? { active: route.detail && !route.branch, to: world, anchors: ['browserBuild'], chapter: 1 }
-      : { active: buildVisible && !route.branch, to: `${world}?tab=parameters`, anchors: ['building', 'build'], chapter: 1 }
+      : { active: buildVisible && !route.branch, to: world, anchors: ['building', 'build'], chapter: 1 }
     case 'map': return { active: route.detail && !route.branch, to: world, anchors: ['browserMap', 'map'], chapter: 2 }
     case 'monthly': return { active: tutorialMap, to: stepMap, anchors: ['monthly'], chapter: 2 }
-    case 'climate': return { active: tutorialMap, to: stepMap, anchors: ['lab'], chapter: 2 }
+    case 'climate': return { active: tutorialMap, to: stepMap, anchors: ['parameters', 'parametersMenu'], chapter: 2 }
     case 'region': return { active: tutorialMap, to: stepMap, anchors: ['regionOpen', 'regionForm', 'region'], chapter: 3 }
     case 'refine': return { active: route.region && !route.query.has('pack'), to: `/packs${progress.region ?? ''}`,
       anchors: ['regionResult', 'browserSave', 'refineRun', 'browserRefineRun', 'browserRefine', 'refine', 'regionTools'], chapter: 3 }

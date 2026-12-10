@@ -8,6 +8,8 @@ import type { LabParameter, ParameterLabState } from '../../api/parameterLab'
 import { worldParametersKey } from '../../api/worldParameters'
 import HoverHelp from '../HoverHelp'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
+import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
+import { useCelestialName } from '../../i18n/celestialNames'
 
 const labKey = (world: string, branch: string | null, planet: string) =>
   ['parameterLab', world, branch, planet] as const
@@ -36,27 +38,31 @@ function boundsOf(parameter: LabParameter) {
   }
 }
 
-export default function ParameterLab({ world, branch, planet, openBuild, onDraftCount }: {
+export default function ParameterLab({ world, branch, planet, onDraftCount, workspaceKey }: {
   world: string
   branch: string | null
   planet: string
-  openBuild?: () => void
-  onDraftCount?: (count: number) => void
+  onDraftCount: (id: string, count: number) => void
+  workspaceKey: string
 }) {
   const { t } = useTranslation('map')
+  const celestialName = useCelestialName(world)
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
-  const [draft, setDraft] = useState<Record<string, number>>({})
+  const storageKey = `dreamulator-world-planet-draft-v1:${workspaceKey}:${planet}`
+  const [initialDraft] = useState(() => readWorkspaceDraft<{ values: Record<string, number | null>; revision: string | null }>(storageKey))
+  const [draft, setDraft] = useState<Record<string, number>>(() =>
+    Object.fromEntries(Object.entries(initialDraft?.values ?? {}).map(([key, value]) => [key, value ?? NaN])))
   const [branchName, setBranchName] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const [savedState, setSavedState] = useState<ParameterLabState | null>(null)
-  const [baseRevision, setBaseRevision] = useState<string | null>(null)
+  const [baseRevision, setBaseRevision] = useState<string | null>(initialDraft?.revision ?? null)
 
   const query = useQuery({
     queryKey: labKey(world, branch, planet),
     queryFn: () => api.getParameterLab(world, planet, branch),
-    enabled: Boolean(world && planet),
+    enabled: Boolean(world),
     retry: false,
   })
   const state: ParameterLabState | undefined = query.data
@@ -68,19 +74,31 @@ export default function ParameterLab({ world, branch, planet, openBuild, onDraft
       .map(parameter => [parameter.id, draft[parameter.id]]),
   ), [state, draft])
   const changed = Object.keys(changedValues).length > 0
-  useEffect(() => { onDraftCount?.(Object.keys(changedValues).length) }, [changedValues, onDraftCount])
+  useEffect(() => {
+    const id = state?.planet ?? planet
+    if (id) onDraftCount(id, Object.keys(state ? changedValues : draft).length)
+  }, [changedValues, draft, onDraftCount, planet, state])
+  useEffect(() => {
+    writeWorkspaceDraft(storageKey, Object.keys(draft).length ? { values: draft, revision: baseRevision } : null)
+  }, [baseRevision, draft, storageKey])
   const valid = changed && (state?.parameters ?? []).every(parameter => {
-    if (draft[parameter.id] === undefined || !parameter.editable) return true
+    if (draft[parameter.id] === undefined) return true
+    if (!parameter.editable && parameter.reason !== 'fork') return false
     const value = draft[parameter.id]
     if (!Number.isFinite(value)) return false
     const { min, max, exclusiveMin } = boundsOf(parameter)
     if (min !== undefined && (exclusiveMin !== undefined ? value <= min : value < min)) return false
     return max === undefined || value <= max
   })
+  const requiresFork = Boolean(state?.parameters.some(parameter =>
+    parameter.reason === 'fork' && parameter.id in changedValues))
+  const canWrite = valid && !requiresFork && !state?.read_only
 
   const invalidateAfterSave = (next: ParameterLabState) => {
     setDraft({})
+    writeWorkspaceDraft(storageKey, null)
     setBaseRevision(null)
+    if (next.planet) onDraftCount(next.planet, 0)
     setSavedState(next)
     setMessage(t('parameterLab.saved'))
     queryClient.setQueryData(labKey(world, next.branch, next.planet ?? planet), next)
@@ -99,15 +117,18 @@ export default function ParameterLab({ world, branch, planet, openBuild, onDraft
     onSuccess: invalidateAfterSave,
   })
   const fork = useMutation({
-    mutationFn: () => api.saveParameterLabBranch(world, planet, branch, branchName.trim(), changedValues),
+    mutationFn: () => api.saveParameterLabBranch(world, planet, branch, branchName.trim(), changedValues,
+      { world: baseRevision ?? state!.revision }),
     onSuccess: (next) => {
       invalidateAfterSave(next)
-      if (next.branch) tutorialMilestone({ type: 'forked', world, planet, base: branch, branch: next.branch })
+      if (next.branch && next.planet) tutorialMilestone({ type: 'forked', world, planet: next.planet, base: branch, branch: next.branch })
       setBranchName('')
       if (!next.branch) return
       const params = new URLSearchParams(location.search)
       params.set('branch', next.branch)
-      params.set('trial', 'climate')
+      params.set('result', 'official')
+      params.delete('trial')
+      params.delete('climateResult')
       navigate(`${location.pathname}?${params}`)
     },
   })
@@ -136,24 +157,25 @@ export default function ParameterLab({ world, branch, planet, openBuild, onDraft
   return (
     <div className="space-y-3 text-xs">
       <p className="leading-relaxed text-gray-300">{t('parameterLab.description')}</p>
+      {state?.planet && <p className="truncate font-medium text-gray-200">{celestialName(state.planet)}</p>}
       {query.isPending && <p role="status" className="text-gray-300">{t('parameterLab.reading')}</p>}
       {query.isError && <p role="alert" className="text-red-200">{t('parameterLab.unavailable')}</p>}
       {state?.read_only && <p className="text-amber-200">{t('parameterLab.readOnly')}</p>}
       {state && <form className="space-y-3" onSubmit={event => {
         event.preventDefault()
-        if (valid && !busy) save.mutate()
+        if (canWrite && !busy) save.mutate()
       }}>
         {groups.map(({ group, parameters }) => <fieldset key={group} className="space-y-2" disabled={busy}>
           <legend className="mb-1 text-xs font-semibold text-gray-200">{t(`worlds:layer.${group}`)}</legend>
           {parameters.map(parameter => {
             const key = parameter.id.split('.').pop() ?? parameter.id
             const value = draft[parameter.id] ?? parameter.value
-            const blocked = !parameter.editable
+            const blocked = !parameter.editable && parameter.reason !== 'fork'
             return <label key={parameter.id} className="flex items-center justify-between gap-2 text-gray-300"
               title={t(`parameterLab.params.${key}.help`)}>
               <span className="min-w-0">
                 {t(`parameterLab.params.${key}.label`)}
-                {blocked && <span className="ml-1 text-[10px] text-amber-200">
+                {!parameter.editable && <span className="ml-1 text-[10px] text-amber-200">
                   {parameter.reason === 'fork' ? t('parameterLab.forkBlocked') : t('parameterLab.missing')}
                 </span>}
               </span>
@@ -174,19 +196,25 @@ export default function ParameterLab({ world, branch, planet, openBuild, onDraft
           {t('parameterLab.impact', { layers: affected.map(layer => t(`worlds:layer.${layer}`)).join(t('buildPlan.listSeparator')) })}
         </p>}
         <div className="flex flex-wrap items-center gap-2">
-          <button type="submit" disabled={!valid || busy}
+          <button type="submit" disabled={!canWrite || busy}
             className="atlas-tool-button min-h-9 text-xs">
             {save.isPending ? t('parameterLab.saving') : t('parameterLab.save')}
           </button>
           {message && <span role="status" className="text-green-300">{message}</span>}
-          {conflict && <button type="button" onClick={() => { setDraft({}); setMessage(null); void query.refetch() }}
+          {conflict && <button type="button" onClick={() => {
+            void query.refetch().then(next => {
+              if (!next.data) return
+              setBaseRevision(next.data.revision)
+              save.reset()
+              fork.reset()
+            })
+          }}
             className="atlas-tool-button min-h-9 text-xs">{t('parameterLab.reload')}</button>}
         </div>
         {errorMessage && <p role="alert" className="text-red-200">{errorMessage}</p>}
         {savedState?.start_layer && message && <div className="flex items-center gap-2">
           <span className="text-gray-400">{t('parameterLab.startLayer', { layer: t(`worlds:layer.${savedState.start_layer}`) })}</span>
           <button type="button" onClick={() => {
-            openBuild?.()
             window.dispatchEvent(new CustomEvent('dreamulator:open-build-plan'))
           }} className="text-neon-cyan underline underline-offset-4">{t('parameterLab.goBuild')}</button>
         </div>}
