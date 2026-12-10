@@ -357,6 +357,7 @@ export default function GlobeViewerPage() {
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanet?.name ?? selectedPlanet ?? t('title.globe')} view="globe"
+        runBarRef={trial.attachRunBar}
         bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
           nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
         notice={<LayerSourceSelect model={layerSource} />}

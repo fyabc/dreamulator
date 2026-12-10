@@ -36,6 +36,18 @@
     "timeView": "EPS time view",
     "modelMonth": "Year {{year}}, month {{month}}",
     "sampleSteps": "Steps averaged",
+    "runBar": {
+      "title": "EPS run controls",
+      "start": "Start EPS",
+      "clear": "Clear",
+      "clearHelp": "Stop EPS and remove its result from the map. Saved checkpoints stay available.",
+      "show": "Show EPS on map",
+      "details": "Run details",
+      "location": "Runs with WebGPU in this browser. Checkpoints are saved in this browser.",
+      "settingsHint": "EPS runs with WebGPU in this browser. These settings apply the next time you start EPS from the map toolbar.",
+      "stepsPerSecond": "steps/s",
+      "framesPerSecond": "map updates/s"
+    },
     "checkpoint": {
       "save": "Save checkpoint",
       "pauseAndSave": "Pause and save",

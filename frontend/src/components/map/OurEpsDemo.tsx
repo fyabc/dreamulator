@@ -1,91 +1,116 @@
-import type { ReactNode } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { stockSpectralGrids } from '../../eps/stockSpectralGrid'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { FieldValue } from './MapInspectorFields'
 
-export function EpsTrialControls({ trial, inputReady, inputBlocker, co2AssumedZero, settings, onRun, onRestore }: {
-  trial: OurEpsDemo; inputReady: boolean; inputBlocker?: string | null; co2AssumedZero?: true
-  settings: (disabled: boolean) => ReactNode; onRun: () => void; onRestore: () => void
+export function EpsRunBar({ trial, inputReady, inputBlocker, canStart, viewing, onRun, onRestore, onShow, onClear }: {
+  trial: OurEpsDemo
+  inputReady: boolean
+  inputBlocker: string | null
+  canStart: boolean
+  viewing: boolean
+  onRun: () => void
+  onRestore: () => void
+  onShow: () => void
+  onClear: () => void
 }) {
   const { t, i18n } = useTranslation('playground')
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const detailsId = useId()
   const running = ['loading', 'running', 'pausing', 'paused'].includes(trial.status)
   const saving = trial.checkpointStatus === 'saving'
   const canSave = trial.status === 'running' || trial.status === 'paused'
   const number = (value: number, digits = 1) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
-  return <div className="space-y-3">
-    <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.world.description')}</p>
-    {inputReady && !inputBlocker && co2AssumedZero && <p className="text-xs text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
-    {settings(running)}
-    <label className="flex items-center justify-between gap-2 text-xs text-gray-300">
-      <span>{t('epsPreview.world.resolution')}</span>
-      <select value={trial.resolution} disabled={running}
-        onChange={event => trial.setResolution(event.target.value === '42' ? 42 : 21)}
-        className="rounded border border-space-border bg-space-surface px-2 py-1.5 text-xs text-gray-200 disabled:opacity-70">
-        {Object.values(stockSpectralGrids).map(grid => <option key={grid.truncation} value={grid.truncation}>
-          T{grid.truncation} · {grid.longitudes} × {grid.latitudes}
-        </option>)}
-      </select>
-    </label>
-    <div className="flex flex-wrap gap-2">
-      {running
-        ? <button type="button" className="atlas-tool-button min-h-9 text-xs"
+  const frame = trial.result?.frame
+  const date = frame?.modelDate
+  const button = 'atlas-tool-button min-h-9 text-xs'
+  return <section aria-label={t('epsPreview.runBar.title')} className="space-y-1.5 border-t border-space-border py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <strong className="font-semibold text-gray-100">EPS{trial.runResolution !== null && ` T${trial.runResolution}`}</strong>
+        <span role="status" className="text-gray-300">{t(`epsPreview.status.${trial.status}`)}</span>
+        {date && <span className="tabular-nums text-gray-300" data-testid="eps-run-date">{t('epsPreview.modelTime', {
+          ...date, hour: String(date.hour).padStart(2, '0'), minute: String(date.minute).padStart(2, '0'),
+        })}</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {running ? <button type="button" className={button}
             disabled={saving || trial.status === 'loading' || trial.status === 'pausing'}
             onClick={trial.status === 'paused' ? trial.resume : trial.pause}>
             {t(trial.status === 'paused' ? 'epsPreview.resume' : 'epsPreview.pause')}
           </button>
-        : <button type="button" className="atlas-tool-button min-h-9 text-xs"
+        : canStart && <button type="button" className={`${button} font-semibold text-neon-cyan`}
             disabled={!inputReady || Boolean(inputBlocker)} onClick={onRun}>
-            {t(trial.status === 'idle' ? 'action.run' : 'action.recompute')}
+            {t('epsPreview.runBar.start')}
           </button>}
-      {running && <button type="button" className="atlas-tool-button min-h-9 text-xs" disabled={saving} onClick={trial.stop}>{t('epsPreview.stop')}</button>}
-      {(canSave || saving) && <button type="button" className="atlas-tool-button min-h-9 text-xs"
-        disabled={saving} onClick={() => { void trial.save() }} title={t('epsPreview.checkpoint.help')}>
-        {t(saving ? 'epsPreview.checkpoint.saving' : trial.status === 'running' ? 'epsPreview.checkpoint.pauseAndSave' : 'epsPreview.checkpoint.save')}
-      </button>}
-      {!running && trial.savedCheckpoint && <button type="button" className="atlas-tool-button min-h-9 text-xs"
-        disabled={!inputReady} onClick={onRestore}>{t('epsPreview.checkpoint.restore')}</button>}
+        {running && <button type="button" className={button} disabled={saving} onClick={trial.stop}>{t('epsPreview.stop')}</button>}
+        {(canSave || saving) && <button type="button" className={button}
+          disabled={saving} onClick={() => { void trial.save() }} title={t('epsPreview.checkpoint.help')}>
+          {t(saving ? 'epsPreview.checkpoint.saving' : trial.status === 'running' ? 'epsPreview.checkpoint.pauseAndSave' : 'epsPreview.checkpoint.save')}
+        </button>}
+        {trial.active && <button type="button" className={button} disabled={saving} onClick={() => {
+          setDetailsOpen(false)
+          onClear()
+        }} title={t('epsPreview.runBar.clearHelp')}>{t('epsPreview.runBar.clear')}</button>}
+        {!running && trial.savedCheckpoint && <button type="button" className={button}
+          disabled={!inputReady} onClick={onRestore} title={t('epsPreview.checkpoint.available', {
+            resolution: trial.savedCheckpoint.resolution, step: number(trial.savedCheckpoint.step, 0),
+          })}>{t('epsPreview.checkpoint.restore')}</button>}
+        {!viewing && trial.result && <button type="button" className={button} onClick={onShow}>{t('epsPreview.runBar.show')}</button>}
+        {(trial.forcing || trial.error) && <button type="button" className={button} aria-expanded={detailsOpen}
+          aria-controls={detailsId} onClick={() => setDetailsOpen(open => !open)}>{t('epsPreview.runBar.details')}</button>}
+      </div>
     </div>
-    {trial.savedCheckpoint && <p className="text-xs text-gray-300" title={t('epsPreview.checkpoint.help')}>
-      {t('epsPreview.checkpoint.available', { resolution: trial.savedCheckpoint.resolution, step: number(trial.savedCheckpoint.step, 0) })}
-    </p>}
+    {(trial.forcing || trial.error) && <div id={detailsId} hidden={!detailsOpen}
+      className="max-h-[24dvh] space-y-1 overflow-auto border border-space-border bg-space-bg p-2 text-gray-300">
+      <p>{t('epsPreview.runBar.location')}</p>
+      {trial.forcing && <>
+        <p data-testid="eps-forcing">{t('epsPreview.world.orbit', {
+          flux: number(trial.forcing.stellarFluxWPerM2), orbit: number(trial.forcing.orbitalPeriodDays, 4),
+          rotation: number(trial.forcing.rotationPeriodDays, 4), tilt: number(trial.forcing.obliquityDeg, 2),
+          eccentricity: number(trial.forcing.eccentricity, 5),
+        })}</p>
+        <p>{t('epsPreview.world.atmosphere', {
+          pressure: number(trial.forcing.seaLevelPressurePa / 100), co2: number(trial.forcing.co2MoleFraction * 1e6),
+        })}</p>
+      </>}
+      {trial.surface && <p>
+        {trial.grid && <span data-testid="eps-grid">{trial.grid.longitudeCount} × {trial.grid.latitudeCentersDeg.length} · </span>}
+        {t('epsPreview.world.landCells')}: <span data-testid="eps-land-cells">{number(trial.surface.landCells)}</span>
+        {' · '}{t('epsPreview.world.peak')}: <span data-testid="eps-peak">{number(trial.surface.peakM)} m</span>
+      </p>}
+      {frame && <p className="tabular-nums">
+        {t('epsPreview.step')}: {number(frame.step, 0)}
+        {trial.rates && <> · {number(trial.rates.stepsPerSecond)} {t('epsPreview.runBar.stepsPerSecond')}
+          {' · '}{number(trial.rates.framesPerSecond)} {t('epsPreview.runBar.framesPerSecond')}</>}
+      </p>}
+      {trial.device && <p className="break-words">{trial.device}</p>}
+      {trial.error && <p className="break-words text-amber-200" role="alert">{trial.error}</p>}
+    </div>}
     {trial.checkpointStatus && trial.checkpointStatus !== 'saving' &&
-      <p role={trial.checkpointStatus === 'saved' ? 'status' : 'alert'} className="text-xs text-gray-300">
+      <p role={trial.checkpointStatus === 'saved' ? 'status' : 'alert'} className="text-gray-300">
         {t(`epsPreview.checkpoint.${trial.checkpointStatus}`)}
       </p>}
-    {(!inputReady || inputBlocker) && !running && <p role="status" className="text-xs text-gray-300">
+    {canStart && !running && (!inputReady || inputBlocker) && <p role="status" className="text-amber-200">
       {t(inputBlocker ? `ebm.error.${inputBlocker}` : 'epsPreview.world.inputUnavailable')}
     </p>}
-    {trial.status !== 'idle' && <p role="status" className="text-sm text-gray-100">
-      {t(trial.status === 'loading' ? 'epsPreview.world.loading' : `epsPreview.status.${trial.status}`)}
-    </p>}
-    {trial.error && <details className="text-xs text-gray-300">
-      <summary>{t('epsPreview.details')}</summary><p className="mt-1 break-words" role="alert">{trial.error}</p>
-    </details>}
-    {trial.forcing && <details className="space-y-1 text-xs text-gray-300">
-      <summary>{t('epsPreview.world.forcing')}</summary>
-      <p data-testid="eps-forcing">{t('epsPreview.world.orbit', {
-        flux: number(trial.forcing.stellarFluxWPerM2),
-        orbit: number(trial.forcing.orbitalPeriodDays, 4),
-        rotation: number(trial.forcing.rotationPeriodDays, 4),
-        tilt: number(trial.forcing.obliquityDeg, 2),
-        eccentricity: number(trial.forcing.eccentricity, 5),
-      })}</p>
-      <p>{t('epsPreview.world.atmosphere', {
-        pressure: number(trial.forcing.seaLevelPressurePa / 100),
-        co2: number(trial.forcing.co2MoleFraction * 1e6),
-      })}</p>
-    </details>}
-    {trial.surface && <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 border-t border-space-border pt-3 text-xs tabular-nums text-gray-200">
-      {trial.grid && <><dt>{t('epsPreview.world.runGrid')}</dt>
-        <dd data-testid="eps-grid" className="text-right">{trial.grid.longitudeCount} × {trial.grid.latitudeCentersDeg.length}</dd></>}
-      <dt>{t('epsPreview.world.landCells')}</dt><dd data-testid="eps-land-cells" className="text-right">{number(trial.surface.landCells)}</dd>
-      <dt>{t('epsPreview.world.peak')}</dt><dd data-testid="eps-peak" className="text-right">{number(trial.surface.peakM)} m</dd>
-      <dt>{t('epsPreview.stepRate')}</dt><dd className="text-right">{trial.rates ? number(trial.rates.stepsPerSecond) : '—'}</dd>
-      <dt title={t('epsPreview.frameRateHelp')}>{t('epsPreview.frameRate')}</dt><dd className="text-right">{trial.rates ? number(trial.rates.framesPerSecond) : '—'}</dd>
-      {trial.device && <><dt>WebGPU</dt><dd className="break-words text-right">{trial.device}</dd></>}
-    </dl>}
-  </div>
+  </section>
+}
+
+export function EpsResolutionPicker({ value, onChange, disabled }: {
+  value: OurEpsDemo['resolution']; onChange: OurEpsDemo['setResolution']; disabled: boolean
+}) {
+  const { t } = useTranslation('playground')
+  return <label className="flex items-center justify-between gap-2 text-xs text-gray-300">
+    <span>{t('epsPreview.world.resolution')}</span>
+    <select value={value} disabled={disabled} onChange={event => onChange(event.target.value === '42' ? 42 : 21)}
+      className="rounded border border-space-border bg-space-surface px-2 py-1.5 text-xs text-gray-200">
+      {Object.values(stockSpectralGrids).map(grid => <option key={grid.truncation} value={grid.truncation}>
+        T{grid.truncation} · {grid.longitudes} × {grid.latitudes}
+      </option>)}
+    </select>
+  </label>
 }
 
 /** The default view follows the integrator. Choosing a month holds that completed window. */

@@ -16,7 +16,7 @@ export interface MapBodyMenu {
   onSelect: (id: string) => void
 }
 
-export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, layersOpen, onToggleLayers, notice, children }: {
+export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, layersOpen, onToggleLayers, notice, runBarRef, children }: {
   title: string
   subtitle?: string
   view: 'map' | 'globe' | 'region'
@@ -32,6 +32,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   layersOpen: boolean
   onToggleLayers?: () => void
   notice?: ReactNode
+  runBarRef?: Ref<HTMLDivElement>
   children?: ReactNode
 }) {
   const { t } = useTranslation('map')
@@ -102,6 +103,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
         <MapHelpLink section={view === 'region' ? 'packs' : view === 'map' ? 'map-controls' : 'globe-viewer'}
           label={t(view === 'region' ? 'packs.help' : 'control.helpButton')} />
       </div>
+      {runBarRef && <div ref={runBarRef} className="col-span-full row-start-3 min-w-0 empty:hidden" />}
     </header>
   )
 }

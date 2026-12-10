@@ -36,6 +36,18 @@
     "timeView": "EPS 时间视图",
     "modelMonth": "第 {{year}} 年 {{month}} 月",
     "sampleSteps": "累计步数",
+    "runBar": {
+      "title": "EPS 运行控制",
+      "start": "启动 EPS",
+      "clear": "清除",
+      "clearHelp": "结束本次 EPS 运行并清除地图上的结果，保留已保存的断点。",
+      "show": "在地图显示 EPS",
+      "details": "运行详情",
+      "location": "在此浏览器使用 WebGPU 计算，断点也保存在此浏览器。",
+      "settingsHint": "EPS 使用此浏览器的 WebGPU 计算。这里的参数用于下次从地图工具栏启动 EPS。",
+      "stepsPerSecond": "步/秒",
+      "framesPerSecond": "地图更新/秒"
+    },
     "checkpoint": {
       "save": "保存断点",
       "pauseAndSave": "暂停并保存",

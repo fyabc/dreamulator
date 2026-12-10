@@ -22,6 +22,7 @@ function initialDemoLayers(): LayerState {
 export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) {
   const enabled = allowed && loadOurEpsDemo !== null
   const [resolution, setResolution] = useState<StockSpectralResolution>(21)
+  const [runResolution, setRunResolution] = useState<StockSpectralResolution | null>(null)
   const [grid, setGrid] = useState<EpsLiveGrid | null>(null)
   const [visible, setVisible] = useState(false)
   const [status, setStatus] = useState<EpsPreviewStatus | 'idle'>('idle')
@@ -56,6 +57,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
     setRecentMonths([])
     selectMonth(null)
     setStatus('idle')
+    setRunResolution(null)
     setCheckpointStatus(null)
     setError(null)
     setDevice(null)
@@ -102,6 +104,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
   const countRenderedFrame = useCallback(() => { counters.current.frames++ }, [])
   const start = (readInput: EpsInputReader, restart?: StockMapCheckpoint) => {
     if (!enabled || !loadOurEpsDemo) return
+    const selectedResolution = restart?.resolution ?? resolution
     closeWorker()
     const request = new AbortController()
     pending.current = request
@@ -115,7 +118,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
     setDevice(null)
     setError(null)
     setCheckpointStatus(null)
-    if (restart) setResolution(restart.resolution)
+    setRunResolution(selectedResolution)
     setStatus('loading')
     setVisible(true)
     void loadOurEpsDemo().then(({ startOurEpsPreview }) => {
@@ -124,7 +127,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
       // Restore the experiment's overrides, then let the solver check the effective inputs.
       const forcing = restart ? { ...input.forcing, rotationPeriodDays: restart.rotationPeriodDays,
         obliquityDeg: restart.obliquityDeg } : input.forcing
-      control.current = startOurEpsPreview({ ...input, forcing }, restart?.resolution ?? resolution, {
+      control.current = startOurEpsPreview({ ...input, forcing }, selectedResolution, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
         month: month => setRecentMonths(previous => [...previous.slice(1 - stockMapMonthHistory), month]),
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
@@ -167,7 +170,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
   }
   return { enabled, active, status, result, months, selectedMonth, selectMonth, displayed: selectedMonth ?? result,
     savedCheckpoint, checkpointStatus, save, restore,
-    error, device, surface, forcing, resolution, setResolution, grid, layers, setLayers, rates, countRenderedFrame,
+    error, device, surface, forcing, resolution, setResolution, runResolution, grid, layers, setLayers, rates, countRenderedFrame,
     start, stop, exit, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
 

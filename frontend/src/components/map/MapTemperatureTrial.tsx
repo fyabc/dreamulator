@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -9,22 +10,27 @@ import { climateTrialOptionsKey, validClimateTrialParameters } from '../../api/c
 import type { ClimateTrialParameters, ClimateTrialResult } from '../../api/climateTrials'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import type { EpsMapSource } from '../../viewers/map/useEpsMapSource'
-import { EpsTrialControls } from './OurEpsDemo'
+import { EpsResolutionPicker, EpsRunBar } from './OurEpsDemo'
 import { ClimateModelPicker } from '../../playground/ClimateModelPicker'
 import { persistClimateWorkspaceDraft, readClimateWorkspaceDraft, type ClimateEditScope } from '../../playground/climateWorkspaceDraft'
 
 const EbmClimateLab = lazy(() => import('../../playground/EbmClimateLab'))
 const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
-export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedError, epsDemo, epsSource, onRunEps, onRestoreEps, referenceOnly, onDraftCount }: {
+export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedError, epsDemo, epsSource,
+  epsRunHost, viewingEps, onRunEps, onRestoreEps, onShowEps, onClearEps, referenceOnly, onDraftCount }: {
   open: boolean
   search: URLSearchParams
-  onResult: (result: ClimateTrialResult) => void
+  onResult: (result: ClimateTrialResult, show?: boolean) => void
   onShow: () => void
   onSavedError: () => void
   epsDemo?: OurEpsDemo
   epsSource?: EpsMapSource | null
+  epsRunHost: HTMLElement | null
+  viewingEps: boolean
   onRunEps: (parameters: ClimateTrialParameters) => void
   onRestoreEps: () => void
+  onShowEps: () => void
+  onClearEps: () => void
   onDraftCount: (count: number) => void
   referenceOnly: boolean
 }) {
@@ -148,22 +154,15 @@ export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedErr
     })
     save.reset()
   }
-  const settings = (disabled: boolean) => {
-    const activeForcing = disabled ? epsDemo?.forcing : null
-    const values = activeForcing ? {
-      axial_tilt_deg: activeForcing.obliquityDeg, rotation_period_days: activeForcing.rotationPeriodDays,
-    } : parameters
-    return values && <TrialParameters values={values} disabled={disabled || save.isPending} onChange={change} />
-  }
+  const settings = (disabled: boolean) => parameters &&
+    <TrialParameters values={parameters} disabled={disabled || save.isPending} onChange={change} />
+  const epsSelected = model === 'eps'
   const content = referenceOnly
     ? <p role="status" className="text-xs leading-relaxed text-gray-300">{t('ebm.error.reference_anchor')}</p>
     : <>
     {(!saved || epsDemo) && <div className="mb-3">
       <ClimateModelPicker value={model} fastBlocker={fastBlocker} epsBlocker={epsBlocker}
-        epsAvailable={Boolean(epsDemo)} onChange={value => {
-        if (value === 'ebm') epsDemo?.exit()
-        setModel(value)
-      }} />
+        epsAvailable={Boolean(epsDemo && epsRunHost)} onChange={setModel} />
     </div>}
     {!saved && <div className="mb-3 space-y-1.5 border-b border-space-border pb-2 text-xs">
       {formal && <label className="flex items-center justify-between gap-1 text-gray-300">
@@ -221,17 +220,26 @@ export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedErr
       {savedInputs && <p role="status" className="text-green-300">{t('workspace.saved')}</p>}
       </div>
     )}
-    {model === 'eps' && epsDemo && <EpsTrialControls trial={epsDemo} inputReady={Boolean(epsSource?.read)}
-      inputBlocker={parameters && !valid ? 'params' : epsBlocker} co2AssumedZero={epsForcing?.co2AssumedZero}
-      settings={settings} onRun={() => { if (valid) onRunEps(parameters) }} onRestore={onRestoreEps} />}
-    <div hidden={model === 'eps'}>
+    {epsSelected && epsDemo && <div className="space-y-3">
+      <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.runBar.settingsHint')}</p>
+      {epsForcing?.co2AssumedZero && <p className="text-xs text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
+      {settings(false)}
+      <EpsResolutionPicker value={epsDemo.resolution} onChange={epsDemo.setResolution} disabled={save.isPending} />
+    </div>}
+    {epsDemo && epsRunHost && (epsSelected || epsDemo.active || epsDemo.savedCheckpoint) && createPortal(
+      <EpsRunBar trial={epsDemo} canStart={epsSelected} inputReady={Boolean(epsSource?.read)}
+        inputBlocker={parameters && !valid ? 'params' : epsBlocker} viewing={viewingEps}
+        onRun={() => { if (valid) onRunEps(parameters) }} onRestore={onRestoreEps} onShow={onShowEps} onClear={onClearEps} />,
+      epsRunHost,
+    )}
+    <div hidden={epsSelected}>
       {import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && !isStaticMode() && !saved &&
         <Link to="/dev/eps" state={{ backTo: location.pathname + location.search }} className="atlas-tool-button mb-3 text-xs">
           {t('epsPreview.open')}
         </Link>}
       <Suspense fallback={<p role="status" className="text-xs text-gray-400">{t('ebm.readingInputs')}</p>}>
         {saved ? <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
-          : <EbmClimateLab search={search} open={open && model === 'ebm'} onResult={onResult} onShow={onShow}
+          : <EbmClimateLab search={search} open={open && model === 'ebm'} onResult={result => onResult(result, !epsSelected)} onShow={onShow}
               inputs={inputs} blocker={fastBlocker} parameters={parameters} settings={model === 'ebm' ? settings : undefined} />}
       </Suspense>
     </div>

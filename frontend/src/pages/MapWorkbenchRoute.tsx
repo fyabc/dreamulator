@@ -67,6 +67,8 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const { enabled: developerMode } = useDeveloperMode()
   const staticMode = isStaticMode()
   const [epsSource, setEpsSource] = useState<EpsMapSource | null>(null)
+  const [runBarHost, setRunBarHost] = useState<HTMLDivElement | null>(null)
+  const [trialEngine, setTrialEngine] = useState<'ebm' | 'eps'>('ebm')
   const [visited, setVisited] = useState(climateOpen || Boolean(saved))
   useEffect(() => { if (climateOpen) setVisited(true) }, [climateOpen])
   const [revision, setRevision] = useState(0)
@@ -94,6 +96,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     (browserWorld && hasProjectHeightmap(browserWorld))), world && planet ? JSON.stringify([world, planet, branch]) : null)
   // The result source lives in the URL so refresh, share and back/forward keep it.
   const mode: MapMode = referenceOnly ? 'official' : resolveMapMode(search.get(RESULT_MODE_PARAM), saved)
+  const viewingEps = mode === 'trial' && eps.active && (trialEngine === 'eps' || !ebmResult)
   const input = useMemo(() => {
     const params = new URLSearchParams({ world: world ?? '', planet: planet ?? '' })
     if (branch) params.set('branch', branch)
@@ -113,20 +116,26 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     writeResultMode(next)
     if (next === 'trial' && !hasResult) openEditor('climate')
   }, [writeResultMode, hasResult, openEditor, referenceOnly])
-  const showTrial = useCallback(() => {
-    if (!ebmResult) setLayerState(trialLayerState('temperature'))
-    selectMode('trial')
-  }, [ebmResult, selectMode])
-  const reportEbmResult = useCallback((result: ClimateTrialResult) => {
+  const showEbm = useCallback(() => {
+    setTrialEngine('ebm')
+    writeResultMode('trial')
+  }, [writeResultMode])
+  const showEps = () => {
+    setTrialEngine('eps')
+    writeResultMode('trial')
+  }
+  const reportEbmResult = useCallback((result: ClimateTrialResult, show = true) => {
     setEbmResult(result)
-    if (!saved) showTrial()
-  }, [saved, showTrial])
+    if (!ebmResult) setLayerState(trialLayerState('temperature'))
+    if (!saved && show) showEbm()
+  }, [ebmResult, saved, showEbm])
   const showSavedError = useCallback(() => { openEditor('climate') }, [openEditor])
   const session: MapTemperatureTrialSession = {
-    ebm: mode === 'trial' && ebmResult ? {
+    ebm: mode === 'trial' && !viewingEps && ebmResult ? {
       result: ebmResult, layers: layerState, setLayers: setLayerState, time: trialTime, setTime: setTrialTime,
     } : null,
-    epsDemo: mode === 'trial' && eps.active ? eps : null,
+    epsDemo: viewingEps ? eps : null,
+    attachRunBar: eps.enabled ? setRunBarHost : undefined,
     registerEpsSource: eps.enabled ? setEpsSource : undefined,
     hasResult, mode, open: Boolean(editor?.open && !clean), openPanel: openEditor, closePanel: closeEditor,
     selectMode,
@@ -147,28 +156,32 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     },
   }
   const climateLab = <MapTemperatureTrial search={input}
-    open={climateOpen} onResult={reportEbmResult} onShow={showTrial}
+    open={climateOpen} onResult={reportEbmResult} onShow={showEbm}
     onSavedError={showSavedError} epsSource={epsSource}
     referenceOnly={referenceOnly}
     onDraftCount={handleClimateDraft}
-    epsDemo={eps.enabled ? { ...eps, exit: () => {
+    epsDemo={eps.enabled ? eps : undefined}
+    epsRunHost={inMap ? runBarHost : null}
+    viewingEps={viewingEps} onShowEps={showEps}
+    onClearEps={() => {
       eps.exit()
-      if (eps.active && mode === 'trial' && !ebmResult) writeResultMode('official')
-    } } : undefined}
+      setTrialEngine('ebm')
+      if (viewingEps) writeResultMode('official')
+    }}
     onRunEps={parameters => {
       if (!eps.enabled || !epsSource?.read || !epsSource.forcing || !validClimateTrialParameters(parameters)) return
       const { read, forcing: worldForcing } = epsSource
       const forcing = epsForcingWithTrialParameters(worldForcing, parameters)
       if (forcing.legacyRadiationBlocker || stellarSynchronizationBlocker(forcing.rotationPeriodDays, forcing.orbitalPeriodDays)) return
       eps.start(() => ({ ...read(), forcing }))
-      writeResultMode('trial')
+      showEps()
     }}
     onRestoreEps={() => {
-      if (epsSource?.read && eps.restore(epsSource.read)) writeResultMode('trial')
+      if (epsSource?.read && eps.restore(epsSource.read)) showEps()
     }} />
   return <>
     <Outlet context={session} />
-    {scope && (climateOpen || visited) && editor?.climateHost && createPortal(climateLab, editor.climateHost, scope)}
+    {scope && (climateOpen || visited || eps.savedCheckpoint) && editor?.climateHost && createPortal(climateLab, editor.climateHost, scope)}
   </>
 }
 

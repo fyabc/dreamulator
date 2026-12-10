@@ -37,6 +37,7 @@ export type EbmMapView = {
 export type MapTemperatureTrialSession = {
   ebm: EbmMapView | null
   epsDemo: OurEpsDemo | null
+  attachRunBar?: (host: HTMLDivElement | null) => void
   registerEpsSource?: (source: EpsMapSource | null) => void
   open: boolean
   mode: MapMode
