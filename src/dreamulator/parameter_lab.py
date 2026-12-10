@@ -23,6 +23,8 @@ import yaml
 from ruamel.yaml import YAML
 
 from dreamulator.branch_manager import BranchManager
+from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateForcing
+from dreamulator.models.branch import ClimateSource
 from dreamulator.models.layers import Layer, get_layer_index
 from dreamulator.parameter_registry import ParameterSpec, load_registry
 from dreamulator.resolver import LayerResolver
@@ -245,12 +247,13 @@ def _affected_layers(values: dict[str, float]) -> list[Layer]:
     return sorted(layers, key=get_layer_index)
 
 
-def _save_yaml(path: Path, mutate: Callable[[Any], None]) -> None:
-    text = path.read_text(encoding="utf-8")
+def _save_yaml(path: Path, mutate: Callable[[Any], None], source: Path | None = None) -> None:
+    source = source or path
+    text = source.read_text(encoding="utf-8") if source.is_file() else "{}\n"
     newline = "\r\n" if "\r\n" in text else "\n"
     editor = YAML()
     editor.preserve_quotes = True
-    data = editor.load(text)
+    data = editor.load(text) or {}
     mutate(data)
     buffer = StringIO()
     editor.dump(data, buffer)
@@ -337,10 +340,17 @@ def save_as_branch(
     name: str,
     planet_id: str | None,
     values: dict[str, float],
+    *,
+    climate_revision: str | None = None,
 ) -> dict[str, Any]:
     """Create a branch at the earliest consumer layer and save the values."""
     if not values:
         raise ValueError("No parameter values were provided")
+    if climate_revision is not None:
+        base = read_climate_lab(world_dir, base_branch, planet_id, read_only=False)
+        if base["revision"] != climate_revision:
+            raise ParameterLabConflictError("revision")
+        _climate_values(values)
     affected = _affected_layers(values)
     fork_layer = affected[0]
     manager = BranchManager(world_dir)
@@ -354,6 +364,18 @@ def save_as_branch(
             revision=None,
             read_only=False,
         )
+        if climate_revision is not None:
+            # A world-level edit must take effect even if its parent had a climate override.
+            source = _climate_forcing_path(world_dir, name)
+            if source is not None:
+                forcing = BranchClimateForcing.model_validate(_load_yaml(source))
+                removed = {
+                    field: None
+                    for field in _climate_values(values)
+                    if getattr(forcing, field) is not None
+                }
+                if removed:
+                    _write_climate_forcing(world_dir, name, removed, source)
     except Exception:
         manager.delete_branch(name)
         raise
@@ -362,3 +384,133 @@ def save_as_branch(
     state["affected"] = [layer.value for layer in affected]
     state["start_layer"] = fork_layer.value
     return state
+
+
+_CLIMATE_PARAMETER_FIELDS = {
+    "planet.axial_tilt_deg": "axial_tilt_deg",
+    "planet.rotation_period_days": "rotation_period_days",
+}
+
+
+def _climate_values(values: dict[str, float]) -> dict[str, float]:
+    if not values or not values.keys() <= _CLIMATE_PARAMETER_FIELDS.keys():
+        raise ValueError("The climate editor accepts tilt and rotation")
+    updated = {_CLIMATE_PARAMETER_FIELDS[key]: value for key, value in values.items()}
+    BranchClimateForcing.model_validate(updated)
+    return updated
+
+
+def _climate_forcing_path(world_dir: Path, branch: str | None) -> Path | None:
+    resolver = LayerResolver(world_dir, branch)
+    directory = resolver.get_input_dir(Layer.CLIMATE)
+    root = world_dir / "layers" / "climate" / "input"
+    for location in (directory, root):
+        if location is not None and (location / CLIMATE_FORCING_FILENAME).is_file():
+            return location / CLIMATE_FORCING_FILENAME
+    return None
+
+
+def read_climate_lab(
+    world_dir: Path, branch: str | None, planet_id: str | None, *, read_only: bool
+) -> dict[str, Any]:
+    """Read climate overrides and their revision alongside inherited world inputs."""
+    from dreamulator.engine.physical_inputs import load_planets
+
+    state = read_lab(world_dir, branch, planet_id, read_only=read_only)
+    planets_path = LayerResolver(world_dir, branch).find_input_file(
+        Layer.GEOLOGICAL, "planets.yaml"
+    )
+    planets = load_planets(planets_path)[0] if planets_path is not None else []
+    if not planets or planets[0].id != state["planet"]:
+        raise ParameterLabUnavailableError("Only the primary planet has formal climate inputs")
+    forcing_path = _climate_forcing_path(world_dir, branch)
+    forcing = (
+        BranchClimateForcing.model_validate(_load_yaml(forcing_path))
+        if forcing_path
+        else BranchClimateForcing()
+    )
+    pinned = (
+        branch is not None
+        and BranchManager(world_dir).get_branch(branch).climate_source is ClimateSource.GCM
+    )
+    fork_layer = state["fork_layer"]
+    can_write = (
+        not read_only
+        and not pinned
+        and (
+            fork_layer is None
+            or get_layer_index(Layer(fork_layer)) <= get_layer_index(Layer.CLIMATE)
+        )
+    )
+    parameters = [item for item in state["parameters"] if item["id"] in _CLIMATE_PARAMETER_FIELDS]
+    for parameter in parameters:
+        field = _CLIMATE_PARAMETER_FIELDS[parameter["id"]]
+        value = getattr(forcing, field)
+        if value is not None:
+            parameter["value"] = value
+            assert forcing_path is not None
+            parameter["source"] = forcing_path.relative_to(world_dir).as_posix()
+        parameter["editable"] = can_write
+        parameter["reason"] = (
+            None if can_write else "pinned" if pinned else "read_only" if read_only else "fork"
+        )
+        parameter["consumers"] = [Layer.CLIMATE.value]
+    paths = [forcing_path] if forcing_path is not None else []
+    if branch is not None:
+        paths.append(world_dir / "branches" / branch / "branch.yaml")
+    revision = hashlib.sha256(
+        f"{state['revision']}:{_revision(paths, world_dir)}".encode()
+    ).hexdigest()
+    return {**state, "revision": revision, "parameters": parameters}
+
+
+def _write_climate_forcing(
+    world_dir: Path, branch: str | None, changes: Mapping[str, float | None], source: Path | None
+) -> None:
+    base = world_dir / "branches" / branch if branch else world_dir
+    path = base / "layers" / "climate" / "input" / CLIMATE_FORCING_FILENAME
+    # Layer inputs resolve as a directory; keep the effective terrain recipe when
+    # the forcing file first makes this branch the owner of climate inputs.
+    inherited = LayerResolver(world_dir, branch).get_input_dir(Layer.CLIMATE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    inherited_recipe = inherited / "terrain_config.yaml" if inherited is not None else None
+    if (
+        inherited_recipe is not None
+        and inherited_recipe.is_file()
+        and inherited_recipe.parent != path.parent
+        and inherited_recipe.parent != world_dir / "layers" / "climate" / "input"
+    ):
+        shutil.copyfile(inherited_recipe, path.parent / inherited_recipe.name)
+
+    def mutate(document: Any) -> None:
+        for key, value in changes.items():
+            if value is None:
+                document.pop(key, None)
+            else:
+                document[key] = value
+
+    _save_yaml(path, mutate, source)
+
+
+def save_climate_lab(
+    world_dir: Path,
+    branch: str | None,
+    planet_id: str | None,
+    values: dict[str, float],
+    revision: str | None,
+    *,
+    read_only: bool,
+) -> dict[str, Any]:
+    """Save the declared inputs consumed by formal climate, at the current revision."""
+    state = read_climate_lab(world_dir, branch, planet_id, read_only=read_only)
+    if revision != state["revision"]:
+        raise ParameterLabConflictError("revision")
+    if not all(parameter["editable"] for parameter in state["parameters"]):
+        raise ParameterLabReadOnlyError("climate")
+    changes: dict[str, float | None] = dict(_climate_values(values))
+    _write_climate_forcing(world_dir, branch, changes, _climate_forcing_path(world_dir, branch))
+    return {
+        **read_climate_lab(world_dir, branch, planet_id, read_only=read_only),
+        "affected": [Layer.CLIMATE.value],
+        "start_layer": Layer.CLIMATE.value,
+    }

@@ -160,6 +160,10 @@ export default function MapViewerPage() {
     setLeftPanelOpen(false)
     trial.openPanel()
   }
+  const openClimate = () => {
+    setLeftPanelOpen(false)
+    trial.openPanel('climate')
+  }
 
   // Effective zoom (reported by MapViewer for status bar display)
   const [displayZoom, setDisplayZoom] = useState(1)
@@ -231,7 +235,8 @@ export default function MapViewerPage() {
         {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
           planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)}
           awaitingBuild={awaitingBuild} mode={trial.mode} hasResult={trial.hasResult}
-          onModeChange={trial.selectMode} onRunClimate={openTrial} onBuilt={() => trial.selectMode('official')} />}
+          onModeChange={trial.selectMode} onRunClimate={openClimate}
+          trialLabel={epsDemo ? 'epsTrial' : trial.ebm ? 'fastTrial' : undefined} onBuilt={() => trial.selectMode('official')} />}
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanetName ?? selectedPlanet ?? t('title.mapFallback')} view="map"
@@ -301,7 +306,7 @@ export default function MapViewerPage() {
           } border-b px-4 py-2 text-sm text-center`}
         >
           {importMsg.text}
-          {importMsg.temperatureOrigin && trialReady && <button type="button" onClick={openTrial}
+          {importMsg.temperatureOrigin && trialReady && <button type="button" onClick={openClimate}
             className="mx-2 inline-flex min-h-11 items-center font-medium text-neon-cyan underline underline-offset-4">
             {t('msg.tryTemperature')}
           </button>}

@@ -10,6 +10,7 @@ const controlClass = 'min-w-0 w-full truncate rounded border border-space-border
 
 /** Target for map-level controls portalled into the global world/branch bar. */
 export const WORLD_CONTEXT_CONTROLS_ID = 'world-context-controls'
+export const WORLD_BRANCH_DRAFT_ID = 'world-branch-draft'
 
 export default function WorldContext({ scope, className = '' }: {
   scope: WorldScope
@@ -71,6 +72,7 @@ export default function WorldContext({ scope, className = '' }: {
         {[...branchOptions.keys()].map(name => <option key={name} value={name}>{name}</option>)}
       </select> : <span className="truncate text-slate-200">{branchName}</span>}
     </label>
+    <span id={WORLD_BRANCH_DRAFT_ID} className="-ml-1 shrink-0 empty:hidden" />
     <div id={WORLD_CONTEXT_CONTROLS_ID} className="ml-auto flex min-w-0 shrink-0 items-center gap-2" />
   </div>
 }

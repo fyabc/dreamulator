@@ -37,6 +37,7 @@ export interface MapTopStatusBarProps {
   onModeChange: (mode: MapMode) => void
   /** Open the panel that builds a browser world's climate (`trial.openPanel`). */
   onRunClimate: () => void
+  trialLabel?: 'fastTrial' | 'epsTrial'
   /** A build started from this bar succeeded; the viewer shows the official result. */
   onBuilt: () => void
 }
@@ -54,7 +55,7 @@ const popoverClass =
  */
 export default function MapTopStatusBar({
   world, branch, planet, resultReady, browserWorld, awaitingBuild, mode, hasResult,
-  onModeChange, onRunClimate, onBuilt,
+  onModeChange, onRunClimate, onBuilt, trialLabel,
 }: MapTopStatusBarProps) {
   const { t } = useTranslation('map')
   const queryClient = useQueryClient()
@@ -188,7 +189,7 @@ export default function MapTopStatusBar({
                 <option value="trial" disabled={!hasResult}>{t('workbench.development')}</option>
               </select>
               {result.caption && <span className={`hidden whitespace-nowrap lg:inline ${result.caption === 'developmentMissing' || result.caption === 'sourceRaster' ? 'text-slate-500' : result.caption === 'sourceTrial' ? 'text-amber-200/90' : 'text-slate-400'}`}>
-                {t(`workbench.${result.caption}`)}
+                {t(`workbench.${result.caption === 'sourceTrial' && trialLabel ? trialLabel : result.caption}`)}
               </span>}
             </label>
           ) : (

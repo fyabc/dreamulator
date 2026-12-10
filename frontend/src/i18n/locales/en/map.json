@@ -29,6 +29,8 @@
     "officialOnlyHelp": "No development result source is available here; only the official result from the last build is shown.",
     "sourceBuild": "From the last build",
     "sourceTrial": "Climate · computed in the browser",
+    "fastTrial": "Fast Climate trial",
+    "epsTrial": "EPS trial",
     "sourceRaster": "Heightmap raster only",
     "browserBuild": "Browser-built result",
     "developmentMissing": "No development result yet",
@@ -80,6 +82,8 @@
     "noInput": "No input"
   },
   "parameterLab": {
+    "worldTab": "World inputs",
+    "climateTab": "Climate trial",
     "title": "Parameter lab",
     "browserTitle": "Parameter lab · browser trial",
     "description": "Edit parameters and save them as world inputs. The build plan in the top bar starts the computation; nothing runs here.",

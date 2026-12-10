@@ -401,10 +401,11 @@ const liveOnlyApi = {
       cache: 'no-store',
     }),
 
-  getParameterLab: (name: string, planet: string | null, branch: string | null) => {
+  getParameterLab: (name: string, planet: string | null, branch: string | null, scope: 'world' | 'climate' = 'world') => {
     const query = new URLSearchParams()
     if (planet) query.set('planet', planet)
     if (branch) query.set('branch', branch)
+    if (scope === 'climate') query.set('scope', scope)
     const suffix = query.size ? `?${query}` : ''
     return fetchJson<ParameterLabState>(`/worlds/${encodeURIComponent(name)}/parameter-lab${suffix}`, {
       cache: 'no-store',
@@ -417,10 +418,12 @@ const liveOnlyApi = {
     branch: string | null,
     revision: string,
     values: Record<string, number>,
+    scope: 'world' | 'climate' = 'world',
   ) => {
     const query = new URLSearchParams()
     if (planet) query.set('planet', planet)
     if (branch) query.set('branch', branch)
+    if (scope === 'climate') query.set('scope', scope)
     const suffix = query.size ? `?${query}` : ''
     return fetchJson<ParameterLabState>(`/worlds/${encodeURIComponent(name)}/parameter-lab${suffix}`, {
       method: 'PUT',
@@ -434,6 +437,7 @@ const liveOnlyApi = {
     branch: string | null,
     branchName: string,
     values: Record<string, number>,
+    climateRevision?: string,
   ) => {
     const query = new URLSearchParams()
     if (planet) query.set('planet', planet)
@@ -441,7 +445,7 @@ const liveOnlyApi = {
     const suffix = query.size ? `?${query}` : ''
     return fetchJson<ParameterLabState>(
       `/worlds/${encodeURIComponent(name)}/parameter-lab/branch${suffix}`,
-      { method: 'POST', body: JSON.stringify({ name: branchName, values }) },
+      { method: 'POST', body: JSON.stringify({ name: branchName, values, climate_revision: climateRevision }) },
     )
   },
 

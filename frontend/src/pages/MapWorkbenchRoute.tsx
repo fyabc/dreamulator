@@ -14,12 +14,14 @@ import { useDeveloperMode } from '../stores/devModeStore'
 import { useOurEpsDemo } from '../playground/useOurEpsDemo'
 import type { EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { MapParameterLab, parameterButtonId } from '../components/map/MapParameterLab'
+import WorldContextSlot from '../components/map/WorldContextSlot'
+import { WORLD_BRANCH_DRAFT_ID } from '../components/world/WorldContext'
 import { initialLayerState } from '../components/map/layerStateInit'
 import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, heightmapPlanet } from '../projects/heightmapWorld'
 import { getProject, projectKey, worldDataPath, worldOverviewPath } from '../projects/projectStore'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import { RESULT_MODE_PARAM, resolveMapMode, resultModeValue,
-  type ClimateTrialTime, type MapMode, type MapTemperatureTrialSession } from '../viewers/map/useTemperatureTrialPreview'
+  type ClimateTrialTime, type MapLabPanel, type MapMode, type MapTemperatureTrialSession } from '../viewers/map/useTemperatureTrialPreview'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 
 export default function MapWorkbenchRoute() {
@@ -57,6 +59,10 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
   initiallyOpen: boolean
 }) {
   const [open, setOpen] = useState(initiallyOpen)
+  const { t } = useTranslation('playground')
+  const [panel, setPanel] = useState<MapLabPanel>(initiallyOpen || saved ? 'climate' : 'parameters')
+  const [climateDraftCount, setClimateDraftCount] = useState(0)
+  const [worldDraftCount, setWorldDraftCount] = useState(0)
   const [search, setSearch] = useSearchParams()
   const { enabled: developerMode } = useDeveloperMode()
   const staticMode = isStaticMode()
@@ -100,10 +106,11 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
     return params
   }, [world, planet, branch, saved])
   const hasResult = eps.active || ebmResult !== null
-  const openPanel = useCallback(() => {
+  const openPanel = useCallback((target?: MapLabPanel) => {
     panelTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setVisited(true)
     setOpen(true)
+    if (target) setPanel(target)
     if (world) tutorialMilestone({ type: 'labOpened', world })
   }, [world])
   const closePanel = useCallback(() => {
@@ -120,9 +127,9 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
     })
   }, [setSearch])
   const selectMode = useCallback((next: MapMode) => {
-    if (referenceOnly && next === 'trial') return openPanel()
+    if (referenceOnly && next === 'trial') return openPanel('climate')
     writeResultMode(next)
-    if (next === 'trial' && !hasResult) openPanel()
+    if (next === 'trial' && !hasResult) openPanel('climate')
     if (next === 'official') setOpen(false)
   }, [writeResultMode, hasResult, openPanel, referenceOnly])
   const showTrial = useCallback(() => {
@@ -137,7 +144,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
     if (slot) slot.append(panelHost)
     else panelHost.remove()
   }, [panelHost])
-  const showSavedError = useCallback(() => setOpen(true), [])
+  const showSavedError = useCallback(() => { setPanel('climate'); setOpen(true) }, [])
   const session: MapTemperatureTrialSession = {
     ebm: mode === 'trial' && ebmResult ? {
       result: ebmResult, layers: layerState, setLayers: setLayerState, time: trialTime, setTime: setTrialTime,
@@ -164,9 +171,10 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
     },
   }
   const climateLab = (embedded = false) => <MapTemperatureTrial search={input} embedded={embedded}
-    open={session.open} onClose={closePanel} onResult={reportEbmResult} onShow={showTrial}
+    open={session.open && (!embedded || panel === 'climate')} onClose={closePanel} onResult={reportEbmResult} onShow={showTrial}
     onSavedError={showSavedError} epsSource={epsSource}
     referenceOnly={referenceOnly}
+    onDraftCount={setClimateDraftCount}
     epsDemo={eps.enabled ? { ...eps, exit: () => {
       eps.exit()
       if (eps.active && mode === 'trial' && !ebmResult) writeResultMode('official')
@@ -184,9 +192,15 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, initiall
     }} />
   return <>
     <Outlet context={session} />
+    {climateDraftCount + worldDraftCount > 0 && <WorldContextSlot target={WORLD_BRANCH_DRAFT_ID}>
+      <button type="button" data-testid="workspace-dirty" onClick={() => openPanel(climateDraftCount ? 'climate' : 'parameters')}
+        aria-label={t('workspace.unsaved', { count: climateDraftCount + worldDraftCount })}
+        title={t('workspace.unsaved', { count: climateDraftCount + worldDraftCount })}
+        className="px-1 text-sm font-semibold text-amber-200 focus-visible:outline focus-visible:outline-neon-cyan">*</button>
+    </WorldContextSlot>}
     {scope && visited && createPortal(staticMode ? climateLab()
       : <MapParameterLab open={session.open} onClose={closePanel} world={world} planet={planet} branch={branch}
-          climateLab={climateLab(true)} />,
+          climateLab={climateLab(true)} panel={panel} onPanel={setPanel} onDraftCount={setWorldDraftCount} />,
     panelHost, scope)}
   </>
 }

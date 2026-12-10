@@ -7,7 +7,8 @@ from pathlib import Path
 from re import fullmatch
 from shutil import rmtree
 from tempfile import TemporaryDirectory, mkdtemp
-from typing import TYPE_CHECKING, Any
+from threading import Lock
+from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile
@@ -902,6 +903,10 @@ class ParameterLabBranchSave(BaseModel):
 
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
     values: dict[str, float]
+    climate_revision: str | None = None
+
+
+_parameter_lab_writes = Lock()
 
 
 @router.get("/{world_name}/build-plan", response_model=BuildPlan)
@@ -953,14 +958,18 @@ def _parameter_lab_read_only(world_name: str, branch: str | None) -> bool:
 
 @router.get("/{world_name}/parameter-lab", response_model=ParameterLabState)
 def get_parameter_lab(
-    world_name: str, planet: str | None = None, branch: str | None = None
+    world_name: str,
+    planet: str | None = None,
+    branch: str | None = None,
+    scope: Literal["world", "climate"] = "world",
 ) -> ParameterLabState:
     """Read the editable registry parameters for one planet."""
-    from dreamulator.parameter_lab import ParameterLabUnavailableError, read_lab
+    from dreamulator.parameter_lab import ParameterLabUnavailableError, read_climate_lab, read_lab
 
     try:
         world_dir = _manager.world_dir(world_name)
-        state = read_lab(
+        read = read_climate_lab if scope == "climate" else read_lab
+        state = read(
             world_dir,
             branch,
             planet,
@@ -969,7 +978,7 @@ def get_parameter_lab(
         return ParameterLabState.model_validate(state)
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
-    except ParameterLabUnavailableError as error:
+    except (ParameterLabUnavailableError, ValueError, yaml.YAMLError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
@@ -979,25 +988,29 @@ def save_parameter_lab(
     update: ParameterLabSave,
     planet: str | None = None,
     branch: str | None = None,
+    scope: Literal["world", "climate"] = "world",
 ) -> ParameterLabState:
     """Save registry parameter values into the selected world or branch."""
     from dreamulator.parameter_lab import (
         ParameterLabConflictError,
         ParameterLabReadOnlyError,
         ParameterLabUnavailableError,
+        save_climate_lab,
         save_lab,
     )
 
     try:
         world_dir = _manager.world_dir(world_name)
-        state = save_lab(
-            world_dir,
-            branch,
-            planet,
-            update.values,
-            update.revision,
-            read_only=_parameter_lab_read_only(world_name, branch),
-        )
+        save = save_climate_lab if scope == "climate" else save_lab
+        with _parameter_lab_writes:
+            state = save(
+                world_dir,
+                branch,
+                planet,
+                update.values,
+                update.revision,
+                read_only=_parameter_lab_read_only(world_name, branch),
+            )
         return ParameterLabState.model_validate(state)
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
@@ -1007,7 +1020,7 @@ def save_parameter_lab(
         ) from error
     except ParameterLabReadOnlyError as error:
         raise HTTPException(status_code=409, detail=f"Parameter is read-only: {error}") from error
-    except (ParameterLabUnavailableError, ValueError) as error:
+    except (ParameterLabUnavailableError, ValueError, yaml.YAMLError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
@@ -1020,6 +1033,7 @@ def save_parameter_lab_branch(
 ) -> ParameterLabState:
     """Create a branch at the earliest consumer layer and save the values."""
     from dreamulator.parameter_lab import (
+        ParameterLabConflictError,
         ParameterLabReadOnlyError,
         ParameterLabUnavailableError,
         save_as_branch,
@@ -1029,15 +1043,27 @@ def save_parameter_lab_branch(
         raise HTTPException(status_code=409, detail="This world is read-only")
     try:
         world_dir = _manager.world_dir(world_name)
-        state = save_as_branch(world_dir, branch, update.name, planet, update.values)
+        with _parameter_lab_writes:
+            state = save_as_branch(
+                world_dir,
+                branch,
+                update.name,
+                planet,
+                update.values,
+                climate_revision=update.climate_revision,
+            )
         return ParameterLabState.model_validate(state)
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except FileExistsError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    except ParameterLabConflictError as error:
+        raise HTTPException(
+            status_code=409, detail="The parameter files changed since the lab opened"
+        ) from error
     except ParameterLabReadOnlyError as error:
         raise HTTPException(status_code=409, detail=f"Parameter is read-only: {error}") from error
-    except (ParameterLabUnavailableError, ValueError) as error:
+    except (ParameterLabUnavailableError, ValueError, yaml.YAMLError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 

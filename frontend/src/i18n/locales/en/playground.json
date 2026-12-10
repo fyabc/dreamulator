@@ -1,4 +1,25 @@
 {
+  "workspace": {
+    "scope": "Apply to",
+    "climateOnly": "Climate only",
+    "wholeWorld": "Whole world",
+    "terrainHint": "Trials use the existing terrain.",
+    "unsaved_one": "{{count}} unsaved change",
+    "unsaved_other": "{{count}} unsaved changes",
+    "valueChange": "Was {{before}}, now {{after}}",
+    "undo": "Undo",
+    "epsDraft": "EPS is available for trials. Formal builds use Fast Climate.",
+    "branchName": "World branch name",
+    "forkHint": "Tilt and rotation fork at Astronomy.",
+    "climateLocked": "Formal climate inputs are locked on this branch. You can run a trial or save the world edits as a new branch.",
+    "saving": "Saving…",
+    "saveAs": "Save as branch",
+    "saveClimate": "Save climate parameters",
+    "stale": "Saved inputs changed. Reload them to review your draft.",
+    "saveError": "Could not save. Your draft is still here. Check the inputs and branch name.",
+    "saved": "Climate parameters saved. Open the build plan to see which layers need rebuilding.",
+    "unavailable": "You can run trials for this body. Formal climate settings belong to the world's primary planet."
+  },
   "badge": "Experimental",
   "epsPreview": {
     "open": "Open EPS live preview",
@@ -137,9 +158,9 @@
       "deleteFailed": "Could not delete the climate trial."
     },
     "fork": {
-      "name": "New branch name",
+      "name": "Trial branch name",
       "help": "Use letters, numbers, hyphens or underscores. The branch inherits the terrain and uses this climate for regional refinement.",
-      "save": "Save as climate branch",
+      "save": "Branch from this trial",
       "saving": "Creating climate branch…",
       "failed": "Could not create the climate branch. Check the source map or rerun the trial.",
       "trial_source_changed": "The source grid or build parameters changed. Rerun the trial with the current inputs.",

@@ -25,6 +25,7 @@ export function resultModeValue(mode: MapMode): 'official' | 'development' {
   return mode === 'trial' ? 'development' : 'official'
 }
 export type ClimateTrialTime = { monthly: boolean; month: number }
+export type MapLabPanel = 'parameters' | 'climate'
 export type EbmMapView = {
   result: ClimateTrialResult
   layers: LayerState
@@ -43,7 +44,7 @@ export type MapTemperatureTrialSession = {
   /** A development result is loaded, whatever the current mode. */
   hasResult: boolean
   selectMode: (mode: MapMode) => void
-  openPanel: () => void
+  openPanel: (panel?: MapLabPanel) => void
   closePanel: () => void
   attachPanel: (slot: HTMLDivElement | null) => void
   replaceElevation: () => void

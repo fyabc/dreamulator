@@ -156,3 +156,57 @@ def test_branch_blocks_parameters_before_its_fork_layer(setup) -> None:
         json={"revision": None, "values": {"planet.axial_tilt_deg": 30.0}},
     )
     assert response.status_code == 409
+
+
+def test_climate_workspace_saves_overrides_then_promotes_tilt_to_the_world(setup) -> None:
+    client, manager = setup
+    from dreamulator.branch_manager import BranchManager
+
+    world = manager.world_dir("sample")
+    climate = BranchManager(world).create_branch("climate-dev", "climate")
+    endpoint = "/api/worlds/sample/parameter-lab"
+    params = {"planet": "planet_terra", "branch": "climate-dev", "scope": "climate"}
+    original = client.get(endpoint, params=params).json()
+    response = client.put(
+        endpoint,
+        params=params,
+        json={
+            "revision": original["revision"],
+            "values": {"planet.axial_tilt_deg": 31, "planet.rotation_period_days": 2},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["start_layer"] == "climate"
+    assert _value(_lab(client, "climate-dev"), "planet.axial_tilt_deg") == 23.4
+    config = climate / "layers/climate/input/climate_forcing.yaml"
+    assert yaml.safe_load(config.read_text(encoding="utf-8")) == {
+        "axial_tilt_deg": 31,
+        "rotation_period_days": 2,
+    }
+    (config.parent / "terrain_config.yaml").write_text("seed: 99\n", encoding="utf-8")
+    fork_params = {"planet": "planet_terra", "branch": "climate-dev"}
+    request = {"name": "whole-world", "values": {"planet.axial_tilt_deg": 35}}
+    stale = client.post(
+        endpoint + "/branch",
+        params=fork_params,
+        json={**request, "climate_revision": original["revision"]},
+    )
+    assert stale.status_code == 409
+    assert not (world / "branches/whole-world").exists()
+
+    fork = client.post(
+        endpoint + "/branch",
+        params=fork_params,
+        json={**request, "climate_revision": response.json()["revision"]},
+    )
+    assert fork.status_code == 200, fork.text
+    assert fork.json()["fork_layer"] == "astronomy"
+    assert _value(fork.json(), "planet.axial_tilt_deg") == 35
+    new_scope = {**params, "branch": "whole-world"}
+    new = client.get(endpoint, params=new_scope).json()
+    assert _value(new, "planet.axial_tilt_deg") == 35
+    assert _value(new, "planet.rotation_period_days") == 2
+    assert _value(client.get(endpoint, params=params).json(), "planet.axial_tilt_deg") == 31
+    assert (world / "branches/whole-world/layers/climate/input/terrain_config.yaml").read_text(
+        encoding="utf-8"
+    ) == "seed: 99\n"

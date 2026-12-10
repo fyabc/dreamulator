@@ -1,4 +1,25 @@
 {
+  "workspace": {
+    "scope": "应用范围",
+    "climateOnly": "仅用于气候",
+    "wholeWorld": "整个世界",
+    "terrainHint": "试算使用现有地表。",
+    "unsaved_one": "1 项未保存",
+    "unsaved_other": "{{count}} 项未保存",
+    "valueChange": "原值 {{before}}，现值 {{after}}",
+    "undo": "撤销",
+    "epsDraft": "EPS 目前可在此试算。正式气候配置支持快速气候。",
+    "branchName": "世界分支名称",
+    "forkHint": "倾角和自转从天文层分叉。",
+    "climateLocked": "当前分支的正式气候不可写。可继续试算，或应用到整个世界并另存分支。",
+    "saving": "正在保存…",
+    "saveAs": "另存为分支",
+    "saveClimate": "保存气候参数",
+    "stale": "已保存的输入有变化。重新读取后可核对草稿。",
+    "saveError": "未能保存。草稿已保留，请核对输入和分支名称。",
+    "saved": "气候参数已保存。可从顶栏查看待构建层。",
+    "unavailable": "此天体可试算。正式气候配置由世界的主行星管理。"
+  },
   "badge": "实验",
   "epsPreview": {
     "open": "打开 EPS 实时预览",
@@ -139,7 +160,7 @@
     "fork": {
       "name": "新分支名称",
       "help": "使用英文字母、数字、短横线或下划线。分支继承地形，采用本次试算气候，可直接用于区域细化。",
-      "save": "保存为气候分支",
+      "save": "用本次试算建分支",
       "saving": "正在创建气候分支…",
       "failed": "未能创建气候分支，请检查来源地图或重新运行试算。",
       "trial_source_changed": "试算后来源网格或构建参数已改变，请按当前输入重跑。",

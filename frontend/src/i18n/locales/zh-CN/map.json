@@ -29,6 +29,8 @@
     "officialOnlyHelp": "这里没有可用的开发结果来源，只显示上一次构建的正式结果。",
     "sourceBuild": "来自上一次构建",
     "sourceTrial": "气候 · 浏览器计算",
+    "fastTrial": "快速气候试算",
+    "epsTrial": "EPS 试算",
     "sourceRaster": "仅有高程栅格",
     "browserBuild": "浏览器构建结果",
     "developmentMissing": "尚无开发结果",
@@ -79,6 +81,8 @@
     "noInput": "无输入"
   },
   "parameterLab": {
+    "worldTab": "世界参数",
+    "climateTab": "气候试算",
     "title": "参数实验台",
     "browserTitle": "参数实验台 · 浏览器试算",
     "description": "修改参数并保存为世界输入。保存后由顶栏的构建计划发起构建；这里不运行计算。",

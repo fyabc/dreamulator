@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -36,11 +36,12 @@ function boundsOf(parameter: LabParameter) {
   }
 }
 
-export default function ParameterLab({ world, branch, planet, openBuild }: {
+export default function ParameterLab({ world, branch, planet, openBuild, onDraftCount }: {
   world: string
   branch: string | null
   planet: string
   openBuild?: () => void
+  onDraftCount?: (count: number) => void
 }) {
   const { t } = useTranslation('map')
   const queryClient = useQueryClient()
@@ -50,6 +51,7 @@ export default function ParameterLab({ world, branch, planet, openBuild }: {
   const [branchName, setBranchName] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const [savedState, setSavedState] = useState<ParameterLabState | null>(null)
+  const [baseRevision, setBaseRevision] = useState<string | null>(null)
 
   const query = useQuery({
     queryKey: labKey(world, branch, planet),
@@ -66,6 +68,7 @@ export default function ParameterLab({ world, branch, planet, openBuild }: {
       .map(parameter => [parameter.id, draft[parameter.id]]),
   ), [state, draft])
   const changed = Object.keys(changedValues).length > 0
+  useEffect(() => { onDraftCount?.(Object.keys(changedValues).length) }, [changedValues, onDraftCount])
   const valid = changed && (state?.parameters ?? []).every(parameter => {
     if (draft[parameter.id] === undefined || !parameter.editable) return true
     const value = draft[parameter.id]
@@ -77,6 +80,7 @@ export default function ParameterLab({ world, branch, planet, openBuild }: {
 
   const invalidateAfterSave = (next: ParameterLabState) => {
     setDraft({})
+    setBaseRevision(null)
     setSavedState(next)
     setMessage(t('parameterLab.saved'))
     queryClient.setQueryData(labKey(world, next.branch, next.planet ?? planet), next)
@@ -91,7 +95,7 @@ export default function ParameterLab({ world, branch, planet, openBuild }: {
   }
 
   const save = useMutation({
-    mutationFn: () => api.saveParameterLab(world, planet, branch, state!.revision, changedValues),
+    mutationFn: () => api.saveParameterLab(world, planet, branch, baseRevision ?? state!.revision, changedValues),
     onSuccess: invalidateAfterSave,
   })
   const fork = useMutation({
@@ -124,6 +128,7 @@ export default function ParameterLab({ world, branch, planet, openBuild }: {
   const change = (parameter: LabParameter, raw: string) => {
     setMessage(null)
     setSavedState(null)
+    if (!changed) setBaseRevision(state?.revision ?? null)
     const value = raw === '' ? Number.NaN : Number(raw)
     setDraft(previous => ({ ...previous, [parameter.id]: value }))
   }
