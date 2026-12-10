@@ -63,6 +63,9 @@
     "help": "Help",
     "loadFailed": "Data load failed",
     "loadFailedDetail": "Stellar system data could not be loaded. Check your network or world configuration.",
+    "unbuilt": "The stellar system hasn’t been built",
+    "unbuiltDetail": "Open the world overview and select Build in World Build. The stellar system will be available once the astronomy layer is ready.",
+    "browserUnbuiltDetail": "Download a backup from the world overview, then build and view the stellar system in the local app.",
     "groupStars": "Stars",
     "groupBodies": "Bodies"
   },

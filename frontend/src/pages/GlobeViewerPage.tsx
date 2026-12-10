@@ -27,6 +27,8 @@ import ClimateLegend from '../components/map/ClimateLegend'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import AtlasIcon from '../components/AtlasIcon'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
+import MapDataLoading from '../components/map/MapDataLoading'
+import { HeightmapOnlyNotice, MapEmptyState } from '../components/map/MapEmptyState'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { isMonthlyLayer } from '../components/map/climateTime'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
@@ -65,15 +67,12 @@ import { getProject, projectKey, worldDataPath } from '../projects/projectStore'
 // Page
 // ---------------------------------------------------------------------------
 
-import { getRandomTip } from '../components/map/helpContent'
-
 export default function GlobeViewerPage() {
   const { worldName, planetId } = useParams<{ worldName: string; planetId?: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { t } = useTranslation('map')
   const desktopLayout = useIsDesktop()
-  const randomTip = useMemo(() => getRandomTip(t), [t])
 
   const trial = useMapTemperatureTrial()
   const { epsDemo } = trial
@@ -87,7 +86,7 @@ export default function GlobeViewerPage() {
     particleMode, hillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
-    selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError, awaitingBuild,
+    selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap, awaitingBuild,
     bodyByName, planetRadiusM,
     elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, cellIdMap, terrainSource, meshTextureSize,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
@@ -309,7 +308,7 @@ export default function GlobeViewerPage() {
   const trialReady = Boolean(worldName && selectedPlanet && meta && elevation)
   const openClimate = () => {
     setLeftPanelOpen(false)
-    trial.openPanel('climate')
+    trial.openClimateLab()
   }
 
   // --- Render ---
@@ -358,13 +357,14 @@ export default function GlobeViewerPage() {
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanet?.name ?? selectedPlanet ?? t('title.globe')} view="globe"
         runBarRef={trial.attachRunBar}
+        climateLab={trialReady ? { open: trial.climateLabOpen, toggle: trial.climateLabOpen ? trial.closePanel : openClimate } : undefined}
         bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
           nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
         notice={<LayerSourceSelect model={layerSource} />}
         backTo={(!meta?.browser_heightmap && searchParams.has('climateResult')) ? worldDataPath(worldName, selectedBranch) :
           `/worlds/${worldName}${selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/map/${selectedPlanet}${mapQS}` : undefined}
-        timeControls={epsDemo ? <EpsMapTimeControl trial={epsDemo} className="hidden lg:inline-flex" />
+        timeControls={emptyMap ? undefined : epsDemo ? <EpsMapTimeControl trial={epsDemo} className="hidden lg:inline-flex" />
           : <TimeModeToggle monthlyMode={monthlyMode} onChange={handleMonthlyModeChange} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
@@ -383,7 +383,7 @@ export default function GlobeViewerPage() {
             pickedPoint={regionPickedPoint}
             onPickModeChange={setRegionPicking} />
         ) : undefined}
-        layersOpen={leftPanelOpen && !trial.open} onToggleLayers={() => {
+        layersOpen={leftPanelOpen && !trial.open} onToggleLayers={emptyMap ? undefined : () => {
           if (trial.open) trial.closePanel()
           setLeftPanelOpen(open => !open)
         }}>
@@ -427,39 +427,23 @@ export default function GlobeViewerPage() {
           </button>}
         </div>
       )}
-      {(metaError || elevError || cvtMeshError) && (
+      {!emptyMap && mapLoadError && (
         <div className="bg-red-900/20 border-b border-red-700/30 px-4 py-2 text-sm text-red-300 text-center">
           {t('label.dataLoadFailed')}
         </div>
       )}
+      {!cleanMode && awaitingBuild && <HeightmapOnlyNotice browser={Boolean(meta?.browser_heightmap)} />}
 
       {/* Main content */}
+      {emptyMap ? <MapEmptyState status={emptyMap} world={worldName} branch={selectedBranch} /> : (
       <div className="relative isolate flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* === Mobile layout (visible only < md) === */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:hidden">
           <div className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
               {!displayTexture ? (
-                <div className="absolute inset-0 flex items-center justify-center z-20">
-                  <div className="text-center text-gray-400">
-                    <div className="relative inline-block w-20 h-20 mb-4">
-                      <div className="absolute inset-0 rounded-full border border-gray-600 animate-ping opacity-30" />
-                      <div className="absolute inset-0 rounded-full border border-neon-cyan/40 animate-pulse" />
-                      <div className="absolute inset-4 rounded-full bg-neon-cyan/10 flex items-center justify-center">
-                        <div className="w-3 h-3 rounded-full bg-neon-cyan/60 animate-pulse" />
-                      </div>
-                    </div>
-                    <div className="text-sm">
-                      {elevError
-                        ? t('label.noMapData')
-                        : elevation && elevationDims.w === 0 ? t('label.decodingHeightmap')
-                        : elevation ? t('label.generatingTexture')
-                        : t('label.mapDataLoading')}
-                    </div>
-                    <div className="mt-3 text-xs text-gray-600 max-w-xs mx-auto leading-relaxed">
-                      {randomTip}
-                    </div>
-                  </div>
+                <div className="absolute inset-0 z-20 flex">
+                  <MapDataLoading message={t(elevation ? 'label.generatingTexture' : 'label.mapDataLoading')} />
                 </div>
             ) : (
               !desktopLayout && <GlobeViewer
@@ -604,26 +588,8 @@ export default function GlobeViewerPage() {
       <div className="flex-1 flex flex-col min-w-0">
         <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
           {!displayTexture ? (
-            <div className="absolute inset-0 flex items-center justify-center z-20">
-              <div className="text-center text-gray-400">
-                <div className="relative inline-block w-20 h-20 mb-4">
-                  <div className="absolute inset-0 rounded-full border border-gray-600 animate-ping opacity-30" />
-                  <div className="absolute inset-0 rounded-full border border-neon-cyan/40 animate-pulse" />
-                  <div className="absolute inset-4 rounded-full bg-neon-cyan/10 flex items-center justify-center">
-                    <div className="w-3 h-3 rounded-full bg-neon-cyan/60 animate-pulse" />
-                  </div>
-                </div>
-                <div className="text-sm">
-                  {elevError
-                    ? t('label.noMapData')
-                    : elevation && elevationDims.w === 0 ? t('label.decodingHeightmap')
-                    : elevation ? t('label.generatingTexture')
-                    : t('label.mapDataLoading')}
-                </div>
-                <div className="mt-3 text-xs text-gray-600 max-w-xs mx-auto leading-relaxed">
-                  {randomTip}
-                </div>
-              </div>
+            <div className="absolute inset-0 z-20 flex">
+              <MapDataLoading message={t(elevation ? 'label.generatingTexture' : 'label.mapDataLoading')} />
             </div>
           ) : (
             desktopLayout && <GlobeViewer
@@ -768,6 +734,7 @@ export default function GlobeViewerPage() {
 
 {/* Help is now a standalone page at /help, opened via the ? button above. */}
   </div>
+  )}
 
   {/* Clean-mode exit — invisible until hovered, so it never pollutes a recording */}
   {cleanMode && (

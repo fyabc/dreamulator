@@ -29,6 +29,7 @@ import MapMinimap from '../components/map/MapMinimap'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
 import MapDataLoading from '../components/map/MapDataLoading'
+import { HeightmapOnlyNotice, MapEmptyState } from '../components/map/MapEmptyState'
 import TimeModeToggle from '../components/map/TimeModeToggle'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
@@ -72,7 +73,7 @@ export default function MapViewerPage() {
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, bodyByName, currentPlanetName, planetRadiusM,
-    worldPlanetsError, platesError, metaError, elevError, cvtMeshError,
+    platesError, mapLoadError, emptyMap,
     elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, awaitingBuild, terrainSource,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, hoveredCell, handleCellHover, selectedCells,
@@ -92,8 +93,6 @@ export default function MapViewerPage() {
   useEffect(() => {
     if (!elevationReady) setMapPainted(false)
   }, [elevationReady, selectedPlanet, selectedBranch, terrainSource])
-  const loadingMessage = elevError ? t('label.noMapData')
-    : elevation && elevationDims.w === 0 ? t('label.decodingHeightmap') : t('label.mapDataLoading')
   const {
     leftPanelCollapsed,
     setLeftPanelCollapsed,
@@ -154,7 +153,7 @@ export default function MapViewerPage() {
   const trialOpen = trial.open
   const openClimate = () => {
     setLeftPanelOpen(false)
-    trial.openPanel('climate')
+    trial.openClimateLab()
   }
 
   // Effective zoom (reported by MapViewer for status bar display)
@@ -233,12 +232,13 @@ export default function MapViewerPage() {
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanetName ?? selectedPlanet ?? t('title.mapFallback')} view="map"
         runBarRef={trial.attachRunBar}
+        climateLab={trialReady ? { open: trial.climateLabOpen, toggle: trial.climateLabOpen ? trial.closePanel : openClimate } : undefined}
         bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
           nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
         notice={<LayerSourceSelect model={layerSource} />}
         backTo={`/worlds/${worldName}${backSearch.size ? `?${backSearch}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/globe/${selectedPlanet}${globeQS}` : undefined}
-        timeControls={epsDemo ? <EpsMapTimeControl trial={epsDemo} className="hidden lg:inline-flex" />
+        timeControls={emptyMap ? undefined : epsDemo ? <EpsMapTimeControl trial={epsDemo} className="hidden lg:inline-flex" />
           : <TimeModeToggle monthlyMode={monthlyMode} onChange={handleMonthlyModeChange} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
@@ -249,7 +249,7 @@ export default function MapViewerPage() {
             pickedPoint={regionPickedPoint}
             onPickModeChange={setRegionPicking} />
         ) : undefined}
-        layersOpen={leftPanelOpen && !trialOpen} onToggleLayers={() => {
+        layersOpen={leftPanelOpen && !trialOpen} onToggleLayers={emptyMap ? undefined : () => {
           if (trialOpen) trial.closePanel()
           setLeftPanelOpen(open => !open)
         }}>
@@ -280,11 +280,12 @@ export default function MapViewerPage() {
       )}
 
       {/* Error banner */}
-      {(metaError || elevError || cvtMeshError || worldPlanetsError) && (
+      {!emptyMap && mapLoadError && (
         <div className="bg-red-900/20 border-b border-red-700/30 px-4 py-2 text-sm text-red-300 text-center">
           {t('label.dataLoadFailed')}
         </div>
       )}
+      {!cleanMode && awaitingBuild && <HeightmapOnlyNotice browser={Boolean(meta?.browser_heightmap)} />}
 
       {/* Import result banner */}
       {!cleanMode && importMsg && (
@@ -304,6 +305,7 @@ export default function MapViewerPage() {
       )}
 
       {/* Main content */}
+      {emptyMap && worldName ? <MapEmptyState status={emptyMap} world={worldName} branch={selectedBranch} /> : (
       <div className="relative isolate flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* === Mobile layout (default, hidden ≥ md) === */}
         <div className="flex flex-col flex-1 min-h-0 min-w-0 lg:hidden">
@@ -376,7 +378,7 @@ export default function MapViewerPage() {
                 )}
               </>
             ) : (
-              <MapDataLoading message={loadingMessage} />
+              <MapDataLoading message={t('label.mapDataLoading')} />
             )}
           </div>
 
@@ -519,7 +521,7 @@ export default function MapViewerPage() {
                 )}
               </>
             ) : (
-              <MapDataLoading message={loadingMessage} />
+              <MapDataLoading message={t('label.mapDataLoading')} />
             )}
           </div>
 
@@ -571,6 +573,7 @@ export default function MapViewerPage() {
 
 {/* Help is now a standalone page at /help, opened via the ? button above. */}
       </div>
+      )}
 
       {/* Clean-mode exit — invisible until hovered, so it never pollutes a recording */}
       {cleanMode && (

@@ -272,6 +272,7 @@
     "tilt": "Axial tilt (°)",
     "year": "Orbital period (days)",
     "rotation": "Rotation period (days)",
+    "summary": "Axial tilt {{tilt}}°. Rotation period {{rotation}} days.",
     "seaLevel": "Sea level (m)",
     "elevMin": "Elevation at gray 0 (m)",
     "elevMax": "Elevation at gray 255 (m)",

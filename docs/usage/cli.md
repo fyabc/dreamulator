@@ -918,6 +918,9 @@ dreamulator serve --data-dir data/worlds  # 自定义数据目录
 
 地形管线配置通过 YAML 文件管理，路径：`layers/geological/input/terrain_config.yaml`
 
+「类地行星」模板采用演示世界的地形生成配置，并用世界种子生成海陆分布。地形配置中的
+`planet.use_world_seed: true` 表示沿用世界种子，也可用 `planet.seed` 单独指定。导入高度图的世界沿用原图的地形与海平面定义。
+
 **关键配置项**（小节 `planet:` / `terrain:` / `plates:` / `noise:` / `climate:` / `export:`
 与扁平顶层键都支持，加载时自动展平；真实完整示例见
 `data/worlds/demo/layers/geological/input/terrain_config.yaml`）：

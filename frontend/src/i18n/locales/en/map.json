@@ -632,6 +632,28 @@
     "uploadRaster": "Upload geography raster (white=land, black=sea, gray=neutral):\n{{name}}\n\nTakes effect on the next terrain generation, combined with geography.yaml. Continue?",
     "importHeightmap": "Import will overwrite the current elevation and resample the Voronoi network:\n{{name}}\n\nContinue?"
   },
+  "emptyMap": {
+    "unbuilt": {
+      "title": "The map hasn’t been built",
+      "description": "Open the world overview and select Build in World Build. The flat map and globe will be available once terrain has been generated."
+    },
+    "needsHeightmap": {
+      "title": "This browser world has no map yet",
+      "description": "The world’s settings are saved. Download a backup from the world overview and build the map in the local app."
+    },
+    "reference": {
+      "title": "No reference map is available",
+      "description": "Return to the world overview to see the available data or choose another branch."
+    },
+    "error": {
+      "title": "Could not load the map",
+      "description": "Check your connection and try again, or switch to another branch."
+    },
+    "openBuild": "Go to world build",
+    "openOverview": "Back to world overview",
+    "heightmapOnly": "Showing the original heightmap. Build the world to see the model grid and generated layers.",
+    "browserHeightmapOnly": "Showing the original heightmap. Open Climate experiment to generate the grid and climate."
+  },
   "label": {
     "planetSelect": "Select planet...",
     "noMap": "no map",

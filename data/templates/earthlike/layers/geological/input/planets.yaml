@@ -6,16 +6,16 @@ planets:
     planet_type: "terrestrial"
     mass: 1.0
     radius: 1.0
-    rotation_period_days: 1.0
-    axial_tilt_deg: 23.4
+    rotation_period_days: 0.9973
+    axial_tilt_deg: 23.44
     albedo: 0.306
     atmosphere:
       surface_pressure_atm: 1.0
       composition:
-        N2: 0.7808
+        N2: 0.780838
         O2: 0.2095
         Ar: 0.0093
-        CO2: 0.0004
+        CO2: 0.000362
       greenhouse_factor: 33.0
     hydrosphere:
       water_coverage: 0.708
@@ -23,6 +23,5 @@ planets:
       ocean_depth_km: 3.688
     lithosphere:
       has_plate_tectonics: true
-      num_plates: 15
       volcanic_activity: 1.0
     magnetic_field_strength: 50.0

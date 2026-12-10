@@ -1,7 +1,7 @@
-"""Fast 4K viewing preview generated right after a climate build.
+"""Fast 4K viewing preview generated after the ecology build.
 
 The full 16K display raster is a deliberate, slower export.  This preview
-samples the 8K elevation truth and the climate-coloured mesh at 4096x2048,
+samples the 8K elevation truth and the biome-coloured mesh at 4096x2048,
 which is enough to show the truth terrain immediately in the map and globe
 viewers.  It writes the same ``display/`` contract and map.yaml keys as the
 full command, with ``display_preview: true``; a later full ``map display``
@@ -31,8 +31,8 @@ def generate_display_preview(
     planet_id: str,
     mesh: CVTMesh,
     *,
-    sea_level_m: float,
-    radius_km: float,
+    sea_level_m: float | None = None,
+    radius_km: float | None = None,
     seed: int,
     workers: int | None = None,
 ) -> dict[str, Any] | None:
@@ -55,8 +55,8 @@ def generate_display_preview(
         planet_dir / "display",
         levels=(0,),
         workers=workers,
-        sea_level_m=sea_level_m,
-        radius_km=radius_km,
+        sea_level_m=float(truth.meta["sea_level_m"]) if sea_level_m is None else sea_level_m,
+        radius_km=float(truth.meta["radius_km"]) if radius_km is None else radius_km,
         truth=truth,
     )
     map_yaml = planet_dir / "map.yaml"

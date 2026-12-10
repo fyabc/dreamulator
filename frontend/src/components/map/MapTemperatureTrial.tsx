@@ -16,11 +16,15 @@ import { persistClimateWorkspaceDraft, readClimateWorkspaceDraft, type ClimateEd
 
 const EbmClimateLab = lazy(() => import('../../playground/EbmClimateLab'))
 const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
-export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedError, epsDemo, epsSource,
+export function MapTemperatureTrial({ open, labOpen, labHost, closeLab, onEditInputs, search, onResult, onShow, onSavedError, epsDemo, epsSource,
   epsRunHost, viewingEps, onRunEps, onRestoreEps, onShowEps, onClearEps, referenceOnly, onDraftCount }: {
   open: boolean
+  labOpen: boolean
+  labHost: HTMLElement | null
+  closeLab: () => void
+  onEditInputs: () => void
   search: URLSearchParams
-  onResult: (result: ClimateTrialResult, show?: boolean) => void
+  onResult: (result: ClimateTrialResult) => void
   onShow: () => void
   onSavedError: () => void
   epsDemo?: OurEpsDemo
@@ -154,8 +158,7 @@ export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedErr
     })
     save.reset()
   }
-  const settings = (disabled: boolean) => parameters &&
-    <TrialParameters values={parameters} disabled={disabled || save.isPending} onChange={change} />
+  const settings = parameters && <TrialParameters values={parameters} disabled={save.isPending} onChange={change} />
   const epsSelected = model === 'eps'
   const content = referenceOnly
     ? <p role="status" className="text-xs leading-relaxed text-gray-300">{t('ebm.error.reference_anchor')}</p>
@@ -220,10 +223,14 @@ export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedErr
       {savedInputs && <p role="status" className="text-green-300">{t('workspace.saved')}</p>}
       </div>
     )}
+    {!saved && !epsSelected && <>
+      {settings}
+      {!parameters && inputs.isPending && <p role="status" className="text-xs text-gray-300">{t('ebm.readingInputs')}</p>}
+    </>}
     {epsSelected && epsDemo && <div className="space-y-3">
       <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.runBar.settingsHint')}</p>
       {epsForcing?.co2AssumedZero && <p className="text-xs text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
-      {settings(false)}
+      {settings}
       <EpsResolutionPicker value={epsDemo.resolution} onChange={epsDemo.setResolution} disabled={save.isPending} />
     </div>}
     {epsDemo && epsRunHost && (epsSelected || epsDemo.active || epsDemo.savedCheckpoint) && createPortal(
@@ -232,19 +239,29 @@ export function MapTemperatureTrial({ open, search, onResult, onShow, onSavedErr
         onRun={() => { if (valid) onRunEps(parameters) }} onRestore={onRestoreEps} onShow={onShowEps} onClear={onClearEps} />,
       epsRunHost,
     )}
-    <div hidden={epsSelected}>
-      {import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && !isStaticMode() && !saved &&
-        <Link to="/dev/eps" state={{ backTo: location.pathname + location.search }} className="atlas-tool-button mb-3 text-xs">
-          {t('epsPreview.open')}
-        </Link>}
-      <Suspense fallback={<p role="status" className="text-xs text-gray-400">{t('ebm.readingInputs')}</p>}>
-        {saved ? <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
-          : <EbmClimateLab search={search} open={open && model === 'ebm'} onResult={result => onResult(result, !epsSelected)} onShow={onShow}
-              inputs={inputs} blocker={fastBlocker} parameters={parameters} settings={model === 'ebm' ? settings : undefined} />}
-      </Suspense>
-    </div>
   </>
-  return content
+  return <>
+    {content}
+    {labHost && createPortal(<div onKeyDown={event => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault()
+        event.stopPropagation()
+        closeLab()
+      }
+    }}>
+      {referenceOnly ? <p role="status" className="text-xs leading-relaxed text-gray-300">{t('ebm.error.reference_anchor')}</p> : <>
+        {import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && formal && !saved &&
+          <Link to="/dev/eps" state={{ backTo: location.pathname + location.search }} className="atlas-tool-button mb-3 text-xs">
+            {t('epsPreview.open')}
+          </Link>}
+        <Suspense fallback={<p role="status" className="text-xs text-gray-400">{t('ebm.readingInputs')}</p>}>
+          {saved ? <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
+            : <EbmClimateLab search={search} open={labOpen} onResult={onResult} onShow={onShow} onEditInputs={onEditInputs}
+                inputs={inputs} blocker={fastBlocker} parameters={parameters} />}
+        </Suspense>
+      </>}
+    </div>, labHost)}
+  </>
 }
 
 const spinFields = [

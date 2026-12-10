@@ -1,7 +1,6 @@
 import { isCreationWorldId, jsonBlob, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
 
-export const starterTemplates = ['minimal', 'earthlike'] as const
-export type StarterTemplate = typeof starterTemplates[number]
+export type StarterTemplate = 'minimal' | 'earthlike'
 export type StarterSettings = { id: string; title: string; template: StarterTemplate; seed: number }
 export type StarterFiles = {
   root: { metadata: { tags: string[] }; planet_ids: string[]; layers: Record<string, unknown> }

@@ -298,24 +298,6 @@ class ClimateEngine(BaseEngine):
         if climate_solver == "orogen":
             phase_timings["export_products"] = time.perf_counter() - export_start
 
-        if config.display_preview:
-            self.report_step("display_preview")
-            try:
-                from dreamulator.map.display_preview import generate_display_preview
-
-                preview = generate_display_preview(
-                    self.maps_output_dir / planet.id,
-                    planet.id,
-                    mesh,
-                    sea_level_m=float(config.sea_level_offset_m),
-                    radius_km=float(config.radius_km),
-                    seed=int(config.seed),
-                )
-                if preview is not None:
-                    logger.info("Display preview ready: %s", preview.get("width"))
-            except Exception as error:  # noqa: BLE001 - preview must not fail the build
-                logger.warning("Display preview failed: %s", error)
-
         # ---- 7. Write summary YAML ----
         self.report_step("summarize_climate")
         summary = climate_summary(mesh, planet, config)
@@ -581,7 +563,11 @@ class ClimateEngine(BaseEngine):
         from dreamulator.map.elevation_input import SOURCE_MANIFEST, load_elevation_sources
 
         path = self.find_input("terrain_config.yaml")
-        config = TerrainPipelineConfig.from_yaml(path) if path else TerrainPipelineConfig()
+        config = (
+            TerrainPipelineConfig.from_yaml(path, world_seed=self.seed)
+            if path
+            else TerrainPipelineConfig()
+        )
         warnings = resolve_and_apply_physical_parameters(self, config, planet=planet)
         self.branch_forcing.apply(config)
         source = load_elevation_sources(self.find_input(SOURCE_MANIFEST)).get(planet.id)

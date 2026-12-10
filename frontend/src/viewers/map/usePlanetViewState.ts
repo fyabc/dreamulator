@@ -21,7 +21,8 @@ import useIsDesktop from '../../hooks/useIsDesktop'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { api } from '../../api/client'
+import { api, ApiError } from '../../api/client'
+import { buildPlanKey } from '../../api/buildJobs'
 import { isStaticMode } from '../../api/mode'
 import type { ImportElevationResult } from '../../components/map/ImportElevationButton'
 import type { ImportedState } from '../../api/elevationImport'
@@ -51,13 +52,16 @@ import { useYearlyClimate } from './useYearlyClimate'
 import { useUccLayer } from './useUccLayer'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import { useExperimentalStore } from '../../stores/experimentalStore'
+import { getProject, projectKey } from '../../projects/projectStore'
 import type { EbmMapView } from './useTemperatureTrialPreview'
 import type { ColorMode, CVTMesh, MapMetadata, VoronoiCell } from './types'
 
 /** The two pages this hook serves — decides the planet-redirect URL base. */
 export type PlanetViewKind = 'map' | 'globe'
+export type EmptyMapState = 'unbuilt' | 'needsHeightmap' | 'error'
 const EMPTY_ELEVATION_DIMENSIONS = { w: 0, h: 0 }
 type ImportMessage = { ok: boolean; text: string; temperatureOrigin?: TemperatureOrigin }
+const assetMissing = (error: unknown) => error instanceof ApiError && error.status === 404
 
 export interface PlanetViewState {
   // --- URL-derived posture (shared across 2D↔3D navigation) ---
@@ -119,11 +123,9 @@ export interface PlanetViewState {
   planetRadiusM: number
   currentPlanetName: string | null
   axialTiltDeg: number
-  worldPlanetsError: boolean
   platesError: boolean
-  metaError: boolean
-  elevError: boolean
-  cvtMeshError: boolean
+  mapLoadError: boolean
+  emptyMap: EmptyMapState | null
   /** The map has a stored heightmap but no mesh yet (imported, not built). */
   awaitingBuild: boolean
 
@@ -316,12 +318,19 @@ export function usePlanetViewState(
   const clearSelection = useCallback(() => setSelectedCells(new Set()), [])
 
   // --- Planet catalogs ---
-  const { data: mapPlanets } = useQuery({
+  const staticMode = isStaticMode()
+  const { data: mapPlanets, isPending: mapCatalogPending, isError: mapCatalogError } = useQuery({
     queryKey: ['mapPlanets', worldName, selectedBranch],
     queryFn: () => api.listMapPlanets(worldName!, selectedBranch),
     enabled: !!worldName,
+    retry: false,
   })
-  const { data: worldPlanets, isError: worldPlanetsError } = useQuery({
+  const project = useQuery({
+    queryKey: projectKey(worldName ?? ''), queryFn: () => getProject(worldName!),
+    enabled: staticMode && !!worldName, retry: false,
+  })
+  const browserWorld = staticMode && !!project.data && !project.data.published
+  const { data: worldPlanets, isSuccess: worldPlanetsLoaded, isError: worldPlanetsError } = useQuery({
     queryKey: ['worldPlanets', worldName, selectedBranch],
     queryFn: () => api.getPlanets(worldName!, selectedBranch),
     enabled: !!worldName,
@@ -359,32 +368,37 @@ export function usePlanetViewState(
   // --- Map data queries ---
   const saved = ebm?.result.saved
   const useOfficialMap = !(savedRoute && saved)
-  const { data: formalMeta, isError: formalMetaError } = useQuery({
+  // An empty live or browser-owned catalog means no assets have been produced yet.
+  // Older published snapshots may lack the map index, so retain their direct lookup.
+  const noOfficialMap = !ebm && !searchParams.get('climateResult') && !mapCatalogError &&
+    mapPlanets?.length === 0 && (!staticMode || browserWorld)
+  const loadOfficialMap = useOfficialMap && !noOfficialMap && !mapCatalogPending &&
+    (!staticMode || mapPlanets?.length !== 0 || !project.isPending) && !!worldName && !!selectedPlanet
+  const { data: formalMeta, error: formalMetaFailure } = useQuery({
     queryKey: ['mapMeta', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getMapMeta(worldName!, selectedPlanet, selectedBranch),
-    enabled: useOfficialMap && !!worldName && !!selectedPlanet,
+    enabled: loadOfficialMap,
+    retry: false,
     // A 4K preview is replaced by the full display asynchronously; poll the
     // small metadata document until the preview flag clears.
     refetchInterval: query =>
       !isStaticMode() && query.state.data?.display_preview ? 15_000 : false,
   })
 
-  const { data: formalElevation, isError: formalElevationError } = useQuery({
+  const { data: formalElevation, error: formalElevationFailure } = useQuery({
     queryKey: ['elevationBlob', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getElevationBlob(worldName!, selectedPlanet, selectedBranch),
-    enabled: useOfficialMap && !!worldName && !!selectedPlanet,
+    enabled: loadOfficialMap,
     retry: false,
   })
   const { data: formalDisplay } = useQuery({
     queryKey: ['displayColor', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getDisplayColorBlob(worldName!, selectedPlanet, selectedBranch),
-    enabled: useOfficialMap && !!worldName && !!selectedPlanet && !!formalMeta?.display_color,
+    enabled: loadOfficialMap && !!formalMeta?.display_color,
     retry: false,
   })
-  const meta = saved?.metadata.surface ?? (useOfficialMap ? formalMeta : undefined)
-  const elevationBlob = saved?.elevation ?? (useOfficialMap ? formalElevation : undefined)
-  const metaError = useOfficialMap && formalMetaError
-  const elevError = useOfficialMap && formalElevationError
+  const meta = saved?.metadata.surface ?? (loadOfficialMap ? formalMeta : undefined)
+  const elevationBlob = saved?.elevation ?? (loadOfficialMap ? formalElevation : undefined)
 
   const defaultMainLayer = formalMeta?.display_color ? 'satellite' : 'terrain'
   // When a world ships a display raster and the URL did not pick a layer,
@@ -411,7 +425,7 @@ export function usePlanetViewState(
   // Float32Array; the 3D texture bake also needs the decoded dimensions.
   const importedElevation = Boolean(meta?.elevation_import)
   const originalTerrain = hasOriginalTerrain(meta)
-  const [decoded, setDecoded] = useState<{ blob: Blob; original: boolean; data: Float32Array; w: number; h: number } | null>(null)
+  const [decoded, setDecoded] = useState<{ blob: Blob; original: boolean; data: Float32Array | null; w: number; h: number } | null>(null)
   const currentElevation = decoded?.blob === elevationBlob && decoded?.original === originalTerrain ? decoded : null
   const elevation = currentElevation?.data ?? null
   const elevationDims = currentElevation ?? EMPTY_ELEVATION_DIMENSIONS
@@ -426,31 +440,61 @@ export function usePlanetViewState(
         setDecoded({ blob: elevationBlob, original: originalTerrain, data, w: width, h: height })
       }
     }).catch(() => {
-      // Decode failure (e.g. corrupted PNG) → treat as no data
-      if (!cancelled) setDecoded(null)
+      if (!cancelled) setDecoded({ blob: elevationBlob, original: originalTerrain, data: null, w: 0, h: 0 })
     })
     return () => { cancelled = true }
   }, [elevationBlob, originalTerrain])
 
+  // CVT mesh data for polygon rendering + cell lookups
+  const noGridDeclared = formalMeta?.voronoi_num_cells === 0
+  const loadOfficialMesh = loadOfficialMap && !!formalMeta && !noGridDeclared
+  const { data: officialMesh, error: officialMeshFailure, isPending: meshPending } = useQuery({
+    queryKey: ['cvtMesh', worldName, selectedPlanet, selectedBranch],
+    queryFn: () => api.getCvtMesh(worldName!, selectedPlanet, selectedBranch),
+    enabled: loadOfficialMesh,
+    retry: false,
+  })
+  // Imports can write metadata with a planned cell count before the map files
+  // exist. Confirm that mismatch against the formal build record.
+  const baseAssetFailures = [formalMetaFailure, formalElevationFailure]
+  const missingBaseAsset = baseAssetFailures.some(assetMissing)
+  const missingMesh = assetMissing(officialMeshFailure)
+  const checkImportedMap = !staticMode && !ebm && loadOfficialMap && (missingBaseAsset || missingMesh)
+  const mapBuildPlan = useQuery({
+    queryKey: buildPlanKey(worldName ?? '', selectedBranch),
+    queryFn: () => api.getBuildPlan(worldName!, selectedBranch),
+    enabled: checkImportedMap, retry: false, staleTime: 10_000,
+  })
+  const layers = mapBuildPlan.data?.layers ?? []
+  const geology = layers.find(layer => layer.name === 'geological')
+  const noFormalMapBuild = checkImportedMap && !!geology && !mapBuildPlan.data?.read_only &&
+    geology.freshness_basis !== 'projection' &&
+    !layers.some(layer => ['climate', 'ecology', 'civilization'].includes(layer.name) &&
+      layer.derived_fresh !== 'absent')
+  const checkingImportedGrid = noFormalMapBuild && assetMissing(formalElevationFailure) &&
+    loadOfficialMesh && meshPending
+  const mapAssetsUnbuilt = noFormalMapBuild && !checkingImportedGrid && assetMissing(formalElevationFailure) &&
+    (!officialMeshFailure || missingMesh) && !officialMesh &&
+    (!formalMetaFailure || assetMissing(formalMetaFailure)) && !worldPlanetsError && !mapCatalogError
+  const checkingMapBuild = (checkImportedMap && mapBuildPlan.isPending) || checkingImportedGrid
+  const meshNotBuilt = noGridDeclared || (noFormalMapBuild && missingMesh)
+  const cvtMeshError = !ebm && loadOfficialMap && !!officialMeshFailure && !meshNotBuilt &&
+    !checkingMapBuild
+  const cvtMesh = ebm?.result.mesh ?? (loadOfficialMap ? officialMesh : undefined)
   const { isError: officialPlatesError } = useQuery({
     queryKey: ['plates', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getPlates(worldName!, selectedPlanet, selectedBranch),
-    enabled: useOfficialMap && !!worldName && !!selectedPlanet,
+    enabled: loadOfficialMap && Boolean(officialMesh),
     retry: false,
   })
-
-  // CVT mesh data for polygon rendering + cell lookups
-  const meshNotBuilt = formalMeta?.voronoi_num_cells === 0
-  const { data: officialMesh, isError: officialMeshError } = useQuery({
-    queryKey: ['cvtMesh', worldName, selectedPlanet, selectedBranch],
-    queryFn: () => api.getCvtMesh(worldName!, selectedPlanet, selectedBranch),
-    enabled: useOfficialMap && !!worldName && !!selectedPlanet && !!formalMeta && !meshNotBuilt,
-    retry: false,
-  })
-  const platesError = useOfficialMap && officialPlatesError
-  const cvtMeshError = !ebm && useOfficialMap && officialMeshError
-  const cvtMesh = ebm?.result.mesh ?? (useOfficialMap ? officialMesh : undefined)
-  // (cvtMeshError is re-declared from the query for the page error banner.)
+  const platesError = loadOfficialMap && Boolean(officialMesh) && officialPlatesError
+  const mapLoadError = !noOfficialMap && !mapAssetsUnbuilt && (mapCatalogError || worldPlanetsError || cvtMeshError ||
+    (loadOfficialMap && baseAssetFailures.some(error => error &&
+      !(checkingMapBuild && assetMissing(error)))) || currentElevation?.data === null)
+  const publishedMapUnavailable = staticMode && !ebm && project.isSuccess && !browserWorld &&
+    !mapCatalogPending && !selectedPlanet && worldPlanetsLoaded
+  const emptyMap: EmptyMapState | null = noOfficialMap ? browserWorld ? 'needsHeightmap' : 'unbuilt'
+    : mapAssetsUnbuilt ? 'unbuilt' : !elevation && (mapLoadError || publishedMapUnavailable) ? 'error' : null
 
   // Legacy voronoi fallback — fetched only when the CVT mesh is unavailable
   // (query failed or returned null). The mesh's `cells` carry the same data
@@ -459,7 +503,7 @@ export function usePlanetViewState(
   const { data: voronoi } = useQuery({
     queryKey: ['voronoi', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getVoronoi(worldName!, selectedPlanet, selectedBranch),
-    enabled: !!worldName && !!selectedPlanet && (cvtMeshError || cvtMesh === null),
+    enabled: loadOfficialMap && (cvtMeshError || cvtMesh === null),
     retry: false,
   })
 
@@ -540,7 +584,8 @@ export function usePlanetViewState(
   const observedKoppen = useObservedKoppen(worldName, selectedPlanet, selectedBranch, observedRaster && observedDetail,
     desktopLayout ? undefined : 2048)
   const { texture: scalarThematic, data: monthlyData, loading: monthlyLoading, displayingMonthly } = useMonthlyClimate({
-    worldName, planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
+    worldName: loadOfficialMap && officialMesh ? worldName : undefined,
+    planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
     trialData: ebm?.result.monthly,
     field: isScalarLayer(activeMainLayer) ? activeMainLayer : null,
     active: koppenActive || uccActive || monthlyMode || isMonthlyLayer(activeColorMode),
@@ -548,7 +593,8 @@ export function usePlanetViewState(
     cvtMesh: cvtMesh ?? null, cellIdMap,
     ...meshTextureSize, flipHorizontal: false,
   })
-  const officialYearly = useYearlyClimate(ebm || !useOfficialMap ? undefined : worldName, selectedPlanet, selectedBranch)
+  const officialYearly = useYearlyClimate(!ebm && loadOfficialMap && officialMesh ? worldName : undefined,
+    selectedPlanet, selectedBranch)
   const yearlyProduct = ebm ? ebm.result.yearly : officialYearly
   const yearlyData = yearlyProduct && cvtMesh && yearlyProduct.numCells === cvtMesh.cells.length ? yearlyProduct : null
   const classification = uccActive ? 'ucc'
@@ -667,6 +713,7 @@ export function usePlanetViewState(
   const [importMsg, setImportMsg] = useState<ImportMessage | null>(null)
   const handleImported = useCallback(
     (r: ImportElevationResult) => {
+      void queryClient.invalidateQueries({ queryKey: ['mapPlanets', worldName, selectedBranch] })
       for (const key of ['elevationBlob', 'truthBase', 'voronoi', 'cvtMesh', 'plates', 'mapMeta']) {
         queryClient.invalidateQueries({
           queryKey: [key, worldName, selectedPlanet, selectedBranch],
@@ -722,10 +769,10 @@ export function usePlanetViewState(
     particleMode, setParticleMode, hillshade, setHillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
-    selectedPlanet, mapPlanets, meta, metaError, elevError, cvtMeshError,
+    selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap,
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
-    worldPlanetsError, platesError,
+    platesError,
     elevation, elevationDims, displayBlob: formalDisplay ?? null,
     terrainSource, baseSource, baseSourceOptions, setBaseSource,
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,

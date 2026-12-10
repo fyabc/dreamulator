@@ -17,8 +17,8 @@
 EcologyEngine 声明 `requires = ["climate", "geological"]`：地质层提供 CVT 网格
 （`maps/<planet>/cvt_mesh.msgpack.gz`），气候层把 `temperature_C`、
 `precipitation_mm` 等字段写回同一网格。生态引擎加载该网格，逐格计算生态字段后
-原样写回，并输出 `layers/ecology/derived/ecology_summary.yaml`。生态引擎不产生
-新几何，所有输出都是网格上的逐格属性。
+写回已有网格，并输出 `layers/ecology/derived/ecology_summary.yaml`。群系保存后，
+有高程真值的世界可以生成使用群系着色的 [4K 遥感预览](../map/display-raster.md#44-细节合成)。
 
 引擎运行前校验气候数据在场（任一格有温度与降水），否则返回失败并提示先跑
 气候引擎。恒星辐照经 `resolve_stellar_forcing` 解析为 PAR 比

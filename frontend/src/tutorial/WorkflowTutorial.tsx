@@ -101,9 +101,7 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   </aside>, document.body)
 
   const name = anchorKeys && guide.anchors.find(anchor => anchor === layout.name) || progress.step
-  const message = name === 'parametersMenu' ? name
-    : name === 'parameters' && progress.step === 'climate' ? 'climate'
-    : progress.flow === 'browser' && name === 'configure' ? 'configureBrowser'
+  const message = progress.flow === 'browser' && name === 'configure' ? 'configureBrowser'
     : progress.flow === 'browser' && name === 'build' ? 'browserBuild'
       : progress.flow === 'browser' && name === 'backup' ? 'browserBackup'
         : progress.flow === 'browser' && name === 'refine' ? 'browserRefineRun' : name

@@ -21,7 +21,6 @@ import { api } from '../api/client'
 import {
   catalogStarToStarData,
   catalogBodyToPlanetData,
-  type SystemCatalog,
 } from '../api/catalogAdapter'
 import StellarSystemViewer from '../viewers/StellarSystemViewer'
 import AtlasIcon from '../components/AtlasIcon'
@@ -32,6 +31,8 @@ import type { StellarFocusMode } from '../viewers/utils/stellarCamera'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { useWorldParameterWorkspace } from '../components/world/worldParameterWorkspace'
+import { WorldViewNotice } from '../components/world/WorldViewNotice'
+import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 
 const actionClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border border-space-border px-2.5 text-sm font-medium text-gray-200 hover:bg-space-surface'
 const combineQueryData = <Data,>(results: { data?: Data }[]) => results.map(({ data }) => data)
@@ -73,16 +74,8 @@ export default function StellarSystemViewerPage() {
   // The system catalog (derived) is the single merged source for stars,
   // orbits and bodies — no client-side merging of stellar.yaml/planets.yaml.
 
-  const {
-    data: catalog,
-    isLoading: loadingCatalog,
-    isError: catalogError,
-  } = useQuery<SystemCatalog>({
-    queryKey: ['systemCatalog', worldName, selectedBranch],
-    queryFn: () => api.getSystemCatalog(worldName!, selectedBranch),
-    enabled: !!worldName,
-    retry: false,
-  })
+  const { catalog, error: catalogError, loading: isLoading, unbuilt, browserWorld } =
+    useWorldSystemCatalog(worldName, selectedBranch)
 
   const stars = useMemo(() => (catalog?.stars ?? []).map((star) => ({
     ...star, name: celestialName(star.id, star.name),
@@ -127,7 +120,7 @@ export default function StellarSystemViewerPage() {
   const { data: habitableZones, isError: hzError } = useQuery({
     queryKey: ['habitable-zones', worldName, selectedBranch],
     queryFn: () => api.getHabitableZones(worldName!, selectedBranch),
-    enabled: !!worldName,
+    enabled: !!worldName && !!catalog && !isLoading && !browserWorld,
     retry: false,
   })
 
@@ -250,8 +243,6 @@ export default function StellarSystemViewerPage() {
 
   // --- Render ---
 
-  const isLoading = loadingCatalog
-
   if (!worldName) {
     return (
       <div className="flex items-center justify-center h-full text-gray-500">
@@ -338,16 +329,22 @@ export default function StellarSystemViewerPage() {
 
       {/* Viewer */}
       <div className="relative min-h-[min(24rem,65dvh)] flex-1">
-        {catalogError || hzError ? (
+        {unbuilt ? (
+          <div className="absolute inset-0 flex">
+            <WorldViewNotice world={worldName} branch={selectedBranch} title={t('stellar.unbuilt')}
+              description={t(browserWorld ? 'stellar.browserUnbuiltDetail' : 'stellar.unbuiltDetail')}
+              action={t(browserWorld ? 'map:emptyMap.openOverview' : 'map:emptyMap.openBuild')} />
+          </div>
+        ) : isLoading ? (
+          <div className="absolute inset-0 flex items-center justify-center text-gray-500">
+            {t('status.loading')}
+          </div>
+        ) : catalogError || hzError ? (
           <div className="absolute inset-0 flex items-center justify-center text-gray-400">
             <div className="glass-panel p-6 text-center">
               <p className="text-red-400 font-semibold mb-2">{t('stellar.loadFailed')}</p>
               <p className="text-sm">{t('stellar.loadFailedDetail')}</p>
             </div>
-          </div>
-        ) : isLoading ? (
-          <div className="absolute inset-0 flex items-center justify-center text-gray-500">
-            {t('status.loading')}
           </div>
         ) : (
           <StellarSystemViewer

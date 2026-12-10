@@ -332,7 +332,7 @@ async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
   const response = await fetch(`${API_BASE}${url}`, { signal })
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new Error(error.detail || `HTTP ${response.status}`)
+    throw new ApiError(response.status, error.detail || `HTTP ${response.status}`)
   }
   return response.blob()
 }

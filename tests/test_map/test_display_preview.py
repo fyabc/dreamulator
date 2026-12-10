@@ -1,4 +1,4 @@
-"""The fast 4K display preview written after a climate build."""
+"""The fast 4K display preview written after the ecology build."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -14,15 +14,15 @@ function errorCode(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export default function EbmClimateLab({ search, open, onResult, onShow, inputs, blocker, parameters, settings }: {
+export default function EbmClimateLab({ search, open, onResult, onShow, onEditInputs, inputs, blocker, parameters }: {
   search: URLSearchParams
   open: boolean
   onResult: (result: ClimateTrialResult) => void
   onShow: () => void
+  onEditInputs: () => void
   inputs: UseQueryResult<ClimateTrialOptions>
   blocker: string | null
   parameters: ClimateTrialParameters | null
-  settings?: (disabled: boolean) => ReactNode
 }) {
   const { t, i18n } = useTranslation('playground')
   const queryClient = useQueryClient()
@@ -115,11 +115,20 @@ export default function EbmClimateLab({ search, open, onResult, onShow, inputs, 
     setCancelled(false)
     start.mutate({ forcing: current, signal: controller.current.signal })
   }}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold text-gray-100">{t('ebm.model.fast.name')}</h3>
+      <button type="button" onClick={onEditInputs} className="atlas-tool-button text-xs">{t('worlds:parameters.edit')}</button>
+    </div>
     <p className="text-xs leading-relaxed text-gray-300">{t(browser ? 'ebm.browser.description' : 'ebm.description')}</p>
     {inputs.data && inputs.data.co2_mole_fraction == null && !blocker &&
       <p className="text-xs text-amber-200">{t('ebm.model.fast.missingCo2')}</p>}
     {inputs.isPending && <p role="status" className="text-xs text-gray-300">{t('ebm.readingInputs')}</p>}
-    {settings?.(busy)}
+    {current && valid && <p className="text-xs tabular-nums text-gray-300">
+      {t('params.summary', {
+        tilt: current.axial_tilt_deg.toLocaleString(i18n.language, { maximumFractionDigits: 4 }),
+        rotation: current.rotation_period_days.toLocaleString(i18n.language, { maximumFractionDigits: 4 }),
+      })}
+    </p>}
     {current && !valid && <p className="text-xs text-amber-200">{t('ebm.error.params')}</p>}
     {current && <div className="flex flex-wrap items-center gap-2">
       <button type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'} disabled={!valid || Boolean(blocker) || busy || saving} className="atlas-tool-button min-h-9 text-xs">

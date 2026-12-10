@@ -126,7 +126,7 @@ export function guideForRoute(progress: TutorialProgress, pathname: string, sear
       : { active: buildVisible && !route.branch, to: world, anchors: ['building', 'build'], chapter: 1 }
     case 'map': return { active: route.detail && !route.branch, to: world, anchors: ['browserMap', 'map'], chapter: 2 }
     case 'monthly': return { active: tutorialMap, to: stepMap, anchors: ['monthly'], chapter: 2 }
-    case 'climate': return { active: tutorialMap, to: stepMap, anchors: ['parameters', 'parametersMenu'], chapter: 2 }
+    case 'climate': return { active: tutorialMap, to: stepMap, anchors: ['climate'], chapter: 2 }
     case 'region': return { active: tutorialMap, to: stepMap, anchors: ['regionOpen', 'regionForm', 'region'], chapter: 3 }
     case 'refine': return { active: route.region && !route.query.has('pack'), to: `/packs${progress.region ?? ''}`,
       anchors: ['regionResult', 'browserSave', 'refineRun', 'browserRefineRun', 'browserRefine', 'refine', 'regionTools'], chapter: 3 }

@@ -631,6 +631,28 @@
     "uploadRaster": "上传锚定灰度图（白=陆、黑=海、中灰=中立）：\n{{name}}\n\n将于下次地形生成时与 geography.yaml 叠加。继续？",
     "importHeightmap": "导入将覆盖当前 elevation 并重采样 Voronoi 网络：\n{{name}}\n\n继续？"
   },
+  "emptyMap": {
+    "unbuilt": {
+      "title": "地图尚未构建",
+      "description": "在世界概览的「世界构建」中点击「构建」。地形生成后，就可以在平面和球面地图中查看。"
+    },
+    "needsHeightmap": {
+      "title": "浏览器世界暂无地图",
+      "description": "这个世界目前只有设定。你可以在世界概览下载备份，再用本机版构建地图。"
+    },
+    "reference": {
+      "title": "暂无参照地图",
+      "description": "可返回世界概览查看可用的数据或切换分支。"
+    },
+    "error": {
+      "title": "地图加载失败",
+      "description": "请检查网络连接后重试，或切换到其他分支。"
+    },
+    "openBuild": "前往世界构建",
+    "openOverview": "返回世界概览",
+    "heightmapOnly": "正在显示原始高程。构建世界后可查看模式网格和各层结果。",
+    "browserHeightmapOnly": "正在显示原始高程。打开气候实验台可生成网格和气候。"
+  },
   "label": {
     "planetSelect": "选择行星...",
     "noMap": "无地图",

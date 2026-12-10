@@ -1,5 +1,7 @@
 type ReadOnly = 'reference' | 'inherited' | 'fixed' | 'published' | 'unavailable'
 
+export const maxWorldGridCells = 200_000
+
 export interface PlanetValues {
   rotation_period_days: number
   albedo: number

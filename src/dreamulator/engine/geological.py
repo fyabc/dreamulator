@@ -467,7 +467,7 @@ class GeologicalEngine(BaseEngine):
         # derives from the canonical planets.yaml hydrosphere below.
         land_fraction_authored = False
         if config_path is not None:
-            cfg = TerrainPipelineConfig.from_yaml(config_path)
+            cfg = TerrainPipelineConfig.from_yaml(config_path, world_seed=self.seed)
             land_fraction_authored = _yaml_authors_land_fraction(config_path)
         else:
             # Fall back to planets.yaml for basic parameters

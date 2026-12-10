@@ -2,6 +2,7 @@ import { decode } from '@msgpack/msgpack'
 import type { ClimateTrialForcing, ClimateTrialJob, SavedClimateTrial } from '../api/climateTrials'
 import type { FastClimateGridRequest } from '../climate-core/orogenGridExchange'
 import type { ClimateInput } from '../climate-core/climateInput'
+import { maxWorldGridCells } from '../api/worldParameters'
 
 export type BrowserHeightmapMapping =
   | { mode: 'range'; min_m: number; max_m: number; sea_level_m: number }
@@ -50,6 +51,10 @@ function aligned(value: unknown, buffers: Transferable[]): unknown {
 self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
   let error = 'browser_runtime'
   try {
+    if (!Number.isSafeInteger(request.cells) || request.cells < 1 || request.cells > maxWorldGridCells) {
+      error = 'browser_grid_limit'
+      throw new RangeError('Invalid browser climate grid size')
+    }
     send({ progress: { stage: 'browserRuntime', cells: request.cells } })
     const { loadPyodide } = await import(/* @vite-ignore */ `${request.runtime}pyodide.mjs`) as typeof import('pyodide')
     const py = await loadPyodide({ indexURL: request.runtime })
@@ -91,6 +96,7 @@ Path('/elevation.png').unlink()
     }
     error = 'browser_run'
     const { fastGridForcing, solveOrogenGrid } = await import('../climate-core/orogenGridExchange')
+    py.globals.set('trial_cells', request.cells)
     py.globals.set('solve_orogen_grid', (forcing: string) => {
       const surface = new Uint8Array(py.FS.readFile('/surface.f64'))
       const { packed, metadata } = solveOrogenGrid(fastGridForcing(JSON.parse(forcing) as FastClimateGridRequest),
@@ -103,7 +109,7 @@ import json, sys
 from pathlib import Path
 if '/solver' not in sys.path:
     sys.path.insert(0, '/solver')
-from dreamulator.climate_trial import BROWSER_TRIAL_MAX_CELLS, TrialForcing, TrialSource, compute_trial
+from dreamulator.climate_trial import TrialForcing, TrialSource, compute_trial
 from dreamulator.climate_input import ClimateInput
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 request = json.loads(trial_request)
@@ -119,7 +125,7 @@ compute_trial(
                 co2_mole_fraction=request.get('co2MoleFraction'),
                 climate_input=ClimateInput.model_validate(request['climateInput']) if request.get('climateInput') else None),
     TrialForcing.model_validate(request['forcing']), Path('/result'),
-    BROWSER_TRIAL_MAX_CELLS * 32 * 1024,
+    trial_cells * 32 * 1024,
     diagnostic_pngs=False, on_progress=lambda progress: report_progress(progress.model_dump_json()),
     fast_grid_solver=solve_grid,
 )

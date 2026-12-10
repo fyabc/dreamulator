@@ -1,228 +1,301 @@
-# Terrain pipeline configuration for the earthlike template.
-#
-# Copied into the world at `init`; editing it afterwards only affects that
-# world.  Terrain and noise values follow the bundled demo world's tuning;
-# world-specific physical values stay at Earth reference, and interior
-# lowlands are disabled after the 2026-12-01 ablation.  The full knob set and
-# engine defaults are documented in docs/usage/cli.md (Configuration).
+# Procedural terrain preset based on the bundled demo world.
+# The world seed controls its geography. The planet's physical properties
+# and target water coverage come from the Earth-like planet settings.
+planet:
+  use_world_seed: true
 
 terrain:
-  num_nodes: 200000        # CVT mesh resolution (engine default: 100k, visibly coarse)
-  jitter_sigma: 0.3        # CVT seed jitter before Lloyd relaxation
-  lloyd_iterations: 8      # Lloyd relaxation iterations
-  continental_elevation_m: 350.0   # eroded craton base (Earth land mode ~200–500 m)
-  initial_relief_amplitude_m: 2000.0  # inherited broad relief at t=0 (prior orogens/cratons)
+  num_nodes: 200000
+  jitter_sigma: 0.3
+  lloyd_iterations: 8
+  continental_elevation_m: 350.0
+  initial_relief_amplitude_m: 2000.0
   initial_relief_scale_km: 3000.0
   initial_relief_craton_factor: 0.5
   initial_relief_skew: 1.0
   initial_relief_skew_power: 1.0
-  oceanic_elevation_m: -3800.0     # abyssal base
-  boundary_influence_km: 250.0     # orogen shoulder half-width
-  divergent_width_km: 100.0        # rift valley width
-  transform_width_km: 60.0         # transform fault width
-  boundary_ridge_sigma_km: 80.0    # narrow mountain-crest half-width (km)
-  boundary_shoulder_strength: 0.3  # shoulder amplitude relative to the crest
-  boundary_noise: 0.10             # along-strike boundary roughness
-  convergent_uplift_m: 5000.0      # peak uplift at continent–continent collision
-  divergent_depth_m: 2000.0        # rift floor depth / ridge crest scale
-                               # (weaker crests keep mid-ocean ridges submerged)
-  plate_elevation_spread_m: 800.0  # per-plate base elevation spread (oceanic
-                               # plates take it undamped; too high lifts
-                               # mid-ocean ridges above sea level)
-  plate_offset_land_fraction: 0.1   # continental cells keep 10% of the offset
-  continental_undulation_m: 300.0  # intra-plate dynamic relief (cratons stay flat)
-  mountain_asymmetry: 0.4  # mountain-range asymmetry (0 = symmetric)
-  shelf_width_km: 150.0    # continental shelf on (>0) / off; width = coast to continent-ocean boundary
-  terrain_algorithm: cortial2019_asymmetric  # terrain synthesis strategy
-  # Interior lowlands: lower deep continental interiors toward cratonic plains.
-  # The 2026-12-01 ablation found that at depth 500 m it removes most of the
-  # high terrain (4.1% of land above 1 km with it, 14.8% without) without
-  # changing continent fragmentation.  The mechanism is disabled for the
-  # earthlike template; the demo world keeps its own tuned value.
+  oceanic_elevation_m: -3800.0
+  boundary_influence_km: 250.0
+  plate_force_land_convergent_m: 900
+  plate_force_land_divergent_m: 700
+  plate_force_ocean_convergent_m: 7000
+  plate_force_ocean_divergent_m: 300
+  plate_force_influence_km: 300
+  plate_force_influence_variation: 0.8
+  divergent_width_km: 100.0
+  transform_width_km: 60.0
+  boundary_ridge_sigma_km: 80.0
+  boundary_shoulder_strength: 0.3
+  boundary_noise: 0.1
+  convergent_uplift_m: 5000.0
+  divergent_depth_m: 2000.0
+  plate_elevation_spread_m: 800.0
+  plate_offset_land_fraction: 0.1
+  continental_airy_enabled: true
+  continental_airy_reference_thickness_km: 0.0
+  continental_airy_gain: 1.0
+  continental_airy_craton_damping: 0.0
+  tectonic_base_thickness_km: 32.0
+  tectonic_margin_thickness_km: 30.0
+  tectonic_margin_width_km: 200.0
+  continental_undulation_m: 300.0
+  mountain_asymmetry: 0.4
+  shelf_width_km: 100.0
+  shelf_width_variation: 0.5
+  terrain_algorithm: cortial2019_asymmetric
   interior_lowland_enabled: false
-  interior_lowland_depth_m: 500.0          # max lowering when enabled
-  interior_lowland_distance_scale_km: 600.0  # ramp distance from orogenic margins
-  interior_lowland_floor_m: 0.0            # soft clamp at sea level
+  interior_lowland_depth_m: 500.0
+  interior_lowland_distance_scale_km: 600.0
+  interior_lowland_floor_m: 0.0
   interior_lowland_origin: boundary
-  # Orogen mesoscale relief is an optional 100–400 km texture; the demo tuning
-  # disables it until the mountain-belt area is fixed.
-  orogen_mesoscale_relief_m_per_km: 0.0
-  # Deposition fill leaves a fraction of closed basins as lakes instead of
-  # filling them to the spill point.
+  orogen_mesoscale_relief_m_per_km: 75.0
+  plateau_mesoscale_threshold_m: 2500
+  plateau_mesoscale_relief_m_per_km: 75.0
+  island_catalog_enabled: false
+  island_hotspot_chains_enabled: true
+  island_hotspot_backtrack_my: 60.0
+  island_hotspot_bend_angle_deg: 15
+  island_hotspot_spacing_jitter: 0.3
+  island_hotspot_spacing_km: 200
+  island_hotspot_chain_probability: 0.55
+  island_hotspot_age_variation: 0.6
+  island_arc_height_m: 3000
+  island_arc_include_subducting: true
+  island_arc_post_height_m: 1800
+  island_arc_width_km: 220
+  island_arc_density: 1.6
+  island_arc_gap_fraction: 0.72
+  island_arc_chain_scale_km: 1500
+  island_arc_spacing_km: 220
+  island_arc_min_rate_cm_yr: 1.0
+  island_arc_rate_weight: 1.5
+  island_arc_province_spacing_km: 2200
+  island_arc_province_length_km: 900
+  island_arc_province_centres_min: 2
+  island_arc_province_centres_max: 5
+  island_arc_center_offset_km: 250
+  island_arc_base_depth_m: -2000
+  island_arc_base_weight: 0.8
   deposition_enabled: true
   lake_fraction: 0.2
   lake_depth_m: 50.0
-
 plates:
-  num_plates: 52           # Earth's PB2002 inventory: 7 major plates + 45 minor/microplates
-  # Observed plate areas (% of the planet's surface), sorted largest first.
-  # Values are the PB2002 polygon areas in the earth reference world; the
-  # roster targets these shares directly instead of fitting a single power
-  # law, which cannot reproduce Earth's flat major-plate cluster plus heavy
-  # microplate tail.  When num_plates differs, the table is resampled.
+  num_plates: 80
   plate_area_target_shares:
-    - 20.5046
-    - 11.4721
-    - 11.4034
-    - 10.8636
-    - 9.5200
-    - 9.0132
-    - 8.1956
-    - 3.7521
-    - 3.1537
-    - 2.4403
-    - 1.7510
-    - 1.0658
-    - 1.0398
-    - 0.9603
-    - 0.5938
-    - 0.5833
-    - 0.5772
-    - 0.4348
-    - 0.3344
-    - 0.3012
-    - 0.1896
-    - 0.1634
-    - 0.1378
-    - 0.1269
-    - 0.1106
-    - 0.1014
-    - 0.1001
-    - 0.0991
-    - 0.0915
-    - 0.0832
-    - 0.0819
-    - 0.0750
-    - 0.0695
-    - 0.0638
-    - 0.0637
-    - 0.0602
-    - 0.0538
-    - 0.0498
-    - 0.0486
-    - 0.0404
-    - 0.0366
-    - 0.0333
-    - 0.0279
-    - 0.0244
-    - 0.0235
-    - 0.0215
-    - 0.0192
-    - 0.0186
-    - 0.0141
-    - 0.0067
-    - 0.0029
-    - 0.0009
-  plate_area_scatter: 0.0     # empirical shares already carry Earth's scatter
-  plate_sliver_max_area: 0.008    # targets below 0.8% may be carved as edge slivers
-  plate_sliver_max_aspect: 2.0  # microplates are lobed, not long rectangular strips
-  plate_max_slivers: 40          # relocate every microplate to a major margin
-  plate_micro_spacing_km: 1800   # minimum great-circle spacing between microplate seats
-  plate_wedge_max_segment_km: 0    # optional cross-boundary wedge splitting (off: adds contacts)
-  plate_wedge_length_km: 1200       # wedge length along the boundary
-  plate_wedge_width_km: 500         # wedge depth into each side
+  - 20.5046
+  - 11.4721
+  - 11.4034
+  - 10.8636
+  - 9.52
+  - 9.0132
+  - 8.1956
+  - 3.7521
+  - 3.1537
+  - 2.4403
+  - 1.751
+  - 1.0658
+  - 1.0398
+  - 0.9603
+  - 0.5938
+  - 0.5833
+  - 0.5772
+  - 0.4348
+  - 0.3344
+  - 0.3012
+  - 0.1896
+  - 0.1634
+  - 0.1378
+  - 0.1269
+  - 0.1106
+  - 0.1014
+  - 0.1001
+  - 0.0991
+  - 0.0915
+  - 0.0832
+  - 0.0819
+  - 0.075
+  - 0.0695
+  - 0.0638
+  - 0.0637
+  - 0.0602
+  - 0.0538
+  - 0.0498
+  - 0.0486
+  - 0.0404
+  - 0.0366
+  - 0.0333
+  - 0.0279
+  - 0.0244
+  - 0.0235
+  - 0.0215
+  - 0.0192
+  - 0.0186
+  - 0.0141
+  - 0.0067
+  - 0.0029
+  - 0.0009
+  plate_area_scatter: 0.0
+  plate_sliver_max_area: 0.008
+  plate_sliver_max_aspect: 3.5
+  plate_max_slivers: 40
+  plate_micro_spacing_km: 1800
+  plate_wedge_max_segment_km: 0
+  plate_wedge_length_km: 1200
+  plate_wedge_width_km: 500
   plate_max_wedges: 16
-  plate_min_area: 0.00002     # merge fragments below 0.002% (a few 200k cells)
-  plate_weight_exponent: 0.4  # compress birth-area weights in the final warp
-  internal_heating_fraction: 0.37  # Q_internal/Q_total; Earth ≈ 0.37
+  plate_min_area: 2.0e-05
+  plate_weight_exponent: 0.4
+  internal_heating_fraction: 0.37
   plate_algorithm: cortial2019
-  tectonic_mode: quick       # quick = 现状快照（t=0）；evolving = 按 tectonic_duration_my 正向演化
-  tectonic_algorithm: cortial2019   # 正向模拟算法；"" = 不跑构造阶段
-  initial_boundary_age_my: 20.0  # t=0 = end of 10 Myr of prior boundary history
-  tectonic_duration_my: 76.0  # evolving 的总时长（My）；δt 由最快板块推出，步数 = 时长 / δt
-  tectonic_dt_my: 0.0      # step size in Myr (0 = auto-scale)
-  rift_rate_per_my: 0.0031  # plate rifting rate per My (lower = large plates survive)
-  boundary_warp_detail: 0.35  # higher-frequency warp: breaks long arcs into segments
-  boundary_warp_detail_freq: 6.0  # detail frequency relative to the base warp
-  roster_boundary_warp_band_km: 0    # quick roster: lock every cell; type-aware shaping sets the outline
-  ridge_segment_length_km: 600       # divergent: ridge-transform staircase scale
-  ridge_en_echelon_offset_km: 250    # divergent: transform-fault step size
-  boundary_shape_wobble_km: 250      # medium-scale bays/headlands (0 disables)
-  boundary_shape_wobble_scale_km: 1200
-  boundary_shape_bend_km: 800       # large strike changes along major margins
+  plate_cut_warp: 0.1
+  plate_cut_warp_scale_km: 2500
+  tectonic_mode: quick
+  tectonic_algorithm: cortial2019
+  initial_boundary_age_my: 20.0
+  tectonic_duration_my: 81.0
+  tectonic_dt_my: 0.0
+  rift_rate_per_my: 0.0031
+  boundary_warp_detail: 0.35
+  boundary_warp_detail_freq: 6.0
+  roster_boundary_warp_band_km: 0
+  ridge_segment_length_km: 600
+  ridge_en_echelon_offset_km: 250
+  boundary_shape_wobble_km: 30
+  boundary_shape_wobble_scale_km: 2400
+  boundary_shape_bend_km: 0
   boundary_shape_bend_scale_km: 6000
-  boundary_warp: 0.6       # low-frequency warp of plate boundaries (0 = straight
-                           # geodesics; 0.5–0.8 gives arc-shaped, segmented margins)
-  boundary_uplift_noise: 0.8  # low-frequency uplift modulation along margins
-  continental_fraction_min: 0.28   # tuned together with the sea-level target
-  continental_fraction_max: 0.36   # (Earth: ~41% crust vs 29% land); higher
-                               # fractions push sea level into the continental
-                               # elevation tail and flatten the emergent land
-  lat_bias: 0.33           # latitude weight in crust assignment (engine default
-                           # 0.7 produces latitude-striped continents per plate;
-                           # lower values let the fBm field shape organic continents)
-  crust_noise_freq_scale: 4.0  # crust-noise frequency multiplier: the default
-                           # per-plate base frequency is near-linear within a
-                           # plate, so coastlines come out as long straight
-                           # segments; 4× adds Earth-like coastal wiggle
-  # Optional one continuous crust field with seed nuclei.  Off by default:
-  # per-plate kinematic inference keeps continents following plate outlines
-  # (irregular coasts), while the seed field trades that for fewer, rounder
-  # nuclei.  Enable per world when a few large round continents are wanted.
-  continent_seeding_enabled: true
-  continent_count: 6       # seed nuclei for the nucleated thickness field
-  continent_size_variety: 0.4  # log-uniform seed size contrast
-  continent_seed_weight: 0.6   # weight of the seed-distance term
-  continent_coast_warp: 0.12   # high-frequency fBm that breaks the smooth
-                               # seed contour into fractal coast detail
-  continent_coast_warp_freq: 16  # 4 = broad lobes, 16 = bays/headlands
-  continent_coast_detail_amplitude: 0.04  # 50-300 km zero-mean growth-priority noise
-  continent_coast_detail_scale_km: 150
-  # 地壳类型从板块形状与欧拉极推断：快板块/离散边缘为主的板块偏洋壳，慢板块/
-  # 碰撞边缘为主的板块偏陆壳，另加板块级随机散布。全局陆壳场再叠加这个板块项，
-  # 大陆会停在快速洋壳板块前，不再每块板块各长一坨。
-  crust_connected_per_plate: true  # one connected craton body per plate
-  crust_rift_margins: true      # conjugate margins across divergent boundaries
+  boundary_convergent_sagitta: 0.06
+  boundary_convergent_arc_length_km: 1200
+  boundary_convergent_segment_gap_km: 200
+  boundary_convergent_segment_length_jitter: 0.25
+  boundary_divergent_max_offset_km: 450
+  boundary_post_shape_smooth_rounds: 2
+  boundary_warp: 0.6
+  boundary_uplift_noise: 0.8
+  continental_fraction_min: 0.28
+  continental_fraction_max: 0.36
+  crust_shelf_budget_fraction: 0.025
+  crust_boundary_divergent_avoid: 0.1
+  crust_boundary_convergent_bonus: 0.25
+  crust_boundary_influence_km: 600
+  lat_bias: 0.33
+  crust_noise_freq_scale: 4.0
+  continent_seeding_enabled: false
+  continent_count: 6
+  continent_sampling:
+    strategy: random
+    random:
+      min_separation_deg: 50
+      cluster_radius_deg: 60
+      max_cluster_seeds: 2
+      max_largest_continent_share: 0.45
+      resample_attempts: 6
+    farthest:
+      jitter: 0.08
+    clustered:
+      group_count: 4
+      group_spread_deg: 25
+  continent_size_variety: 0.6
+  continent_seed_jitter: 0.3
+  continent_seed_weight: 0.6
+  continent_coast_warp: 0.1
+  continent_coast_warp_freq: 16
+  continent_coast_detail_amplitude: 0.05
+  continent_coast_detail_scale_km: 300
+  crust_connected_per_plate: false
+  crust_thickness_field_enabled: true
+  crust_nucleus_peak_thickness_km: 38.0
+  crust_nucleus_min_thickness_km: 15.0
+  crust_nucleus_profile_power: 1.8
+  crust_nucleus_harmonics: 12
+  crust_nucleus_mid_harmonic_gain: 2.5
+  crust_nucleus_clip_bay_strength: 0.48
+  crust_nucleus_local_warp_amplitude: 0.1
+  crust_nucleus_local_warp_scale_factor: 0.5
+  crust_nucleus_harmonic_floor: 0.12
+  crust_nucleus_subcore_count: 3
+  crust_nucleus_subcore_strength: 0.35
+  crust_nucleus_subcore_radius: 0.4
+  crust_nucleus_satellite_min: 2
+  crust_nucleus_satellite_max: 4
+  crust_nucleus_satellite_strength_min: 0.7
+  crust_nucleus_satellite_strength_max: 1.0
+  crust_nucleus_satellite_radius: 0.45
+  crust_nucleus_satellite_offset: 0.95
+  crust_microcontinent_sampling:
+    strategy: random
+    count:
+      min: 5
+      max: 9
+    area:
+      min: 0.003
+      max: 0.012
+  crust_microcontinent_min: 3
+  crust_microcontinent_max: 6
+  crust_microcontinent_area_min: 0.001
+  crust_microcontinent_area_max: 0.012
+  crust_nucleus_elongation: 0.35
+  crust_nucleus_radius_factor: 0.3
+  crust_nucleus_aspect_min: 1.9
+  crust_nucleus_aspect_max: 2.2
+  crust_nucleus_warp_angle: 0.4
+  crust_nucleus_warp_radial: 0.0
+  crust_nucleus_edge_warp: 0.14
+  crust_nucleus_edge_warp_scale_km: 600.0
+  crust_nucleus_coast_meander: 0.18
+  crust_nucleus_coast_meander_scale_km: 1500.0
+  continent_min_area_fraction: 0.0005
+  continent_plate_coherence: true
+  continent_plate_group_min_area_fraction: 0.01
+  continent_plate_max_per_group: 3
+  continent_plate_min_share_fraction: 0.1
+  continent_rift_max_thickness_km: 22.0
+  plate_micro_restore: true
+  plate_micro_restore_fraction: 0.0006
+  plate_micro_restore_aspect: 5.0
+  plate_micro_min_aspect: 2.0
+  plate_micro_restore_spacing_km: 600
+  plate_core_protection_thickness_km: 30.0
+  plate_passive_margin_width_km: 400
+  crust_rift_margins: true
   crust_rift_noise_km: 150
   crust_rift_noise_scale_km: 1500
   crust_rift_max_km: 4000
-  crust_rift_thickness_km: 35    # unstretched continental crust
-  crust_rift_cob_thickness_km: 15  # thinned crust below this is oceanic
-  crust_rift_taper_km: 350       # inland width of the stretched margin beyond the COB
-  crust_rift_max_coast_km: 500   # skip pairs whose shared coast is farther than this
-  crust_rift_max_asymmetry_km: 600  # skip pairs whose two coasts differ more than this
-  crust_rift_max_beta: 10        # cap on the stretching factor at the rift axis
-  crust_rift_max_loss_fraction: 0.1  # per-pair cap on removed continental area
-  crust_rift_max_loss_surface_fraction: 0.0025  # absolute per-pair cap (fraction of surface)
+  crust_rift_thickness_km: 35
+  crust_rift_cob_thickness_km: 15
+  crust_rift_taper_km: 350
+  crust_rift_max_coast_km: 500
+  crust_rift_max_asymmetry_km: 600
+  crust_rift_max_beta: 10
+  crust_rift_max_loss_fraction: 0.1
+  crust_rift_max_loss_surface_fraction: 0.0025
   crust_kinematic_inference: true
-  crust_kinematic_exponent: 0.8 # 陆壳比例对运动学分数的敏感度
-  sea_level_auto: true     # solve sea level from the target land fraction
-  target_land_fraction: 0.292  # 1 − planets.yaml water_coverage (0.708)
-  shelf_break_depth_m: 130.0   # Earth shelf break; not the demo's low-sea-level 60 m
-
+  crust_kinematic_exponent: 0.8
+  sea_level_auto: true
+  ocean_crust_age_scale: 1.5
+  shelf_break_depth_m: 60.0
 noise:
-  noise_scale: 2.0         # detail noise frequency; wavelength ≈ radius/scale
+  noise_scale: 2.0
   noise_octaves: 6
   noise_persistence: 0.5
   noise_lacunarity: 2.0
   noise_amplitude_land_m: 600.0
   noise_amplitude_ocean_m: 300.0
-  regional_noise_scale: 3.0       # plate-scale swells (wavelength ≈ radius/3)
-  regional_noise_amplitude_land_m: 1200.0  # plate-scale continental relief
-  regional_noise_amplitude_ocean_m: 800.0  # plate-scale seafloor relief
-
-# Ocean-floor age–depth subsidence: depth grows with distance from mid-ocean
-# ridges (plate cooling model), so shallow shelf area and mean abyssal depth
-# both come out Earth-like.
+  regional_noise_scale: 3.0
+  regional_noise_amplitude_land_m: 1200.0
+  regional_noise_amplitude_ocean_m: 800.0
+  interior_noise_floor: 0.35
+  interior_noise_distance_scale_km: 1200
 ocean:
   age_depth_enabled: true
   ridge_depth_m: 2500.0
   subsidence_coeff: 350.0
   max_age_myr: 100.0
   max_age_depth_m: 5500.0
-
-# Physical elevation limits (mountain height capped by rock strength vs gravity).
 isostasy:
   enabled: true
-  max_continental_elevation_m: 8848.0   # Earth: Everest
-  max_ocean_depth_m: 11034.0            # Earth: Challenger Deep
-
+  max_continental_elevation_m: 8848.0
+  max_ocean_depth_m: 11034.0
 export:
   export_width: 4096
   export_height: 2048
-
-# Values kept at Earth reference rather than copied from the demo world:
-# plate speed (5 cm/yr), heat-flow budget (unset), tectonic duration (76 My)
-# and the gravity-scaled isostasy limits.  The demo's 12.5 cm/yr speed, 0.19
-# W/m² budget, 81 My duration and 60 m shelf break belong to its 1.07 R⊕,
-# 1.05 g tidally locked satellite and would not be the same physical world.

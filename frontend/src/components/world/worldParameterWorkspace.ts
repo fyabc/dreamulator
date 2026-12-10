@@ -5,6 +5,8 @@ export type WorldParameterSection = 'astronomy' | 'terrain' | 'climate'
 
 export const worldParametersPanelId = 'world-parameter-workspace'
 export const worldParametersButtonId = 'world-parameter-workspace-button'
+export const climateLabPanelId = 'map-climate-lab'
+export const climateLabButtonId = 'map-climate-lab-button'
 
 export interface WorldParameterWorkspace {
   scope: WorldScope | null
@@ -12,6 +14,12 @@ export interface WorldParameterWorkspace {
   open: boolean
   section: WorldParameterSection
   climateHost: HTMLElement | null
+  climateLab: {
+    host: HTMLElement | null
+    open: boolean
+    show: () => void
+    close: () => void
+  }
   openEditor: (section?: WorldParameterSection) => void
   closeEditor: () => void
   reportDraft: (key: string, count: number) => void

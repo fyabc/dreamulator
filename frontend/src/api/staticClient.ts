@@ -98,7 +98,6 @@ async function browserEbmSource(world: string, planet: string, branch: string | 
   if (await browserProject(world)) {
     const source = await browserHeightmapClimateSource(world, planet, branch)
     signal?.throwIfAborted()
-    if (source.cells > 20_000) throw new Error('browser_grid_limit')
     return source
   }
   const published = await publishedClimateSource(world, planet, branch, signal)

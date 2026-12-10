@@ -37,8 +37,9 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClie
     return TestClient(api), world
 
 
-def test_save_targets_existing_formal_input_and_leaves_old_map(workspace: tuple[TestClient, Path]):
+def test_save_targets_planet_input_without_a_terrain_config(workspace: tuple[TestClient, Path]):
     client, world = workspace
+    (world / "layers/geological/input/terrain_config.yaml").unlink()
     grid = client.get(ROOT).json()
     assert grid["num_cells"] == 100_000
     assert grid["built_cells"] is None

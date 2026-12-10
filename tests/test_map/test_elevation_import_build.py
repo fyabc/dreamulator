@@ -183,7 +183,6 @@ def test_full_climate_build_reads_imported_water_mask_and_sea_datum(imported_wor
         "fast_climate",
         "save_climate",
         "export_climate",
-        "display_preview",
         "summarize_climate",
     ]
     mesh_path = find_mesh_file(world / "maps" / "planet_gaia")

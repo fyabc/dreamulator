@@ -12,7 +12,7 @@ import { defaultHeightmapCells, exportHeightmapWorld, heightmapDiagnostics, isHe
   rangeMapping, readHeightmapInput, thresholdSeaLevel, type HeightmapInput,
   type HeightmapMapping } from '../projects/heightmapWorld'
 import { isCreationWorldId } from '../projects/creationSnapshot'
-import { isStarterSeed, starterTemplates, type StarterTemplate } from '../projects/starterWorld'
+import { isStarterSeed } from '../projects/starterWorld'
 import { projectsKey, worldOverviewPath } from '../projects/projectStore'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 
@@ -32,7 +32,6 @@ export default function NewWorldPage() {
   const [fallbackId] = useState(() => `world-${crypto.randomUUID().slice(0, 8)}`)
   const [idOverride, setIdOverride] = useState<string>()
   const id = idOverride ?? (name.toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 48) || fallbackId)
-  const [template, setTemplate] = useState<StarterTemplate>('minimal')
   const [seed, setSeed] = useState(randomSeed)
   const [params, setParams] = useState(EARTH_PARAMS)
   const [input, setInput] = useState<HeightmapInput>()
@@ -59,7 +58,7 @@ export default function NewWorldPage() {
   } })
   const save = useMutation({ mutationFn: async () => {
     const title = name.trim()
-    if (starter) return api.saveStarterWorld({ id, title, template, seed })
+    if (starter) return api.saveStarterWorld({ id, title, template: 'earthlike', seed })
     if (!input) throw new Error('No heightmap selected')
     const archive = await exportHeightmapWorld({ id, title, created: new Date().toISOString(),
       seed: randomSeed(), meshCells: defaultHeightmapCells, params, mapping, heightmap: input })
@@ -130,19 +129,7 @@ export default function NewWorldPage() {
       </Link>
     </div> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="max-w-2xl space-y-5">
       <fieldset disabled={busy} className="min-w-0 space-y-3">
-        <legend className="text-lg font-semibold">{t('creation.starter.chooseTemplate')}</legend>
-        <div className="divide-y divide-space-border border-y border-space-border">
-          {starterTemplates.map(option => <label key={option}
-            className="flex min-h-16 cursor-pointer items-start gap-3 px-2 py-3 has-[:checked]:bg-space-panel">
-            <input type="radio" name="template" className="mt-1 accent-neon-cyan" value={option} checked={template === option}
-              onChange={() => setTemplate(option)} />
-            <span><span className="block font-medium text-gray-100">{t(`creation.starter.${option}`)}</span>
-              <span className="block text-sm text-gray-400">{t(`creation.starter.${option}Help`)}</span></span>
-          </label>)}
-        </div>
-      </fieldset>
-      <fieldset disabled={busy} className="min-w-0 space-y-3">
-        <legend className="mb-3 text-lg font-semibold">{t('creation.starter.settings')}</legend>
+        <legend className="mb-3 text-lg font-semibold">{t('creation.starter.earthlike')}</legend>
         {identityFields}
         <div className="max-w-sm space-y-1 text-sm">
           <label className="flex flex-col gap-1 text-gray-200">{t('creation.starter.seed')}

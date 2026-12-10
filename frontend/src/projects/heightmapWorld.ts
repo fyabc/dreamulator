@@ -7,12 +7,13 @@ import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climate
 import type { MappingDiagnostic } from '../api/elevationImport'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
+import { maxWorldGridCells } from '../api/worldParameters'
 import { isCreationWorldId, jsonBlob as json, readCreationSnapshot, sha256, writeCreationSnapshot,
   type CreationSnapshot } from './creationSnapshot'
 import { worldLayers } from './worldLayers'
 
 export const heightmapCreationPath = 'browser-creation.json'
-export const defaultHeightmapCells = 18_432
+export const defaultHeightmapCells = maxWorldGridCells
 const experimentDir = 'layers/climate/derived/browser-temperature'
 const geologicalInput = 'layers/geological/input'
 export const heightmapPlanet = 'planet_terra'
@@ -385,7 +386,7 @@ function validateCreation({ id, title, created, seed, meshCells, params, mapping
   if (typeof id !== 'string' || !isCreationWorldId(id) || typeof title !== 'string' || !title.trim() || title.length > 120 ||
     typeof created !== 'string' || !Number.isFinite(Date.parse(created)) ||
     !Number.isSafeInteger(seed) || seed < 0 || seed > 0x7fffffff ||
-    !Number.isSafeInteger(meshCells) || meshCells < 100 || meshCells > 200_000 || !isHeightmapParams(params) ||
+    !Number.isSafeInteger(meshCells) || meshCells < 100 || meshCells > maxWorldGridCells || !isHeightmapParams(params) ||
     !isHeightmapMapping(mapping)) {
     throw new Error('Invalid heightmap world settings')
   }

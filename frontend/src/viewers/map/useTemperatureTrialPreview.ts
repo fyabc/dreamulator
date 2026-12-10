@@ -1,4 +1,3 @@
-import type { WorldParameterSection } from '../../components/world/worldParameterWorkspace'
 import { useOutletContext } from 'react-router-dom'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import type { ClimateTrialResult } from '../../api/climateTrials'
@@ -40,11 +39,12 @@ export type MapTemperatureTrialSession = {
   attachRunBar?: (host: HTMLDivElement | null) => void
   registerEpsSource?: (source: EpsMapSource | null) => void
   open: boolean
+  climateLabOpen: boolean
   mode: MapMode
   /** A development result is loaded, whatever the current mode. */
   hasResult: boolean
   selectMode: (mode: MapMode) => void
-  openPanel: (panel?: WorldParameterSection) => void
+  openClimateLab: () => void
   closePanel: () => void
   replaceElevation: () => void
 }

@@ -2,11 +2,13 @@ import { browserClimateAssets, type ClimateTrialResult, type SavedBrowserEbm } f
 import { composeSplitMesh, isSplitFields, isSplitGeometry } from '../api/meshColumns'
 import { decodeMonthlyClimate } from '../api/monthlyClimate'
 import { decodeYearlyClimate } from '../api/yearlyClimate'
+import { maxWorldGridCells } from '../api/worldParameters'
 import { decodeMsgpackUrl } from '../workers/msgpackClient'
 
 const identifier = /^[\w-][\w.-]{0,99}$/
 const fingerprint = /^[a-f0-9]{64}$/
 const maxAssetBytes = 32 * 2 ** 20
+const maxDecodedGeometryBytes = 64 * 2 ** 20
 
 export function restoreBrowserEbm(id: string, value: unknown, assets: SavedBrowserEbm['assets']): SavedBrowserEbm {
   const metadata = value as SavedBrowserEbm['metadata'] | null
@@ -14,7 +16,8 @@ export function restoreBrowserEbm(id: string, value: unknown, assets: SavedBrows
       typeof metadata.planet !== 'string' || !identifier.test(metadata.planet) ||
       !(metadata.branch === null || (typeof metadata.branch === 'string' && identifier.test(metadata.branch))) ||
       !Number.isFinite(Date.parse(metadata.saved_at)) || !Number.isSafeInteger(metadata.cells) ||
-      metadata.cells < 1 || metadata.cells > 20_000 || !Number.isFinite(metadata.elapsed_seconds) || metadata.elapsed_seconds < 0 ||
+      metadata.cells < 1 || metadata.cells > maxWorldGridCells ||
+      !Number.isFinite(metadata.elapsed_seconds) || metadata.elapsed_seconds < 0 ||
       !metadata.inputs || !fingerprint.test(metadata.inputs.mesh_sha256) || !fingerprint.test(metadata.inputs.config_sha256) ||
       !Number.isFinite(metadata.inputs.radius_km) || metadata.inputs.radius_km <= 0 ||
       !metadata.inputs.forcing || !['axial_tilt_deg', 'rotation_period_days', 'albedo', 'greenhouse_warming_k']
@@ -34,7 +37,7 @@ export async function loadSavedBrowserEbm({ metadata, assets }: SavedBrowserEbm)
   const fieldsUrl = URL.createObjectURL(assets.fields)
   try {
     const [geometry, fields, monthlyBytes, yearlyBytes] = await Promise.all([
-      decodeMsgpackUrl(geometryUrl, true, maxAssetBytes), decodeMsgpackUrl(fieldsUrl, true, maxAssetBytes),
+      decodeMsgpackUrl(geometryUrl, true, maxDecodedGeometryBytes), decodeMsgpackUrl(fieldsUrl, true, maxAssetBytes),
       assets.monthly.arrayBuffer(), assets.yearly.arrayBuffer(),
     ])
     const mesh = isSplitGeometry(geometry) && isSplitFields(fields) &&

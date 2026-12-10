@@ -13,6 +13,8 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import AtlasIcon from '../components/AtlasIcon'
 import WorldContext from '../components/world/WorldContext'
+import { WorldViewNotice } from '../components/world/WorldViewNotice'
+import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 import { useWorldScope } from '../components/world/useWorldScope'
 import { useCelestialName } from '../i18n/celestialNames'
 import SkyChart from '../viewers/sky/SkyChart'
@@ -103,21 +105,17 @@ export default function SkyViewerPage() {
     return raw === 'below' || raw === 'almanac' ? raw : null
   }, [searchParams])
 
-  const catalogQuery = useQuery({
-    queryKey: ['system-catalog', worldName, branch],
-    queryFn: () => api.getSystemCatalog(worldName!, branch),
-    enabled: !!worldName,
-    retry: false,
-  })
-  const catalog: SkyCatalog | undefined = catalogQuery.data
+  const system = useWorldSystemCatalog(worldName, branch)
+  const catalog: SkyCatalog | undefined = system.catalog
   const referenceEpoch = catalog?.reference_epoch
+  const hasAstronomy = Boolean(worldName && catalog && !system.loading && !system.unbuilt)
 
   // The universe setting is static per (world, branch): fetch once, rotate
   // client-side — look-around stays fetch-free.
   const backgroundQuery = useQuery({
     queryKey: ['sky-background', worldName, branch],
     queryFn: () => api.getSkyBackground(worldName!, branch),
-    enabled: !!worldName,
+    enabled: hasAstronomy,
     retry: false,
     staleTime: Infinity,
   })
@@ -131,7 +129,7 @@ export default function SkyViewerPage() {
   const cultureQuery = useQuery({
     queryKey: ['sky-culture', worldName, branch],
     queryFn: () => api.getSkyCulture(worldName!, branch),
-    enabled: !!worldName,
+    enabled: hasAstronomy,
     retry: false,
     staleTime: Infinity,
   })
@@ -140,11 +138,12 @@ export default function SkyViewerPage() {
   const cultureOn = searchParams.get('cul') !== '0'
 
   const observerId = useMemo(() => {
+    if (!hasAstronomy) return null
     const from = searchParams.get('from')
     if (from) return from
     const target = catalog?.target_body_id
     return typeof target === 'string' ? target : null
-  }, [searchParams, catalog])
+  }, [searchParams, catalog, hasAstronomy])
 
   const time = useSkyTime()
   const data = useSkyData({
@@ -161,7 +160,7 @@ export default function SkyViewerPage() {
   const solarDay = data.display?.solar_day_days ?? null
   time.setSolarDay(solarDay)
   const { ref: skyRef, size } = useElementSize<HTMLDivElement>()
-  const error = catalogQuery.error ?? data.error
+  const error = system.loading || system.unbuilt ? null : system.error ?? data.error
   const { visible: chromeVisible, poke: revealChrome } = useIdleChrome(
     (!data.display && !error) || dialog !== 'none' || controlsHovered || controlsFocused,
   )
@@ -295,7 +294,13 @@ export default function SkyViewerPage() {
         {/* The sky, filling everything */}
         <div ref={skyRef} className="absolute inset-0"
           onPointerMove={controlsHidden ? undefined : revealChrome} onPointerDown={controlsHidden ? undefined : revealChrome}>
-          {error ? (
+          {system.unbuilt && worldName ? (
+            <div className="absolute inset-0 flex">
+              <WorldViewNotice world={worldName} branch={branch} title={t('common:stellar.unbuilt')}
+                description={t(system.browserWorld ? 'common:stellar.browserUnbuiltDetail' : 'common:stellar.unbuiltDetail')}
+                action={t(system.browserWorld ? 'map:emptyMap.openOverview' : 'map:emptyMap.openBuild')} />
+            </div>
+          ) : error ? (
             <div className="flex h-full items-center justify-center px-8">
               <div className="max-w-md text-center text-sm text-red-200" role="alert">
                 <p className="font-semibold">{t('status.error')}</p>

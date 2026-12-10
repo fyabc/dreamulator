@@ -21,7 +21,7 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
       if (input && input.version !== 1) throw new RangeError('Unsupported climate input version')
       return input
     },
-    enabled: Boolean(register && worldName && view.selectedPlanet),
+    enabled: Boolean(register && worldName && view.selectedPlanet && meta && elevation),
     retry: false,
   })
   const input = physical.data

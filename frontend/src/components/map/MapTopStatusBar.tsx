@@ -35,7 +35,7 @@ export interface MapTopStatusBarProps {
   /** A development result is loaded, whatever the current mode (`session.hasResult`). */
   hasResult: boolean
   onModeChange: (mode: MapMode) => void
-  /** Open the panel that builds a browser world's climate (`trial.openPanel`). */
+  /** Open the experiment panel that builds a browser world's climate. */
   onRunClimate: () => void
   trialLabel?: 'fastTrial' | 'epsTrial'
   /** A build started from this bar succeeded; the viewer shows the official result. */
@@ -95,7 +95,7 @@ export default function MapTopStatusBar({
   const trialManifest = useQuery({
     queryKey: ['climate-trial-inputs', world, planet, branch],
     queryFn: () => api.getClimateTrialInputs(world, planet, branch),
-    enabled: staticMode && !browserWorld,
+    enabled: staticMode && !browserWorld && resultReady,
     retry: false,
   })
   // A browser world's built climate is a saved trial of its local project.
@@ -224,7 +224,7 @@ export default function MapTopStatusBar({
             {open && kind === 'browser' && (
               <div className={popoverClass}>
                 <p className="font-medium text-gray-200">{t('buildPlan.title')}</p>
-                {!browserClimate && <p className="text-gray-300">{t('buildPlan.leadUnbuilt')}</p>}
+                {!browserClimate && <p className="text-gray-300">{t('emptyMap.browserHeightmapOnly')}</p>}
                 <p className="text-gray-400">{t('buildPlan.browserBuildNote')}</p>
                 <button type="button" onClick={() => { onRunClimate(); setOpen(false) }}
                   className="inline-flex min-h-8 w-full items-center justify-center rounded border border-neon-cyan/40 bg-neon-cyan/10 px-3 text-sm font-medium text-neon-cyan hover:bg-neon-cyan/20 focus-visible:outline focus-visible:outline-neon-cyan">

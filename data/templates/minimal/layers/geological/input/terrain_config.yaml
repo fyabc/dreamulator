@@ -1,0 +1,16 @@
+# Use the world's seed and grow distinct continental nuclei across the globe.
+planet:
+  use_world_seed: true
+
+plates:
+  tectonic_mode: quick
+  lat_bias: 0.33
+  crust_noise_freq_scale: 4.0
+  continent_seeding_enabled: true
+  continent_count: 6
+  continent_size_variety: 0.4
+  continent_seed_weight: 0.6
+  continent_coast_warp: 0.12
+  continent_coast_warp_freq: 16.0
+  continent_coast_detail_amplitude: 0.04
+  continent_coast_detail_scale_km: 150

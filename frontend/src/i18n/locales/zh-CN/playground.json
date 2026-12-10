@@ -272,6 +272,7 @@
     "tilt": "轴倾角 (°)",
     "year": "公转周期 (天)",
     "rotation": "自转周期 (天)",
+    "summary": "轴倾角 {{tilt}}°，自转周期 {{rotation}} 天。",
     "seaLevel": "海平面 (m)",
     "elevMin": "灰度 0 对应高程 (m)",
     "elevMax": "灰度 255 对应高程 (m)",

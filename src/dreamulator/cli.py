@@ -1096,6 +1096,7 @@ def _load_terrain_config(
     """
     import yaml as _yaml
 
+    from dreamulator.io.loader import load_world
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
     from dreamulator.resolver import LayerResolver
 
@@ -1120,28 +1121,28 @@ def _load_terrain_config(
             planet_id = "earth"
 
     # Load config
-    if config_path and config_path.exists():
-        cfg = TerrainPipelineConfig.from_yaml(config_path)
+    # An explicit file takes precedence over the branch-aware layer input.
+    terrain_cfg_path = (
+        config_path
+        if config_path and config_path.exists()
+        else resolver.find_input_file("geological", "terrain_config.yaml")
+    )
+    if terrain_cfg_path is not None:
+        cfg = TerrainPipelineConfig.from_yaml(
+            terrain_cfg_path, world_seed=load_world(world_dir).seed.seed
+        )
     else:
-        # Try to find terrain config in the geological layer.  Per-file lookup:
-        # a branch that overrides some geological inputs (e.g. planets.yaml)
-        # still inherits the root world's terrain_config.yaml.
         cfg = TerrainPipelineConfig()
-        terrain_cfg_path = resolver.find_input_file("geological", "terrain_config.yaml")
-        if terrain_cfg_path is not None:
-            cfg = TerrainPipelineConfig.from_yaml(terrain_cfg_path)
-        else:
-            # Try to load from planets.yaml
-            geological_input = resolver.get_input_dir("geological")
-            if geological_input:
-                planets_file = geological_input / "planets.yaml"
-                if planets_file.exists():
-                    with open(planets_file, encoding="utf-8") as f:
-                        data = _yaml.safe_load(f) or {}
-                    for body in data.get("bodies", []):
-                        if body.get("id") == planet_id:
-                            cfg = TerrainPipelineConfig.from_planet_config(body)
-                            break
+        geological_input = resolver.get_input_dir("geological")
+        if geological_input:
+            planets_file = geological_input / "planets.yaml"
+            if planets_file.exists():
+                with open(planets_file, encoding="utf-8") as f:
+                    data = _yaml.safe_load(f) or {}
+                for body in data.get("bodies", []):
+                    if body.get("id") == planet_id:
+                        cfg = TerrainPipelineConfig.from_planet_config(body)
+                        break
 
     # Authored geography (continent anchoring) — same lookup as the geological
     # engine (engine/geological.py).  Without this `build --only geological`

@@ -1426,7 +1426,7 @@ class TerrainPipelineConfig:
     truth_height: int = 4_096
     truth_block_px: int = 2_048
     truth_min_nodes: int = 100_000
-    # Build the fast 4K truth-backed preview after the climate layer.
+    # Build the fast 4K truth-backed preview after the ecology layer.
     display_preview: bool = True
 
     # Isostasy — physical elevation limits (see isostasy_elevation_limits.md)
@@ -1460,18 +1460,21 @@ class TerrainPipelineConfig:
     # chain (media/canvas_hydrology.py), not on this mesh.
 
     @classmethod
-    def from_yaml(cls, path: Path) -> TerrainPipelineConfig:
+    def from_yaml(cls, path: Path, *, world_seed: int | None = None) -> TerrainPipelineConfig:
         """Load configuration from a YAML file."""
         with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
-        return cls.from_dict(data)
+        return cls.from_dict(data, world_seed=world_seed)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> TerrainPipelineConfig:
+    def from_dict(
+        cls, data: dict[str, Any], *, world_seed: int | None = None
+    ) -> TerrainPipelineConfig:
         """Create config from a dictionary (e.g. parsed YAML).
 
         Supports nested ``planet:``, ``terrain:``, ``plates:``, ``noise:``,
         ``climate:``, ``export:`` sections or flat keys.
+        ``use_world_seed: true`` inherits the world seed unless a seed is set.
         """
         flat: dict[str, Any] = {}
 
@@ -1513,6 +1516,8 @@ class TerrainPipelineConfig:
         # Filter to known fields
         known = {f.name for f in cls.__dataclass_fields__.values()}
         filtered = {k: v for k, v in flat.items() if k in known}
+        if world_seed is not None and flat.get("use_world_seed") is True and "seed" not in filtered:
+            filtered["seed"] = world_seed
 
         # Convert the nested ``terrain_import:`` block into a TerrainImportRecipe.
         if isinstance(filtered.get("terrain_import"), dict):

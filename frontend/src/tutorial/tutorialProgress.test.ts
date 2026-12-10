@@ -32,7 +32,7 @@ describe('workflow tutorial', () => {
     expect(guideForRoute(monthly, mapPath, '').anchors).toEqual(['monthly'])
     const climate = observeTutorialRoute(monthly, mapPath, '?layer=temperature&monthly=1')
     expect(climate.step).toBe('climate')
-    expect(guideForRoute(climate, mapPath, '').anchors).toEqual(['parameters', 'parametersMenu'])
+    expect(guideForRoute(climate, mapPath, '').anchors).toEqual(['climate'])
     expect(guideForRoute(climate, '/help', '')).toMatchObject({
       active: false, to: `${mapPath}?layer=temperature&trial=climate`,
     })

@@ -1,5 +1,10 @@
 # Stellar system for the earthlike template
 name: "Helios System"
+reference_epoch:
+  label: J2000.0
+  julian_date:
+    value: 2451545.0
+    scale: TDB
 stars:
   - id: "star_helios"
     name: "Helios"
@@ -7,10 +12,10 @@ stars:
     luminosity_class: "V"
     mass: 1.0
     luminosity: 1.0
-    temperature: 5778.0
+    temperature: 5772.0
     radius: 1.0
     metallicity: 0.0
-    age_gyr: 4.6
+    age_gyr: 4.57
     position:
       x: 0.0
       y: 0.0
@@ -19,9 +24,9 @@ orbits:
   - body_id: "planet_gaia"
     parent_id: "star_helios"
     semi_major_axis_au: 1.0
-    eccentricity: 0.017
+    eccentricity: 0.0167
     inclination_deg: 0.0
-    longitude_ascending_node_deg: 0.0
-    argument_of_periapsis_deg: 102.9
-    mean_anomaly_epoch_deg: 357.5
+    longitude_ascending_node_deg: 348.74
+    argument_of_periapsis_deg: 114.21
+    mean_anomaly_epoch_deg: 357.52
     epoch_year: 0.0

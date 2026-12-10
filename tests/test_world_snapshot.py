@@ -15,7 +15,9 @@ from dreamulator import world_manager
 from dreamulator.api_routes import worlds as worlds_route
 from dreamulator.build_jobs import local_compute_slot
 from dreamulator.cli import app
+from dreamulator.resolver import LayerResolver
 from dreamulator.world_manager import WorldManager
+from dreamulator.world_parameters import grid_engine
 from dreamulator.world_snapshot import export_snapshot, restore_snapshot
 
 if TYPE_CHECKING:
@@ -74,6 +76,12 @@ def test_starter_creation_saves_template_without_building(
     original = _contents(world)
     assert all(path == "world.yaml" or "/input/" in path for path in original)
     assert planet.encode() in original["layers/geological/input/planets.yaml"]
+    terrain, _ = grid_engine(LayerResolver(world), created["seed"]["seed"])._load_terrain_config()
+    assert terrain.seed == 0
+    if template == "earthlike":
+        assert terrain.crust_thickness_field_enabled
+    else:
+        assert terrain.continent_seeding_enabled
     assert client.post("/api/worlds", json={**settings, "seed": 8}).status_code == 409
     assert _contents(world) == original
     assert client.post("/api/worlds", json={**settings, "name": "../outside"}).status_code == 422
