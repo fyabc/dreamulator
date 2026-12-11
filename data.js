@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797011904206,
+  "lastUpdate": 1797017639438,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -708,6 +708,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00008530061601658257",
             "extra": "mean: 5.0694669999927555 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "d9fbb15f9ef2929a2481c78d8685db1db7691a89",
+          "message": "fix(ci): resolve Linux spawn crash, retired benchmark, and test drift\n\n- Use multiprocessing spawn context in terrain_truth and display_raster\n  ProcessPoolExecutor to avoid GNU OpenMP fork() aborts on Linux CI.\n- Apply convergence_root subtraction to per-segment orogen contributions\n  so segment envelopes stay consistent with active_orogen_m.\n- Remove retired climate_simulator micro benchmark.\n- Format climate_input.py and fast_climate.py with ruff.\n- Align build_jobs, climate_trials, shelf, island arc, and subduction\n  polarity tests with current templates and terrain physics.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T03:33:27+08:00",
+          "tree_id": "c9f8d996ab2011be96b401135f18764a6ef15efd",
+          "url": "https://github.com/fyabc/dreamulator/commit/d9fbb15f9ef2929a2481c78d8685db1db7691a89"
+        },
+        "date": 1797017638184,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.680869260833507,
+            "unit": "iter/sec",
+            "range": "stddev: 0.18219023339561083",
+            "extra": "mean: 271.6749575000001 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.481116474757461,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6449676713874779",
+            "extra": "mean: 403.04435933333355 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1035.7008142060072,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000749198368941532",
+            "extra": "mean: 965.5297999998425 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 254.8384910094967,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00006888213661123969",
+            "extra": "mean: 3.9240540000008655 msec\nrounds: 5"
           }
         ]
       }
