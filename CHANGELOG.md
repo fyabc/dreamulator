@@ -247,9 +247,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   现在启用会叠加两个误差。
 
 - **浏览器内 GCM 调研与参照臂强扩展曲线（2026-11-03 至 11-04）**：web-exoplasim 把 ExoPlaSim 重写为
-  TypeScript 加 WGSL，GPU 路径在一块集成显卡上每步 10.3 ms；本机 16 核 MPI 在同为 20 分钟步长下每步
+  TypeScript 加 WGSL，GPU 路径在一块集成显卡上每步 10.3 ms；参照臂 16 核 MPI 在同为 20 分钟步长下每步
   20.1 ms，所以同步长下它快约 2 倍，按各自默认步长比物理时间吞吐量则两者几乎相同。强扩展曲线（1 到
-  64 rank）表明 16 rank 已在渐近值的 10% 以内，本机单核与并行效率都不逊于它公布的原生 Fortran 基准。
+  64 rank）表明 16 rank 已在渐近值的 10% 以内，参照臂单核与并行效率都不逊于它公布的原生 Fortran 基准。
   换算口径：ExoPlaSim 的模式日是恒星日（nacrea 约 3.09 地球日），一个模式年约 3.7 个轨道年。调研另记
   其 Köppen 按模式月长累计降水，在短年世界上干旱区虚高到陆地的三分之二。
 
@@ -1189,7 +1189,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - roadmap 登记技术债 32：大陆架高程按网格间距量化，窄海峡门槛被锁在约 −30 m 与 −105 m。
 
-- **terrain-diffusion 链跨平台与手册补全（2026-10-18，服务器 10-16 handoff 批）**：
+- **terrain-diffusion 链跨平台与手册补全（2026-10-18）**：
   ① `export refine` 的 td 解释器解析同时认 Windows（`.venv/Scripts/python.exe`）与
   Linux（`.venv/bin/python`）布局；②③ 手册与知识库安装
   步骤改为上游 `requirements.txt`（推理路径还需 rasterio、infinite-tensor、numba、
@@ -1211,8 +1211,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   的测试命令钉 `-n 4`（runner 只有 4 vCPU，`-n auto` 的 8 worker 过订阅）。
 
 - **计算环境描述泛化（2026-10-18，隐私收拢）**：设计文档不再记录计算环境的具体
-  硬件型号与配额数字，统一以「GPU 服务器／消费级 GPU」量级表述；测速与
-  实测记录保留其实测环境。全历史同步泛化（filter-repo 文本替换，提交结构不变）。
+  硬件型号与配额数字，统一以「GPU 服务器／消费级 GPU」量级表述。全历史同步泛化（filter-repo 文本替换，提交结构不变）。
 
 - **2D/3D 视图页共享状态收敛为 `usePlanetViewState`（2026-10-17，0a-3 视图精简批②）**：
   MapViewerPage 与 GlobeViewerPage 原本各带约 500 行平行接线（分支/图层/月度气候/
