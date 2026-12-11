@@ -262,12 +262,13 @@ def test_worker_passes_the_seed_and_the_residual_gain_to_the_refinement(tmp_path
                 "residual_gain": 2,
                 "pack": str(source),
                 "export_args": [],
-                "limit": 0,
+                "limit": RSS_LIMIT,
             }
         ),
         encoding="utf-8",
     )
     seen = {}
+    limits = []
 
     def refine(output, td, **kwargs):
         seen["output"], seen["td"] = output, td
@@ -275,8 +276,11 @@ def test_worker_passes_the_seed_and_the_residual_gain_to_the_refinement(tmp_path
         (output / "refined-out").mkdir()
         (output / "refined-out/height.meters.npy").write_bytes(b"result")
 
+    # The cap is recorded, not applied: on the test process it would leave it unable to allocate.
+    monkeypatch.setattr(region_refine_worker, "limit_memory", limits.append)
     monkeypatch.setattr(terrain_refine, "refine_region_pack", refine)
     region_refine_worker.main(request)
+    assert limits == [RSS_LIMIT]
     assert seen["output"] == staging / "pack"
     assert seen["td"] is None
     assert seen["river_threshold"] == 9000

@@ -8,17 +8,20 @@ import subprocess
 import sys
 from pathlib import Path
 
-if sys.platform != "win32":
+
+def limit_memory(limit: int) -> None:
     # Windows has no resource limits; the POSIX job runner caps RSS itself.
-    import resource
+    if sys.platform != "win32":
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))
 
 
 def main(request: Path) -> None:
     work = json.loads(request.read_text(encoding="utf-8"))
     root = request.parent
     output = root / "pack"
-    if sys.platform != "win32":
-        resource.setrlimit(resource.RLIMIT_DATA, (work["limit"], work["limit"]))
+    limit_memory(work["limit"])
     if work["pack"] is not None:
         shutil.copytree(Path(work["pack"]) / "input", output / "input")
     else:
