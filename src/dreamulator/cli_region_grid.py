@@ -119,3 +119,173 @@ def region_status(
         table.add_row(spec.chart_id, str(count))
     console.print(table)
     console.print(f"Total persisted tiles: [bold]{total}[/bold]")
+
+
+def region_refine(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
+    lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
+    span_km: Annotated[float, typer.Option("--span-km", help="Window width/height in km.")] = 120.0,
+    tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "90m",
+    profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
+    seed: Annotated[int, typer.Option("--seed", help="Random seed for TD synthesis.")] = 42,
+    mode: Annotated[
+        str, typer.Option("--mode", help="Synthesis mode: blend (preserve base) or redraw.")
+    ] = "blend",
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override worlds directory.")
+    ] = None,
+    td_repo: Annotated[
+        Path | None, typer.Option("--td", help="Path to terrain-diffusion checkout.")
+    ] = None,
+    no_blend: Annotated[
+        bool,
+        typer.Option(
+            "--no-blend", help="Use a single chart via overlap buffer without boundary blending."
+        ),
+    ] = False,
+) -> None:
+    """Refine a window on the fixed global grid and persist its tiles in the repository."""
+    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import get_tier, make_td_tile_provider
+
+    if mode not in ("blend", "redraw"):
+        raise typer.BadParameter("mode must be 'blend' or 'redraw'")
+    tier_spec = get_tier(tier)
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    cond_dir = planet_dir / "refinement" / "conditioning"
+    if not (cond_dir / "conditioning.json").is_file():
+        grid, _, manifest = build_global_conditioning(
+            planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+        )
+    else:
+        grid, _, manifest = load_global_conditioning(cond_dir)
+
+    repo_dir = planet_dir / "refinement" / "store"
+    store = (
+        RefinementStore.open(repo_dir)
+        if (repo_dir / "store.json").is_file()
+        else RefinementStore(
+            repo_dir,
+            grid,
+            planet_id=planet_dir.name,
+            conditioning_sha256=str(manifest.get("truth_sha256", "")),
+            pixels_per_cell=tier_spec.pixels_per_cell,
+        )
+    )
+    cache_root = repo_dir / "td-cache" / tier_spec.tier_id / profile
+    provider = make_td_tile_provider(
+        planet_dir,
+        cond_dir,
+        cache_root,
+        tier_id=tier_spec.tier_id,
+        seed=seed,
+        mode="blend" if mode == "blend" else "redraw",
+        td_repo=td_repo,
+    )
+    res = store.query_window(
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id=profile,
+        provider=provider,
+        blend_boundaries=not no_blend,
+    )
+    console.print(
+        f"Refined ({lat:.2f}, {lon:.2f}) span={span_km:.0f} km "
+        f"[tier={tier_spec.tier_id}, charts={','.join(res.charts_used)}]: "
+        f"tiles hit={res.tiles_hit}, computed={res.tiles_computed}"
+    )
+
+
+def region_export(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
+    lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
+    output: Annotated[
+        Path, typer.Option("-o", "--output", help="Output directory for window files.")
+    ],
+    span_km: Annotated[float, typer.Option("--span-km", help="Window width/height in km.")] = 120.0,
+    tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "truth",
+    profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override worlds directory.")
+    ] = None,
+    output_px: Annotated[
+        int | None, typer.Option("--size", help="Override output pixel side length.")
+    ] = None,
+    no_blend: Annotated[
+        bool,
+        typer.Option(
+            "--no-blend", help="Use a single chart via overlap buffer without boundary blending."
+        ),
+    ] = False,
+) -> None:
+    """Export an arbitrary tangent-plane window from the refinement repository."""
+    import json
+
+    import numpy as np
+
+    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import get_tier, make_truth_tile_provider
+
+    tier_spec = get_tier(tier)
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    cond_dir = planet_dir / "refinement" / "conditioning"
+    if not (cond_dir / "conditioning.json").is_file():
+        grid, _, manifest = build_global_conditioning(
+            planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+        )
+    else:
+        grid, _, manifest = load_global_conditioning(cond_dir)
+
+    repo_dir = planet_dir / "refinement" / "store"
+    store = (
+        RefinementStore.open(repo_dir)
+        if (repo_dir / "store.json").is_file()
+        else RefinementStore(
+            repo_dir,
+            grid,
+            planet_id=planet_dir.name,
+            conditioning_sha256=str(manifest.get("truth_sha256", "")),
+            pixels_per_cell=tier_spec.pixels_per_cell,
+        )
+    )
+    provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
+    res = store.query_window(
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id=profile,
+        provider=provider,
+        output_px=output_px,
+        blend_boundaries=not no_blend,
+    )
+    output.mkdir(parents=True, exist_ok=True)
+    np.save(output / "elevation.npy", res.elevation_m)
+    meta = {
+        "world": world,
+        "planet_id": planet_dir.name,
+        "tier": tier_spec.tier_id,
+        "profile": profile,
+        "lat_deg": lat,
+        "lon_deg": lon,
+        "span_km": span_km,
+        "shape": list(res.elevation_m.shape),
+        "charts_used": list(res.charts_used),
+        "tiles_hit": res.tiles_hit,
+        "tiles_computed": res.tiles_computed,
+        "elevation_min_m": float(res.elevation_m.min()),
+        "elevation_max_m": float(res.elevation_m.max()),
+    }
+    (output / "window.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    h_px, w_px = res.elevation_m.shape
+    console.print(f"Exported {h_px}x{w_px} window to [bold]{output}[/bold]")

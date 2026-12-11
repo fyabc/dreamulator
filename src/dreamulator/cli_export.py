@@ -1774,12 +1774,19 @@ map_app.command("atlas")(export_atlas)
 map_app.command("globe")(export_clouds)
 map_app.command("display")(export_display)
 map_app.command("migrate-layout")(export_migrate_layout)
-from dreamulator.cli_region_grid import region_prepare, region_status  # noqa: E402
+from dreamulator.cli_region_grid import (  # noqa: E402
+    region_export,
+    region_prepare,
+    region_refine,
+    region_status,
+)
 
 region_app.command("pack")(export_region)
 region_app.command("build")(export_build)
 region_app.command("prepare")(region_prepare)
+region_app.command("refine")(region_refine)
 region_app.command("status")(region_status)
+region_app.command("export")(region_export)
 
 
 def _deprecated(fn: Callable[..., Any], new: str) -> Callable[..., Any]:
