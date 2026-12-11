@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797018093143,
+  "lastUpdate": 1797023433569,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -812,6 +812,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000077895739839282",
             "extra": "mean: 3.9300261999983377 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "781377f56cc96a7faace1e1e50c446459e0908aa",
+          "message": "feat(map,cli): add fixed refinement tiers, TD halo provider, and refine/export CLI\n\nImplement the fixed tier ladder (truth, 90m, 30m), preserve-and-add-detail\nsynthesis with 3-sigma haloed high-pass filtering to eliminate tile-edge\nseams, TD subprocess tile provider backed by per-chart HDF5 caches, and\n`dreamulator region refine` / `dreamulator region export` commands.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T05:06:49+08:00",
+          "tree_id": "4b5393a49a9e36eeb2db4cb818c84dc87fb8e9d1",
+          "url": "https://github.com/fyabc/dreamulator/commit/781377f56cc96a7faace1e1e50c446459e0908aa"
+        },
+        "date": 1797023432722,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.122287668702193,
+            "unit": "iter/sec",
+            "range": "stddev: 0.19059382484474574",
+            "extra": "mean: 320.2779840000005 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.320079942654297,
+            "unit": "iter/sec",
+            "range": "stddev: 0.682417751962271",
+            "extra": "mean: 431.01963066666826 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1201.436726095671,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000708032620059539",
+            "extra": "mean: 832.3367999992115 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 247.8570035615016,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00004685874066064915",
+            "extra": "mean: 4.034584400000085 msec\nrounds: 5"
           }
         ]
       }
