@@ -43,6 +43,23 @@ export function regionFrameZooms(window: PackWindow, viewportWidth: number, view
   return { fit: Math.log2(Math.min(scaleX, scaleY)), fill: Math.log2(Math.max(scaleX, scaleY)) }
 }
 
+/** True when two windows cover the same square of ground. */
+export function sameWindow(a: PackWindow, b: PackWindow) {
+  return a.centerLat === b.centerLat && a.centerLon === b.centerLon &&
+    a.extentKmX === b.extentKmX && a.extentKmY === b.extentKmY
+}
+
+/**
+ * Map bounds of a picture that was cut for `picture`, expressed in the frame
+ * of the current selection `frame`. The frame is centred on the selection, so
+ * a picture kept from an earlier selection is moved by the distance between
+ * the two centres.
+ */
+export function pictureBounds(picture: PackWindow, frame: PackWindow): [[number, number], [number, number]] {
+  const { x, y } = lonLatToKm({ lon: picture.centerLon, lat: picture.centerLat }, frame)
+  return [[y - picture.extentKmY / 2, x - picture.extentKmX / 2], [y + picture.extentKmY / 2, x + picture.extentKmX / 2]]
+}
+
 /** Graticule step candidates in degrees — same ladder as the carto sheets. */
 const GRATICULE_STEPS_DEG = [1, 2, 5, 10, 15, 30]
 

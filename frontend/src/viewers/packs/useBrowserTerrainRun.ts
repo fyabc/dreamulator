@@ -35,7 +35,7 @@ export interface BrowserTerrainJob {
   conditioning?: TerrainConditionGrid
 }
 
-export function useBrowserTerrainRun(active: boolean) {
+export function useBrowserTerrainRun(active: boolean, scope?: string) {
   const controller = useRef<AbortController | null>(null)
   const [state, setState] = useState<TerrainRunState>({ kind: 'idle' })
   const cancel = useCallback(() => {
@@ -47,6 +47,8 @@ export function useBrowserTerrainRun(active: boolean) {
     controller.current = null
   }, [])
   useEffect(() => { if (!active) cancel() }, [active, cancel])
+  // A run belongs to the selection it was started for.
+  useEffect(() => { cancel() }, [scope, cancel])
 
   const run = async (job: BrowserTerrainJob, gpu: HardwareGpu,
     onResult: (raster: ElevationRaster, conditioning: TerrainConditionGrid | undefined) => void) => {

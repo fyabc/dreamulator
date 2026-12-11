@@ -13,7 +13,11 @@ import { useSettingsDrawerStore } from '../../stores/settingsDrawerStore'
 import RegionRefinementForm, { type BrowserRefinementInput, type LocalRefinementInput } from './RegionRefinementForm'
 import { useTerrainDevices } from './useTerrainDevices'
 
-export default function TerrainCompute({ browser, local }: { browser?: BrowserRefinementInput; local?: LocalRefinementInput }) {
+export default function TerrainCompute({ browser, local, selectionKey }: {
+  browser?: BrowserRefinementInput; local?: LocalRefinementInput
+  /** Identifies the selection; a browser run is stopped when it changes. */
+  selectionKey?: string
+}) {
   const { t } = useTranslation('map', { keyPrefix: 'packs.compute' })
   const desktopLayout = useIsDesktop()
   const openSettings = useSettingsDrawerStore((state) => state.openDrawer)
@@ -29,7 +33,8 @@ export default function TerrainCompute({ browser, local }: { browser?: BrowserRe
       {!desktopLayout && backend && runnable && <p role="status" className="mt-2 rounded border border-space-border p-2">{t('mobileUnavailable')}</p>}
     </ComputeBackendSelect>
     {desktopLayout && backend && runnable &&
-      <RegionRefinementForm backend={backend.id} gpu={backend.id === 'webgpu' ? devices.gpu : null} browser={browser} local={local} />}
+      <RegionRefinementForm backend={backend.id} gpu={backend.id === 'webgpu' ? devices.gpu : null} browser={browser} local={local}
+        selectionKey={selectionKey} />}
   </div>
 }
 

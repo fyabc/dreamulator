@@ -745,6 +745,9 @@
       "fitHint": "Zoom to show the entire region",
       "fillHint": "Fill the viewport without stretching the map",
       "context": "Frame region and surroundings",
+      "move": "Drag to move the selection",
+      "resize": "Drag to change the selection's width",
+      "editable": "Drag the dashed frame to move the selection and its corners to change its width; outside it is the global terrain",
       "contextHint": "Recenter on the entire region and surrounding terrain",
       "contextReference": "Dashed line: region boundary. Outside: original world terrain.",
       "currentReference": "Dashed line: region boundary. Outside: current world terrain."

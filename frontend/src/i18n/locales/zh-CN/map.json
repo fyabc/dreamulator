@@ -744,6 +744,9 @@
       "fitHint": "缩放至完整选区",
       "fillHint": "等比缩放以铺满视口",
       "context": "查看选区与周边",
+      "move": "拖动以移动选区",
+      "resize": "拖动以调整选区边长",
+      "editable": "拖动虚线框移动选区，拖动四角调整边长；框外为全球原始地形",
       "contextHint": "重新居中，显示整个选区和周边地形",
       "contextReference": "虚线为选区边界，框外为全球原始地形",
       "currentReference": "虚线为选区边界，框外为当前全球底图"

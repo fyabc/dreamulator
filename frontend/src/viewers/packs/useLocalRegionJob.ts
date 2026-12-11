@@ -11,13 +11,17 @@ export const ongoingRegionJob = (job: RegionRefinementJob | undefined) =>
 /** The local backend's job for one selection: started from the form, reconnected after a reload. */
 export function useLocalRegionJob(source: RegionRefinementSource | null) {
   const queryClient = useQueryClient()
-  const [jobId, setJobId] = useState<string | null>(() => (source ? sessionStorage.getItem(regionJobKey(source)) : null))
+  // The job is followed per selection: another selection has its own stored job, or none.
+  const [started, setStarted] = useState<{ source: RegionRefinementSource; id: string } | null>(null)
+  const jobId = started?.source === source ? started.id : source ? sessionStorage.getItem(regionJobKey(source)) : null
   const job = useQuery({ queryKey: ['region-refinement-job', jobId], queryFn: () => api.getRegionRefinement(jobId!),
     enabled: jobId !== null, retry: false, refetchInterval: (current) => ongoingRegionJob(current.state.data) ? 1000 : false })
   const start = useMutation({ mutationFn: api.startRegionRefinement, onSuccess: (started) => {
     queryClient.setQueryData(['region-refinement-job', started.id], started)
-    if (source) sessionStorage.setItem(regionJobKey(source), started.id)
-    setJobId(started.id)
+    if (source) {
+      sessionStorage.setItem(regionJobKey(source), started.id)
+      setStarted({ source, id: started.id })
+    }
   } })
   const cancel = useMutation({ mutationFn: api.cancelRegionRefinement, onSuccess: () => void job.refetch() })
   return { jobId, job, start, cancel, ongoing: ongoingRegionJob(job.data) }

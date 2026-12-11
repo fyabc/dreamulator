@@ -67,6 +67,8 @@ interface Props {
   gpu: HardwareGpu | null
   browser?: BrowserRefinementInput
   local?: LocalRefinementInput
+  /** Identifies the selection; a browser run is stopped when it changes. */
+  selectionKey?: string
 }
 
 const button = 'rounded border border-space-border bg-space-surface px-2 py-1 text-neon-cyan disabled:opacity-50'
@@ -80,7 +82,7 @@ function formatCacheSize(bytes: number, language: string) {
   return new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 2 }).format(bytes / divisor)
 }
 
-export default function RegionRefinementForm({ backend, gpu, browser, local }: Props) {
+export default function RegionRefinementForm({ backend, gpu, browser, local, selectionKey }: Props) {
   const { t, i18n } = useTranslation('map', { keyPrefix: 'packs.compute' })
   const { t: map } = useTranslation('map')
   const helpId = useId()
@@ -89,7 +91,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local }: P
   const onBrowser = backend === 'webgpu'
   const localSource = local?.source ?? null
   const jobs = useLocalRegionJob(localSource)
-  const browserRun = useBrowserTerrainRun(onBrowser)
+  const browserRun = useBrowserTerrainRun(onBrowser, selectionKey)
   const job = jobs.job
   const runningJob = jobs.ongoing
   const busy = isLocal ? runningJob : browserRun.busy

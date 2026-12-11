@@ -3,14 +3,14 @@
  * also expose the recorded conditioning and hydrology used in refinement.
  */
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, packTopoUrl } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import MapHelpLink from '../components/map/MapHelpLink'
-import { REGION_WINDOW_PARAM, readRegionWindow } from '../viewers/map/regionWindow'
+import { encodeRegionWindow, REGION_WINDOW_PARAM, readRegionWindow, type RegionWindow } from '../viewers/map/regionWindow'
 import type { LonLat } from '../viewers/map/utils/mapCoords'
 import PackMap from '../viewers/packs/PackMap'
 import PackStatusBar from '../viewers/packs/PackStatusBar'
@@ -74,8 +74,15 @@ function usePackHeight(pack: string | null, source: PackHeightSource | null | un
 
 export default function PackViewerPage() {
   const { t } = useTranslation('map')
-  const [search] = useSearchParams()
+  const [search, setSearchParams] = useSearchParams()
   const { state } = useLocation()
+  // A selection moved on the region map becomes the page's address, as a new
+  // history entry so that going back returns to the previous selection.
+  const changeSelection = useCallback((next: RegionWindow) => {
+    const params = new URLSearchParams(search)
+    params.set(REGION_WINDOW_PARAM, encodeRegionWindow(next))
+    setSearchParams(params, { state })
+  }, [search, setSearchParams, state])
   const project = search.get('project')
   const layer = search.get('layer')
   const branch = search.get('branch') || null
@@ -98,8 +105,12 @@ export default function PackViewerPage() {
     const sourceControl = !isStaticMode() && <RegionResultSelector world={world} planet={planet} branch={branch}
       radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} />
     if (!search.has('pack') || isStaticMode()) {
-      return <RegionalExtractView key={search.toString()} world={world} planet={planet} branch={branch}
-        radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} regionParams={search} sourceControl={sourceControl} />
+      // The view stays mounted while only the selection changes, so that the map
+      // does not flash and the previous picture can remain until the new one arrives.
+      const scope = JSON.stringify([world, planet, branch, radiusKm, climateResult])
+      return <RegionalExtractView key={scope} world={world} planet={planet} branch={branch}
+        radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} regionParams={search}
+        sourceControl={sourceControl} onSelectionChange={changeSelection} />
     }
     return <ExistingPackViewer key={search.get('pack')} globalReturn={globalReturn} sourceControl={sourceControl} />
   }
