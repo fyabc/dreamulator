@@ -29,6 +29,8 @@ import LayerSourceSelect from '../../components/map/LayerSourceSelect'
 import type { LayerSourceModel } from '../../hooks/useLayerSource'
 import { useElevationPreview } from './useElevationPreview'
 import { useBrowserRegionConditions } from './useBrowserRegionConditions'
+import { terrainConditionSide } from './terrainConditions'
+import { regionFieldLayers } from './regionPackLayers'
 import type { ElevationFormat } from './elevationRaster'
 
 interface Props {
@@ -152,6 +154,15 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
         layers={<RegionLayerPanel availableBase={conditions.available} value={conditions.active} onSelect={conditions.setSelected}
           conditions={conditions.conditionSource} rasterSize={conditions.raster && `${conditions.raster.width} × ${conditions.raster.height}`}
           notice={result ? result.conditioning ? result.conditioning.climate ? undefined : 'elevationOnly' : 'missingGrid' : undefined}
+          notes={{
+            elevationTier: t(elevationSource.truth ? 'source.truth' : 'source.raster', {
+              tier: rasterTier(elevationSource.truth ? meta.data?.truth?.width ?? 0 : preview?.sourceWidth ?? 0) }),
+            meshCells: meta.data?.voronoi_num_cells,
+            gridSize: conditions.raster?.width ?? (spanKm ? terrainConditionSide(spanKm) : null),
+            // Before a result exists the inputs cannot be previewed, but they
+            // exist in the world and refinement will read them.
+            pending: result ? undefined : regionFieldLayers.filter(id => !conditions.available.has(id)),
+          }}
           compare={refined ? { original: !showingResult, onChange: original => setShowRefined(!original) } : undefined}
           graticule={{ opacity: graticule, onChange: setGraticule }} />}
         regionTools={<>

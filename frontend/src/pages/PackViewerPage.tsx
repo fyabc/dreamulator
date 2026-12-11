@@ -31,6 +31,8 @@ import { readElevationNpy } from '../viewers/packs/elevationRaster'
 import { useElevationPreview } from '../viewers/packs/useElevationPreview'
 import { useRegionContext } from '../viewers/packs/useRegionContext'
 import RegionElevationLegend from '../viewers/packs/RegionElevationLegend'
+import { terrainConditionSide } from '../viewers/packs/terrainConditions'
+import { rasterTier } from '../viewers/map/elevationSource'
 import { useRegionFieldPreview } from '../viewers/packs/useRegionFieldPreview'
 import { useRegionElevation, type ElevationInput } from '../viewers/packs/useRegionElevation'
 
@@ -248,6 +250,14 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
       layers={win && <RegionLayerPanel availableBase={availableBase}
         value={baseId} onSelect={setRequestedBase} compare={canCompare ? { original: showOriginal, onChange: setShowOriginal } : undefined}
         notice={meta?.refined?.td_revision && !meta?.condition_layers?.grid.length ? 'missingGrid' : undefined}
+        notes={{
+          elevationTier: t('source.raster', { tier: rasterTier(meta?.input.grid.w ?? 0) }),
+          meshCells: typeof meta?.input.cell_pitch_km === 'number' && meta.input.grid.w
+            ? Math.round((4 * Math.PI * (meta.input.radius_km ?? 6371) ** 2) / meta.input.cell_pitch_km ** 2) : null,
+          gridSize: condition?.raster?.width ?? (win ? terrainConditionSide(win.extentKmX) : null),
+          runoffFallback: !meta?.condition_layers?.source.includes('runoff'),
+          pending: meta ? regionFieldLayers.filter(layer => !availableBase.has(layer) || !regionFieldSource(meta, layer, source)) : undefined,
+        }}
         conditions={choices.length ? { source, choices, onChange: setRequestedSource } : undefined}
         rasterSize={condition?.raster && `${condition.raster.width} × ${condition.raster.height}`}
         graticule={{ opacity: graticule, onChange: setGraticule }}

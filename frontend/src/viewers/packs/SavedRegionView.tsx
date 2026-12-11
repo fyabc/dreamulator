@@ -18,6 +18,8 @@ import { RegionDataSourceSelect } from './RegionResultSelector'
 import { currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { useRegionContext } from './useRegionContext'
 import RegionElevationLegend from './RegionElevationLegend'
+import { terrainConditionSide } from './terrainConditions'
+import { rasterTier } from '../map/elevationSource'
 import TerrainCompute, { type BrowserTerrainResult } from './TerrainCompute'
 import { useElevationPreview } from './useElevationPreview'
 import { useBrowserRegionConditions } from './useBrowserRegionConditions'
@@ -111,6 +113,9 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
     layers={<RegionLayerPanel notice={settings ? settings.conditioning ? settings.conditioning.climate ? undefined : 'elevationOnly' : 'missingGrid' : undefined}
       availableBase={conditions.available} value={conditions.active} onSelect={conditions.setSelected}
       conditions={conditions.conditionSource} rasterSize={conditions.raster && `${conditions.raster.width} × ${conditions.raster.height}`}
+      notes={{ elevationTier: map('source.raster', { tier: rasterTier(sourceRaster.data?.width ?? 0) }),
+        gridSize: conditions.raster?.width ?? terrainConditionSide(span),
+        runoffFallback: !settings?.conditioning?.climate }}
       graticule={{ opacity: graticule, onChange: setGraticule }}
       compare={settings ? { original: compare, onChange: setCompare } : undefined} />}
     canRefine={canRefine} regionTools={<>

@@ -689,6 +689,23 @@
     }
   },
   "packs": {
+    "inputs": {
+      "mapElevation": "Base map",
+      "conditions": "TD refinement inputs",
+      "hydrology": "Hydrology inputs",
+      "viewTitle": "Condition data view",
+      "viewHint": "Regional source is the interpolated source data; TD condition grid is the 23 km coarse grid the model actually reads, with temperature reduced to sea level.",
+      "source": "Regional source",
+      "grid": "TD condition grid",
+      "pendingHint": "preview after refinement",
+      "origin": {
+        "mesh": "model grid",
+        "meshCells": "model grid · {{cells}} cells",
+        "tdGrid": "TD coarse grid {{size}} × {{size}}",
+        "runoff": "derived from precipitation and evapotranspiration",
+        "runoffFallback": "no monthly climate, fell back to precipitation weights"
+      }
+    },
     "staticModeHint": "To view a region, open a published global map, choose Move to selection, then choose View region. Existing local regional maps are not published here.",
     "hoverPrompt": "Move the cursor for lon/lat",
     "loadingBase": "Loading base map…",

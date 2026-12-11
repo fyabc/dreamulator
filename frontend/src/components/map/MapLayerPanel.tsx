@@ -133,7 +133,7 @@ export default function MapLayerPanel(props: MapLayerPanelProps) {
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,
   monthlyData = null, monthIndex = null, onMonthlyModeChange, isEarth,
-  catalog, layerControls, mainControls, groupCatalog = LAYER_GROUPS, expandGroups = false }: MapLayerPanelProps<Id> & {
+  catalog, layerControls, mainControls, groupCatalog = LAYER_GROUPS, expandGroups = false, rowDecor, unavailable }: MapLayerPanelProps<Id> & {
   catalog: readonly PanelLayer<Id>[]; groupCatalog?: readonly { id: string; label: string }[]
   /** Extra controls under the active radio row. */
   layerControls?: (id: Id) => ReactNode
@@ -141,6 +141,11 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
   mainControls?: ReactNode
   /** Start every group open regardless of what is visible. */
   expandGroups?: boolean
+  /** Inline decoration after a radio row's label (e.g. a source or status tag). */
+  rowDecor?: (id: Id) => ReactNode
+  /** Layers that exist but cannot be selected yet: listed and dimmed rather
+   *  than hidden, so the user sees what a pending step will consume. */
+  unavailable?: ReadonlySet<Id>
 }) {
   const { t } = useTranslation('map')
   const panelId = useId()
@@ -177,7 +182,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
             (!l.devOnly || devMode) &&
             (!l.experimentalOnly || experimental) &&
             (!l.earthOnly || isEarth) &&
-            (!available || available.has(l.id)),
+            (!available || available.has(l.id) || unavailable?.has(l.id)),
         )
         return {
           ...g,
@@ -185,7 +190,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
           toggleMembers: members.filter((l) => !isRadioKind(l)),
         }
       }).filter((g) => g.radioMembers.length > 0 || g.toggleMembers.length > 0),
-    [catalog, groupCatalog, devMode, experimental, isEarth, available],
+    [catalog, groupCatalog, devMode, experimental, isEarth, available, unavailable],
   )
 
   const opacityOf = useCallback(
@@ -328,6 +333,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                       title={missing ? t('panel.layerUnavailable') : t(l.desc)} label={t(l.label)} dimmed={dimmed}
                       onChange={() => selectSlotLayer(l)} onClick={() => { if (active) onChange({ ...state, inspectedLayer: l.id }) }}>
                       {monthBadge(l, dimmed || !active)}
+                      {rowDecor?.(l.id)}
                     </MapLayerRadio>{active && layerControls?.(l.id)}</div>
                   )
                 })}

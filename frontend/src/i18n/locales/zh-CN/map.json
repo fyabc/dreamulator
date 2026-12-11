@@ -688,6 +688,23 @@
     }
   },
   "packs": {
+    "inputs": {
+      "mapElevation": "底图",
+      "conditions": "TD 细化输入",
+      "hydrology": "水文输入",
+      "viewTitle": "条件数据显示方式",
+      "viewHint": "「区域源数据」是插值后的原始条件；「TD 条件网格」是模型实际读取的 23 km 粗网格，其中气温已折算到海平面。",
+      "source": "区域源数据",
+      "grid": "TD 条件网格",
+      "pendingHint": "细化后可预览",
+      "origin": {
+        "mesh": "模型网格",
+        "meshCells": "模型网格 · {{cells}} 格",
+        "tdGrid": "TD 粗网格 {{size}} × {{size}}",
+        "runoff": "由年降水与蒸散推得",
+        "runoffFallback": "缺月度气候，回退到降水权重"
+      }
+    },
     "staticModeHint": "请打开已发布的全球地图，点击「移动到选区」，再点击「查看区域」。本地已有的区域地图不随静态站发布。",
     "hoverPrompt": "移动鼠标查看经纬度",
     "loadingBase": "底图加载中…",
