@@ -1,56 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
+import HelpText from '../components/HelpText'
 import { HELP_SECTIONS, type HelpSection } from '../components/map/helpContent'
 import { isStaticMode } from '../api/mode'
 import { temperatureSampleOrigins, temperatureTrialMapPath } from '../playground/temperatureDraft'
 import { TutorialEntry } from '../tutorial/WorkflowTutorial'
 
 const startId = 'start'
-
-function renderInline(text: string) {
-  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\n)/g).map((part, index) => {
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return <code key={index} className="rounded bg-space-surface px-1 py-0.5 text-sm text-neon-cyan">{part.slice(1, -1)}</code>
-    }
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={index} className="text-gray-200">{part.slice(2, -2)}</strong>
-    }
-    return part === '\n' ? <br key={index} /> : part
-  })
-}
-
-function renderContent(text: string) {
-  return text.split('\n\n').map((block, i) => {
-    const trimmed = block.trim()
-    if (!trimmed) return null
-
-    if (trimmed.startsWith('```')) {
-      const lines = trimmed.split('\n')
-      const code = lines.slice(1, -1).join('\n')
-      return (
-        <pre key={i} className="bg-black/30 rounded-lg p-3 my-2 overflow-x-auto">
-          <code className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{code}</code>
-        </pre>
-      )
-    }
-
-    if (trimmed.startsWith('- ')) {
-      const items = trimmed.split('\n').filter((l) => l.startsWith('- '))
-      return (
-        <ul key={i} className="my-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-gray-300">
-          {items.map((item, j) => (
-            <li key={j}>{renderInline(item.slice(2))}</li>
-          ))}
-        </ul>
-      )
-    }
-
-    return (
-      <p key={i} className="mb-2 text-sm leading-relaxed text-gray-300">{renderInline(trimmed)}</p>
-    )
-  })
-}
 
 function SectionContent({ section }: { section: HelpSection }) {
   const { t } = useTranslation('help')
@@ -63,7 +20,7 @@ function SectionContent({ section }: { section: HelpSection }) {
       {entries.map((entry, i) => (
         <div key={i} className="break-words">
           <h3 className="mb-2 text-base font-semibold text-gray-100">{entry.title}</h3>
-          {renderContent(entry.content)}
+          <HelpText text={entry.content} />
         </div>
       ))}
     </section>

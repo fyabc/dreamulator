@@ -731,6 +731,7 @@
       "label": "Regional data source",
       "original": "Original elevation (global crop)",
       "currentBrowser": "Current refinement (browser)",
+      "currentLocal": "Current refinement (local)",
       "unreadable": "Could not read the saved regional map on this browser.",
       "saved": "Saved regional map",
       "redraw": "TD redraw",
@@ -748,6 +749,7 @@
       "move": "Drag to move the selection",
       "resize": "Drag to change the selection's width",
       "editable": "Drag the dashed frame to move the selection and its corners to change its width; outside it is the global terrain",
+      "locked": "Refinement is running; the selection cannot be changed.",
       "contextHint": "Recenter on the entire region and surrounding terrain",
       "contextReference": "Dashed line: region boundary. Outside: original world terrain.",
       "currentReference": "Dashed line: region boundary. Outside: current world terrain."
@@ -798,14 +800,16 @@
       "riverThresholdInvalid": "Enter a whole number from 1 to {{max, number}}, or leave it blank.",
       "grid": "Result grid",
       "tooLarge": "The selection is wider than {{max}} km, the largest window local refinement accepts. Return to the global map and choose a smaller selection.",
-      "seconds_one": "{{count}} second elapsed",
-      "seconds_other": "{{count}} seconds elapsed",
-      "stage": {
-        "preparing": "Preparing inputs",
-        "terrain": "Generating terrain",
-        "hydrology": "Extracting drainage",
-        "publishing": "Saving result"
+      "step": {
+        "preparing": "Prepare inputs",
+        "terrain": "Generate terrain",
+        "hydrology": "Compute hydrology",
+        "publishing": "Save results"
       },
+      "stageProgress": "Stage {{step}} of {{count}} · {{stage}}",
+      "stages": "Refinement stages",
+      "stageElapsed": "This stage: {{stage}}. Total: {{run}}.",
+      "completed": "Refinement finished in {{run}}.",
       "startHydrology": "Compute hydrology",
       "cancel": "Cancel refinement",
       "cancelling": "Cancelling…",
@@ -953,7 +957,7 @@
         "wavelengthHelp": "Model detail gradually blends in below this scale. Higher values let the model affect larger features. Leave blank to use four times the native spacing.",
         "wavelengthMin": "The blend scale must span at least four output pixels.",
         "seed": "Random seed",
-        "seedHelp": "Change the number to generate a different terrain. Keep it to repeat the run with the same settings. The default is 42.",
+        "seedHelp": "Change the number to generate a different terrain. Keep it to repeat the run with the same settings. The default is 42. The browser and the local service each generate their own terrain, so the same number can give different results in each.",
         "seedInvalid": "Enter a whole number from 0 to {{max, number}}, or leave it blank."
       },
       "run": "Start refinement",
@@ -984,8 +988,6 @@
       "inferenceWaiting": "Step {{step}}: waiting for ONNX Runtime to return ({{elapsed}} elapsed).",
       "inferenceApplying": "Step {{step}}: inference returned; updating the terrain data.",
       "firstInferenceHint": "The first call may include GPU shader compilation. Compilation, computation, and result transfer do not expose separate progress while the call is pending.",
-      "firstRunTime": "First coarse tile: inference step 1 took {{first}} seconds.",
-      "firstTwoRunTimes": "First coarse tile: inference step 1 took {{first}} seconds; step 2 took {{second}} seconds.",
       "foregroundHint": "Keep this tab visible if possible. Computation may slow down or pause if the tab is in the background or the device goes to sleep.",
       "elapsed": "Time in this step: {{phase}}. Total elapsed: {{run}}.",
       "completed": "Refinement complete in {{run}}.",
@@ -996,9 +998,8 @@
       "deviceLost": "The browser lost its connection to the GPU and stopped refinement. Existing results are unchanged. If it happens again, check the browser's GPU status.",
       "resultSize": "Refined output: {{width}} × {{height}}, about {{metres}} metres per pixel. Download it before leaving this page.",
       "resultMethod": "Method: {{method}}",
-      "refinedHint": "The map shows elevation generated in the browser. Switch back to the original to compare the same place.",
-      "download": "Download refined elevation",
-      "exportOriginal": "Original elevation map"
+      "refinedHint": "The map shows the refined elevation. Switch back to the original to compare the same place.",
+      "download": "Download refined elevation"
     },
     "export": {
       "title": "Export elevation",

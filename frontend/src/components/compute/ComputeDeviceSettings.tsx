@@ -8,6 +8,7 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isStaticMode } from '../../api/mode'
+import HelpText from '../HelpText'
 import { ComputeDeviceList } from './ComputeBackendSelect'
 import { useSettingsDrawerStore } from '../../stores/settingsDrawerStore'
 import { useTerrainDevices } from '../../viewers/packs/useTerrainDevices'
@@ -32,9 +33,9 @@ export default function ComputeDeviceSettings({ card }: { card: string }) {
         <p className="text-xs text-gray-400 mt-0.5">{t('settings.compute.desc')}</p>
       </div>
       <ComputeDeviceList backends={devices.views} />
-      <div className="space-y-2 text-xs leading-relaxed text-gray-400">
-        <p>{t('settings.compute.help')}</p>
-        {!isStaticMode() && <p>{t('settings.compute.lookup')}</p>}
+      <div className="space-y-2">
+        <HelpText compact text={t('settings.compute.help')} />
+        {!isStaticMode() && <HelpText compact text={t('settings.compute.lookup')} />}
       </div>
     </section>
   )

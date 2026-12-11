@@ -12,11 +12,16 @@ import ComputeBackendSelect from '../../components/compute/ComputeBackendSelect'
 import { useSettingsDrawerStore } from '../../stores/settingsDrawerStore'
 import RegionRefinementForm, { type BrowserRefinementInput, type LocalRefinementInput } from './RegionRefinementForm'
 import { useTerrainDevices } from './useTerrainDevices'
+import type { LocalRegionJobs } from './useLocalRegionJob'
 
-export default function TerrainCompute({ browser, local, selectionKey }: {
+export default function TerrainCompute({ browser, local, jobs, selectionKey, onBrowserRunning }: {
   browser?: BrowserRefinementInput; local?: LocalRefinementInput
+  /** The local backend's job for this selection; the page keeps it so that the map can follow it. */
+  jobs?: LocalRegionJobs
   /** Identifies the selection; a browser run is stopped when it changes. */
   selectionKey?: string
+  /** Reports whether a browser run is in progress. */
+  onBrowserRunning?: (running: boolean) => void
 }) {
   const { t } = useTranslation('map', { keyPrefix: 'packs.compute' })
   const desktopLayout = useIsDesktop()
@@ -32,9 +37,9 @@ export default function TerrainCompute({ browser, local, selectionKey }: {
         <AtlasIcon name="help" className="size-3.5" /></button>}>
       {!desktopLayout && backend && runnable && <p role="status" className="mt-2 rounded border border-space-border p-2">{t('mobileUnavailable')}</p>}
     </ComputeBackendSelect>
-    {desktopLayout && backend && runnable &&
+    {desktopLayout && backend && runnable && jobs &&
       <RegionRefinementForm backend={backend.id} gpu={backend.id === 'webgpu' ? devices.gpu : null} browser={browser} local={local}
-        selectionKey={selectionKey} />}
+        jobs={jobs} selectionKey={selectionKey} onBrowserRunning={onBrowserRunning} />}
   </div>
 }
 

@@ -114,6 +114,8 @@ dreamulator region build data/worlds/demo/packs/demo-15_-100_550km \
 区域构建支持三个模式，默认仍为 `redraw`。`redraw` 用 TD 重绘地形，并沿用内陆小水体修整与终端湖床处理。
 `blend` 保留原图的可信长波，用 TD 与原图之差的短波部分替换细节；海底与原图海陆符号保持一致。
 `hydrology` 在原图上提取水文，无需安装 TD。三个模式的输出网格均为包网格的两倍，插值不增加原图精度。
+重绘和混合用 `--seed` 指定随机种子（默认 42）。`--residual-gain` 把解码器残差放大 1 到 3 倍，
+加强重绘的小尺度起伏，只用于 `redraw`；网页表单的「重绘并增强细节」就是默认 2 倍的这一项。
 
 ```bash
 dreamulator region build <pack> --mode blend --td <terrain-diffusion-repo>

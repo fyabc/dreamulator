@@ -79,7 +79,16 @@ export type RegionRefinementMode = 'redraw' | 'blend' | 'hydrology'
 export type RegionRefinementSource = ({ kind: 'pack'; pack: string } | {
   kind: 'world'; world: string; planet: string; branch: string | null; lat: number; lon: number; span_km: number
   input_px?: number
-}) & { mode?: RegionRefinementMode; native_resolution_km?: number; preserve_wavelength_km?: number; river_threshold?: number }
+}) & {
+  mode?: RegionRefinementMode
+  native_resolution_km?: number
+  preserve_wavelength_km?: number
+  river_threshold?: number
+  /** Scale of the model's small relief, 1 to 3, for a redraw only; 1 is a plain redraw. */
+  residual_gain?: number
+  /** Random seed of the redraw or blend, 0 to 2³¹ − 1; omitted for the server's default. */
+  seed?: number
+}
 
 export interface RegionRefinementPlan {
   span_km: number
@@ -90,6 +99,8 @@ export interface RegionRefinementPlan {
   native_resolution_km: number | null
   preserve_wavelength_km: number | null
   river_threshold: number | null
+  seed: number
+  residual_gain: number
 }
 
 export interface RegionDevice {

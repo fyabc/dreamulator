@@ -22,8 +22,13 @@ export function RegionDataSourceSelect({ current, results, onChange }: {
   </label>
 }
 
-export default function RegionResultSelector({ world, planet, branch, radiusKm, selection, globalReturn }: {
+export default function RegionResultSelector({ world, planet, branch, radiusKm, selection, globalReturn, inPlace }: {
   world: string; planet: string; branch: string | null; radiusKm: number; selection: RegionWindow; globalReturn: string
+  /**
+   * A result shown on this page itself, such as the region map a local run
+   * just saved. `show` receives its name, or an empty string for the original.
+   */
+  inPlace?: { name: string; label: string; shown: boolean; show: (source: string) => void }
 }) {
   const { t } = useTranslation('map')
   const [params, setParams] = useSearchParams()
@@ -41,8 +46,12 @@ export default function RegionResultSelector({ world, planet, branch, radiusKm, 
       : meta?.refined?.td_revision ? t('packs.results.withoutGrid', { method }) : method
     return { name, label }
   })
+  if (inPlace) results.unshift({ name: inPlace.name, label: inPlace.label })
 
-  return <RegionDataSourceSelect current={current} results={results} onChange={source => {
+  return <RegionDataSourceSelect current={inPlace?.shown ? inPlace.name : current} results={results} onChange={source => {
+    // A result shown on this page and the original are switched in place; a
+    // saved region map is opened as its own page.
+    if (inPlace && (source === inPlace.name || source === '')) { inPlace.show(source); return }
     const next = new URLSearchParams(params)
     if (source) next.set('pack', source)
     else next.delete('pack')

@@ -643,6 +643,7 @@ dreamulator region build <pack> --mode blend --td <terrain-diffusion-repo> \
     --native-resolution-km 0.36
 dreamulator region build <pack> --mode blend --native-resolution-km 0.36 --reuse-height
 dreamulator region build <pack> --mode hydrology
+dreamulator region build <pack> --mode redraw --residual-gain 2 --seed 7
 ```
 
 `--native-resolution-km` 声明混合输入的有效原生尺度，默认使用图像像素尺度或 CVT 平均格距。
@@ -650,6 +651,8 @@ dreamulator region build <pack> --mode hydrology
 `--cap-depression-depth` 显式限制新增洼地深度，修整结果单独保存。
 `--reuse-height` 校验模式、输入与尺度后复用 TD 供体，改变这些条件时需要重新构建。
 `--river-threshold` 调整河道起点，`--debug` 增加汇流诊断图。
+`--seed` 设置重绘和混合的随机种子（默认 42）。`--residual-gain` 把重绘中模型细小起伏的强度放大多倍（1 到 3），
+只对 `--mode redraw` 有效；网页表单的「重绘并增强细节」就是默认 2 倍的这一项。
 
 重绘和混合需要 TD，`--td` 可以省略。省略时的查找顺序与环境变量 `DREAMULATOR_TD_DIR` 的用法见[地图工作流的查找顺序](map-workflow.md#本机网页细化)，与本机网页细化相同；找不到时命令退出并提示，找到的路径会打印在输出里。
 

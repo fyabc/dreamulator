@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -66,10 +67,12 @@ def test_depth_cap_is_explicit_and_leaves_seabed() -> None:
     np.testing.assert_array_equal(capped, source)
 
 
-def fake_donor(monkeypatch: pytest.MonkeyPatch) -> None:
+def fake_donor(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
+    """Replace the TD inference; returns the arguments of every inference it was asked for."""
     monkeypatch.setattr(tr, "_td_revision", lambda _: "test-revision")
     monkeypatch.setattr(tr, "_td_python", lambda _: "unused-python")
-    monkeypatch.setattr(tr, "_run_td", lambda *args: None)
+    inference: list[tuple] = []
+    monkeypatch.setattr(tr, "_run_td", lambda *args: inference.append(args))
 
     def export(pack: Path, fields: Path, **kwargs: object) -> int:
         fields.mkdir(parents=True)
@@ -93,6 +96,46 @@ def fake_donor(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(tr, "_export_conditioning", export)
     monkeypatch.setattr(tr.subprocess, "run", convert)
+    return inference
+
+
+def test_seed_and_detail_gain_reach_the_inference_and_the_cache(
+    tmp_path: Path, input_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pack, _ = make_local(tmp_path, input_files)
+    inference = fake_donor(monkeypatch)
+    tr.refine_region_pack(pack, tmp_path, seed=7, residual_gain=2)
+    # The driver is given the seed and the gain after the output it writes.
+    assert inference[-1][-2:] == (7, 2)
+    out = pack / "refined-out"
+    manifest = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    assert manifest["td_seed"] == 7
+    assert manifest["td_residual_gain"] == 2
+    assert manifest["cache_contract"]["td_seed"] == 7
+    assert manifest["cache_contract"]["td_residual_gain"] == 2
+    tr.refine_region_pack(pack, None, reuse_height=True, seed=7, residual_gain=2)
+    # Another seed or gain is another terrain: the saved donor does not serve it.
+    for kwargs in ({"seed": 8}, {"residual_gain": 1.5}, {"residual_gain": 1}):
+        with pytest.raises(ValueError, match="cached mode, input or scale changed"):
+            tr.refine_region_pack(pack, None, reuse_height=True, **kwargs)
+    # Hydrology loads no model and records neither.
+    tr.refine_region_pack(pack, None, mode=RefinementMode.HYDROLOGY)
+    manifest = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    assert manifest["td_seed"] is None
+    assert manifest["td_residual_gain"] is None
+    assert manifest["cache_contract"]["td_seed"] is None
+    for kwargs in (
+        {"seed": -1},
+        {"seed": tr.TD_MAX_SEED + 1},
+        {"seed": True},
+        {"residual_gain": 0.5},
+        {"residual_gain": tr.TD_MAX_RESIDUAL_GAIN + 0.5},
+        {"residual_gain": math.inf},
+        # The gain edits a redraw; a blend keeps the source instead.
+        {"mode": RefinementMode.BLEND, "residual_gain": 2},
+    ):
+        with pytest.raises(ValueError):
+            tr.refine_region_pack(pack, None, **kwargs)
 
 
 def test_modes_cache_and_routing_use_adopted_bed(
@@ -169,9 +212,12 @@ def test_redraw_cli_finds_the_checkout_when_td_is_omitted(
     monkeypatch.setattr(tr, "_detected_td", None)
     monkeypatch.setattr(tr, "_td_search_roots", lambda: [work])
     used: list[Path | None] = []
+    settings: dict[str, object] = {}
 
-    def refine(_pack: Path, td: Path | None, **_kwargs: object) -> dict[str, object]:
+    def refine(_pack: Path, td: Path | None, **kwargs: object) -> dict[str, object]:
         used.append(td)
+        settings.clear()
+        settings.update(kwargs)
         return {"res": 512, "lakes_pct": 0.0, "river_segments": 0}
 
     monkeypatch.setattr(tr, "refine_region_pack", refine)
@@ -179,6 +225,13 @@ def test_redraw_cli_finds_the_checkout_when_td_is_omitted(
     assert result.exit_code == 0, result.output
     assert used == [repo]
     assert "found automatically" in result.output
+    # A plain redraw runs with the default seed and without a gain.
+    assert settings["seed"] == tr.TD_SEED and settings["residual_gain"] == 1
+    result = CliRunner().invoke(
+        app, ["region", "build", str(pack), "--seed", "7", "--residual-gain", "2"]
+    )
+    assert result.exit_code == 0, result.output
+    assert settings["seed"] == 7 and settings["residual_gain"] == 2
     python.unlink()
     monkeypatch.setattr(tr, "_detected_td", None)
     result = CliRunner().invoke(app, ["region", "build", str(pack)])

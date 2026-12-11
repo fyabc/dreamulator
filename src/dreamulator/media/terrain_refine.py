@@ -40,6 +40,12 @@ TD_COARSE_KM = 23.0
 #: Inference defaults carried over from the 2026-10 trial (see the manual).
 TD_SNR = "0.2,0.2,1.0,0.2,1.0"
 TD_SEED = 42
+#: Largest seed the diffusion inference accepts; the browser pipeline has the same bound.
+TD_MAX_SEED = 2**31 - 1
+#: Scale of the decoder residual. 1 is a plain redraw; "redraw with stronger
+#: details" defaults to 2, with the same range as in the browser pipeline.
+TD_MIN_RESIDUAL_GAIN = 1.0
+TD_MAX_RESIDUAL_GAIN = 3.0
 #: Target refined grid resolution: pack grid × this factor.
 REFINE_FACTOR = 2
 #: Name of the driver script staged for the TD environment. It deliberately
@@ -48,8 +54,7 @@ REFINE_FACTOR = 2
 #: restart (and drop running jobs) the moment a refinement stages its driver.
 _TD_DRIVER_NAME = "_td_driver"
 
-_TD_DRIVER = (
-    r"""
+_TD_DRIVER = r"""
 import sys
 from pathlib import Path
 
@@ -94,10 +99,38 @@ if mode == "condition":
 elif mode == "infer":
     import subprocess as sp
     repo, tiff_dir, out_tif = Path(args[0]), Path(args[1]), Path(args[2])
+    snr, seed, gain = args[3], int(args[4]), float(args[5])
     py = Path(sys.executable)
-    sp.run([str(py), "-m", "terrain_diffusion.inference.tiff_export",
-            "xandergos/terrain-diffusion-90m", str(tiff_dir), str(out_tif),
-            "--snr", "{snr}", "--seed", "{seed}"], check=True, cwd=str(repo))
+    model = "xandergos/terrain-diffusion-90m"
+    if gain == 1:
+        sp.run([str(py), "-m", "terrain_diffusion.inference.tiff_export",
+                model, str(tiff_dir), str(out_tif),
+                "--snr", snr, "--seed", str(seed)], check=True, cwd=str(repo))
+    else:
+        # Stronger details scale the decoder's residual when the elevation is
+        # computed from it, as in the browser pipeline. The upstream entry
+        # takes no such option, so the pipeline is loaded with the scaled
+        # residual instead.
+        import os
+        # Same import environment as the entry above: the checkout is not
+        # installed into its venv, it is only the working directory.
+        os.chdir(repo)
+        sys.path.insert(0, str(repo))
+        from terrain_diffusion.inference import tiff_export
+        from terrain_diffusion.inference.world_pipeline import WorldPipeline
+
+        load = WorldPipeline.__dict__["from_pretrained"].__func__
+
+        def with_gain(cls, *load_args, **load_kwargs):
+            world = load(cls, *load_args, **load_kwargs)
+            world.kwargs["residual_std"] = world.kwargs["residual_std"] * gain
+            return world
+
+        WorldPipeline.from_pretrained = classmethod(with_gain)
+        tiff_export.main(
+            args=[model, str(tiff_dir), str(out_tif), "--snr", snr, "--seed", str(seed)],
+            standalone_mode=True,
+        )
 elif mode == "tonpy":
     tif, npy, size = Path(args[0]), Path(args[1]), int(args[2])
     a = tifffile.imread(str(tif)).astype(np.float64)
@@ -105,9 +138,6 @@ elif mode == "tonpy":
     im = im.resize((size, size), Image.LANCZOS)
     np.save(npy, (np.asarray(im).astype(np.float64) - 32768).astype(np.float32))
 """.replace("{km}", str(TD_COARSE_KM))
-    .replace("{snr}", TD_SNR)
-    .replace("{seed}", str(TD_SEED))
-)
 
 
 def _td_python(td_repo: Path) -> Path:
@@ -495,12 +525,22 @@ def _export_conditioning(pack_dir: Path, tmp: Path, *, coast_warp: bool = False)
     return int(n)
 
 
-def _run_td(py: Path, td_repo: Path, tmp: Path, span_km: float, n: int, out_tif: Path) -> None:
+def _run_td(
+    py: Path,
+    td_repo: Path,
+    tmp: Path,
+    span_km: float,
+    n: int,
+    out_tif: Path,
+    seed: int = TD_SEED,
+    residual_gain: float = TD_MIN_RESIDUAL_GAIN,
+) -> None:
     """Stages 2 (td venv): conditioning tiffs → diffusion inference → tif→npy.
 
     ``tmp`` is the refinement scratch root (holds the driver, the exported
     ``fields/`` and the ``cond/`` tiffs); the conditioning source dir is
-    ``tmp/fields``.
+    ``tmp/fields``. ``seed`` and ``residual_gain`` are the two inference
+    settings the browser pipeline exposes as well.
     """
     driver = tmp / _TD_DRIVER_NAME
     driver.write_text(_TD_DRIVER, encoding="utf-8")
@@ -522,7 +562,17 @@ def _run_td(py: Path, td_repo: Path, tmp: Path, span_km: float, n: int, out_tif:
         env=env,
     )
     subprocess.run(
-        [str(py), str(driver), "infer", str(td_repo), str(tiff_dir), str(out_tif)],
+        [
+            str(py),
+            str(driver),
+            "infer",
+            str(td_repo),
+            str(tiff_dir),
+            str(out_tif),
+            TD_SNR,
+            str(seed),
+            str(residual_gain),
+        ],
         check=True,
         env=env,
     )
@@ -536,6 +586,8 @@ def _cache_contract(
     preserve_km: float | None,
     coast_warp: bool,
     depth_cap: bool,
+    seed: int | None,
+    residual_gain: float | None,
 ) -> dict[str, Any]:
     from dreamulator.map.region_inputs import file_sha256
 
@@ -551,6 +603,8 @@ def _cache_contract(
         "preserve_wavelength_km": preserve_km,
         "coast_warp": coast_warp,
         "cap_depression_depth": depth_cap,
+        "td_seed": seed,
+        "td_residual_gain": residual_gain,
         "res": int(meta["grid"]["w"]) * REFINE_FACTOR,
         "driver_sha256": hashlib.sha256(_TD_DRIVER.encode("utf-8")).hexdigest(),
     }
@@ -585,9 +639,15 @@ def refine_region_pack(
     native_resolution_km: float | None = None,
     preserve_wavelength_km: float | None = None,
     depth_cap: bool = False,
+    seed: int = TD_SEED,
+    residual_gain: float = TD_MIN_RESIDUAL_GAIN,
     on_stage: Callable[[str], None] | None = None,
 ) -> dict[str, object]:
     """CLI entry: refine a region pack's terrain, write ``refined-out/``.
+
+    ``seed`` seeds the diffusion inference and ``residual_gain`` scales its
+    decoder residual; both are the settings the browser pipeline calls
+    "random seed" and "detail strength".
 
     ``reuse_height=True`` validates the input/mode/scale contract and donor
     checksum, then rebuilds from the saved donor without TD inference.
@@ -648,6 +708,17 @@ def refine_region_pack(
         raise ValueError("coast warp requires --mode redraw")
     if mode == RefinementMode.HYDROLOGY and reuse_height:
         raise ValueError("hydrology reads the original input; omit --reuse-height")
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= TD_MAX_SEED:
+        raise ValueError(f"seed must be an integer from 0 to {TD_MAX_SEED}")
+    if (
+        not math.isfinite(residual_gain)
+        or not TD_MIN_RESIDUAL_GAIN <= residual_gain <= TD_MAX_RESIDUAL_GAIN
+    ):
+        raise ValueError(
+            f"residual gain must be from {TD_MIN_RESIDUAL_GAIN} to {TD_MAX_RESIDUAL_GAIN}"
+        )
+    if residual_gain != TD_MIN_RESIDUAL_GAIN and mode != RefinementMode.REDRAW:
+        raise ValueError("residual gain requires --mode redraw")
     # Reject broken forcing even when no diffusion inference is requested.
     if "refinement_inputs" in meta:
         read_refinement_inputs(pack_dir / "input", meta["refinement_inputs"])
@@ -669,7 +740,18 @@ def refine_region_pack(
         )
         if not math.isfinite(preserve_km) or preserve_km < 4 * km_pp:
             raise ValueError("preserve wavelength must be at least four output pixels")
-    contract = _cache_contract(pack_dir, meta, mode, native_km, preserve_km, coast_warp, depth_cap)
+    inference = mode != RefinementMode.HYDROLOGY
+    contract = _cache_contract(
+        pack_dir,
+        meta,
+        mode,
+        native_km,
+        preserve_km,
+        coast_warp,
+        depth_cap,
+        seed if inference else None,
+        residual_gain if inference else None,
+    )
     previous = pack_dir / "refined-out"
     td_revision: str | None = None
     previous_conditions: dict[str, str] = {}
@@ -704,7 +786,9 @@ def refine_region_pack(
             raw_tif = tmp / "refined.tif"
             if on_stage is not None:
                 on_stage("terrain")
-            _run_td(py, td_repo, tmp, float(meta["extent_km"]["x"]), n, raw_tif)
+            _run_td(
+                py, td_repo, tmp, float(meta["extent_km"]["x"]), n, raw_tif, seed, residual_gain
+            )
             subprocess.run(
                 [
                     str(py),
@@ -933,7 +1017,8 @@ def refine_region_pack(
             "max_adopted_change_from_source_m": float(np.max(np.abs(h - source))),
         },
         "td_snr": TD_SNR if donor is not None else None,
-        "td_seed": TD_SEED if donor is not None else None,
+        "td_seed": seed if donor is not None else None,
+        "td_residual_gain": residual_gain if donor is not None else None,
         "river_threshold": thr,
         "hydrology_routing": {
             "scheme": "two-ring-constrained-v1",

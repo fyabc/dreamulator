@@ -93,3 +93,20 @@ export function prepareTerrainConditions(elevation: ElevationRaster, spanKm: num
     precipitation_cv_pct: sample(precipitation_cv_pct),
   } }
 }
+
+/**
+ * The conditioning grid of a world selection. The climate comes from the
+ * world's source; the elevation is the selection's own picture, the terrain
+ * the map shows and the one a local run cuts. The world's mesh cells average
+ * land and sea over tens of kilometres, so where they disagree with the
+ * picture the model would be told to draw terrain that is not there.
+ */
+export function withPictureElevation(grid: TerrainConditionGrid, raster: ElevationRaster, spanKm: number): TerrainConditionGrid {
+  const size = terrainConditionSide(spanKm)
+  if (grid.elevation.width !== size || grid.elevation.height !== size) throw new Error('Invalid TD conditioning grid')
+  const { width, height, values } = raster
+  if (width < 1 || height < 1 || width * height !== values.length || !values.every(Number.isFinite)) {
+    throw new Error('Invalid TD source elevation')
+  }
+  return { ...grid, elevation: { width: size, height: size, values: resample(height, width, size, index => values[index]) } }
+}

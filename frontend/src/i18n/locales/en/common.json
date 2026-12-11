@@ -140,9 +140,9 @@
     },
     "compute": {
       "title": "Compute devices",
-      "desc": "Which GPU terrain refinement and other jobs use, and where the local environment is. The backend is switched in each job’s panel; this lists what was identified and how to read it.",
-      "help": "A web page cannot list the computer’s GPUs. It can only ask for a high-performance and for a power-saving adapter: when the browser offers two, the high-performance one is used; when it offers one, the page has no other choice. On hybrid-graphics Windows laptops Chrome often hands the whole browser to the integrated GPU, and no reliable browser flag overrides it. To use the discrete GPU, set the browser to High performance under Windows Settings → System → Display → Graphics, then fully quit and restart the browser. The local backend is not subject to this limit. Outdated drivers can also be ignored, so keep the GPU driver current.",
-      "lookup": "The local environment is looked up in this order: the folder named by DREAMULATOR_TD_DIR; a terrain-diffusion folder up to three levels inside the working directory and inside this repository; then next to them. A folder found this way is marked “found automatically”."
+      "desc": "The GPUs and environments that terrain refinement can use. To choose where a run happens, use Where to compute in the refinement panel.",
+      "help": "- **The browser’s GPU is chosen by the system.** A page cannot pick a GPU; on a two-GPU laptop it usually gets the integrated one.\n- **To use the discrete GPU**, set the browser to High performance under Windows Settings → System → Display → Graphics, then fully quit and restart the browser.\n- **An outdated driver** keeps the browser from offering that GPU.\n- **The local backend is not subject to this**; it uses a CUDA GPU directly.",
+      "lookup": "- **The local environment** is looked up in the folder named by `DREAMULATOR_TD_DIR`, then in a `terrain-diffusion` folder up to three levels inside the working directory and this repository, then next to them. A folder found this way is marked “found automatically”."
     },
     "developer": {
       "title": "Developer & Experimental",

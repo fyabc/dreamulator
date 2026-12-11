@@ -1,11 +1,12 @@
 /**
  * RegionRefinementForm — the one refinement form, shared by the local and the
- * browser backend of a selection. The parameters are the union of what the two
- * pipelines accept; each backend shows the ones it implements, and the section
- * under the start button reports that backend's own progress and result.
+ * browser backend of a selection. Both backends take the same settings: the
+ * method, the native spacing, the seed and the detail gain. Only hydrology and
+ * its river threshold are local. The section under the start button reports the
+ * active backend's own progress and result.
  */
 
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -15,17 +16,18 @@ import { MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import type { ElevationRaster } from './elevationRaster'
 import type { WorldTerrainSelection } from './loadWorldTerrainConditions'
-import { prepareTerrainConditions, snapshotTerrainConditions, terrainConditionSide, type TerrainConditionSnapshot } from './terrainConditions'
+import { prepareTerrainConditions, snapshotTerrainConditions, terrainConditionSide, withPictureElevation,
+  type TerrainConditionSnapshot } from './terrainConditions'
 import { defaultEnhancedGain, defaultTerrainSeed, enhancedTerrainGain, maxEnhancedGain, maxTerrainSeed, minEnhancedGain,
   nativeTerrainSpacing, recommendTerrain, terrainRecipe, terrainSeed, type TerrainMethod, type TerrainRecipe } from './terrainRecommendation'
 import { localRequest, methodSupported, refinementMethods, resolveMethod, type RefinementBackend, type RefinementMethod } from './refinementOptions'
 import { clearTerrainModelCache, readTerrainModelCacheBytes } from './terrainModelCache'
 import { terrainModelHash } from './terrainModelSource'
-import { BrowserRunProgress, BrowserRunSummary } from './TerrainRefinementProgress'
+import { BrowserRunProgress, BrowserRunSummary, LocalRunProgress, LocalRunSummary } from './TerrainRefinementProgress'
 import RefinementBudget, { type RefinementBudget as Budget } from './TerrainRefinementBudget'
 import { TerrainParameter } from './TerrainParameter'
 import { makeTerrainPlan, maxTerrainSpanKm, minTerrainSpanKm, supportsTerrainSpan } from './terrainTiles'
-import { regionJobKey, useLocalRegionJob } from './useLocalRegionJob'
+import { regionJobKey, type LocalRegionJobs } from './useLocalRegionJob'
 import { useBrowserTerrainRun } from './useBrowserTerrainRun'
 import type { RegionRefinementSource } from './types'
 
@@ -67,8 +69,12 @@ interface Props {
   gpu: HardwareGpu | null
   browser?: BrowserRefinementInput
   local?: LocalRefinementInput
+  /** The local backend's job, kept by the page so that the map can follow it too. */
+  jobs: LocalRegionJobs
   /** Identifies the selection; a browser run is stopped when it changes. */
   selectionKey?: string
+  /** Reports whether a browser run is in progress, so that the page can lock what the run depends on. */
+  onBrowserRunning?: (running: boolean) => void
 }
 
 const button = 'rounded border border-space-border bg-space-surface px-2 py-1 text-neon-cyan disabled:opacity-50'
@@ -82,7 +88,7 @@ function formatCacheSize(bytes: number, language: string) {
   return new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 2 }).format(bytes / divisor)
 }
 
-export default function RegionRefinementForm({ backend, gpu, browser, local, selectionKey }: Props) {
+export default function RegionRefinementForm({ backend, gpu, browser, local, jobs, selectionKey, onBrowserRunning }: Props) {
   const { t, i18n } = useTranslation('map', { keyPrefix: 'packs.compute' })
   const { t: map } = useTranslation('map')
   const helpId = useId()
@@ -90,8 +96,12 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, sel
   const isLocal = backend === 'local'
   const onBrowser = backend === 'webgpu'
   const localSource = local?.source ?? null
-  const jobs = useLocalRegionJob(localSource)
   const browserRun = useBrowserTerrainRun(onBrowser, selectionKey)
+  const reportRunning = useRef(onBrowserRunning)
+  reportRunning.current = onBrowserRunning
+  useEffect(() => { reportRunning.current?.(browserRun.busy) }, [browserRun.busy])
+  // The page locks the selection while a run is on; a form that goes away must not leave it locked.
+  useEffect(() => () => reportRunning.current?.(false), [])
   const job = jobs.job
   const runningJob = jobs.ongoing
   const busy = isLocal ? runningJob : browserRun.busy
@@ -129,10 +139,14 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, sel
   const invalidThreshold = riverThreshold !== '' && (!Number.isInteger(threshold) || threshold < 1 || threshold > maxRiverThreshold)
   const requestedGrid = gridChoice ?? (localSource?.kind === 'world' ? localSource.input_px ?? 512 : null)
   const localMethod: RefinementMethod = choice && methodSupported('local', choice) ? choice : 'redraw'
+  const localInference = localMethod !== 'hydrology'
   const request = localSource ? localRequest(localSource, { method: localMethod, inputPx: requestedGrid, nativeKm, wavelengthKm,
-    riverThreshold: riverThreshold && !invalidThreshold ? threshold : null }) : null
+    riverThreshold: riverThreshold && !invalidThreshold ? threshold : null,
+    gain: gain.trim() !== '' ? enhancedTerrainGain(gain) : null,
+    seed: seed.trim() !== '' ? terrainSeed(seed) : null }) : null
   const invalidLocalOptions = (localMethod === 'blend' && invalidNative) ||
-    (localMethod === 'blend' && wavelength !== '' && wavelengthKm === null) || invalidThreshold
+    (localMethod === 'blend' && wavelength !== '' && wavelengthKm === null) || invalidThreshold ||
+    (localMethod === 'enhanced' && enhancedTerrainGain(gain) === null) || (localInference && terrainSeed(seed) === null)
   // A selection wider than the local limit is answered here, in the reader's language, before it reaches the server.
   const tooLarge = isLocal && localSource?.kind === 'world' && localSource.span_km > MAX_REGION_SPAN_KM
   const localPlan = useQuery({ queryKey: ['region-refinement-plan', request], queryFn: () => api.planRegionRefinement(request!),
@@ -180,7 +194,10 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, sel
     const raster = browser?.raster
     if (!browserReady || !browser || !gpu || !recipe || !raster || clearCache.isPending) return
     clearCache.reset()
-    const conditioning = conditions.data ?? prepareTerrainConditions(raster, browser.spanKm)
+    // The model is conditioned on the elevation the map shows; the world's source adds the climate.
+    const conditioning = conditions.data
+      ? withPictureElevation(conditions.data, raster, browser.spanKm)
+      : prepareTerrainConditions(raster, browser.spanKm)
     void browserRun.run({ raster, spanKm: browser.spanKm, sea: browser.seaLevel, recipe, conditioning }, gpu, (result) => browser.onResult({
       raster: result, manifestSha256: terrainModelHash, nativeSpacingKm: effectiveNative,
       recommendation: recommendation?.method ?? null, recipe, conditioning: snapshotTerrainConditions(conditioning),
@@ -238,7 +255,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, sel
             </select>
           </label>
           <p id={`${helpId}-method`}>{t(`method.help.${method ?? 'choose'}`)}</p>
-          {method === 'enhanced' && onBrowser && <TerrainParameter label={t('parameters.gain')} value={gain} onChange={setGain}
+          {method === 'enhanced' && <TerrainParameter label={t('parameters.gain')} value={gain} onChange={setGain}
             min={minEnhancedGain} max={maxEnhancedGain} placeholder={String(defaultEnhancedGain)}
             invalid={enhancedTerrainGain(gain) === null} help={t('parameters.gainHelp', { min: minEnhancedGain, max: maxEnhancedGain })} />}
           {method === 'blend' && <>
@@ -254,14 +271,14 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, sel
             </select>
           </label>}
           <details className="rounded border border-space-border p-2"
-            open={(isLocal && riverThreshold !== '') || (onBrowser && terrainSeed(seed) === null) || undefined}>
+            open={(isLocal && riverThreshold !== '') || (method !== null && method !== 'hydrology' && terrainSeed(seed) === null) || undefined}>
             <summary className="cursor-pointer">{t('parameters.advanced')}</summary>
             <div className="mt-1 space-y-1">
               {isLocal && <TerrainParameter label={map('packs.refinement.riverThreshold')} value={riverThreshold} onChange={setRiverThreshold}
                 min={1} max={maxRiverThreshold} step={1} placeholder={t('parameters.auto')}
                 invalid={invalidThreshold} help={map(invalidThreshold ? 'packs.refinement.riverThresholdInvalid' : 'packs.refinement.riverThresholdHelp',
                   { max: maxRiverThreshold })} />}
-              {onBrowser && method && <TerrainParameter label={t('parameters.seed')} value={seed} onChange={setSeed} min={0} max={maxTerrainSeed} step={1}
+              {method && method !== 'hydrology' && <TerrainParameter label={t('parameters.seed')} value={seed} onChange={setSeed} min={0} max={maxTerrainSeed} step={1}
                 placeholder={String(defaultTerrainSeed)} invalid={terrainSeed(seed) === null}
                 help={t(terrainSeed(seed) === null ? 'parameters.seedInvalid' : 'parameters.seedHelp', { max: maxTerrainSeed })} />}
             </div>
@@ -280,8 +297,8 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, sel
       {onBrowser && browserState.kind === 'completed' && <BrowserRunSummary state={browserState} />}
       {onBrowser && browserState.kind === 'cancelled' && <p role="status">{t('cancelled')}</p>}
       {isLocal && local && job.data && <>
-        {runningJob && <p role="status" data-tutorial-anchor="refining">
-          {map(`packs.refinement.stage.${job.data.stage}`)} · {map('packs.refinement.seconds', { count: job.data.elapsed_seconds })}</p>}
+        {runningJob && <LocalRunProgress job={job.data} />}
+        {job.data.state === 'succeeded' && <LocalRunSummary job={job.data} />}
         {job.data.state === 'failed' && <p role="alert" className="break-words text-red-300">{map('packs.refinement.failed')} {job.data.error}</p>}
         {job.data.state === 'cancelled' && <p role="status">{map('packs.refinement.cancelled')}</p>}
         {job.data.result_pack && <Link data-tutorial-anchor={job.data.plan.mode === 'hydrology' ? undefined : 'regionResult'}

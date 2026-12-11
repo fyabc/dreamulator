@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 import math
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dreamulator import region_jobs, region_refine_worker
 from dreamulator.api_routes import region_refinement as routes
 from dreamulator.build_jobs import BuildBusyError, BuildJobs, BuildSummary
 from dreamulator.media import terrain_refine
@@ -33,8 +35,8 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(terrain_refine, "_detected_td", None)
     monkeypatch.setattr(terrain_refine, "_td_search_roots", lambda: [empty])
     monkeypatch.setenv("DREAMULATOR_PACKS_DIR", str(root))
-    monkeypatch.setattr(routes, "available_memory_bytes", lambda: 2 * RSS_LIMIT)
-    monkeypatch.setattr("dreamulator.region_jobs.available_memory_bytes", lambda: 2 * RSS_LIMIT)
+    monkeypatch.setattr(routes, "available_memory_bytes", lambda: RSS_LIMIT)
+    monkeypatch.setattr("dreamulator.region_jobs.available_memory_bytes", lambda: RSS_LIMIT)
     monkeypatch.setattr(routes, "region_jobs", RegionJobs())
     pack = root / PACK_SOURCE["pack"]
     source = pack / "input"
@@ -144,6 +146,8 @@ def test_pack_preflight(setup, monkeypatch):
         "native_resolution_km": None,
         "preserve_wavelength_km": None,
         "river_threshold": None,
+        "seed": 42,
+        "residual_gain": 1.0,
     }
     meta_file = pack / "input/meta.json"
     meta = json.loads(meta_file.read_text(encoding="utf-8"))
@@ -153,8 +157,12 @@ def test_pack_preflight(setup, monkeypatch):
     meta.update(span_km=100, extent_km={"x": 100, "y": 100}, grid={"w": 2048, "h": 2048})
     meta_file.write_text(json.dumps(meta), encoding="utf-8")
     assert client.post(f"{PREFIX}/jobs", json=PACK_SOURCE).status_code == 422
-    monkeypatch.setattr(routes, "available_memory_bytes", lambda: 2 * RSS_LIMIT - 1)
-    assert client.post(f"{PREFIX}/plan", json=PACK_SOURCE).status_code == 503
+    meta.update(grid={"w": 256, "h": 256})
+    meta_file.write_text(json.dumps(meta), encoding="utf-8")
+    monkeypatch.setattr(routes, "available_memory_bytes", lambda: RSS_LIMIT - 1)
+    # A plan only describes the run; the memory is checked when a job starts.
+    assert client.post(f"{PREFIX}/plan", json=PACK_SOURCE).status_code == 200
+    assert client.post(f"{PREFIX}/jobs", json=PACK_SOURCE).status_code == 503
     monkeypatch.delenv("DREAMULATOR_TD_DIR")
     assert "DREAMULATOR_TD_DIR" in client.post(f"{PREFIX}/plan", json=PACK_SOURCE).json()["detail"]
 
@@ -192,6 +200,13 @@ def test_preflight_applies_only_valid_settings(setup):
         {**PACK_SOURCE, "river_threshold": 0},
         {**PACK_SOURCE, "river_threshold": 1.5},
         {**PACK_SOURCE, "river_threshold": 2**31},
+        # The seed and the residual gain take the ranges of the browser pipeline.
+        {**PACK_SOURCE, "seed": -1},
+        {**PACK_SOURCE, "seed": 2**31},
+        {**PACK_SOURCE, "seed": 7.5},
+        {**PACK_SOURCE, "residual_gain": 0.5},
+        {**PACK_SOURCE, "residual_gain": 3.5},
+        {**blend, "residual_gain": 2},
     ):
         assert client.post(f"{PREFIX}/plan", json=source).status_code == 422
     response = client.post(
@@ -200,6 +215,73 @@ def test_preflight_applies_only_valid_settings(setup):
     assert response.status_code == 200
     assert response.json()["preserve_wavelength_km"] == 1.6
     assert response.json()["river_threshold"] == 9000
+    response = client.post(
+        f"{PREFIX}/plan", json={**PACK_SOURCE, "seed": 2**31 - 1, "residual_gain": 2}
+    )
+    assert response.status_code == 200
+    assert (response.json()["seed"], response.json()["residual_gain"]) == (2**31 - 1, 2)
+
+
+def test_job_carries_the_seed_and_the_residual_gain_to_the_worker(setup, monkeypatch):
+    client, _, pack, _ = setup
+    seen = {}
+
+    def popen(args, **_kwargs):
+        # The worker is started with a request file; it reads the settings from there.
+        seen["request"] = json.loads(Path(args[-1]).read_text(encoding="utf-8"))
+        return SimpleNamespace(
+            wait=lambda: 0, terminate=lambda: None, kill=lambda: None, poll=lambda: 0
+        )
+
+    monkeypatch.setattr(region_jobs.subprocess, "Popen", popen)
+    response = client.post(f"{PREFIX}/jobs", json={**PACK_SOURCE, "seed": 7, "residual_gain": 2})
+    assert response.status_code == 202
+    assert (response.json()["plan"]["seed"], response.json()["plan"]["residual_gain"]) == (7, 2)
+    assert seen["request"]["seed"] == 7
+    assert seen["request"]["residual_gain"] == 2
+    assert seen["request"]["pack"] == str(pack)
+
+
+def test_worker_passes_the_seed_and_the_residual_gain_to_the_refinement(tmp_path, monkeypatch):
+    # The worker copies the input beside its request file and refines that copy.
+    source = tmp_path / "source"
+    (source / "input").mkdir(parents=True)
+    (source / "input/meta.json").write_text("{}", encoding="utf-8")
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    request = staging / "request.json"
+    request.write_text(
+        json.dumps(
+            {
+                "td": None,
+                "mode": "redraw",
+                "native_resolution_km": None,
+                "preserve_wavelength_km": None,
+                "river_threshold": 9000,
+                "seed": 7,
+                "residual_gain": 2,
+                "pack": str(source),
+                "export_args": [],
+                "limit": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    seen = {}
+
+    def refine(output, td, **kwargs):
+        seen["output"], seen["td"] = output, td
+        seen.update(kwargs)
+        (output / "refined-out").mkdir()
+        (output / "refined-out/height.meters.npy").write_bytes(b"result")
+
+    monkeypatch.setattr(terrain_refine, "refine_region_pack", refine)
+    region_refine_worker.main(request)
+    assert seen["output"] == staging / "pack"
+    assert seen["td"] is None
+    assert seen["river_threshold"] == 9000
+    assert seen["seed"] == 7
+    assert seen["residual_gain"] == 2
 
 
 def test_hydrology_job_does_not_require_td(setup, monkeypatch):
@@ -282,6 +364,24 @@ def test_world_plan_takes_its_source_scale_from_the_truth_raster(setup, tmp_path
     # With one, it is the raster's row spacing, as `region pack` records it.
     scale = client.post(f"{PREFIX}/plan", json=request).json()["native_scale_km"]
     assert scale == pytest.approx(math.pi * 6816.97 / 4096)
+
+
+def test_starting_during_another_job_names_the_busy_slot(setup, monkeypatch):
+    client, root, _, td_repo = setup
+    job = routes.region_jobs.reserve(
+        RegionPlan(span_km=100, input_px=256, output_px=512, native_scale_km=None)
+    )
+    try:
+        # The running job holds much of the memory. A preview still answers, and
+        # a second start is refused for the slot and not for a lack of memory.
+        monkeypatch.setattr(routes, "available_memory_bytes", lambda: RSS_LIMIT - 1)
+        assert client.post(f"{PREFIX}/plan", json=PACK_SOURCE).status_code == 200
+        response = client.post(f"{PREFIX}/jobs", json=PACK_SOURCE)
+        assert response.status_code == 409
+        assert "already active" in response.json()["detail"]
+    finally:
+        routes.region_jobs.get(job.id, cancel=True)
+        routes.region_jobs.execute(job.id, RegionWork(root, td_repo))
 
 
 @pytest.mark.parametrize("state", ["succeeded", "cancelled", "failed"])

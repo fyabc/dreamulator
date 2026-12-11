@@ -59,6 +59,7 @@ from dreamulator.map.region_export import (
     read_radius_km,
 )
 from dreamulator.media.terrain_blend import RefinementMode
+from dreamulator.media.terrain_refine import TD_SEED
 from dreamulator.world_manager import WorldManager
 
 map_app = typer.Typer(
@@ -769,6 +770,17 @@ def export_build(
         help="Also write flow-accum.png, the accumulation field nothing downstream reads "
         "(20-35 MB a pack; for tuning the drainage)",
     ),
+    seed: int = typer.Option(
+        TD_SEED,
+        "--seed",
+        help="Random seed of the diffusion inference; the same seed reproduces the same terrain",
+    ),
+    residual_gain: float = typer.Option(
+        1.0,
+        "--residual-gain",
+        help="Scale of the decoder residual: 1 is a plain redraw, 2 doubles the fine relief "
+        "(redraw only, 1 to 3)",
+    ),
 ) -> None:
     """Build the high-resolution terrain of a region pack.
 
@@ -804,6 +816,8 @@ def export_build(
             native_resolution_km=native_resolution_km,
             preserve_wavelength_km=preserve_wavelength_km,
             depth_cap=depth_cap,
+            seed=seed,
+            residual_gain=residual_gain,
         )
     except (ValueError, FileNotFoundError) as exc:
         console.print(f"[red]Region build rejected: {exc}[/red]")

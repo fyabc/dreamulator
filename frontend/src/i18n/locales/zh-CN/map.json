@@ -730,6 +730,7 @@
       "label": "区域数据来源",
       "original": "原始高程（全球截取）",
       "currentBrowser": "本次细化（浏览器）",
+      "currentLocal": "本次细化（本机）",
       "unreadable": "无法读取此浏览器中保存的区域地图。",
       "saved": "已保存的区域地图",
       "redraw": "TD 重绘",
@@ -747,6 +748,7 @@
       "move": "拖动以移动选区",
       "resize": "拖动以调整选区边长",
       "editable": "拖动虚线框移动选区，拖动四角调整边长；框外为全球原始地形",
+      "locked": "细化进行中，选区暂不可调整。",
       "contextHint": "重新居中，显示整个选区和周边地形",
       "contextReference": "虚线为选区边界，框外为全球原始地形",
       "currentReference": "虚线为选区边界，框外为当前全球底图"
@@ -797,13 +799,16 @@
       "riverThresholdInvalid": "请输入 1 到 {{max, number}} 之间的整数，或留空。",
       "grid": "结果网格",
       "tooLarge": "选区边长超过 {{max}} km，本机细化最多支持这么大的边长。请返回全球地图缩小选区。",
-      "seconds_other": "已用 {{count}} 秒",
-      "stage": {
-        "preparing": "正在准备输入",
-        "terrain": "正在生成地形",
-        "hydrology": "正在提取水文",
-        "publishing": "正在保存结果"
+      "step": {
+        "preparing": "准备输入",
+        "terrain": "生成地形",
+        "hydrology": "计算水文",
+        "publishing": "保存结果"
       },
+      "stageProgress": "阶段 {{step}} / {{count}} · {{stage}}",
+      "stages": "细化阶段",
+      "stageElapsed": "本阶段已用 {{stage}}，累计 {{run}}。",
+      "completed": "细化完成，共用时 {{run}}。",
       "startHydrology": "开始计算水文",
       "cancel": "取消细化",
       "cancelling": "正在取消…",
@@ -950,7 +955,7 @@
         "wavelengthHelp": "模型细节从这个尺度以下逐渐加入。数值越大，模型影响的地形尺度越大。留空时取原生间距的四倍。",
         "wavelengthMin": "混合尺度至少要有四个输出像素的长度。",
         "seed": "随机种子",
-        "seedHelp": "改这个数字可以生成另一套地形。保留同一数字，方便用相同设置重跑。默认是 42。",
+        "seedHelp": "改这个数字可以生成另一套地形。保留同一数字，方便用相同设置重跑。默认是 42。浏览器和本机各自生成，同一个数字在两处的地形可能不同。",
         "seedInvalid": "请输入 0 到 {{max, number}} 之间的整数，或留空。"
       },
       "run": "开始细化",
@@ -981,8 +986,6 @@
       "inferenceWaiting": "第 {{step}} 步：正在等待 ONNX Runtime 返回，已等待 {{elapsed}}。",
       "inferenceApplying": "第 {{step}} 步：推理已返回，正在更新地形数据。",
       "firstInferenceHint": "首次调用可能包含显卡程序编译。等待期间无法分别显示编译、计算和结果回传的进度。",
-      "firstRunTime": "粗地形首块：第 1 步推理调用用时 {{first}} 秒。",
-      "firstTwoRunTimes": "粗地形首块：第 1 步推理调用用时 {{first}} 秒，第 2 步用时 {{second}} 秒。",
       "foregroundHint": "建议让此标签页保持可见。切到后台或设备休眠时，计算可能变慢或暂停。",
       "elapsed": "本步骤用时 {{phase}}，累计用时 {{run}}。",
       "completed": "细化完成，共用时 {{run}}。",
@@ -993,9 +996,8 @@
       "deviceLost": "浏览器失去了与显卡的连接，本次细化已停止。已有结果不受影响。若再次发生，请检查浏览器的 GPU 状态。",
       "resultSize": "细化结果：{{width}} × {{height}}，每像素约 {{metres}} 米。离开本页前请下载。",
       "resultMethod": "处理方式：{{method}}",
-      "refinedHint": "地图显示浏览器生成的高程。可切回原图查看同一位置。",
-      "download": "下载细化高程",
-      "exportOriginal": "原始高程图"
+      "refinedHint": "地图显示细化后的高程。可切回原图查看同一位置。",
+      "download": "下载细化高程"
     },
     "export": {
       "title": "导出高程图",

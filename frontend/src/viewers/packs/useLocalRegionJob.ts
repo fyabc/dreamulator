@@ -26,3 +26,5 @@ export function useLocalRegionJob(source: RegionRefinementSource | null) {
   const cancel = useMutation({ mutationFn: api.cancelRegionRefinement, onSuccess: () => void job.refetch() })
   return { jobId, job, start, cancel, ongoing: ongoingRegionJob(job.data) }
 }
+
+export type LocalRegionJobs = ReturnType<typeof useLocalRegionJob>

@@ -59,6 +59,11 @@ interface PackMapProps {
    * shows where the selection can go.
    */
   onSelectionChange?: (next: RegionWindow) => void
+  /**
+   * Withdraws the handles for the time a refinement runs: it computes on the
+   * selection it was started for.
+   */
+  selectionLocked?: boolean
 }
 
 /** Time a new picture takes to fade in over the one it replaces. */
@@ -122,6 +127,7 @@ export default function PackMap({
   onScaleChange,
   viewResetRevision = 0,
   onSelectionChange,
+  selectionLocked = false,
 }: PackMapProps) {
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
@@ -422,11 +428,12 @@ export default function PackMap({
   }, [context, window])
 
   // Selection frame: its border moves the selection, its corners resize it.
+  // While a refinement runs the frame is withdrawn; the boundary stays drawn.
   const selectionChange = useRef(onSelectionChange)
   selectionChange.current = onSelectionChange
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !context || !onSelectionChange) return
+    if (!map || !context || !onSelectionChange || selectionLocked) return
     const frame = createSelectionFrame({
       map, spanKm: window.extentKmX, minSpanKm: minTerrainSpanKm, maxSpanKm: MAX_REGION_SPAN_KM,
       moveTitle: t('packs.frame.move'), resizeTitle: t('packs.frame.resize'),
@@ -438,7 +445,7 @@ export default function PackMap({
       },
     })
     return () => frame.remove()
-  }, [window, context, onSelectionChange, t])
+  }, [window, context, onSelectionChange, selectionLocked, t])
 
   // Base layer. A picture kept from the previous selection stays on the map,
   // registered where it was cut, and fades out once the new one has loaded.
@@ -582,7 +589,8 @@ export default function PackMap({
       </button>}
       {context && <div className="pointer-events-none absolute bottom-3 left-3 z-[500] flex max-w-[92%] items-center gap-2 rounded border border-space-border bg-space-bg/90 px-2 py-1 text-[11px] text-gray-200">
         <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-gray-100" />
-        {t(onSelectionChange ? 'packs.frame.editable' : context.currentReference ? 'packs.frame.currentReference' : 'packs.frame.contextReference')}
+        {t(selectionLocked ? 'packs.frame.locked' : onSelectionChange ? 'packs.frame.editable'
+          : context.currentReference ? 'packs.frame.currentReference' : 'packs.frame.contextReference')}
       </div>}
       {(baseLoading || loading) && (
         <div className="absolute top-3 left-3 z-[500] pointer-events-none">

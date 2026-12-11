@@ -34,6 +34,7 @@ import { terrainConditionSide } from '../viewers/packs/terrainConditions'
 import { rasterTier } from '../viewers/map/elevationSource'
 import { useRegionFieldPreview } from '../viewers/packs/useRegionFieldPreview'
 import { useRegionElevation, type ElevationInput } from '../viewers/packs/useRegionElevation'
+import { useLocalRegionJob } from '../viewers/packs/useLocalRegionJob'
 
 function windowOf(meta: PackMeta): PackWindow {
   const i = meta.input
@@ -110,7 +111,7 @@ export default function PackViewerPage() {
       const scope = JSON.stringify([world, planet, branch, radiusKm, climateResult])
       return <RegionalExtractView key={scope} world={world} planet={planet} branch={branch}
         radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} regionParams={search}
-        sourceControl={sourceControl} onSelectionChange={changeSelection} />
+        onSelectionChange={changeSelection} />
     }
     return <ExistingPackViewer key={search.get('pack')} globalReturn={globalReturn} sourceControl={sourceControl} />
   }
@@ -205,6 +206,11 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
     return !palette || displayedHeight.failed ? { url: packTopoUrl(pack, original) } : terrain
   }, [conditionLayer, pack, heightSource, original, palette, displayedHeight.failed, terrain, conditionPreview])
 
+  // The local backend's job for this region map, reported by the refinement form.
+  const packSource = useMemo(() => pack && !pack.startsWith('web-region-')
+    ? { kind: 'pack' as const, pack } : null, [pack])
+  const packJobs = useLocalRegionJob(packSource)
+
   if (staticMode) {
     return (
       <div className="flex justify-center p-4 md:pt-24">
@@ -286,7 +292,7 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
             {pack && meta?.height_source && <PackElevationDownload key={`${pack}:${original ? 'input' : meta.height_source}`}
               pack={pack} source={original ? 'input' : meta.height_source} input={meta.input} summary={summary} />}
             {meta?.height_source === null && <p className="text-xs text-gray-400">{t('packs.export.noNumeric')}</p>}
-            {refinementPack && <TerrainCompute local={{ source: { kind: 'pack', pack: refinementPack }, elevation: packElevation(meta), globalReturn: regionReturn,
+            {refinementPack && <TerrainCompute jobs={packJobs} local={{ source: { kind: 'pack', pack: refinementPack }, elevation: packElevation(meta), globalReturn: regionReturn,
               resultUrl: (result) => {
                 const params = new URLSearchParams(searchParams)
                 params.set('pack', result)

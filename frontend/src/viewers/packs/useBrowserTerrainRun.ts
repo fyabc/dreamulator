@@ -12,20 +12,17 @@ import type { TerrainProgress } from './terrainRefinement'
 import type { TerrainRecipe } from './terrainRecommendation'
 import { loadTerrainRefinement, terrainModelHash, terrainModelUrl } from './terrainModelSource'
 
-export type CoarseTiming = readonly [firstMs: number, secondMs?: number]
-
 export type ProgressState = {
   kind: 'running' | 'cancelling'
   progress: TerrainProgress
   startedAt: number
   phaseStartedAt: number
   cacheUnavailable: boolean
-  coarseTiming?: CoarseTiming
 }
 
 export type TerrainRunState = ProgressState | { kind: 'idle' | 'cancelled' } |
-  { kind: 'error'; progress: TerrainProgress; deviceLost: boolean; coarseTiming?: CoarseTiming } |
-  { kind: 'completed'; elapsed: number; cacheUnavailable: boolean; coarseTiming?: CoarseTiming }
+  { kind: 'error'; progress: TerrainProgress; deviceLost: boolean } |
+  { kind: 'completed'; elapsed: number; cacheUnavailable: boolean }
 
 export interface BrowserTerrainJob {
   raster: ElevationRaster
@@ -58,7 +55,6 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
     const startedAt = performance.now()
     let phaseStartedAt = startedAt
     let cacheUnavailable = false
-    let coarseTiming: CoarseTiming | undefined
     let latest: TerrainProgress = { phase: 'prepare' }
     setState({ kind: 'running', progress: latest, startedAt, phaseStartedAt, cacheUnavailable })
     try {
@@ -72,22 +68,17 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
         if (controller.current !== task || task.signal.aborted) return
         if (progress.phase !== latest.phase || progress.stage !== latest.stage) phaseStartedAt = performance.now()
         if (progress.phase === 'initialize' && !progress.reusable) cacheUnavailable = true
-        if (progress.phase === 'tiles' && progress.stage === 'coarse' && progress.done === 0 && progress.inference?.status === 'completed') {
-          const { done, runMs } = progress.inference
-          if (done === 1) coarseTiming = [runMs]
-          else if (done === 2 && coarseTiming) coarseTiming = [coarseTiming[0], runMs]
-        }
         latest = progress
-        setState({ kind: 'running', progress, startedAt, phaseStartedAt, cacheUnavailable, coarseTiming })
+        setState({ kind: 'running', progress, startedAt, phaseStartedAt, cacheUnavailable })
       })
       if (controller.current === task && !task.signal.aborted) {
         onResult(result, job.conditioning)
-        setState({ kind: 'completed', elapsed: performance.now() - startedAt, cacheUnavailable, coarseTiming })
+        setState({ kind: 'completed', elapsed: performance.now() - startedAt, cacheUnavailable })
       }
     } catch (error) {
       if (controller.current === task) {
         if (!task.signal.aborted) console.error('Browser terrain refinement failed', error)
-        setState(task.signal.aborted ? { kind: 'cancelled' } : { kind: 'error', progress: latest, coarseTiming,
+        setState(task.signal.aborted ? { kind: 'cancelled' } : { kind: 'error', progress: latest,
           deviceLost: error instanceof DOMException && error.name === 'WebGpuDeviceLostError' })
       }
     } finally {

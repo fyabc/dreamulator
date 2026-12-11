@@ -49,6 +49,8 @@ def main(request: Path) -> None:
         native_resolution_km=work["native_resolution_km"],
         preserve_wavelength_km=work["preserve_wavelength_km"],
         river_threshold=work["river_threshold"],
+        seed=work["seed"],
+        residual_gain=work["residual_gain"],
         on_stage=stage,
     )
     shutil.rmtree(output / "refine-tmp", ignore_errors=True)
