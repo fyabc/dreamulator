@@ -348,9 +348,11 @@ def _worker() -> None:
     if sys.platform.startswith("linux"):
         import resource
 
-        current, hard = resource.getrlimit(resource.RLIMIT_AS)
+        # Use RLIMIT_DATA rather than RLIMIT_AS: Node.js (V8) reserves a multi-GiB
+        # virtual address space cage on 64-bit Linux regardless of actual RSS.
+        current, hard = resource.getrlimit(resource.RLIMIT_DATA)
         limit = min(budget, current) if current != resource.RLIM_INFINITY else budget
-        resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+        resource.setrlimit(resource.RLIMIT_DATA, (limit, hard))
     try:
         request = TrialRequest.model_validate_json((output / "request.json").read_bytes())
         world = Path(world_dir)
