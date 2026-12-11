@@ -61,9 +61,13 @@ export function createOvershootDetector(options: OvershootOptions = {}): Oversho
   }
 }
 
+/** Widest selection the local refinement accepts; the same number as the API's MAX_SPAN_KM. */
+export const MAX_REGION_SPAN_KM = 550
+
 /**
  * Derive a sensible regional window from the global 2D map center and zoom so
- * zooming past MAX_ZOOM lands on a matching local scale.
+ * zooming past MAX_ZOOM lands on a matching local scale, never wider than the
+ * local refinement accepts: the selection can then be refined as it is.
  */
 export function computeRegionWindowForZoom(
   center: LonLat,
@@ -75,7 +79,7 @@ export function computeRegionWindowForZoom(
   const verticalSpanDeg = 180 / safeZoom
   const rawSpanKm = verticalSpanDeg * (Math.PI / 180) * safeRadius
   const maxAllowed = Math.max(200, Math.floor(Math.PI * safeRadius * 0.5))
-  const clamped = Math.max(200, Math.min(Math.min(2000, maxAllowed), rawSpanKm))
+  const clamped = Math.max(200, Math.min(Math.min(MAX_REGION_SPAN_KM, maxAllowed), rawSpanKm))
   const spanKm = Math.round(clamped / 10) * 10
   const lat = Math.max(-85, Math.min(85, Math.round(center.lat * 100) / 100))
   const normalizedLon = ((((center.lon + 180) % 360) + 360) % 360) - 180

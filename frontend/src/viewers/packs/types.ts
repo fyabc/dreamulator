@@ -34,7 +34,7 @@ export interface PackInputMeta {
   grid: { w: number; h: number }
   extent_km: { x: number; y: number }
   km_per_px?: { x: number; y: number }
-  source?: { canvas?: string }
+  source?: { canvas?: string; elevation?: { kind?: string } }
   climate?: {
     biome?: { legend?: Record<string, string>; missing?: number }
     koppen?: { legend?: Record<string, string>; missing?: number }
@@ -96,6 +96,8 @@ export interface RegionDevice {
   kind: 'gpu' | 'cpu' | 'unavailable'
   name: string | null
   reason?: string | null
+  /** How the TD checkout was located: the DREAMULATOR_TD_DIR variable or an automatic search. */
+  location?: 'environment' | 'detected' | null
 }
 
 export interface RegionRefinementJob {

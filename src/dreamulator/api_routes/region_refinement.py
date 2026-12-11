@@ -16,10 +16,17 @@ from dreamulator.branch_manager import BranchManager
 from dreamulator.build_jobs import BuildBusyError
 from dreamulator.map.elevation_input import native_elevation_spacing_km, world_elevation_source
 from dreamulator.map.export import find_mesh_file
+from dreamulator.map.layout import PlanetLayout
 from dreamulator.map.manager import MapManager
 from dreamulator.map.region_export import read_radius_km, region_window
+from dreamulator.map.terrain_truth import raster_row_spacing_km, truth_grid
 from dreamulator.media.terrain_blend import RefinementMode
-from dreamulator.media.terrain_refine import REFINE_FACTOR, _td_python, td_compute_device
+from dreamulator.media.terrain_refine import (
+    REFINE_FACTOR,
+    TdUnavailableError,
+    td_checkout,
+    td_compute_device,
+)
 from dreamulator.region_jobs import (
     MAX_SPAN_KM,
     PACK_SIZES,
@@ -65,25 +72,19 @@ RegionSource = Annotated[RegionSelection | RegionPackSource, Field(discriminator
 
 
 def _configured_td() -> Path:
-    location = os.environ.get("DREAMULATOR_TD_DIR")
-    if not location:
-        raise HTTPException(
-            503, "Set DREAMULATOR_TD_DIR to a configured Terrain Diffusion checkout"
-        )
-    td = Path(location).resolve()
+    """The TD checkout refinement uses; 503 with a plain message when there is none."""
     try:
-        _td_python(td)
-    except FileNotFoundError as exc:
-        raise HTTPException(
-            503, "The configured Terrain Diffusion Python environment is missing"
-        ) from exc
-    return td
+        return td_checkout().path
+    except TdUnavailableError as exc:
+        raise HTTPException(503, exc.message) from exc
 
 
 class RegionDevice(BaseModel):
     kind: Literal["gpu", "cpu", "unavailable"]
     name: str | None = None
     reason: str | None = None
+    """Where the TD checkout came from: the DREAMULATOR_TD_DIR variable or an automatic search."""
+    location: Literal["environment", "detected"] | None = None
 
 
 def _device_unavailable(reason: str) -> RegionDevice:
@@ -93,21 +94,18 @@ def _device_unavailable(reason: str) -> RegionDevice:
 @router.get("/device")
 def region_device() -> RegionDevice:
     try:
-        td = _configured_td()
-    except HTTPException as exc:
-        detail = str(exc.detail)
-        if "DREAMULATOR_TD_DIR" in detail:
-            return _device_unavailable("td_dir_missing")
-        if "Python environment" in detail:
-            return _device_unavailable("td_python_missing")
-        return _device_unavailable("td_config")
-    except (OSError, ValueError, subprocess.SubprocessError):
+        checkout = td_checkout()
+    except TdUnavailableError as exc:
+        return _device_unavailable(exc.reason)
+    except (OSError, ValueError):
         return _device_unavailable("td_config")
     try:
-        name = td_compute_device(td)
+        name = td_compute_device(checkout.path)
     except (OSError, ValueError, subprocess.SubprocessError):
         return _device_unavailable("device_probe_failed")
-    return RegionDevice(kind="gpu", name=name) if name else RegionDevice(kind="cpu")
+    device = RegionDevice(kind="gpu", name=name) if name else RegionDevice(kind="cpu")
+    device.location = checkout.source
+    return device
 
 
 def _environment(mode: RefinementMode) -> Path | None:
@@ -168,7 +166,7 @@ def _plan(source: RegionSelection | RegionPackSource) -> tuple[RegionPlan, Regio
             raise HTTPException(404, "World or branch not found") from exc
         if map_dir is None or meta_world is None or find_mesh_file(map_dir) is None:
             raise HTTPException(422, "Build the world terrain before refining this selection")
-        if not (map_dir / "climate_monthly.msgpack").is_file():
+        if not PlanetLayout.for_planet(map_dir, source.planet).exists("climate_monthly_msgpack"):
             raise HTTPException(422, "This selection needs monthly climate from a world build")
         radius = read_radius_km(map_dir, world)
         span = source.span_km
@@ -178,8 +176,13 @@ def _plan(source: RegionSelection | RegionPackSource) -> tuple[RegionPlan, Regio
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         pixels = source.input_px
+        # Same preference as `region pack`, which cuts the selection: the truth
+        # raster, then an imported source, then the pitch of the model mesh.
+        truth = truth_grid(map_dir)
         native = (
-            native_elevation_spacing_km(retained[0], radius)
+            raster_row_spacing_km(*truth, radius)
+            if truth is not None
+            else native_elevation_spacing_km(retained[0], radius)
             if retained is not None
             else round(radius * math.sqrt(4 * math.pi / meta_world.voronoi_num_cells), 2)
         )

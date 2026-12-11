@@ -790,19 +790,11 @@
     "help": "Regional map help (opens in a new tab)",
     "refinement": {
       "title": "Generate refined terrain",
-      "hydrology": "Hydrology only",
       "riverThreshold": "Channel threshold",
       "riverThresholdHelp": "A channel is drawn once upstream accumulation reaches this value. Use a lower value for more tributaries. Leave blank to use the grid-based default.",
       "riverThresholdInvalid": "Enter a whole number from 1 to {{max, number}}, or leave it blank.",
-      "methodHelp": {
-        "redraw": "The model redraws terrain from broad features, then the app computes rivers and lakes.",
-        "blend": "The model adds small-scale detail to the source before rivers and lakes are computed.",
-        "hydrology": "Compute rivers and lakes from the original terrain without loading the model."
-      },
       "grid": "Result grid",
-      "plan": "{{span}} km window. The {{input}} × {{input}} input grid produces {{output}} × {{output}} pixels ({{step}} km per output pixel).",
-      "nativeScale": "Source scale ≈ {{scale}} km. Generated detail is not measured terrain.",
-      "nativeSpacingDefault": "Leave blank to use the source scale. If the input image was enlarged before import, enter its spacing before enlargement.",
+      "tooLarge": "The selection is wider than {{max}} km, the largest window local refinement accepts. Return to the global map and choose a smaller selection.",
       "seconds_one": "{{count}} second elapsed",
       "seconds_other": "{{count}} seconds elapsed",
       "stage": {
@@ -811,7 +803,6 @@
         "hydrology": "Extracting drainage",
         "publishing": "Saving result"
       },
-      "start": "Start refinement",
       "startHydrology": "Compute hydrology",
       "cancel": "Cancel refinement",
       "cancelling": "Cancelling…",
@@ -828,23 +819,36 @@
     "compute": {
       "mobileUnavailable": "Terrain refinement needs a desktop GPU and memory. Please use a computer; the map, region window and elevation remain viewable on a phone.",
       "title": "Compute device",
-      "browserConnection": "WebGPU connection",
-      "localConnection": "Local connection",
       "checking": "Detecting…",
       "unavailable": "Unavailable",
       "unknownDevice": "Browser did not report a device model",
-      "unknownKind": "Unknown device type",
-      "software": "Software adapter",
       "cpu": "CPU",
-      "browserTitle": "Generate refined terrain (browser experiment)",
+      "autoDetected": "found automatically",
+      "autoDetectedHint": "DREAMULATOR_TD_DIR is not set; the local service found the Terrain Diffusion environment by itself.",
+      "highPerformance": "high-performance GPU",
+      "highPerformanceHint": "The browser offers two GPUs; the high-performance one is used.",
+      "backend": {
+        "title": "Where to compute",
+        "local": "Local",
+        "localHint": "Runs in this machine’s Terrain Diffusion environment, on the GPU when CUDA is available. The result is saved as a region map with rivers and lakes.",
+        "webgpu": "Browser",
+        "webgpuHint": "Runs in this page on the browser’s GPU; the model is downloaded first. The result is a temporary elevation picture that can be saved to a world."
+      },
       "browserHint": "First model download: ~1.14 GB",
-      "deviceHelpTitle": "Why is the integrated GPU selected?",
-      "deviceHelp": "WebGPU exposes only a high-performance preference hint; a web page cannot enumerate or choose a specific adapter. On hybrid-graphics Windows laptops Chrome often defaults to the integrated GPU, and no reliable browser flag overrides it. To use the discrete GPU, set the browser to High performance under Windows Settings → System → Display → Graphics, then fully quit and restart the browser. Outdated drivers can also be ignored, so keep the GPU driver current.",
+      "deviceDetails": "How the compute devices are identified; see Settings",
       "deviceReasons": {
-        "td_dir_missing": "DREAMULATOR_TD_DIR is not set",
+        "td_dir_missing": "No Terrain Diffusion environment was found",
         "td_python_missing": "The TD virtual environment has no interpreter",
         "td_config": "The TD environment is unavailable",
-        "device_probe_failed": "Could not read the TD CUDA device"
+        "device_probe_failed": "Could not read the TD CUDA device",
+        "localUnreachable": "The local service cannot be reached",
+        "noWebgpu": "This browser does not support WebGPU",
+        "softwareWebgpu": "The browser only offers a software WebGPU adapter",
+        "unknownWebgpu": "The browser does not state the adapter type",
+        "modelMissing": "This site has not configured the refinement models"
+      },
+      "deviceReasonHints": {
+        "td_dir_missing": "Set DREAMULATOR_TD_DIR to the Terrain Diffusion folder, or place the folder inside this repository (up to three levels) or next to it, then restart the local site."
       },
       "conditions": {
         "loading": "Preparing TD inputs for this region…",
@@ -868,13 +872,15 @@
         "clearFailed": "Unable to clear the model cache. Please try again later."
       },
       "windowLimit": "Browser refinement supports selections {{min}}–{{max}} km across. Return to the global map to adjust the selection.",
-      "notPublished": "This site has not configured the refinement models.",
-      "requiresHardware": "Browser refinement needs hardware WebGPU. You can still browse maps and download original elevation.",
       "budget": {
         "title": "Refinement budget",
+        "pending": "Reading the budget…",
+        "unavailable": "The budget cannot be computed yet.",
         "window": "Selection width",
         "sourceGrid": "Source row spacing",
+        "nativeScale": "Source scale",
         "inputGrid": "Model input",
+        "mapGrid": "Map grid",
         "outputGrid": "Output size",
         "outputSpacing": "Output spacing",
         "coarseTiles": "Coarse terrain",
@@ -889,7 +895,9 @@
         "hint": {
           "window": "The ground length of one side of the selection.",
           "sourceGrid": "The ground distance between adjacent pixel rows in the current heightmap. Enlarging the image reduces this distance.",
-          "inputGrid": "The model reads elevation on this grid and uses it to generate terrain.",
+          "nativeScale": "The representative scale of the source elevation, estimated from its original resolution or average cell area. Generated detail is not measured terrain.",
+          "inputGrid": "The coarse grid the model reads elevation from. The selection is placed on it before the model generates terrain.",
+          "mapGrid": "The pixel columns and rows of the region map that is delivered; hydrology is computed on it.",
           "outputGrid": "The number of pixel columns and rows in the generated heightmap.",
           "outputSpacing": "The ground distance between adjacent pixels in the generated heightmap.",
           "coarseTiles": "The number of tiles used to generate broad terrain.",
@@ -900,8 +908,9 @@
       "method": {
         "nativeSpacing": "Native spacing (km)",
         "nativeSpacingHelp": "Enter the ground distance in kilometres between two neighbouring cells in the original elevation data. Leave blank if unknown.",
-        "nativeSpacingEstimate": "Filled from the distance between rows of the global heightmap. If the image was enlarged before import, enter the spacing before enlargement.",
-        "meshSpacingHint": "Local region builds use elevation from the model mesh. The default is estimated from the average cell area and can be edited.",
+        "nativeSpacingEstimate": "When blank, the distance between rows of the global heightmap is used. If the image was enlarged before import, enter the spacing before enlargement.",
+        "nativeSpacingLocal": "When blank, the representative scale of the source is used; for Earth’s 4096 × 2048 map that is about 9.77 km.",
+        "nativeSpacingAuto": "Automatic",
         "nativeSpacingHint": "Use the spacing before any enlargement. Enter 0.36 if the original data has an elevation every 360 metres, or 50 for one every 50 kilometres.",
         "unknown": "Unknown",
         "invalidSpacing": "Enter a positive spacing or leave it blank.",
@@ -909,21 +918,27 @@
         "methodHint": "Redraw to generate new landforms. Blend to keep the broad shapes and add small features.",
         "choose": "Choose a method",
         "follow": "Suggested: {{method}}",
+        "default": "Default: {{method}}",
+        "localOnly": " (local only)",
+        "browserOnly": " (browser only)",
         "redraw": "Redraw",
         "enhanced": "Redraw with stronger details",
         "blend": "Blend in details",
+        "hydrology": "Hydrology only",
         "help": {
-          "choose": "Choose a method based on the features you want to keep.",
+          "choose": "Choose a method for the result you want. A method marked “local only” or “browser only” cannot run where this form currently runs.",
           "redraw": "Generate new terrain from the broad shapes in your map. Valleys and coastlines can change.",
           "enhanced": "Generate new terrain as in Redraw, with adjustable strength for fine detail.",
-          "blend": "Add small features on land while keeping the source coastline and seabed."
+          "blend": "Add small features on land while keeping the shapes and coastline of the source.",
+          "hydrology": "Compute rivers and lakes from the original terrain without loading the model."
         },
         "blendNeedsSpacing": "Enter a native spacing larger than the output pixel spacing to blend in details.",
         "reason": {
           "unknown": "Native spacing is unknown. Choose based on what you want to keep.",
           "coarse": "The source grid is coarse, so redrawing can add terrain at smaller scales.",
           "detail": "The source is finer than the model input. Choose Blend to keep the broad shapes and add small features.",
-          "dense": "The source already meets the output sampling density. Choose a method manually if you want to redraw it."
+          "dense": "The source already meets the output sampling density. Choose a method manually if you want to redraw it.",
+          "generated": "The source is terrain the engine generated, so redrawing is the default; choose Blend in details to keep the existing terrain."
         }
       },
       "parameters": {

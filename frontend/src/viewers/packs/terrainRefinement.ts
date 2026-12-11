@@ -10,7 +10,7 @@ import { yieldTerrainTask } from './terrainScheduling'
 import { coarseArea, coarseStride, conditioningPadding, decoderInputArea, decoderSize, decoderStride,
   latentArea, latentScale, latentStride, makeTerrainPlan, stitchTiles, synthesisPadding, terrainNoise, tileKey, tileSize,
   type Rect, type Tile } from './terrainTiles'
-import type { WebGpuDevice } from './webGpuDevice'
+import type { WebGpuDevice } from '../../compute/webGpuDevice'
 
 const initialAngle = Math.fround(Math.atan(80 / 0.5))
 const secondAngle = Math.fround(Math.atan(0.35 / 0.5))

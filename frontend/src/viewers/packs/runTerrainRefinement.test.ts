@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TerrainJob, TerrainReply } from '../../workers/terrainRefinement.worker'
 import { runTerrainRefinement } from './runTerrainRefinement'
-import type { WebGpuDevice } from './webGpuDevice'
+import type { WebGpuDevice } from '../../compute/webGpuDevice'
 
 const job: TerrainJob = {
   base: 'https://example.test/models/', hash: 'test',
   raster: { width: 1, height: 1, values: new Float32Array(1) }, spanKm: 150, sea: 0,
   recipe: { method: 'redraw', seed: 42, residualGain: 1 },
 }
-const gpu: WebGpuDevice = { adapter: {} as GPUAdapter, kind: 'hardware', name: 'test GPU' }
+const gpu: WebGpuDevice = { adapter: {} as GPUAdapter, kind: 'hardware', name: 'test GPU', alternative: null }
 
 function stubWorker() {
   const worker = {

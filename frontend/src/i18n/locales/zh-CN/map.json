@@ -789,19 +789,11 @@
     "help": "区域地图帮助（在新标签页打开）",
     "refinement": {
       "title": "生成细化地形",
-      "hydrology": "只计算水文",
       "riverThreshold": "河道起始阈值",
       "riverThresholdHelp": "上游汇入量达到这个值时才画河道。数值越小，支流越多。留空时按网格自动设定。",
       "riverThresholdInvalid": "请输入 1 到 {{max, number}} 之间的整数，或留空。",
-      "methodHelp": {
-        "redraw": "模型按大尺度地势重绘地形，再计算河流和湖泊。",
-        "blend": "模型在原图上补一些小尺度起伏，再计算河流和湖泊。",
-        "hydrology": "在原图上计算河流和湖泊，无需加载模型。"
-      },
       "grid": "结果网格",
-      "plan": "窗口边长 {{span}} km，输入网格 {{input}} × {{input}}，输出 {{output}} × {{output}} 像素，每像素 {{step}} km。",
-      "nativeScale": "来源的代表性尺度约为 {{scale}} km。新增的细节是生成的，不是实测地形。",
-      "nativeSpacingDefault": "留空时使用来源的原生间距。若原图在导入前曾放大，请填写放大前的间距。",
+      "tooLarge": "选区边长超过 {{max}} km，本机细化最多支持这么大的边长。请返回全球地图缩小选区。",
       "seconds_other": "已用 {{count}} 秒",
       "stage": {
         "preparing": "正在准备输入",
@@ -809,7 +801,6 @@
         "hydrology": "正在提取水文",
         "publishing": "正在保存结果"
       },
-      "start": "开始细化",
       "startHydrology": "开始计算水文",
       "cancel": "取消细化",
       "cancelling": "正在取消…",
@@ -826,23 +817,36 @@
     "compute": {
       "mobileUnavailable": "地形细化需要电脑端的显卡与内存，请在电脑上操作。手机上仍可查看地图、区域范围和高程。",
       "title": "计算设备",
-      "browserConnection": "WebGPU 连接",
-      "localConnection": "本地连接",
       "checking": "正在检测…",
       "unavailable": "不可用",
       "unknownDevice": "浏览器未提供设备型号",
-      "unknownKind": "设备类型未知",
-      "software": "软件适配器",
       "cpu": "CPU",
-      "browserTitle": "生成细化地形（浏览器实验）",
+      "autoDetected": "已自动识别",
+      "autoDetectedHint": "没有设置 DREAMULATOR_TD_DIR，本机服务自己找到了 Terrain Diffusion 运行环境。",
+      "highPerformance": "高性能显卡",
+      "highPerformanceHint": "浏览器提供了两块显卡，这里用的是高性能的一块。",
+      "backend": {
+        "title": "计算方式",
+        "local": "本地",
+        "localHint": "在本机的 Terrain Diffusion 环境里运行，有 CUDA 显卡时用显卡。结果保存为一份区域地图，带河流和湖泊。",
+        "webgpu": "浏览器",
+        "webgpuHint": "用浏览器的显卡在本页运行，首次需要下载模型。结果先显示为临时高程图，可以另存到世界。"
+      },
       "browserHint": "首次下载模型：约 1.14 GB",
-      "deviceHelpTitle": "为什么识别到的不是独立显卡？",
-      "deviceHelp": "WebGPU 只提供“高性能”偏好提示，网页无法枚举或指定具体显卡。Chrome 在 Windows 双显卡笔记本上常默认使用集成显卡，目前没有可靠的浏览器参数可以强制切换。需要独显时，请在 Windows「设置 → 系统 → 屏幕 → 显卡」中为浏览器选择“高性能”，然后完全退出并重启浏览器。驱动过旧也会被浏览器忽略，请保持显卡驱动更新。",
+      "deviceDetails": "计算设备的识别说明，在设置中查看",
       "deviceReasons": {
-        "td_dir_missing": "未设置 DREAMULATOR_TD_DIR",
+        "td_dir_missing": "未找到 Terrain Diffusion 运行环境",
         "td_python_missing": "TD 虚拟环境缺少解释器",
         "td_config": "TD 运行环境不可用",
-        "device_probe_failed": "无法读取 TD 的 CUDA 设备"
+        "device_probe_failed": "无法读取 TD 的 CUDA 设备",
+        "localUnreachable": "连不上本机服务",
+        "noWebgpu": "此浏览器不支持 WebGPU",
+        "softwareWebgpu": "浏览器只提供软件渲染的 WebGPU",
+        "unknownWebgpu": "浏览器没有说明显卡类型",
+        "modelMissing": "此站点尚未配置细化模型"
+      },
+      "deviceReasonHints": {
+        "td_dir_missing": "设置环境变量 DREAMULATOR_TD_DIR 指向 Terrain Diffusion 目录；或者把它放在本仓库目录内（最多三层）或与仓库同级，然后重新启动本机站。"
       },
       "conditions": {
         "loading": "正在准备当前区域的 TD 条件…",
@@ -865,14 +869,16 @@
         "cleared": "已清理模型缓存。",
         "clearFailed": "无法清理模型缓存。请稍后重试。"
       },
-      "windowLimit": "浏览器实验支持边长 {{min}}–{{max}} km 的选区。请返回全球地图调整范围。",
-      "notPublished": "此站点尚未配置细化模型。",
-      "requiresHardware": "浏览器细化需要硬件 WebGPU。地图浏览和原始高程下载不受影响。",
+      "windowLimit": "浏览器运行支持边长 {{min}}–{{max}} km 的选区。请返回全球地图调整范围。",
       "budget": {
         "title": "运行前计算预算",
+        "pending": "正在读取计算预算…",
+        "unavailable": "暂时无法计算预算。",
         "window": "选区边长",
         "sourceGrid": "原图南北像素间距",
+        "nativeScale": "来源尺度",
         "inputGrid": "模型输入",
+        "mapGrid": "地图网格",
         "outputGrid": "输出尺寸",
         "outputSpacing": "输出像素间距",
         "coarseTiles": "粗地形",
@@ -886,7 +892,9 @@
         "hint": {
           "window": "选区一条边在地面上的长度。",
           "sourceGrid": "当前高程图片相邻两行像素在地面上的距离。放大图片后，这个数值会变小。",
-          "inputGrid": "模型先把选区的高程归到这组格子里，再根据这些格子的高程生成地形。",
+          "nativeScale": "来源高程数据的代表性尺度，按原始分辨率或每格平均面积估算。新增的细节是生成的，不是实测地形。",
+          "inputGrid": "模型读取高程的粗网格。选区先归到这组格子，模型再据此生成地形。",
+          "mapGrid": "交付的区域地图有多少列、多少行像素；水文计算在它上面进行。",
           "outputGrid": "生成的高程图有多少列、多少行像素。",
           "outputSpacing": "生成图上相邻像素在地面上的距离。",
           "coarseTiles": "生成大致地形时需要计算的块数。",
@@ -897,8 +905,9 @@
       "method": {
         "nativeSpacing": "原生间距（km）",
         "nativeSpacingHelp": "填写原始高程数据中相邻两格在地面上相隔多少公里。不知道就留空。",
-        "nativeSpacingEstimate": "已按全球高程图相邻两行的距离填写。如果原图此前放大过，请改成放大前的间距。",
-        "meshSpacingHint": "本机区域构建使用计算网格的高程。默认值按每格平均面积估算，可手动修改。",
+        "nativeSpacingEstimate": "留空时按全球高程图相邻两行的距离计算。如果原图此前放大过，请改成放大前的间距。",
+        "nativeSpacingLocal": "留空时取数据来源的代表性尺度，例如地球的 4096 × 2048 原图约为 9.77 km。",
+        "nativeSpacingAuto": "自动",
         "nativeSpacingHint": "用放大之前的格距。例如原数据每隔 360 米有一个高程值，就填 0.36；每隔 50 公里就填 50，即使图片后来放大过。",
         "unknown": "未知",
         "invalidSpacing": "请输入大于 0 的间距，或留空。",
@@ -906,21 +915,27 @@
         "methodHint": "想重新生成地貌就选重绘；想沿用原图的大地形并增加小起伏就选混合。",
         "choose": "请选择",
         "follow": "按推荐：{{method}}",
+        "default": "默认：{{method}}",
+        "localOnly": "（仅本地）",
+        "browserOnly": "（仅浏览器）",
         "redraw": "按输入场重绘",
         "enhanced": "重绘并增强细节",
         "blend": "混合细化",
+        "hydrology": "只计算水文",
         "help": {
-          "choose": "按你想保留的地貌选择处理方式。",
+          "choose": "按想得到的结果选择处理方式。标了「仅本地」或「仅浏览器」的方式，在当前的运行位置不可用。",
           "redraw": "按原图的大致起伏生成新地形，山谷和海岸可能变化。",
           "enhanced": "和重绘一样生成新地形，可以调高细小起伏的强度。",
-          "blend": "沿用原图的海岸和海底，在陆地叠入模型的小尺度起伏。"
+          "blend": "沿用原图的地势和海岸，只在陆地叠入模型的小尺度起伏。",
+          "hydrology": "不加载模型，直接在原图上计算河流和湖泊。"
         },
         "blendNeedsSpacing": "混合需要填写原生间距，并且原生间距须大于输出像素间距。",
         "reason": {
           "unknown": "原生间距未知，请按创作意图选择。",
           "coarse": "原图网格较粗，适合按大尺度地势重绘。",
           "detail": "原图网格比模型输入更细。想保留已有地形，再补些小起伏，可以选混合细化。",
-          "dense": "原图采样已达到输出密度。需要重绘时，请手动选择处理方式。"
+          "dense": "原图采样已达到输出密度。需要重绘时，请手动选择处理方式。",
+        "generated": "来源是引擎生成的高程，默认按输入场重绘；想保留现有地形，可以选混合细化。"
         }
       },
       "parameters": {

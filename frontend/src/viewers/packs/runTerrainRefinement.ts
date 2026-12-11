@@ -1,7 +1,7 @@
 import type { TerrainJob, TerrainReply, TerrainRequest } from '../../workers/terrainRefinement.worker'
 import type { ElevationRaster } from './elevationRaster'
 import type { TerrainProgress } from './terrainRefinement'
-import type { WebGpuDevice } from './webGpuDevice'
+import type { WebGpuDevice } from '../../compute/webGpuDevice'
 
 type Report = (progress: TerrainProgress) => void
 

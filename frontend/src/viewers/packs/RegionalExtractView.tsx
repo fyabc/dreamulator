@@ -9,9 +9,8 @@ import RegionElevationDownload from '../../components/map/RegionElevationDownloa
 import SaveProjectResult from '../../components/projects/SaveProjectResult'
 import { openProjectRaster } from '../../projects/elevationProject'
 import { getProject, projectKey } from '../../projects/projectStore'
-import { importedRasterSpacingKm, rasterTier } from '../map/elevationSource'
-import RegionRefinementPanel from './RegionRefinementPanel'
-import TerrainCompute, { type BrowserTerrainResult } from './TerrainCompute'
+import { importedRasterSpacingKm, rasterRowSpacingKm, rasterTier } from '../map/elevationSource'
+import TerrainCompute, { type BrowserTerrainResult, type RefinementElevation } from './TerrainCompute'
 import { regionPackWindow, type RegionWindow } from '../map/regionWindow'
 import type { LonLat } from '../map/utils/mapCoords'
 import PackMap from './PackMap'
@@ -97,9 +96,18 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const resultChoices = savedResults.map(({ layer }) => ({ name: layer.id, label: layer.name }))
   if (temporary) resultChoices.unshift({ name: currentBrowserRefinement, label: t('packs.results.currentBrowser') })
   const stepKm = Math.PI * radiusKm / Math.max(1, (preview?.sourceHeight ?? 1) - (pixelCentres ? 0 : 1))
+  // The native scale is the row spacing of the raster the selection is cut
+  // from: an imported source keeps its original resolution, the truth raster
+  // counts at its own spacing, as the local region pack records it.
   const nativeEstimateKm = meta.data && preview
-    ? importedRasterSpacingKm(meta.data, preview.sourceWidth, preview.sourceHeight, radiusKm) : null
+    ? importedRasterSpacingKm(meta.data, preview.sourceWidth, preview.sourceHeight, radiusKm)
+      ?? (elevationSource.truth ? rasterRowSpacingKm(preview.sourceWidth, preview.sourceHeight, radiusKm) : null)
+    : null
   const defaultSize = Math.max(1, Math.min(2048, Math.floor(spanKm / stepKm)))
+  // The selection is cut from the truth raster, which the engine generated, or
+  // from an imported heightmap that carries real terrain.
+  const refinementElevation: RefinementElevation | undefined = elevationSource.truth ? 'generated'
+    : meta.data?.elevation_import ? 'imported' : undefined
   // Same control, colours and vocabulary as the global map's toolbar: the
   // region is cut from the elevation truth (8K) or, without one, the 4K
   // exchange raster.
@@ -172,18 +180,20 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
             <p>{t(showingResult ? 'packs.compute.refinedHint' : 'packs.export.globalHint')}</p>
           </div>
           <TerrainCompute browser={{ raster: preview?.raster ?? null, spanKm, seaLevel: sea,
-            nativeEstimateKm, worldSource: { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult },
+            nativeEstimateKm, elevation: refinementElevation, worldSource: { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult },
             sourceRowSpacingKm: preview && preview.sourceHeight > 1 ? stepKm : null, onResult: (result) => {
             setTemporary(result)
             setRequestedSource(currentBrowserRefinement)
             setShowRefined(true)
             conditions.setSelected('mapElevation')
-          } }}>{!isStaticMode() && <RegionRefinementPanel source={{ kind: 'world', world, planet, branch, lat, lon, span_km: spanKm }}
-            globalReturn={globalReturn} resultUrl={(pack) => {
+          } }} local={staticMode ? undefined : {
+            source: { kind: 'world', world, planet, branch, lat, lon, span_km: spanKm }, elevation: refinementElevation, globalReturn,
+            resultUrl: (pack) => {
               const params = new URLSearchParams(regionParams)
               params.set('pack', pack)
               return `/packs?${params}`
-            }} />}</TerrainCompute>
+            },
+          }} />
           {result && refined && <div className="space-y-2 rounded border border-space-border p-2">
             <p role="status">{t('packs.compute.resultSize', { width: refined.width, height: refined.height,
               metres: Math.round(spanKm * 1000 / refined.width) })}</p>

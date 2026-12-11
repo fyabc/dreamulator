@@ -26,7 +26,9 @@
    [knowledge/cartography/terrain_diffusion.md](../knowledge/cartography/terrain_diffusion.md)
    的「工程形态」一节——尤其别漏 WorldClim 一步，缺它时上游会在子进程里
    `input()` 询问、refine 直接中止；装好后 `region build --td <克隆路径>`
-   即用（venv 的 Windows 与 Linux 布局都认）；
+   即用（venv 的 Windows 与 Linux 布局都认）。不传 `--td` 时按
+   `DREAMULATOR_TD_DIR`、仓库目录内、仓库同级的顺序自动查找，见
+   [地图工作流的查找顺序](map-workflow.md#本机网页细化)；
 4. **Blender**（第④步渲染支持）：本机安装 Blender 5.x，命令行可执行。
 
 ### 前置数据

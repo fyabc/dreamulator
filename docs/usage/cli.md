@@ -651,6 +651,8 @@ dreamulator region build <pack> --mode hydrology
 `--reuse-height` 校验模式、输入与尺度后复用 TD 供体，改变这些条件时需要重新构建。
 `--river-threshold` 调整河道起点，`--debug` 增加汇流诊断图。
 
+重绘和混合需要 TD，`--td` 可以省略。省略时的查找顺序与环境变量 `DREAMULATOR_TD_DIR` 的用法见[地图工作流的查找顺序](map-workflow.md#本机网页细化)，与本机网页细化相同；找不到时命令退出并提示，找到的路径会打印在输出里。
+
 最终高程统一写入 `refined-out/height.meters.npy`，供探针和渲染读取；各阶段高程与身份记录保存在同目录。
 模式、缓存与接缝的详细约定见[地形视频链](terrain-chain.md#②-区域构建与细节模式)。
 

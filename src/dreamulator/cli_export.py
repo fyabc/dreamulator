@@ -635,7 +635,7 @@ def export_region(
             **mesh_fingerprint(mesh_file),
         }
         from dreamulator.map.layout import PlanetLayout
-        from dreamulator.map.terrain_truth import read_truth
+        from dreamulator.map.terrain_truth import raster_row_spacing_km, read_truth
 
         truth = read_truth(map_dir)
         retained = world_elevation_source(world_dir, branch, planet_id)
@@ -643,9 +643,7 @@ def export_region(
         if truth is not None:
             native_elevation = truth.metres()
             elev_min, elev_max = float(native_elevation.min()), float(native_elevation.max())
-            source["px_km"] = (
-                3.141592653589793 * radius_km * max(2.0 / truth.width, 1.0 / truth.height)
-            )
+            source["px_km"] = raster_row_spacing_km(truth.width, truth.height, radius_km)
             source["elevation"] = {
                 "kind": "terrain_truth",
                 "sha256": truth.meta.get("sha256"),
@@ -729,8 +727,8 @@ def export_build(
     td: Path | None = typer.Option(
         None,
         "--td",
-        help="terrain-diffusion repo clone (with .venv) — required for redraw and blend "
-        "(not needed with --reuse-height); see terrain-chain manual",
+        help="terrain-diffusion repo clone (with .venv); found automatically when omitted; "
+        "required for redraw and blend (not needed with --reuse-height); see terrain-chain manual",
     ),
     mode: RefinementMode = typer.Option(
         RefinementMode.REDRAW,
@@ -780,14 +778,19 @@ def export_build(
     if not (pack / "input" / "meta.json").exists():
         console.print(f"[red]No input/meta.json in {pack} — is this a pack root?[/red]")
         raise typer.Exit(code=2) from None
-    from dreamulator.media.terrain_refine import refine_region_pack
+    from dreamulator.media.terrain_refine import find_td_checkout, refine_region_pack
 
     if td is None and not reuse_height and mode != RefinementMode.HYDROLOGY:
-        console.print(
-            "[red]--td is required (or pass --reuse-height "
-            "to re-extract from the cached refined DEM)[/red]"
-        )
-        raise typer.Exit(code=2) from None
+        # The web refinement uses the same lookup; see the terrain-chain manual.
+        checkout = find_td_checkout()
+        if checkout is None:
+            console.print(
+                "[red]No terrain-diffusion checkout found: pass --td, set DREAMULATOR_TD_DIR, "
+                "or pass --reuse-height to re-extract from the cached refined DEM[/red]"
+            )
+            raise typer.Exit(code=2) from None
+        td = checkout.path
+        console.print(f"Terrain Diffusion checkout: {td} (found automatically)")
     console.print(f"Building {pack} in {mode.value} mode")
     try:
         td_info = refine_region_pack(

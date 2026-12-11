@@ -78,11 +78,11 @@ jobs:
         working-directory: frontend
         run: npx tsc --noEmit
 
+      # The refinement model bundle is pinned in the frontend source; the
+      # VITE_TD_MODEL_URL / VITE_TD_MODEL_SHA256 build variables only override it
+      # for trials of a new bundle.
       - name: Build static site
         working-directory: frontend
-        env:
-          VITE_TD_MODEL_URL: ${{ vars.VITE_TD_MODEL_URL }}
-          VITE_TD_MODEL_SHA256: ${{ vars.VITE_TD_MODEL_SHA256 }}
         run: npx vite build --mode static
 
       - name: Check Pages payload size

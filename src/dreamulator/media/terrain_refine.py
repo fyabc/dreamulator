@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import shutil
 import subprocess
 from functools import lru_cache
+from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import numpy as np
 
@@ -28,8 +30,7 @@ from dreamulator.media.terrain_blend import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
+    from collections.abc import Callable, Iterator, Sequence
 
     from dreamulator.map.models import CVTMesh
     from dreamulator.map.region_export import RegionWindow
@@ -41,6 +42,11 @@ TD_SNR = "0.2,0.2,1.0,0.2,1.0"
 TD_SEED = 42
 #: Target refined grid resolution: pack grid × this factor.
 REFINE_FACTOR = 2
+#: Name of the driver script staged for the TD environment. It deliberately
+#: carries no ``.py`` suffix: a development server started with auto-reload
+#: watches every ``*.py`` below the working directory, and would otherwise
+#: restart (and drop running jobs) the moment a refinement stages its driver.
+_TD_DRIVER_NAME = "_td_driver"
 
 _TD_DRIVER = (
     r"""
@@ -118,6 +124,175 @@ def _td_python(td_repo: Path) -> Path:
     )
 
 
+#: Environment variable naming a Terrain Diffusion checkout. It wins over the search below.
+TD_DIR_ENV = "DREAMULATOR_TD_DIR"
+
+_TD_DIR_NAME = "terrain-diffusion"
+#: Directory levels scanned below each search root for a nested checkout.
+_TD_SEARCH_DEPTH = 3
+#: Directory names the search never enters: dependencies, build output and data.
+_TD_SEARCH_SKIP = frozenset(
+    {
+        "node_modules",
+        "__pycache__",
+        "dist",
+        "dist-static",
+        "build",
+        "data",
+        "exports",
+        "work",
+        "reports",
+        "site-packages",
+        "venv",
+    }
+)
+# Windows file attribute of a hidden directory, where system folders such as
+# AppData are hidden rather than dot-prefixed.
+_HIDDEN = 0x2
+#: Checkout found by the last successful search, or None when there was none yet.
+_detected_td: Path | None = None
+logger = logging.getLogger(__name__)
+
+
+class TdCheckout(NamedTuple):
+    """A Terrain Diffusion checkout and how it was chosen."""
+
+    path: Path
+    source: Literal["environment", "detected"]
+
+
+class TdUnavailableError(Exception):
+    """Refinement cannot run because no usable TD checkout is set or found."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.message = message
+
+
+def find_td_checkout() -> TdCheckout | None:
+    """The TD checkout refinement should use, or None when this machine has none.
+
+    ``DREAMULATOR_TD_DIR`` wins when set, even when it points at a broken
+    checkout, so a wrong explicit setting is reported rather than quietly
+    bypassed.  Otherwise a found checkout is remembered for the life of the
+    process; a failed search is repeated, so installing TD needs no restart.
+    """
+    location = os.environ.get(TD_DIR_ENV, "").strip()
+    if location:
+        return TdCheckout(Path(location).expanduser().resolve(), "environment")
+    global _detected_td
+    if _detected_td is None:
+        _detected_td = search_td_checkout(_td_search_roots())
+        if _detected_td is not None:
+            logger.info("Terrain Diffusion checkout detected at %s", _detected_td)
+    return TdCheckout(_detected_td, "detected") if _detected_td is not None else None
+
+
+def td_checkout() -> TdCheckout:
+    """The TD checkout refinement uses, with its virtual environment checked.
+
+    Raises:
+        TdUnavailableError: ``td_dir_missing`` when no checkout is set or found,
+            ``td_python_missing`` when the checkout has no virtual environment.
+    """
+    checkout = find_td_checkout()
+    if checkout is None:
+        raise TdUnavailableError(
+            "td_dir_missing", f"Set {TD_DIR_ENV} to a configured Terrain Diffusion checkout"
+        )
+    try:
+        _td_python(checkout.path)
+    except FileNotFoundError as exc:
+        raise TdUnavailableError(
+            "td_python_missing", "The configured Terrain Diffusion Python environment is missing"
+        ) from exc
+    return checkout
+
+
+def _td_search_roots() -> list[Path]:
+    """Directories a checkout may sit in or next to.
+
+    These are the working directory and the source checkout the package runs from.
+    """
+    roots: list[Path] = []
+    for root in (Path.cwd(), _source_checkout()):
+        if root is None:
+            continue
+        resolved = root.resolve()
+        if resolved not in roots:
+            roots.append(resolved)
+    return roots
+
+
+def _source_checkout() -> Path | None:
+    """Root of the dreamulator source checkout the package runs from; None when installed."""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "pyproject.toml").is_file():
+            return parent if (parent / "src" / "dreamulator").is_dir() else None
+    return None
+
+
+def search_td_checkout(roots: Sequence[Path]) -> Path | None:
+    """First ``terrain-diffusion`` directory that has its own virtual environment.
+
+    Each root is scanned for a nested checkout (breadth first, at most
+    ``_TD_SEARCH_DEPTH`` levels down), then for a sibling checkout directly
+    next to it or one level below its parent.  Hidden directories and the names
+    in ``_TD_SEARCH_SKIP`` are not entered.
+    """
+    seen: set[Path] = set()
+    for root in roots:
+        for candidate in _td_candidates(root.resolve()):
+            if candidate not in seen:
+                seen.add(candidate)
+                if _has_td_venv(candidate):
+                    return candidate
+    return None
+
+
+def _td_candidates(root: Path) -> Iterator[Path]:
+    if root.name == _TD_DIR_NAME:
+        yield root
+    frontier = [root]
+    for _ in range(_TD_SEARCH_DEPTH):
+        nested: list[Path] = []
+        for directory in frontier:
+            for entry in _listed(directory):
+                if entry.name == _TD_DIR_NAME:
+                    if entry.is_dir():
+                        yield Path(entry.path)
+                elif not _skipped(entry) and entry.is_dir():
+                    nested.append(Path(entry.path))
+        frontier = nested
+    sibling = root.parent / _TD_DIR_NAME
+    if sibling.is_dir():
+        yield sibling
+    yield from sorted(root.parent.glob(f"*/{_TD_DIR_NAME}"))
+
+
+def _listed(directory: Path) -> list[os.DirEntry[str]]:
+    try:
+        with os.scandir(directory) as entries:
+            return sorted(entries, key=lambda entry: entry.name)
+    except OSError:
+        return []
+
+
+def _skipped(entry: os.DirEntry[str]) -> bool:
+    if entry.name.startswith(".") or entry.name in _TD_SEARCH_SKIP:
+        return True
+    return bool(getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) & _HIDDEN)
+
+
+def _has_td_venv(directory: Path) -> bool:
+    try:
+        _td_python(directory)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def _td_env() -> dict[str, str]:
     env = os.environ.copy()
     env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
@@ -148,7 +323,9 @@ def _probe_td_device(td_repo: Path) -> str | None:
         env=_td_env(),
         capture_output=True,
         encoding="utf-8",
-        timeout=15,
+        # A cold torch import with CUDA initialisation takes about four seconds
+        # once warm, but can exceed fifteen on the first launch after boot.
+        timeout=60,
         check=True,
     )
     name: object = json.loads(result.stdout)
@@ -325,7 +502,7 @@ def _run_td(py: Path, td_repo: Path, tmp: Path, span_km: float, n: int, out_tif:
     ``fields/`` and the ``cond/`` tiffs); the conditioning source dir is
     ``tmp/fields``.
     """
-    driver = tmp / "_td_driver.py"
+    driver = tmp / _TD_DRIVER_NAME
     driver.write_text(_TD_DRIVER, encoding="utf-8")
     tiff_dir = tmp / "cond"
     # The subprocess owns a different torch installation. Allocator settings
@@ -531,7 +708,7 @@ def refine_region_pack(
             subprocess.run(
                 [
                     str(py),
-                    str(tmp / "_td_driver.py"),
+                    str(tmp / _TD_DRIVER_NAME),
                     "tonpy",
                     str(raw_tif),
                     str(tmp / "refined.npy"),

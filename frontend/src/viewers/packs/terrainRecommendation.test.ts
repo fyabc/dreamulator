@@ -15,6 +15,14 @@ describe('browser terrain processing recommendation', () => {
     expect(recommendTerrain(nativeTerrainSpacing('0.03'), 23, 46 / 512)).toEqual({ method: null, reason: 'dense' })
   })
 
+  it('treats engine-generated terrain as coarse: redrawing is its main method', () => {
+    expect(recommendTerrain(5.23, 23, 0.09, { generated: true })).toEqual({ method: 'redraw', reason: 'generated' })
+    expect(recommendTerrain(5.23, 23, 0.09, { generated: false })).toEqual({ method: null, reason: 'detail' })
+    // A source already at the output density still stays unselected.
+    expect(recommendTerrain(0.09, 23, 0.09, { generated: true })).toEqual({ method: null, reason: 'dense' })
+    expect(recommendTerrain(null, 23, 0.09, { generated: true })).toBeNull()
+  })
+
   it('uses the conditioning and output pitches of the actual selection', () => {
     expect(recommendTerrain(23, 23, 0.09)?.method).toBe('redraw')
     expect(recommendTerrain(23, 23.2, 0.09)?.method).toBeNull()

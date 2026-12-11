@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  importedRasterSpacingKm, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
+  importedRasterSpacingKm, meshTextureDimensions, rasterRowSpacingKm, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
 } from './elevationSource'
 import { getLayerTextures } from './layerBakes'
 import type { CVTMesh, MapMetadata } from './types'
@@ -74,6 +74,11 @@ describe('global elevation sources', () => {
     expect(importedRasterSpacingKm({ ...meta, elevation_import: { ...meta.elevation_import!, was_resampled: true } },
       4096, 2048, 6371)).toBeNull()
     expect(importedRasterSpacingKm({ ...meta, elevation_import: null }, 4096, 2048, 6371)).toBeNull()
+  })
+
+  it('gives a truth-cut selection the row spacing of the truth raster', () => {
+    expect(rasterRowSpacingKm(8192, 4096, 6816.97)).toBeCloseTo(5.2286, 3)
+    expect(rasterRowSpacingKm(4096, 2048, 6371)).toBeCloseTo(9.773, 2)
   })
 
   it('shows raster detail even when every display pixel maps to the same cell', () => {

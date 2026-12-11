@@ -104,10 +104,15 @@
   "experimental": {
     "toggle": "Experimental features"
   },
+  "computeBackend": {
+    "choose": "Switch compute location",
+    "auto": "Automatic",
+    "autoHint": "Uses the available backend with the highest priority."
+  },
   "settings": {
     "nav": "Settings",
     "title": "Settings",
-    "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, and developer options live.",
+    "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, compute device notes, and developer options live.",
     "mapDisplay": {
       "title": "Map Display",
       "desc": "Configure live 2D and 3D map rendering; changes take effect immediately.",
@@ -132,6 +137,12 @@
       "mapToStellar": "2D global map → zoom out to stellar system",
       "mapToRegion": "2D global map → zoom in to regional map",
       "regionToGlobal": "Regional map → zoom out to global map"
+    },
+    "compute": {
+      "title": "Compute devices",
+      "desc": "Which GPU terrain refinement and other jobs use, and where the local environment is. The backend is switched in each job’s panel; this lists what was identified and how to read it.",
+      "help": "A web page cannot list the computer’s GPUs. It can only ask for a high-performance and for a power-saving adapter: when the browser offers two, the high-performance one is used; when it offers one, the page has no other choice. On hybrid-graphics Windows laptops Chrome often hands the whole browser to the integrated GPU, and no reliable browser flag overrides it. To use the discrete GPU, set the browser to High performance under Windows Settings → System → Display → Graphics, then fully quit and restart the browser. The local backend is not subject to this limit. Outdated drivers can also be ignored, so keep the GPU driver current.",
+      "lookup": "The local environment is looked up in this order: the folder named by DREAMULATOR_TD_DIR; a terrain-diffusion folder up to three levels inside the working directory and inside this repository; then next to them. A folder found this way is marked “found automatically”."
     },
     "developer": {
       "title": "Developer & Experimental",

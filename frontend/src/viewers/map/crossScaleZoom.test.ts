@@ -28,9 +28,12 @@ describe('createOvershootDetector', () => {
 })
 
 describe('computeRegionWindowForZoom', () => {
-  it('computes a matching regional span for Earth at MAX_ZOOM=20', () => {
-    const win = computeRegionWindowForZoom({ lon: 116.404, lat: 39.915 }, 6371, 20)
-    expect(win).toEqual({ lat: 39.92, lon: 116.4, spanKm: 1000 })
+  it('lands inside the widest window local refinement accepts, for Earth and a larger planet', () => {
+    expect(computeRegionWindowForZoom({ lon: 116.404, lat: 39.915 }, 6371, 20))
+      .toEqual({ lat: 39.92, lon: 116.4, spanKm: 550 })
+    expect(computeRegionWindowForZoom({ lon: -80.38, lat: -6.26 }, 6816.97, 20).spanKm).toBe(550)
+    // A deeper zoom keeps the field it would show when that is narrower.
+    expect(computeRegionWindowForZoom({ lon: 0, lat: 0 }, 6371, 60).spanKm).toBe(330)
   })
 
   it('clamps latitude, wraps longitude, and respects smaller body radii', () => {

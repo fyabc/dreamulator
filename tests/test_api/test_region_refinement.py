@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from dreamulator.api_routes import region_refinement as routes
 from dreamulator.build_jobs import BuildBusyError, BuildJobs, BuildSummary
+from dreamulator.media import terrain_refine
 from dreamulator.region_jobs import RSS_LIMIT, RegionJobs, RegionPlan, RegionWork
 
 PREFIX = "/api/region-refinement"
@@ -19,11 +21,17 @@ PACK_SOURCE = {"kind": "pack", "pack": "test-coast"}
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     root = tmp_path / "packs"
-    td_repo = tmp_path / "td"
+    td_repo = tmp_path / "terrain-diffusion"
     python = td_repo / ".venv/bin/python"
     python.parent.mkdir(parents=True)
     python.touch()
     monkeypatch.setenv("DREAMULATOR_TD_DIR", str(td_repo))
+    # Keep the automatic search away from a real checkout on the test machine and
+    # from the other tests' folders in the pytest session directory.
+    empty = tmp_path / "nowhere" / "deeper"
+    empty.mkdir(parents=True)
+    monkeypatch.setattr(terrain_refine, "_detected_td", None)
+    monkeypatch.setattr(terrain_refine, "_td_search_roots", lambda: [empty])
     monkeypatch.setenv("DREAMULATOR_PACKS_DIR", str(root))
     monkeypatch.setattr(routes, "available_memory_bytes", lambda: 2 * RSS_LIMIT)
     monkeypatch.setattr("dreamulator.region_jobs.available_memory_bytes", lambda: 2 * RSS_LIMIT)
@@ -59,7 +67,25 @@ def test_local_compute_device(setup, monkeypatch, name, kind):
         return name
 
     monkeypatch.setattr(routes, "td_compute_device", probe)
-    assert client.get(f"{PREFIX}/device").json() == {"kind": kind, "name": name, "reason": None}
+    assert client.get(f"{PREFIX}/device").json() == {
+        "kind": kind,
+        "name": name,
+        "reason": None,
+        "location": "environment",
+    }
+
+
+def test_device_reports_an_automatically_found_checkout(setup, monkeypatch):
+    client, _, _, td_repo = setup
+    monkeypatch.delenv("DREAMULATOR_TD_DIR")
+    monkeypatch.setattr(terrain_refine, "_td_search_roots", lambda: [td_repo.parent])
+    monkeypatch.setattr(routes, "td_compute_device", lambda repo: "NVIDIA GPU")
+    assert client.get(f"{PREFIX}/device").json() == {
+        "kind": "gpu",
+        "name": "NVIDIA GPU",
+        "reason": None,
+        "location": "detected",
+    }
 
 
 def test_unavailable_compute_device(setup, monkeypatch):
@@ -73,12 +99,14 @@ def test_unavailable_compute_device(setup, monkeypatch):
         "kind": "unavailable",
         "name": None,
         "reason": "device_probe_failed",
+        "location": None,
     }
     monkeypatch.delenv("DREAMULATOR_TD_DIR")
     assert client.get(f"{PREFIX}/device").json() == {
         "kind": "unavailable",
         "name": None,
         "reason": "td_dir_missing",
+        "location": None,
     }
 
 
@@ -100,6 +128,7 @@ def test_windows_td_venv_layout_is_supported(tmp_path, monkeypatch):
         "kind": "gpu",
         "name": "NVIDIA GeForce RTX 3060",
         "reason": None,
+        "location": "environment",
     }
 
 
@@ -218,6 +247,41 @@ def test_world_requires_monthly_climate(setup, tmp_path, monkeypatch):
     )
     assert response.status_code == 422
     assert "monthly climate" in response.json()["detail"]
+
+
+def test_world_plan_takes_its_source_scale_from_the_truth_raster(setup, tmp_path, monkeypatch):
+    """A selection is cut from the truth raster, so its scale is the raster's and not the mesh's."""
+    client, _, _, _ = setup
+    monkeypatch.setenv("DREAMULATOR_DATA_DIR", str(tmp_path))
+    world = tmp_path / "test-truth"
+    maps = world / "maps" / "planet_gaia"
+    (maps / "climate").mkdir(parents=True)
+    (world / "world.yaml").write_text("name: test-truth\n", encoding="utf-8")
+    (maps / "cvt_mesh.json").touch()
+    (maps / "climate" / "climate_monthly.msgpack").touch()
+    monkeypatch.setattr(
+        routes.MapManager, "get_map_metadata", lambda *_: SimpleNamespace(voronoi_num_cells=200_000)
+    )
+    monkeypatch.setattr(routes, "read_radius_km", lambda *_: 6816.97)
+    request = {
+        "kind": "world",
+        "world": "test-truth",
+        "planet": "planet_gaia",
+        "lat": 45,
+        "lon": -123,
+        "span_km": 200,
+    }
+    # Without a truth raster the scale falls back to the pitch of the model mesh.
+    mesh_pitch = round(6816.97 * math.sqrt(4 * math.pi / 200_000), 2)
+    assert client.post(f"{PREFIX}/plan", json=request).json()["native_scale_km"] == mesh_pitch
+    terrain = maps / "terrain"
+    terrain.mkdir()
+    (terrain / "truth.json").write_text(
+        json.dumps({"width": 8192, "height": 4096}), encoding="utf-8"
+    )
+    # With one, it is the raster's row spacing, as `region pack` records it.
+    scale = client.post(f"{PREFIX}/plan", json=request).json()["native_scale_km"]
+    assert scale == pytest.approx(math.pi * 6816.97 / 4096)
 
 
 @pytest.mark.parametrize("state", ["succeeded", "cancelled", "failed"])

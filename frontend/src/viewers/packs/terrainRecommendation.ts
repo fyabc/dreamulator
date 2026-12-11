@@ -1,7 +1,11 @@
 export type TerrainRecipe = { seed: number; residualGain: number } &
   ({ method: 'redraw' | 'enhanced' } | { method: 'blend'; preserveKm: number })
 export type TerrainMethod = TerrainRecipe['method']
-export type TerrainRecommendation = { method: 'redraw'; reason: 'coarse' } | { method: null; reason: 'detail' | 'dense' }
+/** `generated` marks terrain the engine made itself, such as a truth raster or the model mesh. */
+export type TerrainSource = { generated?: boolean }
+
+export type TerrainRecommendation = { method: 'redraw'; reason: 'coarse' | 'generated' } |
+  { method: null; reason: 'detail' | 'dense' }
 
 export const defaultTerrainSeed = 42
 export const maxTerrainSeed = 2 ** 31 - 1
@@ -40,9 +44,16 @@ export function nativeTerrainSpacing(value: string) {
   return Number.isFinite(spacing) && spacing > 0 ? spacing : null
 }
 
-export function recommendTerrain(nativeKm: number | null, modelKm: number, outputKm: number): TerrainRecommendation | null {
+/**
+ * A source finer than the model's input grid is left unselected only when it
+ * carries surveyed detail worth keeping. Engine-generated terrain has none:
+ * redrawing is the main method there, whatever its pixel spacing.
+ */
+export function recommendTerrain(
+  nativeKm: number | null, modelKm: number, outputKm: number, source: TerrainSource = {},
+): TerrainRecommendation | null {
   if (nativeKm === null) return null
   if (nativeKm <= outputKm) return { method: null, reason: 'dense' }
-  if (nativeKm < modelKm) return { method: null, reason: 'detail' }
-  return { method: 'redraw', reason: 'coarse' }
+  if (nativeKm < modelKm && !source.generated) return { method: null, reason: 'detail' }
+  return { method: 'redraw', reason: source.generated ? 'generated' : 'coarse' }
 }

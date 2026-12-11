@@ -2,7 +2,7 @@ import type { ElevationRaster } from '../viewers/packs/elevationRaster'
 import type { TerrainConditionGrid } from '../viewers/packs/terrainConditions'
 import { refineTerrain, type TerrainProgress } from '../viewers/packs/terrainRefinement'
 import type { TerrainRecipe } from '../viewers/packs/terrainRecommendation'
-import { detectWebGpu } from '../viewers/packs/webGpuDevice'
+import { detectWebGpu } from '../compute/webGpuDevice'
 
 export type TerrainJob = { base: string; hash: string; raster: ElevationRaster; spanKm: number; sea: number; recipe: TerrainRecipe; conditioning?: TerrainConditionGrid }
 export type TerrainRequest = { kind: 'run'; job: TerrainJob }

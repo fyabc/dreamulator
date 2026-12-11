@@ -21,8 +21,7 @@ import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
 import RegionLayerPanel from '../viewers/packs/RegionLayerPanel'
 import SavedRegionView from '../viewers/packs/SavedRegionView'
 import PackElevationDownload from '../viewers/packs/PackElevationDownload'
-import RegionRefinementPanel from '../viewers/packs/RegionRefinementPanel'
-import TerrainCompute from '../viewers/packs/TerrainCompute'
+import TerrainCompute, { type RefinementElevation } from '../viewers/packs/TerrainCompute'
 import type { PackHeightSource, PackInputMeta, PackMeta } from '../viewers/packs/types'
 import { lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
 import { indexRegionRivers, regionConditionSources, regionFieldLayers, regionFieldSource, regionFields, regionPackBaseLayers,
@@ -46,6 +45,13 @@ function windowOf(meta: PackMeta): PackWindow {
     extentKmY: i.extent_km.y,
     projection: i.projection === 'azimuthal_equidistant' ? i.projection : undefined,
   }
+}
+
+/** A saved region map records what it was cut from. */
+function packElevation(meta: PackMeta | null): RefinementElevation | undefined {
+  const kind = meta?.input?.source?.elevation?.kind
+  return kind === 'terrain_truth' || kind === 'world_mesh' ? 'generated'
+    : kind === 'imported_global_raster' ? 'imported' : undefined
 }
 
 function packPalette(input: PackInputMeta | undefined) {
@@ -269,12 +275,12 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
             {pack && meta?.height_source && <PackElevationDownload key={`${pack}:${original ? 'input' : meta.height_source}`}
               pack={pack} source={original ? 'input' : meta.height_source} input={meta.input} summary={summary} />}
             {meta?.height_source === null && <p className="text-xs text-gray-400">{t('packs.export.noNumeric')}</p>}
-            {refinementPack && <TerrainCompute><RegionRefinementPanel source={{ kind: 'pack', pack: refinementPack }} globalReturn={regionReturn}
-              resultUrl={(result) => {
+            {refinementPack && <TerrainCompute local={{ source: { kind: 'pack', pack: refinementPack }, elevation: packElevation(meta), globalReturn: regionReturn,
+              resultUrl: (result) => {
                 const params = new URLSearchParams(searchParams)
                 params.set('pack', result)
                 return `/packs?${params}`
-              }} /></TerrainCompute>}
+              } }} />}
       </>}>
       {win ? <><PackMap window={win} base={base} loading={!base && (conditionLayer ? Boolean(condition && !condition.failed) : Boolean(heightSource))} context={context}
         rivers={original || !riverOpacity ? null : rivers.data ?? null} riverOpacity={riverOpacity}

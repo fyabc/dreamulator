@@ -154,6 +154,37 @@ def test_hydrology_cli_needs_no_td_and_rejects_broken_forcing(
     assert result.exit_code == 2 and "rejected" in result.output
 
 
+def test_redraw_cli_finds_the_checkout_when_td_is_omitted(
+    tmp_path: Path, input_files: tuple[Path, Path], monkeypatch
+) -> None:
+    """The command line shares the lookup of the web refinement."""
+    pack, _ = make_local(tmp_path, input_files)
+    work = tmp_path / "work"
+    work.mkdir()
+    repo = work / "tools" / "terrain-diffusion"
+    python = repo / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.delenv("DREAMULATOR_TD_DIR", raising=False)
+    monkeypatch.setattr(tr, "_detected_td", None)
+    monkeypatch.setattr(tr, "_td_search_roots", lambda: [work])
+    used: list[Path | None] = []
+
+    def refine(_pack: Path, td: Path | None, **_kwargs: object) -> dict[str, object]:
+        used.append(td)
+        return {"res": 512, "lakes_pct": 0.0, "river_segments": 0}
+
+    monkeypatch.setattr(tr, "refine_region_pack", refine)
+    result = CliRunner().invoke(app, ["region", "build", str(pack)])
+    assert result.exit_code == 0, result.output
+    assert used == [repo]
+    assert "found automatically" in result.output
+    python.unlink()
+    monkeypatch.setattr(tr, "_detected_td", None)
+    result = CliRunner().invoke(app, ["region", "build", str(pack)])
+    assert result.exit_code == 2 and "No terrain-diffusion checkout found" in result.output
+
+
 def test_parent_crop_overlap_is_identical_and_independent_blends_differ() -> None:
     rng = np.random.default_rng(12)
     source = rng.uniform(100, 400, (96, 96)).astype(np.float32)
