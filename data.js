@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797005299973,
+  "lastUpdate": 1797011904206,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -649,6 +649,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00275277909131791",
             "extra": "mean: 5.884993000000804 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "481ca3d55f06bc1da7185fbb134e9e15cdf6bba3",
+          "message": "fix(tests): keep the worker's memory cap out of the test process\n\nThe worker test ran the refinement worker inside the pytest process. On\nLinux that applied the job's memory cap to the test process itself, which\nthen could not allocate, and the CI test job hung. The cap moves into a\nfunction that the test records instead of applying.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T01:57:18+08:00",
+          "tree_id": "feb2d2babefdd2b5980f430ad06eaa143e74c81e",
+          "url": "https://github.com/fyabc/dreamulator/commit/481ca3d55f06bc1da7185fbb134e9e15cdf6bba3"
+        },
+        "date": 1797011903453,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.29603195265641014,
+            "unit": "iter/sec",
+            "range": "stddev: 0.08856690515446534",
+            "extra": "mean: 3.3780137280000018 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.580489537276083,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0636323525627719",
+            "extra": "mean: 279.2914179999997 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.512262352438772,
+            "unit": "iter/sec",
+            "range": "stddev: 1.0586513446741252",
+            "extra": "mean: 661.2609236666742 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 900.5380895192875,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00006215597753845203",
+            "extra": "mean: 1.1104471999999532 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 197.25939630368026,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00008530061601658257",
+            "extra": "mean: 5.0694669999927555 msec\nrounds: 5"
           }
         ]
       }
