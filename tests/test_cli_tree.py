@@ -53,7 +53,7 @@ def test_group_contents() -> None:
         "validate",
         "open",
     ]
-    assert _commands("region") == ["pack", "build", "render"]
+    assert _commands("region") == ["pack", "build", "prepare", "status", "render"]
     assert _commands("canvas") == [
         "plan",
         "refine",
