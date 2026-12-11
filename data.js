@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796765968021,
+  "lastUpdate": 1797005299973,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -590,6 +590,65 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0026543231771808235",
             "extra": "mean: 6.578375399993774 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "d46603c300f8b489987b8a507d495b894d179302",
+          "message": "feat(frontend,api): align the refinement settings and keep the run on the selection\n\nThe local pipeline gains \"redraw with stronger details\" and a free random\nseed, so both backends take the same methods, seed, detail gain and blend\nscale; only hydrology and its river threshold stay local. The staged TD\ndriver takes the seed and the gain as arguments, both enter the cache\ncontract, and the refinement requests and `region build` accept `seed`\nand `residual_gain`.\n\nThe selection frame is withdrawn while a refinement runs and returns when\nit ends. A local run shows its progress in four stages with a bar and the\nelapsed time; when it finishes, the selection shows the refined elevation\nof the region map it saved, comparable with the original in place. The\npreflight no longer checks the memory: it is checked when a job starts,\nagainst the job's own limit of 8 GiB. The download of the original\nelevation and the first-tile inference timing are removed.\n\nThe browser refinement takes the elevation of its conditioning grid from\nthe selection's own picture instead of the world's mesh cells, which\naverage land and sea over tens of kilometres and disagreed with the\nterrain truth along coasts.\n\nThe compute device explanation in the settings is shown in the help\nformat, through a HelpText component shared with the help page.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T00:07:11+08:00",
+          "tree_id": "8d2aa45aa268be44c8413c5ea4ed1ef0b656b789",
+          "url": "https://github.com/fyabc/dreamulator/commit/d46603c300f8b489987b8a507d495b894d179302"
+        },
+        "date": 1797005299322,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_climate.py::test_climate_256",
+            "value": 0.48210922815085494,
+            "unit": "iter/sec",
+            "range": "stddev: 0.09575664897671306",
+            "extra": "mean: 2.0742187488 sec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 5.6995293721912885,
+            "unit": "iter/sec",
+            "range": "stddev: 0.04520700246483404",
+            "extra": "mean: 175.45308299999718 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.458360017363157,
+            "unit": "iter/sec",
+            "range": "stddev: 0.651323768249844",
+            "extra": "mean: 406.77524566666295 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1057.9522994722686,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000054191388677366",
+            "extra": "mean: 945.222199997886 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 169.92373652778574,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00275277909131791",
+            "extra": "mean: 5.884993000000804 msec\nrounds: 5"
           }
         ]
       }
