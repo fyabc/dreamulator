@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { prepareTerrainConditions } from './terrainConditions'
+import { prepareTerrainConditions, withPictureElevation } from './terrainConditions'
 
 describe('portable TD grid', () => {
   const elevation = { width: 2, height: 2, values: Float32Array.of(-100, 1000, 2000, 3000) }
@@ -28,5 +28,16 @@ describe('portable TD grid', () => {
     for (const badField of [Float32Array.of(0), Float32Array.of(1, 2, 3, NaN), Float32Array.of(1, 2, 3, -1)]) {
       expect(() => prepareTerrainConditions(elevation, 69, { ...climate, temperature_std_c: badField })).toThrow('Invalid TD source climate')
     }
+  })
+
+  it("takes the elevation of the selection's picture and keeps the climate of the world", () => {
+    // The world's mesh cells are all sea here, while the picture shows land in one corner.
+    const world = prepareTerrainConditions({ width: 2, height: 2, values: Float32Array.of(-3000, -3000, -3000, -3000) }, 46, climate)
+    const picture = { width: 2, height: 2, values: Float32Array.of(-3000, -3000, -3000, 400) }
+    const grid = withPictureElevation(world, picture, 46)
+    expect(grid.elevation.values).toEqual(Float32Array.of(-3000, -3000, -3000, 400))
+    expect(grid.climate).toBe(world.climate)
+    expect(() => withPictureElevation(world, { ...picture, width: 4 }, 46)).toThrow('Invalid TD source elevation')
+    expect(() => withPictureElevation(world, picture, 69)).toThrow('Invalid TD conditioning grid')
   })
 })

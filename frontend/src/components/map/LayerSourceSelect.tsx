@@ -58,9 +58,10 @@ export default function LayerSourceSelect({ model }: { model: LayerSourceModel |
 
   if (model.options.length < 2) {
     const only = model.options[0]
+    const hint = statusHint(only.id, only.hint)
     return (
-      <div data-layer-source={model.value} role="group" aria-label={t('source.label')} className={SHELL}>
-        <span title={statusHint(only.id, only.hint)} className={`${ITEM} ${activeTone(only.id, model.failed)}`}>
+      <div data-layer-source={model.value} role="group" aria-label={t('source.label')} title={hint} className={SHELL}>
+        <span title={hint} className={`${ITEM} ${activeTone(only.id, model.failed)}`}>
           {only.label}
         </span>
       </div>

@@ -3,14 +3,14 @@
  * also expose the recorded conditioning and hydrology used in refinement.
  */
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, packTopoUrl } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import MapHelpLink from '../components/map/MapHelpLink'
-import { REGION_WINDOW_PARAM, readRegionWindow } from '../viewers/map/regionWindow'
+import { encodeRegionWindow, REGION_WINDOW_PARAM, readRegionWindow, type RegionWindow } from '../viewers/map/regionWindow'
 import type { LonLat } from '../viewers/map/utils/mapCoords'
 import PackMap from '../viewers/packs/PackMap'
 import PackStatusBar from '../viewers/packs/PackStatusBar'
@@ -21,8 +21,7 @@ import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
 import RegionLayerPanel from '../viewers/packs/RegionLayerPanel'
 import SavedRegionView from '../viewers/packs/SavedRegionView'
 import PackElevationDownload from '../viewers/packs/PackElevationDownload'
-import RegionRefinementPanel from '../viewers/packs/RegionRefinementPanel'
-import TerrainCompute from '../viewers/packs/TerrainCompute'
+import TerrainCompute, { type RefinementElevation } from '../viewers/packs/TerrainCompute'
 import type { PackHeightSource, PackInputMeta, PackMeta } from '../viewers/packs/types'
 import { lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
 import { indexRegionRivers, regionConditionSources, regionFieldLayers, regionFieldSource, regionFields, regionPackBaseLayers,
@@ -30,8 +29,12 @@ import { indexRegionRivers, regionConditionSources, regionFieldLayers, regionFie
 import { readElevationNpy } from '../viewers/packs/elevationRaster'
 import { useElevationPreview } from '../viewers/packs/useElevationPreview'
 import { useRegionContext } from '../viewers/packs/useRegionContext'
+import RegionElevationLegend from '../viewers/packs/RegionElevationLegend'
+import { terrainConditionSide } from '../viewers/packs/terrainConditions'
+import { rasterTier } from '../viewers/map/elevationSource'
 import { useRegionFieldPreview } from '../viewers/packs/useRegionFieldPreview'
 import { useRegionElevation, type ElevationInput } from '../viewers/packs/useRegionElevation'
+import { useLocalRegionJob } from '../viewers/packs/useLocalRegionJob'
 
 function windowOf(meta: PackMeta): PackWindow {
   const i = meta.input
@@ -43,6 +46,13 @@ function windowOf(meta: PackMeta): PackWindow {
     extentKmY: i.extent_km.y,
     projection: i.projection === 'azimuthal_equidistant' ? i.projection : undefined,
   }
+}
+
+/** A saved region map records what it was cut from. */
+function packElevation(meta: PackMeta | null): RefinementElevation | undefined {
+  const kind = meta?.input?.source?.elevation?.kind
+  return kind === 'terrain_truth' || kind === 'world_mesh' ? 'generated'
+    : kind === 'imported_global_raster' ? 'imported' : undefined
 }
 
 function packPalette(input: PackInputMeta | undefined) {
@@ -65,8 +75,15 @@ function usePackHeight(pack: string | null, source: PackHeightSource | null | un
 
 export default function PackViewerPage() {
   const { t } = useTranslation('map')
-  const [search] = useSearchParams()
+  const [search, setSearchParams] = useSearchParams()
   const { state } = useLocation()
+  // A selection moved on the region map becomes the page's address, as a new
+  // history entry so that going back returns to the previous selection.
+  const changeSelection = useCallback((next: RegionWindow) => {
+    const params = new URLSearchParams(search)
+    params.set(REGION_WINDOW_PARAM, encodeRegionWindow(next))
+    setSearchParams(params, { state })
+  }, [search, setSearchParams, state])
   const project = search.get('project')
   const layer = search.get('layer')
   const branch = search.get('branch') || null
@@ -89,8 +106,12 @@ export default function PackViewerPage() {
     const sourceControl = !isStaticMode() && <RegionResultSelector world={world} planet={planet} branch={branch}
       radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} />
     if (!search.has('pack') || isStaticMode()) {
-      return <RegionalExtractView key={search.toString()} world={world} planet={planet} branch={branch}
-        radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} regionParams={search} sourceControl={sourceControl} />
+      // The view stays mounted while only the selection changes, so that the map
+      // does not flash and the previous picture can remain until the new one arrives.
+      const scope = JSON.stringify([world, planet, branch, radiusKm, climateResult])
+      return <RegionalExtractView key={scope} world={world} planet={planet} branch={branch}
+        radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} regionParams={search}
+        onSelectionChange={changeSelection} />
     }
     return <ExistingPackViewer key={search.get('pack')} globalReturn={globalReturn} sourceControl={sourceControl} />
   }
@@ -126,6 +147,8 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
   const [riverOpacity, setRiverOpacity] = useState(1)
   const [hover, setHover] = useState<LonLat | null>(null)
   const [pin, setPin] = useState<LonLat | null>(null)
+  const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
+  const [viewResetRevision, setViewResetRevision] = useState(0)
   const point = pin ?? hover
 
   const selectPack = (name: string | null) => {
@@ -183,6 +206,11 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
     return !palette || displayedHeight.failed ? { url: packTopoUrl(pack, original) } : terrain
   }, [conditionLayer, pack, heightSource, original, palette, displayedHeight.failed, terrain, conditionPreview])
 
+  // The local backend's job for this region map, reported by the refinement form.
+  const packSource = useMemo(() => pack && !pack.startsWith('web-region-')
+    ? { kind: 'pack' as const, pack } : null, [pack])
+  const packJobs = useLocalRegionJob(packSource)
+
   if (staticMode) {
     return (
       <div className="flex justify-center p-4 md:pt-24">
@@ -235,7 +263,9 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
       subtitle={win ? t('regionWindow.summary', { lat: win.centerLat, lon: win.centerLon, spanKm: summary?.span_km ?? win.extentKmX }) : undefined}
       sourceControl={sourceControl}
       tools={win && !sourceControl ? packChooser : undefined}
-      status={win && <PackStatusBar hover={hover} window={win} />}
+      status={win && <PackStatusBar hover={hover} window={win} kmPerPx={kmPerPx}
+        onResetView={() => setViewResetRevision(revision => revision + 1)}
+        legend={palette && baseId === 'mapElevation' ? <RegionElevationLegend min={palette.min} max={palette.max} sea={palette.sea} /> : undefined} />}
       inspector={win && <ProbePanel point={point} window={win} active={baseId} source={source} fields={fields} probe={probe.data}
         showingOriginal={original} river={river} original={heightSource === 'input' ? terrainHeight.raster : originalHeight.raster}
         refined={heightSource !== 'input' ? terrainHeight.raster : undefined} />}
@@ -243,6 +273,14 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
       layers={win && <RegionLayerPanel availableBase={availableBase}
         value={baseId} onSelect={setRequestedBase} compare={canCompare ? { original: showOriginal, onChange: setShowOriginal } : undefined}
         notice={meta?.refined?.td_revision && !meta?.condition_layers?.grid.length ? 'missingGrid' : undefined}
+        notes={{
+          elevationTier: t('source.raster', { tier: rasterTier(meta?.input.grid.w ?? 0) }),
+          meshCells: typeof meta?.input.cell_pitch_km === 'number' && meta.input.grid.w
+            ? Math.round((4 * Math.PI * (meta.input.radius_km ?? 6371) ** 2) / meta.input.cell_pitch_km ** 2) : null,
+          gridSize: condition?.raster?.width ?? (win ? terrainConditionSide(win.extentKmX) : null),
+          runoffFallback: !meta?.condition_layers?.source.includes('runoff'),
+          pending: meta ? regionFieldLayers.filter(layer => !availableBase.has(layer) || !regionFieldSource(meta, layer, source)) : undefined,
+        }}
         conditions={choices.length ? { source, choices, onChange: setRequestedSource } : undefined}
         rasterSize={condition?.raster && `${condition.raster.width} × ${condition.raster.height}`}
         graticule={{ opacity: graticule, onChange: setGraticule }}
@@ -254,16 +292,17 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
             {pack && meta?.height_source && <PackElevationDownload key={`${pack}:${original ? 'input' : meta.height_source}`}
               pack={pack} source={original ? 'input' : meta.height_source} input={meta.input} summary={summary} />}
             {meta?.height_source === null && <p className="text-xs text-gray-400">{t('packs.export.noNumeric')}</p>}
-            {refinementPack && <TerrainCompute><RegionRefinementPanel source={{ kind: 'pack', pack: refinementPack }} globalReturn={regionReturn}
-              resultUrl={(result) => {
+            {refinementPack && <TerrainCompute jobs={packJobs} local={{ source: { kind: 'pack', pack: refinementPack }, elevation: packElevation(meta), globalReturn: regionReturn,
+              resultUrl: (result) => {
                 const params = new URLSearchParams(searchParams)
                 params.set('pack', result)
                 return `/packs?${params}`
-              }} /></TerrainCompute>}
+              } }} />}
       </>}>
       {win ? <><PackMap window={win} base={base} loading={!base && (conditionLayer ? Boolean(condition && !condition.failed) : Boolean(heightSource))} context={context}
         rivers={original || !riverOpacity ? null : rivers.data ?? null} riverOpacity={riverOpacity}
-        graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin} />
+        graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin}
+        onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
         {condition?.failed && <p role="alert" className="absolute left-3 top-3 z-[500] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-red-300">
           {t('packs.conditions.unavailable')}</p>}</> : (
         <div className="max-w-lg space-y-2 px-3 py-5 text-sm text-gray-300 sm:px-4">

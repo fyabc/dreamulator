@@ -1,52 +1,84 @@
-import { elevationPng, elevationTiff, readElevationNpy, readElevationPng, resizeElevation, sampleGlobalElevation,
-  type ElevationFormat, type ElevationRaster } from '../viewers/packs/elevationRaster'
+import {
+  elevationPng, elevationTiff, readElevationNpy, readElevationPng, resizeElevation, sampleGlobalElevation,
+  type ElevationFormat, type ElevationRaster,
+} from '../viewers/packs/elevationRaster'
 import type { PackWindow } from '../viewers/packs/packCoords'
 
+/**
+ * Every reply echoes the request's `requestId`: one worker serves several
+ * requests in a row, and a reply to a superseded request must not be mistaken
+ * for the current one.
+ */
 export type ElevationWorkerRequest =
-  | { kind: 'global'; blob: Blob; min: number; max: number; window: PackWindow; pixelCentres: boolean; context?: PackWindow | null }
+  | {
+    kind: 'global'; blob: Blob; min: number; max: number; window: PackWindow; pixelCentres: boolean; context?: PackWindow | null
+    /** Identifies the blob across requests, so the decoded form can be reused. */
+    cacheKey?: number
+  }
   | { kind: 'context'; blob: Blob; min: number; max: number; window: PackWindow; pixelCentres: boolean }
   | { kind: 'project-png'; blob: Blob; min: number; max: number; maxSide: number }
   | { kind: 'project-raster'; raster: ElevationRaster }
   | { kind: 'pack'; blob: Blob; previewSide?: number }
   | { kind: 'export'; size: number | null; format: ElevationFormat; metadata: Record<string, unknown>; raster?: ElevationRaster }
 
+export type ElevationWorkerRequestEnvelope = ElevationWorkerRequest & { requestId?: number }
+
 export type ElevationWorkerResult =
-  | { kind: 'preview'; raster: ElevationRaster; sourceWidth: number; sourceHeight: number }
-  | { kind: 'context'; raster: ElevationRaster }
-  | { kind: 'ready'; width: number; height: number }
-  | { kind: 'file'; blob: Blob }
-  | { kind: 'error' }
+  /** `coarse` marks a quick first picture of a selection, replaced by the full one that follows. */
+  | { kind: 'preview'; raster: ElevationRaster; sourceWidth: number; sourceHeight: number; coarse: boolean; requestId?: number }
+  | { kind: 'context'; raster: ElevationRaster; requestId?: number }
+  | { kind: 'ready'; width: number; height: number; requestId?: number }
+  | { kind: 'file'; blob: Blob; requestId?: number }
+  | { kind: 'error'; requestId?: number }
+
+/** Side of the quick first picture of a selection, in pixels. */
+const COARSE_PREVIEW_SIZE = 160
 
 let source: ElevationRaster | undefined
 let window: PackWindow | undefined
 let pixelCentres = false
+let decodedKey: number | undefined
 
-self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequest>) => {
+self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequestEnvelope>) => {
+  const requestId = data.requestId
+  const reply = (message: ElevationWorkerResult, transfer?: Transferable[]) => {
+    const envelope = { ...message, requestId } satisfies ElevationWorkerResult
+    if (transfer) self.postMessage(envelope, { transfer })
+    else self.postMessage(envelope)
+  }
   try {
     if (data.kind === 'global') {
-      source = await readElevationPng(data.blob, data.min, data.max)
+      if (data.cacheKey === undefined || data.cacheKey !== decodedKey || !source) {
+        source = await readElevationPng(data.blob, data.min, data.max)
+        decodedKey = data.cacheKey
+      }
       window = data.window
       pixelCentres = data.pixelCentres
       const rowPitch = Math.PI * window.radiusKm / (pixelCentres ? source.height : Math.max(1, source.height - 1))
       const previewSize = Math.min(1024, Math.max(384, Math.ceil(window.extentKmY / rowPitch)))
+      // The quick picture comes first, so that a moved selection shows the
+      // right place at once while the full one is still being sampled.
+      if (previewSize > COARSE_PREVIEW_SIZE) {
+        const coarse = sampleGlobalElevation(source, window, COARSE_PREVIEW_SIZE, pixelCentres)
+        reply({ kind: 'preview', raster: coarse, sourceWidth: source.width, sourceHeight: source.height, coarse: true },
+          [coarse.values.buffer])
+      }
       const raster = sampleGlobalElevation(source, window, previewSize, pixelCentres)
-      const result: ElevationWorkerResult = { kind: 'preview', raster, sourceWidth: source.width, sourceHeight: source.height }
-      self.postMessage(result, { transfer: [raster.values.buffer] })
-      if (data.context) sendContext(source, data.context, pixelCentres)
+      reply({ kind: 'preview', raster, sourceWidth: source.width, sourceHeight: source.height, coarse: false }, [raster.values.buffer])
+      if (data.context) sendContext(source, data.context, pixelCentres, reply)
     } else if (data.kind === 'context') {
       const global = await readElevationPng(data.blob, data.min, data.max)
-      sendContext(global, data.window, data.pixelCentres)
+      sendContext(global, data.window, data.pixelCentres, reply)
     } else if (data.kind === 'project-png') {
       const view = new DataView(await data.blob.slice(0, 24).arrayBuffer())
       const width = view.getUint32(16)
       if (!width || width > data.maxSide || width !== view.getUint32(20)) throw new Error('Invalid source dimensions')
       const raster = await readElevationPng(data.blob, data.min, data.max)
-      self.postMessage({ kind: 'preview', raster, sourceWidth: raster.width, sourceHeight: raster.height } satisfies ElevationWorkerResult,
-        { transfer: [raster.values.buffer] })
+      reply({ kind: 'preview', raster, sourceWidth: raster.width, sourceHeight: raster.height, coarse: false }, [raster.values.buffer])
     } else if (data.kind === 'project-raster') {
       source = data.raster
       window = undefined
-      self.postMessage({ kind: 'ready', width: source.width, height: source.height } satisfies ElevationWorkerResult)
+      reply({ kind: 'ready', width: source.width, height: source.height })
     } else if (data.kind === 'pack') {
       source = readElevationNpy(await data.blob.arrayBuffer())
       window = undefined
@@ -54,10 +86,9 @@ self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequest>) => {
         const { width, height } = source
         const scale = Math.min(1, data.previewSide / Math.max(width, height))
         const raster = resizeElevation(source, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
-        self.postMessage({ kind: 'preview', raster, sourceWidth: width, sourceHeight: height } satisfies ElevationWorkerResult,
-          { transfer: [raster.values.buffer] })
+        reply({ kind: 'preview', raster, sourceWidth: width, sourceHeight: height, coarse: false }, [raster.values.buffer])
         self.close()
-      } else self.postMessage({ kind: 'ready', width: source.width, height: source.height } satisfies ElevationWorkerResult)
+      } else reply({ kind: 'ready', width: source.width, height: source.height })
     } else {
       const { size } = data
       const input = data.raster ?? source
@@ -67,15 +98,17 @@ self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequest>) => {
         : resizeElevation(input, Math.max(1, Math.round(size * input.width / longest)),
           Math.max(1, Math.round(size * input.height / longest))))
       const blob = data.format === 'png' ? await elevationPng(raster, data.metadata) : elevationTiff(raster, data.metadata)
-      self.postMessage({ kind: 'file', blob } satisfies ElevationWorkerResult)
+      reply({ kind: 'file', blob })
     }
   } catch (error) {
     console.error('[regionElevation.worker]', error)
-    self.postMessage({ kind: 'error' } satisfies ElevationWorkerResult)
+    reply({ kind: 'error' })
   }
 }
 
-function sendContext(source: ElevationRaster, frame: PackWindow, pixelCentres: boolean) {
+type Reply = (message: ElevationWorkerResult, transfer?: Transferable[]) => void
+
+function sendContext(source: ElevationRaster, frame: PackWindow, pixelCentres: boolean, reply: Reply) {
   const raster = sampleGlobalElevation(source, frame, 768, pixelCentres)
-  self.postMessage({ kind: 'context', raster } satisfies ElevationWorkerResult, { transfer: [raster.values.buffer] })
+  reply({ kind: 'context', raster }, [raster.values.buffer])
 }

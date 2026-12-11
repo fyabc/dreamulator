@@ -40,6 +40,8 @@ class RegionPlan(BaseModel):
     native_resolution_km: float | None = None
     preserve_wavelength_km: float | None = None
     river_threshold: int | None = None
+    seed: int = 42
+    residual_gain: float = 1.0
 
 
 class RegionJob(BaseModel):
@@ -111,7 +113,8 @@ class RegionJobs:
         error = None
         try:
             available = available_memory_bytes()
-            if available is None or available // 2 < RSS_LIMIT:
+            # The job must be able to hold its whole budget.
+            if available is None or available < RSS_LIMIT:
                 raise RuntimeError("Not enough available RAM for the region refinement budget")
             if not cancelled.is_set():
                 work.root.mkdir(parents=True, exist_ok=True)
@@ -148,6 +151,8 @@ class RegionJobs:
                     "native_resolution_km": job.plan.native_resolution_km,
                     "preserve_wavelength_km": job.plan.preserve_wavelength_km,
                     "river_threshold": job.plan.river_threshold,
+                    "seed": job.plan.seed,
+                    "residual_gain": job.plan.residual_gain,
                     "pack": str(work.pack) if work.pack else None,
                     "export_args": work.export_args,
                     "limit": RSS_LIMIT,

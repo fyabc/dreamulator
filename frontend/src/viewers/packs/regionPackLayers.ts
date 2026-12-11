@@ -19,6 +19,29 @@ export type RegionFieldLayer = typeof regionFieldLayers[number]
 export type RegionPackBaseLayer = typeof regionPackBaseLayers[number]
 export type RegionRasterSource = 'source' | 'grid'
 
+/** Where a refinement input comes from and what the viewer can say about it. */
+export type RegionFieldRole = 'condition' | 'hydrology'
+export type RegionFieldOrigin = 'elevation' | 'climate' | 'derived'
+
+/**
+ * The refinement input list, in pipeline order.  Terrain Diffusion reads the
+ * five `condition` fields; the `hydrology` fields only feed the river and lake
+ * extraction that follows it.  `origin` is what the row's source label says:
+ * elevation (truth / mesh / import), climate (model grid) or derived (computed
+ * from other fields rather than being a primary input).
+ */
+export const regionInputRoles: Record<RegionFieldLayer, { role: RegionFieldRole; origin: RegionFieldOrigin }> = {
+  terrain: { role: 'condition', origin: 'elevation' },
+  temperature: { role: 'condition', origin: 'climate' },
+  temperatureStd: { role: 'condition', origin: 'climate' },
+  precipitation: { role: 'condition', origin: 'climate' },
+  precipitationCv: { role: 'condition', origin: 'climate' },
+  runoff: { role: 'hydrology', origin: 'derived' },
+}
+
+export const regionConditionInputLayers = regionConditionLayers
+export const regionHydrologyInputLayers = ['runoff'] as const satisfies readonly RegionFieldLayer[]
+
 export function regionConditionSources(meta: PackMeta | null) {
   return (['source', 'grid'] as const).filter(source =>
     regionConditionLayers.some(layer => meta?.condition_layers?.[source].includes(regionFields[layer].field)))

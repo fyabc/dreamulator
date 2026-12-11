@@ -70,6 +70,15 @@ export function meshTextureDimensions(meta: MapMetadata | null | undefined) {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
+/**
+ * Ground distance between two neighbouring rows of an equirectangular raster.
+ * It mirrors the backend's `raster_row_spacing_km`, the scale a region pack
+ * records for a selection cut from the truth raster.
+ */
+export function rasterRowSpacingKm(width: number, height: number, radiusKm: number) {
+  return Math.PI * radiusKm * Math.max(2 / width, 1 / height)
+}
+
 export function importedRasterSpacingKm(meta: MapMetadata, width: number, height: number, radiusKm: number) {
   const provenance = meta.elevation_import
   if (!provenance || provenance.was_resampled || width !== 2 * height || height < 2 ||

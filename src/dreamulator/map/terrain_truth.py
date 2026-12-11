@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
@@ -100,6 +101,20 @@ def read_truth(planet_dir: Path) -> TruthRaster | None:
 
     meta: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
     return TruthRaster(values=tifffile.imread(tiff), meta=meta)
+
+
+def truth_grid(planet_dir: Path) -> tuple[int, int] | None:
+    """Pixel size of the truth raster, read from its manifest alone; None without one."""
+    manifest = PlanetLayout.for_planet(planet_dir).read_path("truth_json")
+    if manifest is None:
+        return None
+    meta: dict[str, Any] = json.loads(manifest.read_text(encoding="utf-8"))
+    return int(meta["width"]), int(meta["height"])
+
+
+def raster_row_spacing_km(width: int, height: int, radius_km: float) -> float:
+    """Ground distance between two neighbouring rows of an equirectangular raster."""
+    return math.pi * radius_km * max(2.0 / width, 1.0 / height)
 
 
 #: PNG compression of the browser rendition: level 6 lands within 2 % of the

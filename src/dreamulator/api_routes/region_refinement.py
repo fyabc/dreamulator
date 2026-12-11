@@ -13,13 +13,24 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from dreamulator.api_routes.packs import _input_meta, _pack_dir
 from dreamulator.branch_manager import BranchManager
-from dreamulator.build_jobs import BuildBusyError
+from dreamulator.build_jobs import BuildBusyError, local_compute_slot
 from dreamulator.map.elevation_input import native_elevation_spacing_km, world_elevation_source
 from dreamulator.map.export import find_mesh_file
+from dreamulator.map.layout import PlanetLayout
 from dreamulator.map.manager import MapManager
 from dreamulator.map.region_export import read_radius_km, region_window
+from dreamulator.map.terrain_truth import raster_row_spacing_km, truth_grid
 from dreamulator.media.terrain_blend import RefinementMode
-from dreamulator.media.terrain_refine import REFINE_FACTOR, _td_python, td_compute_device
+from dreamulator.media.terrain_refine import (
+    REFINE_FACTOR,
+    TD_MAX_RESIDUAL_GAIN,
+    TD_MAX_SEED,
+    TD_MIN_RESIDUAL_GAIN,
+    TD_SEED,
+    TdUnavailableError,
+    td_checkout,
+    td_compute_device,
+)
 from dreamulator.region_jobs import (
     MAX_SPAN_KM,
     PACK_SIZES,
@@ -43,6 +54,10 @@ class ProcessingOptions(BaseModel):
     native_resolution_km: float | None = Field(default=None, gt=0)
     preserve_wavelength_km: float | None = Field(default=None, gt=0)
     river_threshold: int | None = Field(default=None, ge=1, le=2**31 - 1, strict=True)
+    seed: int | None = Field(default=None, ge=0, le=TD_MAX_SEED, strict=True)
+    residual_gain: float | None = Field(
+        default=None, ge=TD_MIN_RESIDUAL_GAIN, le=TD_MAX_RESIDUAL_GAIN
+    )
 
 
 class RegionSelection(ProcessingOptions):
@@ -65,25 +80,19 @@ RegionSource = Annotated[RegionSelection | RegionPackSource, Field(discriminator
 
 
 def _configured_td() -> Path:
-    location = os.environ.get("DREAMULATOR_TD_DIR")
-    if not location:
-        raise HTTPException(
-            503, "Set DREAMULATOR_TD_DIR to a configured Terrain Diffusion checkout"
-        )
-    td = Path(location).resolve()
+    """The TD checkout refinement uses; 503 with a plain message when there is none."""
     try:
-        _td_python(td)
-    except FileNotFoundError as exc:
-        raise HTTPException(
-            503, "The configured Terrain Diffusion Python environment is missing"
-        ) from exc
-    return td
+        return td_checkout().path
+    except TdUnavailableError as exc:
+        raise HTTPException(503, exc.message) from exc
 
 
 class RegionDevice(BaseModel):
     kind: Literal["gpu", "cpu", "unavailable"]
     name: str | None = None
     reason: str | None = None
+    """Where the TD checkout came from: the DREAMULATOR_TD_DIR variable or an automatic search."""
+    location: Literal["environment", "detected"] | None = None
 
 
 def _device_unavailable(reason: str) -> RegionDevice:
@@ -93,37 +102,46 @@ def _device_unavailable(reason: str) -> RegionDevice:
 @router.get("/device")
 def region_device() -> RegionDevice:
     try:
-        td = _configured_td()
-    except HTTPException as exc:
-        detail = str(exc.detail)
-        if "DREAMULATOR_TD_DIR" in detail:
-            return _device_unavailable("td_dir_missing")
-        if "Python environment" in detail:
-            return _device_unavailable("td_python_missing")
-        return _device_unavailable("td_config")
-    except (OSError, ValueError, subprocess.SubprocessError):
+        checkout = td_checkout()
+    except TdUnavailableError as exc:
+        return _device_unavailable(exc.reason)
+    except (OSError, ValueError):
         return _device_unavailable("td_config")
     try:
-        name = td_compute_device(td)
+        name = td_compute_device(checkout.path)
     except (OSError, ValueError, subprocess.SubprocessError):
         return _device_unavailable("device_probe_failed")
-    return RegionDevice(kind="gpu", name=name) if name else RegionDevice(kind="cpu")
+    device = RegionDevice(kind="gpu", name=name) if name else RegionDevice(kind="cpu")
+    device.location = checkout.source
+    return device
 
 
-def _environment(mode: RefinementMode) -> Path | None:
+def _environment(mode: RefinementMode, *, starting: bool) -> Path | None:
     td = _configured_td() if mode != RefinementMode.HYDROLOGY else None
-    available = available_memory_bytes()
-    if available is None or available // 2 < RSS_LIMIT:
-        raise HTTPException(503, "Web refinement requires at least 16 GiB of available RAM")
+    # Memory is checked when a job starts, not when its plan is previewed: a
+    # running job holds much of it, and a plan only describes the run. The job
+    # must be able to hold its whole budget.
+    if starting:
+        available = available_memory_bytes()
+        if available is None or available < RSS_LIMIT:
+            raise HTTPException(503, "Web refinement requires at least 8 GiB of available RAM")
     return td
 
 
-def _plan(source: RegionSelection | RegionPackSource) -> tuple[RegionPlan, RegionWork]:
+def _plan(
+    source: RegionSelection | RegionPackSource, *, starting: bool = False
+) -> tuple[RegionPlan, RegionWork]:
     spacing = source.native_resolution_km
     wavelength = source.preserve_wavelength_km
     if source.mode != RefinementMode.BLEND and (spacing is not None or wavelength is not None):
         raise HTTPException(422, "Native spacing and wavelength are only used by the blend mode")
-    td = _environment(source.mode)
+    if source.mode != RefinementMode.REDRAW and source.residual_gain is not None:
+        raise HTTPException(422, "Residual gain is only used by the redraw mode")
+    # Another job holds the memory and the compute slot. Saying so is more
+    # accurate than reporting a shortage of memory for a run that cannot start.
+    if starting and local_compute_slot.locked():
+        raise HTTPException(409, "Another local compute job is already active")
+    td = _environment(source.mode, starting=starting)
     override = os.environ.get("DREAMULATOR_PACKS_DIR")
     native: float | None = None
     if isinstance(source, RegionPackSource):
@@ -168,7 +186,7 @@ def _plan(source: RegionSelection | RegionPackSource) -> tuple[RegionPlan, Regio
             raise HTTPException(404, "World or branch not found") from exc
         if map_dir is None or meta_world is None or find_mesh_file(map_dir) is None:
             raise HTTPException(422, "Build the world terrain before refining this selection")
-        if not (map_dir / "climate_monthly.msgpack").is_file():
+        if not PlanetLayout.for_planet(map_dir, source.planet).exists("climate_monthly_msgpack"):
             raise HTTPException(422, "This selection needs monthly climate from a world build")
         radius = read_radius_km(map_dir, world)
         span = source.span_km
@@ -178,8 +196,13 @@ def _plan(source: RegionSelection | RegionPackSource) -> tuple[RegionPlan, Regio
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         pixels = source.input_px
+        # Same preference as `region pack`, which cuts the selection: the truth
+        # raster, then an imported source, then the pitch of the model mesh.
+        truth = truth_grid(map_dir)
         native = (
-            native_elevation_spacing_km(retained[0], radius)
+            raster_row_spacing_km(*truth, radius)
+            if truth is not None
+            else native_elevation_spacing_km(retained[0], radius)
             if retained is not None
             else round(radius * math.sqrt(4 * math.pi / meta_world.voronoi_num_cells), 2)
         )
@@ -232,6 +255,10 @@ def _plan(source: RegionSelection | RegionPackSource) -> tuple[RegionPlan, Regio
         native_resolution_km=spacing,
         preserve_wavelength_km=wavelength,
         river_threshold=source.river_threshold,
+        seed=source.seed if source.seed is not None else TD_SEED,
+        residual_gain=(
+            source.residual_gain if source.residual_gain is not None else TD_MIN_RESIDUAL_GAIN
+        ),
     ), work
 
 
@@ -243,7 +270,7 @@ def plan_refinement(source: RegionSource) -> RegionPlan:
 
 @router.post("/jobs", status_code=202)
 def start_refinement(source: RegionSource, tasks: BackgroundTasks) -> RegionJob:
-    plan, work = _plan(source)
+    plan, work = _plan(source, starting=True)
     try:
         job = region_jobs.reserve(plan)
     except BuildBusyError as exc:

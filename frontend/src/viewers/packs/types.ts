@@ -34,7 +34,7 @@ export interface PackInputMeta {
   grid: { w: number; h: number }
   extent_km: { x: number; y: number }
   km_per_px?: { x: number; y: number }
-  source?: { canvas?: string }
+  source?: { canvas?: string; elevation?: { kind?: string } }
   climate?: {
     biome?: { legend?: Record<string, string>; missing?: number }
     koppen?: { legend?: Record<string, string>; missing?: number }
@@ -79,7 +79,16 @@ export type RegionRefinementMode = 'redraw' | 'blend' | 'hydrology'
 export type RegionRefinementSource = ({ kind: 'pack'; pack: string } | {
   kind: 'world'; world: string; planet: string; branch: string | null; lat: number; lon: number; span_km: number
   input_px?: number
-}) & { mode?: RegionRefinementMode; native_resolution_km?: number; preserve_wavelength_km?: number; river_threshold?: number }
+}) & {
+  mode?: RegionRefinementMode
+  native_resolution_km?: number
+  preserve_wavelength_km?: number
+  river_threshold?: number
+  /** Scale of the model's small relief, 1 to 3, for a redraw only; 1 is a plain redraw. */
+  residual_gain?: number
+  /** Random seed of the redraw or blend, 0 to 2³¹ − 1; omitted for the server's default. */
+  seed?: number
+}
 
 export interface RegionRefinementPlan {
   span_km: number
@@ -90,12 +99,16 @@ export interface RegionRefinementPlan {
   native_resolution_km: number | null
   preserve_wavelength_km: number | null
   river_threshold: number | null
+  seed: number
+  residual_gain: number
 }
 
 export interface RegionDevice {
   kind: 'gpu' | 'cpu' | 'unavailable'
   name: string | null
   reason?: string | null
+  /** How the TD checkout was located: the DREAMULATOR_TD_DIR variable or an automatic search. */
+  location?: 'environment' | 'detected' | null
 }
 
 export interface RegionRefinementJob {

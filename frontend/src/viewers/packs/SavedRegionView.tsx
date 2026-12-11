@@ -17,6 +17,9 @@ import RegionLayerPanel from './RegionLayerPanel'
 import { RegionDataSourceSelect } from './RegionResultSelector'
 import { currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { useRegionContext } from './useRegionContext'
+import RegionElevationLegend from './RegionElevationLegend'
+import { terrainConditionSide } from './terrainConditions'
+import { rasterTier } from '../map/elevationSource'
 import TerrainCompute, { type BrowserTerrainResult } from './TerrainCompute'
 import { useElevationPreview } from './useElevationPreview'
 import { useBrowserRegionConditions } from './useBrowserRegionConditions'
@@ -67,6 +70,8 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
   const [compare, setCompare] = useState(false)
   const [hover, setHover] = useState<LonLat | null>(null)
   const [pin, setPin] = useState<LonLat | null>(null)
+  const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
+  const [viewResetRevision, setViewResetRevision] = useState(0)
   const [graticule, setGraticule] = useState(0)
   const { window, min, max, sea, sourceStepKm } = source.frame
   const span = window.extentKmX
@@ -98,7 +103,9 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
           navigate(projectRegionPath(projectId, id || source.id, source.location?.branch))
         }
       }} />}
-    status={<PackStatusBar hover={hover} window={window} />}
+    status={<PackStatusBar hover={hover} window={window} kmPerPx={kmPerPx}
+      onResetView={() => setViewResetRevision(revision => revision + 1)}
+      legend={displayed ? <RegionElevationLegend min={min} max={max} sea={sea} /> : undefined} />}
     inspector={<ProbePanel point={pin ?? hover} window={window} original={sourceRaster.data}
       refined={settings ? selected : undefined} showingOriginal={compare || displayed === sourceRaster.data}
       fields={conditions.fields} active={conditions.active} source={conditions.conditionSource?.source} />}
@@ -106,6 +113,9 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
     layers={<RegionLayerPanel notice={settings ? settings.conditioning ? settings.conditioning.climate ? undefined : 'elevationOnly' : 'missingGrid' : undefined}
       availableBase={conditions.available} value={conditions.active} onSelect={conditions.setSelected}
       conditions={conditions.conditionSource} rasterSize={conditions.raster && `${conditions.raster.width} × ${conditions.raster.height}`}
+      notes={{ elevationTier: map('source.raster', { tier: rasterTier(sourceRaster.data?.width ?? 0) }),
+        gridSize: conditions.raster?.width ?? terrainConditionSide(span),
+        runoffFallback: !settings?.conditioning?.climate }}
       graticule={{ opacity: graticule, onChange: setGraticule }}
       compare={settings ? { original: compare, onChange: setCompare } : undefined} />}
     canRefine={canRefine} regionTools={<>
@@ -149,7 +159,8 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
   </>}>
     {selected ? <PackMap window={window} base={conditions.layer ? conditions.preview : preview}
       loading={!!conditions.layer && !conditions.preview} context={context} rivers={null} graticuleOpacity={graticule}
-      pin={pin} onHover={setHover} onLockPoint={setPin} />
+      pin={pin} onHover={setHover} onLockPoint={setPin}
+      onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
       : <p role={unreadable ? 'alert' : 'status'} className="absolute inset-0 grid place-content-center p-4 text-center text-sm text-gray-400">
         {unreadable ? t('unreadable') : map('packs.loadingBase')}
       </p>}

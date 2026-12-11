@@ -107,10 +107,15 @@
   "experimental": {
     "toggle": "Experimental features"
   },
+  "computeBackend": {
+    "choose": "Switch compute location",
+    "auto": "Automatic",
+    "autoHint": "Uses the available backend with the highest priority."
+  },
   "settings": {
     "nav": "Settings",
     "title": "Settings",
-    "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, and developer options live.",
+    "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, compute device notes, and developer options live.",
     "mapDisplay": {
       "title": "Map Display",
       "desc": "Configure live 2D and 3D map rendering; changes take effect immediately.",
@@ -162,6 +167,12 @@
       "mapToStellar": "2D global map → zoom out to stellar system",
       "mapToRegion": "2D global map → zoom in to regional map",
       "regionToGlobal": "Regional map → zoom out to global map"
+    },
+    "compute": {
+      "title": "Compute devices",
+      "desc": "The GPUs and environments that terrain refinement can use. To choose where a run happens, use Where to compute in the refinement panel.",
+      "help": "- **The browser’s GPU is chosen by the system.** A page cannot pick a GPU; on a two-GPU laptop it usually gets the integrated one.\n- **To use the discrete GPU**, set the browser to High performance under Windows Settings → System → Display → Graphics, then fully quit and restart the browser.\n- **An outdated driver** keeps the browser from offering that GPU.\n- **The local backend is not subject to this**; it uses a CUDA GPU directly.",
+      "lookup": "- **The local environment** is looked up in the folder named by `DREAMULATOR_TD_DIR`, then in a `terrain-diffusion` folder up to three levels inside the working directory and this repository, then next to them. A folder found this way is marked “found automatically”."
     },
     "developer": {
       "title": "Developer & Experimental",

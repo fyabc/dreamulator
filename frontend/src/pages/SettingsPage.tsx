@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import LanguageSwitcher from '../components/LanguageSwitcher'
+import ComputeDeviceSettings from '../components/compute/ComputeDeviceSettings'
 import { experimentalFeaturesAvailable } from '../api/mode'
 import { developerModeAvailable, useDeveloperMode, useDevModeStore } from '../stores/devModeStore'
 import { useExperimentalStore } from '../stores/experimentalStore'
@@ -145,6 +146,9 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
           ))}
         </div>
       </section>
+
+      {/* Compute devices: the GPU the browser offers and the local backend's environment */}
+      <ComputeDeviceSettings card={card} />
 
       {/* Developer & Experimental */}
       {developerModeAvailable && (

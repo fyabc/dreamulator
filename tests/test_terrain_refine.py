@@ -38,3 +38,11 @@ def test_td_python_prefers_windows_layout(tmp_path: Path) -> None:
 def test_td_python_missing_venv_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="terrain-diffusion venv not found"):
         _td_python(tmp_path / "nowhere")
+
+
+def test_td_driver_script_has_no_python_suffix() -> None:
+    """A development server with auto-reload restarts on any new *.py below the
+    working directory, which would drop a running refinement."""
+    from dreamulator.media import terrain_refine
+
+    assert not terrain_refine._TD_DRIVER_NAME.endswith(".py")

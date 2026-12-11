@@ -370,6 +370,75 @@ def test_td_condition_driver_converts_surface_temperature_once(
     np.testing.assert_array_equal(tifffile.imread(tmp_path / "tiffs/temperature.tif"), expected)
 
 
+def test_td_infer_driver_passes_the_seed_and_scales_the_residual(tmp_path: Path) -> None:
+    """The driver hands the seed to the entry; stronger details scale the decoder residual."""
+    package = tmp_path / "terrain-diffusion" / "terrain_diffusion" / "inference"
+    package.mkdir(parents=True)
+    (package.parent / "__init__.py").touch()
+    (package / "__init__.py").touch()
+    # Stands in for the upstream entry, with the interface the driver relies on.
+    (package / "world_pipeline.py").write_text(
+        "class WorldPipeline:\n"
+        "    def __init__(self, kwargs):\n"
+        "        self.kwargs = kwargs\n"
+        "\n"
+        "    @classmethod\n"
+        "    def from_pretrained(cls, name, token=None, **kwargs):\n"
+        "        return cls({'residual_std': 1.25, 'seed': kwargs.get('seed')})\n",
+        encoding="utf-8",
+    )
+    (package / "tiff_export.py").write_text(
+        "import json\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "\n"
+        "from terrain_diffusion.inference.world_pipeline import WorldPipeline\n"
+        "\n"
+        "\n"
+        "def main(args=None, standalone_mode=False):\n"
+        "    args = sys.argv[1:] if args is None else args\n"
+        "    seed = int(args[args.index('--seed') + 1])\n"
+        "    world = WorldPipeline.from_pretrained(args[0], seed=seed)\n"
+        "    Path(args[2]).write_text(\n"
+        "        json.dumps({'args': args, 'residual_std': world.kwargs['residual_std'],\n"
+        "                    'seed': world.kwargs['seed'], 'cwd': Path.cwd().name}),\n"
+        "        encoding='utf-8',\n"
+        "    )\n"
+        "\n"
+        "\n"
+        "if __name__ == '__main__':\n"
+        "    main()\n",
+        encoding="utf-8",
+    )
+    driver = tmp_path / "driver.py"
+    driver.write_text(tr._TD_DRIVER, encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    for gain, expected in (("1", 1.25), ("2", 2.5)):
+        record = out / f"record-{gain}.json"
+        subprocess.run(
+            [
+                sys.executable,
+                str(driver),
+                "infer",
+                str(package.parent.parent),
+                str(out),
+                str(record),
+                "0.2,0.2,1.0,0.2,1.0",
+                "7",
+                gain,
+            ],
+            check=True,
+        )
+        run = json.loads(record.read_text(encoding="utf-8"))
+        # A plain redraw keeps the model's residual; stronger details double it.
+        assert run["residual_std"] == expected
+        assert run["seed"] == 7
+        assert run["args"][-4:] == ["--snr", "0.2,0.2,1.0,0.2,1.0", "--seed", "7"]
+        # The entry is found from the checkout, as it is when started there with `-m`.
+        assert run["cwd"] == "terrain-diffusion"
+
+
 def test_standalone_render_inputs_keep_ecology_missing(
     tmp_path: Path, local_files: tuple[Path, Path]
 ) -> None:

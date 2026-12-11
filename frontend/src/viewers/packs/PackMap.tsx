@@ -14,23 +14,31 @@
  * click pin use divIcons and a circleMarker instead.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import AtlasIcon from '../../components/AtlasIcon'
 import type { LonLat } from '../map/utils/mapCoords'
-import { kmToLonLat, lonLatToKm, regionFrameZooms, type PackWindow } from './packCoords'
+import { kmToLonLat, lonLatToKm, pictureBounds, regionContextWindow, regionFrameZooms, sameWindow, type PackWindow } from './packCoords'
+import { encodeRegionWindow, type RegionWindow } from '../map/regionWindow'
 import { projectedRegionGraticule } from './regionGraticule'
+import { createSelectionFrame, describeSelection, editedWindow } from './regionSelectionFrame'
+import { GLIDE_MS, glidedView, viewInFrame, type RegionView } from './regionViewGlide'
+import { minTerrainSpanKm } from './terrainTiles'
 import type { RiverData } from './types'
 import type { RegionContext } from './useRegionContext'
-import { createOvershootDetector } from '../map/crossScaleZoom'
+import { createOvershootDetector, MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 
 interface PackMapProps {
   window: PackWindow
-  /** Base image URL, or null while loading. */
-  base: { url: string; opacity?: number; pixelated?: boolean } | null
+  /**
+   * Base image URL, or null while loading. `window` is where the picture is
+   * registered when it is not a picture of the current selection: one kept
+   * from the previous selection while the new one is being sampled.
+   */
+  base: { url: string; opacity?: number; pixelated?: boolean; window?: PackWindow } | null
   context?: RegionContext | null
   loading?: boolean
   rivers: RiverData | null
@@ -41,7 +49,25 @@ interface PackMapProps {
   onLockPoint: (ll: LonLat) => void
   /** Fired when the user deliberately scrolls out past minZoom to return to the global map. */
   onZoomOutPastMin?: () => void
+  /** Reports the ground scale (kilometres per CSS pixel) for the status bar's scale bar. */
+  onScaleChange?: (kmPerPx: number) => void
+  /** Restore the default framing (centre and zoom of the window). */
+  viewResetRevision?: number
+  /**
+   * Lets the user move and resize the selection on the map: drag its border
+   * to move it, drag a corner to change its width. Needs the surround, which
+   * shows where the selection can go.
+   */
+  onSelectionChange?: (next: RegionWindow) => void
+  /**
+   * Withdraws the handles for the time a refinement runs: it computes on the
+   * selection it was started for.
+   */
+  selectionLocked?: boolean
 }
+
+/** Time a new picture takes to fade in over the one it replaces. */
+const CROSSFADE_MS = 180
 
 const GRATICULE_INK = '#8c7355'
 const RIVER_INK = '#2c5c82'
@@ -60,6 +86,12 @@ function boundsOf(w: PackWindow): L.LatLngBounds {
     [-w.extentKmY / 2, -w.extentKmX / 2],
     [w.extentKmY / 2, w.extentKmX / 2],
   )
+}
+
+/** Where a picture cut for another selection lies in the frame of the current one. */
+function keptBounds(picture: PackWindow, frame: PackWindow): L.LatLngBounds {
+  const [[south, west], [north, east]] = pictureBounds(picture, frame)
+  return L.latLngBounds([south, west], [north, east])
 }
 
 function degreeLabel(value: number, isLat: boolean): string {
@@ -92,16 +124,26 @@ export default function PackMap({
   onHover,
   onLockPoint,
   onZoomOutPastMin,
+  onScaleChange,
+  viewResetRevision = 0,
+  onSelectionChange,
+  selectionLocked = false,
 }: PackMapProps) {
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const rendererRef = useRef<L.Canvas | null>(null)
-  const baseRef = useRef<L.ImageOverlay | null>(null)
   const riversRef = useRef<L.LayerGroup | null>(null)
   const graticuleRef = useRef<L.LayerGroup | null>(null)
   const pinRef = useRef<L.CircleMarker | null>(null)
+  const baseLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
+  const contextLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
   const framingRef = useRef<{ window: PackWindow; mode: 'default' | 'fit' | 'custom' } | null>(null)
+  /** Where the map stood before the selection changed, in that selection's frame. */
+  const previousView = useRef<(RegionView & { window: PackWindow }) | null>(null)
+  const stopGlide = useRef<(() => void) | null>(null)
+  // A reader who asked the system to reduce motion gets the new frame at once.
+  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   const changeFrame = useRef<((showFullArea: boolean) => void) | null>(null)
   const hoverRef = useRef(onHover)
   const lockRef = useRef(onLockPoint)
@@ -113,6 +155,9 @@ export default function PackMap({
   hoverRef.current = onHover
   lockRef.current = onLockPoint
   zoomOutPastMinRef.current = onZoomOutPastMin
+  const scaleChangeRef = useRef(onScaleChange)
+  scaleChangeRef.current = onScaleChange
+  const appliedResetRevision = useRef(0)
 
   useEffect(() => {
     const element = containerRef.current
@@ -171,7 +216,8 @@ export default function PackMap({
       mapRef.current?.remove()
       mapRef.current = null
       rendererRef.current = null
-      baseRef.current = null
+      baseLayerRef.current = null
+      contextLayerRef.current = null
       riversRef.current = null
       graticuleRef.current = null
       pinRef.current = null
@@ -224,29 +270,86 @@ export default function PackMap({
     }
   }, [window])
 
-  const contextWindow = context?.window
+  // The surround is expected to cover three times the current selection,
+  // whichever selection its picture was last sampled for. Its identity follows
+  // the selection only, so that the framing does not rerun on every render.
+  const hasSurround = context !== null
+  const contextWindow = useMemo(() => hasSurround ? regionContextWindow(window) : null, [hasSurround, window])
   const frameAction = contextWindow ? 'context' : fullArea ? 'fill' : 'fit'
   useEffect(() => {
     const map = mapRef.current
     const container = containerRef.current
     if (!map || !container) return
     const bounds = boundsOf(window)
+    // A changed selection glides in from where the map stood: in the new
+    // frame that place is exactly where the dragged frame was released.
+    const previous = previousView.current
+    let from = previous && contextWindow && !sameWindow(previous.window, window)
+      ? viewInFrame(previous, window) : null
     if (framingRef.current?.window !== window) framingRef.current = { window, mode: 'default' }
     const framing = framingRef.current
     let applyingFrame = false
+    const useCustomFrame = () => {
+      if (applyingFrame) return
+      framing.mode = 'custom'
+      stopGlide.current?.()
+    }
+    // Ground scale of the map: one map unit is one kilometre (CRS.Simple), so
+    // the kilometres per CSS pixel follow directly from the window's pixel width.
+    const reportScale = () => {
+      const pixels = window.extentKmX * 2 ** map.getZoom()
+      if (pixels > 0) scaleChangeRef.current?.(window.extentKmX / pixels)
+    }
+    const glide = (start: RegionView, target: RegionView, minZoom: number) => {
+      if (reducedMotion || (Math.abs(start.x - target.x) < 0.5 && Math.abs(start.y - target.y) < 0.5 && start.zoom === target.zoom)) return
+      // The start can lie outside the new limits: the previous selection may be
+      // far away, or seen at another scale.
+      map.setMaxBounds(undefined)
+      map.setMinZoom(Math.min(minZoom, start.zoom))
+      applyingFrame = true
+      let animation = 0
+      const startedAt = performance.now()
+      const finish = () => {
+        cancelAnimationFrame(animation)
+        stopGlide.current = null
+        applyingFrame = false
+        map.setMaxBounds(contextWindow ? boundsOf(contextWindow) : bounds)
+        map.setMinZoom(minZoom)
+        reportScale()
+      }
+      const step = (now: number) => {
+        const view = glidedView(start, target, (now - startedAt) / GLIDE_MS)
+        map.setView([view.y, view.x] as L.LatLngExpression, view.zoom, { animate: false })
+        if ((now - startedAt) < GLIDE_MS) animation = requestAnimationFrame(step)
+        else finish()
+      }
+      stopGlide.current = finish
+      animation = requestAnimationFrame(step)
+    }
     const applyFrame = () => {
       const { clientWidth, clientHeight } = container
       if (!clientWidth || !clientHeight) return
       const zooms = regionFrameZooms(window, clientWidth, clientHeight)
       const contextZoom = contextWindow ? zooms.fit - 0.5 : zooms.fill
+      const minZoom = contextWindow
+        ? Math.min(contextZoom, regionFrameZooms(contextWindow, clientWidth, clientHeight).fill) : zooms.fit
       applyingFrame = true
       map.invalidateSize({ animate: false })
       map.setMaxZoom(Math.max(6, Math.ceil(zooms.fill) + 2))
-      map.setMinZoom(contextWindow ? Math.min(contextZoom, regionFrameZooms(contextWindow, clientWidth, clientHeight).fill) : zooms.fit)
-      if (framing.mode !== 'custom') map.setView(bounds.getCenter(), framing.mode === 'fit' ? zooms.fit : contextZoom, { animate: false })
+      map.setMinZoom(minZoom)
+      if (framing.mode !== 'custom') {
+        const target = { x: 0, y: 0, zoom: framing.mode === 'fit' ? zooms.fit : contextZoom }
+        if (from) {
+          map.setView([from.y, from.x] as L.LatLngExpression, from.zoom, { animate: false })
+          glide(from, target, minZoom)
+        } else map.setView(bounds.getCenter(), target.zoom, { animate: false })
+      }
+      // Only the framing right after the selection changed glides; a later one,
+      // as after a resize, rests on the new frame at once.
+      from = null
       applyingFrame = false
+      reportScale()
     }
-    const useCustomFrame = () => { if (!applyingFrame) framing.mode = 'custom' }
     map.setMaxBounds(contextWindow ? boundsOf(contextWindow) : bounds)
     applyFrame()
     changeFrame.current = (showFullArea) => {
@@ -256,49 +359,131 @@ export default function PackMap({
     }
     setFullArea(framing.mode === 'fit')
     map.on('dragstart zoomstart', useCustomFrame)
-    const resize = new ResizeObserver(applyFrame)
+    map.on('zoomend', reportScale)
+    // Observing reports the current size once; only a real change reframes, so
+    // that a glide that has just started is not cut short.
+    let size = `${container.clientWidth}×${container.clientHeight}`
+    const resize = new ResizeObserver(() => {
+      const next = `${container.clientWidth}×${container.clientHeight}`
+      if (next === size) return
+      size = next
+      applyFrame()
+    })
     resize.observe(container)
     return () => {
+      stopGlide.current?.()
       map.off('dragstart zoomstart', useCustomFrame)
+      map.off('zoomend', reportScale)
       resize.disconnect()
       changeFrame.current = null
+      try {
+        const centre = map.getCenter()
+        previousView.current = { x: centre.lng, y: centre.lat, zoom: map.getZoom(), window }
+      } catch {
+        // The map is already gone when the whole view unmounts.
+      }
     }
   }, [window, contextWindow])
 
+  // Reset button: back to the default centre and zoom, like a fresh load.
+  useEffect(() => {
+    if (viewResetRevision === appliedResetRevision.current) return
+    appliedResetRevision.current = viewResetRevision
+    changeFrame.current?.(false)
+  }, [viewResetRevision])
+
+  // Surround picture. A picture kept from the previous selection stays where
+  // it is on the ground until the new one has loaded.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const shown = contextLayerRef.current
+    if (!context) {
+      shown?.overlay.remove()
+      contextLayerRef.current = null
+      return
+    }
+    const bounds = sameWindow(context.window, window) ? boundsOf(context.window) : keptBounds(context.window, window)
+    if (shown?.key === context.url) {
+      shown.overlay.setBounds(bounds)
+      return
+    }
+    const overlay = L.imageOverlay(context.url, bounds, { pane: 'region-context', interactive: false, zIndex: 0 })
+    overlay.on('load', () => { shown?.overlay.remove() })
+    overlay.on('error', () => { overlay.remove(); if (contextLayerRef.current?.overlay === overlay) contextLayerRef.current = null })
+    contextLayerRef.current = { overlay, key: context.url }
+    overlay.addTo(map)
+  }, [context, window])
+
+  // The selection's dashed boundary always follows the current selection.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !context) return
     const bounds = boundsOf(window)
     const group = L.layerGroup([
-      L.imageOverlay(context.url, boundsOf(context.window), { pane: 'region-context', interactive: false, zIndex: 0 }),
       L.rectangle(bounds, { pane: 'region-boundary', color: '#071521', weight: 3, fill: false, interactive: false }),
       L.rectangle(bounds, { pane: 'region-boundary', color: '#e2f5ff', weight: 1.5, dashArray: '6 5', fill: false, interactive: false }),
     ]).addTo(map)
     return () => { group.remove() }
   }, [context, window])
 
-  // Base layer.
+  // Selection frame: its border moves the selection, its corners resize it.
+  // While a refinement runs the frame is withdrawn; the boundary stays drawn.
+  const selectionChange = useRef(onSelectionChange)
+  selectionChange.current = onSelectionChange
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !context || !onSelectionChange || selectionLocked) return
+    const frame = createSelectionFrame({
+      map, spanKm: window.extentKmX, minSpanKm: minTerrainSpanKm, maxSpanKm: MAX_REGION_SPAN_KM,
+      moveTitle: t('packs.frame.move'), resizeTitle: t('packs.frame.resize'),
+      describe: (edit) => describeSelection(edit, window),
+      onChange: (edit) => {
+        const next = editedWindow(edit, window)
+        const current: RegionWindow = { lat: window.centerLat, lon: window.centerLon, spanKm: window.extentKmX }
+        if (encodeRegionWindow(next) !== encodeRegionWindow(current)) selectionChange.current?.(next)
+      },
+    })
+    return () => frame.remove()
+  }, [window, context, onSelectionChange, selectionLocked, t])
+
+  // Base layer. A picture kept from the previous selection stays on the map,
+  // registered where it was cut, and fades out once the new one has loaded.
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    if (baseRef.current) {
-      map.removeLayer(baseRef.current)
-      baseRef.current = null
-    }
-    if (base) {
-      setBaseLoading(true)
-      const overlay = L.imageOverlay(base.url, boundsOf(window), {
-        opacity: base.opacity ?? 1,
-        className: base.pixelated ? 'atlas-region-field' : undefined,
-      })
-      overlay.setZIndex(-1)
-      overlay.on('load', () => setBaseLoading(false))
-      overlay.on('error', () => setBaseLoading(false))
-      baseRef.current = overlay
-      overlay.addTo(map)
-    } else {
+    const shown = baseLayerRef.current
+    if (!base) {
+      shown?.overlay.remove()
+      baseLayerRef.current = null
       setBaseLoading(false)
+      return
     }
+    const registered = base.window ?? window
+    const bounds = registered === window || sameWindow(registered, window) ? boundsOf(registered) : keptBounds(registered, window)
+    if (shown?.key === base.url) {
+      shown.overlay.setBounds(bounds)
+      return
+    }
+    if (!shown) setBaseLoading(true)
+    const overlay = L.imageOverlay(base.url, bounds, {
+      opacity: 0,
+      className: base.pixelated ? 'atlas-region-field' : undefined,
+    })
+    overlay.setZIndex(-1)
+    overlay.on('load', () => {
+      overlay.setOpacity(base.opacity ?? 1)
+      setBaseLoading(false)
+      if (shown) globalThis.setTimeout(() => { shown.overlay.remove() }, CROSSFADE_MS + 80)
+    })
+    overlay.on('error', () => {
+      overlay.remove()
+      if (baseLayerRef.current?.overlay === overlay) baseLayerRef.current = null
+      setBaseLoading(false)
+    })
+    baseLayerRef.current = { overlay, key: base.url }
+    overlay.addTo(map)
+    overlay.getElement()!.style.transition = `opacity ${CROSSFADE_MS}ms ease`
   }, [base, window])
 
   // Vector rivers — one multipolyline per (width class × regime).
@@ -404,7 +589,8 @@ export default function PackMap({
       </button>}
       {context && <div className="pointer-events-none absolute bottom-3 left-3 z-[500] flex max-w-[92%] items-center gap-2 rounded border border-space-border bg-space-bg/90 px-2 py-1 text-[11px] text-gray-200">
         <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-gray-100" />
-        {t(context.currentReference ? 'packs.frame.currentReference' : 'packs.frame.contextReference')}
+        {t(selectionLocked ? 'packs.frame.locked' : onSelectionChange ? 'packs.frame.editable'
+          : context.currentReference ? 'packs.frame.currentReference' : 'packs.frame.contextReference')}
       </div>}
       {(baseLoading || loading) && (
         <div className="absolute top-3 left-3 z-[500] pointer-events-none">
