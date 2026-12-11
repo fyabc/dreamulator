@@ -1,0 +1,133 @@
+"""Tests for the fixed-grid refinement tile store and on-demand window query."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import pytest
+
+from dreamulator.map.refinement_grid import RefinementChartSpec, make_global_grid
+from dreamulator.map.refinement_store import RefinementStore
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _analytic_elevation(lat_deg: np.ndarray, lon_deg: np.ndarray) -> np.ndarray:
+    """Smooth analytic elevation field on the sphere for exact stitching checks."""
+    lat_r = np.radians(lat_deg)
+    lon_r = np.radians(lon_deg)
+    return (1200.0 * np.cos(lat_r) * np.cos(2.0 * lon_r) + 500.0 * np.sin(3.0 * lat_r)).astype(
+        np.float32
+    )
+
+
+def _make_provider(pixels_per_cell: int):
+    def provider(
+        chart: RefinementChartSpec,
+        tile_row: int,
+        tile_col: int,
+        r0_cell: int,
+        c0_cell: int,
+        r1_cell: int,
+        c1_cell: int,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
+        tile_px = (r1_cell - r0_cell) * pixels_per_cell
+        pr, pc = np.mgrid[0:tile_px, 0:tile_px]
+        cell_r = r0_cell + (pr + 0.5) / pixels_per_cell - 0.5
+        cell_c = c0_cell + (pc + 0.5) / pixels_per_cell - 0.5
+        lat, lon = chart.cell_to_latlon(cell_r, cell_c)
+        return _analytic_elevation(lat, lon), {"algorithm": "analytic-test", "seed": 42}
+
+    return provider
+
+
+def test_store_roundtrip_checksum_and_coverage(tmp_path: Path) -> None:
+    grid = make_global_grid(6371.0)
+    store = RefinementStore(
+        tmp_path / "repo",
+        grid,
+        planet_id="planet_test",
+        conditioning_sha256="cond-sha",
+        tile_cells=4,
+        pixels_per_cell=16,
+    )
+    arr = np.full((64, 64), 321.5, dtype=np.float32)
+    rec = store.put_tile("90m", "default", "eq", 2, -1, arr, provenance={"seed": 7})
+    n_tiles = grid.chart("eq").width // 4
+    assert rec.tile_col == n_tiles - 1
+    assert store.has_tile("90m", "default", "eq", 2, -1)
+
+    reopened = RefinementStore.open(tmp_path / "repo")
+    loaded, rec2 = reopened.get_tile("90m", "default", "eq", 2, n_tiles - 1)
+    assert rec2 == rec
+    np.testing.assert_array_equal(loaded, arr)
+    assert reopened.coverage_summary("90m", "default") == {"eq": [(2, n_tiles - 1)]}
+
+    # Tampering triggers checksum error
+    npz_path = tmp_path / "repo/tiles/90m/default/eq" / f"r0002_c{n_tiles - 1:04d}.npz"
+    np.savez_compressed(npz_path, elevation_m=arr + 1.0)
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        reopened.get_tile("90m", "default", "eq", 2, -1)
+
+
+def test_query_window_caches_reuses_and_handles_antimeridian_and_boundaries(
+    tmp_path: Path,
+) -> None:
+    grid = make_global_grid(6371.0)
+    store = RefinementStore(
+        tmp_path / "repo",
+        grid,
+        planet_id="planet_test",
+        tile_cells=4,
+        pixels_per_cell=16,
+    )
+    provider = _make_provider(16)
+
+    # 1. Cold query at equator, then overlapping query reuses cached tiles
+    res_a = store.query_window(
+        0.0, 10.0, 150.0, tier_id="90m", profile_id="default", provider=provider, output_px=64
+    )
+    assert res_a.charts_used == ("eq",)
+    assert res_a.tiles_computed > 0
+    assert res_a.tiles_hit == 0
+    np.testing.assert_allclose(
+        res_a.elevation_m, _analytic_elevation(res_a.lat_deg, res_a.lon_deg), atol=2.0
+    )
+
+    res_b = store.query_window(
+        0.0, 10.5, 150.0, tier_id="90m", profile_id="default", provider=provider, output_px=64
+    )
+    assert res_b.tiles_hit > 0
+
+    # 2. Antimeridian wrap at lon=180°
+    res_wrap = store.query_window(
+        0.0, 180.0, 150.0, tier_id="90m", profile_id="default", provider=provider, output_px=64
+    )
+    assert res_wrap.charts_used == ("eq",)
+    np.testing.assert_allclose(
+        res_wrap.elevation_m, _analytic_elevation(res_wrap.lat_deg, res_wrap.lon_deg), atol=2.0
+    )
+
+    # 3. Boundary latitude crossing at 25°N blends eq + mid_n cleanly
+    res_bnd = store.query_window(
+        25.0, 20.0, 150.0, tier_id="90m", profile_id="default", provider=provider, output_px=64
+    )
+    assert set(res_bnd.charts_used) == {"eq", "mid_n"}
+    np.testing.assert_allclose(
+        res_bnd.elevation_m, _analytic_elevation(res_bnd.lat_deg, res_bnd.lon_deg), atol=2.5
+    )
+
+    # 4. Small local window near 25°N with blend_boundaries=False uses single chart via overlap
+    res_local = store.query_window(
+        25.0,
+        20.0,
+        80.0,
+        tier_id="90m",
+        profile_id="default",
+        provider=provider,
+        output_px=48,
+        blend_boundaries=False,
+    )
+    assert res_local.charts_used == ("mid_n",)
