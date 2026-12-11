@@ -9,7 +9,7 @@ import RegionElevationDownload from '../../components/map/RegionElevationDownloa
 import SaveProjectResult from '../../components/projects/SaveProjectResult'
 import { openProjectRaster } from '../../projects/elevationProject'
 import { getProject, projectKey } from '../../projects/projectStore'
-import { importedRasterSpacingKm } from '../map/elevationSource'
+import { importedRasterSpacingKm, rasterTier } from '../map/elevationSource'
 import RegionRefinementPanel from './RegionRefinementPanel'
 import TerrainCompute, { type BrowserTerrainResult } from './TerrainCompute'
 import { regionPackWindow, type RegionWindow } from '../map/regionWindow'
@@ -23,6 +23,10 @@ import { RegionDataSourceSelect } from './RegionResultSelector'
 import { currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { regionContextWindow } from './packCoords'
 import { useRegionElevation, type ElevationInput } from './useRegionElevation'
+import { useRegionElevationSource } from './useRegionElevationSource'
+import RegionElevationLegend from './RegionElevationLegend'
+import LayerSourceSelect from '../../components/map/LayerSourceSelect'
+import type { LayerSourceModel } from '../../hooks/useLayerSource'
 import { useElevationPreview } from './useElevationPreview'
 import { useBrowserRegionConditions } from './useBrowserRegionConditions'
 import type { ElevationFormat } from './elevationRaster'
@@ -47,14 +51,17 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const window = useMemo(() => regionPackWindow({ lat, lon, spanKm }, radiusKm), [lat, lon, spanKm, radiusKm])
   const contextWindow = useMemo(() => regionContextWindow(window), [window])
   const meta = useQuery({ queryKey: ['mapMeta', world, planet, branch], queryFn: () => api.getMapMeta(world, planet, branch), retry: false })
-  const elevation = useQuery({ queryKey: ['elevationBlob', world, planet, branch], queryFn: () => api.getElevationBlob(world, planet, branch), retry: false })
-  const min = meta.data?.elevation_min_m ?? 0
-  const max = meta.data?.elevation_max_m ?? 0
-  const sea = meta.data?.sea_level_m ?? 0
-  const pixelCentres = Boolean(meta.data?.elevation_import)
-  const decoded = useMemo<ElevationInput | null>(() => meta.data && elevation.data
-    ? { kind: 'global', blob: elevation.data, min, max, window, pixelCentres, context: contextWindow } : null,
-    [meta.data, elevation.data, min, max, window, pixelCentres, contextWindow])
+  // Sample the elevation truth (8K) when the world has one; the 4K exchange
+  // raster repeats the model grid and is only the fallback.
+  const elevationSource = useRegionElevationSource(meta.data, world, planet, branch)
+  const { source: elevation } = elevationSource
+  const min = elevation?.min ?? 0
+  const max = elevation?.max ?? 0
+  const sea = elevation?.sea ?? meta.data?.sea_level_m ?? 0
+  const pixelCentres = Boolean(elevation?.pixelCentres)
+  const decoded = useMemo<ElevationInput | null>(() => elevation
+    ? { kind: 'global', blob: elevation.blob, min, max, window, pixelCentres, context: contextWindow } : null,
+    [elevation, min, max, window, pixelCentres, contextWindow])
   const height = useRegionElevation(decoded)
   const preview = height.ready?.kind === 'preview' ? height.ready : null
   const [temporary, setTemporary] = useState<BrowserTerrainResult | null>(null)
@@ -91,9 +98,28 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const nativeEstimateKm = meta.data && preview
     ? importedRasterSpacingKm(meta.data, preview.sourceWidth, preview.sourceHeight, radiusKm) : null
   const defaultSize = Math.max(1, Math.min(2048, Math.floor(spanKm / stepKm)))
+  // Same control, colours and vocabulary as the global map's toolbar: the
+  // region is cut from the elevation truth (8K) or, without one, the 4K
+  // exchange raster.
+  const layerSource = useMemo<LayerSourceModel | null>(() => {
+    if (!elevation) return null
+    const truth = elevationSource.truth
+    const sourceWidth = truth ? meta.data?.truth?.width ?? 0 : preview?.sourceWidth ?? 0
+    return {
+      kind: 'terrain', value: truth ? 'truth' : 'raster', pending: false, failed: false, onChange: () => {},
+      options: [{
+        id: truth ? 'truth' : 'raster',
+        label: truth ? t('source.truth', { tier: rasterTier(sourceWidth) }) : t('source.raster', { tier: rasterTier(sourceWidth) }),
+        hint: truth ? t('source.hintTruth')
+          : t('source.hintRaster', { width: sourceWidth, height: preview?.sourceHeight ?? 0 }),
+      }],
+    }
+  }, [elevation, elevationSource.truth, preview, meta.data, t])
   const [hover, setHover] = useState<LonLat | null>(null)
   const [pin, setPin] = useState<LonLat | null>(null)
-  const missing = meta.isError || elevation.isError || (elevation.isSuccess && !elevation.data)
+  const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
+  const [viewResetRevision, setViewResetRevision] = useState(0)
+  const missing = meta.isError || (!elevation && meta.isSuccess && !elevationSource.truth)
   const downloadRefined = (format: ElevationFormat) => {
     if (!result) return
     height.download(`${world}-${planet}-${lat}_${lon}-${result.recipe.method}`, null, format, {
@@ -117,7 +143,9 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
           setShowRefined(Boolean(source))
           conditions.setSelected('mapElevation')
         }} /> : sourceControl}
-        status={<PackStatusBar hover={hover} window={window} />}
+        layerSource={<LayerSourceSelect model={layerSource} />}
+        status={<PackStatusBar hover={hover} window={window} kmPerPx={kmPerPx} onResetView={() => setViewResetRevision(revision => revision + 1)}
+          legend={<RegionElevationLegend min={palette.min} max={palette.max} sea={palette.sea} />} />}
         inspector={<ProbePanel point={pin ?? hover} window={window} original={original} refined={refined} showingOriginal={!showingResult}
           fields={conditions.fields} active={conditions.active} source={conditions.conditionSource?.source} />}
         onClearPoint={pin ? () => setPin(null) : undefined}
@@ -175,7 +203,8 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
         {preview || saved ? <><PackMap window={window} base={conditions.layer ? conditions.preview : savedRasters.isError ? null : base}
           loading={conditions.layer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
           rivers={null} graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin}
-          onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined} />
+          onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined}
+          onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
           {savedRasters.isError && <p role="alert" className="absolute left-3 top-3 z-[500] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-red-300">
             {t('packs.results.unreadable')}
           </p>}</> : (

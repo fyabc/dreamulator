@@ -201,8 +201,8 @@
       "description": "In the 3D stellar view: the camera flies to and centers on the body immediately (zoom unchanged)."
     },
     "clean": {
-      "action": "⛶ Clean view",
-      "description": "Hides all UI and scene decoration (panels, status bar, graticule, polar axis), leaving only the map or globe. Also reachable via the URL parameter ?clean=1. Exit with Esc or the hover-only top-right button."
+      "action": "Clean view",
+      "description": "Hides all UI chrome and scene decoration (toolbars, panels, status bar, graticule, polar axis) in the 3D stellar system, 3D globe, and 2D map views for recording. Reachable via ?clean=1 and preserved across cross-scale wheel transitions. Exit with Esc or the hover-only top-right button."
     },
     "spin": {
       "action": "Auto rotate (3D)",

@@ -103,7 +103,7 @@ export default function InfoPanel({
 
   return (
     <aside id="stellar-body-details" aria-labelledby="stellar-body-name"
-      className="absolute inset-x-2 bottom-2 z-10 flex max-h-[42%] flex-col overflow-hidden rounded-xl border border-space-border bg-space-panel sm:left-auto sm:right-4 sm:bottom-4 sm:max-h-[75%] sm:w-80"
+      className="absolute inset-x-2 bottom-14 z-10 flex max-h-[42%] flex-col overflow-hidden rounded-xl border border-space-border bg-space-panel sm:left-auto sm:right-4 sm:bottom-14 sm:max-h-[75%] sm:w-80"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation()

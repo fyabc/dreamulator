@@ -30,6 +30,7 @@ import { indexRegionRivers, regionConditionSources, regionFieldLayers, regionFie
 import { readElevationNpy } from '../viewers/packs/elevationRaster'
 import { useElevationPreview } from '../viewers/packs/useElevationPreview'
 import { useRegionContext } from '../viewers/packs/useRegionContext'
+import RegionElevationLegend from '../viewers/packs/RegionElevationLegend'
 import { useRegionFieldPreview } from '../viewers/packs/useRegionFieldPreview'
 import { useRegionElevation, type ElevationInput } from '../viewers/packs/useRegionElevation'
 
@@ -126,6 +127,8 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
   const [riverOpacity, setRiverOpacity] = useState(1)
   const [hover, setHover] = useState<LonLat | null>(null)
   const [pin, setPin] = useState<LonLat | null>(null)
+  const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
+  const [viewResetRevision, setViewResetRevision] = useState(0)
   const point = pin ?? hover
 
   const selectPack = (name: string | null) => {
@@ -235,7 +238,9 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
       subtitle={win ? t('regionWindow.summary', { lat: win.centerLat, lon: win.centerLon, spanKm: summary?.span_km ?? win.extentKmX }) : undefined}
       sourceControl={sourceControl}
       tools={win && !sourceControl ? packChooser : undefined}
-      status={win && <PackStatusBar hover={hover} window={win} />}
+      status={win && <PackStatusBar hover={hover} window={win} kmPerPx={kmPerPx}
+        onResetView={() => setViewResetRevision(revision => revision + 1)}
+        legend={palette && baseId === 'mapElevation' ? <RegionElevationLegend min={palette.min} max={palette.max} sea={palette.sea} /> : undefined} />}
       inspector={win && <ProbePanel point={point} window={win} active={baseId} source={source} fields={fields} probe={probe.data}
         showingOriginal={original} river={river} original={heightSource === 'input' ? terrainHeight.raster : originalHeight.raster}
         refined={heightSource !== 'input' ? terrainHeight.raster : undefined} />}
@@ -263,7 +268,8 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
       </>}>
       {win ? <><PackMap window={win} base={base} loading={!base && (conditionLayer ? Boolean(condition && !condition.failed) : Boolean(heightSource))} context={context}
         rivers={original || !riverOpacity ? null : rivers.data ?? null} riverOpacity={riverOpacity}
-        graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin} />
+        graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin}
+        onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
         {condition?.failed && <p role="alert" className="absolute left-3 top-3 z-[500] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-red-300">
           {t('packs.conditions.unavailable')}</p>}</> : (
         <div className="max-w-lg space-y-2 px-3 py-5 text-sm text-gray-300 sm:px-4">

@@ -36,6 +36,7 @@ import { useDisplayTexture } from '../viewers/map/displayTexture'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
+import { CleanModeButton, CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
 import { parameterButtonId, parameterPanelId } from '../components/map/MapParameterLab'
@@ -128,6 +129,7 @@ export default function MapViewerPage() {
       [REGION_WINDOW_PARAM]: encoded,
     })
     if (selectedBranch) params.set('branch', selectedBranch)
+    if (cleanMode) params.set('clean', '1')
     const climateResult = searchParams.get('climateResult')
     if (climateResult) params.set('climateResult', climateResult)
     const returnParams = new URLSearchParams(searchParams)
@@ -142,9 +144,11 @@ export default function MapViewerPage() {
     const params = new URLSearchParams()
     if (selectedPlanet) params.set('focus', selectedPlanet)
     if (selectedBranch) params.set('branch', selectedBranch)
+    params.set('focusMode', 'close-up')
+    if (cleanMode) params.set('clean', '1')
     const query = params.toString()
     navigate(`/worlds/${encodeURIComponent(worldName)}/viewer3d${query ? `?${query}` : ''}`)
-  }, [worldName, selectedPlanet, selectedBranch, navigate])
+  }, [worldName, selectedPlanet, selectedBranch, cleanMode, navigate])
   const selectBody = useCallback((id: string) => {
     if (!worldName) return
     navigate(`/worlds/${worldName}/map/${id}${bodySwitchQuery(searchParams)}`)
@@ -499,15 +503,7 @@ export default function MapViewerPage() {
                       recording; exit via Esc). */}
                   {!cleanMode && (
                   <div className="absolute bottom-3 right-3 z-30">
-                    <button
-                      onClick={() => setCleanMode(true)}
-                      className="h-9 rounded-full flex items-center gap-1.5 px-2.5 text-sm border bg-space-panel/80 text-gray-400 border-space-border hover:text-neon-cyan hover:border-neon-cyan/40 shadow-lg transition-colors"
-                      title={t('label.cleanMode')}
-                      aria-label={t('label.cleanMode')}
-                    >
-                      <AtlasIcon name="frame" className="size-4" />
-                      <span className="hidden text-xs xl:inline">{t('label.focus')}</span>
-                    </button>
+                    <CleanModeButton onEnter={() => setCleanMode(true)} />
                   </div>
                   )}
 
@@ -584,15 +580,7 @@ export default function MapViewerPage() {
       </div>
 
       {/* Clean-mode exit — invisible until hovered, so it never pollutes a recording */}
-      {cleanMode && (
-        <button
-          onClick={() => setCleanMode(false)}
-          className="absolute top-2 right-2 z-50 w-9 h-9 rounded-full bg-space-panel/80 border border-space-border flex items-center justify-center text-gray-400 hover:text-neon-cyan hover:border-neon-cyan/40 opacity-0 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-          title={t('label.cleanExit')}
-        >
-          ✕
-        </button>
-      )}
+      {cleanMode && <CleanModeExitButton onExit={() => setCleanMode(false)} />}
     </div>
   )
 }

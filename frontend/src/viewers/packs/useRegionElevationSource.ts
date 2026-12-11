@@ -1,0 +1,54 @@
+import { useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../../api/client'
+import type { MapMetadata } from '../map/types'
+
+/** Elevation range of the elevation truth, when the browser can read it as a PNG. */
+export function truthPalette(meta: MapMetadata | undefined): { min: number; max: number; sea: number } | null {
+  const truth = meta?.truth
+  const encoding = truth?.encoding
+  if (!meta || !truth || widthOrZero(truth.width) <= 0 || encoding?.dtype !== 'uint16' ||
+    typeof encoding.offset_m !== 'number' || typeof encoding.scale_m !== 'number' || !(encoding.scale_m > 0)) return null
+  return { min: encoding.offset_m, max: encoding.offset_m + 65535 * encoding.scale_m, sea: meta.sea_level_m }
+}
+
+function widthOrZero(value: number | null | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+export interface RegionElevationSource {
+  blob: Blob
+  min: number
+  max: number
+  sea: number
+  /** True for pixel-centre registered rasters (imports); the exchange and truth PNGs are edge-registered. */
+  pixelCentres: boolean
+}
+
+/**
+ * The finest elevation a region view can sample: the elevation truth (8K) when
+ * the world has one, else the 4K exchange raster (which is also the imported
+ * heightmap of import worlds).  Returns null while loading; `error` marks a
+ * truth that failed to load, in which case the exchange raster is used.
+ */
+export function useRegionElevationSource(meta: MapMetadata | undefined, world: string, planet: string, branch: string | null) {
+  const palette = useMemo(() => truthPalette(meta), [meta])
+  const truth = useQuery({ queryKey: ['truthBlob', world, planet, branch], enabled: Boolean(palette),
+    queryFn: () => api.getTruthPngBlob(world, planet, branch), retry: false, staleTime: Infinity })
+  const exchange = useQuery({ queryKey: ['elevationBlob', world, planet, branch],
+    queryFn: () => api.getElevationBlob(world, planet, branch), retry: false,
+    enabled: !palette || truth.isError })
+  // The source object must keep a stable identity across renders: consumers
+  // memoise their worker input on it and would otherwise restart the worker
+  // on every render.
+  const truthSource = useMemo(() => palette && truth.data
+    ? { blob: truth.data, min: palette.min, max: palette.max, sea: palette.sea, pixelCentres: false } satisfies RegionElevationSource
+    : null, [palette, truth.data])
+  const exchangeSource = useMemo(() => meta && exchange.data != null && !exchange.isError
+    ? { blob: exchange.data, min: meta.elevation_min_m, max: meta.elevation_max_m, sea: meta.sea_level_m,
+      pixelCentres: Boolean(meta.elevation_import) } satisfies RegionElevationSource
+    : null, [meta, exchange.data, exchange.isError])
+  if (truthSource) return { source: truthSource, truth: true }
+  if (palette && !exchange.isError) return { source: null, truth: false }
+  return { source: exchangeSource, truth: false }
+}

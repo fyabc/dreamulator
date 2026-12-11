@@ -25,6 +25,7 @@ import {
 } from '../api/catalogAdapter'
 import StellarSystemViewer from '../viewers/StellarSystemViewer'
 import AtlasIcon from '../components/AtlasIcon'
+import { CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useCelestialName } from '../i18n/celestialNames'
 import { decodePngToFloat32, generatePlanetTexture } from '../viewers/map/utils/imageCodec'
 import type { SelectedBody } from '../viewers/InfoPanel'
@@ -41,7 +42,26 @@ export default function StellarSystemViewerPage() {
   const navigate = useNavigate()
   const stellarToGlobe = useCrossScaleZoomStore((s) => s.stellarToGlobe)
   const selectedBranch = searchParams.get('branch') || null
+  const cleanMode = searchParams.get('clean') === '1'
+  const setCleanMode = useCallback((v: boolean) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (v) next.set('clean', '1')
+      else next.delete('clean')
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
+  useEffect(() => {
+    if (!cleanMode) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCleanMode(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [cleanMode, setCleanMode])
   const requestedBodyId = searchParams.get('focus')
+  const requestedFocusMode = searchParams.get('focusMode')
+  const initialFocusApplied = useRef(false)
   const [detailsBodyId, setDetailsBodyId] = useState<string | null>(null)
   const detailsButton = useRef<HTMLButtonElement>(null)
   const [focusRequest, setFocusRequest] = useState<{ id: string; mode: StellarFocusMode; nonce: number } | null>(null)
@@ -140,6 +160,18 @@ export default function StellarSystemViewerPage() {
   // 2. Fetch CVT mesh for the selected planet (enables terrain summary in InfoPanel)
   const selectedPlanetId = selectedPlanet?.id
   const mapPath = selectedPlanetId && mapPlanetIds?.includes(selectedPlanetId) ? encodeURIComponent(selectedPlanetId) : null
+  // When arriving from a 2D/3D planet view via wheel zoom-out (?focusMode=close-up),
+  // start in close-up framing on that body so the scale transition feels continuous.
+  useEffect(() => {
+    if (initialFocusApplied.current || !focusBodyId || requestedFocusMode !== 'close-up') return
+    initialFocusApplied.current = true
+    setFocusRequest({ id: focusBodyId, mode: 'close-up', nonce: Date.now() })
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.delete('focusMode')
+      return next
+    }, { replace: true })
+  }, [focusBodyId, requestedFocusMode, setSearchParams])
   const branchQuery = selectedBranch ? `?${new URLSearchParams({ branch: selectedBranch })}` : ''
   const worldPath = `/worlds/${encodeURIComponent(worldName ?? '')}`
   const { data: selectedPlanetCvtMesh } = useQuery({
@@ -160,16 +192,80 @@ export default function StellarSystemViewerPage() {
     combine: combineQueryData,
   })
 
-  // 4. Batch-load elevation PNG blobs
-  const elevationBlobs = useQueries({
-    queries: (mapPlanetIds ?? []).map((pid) => ({
-      queryKey: ['elevationBlob', worldName, pid, selectedBranch] as const,
-      queryFn: () => api.getElevationBlob(worldName!, pid, selectedBranch),
-      enabled: !!worldName && !!mapPlanetIds,
+  // 4. Batch-load satellite display rasters (preferred) and fallback elevation PNGs
+  const displayBlobs = useQueries({
+    queries: (mapPlanetIds ?? []).map((pid, i) => ({
+      queryKey: ['displayColor', worldName, pid, selectedBranch] as const,
+      queryFn: () => api.getDisplayColorBlob(worldName!, pid, selectedBranch),
+      enabled: !!worldName && !!mapPlanetIds && !!mapMeta[i]?.display_color,
       retry: false,
     })),
     combine: combineQueryData,
   })
+  const elevationBlobs = useQueries({
+    queries: (mapPlanetIds ?? []).map((pid, i) => ({
+      queryKey: ['elevationBlob', worldName, pid, selectedBranch] as const,
+      queryFn: () => api.getElevationBlob(worldName!, pid, selectedBranch),
+      enabled: !!worldName && !!mapPlanetIds && !!mapMeta[i] && !mapMeta[i]?.display_color,
+      retry: false,
+    })),
+    combine: combineQueryData,
+  })
+
+  // 4b. Decode satellite display rasters off the main thread at 2048×1024
+  const [satelliteTextures, setSatelliteTextures] = useState<Map<string, THREE.Texture>>(new Map())
+  useEffect(() => {
+    if (!mapPlanetIds) return
+    let cancelled = false
+    const created: THREE.Texture[] = []
+
+    async function loadSatellite() {
+      const next = new Map<string, THREE.Texture>()
+      for (let i = 0; i < mapPlanetIds!.length; i++) {
+        if (cancelled) break
+        const pid = mapPlanetIds![i]
+        const blob = displayBlobs[i]
+        if (!blob) continue
+        try {
+          const bitmap = await createImageBitmap(blob, {
+            resizeWidth: 2048,
+            resizeHeight: 1024,
+            resizeQuality: 'high',
+            colorSpaceConversion: 'none',
+            premultiplyAlpha: 'none',
+            imageOrientation: 'flipY',
+          })
+          if (cancelled) {
+            bitmap.close()
+            break
+          }
+          const tex = new THREE.Texture(bitmap)
+          tex.flipY = false
+          tex.wrapS = THREE.RepeatWrapping
+          tex.wrapT = THREE.ClampToEdgeWrapping
+          tex.colorSpace = THREE.SRGBColorSpace
+          tex.generateMipmaps = true
+          tex.minFilter = THREE.LinearMipmapLinearFilter
+          tex.magFilter = THREE.LinearFilter
+          tex.needsUpdate = true
+          created.push(tex)
+          next.set(pid, tex)
+        } catch {
+          // Fall back to elevation texture if decode fails
+        }
+      }
+      if (!cancelled) setSatelliteTextures(next)
+    }
+
+    void loadSatellite()
+    return () => {
+      cancelled = true
+      for (const tex of created) {
+        tex.dispose()
+        if (tex.image instanceof ImageBitmap) tex.image.close()
+      }
+    }
+  }, [mapPlanetIds, displayBlobs])
 
   // 5. Async: decode each loaded PNG blob → Float32Array, then store
   const [elevData, setElevData] = useState<Map<string, Float32Array>>(new Map())
@@ -226,6 +322,11 @@ export default function StellarSystemViewerPage() {
 
     for (let i = 0; i < mapPlanetIds.length; i++) {
       const pid = mapPlanetIds[i]
+      const sat = satelliteTextures.get(pid)
+      if (sat) {
+        map.set(pid, sat)
+        continue
+      }
       const meta = mapMeta[i]
       const elev = elevData.get(pid)
       const dims = elevDataDims.get(pid)
@@ -236,13 +337,13 @@ export default function StellarSystemViewerPage() {
         meta.elevation_min_m ?? -11000,
         meta.elevation_max_m ?? 9000,
         meta.sea_level_m ?? 0,
-        256,
+        1024,
         waterlessIds.has(pid),
       )
       map.set(pid, tex)
     }
     return map
-  }, [mapPlanetIds, mapMeta, elevData, elevDataDims, waterlessIds])
+  }, [mapPlanetIds, mapMeta, satelliteTextures, elevData, elevDataDims, waterlessIds])
 
   // --- Render ---
 
@@ -257,74 +358,56 @@ export default function StellarSystemViewerPage() {
   }
 
   return (
-    <div className="atlas-system-workspace flex flex-col">
-      <header className="space-y-2 border-b border-space-border bg-space-bg px-3 py-2 sm:px-5 sm:py-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Link to={`${worldPath}${branchQuery}`} aria-label={t('stellar.backToWorld')}
-              title={t('stellar.backToWorld')} className={`${actionClass} size-10 shrink-0`}>
-              <AtlasIcon name="back" />
-            </Link>
-            <h1 className="text-lg font-semibold tracking-tight text-gray-100 sm:text-xl">{t('stellar.title')}</h1>
-          </div>
-          <div className="flex min-w-0 items-end gap-2">
-            <Link to="/help#stellar-viewer" className={`${actionClass} shrink-0`}>
-              <AtlasIcon name="help" className="size-4" />{t('stellar.help')}
-            </Link>
-          </div>
+    <div className={cleanMode
+      ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
+      : 'atlas-system-workspace flex flex-col'}>
+      {!cleanMode && (
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-space-border bg-space-bg px-3 py-2 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Link to={`${worldPath}${branchQuery}`} aria-label={t('stellar.backToWorld')}
+            title={t('stellar.backToWorld')} className={`${actionClass} size-9 shrink-0`}>
+            <AtlasIcon name="back" />
+          </Link>
+          <h1 className="truncate text-lg font-semibold tracking-tight text-gray-100">{t('stellar.title')}</h1>
         </div>
         {!!stellarSystem?.stars.length && (
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex min-w-0 flex-[1_0_100%] items-center gap-2 text-sm text-gray-300 sm:flex-none">
-              <span className="shrink-0">{t('stellar.focusedBody')}</span>
-              <select
-                value={focusBodyId ?? ''}
-                onChange={(event) => selectBody(event.target.value || null)}
-                className="min-h-10 min-w-0 flex-1 rounded-md border border-space-border bg-space-panel px-2.5 text-sm text-gray-100 sm:w-48"
-              >
-                <option value="">{t('stellar.noFocus')}</option>
-                <optgroup label={t('stellar.groupStars')}>
-                  {stellarSystem.stars.map((star) => <option key={star.id} value={star.id}>{star.name ?? star.id}</option>)}
+          <label className="flex min-w-0 items-center gap-2 text-sm text-gray-300">
+            <span className="hidden shrink-0 sm:inline">{t('stellar.focusedBody')}</span>
+            <select
+              value={focusBodyId ?? ''}
+              onChange={(event) => selectBody(event.target.value || null)}
+              aria-label={t('stellar.focusedBody')}
+              className="h-9 min-w-0 rounded-md border border-space-border bg-space-panel px-2.5 text-sm text-gray-100 sm:w-48"
+            >
+              <option value="">{t('stellar.noFocus')}</option>
+              <optgroup label={t('stellar.groupStars')}>
+                {stellarSystem.stars.map((star) => <option key={star.id} value={star.id}>{star.name ?? star.id}</option>)}
+              </optgroup>
+              {planets.length > 0 && (
+                <optgroup label={t('stellar.groupBodies')}>
+                  {planets.map((planet) => <option key={planet.id} value={planet.id}>{planet.name ?? planet.id}</option>)}
                 </optgroup>
-                {planets.length > 0 && (
-                  <optgroup label={t('stellar.groupBodies')}>
-                    {planets.map((planet) => <option key={planet.id} value={planet.id}>{planet.name ?? planet.id}</option>)}
-                  </optgroup>
-                )}
-              </select>
-            </label>
-            {focusBodyId && (
-              <>
-                {hasOrbit && (
-                  <button type="button" className={actionClass} onClick={() => requestFocus(focusBodyId, 'orbit')}>
-                    <AtlasIcon name="orbit" className="size-4" />{t('stellar.viewOrbit')}
-                  </button>
-                )}
-                {hasBodyRadius && (
-                  <button type="button" className={actionClass} onClick={() => requestFocus(focusBodyId, 'close-up')}>
-                    <AtlasIcon name="frame" className="size-4" />{t('stellar.closeUp')}
-                  </button>
-                )}
-                <button ref={detailsButton} type="button" className={actionClass}
-                  aria-expanded={detailsOpen} aria-controls={detailsOpen ? 'stellar-body-details' : undefined}
-                  onClick={() => setDetailsBodyId(detailsOpen ? null : focusBodyId)}>
-                  {t('stellar.details')}
-                </button>
-              </>
-            )}
-            {mapPath && (
-              <div className="flex flex-wrap gap-2 sm:ml-auto">
-                <Link className={`${actionClass} bg-space-panel`} to={`${worldPath}/map/${mapPath}${branchQuery}`}>
-                  {t('stellar.openFlatMap')}<AtlasIcon name="arrow" className="size-4" />
-                </Link>
-                <Link className={`${actionClass} bg-space-panel`} to={`${worldPath}/globe/${mapPath}${branchQuery}`}>
-                  {t('stellar.openGlobeMap')}<AtlasIcon name="arrow" className="size-4" />
-                </Link>
-              </div>
-            )}
-          </div>
+              )}
+            </select>
+          </label>
         )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {mapPath && (
+            <>
+              <Link className={`${actionClass} min-h-9 bg-space-panel`} to={`${worldPath}/map/${mapPath}${branchQuery}`}>
+                {t('stellar.openFlatMap')}<AtlasIcon name="arrow" className="size-4" />
+              </Link>
+              <Link className={`${actionClass} min-h-9 bg-space-panel`} to={`${worldPath}/globe/${mapPath}${branchQuery}`}>
+                {t('stellar.openGlobeMap')}<AtlasIcon name="arrow" className="size-4" />
+              </Link>
+            </>
+          )}
+          <Link to="/help#stellar-viewer" className={`${actionClass} min-h-9 shrink-0`}>
+            <AtlasIcon name="help" className="size-4" />{t('stellar.help')}
+          </Link>
+        </div>
       </header>
+      )}
 
       {/* Viewer */}
       <div className="relative min-h-[min(24rem,65dvh)] flex-1">
@@ -347,19 +430,78 @@ export default function StellarSystemViewerPage() {
             planetTextures={planetTextures}
             focusBodyId={focusBodyId}
             focusRequest={focusRequest}
-            detailsOpen={detailsOpen}
+            detailsOpen={!cleanMode && detailsOpen}
             onCloseDetails={() => {
               setDetailsBodyId(null)
               detailsButton.current?.focus()
             }}
             selectedPlanetCvtMesh={selectedPlanetCvtMesh ?? null}
             bodyCatalog={bodyCatalog}
-            onZoomInToGlobe={stellarToGlobe && mapPath ? () => navigate(`${worldPath}/globe/${mapPath}${branchQuery}`) : undefined}
+            cleanMode={cleanMode}
+            onEnterCleanMode={() => setCleanMode(true)}
+            cornerControls={focusBodyId ? (
+              <>
+                {hasOrbit && (
+                  <button
+                    type="button"
+                    onClick={() => requestFocus(focusBodyId, 'orbit')}
+                    title={t('stellar.viewOrbit')}
+                    aria-label={t('stellar.viewOrbit')}
+                    className="size-9 rounded-full flex items-center justify-center border bg-space-panel/80 text-gray-300 border-space-border hover:text-neon-cyan hover:border-neon-cyan/40 shadow-lg transition-colors"
+                  >
+                    <AtlasIcon name="orbit" className="size-4" />
+                  </button>
+                )}
+                {hasBodyRadius && (
+                  <button
+                    type="button"
+                    onClick={() => requestFocus(focusBodyId, 'close-up')}
+                    title={t('stellar.closeUp')}
+                    aria-label={t('stellar.closeUp')}
+                    className="size-9 rounded-full flex items-center justify-center border bg-space-panel/80 text-gray-300 border-space-border hover:text-neon-cyan hover:border-neon-cyan/40 shadow-lg transition-colors"
+                  >
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="m20 20-3.5-3.5" />
+                      <path d="M11 8v6M8 11h6" />
+                    </svg>
+                  </button>
+                )}
+                <button
+                  ref={detailsButton}
+                  type="button"
+                  onClick={() => setDetailsBodyId(detailsOpen ? null : focusBodyId)}
+                  title={t('stellar.details')}
+                  aria-label={t('stellar.details')}
+                  aria-expanded={detailsOpen}
+                  aria-controls={detailsOpen ? 'stellar-body-details' : undefined}
+                  className={`size-9 rounded-full flex items-center justify-center border shadow-lg transition-colors ${
+                    detailsOpen
+                      ? 'bg-neon-cyan/20 text-neon-cyan border-neon-cyan/40'
+                      : 'bg-space-panel/80 text-gray-300 border-space-border hover:text-neon-cyan hover:border-neon-cyan/40'
+                  }`}
+                >
+                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 16v-4" />
+                    <path d="M12 8h.01" />
+                  </svg>
+                </button>
+              </>
+            ) : undefined}
+            onZoomInToGlobe={stellarToGlobe && mapPath ? () => {
+              const params = new URLSearchParams()
+              if (selectedBranch) params.set('branch', selectedBranch)
+              if (cleanMode) params.set('clean', '1')
+              const qs = params.toString()
+              navigate(`${worldPath}/globe/${mapPath}${qs ? `?${qs}` : ''}`)
+            } : undefined}
             starCatalog={starCatalog}
             onSelectionChange={handleSelectionChange}
           />
         )}
       </div>
+      {cleanMode && <CleanModeExitButton onExit={() => setCleanMode(false)} />}
     </div>
   )
 }

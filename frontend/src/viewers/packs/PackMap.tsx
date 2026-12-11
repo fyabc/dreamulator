@@ -41,6 +41,10 @@ interface PackMapProps {
   onLockPoint: (ll: LonLat) => void
   /** Fired when the user deliberately scrolls out past minZoom to return to the global map. */
   onZoomOutPastMin?: () => void
+  /** Reports the ground scale (kilometres per CSS pixel) for the status bar's scale bar. */
+  onScaleChange?: (kmPerPx: number) => void
+  /** Restore the default framing (centre and zoom of the window). */
+  viewResetRevision?: number
 }
 
 const GRATICULE_INK = '#8c7355'
@@ -92,6 +96,8 @@ export default function PackMap({
   onHover,
   onLockPoint,
   onZoomOutPastMin,
+  onScaleChange,
+  viewResetRevision = 0,
 }: PackMapProps) {
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
@@ -113,6 +119,9 @@ export default function PackMap({
   hoverRef.current = onHover
   lockRef.current = onLockPoint
   zoomOutPastMinRef.current = onZoomOutPastMin
+  const scaleChangeRef = useRef(onScaleChange)
+  scaleChangeRef.current = onScaleChange
+  const appliedResetRevision = useRef(0)
 
   useEffect(() => {
     const element = containerRef.current
@@ -234,6 +243,13 @@ export default function PackMap({
     if (framingRef.current?.window !== window) framingRef.current = { window, mode: 'default' }
     const framing = framingRef.current
     let applyingFrame = false
+    const useCustomFrame = () => { if (!applyingFrame) framing.mode = 'custom' }
+    // Ground scale of the map: one map unit is one kilometre (CRS.Simple), so
+    // the kilometres per CSS pixel follow directly from the window's pixel width.
+    const reportScale = () => {
+      const pixels = window.extentKmX * 2 ** map.getZoom()
+      if (pixels > 0) scaleChangeRef.current?.(window.extentKmX / pixels)
+    }
     const applyFrame = () => {
       const { clientWidth, clientHeight } = container
       if (!clientWidth || !clientHeight) return
@@ -245,8 +261,8 @@ export default function PackMap({
       map.setMinZoom(contextWindow ? Math.min(contextZoom, regionFrameZooms(contextWindow, clientWidth, clientHeight).fill) : zooms.fit)
       if (framing.mode !== 'custom') map.setView(bounds.getCenter(), framing.mode === 'fit' ? zooms.fit : contextZoom, { animate: false })
       applyingFrame = false
+      reportScale()
     }
-    const useCustomFrame = () => { if (!applyingFrame) framing.mode = 'custom' }
     map.setMaxBounds(contextWindow ? boundsOf(contextWindow) : bounds)
     applyFrame()
     changeFrame.current = (showFullArea) => {
@@ -256,14 +272,23 @@ export default function PackMap({
     }
     setFullArea(framing.mode === 'fit')
     map.on('dragstart zoomstart', useCustomFrame)
+    map.on('zoomend', reportScale)
     const resize = new ResizeObserver(applyFrame)
     resize.observe(container)
     return () => {
       map.off('dragstart zoomstart', useCustomFrame)
+      map.off('zoomend', reportScale)
       resize.disconnect()
       changeFrame.current = null
     }
   }, [window, contextWindow])
+
+  // Reset button: back to the default centre and zoom, like a fresh load.
+  useEffect(() => {
+    if (viewResetRevision === appliedResetRevision.current) return
+    appliedResetRevision.current = viewResetRevision
+    changeFrame.current?.(false)
+  }, [viewResetRevision])
 
   useEffect(() => {
     const map = mapRef.current

@@ -26,6 +26,7 @@ import HabitableZoneRing from './HabitableZoneRing'
 import InfoPanel from './InfoPanel'
 import ErrorBoundary from '../components/ErrorBoundary'
 import CrossScaleZoomHint from '../components/map/CrossScaleZoomHint'
+import { CleanModeButton } from '../components/map/CleanModeControls'
 import { createOvershootDetector } from './map/crossScaleZoom'
 import { computeOrbitalPosition, earthRadiiToAU, solarRadiiToAU } from './utils/scale'
 import {
@@ -95,6 +96,12 @@ interface StellarSystemViewerProps {
   onSelectionChange?: (body: SelectedBody) => void
   /** Called when the user scrolls in past minDistance on a focused body with map data. */
   onZoomInToGlobe?: () => void
+  /** Clean recording mode: hide bottom status/legend bar and details panel. */
+  cleanMode?: boolean
+  /** Enter clean view (button rendered inside the main 3D canvas area). */
+  onEnterCleanMode?: () => void
+  /** Stellarium-style floating icon controls in the bottom-left of the 3D canvas. */
+  cornerControls?: React.ReactNode
 }
 
 // ---------------------------------------------------------------------------
@@ -432,6 +439,9 @@ export default function StellarSystemViewer({
   starCatalog,
   onSelectionChange,
   onZoomInToGlobe,
+  cleanMode = false,
+  onEnterCleanMode,
+  cornerControls,
 }: StellarSystemViewerProps) {
   const { t } = useTranslation('map')
   const canvasWrapRef = useRef<HTMLDivElement>(null)
@@ -633,7 +643,18 @@ export default function StellarSystemViewer({
           parentName={selectedParentName}
           satelliteCount={selectedSatelliteCount}
         />}
+        {!cleanMode && cornerControls && (
+          <div className="absolute bottom-3 left-3 z-30 flex items-center gap-2">
+            {cornerControls}
+          </div>
+        )}
+        {!cleanMode && onEnterCleanMode && (
+          <div className="absolute bottom-3 right-3 z-30">
+            <CleanModeButton onEnter={onEnterCleanMode} />
+          </div>
+        )}
       </div>
+      {!cleanMode && (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-space-border bg-space-bg px-3 py-2 text-xs text-gray-300 sm:px-5">
         <span className="font-semibold text-gray-100">{t('viewer.scaleHint')}</span>
         <span className="tabular-nums">{t('viewer.distance')} {distLabel}</span>
@@ -643,6 +664,7 @@ export default function StellarSystemViewer({
           <li className="flex items-center gap-1.5"><span className="w-3 border-t border-dashed border-blue-400" />{t('viewer.snowLine')}</li>
         </ul>}
       </div>
+      )}
     </div>
   )
 }

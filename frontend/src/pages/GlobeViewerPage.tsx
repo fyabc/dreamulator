@@ -30,6 +30,7 @@ import WorldContextSlot from '../components/map/WorldContextSlot'
 import { isMonthlyLayer } from '../components/map/climateTime'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
+import { CleanModeButton, CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import TimeModeToggle from '../components/map/TimeModeToggle'
 import { trialButtonId, trialPanelId } from '../components/map/MapTemperatureTrial'
@@ -146,6 +147,7 @@ export default function GlobeViewerPage() {
       [REGION_WINDOW_PARAM]: encoded,
     })
     if (selectedBranch) params.set('branch', selectedBranch)
+    if (cleanMode) params.set('clean', '1')
     const climateResult = searchParams.get('climateResult')
     if (climateResult) params.set('climateResult', climateResult)
     const returnParams = new URLSearchParams(searchParams)
@@ -306,8 +308,13 @@ export default function GlobeViewerPage() {
   // Forward current lighting (sun/season) + branch when switching to the 2D map.
   const mapQS = searchParams.toString() ? `?${searchParams.toString()}` : ''
   const handleTransition = useCallback(() => {
-    navigate(`/worlds/${worldName}/viewer3d${stellarQS}`)
-  }, [navigate, worldName, stellarQS])
+    const params = new URLSearchParams()
+    if (selectedBranch) params.set('branch', selectedBranch)
+    if (selectedPlanet) params.set('focus', selectedPlanet)
+    params.set('focusMode', 'close-up')
+    if (cleanMode) params.set('clean', '1')
+    navigate(`/worlds/${worldName}/viewer3d?${params.toString()}`)
+  }, [navigate, worldName, selectedBranch, selectedPlanet, cleanMode])
   const selectBody = useCallback((id: string) => {
     if (!worldName) return
     navigate(`/worlds/${worldName}/globe/${id}${bodySwitchQuery(searchParams)}`)
@@ -750,13 +757,7 @@ export default function GlobeViewerPage() {
             >
               <AtlasIcon name="spin" className="size-5" />
             </button>
-            <button
-              onClick={() => setCleanMode(true)}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-sm border bg-space-panel/80 text-gray-400 border-space-border hover:text-neon-cyan hover:border-neon-cyan/40 shadow-lg transition-colors"
-              title={t('label.cleanMode')}
-            >
-              ⛶
-            </button>
+            <CleanModeButton onEnter={() => setCleanMode(true)} />
           </div>
           )}
         </div>
@@ -784,15 +785,7 @@ export default function GlobeViewerPage() {
   </div>
 
   {/* Clean-mode exit — invisible until hovered, so it never pollutes a recording */}
-  {cleanMode && (
-    <button
-      onClick={() => setCleanMode(false)}
-      className="absolute top-2 right-2 z-50 w-9 h-9 rounded-full bg-space-panel/80 border border-space-border flex items-center justify-center text-gray-400 hover:text-neon-cyan hover:border-neon-cyan/40 opacity-0 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-      title={t('label.cleanExit')}
-    >
-      ✕
-    </button>
-  )}
+  {cleanMode && <CleanModeExitButton onExit={() => setCleanMode(false)} />}
   </div>
 )
 }

@@ -24,16 +24,18 @@ interface ClimateLegendProps {
   /** Elevation range of the terrain picture on screen (display raster or
    *  truth); null falls back to the exchange raster's range. */
   terrainRange?: { minM: number; maxM: number } | null
+  /** Sea level of that picture when no map metadata is at hand (region views). */
+  seaLevelM?: number | null
 }
 
 export default function ClimateLegend({
   layer, mesh, displayingMonthly, monthlyMode, monthlyLoading, monthlyData, monthIndex, yearlyData, meta, preview,
-  inline = false, currentTemperature = false, terrainRange = null,
+  inline = false, currentTemperature = false, terrainRange = null, seaLevelM = null,
 }: ClimateLegendProps & { inline?: boolean }) {
   const { t, i18n } = useTranslation(['map', 'help'])
   const helpId = useId()
   const [helpOpen, setHelpOpen] = useState(false)
-  const seaLevel = preview?.terrain.params.seaLevelM ?? meta?.sea_level_m ?? 0
+  const seaLevel = preview?.terrain.params.seaLevelM ?? seaLevelM ?? meta?.sea_level_m ?? 0
   const minElev = preview?.terrain.params.elevMinM ?? terrainRange?.minM ?? meta?.elevation_min_m
   const maxElev = preview?.terrain.params.elevMaxM ?? terrainRange?.maxM ?? meta?.elevation_max_m
   const scale = useMemo(() => {
@@ -52,7 +54,7 @@ export default function ClimateLegend({
       scalarValue(layer, cell, seaLevel, values, index * (monthlyData?.months ?? 0) + monthIndex, monthIndex),
     ))) return null
     return scalarScale(layer, displayingMonthly, mesh?.cells, seaLevel)
-  }, [layer, minElev, maxElev, seaLevel, preview, currentTemperature, displayingMonthly, monthlyData, mesh, monthIndex])
+  }, [layer, minElev, maxElev, seaLevel, preview, currentTemperature, displayingMonthly, monthlyData, mesh, monthIndex, seaLevelM])
 
   if (!scale || !layer) return null
   const windowName = climateWindowLabel(t, monthlyData, monthIndex)
@@ -69,7 +71,7 @@ export default function ClimateLegend({
   const help = [label, scale.log ? t('legend.logScale') : null,
     !preview && monthlyMode && !displayingMonthly && isScalarLayer(layer) && 'monthly' in scalarFields[layer]
       ? t(monthlyLoading ? 'legend.monthlyLoading' : 'legend.monthlyMissing') : null].filter(Boolean).join(' · ')
-  const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 })
+  const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: scale.unit === 'm' && Math.abs(scale.max - scale.min) > 100 ? 0 : 2 })
   const clamped = layer !== 'terrain' && layer !== 'habitable' && layer !== 'agriculture' && layer !== 'npp'
 
   return (
