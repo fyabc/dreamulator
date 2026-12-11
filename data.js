@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797017639438,
+  "lastUpdate": 1797018093143,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -760,6 +760,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00006888213661123969",
             "extra": "mean: 3.9240540000008655 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "4ca90316046a950016d8f6c01a27ceba8f8aba09",
+          "message": "fix(climate): use RLIMIT_DATA instead of RLIMIT_AS in climate trial worker\n\nOn 64-bit Linux, Node.js (V8) reserves a multi-GiB virtual address space\ncage at startup regardless of actual RSS, so RLIMIT_AS kills the fast\nclimate solver before it can run. Switch to RLIMIT_DATA, matching\nregion_refine_worker.py.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T03:41:01+08:00",
+          "tree_id": "7a8d2a82444f9e723e1d16b2789789b103c2b3ce",
+          "url": "https://github.com/fyabc/dreamulator/commit/4ca90316046a950016d8f6c01a27ceba8f8aba09"
+        },
+        "date": 1797018092473,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.6036999360220645,
+            "unit": "iter/sec",
+            "range": "stddev: 0.18906557900020166",
+            "extra": "mean: 277.4925820000007 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.437651685161426,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6570893290655915",
+            "extra": "mean: 410.23088166666355 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1043.296600251716,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000646719407414647",
+            "extra": "mean: 958.5001999994347 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 254.45122986722657,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000077895739839282",
+            "extra": "mean: 3.9300261999983377 msec\nrounds: 5"
           }
         ]
       }
