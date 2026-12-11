@@ -3,12 +3,11 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { climateInputKey } from '../../api/climateTrials'
 import { epsForcingFromClimateInput, resolveEpsMapForcing } from '../../eps/mapForcing'
-import type { EpsMapForcing } from '../../eps/mapForcing'
-import type { EpsMapInput } from '../../eps/mapSurface'
+import type { EpsMapEnvironment, EpsMapInput } from '../../eps/mapSurface'
 import type { PlanetViewState } from './usePlanetViewState'
 
 export type EpsInputReader = () => EpsMapInput
-export type EpsMapSource = { read: EpsInputReader | null; forcing: EpsMapForcing | null }
+export type EpsMapSource = { read: EpsInputReader | null; environment: EpsMapEnvironment | null }
 
 /** Register a snapshot of the same world surface used by the current map renderer. */
 export function useEpsMapSource(register: ((source: EpsMapSource | null) => void) | undefined,
@@ -40,9 +39,11 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
   const radiusM = input?.radiusM ?? planetRadiusM
   const gravityMPerS2 = input?.gravityMPerS2 ?? body?.gravity_m_s2 ?? body?.physical?.gravity_m_s2
     ?? 3.986004418e14 * massEarth / planetRadiusM ** 2
+  const environment = useMemo(() => forcing && Number.isFinite(gravityMPerS2) && gravityMPerS2 > 0
+    ? { radiusM, gravityMPerS2, forcing } : null, [radiusM, gravityMPerS2, forcing])
   const { w: width, h: height } = elevationDims
   const source = useMemo<EpsInputReader | null>(() => {
-    if (!register || !meta || !forcing || !Number.isFinite(gravityMPerS2) || gravityMPerS2 <= 0) return null
+    if (!register || !meta || !environment) return null
     const { sea_level_m: seaLevelM, elevation_min_m: minM, elevation_max_m: maxM } = meta
     if (terrainSource === 'mesh' && voronoiCells.length) return () => {
       const samples = new Float64Array(voronoiCells.length * 5)
@@ -52,16 +53,16 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
         const land = cell.water_class ? cell.water_class !== 'ocean' : Boolean(cell.is_lake || aboveSeaM > 0)
         samples.set([cell.lat, cell.lon, cell.area_km2 ?? 1, Number(land), aboveSeaM], i * 5)
       }
-      return { radiusM, gravityMPerS2, forcing, surface: { kind: 'mesh', samples } }
+      return { ...environment, surface: { kind: 'mesh', samples } }
     }
     if (!elevation || !width || !height) return null
-    return () => ({ radiusM, gravityMPerS2, forcing, surface: {
+    return () => ({ ...environment, surface: {
       kind: 'raster', elevation, width, height, minM, maxM, seaLevelM,
     } })
-  }, [register, meta, forcing, gravityMPerS2, radiusM, terrainSource, voronoiCells, elevation, width, height])
+  }, [register, meta, environment, terrainSource, voronoiCells, elevation, width, height])
 
   useLayoutEffect(() => {
-    register?.({ read: source, forcing })
+    register?.({ read: source, environment })
     return () => register?.(null)
-  }, [register, source, forcing])
+  }, [register, source, environment])
 }

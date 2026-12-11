@@ -141,7 +141,7 @@ body {
 .atlas-world-shell { --atlas-context-height: 2.25rem; }
 .atlas-workbench { height: calc(100dvh - 3.5rem - var(--atlas-context-height, 0rem)); min-height: 23rem; isolation: isolate; }
 .atlas-system-workspace { min-height: calc(100dvh - 3.5rem - var(--atlas-context-height, 0rem)); }
-.atlas-parameter-split { height: calc(100dvh - 3.5rem - var(--atlas-context-height)); min-height: 0; }
+.atlas-parameter-split { flex: none; height: calc(100dvh - 3.5rem - var(--atlas-context-height)); min-height: 0; }
 .atlas-parameter-split .atlas-workbench { height: 100%; min-height: 0; }
 .atlas-parameter-split .atlas-system-workspace { min-height: 100%; }
 .atlas-parameter-split .atlas-map-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
@@ -209,6 +209,14 @@ body {
     line-height: 1.25;
     white-space: nowrap;
   }
+  .atlas-lab-button, .atlas-workspace-control { @apply min-h-7 text-xs max-md:min-h-8; }
+  input.atlas-workspace-control { @apply min-h-6 max-md:min-h-7; }
+  .atlas-lab-button { @apply px-2 py-0.5 disabled:cursor-not-allowed disabled:opacity-50; }
+  .atlas-parameter-text { @apply text-[11px] leading-4; }
+  .atlas-parameter-heading { @apply text-[10px] font-semibold leading-4; }
+  .atlas-parameter-heading:lang(zh) { @apply text-[11px]; }
+  .atlas-parameter-value { @apply font-mono text-[11px] leading-4 tabular-nums; }
+  .atlas-parameter-fields { @apply space-y-1.5; }
 }
 .atlas-tool-button:hover { border-color: #76948e; color: theme('colors.neon.cyan'); }
 summary.atlas-tool-button::-webkit-details-marker { display: none; }

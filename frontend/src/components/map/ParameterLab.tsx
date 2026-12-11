@@ -40,12 +40,13 @@ function boundsOf(parameter: LabParameter) {
   }
 }
 
-export default function ParameterLab({ world, branch, planet, onDraftCount, workspaceKey, scope = 'world' }: {
+export default function ParameterLab({ world, branch, planet, onDraftCount, workspaceKey, locked, scope = 'world' }: {
   world: string
   branch: string | null
   planet: string
   onDraftCount: (id: string, count: number) => void
   workspaceKey: string
+  locked: boolean
   scope?: ParameterScope
 }) {
   const { t } = useTranslation('map')
@@ -143,7 +144,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
     ? (error.status === 409 ? t('parameterLab.conflict') : t('parameterLab.error', { message: error.message }))
     : error instanceof Error ? t('parameterLab.error', { message: error.message }) : null
   const conflict = error instanceof ApiError && error.status === 409
-  const busy = query.isPending || save.isPending || fork.isPending
+  const busy = locked || query.isPending || save.isPending || fork.isPending
   const affected = useMemo(() => {
     const changedParameters = (state?.parameters ?? []).filter(parameter =>
       draft[parameter.id] !== undefined && draft[parameter.id] !== parameter.value)
@@ -160,7 +161,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   }
 
   return (
-    <div className="space-y-3 text-xs">
+    <div className="atlas-parameter-text space-y-3">
       {scope === 'world' && <p className="leading-relaxed text-gray-300">{t('parameterLab.description')}</p>}
       {state?.planet && <p className="truncate font-medium text-gray-200">{celestialName(state.planet)}</p>}
       {query.isPending && <p role="status" className="text-gray-300">{t('parameterLab.reading')}</p>}
@@ -170,12 +171,12 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
       {state?.read_only && <p className="text-amber-200">{t('parameterLab.readOnly')}</p>}
       {scope === 'climate' && state && !state.read_only && state.parameters.some(parameter => !parameter.editable) &&
         <p className="text-amber-200">{t('parameterLab.formalClimateLocked')}</p>}
-      {state && <form className="space-y-3" onSubmit={event => {
+      {state && <form className="space-y-2.5" onSubmit={event => {
         event.preventDefault()
         if (canWrite && !busy) save.mutate()
       }}>
-        {groups.map(({ group, parameters }) => <fieldset key={group} className="space-y-2" disabled={busy}>
-          <legend className="mb-1 text-xs font-semibold text-gray-200">
+        {groups.map(({ group, parameters }) => <fieldset key={group} className="atlas-parameter-fields" disabled={busy}>
+          <legend className="atlas-parameter-heading mb-1 text-gray-200">
             {t(`worlds:layer.${scope === 'climate' ? 'climate' : group}`)}
           </legend>
           {parameters.map(parameter => {
@@ -184,7 +185,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
             const blocked = !parameter.editable && (scope === 'climate' || parameter.reason !== 'fork')
             return <label key={parameter.id} className="flex items-center justify-between gap-2 text-gray-300"
               title={t(`parameterLab.params.${key}.help`)}>
-              <span className="min-w-0">
+              <span className="min-w-0 font-medium">
                 {t(`parameterLab.params.${key}.label`)}
                 {scope === 'world' && !parameter.editable && <span className="ml-1 text-[10px] text-amber-200">
                   {parameter.reason === 'fork' ? t('parameterLab.forkBlocked') : t('parameterLab.missing')}
@@ -194,7 +195,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
                 <input type="number" step="any" disabled={blocked}
                   value={value === null || Number.isNaN(value) ? '' : value}
                   onChange={event => change(parameter, event.target.value)}
-                  className="w-24 rounded border border-space-border bg-space-surface px-2 py-1.5 text-right text-sm tabular-nums text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-50" />
+                  className="atlas-workspace-control atlas-parameter-value w-24 rounded border border-space-border bg-space-surface px-2 text-right text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan disabled:bg-space-bg disabled:text-gray-400" />
                 {parameter.unit && <span className="w-6 text-[10px] text-gray-500">
                   {parameter.unit === 'deg' ? '°' : parameter.unit === 'day' ? t('parameterLab.dayUnit', { defaultValue: 'd' }) : parameter.unit}
                 </span>}
@@ -208,11 +209,11 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
         </p>}
         <div className="flex flex-wrap items-center gap-2">
           <button type="submit" disabled={!canWrite || busy}
-            className="atlas-tool-button min-h-9 text-xs">
+            className="atlas-tool-button atlas-lab-button">
             {save.isPending ? t('parameterLab.saving') : t('parameterLab.save')}
           </button>
           {message && <span role="status" className="text-green-300">{message}</span>}
-          {conflict && <button type="button" onClick={() => {
+          {conflict && <button type="button" disabled={locked} onClick={() => {
             void query.refetch().then(next => {
               if (!next.data) return
               setBaseRevision(next.data.revision)
@@ -220,7 +221,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
               fork.reset()
             })
           }}
-            className="atlas-tool-button min-h-9 text-xs">{t('parameterLab.reload')}</button>}
+            className="atlas-tool-button atlas-lab-button">{t('parameterLab.reload')}</button>}
         </div>
         {errorMessage && <p role="alert" className="text-red-200">{errorMessage}</p>}
         {savedState?.start_layer && message && <div className="flex items-center gap-2">
@@ -234,11 +235,11 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
             <label htmlFor="parameter-lab-branch">{t('parameterLab.branchName')}</label>
             <HoverHelp label={t('parameterLab.branchHelp')} above>{t('parameterLab.branchHelp')}</HoverHelp>
           </div>
-          <input id="parameter-lab-branch" value={branchName} onChange={event => setBranchName(event.target.value)}
+          <input id="parameter-lab-branch" value={branchName} disabled={locked} onChange={event => setBranchName(event.target.value)}
             maxLength={64} autoComplete="off" placeholder="climate-variant"
-            className="min-h-9 w-full rounded border border-space-border bg-space-bg px-2 text-gray-100" />
+            className="atlas-workspace-control atlas-parameter-text w-full rounded border border-space-border bg-space-bg px-2 text-gray-100 disabled:text-gray-400" />
           <button type="button" disabled={!valid || busy || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(branchName.trim())}
-            onClick={() => fork.mutate()} className="atlas-tool-button min-h-9 text-xs">
+            onClick={() => fork.mutate()} className="atlas-tool-button atlas-lab-button">
             {fork.isPending ? t('parameterLab.saving') : t('parameterLab.saveAsBranch')}
           </button>
         </div>}

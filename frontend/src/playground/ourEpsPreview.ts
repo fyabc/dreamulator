@@ -1,8 +1,8 @@
 import type { StockMapClimateCommand, StockMapClimateReply } from '../eps/stockMapClimate.worker'
-import type { EpsMapForcing } from '../eps/mapForcing'
 import type { EpsMapInput } from '../eps/mapSurface'
 import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
 import type { StockMapCheckpoint } from '../eps/stockMapCheckpoint'
+import type { EpsBalance } from '../eps/stockMapBalance'
 import { createEpsLiveClimate, type EpsLiveRun } from './epsLiveClimate'
 import type { EpsPreviewEvents, EpsPreviewMonth, EpsPreviewStatus } from './epsPreview'
 
@@ -10,9 +10,9 @@ import type { EpsPreviewEvents, EpsPreviewMonth, EpsPreviewStatus } from './epsP
 export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, events: EpsPreviewEvents & {
   grid: (grid: EpsLiveRun['grid']) => void
   surface: (landCells: number, peakM: number) => void
-  forcing: (values: EpsMapForcing) => void
   month: (month: EpsPreviewMonth) => void
   archiveReady: (year: number) => void
+  balance: (value: EpsBalance) => void
 }, restart?: StockMapCheckpoint) {
   let worker: Worker | undefined
   let live: ReturnType<typeof createEpsLiveClimate> | undefined
@@ -85,7 +85,6 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           live = createEpsLiveClimate(data.run)
           events.device(data.device)
           events.surface(data.landCells, data.peakM)
-          events.forcing(data.forcing)
           events.grid(data.run.grid)
         } else if (data.type === 'paused') {
           clearTimeout(timeout)
@@ -101,6 +100,9 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           return
         } else if (data.type === 'archiveReady') {
           events.archiveReady(data.year)
+          return
+        } else if (data.type === 'balance') {
+          events.balance(data.balance)
           return
         } else if (data.type === 'climateArchive') {
           exporting?.resolve(data.archive)

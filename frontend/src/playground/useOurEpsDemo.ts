@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EpsInputReader } from '../viewers/map/useEpsMapSource'
-import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
-import { stockMapMonthHistory, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
+import { defaultStockSpectralResolution, type StockSpectralResolution } from '../eps/stockSpectralGrid'
+import { restoreStockMapInput, stockMapMonthHistory, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import type { EpsLiveGrid } from './epsLiveClimate'
-import type { EpsMapForcing } from '../eps/mapForcing'
+import type { EpsMapEnvironment } from '../eps/mapSurface'
+import type { EpsBalance } from '../eps/stockMapBalance'
 import { initialLayerState } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
 import type { EpsPreviewFrame, EpsPreviewMonth, EpsPreviewStatus } from './epsPreview'
@@ -22,8 +23,10 @@ function initialDemoLayers(): LayerState {
 /** Own the independent run for as long as its world and branch stay open. */
 export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) {
   const enabled = allowed && loadOurEpsDemo !== null
-  const [resolution, setResolution] = useState<StockSpectralResolution>(21)
+  const [resolution, setResolution] = useState<StockSpectralResolution>(defaultStockSpectralResolution)
   const [runResolution, setRunResolution] = useState<StockSpectralResolution | null>(null)
+  const [runEnvironment, setRunEnvironment] = useState<EpsMapEnvironment | null>(null)
+  const [balance, setBalance] = useState<EpsBalance | null>(null)
   const [archiveYear, setArchiveYear] = useState<number | null>(null)
   const [exportStatus, setExportStatus] = useState<'exporting' | 'failed' | null>(null)
   const [grid, setGrid] = useState<EpsLiveGrid | null>(null)
@@ -37,7 +40,6 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
   const [error, setError] = useState<string | null>(null)
   const [device, setDevice] = useState<string | null>(null)
   const [surface, setSurface] = useState<{ landCells: number; peakM: number } | null>(null)
-  const [forcing, setForcing] = useState<EpsMapForcing | null>(null)
   const [layers, setLayers] = useState(initialDemoLayers)
   const [rates, setRates] = useState<{ stepsPerSecond: number; framesPerSecond: number } | null>(null)
   const counters = useRef({ step: 0, frames: 0 })
@@ -45,6 +47,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
   const control = useRef<ReturnType<typeof startOurEpsPreview> | null>(null)
   const saving = useRef(false)
   const active = enabled && visible
+  const runLocked = enabled && ['loading', 'running', 'pausing', 'paused'].includes(status)
   const months = selectedMonth && !recentMonths.includes(selectedMonth) ? [selectedMonth, ...recentMonths] : recentMonths
 
   const closeWorker = useCallback(() => {
@@ -61,6 +64,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
     selectMonth(null)
     setStatus('idle')
     setRunResolution(null)
+    setRunEnvironment(null)
+    setBalance(null)
     setArchiveYear(null)
     setExportStatus(null)
     setCheckpointStatus(null)
@@ -68,7 +73,6 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
     setDevice(null)
     setSurface(null)
     setGrid(null)
-    setForcing(null)
     setLayers(initialDemoLayers())
   }, [closeWorker])
 
@@ -119,27 +123,28 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
     selectMonth(null)
     setSurface(null)
     setGrid(null)
-    setForcing(null)
     setDevice(null)
     setError(null)
     setCheckpointStatus(null)
     setRunResolution(selectedResolution)
+    setRunEnvironment(null)
+    setBalance(null)
     setArchiveYear(null)
     setExportStatus(null)
     setStatus('loading')
     setVisible(true)
     void loadOurEpsDemo().then(({ startOurEpsPreview }) => {
       if (request.signal.aborted) return
-      const input = readInput()
-      // Restore the experiment's overrides, then let the solver check the effective inputs.
-      const forcing = restart ? { ...input.forcing, rotationPeriodDays: restart.rotationPeriodDays,
-        obliquityDeg: restart.obliquityDeg } : input.forcing
-      control.current = startOurEpsPreview({ ...input, forcing }, selectedResolution, {
+      const source = readInput()
+      const input = restart ? restoreStockMapInput(source, restart) : source
+      setRunEnvironment({ radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing })
+      control.current = startOurEpsPreview(input, selectedResolution, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
         month: month => setRecentMonths(previous => [...previous.slice(1 - stockMapMonthHistory), month]),
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
-        forcing: setForcing, grid: setGrid,
+        grid: setGrid,
         archiveReady: setArchiveYear,
+        balance: setBalance,
         step: step => { counters.current.step = step },
       }, restart)
     }).catch(reason => {
@@ -193,10 +198,10 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null) 
       if (!request.signal.aborted) setExportStatus('failed')
     }
   }
-  return { enabled, active, status, result, months, selectedMonth, selectMonth, displayed: selectedMonth ?? result,
+  return { enabled, active, status, runLocked, result, months, selectedMonth, selectMonth, displayed: selectedMonth ?? result,
     savedCheckpoint, checkpointStatus, save, restore,
     archiveYear, exportClimate, exportStatus,
-    error, device, surface, forcing, resolution, setResolution, runResolution, grid, layers, setLayers, rates, countRenderedFrame,
+    error, device, surface, resolution, setResolution, runResolution, runEnvironment, balance, grid, layers, setLayers, rates, countRenderedFrame,
     start, stop, exit, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
 

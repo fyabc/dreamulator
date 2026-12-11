@@ -62,6 +62,7 @@ export default function Layout() {
     scope.id, scope.branch]) : null
   const [editorPanel, setEditorPanel] = useState<{ key: string; section: WorldParameterSection } | null>(null)
   const [labScope, setLabScope] = useState<string | null>(null)
+  const [trialLockScope, setTrialLockScope] = useState<string | null>(null)
   const [climateLabHost, setClimateLabHost] = useState<HTMLDivElement | null>(null)
   const [climateLabTabsHost, setClimateLabTabsHost] = useState<HTMLDivElement | null>(null)
   const [draftCounts, setDraftCounts] = useState(() => Object.fromEntries(
@@ -123,6 +124,10 @@ export default function Layout() {
     setLabScope(null)
     document.getElementById(climateLabButtonId)?.focus({ preventScroll: true })
   }, [])
+  const reportRunLock = useCallback((locked: boolean) => {
+    if (!scopeKey) return
+    setTrialLockScope(current => locked ? scopeKey : current === scopeKey ? null : current)
+  }, [scopeKey])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const menu = useRef<HTMLButtonElement>(null)
@@ -210,18 +215,19 @@ export default function Layout() {
         </div>}
 
         <WorldParameterContext.Provider value={{ scope, planet, open: editorOpen, section,
-          climateLab: { host: climateLabHost, tabsHost: climateLabTabsHost, open: climateLabOpen, show: openClimateLab, close: closeClimateLab },
+          climateLab: { host: climateLabHost, tabsHost: climateLabTabsHost, open: climateLabOpen,
+            show: openClimateLab, close: closeClimateLab, reportRunLock },
           openEditor, closeEditor, reportDraft }}>
           <div className={`flex min-w-0 flex-1 flex-col md:flex-row ${editorOpen || climateLabOpen ? 'atlas-parameter-split' : ''} ${editorOpen && climateLabOpen ? 'atlas-workspaces-both' : ''}`}>
             {scope && scopeKey && <WorldParameterEditor key={scopeKey} world={scope.id} branch={scope.branch}
-              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section}
+              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section} locked={trialLockScope === scopeKey}
               selectSection={next => setEditorPanel({ key: scopeKey, section: next })}
               close={closeEditor} reportDraft={reportDraft} />}
             <main id="main-content" ref={main} tabIndex={-1} className="relative min-w-0 flex-1 overflow-auto">
               <Outlet />
             </main>
             {globalMap && <WorldWorkspacePane id={climateLabPanelId} title={t('map:workbench.lab')}
-              open={climateLabOpen} close={closeClimateLab} closeLabel={t('map:workbench.collapseLab')}
+              open={climateLabOpen} close={closeClimateLab} closeLabel={t('map:workbench.collapseLab')} compact
               navigation={<div ref={setClimateLabTabsHost} />}>
               <div ref={setClimateLabHost} className="min-h-0 flex-1 overflow-auto p-3">
                 {climateLabOpen && !planet && <p role="status" className="text-sm text-gray-300">{t('worlds:parameters.climateNeedsPlanet')}</p>}

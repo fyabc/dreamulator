@@ -58,10 +58,10 @@ export default function SavedClimateLab({ search, onResult, onShow, onError }: {
       </dl>
       <p>{t('ebm.ready', { cells: format.format(metadata.cells), seconds: format.format(metadata.elapsed_seconds) })}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={onShow} className="atlas-tool-button min-h-9 text-xs">{t('ebm.show')}</button>
+        <button type="button" onClick={onShow} className="atlas-tool-button atlas-lab-button">{t('ebm.show')}</button>
       </div>
     </>}
-    {!query.isPending && <Link to={`?${next}`} className="atlas-tool-button min-h-9 text-xs">{t('ebm.saved.newTrial')}</Link>}
+    {!query.isPending && <Link to={`?${next}`} className="atlas-tool-button atlas-lab-button">{t('ebm.saved.newTrial')}</Link>}
     <Link to={`/worlds/${encodeURIComponent(world)}?${worldData}`} className="inline-flex min-h-9 items-center text-neon-cyan hover:underline">{t('trial.openData')}</Link>
   </div>
 }

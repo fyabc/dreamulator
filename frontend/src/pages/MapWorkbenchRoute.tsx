@@ -1,13 +1,11 @@
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, useMatch, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import type { ClimateTrialResult } from '../api/climateTrials'
-import { savedClimateKey, validClimateTrialParameters } from '../api/climateTrials'
-import { stellarSynchronizationBlocker } from '../api/climateSupport'
-import { epsForcingWithTrialParameters } from '../eps/mapForcing'
+import { savedClimateKey } from '../api/climateTrials'
 import { MapTemperatureTrial } from '../components/map/MapTemperatureTrial'
 import { useDeveloperMode } from '../stores/devModeStore'
 import { useOurEpsDemo } from '../playground/useOurEpsDemo'
@@ -60,11 +58,13 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const editor = useWorldParameterWorkspace()!
   const queryClient = useQueryClient()
   const { closeEditor, climateLab } = editor
+  const { reportRunLock } = climateLab
   const labOpen = climateLab.open && !clean
   const [search, setSearch] = useSearchParams()
   const { enabled: developerMode } = useDeveloperMode()
   const staticMode = isStaticMode()
   const [epsSource, setEpsSource] = useState<EpsMapSource | null>(null)
+  const [fastBusy, setFastBusy] = useState(false)
   const [trialEngine, setTrialEngine] = useState<'ebm' | 'eps'>('ebm')
   const [visited, setVisited] = useState(labOpen || Boolean(saved))
   useEffect(() => { if (labOpen) setVisited(true) }, [labOpen])
@@ -92,6 +92,11 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const referenceOnly = !branch && (world === 'earth' || worldMeta?.reference_anchor === true)
   const eps = useOurEpsDemo(epsRequested && !referenceOnly && Boolean(branch || worldMeta ||
     (browserWorld && hasProjectHeightmap(browserWorld))), world && planet ? JSON.stringify([world, planet, branch]) : null)
+  const parametersLocked = fastBusy || eps.runLocked
+  useLayoutEffect(() => {
+    reportRunLock(parametersLocked)
+    return () => reportRunLock(false)
+  }, [parametersLocked, reportRunLock])
   // The result source lives in the URL so refresh, share and back/forward keep it.
   const mode: MapMode = referenceOnly ? 'official' : resolveMapMode(search.get(RESULT_MODE_PARAM), saved)
   const epsAvailable = eps.active && Boolean(eps.displayed)
@@ -198,6 +203,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   }
   const climateTrial = <MapTemperatureTrial key={scope} search={input}
     labOpen={labOpen} labHost={climateLab.host} labTabsHost={climateLab.tabsHost} closeLab={climateLab.close}
+    fastBusy={fastBusy} onFastBusyChange={setFastBusy} parametersLocked={parametersLocked}
     onResult={reportEbmResult} onTrialStart={() => setEbmRun(run => run ? { ...run, saveAvailable: false } : run)}
     onDiscard={() => {
       setEbmRun(null)
@@ -212,12 +218,10 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
       setTrialEngine('ebm')
       if (viewingEps) writeResultMode('official')
     }}
-    onRunEps={parameters => {
-      if (!eps.enabled || !epsSource?.read || !epsSource.forcing || !validClimateTrialParameters(parameters)) return
-      const { read, forcing: worldForcing } = epsSource
-      const forcing = epsForcingWithTrialParameters(worldForcing, parameters)
-      if (forcing.legacyRadiationBlocker || stellarSynchronizationBlocker(forcing.rotationPeriodDays, forcing.orbitalPeriodDays)) return
-      eps.start(() => ({ ...read(), forcing }))
+    onRunEps={environment => {
+      if (!eps.enabled || !epsSource?.read) return
+      const { read } = epsSource
+      eps.start(() => ({ ...read(), ...environment }))
       showEps()
     }}
     onRestoreEps={() => {

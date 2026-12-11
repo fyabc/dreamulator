@@ -1,4 +1,6 @@
-import type { EpsMonthlyFrame } from '../playground/epsLiveClimate'
+import type { EpsGlobalMeans, EpsMonthlyFrame } from '../playground/epsLiveClimate'
+import type { EpsEnergyYear } from './stockMapBalance'
+import type { EpsMapInput, EpsMapEnvironment } from './mapSurface'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 
 export const stockMapSolverVersion = 'ourwebeps-stock-map-v2'
@@ -13,11 +15,23 @@ export interface StockMapCheckpoint {
   readonly step: number
   readonly rotationPeriodDays: number
   readonly obliquityDeg: number
+  /** Effective radius, gravity and forcing. Older checkpoints only record spin and obliquity here. */
+  readonly environment?: EpsMapEnvironment
   readonly state: string
   readonly monthlySums: Float32Array | null
   /** Surface diagnostics for a partial month. Older checkpoints lack this field. */
   readonly surfaceMonthlySums?: Float32Array | null
   readonly pressureMonthlySums?: Float32Array | null
+  readonly energyMonthlySums?: Float32Array | null
+  readonly energyYears?: readonly EpsEnergyYear[]
+  readonly latestGlobalMeans?: EpsGlobalMeans
   readonly months: readonly EpsMonthlyFrame[]
   readonly completeYear?: readonly EpsMonthlyFrame[]
+}
+
+/** Pair saved run settings with the current terrain, which is checked by the solver's input digests. */
+export function restoreStockMapInput(input: EpsMapInput, checkpoint: StockMapCheckpoint): EpsMapInput {
+  if (checkpoint.environment) return { ...checkpoint.environment, surface: input.surface }
+  return { ...input, forcing: { ...input.forcing,
+    rotationPeriodDays: checkpoint.rotationPeriodDays, obliquityDeg: checkpoint.obliquityDeg } }
 }

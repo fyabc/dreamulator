@@ -5,11 +5,14 @@ export type EpsMapSurface =
   | { kind: 'mesh'; samples: Float64Array }
   | { kind: 'raster'; elevation: Float32Array; width: number; height: number; minM: number; maxM: number; seaLevelM: number }
 
-export interface EpsMapInput {
-  surface: EpsMapSurface
+export interface EpsMapEnvironment {
   radiusM: number
   gravityMPerS2: number
   forcing: EpsMapForcing
+}
+
+export interface EpsMapInput extends EpsMapEnvironment {
+  surface: EpsMapSurface
 }
 
 type T21Grid = ReturnType<typeof createT21SpectralTables>['grid']

@@ -19,8 +19,6 @@
       "failed": "Run failed"
     },
     "trialResults": "Trial results",
-    "modelSettings": "Model",
-    "orbitSettings": "Orbit and rotation",
     "algorithmIntro": {
       "ebm": "Uses an energy balance model (EBM) to quickly map annual and monthly temperature, rainfall, and wind.",
       "eps": "Reimplements ExoPlaSim’s general circulation model (GCM) and simulates climate step by step. Runs take longer.",
@@ -28,11 +26,42 @@
     },
     "epsUnavailable": "EPS preview is unavailable on this page.",
     "savedTrialInputHint": "Choose Start a new trial in the Lab to edit the inputs for your next run.",
-    "trialParameters": "Trial settings",
-    "trialOverrides_one": "{{count}} override",
-    "trialOverrides_other": "{{count}} overrides",
-    "trialParametersHelp": "Settings start from the current branch. Changes apply the next time you click Start.",
-    "resetTrialParameters": "Use branch values"
+    "trialSettings": "Trial parameters",
+    "trialParametersHelp": "Physical settings start from the current branch.",
+    "settingsLocked": {
+      "fast": "Parameters are locked until the trial finishes.",
+      "eps": "Parameters are locked for this run. Stop or clear the run to edit them."
+    },
+    "globalMeans": "Global means",
+    "meanPeriod": { "live": "Current", "monthly": "Selected month", "annual": "Annual" },
+    "meanTemperature": "Air temperature",
+    "meanTemperature2m": "2 m air temperature",
+    "meanPrecipitation": "Precipitation",
+    "precipitationRate": "{{value}} mm/day",
+    "resetTrialParameters": "Restore defaults",
+    "trialGroups": {
+      "model": "Model",
+      "planet": "Planet",
+      "star": "Star",
+      "orbit": "Orbit and rotation",
+      "atmosphere": "Atmosphere"
+    },
+    "trialFields": {
+      "radiusKm": "Planet radius (km)",
+      "gravityMPerS2": "Surface gravity (m/s²)",
+      "stellarFluxWPerM2": "Incoming stellar flux (W/m²)",
+      "orbitalPeriodDays": "Orbital period (days)",
+      "eccentricity": "Orbital eccentricity",
+      "periapsisSolarLongitudeDeg": "Solar longitude at periapsis (°)",
+      "epochMeanAnomalyDeg": "Initial mean anomaly (°)",
+      "seaLevelPressureHpa": "Sea-level pressure (hPa)",
+      "co2Ppm": "Carbon dioxide (ppm)"
+    },
+    "trialFieldHelp": {
+      "stellarFluxWPerM2": "Incoming flux at a distance equal to the orbit's semimajor axis.",
+      "periapsisSolarLongitudeDeg": "Solar longitude when the planet passes periapsis. The northern spring equinox is 0° and the summer solstice is 90°.",
+      "epochMeanAnomalyDeg": "Orbital phase when the simulation starts. At 0° the planet starts at periapsis."
+    }
   },
   "badge": "Experimental",
   "epsPreview": {
@@ -57,11 +86,20 @@
       "show": "Show EPS on map",
       "exportClimate": "Download year {{year}} climate",
       "exportFailed": "Could not download the EPS climate result. Try again.",
-      "details": "Run details",
+      "details": "Technical details",
       "location": "Runs with WebGPU in this browser. Checkpoints are saved in this browser.",
       "stepsPerSecond": "steps/s",
       "speed": "Run speed",
       "framesPerSecond": "map updates/s"
+    },
+    "balance": {
+      "label": "Equilibrium",
+      "help": "Uses ExoPlaSim's drift criterion for annual net energy fluxes at the top of atmosphere and the surface. Requires at least 14 complete model years.",
+      "collecting_one": "Collecting data · {{count}} more model year",
+      "collecting_other": "Collecting data · {{count}} more model years",
+      "balanced": "Meets criterion · {{drift}} mW/m²/yr",
+      "drifting": "Drifting · {{drift}} mW/m²/yr",
+      "unavailable": "Model year too short for statistics"
     },
     "checkpoint": {
       "save": "Save checkpoint",
@@ -250,6 +288,7 @@
       "trial_busy": "A local climate trial is already running. Wait for it to finish and try again.",
       "timed_out": "The trial exceeded the local runtime limit. Try a smaller mesh.",
       "params": "Enter valid tilt and rotation values. The rotation period must be greater than zero.",
+      "eps_params": "Check that the EPS settings are within their valid ranges.",
       "generic": "The local climate trial could not finish. Try again or check the technical details."
     }
   },

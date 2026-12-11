@@ -243,6 +243,7 @@
   },
   "parameters": {
     "edit": "Edit parameters",
+    "trialLocked": "Parameters are locked until the trial ends.",
     "climateNeedsPlanet": "Configure a planet for climate simulation first.",
     "noPlanet": "This world has no editable planet parameters.",
     "editorSection": {

@@ -7,7 +7,7 @@ export function LabStartButton({ label, ...props }: Pick<ComponentPropsWithoutRe
 }) {
   const { t } = useTranslation('playground')
   return <button type="button" {...props}
-    className="atlas-tool-button min-h-9 min-w-[4.5rem] border-neon-cyan/55 bg-neon-cyan/15 text-xs font-semibold text-neon-cyan disabled:cursor-not-allowed disabled:!border-space-border disabled:!bg-space-surface disabled:!text-gray-500">
+    className="atlas-tool-button atlas-lab-button min-w-16 border-neon-cyan/55 bg-neon-cyan/15 font-semibold text-neon-cyan disabled:cursor-not-allowed disabled:!border-space-border disabled:!bg-space-surface disabled:!text-gray-500">
     {label ?? t('workspace.start')}
   </button>
 }

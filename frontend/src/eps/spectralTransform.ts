@@ -189,7 +189,7 @@ export function requireSpectrum(spectrum: RealSpectrum) {
 }
 
 /** Require a field with one value at every Gaussian grid point. */
-export function requireGridField(field: Float64Array) {
+export function requireGridField(field: ArrayLike<number>) {
   if (field.length !== POINTS) throw new RangeError(`Expected ${POINTS} Gaussian grid points`)
 }
 
@@ -482,7 +482,7 @@ export function createT21SpectralTransform(radiusM: number) {
   }
 
   /** Compute a sphere-wide mean with Gaussian latitude weights and equal longitude weights. */
-  function areaMean(field: Float64Array): number {
+  function areaMean(field: ArrayLike<number>): number {
     requireGridField(field)
     let mean = 0
     for (let latitude = 0; latitude < LATITUDES; latitude++) {

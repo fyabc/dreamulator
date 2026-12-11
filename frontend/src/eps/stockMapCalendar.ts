@@ -1,3 +1,5 @@
+export const stockMapStepSeconds = 900
+
 export interface StockMapMonth {
   year: number
   month: number

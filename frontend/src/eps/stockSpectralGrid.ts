@@ -5,7 +5,9 @@ export const stockSpectralGrids = {
 
 export type StockSpectralResolution = keyof typeof stockSpectralGrids
 
-let resolution: StockSpectralResolution = 21
+export const defaultStockSpectralResolution = 21
+
+let resolution: StockSpectralResolution = defaultStockSpectralResolution
 let locked = false
 
 /** Select a Worker grid before its numerical modules allocate spectral tables. */

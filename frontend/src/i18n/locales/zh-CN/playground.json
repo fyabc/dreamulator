@@ -19,8 +19,6 @@
       "failed": "运行失败"
     },
     "trialResults": "试算成果",
-    "modelSettings": "模式",
-    "orbitSettings": "轨道与自转",
     "algorithmIntro": {
       "ebm": "基于能量平衡模型（EBM），快速生成全球气温、降水和风场的年均与月度图层。",
       "eps": "复刻 ExoPlaSim 的全球大气环流模型（GCM），逐时间步模拟气候，运行耗时较长。",
@@ -28,10 +26,42 @@
     },
     "epsUnavailable": "当前页面没有可用的 EPS 预览。",
     "savedTrialInputHint": "在实验台点击「开始新试算」，即可编辑下一次试算的参数。",
-    "trialParameters": "本次试算参数",
-    "trialOverrides": "有 {{count}} 项覆盖",
-    "trialParametersHelp": "默认使用当前分支的参数。这里的改动用于下一次启动。",
-    "resetTrialParameters": "恢复分支值"
+    "trialSettings": "试算参数",
+    "trialParametersHelp": "物理参数默认沿用当前分支。",
+    "settingsLocked": {
+      "fast": "试算期间参数已锁定，计算结束后可修改。",
+      "eps": "本次运行的参数已锁定。停止或清除后可修改。"
+    },
+    "globalMeans": "全球平均",
+    "meanPeriod": { "live": "当前", "monthly": "所选月", "annual": "年均" },
+    "meanTemperature": "气温",
+    "meanTemperature2m": "2 米气温",
+    "meanPrecipitation": "降水",
+    "precipitationRate": "{{value}} mm/天",
+    "resetTrialParameters": "恢复默认值",
+    "trialGroups": {
+      "model": "模式",
+      "planet": "行星",
+      "star": "恒星",
+      "orbit": "轨道与自转",
+      "atmosphere": "大气"
+    },
+    "trialFields": {
+      "radiusKm": "行星半径 (km)",
+      "gravityMPerS2": "地表重力 (m/s²)",
+      "stellarFluxWPerM2": "恒星入射通量 (W/m²)",
+      "orbitalPeriodDays": "公转周期 (天)",
+      "eccentricity": "轨道离心率",
+      "periapsisSolarLongitudeDeg": "近日点太阳黄经 (°)",
+      "epochMeanAnomalyDeg": "初始平近点角 (°)",
+      "seaLevelPressureHpa": "海平面气压 (hPa)",
+      "co2Ppm": "二氧化碳浓度 (ppm)"
+    },
+    "trialFieldHelp": {
+      "stellarFluxWPerM2": "行星距离恒星等于轨道半长轴时接收的辐射通量。",
+      "periapsisSolarLongitudeDeg": "行星经过近日点时的太阳黄经。北半球春分为 0°，夏至为 90°。",
+      "epochMeanAnomalyDeg": "模拟启动时的轨道相位。0° 表示从近日点开始。"
+    }
   },
   "badge": "实验",
   "epsPreview": {
@@ -56,11 +86,19 @@
       "show": "在地图显示 EPS",
       "exportClimate": "下载第 {{year}} 年气候",
       "exportFailed": "未能下载 EPS 气候结果，请重试。",
-      "details": "运行详情",
+      "details": "技术详情",
       "location": "在此浏览器使用 WebGPU 计算，断点也保存在此浏览器。",
       "speed": "推进速度",
       "stepsPerSecond": "步/秒",
       "framesPerSecond": "地图更新/秒"
+    },
+    "balance": {
+      "label": "平衡态",
+      "help": "沿用 ExoPlaSim 的判据，比较大气顶和地表年均净能量通量的多年变化率。至少需要 14 个完整模式年。",
+      "collecting": "积累数据 · 还需 {{count}} 模式年",
+      "balanced": "已达平衡判据 · {{drift}} mW/m²/年",
+      "drifting": "漂移中 · {{drift}} mW/m²/年",
+      "unavailable": "模式年太短，无法统计"
     },
     "checkpoint": {
       "save": "保存断点",
@@ -249,6 +287,7 @@
       "trial_busy": "本机已有一个气候试算正在运行。请等待它完成后重试。",
       "timed_out": "气候试算超过本机运行时限。可以用较小的网格重试。",
       "params": "请输入有效的倾角与自转周期，自转周期必须大于零。",
+      "eps_params": "请检查 EPS 参数是否在有效范围内。",
       "generic": "无法完成气候试算。请重试，或查看技术详情。"
     }
   },

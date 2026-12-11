@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 export function LabRunSection({ children }: { children: ReactNode }) {
   const { t } = useTranslation('playground')
   const titleId = useId()
-  return <section aria-labelledby={titleId} className="space-y-2 border-t border-space-border pt-2.5">
+  return <section aria-labelledby={titleId} className="space-y-1.5 border-t border-space-border pt-2">
     <h3 id={titleId} className="text-xs font-semibold text-gray-100">{t('workspace.run')}</h3>
     {children}
   </section>

@@ -637,7 +637,9 @@ async function createRadiationBuffers(device: GPUDevice, points: number, withSho
       writeback: writebackView(columns),
       surfaceClimateView: { buffer: output,
         airTemperature2MOffsetBytes: (columns.output.exchange + 4) * bytesPerField,
-        precipitationOffsetBytes: (columns.scratch.surfaceForcing + 2) * bytesPerField },
+        precipitationOffsetBytes: (columns.scratch.surfaceForcing + 2) * bytesPerField,
+        toaOffsetBytes: (columns.scratch.surfaceForcing + 6) * bytesPerField,
+        surfaceHeatOffsetBytes: columns.scratch.surfaceForcing * bytesPerField },
       /** Configure fixed column tables and load the previous cloud history once. */
       seed(forcing: StockGpuRadiationConstants, clouds: StockGpuCloudHistory, landMask: Uint8Array, cloudSettings: StockCloudSettings,
         physicalSpanS: number, landStepS: number) {

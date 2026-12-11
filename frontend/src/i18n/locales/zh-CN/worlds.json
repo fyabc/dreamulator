@@ -243,6 +243,7 @@
   },
   "parameters": {
     "edit": "修改参数",
+    "trialLocked": "试算期间参数已锁定，结束后可编辑和保存。",
     "climateNeedsPlanet": "需要先为世界配置可模拟气候的行星。",
     "noPlanet": "当前世界没有可编辑的行星参数。",
     "editorSection": {

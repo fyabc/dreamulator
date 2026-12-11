@@ -1,5 +1,6 @@
-import { createEpsLiveClimate, type EpsLiveFrame, type EpsLiveRun, type EpsMonthlyFrame } from '../playground/epsLiveClimate'
-import { stellarSynchronizationBlocker } from '../api/climateSupport'
+import { createEpsLiveClimate, type EpsLiveFrame, type EpsLiveRun, type EpsMonthlyFrame,
+  type EpsMonthlySurfaceClimate } from '../playground/epsLiveClimate'
+import { epsTrialBlocker } from './mapTrialParameters'
 import { HELD_SUAREZ_CONFIG } from './heldSuarez'
 import { epsCo2MassFraction } from './mapForcing'
 import { SIGMA_LAYER_COUNT } from './sigmaColumn'
@@ -13,15 +14,15 @@ import { stockGpuMaxBatchSteps } from './stockColumnWebGpu'
 import { createStockColumnWebGpu } from './stockLongwaveWebGpu'
 import { createStockSurfaceWebGpu } from './stockSurfaceWebGpu'
 import { createStockCoupledWebGpu } from './stockCoupledWebGpu'
-import { stockMapDate, stockMapMonthAt, type StockMapMonth } from './stockMapCalendar'
+import { stockMapDate, stockMapMonthAt, stockMapStepSeconds as secondsPerStep, type StockMapMonth } from './stockMapCalendar'
 import { createStockMapMonthlyWebGpu } from './stockMapMonthlyWebGpu'
 import { encodeStockCoupledCheckpoint } from './stockCoupledCheckpoint'
 import { stockMapMonthHistory, stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 import type { StockMapClimateReply } from './stockMapClimate.worker'
 import { encodeEpsClimateArchive, epsMeshSourceSha256, isCompleteEpsYear } from './stockMapClimateArchive'
+import { annualEpsEnergy, assessEpsBalance, epsEnergyYearLimit, validEpsEnergyFlux, type EpsBalance } from './stockMapBalance'
 
-const secondsPerStep = 900
 const secondsPerDay = 86_400
 
 /** Regrid the active world's surface and prepare the stock cold start. */
@@ -71,8 +72,8 @@ async function prepareMapClimate({ surface: source, radiusM, gravityMPerS2, forc
 /** Seed resident GPU batches with the reference cold step or a checked restart. */
 export async function openMapClimate(runId: string, input: EpsMapInput, resolution: StockSpectralResolution,
   onError: (error: Error) => void, restart?: StockMapCheckpoint) {
-  const { rotationPeriodDays, orbitalPeriodDays } = input.forcing
-  const blocker = stellarSynchronizationBlocker(rotationPeriodDays, orbitalPeriodDays) ?? input.forcing.legacyRadiationBlocker
+  const { rotationPeriodDays } = input.forcing
+  const blocker = epsTrialBlocker(input)
   if (blocker) throw new RangeError(blocker)
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (adapter?.info.isFallbackAdapter !== false) throw new Error('OurWebEPS requires a hardware WebGPU adapter.')
@@ -104,7 +105,17 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     size: planes * model.grid.points * Float32Array.BYTES_PER_ELEMENT,
     usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
   })
-  const displayReadback = readbackBuffer('EPS current temperature and wind', 3)
+  const displayReadback = readbackBuffer('EPS current climate', 5)
+  const columnClimate = columns.batched.surfaceClimateView
+  const points = model.grid.points
+  const planeBytes = points * Float32Array.BYTES_PER_ELEMENT
+  const cold = initial.columns
+  let latestGlobalMeans = restart?.latestGlobalMeans ?? (cold ? {
+    airTemperature2mC: model.areaMean(cold.surface.airTemperature2MK) - 273.15,
+    precipitationMmPerDay: (model.areaMean(cold.precipitation.convectiveKgPerM2PerS)
+      + model.areaMean(cold.precipitation.stratiformKgPerM2PerS)) * secondsPerDay,
+  } : undefined)
+  let hasGpuColumns = false
   let month = stepsPerOrbit >= 12 ? stockMapMonthAt(restart?.step ?? 0, stepsPerOrbit) : null
   const monthly = month && await createStockMapMonthlyWebGpu(device, lowestLayerSpectra, columns.batched.surfaceClimateView,
     model.grid.points, model.readSeaLevelPressure)
@@ -114,17 +125,22 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   // surface diagnostics will be for the following month, once every step has been sampled.
   let surfaceMonthComplete = !restart || restart.surfaceMonthlySums != null || restart.step === month?.fromStep
   let pressureMonthComplete = !restart || restart.pressureMonthlySums != null || restart.step === month?.fromStep
+  let energyMonthComplete = !restart || restart.energyMonthlySums != null || restart.step === month?.fromStep
   if (restart) {
     if (monthly && restart.monthlySums !== null) {
-      monthly.restore(restart.monthlySums, restart.surfaceMonthlySums, restart.pressureMonthlySums)
-    } else if (monthly || restart.monthlySums !== null || restart.surfaceMonthlySums != null || restart.pressureMonthlySums != null) {
+      monthly.restore(restart.monthlySums, restart.surfaceMonthlySums, restart.pressureMonthlySums, restart.energyMonthlySums)
+    } else if (monthly || restart.monthlySums !== null || restart.surfaceMonthlySums != null ||
+      restart.pressureMonthlySums != null || restart.energyMonthlySums != null) {
       throw new TypeError('EPS checkpoint is missing matching monthly sums')
     }
-  } else if (monthly && initial.columns) {
+  } else if (monthly && cold) {
     // Preheating does not advance the model clock. Only its first formal step is sampled.
     const encoder = device.createCommandEncoder({ label: 'EPS first formal sample' })
-    const { surface, precipitation } = initial.columns
-    monthly.seed(encoder, surface.airTemperature2MK, precipitation.convectiveKgPerM2PerS, precipitation.stratiformKgPerM2PerS)
+    const { surface, precipitation, radiation } = cold
+    const toa = Float64Array.from(radiation.columns,
+      column => column.shortwave.absorbedAtTopWPerM2 - column.longwave.outgoingAtTopWPerM2)
+    monthly.seed(encoder, surface.airTemperature2MK, precipitation.convectiveKgPerM2PerS, precipitation.stratiformKgPerM2PerS,
+      toa, surface.netSurfaceHeatWPerM2)
     device.queue.submit([encoder.finish()])
   }
   const { latitudesRad, longitudesRad } = model.grid
@@ -135,6 +151,23 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   const step = () => state.elapsedS / secondsPerStep
   const recentMonths: EpsMonthlyFrame[] = []
   let completeYear: readonly EpsMonthlyFrame[] = []
+  const energyYears = [...(restart?.energyYears ?? [])]
+  if (energyYears.length > epsEnergyYearLimit || energyYears.some(({ year, ...flux }, i) =>
+    !Number.isSafeInteger(year) || year < 1 || year >= (month?.year ?? 1) ||
+    (i > 0 && year !== energyYears[i - 1].year + 1) || !validEpsEnergyFlux(flux))) {
+    throw new TypeError('EPS checkpoint has an invalid energy history')
+  }
+  /** Report the balance independently of the map's selected month. */
+  const energyBalance = (): EpsBalance => month ? assessEpsBalance(energyYears) : { status: 'unavailable' }
+
+  /** Compute monthly global means from the surface fields, including older saved months. */
+  function monthlyGlobalMeans(climate: EpsMonthlySurfaceClimate, steps: number) {
+    return {
+      airTemperature2mC: model.areaMean(climate.airTemperature2mK) - 273.15,
+      precipitationMmPerDay: model.areaMean(climate.precipitationMm) * secondsPerDay / (steps * secondsPerStep),
+    }
+  }
+
   if (restart) {
     const validator = createEpsLiveClimate(run)
     const completed = month ? (month.year - 1) * 12 + month.month - 1 : 0
@@ -148,7 +181,9 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
         (recentMonths.length && recentMonths[recentMonths.length - 1].step !== frame.fromStep)) {
         throw new TypeError('EPS checkpoint contains a mismatched monthly window')
       }
-      recentMonths.push(frame)
+      recentMonths.push(frame.globalMeans || !frame.surfaceClimate ? frame : {
+        ...frame, globalMeans: monthlyGlobalMeans(frame.surfaceClimate, frame.step - frame.fromStep),
+      })
     }
     if (completed && recentMonths[recentMonths.length - 1]?.step !== month?.fromStep) {
       throw new TypeError('EPS checkpoint monthly history does not reach the current window')
@@ -168,13 +203,19 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2 }
 
   /** Append the due fields to the same GPU submission as the integration batch. */
-  function encodeFrames(encoder: GPUCommandEncoder, capture: boolean, closedMonth: StockMapMonth | null) {
-    if (capture) spectral.encodeTemperatureAndWind(encoder, lowestLayerSpectra, displayReadback)
+  function encodeFrames(encoder: GPUCommandEncoder, capture: boolean, closedMonth: StockMapMonth | null, readColumns: boolean) {
+    if (capture) {
+      spectral.encodeTemperatureAndWind(encoder, lowestLayerSpectra, displayReadback)
+      if (readColumns) {
+        encoder.copyBufferToBuffer(columnClimate.buffer, columnClimate.airTemperature2MOffsetBytes, displayReadback, 3 * planeBytes, planeBytes)
+        encoder.copyBufferToBuffer(columnClimate.buffer, columnClimate.precipitationOffsetBytes, displayReadback, 4 * planeBytes, planeBytes)
+      }
+    }
     if (closedMonth && monthlyReadback) monthly?.encodeOutput(encoder, spectral, monthlyReadback)
   }
 
   /** Copy the display planes to independent arrays before unmapping the staging buffer. */
-  async function readFields(buffer: GPUBuffer, closedMonth: StockMapMonth | null = null) {
+  async function readFields(buffer: GPUBuffer, closedMonth: StockMapMonth | null = null, readColumns = false) {
     await buffer.mapAsync(GPUMapMode.READ)
     try {
       const values = new Float32Array(buffer.getMappedRange())
@@ -183,7 +224,12 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
         model.parameters.referenceTemperatureK, samples)
       const surfaceClimate = closedMonth && surfaceMonthComplete
         ? monthly?.readSurfaceClimate(values, samples, secondsPerStep, pressureMonthComplete) : undefined
-      return { ...display, surfaceClimate }
+      const energy = closedMonth && energyMonthComplete ? monthly?.readEnergy(values, samples, model.areaMean) : undefined
+      const globalMeans = surfaceClimate ? monthlyGlobalMeans(surfaceClimate, samples) : readColumns ? {
+        airTemperature2mC: model.areaMean(values.subarray(3 * points, 4 * points)) - 273.15,
+        precipitationMmPerDay: model.areaMean(values.subarray(4 * points, 5 * points)) * secondsPerDay,
+      } : undefined
+      return { ...display, surfaceClimate, energy, globalMeans }
     } finally {
       buffer.unmap()
     }
@@ -193,36 +239,49 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     ? readFields(monthlyReadback, closedMonth) : null
 
   /** Post both products with their own time coordinate and transfer ownership of the fields. */
-  function postFields({ temperatureK, windEastMs, windNorthMs, surfaceClimate }: Awaited<ReturnType<typeof readFields>>,
+  function postFields({ temperatureK, windEastMs, windNorthMs, surfaceClimate, energy, globalMeans }: Awaited<ReturnType<typeof readFields>>,
     closedMonth: StockMapMonth | null = null) {
     const fields = { runId, lowestLayerTemperatureK: temperatureK,
       lowestLayerWindEastMs: windEastMs, lowestLayerWindNorthMs: windNorthMs }
     const frame: EpsLiveFrame | EpsMonthlyFrame = closedMonth
       ? { ...fields, kind: 'monthly', step: closedMonth.untilStep, fromStep: closedMonth.fromStep,
-        ...(surfaceClimate && { surfaceClimate }),
+        surfaceClimate, energy, globalMeans,
         modelDate: stockMapDate(closedMonth.fromStep, stepsPerOrbit, secondsPerStep) }
-      : { ...fields, kind: 'instantaneous', step: step(), modelDate: stockMapDate(step(), stepsPerOrbit, secondsPerStep) }
+      : { ...fields, kind: 'instantaneous', globalMeans: globalMeans ?? latestGlobalMeans,
+        step: step(), modelDate: stockMapDate(step(), stepsPerOrbit, secondsPerStep) }
     if (frame.kind === 'monthly') {
       recentMonths.push(frame)
       if (recentMonths.length > stockMapMonthHistory) recentMonths.shift()
       // Keep a bounded copy for the next checkpoint. Instantaneous frames still transfer their buffers.
       self.postMessage({ type: 'month', frame } satisfies StockMapClimateReply)
+      if (frame.modelDate.month === 12) {
+        const year = annualEpsEnergy(recentMonths, frame.modelDate.year)
+        const previous = energyYears[energyYears.length - 1]
+        if (!year || (previous && year.year !== previous.year + 1)) energyYears.length = 0
+        if (year) {
+          energyYears.push(year)
+          if (energyYears.length > epsEnergyYearLimit) energyYears.shift()
+        }
+        self.postMessage({ type: 'balance', balance: energyBalance() } satisfies StockMapClimateReply)
+      }
       if (frame.modelDate.month === 12 && isCompleteEpsYear(recentMonths, stepsPerOrbit, runId)) {
         completeYear = [...recentMonths]
         self.postMessage({ type: 'archiveReady', year: frame.modelDate.year } satisfies StockMapClimateReply)
       }
     } else {
+      latestGlobalMeans = frame.globalMeans
       self.postMessage({ type: 'frame', frame } satisfies StockMapClimateReply, { transfer: [temperatureK.buffer, windEastMs.buffer, windNorthMs.buffer] })
     }
     if (closedMonth) {
       month = stockMapMonthAt(closedMonth.untilStep, stepsPerOrbit)
       surfaceMonthComplete = true
       pressureMonthComplete = true
+      energyMonthComplete = true
     }
   }
 
   return {
-    run, landCells, peakM, forcing: input.forcing, recentMonths,
+    run, landCells, peakM, forcing: input.forcing, recentMonths, energyBalance,
     get archiveYear() { return completeYear[0]?.modelDate.year },
     /** Return the most recent complete orbit, even while the next orbit is running. */
     exportClimate() {
@@ -237,11 +296,12 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       const closedMonth = month && step() + steps === month.untilStep ? month : null
       const [next, fields, means] = await Promise.all([
         batch.advance(steps, steps, withSnapshot || closedMonth
-          ? encoder => encodeFrames(encoder, withSnapshot, closedMonth) : undefined, monthly?.encodeSample),
-        withSnapshot ? readFields(displayReadback) : null,
+          ? encoder => encodeFrames(encoder, withSnapshot, closedMonth, true) : undefined, monthly?.encodeSample),
+        withSnapshot ? readFields(displayReadback, null, true) : null,
         readMonth(closedMonth),
       ])
       state = next
+      hasGpuColumns = true
       if (fields) postFields(fields)
       if (means) postFields(means, closedMonth)
     },
@@ -250,18 +310,20 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       const sums = await monthly?.checkpoint()
       return { format: 1, solverVersion: stockMapSolverVersion, runId, resolution, step: step(),
         rotationPeriodDays, obliquityDeg: input.forcing.obliquityDeg,
+        environment: { radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing },
         state: encodeStockCoupledCheckpoint(state, model.inputs), monthlySums: sums?.spectralSums ?? null,
         surfaceMonthlySums: surfaceMonthComplete ? sums?.surfaceSums ?? null : null,
-        pressureMonthlySums: pressureMonthComplete ? sums?.pressureSums ?? null : null, months: recentMonths, completeYear }
+        pressureMonthlySums: pressureMonthComplete ? sums?.pressureSums ?? null : null,
+        energyMonthlySums: energyMonthComplete ? sums?.energySums ?? null : null, energyYears, latestGlobalMeans, months: recentMonths, completeYear }
     },
     /** Publish the current boundary separately at startup or when pausing between snapshots. */
     async publish() {
       const encoder = device.createCommandEncoder({ label: 'EPS map snapshot' })
       // A very short first month can finish at the cold-start boundary.
       const closedMonth = month?.untilStep === step() ? month : null
-      encodeFrames(encoder, true, closedMonth)
+      encodeFrames(encoder, true, closedMonth, hasGpuColumns)
       device.queue.submit([encoder.finish()])
-      const [fields, means] = await Promise.all([readFields(displayReadback), readMonth(closedMonth)])
+      const [fields, means] = await Promise.all([readFields(displayReadback, null, hasGpuColumns), readMonth(closedMonth)])
       postFields(fields)
       if (means) postFields(means, closedMonth)
     },

@@ -19,6 +19,7 @@ export interface WorldParameterWorkspace {
     open: boolean
     show: () => void
     close: () => void
+    reportRunLock: (locked: boolean) => void
   }
   openEditor: (section?: WorldParameterSection) => void
   closeEditor: () => void

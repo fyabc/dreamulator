@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 /** Dock a work panel beside the world view on desktop and stack it on narrow screens. */
-export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 'right', navigation, children }: {
+export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 'right', navigation, compact = false, children }: {
   id: string
   title: string
   open: boolean
@@ -10,6 +10,7 @@ export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 
   closeLabel?: string
   side?: 'left' | 'right'
   navigation?: ReactNode
+  compact?: boolean
   children: ReactNode
 }) {
   const { t } = useTranslation('common')
@@ -23,10 +24,10 @@ export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 
       event.stopPropagation()
       close()
     }}>
-    <header className="flex shrink-0 items-center justify-between gap-2 border-b border-space-border px-3 py-1.5">
+    <header className={`flex shrink-0 items-center justify-between gap-2 border-b border-space-border px-3 ${compact ? 'py-1' : 'py-1.5'}`}>
       <h2 id={`${id}-title`} className="shrink-0 text-sm font-semibold">{title}</h2>
       {navigation && <div className="min-w-0 flex-1">{navigation}</div>}
-      <button ref={closeButton} type="button" onClick={close} className="atlas-tool-button shrink-0 text-xs">
+      <button ref={closeButton} type="button" onClick={close} className={`atlas-tool-button shrink-0 text-xs ${compact ? 'atlas-lab-button' : ''}`}>
         {closeLabel ?? t('action.close')}
       </button>
     </header>

@@ -4,12 +4,13 @@ const layerTabWidth = 80
 const moreControlWidth = 72
 
 /** Select an experiment layer or model with arrow-key navigation. */
-export function LabTabs<Value extends string>({ id, label, options, value, onChange, more }: {
+export function LabTabs<Value extends string>({ id, label, options, value, onChange, more, disabled }: {
   id: string
   label: string
   options: readonly { value: Value; label: string }[]
   value: Value
   onChange: (value: Value) => void
+  disabled?: boolean
   more?: { label: string; title: string }
 }) {
   const row = useRef<HTMLDivElement>(null)
@@ -36,14 +37,15 @@ export function LabTabs<Value extends string>({ id, label, options, value, onCha
     requestAnimationFrame(() => document.getElementById(`${id}-tab-${next}`)?.focus())
   }
   const tabStyle = layerTabs
-    ? 'min-h-8 border-b-2 border-transparent px-3 text-xs font-semibold hover:text-gray-100 aria-selected:border-neon-cyan aria-selected:text-neon-cyan'
-    : 'min-h-10 rounded border border-space-border bg-space-bg px-1.5 text-xs font-medium hover:border-neon-cyan/50 aria-selected:border-neon-cyan/55 aria-selected:bg-neon-cyan/10 aria-selected:text-neon-cyan'
+    ? 'min-h-7 border-b-2 border-transparent px-3 text-xs font-semibold hover:text-gray-100 aria-selected:border-neon-cyan aria-selected:text-neon-cyan max-md:min-h-8'
+    : 'min-h-8 rounded border border-space-border bg-space-bg px-1.5 text-xs font-medium hover:border-neon-cyan/50 aria-selected:border-neon-cyan/55 aria-selected:bg-neon-cyan/10 aria-selected:text-neon-cyan'
   const listStyle = layerTabs ? 'flex justify-center' : 'grid auto-cols-fr grid-flow-col'
 
   return <div ref={row} className="flex items-center gap-1.5">
     <div role="tablist" aria-label={label} className={`min-w-0 flex-1 gap-1.5 ${listStyle}`}>
       {visible.map((option, index) => <button key={option.value} type="button" role="tab" id={`${id}-tab-${option.value}`}
         aria-controls={`${id}-panel-${option.value}`} aria-selected={option.value === value} title={option.label}
+        disabled={disabled}
         tabIndex={option.value === value ? 0 : -1} onClick={() => onChange(option.value)}
         onKeyDown={event => {
           const count = visible.length
@@ -54,11 +56,11 @@ export function LabTabs<Value extends string>({ id, label, options, value, onCha
           event.preventDefault()
           selectTab(visible[next].value)
         }}
-        className={`min-w-0 truncate text-center text-gray-300 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-neon-cyan ${tabStyle}`}>
+        className={`min-w-0 truncate text-center text-gray-300 disabled:cursor-not-allowed disabled:opacity-60 disabled:aria-selected:opacity-100 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-neon-cyan ${tabStyle}`}>
         {option.label}
       </button>)}
     </div>
-    {more && overflow.length > 0 && <select aria-label={more.title} value="" onChange={event => {
+    {more && overflow.length > 0 && <select aria-label={more.title} disabled={disabled} value="" onChange={event => {
       const next = overflow.find(option => option.value === event.target.value)
       if (next) selectTab(next.value)
     }} className="min-h-8 w-16 shrink-0 rounded border border-space-border bg-space-surface px-1 text-xs text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan">

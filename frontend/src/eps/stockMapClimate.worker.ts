@@ -2,6 +2,7 @@ import type { EpsLiveFrame, EpsLiveRun, EpsMonthlyFrame } from '../playground/ep
 import type { EpsMapForcing } from './mapForcing'
 import type { EpsMapInput } from './mapSurface'
 import type { StockMapCheckpoint } from './stockMapCheckpoint'
+import type { EpsBalance } from './stockMapBalance'
 import { selectStockSpectralGrid, type StockSpectralResolution } from './stockSpectralGrid'
 
 export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput; resolution: StockSpectralResolution; restart?: StockMapCheckpoint }
@@ -14,6 +15,7 @@ export type StockMapClimateReply =
   | { type: 'paused' }
   | { type: 'checkpoint'; value: StockMapCheckpoint }
   | { type: 'archiveReady'; year: number }
+  | { type: 'balance'; balance: EpsBalance }
   | { type: 'climateArchive'; archive: Blob | null }
   | { type: 'error'; message: string }
 
@@ -67,6 +69,7 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
       const reply: StockMapClimateReply = { type: 'ready', run: climate.run, device: climate.device, landCells: climate.landCells,
         peakM: climate.peakM, forcing: climate.forcing }
       self.postMessage(reply)
+      self.postMessage({ type: 'balance', balance: climate.energyBalance() } satisfies StockMapClimateReply)
       for (const frame of climate.recentMonths) self.postMessage({ type: 'month', frame } satisfies StockMapClimateReply)
       if (climate.archiveYear) self.postMessage({ type: 'archiveReady', year: climate.archiveYear } satisfies StockMapClimateReply)
       await climate.publish()

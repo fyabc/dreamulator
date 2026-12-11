@@ -18,7 +18,9 @@ export async function createStockMapMonthlyWebGpu(device: GPUDevice, spectra: Sp
   const pressureOffsetBytes = spectralValues * floatBytes
   const surfaceOffsetBytes = pressureOffsetBytes + planeBytes
   const surfaceBytes = 2 * points * floatBytes
-  const size = surfaceOffsetBytes + surfaceBytes
+  const energyOffsetBytes = surfaceOffsetBytes + surfaceBytes
+  const energyBytes = 2 * points * floatBytes
+  const size = energyOffsetBytes + energyBytes
   const wgsl = device.createShaderModule({ label: 'EPS monthly climate', code: `
 @group(0) @binding(0) var<storage, read> current: array<f32>;
 @group(0) @binding(1) var<storage, read_write> sums: array<f32>;
@@ -36,6 +38,8 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
   if (i < ${points}u) {
     sums[${spectralValues + valuesPerPlane}u + i] += columns[${columns.airTemperature2MOffsetBytes / floatBytes}u + i] - ${temperatureOriginK};
     sums[${spectralValues + valuesPerPlane + points}u + i] += columns[${columns.precipitationOffsetBytes / floatBytes}u + i];
+    sums[${energyOffsetBytes / floatBytes}u + i] += columns[${columns.toaOffsetBytes / floatBytes}u + i];
+    sums[${energyOffsetBytes / floatBytes + points}u + i] += columns[${columns.surfaceHeatOffsetBytes / floatBytes}u + i];
   }
 }
 ` })
@@ -49,6 +53,7 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
   const totals: Spectra = { buffer, temperatureOffsetBytes: 0, vorticityOffsetBytes: planeBytes,
     divergenceOffsetBytes: 2 * planeBytes }
   const pressureReadOffset = 5 * points * floatBytes
+  const energyReadOffset = pressureReadOffset + 2 * planeBytes
 
   /** Decode a mean spectrum from the two interleaved coefficient channels. */
   function meanSpectrum(values: Float32Array, offset: number, steps: number) {
@@ -57,9 +62,10 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
   }
 
   return {
-    outputBytes: pressureReadOffset + 2 * planeBytes,
+    outputBytes: energyReadOffset + energyBytes,
     /** Seed both accumulators with the first formal step from the cold-start solver. */
-    seed(encoder: GPUCommandEncoder, temperature: Float64Array, convective: Float64Array, stratiform: Float64Array) {
+    seed(encoder: GPUCommandEncoder, temperature: Float64Array, convective: Float64Array, stratiform: Float64Array,
+      toa: Float64Array, surfaceHeat: Float64Array) {
       encoder.copyBufferToBuffer(spectra.buffer, spectra.temperatureOffsetBytes, buffer, 0, planeBytes)
       encoder.copyBufferToBuffer(spectra.buffer, spectra.vorticityOffsetBytes, buffer, planeBytes, planeBytes)
       encoder.copyBufferToBuffer(spectra.buffer, spectra.divergenceOffsetBytes, buffer, 2 * planeBytes, planeBytes)
@@ -70,9 +76,14 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
         surface[points + point] = convective[point] + stratiform[point]
       }
       device.queue.writeBuffer(buffer, surfaceOffsetBytes, surface)
+      const energy = new Float32Array(2 * points)
+      energy.set(toa)
+      energy.set(surfaceHeat, points)
+      device.queue.writeBuffer(buffer, energyOffsetBytes, energy)
     },
     /** Restore the partial month without converting the original float32 sums. */
-    restore(spectralSums: Float32Array, surfaceSums?: Float32Array | null, pressureSums?: Float32Array | null) {
+    restore(spectralSums: Float32Array, surfaceSums?: Float32Array | null, pressureSums?: Float32Array | null,
+      energySums?: Float32Array | null) {
       if (!(spectralSums instanceof Float32Array) || spectralSums.length !== spectralValues
         || !spectralSums.every(Number.isFinite)) throw new TypeError('Invalid EPS monthly checkpoint sums')
       if (surfaceSums != null && (!(surfaceSums instanceof Float32Array) || surfaceSums.length !== 2 * points
@@ -86,6 +97,12 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
           || !pressureSums.every(Number.isFinite)) throw new TypeError('Invalid EPS monthly pressure checkpoint sums')
         device.queue.writeBuffer(buffer, pressureOffsetBytes, pressureSums.slice())
       }
+      if (energySums != null) {
+        if (!(energySums instanceof Float32Array) || energySums.length !== 2 * points || !energySums.every(Number.isFinite)) {
+          throw new TypeError('Invalid EPS monthly energy checkpoint sums')
+        }
+        device.queue.writeBuffer(buffer, energyOffsetBytes, energySums.slice())
+      }
     },
     /** Read the incomplete month at a paused batch boundary. */
     async checkpoint() {
@@ -98,7 +115,8 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
         const values = new Float32Array(readback.getMappedRange())
         return { spectralSums: values.slice(0, spectralValues),
           pressureSums: values.slice(spectralValues, spectralValues + valuesPerPlane),
-          surfaceSums: values.slice(spectralValues + valuesPerPlane) }
+          surfaceSums: values.slice(spectralValues + valuesPerPlane, energyOffsetBytes / floatBytes),
+          energySums: values.slice(energyOffsetBytes / floatBytes) }
       } finally {
         readback.destroy()
       }
@@ -117,7 +135,16 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
       encoder.copyBufferToBuffer(buffer, surfaceOffsetBytes, output, 3 * points * floatBytes, surfaceBytes)
       encoder.copyBufferToBuffer(buffer, pressureOffsetBytes, output, pressureReadOffset, planeBytes)
       encoder.copyBufferToBuffer(buffer, 0, output, pressureReadOffset + planeBytes, planeBytes)
+      encoder.copyBufferToBuffer(buffer, energyOffsetBytes, output, energyReadOffset, energyBytes)
       encoder.clearBuffer(buffer)
+    },
+    /** Get both monthly energy fluxes using the solver's Gaussian area weights. */
+    readEnergy(values: Float32Array, steps: number, areaMean: (field: Float32Array) => number) {
+      const start = energyReadOffset / floatBytes
+      return {
+        toaWPerM2: areaMean(values.subarray(start, start + points)) / steps,
+        surfaceWPerM2: areaMean(values.subarray(start + points, start + 2 * points)) / steps,
+      }
     },
     /** Convert the surface sums appended after the three display planes to monthly products. */
     readSurfaceClimate(values: Float32Array, steps: number, secondsPerStep: number, pressureComplete: boolean) {
