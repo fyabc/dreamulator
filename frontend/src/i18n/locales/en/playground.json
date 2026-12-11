@@ -17,7 +17,7 @@
     "saveClimate": "Save climate parameters",
     "stale": "Saved inputs changed. Reload them to review your draft.",
     "saveError": "Could not save. Your draft is still here. Check the inputs and branch name.",
-    "saved": "Climate parameters saved. Open the build plan to see which layers need rebuilding.",
+    "saved": "Climate parameters saved. Open Build status to see which layers need rebuilding.",
     "unavailable": "You can run trials for this body. Formal climate settings belong to the world's primary planet."
   },
   "badge": "Experimental",

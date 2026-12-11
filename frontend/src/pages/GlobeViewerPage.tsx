@@ -350,9 +350,7 @@ export default function GlobeViewerPage() {
       <WorldContextSlot>
         {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
           planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)}
-          awaitingBuild={awaitingBuild} mode={trial.mode} hasResult={trial.hasResult}
-          onModeChange={trial.selectMode} onRunClimate={openClimate}
-          trialLabel={epsDemo ? 'epsTrial' : trial.ebm ? 'fastTrial' : undefined} onBuilt={() => trial.selectMode('official')} />}
+          awaitingBuild={awaitingBuild} results={trial.results} onBuilt={() => trial.results.select('base')} />}
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanet?.name ?? selectedPlanet ?? t('title.globe')} view="globe"
@@ -360,7 +358,7 @@ export default function GlobeViewerPage() {
         climateLab={trialReady ? { open: trial.climateLabOpen, toggle: trial.climateLabOpen ? trial.closePanel : openClimate } : undefined}
         bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
           nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
-        notice={<LayerSourceSelect model={layerSource} />}
+        layerSource={<LayerSourceSelect model={layerSource} />}
         backTo={(!meta?.browser_heightmap && searchParams.has('climateResult')) ? worldDataPath(worldName, selectedBranch) :
           `/worlds/${worldName}${selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/map/${selectedPlanet}${mapQS}` : undefined}

@@ -144,14 +144,39 @@ body {
 .atlas-parameter-split { height: calc(100dvh - 3.5rem - var(--atlas-context-height)); min-height: 0; }
 .atlas-parameter-split .atlas-workbench { height: 100%; min-height: 0; }
 .atlas-parameter-split .atlas-system-workspace { min-height: 100%; }
-.atlas-parameter-split .atlas-map-toolbar,
-.atlas-map-toolbar[data-climate-lab] { grid-template-columns: minmax(0, 1fr) auto; }
-.atlas-parameter-split .atlas-map-view-controls,
-.atlas-map-toolbar[data-climate-lab] .atlas-map-view-controls { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; }
-.atlas-parameter-split .atlas-map-tools,
-.atlas-map-toolbar[data-climate-lab] .atlas-map-tools { grid-column: 2; grid-row: 1; }
+.atlas-parameter-split .atlas-map-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+.atlas-parameter-split .atlas-map-view-controls { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; }
+.atlas-parameter-split .atlas-map-tools { grid-column: 2; grid-row: 1; }
 @media (min-width: 768px) {
   .atlas-parameter-split { height: calc(100dvh - var(--atlas-context-height)); }
+}
+@media (min-width: 1024px) {
+  .atlas-map-toolbar[data-climate-lab-open] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: .375rem;
+    padding-inline: .5rem;
+  }
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-map-back { width: 2.25rem; }
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-map-heading { max-width: 10rem; }
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-map-view-controls {
+    grid-column: 2;
+    grid-row: 1;
+    flex-wrap: nowrap;
+  }
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-map-source,
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-map-view-selectors {
+    overflow-x: auto;
+    padding: 1px;
+    scrollbar-width: thin;
+  }
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-map-view-selectors {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: .375rem;
+  }
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-map-tools { grid-column: 3; }
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-map-region { position: static; }
 }
 @layer components {
   /* Keep this in the components layer so utilities such as `hidden` and

@@ -14,6 +14,7 @@ import { decodeMonthlyClimate, type MonthlyClimateData } from './monthlyClimate'
 import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
 import type { StarterFiles, StarterSettings, StarterTemplate } from '../projects/starterWorld'
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
+import type { WorldBranch } from './worldBranches'
 import type { ParameterDefaults } from '../projects/worldParameters'
 import type { ClimateTrialForcing, ClimateTrialOptions } from './climateTrials'
 import { fastClimateBlocker } from './climateSupport'
@@ -354,6 +355,7 @@ export const staticApi = {
   // Write operations — not available in static mode
   createWorld: () => notAvailable('createWorld'),
   deleteWorld: () => notAvailable('deleteWorld'),
+  deleteBranch: async (): Promise<void> => notAvailable('deleteBranch'),
   validateWorld: () => notAvailable('validateWorld'),
 
   // Local builds and their live progress snapshots are not available in static mode.
@@ -486,7 +488,7 @@ export const staticApi = {
 
   // Branches
   listBranches: async (name: string) =>
-    await browserProject(name) ? [] : fetchStaticJson<any[]>(`/worlds/${name}/branches.json`),
+    await browserProject(name) ? [] : fetchStaticJson<WorldBranch[]>(`/worlds/${encodeURIComponent(name)}/branches.json`),
 
 
   // Legacy civilization documents (delegate to generic layer-documents)

@@ -1,5 +1,5 @@
 import type { BuildPlan } from '../../api/buildJobs'
-import type { MapMode } from '../../viewers/map/useTemperatureTrialPreview'
+import type { MapResultChoice, MapResultView } from '../../viewers/map/useTemperatureTrialPreview'
 import { planLayerState } from './layerStripState'
 
 /**
@@ -60,47 +60,14 @@ export function buildKind(input: {
   return input.staticMode ? 'static-published' : 'server'
 }
 
-export type ResultCaption =
-  | 'sourceBuild'
-  | 'sourceTrial'
-  | 'sourceRaster'
-  | 'developmentMissing'
+type BaseResult = 'officialResult' | 'sourceRaster' | 'referenceResult'
+type ResultLabel = BaseResult | 'fastTrial' | 'savedClimate' | 'epsTrial'
 
-export interface ResultSegmentState {
-  /** A 正式/开发 switch; otherwise a static label. */
-  control: boolean
-  /** The static label shown when `control` is false. */
-  label: 'officialResult' | 'browserBuild' | 'sourceRaster'
-  /** Text beside the switch naming the source of the current view. */
-  caption: ResultCaption | null
-}
-
-/**
- * The result segment is a switch only where a development result exists or
- * can be produced (static site: a browser world or a published map with a
- * browser trial manifest). Browser worlds have a single built result, the
- * climate computed in the browser, so they get a plain label instead of a
- * formal/development distinction.
- */
-export function resultSegment(input: {
-  staticMode: boolean
-  browserWorld: boolean
-  trialManifest: boolean
-  hasResult: boolean
-  mode: MapMode
-  awaitingBuild: boolean
-}): ResultSegmentState {
-  if (input.browserWorld) {
-    return {
-      control: false,
-      label: input.mode === 'trial' && input.hasResult ? 'browserBuild' : 'sourceRaster',
-      caption: null,
-    }
-  }
-  const control = input.hasResult || (input.staticMode && input.trialManifest)
-  const caption: ResultCaption =
-    input.mode === 'trial'
-      ? input.hasResult ? 'sourceTrial' : 'developmentMissing'
-      : input.awaitingBuild ? 'sourceRaster' : 'sourceBuild'
-  return { control, label: 'officialResult', caption }
+/** Choose only among results the map can already display. */
+export function resultSegment(base: BaseResult,
+  input: Pick<MapResultView, 'current' | 'fastAvailable' | 'epsAvailable' | 'saved'>) {
+  const options: { value: MapResultChoice; label: ResultLabel }[] = [{ value: 'base', label: base }]
+  if (input.fastAvailable) options.push({ value: 'fast', label: input.saved ? 'savedClimate' : 'fastTrial' })
+  if (input.epsAvailable) options.push({ value: 'eps', label: 'epsTrial' })
+  return { options, selected: options.find(option => option.value === input.current) ?? options[0] }
 }

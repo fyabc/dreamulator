@@ -67,7 +67,7 @@ export default function RegionWindowPanel({
 
   return (
     <>
-      <div className="shrink-0 text-xs lg:relative" onKeyDown={(event) => {
+      <div className="atlas-map-region shrink-0 text-xs lg:relative" onKeyDown={(event) => {
         if (!expanded || event.key !== 'Escape') return
         event.preventDefault()
         setExpanded(false)

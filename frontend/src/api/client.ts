@@ -5,6 +5,7 @@ import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
 import type { ParameterLabState } from './parameterLab'
 import { worldParametersPath, type WorldParameters, type WorldParameterUpdate } from './worldParameters'
+import type { WorldBranch } from './worldBranches'
 import { mappingFormFields } from './elevationImport'
 import type {
   ElevationImportResponse,
@@ -367,6 +368,9 @@ const liveOnlyApi = {
   deleteWorld: (name: string) =>
     fetchJson<void>(`/worlds/${name}`, { method: 'DELETE' }),
 
+  deleteBranch: (world: string, branch: string) =>
+    fetchJson<void>(`/worlds/${encodeURIComponent(world)}/branches/${encodeURIComponent(branch)}`, { method: 'DELETE' }),
+
   validateWorld: (name: string) =>
     fetchJson<{ ok: boolean; errors: string[] }>(`/worlds/${name}/validate`),
 
@@ -617,7 +621,7 @@ const readApi = {
   listBranches: (name: string) =>
     isStaticMode()
       ? staticApi.listBranches(name)
-      : fetchJson<any[]>(`/worlds/${name}/branches`),
+      : fetchJson<WorldBranch[]>(`/worlds/${encodeURIComponent(name)}/branches`),
 
   // Legacy civilization document methods (delegate to generic layer-documents)
   listCivilizationDocuments: (name: string, branch?: string | null) =>
@@ -1033,6 +1037,9 @@ export const api = {
     isStaticMode()
       ? Promise.reject(new Error('Not available in static mode'))
       : liveOnlyApi.deleteWorld(...args),
+
+  deleteBranch: (...args: Parameters<typeof liveOnlyApi.deleteBranch>) =>
+    isStaticMode() ? staticApi.deleteBranch() : liveOnlyApi.deleteBranch(...args),
 
   validateWorld: (...args: Parameters<typeof liveOnlyApi.validateWorld>) =>
     isStaticMode()

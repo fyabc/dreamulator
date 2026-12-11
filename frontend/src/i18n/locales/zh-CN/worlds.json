@@ -317,6 +317,24 @@
     "forkLayer": "分叉层：",
     "description": "描述："
   },
+  "branches": {
+    "toggle": "分支",
+    "forWorld": "「{{world}}」的分支",
+    "fork": "从「{{parent}}」的{{layer}}层分叉",
+    "empty": "这个世界还没有分支。",
+    "loadError": "无法读取分支列表。",
+    "delete": "删除分支",
+    "deleting": "正在删除分支…",
+    "deleteNamed": "删除分支「{{name}}」",
+    "hasChildren": "先删除子分支",
+    "confirm": "删除「{{world}}」的「{{branch}}」分支及其设定和成果？",
+    "deleteFailed": "无法删除分支。",
+    "errors": {
+      "branch_busy": "有本机任务正在运行，请在任务结束后重试。",
+      "branch_has_children": "这个分支仍有子分支。请先删除子分支。",
+      "branch_missing": "这个分支已不存在。"
+    }
+  },
   "action": {
     "back": "← 返回",
     "newWorld": "新建世界",

@@ -25,6 +25,20 @@ export default function Layout() {
   const { t } = useTranslation()
   const scope = useWorldScope()
   const worldId = scope?.id
+  const contextBar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const bar = contextBar.current
+    const shell = bar?.parentElement
+    if (!bar || !shell) return
+    const measure = () => shell.style.setProperty('--atlas-context-height', `${bar.offsetHeight}px`)
+    const observer = new ResizeObserver(measure)
+    measure()
+    observer.observe(bar)
+    return () => {
+      observer.disconnect()
+      shell.style.removeProperty('--atlas-context-height')
+    }
+  }, [worldId])
   const [search] = useSearchParams()
   const map = useMatch('/worlds/:worldName/:view/:planetId?')?.params
   const globalMap = map?.view === 'map' || map?.view === 'globe'
@@ -182,7 +196,7 @@ export default function Layout() {
           </Link>
         </header>
 
-        {scope && <div className={`sticky top-14 z-20 flex h-9 shrink-0 items-center border-b border-space-border bg-space-panel px-3 sm:px-5 md:top-0`}>
+        {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-panel px-3 py-1 sm:px-5 md:top-0">
           <WorldContext scope={scope} draftCount={dirty} onEditDraft={() => openEditor(
             scopeKey && Object.keys(draftCounts[scopeKey] ?? {}).some(key => key.startsWith('climate:')) ? 'climate'
               : scopeKey && draftCounts[scopeKey]?.grid ? 'terrain' : 'astronomy'

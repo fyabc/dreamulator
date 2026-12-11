@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BuildPlan, LayerBuildState } from '../../api/buildJobs'
+import type { SavedClimateTrial } from '../../api/climateTrials'
 import {
   allLayersAbsent,
   buildKind,
@@ -74,30 +75,27 @@ describe('build kind', () => {
 })
 
 describe('result segment', () => {
-  const base = { staticMode: false, browserWorld: false, trialManifest: false, hasResult: false, mode: 'official' as const, awaitingBuild: false }
+  const base = { current: 'base' as const, fastAvailable: false, epsAvailable: false }
 
-  it('is a switch wherever a development result exists', () => {
-    expect(resultSegment({ ...base, hasResult: true })).toEqual({ control: true, label: 'officialResult', caption: 'sourceBuild' })
+  it('shows the base source when no trial can be displayed, including EPS startup', () => {
+    const official = resultSegment('officialResult', { ...base, current: 'eps' })
+    expect(official.options).toEqual([{ value: 'base', label: 'officialResult' }])
+    expect(official.selected.value).toBe('base')
+    expect(resultSegment('sourceRaster', base).selected.label).toBe('sourceRaster')
+    expect(resultSegment('referenceResult', base).selected.label).toBe('referenceResult')
   })
 
-  it('is a switch on the static site where a browser trial can produce a result', () => {
-    expect(resultSegment({ ...base, staticMode: true, trialManifest: true }))
-      .toEqual({ control: true, label: 'officialResult', caption: 'sourceBuild' })
-    // Without a manifest there is no development source: a plain label.
-    expect(resultSegment({ ...base, staticMode: true, trialManifest: false }).control).toBe(false)
+  it('offers each available trial by its actual name', () => {
+    const result = resultSegment('officialResult', { current: 'eps', fastAvailable: true, epsAvailable: true })
+    expect(result.options.map(option => option.label)).toEqual(['officialResult', 'fastTrial', 'epsTrial'])
+    expect(result.selected.label).toBe('epsTrial')
   })
 
-  it('names the source of the current view', () => {
-    expect(resultSegment({ ...base, hasResult: true, mode: 'trial' }).caption).toBe('sourceTrial')
-    expect(resultSegment({ ...base, staticMode: true, trialManifest: true, mode: 'trial' }).caption).toBe('developmentMissing')
-    expect(resultSegment({ ...base, awaitingBuild: true }).caption).toBe('sourceRaster')
-  })
-
-  it('gives a browser world a single label instead of a formal/development switch', () => {
-    expect(resultSegment({ ...base, staticMode: true, browserWorld: true, hasResult: true, mode: 'trial' }))
-      .toEqual({ control: false, label: 'browserBuild', caption: null })
-    expect(resultSegment({ ...base, staticMode: true, browserWorld: true, hasResult: true, mode: 'official' }))
-      .toEqual({ control: false, label: 'sourceRaster', caption: null })
-    expect(resultSegment({ ...base, staticMode: true, browserWorld: true }).label).toBe('sourceRaster')
+  it('names a loaded saved climate separately from an unsaved fast trial', () => {
+    expect(resultSegment('sourceRaster', { ...base, current: 'fast', fastAvailable: true })
+      .selected.label).toBe('fastTrial')
+    expect(resultSegment('sourceRaster', {
+      ...base, current: 'fast', fastAvailable: true, saved: {} as SavedClimateTrial,
+    }).selected.label).toBe('savedClimate')
   })
 })

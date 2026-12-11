@@ -17,7 +17,7 @@ export interface MapBodyMenu {
   onSelect: (id: string) => void
 }
 
-export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, climateLab, layersOpen, onToggleLayers, notice, runBarRef, children }: {
+export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, climateLab, layersOpen, onToggleLayers, layerSource, runBarRef, children }: {
   title: string
   subtitle?: string
   view: 'map' | 'globe' | 'region'
@@ -33,7 +33,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   climateLab?: { open: boolean; toggle: () => void }
   layersOpen: boolean
   onToggleLayers?: () => void
-  notice?: ReactNode
+  layerSource?: ReactNode
   runBarRef?: Ref<HTMLDivElement>
   children?: ReactNode
 }) {
@@ -41,12 +41,13 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   const tools = useRef<HTMLDetailsElement>(null)
   const toolsButton = useRef<HTMLElement>(null)
   const backText = backLabel ?? t('action.back')
+  const labLabel = t('workbench.lab')
 
   return (
-    <header data-climate-lab={climateLab ? '' : undefined}
-      className="atlas-map-toolbar relative z-30 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-space-border bg-space-panel px-2 py-1.5 xl:grid-cols-[minmax(0,1fr)_auto_auto] lg:gap-3 lg:px-4 lg:py-2 2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-      <div className="flex min-w-0 items-center gap-2">
-        <Link ref={backRef} to={backTo} className="inline-flex size-11 shrink-0 items-center justify-center rounded text-gray-300 hover:bg-space-surface"
+    <header data-climate-lab-open={climateLab?.open ? '' : undefined}
+      className="atlas-map-toolbar relative z-30 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-space-border bg-space-panel px-2 py-1.5 lg:gap-3 lg:px-4 lg:py-2 xl:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <div className="atlas-map-heading flex min-w-0 items-center gap-2 xl:max-w-64">
+        <Link ref={backRef} to={backTo} className="atlas-map-back inline-flex size-11 shrink-0 items-center justify-center rounded text-gray-300 hover:bg-space-surface"
           aria-label={backText} title={backText}><AtlasIcon name="back" /></Link>
         <div className="min-w-0">
           {bodies
@@ -58,27 +59,29 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
         </div>
         {contextControls}
       </div>
-      {(switchTo || regionControls || climateLab || notice) && (
-        <div className="atlas-map-view-controls col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1 lg:gap-2">
-          {notice}
-          {timeControls}
-          {switchTo && <nav aria-label={t('workbench.views')} className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-space-border bg-space-bg p-0.5">
-            {(['map', 'globe'] as const).map((item) => {
-              const label = t(item === 'map' ? 'workbench.flat' : 'workbench.globe')
-              const dimension = item === 'map' ? '2D' : '3D'
-              const contents = <>{label} <span className="max-[375px]:sr-only font-mono text-[10px]">{dimension}</span></>
-              const classes = 'inline-flex min-h-10 items-center gap-1 rounded px-2 text-xs lg:min-h-9 lg:px-2.5 lg:text-sm'
-              return view === item
-                ? <span key={item} aria-current="page" className={`${classes} bg-space-surface font-semibold text-gray-100 ring-1 ring-inset ring-neon-cyan/30`}>{contents}</span>
-                : <Link key={item} to={switchTo} className={`${classes} text-gray-300 hover:bg-space-surface`}>{contents}</Link>
-            })}
-          </nav>}
+      {(switchTo || regionControls || climateLab || layerSource) && (
+        <div className="atlas-map-view-controls col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center justify-end gap-1.5 lg:gap-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
+          {layerSource && <div className="atlas-map-source mr-auto min-w-0 empty:hidden">{layerSource}</div>}
+          <div className="atlas-map-view-selectors contents">
+            {timeControls}
+            {switchTo && <nav aria-label={t('workbench.views')} className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-space-border bg-space-bg p-0.5">
+              {(['map', 'globe'] as const).map((item) => {
+                const label = t(item === 'map' ? 'workbench.flat' : 'workbench.globe')
+                const dimension = item === 'map' ? '2D' : '3D'
+                const contents = <>{label} <span className="max-[375px]:sr-only font-mono text-[10px]">{dimension}</span></>
+                const classes = 'inline-flex min-h-10 items-center gap-1 rounded px-2 text-xs lg:min-h-9 lg:px-2.5 lg:text-sm'
+                return view === item
+                  ? <span key={item} aria-current="page" className={`${classes} bg-space-surface font-semibold text-gray-100 ring-1 ring-inset ring-neon-cyan/30`}>{contents}</span>
+                  : <Link key={item} to={switchTo} className={`${classes} text-gray-300 hover:bg-space-surface`}>{contents}</Link>
+              })}
+            </nav>}
+          </div>
           {regionControls}
           {climateLab && <button id={climateLabButtonId} type="button" data-tutorial-anchor="climate"
-            aria-label={t('workbench.climateTrial')} title={t('workbench.climateTrial')} aria-expanded={climateLab.open}
+            aria-label={labLabel} title={labLabel} aria-expanded={climateLab.open}
             aria-controls={climateLabPanelId} onClick={climateLab.toggle}
-            className="atlas-tool-button text-sm aria-expanded:!border-neon-cyan/60 aria-expanded:!text-neon-cyan">
-            <AtlasIcon name="flask" className="size-4" /> <span className="hidden sm:inline">{t('workbench.climateTrial')}</span>
+            className="atlas-tool-button size-11 p-0 focus-visible:outline focus-visible:outline-neon-cyan aria-expanded:!border-neon-cyan/60 aria-expanded:!text-neon-cyan lg:size-9">
+            <AtlasIcon name="flask" className="size-4" />
           </button>}
         </div>
       )}

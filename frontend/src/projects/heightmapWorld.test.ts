@@ -153,7 +153,8 @@ describe('heightmap world snapshots', () => {
     expect(canDefaultToHeightmapClimate(undefined, new URLSearchParams())).toBe(true)
     expect(canDefaultToHeightmapClimate(heightmapPlanet, new URLSearchParams())).toBe(true)
     expect(canDefaultToHeightmapClimate('planet_other', new URLSearchParams())).toBe(false)
-    for (const query of ['climateResult=older', 'trial=climate', 'draft=other', 'branch=other', 'creation=1']) {
+    for (const query of ['climateResult=older', 'result=official', 'result=development',
+      'trial=climate', 'draft=other', 'branch=other', 'creation=1']) {
       expect(canDefaultToHeightmapClimate(heightmapPlanet, new URLSearchParams(query))).toBe(false)
     }
   })

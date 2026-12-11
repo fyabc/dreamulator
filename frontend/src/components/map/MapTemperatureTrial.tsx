@@ -13,10 +13,11 @@ import type { EpsMapSource } from '../../viewers/map/useEpsMapSource'
 import { EpsResolutionPicker, EpsRunBar } from './OurEpsDemo'
 import { ClimateModelPicker } from '../../playground/ClimateModelPicker'
 import { persistClimateWorkspaceDraft, readClimateWorkspaceDraft, type ClimateEditScope } from '../../playground/climateWorkspaceDraft'
+import type { ClimateTrialSave } from '../../viewers/map/useTemperatureTrialPreview'
 
 const EbmClimateLab = lazy(() => import('../../playground/EbmClimateLab'))
 const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
-export function MapTemperatureTrial({ open, labOpen, labHost, closeLab, onEditInputs, search, onResult, onShow, onSavedError, epsDemo, epsSource,
+export function MapTemperatureTrial({ open, labOpen, labHost, closeLab, onEditInputs, search, onResult, onTrialStart, onShow, onSavedError, trialSave, epsDemo, epsSource,
   epsRunHost, viewingEps, onRunEps, onRestoreEps, onShowEps, onClearEps, referenceOnly, onDraftCount }: {
   open: boolean
   labOpen: boolean
@@ -24,9 +25,11 @@ export function MapTemperatureTrial({ open, labOpen, labHost, closeLab, onEditIn
   closeLab: () => void
   onEditInputs: () => void
   search: URLSearchParams
-  onResult: (result: ClimateTrialResult) => void
+  onResult: (result: ClimateTrialResult, jobId?: string) => void
+  onTrialStart: () => void
   onShow: () => void
   onSavedError: () => void
+  trialSave: ClimateTrialSave
   epsDemo?: OurEpsDemo
   epsSource?: EpsMapSource | null
   epsRunHost: HTMLElement | null
@@ -256,8 +259,8 @@ export function MapTemperatureTrial({ open, labOpen, labHost, closeLab, onEditIn
           </Link>}
         <Suspense fallback={<p role="status" className="text-xs text-gray-400">{t('ebm.readingInputs')}</p>}>
           {saved ? <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
-            : <EbmClimateLab search={search} open={labOpen} onResult={onResult} onShow={onShow} onEditInputs={onEditInputs}
-                inputs={inputs} blocker={fastBlocker} parameters={parameters} />}
+            : <EbmClimateLab search={search} open={labOpen} onResult={onResult} onTrialStart={onTrialStart} onShow={onShow} onEditInputs={onEditInputs}
+                inputs={inputs} blocker={fastBlocker} parameters={parameters} save={trialSave} />}
         </Suspense>
       </>}
     </div>, labHost)}

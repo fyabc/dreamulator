@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
+import { worldBranchesKey } from '../../api/worldBranches'
 import { listProjects, projectsKey, worldOverviewPath } from '../../projects/projectStore'
 import type { WorldScope } from './useWorldScope'
 
@@ -22,7 +23,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
   const { pathname, search } = useLocation()
   const catalog = useQuery({ queryKey: ['worlds'], queryFn: api.listWorlds })
   const projects = useQuery({ queryKey: projectsKey, queryFn: listProjects, enabled: isStaticMode(), retry: false })
-  const branches = useQuery({ queryKey: ['branches', scope.id], queryFn: () => api.listBranches(scope.id),
+  const branches = useQuery({ queryKey: worldBranchesKey(scope.id), queryFn: () => api.listBranches(scope.id),
     enabled: !scope.browserWorld, retry: false })
   const worlds = new Map<string, string>(catalog.data?.map(id => [id, id]))
   for (const project of projects.data ?? []) {
@@ -56,27 +57,32 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
   }
 
   return <div role="group" aria-label={t('context.label')} data-world-context
-    className={`flex min-w-0 items-center gap-2 text-xs ${className}`}>
-    <label className="flex min-w-0 items-center gap-1.5" title={scope.name}>
-      <span className="shrink-0 text-slate-400">{t('context.world')}</span>
-      {worlds.size > 1 ? <select aria-label={t('context.switchWorld')} className={controlClass}
-        value={scope.id} onChange={event => navigate(worldOverviewPath(event.target.value))}>
-        {[...worlds].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-      </select> : <strong className="truncate font-semibold text-slate-100">{scope.name}</strong>}
-    </label>
-    <span aria-hidden="true" className="h-3 shrink-0 border-l border-space-border" />
-    <label className="flex min-w-0 items-center gap-1.5" title={scope.branch ? branchOptions.get(scope.branch) || branchName : branchName}>
-      <span className="shrink-0 text-slate-400">{t('context.branch')}</span>
-      {branchOptions.size > 0 ? <select aria-label={t('context.switchBranch')} className={controlClass}
-        value={scope.branch ?? ''} onChange={event => changeBranch(event.target.value)}>
-        <option value="">{t('context.base')}</option>
-        {[...branchOptions.keys()].map(name => <option key={name} value={name}>{name}</option>)}
-      </select> : <span className="truncate text-slate-200">{branchName}</span>}
-    </label>
-    {draftCount > 0 && <button type="button" data-testid="workspace-dirty"
-      onClick={onEditDraft} aria-label={t('playground:workspace.unsaved', { count: draftCount })}
-      title={t('playground:workspace.unsaved', { count: draftCount })}
-      className="-ml-1 shrink-0 px-1 text-sm font-semibold text-amber-200 focus-visible:outline focus-visible:outline-neon-cyan">*</button>}
-    <div id={WORLD_CONTEXT_CONTROLS_ID} className="ml-auto flex min-w-0 shrink-0 items-center gap-2" />
+    className={`flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs ${className}`}>
+    <div className="flex min-w-0 max-w-full items-center gap-2">
+      <label className="flex min-w-0 items-center gap-1.5" title={scope.name}>
+        <span className="hidden shrink-0 text-slate-400 sm:inline">{t('context.world')}</span>
+        {worlds.size > 1 ? <select aria-label={t('context.switchWorld')} className={controlClass}
+          value={scope.id} onChange={event => navigate(worldOverviewPath(event.target.value))}>
+          {[...worlds].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select> : <strong className="truncate font-semibold text-slate-100">{scope.name}</strong>}
+      </label>
+      {!scope.browserWorld && <>
+        <span aria-hidden="true" className="h-3 shrink-0 border-l border-space-border" />
+        <label className="flex min-w-0 items-center gap-1.5" title={scope.branch ? branchOptions.get(scope.branch) || branchName : branchName}>
+          <span className="hidden shrink-0 text-slate-400 sm:inline">{t('context.branch')}</span>
+          {branchOptions.size > 0 ? <select aria-label={t('context.switchBranch')} className={controlClass}
+            value={scope.branch ?? ''} onChange={event => changeBranch(event.target.value)}>
+            <option value="">{t('context.base')}</option>
+            {[...branchOptions.keys()].map(name => <option key={name} value={name}>{name}</option>)}
+          </select> : <span className="truncate text-slate-200">{branchName}</span>}
+        </label>
+      </>}
+      {draftCount > 0 && <button type="button" data-testid="workspace-dirty"
+        onClick={onEditDraft}
+        className="shrink-0 whitespace-nowrap rounded px-1.5 py-1 font-medium text-amber-200 hover:bg-space-surface focus-visible:outline focus-visible:outline-neon-cyan">
+        {t('playground:workspace.unsaved', { count: draftCount })}
+      </button>}
+    </div>
+    <div id={WORLD_CONTEXT_CONTROLS_ID} className="ml-auto min-w-0 max-w-full empty:hidden" />
   </div>
 }

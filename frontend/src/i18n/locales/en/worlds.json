@@ -317,6 +317,24 @@
     "forkLayer": "Fork layer: ",
     "description": "Description: "
   },
+  "branches": {
+    "toggle": "Branches",
+    "forWorld": "Branches of {{world}}",
+    "fork": "Forked from {{parent}} at {{layer}}",
+    "empty": "This world has no branches yet.",
+    "loadError": "Could not load the branches.",
+    "delete": "Delete branch",
+    "deleting": "Deleting branch…",
+    "deleteNamed": "Delete branch {{name}}",
+    "hasChildren": "Delete child branches first",
+    "confirm": "Delete the {{branch}} branch in {{world}} and its settings and results?",
+    "deleteFailed": "Could not delete the branch.",
+    "errors": {
+      "branch_busy": "A local computation is running. Try again after it finishes.",
+      "branch_has_children": "This branch has child branches. Delete them first.",
+      "branch_missing": "This branch no longer exists."
+    }
+  },
   "action": {
     "back": "← Back",
     "newWorld": "New World",

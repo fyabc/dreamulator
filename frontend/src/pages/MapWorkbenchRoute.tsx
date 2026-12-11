@@ -1,12 +1,12 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, useMatch, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import type { ClimateTrialResult } from '../api/climateTrials'
-import { validClimateTrialParameters } from '../api/climateTrials'
+import { savedClimateKey, validClimateTrialParameters } from '../api/climateTrials'
 import { stellarSynchronizationBlocker } from '../api/climateSupport'
 import { epsForcingWithTrialParameters } from '../eps/mapForcing'
 import { MapTemperatureTrial } from '../components/map/MapTemperatureTrial'
@@ -16,10 +16,10 @@ import type { EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { useWorldParameterWorkspace } from '../components/world/worldParameterWorkspace'
 import { initialLayerState } from '../components/map/layerStateInit'
 import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, heightmapPlanet } from '../projects/heightmapWorld'
-import { getProject, projectKey, worldDataPath, worldOverviewPath } from '../projects/projectStore'
+import { getProject, projectKey, projectsKey, worldDataPath, worldOverviewPath } from '../projects/projectStore'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import { RESULT_MODE_PARAM, resolveMapMode, resultModeValue,
-  type ClimateTrialTime, type MapMode, type MapTemperatureTrialSession } from '../viewers/map/useTemperatureTrialPreview'
+  type ClimateTrialTime, type MapMode, type MapResultChoice, type MapTemperatureTrialSession } from '../viewers/map/useTemperatureTrialPreview'
 
 export default function MapWorkbenchRoute() {
   const match = useMatch('/worlds/:worldName/:view/:planetId?')
@@ -59,6 +59,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
 }) {
   const { t } = useTranslation('playground')
   const editor = useWorldParameterWorkspace()
+  const queryClient = useQueryClient()
   const { openEditor, closeEditor, climateLab, reportDraft } = editor!
   const handleClimateDraft = useCallback((count: number) => {
     if (planet) reportDraft(`climate:${planet}`, count)
@@ -75,7 +76,8 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   useEffect(() => { if (climateOpen || labOpen) setVisited(true) }, [climateOpen, labOpen])
   const [revision, setRevision] = useState(0)
   const [layerState, setLayerState] = useState(() => trialLayerState(saved ? 'temperature' : null))
-  const [ebmResult, setEbmResult] = useState<ClimateTrialResult | null>(null)
+  const [ebmRun, setEbmRun] = useState<{ result: ClimateTrialResult; jobId?: string; saveAvailable: boolean } | null>(null)
+  const ebmResult = ebmRun?.result
   const [trialTime, setTrialTime] = useState<ClimateTrialTime>({ monthly: false, month: 0 })
   const scope = world && planet ? JSON.stringify([world, planet, branch, revision]) : null
   const epsRequested = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1' && Boolean(developerMode && scope && !clean && (inMap || epsSource?.read))
@@ -98,14 +100,14 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     (browserWorld && hasProjectHeightmap(browserWorld))), world && planet ? JSON.stringify([world, planet, branch]) : null)
   // The result source lives in the URL so refresh, share and back/forward keep it.
   const mode: MapMode = referenceOnly ? 'official' : resolveMapMode(search.get(RESULT_MODE_PARAM), saved)
-  const viewingEps = mode === 'trial' && eps.active && (trialEngine === 'eps' || !ebmResult)
+  const epsAvailable = eps.active && Boolean(eps.displayed)
+  const viewingEps = mode === 'trial' && epsAvailable && (trialEngine === 'eps' || !ebmResult)
   const input = useMemo(() => {
     const params = new URLSearchParams({ world: world ?? '', planet: planet ?? '' })
     if (branch) params.set('branch', branch)
     if (saved) params.set('climateResult', saved)
     return params
   }, [world, planet, branch, saved])
-  const hasResult = eps.active || ebmResult !== null
   const writeResultMode = useCallback((next: MapMode) => {
     setSearch((previous) => {
       const params = new URLSearchParams(previous)
@@ -113,11 +115,10 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
       return params
     })
   }, [setSearch])
-  const selectMode = useCallback((next: MapMode) => {
-    if (referenceOnly && next === 'trial') return climateLab.show()
-    writeResultMode(next)
-    if (next === 'trial' && !hasResult) climateLab.show()
-  }, [writeResultMode, hasResult, climateLab.show, referenceOnly])
+  const selectResult = (choice: MapResultChoice) => {
+    if (choice !== 'base') setTrialEngine(choice === 'eps' ? 'eps' : 'ebm')
+    writeResultMode(choice === 'base' ? 'official' : 'trial')
+  }
   const showEbm = useCallback(() => {
     setTrialEngine('ebm')
     writeResultMode('trial')
@@ -126,11 +127,31 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     setTrialEngine('eps')
     writeResultMode('trial')
   }
-  const reportEbmResult = useCallback((result: ClimateTrialResult) => {
-    setEbmResult(result)
+  const reportEbmResult = useCallback((result: ClimateTrialResult, jobId?: string) => {
+    setEbmRun({ result, jobId, saveAvailable: Boolean(jobId) })
     if (!ebmResult) setLayerState(trialLayerState('temperature'))
     if (!saved) showEbm()
   }, [ebmResult, saved, showEbm])
+  const trialSave = useMutation({
+    mutationFn: (jobId: string) => api.saveClimateTrial(world!, planet!, jobId, branch),
+    onSuccess: (metadata, jobId) => {
+      if (metadata.surface.browser_heightmap && mode === 'trial' && !eps.active && jobId === ebmRun?.jobId) {
+        setSearch(previous => {
+          const params = new URLSearchParams(previous)
+          params.set('climateResult', metadata.id)
+          params.delete('trial')
+          return params
+        }, { replace: true })
+      }
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: savedClimateKey(world!) }),
+        queryClient.invalidateQueries({ queryKey: projectsKey }),
+      ])
+    },
+  })
+  const visibleSave = trialSave.variables === ebmRun?.jobId ? trialSave : undefined
+  const savedClimate = ebmResult?.saved?.metadata ?? visibleSave?.data
+  const jobId = ebmRun?.jobId
   const session: MapTemperatureTrialSession = {
     ebm: mode === 'trial' && !viewingEps && ebmResult ? {
       result: ebmResult, layers: layerState, setLayers: setLayerState, time: trialTime, setTime: setTrialTime,
@@ -138,13 +159,34 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     epsDemo: viewingEps ? eps : null,
     attachRunBar: eps.enabled ? setRunBarHost : undefined,
     registerEpsSource: eps.enabled ? setEpsSource : undefined,
-    hasResult, mode, open: labOpen || Boolean(editor?.open && !clean), climateLabOpen: labOpen,
+    mode, open: labOpen || Boolean(editor?.open && !clean), climateLabOpen: labOpen,
     openClimateLab: climateLab.show, closePanel: labOpen ? climateLab.close : closeEditor,
-    selectMode,
+    results: {
+      current: viewingEps ? 'eps' : mode === 'trial' && ebmResult ? 'fast' : 'base',
+      fastAvailable: Boolean(ebmResult) && !referenceOnly,
+      epsAvailable,
+      saved: savedClimate,
+      select: selectResult,
+      newTrial: () => {
+        if (saved) setSearch(previous => {
+          const params = new URLSearchParams(previous)
+          params.delete('climateResult')
+          params.set('trial', 'climate')
+          params.set(RESULT_MODE_PARAM, 'official')
+          return params
+        })
+        climateLab.show()
+      },
+      save: jobId && ebmRun?.saveAvailable && !savedClimate ? {
+        run: () => { if (!trialSave.isPending) trialSave.mutate(jobId) },
+        pending: trialSave.isPending,
+        failed: Boolean(visibleSave?.error),
+      } : undefined,
+    },
     replaceElevation: () => {
       if (saved) return
       eps.exit()
-      setEbmResult(null)
+      setEbmRun(null)
       setTrialTime({ monthly: false, month: 0 })
       setLayerState(trialLayerState(null))
       setRevision(revision => revision + 1)
@@ -159,7 +201,8 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   }
   const climateTrial = <MapTemperatureTrial search={input}
     open={climateOpen} labOpen={labOpen} labHost={climateLab.host} closeLab={climateLab.close} onEditInputs={() => openEditor('climate')}
-    onResult={reportEbmResult} onShow={showEbm} onSavedError={climateLab.show} epsSource={epsSource}
+    onResult={reportEbmResult} onTrialStart={() => setEbmRun(run => run ? { ...run, saveAvailable: false } : run)}
+    onShow={showEbm} onSavedError={climateLab.show} trialSave={trialSave} epsSource={epsSource}
     referenceOnly={referenceOnly}
     onDraftCount={handleClimateDraft}
     epsDemo={eps.enabled ? eps : undefined}

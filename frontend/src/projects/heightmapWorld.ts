@@ -67,7 +67,8 @@ export function latestHeightmapClimate(project: LocalProject): SavedClimateTrial
 
 export function canDefaultToHeightmapClimate(planet: string | undefined, search: URLSearchParams) {
   return (!planet || planet === heightmapPlanet) && !search.get('branch') && !search.has('draft')
-    && !search.has('climateResult') && search.get('trial') !== 'climate' && search.get('creation') !== '1'
+    && !search.has('climateResult') && !search.has('result')
+    && search.get('trial') !== 'climate' && search.get('creation') !== '1'
 }
 
 export function defaultHeightmapClimateSearch(project: LocalProject, search: URLSearchParams) {

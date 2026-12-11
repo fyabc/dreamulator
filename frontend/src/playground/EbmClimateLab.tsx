@@ -6,23 +6,25 @@ import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialParameters, ClimateTrialResult } from '../api/climateTrials'
-import { savedClimateKey, savedClimateMapPath, validClimateTrialParameters } from '../api/climateTrials'
-import { projectsKey } from '../projects/projectStore'
+import { savedClimateMapPath, validClimateTrialParameters } from '../api/climateTrials'
+import type { ClimateTrialSave } from '../viewers/map/useTemperatureTrialPreview'
 import { EbmTrialProgress } from './EbmTrialProgress'
 
 function errorCode(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export default function EbmClimateLab({ search, open, onResult, onShow, onEditInputs, inputs, blocker, parameters }: {
+export default function EbmClimateLab({ search, open, onResult, onTrialStart, onShow, onEditInputs, inputs, blocker, parameters, save }: {
   search: URLSearchParams
   open: boolean
-  onResult: (result: ClimateTrialResult) => void
+  onResult: (result: ClimateTrialResult, jobId: string) => void
+  onTrialStart: () => void
   onShow: () => void
   onEditInputs: () => void
   inputs: UseQueryResult<ClimateTrialOptions>
   blocker: string | null
   parameters: ClimateTrialParameters | null
+  save: ClimateTrialSave
 }) {
   const { t, i18n } = useTranslation('playground')
   const queryClient = useQueryClient()
@@ -64,7 +66,7 @@ export default function EbmClimateLab({ search, open, onResult, onShow, onEditIn
     if (!submission || !products.data || shownId.current === submission.job.id) return
     shownId.current = submission.job.id
     setLastResult(submission.forcing)
-    onResult({ ...products.data, forcing: submission.forcing })
+    onResult({ ...products.data, forcing: submission.forcing }, submission.job.id)
   }, [submission, products.data, onResult])
 
   const current = inputs.data && parameters ? { ...inputs.data, ...parameters } : null
@@ -81,13 +83,6 @@ export default function EbmClimateLab({ search, open, onResult, onShow, onEditIn
   const retry = inputs.isError ? inputs.refetch : status.isError ? status.refetch : products.isError ? products.refetch : null
   const phase = start.isPending ? 'queued' : job?.state === 'succeeded' ? (products.data ? 'done' : 'loading') : job?.stage
   const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 })
-  const save = useMutation({
-    mutationFn: (jobId: string) => api.saveClimateTrial(world, planet, jobId, branch),
-    onSuccess: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: savedClimateKey(world) }),
-      queryClient.invalidateQueries({ queryKey: projectsKey }),
-    ]),
-  })
   const fork = useMutation({
     mutationFn: (jobId: string) => api.saveClimateTrialBranch(world, planet, jobId, branchName.trim()),
     onSuccess: ({ name }) => {
@@ -110,6 +105,7 @@ export default function EbmClimateLab({ search, open, onResult, onShow, onEditIn
   return <form className="space-y-3" onSubmit={event => {
     event.preventDefault()
     if (!current || !valid || blocker || busy || saving) return
+    onTrialStart()
     controller.current?.abort()
     controller.current = new AbortController()
     setCancelled(false)

@@ -73,7 +73,7 @@ export default function Sidebar({
 
   const navItems: NavigationItem[] = [
     { path: '/', label: t('nav.home'), icon: 'home' },
-    { path: '/worlds', label: t('nav.worlds'), icon: 'globe' },
+    { path: '/worlds', label: t('nav.worlds'), icon: 'worlds' },
     { path: '/new-world', label: t('worlds:action.newWorld'), icon: 'import' },
   ]
 

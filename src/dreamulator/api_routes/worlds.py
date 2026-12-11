@@ -270,6 +270,38 @@ def list_branches(world_name: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
+@router.delete("/{world_name}/branches/{branch_name}", status_code=204)
+def delete_branch(world_name: str, branch_name: str) -> None:
+    """Delete a branch whose data no other branch inherits."""
+    from dreamulator.branch_manager import BranchManager
+
+    try:
+        snapshot_world_id(world_name)
+        snapshot_world_id(branch_name)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="invalid_branch") from error
+
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="branch_busy")
+    try:
+        with _parameter_lab_writes:
+            manager = BranchManager(_manager.world_dir(world_name))
+            branch = manager.branch_dir(branch_name)
+            if manager.branches_dir.is_symlink() or branch.is_symlink():
+                raise HTTPException(status_code=422, detail="invalid_branch")
+            if manager.get_branch(branch_name).name != branch_name:
+                raise HTTPException(status_code=404, detail="branch_missing")
+            if any(candidate.parent == branch_name for candidate in manager.list_branches()):
+                raise HTTPException(status_code=409, detail="branch_has_children")
+            manager.delete_branch(branch_name)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail="branch_missing") from error
+    except (ValueError, yaml.YAMLError) as error:
+        raise HTTPException(status_code=422, detail="invalid_branch") from error
+    finally:
+        local_compute_slot.release()
+
+
 # ---------------------------------------------------------------------------
 # Layer data endpoints — stellar, planets, habitable zones
 # ---------------------------------------------------------------------------

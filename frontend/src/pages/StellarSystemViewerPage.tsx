@@ -30,7 +30,6 @@ import type { SelectedBody } from '../viewers/InfoPanel'
 import type { StellarFocusMode } from '../viewers/utils/stellarCamera'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
-import { useWorldParameterWorkspace } from '../components/world/worldParameterWorkspace'
 import { WorldViewNotice } from '../components/world/WorldViewNotice'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 
@@ -40,7 +39,6 @@ const combineQueryData = <Data,>(results: { data?: Data }[]) => results.map(({ d
 export default function StellarSystemViewerPage() {
   const { t } = useTranslation('common')
   const { worldName } = useParams<{ worldName: string }>()
-  const editor = useWorldParameterWorkspace()
   const celestialName = useCelestialName(worldName)
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -256,8 +254,7 @@ export default function StellarSystemViewerPage() {
       {worldName && (selectedPlanetId || bodies[0]?.id) && <WorldContextSlot>
         <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
           planet={selectedPlanetId ?? bodies[0].id} resultReady={false} browserWorld={false}
-          awaitingBuild={false} mode="official" hasResult={false} onModeChange={() => {}}
-          onRunClimate={() => editor?.openEditor('climate')} onBuilt={() => {}} />
+          awaitingBuild={false} />
       </WorldContextSlot>}
       <header className="space-y-2 border-b border-space-border bg-space-bg px-3 py-2 sm:px-5 sm:py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
