@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -9,22 +9,25 @@ import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialParameters, 
 import { savedClimateMapPath, validClimateTrialParameters } from '../api/climateTrials'
 import type { ClimateTrialSave } from '../viewers/map/useTemperatureTrialPreview'
 import { EbmTrialProgress } from './EbmTrialProgress'
+import { LabStartButton } from './LabStartButton'
+import { LabRunSection } from './LabRunSection'
 
 function errorCode(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export default function EbmClimateLab({ search, open, onResult, onTrialStart, onShow, onEditInputs, inputs, blocker, parameters, save }: {
+export default function EbmClimateLab({ search, open, onResult, onTrialStart, onDiscard, onShow, inputs, blocker, parameters, save, settings }: {
   search: URLSearchParams
   open: boolean
   onResult: (result: ClimateTrialResult, jobId: string) => void
   onTrialStart: () => void
+  onDiscard: () => void
   onShow: () => void
-  onEditInputs: () => void
   inputs: UseQueryResult<ClimateTrialOptions>
   blocker: string | null
   parameters: ClimateTrialParameters | null
   save: ClimateTrialSave
+  settings: ReactNode
 }) {
   const { t, i18n } = useTranslation('playground')
   const queryClient = useQueryClient()
@@ -96,6 +99,8 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
     },
   })
   const saving = save.isPending || fork.isPending
+  const state = error ? 'failed' : inputs.isPending ? 'reading' : busy ? 'running'
+    : phase === 'done' ? 'done' : !valid || blocker ? 'unavailable' : 'ready'
   const forkError = fork.variables === id && fork.error ? errorCode(fork.error) : null
   const saved = save.variables === id ? save.data : undefined
   const saveError = save.variables === id && save.error ? errorCode(save.error) : null
@@ -111,41 +116,40 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
     setCancelled(false)
     start.mutate({ forcing: current, signal: controller.current.signal })
   }}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold text-gray-100">{t('ebm.model.fast.name')}</h3>
-      <button type="button" onClick={onEditInputs} className="atlas-tool-button text-xs">{t('worlds:parameters.edit')}</button>
-    </div>
-    <p className="text-xs leading-relaxed text-gray-300">{t(browser ? 'ebm.browser.description' : 'ebm.description')}</p>
-    {inputs.data && inputs.data.co2_mole_fraction == null && !blocker &&
-      <p className="text-xs text-amber-200">{t('ebm.model.fast.missingCo2')}</p>}
-    {inputs.isPending && <p role="status" className="text-xs text-gray-300">{t('ebm.readingInputs')}</p>}
-    {current && valid && <p className="text-xs tabular-nums text-gray-300">
-      {t('params.summary', {
-        tilt: current.axial_tilt_deg.toLocaleString(i18n.language, { maximumFractionDigits: 4 }),
-        rotation: current.rotation_period_days.toLocaleString(i18n.language, { maximumFractionDigits: 4 }),
-      })}
-    </p>}
-    {current && !valid && <p className="text-xs text-amber-200">{t('ebm.error.params')}</p>}
-    {current && <div className="flex flex-wrap items-center gap-2">
-      <button type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'} disabled={!valid || Boolean(blocker) || busy || saving} className="atlas-tool-button min-h-9 text-xs">
-        {t(lastResult ? 'action.recompute' : 'action.run')}
-      </button>
-      {lastResult && <button type="button" onClick={onShow} className="atlas-tool-button min-h-9 text-xs">{t('ebm.show')}</button>}
-      {browser && busy && <button type="button" onClick={() => {
-        controller.current?.abort()
-        start.reset()
-        setCancelled(true)
-      }} className="atlas-tool-button min-h-9 text-xs">{t('ebm.browser.cancel')}</button>}
-    </div>}
-    {valid && blocker && <p role="status" className="text-xs text-amber-200">{t(`ebm.error.${blocker}`)}</p>}
-    {cancelled && <p role="status" className="text-xs text-gray-300">{t('ebm.browser.cancelled')}</p>}
-    {phase && <EbmTrialProgress phase={phase} job={job} interrupted={Boolean(error)} open={open} starting={start.isPending} browser={browser} format={format} />}
-    {lastResult && phase === 'done' && !error && <p className="text-xs text-gray-300">
-      {t(previousResult ? 'status.previousResult' : 'ebm.ready', {
+    <LabRunSection>
+      <div className="flex flex-wrap items-center gap-2">
+        <LabStartButton type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'}
+          disabled={!valid || Boolean(blocker) || busy || saving} />
+        {lastResult && <button type="button" onClick={onShow} className="atlas-tool-button min-h-9 text-xs">{t('ebm.show')}</button>}
+        {browser && busy && <button type="button" onClick={() => {
+          controller.current?.abort()
+          start.reset()
+          setCancelled(true)
+        }} className="atlas-tool-button min-h-9 text-xs">{t('ebm.browser.cancel')}</button>}
+      </div>
+      <dl className="flex items-baseline justify-between gap-3 text-xs">
+        <dt className="text-gray-400">{t('workspace.runStatus')}</dt>
+        <dd role="status" className="text-right text-gray-100">{t('workspace.runState.' + state)}</dd>
+      </dl>
+      {inputs.data && inputs.data.co2_mole_fraction == null && !blocker &&
+        <p className="text-xs text-amber-200">{t('ebm.model.fast.missingCo2')}</p>}
+      {current && !valid && <p className="text-xs text-amber-200">{t('ebm.error.params')}</p>}
+      {valid && blocker && <p role="status" className="text-xs text-amber-200">{t(`ebm.error.${blocker}`)}</p>}
+      {cancelled && <p role="status" className="text-xs text-gray-300">{t('ebm.browser.cancelled')}</p>}
+      {phase && <EbmTrialProgress phase={phase} job={job} interrupted={Boolean(error)} open={open} starting={start.isPending} browser={browser} format={format} />}
+      {reason && <div className="space-y-1 text-xs text-red-200">
+        <p role="alert">{t(i18n.exists(errorKey, { ns: 'playground' }) ? errorKey : 'ebm.error.generic')}</p>
+        {(reason === 'build_mesh' || reason === 'build_inputs') && <Link to={buildPath} className="inline-flex min-h-8 items-center text-neon-cyan underline">{t('ebm.openWorld')}</Link>}
+        {retry && <button type="button" className="atlas-tool-button text-xs" onClick={() => void retry()}>{t('trial.retry')}</button>}
+        <details className="text-gray-300"><summary className="cursor-pointer">{t('error.details')}</summary>
+          <p className="max-h-40 overflow-auto whitespace-pre-wrap break-words">{job?.error_detail ?? reason}</p></details>
+      </div>}
+    </LabRunSection>
+    {id && phase === 'done' && !error && <section className="space-y-2 border-t border-space-border pt-2.5 text-xs">
+      <h3 className="font-semibold text-gray-100">{t('workspace.trialResults')}</h3>
+      {lastResult && <p className="text-gray-300">{t(previousResult ? 'status.previousResult' : 'ebm.ready', {
         cells: format.format(job?.cells ?? 0), seconds: format.format(job?.elapsed_seconds ?? 0),
-      })}
-    </p>}
-    {id && phase === 'done' && !error && <div className="space-y-1.5 border-t border-space-border pt-3 text-xs">
+      })}</p>}
       {saved ? <>
         <p role="status" className="text-neon-cyan">{t(browser ? 'ebm.saved.browserConfirmed' : 'ebm.saved.confirmed')}</p>
         {saved.surface.browser_heightmap && <Link to={`${savedClimateMapPath(world, saved)}${regionWindow
@@ -153,9 +157,17 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
           className="atlas-tool-button min-h-9 text-xs">{t('ebm.saved.openForRegion')}</Link>}
         <Link to={worldData} className="inline-flex min-h-9 items-center text-neon-cyan hover:underline">{t('trial.openData')}</Link>
       </> : <>
-        <button type="button" disabled={saving} onClick={() => save.mutate(id)} className="atlas-tool-button min-h-9 text-xs">
-          {t(save.isPending ? 'ebm.saved.saving' : 'ebm.saved.save')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={saving} onClick={() => save.mutate(id)} className="atlas-tool-button min-h-9 text-xs">
+            {t(save.isPending ? 'ebm.saved.saving' : 'ebm.saved.save')}
+          </button>
+          <button type="button" disabled={saving} onClick={() => {
+            controller.current?.abort()
+            start.reset()
+            setLastResult(null)
+            onDiscard()
+          }} className="atlas-tool-button min-h-9 text-xs">{t('ebm.discard')}</button>
+        </div>
         <p className="text-gray-400">{t(browser ? 'ebm.saved.browserHelp' : 'ebm.saved.help')}</p>
         {saveError && <p role="alert" className="text-red-200">
           {t(saveError === 'trial_surface_missing' ? 'ebm.saved.surfaceMissing' : 'ebm.saved.saveFailed')}
@@ -177,13 +189,7 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
           {t(i18n.exists(`ebm.fork.${forkError}`, { ns: 'playground' }) ? `ebm.fork.${forkError}` : 'ebm.fork.failed')}
         </p>}
       </div>}
-    </div>}
-    {reason && <div className="space-y-1 text-xs text-red-200">
-      <p role="alert">{t(i18n.exists(errorKey, { ns: 'playground' }) ? errorKey : 'ebm.error.generic')}</p>
-      {(reason === 'build_mesh' || reason === 'build_inputs') && <Link to={buildPath} className="inline-flex min-h-8 items-center text-neon-cyan underline">{t('ebm.openWorld')}</Link>}
-      {retry && <button type="button" className="atlas-tool-button text-xs" onClick={() => void retry()}>{t('trial.retry')}</button>}
-      <details className="text-gray-300"><summary className="cursor-pointer">{t('error.details')}</summary>
-        <p className="max-h-40 overflow-auto whitespace-pre-wrap break-words">{job?.error_detail ?? reason}</p></details>
-    </div>}
+    </section>}
+    {settings}
   </form>
 }

@@ -11,8 +11,10 @@ import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import { useCelestialName } from '../../i18n/celestialNames'
 
-const labKey = (world: string, branch: string | null, planet: string) =>
-  ['parameterLab', world, branch, planet] as const
+type ParameterScope = 'world' | 'climate'
+
+const labKey = (world: string, branch: string | null, planet: string, scope: ParameterScope) =>
+  ['parameterLab', world, branch, planet, scope] as const
 
 const LAYER_ORDER = ['astronomy', 'geological', 'climate', 'ecology', 'civilization']
 
@@ -38,19 +40,21 @@ function boundsOf(parameter: LabParameter) {
   }
 }
 
-export default function ParameterLab({ world, branch, planet, onDraftCount, workspaceKey }: {
+export default function ParameterLab({ world, branch, planet, onDraftCount, workspaceKey, scope = 'world' }: {
   world: string
   branch: string | null
   planet: string
   onDraftCount: (id: string, count: number) => void
   workspaceKey: string
+  scope?: ParameterScope
 }) {
   const { t } = useTranslation('map')
   const celestialName = useCelestialName(world)
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
-  const storageKey = `dreamulator-world-planet-draft-v1:${workspaceKey}:${planet}`
+  const editorKey = scope === 'climate' ? 'climate' : 'planet'
+  const storageKey = `dreamulator-world-${editorKey}-draft-v1:${workspaceKey}:${planet}`
   const [initialDraft] = useState(() => readWorkspaceDraft<{ values: Record<string, number | null>; revision: string | null }>(storageKey))
   const [draft, setDraft] = useState<Record<string, number>>(() =>
     Object.fromEntries(Object.entries(initialDraft?.values ?? {}).map(([key, value]) => [key, value ?? NaN])))
@@ -60,8 +64,8 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   const [baseRevision, setBaseRevision] = useState<string | null>(initialDraft?.revision ?? null)
 
   const query = useQuery({
-    queryKey: labKey(world, branch, planet),
-    queryFn: () => api.getParameterLab(world, planet, branch),
+    queryKey: labKey(world, branch, planet, scope),
+    queryFn: () => api.getParameterLab(world, planet, branch, scope),
     enabled: Boolean(world),
     retry: false,
   })
@@ -83,7 +87,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   }, [baseRevision, draft, storageKey])
   const valid = changed && (state?.parameters ?? []).every(parameter => {
     if (draft[parameter.id] === undefined) return true
-    if (!parameter.editable && parameter.reason !== 'fork') return false
+    if (!parameter.editable && (scope === 'climate' || parameter.reason !== 'fork')) return false
     const value = draft[parameter.id]
     if (!Number.isFinite(value)) return false
     const { min, max, exclusiveMin } = boundsOf(parameter)
@@ -101,7 +105,8 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
     if (next.planet) onDraftCount(next.planet, 0)
     setSavedState(next)
     setMessage(t('parameterLab.saved'))
-    queryClient.setQueryData(labKey(world, next.branch, next.planet ?? planet), next)
+    queryClient.setQueryData(labKey(world, next.branch, next.planet ?? planet, scope), next)
+    void queryClient.invalidateQueries({ queryKey: ['parameterLab', world, next.branch] })
     void queryClient.invalidateQueries({ queryKey: ['buildPlan', world, next.branch] })
     void queryClient.invalidateQueries({ queryKey: ['buildPlan', world, branch] })
     void queryClient.invalidateQueries({ queryKey: ['world', world] })
@@ -113,7 +118,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   }
 
   const save = useMutation({
-    mutationFn: () => api.saveParameterLab(world, planet, branch, baseRevision ?? state!.revision, changedValues),
+    mutationFn: () => api.saveParameterLab(world, planet, branch, baseRevision ?? state!.revision, changedValues, scope),
     onSuccess: invalidateAfterSave,
   })
   const fork = useMutation({
@@ -156,26 +161,32 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
 
   return (
     <div className="space-y-3 text-xs">
-      <p className="leading-relaxed text-gray-300">{t('parameterLab.description')}</p>
+      {scope === 'world' && <p className="leading-relaxed text-gray-300">{t('parameterLab.description')}</p>}
       {state?.planet && <p className="truncate font-medium text-gray-200">{celestialName(state.planet)}</p>}
       {query.isPending && <p role="status" className="text-gray-300">{t('parameterLab.reading')}</p>}
-      {query.isError && <p role="alert" className="text-red-200">{t('parameterLab.unavailable')}</p>}
+      {query.isError && <p role="alert" className="text-red-200">
+        {t(scope === 'climate' ? 'parameterLab.formalClimateUnavailable' : 'parameterLab.unavailable')}
+      </p>}
       {state?.read_only && <p className="text-amber-200">{t('parameterLab.readOnly')}</p>}
+      {scope === 'climate' && state && !state.read_only && state.parameters.some(parameter => !parameter.editable) &&
+        <p className="text-amber-200">{t('parameterLab.formalClimateLocked')}</p>}
       {state && <form className="space-y-3" onSubmit={event => {
         event.preventDefault()
         if (canWrite && !busy) save.mutate()
       }}>
         {groups.map(({ group, parameters }) => <fieldset key={group} className="space-y-2" disabled={busy}>
-          <legend className="mb-1 text-xs font-semibold text-gray-200">{t(`worlds:layer.${group}`)}</legend>
+          <legend className="mb-1 text-xs font-semibold text-gray-200">
+            {t(`worlds:layer.${scope === 'climate' ? 'climate' : group}`)}
+          </legend>
           {parameters.map(parameter => {
             const key = parameter.id.split('.').pop() ?? parameter.id
             const value = draft[parameter.id] ?? parameter.value
-            const blocked = !parameter.editable && parameter.reason !== 'fork'
+            const blocked = !parameter.editable && (scope === 'climate' || parameter.reason !== 'fork')
             return <label key={parameter.id} className="flex items-center justify-between gap-2 text-gray-300"
               title={t(`parameterLab.params.${key}.help`)}>
               <span className="min-w-0">
                 {t(`parameterLab.params.${key}.label`)}
-                {!parameter.editable && <span className="ml-1 text-[10px] text-amber-200">
+                {scope === 'world' && !parameter.editable && <span className="ml-1 text-[10px] text-amber-200">
                   {parameter.reason === 'fork' ? t('parameterLab.forkBlocked') : t('parameterLab.missing')}
                 </span>}
               </span>
@@ -218,7 +229,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
             window.dispatchEvent(new CustomEvent('dreamulator:open-build-plan'))
           }} className="text-neon-cyan underline underline-offset-4">{t('parameterLab.goBuild')}</button>
         </div>}
-        {!state.read_only && <div className="space-y-1 border-t border-space-border pt-2">
+        {scope === 'world' && !state.read_only && <div className="space-y-1 border-t border-space-border pt-2">
           <div className="flex items-center gap-1 text-gray-200">
             <label htmlFor="parameter-lab-branch">{t('parameterLab.branchName')}</label>
             <HoverHelp label={t('parameterLab.branchHelp')} above>{t('parameterLab.branchHelp')}</HoverHelp>

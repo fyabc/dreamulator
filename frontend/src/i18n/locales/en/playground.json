@@ -1,24 +1,38 @@
 {
   "workspace": {
-    "scope": "Apply to",
-    "climateOnly": "Climate only",
-    "wholeWorld": "Whole world",
-    "terrainHint": "Trials use the existing terrain.",
-    "unsaved_one": "{{count}} unsaved change",
-    "unsaved_other": "{{count}} unsaved changes",
-    "valueChange": "Was {{before}}, now {{after}}",
-    "undo": "Undo",
-    "epsDraft": "EPS is available for trials. Formal builds use Fast Climate.",
-    "branchName": "World branch name",
-    "forkHint": "Tilt and rotation fork at Astronomy.",
-    "climateLocked": "Formal climate inputs are locked on this branch. You can run a trial or save the world edits as a new branch.",
-    "saving": "Saving…",
-    "saveAs": "Save as branch",
-    "saveClimate": "Save climate parameters",
-    "stale": "Saved inputs changed. Reload them to review your draft.",
-    "saveError": "Could not save. Your draft is still here. Check the inputs and branch name.",
-    "saved": "Climate parameters saved. Open Build status to see which layers need rebuilding.",
-    "unavailable": "You can run trials for this body. Formal climate settings belong to the world's primary planet."
+    "labHelp": "Run algorithms on the current map and save the results you want to keep.",
+    "layers": "Experiment layers",
+    "more": "More",
+    "moreLayers": "More experiment layers",
+    "geologyGroup": "Geology",
+    "geologyInDevelopment": "Geology algorithms are in development.",
+    "climateGroup": "Climate",
+    "start": "Start",
+    "run": "Run",
+    "runStatus": "Status",
+    "runState": {
+      "ready": "Ready",
+      "reading": "Reading inputs",
+      "running": "Running",
+      "done": "Complete",
+      "unavailable": "Unavailable",
+      "failed": "Run failed"
+    },
+    "trialResults": "Trial results",
+    "modelSettings": "Model",
+    "orbitSettings": "Orbit and rotation",
+    "algorithmIntro": {
+      "ebm": "Uses an energy balance model (EBM) to quickly map annual and monthly temperature, rainfall, and wind.",
+      "eps": "Reimplements ExoPlaSim’s general circulation model (GCM) and simulates climate step by step. Runs take longer.",
+      "epsPlus": "Adds dynamic ocean currents and ocean–atmosphere coupling to EPS. In development."
+    },
+    "epsUnavailable": "EPS preview is unavailable on this page.",
+    "savedTrialInputHint": "Choose Start a new trial in the Lab to edit the inputs for your next run.",
+    "trialParameters": "Trial settings",
+    "trialOverrides_one": "{{count}} override",
+    "trialOverrides_other": "{{count}} overrides",
+    "trialParametersHelp": "Settings start from the current branch. Changes apply the next time you click Start.",
+    "resetTrialParameters": "Use branch values"
   },
   "badge": "Experimental",
   "epsPreview": {
@@ -38,7 +52,6 @@
     "sampleSteps": "Steps averaged",
     "runBar": {
       "title": "EPS run controls",
-      "start": "Start EPS",
       "clear": "Clear",
       "clearHelp": "Stop EPS and remove its result from the map. Saved checkpoints stay available.",
       "show": "Show EPS on map",
@@ -46,8 +59,8 @@
       "exportFailed": "Could not download the EPS climate result. Try again.",
       "details": "Run details",
       "location": "Runs with WebGPU in this browser. Checkpoints are saved in this browser.",
-      "settingsHint": "EPS runs with WebGPU in this browser. These settings apply the next time you start EPS from the map toolbar.",
       "stepsPerSecond": "steps/s",
+      "speed": "Run speed",
       "framesPerSecond": "map updates/s"
     },
     "checkpoint": {
@@ -109,15 +122,14 @@
     }
   },
   "ebm": {
-    "title": "Climate Lab",
-    "description": "Fast climate runs on this branch’s geological mesh. Trial settings and results stay in this map session and do not change the world.",
+    "title": "Lab",
     "browser": {
-      "description": "Run the TypeScript fast climate core in this browser. Your own world uses a grid built from its original heightmap; published worlds use the selected branch’s grid. The first run downloads the solver. Your data is never uploaded.",
       "cancel": "Cancel trial",
       "cancelled": "Trial cancelled. You can adjust the settings and run again."
     },
     "readingInputs": "Reading world parameters…",
     "show": "View trial result",
+    "discard": "Discard result",
     "openWorld": "Open world to build it",
     "ready": "Trial complete. Computed {{cells}} cells in {{seconds}} s.",
     "grid": "Model grid: {{cells}} cells",
@@ -242,7 +254,7 @@
     }
   },
   "trial": {
-    "title": "World climate lab",
+    "title": "Lab",
     "root": "Main world",
     "inlineSourceHelp": "Uses global elevation from this branch, regardless of the map selection.",
     "draftSourceHelp": "Uses the global elevation stored in this draft, even if the world's elevation has changed.",
@@ -272,7 +284,6 @@
     "tilt": "Axial tilt (°)",
     "year": "Orbital period (days)",
     "rotation": "Rotation period (days)",
-    "summary": "Axial tilt {{tilt}}°. Rotation period {{rotation}} days.",
     "seaLevel": "Sea level (m)",
     "elevMin": "Elevation at gray 0 (m)",
     "elevMax": "Elevation at gray 255 (m)",

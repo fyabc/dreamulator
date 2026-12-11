@@ -7,8 +7,8 @@
   },
   "workbench": {
     "parameterLab": "参数实验台",
-    "climateTrial": "气候实验台",
     "lab": "实验台",
+    "collapseLab": "收起",
     "views": "地图视图",
     "flat": "平面",
     "globe": "球面",
@@ -91,6 +91,8 @@
     "title": "参数实验台",
     "browserTitle": "参数实验台 · 浏览器试算",
     "description": "修改参数并保存为世界输入。保存后可从顶栏的「构建状态」发起构建。",
+    "formalClimateUnavailable": "此天体没有可单独编辑的正式气候参数。",
+    "formalClimateLocked": "当前分支的正式气候参数为只读。",
     "reading": "正在读取参数…",
     "invalid": "输入值超出允许范围。",
     "dayUnit": "日",
@@ -656,7 +658,7 @@
     "openBuild": "前往世界构建",
     "openOverview": "返回世界概览",
     "heightmapOnly": "正在显示原始高程。构建世界后可查看模式网格和各层结果。",
-    "browserHeightmapOnly": "正在显示原始高程。打开气候实验台可生成网格和气候。"
+    "browserHeightmapOnly": "正在显示原始高程。打开实验台可生成网格和气候。"
   },
   "label": {
     "planetSelect": "选择行星...",

@@ -32,7 +32,7 @@
     "browserBuild": "Select Build. The browser runs the climate model and saves the result; keep the page open while it runs.",
     "map": "Your world is built. Open the map to see the official temperature layer.",
     "monthly": "Switch to Monthly on the right and select a bar to see that month. If the climate layer is not active, choose Temperature in the layers panel first.",
-    "climate": "Open Climate experiment in the map toolbar to run a trial. Use Edit parameters to change the inputs. Open Region refinement when ready.",
+    "climate": "Open the Lab from the map toolbar. To change the inputs, expand Trial settings, then click Start. Open Region refinement when ready.",
     "region": "Open Region refinement and pick a place to inspect in greater detail.",
     "regionForm": "Set a centre and side length, then move to the selection. On the Earth sample, try 24.1° N, 121.45° E and 150 km.",
     "regionOpen": "Open the regional map. Refinement will use the source elevations and the current climate.",

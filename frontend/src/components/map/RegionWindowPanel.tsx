@@ -81,7 +81,7 @@ export default function RegionWindowPanel({
             if (!open) tutorialMilestone({ type: 'regionOpened', world })
             return !open
           })}>{t('regionWindow.title')}</button>
-        {expanded && <div id={formId} className="absolute inset-x-0 top-full z-10 max-h-[55dvh] space-y-2 overflow-y-auto overscroll-contain border border-space-border bg-space-panel p-3 shadow-lg lg:left-auto lg:mt-2 lg:w-[28rem] lg:rounded-lg">
+        {expanded && <div id={formId} className="atlas-region-window absolute inset-x-0 top-full z-10 max-h-[55dvh] space-y-2 overflow-y-auto overscroll-contain border border-space-border bg-space-panel p-3 shadow-lg lg:left-auto lg:mt-2 lg:w-[28rem] lg:rounded-lg">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-gray-200">{window ? t('regionWindow.summary', { ...window }) : t('regionWindow.title')}</span>
             <MapHelpLink section="region-selection" label={t('regionWindow.help')} />

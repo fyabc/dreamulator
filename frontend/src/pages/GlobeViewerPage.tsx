@@ -354,8 +354,7 @@ export default function GlobeViewerPage() {
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanet?.name ?? selectedPlanet ?? t('title.globe')} view="globe"
-        runBarRef={trial.attachRunBar}
-        climateLab={trialReady ? { open: trial.climateLabOpen, toggle: trial.climateLabOpen ? trial.closePanel : openClimate } : undefined}
+        climateLab={trialReady ? { open: trial.climateLabOpen, toggle: trial.climateLabOpen ? trial.closeClimateLab : openClimate } : undefined}
         bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
           nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
         layerSource={<LayerSourceSelect model={layerSource} />}
@@ -382,7 +381,7 @@ export default function GlobeViewerPage() {
             onPickModeChange={setRegionPicking} />
         ) : undefined}
         layersOpen={leftPanelOpen && !trial.open} onToggleLayers={emptyMap ? undefined : () => {
-          if (trial.open) trial.closePanel()
+          if (trial.open) trial.closePanels()
           setLeftPanelOpen(open => !open)
         }}>
         {selectedPlanet && (
@@ -564,7 +563,7 @@ export default function GlobeViewerPage() {
         {/* === Desktop layout (≥ md) === */}
         <div className="hidden min-h-0 min-w-0 flex-1 lg:flex">
           {/* Left panel: layers */}
-          {!cleanMode && !leftPanelCollapsed && (
+          {!cleanMode && !leftPanelCollapsed && !trial.parametersOpen && (
           <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
             <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
             <div className="p-3 space-y-4">
@@ -679,8 +678,8 @@ export default function GlobeViewerPage() {
 
           {!cleanMode && (
             <MapPanelExpandButtons
-              leftCollapsed={leftPanelCollapsed}
-              rightCollapsed={rightPanelCollapsed && !trial.open}
+              leftCollapsed={leftPanelCollapsed && !trial.parametersOpen}
+              rightCollapsed={rightPanelCollapsed && !trial.climateLabOpen}
               onExpandLeft={() => setLeftPanelCollapsed(false)}
               onExpandRight={() => setRightPanelCollapsed(false)}
             />
@@ -723,7 +722,7 @@ export default function GlobeViewerPage() {
       {!cleanMode && !rightPanelCollapsed && (
       <MapInspectorPane
         header={<MapPanelHeader side="right" onCollapse={() => setRightPanelCollapsed(true)} />}
-        className={`${trial.open ? 'hidden' : 'flex'} ${inspectorDesktopPane}`}>
+        className={`${trial.climateLabOpen ? 'hidden' : 'flex'} ${inspectorDesktopPane}`}>
         {inspection}
       </MapInspectorPane>
       )}

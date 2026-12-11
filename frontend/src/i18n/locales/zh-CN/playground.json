@@ -1,24 +1,37 @@
 {
   "workspace": {
-    "scope": "应用范围",
-    "climateOnly": "仅用于气候",
-    "wholeWorld": "整个世界",
-    "terrainHint": "试算使用现有地表。",
-    "unsaved_one": "1 项未保存",
-    "unsaved_other": "{{count}} 项未保存",
-    "valueChange": "原值 {{before}}，现值 {{after}}",
-    "undo": "撤销",
-    "epsDraft": "EPS 目前可在此试算。正式气候配置支持快速气候。",
-    "branchName": "世界分支名称",
-    "forkHint": "倾角和自转从天文层分叉。",
-    "climateLocked": "当前分支的正式气候不可写。可继续试算，或应用到整个世界并另存分支。",
-    "saving": "正在保存…",
-    "saveAs": "另存为分支",
-    "saveClimate": "保存气候参数",
-    "stale": "已保存的输入有变化。重新读取后可核对草稿。",
-    "saveError": "未能保存。草稿已保留，请核对输入和分支名称。",
-    "saved": "气候参数已保存。可从顶栏查看待构建层。",
-    "unavailable": "此天体可试算。正式气候配置由世界的主行星管理。"
+    "labHelp": "在当前地图运行算法，满意后再保存结果。",
+    "layers": "实验层级",
+    "more": "更多",
+    "moreLayers": "更多实验层级",
+    "geologyGroup": "地质层",
+    "geologyInDevelopment": "算法正在研究开发中，敬请期待。",
+    "climateGroup": "气候层",
+    "start": "启动",
+    "run": "运行",
+    "runStatus": "状态",
+    "runState": {
+      "ready": "就绪",
+      "reading": "正在读取输入",
+      "running": "正在计算",
+      "done": "已完成",
+      "unavailable": "暂不可启动",
+      "failed": "运行失败"
+    },
+    "trialResults": "试算成果",
+    "modelSettings": "模式",
+    "orbitSettings": "轨道与自转",
+    "algorithmIntro": {
+      "ebm": "基于能量平衡模型（EBM），快速生成全球气温、降水和风场的年均与月度图层。",
+      "eps": "复刻 ExoPlaSim 的全球大气环流模型（GCM），逐时间步模拟气候，运行耗时较长。",
+      "epsPlus": "在 EPS 基础上加入动态洋流和海气耦合，目前仍在开发。"
+    },
+    "epsUnavailable": "当前页面没有可用的 EPS 预览。",
+    "savedTrialInputHint": "在实验台点击「开始新试算」，即可编辑下一次试算的参数。",
+    "trialParameters": "本次试算参数",
+    "trialOverrides": "有 {{count}} 项覆盖",
+    "trialParametersHelp": "默认使用当前分支的参数。这里的改动用于下一次启动。",
+    "resetTrialParameters": "恢复分支值"
   },
   "badge": "实验",
   "epsPreview": {
@@ -38,7 +51,6 @@
     "sampleSteps": "累计步数",
     "runBar": {
       "title": "EPS 运行控制",
-      "start": "启动 EPS",
       "clear": "清除",
       "clearHelp": "结束本次 EPS 运行并清除地图上的结果，保留已保存的断点。",
       "show": "在地图显示 EPS",
@@ -46,7 +58,7 @@
       "exportFailed": "未能下载 EPS 气候结果，请重试。",
       "details": "运行详情",
       "location": "在此浏览器使用 WebGPU 计算，断点也保存在此浏览器。",
-      "settingsHint": "EPS 使用此浏览器的 WebGPU 计算。这里的参数用于下次从地图工具栏启动 EPS。",
+      "speed": "推进速度",
       "stepsPerSecond": "步/秒",
       "framesPerSecond": "地图更新/秒"
     },
@@ -109,15 +121,14 @@
     }
   },
   "ebm": {
-    "title": "气候实验台",
-    "description": "快速气候试算使用当前分支的地质网格。参数和结果仅用于本次地图会话，不改写正式世界。",
+    "title": "实验台",
     "browser": {
-      "description": "在此浏览器运行 TypeScript 快速气候核心。自建世界从原始高程生成网格，已发布世界使用当前分支的网格。首次运行需要下载计算组件；数据不会上传。",
       "cancel": "取消试算",
       "cancelled": "试算已取消。可以调整参数后重跑。"
     },
     "readingInputs": "正在读取世界参数…",
     "show": "查看试算结果",
+    "discard": "放弃结果",
     "openWorld": "前往世界构建",
     "ready": "试算完成。已计算 {{cells}} 个单元，用时 {{seconds}} 秒。",
     "grid": "模式网格：{{cells}} 个单元",
@@ -242,7 +253,7 @@
     }
   },
   "trial": {
-    "title": "世界气候实验台",
+    "title": "实验台",
     "root": "主干",
     "inlineSourceHelp": "试算使用当前分支的全球高程，不受地图选区限制。",
     "draftSourceHelp": "试算使用草稿内保存的全球高程，不受世界高程更新影响。",
@@ -272,7 +283,6 @@
     "tilt": "轴倾角 (°)",
     "year": "公转周期 (天)",
     "rotation": "自转周期 (天)",
-    "summary": "轴倾角 {{tilt}}°，自转周期 {{rotation}} 天。",
     "seaLevel": "海平面 (m)",
     "elevMin": "灰度 0 对应高程 (m)",
     "elevMax": "灰度 255 对应高程 (m)",

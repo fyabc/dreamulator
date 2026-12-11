@@ -49,14 +49,15 @@ export type EbmMapView = {
 export type MapTemperatureTrialSession = {
   ebm: EbmMapView | null
   epsDemo: OurEpsDemo | null
-  attachRunBar?: (host: HTMLDivElement | null) => void
   registerEpsSource?: (source: EpsMapSource | null) => void
   open: boolean
+  parametersOpen: boolean
   climateLabOpen: boolean
   mode: MapMode
   results: MapResultView
   openClimateLab: () => void
-  closePanel: () => void
+  closeClimateLab: () => void
+  closePanels: () => void
   replaceElevation: () => void
 }
 

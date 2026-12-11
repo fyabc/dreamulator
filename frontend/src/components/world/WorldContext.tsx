@@ -80,7 +80,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
       {draftCount > 0 && <button type="button" data-testid="workspace-dirty"
         onClick={onEditDraft}
         className="shrink-0 whitespace-nowrap rounded px-1.5 py-1 font-medium text-amber-200 hover:bg-space-surface focus-visible:outline focus-visible:outline-neon-cyan">
-        {t('playground:workspace.unsaved', { count: draftCount })}
+        {t('worlds:parameters.unsaved', { count: draftCount })}
       </button>}
     </div>
     <div id={WORLD_CONTEXT_CONTROLS_ID} className="ml-auto min-w-0 max-w-full empty:hidden" />

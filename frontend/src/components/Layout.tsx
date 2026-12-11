@@ -56,29 +56,35 @@ export default function Layout() {
   const preferred: WorldParameterSection = stellar ? 'astronomy'
     : previousLayer && climateLayers.has(previousLayer) ? 'climate' : 'terrain'
   const epsPreview = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1' && search.get('ourEpsPreview') === '1'
-  const requested = globalMap && search.get('trial') === 'climate' ? 'climateLab'
-    : epsPreview ? 'climate' : search.get('tab') === 'parameters' ? 'terrain' : null
+  const requestedLab = globalMap && (search.get('trial') === 'climate' || epsPreview)
+  const requestedEditor = !requestedLab && search.get('tab') === 'parameters' ? 'terrain' : null
   const scopeKey = scope ? JSON.stringify([isStaticMode() ? window.location.pathname : import.meta.env.BASE_URL,
     scope.id, scope.branch]) : null
-  const [panel, setPanel] = useState<{ key: string; section: WorldParameterSection | 'climateLab' } | null>(null)
-  const [climateHost, setClimateHost] = useState<HTMLDivElement | null>(null)
+  const [editorPanel, setEditorPanel] = useState<{ key: string; section: WorldParameterSection } | null>(null)
+  const [labScope, setLabScope] = useState<string | null>(null)
   const [climateLabHost, setClimateLabHost] = useState<HTMLDivElement | null>(null)
-  const [draftCounts, setDraftCounts] = useState(() => readWorkspaceDraft<Record<string, Record<string, number>>>(draftCountsKey) ?? {})
+  const [climateLabTabsHost, setClimateLabTabsHost] = useState<HTMLDivElement | null>(null)
+  const [draftCounts, setDraftCounts] = useState(() => Object.fromEntries(
+    Object.entries(readWorkspaceDraft<Record<string, Record<string, number>>>(draftCountsKey) ?? {}).map(([key, group]) =>
+      [key, Object.fromEntries(Object.entries(group).filter(([id]) => !id.startsWith('climate:')))]),
+  ))
   const editorTrigger = useRef<HTMLElement | null>(null)
-  const activePanel = panel?.key === scopeKey && search.get('clean') !== '1' ? panel.section : null
-  const editorOpen = activePanel !== null && activePanel !== 'climateLab'
-  const climateLabOpen = globalMap && activePanel === 'climateLab'
+  const clean = search.get('clean') === '1'
+  const activeSection = editorPanel?.key === scopeKey && !clean ? editorPanel.section : null
+  const editorOpen = activeSection !== null
+  const climateLabOpen = globalMap && !clean && labScope !== null && labScope === scopeKey
   const worldParameters = useQuery({
     queryKey: worldParametersKey(scope?.id ?? '', scope?.branch ?? null),
     queryFn: () => api.getWorldParameters(scope!.id, scope!.branch),
     enabled: Boolean(scope && (editorOpen || climateLabOpen) && !selectedPlanet), retry: false,
   })
   const planet = selectedPlanet ?? worldParameters.data?.planet?.id ?? null
-  const section = editorOpen ? activePanel : preferred
+  const section = activeSection ?? preferred
   const dirty = scopeKey ? Object.values(draftCounts[scopeKey] ?? {}).reduce((total, count) => total + count, 0) : 0
   useEffect(() => {
-    if (requested && scopeKey) setPanel({ key: scopeKey, section: requested })
-  }, [requested, scopeKey])
+    if (requestedEditor && scopeKey) setEditorPanel({ key: scopeKey, section: requestedEditor })
+    if (requestedLab && scopeKey) setLabScope(scopeKey)
+  }, [requestedEditor, requestedLab, scopeKey])
   useEffect(() => { writeWorkspaceDraft(draftCountsKey, draftCounts) }, [draftCounts])
   const reportDraft = useCallback((key: string, count: number) => {
     if (!scopeKey) return
@@ -94,11 +100,11 @@ export default function Layout() {
   const openEditor = useCallback((next = preferred) => {
     if (!scopeKey || !worldId) return
     editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setPanel({ key: scopeKey, section: next })
+    setEditorPanel({ key: scopeKey, section: next })
     if (next !== 'climate' && !map?.view && !scope?.branch) tutorialMilestone({ type: 'parametersOpened', world: worldId })
   }, [map?.view, preferred, scopeKey, scope?.branch, worldId])
   const closeEditor = useCallback(() => {
-    setPanel(null)
+    setEditorPanel(null)
     const trigger = editorTrigger.current
     if (trigger && trigger.getClientRects().length && trigger !== document.body && getComputedStyle(trigger).visibility === 'visible') {
       trigger.focus({ preventScroll: true })
@@ -110,11 +116,11 @@ export default function Layout() {
   }, [])
   const openClimateLab = useCallback(() => {
     if (!globalMap || !scopeKey || !worldId) return
-    setPanel({ key: scopeKey, section: 'climateLab' })
+    setLabScope(scopeKey)
     tutorialMilestone({ type: 'labOpened', world: worldId })
   }, [globalMap, scopeKey, worldId])
   const closeClimateLab = useCallback(() => {
-    setPanel(null)
+    setLabScope(null)
     document.getElementById(climateLabButtonId)?.focus({ preventScroll: true })
   }, [])
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -198,24 +204,25 @@ export default function Layout() {
 
         {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-panel px-3 py-1 sm:px-5 md:top-0">
           <WorldContext scope={scope} draftCount={dirty} onEditDraft={() => openEditor(
-            scopeKey && Object.keys(draftCounts[scopeKey] ?? {}).some(key => key.startsWith('climate:')) ? 'climate'
+            scopeKey && Object.keys(draftCounts[scopeKey] ?? {}).some(key => key.startsWith('formal-climate:')) ? 'climate'
               : scopeKey && draftCounts[scopeKey]?.grid ? 'terrain' : 'astronomy'
           )} />
         </div>}
 
-        <WorldParameterContext.Provider value={{ scope, planet, open: editorOpen, section, climateHost,
-          climateLab: { host: climateLabHost, open: climateLabOpen, show: openClimateLab, close: closeClimateLab },
+        <WorldParameterContext.Provider value={{ scope, planet, open: editorOpen, section,
+          climateLab: { host: climateLabHost, tabsHost: climateLabTabsHost, open: climateLabOpen, show: openClimateLab, close: closeClimateLab },
           openEditor, closeEditor, reportDraft }}>
-          <div className={`flex min-w-0 flex-1 flex-col md:flex-row ${editorOpen || climateLabOpen ? 'atlas-parameter-split' : ''}`}>
+          <div className={`flex min-w-0 flex-1 flex-col md:flex-row ${editorOpen || climateLabOpen ? 'atlas-parameter-split' : ''} ${editorOpen && climateLabOpen ? 'atlas-workspaces-both' : ''}`}>
+            {scope && scopeKey && <WorldParameterEditor key={scopeKey} world={scope.id} branch={scope.branch}
+              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section}
+              selectSection={next => setEditorPanel({ key: scopeKey, section: next })}
+              close={closeEditor} reportDraft={reportDraft} />}
             <main id="main-content" ref={main} tabIndex={-1} className="relative min-w-0 flex-1 overflow-auto">
               <Outlet />
             </main>
-            {scope && scopeKey && <WorldParameterEditor key={scopeKey} world={scope.id} branch={scope.branch}
-              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section}
-              selectSection={next => setPanel({ key: scopeKey, section: next })}
-              close={closeEditor} climateHost={setClimateHost} reportDraft={reportDraft} />}
-            {globalMap && <WorldWorkspacePane id={climateLabPanelId} title={t('map:workbench.climateTrial')}
-              open={climateLabOpen} close={closeClimateLab}>
+            {globalMap && <WorldWorkspacePane id={climateLabPanelId} title={t('map:workbench.lab')}
+              open={climateLabOpen} close={closeClimateLab} closeLabel={t('map:workbench.collapseLab')}
+              navigation={<div ref={setClimateLabTabsHost} />}>
               <div ref={setClimateLabHost} className="min-h-0 flex-1 overflow-auto p-3">
                 {climateLabOpen && !planet && <p role="status" className="text-sm text-gray-300">{t('worlds:parameters.climateNeedsPlanet')}</p>}
               </div>

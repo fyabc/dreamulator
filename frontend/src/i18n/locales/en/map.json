@@ -7,8 +7,8 @@
   },
   "workbench": {
     "parameterLab": "Parameter lab",
-    "climateTrial": "Climate experiment",
     "lab": "Lab",
+    "collapseLab": "Collapse",
     "views": "Map views",
     "flat": "Map",
     "globe": "Globe",
@@ -92,6 +92,8 @@
     "title": "Parameter lab",
     "browserTitle": "Parameter lab · browser trial",
     "description": "Edit parameters and save them as world inputs. Open Build status in the top bar to start a build.",
+    "formalClimateUnavailable": "This body has no separately editable formal climate settings.",
+    "formalClimateLocked": "Formal climate settings are read-only on this branch.",
     "reading": "Reading parameters…",
     "invalid": "A value is outside the allowed range.",
     "dayUnit": "d",
@@ -657,7 +659,7 @@
     "openBuild": "Go to world build",
     "openOverview": "Back to world overview",
     "heightmapOnly": "Showing the original heightmap. Build the world to see the model grid and generated layers.",
-    "browserHeightmapOnly": "Showing the original heightmap. Open Climate experiment to generate the grid and climate."
+    "browserHeightmapOnly": "Showing the original heightmap. Open the Lab to generate the grid and climate."
   },
   "label": {
     "planetSelect": "Select planet...",

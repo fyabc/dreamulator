@@ -13,9 +13,9 @@ export interface WorldParameterWorkspace {
   planet: string | null
   open: boolean
   section: WorldParameterSection
-  climateHost: HTMLElement | null
   climateLab: {
     host: HTMLElement | null
+    tabsHost: HTMLElement | null
     open: boolean
     show: () => void
     close: () => void

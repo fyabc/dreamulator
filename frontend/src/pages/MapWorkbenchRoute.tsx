@@ -1,5 +1,4 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, useMatch, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -58,22 +57,17 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   inMap: boolean
 }) {
   const { t } = useTranslation('playground')
-  const editor = useWorldParameterWorkspace()
+  const editor = useWorldParameterWorkspace()!
   const queryClient = useQueryClient()
-  const { openEditor, closeEditor, climateLab, reportDraft } = editor!
-  const handleClimateDraft = useCallback((count: number) => {
-    if (planet) reportDraft(`climate:${planet}`, count)
-  }, [planet, reportDraft])
-  const climateOpen = Boolean(editor?.open && editor.section === 'climate' && !clean)
+  const { closeEditor, climateLab } = editor
   const labOpen = climateLab.open && !clean
   const [search, setSearch] = useSearchParams()
   const { enabled: developerMode } = useDeveloperMode()
   const staticMode = isStaticMode()
   const [epsSource, setEpsSource] = useState<EpsMapSource | null>(null)
-  const [runBarHost, setRunBarHost] = useState<HTMLDivElement | null>(null)
   const [trialEngine, setTrialEngine] = useState<'ebm' | 'eps'>('ebm')
-  const [visited, setVisited] = useState(climateOpen || labOpen || Boolean(saved))
-  useEffect(() => { if (climateOpen || labOpen) setVisited(true) }, [climateOpen, labOpen])
+  const [visited, setVisited] = useState(labOpen || Boolean(saved))
+  useEffect(() => { if (labOpen) setVisited(true) }, [labOpen])
   const [revision, setRevision] = useState(0)
   const [layerState, setLayerState] = useState(() => trialLayerState(saved ? 'temperature' : null))
   const [ebmRun, setEbmRun] = useState<{ result: ClimateTrialResult; jobId?: string; saveAvailable: boolean } | null>(null)
@@ -157,10 +151,13 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
       result: ebmResult, layers: layerState, setLayers: setLayerState, time: trialTime, setTime: setTrialTime,
     } : null,
     epsDemo: viewingEps ? eps : null,
-    attachRunBar: eps.enabled ? setRunBarHost : undefined,
     registerEpsSource: eps.enabled ? setEpsSource : undefined,
-    mode, open: labOpen || Boolean(editor?.open && !clean), climateLabOpen: labOpen,
-    openClimateLab: climateLab.show, closePanel: labOpen ? climateLab.close : closeEditor,
+    mode, open: labOpen || Boolean(editor.open && !clean), parametersOpen: editor.open && !clean, climateLabOpen: labOpen,
+    openClimateLab: climateLab.show, closeClimateLab: climateLab.close,
+    closePanels: () => {
+      if (labOpen) climateLab.close()
+      if (editor.open) closeEditor()
+    },
     results: {
       current: viewingEps ? 'eps' : mode === 'trial' && ebmResult ? 'fast' : 'base',
       fastAvailable: Boolean(ebmResult) && !referenceOnly,
@@ -199,14 +196,16 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
       }, { replace: true })
     },
   }
-  const climateTrial = <MapTemperatureTrial search={input}
-    open={climateOpen} labOpen={labOpen} labHost={climateLab.host} closeLab={climateLab.close} onEditInputs={() => openEditor('climate')}
+  const climateTrial = <MapTemperatureTrial key={scope} search={input}
+    labOpen={labOpen} labHost={climateLab.host} labTabsHost={climateLab.tabsHost} closeLab={climateLab.close}
     onResult={reportEbmResult} onTrialStart={() => setEbmRun(run => run ? { ...run, saveAvailable: false } : run)}
+    onDiscard={() => {
+      setEbmRun(null)
+      if (mode === 'trial' && !(trialEngine === 'eps' && eps.active)) writeResultMode('official')
+    }}
     onShow={showEbm} onSavedError={climateLab.show} trialSave={trialSave} epsSource={epsSource}
     referenceOnly={referenceOnly}
-    onDraftCount={handleClimateDraft}
-    epsDemo={eps.enabled ? eps : undefined}
-    epsRunHost={inMap ? runBarHost : null}
+    epsDemo={inMap && eps.enabled ? eps : undefined}
     viewingEps={viewingEps} onShowEps={showEps}
     onClearEps={() => {
       eps.exit()
@@ -228,8 +227,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     <Suspense fallback={<p role="status" className="p-6 text-sm text-gray-300">{t('action.loadingInput')}</p>}>
       <Outlet context={session} />
     </Suspense>
-    {scope && (climateOpen || labOpen || visited || eps.savedCheckpoint) && editor?.climateHost &&
-      createPortal(climateTrial, editor.climateHost, scope)}
+    {scope && (labOpen || visited || eps.savedCheckpoint) && climateLab.host && climateTrial}
   </>
 }
 

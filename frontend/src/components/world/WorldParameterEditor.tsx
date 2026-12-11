@@ -1,4 +1,4 @@
-import { useEffect, useState, type Ref } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isStaticMode } from '../../api/mode'
 import ParameterLab from '../map/ParameterLab'
@@ -6,7 +6,7 @@ import WorldParametersPanel from './WorldParametersPanel'
 import { WorldWorkspacePane } from './WorldWorkspacePane'
 import { worldParametersPanelId, type WorldParameterSection } from './worldParameterWorkspace'
 
-export function WorldParameterEditor({ world, branch, planet, scopeKey, open, section, selectSection, close, climateHost, reportDraft }: {
+export function WorldParameterEditor({ world, branch, planet, scopeKey, open, section, selectSection, close, reportDraft }: {
   world: string
   branch: string | null
   planet: string | null
@@ -15,13 +15,12 @@ export function WorldParameterEditor({ world, branch, planet, scopeKey, open, se
   section: WorldParameterSection
   selectSection: (section: WorldParameterSection) => void
   close: () => void
-  climateHost: Ref<HTMLDivElement>
   reportDraft: (key: string, count: number) => void
 }) {
   const { t } = useTranslation('worlds')
   const [visited, setVisited] = useState(false)
   useEffect(() => { if (open) setVisited(true) }, [open])
-  return <WorldWorkspacePane id={worldParametersPanelId} title={t('parameters.edit')} open={open} close={close}>
+  return <WorldWorkspacePane id={worldParametersPanelId} title={t('parameters.edit')} open={open} close={close} side="left">
     <div role="group" aria-label={t('parameters.edit')} className="grid shrink-0 grid-cols-3 gap-0.5 border-b border-space-border bg-space-bg p-1">
       {(['astronomy', 'terrain', 'climate'] as const).map(item => <button key={item} type="button"
         aria-pressed={item === section} onClick={() => selectSection(item)}
@@ -41,7 +40,11 @@ export function WorldParameterEditor({ world, branch, planet, scopeKey, open, se
       {(open || visited) && <WorldParametersPanel world={world} branch={branch} section="terrain" workspaceKey={scopeKey} reportDraft={reportDraft} />}
     </div>
     <div hidden={section !== 'climate'} className="min-h-0 flex-1 overflow-auto p-3">
-      {planet ? <div ref={climateHost} /> : <p role="status" className="text-sm text-gray-300">{t('parameters.climateNeedsPlanet')}</p>}
+      {(open || visited) && (isStaticMode()
+        ? <p className="text-xs text-gray-300">{t('parameters.browserClimate')}</p>
+        : planet ? <ParameterLab key={planet} world={world} branch={branch} planet={planet} scope="climate"
+            workspaceKey={scopeKey} onDraftCount={(id, count) => reportDraft(`formal-climate:${id}`, count)} />
+          : <p role="status" className="text-sm text-gray-300">{t('parameters.climateNeedsPlanet')}</p>)}
     </div>
   </WorldWorkspacePane>
 }

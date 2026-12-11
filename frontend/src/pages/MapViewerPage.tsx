@@ -229,8 +229,7 @@ export default function MapViewerPage() {
       </WorldContextSlot>
       {!cleanMode && (
       <MapWorkbenchToolbar title={currentPlanetName ?? selectedPlanet ?? t('title.mapFallback')} view="map"
-        runBarRef={trial.attachRunBar}
-        climateLab={trialReady ? { open: trial.climateLabOpen, toggle: trial.climateLabOpen ? trial.closePanel : openClimate } : undefined}
+        climateLab={trialReady ? { open: trial.climateLabOpen, toggle: trial.climateLabOpen ? trial.closeClimateLab : openClimate } : undefined}
         bodies={mapPlanets?.length && selectedPlanet ? { planets: mapPlanets, selected: selectedPlanet,
           nameOf: id => bodyByName.get(id)?.name ?? id, onSelect: selectBody } : undefined}
         layerSource={<LayerSourceSelect model={layerSource} />}
@@ -248,7 +247,7 @@ export default function MapViewerPage() {
             onPickModeChange={setRegionPicking} />
         ) : undefined}
         layersOpen={leftPanelOpen && !trialOpen} onToggleLayers={emptyMap ? undefined : () => {
-          if (trialOpen) trial.closePanel()
+          if (trialOpen) trial.closePanels()
           setLeftPanelOpen(open => !open)
         }}>
         {selectedPlanet && (
@@ -404,7 +403,7 @@ export default function MapViewerPage() {
         {/* === Desktop layout (≥ lg, hidden by default) === */}
         <div className="hidden lg:flex flex-1 min-h-0 min-w-0">
           {/* Left panel: layers */}
-          {!cleanMode && !leftPanelCollapsed && (
+          {!cleanMode && !leftPanelCollapsed && !trial.parametersOpen && (
           <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
             <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
             <div className="space-y-4 p-3">
@@ -478,8 +477,8 @@ export default function MapViewerPage() {
 
                   {!cleanMode && (
                     <MapPanelExpandButtons
-                      leftCollapsed={leftPanelCollapsed}
-                      rightCollapsed={rightPanelCollapsed && !trialOpen}
+                      leftCollapsed={leftPanelCollapsed && !trial.parametersOpen}
+                      rightCollapsed={rightPanelCollapsed && !trial.climateLabOpen}
                       onExpandLeft={() => setLeftPanelCollapsed(false)}
                       onExpandRight={() => setRightPanelCollapsed(false)}
                     />
@@ -527,7 +526,7 @@ export default function MapViewerPage() {
           {!cleanMode && !rightPanelCollapsed && (
           <MapInspectorPane
             header={<MapPanelHeader side="right" onCollapse={() => setRightPanelCollapsed(true)} />}
-            className={`${trialOpen ? 'hidden' : 'flex'} ${inspectorDesktopPane}`} footer={elevation && (
+            className={`${trial.climateLabOpen ? 'hidden' : 'flex'} ${inspectorDesktopPane}`} footer={elevation && (
               <div className="shrink-0 border-t border-space-border">
                 <div className="flex items-center justify-between gap-2 px-2">
                   <h3 className="text-xs font-semibold uppercase leading-none tracking-wide text-gray-500">

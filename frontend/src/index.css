@@ -150,7 +150,17 @@ body {
 @media (min-width: 768px) {
   .atlas-parameter-split { height: calc(100dvh - var(--atlas-context-height)); }
 }
+@media (max-width: 1023px) {
+  .atlas-workspaces-both { flex-direction: column; }
+  .atlas-workspaces-both > .atlas-workspace-pane {
+    width: 100%;
+    max-height: 27dvh;
+    border-inline-width: 0;
+  }
+  .atlas-workspaces-both > main { min-height: 9rem; }
+}
 @media (min-width: 1024px) {
+  .atlas-workspaces-both > .atlas-workspace-pane { width: clamp(12rem, 22%, 20rem); }
   .atlas-map-toolbar[data-climate-lab-open] {
     grid-template-columns: auto minmax(0, 1fr) auto;
     column-gap: .375rem;
@@ -177,6 +187,10 @@ body {
   }
   .atlas-map-toolbar[data-climate-lab-open] .atlas-map-tools { grid-column: 3; }
   .atlas-map-toolbar[data-climate-lab-open] .atlas-map-region { position: static; }
+  .atlas-map-toolbar[data-climate-lab-open] .atlas-region-window { max-width: 100%; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .atlas-workspaces-both .atlas-map-toolbar[data-climate-lab-open] .atlas-map-heading { max-width: 6rem; }
 }
 @layer components {
   /* Keep this in the components layer so utilities such as `hidden` and

@@ -9,7 +9,7 @@ OurWebEPS 是 Dreamulator 的独立浏览器通用环流模型（GCM）。它的
 | 核对独立 EPS 与原版的组合积分 | 命令行 `node frontend/eps-dry-webgpu.mjs --stock-step <请求文件> --require-hardware` 驱动浏览器。[组合 Worker](../../../../frontend/src/eps/stockCoupledProbe.worker.ts)申请实卡，运行单步或多日积分，并把日报和断点交给宿主。 |
 | 检查某个算子或跑湿全海洋基准 | [算子验证 Worker](../../../../frontend/src/eps/dryWebGpuProbe.worker.ts)承载球谐变换、干动力和湿基准等探针。它的 `--stock-alignment` 不是组合积分的入口。 |
 | 查看独立干核的实时帧 | [干核实时 Worker](../../../../frontend/src/eps/dryLive.worker.ts)按 Held–Suarez 理想化配置推进，并传回可显示的格点帧。[实时帧探针](../../../../frontend/src/eps/dryLiveProbe.ts)用来核对这个接口。 |
-| 在全球地图里运行 EPS | 用 `VITE_OUR_WEB_EPS_PREVIEW=1` 构建或启动开发站，开启开发者模式，在气候实验台的「气候模型」中选择 EPS 和模式分辨率后运行。本机站的气候实验台位于地图的参数实验台内。[地图地表输入](../../../../frontend/src/viewers/map/useEpsMapSource.ts)读取当前世界和分支的地图数据。[实时 Worker](../../../../frontend/src/eps/stockMapClimate.worker.ts)选择网格并加载[地图运行入口](../../../../frontend/src/eps/stockMapClimateRuntime.ts)。 |
+| 在全球地图里运行 EPS | 用 `VITE_OUR_WEB_EPS_PREVIEW=1` 构建或启动开发站，开启开发者模式，从地图工具栏打开右侧的「实验台」，在气候层选择 EPS 后启动。如需设置分辨率，在 EPS 的运行区下展开「本次试算参数」。[地图地表输入](../../../../frontend/src/viewers/map/useEpsMapSource.ts)读取当前世界和分支的地图数据。[实时 Worker](../../../../frontend/src/eps/stockMapClimate.worker.ts)选择网格并加载[地图运行入口](../../../../frontend/src/eps/stockMapClimateRuntime.ts)。 |
 | 查看外部 WebEPS 对照预览 | [`/dev/eps` 所用的预览适配器](../../../../frontend/src/playground/epsPreview.ts)启动外部 WebEPS Worker，供对照使用。 |
 
 EPS 试算沿用地图当前选择的地形来源。默认是 T21（64 × 32），可以为新运行选择 T42（128 × 64）。地表转换在所选高斯网格中心读取海陆类别，并在每个格框内按面积计算陆地平均高程。原始高程图依据地图海平面判定海陆，球面网格沿用已有的海陆分类。陆地高度以海平面为参考，海洋位势为零。Worker 用天体重力把海拔换算成地表位势。河流路由使用重采样后的地表，动力核心将地形截断到当前模式的最高波数。 [地表转换](../../../../frontend/src/eps/mapSurface.ts)

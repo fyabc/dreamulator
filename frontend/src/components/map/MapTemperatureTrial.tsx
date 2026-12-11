@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { isStaticMode } from '../../api/mode'
 import { api } from '../../api/client'
 import { fastClimateBlocker, stellarSynchronizationBlocker } from '../../api/climateSupport'
@@ -12,42 +12,51 @@ import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import type { EpsMapSource } from '../../viewers/map/useEpsMapSource'
 import { EpsResolutionPicker, EpsRunBar } from './OurEpsDemo'
 import { ClimateModelPicker } from '../../playground/ClimateModelPicker'
-import { persistClimateWorkspaceDraft, readClimateWorkspaceDraft, type ClimateEditScope } from '../../playground/climateWorkspaceDraft'
+import { climateModels, type ClimateModel } from '../../playground/climateModels'
+import { LabStartButton } from '../../playground/LabStartButton'
+import { LabRunSection } from '../../playground/LabRunSection'
+import AtlasIcon from '../AtlasIcon'
+import { LabTabs } from '../../playground/LabTabs'
+import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import type { ClimateTrialSave } from '../../viewers/map/useTemperatureTrialPreview'
 
 const EbmClimateLab = lazy(() => import('../../playground/EbmClimateLab'))
 const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
-export function MapTemperatureTrial({ open, labOpen, labHost, closeLab, onEditInputs, search, onResult, onTrialStart, onShow, onSavedError, trialSave, epsDemo, epsSource,
-  epsRunHost, viewingEps, onRunEps, onRestoreEps, onShowEps, onClearEps, referenceOnly, onDraftCount }: {
-  open: boolean
+const labLayers = ['geology', 'climate'] as const
+
+type LabLayer = typeof labLayers[number]
+type TrialOverrides = Partial<Record<keyof ClimateTrialParameters, number | null>>
+
+export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, search, onResult, onTrialStart, onDiscard, onShow, onSavedError, trialSave, epsDemo, epsSource,
+  viewingEps, onRunEps, onRestoreEps, onShowEps, onClearEps, referenceOnly }: {
   labOpen: boolean
   labHost: HTMLElement | null
+  labTabsHost: HTMLElement | null
   closeLab: () => void
-  onEditInputs: () => void
   search: URLSearchParams
   onResult: (result: ClimateTrialResult, jobId?: string) => void
   onTrialStart: () => void
+  onDiscard: () => void
   onShow: () => void
   onSavedError: () => void
   trialSave: ClimateTrialSave
   epsDemo?: OurEpsDemo
   epsSource?: EpsMapSource | null
-  epsRunHost: HTMLElement | null
   viewingEps: boolean
   onRunEps: (parameters: ClimateTrialParameters) => void
   onRestoreEps: () => void
   onShowEps: () => void
   onClearEps: () => void
-  onDraftCount: (count: number) => void
   referenceOnly: boolean
 }) {
   const { t } = useTranslation('playground')
   const location = useLocation()
-  const formal = !isStaticMode()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const [requestedModel, setModel] = useState<'ebm' | 'eps'>('ebm')
-  const model = epsDemo ? requestedModel : 'ebm'
+  const browser = isStaticMode()
+  const tabsId = useId()
+  const layerTabsId = tabsId + '-layers'
+  const [layer, setLayer] = useState<LabLayer>('climate')
+  const [model, setModel] = useState<ClimateModel>('ebm')
+  const [settingsOpen, setSettingsOpen] = useState(true)
   const saved = search.has('climateResult')
   const world = search.get('world') ?? ''
   const planet = search.get('planet') ?? ''
@@ -58,211 +67,143 @@ export function MapTemperatureTrial({ open, labOpen, labHost, closeLab, onEditIn
     enabled: Boolean(world && planet && !referenceOnly && !saved),
     retry: false,
   })
-  const draftKey = `dreamulator-climate-edit-v1:${JSON.stringify([formal ? import.meta.env.BASE_URL : window.location.pathname, world, planet, branch])}`
-  const [draft, setDraft] = useState(() => readClimateWorkspaceDraft(draftKey))
-  const [branchName, setBranchName] = useState('')
-  const [savedInputs, setSavedInputs] = useState(false)
-  const [scopeChoice, setScopeChoice] = useState<ClimateEditScope>('climate')
-  const scope = draft?.scope ?? scopeChoice
-  const lab = useQuery({
-    queryKey: ['parameterLab', world, branch, planet, 'climate'],
-    queryFn: () => api.getParameterLab(world, planet, branch, 'climate'),
-    enabled: formal && open && !referenceOnly && !saved && Boolean(inputs.data),
-    retry: false,
-  })
+  const storageScope = JSON.stringify([browser ? window.location.pathname : import.meta.env.BASE_URL, world, planet, branch])
+  // Older versions shared one draft for formal edits and trials. Keep those values as trial overrides.
+  const overridesKey = 'dreamulator-climate-trial-overrides-v1:' + storageScope
+  const [overrides, setOverrides] = useState<TrialOverrides>(() =>
+    readWorkspaceDraft<TrialOverrides>(overridesKey) ??
+    readWorkspaceDraft<{ changes: TrialOverrides }>('dreamulator-climate-edit-v1:' + storageScope)?.changes ?? {})
+  useEffect(() => { writeWorkspaceDraft(overridesKey, overrides) }, [overrides, overridesKey])
+  const overrideCount = Object.keys(overrides).length
+
   const epsForcing = epsSource?.forcing
-  const defaults = inputs.data ?? (epsForcing && {
+  const epsDefaults = epsForcing && {
     axial_tilt_deg: epsForcing.obliquityDeg, rotation_period_days: epsForcing.rotationPeriodDays,
-  })
-  const baseline = draft?.baseline ?? defaults
-  const parameters = baseline ? {
-    axial_tilt_deg: draft?.changes.axial_tilt_deg === null ? NaN : draft?.changes.axial_tilt_deg ?? baseline.axial_tilt_deg,
-    rotation_period_days: draft?.changes.rotation_period_days === null ? NaN : draft?.changes.rotation_period_days ?? baseline.rotation_period_days,
-  } : null
-  const changedFields = spinFields.filter(({ key }) => draft?.changes[key] !== undefined)
-  const count = changedFields.length
-  useEffect(() => { if (!saved && !referenceOnly) onDraftCount(count) }, [count, onDraftCount, saved, referenceOnly])
-  useEffect(() => { persistClimateWorkspaceDraft(draftKey, draft) }, [draftKey, draft])
-  const valid = parameters !== null && validClimateTrialParameters(parameters)
-  const fastBlocker = valid && inputs.data
-    ? parameters.axial_tilt_deg > 90 ? 'fast_obliquity_range' : fastClimateBlocker(
-        parameters.rotation_period_days, inputs.data.orbital_period_days,
+  }
+  const fastParameters = applyOverrides(inputs.data, overrides)
+  const epsParameters = applyOverrides(epsDefaults, overrides)
+  const validFast = fastParameters !== null && validClimateTrialParameters(fastParameters)
+  const validEps = epsParameters !== null && validClimateTrialParameters(epsParameters)
+  const fastBlocker = validFast && inputs.data
+    ? fastParameters.axial_tilt_deg > 90 ? 'fast_obliquity_range' : fastClimateBlocker(
+        fastParameters.rotation_period_days, inputs.data.orbital_period_days,
         inputs.data.co2_mole_fraction, inputs.data.climate_input,
       )
     : null
-  const epsBlocker = valid && epsForcing
-    ? stellarSynchronizationBlocker(parameters.rotation_period_days, epsForcing.orbitalPeriodDays) ??
+  const epsBlocker = validEps && epsForcing
+    ? stellarSynchronizationBlocker(epsParameters.rotation_period_days, epsForcing.orbitalPeriodDays) ??
       epsForcing.legacyRadiationBlocker ?? null
     : null
-  const revision = draft?.revision ?? (defaults && baseline &&
-    baseline.axial_tilt_deg === defaults.axial_tilt_deg && baseline.rotation_period_days === defaults.rotation_period_days
-    ? lab.data?.revision : undefined)
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!parameters || !revision) throw new Error('Missing climate editor revision')
-      const values = Object.fromEntries(changedFields.map(({ key }) => [`planet.${key}`, parameters[key]]))
-      return scope === 'world'
-        ? api.saveParameterLabBranch(world, planet, branch, branchName.trim(), values, { climate: revision })
-        : api.saveParameterLab(world, planet, branch, revision, values, 'climate')
-    },
-    onSuccess: async (next) => {
-      setDraft(null)
-      persistClimateWorkspaceDraft(draftKey, null)
-      onDraftCount(0)
-      setSavedInputs(true)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: climateTrialOptionsKey(world) }),
-        queryClient.invalidateQueries({ queryKey: ['climate-input', world] }),
-        queryClient.invalidateQueries({ queryKey: ['parameterLab', world] }),
-        queryClient.invalidateQueries({ queryKey: ['buildPlan', world] }),
-        queryClient.invalidateQueries({ queryKey: ['branches', world] }),
-      ])
-      if (scope === 'world' && next.branch) {
-        const search = new URLSearchParams(location.search)
-        search.set('branch', next.branch)
-        search.set('result', 'official')
-        for (const key of ['ourEpsPreview', 'trial', 'climateResult']) search.delete(key)
-        navigate({ pathname: location.pathname, search: search.toString() })
-      }
-    },
-  })
-  const staleDraft = Boolean(revision && lab.data && revision !== lab.data.revision)
-  const canSave = formal && Boolean(lab.data && !lab.data.read_only && revision && count && valid &&
-    !staleDraft && model === 'ebm' && parameters && parameters.axial_tilt_deg <= 90 &&
-    (scope === 'climate' ? !fastBlocker && lab.data.parameters.every(parameter => parameter.editable)
-      : /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(branchName.trim())))
 
-  const change = (key: keyof ClimateTrialParameters, value: number) => {
-    if (!baseline) return
-    setSavedInputs(false)
-    save.reset()
-    setDraft(previous => {
-      const changes = { ...previous?.changes }
-      const start = previous?.baseline ?? {
-        axial_tilt_deg: baseline.axial_tilt_deg, rotation_period_days: baseline.rotation_period_days,
-      }
-      if (value === start[key]) delete changes[key]
-      else changes[key] = Number.isFinite(value) ? value : null
-      return Object.keys(changes).length ? {
-        baseline: start, revision: previous?.revision ?? lab.data?.revision ?? null, changes, scope,
-      } : null
-    })
-  }
-  const reload = async () => {
-    const [nextInputs, nextLab] = await Promise.all([inputs.refetch(), lab.refetch()])
-    if (!nextInputs.data || !nextLab.data) return
-    const { axial_tilt_deg, rotation_period_days } = nextInputs.data
-    setDraft(previous => {
-      if (!previous) return previous
-      const base = { axial_tilt_deg, rotation_period_days }
-      const changes = { ...previous.changes }
-      for (const { key } of spinFields) if (changes[key] === base[key]) delete changes[key]
-      return Object.keys(changes).length ? { ...previous, baseline: base, changes, revision: nextLab.data.revision } : null
-    })
-    save.reset()
-  }
-  const settings = parameters && <TrialParameters values={parameters} disabled={save.isPending} onChange={change} />
-  const epsSelected = model === 'eps'
-  const content = referenceOnly
-    ? <p role="status" className="text-xs leading-relaxed text-gray-300">{t('ebm.error.reference_anchor')}</p>
-    : <>
-    {(!saved || epsDemo) && <div className="mb-3">
-      <ClimateModelPicker value={model} fastBlocker={fastBlocker} epsBlocker={epsBlocker}
-        epsAvailable={Boolean(epsDemo && epsRunHost)} onChange={setModel} />
-    </div>}
-    {!saved && <div className="mb-3 space-y-1.5 border-b border-space-border pb-2 text-xs">
-      {formal && <label className="flex items-center justify-between gap-1 text-gray-300">
-        <span>{t('workspace.scope')}</span>
-        <select value={scope} disabled={save.isPending} onChange={event => {
-          const next = event.target.value === 'world' ? 'world' : 'climate'
-          setScopeChoice(next)
-          setDraft(previous => previous ? { ...previous, scope: next } : null)
-          setSavedInputs(false)
-          save.reset()
-        }} className="min-h-8 min-w-0 rounded border border-space-border bg-space-bg px-1 text-gray-200">
-          <option value="climate">{t('workspace.climateOnly')}</option>
-          <option value="world">{t('workspace.wholeWorld')}</option>
-        </select>
-      </label>}
-      <p className="text-gray-400">{t('workspace.terrainHint')}</p>
-    </div>}
-    {!saved && (count > 0 || savedInputs) && (
-      <div className="mb-3 space-y-1.5 border-b border-space-border pb-2 text-xs">
-      {count > 0 && baseline && parameters && <>
-        <details>
-          <summary className="cursor-pointer font-medium text-amber-200">{t('workspace.unsaved', { count })}</summary>
-          {changedFields.map(({ key, label }) => <div key={key} className="flex flex-wrap items-baseline justify-between gap-x-2 text-gray-300">
-          <span>{t(`params.${label}`)} · {t('workspace.valueChange', {
-            before: Math.round(baseline[key] * 10000) / 10000, after: Number.isFinite(parameters[key]) ? parameters[key] : '—',
-          })}</span>
-          <button type="button" disabled={save.isPending} onClick={() => change(key, baseline[key])}
-            className="text-neon-cyan underline underline-offset-2">{t('workspace.undo')}</button>
-          </div>)}
-        </details>
-        {formal && <>
-          {model === 'eps' ? <p className="text-gray-400">{t('workspace.epsDraft')}</p>
-            : lab.data && !lab.data.read_only && <>
-              {scope === 'world' ? <label className="block text-gray-300">
-                {t('workspace.branchName')}
-                <input value={branchName} maxLength={64} disabled={save.isPending} autoComplete="off"
-                  onChange={event => setBranchName(event.target.value)}
-                  className="mt-1 min-h-8 w-full rounded border border-space-border bg-space-bg px-2"
-                  placeholder="climate-variant" />
-                <span className="mt-1 block text-gray-400">{t('workspace.forkHint')}</span>
-              </label> : !lab.data.parameters.every(parameter => parameter.editable) &&
-                <p className="text-gray-400">{t('workspace.climateLocked')}</p>}
-              <button type="button" disabled={!canSave || save.isPending} onClick={() => save.mutate()}
-                className="atlas-tool-button min-h-8 text-xs">
-                {t(save.isPending ? 'workspace.saving' : scope === 'world' ? 'workspace.saveAs' : 'workspace.saveClimate')}
-              </button>
-            </>}
-          {lab.isError && <p className="text-gray-400">{t('workspace.unavailable')}</p>}
-          {(staleDraft || save.isError) && <p role="alert" className="text-amber-200">
-            {t(staleDraft ? 'workspace.stale' : 'workspace.saveError')}
-            {' '}<button type="button" onClick={() => { void reload() }} className="underline">{t('trial.retry')}</button>
-          </p>}
-        </>}
-      </>}
-      {savedInputs && <p role="status" className="text-green-300">{t('workspace.saved')}</p>}
+  function trialSettings(engine: 'ebm' | 'eps', values: ClimateTrialParameters | null,
+    defaults: ClimateTrialParameters | null | undefined) {
+    if (!values || !defaults) return null
+    const settingsId = tabsId + '-settings-' + engine
+    return <section aria-labelledby={settingsId + '-toggle'} className="border-t border-space-border pt-1.5">
+      <h3 className="text-xs font-semibold">
+        <button type="button" id={settingsId + '-toggle'} aria-expanded={settingsOpen} aria-controls={settingsId}
+          onClick={() => setSettingsOpen(open => !open)}
+          className="flex min-h-9 w-full items-center gap-2 text-left text-gray-100 hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
+          <AtlasIcon name="chevronDown" className={`size-3.5 shrink-0 ${settingsOpen ? '' : '-rotate-90'}`} />
+          {t('workspace.trialParameters')}
+          {overrideCount > 0 && <>
+            <span className="text-neon-cyan" aria-hidden="true">{overrideCount}</span>
+            <span className="sr-only">{t('workspace.trialOverrides', { count: overrideCount })}</span>
+          </>}
+        </button>
+      </h3>
+      <div id={settingsId} hidden={!settingsOpen} className="space-y-3 pb-2 pt-1 text-xs">
+        <p className="text-gray-300">{t('workspace.trialParametersHelp')}</p>
+        {engine === 'eps' && epsDemo && <fieldset className="space-y-2">
+          <legend className="mb-1 font-semibold text-gray-100">{t('workspace.modelSettings')}</legend>
+          <EpsResolutionPicker value={epsDemo.resolution} onChange={epsDemo.setResolution} />
+          {epsForcing?.co2AssumedZero && <p className="text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
+        </fieldset>}
+        <TrialParameters values={values} onChange={(key, value) => setOverrides(previous => {
+          const next = { ...previous }
+          if (value === defaults[key]) delete next[key]
+          else next[key] = Number.isFinite(value) ? value : null
+          return next
+        })} />
+        {overrideCount > 0 && <button type="button" onClick={() => {
+          setOverrides({})
+          document.getElementById(settingsId + '-toggle')?.focus()
+        }}
+          className="atlas-tool-button min-h-9 text-xs">{t('workspace.resetTrialParameters')}</button>}
       </div>
-    )}
-    {!saved && !epsSelected && <>
-      {settings}
-      {!parameters && inputs.isPending && <p role="status" className="text-xs text-gray-300">{t('ebm.readingInputs')}</p>}
-    </>}
-    {epsSelected && epsDemo && <div className="space-y-3">
-      <p className="text-xs leading-relaxed text-gray-300">{t('epsPreview.runBar.settingsHint')}</p>
-      {epsForcing?.co2AssumedZero && <p className="text-xs text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
-      {settings}
-      <EpsResolutionPicker value={epsDemo.resolution} onChange={epsDemo.setResolution} disabled={save.isPending} />
-    </div>}
-    {epsDemo && epsRunHost && (epsSelected || epsDemo.active || epsDemo.savedCheckpoint) && createPortal(
-      <EpsRunBar trial={epsDemo} canStart={epsSelected} inputReady={Boolean(epsSource?.read)}
-        inputBlocker={parameters && !valid ? 'params' : epsBlocker} viewing={viewingEps}
-        onRun={() => { if (valid) onRunEps(parameters) }} onRestore={onRestoreEps} onShow={onShowEps} onClear={onClearEps} />,
-      epsRunHost,
-    )}
-  </>
+    </section>
+  }
+
+  const climatePanels = {
+    ebm: <Suspense fallback={<LabRunSection>
+      <LabStartButton disabled />
+      <p role="status" className="text-xs text-gray-400">{t('ebm.readingInputs')}</p>
+    </LabRunSection>}>
+      {saved ? <>
+        <LabRunSection><LabStartButton disabled title={t('workspace.savedTrialInputHint')} /></LabRunSection>
+        <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
+      </> : <EbmClimateLab search={search} open={labOpen && layer === 'climate' && model === 'ebm'} onResult={onResult}
+        onTrialStart={onTrialStart} onDiscard={onDiscard} onShow={onShow}
+        inputs={inputs} blocker={fastBlocker} parameters={fastParameters} save={trialSave}
+        settings={trialSettings('ebm', fastParameters, inputs.data)} />}
+    </Suspense>,
+    eps: epsDemo ? <EpsRunBar trial={epsDemo} inputReady={Boolean(epsSource?.read && epsParameters)}
+      inputBlocker={epsParameters && !validEps ? 'params' : epsBlocker} viewing={viewingEps}
+      settings={trialSettings('eps', epsParameters, epsDefaults)}
+      onRun={() => { if (validEps) onRunEps(epsParameters) }} onRestore={onRestoreEps} onShow={onShowEps} onClear={onClearEps} />
+      : <LabRunSection>
+        <LabStartButton disabled />
+        <p role="status" className="text-xs text-gray-400">{t('workspace.epsUnavailable')}</p>
+      </LabRunSection>,
+    epsPlus: <LabRunSection><LabStartButton disabled /></LabRunSection>,
+  }
+  const layerPanels: Record<LabLayer, ReactNode> = {
+    geology: <p className="text-xs text-gray-400">{t('workspace.geologyInDevelopment')}</p>,
+    climate: <>
+      <p className="text-xs text-gray-300">{t('workspace.labHelp')}</p>
+      <ClimateModelPicker id={tabsId} value={model} onChange={setModel} />
+      <div className="grid min-h-8 text-xs leading-4 text-gray-300">
+        {climateModels.map(option => <p key={option} id={`${tabsId}-intro-${option}`}
+          aria-hidden={model !== option} className={`col-start-1 row-start-1 ${model !== option ? 'invisible' : ''}`}>
+          {t(`workspace.algorithmIntro.${option}`)}
+        </p>)}
+      </div>
+      {climateModels.map(option =>
+        <div key={option} role="tabpanel" id={`${tabsId}-panel-${option}`} aria-labelledby={`${tabsId}-tab-${option}`}
+          aria-describedby={`${tabsId}-intro-${option}`}
+          hidden={model !== option} tabIndex={0} className="space-y-2.5 focus-visible:outline focus-visible:outline-neon-cyan">
+          {referenceOnly && option !== 'epsPlus' ? <LabRunSection>
+            <LabStartButton disabled />
+            <p role="status" className="text-xs text-gray-300">{t('ebm.error.reference_anchor')}</p>
+          </LabRunSection> : climatePanels[option]}
+        </div>
+      )}
+      {!referenceOnly && import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && !browser && !saved &&
+        <Link to="/dev/eps" state={{ backTo: location.pathname + location.search }} className="atlas-tool-button text-xs">
+          {t('epsPreview.open')}
+        </Link>}
+    </>,
+  }
+  const layerOptions = labLayers.map(value => ({ value, label: t(`workspace.${value}Group`) }))
+  const closeOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    event.preventDefault()
+    event.stopPropagation()
+    closeLab()
+  }
   return <>
-    {content}
-    {labHost && createPortal(<div onKeyDown={event => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        event.preventDefault()
-        event.stopPropagation()
-        closeLab()
-      }
-    }}>
-      {referenceOnly ? <p role="status" className="text-xs leading-relaxed text-gray-300">{t('ebm.error.reference_anchor')}</p> : <>
-        {import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1' && formal && !saved &&
-          <Link to="/dev/eps" state={{ backTo: location.pathname + location.search }} className="atlas-tool-button mb-3 text-xs">
-            {t('epsPreview.open')}
-          </Link>}
-        <Suspense fallback={<p role="status" className="text-xs text-gray-400">{t('ebm.readingInputs')}</p>}>
-          {saved ? <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
-            : <EbmClimateLab search={search} open={labOpen} onResult={onResult} onTrialStart={onTrialStart} onShow={onShow} onEditInputs={onEditInputs}
-                inputs={inputs} blocker={fastBlocker} parameters={parameters} save={trialSave} />}
-        </Suspense>
-      </>}
+    {labTabsHost && createPortal(<div onKeyDown={closeOnEscape}>
+      <LabTabs id={layerTabsId} label={t('workspace.layers')} options={layerOptions} value={layer} onChange={setLayer}
+        more={{ label: t('workspace.more'), title: t('workspace.moreLayers') }} />
+    </div>, labTabsHost)}
+    {labHost && createPortal(<div onKeyDown={closeOnEscape}>
+      {labLayers.map(option =>
+        <section key={option} role="tabpanel" id={`${layerTabsId}-panel-${option}`}
+          aria-labelledby={`${layerTabsId}-tab-${option}`} hidden={layer !== option} tabIndex={0}
+          className="space-y-3 focus-visible:outline focus-visible:outline-neon-cyan">
+          {layerPanels[option]}
+        </section>
+      )}
     </div>, labHost)}
   </>
 }
@@ -272,14 +213,23 @@ const spinFields = [
   { key: 'rotation_period_days', label: 'rotation', max: undefined },
 ] as const
 
-function TrialParameters({ values, disabled, onChange }: {
+function applyOverrides(
+  defaults: ClimateTrialParameters | undefined | null, overrides: TrialOverrides,
+): ClimateTrialParameters | null {
+  if (!defaults) return null
+  return {
+    axial_tilt_deg: overrides.axial_tilt_deg === null ? NaN : overrides.axial_tilt_deg ?? defaults.axial_tilt_deg,
+    rotation_period_days: overrides.rotation_period_days === null ? NaN : overrides.rotation_period_days ?? defaults.rotation_period_days,
+  }
+}
+
+function TrialParameters({ values, onChange }: {
   values: ClimateTrialParameters
-  disabled: boolean
   onChange: (key: keyof ClimateTrialParameters, value: number) => void
 }) {
   const { t } = useTranslation('playground')
-  return <fieldset disabled={disabled} className="space-y-2">
-    <legend className="mb-2 text-xs font-semibold text-gray-200">{t('params.title')}</legend>
+  return <fieldset className="space-y-2">
+    <legend className="mb-1 font-semibold text-gray-100">{t('workspace.orbitSettings')}</legend>
     {spinFields.map(({ key, label, max }) => <label key={key} className="flex items-center justify-between gap-2 text-xs text-gray-300">
       <span>{t(`params.${label}`)}</span>
       <input type="number" required step="any" min={0} max={max}
