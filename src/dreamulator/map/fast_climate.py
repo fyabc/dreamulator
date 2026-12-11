@@ -251,7 +251,12 @@ def simulate_fast_climate(
         )
 
     timings = solve_fast_climate(
-        mesh, config, planet, seed, node_grid_solver(node), on_project=report_projection,
+        mesh,
+        config,
+        planet,
+        seed,
+        node_grid_solver(node),
+        on_project=report_projection,
         climate_input=climate_input,
     )
     timings["node_climate"] = timings.pop("solve_grid")

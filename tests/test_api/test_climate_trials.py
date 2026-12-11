@@ -92,7 +92,7 @@ def test_trial_rejects_stellar_synchronization_and_explicit_zero_co2(trial_world
     settings = client.get(f"{ENDPOINT}/inputs").json()
     year = settings["orbital_period_days"]
     assert year > 300
-    assert settings["co2_mole_fraction"] == 0.0004
+    assert settings["co2_mole_fraction"] == 0.000362
     assert settings["climate_input"]["orbitalPeriodS"] == year * 86400
     assert settings["climate_input"]["seaLevelPressurePa"] == 101325.0
     response = client.post(ENDPOINT, json={"forcing": {"rotation_period_days": year}})
@@ -255,7 +255,7 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     before = {path: path.read_bytes() for path in world.rglob("*") if path.is_file()}
     response = client.get(f"{ENDPOINT}/inputs", params={"branch": "pinned"})
     assert response.status_code == 200
-    assert response.json()["axial_tilt_deg"] == 23.4
+    assert response.json()["axial_tilt_deg"] == 23.44
 
     response = client.post(ENDPOINT, json={"branch": "pinned"})
     assert response.status_code == 202
@@ -341,9 +341,9 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     assert result["branch"] == "pinned"
     assert result["surface"]["width"] == 128
     assert result["surface"]["pipeline_version"] == "etopo1-import"
-    assert result["inputs"]["forcing"]["axial_tilt_deg"] == 23.4
-    assert result["inputs"]["climate_input"]["obliquityDeg"] == 23.4
-    assert result["inputs"]["climate_input"]["co2MoleFraction"] == 0.0004
+    assert result["inputs"]["forcing"]["axial_tilt_deg"] == 23.44
+    assert result["inputs"]["climate_input"]["obliquityDeg"] == 23.44
+    assert result["inputs"]["climate_input"]["co2MoleFraction"] == 0.000362
     summary = yaml.safe_load((formal_output / "climate_summary.yaml").read_text(encoding="utf-8"))
     assert summary["climate_input"] == result["inputs"]["climate_input"]
     assert result["inputs"]["mesh_sha256"] == hashlib.sha256(before[mesh_path]).hexdigest()

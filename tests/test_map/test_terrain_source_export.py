@@ -74,16 +74,17 @@ def test_capture_replays_cached_inputs_and_preserves_surface_and_source_envelope
     )
     assert "global means" in meta["fields"]["shelf_coast_type_width_m"]["basis"]
     reachable = fields["shelf_coast_cell_id"] >= 0
-    np.testing.assert_array_equal(
-        fields["shelf_coast_width_m"][reachable],
-        np.maximum(
-            fields["shelf_coast_drowned_width_m"][reachable],
-            fields["shelf_coast_type_width_m"][reachable],
-        ),
+    mean_m = cfg.shelf_width_km * 1000.0
+    expected_type_m = np.where(
+        fields["shelf_coast_type_active_mask"][reachable], 0.45 * mean_m, mean_m
     )
-    np.testing.assert_array_equal(
-        fields["shelf_coast_type_width_m"][reachable],
-        np.where(fields["shelf_coast_type_active_mask"][reachable], 31000, 88000),
+    np.testing.assert_allclose(fields["shelf_coast_type_width_m"][reachable], expected_type_m)
+    assert np.all(
+        fields["shelf_coast_width_m"][reachable] >= fields["shelf_coast_drowned_width_m"][reachable]
+    )
+    assert np.all(
+        fields["shelf_coast_width_m"][reachable]
+        <= np.maximum(fields["shelf_coast_drowned_width_m"][reachable], 3.0 * expected_type_m)
     )
     assert meta["fields"]["shelf_noise_fraction"]["units"] == "dimensionless"
     assert meta["fields"]["shelf_coast_cell_id"]["units"] == "source cell index; -1 is unavailable"

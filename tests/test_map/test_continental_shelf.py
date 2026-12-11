@@ -48,7 +48,7 @@ def _shelf_extent_km(mesh, out, lat) -> float:
 
 
 def test_drowned_crust_widens_the_shelf(base) -> None:
-    cfg, mesh, z, lat = _world(base, 6.0)  # ~670 km of drowned continental crust
+    cfg, mesh, z, lat = _world(base, 20.0)  # ~524 km of drowned continental crust on r=1500 km
     wide = _apply_continental_shelf(mesh, z.copy(), cfg, np.random.default_rng(0))
     cfg, mesh, z, lat = _world(base, 0.0)  # COB at the coastline: passive belt only
     belt = _apply_continental_shelf(mesh, z.copy(), cfg, np.random.default_rng(0))

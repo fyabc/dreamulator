@@ -79,7 +79,16 @@ def test_contract_keeps_declared_sides_and_shares_them_with_trench_and_arc(
 ) -> None:
     cfg, result = built
     legacy = contact_polarity(result.mesh, result.plates, cfg.radius_km)
-    pair = next((a, b) for kind, a, b in legacy.values() if kind == "ocean")
+    pair = next(
+        (a, b)
+        for kind, a, b in legacy.values()
+        if kind == "ocean"
+        and any(
+            result.mesh.cells[k].plate_id == b and result.mesh.cells[k].crust_type == "oceanic"
+            for k, v in legacy.items()
+            if v[0] == "ocean" and set(v[1:]) == {a, b}
+        )
+    )
     source = SubductionPolarity(
         "observed-pair",
         pair,
