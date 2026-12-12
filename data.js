@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797101555281,
+  "lastUpdate": 1797103777678,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1072,6 +1072,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00045934359518687274",
             "extra": "mean: 4.142084800001555 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "e0cca3f353df39487d6fad801b8bcb9c5bda38a1",
+          "message": "Merge feature/build-job-subprocess into main",
+          "timestamp": "2026-12-13T03:29:06+08:00",
+          "tree_id": "324b2b63ae1a26f2b84459d637cf8ee14e50266f",
+          "url": "https://github.com/fyabc/dreamulator/commit/e0cca3f353df39487d6fad801b8bcb9c5bda38a1"
+        },
+        "date": 1797103776866,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 2.618135428249427,
+            "unit": "iter/sec",
+            "range": "stddev: 0.2436558728950247",
+            "extra": "mean: 381.95121199999704 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.775066213978494,
+            "unit": "iter/sec",
+            "range": "stddev: 0.890865727648394",
+            "extra": "mean: 563.3592663333266 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 671.4227569069242,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0002046065499228479",
+            "extra": "mean: 1.4893746000012698 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 167.280978179014,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00010397183293154149",
+            "extra": "mean: 5.977965999994694 msec\nrounds: 5"
           }
         ]
       }
