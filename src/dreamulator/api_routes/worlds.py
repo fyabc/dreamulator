@@ -578,7 +578,12 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
             sky_background_from_neighborhood,
         )
 
-        config = _manager.load_world(world_name)
+        try:
+            config = _manager.load_world(world_name)
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=404, detail=f"No sky_background.yaml for '{world_name}'"
+            ) from exc
         nb = generate_galaxy_neighborhood(
             config.seed.seed,
             host_star_name=world_name,
@@ -605,15 +610,19 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
                 sky_background_from_neighborhood,
             )
 
-            config = _manager.load_world(world_name)
-            nb = generate_galaxy_neighborhood(
-                config.seed.seed,
-                host_star_name=world_name,
-                is_earth=(world_name == "earth"),
-            )
-            extra = sky_background_from_neighborhood(nb)["stars"]
-            if isinstance(extra, list):
-                data = {**data, "stars": [*extra, *existing_stars]}
+            try:
+                world_cfg = _manager.load_world(world_name)
+            except FileNotFoundError:
+                world_cfg = None
+            if world_cfg is not None:
+                nb = generate_galaxy_neighborhood(
+                    world_cfg.seed.seed,
+                    host_star_name=world_name,
+                    is_earth=(world_name == "earth"),
+                )
+                extra = sky_background_from_neighborhood(nb)["stars"]
+                if isinstance(extra, list):
+                    data = {**data, "stars": [*extra, *existing_stars]}
     _SKY_BACKGROUND[key] = (stat.st_mtime_ns, stat.st_size, data)
     _SKY_BACKGROUND.move_to_end(key)
     while len(_SKY_BACKGROUND) > _SKY_CACHE_CAP:
@@ -1244,9 +1253,25 @@ def _prepare_build(
                     status_code=422, detail="Engine is before the requested start layer"
                 )
 
+    use_subprocess = bool(engines) and all(
+        engine.__module__.startswith("dreamulator.engine.") for engine in engines
+    )
+
     def run(on_progress: Callable[[PipelineEvent], None]) -> BuildSummary:
         if not engines:
             return BuildSummary(status="no_engines")
+        if use_subprocess:
+            from dreamulator.build_worker import run_build_in_subprocess
+
+            return run_build_in_subprocess(
+                world_dir,
+                config.seed.seed,
+                force=req.force,
+                only_engine=req.engine,
+                branch=req.branch,
+                start_layer=start_layer,
+                on_progress=on_progress,
+            )
         results = run_pipeline(
             engines,
             world_dir,
