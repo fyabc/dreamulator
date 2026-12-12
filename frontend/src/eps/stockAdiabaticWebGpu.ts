@@ -855,6 +855,10 @@ export async function createStockAdiabaticWebGpu(device: GPUDevice, config: DryC
   const batchLedgerBytes = 4 * floatBytes
   const batched = vaporWriteback && batchVaporBudget && {
     forecastView: forecastView(),
+    currentLowestWind: {
+      buffer: state, eastOffsetBytes: (gridFields.WIND_EAST + levels - 1) * planeBytes,
+      northOffsetBytes: (gridFields.WIND_NORTH + levels - 1) * planeBytes,
+    },
     // Writeback leaves the latest formal step in source. Each spectrum is a contiguous plane.
     lowestLayerSpectra: {
       buffer: source,
@@ -873,8 +877,12 @@ export async function createStockAdiabaticWebGpu(device: GPUDevice, config: DryC
     /** Reset batch-local validation without changing the prognostic state. */
     begin(encoder: GPUCommandEncoder) { encoder.clearBuffer(state, repairFlagOffset, batchLedgerBytes) },
     /** Reconstruct and repair the next forecast on-device. */
-    encodeForecast(encoder: GPUCommandEncoder) {
-      encode(encoder, [...pipelines, ...forecastPipelines, ...vaporRepairPipelines])
+    encodeForecast(encoder: GPUCommandEncoder, sampleCurrentWind?: (encoder: GPUCommandEncoder) => void) {
+      if (sampleCurrentWind) {
+        encode(encoder, pipelines)
+        sampleCurrentWind(encoder)
+        encode(encoder, [...forecastPipelines, ...vaporRepairPipelines])
+      } else encode(encoder, [...pipelines, ...forecastPipelines, ...vaporRepairPipelines])
     },
     /** Project column forcing, finish damping and rotate the two atmospheric time levels. */
     encodeWriteback(encoder: GPUCommandEncoder, columns: StockGpuColumnWriteback) {

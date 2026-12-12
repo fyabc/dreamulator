@@ -1,9 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { bakeMonthlyLayer, getLayerTextures, type OverlayName } from './layerBakes'
+import { bakeAnnualWindSpeed, bakeMonthlyLayer, getLayerTextures, type OverlayName } from './layerBakes'
 import type { CVTMesh, VoronoiCell } from './types'
 import { temperatureColor } from './utils/colorScales'
+import { scalarColor, windSpeedScale } from './scalarLayers'
 
 describe('model-grid ocean climate layers', () => {
+  it('uses paired annual and monthly wind components for the resultant speed layer', () => {
+    const mesh: CVTMesh = { num_cells: 2, seed: 1, vertices: [], regions: [], cells: [
+      { id: 7, elevation: -4000, wind_east_m_s: 3, wind_north_m_s: 4 },
+      { id: 8, elevation: 800, wind_east_m_s: 7, wind_north_m_s: null },
+    ] as VoronoiCell[] }
+    const cellIdMap = new Uint32Array([7, 8])
+    const annual = bakeAnnualWindSpeed(mesh, cellIdMap, 2, 1, false)
+    expect(Array.from(annual.image.data)).toEqual([...scalarColor(windSpeedScale, 5), 255, 0, 0, 0, 0])
+
+    const monthly = { numCells: 2, months: 2, tMonthly: new Float32Array(4), pMonthly: new Float32Array(4),
+      temperatureRangeC: [0, 0] as [number, number], precipitationRangeMm: [0, 0] as [number, number],
+      windEastMonthly: Float32Array.of(0, -6, 0, 7), windNorthMonthly: Float32Array.of(0, 8, 0, NaN) }
+    const selected = bakeMonthlyLayer(monthly, 1, 'windSpeed', mesh, cellIdMap, 2, 1, false)
+    expect(Array.from(selected.image.data)).toEqual([...scalarColor(windSpeedScale, 10), 255, 0, 0, 0, 0])
+  })
+
   it('uses stored annual and monthly values, with transparent missing cells', () => {
     const mesh: CVTMesh = { num_cells: 2, seed: 1, vertices: [], regions: [], cells: [
       { id: 7, elevation: -4000, water_class: 'ocean', temperature_C: 25, precipitation_mm: 80,

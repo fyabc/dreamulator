@@ -5,6 +5,7 @@ import type { TrialTerrain } from '../../playground/temperaturePreview'
 import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
 import type { MonthlyField } from '../../viewers/map/useMonthlyClimate'
 import { observedSlpAnomAt } from '../../viewers/map/spatialReference'
+import { monthlyWindVectors, scalarColor, windMagnitude, windSpeedScale } from '../../viewers/map/scalarLayers'
 import {
   PRECIP_SCALE, PRECIP_WINDOW_LIMIT_MM, TEMPERATURE_SCALE, sequentialColor, temperatureColor,
 } from '../../viewers/map/utils/colorScales'
@@ -18,6 +19,7 @@ export const monthlyLayers = {
   slp: { field: 'slpMonthly', unit: 'hPa', landOnly: false, color: (value: number) =>
     sequentialColor((value - 1013.25) / 80 + 0.5, TEMPERATURE_SCALE) },
   winds: { field: 'windEastMonthly', unit: 'm/s', landOnly: false, color: () => [118, 201, 218] },
+  windSpeed: { field: 'windEastMonthly', unit: 'm/s', landOnly: false, color: (value: number) => scalarColor(windSpeedScale, value) },
 } as const satisfies Record<MonthlyField | 'winds', { field: keyof MonthlyClimateData; unit: string; landOnly: boolean; color: (value: number) => readonly number[] }>
 
 function pressureColor(value: number) {
@@ -61,9 +63,10 @@ export function officialMonthlyMeans(layer: MonthlyLayer, data: MonthlyClimateDa
   const spec = monthlyLayers[layer]
   const values = data[spec.field]
   const size = cells.length * data.months
-  const north = data.windNorthMonthly
+  const windLayer = layer === 'winds' || layer === 'windSpeed'
+  const vectors = windLayer ? monthlyWindVectors(data) : undefined
   if (!data.months || data.numCells !== cells.length || values?.length !== size) return undefined
-  if (layer === 'winds' && north?.length !== size) return undefined
+  if (windLayer && !vectors) return undefined
   const pressure = layer === 'pressure' || layer === 'pressureError' || layer === 'slp'
   const validCells = cells.map((cell, index) => ({ cell, index })).filter(({ cell }) => {
     if (pressure && cell.slp_reduction_unreliable) return false
@@ -76,7 +79,7 @@ export function officialMonthlyMeans(layer: MonthlyLayer, data: MonthlyClimateDa
     for (const { cell, index } of validCells) {
       const offset = index * data.months + month
       let value = values[offset]
-      if (layer === 'winds' && north) value = Math.hypot(value, north[offset])
+      if (vectors) value = windMagnitude(value, vectors.north[offset])
       if (layer === 'pressureError') {
         const observed = observedSlpAnomAt(cell.lat, cell.lon, (month + 2) % 12)
         if (observed < -50) continue
@@ -104,12 +107,13 @@ export function cellMonthlySeries(
   const direct = cells[cell.id]
   const index = direct?.id === cell.id ? cell.id : cells.findIndex((item) => item.id === cell.id)
   if (index < 0) return undefined
-  const north = data.windNorthMonthly
-  if (layer === 'winds' && (!north || north.length !== values.length)) return undefined
+  const windLayer = layer === 'winds' || layer === 'windSpeed'
+  const vectors = windLayer ? monthlyWindVectors(data) : undefined
+  if (windLayer && !vectors) return undefined
   const series = Array.from({ length: months }, (_, month) => {
     const offset = index * months + month
     let value = values[offset]
-    if (layer === 'winds' && north) value = Math.hypot(value, north[offset])
+    if (vectors) value = windMagnitude(value, vectors.north[offset])
     if (layer === 'pressureError') value -= observedSlpAnomAt(cell.lat, cell.lon, (month + 2) % 12)
     return value
   })

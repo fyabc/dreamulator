@@ -85,6 +85,7 @@ export default function MapViewerPage() {
   useEpsMapSource(trial.registerEpsSource, vs, worldName)
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
     Boolean(uccTexture), Boolean(meta?.display_color && !trial.ebm))
+  const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
   const elevationReady = Boolean(elevation && elevationDims.w > 0)
   const desktopLayout = useIsDesktop()
   const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
@@ -189,7 +190,7 @@ export default function MapViewerPage() {
     if (selectedPlanet) backSearch.set('planet', selectedPlanet)
   }
   const epsTemperatureLabel = epsDemo
-    ? t(epsDemo.selectedMonth ? 'playground:epsPreview.world.monthTemperature' : 'playground:epsPreview.world.temperature')
+    ? t(`playground:epsPreview.world.temperatureLabels.${epsDemo.period}`)
     : undefined
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
@@ -212,9 +213,12 @@ export default function MapViewerPage() {
   )
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
-    temperaturePeriodLabel={epsDemo ? t(epsDemo.selectedMonth ? 'time.monthly' : 'playground:epsPreview.current') : undefined}
+    epsPreview={Boolean(epsDemo)} epsWindSpeedAvailable={epsDemo?.windSpeedAvailable}
+    windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
+    temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
   const legend = (inline = false) => !cleanMode && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
+    epsWindSpeedLabel={epsDemo ? t(`playground:epsPreview.world.windSpeedLabels.${epsDemo.period}`) : undefined}
     epsTemperatureLabel={epsTemperatureLabel} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
     monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
 
@@ -328,7 +332,9 @@ export default function MapViewerPage() {
 
                     onCursorMove={setCursor}
                     inspectTerrainOnTap={Boolean(epsDemo)}
-                    windCells={epsDemo ? epsMap.cells : undefined}
+                    windCells={epsDemo ? epsMap.cells : voronoiCells}
+                    fixedWindScale
+                    windGridColumns={epsMap.windGridColumns}
                     onScalarFrameRendered={epsMap.countRenderedFrame}
                     onCellHover={handleCellHover}
                     onCellClick={selectCell}
@@ -348,8 +354,8 @@ export default function MapViewerPage() {
                     uccTexture={uccTexture}
                     monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
                     monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
-                    month={monthlyMonth}
-                    particleMode={particleMode}
+                    month={monthlyMonth} windMonths={monthlyData?.months}
+                    particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
                     showGraticule={!cleanMode}
                     onZoomChange={setDisplayZoom}
@@ -448,7 +454,9 @@ export default function MapViewerPage() {
 
                     onCursorMove={setCursor}
                     inspectTerrainOnTap={Boolean(epsDemo)}
-                    windCells={epsDemo ? epsMap.cells : undefined}
+                    windCells={epsDemo ? epsMap.cells : voronoiCells}
+                    fixedWindScale
+                    windGridColumns={epsMap.windGridColumns}
                     onScalarFrameRendered={epsMap.countRenderedFrame}
                     onCellHover={handleCellHover}
                     onCellClick={selectCell}
@@ -468,8 +476,8 @@ export default function MapViewerPage() {
                     koppenTexture={koppenTexture}
                     monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
                     monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
-                    month={monthlyMonth}
-                    particleMode={particleMode}
+                    month={monthlyMonth} windMonths={monthlyData?.months}
+                    particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
                     showGraticule={!cleanMode}
                     onZoomChange={setDisplayZoom}

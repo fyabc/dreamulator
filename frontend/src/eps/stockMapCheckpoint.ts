@@ -1,5 +1,6 @@
 import type { EpsGlobalMeans, EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import type { EpsEnergyYear } from './stockMapBalance'
+import type { EpsClimateMeansCheckpoint } from './stockMapClimateMeans'
 import type { EpsMapInput, EpsMapEnvironment, EpsMapSurface } from './mapSurface'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 
@@ -25,10 +26,12 @@ export interface StockMapCheckpoint {
   readonly surfaceMonthlySums?: Float32Array | null
   readonly pressureMonthlySums?: Float32Array | null
   readonly energyMonthlySums?: Float32Array | null
+  readonly windMonthlySums?: Float32Array | null
   readonly energyYears?: readonly EpsEnergyYear[]
   readonly latestGlobalMeans?: EpsGlobalMeans
   readonly months: readonly EpsMonthlyFrame[]
   readonly completeYear?: readonly EpsMonthlyFrame[]
+  readonly climateMeans?: EpsClimateMeansCheckpoint
 }
 
 /** Pair saved run settings with the current terrain, which is checked by the solver's input digests. */

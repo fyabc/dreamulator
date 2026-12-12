@@ -13,15 +13,20 @@ export async function epsMeshSourceSha256(surface: EpsMapSurface) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** Only freeze complete consecutive months from one orbit and one run. */
-export function isCompleteEpsYear(months: readonly EpsMonthlyFrame[], stepsPerOrbit: number, runId: string) {
+/** Identify twelve consecutive model months that cover one full orbit of this run. */
+export function coversEpsYear(months: readonly EpsMonthlyFrame[], stepsPerOrbit: number, runId: string) {
   return months.length === 12 && months.every((frame, index) => {
     const window = stockMapMonthAt(frame.fromStep, stepsPerOrbit)
     return frame.runId === runId && frame.kind === 'monthly' && frame.modelDate.month === index + 1
       && frame.modelDate.year === months[0].modelDate.year && frame.modelDate.year === window.year
       && frame.modelDate.month === window.month && frame.fromStep === window.fromStep && frame.step === window.untilStep
-      && (index === 0 || frame.fromStep === months[index - 1].step) && frame.surfaceClimate?.seaLevelPressureHpa !== undefined
+      && (index === 0 || frame.fromStep === months[index - 1].step)
   })
+}
+
+/** A portable yearly archive needs complete surface diagnostics as well. */
+export function isCompleteEpsYear(months: readonly EpsMonthlyFrame[], stepsPerOrbit: number, runId: string) {
+  return coversEpsYear(months, stepsPerOrbit, runId) && months.every(frame => frame.surfaceClimate?.seaLevelPressureHpa !== undefined)
 }
 
 /** Serialize a closed window and its effective source as an independent result. */

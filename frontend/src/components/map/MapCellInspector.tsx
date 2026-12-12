@@ -98,6 +98,7 @@ const COLOR_MODE_TO_GROUP: Partial<Record<ColorMode, string>> = {
   pressure: 'climate',
   slp: 'climate',
   winds: 'climate',
+  windSpeed: 'climate',
   currents: 'climate',
   biomes: 'ecology',
   npp: 'ecology',
@@ -802,9 +803,9 @@ function CellDetails({
               </div>
             )}
             {hasMonthly && mWindU !== undefined && mWindV !== undefined ? (
-              <WindDetail u={mWindU} v={mWindV} />
+              <WindDetail u={mWindU} v={mWindV} composite={activeColorMode === 'windSpeed'} />
             ) : (cell.wind_east_m_s != null && cell.wind_north_m_s != null) ? (
-              <WindDetail u={cell.wind_east_m_s} v={cell.wind_north_m_s} />
+              <WindDetail u={cell.wind_east_m_s} v={cell.wind_north_m_s} composite={activeColorMode === 'windSpeed'} />
             ) : null}
             {hasCurrent && (
               <OceanCurrentDetail u={currentEast} v={currentNorth} sstAnom={cell.sst_anomaly_c ?? 0} showComponents={details.currents === true} />
@@ -1080,14 +1081,16 @@ function CellDetails({
 // Wind detail (shown for all cells with wind data)
 // ---------------------------------------------------------------------------
 
-function WindDetail({ u, v }: { u: number; v: number }) {
+function WindDetail({ u, v, composite }: { u: number; v: number; composite: boolean }) {
   const { t } = useTranslation('map')
   const speed = Math.sqrt(u * u + v * v)
   const dirIdx = Math.round((Math.atan2(u, v) * 180 / Math.PI + 360) % 360 / 45) % 8
   return (
     <>
       <div className="flex justify-between gap-1">
-        <dt className="text-gray-500" title={t('tooltip.windDirection')}>{t('inspector.windDirection')}</dt>
+        <dt className="text-gray-500" title={t(composite ? 'help:layer.compositeWindSpeed.desc' : 'tooltip.windDirection')}>
+          {t(composite ? 'help:layer.compositeWindSpeed.label' : 'inspector.windDirection')}
+        </dt>
         <dd className="font-mono">{DIR_LABELS[dirIdx]} · {speed.toFixed(1)} m/s</dd>
       </div>
     </>

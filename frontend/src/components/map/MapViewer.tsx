@@ -54,6 +54,8 @@ interface MapViewerProps {
   terrainSource?: TerrainSource
   voronoiCells: VoronoiCell[]
   windCells?: VoronoiCell[]
+  windGridColumns?: number
+  fixedWindScale?: boolean
   cvtMesh?: CVTMesh | null
   layers?: Record<ColorMode, number>
   onZoomChange?: (zoom: number) => void
@@ -111,6 +113,7 @@ interface MapViewerProps {
   monthlyWindEast?: Float32Array | null
   monthlyWindNorth?: Float32Array | null
   month?: number
+  windMonths?: number
   /** Render wind/current layers as particle trails instead of arrows. */
   particleMode?: boolean
   /** Planet radius (metres) for the particle integrator. */
@@ -152,6 +155,8 @@ export default function MapViewer({
   cvtMesh,
   layers,
   windCells,
+  windGridColumns,
+  fixedWindScale,
   onZoomChange,
   onViewStateChange,
   onCursorMove,
@@ -181,6 +186,7 @@ export default function MapViewer({
   koppenTexture = null,
   uccTexture = null,
   monthlyWindEast = null,
+  windMonths,
   monthlyWindNorth = null,
   month = 0,
   particleMode = false,
@@ -997,7 +1003,9 @@ export default function MapViewer({
 
       {windCells && !particleMode && !trialTemperature && <MapWindArrows
         projectRef={windArrowProjectRef} flatViewport={containerSize}
-        voronoiCells={windCells} windOpacity={layers?.winds ?? 0} />}
+        voronoiCells={windCells} windOpacity={layers?.winds ?? 0} modelGridColumns={windGridColumns}
+        fixedScale={fixedWindScale} monthlyWindEast={monthlyWindEast} monthlyWindNorth={monthlyWindNorth}
+        month={month} months={windMonths} />}
 
       {/* Cell hover/selection highlights — SVG overlay (never baked into the texture,
           (Equirectangular previously baked these into the GPU texture; the SVG

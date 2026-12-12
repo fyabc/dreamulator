@@ -21,6 +21,7 @@ interface ClimateLegendProps {
   meta?: MapMetadata
   preview?: TemperaturePreview | null
   epsTemperatureLabel?: string
+  epsWindSpeedLabel?: string
   /** Elevation range of the terrain picture on screen (display raster or
    *  truth); null falls back to the exchange raster's range. */
   terrainRange?: { minM: number; maxM: number } | null
@@ -30,7 +31,7 @@ interface ClimateLegendProps {
 
 export default function ClimateLegend({
   layer, mesh, displayingMonthly, monthlyMode, monthlyLoading, monthlyData, monthIndex, yearlyData, meta, preview,
-  inline = false, epsTemperatureLabel, terrainRange = null, seaLevelM = null,
+  inline = false, epsTemperatureLabel, epsWindSpeedLabel, terrainRange = null, seaLevelM = null,
 }: ClimateLegendProps & { inline?: boolean }) {
   const { t, i18n } = useTranslation(['map', 'help'])
   const helpId = useId()
@@ -48,25 +49,26 @@ export default function ClimateLegend({
       })
       return { min: minElev, max: maxElev, unit: 'm', stops, log: false }
     }
+    if (layer === 'windSpeed' && epsWindSpeedLabel) return scalarScale(layer, false)
     if (!isScalarLayer(layer)) return null
     const values = displayingMonthly ? scalarMonthValues(layer, monthlyData) : undefined
     if (!(layer === 'temperature' && (preview || epsTemperatureLabel)) && !mesh?.cells.some((cell, index) => Number.isFinite(
       scalarValue(layer, cell, seaLevel, values, index * (monthlyData?.months ?? 0) + monthIndex, monthIndex),
     ))) return null
     return scalarScale(layer, displayingMonthly, mesh?.cells, seaLevel)
-  }, [layer, minElev, maxElev, seaLevel, preview, epsTemperatureLabel, displayingMonthly, monthlyData, mesh, monthIndex])
+  }, [layer, minElev, maxElev, seaLevel, preview, epsTemperatureLabel, epsWindSpeedLabel, displayingMonthly, monthlyData, mesh, monthIndex])
 
   if (!scale || !layer) return null
   const windowName = climateWindowLabel(t, monthlyData, monthIndex)
   const basis = displayingMonthly
     ? monthlyData?.binDays != null ? t('time.windowWithDuration', { window: windowName, days: monthlyData.binDays }) : windowName
     : t(precipitationBasisKey(yearlyData), { days: yearlyData?.windowDays })
-  const name = t(`layer.${layer}.label`, { ns: 'help' })
+  const name = t(layer === 'windSpeed' && !epsWindSpeedLabel ? 'layer.compositeWindSpeed.label' : `layer.${layer}.label`, { ns: 'help' })
   const label = layer === 'temperature'
     ? epsTemperatureLabel ? epsTemperatureLabel
       : preview && typeof preview.period === 'number' ? `${t('inspector.windowTemp')} · ${preview.label}`
       : displayingMonthly ? `${t('inspector.windowTemp')} · ${basis}` : t('inspector.periodTemp')
-    : layer === 'precipitation' ? t('precipWindow.total', { basis })
+    : layer === 'windSpeed' && epsWindSpeedLabel ? epsWindSpeedLabel : layer === 'precipitation' ? t('precipWindow.total', { basis })
       : layer === 'terrain' ? t('legend.elevationScale') : displayingMonthly ? `${name} · ${basis}` : name
   const help = [label, scale.log ? t('legend.logScale') : null,
     !preview && monthlyMode && !displayingMonthly && isScalarLayer(layer) && 'monthly' in scalarFields[layer]

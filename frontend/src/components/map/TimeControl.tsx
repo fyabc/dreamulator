@@ -29,7 +29,8 @@ function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMon
   const hintId = useId()
   const plot = series?.means.some(Number.isFinite) ? series : undefined
   const spec = plot ? monthlyLayers[plot.layer] : undefined
-  const layerLabel = plot ? t(plot.layer === 'winds' ? 'time.windSpeed' : `help:layer.${plot.layer}.label`) : ''
+  const layerLabel = plot ? t(plot.layer === 'winds' || plot.layer === 'windSpeed'
+    ? 'help:layer.compositeWindSpeed.label' : `help:layer.${plot.layer}.label`) : ''
   const name = plot && spec ? plot.scope === 'cell' && plot.cell
     ? t('time.cellValue', { layer: layerLabel, lat: plot.cell.lat.toFixed(1), lon: plot.cell.lon.toFixed(1) })
     : t(spec.landOnly ? 'time.landMean' : 'time.globalMean', { layer: layerLabel })

@@ -1,9 +1,10 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import type { LayerState } from '../../components/map/MapLayerPanel'
-import { inspectionLayerId } from '../../components/map/layerStateInit'
+import { inspectionLayerId, withWindSpeedArrows } from '../../components/map/layerStateInit'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { ColorMode, CVTMesh, VoronoiCell } from './types'
 import type { MapTemperatureTrialSession } from './useTemperatureTrialPreview'
+import { monthlyWindVectors, windMagnitude } from './scalarLayers'
 
 const annualFields = {
   plates: 'plate_id', boundaries: 'crust_type',
@@ -19,6 +20,10 @@ const annualFields = {
 
 const epsStaticLayers: ColorMode[] = ['terrain', 'landsea', 'coastlines', 'plates', 'boundaries']
 
+function hasAnnualWind(mesh: CVTMesh | null) {
+  return Boolean(mesh?.cells.some(cell => Number.isFinite(windMagnitude(cell.wind_east_m_s, cell.wind_north_m_s))))
+}
+
 export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false) {
   const available = new Set<ColorMode>(hasDisplay ? ['satellite', 'terrain', 'landsea', 'coastlines'] : ['terrain', 'landsea', 'coastlines'])
   for (const [id, field] of Object.entries(annualFields)) {
@@ -32,7 +37,11 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
   if (monthly?.pMonthly.length) available.add('precipitation')
   if (monthly?.pressureMonthly?.length) available.add('pressure')
   if (monthly?.slpMonthly?.length) available.add('slp')
-  if (monthly?.windEastMonthly?.length) available.add('winds')
+  const monthlyWind = monthlyWindVectors(monthly)
+  if (monthlyWind || hasAnnualWind(mesh)) {
+    available.add('winds')
+    available.add('windSpeed')
+  }
   if (monthly?.pressureMonthly?.length || (!monthly && (available.has('pressure') || available.has('slp')))) available.add('pressureError')
   return available
 }
@@ -42,12 +51,16 @@ export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official:
   hasUcc: boolean, hasDisplay = false) {
   const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay),
     [mesh, monthly, hasUcc, hasDisplay])
+  const windSpeedMonthlyOnly = useMemo(() => !hasAnnualWind(mesh), [mesh])
+  const changeOfficial = useCallback((next: LayerState) => setOfficial(withWindSpeedArrows(official, next)), [official, setOfficial])
+  const windSpeedAvailable = trial.epsDemo?.windSpeedAvailable
   const epsAvailable = useMemo(() => new Set<ColorMode>([
     ...epsStaticLayers.filter(layer => available.has(layer)), 'temperature', 'winds',
-  ]), [available])
+    ...(windSpeedAvailable ? ['windSpeed' as const] : []),
+  ]), [available, windSpeedAvailable])
   if (trial.epsDemo) return {
     state: trial.epsDemo.layers, onChange: trial.epsDemo.setLayers, available: epsAvailable,
-    trialInspectionLayer: inspectionLayerId(trial.epsDemo.layers),
+    trialInspectionLayer: inspectionLayerId(trial.epsDemo.layers), windSpeedMonthlyOnly: false,
   }
-  return { state: official, onChange: setOfficial, available, trialInspectionLayer: inspectionLayerId(official) }
+  return { state: official, onChange: changeOfficial, available, trialInspectionLayer: inspectionLayerId(official), windSpeedMonthlyOnly }
 }

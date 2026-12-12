@@ -99,6 +99,7 @@ export default function GlobeViewerPage() {
   useEpsMapSource(trial.registerEpsSource, vs, worldName)
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
     Boolean(uccTexture), Boolean(meta?.display_color && !trial.ebm))
+  const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
 
   // Auto spin (?spin=1): slow continuous orbit for recording.  Independent of
   // clean mode so ?clean=1&spin=1 is the standard recording posture.
@@ -325,7 +326,7 @@ export default function GlobeViewerPage() {
 
   const currentPlanet = selectedPlanet ? bodyByName.get(selectedPlanet) : undefined
   const epsTemperatureLabel = epsDemo
-    ? t(epsDemo.selectedMonth ? 'playground:epsPreview.world.monthTemperature' : 'playground:epsPreview.world.temperature')
+    ? t(`playground:epsPreview.world.temperatureLabels.${epsDemo.period}`)
     : undefined
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
@@ -344,9 +345,12 @@ export default function GlobeViewerPage() {
   </div>
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
-    temperaturePeriodLabel={epsDemo ? t(epsDemo.selectedMonth ? 'time.monthly' : 'playground:epsPreview.current') : undefined}
+    epsPreview={Boolean(epsDemo)} epsWindSpeedAvailable={epsDemo?.windSpeedAvailable}
+    windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
+    temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
   const legend = (inline = false) => !cleanMode && displayTexture && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
+    epsWindSpeedLabel={epsDemo ? t(`playground:epsPreview.world.windSpeedLabels.${epsDemo.period}`) : undefined}
     epsTemperatureLabel={epsTemperatureLabel} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
     monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
 
@@ -483,7 +487,7 @@ export default function GlobeViewerPage() {
                 globePointProjectRef={globePointProjectRef}
               />
             )}
-            <>{particleMode ? (
+            <>{renderParticles ? (
               <>
                 <FlowParticles
                   projectRef={globePointProjectRef}
@@ -516,10 +520,11 @@ export default function GlobeViewerPage() {
                 <MapWindArrows
                   projectRef={globeProjectRef}
                   voronoiCells={epsDemo ? epsMap.cells : voronoiCells}
+                  modelGridColumns={epsMap.windGridColumns} fixedScale
                   windOpacity={display.state.layers.winds ?? 0}
                   monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
                   monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
-                  month={monthlyMonth}
+                  month={monthlyMonth} months={monthlyData?.months}
                 />
               </>
             )}
@@ -629,7 +634,7 @@ export default function GlobeViewerPage() {
               globePointProjectRef={globePointProjectRef}
             />
           )}
-          <>{particleMode ? (
+          <>{renderParticles ? (
             <>
               <FlowParticles
                 projectRef={globePointProjectRef}
@@ -662,10 +667,11 @@ export default function GlobeViewerPage() {
               <MapWindArrows
                 projectRef={globeProjectRef}
                 voronoiCells={epsDemo ? epsMap.cells : voronoiCells}
+                modelGridColumns={epsMap.windGridColumns} fixedScale
                 windOpacity={display.state.layers.winds ?? 0}
                 monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
                 monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
-                month={monthlyMonth}
+                month={monthlyMonth} months={monthlyData?.months}
               />
             </>
           )}

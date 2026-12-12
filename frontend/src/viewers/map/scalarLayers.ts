@@ -8,7 +8,7 @@ import {
 
 type ScalarDefinition = {
   annual?: keyof VoronoiCell
-  monthly?: 'tMonthly' | 'pMonthly' | 'pressureMonthly' | 'slpMonthly'
+  monthly?: 'tMonthly' | 'pMonthly' | 'pressureMonthly' | 'slpMonthly' | 'windEastMonthly'
   landOnly?: boolean
   maskPressure?: boolean
 }
@@ -16,6 +16,7 @@ type ScalarDefinition = {
 export const scalarFields = {
   temperature: { annual: 'temperature_C', monthly: 'tMonthly' },
   precipitation: { annual: 'precipitation_mm', monthly: 'pMonthly' },
+  windSpeed: { monthly: 'windEastMonthly' },
   pressure: { annual: 'pressure_anomaly_annual_hpa', monthly: 'pressureMonthly', maskPressure: true },
   slp: { annual: 'slp_annual_hpa', monthly: 'slpMonthly', maskPressure: true },
   npp: { annual: 'npp_gc_m2_yr', landOnly: true },
@@ -30,6 +31,14 @@ export type ScalarLayer = keyof typeof scalarFields
 export type MonthlyScalarLayer = { [Layer in ScalarLayer]: 'monthly' extends keyof typeof scalarFields[Layer] ? Layer : never }[ScalarLayer]
 export type ScalarScale = { min: number; max: number; unit: string; stops: ColorStop[]; log?: boolean }
 
+export const windSpeedScale: ScalarScale = { min: 0, max: 20, unit: 'm/s', stops: [
+  { value: 0, color: [19, 33, 57] },
+  { value: 0.25, color: [35, 85, 124] },
+  { value: 0.5, color: [44, 148, 149] },
+  { value: 0.75, color: [151, 197, 145] },
+  { value: 1, color: [255, 232, 151] },
+] }
+
 export function isScalarLayer(layer: string | null): layer is ScalarLayer {
   return layer != null && Object.prototype.hasOwnProperty.call(scalarFields, layer)
 }
@@ -42,16 +51,36 @@ export function isLandOnlyScalar(layer: ScalarLayer) {
   return Boolean((scalarFields[layer] as ScalarDefinition).landOnly)
 }
 
-export function scalarMonthValues(layer: ScalarLayer, data: MonthlyClimateData | null) {
+type MonthlyWindVectors = { east: Float32Array; north: Float32Array; length: number }
+type ScalarMonthValues = Float32Array | MonthlyWindVectors
+
+/** Only accept paired wind data from the same grid and sampling window. */
+export function monthlyWindVectors(data: MonthlyClimateData | null): MonthlyWindVectors | undefined {
+  const length = data ? data.numCells * data.months : 0
+  const east = data?.windEastMonthly
+  const north = data?.windNorthMonthly
+  if (length > 0 && east?.length === length && north?.length === length) return { east, north, length }
+}
+
+/** Magnitude of the wind vector for the selected period's stored components. */
+export function windMagnitude(east: number | null | undefined, north: number | null | undefined) {
+  return east != null && north != null && Number.isFinite(east) && Number.isFinite(north) ? Math.hypot(east, north) : NaN
+}
+
+export function scalarMonthValues(layer: ScalarLayer, data: MonthlyClimateData | null): ScalarMonthValues | undefined {
+  if (layer === 'windSpeed') return monthlyWindVectors(data)
   const field = (scalarFields[layer] as ScalarDefinition).monthly
   return field && data ? data[field] : undefined
 }
 
 export function scalarValue(layer: ScalarLayer, cell: VoronoiCell, seaLevelM: number,
-  monthValues?: Float32Array, offset = 0, month = 0) {
+  monthValues?: ScalarMonthValues, offset = 0, month = 0) {
+  if (layer === 'windSpeed') return monthValues && !(monthValues instanceof Float32Array)
+    ? windMagnitude(monthValues.east[offset], monthValues.north[offset])
+    : windMagnitude(cell.wind_east_m_s, cell.wind_north_m_s)
   const { annual, landOnly, maskPressure }: ScalarDefinition = scalarFields[layer]
   if ((landOnly && isOceanCell(cell, seaLevelM)) || (maskPressure && cell.slp_reduction_unreliable)) return NaN
-  const value = monthValues ? monthValues[offset] : annual ? cell[annual] : undefined
+  const value = monthValues instanceof Float32Array ? monthValues[offset] : annual ? cell[annual] : undefined
   if (typeof value !== 'number' || !Number.isFinite(value)) return NaN
   if (layer === 'temperatureError') return value - observedTempAt(cell.lat, cell.lon)
   if (layer === 'precipitationError') return value - observedPrecipAt(cell.lat, cell.lon)
@@ -66,6 +95,7 @@ export function scalarScale(layer: ScalarLayer, monthly: boolean, cells: readonl
   const diverging = (min: number, max: number, unit: string) => ({ min, max, unit, stops: TEMPERATURE_SCALE })
   switch (layer) {
     case 'temperature': return diverging(-TEMPERATURE_LIMIT_C, TEMPERATURE_LIMIT_C, '°C')
+    case 'windSpeed': return windSpeedScale
     case 'precipitation': return { min: 0, max: monthly ? PRECIP_WINDOW_LIMIT_MM : PRECIP_TOTAL_LIMIT_MM, unit: 'mm', stops: PRECIP_SCALE, log: true }
     case 'pressure': return monthly ? diverging(-20, 20, 'hPa') : diverging(-5, 5, 'hPa')
     case 'slp': return diverging(973.25, 1053.25, 'hPa')

@@ -128,6 +128,20 @@
       "desc": "Surface currents (arrows or particle flow; magenta=warm·cyan=cold)",
       "detail": "Surface flow field from the Stommel wind-driven circulation model. Arrows: direction=flow, length∝speed, magenta=warm·cyan=cold, sampled on a ~8° grid and crisp at any zoom. Switch on Particle flow at the top of the layer panel to advect particles along the field; trail length reflects speed. Currents use the annual-mean field (monthly currents are not yet in the data contract). Freely stackable."
     },
+    "windSpeed": {
+      "label": "Wind speed",
+      "desc": "EPS lowest-layer wind speed in metres per second.",
+      "detail": "The map uses a fixed wind-speed scale. Monthly and annual views average the speed across sampled steps."
+    },
+    "windDirection": {
+      "label": "Wind arrows",
+      "desc": "Overlay the selected period's wind vectors on the current map at a fixed scale."
+    },
+    "compositeWindSpeed": {
+      "label": "Resultant wind speed",
+      "desc": "Magnitude of the selected period's mean wind vector, in m/s.",
+      "detail": "Computed from the period's mean eastward and northward components. Changes in direction can cancel part of the mean vector."
+    },
     "winds": {
       "label": "Winds",
       "desc": "Surface winds (arrows colored by temperature, particles colored by speed; monthly mode shows that month's wind)",

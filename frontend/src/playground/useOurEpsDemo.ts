@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EpsInputReader, EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { defaultStockSpectralResolution, type StockSpectralResolution } from '../eps/stockSpectralGrid'
-import { restoreStockMapInput, stockMapMonthHistory, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
+import { restoreStockMapInput, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import type { EpsLiveGrid } from './epsLiveClimate'
 import type { EpsMapEnvironment } from '../eps/mapSurface'
 import type { EpsBalance } from '../eps/stockMapBalance'
-import { initialLayerState } from '../components/map/layerStateInit'
+import { initialLayerState, withWindSpeedArrows } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
-import type { EpsPreviewFrame, EpsPreviewMonth, EpsPreviewStatus } from './epsPreview'
+import type { EpsPreviewFrame, EpsPreviewMean, EpsPreviewStatus } from './epsPreview'
 import type { startOurEpsPreview } from './ourEpsPreview'
 import { deleteEpsCheckpoint, loadEpsCheckpoint } from './epsCheckpointStore'
 import { encodeStockMapCheckpointFile, readStockMapCheckpointFile } from '../eps/stockMapCheckpointFile'
@@ -17,6 +17,7 @@ const loadOurEpsDemo = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   ? () => import('./ourEpsPreview') : null
 type CheckpointInfo = { step: number; year?: number }
 type CheckpointError = 'readError' | 'writeError' | 'uploadError' | 'downloadError' | 'clearError' | 'surfaceUnavailable'
+type EpsPeriodSelection = 'current' | 'annual' | number
 
 /** Prefer the terrain used by the saved run, even when the map displays another source. */
 function checkpointReader(source: EpsMapSource | null, checkpoint: StockMapCheckpoint) {
@@ -25,7 +26,7 @@ function checkpointReader(source: EpsMapSource | null, checkpoint: StockMapCheck
 
 function initialDemoLayers(): LayerState {
   const state = initialLayerState('temperature', false)
-  return { layers: { ...state.layers, temperature: 1, winds: 1 } }
+  return { layers: { ...state.layers, temperature: 1 } }
 }
 
 /** Own the independent run for as long as its world and branch stay open. */
@@ -46,12 +47,13 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const [uploading, setUploading] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [result, setResult] = useState<EpsPreviewFrame | null>(null)
-  const [recentMonths, setRecentMonths] = useState<EpsPreviewMonth[]>([])
-  const [selectedMonth, selectMonth] = useState<EpsPreviewMonth | null>(null)
+  const [monthlyMeans, setMonthlyMeans] = useState<Partial<Record<number, EpsPreviewMean>>>({})
+  const [annualMean, setAnnualMean] = useState<EpsPreviewMean | null>(null)
+  const [selection, selectPeriod] = useState<EpsPeriodSelection>('current')
   const [error, setError] = useState<string | null>(null)
   const [device, setDevice] = useState<string | null>(null)
   const [surface, setSurface] = useState<{ landCells: number; peakM: number } | null>(null)
-  const [layers, setLayers] = useState(initialDemoLayers)
+  const [selectedLayers, setSelectedLayers] = useState(initialDemoLayers)
   const [rates, setRates] = useState<{ stepsPerSecond: number; framesPerSecond: number } | null>(null)
   const counters = useRef({ step: 0, frames: 0 })
   const pending = useRef<AbortController | null>(null)
@@ -60,7 +62,17 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const uploadRequest = useRef<AbortController | null>(null)
   const active = enabled && visible
   const runLocked = enabled && ['loading', 'running', 'pausing', 'paused'].includes(status)
-  const months = selectedMonth && !recentMonths.includes(selectedMonth) ? [selectedMonth, ...recentMonths] : recentMonths
+  const period: 'current' | 'monthly' | 'annual' = typeof selection === 'number' ? 'monthly' : selection
+  const displayed = (selection === 'annual' ? annualMean : typeof selection === 'number' ? monthlyMeans[selection] : result) ?? result
+  const frame = displayed?.frame
+  const windSpeedAvailable = Boolean(frame && (frame.kind === 'instantaneous' || frame.windSpeedMs))
+  const layers = selectedLayers.layers.windSpeed > 0 && !windSpeedAvailable
+    ? { layers: { ...selectedLayers.layers, windSpeed: 0, temperature: 1 } } : selectedLayers
+
+  /** Turn on arrows on first selecting wind speed. Subsequent arrow changes are independent. */
+  const setLayers = useCallback((next: LayerState) => {
+    setSelectedLayers(previous => withWindSpeedArrows(previous, next))
+  }, [])
   const checkpointPending = enabled && Boolean(checkpointScope && checkpointLookup?.scope !== checkpointScope)
   const stored = checkpointLookup?.scope === checkpointScope ? checkpointLookup?.value : null
   const pendingSurface = autoRestore && stored && attempted.current !== checkpointScope && source?.read
@@ -77,8 +89,9 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     closeWorker()
     setVisible(false)
     setResult(null)
-    setRecentMonths([])
-    selectMonth(null)
+    setMonthlyMeans({})
+    setAnnualMean(null)
+    selectPeriod('current')
     setStatus('idle')
     setRunResolution(null)
     setRunEnvironment(null)
@@ -93,7 +106,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     setDevice(null)
     setSurface(null)
     setGrid(null)
-    setLayers(initialDemoLayers())
+    setSelectedLayers(initialDemoLayers())
   }, [closeWorker])
 
   useEffect(() => () => {
@@ -150,8 +163,9 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     pending.current = request
     counters.current = { step: 0, frames: 0 }
     setResult(null)
-    setRecentMonths([])
-    selectMonth(null)
+    setMonthlyMeans({})
+    setAnnualMean(null)
+    selectPeriod('current')
     setSurface(null)
     setGrid(null)
     setDevice(null)
@@ -171,7 +185,11 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       setRunEnvironment({ radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing })
       control.current = startOurEpsPreview(input, selectedResolution, checkpointScope, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
-        month: month => setRecentMonths(previous => [...previous.slice(1 - stockMapMonthHistory), month]),
+        mean: mean => {
+          const { month } = mean.frame
+          if (month === null) setAnnualMean(mean)
+          else setMonthlyMeans(previous => ({ ...previous, [month]: mean }))
+        },
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
         grid: setGrid,
         archiveReady: setArchiveYear,
@@ -276,7 +294,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       if (!request.signal.aborted) setExportStatus('failed')
     }
   }
-  return { enabled, active, status, runLocked, result, months, selectedMonth, selectMonth, displayed: selectedMonth ?? result,
+  return { enabled, active, status, runLocked, result, monthlyMeans, annualMean, selection, period, selectPeriod, displayed, windSpeedAvailable,
     checkpointPending, checkpointInfo, checkpointError: checkpointError ?? (pendingSurface ? 'surfaceUnavailable' : null),
     downloadCheckpoint, uploadCheckpoint, uploading, uploadReady, clearing,
     archiveYear, exportClimate, exportStatus,

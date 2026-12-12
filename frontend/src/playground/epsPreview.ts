@@ -1,11 +1,11 @@
-import { createEpsLiveClimate, type EpsLiveFrame, type EpsModelDate, type EpsMonthlyFrame } from './epsLiveClimate'
+import { createEpsLiveClimate, type EpsLiveFrame, type EpsMeanFrame, type EpsModelDate } from './epsLiveClimate'
 
 export const epsPreviewEnabled = import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1'
 export type EpsPreviewStatus = 'loading' | 'running' | 'pausing' | 'paused' | 'stopped' | 'failed'
 type LiveClimate = ReturnType<typeof createEpsLiveClimate>
 export type EpsPreviewFrame = { live: LiveClimate; frame: NonNullable<LiveClimate['latest']> }
-export type EpsPreviewMonth = { live: LiveClimate; frame: EpsMonthlyFrame }
-export type EpsMapFrame = EpsPreviewFrame | EpsPreviewMonth
+export type EpsPreviewMean = { live: LiveClimate; frame: EpsMeanFrame }
+export type EpsMapFrame = EpsPreviewFrame | EpsPreviewMean
 
 type CandidateGrid = { points: number; longitudes: number; latitudesDeg: ArrayLike<number> }
 type CandidateFrame = { step: number; date: EpsModelDate; values: Float32Array; layers: number }

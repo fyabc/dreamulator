@@ -44,6 +44,10 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
   onChange: (state: LayerState<Id>) => void
   available?: ReadonlySet<Id>
   temperaturePeriodLabel?: string
+  epsPreview?: boolean
+  epsWindSpeedAvailable?: boolean
+  windSpeedMonthlyOnly?: boolean
+  windParticles?: boolean
   /** Monthly-climate mode (driven by TimeControl). When on, monthly-capable
    *  layers show a month badge, and monthly-only layers (pressure) are live. */
   monthlyMode?: boolean
@@ -127,8 +131,22 @@ function HelpIcon() {
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
 
+const missingEpsSpeed = new Set<ColorMode>(['windSpeed'])
+
 export default function MapLayerPanel(props: MapLayerPanelProps) {
-  return <MapLayerTree {...props} catalog={LAYER_HELP} />
+  const { epsPreview, windSpeedMonthlyOnly, windParticles } = props
+  const catalog = useMemo(() => LAYER_HELP.map(layer => {
+    if (layer.id === 'winds' && !windParticles) return {
+      ...layer, label: 'help:layer.windDirection.label', desc: 'help:layer.windDirection.desc',
+    }
+    if (layer.id === 'windSpeed' && !epsPreview) return {
+      ...layer, label: 'help:layer.compositeWindSpeed.label', desc: 'help:layer.compositeWindSpeed.desc',
+      monthlyOnly: windSpeedMonthlyOnly,
+    }
+    return layer
+  }), [epsPreview, windSpeedMonthlyOnly, windParticles])
+  return <MapLayerTree {...props} catalog={catalog}
+    unavailable={props.epsPreview && !props.epsWindSpeedAvailable ? missingEpsSpeed : undefined} />
 }
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,
@@ -161,11 +179,12 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
     pressureError: monthlyData?.pressureMonthly,
     slp: monthlyData?.slpMonthly,
     winds: monthlyData?.windEastMonthly,
+    windSpeed: monthlyData?.windEastMonthly,
   }
 
   /** Small month badge for monthly-capable layers (dimmed with the row). */
   const monthBadge = (l: PanelLayer<Id>, dimmed: boolean) => {
-    const label = l.id === 'temperature' && temperaturePeriodLabel
+    const label = (l.id === 'temperature' || l.id === 'windSpeed') && temperaturePeriodLabel
       ? temperaturePeriodLabel : l.monthlyCapable && monthlyValues[l.id as ColorMode]?.length ? monthName : null
     if (!label) return null
     return <span className={`shrink-0 text-[9px] ${dimmed ? 'text-amber-300/40' : 'text-amber-300/70'}`}>·{label}</span>

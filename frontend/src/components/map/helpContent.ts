@@ -162,6 +162,16 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     monthlyCapable: true,
   },
   {
+    id: 'windSpeed',
+    label: 'help:layer.windSpeed.label',
+    desc: 'help:layer.windSpeed.desc',
+    detail: 'help:layer.windSpeed.detail',
+    defaultOpacity: 1,
+    kind: 'thematic',
+    group: 'climate',
+    monthlyCapable: true,
+  },
+  {
     id: 'precipitation',
     label: 'help:layer.precipitation.label',
     desc: 'help:layer.precipitation.desc',

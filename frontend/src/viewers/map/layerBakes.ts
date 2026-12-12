@@ -706,20 +706,20 @@ function bakeCellLayer(
  * from the backend's compact MessagePack and maps it through a colour scale.
  * The same scale applies to land and ocean wherever input data are available.
  */
-function buildMonthlyColors(
-  monthly: MonthlyClimateData,
+function buildScalarColors(
+  monthly: MonthlyClimateData | null,
   month: number,
   field: ScalarLayer,
   cvtMesh: CVTMesh,
 ): Map<number, [number, number, number]> {
   const colors = new Map<number, [number, number, number]>()
   const values = scalarMonthValues(field, monthly)
-  if (!values) return colors
-  const scale = scalarScale(field, true)
+  if (monthly && !values) return colors
+  const scale = scalarScale(field, Boolean(monthly))
 
   for (let i = 0; i < cvtMesh.cells.length; i++) {
     const cell = cvtMesh.cells[i]
-    const value = scalarValue(field, cell, 0, values, i * monthly.months + month, month)
+    const value = scalarValue(field, cell, 0, values, i * (monthly?.months ?? 0) + month, month)
     if (Number.isFinite(value)) colors.set(cell.id, scalarColor(scale, value))
   }
   return colors
@@ -739,9 +739,15 @@ export function bakeMonthlyLayer(
   height: number,
   flipHorizontal: boolean,
 ): THREE.DataTexture {
-  const colors = buildMonthlyColors(monthly, month, field, cvtMesh)
+  const colors = buildScalarColors(monthly, month, field, cvtMesh)
   const buf = bakeCellLayer(colors, width, height, cellIdMap, flipHorizontal)
   return makeTexture(buf, width, height)
+}
+
+/** Bake the yearly vector magnitude through the same per-cell palette as the monthly layer. */
+export function bakeAnnualWindSpeed(mesh: CVTMesh, cellIdMap: CellIdMap, width: number, height: number, flipHorizontal: boolean) {
+  const colors = buildScalarColors(null, 0, 'windSpeed', mesh)
+  return makeTexture(bakeCellLayer(colors, width, height, cellIdMap, flipHorizontal), width, height)
 }
 
 /**

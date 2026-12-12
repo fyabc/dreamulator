@@ -1,4 +1,4 @@
-import type { EpsLiveFrame, EpsLiveRun, EpsMonthlyFrame } from '../playground/epsLiveClimate'
+import type { EpsLiveFrame, EpsLiveRun, EpsMeanFrame } from '../playground/epsLiveClimate'
 import type { EpsMapForcing } from './mapForcing'
 import type { EpsMapInput } from './mapSurface'
 import type { StockMapCheckpoint } from './stockMapCheckpoint'
@@ -13,7 +13,7 @@ export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsM
 export type StockMapClimateReply =
   | { type: 'ready'; run: EpsLiveRun; device: string; landCells: number; peakM: number; forcing: EpsMapForcing }
   | { type: 'frame'; frame: EpsLiveFrame }
-  | { type: 'month'; frame: EpsMonthlyFrame }
+  | { type: 'mean'; frame: EpsMeanFrame }
   | { type: 'paused' }
   | { type: 'checkpointSaved'; step: number; year?: number }
   | { type: 'checkpointWriteError' }
@@ -86,7 +86,10 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
         peakM: climate.peakM, forcing: climate.forcing }
       self.postMessage(reply)
       self.postMessage({ type: 'balance', balance: climate.energyBalance() } satisfies StockMapClimateReply)
-      for (const frame of climate.recentMonths) self.postMessage({ type: 'month', frame } satisfies StockMapClimateReply)
+      for (let slot = 0; slot <= 12; slot++) {
+        const frame = climate.climateMean(slot || null)
+        if (frame) self.postMessage({ type: 'mean', frame } satisfies StockMapClimateReply)
+      }
       if (climate.archiveYear) self.postMessage({ type: 'archiveReady', year: climate.archiveYear } satisfies StockMapClimateReply)
       running = !data.restart
       busy = true

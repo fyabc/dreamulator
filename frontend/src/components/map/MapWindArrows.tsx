@@ -6,6 +6,7 @@
 import { useEffect, useRef, useCallback } from 'react'
 import type { VoronoiCell } from '../../viewers/map/types'
 import { observedWindAt } from '../../viewers/map/spatialReference'
+import { windSpeedScale } from '../../viewers/map/scalarLayers'
 
 export type WindArrowProjector = (lon: number, lat: number) => ({
   x: number; y: number; edgeFade: number; zoomScale: number
@@ -17,12 +18,16 @@ interface Props {
   flatViewport?: { width: number; height: number }
   voronoiCells: VoronoiCell[]
   windOpacity: number
+  /** For EPS, the rows and columns are the original Gaussian grid. */
+  modelGridColumns?: number
+  fixedScale?: boolean
   /** Monthly wind (tech debt 24): N×12 east/north components in mesh-cell
    *  order.  When both are provided the arrows show month `month` instead of
    *  the annual-mean wind. */
   monthlyWindEast?: Float32Array | null
   monthlyWindNorth?: Float32Array | null
   month?: number
+  months?: number
   /** Deviation mode (developer diagnostic): arrows show the *vector error*
    *  (model wind − NCEP observed wind) instead of the model wind, coloured by
    *  the deviation magnitude (red = model stronger, blue = weaker). */
@@ -31,6 +36,8 @@ interface Props {
 
 const GRID_STEP = 4.5
 const ARROW_SCALE = 0.6
+const MODEL_WIND_COLUMNS = 32
+const MODEL_WIND_FILL = 0.9
 
 function tempColor(tC: number): string {
   const clamped = Math.min(Math.max(tC, -10), 25)
@@ -43,8 +50,8 @@ function devColor(dMag: number): string {
 }
 
 export default function MapWindArrows({
-  projectRef, flatViewport, voronoiCells, windOpacity,
-  monthlyWindEast = null, monthlyWindNorth = null, month = 0,
+  projectRef, flatViewport, voronoiCells, windOpacity, modelGridColumns, fixedScale = Boolean(modelGridColumns),
+  monthlyWindEast = null, monthlyWindNorth = null, month = 0, months = 12,
   deviation = false,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -57,13 +64,19 @@ export default function MapWindArrows({
     type E = { lon: number; lat: number; u: number; v: number; tC: number }
     const all: E[] = []
     let mx = 0
-    const useMonthly = !!(monthlyWindEast && monthlyWindNorth)
+    const useMonthly = months > 0 && month >= 0 && month < months &&
+      monthlyWindEast?.length === voronoiCells.length * months && monthlyWindNorth?.length === monthlyWindEast.length
+    const stride = modelGridColumns ? Math.max(1, Math.round(modelGridColumns / MODEL_WIND_COLUMNS)) : 1
+    // CVT cells are irregular. Choose one representative close to each bin centre.
+    const nativeBins = fixedScale && !modelGridColumns ? new Map<number, { wind: E; distance: number }>() : null
+    const binDegrees = 360 / MODEL_WIND_COLUMNS
     for (let i = 0; i < voronoiCells.length; i++) {
+      if (modelGridColumns && ((i % modelGridColumns) % stride || Math.floor(i / modelGridColumns) % stride)) continue
       const c = voronoiCells[i]
       let u: number, v: number
       if (useMonthly) {
-        u = (monthlyWindEast as Float32Array)[i * 12 + month]
-        v = (monthlyWindNorth as Float32Array)[i * 12 + month]
+        u = monthlyWindEast[i * months + month]
+        v = monthlyWindNorth[i * months + month]
       } else {
         u = c.wind_east_m_s as number
         v = c.wind_north_m_s as number
@@ -75,9 +88,27 @@ export default function MapWindArrows({
       }
       if (u == null || v == null || !Number.isFinite(u) || !Number.isFinite(v)) continue
       const s = Math.sqrt(u * u + v * v); if (s > mx) mx = s
-      all.push({ lon: c.lon ?? 0, lat: c.lat ?? 0, u, v, tC: deviation ? s : (c.temperature_C ?? 0) })
+      const wind = { lon: c.lon ?? 0, lat: c.lat ?? 0, u, v, tC: deviation ? s : (c.temperature_C ?? 0) }
+      if (nativeBins) {
+        const x = (((wind.lon + 180) % 360 + 360) % 360) / binDegrees
+        const y = (wind.lat + 90) / binDegrees
+        const ix = Math.floor(x)
+        const iy = Math.min(MODEL_WIND_COLUMNS / 2 - 1, Math.floor(y))
+        const key = iy * MODEL_WIND_COLUMNS + ix
+        const distance = (x - ix - 0.5) ** 2 + (y - iy - 0.5) ** 2
+        const existing = nativeBins.get(key)
+        if (!existing || distance < existing.distance) nativeBins.set(key, { wind, distance })
+      } else all.push(wind)
+    }
+    if (nativeBins) {
+      arrowsRef.current = Array.from(nativeBins.values(), ({ wind }) => ({ ...wind, color: '#e8eef0' }))
+      return
     }
     if (all.length === 0 || mx < 1e-9) { arrowsRef.current = []; maxSpdRef.current = 0; return }
+    if (modelGridColumns) {
+      arrowsRef.current = all.map(e => ({ ...e, color: '#e8eef0' }))
+      return
+    }
     maxSpdRef.current = mx
     const bins = new Map<string, E>()
     for (const e of all) {
@@ -94,7 +125,7 @@ export default function MapWindArrows({
         out.push({ lon: e.lon, lat: e.lat, u: e.u, v: e.v, color: deviation ? devColor(e.tC) : tempColor(e.tC) })
       }
     arrowsRef.current = out
-  }, [voronoiCells, windOpacity, monthlyWindEast, monthlyWindNorth, month, deviation])
+  }, [voronoiCells, windOpacity, monthlyWindEast, monthlyWindNorth, month, months, deviation, modelGridColumns, fixedScale])
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current
@@ -113,6 +144,8 @@ export default function MapWindArrows({
     if (!ctx) { rafRef.current = requestAnimationFrame(draw); return }
     const width = flatViewport?.width ?? canvas.width
     const height = flatViewport?.height ?? canvas.height
+    // Size EPS arrows against the spacing of the sampled columns on screen.
+    const modelArrowLength = (flatViewport ? width : Math.min(width, height)) * MODEL_WIND_FILL / MODEL_WIND_COLUMNS
     if (flatViewport) ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
     ctx.clearRect(0, 0, width, height)
     const margin = flatViewport ? 80 : 50
@@ -133,6 +166,28 @@ export default function MapWindArrows({
 
       const alpha = windOpacity * p.edgeFade
       ctx.globalAlpha = flatViewport ? alpha * 0.8 : alpha
+      if (fixedScale) {
+        const reach = modelArrowLength * Math.min(1, spd / windSpeedScale.max) * Math.min(1, p.zoomScale)
+        const half = reach * 0.5
+        const x = p.x + sx * half
+        const y = p.y + sy * half
+        const angle = Math.atan2(sy, sx)
+        ctx.beginPath()
+        ctx.moveTo(p.x - sx * half, p.y - sy * half)
+        ctx.lineTo(x, y)
+        ctx.lineTo(x - Math.cos(angle - 0.5) * reach * 0.35, y - Math.sin(angle - 0.5) * reach * 0.35)
+        ctx.moveTo(x, y)
+        ctx.lineTo(x - Math.cos(angle + 0.5) * reach * 0.35, y - Math.sin(angle + 0.5) * reach * 0.35)
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        ctx.strokeStyle = '#16202b'
+        ctx.lineWidth = 2.8
+        ctx.stroke()
+        ctx.strokeStyle = a.color
+        ctx.lineWidth = 1.2
+        ctx.stroke()
+        continue
+      }
       const relativeSpeed = Math.sqrt(Math.min(spd / (maxSpdRef.current || 1), 1))
       const len = flatViewport
         ? Math.min((1 + 8 * relativeSpeed) * p.zoomScale, 40)
@@ -155,7 +210,7 @@ export default function MapWindArrows({
       ctx.closePath(); ctx.fill()
     }
     rafRef.current = requestAnimationFrame(draw)
-  }, [windOpacity, projectRef, flatViewport])
+  }, [windOpacity, projectRef, flatViewport, fixedScale])
 
   useEffect(() => { rafRef.current = requestAnimationFrame(draw); return () => cancelAnimationFrame(rafRef.current) }, [draw])
   if (windOpacity <= 0) return null

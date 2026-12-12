@@ -4,13 +4,13 @@ import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
 import type { StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import type { EpsBalance } from '../eps/stockMapBalance'
 import { createEpsLiveClimate, type EpsLiveRun } from './epsLiveClimate'
-import type { EpsPreviewEvents, EpsPreviewMonth, EpsPreviewStatus } from './epsPreview'
+import type { EpsPreviewEvents, EpsPreviewMean, EpsPreviewStatus } from './epsPreview'
 
 /** Control the independent integrator and draw only the newest published snapshot. */
 export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, checkpointScope: string, events: EpsPreviewEvents & {
   grid: (grid: EpsLiveRun['grid']) => void
   surface: (landCells: number, peakM: number) => void
-  month: (month: EpsPreviewMonth) => void
+  mean: (mean: EpsPreviewMean) => void
   archiveReady: (year: number) => void
   balance: (value: EpsBalance) => void
   checkpointSaved: (value: { step: number; year?: number }) => void
@@ -107,8 +107,8 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           exporting?.resolve(data.archive)
           exporting = undefined
           return
-        } else if (data.type === 'month') {
-          if (live?.acceptMonth(data.frame)) events.month({ live, frame: data.frame })
+        } else if (data.type === 'mean') {
+          if (live?.acceptMean(data.frame)) events.mean({ live, frame: data.frame })
         } else if (live?.accept(data.frame) && live.latest) {
           events.step(live.latest.step)
           drawLatestFrame()

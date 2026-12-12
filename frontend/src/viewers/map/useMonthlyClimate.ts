@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import type { CVTMesh } from './types'
 import type { CellIdMap } from './useCellIdMap'
-import { bakeMonthlyLayer, makeTexture } from './layerBakes'
+import { bakeAnnualWindSpeed, bakeMonthlyLayer, makeTexture } from './layerBakes'
 import { downscaledClimatePixels, type ClimateRasterTerrain } from './climateDownscale'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import { scalarMonthValues, type MonthlyScalarLayer, type ScalarLayer } from './scalarLayers'
@@ -119,9 +119,10 @@ export function useMonthlyClimate({
       }
       return { layer: field, texture: makeTexture(pixels, outputWidth, outputHeight) }
     }
-    return displayingMonthly && monthly ? {
-      layer: field, texture: bakeMonthlyLayer(monthly, month, field, cvtMesh, cellIdMap, width, height, flipHorizontal),
-    } : null
+    if (displayingMonthly && monthly) {
+      return { layer: field, texture: bakeMonthlyLayer(monthly, month, field, cvtMesh, cellIdMap, width, height, flipHorizontal) }
+    }
+    return field === 'windSpeed' ? { layer: field, texture: bakeAnnualWindSpeed(cvtMesh, cellIdMap, width, height, flipHorizontal) } : null
   }, [monthly, month, field, displayingMonthly, downscale, native, seaLevelM, cvtMesh, cellIdMap, width, height, flipHorizontal])
   useEffect(() => () => texture?.texture.dispose(), [texture])
 
