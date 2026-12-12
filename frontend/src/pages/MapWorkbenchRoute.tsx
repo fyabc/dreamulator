@@ -58,7 +58,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const editor = useWorldParameterWorkspace()!
   const queryClient = useQueryClient()
   const { closeEditor, climateLab } = editor
-  const { reportRunLock } = climateLab
+  const { reportTrials } = climateLab
   const labOpen = climateLab.open && !clean
   const [search, setSearch] = useSearchParams()
   const { enabled: developerMode } = useDeveloperMode()
@@ -99,10 +99,11 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     (browserWorld && hasProjectHeightmap(browserWorld))), world && planet ? JSON.stringify([world, planet, branch]) : null,
     epsSource, restoreEps)
   const parametersLocked = fastBusy || eps.runLocked
+  const activeTrials = parametersLocked || (eps.active && Boolean(eps.result)) || Boolean(ebmResult && !saved)
   useLayoutEffect(() => {
-    reportRunLock(parametersLocked)
-    return () => reportRunLock(false)
-  }, [parametersLocked, reportRunLock])
+    reportTrials(activeTrials, parametersLocked)
+    return () => reportTrials(false, false)
+  }, [activeTrials, parametersLocked, reportTrials])
   const epsAvailable = eps.active && Boolean(eps.displayed)
   const viewingEps = mode === 'trial' && epsAvailable && (trialEngine === 'eps' || !ebmResult)
   const input = useMemo(() => {
@@ -222,6 +223,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     referenceOnly={referenceOnly}
     epsDemo={inMap && eps.enabled ? eps : undefined}
     viewingEps={viewingEps} onShowEps={showEps} onEpsSelected={setEpsSelected}
+    onAdoptEps={() => writeResultMode('official')}
     onClearEps={() => {
       void eps.clear()
       setTrialEngine('ebm')
@@ -230,7 +232,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     onRunEps={environment => {
       if (!eps.enabled || !epsSource?.read) return
       const { read } = epsSource
-      eps.start(() => ({ ...read(), ...environment }))
+      eps.start(async () => ({ ...await read(), ...environment }))
       showEps()
     }}
     onUploadEps={async file => {

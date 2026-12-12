@@ -588,7 +588,7 @@ def _export_map_data(
 
     MapManager supplies the same complete, branch-first planet list as the API.
     Each branch export includes inherited planets and fills missing overlay
-    files from root; files whose bytes equal the root export are omitted so
+    files from ancestors; files whose bytes equal the root export are omitted so
     the branch directory only carries real differences.  The static client
     resolves a missing branch file by falling back to the root path, which
     serves the identical bytes.  ``cvt_mesh.msgpack.gz``, the observed Köppen
@@ -608,7 +608,6 @@ def _export_map_data(
     from dreamulator.map.td_world_source import native_terrain_key, write_native_terrain
 
     manager = MapManager(world_dir, branch)
-    root_manager = MapManager(world_dir)
     planets_with_maps = manager.list_planets_with_maps()
     # Branch files omitted because they equal the root copy, as
     # ``<planet>/<filename>``.  Written to maps/shared.json so the static
@@ -629,10 +628,9 @@ def _export_map_data(
         # the iteration (see MESH_EXPORT_RECORD).
         record = _read_export_record(planet_out)
 
-        root_planet_dir = root_manager._map_input_dir(planet_id) if branch is not None else None
-        sources = [planet_dir]
-        if root_planet_dir is not None and root_planet_dir != planet_dir:
-            sources.append(root_planet_dir)
+        sources = manager.map_overlay_dirs(planet_id)
+        if planet_dir not in sources:
+            sources.append(planet_dir)
         koppen, observed_raster = resolve_koppen_product(sources)
         raster_out = planet_out / OBSERVED_KOPPEN_FILE
         if observed_raster is None:
@@ -642,16 +640,13 @@ def _export_map_data(
 
         def _inherit(
             key: str,
-            _dir: Path = planet_dir,
-            _root: Path | None = root_planet_dir,
+            _sources: list[Path] = sources,
             _planet: str = planet_id,
         ) -> Path | None:
-            """Branch overlay artifact, else the root world's, by logical key."""
+            """Resolve the effective map artifact by logical key."""
             from dreamulator.map.layout import PlanetLayout
 
-            for directory in (_dir, _root):
-                if directory is None:
-                    continue
+            for directory in _sources:
                 path = PlanetLayout.for_planet(directory, _planet).read_path(key)
                 if path is not None:
                     return path
@@ -672,11 +667,10 @@ def _export_map_data(
         from dreamulator.map.terrain_truth import ensure_truth_png
 
         truth_png: Path | None = None
-        for directory in (planet_dir, root_planet_dir):
-            if directory is not None:
-                truth_png = ensure_truth_png(directory)
-                if truth_png is not None:
-                    break
+        for directory in sources:
+            truth_png = ensure_truth_png(directory)
+            if truth_png is not None:
+                break
         truth_out = planet_out / "truth.png"
         if truth_png is None:
             truth_out.unlink(missing_ok=True)
@@ -800,12 +794,9 @@ def _export_map_data(
         # decodes in a worker — no main-thread JSON.parse of a 300 MB text).
         # Legacy gzip-JSON meshes convert once here, so static exports and
         # the dev API converge on one wire format.
-        from dreamulator.map.export import find_mesh_file, load_cvt_mesh, save_cvt_mesh
+        from dreamulator.map.export import load_cvt_mesh, save_cvt_mesh
 
-        mesh_src = find_mesh_file(planet_dir)
-        if mesh_src is None and root_planet_dir is not None and root_planet_dir.is_dir():
-            # Branch overlay without its own mesh inherits root terrain.
-            mesh_src = find_mesh_file(root_planet_dir)
+        mesh_src = _inherit("mesh_combined")
         displayed_cells = None
         if mesh_src is not None:
             # Encoding a large mesh costs minutes; keep the files an earlier
@@ -858,8 +849,8 @@ def _export_map_data(
         for filename, key in (("voronoi.json", "voronoi"), ("plates.json", "plates_json")):
             if key == "voronoi":
                 src_path = None
-                for directory in (planet_dir, root_planet_dir):
-                    if directory is not None and (directory / "voronoi.json").is_file():
+                for directory in sources:
+                    if (directory / "voronoi.json").is_file():
                         src_path = directory / "voronoi.json"
                         break
             else:
@@ -1153,6 +1144,7 @@ def main() -> None:
         # Publish actual grid sizes in map metadata. The live build-grid preview
         # is not exported because a static site cannot start a build.
         maps_out_dir = world_out_dir / "maps"
+        # Climate adopted in the API app is part of the normal map products.
         map_planets = _export_map_data(world_dir, maps_out_dir, branch=None)
 
         # Export CivMap reference data (GeoJSON + mapping)

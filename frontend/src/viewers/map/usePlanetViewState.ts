@@ -133,6 +133,8 @@ export interface PlanetViewState {
   // --- Raster + mesh data ---
   elevation: Float32Array | null
   elevationDims: { w: number; h: number }
+  /** Original elevation PNG used for calculations that need its exact samples. */
+  elevationBlob?: Blob
   /** L1 display colour image (backend-rendered); null while absent or loading. */
   displayBlob: Blob | null
   /** Data behind the terrain and land/sea bakes (raster or mesh). */
@@ -776,7 +778,7 @@ export function usePlanetViewState(
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
     platesError,
-    elevation, elevationDims, displayBlob: formalDisplay ?? null,
+    elevation, elevationDims, elevationBlob, displayBlob: formalDisplay ?? null,
     terrainSource, baseSource, baseSourceOptions, setBaseSource,
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,
     truthPending: truthWanted && truthLoading, truthFailed: truthWanted && truthError,

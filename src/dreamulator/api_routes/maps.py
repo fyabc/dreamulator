@@ -71,52 +71,6 @@ def _get_map_manager(world_name: str, branch: str | None = None) -> MapManager:
     return MapManager(world_dir, branch)
 
 
-def _map_dirs_overlay_first(mgr: MapManager, planet_id: str) -> list[Path]:
-    """Candidate map dirs for *planet_id*, most specific first.
-
-    Branch ``maps/`` dirs are overlays on the root world's: a branch that
-    forks at the climate layer legitimately ships only climate products,
-    while terrain products (map.yaml, elevation.png, plates/features…)
-    live only in the root's ``maps/``.  Directory-level resolution alone
-    (``MapManager._map_input_dir``) 404s those files for such branches —
-    the branch dir exists, so it wins — hence per-file fallback here,
-    mirroring the static frontend's branch→root fetch fallback.
-    """
-    dirs: list[Path] = []
-    if mgr.branch is not None:
-        overlay = mgr.world_dir / "branches" / mgr.branch / "maps" / planet_id
-        if overlay.is_dir():
-            dirs.append(overlay)
-        root_dir = MapManager(mgr.world_dir, None)._map_input_dir(planet_id)  # noqa: SLF001
-    else:
-        root_dir = mgr._map_input_dir(planet_id)  # noqa: SLF001
-    if root_dir is not None:
-        dirs.append(root_dir)
-    return dirs
-
-
-def _map_file_overlay_first(mgr: MapManager, planet_id: str, key: str) -> Path | None:
-    """First existing logical artifact across the overlay-first candidate dirs."""
-    from dreamulator.map.layout import PlanetLayout
-
-    for d in _map_dirs_overlay_first(mgr, planet_id):
-        candidate = PlanetLayout.for_planet(d, planet_id).read_path(key)
-        if candidate is not None:
-            return candidate
-    return None
-
-
-def _mgr_reading(mgr: MapManager, planet_id: str, key: str) -> MapManager:
-    """The manager (branch overlay or root) whose map dir provides *key*."""
-    from dreamulator.map.layout import PlanetLayout
-
-    if mgr.branch is not None:
-        overlay = mgr.world_dir / "branches" / mgr.branch / "maps" / planet_id
-        if PlanetLayout.for_planet(overlay, planet_id).read_path(key) is None:
-            return MapManager(mgr.world_dir, None)
-    return mgr
-
-
 def _weak_etag(path: Path) -> str:
     """Weak ETag from size + mtime.
 
@@ -172,10 +126,10 @@ def get_map_meta(
 ) -> dict[str, Any]:
     """Get map metadata for a planet."""
     mgr = _get_map_manager(world_name, branch)
-    meta = _mgr_reading(mgr, planet_id, "map_yaml").get_map_metadata_result(planet_id)
+    meta = mgr.get_map_metadata_result(planet_id)
     if meta is None:
         raise HTTPException(status_code=404, detail=f"No map metadata for '{planet_id}'")
-    meta["koppen"], _ = resolve_koppen_product(_map_dirs_overlay_first(mgr, planet_id))
+    meta["koppen"], _ = resolve_koppen_product(mgr.map_overlay_dirs(planet_id))
     return meta
 
 
@@ -187,7 +141,7 @@ def get_observed_koppen(
     branch: str | None = None,
 ) -> Response:
     mgr = _get_map_manager(world_name, branch)
-    _, raster = resolve_koppen_product(_map_dirs_overlay_first(mgr, planet_id))
+    _, raster = resolve_koppen_product(mgr.map_overlay_dirs(planet_id))
     if raster is None:
         raise HTTPException(status_code=404, detail=f"No observed Köppen raster for '{planet_id}'")
     return _file_response(request, raster, "application/gzip")
@@ -202,7 +156,7 @@ def get_elevation(
 ) -> Response:
     """Get elevation heightmap as 16-bit PNG."""
     mgr = _get_map_manager(world_name, branch)
-    png_path = _map_file_overlay_first(mgr, planet_id, "exchange_png")
+    png_path = mgr.find_map_artifact(planet_id, "exchange_png")
     if png_path is None:
         raise HTTPException(status_code=404, detail=f"No elevation data for '{planet_id}'")
     return _file_response(request, png_path, "image/png")
@@ -227,7 +181,7 @@ def get_truth_elevation(
     png_path = next(
         (
             found
-            for d in _map_dirs_overlay_first(mgr, planet_id)
+            for d in mgr.map_overlay_dirs(planet_id)
             if (found := ensure_truth_png(d)) is not None
         ),
         None,
@@ -246,7 +200,7 @@ def get_display_colour(
 ) -> Response:
     """Get the L1 display colour raster (viewing product, not the 4K exchange data)."""
     mgr = _get_map_manager(world_name, branch)
-    colour = _map_file_overlay_first(mgr, planet_id, "display_colour")
+    colour = mgr.find_map_artifact(planet_id, "display_colour")
     if colour is None:
         raise HTTPException(
             status_code=404,
@@ -279,7 +233,7 @@ def get_plates(
     branch: str | None = None,
 ) -> list[dict[str, Any]]:
     """Get tectonic plate definitions for a planet."""
-    mgr = _mgr_reading(_get_map_manager(world_name, branch), planet_id, "plates_json")
+    mgr = _get_map_manager(world_name, branch)
     plates = mgr.get_plates(planet_id)
     return [p.model_dump(mode="json") for p in plates]
 
@@ -301,7 +255,7 @@ def get_cvt_mesh_geometry(
     predates the split; the client falls back to the combined mesh.
     """
     mgr = _get_map_manager(world_name, branch)
-    geo_file = _map_file_overlay_first(mgr, planet_id, "mesh_geometry")
+    geo_file = mgr.find_map_artifact(planet_id, "mesh_geometry")
     if geo_file is None:
         raise HTTPException(
             status_code=404,
@@ -324,7 +278,7 @@ def get_cvt_mesh_fields(
     thread as transferables.  Same ETag/304 + application/gzip conventions.
     """
     mgr = _get_map_manager(world_name, branch)
-    fields_file = _map_file_overlay_first(mgr, planet_id, "mesh_fields")
+    fields_file = mgr.find_map_artifact(planet_id, "mesh_fields")
     if fields_file is None:
         raise HTTPException(
             status_code=404,
@@ -357,7 +311,7 @@ def get_cvt_mesh(
     from dreamulator.map.export import decode_mesh_bytes, find_mesh_file
 
     mesh_file = None
-    for candidate_dir in _map_dirs_overlay_first(mgr, planet_id):
+    for candidate_dir in mgr.map_overlay_dirs(planet_id):
         mesh_file = find_mesh_file(candidate_dir)
         if mesh_file is not None:
             break
@@ -425,7 +379,7 @@ def get_climate_monthly(
     this endpoint streams the raw bytes.
     """
     mgr = _get_map_manager(world_name, branch)
-    monthly_file = _map_file_overlay_first(mgr, planet_id, "climate_monthly_msgpack")
+    monthly_file = mgr.find_map_artifact(planet_id, "climate_monthly_msgpack")
     if monthly_file is None:
         raise HTTPException(
             status_code=404,
@@ -483,7 +437,7 @@ def get_climate_yearly(
     this endpoint streams the raw bytes.
     """
     mgr = _get_map_manager(world_name, branch)
-    yearly_file = _map_file_overlay_first(mgr, planet_id, "climate_yearly_msgpack")
+    yearly_file = mgr.find_map_artifact(planet_id, "climate_yearly_msgpack")
     if yearly_file is None:
         raise HTTPException(
             status_code=404,

@@ -1,9 +1,15 @@
 import type { createT21SpectralTables } from './spectralTransform'
 import type { EpsMapForcing } from './mapForcing'
 
+/** The elevation product and the mapping used to interpret its pixels. */
+export type EpsRasterVersion = {
+  sha256: string; width: number; height: number; minM: number; maxM: number; seaLevelM: number
+}
+
 export type EpsMapSurface =
   | { kind: 'mesh'; samples: Float64Array }
-  | { kind: 'raster'; elevation: Float32Array; width: number; height: number; minM: number; maxM: number; seaLevelM: number }
+  | { kind: 'raster'; elevation: Float32Array; width: number; height: number; minM: number; maxM: number; seaLevelM: number;
+    version?: EpsRasterVersion }
 
 export interface EpsMapEnvironment {
   radiusM: number

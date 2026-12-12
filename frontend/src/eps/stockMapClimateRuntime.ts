@@ -241,6 +241,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   }
 
   const source = { meshSha256: await epsMeshSourceSha256(input.surface),
+    rasterSource: input.surface.kind === 'raster' ? input.surface.version : undefined,
     comparisonSha256: model.inputs.comparisonSha256, surfaceSha256: model.inputs.surfaceSha256,
     radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2 }
 
@@ -391,6 +392,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       const sums = await monthly?.checkpoint()
       return { format: 1, solverVersion: stockMapSolverVersion, runId, resolution, step: step(),
         savedYear: completedYear() ?? undefined, surfaceKind: input.surface.kind,
+        rasterSource: source.rasterSource,
         rotationPeriodDays, obliquityDeg: input.forcing.obliquityDeg,
         environment: { radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing },
         initialization,

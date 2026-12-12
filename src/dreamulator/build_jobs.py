@@ -92,6 +92,7 @@ class BuildBusyError(RuntimeError):
 
 
 local_compute_slot = Lock()
+parameter_lab_writes = Lock()
 
 
 class BuildJobs:

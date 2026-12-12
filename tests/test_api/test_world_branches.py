@@ -1,4 +1,4 @@
-"""Branch deletion preserves the base world's data and inherited branches."""
+"""Branch management preserves the base world's data and inherited branches."""
 
 from __future__ import annotations
 
@@ -54,3 +54,31 @@ def test_delete_branch_keeps_root_and_checks_dependents(
     assert [branch["name"] for branch in client.get(base).json()["data"]] == ["terrain"]
     assert (world / "world.yaml").read_bytes() == original
     assert root_settings.read_bytes() == settings
+
+
+def test_create_branch_from_selected_parent_without_editing_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager = WorldManager(tmp_path)
+    world = manager.create_world("sample", template="minimal", seed=42)
+    monkeypatch.setattr(worlds_route, "_manager", manager)
+    branches = BranchManager(world)
+    parent = branches.create_branch("terrain", Layer.GEOLOGICAL) / "branch.yaml"
+    original = parent.read_bytes()
+    app = FastAPI()
+    app.include_router(worlds_route.router)
+    client = TestClient(app)
+    base = "/api/worlds/sample/branches"
+    request = {"name": "cooler", "parent": "terrain", "fork_layer": "climate"}
+
+    response = client.post(base, json=request)
+    assert response.status_code == 201
+    created = branches.get_branch("cooler")
+    assert created.parent == "terrain"
+    assert created.fork_layer is Layer.CLIMATE
+    assert parent.read_bytes() == original
+    assert list((branches.branch_dir("cooler") / "layers/climate/input").iterdir()) == []
+    assert client.post(base, json=request).json()["detail"] == "branch_exists"
+    assert (
+        client.post(base, json={**request, "name": "new", "parent": "missing"}).status_code == 404
+    )

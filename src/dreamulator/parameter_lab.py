@@ -24,6 +24,7 @@ from ruamel.yaml import YAML
 
 from dreamulator.branch_manager import BranchManager
 from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateForcing
+from dreamulator.gcm.fields import local_gcm_pin
 from dreamulator.models.branch import ClimateSource
 from dreamulator.models.layers import Layer, get_layer_index
 from dreamulator.parameter_registry import ParameterSpec, load_registry
@@ -407,6 +408,9 @@ def _climate_values(values: dict[str, float]) -> dict[str, float]:
 
 def _climate_forcing_path(world_dir: Path, branch: str | None) -> Path | None:
     resolver = LayerResolver(world_dir, branch)
+    scope = world_dir / "branches" / branch if branch else world_dir
+    if local_gcm_pin(scope):
+        return resolver.find_input_file(Layer.CLIMATE, CLIMATE_FORCING_FILENAME)
     directory = resolver.get_input_dir(Layer.CLIMATE)
     root = world_dir / "layers" / "climate" / "input"
     for location in (directory, root):
@@ -434,7 +438,8 @@ def read_climate_lab(
         if forcing_path
         else BranchClimateForcing()
     )
-    pinned = (
+    scope = world_dir / "branches" / branch if branch else world_dir
+    pinned = local_gcm_pin(scope) is not None or (
         branch is not None
         and BranchManager(world_dir).get_branch(branch).climate_source is ClimateSource.GCM
     )

@@ -341,7 +341,7 @@ async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
 /** POST a file plus form fields; throws with the server's `detail` on failure. */
 async function fetchForm<T>(
   url: string,
-  file: File,
+  file: Blob,
   fields: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<T> {
@@ -981,6 +981,23 @@ export const api = {
     ? staticApi.saveClimateTrialBranch()
     : fetchJson<{ name: string }>(`${climateTrialsPath(world, planet)}/${encodeURIComponent(id)}/branch`,
       { method: 'POST', body: JSON.stringify({ name }) }),
+
+  adoptEpsClimate: (world: string, planet: string, branch: string | null, archive: Blob, newBranch?: string) => {
+    if (isStaticMode()) return staticApi.adoptEpsClimate()
+    const query = new URLSearchParams()
+    if (branch) query.set('branch', branch)
+    if (newBranch) query.set('new_branch', newBranch)
+    return fetchForm<BuildJob>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/eps-climate${query.size ? `?${query}` : ''}`,
+      archive, {},
+    )
+  },
+
+  createBranch: (world: string, name: string, forkLayer: string, parent: string | null) => isStaticMode()
+    ? staticApi.createBranch()
+    : fetchJson<{ name: string }>(`/worlds/${encodeURIComponent(world)}/branches`, {
+      method: 'POST', body: JSON.stringify({ name, fork_layer: forkLayer, parent }),
+    }),
 
   listSavedClimateTrials: (world: string) => isStaticMode()
     ? staticApi.listSavedClimateTrials(world)

@@ -15,16 +15,23 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 from time import monotonic
-from typing import Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from uuid import uuid4
 
 import yaml
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from dreamulator.branch_manager import BranchManager
-from dreamulator.build_jobs import local_compute_slot
+from dreamulator.build_jobs import (
+    BuildBusyError,
+    BuildJob,
+    BuildSummary,
+    build_jobs,
+    local_compute_slot,
+    parameter_lab_writes,
+)
 from dreamulator.climate_support import fast_climate_blocker
 from dreamulator.climate_trial import (
     CLIMATE_FORCING_FILENAME,
@@ -43,6 +50,11 @@ from dreamulator.map.export import MESH_FILENAME
 from dreamulator.map.models import MapMetadata
 from dreamulator.utils.resources import available_memory_bytes
 from dreamulator.world_manager import WorldManager
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from dreamulator.engine.progress import PipelineEvent
 
 router = APIRouter(prefix="/api/worlds", tags=["climate trials"])
 logger = logging.getLogger(__name__)
@@ -249,6 +261,79 @@ def get_trial_inputs(world_name: str, planet_id: str, branch: str | None = None)
         co2_mole_fraction=physical.co2_mole_fraction,
         climate_input=physical,
     )
+
+
+@router.post("/{world_name}/maps/{planet_id}/eps-climate", response_model=BuildJob, status_code=202)
+def adopt_eps_result(
+    world_name: str,
+    planet_id: str,
+    background_tasks: BackgroundTasks,
+    file: Annotated[UploadFile, File()],
+    branch: str | None = None,
+    new_branch: Annotated[str | None, Query(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")] = None,
+) -> BuildJob:
+    """Use a complete EPS year in the current scope or a new climate branch."""
+    from dreamulator.gcm.eps_archive import EPS_ARCHIVE_MAX_BYTES, adopt_eps_climate
+    from dreamulator.gcm.eps_raster import EpsTerrainError
+
+    world, _ = _source(world_name, planet_id, branch)
+    if new_branch is not None:
+        target = BranchManager(world).branches_dir / new_branch
+        if target.exists() or target.is_symlink():
+            raise HTTPException(409, "branch_exists")
+    temporary = TemporaryDirectory(prefix="eps-adoption-")
+    archive = Path(temporary.name) / "climate.json"
+    try:
+        with archive.open("wb") as output:
+            remaining = EPS_ARCHIVE_MAX_BYTES
+            while chunk := file.file.read(1024 * 1024):
+                remaining -= len(chunk)
+                if remaining < 0:
+                    raise HTTPException(413, "eps_archive_size")
+                output.write(chunk)
+        job = build_jobs.reserve(
+            world,
+            branch=new_branch if new_branch is not None else branch,
+            engine="climate",
+            force=True,
+            start_layer="climate",
+        )
+    except BuildBusyError as error:
+        temporary.cleanup()
+        raise HTTPException(409, "trial_busy") from error
+    except BaseException:
+        temporary.cleanup()
+        raise
+
+    def run(on_progress: Callable[[PipelineEvent], None]) -> BuildSummary:
+        try:
+            with parameter_lab_writes:
+                adopt_eps_climate(
+                    world,
+                    planet_id,
+                    branch,
+                    new_branch,
+                    [archive],
+                    keep_source_parameters=True,
+                    on_progress=on_progress,
+                )
+            return BuildSummary(status="success", engines_run=1, success=1)
+        except FileNotFoundError:
+            return BuildSummary(status="failed", failed=1, errors=["trial_source_changed"])
+        except FileExistsError:
+            return BuildSummary(status="failed", failed=1, errors=["branch_exists"])
+        except EpsTerrainError as error:
+            return BuildSummary(status="failed", failed=1, errors=[error.reason])
+        except (ValueError, TrialUnavailableError, yaml.YAMLError) as error:
+            return BuildSummary(status="failed", failed=1, errors=[str(error)])
+        except OSError:
+            logger.exception("Could not publish EPS climate")
+            return BuildSummary(status="failed", failed=1, errors=["eps_publish_failed"])
+        finally:
+            temporary.cleanup()
+
+    background_tasks.add_task(build_jobs.execute, job.id, run)
+    return job
 
 
 @router.post(_route, status_code=202)

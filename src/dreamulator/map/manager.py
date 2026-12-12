@@ -89,6 +89,28 @@ class MapManager:
         """Resolve the effective directory for a planet's map data."""
         return self._maps_dir(planet_id)
 
+    def map_overlay_dirs(self, planet_id: str) -> list[Path]:
+        """Search branch products followed by the map products of its ancestors."""
+        if self.branch is None:
+            return [root] if (root := self._maps_dir(planet_id)) is not None else []
+        branch = self.world_dir / "branches" / self.branch
+        scopes = (
+            self._resolver.iter_scope_dirs()[:-1]
+            if (branch / "branch.yaml").is_file()
+            else [branch]
+        )
+        overlays = [scope / "maps" / planet_id for scope in scopes]
+        root = MapManager(self.world_dir)._maps_dir(planet_id)
+        return [path for path in (*overlays, root) if path is not None and path.is_dir()]
+
+    def find_map_artifact(self, planet_id: str, key: str) -> Path | None:
+        """Find the first existing logical artifact across the map overlays."""
+        for directory in self.map_overlay_dirs(planet_id):
+            path = PlanetLayout.for_planet(directory, planet_id).read_path(key)
+            if path is not None:
+                return path
+        return None
+
     def _map_derived_dir(self, planet_id: str, layer: str = "geological") -> Path | None:
         """Resolve the effective directory for a planet's derived map data.
 
@@ -147,10 +169,10 @@ class MapManager:
 
     def get_map_metadata_result(self, planet_id: str) -> dict[str, Any] | None:
         """Load metadata for transport, with contract defaults and provenance."""
-        map_dir = self._map_input_dir(planet_id)
-        if map_dir is None or not (map_dir / "map.yaml").exists():
+        path = self.find_map_artifact(planet_id, "map_yaml")
+        if path is None:
             return None
-        with (map_dir / "map.yaml").open(encoding="utf-8") as stream:
+        with path.open(encoding="utf-8") as stream:
             data = yaml.safe_load(stream)
         if data is None:
             return None
@@ -321,10 +343,7 @@ class MapManager:
 
     def get_plates(self, planet_id: str) -> list[TectonicPlate]:
         """Load tectonic plate definitions for a planet."""
-        map_dir = self._map_input_dir(planet_id)
-        if map_dir is None:
-            return []
-        json_path = PlanetLayout.for_planet(map_dir).read_path("plates_json")
+        json_path = self.find_map_artifact(planet_id, "plates_json")
         if json_path is None:
             return []
         with json_path.open("r", encoding="utf-8") as f:

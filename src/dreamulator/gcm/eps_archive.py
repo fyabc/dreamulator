@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from dreamulator.branch_manager import BranchManager
+from dreamulator.browser_creation import CREATION
 from dreamulator.climate_support import legacy_radiation_blocker
 from dreamulator.climate_trial import (
     CLIMATE_FORCING_FILENAME,
@@ -24,7 +25,8 @@ from dreamulator.climate_trial import (
     resolve_trial_source,
 )
 from dreamulator.gcm.earth_evaluation import orbit_phase_weights
-from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, save_field_set
+from dreamulator.gcm.eps_raster import EpsTerrainError, FormalEpsRaster
+from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, provenance_path, save_field_set
 from dreamulator.gcm.to_mesh import (
     LAPSE_K_PER_M,
     SECONDS_PER_EARTH_MONTH,
@@ -32,10 +34,16 @@ from dreamulator.gcm.to_mesh import (
     project_orbital_climate,
     spectral_smooth,
 )
+from dreamulator.models.layers import Layer, get_layer_index
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from dreamulator.climate_trial import TrialSource
+    from dreamulator.engine.progress import PipelineEvent
     from dreamulator.map.models import CVTMesh
+
+EPS_ARCHIVE_MAX_BYTES = 32 * 1024**2
 
 
 class _ArchiveModel(BaseModel):
@@ -55,8 +63,18 @@ class _Forcing(_ArchiveModel):
     epoch_mean_anomaly_deg: float = Field(ge=0, lt=360)
 
 
+class _RasterSource(_ArchiveModel):
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    width: int = Field(gt=0, strict=True)
+    height: int = Field(gt=0, strict=True)
+    min_m: float
+    max_m: float
+    sea_level_m: float
+
+
 class _Surface(_ArchiveModel):
     mesh_sha256: str | None = Field(pattern=r"^[a-f0-9]{64}$")
+    raster_source: _RasterSource | None = None
     comparison_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     surface_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     radius_m: float = Field(gt=0)
@@ -99,7 +117,7 @@ class EpsClimateArchive(_ArchiveModel):
     def read(cls, path: Path) -> EpsClimateArchive:
         """Read a bounded result file, before allocating model arrays."""
         with path.open("rb") as stream:
-            limit = 32 * 1024**2
+            limit = EPS_ARCHIVE_MAX_BYTES
             content = stream.read(limit + 1)
         if len(content) > limit:
             raise ValueError("An EPS climate result must fit in 32 MiB")
@@ -117,20 +135,15 @@ def _mesh_source_hash(mesh: CVTMesh, sea_level_m: float) -> str:
 
 
 def _validate_source(
-    archive: EpsClimateArchive, source: TrialSource, mesh: CVTMesh
+    archive: EpsClimateArchive, source: TrialSource, *, apply_trial_spin: bool
 ) -> BranchClimateForcing:
-    if archive.source.mesh_sha256 is None:
-        raise ValueError("Run EPS on the model grid to use its climate in a world branch")
-    if archive.source.mesh_sha256 != _mesh_source_hash(mesh, source.config.sea_level_offset_m):
-        raise ValueError(
-            "The archive terrain and land mask do not match the source world's model grid"
-        )
     forcing = archive.forcing
     override = BranchClimateForcing(
         axial_tilt_deg=forcing.obliquity_deg,
         rotation_period_days=forcing.rotation_period_days,
     )
-    override.apply(source.config)
+    if apply_trial_spin:
+        override.apply(source.config)
     physical = source.physical_input()
     if legacy_radiation_blocker(
         physical.legacy_sub_planet_warming_k,
@@ -143,6 +156,8 @@ def _validate_source(
         (archive.source.gravity_m_per_s2, physical.gravity_m_per_s2),
         (forcing.orbital_period_days * 86400, physical.orbital_period_s),
         (forcing.stellar_flux_w_per_m2, physical.stellar_flux_w_per_m2),
+        (forcing.rotation_period_days * 86400, physical.rotation_period_s),
+        (forcing.obliquity_deg, physical.obliquity_deg),
         (forcing.eccentricity, physical.eccentricity),
         (forcing.sea_level_pressure_pa, physical.sea_level_pressure_pa),
         (forcing.co2_mole_fraction, physical.co2_mole_fraction or 0),
@@ -223,14 +238,6 @@ def _stage_inherited_inputs(world: Path, staging: Path, parent: str | None) -> N
     """Provide the staged build with the normal relative paths and inherited derived data."""
     from dreamulator.resolver import LayerResolver
 
-    def link_or_copy(source: str, target: str) -> str:
-        """Avoid duplicate data when possible, including on hosts without symlinks."""
-        try:
-            os.link(Path(source).resolve(), target)
-        except OSError:
-            return shutil.copy2(source, target)
-        return target
-
     for source in LayerResolver(world, parent).iter_scope_dirs():
         target = staging / source.relative_to(world)
         target.mkdir(parents=True, exist_ok=True)
@@ -243,44 +250,148 @@ def _stage_inherited_inputs(world: Path, staging: Path, parent: str | None) -> N
                 shutil.copytree(
                     layer / "input",
                     target / "layers" / layer.name / "input",
-                    copy_function=link_or_copy,
+                    copy_function=_link_or_copy,
                 )
             if layer.name != "climate" and (layer / "derived").is_dir():
                 shutil.copytree(
                     layer / "derived",
                     target / "layers" / layer.name / "derived",
-                    copy_function=link_or_copy,
+                    copy_function=_link_or_copy,
                 )
+    if (world / CREATION).is_file():
+        shutil.copyfile(world / CREATION, staging / CREATION)
+
+
+def _link_or_copy(source: str, target: str) -> str:
+    """Avoid duplicate data when possible, including on hosts without symlinks."""
+    try:
+        os.link(Path(source).resolve(), target)
+    except OSError:
+        return shutil.copy2(source, target)
+    return target
+
+
+def _publish_current_climate(
+    staged: Path, target: Path, backup: Path, planet: str, field_path: Path
+) -> None:
+    """Install staged products, restoring prior files if a replace fails."""
+    planet_dir = staged / "maps" / planet
+    files = [
+        *sorted((planet_dir / "mesh").iterdir()),
+        *sorted((planet_dir / "climate").iterdir()),
+        *sorted((staged / "layers" / "climate" / "derived").iterdir()),
+        field_path,
+        provenance_path(field_path),
+    ]
+    published: list[tuple[Path, Path | None]] = []
+    destinations: list[tuple[Path, Path, Path | None]] = []
+    for source in files:
+        relative = source.relative_to(staged)
+        destination = target / relative
+        if any(path.is_symlink() for path in (destination, *destination.parents)):
+            raise ValueError("The target climate directory cannot contain links")
+        previous = None
+        if destination.exists():
+            if not destination.is_file():
+                raise ValueError("The target climate product is not a file")
+            previous = backup / relative
+            previous.parent.mkdir(parents=True, exist_ok=True)
+            _link_or_copy(str(destination), str(previous))
+        destinations.append((source, destination, previous))
+    try:
+        for source, destination, previous in destinations:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            source.replace(destination)
+            published.append((destination, previous))
+    except OSError:
+        for destination, previous in reversed(published):
+            if previous is None:
+                destination.unlink()
+            else:
+                previous.replace(destination)
+        raise
 
 
 def adopt_eps_climate(
-    world: Path, planet: str, parent: str | None, branch: str, archives: list[Path]
+    world: Path,
+    planet: str,
+    parent: str | None,
+    branch: str | None,
+    archives: list[Path],
+    *,
+    keep_source_parameters: bool = False,
+    on_progress: Callable[[PipelineEvent], None] | None = None,
 ) -> Path:
-    """Build a new pinned climate branch privately and publish it on success."""
+    """Build pinned climate privately. A missing new name updates the source branch."""
     from dreamulator.engine import get_all_engines
     from dreamulator.engine.pipeline import run_pipeline
     from dreamulator.io.loader import load_world
     from dreamulator.map.export import load_cvt_mesh_model
-    from dreamulator.map.layout import PlanetLayout
+    from dreamulator.map.layout import PlanetLayout, planet_root_for
+    from dreamulator.resolver import LayerResolver
 
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", branch) or not archives:
-        raise ValueError("Supply a branch name and at least one EPS climate result")
+    if (
+        branch is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", branch)
+    ) or not archives:
+        raise ValueError("Supply a valid target and at least one EPS climate result")
     if parent and not re.fullmatch(r"[\w-][\w.-]*", parent):
         raise ValueError("Invalid source branch name")
     if world.name == "earth" and parent is None:
         raise ValueError("Choose a model branch of Earth as the source")
+    current_branch = branch is None
+    apply_trial_spin = not current_branch and not keep_source_parameters
+    active_branch = parent if current_branch else branch
     branches = BranchManager(world).branches_dir
-    target = branches / branch
-    if branches.is_symlink() or target.exists() or target.is_symlink():
-        raise ValueError("Cannot create the requested climate branch")
+    target = world if active_branch is None else branches / active_branch
+    if not current_branch and (target.exists() or target.is_symlink()):
+        raise FileExistsError("The selected climate branch already exists")
+    if branches.is_symlink() or target.is_symlink():
+        raise ValueError("Cannot write to the requested climate branch")
+    if current_branch:
+        fork = LayerResolver(world, parent).get_fork_layer()
+        if fork is not None and get_layer_index(fork) > get_layer_index(Layer.CLIMATE):
+            raise ValueError("The current branch inherits its climate")
     source = resolve_trial_source(world, planet, parent)
     if not source.primary:
         raise ValueError("Only the primary planet can supply the formal climate layer")
+    first = EpsClimateArchive.read(archives[0])
+    override = _validate_source(first, source, apply_trial_spin=apply_trial_spin)
+    start, mean = _aligned_fields(first)
+    mesh_digest = first.source.mesh_sha256
+    raster = None
+    verified_raster = None
+    if mesh_digest is None:
+        raster = FormalEpsRaster.resolve(world, planet, parent)
+        png = raster.path.read_bytes()
+        verified_raster = raster.version(png)
+        version = first.source.raster_source
+        matches = (
+            version.model_dump() == verified_raster
+            if version is not None
+            else raster.matches_boundary(
+                png,
+                first.grid.latitude_deg,
+                first.resolution,
+                first.grid.longitude_count,
+                first.grid.elevation_m,
+                first.grid.land_mask,
+            )
+        )
+        if not matches:
+            raise EpsTerrainError(
+                "eps_raster_mismatch",
+                "The EPS terrain does not match the branch's official heightmap",
+            )
+        del png
     mesh_stat = source.mesh_path.stat()
     mesh = load_cvt_mesh_model(source.mesh_path)
-    first = EpsClimateArchive.read(archives[0])
-    override = _validate_source(first, source, mesh)
-    start, mean = _aligned_fields(first)
+    if mesh_digest is not None and mesh_digest != _mesh_source_hash(
+        mesh, source.config.sea_level_offset_m
+    ):
+        raise EpsTerrainError(
+            "eps_mesh_mismatch",
+            "The archive terrain and land mask do not match the source world's model grid",
+        )
     starts = {start}
     for path in archives[1:]:
         archive = EpsClimateArchive.read(path)
@@ -321,6 +432,7 @@ def adopt_eps_climate(
         "lapse_k_per_m": LAPSE_K_PER_M,
         "sea_level_m": source.config.sea_level_offset_m,
         "eps_source": first.source.model_dump(),
+        **({"verified_raster": verified_raster} if verified_raster is not None else {}),
         "climate_input": source.physical_input().model_dump(by_alias=True),
     }
     fields = project_orbital_climate(
@@ -342,31 +454,51 @@ def adopt_eps_climate(
     with TemporaryDirectory(prefix=".eps-adopt-", dir=branches) as temp:
         staging = Path(temp) / world.name
         _stage_inherited_inputs(world, staging, parent)
-        branch_dir = BranchManager(staging).create_branch(
-            branch, "climate", parent=parent, climate_source="gcm"
-        )
+        if branch is None:
+            branch_dir = staging if parent is None else staging / "branches" / parent
+        else:
+            branch_dir = BranchManager(staging).create_branch(
+                branch, "climate", parent=parent, climate_source="gcm"
+            )
         inputs = branch_dir / "layers" / "climate" / "input"
-        (inputs / CLIMATE_FORCING_FILENAME).write_text(
-            yaml.safe_dump(override.model_dump(exclude_none=True)), encoding="utf-8"
-        )
-        save_field_set(inputs / GCM_FIELDS_FILENAME, fields)
+        inputs.mkdir(parents=True, exist_ok=True)
+        if apply_trial_spin:
+            (inputs / CLIMATE_FORCING_FILENAME).write_text(
+                yaml.safe_dump(override.model_dump(exclude_none=True)), encoding="utf-8"
+            )
+        field_path = inputs / GCM_FIELDS_FILENAME
+        field_path.unlink(missing_ok=True)
+        provenance_path(field_path).unlink(missing_ok=True)
+        save_field_set(field_path, fields)
+        del fields, mesh
         layout = PlanetLayout.for_planet(branch_dir / "maps" / planet, planet)
         mesh_target = layout.path("mesh_combined", for_write=True)
-        mesh_target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source.mesh_path, mesh_target)
+        truth = PlanetLayout.for_planet(planet_root_for(source.mesh_path), planet).read_path(
+            "truth_json"
+        )
+        if truth is not None:
+            shutil.copyfile(truth, layout.path("truth_json", for_write=True))
         results = run_pipeline(
             get_all_engines(),
             staging,
             load_world(world).seed.seed,
-            branch=branch,
+            branch=active_branch,
             only_engine="climate",
+            start_layer=Layer.CLIMATE,
             force=True,
+            on_progress=on_progress,
         )
         if not results or any(not result.success for result in results):
             raise ValueError(
                 "Could not build the pinned EPS climate: "
                 + "; ".join(warning for result in results for warning in result.warnings)
             )
+        if any(
+            not layout.exists(key)
+            for key in ("mesh_fields", "climate_monthly_msgpack", "climate_yearly_msgpack")
+        ):
+            raise ValueError("The pinned climate build did not write all required products")
         current = resolve_trial_source(world, planet, parent)
         current_stat = current.mesh_path.stat()
         if (
@@ -376,10 +508,22 @@ def adopt_eps_climate(
             != (mesh_stat.st_ino, mesh_stat.st_mtime_ns, mesh_stat.st_size)
         ):
             raise ValueError("The source terrain changed while the EPS branch was building")
-        _validate_source(first, current, mesh)
+        _validate_source(first, current, apply_trial_spin=apply_trial_spin)
+        if raster is not None and FormalEpsRaster.resolve(world, planet, parent) != raster:
+            raise EpsTerrainError(
+                "eps_raster_mismatch", "The official heightmap changed while saving EPS climate"
+            )
+        if current.config.sea_level_offset_m != source.config.sea_level_offset_m:
+            raise ValueError("The source sea level changed while the EPS climate was building")
         if current.physical_input() != source.physical_input():
             raise ValueError("The source inputs changed while the EPS branch was building")
-        if target.exists() or target.is_symlink():
-            raise ValueError("The selected climate branch already exists")
-        branch_dir.rename(target)
+        if current_branch:
+            _publish_current_climate(
+                branch_dir, target, Path(temp) / "previous", planet, field_path
+            )
+        elif target.exists() or target.is_symlink():
+            raise FileExistsError("The selected climate branch already exists")
+        else:
+            layout.path("truth_json").unlink(missing_ok=True)
+            branch_dir.rename(target)
     return target

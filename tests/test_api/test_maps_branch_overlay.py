@@ -109,6 +109,26 @@ def test_branch_elevation_falls_back_to_root(client: TestClient) -> None:
     assert r.content == ROOT_ELEVATION
 
 
+def test_nested_climate_branch_inherits_its_parents_terrain(
+    client: TestClient, tmp_path: Path
+) -> None:
+    branches = tmp_path / "worlds" / "test-world" / "branches"
+    parent = branches / "gcm-branch" / "maps" / PLANET
+    _write_bin(parent / "elevation.png", b"parent-heightmap")
+    _write_yaml(parent / "map.yaml", {"planet_id": PLANET, "width": 32, "height": 16})
+    _write_yaml(
+        branches / "eps-result" / "branch.yaml",
+        {"name": "eps-result", "parent": "gcm-branch", "fork_layer": "climate"},
+    )
+    _write_bin(
+        branches / "eps-result" / "maps" / PLANET / "climate_monthly.msgpack", b"eps-climate"
+    )
+
+    query = "?branch=eps-result"
+    assert client.get(f"{BASE}/elevation{query}").content == b"parent-heightmap"
+    assert client.get(f"{BASE}/meta{query}").json()["width"] == 32
+
+
 def test_branch_truth_is_served_as_a_png_rendition(client: TestClient, tmp_path: Path) -> None:
     """Without a truth the endpoint is a plain 404; with one, the branch falls
     back to the root world's TIFF and receives its codes in a 16-bit PNG."""

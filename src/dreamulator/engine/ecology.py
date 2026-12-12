@@ -45,7 +45,7 @@ class EcologyEngine(BaseEngine):
     progress_steps = ("read_ecology", "biosphere", "provinces", "save_ecology")
     requires = ["climate", "geological"]  # geological for mesh, climate for T/P
     input_files: list[str] = []
-    optional_input_files = ["terrain_config.yaml"]
+    optional_input_files = ["terrain_config.yaml", "climate_summary.yaml"]
     output_files = [
         "ecology_summary.yaml",
     ]

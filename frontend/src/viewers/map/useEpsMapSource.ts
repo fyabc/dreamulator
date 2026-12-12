@@ -4,22 +4,27 @@ import { api } from '../../api/client'
 import { climateInputKey } from '../../api/climateTrials'
 import { epsForcingFromClimateInput, resolveEpsMapForcing } from '../../eps/mapForcing'
 import type { EpsMapEnvironment, EpsMapInput, EpsMapSurface } from '../../eps/mapSurface'
+import { sha256 } from '../../projects/creationSnapshot'
+import { hasOriginalTerrain } from './elevationSource'
+import { readElevationPng } from '../packs/elevationRaster'
 import type { ClimateRasterTerrain } from './climateDownscale'
 import type { PlanetViewState } from './usePlanetViewState'
 
-export type EpsInputReader = () => EpsMapInput
+export type EpsInputReader = () => EpsMapInput | Promise<EpsMapInput>
 export type EpsMapSource = {
   read: EpsInputReader | null
   readers: Partial<Record<EpsMapSurface['kind'], EpsInputReader>>
+  legacyRaster: EpsInputReader | undefined
+  legacyRead: EpsInputReader | undefined
   raster: ClimateRasterTerrain | null
   meshLoading: boolean
   environment: EpsMapEnvironment | null
 }
 
-/** Register a snapshot of the same world surface used by the current map renderer. */
+/** Fix the formal EPS input independently of the map's terrain display. */
 export function useEpsMapSource(register: ((source: EpsMapSource | null) => void) | undefined,
   view: PlanetViewState, worldName: string | undefined) {
-  const { meta, elevation, elevationDims, terrainSource, voronoiCells, planetRadiusM, meshLoading } = view
+  const { meta, elevation, elevationBlob, elevationDims, terrainSource, voronoiCells, planetRadiusM, meshLoading } = view
   const physical = useQuery({
     queryKey: [...climateInputKey(worldName ?? ''), view.selectedPlanet, view.selectedBranch],
     queryFn: async () => {
@@ -56,6 +61,7 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
   const raster = useMemo(() => elevation && meta && width > 0 && height > 0 ? {
     elevation, width, height, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM: meta.sea_level_m,
   } : null, [elevation, meta, width, height])
+  const originalTerrain = hasOriginalTerrain(meta)
   const readers = useMemo<EpsMapSource['readers']>(() => {
     if (!register || !meta || !environment) return {}
     const seaLevelM = meta.sea_level_m
@@ -69,12 +75,26 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
       }
       return { ...environment, surface: { kind: 'mesh', samples } }
     } : undefined
-    return { mesh, raster: raster ? () => ({ ...environment, surface: { kind: 'raster', ...raster } }) : undefined }
-  }, [register, meta, environment, voronoiCells, raster])
-  const source = readers[terrainSource] ?? readers.raster ?? null
+    const readRaster: EpsInputReader | undefined = elevationBlob ? async () => {
+      const [decoded, digest] = await Promise.all([
+        originalTerrain && raster ? { values: raster.elevation, width: raster.width, height: raster.height }
+          : readElevationPng(elevationBlob, 0, 1),
+        sha256(elevationBlob),
+      ])
+      const version = { sha256: digest, width: decoded.width, height: decoded.height,
+        minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM }
+      return { ...environment, surface: { kind: 'raster', ...version, elevation: decoded.values, version } }
+    } : undefined
+    return { mesh, raster: readRaster }
+  }, [register, meta, environment, voronoiCells, elevationBlob, raster, originalTerrain])
+  const legacyRaster = useMemo<EpsInputReader | undefined>(() => environment && raster
+    ? () => ({ ...environment, surface: { kind: 'raster', ...raster } }) : undefined, [environment, raster])
+  const legacyRead = (terrainSource === 'mesh' ? readers.mesh : undefined) ?? legacyRaster
+  const source = (originalTerrain ? readers.raster ?? readers.mesh
+    : readers.mesh ?? (meshLoading ? undefined : readers.raster)) ?? null
 
   useLayoutEffect(() => {
-    register?.({ read: source, readers, environment, meshLoading, raster })
+    register?.({ read: source, readers, legacyRaster, legacyRead, environment, meshLoading, raster })
     return () => register?.(null)
-  }, [register, source, readers, environment, meshLoading, raster])
+  }, [register, source, readers, legacyRaster, legacyRead, environment, meshLoading, raster])
 }

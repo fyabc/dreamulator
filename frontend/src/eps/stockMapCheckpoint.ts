@@ -1,7 +1,7 @@
 import type { EpsGlobalMeans, EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import type { EpsEnergyYear } from './stockMapBalance'
 import type { EpsClimateMeansCheckpoint } from './stockMapClimateMeans'
-import type { EpsMapInput, EpsMapEnvironment, EpsMapSurface } from './mapSurface'
+import type { EpsMapInput, EpsMapEnvironment, EpsMapSurface, EpsRasterVersion } from './mapSurface'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 import type { GcmInitialization } from './mapInitialization'
 
@@ -17,6 +17,7 @@ export interface StockMapCheckpoint {
   readonly step: number
   readonly savedYear?: number
   readonly surfaceKind?: EpsMapSurface['kind']
+  readonly rasterSource?: EpsRasterVersion
   readonly rotationPeriodDays: number
   readonly obliquityDeg: number
   /** Effective radius, gravity and forcing. Older checkpoints only record spin and obliquity here. */
@@ -41,7 +42,15 @@ export interface StockMapCheckpoint {
 
 /** Pair saved run settings with the current terrain, which is checked by the solver's input digests. */
 export function restoreStockMapInput(input: EpsMapInput, checkpoint: StockMapCheckpoint): EpsMapInput {
+  const saved = checkpoint.rasterSource
+  const current = input.surface.kind === 'raster' ? input.surface.version : undefined
+  if (saved && (!current || saved.sha256 !== current.sha256 || saved.width !== current.width ||
+      saved.height !== current.height || saved.minM !== current.minM || saved.maxM !== current.maxM ||
+      saved.seaLevelM !== current.seaLevelM)) throw new EpsRasterChangedError()
   if (checkpoint.environment) return { ...checkpoint.environment, surface: input.surface }
   return { ...input, forcing: { ...input.forcing,
     rotationPeriodDays: checkpoint.rotationPeriodDays, obliquityDeg: checkpoint.obliquityDeg } }
 }
+
+/** The saved run belongs to a different version of the official heightmap. */
+export class EpsRasterChangedError extends Error {}

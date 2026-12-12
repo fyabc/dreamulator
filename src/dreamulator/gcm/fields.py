@@ -207,6 +207,12 @@ def provenance_path(path: Path) -> Path:
     return path.with_name(path.name + PROVENANCE_SUFFIX)
 
 
+def local_gcm_pin(scope: Path) -> Path | None:
+    """Resolve a GCM result deliberately installed in this world or branch."""
+    path = scope / "layers" / "climate" / "input" / GCM_FIELDS_FILENAME
+    return path if provenance_path(path).is_file() else None
+
+
 def save_field_set(path: str | Path, fs: GcmFieldSet) -> Path:
     """Write the field set plus its tracked ``.provenance.json`` (with the file's SHA-256)."""
     path = Path(path)

@@ -7,7 +7,6 @@ from pathlib import Path
 from re import fullmatch
 from shutil import rmtree
 from tempfile import TemporaryDirectory, mkdtemp
-from threading import Lock
 from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
@@ -29,10 +28,12 @@ from dreamulator.build_jobs import (
     BuildSummary,
     build_jobs,
     local_compute_slot,
+    parameter_lab_writes,
 )
 from dreamulator.climate_support import ClimateBuildChoice
 from dreamulator.engine.ephemeris import sky_ephemeris
 from dreamulator.models.catalog import load_entities
+from dreamulator.models.layers import Layer  # noqa: TC001 — Pydantic model field.
 from dreamulator.world_layer_status import BuildPlan, compute_build_plan
 from dreamulator.world_manager import STARTER_TEMPLATES, WorldManager
 from dreamulator.world_parameters import (
@@ -52,7 +53,6 @@ if TYPE_CHECKING:
 
     from dreamulator.engine.base import BaseEngine
     from dreamulator.engine.progress import PipelineEvent
-    from dreamulator.models.layers import Layer
     from dreamulator.models.world import WorldConfig
     from dreamulator.resolver import LayerResolver
 
@@ -270,6 +270,46 @@ def list_branches(world_name: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
+class BranchCreateRequest(BaseModel):
+    name: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+    fork_layer: Layer
+    parent: str | None = None
+
+
+@router.post("/{world_name}/branches", status_code=201)
+def create_branch(world_name: str, request: BranchCreateRequest) -> dict[str, str]:
+    """Create a branch from the selected parent without writing world parameters."""
+    from dreamulator.branch_manager import BranchManager
+
+    try:
+        snapshot_world_id(world_name)
+        snapshot_world_id(request.name)
+        if request.parent is not None:
+            snapshot_world_id(request.parent)
+    except ValueError as error:
+        raise HTTPException(422, "invalid_branch") from error
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(409, "branch_busy")
+    try:
+        with parameter_lab_writes:
+            manager = BranchManager(_manager.world_dir(world_name))
+            target = manager.branches_dir / request.name
+            if manager.branches_dir.is_symlink() or target.is_symlink():
+                raise HTTPException(422, "invalid_branch")
+            if request.parent is not None:
+                if manager.branch_dir(request.parent).is_symlink():
+                    raise HTTPException(422, "invalid_branch")
+                manager.get_branch(request.parent)
+            manager.create_branch(request.name, request.fork_layer, parent=request.parent)
+            return {"name": request.name}
+    except FileExistsError as error:
+        raise HTTPException(409, "branch_exists") from error
+    except FileNotFoundError as error:
+        raise HTTPException(404, "branch_missing") from error
+    finally:
+        local_compute_slot.release()
+
+
 @router.delete("/{world_name}/branches/{branch_name}", status_code=204)
 def delete_branch(world_name: str, branch_name: str) -> None:
     """Delete a branch whose data no other branch inherits."""
@@ -284,7 +324,7 @@ def delete_branch(world_name: str, branch_name: str) -> None:
     if not local_compute_slot.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="branch_busy")
     try:
-        with _parameter_lab_writes:
+        with parameter_lab_writes:
             manager = BranchManager(_manager.world_dir(world_name))
             branch = manager.branch_dir(branch_name)
             if manager.branches_dir.is_symlink() or branch.is_symlink():
@@ -939,9 +979,6 @@ class ParameterLabBranchSave(BaseModel):
     climate_revision: str | None = None
 
 
-_parameter_lab_writes = Lock()
-
-
 @router.get("/{world_name}/build-plan", response_model=BuildPlan)
 def get_build_plan(world_name: str, branch: str | None = None) -> BuildPlan:
     """Describe the out-of-date engine layers in build order.
@@ -1035,7 +1072,7 @@ def save_parameter_lab(
     try:
         world_dir = _manager.world_dir(world_name)
         save = save_climate_lab if scope == "climate" else save_lab
-        with _parameter_lab_writes:
+        with parameter_lab_writes:
             state = save(
                 world_dir,
                 branch,
@@ -1076,7 +1113,7 @@ def save_parameter_lab_branch(
         raise HTTPException(status_code=409, detail="This world is read-only")
     try:
         world_dir = _manager.world_dir(world_name)
-        with _parameter_lab_writes:
+        with parameter_lab_writes:
             state = save_as_branch(
                 world_dir,
                 branch,

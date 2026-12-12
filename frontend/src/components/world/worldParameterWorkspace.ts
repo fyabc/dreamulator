@@ -8,6 +8,9 @@ export const worldParametersButtonId = 'world-parameter-workspace-button'
 export const climateLabPanelId = 'map-climate-lab'
 export const climateLabButtonId = 'map-climate-lab-button'
 
+export const planetParameterDraftKey = (scope: string, planet: string) =>
+  `dreamulator-world-planet-draft-v1:${scope}:${planet}`
+
 export interface WorldParameterWorkspace {
   scope: WorldScope | null
   planet: string | null
@@ -19,7 +22,7 @@ export interface WorldParameterWorkspace {
     open: boolean
     show: () => void
     close: () => void
-    reportRunLock: (locked: boolean) => void
+    reportTrials: (active: boolean, locked: boolean) => void
   }
   openEditor: (section?: WorldParameterSection) => void
   closeEditor: () => void

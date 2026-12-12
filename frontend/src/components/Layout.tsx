@@ -10,6 +10,7 @@ import { useWorldScope } from './world/useWorldScope'
 import { WorldParameterEditor } from './world/WorldParameterEditor'
 import { WorldWorkspacePane } from './world/WorldWorkspacePane'
 import { WorldParameterContext, climateLabButtonId, climateLabPanelId, worldParametersButtonId,
+  planetParameterDraftKey,
   type WorldParameterSection } from './world/worldParameterWorkspace'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../utils/workspaceDraftStorage'
 import { isStaticMode } from '../api/mode'
@@ -62,7 +63,9 @@ export default function Layout() {
     scope.id, scope.branch]) : null
   const [editorPanel, setEditorPanel] = useState<{ key: string; section: WorldParameterSection } | null>(null)
   const [labScope, setLabScope] = useState<string | null>(null)
-  const [trialLockScope, setTrialLockScope] = useState<string | null>(null)
+  const [trialState, setTrialState] = useState<{ scope: string; locked: boolean } | null>(null)
+  const activeTrials = trialState !== null && trialState.scope === scopeKey
+  const trialLocked = activeTrials && trialState.locked
   const [climateLabHost, setClimateLabHost] = useState<HTMLDivElement | null>(null)
   const [climateLabTabsHost, setClimateLabTabsHost] = useState<HTMLDivElement | null>(null)
   const [draftCounts, setDraftCounts] = useState(() => Object.fromEntries(
@@ -124,9 +127,9 @@ export default function Layout() {
     setLabScope(null)
     document.getElementById(climateLabButtonId)?.focus({ preventScroll: true })
   }, [])
-  const reportRunLock = useCallback((locked: boolean) => {
+  const reportTrials = useCallback((active: boolean, locked: boolean) => {
     if (!scopeKey) return
-    setTrialLockScope(current => locked ? scopeKey : current === scopeKey ? null : current)
+    setTrialState(current => active ? { scope: scopeKey, locked } : current?.scope === scopeKey ? null : current)
   }, [scopeKey])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
@@ -208,7 +211,12 @@ export default function Layout() {
         </header>
 
         {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-panel px-3 py-1 sm:px-5 md:top-0">
-          <WorldContext scope={scope} draftCount={dirty} onEditDraft={() => openEditor(
+          <WorldContext scope={scope} draftCount={dirty} activeTrials={activeTrials}
+            planet={planet}
+            branchDraftKey={scopeKey && !trialLocked && planet && draftCounts[scopeKey]?.[`planet:${planet}`]
+              ? planetParameterDraftKey(scopeKey, planet) : undefined}
+            onBranchDraftSaved={() => { if (planet) reportDraft(`planet:${planet}`, 0) }}
+            onEditDraft={() => openEditor(
             scopeKey && Object.keys(draftCounts[scopeKey] ?? {}).some(key => key.startsWith('formal-climate:')) ? 'climate'
               : scopeKey && draftCounts[scopeKey]?.grid ? 'terrain' : 'astronomy'
           )} />
@@ -216,11 +224,11 @@ export default function Layout() {
 
         <WorldParameterContext.Provider value={{ scope, planet, open: editorOpen, section,
           climateLab: { host: climateLabHost, tabsHost: climateLabTabsHost, open: climateLabOpen,
-            show: openClimateLab, close: closeClimateLab, reportRunLock },
+            show: openClimateLab, close: closeClimateLab, reportTrials },
           openEditor, closeEditor, reportDraft }}>
           <div className={`flex min-w-0 flex-1 flex-col md:flex-row ${editorOpen || climateLabOpen ? 'atlas-parameter-split' : ''} ${editorOpen && climateLabOpen ? 'atlas-workspaces-both' : ''}`}>
             {scope && scopeKey && <WorldParameterEditor key={scopeKey} world={scope.id} branch={scope.branch}
-              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section} locked={trialLockScope === scopeKey}
+              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section} locked={trialLocked}
               selectSection={next => setEditorPanel({ key: scopeKey, section: next })}
               close={closeEditor} reportDraft={reportDraft} />}
             <main id="main-content" ref={main} tabIndex={-1} className="relative min-w-0 flex-1 overflow-auto">

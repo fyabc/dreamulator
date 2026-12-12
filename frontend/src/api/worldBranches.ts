@@ -7,3 +7,5 @@ export interface WorldBranch {
 }
 
 export const worldBranchesKey = (world: string) => ['branches', world] as const
+
+export const isWorldBranchName = (name: string) => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name)

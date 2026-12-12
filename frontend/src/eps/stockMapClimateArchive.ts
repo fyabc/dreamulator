@@ -1,6 +1,6 @@
 import type { EpsLiveRun, EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import type { EpsMapForcing } from './mapForcing'
-import type { EpsMapSurface } from './mapSurface'
+import type { EpsMapSurface, EpsRasterVersion } from './mapSurface'
 import { stockMapMonthAt } from './stockMapCalendar'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 
@@ -32,7 +32,8 @@ export function isCompleteEpsYear(months: readonly EpsMonthlyFrame[], stepsPerOr
 /** Serialize a closed window and its effective source as an independent result. */
 export function encodeEpsClimateArchive(run: EpsLiveRun, resolution: StockSpectralResolution, stepsPerOrbit: number,
   forcing: EpsMapForcing, source: { meshSha256: string | null; comparisonSha256: string; surfaceSha256: string;
-    radiusM: number; gravityMPerS2: number }, elevationM: Float64Array, landMask: Uint8Array, months: readonly EpsMonthlyFrame[]) {
+    rasterSource?: EpsRasterVersion; radiusM: number; gravityMPerS2: number },
+  elevationM: Float64Array, landMask: Uint8Array, months: readonly EpsMonthlyFrame[]) {
   return new Blob([JSON.stringify({
     format: 'dreamulator-eps-climate-v1', runId: run.runId, solverVersion: run.solverVersion, resolution, stepsPerOrbit,
     secondsPerStep: run.secondsPerStep, forcing, source,

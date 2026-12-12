@@ -15,16 +15,15 @@ import { epsTemperatureField, epsWindSpeedAt, type EpsMeanFrame } from '../../pl
 import { activeMainLayerId } from './layerStateInit'
 import MonthlyBarChart from './MonthlyBarChart'
 
-export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onUpload, onShow, onClear, settings }: {
+export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, onClear, settings, adoption }: {
   trial: OurEpsDemo
   inputReady: boolean
   inputBlocker: string | null
-  viewing: boolean
   onRun: () => void
   onUpload: (file: File) => Promise<void>
-  onShow: () => void
   onClear: () => void
   settings: ReactNode
+  adoption: ReactNode
 }) {
   const { t, i18n } = useTranslation('playground')
   const checkpointFile = useRef<HTMLInputElement>(null)
@@ -35,7 +34,6 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onU
   const date = frame?.modelDate
   const button = 'atlas-tool-button atlas-lab-button'
   const resume = trial.status === 'paused'
-  const canShow = !viewing && Boolean(trial.result)
   const canExport = (trial.status === 'running' || resume) && trial.archiveYear !== null
   const canClear = trial.active || trial.checkpointInfo || trial.checkpointError === 'clearError'
   const exporting = trial.exportStatus === 'exporting'
@@ -85,8 +83,8 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onU
         {running && <button type="button" className={button} onClick={trial.stop}>{t('epsPreview.stop')}</button>}
         <button type="button" className={button} disabled={!canClear || trial.clearing} onClick={onClear}
           title={t('epsPreview.runBar.clearHelp')}>{t(trial.clearing ? 'epsPreview.runBar.clearing' : 'epsPreview.runBar.clear')}</button>
-        {canShow && <button type="button" className={button} onClick={onShow}>{t('epsPreview.runBar.show')}</button>}
       </div>
+      {adoption}
       <dl className="space-y-1">
         <LabReadoutRow label={t('workspace.runStatus')} status>{t('epsPreview.status.' + trial.status)}</LabReadoutRow>
         {trial.device && <LabReadoutRow label="GPU" title={t('epsPreview.runBar.location')} testId="eps-gpu">{trial.device}</LabReadoutRow>}
@@ -131,6 +129,9 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onU
       </summary>
       <dl className="space-y-1 pb-1">
         <LabReadoutRow label={t('epsPreview.world.runGrid')} testId="eps-grid">T{trial.runResolution} · {trial.grid.longitudeCount} × {trial.grid.latitudeCentersDeg.length}</LabReadoutRow>
+        {trial.runSurface && <LabReadoutRow label={t('epsPreview.world.surfaceSource')}>
+          {t(`epsPreview.world.surface.${trial.runSurface}`)}
+        </LabReadoutRow>}
         <LabReadoutRow label={t('epsPreview.world.landCells')} testId="eps-land-cells">{number(trial.surface.landCells, 0)}</LabReadoutRow>
         <LabReadoutRow label={t('epsPreview.world.peak')} testId="eps-peak">{number(trial.surface.peakM, 0)} m</LabReadoutRow>
         {trial.initialization && <LabReadoutRow label={t('common:settings.gcmInitialization.label')} testId="eps-initialization">

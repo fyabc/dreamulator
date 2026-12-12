@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
 import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
 import type { LabParameter, ParameterLabState } from '../../api/parameterLab'
 import { worldParametersKey } from '../../api/worldParameters'
-import HoverHelp from '../HoverHelp'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import { useCelestialName } from '../../i18n/celestialNames'
+import { planetParameterDraftKey } from '../world/worldParameterWorkspace'
 
 type ParameterScope = 'world' | 'climate'
 
@@ -52,14 +50,11 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   const { t } = useTranslation('map')
   const celestialName = useCelestialName(world)
   const queryClient = useQueryClient()
-  const location = useLocation()
-  const navigate = useNavigate()
-  const editorKey = scope === 'climate' ? 'climate' : 'planet'
-  const storageKey = `dreamulator-world-${editorKey}-draft-v1:${workspaceKey}:${planet}`
+  const storageKey = scope === 'climate' ? `dreamulator-world-climate-draft-v1:${workspaceKey}:${planet}`
+    : planetParameterDraftKey(workspaceKey, planet)
   const [initialDraft] = useState(() => readWorkspaceDraft<{ values: Record<string, number | null>; revision: string | null }>(storageKey))
   const [draft, setDraft] = useState<Record<string, number>>(() =>
     Object.fromEntries(Object.entries(initialDraft?.values ?? {}).map(([key, value]) => [key, value ?? NaN])))
-  const [branchName, setBranchName] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const [savedState, setSavedState] = useState<ParameterLabState | null>(null)
   const [baseRevision, setBaseRevision] = useState<string | null>(initialDraft?.revision ?? null)
@@ -122,29 +117,12 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
     mutationFn: () => api.saveParameterLab(world, planet, branch, baseRevision ?? state!.revision, changedValues, scope),
     onSuccess: invalidateAfterSave,
   })
-  const fork = useMutation({
-    mutationFn: () => api.saveParameterLabBranch(world, planet, branch, branchName.trim(), changedValues,
-      { world: baseRevision ?? state!.revision }),
-    onSuccess: (next) => {
-      invalidateAfterSave(next)
-      if (next.branch && next.planet) tutorialMilestone({ type: 'forked', world, planet: next.planet, base: branch, branch: next.branch })
-      setBranchName('')
-      if (!next.branch) return
-      const params = new URLSearchParams(location.search)
-      params.set('branch', next.branch)
-      params.set('result', 'official')
-      params.delete('trial')
-      params.delete('climateResult')
-      navigate(`${location.pathname}?${params}`)
-    },
-  })
-
-  const error = save.error ?? fork.error
+  const error = save.error
   const errorMessage = error instanceof ApiError
     ? (error.status === 409 ? t('parameterLab.conflict') : t('parameterLab.error', { message: error.message }))
     : error instanceof Error ? t('parameterLab.error', { message: error.message }) : null
   const conflict = error instanceof ApiError && error.status === 409
-  const busy = locked || query.isPending || save.isPending || fork.isPending
+  const busy = locked || query.isPending || save.isPending
   const affected = useMemo(() => {
     const changedParameters = (state?.parameters ?? []).filter(parameter =>
       draft[parameter.id] !== undefined && draft[parameter.id] !== parameter.value)
@@ -218,7 +196,6 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
               if (!next.data) return
               setBaseRevision(next.data.revision)
               save.reset()
-              fork.reset()
             })
           }}
             className="atlas-tool-button atlas-lab-button">{t('parameterLab.reload')}</button>}
@@ -230,19 +207,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
             window.dispatchEvent(new CustomEvent('dreamulator:open-build-plan'))
           }} className="text-neon-cyan underline underline-offset-4">{t('parameterLab.goBuild')}</button>
         </div>}
-        {scope === 'world' && !state.read_only && <div className="space-y-1 border-t border-space-border pt-2">
-          <div className="flex items-center gap-1 text-gray-200">
-            <label htmlFor="parameter-lab-branch">{t('parameterLab.branchName')}</label>
-            <HoverHelp label={t('parameterLab.branchHelp')} above>{t('parameterLab.branchHelp')}</HoverHelp>
-          </div>
-          <input id="parameter-lab-branch" value={branchName} disabled={locked} onChange={event => setBranchName(event.target.value)}
-            maxLength={64} autoComplete="off" placeholder="climate-variant"
-            className="atlas-workspace-control atlas-parameter-text w-full rounded border border-space-border bg-space-bg px-2 text-gray-100 disabled:text-gray-400" />
-          <button type="button" disabled={!valid || busy || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(branchName.trim())}
-            onClick={() => fork.mutate()} className="atlas-tool-button atlas-lab-button">
-            {fork.isPending ? t('parameterLab.saving') : t('parameterLab.saveAsBranch')}
-          </button>
-        </div>}
+        {requiresFork && <p className="text-amber-200">{t('parameterLab.createBranchInToolbar')}</p>}
       </form>}
     </div>
   )

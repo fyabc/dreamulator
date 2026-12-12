@@ -142,25 +142,33 @@ def _normalized_legendre(x: np.ndarray, nmax: int) -> np.ndarray:
     return p
 
 
-def spectral_smooth(field: np.ndarray, lat_deg: np.ndarray, n0: int) -> np.ndarray:
-    """Hoskins (1980) spectral filter of ``field[..., nlat, nlon]`` on a Gaussian grid (pure).
+def spectral_smooth(
+    field: np.ndarray, lat_deg: np.ndarray, n0: int | None, *, max_degree: int | None = None
+) -> np.ndarray:
+    """Project a Gaussian field onto spherical harmonics and optionally filter it.
 
     The field is expanded in spherical harmonics up to the grid's triangular
     truncation (``nlat - 1`` and ``nlon // 2``, whichever is smaller), each total
     wavenumber ``n`` is multiplied by ``exp(-ln10 · [n(n+1) / (n0(n0+1))]²)``
     (0.1 at ``n = n0``), and the result is transformed back.  ``lat_deg`` must be
-    the ascending Gaussian latitudes of the grid.
+    the ascending Gaussian latitudes of the grid. An explicit ``max_degree``
+    limits the projection, and ``n0=None`` leaves the retained modes unchanged.
     """
     nlat, nlon = field.shape[-2], field.shape[-1]
     nmax = min(nlat - 1, nlon // 2)
+    if max_degree is not None:
+        nmax = min(nmax, max_degree)
     x = np.sin(np.radians(lat_deg))
     _, weights = np.polynomial.legendre.leggauss(nlat)
     leg = _normalized_legendre(x, nmax)  # (m, n, lat)
-    n = np.arange(nmax + 1)
-    response = np.exp(-math.log(10.0) * (n * (n + 1) / (n0 * (n0 + 1))) ** 2)
     fourier = np.fft.rfft(field, axis=-1)[..., : nmax + 1]  # (..., lat, m)
     coeff = np.einsum("...jm,mnj,j->...mn", fourier, leg, weights)
-    smoothed = np.einsum("...mn,n,mnj->...jm", coeff, response, leg)
+    if n0 is None:
+        smoothed = np.einsum("...mn,mnj->...jm", coeff, leg)
+    else:
+        n = np.arange(nmax + 1)
+        response = np.exp(-math.log(10.0) * (n * (n + 1) / (n0 * (n0 + 1))) ** 2)
+        smoothed = np.einsum("...mn,n,mnj->...jm", coeff, response, leg)
     full = np.zeros((*field.shape[:-1], nlon // 2 + 1), dtype=complex)
     full[..., : nmax + 1] = smoothed
     out: np.ndarray = np.fft.irfft(full, n=nlon, axis=-1)

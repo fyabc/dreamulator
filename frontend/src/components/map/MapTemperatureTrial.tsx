@@ -15,6 +15,7 @@ import { defaultStockSpectralResolution } from '../../eps/stockSpectralGrid'
 import { applyTrialOverrides, epsTrialBlocker, epsTrialDefaults, epsTrialEnvironment, epsTrialFields,
   spinTrialFields, type TrialOverrides } from '../../eps/mapTrialParameters'
 import { EpsResolutionPicker, EpsRunBar } from './OurEpsDemo'
+import { EpsClimateAdoption } from './EpsClimateAdoption'
 import { ClimateModelPicker } from '../../playground/ClimateModelPicker'
 import { climateModels, type ClimateModel } from '../../playground/climateModels'
 import { LabStartButton } from '../../playground/LabStartButton'
@@ -31,7 +32,7 @@ const labLayers = ['geology', 'climate'] as const
 type LabLayer = typeof labLayers[number]
 export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, search, onResult, onTrialStart, onDiscard, onShow, onSavedError, trialSave, epsDemo, epsSource,
   fastBusy, onFastBusyChange, parametersLocked,
-  viewingEps, onRunEps, onUploadEps, onEpsSelected, onShowEps, onClearEps, referenceOnly }: {
+  viewingEps, onRunEps, onUploadEps, onEpsSelected, onShowEps, onClearEps, onAdoptEps, referenceOnly }: {
   labOpen: boolean
   labHost: HTMLElement | null
   labTabsHost: HTMLElement | null
@@ -54,6 +55,7 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
   onEpsSelected: (selected: boolean) => void
   onShowEps: () => void
   onClearEps: () => void
+  onAdoptEps: () => void
   referenceOnly: boolean
 }) {
   const { t } = useTranslation('playground')
@@ -160,10 +162,13 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
         settings={fastSettings} />}
     </Suspense>,
     eps: epsDemo ? <EpsRunBar trial={epsDemo} inputReady={Boolean(epsSource?.read && epsEnvironment)}
-      inputBlocker={epsBlocker} viewing={viewingEps}
+      inputBlocker={epsBlocker}
       settings={epsSettings}
+      adoption={<EpsClimateAdoption world={world} planet={planet} branch={branch} trial={epsDemo}
+        environment={worldEnvironment} onAdopted={onAdoptEps}
+        onShow={!viewingEps && epsDemo.result ? onShowEps : undefined} />}
       onRun={() => { if (epsEnvironment && !epsBlocker) onRunEps(epsEnvironment) }}
-      onUpload={onUploadEps} onShow={onShowEps} onClear={onClearEps} />
+      onUpload={onUploadEps} onClear={onClearEps} />
       : <LabRunSection>
         <LabStartButton disabled />
         <p role="status" className="text-xs text-gray-400">{t('workspace.epsUnavailable')}</p>

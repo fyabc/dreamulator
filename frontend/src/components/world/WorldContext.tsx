@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -6,21 +7,29 @@ import { isStaticMode } from '../../api/mode'
 import { worldBranchesKey } from '../../api/worldBranches'
 import { listProjects, projectsKey, worldOverviewPath } from '../../projects/projectStore'
 import type { WorldScope } from './useWorldScope'
+import { WorldBranchDialog } from './WorldBranchDialog'
 
 const controlClass = 'min-w-0 w-full truncate rounded border border-space-border bg-space-surface px-1.5 py-0.5 text-slate-100 hover:border-neon-cyan/50 focus-visible:outline focus-visible:outline-neon-cyan'
 
 /** Target for map-level controls portalled into the global world/branch bar. */
 export const WORLD_CONTEXT_CONTROLS_ID = 'world-context-controls'
 
-export default function WorldContext({ scope, className = '', draftCount = 0, onEditDraft }: {
+export default function WorldContext({ scope, className = '', draftCount = 0, onEditDraft,
+  planet = null, branchDraftKey, onBranchDraftSaved, activeTrials = false }: {
   scope: WorldScope
   className?: string
   draftCount?: number
   onEditDraft?: () => void
+  planet?: string | null
+  branchDraftKey?: string
+  onBranchDraftSaved?: () => void
+  activeTrials?: boolean
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
+  const [branchDialog, setBranchDialog] = useState(false)
+  const branchTrigger = useRef<HTMLButtonElement>(null)
   const catalog = useQuery({ queryKey: ['worlds'], queryFn: api.listWorlds })
   const projects = useQuery({ queryKey: projectsKey, queryFn: listProjects, enabled: isStaticMode(), retry: false })
   const branches = useQuery({ queryKey: worldBranchesKey(scope.id), queryFn: () => api.listBranches(scope.id),
@@ -34,7 +43,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
   const branchOptions = new Map((branches.data ?? []).map(item => [item.name, item.description]))
   if (scope.branch && !branchOptions.has(scope.branch)) branchOptions.set(scope.branch, undefined)
 
-  const changeBranch = (branch: string) => {
+  const changeBranch = (branch: string, created = false) => {
     const next = new URLSearchParams(search)
     let target = pathname
     const overview = worldOverviewPath(scope.id)
@@ -51,6 +60,10 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
       next.delete('from')
     }
     for (const key of ['draft', 'climateResult', 'trial', 'pack', 'doc', 'layer', 'focus']) next.delete(key)
+    if (created) {
+      next.set('result', 'official')
+      next.delete('trialEngine')
+    }
     if (branch) next.set('branch', branch)
     else next.delete('branch')
     navigate({ pathname: target, search: next.toString() })
@@ -76,6 +89,9 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
             {[...branchOptions.keys()].map(name => <option key={name} value={name}>{name}</option>)}
           </select> : <span className="truncate text-slate-200">{branchName}</span>}
         </label>
+        {!isStaticMode() && <button ref={branchTrigger} type="button"
+          className="atlas-tool-button atlas-lab-button shrink-0 whitespace-nowrap"
+          onClick={() => setBranchDialog(true)}>{t('context.saveAsBranch')}</button>}
       </>}
       {draftCount > 0 && <button type="button" data-testid="workspace-dirty"
         onClick={onEditDraft}
@@ -84,5 +100,12 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
       </button>}
     </div>
     <div id={WORLD_CONTEXT_CONTROLS_ID} className="ml-auto min-w-0 max-w-full empty:hidden" />
+    {branchDialog && <WorldBranchDialog world={scope.id} parent={scope.branch} planet={planet}
+      activeTrials={activeTrials}
+      draftKey={branchDraftKey} onDraftSaved={onBranchDraftSaved} onCreated={name => changeBranch(name, true)}
+      onClose={() => {
+        setBranchDialog(false)
+        branchTrigger.current?.focus()
+      }} />}
   </div>
 }

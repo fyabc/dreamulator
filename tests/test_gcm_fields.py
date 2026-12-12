@@ -210,6 +210,12 @@ def test_engine_resolves_climate_source(tmp_path: Path) -> None:
     assert _engine(tmp_path, "plain")._climate_source() is ClimateSource.ENGINE
     assert _engine(tmp_path, None)._climate_source() is ClimateSource.ENGINE
 
+    root_pin = tmp_path / "layers/climate/input" / GCM_FIELDS_FILENAME
+    save_field_set(root_pin, _field_set(_mesh()))
+    assert _engine(tmp_path, None)._climate_source() is ClimateSource.GCM
+    assert _engine(tmp_path, "plain")._climate_source() is ClimateSource.ENGINE
+    assert _engine(tmp_path, "plain").find_input(GCM_FIELDS_FILENAME) is None
+
 
 def test_engine_applies_pinned_climate_or_explains_why_not(tmp_path: Path) -> None:
     branch_dir = BranchManager(tmp_path).create_branch("gcm-t42", "climate", climate_source="gcm")

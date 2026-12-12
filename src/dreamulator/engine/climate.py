@@ -38,6 +38,7 @@ from dreamulator.engine.physical_inputs import (
     resolve_and_apply_physical_parameters,
     stellar_epoch_mean_anomaly_deg,
 )
+from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, local_gcm_pin
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.models.branch import BranchMetadata, ClimateSource
 from dreamulator.models.layers import Layer
@@ -92,7 +93,7 @@ class ClimateEngine(BaseEngine):
     optional_input_files = [
         "terrain_config.yaml",  # → geological input (climate tuning knobs; defaults ok)
         "elevation_imports.yaml",  # authored elevation contract, including the sea datum
-        "gcm_fields.msgpack.gz",  # → climate input of a climate_source: gcm branch
+        GCM_FIELDS_FILENAME,
         CLIMATE_FORCING_FILENAME,
     ]
     output_files = [
@@ -589,7 +590,9 @@ class ClimateEngine(BaseEngine):
         return None
 
     def _climate_source(self) -> ClimateSource:
-        """The branch's ``climate_source`` (root builds always simulate)."""
+        """Read the local pin or the imported climate branch's metadata."""
+        if local_gcm_pin(self.maps_output_dir.parent):
+            return ClimateSource.GCM
         branch = self._branch_name()
         if branch is None:
             return ClimateSource.ENGINE
@@ -600,6 +603,21 @@ class ClimateEngine(BaseEngine):
             return ClimateSource.ENGINE
         return BranchMetadata.model_validate(data).climate_source
 
+    def find_input(self, relative_path: str) -> Path | None:
+        """Limit pinned fields to the build scope and retain inherited forcing."""
+        if relative_path == GCM_FIELDS_FILENAME:
+            if self._climate_source() is ClimateSource.GCM:
+                path = self.maps_output_dir.parent / "layers" / "climate" / "input" / relative_path
+                return path if path.is_file() else None
+            return None
+        if relative_path == CLIMATE_FORCING_FILENAME and local_gcm_pin(self.maps_output_dir.parent):
+            from dreamulator.resolver import LayerResolver
+
+            return LayerResolver(self.world_dir, self._branch_name()).find_input_file(
+                Layer.CLIMATE, relative_path
+            )
+        return super().find_input(relative_path)
+
     def _apply_pinned_gcm_climate(self, mesh: CVTMesh) -> dict[str, object] | str:
         """Write the branch's pinned GCM field set onto ``mesh``.
 
@@ -608,7 +626,6 @@ class ClimateEngine(BaseEngine):
         on a different mesh (the parent terrain changed since the GCM run).
         """
         from dreamulator.gcm.fields import (
-            GCM_FIELDS_FILENAME,
             StaleFieldSetError,
             apply_field_set,
             load_field_set,

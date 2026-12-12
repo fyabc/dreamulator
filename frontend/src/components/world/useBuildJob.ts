@@ -16,6 +16,8 @@ export type BuildScope = { startLayer: string | null } | { full: true }
 export interface UseBuildJobOptions {
   /** Poll the job status and allow starting one; the map bar passes `!isStaticMode()`. Default `true`. */
   enabled?: boolean
+  /** Accept another operation that publishes through the same build queue. */
+  startJob?: () => Promise<BuildJob>
   /**
    * Called once after a job stops or its stored id no longer resolves, after every
    * query of the world has been invalidated. `startedHere` tells whether the mutation
@@ -78,7 +80,15 @@ export function useBuildJob(
   }
   const [jobId, setJobId] = useState<string | null>(() => readStoredJob(storageKey))
   /** Only a build started on this mount may switch the viewer to the official result. */
-  const startedHere = useRef(false)
+  const startedHere = useRef<string | null>(null)
+  useEffect(() => {
+    const track = (event: Event) => {
+      const { key, id } = (event as CustomEvent<{ key: string; id: string }>).detail
+      if (key === storageKey) setJobId(id)
+    }
+    window.addEventListener('dreamulator:build-started', track)
+    return () => window.removeEventListener('dreamulator:build-started', track)
+  }, [storageKey])
 
   const status = useQuery({
     queryKey: buildJobKey(world, jobId),
@@ -102,9 +112,9 @@ export function useBuildJob(
   const { active, lost, terminal } = resolveBuildJobState({ id: jobId, data: job, error: statusError })
 
   const start = useMutation({
-    mutationFn: () => api.startBuildJob(world, startOptions),
+    mutationFn: options?.startJob ?? (() => api.startBuildJob(world, startOptions)),
     onSuccess: (created) => {
-      startedHere.current = true
+      startedHere.current = created.id
       queryClient.setQueryData(buildJobKey(world, created.id), created)
       setJobId(created.id)
       try {
@@ -112,6 +122,9 @@ export function useBuildJob(
       } catch {
         // The job still runs; only its id is lost across reloads.
       }
+      window.dispatchEvent(new CustomEvent('dreamulator:build-started', {
+        detail: { key: storageKey, id: created.id },
+      }))
     },
   })
 
@@ -135,7 +148,9 @@ export function useBuildJob(
     void queryClient.invalidateQueries({
       predicate: ({ queryKey }) => queryKey[0] !== 'buildJob' && queryKey[1] === world,
     })
-    onFinishedRef.current?.(terminal ? job ?? null : null, { startedHere: startedHere.current, lost })
+    onFinishedRef.current?.(terminal ? job ?? null : null, {
+      startedHere: jobId !== null && startedHere.current === jobId, lost,
+    })
   }, [settled, terminal, lost, job, world, queryClient])
 
   return { job, statusError, hasId: jobId !== null, active, lost, terminal, start, startOptions }

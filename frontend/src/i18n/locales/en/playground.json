@@ -109,6 +109,31 @@
       "speed": "Run speed",
       "framesPerSecond": "map updates/s"
     },
+    "adopt": {
+      "label": "Use as official climate",
+      "apiOnly": "Use the local API app to save official climate.",
+      "firstYear": "Complete one model year to use its result.",
+      "changedInputs": "The trial inputs differ from this branch. Run EPS with the branch inputs.",
+      "inherited": "This branch cannot store formal climate. Save the result to a new branch.",
+      "confirm": "Use the latest complete model year (year {{year}}) as official climate. Ecology and other downstream layers will need a rebuild on the destination branch.",
+      "destination": "Save destination",
+      "apply": "Save to current branch",
+      "saveAs": "Save as new branch",
+      "openBranch": "Open in new tab",
+      "branch_exists": "This branch name is taken. Choose a different name.",
+      "saving": "Saving official climate…",
+      "saved": "Model year {{year}} was saved to {{branch}}.",
+      "eps_window_changed": "The complete climate window changed. Select Use as official climate again.",
+      "eps_archive_size": "This climate result is too large to save.",
+      "trial_busy": "A build is in progress. Try again when it finishes.",
+      "trial_source_changed": "The trial branch or map is unavailable. Check the source and try again.",
+      "eps_publish_failed": "Could not write the official climate. Try again.",
+      "eps_raster_unavailable": "The branch has no official elevation map to verify against.",
+      "eps_raster_mismatch": "The trial terrain differs from the branch's official heightmap. Check the branch and terrain version.",
+      "eps_mesh_mismatch": "The trial terrain differs from the branch's model grid. Check the branch and terrain version.",
+      "reference_anchor": "The reference world's base branch is read-only.",
+      "failed": "Could not adopt the climate result. {{reason}}"
+    },
     "initialization": {
       "zeroCo2": "The fast climate estimate requires positive CO₂. This run starts at the fixed temperature of 288 K."
     },
@@ -136,12 +161,15 @@
       "clearError": "Could not delete the browser checkpoint. Try clearing it again.",
       "downloadError": "Could not download the checkpoint.",
       "uploadError": "Could not read this file. Choose an EPS checkpoint downloaded from Dreamulator.",
-      "surfaceUnavailable": "The terrain used by the checkpoint is unavailable."
+      "surfaceUnavailable": "The terrain used by the checkpoint is unavailable.",
+      "surfaceChanged": "The heightmap differs from the version recorded in this checkpoint. Restore the matching terrain to resume."
     },
     "temperature": "2 m air temperature",
     "world": {
       "resolution": "Model resolution",
       "runGrid": "Run grid",
+      "surfaceSource": "Run terrain",
+      "surface": { "mesh": "Model grid", "raster": "Heightmap" },
       "description": "Uses the current terrain, stellar orbit and atmosphere on the selected Gaussian grid and shows the current temperature and wind.",
       "inputUnavailable": "Requires map terrain and the body's gravity, rotation, tilt, stellar orbit and atmospheric pressure.",
       "forcing": "World inputs for this run",

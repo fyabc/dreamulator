@@ -419,6 +419,8 @@ export const staticApi = {
     })
   },
   saveClimateTrialBranch: async (): Promise<never> => notAvailable('saveClimateTrialBranch'),
+  adoptEpsClimate: async (): Promise<never> => notAvailable('adoptEpsClimate'),
+  createBranch: async (): Promise<never> => notAvailable('createBranch'),
   listSavedClimateTrials: async (world: string) => {
     const { getProject } = await import('../projects/projectStore')
     return (await getProject(world))?.climateTrials?.map(trial => trial.metadata) ?? []

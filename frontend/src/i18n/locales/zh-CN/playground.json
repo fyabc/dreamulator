@@ -106,6 +106,31 @@
       "stepsPerSecond": "步/秒",
       "framesPerSecond": "地图更新/秒"
     },
+    "adopt": {
+      "label": "采用为正式气候",
+      "apiOnly": "请在本机 API 版保存正式气候。",
+      "firstYear": "完成一个模式年后即可采用。",
+      "changedInputs": "本次试算的输入与当前分支不同。请使用分支参数重新运行。",
+      "inherited": "当前分支不能写入正式气候，可另存为新分支。",
+      "confirm": "采用最近完成的第 {{year}} 个模式年作为正式气候。目标分支的生态等下游层需要重算。",
+      "destination": "保存位置",
+      "apply": "保存到当前分支",
+      "saveAs": "另存为新分支",
+      "openBranch": "在新标签页打开",
+      "branch_exists": "此分支名称已被使用，请换一个名称。",
+      "saving": "正在保存正式气候…",
+      "saved": "第 {{year}} 模式年已保存到「{{branch}}」。",
+      "eps_window_changed": "已完成的统计窗口发生变化，请重新选择「采用为正式气候」。",
+      "eps_archive_size": "气候成果超过可保存的大小。",
+      "trial_busy": "另一项构建正在进行，请稍后重试。",
+      "trial_source_changed": "无法读取试算所用的分支或地图，请重新检查。",
+      "eps_publish_failed": "未能写入正式气候，请重试。",
+      "eps_raster_unavailable": "当前分支缺少可校验的正式高程图。",
+      "eps_raster_mismatch": "试算地形与当前分支的正式高程图不一致。请检查分支和地形版本。",
+      "eps_mesh_mismatch": "试算地形与当前分支的模型网格不一致。请检查分支和地形版本。",
+      "reference_anchor": "参照世界的基础分支只读。",
+      "failed": "未能采用正式气候。{{reason}}"
+    },
     "initialization": {
       "zeroCo2": "快速气候温度估算需要正的 CO₂ 浓度。本次用固定 288 K 起步。"
     },
@@ -132,12 +157,15 @@
       "clearError": "未能删除浏览器中的续跑断点，请再次清除。",
       "downloadError": "无法下载续跑断点。",
       "uploadError": "无法读取此文件。请选择 Dreamulator 下载的 EPS 断点。",
-      "surfaceUnavailable": "缺少断点使用的地表，暂时无法恢复。"
+      "surfaceUnavailable": "缺少断点使用的地表，暂时无法恢复。",
+      "surfaceChanged": "当前高程图与断点记录的版本不同。请切回对应地形后再恢复。"
     },
     "temperature": "2 米气温",
     "world": {
       "resolution": "模式分辨率",
       "runGrid": "运行网格",
+      "surfaceSource": "运行地形",
+      "surface": { "mesh": "模型网格", "raster": "高程图" },
       "description": "读取当前地表、恒星轨道和大气输入，在所选高斯网格上运行并显示当前气温和风场。",
       "inputUnavailable": "需要地图地表，以及天体的重力、自转、倾角、恒星轨道和大气压。",
       "forcing": "本次运行的世界参数",

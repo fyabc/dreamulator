@@ -105,7 +105,7 @@ class CivilizationEngine(BaseEngine):
     )
     requires = ["ecology", "climate", "geological"]
     input_files: list[str] = []
-    optional_input_files: list[str] = ["sky_culture.yaml"]
+    optional_input_files: list[str] = ["sky_culture.yaml", "climate_summary.yaml"]
     output_files = [
         "habitability_summary.yaml",
         "civilization_seed_candidates.yaml",

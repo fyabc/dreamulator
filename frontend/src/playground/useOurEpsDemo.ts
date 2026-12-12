@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EpsInputReader, EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { defaultStockSpectralResolution, type StockSpectralResolution } from '../eps/stockSpectralGrid'
-import { restoreStockMapInput, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
+import { EpsRasterChangedError, restoreStockMapInput, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import { epsTemperatureField, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveGrid, type EpsTemperatureKind } from './epsLiveClimate'
-import type { EpsMapEnvironment } from '../eps/mapSurface'
+import type { EpsMapEnvironment, EpsMapInput } from '../eps/mapSurface'
 import type { EpsBalance } from '../eps/stockMapBalance'
 import { initialLayerState, withWindSpeedArrows } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
@@ -19,12 +19,13 @@ import { useGcmInitializationSettings } from '../stores/gcmInitializationSetting
 const loadOurEpsDemo = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   ? () => import('./ourEpsPreview') : null
 type CheckpointInfo = { step: number; year?: number }
-type CheckpointError = 'readError' | 'writeError' | 'uploadError' | 'downloadError' | 'clearError' | 'surfaceUnavailable'
+type CheckpointError = 'readError' | 'writeError' | 'uploadError' | 'downloadError' | 'clearError' | 'surfaceUnavailable' | 'surfaceChanged'
 type EpsPeriodSelection = 'current' | 'annual' | number
 
 /** Prefer the terrain used by the saved run, even when the map displays another source. */
 function checkpointReader(source: EpsMapSource | null, checkpoint: StockMapCheckpoint) {
-  return checkpoint.surfaceKind ? source?.readers[checkpoint.surfaceKind] : source?.read
+  if (checkpoint.surfaceKind === 'raster' && !checkpoint.rasterSource) return source?.legacyRaster
+  return checkpoint.surfaceKind ? source?.readers[checkpoint.surfaceKind] : source?.legacyRead
 }
 
 function initialDemoLayers(): LayerState {
@@ -38,6 +39,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const [resolution, setResolution] = useState<StockSpectralResolution>(defaultStockSpectralResolution)
   const [runResolution, setRunResolution] = useState<StockSpectralResolution | null>(null)
   const [runEnvironment, setRunEnvironment] = useState<EpsMapEnvironment | null>(null)
+  const [runSurface, setRunSurface] = useState<EpsMapInput['surface']['kind'] | null>(null)
   const [initialization, setInitialization] = useState<GcmInitialization | null>(null)
   const [balance, setBalance] = useState<EpsBalance | null>(null)
   const [archiveYear, setArchiveYear] = useState<number | null>(null)
@@ -109,6 +111,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     setStatus('idle')
     setRunResolution(null)
     setRunEnvironment(null)
+    setRunSurface(null)
     setInitialization(null)
     setBalance(null)
     setArchiveYear(null)
@@ -195,17 +198,20 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     setCheckpointError(null)
     setRunResolution(selectedResolution)
     setRunEnvironment(null)
+    setRunSurface(null)
     setInitialization(null)
     setBalance(null)
     setArchiveYear(null)
     setExportStatus(null)
     setStatus('loading')
     setVisible(true)
-    void loadOurEpsDemo().then(({ startOurEpsPreview }) => {
+    void loadOurEpsDemo().then(async ({ startOurEpsPreview }) => {
       if (request.signal.aborted) return
-      const source = readInput()
+      const source = await readInput()
+      if (request.signal.aborted) return
       const input = restart ? restoreStockMapInput(source, restart) : source
       setRunEnvironment({ radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing })
+      setRunSurface(input.surface.kind)
       control.current = startOurEpsPreview(input, selectedResolution, checkpointScope, initializationStrategy, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
         initialization: setInitialization,
@@ -229,7 +235,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       }, restart, persistRestart)
     }).catch(reason => {
       if (request.signal.aborted) return
-      setError(reason instanceof Error ? reason.message : String(reason))
+      if (reason instanceof EpsRasterChangedError) setCheckpointError('surfaceChanged')
+      else setError(reason instanceof Error ? reason.message : String(reason))
       setStatus('failed')
     })
   }, [checkpointScope, closeWorker, enabled, resolution, source?.raster])
@@ -303,16 +310,23 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       }
     }
   }
-  /** Download the selected run's latest complete orbit, leaving the Worker running. */
-  const exportClimate = async () => {
+  /** Read a completed orbit from the selected run, leaving the Worker running. */
+  const readClimateArchive = async (year: number) => {
     const worker = control.current
     const request = pending.current
-    if (!worker || !request || !checkpointScope || !archiveYear || exportStatus === 'exporting') return
+    if (!worker || !request) return null
+    const archive = await worker.exportClimate(year)
+    return request.signal.aborted ? null : archive
+  }
+  /** Download the selected run's latest complete orbit. */
+  const exportClimate = async () => {
+    const request = pending.current
+    if (!request || !checkpointScope || !archiveYear || exportStatus === 'exporting') return
     setExportStatus('exporting')
     try {
-      const archive = await worker.exportClimate(archiveYear)
-      if (!archive) throw new Error('No complete EPS climate window')
+      const archive = await readClimateArchive(archiveYear)
       if (request.signal.aborted) return
+      if (!archive) throw new Error('No complete EPS climate window')
       const world = (JSON.parse(checkpointScope) as string[])[0]
       downloadBlob(archive, `${world}-eps-year-${archiveYear}.json`)
       setExportStatus(null)
@@ -323,8 +337,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   return { enabled, active, status, runLocked, result, monthlyMeans, annualMean, selection, period, selectPeriod, displayed, windSpeedAvailable,
     checkpointPending, checkpointInfo, checkpointError: checkpointError ?? (pendingSurface ? 'surfaceUnavailable' : null),
     downloadCheckpoint, uploadCheckpoint, uploading, uploadReady, clearing,
-    archiveYear, exportClimate, exportStatus,
-    error, device, surface, resolution, setResolution, runResolution, runEnvironment, initialization, balance, grid, layers, setLayers,
+    archiveYear, exportClimate, exportStatus, readClimateArchive,
+    error, device, surface, resolution, setResolution, runResolution, runEnvironment, runSurface, initialization, balance, grid, layers, setLayers,
     smooth, setSmooth, terrain, koppenYear, mapRaster, temperatureKind, setTemperatureKind, rates, countRenderedFrame,
     start, stop, exit, clear, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
