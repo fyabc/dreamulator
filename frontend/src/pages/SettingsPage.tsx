@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import ComputeDeviceSettings from '../components/compute/ComputeDeviceSettings'
@@ -9,6 +10,8 @@ import {
   type CrossScaleZoomKey,
 } from '../stores/crossScaleZoomSettings'
 import { inspectorDetailKeys, useMapDisplaySettings } from '../stores/mapDisplaySettings'
+import { useGcmInitializationSettings } from '../stores/gcmInitializationSettings'
+import { isGcmInitializationStrategy } from '../eps/mapInitialization'
 
 const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
   { key: 'stellarToGlobe', labelKey: 'settings.zoom.stellarToGlobe' },
@@ -21,6 +24,9 @@ const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
 
 export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation('common')
+  const gcmStrategyHelp = useId()
+  const gcmStrategy = useGcmInitializationSettings((state) => state.strategy)
+  const setGcmStrategy = useGcmInitializationSettings((state) => state.setStrategy)
   const { enabled: devMode, forced: devModeForced } = useDeveloperMode()
   const setDevMode = useDevModeStore((s) => s.setDevMode)
   const experimental = useExperimentalStore((s) => s.experimental)
@@ -51,6 +57,23 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
           <LanguageSwitcher />
         </div>
       </section>
+
+      {import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1' && (
+        <section className={card}>
+          <label className="block max-w-sm space-y-2">
+            <span className="block text-base font-medium text-gray-100">{t('settings.gcmInitialization.label')}</span>
+            <select value={gcmStrategy} aria-describedby={gcmStrategyHelp} onChange={(event) => {
+              const strategy = event.target.value
+              if (isGcmInitializationStrategy(strategy)) setGcmStrategy(strategy)
+            }} className="w-full rounded border border-space-border bg-space-bg px-2.5 py-1.5 text-sm text-gray-200
+              focus-visible:outline focus-visible:outline-neon-cyan">
+              <option value="fast">{t('settings.gcmInitialization.fast')}</option>
+              <option value="fixed288">{t('settings.gcmInitialization.fixed288')}</option>
+            </select>
+          </label>
+          <p id={gcmStrategyHelp} className="text-xs text-gray-400">{t('settings.gcmInitialization.help')}</p>
+        </section>
+      )}
 
       {/* Map display (terrain relief, flow particles) */}
       <section className={card}>

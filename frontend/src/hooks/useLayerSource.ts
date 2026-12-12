@@ -9,6 +9,9 @@ import { layerSourcePlan, type LayerSourceKind } from '../viewers/map/layerSourc
 import type { PlanetViewState } from '../viewers/map/usePlanetViewState'
 import type { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
 import type { ColorMode } from '../viewers/map/types'
+import type { OurEpsDemo } from '../playground/useOurEpsDemo'
+import { activeMainLayerId } from '../components/map/layerStateInit'
+import { epsSmoothWidth } from '../viewers/map/epsElevation'
 
 export interface LayerSourceOption {
   id: string
@@ -26,6 +29,7 @@ export interface LayerSourceModel {
   pending: boolean
   /** The selected source failed to load; the picture fell back to another one. */
   failed: boolean
+  failureHint?: string
   onChange: (id: string) => void
 }
 
@@ -33,9 +37,30 @@ export interface LayerSourceModel {
 export function useLayerSource(
   vs: PlanetViewState,
   display: ReturnType<typeof useMapDisplayLayers>,
-  hidden: boolean,
+  eps: OurEpsDemo | null,
+  epsRaster: { pending: boolean; failed: 'prepare' | 'classify' | null },
 ): LayerSourceModel | null {
   const { t, i18n } = useTranslation('map')
+  const formatCells = (count: number) => new Intl.NumberFormat(i18n.language).format(count)
+  if (eps) {
+    const layer = activeMainLayerId(eps.layers)
+    const grid = eps.displayed?.live.grid
+    if (!grid || (layer !== 'temperature' && layer !== 'windSpeed' && layer !== 'koppen')) return null
+    return {
+      kind: 'climate',
+      value: eps.smooth ? 'smooth' : 'grid',
+      options: [
+        { id: 'grid', label: t('source.mesh'),
+          hint: t('source.hintMesh', { cells: formatCells(grid.longitudeCount * grid.latitudeCentersDeg.length) }) },
+        { id: 'smooth', label: t('source.smooth', { tier: rasterTier(epsSmoothWidth) }), hint: t(layer === 'koppen' ? 'source.hintEpsKoppenSmooth'
+          : layer === 'temperature' && eps.temperatureKind !== 'lowest' ? 'source.hintEpsLapse' : 'source.hintEpsSmooth') },
+      ],
+      pending: epsRaster.pending,
+      failed: Boolean(epsRaster.failed),
+      failureHint: t(epsRaster.failed === 'classify' ? 'source.hintEpsKoppenFailed' : 'source.hintEpsLapseFailed'),
+      onChange: id => eps.setSmooth(id === 'smooth'),
+    }
+  }
   const layer = vs.activeMainLayer
   const smoothAvailable = vs.smoothAvailable && display.available.has(layer as ColorMode)
   const plan = layerSourcePlan({
@@ -49,9 +74,9 @@ export function useLayerSource(
     observedRaster: vs.koppenObservedRaster,
     observedDetail: vs.observedDetail && !vs.observedFailed,
   })
-  if (hidden || !plan) return null
+  if (!plan) return null
 
-  const cells = new Intl.NumberFormat(i18n.language).format(vs.cvtMesh?.cells.length ?? 0)
+  const cells = formatCells(vs.cvtMesh?.cells.length ?? 0)
   const describe = (id: string): LayerSourceOption => {
     switch (id) {
       case 'display': {

@@ -51,7 +51,7 @@ export default function LayerSourceSelect({ model }: { model: LayerSourceModel |
 
   const statusHint = (id: string, fallback: string) => {
     if (id !== model.value) return fallback
-    if (model.failed) return model.kind === 'observed' ? t('source.hintObservedFailed') : t('source.hintTruthFailed')
+    if (model.failed) return model.failureHint ?? (model.kind === 'observed' ? t('source.hintObservedFailed') : t('source.hintTruthFailed'))
     if (model.pending) return t('source.loading')
     return fallback
   }

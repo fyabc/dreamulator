@@ -80,6 +80,7 @@ export function epsTrialEnvironment(world: EpsMapEnvironment, overrides: TrialOv
   return {
     radiusM: overrides.radiusKm === undefined ? world.radiusM : (overrides.radiusKm ?? NaN) * 1000,
     gravityMPerS2: overrides.gravityMPerS2 === undefined ? world.gravityMPerS2 : overrides.gravityMPerS2 ?? NaN,
+    stellarTemperatureK: world.stellarTemperatureK,
     forcing,
   }
 }

@@ -16,6 +16,14 @@ describe('EPS map checkpoint files', () => {
     expect(Object.is(restored.monthlySums?.[0], -0)).toBe(true)
   })
 
+  it('preserves the effective initial temperature and rejects a malformed one', async () => {
+    const initialized = { ...checkpoint, initialization: { strategy: 'fast' as const, temperatureK: 291.375 } }
+    expect(await readStockMapCheckpointFile(encodeStockMapCheckpointFile(initialized))).toEqual(initialized)
+    await expect(readStockMapCheckpointFile(encodeStockMapCheckpointFile({
+      ...initialized, initialization: { strategy: 'fast', temperatureK: 0 },
+    }))).rejects.toThrow()
+  })
+
   it('rejects a climate statistics file and an invalid checkpoint envelope', async () => {
     await expect(readStockMapCheckpointFile(new Blob(['{"format":"dreamulator-eps-climate-v1"}']))).rejects.toThrow()
     await expect(readStockMapCheckpointFile(encodeStockMapCheckpointFile({...checkpoint, step: 0}))).rejects.toThrow()

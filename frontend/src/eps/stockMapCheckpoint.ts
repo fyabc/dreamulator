@@ -3,6 +3,7 @@ import type { EpsEnergyYear } from './stockMapBalance'
 import type { EpsClimateMeansCheckpoint } from './stockMapClimateMeans'
 import type { EpsMapInput, EpsMapEnvironment, EpsMapSurface } from './mapSurface'
 import type { StockSpectralResolution } from './stockSpectralGrid'
+import type { GcmInitialization } from './mapInitialization'
 
 export const stockMapSolverVersion = 'ourwebeps-stock-map-v2'
 export const stockMapMonthHistory = 12
@@ -20,6 +21,8 @@ export interface StockMapCheckpoint {
   readonly obliquityDeg: number
   /** Effective radius, gravity and forcing. Older checkpoints only record spin and obliquity here. */
   readonly environment?: EpsMapEnvironment
+  /** The effective initialization reconstructs the solver request checksum. */
+  readonly initialization?: GcmInitialization
   readonly state: string
   readonly monthlySums: Float32Array | null
   /** Surface diagnostics for a partial month. Older checkpoints lack this field. */
@@ -27,6 +30,8 @@ export interface StockMapCheckpoint {
   readonly pressureMonthlySums?: Float32Array | null
   readonly energyMonthlySums?: Float32Array | null
   readonly windMonthlySums?: Float32Array | null
+  readonly thermalMonthlySums?: Float32Array | null
+  readonly latestAirTemperature2mK?: Float32Array
   readonly energyYears?: readonly EpsEnergyYear[]
   readonly latestGlobalMeans?: EpsGlobalMeans
   readonly months: readonly EpsMonthlyFrame[]

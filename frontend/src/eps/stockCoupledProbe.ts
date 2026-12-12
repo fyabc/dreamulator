@@ -57,6 +57,7 @@ interface StockProbeComparison {
   readonly parameters: DryCoreConfig
   readonly clock: StockCoupledClock
   readonly seaLevelPressurePa?: number
+  readonly coldStartGroundTemperatureK?: number
 }
 
 /** Hash the UTF-8 bytes of a serialized stock input for checkpoint validation. */
@@ -141,7 +142,8 @@ export async function prepareStockComparisonRun({ comparison: comparisonText, su
     if (warmStartSha256 !== undefined || comparison.seaLevelPressurePa === undefined) {
       throw new Error('Stock cold start requires sea-level pressure and no imported restart')
     }
-    const rest = createStockRestAtmosphere({ ...parameters, referencePressurePa: comparison.seaLevelPressurePa }, terrain)
+    const rest = createStockRestAtmosphere({ ...parameters, referencePressurePa: comparison.seaLevelPressurePa }, terrain,
+      comparison.coldStartGroundTemperatureK)
     if (rest.parameters.referencePressurePa !== parameters.referencePressurePa
       || rest.parameters.referenceTemperatureK !== parameters.referenceTemperatureK) throw new Error('Stock cold dynamics do not match the rest state')
     /** Allocate one zeroed grid buffer for each radiation layer. */

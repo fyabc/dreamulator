@@ -7,12 +7,14 @@ type SpectralTransform = Awaited<ReturnType<typeof createT21WebGpuTransform>>
 type Spectra = Parameters<SpectralTransform['encodeTemperatureAndWind']>[1]
 type Columns = NonNullable<Awaited<ReturnType<typeof createStockColumnWebGpu>>['batched']>['surfaceClimateView']
 type Winds = { buffer: GPUBuffer; eastOffsetBytes: number; northOffsetBytes: number }
+type FieldView = { buffer: GPUBuffer; offsetBytes: number }
 const floatBytes = Float32Array.BYTES_PER_ELEMENT
 const temperatureOriginK = 273.15
 
 /** Accumulate display spectra and the column's surface diagnostics on the device. */
 export async function createStockMapMonthlyWebGpu(device: GPUDevice, spectra: Spectra & { logPressureOffsetBytes: number },
-  columns: Columns, winds: Winds, points: number, reducePressure: ReturnType<typeof createStockSeaLevelPressure>) {
+  columns: Columns, winds: Winds, points: number, reducePressure: ReturnType<typeof createStockSeaLevelPressure>,
+  skin: FieldView, seaIce: FieldView) {
   const valuesPerPlane = 2 * T21_MODE_COUNT
   const planeBytes = valuesPerPlane * floatBytes
   const spectralValues = 3 * valuesPerPlane
@@ -23,12 +25,16 @@ export async function createStockMapMonthlyWebGpu(device: GPUDevice, spectra: Sp
   const energyBytes = 2 * points * floatBytes
   const windOffsetBytes = energyOffsetBytes + energyBytes
   const windBytes = points * floatBytes
-  const size = windOffsetBytes + windBytes
+  const thermalOffsetBytes = windOffsetBytes + windBytes
+  const thermalBytes = 2 * points * floatBytes
+  const size = thermalOffsetBytes + thermalBytes
   const wgsl = device.createShaderModule({ label: 'EPS monthly climate', code: `
 @group(0) @binding(0) var<storage, read> current: array<f32>;
 @group(0) @binding(1) var<storage, read_write> sums: array<f32>;
 @group(0) @binding(2) var<storage, read> columns: array<f32>;
 @group(0) @binding(3) var<storage, read> winds: array<f32>;
+@group(0) @binding(4) var<storage, read> skin: array<f32>;
+@group(0) @binding(5) var<storage, read> seaIce: array<f32>;
 
 @compute @workgroup_size(64)
 fn sampleWind(@builtin(global_invocation_id) id: vec3u) {
@@ -53,6 +59,8 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
     sums[${spectralValues + valuesPerPlane + points}u + i] += columns[${columns.precipitationOffsetBytes / floatBytes}u + i];
     sums[${energyOffsetBytes / floatBytes}u + i] += columns[${columns.toaOffsetBytes / floatBytes}u + i];
     sums[${energyOffsetBytes / floatBytes + points}u + i] += columns[${columns.surfaceHeatOffsetBytes / floatBytes}u + i];
+    sums[${thermalOffsetBytes / floatBytes}u + i] += skin[${skin.offsetBytes / floatBytes}u + i] - ${temperatureOriginK};
+    sums[${thermalOffsetBytes / floatBytes + points}u + i] += seaIce[${seaIce.offsetBytes / floatBytes}u + i];
   }
 }
 ` })
@@ -63,6 +71,7 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
   const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
     { binding: 0, resource: { buffer: spectra.buffer } }, { binding: 1, resource: { buffer } },
     { binding: 2, resource: { buffer: columns.buffer } },
+    { binding: 4, resource: { buffer: skin.buffer } }, { binding: 5, resource: { buffer: seaIce.buffer } },
   ] })
   const windGroup = device.createBindGroup({ layout: windPipeline.getBindGroupLayout(0), entries: [
     { binding: 1, resource: { buffer } }, { binding: 3, resource: { buffer: winds.buffer } },
@@ -72,6 +81,7 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
   const pressureReadOffset = 5 * points * floatBytes
   const energyReadOffset = pressureReadOffset + 2 * planeBytes
   const windReadOffset = energyReadOffset + energyBytes
+  const thermalReadOffset = windReadOffset + windBytes
 
   /** Decode a mean spectrum from the two interleaved coefficient channels. */
   function meanSpectrum(values: Float32Array, offset: number, steps: number) {
@@ -80,10 +90,10 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
   }
 
   return {
-    outputBytes: windReadOffset + windBytes,
+    outputBytes: thermalReadOffset + thermalBytes,
     /** Seed both accumulators with the first formal step from the cold-start solver. */
     seed(encoder: GPUCommandEncoder, temperature: Float64Array, convective: Float64Array, stratiform: Float64Array,
-      toa: Float64Array, surfaceHeat: Float64Array) {
+      toa: Float64Array, surfaceHeat: Float64Array, skinK: Float32Array, iceFraction: Float64Array) {
       encoder.copyBufferToBuffer(spectra.buffer, spectra.temperatureOffsetBytes, buffer, 0, planeBytes)
       encoder.copyBufferToBuffer(spectra.buffer, spectra.vorticityOffsetBytes, buffer, planeBytes, planeBytes)
       encoder.copyBufferToBuffer(spectra.buffer, spectra.divergenceOffsetBytes, buffer, 2 * planeBytes, planeBytes)
@@ -98,10 +108,14 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
       energy.set(toa)
       energy.set(surfaceHeat, points)
       device.queue.writeBuffer(buffer, energyOffsetBytes, energy)
+      const thermal = new Float32Array(2 * points)
+      thermal.set(skinK.map(value => value - temperatureOriginK))
+      thermal.set(iceFraction, points)
+      device.queue.writeBuffer(buffer, thermalOffsetBytes, thermal)
     },
     /** Restore the partial month without converting the original float32 sums. */
     restore(spectralSums: Float32Array, surfaceSums?: Float32Array | null, pressureSums?: Float32Array | null,
-      energySums?: Float32Array | null, windSums?: Float32Array | null) {
+      energySums?: Float32Array | null, windSums?: Float32Array | null, thermalSums?: Float32Array | null) {
       if (!(spectralSums instanceof Float32Array) || spectralSums.length !== spectralValues
         || !spectralSums.every(Number.isFinite)) throw new TypeError('Invalid EPS monthly checkpoint sums')
       if (surfaceSums != null && (!(surfaceSums instanceof Float32Array) || surfaceSums.length !== 2 * points
@@ -126,6 +140,13 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
           || !windSums.every(value => Number.isFinite(value) && value >= 0)) throw new TypeError('Invalid EPS monthly wind sums')
         device.queue.writeBuffer(buffer, windOffsetBytes, windSums.slice())
       }
+      if (thermalSums != null) {
+        if (!(thermalSums instanceof Float32Array) || thermalSums.length !== 2 * points
+          || !thermalSums.every(Number.isFinite) || thermalSums.subarray(points).some(value => value < 0)) {
+          throw new TypeError('Invalid EPS monthly surface temperature checkpoint sums')
+        }
+        device.queue.writeBuffer(buffer, thermalOffsetBytes, thermalSums.slice())
+      }
     },
     /** Read the incomplete month at a paused batch boundary. */
     async checkpoint() {
@@ -140,7 +161,8 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
           pressureSums: values.slice(spectralValues, spectralValues + valuesPerPlane),
           surfaceSums: values.slice(spectralValues + valuesPerPlane, energyOffsetBytes / floatBytes),
           energySums: values.slice(energyOffsetBytes / floatBytes, windOffsetBytes / floatBytes),
-          windSums: values.slice(windOffsetBytes / floatBytes) }
+          windSums: values.slice(windOffsetBytes / floatBytes, thermalOffsetBytes / floatBytes),
+          thermalSums: values.slice(thermalOffsetBytes / floatBytes) }
       } finally {
         readback.destroy()
       }
@@ -169,6 +191,7 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
       encoder.copyBufferToBuffer(buffer, 0, output, pressureReadOffset + planeBytes, planeBytes)
       encoder.copyBufferToBuffer(buffer, energyOffsetBytes, output, energyReadOffset, energyBytes)
       encoder.copyBufferToBuffer(buffer, windOffsetBytes, output, windReadOffset, windBytes)
+      encoder.copyBufferToBuffer(buffer, thermalOffsetBytes, output, thermalReadOffset, thermalBytes)
       encoder.clearBuffer(buffer)
     },
     /** Read the sum excluding the closing step, whose winds are read from the live snapshot. */
@@ -185,12 +208,17 @@ fn sample(@builtin(global_invocation_id) id: vec3u) {
       }
     },
     /** Convert the surface sums appended after the three display planes to monthly products. */
-    readSurfaceClimate(values: Float32Array, steps: number, secondsPerStep: number, pressureComplete: boolean) {
+    readSurfaceClimate(values: Float32Array, steps: number, secondsPerStep: number, pressureComplete: boolean, thermalComplete: boolean) {
+      const thermalStart = thermalReadOffset / floatBytes
       return {
         airTemperature2mK: values.subarray(3 * points, 4 * points).map(sum => sum / steps + temperatureOriginK),
         precipitationMm: values.subarray(4 * points, 5 * points).map(sum => sum * secondsPerStep),
         ...(pressureComplete && { seaLevelPressureHpa: Float32Array.from(reducePressure(
           meanSpectrum(values, 5 * points, steps), meanSpectrum(values, 5 * points + valuesPerPlane, steps))) }),
+        ...(thermalComplete && {
+          surfaceTemperatureK: values.subarray(thermalStart, thermalStart + points).map(sum => sum / steps + temperatureOriginK),
+          seaIceFraction: values.subarray(thermalStart + points, thermalStart + 2 * points).map(sum => Math.min(1, sum / steps)),
+        }),
       }
     },
   }

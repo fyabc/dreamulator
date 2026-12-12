@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EpsInputReader, EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { defaultStockSpectralResolution, type StockSpectralResolution } from '../eps/stockSpectralGrid'
 import { restoreStockMapInput, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
-import type { EpsLiveGrid } from './epsLiveClimate'
+import { epsTemperatureField, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveGrid, type EpsTemperatureKind } from './epsLiveClimate'
 import type { EpsMapEnvironment } from '../eps/mapSurface'
 import type { EpsBalance } from '../eps/stockMapBalance'
 import { initialLayerState, withWindSpeedArrows } from '../components/map/layerStateInit'
@@ -11,7 +11,10 @@ import type { EpsPreviewFrame, EpsPreviewMean, EpsPreviewStatus } from './epsPre
 import type { startOurEpsPreview } from './ourEpsPreview'
 import { deleteEpsCheckpoint, loadEpsCheckpoint } from './epsCheckpointStore'
 import { encodeStockMapCheckpointFile, readStockMapCheckpointFile } from '../eps/stockMapCheckpointFile'
+import { useEpsMapRaster } from '../viewers/map/useEpsMapRaster'
 import { downloadBlob } from '../utils/downloadBlob'
+import type { GcmInitialization } from '../eps/mapInitialization'
+import { useGcmInitializationSettings } from '../stores/gcmInitializationSettings'
 
 const loadOurEpsDemo = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   ? () => import('./ourEpsPreview') : null
@@ -35,10 +38,15 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const [resolution, setResolution] = useState<StockSpectralResolution>(defaultStockSpectralResolution)
   const [runResolution, setRunResolution] = useState<StockSpectralResolution | null>(null)
   const [runEnvironment, setRunEnvironment] = useState<EpsMapEnvironment | null>(null)
+  const [initialization, setInitialization] = useState<GcmInitialization | null>(null)
   const [balance, setBalance] = useState<EpsBalance | null>(null)
   const [archiveYear, setArchiveYear] = useState<number | null>(null)
   const [exportStatus, setExportStatus] = useState<'exporting' | 'failed' | null>(null)
   const [grid, setGrid] = useState<EpsLiveGrid | null>(null)
+  const [runRaster, setRunRaster] = useState<EpsMapSource['raster']>(null)
+  const [terrain, setTerrain] = useState<EpsDisplayTerrain | null>(null)
+  const [koppenYear, setKoppenYear] = useState<EpsKoppenYear | null>(null)
+  const mapRaster = useEpsMapRaster(grid, terrain, runRaster, koppenYear)
   const [visible, setVisible] = useState(false)
   const [status, setStatus] = useState<EpsPreviewStatus | 'idle'>('idle')
   const [checkpointLookup, setCheckpointLookup] = useState<{ scope: string; value: StockMapCheckpoint | null } | null>(null)
@@ -54,6 +62,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const [device, setDevice] = useState<string | null>(null)
   const [surface, setSurface] = useState<{ landCells: number; peakM: number } | null>(null)
   const [selectedLayers, setSelectedLayers] = useState(initialDemoLayers)
+  const [smooth, setSmooth] = useState(false)
+  const [requestedTemperature, setTemperatureKind] = useState<EpsTemperatureKind>('air2m')
   const [rates, setRates] = useState<{ stepsPerSecond: number; framesPerSecond: number } | null>(null)
   const counters = useRef({ step: 0, frames: 0 })
   const pending = useRef<AbortController | null>(null)
@@ -65,9 +75,13 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const period: 'current' | 'monthly' | 'annual' = typeof selection === 'number' ? 'monthly' : selection
   const displayed = (selection === 'annual' ? annualMean : typeof selection === 'number' ? monthlyMeans[selection] : result) ?? result
   const frame = displayed?.frame
+  const temperatureKind = frame && epsTemperatureField(frame, requestedTemperature) ? requestedTemperature
+    : frame && epsTemperatureField(frame, 'air2m') ? 'air2m' : 'lowest'
   const windSpeedAvailable = Boolean(frame && (frame.kind === 'instantaneous' || frame.windSpeedMs))
-  const layers = selectedLayers.layers.windSpeed > 0 && !windSpeedAvailable
-    ? { layers: { ...selectedLayers.layers, windSpeed: 0, temperature: 1 } } : selectedLayers
+  const unavailableLayer = !windSpeedAvailable && selectedLayers.layers.windSpeed > 0 ? 'windSpeed'
+    : !koppenYear && selectedLayers.layers.koppen > 0 ? 'koppen' : null
+  const layers = unavailableLayer
+    ? { layers: { ...selectedLayers.layers, [unavailableLayer]: 0, temperature: 1 } } : selectedLayers
 
   /** Turn on arrows on first selecting wind speed. Subsequent arrow changes are independent. */
   const setLayers = useCallback((next: LayerState) => {
@@ -95,6 +109,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     setStatus('idle')
     setRunResolution(null)
     setRunEnvironment(null)
+    setInitialization(null)
     setBalance(null)
     setArchiveYear(null)
     setExportStatus(null)
@@ -106,6 +121,9 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     setDevice(null)
     setSurface(null)
     setGrid(null)
+    setTerrain(null)
+    setRunRaster(null)
+    setKoppenYear(null)
     setSelectedLayers(initialDemoLayers())
   }, [closeWorker])
 
@@ -157,6 +175,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const start = useCallback((readInput: EpsInputReader, restart?: StockMapCheckpoint, persistRestart = false) => {
     if (!enabled || !loadOurEpsDemo || !checkpointScope) return
     const selectedResolution = restart?.resolution ?? resolution
+    const initializationStrategy = useGcmInitializationSettings.getState().strategy
     attempted.current = checkpointScope
     closeWorker()
     const request = new AbortController()
@@ -168,11 +187,15 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     selectPeriod('current')
     setSurface(null)
     setGrid(null)
+    setTerrain(null)
+    setRunRaster(source?.raster ?? null)
+    setKoppenYear(null)
     setDevice(null)
     setError(null)
     setCheckpointError(null)
     setRunResolution(selectedResolution)
     setRunEnvironment(null)
+    setInitialization(null)
     setBalance(null)
     setArchiveYear(null)
     setExportStatus(null)
@@ -183,8 +206,9 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       const source = readInput()
       const input = restart ? restoreStockMapInput(source, restart) : source
       setRunEnvironment({ radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing })
-      control.current = startOurEpsPreview(input, selectedResolution, checkpointScope, {
+      control.current = startOurEpsPreview(input, selectedResolution, checkpointScope, initializationStrategy, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
+        initialization: setInitialization,
         mean: mean => {
           const { month } = mean.frame
           if (month === null) setAnnualMean(mean)
@@ -192,6 +216,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
         },
         surface: (landCells, peakM) => setSurface({ landCells, peakM }),
         grid: setGrid,
+        terrain: setTerrain,
+        koppenYear: setKoppenYear,
         archiveReady: setArchiveYear,
         balance: setBalance,
         checkpointSaved: value => {
@@ -206,7 +232,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       setError(reason instanceof Error ? reason.message : String(reason))
       setStatus('failed')
     })
-  }, [checkpointScope, closeWorker, enabled, resolution])
+  }, [checkpointScope, closeWorker, enabled, resolution, source?.raster])
 
   useEffect(() => {
     if (!autoRestore || !enabled || !checkpointScope || !stored || uploading || attempted.current === checkpointScope) return
@@ -298,7 +324,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     checkpointPending, checkpointInfo, checkpointError: checkpointError ?? (pendingSurface ? 'surfaceUnavailable' : null),
     downloadCheckpoint, uploadCheckpoint, uploading, uploadReady, clearing,
     archiveYear, exportClimate, exportStatus,
-    error, device, surface, resolution, setResolution, runResolution, runEnvironment, balance, grid, layers, setLayers, rates, countRenderedFrame,
+    error, device, surface, resolution, setResolution, runResolution, runEnvironment, initialization, balance, grid, layers, setLayers,
+    smooth, setSmooth, terrain, koppenYear, mapRaster, temperatureKind, setTemperatureKind, rates, countRenderedFrame,
     start, stop, exit, clear, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
 

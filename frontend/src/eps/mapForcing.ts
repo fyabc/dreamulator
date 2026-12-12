@@ -49,7 +49,8 @@ function wrapDegrees(angle: number) {
 }
 
 /** Resolve the atmosphere of the mapped body and the orbit that receives stellar radiation. */
-export function resolveEpsMapForcing(catalog: SystemCatalog | undefined, bodyId: string): EpsMapForcing | null {
+export function resolveEpsMapForcing(catalog: SystemCatalog | undefined, bodyId: string):
+  (EpsMapForcing & { stellarTemperatureK?: number }) | null {
   const bodies = new Map(catalog?.bodies?.map(body => [body.id, body]))
   const target = bodies.get(bodyId)
   if (!target) return null
@@ -89,6 +90,7 @@ export function resolveEpsMapForcing(catalog: SystemCatalog | undefined, bodyId:
   if (![periapsisSolarLongitudeDeg, epochMeanAnomalyDeg].every(Number.isFinite)) return null
   return { rotationPeriodDays, orbitalPeriodDays, stellarFluxWPerM2, eccentricity, obliquityDeg,
     seaLevelPressurePa, co2MoleFraction, periapsisSolarLongitudeDeg, epochMeanAnomalyDeg,
+    ...(star?.temperature_k && { stellarTemperatureK: star.temperature_k }),
     ...(configuredCo2 == null && { co2AssumedZero: true }),
   }
 }

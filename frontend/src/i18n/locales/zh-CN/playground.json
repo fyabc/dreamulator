@@ -104,6 +104,9 @@
       "stepsPerSecond": "步/秒",
       "framesPerSecond": "地图更新/秒"
     },
+    "initialization": {
+      "zeroCo2": "快速气候温度估算需要正的 CO₂ 浓度。本次用固定 288 K 起步。"
+    },
     "balance": {
       "label": "平衡态",
       "help": "沿用 ExoPlaSim 的判据，比较大气顶和地表年均净能量通量的多年变化率。至少需要 14 个完整模式年。",
@@ -141,6 +144,15 @@
       "loading": "正在转换模式地形并启动 WebGPU…",
       "landCells": "陆地格点",
       "peak": "模式地形最高点",
+      "temperatureField": "EPS 温度类型",
+      "temperatureFields": { "air2m": "2 米气温", "surface": "地表温度", "lowest": "最低大气层气温" },
+      "temperatureFieldsShort": { "air2m": "2 米", "surface": "地表", "lowest": "最低层" },
+      "temperatureMap": "{{field}} · {{period}}",
+      "temperatureUnavailable": "这个时段缺少该温度数据。继续运行可累计新数据。",
+      "firstKoppen": "需要一个完整模式年的月度气候数据。",
+      "koppenHelp": "按最近一个完整模式年的 12 个月数据计算柯本分类。",
+      "koppenPreparing": "正在生成柯本气候图…",
+      "koppenYear": "柯本气候 · 第 {{year}} 模式年",
       "temperatureLabels": {
         "current": "最低大气层气温",
         "monthly": "最低大气层月均气温",

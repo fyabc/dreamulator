@@ -46,6 +46,8 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
   temperaturePeriodLabel?: string
   epsPreview?: boolean
   epsWindSpeedAvailable?: boolean
+  epsKoppenAvailable?: boolean
+  epsTemperatureControls?: ReactNode
   windSpeedMonthlyOnly?: boolean
   windParticles?: boolean
   /** Monthly-climate mode (driven by TimeControl). When on, monthly-capable
@@ -131,11 +133,12 @@ function HelpIcon() {
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
 
-const missingEpsSpeed = new Set<ColorMode>(['windSpeed'])
-
 export default function MapLayerPanel(props: MapLayerPanelProps) {
   const { epsPreview, windSpeedMonthlyOnly, windParticles } = props
   const catalog = useMemo(() => LAYER_HELP.map(layer => {
+    if (layer.id === 'koppen' && epsPreview) return {
+      ...layer, desc: props.epsKoppenAvailable ? 'playground:epsPreview.world.koppenHelp' : 'playground:epsPreview.world.firstKoppen',
+    }
     if (layer.id === 'winds' && !windParticles) return {
       ...layer, label: 'help:layer.windDirection.label', desc: 'help:layer.windDirection.desc',
     }
@@ -144,9 +147,13 @@ export default function MapLayerPanel(props: MapLayerPanelProps) {
       monthlyOnly: windSpeedMonthlyOnly,
     }
     return layer
-  }), [epsPreview, windSpeedMonthlyOnly, windParticles])
-  return <MapLayerTree {...props} catalog={catalog}
-    unavailable={props.epsPreview && !props.epsWindSpeedAvailable ? missingEpsSpeed : undefined} />
+  }), [epsPreview, windSpeedMonthlyOnly, windParticles, props.epsKoppenAvailable])
+  const unavailable = useMemo(() => epsPreview ? new Set<ColorMode>([
+    ...(!props.epsWindSpeedAvailable ? ['windSpeed' as const] : []),
+    ...(!props.epsKoppenAvailable ? ['koppen' as const] : []),
+  ]) : undefined, [epsPreview, props.epsWindSpeedAvailable, props.epsKoppenAvailable])
+  return <MapLayerTree {...props} catalog={catalog} unavailable={unavailable}
+    layerControls={layer => layer === 'temperature' ? props.epsTemperatureControls : null} />
 }
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,
@@ -349,7 +356,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                   const dimmed = l.monthlyOnly && !monthlyMode
                   return (
                     <div key={l.id}><MapLayerRadio name={`${panelId}-${l.kind}`} checked={active} disabled={missing}
-                      title={missing ? t('panel.layerUnavailable') : t(l.desc)} label={t(l.label)} dimmed={dimmed}
+                      title={missing && l.id !== 'koppen' ? t('panel.layerUnavailable') : t(l.desc)} label={t(l.label)} dimmed={dimmed}
                       onChange={() => selectSlotLayer(l)} onClick={() => { if (active) onChange({ ...state, inspectedLayer: l.id }) }}>
                       {monthBadge(l, dimmed || !active)}
                       {rowDecor?.(l.id)}

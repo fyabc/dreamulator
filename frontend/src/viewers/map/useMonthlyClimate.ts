@@ -15,9 +15,15 @@ import { bakeAnnualWindSpeed, bakeMonthlyLayer, makeTexture } from './layerBakes
 import { downscaledClimatePixels, type ClimateRasterTerrain } from './climateDownscale'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import { scalarMonthValues, type MonthlyScalarLayer, type ScalarLayer } from './scalarLayers'
+import type { EpsSmoothGrid } from './epsPreviewGrid'
 
 export type MonthlyField = MonthlyScalarLayer
-export type ScalarTexture = { layer: ScalarLayer; texture: import('three').DataTexture }
+export interface ScalarTexture {
+  layer: ScalarLayer
+  texture: import('three').DataTexture
+  /** The texture contains model values when interpolation and colouring run on the GPU. */
+  epsSmooth?: EpsSmoothGrid & { palette: import('three').DataTexture; heightDelta?: import('three').DataTexture }
+}
 
 interface UseMonthlyClimateArgs {
   worldName?: string

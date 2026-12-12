@@ -1,6 +1,7 @@
 import { decodeCheckpointArrays, encodeCheckpointArrays } from './checkpointArrays'
 import { validGlobalMeans } from '../playground/epsLiveClimate'
 import { stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
+import { validGcmInitialization } from './mapInitialization'
 
 const fileFormat = 'dreamulator-eps-checkpoint-v1'
 const fileLimit = 64 * 1024 ** 2
@@ -19,6 +20,7 @@ export async function readStockMapCheckpointFile(file: Blob): Promise<StockMapCh
     || (checkpoint.resolution !== 21 && checkpoint.resolution !== 42) || typeof checkpoint.runId !== 'string' || !checkpoint.runId
     || !Number.isSafeInteger(checkpoint.step) || checkpoint.step < 1 || typeof checkpoint.state !== 'string'
     || (checkpoint.surfaceKind !== undefined && checkpoint.surfaceKind !== 'mesh' && checkpoint.surfaceKind !== 'raster')
+    || (checkpoint.initialization !== undefined && !validGcmInitialization(checkpoint.initialization))
     || !validGlobalMeans(checkpoint.latestGlobalMeans)) {
     throw new TypeError('Invalid EPS checkpoint file')
   }

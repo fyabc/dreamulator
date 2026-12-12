@@ -116,6 +116,12 @@
     "nav": "Settings",
     "title": "Settings",
     "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, compute device notes, and developer options live.",
+    "gcmInitialization": {
+      "label": "GCM initialization strategy",
+      "fast": "Fast climate estimate",
+      "fixed288": "Fixed 288 K",
+      "help": "Applies to new runs. A fast climate estimate uses the planet's inputs, while the fixed temperature is useful for comparisons. Resumed runs keep their saved initialization."
+    },
     "mapDisplay": {
       "title": "Map Display",
       "desc": "Configure live 2D and 3D map rendering; changes take effect immediately.",

@@ -1,23 +1,26 @@
-import type { EpsLiveFrame, EpsLiveRun, EpsMeanFrame } from '../playground/epsLiveClimate'
+import type { EpsDisplayTerrain, EpsKoppenYear, EpsLiveFrame, EpsLiveRun, EpsMeanFrame } from '../playground/epsLiveClimate'
 import type { EpsMapForcing } from './mapForcing'
 import type { EpsMapInput } from './mapSurface'
 import type { StockMapCheckpoint } from './stockMapCheckpoint'
 import type { EpsBalance } from './stockMapBalance'
 import { selectStockSpectralGrid, type StockSpectralResolution } from './stockSpectralGrid'
 import { saveEpsCheckpoint } from '../playground/epsCheckpointStore'
+import type { GcmInitialization, GcmInitializationStrategy } from './mapInitialization'
 
 export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput; resolution: StockSpectralResolution;
-  checkpointScope: string; restart?: StockMapCheckpoint; persistRestart?: boolean }
+  checkpointScope: string; initializationStrategy: GcmInitializationStrategy; restart?: StockMapCheckpoint; persistRestart?: boolean }
   | { type: 'pause' | 'resume' }
   | { type: 'exportClimate'; year: number }
 export type StockMapClimateReply =
-  | { type: 'ready'; run: EpsLiveRun; device: string; landCells: number; peakM: number; forcing: EpsMapForcing }
+  | { type: 'ready'; run: EpsLiveRun; terrain: EpsDisplayTerrain; device: string; landCells: number; peakM: number;
+      forcing: EpsMapForcing; initialization: GcmInitialization }
   | { type: 'frame'; frame: EpsLiveFrame }
   | { type: 'mean'; frame: EpsMeanFrame }
   | { type: 'paused' }
   | { type: 'checkpointSaved'; step: number; year?: number }
   | { type: 'checkpointWriteError' }
   | { type: 'archiveReady'; year: number }
+  | { type: 'koppenYear'; year: EpsKoppenYear }
   | { type: 'balance'; balance: EpsBalance }
   | { type: 'climateArchive'; archive: Blob | null }
   | { type: 'error'; message: string }
@@ -81,9 +84,9 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
       selectStockSpectralGrid(data.resolution)
       checkpointScope = data.checkpointScope
       const { openMapClimate } = await import('./stockMapClimateRuntime')
-      climate = await openMapClimate(data.runId, data.input, data.resolution, fail, data.restart)
-      const reply: StockMapClimateReply = { type: 'ready', run: climate.run, device: climate.device, landCells: climate.landCells,
-        peakM: climate.peakM, forcing: climate.forcing }
+      climate = await openMapClimate(data.runId, data.input, data.resolution, fail, data.restart, data.initializationStrategy)
+      const reply: StockMapClimateReply = { type: 'ready', run: climate.run, terrain: climate.terrain, device: climate.device, landCells: climate.landCells,
+        peakM: climate.peakM, forcing: climate.forcing, initialization: climate.initialization }
       self.postMessage(reply)
       self.postMessage({ type: 'balance', balance: climate.energyBalance() } satisfies StockMapClimateReply)
       for (let slot = 0; slot <= 12; slot++) {
@@ -91,6 +94,7 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
         if (frame) self.postMessage({ type: 'mean', frame } satisfies StockMapClimateReply)
       }
       if (climate.archiveYear) self.postMessage({ type: 'archiveReady', year: climate.archiveYear } satisfies StockMapClimateReply)
+      climate.publishKoppenYear()
       running = !data.restart
       busy = true
       try {

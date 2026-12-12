@@ -7,7 +7,7 @@ import { LabStartButton } from '../../playground/LabStartButton'
 import { LabRunSection } from '../../playground/LabRunSection'
 import { LabClimateMeans, LabReadoutRow } from '../../playground/LabReadout'
 import AtlasIcon from '../AtlasIcon'
-import { epsWindSpeedAt } from '../../playground/epsLiveClimate'
+import { epsTemperatureField, epsWindSpeedAt } from '../../playground/epsLiveClimate'
 
 export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onUpload, onShow, onClear, settings }: {
   trial: OurEpsDemo
@@ -104,6 +104,8 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onU
         </LabReadoutRow>}
       </dl>
       {trial.error && <p className="break-words text-red-200" role="alert">{trial.error}</p>}
+      {trial.initialization?.fallback === 'zeroCo2' &&
+        <p className="text-amber-200" role="status">{t('epsPreview.initialization.zeroCo2')}</p>}
       {trial.period !== 'current' && !trial.windSpeedAvailable &&
         <p className="text-gray-400">{t('epsPreview.windSpeedUnavailable')}</p>}
       {trial.exportStatus === 'failed' && <p role="alert" className="text-red-200">{t('epsPreview.runBar.exportFailed')}</p>}
@@ -125,6 +127,10 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onU
         <LabReadoutRow label={t('epsPreview.world.runGrid')} testId="eps-grid">T{trial.runResolution} · {trial.grid.longitudeCount} × {trial.grid.latitudeCentersDeg.length}</LabReadoutRow>
         <LabReadoutRow label={t('epsPreview.world.landCells')} testId="eps-land-cells">{number(trial.surface.landCells, 0)}</LabReadoutRow>
         <LabReadoutRow label={t('epsPreview.world.peak')} testId="eps-peak">{number(trial.surface.peakM, 0)} m</LabReadoutRow>
+        {trial.initialization && <LabReadoutRow label={t('common:settings.gcmInitialization.label')} testId="eps-initialization">
+          {t(`common:settings.gcmInitialization.${trial.initialization.strategy}`)}
+          {trial.initialization.strategy === 'fast' && ` · ${number(trial.initialization.temperatureK - 273.15)} °C`}
+        </LabReadoutRow>}
         {frame && <LabReadoutRow label={t('epsPreview.step')}>{number(frame.step, 0)}</LabReadoutRow>}
       </dl>
     </details>}
@@ -189,7 +195,26 @@ export function EpsMapTimeControl({ trial, className }: { trial: OurEpsDemo; cla
   </div>
 }
 
-export function EpsMapReadings({ trial, point }: { trial: OurEpsDemo; point: { lat: number; lon: number } | null }) {
+/** Select the height of the temperature shown on the EPS map. */
+export function EpsTemperatureControls({ trial }: { trial: OurEpsDemo }) {
+  const { t } = useTranslation('playground')
+  const frame = trial.displayed?.frame
+  return <div role="group" aria-label={t('epsPreview.world.temperatureField')}
+    className="mt-1 flex flex-wrap items-center gap-0.5 rounded border border-space-border bg-space-bg p-0.5">
+    {(['air2m', 'surface', 'lowest'] as const).map(kind => {
+      const available = frame && epsTemperatureField(frame, kind)
+      return <button key={kind} type="button" aria-pressed={trial.temperatureKind === kind} disabled={!available}
+        title={available ? t(`epsPreview.world.temperatureFields.${kind}`) : t('epsPreview.world.temperatureUnavailable')}
+        onClick={() => trial.setTemperatureKind(kind)}
+        className="rounded px-1.5 py-1 text-[11px] text-gray-300 hover:bg-space-surface focus-visible:outline focus-visible:outline-neon-cyan aria-pressed:bg-space-surface aria-pressed:text-neon-cyan disabled:opacity-40">
+        {t(`epsPreview.world.temperatureFieldsShort.${kind}`)}
+      </button>
+    })}
+  </div>
+}
+
+export function EpsMapReadings({ trial, point, sampleTemperature, koppenYear }: { trial: OurEpsDemo;
+  point: { lat: number; lon: number } | null; sampleTemperature: (lat: number, lon: number) => number | null; koppenYear?: number }) {
   const { t, i18n } = useTranslation('playground')
   const format = (value: number, digits = 2) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
   const view = trial.displayed
@@ -199,6 +224,10 @@ export function EpsMapReadings({ trial, point }: { trial: OurEpsDemo; point: { l
   const surfaceClimate = mean?.surfaceClimate
   const sample = point && view ? view.live.sample(point.lat, point.lon, view.frame) : null
   const speed = sample && frame ? epsWindSpeedAt(frame, sample.index) : undefined
+  const temperature = point ? sampleTemperature(point.lat, point.lon) : null
+  if (trial.layers.layers.koppen > 0) return <p role="status" className="border-b border-space-border pb-3 text-xs text-gray-200">
+    {koppenYear ? t('epsPreview.world.koppenYear', { year: koppenYear }) : t('epsPreview.world.koppenPreparing')}
+  </p>
   return <div className="space-y-2 border-b border-space-border pb-3 text-xs text-gray-200">
     <EpsMapTimeControl trial={trial} className="flex lg:hidden" />
     <h2 className="font-semibold">{t(`epsPreview.${trial.period}`)} · EPS</h2>
@@ -219,15 +248,10 @@ export function EpsMapReadings({ trial, point }: { trial: OurEpsDemo; point: { l
             : t(`epsPreview.world.windSpeedLabels.${trial.period}`)}>
           {format(speed)} m/s
         </FieldValue>}
-        <FieldValue label={t(surfaceClimate ? 'epsPreview.world.lowestLayerShort' : 'epsPreview.temperatureShort')}
-          hint={t(`epsPreview.world.temperatureLabels.${trial.period}`)}>
-          {format(sample.temperatureC)} °C
-        </FieldValue>
+        {temperature !== null && <FieldValue label={t(`epsPreview.world.temperatureFields.${trial.temperatureKind}`)}>
+          {format(temperature)} °C
+        </FieldValue>}
         {surfaceClimate && <>
-          <FieldValue label={t('epsPreview.world.monthSurfaceTemperature')}
-            hint={t(trial.period === 'annual' ? 'epsPreview.world.annualSurfaceTemperatureHelp' : 'epsPreview.world.monthSurfaceTemperatureHelp')}>
-            {format(surfaceClimate.airTemperature2mK[sample.index] - 273.15)} °C
-          </FieldValue>
           <FieldValue label={t(trial.period === 'annual' ? 'epsPreview.world.annualPrecipitation' : 'epsPreview.world.monthPrecipitation')}
             hint={t(trial.period === 'annual' ? 'epsPreview.world.annualPrecipitationHelp' : 'epsPreview.world.monthPrecipitationHelp')}>
             {format(surfaceClimate.precipitationMm[sample.index])} mm

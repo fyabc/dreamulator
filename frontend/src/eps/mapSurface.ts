@@ -8,6 +8,7 @@ export type EpsMapSurface =
 export interface EpsMapEnvironment {
   radiusM: number
   gravityMPerS2: number
+  stellarTemperatureK?: number
   forcing: EpsMapForcing
 }
 

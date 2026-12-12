@@ -72,4 +72,21 @@ describe('EPS map climatology', () => {
     expect(restored.view(null)?.surfaceClimate?.precipitationMm[0]).toBe(102)
     expect(restored.view(6)?.surfaceClimate?.airTemperature2mK[0]).toBe(282)
   })
+
+  it('starts a separate skin temperature mean when an old checkpoint has only 2 m data', () => {
+    const legacy = createEpsClimateMeans(settings)
+    record(legacy, 1)
+    const restored = createEpsClimateMeans(settings, { step: 13, means: structuredClone(legacy.checkpoint()) })
+    expect(restored.view(null)?.surfaceClimate?.surfaceTemperatureK).toBeUndefined()
+    const months: EpsMonthlyFrame[] = []
+    for (let slot = 1; slot <= 12; slot++) {
+      const month = modelMonth(2, slot)
+      const withSkin = { ...month, surfaceClimate: { ...month.surfaceClimate!, surfaceTemperatureK: Float32Array.of(305) } }
+      months.push(withSkin)
+      restored.add(withSkin, months)
+    }
+    expect(restored.view(6)?.surfaceClimate?.airTemperature2mK[0]).toBeCloseTo(281.5)
+    expect(restored.view(6)?.surfaceClimate?.surfaceTemperatureK?.[0]).toBe(305)
+    expect(restored.view(null)?.surfaceClimate?.surfaceTemperatureK?.[0]).toBe(305)
+  })
 })

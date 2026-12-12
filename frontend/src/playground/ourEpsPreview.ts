@@ -3,12 +3,17 @@ import type { EpsMapInput } from '../eps/mapSurface'
 import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
 import type { StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import type { EpsBalance } from '../eps/stockMapBalance'
-import { createEpsLiveClimate, type EpsLiveRun } from './epsLiveClimate'
+import type { GcmInitialization, GcmInitializationStrategy } from '../eps/mapInitialization'
+import { createEpsLiveClimate, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveRun } from './epsLiveClimate'
 import type { EpsPreviewEvents, EpsPreviewMean, EpsPreviewStatus } from './epsPreview'
 
 /** Control the independent integrator and draw only the newest published snapshot. */
-export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, checkpointScope: string, events: EpsPreviewEvents & {
+export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, checkpointScope: string,
+  initializationStrategy: GcmInitializationStrategy, events: EpsPreviewEvents & {
+  initialization: (value: GcmInitialization) => void
   grid: (grid: EpsLiveRun['grid']) => void
+  terrain: (terrain: EpsDisplayTerrain) => void
+  koppenYear: (year: EpsKoppenYear) => void
   surface: (landCells: number, peakM: number) => void
   mean: (mean: EpsPreviewMean) => void
   archiveReady: (year: number) => void
@@ -85,6 +90,8 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           events.device(data.device)
           events.surface(data.landCells, data.peakM)
           events.grid(data.run.grid)
+          events.terrain(data.terrain)
+          events.initialization(data.initialization)
         } else if (data.type === 'paused') {
           clearTimeout(timeout)
           cancelAnimation()
@@ -99,6 +106,9 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           return
         } else if (data.type === 'archiveReady') {
           events.archiveReady(data.year)
+          return
+        } else if (data.type === 'koppenYear') {
+          events.koppenYear(data.year)
           return
         } else if (data.type === 'balance') {
           events.balance(data.balance)
@@ -120,7 +130,7 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
       }
     }
     send({ type: 'start', runId: restart?.runId ?? crypto.randomUUID(), input, resolution, checkpointScope,
-      restart, persistRestart }, 120_000)
+      initializationStrategy, restart, persistRestart }, 120_000)
   } catch (error) {
     fail(error)
   }

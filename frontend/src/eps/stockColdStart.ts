@@ -6,18 +6,19 @@ import type { StockAtmosphereHistory } from './stockAtmosphereStep'
 type ColdDynamics = Pick<DryCoreConfig, 'radiusM' | 'rotationRadPerS' | 'gravityMPerS2' | 'gasConstantJPerKgK'
   | 'specificHeatJPerKgK' | 'referencePressurePa'>
 
-const groundTemperatureK = 288
+const standardGroundTemperatureK = 288
 const referenceTemperatureK = 250
 const tropopauseHeightM = 12_000
 const tropopauseSmoothingK = 2
 const lapseRateKPerM = 0.0065
 
 /** Build the reference cold-start spectra and adjust the mean pressure to the prescribed terrain. */
-export function createStockRestAtmosphere(seaLevelConfig: ColdDynamics, surfaceGeopotentialM2PerS2: Float64Array) {
+export function createStockRestAtmosphere(seaLevelConfig: ColdDynamics, surfaceGeopotentialM2PerS2: Float64Array,
+  groundTemperatureK = standardGroundTemperatureK) {
   const { gasConstantJPerKgK, gravityMPerS2, referencePressurePa: seaLevelPressurePa, radiusM } = seaLevelConfig
   const transform = createT21SpectralTransform(radiusM)
   if (surfaceGeopotentialM2PerS2.length !== transform.grid.points || surfaceGeopotentialM2PerS2.some(value => !Number.isFinite(value))
-    || ![gasConstantJPerKgK, gravityMPerS2, seaLevelPressurePa].every(value => value > 0 && Number.isFinite(value))) {
+    || ![gasConstantJPerKgK, gravityMPerS2, seaLevelPressurePa, groundTemperatureK].every(value => value > 0 && Number.isFinite(value))) {
     throw new RangeError('Invalid stock rest pressure, air properties or Gaussian geopotential')
   }
   const referencePressurePa = Math.exp(Math.log(seaLevelPressurePa)

@@ -1,4 +1,4 @@
-import { createEpsLiveClimate, type EpsLiveFrame, type EpsLiveRun, type EpsMonthlyFrame,
+import { createEpsLiveClimate, validEpsTemperature, type EpsLiveFrame, type EpsLiveRun, type EpsMonthlyFrame,
   type EpsMonthlySurfaceClimate } from '../playground/epsLiveClimate'
 import { epsTrialBlocker } from './mapTrialParameters'
 import { HELD_SUAREZ_CONFIG } from './heldSuarez'
@@ -23,11 +23,15 @@ import type { StockMapClimateReply } from './stockMapClimate.worker'
 import { encodeEpsClimateArchive, epsMeshSourceSha256, isCompleteEpsYear } from './stockMapClimateArchive'
 import { annualEpsEnergy, assessEpsBalance, epsEnergyYearLimit, validEpsEnergyFlux, type EpsBalance } from './stockMapBalance'
 import { createEpsClimateMeans } from './stockMapClimateMeans'
+import { defaultGcmInitialization, fixedGcmInitialization, validGcmInitialization,
+  type GcmInitialization, type GcmInitializationStrategy } from './mapInitialization'
+import { seawaterFreezingTemperatureK } from './seaIce'
 
 const secondsPerDay = 86_400
 
 /** Regrid the active world's surface and prepare the stock cold start. */
-async function prepareMapClimate({ surface: source, radiusM, gravityMPerS2, forcing }: EpsMapInput) {
+async function prepareMapClimate(input: EpsMapInput, strategy: GcmInitializationStrategy, restart?: StockMapCheckpoint) {
+  const { surface: source, radiusM, gravityMPerS2, forcing } = input
   if (![radiusM, gravityMPerS2].every(value => Number.isFinite(value) && value > 0)) {
     throw new RangeError('EPS requires a positive radius and surface gravity')
   }
@@ -38,9 +42,21 @@ async function prepareMapClimate({ surface: source, radiusM, gravityMPerS2, forc
     rotationRadPerS: 2 * Math.PI / rotationPeriodS, referencePressurePa: forcing.seaLevelPressurePa }
   const transform = createT21SpectralTransform(radiusM)
   const { mask, elevationM } = regridEpsSurface(source, transform.grid)
+  let initialization: GcmInitialization = restart?.initialization ?? fixedGcmInitialization
+  if (!restart && strategy === 'fast') {
+    if (forcing.co2MoleFraction === 0 && !forcing.co2AssumedZero) {
+      initialization = { ...fixedGcmInitialization, fallback: 'zeroCo2' }
+    } else {
+      const start = performance.now()
+      const { estimateEpsInitialTemperatureK } = await import('./epsQuickTemperature')
+      initialization = { strategy, temperatureK: estimateEpsInitialTemperatureK(input, transform.grid, mask, elevationM) }
+      performance.measure('eps-fast-initial-temperature', { start, end: performance.now() })
+    }
+  }
+  if (!validGcmInitialization(initialization)) throw new TypeError('Invalid EPS initialization in checkpoint')
   const raw = elevationM.map(value => value * gravityMPerS2)
   const terrain = transform.synthesize(transform.analyze(raw))
-  const parameters = createStockRestAtmosphere(geometry, terrain).parameters
+  const parameters = createStockRestAtmosphere(geometry, terrain, initialization.temperatureK).parameters
   const zero = Array.from(mask, () => 0)
   const oceanOptics = { openWater: [0.1, 0.1], iceAt273K: [0.45, 0.45], maximumIce: [0.75, 0.75] }
   const landOptics = { bare: [0.2, 0.2], coldSnow: [0.8, 0.8], meltingSnow: [0.4, 0.4] }
@@ -59,26 +75,31 @@ async function prepareMapClimate({ surface: source, radiusM, gravityMPerS2, forc
     criticalRelativeHumidityByLayer: Array.from({ length: SIGMA_LAYER_COUNT }, (_, layer) =>
       layer === 0 || layer === SIGMA_LAYER_COUNT - 1 ? 0.95 : 0.85),
     shortwaveVisibleFraction: 0.5, shortwaveRayleighSpectralScale: 1, openOceanAlbedo: oceanOptics.openWater[0],
-    initialSeaTemperatureK: 288, initialLandTemperatureK: 288, warmLandSnowAlbedo: landOptics.meltingSnow[0],
+    initialSeaTemperatureK: Math.max(seawaterFreezingTemperatureK, initialization.temperatureK),
+    initialLandTemperatureK: initialization.temperatureK, warmLandSnowAlbedo: landOptics.meltingSnow[0],
     coldLandSnowAlbedo: landOptics.coldSnow[0], seaIceAlbedoAt273K: oceanOptics.iceAt273K[0],
     maximumSeaIceAlbedo: oceanOptics.maximumIce[0],
     stockCalendar: { stepS: secondsPerStep, startStep: 0, stepsPerSolarDay, stepsPerOrbit } }
   const clock = { startStep: 0, nominalStepS: secondsPerStep, spectralStepS: rotationPeriodS / stepsPerSolarDay, landStepS: secondsPerStep,
     iceStepS: secondsPerStep, oceanStepS: secondsPerStep }
   const model = await prepareStockComparisonRun({ surface, comparison: JSON.stringify({ format: 'dreamulator-eps-stock-step-v2',
-    manifest, clock, parameters, seaLevelPressurePa: geometry.referencePressurePa }) })
-  return { model, clock, stepsPerOrbit, landCells: mask.reduce((total, value) => total + value, 0), peakM: Math.max(...elevationM) }
+    manifest, clock, parameters, seaLevelPressurePa: geometry.referencePressurePa,
+    // The original fixed start keeps the exact request used by older checkpoints.
+    ...(initialization.strategy === 'fast' && { coldStartGroundTemperatureK: initialization.temperatureK }),
+  }) })
+  return { model, clock, stepsPerOrbit, initialization, landCells: mask.reduce((total, value) => total + value, 0),
+    peakM: Math.max(...elevationM) }
 }
 
 /** Seed resident GPU batches with the reference cold step or a checked restart. */
 export async function openMapClimate(runId: string, input: EpsMapInput, resolution: StockSpectralResolution,
-  onError: (error: Error) => void, restart?: StockMapCheckpoint) {
+  onError: (error: Error) => void, restart?: StockMapCheckpoint, strategy = defaultGcmInitialization) {
   const { rotationPeriodDays } = input.forcing
   const blocker = epsTrialBlocker(input)
   if (blocker) throw new RangeError(blocker)
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (adapter?.info.isFallbackAdapter !== false) throw new Error('OurWebEPS requires a hardware WebGPU adapter.')
-  const { model, clock, stepsPerOrbit, landCells, peakM } = await prepareMapClimate(input)
+  const { model, clock, stepsPerOrbit, landCells, peakM, initialization } = await prepareMapClimate(input, strategy, restart)
   if (restart && (restart.format !== 1 || restart.solverVersion !== stockMapSolverVersion ||
     restart.runId !== runId || restart.resolution !== resolution || typeof restart.state !== 'string' ||
     restart.rotationPeriodDays !== rotationPeriodDays || restart.obliquityDeg !== input.forcing.obliquityDeg)) {
@@ -109,8 +130,13 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   const displayReadback = readbackBuffer('EPS current climate', 5)
   const columnClimate = columns.batched.surfaceClimateView
   const points = model.grid.points
+  const terrain = { elevationM: Float32Array.from(model.terrain, value => value / input.gravityMPerS2), land: model.landMask }
   const planeBytes = points * Float32Array.BYTES_PER_ELEMENT
   const cold = initial.columns
+  let latestAirTemperature2mK = restart?.latestAirTemperature2mK ?? (cold && Float32Array.from(cold.surface.airTemperature2MK)) ?? undefined
+  if (!validEpsTemperature(latestAirTemperature2mK, points)) throw new TypeError('Invalid EPS checkpoint air temperature')
+  /** Skin temperature belongs to the committed surface at the displayed step. */
+  const surfaceTemperature = () => Float32Array.from(state.surface.exchange, column => column.skinTemperatureK)
   let latestGlobalMeans = restart?.latestGlobalMeans ?? (cold ? {
     airTemperature2mC: model.areaMean(cold.surface.airTemperature2MK) - 273.15,
     precipitationMmPerDay: (model.areaMean(cold.precipitation.convectiveKgPerM2PerS)
@@ -119,7 +145,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   let hasGpuColumns = false
   let month = stepsPerOrbit >= 12 ? stockMapMonthAt(restart?.step ?? 0, stepsPerOrbit) : null
   const monthly = month && await createStockMapMonthlyWebGpu(device, lowestLayerSpectra, columns.batched.surfaceClimateView,
-    atmosphere.batched.currentLowestWind, model.grid.points, model.readSeaLevelPressure)
+    atmosphere.batched.currentLowestWind, points, model.readSeaLevelPressure, surface.batched.exchangeView, surface.batched.iceFractionView)
   const monthlyReadback = monthly && device.createBuffer({ label: 'EPS monthly climate', size: monthly.outputBytes,
     usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
   // A legacy mid-month checkpoint resumes its original display statistics. Its first complete
@@ -128,12 +154,13 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   let pressureMonthComplete = !restart || restart.pressureMonthlySums != null || restart.step === month?.fromStep
   let energyMonthComplete = !restart || restart.energyMonthlySums != null || restart.step === month?.fromStep
   let windMonthComplete = !restart || restart.windMonthlySums != null || restart.step === month?.fromStep
+  let thermalMonthComplete = !restart || restart.thermalMonthlySums != null || restart.step === month?.fromStep
   if (restart) {
     if (monthly && restart.monthlySums !== null) {
       monthly.restore(restart.monthlySums, restart.surfaceMonthlySums, restart.pressureMonthlySums, restart.energyMonthlySums,
-        restart.windMonthlySums)
+        restart.windMonthlySums, restart.thermalMonthlySums)
     } else if (monthly || restart.monthlySums !== null || restart.surfaceMonthlySums != null ||
-      restart.pressureMonthlySums != null || restart.energyMonthlySums != null || restart.windMonthlySums != null) {
+      restart.pressureMonthlySums != null || restart.energyMonthlySums != null || restart.windMonthlySums != null || restart.thermalMonthlySums != null) {
       throw new TypeError('EPS checkpoint is missing matching monthly sums')
     }
   } else if (monthly && cold) {
@@ -143,7 +170,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     const toa = Float64Array.from(radiation.columns,
       column => column.shortwave.absorbedAtTopWPerM2 - column.longwave.outgoingAtTopWPerM2)
     monthly.seed(encoder, surface.airTemperature2MK, precipitation.convectiveKgPerM2PerS, precipitation.stratiformKgPerM2PerS,
-      toa, surface.netSurfaceHeatWPerM2)
+      toa, surface.netSurfaceHeatWPerM2, surfaceTemperature(), state.surface.ocean.atmosphereIceFraction)
     device.queue.submit([encoder.finish()])
   }
   const { latitudesRad, longitudesRad } = model.grid
@@ -217,6 +244,15 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     comparisonSha256: model.inputs.comparisonSha256, surfaceSha256: model.inputs.surfaceSha256,
     radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2 }
 
+  /** Give the map only the twelve monthly diagnostics of the latest complete orbit. */
+  function publishKoppenYear() {
+    if (!completeYear.length) return
+    const months = completeYear.flatMap(frame => frame.surfaceClimate ? [frame.surfaceClimate] : [])
+    if (months.length === 12) self.postMessage({ type: 'koppenYear',
+      year: { year: completeYear[0].modelDate.year, months },
+    } satisfies StockMapClimateReply)
+  }
+
   /** Append the due fields to the same GPU submission as the integration batch. */
   function encodeFrames(encoder: GPUCommandEncoder, capture: boolean, closedMonth: StockMapMonth | null, readColumns: boolean) {
     if (capture) {
@@ -238,14 +274,15 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       const display = spectral.readTemperatureAndWind(values.subarray(0, 3 * model.grid.points),
         model.parameters.referenceTemperatureK, samples)
       const surfaceClimate = closedMonth && surfaceMonthComplete
-        ? monthly?.readSurfaceClimate(values, samples, secondsPerStep, pressureMonthComplete) : undefined
+        ? monthly?.readSurfaceClimate(values, samples, secondsPerStep, pressureMonthComplete, thermalMonthComplete) : undefined
       const energy = closedMonth && energyMonthComplete ? monthly?.readEnergy(values, samples, model.areaMean) : undefined
       const windSums = closedMonth && windMonthComplete ? monthly?.readWindSums(values) : undefined
-      const globalMeans = surfaceClimate ? monthlyGlobalMeans(surfaceClimate, samples) : readColumns ? {
-        airTemperature2mC: model.areaMean(values.subarray(3 * points, 4 * points)) - 273.15,
+      const airTemperature2mK = readColumns ? values.slice(3 * points, 4 * points) : undefined
+      const globalMeans = surfaceClimate ? monthlyGlobalMeans(surfaceClimate, samples) : airTemperature2mK ? {
+        airTemperature2mC: model.areaMean(airTemperature2mK) - 273.15,
         precipitationMmPerDay: model.areaMean(values.subarray(4 * points, 5 * points)) * secondsPerDay,
       } : undefined
-      return { ...display, surfaceClimate, energy, globalMeans, windSums }
+      return { ...display, surfaceClimate, energy, globalMeans, windSums, airTemperature2mK }
     } finally {
       buffer.unmap()
     }
@@ -255,7 +292,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     ? readFields(monthlyReadback, closedMonth) : null
 
   /** Post both products with their own time coordinate and transfer ownership of the fields. */
-  function postFields({ temperatureK, windEastMs, windNorthMs, surfaceClimate, energy, globalMeans, windSums }:
+  function postFields({ temperatureK, windEastMs, windNorthMs, surfaceClimate, energy, globalMeans, windSums, airTemperature2mK }:
     Awaited<ReturnType<typeof readFields>>, closedMonth: StockMapMonth | null = null,
     closingWinds?: { windEastMs: Float32Array; windNorthMs: Float32Array }) {
     const fields = { runId, lowestLayerTemperatureK: temperatureK,
@@ -267,6 +304,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
           (sum + Math.hypot(closingWinds.windEastMs[index], closingWinds.windNorthMs[index])) / (closedMonth.untilStep - closedMonth.fromStep)),
         modelDate: stockMapDate(closedMonth.fromStep, stepsPerOrbit, secondsPerStep) }
       : { ...fields, kind: 'instantaneous', globalMeans: globalMeans ?? latestGlobalMeans,
+        airTemperature2mK: airTemperature2mK ?? latestAirTemperature2mK, surfaceTemperatureK: surfaceTemperature(),
         step: step(), modelDate: stockMapDate(step(), stepsPerOrbit, secondsPerStep) }
     if (frame.kind === 'monthly') {
       if (!monthValidator.acceptMonth(frame)) throw new RangeError('Unexpected EPS monthly window')
@@ -292,10 +330,14 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       if (frame.modelDate.month === 12 && isCompleteEpsYear(recentMonths, stepsPerOrbit, runId)) {
         completeYear = [...recentMonths]
         self.postMessage({ type: 'archiveReady', year: frame.modelDate.year } satisfies StockMapClimateReply)
+        publishKoppenYear()
       }
     } else {
       latestGlobalMeans = frame.globalMeans
-      self.postMessage({ type: 'frame', frame } satisfies StockMapClimateReply, { transfer: [temperatureK.buffer, windEastMs.buffer, windNorthMs.buffer] })
+      latestAirTemperature2mK = frame.airTemperature2mK
+      self.postMessage({ type: 'frame', frame } satisfies StockMapClimateReply, {
+        transfer: [temperatureK.buffer, windEastMs.buffer, windNorthMs.buffer],
+      })
     }
     if (closedMonth) {
       month = stockMapMonthAt(closedMonth.untilStep, stepsPerOrbit)
@@ -303,11 +345,13 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       pressureMonthComplete = true
       energyMonthComplete = true
       windMonthComplete = true
+      thermalMonthComplete = true
     }
   }
 
   return {
-    run, landCells, peakM, forcing: input.forcing, energyBalance, climateMean: climateMeans.view,
+    run, terrain, landCells, peakM, initialization, forcing: input.forcing,
+    energyBalance, climateMean: climateMeans.view, publishKoppenYear,
     get archiveYear() { return completeYear[0]?.modelDate.year },
     get completedYear() { return completedYear() },
     /** Return the most recent complete orbit, even while the next orbit is running. */
@@ -345,11 +389,13 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
         savedYear: completedYear() ?? undefined, surfaceKind: input.surface.kind,
         rotationPeriodDays, obliquityDeg: input.forcing.obliquityDeg,
         environment: { radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing },
+        initialization,
         state: encodeStockCoupledCheckpoint(state, model.inputs), monthlySums: sums?.spectralSums ?? null,
         surfaceMonthlySums: surfaceMonthComplete ? sums?.surfaceSums ?? null : null,
         pressureMonthlySums: pressureMonthComplete ? sums?.pressureSums ?? null : null,
         energyMonthlySums: energyMonthComplete ? sums?.energySums ?? null : null, energyYears, latestGlobalMeans,
         windMonthlySums: windMonthComplete ? sums?.windSums ?? null : null,
+        thermalMonthlySums: thermalMonthComplete ? sums?.thermalSums ?? null : null, latestAirTemperature2mK,
         months: recentMonths, completeYear, climateMeans: climateMeans.checkpoint() }
     },
     /** Publish the current boundary separately at startup or when pausing between snapshots. */

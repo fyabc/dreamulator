@@ -152,6 +152,11 @@
     "hintRaster": "作者导入的原始高程图（{{width}} × {{height}}），按原图分辨率显示。",
     "hintMesh": "引擎求解用的模型网格（{{cells}} 格），如实显示每一格的结果。",
     "hintSmooth": "把模型网格的格点值插值成平滑画面，不增加信息；读数与统计仍取网格值。",
+    "hintEpsSmooth": "把 EPS 格点值插值到 2048 × 1024。模拟、点位读数和统计仍使用模型网格。",
+    "hintEpsLapse": "插值到 2048 × 1024，按细地形与模式高程的差值修正陆地温度。点位读数随图层切换。",
+    "hintEpsKoppenSmooth": "按最近完整年的月均气候逐格重判柯本分类。陆地温度采用高程订正。",
+    "hintEpsKoppenFailed": "柯本图生成失败，保留上一次可用的图。",
+    "hintEpsLapseFailed": "高程订正没有完成，地图显示格点插值。",
     "hintObservedGrid": "逐格的 Beck 观测分类，不使用月度温度和降水重新分类。",
     "hintObservedRaster": "直接显示 Beck 原始分类图；未分类区域不区分海冰，读数与统计仍按观测网格。",
     "hintObservedFailed": "原始观测加载失败，已保留观测网格。"

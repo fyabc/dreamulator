@@ -153,6 +153,11 @@
     "hintRaster": "The author's imported heightmap ({{width}} × {{height}}) at its original resolution.",
     "hintMesh": "The model grid ({{cells}} cells) the engine solves on, shown cell by cell as it is.",
     "hintSmooth": "The model grid's cell values interpolated into a smooth picture. It adds no information; readouts and statistics still use the grid.",
+    "hintEpsSmooth": "Interpolate EPS values onto a 2048 × 1024 map. The simulation, point readouts and statistics still use the model grid.",
+    "hintEpsLapse": "Interpolate to 2048 × 1024 and adjust land temperature using the difference between fine and model elevation. Point readings follow the map.",
+    "hintEpsKoppenSmooth": "Reclassify Köppen from the latest complete year's monthly climate, with elevation-corrected land temperatures.",
+    "hintEpsKoppenFailed": "Köppen rendering failed. The last available map is retained.",
+    "hintEpsLapseFailed": "Elevation correction could not finish. The map shows interpolated model values.",
     "hintObservedGrid": "The observed Beck classification per cell, without reclassifying monthly temperature and precipitation.",
     "hintObservedRaster": "The original Beck classification map. Unclassified areas do not distinguish sea ice; readouts and statistics still use the observation grid.",
     "hintObservedFailed": "The original observations could not be loaded. The observation grid is still shown."

@@ -33,6 +33,7 @@ import type { OverlayName } from './layerBakes'
 import type { CVTMesh } from './types'
 import type { CellIdMap } from './useCellIdMap'
 import { DEFAULT_WATER_DEPTH_FACTOR, getLayerTextures, type LayerTextures } from './layerBakes'
+import { epsSmoothWidth, epsSmoothHeight } from './epsElevation'
 
 // ---------------------------------------------------------------------------
 // Shaders
@@ -57,6 +58,11 @@ uniform sampler2D u_fill;       // plates
 uniform sampler2D u_feature;    // boundaries (crust/plate)
 uniform sampler2D u_coastlines; // coastline outline
 uniform float u_thematicOp;
+uniform sampler2D u_epsRows;
+uniform sampler2D u_epsPalette;
+uniform sampler2D u_epsHeightDelta;
+uniform float u_epsCorrectHeight;
+uniform vec3 u_epsGrid;        // columns, rows and first longitude in turns
 uniform float u_fillOp;
 uniform float u_featureOp;
 uniform float u_coastlinesOp;
@@ -75,6 +81,24 @@ float unpackElev(vec2 uv) {
   return (e.r * 255.0 * 256.0 + e.g * 255.0) / 65535.0;
 }
 
+vec4 sampleThematic(vec2 uv) {
+  if (u_epsGrid.x <= 0.0) return texture2D(u_thematic, uv);
+  float column = fract(uv.x - 0.5 - u_epsGrid.z) * u_epsGrid.x;
+  float row = texture2D(u_epsRows, vec2(0.5, uv.y)).r;
+  vec2 cell = floor(vec2(column, row));
+  vec2 weight = fract(vec2(column, row));
+  float west = (cell.x + 0.5) / u_epsGrid.x;
+  float east = (mod(cell.x + 1.0, u_epsGrid.x) + 0.5) / u_epsGrid.x;
+  float north = (cell.y + 0.5) / u_epsGrid.y;
+  float south = (min(cell.y + 1.0, u_epsGrid.y - 1.0) + 0.5) / u_epsGrid.y;
+  vec2 top = mix(texture2D(u_thematic, vec2(west, north)).rg, texture2D(u_thematic, vec2(east, north)).rg, weight.x);
+  vec2 bottom = mix(texture2D(u_thematic, vec2(west, south)).rg, texture2D(u_thematic, vec2(east, south)).rg, weight.x);
+  vec2 field = mix(top, bottom, weight.y);
+  float value = field.x;
+  if (u_epsCorrectHeight > 0.0) value -= field.y * texture2D(u_epsHeightDelta, uv).r;
+  return texture2D(u_epsPalette, vec2(clamp(value, 0.0, 1.0), 0.5));
+}
+
 void main() {
   // Neutral dark background — visible when no thematic is active.
   vec3 color = vec3(0.12, 0.16, 0.22);
@@ -86,7 +110,7 @@ void main() {
     // u_thematicOp = 0 in that case.
     color = mix(color, texture2D(u_base, vUv).rgb, u_baseOp);
   }
-  color = blendLayer(color, texture2D(u_thematic, vUv), u_thematicOp);
+  color = blendLayer(color, sampleThematic(vUv), u_thematicOp);
   if (u_hillshade > 0.5) {
     vec2 texel = 1.0 / max(u_elevSize, vec2(1.0));
     float eL = unpackElev(vec2(fract(vUv.x - texel.x), vUv.y));
@@ -341,6 +365,9 @@ export default function useGPUTerrain({
   const bakedWidth = baked?.terrainThematic.image.width ?? 0
   const bakedHeight = baked?.terrainThematic.image.height ?? 0
   const hasBaked = baked !== null
+  const smoothEps = Boolean(scalarThematic?.epsSmooth)
+  const targetWidth = smoothEps ? epsSmoothWidth : Math.max(bakedWidth, overrideWidth)
+  const targetHeight = smoothEps ? epsSmoothHeight : Math.max(bakedHeight, overrideHeight)
   // Latest baked textures for initialization only.  Layer switches replace the
   // baked object on every switch; depending on it here would recreate the
   // 4096×2048 render target and both materials each time (hundreds of ms).
@@ -354,7 +381,7 @@ export default function useGPUTerrain({
     const b = bakedRef.current
     if (!hasBaked || !b || !bakedWidth || !bakedHeight) return null
 
-    const target = new THREE.WebGLRenderTarget(Math.max(bakedWidth, overrideWidth), Math.max(bakedHeight, overrideHeight), {
+    const target = new THREE.WebGLRenderTarget(targetWidth, targetHeight, {
       depthBuffer: false,
       stencilBuffer: false,
     })
@@ -379,6 +406,11 @@ export default function useGPUTerrain({
         u_hasBase: { value: baseImage ? 1 : 0 },
         u_baseOp: { value: layers.terrain ?? 1 },
         u_thematic: { value: b.terrainThematic },
+        u_epsRows: { value: null },
+        u_epsPalette: { value: null },
+        u_epsHeightDelta: { value: null },
+        u_epsCorrectHeight: { value: 0 },
+        u_epsGrid: { value: new THREE.Vector3() },
         u_fill: { value: b.plates },
         u_feature: { value: b.boundaries },
         u_coastlines: { value: b.coastlines },
@@ -415,7 +447,7 @@ export default function useGPUTerrain({
 
     return { target, compMat, displayMat, scene, camera, quad }
     // Sun intentionally excluded from deps: updated via the effect below.
-  }, [hasBaked, bakedWidth, bakedHeight, overrideWidth, overrideHeight])
+  }, [hasBaked, bakedWidth, bakedHeight, targetWidth, targetHeight])
 
   // --- Layer-derived state (recomputed on every opacity/base change) ---
   // needsFboForGlobe: substantive overlays that require the FBO composite.
@@ -505,6 +537,12 @@ export default function useGPUTerrain({
     u.u_hasBase.value = baseImage ? 1 : 0
     u.u_baseOp.value = terrainOpacity
     u.u_thematic.value = activeThematic
+    const epsSmooth = activeThematic === scalarThematic?.texture ? scalarThematic.epsSmooth : undefined
+    u.u_epsRows.value = epsSmooth?.rows ?? null
+    u.u_epsPalette.value = epsSmooth?.palette ?? null
+    u.u_epsHeightDelta.value = epsSmooth?.heightDelta ?? null
+    u.u_epsCorrectHeight.value = Number(Boolean(epsSmooth?.heightDelta))
+    u.u_epsGrid.value.set(epsSmooth?.columns ?? 0, epsSmooth?.latitudes ?? 0, epsSmooth?.firstLongitudeTurns ?? 0)
     // The base picture is the terrain base when present; only blend the
     // thematic texture for an actual overlay mode, never the terrain bake.
     u.u_thematicOp.value =

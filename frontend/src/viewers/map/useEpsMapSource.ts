@@ -4,12 +4,14 @@ import { api } from '../../api/client'
 import { climateInputKey } from '../../api/climateTrials'
 import { epsForcingFromClimateInput, resolveEpsMapForcing } from '../../eps/mapForcing'
 import type { EpsMapEnvironment, EpsMapInput, EpsMapSurface } from '../../eps/mapSurface'
+import type { ClimateRasterTerrain } from './climateDownscale'
 import type { PlanetViewState } from './usePlanetViewState'
 
 export type EpsInputReader = () => EpsMapInput
 export type EpsMapSource = {
   read: EpsInputReader | null
   readers: Partial<Record<EpsMapSurface['kind'], EpsInputReader>>
+  raster: ClimateRasterTerrain | null
   meshLoading: boolean
   environment: EpsMapEnvironment | null
 }
@@ -36,20 +38,27 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
     enabled: Boolean(register && worldName && legacy),
     retry: false,
   })
-  const forcing = useMemo(() => input ? epsForcingFromClimateInput(input)
-    : legacy ? resolveEpsMapForcing(catalog, view.selectedPlanet) : null,
-  [input, legacy, catalog, view.selectedPlanet])
   const body = view.bodyByName.get(view.selectedPlanet)
   const massEarth = body?.mass ?? body?.physical?.mass_earth
   const radiusM = input?.radiusM ?? planetRadiusM
   const gravityMPerS2 = input?.gravityMPerS2 ?? body?.gravity_m_s2 ?? body?.physical?.gravity_m_s2
     ?? 3.986004418e14 * massEarth / planetRadiusM ** 2
-  const environment = useMemo(() => forcing && Number.isFinite(gravityMPerS2) && gravityMPerS2 > 0
-    ? { radiusM, gravityMPerS2, forcing } : null, [radiusM, gravityMPerS2, forcing])
+  const environment = useMemo(() => {
+    if (!Number.isFinite(gravityMPerS2) || gravityMPerS2 <= 0) return null
+    if (input) return { radiusM, gravityMPerS2, stellarTemperatureK: input.stellarTemperatureK,
+      forcing: epsForcingFromClimateInput(input) }
+    const fallback = legacy ? resolveEpsMapForcing(catalog, view.selectedPlanet) : null
+    if (!fallback) return null
+    const { stellarTemperatureK, ...forcing } = fallback
+    return { radiusM, gravityMPerS2, stellarTemperatureK, forcing }
+  }, [radiusM, gravityMPerS2, input, legacy, catalog, view.selectedPlanet])
   const { w: width, h: height } = elevationDims
+  const raster = useMemo(() => elevation && meta && width > 0 && height > 0 ? {
+    elevation, width, height, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM: meta.sea_level_m,
+  } : null, [elevation, meta, width, height])
   const readers = useMemo<EpsMapSource['readers']>(() => {
     if (!register || !meta || !environment) return {}
-    const { sea_level_m: seaLevelM, elevation_min_m: minM, elevation_max_m: maxM } = meta
+    const seaLevelM = meta.sea_level_m
     const mesh: EpsInputReader | undefined = voronoiCells.length ? () => {
       const samples = new Float64Array(voronoiCells.length * 5)
       for (let i = 0; i < voronoiCells.length; i++) {
@@ -60,15 +69,12 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
       }
       return { ...environment, surface: { kind: 'mesh', samples } }
     } : undefined
-    const raster: EpsInputReader | undefined = elevation && width && height ? () => ({ ...environment, surface: {
-      kind: 'raster', elevation, width, height, minM, maxM, seaLevelM,
-    } }) : undefined
-    return { mesh, raster }
-  }, [register, meta, environment, voronoiCells, elevation, width, height])
+    return { mesh, raster: raster ? () => ({ ...environment, surface: { kind: 'raster', ...raster } }) : undefined }
+  }, [register, meta, environment, voronoiCells, raster])
   const source = readers[terrainSource] ?? readers.raster ?? null
 
   useLayoutEffect(() => {
-    register?.({ read: source, readers, environment, meshLoading })
+    register?.({ read: source, readers, environment, meshLoading, raster })
     return () => register?.(null)
-  }, [register, source, readers, environment, meshLoading])
+  }, [register, source, readers, environment, meshLoading, raster])
 }

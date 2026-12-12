@@ -30,11 +30,11 @@ type EpsClimateFields = {
   readonly lowestLayerWindNorthMs: Float32Array
   readonly globalMeans?: EpsGlobalMeans
 } & ({ readonly airTemperature2mK: Float32Array; readonly lowestLayerTemperatureK?: never }
-  | { readonly lowestLayerTemperatureK: Float32Array; readonly airTemperature2mK?: never })
+  | { readonly lowestLayerTemperatureK: Float32Array; readonly airTemperature2mK?: Float32Array })
 
 type EpsTimedFields = EpsClimateFields & { readonly modelDate: EpsModelDate }
 
-export type EpsLiveFrame = EpsTimedFields & { readonly kind: 'instantaneous' }
+export type EpsLiveFrame = EpsTimedFields & { readonly kind: 'instantaneous'; readonly surfaceTemperatureK?: Float32Array }
 export interface EpsGlobalMeans {
   readonly airTemperature2mC: number
   readonly precipitationMmPerDay: number
@@ -44,6 +44,8 @@ export interface EpsMonthlySurfaceClimate {
   /** Water equivalent for a model month or year, in millimetres. */
   readonly precipitationMm: Float32Array
   readonly seaLevelPressureHpa?: Float32Array
+  readonly surfaceTemperatureK?: Float32Array
+  readonly seaIceFraction?: Float32Array
 }
 export type EpsMonthlyFrame = EpsTimedFields & { readonly kind: 'monthly'; readonly fromStep: number;
   readonly surfaceClimate?: EpsMonthlySurfaceClimate; readonly energy?: EpsEnergyFlux; readonly windSpeedMs?: Float32Array }
@@ -51,6 +53,23 @@ export type EpsMonthlyFrame = EpsTimedFields & { readonly kind: 'monthly'; reado
 export type EpsMeanFrame = EpsClimateFields & { readonly kind: 'mean'; readonly month: number | null
   readonly sampleSteps: number; readonly periods: number; readonly surfaceClimate?: EpsMonthlySurfaceClimate;
   readonly windSpeedMs?: Float32Array; readonly windSpeedPeriods?: number }
+
+export type EpsTemperatureKind = 'air2m' | 'surface' | 'lowest'
+export interface EpsDisplayTerrain {
+  readonly elevationM: Float32Array
+  readonly land: Uint8Array
+}
+export interface EpsKoppenYear {
+  readonly year: number
+  readonly months: readonly EpsMonthlySurfaceClimate[]
+}
+
+/** Resolve a named temperature field without substituting a different height. */
+export function epsTemperatureField(frame: EpsLiveFrame | EpsMeanFrame, kind: EpsTemperatureKind) {
+  if (kind === 'lowest') return frame.lowestLayerTemperatureK
+  if (frame.kind === 'mean') return kind === 'air2m' ? frame.surfaceClimate?.airTemperature2mK : frame.surfaceClimate?.surfaceTemperatureK
+  return kind === 'air2m' ? frame.airTemperature2mK : frame.surfaceTemperatureK
+}
 
 /** Speed of the instantaneous vector or the separately accumulated mean speed. */
 export function epsWindSpeedAt(frame: EpsLiveFrame | EpsMeanFrame, index: number) {
@@ -82,12 +101,21 @@ function isModelDate(date: EpsModelDate | undefined): boolean {
 }
 
 /** Legacy map months have display fields but no surface diagnostics. */
+/** Validate the optional fields recorded by recent browser runs. */
+export function validEpsTemperature(field: Float32Array | undefined, points: number) {
+  return field === undefined || (field instanceof Float32Array && field.length === points &&
+    field.every(value => Number.isFinite(value) && value > 0))
+}
+
 function validSurfaceClimate(surface: EpsMonthlySurfaceClimate | undefined, points: number) {
   return surface === undefined || Boolean(surface &&
     surface.airTemperature2mK instanceof Float32Array && surface.airTemperature2mK.length === points &&
     surface.airTemperature2mK.every(value => Number.isFinite(value) && value > 0) &&
     surface.precipitationMm instanceof Float32Array && surface.precipitationMm.length === points &&
     surface.precipitationMm.every(value => Number.isFinite(value) && value >= 0) &&
+    validEpsTemperature(surface.surfaceTemperatureK, points) &&
+    (surface.seaIceFraction === undefined || (surface.seaIceFraction instanceof Float32Array &&
+      surface.seaIceFraction.length === points && surface.seaIceFraction.every(value => value >= 0 && value <= 1))) &&
     (surface.seaLevelPressureHpa === undefined || (surface.seaLevelPressureHpa instanceof Float32Array &&
       surface.seaLevelPressureHpa.length === points && surface.seaLevelPressureHpa.every(value => Number.isFinite(value) && value > 0))))
 }
@@ -139,7 +167,8 @@ export function createEpsLiveClimate(run: EpsLiveRun) {
     accept(frame: EpsLiveFrame): boolean {
       if (frame.runId !== run.runId || (latest && frame.step <= latest.step)) return false
       const modelElapsedSeconds = frame.step * run.secondsPerStep
-      if (frame.kind !== 'instantaneous' || !valid(frame) || !isModelDate(frame.modelDate)) {
+      if (frame.kind !== 'instantaneous' || !valid(frame) || !isModelDate(frame.modelDate) ||
+        !validEpsTemperature(frame.airTemperature2mK, points) || !validEpsTemperature(frame.surfaceTemperatureK, points)) {
         throw new RangeError('Invalid EPS instantaneous frame')
       }
       latest = { ...frame, modelElapsedSeconds }

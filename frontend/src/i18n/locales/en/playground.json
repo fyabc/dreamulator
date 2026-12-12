@@ -107,6 +107,9 @@
       "speed": "Run speed",
       "framesPerSecond": "map updates/s"
     },
+    "initialization": {
+      "zeroCo2": "The fast climate estimate requires positive CO₂. This run starts at the fixed temperature of 288 K."
+    },
     "balance": {
       "label": "Equilibrium",
       "help": "Uses ExoPlaSim's drift criterion for annual net energy fluxes at the top of atmosphere and the surface. Requires at least 14 complete model years.",
@@ -145,6 +148,15 @@
       "loading": "Preparing the model terrain and starting WebGPU…",
       "landCells": "Land grid cells",
       "peak": "Highest model terrain",
+      "temperatureField": "EPS temperature field",
+      "temperatureFields": { "air2m": "2 m air temperature", "surface": "Surface temperature", "lowest": "Lowest atmospheric temperature" },
+      "temperatureFieldsShort": { "air2m": "2 m air", "surface": "Surface", "lowest": "Lowest layer" },
+      "temperatureMap": "{{field}} · {{period}}",
+      "temperatureUnavailable": "This period has no data for this field. Resume the run to collect new samples.",
+      "firstKoppen": "Requires monthly climate data for one complete model year.",
+      "koppenHelp": "Classify the twelve months of the latest complete model year.",
+      "koppenPreparing": "Preparing the Köppen map…",
+      "koppenYear": "Köppen climate · model year {{year}}",
       "temperatureLabels": {
         "current": "Lowest atmospheric layer temperature",
         "monthly": "Monthly mean temperature at the lowest atmospheric layer",
