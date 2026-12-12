@@ -37,6 +37,7 @@ describe('EPS map climatology', () => {
     mean.add(west, [west])
     expect(mean.view(1)).toMatchObject({
       windSpeedMs: Float32Array.of(10), windSpeedPeriods: 2, lowestLayerWindEastMs: Float32Array.of(0),
+      mapGlobalMeans: { windSpeedMs: 10 },
     })
   })
 
@@ -88,5 +89,6 @@ describe('EPS map climatology', () => {
     expect(restored.view(6)?.surfaceClimate?.airTemperature2mK[0]).toBeCloseTo(281.5)
     expect(restored.view(6)?.surfaceClimate?.surfaceTemperatureK?.[0]).toBe(305)
     expect(restored.view(null)?.surfaceClimate?.surfaceTemperatureK?.[0]).toBe(305)
+    expect(restored.view(null)?.mapGlobalMeans?.surfaceTemperatureC).toBeCloseTo(31.85)
   })
 })

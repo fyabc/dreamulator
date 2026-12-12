@@ -25,15 +25,19 @@ export function epsGaussianColumns(grid: EpsLiveGrid, width: number) {
 }
 
 /** Interpolate in the angular coordinates of the model grid. */
-export function epsGridValue(values: Float32Array, columns: number, rows: number, column: number, row: number) {
+export function epsGridValue(values: Float32Array | ((index: number) => number), columns: number, rows: number, column: number, row: number) {
   const west = Math.floor(column) % columns
   const east = (west + 1) % columns
   const north = Math.floor(row)
   const south = Math.min(north + 1, rows - 1)
   const u = column - Math.floor(column)
   const v = row - north
-  return (values[north * columns + west] * (1 - u) + values[north * columns + east] * u) * (1 - v)
-    + (values[south * columns + west] * (1 - u) + values[south * columns + east] * u) * v
+  const nw = north * columns + west, ne = north * columns + east
+  const sw = south * columns + west, se = south * columns + east
+  if (typeof values === 'function') return (values(nw) * (1 - u) + values(ne) * u) * (1 - v)
+    + (values(sw) * (1 - u) + values(se) * u) * v
+  return (values[nw] * (1 - u) + values[ne] * u) * (1 - v)
+    + (values[sw] * (1 - u) + values[se] * u) * v
 }
 
 /** Save fixed regression weights so a temperature snapshot only needs a dot product per cell. */
@@ -76,13 +80,17 @@ export function prepareEpsLapse(grid: EpsLiveGrid, terrain: EpsDisplayTerrain) {
 }
 
 /** Positive temperature drop per metre. The fallback is the standard 6.5 K/km. */
-export function epsLapseRates(temperatureK: Float32Array, { neighbors, coefficients, fitted }: ReturnType<typeof prepareEpsLapse>) {
-  return Float32Array.from(temperatureK, (_, cell) => {
-    if (!fitted[cell]) return 0.0065
-    let rate = 0
-    for (let i = cell * 9; i < cell * 9 + 9 && neighbors[i] >= 0; i++) rate -= coefficients[i] * temperatureK[neighbors[i]]
-    return Math.min(0.0098, Math.max(0, rate))
-  })
+export function epsLapseRate(temperatureK: Float32Array, { neighbors, coefficients, fitted }: ReturnType<typeof prepareEpsLapse>,
+  cell: number) {
+  if (!fitted[cell]) return 0.0065
+  let rate = 0
+  for (let i = cell * 9; i < cell * 9 + 9 && neighbors[i] >= 0; i++) rate -= coefficients[i] * temperatureK[neighbors[i]]
+  return Math.min(0.0098, Math.max(0, rate))
+}
+
+/** Calculate all lapse rates for the texture or annual climate raster. */
+export function epsLapseRates(temperatureK: Float32Array, regression: ReturnType<typeof prepareEpsLapse>) {
+  return Float32Array.from(temperatureK, (_, cell) => epsLapseRate(temperatureK, regression, cell))
 }
 
 /** Resample the terrain once and cache the difference from the actual model boundary height. */

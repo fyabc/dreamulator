@@ -52,7 +52,8 @@ export type EpsMonthlyFrame = EpsTimedFields & { readonly kind: 'monthly'; reado
 
 export type EpsMeanFrame = EpsClimateFields & { readonly kind: 'mean'; readonly month: number | null
   readonly sampleSteps: number; readonly periods: number; readonly surfaceClimate?: EpsMonthlySurfaceClimate;
-  readonly windSpeedMs?: Float32Array; readonly windSpeedPeriods?: number }
+  readonly windSpeedMs?: Float32Array; readonly windSpeedPeriods?: number
+  readonly mapGlobalMeans?: { readonly lowestTemperatureC: number; readonly surfaceTemperatureC?: number; readonly windSpeedMs?: number } }
 
 export type EpsTemperatureKind = 'air2m' | 'surface' | 'lowest'
 export interface EpsDisplayTerrain {

@@ -48,7 +48,7 @@ import { isMonthlyLayer } from '../components/map/climateTime'
 import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
 import { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
-import { EpsMapReadings, EpsMapTimeControl, EpsTemperatureControls } from '../components/map/OurEpsDemo'
+import { EpsCellClimate, EpsMapReadings, EpsMapViewControls } from '../components/map/OurEpsDemo'
 import { useEpsMapSource } from '../viewers/map/useEpsMapSource'
 import { useEpsDemoMap } from '../viewers/map/useEpsDemoMap'
 
@@ -194,8 +194,9 @@ export default function MapViewerPage() {
     : undefined
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
+  const epsPoint = selectedCells.size === 1 ? selectedCellData : cursor
   const inspection = <div className="space-y-3">
-    {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} koppenYear={epsMap.koppenYear} point={selectedCells.size === 1 ? selectedCellData : cursor} />}
+    {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} koppenYear={epsMap.koppenYear} point={epsPoint} />}
     {!epsDemo && showTimeControl && <div className="border-b border-space-border pb-3">
       <MapTimeControl mesh={cvtMesh}
         layer={inspectionLayer}
@@ -203,6 +204,8 @@ export default function MapViewerPage() {
         onMonthlyModeChange={handleMonthlyModeChange} monthIndex={monthlyMonth} onSelectMonth={selectMonth} />
     </div>}
     <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
+    climateDetails={epsDemo && epsPoint && epsDemo.layers.layers.koppen <= 0
+      ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature} /> : undefined}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanetName} selectedCells={selectedCellObjects}
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
@@ -214,7 +217,7 @@ export default function MapViewerPage() {
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
     epsPreview={Boolean(epsDemo)} epsWindSpeedAvailable={epsDemo?.windSpeedAvailable}
-    epsKoppenAvailable={Boolean(epsDemo?.koppenYear)} epsTemperatureControls={epsDemo && <EpsTemperatureControls trial={epsDemo} />}
+    epsKoppenAvailable={Boolean(epsDemo?.koppenYear)}
     windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
     temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
@@ -244,7 +247,7 @@ export default function MapViewerPage() {
         layerSource={<LayerSourceSelect model={layerSource} />}
         backTo={`/worlds/${worldName}${backSearch.size ? `?${backSearch}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/globe/${selectedPlanet}${globeQS}` : undefined}
-        timeControls={emptyMap ? undefined : epsDemo ? epsDemo.layers.layers.koppen > 0 ? undefined : <EpsMapTimeControl trial={epsDemo} className="hidden lg:inline-flex" />
+        timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} />
           : <TimeModeToggle monthlyMode={monthlyMode} onChange={handleMonthlyModeChange} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}

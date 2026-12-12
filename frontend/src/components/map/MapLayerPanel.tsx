@@ -47,7 +47,6 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
   epsPreview?: boolean
   epsWindSpeedAvailable?: boolean
   epsKoppenAvailable?: boolean
-  epsTemperatureControls?: ReactNode
   windSpeedMonthlyOnly?: boolean
   windParticles?: boolean
   /** Monthly-climate mode (driven by TimeControl). When on, monthly-capable
@@ -152,8 +151,7 @@ export default function MapLayerPanel(props: MapLayerPanelProps) {
     ...(!props.epsWindSpeedAvailable ? ['windSpeed' as const] : []),
     ...(!props.epsKoppenAvailable ? ['koppen' as const] : []),
   ]) : undefined, [epsPreview, props.epsWindSpeedAvailable, props.epsKoppenAvailable])
-  return <MapLayerTree {...props} catalog={catalog} unavailable={unavailable}
-    layerControls={layer => layer === 'temperature' ? props.epsTemperatureControls : null} />
+  return <MapLayerTree {...props} catalog={catalog} unavailable={unavailable} />
 }
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,

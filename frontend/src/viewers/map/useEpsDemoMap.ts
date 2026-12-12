@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { DataTexture, FloatType, RedFormat } from 'three'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
-import { epsTemperatureField } from '../../playground/epsLiveClimate'
+import { epsTemperatureField, type EpsMeanFrame } from '../../playground/epsLiveClimate'
 import { epsPreviewHeight, epsPreviewWidth, makeGridTemperatureRaster, makeWindGlyphs, makeWindSpeedRaster,
   makeEpsSmoothGrid, makeEpsSmoothPalette, makeEpsSmoothField } from './epsPreviewGrid'
-import { epsGaussianColumns, epsGridValue, epsLapseRates, epsSmoothHeight, epsSmoothWidth, prepareEpsLapse } from './epsElevation'
+import { epsGaussianColumns, epsGridValue, epsLapseRate, epsLapseRates, epsSmoothHeight, epsSmoothWidth, prepareEpsLapse } from './epsElevation'
 import { makeTexture } from './layerBakes'
 import type { ScalarTexture } from './useMonthlyClimate'
 import type { VoronoiCell } from './types'
@@ -70,17 +70,22 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
 
   const sampleColumns = useMemo(() => live && smooth ? epsGaussianColumns(live.grid, epsSmoothWidth) : null, [live, smooth])
   /** Match a point readout to the selected map field and the displayed detail. */
-  const sampleTemperature = (lat: number, lon: number) => {
-    if (!live || !temperatureK) return null
+  const sampleTemperature = (lat: number, lon: number, mean?: EpsMeanFrame) => {
+    const field = mean ? epsTemperatureField(mean, temperatureKind) : temperatureK
+    if (!live || !field) return null
     if (layer !== 'temperature' || !grid || !sampleColumns) {
       const index = live.cellIndex(lat, lon)
-      return index == null ? null : temperatureK[index] - 273.15
+      return index == null ? null : field[index] - 273.15
     }
     const x = Math.floor((((lon + 180) % 360 + 360) % 360) * epsSmoothWidth / 360)
     const y = Math.max(0, Math.min(epsSmoothHeight - 1, Math.floor((lat + 90) * epsSmoothHeight / 180)))
     const row = grid.rowCoordinates[y]
-    const sample = (values: Float32Array) => epsGridValue(values, grid.columns, grid.latitudes, sampleColumns[x], row)
-    return sample(temperatureK) - 273.15 - (deltaM && lapse ? sample(lapse) * deltaM[y * epsSmoothWidth + x] : 0)
+    const sample = (values: Parameters<typeof epsGridValue>[0]) => epsGridValue(values, grid.columns, grid.latitudes, sampleColumns[x], row)
+    const height = deltaM?.[y * epsSmoothWidth + x] ?? 0
+    const rate = height && correcting && regression
+      ? sample(!mean && lapse ? lapse : cell => epsLapseRate(field, regression, cell))
+      : 0
+    return sample(field) - 273.15 - rate * height
   }
 
   const cells = useMemo(() => frame && wind ? makeWindGlyphs(frame) : noWinds, [frame, wind])

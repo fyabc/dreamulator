@@ -1,9 +1,10 @@
-import { memo, useEffect, useId, useMemo } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import { MODEL_JANUARY_INDEX } from '../../playground/temperatureDraft'
 import type { CVTMesh, VoronoiCell } from '../../viewers/map/types'
 import AtlasIcon from '../AtlasIcon'
+import MonthlyBarChart, { type MonthlyBarSeries } from './MonthlyBarChart'
 import { cellMonthlySeries, climateWindowLabel, isMonthlyLayer, monthlyLayers, officialMonthlyMeans, type MonthlyLayer } from './climateTime'
 
 interface TimeControlProps {
@@ -14,33 +15,12 @@ interface TimeControlProps {
   climateAvailable: boolean
   loading?: boolean
   hideModeToggleOnDesktop?: boolean
-  series?: {
-    layer: MonthlyLayer
-    means: readonly number[]
-    labelAt: (index: number) => string
-    first: number
-    scope: 'cell' | 'layer'
-    cell?: { lat: number; lon: number }
-  }
+  series?: MonthlyBarSeries
 }
 
 function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMonth, climateAvailable, loading, series, hideModeToggleOnDesktop = false }: TimeControlProps) {
   const { t } = useTranslation('map')
-  const hintId = useId()
   const plot = series?.means.some(Number.isFinite) ? series : undefined
-  const spec = plot ? monthlyLayers[plot.layer] : undefined
-  const layerLabel = plot ? t(plot.layer === 'winds' || plot.layer === 'windSpeed'
-    ? 'help:layer.compositeWindSpeed.label' : `help:layer.${plot.layer}.label`) : ''
-  const name = plot && spec ? plot.scope === 'cell' && plot.cell
-    ? t('time.cellValue', { layer: layerLabel, lat: plot.cell.lat.toFixed(1), lon: plot.cell.lon.toFixed(1) })
-    : t(spec.landOnly ? 'time.landMean' : 'time.globalMean', { layer: layerLabel })
-    : undefined
-  const formatValue = (value: number) => Number.isFinite(value) ? `${value.toFixed(1)} ${spec?.unit}` : '—'
-  const values = plot?.means.filter(Number.isFinite) ?? []
-  const min = Math.min(0, ...values)
-  const max = Math.max(0, ...values)
-  const range = max - min || 1
-  const zeroTop = 100 * (1 + min / range)
 
   return (
     <div className="space-y-2">
@@ -63,43 +43,8 @@ function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMon
         </button>
       </div>
       {loading && !plot && <p role="status" className="text-[11px] text-gray-400">{t('time.loading')}</p>}
-      {plot && spec && <div className="space-y-1" data-testid="monthly-layer-chart" data-layer={plot.layer}>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-[11px] text-gray-300">
-          <span>{name}</span>
-          {monthlyMode && plot.means[monthIndex] != null && <span className="tabular-nums text-amber-200">
-            {plot.labelAt(monthIndex)} · {formatValue(plot.means[monthIndex])}
-          </span>}
-        </div>
-        <p id={hintId} className="text-[11px] text-gray-400">
-          {t(monthlyMode ? 'time.chartReturnHint' : 'time.chartHint')}
-        </p>
-        <div className="flex gap-0.5" role="group" aria-label={name} aria-describedby={hintId}>
-          {plot.means.map((_, slot) => {
-            const index = (plot.first + slot) % plot.means.length
-            const value = plot.means[index]
-            const valid = Number.isFinite(value)
-            const active = monthlyMode && monthIndex === index
-            const label = `${plot.labelAt(index)} · ${formatValue(value)}`
-            return <button key={index} type="button" aria-pressed={active} aria-label={label} title={label}
-              disabled={!valid} onClick={() => {
-                if (active) onMonthlyModeChange(false)
-                else onSelectMonth(index)
-              }}
-              className={`min-w-0 flex-1 rounded-sm px-px pb-0.5 text-[9px] tabular-nums hover:bg-neon-cyan/10 focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-40 ${active ? 'bg-neon-cyan/15 text-neon-cyan' : 'text-gray-400'}`}>
-              <span className="relative block h-11" aria-hidden="true">
-                <span className="absolute inset-x-0 h-px bg-space-border"
-                  style={{ top: `clamp(0px, ${zeroTop}%, calc(100% - 1px))` }} />
-                {valid && <span className="absolute inset-x-0.5 rounded-[1px]" style={{
-                  height: `${100 * Math.abs(value) / range}%`,
-                  bottom: `${100 * (Math.min(0, value) - min) / range}%`,
-                  backgroundColor: `rgb(${spec.color(value).join(',')})`,
-                }} />}
-              </span>
-              {slot + 1}
-            </button>
-          })}
-        </div>
-      </div>}
+      {plot && <MonthlyBarChart series={plot} selectedIndex={monthlyMode ? monthIndex : null}
+        onSelectMonth={onSelectMonth} onClearMonth={() => onMonthlyModeChange(false)} />}
     </div>
   )
 }
@@ -161,9 +106,13 @@ export const MapTimeControl = memo(function MapTimeControl({ mesh, layer, monthl
   }, [monthlyData, mesh])
 
   const values = cellValues ?? means
-  const scope = cellValues ? 'cell' as const : 'layer' as const
+  const layerLabel = monthlyLayer && t(monthlyLayer === 'winds' || monthlyLayer === 'windSpeed'
+    ? 'help:layer.compositeWindSpeed.label' : `help:layer.${monthlyLayer}.label`)
   return <TimeControl {...official} climateAvailable hideModeToggleOnDesktop loading={official.loading && monthlyLayer != null} series={values && monthlyLayer ? {
-    layer: monthlyLayer, means: values, scope, cell: scope === 'cell' && cell ? { lat: cell.lat, lon: cell.lon } : undefined,
+    layer: monthlyLayer, means: values,
+    title: cellValues && cell
+      ? t('time.cellValue', { layer: layerLabel, lat: cell.lat.toFixed(1), lon: cell.lon.toFixed(1) })
+      : t(monthlyLayers[monthlyLayer].landOnly ? 'time.landMean' : 'time.globalMean', { layer: layerLabel }),
     labelAt: index => climateWindowLabel(t, monthlyData, index),
     first: monthlyData?.month0 === 'vernal_equinox' && values.length === 12 ? MODEL_JANUARY_INDEX : 0,
   } : undefined} />

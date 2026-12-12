@@ -112,12 +112,20 @@ export function createEpsClimateMeans({ points, stepsPerOrbit, secondsPerStep, r
       seaLevelPressureHpa: sums.pressureSteps ? mean(5, sums.pressureSteps) : undefined,
       surfaceTemperatureK: skin && Float32Array.from(skin.values, value => value / skin.steps),
     } : undefined
+    const lowestLayerTemperatureK = mean(0, sums.steps)
+    const surfaceTemperatureK = surfaceClimate?.surfaceTemperatureK
+    const windSpeedMs = sums.wind && Float32Array.from(sums.wind.values, value => value / sums.wind!.steps)
     return {
       kind: 'mean', runId, month, periods: sums.periods, step: sums.step, sampleSteps: sums.steps,
-      lowestLayerTemperatureK: mean(0, sums.steps), lowestLayerWindEastMs: mean(1, sums.steps),
+      lowestLayerTemperatureK, lowestLayerWindEastMs: mean(1, sums.steps),
       lowestLayerWindNorthMs: mean(2, sums.steps), surfaceClimate,
-      windSpeedMs: sums.wind && Float32Array.from(sums.wind.values, value => value / sums.wind!.steps),
+      windSpeedMs,
       windSpeedPeriods: sums.wind?.periods,
+      mapGlobalMeans: {
+        lowestTemperatureC: areaMean(lowestLayerTemperatureK) - 273.15,
+        surfaceTemperatureC: surfaceTemperatureK ? areaMean(surfaceTemperatureK) - 273.15 : undefined,
+        windSpeedMs: windSpeedMs ? areaMean(windSpeedMs) : undefined,
+      },
       globalMeans: surfaceClimate && {
         airTemperature2mC: areaMean(surfaceClimate.airTemperature2mK) - 273.15,
         precipitationMmPerDay: areaMean(surfaceClimate.precipitationMm) * sums.surfacePeriods
