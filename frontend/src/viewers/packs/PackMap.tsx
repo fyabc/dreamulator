@@ -484,7 +484,10 @@ export default function PackMap({
     overlay.on('load', () => {
       overlay.setOpacity(base.opacity ?? 1)
       setBaseLoading(false)
-      if (shown) globalThis.setTimeout(() => { shown.overlay.remove() }, CROSSFADE_MS + 80)
+      globalThis.setTimeout(() => {
+        overlay.getElement()?.style.removeProperty('transition')
+        if (shown) shown.overlay.remove()
+      }, CROSSFADE_MS + 80)
     })
     overlay.on('error', () => {
       overlay.remove()
