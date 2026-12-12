@@ -176,10 +176,27 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft }: Work
       <ParameterHeading id="world-grid-title" title={title} />
       <div className={rowsClass}>
         <ParameterRow id={id} label={label} help={help} hint={t('parameters.range', { min: format(settings.min_cells), max: format(settings.max_cells) })}>
-          <input id={id} type="number" required step={1} min={settings.min_cells} max={settings.max_cells}
-            value={value} disabled={editor.save.isPending} aria-describedby={`${id}-hint ${id}-help`}
-            aria-invalid={editor.draft !== null && !valid}
-            onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
+          <div className="flex flex-wrap items-center gap-2">
+            <input id={id} type="number" required step={1} min={settings.min_cells} max={settings.max_cells}
+              value={value} disabled={editor.save.isPending} aria-describedby={`${id}-hint ${id}-help`}
+              aria-invalid={editor.draft !== null && !valid}
+              onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
+            <select
+              aria-label={label}
+              disabled={editor.save.isPending}
+              value={cells === 50_000 ? '50000' : cells === 200_000 ? '200000' : value === '' ? '200000' : 'custom'}
+              onChange={event => {
+                if (event.target.value !== 'custom') editor.change('cells', event.target.value)
+              }}
+              className="rounded border border-gray-700 bg-gray-900 px-2 py-1.5 text-sm text-gray-200 focus:border-blue-500 focus:outline-none"
+            >
+              <option value="200000">{t('parameters.gridPresets.standard200k')}</option>
+              <option value="50000">{t('parameters.gridPresets.draft50k')}</option>
+              {cells !== 50_000 && cells !== 200_000 && value !== '' && (
+                <option value="custom">{t('parameters.gridPresets.custom')}</option>
+              )}
+            </select>
+          </div>
         </ParameterRow>
       </div>
       <EditorActions editor={editor} canSave={canSave} details={details} />
