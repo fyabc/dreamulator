@@ -63,15 +63,14 @@ export default function RegionMapWorkspace({ children, backTo, backLabel, backRe
       {!cleanMode && (
       <MapWorkbenchToolbar view="region" title={t('packs.pickPrompt')} subtitle={subtitle}
         backTo={backTo} backLabel={backLabel} backRef={backRef} layersOpen={layersOpen}
-        regionControls={sourceControl} contextControls={layerSource}
+        regionControls={sourceControl} layerSource={layerSource}
         panelControls={regionTools && (
           <button ref={toolsButton} type="button" aria-controls={toolPanelId} aria-expanded={toolsOpen}
+            aria-label={toolsLabel} title={toolsLabel}
             data-tutorial-anchor={canRefine ? 'regionTools' : undefined}
             onClick={() => { setLayersOpen(false); if (toolsOpen) closeTools(); else setToolsOpen(true) }}
-            className={`inline-flex min-h-8 items-center justify-center gap-1.5 rounded px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-neon-cyan ${canRefine
-              ? 'bg-neon-cyan text-space-bg hover:bg-neon-cyan/85 aria-expanded:bg-neon-cyan/70'
-              : 'bg-space-surface text-gray-200 hover:text-neon-cyan aria-expanded:text-neon-cyan'}`}>
-            <AtlasIcon name="play" className="size-3.5 fill-current" />{toolsLabel}
+            className="atlas-tool-button size-11 p-0 focus-visible:outline focus-visible:outline-neon-cyan aria-expanded:!border-neon-cyan/60 aria-expanded:!text-neon-cyan lg:size-9">
+            <AtlasIcon name="geology" className="size-4" />
           </button>
         )}
         onToggleLayers={layers ? () => { setToolsOpen(false); setLayersOpen(open => !open) } : undefined}>
@@ -105,8 +104,8 @@ export default function RegionMapWorkspace({ children, backTo, backLabel, backRe
             <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-space-border bg-space-panel px-4 py-2">
               <h2 id="region-panel-title" className="text-sm font-semibold text-gray-200">{toolsLabel}</h2>
               <button ref={closeButton} type="button" aria-label={t('packs.entry.closeTools')} title={t('packs.entry.closeTools')}
-                className="flex size-11 items-center justify-center rounded text-gray-300 hover:bg-space-surface lg:size-8" onClick={closeTools}>
-                <AtlasIcon name="close" className="size-4" />
+                className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 hover:bg-space-surface hover:text-gray-100" onClick={closeTools}>
+                {t('workbench.collapseLab')}
               </button>
             </div>
             <div className="space-y-3 p-4 text-xs text-gray-400">{regionTools}</div>

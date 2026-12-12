@@ -29,7 +29,7 @@ export interface RegionInputNotes {
   pending?: readonly RegionFieldLayer[]
 }
 
-type RegionLayerId = RegionPackBaseLayer | 'graticule' | 'rivers'
+type RegionLayerId = RegionPackBaseLayer | 'graticule' | 'rivers' | 'tileGrid' | 'tierCoverage'
 const terrainOnly: ReadonlySet<RegionPackBaseLayer> = new Set(['mapElevation'])
 // Groups follow the refinement pipeline: what the map shows, what TD reads,
 // what the hydrology step reads, and the reference overlays.
@@ -46,6 +46,8 @@ const catalog: readonly PanelLayer<RegionLayerId>[] = [
     defaultOpacity: 1 })),
   { id: 'rivers', label: 'packs.layers.rivers', desc: 'packs.layers.regionalRivers', kind: 'feature', group: 'hydrology', defaultOpacity: 1 },
   { id: 'graticule', label: 'packs.graticule', desc: 'packs.hint.graticule', kind: 'feature', group: 'reference', defaultOpacity: 1 },
+  { id: 'tileGrid', label: 'packs.repo.tileGrid', desc: 'packs.repo.tileGridHint', kind: 'feature', group: 'reference', defaultOpacity: 0.85 },
+  { id: 'tierCoverage', label: 'packs.repo.tierCoverage', desc: 'packs.repo.tierCoverageHint', kind: 'feature', group: 'reference', defaultOpacity: 0.7 },
 ]
 
 /** Small source/status tag after a row label: where the input comes from. */
@@ -53,10 +55,12 @@ function SourceTag({ note, warn }: { note: string; warn?: boolean }) {
   return <span className={`ml-1 shrink-0 text-[9px] ${warn ? 'text-amber-300/80' : 'text-gray-500'}`}>· {note}</span>
 }
 
-export default function RegionLayerPanel({ availableBase = terrainOnly, value = 'mapElevation', onSelect, compare, graticule, rivers, conditions, rasterSize, notice, notes }: {
+export default function RegionLayerPanel({ availableBase = terrainOnly, value = 'mapElevation', onSelect, compare, graticule, tileGrid, tierCoverage, rivers, conditions, rasterSize, notice, notes }: {
   availableBase?: ReadonlySet<RegionPackBaseLayer>; value?: RegionPackBaseLayer; onSelect?: (id: RegionPackBaseLayer) => void
   compare?: { original: boolean; onChange: (original: boolean) => void }
   graticule?: Overlay
+  tileGrid?: Overlay
+  tierCoverage?: Overlay
   rivers?: Overlay
   conditions?: { source: RegionRasterSource; choices: readonly RegionRasterSource[]; onChange: (source: RegionRasterSource) => void }
   rasterSize?: string
@@ -67,12 +71,16 @@ export default function RegionLayerPanel({ availableBase = terrainOnly, value = 
   const { t } = useTranslation('map')
   const available = new Set<RegionLayerId>(availableBase)
   if (graticule) available.add('graticule')
+  if (tileGrid) available.add('tileGrid')
+  if (tierCoverage) available.add('tierCoverage')
   if (rivers && !rivers.disabled) available.add('rivers')
   // Pending inputs stay out of `available`: MapLayerTree dims missing rows and
   // refuses selection, which is exactly the "exists but not previewable" state.
   const pending = new Set<RegionFieldLayer>(notes?.pending ?? [])
   const layers = Object.fromEntries(catalog.map(layer => [layer.id, Number(layer.id === value)])) as Record<RegionLayerId, number>
   if (graticule) layers.graticule = graticule.opacity
+  if (tileGrid) layers.tileGrid = tileGrid.opacity
+  if (tierCoverage) layers.tierCoverage = tierCoverage.opacity
   if (rivers) layers.rivers = rivers.opacity
   const legend = value === 'mapElevation' ? null : regionFields[value]
   const grid = conditions?.source === 'grid'
@@ -113,6 +121,8 @@ export default function RegionLayerPanel({ availableBase = terrainOnly, value = 
         const selected = regionPackBaseLayers.find(id => availableBase.has(id) && next[id] > 0)
         if (selected && selected !== value) onSelect?.(selected)
         if (graticule && next.graticule !== graticule.opacity) graticule.onChange(next.graticule)
+        if (tileGrid && next.tileGrid !== tileGrid.opacity) tileGrid.onChange(next.tileGrid)
+        if (tierCoverage && next.tierCoverage !== tierCoverage.opacity) tierCoverage.onChange(next.tierCoverage)
         if (rivers && !rivers.disabled && next.rivers !== rivers.opacity) rivers.onChange(next.rivers)
       }} layerControls={id => id === value && <div className="mt-2 ml-[18px] space-y-2">
         {legend && rasterSize && <div className="space-y-1 text-[10px] tabular-nums text-gray-400">

@@ -169,6 +169,35 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const tierRaster = selectedTier !== 'truth' ? repoRaster.data ?? null : null
   const [showRefined, setShowRefined] = useState(false)
   const [graticule, setGraticule] = useState(0)
+  const [tileGridOpacity, setTileGridOpacity] = useState(0)
+  const [tierTintOpacity, setTierTintOpacity] = useState(0)
+  const repoStatus90 = useQuery({
+    queryKey: ['refinementRepoStatus', world, planet, branch, '90m'],
+    enabled: !staticMode,
+    retry: false,
+    queryFn: () => api.getRefinementRepoStatus(world, planet, '90m', 'default', branch),
+  })
+  const repoStatus30 = useQuery({
+    queryKey: ['refinementRepoStatus', world, planet, branch, '30m'],
+    enabled: !staticMode,
+    retry: false,
+    queryFn: () => api.getRefinementRepoStatus(world, planet, '30m', 'default', branch),
+  })
+  const tileCoverage = useMemo(() => {
+    const boxes: Array<{ latMin: number; latMax: number; lonMin: number; lonMax: number; color: string; tier: string }> = []
+    for (const [data, color, tier] of [
+      [repoStatus90.data, '#38bdf8', '90m'],
+      [repoStatus30.data, '#f59e0b', '30m'],
+    ] as const) {
+      if (!data) continue
+      for (const chart of data.charts) {
+        for (const box of chart.tile_boxes) {
+          boxes.push({ latMin: box.lat_min, latMax: box.lat_max, lonMin: box.lon_min, lonMax: box.lon_max, color, tier })
+        }
+      }
+    }
+    return { boxes, gridOpacity: tileGridOpacity, tintOpacity: tierTintOpacity }
+  }, [repoStatus90.data, repoStatus30.data, tileGridOpacity, tierTintOpacity])
   const original = saved ? savedRasters.data?.original : shown?.raster
   const showingResult = Boolean(current) && showRefined
   const displayed = (showingResult ? refined : tierRaster ?? original) ?? null
@@ -284,13 +313,10 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
             pending: result ? undefined : regionFieldLayers.filter(id => !conditions.available.has(id)),
           }}
           compare={refined ? { original: !showingResult, onChange: original => setShowRefined(!original) } : undefined}
-          graticule={{ opacity: graticule, onChange: setGraticule }} />}
+          graticule={{ opacity: graticule, onChange: setGraticule }}
+          tileGrid={{ opacity: tileGridOpacity, onChange: setTileGridOpacity }}
+          tierCoverage={{ opacity: tierTintOpacity, onChange: setTierTintOpacity }} />}
         regionTools={<>
-          <div className="space-y-1">
-            <p className="font-medium text-gray-200">{t(showingResult ? 'packs.refinement.adopted' : 'packs.export.global')}</p>
-            <p className="lg:hidden">{t('regionWindow.summary', { lat, lon, spanKm })}</p>
-            <p>{t(showingResult ? 'packs.compute.refinedHint' : 'packs.export.globalHint')}</p>
-          </div>
           <RefinementRepoPanel world={world} planet={planet} branch={branch} lat={lat} lon={lon}
             tier={selectedTier} onTierChange={(next) => { setSelectedTier(next); setShowRefined(false) }} />
           <TerrainCompute browser={{ raster: preview?.raster ?? null, spanKm, seaLevel: sea,
@@ -325,7 +351,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
         </>}>
         {shown || saved ? <><PackMap window={window} base={conditions.layer ? conditions.preview : savedRasters.isError ? null : base}
           loading={conditions.layer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
-          rivers={null} graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin}
+          rivers={null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover} onLockPoint={setPin}
           onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined}
           onSelectionChange={onSelectionChange} selectionLocked={refining}
           onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />

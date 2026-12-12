@@ -18,7 +18,10 @@ function activeTone(id: string, failed: boolean): string {
   if (failed) return 'bg-space-surface font-semibold text-red-300 ring-1 ring-inset ring-red-500/50'
   switch (id) {
     case 'display':
-      return 'bg-space-surface font-semibold text-amber-300 ring-1 ring-inset ring-amber-400/40'
+    case '30m':
+      return 'bg-space-surface font-semibold text-amber-300 ring-1 ring-inset ring-amber-400/50'
+    case '90m':
+      return 'bg-space-surface font-semibold text-sky-400 ring-1 ring-inset ring-sky-400/50'
     case 'truth':
     case 'raster':
     case 'observedRaster':
@@ -33,7 +36,10 @@ function activeTone(id: string, failed: boolean): string {
 function inactiveTone(id: string): string {
   switch (id) {
     case 'display':
-      return 'text-amber-300/70 hover:bg-space-surface hover:text-amber-300'
+    case '30m':
+      return 'text-amber-300/75 hover:bg-space-surface hover:text-amber-300'
+    case '90m':
+      return 'text-sky-400/75 hover:bg-space-surface hover:text-sky-400'
     case 'truth':
     case 'raster':
     case 'observedRaster':
@@ -85,6 +91,12 @@ export default function LayerSourceSelect({ model }: { model: LayerSourceModel |
             }${pulse}`}
           >
             {option.label}
+            {active && model.pending && (
+              <span
+                className="ml-1.5 inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+                aria-hidden="true"
+              />
+            )}
           </button>
         )
       })}

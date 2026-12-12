@@ -44,6 +44,11 @@ interface PackMapProps {
   rivers: RiverData | null
   riverOpacity?: number
   graticuleOpacity: number
+  tileCoverage?: {
+    boxes: Array<{ latMin: number; latMax: number; lonMin: number; lonMax: number; color: string; tier: string }>
+    gridOpacity: number
+    tintOpacity: number
+  }
   pin: LonLat | null
   onHover: (ll: LonLat | null) => void
   onLockPoint: (ll: LonLat) => void
@@ -120,6 +125,7 @@ export default function PackMap({
   rivers,
   riverOpacity = 1,
   graticuleOpacity,
+  tileCoverage,
   pin,
   onHover,
   onLockPoint,
@@ -135,6 +141,7 @@ export default function PackMap({
   const rendererRef = useRef<L.Canvas | null>(null)
   const riversRef = useRef<L.LayerGroup | null>(null)
   const graticuleRef = useRef<L.LayerGroup | null>(null)
+  const coverageRef = useRef<L.LayerGroup | null>(null)
   const pinRef = useRef<L.CircleMarker | null>(null)
   const baseLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
   const contextLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
@@ -212,6 +219,9 @@ export default function PackMap({
     const grid = mapRef.current.createPane('region-graticule')
     grid.style.zIndex = '405'
     grid.style.pointerEvents = 'none'
+    const cov = mapRef.current.createPane('region-coverage')
+    cov.style.zIndex = '406'
+    cov.style.pointerEvents = 'none'
     return () => {
       mapRef.current?.remove()
       mapRef.current = null
@@ -550,6 +560,40 @@ export default function PackMap({
     const pane = mapRef.current?.getPane('region-graticule')
     if (pane) pane.style.opacity = String(graticuleOpacity)
   }, [graticuleOpacity])
+
+  // Refinement tile grid & tier coverage tint.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    if (coverageRef.current) {
+      map.removeLayer(coverageRef.current)
+      coverageRef.current = null
+    }
+    if (!tileCoverage || (tileCoverage.gridOpacity <= 0 && tileCoverage.tintOpacity <= 0)) return
+    const group = L.layerGroup()
+    for (const box of tileCoverage.boxes) {
+      const corners = [
+        lonLatToKm({ lon: box.lonMin, lat: box.latMin }, window),
+        lonLatToKm({ lon: box.lonMax, lat: box.latMin }, window),
+        lonLatToKm({ lon: box.lonMax, lat: box.latMax }, window),
+        lonLatToKm({ lon: box.lonMin, lat: box.latMax }, window),
+      ]
+      if (corners.some(c => !c)) continue
+      const latlngs = corners.map(c => L.latLng(c!.y, c!.x))
+      group.addLayer(L.polygon(latlngs, {
+        pane: 'region-coverage',
+        interactive: false,
+        color: box.color,
+        weight: tileCoverage.gridOpacity > 0 ? 1.5 : 0,
+        opacity: tileCoverage.gridOpacity,
+        fill: tileCoverage.tintOpacity > 0,
+        fillColor: box.color,
+        fillOpacity: 0.2 * tileCoverage.tintOpacity,
+      }))
+    }
+    coverageRef.current = group
+    group.addTo(map)
+  }, [tileCoverage, window])
 
   // Locked point.
   useEffect(() => {

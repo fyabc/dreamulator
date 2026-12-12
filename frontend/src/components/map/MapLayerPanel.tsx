@@ -348,7 +348,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                   if (visible) lastNonZero.current[l.id] = op
                   return (
                     <div key={l.id} className={`flex items-center gap-1.5 ${missing ? 'opacity-50' : ''}`}
-                      title={missing ? t('panel.layerUnavailable') : undefined}>
+                      title={missing ? t('panel.layerUnavailable') : t(l.desc)}>
                       <button
                         type="button"
                         disabled={missing}

@@ -113,8 +113,8 @@ def get_refinement_repo_status(
             boxes: list[TileCoverageBox] = []
             for tr, tc in coords:
                 r0, c0, r1, c1 = store.tile_bounds_cells(tr, tc)
-                corners_r = np.array([r0, r0, r1 - 1, r1 - 1], dtype=np.float64)
-                corners_c = np.array([c0, c1 - 1, c0, c1 - 1], dtype=np.float64)
+                corners_r = np.array([r0 - 0.5, r0 - 0.5, r1 - 0.5, r1 - 0.5], dtype=np.float64)
+                corners_c = np.array([c0 - 0.5, c1 - 0.5, c0 - 0.5, c1 - 0.5], dtype=np.float64)
                 lats, lons = spec.cell_to_latlon(corners_r, corners_c)
                 boxes.append(
                     TileCoverageBox(
