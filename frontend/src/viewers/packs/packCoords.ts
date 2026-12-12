@@ -29,9 +29,12 @@ export interface PackWindow {
   projection?: 'azimuthal_equidistant'
 }
 
+const MIN_CONTEXT_EXTENT_KM = 1500
+
 export function regionContextWindow(window: PackWindow): PackWindow | null {
-  const extentKmX = window.extentKmX * 3
-  const extentKmY = window.extentKmY * 3
+  const minContext = Math.min(MIN_CONTEXT_EXTENT_KM, Math.floor(Math.PI * window.radiusKm * 0.9))
+  const extentKmX = Math.max(window.extentKmX * 3, minContext)
+  const extentKmY = Math.max(window.extentKmY * 3, minContext)
   if (Math.hypot(extentKmX, extentKmY) / 2 >= Math.PI * window.radiusKm) return null
   if (!window.projection && Math.abs(window.centerLat) + extentKmY / (2 * window.radiusKm) * 180 / Math.PI >= 90) return null
   return { ...window, extentKmX, extentKmY }
