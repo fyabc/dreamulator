@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797110814740,
+  "lastUpdate": 1797114356114,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1228,6 +1228,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00010328839795241172",
             "extra": "mean: 3.7350833999994393 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "4456423d3284e3e31a7cddabd57620fbb919123f",
+          "message": "fix(frontend): use Earthlike atmosphere for heightmap worlds",
+          "timestamp": "2026-12-13T06:10:11+08:00",
+          "tree_id": "77e1f27901b756531d0881a72f3f34bef5382031",
+          "url": "https://github.com/fyabc/dreamulator/commit/4456423d3284e3e31a7cddabd57620fbb919123f"
+        },
+        "date": 1797114355116,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.025187882205166,
+            "unit": "iter/sec",
+            "range": "stddev: 0.2032319408093573",
+            "extra": "mean: 330.55798150000015 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.2920395044560524,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6915591594176042",
+            "extra": "mean: 436.29265466666567 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1219.0938377996433,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000057699683950010726",
+            "extra": "mean: 820.2813999986347 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 244.93016600083428,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00010197553857150042",
+            "extra": "mean: 4.082796400001598 msec\nrounds: 5"
           }
         ]
       }
