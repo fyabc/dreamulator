@@ -65,6 +65,7 @@ function App() {
               <Route path="worlds/:worldName/map/:planetId" element={<MapViewerPage />} />
               <Route path="worlds/:worldName/globe/:planetId?" element={<GlobeViewerPage />} />
               <Route path="worlds/:worldName/viewer3d" element={<StellarSystemViewerPage />} />
+              <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
               <Route path="packs" element={<PackViewerPage />} />
             </Route>
             <Route path="playground" element={<PlaygroundPage />} />
@@ -75,7 +76,6 @@ function App() {
             <Route path="/dev/eps" element={<EpsPreviewPage />} />
           </Route>}
           {/* Full-page workspaces (no Layout wrapper) */}
-          <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
           <Route path="worlds/:worldName/civmap" element={<CivMapEditorPage />} />
           <Route path="worlds/:worldName/civmap/:branchName" element={<CivMapEditorPage />} />
         </Routes>

@@ -649,10 +649,16 @@ def get_sky_culture(world_name: str, branch: str | None = None) -> dict[str, Any
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     derived_dir = _resolve_layer_dir(world_dir, "civilization", "derived", branch)
-    if derived_dir is None:
-        raise HTTPException(status_code=404, detail="civilization derived layer not found")
-    culture_path = derived_dir / "sky_culture.yaml"
-    if not culture_path.exists():
+    culture_path = derived_dir / "sky_culture.yaml" if derived_dir is not None else None
+    if culture_path is None or not culture_path.exists():
+        if world_name == "earth":
+            from dreamulator.engine.galaxy_physics import load_earth_constellations
+
+            earth_const = load_earth_constellations()
+            if earth_const is not None:
+                return earth_const
+        if derived_dir is None:
+            raise HTTPException(status_code=404, detail="civilization derived layer not found")
         raise HTTPException(
             status_code=404, detail="sky_culture.yaml not found — run dreamulator build"
         )

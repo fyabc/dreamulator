@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api } from '../api/client'
 import AtlasIcon from '../components/AtlasIcon'
+import { CleanModeButton, CleanModeExitButton } from '../components/map/CleanModeControls'
 import WorldContext from '../components/world/WorldContext'
 import { WorldViewNotice } from '../components/world/WorldViewNotice'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
@@ -71,7 +72,7 @@ export default function SkyViewerPage() {
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   /** Selected universe-setting object (authored star / DSO) — a namespace
    *  disjoint from body ids; the two selections are mutually exclusive. */
-  const [bgId, setBgId] = useState<string | null>(null)
+  const bgId = searchParams.get('bg')
   const [dialog, setDialog] = useState<'none' | 'observer' | 'display'>('none')
   const [controlsHidden, setControlsHidden] = useState(false)
   const [controlsHovered, setControlsHovered] = useState(false)
@@ -166,6 +167,18 @@ export default function SkyViewerPage() {
   )
   const controlsVisible = !controlsHidden && chromeVisible
 
+  useEffect(() => {
+    if (!controlsHidden) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setControlsHidden(false)
+        revealChrome()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [controlsHidden, revealChrome])
+
   // First-result aim (see aimedRef comment above).  Horizon-grazing winners
   // (a star rising at +1° is the brightest thing but makes an empty view)
   // yield to the brightest body at a comfortable altitude.
@@ -201,21 +214,24 @@ export default function SkyViewerPage() {
   )
 
   const selectBody = (id: string) => {
-    setBgId(null)
-    navigate({ pathname: `/worlds/${encodeURIComponent(worldName ?? '')}/sky/${encodeURIComponent(id)}`, search: searchParams.toString() }, { replace: true })
+    const next = new URLSearchParams(searchParams)
+    next.delete('bg')
+    navigate({ pathname: `/worlds/${encodeURIComponent(worldName ?? '')}/sky/${encodeURIComponent(id)}`, search: next.toString() }, { replace: true })
   }
   const deselectBody = () => {
-    navigate({ pathname: `/worlds/${encodeURIComponent(worldName ?? '')}/sky`, search: searchParams.toString() }, { replace: true })
+    const next = new URLSearchParams(searchParams)
+    next.delete('bg')
+    navigate({ pathname: `/worlds/${encodeURIComponent(worldName ?? '')}/sky`, search: next.toString() }, { replace: true })
   }
   /** Selecting a universe-setting object clears any body selection (and vice
    *  versa via selectBody) — one info panel, two namespaces. */
   const selectBgObject = (id: string) => {
-    deselectBody()
-    setBgId(id)
+    const next = new URLSearchParams(searchParams)
+    next.set('bg', id)
+    navigate({ pathname: `/worlds/${encodeURIComponent(worldName ?? '')}/sky`, search: next.toString() }, { replace: true })
   }
   const clearSelection = () => {
     deselectBody()
-    setBgId(null)
   }
 
   const commitLook = () => {
@@ -284,11 +300,20 @@ export default function SkyViewerPage() {
 
   return (
     <Suspense fallback={<div className="p-6 text-sm text-slate-300">{t('status.loading')}</div>}>
-      <main className="fixed inset-0 overflow-hidden bg-[#030308] text-slate-100 [&_:focus-visible]:outline [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-neon-cyan"
+      <main
+        className={`${
+          controlsHidden ? 'fixed inset-0 z-50' : 'relative h-full w-full'
+        } overflow-hidden bg-[#030308] text-slate-100 [&_:focus-visible]:outline [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-neon-cyan`}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && dialog !== 'none') {
-            event.preventDefault()
-            closeDialog()
+          if (event.key === 'Escape') {
+            if (dialog !== 'none') {
+              event.preventDefault()
+              closeDialog()
+            } else if (controlsHidden) {
+              event.preventDefault()
+              setControlsHidden(false)
+              revealChrome()
+            }
           }
         }}>
         {/* The sky, filling everything */}
@@ -355,9 +380,9 @@ export default function SkyViewerPage() {
 
         <div className="pointer-events-none absolute inset-0 grid grid-rows-[auto_minmax(0,1fr)_auto] gap-2 p-3 sm:p-4">
           <header className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-space-border bg-space-panel/95 pr-3">
+            <div className={`${chromeClass} flex min-w-0 items-center gap-2 rounded-xl border border-space-border bg-space-panel/95 pr-3`} {...chromeEvents}>
               <Link to={{ pathname: `/worlds/${worldName}`, search: branch ? new URLSearchParams({ branch }).toString() : '' }}
-                className={`${iconButton} pointer-events-auto size-11 self-start`} aria-label={t('ui.back')} title={t('ui.back')}>
+                className={`${iconButton} ${chromeHit} size-11 self-start`} aria-label={t('ui.back')} title={t('ui.back')}>
                 <AtlasIcon name="back" />
               </Link>
               <div className="min-w-0 py-2 text-xs leading-relaxed">
@@ -380,17 +405,6 @@ export default function SkyViewerPage() {
                 </div>
               </div>
             </div>
-            <button type="button" aria-expanded={controlsVisible} aria-controls="sky-controls sky-time-controls"
-              className="pointer-events-auto inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-space-border bg-space-panel/95 px-3 text-xs font-medium text-slate-200 hover:border-neon-cyan/50 hover:text-neon-cyan"
-              onClick={() => {
-                setControlsHidden(controlsVisible)
-                setControlsHovered(false)
-                setDialog('none')
-                revealChrome()
-              }}>
-              <AtlasIcon name="menu" className="size-4" />
-              {t(controlsVisible ? 'ui.hideControls' : 'ui.showControls')}
-            </button>
           </header>
 
           <div className="relative flex min-h-0 items-start gap-2">
@@ -486,6 +500,25 @@ export default function SkyViewerPage() {
             <SkyTimeControl time={time} solarDayDays={solarDay} referenceEpoch={referenceEpoch} />
           </div>
         </div>
+
+        {!controlsHidden ? (
+          <div className="pointer-events-auto absolute bottom-3 right-3 z-20 sm:bottom-4 sm:right-4">
+            <CleanModeButton
+              onEnter={() => {
+                setControlsHidden(true)
+                setControlsHovered(false)
+                setDialog('none')
+              }}
+            />
+          </div>
+        ) : (
+          <CleanModeExitButton
+            onExit={() => {
+              setControlsHidden(false)
+              revealChrome()
+            }}
+          />
+        )}
 
       </main>
     </Suspense>

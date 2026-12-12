@@ -28,7 +28,7 @@ export function toVec3(unit: Unit): Vec3 {
 export function buildCultureLookup(background: SkyBackground): Map<string, Unit> {
   const lookup = new Map<string, Unit>()
   for (const star of background.stars) {
-    if (star.source === 'authored') lookup.set(star.id, star.unit)
+    if (star.source !== 'procedural') lookup.set(star.id, star.unit)
   }
   for (const dso of background.deep_sky) lookup.set(dso.id, dso.unit)
   return lookup

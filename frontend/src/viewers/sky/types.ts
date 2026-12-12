@@ -89,7 +89,7 @@ export interface SkyBackgroundStar {
   ra_deg?: number | null
   dec_deg?: number | null
   unit: [number, number, number]
-  source: 'authored' | 'starfield'
+  source: 'authored' | 'starfield' | 'catalog' | 'procedural'
   variability: {
     type: string
     magnitude_range: [number, number] | null

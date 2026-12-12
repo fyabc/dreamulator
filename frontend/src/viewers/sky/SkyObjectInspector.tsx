@@ -44,7 +44,7 @@ export default function SkyObjectInspector({
     for (const [a, b] of asterism.lines) {
       for (const id of [a, b]) {
         if (members.has(id)) continue
-        const star = background?.stars.find((s) => s.id === id && s.source === 'authored')
+        const star = background?.stars.find((s) => s.id === id)
         const dso = star ? undefined : background?.deep_sky.find((d) => d.id === id)
         members.set(
           id,
@@ -81,7 +81,7 @@ export default function SkyObjectInspector({
   if (!background) {
     return <div className="text-[11px] text-gray-500 italic">{t('inspector.none')}</div>
   }
-  const star = background.stars.find((s) => s.id === selectedId && s.source === 'authored')
+  const star = background.stars.find((s) => s.id === selectedId)
   const dso = star ? undefined : background.deep_sky.find((d) => d.id === selectedId)
   if (!star && !dso) {
     return <div className="text-[11px] text-gray-500 italic">{t('inspector.none')}</div>
