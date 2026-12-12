@@ -503,7 +503,10 @@ def read_climate_lab(
 
 
 def _write_climate_forcing(
-    world_dir: Path, branch: str | None, changes: Mapping[str, float | None], source: Path | None
+    world_dir: Path,
+    branch: str | None,
+    changes: Mapping[str, float | str | None],
+    source: Path | None,
 ) -> None:
     base = world_dir / "branches" / branch if branch else world_dir
     path = base / "layers" / "climate" / "input" / CLIMATE_FORCING_FILENAME

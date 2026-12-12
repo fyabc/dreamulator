@@ -33,7 +33,7 @@ const labLayers = ['geology', 'climate'] as const
 type LabLayer = typeof labLayers[number]
 export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, search, onResult, onTrialStart, onDiscard, onShow, onSavedError, trialSave, epsDemo, epsSource,
   fastBusy, onFastBusyChange, parametersLocked,
-  viewingEps, onRunEps, onUploadEps, onEpsSelected, onShowEps, onClearEps, onAdoptEps, referenceOnly }: {
+  viewingEps, viewingEbm, onRunEps, onUploadEps, onEpsSelected, onShowEps, onClearEps, onAdopted, referenceOnly }: {
   labOpen: boolean
   labHost: HTMLElement | null
   labTabsHost: HTMLElement | null
@@ -51,12 +51,13 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
   epsDemo?: OurEpsDemo
   epsSource?: EpsMapSource | null
   viewingEps: boolean
+  viewingEbm: boolean
   onRunEps: (environment: EpsMapEnvironment) => void
   onUploadEps: (file: File) => Promise<void>
   onEpsSelected: (selected: boolean) => void
   onShowEps: () => void
   onClearEps: () => void
-  onAdoptEps: () => void
+  onAdopted: () => void
   referenceOnly: boolean
 }) {
   const { t } = useTranslation('playground')
@@ -189,13 +190,14 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
       </> : <EbmClimateLab search={search} open={labOpen && layer === 'climate' && model === 'ebm'} onResult={onResult}
         onTrialStart={onTrialStart} onDiscard={onDiscard} onShow={onShow} onBusyChange={onFastBusyChange}
         inputs={inputs} blocker={fastBlocker} parameters={fastParameters} save={trialSave}
+        onAdopted={onAdopted} viewing={viewingEbm}
         settings={fastSettings} />}
     </Suspense>,
     eps: epsDemo ? <EpsRunBar trial={epsDemo} inputReady={Boolean(epsSource?.read && epsEnvironment)}
       inputBlocker={epsBlocker}
       settings={epsSettings}
       adoption={<EpsClimateAdoption world={world} planet={planet} branch={branch} trial={epsDemo}
-        environment={formalEnvironment} onAdopted={onAdoptEps}
+        environment={formalEnvironment} onAdopted={onAdopted}
         onShow={!viewingEps && epsDemo.result ? onShowEps : undefined} />}
       onRun={() => { if (epsEnvironment && !epsBlocker) onRunEps(epsEnvironment) }}
       onUpload={onUploadEps} onClear={onClearEps} />

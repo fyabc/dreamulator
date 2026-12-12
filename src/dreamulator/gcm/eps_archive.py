@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import os
 import re
 import shutil
 from pathlib import Path
@@ -16,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from dreamulator.branch_manager import BranchManager
-from dreamulator.browser_creation import CREATION
+from dreamulator.climate_publication import publish_current_climate, stage_climate_inputs
 from dreamulator.climate_support import legacy_radiation_blocker
 from dreamulator.climate_trial import (
     CLIMATE_FORCING_FILENAME,
@@ -236,90 +235,6 @@ def _aligned_fields(archive: EpsClimateArchive) -> tuple[int, np.ndarray]:
     return start, aligned[..., ::-1, :]
 
 
-def _stage_inherited_inputs(world: Path, staging: Path, parent: str | None) -> None:
-    """Provide the staged build with the normal relative paths and inherited derived data."""
-    from dreamulator.resolver import LayerResolver
-
-    for source in LayerResolver(world, parent).iter_scope_dirs():
-        target = staging / source.relative_to(world)
-        target.mkdir(parents=True, exist_ok=True)
-        metadata = source / ("world.yaml" if source == world else "branch.yaml")
-        shutil.copyfile(metadata, target / metadata.name)
-        for layer in (source / "layers").glob("*"):
-            if layer.name not in {"physics", "chemistry", "astronomy", "geological", "climate"}:
-                continue
-            if (layer / "input").is_dir():
-                shutil.copytree(
-                    layer / "input",
-                    target / "layers" / layer.name / "input",
-                    copy_function=_link_or_copy,
-                )
-            if layer.name != "climate" and (layer / "derived").is_dir():
-                shutil.copytree(
-                    layer / "derived",
-                    target / "layers" / layer.name / "derived",
-                    copy_function=_link_or_copy,
-                )
-    if (world / CREATION).is_file():
-        shutil.copyfile(world / CREATION, staging / CREATION)
-
-
-def _link_or_copy(source: str, target: str) -> str:
-    """Avoid duplicate data when possible, including on hosts without symlinks."""
-    try:
-        os.link(Path(source).resolve(), target)
-    except OSError:
-        return shutil.copy2(source, target)
-    return target
-
-
-def _publish_current_climate(
-    staged: Path,
-    target: Path,
-    backup: Path,
-    planet: str,
-    field_path: Path,
-    extra_inputs: tuple[Path, ...] = (),
-) -> None:
-    """Install staged products, restoring prior files if a replace fails."""
-    planet_dir = staged / "maps" / planet
-    files = [
-        *sorted((planet_dir / "mesh").iterdir()),
-        *sorted((planet_dir / "climate").iterdir()),
-        *sorted((staged / "layers" / "climate" / "derived").iterdir()),
-        *extra_inputs,
-        field_path,
-        provenance_path(field_path),
-    ]
-    published: list[tuple[Path, Path | None]] = []
-    destinations: list[tuple[Path, Path, Path | None]] = []
-    for source in files:
-        relative = source.relative_to(staged)
-        destination = target / relative
-        if any(path.is_symlink() for path in (destination, *destination.parents)):
-            raise ValueError("The target climate directory cannot contain links")
-        previous = None
-        if destination.exists():
-            if not destination.is_file():
-                raise ValueError("The target climate product is not a file")
-            previous = backup / relative
-            previous.parent.mkdir(parents=True, exist_ok=True)
-            _link_or_copy(str(destination), str(previous))
-        destinations.append((source, destination, previous))
-    try:
-        for source, destination, previous in destinations:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            source.replace(destination)
-            published.append((destination, previous))
-    except OSError:
-        for destination, previous in reversed(published):
-            if previous is None:
-                destination.unlink()
-            else:
-                previous.replace(destination)
-        raise
-
-
 def adopt_eps_climate(
     world: Path,
     planet: str,
@@ -462,7 +377,7 @@ def adopt_eps_climate(
     branches.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix=".eps-adopt-", dir=branches) as temp:
         staging = Path(temp) / world.name
-        _stage_inherited_inputs(world, staging, parent)
+        stage_climate_inputs(world, staging, parent)
         if branch is None:
             branch_dir = staging if parent is None else staging / "branches" / parent
         else:
@@ -538,8 +453,12 @@ def adopt_eps_climate(
         if current.physical_input() != source.physical_input():
             raise ValueError("The source inputs changed while the EPS branch was building")
         if current_branch:
-            _publish_current_climate(
-                branch_dir, target, Path(temp) / "previous", planet, field_path, extra_inputs
+            publish_current_climate(
+                branch_dir,
+                target,
+                Path(temp) / "previous",
+                planet,
+                (*extra_inputs, field_path, provenance_path(field_path)),
             )
         elif target.exists() or target.is_symlink():
             raise FileExistsError("The selected climate branch already exists")

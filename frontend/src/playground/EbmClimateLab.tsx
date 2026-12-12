@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { api } from '../api/client'
+import { ClimateAdoption } from '../components/map/ClimateAdoption'
+import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { isStaticMode } from '../api/mode'
 import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialParameters, ClimateTrialProducts, ClimateTrialResult } from '../api/climateTrials'
 import { savedClimateMapPath, validClimateTrialParameters } from '../api/climateTrials'
@@ -37,7 +38,7 @@ function fastClimateMeans({ mesh, yearly }: ClimateTrialProducts) {
 }
 
 export default function EbmClimateLab({ search, open, onResult, onTrialStart, onDiscard, onShow, onBusyChange,
-  inputs, blocker, parameters, save, settings }: {
+  inputs, blocker, parameters, save, settings, viewing, onAdopted }: {
   search: URLSearchParams
   open: boolean
   onResult: (result: ClimateTrialResult, jobId: string) => void
@@ -50,18 +51,18 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   parameters: ClimateTrialParameters | null
   save: ClimateTrialSave
   settings: ReactNode
+  viewing: boolean
+  onAdopted: () => void
 }) {
   const { t, i18n } = useTranslation('playground')
-  const queryClient = useQueryClient()
   const location = useLocation()
-  const navigate = useNavigate()
   const world = search.get('world') ?? ''
   const planet = search.get('planet') ?? ''
   const branch = search.get('branch') || null
   const shownId = useRef<string | null>(null)
   const [lastResult, setLastResult] = useState<ClimateTrialForcing | null>(null)
   const [cancelled, setCancelled] = useState(false)
-  const [branchName, setBranchName] = useState('')
+  const [adopting, setAdopting] = useState(false)
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => {
     controller.current?.abort()
@@ -113,26 +114,27 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   const retry = inputs.isError ? inputs.refetch : status.isError ? status.refetch : products.isError ? products.refetch : null
   const phase = start.isPending ? 'queued' : job?.state === 'succeeded' ? (products.data ? 'done' : 'loading') : job?.stage
   const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 })
-  const fork = useMutation({
-    mutationFn: (jobId: string) => api.saveClimateTrialBranch(world, planet, jobId, branchName.trim()),
-    onSuccess: ({ name }) => {
-      tutorialMilestone({ type: 'forked', world, planet, base: branch, branch: name })
-      void queryClient.invalidateQueries({ queryKey: ['world', world] })
-      void queryClient.invalidateQueries({ queryKey: ['branches', world] })
-      const next = new URLSearchParams(location.search)
-      next.set('branch', name)
-      next.delete('trial')
-      void navigate(`${location.pathname}?${next}`)
-    },
-  })
-  const saving = save.isPending || fork.isPending
+  const saving = save.isPending || adopting
   const state = error ? 'failed' : inputs.isPending ? 'reading' : busy ? 'running'
     : phase === 'done' ? 'done' : !valid || blocker ? 'unavailable' : 'ready'
-  const forkError = fork.variables === id && fork.error ? errorCode(fork.error) : null
   const saved = save.variables === id ? save.data : undefined
   const saveError = save.variables === id && save.error ? errorCode(save.error) : null
   const worldData = `/worlds/${encodeURIComponent(world)}?${new URLSearchParams(branch ? { tab: 'data', branch } : { tab: 'data' })}`
   const regionWindow = new URLSearchParams(location.search).get('window')
+  const ready = Boolean(id && phase === 'done' && !error && lastResult)
+  const button = 'atlas-tool-button atlas-lab-button'
+  const startButton = <LabStartButton type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'}
+    disabled={!valid || Boolean(blocker) || busy || saving} />
+  const clearButton = <button type="button" className={button} disabled={!lastResult || busy || saving || Boolean(saved)}
+    title={t('ebm.clearHelp')} onClick={() => {
+      controller.current?.abort()
+      start.reset()
+      setLastResult(null)
+      onDiscard()
+    }}>{t('ebm.clear')}</button>
+  const showButton = !viewing && lastResult && <button type="button" className={button} disabled={busy} onClick={onShow}>
+    {t('ebm.show')}
+  </button>
 
   return <form className="space-y-2.5" onSubmit={event => {
     event.preventDefault()
@@ -145,16 +147,32 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
     start.mutate({ forcing: current, signal: controller.current.signal })
   }}>
     <LabRunSection>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <LabStartButton type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'}
-          disabled={!valid || Boolean(blocker) || busy || saving} />
-        {lastResult && <button type="button" disabled={busy} onClick={onShow} className="atlas-tool-button atlas-lab-button">{t('ebm.show')}</button>}
-        {browser && busy && <button type="button" onClick={() => {
+      {browser ? <div className="flex flex-wrap items-center gap-1.5">
+        {startButton}
+        {clearButton}
+        <button type="button" className={button} disabled={!ready || saving || Boolean(saved)}
+          onClick={() => { if (id) save.mutate(id) }}>
+          {t(save.isPending ? 'ebm.saved.saving' : 'ebm.saved.save')}
+        </button>
+        {showButton}
+        {busy && <button type="button" onClick={() => {
           controller.current?.abort()
           start.reset()
           setCancelled(true)
         }} className="atlas-tool-button atlas-lab-button">{t('ebm.browser.cancel')}</button>}
-      </div>
+      </div> : <ClimateAdoption
+        key={id} world={world} branch={branch} available={ready}
+        parameters={lastResult} baseline={inputs.data && {
+          axial_tilt_deg: inputs.data.axial_tilt_deg,
+          rotation_period_days: inputs.data.rotation_period_days,
+        }}
+        onSavingChange={setAdopting} onAdopted={onAdopted}
+        onBranchSaved={name => tutorialMilestone({ type: 'forked', world, planet, base: branch, branch: name })}
+        beforeActions={<>{startButton}{clearButton}</>} afterActions={showButton}
+        save={async (newBranch, saveParameters) => {
+          if (!id) throw new Error('trial_not_finished')
+          return api.adoptFastClimate(world, planet, id, newBranch, saveParameters)
+        }} />}
       <dl>
         <LabReadoutRow label={t('workspace.runStatus')} status>{t('workspace.runState.' + state)}</LabReadoutRow>
       </dl>
@@ -178,45 +196,18 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
       {lastResult && <p className="text-gray-300">{t(previousResult ? 'status.previousResult' : 'ebm.ready', {
         cells: format.format(job?.cells ?? 0), seconds: format.format(job?.elapsed_seconds ?? 0),
       })}</p>}
-      {saved ? <>
+      {browser && (saved ? <>
         <p role="status" className="text-neon-cyan">{t(browser ? 'ebm.saved.browserConfirmed' : 'ebm.saved.confirmed')}</p>
         {saved.surface.browser_heightmap && <Link to={`${savedClimateMapPath(world, saved)}${regionWindow
           ? `&${new URLSearchParams({ window: regionWindow })}` : ''}`}
           className="atlas-tool-button atlas-lab-button">{t('ebm.saved.openForRegion')}</Link>}
         <Link to={worldData} className="inline-flex min-h-7 items-center text-neon-cyan hover:underline">{t('trial.openData')}</Link>
       </> : <>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={saving} onClick={() => save.mutate(id)} className="atlas-tool-button atlas-lab-button">
-            {t(save.isPending ? 'ebm.saved.saving' : 'ebm.saved.save')}
-          </button>
-          <button type="button" disabled={saving} onClick={() => {
-            controller.current?.abort()
-            start.reset()
-            setLastResult(null)
-            onDiscard()
-          }} className="atlas-tool-button atlas-lab-button">{t('ebm.discard')}</button>
-        </div>
         <p className="text-gray-400">{t(browser ? 'ebm.saved.browserHelp' : 'ebm.saved.help')}</p>
         {saveError && <p role="alert" className="text-red-200">
           {t(saveError === 'trial_surface_missing' ? 'ebm.saved.surfaceMissing' : 'ebm.saved.saveFailed')}
         </p>}
-      </>}
-      {!browser && <div className="space-y-1.5 border-t border-space-border pt-2">
-        <label className="block text-gray-200">
-          {t('ebm.fork.name')}
-          <input data-tutorial-anchor="trialBranch" value={branchName} onChange={event => setBranchName(event.target.value)} maxLength={64}
-            disabled={saving} autoComplete="off" placeholder="climate-variant"
-            className="mt-1 min-h-7 w-full rounded border border-space-border bg-space-bg px-2 text-gray-100 max-md:min-h-8" />
-        </label>
-        <p className="text-gray-400">{t('ebm.fork.help')}</p>
-        <button type="button" disabled={saving || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(branchName.trim())}
-          onClick={() => fork.mutate(id)} className="atlas-tool-button atlas-lab-button">
-          {t(fork.isPending ? 'ebm.fork.saving' : 'ebm.fork.save')}
-        </button>
-        {forkError && <p role="alert" className="text-red-200">
-          {t(i18n.exists(`ebm.fork.${forkError}`, { ns: 'playground' }) ? `ebm.fork.${forkError}` : 'ebm.fork.failed')}
-        </p>}
-      </div>}
+      </>)}
     </section>}
     {settings}
   </form>

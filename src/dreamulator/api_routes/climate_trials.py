@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import re
@@ -34,8 +33,6 @@ from dreamulator.build_jobs import (
 )
 from dreamulator.climate_support import fast_climate_blocker
 from dreamulator.climate_trial import (
-    CLIMATE_FORCING_FILENAME,
-    BranchClimateForcing,
     TrialForcing,
     TrialInputs,
     TrialOptions,
@@ -44,9 +41,7 @@ from dreamulator.climate_trial import (
     TrialSource,
     TrialUnavailableError,
     resolve_trial_source,
-    trial_config_json,
 )
-from dreamulator.map.export import MESH_FILENAME
 from dreamulator.map.models import MapMetadata
 from dreamulator.utils.resources import available_memory_bytes
 from dreamulator.world_manager import WorldManager
@@ -120,6 +115,7 @@ class _Run:
     state: Literal["queued", "running", "succeeded", "failed"] = "queued"
     finished: float | None = None
     error: str | None = None
+    adopting: bool = False
 
     def snapshot(self) -> TrialJob:
         try:
@@ -362,7 +358,7 @@ def start_trial(
         if any(run.finished is None for run in _runs.values()):
             raise HTTPException(409, "trial_busy")
         if len(_runs) >= _retained_runs:
-            old = _runs.pop(next(iter(_runs)))
+            old = _runs.pop(next(key for key, saved in _runs.items() if not saved.adopting))
             shutil.rmtree(old.output, ignore_errors=True)
         output = Path(_scratch.name) / uuid4().hex
         output.mkdir()
@@ -441,89 +437,99 @@ def save_trial(world_name: str, planet_id: str, job_id: str) -> SavedTrial:
 def save_trial_branch(
     world_name: str, planet_id: str, job_id: str, branch: TrialBranchRequest
 ) -> TrialBranch:
+    """Keep the standalone climate-branch API compatible with existing callers."""
+    from dreamulator.fast_climate_adoption import FastClimateAdoptionError, adopt_fast_climate
+
     if not local_compute_slot.acquire(blocking=False):
         raise HTTPException(409, "trial_busy")
     try:
-        with _lock:
+        with parameter_lab_writes, _lock:
             run = _find(world_name, planet_id, job_id)
-            if run.snapshot().state != "succeeded":
+            if run.state != "succeeded":
                 raise HTTPException(409, "trial_not_finished")
-            request = TrialRequest.model_validate_json((run.output / "request.json").read_bytes())
-            world, source = _source(world_name, planet_id, request.branch)
-            if not source.primary:
-                raise HTTPException(409, "trial_primary_required")
-            if not (run.output / "surface.json").is_file():
-                raise HTTPException(409, "trial_surface_missing")
-            inputs = TrialInputs.model_validate_json((run.output / "inputs.json").read_bytes())
-            request.forcing.apply(source.config)
-            with source.mesh_path.open("rb") as stream:
-                mesh_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-            config_hash = hashlib.sha256(
-                trial_config_json(source.config, co2_mole_fraction=source.co2_mole_fraction).encode(
-                    "utf-8"
-                )
-            ).hexdigest()
-            if (mesh_hash, config_hash) != (inputs.mesh_sha256, inputs.config_sha256):
-                raise HTTPException(409, "trial_source_changed")
-            branches = BranchManager(world).branches_dir
-            if branches.is_symlink():
-                raise HTTPException(409, "trial_branch_failed")
-            target = branches / branch.name
-            if target.exists() or target.is_symlink():
-                raise HTTPException(409, "trial_branch_exists")
-            surface = MapMetadata.model_validate_json((run.output / "surface.json").read_bytes())
-            branches.mkdir(exist_ok=True)
-            with TemporaryDirectory(prefix=".trial-", dir=branches) as temporary:
-                staged = BranchManager(Path(temporary)).create_branch(
-                    branch.name, "climate", parent=request.branch
-                )
-                climate = staged / "layers" / "climate"
-                forcing = BranchClimateForcing(
-                    axial_tilt_deg=inputs.forcing.axial_tilt_deg,
-                    rotation_period_days=inputs.forcing.rotation_period_days,
-                    solver="orogen",
-                )
-                (climate / "input" / CLIMATE_FORCING_FILENAME).write_text(
-                    yaml.safe_dump(forcing.model_dump(exclude_none=True)), encoding="utf-8"
-                )
-                shutil.copyfile(
-                    run.output / "climate_summary.yaml",
-                    climate / "derived" / "climate_summary.yaml",
-                )
-                from dreamulator.map.layout import PlanetLayout, planet_root_for
-
-                maps = staged / "maps" / planet_id
-                maps.mkdir(parents=True)
-                layout = PlanetLayout.for_planet(maps, planet_id)
-                (maps / "map.yaml").write_text(
-                    yaml.safe_dump(surface.model_dump(mode="json")), encoding="utf-8"
-                )
-                source_layout = PlanetLayout.for_planet(planet_root_for(source.mesh_path))
-                plates = source_layout.read_path("plates_json")
-                if plates is not None:
-                    shutil.copyfile(plates, layout.path("plates_json", for_write=True))
-                artifacts = {
-                    MESH_FILENAME: "mesh_combined",
-                    "elevation.png": "exchange_png",
-                    "temperature.png": "temperature_png",
-                    "precipitation.png": "precipitation_png",
-                    "koppen.json": "koppen_json",
-                    "climate_metadata.json": "climate_metadata_json",
-                    "climate_monthly.npz": "climate_monthly_npz",
-                    _assets["geometry"][0]: "mesh_geometry",
-                    _assets["fields"][0]: "mesh_fields",
-                    _assets["monthly"][0]: "climate_monthly_msgpack",
-                    _assets["yearly"][0]: "climate_yearly_msgpack",
-                }
-                for filename, key in artifacts.items():
-                    shutil.copyfile(run.output / filename, layout.path(key, for_write=True))
-                staged.rename(target)
+            adopt_fast_climate(
+                _manager.world_dir(world_name),
+                planet_id,
+                run.output,
+                branch.name,
+                save_parameters=True,
+                copy_surface=True,
+            )
         return TrialBranch(name=branch.name)
+    except FastClimateAdoptionError as error:
+        raise HTTPException(409, str(error)) from error
     except (OSError, ValueError, yaml.YAMLError) as error:
         logger.exception("Could not branch climate trial %s", job_id)
         raise HTTPException(500, "trial_branch_failed") from error
     finally:
         local_compute_slot.release()
+
+
+@router.post(f"{_route}/{{job_id}}/adopt", response_model=BuildJob, status_code=202)
+def adopt_fast_trial(
+    world_name: str,
+    planet_id: str,
+    job_id: str,
+    background_tasks: BackgroundTasks,
+    new_branch: Annotated[str | None, Query(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")] = None,
+    save_trial_parameters: bool = False,
+) -> BuildJob:
+    """Install an existing fast climate result through the formal build writer."""
+    from dreamulator.engine.progress import PipelineEvent, StageState
+    from dreamulator.fast_climate_adoption import FastClimateAdoptionError, adopt_fast_climate
+    from dreamulator.models.layers import Layer
+
+    with _lock:
+        trial = _find(world_name, planet_id, job_id)
+        if trial.state != "succeeded":
+            raise HTTPException(409, "trial_not_finished")
+        world = _manager.world_dir(world_name)
+        parent = TrialRequest.model_validate_json(
+            (trial.output / "request.json").read_bytes()
+        ).branch
+        target = BranchManager(world).branches_dir / new_branch if new_branch is not None else None
+        if target is not None and (target.exists() or target.is_symlink()):
+            raise HTTPException(409, "trial_branch_exists")
+        try:
+            job = build_jobs.reserve(
+                world,
+                branch=new_branch if new_branch is not None else parent,
+                engine="climate",
+                force=True,
+                start_layer="climate",
+            )
+        except BuildBusyError as error:
+            raise HTTPException(409, "trial_busy") from error
+        trial.adopting = True
+
+    def run(on_progress: Callable[[PipelineEvent], None]) -> BuildSummary:
+        on_progress(PipelineEvent("climate", Layer.CLIMATE, StageState.RUNNING))
+        try:
+            with parameter_lab_writes:
+                adopt_fast_climate(
+                    world,
+                    planet_id,
+                    trial.output,
+                    new_branch,
+                    save_parameters=save_trial_parameters,
+                )
+            on_progress(PipelineEvent("climate", Layer.CLIMATE, StageState.SUCCEEDED))
+            return BuildSummary(status="success", engines_run=1, success=1)
+        except (FastClimateAdoptionError, TrialUnavailableError) as error:
+            reason = str(error)
+        except FileNotFoundError:
+            reason = "trial_source_changed"
+        except (OSError, ValueError, yaml.YAMLError):
+            logger.exception("Could not adopt climate trial %s", job_id)
+            reason = "trial_publish_failed"
+        finally:
+            with _lock:
+                trial.adopting = False
+        on_progress(PipelineEvent("climate", Layer.CLIMATE, StageState.FAILED, errors=(reason,)))
+        return BuildSummary(status="failed", failed=1, errors=[reason])
+
+    background_tasks.add_task(build_jobs.execute, job.id, run)
+    return job
 
 
 @router.get(_saved_route)

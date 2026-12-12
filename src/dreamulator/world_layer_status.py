@@ -198,12 +198,10 @@ def compute_layer_status(
             )
             basis = "mtime"
         if projected == "fresh" and layer_value in {Layer.ECOLOGY, Layer.CIVILIZATION}:
-            from dreamulator.gcm.fields import local_gcm_pin, provenance_path
-
             climate_dir = resolver.find_derived_dir(Layer.CLIMATE)
             if climate_dir is not None:
-                pin = local_gcm_pin(climate_dir.parents[2])
-                if pin and provenance_path(pin).stat().st_mtime > derived_mtime:
+                summary = climate_dir / "climate_summary.yaml"
+                if summary.is_file() and summary.stat().st_mtime > derived_mtime:
                     projected, basis = "stale", "mtime"
         derived_fresh = projected
 

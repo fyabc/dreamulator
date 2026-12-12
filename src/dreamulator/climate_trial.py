@@ -317,6 +317,7 @@ def compute_trial(
         source.config,
         diagnostic_pngs=diagnostic_pngs,
         climate_solver="orogen",
+        truth_meta_path=output / "source-truth.json",
     )
     if source.primary and source.planet is not None:
         import yaml
@@ -341,13 +342,12 @@ def _capture_surface(world: Path, planet: str, branch: str | None, output: Path)
     from dreamulator.map.manager import MapManager
     from dreamulator.map.models import MapMetadata
 
-    root = MapManager(world)._map_input_dir(planet)  # noqa: SLF001
-    overlay = world / "branches" / branch / "maps" / planet if branch else None
-    directories = [directory for directory in (overlay, root) if directory is not None]
-    metadata = next((path for base in directories if (path := base / "map.yaml").is_file()), None)
-    elevation = next(
-        (path for base in directories if (path := base / "elevation.png").is_file()), None
-    )
+    maps = MapManager(world, branch)
+    metadata = maps.find_map_artifact(planet, "map_yaml")
+    elevation = maps.find_map_artifact(planet, "exchange_png")
+    truth = maps.find_map_artifact(planet, "truth_json")
+    if truth is not None:
+        shutil.copyfile(truth, output / "source-truth.json")
     if metadata is not None and elevation is not None:
         try:
             with metadata.open(encoding="utf-8") as stream:

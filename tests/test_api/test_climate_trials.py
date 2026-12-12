@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from time import monotonic
 from typing import TYPE_CHECKING
 
@@ -152,6 +153,93 @@ def test_world_defaults_exclude_formal_climate_spin_overrides(trial_world) -> No
     assert options["world_parameters"]["rotation_period_days"] == source["rotation_period_days"]
     assert options["climate_input"]["obliquityDeg"] == 33.44
     assert options["climate_input"]["rotationPeriodS"] == 172800
+
+
+def test_fast_trial_capture_uses_canonical_elevation_artifact(trial_world, tmp_path: Path) -> None:
+    from dreamulator.climate_trial import _capture_surface
+    from dreamulator.map.layout import PlanetLayout
+
+    _, world, mesh_path = trial_world
+    layout = PlanetLayout.for_planet(mesh_path.parent, "planet_gaia")
+    layout.path("map_yaml", for_write=True).write_text(
+        "planet_id: planet_gaia\nwidth: 128\nheight: 64\n", encoding="utf-8"
+    )
+    layout.path("exchange_png", for_write=True).write_bytes(b"canonical heightmap")
+    layout.path("truth_json", for_write=True).write_text('{"sha256": "truth"}', encoding="utf-8")
+    output = tmp_path / "trial-surface"
+    output.mkdir()
+    _capture_surface(world, "planet_gaia", "pinned", output)
+
+    assert (output / "elevation.png").read_bytes() == b"canonical heightmap"
+    assert json.loads((output / "surface.json").read_text(encoding="utf-8"))["width"] == 128
+    assert (output / "source-truth.json").is_file()
+
+
+def test_fast_adoption_can_replace_pinned_eps_climate(trial_world, tmp_path: Path) -> None:
+    from dreamulator.climate_trial import (
+        TrialForcing,
+        TrialInputs,
+        TrialRequest,
+        resolve_trial_source,
+        trial_config_json,
+    )
+    from dreamulator.fast_climate_adoption import _FAST_MAP_FILES
+    from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, provenance_path
+
+    client, world, mesh = trial_world
+    save_cvt_mesh(mesh, {"num_cells": 0, "cells": []})
+    branch = world / "branches/pinned"
+    pin = branch / "layers/climate/input" / GCM_FIELDS_FILENAME
+    pin.parent.mkdir(parents=True)
+    pin.write_bytes(b"old EPS climate")
+    provenance_path(pin).write_text("{}", encoding="utf-8")
+
+    output = tmp_path / ("f" * 32)
+    output.mkdir()
+    request = TrialRequest(branch="pinned", forcing=TrialForcing(axial_tilt_deg=30.0))
+    source = resolve_trial_source(world, "planet_gaia", "pinned")
+    request.forcing.apply(source.config)
+    inputs = TrialInputs(
+        solver="orogen",
+        solver_version="fixture",
+        mesh_sha256=hashlib.sha256(mesh.read_bytes()).hexdigest(),
+        config_sha256=hashlib.sha256(
+            trial_config_json(source.config, co2_mole_fraction=source.co2_mole_fraction).encode()
+        ).hexdigest(),
+        forcing=TrialForcing.from_config(source.config),
+        radius_km=source.config.radius_km,
+        climate_input=source.physical_input(),
+    )
+    (output / "request.json").write_text(request.model_dump_json(), encoding="utf-8")
+    (output / "inputs.json").write_text(inputs.model_dump_json(), encoding="utf-8")
+    (output / "climate_summary.yaml").write_text("climate_solver: orogen\n", encoding="utf-8")
+    for filename in _FAST_MAP_FILES:
+        (output / filename).write_bytes(
+            mesh.read_bytes() if filename == MESH_FILENAME else b"trial"
+        )
+    climate_trials._runs[output.name] = climate_trials._Run(
+        "sample", "planet_gaia", output, monotonic(), state="succeeded", finished=monotonic()
+    )
+
+    endpoint = f"{ENDPOINT}/{output.name}/adopt"
+    rejected = client.post(endpoint).json()
+    rejected_job = client.get(f"/api/worlds/sample/build-jobs/{rejected['id']}").json()
+    assert rejected_job["result"]["errors"] == ["trial_parameters_changed"]
+    assert pin.read_bytes() == b"old EPS climate"
+
+    response = client.post(endpoint, params={"save_trial_parameters": True})
+    assert response.status_code == 202, response.text
+    job = client.get(f"/api/worlds/sample/build-jobs/{response.json()['id']}").json()
+    assert job["state"] == "succeeded", job
+    assert not pin.exists()
+    assert not provenance_path(pin).exists()
+    assert (
+        yaml.safe_load((branch / "branch.yaml").read_text(encoding="utf-8"))["climate_source"]
+        == "engine"
+    )
+    assert (
+        client.get(f"{ENDPOINT}/inputs", params={"branch": "pinned"}).json()["axial_tilt_deg"] == 30
+    )
 
 
 def test_api_formal_build_uses_its_planned_climate_solver(trial_world) -> None:

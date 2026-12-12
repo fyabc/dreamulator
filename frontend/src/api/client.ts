@@ -985,6 +985,17 @@ export const api = {
     : fetchJson<{ name: string }>(`${climateTrialsPath(world, planet)}/${encodeURIComponent(id)}/branch`,
       { method: 'POST', body: JSON.stringify({ name }) }),
 
+  adoptFastClimate: (world: string, planet: string, id: string, newBranch?: string, saveParameters = false) => {
+    if (isStaticMode()) return staticApi.adoptFastClimate()
+    const query = new URLSearchParams()
+    if (newBranch) query.set('new_branch', newBranch)
+    if (saveParameters) query.set('save_trial_parameters', 'true')
+    return fetchJson<BuildJob>(
+      `${climateTrialsPath(world, planet)}/${encodeURIComponent(id)}/adopt${query.size ? `?${query}` : ''}`,
+      { method: 'POST' },
+    )
+  },
+
   adoptEpsClimate: (world: string, planet: string, branch: string | null, archive: Blob, newBranch?: string, saveParameters = false) => {
     if (isStaticMode()) return staticApi.adoptEpsClimate()
     const query = new URLSearchParams()

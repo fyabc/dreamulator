@@ -188,7 +188,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
         })
         climateLab.show()
       },
-      save: jobId && ebmRun?.saveAvailable && !savedClimate ? {
+      save: staticMode && jobId && ebmRun?.saveAvailable && !savedClimate ? {
         run: () => { if (!trialSave.isPending) trialSave.mutate(jobId) },
         pending: trialSave.isPending,
         failed: Boolean(visibleSave?.error),
@@ -222,8 +222,9 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     onShow={showEbm} onSavedError={climateLab.show} trialSave={trialSave} epsSource={epsSource}
     referenceOnly={referenceOnly}
     epsDemo={inMap && eps.enabled ? eps : undefined}
-    viewingEps={viewingEps} onShowEps={showEps} onEpsSelected={setEpsSelected}
-    onAdoptEps={() => writeResultMode('official')}
+    viewingEps={viewingEps} viewingEbm={mode === 'trial' && !viewingEps && Boolean(ebmResult)}
+    onShowEps={showEps} onEpsSelected={setEpsSelected}
+    onAdopted={() => writeResultMode('official')}
     onClearEps={() => {
       void eps.clear()
       setTrialEngine('ebm')

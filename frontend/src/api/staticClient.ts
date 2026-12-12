@@ -440,6 +440,7 @@ export const staticApi = {
     })
   },
   saveClimateTrialBranch: async (): Promise<never> => notAvailable('saveClimateTrialBranch'),
+  adoptFastClimate: async (): Promise<never> => notAvailable('adoptFastClimate'),
   adoptEpsClimate: async (): Promise<never> => notAvailable('adoptEpsClimate'),
   createBranch: async (): Promise<never> => notAvailable('createBranch'),
   listSavedClimateTrials: async (world: string) => {
