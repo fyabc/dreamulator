@@ -22,7 +22,6 @@ import AtlasIcon from '../../components/AtlasIcon'
 import type { LonLat } from '../map/utils/mapCoords'
 import { kmToLonLat, lonLatToKm, pictureBounds, regionContextWindow, regionFrameZooms, sameWindow, type PackWindow } from './packCoords'
 import { encodeRegionWindow, type RegionWindow } from '../map/regionWindow'
-import { projectedRegionGraticule } from './regionGraticule'
 import { createSelectionFrame, describeSelection, editedWindow } from './regionSelectionFrame'
 import { GLIDE_MS, glidedView, viewInFrame, type RegionView } from './regionViewGlide'
 import { minTerrainSpanKm } from './terrainTiles'
@@ -97,11 +96,6 @@ function boundsOf(w: PackWindow): L.LatLngBounds {
 function keptBounds(picture: PackWindow, frame: PackWindow): L.LatLngBounds {
   const [[south, west], [north, east]] = pictureBounds(picture, frame)
   return L.latLngBounds([south, west], [north, east])
-}
-
-function degreeLabel(value: number, isLat: boolean): string {
-  const hemi = isLat ? (value >= 0 ? 'N' : 'S') : value >= 0 ? 'E' : 'W'
-  return `${Number(Math.abs(value).toFixed(2))}°${hemi}`
 }
 
 const LABEL_STYLE =
@@ -538,26 +532,193 @@ export default function PackMap({
     group.addTo(map)
   }, [rivers, riverOpacity, window])
 
+const GRATICULE_STEPS_DEG = [10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05] as const
+
+function pickGraticuleStep(spanDeg: number): number {
+  const target = spanDeg / 4.5
+  for (const step of GRATICULE_STEPS_DEG) {
+    if (step <= target) return step
+  }
+  return GRATICULE_STEPS_DEG[GRATICULE_STEPS_DEG.length - 1]
+}
+
+function formatAdaptiveDegree(value: number, latitude: boolean, step: number): string {
+  const hemi = latitude ? (value >= 0 ? 'N' : 'S') : (value >= 0 ? 'E' : 'W')
+  const abs = Math.abs(value)
+  if (abs < 1e-6) return '0°'
+  const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : 2
+  const text = decimals === 0 ? String(Math.round(abs)) : abs.toFixed(decimals).replace(/\.0+$/, '')
+  return `${text}°${hemi}`
+}
+
+function clipSegmentToRect(
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+): [{ x: number; y: number }, { x: number; y: number }] | null {
+  let t0 = 0
+  let t1 = 1
+  const dx = p1.x - p0.x
+  const dy = p1.y - p0.y
+  const checks: Array<[number, number]> = [
+    [-dx, p0.x - minX],
+    [dx, maxX - p0.x],
+    [-dy, p0.y - minY],
+    [dy, maxY - p0.y],
+  ]
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-12) {
+      if (q < 0) return null
+    } else {
+      const r = q / p
+      if (p < 0) {
+        if (r > t1) return null
+        if (r > t0) t0 = r
+      } else {
+        if (r < t0) return null
+        if (r < t1) t1 = r
+      }
+    }
+  }
+  return [
+    { x: p0.x + t0 * dx, y: p0.y + t0 * dy },
+    { x: p0.x + t1 * dx, y: p0.y + t1 * dy },
+  ]
+}
+
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    if (graticuleRef.current) {
-      map.removeLayer(graticuleRef.current)
-      graticuleRef.current = null
+
+    const rebuild = () => {
+      if (graticuleRef.current) {
+        map.removeLayer(graticuleRef.current)
+        graticuleRef.current = null
+      }
+      if (graticuleOpacity <= 0) return
+      const b = map.getBounds()
+      const minX = b.getWest()
+      const maxX = b.getEast()
+      const minY = b.getSouth()
+      const maxY = b.getNorth()
+      if (!(maxX > minX && maxY > minY)) return
+
+      // Sample viewport perimeter to find visible lat/lon range
+      let latMin = 90
+      let latMax = -90
+      const lons: number[] = []
+      const samples = 8
+      for (let i = 0; i <= samples; i++) {
+        const f = i / samples
+        const pts = [
+          kmToLonLat(minX + f * (maxX - minX), minY, window),
+          kmToLonLat(minX + f * (maxX - minX), maxY, window),
+          kmToLonLat(minX, minY + f * (maxY - minY), window),
+          kmToLonLat(maxX, minY + f * (maxY - minY), window),
+        ]
+        for (const pt of pts) {
+          if (!pt) continue
+          latMin = Math.min(latMin, pt.lat)
+          latMax = Math.max(latMax, pt.lat)
+          lons.push(pt.lon)
+        }
+      }
+      if (latMax <= latMin || lons.length === 0) return
+
+      // Unwrap longitudes relative to window center
+      const refLon = window.centerLon
+      const unwrapped = lons.map(l => refLon + ((((l - refLon + 180) % 360) + 360) % 360 - 180))
+      const lonMin = Math.min(...unwrapped)
+      const lonMax = Math.max(...unwrapped)
+
+      const latStep = pickGraticuleStep(latMax - latMin)
+      const lonStep = pickGraticuleStep(lonMax - lonMin)
+      const group = L.layerGroup()
+      const padX = (maxX - minX) * 0.015
+      const padY = (maxY - minY) * 0.02
+
+      // Latitude parallels — label pinned inside right viewport edge
+      const latStart = Math.ceil(latMin / latStep) * latStep
+      for (let lat = latStart; lat <= latMax + 1e-6; lat += latStep) {
+        if (Math.abs(lat) >= 89.9) continue
+        const pts: Array<{ x: number; y: number }> = []
+        const nSeg = 24
+        for (let k = 0; k <= nSeg; k++) {
+          const lon = lonMin + (k / nSeg) * (lonMax - lonMin)
+          const normLon = ((((lon + 180) % 360) + 360) % 360) - 180
+          const km = lonLatToKm({ lon: normLon, lat }, window)
+          if (km) pts.push(km)
+        }
+        let rightAnchor: { x: number; y: number } | null = null
+        const clippedLines: L.LatLng[][] = []
+        for (let k = 0; k + 1 < pts.length; k++) {
+          const seg = clipSegmentToRect(pts[k], pts[k + 1], minX, maxX, minY, maxY)
+          if (!seg) continue
+          clippedLines.push([L.latLng(seg[0].y, seg[0].x), L.latLng(seg[1].y, seg[1].x)])
+          for (const end of seg) {
+            if (!rightAnchor || end.x > rightAnchor.x) rightAnchor = end
+          }
+        }
+        if (clippedLines.length > 0) {
+          group.addLayer(L.polyline(clippedLines, { pane: 'region-graticule', color: GRATICULE_INK, weight: 1, interactive: false }))
+          if (rightAnchor) {
+            const labelPos = L.latLng(rightAnchor.y, Math.min(rightAnchor.x, maxX - padX))
+            group.addLayer(L.marker(labelPos, {
+              pane: 'region-graticule',
+              interactive: false,
+              icon: labelIcon(formatAdaptiveDegree(lat, true, latStep), [36, 7]),
+            }))
+          }
+        }
+      }
+
+      // Longitude meridians — label pinned inside top viewport edge
+      const lonStart = Math.ceil(lonMin / lonStep) * lonStep
+      for (let lon = lonStart; lon <= lonMax + 1e-6; lon += lonStep) {
+        const normLon = ((((lon + 180) % 360) + 360) % 360) - 180
+        const pts: Array<{ x: number; y: number }> = []
+        const nSeg = 24
+        for (let k = 0; k <= nSeg; k++) {
+          const lat = latMin + (k / nSeg) * (latMax - latMin)
+          const km = lonLatToKm({ lon: normLon, lat }, window)
+          if (km) pts.push(km)
+        }
+        let topAnchor: { x: number; y: number } | null = null
+        const clippedLines: L.LatLng[][] = []
+        for (let k = 0; k + 1 < pts.length; k++) {
+          const seg = clipSegmentToRect(pts[k], pts[k + 1], minX, maxX, minY, maxY)
+          if (!seg) continue
+          clippedLines.push([L.latLng(seg[0].y, seg[0].x), L.latLng(seg[1].y, seg[1].x)])
+          for (const end of seg) {
+            if (!topAnchor || end.y > topAnchor.y) topAnchor = end
+          }
+        }
+        if (clippedLines.length > 0) {
+          group.addLayer(L.polyline(clippedLines, { pane: 'region-graticule', color: GRATICULE_INK, weight: 1, interactive: false }))
+          if (topAnchor) {
+            const labelPos = L.latLng(Math.min(topAnchor.y, maxY - padY), topAnchor.x)
+            group.addLayer(L.marker(labelPos, {
+              pane: 'region-graticule',
+              interactive: false,
+              icon: labelIcon(formatAdaptiveDegree(normLon, false, lonStep), [18, 2]),
+            }))
+          }
+        }
+      }
+
+      graticuleRef.current = group
+      group.addTo(map)
     }
-    const group = L.layerGroup()
-    for (const { paths, coordinate, latitude } of projectedRegionGraticule(contextWindow ?? window)) {
-      const lines = paths.map(path => path.map(([x, y]) => L.latLng(y, x)))
-      group.addLayer(L.polyline(lines, { pane: 'region-graticule', color: GRATICULE_INK, weight: 1,
-        interactive: false }))
-      const lastLine = lines[lines.length - 1]
-      const anchor = latitude ? lastLine[lastLine.length - 1] : lines[0][0]
-      if (anchor) group.addLayer(L.marker(anchor, { pane: 'region-graticule', interactive: false,
-        icon: labelIcon(degreeLabel(coordinate, latitude), latitude ? [28, 7] : [17, 16]) }))
+
+    rebuild()
+    map.on('moveend zoomend', rebuild)
+    return () => {
+      map.off('moveend zoomend', rebuild)
     }
-    graticuleRef.current = group
-    group.addTo(map)
-  }, [contextWindow, window])
+  }, [contextWindow, window, graticuleOpacity])
 
   useEffect(() => {
     const pane = mapRef.current?.getPane('region-graticule')
