@@ -82,7 +82,7 @@ function validSurfaceClimate(surface: EpsMonthlySurfaceClimate | undefined, poin
 }
 
 /** Older preview frames may omit the global diagnostics. */
-function validGlobalMeans(means: EpsGlobalMeans | undefined) {
+export function validGlobalMeans(means: EpsGlobalMeans | undefined) {
   return means === undefined || (Number.isFinite(means?.airTemperature2mC)
     && Number.isFinite(means?.precipitationMmPerDay) && means.precipitationMmPerDay >= 0)
 }

@@ -149,6 +149,8 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       longitudeCount: longitudesRad.length, firstLongitudeDeg: longitudesRad[0] * 180 / Math.PI } }
 
   const step = () => state.elapsedS / secondsPerStep
+  /** Identify exact orbital boundaries independently of available monthly diagnostics. */
+  const completedYear = () => step() > 0 && step() % stepsPerOrbit === 0 ? step() / stepsPerOrbit : null
   const recentMonths: EpsMonthlyFrame[] = []
   let completeYear: readonly EpsMonthlyFrame[] = []
   const energyYears = [...(restart?.energyYears ?? [])]
@@ -283,6 +285,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   return {
     run, landCells, peakM, forcing: input.forcing, recentMonths, energyBalance,
     get archiveYear() { return completeYear[0]?.modelDate.year },
+    get completedYear() { return completedYear() },
     /** Return the most recent complete orbit, even while the next orbit is running. */
     exportClimate() {
       if (!completeYear.length) return null
@@ -292,8 +295,9 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     device: adapter.info.description || [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join(' ') || 'WebGPU',
     /** Stop batches at model month boundaries so each step enters exactly one window. */
     async advance(withSnapshot: boolean) {
-      const steps = Math.min(stockGpuMaxBatchSteps, month ? month.untilStep - step() : Infinity)
+      const steps = Math.min(stockGpuMaxBatchSteps, month ? month.untilStep - step() : stepsPerOrbit - step() % stepsPerOrbit)
       const closedMonth = month && step() + steps === month.untilStep ? month : null
+      withSnapshot ||= (step() + steps) % stepsPerOrbit === 0
       const [next, fields, means] = await Promise.all([
         batch.advance(steps, steps, withSnapshot || closedMonth
           ? encoder => encodeFrames(encoder, withSnapshot, closedMonth, true) : undefined, monthly?.encodeSample),
@@ -309,6 +313,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
     async checkpoint(): Promise<StockMapCheckpoint> {
       const sums = await monthly?.checkpoint()
       return { format: 1, solverVersion: stockMapSolverVersion, runId, resolution, step: step(),
+        savedYear: completedYear() ?? undefined, surfaceKind: input.surface.kind,
         rotationPeriodDays, obliquityDeg: input.forcing.obliquityDeg,
         environment: { radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing },
         state: encodeStockCoupledCheckpoint(state, model.inputs), monthlySums: sums?.spectralSums ?? null,

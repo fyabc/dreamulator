@@ -26,6 +26,21 @@ export async function loadEpsCheckpoint(scope: string): Promise<StockMapCheckpoi
   return await checkpointRequest('readonly', store => store.get(scope)) ?? null
 }
 
+/** Remove only the checkpoint for the selected world, branch and body. */
+export async function deleteEpsCheckpoint(scope: string) {
+  await checkpointRequest('readwrite', store => store.delete(scope))
+}
+
 export async function saveEpsCheckpoint(scope: string, checkpoint: StockMapCheckpoint) {
-  await checkpointRequest('readwrite', store => store.put(checkpoint, scope))
+  let saved = checkpoint
+  await checkpointRequest('readwrite', store => {
+    const read = store.get(scope)
+    read.onsuccess = () => {
+      const previous: StockMapCheckpoint | undefined = read.result
+      if (previous?.runId === checkpoint.runId && previous.step > checkpoint.step) saved = previous
+      else store.put(checkpoint, scope)
+    }
+    return read
+  })
+  return saved
 }

@@ -31,7 +31,7 @@ const labLayers = ['geology', 'climate'] as const
 type LabLayer = typeof labLayers[number]
 export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, search, onResult, onTrialStart, onDiscard, onShow, onSavedError, trialSave, epsDemo, epsSource,
   fastBusy, onFastBusyChange, parametersLocked,
-  viewingEps, onRunEps, onRestoreEps, onShowEps, onClearEps, referenceOnly }: {
+  viewingEps, onRunEps, onUploadEps, onEpsSelected, onShowEps, onClearEps, referenceOnly }: {
   labOpen: boolean
   labHost: HTMLElement | null
   labTabsHost: HTMLElement | null
@@ -50,7 +50,8 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
   epsSource?: EpsMapSource | null
   viewingEps: boolean
   onRunEps: (environment: EpsMapEnvironment) => void
-  onRestoreEps: () => void
+  onUploadEps: (file: File) => Promise<void>
+  onEpsSelected: (selected: boolean) => void
   onShowEps: () => void
   onClearEps: () => void
   referenceOnly: boolean
@@ -88,6 +89,12 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
   const epsEnvironment = worldEnvironment && epsTrialEnvironment(worldEnvironment, overrides)
   const epsParameters = epsDefaults && applyTrialOverrides(epsDefaults, overrides)
   const epsLocked = Boolean(epsDemo?.runLocked)
+  useEffect(() => {
+    if (epsLocked) {
+      setLayer('climate')
+      setModel('eps')
+    }
+  }, [epsLocked])
   const displayedEps = epsLocked && epsDemo?.runEnvironment ? epsTrialDefaults(epsDemo.runEnvironment) : epsParameters
   const validFast = fastParameters !== null && validClimateTrialParameters(fastParameters)
   const fastBlocker = validFast && inputs.data
@@ -156,7 +163,7 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
       inputBlocker={epsBlocker} viewing={viewingEps}
       settings={epsSettings}
       onRun={() => { if (epsEnvironment && !epsBlocker) onRunEps(epsEnvironment) }}
-      onRestore={onRestoreEps} onShow={onShowEps} onClear={onClearEps} />
+      onUpload={onUploadEps} onShow={onShowEps} onClear={onClearEps} />
       : <LabRunSection>
         <LabStartButton disabled />
         <p role="status" className="text-xs text-gray-400">{t('workspace.epsUnavailable')}</p>
@@ -167,7 +174,10 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
     geology: <p className="text-xs text-gray-400">{t('workspace.geologyInDevelopment')}</p>,
     climate: <>
       <p className="text-xs text-gray-300">{t('workspace.labHelp')}</p>
-      <ClimateModelPicker id={tabsId} value={model} onChange={setModel} disabled={parametersLocked} />
+      <ClimateModelPicker id={tabsId} value={model} onChange={next => {
+        setModel(next)
+        onEpsSelected(next === 'eps')
+      }} disabled={parametersLocked} />
       <div className="grid min-h-8 text-xs leading-4 text-gray-300">
         {climateModels.map(option => <p key={option} id={`${tabsId}-intro-${option}`}
           aria-hidden={model !== option} className={`col-start-1 row-start-1 ${model !== option ? 'invisible' : ''}`}>

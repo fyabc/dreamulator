@@ -1,0 +1,26 @@
+import { decodeCheckpointArrays, encodeCheckpointArrays } from './checkpointArrays'
+import { validGlobalMeans } from '../playground/epsLiveClimate'
+import { stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
+
+const fileFormat = 'dreamulator-eps-checkpoint-v1'
+const fileLimit = 64 * 1024 ** 2
+
+/** Keep the solver state and typed monthly fields together in a portable file. */
+export function encodeStockMapCheckpointFile(checkpoint: StockMapCheckpoint) {
+  return new Blob([encodeCheckpointArrays({ format: fileFormat, checkpoint })], { type: 'application/json' })
+}
+
+/** Decode the file envelope. The solver separately checks the effective inputs and state. */
+export async function readStockMapCheckpointFile(file: Blob): Promise<StockMapCheckpoint> {
+  if (!file.size || file.size > fileLimit) throw new TypeError('Invalid EPS checkpoint file size')
+  const envelope = decodeCheckpointArrays(await file.text()) as { format?: string; checkpoint?: StockMapCheckpoint } | null
+  const checkpoint = envelope?.checkpoint
+  if (envelope?.format !== fileFormat || checkpoint?.format !== 1 || checkpoint.solverVersion !== stockMapSolverVersion
+    || (checkpoint.resolution !== 21 && checkpoint.resolution !== 42) || typeof checkpoint.runId !== 'string' || !checkpoint.runId
+    || !Number.isSafeInteger(checkpoint.step) || checkpoint.step < 1 || typeof checkpoint.state !== 'string'
+    || (checkpoint.surfaceKind !== undefined && checkpoint.surfaceKind !== 'mesh' && checkpoint.surfaceKind !== 'raster')
+    || !validGlobalMeans(checkpoint.latestGlobalMeans)) {
+    throw new TypeError('Invalid EPS checkpoint file')
+  }
+  return checkpoint
+}

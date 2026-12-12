@@ -3,16 +3,21 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { climateInputKey } from '../../api/climateTrials'
 import { epsForcingFromClimateInput, resolveEpsMapForcing } from '../../eps/mapForcing'
-import type { EpsMapEnvironment, EpsMapInput } from '../../eps/mapSurface'
+import type { EpsMapEnvironment, EpsMapInput, EpsMapSurface } from '../../eps/mapSurface'
 import type { PlanetViewState } from './usePlanetViewState'
 
 export type EpsInputReader = () => EpsMapInput
-export type EpsMapSource = { read: EpsInputReader | null; environment: EpsMapEnvironment | null }
+export type EpsMapSource = {
+  read: EpsInputReader | null
+  readers: Partial<Record<EpsMapSurface['kind'], EpsInputReader>>
+  meshLoading: boolean
+  environment: EpsMapEnvironment | null
+}
 
 /** Register a snapshot of the same world surface used by the current map renderer. */
 export function useEpsMapSource(register: ((source: EpsMapSource | null) => void) | undefined,
   view: PlanetViewState, worldName: string | undefined) {
-  const { meta, elevation, elevationDims, terrainSource, voronoiCells, planetRadiusM } = view
+  const { meta, elevation, elevationDims, terrainSource, voronoiCells, planetRadiusM, meshLoading } = view
   const physical = useQuery({
     queryKey: [...climateInputKey(worldName ?? ''), view.selectedPlanet, view.selectedBranch],
     queryFn: async () => {
@@ -42,10 +47,10 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
   const environment = useMemo(() => forcing && Number.isFinite(gravityMPerS2) && gravityMPerS2 > 0
     ? { radiusM, gravityMPerS2, forcing } : null, [radiusM, gravityMPerS2, forcing])
   const { w: width, h: height } = elevationDims
-  const source = useMemo<EpsInputReader | null>(() => {
-    if (!register || !meta || !environment) return null
+  const readers = useMemo<EpsMapSource['readers']>(() => {
+    if (!register || !meta || !environment) return {}
     const { sea_level_m: seaLevelM, elevation_min_m: minM, elevation_max_m: maxM } = meta
-    if (terrainSource === 'mesh' && voronoiCells.length) return () => {
+    const mesh: EpsInputReader | undefined = voronoiCells.length ? () => {
       const samples = new Float64Array(voronoiCells.length * 5)
       for (let i = 0; i < voronoiCells.length; i++) {
         const cell = voronoiCells[i]
@@ -54,15 +59,16 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
         samples.set([cell.lat, cell.lon, cell.area_km2 ?? 1, Number(land), aboveSeaM], i * 5)
       }
       return { ...environment, surface: { kind: 'mesh', samples } }
-    }
-    if (!elevation || !width || !height) return null
-    return () => ({ ...environment, surface: {
+    } : undefined
+    const raster: EpsInputReader | undefined = elevation && width && height ? () => ({ ...environment, surface: {
       kind: 'raster', elevation, width, height, minM, maxM, seaLevelM,
-    } })
-  }, [register, meta, environment, terrainSource, voronoiCells, elevation, width, height])
+    } }) : undefined
+    return { mesh, raster }
+  }, [register, meta, environment, voronoiCells, elevation, width, height])
+  const source = readers[terrainSource] ?? readers.raster ?? null
 
   useLayoutEffect(() => {
-    register?.({ read: source, environment })
+    register?.({ read: source, readers, environment, meshLoading })
     return () => register?.(null)
-  }, [register, source, environment])
+  }, [register, source, readers, environment, meshLoading])
 }

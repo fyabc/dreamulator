@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { stockSpectralGrids } from '../../eps/stockSpectralGrid'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
@@ -8,45 +8,77 @@ import { LabRunSection } from '../../playground/LabRunSection'
 import { LabClimateMeans, LabReadoutRow } from '../../playground/LabReadout'
 import AtlasIcon from '../AtlasIcon'
 
-export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onRestore, onShow, onClear, settings }: {
+export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onUpload, onShow, onClear, settings }: {
   trial: OurEpsDemo
   inputReady: boolean
   inputBlocker: string | null
   viewing: boolean
   onRun: () => void
-  onRestore: () => void
+  onUpload: (file: File) => Promise<void>
   onShow: () => void
   onClear: () => void
   settings: ReactNode
 }) {
   const { t, i18n } = useTranslation('playground')
+  const checkpointFile = useRef<HTMLInputElement>(null)
+  const downloads = useRef<HTMLDetailsElement>(null)
   const running = trial.runLocked
-  const saving = trial.checkpointStatus === 'saving'
-  const canSave = trial.status === 'running' || trial.status === 'paused'
   const number = (value: number, digits = 1) => value.toLocaleString(i18n.language, { maximumFractionDigits: digits })
   const frame = trial.result?.frame
   const date = frame?.modelDate
   const button = 'atlas-tool-button atlas-lab-button'
   const resume = trial.status === 'paused'
   const canShow = !viewing && Boolean(trial.result)
-  const canExport = Boolean(trial.archiveYear && (trial.status === 'running' || resume))
+  const canExport = (trial.status === 'running' || resume) && trial.archiveYear !== null
+  const canClear = trial.active || trial.checkpointInfo || trial.checkpointError === 'clearError'
+  const exporting = trial.exportStatus === 'exporting'
   return <section aria-label={t('epsPreview.runBar.title')} className="space-y-2.5 text-xs">
     <LabRunSection>
       <div className="flex flex-wrap items-center gap-1.5">
         <LabStartButton label={running ? t(resume ? 'epsPreview.resume' : 'epsPreview.pause') : undefined}
-          disabled={running ? saving || trial.status === 'loading' || trial.status === 'pausing' : !inputReady || Boolean(inputBlocker)}
+          disabled={running ? trial.status === 'loading' || trial.status === 'pausing'
+            : !inputReady || Boolean(inputBlocker) || trial.checkpointPending || trial.uploading || trial.clearing}
           onClick={running ? resume ? trial.resume : trial.pause : onRun} />
-        <button type="button" className={button} disabled={!canSave || saving}
-          onClick={() => { void trial.save() }} title={t('epsPreview.checkpoint.help')}>
-          {t(saving ? 'epsPreview.checkpoint.saving' : trial.status === 'running' ? 'epsPreview.checkpoint.pauseAndSave' : 'epsPreview.checkpoint.save')}
+        {!trial.clearing && (trial.checkpointInfo || canExport) ? <details ref={downloads} className="relative"
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || !event.currentTarget.open) return
+            event.preventDefault()
+            event.stopPropagation()
+            event.currentTarget.open = false
+            event.currentTarget.querySelector('summary')?.focus()
+          }}>
+          <summary className={`${button} cursor-pointer list-none`}>
+            {t(exporting ? 'epsPreview.runBar.exportingClimate' : 'epsPreview.runBar.download')}
+            <AtlasIcon name="chevronDown" className="size-3" />
+          </summary>
+          <div className="absolute left-0 top-full z-10 mt-1 grid w-max max-w-56 gap-1 rounded border border-space-border bg-space-panel p-1 shadow-lg">
+            <button type="button" className={button} disabled={!trial.checkpointInfo}
+              onClick={() => {
+                if (downloads.current) downloads.current.open = false
+                void trial.downloadCheckpoint()
+              }}>{t('epsPreview.checkpoint.download')}</button>
+            <button type="button" className={button} disabled={!canExport || exporting}
+              title={canExport ? t('epsPreview.runBar.exportClimateYear', { year: trial.archiveYear }) : t('epsPreview.runBar.exportClimateUnavailable')}
+              onClick={() => {
+                if (downloads.current) downloads.current.open = false
+                void trial.exportClimate()
+              }}>{t('epsPreview.runBar.exportClimate')}</button>
+          </div>
+        </details> : <button type="button" className={button} disabled
+          title={t('epsPreview.runBar.exportClimateUnavailable')}>{t('epsPreview.runBar.download')}</button>}
+        <button type="button" className={button} disabled={running || !trial.uploadReady || trial.checkpointPending || trial.uploading || trial.clearing}
+          onClick={() => checkpointFile.current?.click()} title={t('epsPreview.checkpoint.uploadHelp')}>
+          {t(trial.uploading ? 'epsPreview.checkpoint.uploading' : 'epsPreview.checkpoint.upload')}
         </button>
-        <button type="button" className={button} disabled={running || !inputReady || !trial.savedCheckpoint}
-          onClick={onRestore} title={trial.savedCheckpoint ? t('epsPreview.checkpoint.available', {
-            resolution: trial.savedCheckpoint.resolution, step: number(trial.savedCheckpoint.step, 0),
-          }) : undefined}>{t('epsPreview.checkpoint.restore')}</button>
-        {running && <button type="button" className={button} disabled={saving} onClick={trial.stop}>{t('epsPreview.stop')}</button>}
-        <button type="button" className={button} disabled={!trial.active || saving} onClick={onClear}
-          title={t('epsPreview.runBar.clearHelp')}>{t('epsPreview.runBar.clear')}</button>
+        <input ref={checkpointFile} type="file" accept=".ckpt" hidden onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) void onUpload(file)
+        }} />
+        {running && <button type="button" className={button} onClick={trial.stop}>{t('epsPreview.stop')}</button>}
+        <button type="button" className={button} disabled={!canClear || trial.clearing} onClick={onClear}
+          title={t('epsPreview.runBar.clearHelp')}>{t(trial.clearing ? 'epsPreview.runBar.clearing' : 'epsPreview.runBar.clear')}</button>
+        {canShow && <button type="button" className={button} onClick={onShow}>{t('epsPreview.runBar.show')}</button>}
       </div>
       <dl className="space-y-1">
         <LabReadoutRow label={t('workspace.runStatus')} status>{t('epsPreview.status.' + trial.status)}</LabReadoutRow>
@@ -63,11 +95,18 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onR
             : trial.balance.status === 'unavailable' ? t('epsPreview.balance.unavailable')
               : t('epsPreview.balance.' + trial.balance.status, { drift: number(trial.balance.driftWPerM2PerYear * 1000, 2) })}
         </LabReadoutRow>}
+        {!trial.clearing && (trial.active || trial.checkpointInfo) && <LabReadoutRow label={t('epsPreview.checkpoint.latest')}
+          title={t('epsPreview.checkpoint.help')} testId="eps-last-checkpoint">
+          {trial.checkpointInfo?.year != null ? t('epsPreview.checkpoint.savedYear', { year: trial.checkpointInfo.year })
+            : trial.checkpointInfo ? t('epsPreview.checkpoint.savedStep', { step: number(trial.checkpointInfo.step, 0) })
+              : t('epsPreview.checkpoint.firstYear')}
+        </LabReadoutRow>}
       </dl>
       {trial.error && <p className="break-words text-red-200" role="alert">{trial.error}</p>}
-      {trial.checkpointStatus && trial.checkpointStatus !== 'saving' &&
-        <p role={trial.checkpointStatus === 'saved' ? 'status' : 'alert'} className="text-gray-300">
-          {t(`epsPreview.checkpoint.${trial.checkpointStatus}`)}
+      {trial.exportStatus === 'failed' && <p role="alert" className="text-red-200">{t('epsPreview.runBar.exportFailed')}</p>}
+      {trial.checkpointError &&
+        <p role="alert" className="text-amber-200">
+          {t(`epsPreview.checkpoint.${trial.checkpointError}`)}
         </p>}
       {!running && (!inputReady || inputBlocker) && <p role="status" className="text-amber-200">
         {t(inputBlocker ? `ebm.error.${inputBlocker}` : 'epsPreview.world.inputUnavailable')}
@@ -86,17 +125,6 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, viewing, onRun, onR
         {frame && <LabReadoutRow label={t('epsPreview.step')}>{number(frame.step, 0)}</LabReadoutRow>}
       </dl>
     </details>}
-    {(canShow || canExport || trial.exportStatus === 'failed') && <section className="space-y-2 border-t border-space-border pt-2.5">
-      <h3 className="font-semibold text-gray-100">{t('workspace.trialResults')}</h3>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {canShow && <button type="button" className={button} onClick={onShow}>{t('epsPreview.runBar.show')}</button>}
-        {canExport && <button type="button" className={button}
-          disabled={trial.exportStatus === 'exporting'} onClick={() => { void trial.exportClimate() }}>
-          {t('epsPreview.runBar.exportClimate', { year: trial.archiveYear })}
-        </button>}
-      </div>
-      {trial.exportStatus === 'failed' && <p role="alert" className="text-red-200">{t('epsPreview.runBar.exportFailed')}</p>}
-    </section>}
     {settings}
   </section>
 }

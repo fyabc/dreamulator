@@ -118,6 +118,7 @@ export interface PlanetViewState {
   selectedPlanet: string
   mapPlanets: string[] | undefined
   meta: MapMetadata | undefined
+  meshLoading: boolean
   bodyByName: Map<string, any>
   /** Planet radius in metres (from the catalog; Earth radius when unknown). */
   planetRadiusM: number
@@ -500,10 +501,11 @@ export function usePlanetViewState(
   // (query failed or returned null). The mesh's `cells` carry the same data
   // with a richer property set; on a normal load this endpoint (a ~219 MB
   // JSON synthesized server-side per request) would be pure waste.
-  const { data: voronoi } = useQuery({
+  const loadLegacyVoronoi = loadOfficialMap && (cvtMeshError || cvtMesh === null)
+  const { data: voronoi, isPending: voronoiPending } = useQuery({
     queryKey: ['voronoi', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getVoronoi(worldName!, selectedPlanet, selectedBranch),
-    enabled: loadOfficialMap && (cvtMeshError || cvtMesh === null),
+    enabled: loadLegacyVoronoi,
     retry: false,
   })
 
@@ -770,6 +772,7 @@ export function usePlanetViewState(
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
     selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap,
+    meshLoading: (loadOfficialMesh && meshPending) || (loadLegacyVoronoi && voronoiPending),
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
     platesError,

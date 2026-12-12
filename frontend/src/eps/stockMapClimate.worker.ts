@@ -4,16 +4,19 @@ import type { EpsMapInput } from './mapSurface'
 import type { StockMapCheckpoint } from './stockMapCheckpoint'
 import type { EpsBalance } from './stockMapBalance'
 import { selectStockSpectralGrid, type StockSpectralResolution } from './stockSpectralGrid'
+import { saveEpsCheckpoint } from '../playground/epsCheckpointStore'
 
-export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput; resolution: StockSpectralResolution; restart?: StockMapCheckpoint }
-  | { type: 'pause' | 'resume' | 'checkpoint' }
+export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput; resolution: StockSpectralResolution;
+  checkpointScope: string; restart?: StockMapCheckpoint; persistRestart?: boolean }
+  | { type: 'pause' | 'resume' }
   | { type: 'exportClimate'; year: number }
 export type StockMapClimateReply =
   | { type: 'ready'; run: EpsLiveRun; device: string; landCells: number; peakM: number; forcing: EpsMapForcing }
   | { type: 'frame'; frame: EpsLiveFrame }
   | { type: 'month'; frame: EpsMonthlyFrame }
   | { type: 'paused' }
-  | { type: 'checkpoint'; value: StockMapCheckpoint }
+  | { type: 'checkpointSaved'; step: number; year?: number }
+  | { type: 'checkpointWriteError' }
   | { type: 'archiveReady'; year: number }
   | { type: 'balance'; balance: EpsBalance }
   | { type: 'climateArchive'; archive: Blob | null }
@@ -32,6 +35,17 @@ let running = false
 let busy = false
 let scheduled: ReturnType<typeof setTimeout> | undefined
 let lastSnapshotMs = -Infinity
+let checkpointScope: string
+
+/** Store the completed year's state in one replacement transaction without pausing the run. */
+async function persistCheckpoint(value: StockMapCheckpoint | Promise<StockMapCheckpoint>) {
+  try {
+    const saved = await saveEpsCheckpoint(checkpointScope, await value)
+    self.postMessage({ type: 'checkpointSaved', step: saved.step, year: saved.savedYear } satisfies StockMapClimateReply)
+  } catch {
+    self.postMessage({ type: 'checkpointWriteError' } satisfies StockMapClimateReply)
+  }
+}
 
 /** Run one batch at a time and yield to pause messages between batches. */
 async function advanceClimate() {
@@ -42,6 +56,7 @@ async function advanceClimate() {
     const batchStartedMs = performance.now()
     const capture = batchStartedMs - lastSnapshotMs >= snapshotIntervalMs
     await climate.advance(capture)
+    if (climate.completedYear !== null) await persistCheckpoint(climate.checkpoint())
     if (capture) {
       lastSnapshotMs = batchStartedMs
     } else if (!running) {
@@ -64,6 +79,7 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
     if (data.type === 'start') {
       // A fresh Worker owns each grid. Evaluate the solver modules only after selecting it.
       selectStockSpectralGrid(data.resolution)
+      checkpointScope = data.checkpointScope
       const { openMapClimate } = await import('./stockMapClimateRuntime')
       climate = await openMapClimate(data.runId, data.input, data.resolution, fail, data.restart)
       const reply: StockMapClimateReply = { type: 'ready', run: climate.run, device: climate.device, landCells: climate.landCells,
@@ -72,12 +88,17 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
       self.postMessage({ type: 'balance', balance: climate.energyBalance() } satisfies StockMapClimateReply)
       for (const frame of climate.recentMonths) self.postMessage({ type: 'month', frame } satisfies StockMapClimateReply)
       if (climate.archiveYear) self.postMessage({ type: 'archiveReady', year: climate.archiveYear } satisfies StockMapClimateReply)
-      await climate.publish()
-      lastSnapshotMs = performance.now()
-      if (data.restart) self.postMessage({ type: 'paused' } satisfies StockMapClimateReply)
-      else {
-        running = true
-        scheduled = setTimeout(advanceClimate, 0)
+      running = !data.restart
+      busy = true
+      try {
+        await climate.publish()
+        lastSnapshotMs = performance.now()
+        if (data.restart && data.persistRestart) await persistCheckpoint(climate.checkpoint())
+        if (!data.restart && climate.completedYear !== null) await persistCheckpoint(climate.checkpoint())
+        if (running) scheduled = setTimeout(advanceClimate, 0)
+        else self.postMessage({ type: 'paused' } satisfies StockMapClimateReply)
+      } finally {
+        busy = false
       }
     } else if (data.type === 'pause' && climate && running) {
       running = false
@@ -86,13 +107,9 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
         await climate.publish()
         self.postMessage({ type: 'paused' } satisfies StockMapClimateReply)
       }
-    } else if (data.type === 'resume' && climate && !running) {
+    } else if (data.type === 'resume' && climate && !running && !busy) {
       running = true
       scheduled = setTimeout(advanceClimate, 0)
-    } else if (data.type === 'checkpoint') {
-      if (!climate || running || busy) throw new Error('EPS must reach a paused step before saving')
-      const value = await climate.checkpoint()
-      self.postMessage({ type: 'checkpoint', value } satisfies StockMapClimateReply)
     } else if (data.type === 'exportClimate') {
       const archive = climate?.archiveYear === data.year ? climate.exportClimate() : null
       self.postMessage({ type: 'climateArchive', archive } satisfies StockMapClimateReply)

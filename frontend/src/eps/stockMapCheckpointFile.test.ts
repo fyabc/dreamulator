@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest'
+import { stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
+import { encodeStockMapCheckpointFile, readStockMapCheckpointFile } from './stockMapCheckpointFile'
+
+const checkpoint: StockMapCheckpoint = {
+  format: 1, solverVersion: stockMapSolverVersion, resolution: 21, runId: 'annual-test',
+  step: 384, savedYear: 1, surfaceKind: 'mesh', rotationPeriodDays: 1, obliquityDeg: 23,
+  state: 'solver state', monthlySums: Float32Array.of(100, -0, 0.125, 200).subarray(1, 3), months: [],
+}
+
+describe('EPS map checkpoint files', () => {
+  it('round-trips the checkpoint and preserves Float32 slice contents and signed zero', async () => {
+    const restored = await readStockMapCheckpointFile(encodeStockMapCheckpointFile(checkpoint))
+    expect(restored).toEqual(checkpoint)
+    expect(restored.monthlySums).toBeInstanceOf(Float32Array)
+    expect(Object.is(restored.monthlySums?.[0], -0)).toBe(true)
+  })
+
+  it('rejects a climate statistics file and an invalid checkpoint envelope', async () => {
+    await expect(readStockMapCheckpointFile(new Blob(['{"format":"dreamulator-eps-climate-v1"}']))).rejects.toThrow()
+    await expect(readStockMapCheckpointFile(encodeStockMapCheckpointFile({...checkpoint, step: 0}))).rejects.toThrow()
+  })
+})

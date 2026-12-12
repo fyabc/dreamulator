@@ -1,6 +1,6 @@
 import type { EpsGlobalMeans, EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import type { EpsEnergyYear } from './stockMapBalance'
-import type { EpsMapInput, EpsMapEnvironment } from './mapSurface'
+import type { EpsMapInput, EpsMapEnvironment, EpsMapSurface } from './mapSurface'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 
 export const stockMapSolverVersion = 'ourwebeps-stock-map-v2'
@@ -13,6 +13,8 @@ export interface StockMapCheckpoint {
   readonly runId: string
   readonly resolution: StockSpectralResolution
   readonly step: number
+  readonly savedYear?: number
+  readonly surfaceKind?: EpsMapSurface['kind']
   readonly rotationPeriodDays: number
   readonly obliquityDeg: number
   /** Effective radius, gravity and forcing. Older checkpoints only record spin and obliquity here. */
