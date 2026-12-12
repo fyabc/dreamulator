@@ -1,4 +1,4 @@
-import { createEpsLiveClimate, validEpsTemperature, type EpsLiveFrame, type EpsLiveRun, type EpsMonthlyFrame,
+import { createEpsLiveClimate, epsFrameTemperatureK, validEpsTemperature, type EpsLiveFrame, type EpsLiveRun, type EpsMonthlyFrame,
   type EpsMonthlySurfaceClimate } from '../playground/epsLiveClimate'
 import { epsTrialBlocker } from './mapTrialParameters'
 import { HELD_SUAREZ_CONFIG } from './heldSuarez'
@@ -247,7 +247,11 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   /** Give the map only the twelve monthly diagnostics of the latest complete orbit. */
   function publishKoppenYear() {
     if (!completeYear.length) return
-    const months = completeYear.flatMap(frame => frame.surfaceClimate ? [frame.surfaceClimate] : [])
+    const months = completeYear.flatMap(frame => frame.surfaceClimate ? [{
+      ...frame.surfaceClimate,
+      durationDays: (frame.step - frame.fromStep) * secondsPerStep / secondsPerDay,
+      lowestLayerTemperatureK: epsFrameTemperatureK(frame),
+    }] : [])
     if (months.length === 12) self.postMessage({ type: 'koppenYear',
       year: { year: completeYear[0].modelDate.year, months },
     } satisfies StockMapClimateReply)

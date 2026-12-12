@@ -9,6 +9,7 @@
  */
 
 import { decode } from '@msgpack/msgpack'
+import type { UccClassParts } from '../climate-core/uccDescriptors'
 
 export interface YearlyClimateData {
   numCells: number
@@ -153,49 +154,43 @@ const UCC_SUPPLY_LETTERS_V2: Record<string, string> = {
 const UCC_SHAPE_LETTERS: Record<string, string> = { unimodal: 'm', bimodal: 'd' }
 const UCC_PHASE_LETTERS: Record<string, string> = { in_phase: 'h', anti_phase: 'o' }
 
-/** Compose a cell's short UCC code (v1 e.g. `Rh`, `Cs-xw`; v2 zone grammar
- * e.g. `Ct-Smh`, `Dp-Slgmo-H`, `An` hot-side OOD, `Eo` polar ocean) from the
- * decoded yearly data.  Null when the file predates the classification
- * fields. */
-export function uccCode(d: YearlyClimateData, i: number, isLand: boolean): string | null {
-  const { uccThermal, uccSupply, uccModifiers, thermalBands, supplyBands } = d
-  if (!uccThermal || !thermalBands || !supplyBands) return null
-  const v2 = (d.profile ?? '').startsWith('ucc-v2')
-  const thermalLetters = v2 ? UCC_THERMAL_LETTERS_V2 : UCC_THERMAL_LETTERS_V1
+/** Read the published classification using the same record as a browser trial. */
+export function uccClassAt(d: YearlyClimateData, i: number, isLand: boolean): UccClassParts | null {
+  const thermal = d.uccThermal && d.thermalBands?.[d.uccThermal[i]]
+  if (!thermal || !d.supplyBands) return null
+  const supplyIndex = d.uccSupply?.[i] ?? 255
+  return { profile: d.profile, thermal, supply: supplyIndex === 255 ? null : d.supplyBands[supplyIndex] ?? '',
+    isLand, modifiers: d.uccModifiers?.[i] ?? 0,
+    shape: d.shapeCodes?.[d.uccShape?.[i] ?? 255] ?? null,
+    phase: d.phaseCodes?.[d.uccPhase?.[i] ?? 255] ?? null }
+}
+
+/** Compose the compact code for either the legacy format or the v2 climate zones. */
+export function formatUccCode({ profile, thermal, supply, isLand, modifiers, shape, phase }: UccClassParts) {
+  const v2 = (profile ?? '').startsWith('ucc-v2')
+  const heat = (v2 ? UCC_THERMAL_LETTERS_V2 : UCC_THERMAL_LETTERS_V1)[thermal]
+  if (!heat) return null
   const supplyLetters = v2 ? UCC_SUPPLY_LETTERS_V2 : UCC_SUPPLY_LETTERS_V1
-  const t = thermalLetters[thermalBands[uccThermal[i]]]
-  if (!t) return null
-  const sIdx = uccSupply ? uccSupply[i] : 255
-  let code = t
-  if (sIdx === 255) {
-    code += isLand ? 'n' : 'o'
-  } else {
-    code += supplyLetters[supplyBands[sIdx]] ?? ''
-  }
-  const mods = uccModifiers ? uccModifiers[i] : 0
+  const code = heat + (supply === null ? isLand ? 'n' : 'o' : supplyLetters[supply] ?? '')
   if (!v2) {
-    // v1 flat suffix: x (continental) / w (water stress).
-    const suffix = (mods & 1 ? 'x' : '') + (mods & 2 ? 'w' : '')
+    const suffix = (modifiers & 1 ? 'x' : '') + (modifiers & 2 ? 'w' : '')
     return suffix ? `${code}-${suffix}` : code
   }
-  // v2 zone grammar (mirror of ucc.py's ZONE registry): hyphen-separated
-  // zones, each headed by an uppercase letter — S seasonality (l g, m/d,
-  // h/o), H altitude.  Silent zones are omitted.
   let season = 'S'
-  if (mods & 1) season += 'l'
-  if (mods & 2) season += 'g'
-  if (d.uccShape && d.shapeCodes) {
-    const s = d.uccShape[i]
-    if (s !== 255) season += UCC_SHAPE_LETTERS[d.shapeCodes[s]] ?? ''
-  }
-  if (d.uccPhase && d.phaseCodes) {
-    const ph = d.uccPhase[i]
-    if (ph !== 255) season += UCC_PHASE_LETTERS[d.phaseCodes[ph]] ?? ''
-  }
-  const zones: string[] = []
+  if (modifiers & 1) season += 'l'
+  if (modifiers & 2) season += 'g'
+  if (shape) season += UCC_SHAPE_LETTERS[shape] ?? ''
+  if (phase) season += UCC_PHASE_LETTERS[phase] ?? ''
+  const zones = []
   if (season.length > 1) zones.push(season)
-  if (mods & 4) zones.push('H')
-  return zones.length > 0 ? `${code}-${zones.join('-')}` : code
+  if (modifiers & 4) zones.push('H')
+  return zones.length ? `${code}-${zones.join('-')}` : code
+}
+
+/** A missing classification is normal for exports predating the UCC profile. */
+export function uccCode(d: YearlyClimateData, i: number, isLand: boolean): string | null {
+  const classification = uccClassAt(d, i, isLand)
+  return classification && formatUccCode(classification)
 }
 
 export function decodeYearlyClimate(raw: ArrayBuffer): YearlyClimateData {

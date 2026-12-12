@@ -62,6 +62,12 @@ export function monthlyWindVectors(data: MonthlyClimateData | null): MonthlyWind
   if (length > 0 && east?.length === length && north?.length === length) return { east, north, length }
 }
 
+const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+
+export function windDirection(east: number, north: number) {
+  return directions[Math.round((Math.atan2(east, north) * 180 / Math.PI + 360) % 360 / 45) % 8]
+}
+
 /** Magnitude of the wind vector for the selected period's stored components. */
 export function windMagnitude(east: number | null | undefined, north: number | null | undefined) {
   return east != null && north != null && Number.isFinite(east) && Number.isFinite(north) ? Math.hypot(east, north) : NaN

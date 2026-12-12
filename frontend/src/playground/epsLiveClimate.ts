@@ -62,7 +62,10 @@ export interface EpsDisplayTerrain {
 }
 export interface EpsKoppenYear {
   readonly year: number
-  readonly months: readonly EpsMonthlySurfaceClimate[]
+  readonly months: readonly (EpsMonthlySurfaceClimate & {
+    readonly durationDays: number
+    readonly lowestLayerTemperatureK: Float32Array
+  })[]
 }
 
 /** Resolve a named temperature field without substituting a different height. */

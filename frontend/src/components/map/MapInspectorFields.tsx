@@ -1,6 +1,8 @@
 import { useState, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon, { type AtlasIconName } from '../AtlasIcon'
+import { koppenClassColor } from '../../viewers/map/koppenDownscale'
+import { windDirection } from '../../viewers/map/scalarLayers'
 
 export function MapInspectorPane({ children, header, footer, panelRef, labelledBy, className = '' }: {
   children: ReactNode; footer?: ReactNode; panelRef?: Ref<HTMLElement>; labelledBy?: string
@@ -73,5 +75,80 @@ export function CoordinateFields({ point, digits = 2 }: { point: { lon: number; 
   return <>
     <FieldValue label={t('inspector.longitude')}>{point.lon.toFixed(digits)}°</FieldValue>
     <FieldValue label={t('inspector.latitude')}>{point.lat.toFixed(digits)}°</FieldValue>
+  </>
+}
+
+export function ClimateClassCode({ code, color, hint }: { code: string; color?: string; hint?: string }) {
+  if (!color) return <span className="font-mono text-gray-400" title={hint}>{code}</span>
+
+  // Relative sRGB luminance. Above this crossover black gives higher contrast than white.
+  const rgb = Number.parseInt(color.slice(1), 16)
+  const linear = (shift: number) => {
+    const channel = ((rgb >> shift) & 0xff) / 255
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  }
+  const luminance = 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+  return <span
+    className="inline-block whitespace-nowrap rounded px-1 font-mono font-medium"
+    style={{ backgroundColor: color, color: luminance > 0.179 ? '#000' : '#fff' }}
+    title={hint}
+  >{code}</span>
+}
+
+/** Render a named Köppen class with the colour used by its map layer. */
+export function KoppenField({ code, basis }: { code: string; basis?: string }) {
+  const { t } = useTranslation('map')
+  return <div className="flex justify-between gap-1">
+    <dt className="shrink-0 text-gray-500" title={t('tooltip.koppen')}>
+      {t('inspector.koppenClimate')}
+      {basis && <span className="block text-[10px] text-gray-400">{basis}</span>}
+    </dt>
+    <dd className="text-right">
+      {t(`koppen.${code}`, { defaultValue: code })}{' '}
+      <ClimateClassCode code={code} color={koppenClassColor(code)} />
+    </dd>
+  </div>
+}
+
+export function ColdMonthsRow({ count }: { count: number }) {
+  const { t } = useTranslation('map')
+  return <div className="flex justify-between gap-2" title={t('inspector.subzeroMonthsHint')}>
+    <dt className="text-gray-500">{t('inspector.subzeroMonths')}</dt>
+    <dd className="shrink-0 font-mono">{count} / 12</dd>
+  </div>
+}
+
+export function TemperatureRow({ value, monthly, hint, label }: { value?: number | null; monthly: boolean; hint?: string; label?: string }) {
+  const { t } = useTranslation('map')
+  return <div className="flex justify-between">
+    <dt className="text-gray-500" title={label ?? t(monthly ? 'inspector.windowTemp' : 'inspector.periodTemp')}>
+      {label ?? t('inspector.meanTemp')}
+    </dt>
+    <dd className="font-mono" title={hint}>{value != null && Number.isFinite(value) ? `${value.toFixed(1)} °C` : '—'}</dd>
+  </div>
+}
+
+export function HottestColdestRow({ maxC, minC, hint }: { maxC: number; minC: number; hint?: string }) {
+  const { t } = useTranslation('map')
+  return <FieldValue label={t('inspector.hottestColdest')} hint={hint ?? t('tooltip.hottestColdest')}>
+    {maxC.toFixed(1)}/{minC.toFixed(1)} °C
+  </FieldValue>
+}
+
+/** The direction follows the vector; EPS can supply a separately averaged speed. */
+export function WindDetail({ u, v, composite = false, speed, speedHint, showComponents }: {
+  u: number; v: number; composite?: boolean; speed?: number; speedHint?: string; showComponents?: boolean
+}) {
+  const { t } = useTranslation('map')
+  const magnitude = speed ?? Math.hypot(u, v)
+  return <>
+    <FieldValue label={t(composite ? 'help:layer.compositeWindSpeed.label' : 'inspector.windDirection')}
+      hint={speedHint ?? t(composite ? 'help:layer.compositeWindSpeed.desc' : 'tooltip.windDirection')}>
+      {windDirection(u, v)} · {magnitude.toFixed(1)} m/s
+    </FieldValue>
+    {showComponents && <>
+      <FieldValue label={t('inspector.eastComponent')}>{u.toFixed(2)} m/s</FieldValue>
+      <FieldValue label={t('inspector.northComponent')}>{v.toFixed(2)} m/s</FieldValue>
+    </>}
   </>
 }

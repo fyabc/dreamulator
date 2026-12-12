@@ -1,3 +1,4 @@
+import { hamonTemperatureFactor, uccDemandInDomain, uccSupplyBand, uccThermalBand } from '../../climate-core/uccDescriptors'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { YearlyClimateData } from '../../api/yearlyClimate'
 import { CLIMATE_CLASS_MONTHS as MONTHS, climateClassRasterPixels, type ClimateClassRasterInput } from './climateClassRaster'
@@ -81,22 +82,19 @@ export function classifyUccMain(temperature: Float64Array, rain: Float64Array, l
     coldest = Math.min(coldest, t)
     hottest = Math.max(hottest, t)
   }
-  const thermal = hottest < 10 ? 'polar' : coldest < -3 ? 'cold' : coldest < 18 ? 'temperate' : 'tropical'
+  const thermal = uccThermalBand(coldest, hottest)
   if (!land) return thermal
-  if (rules.hamonBinFactor === 0 || hottest < rules.freezeThresholdC || coldest > 35) return `${thermal}/na`
+  if (rules.hamonBinFactor === 0 || !uccDemandInDomain(coldest, hottest, rules.freezeThresholdC)) return `${thermal}/na`
 
   let demand = 0, precipitation = 0
   for (let i = 0; i < temperature.length; i++) {
     const t = temperature[i]
-    demand += Math.exp(17.27 * t / (t + 237.3)) / (t + 273.15)
+    demand += hamonTemperatureFactor(t)
     precipitation += rain[i]
   }
   demand *= rules.hamonBinFactor
   if (!Number.isFinite(demand) || demand <= 0) return `${thermal}/na`
-  const ai = precipitation / demand
-  const supply = ai >= 1 ? 'humid' : ai >= 0.5 ? 'transitional' :
-    ai >= 0.2 && rules.profile !== 'ucc-v0' ? 'semi_arid' : 'arid'
-  return `${thermal}/${supply}`
+  return `${thermal}/${uccSupplyBand(precipitation / demand, rules.profile)}`
 }
 
 export function uccRasterPixels(input: UccRasterInput) {

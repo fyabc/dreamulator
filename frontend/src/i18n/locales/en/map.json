@@ -230,6 +230,8 @@
     "Ocean": "Ocean",
     "SeaTrop": "Tropical sea",
     "SeaTemp": "Non-tropical sea",
+    "SeaSeasonalIce": "Seasonal sea ice",
+    "SeaPermIce": "Permanent sea ice",
     "marineLegend": "Marine temperature bands",
     "marineHint": "This map extension uses the coldest monthly temperature. Above 18 °C is tropical. These bands do not indicate sea ice."
   },

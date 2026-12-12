@@ -1,8 +1,12 @@
-import { useId, useRef, type ReactNode } from 'react'
+import { useId, useMemo, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { stockSpectralGrids } from '../../eps/stockSpectralGrid'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
-import { FieldGroup, FieldValue } from './MapInspectorFields'
+import { ColdMonthsRow, FieldGroup, FieldValue, HottestColdestRow, KoppenField, TemperatureRow, WindDetail } from './MapInspectorFields'
+import { describeUccYear } from '../../climate-core/uccDescriptors'
+import { useExperimentalStore } from '../../stores/experimentalStore'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
+import ClimateDescription from './ClimateDescription'
 import { LabStartButton } from '../../playground/LabStartButton'
 import { LabRunSection } from '../../playground/LabRunSection'
 import { LabClimateMeans, LabReadoutRow } from '../../playground/LabReadout'
@@ -301,38 +305,79 @@ export function EpsMapReadings({ trial, point, sampleTemperature, koppenYear }: 
 }
 
 /** Show the displayed EPS snapshot's point values in the shared climate section. */
-export function EpsCellClimate({ trial, point, sampleTemperature }: {
+export function EpsCellClimate({ trial, point, sampleTemperature, koppen }: {
   trial: OurEpsDemo; point: EpsPoint; sampleTemperature: SampleEpsTemperature
+  koppen: { code: string; year: number } | null
 }) {
-  const { t, i18n } = useTranslation('playground')
-  const view = trial.displayed
+  const { t } = useTranslation('playground')
+  const experimental = useExperimentalStore(state => state.experimental)
+  const showComponents = useMapDisplaySettings(state => state.inspectorDetails.climate === true)
+  const koppenLayer = trial.layers.layers.koppen > 0
+  const period = koppenLayer ? 'annual' : trial.period
+  const view = koppenLayer ? trial.annualMean : trial.displayed
+  const index = view?.live.cellIndex(point.lat, point.lon)
+  const land = index == null ? undefined : trial.terrain?.land[index]
+  const year = trial.koppenYear
+  const yearLabel = year && t('epsPreview.world.koppenYearShort', { year: year.year })
+  const kind = trial.temperatureKind
+  const description = useMemo(() => {
+    if (!experimental || !year || index == null || land == null) return null
+    return describeUccYear(year.months.map(month => month.airTemperature2mK[index] - 273.15),
+      year.months.map(month => month.precipitationMm[index]), year.months.map(month => month.durationDays), land === 1)
+  }, [experimental, year, index, land])
+  const extremes = useMemo(() => {
+    if (period !== 'annual' || !year || index == null) return null
+    const values = year.months.map(month => {
+      const field = kind === 'air2m' ? month.airTemperature2mK : kind === 'surface'
+        ? month.surfaceTemperatureK : month.lowestLayerTemperatureK
+      return (field?.[index] ?? NaN) - 273.15
+    })
+    return values.every(Number.isFinite) ? {
+      maxC: Math.max(...values), minC: Math.min(...values), coldMonths: values.filter(value => value < 0).length,
+    } : null
+  }, [year, index, kind, period])
+  const classification = koppen
+    ? <KoppenField code={koppen.code} basis={t('epsPreview.world.koppenYearShort', { year: koppen.year })} />
+    : null
+  const climateLabel = t('map:inspector.climate')
   const sample = view?.live.sample(point.lat, point.lon, view.frame)
-  if (!view || !sample) return null
+  if (!view || !sample) return classification && <FieldGroup icon="climate" defaultOpen label={climateLabel}>
+    {classification}
+  </FieldGroup>
+
   const { frame } = view
   const mean = frame.kind === 'mean' ? frame : undefined
   const surface = mean?.surfaceClimate
+  const seaLevelPressure = surface?.seaLevelPressureHpa?.[sample.index]
   const speed = epsWindSpeedAt(frame, sample.index)
-  const temperature = sampleTemperature(point.lat, point.lon)
-  const format = (value: number) => value.toLocaleString(i18n.language, { maximumFractionDigits: 2 })
-  return <FieldGroup icon="climate" defaultOpen label={`${t('map:inspector.climate')} · ${t(`epsPreview.${trial.period}`)}`}>
-    {temperature !== null && <FieldValue label={t(`epsPreview.world.temperatureFields.${trial.temperatureKind}`)}>
-      {format(temperature)} °C
-    </FieldValue>}
-    {surface && <FieldValue label={t(trial.period === 'annual' ? 'epsPreview.world.annualPrecipitation' : 'epsPreview.world.monthPrecipitation')}
-      hint={t(trial.period === 'annual' ? 'epsPreview.world.annualPrecipitationHelp' : 'epsPreview.world.monthPrecipitationHelp')}>
-      {format(surface.precipitationMm[sample.index])} mm
-    </FieldValue>}
-    {speed !== undefined && <FieldValue label={t('help:layer.windSpeed.label')}
-      hint={mean?.windSpeedPeriods != null && mean.windSpeedPeriods !== mean.periods
-        ? t('epsPreview.windSpeedSamples', { count: mean.windSpeedPeriods })
-        : t(`epsPreview.world.windSpeedLabels.${trial.period}`)}>
-      {format(speed)} m/s
-    </FieldValue>}
-    <FieldValue label={t('epsPreview.eastWindShort')} hint={t('epsPreview.eastWind')}>
-      {format(sample.windEastMs)} m/s
-    </FieldValue>
-    <FieldValue label={t('epsPreview.northWindShort')} hint={t('epsPreview.northWind')}>
-      {format(sample.windNorthMs)} m/s
-    </FieldValue>
-  </FieldGroup>
+  const temperature = sampleTemperature(point.lat, point.lon, koppenLayer ? mean : undefined)
+  const periodLabel = mean?.month != null ? t('epsPreview.calendarMonth', { month: mean.month }) : t(`epsPreview.${period}`)
+  return <>
+    <FieldGroup icon="climate" defaultOpen label={`${climateLabel} · ${periodLabel}`}>
+      {classification}
+      {temperature !== null && <TemperatureRow monthly={period === 'monthly'} value={temperature}
+        label={t(`epsPreview.world.temperatureFields.${kind}`)} />}
+      {extremes && <>
+        {land === 0 && <ColdMonthsRow count={extremes.coldMonths} />}
+        <HottestColdestRow maxC={extremes.maxC} minC={extremes.minC}
+          hint={`${t('map:tooltip.hottestColdest')} · ${yearLabel}`} />
+      </>}
+      {surface && <FieldValue label={t('map:inspector.precipTotal')}
+        hint={t(period === 'annual' ? 'epsPreview.world.annualPrecipitationHelp' : 'epsPreview.world.monthPrecipitationHelp')}>
+        {Math.round(surface.precipitationMm[sample.index])} mm
+      </FieldValue>}
+      {seaLevelPressure != null && <FieldValue label={t('map:inspector.slpAbsolute')}>
+        {seaLevelPressure.toFixed(1)} hPa
+      </FieldValue>}
+      <WindDetail u={sample.windEastMs} v={sample.windNorthMs} speed={speed} showComponents={showComponents}
+        composite={mean != null && speed === undefined}
+        speedHint={speed === undefined ? undefined : mean?.windSpeedPeriods != null && mean.windSpeedPeriods !== mean.periods
+          ? t('epsPreview.windSpeedSamples', { count: mean.windSpeedPeriods })
+          : t(`epsPreview.world.windSpeedLabels.${period}`)} />
+    </FieldGroup>
+    {experimental && (description
+      ? <ClimateDescription defaultOpen values={description.values} classification={description.classification}
+          basis={yearLabel ?? undefined} precipHint={t('epsPreview.world.annualPrecipitationHelp')} />
+      : <p className="ml-4 text-[10px] italic text-gray-500">{t('epsPreview.world.firstClimateDescription')}</p>)}
+  </>
 }

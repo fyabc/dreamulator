@@ -160,6 +160,8 @@
       "koppenHelp": "Classify the twelve months of the latest complete model year.",
       "koppenPreparing": "Preparing the Köppen map…",
       "koppenYear": "Köppen climate · model year {{year}}",
+      "koppenYearShort": "Model year {{year}}",
+      "firstClimateDescription": "Climate descriptors are available after the first complete model year.",
       "temperatureLabels": {
         "current": "Lowest atmospheric layer temperature",
         "monthly": "Monthly mean temperature at the lowest atmospheric layer",

@@ -4,6 +4,14 @@ import type { ClimateRasterTerrain } from './climateDownscale'
 export const epsSmoothWidth = 2048
 export const epsSmoothHeight = epsSmoothWidth / 2
 
+/** Locate an EPS texture pixel. Its first row is the southern edge. */
+export function epsRasterPixel(lat: number, lon: number, width: number, height: number) {
+  if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90) return null
+  const x = Math.floor((((lon + 180) % 360 + 360) % 360) * width / 360)
+  const y = Math.min(height - 1, Math.floor((lat + 90) * height / 180))
+  return { x, y }
+}
+
 /** Fractional rows on the north-to-south Gaussian grid, in texture order. */
 export function epsGaussianRows(grid: EpsLiveGrid, height: number) {
   const latitudes = grid.latitudeCentersDeg

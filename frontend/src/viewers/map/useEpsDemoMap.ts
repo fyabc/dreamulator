@@ -4,8 +4,10 @@ import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { epsTemperatureField, type EpsMeanFrame } from '../../playground/epsLiveClimate'
 import { epsPreviewHeight, epsPreviewWidth, makeGridTemperatureRaster, makeWindGlyphs, makeWindSpeedRaster,
   makeEpsSmoothGrid, makeEpsSmoothPalette, makeEpsSmoothField } from './epsPreviewGrid'
-import { epsGaussianColumns, epsGridValue, epsLapseRate, epsLapseRates, epsSmoothHeight, epsSmoothWidth, prepareEpsLapse } from './epsElevation'
+import { epsGaussianColumns, epsGridValue, epsLapseRate, epsLapseRates, epsRasterPixel,
+  epsSmoothHeight, epsSmoothWidth, prepareEpsLapse } from './epsElevation'
 import { makeTexture } from './layerBakes'
+import { koppenClassColor } from './koppenDownscale'
 import type { ScalarTexture } from './useMonthlyClimate'
 import type { VoronoiCell } from './types'
 
@@ -61,12 +63,32 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
     : null, [layer, texture, grid, palette, lapse, heightDelta])
   const koppenTexture = useMemo(() => {
     if (!showKoppen || !koppen || !indices) return null
-    if (smooth) return makeTexture(koppen.smooth, epsSmoothWidth, epsSmoothHeight, { nearestMag: true })
-    const pixels = new Uint8Array(indices.length * 4)
-    for (let i = 0; i < indices.length; i++) pixels.set(koppen.native.subarray(indices[i] * 4, indices[i] * 4 + 4), i * 4)
-    return makeTexture(pixels, epsPreviewWidth, epsPreviewHeight, { nearestMag: true })
+    const width = smooth ? epsSmoothWidth : epsPreviewWidth
+    const height = smooth ? epsSmoothHeight : epsPreviewHeight
+    const colors = koppen.codes.map(code => parseInt((koppenClassColor(code) ?? '#426082').slice(1), 16))
+    const pixels = new Uint8Array(width * height * 4)
+    for (let i = 0; i < width * height; i++) {
+      const rgb = colors[smooth ? koppen.smooth[i] : koppen.native[indices[i]]]
+      const offset = i * 4
+      pixels[offset] = rgb >> 16
+      pixels[offset + 1] = rgb >> 8
+      pixels[offset + 2] = rgb
+      pixels[offset + 3] = 255
+    }
+    return makeTexture(pixels, width, height, { nearestMag: true })
   }, [showKoppen, koppen, indices, smooth])
   useEffect(() => () => koppenTexture?.dispose(), [koppenTexture])
+
+  /** Read the exact class index painted for this location and detail level. */
+  const sampleKoppen = (lat: number, lon: number) => {
+    if (!koppen || !indices) return null
+    const width = smooth ? epsSmoothWidth : epsPreviewWidth
+    const pixel = epsRasterPixel(lat, lon, width, smooth ? epsSmoothHeight : epsPreviewHeight)
+    if (!pixel) return null
+    const offset = pixel.y * width + pixel.x
+    const code = koppen.codes[smooth ? koppen.smooth[offset] : koppen.native[indices[offset]]]
+    return code ? { code, year: koppen.year } : null
+  }
 
   const sampleColumns = useMemo(() => live && smooth ? epsGaussianColumns(live.grid, epsSmoothWidth) : null, [live, smooth])
   /** Match a point readout to the selected map field and the displayed detail. */
@@ -77,8 +99,9 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
       const index = live.cellIndex(lat, lon)
       return index == null ? null : field[index] - 273.15
     }
-    const x = Math.floor((((lon + 180) % 360 + 360) % 360) * epsSmoothWidth / 360)
-    const y = Math.max(0, Math.min(epsSmoothHeight - 1, Math.floor((lat + 90) * epsSmoothHeight / 180)))
+    const pixel = epsRasterPixel(lat, lon, epsSmoothWidth, epsSmoothHeight)
+    if (!pixel) return null
+    const { x, y } = pixel
     const row = grid.rowCoordinates[y]
     const sample = (values: Parameters<typeof epsGridValue>[0]) => epsGridValue(values, grid.columns, grid.latitudes, sampleColumns[x], row)
     const height = deltaM?.[y * epsSmoothWidth + x] ?? 0
@@ -98,5 +121,6 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
   const pending = showKoppen ? !failed && koppen?.year !== demo?.koppenYear?.year
     : Boolean(smooth && correctHeight && !failed && !deltaM && model)
   return { thematic, cells, windGridColumns: live?.grid.longitudeCount, reportGlobeFrame, countRenderedFrame,
-    sampleTemperature, koppenTexture, koppenYear: koppen?.year, pending, failed: showKoppen || (smooth && correctHeight && failed === 'prepare') ? failed : null }
+    sampleTemperature, sampleKoppen, koppenTexture, koppenYear: koppen?.year, pending,
+    failed: showKoppen || (smooth && correctHeight && failed === 'prepare') ? failed : null }
 }

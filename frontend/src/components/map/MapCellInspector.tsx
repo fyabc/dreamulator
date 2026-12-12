@@ -17,7 +17,7 @@ import type { VoronoiCell, CVTMesh } from '../../viewers/map/types'
 import type { ColorMode } from '../../viewers/map/types'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { YearlyClimateData } from '../../api/yearlyClimate'
-import { precipitationBasisKey, uccCode } from '../../api/yearlyClimate'
+import { precipitationBasisKey, uccClassAt } from '../../api/yearlyClimate'
 import { observedTempAt, observedPrecipAt, observedWindAt, observedCurrentAt, observedSlpAnomAt } from '../../viewers/map/spatialReference'
 import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
@@ -27,10 +27,11 @@ import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
 import { sampleTemperature, summarizeTemperature, type TemperaturePreview } from '../../playground/temperaturePreview'
 import { trialTerrainCell, type InspectedCell } from '../../viewers/map/trialInspection'
 import { displayKoppenClass, koppenClassColor } from '../../viewers/map/koppenDownscale'
-import { isOceanCell } from '../../viewers/map/scalarLayers'
-import { uccClassColor } from '../../viewers/map/utils/colorScales'
+import { isOceanCell, windDirection } from '../../viewers/map/scalarLayers'
 import AtlasIcon from '../AtlasIcon'
-import { CoordinateFields, FieldGroup, FieldValue, MapInspectorBody } from './MapInspectorFields'
+import { ClimateClassCode, ColdMonthsRow, CoordinateFields, FieldGroup, FieldValue, HottestColdestRow, KoppenField,
+  MapInspectorBody, TemperatureRow, WindDetail } from './MapInspectorFields'
+import ClimateDescription from './ClimateDescription'
 
 interface MapCellInspectorProps {
   trial?: TemperaturePreview | null
@@ -125,23 +126,6 @@ const KOPPEN_NAMES: Record<string, string> = {
   SeaTrop: 'koppen.SeaTrop', SeaTemp: 'koppen.SeaTemp',
 }
 
-function ClimateClassCode({ code, color, hint }: { code: string; color?: string; hint?: string }) {
-  if (!color) return <span className="font-mono text-gray-400" title={hint}>{code}</span>
-
-  // Relative sRGB luminance. Above this crossover black gives higher contrast than white.
-  const rgb = Number.parseInt(color.slice(1), 16)
-  const linear = (shift: number) => {
-    const channel = ((rgb >> shift) & 0xff) / 255
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-  }
-  const luminance = 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
-  return <span
-    className="inline-block whitespace-nowrap rounded px-1 font-mono font-medium"
-    style={{ backgroundColor: color, color: luminance > 0.179 ? '#000' : '#fff' }}
-    title={hint}
-  >{code}</span>
-}
-
 const BIOME_LABELS: Record<string, string> = {
   tropical_rainforest: 'biome.tropical_rainforest',
   tropical_seasonal_forest: 'biome.tropical_seasonal_forest',
@@ -199,13 +183,6 @@ const FERTILITY_COLORS: Record<string, string> = {
 }
 
 /** UCC descriptor applicability status → i18n key (ucc-review §4.4). */
-const DESC_STATUS_LABELS: Record<string, string> = {
-  missing_input: 'descStatus.missing_input',
-  not_applicable: 'descStatus.not_applicable',
-  no_positive_demand: 'descStatus.no_positive_demand',
-  out_of_domain: 'descStatus.out_of_domain',
-}
-
 function formatNumber(n: number | undefined, decimals = 0): string {
   if (n === undefined || n === null) return '—'
   if (!isFinite(n)) return '∞'
@@ -476,66 +453,6 @@ function CellDetails({
   const normalizedPrecip = yearlyData?.pTotalBasis === 'local_window' ? yearlyData.pTotalRef365Mm?.[yi] : undefined
   const climateSource = yearlyData?.provenance?.climate_source === 'gcm'
     ? 'gcm-climatology' : yearlyData?.dataSource
-  const descStatusName = (code: number): string =>
-    yearlyData?.statusCodes[code] ?? 'not_applicable'
-  const aiStatus = hasYearly ? descStatusName(yearlyData!.aiStatus[yi]) : null
-  const deficitStatus = hasYearly ? descStatusName(yearlyData!.deficitStatus[yi]) : null
-  // UCC classification (step 4a): absent on exports predating the fields.
-  const uccThermal =
-    hasYearly && yearlyData!.uccThermal && yearlyData!.thermalBands
-      ? yearlyData!.thermalBands[yearlyData!.uccThermal[yi]]
-      : null
-  const uccSupplyCode = hasYearly && yearlyData!.uccSupply ? yearlyData!.uccSupply[yi] : 255
-  const uccSupply =
-    uccSupplyCode !== 255 && yearlyData!.supplyBands ? yearlyData!.supplyBands[uccSupplyCode] : null
-  // No supply grade: ocean shows the bare thermal band (uccClass.<thermal> =
-  // "…（海洋）"); land with a non-applicable supply axis (ice caps out of the
-  // demand model's domain, …) shows the plain thermal name — the status rows
-  // below carry the reason.
-  const uccIsOcean = cell.water_class != null ? cell.water_class === 'ocean' : cell.elevation < 0
-  const uccColor = uccThermal && (uccSupplyCode === 255 || uccSupply)
-    ? uccClassColor(uccThermal, uccSupply ?? null, uccIsOcean)
-    : undefined
-  const uccClassKey = uccThermal
-    ? uccSupply
-      ? `uccClass.${uccThermal}/${uccSupply}`
-      : uccIsOcean
-        ? `uccClass.${uccThermal}`
-        : `uccThermal.${uccThermal}`
-    : null
-  const uccModBits = hasYearly && yearlyData!.uccModifiers ? yearlyData!.uccModifiers[yi] : 0
-  const uccModifierKeys = [
-    ...(uccModBits & 1 ? ['continental'] : []),
-    ...(uccModBits & 2 ? ['waterStress'] : []),
-    ...(uccModBits & 4 ? ['highland'] : []),
-  ]
-  // Seasonality suffix letters (v2 exports): wet-season shape + rain–demand
-  // phase, both optional per cell (255 = no letter).
-  const uccShapeKey =
-    hasYearly && yearlyData!.uccShape && yearlyData!.shapeCodes
-      ? (() => {
-          const idx = yearlyData!.uccShape![yi]
-          return idx !== 255 ? yearlyData!.shapeCodes![idx] : null
-        })()
-      : null
-  const uccPhaseKey =
-    hasYearly && yearlyData!.uccPhase && yearlyData!.phaseCodes
-      ? (() => {
-          const idx = yearlyData!.uccPhase![yi]
-          return idx !== 255 ? yearlyData!.phaseCodes![idx] : null
-        })()
-      : null
-  // Compact code (v1 "Ts-xw" / v2 "Ds-lgmo"); tooltip carries the full name.
-  const uccShortCode = hasYearly && uccClassKey ? uccCode(yearlyData!, yi, !uccIsOcean) : null
-  const uccNameParts = [
-    ...uccModifierKeys.map((k) => t(`uccMod.${k}`)),
-    ...(uccShapeKey ? [t(`uccShape.${uccShapeKey}`)] : []),
-    ...(uccPhaseKey ? [t(`uccPhase.${uccPhaseKey}`)] : []),
-  ]
-  const uccFullName = uccClassKey
-    ? t(uccClassKey) + (uccNameParts.length > 0 ? ' · ' + uccNameParts.join(' · ') : '')
-    : null
-
   // Declaration block (click-to-show): the time basis falls back to the
   // result contract's reference month/year on engine exports that predate
   // the bin_days/window_days fields.
@@ -746,15 +663,7 @@ function CellDetails({
             key={`climate-${displayMode}-${highlightGroup}`}
             defaultOpen={displayMode === 'full' || highlightGroup === 'climate'}
           >
-            {koppen && (
-              <div className="flex justify-between gap-1">
-                <dt className="text-gray-500" title={t('tooltip.koppen')}>{t('inspector.koppenClimate')}</dt>
-                <dd className="text-right">
-                  {t(KOPPEN_NAMES[koppen] ?? koppen)}{' '}
-                  <ClimateClassCode code={koppen} color={koppenClassColor(koppen)} />
-                </dd>
-              </div>
-            )}
+            {koppen && <KoppenField code={koppen} />}
             {(temperature || hasMonthly || cell.temperature_C != null) && (
               <TemperatureRow monthly={hasMonthly || Boolean(temperature?.window)}
                 hint={temperature ? t('playground:trial.cellSample', { id: cell.id }) : undefined}
@@ -762,9 +671,7 @@ function CellDetails({
             )}
             {coldMonths != null && <ColdMonthsRow count={coldMonths} />}
             {!hasMonthly && cell.temperature_hottest_month_C != null && cell.temperature_coldest_month_C != null && (
-              <FieldValue label={t('inspector.hottestColdest')} hint={t('tooltip.hottestColdest')}>
-                {cell.temperature_hottest_month_C.toFixed(1)}/{cell.temperature_coldest_month_C.toFixed(1)} °C
-              </FieldValue>
+              <HottestColdestRow maxC={cell.temperature_hottest_month_C} minC={cell.temperature_coldest_month_C} />
             )}
             {hasMonthly ? (
               <FieldValue label={t('inspector.precipTotal')} hint={monthlyData?.binDays != null
@@ -807,9 +714,9 @@ function CellDetails({
               </div>
             )}
             {hasMonthly && mWindU !== undefined && mWindV !== undefined ? (
-              <WindDetail u={mWindU} v={mWindV} composite={activeColorMode === 'windSpeed'} />
+              <WindDetail u={mWindU} v={mWindV} composite={activeColorMode === 'windSpeed'} showComponents={details.climate === true} />
             ) : (cell.wind_east_m_s != null && cell.wind_north_m_s != null) ? (
-              <WindDetail u={cell.wind_east_m_s} v={cell.wind_north_m_s} composite={activeColorMode === 'windSpeed'} />
+              <WindDetail u={cell.wind_east_m_s} v={cell.wind_north_m_s} composite={activeColorMode === 'windSpeed'} showComponents={details.climate === true} />
             ) : null}
             {hasCurrent && (
               <OceanCurrentDetail u={currentEast} v={currentNorth} sstAnom={cell.sst_anomaly_c ?? 0} showComponents={details.currents === true} />
@@ -870,76 +777,20 @@ function CellDetails({
           </FieldGroup>
         ))}
 
-        {/* UCC climate descriptors (UCC-01): continuous, classification-free
-            description derived from the monthly series — independent of
-            monthly mode.  Missing file (Earth reference root is never built,
-            or a branch falling back to root maps) degrades to a hint.
-            Experimental feature — hidden unless the experimental toggle is
-            on. */}
-        {experimental ? (
-          hasYearly ? (
-          <FieldGroup
-            icon="chart"
-            label={t('inspector.yearlyClimate')}
+        {experimental && climateDetails == null && (hasYearly && yearlyData ? (
+          <ClimateDescription
             key={`yearly-${displayMode}-${highlightGroup}`}
             defaultOpen={displayMode === 'full' || highlightGroup === 'climate'}
-          >
-            {uccShortCode && (
-              <div className="flex justify-between">
-                <dt className="text-gray-500" title={t('tooltip.uccClass')}>{t('inspector.uccClass')}</dt>
-                <dd>
-                  <ClimateClassCode code={uccShortCode} color={uccColor} hint={uccFullName ?? undefined} />
-                </dd>
-              </div>
-            )}
-            <div className="flex justify-between">
-              <dt className="text-gray-500" title={t('tooltip.descMeanTemp')}>{t('inspector.descMeanTemp')}</dt>
-              <dd className="font-mono">{yearlyData!.tMeanC[yi].toFixed(1)} °C</dd>
-            </div>
-            <FieldValue label={t('inspector.descMinMaxTemp')} hint={t('tooltip.descMinMaxTemp')}>
-              {yearlyData!.tMinC[yi].toFixed(1)}/{yearlyData!.tMaxC[yi].toFixed(1)} °C
-            </FieldValue>
-            <div className="flex justify-between">
-              <dt className="text-gray-500" title={t('tooltip.descTempRange')}>{t('inspector.descTempRange')}</dt>
-              <dd className="font-mono">{yearlyData!.tRangeC[yi].toFixed(1)} °C</dd>
-            </div>
-            <FieldValue label={t('inspector.descBelowFreeze', { threshold: yearlyData!.freezeThresholdC })} hint={t('tooltip.descBelowFreeze')}>
-              {(yearlyData!.tBelowFrac[yi] * 100).toFixed(0)}%
-            </FieldValue>
-            <FieldValue label={t('inspector.precipTotal')} hint={precipHint}>
-              {Number.isFinite(yearlyData!.pTotalMm[yi]) ? `${Math.round(yearlyData!.pTotalMm[yi])} mm` : '—'}
-            </FieldValue>
-            <div className="flex justify-between">
-              <dt className="text-gray-500" title={t('tooltip.descAridity')}>{t('inspector.descAridity')}</dt>
-              <dd className="font-mono">
-                {aiStatus === 'valid'
-                  ? yearlyData!.ai[yi].toFixed(2)
-                  : t(DESC_STATUS_LABELS[aiStatus ?? ''] ?? 'descStatus.not_applicable')}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500" title={t('tooltip.descDeficit')}>{t('inspector.descDeficit')}</dt>
-              <dd className="font-mono">
-                {deficitStatus === 'valid'
-                  ? `${(yearlyData!.deficit[yi] * 100).toFixed(0)}%`
-                  : t(DESC_STATUS_LABELS[deficitStatus ?? ''] ?? 'descStatus.not_applicable')}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500" title={t('tooltip.descConcentration')}>{t('inspector.descConcentration')}</dt>
-              <dd className="font-mono">
-                {Number.isNaN(yearlyData!.concentration[yi])
-                  ? t('inspector.descNoPrecip')
-                  : yearlyData!.concentration[yi].toFixed(2)}
-              </dd>
-            </div>
-          </FieldGroup>
-          ) : (
-            hasClimate && (
-              <p className="text-[10px] text-gray-600 italic ml-4">{t('inspector.yearlyMissing')}</p>
-            )
-          )
-        ) : null}
+            classification={uccClassAt(yearlyData, yi, cell.water_class != null ? cell.water_class !== 'ocean' : cell.elevation >= 0)}
+            precipHint={precipHint}
+            values={{ meanC: yearlyData.tMeanC[yi], minC: yearlyData.tMinC[yi], maxC: yearlyData.tMaxC[yi],
+              rangeC: yearlyData.tRangeC[yi], belowFraction: yearlyData.tBelowFrac[yi],
+              freezeThresholdC: yearlyData.freezeThresholdC, rainMm: yearlyData.pTotalMm[yi],
+              aridity: { value: yearlyData.ai[yi], status: yearlyData.statusCodes[yearlyData.aiStatus[yi]] },
+              deficit: { value: yearlyData.deficit[yi], status: yearlyData.statusCodes[yearlyData.deficitStatus[yi]] },
+              concentration: yearlyData.concentration[yi] }}
+          />
+        ) : hasClimate && <p className="ml-4 text-[10px] italic text-gray-600">{t('inspector.yearlyMissing')}</p>)}
 
         {devMode && isEarth && (
           <FieldGroup
@@ -1081,36 +932,9 @@ function CellDetails({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Wind detail (shown for all cells with wind data)
-// ---------------------------------------------------------------------------
-
-function WindDetail({ u, v, composite }: { u: number; v: number; composite: boolean }) {
-  const { t } = useTranslation('map')
-  const speed = Math.sqrt(u * u + v * v)
-  const dirIdx = Math.round((Math.atan2(u, v) * 180 / Math.PI + 360) % 360 / 45) % 8
-  return (
-    <>
-      <div className="flex justify-between gap-1">
-        <dt className="text-gray-500" title={t(composite ? 'help:layer.compositeWindSpeed.desc' : 'tooltip.windDirection')}>
-          {t(composite ? 'help:layer.compositeWindSpeed.label' : 'inspector.windDirection')}
-        </dt>
-        <dd className="font-mono">{DIR_LABELS[dirIdx]} · {speed.toFixed(1)} m/s</dd>
-      </div>
-    </>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Ocean current detail (inserted into CellDetails for ocean cells)
-// ---------------------------------------------------------------------------
-
-const DIR_LABELS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
-
 function OceanCurrentDetail({ u, v, sstAnom, showComponents }: { u: number; v: number; sstAnom: number; showComponents: boolean }) {
   const { t } = useTranslation('map')
   const speed = Math.sqrt(u * u + v * v) * 100  // m/s → cm/s
-  const dirIdx = Math.round((Math.atan2(u, v) * 180 / Math.PI + 360) % 360 / 45) % 8
   const warm = sstAnom > 0
   const color = warm ? '#e040fb' : '#00bcd4'
   const label = warm ? t('inspector.warmCurrent') : t('inspector.coldCurrent')
@@ -1120,7 +944,7 @@ function OceanCurrentDetail({ u, v, sstAnom, showComponents }: { u: number; v: n
       <div className="flex justify-between gap-1">
         <dt className="text-gray-500" title={t('tooltip.currentDirection')}>{t('inspector.currentDirection')}</dt>
         <dd className="font-mono" style={{ color }}>
-          {DIR_LABELS[dirIdx]} · {label}
+          {windDirection(u, v)} · {label}
         </dd>
       </div>
       <div className="flex justify-between">
@@ -1141,28 +965,10 @@ function OceanCurrentDetail({ u, v, sstAnom, showComponents }: { u: number; v: n
 // Mode C — Multi-cell statistics (>1 selected)
 // ---------------------------------------------------------------------------
 
-function ColdMonthsRow({ count }: { count: number }) {
-  const { t } = useTranslation('map')
-  return <div className="flex justify-between gap-2" title={t('inspector.subzeroMonthsHint')}>
-    <dt className="text-gray-500">{t('inspector.subzeroMonths')}</dt>
-    <dd className="shrink-0 font-mono">{count} / 12</dd>
-  </div>
-}
-
 function trialColdMonths(trial: TemperaturePreview, point: { lon: number; lat: number }) {
   const elevation = sampleTemperature(trial.terrain.elevation, point)
   return elevation <= trial.terrain.params.seaLevelM
     ? countSubzeroMonths(trial.monthly.length, month => sampleTemperature(trial.monthly[month], point)) : null
-}
-
-function TemperatureRow({ value, monthly, hint }: { value?: number | null; monthly: boolean; hint?: string }) {
-  const { t } = useTranslation('map')
-  return <div className="flex justify-between">
-    <dt className="text-gray-500" title={t(monthly ? 'inspector.windowTemp' : 'inspector.periodTemp')}>
-      {t('inspector.meanTemp')}
-    </dt>
-    <dd className="font-mono" title={hint}>{value != null && Number.isFinite(value) ? `${value.toFixed(1)} °C` : '—'}</dd>
-  </div>
 }
 
 function MultiCellStats({ cells, trial, seaLevelM }: { cells: InspectedCell[]; trial?: TemperaturePreview | null; seaLevelM: number }) {

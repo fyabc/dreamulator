@@ -7,11 +7,14 @@ import { KOPPEN_COLORS } from './utils/colorScales'
 export const marineKoppenBands = {
   SeaTrop: '#168582',
   SeaTemp: '#6898bd',
+  SeaSeasonalIce: '#b9e301',
+  SeaPermIce: '#e2f801',
 } as const
 
 /** Colour used by the map for a displayed land or marine class. */
 export function koppenClassColor(code: string): string | undefined {
-  return code === 'SeaTrop' || code === 'SeaTemp' ? marineKoppenBands[code] : KOPPEN_COLORS[code]
+  return Object.prototype.hasOwnProperty.call(marineKoppenBands, code)
+    ? marineKoppenBands[code as keyof typeof marineKoppenBands] : KOPPEN_COLORS[code]
 }
 
 export function classifyKoppenOcean(coldestMonthC: number | null | undefined) {

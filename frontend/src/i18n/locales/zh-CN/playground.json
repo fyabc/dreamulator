@@ -156,6 +156,8 @@
       "koppenHelp": "按最近一个完整模式年的 12 个月数据计算柯本分类。",
       "koppenPreparing": "正在生成柯本气候图…",
       "koppenYear": "柯本气候 · 第 {{year}} 模式年",
+      "koppenYearShort": "第 {{year}} 模式年",
+      "firstClimateDescription": "首个完整模式年结束后可查看气候描述。",
       "temperatureLabels": {
         "current": "最低大气层气温",
         "monthly": "最低大气层月均气温",
