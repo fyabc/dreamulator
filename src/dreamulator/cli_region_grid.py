@@ -298,7 +298,16 @@ def region_minecraft(
     output: Annotated[
         Path, typer.Option("-o", "--output", help="Output Minecraft Java save directory.")
     ],
-    span_km: Annotated[float, typer.Option("--span-km", help="Window width/height in km.")] = 100.0,
+    span_km: Annotated[
+        float | None,
+        typer.Option(
+            "--span-km",
+            help=(
+                "Window width/height in km (default: matches tier pixel size, "
+                "or size/1000 km with --real-scale)."
+            ),
+        ),
+    ] = None,
     tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "90m",
     profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
     size: Annotated[
@@ -310,6 +319,33 @@ def region_minecraft(
             "--vert-scale", help="Meters per vertical block (default: auto-fit Y=62..285)."
         ),
     ] = None,
+    real_scale: Annotated[
+        bool,
+        typer.Option(
+            "--real-scale",
+            help="Use 1:1 vertical scale (1 block = 1 m); auto-enables tall datapack if needed.",
+        ),
+    ] = False,
+    tall: Annotated[
+        bool,
+        typer.Option(
+            "--tall",
+            help="Expand world height to Y=-64..1967 (2032 blocks) via a bundled vanilla datapack.",
+        ),
+    ] = False,
+    trees: Annotated[
+        bool,
+        typer.Option("--trees/--no-trees", help="Generate procedural oak/spruce trees and grass."),
+    ] = True,
+    mc_version: Annotated[
+        str,
+        typer.Option("--mc-version", help="Target MC Java version layout: 1.20.4 (safe) or 26.3."),
+    ] = "1.20.4",
+    preview: Annotated[
+        bool,
+        typer.Option("--preview/--no-preview", help="Write top-down shaded preview.png in save."),
+    ] = True,
+    seed: Annotated[int, typer.Option("--seed", help="RNG seed for vegetation placement.")] = 42,
     planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
     branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
     data_dir: Annotated[
@@ -344,25 +380,47 @@ def region_minecraft(
             pixels_per_cell=tier_spec.pixels_per_cell,
         )
     )
+    eff_size = max(64, (size // 16) * 16)
+    default_m_per_block = {"30m": 30.0, "90m": 90.0, "truth": 1000.0}.get(tier_spec.tier_id, 90.0)
+    if span_km is not None:
+        eff_span_km = span_km
+    elif real_scale:
+        eff_span_km = eff_size / 1000.0
+    else:
+        eff_span_km = eff_size * default_m_per_block / 1000.0
+    if real_scale:
+        console.print(
+            f"[dim]Real-scale 1:1 mode ({eff_span_km:.3f} km span, 1 block = 1 m); "
+            f"input tier '{tier_spec.tier_id}' is smoothly interpolated.[/dim]"
+        )
     provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
     res = store.query_window(
         lat,
         lon,
-        span_km,
+        eff_span_km,
         tier_id=tier_spec.tier_id,
         profile_id=profile,
         provider=provider,
-        output_px=max(64, (size // 16) * 16),
+        output_px=eff_size,
     )
     summary = export_elevation_to_minecraft(
         res.elevation_m,
         output,
         world_name=f"{world}-{tier_spec.tier_id} ({lat:.1f}, {lon:.1f})",
         vertical_scale_m_per_block=vert_scale,
+        real_scale=real_scale,
+        tall_world=tall,
+        trees=trees,
+        seed=seed,
+        mc_version=mc_version,
+        write_preview=preview,
     )
+    tall_note = ", tall=2032" if summary.tall_world else ""
     console.print(
-        f"Exported Minecraft world [bold]{summary.blocks_x}x{summary.blocks_z}[/bold] blocks "
+        f"Exported Minecraft {summary.mc_version} world "
+        f"[bold]{summary.blocks_x}x{summary.blocks_z}[/bold] blocks "
         f"({summary.chunks_x}x{summary.chunks_z} chunks, {summary.regions_written} region(s), "
-        f"v_scale={summary.vertical_scale_m_per_block} m/block, spawn={summary.spawn_xyz}) "
+        f"v_scale={summary.vertical_scale_m_per_block} m/block{tall_note}, "
+        f"trees={summary.trees_placed}, spawn={summary.spawn_xyz}) "
         f"to [bold]{output}[/bold]"
     )
