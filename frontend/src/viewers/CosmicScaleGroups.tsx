@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
-import type { GalaxyNeighborhood } from '../api/client'
+import type { GalaxyNeighborhood, NeighborStar } from '../api/client'
 
 export type CosmicScale = 'galaxy' | 'neighborhood' | 'system'
 
@@ -90,6 +90,8 @@ export default function CosmicScaleGroups({
   const galGroupRef = useRef<THREE.Group | null>(null)
   const [showNbLabels, setShowNbLabels] = useState(false)
   const [showGalLabel, setShowGalLabel] = useState(false)
+  const [focusedStar, setFocusedStar] = useState<NeighborStar | null>(null)
+  const targetFocusPosRef = useRef<THREE.Vector3 | null>(null)
 
   const lastReportedScale = useRef<CosmicScale>(activeScale)
   const onScaleChangeRef = useRef(onScaleChange)
@@ -100,8 +102,26 @@ export default function CosmicScaleGroups({
   useEffect(() => {
     if (scaleRequestNonce === 0 && activeScale === 'system') return
     targetDistRef.current = SCALE_DISTANCES[activeScale]
+    targetFocusPosRef.current = new THREE.Vector3(0, 0, 0)
+    setFocusedStar(null)
     lastReportedScale.current = activeScale
   }, [activeScale, scaleRequestNonce])
+
+  const focusNeighbor = (star: NeighborStar) => {
+    setFocusedStar(star)
+    targetFocusPosRef.current = new THREE.Vector3(
+      star.x_ly * LY_TO_UNITS,
+      star.z_ly * LY_TO_UNITS,
+      star.y_ly * LY_TO_UNITS,
+    )
+    targetDistRef.current = 185
+  }
+
+  const returnToHost = () => {
+    setFocusedStar(null)
+    targetFocusPosRef.current = new THREE.Vector3(0, 0, 0)
+    targetDistRef.current = SCALE_DISTANCES.neighborhood
+  }
 
   const starTex = useMemo(() => createStarGlowTexture(), [])
   useEffect(() => () => { starTex.dispose() }, [starTex])
@@ -205,14 +225,18 @@ export default function CosmicScaleGroups({
         offset.setLength(nextDist)
         dist = nextDist
       }
-      // Recenter target toward origin when flying out to neighborhood/galaxy
-      if (goal >= 170 && controls) {
+      // Recenter target toward focused neighbor star or origin
+      if (controls && targetFocusPosRef.current) {
+        controls.target.lerp(targetFocusPosRef.current, Math.min(1, delta * 6))
+      } else if (goal >= 170 && controls) {
         controls.target.lerp(new THREE.Vector3(0, 0, 0), Math.min(1, delta * 6))
       }
       camera.position.copy(controls ? controls.target : target).add(offset)
       controls?.update()
-      if (Math.abs(dist - goal) / Math.max(goal, 1) < 0.02) {
+      const targetClose = !targetFocusPosRef.current || !controls || controls.target.distanceTo(targetFocusPosRef.current) < 1.5
+      if (Math.abs(dist - goal) / Math.max(goal, 1) < 0.02 && targetClose) {
         targetDistRef.current = null
+        targetFocusPosRef.current = null
       }
     }
 
@@ -252,7 +276,17 @@ export default function CosmicScaleGroups({
     <>
       {/* Local Stellar Neighborhood LOD Group */}
       <group ref={nbGroupRef} visible={false}>
-        <points geometry={nbGeo}>
+        <points
+          geometry={nbGeo}
+          onClick={(e) => {
+            if (!showNbLabels || e.index === undefined) return
+            const star = data.neighbors[e.index]
+            if (star) {
+              e.stopPropagation()
+              focusNeighbor(star)
+            }
+          }}
+        >
           <pointsMaterial
             ref={nbMatRef}
             map={starTex}
@@ -277,16 +311,60 @@ export default function CosmicScaleGroups({
             />
           </mesh>
         ))}
-        {showNbLabels && nbLabelStars.map((lb) => (
-          <Html key={lb.id} position={lb.pos} center style={{ pointerEvents: 'none' }}>
-            <div
-              style={{ color: lb.color }}
-              className="whitespace-nowrap rounded bg-black/60 px-1.5 py-0.5 font-mono text-[10px]"
-            >
-              {lb.text}
+        {showNbLabels && nbLabelStars.map((lb) => {
+          const star = data.neighbors.find((s) => s.id === lb.id)
+          const isFocused = focusedStar?.id === lb.id
+          return (
+            <Html key={lb.id} position={lb.pos} center>
+              <button
+                type="button"
+                onClick={() => { if (star) focusNeighbor(star) }}
+                style={{ color: lb.color }}
+                className={`cursor-pointer whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                  isFocused
+                    ? 'border border-neon-cyan bg-black/85 ring-1 ring-neon-cyan/40'
+                    : 'bg-black/60 hover:bg-black/85'
+                }`}
+              >
+                {lb.text}
+              </button>
+            </Html>
+          )
+        })}
+        {showNbLabels && focusedStar && (
+          <Html
+            position={[
+              focusedStar.x_ly * LY_TO_UNITS,
+              focusedStar.z_ly * LY_TO_UNITS - 22,
+              focusedStar.y_ly * LY_TO_UNITS,
+            ]}
+            center
+          >
+            <div className="w-52 rounded border border-neon-cyan/50 bg-space-panel/95 p-2.5 text-[11px] text-gray-200 shadow-lg backdrop-blur">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="font-semibold" style={{ color: focusedStar.color_hex }}>
+                  {focusedStar.name}
+                </span>
+                <span className="rounded bg-space-surface px-1.5 py-0.5 font-mono text-[10px] text-gray-300">
+                  {focusedStar.spectral_class} 型
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[10px] text-gray-400">
+                <span>距离</span><span className="text-right text-gray-200">{focusedStar.distance_ly} ly</span>
+                <span>质量</span><span className="text-right text-gray-200">{focusedStar.mass_solar} M☉</span>
+                <span>光度</span><span className="text-right text-gray-200">{focusedStar.luminosity_solar} L☉</span>
+                <span>视星等</span><span className="text-right text-gray-200">{focusedStar.apparent_magnitude}</span>
+              </div>
+              <button
+                type="button"
+                onClick={returnToHost}
+                className="mt-2 w-full rounded border border-space-border bg-space-surface py-1 text-[10px] text-neon-cyan hover:border-neon-cyan/60"
+              >
+                返回 {data.host_star_name}
+              </button>
             </div>
           </Html>
-        ))}
+        )}
       </group>
 
       {/* Host Galaxy LOD Group */}
