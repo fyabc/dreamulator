@@ -264,6 +264,11 @@
     "readOnlyLabel": "Read-only",
     "inheritedLabel": "Inherited settings",
     "grid": "Terrain grid cells",
+    "gridPresets": {
+      "draft50k": "Draft 50k",
+      "standard200k": "Standard 200k",
+      "custom": "Custom"
+    },
     "help": "This is how many cells cover the planet in a full build. Finer grids generally take more time and memory.",
     "range": "{{min}} to {{max}} cells",
     "source": "Input file:",

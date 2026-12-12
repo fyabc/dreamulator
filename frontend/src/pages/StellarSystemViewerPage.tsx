@@ -23,6 +23,7 @@ import {
   catalogBodyToPlanetData,
 } from '../api/catalogAdapter'
 import StellarSystemViewer from '../viewers/StellarSystemViewer'
+import type { CosmicScale } from '../viewers/CosmicScaleGroups'
 import AtlasIcon from '../components/AtlasIcon'
 import { CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useCelestialName } from '../i18n/celestialNames'
@@ -45,6 +46,26 @@ export default function StellarSystemViewerPage() {
   const navigate = useNavigate()
   const stellarToGlobe = useCrossScaleZoomStore((s) => s.stellarToGlobe)
   const selectedBranch = searchParams.get('branch') || null
+  const rawScale = searchParams.get('scale')
+  const viewScale: CosmicScale =
+    rawScale === 'galaxy' || rawScale === 'neighborhood' ? rawScale : 'system'
+  const [scaleRequestNonce, setScaleRequestNonce] = useState(0)
+  const setViewScale = useCallback((next: CosmicScale, fly = false) => {
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev)
+      if (next === 'system') params.delete('scale')
+      else params.set('scale', next)
+      return params
+    }, { replace: true })
+    if (fly) setScaleRequestNonce((n) => n + 1)
+  }, [setSearchParams])
+  const { data: galaxyData } = useQuery({
+    queryKey: ['galaxyNeighborhood', worldName],
+    queryFn: () => api.getGalaxyNeighborhood(worldName!, 120),
+    enabled: !!worldName,
+    staleTime: Infinity,
+    retry: false,
+  })
   const cleanMode = searchParams.get('clean') === '1'
   const setCleanMode = useCallback((v: boolean) => {
     setSearchParams((prev) => {
@@ -120,6 +141,14 @@ export default function StellarSystemViewerPage() {
   const selectedPlanet = planets.find((planet) => planet.id === requestedBodyId)
   const selectedStar = stellarSystem?.stars.find((star) => star.id === requestedBodyId)
   const focusBodyId = selectedPlanet?.id ?? selectedStar?.id
+  const prevScaleRef = useRef<CosmicScale>(viewScale)
+  useEffect(() => {
+    const prev = prevScaleRef.current
+    prevScaleRef.current = viewScale
+    if (prev !== 'system' && viewScale === 'system' && focusBodyId) {
+      setFocusRequest((last) => ({ id: focusBodyId, mode: 'close-up', nonce: (last?.nonce ?? 0) + 1 }))
+    }
+  }, [viewScale, focusBodyId])
   const hasOrbit = stellarSystem?.orbits.some((orbit) => orbit.body_id === focusBodyId && orbit.semi_major_axis_au > 0)
   const hasBodyRadius = (selectedPlanet?.radius ?? selectedStar?.derived?.computed_radius ?? selectedStar?.radius ?? 0) > 0
   const detailsOpen = !!focusBodyId && focusBodyId === detailsBodyId
@@ -368,7 +397,31 @@ export default function StellarSystemViewerPage() {
           </Link>
           <h1 className="truncate text-lg font-semibold tracking-tight text-gray-100">{t('stellar.title')}</h1>
         </div>
-        {!!stellarSystem?.stars.length && (
+        <div role="group" aria-label="Scale" className="inline-flex shrink-0 items-center gap-0.5 rounded border border-space-border bg-space-panel p-0.5 text-xs">
+          {([
+            ['galaxy', '星系'],
+            ['neighborhood', '近邻恒星'],
+            ['system', '恒星系'],
+          ] as const).map(([id, label]) => {
+            const active = viewScale === id
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setViewScale(id, true)}
+                className={`rounded px-2.5 py-1 transition-colors ${
+                  active
+                    ? 'bg-space-surface font-semibold text-neon-cyan ring-1 ring-inset ring-neon-cyan/40'
+                    : 'text-gray-400 hover:bg-space-surface hover:text-gray-200'
+                }`}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+        {viewScale === 'system' && !!stellarSystem?.stars.length && (
           <label className="flex min-w-0 items-center gap-2 text-sm text-gray-300">
             <span className="hidden shrink-0 sm:inline">{t('stellar.focusedBody')}</span>
             <select
@@ -432,6 +485,10 @@ export default function StellarSystemViewerPage() {
             planets={planets}
             habitableZones={habitableZones}
             planetTextures={planetTextures}
+            galaxyData={galaxyData}
+            activeScale={viewScale}
+            scaleRequestNonce={scaleRequestNonce}
+            onScaleChange={(next) => setViewScale(next, false)}
             focusBodyId={focusBodyId}
             focusRequest={focusRequest}
             detailsOpen={!cleanMode && detailsOpen}

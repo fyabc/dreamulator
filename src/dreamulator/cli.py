@@ -325,6 +325,12 @@ def init(
     name: str = typer.Argument(help="World name (used as directory name)"),
     seed: int | None = typer.Option(None, help="RNG seed (random if omitted)"),
     template: str = typer.Option("minimal", help="Starting template: minimal, earthlike"),
+    cells: int | None = typer.Option(
+        None,
+        "--cells",
+        min=1000,
+        help="Override terrain grid cell count (e.g. 50000 for draft, 200000 for standard)",
+    ),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
     """Create a new world with template configuration files."""
@@ -332,7 +338,23 @@ def init(
     mgr = WorldManager()
     try:
         world_dir = mgr.create_world(name, seed=seed, template=template)
-        console.print(f"[green]Created world '{name}' at {world_dir}[/green]")
+        if cells is not None:
+            import yaml
+
+            tc_path = world_dir / "layers" / "geological" / "input" / "terrain_config.yaml"
+            tc_data = (
+                yaml.safe_load(tc_path.read_text(encoding="utf-8")) if tc_path.is_file() else {}
+            )
+            if not isinstance(tc_data, dict):
+                tc_data = {}
+            terrain_sec = tc_data.setdefault("terrain", {})
+            if isinstance(terrain_sec, dict):
+                terrain_sec["num_nodes"] = cells
+                terrain_sec.pop("num_cells", None)
+            tc_path.parent.mkdir(parents=True, exist_ok=True)
+            tc_path.write_text(yaml.safe_dump(tc_data, sort_keys=False), encoding="utf-8")
+        cells_note = f" ({cells:,}-cell grid)" if cells is not None else ""
+        console.print(f"[green]Created world '{name}'{cells_note} at {world_dir}[/green]")
     except FileExistsError as e:
         console.print(f"[red]Error: {e}[/red]", style="bold")
         raise typer.Exit(code=1) from None

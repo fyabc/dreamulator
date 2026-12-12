@@ -57,19 +57,33 @@ export function supportsTerrainSpan(spanKm: number) {
   return spanKm >= minTerrainSpanKm && spanKm <= maxTerrainSpanKm
 }
 
-export function makeTerrainPlan(spanKm: number) {
-  if (!supportsTerrainSpan(spanKm)) throw new Error('TD window out of range')
-  const inputSize = terrainConditionSide(spanKm)
+export function makeGlobalTerrainPlan(originRowPx: number, originColPx: number, inputSize: number) {
   const size = inputSize * pixelsPerCell
-  const origin = conditioningPadding * pixelsPerCell
-  const padded = square(origin - synthesisPadding, origin - synthesisPadding, size + 2 * synthesisPadding)
-  const low = square(padded.top / latentScale, padded.left / latentScale, (size + 2 * synthesisPadding) / latentScale)
+  const padded = {
+    top: originRowPx - synthesisPadding,
+    left: originColPx - synthesisPadding,
+    bottom: originRowPx + size + synthesisPadding,
+    right: originColPx + size + synthesisPadding,
+  }
+  const low = {
+    top: padded.top / latentScale,
+    left: padded.left / latentScale,
+    bottom: padded.bottom / latentScale,
+    right: padded.right / latentScale,
+  }
   const decoder = coveringTiles(padded, decoderSize, decoderStride)
   const final = unionTiles([...decoder.map(decoderInputArea), low].flatMap((rect) => coveringTiles(rect, tileSize, latentStride)))
   const initial = unionTiles(final.flatMap((tile) => coveringTiles(latentArea(tile), tileSize, latentStride)))
   const coarse = unionTiles(initial.flatMap((tile) => coveringTiles(coarseArea(tile), tileSize, coarseStride)))
   const totals = { coarse: coarse.length, base: initial.length + final.length, decoder: decoder.length }
   return { size, inputSize, totals, padded, low, decoder, final, initial, coarse }
+}
+
+export function makeTerrainPlan(spanKm: number) {
+  if (!supportsTerrainSpan(spanKm)) throw new Error('TD window out of range')
+  const inputSize = terrainConditionSide(spanKm)
+  const origin = conditioningPadding * pixelsPerCell
+  return makeGlobalTerrainPlan(origin, origin, inputSize)
 }
 
 export function tileWeights(size: number) {

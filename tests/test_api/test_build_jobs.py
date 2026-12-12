@@ -70,6 +70,7 @@ def test_build_grid_uses_config_before_build_and_inherits_actual_mesh_after_geol
     assert client.get(endpoint).json() == {"num_cells": 100_000, "reuses_mesh": False}
     inputs = world / "layers/geological/input"
     inputs.mkdir(parents=True, exist_ok=True)
+    (inputs / "terrain_config.yaml").unlink(missing_ok=True)
     (inputs / "planets.yaml").write_text(
         "planets:\n  - id: planet_test\n    terrain:\n      num_nodes: 3072\n",
         encoding="utf-8",

@@ -214,12 +214,25 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
     : recommendation?.method ? t('method.follow', { method: t(`method.${follow}`) })
       : t('method.default', { method: t(`method.${follow}`) })
 
-  return <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}
-    className="rounded border border-space-border p-2 text-xs text-gray-400">
-    <summary data-tutorial-anchor={onBrowser ? 'browserRefine' : 'refine'} className="cursor-pointer font-medium text-neon-cyan">
-      {map('packs.refinement.title')}
-    </summary>
-    <div className="mt-2 space-y-2">
+  return <div className="space-y-2 text-xs text-gray-400">
+    <div className="flex flex-wrap gap-2">
+      <button type="button"
+        className="flex-1 rounded border border-neon-cyan/50 bg-neon-cyan/15 px-3 py-1.5 font-semibold text-neon-cyan hover:bg-neon-cyan/25 disabled:opacity-45"
+        data-tutorial-anchor={onBrowser ? 'browserRefineRun' : 'refineRun'}
+        disabled={!canStart} onClick={start}>
+        {isLocal && method === 'hydrology' ? map('packs.refinement.startHydrology') : t('run')}
+      </button>
+      {cancelling && <button type="button" className={button}
+        disabled={isLocal ? jobs.cancel.isPending || jobs.cancel.isSuccess : browserRun.state.kind === 'cancelling'} onClick={cancel}>
+        {isLocal ? map(jobs.cancel.isSuccess ? 'packs.refinement.cancelling' : 'packs.refinement.cancel') : t('cancel')}
+      </button>}
+    </div>
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="rounded border border-space-border p-2">
+      <summary data-tutorial-anchor={onBrowser ? 'browserRefine' : 'refine'} className="cursor-pointer font-medium text-gray-200">
+        {map('packs.refinement.title')}
+      </summary>
+      <div className="mt-2 space-y-2">
       {!busy && <>
         {onBrowser && browserPlan && (worldSource && conditions.isError ? <div className="space-y-1">
           <p role="alert" className="text-red-300">{t('conditions.failed')}</p>
@@ -286,13 +299,6 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
         </div>}
       </>}
       {!busy && onBrowser && recipe && <p>{t('browserHint')}</p>}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={button} data-tutorial-anchor={onBrowser ? 'browserRefineRun' : 'refineRun'}
-          disabled={!canStart} onClick={start}>{isLocal && method === 'hydrology' ? map('packs.refinement.startHydrology') : t('run')}</button>
-        {cancelling && <button type="button" className={button}
-          disabled={isLocal ? jobs.cancel.isPending || jobs.cancel.isSuccess : browserRun.state.kind === 'cancelling'} onClick={cancel}>
-          {isLocal ? map(jobs.cancel.isSuccess ? 'packs.refinement.cancelling' : 'packs.refinement.cancel') : t('cancel')}</button>}
-      </div>
       {browserProgress && <BrowserRunProgress state={browserProgress} />}
       {onBrowser && browserState.kind === 'completed' && <BrowserRunSummary state={browserState} />}
       {onBrowser && browserState.kind === 'cancelled' && <p role="status">{t('cancelled')}</p>}
@@ -331,4 +337,5 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
       </details>}
     </div>
   </details>
+  </div>
 }

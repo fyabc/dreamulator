@@ -44,7 +44,7 @@ export default function SkyObjectInspector({
     for (const [a, b] of asterism.lines) {
       for (const id of [a, b]) {
         if (members.has(id)) continue
-        const star = background?.stars.find((s) => s.id === id && s.source === 'authored')
+        const star = background?.stars.find((s) => s.id === id)
         const dso = star ? undefined : background?.deep_sky.find((d) => d.id === id)
         members.set(
           id,
@@ -81,7 +81,7 @@ export default function SkyObjectInspector({
   if (!background) {
     return <div className="text-[11px] text-gray-500 italic">{t('inspector.none')}</div>
   }
-  const star = background.stars.find((s) => s.id === selectedId && s.source === 'authored')
+  const star = background.stars.find((s) => s.id === selectedId)
   const dso = star ? undefined : background.deep_sky.find((d) => d.id === selectedId)
   if (!star && !dso) {
     return <div className="text-[11px] text-gray-500 italic">{t('inspector.none')}</div>
@@ -90,8 +90,29 @@ export default function SkyObjectInspector({
   const title = (star?.name ?? dso?.name ?? selectedId) + (star ? ' · ★' : '')
   const rows: Array<[string, string]> = []
   if (star) {
+    if (star.spectral_class) {
+      rows.push([t('objectInspector.spectralClass', { defaultValue: '光谱型' }), `${star.spectral_class}`])
+    }
+    if (star.distance_ly != null) {
+      rows.push([t('objectInspector.distance', { defaultValue: '距离' }), `${star.distance_ly.toFixed(2)} ly`])
+    }
     rows.push([t('objectInspector.magnitude'), star.magnitude.toFixed(2)])
+    if (star.abs_magnitude != null) {
+      rows.push([t('objectInspector.absMagnitude', { defaultValue: '绝对星等' }), star.abs_magnitude.toFixed(2)])
+    }
     rows.push([t('objectInspector.temperature'), `${Math.round(star.temperature_k)} K`])
+    if (star.mass_solar != null) {
+      rows.push([t('objectInspector.mass', { defaultValue: '质量' }), `${star.mass_solar.toFixed(2)} M☉`])
+    }
+    if (star.luminosity_solar != null) {
+      rows.push([t('objectInspector.luminosity', { defaultValue: '光度' }), `${star.luminosity_solar.toFixed(3)} L☉`])
+    }
+    if (star.ra_deg != null) {
+      rows.push([t('inspector.ra'), `${star.ra_deg.toFixed(1)}°`])
+    }
+    if (star.dec_deg != null) {
+      rows.push([t('inspector.dec', { defaultValue: '赤纬' }), `${star.dec_deg.toFixed(1)}°`])
+    }
     if (star.variability) {
       rows.push([
         t('objectInspector.variability'),

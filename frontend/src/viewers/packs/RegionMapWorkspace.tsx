@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../../components/AtlasIcon'
 import { CleanModeButton, CleanModeExitButton } from '../../components/map/CleanModeControls'
 import { inspectorDesktopPane, MapInspectorBody, MapInspectorPane } from '../../components/map/MapInspectorFields'
-import { MapLayerDrawer, mapLayerDesktopWidth, MapWorkbenchToolbar } from '../../components/map/MapWorkbenchToolbar'
+import { MapLayerDrawer, MapWorkbenchToolbar } from '../../components/map/MapWorkbenchToolbar'
 
 interface Props {
   children: ReactNode
@@ -63,7 +63,16 @@ export default function RegionMapWorkspace({ children, backTo, backLabel, backRe
       {!cleanMode && (
       <MapWorkbenchToolbar view="region" title={t('packs.pickPrompt')} subtitle={subtitle}
         backTo={backTo} backLabel={backLabel} backRef={backRef} layersOpen={layersOpen}
-        regionControls={sourceControl} contextControls={layerSource}
+        regionControls={sourceControl} layerSource={layerSource}
+        panelControls={regionTools && (
+          <button ref={toolsButton} type="button" aria-controls={toolPanelId} aria-expanded={toolsOpen}
+            aria-label={toolsLabel} title={toolsLabel}
+            data-tutorial-anchor={canRefine ? 'regionTools' : undefined}
+            onClick={() => { setLayersOpen(false); if (toolsOpen) closeTools(); else setToolsOpen(true) }}
+            className="atlas-tool-button size-11 p-0 focus-visible:outline focus-visible:outline-neon-cyan aria-expanded:!border-neon-cyan/60 aria-expanded:!text-neon-cyan lg:size-9">
+            <AtlasIcon name="geology" className="size-4" />
+          </button>
+        )}
         onToggleLayers={layers ? () => { setToolsOpen(false); setLayersOpen(open => !open) } : undefined}>
         {tools}
       </MapWorkbenchToolbar>
@@ -95,26 +104,16 @@ export default function RegionMapWorkspace({ children, backTo, backLabel, backRe
             <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-space-border bg-space-panel px-4 py-2">
               <h2 id="region-panel-title" className="text-sm font-semibold text-gray-200">{toolsLabel}</h2>
               <button ref={closeButton} type="button" aria-label={t('packs.entry.closeTools')} title={t('packs.entry.closeTools')}
-                className="flex size-11 items-center justify-center rounded text-gray-300 hover:bg-space-surface lg:size-8" onClick={closeTools}>
-                <AtlasIcon name="close" className="size-4" />
+                className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 hover:bg-space-surface hover:text-gray-100" onClick={closeTools}>
+                {t('workbench.collapseLab')}
               </button>
             </div>
             <div className="space-y-3 p-4 text-xs text-gray-400">{regionTools}</div>
           </aside>
         </>}
       </div>
-      {!cleanMode && (regionTools || status) && <div className="flex shrink-0 items-stretch border-t border-space-border bg-space-panel">
-        {regionTools && <div className={`shrink-0 border-r border-space-border p-2 lg:px-2.5 ${mapLayerDesktopWidth}`}>
-          <button ref={toolsButton} type="button" aria-controls={toolPanelId} aria-expanded={toolsOpen}
-            data-tutorial-anchor={canRefine ? 'regionTools' : undefined}
-            onClick={() => { setLayersOpen(false); if (toolsOpen) closeTools(); else setToolsOpen(true) }}
-            className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded px-4 text-base font-semibold focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-neon-cyan lg:min-h-8 lg:text-sm ${canRefine
-              ? 'bg-neon-cyan text-space-bg hover:bg-neon-cyan/85 aria-expanded:bg-neon-cyan/70'
-              : 'bg-space-surface text-gray-200 hover:text-neon-cyan aria-expanded:text-neon-cyan'}`}>
-            <AtlasIcon name="play" className="size-5 fill-current" />{toolsLabel}
-          </button>
-        </div>}
-        {status && <div className="flex min-w-0 flex-1 [&>*]:w-full">{status}</div>}
+      {!cleanMode && status && <div className="flex shrink-0 items-stretch border-t border-space-border bg-space-panel">
+        <div className="flex min-w-0 flex-1 [&>*]:w-full">{status}</div>
       </div>}
       {cleanMode && <CleanModeExitButton onExit={() => setCleanMode(false)} />}
     </div>

@@ -1,0 +1,426 @@
+"""CLI commands for the unified fixed-grid region refinement repository."""
+
+from __future__ import annotations
+
+from pathlib import Path  # noqa: TC003 — Typer resolves Path annotations at runtime
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+console = Console()
+
+
+def _resolve_planet_dir(
+    world: str,
+    *,
+    planet: str | None,
+    branch: str | None,
+    data_dir: Path | None,
+) -> Path:
+    from dreamulator.world_manager import WorldManager
+
+    manager = WorldManager(data_dir)
+    world_dir = manager.world_dir(world)
+    maps_dir = world_dir / "branches" / branch / "maps" if branch else world_dir / "maps"
+    if not maps_dir.is_dir():
+        raise typer.BadParameter(f"Maps directory not found: {maps_dir}")
+    if planet is not None:
+        target = maps_dir / planet
+        if not target.is_dir():
+            raise typer.BadParameter(f"Planet directory not found: {target}")
+        return target
+    candidates = sorted(p for p in maps_dir.iterdir() if p.is_dir())
+    if not candidates:
+        raise typer.BadParameter(f"No planet maps found under {maps_dir}")
+    return candidates[0]
+
+
+def region_prepare(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override worlds directory.")
+    ] = None,
+    coarse_km: Annotated[
+        float, typer.Option("--coarse-km", help="Coarse conditioning spacing in km.")
+    ] = 23.0,
+    output: Annotated[
+        Path | None, typer.Option("-o", "--output", help="Override conditioning output directory.")
+    ] = None,
+) -> None:
+    """Build the versioned five-chart global conditioning field from truth and climate."""
+    from dreamulator.map.refinement_grid import build_global_conditioning
+
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    out_dir = output or (planet_dir / "refinement" / "conditioning")
+    try:
+        grid, _, manifest = build_global_conditioning(
+            planet_dir, output_dir=out_dir, coarse_km=coarse_km
+        )
+    except FileNotFoundError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    table = Table(title=f"Global Conditioning ({planet_dir.name})")
+    table.add_column("Chart")
+    table.add_column("Kind")
+    table.add_column("Size (cells)")
+    table.add_column("Max Anisotropy")
+    table.add_column("Periodic X")
+    for spec in grid.charts:
+        table.add_row(
+            spec.chart_id,
+            spec.kind,
+            f"{spec.height} x {spec.width}",
+            f"{spec.max_anisotropy:.3f}x",
+            "yes" if spec.periodic_x else "no",
+        )
+    console.print(table)
+    console.print(f"Saved to [bold]{out_dir}[/bold] (truth={manifest['truth_sha256'][:12]})")
+
+
+def region_status(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override worlds directory.")
+    ] = None,
+    tier: Annotated[str, typer.Option("--tier", help="Refinement tier (e.g. 90m, 30m).")] = "90m",
+    profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
+    store_dir: Annotated[
+        Path | None, typer.Option("--store-dir", help="Override refinement store directory.")
+    ] = None,
+) -> None:
+    """Show tile coverage and conditioning status for a planet's refinement repository."""
+    from dreamulator.map.refinement_store import RefinementStore
+
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    repo_dir = store_dir or (planet_dir / "refinement" / "store")
+    cond_manifest = planet_dir / "refinement" / "conditioning" / "conditioning.json"
+    cond_state = "[green]ready[/green]" if cond_manifest.is_file() else "[yellow]missing[/yellow]"
+    console.print(f"Conditioning: {cond_state}")
+    if not (repo_dir / "store.json").is_file():
+        console.print(f"Store: [yellow]not initialized[/yellow] ({repo_dir})")
+        return
+
+    store = RefinementStore.open(repo_dir)
+    coverage = store.coverage_summary(tier, profile)
+    table = Table(title=f"Refinement Coverage ({planet_dir.name}, tier={tier}, profile={profile})")
+    table.add_column("Chart")
+    table.add_column("Persisted Tiles")
+    total = 0
+    for spec in store.grid.charts:
+        count = len(coverage.get(spec.chart_id, ()))
+        total += count
+        table.add_row(spec.chart_id, str(count))
+    console.print(table)
+    console.print(f"Total persisted tiles: [bold]{total}[/bold]")
+
+
+def region_refine(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
+    lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
+    span_km: Annotated[float, typer.Option("--span-km", help="Window width/height in km.")] = 120.0,
+    tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "90m",
+    profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
+    seed: Annotated[int, typer.Option("--seed", help="Random seed for TD synthesis.")] = 42,
+    mode: Annotated[
+        str, typer.Option("--mode", help="Synthesis mode: blend (preserve base) or redraw.")
+    ] = "blend",
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override worlds directory.")
+    ] = None,
+    td_repo: Annotated[
+        Path | None, typer.Option("--td", help="Path to terrain-diffusion checkout.")
+    ] = None,
+    no_blend: Annotated[
+        bool,
+        typer.Option(
+            "--no-blend", help="Use a single chart via overlap buffer without boundary blending."
+        ),
+    ] = False,
+) -> None:
+    """Refine a window on the fixed global grid and persist its tiles in the repository."""
+    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import get_tier, make_td_tile_provider
+
+    if mode not in ("blend", "redraw"):
+        raise typer.BadParameter("mode must be 'blend' or 'redraw'")
+    tier_spec = get_tier(tier)
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    cond_dir = planet_dir / "refinement" / "conditioning"
+    if not (cond_dir / "conditioning.json").is_file():
+        grid, _, manifest = build_global_conditioning(
+            planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+        )
+    else:
+        grid, _, manifest = load_global_conditioning(cond_dir)
+
+    repo_dir = planet_dir / "refinement" / "store"
+    store = (
+        RefinementStore.open(repo_dir)
+        if (repo_dir / "store.json").is_file()
+        else RefinementStore(
+            repo_dir,
+            grid,
+            planet_id=planet_dir.name,
+            conditioning_sha256=str(manifest.get("truth_sha256", "")),
+            pixels_per_cell=tier_spec.pixels_per_cell,
+        )
+    )
+    cache_root = repo_dir / "td-cache" / tier_spec.tier_id / profile
+    provider = make_td_tile_provider(
+        planet_dir,
+        cond_dir,
+        cache_root,
+        tier_id=tier_spec.tier_id,
+        seed=seed,
+        mode="blend" if mode == "blend" else "redraw",
+        td_repo=td_repo,
+    )
+    res = store.query_window(
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id=profile,
+        provider=provider,
+        blend_boundaries=not no_blend,
+    )
+    console.print(
+        f"Refined ({lat:.2f}, {lon:.2f}) span={span_km:.0f} km "
+        f"[tier={tier_spec.tier_id}, charts={','.join(res.charts_used)}]: "
+        f"tiles hit={res.tiles_hit}, computed={res.tiles_computed}"
+    )
+
+
+def region_export(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
+    lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
+    output: Annotated[
+        Path, typer.Option("-o", "--output", help="Output directory for window files.")
+    ],
+    span_km: Annotated[float, typer.Option("--span-km", help="Window width/height in km.")] = 120.0,
+    tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "truth",
+    profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override worlds directory.")
+    ] = None,
+    output_px: Annotated[
+        int | None, typer.Option("--size", help="Override output pixel side length.")
+    ] = None,
+    no_blend: Annotated[
+        bool,
+        typer.Option(
+            "--no-blend", help="Use a single chart via overlap buffer without boundary blending."
+        ),
+    ] = False,
+) -> None:
+    """Export an arbitrary tangent-plane window from the refinement repository."""
+    import json
+
+    import numpy as np
+
+    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import get_tier, make_truth_tile_provider
+
+    tier_spec = get_tier(tier)
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    cond_dir = planet_dir / "refinement" / "conditioning"
+    if not (cond_dir / "conditioning.json").is_file():
+        grid, _, manifest = build_global_conditioning(
+            planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+        )
+    else:
+        grid, _, manifest = load_global_conditioning(cond_dir)
+
+    repo_dir = planet_dir / "refinement" / "store"
+    store = (
+        RefinementStore.open(repo_dir)
+        if (repo_dir / "store.json").is_file()
+        else RefinementStore(
+            repo_dir,
+            grid,
+            planet_id=planet_dir.name,
+            conditioning_sha256=str(manifest.get("truth_sha256", "")),
+            pixels_per_cell=tier_spec.pixels_per_cell,
+        )
+    )
+    provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
+    res = store.query_window(
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id=profile,
+        provider=provider,
+        output_px=output_px,
+        blend_boundaries=not no_blend,
+    )
+    output.mkdir(parents=True, exist_ok=True)
+    np.save(output / "elevation.npy", res.elevation_m)
+    meta = {
+        "world": world,
+        "planet_id": planet_dir.name,
+        "tier": tier_spec.tier_id,
+        "profile": profile,
+        "lat_deg": lat,
+        "lon_deg": lon,
+        "span_km": span_km,
+        "shape": list(res.elevation_m.shape),
+        "charts_used": list(res.charts_used),
+        "tiles_hit": res.tiles_hit,
+        "tiles_computed": res.tiles_computed,
+        "elevation_min_m": float(res.elevation_m.min()),
+        "elevation_max_m": float(res.elevation_m.max()),
+    }
+    (output / "window.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    h_px, w_px = res.elevation_m.shape
+    console.print(f"Exported {h_px}x{w_px} window to [bold]{output}[/bold]")
+
+
+def region_minecraft(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
+    lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
+    output: Annotated[
+        Path, typer.Option("-o", "--output", help="Output Minecraft Java save directory.")
+    ],
+    span_km: Annotated[
+        float | None,
+        typer.Option(
+            "--span-km",
+            help=(
+                "Window width/height in km (default: matches tier pixel size, "
+                "or size/1000 km with --real-scale)."
+            ),
+        ),
+    ] = None,
+    tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "90m",
+    profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
+    size: Annotated[
+        int, typer.Option("--size", help="World side length in blocks (multiple of 16).")
+    ] = 512,
+    vert_scale: Annotated[
+        float | None,
+        typer.Option(
+            "--vert-scale", help="Meters per vertical block (default: auto-fit Y=62..285)."
+        ),
+    ] = None,
+    real_scale: Annotated[
+        bool,
+        typer.Option(
+            "--real-scale",
+            help="Use 1:1 vertical scale (1 block = 1 m); auto-enables tall datapack if needed.",
+        ),
+    ] = False,
+    tall: Annotated[
+        bool,
+        typer.Option(
+            "--tall",
+            help="Expand world height to Y=-64..1967 (2032 blocks) via a bundled vanilla datapack.",
+        ),
+    ] = False,
+    trees: Annotated[
+        bool,
+        typer.Option("--trees/--no-trees", help="Generate procedural oak/spruce trees and grass."),
+    ] = True,
+    mc_version: Annotated[
+        str,
+        typer.Option("--mc-version", help="Target MC Java version layout: 1.20.4 (safe) or 26.3."),
+    ] = "1.20.4",
+    preview: Annotated[
+        bool,
+        typer.Option("--preview/--no-preview", help="Write top-down shaded preview.png in save."),
+    ] = True,
+    seed: Annotated[int, typer.Option("--seed", help="RNG seed for vegetation placement.")] = 42,
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override worlds directory.")
+    ] = None,
+) -> None:
+    """Export a region window from the refinement repository as a playable MC Java world."""
+    from dreamulator.map.minecraft_export import export_elevation_to_minecraft
+    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import get_tier, make_truth_tile_provider
+
+    tier_spec = get_tier(tier)
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    cond_dir = planet_dir / "refinement" / "conditioning"
+    if not (cond_dir / "conditioning.json").is_file():
+        grid, _, manifest = build_global_conditioning(
+            planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+        )
+    else:
+        grid, _, manifest = load_global_conditioning(cond_dir)
+
+    repo_dir = planet_dir / "refinement" / "store"
+    store = (
+        RefinementStore.open(repo_dir)
+        if (repo_dir / "store.json").is_file()
+        else RefinementStore(
+            repo_dir,
+            grid,
+            planet_id=planet_dir.name,
+            conditioning_sha256=str(manifest.get("truth_sha256", "")),
+            pixels_per_cell=tier_spec.pixels_per_cell,
+        )
+    )
+    eff_size = max(64, (size // 16) * 16)
+    default_m_per_block = {"30m": 30.0, "90m": 90.0, "truth": 1000.0}.get(tier_spec.tier_id, 90.0)
+    if span_km is not None:
+        eff_span_km = span_km
+    elif real_scale:
+        eff_span_km = eff_size / 1000.0
+    else:
+        eff_span_km = eff_size * default_m_per_block / 1000.0
+    if real_scale:
+        console.print(
+            f"[dim]Real-scale 1:1 mode ({eff_span_km:.3f} km span, 1 block = 1 m); "
+            f"input tier '{tier_spec.tier_id}' is smoothly interpolated.[/dim]"
+        )
+    provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
+    res = store.query_window(
+        lat,
+        lon,
+        eff_span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id=profile,
+        provider=provider,
+        output_px=eff_size,
+    )
+    summary = export_elevation_to_minecraft(
+        res.elevation_m,
+        output,
+        world_name=f"{world}-{tier_spec.tier_id} ({lat:.1f}, {lon:.1f})",
+        vertical_scale_m_per_block=vert_scale,
+        real_scale=real_scale,
+        tall_world=tall,
+        trees=trees,
+        seed=seed,
+        mc_version=mc_version,
+        write_preview=preview,
+    )
+    tall_note = ", tall=2032" if summary.tall_world else ""
+    console.print(
+        f"Exported Minecraft {summary.mc_version} world "
+        f"[bold]{summary.blocks_x}x{summary.blocks_z}[/bold] blocks "
+        f"({summary.chunks_x}x{summary.chunks_z} chunks, {summary.regions_written} region(s), "
+        f"v_scale={summary.vertical_scale_m_per_block} m/block{tall_note}, "
+        f"trees={summary.trees_placed}, spawn={summary.spawn_xyz}) "
+        f"to [bold]{output}[/bold]"
+    )

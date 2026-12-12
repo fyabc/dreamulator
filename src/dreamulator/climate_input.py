@@ -64,7 +64,8 @@ class ClimateInput(BaseModel):
             co2_mole_fraction=co2,
             periapsis_solar_longitude_deg=(
                 mvelp_from_perihelion_day(config.perihelion_day, year) + 180
-            ) % 360,
+            )
+            % 360,
             epoch_mean_anomaly_deg=(
                 epoch_mean_anomaly_deg % 360 if epoch_mean_anomaly_deg is not None else None
             ),

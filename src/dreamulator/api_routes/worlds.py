@@ -611,13 +611,25 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     derived_dir = _resolve_layer_dir(world_dir, "astronomy", "derived", branch)
-    if derived_dir is None:
-        raise HTTPException(status_code=404, detail="astronomy derived layer not found")
-    bg_path = derived_dir / "sky_background.yaml"
-    if not bg_path.exists():
-        raise HTTPException(
-            status_code=404, detail="sky_background.yaml not found — run dreamulator build"
+    bg_path = derived_dir / "sky_background.yaml" if derived_dir is not None else None
+    if bg_path is None or not bg_path.exists():
+        from dreamulator.engine.galaxy_physics import (
+            generate_galaxy_neighborhood,
+            sky_background_from_neighborhood,
         )
+
+        try:
+            config = _manager.load_world(world_name)
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=404, detail=f"No sky_background.yaml for '{world_name}'"
+            ) from exc
+        nb = generate_galaxy_neighborhood(
+            config.seed.seed,
+            host_star_name=world_name,
+            is_earth=(world_name == "earth"),
+        )
+        return sky_background_from_neighborhood(nb)
     stat = bg_path.stat()
     key = (world_name, branch)
     cached = _SKY_BACKGROUND.get(key)
@@ -627,6 +639,30 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     data = _load_yaml(bg_path)
     if not isinstance(data, dict):
         raise HTTPException(status_code=404, detail="sky_background.yaml is unreadable")
+    existing_stars = data.get("stars")
+    if isinstance(existing_stars, list):
+        has_authored = any(
+            isinstance(s, dict) and s.get("source") == "authored" for s in existing_stars
+        )
+        if not has_authored:
+            from dreamulator.engine.galaxy_physics import (
+                generate_galaxy_neighborhood,
+                sky_background_from_neighborhood,
+            )
+
+            try:
+                world_cfg = _manager.load_world(world_name)
+            except FileNotFoundError:
+                world_cfg = None
+            if world_cfg is not None:
+                nb = generate_galaxy_neighborhood(
+                    world_cfg.seed.seed,
+                    host_star_name=world_name,
+                    is_earth=(world_name == "earth"),
+                )
+                extra = sky_background_from_neighborhood(nb)["stars"]
+                if isinstance(extra, list):
+                    data = {**data, "stars": [*extra, *existing_stars]}
     _SKY_BACKGROUND[key] = (stat.st_mtime_ns, stat.st_size, data)
     _SKY_BACKGROUND.move_to_end(key)
     while len(_SKY_BACKGROUND) > _SKY_CACHE_CAP:
@@ -653,10 +689,16 @@ def get_sky_culture(world_name: str, branch: str | None = None) -> dict[str, Any
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     derived_dir = _resolve_layer_dir(world_dir, "civilization", "derived", branch)
-    if derived_dir is None:
-        raise HTTPException(status_code=404, detail="civilization derived layer not found")
-    culture_path = derived_dir / "sky_culture.yaml"
-    if not culture_path.exists():
+    culture_path = derived_dir / "sky_culture.yaml" if derived_dir is not None else None
+    if culture_path is None or not culture_path.exists():
+        if world_name == "earth":
+            from dreamulator.engine.galaxy_physics import load_earth_constellations
+
+            earth_const = load_earth_constellations()
+            if earth_const is not None:
+                return earth_const
+        if derived_dir is None:
+            raise HTTPException(status_code=404, detail="civilization derived layer not found")
         raise HTTPException(
             status_code=404, detail="sky_culture.yaml not found — run dreamulator build"
         )
@@ -1258,9 +1300,25 @@ def _prepare_build(
                     status_code=422, detail="Engine is before the requested start layer"
                 )
 
+    use_subprocess = bool(engines) and all(
+        engine.__module__.startswith("dreamulator.engine.") for engine in engines
+    )
+
     def run(on_progress: Callable[[PipelineEvent], None]) -> BuildSummary:
         if not engines:
             return BuildSummary(status="no_engines")
+        if use_subprocess:
+            from dreamulator.build_worker import run_build_in_subprocess
+
+            return run_build_in_subprocess(
+                world_dir,
+                config.seed.seed,
+                force=req.force,
+                only_engine=req.engine,
+                branch=req.branch,
+                start_layer=start_layer,
+                on_progress=on_progress,
+            )
         results = run_pipeline(
             engines,
             world_dir,
@@ -1391,3 +1449,34 @@ async def upload_geography_raster(
         "source_resolution": [result.source_width, result.source_height],
         "saved": str(target.relative_to(world_dir)),
     }
+
+
+@router.get("/{world_name}/galaxy-neighborhood")
+def get_galaxy_neighborhood(world_name: str, count: int = 120) -> dict[str, Any]:
+    """Return deterministic host galaxy context and local 3D stellar neighborhood."""
+    from dreamulator.engine.galaxy_physics import generate_galaxy_neighborhood
+
+    try:
+        config = _manager.load_world(world_name)
+        world_dir = _manager.world_dir(world_name)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"World not found: {world_name}") from exc
+
+    host_name = world_name
+    host_spectral = "G"
+    stellar_path = world_dir / "layers" / "astronomy" / "input" / "stellar.yaml"
+    if stellar_path.is_file():
+        stellar_data = yaml.safe_load(stellar_path.read_text(encoding="utf-8")) or {}
+        stars = stellar_data.get("stars", [])
+        if isinstance(stars, list) and stars and isinstance(stars[0], dict):
+            host_name = str(stars[0].get("name") or host_name)
+            host_spectral = str(stars[0].get("spectral_class") or "G")
+
+    neighborhood = generate_galaxy_neighborhood(
+        config.seed.seed,
+        host_star_name=host_name,
+        host_spectral_class=host_spectral,
+        count=max(20, min(300, count)),
+        is_earth=(world_name == "earth"),
+    )
+    return neighborhood.model_dump(mode="json")

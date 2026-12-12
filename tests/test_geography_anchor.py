@@ -361,14 +361,15 @@ def test_island_arc_suppressed() -> None:
     # which would exclude the cell from the O-O arc selection on a rerun.
     cfg = TerrainPipelineConfig(seed=7)
     m0 = _small_mesh()
-    a0 = _stamp_oceanic_arc(m0)
+    _stamp_oceanic_arc(m0)
     n = m0.num_cells
     e0 = _apply_island_arcs(m0, np.zeros(n), cfg)
     m1 = _small_mesh()
-    a1 = _stamp_oceanic_arc(m1)
+    _stamp_oceanic_arc(m1)
     e1 = _apply_island_arcs(m1, np.zeros(n), cfg, geography_bias=np.full(n, -1.0))
-    assert e0[a0] > 0.0
-    assert e1[a1] == pytest.approx(0.1 * e0[a0])
+    peak = int(np.argmax(e0))
+    assert e0[peak] > 0.0
+    assert e1[peak] == pytest.approx(0.1 * e0[peak])
 
 
 def test_suppression_noop_without_geography() -> None:

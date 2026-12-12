@@ -186,11 +186,28 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
       <div className={rowsClass}>
         <ParameterRow id={id} label={label} help={help} modified={changed}
           hint={t('parameters.range', { min: format(settings.min_cells), max: format(settings.max_cells) })}>
-          <input id={id} type="number" required step={1} min={settings.min_cells} max={settings.max_cells}
-            value={value} disabled={locked || editor.save.isPending} aria-describedby={`${id}-hint ${id}-help`}
-            aria-invalid={editor.draft !== null && !valid}
-            data-parameter-modified={changed || undefined}
-            onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
+          <div className="grid min-w-0 gap-1">
+            <input id={id} type="number" required step={1} min={settings.min_cells} max={settings.max_cells}
+              value={value} disabled={locked || editor.save.isPending} aria-describedby={`${id}-hint ${id}-help`}
+              aria-invalid={editor.draft !== null && !valid}
+              data-parameter-modified={changed || undefined}
+              onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
+            <select
+              aria-label={label}
+              disabled={locked || editor.save.isPending}
+              value={cells === 50_000 ? '50000' : cells === 200_000 ? '200000' : value === '' ? '200000' : 'custom'}
+              onChange={event => {
+                if (event.target.value !== 'custom') editor.change('cells', event.target.value)
+              }}
+              className={inputClass}
+            >
+              <option value="200000">{t('parameters.gridPresets.standard200k')}</option>
+              <option value="50000">{t('parameters.gridPresets.draft50k')}</option>
+              {cells !== 50_000 && cells !== 200_000 && value !== '' && (
+                <option value="custom">{t('parameters.gridPresets.custom')}</option>
+              )}
+            </select>
+          </div>
         </ParameterRow>
       </div>
       <EditorActions editor={editor} locked={locked} details={details} />

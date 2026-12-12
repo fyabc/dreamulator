@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
@@ -255,6 +256,7 @@ def materialize_truth(
             try:
                 with ProcessPoolExecutor(
                     max_workers=attempt,
+                    mp_context=multiprocessing.get_context("spawn"),
                     initializer=_init_worker,
                     initargs=(str(arrays_path), str(meta_path)),
                 ) as pool:

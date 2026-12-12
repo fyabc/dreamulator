@@ -1546,6 +1546,11 @@ def _synthesize_asymmetric(
         # direct profile.
         convergence_root = _airy_convergence_uplift(mesh, convergence_thickening, config)
         orogen = np.maximum(orogen - convergence_root, 0.0)
+        if contributions is not None:
+            contributions = {
+                sid: np.maximum(layer - convergence_root, 0.0)
+                for sid, layer in contributions.items()
+            }
         capture_source_field(source_fields, "convergence_root_m", convergence_root)
         capture_source_field(source_fields, "convergence_thickness_km", convergence_thickening)
     if contributions is not None:
