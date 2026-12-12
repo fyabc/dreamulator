@@ -28,18 +28,17 @@ describe('createOvershootDetector', () => {
 })
 
 describe('computeRegionWindowForZoom', () => {
-  it('lands inside the widest window local refinement accepts, for Earth and a larger planet', () => {
+  it('lands on the 120 km default sweet spot for local and browser refinement', () => {
     expect(computeRegionWindowForZoom({ lon: 116.404, lat: 39.915 }, 6371, 20))
-      .toEqual({ lat: 39.92, lon: 116.4, spanKm: 550 })
-    expect(computeRegionWindowForZoom({ lon: -80.38, lat: -6.26 }, 6816.97, 20).spanKm).toBe(550)
-    // A deeper zoom keeps the field it would show when that is narrower.
-    expect(computeRegionWindowForZoom({ lon: 0, lat: 0 }, 6371, 60).spanKm).toBe(330)
+      .toEqual({ lat: 39.92, lon: 116.4, spanKm: 120 })
+    expect(computeRegionWindowForZoom({ lon: -80.38, lat: -6.26 }, 6816.97, 20).spanKm).toBe(120)
+    expect(computeRegionWindowForZoom({ lon: 0, lat: 0 }, 6371, 60).spanKm).toBe(120)
   })
 
   it('clamps latitude, wraps longitude, and respects smaller body radii', () => {
     const win = computeRegionWindowForZoom({ lon: 200, lat: 89 }, 500, 20)
     expect(win.lat).toBe(85)
     expect(win.lon).toBe(-160)
-    expect(win.spanKm).toBe(200)
+    expect(win.spanKm).toBe(120)
   })
 })
