@@ -23,7 +23,7 @@ import {
   catalogBodyToPlanetData,
 } from '../api/catalogAdapter'
 import StellarSystemViewer from '../viewers/StellarSystemViewer'
-import GalaxyViewer, { type CosmicScale } from '../viewers/GalaxyViewer'
+import type { CosmicScale } from '../viewers/CosmicScaleGroups'
 import AtlasIcon from '../components/AtlasIcon'
 import { CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useCelestialName } from '../i18n/celestialNames'
@@ -47,17 +47,19 @@ export default function StellarSystemViewerPage() {
   const stellarToGlobe = useCrossScaleZoomStore((s) => s.stellarToGlobe)
   const selectedBranch = searchParams.get('branch') || null
   const rawScale = searchParams.get('scale')
-  const viewScale: CosmicScale | 'system' =
+  const viewScale: CosmicScale =
     rawScale === 'galaxy' || rawScale === 'neighborhood' ? rawScale : 'system'
-  const setViewScale = useCallback((next: CosmicScale | 'system') => {
+  const [scaleRequestNonce, setScaleRequestNonce] = useState(0)
+  const setViewScale = useCallback((next: CosmicScale, fly = false) => {
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev)
       if (next === 'system') params.delete('scale')
       else params.set('scale', next)
       return params
     }, { replace: true })
+    if (fly) setScaleRequestNonce((n) => n + 1)
   }, [setSearchParams])
-  const { data: galaxyData, isLoading: galaxyLoading } = useQuery({
+  const { data: galaxyData } = useQuery({
     queryKey: ['galaxyNeighborhood', worldName],
     queryFn: () => api.getGalaxyNeighborhood(worldName!, 120),
     enabled: !!worldName,
@@ -139,6 +141,14 @@ export default function StellarSystemViewerPage() {
   const selectedPlanet = planets.find((planet) => planet.id === requestedBodyId)
   const selectedStar = stellarSystem?.stars.find((star) => star.id === requestedBodyId)
   const focusBodyId = selectedPlanet?.id ?? selectedStar?.id
+  const prevScaleRef = useRef<CosmicScale>(viewScale)
+  useEffect(() => {
+    const prev = prevScaleRef.current
+    prevScaleRef.current = viewScale
+    if (prev !== 'system' && viewScale === 'system' && focusBodyId) {
+      setFocusRequest((last) => ({ id: focusBodyId, mode: 'close-up', nonce: (last?.nonce ?? 0) + 1 }))
+    }
+  }, [viewScale, focusBodyId])
   const hasOrbit = stellarSystem?.orbits.some((orbit) => orbit.body_id === focusBodyId && orbit.semi_major_axis_au > 0)
   const hasBodyRadius = (selectedPlanet?.radius ?? selectedStar?.derived?.computed_radius ?? selectedStar?.radius ?? 0) > 0
   const detailsOpen = !!focusBodyId && focusBodyId === detailsBodyId
@@ -399,7 +409,7 @@ export default function StellarSystemViewerPage() {
                 key={id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setViewScale(id)}
+                onClick={() => setViewScale(id, true)}
                 className={`rounded px-2.5 py-1 transition-colors ${
                   active
                     ? 'bg-space-surface font-semibold text-neon-cyan ring-1 ring-inset ring-neon-cyan/40'
@@ -452,20 +462,7 @@ export default function StellarSystemViewerPage() {
 
       {/* Viewer */}
       <div className="relative min-h-[min(24rem,65dvh)] flex-1">
-        {viewScale !== 'system' ? (
-          galaxyLoading || !galaxyData ? (
-            <div className="absolute inset-0 flex items-center justify-center text-gray-500">
-              {t('status.loading')}
-            </div>
-          ) : (
-            <GalaxyViewer
-              data={galaxyData}
-              scale={viewScale}
-              onScaleChange={setViewScale}
-              onEnterSystem={() => setViewScale('system')}
-            />
-          )
-        ) : unbuilt ? (
+        {unbuilt ? (
           <div className="absolute inset-0 flex">
             <WorldViewNotice world={worldName} branch={selectedBranch} title={t('stellar.unbuilt')}
               description={t(browserWorld ? 'stellar.browserUnbuiltDetail' : 'stellar.unbuiltDetail')}
@@ -488,7 +485,10 @@ export default function StellarSystemViewerPage() {
             planets={planets}
             habitableZones={habitableZones}
             planetTextures={planetTextures}
-            onZoomOutToNeighborhood={() => setViewScale('neighborhood')}
+            galaxyData={galaxyData}
+            activeScale={viewScale}
+            scaleRequestNonce={scaleRequestNonce}
+            onScaleChange={(next) => setViewScale(next, false)}
             focusBodyId={focusBodyId}
             focusRequest={focusRequest}
             detailsOpen={!cleanMode && detailsOpen}

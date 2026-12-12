@@ -23,6 +23,8 @@ import StarMesh from './StarMesh'
 import PlanetMesh from './PlanetMesh'
 import OrbitLine from './OrbitLine'
 import HabitableZoneRing from './HabitableZoneRing'
+import CosmicScaleGroups, { type CosmicScale } from './CosmicScaleGroups'
+import type { GalaxyNeighborhood } from '../api/client'
 import InfoPanel from './InfoPanel'
 import ErrorBoundary from '../components/ErrorBoundary'
 import CrossScaleZoomHint from '../components/map/CrossScaleZoomHint'
@@ -96,7 +98,10 @@ interface StellarSystemViewerProps {
   onSelectionChange?: (body: SelectedBody) => void
   /** Called when the user scrolls in past minDistance on a focused body with map data. */
   onZoomInToGlobe?: () => void
-  onZoomOutToNeighborhood?: () => void
+  galaxyData?: GalaxyNeighborhood | null
+  activeScale?: CosmicScale
+  scaleRequestNonce?: number
+  onScaleChange?: (scale: CosmicScale) => void
   /** Clean recording mode: hide bottom status/legend bar and details panel. */
   cleanMode?: boolean
   /** Enter clean view (button rendered inside the main 3D canvas area). */
@@ -242,6 +247,7 @@ function Scene({
   onViewDistance,
   flightRef,
   pivotRadiusRef,
+  activeScale,
 }: {
   stellar: StellarSystemData | null | undefined
   allBodies: PlanetData[]
@@ -257,6 +263,7 @@ function Scene({
   onViewDistance: (distance: number) => void
   flightRef: React.MutableRefObject<CameraFlight | null>
   pivotRadiusRef: React.MutableRefObject<number | null>
+  activeScale: CosmicScale
 }) {
   const orbits = stellar?.orbits ?? []
   const hzData = useMemo(() => resolveHZ(habitableZones), [habitableZones])
@@ -345,23 +352,42 @@ function Scene({
   }, [flightRef, pivotRadiusRef])
 
   const stopFlight = useCallback(() => { flightRef.current = null }, [flightRef])
+  const systemGroupRef = useRef<THREE.Group | null>(null)
+  useFrame(({ camera }) => {
+    const g = systemGroupRef.current
+    if (!g) return
+    const target = controlsRef.current?.target ?? new THREE.Vector3()
+    const dist = camera.position.distanceTo(target)
+    if (dist <= 110) {
+      g.visible = true
+      g.scale.setScalar(1)
+    } else if (dist >= 190) {
+      g.visible = false
+    } else {
+      const t = (dist - 110) / 80
+      const s = t * t * (3 - 2 * t)
+      g.visible = true
+      g.scale.setScalar(1 - 0.99 * s)
+    }
+  })
 
   return (
     <>
       {/* Minimal ambient — space is dark */}
       <ambientLight intensity={0.08} />
 
-      {/* Background star field */}
+      {/* Background star field (far beyond the 4500-unit galaxy view) */}
       <Stars
-        radius={200}
-        depth={80}
+        radius={8000}
+        depth={3000}
         count={4000}
-        factor={5}
+        factor={160}
         saturation={0.15}
         fade
         speed={0.3}
       />
 
+      <group ref={systemGroupRef}>
       {/* Stars */}
       {stellar?.stars?.map((star) => (
         <StarMesh
@@ -395,7 +421,7 @@ function Scene({
           planet={body}
           position={positionMap.get(body.id) ?? [1, 0, 0]}
           terrainTexture={planetTextures?.get(body.id)}
-          labelVisible={labelVisibility[body.id] ?? true}
+          labelVisible={activeScale === 'system' && (labelVisibility[body.id] ?? true)}
           satelliteCount={satelliteCountMap.get(body.id) ?? 0}
           onSelect={(p) => onSelect({ type: 'planet', data: p })}
           onFocus={handleFocus}
@@ -405,6 +431,7 @@ function Scene({
 
       {/* Habitable zone */}
       {hzData && <HabitableZoneRing data={hzData} />}
+      </group>
 
       {/* Camera controls — extreme zoom range for real scale */}
       <OrbitControls
@@ -413,7 +440,7 @@ function Scene({
         enableDamping
         dampingFactor={0.08}
         minDistance={0.005}
-        maxDistance={200}
+        maxDistance={4500}
         maxPolarAngle={STELLAR_MAX_POLAR_ANGLE}
         zoomSpeed={1.5}
         onStart={stopFlight}
@@ -440,7 +467,10 @@ export default function StellarSystemViewer({
   starCatalog,
   onSelectionChange,
   onZoomInToGlobe,
-  onZoomOutToNeighborhood,
+  galaxyData,
+  activeScale = 'system',
+  scaleRequestNonce = 0,
+  onScaleChange,
   cleanMode = false,
   onEnterCleanMode,
   cornerControls,
@@ -455,10 +485,7 @@ export default function StellarSystemViewer({
   const [zoomInProgress, setZoomInProgress] = useState(0)
   const onZoomInToGlobeRef = useRef(onZoomInToGlobe)
   onZoomInToGlobeRef.current = onZoomInToGlobe
-  const onZoomOutToNeighborhoodRef = useRef(onZoomOutToNeighborhood)
-  onZoomOutToNeighborhoodRef.current = onZoomOutToNeighborhood
   const zoomInOvershootRef = useRef(createOvershootDetector())
-  const zoomOutOvershootRef = useRef(createOvershootDetector())
   const zoomInDecayTimerRef = useRef<number>(0)
 
   useEffect(() => {
@@ -466,10 +493,10 @@ export default function StellarSystemViewer({
     if (!element) return
     const onWheel = (event: WheelEvent) => {
       const controls = controlsRef.current
-      if (!controls) return
+      if (!controls || !onZoomInToGlobeRef.current) return
       const dist = controls.getDistance()
       const minDist = Math.max(controls.minDistance, 1e-6)
-      if (onZoomInToGlobeRef.current && event.deltaY < 0 && dist <= minDist * 1.15) {
+      if (event.deltaY < 0 && dist <= minDist * 1.15) {
         const step = zoomInOvershootRef.current.push(Math.abs(event.deltaY))
         setZoomInProgress(step.progress)
         if (zoomInDecayTimerRef.current) window.clearTimeout(zoomInDecayTimerRef.current)
@@ -481,16 +508,7 @@ export default function StellarSystemViewer({
         }
         return
       }
-      if (onZoomOutToNeighborhoodRef.current && event.deltaY > 0 && dist >= controls.maxDistance * 0.96) {
-        const step = zoomOutOvershootRef.current.push(Math.abs(event.deltaY))
-        if (step.triggered) {
-          onZoomOutToNeighborhoodRef.current()
-          zoomOutOvershootRef.current.reset()
-        }
-        return
-      }
       zoomInOvershootRef.current.reset()
-      zoomOutOvershootRef.current.reset()
       setZoomInProgress(0)
     }
     element.addEventListener('wheel', onWheel, { passive: true })
@@ -519,7 +537,11 @@ export default function StellarSystemViewer({
   const initialDist = useMemo(() => computeInitialCameraDistance(orbits), [orbits])
 
   const handleViewDistance = useCallback((distance: number) => {
-    const label = formatCameraDistance(distance)
+    const label = distance >= 1150
+      ? `${(distance / 140).toFixed(2)} kpc`
+      : distance >= 170
+        ? `${(distance / 25).toFixed(1)} ly`
+        : formatCameraDistance(distance)
     if (label !== lastDistanceLabel.current) {
       lastDistanceLabel.current = label
       setCameraDistanceLabel(label)
@@ -618,7 +640,7 @@ export default function StellarSystemViewer({
                 position: [0, initialDist * 0.4, initialDist],
                 fov: 50,
                 near: STELLAR_DEFAULT_NEAR_AU,
-                far: 5000,
+                far: 20000,
               }}
               gl={{
                 logarithmicDepthBuffer: true,
@@ -643,7 +665,17 @@ export default function StellarSystemViewer({
                 onViewDistance={handleViewDistance}
                 flightRef={flightRef}
                 pivotRadiusRef={pivotRadiusRef}
+                activeScale={activeScale}
               />
+              {galaxyData && onScaleChange && (
+                <CosmicScaleGroups
+                  data={galaxyData}
+                  activeScale={activeScale}
+                  scaleRequestNonce={scaleRequestNonce}
+                  onScaleChange={onScaleChange}
+                  controlsRef={controlsRef}
+                />
+              )}
             </Canvas>
           </Suspense>
           </div>

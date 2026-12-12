@@ -48,6 +48,26 @@ _SOLAR_ANCHORS: tuple[tuple[str, SpectralLetter, float, float, float, float, flo
 )
 
 
+# Real distant bright sky-map anchors for Earth (beyond 35 ly):
+# (name, spectral, mass_solar, abs_mag, ra_deg, dec_deg, dist_ly)
+_EARTH_DISTANT_BRIGHT: tuple[tuple[str, SpectralLetter, float, float, float, float, float], ...] = (
+    ("Arcturus", "K", 1.08, -0.31, 213.92, 19.18, 36.7),
+    ("Capella", "G", 2.57, -0.48, 79.17, 46.00, 42.9),
+    ("Aldebaran", "K", 1.16, -0.64, 68.98, 16.51, 65.3),
+    ("Regulus", "B", 3.80, -0.52, 152.09, 11.97, 79.3),
+    ("Achernar", "B", 6.70, -2.77, 24.43, -57.24, 139.0),
+    ("Spica", "B", 11.43, -3.55, 201.30, -11.16, 250.0),
+    ("Canopus", "A", 8.00, -5.71, 95.99, -52.70, 310.0),
+    ("Acrux", "B", 17.80, -4.19, 186.65, -63.10, 320.0),
+    ("Hadar", "B", 10.70, -5.42, 210.96, -60.37, 390.0),
+    ("Polaris", "F", 5.40, -3.64, 37.95, 89.26, 433.0),
+    ("Betelgeuse", "M", 16.50, -5.85, 88.79, 7.41, 548.0),
+    ("Antares", "M", 12.00, -5.28, 247.35, -26.43, 550.0),
+    ("Rigel", "B", 21.00, -7.84, 78.63, -8.20, 860.0),
+    ("Deneb", "A", 19.00, -8.38, 310.36, 45.28, 2615.0),
+)
+
+
 class GalaxyContext(BaseModel):
     """Macroscopic structure of the host galaxy and the system's location in it."""
 
@@ -91,6 +111,7 @@ class GalaxyNeighborhood(BaseModel):
     host_star_name: str
     host_spectral_class: str
     neighbors: list[NeighborStar]
+    bright_sky_stars: list[NeighborStar] = Field(default_factory=list)
 
 
 def _apparent_mag(abs_mag: float, dist_ly: float) -> float:
@@ -204,6 +225,36 @@ def generate_galaxy_neighborhood(
         )
 
     neighbors.sort(key=lambda s: s.distance_ly)
+
+    # Distant luminous stars (giants/supergiants) for full sky-map completeness
+    bright_sky: list[NeighborStar] = []
+    if is_earth:
+        for idx, (name, sp, mass, absmag, ra, dec, dist) in enumerate(
+            _EARTH_DISTANT_BRIGHT, start=1
+        ):
+            bright_sky.append(
+                _star_from_spherical(f"sky_{idx:03d}", name, sp, mass, absmag, ra, dec, dist)
+            )
+    else:
+        giant_specs: list[SpectralLetter] = ["O", "B", "A", "F", "K", "M"]
+        for idx in range(40):
+            dist = float(10.0 ** rng.uniform(math.log10(40.0), math.log10(1500.0)))
+            ra = float(rng.uniform(0.0, 360.0))
+            dec = math.degrees(math.asin(float(rng.uniform(-1.0, 1.0))))
+            sp = giant_specs[int(rng.integers(0, len(giant_specs)))]
+            # Target bright apparent magnitude (-0.5 to +2.8) so they anchor constellations
+            target_app = float(rng.uniform(-0.5, 2.8))
+            dist_pc = dist / 3.26156
+            absmag = target_app - 5.0 * (math.log10(dist_pc) - 1.0)
+            mass = float(rng.uniform(2.0, 18.0))
+            star_name = f"HIP {20000 + (int(seed) * 53 + idx * 257) % 79000}"
+            bright_sky.append(
+                _star_from_spherical(
+                    f"sky_{idx + 1:03d}", star_name, sp, mass, absmag, ra, dec, dist
+                )
+            )
+    bright_sky.sort(key=lambda s: s.apparent_magnitude)
+
     return GalaxyNeighborhood(
         seed=int(seed),
         radius_ly=radius_ly,
@@ -211,4 +262,5 @@ def generate_galaxy_neighborhood(
         host_star_name=host_star_name,
         host_spectral_class=host_spectral_class,
         neighbors=neighbors,
+        bright_sky_stars=bright_sky,
     )
