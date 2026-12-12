@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797023433569,
+  "lastUpdate": 1797066487641,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -864,6 +864,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00004685874066064915",
             "extra": "mean: 4.034584400000085 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "afe04b2784a66c060e2a8b9d421db4af9bb76e6e",
+          "message": "feat(frontend): default global-to-region zoom-in span to 120 km\n\nLand cross-scale zoom-in on a 120 km window (sweet spot for both local\nGPU and browser WebGPU refinement, aligned with the 4x4 tile store).\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T17:07:33+08:00",
+          "tree_id": "b2645d2e2b57c0206bbee014c5aaf17e1fe33d5f",
+          "url": "https://github.com/fyabc/dreamulator/commit/afe04b2784a66c060e2a8b9d421db4af9bb76e6e"
+        },
+        "date": 1797066487201,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 2.4062380962273395,
+            "unit": "iter/sec",
+            "range": "stddev: 0.2436423070514256",
+            "extra": "mean: 415.58647150000104 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.6378066714923547,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9698267275841703",
+            "extra": "mean: 610.572674666668 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 855.1734659511628,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00006589023339012513",
+            "extra": "mean: 1.1693534000002614 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 197.46904712185537,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00008368269344732078",
+            "extra": "mean: 5.064084799998625 msec\nrounds: 5"
           }
         ]
       }
