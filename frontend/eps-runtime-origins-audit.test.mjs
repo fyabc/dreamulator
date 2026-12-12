@@ -14,6 +14,9 @@ test('registers every EPS runtime module and records transitive reachability by 
   })
   assert(coverage.entries.stockCoupled.includes('src/eps/stockCoupledStep.ts'))
   assert(coverage.entries.stockCoupled.includes('src/eps/spectralWebGpu.ts'))
+  for (const modules of Object.values(coverage.entries)) {
+    assert(modules.includes('src/compute/webGpuDevice.ts'))
+  }
   assert(!coverage.entries.dryLive.includes('src/eps/stockCoupledStep.ts'))
 })
 

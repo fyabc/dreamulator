@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { build, version as viteVersion } from 'vite'
 
 const frontendRoot = fileURLToPath(new URL('.', import.meta.url))
+export const epsSharedDeviceSource = 'src/compute/webGpuDevice.ts'
 const workerEntries = {
   wetProbe: 'src/eps/dryWebGpuProbe.worker.ts',
   stockCoupled: 'src/eps/stockCoupledProbe.worker.ts',
@@ -17,6 +18,7 @@ const portable = path => path.split(sep).join('/')
 export async function buildEpsWorkerBundle(frontend = frontendRoot) {
   const root = realpathSync(frontend)
   const core = join(root, 'src', 'eps')
+  const sharedDeviceProbe = join(root, epsSharedDeviceSource)
   if (realpathSync(core) !== core) throw new Error('EPS worker source directory cannot be an external link')
 
   function localModule(id) {
@@ -25,8 +27,8 @@ export async function buildEpsWorkerBundle(frontend = frontendRoot) {
     }
     const path = realpathSync(id)
     const fromCore = relative(core, path)
-    if (isAbsolute(fromCore) || fromCore === '..' || fromCore.startsWith(`..${sep}`)) {
-      throw new Error(`EPS worker runtime module is outside src/eps: ${id}`)
+    if (path !== sharedDeviceProbe && (isAbsolute(fromCore) || fromCore === '..' || fromCore.startsWith(`..${sep}`))) {
+      throw new Error(`Unexpected EPS worker runtime module outside src/eps: ${id}`)
     }
     return portable(relative(root, path))
   }

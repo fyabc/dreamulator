@@ -1,12 +1,10 @@
 /**
- * The browser's best GPU, detected once per thread and shared by the main
- * thread and the workers.
+ * Shared adapter selection for the page and its workers. Each thread probes
+ * its own adapters because GPUAdapter objects cannot be sent to a worker.
  *
  * A page cannot list the machine's GPUs. It can only ask for a
- * "high-performance" and a "low-power" adapter: when the browser exposes two
- * GPUs the two answers differ and the high-performance one is the better GPU;
- * when it exposes only one, both answers agree and there is no other choice.
- * Windows commonly hands a browser with two GPUs just the power-saving one.
+ * "high-performance" and a "low-power" adapter. Prefer high performance,
+ * unless only the power-saving adapter is confirmed to be hardware.
  */
 
 interface AdapterInfo {
@@ -24,7 +22,7 @@ interface BrowserAdapter {
 }
 
 interface BrowserGpu {
-  requestAdapter(options: { powerPreference: 'high-performance' | 'low-power' }): Promise<BrowserAdapter | null>
+  requestAdapter(options: { powerPreference: GPUPowerPreference }): Promise<BrowserAdapter | null>
 }
 
 export type WebGpuDevice<Adapter extends BrowserAdapter = GPUAdapter> = {
@@ -47,6 +45,7 @@ export function isHardwareGpu(device: WebGpuDevice | null | undefined): device i
 const vendors: Record<string, string> = { nvidia: 'NVIDIA', intel: 'Intel', amd: 'AMD', apple: 'Apple', google: 'Google' }
 let browserDevice: Promise<WebGpuDevice | null> | undefined
 
+/** Cache the adapter for capability checks or a worker that owns a single run. */
 export function getWebGpuDevice() {
   return browserDevice ??= detectWebGpu().then((device) => {
     if (!device) browserDevice = undefined
@@ -54,33 +53,53 @@ export function getWebGpuDevice() {
   })
 }
 
-/** Asks for both power preferences so the better of two offered adapters is used. */
+function adapterKind(adapter: BrowserAdapter): WebGpuDevice['kind'] {
+  const fallback = adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter
+  return fallback === true ? 'software' : fallback === false ? 'hardware' : 'unknown'
+}
+
+function describeAdapter(info: AdapterInfo | undefined) {
+  return info?.description?.trim() ||
+    [info?.vendor && (vendors[info.vendor.toLowerCase()] ?? info.vendor), info?.architecture].filter(Boolean).join(' ') || null
+}
+
+/** Probes both power preferences. Use a fresh probe when creating multiple devices in one thread. */
 export async function detectWebGpu(): Promise<WebGpuDevice | null>
 export async function detectWebGpu(gpu: BrowserGpu): Promise<WebGpuDevice<BrowserAdapter> | null>
 export async function detectWebGpu(
   gpu: BrowserGpu | undefined = globalThis.navigator?.gpu,
 ): Promise<WebGpuDevice<BrowserAdapter> | null> {
   if (!gpu) return null
+  const request = async (powerPreference: GPUPowerPreference) => gpu.requestAdapter({ powerPreference })
+  const [fastResult, efficientResult] = await Promise.allSettled([
+    request('high-performance'),
+    request('low-power'),
+  ])
+  const fast = fastResult.status === 'fulfilled' ? fastResult.value : null
+  const efficient = efficientResult.status === 'fulfilled' ? efficientResult.value : null
+  const adapter = fast && (adapterKind(fast) === 'hardware' || !efficient || adapterKind(efficient) !== 'hardware')
+    ? fast : efficient
+  if (!adapter) return null
+  const kind = adapterKind(adapter)
+  const identity = (info: AdapterInfo | undefined) =>
+    JSON.stringify([info?.vendor, info?.architecture, info?.device, info?.description])
+  return {
+    adapter,
+    kind,
+    name: describeAdapter(adapter.info),
+    alternative: kind === 'hardware' && efficient && adapterKind(efficient) === 'hardware' &&
+      identity(efficient.info) !== identity(adapter.info) ? describeAdapter(efficient.info) : null,
+  }
+}
+
+/** Explicitly request the software adapter used by diagnostic runs. */
+export async function detectSoftwareWebGpu(): Promise<WebGpuDevice | null> {
   try {
-    const [fast, efficient] = await Promise.all([
-      gpu.requestAdapter({ powerPreference: 'high-performance' }),
-      gpu.requestAdapter({ powerPreference: 'low-power' }),
-    ])
-    const adapter = fast ?? efficient
-    if (!adapter) return null
-    const vendorName = (vendor: string) => vendors[vendor.toLowerCase()] ?? vendor
-    const describe = (info: AdapterInfo | undefined) => info?.description?.trim() ||
-      [info?.vendor && vendorName(info.vendor), info?.architecture].filter(Boolean).join(' ') || null
-    const identity = (info: AdapterInfo | undefined) =>
-      JSON.stringify([info?.vendor, info?.architecture, info?.device, info?.description])
-    const fallback = adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter
-    return {
-      adapter,
-      kind: fallback === true ? 'software' : fallback === false ? 'hardware' : 'unknown',
-      name: describe(adapter.info),
-      alternative: efficient && identity(efficient.info) !== identity(adapter.info)
-        ? describe(efficient.info) : null,
-    }
+    const adapter = await globalThis.navigator?.gpu?.requestAdapter({
+      powerPreference: 'high-performance',
+      forceFallbackAdapter: true,
+    })
+    return adapter ? { adapter, kind: adapterKind(adapter), name: describeAdapter(adapter.info), alternative: null } : null
   } catch {
     return null
   }

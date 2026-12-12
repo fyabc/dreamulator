@@ -2,6 +2,12 @@
   "formatVersion": 1,
   "groups": [
     {
+      "id": "browser-device-selection",
+      "files": ["src/compute/webGpuDevice.ts"],
+      "basis": "The WebGPU adapter request and adapter classification APIs.",
+      "implementation": "Dreamulator's shared adapter selection reads the browser's power preferences and hardware classification. The EPS workers create and own their WebGPU devices."
+    },
+    {
       "id": "spectral-transforms",
       "files": ["spectralTransform.ts", "stockSpectralGrid.ts", "spectralWebGpu.ts", "stockSpectralWebGpuStages.ts", "spectralWindProjection.ts", "spectralWebGpuProbe.ts", "sigmaColumn.ts"],
       "basis": "Gaussian quadrature, normalized associated Legendre functions and the sphere's gradient and curl identities. The paired stock case uses ten equal sigma layers.",

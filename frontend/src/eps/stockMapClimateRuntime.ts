@@ -29,6 +29,7 @@ import { seawaterFreezingTemperatureK } from './seaIce'
 import { epsMapDiagnosticValues, validEpsMapDiagnostics } from './mapDiagnostics'
 import { stockMapColdDiagnostics } from './stockMapColdDiagnostics'
 import { stockSeaLevelPressureReduction } from './stockSeaLevelPressure'
+import type { WebGpuDevice } from '../compute/webGpuDevice'
 
 const secondsPerDay = 86_400
 
@@ -95,13 +96,11 @@ async function prepareMapClimate(input: EpsMapInput, strategy: GcmInitialization
 }
 
 /** Seed resident GPU batches with the reference cold step or a checked restart. */
-export async function openMapClimate(runId: string, input: EpsMapInput, resolution: StockSpectralResolution,
+export async function openMapClimate(gpu: WebGpuDevice, runId: string, input: EpsMapInput, resolution: StockSpectralResolution,
   onError: (error: Error) => void, restart?: StockMapCheckpoint, strategy = defaultGcmInitialization) {
   const { rotationPeriodDays } = input.forcing
   const blocker = epsTrialBlocker(input)
   if (blocker) throw new RangeError(blocker)
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
-  if (adapter?.info.isFallbackAdapter !== false) throw new Error('OurWebEPS requires a hardware WebGPU adapter.')
   const { model, clock, stepsPerOrbit, landCells, peakM, initialization } = await prepareMapClimate(input, strategy, restart)
   if (restart && (restart.format !== 1 || restart.solverVersion !== stockMapSolverVersion ||
     restart.runId !== runId || restart.resolution !== resolution || typeof restart.state !== 'string' ||
@@ -112,7 +111,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
   if (restart && (!restoredState || restart.step < 1 || restoredState.elapsedS / secondsPerStep !== restart.step)) {
     throw new TypeError('EPS checkpoint has an invalid calendar step')
   }
-  const device = await adapter.requestDevice()
+  const device = await gpu.adapter.requestDevice()
   void device.lost.then(info => onError(new Error(info.message || 'The WebGPU device was lost.')))
   device.addEventListener('uncapturederror', event => onError(new Error(event.error.message)))
   const spectral = await createT21WebGpuTransform(device, model.parameters.radiusM, 'stock')
@@ -396,7 +395,7 @@ export async function openMapClimate(runId: string, input: EpsMapInput, resoluti
       return encodeEpsClimateArchive(run, resolution, stepsPerOrbit, input.forcing, source,
         model.terrain.map(value => value / input.gravityMPerS2), model.landMask, completeYear)
     },
-    device: adapter.info.description || [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join(' ') || 'WebGPU',
+    device: gpu.name ?? 'WebGPU',
     /** Stop batches at model month boundaries so each step enters exactly one window. */
     async advance(withSnapshot: boolean) {
       const steps = Math.min(stockGpuMaxBatchSteps, month ? month.untilStep - step() : stepsPerOrbit - step() % stepsPerOrbit)

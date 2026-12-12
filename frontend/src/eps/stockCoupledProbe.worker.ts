@@ -1,3 +1,4 @@
+import { detectWebGpu } from '../compute/webGpuDevice'
 import { createStockDay, stockReportDayS } from './stockCoupledDiagnostics'
 import type { StockCoupledState } from './stockCoupledStep'
 import { createT21WebGpuTransform } from './spectralWebGpu'
@@ -335,10 +336,11 @@ self.onmessage = async (event: MessageEvent<StockCoupledWorkerInput>) => {
       || request.start === 'resume' || Boolean(daily.savedCheckpoint) !== (daily.savedDay > 0)))) {
       throw new RangeError('Invalid stock integration horizon or checkpoint window')
     }
-    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter || adapter.info.isFallbackAdapter !== false) throw new Error('Stock coupled probe requires a non-fallback WebGPU adapter')
-    const { vendor, architecture, device: name, description, isFallbackAdapter } = adapter.info
-    const adapterInfo = { vendor, architecture, name, description, isFallbackAdapter }
+    const gpu = await detectWebGpu()
+    if (gpu?.kind !== 'hardware') throw new Error('Stock coupled probe requires a non-fallback WebGPU adapter')
+    const { adapter } = gpu
+    const { vendor, architecture, device: name, description } = adapter.info
+    const adapterInfo = { vendor, architecture, name, description, isFallbackAdapter: false }
     if (daily?.savedCheckpoint && JSON.stringify(daily.adapter) !== JSON.stringify(adapterInfo)) {
       throw new Error('Stock checkpoint WebGPU adapter does not match')
     }

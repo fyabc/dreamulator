@@ -1,3 +1,4 @@
+import { detectSoftwareWebGpu, detectWebGpu } from '../compute/webGpuDevice'
 import { createAquaplanetDailyProfiles } from './aquaplanetClimate'
 import { decodeAquaplanetCheckpoint, encodeAquaplanetCheckpoint, type AquaplanetCheckpoint } from './aquaplanetCheckpoint'
 import type { LiquidCloudAlbedoFit } from './cloudShortwave'
@@ -351,7 +352,7 @@ interface AdapterInfo {
   architecture: string
   device: string
   description: string
-  isFallbackAdapter: boolean
+  isFallbackAdapter: boolean | undefined
 }
 
 interface ProbeSettings {
@@ -658,9 +659,11 @@ async function exerciseSuite(device: GPUDevice, settings: ProbeSettings, adapter
 /** Select the requested WebGPU adapter, run the probe and release the device. */
 async function run(settings: ProbeSettings) {
   const { hardware, software } = settings
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance', forceFallbackAdapter: software })
-  if (!adapter) throw new Error('No WebGPU adapter in the worker')
-  const { vendor, architecture, device: deviceName, description, isFallbackAdapter } = adapter.info
+  const gpu = await (software ? detectSoftwareWebGpu() : detectWebGpu())
+  if (!gpu) throw new Error('No WebGPU adapter in the worker')
+  const { adapter, kind } = gpu
+  const { vendor, architecture, device: deviceName, description } = adapter.info
+  const isFallbackAdapter = kind === 'unknown' ? undefined : kind === 'software'
   if ((hardware && isFallbackAdapter !== false) || (software && isFallbackAdapter !== true)) {
     throw new Error(`Unexpected adapter classification: ${vendor}, fallback=${isFallbackAdapter}`)
   }

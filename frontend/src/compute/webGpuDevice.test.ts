@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { detectWebGpu } from './webGpuDevice'
+import { detectSoftwareWebGpu, detectWebGpu } from './webGpuDevice'
 
 describe('browser GPU device', () => {
   it('shows the hardware name and selects the browser’s high-performance adapter', async () => {
@@ -37,6 +37,29 @@ describe('browser GPU device', () => {
   it('uses the vendor and architecture without inventing a model or a hardware claim', async () => {
     await expect(detectWebGpu({ requestAdapter: async () => ({ info: { vendor: 'nvidia', architecture: 'lovelace' } }) }))
       .resolves.toMatchObject({ kind: 'unknown', name: 'NVIDIA lovelace' })
+  })
+
+  it('can use hardware when the other preference fails or returns software', async () => {
+    const adapter = { info: { description: 'Hardware GPU' }, isFallbackAdapter: false }
+    const software = { info: { description: 'Software GPU', isFallbackAdapter: true } }
+    for (const unavailable of [() => Promise.resolve(software), () => Promise.reject(new Error('blocked'))]) {
+      const requestAdapter = vi.fn().mockImplementationOnce(unavailable).mockResolvedValueOnce(adapter)
+      await expect(detectWebGpu({ requestAdapter })).resolves.toEqual({
+        adapter, kind: 'hardware', name: 'Hardware GPU', alternative: null,
+      })
+    }
+  })
+
+  it('only forces software on an explicit diagnostic request', async () => {
+    const adapter = { info: { isFallbackAdapter: true } }
+    const requestAdapter = vi.fn().mockResolvedValue(adapter)
+    vi.stubGlobal('navigator', { gpu: { requestAdapter } })
+    try {
+      await expect(detectSoftwareWebGpu()).resolves.toMatchObject({ adapter, kind: 'software' })
+      expect(requestAdapter).toHaveBeenCalledExactlyOnceWith({ powerPreference: 'high-performance', forceFallbackAdapter: true })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('reports software separately and tolerates failed device detection', async () => {

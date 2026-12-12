@@ -6,6 +6,7 @@ import type { EpsBalance } from './stockMapBalance'
 import { selectStockSpectralGrid, type StockSpectralResolution } from './stockSpectralGrid'
 import { saveEpsCheckpoint } from '../playground/epsCheckpointStore'
 import type { GcmInitialization, GcmInitializationStrategy } from './mapInitialization'
+import { getWebGpuDevice } from '../compute/webGpuDevice'
 
 export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput; resolution: StockSpectralResolution;
   checkpointScope: string; initializationStrategy: GcmInitializationStrategy; restart?: StockMapCheckpoint; persistRestart?: boolean }
@@ -23,6 +24,7 @@ export type StockMapClimateReply =
   | { type: 'koppenYear'; year: EpsKoppenYear }
   | { type: 'balance'; balance: EpsBalance }
   | { type: 'climateArchive'; archive: Blob | null }
+  | { type: 'gpuUnavailable'; reason: 'missing' | 'software' | 'unknown' }
   | { type: 'error'; message: string }
 
 const snapshotIntervalMs = 100
@@ -80,11 +82,16 @@ async function advanceClimate() {
 self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
   try {
     if (data.type === 'start') {
+      const gpu = await getWebGpuDevice()
+      if (gpu?.kind !== 'hardware') {
+        self.postMessage({ type: 'gpuUnavailable', reason: gpu?.kind ?? 'missing' } satisfies StockMapClimateReply)
+        return
+      }
       // A fresh Worker owns each grid. Evaluate the solver modules only after selecting it.
       selectStockSpectralGrid(data.resolution)
       checkpointScope = data.checkpointScope
       const { openMapClimate } = await import('./stockMapClimateRuntime')
-      climate = await openMapClimate(data.runId, data.input, data.resolution, fail, data.restart, data.initializationStrategy)
+      climate = await openMapClimate(gpu, data.runId, data.input, data.resolution, fail, data.restart, data.initializationStrategy)
       const reply: StockMapClimateReply = { type: 'ready', run: climate.run, terrain: climate.terrain, device: climate.device, landCells: climate.landCells,
         peakM: climate.peakM, forcing: climate.forcing, initialization: climate.initialization }
       self.postMessage(reply)

@@ -1,4 +1,5 @@
 import type { EpsLiveGrid } from '../playground/epsLiveClimate'
+import { detectSoftwareWebGpu, detectWebGpu } from '../compute/webGpuDevice'
 import { createT21DryCore } from './dryCore'
 import { createT21DryWebGpuStepper } from './dryWebGpu'
 import { HELD_SUAREZ_CONFIG, HELD_SUAREZ_DECAY_S, heldSuarezInitialState } from './heldSuarez'
@@ -20,7 +21,7 @@ export interface DryLiveFrame {
 interface DryLiveAdapter {
   vendor: string
   architecture: string
-  isFallbackAdapter: boolean
+  isFallbackAdapter: boolean | undefined
 }
 
 export type DryLiveReply = { id: number } & (
@@ -33,9 +34,11 @@ export type DryLiveReply = { id: number } & (
 /** Open the dry preview backend and initialize the state and integration clock. */
 async function start({ stepS, hardware, software }: Extract<DryLiveCommand, { kind: 'start' }>) {
   if ((stepS !== 450 && stepS !== 900) || (hardware && software)) throw new RangeError('Invalid T21 dry preview settings')
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance', forceFallbackAdapter: software })
-  if (!adapter) throw new Error('No WebGPU adapter in the dry EPS Worker')
-  const { vendor, architecture, isFallbackAdapter } = adapter.info
+  const gpu = await (software ? detectSoftwareWebGpu() : detectWebGpu())
+  if (!gpu) throw new Error('No WebGPU adapter in the dry EPS Worker')
+  const { adapter, kind } = gpu
+  const { vendor, architecture } = adapter.info
+  const isFallbackAdapter = kind === 'unknown' ? undefined : kind === 'software'
   if ((hardware && isFallbackAdapter !== false) || (software && isFallbackAdapter !== true)) throw new Error('Unexpected WebGPU adapter type')
   const device = await adapter.requestDevice()
   try {

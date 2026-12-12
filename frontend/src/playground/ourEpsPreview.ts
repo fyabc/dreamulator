@@ -6,6 +6,7 @@ import type { EpsBalance } from '../eps/stockMapBalance'
 import type { GcmInitialization, GcmInitializationStrategy } from '../eps/mapInitialization'
 import { createEpsLiveClimate, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveRun } from './epsLiveClimate'
 import type { EpsPreviewEvents, EpsPreviewMean, EpsPreviewStatus } from './epsPreview'
+import i18n from '../i18n'
 
 /** Control the independent integrator and draw only the newest published snapshot. */
 export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, checkpointScope: string,
@@ -77,7 +78,6 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
 
   setStatus('loading')
   try {
-    if (!navigator.gpu) throw new Error('WebGPU is unavailable in this browser or origin.')
     worker = new Worker(new URL('../eps/stockMapClimate.worker.ts', import.meta.url), { type: 'module' })
     worker.onerror = event => fail(event.message || 'OurWebEPS Worker failed to load.')
     worker.onmessageerror = () => fail('Could not decode an OurWebEPS Worker message.')
@@ -85,6 +85,7 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
       if (!worker) return
       try {
         if (data.type === 'error') return fail(data.message)
+        if (data.type === 'gpuUnavailable') return fail(i18n.t(`playground:epsPreview.gpuUnavailable.${data.reason}`))
         if (data.type === 'ready') {
           live = createEpsLiveClimate(data.run)
           events.device(data.device)
