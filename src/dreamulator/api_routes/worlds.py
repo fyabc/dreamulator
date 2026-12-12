@@ -571,13 +571,20 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     derived_dir = _resolve_layer_dir(world_dir, "astronomy", "derived", branch)
-    if derived_dir is None:
-        raise HTTPException(status_code=404, detail="astronomy derived layer not found")
-    bg_path = derived_dir / "sky_background.yaml"
-    if not bg_path.exists():
-        raise HTTPException(
-            status_code=404, detail="sky_background.yaml not found — run dreamulator build"
+    bg_path = derived_dir / "sky_background.yaml" if derived_dir is not None else None
+    if bg_path is None or not bg_path.exists():
+        from dreamulator.engine.galaxy_physics import (
+            generate_galaxy_neighborhood,
+            sky_background_from_neighborhood,
         )
+
+        config = _manager.load_world(world_name)
+        nb = generate_galaxy_neighborhood(
+            config.seed.seed,
+            host_star_name=world_name,
+            is_earth=(world_name == "earth"),
+        )
+        return sky_background_from_neighborhood(nb)
     stat = bg_path.stat()
     key = (world_name, branch)
     cached = _SKY_BACKGROUND.get(key)
@@ -587,6 +594,26 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     data = _load_yaml(bg_path)
     if not isinstance(data, dict):
         raise HTTPException(status_code=404, detail="sky_background.yaml is unreadable")
+    existing_stars = data.get("stars")
+    if isinstance(existing_stars, list):
+        has_authored = any(
+            isinstance(s, dict) and s.get("source") == "authored" for s in existing_stars
+        )
+        if not has_authored:
+            from dreamulator.engine.galaxy_physics import (
+                generate_galaxy_neighborhood,
+                sky_background_from_neighborhood,
+            )
+
+            config = _manager.load_world(world_name)
+            nb = generate_galaxy_neighborhood(
+                config.seed.seed,
+                host_star_name=world_name,
+                is_earth=(world_name == "earth"),
+            )
+            extra = sky_background_from_neighborhood(nb)["stars"]
+            if isinstance(extra, list):
+                data = {**data, "stars": [*extra, *existing_stars]}
     _SKY_BACKGROUND[key] = (stat.st_mtime_ns, stat.st_size, data)
     _SKY_BACKGROUND.move_to_end(key)
     while len(_SKY_BACKGROUND) > _SKY_CACHE_CAP:

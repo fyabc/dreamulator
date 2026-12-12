@@ -80,7 +80,14 @@ export interface SkyBackgroundStar {
   id: string
   name: string | null
   magnitude: number
+  abs_magnitude?: number | null
   temperature_k: number
+  spectral_class?: string | null
+  distance_ly?: number | null
+  mass_solar?: number | null
+  luminosity_solar?: number | null
+  ra_deg?: number | null
+  dec_deg?: number | null
   unit: [number, number, number]
   source: 'authored' | 'starfield'
   variability: {

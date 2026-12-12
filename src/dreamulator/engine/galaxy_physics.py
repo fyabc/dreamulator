@@ -156,6 +156,58 @@ def _star_from_spherical(
     )
 
 
+_SPECTRAL_TEMP_K: dict[SpectralLetter, float] = {
+    "O": 35000.0,
+    "B": 18000.0,
+    "A": 9000.0,
+    "F": 6800.0,
+    "G": 5750.0,
+    "K": 4500.0,
+    "M": 3200.0,
+}
+
+
+def sky_background_from_neighborhood(nb: GalaxyNeighborhood) -> dict[str, object]:
+    """Convert a GalaxyNeighborhood into the SkyBackground payload consumed by Sky Map."""
+    stars: list[dict[str, object]] = []
+    for star in (*nb.bright_sky_stars, *nb.neighbors):
+        ra_r = math.radians(star.ra_deg)
+        dec_r = math.radians(star.dec_deg)
+        ux = math.cos(dec_r) * math.cos(ra_r)
+        uy = math.cos(dec_r) * math.sin(ra_r)
+        uz = math.sin(dec_r)
+        stars.append(
+            {
+                "id": star.id,
+                "name": star.name,
+                "magnitude": star.apparent_magnitude,
+                "abs_magnitude": star.abs_magnitude,
+                "temperature_k": _SPECTRAL_TEMP_K[star.spectral_class],
+                "spectral_class": star.spectral_class,
+                "distance_ly": star.distance_ly,
+                "mass_solar": star.mass_solar,
+                "luminosity_solar": star.luminosity_solar,
+                "ra_deg": star.ra_deg,
+                "dec_deg": star.dec_deg,
+                "unit": [round(ux, 6), round(uy, 6), round(uz, 6)],
+                "source": "authored",
+                "variability": None,
+            }
+        )
+    return {
+        "frame": "ecliptic",
+        "starfield": {"seed": nb.seed, "count": len(stars), "magnitude_limit": 6.5},
+        "stars": stars,
+        "deep_sky": [],
+        "galactic_band": {
+            "pole_unit": [-0.8676, -0.1980, 0.4560],
+            "width_deg": 14.0,
+            "brightness": 0.45,
+        },
+        "transient_events": [],
+    }
+
+
 def generate_galaxy_neighborhood(
     seed: int,
     *,
