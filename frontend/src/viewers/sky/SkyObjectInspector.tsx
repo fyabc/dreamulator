@@ -81,7 +81,7 @@ export default function SkyObjectInspector({
   if (!background) {
     return <div className="text-[11px] text-gray-500 italic">{t('inspector.none')}</div>
   }
-  const star = background.stars.find((s) => s.id === selectedId && s.source === 'authored')
+  const star = background.stars.find((s) => s.id === selectedId)
   const dso = star ? undefined : background.deep_sky.find((d) => d.id === selectedId)
   if (!star && !dso) {
     return <div className="text-[11px] text-gray-500 italic">{t('inspector.none')}</div>

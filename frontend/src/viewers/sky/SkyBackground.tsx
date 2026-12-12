@@ -122,6 +122,27 @@ export default function SkyBackgroundLayer({
     return segments.join(' ')
   }, [background, rotation, project])
 
+  // Auto-label bright named stars based on FOV with simple grid deduplication
+  const autoLabeledIds = useMemo(() => {
+    const labelMagLimit = fovDeg === null ? 1.0 : fovDeg >= 80 ? 1.15 : fovDeg >= 40 ? 1.85 : 2.5
+    const sorted = [...stars]
+      .filter((e) => e.star.source === 'authored' && e.star.name && e.star.magnitude <= labelMagLimit)
+      .sort((a, b) => a.star.magnitude - b.star.magnitude)
+    const occupied = new Set<string>()
+    const chosen = new Set<string>()
+    for (const { star, point } of sorted) {
+      if (!point) continue
+      const gx = Math.round(point.x / 68)
+      const gy = Math.round(point.y / 22)
+      const key = `${gx},${gy}`
+      if (occupied.has(key)) continue
+      occupied.add(key)
+      chosen.add(star.id)
+      if (chosen.size >= 24) break
+    }
+    return chosen
+  }, [stars, fovDeg])
+
   const bandWidthPx =
     background.galactic_band && fovDeg
       ? (background.galactic_band.width_deg / fovDeg) * height
@@ -138,19 +159,34 @@ export default function SkyBackgroundLayer({
           <stop offset="100%" stopColor="rgba(210,220,255,0)" />
         </radialGradient>
         <filter id="band-blur" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation={Math.max(3, bandWidthPx / 5)} />
+          <feGaussianBlur stdDeviation={Math.max(4, bandWidthPx / 4.2)} />
+        </filter>
+        <filter id="band-core-blur" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation={Math.max(2, bandWidthPx / 9)} />
+        </filter>
+        <filter id="star-bloom" x="-120%" y="-120%" width="340%" height="340%">
+          <feGaussianBlur stdDeviation="2.2" />
         </filter>
       </defs>
 
-      {/* Galactic band: a soft blurred great-circle stroke (procedural, not a texture) */}
+      {/* Galactic band: two-layer soft blurred great-circle stroke (outer nebula + core dust glow) */}
       {bandPath && (
-        <path
-          d={bandPath}
-          fill="none"
-          stroke={`rgba(226,232,255,${0.3 * (background.galactic_band?.brightness ?? 0.35)})`}
-          strokeWidth={bandWidthPx}
-          filter="url(#band-blur)"
-        />
+        <g>
+          <path
+            d={bandPath}
+            fill="none"
+            stroke={`rgba(186,204,245,${0.28 * (background.galactic_band?.brightness ?? 0.45)})`}
+            strokeWidth={bandWidthPx * 1.45}
+            filter="url(#band-blur)"
+          />
+          <path
+            d={bandPath}
+            fill="none"
+            stroke={`rgba(232,238,255,${0.22 * (background.galactic_band?.brightness ?? 0.45)})`}
+            strokeWidth={bandWidthPx * 0.45}
+            filter="url(#band-core-blur)"
+          />
+        </g>
       )}
 
       {/* Deep-sky sprites */}
@@ -208,30 +244,55 @@ export default function SkyBackgroundLayer({
         )
       })}
 
-      {/* Star dots (point sources, colour = temperature, alpha = naked-eye fade) */}
+      {/* Star dots (point sources + soft radial bloom for bright stars + auto FOV labels) */}
       {stars.map(({ star, point }) => {
-        const authored = star.source === 'authored'
-        const marked = interactive && authored && (hoveredId === star.id || selectedBgId === star.id)
+        const selectable = star.source === 'authored' || star.magnitude <= 3.5
+        const marked = interactive && selectable && (hoveredId === star.id || selectedBgId === star.id)
+        const r = starDotRadius(star.magnitude, limit)
+        const color = starColorCss(star.temperature_k)
+        const isBright = star.magnitude <= 1.8
+        const showAutoLabel = !marked && autoLabeledIds.has(star.id) && star.name
         return (
           <g key={star.id}>
+            {isBright && (
+              <circle
+                cx={point!.x}
+                cy={point!.y}
+                r={Math.min(7.5, Math.max(2.6, (2.2 - star.magnitude) * 1.9))}
+                fill={color}
+                opacity={Math.min(0.55, Math.max(0.18, (2.2 - star.magnitude) * 0.16))}
+                filter="url(#star-bloom)"
+              />
+            )}
             <circle
               cx={point!.x}
               cy={point!.y}
-              r={starDotRadius(star.magnitude, limit)}
-              fill={starColorCss(star.temperature_k)}
-              opacity={starDotAlpha(star.magnitude, limit)}
+              r={isBright ? Math.max(r, 1.8) : r}
+              fill={isBright ? '#ffffff' : color}
+              opacity={isBright ? 0.95 : starDotAlpha(star.magnitude, limit)}
             />
+            {showAutoLabel && (
+              <text
+                x={point!.x + Math.max(r, 2) + 4}
+                y={point!.y + 3}
+                fontSize={10}
+                fill="rgba(215,228,248,0.68)"
+                {...HALO}
+              >
+                {star.name}
+              </text>
+            )}
             {marked && (
               <circle
                 cx={point!.x}
                 cy={point!.y}
-                r={Math.max(starDotRadius(star.magnitude, limit) + 3.5, 6)}
+                r={Math.max(r + 3.5, 6)}
                 fill="none"
                 stroke="rgba(126,200,227,0.9)"
                 strokeWidth={1.2}
               />
             )}
-            {interactive && authored && (
+            {interactive && selectable && (
               <circle
                 cx={point!.x}
                 cy={point!.y}

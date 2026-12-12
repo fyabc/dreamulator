@@ -90,8 +90,13 @@
     "eclipticLat": "黄纬"
   },
   "objectInspector": {
+    "spectralClass": "光谱型",
+    "distance": "距离",
     "magnitude": "视星等",
+    "absMagnitude": "绝对星等",
     "temperature": "色温",
+    "mass": "质量",
+    "luminosity": "光度",
     "variability": "变星类型",
     "variableRange": "星等范围（亮…暗）",
     "variablePeriod": "光变周期",

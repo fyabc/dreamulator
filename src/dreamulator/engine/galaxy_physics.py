@@ -8,7 +8,10 @@ apparent magnitudes for sky-map integration.
 
 from __future__ import annotations
 
+import json
 import math
+from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -61,6 +64,15 @@ _EARTH_DISTANT_BRIGHT: tuple[tuple[str, SpectralLetter, float, float, float, flo
     ("Acrux", "B", 17.80, -4.19, 186.65, -63.10, 320.0),
     ("Hadar", "B", 10.70, -5.42, 210.96, -60.37, 390.0),
     ("Polaris", "F", 5.40, -3.64, 37.95, 89.26, 433.0),
+    ("Alioth", "A", 2.90, -0.21, 193.51, 55.96, 82.6),
+    ("Dubhe", "K", 4.20, -1.08, 165.93, 61.75, 123.0),
+    ("Alkaid", "B", 6.10, -0.60, 206.89, 49.31, 104.0),
+    ("Bellatrix", "B", 8.60, -2.78, 81.28, 6.35, 250.0),
+    ("Alnilam", "B", 40.0, -6.89, 84.05, -1.20, 1340.0),
+    ("Alnitak", "O", 33.0, -6.00, 85.19, -1.94, 1260.0),
+    ("Mirfak", "F", 8.50, -4.50, 51.08, 49.86, 510.0),
+    ("Kaus Australis", "B", 3.50, -1.41, 276.04, -34.38, 143.0),
+    ("Wezen", "F", 16.9, -6.86, 107.10, -26.39, 1600.0),
     ("Betelgeuse", "M", 16.50, -5.85, 88.79, 7.41, 548.0),
     ("Antares", "M", 12.00, -5.28, 247.35, -26.43, 550.0),
     ("Rigel", "B", 21.00, -7.84, 78.63, -8.20, 860.0),
@@ -167,6 +179,19 @@ _SPECTRAL_TEMP_K: dict[SpectralLetter, float] = {
 }
 
 
+@lru_cache(maxsize=1)
+def _load_earth_bsc5_catalog() -> tuple[tuple[str, str, float, float, float, int, str], ...]:
+    """Load bundled public-domain Yale Bright Star Catalog (BSC5, V <= 5.8)."""
+    path = Path(__file__).parent / "data" / "earth_bsc5.json"
+    if not path.is_file():
+        return ()
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return tuple(
+        (str(r[0]), str(r[1]), float(r[2]), float(r[3]), float(r[4]), int(r[5]), str(r[6]))
+        for r in raw
+    )
+
+
 def sky_background_from_neighborhood(nb: GalaxyNeighborhood) -> dict[str, object]:
     """Convert a GalaxyNeighborhood into the SkyBackground payload consumed by Sky Map."""
     stars: list[dict[str, object]] = []
@@ -194,6 +219,76 @@ def sky_background_from_neighborhood(nb: GalaxyNeighborhood) -> dict[str, object
                 "variability": None,
             }
         )
+
+    # Earth (Milky Way) uses the bundled public-domain Yale BSC5 real star catalog (4,103 stars,
+    # V <= 5.8), skipping entries that duplicate already-named anchor/bright stars (< 0.25 deg).
+    if nb.galaxy.name == "Milky Way":
+        named_units = np.array([s["unit"] for s in stars], dtype=np.float64)
+        cos_dup = math.cos(math.radians(0.25))
+        for hr, label, ra_deg, dec_deg, mag, temp_k, sp_type in _load_earth_bsc5_catalog():
+            ra_r = math.radians(ra_deg)
+            dec_r = math.radians(dec_deg)
+            ux = math.cos(dec_r) * math.cos(ra_r)
+            uy = math.cos(dec_r) * math.sin(ra_r)
+            uz = math.sin(dec_r)
+            if len(named_units) > 0:
+                dots = named_units[:, 0] * ux + named_units[:, 1] * uy + named_units[:, 2] * uz
+                if float(dots.max()) >= cos_dup:
+                    continue
+            stars.append(
+                {
+                    "id": f"hr_{hr}",
+                    "name": label,
+                    "magnitude": mag,
+                    "temperature_k": temp_k,
+                    "spectral_class": sp_type or None,
+                    "ra_deg": round(ra_deg, 2),
+                    "dec_deg": round(dec_deg, 2),
+                    "unit": [round(ux, 6), round(uy, 6), round(uz, 6)],
+                    "source": "catalog",
+                    "variability": None,
+                }
+            )
+    else:
+        pole = np.array([-0.8676, -0.1980, 0.4560], dtype=np.float64)
+        pole /= np.linalg.norm(pole)
+        ref = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        e1 = np.cross(pole, ref)
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(pole, e1)
+
+        rng = np.random.default_rng(int(nb.seed) + 41017)
+        n_field = 650
+        temps = (3600, 4400, 5600, 6600, 8200, 10500)
+        temp_probs = (0.14, 0.22, 0.28, 0.18, 0.12, 0.06)
+        for i in range(n_field):
+            lon = float(rng.uniform(0.0, 2.0 * math.pi))
+            if i < int(n_field * 0.45):
+                # Concentrated near galactic plane
+                lat = float(np.clip(rng.normal(0.0, math.radians(14.0)), -1.4, 1.4))
+            else:
+                lat = math.asin(float(rng.uniform(-1.0, 1.0)))
+            c_lat = math.cos(lat)
+            vec = c_lat * math.cos(lon) * e1 + c_lat * math.sin(lon) * e2 + math.sin(lat) * pole
+            # Power-law magnitude distribution (many more faint stars than bright)
+            mag = round(3.4 + 2.9 * (float(rng.random()) ** 0.45), 2)
+            temp_k = int(rng.choice(temps, p=temp_probs))
+            stars.append(
+                {
+                    "id": f"field_{i}",
+                    "name": None,
+                    "magnitude": mag,
+                    "temperature_k": temp_k,
+                    "unit": [
+                        round(float(vec[0]), 6),
+                        round(float(vec[1]), 6),
+                        round(float(vec[2]), 6),
+                    ],
+                    "source": "procedural",
+                    "variability": None,
+                }
+            )
+
     return {
         "frame": "ecliptic",
         "starfield": {"seed": nb.seed, "count": len(stars), "magnitude_limit": 6.5},
@@ -253,28 +348,28 @@ def generate_galaxy_neighborhood(
                 neighbors.append(
                     _star_from_spherical(f"sol_{idx:03d}", name, sp, mass, absmag, ra, dec, dist)
                 )
+    else:
+        letters: list[SpectralLetter] = list(_SPECTRAL_TABLE.keys())
+        weights = np.array([_SPECTRAL_TABLE[k][0] for k in letters], dtype=np.float64)
+        weights /= weights.sum()
 
-    letters: list[SpectralLetter] = list(_SPECTRAL_TABLE.keys())
-    weights = np.array([_SPECTRAL_TABLE[k][0] for k in letters], dtype=np.float64)
-    weights /= weights.sum()
-
-    remaining = max(0, count - len(neighbors))
-    min_dist = 3.5
-    for idx in range(remaining):
-        # Uniform volume density in spherical shell [min_dist, radius_ly]
-        u = float(rng.random())
-        dist = (min_dist**3 + u * (radius_ly**3 - min_dist**3)) ** (1.0 / 3.0)
-        ra = float(rng.uniform(0.0, 360.0))
-        dec = math.degrees(math.asin(float(rng.uniform(-1.0, 1.0))))
-        sp = letters[int(rng.choice(len(letters), p=weights))]
-        _, (m_lo, m_hi), (mag_lo, mag_hi), _ = _SPECTRAL_TABLE[sp]
-        mass = float(rng.uniform(m_lo, m_hi))
-        absmag = float(rng.uniform(mag_lo, mag_hi))
-        num = len(neighbors) + 1
-        star_name = f"HD {10000 + (int(seed) * 37 + idx * 131) % 89000}"
-        neighbors.append(
-            _star_from_spherical(f"nb_{num:03d}", star_name, sp, mass, absmag, ra, dec, dist)
-        )
+        remaining = max(0, count - len(neighbors))
+        min_dist = 3.5
+        for idx in range(remaining):
+            # Uniform volume density in spherical shell [min_dist, radius_ly]
+            u = float(rng.random())
+            dist = (min_dist**3 + u * (radius_ly**3 - min_dist**3)) ** (1.0 / 3.0)
+            ra = float(rng.uniform(0.0, 360.0))
+            dec = math.degrees(math.asin(float(rng.uniform(-1.0, 1.0))))
+            sp = letters[int(rng.choice(len(letters), p=weights))]
+            _, (m_lo, m_hi), (mag_lo, mag_hi), _ = _SPECTRAL_TABLE[sp]
+            mass = float(rng.uniform(m_lo, m_hi))
+            absmag = float(rng.uniform(mag_lo, mag_hi))
+            num = len(neighbors) + 1
+            star_name = f"HD {10000 + (int(seed) * 37 + idx * 131) % 89000}"
+            neighbors.append(
+                _star_from_spherical(f"nb_{num:03d}", star_name, sp, mass, absmag, ra, dec, dist)
+            )
 
     neighbors.sort(key=lambda s: s.distance_ly)
 

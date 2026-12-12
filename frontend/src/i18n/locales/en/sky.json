@@ -90,8 +90,13 @@
     "eclipticLat": "Ecliptic lat"
   },
   "objectInspector": {
+    "spectralClass": "Spectral class",
+    "distance": "Distance",
     "magnitude": "Apparent magnitude",
+    "absMagnitude": "Absolute magnitude",
     "temperature": "Colour temperature",
+    "mass": "Mass",
+    "luminosity": "Luminosity",
     "variability": "Variable type",
     "variableRange": "Magnitude range (bright…faint)",
     "variablePeriod": "Variation period",
