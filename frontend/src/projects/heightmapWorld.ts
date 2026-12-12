@@ -438,7 +438,7 @@ async function worldFiles(world: HeightmapWorld) {
   put(`${geologicalInput}/planets.yaml`, { planets: [{
     id: heightmapPlanet, name: title, orbits: star, planet_type: 'terrestrial', mass: 1, radius: 1,
     rotation_period_days: params.rotationDays, axial_tilt_deg: params.tiltDeg, albedo: params.albedo,
-    atmosphere: { surface_pressure_atm: 1, composition: { N2: 0.78, O2: 0.21, Ar: 0.01 }, greenhouse_factor: params.greenhouseK },
+    atmosphere: { ...__EARTHLIKE_ATMOSPHERE__, greenhouse_factor: params.greenhouseK },
   }] })
   put(`${geologicalInput}/terrain_config.yaml`, { num_nodes: meshCells, seed })
   put(`${geologicalInput}/elevation_imports.yaml`, { [heightmapPlanet]: { sha256: heightmap.sha256, provenance: {

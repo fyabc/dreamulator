@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import path from 'path'
 import { execSync } from 'child_process'
 import { existsSync, readFileSync } from 'fs'
+import { parse } from 'yaml'
 import { ebmPackages, playgroundRuntime, playgroundRuntimePath } from './playgroundRuntime'
 
 /** Preview-only: missing /data/ files answer 404 instead of index.html. */
@@ -66,6 +67,12 @@ export default defineConfig(({ mode, isPreview }) => {
     readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8'),
   ) as { version: string }
 
+  // Both creation journeys take their default atmosphere from the same template.
+  const earthlike = parse(readFileSync(
+    path.resolve(__dirname, '../data/templates/earthlike/layers/geological/input/planets.yaml'), 'utf-8',
+  )) as { planets: { atmosphere: { surface_pressure_atm: number; composition: Record<string, number> } }[] }
+  const { surface_pressure_atm, composition } = earthlike.planets[0].atmosphere
+
   return {
     // GitHub Pages serves at /<repo-name>/ — set via VITE_BASE_PATH or default to '/'
     base,
@@ -80,6 +87,7 @@ export default defineConfig(({ mode, isPreview }) => {
     // Inject build-time constants so version numbers never go stale.
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
+      __EARTHLIKE_ATMOSPHERE__: JSON.stringify({ surface_pressure_atm, composition }),
       __GIT_COMMIT__: JSON.stringify(gitCommitHash()),
       __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
       __PLAYGROUND_RUNTIME_PATH__: JSON.stringify(playgroundRuntimePath),

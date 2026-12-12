@@ -108,7 +108,9 @@ describe('heightmap world snapshots', () => {
     expect(overview.inputs).toEqual(['astronomy', 'geological'])
     expect(overview.stellarSystem?.stars[0]).toMatchObject({ id: 'star_primary', luminosity_sol: 1.05 })
     expect(overview.stellarSystem?.orbits[0]).toMatchObject({ body_id: heightmapPlanet, parent_id: 'star_primary' })
-    expect(overview.planets[0]).toMatchObject({ id: heightmapPlanet, mass: 1, radius: 1 })
+    expect(overview.planets[0]).toMatchObject({ id: heightmapPlanet, mass: 1, radius: 1,
+      atmosphere: { surface_pressure_atm: 1, composition: { CO2: 0.000362 } },
+    })
   })
 
   it('provides EPS forcing from an unbuilt heightmap world and uses saved parameter edits', async () => {
@@ -118,9 +120,11 @@ describe('heightmap world snapshots', () => {
     const edited = await writeBrowserParameters(archive, {
       revision: 'original', planet: { rotation_period_days: 2.5, albedo: 0.306 },
     }, defaults)
-    expect(resolveEpsMapForcing(await readBrowserHeightmapCatalog(edited), heightmapPlanet)).toMatchObject({
+    const catalog = await readBrowserHeightmapCatalog(edited)
+    expect(heightmapEbmSource(await fixture(), catalog.bodies?.[0]?.atmosphere).climateInput?.co2MoleFraction).toBe(0.000362)
+    expect(resolveEpsMapForcing(catalog, heightmapPlanet)).toMatchObject({
       rotationPeriodDays: 2.5, obliquityDeg: 24, orbitalPeriodDays: 410,
-      stellarFluxWPerM2: 1361 * 1.05, seaLevelPressurePa: 101_325, co2MoleFraction: 0,
+      stellarFluxWPerM2: 1361 * 1.05, seaLevelPressurePa: 101_325, co2MoleFraction: 0.000362,
     })
   })
 
