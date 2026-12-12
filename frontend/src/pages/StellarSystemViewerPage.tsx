@@ -23,6 +23,7 @@ import {
   catalogBodyToPlanetData,
 } from '../api/catalogAdapter'
 import StellarSystemViewer from '../viewers/StellarSystemViewer'
+import GalaxyViewer, { type CosmicScale } from '../viewers/GalaxyViewer'
 import AtlasIcon from '../components/AtlasIcon'
 import { CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useCelestialName } from '../i18n/celestialNames'
@@ -45,6 +46,24 @@ export default function StellarSystemViewerPage() {
   const navigate = useNavigate()
   const stellarToGlobe = useCrossScaleZoomStore((s) => s.stellarToGlobe)
   const selectedBranch = searchParams.get('branch') || null
+  const rawScale = searchParams.get('scale')
+  const viewScale: CosmicScale | 'system' =
+    rawScale === 'galaxy' || rawScale === 'neighborhood' ? rawScale : 'system'
+  const setViewScale = useCallback((next: CosmicScale | 'system') => {
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev)
+      if (next === 'system') params.delete('scale')
+      else params.set('scale', next)
+      return params
+    }, { replace: true })
+  }, [setSearchParams])
+  const { data: galaxyData, isLoading: galaxyLoading } = useQuery({
+    queryKey: ['galaxyNeighborhood', worldName],
+    queryFn: () => api.getGalaxyNeighborhood(worldName!, 120),
+    enabled: !!worldName,
+    staleTime: Infinity,
+    retry: false,
+  })
   const cleanMode = searchParams.get('clean') === '1'
   const setCleanMode = useCallback((v: boolean) => {
     setSearchParams((prev) => {
@@ -368,7 +387,31 @@ export default function StellarSystemViewerPage() {
           </Link>
           <h1 className="truncate text-lg font-semibold tracking-tight text-gray-100">{t('stellar.title')}</h1>
         </div>
-        {!!stellarSystem?.stars.length && (
+        <div role="group" aria-label="Scale" className="inline-flex shrink-0 items-center gap-0.5 rounded border border-space-border bg-space-panel p-0.5 text-xs">
+          {([
+            ['galaxy', '星系'],
+            ['neighborhood', '近邻恒星'],
+            ['system', '恒星系'],
+          ] as const).map(([id, label]) => {
+            const active = viewScale === id
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setViewScale(id)}
+                className={`rounded px-2.5 py-1 transition-colors ${
+                  active
+                    ? 'bg-space-surface font-semibold text-neon-cyan ring-1 ring-inset ring-neon-cyan/40'
+                    : 'text-gray-400 hover:bg-space-surface hover:text-gray-200'
+                }`}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+        {viewScale === 'system' && !!stellarSystem?.stars.length && (
           <label className="flex min-w-0 items-center gap-2 text-sm text-gray-300">
             <span className="hidden shrink-0 sm:inline">{t('stellar.focusedBody')}</span>
             <select
@@ -409,7 +452,20 @@ export default function StellarSystemViewerPage() {
 
       {/* Viewer */}
       <div className="relative min-h-[min(24rem,65dvh)] flex-1">
-        {unbuilt ? (
+        {viewScale !== 'system' ? (
+          galaxyLoading || !galaxyData ? (
+            <div className="absolute inset-0 flex items-center justify-center text-gray-500">
+              {t('status.loading')}
+            </div>
+          ) : (
+            <GalaxyViewer
+              data={galaxyData}
+              scale={viewScale}
+              onScaleChange={setViewScale}
+              onEnterSystem={() => setViewScale('system')}
+            />
+          )
+        ) : unbuilt ? (
           <div className="absolute inset-0 flex">
             <WorldViewNotice world={worldName} branch={selectedBranch} title={t('stellar.unbuilt')}
               description={t(browserWorld ? 'stellar.browserUnbuiltDetail' : 'stellar.unbuiltDetail')}
@@ -432,6 +488,7 @@ export default function StellarSystemViewerPage() {
             planets={planets}
             habitableZones={habitableZones}
             planetTextures={planetTextures}
+            onZoomOutToNeighborhood={() => setViewScale('neighborhood')}
             focusBodyId={focusBodyId}
             focusRequest={focusRequest}
             detailsOpen={!cleanMode && detailsOpen}

@@ -1350,3 +1350,34 @@ async def upload_geography_raster(
         "source_resolution": [result.source_width, result.source_height],
         "saved": str(target.relative_to(world_dir)),
     }
+
+
+@router.get("/{world_name}/galaxy-neighborhood")
+def get_galaxy_neighborhood(world_name: str, count: int = 120) -> dict[str, Any]:
+    """Return deterministic host galaxy context and local 3D stellar neighborhood."""
+    from dreamulator.engine.galaxy_physics import generate_galaxy_neighborhood
+
+    try:
+        config = _manager.load_world(world_name)
+        world_dir = _manager.world_dir(world_name)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"World not found: {world_name}") from exc
+
+    host_name = world_name
+    host_spectral = "G"
+    stellar_path = world_dir / "layers" / "astronomy" / "input" / "stellar.yaml"
+    if stellar_path.is_file():
+        stellar_data = yaml.safe_load(stellar_path.read_text(encoding="utf-8")) or {}
+        stars = stellar_data.get("stars", [])
+        if isinstance(stars, list) and stars and isinstance(stars[0], dict):
+            host_name = str(stars[0].get("name") or host_name)
+            host_spectral = str(stars[0].get("spectral_class") or "G")
+
+    neighborhood = generate_galaxy_neighborhood(
+        config.seed.seed,
+        host_star_name=host_name,
+        host_spectral_class=host_spectral,
+        count=max(20, min(300, count)),
+        is_earth=(world_name == "earth"),
+    )
+    return neighborhood.model_dump(mode="json")

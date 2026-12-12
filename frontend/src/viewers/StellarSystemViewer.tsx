@@ -96,6 +96,7 @@ interface StellarSystemViewerProps {
   onSelectionChange?: (body: SelectedBody) => void
   /** Called when the user scrolls in past minDistance on a focused body with map data. */
   onZoomInToGlobe?: () => void
+  onZoomOutToNeighborhood?: () => void
   /** Clean recording mode: hide bottom status/legend bar and details panel. */
   cleanMode?: boolean
   /** Enter clean view (button rendered inside the main 3D canvas area). */
@@ -439,6 +440,7 @@ export default function StellarSystemViewer({
   starCatalog,
   onSelectionChange,
   onZoomInToGlobe,
+  onZoomOutToNeighborhood,
   cleanMode = false,
   onEnterCleanMode,
   cornerControls,
@@ -453,7 +455,10 @@ export default function StellarSystemViewer({
   const [zoomInProgress, setZoomInProgress] = useState(0)
   const onZoomInToGlobeRef = useRef(onZoomInToGlobe)
   onZoomInToGlobeRef.current = onZoomInToGlobe
+  const onZoomOutToNeighborhoodRef = useRef(onZoomOutToNeighborhood)
+  onZoomOutToNeighborhoodRef.current = onZoomOutToNeighborhood
   const zoomInOvershootRef = useRef(createOvershootDetector())
+  const zoomOutOvershootRef = useRef(createOvershootDetector())
   const zoomInDecayTimerRef = useRef<number>(0)
 
   useEffect(() => {
@@ -461,9 +466,10 @@ export default function StellarSystemViewer({
     if (!element) return
     const onWheel = (event: WheelEvent) => {
       const controls = controlsRef.current
-      if (!controls || !onZoomInToGlobeRef.current) return
+      if (!controls) return
+      const dist = controls.getDistance()
       const minDist = Math.max(controls.minDistance, 1e-6)
-      if (event.deltaY < 0 && controls.getDistance() <= minDist * 1.15) {
+      if (onZoomInToGlobeRef.current && event.deltaY < 0 && dist <= minDist * 1.15) {
         const step = zoomInOvershootRef.current.push(Math.abs(event.deltaY))
         setZoomInProgress(step.progress)
         if (zoomInDecayTimerRef.current) window.clearTimeout(zoomInDecayTimerRef.current)
@@ -475,7 +481,16 @@ export default function StellarSystemViewer({
         }
         return
       }
+      if (onZoomOutToNeighborhoodRef.current && event.deltaY > 0 && dist >= controls.maxDistance * 0.96) {
+        const step = zoomOutOvershootRef.current.push(Math.abs(event.deltaY))
+        if (step.triggered) {
+          onZoomOutToNeighborhoodRef.current()
+          zoomOutOvershootRef.current.reset()
+        }
+        return
+      }
       zoomInOvershootRef.current.reset()
+      zoomOutOvershootRef.current.reset()
       setZoomInProgress(0)
     }
     element.addEventListener('wheel', onWheel, { passive: true })
