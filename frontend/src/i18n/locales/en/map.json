@@ -736,6 +736,21 @@
     }
   },
   "packs": {
+    "repo": {
+      "title": "Global refinement repo",
+      "conditioningReady": "Conditioning ready",
+      "conditioningMissing": "No conditioning",
+      "tierLabel": "Refinement tier",
+      "tierHint": "Shows persisted tiles for this tier where available, falling back to the base truth elsewhere.",
+      "tier": {
+        "truth": "Truth 5km",
+        "90m": "Fine 90m",
+        "30m": "Ultra 30m"
+      },
+      "tilesTotal": "{{count}} persisted tiles",
+      "selectionCovered": "Selection covered",
+      "selectionUncovered": "Not refined here"
+    },
     "inputs": {
       "mapElevation": "Base map",
       "conditions": "TD refinement inputs",

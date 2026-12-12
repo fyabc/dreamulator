@@ -141,3 +141,38 @@ export interface RiverData {
   regimes: number[]
   flowMax: number
 }
+
+export interface TierInfo {
+  tier_id: string
+  coarse_km: number
+  output_m: number
+  description: string
+}
+
+export interface TileCoverageBox {
+  tile_row: number
+  tile_col: number
+  lat_min: number
+  lat_max: number
+  lon_min: number
+  lon_max: number
+}
+
+export interface ChartCoverage {
+  chart_id: string
+  kind: string
+  tiles_count: number
+  tile_boxes: TileCoverageBox[]
+}
+
+export interface RefinementRepoStatus {
+  world: string
+  planet_id: string
+  tier: string
+  profile: string
+  conditioning_ready: boolean
+  store_initialized: boolean
+  total_tiles: number
+  tiers: TierInfo[]
+  charts: ChartCoverage[]
+}

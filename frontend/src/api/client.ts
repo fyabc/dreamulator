@@ -18,7 +18,7 @@ import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
 import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialOptions, ClimateTrialProducts, ClimateTrialResult, SavedClimateTrial } from './climateTrials'
 import i18n from '../i18n'
 import type { CVTMesh, CVTVertex, CVTRegion, VoronoiCell } from '../viewers/map/types'
-import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RegionDevice, RegionRefinementJob,
+import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRepoStatus, RegionDevice, RegionRefinementJob,
   RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
 import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyQuery } from '../viewers/sky/types'
 import type { StarterSettings } from '../projects/starterWorld'
@@ -848,6 +848,40 @@ const readApi = {
     : fetchJson<RegionRefinementJob>(`/region-refinement/jobs/${encodeURIComponent(id)}`),
   cancelRegionRefinement: (id: string) => isStaticMode() ? staticApi.cancelRegionRefinement()
     : fetchJson<RegionRefinementJob>(`/region-refinement/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  getRefinementRepoStatus: (world: string, planet: string, tier = '90m', profile = 'default', branch?: string | null) => {
+    if (isStaticMode()) return staticApi.getRefinementRepoStatus(world, planet, tier, profile)
+    const params = new URLSearchParams({ tier, profile })
+    if (branch) params.set('branch', branch)
+    return fetchJson<RefinementRepoStatus>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/status?${params}`
+    )
+  },
+  getRefinementRepoWindow: async (
+    world: string,
+    planet: string,
+    lat: number,
+    lon: number,
+    spanKm: number,
+    tier: string,
+    size = 512,
+    branch?: string | null,
+  ): Promise<Blob | null> => {
+    if (isStaticMode() || tier === 'truth') return null
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lon),
+      span_km: String(spanKm),
+      tier,
+      size: String(size),
+    })
+    if (branch) params.set('branch', branch)
+    const res = await fetch(
+      `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/window?${params}`,
+    )
+    if (res.status === 204) return null
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.blob()
+  },
 
   getSky: (name: string, params: SkyQuery, signal?: AbortSignal) => isStaticMode()
     ? staticApi.getSky(name, params, signal)

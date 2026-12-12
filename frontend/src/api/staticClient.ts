@@ -8,7 +8,7 @@
 import type { BuildGrid, BuildJob, BuildPlan } from './buildJobs'
 import type { SystemCatalog } from './catalogAdapter'
 import type { CivTerritory, GeoBoundaryCollection } from '../components/civmap/types'
-import type { RegionRefinementSource } from '../viewers/packs/types'
+import type { RefinementRepoStatus, RegionRefinementSource } from '../viewers/packs/types'
 import type { MapResultMetadata } from './resultContract'
 import { decodeMonthlyClimate, type MonthlyClimateData } from './monthlyClimate'
 import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
@@ -439,6 +439,21 @@ export const staticApi = {
   getPackElevation: async (): Promise<Blob> => notAvailable('getPackElevation'),
   getPackCondition: async (): Promise<Blob> => notAvailable('getPackCondition'),
   getRegionDevice: async () => notAvailable('getRegionDevice'),
+  getRefinementRepoStatus: async (world: string, planet: string, tier = '90m', profile = 'default'): Promise<RefinementRepoStatus> => ({
+    world,
+    planet_id: planet,
+    tier,
+    profile,
+    conditioning_ready: false,
+    store_initialized: false,
+    total_tiles: 0,
+    tiers: [
+      { tier_id: 'truth', coarse_km: 23, output_m: 89.84, description: 'Authoritative global terrain truth.' },
+      { tier_id: '90m', coarse_km: 23, output_m: 89.84, description: 'Terrain Diffusion 90 m fine tier.' },
+      { tier_id: '30m', coarse_km: 7.86, output_m: 30.71, description: 'Terrain Diffusion 30 m ultra-fine tier.' },
+    ],
+    charts: [],
+  }),
   planRegionRefinement: async (_source: RegionRefinementSource) => notAvailable('planRegionRefinement'),
   startRegionRefinement: async (_source: RegionRefinementSource) => notAvailable('startRegionRefinement'),
   getRegionRefinement: async () => notAvailable('getRegionRefinement'),

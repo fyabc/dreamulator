@@ -11,6 +11,7 @@ import { openProjectRaster } from '../../projects/elevationProject'
 import { getProject, projectKey } from '../../projects/projectStore'
 import { importedRasterSpacingKm, rasterRowSpacingKm, rasterTier } from '../map/elevationSource'
 import TerrainCompute, { type BrowserTerrainResult, type RefinementElevation } from './TerrainCompute'
+import RefinementRepoPanel from './RefinementRepoPanel'
 import { encodeRegionWindow, regionPackWindow, type RegionWindow } from '../map/regionWindow'
 import type { LonLat } from '../map/utils/mapCoords'
 import PackMap from './PackMap'
@@ -18,7 +19,6 @@ import PackStatusBar from './PackStatusBar'
 import ProbePanel from './ProbePanel'
 import RegionMapWorkspace from './RegionMapWorkspace'
 import RegionLayerPanel from './RegionLayerPanel'
-import RegionResultSelector, { RegionDataSourceSelect } from './RegionResultSelector'
 import { currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { regionContextWindow } from './packCoords'
 import { elevationBlobKey, useRegionElevation, type ElevationInput } from './useRegionElevation'
@@ -143,15 +143,39 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     ? { ...saved.layer.settings, raster: savedRasters.data.raster } : null)
   const conditions = useBrowserRegionConditions(result?.conditioning)
   const refined = result?.raster
+  const [selectedTier, setSelectedTier] = useState<'truth' | '90m' | '30m'>('truth')
+  const repoRaster = useQuery({
+    queryKey: ['refinementRepoWindow', world, planet, branch, lat, lon, spanKm, selectedTier],
+    enabled: !staticMode && selectedTier !== 'truth',
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const blob = await api.getRefinementRepoWindow(world, planet, lat, lon, spanKm, selectedTier, 512, branch)
+      if (!blob) return null
+      const buf = await blob.arrayBuffer()
+      const view = new DataView(buf)
+      const major = view.getUint8(6)
+      const headerLen = major === 1 ? view.getUint16(8, true) : view.getUint32(8, true)
+      const offset = (major === 1 ? 10 : 12) + headerLen
+      const header = new TextDecoder().decode(new Uint8Array(buf, major === 1 ? 10 : 12, headerLen))
+      const match = /\(\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(header)
+      if (!match) return null
+      const h = Number(match[1])
+      const w = Number(match[2])
+      const values = new Float32Array(buf.slice(offset, offset + h * w * 4))
+      return { width: w, height: h, values }
+    },
+  })
+  const tierRaster = selectedTier !== 'truth' ? repoRaster.data ?? null : null
   const [showRefined, setShowRefined] = useState(false)
   const [graticule, setGraticule] = useState(0)
   const original = saved ? savedRasters.data?.original : shown?.raster
   const showingResult = Boolean(current) && showRefined
-  const displayed = (showingResult ? refined : original) ?? null
+  const displayed = (showingResult ? refined : tierRaster ?? original) ?? null
   const palette = saved?.source.frame ?? { min, max, sea }
   // The picture on screen belongs to the current selection or to the one kept
   // from before a move; each is registered on its own selection.
-  const displayedWindow = showingResult || saved ? window : shownWindow
+  const displayedWindow = showingResult || saved || tierRaster ? window : shownWindow
   const picture = useElevationPreview(displayed, palette.min, palette.max, palette.sea, true, displayedWindow)
   const base = picture ? { url: picture.url, window: picture.tag ?? window } : null
   const contextRaster = height.context ?? (before?.input.kind === 'global' ? before.context : null)
@@ -161,9 +185,6 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const context = useMemo(() => contextFrame && surround
     ? { window: surround.tag ?? contextFrame, url: surround.url, currentReference } : null,
     [contextFrame, surround, currentReference])
-  const resultChoices = savedResults.map(({ layer }) => ({ name: layer.id, label: layer.name }))
-  if (localTemporary) resultChoices.unshift({ name: currentLocalRefinement, label: t('packs.results.currentLocal') })
-  if (temporary) resultChoices.unshift({ name: currentBrowserRefinement, label: t('packs.results.currentBrowser') })
   const stepKm = Math.PI * radiusKm / Math.max(1, (shown?.sourceHeight ?? 1) - (pixelCentres ? 0 : 1))
   // The native scale is the row spacing of the raster the selection is cut
   // from: an imported source keeps its original resolution, the truth raster
@@ -184,15 +205,28 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     const truth = elevationSource.truth
     const sourceWidth = truth ? meta.data?.truth?.width ?? 0 : shown?.sourceWidth ?? 0
     return {
-      kind: 'terrain', value: truth ? 'truth' : 'raster', pending: false, failed: false, onChange: () => {},
-      options: [{
-        id: truth ? 'truth' : 'raster',
-        label: truth ? t('source.truth', { tier: rasterTier(sourceWidth) }) : t('source.raster', { tier: rasterTier(sourceWidth) }),
-        hint: truth ? t('source.hintTruth')
-          : t('source.hintRaster', { width: sourceWidth, height: shown?.sourceHeight ?? 0 }),
-      }],
+      kind: 'terrain',
+      value: selectedTier,
+      pending: selectedTier !== 'truth' && repoRaster.isFetching,
+      failed: selectedTier !== 'truth' && repoRaster.isError,
+      onChange: (next) => {
+        if (next === 'truth' || next === '90m' || next === '30m') {
+          setSelectedTier(next)
+          setShowRefined(false)
+        }
+      },
+      options: [
+        {
+          id: 'truth',
+          label: t('packs.repo.tier.truth'),
+          hint: truth ? t('source.hintTruth')
+            : t('source.hintRaster', { width: sourceWidth, height: shown?.sourceHeight ?? 0 }),
+        },
+        { id: '90m', label: t('packs.repo.tier.90m'), hint: t('packs.repo.tierHint') },
+        { id: '30m', label: t('packs.repo.tier.30m'), hint: t('packs.repo.tierHint') },
+      ],
     }
-  }, [elevation, elevationSource.truth, shown, meta.data, t])
+  }, [elevation, elevationSource.truth, shown, meta.data, selectedTier, repoRaster.isFetching, repoRaster.isError, t])
   const [hover, setHover] = useState<LonLat | null>(null)
   const [pin, setPin] = useState<LonLat | null>(null)
   const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
@@ -231,15 +265,6 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   return (
       <RegionMapWorkspace backTo={globalReturn} backLabel={t('regionWindow.back')}
         subtitle={t('regionWindow.summary', { lat, lon, spanKm })}
-        sourceControl={staticMode ? <RegionDataSourceSelect current={current} results={resultChoices} onChange={source => {
-          setRequestedSource(source)
-          setShowRefined(Boolean(source))
-          conditions.setSelected('mapElevation')
-        }} /> : <RegionResultSelector world={world} planet={planet} branch={branch} radiusKm={radiusKm} selection={selection}
-          globalReturn={globalReturn}
-          inPlace={localTemporary ? { name: currentLocalRefinement, label: t('packs.results.currentLocal'),
-            shown: current === currentLocalRefinement && showingResult,
-            show: (source) => { setRequestedSource(source); setShowRefined(source !== ''); conditions.setSelected('mapElevation') } } : undefined} />}
         layerSource={<LayerSourceSelect model={layerSource} />}
         status={<PackStatusBar hover={hover} window={window} kmPerPx={kmPerPx} onResetView={() => setViewResetRevision(revision => revision + 1)}
           legend={<RegionElevationLegend min={palette.min} max={palette.max} sea={palette.sea} />} />}
@@ -266,6 +291,8 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
             <p className="lg:hidden">{t('regionWindow.summary', { lat, lon, spanKm })}</p>
             <p>{t(showingResult ? 'packs.compute.refinedHint' : 'packs.export.globalHint')}</p>
           </div>
+          <RefinementRepoPanel world={world} planet={planet} branch={branch} lat={lat} lon={lon}
+            tier={selectedTier} onTierChange={(next) => { setSelectedTier(next); setShowRefined(false) }} />
           <TerrainCompute browser={{ raster: preview?.raster ?? null, spanKm, seaLevel: sea,
             nativeEstimateKm, elevation: refinementElevation, worldSource: { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult },
             sourceRowSpacingKm: shown && shown.sourceHeight > 1 ? stepKm : null, onResult: (result) => {

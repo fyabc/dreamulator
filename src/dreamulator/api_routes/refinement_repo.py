@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import io
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from dreamulator.map.refinement_store import RefinementStore
-from dreamulator.map.refinement_tiers import REFINEMENT_TIERS, get_tier
+from dreamulator.map.refinement_store import RefinementStore, TileProvider
+from dreamulator.map.refinement_tiers import (
+    REFINEMENT_TIERS,
+    get_tier,
+    make_truth_tile_provider,
+)
 from dreamulator.world_manager import WorldManager
 
 if TYPE_CHECKING:
@@ -141,4 +146,90 @@ def get_refinement_repo_status(
         total_tiles=total_tiles,
         tiers=tiers,
         charts=charts,
+    )
+
+
+@router.get("/{world_name}/maps/{planet_id}/refinement-repo/window")
+def get_refinement_repo_window(
+    world_name: str,
+    planet_id: str,
+    lat: float,
+    lon: float,
+    span_km: float = 120.0,
+    tier: str = "90m",
+    profile: str = "default",
+    size: int = 512,
+    branch: str | None = None,
+) -> Response:
+    """Return a float32 .npy elevation window using persisted tiles with truth fallback.
+
+    Returns 204 No Content when no persisted tiles exist for this tier/window so
+    the client can immediately fall back to its local base truth raster.
+    """
+    try:
+        tier_spec = get_tier(tier)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if tier_spec.tier_id == "truth":
+        return Response(status_code=204)
+
+    pdir = _planet_dir(world_name, planet_id, branch)
+    repo_dir = pdir / "refinement" / "store"
+    if not (repo_dir / "store.json").is_file():
+        return Response(status_code=204)
+
+    store = RefinementStore.open(repo_dir)
+    if not store.coverage_summary(tier_spec.tier_id, profile):
+        return Response(status_code=204)
+
+    truth_provider: TileProvider | None = None
+
+    def read_only_provider(
+        chart: Any,
+        tile_row: int,
+        tile_col: int,
+        r0_cell: int,
+        c0_cell: int,
+        r1_cell: int,
+        c1_cell: int,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
+        nonlocal truth_provider
+        if truth_provider is None:
+            truth_provider = make_truth_tile_provider(pdir, pixels_per_cell=store.pixels_per_cell)
+        return truth_provider(chart, tile_row, tile_col, r0_cell, c0_cell, r1_cell, c1_cell)
+
+    # Query without writing fallback tiles into the persistent store:
+    # check coverage first, then sample persisted tiles + in-memory truth fallback.
+    out_px = max(64, min(1024, size))
+    orig_put = store.put_tile
+
+    def _noop_put(*_args: Any, **_kwargs: Any) -> Any:
+        return None
+
+    store.put_tile = _noop_put  # type: ignore[method-assign]
+    try:
+        res = store.query_window(
+            lat,
+            lon,
+            span_km,
+            tier_id=tier_spec.tier_id,
+            profile_id=profile,
+            provider=read_only_provider,
+            output_px=out_px,
+        )
+    finally:
+        store.put_tile = orig_put  # type: ignore[method-assign]
+
+    if res.tiles_hit == 0:
+        return Response(status_code=204)
+
+    buf = io.BytesIO()
+    np.save(buf, res.elevation_m.astype(np.float32))
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/octet-stream",
+        headers={
+            "X-Refinement-Tiles-Hit": str(res.tiles_hit),
+            "X-Refinement-Charts-Used": ",".join(res.charts_used),
+        },
     )

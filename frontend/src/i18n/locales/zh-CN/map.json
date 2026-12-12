@@ -735,6 +735,21 @@
     }
   },
   "packs": {
+    "repo": {
+      "title": "全球细化仓库",
+      "conditioningReady": "条件场就绪",
+      "conditioningMissing": "未建条件场",
+      "tierLabel": "细化档位",
+      "tierHint": "有细化瓦片的位置显示该档位，其余位置自动回退到上一级真值。",
+      "tier": {
+        "truth": "真值 5km",
+        "90m": "精细 90m",
+        "30m": "极精细 30m"
+      },
+      "tilesTotal": "已落盘 {{count}} 块瓦片",
+      "selectionCovered": "当前选区已覆盖",
+      "selectionUncovered": "当前选区未细化"
+    },
     "inputs": {
       "mapElevation": "底图",
       "conditions": "TD 细化输入",
