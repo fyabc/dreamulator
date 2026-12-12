@@ -192,6 +192,16 @@ def _load_earth_bsc5_catalog() -> tuple[tuple[str, str, float, float, float, int
     )
 
 
+@lru_cache(maxsize=1)
+def load_earth_constellations() -> dict[str, object] | None:
+    """Load bundled IAU 88 constellations matched to the Earth star catalog."""
+    path = Path(__file__).parent / "data" / "earth_constellations.json"
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else None
+
+
 def sky_background_from_neighborhood(nb: GalaxyNeighborhood) -> dict[str, object]:
     """Convert a GalaxyNeighborhood into the SkyBackground payload consumed by Sky Map."""
     stars: list[dict[str, object]] = []
@@ -221,7 +231,8 @@ def sky_background_from_neighborhood(nb: GalaxyNeighborhood) -> dict[str, object
         )
 
     # Earth (Milky Way) uses the bundled public-domain Yale BSC5 real star catalog (4,103 stars,
-    # V <= 5.8), skipping entries that duplicate already-named anchor/bright stars (< 0.25 deg).
+    # V <= 5.8). Match BSC5 entries against named anchor/bright stars (< 0.25 deg) to enrich
+    # them with full MK spectral types (e.g. M1.5Iab instead of bare 'M') and skip duplicates.
     if nb.galaxy.name == "Milky Way":
         named_units = np.array([s["unit"] for s in stars], dtype=np.float64)
         cos_dup = math.cos(math.radians(0.25))
@@ -233,7 +244,10 @@ def sky_background_from_neighborhood(nb: GalaxyNeighborhood) -> dict[str, object
             uz = math.sin(dec_r)
             if len(named_units) > 0:
                 dots = named_units[:, 0] * ux + named_units[:, 1] * uy + named_units[:, 2] * uz
-                if float(dots.max()) >= cos_dup:
+                best_idx = int(np.argmax(dots))
+                if float(dots[best_idx]) >= cos_dup:
+                    if sp_type:
+                        stars[best_idx]["spectral_class"] = sp_type
                     continue
             stars.append(
                 {

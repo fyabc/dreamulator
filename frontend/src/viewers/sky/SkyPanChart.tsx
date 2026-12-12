@@ -101,6 +101,21 @@ export default function SkyPanChart({
 
   const projector = useMemo(() => panProjector(width, height, clampLook(look)), [width, height, look])
 
+  const cultureStarIds = useMemo(() => {
+    const ids = new Set<string>()
+    if (cultureOn && culture) {
+      for (const c of culture.cultures) {
+        for (const a of c.asterisms) {
+          for (const [s1, s2] of a.lines) {
+            ids.add(s1)
+            ids.add(s2)
+          }
+        }
+      }
+    }
+    return ids
+  }, [culture, cultureOn])
+
   const { markers } = useMemo(
     () =>
       buildMarkers(
@@ -321,6 +336,16 @@ export default function SkyPanChart({
       </defs>
       {/* Sky + grids (ground covers the below-horizon parts) */}
       <rect x={0} y={0} width={width} height={height} fill="#030308" />
+      {cultureOn && culture && background && (
+        <SkyCultureLayer
+          culture={culture}
+          background={background}
+          rotation={eclRotation}
+          project={(v) => projector.projectDir(v)}
+          interactive
+          selectedBgId={selectedBgId}
+        />
+      )}
       {backgroundOn && background && (
         <SkyBackgroundLayer
           background={background}
@@ -330,16 +355,7 @@ export default function SkyPanChart({
           height={height}
           interactive
           selectedBgId={selectedBgId}
-        />
-      )}
-      {cultureOn && culture && background && (
-        <SkyCultureLayer
-          culture={culture}
-          background={background}
-          rotation={eclRotation}
-          project={(v) => projector.projectDir(v)}
-          interactive
-          selectedBgId={selectedBgId}
+          extraSelectableIds={cultureStarIds}
         />
       )}
       {gridLayers.map((layer, i) => (

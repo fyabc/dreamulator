@@ -44,7 +44,7 @@ export default function SkyObjectInspector({
     for (const [a, b] of asterism.lines) {
       for (const id of [a, b]) {
         if (members.has(id)) continue
-        const star = background?.stars.find((s) => s.id === id && s.source === 'authored')
+        const star = background?.stars.find((s) => s.id === id)
         const dso = star ? undefined : background?.deep_sky.find((d) => d.id === id)
         members.set(
           id,
