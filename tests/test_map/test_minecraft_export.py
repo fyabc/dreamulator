@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 
 
 def test_export_elevation_to_minecraft_writes_valid_level_and_mca(tmp_path: Path) -> None:
-    # 64x64 synthetic rolling landmass + central peak + ocean corner
+    # 64x64 synthetic rolling landmass + gentle hill + ocean strip
     yy, xx = np.mgrid[0:64, 0:64]
     elev = (
-        180.0 + 600.0 * np.exp(-((xx - 32) ** 2 + (yy - 32) ** 2) / 500.0) - 350.0 * (xx < 12)
+        60.0 + 90.0 * np.exp(-((xx - 38) ** 2 + (yy - 32) ** 2) / 260.0) - 100.0 * (xx < 10)
     ).astype(np.float32)
 
     save_dir = tmp_path / "mc_test"
