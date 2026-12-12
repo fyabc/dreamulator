@@ -263,6 +263,11 @@
     "readOnlyLabel": "只读",
     "inheritedLabel": "继承上游设定",
     "grid": "网格单元数",
+    "gridPresets": {
+      "draft50k": "草稿 5万",
+      "standard200k": "标准 20万",
+      "custom": "自定义"
+    },
     "help": "这个数值决定正式构建将全球表面划分为多少个单元。单元越多，计算通常越慢，也越占内存。",
     "range": "{{min}} 至 {{max}} 个单元",
     "source": "正式输入文件：",
