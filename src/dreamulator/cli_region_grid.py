@@ -289,3 +289,80 @@ def region_export(
     (output / "window.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     h_px, w_px = res.elevation_m.shape
     console.print(f"Exported {h_px}x{w_px} window to [bold]{output}[/bold]")
+
+
+def region_minecraft(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
+    lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
+    output: Annotated[
+        Path, typer.Option("-o", "--output", help="Output Minecraft Java save directory.")
+    ],
+    span_km: Annotated[float, typer.Option("--span-km", help="Window width/height in km.")] = 100.0,
+    tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "90m",
+    profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
+    size: Annotated[
+        int, typer.Option("--size", help="World side length in blocks (multiple of 16).")
+    ] = 512,
+    vert_scale: Annotated[
+        float | None,
+        typer.Option(
+            "--vert-scale", help="Meters per vertical block (default: auto-fit Y=62..285)."
+        ),
+    ] = None,
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override worlds directory.")
+    ] = None,
+) -> None:
+    """Export a region window from the refinement repository as a playable MC Java world."""
+    from dreamulator.map.minecraft_export import export_elevation_to_minecraft
+    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import get_tier, make_truth_tile_provider
+
+    tier_spec = get_tier(tier)
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    cond_dir = planet_dir / "refinement" / "conditioning"
+    if not (cond_dir / "conditioning.json").is_file():
+        grid, _, manifest = build_global_conditioning(
+            planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+        )
+    else:
+        grid, _, manifest = load_global_conditioning(cond_dir)
+
+    repo_dir = planet_dir / "refinement" / "store"
+    store = (
+        RefinementStore.open(repo_dir)
+        if (repo_dir / "store.json").is_file()
+        else RefinementStore(
+            repo_dir,
+            grid,
+            planet_id=planet_dir.name,
+            conditioning_sha256=str(manifest.get("truth_sha256", "")),
+            pixels_per_cell=tier_spec.pixels_per_cell,
+        )
+    )
+    provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
+    res = store.query_window(
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id=profile,
+        provider=provider,
+        output_px=max(64, (size // 16) * 16),
+    )
+    summary = export_elevation_to_minecraft(
+        res.elevation_m,
+        output,
+        world_name=f"{world}-{tier_spec.tier_id} ({lat:.1f}, {lon:.1f})",
+        vertical_scale_m_per_block=vert_scale,
+    )
+    console.print(
+        f"Exported Minecraft world [bold]{summary.blocks_x}x{summary.blocks_z}[/bold] blocks "
+        f"({summary.chunks_x}x{summary.chunks_z} chunks, {summary.regions_written} region(s), "
+        f"v_scale={summary.vertical_scale_m_per_block} m/block, spawn={summary.spawn_xyz}) "
+        f"to [bold]{output}[/bold]"
+    )
