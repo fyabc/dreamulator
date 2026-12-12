@@ -19,6 +19,7 @@ const DEFAULT_LAYER_OPACITIES: LayerOpacities = {
   soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0,
   precipitationError: 0, pressureError: 0, windError: 0, currentError: 0,
   pressure: 0, slp: 0, habitable: 0, agriculture: 0,
+  epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0,
 }
 
 /** True when the layer kind participates in a single-slot (radio) UI. */
@@ -40,7 +41,7 @@ export function initialLayerState(layerParam: string | null, isEarth: boolean): 
   const entry = layerParam
     ? LAYER_HELP.find(
         (l) => l.id === layerParam &&
-          !l.devOnly && !l.experimentalOnly && !l.monthlyOnly &&
+          !l.devOnly && !l.experimentalOnly && !l.monthlyOnly && !l.epsOnly &&
           (!l.earthOnly || isEarth),
       )
     : undefined

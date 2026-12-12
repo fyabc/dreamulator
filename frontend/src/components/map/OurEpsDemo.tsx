@@ -11,9 +11,14 @@ import { LabStartButton } from '../../playground/LabStartButton'
 import { LabRunSection } from '../../playground/LabRunSection'
 import { LabClimateMeans, LabReadoutRow } from '../../playground/LabReadout'
 import AtlasIcon from '../AtlasIcon'
-import { epsTemperatureField, epsWindSpeedAt, type EpsMeanFrame } from '../../playground/epsLiveClimate'
-import { activeMainLayerId } from './layerStateInit'
+import { epsWindSpeedAt, type EpsMeanFrame } from '../../playground/epsLiveClimate'
 import MonthlyBarChart from './MonthlyBarChart'
+import { epsDiagnosticScale, epsMapFieldLabel, epsScalarScale, hasEpsMapField, isEpsHydrologyLayer,
+  type EpsHydrologyLayer } from '../../viewers/map/epsScalarLayers'
+import type { MonthlyLayer } from './climateTime'
+import { epsDiagnosticLevels, epsMapDiagnosticValues, isEpsMapDiagnostic } from '../../eps/mapDiagnostics'
+import { SIGMA_CENTERS } from '../../eps/sigmaColumn'
+import { scalarColor } from '../../viewers/map/scalarLayers'
 
 export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, onClear, settings, adoption }: {
   trial: OurEpsDemo
@@ -110,7 +115,7 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, on
       {trial.error && <p className="break-words text-red-200" role="alert">{trial.error}</p>}
       {trial.initialization?.fallback === 'zeroCo2' &&
         <p className="text-amber-200" role="status">{t('epsPreview.initialization.zeroCo2')}</p>}
-      {trial.period !== 'current' && !trial.windSpeedAvailable &&
+      {trial.period !== 'current' && !hasEpsMapField(trial.displayed?.frame, 'windSpeed') &&
         <p className="text-gray-400">{t('epsPreview.windSpeedUnavailable')}</p>}
       {trial.exportStatus === 'failed' && <p role="alert" className="text-red-200">{t('epsPreview.runBar.exportFailed')}</p>}
       {trial.checkpointError &&
@@ -171,41 +176,43 @@ export function EpsResolutionPicker({ value, onChange }: {
 }
 
 const modelMonths = Array.from({ length: 12 }, (_, index) => index + 1)
-const temperatureKinds = ['air2m', 'surface', 'lowest'] as const
 
 /** Select the field and sampling period for the active EPS climate layer. */
 export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
   const { t } = useTranslation('playground')
-  const layer = activeMainLayerId(trial.layers)
-  if (layer !== 'temperature' && layer !== 'windSpeed') return null
-  const frame = trial.displayed?.frame
-  const temperature = layer === 'temperature'
+  const field = trial.mapField
+  if (!field) return null
+  const levels = isEpsMapDiagnostic(field) ? epsDiagnosticLevels(field) : 1
   const showMonth = trial.period === 'monthly'
-  const monthsAvailable = modelMonths.some(month => trial.monthlyMeans[month])
+  const monthsAvailable = modelMonths.some(trial.hasDataAt)
+  const currentAvailable = trial.hasDataAt('current')
+  const annualAvailable = trial.hasDataAt('annual')
   const segment = 'min-h-9 rounded px-2 text-xs focus-visible:outline focus-visible:outline-neon-cyan lg:text-sm'
   const active = 'bg-space-surface font-semibold text-gray-100 ring-1 ring-inset ring-neon-cyan/30'
   const idle = 'text-gray-300 hover:bg-space-surface disabled:opacity-40 disabled:hover:bg-transparent'
   return <div className="inline-flex min-w-0 shrink-0 flex-wrap items-center gap-1.5">
     <select aria-label={t('epsPreview.world.mapField')}
-      title={t(temperature ? `epsPreview.world.temperatureFields.${trial.temperatureKind}` : 'epsPreview.world.windSpeedField')}
-      value={temperature ? trial.temperatureKind : 'windSpeed'} disabled={!temperature}
+      title={t(epsMapFieldLabel(field))} value={field}
       onChange={event => {
-        const kind = temperatureKinds.find(option => option === event.target.value)
-        if (kind) trial.setTemperatureKind(kind)
+        const value = event.target.value
+        const option = trial.mapFieldOptions.find(candidate => candidate === value)
+        if (option) trial.selectMapField(option)
       }}
       className={`${segment} max-w-32 border border-space-border bg-space-bg text-gray-200 disabled:cursor-default`}>
-      {temperature ? temperatureKinds.map(kind => {
-        const available = Boolean(frame && epsTemperatureField(frame, kind))
-        return <option key={kind} value={kind} disabled={!available}
-          title={t(available ? `epsPreview.world.temperatureFields.${kind}` : 'epsPreview.world.temperatureUnavailable')}>
-          {t(`epsPreview.world.temperatureFieldsShort.${kind}`)}
-        </option>
-      }) : <option value="windSpeed">{t('help:layer.windSpeed.label')}</option>}
+      {trial.mapFieldOptions.map(option => <option key={option} value={option} disabled={!trial.hasMapField(option)}>
+        {t(epsMapFieldLabel(option, true))}
+      </option>)}
     </select>
+    {levels > 1 && <select aria-label={t('epsPreview.diagnostics.level')}
+      className={`${segment} border border-space-border bg-space-bg text-gray-200`}
+      value={trial.diagnosticLevel} onChange={event => trial.setDiagnosticLevel(Number(event.target.value))}>
+      {SIGMA_CENTERS.map((sigma, index) => <option key={sigma} value={index + 1}>σ {sigma.toFixed(2)}</option>)}
+    </select>}
     <div role="group" aria-label={t('epsPreview.timeView')}
       className="inline-flex shrink-0 items-center gap-0.5 rounded border border-space-border bg-space-bg p-0.5">
-      <button type="button" aria-pressed={trial.period === 'current'} onClick={() => trial.selectPeriod('current')}
-        className={`${segment} ${trial.period === 'current' ? active : idle}`}>
+      <button type="button" aria-pressed={trial.period === 'current'} disabled={!currentAvailable}
+        title={currentAvailable ? undefined : t('epsPreview.diagnostics.currentUnavailable')}
+        onClick={() => trial.selectPeriod('current')} className={`${segment} ${trial.period === 'current' ? active : idle}`}>
         {t('epsPreview.current')}
       </button>
       <select aria-label={t('epsPreview.monthly')} disabled={!monthsAvailable}
@@ -215,11 +222,11 @@ export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
         className={`${segment} min-w-0 max-w-36 ${showMonth ? active : `bg-space-bg ${idle}`}`}>
         <option value="" hidden disabled>{t('epsPreview.monthly')}</option>
         {modelMonths.map(month => (
-          <option key={month} value={month} disabled={!trial.monthlyMeans[month]}>{t('epsPreview.calendarMonth', { month })}</option>
+          <option key={month} value={month} disabled={!trial.hasDataAt(month)}>{t('epsPreview.calendarMonth', { month })}</option>
         ))}
       </select>
-      <button type="button" aria-pressed={trial.period === 'annual'} disabled={!trial.annualMean}
-        title={t(trial.annualMean ? 'epsPreview.annual' : 'epsPreview.firstAnnualMean')}
+      <button type="button" aria-pressed={trial.period === 'annual'} disabled={!annualAvailable}
+        title={t(annualAvailable ? 'epsPreview.annual' : 'epsPreview.firstAnnualMean')}
         onClick={() => trial.selectPeriod('annual')} className={`${segment} ${trial.period === 'annual' ? active : idle}`}>
         {t('epsPreview.annual')}
       </button>
@@ -229,21 +236,31 @@ export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
 
 type EpsPoint = { lat: number; lon: number }
 type SampleEpsTemperature = (lat: number, lon: number, mean?: EpsMeanFrame) => number | null
+type SampleEpsHydrology = (layer: EpsHydrologyLayer, lat: number, lon: number, mean?: EpsMeanFrame) => number | null
+type SampleEpsDiagnostic = (lat: number, lon: number, mean?: EpsMeanFrame) => number | null
 
 /** Use the active field's monthly averages and the same point sampler as the map. */
-function EpsMonthlyChart({ trial, point, sampleTemperature }: {
-  trial: OurEpsDemo; point: EpsPoint | null; sampleTemperature: SampleEpsTemperature
+function EpsMonthlyChart({ trial, point, sampleTemperature, sampleHydrology, sampleDiagnostic }: {
+  trial: OurEpsDemo; point: EpsPoint | null; sampleTemperature: SampleEpsTemperature; sampleHydrology: SampleEpsHydrology
+  sampleDiagnostic: SampleEpsDiagnostic
 }) {
   const { t } = useTranslation('map')
-  const layer = activeMainLayerId(trial.layers)
-  if (layer !== 'temperature' && layer !== 'windSpeed') return null
+  const field = trial.mapField
+  if (!field) return null
+  const diagnostic = isEpsMapDiagnostic(field) ? field : null
   const kind = trial.temperatureKind
   const index = point && trial.displayed?.live.cellIndex(point.lat, point.lon)
   const means = modelMonths.map(month => {
     const frame = trial.monthlyMeans[month]?.frame
     if (!frame) return NaN
     const means = frame.mapGlobalMeans
-    if (layer === 'windSpeed') return (index == null ? means?.windSpeedMs : epsWindSpeedAt(frame, index)) ?? NaN
+    if (diagnostic) return (point ? sampleDiagnostic(point.lat, point.lon, frame)
+      : epsMapDiagnosticValues(frame.diagnosticGlobalMeans, diagnostic, trial.diagnosticLevel)?.[0]) ?? NaN
+    if (isEpsHydrologyLayer(field)) {
+      if (point) return sampleHydrology(field, point.lat, point.lon, frame) ?? NaN
+      return (field === 'precipitation' ? means?.precipitationMm : means?.seaLevelPressureHpa) ?? NaN
+    }
+    if (field === 'windSpeed') return (index == null ? means?.windSpeedMs : epsWindSpeedAt(frame, index)) ?? NaN
     if (point) return sampleTemperature(point.lat, point.lon, frame) ?? NaN
     if (kind === 'air2m') return frame.globalMeans?.airTemperature2mC ?? NaN
     return (kind === 'lowest' ? means?.lowestTemperatureC : means?.surfaceTemperatureC) ?? NaN
@@ -251,27 +268,42 @@ function EpsMonthlyChart({ trial, point, sampleTemperature }: {
   if (!means.some(Number.isFinite)) {
     return <p className="text-[11px] text-gray-400">{t('playground:epsPreview.firstMonth')}</p>
   }
-  const label = t(layer === 'temperature' ? `playground:epsPreview.world.temperatureFields.${kind}` : 'help:layer.windSpeed.label')
+  const label = t(epsMapFieldLabel(field))
   const title = point
     ? t('time.cellValue', { layer: label, lat: point.lat.toFixed(1), lon: point.lon.toFixed(1) })
     : t('time.globalMean', { layer: label })
+  const annualAvailable = trial.hasDataAt('annual')
+  const currentAvailable = trial.hasDataAt('current')
+  const pressure = field === 'slp' ? epsScalarScale(field, 'monthly', trial.runEnvironment?.forcing.seaLevelPressurePa)
+    : field === 'surfacePressure' ? epsDiagnosticScale(field, trial.runEnvironment?.forcing.seaLevelPressurePa) : null
+  const standardLayer: MonthlyLayer = isEpsHydrologyLayer(field) || field === 'windSpeed' ? field : 'temperature'
+  const scale = diagnostic && epsDiagnosticScale(diagnostic, trial.runEnvironment?.forcing.seaLevelPressurePa)
+  const style = scale ? { layer: 'epsDiagnostics' as const,
+    unit: scale.unit === 'mm/day' ? t('playground:epsPreview.world.precipitationRateUnit') : scale.unit,
+    color: (value: number) => scalarColor(scale, value) }
+    : { layer: standardLayer, color: pressure ? (value: number) => scalarColor(pressure, value) : undefined }
   return <MonthlyBarChart
-    series={{ layer, means, title, first: 0, labelAt: month => t('playground:epsPreview.calendarMonth', { month: month + 1 }) }}
+    series={{ ...style, means, title, first: 0, labelAt: month => t('playground:epsPreview.calendarMonth', { month: month + 1 }),
+      baseline: pressure ? Math.min(...means.filter(Number.isFinite)) - 1 : undefined }}
     selectedIndex={typeof trial.selection === 'number' ? trial.selection - 1 : null}
     onSelectMonth={month => trial.selectPeriod(month + 1)}
-    onClearMonth={() => trial.selectPeriod(trial.annualMean ? 'annual' : 'current')}
-    returnHint={trial.annualMean ? undefined : t('playground:epsPreview.chartReturnCurrent')}
+    onClearMonth={annualAvailable || currentAvailable ? () => trial.selectPeriod(annualAvailable ? 'annual' : 'current') : undefined}
+    returnHint={annualAvailable ? undefined : t(currentAvailable ? 'playground:epsPreview.chartReturnCurrent' : 'time.chartHint')}
   />
 }
 
 /** Show the run controls above the monthly chart and keep point readings in the cell inspector. */
-export function EpsMapReadings({ trial, point, sampleTemperature, koppenYear }: { trial: OurEpsDemo;
-  point: EpsPoint | null; sampleTemperature: SampleEpsTemperature; koppenYear?: number }) {
+export function EpsMapReadings({ trial, point, sampleTemperature, sampleHydrology, sampleDiagnostic, koppenYear }: { trial: OurEpsDemo;
+  point: EpsPoint | null; sampleTemperature: SampleEpsTemperature; sampleHydrology: SampleEpsHydrology;
+  sampleDiagnostic: SampleEpsDiagnostic; koppenYear?: number }) {
   const { t, i18n } = useTranslation('playground')
   const koppen = trial.layers.layers.koppen > 0
   const frame = koppen ? trial.result?.frame : trial.displayed?.frame
   const date = frame?.kind === 'instantaneous' ? frame.modelDate : undefined
   const mean = frame?.kind === 'mean' ? frame : undefined
+  const showingDiagnostic = isEpsMapDiagnostic(trial.mapField)
+  const periods = (showingDiagnostic ? mean?.diagnosticPeriods : mean?.periods) ?? 0
+  const sampleSteps = showingDiagnostic ? mean?.diagnosticSampleSteps : mean?.sampleSteps
   const paused = trial.status === 'paused'
   const pausing = trial.status === 'pausing'
   const period = koppen ? 'current' : trial.period
@@ -292,24 +324,26 @@ export function EpsMapReadings({ trial, point, sampleTemperature, koppenYear }: 
         <div className="flex justify-between gap-1">
           <dt className="shrink-0 text-gray-500">{t(mean ? 'epsPreview.samplePeriod' : 'epsPreview.time')}</dt>
           <dd className="text-right">{mean
-            ? t(mean.month === null ? 'epsPreview.annualSamples' : 'epsPreview.monthSamples', { month: mean.month, count: mean.periods })
+            ? t(mean.month === null ? 'epsPreview.annualSamples' : 'epsPreview.monthSamples', { month: mean.month, count: periods })
             : date ? t('epsPreview.mapModelTime', { ...date, hour: String(date.hour).padStart(2, '0'),
               minute: String(date.minute).padStart(2, '0') }) : '—'}</dd>
         </div>
         <FieldValue label={t(mean ? 'epsPreview.sampleSteps' : 'epsPreview.step')}>
-          <span data-testid="eps-step">{frame ? (mean?.sampleSteps ?? frame.step).toLocaleString(i18n.language) : '—'}</span>
+          <span data-testid="eps-step">{frame ? (sampleSteps ?? frame.step).toLocaleString(i18n.language) : '—'}</span>
         </FieldValue>
       </dl>
     </section>
     {koppen ? <p role="status">
       {koppenYear ? t('epsPreview.world.koppenYear', { year: koppenYear }) : t('epsPreview.world.koppenPreparing')}
-    </p> : <EpsMonthlyChart trial={trial} point={point} sampleTemperature={sampleTemperature} />}
+    </p> : <EpsMonthlyChart trial={trial} point={point} sampleTemperature={sampleTemperature}
+      sampleHydrology={sampleHydrology} sampleDiagnostic={sampleDiagnostic} />}
   </div>
 }
 
 /** Show the displayed EPS snapshot's point values in the shared climate section. */
-export function EpsCellClimate({ trial, point, sampleTemperature, koppen }: {
-  trial: OurEpsDemo; point: EpsPoint; sampleTemperature: SampleEpsTemperature
+export function EpsCellClimate({ trial, point, sampleTemperature, sampleHydrology, sampleDiagnostic, koppen }: {
+  trial: OurEpsDemo; point: EpsPoint; sampleTemperature: SampleEpsTemperature; sampleHydrology: SampleEpsHydrology
+  sampleDiagnostic: SampleEpsDiagnostic
   koppen: { code: string; year: number } | null
 }) {
   const { t } = useTranslation('playground')
@@ -350,14 +384,20 @@ export function EpsCellClimate({ trial, point, sampleTemperature, koppen }: {
 
   const { frame } = view
   const mean = frame.kind === 'mean' ? frame : undefined
-  const surface = mean?.surfaceClimate
-  const seaLevelPressure = surface?.seaLevelPressureHpa?.[sample.index]
+  const precipitation = sampleHydrology('precipitation', point.lat, point.lon, koppenLayer ? mean : undefined)
+  const seaLevelPressure = sampleHydrology('slp', point.lat, point.lon, koppenLayer ? mean : undefined)
   const speed = epsWindSpeedAt(frame, sample.index)
   const temperature = sampleTemperature(point.lat, point.lon, koppenLayer ? mean : undefined)
+  const field = isEpsMapDiagnostic(trial.mapField) ? trial.mapField : null
+  const diagnostic = field ? sampleDiagnostic(point.lat, point.lon) : null
+  const diagnosticUnit = field && epsDiagnosticScale(field).unit
   const periodLabel = mean?.month != null ? t('epsPreview.calendarMonth', { month: mean.month }) : t(`epsPreview.${period}`)
   return <>
     <FieldGroup icon="climate" defaultOpen label={`${climateLabel} · ${periodLabel}`}>
       {classification}
+      {field && diagnostic != null && Number.isFinite(diagnostic) && <FieldValue label={t(epsMapFieldLabel(field))}>
+        {diagnostic.toFixed(1)} {diagnosticUnit === 'mm/day' ? t('epsPreview.world.precipitationRateUnit') : diagnosticUnit}
+      </FieldValue>}
       {temperature !== null && <TemperatureRow monthly={period === 'monthly'} value={temperature}
         label={t(`epsPreview.world.temperatureFields.${kind}`)} />}
       {extremes && <>
@@ -365,10 +405,14 @@ export function EpsCellClimate({ trial, point, sampleTemperature, koppen }: {
         <HottestColdestRow maxC={extremes.maxC} minC={extremes.minC}
           hint={`${t('map:tooltip.hottestColdest')} · ${yearLabel}`} />
       </>}
-      {surface && <FieldValue label={t('map:inspector.precipTotal')}
-        hint={t(period === 'annual' ? 'epsPreview.world.annualPrecipitationHelp' : 'epsPreview.world.monthPrecipitationHelp')}>
-        {Math.round(surface.precipitationMm[sample.index])} mm
-      </FieldValue>}
+      {precipitation !== null && (period === 'current'
+        ? <FieldValue label={t('epsPreview.world.precipitationLabels.current')}>
+          {precipitation.toFixed(1)} {t('epsPreview.world.precipitationRateUnit')}
+        </FieldValue>
+        : <FieldValue label={t('map:inspector.precipTotal')}
+          hint={t(period === 'annual' ? 'epsPreview.world.annualPrecipitationHelp' : 'epsPreview.world.monthPrecipitationHelp')}>
+          {Math.round(precipitation)} mm
+        </FieldValue>)}
       {seaLevelPressure != null && <FieldValue label={t('map:inspector.slpAbsolute')}>
         {seaLevelPressure.toFixed(1)} hPa
       </FieldValue>}

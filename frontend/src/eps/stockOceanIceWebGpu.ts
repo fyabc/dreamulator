@@ -199,6 +199,8 @@ export async function createStockOceanIceWebGpu(device: GPUDevice, config: Stock
 
   return { replay, uploadState, uploadForcing, encode, encodeForcing, encodeCommit, encodeReadback, readState, readSnapshot, stateOutput: next,
     iceFractionView: { buffer: next, offsetBytes: stateFields.indexOf('atmosphereIceFraction') * points * floatBytes },
+    diagnosticPlanes: { thickness: stateFields.indexOf('thicknessM'), snow: stateFields.indexOf('snowWaterKgPerM2'),
+      melt: statePlanes + diagnosticFields.indexOf('snowMeltKgPerM2') },
     /** Release the ocean buffers after the hardware comparison. */
     destroy() {
       destroyed = true

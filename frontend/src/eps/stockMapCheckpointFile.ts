@@ -4,7 +4,9 @@ import { stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckp
 import { validGcmInitialization } from './mapInitialization'
 
 const fileFormat = 'dreamulator-eps-checkpoint-v1'
-const fileLimit = 64 * 1024 ** 2
+// A T42 checkpoint can include all ten levels of four atmospheric fields
+// in each stored model month and each climatology slot.
+const fileLimit = 128 * 1024 ** 2
 
 /** Keep the solver state and typed monthly fields together in a portable file. */
 export function encodeStockMapCheckpointFile(checkpoint: StockMapCheckpoint) {

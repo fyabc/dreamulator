@@ -1,3 +1,5 @@
+import type { EpsOnlyLayer } from './epsScalarLayers'
+
 /**
  * TypeScript types for the map subsystem.
  * Mirrors the Python models in src/dreamulator/map/models.py.
@@ -218,7 +220,7 @@ export type ColorMode =
   | 'ucc' | 'currents' | 'winds' | 'windSpeed' | 'biomes' | 'npp' | 'domesticable' | 'soil' | 'provinces'
   | 'temperature' | 'precipitation' | 'temperatureError' | 'precipitationError'
   | 'pressureError' | 'windError' | 'currentError' | 'pressure' | 'slp' | 'habitable'
-  | 'agriculture'
+  | 'agriculture' | EpsOnlyLayer
 
 // ---------------------------------------------------------------------------
 // Layer visibility state

@@ -53,13 +53,15 @@ export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official:
     [mesh, monthly, hasUcc, hasDisplay])
   const windSpeedMonthlyOnly = useMemo(() => !hasAnnualWind(mesh), [mesh])
   const changeOfficial = useCallback((next: LayerState) => setOfficial(withWindSpeedArrows(official, next)), [official, setOfficial])
-  const windSpeedAvailable = trial.epsDemo?.windSpeedAvailable
   const koppenAvailable = Boolean(trial.epsDemo?.koppenYear)
+  const epsLayers = trial.epsDemo?.availableLayers
+  const showLowestWind = trial.epsDemo?.showLowestWind
   const epsAvailable = useMemo(() => new Set<ColorMode>([
-    ...epsStaticLayers.filter(layer => available.has(layer)), 'temperature', 'winds',
-    ...(windSpeedAvailable ? ['windSpeed' as const] : []),
+    ...epsStaticLayers.filter(layer => available.has(layer)), 'temperature',
+    ...(showLowestWind ? ['winds' as const] : []),
     ...(koppenAvailable ? ['koppen' as const] : []),
-  ]), [available, windSpeedAvailable, koppenAvailable])
+    ...(epsLayers ?? []),
+  ]), [available, epsLayers, koppenAvailable, showLowestWind])
   if (trial.epsDemo) return {
     state: trial.epsDemo.layers, onChange: trial.epsDemo.setLayers, available: epsAvailable,
     trialInspectionLayer: inspectionLayerId(trial.epsDemo.layers), windSpeedMonthlyOnly: false,

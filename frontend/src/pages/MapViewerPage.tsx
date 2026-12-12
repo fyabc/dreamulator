@@ -189,14 +189,12 @@ export default function MapViewerPage() {
     backSearch.set('tab', 'climate')
     if (selectedPlanet) backSearch.set('planet', selectedPlanet)
   }
-  const epsTemperatureLabel = epsDemo
-    ? t('playground:epsPreview.world.temperatureMap', { field: t(`playground:epsPreview.world.temperatureFields.${epsDemo.temperatureKind}`), period: t(`playground:epsPreview.${epsDemo.period}`) })
-    : undefined
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
   const epsPoint = selectedCells.size === 1 ? selectedCellData : cursor
   const inspection = <div className="space-y-3">
-    {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} koppenYear={epsMap.koppenYear} point={epsPoint} />}
+    {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
+      sampleDiagnostic={epsMap.sampleDiagnostic} koppenYear={epsMap.koppenYear} point={epsPoint} />}
     {!epsDemo && showTimeControl && <div className="border-b border-space-border pb-3">
       <MapTimeControl mesh={cvtMesh}
         layer={inspectionLayer}
@@ -205,7 +203,8 @@ export default function MapViewerPage() {
     </div>}
     <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
     climateDetails={epsDemo && epsPoint
-      ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature}
+      ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
+        sampleDiagnostic={epsMap.sampleDiagnostic}
           koppen={epsMap.sampleKoppen(epsPoint.lat, epsPoint.lon)} /> : undefined}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanetName} selectedCells={selectedCellObjects}
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
@@ -217,14 +216,14 @@ export default function MapViewerPage() {
   )
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
-    epsPreview={Boolean(epsDemo)} epsWindSpeedAvailable={epsDemo?.windSpeedAvailable}
+    epsPreview={Boolean(epsDemo)}
     epsKoppenAvailable={Boolean(epsDemo?.koppenYear)}
     windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
     temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
   const legend = (inline = false) => !cleanMode && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
-    epsWindSpeedLabel={epsDemo ? t(`playground:epsPreview.world.windSpeedLabels.${epsDemo.period}`) : undefined}
-    epsTemperatureLabel={epsTemperatureLabel} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
+    eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
+      seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
     monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
 
   if (!worldName) {

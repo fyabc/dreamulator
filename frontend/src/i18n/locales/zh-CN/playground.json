@@ -34,7 +34,11 @@
       "eps": "本次运行的参数已锁定。停止或清除后可修改。"
     },
     "globalMeans": "全球平均",
-    "meanPeriod": { "live": "当前", "monthly": "所选月", "annual": "年均" },
+    "meanPeriod": {
+      "live": "当前",
+      "monthly": "所选月",
+      "annual": "年均"
+    },
     "meanTemperature": "气温",
     "meanTemperature2m": "2 米气温",
     "meanPrecipitation": "降水",
@@ -102,6 +106,57 @@
   },
   "badge": "实验",
   "epsPreview": {
+    "diagnostics": {
+      "help": "从顶栏选择要显示的变量。",
+      "waterHelp": "查看总降水、两种降水分量、蒸发和陆地径流。",
+      "pressureHelp": "在地表气压和海平面气压之间切换。",
+      "lowestWind": "最低层",
+      "level": "大气模式层",
+      "currentUnavailable": "当前帧尚无该数据，续跑后可查看。",
+      "layers": {
+        "precipitation": "水循环",
+        "windSpeed": "风场",
+        "epsClouds": "云量",
+        "slp": "气压",
+        "epsMoisture": "湿度",
+        "epsIce": "冰雪",
+        "epsRadiation": "辐射",
+        "epsSurfaceEnergy": "地表能量"
+      },
+      "fields": {
+        "surfacePressure": "地表气压",
+        "cloudCover": "总云量",
+        "waterVapor": "整层水汽",
+        "relativeHumidity": "最低层相对湿度",
+        "layerTemperature": "分层气温",
+        "layerWind": "分层风速",
+        "jet": "急流风速",
+        "layerHumidity": "分层比湿",
+        "layerCloud": "分层云量",
+        "convectivePrecipitation": "对流降水",
+        "largeScalePrecipitation": "大尺度降水",
+        "evaporation": "蒸发",
+        "runoff": "陆地径流",
+        "soilWater": "土壤含水量",
+        "seaIce": "海冰覆盖率",
+        "seaIceThickness": "海冰厚度",
+        "snowWater": "积雪水当量",
+        "snowfall": "降雪",
+        "snowmelt": "融雪",
+        "solarZenithCosine": "太阳天顶角余弦",
+        "albedo": "地表反照率",
+        "outgoingLongwave": "出射长波",
+        "toaNet": "大气顶净辐射",
+        "toaSolar": "大气顶净短波",
+        "toaThermal": "大气顶净长波",
+        "surfaceNet": "地表净热通量",
+        "surfaceSolar": "地表净短波",
+        "surfaceThermal": "地表净长波",
+        "sensibleHeat": "地表感热通量",
+        "latentHeat": "地表潜热通量"
+      }
+    },
+
     "open": "打开 EPS 实时预览",
     "title": "EPS 实时预览",
     "run": "运行状态",
@@ -177,7 +232,10 @@
       "resolution": "模式分辨率",
       "runGrid": "运行网格",
       "surfaceSource": "运行地形",
-      "surface": { "mesh": "模型网格", "raster": "高程图" },
+      "surface": {
+        "mesh": "模型网格",
+        "raster": "高程图"
+      },
       "description": "读取当前地表、恒星轨道和大气输入，在所选高斯网格上运行并显示当前气温和风场。",
       "inputUnavailable": "需要地图地表，以及天体的重力、自转、倾角、恒星轨道和大气压。",
       "forcing": "本次运行的世界参数",
@@ -187,11 +245,16 @@
       "landCells": "陆地格点",
       "peak": "模式地形最高点",
       "mapField": "EPS 图层变量",
-      "windSpeedField": "最低大气层风速",
-      "temperatureFields": { "air2m": "2 米气温", "surface": "地表温度", "lowest": "最低大气层气温" },
-      "temperatureFieldsShort": { "air2m": "2 米", "surface": "地表", "lowest": "最低层" },
-      "temperatureMap": "{{field}} · {{period}}",
-      "temperatureUnavailable": "这个时段缺少该温度数据。继续运行可累计新数据。",
+      "temperatureFields": {
+        "air2m": "2 米气温",
+        "surface": "地表温度",
+        "lowest": "最低大气层气温"
+      },
+      "temperatureFieldsShort": {
+        "air2m": "2 米",
+        "surface": "地表",
+        "lowest": "最低层"
+      },
       "firstKoppen": "需要一个完整模式年的月度气候数据。",
       "koppenHelp": "按最近一个完整模式年的 12 个月数据计算柯本分类。",
       "koppenPreparing": "正在生成柯本气候图…",
@@ -203,6 +266,12 @@
         "monthly": "最低大气层月均气温",
         "annual": "最低大气层年均气温"
       },
+      "precipitationLabels": {
+        "current": "降水率",
+        "monthly": "月累计降水",
+        "annual": "年累计降水"
+      },
+      "precipitationRateUnit": "mm/天",
       "windSpeedLabels": {
         "current": "最低大气层风速",
         "monthly": "最低大气层月均风速",

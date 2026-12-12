@@ -16,13 +16,14 @@ import { downscaledClimatePixels, type ClimateRasterTerrain } from './climateDow
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import { scalarMonthValues, type MonthlyScalarLayer, type ScalarLayer } from './scalarLayers'
 import type { EpsSmoothGrid } from './epsPreviewGrid'
+import type { EpsOnlyLayer } from './epsScalarLayers'
 
 export type MonthlyField = MonthlyScalarLayer
 export interface ScalarTexture {
-  layer: ScalarLayer
+  layer: ScalarLayer | EpsOnlyLayer
   texture: import('three').DataTexture
   /** The texture contains model values when interpolation and colouring run on the GPU. */
-  epsSmooth?: EpsSmoothGrid & { palette: import('three').DataTexture; heightDelta?: import('three').DataTexture }
+  epsSmooth?: EpsSmoothGrid & { palette: import('three').DataTexture; heightDelta?: import('three').DataTexture; logMax?: number }
 }
 
 interface UseMonthlyClimateArgs {

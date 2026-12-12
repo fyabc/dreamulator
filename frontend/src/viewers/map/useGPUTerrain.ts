@@ -34,6 +34,7 @@ import type { CVTMesh } from './types'
 import type { CellIdMap } from './useCellIdMap'
 import { DEFAULT_WATER_DEPTH_FACTOR, getLayerTextures, type LayerTextures } from './layerBakes'
 import { epsSmoothWidth, epsSmoothHeight } from './epsElevation'
+import { epsOnlyLayers } from './epsScalarLayers'
 
 // ---------------------------------------------------------------------------
 // Shaders
@@ -62,6 +63,7 @@ uniform sampler2D u_epsRows;
 uniform sampler2D u_epsPalette;
 uniform sampler2D u_epsHeightDelta;
 uniform float u_epsCorrectHeight;
+uniform float u_epsLogMax;
 uniform vec3 u_epsGrid;        // columns, rows and first longitude in turns
 uniform float u_fillOp;
 uniform float u_featureOp;
@@ -96,6 +98,7 @@ vec4 sampleThematic(vec2 uv) {
   vec2 field = mix(top, bottom, weight.y);
   float value = field.x;
   if (u_epsCorrectHeight > 0.0) value -= field.y * texture2D(u_epsHeightDelta, uv).r;
+  if (u_epsLogMax > 0.0) value = log(1.0 + max(value, 0.0) * u_epsLogMax) / log(1.0 + u_epsLogMax);
   return texture2D(u_epsPalette, vec2(clamp(value, 0.0, 1.0), 0.5));
 }
 
@@ -293,7 +296,8 @@ export default function useGPUTerrain({
   seaLevel,
   elevMinM = -11000,
   elevMaxM = 9000,
-  layers = { satellite: 0, terrain: 1, landsea: 0, plates: 0, boundaries: 0, coastlines: 1, koppen: 0, ucc: 0, currents: 0, winds: 0, windSpeed: 0, biomes: 0, npp: 0, domesticable: 0, soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0, precipitationError: 0, pressureError: 0, windError: 0, currentError: 0, pressure: 0, slp: 0, habitable: 0, agriculture: 0 },
+  layers = { satellite: 0, terrain: 1, landsea: 0, plates: 0, boundaries: 0, coastlines: 1, koppen: 0, ucc: 0, currents: 0, winds: 0, windSpeed: 0, biomes: 0, npp: 0, domesticable: 0, soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0, precipitationError: 0, pressureError: 0, windError: 0, currentError: 0, pressure: 0, slp: 0, habitable: 0, agriculture: 0,
+    epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0 },
   waterDepthFactor = DEFAULT_WATER_DEPTH_FACTOR,
   cvtMesh,
   cellIdMap,
@@ -410,6 +414,7 @@ export default function useGPUTerrain({
         u_epsPalette: { value: null },
         u_epsHeightDelta: { value: null },
         u_epsCorrectHeight: { value: 0 },
+        u_epsLogMax: { value: 0 },
         u_epsGrid: { value: new THREE.Vector3() },
         u_fill: { value: b.plates },
         u_feature: { value: b.boundaries },
@@ -468,7 +473,7 @@ export default function useGPUTerrain({
     (layers.temperature ?? 0) > 0 || (layers.precipitation ?? 0) > 0 || (layers.windSpeed ?? 0) > 0 ||
     (layers.temperatureError ?? 0) > 0 || (layers.precipitationError ?? 0) > 0 ||
     (layers.pressure ?? 0) > 0 || (layers.pressureError ?? 0) > 0 ||
-    (layers.slp ?? 0) > 0
+    (layers.slp ?? 0) > 0 || epsOnlyLayers.some(layer => (layers[layer] ?? 0) > 0)
   const coastOpacity = layers.coastlines ?? 1
   const terrainOpacity = Math.max(layers.satellite ?? 0, layers.terrain ?? 0)
   const overlayActive = needsFboForGlobe
@@ -516,6 +521,7 @@ export default function useGPUTerrain({
       ['pressureError', emptyTexture()],
       ['pressure', baked.pressure],
       ['slp', baked.slp],
+      ...epsOnlyLayers.map<[ColorMode, THREE.DataTexture]>(layer => [layer, emptyTexture()]),
     ]
     let activeThematic = baked.terrainThematic
     let thematicOp = 1.0  // default: terrain on
@@ -542,6 +548,7 @@ export default function useGPUTerrain({
     u.u_epsPalette.value = epsSmooth?.palette ?? null
     u.u_epsHeightDelta.value = epsSmooth?.heightDelta ?? null
     u.u_epsCorrectHeight.value = Number(Boolean(epsSmooth?.heightDelta))
+    u.u_epsLogMax.value = epsSmooth?.logMax ?? 0
     u.u_epsGrid.value.set(epsSmooth?.columns ?? 0, epsSmooth?.latitudes ?? 0, epsSmooth?.firstLongitudeTurns ?? 0)
     // The base picture is the terrain base when present; only blend the
     // thematic texture for an actual overlay mode, never the terrain bake.

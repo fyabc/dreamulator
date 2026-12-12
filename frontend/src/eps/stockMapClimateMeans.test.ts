@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import { createEpsClimateMeans } from './stockMapClimateMeans'
+import { epsMapDiagnosticPlanes, epsMapDiagnosticValues } from './mapDiagnostics'
 
 const stepsPerOrbit = 13
 const settings = { runId: 'run', points: 1, stepsPerOrbit, secondsPerStep: 86_400, areaMean: (values: Float32Array) => values[0] }
@@ -29,6 +30,25 @@ function record(average: ReturnType<typeof createEpsClimateMeans>, year: number,
 }
 
 describe('EPS map climatology', () => {
+  it('uses only complete diagnostic periods and weights months by sampled steps', () => {
+    const legacy = createEpsClimateMeans(settings)
+    record(legacy, 1)
+    const means = createEpsClimateMeans(settings, { step: 13, means: structuredClone(legacy.checkpoint()) })
+    expect(means.view(null)?.diagnostics).toBeUndefined()
+    const months: EpsMonthlyFrame[] = []
+    for (let slot = 1; slot <= 12; slot++) {
+      const diagnostics = new Float32Array(epsMapDiagnosticPlanes.length).fill(slot)
+      epsMapDiagnosticValues(diagnostics, 'layerTemperature', 10)![0] = -20
+      const month = { ...modelMonth(2, slot), diagnostics }
+      months.push(month)
+      means.add(month, months)
+    }
+    const annual = means.view(null)
+    expect(annual).toMatchObject({ periods: 2, diagnosticPeriods: 1, diagnosticSampleSteps: 13 })
+    expect(epsMapDiagnosticValues(annual?.diagnostics, 'cloudCover', 1)?.[0]).toBeCloseTo(90 / 13)
+    expect(epsMapDiagnosticValues(annual?.diagnosticGlobalMeans, 'layerTemperature', 10)?.[0]).toBe(-20)
+  })
+
   it('averages wind speed independently when the wind reverses', () => {
     const mean = createEpsClimateMeans(settings)
     const east = { ...modelMonth(1, 1), lowestLayerWindEastMs: Float32Array.of(10), windSpeedMs: Float32Array.of(10) }

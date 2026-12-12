@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EpsInputReader, EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { defaultStockSpectralResolution, type StockSpectralResolution } from '../eps/stockSpectralGrid'
 import { EpsRasterChangedError, restoreStockMapInput, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
-import { epsTemperatureField, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveGrid, type EpsTemperatureKind } from './epsLiveClimate'
+import { epsTemperatureField, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveGrid } from './epsLiveClimate'
 import type { EpsMapEnvironment, EpsMapInput } from '../eps/mapSurface'
 import type { EpsBalance } from '../eps/stockMapBalance'
-import { initialLayerState, withWindSpeedArrows } from '../components/map/layerStateInit'
+import { activeMainLayerId, initialLayerState, withWindSpeedArrows } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
+import { epsLayerFields, hasEpsMapField, isEpsScalarLayer, isEpsTemperatureField,
+  type EpsMapField, type EpsPeriod, type EpsScalarLayer } from '../viewers/map/epsScalarLayers'
 import type { EpsPreviewFrame, EpsPreviewMean, EpsPreviewStatus } from './epsPreview'
 import type { startOurEpsPreview } from './ourEpsPreview'
 import { deleteEpsCheckpoint, loadEpsCheckpoint } from './epsCheckpointStore'
@@ -59,13 +61,14 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const [result, setResult] = useState<EpsPreviewFrame | null>(null)
   const [monthlyMeans, setMonthlyMeans] = useState<Partial<Record<number, EpsPreviewMean>>>({})
   const [annualMean, setAnnualMean] = useState<EpsPreviewMean | null>(null)
-  const [selection, selectPeriod] = useState<EpsPeriodSelection>('current')
+  const [requestedPeriod, selectPeriod] = useState<EpsPeriodSelection>('current')
   const [error, setError] = useState<string | null>(null)
   const [device, setDevice] = useState<string | null>(null)
   const [surface, setSurface] = useState<{ landCells: number; peakM: number } | null>(null)
   const [selectedLayers, setSelectedLayers] = useState(initialDemoLayers)
   const [smooth, setSmooth] = useState(false)
-  const [requestedTemperature, setTemperatureKind] = useState<EpsTemperatureKind>('air2m')
+  const [mapFields, setMapFields] = useState<Partial<Record<EpsScalarLayer, EpsMapField>>>({})
+  const [diagnosticLevel, setDiagnosticLevel] = useState(1)
   const [rates, setRates] = useState<{ stepsPerSecond: number; framesPerSecond: number } | null>(null)
   const counters = useRef({ step: 0, frames: 0 })
   const pending = useRef<AbortController | null>(null)
@@ -74,16 +77,41 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const uploadRequest = useRef<AbortController | null>(null)
   const active = enabled && visible
   const runLocked = enabled && ['loading', 'running', 'pausing', 'paused'].includes(status)
-  const period: 'current' | 'monthly' | 'annual' = typeof selection === 'number' ? 'monthly' : selection
-  const displayed = (selection === 'annual' ? annualMean : typeof selection === 'number' ? monthlyMeans[selection] : result) ?? result
-  const frame = displayed?.frame
-  const temperatureKind = frame && epsTemperatureField(frame, requestedTemperature) ? requestedTemperature
-    : frame && epsTemperatureField(frame, 'air2m') ? 'air2m' : 'lowest'
-  const windSpeedAvailable = Boolean(frame && (frame.kind === 'instantaneous' || frame.windSpeedMs))
-  const unavailableLayer = !windSpeedAvailable && selectedLayers.layers.windSpeed > 0 ? 'windSpeed'
-    : !koppenYear && selectedLayers.layers.koppen > 0 ? 'koppen' : null
+  const requestedLayer = activeMainLayerId(selectedLayers)
+  const viewAt = (time: EpsPeriodSelection) => time === 'annual' ? annualMean : typeof time === 'number' ? monthlyMeans[time] : result
+  const newestMonth = (field: EpsMapField | null) => Object.values(monthlyMeans).reduce<EpsPreviewMean | null>((latest, view) =>
+    view && hasEpsMapField(view.frame, field) && (!latest || view.frame.step > latest.frame.step) ? view : latest, null)
+  const hasMapField = (field: EpsMapField) => hasEpsMapField(result?.frame, field) ||
+    hasEpsMapField(annualMean?.frame, field) || Boolean(newestMonth(field))
+  const availableLayers = (Object.keys(epsLayerFields) as EpsScalarLayer[]).filter(layer => epsLayerFields[layer].some(hasMapField))
+  const unavailableLayer = isEpsScalarLayer(requestedLayer) && requestedLayer !== 'temperature' && !availableLayers.includes(requestedLayer)
+    ? requestedLayer : requestedLayer === 'koppen' && !koppenYear ? requestedLayer : null
   const layers = unavailableLayer
     ? { layers: { ...selectedLayers.layers, [unavailableLayer]: 0, temperature: 1 } } : selectedLayers
+  const activeLayer = unavailableLayer ? 'temperature' : requestedLayer
+  const scalarLayer = isEpsScalarLayer(activeLayer) ? activeLayer : null
+  const mapFieldOptions: readonly EpsMapField[] = scalarLayer ? epsLayerFields[scalarLayer] : []
+  const rememberedField = scalarLayer ? mapFields[scalarLayer] : undefined
+  const mapField = rememberedField && hasMapField(rememberedField)
+    ? rememberedField : mapFieldOptions.find(hasMapField) ?? mapFieldOptions[0] ?? null
+  const hasDataAt = (time: EpsPeriodSelection) => mapField
+    ? hasEpsMapField(viewAt(time)?.frame, mapField) : time === 'current' || Boolean(viewAt(time))
+  const selection = mapField && !hasDataAt(requestedPeriod)
+    ? newestMonth(mapField)?.frame.month ?? (hasDataAt('annual') ? 'annual' : 'current') : requestedPeriod
+  const selectMapField = (field: EpsMapField) => {
+    if (scalarLayer && mapFieldOptions.includes(field) && hasMapField(field)) {
+      setMapFields(previous => ({ ...previous, [scalarLayer]: field }))
+    }
+  }
+  const period: EpsPeriod = typeof selection === 'number' ? 'monthly' : selection
+  const displayed = viewAt(selection) ?? result
+  const frame = displayed?.frame
+  const preferredTemperature = mapFields.temperature ?? null
+  const requestedTemperature = isEpsTemperatureField(mapField) ? mapField
+    : isEpsTemperatureField(preferredTemperature) ? preferredTemperature : 'air2m'
+  const temperatureKind = frame && epsTemperatureField(frame, requestedTemperature) ? requestedTemperature
+    : frame && epsTemperatureField(frame, 'air2m') ? 'air2m' : 'lowest'
+  const showLowestWind = mapField !== 'layerWind' && mapField !== 'jet'
 
   /** Turn on arrows on first selecting wind speed. Subsequent arrow changes are independent. */
   const setLayers = useCallback((next: LayerState) => {
@@ -334,12 +362,13 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       if (!request.signal.aborted) setExportStatus('failed')
     }
   }
-  return { enabled, active, status, runLocked, result, monthlyMeans, annualMean, selection, period, selectPeriod, displayed, windSpeedAvailable,
+  return { enabled, active, status, runLocked, result, monthlyMeans, annualMean, selection, period, selectPeriod, displayed,
     checkpointPending, checkpointInfo, checkpointError: checkpointError ?? (pendingSurface ? 'surfaceUnavailable' : null),
     downloadCheckpoint, uploadCheckpoint, uploading, uploadReady, clearing,
     archiveYear, exportClimate, exportStatus, readClimateArchive,
     error, device, surface, resolution, setResolution, runResolution, runEnvironment, runSurface, initialization, balance, grid, layers, setLayers,
-    smooth, setSmooth, terrain, koppenYear, mapRaster, temperatureKind, setTemperatureKind, rates, countRenderedFrame,
+    smooth, setSmooth, terrain, koppenYear, mapRaster, temperatureKind, rates, countRenderedFrame, showLowestWind,
+    availableLayers, mapField, mapFieldOptions, hasMapField, selectMapField, hasDataAt, diagnosticLevel, setDiagnosticLevel,
     start, stop, exit, clear, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
 

@@ -32,7 +32,10 @@ export interface StockMapCheckpoint {
   readonly energyMonthlySums?: Float32Array | null
   readonly windMonthlySums?: Float32Array | null
   readonly thermalMonthlySums?: Float32Array | null
+  readonly diagnosticMonthlySums?: Float32Array | null
+  readonly latestDiagnostics?: Float32Array
   readonly latestAirTemperature2mK?: Float32Array
+  readonly latestPrecipitationMmPerDay?: Float32Array
   readonly energyYears?: readonly EpsEnergyYear[]
   readonly latestGlobalMeans?: EpsGlobalMeans
   readonly months: readonly EpsMonthlyFrame[]

@@ -1,4 +1,5 @@
 import { validEpsEnergyFlux, type EpsEnergyFlux } from '../eps/stockMapBalance'
+import { validEpsMapDiagnostics } from '../eps/mapDiagnostics'
 
 export interface EpsLiveGrid {
   readonly latitudeCentersDeg: Float64Array
@@ -34,7 +35,9 @@ type EpsClimateFields = {
 
 type EpsTimedFields = EpsClimateFields & { readonly modelDate: EpsModelDate }
 
-export type EpsLiveFrame = EpsTimedFields & { readonly kind: 'instantaneous'; readonly surfaceTemperatureK?: Float32Array }
+export type EpsLiveFrame = EpsTimedFields & { readonly kind: 'instantaneous'; readonly surfaceTemperatureK?: Float32Array
+  readonly diagnostics?: Float32Array; readonly seaLevelPressureHpa?: Float32Array
+  readonly precipitationMmPerDay?: Float32Array }
 export interface EpsGlobalMeans {
   readonly airTemperature2mC: number
   readonly precipitationMmPerDay: number
@@ -47,13 +50,16 @@ export interface EpsMonthlySurfaceClimate {
   readonly surfaceTemperatureK?: Float32Array
   readonly seaIceFraction?: Float32Array
 }
-export type EpsMonthlyFrame = EpsTimedFields & { readonly kind: 'monthly'; readonly fromStep: number;
+export type EpsMonthlyFrame = EpsTimedFields & { readonly kind: 'monthly'; readonly fromStep: number; readonly diagnostics?: Float32Array;
   readonly surfaceClimate?: EpsMonthlySurfaceClimate; readonly energy?: EpsEnergyFlux; readonly windSpeedMs?: Float32Array }
 
 export type EpsMeanFrame = EpsClimateFields & { readonly kind: 'mean'; readonly month: number | null
+  readonly diagnostics?: Float32Array; readonly diagnosticGlobalMeans?: Float32Array
+  readonly diagnosticSampleSteps?: number; readonly diagnosticPeriods?: number
   readonly sampleSteps: number; readonly periods: number; readonly surfaceClimate?: EpsMonthlySurfaceClimate;
   readonly windSpeedMs?: Float32Array; readonly windSpeedPeriods?: number
-  readonly mapGlobalMeans?: { readonly lowestTemperatureC: number; readonly surfaceTemperatureC?: number; readonly windSpeedMs?: number } }
+  readonly mapGlobalMeans?: { readonly lowestTemperatureC: number; readonly surfaceTemperatureC?: number; readonly windSpeedMs?: number
+    readonly precipitationMm?: number; readonly seaLevelPressureHpa?: number } }
 
 export type EpsTemperatureKind = 'air2m' | 'surface' | 'lowest'
 export interface EpsDisplayTerrain {
@@ -111,12 +117,16 @@ export function validEpsTemperature(field: Float32Array | undefined, points: num
     field.every(value => Number.isFinite(value) && value > 0))
 }
 
+export function validEpsPrecipitation(field: Float32Array | undefined, points: number) {
+  return field === undefined || (field instanceof Float32Array && field.length === points &&
+    field.every(value => Number.isFinite(value) && value >= 0))
+}
+
 function validSurfaceClimate(surface: EpsMonthlySurfaceClimate | undefined, points: number) {
   return surface === undefined || Boolean(surface &&
     surface.airTemperature2mK instanceof Float32Array && surface.airTemperature2mK.length === points &&
     surface.airTemperature2mK.every(value => Number.isFinite(value) && value > 0) &&
-    surface.precipitationMm instanceof Float32Array && surface.precipitationMm.length === points &&
-    surface.precipitationMm.every(value => Number.isFinite(value) && value >= 0) &&
+    surface.precipitationMm != null && validEpsPrecipitation(surface.precipitationMm, points) &&
     validEpsTemperature(surface.surfaceTemperatureK, points) &&
     (surface.seaIceFraction === undefined || (surface.seaIceFraction instanceof Float32Array &&
       surface.seaIceFraction.length === points && surface.seaIceFraction.every(value => value >= 0 && value <= 1))) &&
@@ -172,7 +182,9 @@ export function createEpsLiveClimate(run: EpsLiveRun) {
       if (frame.runId !== run.runId || (latest && frame.step <= latest.step)) return false
       const modelElapsedSeconds = frame.step * run.secondsPerStep
       if (frame.kind !== 'instantaneous' || !valid(frame) || !isModelDate(frame.modelDate) ||
-        !validEpsTemperature(frame.airTemperature2mK, points) || !validEpsTemperature(frame.surfaceTemperatureK, points)) {
+        !validEpsTemperature(frame.airTemperature2mK, points) || !validEpsTemperature(frame.surfaceTemperatureK, points) ||
+        !validEpsPrecipitation(frame.precipitationMmPerDay, points) || !validEpsTemperature(frame.seaLevelPressureHpa, points) ||
+        !validEpsMapDiagnostics(frame.diagnostics, points)) {
         throw new RangeError('Invalid EPS instantaneous frame')
       }
       latest = { ...frame, modelElapsedSeconds }
@@ -184,7 +196,7 @@ export function createEpsLiveClimate(run: EpsLiveRun) {
       const { day, hour, minute } = frame.modelDate ?? {}
       if (frame.kind !== 'monthly' || !valid(frame) || !isModelDate(frame.modelDate) || !Number.isSafeInteger(frame.fromStep)
         || frame.fromStep < lastMonthStep || frame.fromStep >= frame.step || day !== 1 || hour !== 0 || minute !== 0
-        || !validSurfaceClimate(frame.surfaceClimate, points) || !validWindSpeed(frame.windSpeedMs)
+        || !validSurfaceClimate(frame.surfaceClimate, points) || !validWindSpeed(frame.windSpeedMs) || !validEpsMapDiagnostics(frame.diagnostics, points)
         || (frame.energy !== undefined && !validEpsEnergyFlux(frame.energy))) {
         throw new RangeError('Invalid EPS monthly window')
       }
@@ -195,6 +207,7 @@ export function createEpsLiveClimate(run: EpsLiveRun) {
     acceptMean(frame: EpsMeanFrame): boolean {
       if (frame.runId !== run.runId) return false
       if (frame.kind !== 'mean' || !valid(frame) || !validSurfaceClimate(frame.surfaceClimate, points) || !validWindSpeed(frame.windSpeedMs)
+        || !validEpsMapDiagnostics(frame.diagnostics, points)
         || (frame.windSpeedMs !== undefined && (!Number.isSafeInteger(frame.windSpeedPeriods)
           || frame.windSpeedPeriods! < 1 || frame.windSpeedPeriods! > frame.periods))
         || (frame.month !== null && (!Number.isSafeInteger(frame.month) || frame.month < 1 || frame.month > 12))

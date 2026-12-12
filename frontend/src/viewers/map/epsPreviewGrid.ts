@@ -1,11 +1,11 @@
 import { DataTexture, FloatType, RedFormat, RGFormat } from 'three'
-import { epsFrameTemperatureK, epsWindSpeedAt } from '../../playground/epsLiveClimate'
+import { epsFrameTemperatureK } from '../../playground/epsLiveClimate'
 import type { EpsLiveGrid } from '../../playground/epsLiveClimate'
 import type { EpsMapFrame } from '../../playground/epsPreview'
 import { makeTexture } from './layerBakes'
 import { epsGaussianRows, epsSmoothHeight } from './epsElevation'
-import { temperatureColor } from './utils/colorScales'
-import { scalarScale, windSpeedScale, scalarColor } from './scalarLayers'
+import { sequentialColor } from './utils/colorScales'
+import { scalarScale, scalarColor, type ScalarScale } from './scalarLayers'
 import type { MapMetadata, VoronoiCell } from './types'
 
 export const epsPreviewWidth = 384
@@ -26,19 +26,12 @@ function makeEpsRaster(indices: Uint16Array, palette: [number, number, number][]
 }
 
 export function makeTemperatureRaster(data: EpsMapFrame, indices: Uint16Array) {
-  return makeGridTemperatureRaster(epsFrameTemperatureK(data.frame), indices)
+  return makeEpsGridRaster(epsFrameTemperatureK(data.frame), indices, scalarScale('temperature', false), -273.15)
 }
 
-/** Colour a named EPS temperature field on the original grid. */
-export function makeGridTemperatureRaster(temperatureK: Float32Array, indices: Uint16Array) {
-  return makeEpsRaster(indices, Array.from(temperatureK, value => temperatureColor(value - 273.15)))
-}
-
-/** Keep the wind-speed colour range fixed when moving between frames and periods. */
-export function makeWindSpeedRaster(data: EpsMapFrame, indices: Uint16Array) {
-  const frame = data.frame
-  return makeEpsRaster(indices, Array.from(frame.lowestLayerWindEastMs, (_, index) =>
-    scalarColor(windSpeedScale, epsWindSpeedAt(frame, index) ?? NaN)))
+/** Colour the model values in the same units and range as the legend. */
+export function makeEpsGridRaster(values: Float32Array, indices: Uint16Array, scale: ScalarScale, offset: number) {
+  return makeEpsRaster(indices, Array.from(values, value => scalarColor(scale, value + offset)))
 }
 
 export interface EpsSmoothGrid {
@@ -58,28 +51,23 @@ export function makeEpsSmoothGrid(grid: EpsLiveGrid): EpsSmoothGrid {
   return { rows, rowCoordinates, columns: grid.longitudeCount, latitudes: latitudes.length, firstLongitudeTurns: grid.firstLongitudeDeg / 360 }
 }
 
-export type EpsScalar = 'temperature' | 'windSpeed'
 const paletteSize = 512
 
 /** The shader looks up colours after interpolating the scalar field. */
-export function makeEpsSmoothPalette(layer: EpsScalar) {
-  const scale = scalarScale(layer, false)
+export function makeEpsSmoothPalette(scale: ScalarScale) {
   const colors = new Uint8Array(paletteSize * 4)
   for (let i = 0; i < paletteSize; i++) {
-    colors.set(scalarColor(scale, scale.min + (scale.max - scale.min) * i / (paletteSize - 1)), i * 4)
+    colors.set(sequentialColor(i / (paletteSize - 1), scale.stops), i * 4)
     colors[i * 4 + 3] = 255
   }
   return makeTexture(colors, paletteSize, 1, { nearestMin: false })
 }
 
 /** Upload only one value per model cell on each frame. */
-export function makeEpsSmoothField({ frame }: EpsMapFrame, layer: EpsScalar, grid: EpsSmoothGrid,
-  temperatureK: Float32Array | undefined, lapse: Float32Array | null) {
-  const scale = scalarScale(layer, false)
+export function makeEpsSmoothField(field: Float32Array, grid: EpsSmoothGrid, scale: ScalarScale,
+  offset: number, lapse: Float32Array | null) {
   const span = scale.max - scale.min
-  const values = layer === 'temperature'
-    ? Float32Array.from(temperatureK ?? epsFrameTemperatureK(frame), value => (value - 273.15 - scale.min) / span)
-    : Float32Array.from(frame.lowestLayerWindEastMs, (_, index) => ((epsWindSpeedAt(frame, index) ?? NaN) - scale.min) / span)
+  const values = Float32Array.from(field, value => (value + offset - scale.min) / span)
   const data = lapse ? new Float32Array(values.length * 2) : values
   if (lapse) for (let i = 0; i < values.length; i++) {
     data[i * 2] = values[i]

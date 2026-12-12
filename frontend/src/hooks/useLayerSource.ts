@@ -11,6 +11,7 @@ import type { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
 import type { ColorMode } from '../viewers/map/types'
 import type { OurEpsDemo } from '../playground/useOurEpsDemo'
 import { activeMainLayerId } from '../components/map/layerStateInit'
+import { isEpsScalarLayer } from '../viewers/map/epsScalarLayers'
 import { epsSmoothWidth } from '../viewers/map/epsElevation'
 
 export interface LayerSourceOption {
@@ -45,7 +46,7 @@ export function useLayerSource(
   if (eps) {
     const layer = activeMainLayerId(eps.layers)
     const grid = eps.displayed?.live.grid
-    if (!grid || (layer !== 'temperature' && layer !== 'windSpeed' && layer !== 'koppen')) return null
+    if (!grid || (!isEpsScalarLayer(layer) && layer !== 'koppen')) return null
     return {
       kind: 'climate',
       value: eps.smooth ? 'smooth' : 'grid',
@@ -53,7 +54,7 @@ export function useLayerSource(
         { id: 'grid', label: t('source.mesh'),
           hint: t('source.hintMesh', { cells: formatCells(grid.longitudeCount * grid.latitudeCentersDeg.length) }) },
         { id: 'smooth', label: t('source.smooth', { tier: rasterTier(epsSmoothWidth) }), hint: t(layer === 'koppen' ? 'source.hintEpsKoppenSmooth'
-          : layer === 'temperature' && eps.temperatureKind !== 'lowest' ? 'source.hintEpsLapse' : 'source.hintEpsSmooth') },
+          : eps.mapField === 'air2m' || eps.mapField === 'surface' ? 'source.hintEpsLapse' : 'source.hintEpsSmooth') },
       ],
       pending: epsRaster.pending,
       failed: Boolean(epsRaster.failed),

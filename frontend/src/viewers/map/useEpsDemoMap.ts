@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { DataTexture, FloatType, RedFormat } from 'three'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
-import { epsTemperatureField, type EpsMeanFrame } from '../../playground/epsLiveClimate'
-import { epsPreviewHeight, epsPreviewWidth, makeGridTemperatureRaster, makeWindGlyphs, makeWindSpeedRaster,
+import { epsTemperatureField, epsWindSpeedAt, type EpsMeanFrame } from '../../playground/epsLiveClimate'
+import { epsPreviewHeight, epsPreviewWidth, makeEpsGridRaster, makeWindGlyphs,
   makeEpsSmoothGrid, makeEpsSmoothPalette, makeEpsSmoothField } from './epsPreviewGrid'
 import { epsGaussianColumns, epsGridValue, epsLapseRate, epsLapseRates, epsRasterPixel,
   epsSmoothHeight, epsSmoothWidth, prepareEpsLapse } from './epsElevation'
 import { makeTexture } from './layerBakes'
 import { koppenClassColor } from './koppenDownscale'
+import { epsHydrologyValues, epsMapFieldScale, isEpsHydrologyLayer, isEpsScalarLayer, isEpsTemperatureField,
+  type EpsHydrologyLayer } from './epsScalarLayers'
+import { epsMapDiagnosticValues, isEpsMapDiagnostic } from '../../eps/mapDiagnostics'
+import { activeMainLayerId } from '../../components/map/layerStateInit'
 import type { ScalarTexture } from './useMonthlyClimate'
 import type { VoronoiCell } from './types'
 
@@ -18,17 +22,19 @@ const noWinds: VoronoiCell[] = []
 export function useEpsDemoMap(demo: OurEpsDemo | null) {
   const frame = demo?.displayed ?? null
   const live = frame?.live
-  const layer = demo && demo.layers.layers.windSpeed > 0 ? 'windSpeed'
-    : demo && demo.layers.layers.temperature > 0 ? 'temperature' : null
+  const activeLayer = demo ? activeMainLayerId(demo.layers) : null
+  const layer = isEpsScalarLayer(activeLayer) ? activeLayer : null
   const showKoppen = Boolean(demo && demo.layers.layers.koppen > 0)
-  const wind = Boolean(demo && demo.layers.layers.winds > 0)
+  const wind = Boolean(demo?.showLowestWind && demo.layers.layers.winds > 0)
   const smooth = Boolean(demo?.smooth)
   const model = demo?.terrain ?? null
   const temperatureKind = demo?.temperatureKind ?? 'lowest'
+  const mapField = demo?.mapField ?? null
+  const mapTemperature = isEpsTemperatureField(mapField)
   const { deltaM, koppen, failed } = demo?.mapRaster ?? noRaster
   const regression = useMemo(() => live && model ? prepareEpsLapse(live.grid, model) : null, [live, model])
   const temperatureK = frame && epsTemperatureField(frame.frame, temperatureKind)
-  const correctHeight = layer === 'temperature' && temperatureKind !== 'lowest'
+  const correctHeight = mapField === 'air2m' || mapField === 'surface'
   const correcting = smooth && correctHeight && deltaM !== null
   const lapse = useMemo(() => correcting && temperatureK && regression ? epsLapseRates(temperatureK, regression) : null,
     [correcting, temperatureK, regression])
@@ -48,19 +54,32 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
     ) ?? 0)
   }, [live])
   const grid = useMemo(() => live && smooth ? makeEpsSmoothGrid(live.grid) : null, [live, smooth])
-  const palette = useMemo(() => layer && smooth ? makeEpsSmoothPalette(layer) : null, [layer, smooth])
+  const period = demo?.period ?? 'current'
+  const pressurePa = demo?.runEnvironment?.forcing.seaLevelPressurePa
+  const diagnostic = isEpsMapDiagnostic(mapField) ? mapField : null
+  const diagnosticLevel = demo?.diagnosticLevel ?? 1
+  const scale = useMemo(() => mapField ? epsMapFieldScale(mapField, period, pressurePa) : null, [mapField, period, pressurePa])
+  const palette = useMemo(() => scale && smooth ? makeEpsSmoothPalette(scale) : null, [scale, smooth])
   useEffect(() => () => grid?.rows.dispose(), [grid])
   useEffect(() => () => palette?.dispose(), [palette])
   const texture = useMemo(() => {
-    if (!frame || !layer || !indices) return null
-    if (grid) return makeEpsSmoothField(frame, layer, grid, temperatureK ?? undefined, lapse)
-    if (layer === 'windSpeed') return makeWindSpeedRaster(frame, indices)
-    return temperatureK ? makeGridTemperatureRaster(temperatureK, indices) : null
-  }, [frame, indices, layer, grid, temperatureK, lapse])
+    if (!frame || !layer || !indices || !scale) return null
+    const { frame: snapshot } = frame
+    const field = diagnostic ? epsMapDiagnosticValues(snapshot.diagnostics, diagnostic, diagnosticLevel)
+      : isEpsHydrologyLayer(mapField) ? epsHydrologyValues(snapshot, mapField)
+      : mapField === 'windSpeed' ? snapshot.kind === 'mean' ? snapshot.windSpeedMs
+        : Float32Array.from(snapshot.lowestLayerWindEastMs, (_, index) => epsWindSpeedAt(snapshot, index)!)
+      : temperatureK
+    if (!field) return null
+    const offset = mapTemperature ? -273.15 : 0
+    return grid ? makeEpsSmoothField(field, grid, scale, offset, lapse)
+      : makeEpsGridRaster(field, indices, scale, offset)
+  }, [frame, indices, layer, grid, temperatureK, lapse, scale, diagnostic, diagnosticLevel, mapField, mapTemperature])
   useEffect(() => () => texture?.dispose(), [texture])
   const thematic = useMemo<ScalarTexture | null>(() => texture && layer
-    ? { layer, texture, epsSmooth: grid && palette ? { ...grid, palette, heightDelta: lapse ? heightDelta : undefined } : undefined }
-    : null, [layer, texture, grid, palette, lapse, heightDelta])
+    ? { layer, texture, epsSmooth: grid && palette ? { ...grid, palette, heightDelta: lapse ? heightDelta : undefined,
+      logMax: scale?.log ? scale.max : undefined } : undefined }
+    : null, [layer, texture, grid, palette, lapse, heightDelta, scale])
   const koppenTexture = useMemo(() => {
     if (!showKoppen || !koppen || !indices) return null
     const width = smooth ? epsSmoothWidth : epsPreviewWidth
@@ -91,24 +110,50 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
   }
 
   const sampleColumns = useMemo(() => live && smooth ? epsGaussianColumns(live.grid, epsSmoothWidth) : null, [live, smooth])
+  /** Reuse the display grid when reading a smoothed field under the cursor. */
+  const sampleFine = (x: number, y: number, values: Parameters<typeof epsGridValue>[0]) =>
+    grid && sampleColumns ? epsGridValue(values, grid.columns, grid.latitudes, sampleColumns[x], grid.rowCoordinates[y]) : NaN
+
+  const sampleHydrology = (fieldLayer: EpsHydrologyLayer, lat: number, lon: number, mean?: EpsMeanFrame) => {
+    const values = epsHydrologyValues(mean ?? frame?.frame, fieldLayer)
+    if (!live || !values) return null
+    if (mapField === fieldLayer && grid && sampleColumns) {
+      const pixel = epsRasterPixel(lat, lon, epsSmoothWidth, epsSmoothHeight)
+      return pixel ? sampleFine(pixel.x, pixel.y, values) : null
+    }
+    const index = live.cellIndex(lat, lon)
+    return index == null ? null : values[index]
+  }
+
+  /** Use the same EPS interpolation for diagnostic values and the map colour. */
+  const sampleDiagnostic = (lat: number, lon: number, mean?: EpsMeanFrame) => {
+    if (!diagnostic) return null
+    const values = epsMapDiagnosticValues((mean ?? frame?.frame)?.diagnostics, diagnostic, diagnosticLevel)
+    if (!live || !values) return null
+    if (grid && sampleColumns) {
+      const pixel = epsRasterPixel(lat, lon, epsSmoothWidth, epsSmoothHeight)
+      return pixel ? sampleFine(pixel.x, pixel.y, values) : null
+    }
+    const index = live.cellIndex(lat, lon)
+    return index == null ? null : values[index]
+  }
+
   /** Match a point readout to the selected map field and the displayed detail. */
   const sampleTemperature = (lat: number, lon: number, mean?: EpsMeanFrame) => {
     const field = mean ? epsTemperatureField(mean, temperatureKind) : temperatureK
     if (!live || !field) return null
-    if (layer !== 'temperature' || !grid || !sampleColumns) {
+    if (!mapTemperature || !grid || !sampleColumns) {
       const index = live.cellIndex(lat, lon)
       return index == null ? null : field[index] - 273.15
     }
     const pixel = epsRasterPixel(lat, lon, epsSmoothWidth, epsSmoothHeight)
     if (!pixel) return null
     const { x, y } = pixel
-    const row = grid.rowCoordinates[y]
-    const sample = (values: Parameters<typeof epsGridValue>[0]) => epsGridValue(values, grid.columns, grid.latitudes, sampleColumns[x], row)
     const height = deltaM?.[y * epsSmoothWidth + x] ?? 0
     const rate = height && correcting && regression
-      ? sample(!mean && lapse ? lapse : cell => epsLapseRate(field, regression, cell))
+      ? sampleFine(x, y, !mean && lapse ? lapse : cell => epsLapseRate(field, regression, cell))
       : 0
-    return sample(field) - 273.15 - rate * height
+    return sampleFine(x, y, field) - 273.15 - rate * height
   }
 
   const cells = useMemo(() => frame && wind ? makeWindGlyphs(frame) : noWinds, [frame, wind])
@@ -121,6 +166,6 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
   const pending = showKoppen ? !failed && koppen?.year !== demo?.koppenYear?.year
     : Boolean(smooth && correctHeight && !failed && !deltaM && model)
   return { thematic, cells, windGridColumns: live?.grid.longitudeCount, reportGlobeFrame, countRenderedFrame,
-    sampleTemperature, sampleKoppen, koppenTexture, koppenYear: koppen?.year, pending,
+    sampleTemperature, sampleHydrology, sampleDiagnostic, sampleKoppen, koppenTexture, koppenYear: koppen?.year, pending,
     failed: showKoppen || (smooth && correctHeight && failed === 'prepare') ? failed : null }
 }

@@ -11,6 +11,7 @@
  */
 
 import type { ColorMode } from '../../viewers/map/types'
+import type { EpsOnlyLayer } from '../../viewers/map/epsScalarLayers'
 import { experimentalFeaturesAvailable } from '../../api/mode'
 
 /** Minimal translation function shape (matches i18next's `t`). */
@@ -84,6 +85,12 @@ export interface LayerHelpEntry {
    *  zonal climatology, so they are meaningless on fictional worlds.  Hidden
    *  on every non-Earth world regardless of developer mode. */
   earthOnly?: boolean
+  epsOnly?: boolean
+}
+
+function epsLayerHelp(id: EpsOnlyLayer): LayerHelpEntry {
+  return { id, label: `playground:epsPreview.diagnostics.layers.${id}`, desc: 'playground:epsPreview.diagnostics.help',
+    detail: 'playground:epsPreview.diagnostics.help', defaultOpacity: 1, kind: 'thematic', group: 'climate', epsOnly: true }
 }
 
 export const LAYER_HELP: LayerHelpEntry[] = [
@@ -162,16 +169,6 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     monthlyCapable: true,
   },
   {
-    id: 'windSpeed',
-    label: 'help:layer.windSpeed.label',
-    desc: 'help:layer.windSpeed.desc',
-    detail: 'help:layer.windSpeed.detail',
-    defaultOpacity: 1,
-    kind: 'thematic',
-    group: 'climate',
-    monthlyCapable: true,
-  },
-  {
     id: 'precipitation',
     label: 'help:layer.precipitation.label',
     desc: 'help:layer.precipitation.desc',
@@ -181,6 +178,17 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     group: 'climate',
     monthlyCapable: true,
   },
+  {
+    id: 'windSpeed',
+    label: 'help:layer.windSpeed.label',
+    desc: 'help:layer.windSpeed.desc',
+    detail: 'help:layer.windSpeed.detail',
+    defaultOpacity: 1,
+    kind: 'thematic',
+    group: 'climate',
+    monthlyCapable: true,
+  },
+  epsLayerHelp('epsClouds'),
   {
     id: 'temperatureError',
     label: 'help:layer.temperatureError.label',
@@ -258,6 +266,10 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     monthlyCapable: true,
     earthOnly: true,
   },
+  epsLayerHelp('epsMoisture'),
+  epsLayerHelp('epsIce'),
+  epsLayerHelp('epsRadiation'),
+  epsLayerHelp('epsSurfaceEnergy'),
   {
     id: 'biomes',
     label: 'help:layer.biomes.label',

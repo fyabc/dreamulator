@@ -129,6 +129,7 @@ export async function createStockSurfaceWebGpu(device: GPUDevice, grid: StockSur
   const batched = {
     exchangeView,
     iceFractionView: ocean.iceFractionView,
+    oceanDiagnosticPlanes: ocean.diagnosticPlanes,
     /** Initialize the land, ocean and boundary fields together from the current checkpoint. */
     seed(before: StockSurfaceState) {
       uploadState(before)

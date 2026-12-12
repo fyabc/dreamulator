@@ -1,6 +1,7 @@
 import { secondsPerClimateDay } from '../climate-core/climateInput'
 import { epsFrameTemperatureK, type EpsMeanFrame, type EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import { coversEpsYear } from './stockMapClimateArchive'
+import { epsMapDiagnosticPlanes, validEpsMapDiagnostics } from './mapDiagnostics'
 
 interface ClimateMeanSums {
   step: number
@@ -12,6 +13,7 @@ interface ClimateMeanSums {
   values: Float64Array
   wind?: { steps: number; periods: number; values: Float64Array }
   skin?: { steps: number; values: Float64Array }
+  diagnostics?: { steps: number; periods: number; values: Float32Array }
 }
 
 export interface EpsClimateMeansCheckpoint {
@@ -38,6 +40,10 @@ export function createEpsClimateMeans({ points, stepsPerOrbit, secondsPerStep, r
       && periods > 0 && periods <= steps && steps <= step && step <= limit
       && surfaceSteps <= steps && surfacePeriods <= periods && surfacePeriods <= surfaceSteps
       && (surfaceSteps === 0) === (surfacePeriods === 0) && pressureSteps <= surfaceSteps
+      && (sums.diagnostics === undefined || (sums.diagnostics?.values != null &&
+        Number.isSafeInteger(sums.diagnostics.steps) && sums.diagnostics.steps > 0 && sums.diagnostics.steps <= steps &&
+        Number.isSafeInteger(sums.diagnostics.periods) && sums.diagnostics.periods > 0 && sums.diagnostics.periods <= periods &&
+        validEpsMapDiagnostics(sums.diagnostics.values, points)))
       && (sums.skin === undefined || (Number.isSafeInteger(sums.skin?.steps) && sums.skin.steps > 0 && sums.skin.steps <= surfaceSteps
         && sums.skin.values instanceof Float64Array && sums.skin.values.length === points
         && sums.skin.values.every(value => Number.isFinite(value) && value > 0)))
@@ -66,6 +72,8 @@ export function createEpsClimateMeans({ points, stepsPerOrbit, secondsPerStep, r
     const steps = last.step - first.fromStep
     const wind = frames.every(frame => frame.windSpeedMs !== undefined)
       ? sums.wind ??= { steps: 0, periods: 0, values: new Float64Array(points) } : undefined
+    const diagnostics = frames.every(frame => frame.diagnostics !== undefined)
+      ? sums.diagnostics ??= { steps: 0, periods: 0, values: new Float32Array(first.diagnostics!.length) } : undefined
     for (const frame of frames) {
       const weight = frame.step - frame.fromStep
       const surface = frame.surfaceClimate
@@ -84,6 +92,13 @@ export function createEpsClimateMeans({ points, stepsPerOrbit, secondsPerStep, r
       if (skin && surface?.surfaceTemperatureK) {
         for (let i = 0; i < points; i++) skin.values[i] += surface.surfaceTemperatureK[i] * weight
       }
+      if (diagnostics && frame.diagnostics) {
+        diagnostics.steps += weight
+        const fraction = weight / diagnostics.steps
+        for (let i = 0; i < diagnostics.values.length; i++) {
+          diagnostics.values[i] += (frame.diagnostics[i] - diagnostics.values[i]) * fraction
+        }
+      }
     }
     sums.step = last.step
     sums.steps += steps
@@ -94,6 +109,7 @@ export function createEpsClimateMeans({ points, stepsPerOrbit, secondsPerStep, r
     }
     if (withPressure) sums.pressureSteps += steps
     if (skin) skin.steps += steps
+    if (diagnostics) diagnostics.periods++
     if (wind) {
       wind.steps += steps
       wind.periods++
@@ -115,16 +131,24 @@ export function createEpsClimateMeans({ points, stepsPerOrbit, secondsPerStep, r
     const lowestLayerTemperatureK = mean(0, sums.steps)
     const surfaceTemperatureK = surfaceClimate?.surfaceTemperatureK
     const windSpeedMs = sums.wind && Float32Array.from(sums.wind.values, value => value / sums.wind!.steps)
+    const diagnostics = sums.diagnostics?.values.slice()
     return {
       kind: 'mean', runId, month, periods: sums.periods, step: sums.step, sampleSteps: sums.steps,
       lowestLayerTemperatureK, lowestLayerWindEastMs: mean(1, sums.steps),
       lowestLayerWindNorthMs: mean(2, sums.steps), surfaceClimate,
       windSpeedMs,
+      diagnostics,
+      diagnosticSampleSteps: sums.diagnostics?.steps,
+      diagnosticPeriods: sums.diagnostics?.periods,
+      diagnosticGlobalMeans: diagnostics && Float32Array.from(epsMapDiagnosticPlanes,
+        (_, plane) => areaMean(diagnostics.subarray(plane * points, (plane + 1) * points))),
       windSpeedPeriods: sums.wind?.periods,
       mapGlobalMeans: {
         lowestTemperatureC: areaMean(lowestLayerTemperatureK) - 273.15,
         surfaceTemperatureC: surfaceTemperatureK ? areaMean(surfaceTemperatureK) - 273.15 : undefined,
         windSpeedMs: windSpeedMs ? areaMean(windSpeedMs) : undefined,
+        precipitationMm: surfaceClimate ? areaMean(surfaceClimate.precipitationMm) : undefined,
+        seaLevelPressureHpa: surfaceClimate?.seaLevelPressureHpa ? areaMean(surfaceClimate.seaLevelPressureHpa) : undefined,
       },
       globalMeans: surfaceClimate && {
         airTemperature2mC: areaMean(surfaceClimate.airTemperature2mK) - 273.15,

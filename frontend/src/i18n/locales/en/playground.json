@@ -34,7 +34,11 @@
       "eps": "Parameters are locked for this run. Stop or clear the run to edit them."
     },
     "globalMeans": "Global means",
-    "meanPeriod": { "live": "Current", "monthly": "Selected month", "annual": "Annual" },
+    "meanPeriod": {
+      "live": "Current",
+      "monthly": "Selected month",
+      "annual": "Annual"
+    },
     "meanTemperature": "Air temperature",
     "meanTemperature2m": "2 m air temperature",
     "meanPrecipitation": "Precipitation",
@@ -102,6 +106,57 @@
   },
   "badge": "Experimental",
   "epsPreview": {
+    "diagnostics": {
+      "help": "Choose the field to display from the map toolbar.",
+      "waterHelp": "View total precipitation, its two components, evaporation and land runoff.",
+      "pressureHelp": "Switch between surface pressure and sea-level pressure.",
+      "lowestWind": "Lowest layer",
+      "level": "Atmospheric model level",
+      "currentUnavailable": "Resume the run to collect a current frame for this field.",
+      "layers": {
+        "precipitation": "Water cycle",
+        "windSpeed": "Wind",
+        "epsClouds": "Clouds",
+        "slp": "Pressure",
+        "epsMoisture": "Moisture",
+        "epsIce": "Ice and snow",
+        "epsRadiation": "Radiation",
+        "epsSurfaceEnergy": "Surface energy"
+      },
+      "fields": {
+        "surfacePressure": "Surface pressure",
+        "cloudCover": "Total cloud cover",
+        "waterVapor": "Column water vapor",
+        "relativeHumidity": "Lowest-layer relative humidity",
+        "layerTemperature": "Air temperature by level",
+        "layerWind": "Wind speed by level",
+        "jet": "Jet stream speed",
+        "layerHumidity": "Specific humidity by level",
+        "layerCloud": "Cloud cover by level",
+        "convectivePrecipitation": "Convective precipitation",
+        "largeScalePrecipitation": "Large-scale precipitation",
+        "evaporation": "Evaporation",
+        "runoff": "Land runoff",
+        "soilWater": "Soil water",
+        "seaIce": "Sea-ice cover",
+        "seaIceThickness": "Sea-ice thickness",
+        "snowWater": "Snow water equivalent",
+        "snowfall": "Snowfall",
+        "snowmelt": "Snowmelt",
+        "solarZenithCosine": "Solar zenith cosine",
+        "albedo": "Surface albedo",
+        "outgoingLongwave": "Outgoing longwave",
+        "toaNet": "Net TOA radiation",
+        "toaSolar": "Net TOA shortwave",
+        "toaThermal": "Net TOA longwave",
+        "surfaceNet": "Net surface heat",
+        "surfaceSolar": "Net surface shortwave",
+        "surfaceThermal": "Net surface longwave",
+        "sensibleHeat": "Surface sensible heat",
+        "latentHeat": "Surface latent heat"
+      }
+    },
+
     "open": "Open EPS live preview",
     "title": "EPS live preview",
     "run": "Model run",
@@ -181,7 +236,10 @@
       "resolution": "Model resolution",
       "runGrid": "Run grid",
       "surfaceSource": "Run terrain",
-      "surface": { "mesh": "Model grid", "raster": "Heightmap" },
+      "surface": {
+        "mesh": "Model grid",
+        "raster": "Heightmap"
+      },
       "description": "Uses the current terrain, stellar orbit and atmosphere on the selected Gaussian grid and shows the current temperature and wind.",
       "inputUnavailable": "Requires map terrain and the body's gravity, rotation, tilt, stellar orbit and atmospheric pressure.",
       "forcing": "World inputs for this run",
@@ -191,11 +249,16 @@
       "landCells": "Land grid cells",
       "peak": "Highest model terrain",
       "mapField": "EPS layer field",
-      "windSpeedField": "Lowest atmospheric layer wind speed",
-      "temperatureFields": { "air2m": "2 m air temperature", "surface": "Surface temperature", "lowest": "Lowest atmospheric temperature" },
-      "temperatureFieldsShort": { "air2m": "2 m air", "surface": "Surface", "lowest": "Lowest layer" },
-      "temperatureMap": "{{field}} · {{period}}",
-      "temperatureUnavailable": "This period has no data for this field. Resume the run to collect new samples.",
+      "temperatureFields": {
+        "air2m": "2 m air temperature",
+        "surface": "Surface temperature",
+        "lowest": "Lowest atmospheric temperature"
+      },
+      "temperatureFieldsShort": {
+        "air2m": "2 m air",
+        "surface": "Surface",
+        "lowest": "Lowest layer"
+      },
       "firstKoppen": "Requires monthly climate data for one complete model year.",
       "koppenHelp": "Classify the twelve months of the latest complete model year.",
       "koppenPreparing": "Preparing the Köppen map…",
@@ -207,6 +270,12 @@
         "monthly": "Monthly mean temperature at the lowest atmospheric layer",
         "annual": "Annual mean temperature at the lowest atmospheric layer"
       },
+      "precipitationLabels": {
+        "current": "Precipitation rate",
+        "monthly": "Monthly precipitation total",
+        "annual": "Annual precipitation total"
+      },
+      "precipitationRateUnit": "mm/day",
       "windSpeedLabels": {
         "current": "Lowest atmospheric layer wind speed",
         "monthly": "Monthly mean wind speed at the lowest atmospheric layer",
