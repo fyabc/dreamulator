@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest'
+import { LinearMipmapLinearFilter, RepeatWrapping } from 'three'
 import { bakeAnnualWindSpeed, bakeMonthlyLayer, getLayerTextures, type OverlayName } from './layerBakes'
 import type { CVTMesh, VoronoiCell } from './types'
 import { temperatureColor } from './utils/colorScales'
 import { scalarColor, windSpeedScale } from './scalarLayers'
+
+it('keeps one-pixel coastlines available to a smaller climate render target', () => {
+  const { coastlines } = getLayerTextures({
+    terrainSource: 'raster', elevation: Float32Array.of(1, 1, 1, 1, 0, 0, 0, 0),
+    width: 4, height: 2, seaLevel: 0, elevMinM: -100, elevMaxM: 100,
+    waterDepthFactor: 1, flipHorizontal: false, cvtMesh: null, cellIdMap: null,
+  }, new Set<OverlayName>())
+  expect(coastlines.generateMipmaps).toBe(true)
+  expect(coastlines.minFilter).toBe(LinearMipmapLinearFilter)
+  expect(coastlines.wrapS).toBe(RepeatWrapping)
+})
 
 describe('model-grid ocean climate layers', () => {
   it('uses paired annual and monthly wind components for the resultant speed layer', () => {

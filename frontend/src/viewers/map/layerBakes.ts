@@ -105,7 +105,7 @@ export interface LayerTextures {
   plates: THREE.DataTexture
   /** Per-cell feature colour (boundaries/crust), alpha=0 where no data. Half res. */
   boundaries: THREE.DataTexture
-  /** Coastline outline (feature, half-res). Always-on by default. */
+  /** Coastline outline shared by the thematic layers. */
   coastlines: THREE.DataTexture
   /** Whittaker biome thematic (per-cell categorical). Half res. */
   biomes: THREE.DataTexture
@@ -840,12 +840,16 @@ function bakeBase(inp: BakeInputs, raster: boolean): { textures: BaseTextures; p
   }
 
   const terrainWithCoastBuf = mergeFeature(terrainBuf, mergeCoast, 1.0)
+  // The 2K EPS composite can be smaller than the coastline mask. Filter the
+  // mask before compositing so narrow edges contribute to each covered pixel.
+  const coastlines = makeTexture(coastBuf, coastWidth, coastHeight, { mipmaps: true, nearestMag: true })
+  coastlines.wrapS = THREE.RepeatWrapping
   return {
     textures: {
       terrainThematic: makeTexture(terrainBuf, terrainWidth, terrainHeight),
       terrainWithCoastlines: makeTexture(terrainWithCoastBuf, terrainWidth, terrainHeight, { mipmaps: true }),
       landseaThematic: makeTexture(landseaBuf, terrainWidth, terrainHeight, { nearestMag: true }),
-      coastlines: makeTexture(coastBuf, coastWidth, coastHeight, { nearestMag: true }),
+      coastlines,
     },
     palettes,
   }

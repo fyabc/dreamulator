@@ -604,7 +604,7 @@ export function usePlanetViewState(
   const classification = uccActive ? 'ucc'
     : koppenActive && koppenProduct.source === 'model' && koppenProduct.same_grid_monthly ? 'koppen' : null
   const climateClass = useClimateClassDownscale(classification, downscale, monthlyData, yearlyData,
-    cvtMesh ?? null, cellIdMap, meshTextureSize.width, meshTextureSize.height, seaLevelM, native, showCoastlines)
+    cvtMesh ?? null, cellIdMap, meshTextureSize.width, meshTextureSize.height, seaLevelM, native)
   const koppenTexture = observedKoppen.texture ?? (koppenActive ? climateClass.texture : null)
   const smoothAvailable = koppenActive || uccActive ? climateClass.available
     : isScalarLayer(activeMainLayer) && Boolean(cvtMesh)

@@ -13,7 +13,6 @@ export interface ClimateClassRasterInput {
   height: number
   seaLevelM: number
   native: ClimateRasterTerrain | null
-  coastlines?: boolean
   tMonthly: Float32Array
   pMonthly: Float32Array
 }
@@ -26,7 +25,7 @@ interface ClimateClassColors {
 
 /** Interpolate monthly fields within the same surface regime, then classify the fine samples. */
 export function climateClassRasterPixels({
-  cells, cellIds, meshWidth, meshHeight, width, height, seaLevelM, native, coastlines = false, tMonthly, pMonthly,
+  cells, cellIds, meshWidth, meshHeight, width, height, seaLevelM, native, tMonthly, pMonthly,
 }: ClimateClassRasterInput, { landLapseCPerM, classify, fallback }: ClimateClassColors) {
   const byId = new Map(cells.map((cell, index) => [cell.id, index]))
   const isLand = cells.map(cell => !isOceanCell(cell, seaLevelM))
@@ -60,7 +59,6 @@ export function climateClassRasterPixels({
   }
 
   const pixels = new Uint8Array(width * height * 4)
-  const landMask = coastlines ? new Uint8Array(width * height) : null
   const surface = native ? climateRasterSurface(native, width, height) : null
   const modelHeight = cells.map(cell => Math.max(0, cell.elevation - seaLevelM))
   const signedElev = cells.map(cell => cell.elevation - seaLevelM)
@@ -106,7 +104,6 @@ export function climateClassRasterPixels({
         }
         land = elevWeight > 0 ? elevSum / elevWeight >= 0 : isLand[index]
       }
-      if (landMask && land) landMask[(height - 1 - row) * width + column] = 1
       let weightSum = 0, heightSum = 0, lapseSum = 0
       temperature.fill(0)
       rain.fill(0)
@@ -142,26 +139,6 @@ export function climateClassRasterPixels({
       pixels[offset + 1] = color >> 8
       pixels[offset + 2] = color
       pixels[offset + 3] = 255
-    }
-  }
-  if (landMask) {
-    for (let y = 0; y < height; y++) {
-      const rowOff = y * width
-      for (let x = 0; x < width; x++) {
-        const idx = rowOff + x
-        if (!landMask[idx]) continue
-        const left = rowOff + ((x - 1 + width) % width)
-        const right = rowOff + ((x + 1) % width)
-        const edge = !landMask[left] || !landMask[right]
-          || (y > 0 && !landMask[idx - width]) || (y < height - 1 && !landMask[idx + width])
-        if (edge) {
-          const p = idx * 4
-          pixels[p] = 20
-          pixels[p + 1] = 20
-          pixels[p + 2] = 20
-          pixels[p + 3] = 255
-        }
-      }
     }
   }
   return pixels
