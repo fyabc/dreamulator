@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { stockSpectralGrids } from '../../eps/stockSpectralGrid'
+import { defaultStockSpectralResolution, stockSpectralGrids } from '../../eps/stockSpectralGrid'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { ColdMonthsRow, FieldGroup, FieldValue, HottestColdestRow, KoppenField, TemperatureRow, WindDetail } from './MapInspectorFields'
 import { describeUccYear } from '../../climate-core/uccDescriptors'
@@ -151,12 +151,14 @@ export function EpsResolutionPicker({ value, onChange }: {
   const { t } = useTranslation('playground')
   const name = useId()
   return <fieldset>
-    <legend className="atlas-parameter-text mb-1 font-medium text-gray-300">{t('epsPreview.world.resolution')}</legend>
+    <legend data-parameter-label-modified={value !== defaultStockSpectralResolution || undefined}
+      className="atlas-parameter-text mb-1 font-medium text-gray-300">{t('epsPreview.world.resolution')}</legend>
     <div className="grid grid-cols-2 gap-1 rounded border border-space-border bg-space-bg p-1">
       {Object.values(stockSpectralGrids).map(grid => <label key={grid.truncation} className="cursor-pointer">
         <input type="radio" name={name} value={grid.truncation} checked={value === grid.truncation}
           onChange={() => onChange(grid.truncation)} className="peer sr-only" />
-        <span className="atlas-parameter-text flex min-h-7 flex-wrap items-center justify-center gap-x-1 rounded px-1 tabular-nums text-gray-300
+        <span data-parameter-modified={value === grid.truncation && value !== defaultStockSpectralResolution || undefined}
+          className="atlas-parameter-text flex min-h-7 flex-wrap items-center justify-center gap-x-1 rounded px-1 tabular-nums text-gray-300
           hover:bg-space-surface peer-checked:bg-space-surface peer-checked:text-gray-100
           peer-checked:ring-1 peer-checked:ring-inset peer-checked:ring-neon-cyan/50
           peer-focus-visible:outline peer-focus-visible:outline-neon-cyan peer-disabled:cursor-not-allowed peer-disabled:opacity-75 max-md:min-h-8">

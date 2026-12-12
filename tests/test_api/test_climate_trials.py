@@ -137,6 +137,23 @@ def test_trial_exposes_and_rejects_saved_legacy_radiation(trial_world) -> None:
     assert not climate_trials._runs
 
 
+def test_world_defaults_exclude_formal_climate_spin_overrides(trial_world) -> None:
+    client, world, mesh_path = trial_world
+    save_cvt_mesh(mesh_path, {"num_cells": 1, "cells": []})
+    source = client.get(f"{ENDPOINT}/inputs").json()
+    branch_inputs = world / "branches/pinned/layers/climate/input"
+    branch_inputs.mkdir(parents=True)
+    (branch_inputs / "climate_forcing.yaml").write_text(
+        "axial_tilt_deg: 33.44\nrotation_period_days: 2\n", encoding="utf-8"
+    )
+    options = client.get(f"{ENDPOINT}/inputs", params={"branch": "pinned"}).json()
+    assert options["world_parameters"] == source["world_parameters"]
+    assert options["world_parameters"]["axial_tilt_deg"] == source["axial_tilt_deg"]
+    assert options["world_parameters"]["rotation_period_days"] == source["rotation_period_days"]
+    assert options["climate_input"]["obliquityDeg"] == 33.44
+    assert options["climate_input"]["rotationPeriodS"] == 172800
+
+
 def test_api_formal_build_uses_its_planned_climate_solver(trial_world) -> None:
     from dreamulator.map.fast_climate import fast_climate_runtime
 

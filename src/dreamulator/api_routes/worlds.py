@@ -977,6 +977,8 @@ class ParameterLabBranchSave(BaseModel):
     values: dict[str, float]
     revision: str | None = None
     climate_revision: str | None = None
+    climate_values: dict[str, float] | None = None
+    grid: WorldGridUpdate | None = None
 
 
 @router.get("/{world_name}/build-plan", response_model=BuildPlan)
@@ -1122,6 +1124,8 @@ def save_parameter_lab_branch(
                 update.values,
                 revision=update.revision,
                 climate_revision=update.climate_revision,
+                climate_values=update.climate_values,
+                grid_update=update.grid,
             )
         return ParameterLabState.model_validate(state)
     except FileNotFoundError as error:

@@ -4,19 +4,21 @@ import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
 import { isWorldBranchName, worldBranchesKey } from '../../api/worldBranches'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
-import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
+import { writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import HoverHelp from '../HoverHelp'
+import { ParameterDifferences } from './ParameterDifferences'
+import type { WorkspaceDraft } from './worldParameterWorkspace'
 
 const layers = ['physics', 'chemistry', 'astronomy', 'geological', 'climate', 'ecology', 'civilization']
 const field = 'atlas-workspace-control w-full rounded border border-space-border bg-space-bg px-2 text-slate-100'
 const button = 'atlas-tool-button atlas-lab-button'
 
-export function WorldBranchDialog({ world, parent, planet, draftKey, onDraftSaved, onClose, onCreated, activeTrials }: {
+export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved, onClose, onCreated, activeTrials }: {
   world: string
   parent: string | null
   planet: string | null
-  draftKey?: string
-  onDraftSaved?: () => void
+  drafts: readonly WorkspaceDraft[]
+  onDraftSaved?: (draft: WorkspaceDraft) => void
   onClose: () => void
   onCreated: (name: string) => void
   activeTrials: boolean
@@ -28,9 +30,9 @@ export function WorldBranchDialog({ world, parent, planet, draftKey, onDraftSave
   const title = useId()
   const [name, setName] = useState('')
   const [layer, setLayer] = useState('climate')
-  const [draft] = useState(() => draftKey &&
-    readWorkspaceDraft<{ values: Record<string, number | null>; revision: string | null }>(draftKey))
-  const [includeDraft, setIncludeDraft] = useState(false)
+  const [includeDraft, setIncludeDraft] = useState(drafts.length > 0)
+  const include = includeDraft && drafts.length > 0
+  const validDrafts = drafts.every(draft => draft.valid && draft.changes.every(change => change.after !== null))
   useEffect(() => {
     const element = dialog.current
     element?.showModal()
@@ -40,22 +42,23 @@ export function WorldBranchDialog({ world, parent, planet, draftKey, onDraftSave
 
   const create = useMutation({
     mutationFn: async () => {
-      if (!includeDraft || !planet || !draft) return api.createBranch(world, name.trim(), layer, parent)
-      const values: Record<string, number> = {}
-      for (const [key, value] of Object.entries(draft.values)) {
-        if (value === null || !Number.isFinite(value)) throw new Error('invalid_draft')
-        values[key] = value
-      }
-      const created = await api.saveParameterLabBranch(world, planet, parent, name.trim(), values,
-        { world: draft.revision ?? undefined })
+      if (!include) return api.createBranch(world, name.trim(), layer, parent)
+      if (!validDrafts) throw new Error('invalid_draft')
+      const worldDraft = drafts.find(draft => draft.kind === 'world')
+      const gridDraft = drafts.find(draft => draft.kind === 'grid')
+      const values = (draft?: WorkspaceDraft) => Object.fromEntries(draft?.changes.map(change => [change.key, change.after!]) ?? [])
+      const created = await api.saveParameterLabBranch(world, planet, parent, name.trim(), values(worldDraft),
+        { world: worldDraft?.revision }, {
+          grid: gridDraft ? { num_cells: gridDraft.changes[0].after!, revision: gridDraft.revision } : undefined,
+        })
       return { name: created.branch ?? name.trim() }
     },
     onSuccess: ({ name }) => {
       void queryClient.invalidateQueries({ queryKey: worldBranchesKey(world) })
       void queryClient.invalidateQueries({ queryKey: ['world', world] })
-      if (includeDraft && planet && draftKey) {
-        writeWorkspaceDraft(draftKey, null)
-        onDraftSaved?.()
+      if (include) for (const draft of drafts) {
+        writeWorkspaceDraft(draft.storageKey, null)
+        onDraftSaved?.(draft)
       }
       if (planet) tutorialMilestone({ type: 'forked', world, planet, base: parent, branch: name })
       dialog.current?.close()
@@ -81,7 +84,7 @@ export function WorldBranchDialog({ world, parent, planet, draftKey, onDraftSave
     <h2 id={title} className="text-sm font-semibold">{t('context.saveAsBranch')}</h2>
     <form className="mt-3 space-y-3 text-xs" onSubmit={event => {
       event.preventDefault()
-      if (validName && !create.isPending) create.mutate()
+      if (validName && !create.isPending && (!include || validDrafts)) create.mutate()
     }}>
       <p className="text-slate-300">{t('context.branchParent', { branch: parent ?? t('context.base') })}</p>
       {activeTrials && <div className="flex items-center justify-between gap-1 text-amber-200">
@@ -94,12 +97,24 @@ export function WorldBranchDialog({ world, parent, planet, draftKey, onDraftSave
           disabled={create.isPending} value={name} onChange={event => setName(event.target.value)} />
         {name && !validName && <span className="text-amber-200">{t('context.branchNameHelp')}</span>}
       </label>
-      {draft && Object.keys(draft.values).length > 0 && <label className="flex items-center gap-2">
-        <input type="checkbox" checked={includeDraft} disabled={create.isPending}
-          onChange={event => setIncludeDraft(event.target.checked)} />
-        {t('context.includeAstronomyDraft')}
-      </label>}
-      {includeDraft ? <p className="text-slate-300">{t('context.branchLayerFromDraft')}</p>
+      {drafts.length > 0 && <div className="space-y-2">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={includeDraft} disabled={create.isPending}
+            onChange={event => setIncludeDraft(event.target.checked)} />
+          {t('context.includeParameterDrafts')}
+        </label>
+        <div className="max-h-[35vh] space-y-2 overflow-auto">
+          {(['astronomy', 'terrain', 'climate'] as const).map(section => {
+            const changes = drafts.flatMap(draft => draft.changes.filter(change =>
+              (change.section ?? (draft.kind === 'grid' ? 'terrain' : 'astronomy')) === section))
+            return changes.length > 0 && <section key={section} className="space-y-1">
+              <p className="text-slate-300">{t(`worlds:parameters.editorSection.${section}`)}</p>
+              <ParameterDifferences changes={changes} />
+            </section>
+          })}
+        </div>
+      </div>}
+      {include ? <p className="text-slate-300">{t(validDrafts ? 'context.branchLayerFromDraft' : 'context.invalidDraft')}</p>
         : <label className="grid gap-1">
           {t('context.branchLayer')}
           <select className={field} disabled={create.isPending} value={layer} onChange={event => setLayer(event.target.value)}>
@@ -112,7 +127,7 @@ export function WorldBranchDialog({ world, parent, planet, draftKey, onDraftSave
           dialog.current?.close()
           onClose()
         }}>{t('action.cancel')}</button>
-        <button type="submit" className={`${button} text-neon-cyan`} disabled={!validName || create.isPending}>
+        <button type="submit" className={`${button} text-neon-cyan`} disabled={!validName || create.isPending || (include && !validDrafts)}>
           {create.isPending ? t('context.branchCreating') : t('action.create')}
         </button>
       </div>

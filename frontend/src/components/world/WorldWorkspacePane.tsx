@@ -1,8 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 /** Dock a work panel beside the world view on desktop and stack it on narrow screens. */
-export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 'right', navigation, compact = false, children }: {
+export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 'right', navigation, actions, compact = false, children }: {
   id: string
   title: string
   open: boolean
@@ -10,6 +11,7 @@ export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 
   closeLabel?: string
   side?: 'left' | 'right'
   navigation?: ReactNode
+  actions?: ReactNode
   compact?: boolean
   children: ReactNode
 }) {
@@ -27,10 +29,27 @@ export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 
     <header className={`flex shrink-0 items-center justify-between gap-2 border-b border-space-border px-3 ${compact ? 'py-1' : 'py-1.5'}`}>
       <h2 id={`${id}-title`} className="shrink-0 text-sm font-semibold">{title}</h2>
       {navigation && <div className="min-w-0 flex-1">{navigation}</div>}
-      <button ref={closeButton} type="button" onClick={close} className={`atlas-tool-button shrink-0 text-xs ${compact ? 'atlas-lab-button' : ''}`}>
-        {closeLabel ?? t('action.close')}
-      </button>
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {actions}
+        <button ref={closeButton} type="button" onClick={close} className={`atlas-tool-button shrink-0 text-xs ${compact ? 'atlas-lab-button' : ''}`}>
+          {closeLabel ?? t('action.collapse')}
+        </button>
+      </div>
     </header>
     {children}
   </aside>
+}
+
+/** Keep the active form's submit button in the workspace header. */
+export function WorkspaceSaveButton({ host, form, busy, enabled }: {
+  host?: HTMLElement | null
+  form: string
+  busy: boolean
+  enabled: boolean
+}) {
+  const { t } = useTranslation('worlds')
+  return host ? createPortal(<button type="submit" form={form} disabled={!enabled}
+    className="atlas-tool-button atlas-lab-button">
+    {t(busy ? 'parameters.saving' : 'parameters.save')}
+  </button>, host) : null
 }

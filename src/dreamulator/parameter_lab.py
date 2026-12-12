@@ -29,6 +29,7 @@ from dreamulator.models.branch import ClimateSource
 from dreamulator.models.layers import Layer, get_layer_index
 from dreamulator.parameter_registry import ParameterSpec, load_registry
 from dreamulator.resolver import LayerResolver
+from dreamulator.world_parameters import WorldGridUpdate, read_world_parameters, write_world_grid
 
 
 class ParameterLabConflictError(ValueError):
@@ -344,33 +345,52 @@ def save_as_branch(
     *,
     revision: str | None = None,
     climate_revision: str | None = None,
+    climate_values: dict[str, float] | None = None,
+    grid_update: WorldGridUpdate | None = None,
 ) -> dict[str, Any]:
     """Create a branch at the earliest consumer layer and save the values."""
-    if not values:
+    if not (values or climate_values or grid_update):
         raise ValueError("No parameter values were provided")
     if revision is not None:
         world_inputs = read_lab(world_dir, base_branch, planet_id, read_only=False)
         if world_inputs["revision"] != revision:
             raise ParameterLabConflictError("revision")
-    if climate_revision is not None:
+    if climate_revision is not None or climate_values is not None:
         base = read_climate_lab(world_dir, base_branch, planet_id, read_only=False)
         if base["revision"] != climate_revision:
             raise ParameterLabConflictError("revision")
-        _climate_values(values)
-    affected = _affected_layers(values)
-    fork_layer = affected[0]
+        _climate_values(values if climate_values is None else climate_values)
+    affected = set(_affected_layers(values))
+    if climate_values:
+        affected.add(Layer.CLIMATE)
+    if grid_update:
+        from dreamulator.io.loader import load_world
+
+        seed = load_world(world_dir).seed.seed
+        grid = read_world_parameters(LayerResolver(world_dir, base_branch), seed)
+        if grid.revision != grid_update.revision:
+            raise ParameterLabConflictError("revision")
+        if not grid.min_cells <= grid_update.num_cells <= grid.max_cells:
+            raise ValueError("Grid size is outside the supported range")
+        affected.add(Layer.GEOLOGICAL)
+    layers = sorted(affected, key=get_layer_index)
+    fork_layer = layers[0]
     manager = BranchManager(world_dir)
     manager.create_branch(name, fork_layer, parent=base_branch)
     try:
-        state = save_lab(
-            world_dir,
-            name,
-            planet_id,
-            values,
-            revision=None,
-            read_only=False,
+        state = (
+            save_lab(
+                world_dir,
+                name,
+                planet_id,
+                values,
+                revision=None,
+                read_only=False,
+            )
+            if values
+            else read_lab(world_dir, name, planet_id, read_only=False)
         )
-        if climate_revision is not None:
+        if climate_revision is not None and climate_values is None:
             # A world-level edit must take effect even if its parent had a climate override.
             source = _climate_forcing_path(world_dir, name)
             if source is not None:
@@ -382,12 +402,20 @@ def save_as_branch(
                 }
                 if removed:
                     _write_climate_forcing(world_dir, name, removed, source)
+        if climate_values:
+            defaults = read_climate_lab(world_dir, name, planet_id, read_only=False)
+            save_climate_lab(
+                world_dir, name, planet_id, climate_values, defaults["revision"], read_only=False
+            )
+        if grid_update:
+            resolver = LayerResolver(world_dir, name)
+            write_world_grid(resolver, read_world_parameters(resolver, seed), grid_update.num_cells)
     except Exception:
         manager.delete_branch(name)
         raise
     state["branch"] = name
     state["fork_layer"] = fork_layer.value
-    state["affected"] = [layer.value for layer in affected]
+    state["affected"] = [layer.value for layer in layers]
     state["start_layer"] = fork_layer.value
     return state
 

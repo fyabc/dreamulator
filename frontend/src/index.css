@@ -219,6 +219,16 @@ body {
   .atlas-parameter-fields { @apply space-y-1.5; }
 }
 .atlas-tool-button:hover { border-color: #76948e; color: theme('colors.neon.cyan'); }
+[data-parameter-modified="true"] {
+  border-color: #d3aa65;
+  background-color: #342c22;
+  color: #f8dc9e;
+  box-shadow: inset 0 0 0 1px #d3aa65;
+}
+[data-parameter-label-modified="true"] {
+  color: #f8dc9e;
+  font-weight: 600;
+}
 summary.atlas-tool-button::-webkit-details-marker { display: none; }
 
 .atlas-region-field { image-rendering: pixelated; }

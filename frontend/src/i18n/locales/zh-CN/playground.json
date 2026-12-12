@@ -28,6 +28,7 @@
     "savedTrialInputHint": "在实验台点击「开始新试算」，即可编辑下一次试算的参数。",
     "trialSettings": "试算参数",
     "trialParametersHelp": "物理参数默认沿用当前分支。",
+    "formalDraftInUse": "待运行的参数已同步「修改参数」中的草稿。",
     "settingsLocked": {
       "fast": "试算期间参数已锁定，计算结束后可修改。",
       "eps": "本次运行的参数已锁定。停止或清除后可修改。"
@@ -110,7 +111,9 @@
       "label": "采用为正式气候",
       "apiOnly": "请在本机 API 版保存正式气候。",
       "firstYear": "完成一个模式年后即可采用。",
-      "changedInputs": "本次试算的输入与当前分支不同。请使用分支参数重新运行。",
+      "parameterChanges": "本次试算的参数差异",
+      "saveParameters": "一并保存为目标分支的气候参数",
+      "unsupportedParameters": "部分差异需要先写入所属层。请准备参数和地形与试算一致的分支，再用续跑断点恢复已完成的结果。",
       "inherited": "当前分支不能写入正式气候，可另存为新分支。",
       "confirm": "采用最近完成的第 {{year}} 个模式年作为正式气候。目标分支的生态等下游层需要重算。",
       "destination": "保存位置",

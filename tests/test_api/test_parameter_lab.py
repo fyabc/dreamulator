@@ -129,6 +129,35 @@ def test_save_as_branch_rejects_stale_world_inputs_without_creating_a_branch(set
     assert not (manager.world_dir("sample") / "branches/stale-edit").exists()
 
 
+def test_save_as_branch_applies_drafts_from_multiple_layers(setup) -> None:
+    client, _ = setup
+    base = "/api/worlds/sample"
+    planet = {"planet": "planet_terra"}
+    climate = client.get(f"{base}/parameter-lab", params={**planet, "scope": "climate"}).json()
+    world = _lab(client)
+    grid = client.get(f"{base}/world-parameters").json()
+    cells = min(grid["max_cells"], max(grid["min_cells"], 8192))
+    draft = {
+        "name": "combined",
+        "values": {"planet.axial_tilt_deg": 30},
+        "revision": world["revision"],
+        "climate_values": {"planet.axial_tilt_deg": 40},
+        "climate_revision": climate["revision"],
+        "grid": {"num_cells": cells, "revision": grid["revision"]},
+    }
+    response = client.post(f"{base}/parameter-lab/branch", params=planet, json=draft)
+    assert response.status_code == 200, response.text
+    assert response.json()["fork_layer"] == "astronomy"
+    assert _value(_lab(client, "combined"), "planet.axial_tilt_deg") == 30
+    after = client.get(
+        f"{base}/parameter-lab",
+        params={**planet, "scope": "climate", "branch": "combined"},
+    ).json()
+    assert _value(after, "planet.axial_tilt_deg") == 40
+    assert client.get(f"{base}/world-parameters?branch=combined").json()["num_cells"] == cells
+    assert _value(_lab(client), "planet.axial_tilt_deg") == 23.4
+
+
 def test_save_as_branch_for_climate_only_parameter_forks_at_climate(setup) -> None:
     client, manager = setup
     response = client.post(

@@ -16,7 +16,7 @@ import type { StarterFiles, StarterSettings, StarterTemplate } from '../projects
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
 import type { WorldBranch } from './worldBranches'
 import type { ParameterDefaults } from '../projects/worldParameters'
-import type { ClimateTrialForcing, ClimateTrialOptions } from './climateTrials'
+import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialParameters, MapClimateInputs } from './climateTrials'
 import { fastClimateBlocker } from './climateSupport'
 import type { BrowserEbmSource } from '../playground/browserEbm'
 import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
@@ -87,19 +87,38 @@ async function publishedClimateSource(world: string, planet: string, branch: str
     return null
   }
   if (!response.ok) throw new Error('browser_source')
-  const data = await response.json() as { version: number; climateInput?: ClimateInput } &
+  const data = await response.json() as { version: number; climateInput?: ClimateInput; worldParameters?: ClimateTrialParameters } &
     ((BrowserEbmSource & { mesh: string }) | { reason: string })
-  return data.version === 1 ? { data, directory } : null
+  if (data.version !== 1) return null
+  // Older exports keep the planet settings in planets.json.
+  if (!data.worldParameters) {
+    const planets = await staticApi.getPlanets(world, branch).catch(() => [])
+    const authored = planets.find(body => body?.id === planet)
+    const hasTilt = Number.isFinite(authored?.axial_tilt_deg)
+    const hasRotation = Number.isFinite(authored?.rotation_period_days)
+    const catalog = hasTilt && hasRotation
+      ? undefined : await staticApi.getSystemCatalog(world, branch).catch(() => undefined)
+    const physical = catalog?.bodies?.find(body => body.id === planet)?.physical
+    const tilt = hasTilt ? authored.axial_tilt_deg : physical?.axial_tilt_deg
+    const rotation = hasRotation ? authored.rotation_period_days : physical?.rotation_period_days
+    if (Number.isFinite(tilt) && Number.isFinite(rotation)) {
+      data.worldParameters = { axial_tilt_deg: tilt, rotation_period_days: rotation }
+    }
+  }
+  signal?.throwIfAborted()
+  return { data, directory }
 }
 
-async function browserEbmSource(world: string, planet: string, branch: string | null, signal?: AbortSignal): Promise<BrowserEbmSource> {
+async function browserEbmSource(world: string, planet: string, branch: string | null, signal?: AbortSignal): Promise<
+  BrowserEbmSource & { worldParameters?: ClimateTrialParameters }
+> {
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined' || typeof DecompressionStream === 'undefined') {
     throw new Error('browser_incompatible')
   }
   if (await browserProject(world)) {
     const source = await browserHeightmapClimateSource(world, planet, branch)
     signal?.throwIfAborted()
-    return source
+    return { ...source, worldParameters: source.forcing }
   }
   const published = await publishedClimateSource(world, planet, branch, signal)
   if (!published) throw new Error('browser_unavailable')
@@ -370,16 +389,18 @@ export const staticApi = {
     if (await browserProject(name)) return null
     return fetchBranchAwareJson<BuildPlan>(name, branch, '/build-plan.json', '/build-plan.json')
   },
-  getClimateInput: async (world: string, planet: string, branch: string | null): Promise<ClimateInput | null> => {
+  getMapClimateInputs: async (world: string, planet: string, branch: string | null): Promise<MapClimateInputs> => {
     if (await browserProject(world)) {
-      return (await browserHeightmapClimateSource(world, planet, branch)).climateInput ?? null
+      const source = await browserHeightmapClimateSource(world, planet, branch)
+      return { formalInput: source.climateInput ?? null, worldParameters: source.forcing }
     }
-    return (await publishedClimateSource(world, planet, branch))?.data.climateInput ?? null
+    const published = await publishedClimateSource(world, planet, branch)
+    return { formalInput: published?.data.climateInput ?? null, worldParameters: published?.data.worldParameters }
   },
   getClimateTrialInputs: async (world: string, planet: string, branch: string | null): Promise<ClimateTrialOptions> => {
     const source = await browserEbmSource(world, planet, branch)
     return { ...source.forcing, orbital_period_days: Number(source.config.orbital_period_days),
-      co2_mole_fraction: source.co2MoleFraction, climate_input: source.climateInput }
+      co2_mole_fraction: source.co2MoleFraction, climate_input: source.climateInput, world_parameters: source.worldParameters }
   },
   startClimateTrial: async (world: string, planet: string, branch: string | null,
     forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, purpose: 'trial' | 'build' = 'trial') => {

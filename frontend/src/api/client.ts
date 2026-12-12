@@ -4,7 +4,7 @@ import { staticApi } from './staticClient'
 import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
 import type { ParameterLabState } from './parameterLab'
-import { worldParametersPath, type WorldParameters, type WorldParameterUpdate } from './worldParameters'
+import { worldParametersPath, type WorldGridUpdate, type WorldParameters, type WorldParameterUpdate } from './worldParameters'
 import type { WorldBranch } from './worldBranches'
 import { mappingFormFields } from './elevationImport'
 import type {
@@ -15,7 +15,7 @@ import type {
 } from './elevationImport'
 import { decodeMonthlyClimate, type MonthlyClimateData } from './monthlyClimate'
 import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
-import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialOptions, ClimateTrialProducts, ClimateTrialResult, SavedClimateTrial } from './climateTrials'
+import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialOptions, ClimateTrialProducts, ClimateTrialResult, MapClimateInputs, SavedClimateTrial } from './climateTrials'
 import i18n from '../i18n'
 import type { CVTMesh, CVTVertex, CVTRegion, VoronoiCell } from '../viewers/map/types'
 import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RegionDevice, RegionRefinementJob,
@@ -442,6 +442,7 @@ const liveOnlyApi = {
     branchName: string,
     values: Record<string, number>,
     revision?: { world?: string; climate?: string },
+    drafts?: { climate?: Record<string, number>; grid?: WorldGridUpdate },
   ) => {
     const query = new URLSearchParams()
     if (planet) query.set('planet', planet)
@@ -450,7 +451,8 @@ const liveOnlyApi = {
     return fetchJson<ParameterLabState>(
       `/worlds/${encodeURIComponent(name)}/parameter-lab/branch${suffix}`,
       { method: 'POST', body: JSON.stringify({ name: branchName, values,
-        revision: revision?.world, climate_revision: revision?.climate }) },
+        revision: revision?.world, climate_revision: revision?.climate,
+        climate_values: drafts?.climate, grid: drafts?.grid }) },
     )
   },
 
@@ -949,14 +951,15 @@ export const api = {
     ? staticApi.getClimateTrialInputs(world, planet, branch)
     : fetchJson<ClimateTrialOptions>(`${climateTrialsPath(world, planet)}/inputs${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, { cache: 'no-store' }),
 
-  getClimateInput: async (world: string, planet: string, branch: string | null) => {
-    if (isStaticMode()) return staticApi.getClimateInput(world, planet, branch)
+  getMapClimateInputs: async (world: string, planet: string, branch: string | null): Promise<MapClimateInputs> => {
+    if (isStaticMode()) return staticApi.getMapClimateInputs(world, planet, branch)
     try {
-      return (await api.getClimateTrialInputs(world, planet, branch)).climate_input ?? null
+      const options = await api.getClimateTrialInputs(world, planet, branch)
+      return { formalInput: options.climate_input ?? null, worldParameters: options.world_parameters }
     } catch (error) {
       // EPS can use existing catalog and raster data before there is a trial mesh.
       if (error instanceof ApiError && error.status === 409 &&
-          ['build_mesh', 'build_inputs'].includes(error.message)) return null
+          ['build_mesh', 'build_inputs'].includes(error.message)) return { formalInput: null }
       throw error
     }
   },
@@ -982,11 +985,12 @@ export const api = {
     : fetchJson<{ name: string }>(`${climateTrialsPath(world, planet)}/${encodeURIComponent(id)}/branch`,
       { method: 'POST', body: JSON.stringify({ name }) }),
 
-  adoptEpsClimate: (world: string, planet: string, branch: string | null, archive: Blob, newBranch?: string) => {
+  adoptEpsClimate: (world: string, planet: string, branch: string | null, archive: Blob, newBranch?: string, saveParameters = false) => {
     if (isStaticMode()) return staticApi.adoptEpsClimate()
     const query = new URLSearchParams()
     if (branch) query.set('branch', branch)
     if (newBranch) query.set('new_branch', newBranch)
+    if (saveParameters) query.set('save_trial_parameters', 'true')
     return fetchForm<BuildJob>(
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/eps-climate${query.size ? `?${query}` : ''}`,
       archive, {},

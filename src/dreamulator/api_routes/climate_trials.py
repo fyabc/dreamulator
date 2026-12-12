@@ -260,6 +260,7 @@ def get_trial_inputs(world_name: str, planet_id: str, branch: str | None = None)
         orbital_period_days=physical.orbital_period_s / 86400,
         co2_mole_fraction=physical.co2_mole_fraction,
         climate_input=physical,
+        world_parameters=source.world_parameters(),
     )
 
 
@@ -271,6 +272,7 @@ def adopt_eps_result(
     file: Annotated[UploadFile, File()],
     branch: str | None = None,
     new_branch: Annotated[str | None, Query(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")] = None,
+    save_trial_parameters: bool = False,
 ) -> BuildJob:
     """Use a complete EPS year in the current scope or a new climate branch."""
     from dreamulator.gcm.eps_archive import EPS_ARCHIVE_MAX_BYTES, adopt_eps_climate
@@ -315,6 +317,7 @@ def adopt_eps_result(
                     new_branch,
                     [archive],
                     keep_source_parameters=True,
+                    save_trial_parameters=save_trial_parameters,
                     on_progress=on_progress,
                 )
             return BuildSummary(status="success", engines_run=1, success=1)

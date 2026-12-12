@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
-import { climateInputKey } from '../../api/climateTrials'
+import { climateInputKey, type ClimateTrialParameters } from '../../api/climateTrials'
 import { epsForcingFromClimateInput, resolveEpsMapForcing } from '../../eps/mapForcing'
 import type { EpsMapEnvironment, EpsMapInput, EpsMapSurface } from '../../eps/mapSurface'
 import { sha256 } from '../../projects/creationSnapshot'
@@ -19,6 +19,7 @@ export type EpsMapSource = {
   raster: ClimateRasterTerrain | null
   meshLoading: boolean
   environment: EpsMapEnvironment | null
+  worldParameters?: ClimateTrialParameters
 }
 
 /** Fix the formal EPS input independently of the map's terrain display. */
@@ -28,15 +29,16 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
   const physical = useQuery({
     queryKey: [...climateInputKey(worldName ?? ''), view.selectedPlanet, view.selectedBranch],
     queryFn: async () => {
-      const input = await api.getClimateInput(worldName!, view.selectedPlanet, view.selectedBranch)
-      if (input && input.version !== 1) throw new RangeError('Unsupported climate input version')
-      return input
+      const inputs = await api.getMapClimateInputs(worldName!, view.selectedPlanet, view.selectedBranch)
+      if (inputs.formalInput && inputs.formalInput.version !== 1) throw new RangeError('Unsupported climate input version')
+      return inputs
     },
     enabled: Boolean(register && worldName && view.selectedPlanet && meta && elevation),
     retry: false,
   })
-  const input = physical.data
-  const legacy = physical.isSuccess && input === null
+  const input = physical.data?.formalInput
+  const worldParameters = physical.data?.worldParameters
+  const legacy = physical.isSuccess && !input
   const { data: catalog } = useQuery({
     queryKey: ['systemCatalog', worldName, view.selectedBranch],
     queryFn: () => api.getSystemCatalog(worldName!, view.selectedBranch),
@@ -94,7 +96,7 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
     : readers.mesh ?? (meshLoading ? undefined : readers.raster)) ?? null
 
   useLayoutEffect(() => {
-    register?.({ read: source, readers, legacyRaster, legacyRead, environment, meshLoading, raster })
+    register?.({ read: source, readers, legacyRaster, legacyRead, environment, worldParameters, meshLoading, raster })
     return () => register?.(null)
-  }, [register, source, readers, legacyRaster, legacyRead, environment, meshLoading, raster])
+  }, [register, source, readers, legacyRaster, legacyRead, environment, worldParameters, meshLoading, raster])
 }

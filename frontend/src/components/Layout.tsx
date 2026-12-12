@@ -10,8 +10,7 @@ import { useWorldScope } from './world/useWorldScope'
 import { WorldParameterEditor } from './world/WorldParameterEditor'
 import { WorldWorkspacePane } from './world/WorldWorkspacePane'
 import { WorldParameterContext, climateLabButtonId, climateLabPanelId, worldParametersButtonId,
-  planetParameterDraftKey,
-  type WorldParameterSection } from './world/worldParameterWorkspace'
+  type WorkspaceDraft, type WorldParameterSection } from './world/worldParameterWorkspace'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../utils/workspaceDraftStorage'
 import { isStaticMode } from '../api/mode'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
@@ -70,21 +69,26 @@ export default function Layout() {
   const [climateLabTabsHost, setClimateLabTabsHost] = useState<HTMLDivElement | null>(null)
   const [draftCounts, setDraftCounts] = useState(() => Object.fromEntries(
     Object.entries(readWorkspaceDraft<Record<string, Record<string, number>>>(draftCountsKey) ?? {}).map(([key, group]) =>
-      [key, Object.fromEntries(Object.entries(group).filter(([id]) => !id.startsWith('climate:')))]),
+      [key, Object.fromEntries(Object.entries(group).filter(([id]) =>
+        !id.startsWith('climate:') && !id.startsWith('formal-climate:')))]),
   ))
+  const [parameterDrafts, setParameterDrafts] = useState<{
+    scope: string; sections: Partial<Record<WorldParameterSection, WorkspaceDraft>>
+  } | null>(null)
+  const drafts = parameterDrafts?.scope === scopeKey ? Object.values(parameterDrafts.sections) : []
   const editorTrigger = useRef<HTMLElement | null>(null)
   const clean = search.get('clean') === '1'
   const activeSection = editorPanel?.key === scopeKey && !clean ? editorPanel.section : null
   const editorOpen = activeSection !== null
   const climateLabOpen = globalMap && !clean && labScope !== null && labScope === scopeKey
+  const dirty = scopeKey ? Object.values(draftCounts[scopeKey] ?? {}).reduce((total, count) => total + count, 0) : 0
   const worldParameters = useQuery({
     queryKey: worldParametersKey(scope?.id ?? '', scope?.branch ?? null),
     queryFn: () => api.getWorldParameters(scope!.id, scope!.branch),
-    enabled: Boolean(scope && (editorOpen || climateLabOpen) && !selectedPlanet), retry: false,
+    enabled: Boolean(scope && (editorOpen || climateLabOpen || dirty > 0) && !selectedPlanet), retry: false,
   })
   const planet = selectedPlanet ?? worldParameters.data?.planet?.id ?? null
   const section = activeSection ?? preferred
-  const dirty = scopeKey ? Object.values(draftCounts[scopeKey] ?? {}).reduce((total, count) => total + count, 0) : 0
   useEffect(() => {
     if (requestedEditor && scopeKey) setEditorPanel({ key: scopeKey, section: requestedEditor })
     if (requestedLab && scopeKey) setLabScope(scopeKey)
@@ -99,6 +103,17 @@ export default function Layout() {
       if (count) next[key] = count
       else delete next[key]
       return { ...previous, [scopeKey]: next }
+    })
+  }, [scopeKey])
+  const reportParameterDraft = useCallback((section: WorldParameterSection, draft: WorkspaceDraft | null) => {
+    if (!scopeKey) return
+    setParameterDrafts(previous => {
+      const sections = previous?.scope === scopeKey ? previous.sections : {}
+      if (JSON.stringify(sections[section] ?? null) === JSON.stringify(draft)) return previous
+      const next = { ...sections }
+      if (draft) next[section] = draft
+      else delete next[section]
+      return { scope: scopeKey, sections: next }
     })
   }, [scopeKey])
   const openEditor = useCallback((next = preferred) => {
@@ -211,13 +226,14 @@ export default function Layout() {
         </header>
 
         {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-panel px-3 py-1 sm:px-5 md:top-0">
-          <WorldContext scope={scope} draftCount={dirty} activeTrials={activeTrials}
+          <WorldContext scope={scope} draftCount={dirty} activeTrials={activeTrials} drafts={drafts}
             planet={planet}
-            branchDraftKey={scopeKey && !trialLocked && planet && draftCounts[scopeKey]?.[`planet:${planet}`]
-              ? planetParameterDraftKey(scopeKey, planet) : undefined}
-            onBranchDraftSaved={() => { if (planet) reportDraft(`planet:${planet}`, 0) }}
+            onBranchDraftSaved={draft => {
+              const key = draft.kind === 'world' ? `planet:${draft.planet}` : draft.kind
+              reportDraft(key, 0)
+            }}
             onEditDraft={() => openEditor(
-            scopeKey && Object.keys(draftCounts[scopeKey] ?? {}).some(key => key.startsWith('formal-climate:')) ? 'climate'
+            drafts.some(draft => draft.changes.some(change => change.section === 'climate')) ? 'climate'
               : scopeKey && draftCounts[scopeKey]?.grid ? 'terrain' : 'astronomy'
           )} />
         </div>}
@@ -225,10 +241,10 @@ export default function Layout() {
         <WorldParameterContext.Provider value={{ scope, planet, open: editorOpen, section,
           climateLab: { host: climateLabHost, tabsHost: climateLabTabsHost, open: climateLabOpen,
             show: openClimateLab, close: closeClimateLab, reportTrials },
-          openEditor, closeEditor, reportDraft }}>
+          openEditor, closeEditor, reportDraft, drafts, reportParameterDraft }}>
           <div className={`flex min-w-0 flex-1 flex-col md:flex-row ${editorOpen || climateLabOpen ? 'atlas-parameter-split' : ''} ${editorOpen && climateLabOpen ? 'atlas-workspaces-both' : ''}`}>
             {scope && scopeKey && <WorldParameterEditor key={scopeKey} world={scope.id} branch={scope.branch}
-              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section} locked={trialLocked}
+              scopeKey={scopeKey} planet={planet} open={editorOpen} section={section} locked={trialLocked} hasDrafts={dirty > 0}
               selectSection={next => setEditorPanel({ key: scopeKey, section: next })}
               close={closeEditor} reportDraft={reportDraft} />}
             <main id="main-content" ref={main} tabIndex={-1} className="relative min-w-0 flex-1 overflow-auto">

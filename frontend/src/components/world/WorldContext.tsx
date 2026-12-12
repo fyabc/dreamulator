@@ -8,6 +8,7 @@ import { worldBranchesKey } from '../../api/worldBranches'
 import { listProjects, projectsKey, worldOverviewPath } from '../../projects/projectStore'
 import type { WorldScope } from './useWorldScope'
 import { WorldBranchDialog } from './WorldBranchDialog'
+import type { WorkspaceDraft } from './worldParameterWorkspace'
 
 const controlClass = 'min-w-0 w-full truncate rounded border border-space-border bg-space-surface px-1.5 py-0.5 text-slate-100 hover:border-neon-cyan/50 focus-visible:outline focus-visible:outline-neon-cyan'
 
@@ -15,14 +16,14 @@ const controlClass = 'min-w-0 w-full truncate rounded border border-space-border
 export const WORLD_CONTEXT_CONTROLS_ID = 'world-context-controls'
 
 export default function WorldContext({ scope, className = '', draftCount = 0, onEditDraft,
-  planet = null, branchDraftKey, onBranchDraftSaved, activeTrials = false }: {
+  planet = null, drafts = [], onBranchDraftSaved, activeTrials = false }: {
   scope: WorldScope
   className?: string
   draftCount?: number
   onEditDraft?: () => void
   planet?: string | null
-  branchDraftKey?: string
-  onBranchDraftSaved?: () => void
+  drafts?: readonly WorkspaceDraft[]
+  onBranchDraftSaved?: (draft: WorkspaceDraft) => void
   activeTrials?: boolean
 }) {
   const { t } = useTranslation()
@@ -102,7 +103,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
     <div id={WORLD_CONTEXT_CONTROLS_ID} className="ml-auto min-w-0 max-w-full empty:hidden" />
     {branchDialog && <WorldBranchDialog world={scope.id} parent={scope.branch} planet={planet}
       activeTrials={activeTrials}
-      draftKey={branchDraftKey} onDraftSaved={onBranchDraftSaved} onCreated={name => changeBranch(name, true)}
+      drafts={drafts} onDraftSaved={onBranchDraftSaved} onCreated={name => changeBranch(name, true)}
       onClose={() => {
         setBranchDialog(false)
         branchTrigger.current?.focus()

@@ -12,7 +12,6 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-import yaml
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
@@ -138,10 +137,13 @@ def _validate_source(
     archive: EpsClimateArchive, source: TrialSource, *, apply_trial_spin: bool
 ) -> BranchClimateForcing:
     forcing = archive.forcing
-    override = BranchClimateForcing(
-        axial_tilt_deg=forcing.obliquity_deg,
-        rotation_period_days=forcing.rotation_period_days,
-    )
+    changes: dict[str, float] = {}
+    if apply_trial_spin:
+        if forcing.obliquity_deg != source.config.axial_tilt_deg:
+            changes["axial_tilt_deg"] = forcing.obliquity_deg
+        if forcing.rotation_period_days != source.config.rotation_period_days:
+            changes["rotation_period_days"] = forcing.rotation_period_days
+    override = BranchClimateForcing.model_validate(changes)
     if apply_trial_spin:
         override.apply(source.config)
     physical = source.physical_input()
@@ -272,7 +274,12 @@ def _link_or_copy(source: str, target: str) -> str:
 
 
 def _publish_current_climate(
-    staged: Path, target: Path, backup: Path, planet: str, field_path: Path
+    staged: Path,
+    target: Path,
+    backup: Path,
+    planet: str,
+    field_path: Path,
+    extra_inputs: tuple[Path, ...] = (),
 ) -> None:
     """Install staged products, restoring prior files if a replace fails."""
     planet_dir = staged / "maps" / planet
@@ -280,6 +287,7 @@ def _publish_current_climate(
         *sorted((planet_dir / "mesh").iterdir()),
         *sorted((planet_dir / "climate").iterdir()),
         *sorted((staged / "layers" / "climate" / "derived").iterdir()),
+        *extra_inputs,
         field_path,
         provenance_path(field_path),
     ]
@@ -320,6 +328,7 @@ def adopt_eps_climate(
     archives: list[Path],
     *,
     keep_source_parameters: bool = False,
+    save_trial_parameters: bool = False,
     on_progress: Callable[[PipelineEvent], None] | None = None,
 ) -> Path:
     """Build pinned climate privately. A missing new name updates the source branch."""
@@ -339,7 +348,7 @@ def adopt_eps_climate(
     if world.name == "earth" and parent is None:
         raise ValueError("Choose a model branch of Earth as the source")
     current_branch = branch is None
-    apply_trial_spin = not current_branch and not keep_source_parameters
+    apply_trial_spin = save_trial_parameters or (not current_branch and not keep_source_parameters)
     active_branch = parent if current_branch else branch
     branches = BranchManager(world).branches_dir
     target = world if active_branch is None else branches / active_branch
@@ -462,9 +471,20 @@ def adopt_eps_climate(
             )
         inputs = branch_dir / "layers" / "climate" / "input"
         inputs.mkdir(parents=True, exist_ok=True)
-        if apply_trial_spin:
-            (inputs / CLIMATE_FORCING_FILENAME).write_text(
-                yaml.safe_dump(override.model_dump(exclude_none=True)), encoding="utf-8"
+        extra_inputs: tuple[Path, ...] = ()
+        if override.model_fields_set:
+            from dreamulator.parameter_lab import _climate_forcing_path, _write_climate_forcing
+
+            _write_climate_forcing(
+                staging,
+                active_branch,
+                override.model_dump(exclude_none=True),
+                _climate_forcing_path(staging, parent),
+            )
+            extra_inputs = tuple(
+                path
+                for path in (inputs / CLIMATE_FORCING_FILENAME, inputs / "terrain_config.yaml")
+                if path.is_file()
             )
         field_path = inputs / GCM_FIELDS_FILENAME
         field_path.unlink(missing_ok=True)
@@ -519,7 +539,7 @@ def adopt_eps_climate(
             raise ValueError("The source inputs changed while the EPS branch was building")
         if current_branch:
             _publish_current_climate(
-                branch_dir, target, Path(temp) / "previous", planet, field_path
+                branch_dir, target, Path(temp) / "previous", planet, field_path, extra_inputs
             )
         elif target.exists() or target.is_symlink():
             raise FileExistsError("The selected climate branch already exists")

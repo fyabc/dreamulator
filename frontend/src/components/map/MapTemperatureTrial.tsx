@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -24,6 +24,7 @@ import { LabTabs } from '../../playground/LabTabs'
 import { ClimateTrialSettings, TrialParameterFields, TrialSettingGroup } from '../../playground/ClimateTrialSettings'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import type { ClimateTrialSave } from '../../viewers/map/useTemperatureTrialPreview'
+import { useWorldParameterWorkspace } from '../world/worldParameterWorkspace'
 
 const EbmClimateLab = lazy(() => import('../../playground/EbmClimateLab'))
 const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
@@ -69,6 +70,17 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
   const world = search.get('world') ?? ''
   const planet = search.get('planet') ?? ''
   const branch = search.get('branch') || null
+  const drafts = useWorldParameterWorkspace()?.drafts ?? []
+  const draftValue = (key: string) => {
+    for (const kind of ['world', 'browser-planet']) {
+      const field = drafts.find(draft => draft.kind === kind && (!draft.planet || draft.planet === planet))
+        ?.changes.find(change => change.key === key || change.key === `planet.${key}`)
+      if (field) return field.after
+    }
+  }
+  const tilt = draftValue('axial_tilt_deg')
+  const rotation = draftValue('rotation_period_days')
+  const previousDraft = useRef({ tilt, rotation })
   const inputs = useQuery({
     queryKey: [...climateTrialOptionsKey(world), planet, branch],
     queryFn: () => api.getClimateTrialInputs(world, planet, branch),
@@ -82,14 +94,31 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
     readWorkspaceDraft<TrialOverrides>(overridesKey) ??
     readWorkspaceDraft<{ changes: TrialOverrides }>('dreamulator-climate-edit-v1:' + storageScope)?.changes ?? {})
   useEffect(() => { writeWorkspaceDraft(overridesKey, overrides) }, [overrides, overridesKey])
-  const fastDefaults: ClimateTrialParameters | undefined = inputs.data && {
+  useLayoutEffect(() => {
+    const previous = previousDraft.current
+    previousDraft.current = { tilt, rotation }
+    if (previous.tilt === tilt && previous.rotation === rotation) return
+    setOverrides(values => {
+      const next = { ...values }
+      if (tilt !== undefined && previous.tilt !== tilt) delete next.axial_tilt_deg
+      if (rotation !== undefined && previous.rotation !== rotation) delete next.rotation_period_days
+      return next
+    })
+  }, [tilt, rotation])
+  const formalOverrides = { axial_tilt_deg: tilt, rotation_period_days: rotation }
+  const effectiveOverrides = { ...formalOverrides, ...overrides }
+  const fromDraft = tilt !== undefined || rotation !== undefined
+  const fastDefaults: ClimateTrialParameters | undefined = inputs.data?.world_parameters ?? (inputs.data && {
     axial_tilt_deg: inputs.data.axial_tilt_deg, rotation_period_days: inputs.data.rotation_period_days,
-  }
-  const fastParameters = fastDefaults ? applyTrialOverrides(fastDefaults, overrides) : null
-  const worldEnvironment = epsSource?.environment
+  })
+  const fastParameters = fastDefaults ? applyTrialOverrides(fastDefaults, effectiveOverrides) : null
+  const formalEnvironment = epsSource?.environment
+  const worldParameters = epsSource?.worldParameters
+  const worldEnvironment = formalEnvironment && (worldParameters
+    ? epsTrialEnvironment(formalEnvironment, worldParameters) : formalEnvironment)
   const epsDefaults = worldEnvironment && epsTrialDefaults(worldEnvironment)
-  const epsEnvironment = worldEnvironment && epsTrialEnvironment(worldEnvironment, overrides)
-  const epsParameters = epsDefaults && applyTrialOverrides(epsDefaults, overrides)
+  const epsEnvironment = worldEnvironment && epsTrialEnvironment(worldEnvironment, effectiveOverrides)
+  const epsParameters = epsDefaults && applyTrialOverrides(epsDefaults, effectiveOverrides)
   const epsLocked = Boolean(epsDemo?.runLocked)
   useEffect(() => {
     if (epsLocked) {
@@ -117,19 +146,19 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
   }
 
   const fastEdited = spinTrialFields.some(({ key }) => overrides[key] !== undefined)
-  const fastSettings = fastParameters && <ClimateTrialSettings locked={fastBusy ? 'fast' : undefined}
+  const fastSettings = fastParameters && <ClimateTrialSettings locked={fastBusy ? 'fast' : undefined} fromDraft={fromDraft}
     onReset={fastEdited ? () => setOverrides(previous => {
     const next = { ...previous }
     for (const { key } of spinTrialFields) delete next[key]
     return next
   }) : undefined}>
     <TrialSettingGroup name="orbit">
-      <TrialParameterFields fields={spinTrialFields} values={fastParameters}
-        onChange={(key, value) => changeOverride(key, value, fastDefaults?.[key])} />
+      <TrialParameterFields fields={spinTrialFields} values={fastParameters} baseline={fastDefaults}
+        onChange={(key, value) => changeOverride(key, value, formalOverrides[key] ?? fastDefaults?.[key])} />
     </TrialSettingGroup>
   </ClimateTrialSettings>
 
-  const epsSettings = epsDemo && <ClimateTrialSettings locked={epsLocked ? 'eps' : undefined}
+  const epsSettings = epsDemo && <ClimateTrialSettings locked={epsLocked ? 'eps' : undefined} fromDraft={fromDraft}
     onReset={Object.values(epsTrialFields).some(fields => fields.some(({ key }) => overrides[key] !== undefined))
       || epsDemo.resolution !== defaultStockSpectralResolution ? () => {
         setOverrides({})
@@ -140,8 +169,9 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
     </TrialSettingGroup>
     {displayedEps && (['planet', 'star', 'orbit', 'atmosphere'] as const).map(name => (
       <TrialSettingGroup key={name} name={name}>
-        <TrialParameterFields fields={epsTrialFields[name]} values={displayedEps}
-          onChange={(key, value) => changeOverride(key, value, epsDefaults?.[key])} />
+        <TrialParameterFields fields={epsTrialFields[name]} values={displayedEps} baseline={epsDefaults ?? undefined}
+          onChange={(key, value) => changeOverride(key, value, key in formalOverrides
+            ? formalOverrides[key as keyof typeof formalOverrides] ?? epsDefaults?.[key] : epsDefaults?.[key])} />
         {name === 'atmosphere' && (epsLocked ? epsDemo.runEnvironment : epsEnvironment)?.forcing.co2AssumedZero &&
           <p className="text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
       </TrialSettingGroup>
@@ -165,7 +195,7 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
       inputBlocker={epsBlocker}
       settings={epsSettings}
       adoption={<EpsClimateAdoption world={world} planet={planet} branch={branch} trial={epsDemo}
-        environment={worldEnvironment} onAdopted={onAdoptEps}
+        environment={formalEnvironment} onAdopted={onAdoptEps}
         onShow={!viewingEps && epsDemo.result ? onShowEps : undefined} />}
       onRun={() => { if (epsEnvironment && !epsBlocker) onRunEps(epsEnvironment) }}
       onUpload={onUploadEps} onClear={onClearEps} />

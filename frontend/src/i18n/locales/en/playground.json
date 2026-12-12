@@ -28,6 +28,7 @@
     "savedTrialInputHint": "Choose Start a new trial in the Lab to edit the inputs for your next run.",
     "trialSettings": "Trial parameters",
     "trialParametersHelp": "Physical settings start from the current branch.",
+    "formalDraftInUse": "The upcoming run includes drafts from Edit parameters.",
     "settingsLocked": {
       "fast": "Parameters are locked until the trial finishes.",
       "eps": "Parameters are locked for this run. Stop or clear the run to edit them."
@@ -113,7 +114,9 @@
       "label": "Use as official climate",
       "apiOnly": "Use the local API app to save official climate.",
       "firstYear": "Complete one model year to use its result.",
-      "changedInputs": "The trial inputs differ from this branch. Run EPS with the branch inputs.",
+      "parameterChanges": "Trial parameter changes",
+      "saveParameters": "Also save these as the destination branch's climate parameters",
+      "unsupportedParameters": "Some changes belong in upstream layers. Prepare a branch with matching settings and terrain, then restore the checkpoint to reuse the completed result.",
       "inherited": "This branch cannot store formal climate. Save the result to a new branch.",
       "confirm": "Use the latest complete model year (year {{year}}) as official climate. Ecology and other downstream layers will need a rebuild on the destination branch.",
       "destination": "Save destination",

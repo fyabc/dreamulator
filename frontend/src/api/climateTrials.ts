@@ -21,6 +21,12 @@ export type ClimateTrialOptions = ClimateTrialForcing & {
   orbital_period_days: number
   co2_mole_fraction?: number | null
   climate_input?: ClimateInput
+  world_parameters?: ClimateTrialParameters
+}
+
+export type MapClimateInputs = {
+  formalInput: ClimateInput | null
+  worldParameters?: ClimateTrialParameters
 }
 
 export type BrowserClimateSolver = 'ebm' | 'orogen'

@@ -64,12 +64,20 @@ class BranchClimateForcing(TrialForcing):
     solver: Literal["orogen"] | None = None
 
 
+class TrialWorldParameters(BaseModel):
+    """Authored world defaults for fields that saved climate can override."""
+
+    axial_tilt_deg: float
+    rotation_period_days: float
+
+
 class TrialOptions(TrialForcing):
     """Effective defaults and the inputs needed to check model availability."""
 
     orbital_period_days: float
     co2_mole_fraction: float | None = None
     climate_input: ClimateInput
+    world_parameters: TrialWorldParameters
 
 
 class TrialRequest(BaseModel):
@@ -114,6 +122,16 @@ class TrialSource:
     co2_mole_fraction: float | None = None
     epoch_mean_anomaly_deg: float | None = None
     climate_input: ClimateInput | None = None
+
+    def world_parameters(self) -> TrialWorldParameters:
+        """Read the planet defaults independently of a pinned climate result."""
+        planet = self.planet
+        return TrialWorldParameters(
+            axial_tilt_deg=planet.axial_tilt_deg if planet else self.config.axial_tilt_deg,
+            rotation_period_days=planet.rotation_period_days
+            if planet
+            else self.config.rotation_period_days,
+        )
 
     def physical_input(self) -> ClimateInput:
         """Use the resolved conditions with the rotation and tilt of this trial."""

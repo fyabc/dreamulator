@@ -74,6 +74,7 @@ def test_browser_trial_exports_resolved_grid_and_respects_budget(
     assert trial["config"]["greenhouse_warming_K"] == 30.0
     assert trial["climateInput"]["obliquityDeg"] == 63.44
     assert trial["climateInput"]["co2MoleFraction"] is None
+    assert trial["worldParameters"] == {"axial_tilt_deg": 63.44, "rotation_period_days": 1.0}
     assert not (tmp_path / "climate_trial_mesh.bin").exists()
 
     export_static._export_browser_trial(
@@ -83,6 +84,7 @@ def test_browser_trial_exports_resolved_grid_and_respects_budget(
         "version": 1,
         "reason": "browser_grid_limit",
         "climateInput": trial["climateInput"],
+        "worldParameters": trial["worldParameters"],
     }
 
 

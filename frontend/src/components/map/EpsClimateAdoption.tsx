@@ -7,10 +7,11 @@ import { api } from '../../api/client'
 import { buildPlanKey } from '../../api/buildJobs'
 import { isStaticMode } from '../../api/mode'
 import { isWorldBranchName } from '../../api/worldBranches'
-import { epsTrialDefaults } from '../../eps/mapTrialParameters'
+import { epsTrialDefaults, type EpsTrialValues } from '../../eps/mapTrialParameters'
 import type { EpsMapEnvironment } from '../../eps/mapSurface'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { useBuildJob } from '../world/useBuildJob'
+import { ParameterDifferences } from '../world/ParameterDifferences'
 
 export function EpsClimateAdoption({ world, planet, branch, trial, environment, onAdopted, onShow }: {
   world: string
@@ -27,6 +28,7 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
   const dialogId = useId()
   const [open, setOpen] = useState(false)
   const [saveAs, setSaveAs] = useState(false)
+  const [saveParameters, setSaveParameters] = useState(true)
   const [branchName, setBranchName] = useState('')
   const [submittedYear, setSubmittedYear] = useState<number | null>(null)
   const [saved, setSaved] = useState<{ year: number; branch: string | null } | null>(null)
@@ -41,6 +43,17 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
   const newBranch = saveAs || !canWriteHere
   const name = branchName.trim()
   const validName = isWorldBranchName(name)
+  const run = trial.runEnvironment && epsTrialDefaults(trial.runEnvironment)
+  const defaults = environment && epsTrialDefaults(environment)
+  const changes = run && defaults ? (Object.keys(defaults) as (keyof EpsTrialValues)[])
+    .filter(key => run[key] !== defaults[key])
+    .map(key => ({ key, before: defaults[key], after: run[key],
+      label: t(key === 'axial_tilt_deg' ? 'params.tilt'
+        : key === 'rotation_period_days' ? 'params.rotation' : `workspace.trialFields.${key}`) })) : []
+  const supported = changes.every(({ key, after }) => key === 'rotation_period_days' ||
+    (key === 'axial_tilt_deg' && after <= 90))
+  const includeTrialParameters = changes.length > 0 && supported && saveParameters
+  const maySubmitChanges = !changes.length || includeTrialParameters
   const tracker = useBuildJob(world, branch, { startLayer: 'climate' }, {
     enabled: !browser,
     startJob: async () => {
@@ -48,7 +61,7 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
       setSubmittedYear(year)
       const archive = await trial.readClimateArchive(year)
       if (!archive) throw new Error('eps_window_changed')
-      return api.adoptEpsClimate(world, planet, branch, archive, newBranch ? name : undefined)
+      return api.adoptEpsClimate(world, planet, branch, archive, newBranch ? name : undefined, includeTrialParameters)
     },
     onFinished: (job, { startedHere }) => {
       if (startedHere && job?.state === 'succeeded' && submittedYear !== null) {
@@ -60,13 +73,7 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
   const adopt = tracker.start
   const isAdoption = Boolean(adopt.data && adopt.data.id === tracker.job?.id)
   const saving = adopt.isPending || Boolean(adopt.data && !tracker.terminal && !tracker.lost)
-  const run = trial.runEnvironment && epsTrialDefaults(trial.runEnvironment)
-  const defaults = environment && epsTrialDefaults(environment)
-  const blocker = browser ? 'apiOnly'
-    : !available ? 'firstYear'
-      : run && defaults && Object.entries(defaults).some(([key, value]) => run[key as keyof typeof run] !== value)
-        ? 'changedInputs'
-        : null
+  const blocker = browser ? 'apiOnly' : !available ? 'firstYear' : null
   const target = branch ?? t('common:context.base')
   const label = t('epsPreview.adopt.label')
   const button = 'atlas-tool-button atlas-lab-button'
@@ -93,6 +100,7 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
           adopt.reset()
           setSaved(null)
           setSaveAs(!canWriteHere)
+          setSaveParameters(true)
           setOpen(true)
           dialog.current?.showModal()
         }}>
@@ -107,7 +115,7 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
       <h2 id={dialogId} className="text-sm font-semibold">{label}</h2>
       <form className="mt-3 space-y-3 text-xs" onSubmit={event => {
         event.preventDefault()
-        if (saving || blocker || tracker.active || (newBranch && !validName)) return
+        if (saving || blocker || tracker.active || !maySubmitChanges || (newBranch && !validName)) return
         adopt.mutate(undefined, { onSuccess: () => dialog.current?.close() })
       }}>
         <p className="text-slate-300">{t('epsPreview.adopt.confirm', { year })}</p>
@@ -131,12 +139,21 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
             {name && !validName && <span className="text-amber-200">{t('common:context.branchNameHelp')}</span>}
           </label>}
         </fieldset>
+        {changes.length > 0 && <section className="space-y-1.5">
+          <h3 className="font-medium text-slate-200">{t('epsPreview.adopt.parameterChanges')}</h3>
+          <div className="max-h-[28vh] overflow-auto"><ParameterDifferences changes={changes} /></div>
+          {supported ? <label className="flex items-center gap-2">
+            <input type="checkbox" checked={saveParameters} disabled={adopt.isPending}
+              onChange={event => setSaveParameters(event.target.checked)} />
+            {t('epsPreview.adopt.saveParameters')}
+          </label> : <p className="text-amber-200">{t('epsPreview.adopt.unsupportedParameters')}</p>}
+        </section>}
         {message && open && <p role="alert" className="break-words text-red-200">{message}</p>}
         <div className="flex justify-end gap-1.5">
           <button type="button" className={button} disabled={adopt.isPending}
             onClick={() => dialog.current?.close()}>{t('common:action.cancel')}</button>
           <button type="submit" className={`${button} text-neon-cyan`}
-            disabled={saving || !!blocker || tracker.active || (newBranch && !validName)}>
+            disabled={saving || !!blocker || tracker.active || !maySubmitChanges || (newBranch && !validName)}>
             {adopt.isPending ? t('epsPreview.adopt.saving') : t('common:action.save')}
           </button>
         </div>
