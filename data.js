@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797066487641,
+  "lastUpdate": 1797077219448,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -916,6 +916,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00008368269344732078",
             "extra": "mean: 5.064084799998625 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "1a2078d3515b4b6347e917b28aa107660af557d3",
+          "message": "feat(sky,api): wire galaxy star catalog into sky-background and enrich star inspector\n\n- Generate SkyBackground from GalaxyNeighborhood (neighbors + bright sky\n  stars + galactic band) as fallback/augmentation in GET /sky-background.\n- Display spectral class, distance, apparent/absolute magnitude,\n  temperature, mass, luminosity, and RA/Dec in SkyObjectInspector.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T20:03:25+08:00",
+          "tree_id": "fe3e276f78d615fd93f3a9b4c6a7eb31434c49d2",
+          "url": "https://github.com/fyabc/dreamulator/commit/1a2078d3515b4b6347e917b28aa107660af557d3"
+        },
+        "date": 1797077218952,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.243777675779296,
+            "unit": "iter/sec",
+            "range": "stddev: 0.18761579018856683",
+            "extra": "mean: 308.28253350000523 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.235189918264725,
+            "unit": "iter/sec",
+            "range": "stddev: 0.7144984950859739",
+            "extra": "mean: 447.38927633332537 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 936.7184840594783,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00009583702641211369",
+            "extra": "mean: 1.06755660000033 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 224.15306677728,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0002907073147213061",
+            "extra": "mean: 4.461237199996049 msec\nrounds: 5"
           }
         ]
       }
