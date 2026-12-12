@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797077219448,
+  "lastUpdate": 1797080966093,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -968,6 +968,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0002907073147213061",
             "extra": "mean: 4.461237199996049 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "8c5ef20e180df1eace3560722d12099bbf244d05",
+          "message": "feat(map,cli): add pure-Python Minecraft Java Anvil world exporter\n\nImplement zero-dependency NBT + Anvil 1.18+ (.mca + level.dat) exporter\nin minecraft_export.py and register `dreamulator region minecraft` to\nexport any refined region window directly into a playable MC Java save.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T20:51:57+08:00",
+          "tree_id": "11dbdd7dca13efd00f69c8c2d7357e99741598c6",
+          "url": "https://github.com/fyabc/dreamulator/commit/8c5ef20e180df1eace3560722d12099bbf244d05"
+        },
+        "date": 1797080965323,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 2.6369952697275685,
+            "unit": "iter/sec",
+            "range": "stddev: 0.24391937977256747",
+            "extra": "mean: 379.21948949999876 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.7905626166249735,
+            "unit": "iter/sec",
+            "range": "stddev: 0.878547412972151",
+            "extra": "mean: 558.4836803333341 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 766.573236720768,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00008179526554183285",
+            "extra": "mean: 1.3045067999996718 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 168.88023621619473,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00007461711169259711",
+            "extra": "mean: 5.921355999998923 msec\nrounds: 5"
           }
         ]
       }
