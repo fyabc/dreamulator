@@ -48,7 +48,10 @@ export function useRegionElevationSource(meta: MapMetadata | undefined, world: s
     ? { blob: exchange.data, min: meta.elevation_min_m, max: meta.elevation_max_m, sea: meta.sea_level_m,
       pixelCentres: Boolean(meta.elevation_import) } satisfies RegionElevationSource
     : null, [meta, exchange.data, exchange.isError])
-  if (truthSource) return { source: truthSource, truth: true }
-  if (palette && !exchange.isError) return { source: null, truth: false }
-  return { source: exchangeSource, truth: false }
+  // While either raster is still in flight the caller must show a loader, not
+  // the "missing elevation" error: the truth PNG can be tens of megabytes.
+  const pending = (Boolean(palette) && truth.isPending) || (exchange.isEnabled && exchange.isPending)
+  if (truthSource) return { source: truthSource, truth: true, pending }
+  if (palette && !exchange.isError) return { source: null, truth: false, pending }
+  return { source: exchangeSource, truth: false, pending }
 }

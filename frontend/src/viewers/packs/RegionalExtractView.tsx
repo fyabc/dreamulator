@@ -466,7 +466,8 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     setShowRefined(true)
     showPlainElevation.current('mapElevation')
   }, [localPack, localPicture])
-  const missing = meta.isError || (!elevation && meta.isSuccess && !elevationSource.truth)
+  const missing = meta.isError ||
+    (!elevation && meta.isSuccess && !elevationSource.truth && !elevationSource.pending)
   const downloadRefined = (format: ElevationFormat) => {
     if (!result) return
     height.download(`${world}-${planet}-${lat}_${lon}-${result.recipe.method}`, null, format, {
