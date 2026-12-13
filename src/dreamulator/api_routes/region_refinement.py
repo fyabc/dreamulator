@@ -69,6 +69,8 @@ class RegionSelection(ProcessingOptions):
     lon: float = Field(ge=-180, le=180)
     span_km: float = Field(gt=0)
     input_px: Literal[256, 512, 1024] = 512
+    """Fixed repository tier; when set the job writes tiles into the global store."""
+    tier: Literal["90m", "30m"] | None = None
 
 
 class RegionPackSource(ProcessingOptions):
@@ -206,6 +208,16 @@ def _plan(
             if retained is not None
             else round(radius * math.sqrt(4 * math.pi / meta_world.voronoi_num_cells), 2)
         )
+        repo_tier = source.tier
+        if repo_tier is not None:
+            if source.mode not in (RefinementMode.REDRAW, RefinementMode.BLEND):
+                raise HTTPException(422, "Repository refinement supports redraw and blend only")
+            if source.residual_gain is not None or source.river_threshold is not None:
+                raise HTTPException(
+                    422, "Residual gain and river threshold apply to pack runs only"
+                )
+            if truth is None:
+                raise HTTPException(422, "Build the world terrain truth before refining tiles")
         args = [
             source.world,
             "--planet",
@@ -224,7 +236,10 @@ def _plan(
         if source.branch is not None:
             args.extend(("--branch", source.branch))
         work = RegionWork(
-            Path(override).resolve() if override else world / "packs", td, export_args=tuple(args)
+            Path(override).resolve() if override else world / "packs",
+            td,
+            export_args=tuple(args),
+            repo_planet=map_dir if repo_tier is not None else None,
         )
     if not 0 < span <= MAX_SPAN_KM:
         raise HTTPException(
@@ -234,7 +249,13 @@ def _plan(
         raise HTTPException(
             422, "The input grid is too large for web refinement; use a smaller selection"
         )
-    output_px = pixels * REFINE_FACTOR
+    repo_tier = source.tier if isinstance(source, RegionSelection) else None
+    if repo_tier is not None:
+        from dreamulator.map.refinement_tiers import get_tier
+
+        output_px = max(64, min(4096, round(span * 1000.0 / get_tier(repo_tier).output_m)))
+    else:
+        output_px = pixels * REFINE_FACTOR
     pixel_km = span / output_px
     if source.mode == RefinementMode.BLEND and spacing is None:
         if native is None:
@@ -259,6 +280,9 @@ def _plan(
         residual_gain=(
             source.residual_gain if source.residual_gain is not None else TD_MIN_RESIDUAL_GAIN
         ),
+        tier=repo_tier,
+        center_lat=source.lat if isinstance(source, RegionSelection) else None,
+        center_lon=source.lon if isinstance(source, RegionSelection) else None,
     ), work
 
 

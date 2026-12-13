@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .pipeline_types import xyz_to_lonlat
+
 if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh
 
@@ -385,8 +387,7 @@ def render_atlas(
             ids = np.flatnonzero(pid == name)
             ctr = xyz[ids].mean(0)
             ctr /= np.linalg.norm(ctr)
-            clon = np.arctan2(ctr[1], ctr[0])
-            clat = np.arcsin(np.clip(ctr[2], -1, 1))
+            clon, clat = xyz_to_lonlat(ctr[0], ctr[1], ctr[2])
             x, y = _mollweide_xy(clon, clat)
             ax.text(
                 x,

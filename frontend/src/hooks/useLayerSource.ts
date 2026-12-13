@@ -19,6 +19,8 @@ export interface LayerSourceOption {
   label: string
   /** Hover help: what this source is and how much to trust it. */
   hint: string
+  /** Whether the option is unavailable and cannot be selected. */
+  disabled?: boolean
 }
 
 export interface LayerSourceModel {

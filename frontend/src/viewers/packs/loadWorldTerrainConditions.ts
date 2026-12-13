@@ -7,7 +7,8 @@ import { decodeWorldTerrainSource } from './worldTerrainSource'
 export type WorldTerrainSelection = { world: string; planet: string; branch: string | null; window: PackWindow;
   browserWorld?: true; climateResult?: string }
 
-export async function loadWorldTerrainConditions(selection: WorldTerrainSelection, signal: AbortSignal) {
+export async function loadWorldTerrainConditions(selection: WorldTerrainSelection, signal: AbortSignal, coarse = 23,
+  origin?: { row: number; col: number }, gridKm?: number) {
   const { world, planet, branch, window, browserWorld, climateResult } = selection
   let packet: Blob | null
   let png: WorldTerrainRequest['png']
@@ -40,7 +41,7 @@ export async function loadWorldTerrainConditions(selection: WorldTerrainSelectio
       }
       worker.onerror = (event) => reject(new Error(event.message || 'Unable to prepare world TD inputs'))
       worker.onmessageerror = () => reject(new Error('Unable to read world TD inputs'))
-      worker.postMessage({ bytes, native, png, window } satisfies WorldTerrainRequest, [bytes])
+      worker.postMessage({ bytes, native, png, window, coarseKm: coarse, origin, gridKm } satisfies WorldTerrainRequest, [bytes])
     })
   } finally {
     workerScope.abort()

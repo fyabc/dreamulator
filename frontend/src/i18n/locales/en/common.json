@@ -8,7 +8,8 @@
     "worlds": "Worlds",
     "help": "Help",
     "overview": "Overview",
-    "map": "Map",
+    "map": "Global map",
+    "regionMap": "Region map",
     "viewer3d": "Stellar system",
     "packs": "Regional maps",
     "playground": "Lab",
@@ -135,6 +136,24 @@
     "nav": "Settings",
     "title": "Settings",
     "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, compute device notes, and developer options live.",
+    "models": {
+      "title": "Terrain model cache",
+      "desc": "The Terrain Diffusion models used by browser refinement are downloaded per tier and stored in this browser, shared by all worlds. Deleting a tier does not touch world data or saved products; the next refinement at that tier downloads it again.",
+      "tier": {
+        "90m": "90m tier",
+        "30m": "30m tier",
+        "other": "Other / legacy"
+      },
+      "cached": "Cached {{size}}",
+      "empty": "Not downloaded",
+      "total": "Total {{size}}",
+      "checking": "Measuring model storage…",
+      "unavailable": "This browser does not allow inspecting the local model cache.",
+      "clear": "Delete tier",
+      "confirm": "Delete the cached models of {{tier}}? The next refinement at that tier downloads them again.",
+      "cleared": "Tier model cache deleted.",
+      "clearFailed": "Deleting the model cache failed; please retry later."
+    },
     "gcmInitialization": {
       "label": "GCM initialization strategy",
       "fast": "Fast climate estimate",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
@@ -389,13 +390,35 @@ def get_climate_monthly(
     return _file_response(request, monthly_file, "application/x-msgpack")
 
 
-@router.get("/{world_name}/maps/{planet_id}/td-source")
-def get_td_source(world_name: str, planet_id: str, branch: str | None = None) -> Response:
+@lru_cache(maxsize=8)
+def _td_source_cached(
+    world_name: str, planet_id: str, branch: str | None, fingerprint: tuple[float, ...]
+) -> bytes:
+    """Packing the 200k-cell source takes seconds; reuse it until inputs change."""
     from ..map.td_world_source import terrain_source
 
     manager = _get_map_manager(world_name, branch)
+    packet, _retained = terrain_source(manager, planet_id)
+    return packet
+
+
+@router.get("/{world_name}/maps/{planet_id}/td-source")
+def get_td_source(world_name: str, planet_id: str, branch: str | None = None) -> Response:
+    from ..map.export import find_mesh_file
+
+    manager = _get_map_manager(world_name, branch)
+    map_dir = manager._maps_dir(planet_id)
+    if map_dir is None:
+        raise HTTPException(status_code=404, detail=f"Planet not found: {planet_id}")
+    mesh = find_mesh_file(map_dir)
+    inputs = [
+        map_dir / "terrain" / "truth.tif",
+        map_dir / "climate" / "climate_monthly.npz",
+        mesh,
+    ]
+    fingerprint = tuple(p.stat().st_mtime if p is not None and p.exists() else 0.0 for p in inputs)
     try:
-        packet, _retained = terrain_source(manager, planet_id)
+        packet = _td_source_cached(world_name, planet_id, branch, fingerprint)
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return Response(

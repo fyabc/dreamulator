@@ -22,17 +22,23 @@ export type SelectionDrag =
 
 /**
  * The selection after a drag of `dx` × `dy` screen pixels. A border drag moves
- * the centre; a corner drag sets the width around the same centre and keeps it
- * a square. `kmPerPx` is the ground scale of the map.
+ * the centre; a corner drag keeps the opposite corner pinned and grows the
+ * square towards the dragged one, so the area under the other three corners
+ * stays put. `kmPerPx` is the ground scale of the map.
  */
 export function draggedSelection(
   spanKm: number, drag: SelectionDrag, dx: number, dy: number, kmPerPx: number, limits: { min: number; max: number },
 ): SelectionEdit {
   if (drag.mode === 'move') return { x: dx * kmPerPx, y: -dy * kmPerPx, spanKm }
-  const start = spanKm / 2 / kmPerPx
   const [east, north] = drag.corner
-  const half = Math.max(Math.abs(start + east * dx), Math.abs(start - north * dy))
-  return { x: 0, y: 0, spanKm: Math.max(limits.min, Math.min(limits.max, 2 * half * kmPerPx)) }
+  const eastKm = dx * kmPerPx
+  const northKm = -dy * kmPerPx
+  // Each axis extends from the pinned corner by the old side plus the drag's
+  // outward component; the square takes the larger axis.
+  const side = Math.max(limits.min, Math.min(limits.max,
+    Math.max(spanKm + east * eastKm, spanKm + north * northKm)))
+  const shift = (side - spanKm) / 2
+  return { x: east * shift, y: north * shift, spanKm: side }
 }
 
 /** The selection a finished drag stands for, as coordinates rounded for the address bar. */

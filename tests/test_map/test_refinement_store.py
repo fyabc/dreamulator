@@ -71,6 +71,12 @@ def test_store_roundtrip_checksum_and_coverage(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="checksum mismatch"):
         reopened.get_tile("90m", "default", "eq", 2, -1)
 
+    # Deleting removes both files and the coverage entry; a second delete is a no-op.
+    assert reopened.delete_tile("90m", "default", "eq", 2, -1) is True
+    assert not reopened.has_tile("90m", "default", "eq", 2, -1)
+    assert reopened.coverage_summary("90m", "default") == {}
+    assert reopened.delete_tile("90m", "default", "eq", 2, -1) is False
+
 
 def test_query_window_caches_reuses_and_handles_antimeridian_and_boundaries(
     tmp_path: Path,

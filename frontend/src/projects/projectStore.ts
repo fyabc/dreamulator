@@ -1,6 +1,10 @@
-import { assertProjectCapacity, hasProjectHeightmap, projectBytes, type LocalProject } from './elevationProject'
+import { assertProjectCapacity, elevationSource as elevationSourceOf, hasProjectHeightmap, makeElevationResult,
+  makeElevationSource, projectBytes, type ElevationFrame, type LocalProject,
+  type RefinementConditioningRecord } from './elevationProject'
 import type { TemperatureDraft } from '../playground/temperatureDraft'
 import type { SavedBrowserEbm } from '../api/climateTrials'
+import type { BrowserTerrainResult } from '../viewers/packs/TerrainCompute'
+import type { ElevationRaster } from '../viewers/packs/elevationRaster'
 
 const storeName = 'projects'
 export const projectsKey = ['browser-projects'] as const
@@ -133,6 +137,58 @@ function copyLayers(world: LocalProject): LocalProject['layers'] {
 
 export function deleteProject(id: string) {
   return transact<void>('readwrite', (store) => { store.delete(id) })
+}
+
+/** Saved browser refinement products of one planet/branch, in storage order; the
+ *  repository inspector and the delete endpoint share this ordering. */
+export function browserRegionTiles(project: LocalProject | null | undefined, planet: string, branch: string | null) {
+  if (!project) return []
+  const out: { layer: import('./elevationProject').ElevationResult; source: import('./elevationProject').ElevationSource }[] = []
+  for (const layer of project.layers) {
+    if (layer.kind !== 'elevation-result') continue
+    const source = elevationSourceOf(project.layers, layer)
+    if (!source || source.location?.planet !== planet || (source.location.branch ?? null) !== (branch ?? null)) continue
+    out.push({ layer, source })
+  }
+  return out
+}
+
+/** Identity of one prepared conditioning field: planet, branch and selection window. */
+export function refinementConditioningKey(planet: string, branch: string | null,
+  window: { centerLat: number; centerLon: number; extentKmX: number }) {
+  return `${planet}|${branch ?? ''}|${window.centerLat},${window.centerLon},${window.extentKmX}`
+}
+
+export function saveRefinementConditioning(worldId: string, record: RefinementConditioningRecord) {
+  return updateProject(worldId, (project) => ({ ...project,
+    refinementConditioning: [record, ...(project.refinementConditioning ?? []).filter((item) => item.key !== record.key)],
+  }), publishedWorld(worldId))
+}
+
+export function deleteProjectLayer(worldId: string, layerId: string) {
+  return updateProject(worldId, (project) => removeProjectLayer(project, layerId))
+}
+
+export interface BrowserRegionSaveTarget {
+  worldId: string
+  planet: string
+  branch: string | null
+  climateResult?: string
+  sourceName: string
+  raster: ElevationRaster
+  frame: ElevationFrame
+  browserWorld?: boolean
+}
+
+/** Persist a browser refinement run as project layers so it survives reloads and
+ *  shows up in the repository inspector, exactly like a saved regional map. */
+export async function persistBrowserRegionResult(target: BrowserRegionSaveTarget, result: BrowserTerrainResult) {
+  const input = { ...makeElevationSource(target.sourceName, target.raster, target.frame),
+    location: { planet: target.planet, branch: target.branch, ...(target.climateResult && { climateResult: target.climateResult }) } }
+  const output = makeElevationResult(target.sourceName, input.id, result)
+  const initial = target.browserWorld ? undefined : publishedWorld(target.worldId)
+  await updateProject(target.worldId, (world) => ({ ...world, layers: [...world.layers, input, output] }), initial)
+  return output.id
 }
 
 export function removeProjectLayer(project: LocalProject, id: string): LocalProject {

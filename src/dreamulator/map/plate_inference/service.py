@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..importer import import_heightmap_metres, land_area_fraction
+from ..pipeline_types import xyz_to_lonlat
 from .features import extract_cell_features
 from .mesh import (
     DEFAULT_CELLS,
@@ -86,8 +87,7 @@ def _plate_records(mesh: PlateMesh, labels: np.ndarray) -> tuple[list[PlateRecor
         xyz = mesh.xyz[ids]
         c = (xyz * w[:, None]).sum(axis=0)
         c /= max(float(np.linalg.norm(c)), 1e-12)
-        lon = float(np.degrees(np.arctan2(c[1], c[0])))
-        lat = float(np.degrees(np.arcsin(np.clip(c[2], -1.0, 1.0))))
+        lon, lat = (float(value) for value in xyz_to_lonlat(c[0], c[1], c[2]))
         records.append(
             PlateRecord(
                 id=f"P{new + 1:02d}",

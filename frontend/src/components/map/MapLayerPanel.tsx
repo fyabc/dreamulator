@@ -399,7 +399,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                       >
                         {visible ? <EyeOpen /> : <EyeClosed />}
                       </button>
-                      <span className={`shrink-0 text-xs ${visible ? 'text-gray-300' : 'text-gray-500'}`}>
+                      <span className={`shrink-0 whitespace-nowrap text-xs ${visible ? 'text-gray-300' : 'text-gray-500'}`}>
                         {t(l.label)}
                       </span>
                       {monthBadge(l, !visible)}

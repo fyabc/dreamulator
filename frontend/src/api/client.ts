@@ -850,14 +850,130 @@ const readApi = {
     : fetchJson<RegionRefinementJob>(`/region-refinement/jobs/${encodeURIComponent(id)}`),
   cancelRegionRefinement: (id: string) => isStaticMode() ? staticApi.cancelRegionRefinement()
     : fetchJson<RegionRefinementJob>(`/region-refinement/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
-  getRefinementRepoStatus: (world: string, planet: string, tier = '90m', profile = 'default', branch?: string | null) => {
-    if (isStaticMode()) return staticApi.getRefinementRepoStatus(world, planet, tier, profile)
+  getRefinementRepoStatus: (world: string, planet: string, tier = '90m', profile = 'default', branch?: string | null,
+    window?: { centerLat: number; centerLon: number; extentKmX: number }) => {
+    if (isStaticMode()) return staticApi.getRefinementRepoStatus(world, planet, tier, profile, branch ?? null, window)
     const params = new URLSearchParams({ tier, profile })
     if (branch) params.set('branch', branch)
     return fetchJson<RefinementRepoStatus>(
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/status?${params}`
     )
   },
+
+  prepareRefinementConditioning: (world: string, planet: string, branch?: string | null, tier = '90m',
+    scope: 'global' | 'window' = 'global', window?: { lat: number; lon: number; spanKm: number }) => {
+    const params = new URLSearchParams({ tier, scope })
+    if (branch) params.set('branch', branch)
+    if (scope === 'window' && window) {
+      params.set('lat', String(window.lat))
+      params.set('lon', String(window.lon))
+      params.set('span_km', String(window.spanKm))
+    }
+    return fetchJson<{ conditioning_ready: boolean; truth_sha256?: string; blocks_written?: number }>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/prepare?${params}`,
+      { method: 'POST' },
+    )
+  },
+
+  deleteRefinementConditioningBlock: (world: string, planet: string, tier: string, chartId: string,
+    tileRow: number, tileCol: number, branch?: string | null) => {
+    if (isStaticMode()) {
+      return staticApi.deleteRefinementConditioningBlock(world, planet, tier, chartId, tileRow, tileCol, branch ?? null)
+    }
+    const params = new URLSearchParams()
+    if (branch) params.set('branch', branch)
+    const q = params.size ? `?${params}` : ''
+    return fetchJson<{ deleted: boolean }>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/conditioning/${encodeURIComponent(tier)}/${encodeURIComponent(chartId)}/${tileRow}/${tileCol}${q}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  deleteRefinementConditioning: (world: string, planet: string, tier: string, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.deleteRefinementConditioning(world, planet, tier, branch ?? null)
+    const params = new URLSearchParams()
+    if (branch) params.set('branch', branch)
+    const q = params.size ? `?${params}` : ''
+    return fetchJson<{ deleted: boolean }>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/conditioning/${encodeURIComponent(tier)}${q}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  deleteRefinementTierTiles: (world: string, planet: string, tier: string, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.deleteRefinementTierTiles(world, planet, tier, branch ?? null)
+    const params = new URLSearchParams({ tier, profile: 'default' })
+    if (branch) params.set('branch', branch)
+    return fetchJson<{ deleted: number }>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/tiles?${params}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  deleteRefinementTile: (
+    world: string,
+    planet: string,
+    chartId: string,
+    tileRow: number,
+    tileCol: number,
+    tier = '90m',
+    branch?: string | null,
+  ) => {
+    if (isStaticMode()) return staticApi.deleteRefinementTile(world, planet, chartId, tileRow, tileCol, tier, branch ?? null)
+    const params = new URLSearchParams({ tier, profile: 'default' })
+    if (branch) params.set('branch', branch)
+    return fetchJson<{ deleted: boolean }>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/tiles/${encodeURIComponent(chartId)}/${tileRow}/${tileCol}?${params}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  refineRefinementWindow: (
+    world: string,
+    planet: string,
+    lat: number,
+    lon: number,
+    spanKm: number,
+    tier: '90m' | '30m' = '90m',
+    branch?: string | null,
+  ) => {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lon),
+      span_km: String(spanKm),
+      tier,
+    })
+    if (branch) params.set('branch', branch)
+    return fetchJson<{ tier: string; tiles_hit: number; tiles_computed: number }>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/refine?${params}`,
+      { method: 'POST' },
+    )
+  },
+  getRefinementConditioningWindow: async (
+    world: string,
+    planet: string,
+    lat: number,
+    lon: number,
+    spanKm: number,
+    tier: string,
+    size = 512,
+    branch?: string | null,
+  ): Promise<Blob | null> => {
+    if (isStaticMode()) {
+      return staticApi.getRefinementConditioningWindow(world, planet, lat, lon, spanKm, tier, branch ?? null)
+    }
+    const params = new URLSearchParams({
+      lat: String(lat), lon: String(lon), span_km: String(spanKm), tier, size: String(size),
+    })
+    if (branch) params.set('branch', branch)
+    const response = await fetch(
+      `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/conditioning-window?${params}`,
+    )
+    if (response.status === 204) return null
+    if (!response.ok) throw new Error(`conditioning-window ${response.status}`)
+    return response.blob()
+  },
+
   getRefinementRepoWindow: async (
     world: string,
     planet: string,

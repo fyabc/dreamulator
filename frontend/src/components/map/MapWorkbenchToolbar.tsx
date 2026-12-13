@@ -5,7 +5,7 @@ import AtlasIcon from '../AtlasIcon'
 import MapHelpLink from './MapHelpLink'
 import { climateLabButtonId, climateLabPanelId } from '../world/worldParameterWorkspace'
 
-const layerPanelId = 'map-layer-panel'
+export const layerPanelId = 'map-layer-panel'
 const layerButtonId = 'map-layer-button'
 export const mapLayerDesktopWidth = 'lg:w-56'
 
@@ -22,7 +22,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   subtitle?: string
   view: 'map' | 'globe' | 'region'
   bodies?: MapBodyMenu
-  backTo: string
+  backTo?: string
   backLabel?: string
   backRef?: Ref<HTMLAnchorElement>
   contextControls?: ReactNode
@@ -46,8 +46,10 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
     <header data-climate-lab-open={climateLab?.open ? '' : undefined}
       className="atlas-map-toolbar relative z-30 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-space-border bg-space-panel px-2 py-1.5 lg:gap-3 lg:px-4 lg:py-2 xl:grid-cols-[auto_minmax(0,1fr)_auto]">
       <div className="atlas-map-heading flex min-w-0 items-center gap-2 xl:max-w-64">
-        <Link ref={backRef} to={backTo} className="atlas-map-back inline-flex size-11 shrink-0 items-center justify-center rounded text-gray-300 hover:bg-space-surface"
-          aria-label={backText} title={backText}><AtlasIcon name="back" /></Link>
+        {backTo && (
+          <Link ref={backRef} to={backTo} className="atlas-map-back inline-flex size-11 shrink-0 items-center justify-center rounded text-gray-300 hover:bg-space-surface"
+            aria-label={backText} title={backText}><AtlasIcon name="back" /></Link>
+        )}
         <div className="min-w-0">
           {bodies
             ? <h1 className="hidden min-w-0 sm:block" aria-label={title}><MapTitleSelect {...bodies} /></h1>

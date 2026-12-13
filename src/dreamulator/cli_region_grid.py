@@ -52,10 +52,15 @@ def region_prepare(
     ] = None,
 ) -> None:
     """Build the versioned five-chart global conditioning field from truth and climate."""
-    from dreamulator.map.refinement_grid import build_global_conditioning
+    from dreamulator.map.refinement_grid import build_global_conditioning, conditioning_dir_for
+    from dreamulator.map.refinement_tiers import REFINEMENT_TIERS
 
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    out_dir = output or (planet_dir / "refinement" / "conditioning")
+    tier_id = next(
+        (spec.tier_id for spec in REFINEMENT_TIERS.values() if spec.coarse_km == coarse_km),
+        f"{coarse_km:g}km",
+    )
+    out_dir = output or conditioning_dir_for(planet_dir, tier_id)
     try:
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=out_dir, coarse_km=coarse_km
@@ -96,11 +101,13 @@ def region_status(
     ] = None,
 ) -> None:
     """Show tile coverage and conditioning status for a planet's refinement repository."""
+    from dreamulator.map.refinement_grid import conditioning_dir_for, store_dir_for
     from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import get_tier
 
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    repo_dir = store_dir or (planet_dir / "refinement" / "store")
-    cond_manifest = planet_dir / "refinement" / "conditioning" / "conditioning.json"
+    repo_dir = store_dir or store_dir_for(planet_dir, tier, get_tier(tier).coarse_km)
+    cond_manifest = conditioning_dir_for(planet_dir, tier) / "conditioning.json"
     cond_state = "[green]ready[/green]" if cond_manifest.is_file() else "[yellow]missing[/yellow]"
     console.print(f"Conditioning: {cond_state}")
     if not (repo_dir / "store.json").is_file():
@@ -148,7 +155,14 @@ def region_refine(
     ] = False,
 ) -> None:
     """Refine a window on the fixed global grid and persist its tiles in the repository."""
-    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_grid import (
+        build_global_conditioning,
+        conditioning_dir_for,
+        conditioning_fingerprint,
+        fingerprint_matches,
+        load_global_conditioning,
+        store_dir_for,
+    )
     from dreamulator.map.refinement_store import RefinementStore
     from dreamulator.map.refinement_tiers import get_tier, make_td_tile_provider
 
@@ -156,15 +170,21 @@ def region_refine(
         raise typer.BadParameter("mode must be 'blend' or 'redraw'")
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    cond_dir = planet_dir / "refinement" / "conditioning"
+    cond_dir = conditioning_dir_for(planet_dir, tier_spec.tier_id)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
         )
     else:
         grid, _, manifest = load_global_conditioning(cond_dir)
+        if not fingerprint_matches(
+            manifest, conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
+        ):
+            grid, _, manifest = build_global_conditioning(
+                planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+            )
 
-    repo_dir = planet_dir / "refinement" / "store"
+    repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
         RefinementStore.open(repo_dir)
         if (repo_dir / "store.json").is_file()
@@ -175,6 +195,15 @@ def region_refine(
             conditioning_sha256=str(manifest.get("truth_sha256", "")),
             pixels_per_cell=tier_spec.pixels_per_cell,
         )
+    )
+    store.ensure_conditioning_blocks(
+        planet_dir,
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        output_m=tier_spec.output_m,
+        cond_dir=cond_dir,
     )
     cache_root = repo_dir / "td-cache" / tier_spec.tier_id / profile
     provider = make_td_tile_provider(
@@ -232,21 +261,34 @@ def region_export(
 
     import numpy as np
 
-    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_grid import (
+        build_global_conditioning,
+        conditioning_dir_for,
+        conditioning_fingerprint,
+        fingerprint_matches,
+        load_global_conditioning,
+        store_dir_for,
+    )
     from dreamulator.map.refinement_store import RefinementStore
     from dreamulator.map.refinement_tiers import get_tier, make_truth_tile_provider
 
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    cond_dir = planet_dir / "refinement" / "conditioning"
+    cond_dir = conditioning_dir_for(planet_dir, tier_spec.tier_id)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
         )
     else:
         grid, _, manifest = load_global_conditioning(cond_dir)
+        if not fingerprint_matches(
+            manifest, conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
+        ):
+            grid, _, manifest = build_global_conditioning(
+                planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+            )
 
-    repo_dir = planet_dir / "refinement" / "store"
+    repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
         RefinementStore.open(repo_dir)
         if (repo_dir / "store.json").is_file()
@@ -354,21 +396,34 @@ def region_minecraft(
 ) -> None:
     """Export a region window from the refinement repository as a playable MC Java world."""
     from dreamulator.map.minecraft_export import export_elevation_to_minecraft
-    from dreamulator.map.refinement_grid import build_global_conditioning, load_global_conditioning
+    from dreamulator.map.refinement_grid import (
+        build_global_conditioning,
+        conditioning_dir_for,
+        conditioning_fingerprint,
+        fingerprint_matches,
+        load_global_conditioning,
+        store_dir_for,
+    )
     from dreamulator.map.refinement_store import RefinementStore
     from dreamulator.map.refinement_tiers import get_tier, make_truth_tile_provider
 
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    cond_dir = planet_dir / "refinement" / "conditioning"
+    cond_dir = conditioning_dir_for(planet_dir, tier_spec.tier_id)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
         )
     else:
         grid, _, manifest = load_global_conditioning(cond_dir)
+        if not fingerprint_matches(
+            manifest, conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
+        ):
+            grid, _, manifest = build_global_conditioning(
+                planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+            )
 
-    repo_dir = planet_dir / "refinement" / "store"
+    repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
         RefinementStore.open(repo_dir)
         if (repo_dir / "store.json").is_file()

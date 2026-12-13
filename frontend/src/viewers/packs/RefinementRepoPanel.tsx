@@ -1,6 +1,18 @@
-import { useQuery } from '@tanstack/react-query'
+/**
+ * RefinementRepoPanel — the global refinement repository inspector: conditioning
+ * state, per-tier tile counts and the tile inventory of every chart, with a jump
+ * that recentres the regional map on a tile. Tile management (delete, adopt) will
+ * grow from this same entry point.
+ */
+
+import { useMemo } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
+import AtlasIcon from '../../components/AtlasIcon'
+
+/** Samples per side when estimating how much of the selection the tiles cover. */
+const COVERAGE_SAMPLES = 48
 
 interface Props {
   world: string
@@ -8,43 +20,159 @@ interface Props {
   branch: string | null
   lat: number
   lon: number
+  spanKm: number
   tier: string
-  onTierChange: (tier: 'truth' | '90m' | '30m') => void
+  onTierChange: (tier: string) => void
+  /** Recentre the map on a tile; omitted hides the jump buttons. */
+  onJump?: (lat: number, lon: number, spanKm: number) => void
+  onClose?: () => void
+  /** Browser-side conditioning preparation; omitted falls back to the server endpoint. */
+  onPrepare?: () => Promise<unknown>
+  /** Which inventory the inspector shows: refinement tiles or conditioning blocks. */
+  tab: 'tiles' | 'conditioning'
+  onTabChange: (tab: 'tiles' | 'conditioning') => void
 }
 
-export default function RefinementRepoPanel({ world, planet, branch, lat, lon, tier, onTierChange }: Props) {
+export default function RefinementRepoPanel({
+  world,
+  planet,
+  branch,
+  lat,
+  lon,
+  spanKm,
+  tier,
+  onTierChange,
+  onJump,
+  onClose,
+  onPrepare,
+  tab,
+  onTabChange,
+}: Props) {
   const { t } = useTranslation('map', { keyPrefix: 'packs.repo' })
+  const queryClient = useQueryClient()
   const { data } = useQuery({
-    queryKey: ['refinementRepoStatus', world, planet, branch, tier],
-    queryFn: () => api.getRefinementRepoStatus(world, planet, tier, 'default', branch),
+    queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm],
+    queryFn: () => api.getRefinementRepoStatus(world, planet, tier, 'default', branch,
+      { centerLat: lat, centerLon: lon, extentKmX: spanKm }),
     retry: false,
   })
+  const invalidateRepo = () => {
+    void queryClient.invalidateQueries({ queryKey: ['refinementRepoStatus', world, planet, branch] })
+    void queryClient.invalidateQueries({ queryKey: ['refinementRepoWindow', world, planet, branch] })
+    void queryClient.invalidateQueries({ queryKey: ['browser-projects'] })
+  }
+  const prepareMutation = useMutation({
+    mutationFn: () => (onPrepare ? onPrepare() : api.prepareRefinementConditioning(world, planet, branch)),
+    onSuccess: invalidateRepo,
+  })
+  const deleteMutation = useMutation({
+    mutationFn: (tile: { chartId: string; row: number; col: number }) =>
+      api.deleteRefinementTile(world, planet, tile.chartId, tile.row, tile.col, tier, branch),
+    onSuccess: invalidateRepo,
+  })
+  const deleteConditioningMutation = useMutation({
+    mutationFn: (target: string) => api.deleteRefinementConditioning(world, planet, target, branch),
+    onSuccess: invalidateRepo,
+  })
+  const deleteTilesMutation = useMutation({
+    mutationFn: (target: string) => api.deleteRefinementTierTiles(world, planet, target, branch),
+    onSuccess: invalidateRepo,
+  })
+  const prepareWindowMutation = useMutation({
+    mutationFn: (target: string) => (onPrepare
+      ? onPrepare()
+      : api.prepareRefinementConditioning(world, planet, branch, target, 'window', { lat, lon, spanKm })),
+    onSuccess: invalidateRepo,
+  })
+  const prepareGlobalMutation = useMutation({
+    mutationFn: (target: string) => api.prepareRefinementConditioning(world, planet, branch, target, 'global'),
+    onSuccess: invalidateRepo,
+  })
+  const deleteBlockMutation = useMutation({
+    mutationFn: (block: { tier: string; chartId: string; row: number; col: number }) =>
+      api.deleteRefinementConditioningBlock(world, planet, block.tier, block.chartId, block.row, block.col, branch),
+    onSuccess: invalidateRepo,
+  })
+
+  // The truth tier is the source field, not a refinement product: the repository
+  // inspector only lists tiers that refinement writes.
+  const refinementTiers = useMemo(() => (data?.tiers ?? []).filter((item) => item.tier_id !== 'truth'), [data])
+  // Approximate covered share of the selection: sample its lat/lon rectangle and
+  // count samples inside any persisted tile box.
+  const coverage = useMemo(() => {
+    const boxes = (data?.charts ?? []).flatMap((chart) => chart.tile_boxes)
+    if (boxes.length === 0) return 0
+    const halfLat = spanKm / 2 / 111.32
+    const halfLon = spanKm / 2 / (111.32 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)))
+    let hit = 0
+    for (let i = 0; i < COVERAGE_SAMPLES; i++) {
+      const sampleLat = lat - halfLat + ((i + 0.5) * 2 * halfLat) / COVERAGE_SAMPLES
+      for (let j = 0; j < COVERAGE_SAMPLES; j++) {
+        const sampleLon = lon - halfLon + ((j + 0.5) * 2 * halfLon) / COVERAGE_SAMPLES
+        if (boxes.some((b) => sampleLat >= b.lat_min && sampleLat <= b.lat_max && sampleLon >= b.lon_min && sampleLon <= b.lon_max)) hit++
+      }
+    }
+    return hit / (COVERAGE_SAMPLES * COVERAGE_SAMPLES)
+  }, [data, lat, lon, spanKm])
 
   if (!data) return null
 
-  const coveredHere = data.charts.some((chart) =>
-    chart.tile_boxes.some(
-      (box) => lat >= box.lat_min && lat <= box.lat_max && lon >= box.lon_min && lon <= box.lon_max,
-    ),
-  )
+  const coverageLabel = coverage >= 0.995
+    ? t('selectionCovered')
+    : coverage > 0
+      ? t('selectionPartial', { percent: Math.round(coverage * 100) })
+      : t('selectionUncovered')
 
   return (
-    <div className="space-y-2 rounded border border-space-border bg-space-panel/40 p-2 text-xs text-gray-300">
+    <div className="space-y-2 text-xs text-gray-300">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-medium text-gray-200">{t('title')}</span>
-        <span className={data.conditioning_ready ? 'text-emerald-400' : 'text-amber-400'}>
-          {t(data.conditioning_ready ? 'conditioningReady' : 'conditioningMissing')}
+        <span className="atlas-parameter-heading font-medium text-gray-100">{t('title')}</span>
+        <span className="flex items-center gap-2">
+          <span className={data.conditioning_ready ? 'text-emerald-400' : 'text-amber-400'}>
+            {t(data.conditioning_ready ? 'conditioningReady' : 'conditioningMissing')}
+          </span>
+          {onClose && (
+            <button type="button" onClick={onClose} aria-label={t('close')} title={t('close')}
+              className="rounded p-0.5 text-gray-400 hover:text-neon-cyan">
+              <AtlasIcon name="close" className="size-3.5" />
+            </button>
+          )}
         </span>
       </div>
 
+      {!data.conditioning_ready && (
+        <button
+          type="button"
+          disabled={prepareMutation.isPending}
+          title={onPrepare ? t('prepareHintBrowser') : t('prepareHintGlobal')}
+          onClick={() => prepareMutation.mutate()}
+          className="atlas-tool-button atlas-lab-button w-full justify-center"
+        >
+          {prepareMutation.isPending ? t('preparingConditioning') : t('prepareConditioning')}
+        </button>
+      )}
+      {prepareMutation.isError && <p role="alert" className="text-red-300">{t('prepareFailed')}</p>}
+
       <div className="flex flex-wrap gap-1" role="group" aria-label={t('tierLabel')}>
-        {data.tiers.map((item) => {
-          const active = item.tier_id === tier
+        <button
+          type="button"
+          onClick={() => onTabChange('conditioning')}
+          className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
+            tab === 'conditioning'
+              ? 'border-neon-cyan bg-neon-cyan/15 text-neon-cyan'
+              : 'border-space-border text-gray-400 hover:border-gray-500 hover:text-gray-200'
+          }`}
+          title={t('conditioningSectionHint')}
+        >
+          {t('conditioningTab')}
+        </button>
+        {refinementTiers.map((item) => {
+          const active = tab === 'tiles' && item.tier_id === tier
           return (
             <button
               key={item.tier_id}
               type="button"
-              onClick={() => onTierChange(item.tier_id as 'truth' | '90m' | '30m')}
+              onClick={() => { onTabChange('tiles'); onTierChange(item.tier_id) }}
               className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
                 active
                   ? 'border-neon-cyan bg-neon-cyan/15 text-neon-cyan'
@@ -60,25 +188,178 @@ export default function RefinementRepoPanel({ world, planet, branch, lat, lon, t
 
       <div className="flex items-center justify-between text-[11px] text-gray-400">
         <span>{t('tilesTotal', { count: data.total_tiles })}</span>
-        <span className={coveredHere ? 'text-neon-cyan' : 'text-gray-500'}>
-          {t(coveredHere ? 'selectionCovered' : 'selectionUncovered')}
+        <span className={coverage > 0 ? 'text-neon-cyan' : 'text-gray-500'}>
+          {coverageLabel}
         </span>
       </div>
 
-      {data.charts.length > 0 && (
-        <div className="grid grid-cols-5 gap-1 text-center text-[10px] text-gray-400">
-          {data.charts.map((chart) => (
-            <div
-              key={chart.chart_id}
-              className={`rounded border px-1 py-0.5 ${
-                chart.tiles_count > 0
-                  ? 'border-neon-cyan/40 bg-neon-cyan/10 text-gray-200'
-                  : 'border-space-border/60 text-gray-500'
-              }`}
-            >
-              <div className="font-mono">{chart.chart_id}</div>
-              <div>{chart.tiles_count}</div>
+      {tab === 'conditioning' && (data.conditioning ?? []).length > 0 && (
+        <div className="space-y-1 border-t border-space-border pt-2">
+          <p className="atlas-parameter-heading text-[11px] font-medium text-gray-100" title={t('conditioningSectionHint')}>
+            {t('conditioningTitle')}
+          </p>
+          {(data.conditioning ?? []).map((entry) => (
+            <div key={entry.tier_id} className="flex items-center gap-1.5 text-[11px]">
+              <span className="shrink-0">{t(`tier.${entry.tier_id}`, { defaultValue: entry.tier_id })}</span>
+              <span className={entry.prepared ? (entry.stale ? 'text-amber-300' : 'text-emerald-400') : 'text-gray-500'}>
+                {t(entry.prepared ? (entry.stale ? 'conditioningStale' : 'conditioningReady') : 'conditioningMissing')}
+              </span>
+              {entry.built_at && <span className="truncate text-gray-500">{entry.built_at.slice(0, 10)}</span>}
+              <span className="ml-auto flex shrink-0 items-center gap-1">
+                <button type="button"
+                  disabled={prepareWindowMutation.isPending}
+                  title={onPrepare ? t('prepareHintBrowser') : t('prepareWindowHint')}
+                  onClick={() => prepareWindowMutation.mutate(entry.tier_id)}
+                  className="rounded border border-space-border px-1.5 py-0.5 text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan disabled:opacity-50">
+                  {t('prepareWindow')}
+                </button>
+                <button type="button"
+                  disabled={Boolean(onPrepare) || prepareGlobalMutation.isPending}
+                  title={onPrepare ? t('prepareGlobalStaticHint') : t('prepareHintGlobal')}
+                  onClick={() => prepareGlobalMutation.mutate(entry.tier_id)}
+                  className="rounded border border-space-border px-1.5 py-0.5 text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan disabled:opacity-50">
+                  {t('prepareGlobal')}
+                </button>
+                {entry.prepared && (
+                  <button type="button"
+                    disabled={deleteConditioningMutation.isPending}
+                    title={t('deleteConditioningHint')} aria-label={t('deleteConditioning')}
+                    onClick={() => {
+                      if (window.confirm(t('deleteConditioningConfirm', { tier: entry.tier_id }))) {
+                        deleteConditioningMutation.mutate(entry.tier_id)
+                      }
+                    }}
+                    className="rounded border border-space-border p-0.5 text-gray-400 hover:border-red-400/60 hover:text-red-300 disabled:opacity-50">
+                    <AtlasIcon name="close" className="size-3" />
+                  </button>
+                )}
+                {entry.stale && (
+                  <button type="button"
+                    disabled={deleteTilesMutation.isPending}
+                    title={t('deleteTierTilesHint')}
+                    onClick={() => {
+                      if (window.confirm(t('deleteTierTilesConfirm', { tier: entry.tier_id }))) {
+                        deleteTilesMutation.mutate(entry.tier_id)
+                      }
+                    }}
+                    className="rounded border border-amber-400/50 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/20 disabled:opacity-50">
+                    {t('deleteTierTiles')}
+                  </button>
+                )}
+              </span>
             </div>
+          ))}
+          {(data.conditioning ?? []).map((entry) => (
+            <div key={`blocks-${entry.tier_id}`} className="space-y-1">
+              {(entry.charts ?? []).map((chart) => (
+                <details key={chart.chart_id} className="group/cblock rounded border border-space-border/70">
+                  <summary title={t(`chartHelp.${chart.chart_id}`, { defaultValue: '' })}
+                    className="flex min-h-6 cursor-pointer list-none items-center gap-1.5 px-1.5 text-[11px] text-gray-300 hover:text-neon-cyan">
+                    <AtlasIcon name="chevronDown" className="size-3 shrink-0 -rotate-90 group-open/cblock:rotate-0" />
+                    <span>{t(`tier.${entry.tier_id}`, { defaultValue: entry.tier_id })} · {t(`chart.${chart.chart_id}`, { defaultValue: chart.chart_id })}</span>
+                    <span className="ml-auto tabular-nums text-neon-cyan">{chart.tiles_count}</span>
+                  </summary>
+                  <ul className="max-h-40 space-y-0.5 overflow-y-auto border-t border-space-border/60 p-1">
+                    {chart.tile_boxes.map((box) => {
+                      const centerLat = (box.lat_min + box.lat_max) / 2
+                      const centerLon = (box.lon_min + box.lon_max) / 2
+                      const blockSpan = Math.max(
+                        (box.lat_max - box.lat_min) * 111,
+                        (box.lon_max - box.lon_min) * 111 * Math.cos((centerLat * Math.PI) / 180),
+                      )
+                      return (
+                        <li key={`${box.tile_row}-${box.tile_col}`}
+                          className="flex items-center gap-1.5 rounded px-1 py-0.5 font-mono text-[10px] text-gray-400 hover:bg-space-surface">
+                          <span className="shrink-0 text-gray-500">r{box.tile_row}c{box.tile_col}</span>
+                          <span className="min-w-0 truncate tabular-nums">
+                            {box.lat_min.toFixed(1)}…{box.lat_max.toFixed(1)}°, {box.lon_min.toFixed(1)}…{box.lon_max.toFixed(1)}°
+                          </span>
+                          <span className="ml-auto flex shrink-0 items-center gap-1">
+                            {onJump && (
+                              <button type="button" onClick={() => onJump(centerLat, centerLon, Math.max(20, Math.round(blockSpan)))}
+                                title={t('jumpHint')} aria-label={t('jump')}
+                                className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan">
+                                {t('jump')}
+                              </button>
+                            )}
+                            <button type="button"
+                              disabled={deleteBlockMutation.isPending}
+                              title={t('deleteBlockHint')} aria-label={t('deleteBlock')}
+                              onClick={() => {
+                                if (window.confirm(t('deleteBlockConfirm', { tier: entry.tier_id, chart: chart.chart_id, row: box.tile_row, col: box.tile_col }))) {
+                                  deleteBlockMutation.mutate({ tier: entry.tier_id, chartId: chart.chart_id, row: box.tile_row, col: box.tile_col })
+                                }
+                              }}
+                              className="rounded border border-space-border p-0.5 text-gray-400 hover:border-red-400/60 hover:text-red-300 disabled:opacity-50">
+                              <AtlasIcon name="close" className="size-3" />
+                            </button>
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </details>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'tiles' && data.charts.length > 0 && (
+        <div className="space-y-1">
+          {data.charts.map((chart) => (
+            <details key={chart.chart_id} className="group/chart rounded border border-space-border/70">
+              <summary title={t(`chartHelp.${chart.chart_id}`, { defaultValue: '' })}
+                className="flex min-h-6 cursor-pointer list-none items-center gap-1.5 px-1.5 text-[11px] text-gray-300 hover:text-neon-cyan">
+                <AtlasIcon name="chevronDown" className="size-3 shrink-0 -rotate-90 group-open/chart:rotate-0" />
+                <span>{t(`chart.${chart.chart_id}`, { defaultValue: chart.chart_id })}</span>
+                <span className="text-gray-500">{t(`chartKind.${chart.kind}`, { defaultValue: chart.kind })}</span>
+                <span className={`ml-auto tabular-nums ${chart.tiles_count > 0 ? 'text-neon-cyan' : 'text-gray-500'}`}>
+                  {chart.tiles_count}
+                </span>
+              </summary>
+              {chart.tile_boxes.length > 0 && (
+                <ul className="max-h-48 space-y-0.5 overflow-y-auto border-t border-space-border/60 p-1">
+                  {chart.tile_boxes.map((box) => {
+                    const centerLat = (box.lat_min + box.lat_max) / 2
+                    const centerLon = (box.lon_min + box.lon_max) / 2
+                    const spanKm = Math.max(
+                      (box.lat_max - box.lat_min) * 111,
+                      (box.lon_max - box.lon_min) * 111 * Math.cos((centerLat * Math.PI) / 180),
+                    )
+                    return (
+                      <li key={`${box.tile_row}-${box.tile_col}`}
+                        className="flex items-center gap-1.5 rounded px-1 py-0.5 font-mono text-[10px] text-gray-400 hover:bg-space-surface">
+                        <span className="shrink-0 text-gray-500">r{box.tile_row}c{box.tile_col}</span>
+                        <span className="min-w-0 truncate tabular-nums">
+                          {box.lat_min.toFixed(1)}…{box.lat_max.toFixed(1)}°, {box.lon_min.toFixed(1)}…{box.lon_max.toFixed(1)}°
+                        </span>
+                        <span className="ml-auto flex shrink-0 items-center gap-1">
+                          {onJump && (
+                            <button type="button" onClick={() => onJump(centerLat, centerLon, Math.max(20, Math.round(spanKm)))}
+                              title={t('jumpHint')} aria-label={t('jump')}
+                              className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan">
+                              {t('jump')}
+                            </button>
+                          )}
+                          <button type="button"
+                            disabled={deleteMutation.isPending}
+                            onClick={() => {
+                              if (window.confirm(t('deleteConfirm', { chart: chart.chart_id, row: box.tile_row, col: box.tile_col }))) {
+                                deleteMutation.mutate({ chartId: chart.chart_id, row: box.tile_row, col: box.tile_col })
+                              }
+                            }}
+                            title={t('deleteHint')} aria-label={t('delete')}
+                            className="rounded border border-space-border p-0.5 text-gray-400 hover:border-red-400/60 hover:text-red-300 disabled:opacity-50">
+                            <AtlasIcon name="close" className="size-3" />
+                          </button>
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </details>
           ))}
         </div>
       )}

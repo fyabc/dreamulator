@@ -21,18 +21,24 @@ describe('selection frame geometry', () => {
     expect(describeSelection(moved, WINDOW)).toMatch(/°.*· 550 km$/)
   })
 
-  it('sets the width with a corner drag, around the same centre and within the limits', () => {
-    // A corner starts 300 px from the centre; dragging it 100 px further out widens the square by 100 km.
-    expect(draggedSelection(300, { mode: 'resize', corner: [1, 1] }, 100, -100, 0.5, limits))
-      .toEqual({ x: 0, y: 0, spanKm: 400 })
+  it('grows a corner drag towards the dragged corner, pinning the opposite one', () => {
+    // Dragging the north-east corner 100 px (50 km) out widens the square by
+    // 50 km and moves the centre half that, leaving the south-west corner put.
+    const grown = draggedSelection(300, { mode: 'resize', corner: [1, 1] }, 100, -100, 0.5, limits)
+    expect(grown).toEqual({ x: 25, y: 25, spanKm: 350 })
+    expect(grown.x - grown.spanKm / 2).toBe(-150)
+    expect(grown.y - grown.spanKm / 2).toBe(-150)
     // The width stops at the largest selection the local refinement accepts.
     expect(draggedSelection(300, { mode: 'resize', corner: [-1, -1] }, -900, 900, 0.5, limits).spanKm).toBe(550)
-    // Dragging the south-east corner inwards shrinks the square.
-    expect(draggedSelection(550, { mode: 'resize', corner: [1, -1] }, -480, -480, 0.5, limits).spanKm).toBe(70)
+    // Dragging the south-east corner inwards shrinks the square towards the north-west one.
+    const shrunk = draggedSelection(550, { mode: 'resize', corner: [1, -1] }, -480, -480, 0.5, limits)
+    expect(shrunk.spanKm).toBe(310)
+    expect(shrunk.x - shrunk.spanKm / 2).toBe(-275)
+    expect(shrunk.y + shrunk.spanKm / 2).toBe(275)
     // … down to the smallest one.
-    expect(draggedSelection(550, { mode: 'resize', corner: [1, -1] }, -560, -560, 0.5, limits).spanKm).toBe(45)
+    expect(draggedSelection(550, { mode: 'resize', corner: [1, -1] }, -1200, -1200, 0.5, limits).spanKm).toBe(45)
     // A corner drag takes the larger of the two axes, so the selection stays square.
-    expect(draggedSelection(300, { mode: 'resize', corner: [1, 1] }, 0, -200, 0.5, limits).spanKm).toBe(500)
+    expect(draggedSelection(300, { mode: 'resize', corner: [1, 1] }, 0, -200, 0.5, limits).spanKm).toBe(400)
   })
 })
 

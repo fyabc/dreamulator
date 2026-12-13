@@ -3,6 +3,7 @@ import { KDTree3D } from '../../components/map/utils/kdtree'
 import { interpolate, type ElevationRaster } from './elevationRaster'
 import { pxToLonLat, type PackWindow } from './packCoords'
 import { prepareTerrainConditions, terrainClimateFields, terrainLapseRate, type TerrainClimateConditions } from './terrainConditions'
+import { cellToLatlon, makeGlobalGrid, selectChart } from './refinementGrid'
 
 const fields = ['elevation_m', ...terrainClimateFields] as const
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
@@ -48,11 +49,14 @@ export async function readNativeTerrain(blob: Blob) {
 }
 
 export function prepareWorldTerrainSource(source: NonNullable<ReturnType<typeof decodeWorldTerrainSource>>, window: PackWindow,
-  native: Awaited<ReturnType<typeof readNativeTerrain>> | ElevationRaster | null) {
+  native: Awaited<ReturnType<typeof readNativeTerrain>> | ElevationRaster | null, coarse = 23,
+  origin?: { row: number; col: number }, gridKm?: number) {
   if (Boolean(source.native) !== Boolean(native) || window.projection !== 'azimuthal_equidistant' || window.extentKmX !== window.extentKmY) {
     throw new Error('Invalid TD source window or missing native elevation')
   }
-  const cells = window.extentKmX / (Math.PI * window.radiusKm / 2047)
+  // Sampling at the coarse tier spacing keeps context-wide grids cheap; without
+  // it the grid follows the mesh pitch (legacy behaviour).
+  const cells = gridKm ? window.extentKmX / gridKm : window.extentKmX / (Math.PI * window.radiusKm / 2047)
   const floor = Math.floor(cells)
   const side = Math.max(2, cells - floor === 0.5 ? floor + floor % 2 : Math.round(cells))
   if (!Number.isFinite(side) || side > 2048) throw new Error('Invalid TD source grid dimensions')
@@ -61,8 +65,13 @@ export function prepareWorldTerrainSource(source: NonNullable<ReturnType<typeof 
     [positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2], index]), true)
   const climate = Object.fromEntries(terrainClimateFields.map(name => [name, new Float32Array(side ** 2)])) as TerrainClimateConditions
   const values = new Float32Array(side ** 2)
+  // With a global cell origin the grid samples the same cell centres the server
+  // conditioning blocks use, instead of window-relative positions.
+  const chart = origin ? selectChart(makeGlobalGrid(window.radiusKm, coarse), window.centerLat) : null
   for (let pixel = 0; pixel < values.length; pixel++) {
-    const { lat, lon } = pxToLonLat(pixel % side, Math.floor(pixel / side), side, side, window)
+    const { lat, lon } = origin && chart
+      ? cellToLatlon(chart, origin.row + Math.floor(pixel / side), origin.col + pixel % side)
+      : pxToLonLat(pixel % side, Math.floor(pixel / side), side, side, window)
     const latitude = lat * Math.PI / 180
     const longitude = lon * Math.PI / 180
     const cosLat = Math.cos(latitude)
@@ -74,5 +83,5 @@ export function prepareWorldTerrainSource(source: NonNullable<ReturnType<typeof 
     climate.temperature_mean_c[pixel] = source.fields.temperature_mean_c[cell] +
       terrainLapseRate(source.fields.precipitation_total_mm[cell]) * (Math.max(0, height) - Math.max(0, meshHeight))
   }
-  return prepareTerrainConditions({ width: side, height: side, values }, window.extentKmX, climate)
+  return prepareTerrainConditions({ width: side, height: side, values }, window.extentKmX, climate, coarse)
 }

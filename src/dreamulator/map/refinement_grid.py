@@ -21,6 +21,7 @@ import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
@@ -30,6 +31,7 @@ from scipy.spatial import cKDTree
 from .export import find_mesh_file, load_cvt_mesh
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 SCHEMA_VERSION = "global-conditioning-v1"
@@ -346,6 +348,54 @@ def _array_sha256(arr: np.ndarray) -> str:
     return hashlib.sha256(np.ascontiguousarray(arr, dtype=np.float32).tobytes()).hexdigest()
 
 
+def _chart_channels(
+    spec: RefinementChartSpec,
+    elev_m: np.ndarray,
+    th: int,
+    tw: int,
+    tree: cKDTree,
+    t_mean: np.ndarray,
+    t_std: np.ndarray,
+    p_tot: np.ndarray,
+    p_cv: np.ndarray,
+    r0: int,
+    r1: int,
+    c0: int,
+    c1: int,
+) -> dict[str, np.ndarray]:
+    """Conditioning channels of one coarse-cell rectangle of a chart."""
+    rr, cc = np.mgrid[r0:r1, c0:c1]
+    lat, lon = spec.cell_to_latlon(rr, cc)
+    ty = (90.0 - lat) / 180.0 * th - 0.5
+    tx = (np.mod(lon + 180.0, 360.0) / 360.0) * tw - 0.5
+    chart_elev = _sample_bilinear(elev_m, ty, tx, wrap_x=True)
+
+    lat_r = np.radians(lat)
+    lon_r = np.radians(lon)
+    q_xyz = np.column_stack(
+        (
+            (np.cos(lat_r) * np.cos(lon_r)).ravel(),
+            (np.cos(lat_r) * np.sin(lon_r)).ravel(),
+            np.sin(lat_r).ravel(),
+        )
+    )
+    _, idx = tree.query(q_xyz, workers=1)
+    shape = (r1 - r0, c1 - c0)
+    c_tmean = t_mean[idx].reshape(shape)
+    c_tstd = t_std[idx].reshape(shape)
+    c_ptot = p_tot[idx].reshape(shape)
+    c_pcv = p_cv[idx].reshape(shape)
+    lapse = np.clip(-6.5 + 0.0015 * c_ptot, -9.8, -4.0) / 1000.0
+    c_tsl = (c_tmean - lapse * np.maximum(0.0, chart_elev)).astype(np.float32)
+    return {
+        "elevation_m": chart_elev,
+        "temperature_sea_level_c": c_tsl,
+        "temperature_std_c": c_tstd,
+        "precipitation_mm": c_ptot,
+        "precipitation_cv_pct": c_pcv,
+    }
+
+
 def build_global_conditioning(
     planet_dir: Path,
     *,
@@ -371,37 +421,9 @@ def build_global_conditioning(
     chart_manifests: dict[str, Any] = {}
 
     for spec in grid.charts:
-        rr, cc = np.mgrid[0 : spec.height, 0 : spec.width]
-        lat, lon = spec.cell_to_latlon(rr, cc)
-        ty = (90.0 - lat) / 180.0 * th - 0.5
-        tx = (np.mod(lon + 180.0, 360.0) / 360.0) * tw - 0.5
-        chart_elev = _sample_bilinear(elev_m, ty, tx, wrap_x=True)
-
-        lat_r = np.radians(lat)
-        lon_r = np.radians(lon)
-        q_xyz = np.column_stack(
-            (
-                (np.cos(lat_r) * np.cos(lon_r)).ravel(),
-                (np.cos(lat_r) * np.sin(lon_r)).ravel(),
-                np.sin(lat_r).ravel(),
-            )
+        channels = _chart_channels(
+            spec, elev_m, th, tw, tree, t_mean, t_std, p_tot, p_cv, 0, spec.height, 0, spec.width
         )
-        _, idx = tree.query(q_xyz, workers=1)
-        shape = (spec.height, spec.width)
-        c_tmean = t_mean[idx].reshape(shape)
-        c_tstd = t_std[idx].reshape(shape)
-        c_ptot = p_tot[idx].reshape(shape)
-        c_pcv = p_cv[idx].reshape(shape)
-        lapse = np.clip(-6.5 + 0.0015 * c_ptot, -9.8, -4.0) / 1000.0
-        c_tsl = (c_tmean - lapse * np.maximum(0.0, chart_elev)).astype(np.float32)
-
-        channels = {
-            "elevation_m": chart_elev,
-            "temperature_sea_level_c": c_tsl,
-            "temperature_std_c": c_tstd,
-            "precipitation_mm": c_ptot,
-            "precipitation_cv_pct": c_pcv,
-        }
         chart_fields[spec.chart_id] = channels
         chart_manifests[spec.chart_id] = {
             **asdict(spec),
@@ -420,6 +442,7 @@ def build_global_conditioning(
         "truth_sha256": truth_sha,
         "climate_sha256": climate_sha,
         "channels": list(CHANNEL_NAMES),
+        "built_at": datetime.now(UTC).isoformat(),
         "charts": chart_manifests,
     }
 
@@ -473,3 +496,169 @@ def load_global_conditioning(
                 channels[name] = arr
         chart_fields[spec.chart_id] = channels
     return grid, chart_fields, manifest
+
+
+FINGERPRINT_KEYS = (
+    "schema",
+    "truth_sha256",
+    "climate_sha256",
+    "radius_km",
+    "coarse_km",
+    "tile_stride_cells",
+    "overlap_deg",
+    "band_edges_deg",
+)
+
+
+def conditioning_fingerprint(planet_dir: Path, *, coarse_km: float) -> dict[str, Any]:
+    """Identity of the conditioning field this planet's current inputs produce.
+
+    Two fields with the same fingerprint are interchangeable; any difference in
+    truth, climate, geometry or grid scheme invalidates prepared blocks and the
+    tiles derived from them.
+    """
+    _, radius_km, truth_sha = _load_truth_elevation(planet_dir)
+    _, _, _, _, _, climate_sha = _load_climate_cells(planet_dir)
+    return {
+        "schema": SCHEMA_VERSION,
+        "truth_sha256": truth_sha,
+        "climate_sha256": climate_sha,
+        "radius_km": radius_km,
+        "coarse_km": coarse_km,
+        "tile_stride_cells": DEFAULT_TILE_STRIDE_CELLS,
+        "overlap_deg": DEFAULT_OVERLAP_DEG,
+        "band_edges_deg": list(DEFAULT_BAND_EDGES_DEG),
+    }
+
+
+def fingerprint_matches(manifest: dict[str, Any], fingerprint: dict[str, Any]) -> bool:
+    """Whether a prepared manifest still describes the current inputs."""
+    return all(manifest.get(key) == fingerprint.get(key) for key in FINGERPRINT_KEYS)
+
+
+def conditioning_dir_for(planet_dir: Path, tier_id: str) -> Path:
+    """Per-tier conditioning directory; a legacy root field serves the 90 m tier."""
+    base = planet_dir / "refinement" / "conditioning"
+    if tier_id == "90m" and (base / "conditioning.json").is_file():
+        return base
+    return base / tier_id
+
+
+def store_dir_for(planet_dir: Path, tier_id: str, coarse_km: float) -> Path:
+    """Per-tier tile store; a legacy root store serves only a matching coarse grid."""
+    base = planet_dir / "refinement" / "store"
+    legacy = base / "store.json"
+    if tier_id == "90m" and legacy.is_file():
+        data = json.loads(legacy.read_text(encoding="utf-8"))
+        if float(data.get("coarse_km", -1)) == coarse_km:
+            return base
+    return base / tier_id
+
+
+CONDITIONING_MAX_PRESERVE_KM = 40.0
+
+
+def conditioning_halo_cells(output_m: float, pixels_per_cell: int) -> int:
+    """Coarse-cell margin stored around each conditioning block.
+
+    Sized for the largest preserve wavelength the blend mode accepts, so any
+    halo the tile provider asks for fits inside a prepared block.
+    """
+    sigma_px = (CONDITIONING_MAX_PRESERVE_KM * 1000.0) / (2.0 * output_m)
+    return int(math.ceil(3.0 * sigma_px / pixels_per_cell))
+
+
+def conditioning_block_path(cond_dir: Path, chart_id: str, tile_row: int, tile_col: int) -> Path:
+    return cond_dir / chart_id / f"r{tile_row:04d}_c{tile_col:04d}.npz"
+
+
+def load_blocks_manifest(cond_dir: Path) -> dict[str, Any] | None:
+    path = cond_dir / "blocks.json"
+    if not path.is_file():
+        return None
+    return cast("dict[str, Any]", json.loads(path.read_text(encoding="utf-8")))
+
+
+def prepare_conditioning_blocks(
+    planet_dir: Path,
+    *,
+    blocks: dict[str, list[tuple[int, int]]],
+    output_dir: Path,
+    coarse_km: float,
+    output_m: float,
+    pixels_per_cell: int,
+    tile_cells: int,
+    on_block: Callable[[int, int], None] | None = None,
+) -> dict[str, Any]:
+    """Materialize conditioning blocks (tile footprint plus halo) for a selection.
+
+    Blocks are anchored in chart cell coordinates and imported into TD as local
+    non-periodic rasters, so a selection only pays for the charts it touches.
+    ``on_block(done, total)`` reports progress over the blocks actually written.
+    """
+    elev_m, radius_km, truth_sha = _load_truth_elevation(planet_dir)
+    tree, t_mean, t_std, p_tot, p_cv, climate_sha = _load_climate_cells(planet_dir)
+    grid = make_global_grid(radius_km, coarse_km=coarse_km)
+    halo = conditioning_halo_cells(output_m, pixels_per_cell)
+    fingerprint = conditioning_fingerprint(planet_dir, coarse_km=coarse_km)
+
+    manifest = load_blocks_manifest(output_dir)
+    if manifest is None or not fingerprint_matches(manifest, fingerprint):
+        manifest = {
+            "schema": SCHEMA_VERSION,
+            **fingerprint,
+            "halo_cells": halo,
+            "tile_cells": tile_cells,
+            "blocks": {},
+        }
+    prepared: dict[str, list[list[int]]] = {
+        chart: [list(pair) for pair in pairs] for chart, pairs in manifest.get("blocks", {}).items()
+    }
+    th, tw = elev_m.shape
+    known_by_chart = {
+        chart_id: {tuple(pair) for pair in prepared.get(chart_id, [])} for chart_id in blocks
+    }
+    total = sum(
+        1
+        for chart_id, pairs in blocks.items()
+        for pair in pairs
+        if tuple(pair) not in known_by_chart[chart_id]
+    )
+    done = 0
+    for chart_id, pairs in blocks.items():
+        spec = grid.chart(chart_id)
+        known = known_by_chart[chart_id]
+        for row, col in pairs:
+            if (row, col) in known:
+                continue
+            r0, c0 = row * tile_cells, col * tile_cells
+            channels = _chart_channels(
+                spec,
+                elev_m,
+                th,
+                tw,
+                tree,
+                t_mean,
+                t_std,
+                p_tot,
+                p_cv,
+                r0 - halo,
+                r0 + tile_cells + halo,
+                c0 - halo,
+                c0 + tile_cells + halo,
+            )
+            path = conditioning_block_path(output_dir, chart_id, row, col)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp.npz")
+            cast("Any", np.savez_compressed)(tmp, **channels)
+            tmp.replace(path)
+            known.add((row, col))
+            done += 1
+            if on_block is not None:
+                on_block(done, total)
+        prepared[chart_id] = [list(pair) for pair in sorted(known)]
+    manifest["blocks"] = prepared
+    manifest["built_at"] = datetime.now(UTC).isoformat()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "blocks.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest

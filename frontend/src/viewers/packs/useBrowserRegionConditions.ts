@@ -2,12 +2,9 @@ import { useMemo, useState } from 'react'
 import type { RegionInspectorFields } from './ProbePanel'
 import { regionConditionLayers, regionFields, type RegionPackBaseLayer } from './regionPackLayers'
 import type { TerrainConditionSnapshot } from './terrainConditions'
-import { useRegionFieldPreview } from './useRegionFieldPreview'
+import { useRegionFieldPreview, type FieldPalette } from './useRegionFieldPreview'
 
-const gridChoice = ['grid'] as const
-const selectGrid = () => undefined
-
-export function useBrowserRegionConditions(snapshot: TerrainConditionSnapshot | undefined) {
+export function useBrowserRegionConditions(snapshot: TerrainConditionSnapshot | undefined, palette?: FieldPalette) {
   const [selected, setSelected] = useState<RegionPackBaseLayer>('mapElevation')
   const fields = useMemo(() => {
     const result: RegionInspectorFields = {}
@@ -26,7 +23,6 @@ export function useBrowserRegionConditions(snapshot: TerrainConditionSnapshot | 
   const active = available.has(selected) ? selected : 'mapElevation'
   const layer = active === 'mapElevation' ? undefined : active
   const raster = layer && fields[layer]?.raster
-  const preview = useRegionFieldPreview(raster, layer)
-  const conditionSource = snapshot ? { source: 'grid' as const, choices: gridChoice, onChange: selectGrid } : undefined
-  return { active, layer, raster, preview, fields, available, setSelected, conditionSource }
+  const preview = useRegionFieldPreview(raster, layer, palette)
+  return { active, layer, raster, preview, fields, available, setSelected }
 }

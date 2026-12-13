@@ -43,6 +43,16 @@ def test_apply_preserve_detail_keeps_base_mean_and_adds_high_freq() -> None:
     assert float(out.std()) > 5.0
 
 
+def test_apply_preserve_detail_keeps_open_ocean_smooth() -> None:
+    base = np.full((128, 128), -500.0, dtype=np.float32)
+    yy, xx = np.mgrid[0:128, 0:128]
+    synth = (20.0 * np.sin(xx * 0.8) * np.cos(yy * 0.8)).astype(np.float32)
+    out = apply_preserve_detail(base, synth, pixel_m=90.0, preserve_wavelength_km=1.0)
+    # No islets: the ocean keeps the base surface instead of the model's sea noise.
+    assert float(out.std()) < 0.5
+    assert float(out.mean()) == pytest.approx(-500.0, abs=0.5)
+
+
 def test_truth_tile_provider_populates_store_and_queries(tmp_path: Path) -> None:
     planet_dir = tmp_path / "planet_test"
     (planet_dir / "terrain").mkdir(parents=True)

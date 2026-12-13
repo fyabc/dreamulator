@@ -8,7 +8,8 @@
     "worlds": "世界管理",
     "help": "帮助",
     "overview": "概览",
-    "map": "地图",
+    "map": "全球地图",
+    "regionMap": "区域地图",
     "viewer3d": "恒星系",
     "packs": "区域地图",
     "playground": "实验台",
@@ -135,6 +136,24 @@
     "nav": "设置",
     "title": "设置",
     "subtitle": "实时调整地图渲染、跨尺度滚轮、语言和计算设备说明，以及开发选项。",
+    "models": {
+      "title": "地形模型缓存",
+      "desc": "浏览器细化使用的 Terrain Diffusion 模型按档位下载后保存在此浏览器，所有世界共享。删除某一档不影响世界数据与已保存成果；下次使用该档细化会重新下载。",
+      "tier": {
+        "90m": "90m 档",
+        "30m": "30m 档",
+        "other": "其他/旧版本"
+      },
+      "cached": "已缓存 {{size}}",
+      "empty": "尚未下载",
+      "total": "合计占用 {{size}}",
+      "checking": "正在统计模型占用…",
+      "unavailable": "当前浏览器不允许查看本地模型缓存。",
+      "clear": "删除该档",
+      "confirm": "删除 {{tier}} 的已缓存模型？下次使用该档细化会重新下载。",
+      "cleared": "已删除该档模型缓存。",
+      "clearFailed": "删除模型缓存失败，请稍后重试。"
+    },
     "gcmInitialization": {
       "label": "GCM 初始化策略",
       "fast": "快速气候估算",

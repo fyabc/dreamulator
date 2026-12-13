@@ -67,10 +67,11 @@ def _nearest_pair(xyz_a: np.ndarray, xyz_b: np.ndarray) -> tuple[float, np.ndarr
 
 
 def _lonlat(v: np.ndarray) -> tuple[float, float]:
+    from .pipeline_types import xyz_to_lonlat
+
     v = v / max(float(np.linalg.norm(v)), 1e-12)
-    return float(np.degrees(np.arctan2(v[1], v[0]))), float(
-        np.degrees(np.arcsin(np.clip(v[2], -1.0, 1.0)))
-    )
+    lon, lat = xyz_to_lonlat(v[0], v[1], v[2])
+    return float(lon), float(lat)
 
 
 def detect_chokepoints(

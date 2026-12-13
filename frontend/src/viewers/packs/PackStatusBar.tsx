@@ -16,6 +16,10 @@ interface PackStatusBarProps {
   window: PackWindow
   /** Optional leading slot: the elevation colour scale of the base image. */
   legend?: ReactNode
+  /** Persistent selection summary shown before the scale bar. */
+  regionSummary?: string
+  /** Small framing control rendered left of the selection summary. */
+  leading?: ReactNode
   /** Ground scale (kilometres per CSS pixel) of the map; omitted hides the scale bar. */
   kmPerPx?: number
   /** Restores the default framing when provided. */
@@ -38,9 +42,11 @@ function ScaleBar({ kmPerPx }: { kmPerPx: number }) {
   </span>
 }
 
-export default function PackStatusBar({ hover, window, legend, kmPerPx, onResetView }: PackStatusBarProps) {
+export default function PackStatusBar({ hover, window, legend, regionSummary, leading, kmPerPx, onResetView }: PackStatusBarProps) {
   const { t } = useTranslation('map')
-  const trailing = <span className="ml-auto flex items-center gap-2">
+  const trailing = <span className="ml-auto flex items-center gap-3">
+    {leading}
+    {regionSummary && <span className="whitespace-nowrap font-sans text-gray-300">{regionSummary}</span>}
     {kmPerPx != null && kmPerPx > 0 && <ScaleBar kmPerPx={kmPerPx} />}
     {onResetView && <button type="button" onClick={onResetView}
       title={t('field.resetView')} aria-label={t('field.resetView')}

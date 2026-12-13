@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import ComputeDeviceSettings from '../components/compute/ComputeDeviceSettings'
+import TerrainModelCacheSettings from '../components/compute/TerrainModelCacheSettings'
 import { experimentalFeaturesAvailable } from '../api/mode'
 import { developerModeAvailable, useDeveloperMode, useDevModeStore } from '../stores/devModeStore'
 import { useExperimentalStore } from '../stores/experimentalStore'
@@ -172,6 +173,8 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
 
       {/* Compute devices: the GPU the browser offers and the local backend's environment */}
       <ComputeDeviceSettings card={card} />
+      {/* Shared browser storage of the TD web bundles, per tier */}
+      <TerrainModelCacheSettings card={card} />
 
       {/* Developer & Experimental */}
       {developerModeAvailable && (

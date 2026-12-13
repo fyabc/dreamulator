@@ -11,10 +11,10 @@ export type RegionInspectorFields = Partial<Record<RegionFieldLayer, {
   source: RegionRasterSource; raster?: ElevationRaster; loading: boolean; failed: boolean
 }>>
 
-export default function ProbePanel({ point, window, active = 'mapElevation', source, fields, original, refined, probe, river, showingOriginal }: {
+export default function ProbePanel({ point, window, active = 'mapElevation', source, fields, original, refined, probe, showingOriginal }: {
   point: LonLat | null; window: PackWindow; active?: RegionPackBaseLayer; source?: RegionRasterSource
   fields?: RegionInspectorFields; original?: ElevationRaster; refined?: ElevationRaster
-  probe?: ProbeResult; river?: { flow: number; regime?: number }; showingOriginal?: boolean
+  probe?: ProbeResult; showingOriginal?: boolean
 }) {
   const { t } = useTranslation('map')
   const sample = (raster?: ElevationRaster) => point && raster ? regionFieldAt(point, window, raster) : undefined
@@ -59,12 +59,6 @@ export default function ProbePanel({ point, window, active = 'mapElevation', sou
     <FieldGroup key={`conditions-${active}`} icon="geology" label={t('packs.inputs.conditions')}
       defaultOpen={regionConditionLayers.some(layer => layer !== 'terrain' && active === layer)}>
       {regionConditionLayers.map(layer => <span key={layer}>{fieldValue(layer)}</span>)}
-    </FieldGroup>
-    <FieldGroup key={`hydrology-${active}`} icon="climate" label={t('packs.inputs.hydrology')} defaultOpen={active === 'runoff'}>
-      {fieldValue('runoff')}
-      <FieldValue label={t('packs.field.riverFlow')}>
-        {river ? <>{river.flow.toFixed(0)}{river.regime == null ? '' : ` · ${t(river.regime === 0 ? 'packs.regime.perennial' : 'packs.regime.nonPerennial')}`}</> : '—'}
-      </FieldValue>
     </FieldGroup>
   </div>
 }

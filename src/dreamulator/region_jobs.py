@@ -42,6 +42,27 @@ class RegionPlan(BaseModel):
     river_threshold: int | None = None
     seed: int = 42
     residual_gain: float = 1.0
+    """Fixed repository tier; when set the job writes tiles instead of a pack."""
+    tier: Literal["90m", "30m"] | None = None
+    center_lat: float | None = None
+    center_lon: float | None = None
+
+
+class RegionSubProgress(BaseModel):
+    """What the current tile is doing: model load, conditioning, or a stage's inference calls."""
+
+    stage: str
+    step: int
+
+
+class RegionProgress(BaseModel):
+    """Intra-stage progress reported by the worker: finished units of a stage."""
+
+    stage: str
+    done: int
+    total: int
+    unit: Literal["blocks", "tiles"]
+    sub: RegionSubProgress | None = None
 
 
 class RegionJob(BaseModel):
@@ -49,8 +70,11 @@ class RegionJob(BaseModel):
     plan: RegionPlan
     state: Literal["queued", "running", "succeeded", "failed", "cancelled"] = "queued"
     stage: RegionStage = "preparing"
+    progress: RegionProgress | None = None
     elapsed_seconds: int = 0
     result_pack: str | None = None
+    result_tier: str | None = None
+    result_tiles: int | None = None
     error: str | None = None
 
 
@@ -60,6 +84,8 @@ class RegionWork:
     td: Path | None
     pack: Path | None = None
     export_args: tuple[str, ...] = ()
+    """Planet directory of the unified tile repository; set for repository jobs."""
+    repo_planet: Path | None = None
 
 
 def _tree_rss(pid: int) -> int:
@@ -111,6 +137,7 @@ class RegionJobs:
             job.state = "running"
         result = None
         error = None
+        succeeded = False
         try:
             available = available_memory_bytes()
             # The job must be able to hold its whole budget.
@@ -124,8 +151,18 @@ class RegionJobs:
                     with self._lock:
                         if not cancelled.is_set():
                             job.stage = "publishing"
-                            result = f"web-region-{key}"
-                            os.replace(staging / "pack", work.root / result)
+                            if work.repo_planet is None:
+                                result = f"web-region-{key}"
+                                os.replace(staging / "pack", work.root / result)
+                            else:
+                                # Repository jobs persist tiles inside the worker;
+                                # only their summary is published here.
+                                summary = staging / "result.json"
+                                if summary.is_file():
+                                    meta = json.loads(summary.read_text(encoding="utf-8"))
+                                    job.result_tier = meta.get("tier")
+                                    job.result_tiles = meta.get("tiles_computed")
+                            succeeded = True
         except Exception as exc:
             result = None
             error = str(exc)
@@ -135,7 +172,7 @@ class RegionJobs:
                 job.result_pack = result
                 job.error = error if not cancelled.is_set() else None
                 job.state = (
-                    "succeeded" if result else "cancelled" if cancelled.is_set() else "failed"
+                    "succeeded" if succeeded else "cancelled" if cancelled.is_set() else "failed"
                 )
                 local_compute_slot.release()
 
@@ -155,6 +192,11 @@ class RegionJobs:
                     "residual_gain": job.plan.residual_gain,
                     "pack": str(work.pack) if work.pack else None,
                     "export_args": work.export_args,
+                    "repo_planet": str(work.repo_planet) if work.repo_planet else None,
+                    "tier": job.plan.tier,
+                    "lat": job.plan.center_lat,
+                    "lon": job.plan.center_lon,
+                    "span_km": job.plan.span_km,
                     "limit": RSS_LIMIT,
                 }
             ),
@@ -213,6 +255,16 @@ class RegionJobs:
             if value == "terrain" or value == "hydrology":
                 with self._lock:
                     job.stage = "terrain" if value == "terrain" else "hydrology"
+        progress_file = path.parent / "progress.json"
+        if progress_file.is_file():
+            try:
+                reported = RegionProgress.model_validate_json(
+                    progress_file.read_text(encoding="utf-8")
+                )
+            except ValueError:
+                return
+            with self._lock:
+                job.progress = reported
 
 
 region_jobs = RegionJobs()

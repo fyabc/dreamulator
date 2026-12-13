@@ -3,7 +3,7 @@
  * also expose the recorded conditioning and hydrology used in refinement.
  */
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -18,14 +18,14 @@ import ProbePanel, { type RegionInspectorFields } from '../viewers/packs/ProbePa
 import RegionalExtractView from '../viewers/packs/RegionalExtractView'
 import RegionResultSelector from '../viewers/packs/RegionResultSelector'
 import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
-import RegionLayerPanel from '../viewers/packs/RegionLayerPanel'
+import RegionLayerPanel, { RegionFieldLegend } from '../viewers/packs/RegionLayerPanel'
 import SavedRegionView from '../viewers/packs/SavedRegionView'
 import PackElevationDownload from '../viewers/packs/PackElevationDownload'
 import TerrainCompute, { type RefinementElevation } from '../viewers/packs/TerrainCompute'
 import type { PackHeightSource, PackInputMeta, PackMeta } from '../viewers/packs/types'
-import { lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
-import { indexRegionRivers, regionConditionSources, regionFieldLayers, regionFieldSource, regionFields, regionPackBaseLayers,
-  type RegionPackBaseLayer, type RegionRasterSource } from '../viewers/packs/regionPackLayers'
+import { type PackWindow } from '../viewers/packs/packCoords'
+import { regionConditionSources, regionFieldLayers, regionFieldSource, regionFields, regionPackBaseLayers,
+  type RegionPackBaseLayer } from '../viewers/packs/regionPackLayers'
 import { readElevationNpy } from '../viewers/packs/elevationRaster'
 import { useElevationPreview } from '../viewers/packs/useElevationPreview'
 import { useRegionContext } from '../viewers/packs/useRegionContext'
@@ -73,6 +73,43 @@ function usePackHeight(pack: string | null, source: PackHeightSource | null | un
   return { raster: height.ready?.kind === 'preview' ? height.ready.raster : undefined, failed: height.failed || numeric.isError }
 }
 
+function DefaultWorldRegionEntry({ world, branch }: { world: string; branch: string | null }) {
+  const { t } = useTranslation('map')
+  const [search, setSearchParams] = useSearchParams()
+  const maps = useQuery({
+    queryKey: ['maps-list-for-region', world, branch ?? ''],
+    queryFn: () => api.listMapPlanets(world, branch),
+  })
+  useEffect(() => {
+    const first = maps.data?.[0]
+    if (!first) return
+    const next = new URLSearchParams(search)
+    next.set('world', world)
+    if (branch) next.set('branch', branch)
+    next.set('planet', first)
+    if (!next.has('radius')) next.set('radius', '6371')
+    if (!next.has(REGION_WINDOW_PARAM)) {
+      next.set(
+        REGION_WINDOW_PARAM,
+        encodeRegionWindow({ lat: 0, lon: 0, spanKm: 120 }),
+      )
+    }
+    setSearchParams(next, { replace: true })
+  }, [maps.data, world, branch, search, setSearchParams])
+
+  if (maps.isError) {
+    return (
+      <div className="space-y-3 p-4">
+        <p role="alert" className="text-sm text-red-300">{t('packs.export.invalidSelection')}</p>
+        <Link to={`/worlds/${encodeURIComponent(world)}`} className="inline-flex min-h-11 items-center text-sm text-neon-cyan hover:underline">
+          {t('packs.entry.openWorlds')}
+        </Link>
+      </div>
+    )
+  }
+  return <div className="p-6 text-sm text-gray-400">{t('status.loading', { defaultValue: 'Loading…' })}</div>
+}
+
 export default function PackViewerPage() {
   const { t } = useTranslation('map')
   const [search, setSearchParams] = useSearchParams()
@@ -115,6 +152,9 @@ export default function PackViewerPage() {
     }
     return <ExistingPackViewer key={search.get('pack')} globalReturn={globalReturn} sourceControl={sourceControl} />
   }
+  if (world && (!planet || !selection) && rawWindow === null && !search.has('pack')) {
+    return <DefaultWorldRegionEntry world={world} branch={branch} />
+  }
   if (rawWindow !== null) {
     return <div className="space-y-3 p-4">
       <h1 className="font-semibold text-gray-200">{t('packs.pickPrompt')}</h1>
@@ -140,9 +180,8 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
     enabled: !staticMode && !!pack && metaQuery.isSuccess, retry: false, staleTime: 0 })
   const meta = metaQuery.data ?? null
   const summary = packs.data?.find((item) => item.name === pack) ?? null
-  const [requestedBase, setRequestedBase] = useState<RegionPackBaseLayer>('mapElevation')
-  const [requestedSource, setRequestedSource] = useState<RegionRasterSource>('grid')
-  const [showOriginal, setShowOriginal] = useState(false)
+  const [requestedBase, setRequestedBase] = useState<RegionPackBaseLayer>(
+    () => (searchParams.get('layer') as RegionPackBaseLayer | null) ?? 'mapElevation')
   const [graticule, setGraticule] = useState(1)
   const [riverOpacity, setRiverOpacity] = useState(1)
   const [hover, setHover] = useState<LonLat | null>(null)
@@ -159,14 +198,12 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
   }
 
   const win = useMemo(() => (meta ? windowOf(meta) : null), [meta])
-  const choices = regionConditionSources(meta)
-  const source = choices.includes(requestedSource) ? requestedSource : choices[0] ?? requestedSource
+  const source = regionConditionSources(meta)[0] ?? 'grid'
   const availableBase = new Set<RegionPackBaseLayer>(regionPackBaseLayers.filter(layer => layer === 'mapElevation'
     ? Boolean(meta?.height_source) : Boolean(regionFieldSource(meta, layer, source))))
   const baseId = availableBase.has(requestedBase) ? requestedBase : regionPackBaseLayers.find(id => availableBase.has(id)) ?? 'mapElevation'
   const canCompare = meta?.height_source === 'refined-out'
   const refinementPack = pack && !pack.startsWith('web-region-') ? pack : null
-  const original = canCompare && showOriginal && baseId === 'mapElevation'
   const heightSource = meta?.height_source
   const palette = useMemo(() => packPalette(meta?.input), [meta])
   const worldLocation = summary?.world && summary.planet ? { world: summary.world, planet: summary.planet, branch: summary.branch } : null
@@ -186,25 +223,21 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
   })
   const conditionLayer = baseId === 'mapElevation' ? undefined : baseId
   const condition = conditionLayer ? fields[conditionLayer] : undefined
-  const conditionPreview = useRegionFieldPreview(condition?.raster, conditionLayer)
+  const conditionPreview = useRegionFieldPreview(condition?.raster, conditionLayer, palette ?? undefined)
   const terrainHeight = usePackHeight(pack, heightSource, Boolean(palette))
-  const originalHeight = usePackHeight(pack, canCompare ? 'input' : null, Boolean(palette && (original || point)))
-  const displayedHeight = original ? originalHeight : terrainHeight
+  const originalHeight = usePackHeight(pack, canCompare ? 'input' : null, Boolean(palette && point))
+  const displayedHeight = terrainHeight
   const terrain = useElevationPreview(baseId === 'mapElevation' ? displayedHeight.raster ?? null : null,
     palette?.min ?? 0, palette?.max ?? 0, palette?.sea ?? 0, true)
   const probe = useQuery({ queryKey: ['packProbe', pack, pin], enabled: Boolean(pack && pin), retry: false,
     queryFn: () => api.probePack(pack!, pin!.lat, pin!.lon) })
-  const riverIndex = useMemo(() => rivers.data && indexRegionRivers(rivers.data), [rivers.data])
-  const river = pin && probe.data?.river_flow_accum != null
-    ? { flow: probe.data.river_flow_accum, regime: probe.data.river_regime ?? undefined }
-    : point && win ? riverIndex?.(lonLatToKm(point, win)) : undefined
 
   const base = useMemo(() => {
     if (!pack) return null
     if (conditionLayer) return conditionPreview
     if (!heightSource) return null
-    return !palette || displayedHeight.failed ? { url: packTopoUrl(pack, original) } : terrain
-  }, [conditionLayer, pack, heightSource, original, palette, displayedHeight.failed, terrain, conditionPreview])
+    return !palette || displayedHeight.failed ? { url: packTopoUrl(pack, false) } : terrain
+  }, [conditionLayer, pack, heightSource, palette, displayedHeight.failed, terrain, conditionPreview])
 
   // The local backend's job for this region map, reported by the refinement form.
   const packSource = useMemo(() => pack && !pack.startsWith('web-region-')
@@ -265,13 +298,21 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
       tools={win && !sourceControl ? packChooser : undefined}
       status={win && <PackStatusBar hover={hover} window={win} kmPerPx={kmPerPx}
         onResetView={() => setViewResetRevision(revision => revision + 1)}
-        legend={palette && baseId === 'mapElevation' ? <RegionElevationLegend min={palette.min} max={palette.max} sea={palette.sea} /> : undefined} />}
+        legend={conditionLayer
+          ? <RegionFieldLegend layer={conditionLayer} raster={condition?.raster} palette={palette ?? undefined} />
+          : palette && baseId === 'mapElevation' ? <RegionElevationLegend min={palette.min} max={palette.max} sea={palette.sea} /> : undefined} />}
       inspector={win && <ProbePanel point={point} window={win} active={baseId} source={source} fields={fields} probe={probe.data}
-        showingOriginal={original} river={river} original={heightSource === 'input' ? terrainHeight.raster : originalHeight.raster}
+        showingOriginal={false} original={heightSource === 'input' ? terrainHeight.raster : originalHeight.raster}
         refined={heightSource !== 'input' ? terrainHeight.raster : undefined} />}
       onClearPoint={pin ? () => setPin(null) : undefined}
       layers={win && <RegionLayerPanel availableBase={availableBase}
-        value={baseId} onSelect={setRequestedBase} compare={canCompare ? { original: showOriginal, onChange: setShowOriginal } : undefined}
+        value={baseId} onSelect={id => {
+          setRequestedBase(id)
+          const next = new URLSearchParams(searchParams)
+          if (id === 'mapElevation') next.delete('layer')
+          else next.set('layer', id)
+          setSearchParams(next, { replace: true, state })
+        }}
         notice={meta?.refined?.td_revision && !meta?.condition_layers?.grid.length ? 'missingGrid' : undefined}
         notes={{
           elevationTier: t('source.raster', { tier: rasterTier(meta?.input.grid.w ?? 0) }),
@@ -281,16 +322,14 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
           runoffFallback: !meta?.condition_layers?.source.includes('runoff'),
           pending: meta ? regionFieldLayers.filter(layer => !availableBase.has(layer) || !regionFieldSource(meta, layer, source)) : undefined,
         }}
-        conditions={choices.length ? { source, choices, onChange: setRequestedSource } : undefined}
-        rasterSize={condition?.raster && `${condition.raster.width} × ${condition.raster.height}`}
         graticule={{ opacity: graticule, onChange: setGraticule }}
-        rivers={rivers.data?.segs.length ? { opacity: riverOpacity, disabled: original, onChange: setRiverOpacity } : undefined} />}
+        rivers={rivers.data?.segs.length ? { opacity: riverOpacity, disabled: false, onChange: setRiverOpacity } : undefined} />}
       canRefine={Boolean(refinementPack)} regionTools={win && <>
             {summary && <p className="break-words text-xs text-gray-400" title={t('packs.hint.source')}>
               {summary.branch ? `${summary.branch} · ` : ''}{summary.mtime}
             </p>}
-            {pack && meta?.height_source && <PackElevationDownload key={`${pack}:${original ? 'input' : meta.height_source}`}
-              pack={pack} source={original ? 'input' : meta.height_source} input={meta.input} summary={summary} />}
+            {pack && meta?.height_source && <PackElevationDownload key={`${pack}:${meta.height_source}`}
+              pack={pack} source={meta.height_source} input={meta.input} summary={summary} />}
             {meta?.height_source === null && <p className="text-xs text-gray-400">{t('packs.export.noNumeric')}</p>}
             {refinementPack && <TerrainCompute jobs={packJobs} local={{ source: { kind: 'pack', pack: refinementPack }, elevation: packElevation(meta), globalReturn: regionReturn,
               resultUrl: (result) => {
@@ -300,7 +339,7 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
               } }} />}
       </>}>
       {win ? <><PackMap window={win} base={base} loading={!base && (conditionLayer ? Boolean(condition && !condition.failed) : Boolean(heightSource))} context={context}
-        rivers={original || !riverOpacity ? null : rivers.data ?? null} riverOpacity={riverOpacity}
+        rivers={!riverOpacity ? null : rivers.data ?? null} riverOpacity={riverOpacity}
         graticuleOpacity={graticule} pin={pin} onHover={setHover} onLockPoint={setPin}
         onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
         {condition?.failed && <p role="alert" className="absolute left-3 top-3 z-[500] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-red-300">

@@ -6,45 +6,50 @@
  */
 
 import { useTranslation } from 'react-i18next'
+import { estimateRefinementSeconds, estimateRepositorySeconds, formatEstimateDuration,
+  type EstimateBackend, type RepositoryEstimateInput } from './terrainEstimate'
 
 export interface RefinementBudget {
   windowKm: number
   /** Cells on one side of the model's coarse input grid; null when no model runs. */
   modelSize: number | null
-  /** Pixels on one side of the region map the local backend delivers; the browser backend has none. */
-  mapSize?: number
   outputSize: number
   /** Representative scale of the source data; null when the backend does not know it. */
   nativeKm: number | null
-  /** Ground distance between two rows of the picture being refined; only the browser backend knows it. */
-  sourceRowKm: number | null
-  /** Number of tiles per inference stage; only the browser backend tiles its work. */
+  /** Number of tiles per inference stage, shared by both backends. */
   tiles?: { coarse: number; base: number; decoder: number }
+  /** Set when the run computes whole repository tiles rather than a window pass. */
+  repo?: RepositoryEstimateInput
 }
 
-type Row = 'window' | 'sourceGrid' | 'nativeScale' | 'inputGrid' | 'mapGrid' | 'outputGrid' | 'outputSpacing' |
+type Row = 'window' | 'nativeScale' | 'inputGrid' | 'outputGrid' | 'outputSpacing' |
   'coarseTiles' | 'baseTiles' | 'decoderTiles'
 
-export default function RefinementBudgetView({ budget, pending }: { budget: RefinementBudget | null; pending: boolean }) {
+export default function RefinementBudgetView({ budget, pending, backend, deviceName }: {
+  budget: RefinementBudget | null
+  pending: boolean
+  backend: EstimateBackend
+  deviceName?: string | null
+}) {
   const { t, i18n } = useTranslation('map', { keyPrefix: 'packs.compute.budget' })
   const number = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumSignificantDigits: 3 })
   const km = (value: number) => t('kilometres', { km: number.format(value) })
-  // The pixel spacing of the picture is only worth its own row when it differs
-  // from the source scale, i.e. when an enlarged raster is refined.
-  const enlarged = budget && budget.sourceRowKm !== null && budget.nativeKm !== null &&
-    number.format(budget.sourceRowKm) !== number.format(budget.nativeKm)
+  // One row set for both backends so the local and static budgets read alike.
   const rows: [Row, string | null][] = [
     ['window', budget ? km(budget.windowKm) : null],
     ['nativeScale', budget?.nativeKm != null ? km(budget.nativeKm) : null],
-    ['sourceGrid', budget?.sourceRowKm != null && (budget.nativeKm === null || enlarged) ? km(budget.sourceRowKm) : null],
     ['inputGrid', budget?.modelSize ? t('inputValue', { size: budget.modelSize, km: number.format(budget.windowKm / budget.modelSize) }) : null],
-    ['mapGrid', budget?.mapSize ? t('outputValue', { size: budget.mapSize }) : null],
     ['outputGrid', budget ? t('outputValue', { size: budget.outputSize }) : null],
     ['outputSpacing', budget ? t('metres', { metres: number.format(budget.windowKm * 1000 / budget.outputSize) }) : null],
     ['coarseTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.coarse }) : null],
     ['baseTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.base }) : null],
     ['decoderTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.decoder }) : null],
   ]
+  const estimate = budget
+    ? budget.repo && backend === 'local'
+      ? estimateRepositorySeconds(budget.repo, deviceName)
+      : estimateRefinementSeconds(budget.windowKm, backend, deviceName)
+    : null
   return <div className="rounded border border-space-border bg-space-surface p-2">
     <p className="font-medium text-gray-200">{t('title')}</p>
     {!budget && <p className="mt-1">{pending ? t('pending') : t('unavailable')}</p>}
@@ -53,6 +58,15 @@ export default function RefinementBudgetView({ budget, pending }: { budget: Refi
         <dt title={t(`hint.${key}`)}>{t(key)}</dt>
         <dd className="whitespace-nowrap text-right tabular-nums text-gray-200">{value}</dd>
       </div>)}
+      {estimate && <div className="flex items-baseline justify-between gap-2 border-t border-space-border/60 pt-0.5">
+        <dt title={t('hint.estimate')}>{t('estimate')}</dt>
+        <dd className="whitespace-nowrap text-right tabular-nums text-gray-200">
+          {t('estimateValue', {
+            time: formatEstimateDuration(estimate.seconds, i18n.resolvedLanguage ?? 'en'),
+            band: Math.round(estimate.band * 100),
+          })}
+        </dd>
+      </div>}
     </dl>}
   </div>
 }

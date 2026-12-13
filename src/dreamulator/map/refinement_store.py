@@ -30,6 +30,7 @@ from .refinement_grid import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 STORE_SCHEMA_VERSION = "refinement-store-v1"
@@ -208,6 +209,20 @@ class RefinementStore:
         npz_path, meta_path = self._tile_paths(tier_id, profile_id, chart_id, tile_row, col)
         return npz_path.is_file() and meta_path.is_file()
 
+    def delete_tile(
+        self, tier_id: str, profile_id: str, chart_id: str, tile_row: int, tile_col: int
+    ) -> bool:
+        """Remove one persisted tile and its provenance; true when files existed."""
+        chart = self.grid.chart(chart_id)
+        col = self.normalize_tile_col(chart, tile_col)
+        npz_path, meta_path = self._tile_paths(tier_id, profile_id, chart_id, tile_row, col)
+        removed = False
+        for path in (npz_path, meta_path):
+            if path.is_file():
+                path.unlink()
+                removed = True
+        return removed
+
     def put_tile(
         self,
         tier_id: str,
@@ -286,6 +301,92 @@ class RefinementStore:
             if coords:
                 summary[chart_dir.name] = coords
         return summary
+
+    def window_tiles(
+        self,
+        lat_deg: float,
+        lon_deg: float,
+        span_km: float,
+        *,
+        output_px: int | None = None,
+        band_km: float = 20.0,
+    ) -> dict[str, list[tuple[int, int]]]:
+        """Tile coordinates a window touches, per chart, without reading tiles."""
+        px_km = self.grid.coarse_km / self.pixels_per_cell
+        n_px = output_px if output_px is not None else max(32, int(round(span_km / px_km)))
+        t_lat, t_lon = tangent_plane_latlon(lat_deg, lon_deg, self.grid.radius_km, span_km, n_px)
+        weights = self.grid.boundary_weights(t_lat, band_km=band_km)
+        active = [cid for cid, w in weights.items() if float(w.max()) > 0.0]
+        if not active:
+            active = [self.grid.select_chart(lat_deg)]
+        out: dict[str, list[tuple[int, int]]] = {}
+        for chart_id in active:
+            chart = self.grid.chart(chart_id)
+            cell_r, cell_c = chart.latlon_to_cell(t_lat, t_lon)
+            if chart.periodic_x and (cell_c.max() - cell_c.min()) > 0.5 * chart.width:
+                cell_c = np.where(cell_c < 0.5 * chart.width, cell_c + chart.width, cell_c)
+            px_r = (cell_r + 0.5) * self.pixels_per_cell
+            px_c = (cell_c + 0.5) * self.pixels_per_cell
+            tr_lo = int(math.floor(px_r.min() / self.tile_px))
+            tr_hi = int(math.floor(px_r.max() / self.tile_px))
+            tc_lo = int(math.floor(px_c.min() / self.tile_px))
+            tc_hi = int(math.floor(px_c.max() / self.tile_px))
+            pairs = {
+                (tr, self.normalize_tile_col(chart, tc))
+                for tr in range(tr_lo, tr_hi + 1)
+                for tc in range(tc_lo, tc_hi + 1)
+            }
+            out[chart_id] = sorted(pairs)
+        return out
+
+    def ensure_conditioning_blocks(
+        self,
+        planet_dir: Path,
+        lat_deg: float,
+        lon_deg: float,
+        span_km: float,
+        *,
+        tier_id: str,
+        output_m: float,
+        cond_dir: Path,
+        on_block: Callable[[int, int], None] | None = None,
+    ) -> int:
+        """Prepare the conditioning blocks a window needs; returns blocks written."""
+        from .refinement_grid import (
+            conditioning_fingerprint,
+            fingerprint_matches,
+            load_blocks_manifest,
+            prepare_conditioning_blocks,
+        )
+
+        needed = self.window_tiles(lat_deg, lon_deg, span_km)
+        manifest = load_blocks_manifest(cond_dir)
+        fingerprint = conditioning_fingerprint(planet_dir, coarse_km=self.grid.coarse_km)
+        if manifest is not None and fingerprint_matches(manifest, fingerprint):
+            prepared = {
+                chart: {tuple(pair) for pair in pairs}
+                for chart, pairs in manifest.get("blocks", {}).items()
+            }
+            missing = {
+                chart: [pair for pair in pairs if pair not in prepared.get(chart, set())]
+                for chart, pairs in needed.items()
+            }
+            missing = {chart: pairs for chart, pairs in missing.items() if pairs}
+        else:
+            missing = needed
+        if not missing:
+            return 0
+        prepare_conditioning_blocks(
+            planet_dir,
+            blocks=missing,
+            output_dir=cond_dir,
+            coarse_km=self.grid.coarse_km,
+            output_m=output_m,
+            pixels_per_cell=self.pixels_per_cell,
+            tile_cells=self.tile_cells,
+            on_block=on_block,
+        )
+        return sum(len(pairs) for pairs in missing.values())
 
     def _sample_chart_window(
         self,

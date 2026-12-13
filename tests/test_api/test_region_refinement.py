@@ -148,6 +148,9 @@ def test_pack_preflight(setup, monkeypatch):
         "river_threshold": None,
         "seed": 42,
         "residual_gain": 1.0,
+        "tier": None,
+        "center_lat": None,
+        "center_lon": None,
     }
     meta_file = pack / "input/meta.json"
     meta = json.loads(meta_file.read_text(encoding="utf-8"))

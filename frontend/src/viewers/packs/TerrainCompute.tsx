@@ -5,6 +5,7 @@
  */
 
 import { useTranslation } from 'react-i18next'
+import { isStaticMode } from '../../api/mode'
 import useIsDesktop from '../../hooks/useIsDesktop'
 import { useComputeChoice } from '../../hooks/useComputeChoice'
 import AtlasIcon from '../../components/AtlasIcon'
@@ -29,17 +30,25 @@ export default function TerrainCompute({ browser, local, jobs, selectionKey, onB
   const devices = useTerrainDevices({ local: !!local, browser: !!browser })
   const { selection, backend, select } = useComputeChoice('terrain', devices.backends)
   const runnable = !!browser || !!local
+  // The chooser sits in the form's top row, right after the start button; without
+  // a runnable form it stands alone.
+  const backendSelect = <ComputeBackendSelect title={devices.backends.length > 1 ? t('backend.title') : t('title')} backends={devices.views}
+    selection={devices.backends.length > 1 ? selection : undefined} active={backend?.id} onSelect={select}
+    action={<button type="button" className="shrink-0 rounded p-1 text-gray-400 hover:text-neon-cyan"
+      aria-label={t('deviceDetails')} title={t('deviceDetails')} onClick={() => openSettings('compute')}>
+      <AtlasIcon name="help" className="size-3.5" /></button>}>
+    {!desktopLayout && backend && runnable && <p role="status" className="mt-2 rounded border border-space-border p-2">{t('mobileUnavailable')}</p>}
+  </ComputeBackendSelect>
   return <div className="space-y-2 text-xs text-gray-400">
-    <ComputeBackendSelect title={devices.backends.length > 1 ? t('backend.title') : t('title')} backends={devices.views}
-      selection={devices.backends.length > 1 ? selection : undefined} active={backend?.id} onSelect={select}
-      action={<button type="button" className="shrink-0 rounded p-1 text-gray-400 hover:text-neon-cyan"
-        aria-label={t('deviceDetails')} title={t('deviceDetails')} onClick={() => openSettings('compute')}>
-        <AtlasIcon name="help" className="size-3.5" /></button>}>
-      {!desktopLayout && backend && runnable && <p role="status" className="mt-2 rounded border border-space-border p-2">{t('mobileUnavailable')}</p>}
-    </ComputeBackendSelect>
-    {desktopLayout && backend && runnable && jobs &&
-      <RegionRefinementForm backend={backend.id} gpu={backend.id === 'webgpu' ? devices.gpu : null} browser={browser} local={local}
-        jobs={jobs} selectionKey={selectionKey} onBrowserRunning={onBrowserRunning} />}
+    {desktopLayout && backend && runnable && jobs
+      ? <RegionRefinementForm backend={backend.id} gpu={backend.id === 'webgpu' ? devices.gpu : null} browser={browser} local={local}
+        jobs={jobs} selectionKey={selectionKey} onBrowserRunning={onBrowserRunning} computeControl={backendSelect}
+        repository={local?.source.kind === 'world' || (isStaticMode() && !!browser?.worldSource)}
+        deviceName={(() => {
+          const status = devices.backends.find(item => item.id === backend.id)?.status
+          return status && 'device' in status ? status.device : null
+        })()} />
+      : backendSelect}
   </div>
 }
 

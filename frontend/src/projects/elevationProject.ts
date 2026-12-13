@@ -1,6 +1,6 @@
 import type { ElevationRaster } from '../viewers/packs/elevationRaster'
 import type { BrowserTerrainResult } from '../viewers/packs/TerrainCompute'
-import { validTerrainConditionSnapshot } from '../viewers/packs/terrainConditions'
+import { validTerrainConditionSnapshot, type TerrainConditionSnapshot } from '../viewers/packs/terrainConditions'
 import type { PackWindow } from '../viewers/packs/packCoords'
 import { supportsTerrainSpan } from '../viewers/packs/terrainTiles'
 import { terrainRecipe } from '../viewers/packs/terrainRecommendation'
@@ -26,7 +26,16 @@ export type ElevationResult = LayerBase & {
   settings: Omit<BrowserTerrainResult, 'raster'>
 }
 export type ProjectLayer = ElevationSource | ElevationResult
-export type LocalProject = { id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter' }
+/** Conditioning field prepared in the browser for one planet/branch/window, kept
+ *  beside the refinement products so a later run can reuse it without reloading. */
+export type RefinementConditioningRecord = {
+  key: string
+  snapshot: TerrainConditionSnapshot
+  updatedAt: number
+  /** Inputs the snapshot was prepared from; a mismatch marks the record stale. */
+  fingerprint?: { radiusKm: number; truthWidth: number | null; version: string }
+}
+export type LocalProject = { id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; refinementConditioning?: RefinementConditioningRecord[] }
 
 export function hasProjectHeightmap(project: LocalProject) {
   return !!project.creationSnapshot && project.creationKind !== 'starter'
@@ -42,6 +51,12 @@ export function projectBytes(project: LocalProject) {
     + (project.temperatureDrafts?.reduce((size, draft) => size + draft.grid.size, 0) ?? 0) + (project.creationSnapshot?.size ?? 0)
     + (project.climateTrials?.reduce((size, trial) => size + (trial.assets.terrain?.size ?? 0) +
       browserClimateAssets.reduce((total, key) => total + trial.assets[key].size, 0), 0) ?? 0)
+    + (project.refinementConditioning?.reduce((size, entry) => size + conditioningBytes(entry.snapshot), 0) ?? 0)
+}
+
+function conditioningBytes(snapshot: TerrainConditionSnapshot) {
+  const fields = 1 + (snapshot.climate ? Object.keys(snapshot.climate).length : 0)
+  return snapshot.elevation_m.length * fields * 8
 }
 
 function encodeRaster(raster: ElevationRaster) {
@@ -98,8 +113,9 @@ function validSettings(value: unknown, source: ElevationSource, width: number): 
     (method === 'blend' && !number(preserveKm))) return false
   const actual = terrainRecipe(method, nativeSpacingKm, source.frame.window.extentKmX / width,
     { seed: String(seed), gain: String(residualGain), wavelength: method === 'blend' ? String(preserveKm) : '' })
+  const coarse = typeof value.coarseKm === 'number' ? value.coarseKm : 23
   return actual !== null && actual.residualGain === residualGain && (value.conditioning === undefined ||
-    validTerrainConditionSnapshot(value.conditioning, source.frame.window.extentKmX))
+    validTerrainConditionSnapshot(value.conditioning, source.frame.window.extentKmX, coarse))
 }
 
 const projectType = 'dreamulator-project'

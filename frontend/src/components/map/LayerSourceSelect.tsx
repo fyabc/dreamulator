@@ -78,16 +78,22 @@ export default function LayerSourceSelect({ model }: { model: LayerSourceModel |
     <div data-layer-source={model.value} role="group" aria-label={t('source.label')} className={SHELL}>
       {model.options.map(option => {
         const active = option.id === model.value
+        const disabled = Boolean(option.disabled) && !active
         const pulse = active && model.pending ? ' animate-pulse' : ''
         return (
           <button
             key={option.id}
             type="button"
             aria-pressed={active}
+            aria-disabled={disabled || undefined}
             title={statusHint(option.id, option.hint)}
-            onClick={() => { if (!active) model.onChange(option.id) }}
+            onClick={() => { if (!active && !disabled) model.onChange(option.id) }}
             className={`${ITEM} focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-neon-cyan ${
-              active ? activeTone(option.id, model.failed) : inactiveTone(option.id)
+              disabled
+                ? 'cursor-not-allowed text-gray-500 opacity-50'
+                : active
+                  ? activeTone(option.id, model.failed)
+                  : inactiveTone(option.id)
             }${pulse}`}
           >
             {option.label}

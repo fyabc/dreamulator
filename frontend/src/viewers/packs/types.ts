@@ -79,6 +79,8 @@ export type RegionRefinementMode = 'redraw' | 'blend' | 'hydrology'
 export type RegionRefinementSource = ({ kind: 'pack'; pack: string } | {
   kind: 'world'; world: string; planet: string; branch: string | null; lat: number; lon: number; span_km: number
   input_px?: number
+  /** Fixed repository tier; when set the job writes tiles into the global store. */
+  tier?: '90m' | '30m'
 }) & {
   mode?: RegionRefinementMode
   native_resolution_km?: number
@@ -101,6 +103,9 @@ export interface RegionRefinementPlan {
   river_threshold: number | null
   seed: number
   residual_gain: number
+  tier?: '90m' | '30m' | null
+  center_lat?: number | null
+  center_lon?: number | null
 }
 
 export interface RegionDevice {
@@ -116,8 +121,14 @@ export interface RegionRefinementJob {
   plan: RegionRefinementPlan
   state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
   stage: 'preparing' | 'terrain' | 'hydrology' | 'publishing'
+  progress?: {
+    stage: string; done: number; total: number; unit: 'blocks' | 'tiles'
+    sub?: { stage: string; step: number } | null
+  } | null
   elapsed_seconds: number
   result_pack: string | null
+  result_tier?: string | null
+  result_tiles?: number | null
   error: string | null
 }
 
@@ -165,6 +176,17 @@ export interface ChartCoverage {
   tile_boxes: TileCoverageBox[]
 }
 
+export interface ConditioningInfo {
+  tier_id: string
+  prepared: boolean
+  stale: boolean
+  global_prepared?: boolean
+  built_at?: string | null
+  truth_sha256?: string | null
+  climate_sha256?: string | null
+  charts?: ChartCoverage[]
+}
+
 export interface RefinementRepoStatus {
   world: string
   planet_id: string
@@ -175,4 +197,5 @@ export interface RefinementRepoStatus {
   total_tiles: number
   tiers: TierInfo[]
   charts: ChartCoverage[]
+  conditioning?: ConditioningInfo[]
 }

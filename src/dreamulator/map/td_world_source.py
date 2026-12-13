@@ -103,9 +103,10 @@ def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None
 
     truth = read_truth(map_dir)
     if truth is not None:
-        lon = np.degrees(np.arctan2(mesh.cell_xyz[:, 1], mesh.cell_xyz[:, 0]))
-        lat = np.degrees(np.arcsin(np.clip(mesh.cell_xyz[:, 2], -1.0, 1.0)))
-        heights = truth.sample(lon, lat)
+        from .pipeline_types import xyz_to_lonlat
+
+        lon, lat = xyz_to_lonlat(mesh.cell_xyz[:, 0], mesh.cell_xyz[:, 1], mesh.cell_xyz[:, 2])
+        heights = truth.sample(np.asarray(lon), np.asarray(lat))
     fields = conditioning_fields(heights, temperature, precipitation)
     packet: bytes = msgpack.packb(
         {

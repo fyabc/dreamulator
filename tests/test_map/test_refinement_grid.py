@@ -144,3 +144,67 @@ def test_build_save_load_global_conditioning_and_checksum_guard(tmp_path: Path) 
     np.savez_compressed(out_dir / "eq.npz", **bad)
     with pytest.raises(ValueError, match="Checksum mismatch"):
         load_global_conditioning(out_dir)
+
+
+def test_prepare_conditioning_blocks_materializes_only_requested_tiles(tmp_path: Path) -> None:
+    from dreamulator.map.refinement_grid import (
+        conditioning_block_path,
+        conditioning_halo_cells,
+        load_blocks_manifest,
+        prepare_conditioning_blocks,
+    )
+
+    planet_dir = tmp_path / "planet_blocks"
+    (planet_dir / "terrain").mkdir(parents=True)
+    (planet_dir / "climate").mkdir(parents=True)
+    (planet_dir / "mesh").mkdir(parents=True)
+    raw = np.linspace(10000, 50000, 64 * 128, dtype=np.uint16).reshape(64, 128)
+    Image.fromarray(raw, mode="I;16").save(planet_dir / "terrain/truth.tif")
+    (planet_dir / "terrain/truth.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "radius_km": 1500.0,
+                "encoding": {"dtype": "uint16", "offset_m": -2000.0, "scale_m": 0.1},
+                "sha256": hashlib.sha256(raw.tobytes()).hexdigest(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=200, lloyd_iterations=1, seed=7))
+    save_cvt_mesh(planet_dir / "mesh" / MESH_FILENAME, mesh)
+    np.savez(
+        planet_dir / "climate/climate_monthly.npz",
+        t_monthly_c=np.full((200, 12), 15.0, dtype=np.float32),
+        p_monthly_mm=np.full((200, 12), 80.0, dtype=np.float32),
+        source_monthly_sha256="abc123",
+    )
+
+    out_dir = planet_dir / "refinement/conditioning/90m"
+    manifest = prepare_conditioning_blocks(
+        planet_dir,
+        blocks={"eq": [(2, 3)]},
+        output_dir=out_dir,
+        coarse_km=23.0,
+        output_m=89.84,
+        pixels_per_cell=256,
+        tile_cells=4,
+    )
+    assert manifest["blocks"] == {"eq": [[2, 3]]}
+    halo = conditioning_halo_cells(89.84, 256)
+    with np.load(conditioning_block_path(out_dir, "eq", 2, 3)) as data:
+        assert data["elevation_m"].shape == (4 + 2 * halo, 4 + 2 * halo)
+    assert not conditioning_block_path(out_dir, "eq", 2, 4).is_file()
+
+    # Preparing the same block again is a no-op; a new block extends the manifest.
+    again = prepare_conditioning_blocks(
+        planet_dir,
+        blocks={"eq": [(2, 3), (2, 4)]},
+        output_dir=out_dir,
+        coarse_km=23.0,
+        output_m=89.84,
+        pixels_per_cell=256,
+        tile_cells=4,
+    )
+    assert again["blocks"] == {"eq": [[2, 3], [2, 4]]}
+    assert load_blocks_manifest(out_dir) == again

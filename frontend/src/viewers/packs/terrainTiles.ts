@@ -79,11 +79,17 @@ export function makeGlobalTerrainPlan(originRowPx: number, originColPx: number, 
   return { size, inputSize, totals, padded, low, decoder, final, initial, coarse }
 }
 
-export function makeTerrainPlan(spanKm: number) {
+export function makeTerrainPlan(spanKm: number, coarse = 23, originCells?: { row: number; col: number }) {
   if (!supportsTerrainSpan(spanKm)) throw new Error('TD window out of range')
-  const inputSize = terrainConditionSide(spanKm)
-  const origin = conditioningPadding * pixelsPerCell
-  return makeGlobalTerrainPlan(origin, origin, inputSize)
+  const inputSize = terrainConditionSide(spanKm, coarse)
+  // A global cell origin anchors TD noise at the same absolute coordinates the
+  // server repository uses; without one the plan stays window-local (legacy).
+  const originRowPx = (originCells?.row ?? conditioningPadding) * pixelsPerCell
+  const originColPx = (originCells?.col ?? conditioningPadding) * pixelsPerCell
+  return {
+    ...makeGlobalTerrainPlan(originRowPx, originColPx, inputSize),
+    origin: originCells ?? { row: conditioningPadding, col: conditioningPadding },
+  }
 }
 
 export function tileWeights(size: number) {

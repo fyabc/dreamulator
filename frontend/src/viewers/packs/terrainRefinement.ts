@@ -110,7 +110,7 @@ export async function checkedAsset(base: URL, name: string, hash: string, signal
 }
 
 export function coarseCondition({ elevation, climate }: TerrainConditionGrid, tile: Tile, sea: number, manifest: Pick<Manifest, 'means' | 'stds' | 'snr'>,
-  seed = defaultTerrainSeed) {
+  seed = defaultTerrainSeed, origin: { row: number; col: number } = { row: conditioningPadding, col: conditioningPadding }) {
   const top = tile.row * coarseStride
   const left = tile.col * coarseStride
   const area = tileSize * tileSize
@@ -130,8 +130,8 @@ export function coarseCondition({ elevation, climate }: TerrainConditionGrid, ti
     const [signalFactor, noiseFactor] = factors[channel]
     const climatePlane = climatePlanes?.[channel - 1]
     if (channel !== 0 && !climatePlane) return noiseFactor * value
-    const row = Math.max(0, Math.min(elevation.height - 1, top + Math.floor(index % area / tileSize) - conditioningPadding))
-    const col = Math.max(0, Math.min(elevation.width - 1, left + index % tileSize - conditioningPadding))
+    const row = Math.max(0, Math.min(elevation.height - 1, top + Math.floor(index % area / tileSize) - origin.row))
+    const col = Math.max(0, Math.min(elevation.width - 1, left + index % tileSize - origin.col))
     const cell = row * elevation.width + col
     const metres = round(elevation.values[cell] - (climate ? 0 : sea))
     const scaled = climatePlane ? round(climatePlane[cell] * (channel === 2 ? 100 : 1)) :
@@ -219,13 +219,15 @@ export async function refineTerrain(
   recipe: TerrainRecipe, signal: AbortSignal, progress: (progress: TerrainProgress) => void,
   onDeviceLost?: (message: string) => void,
   conditioning?: TerrainConditionGrid,
+  coarseKm = 23,
+  origin?: { row: number; col: number },
 ): Promise<ElevationRaster> {
   if (running) throw new Error('TD is already running')
   running = true
   try {
     const { seed, residualGain } = recipe
-    const plan = makeTerrainPlan(spanKm)
-    const conditions = conditioning ?? prepareTerrainConditions(input, spanKm)
+    const plan = makeTerrainPlan(spanKm, coarseKm, origin)
+    const conditions = conditioning ?? prepareTerrainConditions(input, spanKm, undefined, coarseKm)
     progress({ phase: 'manifest' })
     const cache = await openTerrainModelCache()
     const { data: manifestData } = await checkedAsset(base, 'manifest.json', hash, signal, undefined, cache)
@@ -285,7 +287,7 @@ export async function refineTerrain(
       for (const tile of plan.coarse) {
         const initial = terrainNoise(seed + 1, tile.row * coarseStride, tile.col * coarseStride, tileSize, 6)
           .map((value) => value * manifest.sigmaMax)
-        const condition = coarseCondition(conditions, tile, sea, manifest, seed)
+        const condition = coarseCondition(conditions, tile, sea, manifest, seed, plan.origin)
         const values = await sampleCoarseTile(ort.Tensor, session, manifest, condition, initial, signal, reportInference)
         const area = tileSize * tileSize
         for (let index = 0; index < values.length; index++) {

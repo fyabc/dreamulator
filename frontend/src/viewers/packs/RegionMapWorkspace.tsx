@@ -5,6 +5,7 @@ import AtlasIcon from '../../components/AtlasIcon'
 import { CleanModeButton, CleanModeExitButton } from '../../components/map/CleanModeControls'
 import { inspectorDesktopPane, MapInspectorBody, MapInspectorPane } from '../../components/map/MapInspectorFields'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../../components/map/MapWorkbenchToolbar'
+import { MapPanelExpandButtons, MapPanelHeader } from '../../components/map/MapPanelCollapse'
 
 interface Props {
   children: ReactNode
@@ -22,11 +23,13 @@ interface Props {
   status?: ReactNode
   inspector?: ReactNode
   onClearPoint?: () => void
+  /** Repository inspector floating over the map, toggled from the toolbar. */
+  repoOverlay?: ReactNode
 }
 
 const toolPanelId = 'region-work-panel'
 
-export default function RegionMapWorkspace({ children, backTo, backLabel, backRef, subtitle, layers, tools, sourceControl, layerSource, regionTools, canRefine = true, status, inspector, onClearPoint }: Props) {
+export default function RegionMapWorkspace({ children, layers, tools, sourceControl, layerSource, regionTools, canRefine = true, status, inspector, onClearPoint, repoOverlay }: Props) {
   const { t } = useTranslation('map')
   const [searchParams, setSearchParams] = useSearchParams()
   const cleanMode = searchParams.get('clean') === '1'
@@ -47,6 +50,21 @@ export default function RegionMapWorkspace({ children, backTo, backLabel, backRe
     return () => window.removeEventListener('keydown', onKey)
   }, [cleanMode, setCleanMode])
   const [layersOpen, setLayersOpen] = useState(false)
+  // The region panel starts expanded like the global map's default; its collapse
+  // state is remembered per workspace, not shared with the global map.
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(
+    () => localStorage.getItem('dreamulator-region-left-panel') === '1',
+  )
+  useEffect(() => {
+    try { localStorage.setItem('dreamulator-region-left-panel', leftPanelCollapsed ? '1' : '0') } catch { return }
+  }, [leftPanelCollapsed])
+  // The inspector collapses like the global map's right pane, remembered per workspace.
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(
+    () => localStorage.getItem('dreamulator-region-right-panel') === '1',
+  )
+  useEffect(() => {
+    try { localStorage.setItem('dreamulator-region-right-panel', rightPanelCollapsed ? '1' : '0') } catch { return }
+  }, [rightPanelCollapsed])
   const [toolsOpen, setToolsOpen] = useState(false)
   const closeButton = useRef<HTMLButtonElement>(null)
   const toolsButton = useRef<HTMLButtonElement>(null)
@@ -61,16 +79,17 @@ export default function RegionMapWorkspace({ children, backTo, backLabel, backRe
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col'}>
       {!cleanMode && (
-      <MapWorkbenchToolbar view="region" title={t('packs.pickPrompt')} subtitle={subtitle}
-        backTo={backTo} backLabel={backLabel} backRef={backRef} layersOpen={layersOpen}
+      <MapWorkbenchToolbar view="region" title={t('packs.pickPrompt')}
+        layersOpen={layersOpen}
         regionControls={sourceControl} layerSource={layerSource}
         panelControls={regionTools && (
           <button ref={toolsButton} type="button" aria-controls={toolPanelId} aria-expanded={toolsOpen}
             aria-label={toolsLabel} title={toolsLabel}
             data-tutorial-anchor={canRefine ? 'regionTools' : undefined}
             onClick={() => { setLayersOpen(false); if (toolsOpen) closeTools(); else setToolsOpen(true) }}
-            className="atlas-tool-button size-11 p-0 focus-visible:outline focus-visible:outline-neon-cyan aria-expanded:!border-neon-cyan/60 aria-expanded:!text-neon-cyan lg:size-9">
-            <AtlasIcon name="geology" className="size-4" />
+            className="atlas-tool-button min-h-11 gap-1.5 px-2.5 text-xs focus-visible:outline focus-visible:outline-neon-cyan aria-expanded:!border-neon-cyan/60 aria-expanded:!text-neon-cyan lg:min-h-9">
+            <AtlasIcon name="play" className="size-4" />
+            <span className="hidden sm:inline">{toolsLabel}</span>
           </button>
         )}
         onToggleLayers={layers ? () => { setToolsOpen(false); setLayersOpen(open => !open) } : undefined}>
@@ -78,12 +97,31 @@ export default function RegionMapWorkspace({ children, backTo, backLabel, backRe
       </MapWorkbenchToolbar>
       )}
       <div className="relative isolate flex min-h-0 flex-1">
-        {!cleanMode && layers && <MapLayerDrawer persistent open={layersOpen} onClose={() => setLayersOpen(false)}>
-          {layers}
-        </MapLayerDrawer>}
+        {!cleanMode && layers && !leftPanelCollapsed && (
+          <div className="hidden w-48 shrink-0 overflow-y-auto border-r border-space-border bg-space-panel lg:block">
+            <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
+            <div className="space-y-4 p-3">{layers}</div>
+          </div>
+        )}
+        <div className="lg:hidden">
+          {!cleanMode && layers && <MapLayerDrawer open={layersOpen} onClose={() => setLayersOpen(false)}>
+            {layers}
+          </MapLayerDrawer>}
+        </div>
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative isolate min-h-0 flex-1 overflow-hidden">
             {children}
+            {!cleanMode && (layers || inspector) && (
+              <div className="pointer-events-none absolute inset-0 z-[460] [&_button]:pointer-events-auto">
+                <MapPanelExpandButtons leftCollapsed={leftPanelCollapsed} rightCollapsed={rightPanelCollapsed}
+                  onExpandLeft={() => setLeftPanelCollapsed(false)} onExpandRight={() => setRightPanelCollapsed(false)} />
+              </div>
+            )}
+            {!cleanMode && repoOverlay && (
+              <div className="absolute right-3 top-3 z-[460] max-h-[calc(100%-1.5rem)] w-80 max-w-[92%] overflow-y-auto rounded-lg border border-space-border bg-space-panel/95 p-2.5 shadow-xl">
+                {repoOverlay}
+              </div>
+            )}
             {!cleanMode && (
               <div className="absolute bottom-3 right-3 z-[450]">
                 <CleanModeButton onEnter={() => setCleanMode(true)} />
@@ -91,7 +129,8 @@ export default function RegionMapWorkspace({ children, backTo, backLabel, backRe
             )}
           </div>
         </div>
-        {!cleanMode && inspector && <MapInspectorPane labelledBy={t('packs.probeTitle')} panelRef={element => { if (element) element.inert = toolsOpen }}
+        {!cleanMode && inspector && !rightPanelCollapsed && <MapInspectorPane labelledBy={t('packs.probeTitle')} panelRef={element => { if (element) element.inert = toolsOpen }}
+          header={<MapPanelHeader side="right" onCollapse={() => setRightPanelCollapsed(true)} />}
           className={`${onClearPoint && !toolsOpen ? 'max-lg:flex' : 'max-lg:hidden'} ${inspectorDesktopPane} lg:flex
             max-lg:absolute max-lg:inset-x-3 max-lg:bottom-3 max-lg:z-30 max-lg:max-h-[55%] max-lg:w-auto max-lg:rounded max-lg:border max-lg:bg-space-panel`}>
           <MapInspectorBody detailsLabel={t('packs.probeTitle')} details={inspector} onClose={onClearPoint} />

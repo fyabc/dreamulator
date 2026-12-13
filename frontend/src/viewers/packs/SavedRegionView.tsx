@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { isStaticMode } from '../../api/mode'
 import RegionElevationDownload from '../../components/map/RegionElevationDownload'
@@ -13,12 +13,13 @@ import PackMap from './PackMap'
 import PackStatusBar from './PackStatusBar'
 import ProbePanel from './ProbePanel'
 import RegionMapWorkspace from './RegionMapWorkspace'
-import RegionLayerPanel from './RegionLayerPanel'
+import RegionLayerPanel, { RegionFieldLegend } from './RegionLayerPanel'
 import { RegionDataSourceSelect } from './RegionResultSelector'
 import { currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { useRegionContext } from './useRegionContext'
 import RegionElevationLegend from './RegionElevationLegend'
 import { terrainConditionSide } from './terrainConditions'
+import type { RegionPackBaseLayer } from './regionPackLayers'
 import { rasterTier } from '../map/elevationSource'
 import TerrainCompute, { type BrowserTerrainResult } from './TerrainCompute'
 import { useElevationPreview } from './useElevationPreview'
@@ -87,7 +88,23 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
   const input = useMemo<ElevationInput | null>(() => selected ? { kind: 'project-raster', raster: selected } : null, [selected])
   const exporter = useRegionElevation(input)
   const settings = activeTemporary ?? (layer.kind === 'elevation-result' ? layer.settings : null)
-  const conditions = useBrowserRegionConditions(settings?.conditioning)
+  const conditions = useBrowserRegionConditions(settings?.conditioning, { min, max, sea })
+  // The layer named by a copied address is restored once; later picks rewrite it.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialLayer = useRef(searchParams.get('layer'))
+  useEffect(() => {
+    const wanted = initialLayer.current
+    if (wanted && wanted !== 'mapElevation') conditions.setSelected(wanted as RegionPackBaseLayer)
+  }, [conditions.setSelected])
+  const selectLayer = (id: RegionPackBaseLayer) => {
+    conditions.setSelected(id)
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous)
+      if (id === 'mapElevation') next.delete('layer')
+      else next.set('layer', id)
+      return next
+    }, { replace: true })
+  }
 
   const unreadable = sourceRaster.isError || result.isError
   const canRefine = layer.kind === 'elevation-source' && isStaticMode()
@@ -105,19 +122,19 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
       }} />}
     status={<PackStatusBar hover={hover} window={window} kmPerPx={kmPerPx}
       onResetView={() => setViewResetRevision(revision => revision + 1)}
-      legend={displayed ? <RegionElevationLegend min={min} max={max} sea={sea} /> : undefined} />}
+      legend={conditions.layer
+        ? <RegionFieldLegend layer={conditions.layer} raster={conditions.raster} palette={{ min, max, sea }} />
+        : displayed ? <RegionElevationLegend min={min} max={max} sea={sea} /> : undefined} />}
     inspector={<ProbePanel point={pin ?? hover} window={window} original={sourceRaster.data}
       refined={settings ? selected : undefined} showingOriginal={compare || displayed === sourceRaster.data}
-      fields={conditions.fields} active={conditions.active} source={conditions.conditionSource?.source} />}
+      fields={conditions.fields} active={conditions.active} source="grid" />}
     onClearPoint={pin ? () => setPin(null) : undefined}
     layers={<RegionLayerPanel notice={settings ? settings.conditioning ? settings.conditioning.climate ? undefined : 'elevationOnly' : 'missingGrid' : undefined}
-      availableBase={conditions.available} value={conditions.active} onSelect={conditions.setSelected}
-      conditions={conditions.conditionSource} rasterSize={conditions.raster && `${conditions.raster.width} × ${conditions.raster.height}`}
+      availableBase={conditions.available} value={conditions.active} onSelect={selectLayer}
       notes={{ elevationTier: map('source.raster', { tier: rasterTier(sourceRaster.data?.width ?? 0) }),
         gridSize: conditions.raster?.width ?? terrainConditionSide(span),
         runoffFallback: !settings?.conditioning?.climate }}
-      graticule={{ opacity: graticule, onChange: setGraticule }}
-      compare={settings ? { original: compare, onChange: setCompare } : undefined} />}
+      graticule={{ opacity: graticule, onChange: setGraticule }} />}
     canRefine={canRefine} regionTools={<>
     <div className="space-y-1">
       <h2 className="break-words text-sm font-semibold text-gray-200">{layer.name}</h2>

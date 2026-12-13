@@ -47,6 +47,15 @@ export function BrowserRunProgress({ state }: { state: ProgressState | Extract<T
       <progress className="w-full accent-neon-cyan" aria-label={phase} value={progress.received} max={progress.total} />
     </>}
     {state.kind === 'running' && progress.phase === 'initialize' && <p>{t('initializeHint')}</p>}
+    {state.kind === 'running' && progress.phase === 'tiles' && progress.stage && <>
+      <ol className="flex flex-wrap gap-x-3" aria-label={t('stageList')}>
+        {(['coarse', 'base', 'decoder'] as TerrainStage[]).map(stage => <li key={stage}
+          aria-current={stage === progress.stage ? 'step' : undefined}
+          className={stage === progress.stage ? 'text-neon-cyan'
+            : stageNumber[stage] < stageNumber[progress.stage!] ? 'text-gray-300' : 'text-gray-500'}>
+          {stageNumber[stage] < stageNumber[progress.stage!] ? '✓ ' : ''}{t(`stage.${stage}`)}</li>)}
+      </ol>
+    </>}
     {state.kind === 'running' && progress.phase === 'tiles' && <>
       <p>{progress.done === progress.total ? t('tilesComplete', progress) : t('tilesActive', { ...progress, next: progress.done + 1 })}</p>
       {progress.inference && <>
@@ -97,6 +106,8 @@ export function LocalRunProgress({ job }: { job: RegionRefinementJob }) {
   }, [job.stage])
   const index = Math.max(0, localStages.indexOf(job.stage))
   const elapsed = elapsedTime(Math.max(0, job.elapsed_seconds) * 1000)
+  // Same shell as the browser run: heading, stage line, progress bar, elapsed.
+  // The bar counts finished stages because a local job reports no intra-stage progress.
   return <div className="space-y-1 border-t border-space-border pt-2">
     <p role="status" className="text-gray-200">{t('packs.refinement.stageProgress', {
       step: index + 1, count: localStages.length, stage: t(`packs.refinement.step.${job.stage}`) })}</p>
@@ -107,12 +118,32 @@ export function LocalRunProgress({ job }: { job: RegionRefinementJob }) {
     </ol>
     <progress className="w-full accent-neon-cyan" value={index} max={localStages.length}
       aria-label={t('packs.refinement.stages')} />
-    <p className="tabular-nums">{t('packs.refinement.stageElapsed', { stage: elapsedTime(now - stageStartedAt), run: elapsed })}</p>
+    {job.progress && job.progress.stage === job.stage && job.progress.total > 0 && <>
+      <p>{t('packs.refinement.stageDetail', { done: job.progress.done, total: job.progress.total,
+        unit: t(`packs.refinement.unit.${job.progress.unit}`) })}</p>
+      <progress className="w-full accent-neon-cyan" value={job.progress.done} max={job.progress.total}
+        aria-label={t('packs.refinement.stageDetailLabel', { stage: t(`packs.refinement.step.${job.stage}`) })} />
+      {job.progress.sub && <>
+        <p>{t('packs.refinement.subStep', {
+          stage: job.progress.sub.stage === 'load' ? t('packs.refinement.subLoad')
+            : job.progress.sub.stage === 'conditioning' ? t('packs.refinement.subConditioning')
+              : t(`packs.compute.stage.${job.progress.sub.stage}`),
+          step: job.progress.sub.step })}</p>
+        <progress className="w-full accent-neon-cyan"
+          aria-label={t('packs.refinement.subStepLabel')} />
+      </>}
+    </>}
+    <p>{t('packs.compute.elapsed', { run: elapsed, phase: elapsedTime(now - stageStartedAt) })}</p>
   </div>
 }
 
 /** The closing line of a finished local run. */
 export function LocalRunSummary({ job }: { job: RegionRefinementJob }) {
   const { t } = useTranslation('map')
-  return <p role="status">{t('packs.refinement.completed', { run: elapsedTime(Math.max(0, job.elapsed_seconds) * 1000) })}</p>
+  return <div role="status" className="space-y-1">
+    <p>{t('packs.refinement.completed', { run: elapsedTime(Math.max(0, job.elapsed_seconds) * 1000) })}</p>
+    {job.result_tier && <p className="text-emerald-300">
+      {t('packs.refinement.repoWritten', { tier: job.result_tier, count: job.result_tiles ?? 0 })}
+    </p>}
+  </div>
 }

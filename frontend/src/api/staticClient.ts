@@ -463,21 +463,144 @@ export const staticApi = {
   getPackElevation: async (): Promise<Blob> => notAvailable('getPackElevation'),
   getPackCondition: async (): Promise<Blob> => notAvailable('getPackCondition'),
   getRegionDevice: async () => notAvailable('getRegionDevice'),
-  getRefinementRepoStatus: async (world: string, planet: string, tier = '90m', profile = 'default'): Promise<RefinementRepoStatus> => ({
-    world,
-    planet_id: planet,
-    tier,
-    profile,
-    conditioning_ready: false,
-    store_initialized: false,
-    total_tiles: 0,
-    tiers: [
-      { tier_id: 'truth', coarse_km: 23, output_m: 89.84, description: 'Authoritative global terrain truth.' },
-      { tier_id: '90m', coarse_km: 23, output_m: 89.84, description: 'Terrain Diffusion 90 m fine tier.' },
-      { tier_id: '30m', coarse_km: 7.86, output_m: 30.71, description: 'Terrain Diffusion 30 m ultra-fine tier.' },
-    ],
-    charts: [],
-  }),
+  // The browser repository is the project storage: saved refinement products are
+  // its tiles and a prepared conditioning snapshot marks the field ready.
+  getRefinementRepoStatus: async (world: string, planet: string, tier = 'browser', profile = 'default',
+    branch: string | null = null, window?: { centerLat: number; centerLon: number; extentKmX: number }): Promise<RefinementRepoStatus> => {
+    const { getProject, browserRegionTiles, refinementConditioningKey } = await import('../projects/projectStore')
+    const project = await getProject(world)
+    const tiles = browserRegionTiles(project, planet, branch)
+    const boxes = tiles.map(({ source }, index) => {
+      const frame = source.frame.window
+      const halfLat = frame.extentKmX / 2 / 111.32
+      const halfLon = frame.extentKmX / 2 / (111.32 * Math.max(0.2, Math.cos((frame.centerLat * Math.PI) / 180)))
+      return {
+        tile_row: index,
+        tile_col: 0,
+        lat_min: frame.centerLat - halfLat,
+        lat_max: frame.centerLat + halfLat,
+        lon_min: frame.centerLon - halfLon,
+        lon_max: frame.centerLon + halfLon,
+      }
+    })
+    const prefix = `${planet}|${branch ?? ''}|`
+    const key = window ? refinementConditioningKey(planet, branch, window) : null
+    const conditioningReady = Boolean(
+      project?.refinementConditioning?.some((record) => (key ? record.key === key : record.key.startsWith(prefix)))
+      || tiles.some(({ layer }) => layer.settings.conditioning),
+    )
+    return {
+      world,
+      planet_id: planet,
+      tier,
+      profile,
+      conditioning_ready: conditioningReady,
+      store_initialized: Boolean(project),
+      total_tiles: boxes.length,
+      tiers: [
+        { tier_id: '90m', coarse_km: 23, output_m: 89.84, description: 'Browser WebGPU refinement products stored in this browser (90 m).' },
+        { tier_id: '30m', coarse_km: 7.86, output_m: 30.71, description: 'Requires the local 30 m model bundle; unavailable in the static site.' },
+      ],
+      charts: boxes.length ? [{ chart_id: 'browser', kind: 'browser', tiles_count: boxes.length, tile_boxes: boxes }] : [],
+      conditioning: [{
+        tier_id: '90m',
+        prepared: conditioningReady,
+        global_prepared: false,
+        charts: (project?.refinementConditioning ?? [])
+          .filter((record) => record.key.startsWith(prefix))
+          .map((record, index) => {
+            const [, , windowPart] = record.key.split('|')
+            const [centerLat, centerLon, extentKmX] = windowPart.split(',').map(Number)
+            const halfLat = extentKmX / 2 / 111.32
+            const halfLon = extentKmX / 2 / (111.32 * Math.max(0.2, Math.cos((centerLat * Math.PI) / 180)))
+            return {
+              chart_id: 'browser',
+              kind: 'browser',
+              tiles_count: 1,
+              tile_boxes: [{
+                tile_row: index,
+                tile_col: 0,
+                lat_min: centerLat - halfLat,
+                lat_max: centerLat + halfLat,
+                lon_min: centerLon - halfLon,
+                lon_max: centerLon + halfLon,
+              }],
+            }
+          }),
+        stale: await (async () => {
+          const meta = await staticApi.getMapMeta(world, planet, branch).catch(() => null)
+          if (!meta) return false
+          return (project?.refinementConditioning ?? [])
+            .filter((record) => record.key.startsWith(prefix) && record.fingerprint)
+            .some((record) => record.fingerprint!.radiusKm !== meta.radius_km
+              || record.fingerprint!.truthWidth !== (meta.truth?.width ?? null))
+        })(),
+        built_at: project?.refinementConditioning?.reduce<string | null>(
+          (latest, record) => (latest === null || record.updatedAt > Date.parse(latest) ? new Date(record.updatedAt).toISOString() : latest),
+          null,
+        ) ?? null,
+      }],
+    }
+  },
+  deleteRefinementConditioning: async (world: string, planet: string, _tier: string, branch: string | null = null) => {
+    const { getProject, updateProject } = await import('../projects/projectStore')
+    const prefix = `${planet}|${branch ?? ''}|`
+    const project = await getProject(world)
+    const kept = (project?.refinementConditioning ?? []).filter((record) => !record.key.startsWith(prefix))
+    if (!project || kept.length === (project.refinementConditioning ?? []).length) return { deleted: false }
+    await updateProject(world, (current) => ({ ...current, refinementConditioning: kept }))
+    return { deleted: true }
+  },
+  getRefinementConditioningWindow: async (world: string, planet: string, lat: number, lon: number,
+    spanKm: number, _tier: string, branch: string | null = null): Promise<Blob | null> => {
+    const { getProject, refinementConditioningKey } = await import('../projects/projectStore')
+    const project = await getProject(world)
+    const key = refinementConditioningKey(planet, branch, { centerLat: lat, centerLon: lon, extentKmX: spanKm })
+    const record = project?.refinementConditioning?.find((item) => item.key === key)
+    if (!record) return null
+    const size = record.snapshot.size
+    const values = Float32Array.from(record.snapshot.elevation_m)
+    // Minimal .npy v1.0 header for a square float32 raster.
+    const header = `{'descr': '<f4', 'fortran_order': False, 'shape': (${size}, ${size}), }`
+    const pad = 64 - ((10 + header.length + 1) % 64)
+    const head = new Uint8Array(10 + header.length + pad + 1)
+    head.set([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0])
+    new DataView(head.buffer).setUint16(8, header.length + pad + 1, true)
+    head.set(new TextEncoder().encode(header), 10)
+    head.fill(0x20, 10 + header.length, 10 + header.length + pad)
+    head[head.length - 1] = 0x0a
+    return new Blob([head, values.buffer as ArrayBuffer])
+  },
+  deleteRefinementConditioningBlock: async (world: string, planet: string, _tier: string,
+    _chartId: string, tileRow: number, _tileCol: number, branch: string | null = null) => {
+    const { getProject, updateProject } = await import('../projects/projectStore')
+    const prefix = `${planet}|${branch ?? ''}|`
+    const project = await getProject(world)
+    const records = (project?.refinementConditioning ?? []).filter((record) => record.key.startsWith(prefix))
+    const target = records[tileRow]
+    if (!project || !target) return { deleted: false }
+    await updateProject(world, (current) => ({
+      ...current,
+      refinementConditioning: (current.refinementConditioning ?? []).filter((record) => record.key !== target.key),
+    }))
+    return { deleted: true }
+  },
+  deleteRefinementTierTiles: async (world: string, planet: string, _tier: string, branch: string | null = null) => {
+    const { getProject, browserRegionTiles, deleteProjectLayer } = await import('../projects/projectStore')
+    const tiles = browserRegionTiles(await getProject(world), planet, branch)
+    for (const { layer } of tiles) await deleteProjectLayer(world, layer.id)
+    return { deleted: tiles.length }
+  },
+  deleteRefinementTile: async (world: string, planet: string, chartId: string, tileRow: number, _tileCol: number,
+    _tier = 'browser', branch: string | null = null) => {
+    const { getProject, browserRegionTiles, deleteProjectLayer } = await import('../projects/projectStore')
+    if (chartId !== 'browser') return { deleted: false }
+    const tiles = browserRegionTiles(await getProject(world), planet, branch)
+    const target = tiles[tileRow]
+    if (!target) return { deleted: false }
+    await deleteProjectLayer(world, target.layer.id)
+    return { deleted: true }
+  },
   getGalaxyNeighborhood: async (world: string) => ({
     schema_version: 'galaxy-neighborhood-v1',
     seed: 42,

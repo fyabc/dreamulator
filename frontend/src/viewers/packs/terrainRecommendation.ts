@@ -46,8 +46,9 @@ export function nativeTerrainSpacing(value: string) {
 
 /**
  * A source finer than the model's input grid is left unselected only when it
- * carries surveyed detail worth keeping. Engine-generated terrain has none:
- * redrawing is the main method there, whatever its pixel spacing.
+ * carries surveyed detail worth keeping. Engine-generated terrain has none,
+ * so redrawing is suggested there; repository-backed runs still default to
+ * blending so the existing landforms survive unless redraw is chosen.
  */
 export function recommendTerrain(
   nativeKm: number | null, modelKm: number, outputKm: number, source: TerrainSource = {},
@@ -56,4 +57,14 @@ export function recommendTerrain(
   if (nativeKm <= outputKm) return { method: null, reason: 'dense' }
   if (nativeKm < modelKm && !source.generated) return { method: null, reason: 'detail' }
   return { method: 'redraw', reason: source.generated ? 'generated' : 'coarse' }
+}
+
+/**
+ * Adaptive output tier: the tier whose conditioning coarse grid sits closest
+ * to the source's native spacing carries the most real detail into the model.
+ * With a ~5 km truth the 7.86 km grid of the 30 m tier wins over 23 km.
+ */
+export function recommendedOutputTier(nativeKm: number | null): '90m' | '30m' {
+  if (nativeKm === null || !Number.isFinite(nativeKm) || nativeKm <= 0) return '90m'
+  return Math.abs(7.86 - nativeKm) <= Math.abs(23 - nativeKm) ? '30m' : '90m'
 }

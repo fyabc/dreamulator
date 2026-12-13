@@ -46,6 +46,8 @@ export function resolveMethod(
 export interface LocalRefinementForm {
   method: RefinementMethod
   inputPx: number | null
+  /** Repository tier of a world selection; null leaves the server default. */
+  tier?: '90m' | '30m' | null
   nativeKm: number | null
   wavelengthKm: number | null
   riverThreshold: number | null
@@ -65,7 +67,9 @@ export function localRequest(source: RegionRefinementSource, form: LocalRefineme
   const inference = blend || enhanced || form.method === 'redraw'
   const mode: RegionRefinementMode = form.method === 'blend' || form.method === 'hydrology' ? form.method : 'redraw'
   return {
-    ...(source.kind === 'world' ? { ...source, input_px: form.inputPx ?? source.input_px ?? 512 } : source),
+    ...(source.kind === 'world'
+      ? { ...source, input_px: form.inputPx ?? source.input_px ?? 512, tier: form.tier ?? '90m' }
+      : source),
     mode,
     native_resolution_km: blend ? form.nativeKm ?? undefined : undefined,
     preserve_wavelength_km: blend ? form.wavelengthKm ?? undefined : undefined,

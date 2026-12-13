@@ -344,7 +344,7 @@ DREAMULATOR_TD_DIR=/path/to/terrain-diffusion uv run dreamulator serve
 
 结果直接显示在地图上，可在同一位置切换原图与细化高程。下载默认使用 16 位灰度 PNG，也可选择以米为单位的 32 位浮点 TIFF。两种格式均保留细化结果的像素尺寸，并记录本次使用的处理方式、随机种子、原生间距和适用的细化参数。浏览器使用选区的高程，以及该分支已发布的配套气候；需要河流和湖泊时请使用本机网页或命令行。离开前请将结果保存到当前世界或下载。
 
-发布者可用 Terrain Diffusion 的 Python 环境运行 `scripts/release/export_td_web_models.py <本地 90 m 权重快照> <新的输出目录>`。该环境须安装 `onnx`；导出完成后会输出清单的 SHA-256。把清单及三份模型文件设为可下载的静态资源。当前前端推理代码对应的模型地址和清单哈希保存在 `frontend/src/viewers/packs/TerrainCompute.tsx` 的 `publishedModel` 里，开发、本机站和静态站三种构建都使用这一份，更换模型版本时修改这里。构建变量 `VITE_TD_MODEL_URL` 和 `VITE_TD_MODEL_SHA256` 只用来在发布前试用新版本：前者使用 HTTPS 目录或相对于站点根目录的路径，后者填写导出脚本给出的值。跨域资源服务器须允许网页读取这些文件；模型默认不打包进站点。
+发布者可用 Terrain Diffusion 的 Python 环境运行 `scripts/release/export_td_web_models.py <本地 30 m 或 90 m 权重快照> <新的输出目录>`。该环境须安装 `onnx` 与 `onnxscript`；导出完成后会输出清单的 SHA-256。把清单及三份模型文件上传到模型仓的对应档位目录（`terrain-diffusion/90m-v1/`、`terrain-diffusion/30m-v1/`，与 `terrain-diffusion-python/` 同构）。前端推理代码使用的模型地址和清单哈希保存在 `frontend/src/viewers/packs/terrainModelSource.ts` 的 `publishedModel` 与 `published30m` 里，开发、本机站和静态站三种构建都使用这一份，更换模型版本时修改这里；没有用于试用新模型的构建变量。跨域资源服务器须允许网页读取这些文件；模型默认不打包进站点。
 
 当前模型合计约 1.14 GB，超过 [GitHub Pages 所发布站点的 1 GB 上限](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)。工作流从 `worlds-data` 发布包提取所需文件，浏览器读取导出后的网页数据，不直接读取发布包。模型可单独托管在支持跨域读取的对象存储；如果用 [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas) 供用户下载，单个附件须小于 2 GiB。将 Release 用作网页的自动下载源之前，要验证浏览器能读取重定向后的附件响应。更换托管可以改善首次下载时的速度和可达性；同一站点的后续运行仍使用浏览器里已经校验的缓存。
 

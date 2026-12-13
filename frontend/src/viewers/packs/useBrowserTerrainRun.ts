@@ -10,7 +10,7 @@ import type { ElevationRaster } from './elevationRaster'
 import type { TerrainConditionGrid } from './terrainConditions'
 import type { TerrainProgress } from './terrainRefinement'
 import type { TerrainRecipe } from './terrainRecommendation'
-import { loadTerrainRefinement, terrainModelHash, terrainModelUrl } from './terrainModelSource'
+import { coarseKmForTier, loadTerrainRefinement, terrainModelHashFor, terrainModelUrlFor } from './terrainModelSource'
 
 export type ProgressState = {
   kind: 'running' | 'cancelling'
@@ -30,6 +30,10 @@ export interface BrowserTerrainJob {
   sea: number
   recipe: TerrainRecipe
   conditioning?: TerrainConditionGrid
+  /** Repository tier whose model bundle and coarse grid the run uses. */
+  tier?: '90m' | '30m'
+  /** Global cell origin anchoring TD tiles to the repository grid. */
+  origin?: { row: number; col: number }
 }
 
 export function useBrowserTerrainRun(active: boolean, scope?: string) {
@@ -58,13 +62,14 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
     let latest: TerrainProgress = { phase: 'prepare' }
     setState({ kind: 'running', progress: latest, startedAt, phaseStartedAt, cacheUnavailable })
     try {
-      const base = new URL(`${terrainModelUrl.replace(/\/$/, '')}/`, new URL(import.meta.env.BASE_URL, window.location.href))
+      const tier = job.tier ?? '90m'
+      const base = new URL(`${terrainModelUrlFor(tier).replace(/\/$/, '')}/`, new URL(import.meta.env.BASE_URL, window.location.href))
       if (base.protocol !== 'https:' && !(base.protocol === 'http:' && base.origin === window.location.origin)) {
         throw new Error('Invalid TD asset origin')
       }
       const { runTerrainRefinement } = await loadTerrainRefinement()
       task.signal.throwIfAborted()
-      const result = await runTerrainRefinement({ base: base.href, hash: terrainModelHash, ...job }, gpu, task.signal, (progress) => {
+      const result = await runTerrainRefinement({ base: base.href, hash: terrainModelHashFor(tier), coarseKm: coarseKmForTier(tier), ...job }, gpu, task.signal, (progress) => {
         if (controller.current !== task || task.signal.aborted) return
         if (progress.phase !== latest.phase || progress.stage !== latest.stage) phaseStartedAt = performance.now()
         if (progress.phase === 'initialize' && !progress.reusable) cacheUnavailable = true

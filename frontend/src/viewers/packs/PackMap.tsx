@@ -14,7 +14,7 @@
  * click pin use divIcons and a circleMarker instead.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -39,6 +39,10 @@ interface PackMapProps {
    */
   base: { url: string; opacity?: number; pixelated?: boolean; window?: PackWindow } | null
   context?: RegionContext | null
+  /** When provided, the framing control moves to the caller (status bar); the
+   *  action name is reported only when it changes, and reframe() is imperative. */
+  onFrameAction?: (action: FrameAction | null) => void
+  controlRef?: MutableRefObject<PackMapControl | null>
   loading?: boolean
   rivers: RiverData | null
   riverOpacity?: number
@@ -111,10 +115,17 @@ function labelIcon(text: string, anchor: [number, number]): L.DivIcon {
   })
 }
 
+export type FrameAction = 'fit' | 'fill' | 'context'
+export interface PackMapControl {
+  reframe: () => void
+}
+
 export default function PackMap({
   window,
   base,
   context,
+  onFrameAction,
+  controlRef,
   loading,
   rivers,
   riverOpacity = 1,
@@ -279,7 +290,12 @@ export default function PackMap({
   // the selection only, so that the framing does not rerun on every render.
   const hasSurround = context !== null
   const contextWindow = useMemo(() => hasSurround ? regionContextWindow(window) : null, [hasSurround, window])
-  const frameAction = contextWindow ? 'context' : fullArea ? 'fill' : 'fit'
+  const frameAction: FrameAction = contextWindow ? 'context' : fullArea ? 'fill' : 'fit'
+  const hasBase = base !== null
+  useEffect(() => {
+    onFrameAction?.(hasBase ? frameAction : null)
+  }, [hasBase, frameAction, onFrameAction])
+  if (controlRef) controlRef.current = { reframe: () => changeFrame.current?.(frameAction === 'fit') }
   useEffect(() => {
     const map = mapRef.current
     const container = containerRef.current
@@ -790,7 +806,7 @@ function clipSegmentToRect(
           progress={zoomOutProgress}
         />
       )}
-      {base && <button type="button" onClick={() => changeFrame.current?.(frameAction === 'fit')}
+      {base && !onFrameAction && <button type="button" onClick={() => changeFrame.current?.(frameAction === 'fit')}
         className="atlas-tool-button absolute right-3 top-3 z-[500] min-h-11 text-xs lg:min-h-8"
         title={t(`packs.frame.${frameAction}Hint`)}>
         <AtlasIcon name="frame" className="size-4" /> {t(`packs.frame.${frameAction}`)}

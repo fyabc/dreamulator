@@ -1,13 +1,18 @@
 import type { LonLat } from '../map/utils/mapCoords'
+import { PRECIP_SCALE, PRECIP_TOTAL_LIMIT_MM, TEMPERATURE_LIMIT_C, TEMPERATURE_SCALE, TERRAIN_SCALE } from '../map/utils/colorScales'
 import type { ElevationRaster } from './elevationRaster'
 import { lonLatToKm, type PackWindow } from './packCoords'
 import type { PackMeta, RiverData } from './types'
 
+const hex = (color: readonly [number, number, number]) =>
+  `#${color.map(channel => channel.toString(16).padStart(2, '0')).join('')}`
+
+/** Condition layers reuse the global map's colour scales so both read alike. */
 export const regionFields = {
-  terrain: { field: 'elevation_m', unit: 'm', range: [-8000, 5000], colors: ['#0f2b51', '#427d98', '#79976a', '#a78b61', '#f5f0df'] },
-  temperature: { field: 'temperature_mean_c', unit: '°C', range: [-40, 50], colors: ['#3b50a1', '#8dc9e5', '#fcf2bb', '#e99048', '#a73236'] },
+  terrain: { field: 'elevation_m', unit: 'm', range: [-8000, 5000], colors: TERRAIN_SCALE.map(stop => hex(stop.color)), adaptive: true },
+  temperature: { field: 'temperature_mean_c', unit: '°C', range: [-TEMPERATURE_LIMIT_C, TEMPERATURE_LIMIT_C], colors: TEMPERATURE_SCALE.map(stop => hex(stop.color)) },
   temperatureStd: { field: 'temperature_std_c', unit: '°C', range: [0, 30], colors: ['#eff7e2', '#7bc9b0', '#3b8fa2', '#354687', '#35154d'] },
-  precipitation: { field: 'precipitation_total_mm', unit: 'mm/yr', range: [0, 3500], colors: ['#faf2db', '#addbb3', '#63b7ac', '#317d9d', '#214370'] },
+  precipitation: { field: 'precipitation_total_mm', unit: 'mm/yr', range: [0, PRECIP_TOTAL_LIMIT_MM], colors: PRECIP_SCALE.map(stop => hex(stop.color)), log: true },
   precipitationCv: { field: 'precipitation_cv_pct', unit: '%', range: [0, 250], colors: ['#eff7e2', '#7bc9b0', '#3b8fa2', '#354687', '#35154d'] },
   runoff: { field: 'runoff', unit: 'mm/yr', range: [0, 2000], colors: ['#faf2db', '#addbb3', '#63b7ac', '#317d9d', '#214370'] },
 } as const
