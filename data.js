@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797114356114,
+  "lastUpdate": 1797197395052,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1280,6 +1280,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00010197553857150042",
             "extra": "mean: 4.082796400001598 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "0f8dea6b136eb0a66c4cdc61daa0c74399dc2b20",
+          "message": "chore: bump version 1.4.0 → 1.5.0\n\nRelease the unified refinement repository, global-parity region map,\nshareable view URLs, tile-based runtime estimate and intra-tile progress,\ntogether with the TD source coordinate and conditioning-transform fixes.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-14T05:29:22+08:00",
+          "tree_id": "ddde1c2efadd1dcfd59d7735058bd7b96cf81e62",
+          "url": "https://github.com/fyabc/dreamulator/commit/0f8dea6b136eb0a66c4cdc61daa0c74399dc2b20"
+        },
+        "date": 1797197394220,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 2.5081788923329844,
+            "unit": "iter/sec",
+            "range": "stddev: 0.25855737261239314",
+            "extra": "mean: 398.69564450000183 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.710572480764603,
+            "unit": "iter/sec",
+            "range": "stddev: 0.926370081168644",
+            "extra": "mean: 584.5996069999989 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 969.5232311331495,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00008535860568320723",
+            "extra": "mean: 1.0314348000008522 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 197.6842554651189,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00010223424668928911",
+            "extra": "mean: 5.058571800000777 msec\nrounds: 5"
           }
         ]
       }
