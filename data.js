@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797197395052,
+  "lastUpdate": 1797199175571,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1332,6 +1332,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00010223424668928911",
             "extra": "mean: 5.058571800000777 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "5cf9a791aabb294084282bfc89eaf6f2521960fe",
+          "message": "chore: bump version 1.5.0 → 1.5.1\n\nPatch the region map loading state so the static site's large truth raster\nshows a loader instead of the missing-elevation message while downloading.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-14T05:59:05+08:00",
+          "tree_id": "1b828496ac34b27e7ffc88e850448d5e6214bc08",
+          "url": "https://github.com/fyabc/dreamulator/commit/5cf9a791aabb294084282bfc89eaf6f2521960fe"
+        },
+        "date": 1797199175098,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 2.4782786926990568,
+            "unit": "iter/sec",
+            "range": "stddev: 0.2640637906012948",
+            "extra": "mean: 403.50587000000183 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.6959124871891782,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9344668178489726",
+            "extra": "mean: 589.6530673333326 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 978.8032329476084,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00007591327167053355",
+            "extra": "mean: 1.0216558000003317 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 198.43645566613495,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000913253540851765",
+            "extra": "mean: 5.0393966000001456 msec\nrounds: 5"
           }
         ]
       }
