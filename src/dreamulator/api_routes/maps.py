@@ -410,10 +410,15 @@ def get_td_source(world_name: str, planet_id: str, branch: str | None = None) ->
     map_dir = manager._maps_dir(planet_id)
     if map_dir is None:
         raise HTTPException(status_code=404, detail=f"Planet not found: {planet_id}")
+    from ..map.layout import PlanetLayout
+
     mesh = find_mesh_file(map_dir)
     inputs = [
         map_dir / "terrain" / "truth.tif",
         map_dir / "climate" / "climate_monthly.npz",
+        # The display file is what load_climate_monthly validates against the
+        # scientific companion; corrupting it must invalidate the cache too.
+        PlanetLayout.for_planet(map_dir).read_path("climate_monthly_msgpack"),
         mesh,
     ]
     fingerprint = tuple(p.stat().st_mtime if p is not None and p.exists() else 0.0 for p in inputs)
