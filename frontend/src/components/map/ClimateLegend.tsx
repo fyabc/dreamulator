@@ -9,6 +9,7 @@ import type { ColorMode, CVTMesh, MapMetadata } from '../../viewers/map/types'
 import { scaleGradient } from '../../viewers/map/utils/colorScales'
 import { climateWindowLabel } from './climateTime'
 import { epsMapFieldLabel, epsMapFieldScale, type EpsMapField, type EpsPeriod } from '../../viewers/map/epsScalarLayers'
+import { formalSeasonalSource, isSeasonalClimateLayer } from '../../viewers/map/seasonalClimate'
 
 interface ClimateLegendProps {
   layer: ColorMode | null
@@ -39,6 +40,9 @@ export default function ClimateLegend({
   const seaLevel = preview?.terrain.params.seaLevelM ?? seaLevelM ?? meta?.sea_level_m ?? 0
   const minElev = preview?.terrain.params.elevMinM ?? terrainRange?.minM ?? meta?.elevation_min_m
   const maxElev = preview?.terrain.params.elevMaxM ?? terrainRange?.maxM ?? meta?.elevation_max_m
+  const seasonal = isSeasonalClimateLayer(layer)
+  const seasonalAvailable = seasonal && (Boolean(eps) || formalSeasonalSource(layer, monthlyData) !== null)
+  const position = inline ? 'relative z-30 max-w-full' : 'group absolute left-3 top-3 z-30 max-w-[calc(100%-1.5rem)]'
   const scale = useMemo(() => {
     if (layer === 'terrain' && minElev != null && maxElev != null && minElev < maxElev) {
       const color = makeTerrainColor(minElev, maxElev, seaLevel, DEFAULT_WATER_DEPTH_FACTOR)
@@ -51,6 +55,7 @@ export default function ClimateLegend({
     }
     if (eps?.field) return epsMapFieldScale(eps.field, eps.period, eps.seaLevelPressurePa)
     if (!isScalarLayer(layer)) return null
+    if (isSeasonalClimateLayer(layer)) return scalarScale(layer, false)
     const values = displayingMonthly ? scalarMonthValues(layer, monthlyData) : undefined
     if (!(layer === 'temperature' && preview) && !mesh?.cells.some((cell, index) => Number.isFinite(
       scalarValue(layer, cell, seaLevel, values, index * (monthlyData?.months ?? 0) + monthIndex, monthIndex),
@@ -58,6 +63,11 @@ export default function ClimateLegend({
     return scalarScale(layer, displayingMonthly, mesh?.cells, seaLevel)
   }, [layer, minElev, maxElev, seaLevel, preview, eps, displayingMonthly, monthlyData, mesh, monthIndex])
 
+  if (seasonal && !seasonalAvailable) return <div className={position}>
+    <span role="status" className="rounded border border-space-border bg-space-panel px-2 py-1 text-xs text-gray-200">
+      {t(monthlyLoading ? 'legend.monthlyLoading' : 'legend.seasonalMissing')}
+    </span>
+  </div>
   if (!scale || !layer) return null
   const windowName = climateWindowLabel(t, monthlyData, monthIndex)
   const basis = displayingMonthly
@@ -72,7 +82,8 @@ export default function ClimateLegend({
     ? preview && typeof preview.period === 'number' ? `${t('inspector.windowTemp')} · ${preview.label}`
       : displayingMonthly ? `${t('inspector.windowTemp')} · ${basis}` : t('inspector.periodTemp')
     : layer === 'precipitation' ? t('precipWindow.total', { basis })
-      : layer === 'terrain' ? t('legend.elevationScale') : displayingMonthly ? `${name} · ${basis}` : name)
+      : layer === 'terrain' ? t('legend.elevationScale') : seasonal ? `${name} · ${t('legend.fullSeason')}`
+        : displayingMonthly ? `${name} · ${basis}` : name)
   const unit = scale.unit === 'mm/day' ? t('playground:epsPreview.world.precipitationRateUnit') : scale.unit
   const help = [label, scale.log ? t('legend.logScale') : null,
     !preview && monthlyMode && !displayingMonthly && isScalarLayer(layer) && 'monthly' in scalarFields[layer]
@@ -81,7 +92,7 @@ export default function ClimateLegend({
   const clamped = layer !== 'terrain' && layer !== 'habitable' && layer !== 'agriculture' && layer !== 'npp'
 
   return (
-    <div className={inline ? 'relative z-30 max-w-full' : 'group absolute left-3 top-3 z-30 max-w-[calc(100%-1.5rem)]'}>
+    <div className={position}>
       <button type="button" data-testid="climate-legend" aria-label={t('legend.colorScale', { layer: name })}
         aria-describedby={helpId} onClick={() => setHelpOpen(value => !value)} onBlur={() => setHelpOpen(false)}
         onKeyDown={event => { if (event.key === 'Escape') { setHelpOpen(false); event.currentTarget.blur() } }}

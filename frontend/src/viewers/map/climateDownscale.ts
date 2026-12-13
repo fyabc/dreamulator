@@ -94,13 +94,13 @@ export function climateRasterSurface(terrain: ClimateRasterTerrain, width: numbe
 export function downscaledClimatePixels(
   field: ScalarLayer, cells: readonly VoronoiCell[], cellIds: Uint32Array, meshWidth: number, meshHeight: number,
   width: number, height: number, seaLevelM: number, native: ClimateRasterTerrain | null,
-  data: MonthlyClimateData | null, month: number | null,
+  data: MonthlyClimateData | null, month: number | null, seasonalValues?: Float32Array,
 ) {
   const monthly = month != null ? scalarMonthValues(field, data) : undefined
   const landOnly = isLandOnlyScalar(field)
   const nativeHeight = (field === 'temperature' || landOnly) && native ? climateRasterSurface(native, width, height) : null
   const byId = new Map(cells.map((cell, index) => [cell.id, index]))
-  const values = cells.map((cell, index) => scalarValue(field, cell, seaLevelM, monthly,
+  const values = seasonalValues ?? cells.map((cell, index) => scalarValue(field, cell, seaLevelM, monthly,
     index * (data?.months ?? 0) + (month ?? 0), month ?? 0))
   if (!values.some(Number.isFinite)) return null
 

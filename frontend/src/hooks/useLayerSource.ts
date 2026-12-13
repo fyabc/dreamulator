@@ -13,6 +13,7 @@ import type { OurEpsDemo } from '../playground/useOurEpsDemo'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import { isEpsScalarLayer } from '../viewers/map/epsScalarLayers'
 import { epsSmoothWidth } from '../viewers/map/epsElevation'
+import { isSeasonalClimateLayer } from '../viewers/map/seasonalClimate'
 
 export interface LayerSourceOption {
   id: string
@@ -48,7 +49,7 @@ export function useLayerSource(
   if (eps) {
     const layer = activeMainLayerId(eps.layers)
     const grid = eps.displayed?.live.grid
-    if (!grid || (!isEpsScalarLayer(layer) && layer !== 'koppen')) return null
+    if (!grid || (!isEpsScalarLayer(layer) && !isSeasonalClimateLayer(layer) && layer !== 'koppen')) return null
     return {
       kind: 'climate',
       value: eps.smooth ? 'smooth' : 'grid',

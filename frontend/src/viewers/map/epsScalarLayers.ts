@@ -1,7 +1,8 @@
-import { epsTemperatureField, type EpsLiveFrame, type EpsMeanFrame, type EpsTemperatureKind } from '../../playground/epsLiveClimate'
+import { epsTemperatureField, type EpsKoppenYear, type EpsLiveFrame, type EpsMeanFrame, type EpsTemperatureKind } from '../../playground/epsLiveClimate'
 import { scalarScale, windSpeedScale, type ScalarScale } from './scalarLayers'
 import { isEpsMapDiagnostic, type EpsMapDiagnostic } from '../../eps/mapDiagnostics'
 import { PRECIP_SCALE, TEMPERATURE_SCALE } from './utils/colorScales'
+import { climateMonths, seasonalValueAt, type SeasonalClimateLayer } from './seasonalClimate'
 
 export type EpsPeriod = 'current' | 'monthly' | 'annual'
 export type EpsHydrologyLayer = 'precipitation' | 'slp'
@@ -34,6 +35,27 @@ export function isEpsHydrologyLayer(layer: string | null): layer is EpsHydrology
 
 export function isEpsTemperatureField(field: EpsMapField | null): field is EpsTemperatureKind {
   return field === 'air2m' || field === 'surface' || field === 'lowest'
+}
+
+/** Use all twelve monthly climatologies from one EPS run, with its actual month lengths. */
+export function epsSeasonalSource(layer: SeasonalClimateLayer,
+  monthlyMeans: Readonly<Partial<Record<number, { frame: EpsMeanFrame }>>>, year: EpsKoppenYear | null) {
+  if (year?.months.length !== climateMonths) return null
+  const temperature = layer === 'temperatureRange'
+  const fields: Float32Array[] = []
+  const days: number[] = []
+  const runId = monthlyMeans[1]?.frame.runId
+  for (const [index, month] of year.months.entries()) {
+    const frame = monthlyMeans[index + 1]?.frame
+    const duration = temperature ? 1 : month.durationDays
+    if (!frame || frame.month !== index + 1 || frame.runId !== runId || !Number.isFinite(duration) || duration <= 0) return null
+    const field = temperature ? epsTemperatureField(frame, 'air2m') : frame.surfaceClimate?.precipitationMm
+    if (!field?.length || (index && field.length !== fields[0].length)) return null
+    fields.push(field)
+    days.push(duration)
+  }
+  const rateAt = (index: number, month: number) => fields[month][index] / days[month]
+  return { cells: fields[0].length, valueAt: (cell: number) => seasonalValueAt(layer, cell, rateAt) }
 }
 
 export function hasEpsMapField(frame: EpsLiveFrame | EpsMeanFrame | undefined, field: EpsMapField | null) {

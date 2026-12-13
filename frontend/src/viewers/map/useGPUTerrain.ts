@@ -35,6 +35,7 @@ import type { CellIdMap } from './useCellIdMap'
 import { DEFAULT_WATER_DEPTH_FACTOR, getLayerTextures, type LayerTextures } from './layerBakes'
 import { epsSmoothWidth, epsSmoothHeight } from './epsElevation'
 import { epsOnlyLayers } from './epsScalarLayers'
+import { seasonalClimateLayers } from './seasonalClimate'
 
 // ---------------------------------------------------------------------------
 // Shaders
@@ -297,7 +298,7 @@ export default function useGPUTerrain({
   elevMinM = -11000,
   elevMaxM = 9000,
   layers = { satellite: 0, terrain: 1, landsea: 0, plates: 0, boundaries: 0, coastlines: 1, koppen: 0, ucc: 0, currents: 0, winds: 0, windSpeed: 0, biomes: 0, npp: 0, domesticable: 0, soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0, precipitationError: 0, pressureError: 0, windError: 0, currentError: 0, pressure: 0, slp: 0, habitable: 0, agriculture: 0,
-    epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0 },
+    temperatureRange: 0, driestMonthPrecipitation: 0, epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0 },
   waterDepthFactor = DEFAULT_WATER_DEPTH_FACTOR,
   cvtMesh,
   cellIdMap,
@@ -473,7 +474,7 @@ export default function useGPUTerrain({
     (layers.temperature ?? 0) > 0 || (layers.precipitation ?? 0) > 0 || (layers.windSpeed ?? 0) > 0 ||
     (layers.temperatureError ?? 0) > 0 || (layers.precipitationError ?? 0) > 0 ||
     (layers.pressure ?? 0) > 0 || (layers.pressureError ?? 0) > 0 ||
-    (layers.slp ?? 0) > 0 || epsOnlyLayers.some(layer => (layers[layer] ?? 0) > 0)
+    (layers.slp ?? 0) > 0 || [...epsOnlyLayers, ...seasonalClimateLayers].some(layer => (layers[layer] ?? 0) > 0)
   const coastOpacity = layers.coastlines ?? 1
   const terrainOpacity = Math.max(layers.satellite ?? 0, layers.terrain ?? 0)
   const overlayActive = needsFboForGlobe
@@ -502,6 +503,8 @@ export default function useGPUTerrain({
 
     // Determine active thematic texture: terrain (default), landsea, Köppen, biomes, NPP, domesticable
     const thematicLayers: [ColorMode, THREE.DataTexture][] = [
+      // These overlays have no baked counterpart. Keep them above the active terrain base.
+      ...seasonalClimateLayers.map<[ColorMode, THREE.DataTexture]>(layer => [layer, emptyTexture()]),
       ['terrain', baked.terrainThematic],
       ['landsea', baked.landseaThematic],
       ['koppen', koppenTexture ?? baked.koppen],

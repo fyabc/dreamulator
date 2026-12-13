@@ -15,7 +15,9 @@ type ScalarDefinition = {
 
 export const scalarFields = {
   temperature: { annual: 'temperature_C', monthly: 'tMonthly' },
+  temperatureRange: {},
   precipitation: { annual: 'precipitation_mm', monthly: 'pMonthly' },
+  driestMonthPrecipitation: {},
   windSpeed: { monthly: 'windEastMonthly' },
   pressure: { annual: 'pressure_anomaly_annual_hpa', monthly: 'pressureMonthly', maskPressure: true },
   slp: { annual: 'slp_annual_hpa', monthly: 'slpMonthly', maskPressure: true },
@@ -101,6 +103,8 @@ export function scalarScale(layer: ScalarLayer, monthly: boolean, cells: readonl
   const diverging = (min: number, max: number, unit: string) => ({ min, max, unit, stops: TEMPERATURE_SCALE })
   switch (layer) {
     case 'temperature': return diverging(-TEMPERATURE_LIMIT_C, TEMPERATURE_LIMIT_C, '°C')
+    case 'temperatureRange': return { min: 0, max: 60, unit: '°C', stops: windSpeedScale.stops }
+    case 'driestMonthPrecipitation': return { min: 0, max: 12, unit: 'mm/day', stops: PRECIP_SCALE, log: true }
     case 'windSpeed': return windSpeedScale
     case 'precipitation': return { min: 0, max: monthly ? PRECIP_WINDOW_LIMIT_MM : PRECIP_TOTAL_LIMIT_MM, unit: 'mm', stops: PRECIP_SCALE, log: true }
     case 'pressure': return monthly ? diverging(-20, 20, 'hPa') : diverging(-5, 5, 'hPa')

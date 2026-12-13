@@ -678,9 +678,12 @@
     "colorScale": "{{layer}} color scale",
     "elevationScale": "Elevation colors. Lighting affects the colors drawn on the map.",
     "monthlyLoading": "Loading monthly data…",
-    "monthlyMissing": "No monthly data available. Any colors shown use the full-period result."
+    "monthlyMissing": "No monthly data available. Any colors shown use the full-period result.",
+    "fullSeason": "Full annual cycle",
+    "seasonalMissing": "This layer requires twelve months of climate data."
   },
   "panel": {
+    "mapField": "Layer variable",
     "layerUnavailable": "This layer is not present in the current data.",
     "none": "None",
     "collapse": "Collapse",

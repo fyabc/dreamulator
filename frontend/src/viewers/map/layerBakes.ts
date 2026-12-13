@@ -750,6 +750,17 @@ export function bakeAnnualWindSpeed(mesh: CVTMesh, cellIdMap: CellIdMap, width: 
   return makeTexture(bakeCellLayer(colors, width, height, cellIdMap, flipHorizontal), width, height)
 }
 
+/** Bake one derived value per model cell on the same grid that supplies the monthly fields. */
+export function bakeSeasonalLayer(values: Float32Array, field: ScalarLayer, mesh: CVTMesh, cellIdMap: CellIdMap,
+  width: number, height: number, flipHorizontal: boolean) {
+  const scale = scalarScale(field, false)
+  const colors = new Map<number, [number, number, number]>()
+  mesh.cells.forEach((cell, index) => {
+    if (Number.isFinite(values[index])) colors.set(cell.id, scalarColor(scale, values[index]))
+  })
+  return makeTexture(bakeCellLayer(colors, width, height, cellIdMap, flipHorizontal), width, height)
+}
+
 /**
  * Bake the UCC classification thematic layer (UCC-01 step 4a, profile v0).
  *

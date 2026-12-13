@@ -28,9 +28,9 @@ import MapStatusBar from '../components/map/MapStatusBar'
 import MapMinimap from '../components/map/MapMinimap'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
+import { FormalMapViewControls } from '../components/map/MapFieldSelect'
 import MapDataLoading from '../components/map/MapDataLoading'
 import { HeightmapOnlyNotice, MapEmptyState } from '../components/map/MapEmptyState'
-import TimeModeToggle from '../components/map/TimeModeToggle'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import { useDisplayTexture } from '../viewers/map/displayTexture'
@@ -204,7 +204,7 @@ export default function MapViewerPage() {
     <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
     climateDetails={epsDemo && epsPoint
       ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
-        sampleDiagnostic={epsMap.sampleDiagnostic}
+        sampleDiagnostic={epsMap.sampleDiagnostic} sampleSeasonal={epsMap.sampleSeasonal}
           koppen={epsMap.sampleKoppen(epsPoint.lat, epsPoint.lon)} /> : undefined}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanetName} selectedCells={selectedCellObjects}
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
@@ -248,7 +248,8 @@ export default function MapViewerPage() {
         backTo={`/worlds/${worldName}${backSearch.size ? `?${backSearch}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/globe/${selectedPlanet}${globeQS}` : undefined}
         timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} />
-          : <TimeModeToggle monthlyMode={monthlyMode} onChange={handleMonthlyModeChange} />}
+          : <FormalMapViewControls state={display.state} onLayerChange={display.onChange} available={display.available}
+            monthlyMode={monthlyMode} onMonthlyModeChange={handleMonthlyModeChange} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
             climateResult={!epsDemo && meta?.browser_heightmap && trial.mode === 'trial' ? searchParams.get('climateResult') ?? undefined : undefined}

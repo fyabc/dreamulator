@@ -1,4 +1,5 @@
 import type { EpsOnlyLayer } from './epsScalarLayers'
+import type { SeasonalClimateLayer } from './seasonalClimate'
 
 /**
  * TypeScript types for the map subsystem.
@@ -220,7 +221,7 @@ export type ColorMode =
   | 'ucc' | 'currents' | 'winds' | 'windSpeed' | 'biomes' | 'npp' | 'domesticable' | 'soil' | 'provinces'
   | 'temperature' | 'precipitation' | 'temperatureError' | 'precipitationError'
   | 'pressureError' | 'windError' | 'currentError' | 'pressure' | 'slp' | 'habitable'
-  | 'agriculture' | EpsOnlyLayer
+  | 'agriculture' | EpsOnlyLayer | SeasonalClimateLayer
 
 // ---------------------------------------------------------------------------
 // Layer visibility state

@@ -28,6 +28,7 @@ import { sampleTemperature, summarizeTemperature, type TemperaturePreview } from
 import { trialTerrainCell, type InspectedCell } from '../../viewers/map/trialInspection'
 import { displayKoppenClass, koppenClassColor } from '../../viewers/map/koppenDownscale'
 import { isOceanCell, windDirection } from '../../viewers/map/scalarLayers'
+import { formalSeasonalSource, isSeasonalClimateLayer } from '../../viewers/map/seasonalClimate'
 import AtlasIcon from '../AtlasIcon'
 import { ClimateClassCode, ColdMonthsRow, CoordinateFields, FieldGroup, FieldValue, HottestColdestRow, KoppenField,
   MapInspectorBody, TemperatureRow, WindDetail } from './MapInspectorFields'
@@ -92,7 +93,9 @@ const COLOR_MODE_TO_GROUP: Partial<Record<ColorMode, string>> = {
   koppen: 'climate',
   ucc: 'climate',
   temperature: 'climate',
+  temperatureRange: 'climate',
   precipitation: 'climate',
+  driestMonthPrecipitation: 'climate',
   temperatureError: 'dev',
   precipitationError: 'dev',
   pressureError: 'dev',
@@ -419,10 +422,12 @@ function CellDetails({
   // index — so resolve the cell's row via cellIndexById, then pick the month.
   const monthName = climateWindowLabel(t, monthlyData, monthIndex)
   const idx = cellIndexById.get(cell.id)
+  const seasonal = isSeasonalClimateLayer(activeColorMode) ? activeColorMode : null
+  const seasonValue = seasonal && idx !== undefined ? formalSeasonalSource(seasonal, monthlyData)?.valueAt(idx) : null
   const nMonths = monthlyData?.months ?? 12
   const coldMonths = temperature ? temperature.coldMonths : isOcean && monthlyData && idx != null && idx < monthlyData.numCells
     ? countSubzeroMonths(nMonths, month => monthlyData.tMonthly[idx * nMonths + month]) : null
-  const hasMonthly = monthlyMode && monthlyData != null && idx !== undefined &&
+  const hasMonthly = !seasonal && monthlyMode && monthlyData != null && idx !== undefined &&
     idx < monthlyData.numCells && monthIndex >= 0 && monthIndex < nMonths
   const mTemp = hasMonthly ? monthlyData!.tMonthly[idx! * nMonths + monthIndex] : undefined
   const mPrecip = hasMonthly ? monthlyData!.pMonthly[idx! * nMonths + monthIndex] : undefined
@@ -468,7 +473,7 @@ function CellDetails({
     temperature || coldMonths != null || koppen || cell.temperature_C != null || cell.precipitation_mm != null ||
     (cell.wind_east_m_s != null && cell.wind_north_m_s != null) ||
     hasCurrent || hasPressure || hasSlp ||
-    (monthlyMode && monthlyData != null && idx !== undefined),
+    ((monthlyMode || seasonal) && monthlyData != null && idx !== undefined),
   )
   const showProvince = (details.ecology === true || activeColorMode === 'provinces') && Boolean(cell.biogeographic_province)
   const tags = cell.domesticable_tags
@@ -664,6 +669,10 @@ function CellDetails({
             defaultOpen={displayMode === 'full' || highlightGroup === 'climate'}
           >
             {koppen && <KoppenField code={koppen} />}
+            {seasonal && <FieldValue label={t(`help:layer.${seasonal}.label`)} hint={t(`help:layer.${seasonal}.desc`)}>
+              {seasonValue != null && Number.isFinite(seasonValue) ? `${seasonValue.toFixed(1)} ${seasonal === 'temperatureRange'
+                ? '°C' : t('playground:epsPreview.world.precipitationRateUnit')}` : '—'}
+            </FieldValue>}
             {(temperature || hasMonthly || cell.temperature_C != null) && (
               <TemperatureRow monthly={hasMonthly || Boolean(temperature?.window)}
                 hint={temperature ? t('playground:trial.cellSample', { id: cell.id }) : undefined}

@@ -677,9 +677,12 @@
     "colorScale": "{{layer}}色阶",
     "elevationScale": "高程配色。光照会影响地图上的实际颜色。",
     "monthlyLoading": "正在读取月度数据…",
-    "monthlyMissing": "没有可用的月度数据，图层颜色仍按完整时段的结果显示。"
+    "monthlyMissing": "没有可用的月度数据，图层颜色仍按完整时段的结果显示。",
+    "fullSeason": "全年月场",
+    "seasonalMissing": "此图层需要完整的十二个月气候数据。"
   },
   "panel": {
+    "mapField": "图层变量",
     "layerUnavailable": "当前数据不包含此图层。",
     "none": "无",
     "collapse": "折叠",

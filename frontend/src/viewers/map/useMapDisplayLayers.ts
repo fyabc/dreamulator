@@ -35,6 +35,8 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
   if (hasUcc) available.add('ucc')
   if (monthly?.tMonthly.length) available.add('temperature')
   if (monthly?.pMonthly.length) available.add('precipitation')
+  if (available.has('temperature')) available.add('temperatureRange')
+  if (available.has('precipitation')) available.add('driestMonthPrecipitation')
   if (monthly?.pressureMonthly?.length) available.add('pressure')
   if (monthly?.slpMonthly?.length) available.add('slp')
   const monthlyWind = monthlyWindVectors(monthly)

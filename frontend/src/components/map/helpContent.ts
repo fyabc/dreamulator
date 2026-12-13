@@ -169,6 +169,15 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     monthlyCapable: true,
   },
   {
+    id: 'temperatureRange',
+    label: 'help:layer.temperatureRange.label',
+    desc: 'help:layer.temperatureRange.desc',
+    detail: 'help:layer.temperatureRange.detail',
+    defaultOpacity: 0.85,
+    kind: 'thematic',
+    group: 'climate',
+  },
+  {
     id: 'precipitation',
     label: 'help:layer.precipitation.label',
     desc: 'help:layer.precipitation.desc',
@@ -177,6 +186,15 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     kind: 'thematic',
     group: 'climate',
     monthlyCapable: true,
+  },
+  {
+    id: 'driestMonthPrecipitation',
+    label: 'help:layer.driestMonthPrecipitation.label',
+    desc: 'help:layer.driestMonthPrecipitation.desc',
+    detail: 'help:layer.driestMonthPrecipitation.detail',
+    defaultOpacity: 0.85,
+    kind: 'thematic',
+    group: 'climate',
   },
   {
     id: 'windSpeed',

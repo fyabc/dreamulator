@@ -23,6 +23,7 @@ import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspe
 import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
+import { FormalMapViewControls } from '../components/map/MapFieldSelect'
 import ClimateLegend from '../components/map/ClimateLegend'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import AtlasIcon from '../components/AtlasIcon'
@@ -35,7 +36,6 @@ import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbe
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
 import { CleanModeButton, CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
-import TimeModeToggle from '../components/map/TimeModeToggle'
 import useGPUTerrain from '../viewers/map/useGPUTerrain'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
 import { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
@@ -340,7 +340,7 @@ export default function GlobeViewerPage() {
     <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
     climateDetails={epsDemo && epsPoint
       ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
-        sampleDiagnostic={epsMap.sampleDiagnostic}
+        sampleDiagnostic={epsMap.sampleDiagnostic} sampleSeasonal={epsMap.sampleSeasonal}
           koppen={epsMap.sampleKoppen(epsPoint.lat, epsPoint.lon)} /> : undefined}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanet?.name ?? selectedPlanet} selectedCells={selectedCellObjects}
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
@@ -377,7 +377,8 @@ export default function GlobeViewerPage() {
           `/worlds/${worldName}${selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/map/${selectedPlanet}${mapQS}` : undefined}
         timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} />
-          : <TimeModeToggle monthlyMode={monthlyMode} onChange={handleMonthlyModeChange} />}
+          : <FormalMapViewControls state={display.state} onLayerChange={display.onChange} available={display.available}
+            monthlyMode={monthlyMode} onMonthlyModeChange={handleMonthlyModeChange} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
             climateResult={!epsDemo && meta?.browser_heightmap && trial.mode === 'trial' ? searchParams.get('climateResult') ?? undefined : undefined}

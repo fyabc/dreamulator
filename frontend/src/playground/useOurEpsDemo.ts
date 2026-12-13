@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EpsInputReader, EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { defaultStockSpectralResolution, type StockSpectralResolution } from '../eps/stockSpectralGrid'
 import { EpsRasterChangedError, restoreStockMapInput, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
@@ -7,7 +7,7 @@ import type { EpsMapEnvironment, EpsMapInput } from '../eps/mapSurface'
 import type { EpsBalance } from '../eps/stockMapBalance'
 import { activeMainLayerId, initialLayerState, withWindSpeedArrows } from '../components/map/layerStateInit'
 import type { LayerState } from '../components/map/MapLayerPanel'
-import { epsLayerFields, hasEpsMapField, isEpsScalarLayer, isEpsTemperatureField,
+import { epsLayerFields, epsSeasonalSource, hasEpsMapField, isEpsScalarLayer, isEpsTemperatureField,
   type EpsMapField, type EpsPeriod, type EpsScalarLayer } from '../viewers/map/epsScalarLayers'
 import type { EpsPreviewFrame, EpsPreviewMean, EpsPreviewStatus } from './epsPreview'
 import type { startOurEpsPreview } from './ourEpsPreview'
@@ -17,6 +17,7 @@ import { useEpsMapRaster } from '../viewers/map/useEpsMapRaster'
 import { downloadBlob } from '../utils/downloadBlob'
 import type { GcmInitialization } from '../eps/mapInitialization'
 import { useGcmInitializationSettings } from '../stores/gcmInitializationSettings'
+import { climateMonths, isSeasonalClimateLayer, seasonalClimateGroup, seasonalClimateLayers } from '../viewers/map/seasonalClimate'
 
 const loadOurEpsDemo = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   ? () => import('./ourEpsPreview') : null
@@ -83,20 +84,31 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     view && hasEpsMapField(view.frame, field) && (!latest || view.frame.step > latest.frame.step) ? view : latest, null)
   const hasMapField = (field: EpsMapField) => hasEpsMapField(result?.frame, field) ||
     hasEpsMapField(annualMean?.frame, field) || Boolean(newestMonth(field))
-  const availableLayers = (Object.keys(epsLayerFields) as EpsScalarLayer[]).filter(layer => epsLayerFields[layer].some(hasMapField))
-  const unavailableLayer = isEpsScalarLayer(requestedLayer) && requestedLayer !== 'temperature' && !availableLayers.includes(requestedLayer)
+  const seasonSources = useMemo(() => ({
+    temperatureRange: epsSeasonalSource('temperatureRange', monthlyMeans, koppenYear),
+    driestMonthPrecipitation: epsSeasonalSource('driestMonthPrecipitation', monthlyMeans, koppenYear),
+  }), [monthlyMeans, koppenYear])
+  const availableLayers = [
+    ...(Object.keys(epsLayerFields) as EpsScalarLayer[]).filter(layer => epsLayerFields[layer].some(hasMapField)),
+    ...seasonalClimateLayers.filter(layer => seasonSources[layer] !== null),
+  ]
+  const unavailableLayer = (isEpsScalarLayer(requestedLayer) || isSeasonalClimateLayer(requestedLayer))
+    && requestedLayer !== 'temperature' && !availableLayers.includes(requestedLayer)
     ? requestedLayer : requestedLayer === 'koppen' && !koppenYear ? requestedLayer : null
   const layers = unavailableLayer
     ? { layers: { ...selectedLayers.layers, [unavailableLayer]: 0, temperature: 1 } } : selectedLayers
   const activeLayer = unavailableLayer ? 'temperature' : requestedLayer
-  const scalarLayer = isEpsScalarLayer(activeLayer) ? activeLayer : null
+  const seasonSource = isSeasonalClimateLayer(activeLayer) ? seasonSources[activeLayer] : null
+  const seasonalValues = useMemo(() => seasonSource ? Float32Array.from({ length: seasonSource.cells }, (_, cell) => seasonSource.valueAt(cell)) : null,
+    [seasonSource])
+  const scalarLayer = isEpsScalarLayer(activeLayer) ? activeLayer : seasonalClimateGroup(activeLayer)
   const mapFieldOptions: readonly EpsMapField[] = scalarLayer ? epsLayerFields[scalarLayer] : []
   const rememberedField = scalarLayer ? mapFields[scalarLayer] : undefined
-  const mapField = rememberedField && hasMapField(rememberedField)
+  const mapField = seasonSource ? null : rememberedField && hasMapField(rememberedField)
     ? rememberedField : mapFieldOptions.find(hasMapField) ?? mapFieldOptions[0] ?? null
   const hasDataAt = (time: EpsPeriodSelection) => mapField
     ? hasEpsMapField(viewAt(time)?.frame, mapField) : time === 'current' || Boolean(viewAt(time))
-  const selection = mapField && !hasDataAt(requestedPeriod)
+  const selection = seasonSource ? (annualMean ? 'annual' : climateMonths) : mapField && !hasDataAt(requestedPeriod)
     ? newestMonth(mapField)?.frame.month ?? (hasDataAt('annual') ? 'annual' : 'current') : requestedPeriod
   const selectMapField = (field: EpsMapField) => {
     if (scalarLayer && mapFieldOptions.includes(field) && hasMapField(field)) {
@@ -368,7 +380,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     archiveYear, exportClimate, exportStatus, readClimateArchive,
     error, device, surface, resolution, setResolution, runResolution, runEnvironment, runSurface, initialization, balance, grid, layers, setLayers,
     smooth, setSmooth, terrain, koppenYear, mapRaster, temperatureKind, rates, countRenderedFrame, showLowestWind,
-    availableLayers, mapField, mapFieldOptions, hasMapField, selectMapField, hasDataAt, diagnosticLevel, setDiagnosticLevel,
+    availableLayers, mapField, mapFieldOptions, hasMapField, selectMapField, hasDataAt, diagnosticLevel, setDiagnosticLevel, seasonalValues,
     start, stop, exit, clear, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
 }
 

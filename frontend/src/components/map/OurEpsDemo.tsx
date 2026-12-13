@@ -14,11 +14,14 @@ import AtlasIcon from '../AtlasIcon'
 import { epsWindSpeedAt, type EpsMeanFrame } from '../../playground/epsLiveClimate'
 import MonthlyBarChart from './MonthlyBarChart'
 import { epsDiagnosticScale, epsMapFieldLabel, epsScalarScale, hasEpsMapField, isEpsHydrologyLayer,
-  type EpsHydrologyLayer } from '../../viewers/map/epsScalarLayers'
+  type EpsHydrologyLayer, type EpsMapField } from '../../viewers/map/epsScalarLayers'
 import type { MonthlyLayer } from './climateTime'
 import { epsDiagnosticLevels, epsMapDiagnosticValues, isEpsMapDiagnostic } from '../../eps/mapDiagnostics'
 import { SIGMA_CENTERS } from '../../eps/sigmaColumn'
 import { scalarColor } from '../../viewers/map/scalarLayers'
+import { activeMainLayerId, withClimateVariable } from './layerStateInit'
+import { isSeasonalClimateLayer, seasonalClimateGroup, seasonalLayerByGroup, type SeasonalClimateLayer } from '../../viewers/map/seasonalClimate'
+import { MapFieldSelect } from './MapFieldSelect'
 
 export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, onClear, settings, adoption }: {
   trial: OurEpsDemo
@@ -180,8 +183,19 @@ const modelMonths = Array.from({ length: 12 }, (_, index) => index + 1)
 /** Select the field and sampling period for the active EPS climate layer. */
 export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
   const { t } = useTranslation('playground')
+  const layer = activeMainLayerId(trial.layers)
+  const group = seasonalClimateGroup(layer)
+  const seasonal = isSeasonalClimateLayer(layer) ? layer : null
   const field = trial.mapField
-  if (!field) return null
+  const selected = seasonal ?? field
+  if (!selected) return null
+  const options: { value: EpsMapField | SeasonalClimateLayer; label: string; title?: string; disabled: boolean }[] =
+    trial.mapFieldOptions.map(value => ({ value, label: t(epsMapFieldLabel(value, true)),
+      title: t(epsMapFieldLabel(value)), disabled: !trial.hasMapField(value) }))
+  if (group) {
+    const variable = seasonalLayerByGroup[group]
+    options.push({ value: variable, label: t(`help:layer.${variable}.label`), disabled: !trial.availableLayers.includes(variable) })
+  }
   const levels = isEpsMapDiagnostic(field) ? epsDiagnosticLevels(field) : 1
   const showMonth = trial.period === 'monthly'
   const monthsAvailable = modelMonths.some(trial.hasDataAt)
@@ -191,24 +205,20 @@ export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
   const active = 'bg-space-surface font-semibold text-gray-100 ring-1 ring-inset ring-neon-cyan/30'
   const idle = 'text-gray-300 hover:bg-space-surface disabled:opacity-40 disabled:hover:bg-transparent'
   return <div className="inline-flex min-w-0 shrink-0 flex-wrap items-center gap-1.5">
-    <select aria-label={t('epsPreview.world.mapField')}
-      title={t(epsMapFieldLabel(field))} value={field}
-      onChange={event => {
-        const value = event.target.value
-        const option = trial.mapFieldOptions.find(candidate => candidate === value)
-        if (option) trial.selectMapField(option)
-      }}
-      className={`${segment} max-w-32 border border-space-border bg-space-bg text-gray-200 disabled:cursor-default`}>
-      {trial.mapFieldOptions.map(option => <option key={option} value={option} disabled={!trial.hasMapField(option)}>
-        {t(epsMapFieldLabel(option, true))}
-      </option>)}
-    </select>
+    <MapFieldSelect value={selected} options={options} ariaLabel={t('epsPreview.world.mapField')} onChange={value => {
+      if (isSeasonalClimateLayer(value)) {
+        trial.setLayers(withClimateVariable(trial.layers, value))
+      } else {
+        if (seasonal && group) trial.setLayers(withClimateVariable(trial.layers, group))
+        trial.selectMapField(value)
+      }
+    }} />
     {levels > 1 && <select aria-label={t('epsPreview.diagnostics.level')}
       className={`${segment} border border-space-border bg-space-bg text-gray-200`}
       value={trial.diagnosticLevel} onChange={event => trial.setDiagnosticLevel(Number(event.target.value))}>
       {SIGMA_CENTERS.map((sigma, index) => <option key={sigma} value={index + 1}>σ {sigma.toFixed(2)}</option>)}
     </select>}
-    <div role="group" aria-label={t('epsPreview.timeView')}
+    {!seasonal && <div role="group" aria-label={t('epsPreview.timeView')}
       className="inline-flex shrink-0 items-center gap-0.5 rounded border border-space-border bg-space-bg p-0.5">
       <button type="button" aria-pressed={trial.period === 'current'} disabled={!currentAvailable}
         title={currentAvailable ? undefined : t('epsPreview.diagnostics.currentUnavailable')}
@@ -230,7 +240,7 @@ export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
         onClick={() => trial.selectPeriod('annual')} className={`${segment} ${trial.period === 'annual' ? active : idle}`}>
         {t('epsPreview.annual')}
       </button>
-    </div>
+    </div>}
   </div>
 }
 
@@ -310,7 +320,7 @@ export function EpsMapReadings({ trial, point, sampleTemperature, sampleHydrolog
   return <div className="space-y-2 border-b border-space-border pb-3 text-xs text-gray-200">
     <section data-testid="eps-map-status" data-run-status={trial.status} className="space-y-1.5">
       <div className="flex min-h-6 items-center justify-between gap-2">
-        <h2 className="font-semibold">{t(`epsPreview.${period}`)} · EPS</h2>
+        <h2 className="font-semibold">{t(trial.seasonalValues ? 'map:legend.fullSeason' : `epsPreview.${period}`)} · EPS</h2>
         {(trial.status === 'running' || paused || pausing) && (
           <button type="button" disabled={pausing} onClick={paused ? trial.resume : trial.pause}
             title={pausing ? t('epsPreview.status.pausing') : undefined}
@@ -341,9 +351,10 @@ export function EpsMapReadings({ trial, point, sampleTemperature, sampleHydrolog
 }
 
 /** Show the displayed EPS snapshot's point values in the shared climate section. */
-export function EpsCellClimate({ trial, point, sampleTemperature, sampleHydrology, sampleDiagnostic, koppen }: {
+export function EpsCellClimate({ trial, point, sampleTemperature, sampleHydrology, sampleDiagnostic, sampleSeasonal, koppen }: {
   trial: OurEpsDemo; point: EpsPoint; sampleTemperature: SampleEpsTemperature; sampleHydrology: SampleEpsHydrology
   sampleDiagnostic: SampleEpsDiagnostic
+  sampleSeasonal: (lat: number, lon: number) => number | null
   koppen: { code: string; year: number } | null
 }) {
   const { t } = useTranslation('playground')
@@ -377,6 +388,13 @@ export function EpsCellClimate({ trial, point, sampleTemperature, sampleHydrolog
     ? <KoppenField code={koppen.code} basis={t('epsPreview.world.koppenYearShort', { year: koppen.year })} />
     : null
   const climateLabel = t('map:inspector.climate')
+  const layer = activeMainLayerId(trial.layers)
+  const value = isSeasonalClimateLayer(layer) ? sampleSeasonal(point.lat, point.lon) : null
+  const seasonal = isSeasonalClimateLayer(layer) && <FieldValue label={t(`help:layer.${layer}.label`)}
+    hint={t(`help:layer.${layer}.desc`)}>
+    {value != null && Number.isFinite(value) ? `${value.toFixed(1)} ${layer === 'temperatureRange'
+      ? '°C' : t('epsPreview.world.precipitationRateUnit')}` : '—'}
+  </FieldValue>
   const sample = view?.live.sample(point.lat, point.lon, view.frame)
   if (!view || !sample) return classification && <FieldGroup icon="climate" defaultOpen label={climateLabel}>
     {classification}
@@ -395,6 +413,7 @@ export function EpsCellClimate({ trial, point, sampleTemperature, sampleHydrolog
   return <>
     <FieldGroup icon="climate" defaultOpen label={`${climateLabel} · ${periodLabel}`}>
       {classification}
+      {seasonal}
       {field && diagnostic != null && Number.isFinite(diagnostic) && <FieldValue label={t(epsMapFieldLabel(field))}>
         {diagnostic.toFixed(1)} {diagnosticUnit === 'mm/day' ? t('epsPreview.world.precipitationRateUnit') : diagnosticUnit}
       </FieldValue>}

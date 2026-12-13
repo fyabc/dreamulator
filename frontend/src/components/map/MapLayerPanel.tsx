@@ -32,6 +32,8 @@ import { epsLayerFields } from '../../viewers/map/epsScalarLayers'
 import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
 import { climateWindowLabel } from './climateTime'
+import { isSeasonalClimateLayer, seasonalClimateGroup } from '../../viewers/map/seasonalClimate'
+import { activeMainLayerId, withClimateVariable } from './layerStateInit'
 
 type LayerOpacities = Record<ColorMode, number>
 
@@ -134,7 +136,7 @@ function HelpIcon() {
 
 export default function MapLayerPanel(props: MapLayerPanelProps) {
   const { epsPreview, windSpeedMonthlyOnly, windParticles } = props
-  const catalog = useMemo(() => LAYER_HELP.filter(layer => epsPreview || !layer.epsOnly).map(layer => {
+  const catalog = useMemo(() => LAYER_HELP.filter(layer => !isSeasonalClimateLayer(layer.id) && (epsPreview || !layer.epsOnly)).map(layer => {
     if (layer.id === 'koppen' && epsPreview) return {
       ...layer, desc: props.epsKoppenAvailable ? 'playground:epsPreview.world.koppenHelp' : 'playground:epsPreview.world.firstKoppen',
     }
@@ -161,7 +163,15 @@ export default function MapLayerPanel(props: MapLayerPanelProps) {
   const unavailable = useMemo(() => epsPreview ? new Set<ColorMode>(
     (['koppen', ...Object.keys(epsLayerFields)] as ColorMode[]).filter(layer => !props.available?.has(layer)),
   ) : undefined, [epsPreview, props.available])
-  return <MapLayerTree {...props} catalog={catalog} unavailable={unavailable} />
+  const layer = activeMainLayerId(props.state)
+  const group = isSeasonalClimateLayer(layer) ? seasonalClimateGroup(layer) : null
+  if (!group || !isSeasonalClimateLayer(layer)) return <MapLayerTree {...props} catalog={catalog} unavailable={unavailable} />
+  const state = withClimateVariable(props.state, group)
+  const onChange = (next: LayerState) => props.onChange(next.layers[group] > 0
+    ? { ...withClimateVariable(next, layer), inspectedLayer: next.inspectedLayer === group ? layer : next.inspectedLayer }
+    : next)
+  return <MapLayerTree {...props} state={state} onChange={onChange} monthlyMode={false} temperaturePeriodLabel={undefined}
+    catalog={catalog} unavailable={unavailable} />
 }
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,
