@@ -94,3 +94,74 @@ def test_export_real_scale_auto_enables_tall_datapack_and_cleans_stale(tmp_path:
     ).is_file()
     level_raw = gzip.decompress((save_dir / "level.dat").read_bytes())
     assert b"file/dreamulator_tall" in level_raw
+
+
+def test_provenance_passport_records_window_and_scales(tmp_path: Path) -> None:
+    elev = np.full((32, 32), 120.0, dtype=np.float32)
+    summary = export_elevation_to_minecraft(
+        elev,
+        tmp_path / "mc_prov",
+        world="demo",
+        branch="main",
+        lat=10.0,
+        lon=40.0,
+        span_km=2.88,
+        tier="90m",
+        profile="default",
+        conditioning_sha256="ab" * 32,
+        seed=7,
+        trees=False,
+    )
+    assert summary.world == "demo"
+    assert summary.branch == "main"
+    assert (summary.lat, summary.lon) == (10.0, 40.0)
+    assert summary.span_km == 2.88
+    assert summary.tier == "90m"
+    assert summary.profile == "default"
+    assert summary.conditioning_sha256 == "ab" * 32
+    assert summary.seed == 7
+    assert summary.horizontal_m_per_block == 90.0
+    import json
+
+    passport_path = tmp_path / "mc_prov" / "dreamulator_mc.json"
+    passport = json.loads(passport_path.read_text(encoding="utf-8"))
+    assert passport["horizontal_m_per_block"] == 90.0
+    assert passport["lat"] == 10.0
+
+
+def test_ore_pattern_depends_on_seed(tmp_path: Path) -> None:
+    elev = np.full((32, 32), 400.0, dtype=np.float32)
+    a = export_elevation_to_minecraft(elev, tmp_path / "a", seed=1, trees=False)
+    b = export_elevation_to_minecraft(elev, tmp_path / "b", seed=2, trees=False)
+    ma = (tmp_path / "a" / "region" / "r.0.0.mca").read_bytes()
+    mb = (tmp_path / "b" / "region" / "r.0.0.mca").read_bytes()
+    assert ma != mb
+    assert a.blocks_x == b.blocks_x
+
+
+def test_climate_biomes_override_elevation_heuristic() -> None:
+    from dreamulator.map.mc_world_channels import BIOME_DESERT, BIOME_JUNGLE, climate_biome_ids
+
+    base = np.full((8, 8), 3, dtype=np.uint8)  # plains heuristic
+    elev = np.full((8, 8), 100.0)
+    slope = np.zeros((8, 8))
+    temp = np.full((8, 8), 25.0)
+    precip = np.full((8, 8), 100.0)
+    out = climate_biome_ids(temp, precip, elev, slope, base_biomes=base)
+    assert (out == BIOME_DESERT).all()
+    precip_wet = np.full((8, 8), 2500.0)
+    out_wet = climate_biome_ids(temp, precip_wet, elev, slope, base_biomes=base)
+    assert (out_wet == BIOME_JUNGLE).all()
+
+
+def test_sector_overflow_raises_instead_of_truncating(tmp_path: Path) -> None:
+    from dreamulator.map.minecraft_export import _write_region_file
+
+    # An incompressible payload larger than 255 sectors must fail loudly.
+    big = bytes(np.random.default_rng(0).integers(0, 256, 256 * 4096, dtype=np.uint8))
+    try:
+        _write_region_file(tmp_path / "r.0.0.mca", {(0, 0): big})
+    except ValueError as exc:
+        assert "sectors" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected ValueError for >255-sector chunk")

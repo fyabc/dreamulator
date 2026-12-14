@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path  # noqa: TC003 — Typer resolves Path annotations at runtime
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 from rich.console import Console
 from rich.table import Table
+
+if TYPE_CHECKING:
+    import numpy as np
 
 console = Console()
 
@@ -458,6 +461,29 @@ def region_minecraft(
         provider=provider,
         output_px=eff_size,
     )
+    # Climate channels from the same repository window drive biomes/snowline, so
+    # the save is a projection of the engine climate, not an elevation heuristic.
+    from dreamulator.map.refinement_tiers import make_conditioning_tile_provider
+
+    channel_rasters: dict[str, np.ndarray] = {}
+    for channel in ("temperature_sea_level_c", "precipitation_mm"):
+        chan_provider = make_conditioning_tile_provider(
+            cond_dir,
+            tier_id=tier_spec.tier_id,
+            pixels_per_cell=tier_spec.pixels_per_cell,
+            tile_cells=store.tile_cells,
+            channel=channel,
+        )
+        chan_res = store.query_window(
+            lat,
+            lon,
+            eff_span_km,
+            tier_id=tier_spec.tier_id,
+            profile_id=profile,
+            provider=chan_provider,
+            output_px=eff_size,
+        )
+        channel_rasters[channel] = chan_res.elevation_m
     summary = export_elevation_to_minecraft(
         res.elevation_m,
         output,
@@ -469,6 +495,16 @@ def region_minecraft(
         seed=seed,
         mc_version=mc_version,
         write_preview=preview,
+        temp_c=channel_rasters["temperature_sea_level_c"],
+        precip_mm=channel_rasters["precipitation_mm"],
+        world=world,
+        branch=branch,
+        lat=lat,
+        lon=lon,
+        span_km=eff_span_km,
+        tier=tier_spec.tier_id,
+        profile=profile,
+        conditioning_sha256=str(manifest.get("truth_sha256", "")),
     )
     tall_note = ", tall=2032" if summary.tall_world else ""
     console.print(
@@ -476,6 +512,8 @@ def region_minecraft(
         f"[bold]{summary.blocks_x}x{summary.blocks_z}[/bold] blocks "
         f"({summary.chunks_x}x{summary.chunks_z} chunks, {summary.regions_written} region(s), "
         f"v_scale={summary.vertical_scale_m_per_block} m/block{tall_note}, "
+        f"h_scale={summary.horizontal_m_per_block} m/block, "
+        f"climate_biomes={summary.climate_driven_biomes}, "
         f"trees={summary.trees_placed}, spawn={summary.spawn_xyz}) "
         f"to [bold]{output}[/bold]"
     )

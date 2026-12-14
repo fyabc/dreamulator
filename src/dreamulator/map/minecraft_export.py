@@ -23,6 +23,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 from PIL import Image
 
+from .mc_world_channels import (
+    BIOME_BADLANDS,
+    BIOME_DESERT,
+    BIOME_JUNGLE,
+    BIOME_SAVANNA,
+    climate_biome_ids,
+)
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -68,6 +76,12 @@ _PALETTE: tuple[str, ...] = (
     "minecraft:coal_ore",  # 25
     "minecraft:iron_ore",  # 26
     "minecraft:deepslate_diamond_ore",  # 27
+    "minecraft:jungle_log",  # 28
+    "minecraft:jungle_leaves",  # 29
+    "minecraft:acacia_log",  # 30
+    "minecraft:acacia_leaves",  # 31
+    "minecraft:red_sand",  # 32
+    "minecraft:cactus",  # 33
 )
 
 _BLK_AIR = 0
@@ -98,6 +112,12 @@ _BLK_FERN = 24
 _BLK_COAL_ORE = 25
 _BLK_IRON_ORE = 26
 _BLK_DIAMOND_ORE = 27
+_BLK_JUNGLE_LOG = 28
+_BLK_JUNGLE_LEAVES = 29
+_BLK_ACACIA_LOG = 30
+_BLK_ACACIA_LEAVES = 31
+_BLK_RED_SAND = 32
+_BLK_CACTUS = 33
 
 _BIOME_PALETTE: tuple[str, ...] = (
     "minecraft:ocean",  # 0
@@ -108,6 +128,11 @@ _BIOME_PALETTE: tuple[str, ...] = (
     "minecraft:taiga",  # 5
     "minecraft:stony_peaks",  # 6
     "minecraft:snowy_slopes",  # 7
+    "minecraft:desert",  # 8
+    "minecraft:savanna",  # 9
+    "minecraft:jungle",  # 10
+    "minecraft:badlands",  # 11
+    "minecraft:snowy_plains",  # 12
 )
 
 _BIOME_OCEAN = 0
@@ -214,6 +239,18 @@ class MinecraftExportSummary:
     trees_placed: int = 0
     mc_version: str = "1.20.4"
     preview_path: str | None = None
+    # Machine-readable provenance: the save must be traceable back to the repo state.
+    world: str | None = None
+    branch: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+    span_km: float | None = None
+    tier: str | None = None
+    profile: str | None = None
+    conditioning_sha256: str | None = None
+    seed: int = 42
+    horizontal_m_per_block: float | None = None
+    climate_driven_biomes: bool = False
 
 
 def _pack_palette_indices(
@@ -274,6 +311,7 @@ def _encode_chunk_nbt(
     max_section_y: int,
     data_version: int = DATA_VERSION,
     overlay_blocks: list[tuple[int, int, int, int]] | None = None,
+    seed: int = 42,
 ) -> bytes:
     """Encode a single 16x16 chunk (Y = MIN_Y..max_y) as uncompressed NBT bytes."""
     w = _NbtWriter()
@@ -309,7 +347,13 @@ def _encode_chunk_nbt(
     w.begin_list("sections", _TAG_COMPOUND, n_sections)
     sy = surf_y.astype(np.int32)  # shape (16, 16) indexed [z, x]
     sb = surface_block_id.astype(np.uint8)  # shape (16, 16) indexed [z, x]
-    max_sy = int(max(int(sy.max()), SEA_LEVEL_Y, max_overlay_y))
+    max_sy = int(
+        max(
+            int(sy.max()),
+            SEA_LEVEL_Y,
+            max_overlay_y,
+        )
+    )
 
     # Deterministic spatial hash coordinates for sparse underground ores
     gx = (cx * 16 + np.arange(16, dtype=np.int32))[None, None, :]
@@ -329,7 +373,8 @@ def _encode_chunk_nbt(
             sb3 = sb[None, :, :]
 
             blocks = np.zeros((16, 16, 16), dtype=np.uint8)
-            # Water above submerged terrain up to SEA_LEVEL_Y
+            # Water above submerged terrain up to sea level (inland hydrology will
+            # come from the repository hydrology channel, not a window heuristic)
             blocks[(ys > sy3) & (ys <= SEA_LEVEL_Y)] = _BLK_WATER
             # Surface block
             blocks = np.where(ys == sy3, sb3, blocks).astype(np.uint8)
@@ -352,7 +397,8 @@ def _encode_chunk_nbt(
 
             # Sparse underground ores via fast integer hash
             if np.any(deep_stone) or np.any(deep_slate):
-                h_val = ((gx * 73856093) ^ (ys * 19349663) ^ (gz * 83492791)) & 0xFFFF
+                seed_mix = np.int64((seed * 2654435761) & 0xFFFFFFFF)
+                h_val = ((gx * 73856093) ^ (ys * 19349663) ^ (gz * 83492791) ^ seed_mix) & 0xFFFF
                 blocks[deep_stone & (h_val < 380)] = _BLK_COAL_ORE
                 blocks[deep_stone & (ys < 48) & (h_val >= 380) & (h_val < 620)] = _BLK_IRON_ORE
                 blocks[deep_slate & (ys < -16) & (h_val < 95)] = _BLK_DIAMOND_ORE
@@ -403,12 +449,20 @@ def _write_region_file(path: Path, chunks: dict[tuple[int, int], bytes]) -> None
         compressed = zlib.compress(nbt_bytes, level=6)
         payload = struct.pack(">IB", len(compressed) + 1, 2) + compressed  # 2 = zlib
         sectors = math.ceil(len(payload) / 4096)
+        if sectors > 255:
+            # The 1-byte sector count cannot address >1 MiB chunks; truncating
+            # silently would corrupt the save. Fail loudly instead (external
+            # .mcc overflow chunks are a future option).
+            raise ValueError(
+                f"chunk ({local_x},{local_z}) needs {sectors} sectors (>255); "
+                "reduce world height or split the export window"
+            )
         padded = payload + bytes(sectors * 4096 - len(payload))
         body.extend(padded)
 
         idx = 4 * ((local_x & 31) + (local_z & 31) * 32)
         locations[idx : idx + 3] = sector_offset.to_bytes(3, "big")
-        locations[idx + 3] = min(255, sectors)
+        locations[idx + 3] = sectors
         struct.pack_into(">I", timestamps, idx, now)
         sector_offset += sectors
 
@@ -540,8 +594,14 @@ def _generate_vegetation_overlays(
     *,
     max_y: int,
     seed: int = 42,
+    biome_ids: np.ndarray | None = None,
+    precip_mm: np.ndarray | None = None,
 ) -> tuple[dict[tuple[int, int], list[tuple[int, int, int, int]]], int]:
-    """Generate clumped oak/birch/spruce trees, wildflowers, ferns, and grass by chunk."""
+    """Generate clumped trees, wildflowers, ferns, and grass by chunk.
+
+    Species follow the biome (jungle/acacia/cactus/spruce/oak-birch); density is
+    modulated by precipitation as an NPP proxy when the engine channel is given.
+    """
     blocks_z, blocks_x = surf_y.shape
     rng = np.random.default_rng(seed)
     overlays: dict[tuple[int, int], list[tuple[int, int, int, int]]] = {}
@@ -571,11 +631,38 @@ def _generate_vegetation_overlays(
             nval = float(forest_noise[tz, tx])
             base_prob = 0.65 if sb == _BLK_PODZOL else 0.50
             prob = max(0.05, min(0.88, base_prob + 0.45 * nval))
+            if precip_mm is not None:
+                prob *= float(np.clip(precip_mm[tz, tx] / 800.0, 0.25, 1.3))
             if float(rng.random()) > prob:
                 continue
 
             trees_placed += 1
-            if sb == _BLK_PODZOL:
+            biome = int(biome_ids[tz, tx]) if biome_ids is not None else -1
+            if biome == BIOME_DESERT:
+                # Cactus: 1-3 block column, no leaves
+                for dy in range(1, int(rng.integers(2, 4))):
+                    _put(tx, ty + dy, tz, _BLK_CACTUS)
+            elif biome == BIOME_SAVANNA:
+                # Acacia: short trunk + flat umbrella crown
+                trunk_h = int(rng.integers(4, 6))
+                for dy in range(1, trunk_h + 1):
+                    _put(tx, ty + dy, tz, _BLK_ACACIA_LOG)
+                for dz in range(-2, 3):
+                    for dx in range(-2, 3):
+                        if abs(dx) + abs(dz) <= 3:
+                            _put(tx + dx, ty + trunk_h + 1, tz + dz, _BLK_ACACIA_LEAVES)
+            elif biome == BIOME_JUNGLE:
+                # Jungle: tall trunk + broad crown
+                trunk_h = int(rng.integers(7, 11))
+                for dy in range(1, trunk_h + 1):
+                    _put(tx, ty + dy, tz, _BLK_JUNGLE_LOG)
+                for dy in (trunk_h - 1, trunk_h, trunk_h + 1):
+                    radius = 2 if dy < trunk_h + 1 else 1
+                    for dz in range(-radius, radius + 1):
+                        for dx in range(-radius, radius + 1):
+                            if abs(dx) + abs(dz) <= radius + 1 and not (dx == 0 and dz == 0):
+                                _put(tx + dx, ty + dy, tz + dz, _BLK_JUNGLE_LEAVES)
+            elif sb == _BLK_PODZOL:
                 # Spruce tree: 5-8 block trunk + conical leaves
                 trunk_h = int(rng.integers(5, 9))
                 for dy in range(1, trunk_h + 1):
@@ -679,6 +766,12 @@ def _write_preview_png(
             [92, 92, 96],  # 25 coal_ore
             [140, 124, 112],  # 26 iron_ore
             [70, 170, 175],  # 27 deepslate_diamond_ore
+            [86, 62, 38],  # 28 jungle_log
+            [58, 122, 46],  # 29 jungle_leaves
+            [108, 82, 52],  # 30 acacia_log
+            [122, 142, 62],  # 31 acacia_leaves
+            [168, 86, 42],  # 32 red_sand
+            [62, 122, 62],  # 33 cactus
         ],
         dtype=np.float32,
     )
@@ -731,8 +824,23 @@ def export_elevation_to_minecraft(
     clean: bool = True,
     mc_version: str = "1.20.4",
     write_preview: bool = True,
+    temp_c: np.ndarray | None = None,
+    precip_mm: np.ndarray | None = None,
+    world: str | None = None,
+    branch: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
+    span_km: float | None = None,
+    tier: str | None = None,
+    profile: str | None = None,
+    conditioning_sha256: str | None = None,
 ) -> MinecraftExportSummary:
-    """Export a 2D elevation raster ``(H, W)`` in meters to a playable MC Java save."""
+    """Export a 2D elevation raster ``(H, W)`` in meters to a playable MC Java save.
+
+    When ``temp_c``/``precip_mm`` (engine conditioning, same shape as the raster)
+    are given, biomes and snowline follow the climate instead of elevation bands;
+    window hydrology (D8 + priority-flood) always supplies inland rivers/lakes.
+    """
     if mc_version not in MC_VERSION_SPECS:
         supported = ", ".join(sorted(MC_VERSION_SPECS))
         raise ValueError(f"Unsupported mc_version {mc_version!r} (supported: {supported})")
@@ -818,12 +926,44 @@ def export_elevation_to_minecraft(
     biome_map[sy_4 <= SEA_LEVEL_Y + 2] = _BIOME_BEACH
     biome_map[sy_4 < SEA_LEVEL_Y] = _BIOME_OCEAN
     biome_map[sy_4 < SEA_LEVEL_Y - 18] = _BIOME_DEEP_OCEAN
+    climate_driven = temp_c is not None and precip_mm is not None
+    if climate_driven:
+        t4 = np.asarray(temp_c, dtype=np.float64)[2::4, 2::4]
+        p4 = np.asarray(precip_mm, dtype=np.float64)[2::4, 2::4]
+        e4 = elev[2::4, 2::4]
+        biome_map = climate_biome_ids(t4, p4, e4, sl_4, base_biomes=biome_map)
+        # Climate snowline: lowest elevation where the engine temperature freezes
+        cold = elev[np.asarray(temp_c) <= 0.0]
+        if cold.size > 0:
+            eff_snowline = max(SEA_LEVEL_Y + 40, int(SEA_LEVEL_Y + float(cold.min()) / v_scale))
+            surf_block[feathered_y >= eff_snowline] = _BLK_SNOW
+        # Climate surface classes on land (desert / savanna / jungle floor)
+        land4 = (e4 > 0.0) & (biome_map != _BIOME_STONY_PEAKS) & (biome_map != _BIOME_SNOWY_SLOPES)
+        desert4 = land4 & (biome_map == BIOME_DESERT)
+        badlands4 = land4 & (biome_map == BIOME_BADLANDS)
+        savanna4 = land4 & (biome_map == BIOME_SAVANNA)
+        jungle4 = land4 & (biome_map == BIOME_JUNGLE)
+        full_biome = np.repeat(np.repeat(biome_map, 4, axis=0), 4, axis=1)[:blocks_z, :blocks_x]
+        surf_block[full_biome == BIOME_DESERT] = _BLK_SAND
+        surf_block[full_biome == BIOME_BADLANDS] = _BLK_RED_SAND
+        surf_block[(full_biome == BIOME_SAVANNA) & (splat_noise < -0.2)] = _BLK_COARSE_DIRT
+        surf_block[full_biome == BIOME_JUNGLE] = _BLK_MOSS
+        del desert4, badlands4, savanna4, jungle4
+    else:
+        full_biome = np.repeat(np.repeat(biome_map, 4, axis=0), 4, axis=1)[:blocks_z, :blocks_x]
 
     overlays: dict[tuple[int, int], list[tuple[int, int, int, int]]] = {}
     trees_placed = 0
     if trees:
         overlays, trees_placed = _generate_vegetation_overlays(
-            surf_y, surf_block, slope, forest_noise, max_y=max_y, seed=seed
+            surf_y,
+            surf_block,
+            slope,
+            forest_noise,
+            max_y=max_y,
+            seed=seed,
+            biome_ids=full_biome,
+            precip_mm=precip_mm,
         )
 
     # Clean stale world files to avoid half-upgraded save conflicts (e.g. MC 26.x migration)
@@ -853,6 +993,7 @@ def export_elevation_to_minecraft(
                 max_section_y=max_section_y,
                 data_version=data_version,
                 overlay_blocks=overlays.get((cx, cz)),
+                seed=seed,
             )
             regions.setdefault((rx, rz), {})[(cx & 31, cz & 31)] = chunk_nbt
 
@@ -902,6 +1043,19 @@ def export_elevation_to_minecraft(
         trees_placed=trees_placed,
         mc_version=version_name,
         preview_path=preview_path,
+        world=world,
+        branch=branch,
+        lat=lat,
+        lon=lon,
+        span_km=span_km,
+        tier=tier,
+        profile=profile,
+        conditioning_sha256=conditioning_sha256,
+        seed=seed,
+        horizontal_m_per_block=(
+            round(span_km * 1000.0 / blocks_x, 3) if span_km is not None else None
+        ),
+        climate_driven_biomes=climate_driven,
     )
     (save_dir / "dreamulator_mc.json").write_text(
         json.dumps(summary.__dict__, indent=2), encoding="utf-8"
