@@ -61,6 +61,7 @@ def test_group_contents() -> None:
         "status",
         "export",
         "minecraft",
+        "hydrology",
         "render",
     ]
     assert _commands("canvas") == [
