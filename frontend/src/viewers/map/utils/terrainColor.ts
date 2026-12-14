@@ -1,4 +1,4 @@
-import { generateAdaptiveTerrainScale } from './colorScales'
+import { generateAdaptiveTerrainScale, terrainBinIndex } from './colorScales'
 
 export const DEFAULT_WATER_DEPTH_FACTOR = 0.5
 
@@ -15,13 +15,11 @@ export function makeTerrainColor(
 ): (elevM: number, isOcean: boolean) => [number, number, number] {
   const terrainLut = generateAdaptiveTerrainScale(elevMinM, elevMaxM, seaLevel)
   const lutSize = terrainLut.length / 4
-  const elevRange = elevMaxM - elevMinM || 1
   return function terrainColor(elevM: number, isOcean: boolean): [number, number, number] {
     // Dry below-sea-level basins (Turpan −154 m) are land, not ocean: clamp land
     // cells to the sea surface so they tint green/brown instead of blue.
     const effElev = isOcean ? elevM : Math.max(elevM, seaLevel)
-    const idx = Math.round(((effElev - elevMinM) / elevRange) * (lutSize - 1))
-    const clampedIdx = Math.max(0, Math.min(lutSize - 1, idx))
+    const clampedIdx = terrainBinIndex(effElev, elevMinM, elevMaxM, seaLevel, lutSize - 1)
     const i = clampedIdx * 4
     let r = terrainLut[i], g = terrainLut[i + 1], b = terrainLut[i + 2]
     // Water depth darkening — matches pre-refactor bakeTerrainBase behaviour.

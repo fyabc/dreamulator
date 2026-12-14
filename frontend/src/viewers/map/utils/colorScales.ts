@@ -162,9 +162,22 @@ export function generateAdaptiveTerrainScale(
   })
   colorBreaks.sort((a, b) => a.elev - b.elev)
 
+  // Pin sea level to a bin boundary: a uniform 256-bin LUT over a ~13 km range
+  // is ~51 m/bin, so rounding alone paints -0.4 m with the land colour of the
+  // bin straddling zero. Piecewise spacing keeps each side's colours exact.
+  const bins = lutSize - 1
+  const seaBin =
+    seaLevel > minElev && seaLevel < maxElev
+      ? Math.round((bins * (seaLevel - minElev)) / range)
+      : -1
   for (let i = 0; i < lutSize; i++) {
-    // Map LUT index to elevation in metres
-    const elev = minElev + (i / (lutSize - 1)) * range
+    // Map LUT index to elevation in metres (sea pinned at bin seaBin)
+    const elev =
+      seaBin > 0 && seaBin < bins
+        ? i < seaBin
+          ? minElev + (i / seaBin) * (seaLevel - minElev)
+          : seaLevel + ((i - seaBin) / (bins - seaBin)) * (maxElev - seaLevel)
+        : minElev + (i / bins) * range
 
     // Find surrounding color stops
     let lower = colorBreaks[0]
@@ -187,6 +200,35 @@ export function generateAdaptiveTerrainScale(
   }
 
   return lut
+}
+
+/**
+ * LUT bin index for a height, with sea level pinned to a bin boundary so
+ * sub-bin heights keep their own side's colour (mirror of the piecewise LUT
+ * spacing in generateAdaptiveTerrainScale; consumers must not round a uniform
+ * normalized height, which mispaints near-sea cells by up to half a bin).
+ */
+export function terrainBinIndex(
+  height: number,
+  minElev: number,
+  maxElev: number,
+  seaLevel: number,
+  bins: number,
+): number {
+  const range = maxElev - minElev || 1
+  if (seaLevel <= minElev || seaLevel >= maxElev) {
+    return Math.max(0, Math.min(bins, Math.round((bins * (height - minElev)) / range)))
+  }
+  const seaBin = Math.round((bins * (seaLevel - minElev)) / range)
+  if (height < seaLevel) {
+    const span = seaLevel - minElev || 1
+    return Math.max(0, Math.min(seaBin - 1, Math.floor(((height - minElev) / span) * seaBin)))
+  }
+  const span = maxElev - seaLevel || 1
+  return Math.max(
+    seaBin,
+    Math.min(bins, seaBin + Math.floor(((height - seaLevel) / span) * (bins - seaBin))),
+  )
 }
 
 // ---------------------------------------------------------------------------

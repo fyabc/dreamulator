@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import type { ElevationFrame } from '../projects/elevationProject'
-import { generateAdaptiveTerrainScale } from './map/utils/colorScales'
+import { generateAdaptiveTerrainScale, terrainBinIndex } from './map/utils/colorScales'
 import { globeRegionBasis, globeRegionBlend } from './map/utils/globeRegionDetail'
 import type { ElevationRaster } from './packs/elevationRaster'
 
@@ -18,10 +18,9 @@ export default function GlobeRegionMaterial({ map, detail }: { map: THREE.Textur
     const { min, max, sea } = frame
     const lut = generateAdaptiveTerrainScale(min, max, sea)
     const bins = lut.length / 4 - 1
-    const inverseRange = 1 / (max - min || 1)
     const pixels = new Uint8Array(values.length * 4)
     values.forEach((value, index) => {
-      const offset = 4 * Math.round(bins * THREE.MathUtils.clamp((value - min) * inverseRange, 0, 1))
+      const offset = 4 * terrainBinIndex(value, min, max, sea, bins)
       pixels[index * 4] = lut[offset]
       pixels[index * 4 + 1] = lut[offset + 1]
       pixels[index * 4 + 2] = lut[offset + 2]

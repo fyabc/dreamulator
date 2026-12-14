@@ -194,7 +194,10 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     queryKey: ['refinementRepoWindow', world, planet, branch, lat, lon, spanKm, selectedTier],
     enabled: !staticMode && (selectedTier === '90m' || selectedTier === '30m'),
     retry: false,
-    staleTime: Infinity,
+    // Repository tiles can be re-refined outside this page (CLI/server jobs);
+    // an infinite staleTime would keep showing the first-fetch coastline.
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const blob = await api.getRefinementRepoWindow(world, planet, lat, lon, spanKm, selectedTier, 512, branch)
       if (!blob) return null
@@ -221,7 +224,8 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     queryKey: ['refinementConditioningWindow', world, planet, branch, lat, lon, spanKm, condTier, staticMode],
     enabled: condTier !== null && (staticMode ? condTier === '90m' : condTier === '90m' || condTier === '30m'),
     retry: false,
-    staleTime: Infinity,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const blob = await api.getRefinementConditioningWindow(
         world, planet, lat, lon, spanKm, staticMode ? 'browser' : condTier!, 512, branch,

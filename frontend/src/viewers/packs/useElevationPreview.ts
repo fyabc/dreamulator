@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { generateAdaptiveTerrainScale } from '../map/utils/colorScales'
+import { generateAdaptiveTerrainScale, terrainBinIndex } from '../map/utils/colorScales'
 import type { ElevationRaster } from './elevationRaster'
 
 /**
@@ -32,7 +32,7 @@ export function useElevationPreview<T>(
     const lut = generateAdaptiveTerrainScale(min, max, sea)
     const bins = lut.length / 4 - 1
     raster.values.forEach((height, index) => {
-      const offset = 4 * Math.round(bins * Math.max(0, Math.min(1, (height - min) / (max - min || 1))))
+      const offset = 4 * terrainBinIndex(height, min, max, sea, bins)
       image.data[index * 4] = lut[offset]
       image.data[index * 4 + 1] = lut[offset + 1]
       image.data[index * 4 + 2] = lut[offset + 2]
