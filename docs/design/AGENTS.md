@@ -116,6 +116,7 @@ design/
 `map/`：
 
 - `terrain-truth-model.md` — 高程 truth 与派生数据模型：truth 契约、兼容行为与未完成的升格流程。
+- `browser-local-3d.md` — 浏览器局地 3D 体素视图（类 MC 免安装）：几何源、流式加载与验收。
 - `canvas-conditioning-structure.md` — 画布条件场的构造结构需求与采用范围。
 - `canvas-glacial-landforms.md` — 画布覆冰与冰川地貌。
 - `canvas-erosion-deposition.md` — 画布二次侵蚀、沉积与溢口切穿。
@@ -129,6 +130,7 @@ design/
 `civilization/`：
 
 - `civilization-layer.md` — 文明层事件溯源与状态机的 Phase 3C 设计。
+- `city-generation.md` — 城市生成：摇篮候选到聚落与街区两期方案、约束与验收。
 
 `frontend/`：
 
