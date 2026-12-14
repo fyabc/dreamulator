@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797199175571,
+  "lastUpdate": 1797272159083,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1384,6 +1384,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000913253540851765",
             "extra": "mean: 5.0393966000001456 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "1208337f3d268bd7b77d125164e1f7f80fc80934",
+          "message": "docs: multi-end consistency principles and static capability matrix\n\nRecord six multi-end principles in the root agent rules (static flow\ncompleteness as a hard constraint, single core consumed across ends, explicit\ncapability tiers and degradation, one creation/template entry, IO vs physics\naccounting in profiles, cross-end reproducibility) and add the factual\nappendix: a three-end capability matrix, the static dead-end list, and the\ntwin-implementation inventory with convergence debt.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-15T02:13:56+08:00",
+          "tree_id": "8a3e187e209eec2130f2b1d627e94a3cd650de1a",
+          "url": "https://github.com/fyabc/dreamulator/commit/1208337f3d268bd7b77d125164e1f7f80fc80934"
+        },
+        "date": 1797272158537,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.1762076888541415,
+            "unit": "iter/sec",
+            "range": "stddev: 0.21105643655343237",
+            "extra": "mean: 314.8408724999854 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.3183184881148273,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6843320408821998",
+            "extra": "mean: 431.34711866666936 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1209.8879789044279,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000670050489417405",
+            "extra": "mean: 826.5227999913805 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 239.74910735407832,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00030165416372576796",
+            "extra": "mean: 4.171027000001004 msec\nrounds: 5"
           }
         ]
       }
