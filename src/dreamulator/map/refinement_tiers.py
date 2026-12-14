@@ -39,6 +39,10 @@ if TYPE_CHECKING:
 
 RefinementMode = Literal["blend", "redraw"]
 
+#: Output-pixel halo requested around each redraw tile; decoder/base edge
+#: padding artifacts stay inside it and are cropped away (seam-free borders).
+REDRAW_HALO_PX = 64
+
 
 @dataclass(frozen=True)
 class TierSpec:
@@ -182,16 +186,34 @@ world = WorldPipeline.from_pretrained(
     cache_limit=2 << 30,
 )
 world.to(device)
-world.set_cond_snr([5.0, 1.0, 1.0, 1.0, 1.0])
+# Upstream mixes cos(atan(snr))*conditioning + sin(atan(snr))*noise: SMALLER snr
+# means STRONGER conditioning. The value comes from the canvas chain's
+# DEFAULT_GENERATION (single calibration source); a large elevation snr here
+# lets the model ignore the coast and generate synthetic mountains.
+world.set_cond_snr(req["cond_snr"])
 report("conditioning", 0)
-if block_origin is None:
-    world.set_periodic_conditioning_imports(channels, rebuild=False)
-else:
+pad = int(req["edge_padding_cells"])
+defaults = {int(k): v for k, v in req["cond_defaults"].items()}
+if req.get("import_scope") == "chart":
+    # Redraw: import the WHOLE chart edge-padded so every run sees identical
+    # true conditioning on overlapping coarse cells; with the globally keyed
+    # noise this makes independent per-tile runs agree at shared boundaries
+    # (block-scoped imports truncate the context and leave seam lines).
     for channel, values in channels.items():
         world.set_custom_conditioning_import(
-            channel, values,
-            origin_i=int(block_origin[0]), origin_j=int(block_origin[1]),
-            periodic=False, rebuild=False,
+            channel, np.pad(values, pad, mode="edge"),
+            origin_i=-pad, origin_j=-pad,
+            default_value=defaults[channel], periodic=False, rebuild=False,
+        )
+elif block_origin is None:
+    world.set_periodic_conditioning_imports(channels, rebuild=False)
+else:
+    # Blend: block footprint + edge pad (detail is faded over the truth base).
+    for channel, values in channels.items():
+        world.set_custom_conditioning_import(
+            channel, np.pad(values, pad, mode="edge"),
+            origin_i=int(block_origin[0]) - pad, origin_j=int(block_origin[1]) - pad,
+            default_value=defaults[channel], periodic=False, rebuild=False,
         )
 h5_path = Path(req["h5_path"])
 h5_path.parent.mkdir(parents=True, exist_ok=True)
@@ -284,6 +306,8 @@ def make_td_tile_provider(
     if tier.model_id is None:
         return make_truth_tile_provider(planet_dir, pixels_per_cell=tier.pixels_per_cell)
 
+    from dreamulator.map.td_canvas_build import DEFAULT_GENERATION
+    from dreamulator.map.td_canvas_worker import CHANNELS
     from dreamulator.media.terrain_refine import search_td_checkout
 
     repo = td_repo if td_repo is not None else search_td_checkout([Path.cwd()])
@@ -317,17 +341,31 @@ def make_td_tile_provider(
     ) -> tuple[np.ndarray, dict[str, Any]]:
         ppc = tier.pixels_per_cell
         sigma_px = max(1.0, (preserve_wavelength_km * 1000.0) / (2.0 * tier.output_m))
-        halo_px = int(np.ceil(3.0 * sigma_px)) if truth_provider is not None else 0
+        # Redraw requests a halo beyond the tile so decoder/base box-edge
+        # padding artifacts land in the discarded halo, not on the tile border
+        # (seam lines); blend uses its preserve-wavelength halo instead.
+        halo_px = int(np.ceil(3.0 * sigma_px)) if truth_provider is not None else REDRAW_HALO_PX
         chart_npz = conditioning_dir / f"{chart.chart_id}.npz"
         block_npz = conditioning_dir / chart.chart_id / f"r{tile_row:04d}_c{tile_col:04d}.npz"
         block_origin: tuple[int, int] | None = None
-        if block_npz.is_file() and blocks_manifest is not None:
+        # Redraw imports the whole chart (seam-free across independent runs);
+        # blend keeps the block footprint for its halo'd detail extraction.
+        import_scope = "chart" if truth_provider is None else "block"
+        if import_scope == "block" and block_npz.is_file() and blocks_manifest is not None:
             block_halo_px = int(blocks_manifest["halo_cells"]) * ppc
             if halo_px <= block_halo_px:
                 chart_npz = block_npz
                 halo_cells = int(blocks_manifest["halo_cells"])
                 block_origin = (r0_cell - halo_cells, c0_cell - halo_cells)
-        h5_path = cache_root / f"{chart.chart_id}.h5"
+        # Per-tile cache file: the indirect HDF5 cache keys the coarse field by
+        # chart+seed+params, NOT by conditioning content, so a per-chart file
+        # leaks one window's import footprint (edge-replicated constants) into
+        # every later window on the same chart.
+        # Cache key includes scope+halo: the indirect cache ignores conditioning
+        # content and box size, so changing either must not reuse stale fields.
+        h5_path = cache_root / (
+            f"{chart.chart_id}_r{tile_row:04d}_c{tile_col:04d}_{import_scope}_h{halo_px}.h5"
+        )
         with tempfile.TemporaryDirectory(prefix="dreamulator-td-tile-") as tmp:
             tmp_dir = Path(tmp)
             req_path = tmp_dir / "req.json"
@@ -338,6 +376,10 @@ def make_td_tile_provider(
                     {
                         "model_id": tier.model_id,
                         "seed": seed,
+                        "cond_snr": list(DEFAULT_GENERATION["cond_snr"]),
+                        "edge_padding_cells": int(DEFAULT_GENERATION["edge_padding_cells"]),
+                        "cond_defaults": {str(ch): default for _, ch, _, default in CHANNELS},
+                        "import_scope": import_scope,
                         "block_origin": list(block_origin) if block_origin is not None else None,
                         "chart_npz": str(chart_npz.resolve()),
                         "h5_path": str(h5_path.resolve()),
@@ -376,7 +418,7 @@ def make_td_tile_provider(
                 dtype=np.float32,
             )
         else:
-            final_arr = td_halo
+            final_arr = td_halo[halo_px:-halo_px, halo_px:-halo_px] if halo_px else td_halo
 
         return final_arr, {
             "tier": tier.tier_id,

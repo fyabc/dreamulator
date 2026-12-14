@@ -76,3 +76,51 @@ def test_truth_tile_provider_populates_store_and_queries(tmp_path: Path) -> None
     )
     assert res.tiles_computed > 0
     np.testing.assert_allclose(res.elevation_m, 500.0, atol=1e-3)
+
+
+def test_td_tile_worker_uses_canvas_conditioning_calibration() -> None:
+    import math
+
+    from dreamulator.map.refinement_tiers import _TD_TILE_WORKER
+    from dreamulator.map.td_canvas_build import DEFAULT_GENERATION
+
+    # The worker must read the shared calibration, not hardcode its own snr.
+    assert 'world.set_cond_snr(req["cond_snr"])' in _TD_TILE_WORKER
+    # Upstream mixes cos(atan(snr))*cond + sin(atan(snr))*noise: the elevation
+    # snr must keep conditioning dominant (weight > 0.9), else coasts vanish.
+    weight = math.cos(math.atan(DEFAULT_GENERATION["cond_snr"][0]))
+    assert weight > 0.9
+
+
+def test_td_tile_worker_pads_conditioning_context_like_canvas() -> None:
+    from dreamulator.map.refinement_tiers import _TD_TILE_WORKER
+
+    # Bare block footprints leave the coarse U-Net context on synthetic Perlin;
+    # the worker must edge-pad like td_canvas_worker and shift the origin.
+    assert 'np.pad(values, pad, mode="edge")' in _TD_TILE_WORKER
+    assert "origin_i=int(block_origin[0]) - pad" in _TD_TILE_WORKER
+    assert "default_value=defaults[channel]" in _TD_TILE_WORKER
+
+
+def test_td_tile_cache_is_per_tile_not_per_chart() -> None:
+    import inspect
+
+    from dreamulator.map.refinement_tiers import make_td_tile_provider
+
+    # The indirect HDF5 coarse cache ignores conditioning content; a per-chart
+    # file leaks one window's import footprint into later windows.
+    src = inspect.getsource(make_td_tile_provider)
+    assert "_r{tile_row:04d}_c{tile_col:04d}_{import_scope}_h{halo_px}.h5" in src
+
+
+def test_redraw_imports_whole_chart_for_seam_free_tiles() -> None:
+    import inspect
+
+    from dreamulator.map.refinement_tiers import _TD_TILE_WORKER, make_td_tile_provider
+
+    # Independent per-tile runs must see identical conditioning on overlapping
+    # coarse cells: redraw imports the whole edge-padded chart, not a block.
+    src = inspect.getsource(make_td_tile_provider)
+    assert 'import_scope = "chart" if truth_provider is None else "block"' in src
+    assert 'req.get("import_scope") == "chart"' in _TD_TILE_WORKER
+    assert "origin_i=-pad, origin_j=-pad" in _TD_TILE_WORKER
