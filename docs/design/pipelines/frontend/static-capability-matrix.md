@@ -1,0 +1,68 @@
+# 多端能力矩阵与单核心清单
+
+> 状态：已实现现状参考（2026-12-14 调查立档）；现行实现见各引用文件。
+> 未实现：矩阵中「静态死端」各条的收敛、孪生实现的单核心化（登记于路线图与执行台）。
+> 原则正文在根 `AGENTS.md`「多端一致性」节；本文是它的事实附表。
+
+## 1. 三端能力矩阵
+
+静态 = `VITE_STATIC_MODE=true`（GitHub Pages，无后端）；API = 本地/服务器 FastAPI；CLI = 本地命令行。
+模式门在 `frontend/src/api/mode.ts`，统一客户端逐方法委托 `frontend/src/api/client.ts` 与
+`frontend/src/api/staticClient.ts`，静态数据由 `scripts/release/export_static.py` 预导出。
+
+| 流程 | 静态 | API | CLI | 依赖与静态阻塞点 |
+|---|---|---|---|---|
+| 世界创建（高度图导入/模板/恢复备份） | 可（IndexedDB 快照） | 可 | 可 | 浏览器解码即可；模板来自 starter-templates.json |
+| 引擎全量 build（天文/地质/气候/生态/文明） | 发布/模板世界不可；浏览器高度图世界可「仅气候」build | 可 | 可 | 地质/生态/文明只有 Python 引擎；TS 侧无对应引擎 |
+| 气候实验台 | 可（发布世界 ≤20k 格、浏览器世界 ≤200k 格） | 可 | 可 | TS 快速气候核心 + Pyodide 网格；存分支/采纳仅 API |
+| 球体 3D + 天空星历 | 可（Pyodide worker 算天空） | 可 | 部分 | 星系邻域为静态 stub |
+| 2D 地图/图层/区域裁切 | 可 | 可 | 可 | 预导出 msgpack/PNG |
+| 地形细化 | 可（浏览器 ONNX + WebGPU，span 45–184 km、选区 ≤550 km） | 可（服务器 torch） | 可 | 服务器任务端点静态抛 notAvailable，浏览器路径替代 |
+| 水文/河流图层 | 不可 | 可 | 可 | numba 路由只有 Python，无 TS/WASM 实现 |
+| 文明地图 | 只读 | 全功能 | 全功能 | 写操作静态抛错 |
+| AI 叙述 | 不可（入口隐藏） | 可 | 可 | 服务器 LLM 调用 |
+| MC 导出/画布/区域包 | 无前端 UI | 包 QA 只读 | 可 | Python 实现，前端无对应页面 |
+| 参数实验台 | 不可 | 可 | 部分 | 无静态委托 |
+
+静态导出已覆盖：世界/分支/恒星/行星/气候/生态/文明领土/文档/地图栅格与网格/气候包/
+td-source/起始模板/气候求解器 zip。未覆盖：build 任务、参数实验台、快照归档、区域包、
+细化仓库瓦片与任务、展示栅格 dem16 与瓦片、本地分支、叙述。
+
+## 2. 静态死端清单（收敛债）
+
+1. 发布/模板世界的引擎 build 与任务网格（staticClient 抛 notAvailable）。
+2. 模板世界在静态不能生成地形（creationKind starter 时 browserHeightmap 返回 null）。
+3. 创建/删除世界、校验、分支创建删除（静态抛错；浏览器高度图创建除外）。
+4. 气候 trial 存分支与采纳（仅 API）。
+5. 叙述入口隐藏、流式报错。
+6. 通用导入页静态守卫。
+7. 区域包 QA 页与包高程/条件/河流探针（无静态镜像）。
+8. 服务器细化任务与仓库窗口端点（静态返回 null；浏览器细化已替代任务路径）。
+9. 水文图层与河流叠置（浏览器管线不算河）。
+10. 参数实验台（无静态委托）。
+11. 行星详情拒绝、世界快照下载 URL 为 null。
+12. 文明地图编辑锁定。
+13. 实验性 EPS 预览需 dev 旗标（有意保留）。
+14. 陈旧文案：30m 浏览器包已发布，staticClient 仍描述为不可用。
+
+## 3. 单核心与孪生实现清单
+
+**已统一**：快速气候求解器只在 TS（`frontend/src/climate-core/`），Python 经
+`map/fast_climate.py` + `node_climate.mjs` 子进程消费，浏览器同模块；气候实验台同核；
+CVT 网格生成只有一份 Python 实现、浏览器经 Pyodide 运行；色标数据单源 `map/palettes.json`
+（前端经 vite alias 消费）。
+
+**孪生实现（常量手抄，漂移债）**：
+
+| 算法 | Python | TS | 风险 |
+|---|---|---|---|
+| Köppen 分类 | `engine/climate_physics.py` koppen_classify | `viewers/map/koppenDownscale.ts` | 阈值手抄（18/−3/−38/22 °C 等） |
+| Hamon PET / UCC 描述子 | `climate_physics.py`、`map/ucc.py` | `climate-core/uccDescriptors.ts` | 公式常量重复 |
+| TD 细化前后处理 | `media/terrain_refine.py`、`terrain_blend.py` | `packs/terrainConditions.ts`、`terrainBlend.ts` | 海平面递减率、coarse km、DCT blend、seed 界各抄一份；权重同族不同格式 |
+| 高程 PNG codec | `map/elevation_codec.py` | `packs/elevationRaster.ts` | 16 位量程与默认值重复 |
+| 窗口坐标换算 | `region_export.region_window` 逆 | `packs/packCoords.ts`（自认 frontend twin） | cos(lat) 缩放重复 |
+| 色标插值数学 | `map/palettes.py` | `colorScales.ts` | 要求逐字节同色，数学逐语言重写 |
+
+**单端独有（静态缺能力，非重复）**：水文路由（numba）、地质 DAG、生态/文明分类、
+MC 导出与画布链。收敛方向见根 AGENTS.md 原则 2/3：要么移植单核心（WASM/TS），
+要么预导出产物补静态路径，不允许第三份轻量实现。
