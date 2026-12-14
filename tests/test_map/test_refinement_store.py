@@ -137,3 +137,48 @@ def test_query_window_caches_reuses_and_handles_antimeridian_and_boundaries(
         blend_boundaries=False,
     )
     assert res_local.charts_used == ("mid_n",)
+
+
+def test_conditioning_query_bypasses_elevation_tile_cache(tmp_path: Path) -> None:
+    """A conditioning-channel query must read its provider, not cached elevation tiles."""
+    grid = make_global_grid(6371.0)
+    store = RefinementStore(
+        tmp_path / "repo",
+        grid,
+        planet_id="planet_test",
+        tile_cells=4,
+        pixels_per_cell=16,
+    )
+    provider = _make_provider(16)
+    store.query_window(
+        0.0, 10.0, 150.0, tier_id="90m", profile_id="default", provider=provider, output_px=64
+    )
+    coverage_before = store.coverage_summary("90m", "default")
+    assert coverage_before != {}
+
+    def climate_provider(
+        chart: RefinementChartSpec,
+        tile_row: int,
+        tile_col: int,
+        r0_cell: int,
+        c0_cell: int,
+        r1_cell: int,
+        c1_cell: int,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
+        tile_px = (r1_cell - r0_cell) * 16
+        return np.full((tile_px, tile_px), 25.0, dtype=np.float32), {"source": "climate-test"}
+
+    res = store.query_window(
+        0.0,
+        10.0,
+        150.0,
+        tier_id="90m",
+        profile_id="default",
+        provider=climate_provider,
+        output_px=64,
+        cache_tiles=False,
+    )
+    np.testing.assert_allclose(res.elevation_m, 25.0, rtol=1e-5)
+    assert res.tiles_hit == 0
+    # The bypass neither reads nor writes the elevation tile store.
+    assert store.coverage_summary("90m", "default") == coverage_before

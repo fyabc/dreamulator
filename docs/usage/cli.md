@@ -348,6 +348,8 @@ dreamulator guard archive demo --limit 20
 | `region refine` | 全球细化仓库 | 在固定全球格网上按指定档位（`90m` / `30m`）细化窗口并落盘缓存瓦片。 |
 | `region status` | 全球细化仓库 | 查看条件场状态及各图块在指定档位下已落盘的瓦片数量。 |
 | `region export` | 全球细化仓库 | 从仓库按任意经纬度与边长裁切导出区域高程栅格与元数据。 |
+| `region hydrology` | 全球细化仓库 | 计算窗口的水文通道（河道/常年河/湖泊）并按指纹落盘复用。 |
+| `region minecraft` | 全球细化仓库 | 把仓库窗口导出为 Minecraft Java 存档（气候群系 + 水文 + 溯源护照）。 |
 | `region pack` | 单个区域 | 从世界高程与气候取样一个方形区域数据包。 |
 | `region build` | 单个区域 | 数据包的高清地形：terrain-diffusion 细化加水文（SPL 程序化侵蚀已于 2026-11-08 退役） |
 | `canvas …` | 全球画布 | 整块大陆的 90 m 画布链：规划、生成、侵蚀、水文、裁窗和总览图 |

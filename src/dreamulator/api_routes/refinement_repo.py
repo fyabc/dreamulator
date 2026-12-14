@@ -5,14 +5,20 @@ from __future__ import annotations
 import io
 import json
 import shutil
+import tempfile
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from dreamulator.map.refinement_grid import conditioning_dir_for, store_dir_for
+from dreamulator.map.refinement_grid import (
+    make_global_grid_for,
+    resolve_conditioning_dir,
+    store_dir_for,
+)
 from dreamulator.map.refinement_store import RefinementStore, TileProvider
 from dreamulator.map.refinement_tiers import (
     REFINEMENT_TIERS,
@@ -20,9 +26,6 @@ from dreamulator.map.refinement_tiers import (
     make_truth_tile_provider,
 )
 from dreamulator.world_manager import WorldManager
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 router = APIRouter(prefix="/api/worlds", tags=["refinement-repo"])
 _manager = WorldManager()
@@ -89,7 +92,7 @@ def _conditioning_entries(pdir: Path) -> list[ConditioningInfo]:
     for spec in REFINEMENT_TIERS.values():
         if spec.tier_id == "truth":
             continue
-        cdir = conditioning_dir_for(pdir, spec.tier_id)
+        cdir = resolve_conditioning_dir(pdir, spec.tier_id)
         manifest_path = cdir / "conditioning.json"
         blocks_manifest = load_blocks_manifest(cdir)
         global_prepared = manifest_path.is_file()
@@ -263,7 +266,7 @@ def prepare_refinement_conditioning(
     """Materialize conditioning of one tier: whole planet, or just a selection's blocks."""
     from dreamulator.map.refinement_grid import (
         build_global_conditioning,
-        conditioning_dir_for,
+        resolve_conditioning_dir,
         store_dir_for,
     )
     from dreamulator.map.refinement_store import RefinementStore
@@ -279,7 +282,7 @@ def prepare_refinement_conditioning(
     if scope not in ("global", "window"):
         raise HTTPException(status_code=422, detail="scope must be 'global' or 'window'")
     planet_dir = _planet_dir(world_name, planet_id, branch)
-    cond_dir = conditioning_dir_for(planet_dir, tier_spec.tier_id)
+    cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
     if scope == "window":
         if lat is None or lon is None or span_km is None:
             raise HTTPException(status_code=422, detail="window scope needs lat, lon and span_km")
@@ -325,14 +328,6 @@ def prepare_refinement_conditioning(
     }
 
 
-def make_global_grid_for(planet_dir: Path, coarse_km: float) -> Any:
-    """Grid of a planet from its truth radius, for opening a store before any refine."""
-    from dreamulator.map.refinement_grid import make_global_grid
-
-    meta = json.loads((planet_dir / "terrain" / "truth.json").read_text(encoding="utf-8"))
-    return make_global_grid(float(meta["radius_km"]), coarse_km=coarse_km)
-
-
 @router.delete(
     "/{world_name}/maps/{planet_id}/refinement-repo/conditioning/{tier}/{chart_id}/{tile_row}/{tile_col}"
 )
@@ -348,8 +343,8 @@ def delete_refinement_conditioning_block(
     """Drop one prepared conditioning block."""
     from dreamulator.map.refinement_grid import (
         conditioning_block_path,
-        conditioning_dir_for,
         load_blocks_manifest,
+        resolve_conditioning_dir,
     )
 
     try:
@@ -357,7 +352,7 @@ def delete_refinement_conditioning_block(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     pdir = _planet_dir(world_name, planet_id, branch)
-    cdir = conditioning_dir_for(pdir, tier)
+    cdir = resolve_conditioning_dir(pdir, tier)
     path = conditioning_block_path(cdir, chart_id, tile_row, tile_col)
     if not path.is_file():
         return {"deleted": False}
@@ -382,14 +377,14 @@ def delete_refinement_conditioning(
     branch: str | None = None,
 ) -> dict[str, object]:
     """Drop a prepared conditioning field; tiles derived from it become stale."""
-    from dreamulator.map.refinement_grid import conditioning_dir_for
+    from dreamulator.map.refinement_grid import resolve_conditioning_dir
 
     try:
         get_tier(tier)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     pdir = _planet_dir(world_name, planet_id, branch)
-    cdir = conditioning_dir_for(pdir, tier)
+    cdir = resolve_conditioning_dir(pdir, tier)
     if not cdir.is_dir():
         return {"deleted": False}
     if cdir == pdir / "refinement" / "conditioning":
@@ -472,10 +467,10 @@ def refine_refinement_window(
     """Refine a window into the unified refinement tile repository."""
     from dreamulator.map.refinement_grid import (
         build_global_conditioning,
-        conditioning_dir_for,
         conditioning_fingerprint,
         fingerprint_matches,
         load_global_conditioning,
+        resolve_conditioning_dir,
         store_dir_for,
     )
     from dreamulator.map.refinement_store import RefinementStore
@@ -483,7 +478,7 @@ def refine_refinement_window(
 
     tier_spec = get_tier(tier)
     planet_dir = _planet_dir(world_name, planet_id, branch)
-    cond_dir = conditioning_dir_for(planet_dir, tier_spec.tier_id)
+    cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
     fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
     if (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = load_global_conditioning(cond_dir)
@@ -639,7 +634,7 @@ def get_refinement_conditioning_window(
     branch: str | None = None,
 ) -> Response:
     """Preview the prepared conditioning elevation of a tier over a window (.npy)."""
-    from dreamulator.map.refinement_grid import conditioning_dir_for, load_blocks_manifest
+    from dreamulator.map.refinement_grid import load_blocks_manifest, resolve_conditioning_dir
     from dreamulator.map.refinement_tiers import make_conditioning_tile_provider
 
     try:
@@ -649,11 +644,84 @@ def get_refinement_conditioning_window(
     if tier_spec.tier_id == "truth":
         return Response(status_code=204)
     pdir = _planet_dir(world_name, planet_id, branch)
-    cdir = conditioning_dir_for(pdir, tier_spec.tier_id)
+    cdir = resolve_conditioning_dir(pdir, tier_spec.tier_id)
     has_blocks = load_blocks_manifest(cdir) is not None
     has_chart = (cdir / "eq.npz").is_file()
     if not has_blocks and not has_chart:
         return Response(status_code=204)
+    out_px = max(64, min(1024, size))
+    # The conditioning preview must sample the input field, never reuse or
+    # write persisted refinement tiles (which would show refined terrain).
+    # Belt-native cells are anisotropic in ground km (E-W stretches with
+    # 1/cos(lat)); registering them on the square selection would stretch the
+    # displayed grid. Sample square tangent coarse cells (pixels_per_cell=1,
+    # bilinear between cell centres) in a throwaway store, then upscale.
+    with tempfile.TemporaryDirectory(prefix="dreamulator-cond-preview-") as tmp:
+        preview_store = RefinementStore(
+            Path(tmp),
+            make_global_grid_for(pdir, tier_spec.coarse_km),
+            planet_id=pdir.name,
+            conditioning_sha256="",
+            pixels_per_cell=1,
+        )
+        provider = make_conditioning_tile_provider(
+            cdir,
+            tier_id=tier_spec.tier_id,
+            pixels_per_cell=1,
+            tile_cells=preview_store.tile_cells,
+        )
+        res = preview_store.query_window(
+            lat,
+            lon,
+            span_km,
+            tier_id=tier_spec.tier_id,
+            profile_id="default",
+            provider=provider,
+            cache_tiles=False,
+        )
+    side = res.elevation_m.shape[0]
+    factor = max(1, out_px // side)
+    elev = np.repeat(np.repeat(res.elevation_m, factor, 0), factor, 1)[:out_px, :out_px]
+    buf = io.BytesIO()
+    np.save(buf, elev.astype(np.float32))
+    return Response(content=buf.getvalue(), media_type="application/octet-stream")
+
+
+@router.get("/{world_name}/maps/{planet_id}/refinement-repo/hydrology-window")
+def get_refinement_hydrology_window(
+    world_name: str,
+    planet_id: str,
+    lat: float,
+    lon: float,
+    span_km: float = 120.0,
+    tier: str = "90m",
+    size: int = 512,
+    branch: str | None = None,
+) -> Response:
+    """Regional hydrology of a window (.npz): channels/perennial/lakes/accumulation.
+
+    Computed with the canvas S2 routing family and a Turc–Pike runoff weight from
+    the repository conditioning; cached per (tier, window, elevation fingerprint).
+    """
+    from dreamulator.map.refinement_grid import load_blocks_manifest
+    from dreamulator.map.refinement_tiers import (
+        make_conditioning_tile_provider,
+        make_truth_tile_provider,
+    )
+    from dreamulator.map.region_hydrology import (
+        compute_region_hydrology,
+        conditioning_climate_sha,
+        hydrology_dir_for,
+        load_hydrology,
+        store_hydrology,
+        window_fingerprint,
+    )
+
+    try:
+        tier_spec = get_tier(tier)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    pdir = _planet_dir(world_name, planet_id, branch)
     repo_dir = store_dir_for(pdir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
         RefinementStore.open(repo_dir)
@@ -666,39 +734,71 @@ def get_refinement_conditioning_window(
             pixels_per_cell=tier_spec.pixels_per_cell,
         )
     )
-    provider = make_conditioning_tile_provider(
-        cdir,
-        tier_id=tier_spec.tier_id,
-        pixels_per_cell=store.pixels_per_cell,
-        tile_cells=store.tile_cells,
-    )
     out_px = max(64, min(1024, size))
-    orig_put = store.put_tile
-    orig_has = store.has_tile
-
-    def _noop_put(*_args: Any, **_kwargs: Any) -> Any:
-        return None
-
-    def _no_tile(*_args: Any, **_kwargs: Any) -> bool:
-        # The conditioning preview must sample the input field, never reuse
-        # persisted refinement tiles (which would show refined terrain).
-        return False
-
-    store.put_tile = _noop_put  # type: ignore[method-assign]
-    store.has_tile = _no_tile  # type: ignore[method-assign]
-    try:
-        res = store.query_window(
-            lat,
-            lon,
-            span_km,
-            tier_id=tier_spec.tier_id,
-            profile_id="default",
-            provider=provider,
-            output_px=out_px,
+    res = store.query_window(
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id="default",
+        provider=make_truth_tile_provider(pdir, pixels_per_cell=store.pixels_per_cell),
+        output_px=out_px,
+    )
+    elev = res.elevation_m
+    cdir = resolve_conditioning_dir(pdir, tier_spec.tier_id)
+    key = window_fingerprint(elev, lat, lon, span_km, conditioning_climate_sha(cdir))
+    hdir = hydrology_dir_for(pdir, tier_spec.tier_id)
+    hyd = load_hydrology(hdir, key)
+    if hyd is None:
+        temp_c = precip_mm = None
+        if (cdir / "eq.npz").is_file() or load_blocks_manifest(cdir) is not None:
+            channels = {}
+            for channel in ("temperature_sea_level_c", "precipitation_mm"):
+                provider = make_conditioning_tile_provider(
+                    cdir,
+                    tier_id=tier_spec.tier_id,
+                    pixels_per_cell=store.pixels_per_cell,
+                    tile_cells=store.tile_cells,
+                    channel=channel,
+                )
+                channels[channel] = store.query_window(
+                    lat,
+                    lon,
+                    span_km,
+                    tier_id=tier_spec.tier_id,
+                    profile_id="default",
+                    provider=provider,
+                    output_px=out_px,
+                    cache_tiles=False,
+                ).elevation_m
+            temp_c = channels["temperature_sea_level_c"]
+            precip_mm = channels["precipitation_mm"]
+        hyd = compute_region_hydrology(
+            elev,
+            km_per_px=span_km / out_px,
+            temp_c=temp_c,
+            precip_mm=precip_mm,
         )
-    finally:
-        store.put_tile = orig_put  # type: ignore[method-assign]
-        store.has_tile = orig_has  # type: ignore[method-assign]
+        store_hydrology(
+            hdir,
+            key,
+            hyd,
+            meta={
+                "lat": lat,
+                "lon": lon,
+                "span_km": span_km,
+                "tier": tier_spec.tier_id,
+                "size": out_px,
+            },
+        )
     buf = io.BytesIO()
-    np.save(buf, res.elevation_m.astype(np.float32))
+    np.savez_compressed(
+        buf,
+        channels=hyd.channels,
+        perennial=hyd.perennial,
+        lakes=hyd.lakes,
+        lake_level_m=hyd.lake_level_m.astype(np.float32),
+        accumulation=hyd.accumulation.astype(np.float32),
+        runoff_mm=hyd.runoff_mm.astype(np.float32),
+    )
     return Response(content=buf.getvalue(), media_type="application/octet-stream")

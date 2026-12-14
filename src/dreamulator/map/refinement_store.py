@@ -397,6 +397,7 @@ class RefinementStore:
         tier_id: str,
         profile_id: str,
         provider: TileProvider,
+        cache_tiles: bool = True,
     ) -> tuple[np.ndarray, int, int]:
         cell_r, cell_c = chart.latlon_to_cell(lat_deg, lon_deg)
         # Unwrap longitude cells for belts crossing the antimeridian
@@ -419,15 +420,22 @@ class RefinementStore:
         for tr in range(tr_min, tr_max + 1):
             for tc in range(tc_min, tc_max + 1):
                 norm_tc = self.normalize_tile_col(chart, tc)
-                if self.has_tile(tier_id, profile_id, chart.chart_id, tr, norm_tc):
+                if cache_tiles and self.has_tile(tier_id, profile_id, chart.chart_id, tr, norm_tc):
                     tile_arr, _ = self.get_tile(tier_id, profile_id, chart.chart_id, tr, norm_tc)
                     hits += 1
                 else:
                     r0, c0, r1, c1 = self.tile_bounds_cells(tr, norm_tc)
                     tile_arr, prov = provider(chart, tr, norm_tc, r0, c0, r1, c1)
-                    self.put_tile(
-                        tier_id, profile_id, chart.chart_id, tr, norm_tc, tile_arr, provenance=prov
-                    )
+                    if cache_tiles:
+                        self.put_tile(
+                            tier_id,
+                            profile_id,
+                            chart.chart_id,
+                            tr,
+                            norm_tc,
+                            tile_arr,
+                            provenance=prov,
+                        )
                     computed += 1
                 ry = (tr - tr_min) * self.tile_px
                 rx = (tc - tc_min) * self.tile_px
@@ -450,8 +458,14 @@ class RefinementStore:
         output_px: int | None = None,
         blend_boundaries: bool = True,
         band_km: float = 20.0,
+        cache_tiles: bool = True,
     ) -> WindowQueryResult:
-        """Query an arbitrary tangent-plane window, reusing cached tiles on disk."""
+        """Query an arbitrary tangent-plane window, reusing cached tiles on disk.
+
+        ``cache_tiles=False`` bypasses the tile store entirely (always calls the
+        provider, never writes): the store caches refined *elevation* products,
+        so conditioning-channel queries must not read or pollute it.
+        """
         px_km = self.grid.coarse_km / self.pixels_per_cell
         n_px = output_px if output_px is not None else max(32, int(round(span_km / px_km)))
         t_lat, t_lon = tangent_plane_latlon(lat_deg, lon_deg, self.grid.radius_km, span_km, n_px)
@@ -471,6 +485,7 @@ class RefinementStore:
                 tier_id=tier_id,
                 profile_id=profile_id,
                 provider=provider,
+                cache_tiles=cache_tiles,
             )
             return WindowQueryResult(elev, t_lat, t_lon, (primary,), hits, comp)
 
@@ -479,7 +494,13 @@ class RefinementStore:
         if len(active) == 1:
             spec = self.grid.chart(active[0])
             elev, hits, comp = self._sample_chart_window(
-                spec, t_lat, t_lon, tier_id=tier_id, profile_id=profile_id, provider=provider
+                spec,
+                t_lat,
+                t_lon,
+                tier_id=tier_id,
+                profile_id=profile_id,
+                provider=provider,
+                cache_tiles=cache_tiles,
             )
             return WindowQueryResult(elev, t_lat, t_lon, (active[0],), hits, comp)
 
@@ -492,7 +513,13 @@ class RefinementStore:
         for cid in active:
             spec = self.grid.chart(cid)
             part, hits, comp = self._sample_chart_window(
-                spec, t_lat, t_lon, tier_id=tier_id, profile_id=profile_id, provider=provider
+                spec,
+                t_lat,
+                t_lon,
+                tier_id=tier_id,
+                profile_id=profile_id,
+                provider=provider,
+                cache_tiles=cache_tiles,
             )
             w = weights[cid]
             accum += w * part

@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
+from scipy.ndimage import distance_transform_edt
 
 from .mc_world_channels import (
     BIOME_BADLANDS,
@@ -33,6 +34,8 @@ from .mc_world_channels import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from .region_hydrology import RegionHydrology
 
 DATA_VERSION = 3700  # Minecraft Java 1.20.4 (cleanly upgraded by 1.21+ / 26.x DataFixer)
 MC_VERSION_SPECS: dict[str, tuple[int, str, bool]] = {
@@ -83,6 +86,13 @@ _PALETTE: tuple[str, ...] = (
     "minecraft:red_sand",  # 32
     "minecraft:cactus",  # 33
 )
+
+# Heightmap membership lookups over palette ids: motion-blocking excludes air,
+# water and non-solid plants; the ocean floor additionally excludes leaves.
+_MOTION_OK = np.ones(len(_PALETTE), dtype=bool)
+_MOTION_OK[[0, 7, 14, 22, 23, 24]] = False
+_LEAF = np.zeros(len(_PALETTE), dtype=bool)
+_LEAF[[11, 13, 21, 29, 31]] = True
 
 _BLK_AIR = 0
 _BLK_BEDROCK = 1
@@ -251,6 +261,8 @@ class MinecraftExportSummary:
     seed: int = 42
     horizontal_m_per_block: float | None = None
     climate_driven_biomes: bool = False
+    rivers_cells: int = 0
+    lake_cells: int = 0
 
 
 def _pack_palette_indices(
@@ -312,8 +324,13 @@ def _encode_chunk_nbt(
     data_version: int = DATA_VERSION,
     overlay_blocks: list[tuple[int, int, int, int]] | None = None,
     seed: int = 42,
+    water_top_y: np.ndarray | None = None,
 ) -> bytes:
-    """Encode a single 16x16 chunk (Y = MIN_Y..max_y) as uncompressed NBT bytes."""
+    """Encode a single 16x16 chunk (Y = MIN_Y..max_y) as uncompressed NBT bytes.
+
+    ``water_top_y`` (16x16 block Y) is the per-column water surface from the
+    repository hydrology channel: sea level, lake spill level, or river bed+1.
+    """
     w = _NbtWriter()
     w.begin_compound("")
     w.int_("DataVersion", data_version)
@@ -323,7 +340,10 @@ def _encode_chunk_nbt(
     w.string("Status", "minecraft:full")
     w.long_("LastUpdate", 0)
     w.long_("InhabitedTime", 0)
-    w.byte("isLightOn", 1)
+    # No stored light arrays: claim light-uncorrect so vanilla's light engine
+    # propagates sky/block light on load. Claiming isLightOn=1 without light
+    # data renders whole chunks black (missing sky light reads as zero).
+    w.byte("isLightOn", 0)
 
     # Group overlay blocks by section Y for fast lookup
     sec_overlays: dict[int, list[tuple[int, int, int, int]]] = {}
@@ -345,6 +365,10 @@ def _encode_chunk_nbt(
 
     n_sections = max_section_y - MIN_SECTION_Y + 1
     w.begin_list("sections", _TAG_COMPOUND, n_sections)
+    # Heightmap columns (block Y of the topmost qualifying block, MIN_Y-1 = empty).
+    hm_surface = np.full((16, 16), MIN_Y - 1, dtype=np.int32)
+    hm_motion = np.full((16, 16), MIN_Y - 1, dtype=np.int32)
+    hm_floor = np.full((16, 16), MIN_Y - 1, dtype=np.int32)
     sy = surf_y.astype(np.int32)  # shape (16, 16) indexed [z, x]
     sb = surface_block_id.astype(np.uint8)  # shape (16, 16) indexed [z, x]
     max_sy = int(
@@ -352,6 +376,7 @@ def _encode_chunk_nbt(
             int(sy.max()),
             SEA_LEVEL_Y,
             max_overlay_y,
+            int(water_top_y.max()) if water_top_y is not None else SEA_LEVEL_Y,
         )
     )
 
@@ -373,9 +398,13 @@ def _encode_chunk_nbt(
             sb3 = sb[None, :, :]
 
             blocks = np.zeros((16, 16, 16), dtype=np.uint8)
-            # Water above submerged terrain up to sea level (inland hydrology will
-            # come from the repository hydrology channel, not a window heuristic)
-            blocks[(ys > sy3) & (ys <= SEA_LEVEL_Y)] = _BLK_WATER
+            # Water above submerged terrain up to the per-column water surface
+            top3 = (
+                water_top_y[None, :, :]
+                if water_top_y is not None
+                else np.full((1, 16, 16), SEA_LEVEL_Y, dtype=np.int32)
+            )
+            blocks[(ys > sy3) & (ys <= top3)] = _BLK_WATER
             # Surface block
             blocks = np.where(ys == sy3, sb3, blocks).astype(np.uint8)
             # Subsurface dirt (3 blocks below soil/sand) or stone
@@ -411,6 +440,16 @@ def _encode_chunk_nbt(
                 if blocks[ly, lz, lx] == _BLK_AIR:
                     blocks[ly, lz, lx] = blk
 
+            # Track heightmap tops: surface = any non-air, motion = blocks motion
+            # (no water/plants), ocean floor = motion minus leaves.
+            solid = blocks != _BLK_AIR
+            motion = _MOTION_OK[blocks]
+            floor = motion & ~_LEAF[blocks]
+            for hm, mask in ((hm_surface, solid), (hm_motion, motion), (hm_floor, floor)):
+                hit = mask.any(axis=0)
+                top = y0 + (15 - np.argmax(mask[::-1], axis=0))
+                np.maximum(hm, np.where(hit, top, hm), out=hm)
+
             w.begin_list("palette", _TAG_COMPOUND, len(_PALETTE))
             for pname in _PALETTE:
                 w.string("Name", pname)
@@ -431,6 +470,19 @@ def _encode_chunk_nbt(
         w.end_compound()  # biomes
 
         w.end_compound()  # section
+
+    # Heightmaps: packed 9/11-bit columns (x + 16*z order), value = y - MIN_Y + 1.
+    world_height = (max_section_y + 1) * 16 - MIN_Y
+    bits = world_height.bit_length()
+    w.begin_compound("Heightmaps")
+    for tag, hm in (
+        ("MOTION_BLOCKING", hm_motion),
+        ("WORLD_SURFACE", hm_surface),
+        ("OCEAN_FLOOR", hm_floor),
+    ):
+        vals = np.where(hm >= MIN_Y, hm - MIN_Y + 1, 0).astype(np.uint64)
+        w.long_array(tag, _pack_palette_indices(vals, 1 << bits, min_bits=bits))
+    w.end_compound()  # Heightmaps
 
     w.begin_list("block_entities", _TAG_COMPOUND, 0)
     w.end_compound()  # root
@@ -733,6 +785,7 @@ def _write_preview_png(
     surf_y: np.ndarray,
     surf_block: np.ndarray,
     overlays: dict[tuple[int, int], list[tuple[int, int, int, int]]],
+    water_top_y: np.ndarray | None = None,
 ) -> None:
     """Render a top-down shaded Minecraft terrain overview as ``preview.png``."""
     h, w = surf_y.shape
@@ -778,10 +831,14 @@ def _write_preview_png(
 
     top_block = surf_block.copy()
     top_y = surf_y.copy()
-    # Water covers submerged seafloor
+    # Water covers submerged seafloor plus repository-channel lakes/rivers
     submerged = surf_y < SEA_LEVEL_Y
+    if water_top_y is not None:
+        submerged = water_top_y > surf_y
+        top_y[submerged] = water_top_y[submerged]
+    else:
+        top_y[submerged] = SEA_LEVEL_Y
     top_block[submerged] = _BLK_WATER
-    top_y[submerged] = SEA_LEVEL_Y
 
     # Paint highest overlay block (tree canopies) on top
     for (cx, cz), items in overlays.items():
@@ -795,7 +852,8 @@ def _write_preview_png(
     rgb = color_lut[top_block]
     # Depth tint for water
     if np.any(submerged):
-        depth = np.clip((SEA_LEVEL_Y - surf_y[submerged]).astype(np.float32) / 40.0, 0.0, 1.0)
+        top = water_top_y[submerged] if water_top_y is not None else SEA_LEVEL_Y
+        depth = np.clip((top - surf_y[submerged]).astype(np.float32) / 40.0, 0.0, 1.0)
         rgb[submerged, 0] *= 1.0 - 0.55 * depth
         rgb[submerged, 1] *= 1.0 - 0.45 * depth
         rgb[submerged, 2] *= 1.0 - 0.25 * depth
@@ -816,6 +874,7 @@ def export_elevation_to_minecraft(
     *,
     world_name: str = "Dreamulator Region",
     vertical_scale_m_per_block: float | None = None,
+    max_exaggeration: float = 2.0,
     real_scale: bool = False,
     tall_world: bool = False,
     trees: bool = True,
@@ -834,6 +893,7 @@ def export_elevation_to_minecraft(
     tier: str | None = None,
     profile: str | None = None,
     conditioning_sha256: str | None = None,
+    hydrology: RegionHydrology | None = None,
 ) -> MinecraftExportSummary:
     """Export a 2D elevation raster ``(H, W)`` in meters to a playable MC Java save.
 
@@ -861,17 +921,25 @@ def export_elevation_to_minecraft(
     else:
         use_tall = tall_world
         target_span = 1400.0 if use_tall else 220.0
-        v_scale = (
-            float(vertical_scale_m_per_block)
-            if vertical_scale_m_per_block is not None and vertical_scale_m_per_block > 0
-            else max(1.0, max_elev / target_span)
-        )
+        if vertical_scale_m_per_block is not None and vertical_scale_m_per_block > 0:
+            v_scale = float(vertical_scale_m_per_block)
+        else:
+            v_scale = max(1.0, max_elev / target_span)
+            if span_km is not None and max_exaggeration > 0:
+                # Cap vertical exaggeration (horizontal/vertical): auto-fit alone
+                # reaches ~15x on coastal windows, turning real 20° slopes into
+                # near-vertical cliffs in game.
+                v_scale = max(v_scale, (span_km * 1000.0 / blocks_x) / max_exaggeration)
 
     max_y = TALL_MAX_Y if use_tall else DEFAULT_MAX_Y
     max_section_y = max_y >> 4
 
     surf_y = np.rint(SEA_LEVEL_Y + elev / v_scale).astype(np.int32)
     surf_y = np.clip(surf_y, MIN_Y + 6, max_y - 12)
+    # Vertical quantization must not dry out shallow sea: at coarse v_scale a
+    # -20 m shelf rounds to sea level and would lose its water column, moving
+    # the visible coastline to the -v_scale/2 isobath.
+    surf_y = np.where(elev < 0, np.minimum(surf_y, SEA_LEVEL_Y - 1), surf_y)
 
     # Dynamic snowline & conifer belt relative to land elevation range
     peak_y = int(surf_y.max())
@@ -902,9 +970,6 @@ def export_elevation_to_minecraft(
     surf_block[coarse_mask] = _BLK_COARSE_DIRT
     # Alpine conifer belt (podzol)
     surf_block[feathered_y >= conifer_y] = _BLK_PODZOL
-    # Beach & seafloor (sand + gravel on steeper coasts)
-    surf_block[surf_y <= SEA_LEVEL_Y + 2] = _BLK_SAND
-    surf_block[(surf_y <= SEA_LEVEL_Y + 3) & (slope > 0.7)] = _BLK_GRAVEL
     # Steep cliffs: mix stone, andesite, cobblestone
     steep = slope > 1.8
     surf_block[steep] = _BLK_STONE
@@ -912,6 +977,36 @@ def export_elevation_to_minecraft(
     surf_block[steep & (splat_noise < -0.25)] = _BLK_COBBLESTONE
     # Snowline (feathered)
     surf_block[feathered_y >= eff_snowline] = _BLK_SNOW
+
+    # Repository hydrology channel: lakes and perennial rivers carry water above
+    # sea level; seasonal channels in wet climates too; arid ephemeral channels
+    # stay dry beds (gravel). Bed carve scales with upstream accumulation.
+    water_top = np.full((blocks_z, blocks_x), SEA_LEVEL_Y, dtype=np.int32)
+    if hydrology is not None:
+        lake_y = np.rint(SEA_LEVEL_Y + hydrology.lake_level_m / v_scale).astype(np.int32)
+        water_top[hydrology.lakes] = np.maximum(water_top[hydrology.lakes], lake_y[hydrology.lakes])
+        from dreamulator.map.prog_erosion import river_threshold_cells
+
+        onset = float(river_threshold_cells(hydrology.km_per_px))
+        ratio = np.clip(hydrology.accumulation / onset, 1.0, 64.0)
+        carve = np.rint(np.clip(1.0 + 0.6 * np.log2(ratio), 1.0, 4.0)).astype(np.int32)
+        wet_seasonal = hydrology.channels & ~hydrology.perennial
+        if precip_mm is not None:
+            wet_seasonal = wet_seasonal & (np.asarray(precip_mm) >= 250.0)
+        carrying = hydrology.perennial | wet_seasonal
+        surf_y = np.where(carrying, np.maximum(surf_y - carve, MIN_Y + 6), surf_y)
+        water_top[carrying] = surf_y[carrying] + 1
+        surf_block[hydrology.channels] = _BLK_GRAVEL
+        surf_block[carrying] = _BLK_GRAVEL
+
+    # Beach sand is a coastal band (~300 m), not an elevation sheet: a humid
+    # low plain inland keeps its climate surface. Seafloor stays sand/gravel.
+    water_present = water_top > surf_y
+    h_m = span_km * 1000.0 / blocks_x if span_km is not None else 90.0
+    band = max(2, int(round(300.0 / h_m)))
+    near_water = water_present | (distance_transform_edt(~water_present) <= band)
+    surf_block[(surf_y <= SEA_LEVEL_Y + 2) & near_water] = _BLK_SAND
+    surf_block[(surf_y <= SEA_LEVEL_Y + 3) & (slope > 0.7) & near_water] = _BLK_GRAVEL
 
     # 4x4-block biome map for real MC biome grass/foliage/water/weather tinting
     sy_4 = surf_y[2::4, 2::4]
@@ -923,7 +1018,7 @@ def export_elevation_to_minecraft(
     biome_map[fy_4 >= conifer_y] = _BIOME_TAIGA
     biome_map[sl_4 > 1.8] = _BIOME_STONY_PEAKS
     biome_map[fy_4 >= eff_snowline] = _BIOME_SNOWY_SLOPES
-    biome_map[sy_4 <= SEA_LEVEL_Y + 2] = _BIOME_BEACH
+    biome_map[(sy_4 <= SEA_LEVEL_Y + 2) & near_water[2::4, 2::4]] = _BIOME_BEACH
     biome_map[sy_4 < SEA_LEVEL_Y] = _BIOME_OCEAN
     biome_map[sy_4 < SEA_LEVEL_Y - 18] = _BIOME_DEEP_OCEAN
     climate_driven = temp_c is not None and precip_mm is not None
@@ -994,6 +1089,7 @@ def export_elevation_to_minecraft(
                 data_version=data_version,
                 overlay_blocks=overlays.get((cx, cz)),
                 seed=seed,
+                water_top_y=water_top[cz * 16 : (cz + 1) * 16, cx * 16 : (cx + 1) * 16],
             )
             regions.setdefault((rx, rz), {})[(cx & 31, cz & 31)] = chunk_nbt
 
@@ -1024,7 +1120,7 @@ def export_elevation_to_minecraft(
     preview_path: str | None = None
     if write_preview:
         prev_file = save_dir / "preview.png"
-        _write_preview_png(prev_file, surf_y, surf_block, overlays)
+        _write_preview_png(prev_file, surf_y, surf_block, overlays, water_top_y=water_top)
         preview_path = str(prev_file)
 
     summary = MinecraftExportSummary(
@@ -1056,6 +1152,8 @@ def export_elevation_to_minecraft(
             round(span_km * 1000.0 / blocks_x, 3) if span_km is not None else None
         ),
         climate_driven_biomes=climate_driven,
+        rivers_cells=int(hydrology.channels.sum()) if hydrology is not None else 0,
+        lake_cells=int(hydrology.lakes.sum()) if hydrology is not None else 0,
     )
     (save_dir / "dreamulator_mc.json").write_text(
         json.dumps(summary.__dict__, indent=2), encoding="utf-8"

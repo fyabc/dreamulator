@@ -208,3 +208,30 @@ def test_prepare_conditioning_blocks_materializes_only_requested_tiles(tmp_path:
     )
     assert again["blocks"] == {"eq": [[2, 3], [2, 4]]}
     assert load_blocks_manifest(out_dir) == again
+
+
+def test_resolve_conditioning_dir_reuses_matching_truth_field(tmp_path: Path) -> None:
+    import json
+
+    from dreamulator.map.refinement_grid import resolve_conditioning_dir
+    from dreamulator.map.refinement_tiers import get_tier
+
+    planet_dir = tmp_path / "planet_x"
+    truth_dir = planet_dir / "refinement" / "conditioning" / "truth"
+    truth_dir.mkdir(parents=True)
+    coarse = get_tier("90m").coarse_km
+    (truth_dir / "conditioning.json").write_text(
+        json.dumps({"schema": "global-conditioning-v1", "coarse_km": coarse}), encoding="utf-8"
+    )
+    # No 90m field of its own: the matching-coarse truth field is reused.
+    assert resolve_conditioning_dir(planet_dir, "90m") == truth_dir
+    # A tier with different coarse spacing must not borrow the truth field.
+    other = next(s for s in (get_tier("30m"), get_tier("truth")) if s.coarse_km != coarse)
+    assert resolve_conditioning_dir(planet_dir, other.tier_id) == (
+        planet_dir / "refinement" / "conditioning" / other.tier_id
+    )
+    # A tier-local field wins over the truth fallback.
+    tier_dir = planet_dir / "refinement" / "conditioning" / "90m"
+    tier_dir.mkdir(parents=True)
+    (tier_dir / "conditioning.json").write_text("{}", encoding="utf-8")
+    assert resolve_conditioning_dir(planet_dir, "90m") == tier_dir

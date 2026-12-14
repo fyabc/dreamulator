@@ -8,6 +8,7 @@ import zlib
 from typing import TYPE_CHECKING
 
 import numpy as np
+import pytest
 
 from dreamulator.map.minecraft_export import export_elevation_to_minecraft
 
@@ -165,3 +166,107 @@ def test_sector_overflow_raises_instead_of_truncating(tmp_path: Path) -> None:
         assert "sectors" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected ValueError for >255-sector chunk")
+
+
+def _read_nbt(data: bytes) -> dict:
+    """Minimal big-endian NBT reader, enough for one chunk compound."""
+    pos = 0
+
+    def read(fmt: str):
+        nonlocal pos
+        val = struct.unpack_from(">" + fmt, data, pos)[0]
+        pos += struct.calcsize(fmt)
+        return val
+
+    def text() -> str:
+        nonlocal pos
+        n = read("H")
+        s = data[pos : pos + n].decode("utf-8")
+        pos += n
+        return s
+
+    def payload(tag: int):
+        nonlocal pos
+        if tag == 1:
+            return read("b")
+        if tag == 3:
+            return read("i")
+        if tag == 4:
+            return read("q")
+        if tag == 8:
+            return text()
+        if tag == 9:
+            item_tag, n = read("b"), read("i")
+            return [payload(item_tag) for _ in range(n)]
+        if tag == 10:
+            out: dict = {}
+            while True:
+                t = read("b")
+                if t == 0:
+                    return out
+                name = text()
+                out[name] = payload(t)
+        if tag == 12:
+            n = read("i")
+            vals = list(struct.unpack_from(">" + "q" * n, data, pos))
+            pos += 8 * n
+            return vals
+        raise AssertionError(f"unsupported NBT tag {tag}")
+
+    assert read("b") == 10
+    text()
+    return payload(10)
+
+
+def _unpack_heightmap(longs: list[int], bits: int) -> np.ndarray:
+    per = 64 // bits
+    out: list[int] = []
+    for v in longs:
+        uv = v & 0xFFFFFFFFFFFFFFFF
+        out.extend((uv >> (bits * i)) & ((1 << bits) - 1) for i in range(per))
+    return np.asarray(out[:256], dtype=np.int32)
+
+
+def test_chunk_writes_heightmaps_and_requests_relight() -> None:
+    from dreamulator.map.minecraft_export import MIN_Y, _encode_chunk_nbt
+
+    surf = np.full((16, 16), 70, dtype=np.int32)
+    surf[4, 4] = 90
+    surf[8, 8] = 50  # submerged column: water above, terrain below
+    sb = np.full((16, 16), 5, dtype=np.uint8)
+    biome = np.zeros((4, 4), dtype=np.uint8)
+    water_top = np.full((16, 16), 62, dtype=np.int32)
+    raw = _encode_chunk_nbt(0, 0, surf, sb, biome, max_section_y=19, water_top_y=water_top)
+    root = _read_nbt(raw)
+    # Missing stored light must be declared, not claimed as done.
+    assert root["isLightOn"] == 0
+    hm = root["Heightmaps"]
+    bits = (384).bit_length()
+    motion = _unpack_heightmap(hm["MOTION_BLOCKING"], bits)
+    surface = _unpack_heightmap(hm["WORLD_SURFACE"], bits)
+    np.testing.assert_array_equal(motion, (surf - MIN_Y + 1).ravel())
+    np.testing.assert_array_equal(surface, (np.maximum(surf, water_top) - MIN_Y + 1).ravel())
+    np.testing.assert_array_equal(_unpack_heightmap(hm["OCEAN_FLOOR"], bits), motion)
+
+
+def test_auto_fit_caps_vertical_exaggeration(tmp_path: Path) -> None:
+    elev = np.full((256, 256), 1331.0, dtype=np.float32)
+    elev[:32, :] = -20.0
+    summary = export_elevation_to_minecraft(elev, tmp_path / "cap", span_km=23.04, trees=False)
+    # h_scale = 90 m/block; auto-fit alone would give ~6 m/block (E~15).
+    assert summary.vertical_scale_m_per_block == pytest.approx(45.0, abs=0.1)
+    loose = export_elevation_to_minecraft(
+        elev, tmp_path / "loose", span_km=23.04, trees=False, max_exaggeration=15.0
+    )
+    assert loose.vertical_scale_m_per_block < summary.vertical_scale_m_per_block
+
+
+def test_shallow_sea_keeps_water_at_coarse_vertical_scale(tmp_path: Path) -> None:
+    from PIL import Image
+
+    elev = np.full((64, 64), -10.0, dtype=np.float32)
+    out = tmp_path / "shallow"
+    export_elevation_to_minecraft(elev, out, span_km=5.76, trees=False)
+    img = np.asarray(Image.open(out / "preview.png").convert("RGB")).astype(int)
+    water = img[:, :, 2] > img[:, :, 1] + 5
+    assert water.mean() > 0.9

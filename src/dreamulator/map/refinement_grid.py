@@ -544,6 +544,28 @@ def conditioning_dir_for(planet_dir: Path, tier_id: str) -> Path:
     return base / tier_id
 
 
+def resolve_conditioning_dir(planet_dir: Path, tier_id: str) -> Path:
+    """Conditioning directory a consumer should read for this tier.
+
+    ``region prepare`` writes the truth-tier field; when a tier has no field of
+    its own but the truth field's coarse spacing equals the tier's, the truth
+    field *is* the tier's conditioning (same coarse cells) and is reused instead
+    of silently degrading consumers to uniform weights.
+    """
+    from dreamulator.map.refinement_tiers import get_tier
+
+    tier_dir = conditioning_dir_for(planet_dir, tier_id)
+    if (tier_dir / "conditioning.json").is_file() or (tier_dir / "eq.npz").is_file():
+        return tier_dir
+    truth_dir = conditioning_dir_for(planet_dir, "truth")
+    manifest = truth_dir / "conditioning.json"
+    if tier_id != "truth" and manifest.is_file():
+        meta = json.loads(manifest.read_text(encoding="utf-8"))
+        if float(meta.get("coarse_km", -1.0)) == get_tier(tier_id).coarse_km:
+            return truth_dir
+    return tier_dir
+
+
 def store_dir_for(planet_dir: Path, tier_id: str, coarse_km: float) -> Path:
     """Per-tier tile store; a legacy root store serves only a matching coarse grid."""
     base = planet_dir / "refinement" / "store"
@@ -662,3 +684,9 @@ def prepare_conditioning_blocks(
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "blocks.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
+
+
+def make_global_grid_for(planet_dir: Path, coarse_km: float) -> RefinementGridSpec:
+    """Grid of a planet from its truth radius, for opening a store before any refine."""
+    meta = json.loads((planet_dir / "terrain" / "truth.json").read_text(encoding="utf-8"))
+    return make_global_grid(float(meta["radius_km"]), coarse_km=coarse_km)

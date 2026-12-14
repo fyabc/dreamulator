@@ -1776,6 +1776,7 @@ map_app.command("display")(export_display)
 map_app.command("migrate-layout")(export_migrate_layout)
 from dreamulator.cli_region_grid import (  # noqa: E402
     region_export,
+    region_hydrology,
     region_minecraft,
     region_prepare,
     region_refine,
@@ -1789,6 +1790,7 @@ region_app.command("refine")(region_refine)
 region_app.command("status")(region_status)
 region_app.command("export")(region_export)
 region_app.command("minecraft")(region_minecraft)
+region_app.command("hydrology")(region_hydrology)
 
 
 def _deprecated(fn: Callable[..., Any], new: str) -> Callable[..., Any]:

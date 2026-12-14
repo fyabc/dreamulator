@@ -9,19 +9,26 @@
 
 存档是**统一细化仓库的下游消费者**，不是独立生成器：CLI 先按指纹校验/重建全局条件场，
 再 `RefinementStore.query_window` 取选定档位（truth/90m/30m）的高程瓦片，喂给导出器。
-v2 起同一窗口还采样条件场的气温/降水通道（`make_conditioning_tile_provider`），
-并在窗口内自算水文，使存档成为世界数据的投影而非高程玩具。
+同一窗口还采样条件场的气温/降水通道（`make_conditioning_tile_provider`），并计算
+[区域水文通道](region-hydrology.md)（画布 S2 族 + Turc–Pike 径流权重），
+使存档成为世界数据的投影而非高程玩具。
 
 ## 2. 通道与物理口径
 
 - **高程**：仓库瓦片（truth 兜底），米制；垂直比例 `vertical_scale_m_per_block`
-  （默认 auto-fit，`--real-scale` 为 1:1 并按需启用 tall datapack Y=-64..1967）。
-- **水文：暂不接入**（作者裁决 2026-12-14）。曾有的窗口级 D8/priority-flood 自算已退役删除；
-  内陆河湖待**仓库水文通道**（区域水文待办）落地后接入，与画布 S2 路由同族，避免第二套轻量实现。
-  当前水体只填海平面以下（`SEA_LEVEL_Y=62`）。
+  （默认 auto-fit 把高程量程装入 Y=62..285，但**垂直夸张倍数上限默认 2×**
+  （`--max-exaggeration`，作者 2026-12-15 裁决）——auto-fit 单独可达 ~15×，
+  会把真实 20° 坡变成近垂直 cliff；`--vert-scale` 显式覆盖；`--real-scale` 为 1:1
+  并按需启用 tall datapack Y=-64..1967）。
+- **水文**：来自[区域水文通道](region-hydrology.md)（仓库派生，画布 S2 族）。
+  海洋填到 `SEA_LEVEL_Y=62`；封闭盆地湖按湖面水位抬升水面
+  （`SEA_LEVEL_Y + lake_level_m / vertical_scale`）。河道按汇流量下切 1–4 格
+  （随汇流量对数增长），河床铺沙砾：常年河与湿润区（年降水 ≥250 mm）的季节河
+  充水到床面上一格，干旱区的季节性河道只留干河床。
 - **群系**（`climate_biome_ids`）：有气温/降水通道时按 Köppen-lite 映射
   （desert/badlands/savanna/jungle/taiga/snowy_plains/forest/plains），海岸/山峰/雪线类仍由
   高程保留；雪线改用引擎温度 ≤0 °C 的最低海拔。映射阈值为声明经验值，非物理推导。
+  海滩沙是距水约 300 m 的海岸带（海底仍铺沙），不是高程片——湿润低平原保留气候地表。
 - **植被**：树种随群系（jungle/acacia/cactus/spruce/oak-birch），密度以降水作 NPP 代理调制；
   全部 seed 化，同种子逐位一致。
 - **矿石**：空间哈希混入 seed，不同世界矿脉不同。
@@ -31,6 +38,9 @@ v2 起同一窗口还采样条件场的气温/降水通道（`make_conditioning_
 零依赖手写 Anvil：大端 NBT、1.16+ non-spanning 64-bit 打包、4×4×4 群系调色板、
 4 KiB 扇区 `.mca`、zlib。默认写 1.20.4（DataVersion 3700）靠原版 DataFixer 升级；
 另支持 26.3（5023，dimensions 布局）。单 chunk 超过 255 扇区（>1 MiB）**报错**而非静默截断。
+每 chunk 写 Heightmaps（MOTION_BLOCKING / WORLD_SURFACE / OCEAN_FLOOR，按世界高度
+9/11 位打包列）；`isLightOn=0` 声明未存光照，由原版光照引擎在加载时传播天空光与方块光——
+不存光照却声明 `isLightOn=1` 会让整片 chunk 因缺失天空光渲染成纯黑。
 tall 世界用原版 `dimension_type` datapack 突破高度；real-scale 下超过 1967 m 的地形仍会在
 `max_y-12` 截断，需要压缩档（待做）。
 
@@ -38,13 +48,15 @@ tall 世界用原版 `dimension_type` datapack 突破高度；real-scale 下超�
 
 `dreamulator_mc.json` 记录机器可读字段：world/branch/lat/lon/span_km/tier/profile/
 conditioning_sha256/seed/horizontal_m_per_block/vertical_scale_m_per_block/sea_level_y/
-max_y/tall_world/climate_driven_biomes/spawn/preview 路径。
+max_y/tall_world/climate_driven_biomes/rivers_cells/lake_cells/spawn/preview 路径。
 水平比例 = span_km×1000/blocks_x；F3 坐标与经纬度可逆换算依赖水平+垂直比例与窗口中心。
 `preview.png` 为水体深度染色 + NW 晕渲 + 树冠叠加的俯视图。
 
 ## 5. 已知限制
 
-- 内陆河湖无水：水文待仓库水文通道（区域水文待办）；窗口自算 D8 已按作者裁决退役。
+- 水文在窗口边缘截断（路由以裁切边界为出口），跨境大河下游不连续；全球水文通道待接。
+- 河流只有单格宽河床与静态水面，无流向/流速方块状态；河道形态学（曲流、河漫滩）待做。
 - 群系映射为 Köppen-lite 经验阈值，异星非水溶剂世界不适用（待自定义 biome datapack）。
 - 全 chunk 字节先驻内存再写盘；大 real-scale 世界需逐 region 流式+并行（待做）。
-- 缺 Heightmaps/structures/光照数组而 `isLightOn=1`、`Status=full`；真实 MC 光照/出生冒烟待测。
+- 光照靠原版加载时重算（`isLightOn=0`），大世界首次进图有可见的重光照耗时；
+  structures/block_entities 仍为空；真实 MC 光照/出生冒烟待作者进图复验。

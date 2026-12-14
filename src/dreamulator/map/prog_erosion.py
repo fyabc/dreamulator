@@ -1360,6 +1360,23 @@ def regime_active_cells(
     )
 
 
+#: Pixel size of the pack grid the channel-onset threshold was calibrated on
+#: (2048 px over a 550 km window).
+RIVER_THRESHOLD_PACK_KM_PER_PX = 550.0 / 2048.0
+
+
+def river_threshold_cells(km_per_px: float) -> int:
+    """Cartographic channel-onset threshold in reference cells at this pixel size.
+
+    ``RIVER_THRESHOLD_CELLS`` is calibrated on the pack grid; cells per unit
+    area grow as resolution², so the threshold scales by the same factor to
+    keep network density resolution-invariant (onset reads as Q ≈ 2.1 m³/s
+    mean annual discharge at any pixel size).
+    """
+    factor = RIVER_THRESHOLD_PACK_KM_PER_PX / km_per_px
+    return max(4, int(round(RIVER_THRESHOLD_CELLS * factor * factor)))
+
+
 @dataclass(frozen=True)
 class PassThroughLakes:
     """Pass-through lakes of an annual verdict, in compact ids ``0..k-1``.

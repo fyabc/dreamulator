@@ -104,13 +104,13 @@ def region_status(
     ] = None,
 ) -> None:
     """Show tile coverage and conditioning status for a planet's refinement repository."""
-    from dreamulator.map.refinement_grid import conditioning_dir_for, store_dir_for
+    from dreamulator.map.refinement_grid import resolve_conditioning_dir, store_dir_for
     from dreamulator.map.refinement_store import RefinementStore
     from dreamulator.map.refinement_tiers import get_tier
 
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
     repo_dir = store_dir or store_dir_for(planet_dir, tier, get_tier(tier).coarse_km)
-    cond_manifest = conditioning_dir_for(planet_dir, tier) / "conditioning.json"
+    cond_manifest = resolve_conditioning_dir(planet_dir, tier) / "conditioning.json"
     cond_state = "[green]ready[/green]" if cond_manifest.is_file() else "[yellow]missing[/yellow]"
     console.print(f"Conditioning: {cond_state}")
     if not (repo_dir / "store.json").is_file():
@@ -160,10 +160,10 @@ def region_refine(
     """Refine a window on the fixed global grid and persist its tiles in the repository."""
     from dreamulator.map.refinement_grid import (
         build_global_conditioning,
-        conditioning_dir_for,
         conditioning_fingerprint,
         fingerprint_matches,
         load_global_conditioning,
+        resolve_conditioning_dir,
         store_dir_for,
     )
     from dreamulator.map.refinement_store import RefinementStore
@@ -173,7 +173,7 @@ def region_refine(
         raise typer.BadParameter("mode must be 'blend' or 'redraw'")
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    cond_dir = conditioning_dir_for(planet_dir, tier_spec.tier_id)
+    cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
@@ -266,10 +266,10 @@ def region_export(
 
     from dreamulator.map.refinement_grid import (
         build_global_conditioning,
-        conditioning_dir_for,
         conditioning_fingerprint,
         fingerprint_matches,
         load_global_conditioning,
+        resolve_conditioning_dir,
         store_dir_for,
     )
     from dreamulator.map.refinement_store import RefinementStore
@@ -277,7 +277,7 @@ def region_export(
 
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    cond_dir = conditioning_dir_for(planet_dir, tier_spec.tier_id)
+    cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
@@ -364,6 +364,13 @@ def region_minecraft(
             "--vert-scale", help="Meters per vertical block (default: auto-fit Y=62..285)."
         ),
     ] = None,
+    max_exaggeration: Annotated[
+        float,
+        typer.Option(
+            "--max-exaggeration",
+            help="Cap on vertical exaggeration (horizontal/vertical) for auto-fit.",
+        ),
+    ] = 2.0,
     real_scale: Annotated[
         bool,
         typer.Option(
@@ -401,10 +408,10 @@ def region_minecraft(
     from dreamulator.map.minecraft_export import export_elevation_to_minecraft
     from dreamulator.map.refinement_grid import (
         build_global_conditioning,
-        conditioning_dir_for,
         conditioning_fingerprint,
         fingerprint_matches,
         load_global_conditioning,
+        resolve_conditioning_dir,
         store_dir_for,
     )
     from dreamulator.map.refinement_store import RefinementStore
@@ -412,7 +419,7 @@ def region_minecraft(
 
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    cond_dir = conditioning_dir_for(planet_dir, tier_spec.tier_id)
+    cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
@@ -482,13 +489,42 @@ def region_minecraft(
             profile_id=profile,
             provider=chan_provider,
             output_px=eff_size,
+            cache_tiles=False,
         )
         channel_rasters[channel] = chan_res.elevation_m
+    from dreamulator.map.region_hydrology import (
+        compute_region_hydrology,
+        hydrology_dir_for,
+        store_hydrology,
+        window_fingerprint,
+    )
+
+    hyd = compute_region_hydrology(
+        res.elevation_m,
+        km_per_px=eff_span_km / eff_size,
+        temp_c=channel_rasters["temperature_sea_level_c"],
+        precip_mm=channel_rasters["precipitation_mm"],
+    )
+    store_hydrology(
+        hydrology_dir_for(planet_dir, tier_spec.tier_id),
+        window_fingerprint(
+            res.elevation_m, lat, lon, eff_span_km, str(manifest.get("truth_sha256", ""))
+        ),
+        hyd,
+        meta={
+            "lat": lat,
+            "lon": lon,
+            "span_km": eff_span_km,
+            "tier": tier_spec.tier_id,
+            "size": eff_size,
+        },
+    )
     summary = export_elevation_to_minecraft(
         res.elevation_m,
         output,
         world_name=f"{world}-{tier_spec.tier_id} ({lat:.1f}, {lon:.1f})",
         vertical_scale_m_per_block=vert_scale,
+        max_exaggeration=max_exaggeration,
         real_scale=real_scale,
         tall_world=tall,
         trees=trees,
@@ -505,6 +541,7 @@ def region_minecraft(
         tier=tier_spec.tier_id,
         profile=profile,
         conditioning_sha256=str(manifest.get("truth_sha256", "")),
+        hydrology=hyd,
     )
     tall_note = ", tall=2032" if summary.tall_world else ""
     console.print(
@@ -513,7 +550,112 @@ def region_minecraft(
         f"({summary.chunks_x}x{summary.chunks_z} chunks, {summary.regions_written} region(s), "
         f"v_scale={summary.vertical_scale_m_per_block} m/block{tall_note}, "
         f"h_scale={summary.horizontal_m_per_block} m/block, "
+        f"rivers={summary.rivers_cells} cells, lakes={summary.lake_cells} cells, "
         f"climate_biomes={summary.climate_driven_biomes}, "
         f"trees={summary.trees_placed}, spawn={summary.spawn_xyz}) "
         f"to [bold]{output}[/bold]"
+    )
+
+
+def region_hydrology(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
+    lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
+    span_km: Annotated[float, typer.Option("--span-km", help="Window edge length (km).")] = 120.0,
+    tier: Annotated[str, typer.Option("--tier", help="truth | 90m | 30m.")] = "90m",
+    size: Annotated[int, typer.Option("--size", help="Output raster edge (px).")] = 512,
+    planet: Annotated[str | None, typer.Option("--planet")] = None,
+    branch: Annotated[str | None, typer.Option("--branch")] = None,
+    data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
+) -> None:
+    """Compute and store the regional hydrology channel of a window (canvas S2 family)."""
+    from dreamulator.map.refinement_grid import (
+        make_global_grid_for,
+        resolve_conditioning_dir,
+        store_dir_for,
+    )
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import (
+        get_tier,
+        make_conditioning_tile_provider,
+        make_truth_tile_provider,
+    )
+    from dreamulator.map.region_hydrology import (
+        compute_region_hydrology,
+        conditioning_climate_sha,
+        hydrology_dir_for,
+        store_hydrology,
+        window_fingerprint,
+    )
+
+    tier_spec = get_tier(tier)
+    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
+    store = (
+        RefinementStore.open(repo_dir)
+        if (repo_dir / "store.json").is_file()
+        else RefinementStore(
+            repo_dir,
+            make_global_grid_for(planet_dir, tier_spec.coarse_km),
+            planet_id=planet_dir.name,
+            conditioning_sha256="",
+            pixels_per_cell=tier_spec.pixels_per_cell,
+        )
+    )
+    eff_size = max(64, (size // 16) * 16)
+    res = store.query_window(
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id="default",
+        provider=make_truth_tile_provider(planet_dir, pixels_per_cell=store.pixels_per_cell),
+        output_px=eff_size,
+    )
+    cdir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
+    temp_c = precip_mm = None
+    if (cdir / "eq.npz").is_file():
+        channels = {}
+        for channel in ("temperature_sea_level_c", "precipitation_mm"):
+            channels[channel] = store.query_window(
+                lat,
+                lon,
+                span_km,
+                tier_id=tier_spec.tier_id,
+                profile_id="default",
+                provider=make_conditioning_tile_provider(
+                    cdir,
+                    tier_id=tier_spec.tier_id,
+                    pixels_per_cell=store.pixels_per_cell,
+                    tile_cells=store.tile_cells,
+                    channel=channel,
+                ),
+                output_px=eff_size,
+                cache_tiles=False,
+            ).elevation_m
+        temp_c = channels["temperature_sea_level_c"]
+        precip_mm = channels["precipitation_mm"]
+    hyd = compute_region_hydrology(
+        res.elevation_m,
+        km_per_px=span_km / eff_size,
+        temp_c=temp_c,
+        precip_mm=precip_mm,
+    )
+    key = window_fingerprint(res.elevation_m, lat, lon, span_km, conditioning_climate_sha(cdir))
+    path = store_hydrology(
+        hydrology_dir_for(planet_dir, tier_spec.tier_id),
+        key,
+        hyd,
+        meta={
+            "lat": lat,
+            "lon": lon,
+            "span_km": span_km,
+            "tier": tier_spec.tier_id,
+            "size": eff_size,
+        },
+    )
+    console.print(
+        f"Hydrology {eff_size}x{eff_size} @ {hyd.km_per_px * 1000:.1f} m/px: "
+        f"channels={int(hyd.channels.sum())}, perennial={int(hyd.perennial.sum())}, "
+        f"lakes={int(hyd.lakes.sum())} cells -> [bold]{path}[/bold]"
     )
