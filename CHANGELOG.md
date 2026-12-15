@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 浏览器局地 3D 体素视图（G3）：共享 TS 体素核心（配方单源 + 计数器哈希 RNG）与 parity 钉住的 numpy 对偶，Minecraft 导出改用同一哈希 RNG（植被位置变更一次）；服务器 VXC1 manifest/chunk/overview 端点与指纹缓存；three.js 渲染器（culled-face 网格、程序化 MC 风格纹理、距离带 LOD 流式、轨道/步行/drag-look 相机、地面钳制）；`/local3d` 页与侧栏尺度序入口、滚轮链 region↔local3d；静态站浏览器体素引擎（truth.png 采样 ≤2048 列，水文/气候缺席显式横幅声明）。地面天空梯度与云带随相机高度混入。暖缓存首屏实测 <1 s。
+
 - 区域选区支持矩形：网址接受四段矩形窗口（纬度、经度、宽度、高度），方形仍发三段；角点拖拽各轴独立增长（去掉方形锁），面板提供宽度与高度输入，球面着色器与相机按逐轴比例和半对角取景。矩形贯穿仓库查询、细化任务、浏览器 TD 运行、项目存储与导出；像素间距保持各向同性，y 跨度吸附到整像素。仓库矩形细化需选输出档，区域包与画布裁窗仍为方形。
 - TD 窗口几何与条件装配收成单核心 `frontend/src/td-core/`：浏览器直接 import，Python 经 `map/td_core.py` + `node_td.mjs` 子进程消费计划与配方，逐像素切线网格留 parity 钉住的 numpy。配方常量单源 `tdRecipe.json`（lapse、p_cv epsilon、通道标度、padding、cond_snr、seed 界），画布与区域输入均从中读取。
 - 标定统一：海平面温度参考统一为 truth 高程@条件格心（画布保留 mesh 块均值并声明分歧），p_cv 近零保护阈值统一 1e-3。浏览器 latent 归一化与 decoder 低频仿射常量改由导出 manifest 单源，90m/30m 模型包重导出并重发布、pinned 摘要同步更新。

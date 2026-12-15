@@ -68,6 +68,7 @@ design/
 - `region-pack.md` — 区域数据包、局部高度图与 Blender 静帧。
 - `region-hydrology.md` — 区域水文通道：画布 S2 族 + Turc–Pike 径流权重的窗口排水、河湖掩膜与指纹缓存。
 - `td-refinement-core.md` — TD 细化几何与条件装配单核心：td-core 权属、Node 桥与 parity numpy、矩形各向同性不变量、标定决定与 manifest 单源。
+- `browser-local-3d.md` — 浏览器局地 3D 体素视图：voxel-core 权属与 parity numpy、VXC1 端点与指纹缓存、LOD 流式与相机、静态浏览器引擎与显式降级。
 - `minecraft-export.md` — MC 存档导出：仓库下游消费者、水文/气候群系通道、溯源护照与格式兼容。
 - `canvas-chain.md` — 全球画布链（连续地质来源、气候反馈、覆冰、两档高清图与外存水文）。
 - `canvas-acceptance.md` — 画布链分项验收清单。
