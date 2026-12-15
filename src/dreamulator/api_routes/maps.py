@@ -239,55 +239,6 @@ def get_plates(
     return [p.model_dump(mode="json") for p in plates]
 
 
-@router.get("/{world_name}/maps/{planet_id}/cvt-mesh/geometry")
-def get_cvt_mesh_geometry(
-    world_name: str,
-    planet_id: str,
-    request: Request,
-    branch: str | None = None,
-) -> Response:
-    """Static half of the geometry/fields split (P1 分离存储, 2026-09-29).
-
-    Mesh topology + geological identity — byte-stable across climate/ecology/
-    civilization rebuilds, so the ETag serves 304s and downstream-layer
-    rebuilds only re-fetch the fields half.  ``application/gzip``: the worker
-    gunzips client-side (a declared ``Content-Encoding`` would block browser
-    cache reuse — same convention as the combined mesh).  404 when the world
-    predates the split; the client falls back to the combined mesh.
-    """
-    mgr = _get_map_manager(world_name, branch)
-    geo_file = mgr.find_map_artifact(planet_id, "mesh_geometry")
-    if geo_file is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No split geometry for '{planet_id}' (rebuild the world)",
-        )
-    return _file_response(request, geo_file, "application/gzip")
-
-
-@router.get("/{world_name}/maps/{planet_id}/cvt-mesh/fields")
-def get_cvt_mesh_fields(
-    world_name: str,
-    planet_id: str,
-    request: Request,
-    branch: str | None = None,
-) -> Response:
-    """Dynamic half of the split: per-cell climate/ecology/civ fields.
-
-    Columnar (one f32/u8/interned-string column per field) — no 200k object
-    graph to decode or clone; the worker hands the column buffers to the main
-    thread as transferables.  Same ETag/304 + application/gzip conventions.
-    """
-    mgr = _get_map_manager(world_name, branch)
-    fields_file = mgr.find_map_artifact(planet_id, "mesh_fields")
-    if fields_file is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No split fields for '{planet_id}' (rebuild the world)",
-        )
-    return _file_response(request, fields_file, "application/gzip")
-
-
 @router.get("/{world_name}/maps/{planet_id}/cvt-mesh")
 def get_cvt_mesh(
     world_name: str,
@@ -330,41 +281,30 @@ def get_cvt_mesh(
     if fmt == "msgpack" and request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=cache_headers)
 
-    raw = mesh_file.read_bytes()
-    import gzip
-
-    inner_is_json = False
-    if raw[:2] == b"\x1f\x8b":  # gzip framing — JSON (legacy) or msgpack (canonical)
-        inner = gzip.decompress(raw)
-        inner_is_json = inner.lstrip()[:1] == b"{"
-    else:
-        inner = raw
-        inner_is_json = raw.lstrip()[:1] == b"{"
-
     if fmt == "msgpack":
+        import gzip
+
         import msgpack
 
-        if inner_is_json:
-            # Legacy file: decode once and re-encode as msgpack.
+        raw = mesh_file.read_bytes()
+        compressed = raw.startswith(b"\x1f\x8b")
+        if compressed:
+            from io import BytesIO
+
+            with gzip.GzipFile(fileobj=BytesIO(raw)) as stream:
+                prefix = stream.read(64)
+        else:
+            prefix = raw[:64]
+        if prefix.lstrip().startswith(b"{"):
             return Response(
-                content=msgpack.packb(decode_mesh_bytes(raw)),
+                content=msgpack.packb(decode_mesh_bytes(raw), use_bin_type=True),
                 media_type="application/x-msgpack",
-            )
-        # Canonical file: stream the stored gzip bytes untouched, declared as
-        # application/gzip WITHOUT Content-Encoding.  A hand-declared
-        # Content-Encoding makes Chrome refuse to reuse the cache entry
-        # (measured 2026-09-29: ETag revalidation never hits), so the worker
-        # gunzips via DecompressionStream instead — same path the static
-        # site already uses for its cvt_mesh.msgpack.gz blobs.
-        if raw[:2] == b"\x1f\x8b":
-            return Response(
-                content=raw,
-                media_type="application/gzip",
                 headers=cache_headers,
             )
-        return Response(content=raw, media_type="application/x-msgpack", headers=cache_headers)
+        media_type = "application/gzip" if compressed else "application/x-msgpack"
+        return Response(content=raw, media_type=media_type, headers=cache_headers)
 
-    return decode_mesh_bytes(raw)
+    return decode_mesh_bytes(mesh_file.read_bytes())
 
 
 @router.get("/{world_name}/maps/{planet_id}/climate-monthly")

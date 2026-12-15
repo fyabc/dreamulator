@@ -28,8 +28,9 @@ export interface MapTopStatusBarProps {
   planet: string
   /** Map metadata and the heightmap are loaded (the page's `trialReady`); gates the result segment. */
   resultReady: boolean
-  /** A browser heightmap world (`meta.browser_heightmap`): no engine plan; the climate is built in the browser. */
+  /** The initial raster of a browser-owned heightmap world. */
   browserWorld: boolean
+  browserOwned?: boolean
   /** The official result has a heightmap but no mesh yet (`usePlanetViewState.awaitingBuild`). */
   awaitingBuild: boolean
   results?: MapResultView
@@ -49,7 +50,7 @@ const popoverClass =
  * popover changes with the deployment and the kind of world (see buildKind).
  */
 export default function MapTopStatusBar({
-  world, branch, planet, resultReady, browserWorld, awaitingBuild, results, onBuilt,
+  world, branch, planet, resultReady, browserWorld, browserOwned, awaitingBuild, results, onBuilt,
 }: MapTopStatusBarProps) {
   const { t } = useTranslation('map')
   const queryClient = useQueryClient()
@@ -115,6 +116,7 @@ export default function MapTopStatusBar({
     browserWorld || awaitingBuild ? 'sourceRaster' : kind === 'reference' ? 'referenceResult' : 'officialResult',
     results,
   ) : null
+  const localBuild = staticMode && (browserOwned || browserWorld) && Boolean(data)
   const source = result?.selected.label
   const sourceHelp = source ? t(`workbench.sourceHelp.${source}`) : undefined
   const savedClimate = browserWorld && source === 'savedClimate' ? results?.saved : undefined
@@ -154,7 +156,7 @@ export default function MapTopStatusBar({
   const browserAction = browserWorld && (source === 'sourceRaster' || source === 'savedClimate')
   const fastSave = browserWorld && source === 'fastTrial' ? results?.save : undefined
   const detailLabel = savedClimate || kind === 'reference' ? t('workbench.details')
-    : data && kind !== 'browser' ? buildLabel : null
+    : data ? buildLabel : null
   const detailTitle = savedClimate ? t('workbench.climateDetails') : t('buildPlan.title')
 
   return (
@@ -180,7 +182,7 @@ export default function MapTopStatusBar({
         <button type="button" aria-expanded={open} aria-label={savedClimate || kind === 'reference'
           ? detailTitle : `${detailTitle} · ${detailLabel}`} title={detailTitle}
           onClick={() => setOpen(value => !value)} className={chipClass}>
-          {(kind === 'server' || kind === 'static-published') && <AtlasIcon name="wrench" className="size-3.5 text-slate-300" />}
+          {(localBuild || kind === 'server' || kind === 'static-published') && <AtlasIcon name="wrench" className="size-3.5 text-slate-300" />}
           {detailLabel}
           <AtlasIcon name="chevronDown" className={`size-3.5 text-slate-400 ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -201,7 +203,7 @@ export default function MapTopStatusBar({
               : forcing && gridCells != null && <p className="text-gray-300">{t('workbench.savedInputsMatch')}</p>}
           </div>
         )}
-        {open && (kind === 'server' || kind === 'static-published') && data && (
+        {open && !savedClimate && (localBuild || kind === 'server' || kind === 'static-published') && data && (
           <div className={popoverClass}>
             <p className="font-medium text-gray-200">{t('buildPlan.title')}</p>
             {awaitingBuild && <p className="text-gray-300">{t('buildPlan.leadUnbuilt')}</p>}
@@ -222,7 +224,11 @@ export default function MapTopStatusBar({
               {t('buildPlan.failed')}: {failure}
             </p>}
             {!active && tracker.start.isError && failure && <p role="alert" className="break-words text-red-300">{failure}</p>}
-            {kind === 'static-published' ? (
+            {localBuild ? (
+              <Link className="block text-neon-cyan hover:underline" to={`/worlds/${encodeURIComponent(world)}#build`}>
+                {t('buildPlan.fullBuild')}
+              </Link>
+            ) : kind === 'static-published' ? (
               <p className="text-gray-500">{t('buildPlan.staticNote')}</p>
             ) : (
               <>

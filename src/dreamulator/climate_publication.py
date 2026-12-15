@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 from dreamulator.browser_creation import CREATION
+from dreamulator.map.export import FIELDS_FILENAME, GEOMETRY_FILENAME, MESH_FILENAME
 from dreamulator.resolver import LayerResolver
 
 
@@ -66,6 +67,13 @@ def publish_current_climate(
     changes: list[tuple[Path | None, Path]] = [
         (source, target / source.relative_to(staged)) for source in files
     ]
+    if (planet_dir / "mesh" / MESH_FILENAME).is_file():
+        old_mesh_dir = target / "maps" / planet
+        changes.extend(
+            (None, parent / filename)
+            for parent in (old_mesh_dir, old_mesh_dir / "mesh")
+            for filename in (GEOMETRY_FILENAME, FIELDS_FILENAME)
+        )
     changes.extend((None, path) for path in removals)
     for source, destination in changes:
         relative = destination.relative_to(target)

@@ -202,6 +202,7 @@
   "browserOverview": {
     "layers": "层级状态",
     "status": {
+      "built": "这一层已构建，结果保存在此浏览器。",
       "reading": "正在读取世界设定。",
       "unavailable": "无法读取此世界的设定快照。",
       "inputs": "已有输入设定，尚无计算结果。",
@@ -214,21 +215,18 @@
     "climate": { "solver": "求解器" }
   },
   "browserBuild": {
-    "mobileUnavailable": "构建世界和地形细化需要电脑端的显卡与内存，请在电脑上操作。手机上仍可浏览已有世界。",
-    "scope": "在浏览器中构建全球网格与气候。",
+    "mobileUnavailable": "请在电脑上构建世界或细化地形。手机上可以浏览已有地图。",
+    "scope": "在此浏览器构建天文、地质、气候、生态和文明。",
     "checkHelp": "检查此浏览器保存的基础设定与源文件，不会启动构建。",
     "noSettings": "此世界没有保存基础设定。",
-    "backupScope": "备份此浏览器保存的世界设定、原始高程、气候结果和区域成果。",
-    "noHeightmap": "这个世界还没有全球高度图，无法在浏览器中构建网格和气候。可以备份此世界，再用本机版从设定构建。",
+    "backupScope": "备份世界设定、原始高程、最近一次完整构建、已保存的试算和区域成果。",
     "keepOpen": "计算在当前页面运行，请保留此页面直到结果保存。",
-    "saved": "网格和气候已保存到此浏览器。",
+    "saved": "世界已构建，结果已保存到此浏览器。",
     "cancelled": "构建已取消，原有结果不变。",
-    "failed": "未能构建网格和气候，请重试。",
+    "failed": "世界构建未完成。请查看技术详情后重试。",
     "errorDetails": "查看技术详情",
     "error": {
-      "browser_grid_limit": "网格超过浏览器构建上限。请在「世界参数」中减少网格数量。",
-      "browser_run": "气候计算未完成，请重新构建。",
-      "browser_products": "气候图层载入失败，请重新构建。"
+      "browser_grid_limit": "网格超过浏览器构建上限。请在「世界参数」中减少网格数量。"
     },
     "saveFailed": "计算已完成，但无法保存结果。请检查浏览器的可用存储空间。"
   },
@@ -393,6 +391,8 @@
     "elapsed": "已耗时 {{seconds}} 秒",
     "stageChanged": "最近进度更新：",
     "finishedAt": "结束于：",
+    "totalElapsed": "总耗时 {{seconds}} 秒",
+    "pipelineElapsed": "管线耗时 {{seconds}} 秒",
     "stageDetails": "阶段明细",
     "stepElapsed": "{{seconds}} 秒",
     "currentStep": "{{layer}} · {{step}}",

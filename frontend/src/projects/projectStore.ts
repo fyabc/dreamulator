@@ -58,7 +58,7 @@ export function listProjects() {
     const request = store.getAll()
     request.onsuccess = () => done(request.result)
   }).then((projects) => projects.map((project) => ({ id: project.id, name: project.name, updatedAt: project.updatedAt, published: project.published,
-    layers: project.layers.length, bytes: projectBytes(project), hasMap: hasProjectHeightmap(project) }))
+    layers: project.layers.length, bytes: projectBytes(project), hasMap: hasProjectHeightmap(project) || !!project.build }))
     .sort((left, right) => right.updatedAt - left.updatedAt))
 }
 

@@ -1,6 +1,6 @@
 import { decode } from '@msgpack/msgpack'
 import type { ClimateTrialForcing, ClimateTrialJob, SavedClimateTrial } from '../api/climateTrials'
-import type { FastClimateGridRequest } from '../climate-core/orogenGridExchange'
+import { installBrowserGridSolver, loadBrowserSolver } from './browserSolverRuntime'
 import type { ClimateInput } from '../climate-core/climateInput'
 import { maxWorldGridCells } from '../api/worldParameters'
 
@@ -24,8 +24,8 @@ type Progress = Pick<ClimateTrialJob, 'stage' | 'cells' | 'months_done' | 'month
 
 export type BrowserEbmReply = { progress: Partial<Progress> & Pick<Progress, 'stage'> }
   | { error: string; detail: string }
-  | { products: { geometry: unknown; fields: unknown; monthly: ArrayBuffer; yearly: ArrayBuffer;
-      geometryBytes: ArrayBuffer; fieldBytes: ArrayBuffer; terrain?: ArrayBuffer; inputs: SavedClimateTrial['inputs'] } }
+  | { products: { meshPayload: unknown; monthly: ArrayBuffer; yearly: ArrayBuffer;
+      meshBytes: ArrayBuffer; terrain?: ArrayBuffer; inputs: SavedClimateTrial['inputs'] } }
 
 const send = self.postMessage.bind(self) as (message: BrowserEbmReply, transfer?: Transferable[]) => void
 
@@ -56,12 +56,8 @@ self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
       throw new RangeError('Invalid browser climate grid size')
     }
     send({ progress: { stage: 'browserRuntime', cells: request.cells } })
-    const { loadPyodide } = await import(/* @vite-ignore */ `${request.runtime}pyodide.mjs`) as typeof import('pyodide')
-    const py = await loadPyodide({ indexURL: request.runtime })
-    await py.loadPackage(__EBM_PACKAGES__)
-    py.FS.mkdir('/solver')
+    const py = await loadBrowserSolver(request.runtime, request.solver)
     py.FS.mkdir('/result')
-    py.unpackArchive(await resource(request.solver), 'zip', { extractDir: '/solver' })
 
     error = 'browser_source'
     py.globals.set('trial_request', JSON.stringify({ config: request.config, forcing: request.forcing,
@@ -89,36 +85,19 @@ mapping = ElevationMapping.model_validate(source['mapping'])
 imported = import_heightmap_metres(Path('/elevation.png').read_bytes(), mapping, filename=source['name'])
 mesh = generate_cvt_mesh(TerrainPipelineConfig.from_dict(json.loads(trial_request)['config']))
 sample_elevation_import(mesh, imported)
-save_cvt_mesh(Path('/mesh.bin'), mesh)
+save_cvt_mesh(Path('/mesh.bin'), mesh, normalize_initial=True)
 del mesh, imported
 Path('/elevation.png').unlink()
 `)
     }
     error = 'browser_run'
-    const { fastGridForcing, solveOrogenGrid } = await import('../climate-core/orogenGridExchange')
+    await installBrowserGridSolver(py, stage => send({ progress: { stage: `fast.${stage}` } }))
     py.globals.set('trial_cells', request.cells)
-    py.globals.set('solve_orogen_grid', (forcing: string) => {
-      const surface = new Uint8Array(py.FS.readFile('/surface.f64'))
-      const { packed, metadata } = solveOrogenGrid(fastGridForcing(JSON.parse(forcing) as FastClimateGridRequest),
-        new Float64Array(surface.buffer), stage => send({ progress: { stage: `fast.${stage}` } }))
-      py.FS.writeFile('/climate.f32', new Uint8Array(packed.buffer))
-      return JSON.stringify(metadata)
-    })
     await py.runPythonAsync(`
-import json, sys
-from pathlib import Path
-if '/solver' not in sys.path:
-    sys.path.insert(0, '/solver')
 from dreamulator.climate_trial import TrialForcing, TrialSource, compute_trial
 from dreamulator.climate_input import ClimateInput
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 request = json.loads(trial_request)
-
-def solve_grid(surface, forcing):
-    import numpy as np
-    surface.astype('<f8', copy=False).tofile('/surface.f64')
-    metadata = json.loads(solve_orogen_grid(json.dumps(forcing, allow_nan=False)))
-    return np.fromfile('/climate.f32', dtype='<f4'), metadata
 
 compute_trial(
     TrialSource(TerrainPipelineConfig.from_dict(request['config']), Path('/mesh.bin'),
@@ -145,22 +124,20 @@ result = Path('/result')
 `)
       terrain = read('terrain.msgpack')
     }
-    const split = async (compressed: ArrayBuffer) => {
+    const decodeMesh = async (compressed: ArrayBuffer) => {
       const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))
       return decode(await new Response(stream).arrayBuffer())
     }
     const buffers: Transferable[] = []
-    const geometryBytes = read('mesh_geometry.msgpack.gz')
-    const fieldBytes = read('mesh_fields.msgpack.gz')
-    const geometry = aligned(await split(geometryBytes), buffers)
-    const fields = aligned(await split(fieldBytes), buffers)
+    const meshBytes = read('cvt_mesh.msgpack.gz')
+    const meshPayload = aligned(await decodeMesh(meshBytes), buffers)
     const monthly = read('climate_monthly.msgpack')
     const yearly = read('climate_yearly.msgpack')
     const inputs = JSON.parse(py.FS.readFile('/result/inputs.json', { encoding: 'utf8' })) as SavedClimateTrial['inputs']
     // The static solver archive ships Python sources without installed package metadata.
     inputs.solver_version = __APP_VERSION__
-    send({ products: { geometry, fields, monthly, yearly, geometryBytes, fieldBytes, terrain, inputs } },
-      [...buffers, monthly, yearly, geometryBytes, fieldBytes, ...(terrain ? [terrain] : [])])
+    send({ products: { meshPayload, monthly, yearly, meshBytes, terrain, inputs } },
+      [...buffers, monthly, yearly, meshBytes, ...(terrain ? [terrain] : [])])
   } catch (cause) {
     send({ error, detail: cause instanceof Error ? cause.message : String(cause) })
   }

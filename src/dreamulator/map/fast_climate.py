@@ -317,11 +317,13 @@ def _write_mesh_fields(
         ("ocean_current_north_m_s", np.where(is_land, 0, on.mean(axis=1))),
         ("sst_anomaly_c", np.where(is_land, 0, ocean_anomaly)),
     ):
-        for cell, number in zip(mesh.cells, value, strict=True):
-            setattr(cell, key, float(number))
-    for cell, code, distance in zip(mesh.cells, codes, coast, strict=True):
+        for cell, number in zip(mesh.cells, value.tolist(), strict=True):
+            setattr(cell, key, number)
+    coast_values = coast.astype(object)
+    coast_values[~np.isfinite(coast)] = None
+    for cell, code, distance in zip(mesh.cells, codes, coast_values.tolist(), strict=True):
         cell.koppen_class = str(code)
-        cell.distance_to_coast_km = float(distance) if np.isfinite(distance) else None
+        cell.distance_to_coast_km = distance
     for key, field in (
         ("_t_monthly_c", t),
         ("_p_monthly_mm", p),

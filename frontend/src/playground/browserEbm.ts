@@ -1,6 +1,6 @@
 import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialProducts, SavedBrowserEbm } from '../api/climateTrials'
 import type { MapMetadata } from '../viewers/map/types'
-import { composeSplitMesh, isSplitFields, isSplitGeometry } from '../api/meshColumns'
+import { composeColumnarMesh } from '../api/meshColumns'
 import { decodeMonthlyClimate } from '../api/monthlyClimate'
 import { decodeYearlyClimate } from '../api/yearlyClimate'
 import type { BrowserEbmReply, BrowserEbmRequest } from './ebm.worker'
@@ -58,15 +58,15 @@ export function startBrowserEbm(request: BrowserEbmRequest, signal: AbortSignal,
       Object.assign(job, progress, { cells: cells ?? job.cells })
     } else {
       try {
-        const { geometry, fields, monthly, yearly, geometryBytes, fieldBytes, terrain, inputs } = data.products
-        const mesh = isSplitGeometry(geometry) && isSplitFields(fields) ? composeSplitMesh(geometry, fields) : null
+        const { meshPayload, monthly, yearly, meshBytes, terrain, inputs } = data.products
+        const mesh = composeColumnarMesh(meshPayload)
         const months = decodeMonthlyClimate(monthly)
         const years = decodeYearlyClimate(yearly)
         if (!mesh || [mesh.cells.length, months.numCells, years.numCells].some(cells => cells !== request.cells)) {
           throw new Error('Invalid climate trial grid')
         }
         entry.products = { mesh, monthly: months, yearly: years }
-        entry.archive = { geometry: new Blob([geometryBytes]), fields: new Blob([fieldBytes]),
+        entry.archive = { mesh: new Blob([meshBytes]),
           monthly: new Blob([monthly]), yearly: new Blob([yearly]), ...(terrain && { terrain: new Blob([terrain]) }) }
         entry.inputs = inputs
         finish()
@@ -100,7 +100,7 @@ export async function saveBrowserEbm(id: string, scope: BrowserJob['scope'], loa
   const [surface, elevation] = await loadSurface().catch(() => { throw new Error('trial_surface_missing') })
   const { saveBrowserClimateResult } = await import('../projects/projectStore')
   const result: SavedBrowserEbm = {
-    metadata: { id: crypto.randomUUID(), format: 1, solver: 'orogen', planet: scope.planet,
+    metadata: { id: crypto.randomUUID(), format: 2, solver: 'orogen', planet: scope.planet,
       branch: scope.branch, saved_at: new Date().toISOString(), cells: entry.job.cells,
       elapsed_seconds: entry.job.elapsed_seconds, inputs: entry.inputs, surface },
     assets: { ...entry.archive, elevation },

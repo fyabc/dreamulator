@@ -30,8 +30,9 @@ from dreamulator.gcm.earth_evaluation import (
 )
 from dreamulator.gcm.fields import file_sha256
 from dreamulator.gcm.seasonal_validation import DAY_S, seasonal_windows
-from dreamulator.map.export import load_climate_monthly, load_mesh_fields, load_mesh_geometry
+from dreamulator.map.export import decode_mesh_payload, load_climate_monthly
 from dreamulator.map.layout import PlanetLayout
+from dreamulator.map.mesh_columns import MESH_FORMAT, unpack_columns
 from dreamulator.result_contract import REFERENCE_MONTH_DAYS
 from scripts.climate.gcm import earth_surface_reports
 from scripts.climate.gcm.earth_surface_reports import read_paired_browser_surface
@@ -165,6 +166,16 @@ def observations_on_t21(
     return mapped
 
 
+def _mesh_columns(path: Path) -> dict[str, list]:
+    payload = decode_mesh_payload(path.read_bytes())
+    if payload.get("format") == MESH_FORMAT:
+        return unpack_columns(payload)
+    cells = payload["cells"]
+    if not cells:
+        raise ValueError("Empty climate evaluation mesh")
+    return {key: [cell.get(key) for cell in cells] for key in cells[0]}
+
+
 def ebm_climate(
     grid: GaussianParentPartition,
     map_dir: Path,
@@ -175,9 +186,9 @@ def ebm_climate(
 ) -> tuple[dict[str, np.ndarray], np.ndarray, dict[str, object]]:
     """Read float32 climate and area-aggregate the exact Earth CVT footprints."""
     layout = PlanetLayout.for_planet(map_dir)
-    model_path = layout.read_path("mesh_geometry") or layout.path("mesh_geometry")
-    model = load_mesh_geometry(model_path)["columns"]
-    root = load_mesh_geometry(earth_geometry)["columns"]
+    model_path = layout.read_path("mesh_combined") or layout.path("mesh_combined")
+    model = _mesh_columns(model_path)
+    root = _mesh_columns(earth_geometry)
     for name in ("lat", "lon", "id", "elevation"):
         np.testing.assert_array_equal(root[name], model[name])
     lat, lon = read_field(root["lat"]), read_field(root["lon"])
@@ -215,9 +226,8 @@ def ebm_climate(
     fields = transferred / grid.area_km2[:, None]
     mask_difference = water_class != model_water_class
     result = {"temperature_c": fields[:, :12].T, "precipitation_mm_day": fields[:, 12:24].T}
-    fields_path = layout.read_path("mesh_fields")
-    if include_slp and fields_path is not None:
-        pressure = load_mesh_fields(fields_path).get("slp_annual_hpa")
+    if include_slp:
+        pressure = model.get("slp_annual_hpa")
         if pressure is not None:
             valid = np.isfinite(values := np.asarray(pressure, dtype=float))
             covered = overlap @ valid.astype(float)
@@ -524,8 +534,6 @@ def main() -> None:
     layout = PlanetLayout.for_planet(args.ebm_map)
     if args.ncep_slp is not None:
         input_paths.append(args.ncep_slp)
-        if "slp_annual_hpa" in ebm and (fields_path := layout.read_path("mesh_fields")):
-            input_paths.append(fields_path)
     if args.reference_layers is not None:
         input_paths.extend(
             args.reference_layers / filename for filename in ("terrain.png", "koppen.png")
@@ -535,7 +543,7 @@ def main() -> None:
         for key in (
             "climate_monthly_msgpack",
             "climate_monthly_npz",
-            "mesh_geometry",
+            "mesh_combined",
             "climate_metadata_json",
         )
         if (path := layout.read_path(key)) is not None

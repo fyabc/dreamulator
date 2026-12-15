@@ -11,9 +11,8 @@ one historical case, hardcoded Earth's radius 6371).
 from __future__ import annotations
 
 from collections import deque
+from math import acos
 from typing import TYPE_CHECKING
-
-import numpy as np
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -63,7 +62,7 @@ def geodesic_bfs(
                 continue
             if can_expand is not None and not can_expand(nid):
                 continue
-            edge = float(np.arccos(np.clip(p @ xyz[nid], -1.0, 1.0))) * radius_km
+            edge = acos(min(max(float(p @ xyz[nid]), -1.0), 1.0)) * radius_km
             dist[nid] = d + edge
             q.append(nid)
 
@@ -103,7 +102,7 @@ def geodesic_bfs_with_source(
                 continue
             if can_expand is not None and not can_expand(nid):
                 continue
-            edge = float(np.arccos(np.clip(p @ xyz[nid], -1.0, 1.0))) * radius_km
+            edge = acos(min(max(float(p @ xyz[nid]), -1.0), 1.0)) * radius_km
             result[nid] = (src, d + edge)
             q.append(nid)
 

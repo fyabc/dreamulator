@@ -1,0 +1,53 @@
+import { maxWorldGridCells } from '../api/worldParameters'
+import type { BuildStage, BuildStep } from '../api/buildJobs'
+import { installBrowserGridSolver, loadBrowserSolver } from '../playground/browserSolverRuntime'
+import type { BrowserWorldBuild } from './elevationProject'
+import type { MapResultMetadata } from '../api/resultContract'
+import type { PyodideInterface } from 'pyodide'
+
+export type BuildEvent = Pick<BuildStage, 'engine' | 'layer' | 'state' | 'errors' | 'bootstrap'> & {
+  planned_steps: string[] | null
+  step: (Pick<BuildStep, 'name' | 'completed' | 'total' | 'pass_number'> & { plan: string[] | null }) | null
+}
+export type WorldBuildRequest = { id: string; files: Map<string, Blob>; runtime: string; solver: string; inputHash: string }
+export type WorldBuildReply = { event: BuildEvent } | { saving: true } | { build: BrowserWorldBuild } | { error: string }
+
+function filesUnder(fs: PyodideInterface['FS'], root: string, directory: string, files: Map<string, Blob>) {
+  for (const name of fs.readdir(directory)) {
+    if (name.startsWith('.') || name.endsWith('.prev')) continue
+    const path = `${directory}/${name}`
+    if (fs.isDir(fs.stat(path).mode)) filesUnder(fs, root, path, files)
+    else files.set(path.slice(root.length + 1), new Blob([new Uint8Array(fs.readFile(path))]))
+  }
+}
+
+self.onmessage = async ({ data }: MessageEvent<WorldBuildRequest>) => {
+  const send = (reply: WorldBuildReply) => self.postMessage(reply)
+  try {
+    const py = await loadBrowserSolver(data.runtime, data.solver)
+    const root = `/worlds/${data.id}`
+    for (const [path, blob] of data.files) {
+      const target = `${root}/${path}`
+      py.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')))
+      py.FS.writeFile(target, new Uint8Array(await blob.arrayBuffer()))
+    }
+    await installBrowserGridSolver(py, () => {})
+    py.globals.set('world_root', root)
+    py.globals.set('max_cells', maxWorldGridCells)
+    py.globals.set('report_build', (event: string) => send({ event: JSON.parse(event) as BuildEvent }))
+    const maps = JSON.parse(await py.runPythonAsync(`
+from dreamulator.browser_build import build_world
+build_world(Path(world_root), solve_grid, report_build, max_cells)
+`)) as Record<string, MapResultMetadata>
+    if (!Object.keys(maps).length) throw new Error('The build did not produce a global map')
+    send({ saving: true })
+    const files = new Map<string, Blob>()
+    filesUnder(py.FS, root, `${root}/layers`, files)
+    filesUnder(py.FS, root, `${root}/maps`, files)
+    for (const name of data.files.keys()) if (name.startsWith('layers/')) files.delete(name)
+    files.set('build_profile.json', new Blob([new Uint8Array(py.FS.readFile(`${root}/build_profile.json`))]))
+    send({ build: { inputHash: data.inputHash, savedAt: new Date().toISOString(), maps, files } })
+  } catch (error) {
+    send({ error: String(error) })
+  }
+}

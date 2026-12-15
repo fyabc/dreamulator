@@ -118,7 +118,8 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
             </div>
             {job && jobTimestamp && (
               <>
-                <span className="text-gray-400">{t('build.elapsed', { seconds: Math.floor(job.elapsed_seconds) })}</span>
+                {(!job.finished_at || !job.stages.length) &&
+                  <span className="text-gray-400">{t('build.elapsed', { seconds: Math.floor(job.elapsed_seconds) })}</span>}
                 <span className="text-gray-400">{t(job.finished_at ? 'build.finishedAt' : 'build.stageChanged')} <time dateTime={jobTimestamp}>
                   {new Date(jobTimestamp).toLocaleString(i18n.resolvedLanguage)}
                 </time></span>

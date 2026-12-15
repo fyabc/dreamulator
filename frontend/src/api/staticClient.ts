@@ -229,54 +229,12 @@ async function fetchBranchAwareBlob(
   }
 }
 
-/**
- * Fetch the CVT mesh for a planet, split pair first, combined second.
- *
- * 0. ``mesh_geometry.msgpack.gz`` + ``mesh_fields.msgpack.gz`` (2026-09-29
- *    split export) — columnar blobs, worker-decoded and transferred
- *    zero-copy; returns ``{ geo, flds }`` for composeSplitMesh.
- * 1. ``cvt_mesh.msgpack.gz`` (combined) — fetched as a blob, handed
- *    to the shared MessagePack worker as an object URL with gunzip: true,
- *    so neither the gzip decompression nor the decode touches the main
- *    thread (the legacy path JSON.parsed the whole mesh on the main thread).
- * 2. ``cvt_mesh.json`` (pre-migration exports) — plain JSON, main thread.
- *
- * Returns null when neither generation exists (caller decides the fallback).
- */
+/** Fetch the canonical mesh for a published planet or branch. */
 async function fetchBranchAwareMesh(
   name: string,
   branch: string | null | undefined,
   planetId: string,
 ): Promise<any | null> {
-  // Split pair (both halves or none — the export writes them together).
-  const geoPath = `/maps/${planetId}/mesh_geometry.msgpack.gz`
-  const fldsPath = `/maps/${planetId}/mesh_fields.msgpack.gz`
-  try {
-    const [geoBlob, fldsBlob] = await Promise.all([
-      fetchBranchAwareBlob(name, branch, geoPath, geoPath),
-      fetchBranchAwareBlob(name, branch, fldsPath, fldsPath),
-    ])
-    if (geoBlob !== null && fldsBlob !== null) {
-      const { decodeMsgpackUrl } = await import('../workers/msgpackClient')
-      const { isSplitFields, isSplitGeometry } = await import('./meshColumns')
-      const geoUrl = URL.createObjectURL(geoBlob)
-      const fldsUrl = URL.createObjectURL(fldsBlob)
-      try {
-        const [geo, flds] = await Promise.all([
-          decodeMsgpackUrl(geoUrl, true),
-          decodeMsgpackUrl(fldsUrl, true),
-        ])
-        if (isSplitGeometry(geo) && isSplitFields(flds)) {
-          return { __split: true, geo, flds }
-        }
-      } finally {
-        URL.revokeObjectURL(geoUrl)
-        URL.revokeObjectURL(fldsUrl)
-      }
-    }
-  } catch {
-    // fall through to the combined path
-  }
   const meshPath = `/maps/${planetId}/cvt_mesh.msgpack.gz`
   const blob = await fetchBranchAwareBlob(name, branch, meshPath, meshPath)
   if (blob !== null) {
@@ -309,6 +267,18 @@ async function saveCreationWorld(id: string, title: string, archive: Blob, creat
   return { id: await addProject({ id, name: title, updatedAt: Date.now(), layers: [], creationSnapshot: archive, creationKind }) }
 }
 
+async function readBrowserProduct<T>(file?: Blob): Promise<T | null> {
+  if (!file) return null
+  const { parse } = await import('yaml')
+  return parse(await file.text(), { version: '1.1' }) as T
+}
+
+async function worldLayerSummary(world: string, branch: string | null | undefined, layer: 'climate' | 'ecology') {
+  const project = await browserProject(world)
+  if (project) return readBrowserProduct(!branch ? project.build?.files.get(`layers/${layer}/derived/${layer}_summary.yaml`) : undefined)
+  return fetchStaticJson(`${astronomyScope(world, branch)}/${layer}.json`)
+}
+
 export const staticApi = {
   async getWorldParameters(id: string, branch: string | null): Promise<WorldParameters> {
     const { getProject } = await import('../projects/projectStore')
@@ -317,7 +287,9 @@ export const staticApi = {
       const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
       if (project.creationSnapshot && !branch) {
         const { readBrowserParameters } = await import('../projects/worldParameters')
-        return readBrowserParameters(project.creationSnapshot, defaults, String(project.updatedAt))
+        const parameters = await readBrowserParameters(project.creationSnapshot, defaults, String(project.updatedAt))
+        const map = parameters.planet && project.build?.maps[parameters.planet.id]
+        return { ...parameters, built_cells: map ? map.voronoi_num_cells : null }
       }
       return { ...defaults, num_cells: null, built_cells: null, source: null, revision: null,
         reuses_mesh: false, read_only: 'unavailable', planet: null }
@@ -363,6 +335,12 @@ export const staticApi = {
     const { id, title } = await readStarterSnapshot(snapshot)
     return saveCreationWorld(id, title, archive, 'starter')
   },
+  async runBrowserWorldBuild(world: string, signal: AbortSignal, onProgress: Parameters<typeof import('../projects/runBrowserWorldBuild').runBrowserWorldBuild>[4]) {
+    const { runBrowserWorldBuild } = await import('../projects/runBrowserWorldBuild')
+    return runBrowserWorldBuild(world,
+      new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
+      new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href, signal, onProgress)
+  },
   getHeightmapWorld: browserHeightmap,
   // World operations (read-only)
   listWorlds: () => fetchStaticJson<string[]>('/worlds.json'),
@@ -382,11 +360,20 @@ export const staticApi = {
   getBuildGrid: async (): Promise<BuildGrid> => notAvailable('getBuildGrid'),
   startBuildJob: async (): Promise<BuildJob> => notAvailable('startBuildJob'),
   getBuildJob: async (): Promise<BuildJob> => notAvailable('getBuildJob'),
-  // The exported plan snapshot renders the same read-only layer strip as the
-  // local app. Browser projects have no engine layers to describe, and older
-  // exports without the file simply hide the strip.
+  // Published worlds use an exported plan. Browser worlds compare the saved inputs
+  // with the last completed build.
   getBuildPlan: async (name: string, branch?: string | null): Promise<BuildPlan | null> => {
-    if (await browserProject(name)) return null
+    const project = await browserProject(name)
+    if (project) {
+      if (branch || !project.creationSnapshot) return null
+      const { sha256 } = await import('../projects/creationSnapshot')
+      const fresh = project.build && project.build.inputHash === await sha256(project.creationSnapshot)
+      const engines = ['astronomy', 'geological', 'climate', 'ecology', 'civilization']
+      return { branch: null, fork_layer: null, read_only: false, start_layer: fresh ? null : 'astronomy',
+        recompute: fresh ? [] : engines,
+        layers: engines.map(name => ({ name, derived_fresh: fresh ? 'fresh' : project.build ? 'stale' : 'absent',
+          input_source: 'root', last_build_time: project.build?.savedAt ?? null })) }
+    }
     return fetchBranchAwareJson<BuildPlan>(name, branch, '/build-plan.json', '/build-plan.json')
   },
   getMapClimateInputs: async (world: string, planet: string, branch: string | null): Promise<MapClimateInputs> => {
@@ -632,17 +619,18 @@ export const staticApi = {
       ? fetchStaticJson<any>(`/worlds/${name}/branches/${branch}/stellar.json`)
       : fetchStaticJson<any>(`/worlds/${name}/stellar.json`),
 
-  getHabitableZones: (name: string, branch?: string | null) =>
-    branch
-      ? fetchStaticJson<any>(`/worlds/${name}/branches/${branch}/habitable_zones.json`)
-      : fetchStaticJson<any>(`/worlds/${name}/habitable_zones.json`),
+  getHabitableZones: async (name: string, branch?: string | null) => {
+    const project = await browserProject(name)
+    if (project) return readBrowserProduct(!branch ? project.build?.files.get('layers/astronomy/derived/habitable_zones.yaml') : undefined)
+    return fetchStaticJson<any>(`${astronomyScope(name, branch)}/habitable_zones.json`)
+  },
 
   getPlanets: async (name: string, branch?: string | null) => {
-    if (await browserProject(name)) {
-      const world = await browserHeightmap(name)
-      if (!world || branch) return []
-      const { heightmapPlanet } = await import('../projects/heightmapWorld')
-      return [{ id: heightmapPlanet, name: world.title, mass: 1, radius: 1, axial_tilt_deg: world.params.tiltDeg }]
+    const project = await browserProject(name)
+    if (project) {
+      if (branch || !project.creationSnapshot) return []
+      const { readBrowserWorldOverview } = await import('../projects/browserWorldOverview')
+      return (await readBrowserWorldOverview(project.creationSnapshot)).planets
     }
     return fetchStaticJson<any[]>(`${astronomyScope(name, branch)}/planets.json`, () => [])
   },
@@ -650,7 +638,9 @@ export const staticApi = {
   getSystemCatalog: async (name: string, branch?: string | null): Promise<SystemCatalog> => {
     const project = await browserProject(name)
     if (!project) return fetchStaticJson<SystemCatalog>(`${astronomyScope(name, branch)}/system_catalog.json`)
-    if (branch || !project.creationSnapshot || !hasProjectHeightmap(project)) return {}
+    if (branch || !project.creationSnapshot) return {}
+    if (project.build) return await readBrowserProduct<SystemCatalog>(project.build.files.get('layers/astronomy/derived/system_catalog.yaml')) ?? {}
+    if (!hasProjectHeightmap(project)) return {}
     const { readBrowserHeightmapCatalog } = await import('../projects/browserWorldOverview')
     return readBrowserHeightmapCatalog(project.creationSnapshot)
   },
@@ -751,21 +741,20 @@ export const staticApi = {
   },
 
   getClimate: (name: string, branch?: string | null) =>
-    branch
-      ? fetchStaticJson<any>(`/worlds/${name}/branches/${branch}/climate.json`)
-      : fetchStaticJson<any>(`/worlds/${name}/climate.json`),
+    worldLayerSummary(name, branch, 'climate'),
 
   getEcology: (name: string, branch?: string | null) =>
-    branch
-      ? fetchStaticJson<any>(`/worlds/${name}/branches/${branch}/ecology.json`)
-      : fetchStaticJson<any>(`/worlds/${name}/ecology.json`),
+    worldLayerSummary(name, branch, 'ecology'),
 
   // ---- Map read operations (branch-aware with root fallback) ----
 
   listMapPlanets: async (name: string, branch?: string | null): Promise<string[]> => {
     const project = await browserProject(name)
-    if (project) return project.creationSnapshot && project.creationKind !== 'starter' && !branch
-      ? [(await import('../projects/heightmapWorld')).heightmapPlanet] : []
+    if (project) {
+      if (branch) return []
+      if (project.build) return Object.keys(project.build.maps)
+      return hasProjectHeightmap(project) ? [(await import('../projects/heightmapWorld')).heightmapPlanet] : []
+    }
     // The exported index includes inherited planets in the API's branch-first order.
     const result = await fetchBranchAwareJson<string[]>(
       name,
@@ -777,7 +766,10 @@ export const staticApi = {
   },
 
   getMapMeta: async (name: string, planetId: string, branch?: string | null) => {
-    if (await browserProject(name)) {
+    const project = await browserProject(name)
+    if (project) {
+      const map = !branch && project.build?.maps[planetId]
+      if (map) return map
       const { heightmapPlanet, heightmapMapMetadata } = await import('../projects/heightmapWorld')
       const world = !branch && planetId === heightmapPlanet ? await browserHeightmap(name) : null
       if (!world) throw new Error(`No browser map metadata for ${planetId}`)
@@ -794,7 +786,10 @@ export const staticApi = {
   },
 
   getElevationBlob: async (name: string, planetId: string, branch?: string | null) => {
-    if (await browserProject(name)) {
+    const project = await browserProject(name)
+    if (project) {
+      const elevation = !branch && project.build?.files.get(`maps/${planetId}/terrain/exchange.png`)
+      if (elevation) return elevation
       const { heightmapPlanet } = await import('../projects/heightmapWorld')
       const world = !branch && planetId === heightmapPlanet ? await browserHeightmap(name) : null
       if (!world) throw new Error(`No browser elevation data for ${planetId}`)
@@ -846,7 +841,9 @@ export const staticApi = {
   getVoronoi: async (name: string, planetId: string, branch?: string | null) => {
     if (await browserProject(name)) return null
     // Prefer the CVT mesh (current format, same as backend API)
-    const cvtData = await fetchBranchAwareMesh(name, branch, planetId)
+    const raw = await fetchBranchAwareMesh(name, branch, planetId)
+    const { composeColumnarMesh, isColumnarMesh } = await import('./meshColumns')
+    const cvtData = isColumnarMesh(raw) ? composeColumnarMesh(raw) : raw
     if (cvtData !== null) {
       // Convert CVT mesh cells to VoronoiNetwork format
       return {
@@ -900,7 +897,19 @@ export const staticApi = {
   },
 
   getCvtMesh: async (name: string, planetId: string, branch?: string | null) => {
-    if (await browserProject(name)) return null
+    const project = await browserProject(name)
+    if (project) {
+      const directory = `maps/${planetId}/mesh`
+      const file = !branch && project.build?.files.get(`${directory}/cvt_mesh.msgpack.gz`)
+      if (!file) return null
+      const { decodeMsgpackUrl } = await import('../workers/msgpackClient')
+      const url = URL.createObjectURL(file)
+      try {
+        return await decodeMsgpackUrl(url, true)
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    }
     const { mark } = await import('../utils/perf')
     mark('mesh-fetch-start')
     try {
@@ -917,7 +926,11 @@ export const staticApi = {
     planetId: string,
     branch?: string | null,
   ): Promise<MonthlyClimateData | null> => {
-    if (await browserProject(name)) return null
+    const project = await browserProject(name)
+    if (project) {
+      const blob = !branch && project.build?.files.get(`maps/${planetId}/climate/climate_monthly.msgpack`)
+      return blob ? decodeMonthlyClimate(await blob.arrayBuffer()) : null
+    }
     const blob = await fetchBranchAwareBlob(
       name,
       branch,
@@ -933,7 +946,11 @@ export const staticApi = {
     planetId: string,
     branch?: string | null,
   ): Promise<YearlyClimateData | null> => {
-    if (await browserProject(name)) return null
+    const project = await browserProject(name)
+    if (project) {
+      const blob = !branch && project.build?.files.get(`maps/${planetId}/climate/climate_yearly.msgpack`)
+      return blob ? decodeYearlyClimate(await blob.arrayBuffer()) : null
+    }
     const blob = await fetchBranchAwareBlob(
       name,
       branch,
@@ -945,7 +962,11 @@ export const staticApi = {
   },
 
   getPlates: async (name: string, planetId: string, branch?: string | null) => {
-    if (await browserProject(name)) return []
+    const project = await browserProject(name)
+    if (project) {
+      const file = !branch && project.build?.files.get(`maps/${planetId}/geology/plates.json`)
+      return file ? JSON.parse(await file.text()) : []
+    }
     const result = await fetchBranchAwareJson<{ plates?: any[] }>(
       name,
       branch,

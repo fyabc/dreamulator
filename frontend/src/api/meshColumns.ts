@@ -1,29 +1,11 @@
-/**
- * Split-mesh column composition (P1 几何/气候数据分离存储, 2026-09-29).
- *
- * The backend ships the mesh as two columnar halves (see
- * `map/export.py` STATIC_CELL_COLUMNS / DYNAMIC_CELL_FIELDS):
- *  - `mesh_geometry.msgpack.gz` — `mesh-geometry-v1`: metadata, flat f64
- *    vertices, flat regions + neighbors, static geological columns.
- *  - `mesh_fields.msgpack.gz` — `mesh-fields-v1`: dynamic per-cell columns.
- *
- * Column kinds: `f` f32 (null → NaN), `b` u8, `s`/`S` interned string
- * table + u32 indices (null → 0xFFFFFFFF; `S` values are `\x1f`-joined
- * lists).  The worker hands the raw blobs over as transferables; this
- * module rebuilds the VoronoiCell objects once on the main thread (one
- * pass, ~0.5 s @ 200k — vs the former 2.3 s object-graph clone + 1.3 s
- * deserialize of the combined file).
- */
-
 import type { CVTMesh, CVTVertex, VoronoiCell } from '../viewers/map/types'
 
 const NULL_IDX = 0xffffffff
-const TAG_SEP = '\x1f'
 
 interface ColumnPack {
   t: string
   data?: Uint8Array
-  table?: string[]
+  table?: (string | string[])[]
   idx?: Uint8Array
 }
 
@@ -34,28 +16,27 @@ interface FlatIndex {
 
 /** msgpack-bin → typed-array views, created once per column. */
 interface ColumnView {
-  f?: Float32Array
+  number?: Float64Array | Int32Array
   b?: Uint8Array
-  table?: string[]
+  table?: (string | string[])[]
   idx?: Uint32Array
-  isList?: boolean
 }
 
 function viewOf(col: ColumnPack): ColumnView {
   const v: ColumnView = {}
-  if (col.t === 'f' && col.data) v.f = new Float32Array(col.data.buffer, col.data.byteOffset, col.data.byteLength / 4)
+  if (col.t === 'd' && col.data) v.number = new Float64Array(col.data.buffer, col.data.byteOffset, col.data.byteLength / 8)
+  else if (col.t === 'i' && col.data) v.number = new Int32Array(col.data.buffer, col.data.byteOffset, col.data.byteLength / 4)
   else if (col.t === 'b' && col.data) v.b = col.data
-  else if ((col.t === 's' || col.t === 'S') && col.idx) {
+  else if ((col.t === 's' || col.t === 'S2') && col.idx) {
     v.table = col.table ?? []
     v.idx = new Uint32Array(col.idx.buffer, col.idx.byteOffset, col.idx.byteLength / 4)
-    v.isList = col.t === 'S'
   }
   return v
 }
 
 function readAt(v: ColumnView, i: number): number | boolean | string | string[] | null {
-  if (v.f) {
-    const x = v.f[i]
+  if (v.number) {
+    const x = v.number[i]
     return Number.isNaN(x) ? null : x
   }
   if (v.b) {
@@ -66,30 +47,30 @@ function readAt(v: ColumnView, i: number): number | boolean | string | string[] 
     const j = v.idx[i]
     if (j === NULL_IDX) return null
     const s = v.table![j]
-    return v.isList ? s.split(TAG_SEP) : s
+    return Array.isArray(s) ? s.slice() : s
   }
   return null
 }
 
-/** Shape guard: a decoded split geometry/fields payload. */
-export function isSplitGeometry(d: unknown): d is Record<string, unknown> {
-  return !!d && typeof d === 'object' && (d as Record<string, unknown>).format === 'mesh-geometry-v1'
+/** A complete mesh with aligned binary columns from the decoder worker. */
+export function isColumnarMesh(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && (value as Record<string, unknown>).format === 'mesh-columns-v1'
 }
 
-export function isSplitFields(d: unknown): d is Record<string, unknown> {
-  return !!d && typeof d === 'object' && (d as Record<string, unknown>).format === 'mesh-fields-v1'
-}
-
-/**
- * Compose the frontend CVTMesh from the split pair (worker-decoded, blobs
- * transferred, no intermediate object graph).
- */
-export function composeSplitMesh(
-  geo: Record<string, unknown>,
-  flds: Record<string, unknown> | null,
-): CVTMesh | null {
+export function composeColumnarMesh(value: unknown): CVTMesh | null {
+  if (!isColumnarMesh(value)) return null
+  const geo = value
   const n = (geo.num_cells as number) ?? 0
-  if (!n) return null
+  if (!Number.isSafeInteger(n) || n <= 0) return null
+
+  const neighborsFlat = flatIndex(geo.neighbors as Record<string, Uint8Array>)
+  if (neighborsFlat.off.length !== n + 1) throw new Error('Invalid mesh cell count')
+  const columns = Object.entries((geo.columns as Record<string, ColumnPack>) ?? {}).map(
+    ([name, col]) => [name, viewOf(col)] as const,
+  )
+  if (!columns.length || columns.some(([, col]) =>
+    (col.number?.length ?? col.b?.length ?? col.idx?.length) !== n
+  )) throw new Error('Invalid mesh column length')
 
   // Vertices: flat f64 blob → {id, lon, lat} (same math as the combined path).
   const vbytes = geo.vertices as Uint8Array
@@ -108,22 +89,11 @@ export function composeSplitMesh(
   }
 
   const regionsFlat = flatIndex(geo.regions as Record<string, Uint8Array>)
-  const neighborsFlat = flatIndex(geo.neighbors as Record<string, Uint8Array>)
-
-  const staticViews = Object.entries((geo.columns as Record<string, ColumnPack>) ?? {}).map(
-    ([name, col]) => [name, viewOf(col)] as const,
-  )
-  const dynamicViews = flds
-    ? Object.entries((flds.columns as Record<string, ColumnPack>) ?? {}).map(
-        ([name, col]) => [name, viewOf(col)] as const,
-      )
-    : []
 
   const cells: VoronoiCell[] = new Array(n)
   for (let i = 0; i < n; i++) {
     const c: Record<string, unknown> = {}
-    for (const [name, v] of staticViews) c[name] = readAt(v, i)
-    for (const [name, v] of dynamicViews) c[name] = readAt(v, i)
+    for (const [name, v] of columns) c[name] = readAt(v, i)
     const o0 = neighborsFlat.off[i]
     const o1 = neighborsFlat.off[i + 1]
     c.neighbors =

@@ -130,6 +130,7 @@ export interface PlanetViewState {
   emptyMap: EmptyMapState | null
   /** The map has a stored heightmap but no mesh yet (imported, not built). */
   awaitingBuild: boolean
+  browserWorld: boolean
 
   // --- Raster + mesh data ---
   elevation: Float32Array | null
@@ -774,7 +775,7 @@ export function usePlanetViewState(
     particleMode, setParticleMode, hillshade, setHillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
-    selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap,
+    selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap, browserWorld,
     meshLoading: (loadOfficialMesh && meshPending) || (loadLegacyVoronoi && voronoiPending),
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,

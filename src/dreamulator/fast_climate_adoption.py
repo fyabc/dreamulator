@@ -20,7 +20,7 @@ from dreamulator.climate_trial import (
 )
 from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, provenance_path
 from dreamulator.io.loader import load_world
-from dreamulator.map.export import FIELDS_FILENAME, GEOMETRY_FILENAME, MESH_FILENAME
+from dreamulator.map.export import MESH_FILENAME
 from dreamulator.map.layout import PlanetLayout, planet_root_for
 from dreamulator.map.models import MapMetadata
 from dreamulator.models.branch import ClimateSource
@@ -31,8 +31,6 @@ from dreamulator.resolver import LayerResolver
 
 _FAST_MAP_FILES = {
     MESH_FILENAME: "mesh_combined",
-    GEOMETRY_FILENAME: "mesh_geometry",
-    FIELDS_FILENAME: "mesh_fields",
     "temperature.png": "temperature_png",
     "precipitation.png": "precipitation_png",
     "koppen.json": "koppen_json",

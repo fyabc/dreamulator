@@ -410,7 +410,7 @@ def test_export_map_data_branch_omits_files_identical_to_root(
     (root_maps / "climate_monthly.msgpack").write_bytes(b"root-monthly")
     (root_maps / "climate_yearly.msgpack").write_bytes(b"root-yearly")
     _write(root_maps / "plates.json", '{"plates": [{"id": "root-plate"}]}')
-    mesh = {"num_cells": 0, "cells": [], "vertices": [], "regions": [], "seed": 0}
+    mesh = _tiny_mesh(1)
     save_cvt_mesh(root_maps / MESH_FILENAME, mesh)
     branch_maps = world / "branches" / "gcm" / "maps" / "planet_x"
     _write_yaml(world / "branches" / "gcm" / "branch.yaml", {"name": "gcm"})
@@ -450,20 +450,18 @@ def test_export_map_data_branch_omits_files_identical_to_root(
     shared = _json.loads((branch_out / "shared.json").read_text(encoding="utf-8"))
     assert "planet_x/elevation.png" in shared
     assert "planet_x/climate_yearly.msgpack" in shared
-    assert "planet_x/mesh_geometry.msgpack.gz" in shared
+    assert all("mesh_geometry" not in name and "mesh_fields" not in name for name in shared)
     assert "planet_x/climate_monthly.msgpack" not in shared
     assert "planet_x/cvt_mesh.msgpack.gz" not in shared
     assert "planet_x/climate_trial.json" not in shared
 
 
 def _tiny_mesh(cells: int) -> dict:
-    # One cell with a dynamic field so both split halves differ between
-    # meshes (the geometry half carries seed/num_cells, the fields half the
-    # dynamic columns). lon/lat are required by the cell model.
     return {
         "num_cells": cells,
         "cells": [
-            {"id": 0, "lon": 0.0, "lat": 0.0, "temperature_C": float(cells), "neighbors": []}
+            {"id": i, "lon": 0.0, "lat": 0.0, "temperature_C": float(cells), "neighbors": []}
+            for i in range(cells)
         ],
         "vertices": [],
         "regions": [],
@@ -514,7 +512,7 @@ def test_export_map_data_reuses_an_unchanged_mesh_export(
     out = tmp_path / "out" / "maps"
     planet_out = out / "planet_x"
     export_static._export_map_data(world, out, branch=None)
-    names = (MESH_FILENAME, "mesh_geometry.msgpack.gz", "mesh_fields.msgpack.gz")
+    names = (MESH_FILENAME,)
     first = {name: (planet_out / name).read_bytes() for name in names}
 
     _refuse_encode(monkeypatch)
@@ -532,54 +530,10 @@ def test_export_map_data_reuses_an_unchanged_mesh_export(
     assert record["num_cells"] == 9
 
 
-def test_export_map_data_mesh_reuse_keeps_branch_dedup_valid(
+def test_export_map_data_mesh_reuse_preserves_branch_trial_archive(
     export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A branch whose split pair was dropped as identical to root keeps that
-    verdict on a cached export, but gets its own pair back once root's mesh
-    is rebuilt and no longer matches the branch's."""
-    world = tmp_path / "test-world"
-    _build_world(world)
-    root_maps = world / "maps" / "planet_x"
-    _write_yaml(root_maps / "map.yaml", {"planet_id": "planet_x"})
-    (root_maps / "elevation.png").write_bytes(b"png")
-    save_cvt_mesh(root_maps / MESH_FILENAME, _tiny_mesh(7))
-    branch_maps = world / "branches" / "gcm" / "maps" / "planet_x"
-    _write_yaml(world / "branches" / "gcm" / "branch.yaml", {"name": "gcm"})
-    branch_maps.mkdir(parents=True)
-    save_cvt_mesh(branch_maps / MESH_FILENAME, _tiny_mesh(7))
-
-    root_out = tmp_path / "out" / "maps"
-    branch_out = tmp_path / "out" / "branches" / "gcm" / "maps"
-
-    def shared() -> set[str]:
-        export_static._export_map_data(world, root_out, branch=None)
-        export_static._export_map_data(world, branch_out, branch="gcm", root_maps_out=root_out)
-        return set(json.loads((branch_out / "shared.json").read_text(encoding="utf-8")))
-
-    split = {"planet_x/mesh_geometry.msgpack.gz", "planet_x/mesh_fields.msgpack.gz"}
-    assert split <= shared()
-    assert not (branch_out / "planet_x" / "mesh_geometry.msgpack.gz").exists()
-
-    # Cached run: the pair is still absent and still declared shared, with no
-    # encoder call for either side.
-    _refuse_encode(monkeypatch)
-    assert split <= shared()
-    monkeypatch.undo()
-
-    # Root rebuilt with a different mesh: the branch pair must come back.
-    save_cvt_mesh(root_maps / MESH_FILENAME, _tiny_mesh(9))
-    assert not (split & shared())
-    for name in split:
-        assert (branch_out / name).is_file()
-
-
-def test_export_map_data_mesh_reuse_keeps_partially_shared_split(
-    export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A climate branch shares root's terrain: its geometry half is dropped as
-    identical while its fields half stays. The combined meshes differ, so a
-    cached export must not take that difference as a reason to re-encode."""
+    """A climate branch publishes its own authoritative archive."""
     world = tmp_path / "test-world"
     _build_world(world)
     root_maps = world / "maps" / "planet_x"
@@ -603,17 +557,17 @@ def test_export_map_data_mesh_reuse_keeps_partially_shared_split(
         return set(json.loads((branch_out / "shared.json").read_text(encoding="utf-8")))
 
     branch_planet = branch_out / "planet_x"
-    assert f"planet_x/{geometry}" in export_both()
+    assert f"planet_x/{MESH_FILENAME}" not in export_both()
     assert not (branch_planet / geometry).exists()
-    assert (branch_planet / fields).exists()
+    assert not (branch_planet / fields).exists()
     combined = (branch_planet / MESH_FILENAME).read_bytes()
     assert combined != (root_out / "planet_x" / MESH_FILENAME).read_bytes()
 
     _refuse_encode(monkeypatch)
-    assert f"planet_x/{geometry}" in export_both()
+    assert f"planet_x/{MESH_FILENAME}" not in export_both()
     assert (branch_planet / MESH_FILENAME).read_bytes() == combined
     assert not (branch_planet / geometry).exists()
-    assert (branch_planet / fields).exists()
+    assert not (branch_planet / fields).exists()
 
 
 def test_export_map_data_reuses_an_unchanged_td_packet(
@@ -628,7 +582,7 @@ def test_export_map_data_reuses_an_unchanged_td_packet(
     _write_yaml(root_maps / "map.yaml", {"planet_id": "planet_x"})
     (root_maps / "elevation.png").write_bytes(b"png")
     save_cvt_mesh(root_maps / MESH_FILENAME, _tiny_mesh(7))
-    _write_monthly(root_maps, 1, 20.0)
+    _write_monthly(root_maps, 7, 20.0)
 
     out = tmp_path / "out" / "maps"
     planet_out = out / "planet_x"
@@ -647,7 +601,7 @@ def test_export_map_data_reuses_an_unchanged_td_packet(
     assert packet.read_bytes() == first
 
     monkeypatch.undo()
-    _write_monthly(root_maps, 1, 30.0)
+    _write_monthly(root_maps, 7, 30.0)
     export_static._export_map_data(world, out, branch=None)
     assert packet.read_bytes() != first
 
@@ -664,7 +618,7 @@ def test_export_map_data_reuses_a_td_packet_shared_with_root(
     _write_yaml(root_maps / "map.yaml", {"planet_id": "planet_x"})
     (root_maps / "elevation.png").write_bytes(b"png")
     save_cvt_mesh(root_maps / MESH_FILENAME, _tiny_mesh(7))
-    _write_monthly(root_maps, 1, 20.0)
+    _write_monthly(root_maps, 7, 20.0)
     _write_yaml(
         world / "branches" / "fork" / "branch.yaml", {"name": "fork", "fork_layer": "climate"}
     )
@@ -697,7 +651,7 @@ def test_export_map_data_reuses_a_td_packet_shared_with_root(
         "terrain_packet",
         lambda *a, **k: (calls.append(1), original(*a, **k))[1],
     )
-    _write_monthly(root_maps, 1, 30.0)
+    _write_monthly(root_maps, 7, 30.0)
     assert "planet_x/td-source.msgpack" in export_both()
     assert len(calls) == 2
     assert "planet_x/td-source.msgpack" in export_both()
@@ -716,7 +670,7 @@ def test_export_preserves_observed_koppen_only_with_its_mesh(
     (root_maps / "elevation.png").write_bytes(b"root-png")
     (root_maps / OBSERVED_KOPPEN_FILE).write_bytes(b"observed-class-pixels")
     _write_yaml(world / "branches" / "model" / "branch.yaml", {"name": "model"})
-    mesh = {"num_cells": 0, "cells": [], "vertices": [], "regions": [], "seed": 0}
+    mesh = _tiny_mesh(1)
     save_cvt_mesh(root_maps / MESH_FILENAME, mesh)
 
     out = tmp_path / "out" / "maps"

@@ -6,6 +6,7 @@ boundary_detector, terrain_synthesizer, export, terrain_pipeline).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +26,17 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 # Terrain Pipeline Configuration
 # ---------------------------------------------------------------------------
+
+
+class _TerrainConfigLoader(yaml.SafeLoader):
+    """Read numeric exponents emitted when the browser saves an authored YAML file."""
+
+
+# PyYAML's implicit float resolver requires a decimal point in the mantissa.
+# Browser YAML settings may use forms like 2e-5 after an unrelated field edit.
+_TerrainConfigLoader.add_implicit_resolver(  # type: ignore[no-untyped-call]
+    "tag:yaml.org,2002:float", re.compile(r"^[-+]?[0-9]+[eE][-+]?[0-9]+$"), list("+-0123456789")
+)
 
 
 @dataclass
@@ -1463,7 +1475,7 @@ class TerrainPipelineConfig:
     def from_yaml(cls, path: Path, *, world_seed: int | None = None) -> TerrainPipelineConfig:
         """Load configuration from a YAML file."""
         with open(path, encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
+            data = yaml.load(f, Loader=_TerrainConfigLoader) or {}
         return cls.from_dict(data, world_seed=world_seed)
 
     @classmethod

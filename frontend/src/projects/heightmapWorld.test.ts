@@ -132,12 +132,12 @@ describe('heightmap world snapshots', () => {
     const world = await fixture()
     const blob = new Blob()
     const trial = (id: string, day: string, options: Partial<SavedClimateTrial> = {}): SavedBrowserEbm => ({
-      metadata: { id, format: 1, solver: 'ebm', planet: heightmapPlanet, branch: null,
+      metadata: { id, format: 2, solver: 'ebm', planet: heightmapPlanet, branch: null,
         saved_at: `2026-11-${day}T00:00:00Z`, cells: 320, elapsed_seconds: 1,
         inputs: { solver_version: '1', mesh_sha256: '', config_sha256: '', radius_km: 6371,
           forcing: { axial_tilt_deg: 23.44, albedo: 0.3, rotation_period_days: 1, greenhouse_warming_k: 33 } },
         surface: heightmapMapMetadata(world), ...options },
-      assets: { geometry: blob, fields: blob, monthly: blob, yearly: blob, elevation: blob },
+      assets: { mesh: blob, monthly: blob, yearly: blob, elevation: blob },
     })
     const project = { id: world.id, name: world.title, updatedAt: 0, layers: [], creationSnapshot: blob,
       climateTrials: [trial('old', '20'), trial('branch', '24', { branch: 'other' }),

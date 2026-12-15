@@ -9,7 +9,7 @@ import pytest
 
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
-from dreamulator.map.terrain_synthesizer import _apply_continental_shelf
+from dreamulator.map.terrain_synthesizer import _apply_continental_shelf, _shelf_coast_distance
 
 if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh
@@ -39,6 +39,25 @@ def test_land_unchanged_and_ocean_stays_ocean(base) -> None:
     assert np.array_equal(out > 0, z > 0)
     assert np.array_equal(out[z > 0], z[z > 0])
     assert out[z <= 0].max() < 0.0
+
+
+def test_coast_distance_starts_half_an_edge_offshore(base) -> None:
+    cfg, mesh = base
+    ocean = np.zeros(mesh.num_cells, dtype=bool)
+    lake_cell = 0
+    ocean[lake_cell] = True
+
+    distance, source, seeds = _shelf_coast_distance(mesh, ocean, cfg.radius_km)
+
+    neighbors = mesh.cells[lake_cell].neighbors
+    xyz = mesh.cell_xyz
+    nearest = max(neighbors, key=lambda j: float(xyz[lake_cell] @ xyz[j]))
+    expected = 0.5 * cfg.radius_km * np.arccos(xyz[lake_cell] @ xyz[nearest])
+    np.testing.assert_array_equal(seeds, [lake_cell])
+    assert source[lake_cell] == nearest
+    assert distance[lake_cell] == pytest.approx(expected)
+    assert np.all(np.isinf(distance[~ocean]))
+    assert np.all(source[~ocean] == -1)
 
 
 def _shelf_extent_km(mesh, out, lat) -> float:

@@ -1,6 +1,6 @@
 """Unit tests for the canonical mesh serialization (gzip-framed MessagePack).
 
-Covers: model and dict roundtrips, float-precision truncation semantics,
+Covers: model and dict roundtrips, double-precision roundtrips,
 legacy plain-JSON / gzip-JSON reads (the zero-rebuild migration path), the
 legacy-twin cleanup on save, and the find/iter helpers' generation
 preference.
@@ -41,20 +41,19 @@ def test_save_load_roundtrip_model(tmp_path: Path) -> None:
 
     data = load_cvt_mesh(path)
     assert data["seed"] == 7
-    # Float truncation semantics survive the format change (4 decimal
-    # places, truncation not rounding — same as the legacy JSON regex).
-    assert data["cells"][0]["lon"] == 1.2345
+    assert data["cells"][0]["lon"] == 1.23456789
 
     mesh = load_cvt_mesh_model(path)
     assert mesh.seed == 7
-    assert mesh.cells[0].lon == 1.2345
+    assert mesh.cells[0].lon == 1.23456789
 
 
 def test_save_accepts_plain_dict(tmp_path: Path) -> None:
     path = tmp_path / MESH_FILENAME
     obj = {"seed": 3, "num_cells": 1, "cells": [{"id": 0, "lon": 0.5, "lat": -0.5}]}
     save_cvt_mesh(path, obj)
-    assert load_cvt_mesh(path) == obj
+    assert load_cvt_mesh(path)["cells"][0]["distance_to_boundary_km"] is None
+    assert load_cvt_mesh_model(path).cells[0].lon == 0.5
 
 
 def test_save_removes_legacy_twin(tmp_path: Path) -> None:

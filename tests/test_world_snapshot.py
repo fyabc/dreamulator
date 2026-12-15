@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from dreamulator import world_manager
 from dreamulator.api_routes import worlds as worlds_route
+from dreamulator.browser_build import build_world
 from dreamulator.build_jobs import local_compute_slot
 from dreamulator.cli import app
 from dreamulator.resolver import LayerResolver
@@ -89,6 +90,22 @@ def test_starter_creation_saves_template_without_building(
     invalid_seed = client.post("/api/worlds", json={**settings, "name": "bad-seed", "seed": -1})
     assert invalid_seed.status_code == 422
     assert manager.list_worlds() == ["first-world"]
+
+
+def test_browser_build_checks_the_authored_grid_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = WorldManager(tmp_path).create_world("large-grid", template="earthlike", seed=42)
+    terrain = world / "layers/geological/input/terrain_config.yaml"
+    terrain.write_text("terrain:\n  num_nodes: 200001\n", encoding="utf-8")
+
+    def unexpected_build(*_, **__):
+        pytest.fail("An oversized grid must be rejected before the pipeline starts")
+
+    monkeypatch.setattr("dreamulator.browser_build.run_pipeline", unexpected_build)
+    with pytest.raises(ValueError, match="at most 200,000 cells"):
+        build_world(world, unexpected_build, lambda _: None, 200_000)
+    assert not (world / "maps").exists()
 
 
 def test_invalid_starter_template_does_not_leave_a_world(

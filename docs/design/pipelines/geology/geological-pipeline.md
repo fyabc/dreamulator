@@ -213,91 +213,16 @@ def jitter_points(points: np.ndarray, sigma: float, rng) -> np.ndarray:
 Lloyd 松弛（Lloyd's algorithm）迭代地将每个点移动到其 Voronoi cell 的质心，从而获得
 **质心 Voronoi 镶嵌（CVT）**。在球面上，质心需要投影回球面。
 
-**算法**：
+每轮使用凸包面片的外法向得到对应的 Voronoi 顶点，再把每个顶点累加给关联的三个生成点。管线取各点的平均顶点并投影回单位球面。均值计算只需要关联关系，完整区域及顶点顺序在最后构建邻接与面积时生成。
 
-```python
-def lloyd_relax_spherical(points: np.ndarray, iterations: int, radius: float = 1.0):
-    """Lloyd relaxation on the unit sphere."""
-    for _ in range(iterations):
-        # Build SphericalVoronoi
-        sv = SphericalVoronoi(points, radius=radius, center=zeros(3))
-
-        for i, region in enumerate(sv.regions):
-            if not region or region[0] == -1:
-                continue
-            # Compute centroid of Voronoi cell vertices
-            vertices = sv.vertices[region]
-            centroid = vertices.mean(axis=0)
-            # Project centroid back to sphere
-            centroid /= linalg.norm(centroid)
-            points[i] = centroid * radius
-
-    return points
-```
-
-**默认迭代次数**: 5-10 次。超过 10 次收益递减（CVT 已充分收敛）。
-实际收敛判据：所有点的位移量 < 阈值（`1e-4 × d_mean`）。
+`lloyd_iterations` 指定迭代次数，默认执行 8 次。
 
 ### 3.4 SphericalVoronoi 构建
 
-使用 `scipy.spatial.SphericalVoronoi` 计算球面 Voronoi 图，然后构建邻接图。
-
-```python
-def build_cvt_mesh(points: np.ndarray, radius: float = 1.0) -> CVTMesh:
-    """Build CVT mesh from point set.
-
-    Steps:
-        1. Compute SphericalVoronoi
-        2. Build cell adjacency (shared edges)
-        3. Compute dual edge midpoints
-        4. Compute cell areas (spherical polygon area)
-
-    Returns:
-        CVTMesh with nodes, adjacency, dual edges, cell areas.
-    """
-    sv = SphericalVoronoi(points, radius=radius, center=zeros(3))
-    sv.sort_vertices_of_regions()
-
-    # Build adjacency from shared Voronoi edges
-    adjacency: dict[int, list[int]] = defaultdict(list)
-    edge_to_cells: dict[tuple[int,int], list[int]] = defaultdict(list)
-
-    for cell_idx, region in enumerate(sv.regions):
-        if not region or region[0] == -1:
-            continue
-        n_verts = len(region)
-        for j in range(n_verts):
-            v1, v2 = region[j], region[(j + 1) % n_verts]
-            edge_key = (min(v1, v2), max(v1, v2))
-            edge_to_cells[edge_key].append(cell_idx)
-
-    for edge_key, cells in edge_to_cells.items():
-        if len(cells) == 2:
-            adjacency[cells[0]].append(cells[1])
-            adjacency[cells[1]].append(cells[0])
-
-    # Compute cell areas via spherical excess
-    areas = compute_spherical_polygon_areas(sv)
-
-    # Compute dual edge info (midpoints, lengths)
-    dual_edges = compute_dual_edges(sv, adjacency)
-
-    return CVTMesh(
-        nodes=points,               # (N, 3) Cartesian
-        adjacency=adjacency,        # graph adjacency
-        areas=areas,                # (N,) cell areas in steradians
-        dual_edges=dual_edges,      # edge metadata
-        sv=sv,                      # underlying SphericalVoronoi
-    )
-```
-
-**球面多边形面积**使用球面角盈公式（spherical excess）：
-
-```
-A = Σᵢ αᵢ - (n - 2)π
-```
-
-其中 `αᵢ` 是多边形第 i 个顶点的内角，n 是顶点数。
+管线使用 `scipy.spatial.SphericalVoronoi` 计算球面 Voronoi 区域，并将每个区域的顶点排成环。
+稀疏矩阵记录各个格子包含哪些顶点。将矩阵与其转置相乘，就能找到共享顶点的格子，并按格号记录三角化对偶网格的邻居。
+管线沿有序顶点将每个多边形划成三角形，批量累加三角形的球面立体角，再乘以行星半径的平方得到格子的面积。
+格点经纬度也以数组批量换算。
 
 ### 3.5 分辨率与性能
 
@@ -1156,9 +1081,11 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
    场为零均值，所以上限给出的高原平均高程不变；陆地格不会被压到海面以下。k 由
    `orogen_mesoscale_relief_m_per_km` 给出，缺省 75（观测拟合，范围 50–100），使高原内部 150 km 尺度起伏达到
    青藏 240 m、阿尔蒂普拉诺 304 m 的水平；在网格尺度上青藏内部山脉遍布高原面、并不集中在古缝合带，所以场是
-   分布式的。带通核沿造山带走向拉长（`orogen_strike_frame` 给出走向与一致度：造山带起伏先做 150 km 平滑，再取等高线方向，
-   结构张量在 300 km 范围内平均，所以高原内部继承翼部的走向）；沿走向核宽为横向的 1 到 `orogen_mesoscale_anisotropy`
-   倍（缺省 3，数值闭合），按一致度过渡，走向不明确处退回各向同性。拉长后演示世界两块高原内部 150 km 尺度起伏为 265 m 与
+   分布式的。带通核沿造山带走向拉长。`orogen_strike_frame` 先以 150 km 为标准差平滑地形起伏，再从局部梯度估计等高线方向。
+   结构张量以 300 km 为标准差进行加权平均，所以高原内部能继承翼部的走向。管线用分批稀疏矩阵计算两次高斯加权，
+   并按邻居数量分批拟合梯度。奇异值分解能够处理局部退化的切平面拟合。沿走向核宽为横向的 1 到 `orogen_mesoscale_anisotropy`
+   倍（缺省 3，数值闭合），按一致度过渡，走向不明确处退回各向同性。类地模板使用各向同性核，保留起伏的尺度和强度，
+   并省去高原与造山带的方向估计。拉长后演示世界两块高原内部 150 km 尺度起伏为 265 m 与
    257 m。演示世界的现装地形不含此阶段，在其 `terrain_config.yaml` 中设为 0，全层重生成时切换。
    **亚格子起伏与峰顶**（阶段 C，`subgrid_relief.py`）：地形阶段之后，陆地格子写入 `relief_std_m`（格内
    高程标准差）与 `peak_elevation_m`（格内最高点）。μ = c·Δx·S / (1 + c·Δx·S / μ_sat)，S 为与陆地邻格平均
@@ -1914,8 +1841,15 @@ registry.raster_layers["elevation"] = RasterLayerMeta(
 当前基线：演示世界（200k 胞、构造 ×50）全量构建 **~391s**（geological 238s + climate 147s +
 ecology 5s；`build_profile.json` 逐阶段计时）。地质段内 tectonics（50 步演化 + 加权重采样）
 ~105s 占主导，其余为 terrain ~44s / mesh ~33s / export ~27s / plates ~13s。
-噪声内核为 **Numba JIT**（`noise_kernels.py`，`@njit(parallel=True)`；`opensimplex` 的
-`noise3array` 是纯 Python 循环，不用）。逐操作复杂度表、优化记录与基准工作流见
+地形 Perlin 噪声由 NumPy 分块计算，供本机和浏览器共用。同一采样格的八个角复用公共的坐标查表步骤，每次噪声调用按种子生成一份梯度映射。计算大陆地壳厚度时，管线按网格总面积求一次等效半径，各大陆核心及海岸扰动用同一半径将波长换算为噪声频率。板块划分在本机使用 Numba 编译图遍历，浏览器运行同一函数的 Python 路径。选择微板块位置时，管线为每个候选格记录它与所有已选位置的最小点积。每轮用新选位置更新一次分数，分数相同的候选按照预先排定的顺序选取。
+
+大陆核心周围的次级地块只对各自面向中心的半球有贡献。轮廓的傅里叶展开只在这一半球计算。扰动的均值仍由完整网格计算，以保持沿岸的地壳分类稳定。
+
+切分微板块时，管线在所在轮次维护板块成员索引和稀疏邻接图。每次切分从供体的剩余成员构造子图，从编号最小的格子出发检查其余格子能否全部到达。临时并入邻接板块的格子和成员索引一同更新或撤销。构造演化在批量计算跨板块邻边的法向速度后，逐格取最大的汇聚和发散速度来初始化边界历史。
+
+陆架距离使用稀疏海洋邻接图上的多源最短路。海岸入口使用半条邻边的长度，之后只沿海洋邻边传播。坡面扩散批量计算 Voronoi 共享边的球面长度，地形层也复用边界走向来生成断层和细节噪声。
+
+逐操作复杂度表、优化记录与基准工作流见
 [profiling.md](../../profiling.md) 与
 [performance-optimizations.md](../../performance-optimizations.md)；1M 节点扩展（自适应分辨率 /
 C 扩展 / GPU / 分块 / 增量 LOD）为远期方案，见 [roadmap.md](../../roadmap.md)。

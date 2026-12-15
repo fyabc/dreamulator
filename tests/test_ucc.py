@@ -571,6 +571,31 @@ def test_yearly_cell_arrays_highland_bit() -> None:
     assert arrays["ai"][0] == pytest.approx(1.0)
 
 
+def test_yearly_batch_keeps_independent_missing_demand_and_ocean_slots() -> None:
+    from dreamulator.map.ucc import STATUS_CODES, yearly_cell_arrays
+
+    temperature = np.repeat(np.array([[20.0], [-5.0], [20.0]]), 12, axis=1)
+    rain = np.ones_like(temperature)
+    demand = np.repeat(np.array([[0.0], [1.0], [1.0]]), 12, axis=1)
+    land = np.array([True, True, False])
+
+    data = yearly_cell_arrays(temperature, rain, demand, land)
+    assert tuple(STATUS_CODES[code] for code in data["ai_status"]) == (
+        "no_positive_demand",
+        "out_of_domain",
+        "valid",
+    )
+    assert tuple(STATUS_CODES[code] for code in data["ucc_supply_status"]) == (
+        "no_positive_demand",
+        "out_of_domain",
+        "not_applicable",
+    )
+    np.testing.assert_array_equal(data["ucc_supply"], 255)
+    np.testing.assert_array_equal(data["p_total_mm"], 12)
+    without_demand = yearly_cell_arrays(temperature, rain, None, land)
+    assert all(STATUS_CODES[code] == "missing_input" for code in without_demand["ai_status"])
+
+
 # ---------------------------------------------------------------------------
 # zone grammar: parse_ucc_code (§5.4) — structure, rejection, round trip
 # ---------------------------------------------------------------------------

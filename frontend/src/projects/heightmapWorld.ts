@@ -72,7 +72,7 @@ export function canDefaultToHeightmapClimate(planet: string | undefined, search:
 }
 
 export function defaultHeightmapClimateSearch(project: LocalProject, search: URLSearchParams) {
-  if (project.published || !hasProjectHeightmap(project)) return null
+  if (project.published || project.build || !hasProjectHeightmap(project)) return null
   const latest = latestHeightmapClimate(project)
   if (!latest) return null
   const next = new URLSearchParams(search)

@@ -13,13 +13,13 @@ See ``docs/design/pipelines/geology/geological-pipeline.md`` §3 for algorithm d
 
 from __future__ import annotations
 
-import itertools
 import logging
-from collections import defaultdict
+from itertools import chain, pairwise
 from typing import Any
 
 import numpy as np
-from scipy.spatial import SphericalVoronoi
+from scipy.sparse import csr_matrix
+from scipy.spatial import ConvexHull, SphericalVoronoi, cKDTree
 
 from .models import CVTMesh, VoronoiCell
 from .pipeline_types import TerrainPipelineConfig, xyz_to_lonlat
@@ -97,54 +97,39 @@ def jitter_points(
 
 
 def lloyd_relaxation_step(points: np.ndarray) -> np.ndarray:
-    """One step of Lloyd relaxation on the sphere.
+    """Move each generator to its mean Voronoi vertex on the unit sphere."""
+    points = np.asarray(points, dtype=np.float64)
+    # Match the unit-sphere generator checks used for the final Voronoi mesh.
+    threshold = 1e-6
+    if points.ndim != 2 or points.shape[1] != 3 or len(points) < 4:
+        raise ValueError("Lloyd relaxation requires at least four 3-D points")
+    if np.linalg.matrix_rank(points - points[0], tol=threshold) < 3:
+        raise ValueError("Rank of input points must be at least 3")
+    if cKDTree(points).query_pairs(threshold):
+        raise ValueError("Duplicate generators present.")
+    if np.abs(np.linalg.norm(points, axis=1) - 1.0).max() >= threshold:
+        raise ValueError("Radius inconsistent with generators.")
 
-    1. Compute SphericalVoronoi
-    2. For each region, compute Euclidean centroid of vertices
-    3. Project centroid back to unit sphere
-
-    Args:
-        points: (n, 3) current generator points on unit sphere.
-
-    Returns:
-        Relaxed points on unit sphere, shape (n, 3).
-    """
-    sv: Any = SphericalVoronoi(points, radius=1.0, center=np.zeros(3))
-    sv.sort_vertices_of_regions()
-
-    n = len(points)
-    regions = sv.regions
-
-    # Stage 1.4: vectorized region centroids (was a per-region Python loop
-    # with small numpy gathers — 8 × 100k iterations on the demo world's mesh).
-    region_lens = np.fromiter((len(r) for r in regions), dtype=np.intp, count=n)
-    bad = region_lens == 0
-    if not bad.all():
-        bad |= np.fromiter(((-1 in r) for r in regions), dtype=bool, count=n)
-    good_ids = np.where(~bad)[0]
-
-    new_points = points.copy()  # degenerate regions keep original points
-    if len(good_ids) > 0:
-        counts = region_lens[good_ids]
-        cell_of_flat = np.repeat(good_ids, counts)
-        flat_idx = np.fromiter(
-            itertools.chain.from_iterable(regions[i] for i in good_ids),
-            dtype=np.intp,
-            count=int(counts.sum()),
-        )
-        sums = np.stack(
-            [
-                np.bincount(cell_of_flat, weights=sv.vertices[flat_idx, k], minlength=n)
-                for k in range(3)
-            ],
-            axis=1,
-        )
-        centroids = sums[good_ids] / counts[:, None]
-        norms = np.linalg.norm(centroids, axis=1)
-        ok = norms >= 1e-12
-        new_points[good_ids[ok]] = centroids[ok] / norms[ok, None]
-
-    return new_points
+    hull = ConvexHull(points)
+    # The outward normal of a hull facet is its dual Voronoi vertex.
+    # Accumulate it into each incident generator without ordering polygons.
+    cells = hull.simplices.ravel()
+    vertices = hull.equations[:, :3]
+    count = np.bincount(cells, minlength=len(points))
+    sums = np.stack(
+        [
+            np.bincount(cells, weights=np.repeat(vertices[:, axis], 3), minlength=len(points))
+            for axis in range(3)
+        ],
+        axis=1,
+    )
+    good = np.flatnonzero(count)
+    centroid = sums[good] / count[good, None]
+    norm = np.linalg.norm(centroid, axis=1)
+    keep = norm >= 1e-12
+    result = points.copy()
+    result[good[keep]] = centroid[keep] / norm[keep, None]
+    return result
 
 
 def lloyd_relaxation(
@@ -183,41 +168,30 @@ def lloyd_relaxation(
 # ---------------------------------------------------------------------------
 
 
+def _flatten_regions(regions: list[list[int]]) -> tuple[np.ndarray, np.ndarray]:
+    """Flatten valid polygon rows in their original order."""
+    valid = [region if -1 not in region else [] for region in regions]
+    offsets = np.empty(len(valid) + 1, dtype=np.intp)
+    offsets[0] = 0
+    np.cumsum(np.fromiter(map(len, valid), dtype=np.intp, count=len(valid)), out=offsets[1:])
+    vertices = np.fromiter(chain.from_iterable(valid), dtype=np.intp, count=int(offsets[-1]))
+    return offsets, vertices
+
+
 def build_adjacency_graph(sv: Any) -> dict[int, list[int]]:
-    """Build cell adjacency graph from SphericalVoronoi (Delaunay dual).
-
-    Two cells are adjacent if their Voronoi regions share an edge
-    (i.e., at least two vertices in common).
-
-    Args:
-        sv: Computed SphericalVoronoi with sorted regions.
-
-    Returns:
-        Dict mapping cell index → list of adjacent cell indices.
-    """
+    """Return sorted neighbors, using the shared vertices of the triangulated dual."""
     n = len(sv.regions)
-
-    # Build vertex → cells mapping
-    vertex_to_cells: dict[int, list[int]] = defaultdict(list)
-    for cell_id, region in enumerate(sv.regions):
-        if region and -1 not in region:
-            for v_idx in region:
-                vertex_to_cells[v_idx].append(cell_id)
-
-    # Two cells sharing ≥2 vertices are adjacent (share an edge)
-    # Two cells sharing exactly 1 vertex are corner-neighbours (not edge-adjacent)
-    adjacency: dict[int, set[int]] = defaultdict(set)
-
-    # For each vertex, all cells meeting there are mutually adjacent
-    # (on a well-formed spherical Voronoi, typically 3 cells meet at each vertex)
-    for _v_idx, cells in vertex_to_cells.items():
-        for i in range(len(cells)):
-            for j in range(i + 1, len(cells)):
-                adjacency[cells[i]].add(cells[j])
-                adjacency[cells[j]].add(cells[i])
-
-    # Convert to sorted lists
-    return {i: sorted(adjacency.get(i, [])) for i in range(n)}
+    offsets, vertices = _flatten_regions(sv.regions)
+    incidence = csr_matrix(
+        (np.ones(len(vertices), dtype=bool), vertices, offsets), shape=(n, len(sv.vertices))
+    )
+    incidence.sum_duplicates()
+    adjacency = incidence @ incidence.T
+    adjacency.setdiag(False)
+    adjacency.eliminate_zeros()
+    adjacency.sort_indices()
+    neighbors = adjacency.indices.tolist()
+    return {i: neighbors[a:b] for i, (a, b) in enumerate(pairwise(adjacency.indptr.tolist()))}
 
 
 # ---------------------------------------------------------------------------
@@ -305,31 +279,20 @@ def _build_cells(
 ) -> list[VoronoiCell]:
     """Create VoronoiCell objects from generator points and SphericalVoronoi."""
     n = len(points)
-    regions = sv.regions
-
     # Stage 1.4: vectorized spherical polygon areas via a flat triangle-fan
     # table across all cells (was a per-cell _spherical_polygon_area call
     # with an inner per-triangle numpy-scalar loop).
-    region_lens = np.fromiter((len(r) for r in regions), dtype=np.intp, count=n)
-    bad = region_lens == 0
-    if not bad.all():
-        bad |= np.fromiter(((-1 in r) for r in regions), dtype=bool, count=n)
-    good_ids = np.where(~bad)[0]
-
+    offsets, vertices = _flatten_regions(sv.regions)
+    counts = np.maximum(np.diff(offsets) - 2, 0)
+    owner = np.repeat(np.arange(n, dtype=np.intp), counts)
     areas = np.zeros(n, dtype=np.float64)
-    if len(good_ids) > 0:
-        tri_owner: list[int] = []
-        tri_idx: list[int] = []
-        for i in good_ids:
-            r = regions[i]
-            for k in range(1, len(r) - 1):
-                tri_owner.append(i)
-                tri_idx.extend((r[0], r[k], r[k + 1]))
-        owner = np.asarray(tri_owner, dtype=np.intp)
-        tv = np.asarray(tri_idx, dtype=np.intp).reshape(-1, 3)
-        v0 = sv.vertices[tv[:, 0]]
-        v1 = sv.vertices[tv[:, 1]]
-        v2 = sv.vertices[tv[:, 2]]
+    if len(owner) > 0:
+        origin = offsets[owner]
+        fan_start = (np.cumsum(counts) - counts)[owner]
+        second = origin + np.arange(len(owner), dtype=np.intp) - fan_start + 1
+        v0 = sv.vertices[vertices[origin]]
+        v1 = sv.vertices[vertices[second]]
+        v2 = sv.vertices[vertices[second + 1]]
         # Signed solid angle of each triangle (v0, v1, v2) — L'Huilier form
         numerator = np.einsum("ij,ij->i", v0, np.cross(v1, v2))
         denominator = (
@@ -344,20 +307,25 @@ def _build_cells(
         areas = areas + np.bincount(owner, weights=tri_area, minlength=len(areas))
         areas = np.abs(areas) * radius_km**2
 
-    cells: list[VoronoiCell] = []
-    for i in range(n):
-        x, y, z = float(points[i, 0]), float(points[i, 1]), float(points[i, 2])
-        lon, lat = xyz_to_lonlat(x, y, z)
-        cell = VoronoiCell(
+    lon, lat = xyz_to_lonlat(points[:, 0], points[:, 1], points[:, 2])
+    return [
+        VoronoiCell(
             id=i,
-            lon=float(lon),
-            lat=float(lat),
+            lon=lon_deg,
+            lat=lat_deg,
             x=x,
             y=y,
             z=z,
-            area_km2=float(areas[i]),
+            area_km2=area,
             neighbors=adjacency.get(i, []),
         )
-        cells.append(cell)
-
-    return cells
+        for i, ((x, y, z), lon_deg, lat_deg, area) in enumerate(
+            zip(
+                points.tolist(),
+                np.asarray(lon).tolist(),
+                np.asarray(lat).tolist(),
+                areas.tolist(),
+                strict=True,
+            )
+        )
+    ]

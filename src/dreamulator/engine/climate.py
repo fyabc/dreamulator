@@ -47,6 +47,7 @@ from dreamulator.models.planet import Planet  # noqa: TCH001 — used at runtime
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from dreamulator.map.fast_climate import FastGridSolver
     from dreamulator.map.models import CVTMesh
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,7 @@ class ClimateEngine(BaseEngine):
     )
     _output_steps = ("save_climate", "export_climate", "summarize_climate")
     progress_steps = ("reading", "fast_climate", *_output_steps)
+    fast_grid_solver: FastGridSolver | None = None
     requires = ["astronomy", "geological"]  # geological data is loaded via maps, not DAG
     input_files = [
         "stellar.yaml",  # → astronomy input (star luminosity, orbits)
@@ -180,7 +182,9 @@ class ClimateEngine(BaseEngine):
                         raise ValueError("The lapse rate must be a number in K/km")
                     config.lapse_rate_c_km = float(lapse_rate)
                 physical_input = self.physical_input(config, planet)
-                node, blocker = self._fast_selection(config, physical_input)
+                node, blocker = self._fast_selection(
+                    config, physical_input, external_grid_solver=self.fast_grid_solver is not None
+                )
                 if blocker:
                     return EngineResult(
                         engine_name=self.name,
@@ -240,20 +244,32 @@ class ClimateEngine(BaseEngine):
             gcm_provenance = pinned
             phase_timings: dict[str, float] = {}
         else:
-            from dreamulator.map.fast_climate import simulate_fast_climate
+            from dreamulator.map.fast_climate import simulate_fast_climate, solve_fast_climate
 
-            assert node is not None and physical_input is not None
+            assert physical_input is not None
             self.report_step("fast_climate")
             try:
-                phase_timings = simulate_fast_climate(
-                    mesh,
-                    config,
-                    planet,
-                    self.seed,
-                    node,
-                    climate_input=physical_input,
-                    mesh_path=mesh_source,
-                )
+                if self.fast_grid_solver is None:
+                    assert node is not None
+                    phase_timings = simulate_fast_climate(
+                        mesh,
+                        config,
+                        planet,
+                        self.seed,
+                        node,
+                        climate_input=physical_input,
+                        mesh_path=mesh_source,
+                    )
+                else:
+                    phase_timings = solve_fast_climate(
+                        mesh,
+                        config,
+                        planet,
+                        self.seed,
+                        self.fast_grid_solver,
+                        climate_input=physical_input,
+                        mesh_path=mesh_source,
+                    )
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 return EngineResult(
                     engine_name=self.name, success=False, warnings=[*warnings, str(error)]
@@ -405,7 +421,10 @@ class ClimateEngine(BaseEngine):
 
     @staticmethod
     def _fast_selection(
-        config: TerrainPipelineConfig, physical_input: ClimateInput
+        config: TerrainPipelineConfig,
+        physical_input: ClimateInput,
+        *,
+        external_grid_solver: bool = False,
     ) -> tuple[str | None, str | None]:
         """Check the resolved forcing and locate the shared climate runtime."""
         blocker = fast_climate_blocker(
@@ -414,7 +433,7 @@ class ClimateEngine(BaseEngine):
             physical_input.co2_mole_fraction,
             physical_input,
         )
-        if blocker:
+        if blocker or external_grid_solver:
             return None, blocker
         from dreamulator.map.fast_climate import fast_climate_runtime
 

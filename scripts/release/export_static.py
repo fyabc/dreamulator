@@ -72,12 +72,14 @@ from dreamulator.map.export import (  # noqa: E402
     FIELDS_FILENAME,
     GEOMETRY_FILENAME,
     MESH_FILENAME,
+    decode_mesh_payload,
 )
 from dreamulator.map.koppen_product import (  # noqa: E402
     OBSERVED_KOPPEN_FILE,
     resolve_koppen_product,
 )
 from dreamulator.map.manager import MapManager  # noqa: E402
+from dreamulator.map.mesh_columns import MESH_FORMAT  # noqa: E402
 from dreamulator.map.models import map_metadata_result, sanitize_nonfinite  # noqa: E402
 from dreamulator.map.pipeline_types import TerrainPipelineConfig  # noqa: E402
 from dreamulator.map.td_world_source import (  # noqa: E402
@@ -387,6 +389,7 @@ def _export_browser_trial(
 
 
 def _export_browser_solver(root: Path, output: Path) -> None:
+    """Ship the same Python pipeline and map codecs used by the CLI and API."""
     source = root / "src"
     with ZipFile(output / "climate_solver.zip", "w", ZIP_DEFLATED) as archive:
         package = source / "dreamulator"
@@ -512,22 +515,19 @@ def _still_shared(identity: object, root_copy: Path | None) -> str | None:
 
 
 def _mesh_export_fingerprint(mesh_src: Path) -> str:
-    """Identity of everything the static mesh encode depends on.
-
-    The combined mesh and its split pair are a pure function of the source
-    mesh bytes and the encoder.  The source is identified by size and mtime
-    (a rebuilt mesh gets a new mtime).
-    """
+    """Identity of the source and the encoder used for static mesh export."""
     import dreamulator.map.export as mesh_export
+    import dreamulator.map.mesh_columns as mesh_columns
     import dreamulator.map.models as mesh_models
 
-    return f"{_file_identity(mesh_src)}:{_module_digest(mesh_export, mesh_models)}"
+    return f"{_file_identity(mesh_src)}:{_module_digest(mesh_export, mesh_columns, mesh_models)}"
 
 
 def _td_fingerprint(inputs: TerrainInputs) -> str:
     """Identity of everything the TD packet depends on: monthly climate, mesh,
     the retained elevation key and the encoder."""
     import dreamulator.map.export as mesh_export
+    import dreamulator.map.mesh_columns as mesh_columns
     import dreamulator.map.models as mesh_models
     import dreamulator.map.region_inputs as region_inputs
     import dreamulator.map.td_world_source as td_source
@@ -535,47 +535,23 @@ def _td_fingerprint(inputs: TerrainInputs) -> str:
 
     monthly_path = PlanetLayout.for_planet(inputs.map_dir).read_path("climate_monthly_msgpack")
     monthly = _file_identity(monthly_path) if monthly_path is not None else None
-    encoder = _module_digest(td_source, region_inputs, mesh_export, mesh_models)
+    encoder = _module_digest(td_source, region_inputs, mesh_export, mesh_columns, mesh_models)
     return (
         f"{monthly}|{_file_identity(inputs.mesh_path)}|{inputs.native_key}|"
         f"{inputs.truth_hash}|{encoder}"
     )
 
 
-def _reusable_mesh_cells(
-    record: dict[str, Any], fingerprint: str, planet_out: Path, root_planet_out: Path | None
-) -> tuple[int | None, dict[str, str]]:
-    """A mesh export that is still current: its cell count and shared halves.
-
-    Returns ``(cells, shared)``, or ``(None, {})`` when the mesh must be
-    encoded again.  The mesh section is written only after a complete encode
-    and dedup, so a matching fingerprint plus the combined mesh means the
-    files in ``planet_out`` came from this source and encoder.  A branch
-    directory may lack a split half because an earlier run dropped it as
-    identical to root; ``shared`` maps each such half to root's copy identity
-    (see :func:`_still_shared`).
-    """
-    if record.get("fingerprint") != fingerprint:
-        return None, {}
+def _reusable_mesh_cells(record: dict[str, Any], fingerprint: str, planet_out: Path) -> int | None:
+    """Return the cell count of a matching, already exported archive."""
     cells = record.get("num_cells")
-    recorded = record.get("shared")
     if (
-        not isinstance(cells, int)
-        or cells < 0
-        or not (planet_out / MESH_FILENAME).is_file()
-        or not isinstance(recorded, dict)
+        record.get("fingerprint") == fingerprint
+        and isinstance(cells, int)
+        and (planet_out / MESH_FILENAME).is_file()
     ):
-        return None, {}
-    shared: dict[str, str] = {}
-    for name in (GEOMETRY_FILENAME, FIELDS_FILENAME):
-        if (planet_out / name).is_file():
-            continue  # Still here; the dedup re-decides against current bytes.
-        root_copy = root_planet_out / name if root_planet_out is not None else None
-        identity = _still_shared(recorded.get(name), root_copy)
-        if identity is None:
-            return None, {}
-        shared[name] = identity
-    return cells, shared
+        return cells
+    return None
 
 
 def _reusable_td_packet(
@@ -806,64 +782,37 @@ def _export_map_data(
                 ):
                     shared_files.append(f"{planet_id}/meta.json")
 
-        # Export JSON map files (voronoi, plates, features).
-        # Each is read-validated-rewritten to catch LFS pointers or corrupt
-        # files early instead of crashing the whole export.
-        #
-        # The CVT mesh is different: it ships as the canonical
-        # cvt_mesh.msgpack.gz (the frontend fetches the blob, gunzips and
-        # decodes in a worker — no main-thread JSON.parse of a 300 MB text).
-        # Legacy gzip-JSON meshes convert once here, so static exports and
-        # the dev API converge on one wire format.
-        from dreamulator.map.export import load_cvt_mesh, save_cvt_mesh
+        # Publish the same mesh archive the API serves. An older source
+        # is read through the engine's decoder and written in the current format.
+        from dreamulator.map.export import save_cvt_mesh
 
         mesh_src = _inherit("mesh_combined")
         displayed_cells = None
+        for filename in (GEOMETRY_FILENAME, FIELDS_FILENAME):
+            (planet_out / filename).unlink(missing_ok=True)
         if mesh_src is not None:
-            # Encoding a large mesh costs minutes; keep the files an earlier
-            # export wrote while the source mesh and the encoder are unchanged.
             fingerprint = _mesh_export_fingerprint(mesh_src)
-            cells, shared_halves = _reusable_mesh_cells(
-                record, fingerprint, planet_out, root_planet_out
-            )
+            cells = _reusable_mesh_cells(record, fingerprint, planet_out)
             if cells is None:
+                target = planet_out / MESH_FILENAME
                 try:
-                    mesh = sanitize_nonfinite(load_cvt_mesh(mesh_src))
-                    save_cvt_mesh(planet_out / MESH_FILENAME, mesh)
-                    cells = int(mesh["num_cells"])
-                    del mesh
-                    shared_halves = {}
+                    payload = decode_mesh_payload(mesh_src.read_bytes())
+                    cells = int(payload["num_cells"])
+                    if payload.get("format") == MESH_FORMAT:
+                        shutil.copy2(mesh_src, target)
+                    else:
+                        save_cvt_mesh(target, payload)
                 except Exception:
-                    print(
-                        f"\n  WARNING: {mesh_src} is not a loadable mesh "
-                        f"(possible LFS pointer) — skipping",
-                    )
+                    target.unlink(missing_ok=True)
+                    print(f"\n  WARNING: {mesh_src} is not a loadable mesh (possible LFS pointer)")
                     cells = None
             displayed_cells = cells
+            record.pop("shared", None)
             if cells is None:
-                for key in ("fingerprint", "num_cells", "shared"):
+                for key in ("fingerprint", "num_cells"):
                     record.pop(key, None)
             else:
-                if root_planet_out is not None:
-                    # The combined mesh stays (the browser trial reads it from
-                    # this directory); the split pair is a transport twin and
-                    # can fall back to root when identical.
-                    for split_name in (GEOMETRY_FILENAME, FIELDS_FILENAME):
-                        split_path = planet_out / split_name
-                        root_copy = root_planet_out / split_name
-                        if not split_path.is_file():
-                            if split_name in shared_halves:
-                                # Dropped by an earlier export and root's copy is
-                                # still the very file it was dropped for.
-                                shared_files.append(f"{planet_id}/{split_name}")
-                        elif _drop_duplicate(split_path, root_copy):
-                            shared_files.append(f"{planet_id}/{split_name}")
-                            identity = _file_identity(root_copy)
-                            if identity is not None:
-                                shared_halves[split_name] = identity
-                        else:
-                            shared_halves.pop(split_name, None)  # Kept: differs from root.
-                record.update(fingerprint=fingerprint, num_cells=cells, shared=shared_halves)
+                record.update(fingerprint=fingerprint, num_cells=cells)
         _export_browser_trial(world_dir, planet_id, branch, planet_out, mesh_src, displayed_cells)
         _write_export_record(planet_out, record)
 

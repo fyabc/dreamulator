@@ -1,0 +1,64 @@
+"""Run the normal world pipeline with a browser-provided climate grid solver."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from typing import TYPE_CHECKING
+
+from dreamulator.engine import get_all_engines
+from dreamulator.engine.climate import ClimateEngine
+from dreamulator.engine.pipeline import run_pipeline
+from dreamulator.io.loader import load_world
+from dreamulator.map.export import defer_cvt_mesh_packing
+from dreamulator.map.manager import MapManager
+from dreamulator.resolver import LayerResolver
+from dreamulator.world_parameters import grid_engine
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from dreamulator.engine.progress import PipelineEvent
+    from dreamulator.map.fast_climate import FastGridSolver
+
+
+def build_world(
+    world: Path, solve_grid: FastGridSolver, report: Callable[[str], None], max_cells: int
+) -> str:
+    """Build in a worker's isolated filesystem and return the map metadata for display."""
+    config = load_world(world)
+    cells, reuses_mesh = grid_engine(LayerResolver(world), config.seed.seed).preview_mesh_cells()
+    if cells is None or not 1 <= cells <= max_cells or reuses_mesh:
+        raise ValueError(
+            f"Browser builds require a reproducible grid of at most {max_cells:,} cells"
+        )
+
+    class BrowserClimate(ClimateEngine):
+        fast_grid_solver = staticmethod(solve_grid)
+
+    def progress(event: PipelineEvent) -> None:
+        report(json.dumps(asdict(event)))
+
+    engines = get_all_engines()
+    expected = {"astronomy", "geological", "climate", "ecology", "civilization"}
+    if {engine.name for engine in engines} != expected or len(engines) != len(expected):
+        raise RuntimeError("The browser runtime could not load the complete world pipeline")
+    with defer_cvt_mesh_packing():
+        results = run_pipeline(
+            [BrowserClimate if engine is ClimateEngine else engine for engine in engines],
+            world,
+            config.seed.seed,
+            force=True,
+            on_progress=progress,
+            engine_parameters={"geological": {"truth_enabled": False}},
+        )
+        for result in results:
+            if not result.success:
+                raise ValueError(f"{result.engine_name}: {', '.join(result.warnings)}")
+    maps = MapManager(world)
+    metadata = {}
+    for planet in config.planet_ids:
+        if result_metadata := maps.get_map_metadata_result(planet):
+            metadata[planet] = result_metadata
+    return json.dumps(metadata, allow_nan=False)

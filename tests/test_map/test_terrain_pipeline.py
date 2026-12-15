@@ -7,12 +7,14 @@ import math
 import numpy as np
 import pytest
 
+from dreamulator.map import plate_generator
 from dreamulator.map.cvt_mesh import (
     fibonacci_sphere,
     generate_cvt_mesh,
     jitter_points,
     lloyd_relaxation,
 )
+from dreamulator.map.noise_kernels import fbm_on_points
 from dreamulator.map.pipeline_types import (
     TerrainPipelineConfig,
     lonlat_to_xyz,
@@ -23,6 +25,40 @@ from dreamulator.map.plate_generator import (
     generate_plates,
     select_plate_seeds,
 )
+
+
+def test_terrain_yaml_loads_browser_scientific_notation(tmp_path):
+    path = tmp_path / "terrain_config.yaml"
+    path.write_text("plates:\n  plate_min_area: 2e-5\n", encoding="utf-8")
+
+    assert TerrainPipelineConfig.from_yaml(path).plate_min_area == 2e-5
+
+
+def test_seeded_perlin_noise_keeps_the_lattice_and_gradients():
+    xyz = np.array(
+        [
+            [-4.0, 0.0, 3.0],
+            [-2.75, -0.625, -5.5],
+            [0.125, 2.75, 0.6],
+            [255.75, -0.6, 511.3],
+            [-511.1, 256.3, -255.3],
+        ]
+    )
+    expected = [
+        float.fromhex(value)
+        for value in (
+            "-0x1.74333affb91bcp-6",
+            "0x1.166799a715ed1p-6",
+            "0x1.57009c41d87c6p-3",
+            "-0x1.ef4c9979a36cdp-6",
+            "0x1.652e15ca23990p-3",
+        )
+    ]
+    actual = fbm_on_points(
+        *xyz.T, 271, octaves=3, lacunarity=2.1, persistence=0.55, base_freq=1.125
+    )
+    np.testing.assert_array_equal(actual, expected)
+
 
 # ---------------------------------------------------------------------------
 # Coordinate utilities
@@ -211,6 +247,61 @@ class TestPlateGeneration:
         seeds = select_plate_seeds(small_mesh, 8, rng)
         assert len(seeds) == 8
         assert len(set(seeds)) == 8  # all unique
+
+    def test_boundary_seats_preserve_scores_and_ties(self, small_mesh, monkeypatch):
+        small_mesh.cell_xyz[[0, 2, 4, 6]] = [(1, 0, 0), (0, 1, 0), (0, -1, 0), (-1, 0, 0)]
+        path = [6, 7, 4, 5, 2, 3, 0, 1]
+        owners = {i: "major" if i % 2 == 0 else "minor" for i in path}
+        major = {"major"}
+        monkeypatch.setattr(
+            plate_generator, "_pair_boundary_segments", lambda *_: [(("major", "minor"), path)]
+        )
+        monkeypatch.setattr(plate_generator, "_segment_path", lambda _, cells: cells)
+
+        seats = plate_generator._major_boundary_seats(small_mesh, owners, major, 4, 1, 6371)
+
+        # The third pick ties only when its score still includes the first seat.
+        assert [seat[3] for seat in seats] == [0, 2, 4, 6]
+
+    @pytest.mark.parametrize(("seed", "accepted"), [(0, True), (12, False)])
+    def test_band_carve_preserves_donor_connectivity_and_counts(self, small_mesh, seed, accepted):
+        donor_size = 24
+        target_cells = 6
+        owners = {i: "donor" if i < donor_size else "other" for i in range(small_mesh.num_cells)}
+        for i in range(donor_size):
+            small_mesh.cells[i].neighbors = [j for j in (i - 1, i + 1) if 0 <= j < donor_size]
+        carving = plate_generator._PlateCarving(small_mesh, owners)
+        before = owners.copy()
+
+        carved = plate_generator._carve_band_at(
+            small_mesh,
+            carving,
+            "new",
+            target_cells,
+            ("donor", "other"),
+            [seed],
+            [seed],
+            seed,
+            donor_hint="donor",
+        )
+
+        assert carved is accepted
+        for label in ("donor", "other", "new"):
+            assert carving.size(label) == sum(owner == label for owner in owners.values())
+        if accepted:
+            assert [i for i in range(donor_size) if owners[i] == "new"] == list(range(target_cells))
+        else:
+            assert owners == before
+
+    def test_donor_connectivity_requires_reachability_from_lowest_id(self, small_mesh):
+        owners = {0: "donor", 1: "donor", 2: "donor"}
+        small_mesh.cells[0].neighbors = [2]
+        small_mesh.cells[1].neighbors = [0]
+        small_mesh.cells[2].neighbors = [1]
+        carving = plate_generator._PlateCarving(small_mesh, owners)
+
+        assert carving.keeps_donor_connected("donor", set())
+        assert not carving.keeps_donor_connected("donor", {2})
 
     def test_generate_plates(self, small_mesh):
         """Full plate generation should work."""

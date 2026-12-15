@@ -330,7 +330,7 @@ class GeologicalEngine(BaseEngine):
         )
         mgr.save_map_metadata(planet_id, metadata)
         mgr.save_elevation_metres(planet_id, imported.metres)
-        save_cvt_mesh(layout.path("mesh_combined", for_write=True), mesh)
+        save_cvt_mesh(layout.path("mesh_combined", for_write=True), mesh, normalize_initial=True)
         mgr.save_plates(planet_id, [])
         # The retained original image is the authority for imported worlds;
         # record it instead of duplicating a 16K raster.

@@ -171,23 +171,16 @@ SVG 叠加层使用 **动态偏移副本** 方案：
 
 ## 网格序列化（cvt_mesh.msgpack.gz）
 
-盘上格式 = **gzip 帧 MessagePack**（2026-09-23 起；此前为名实不符的 gzip-JSON
-`cvt_mesh.json`）。读写**一律**走 `map/export.py` 的四个函数，禁止手拼
-`json.loads(gzip...)`：
+CLI、API 与静态页面共用 `cvt_mesh.msgpack.gz`。它是 gzip 压缩的 MessagePack 档案，
+格式标识为 `mesh-columns-v1`。档案保存逐格完整字段、球面顶点、区域、邻接和地形统计。
+浮点字段以小端双精度保存，整数索引和分类字典采用独立编码。重复的邻接表从各格邻接恢复。
+可选浮点字段以 NaN 表示缺值，读取到 Python 记录或地图对象时恢复为 null。
 
-| 函数 | 用途 |
-|------|------|
-| `save_cvt_mesh(path, mesh, *, backup_existing=False)` | 规范写：JSON 文本中间层（保 4 位小数截断 + 非有限→null 语义）→ msgpack → gzip；顺带删除同目录 legacy `cvt_mesh.json`（防双网格漂移）；传 legacy 路径时写前规范化到 canonical 名（防「写目标==清理目标」自毁）。`backup_existing=True` 覆写前轮转 1 代 `.prev`——仅 root 真实数据写入点使用（重导入昂贵、磁盘单份），引擎/分支构建保持默认关 |
-| `load_cvt_mesh(path) -> dict` | 嗅探读：gzip→（JSON 文本 或 msgpack）→ dict |
-| `load_cvt_mesh_model(path) -> CVTMesh` | 同上但校验为模型；legacy JSON 走 pydantic-core `validate_json` 快路径 |
-| `find_mesh_file(dir)` / `iter_mesh_files(base)` | 定位网格文件（canonical 优先，legacy 回退；跳过 `_` 前缀草稿目录） |
-
-**迁移**：零重建——旧世界的 gzip-JSON / 纯 JSON 文件由嗅探读端透明支持，
-下次该层重建或引擎写回时自动转为规范格式。**服务链**：API `cvt-mesh` 端点对
-规范文件字节直发（`Content-Encoding: gzip`，浏览器原生解压，后端零解析——
-此前每请求 gunzip+json.loads 全量 earth ≈ 5 s CPU）；静态导出直接拷贝规范文件，
-前端 `DecompressionStream` + 既有 msgpack worker 解码（不再主线程 parse 300 MB
-纯 JSON）。大小与旧格式相当（gzip 是主要压缩项，容器格式影响 ±20% 内容依赖）。
+Python 通过 `save_cvt_mesh` 写入档案，通过 `load_cvt_mesh` 读取记录，或通过
+`load_cvt_mesh_model` 获取校验后的模型。首次构建的层间网格交接沿用既定的坐标与高程精度。
+后续写入保存模型已有的浮点精度。若输入要求保留上一代档案，可使用 `backup_existing`。
+API 二进制端点返回磁盘档案并支持 ETag，静态导出使用同一文件。浏览器在 Worker 中
+解压并传递分列的二进制缓冲区。[编码器](../../../../src/dreamulator/map/mesh_columns.py)
 
 ## 高程语义与导入契约
 

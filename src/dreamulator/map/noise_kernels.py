@@ -1,4 +1,4 @@
-"""Numba-JIT noise kernels (Stage 1.1).
+"""Seeded Perlin and Worley noise kernels.
 
 Replaces the per-cell scalar ``opensimplex.noise3`` calls (~44 µs each,
 ~1.4M of them on a demo-world build) with compiled 3D Perlin gradient noise
@@ -7,15 +7,17 @@ Replaces the per-cell scalar ``opensimplex.noise3`` calls (~44 µs each,
 — swapping the backend changes terrain detail on rebuild (documented,
 same treatment as the crc32 determinism fix).
 
-Determinism: every point is evaluated independently, so ``parallel=True``
-never reorders results; permutation tables derive from explicit seeds via
-``numpy.random.default_rng`` (tables cached per seed).
+Perlin evaluates bounded batches using NumPy in both CPython and Pyodide.
+Permutation tables derive from explicit seeds and are cached per seed.
 """
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
-from numba import njit, prange
+
+from ._kernel_runtime import njit, prange
 
 # 12 gradient directions (cube edges) — classic Perlin 3D.
 _GRADS = np.array(
@@ -45,37 +47,40 @@ def _get_perm(seed: int) -> np.ndarray:
     table = _perm_cache.get(key)
     if table is None:
         rng = np.random.default_rng(key)
-        p = rng.permutation(256).astype(np.int64)
+        p = rng.permutation(256).astype(np.intp)
         table = np.ascontiguousarray(np.concatenate((p, p)))
         _perm_cache[key] = table
     return table
 
 
-@njit(cache=True)
-def _fade(t: float) -> float:
-    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+def _fade(t: np.ndarray) -> np.ndarray:
+    return cast("np.ndarray", t * t * t * (t * (t * 6.0 - 15.0) + 10.0))
 
 
-@njit(cache=True)
-def _lerp(a: float, b: float, t: float) -> float:
-    return a + t * (b - a)
+def _lerp(a: np.ndarray, b: np.ndarray, t: np.ndarray) -> np.ndarray:
+    return cast("np.ndarray", a + t * (b - a))
 
 
-@njit(cache=True)
-def _grad(h: int, x: float, y: float, z: float) -> float:
-    g = _GRADS[h & 11]
-    return float(g[0] * x + g[1] * y + g[2] * z)
+def _grad(
+    gradients: np.ndarray, indices: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarray
+) -> np.ndarray:
+    return cast(
+        "np.ndarray",
+        gradients[indices, 0] * x + gradients[indices, 1] * y + gradients[indices, 2] * z,
+    )
 
 
-@njit(cache=True)
-def perlin3(x: float, y: float, z: float, perm: np.ndarray) -> float:
-    """Single 3D Perlin gradient-noise sample, ≈ [-1, 1]."""
+def _perlin3(
+    x: np.ndarray, y: np.ndarray, z: np.ndarray, perm: np.ndarray, gradients: np.ndarray
+) -> np.ndarray:
+    """3D Perlin gradient-noise samples, ≈ [-1, 1]."""
     fx = np.floor(x)
     fy = np.floor(y)
     fz = np.floor(z)
-    xi = int(fx) & 255
-    yi = int(fy) & 255
-    zi = int(fz) & 255
+    # Reduce lattice coordinates before converting to the platform index size.
+    xi = (fx.astype(np.int64) & 255).astype(np.intp, copy=False)
+    yi = (fy.astype(np.int64) & 255).astype(np.intp, copy=False)
+    zi = (fz.astype(np.int64) & 255).astype(np.intp, copy=False)
     xf = x - fx
     yf = y - fy
     zf = z - fz
@@ -83,68 +88,25 @@ def perlin3(x: float, y: float, z: float, perm: np.ndarray) -> float:
     v = _fade(yf)
     w = _fade(zf)
 
-    aaa = perm[perm[perm[xi] + yi] + zi]
-    aba = perm[perm[perm[xi] + yi + 1] + zi]
-    aab = perm[perm[perm[xi] + yi] + zi + 1]
-    abb = perm[perm[perm[xi] + yi + 1] + zi + 1]
-    baa = perm[perm[perm[xi + 1] + yi] + zi]
-    bba = perm[perm[perm[xi + 1] + yi + 1] + zi]
-    bab = perm[perm[perm[xi + 1] + yi] + zi + 1]
-    bbb = perm[perm[perm[xi + 1] + yi + 1] + zi + 1]
+    # Corners sharing x or (x, y) share the corresponding hash prefix.
+    a = perm[xi] + yi
+    b = perm[xi + 1] + yi
+    aa, ab = perm[a] + zi, perm[a + 1] + zi
+    ba, bb = perm[b] + zi, perm[b + 1] + zi
+    xf1, yf1, zf1 = xf - 1.0, yf - 1.0, zf - 1.0
 
-    x1 = _lerp(_grad(aaa, xf, yf, zf), _grad(baa, xf - 1.0, yf, zf), u)
-    x2 = _lerp(_grad(aba, xf, yf - 1.0, zf), _grad(bba, xf - 1.0, yf - 1.0, zf), u)
+    x1 = _lerp(_grad(gradients, aa, xf, yf, zf), _grad(gradients, ba, xf1, yf, zf), u)
+    x2 = _lerp(_grad(gradients, ab, xf, yf1, zf), _grad(gradients, bb, xf1, yf1, zf), u)
     y1 = _lerp(x1, x2, v)
-    x1 = _lerp(_grad(aab, xf, yf, zf - 1.0), _grad(bab, xf - 1.0, yf, zf - 1.0), u)
-    x2 = _lerp(_grad(abb, xf, yf - 1.0, zf - 1.0), _grad(bbb, xf - 1.0, yf - 1.0, zf - 1.0), u)
+    x1 = _lerp(_grad(gradients, aa + 1, xf, yf, zf1), _grad(gradients, ba + 1, xf1, yf, zf1), u)
+    x2 = _lerp(_grad(gradients, ab + 1, xf, yf1, zf1), _grad(gradients, bb + 1, xf1, yf1, zf1), u)
     y2 = _lerp(x1, x2, v)
     return _lerp(y1, y2, w)
 
 
-@njit(cache=True, parallel=True, fastmath=True)
-def _noise_points(xs: np.ndarray, ys: np.ndarray, zs: np.ndarray, perm: np.ndarray) -> np.ndarray:
-    n = len(xs)
-    out = np.empty(n, dtype=np.float64)
-    for i in prange(n):  # type: ignore[no-untyped-call,attr-defined]
-        out[i] = perlin3(xs[i], ys[i], zs[i], perm)
-    return out
-
-
-@njit(cache=True, parallel=True, fastmath=True)
-def _fbm_points(
-    xs: np.ndarray,
-    ys: np.ndarray,
-    zs: np.ndarray,
-    perm: np.ndarray,
-    octaves: int,
-    lacunarity: float,
-    persistence: float,
-    base_freq: float,
-) -> np.ndarray:
-    n = len(xs)
-    out = np.empty(n, dtype=np.float64)
-    for i in prange(n):  # type: ignore[no-untyped-call,attr-defined]
-        total = 0.0
-        norm = 0.0
-        amp = 1.0
-        freq = base_freq
-        for _o in range(octaves):
-            total += amp * perlin3(xs[i] * freq, ys[i] * freq, zs[i] * freq, perm)
-            norm += amp
-            amp *= persistence
-            freq *= lacunarity
-        out[i] = total / norm
-    return out
-
-
 def noise_on_points(x: np.ndarray, y: np.ndarray, z: np.ndarray, seed: int) -> np.ndarray:
     """Single-octave noise at scattered 3D points, ≈ [-1, 1]."""
-    return _noise_points(
-        np.ascontiguousarray(x, dtype=np.float64),
-        np.ascontiguousarray(y, dtype=np.float64),
-        np.ascontiguousarray(z, dtype=np.float64),
-        _get_perm(seed),
-    )
+    return fbm_on_points(x, y, z, seed, 1)
 
 
 def fbm_on_points(
@@ -158,16 +120,27 @@ def fbm_on_points(
     base_freq: float = 1.0,
 ) -> np.ndarray:
     """Normalized fBm at scattered 3D points, ≈ [-1, 1]."""
-    return _fbm_points(
-        np.ascontiguousarray(x, dtype=np.float64),
-        np.ascontiguousarray(y, dtype=np.float64),
-        np.ascontiguousarray(z, dtype=np.float64),
-        _get_perm(seed),
-        int(octaves),
-        float(lacunarity),
-        float(persistence),
-        float(base_freq),
-    )
+    perm = _get_perm(seed)
+    # Combine the final permutation lookup and the gradient lookup for this seed.
+    gradients = _GRADS[perm & 11]
+    x, y, z = (np.asarray(values, dtype=np.float64) for values in (x, y, z))
+    out = np.empty(len(x), dtype=np.float64)
+    # Bound temporary arrays when evaluating higher resolution terrain.
+    batch = 32768
+    for start in range(0, len(x), batch):
+        rows = slice(start, start + batch)
+        result = out[rows]
+        result.fill(0)
+        amplitude, frequency, norm = 1.0, base_freq, 0.0
+        for _ in range(octaves):
+            result += amplitude * _perlin3(
+                x[rows] * frequency, y[rows] * frequency, z[rows] * frequency, perm, gradients
+            )
+            norm += amplitude
+            amplitude *= persistence
+            frequency *= lacunarity
+        result /= norm
+    return out
 
 
 @njit(cache=True)

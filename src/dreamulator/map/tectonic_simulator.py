@@ -134,11 +134,13 @@ def _plate_velocity_cm_yr(
     v = ω × pos · R   (Cortial 2019 eq. for geodetic movement)
     """
     ep = plate.euler_pole
-    axis = np.array([ep.x, ep.y, ep.z])
-    omega_rad_yr = ep.omega_rad_yr
-    # v in cm/yr = ω (rad/yr) × pos · radius_cm
-    radius_cm = radius_km * 1e5
-    return np.cross(axis, pos) * omega_rad_yr * radius_cm
+    return _euler_velocity_cm_yr(np.array([ep.x, ep.y, ep.z]), ep.omega_rad_yr, pos, radius_km)
+
+
+def _euler_velocity_cm_yr(
+    axis: np.ndarray, omega: float | np.ndarray, pos: np.ndarray, radius_km: float
+) -> np.ndarray:
+    return np.asarray(np.cross(axis, pos) * omega * (radius_km * 1e5))
 
 
 # =============================================================================
@@ -216,7 +218,7 @@ def _accumulate_convergence(
         adj_nbrs = np.array([nid for c in mesh.cells for nid in c.neighbors], dtype=np.int64)
     plate_index = {p.id: k for k, p in enumerate(plates)}
     code = _codes_from_map(n, cell_plate_map, plate_index, missing=-1, assign_new=False)
-    src = np.repeat(np.arange(n), np.diff(adj_offsets))
+    src = np.repeat(np.arange(n), np.diff(adj_offsets).astype(np.intp, copy=False))
     dst = adj_nbrs
     cross = (code[src] >= 0) & (code[dst] >= 0) & (code[src] != code[dst])
     src, dst = src[cross], dst[cross]
@@ -728,9 +730,22 @@ def _remove_plate_necks(
     rather than a real plate shape.  Only plates above ``min_share`` are
     processed; genuine long microplate slivers stay untouched.
     """
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    from .plate_generator import mesh_adjacency_csr
+
     n = mesh.num_cells
     area = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
     total = float(area.sum())
+    offsets, neighbors = mesh_adjacency_csr(mesh)
+    origins = np.repeat(np.arange(n, dtype=np.intp), np.diff(offsets).astype(np.intp))
+    valid = (neighbors >= 0) & (neighbors < n)
+    graph = csr_matrix(
+        (np.ones(int(valid.sum()), dtype=np.uint8), (origins[valid], neighbors[valid])),
+        shape=(n, n),
+    )
+    reciprocal = (graph != graph.T).nnz == 0
     by_plate: dict[str, list[int]] = {}
     for cid, pid in cell_map.items():
         by_plate.setdefault(pid, []).append(cid)
@@ -754,7 +769,22 @@ def _remove_plate_necks(
                     dist[nb] = dist[u] + 1
                     queue.append(nb)
         remove: set[int] = set()
+        min_lobe_cells = max(20, int(min_lobe_fraction * len(cells)))
+        if reciprocal:
+            cell_ids = np.fromiter(cells, dtype=np.intp, count=len(cells))
+            depth = np.fromiter(
+                (dist.get(cid, 0) for cid in cells), dtype=np.intp, count=len(cells)
+            )
         for k in range(1, max_radius + 1):
+            if reciprocal:
+                # Reject radii without two large components in compiled code.
+                # Rebuild the original traversal only when order can affect a cut.
+                active = cell_ids[depth >= k]
+                if active.size < 2 * min_lobe_cells:
+                    break
+                count, labels = connected_components(graph[active][:, active], directed=False)
+                if count < 2 or np.count_nonzero(np.bincount(labels) >= min_lobe_cells) < 2:
+                    continue
             eroded = {cid for cid in cells if dist.get(cid, 0) >= k}
             if not eroded:
                 break
@@ -777,7 +807,7 @@ def _remove_plate_necks(
             if len(comps) < 2:
                 continue
             comps.sort(key=len, reverse=True)
-            if len(comps[1]) < max(20, int(min_lobe_fraction * len(cells))):
+            if len(comps[1]) < min_lobe_cells:
                 continue
             for comp in comps[1:]:
                 region = set(comp)
@@ -829,7 +859,6 @@ def _seed_initial_boundary_state(
     n = mesh.num_cells
     xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
     xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
-    plate_dict = {p.id: p for p in plates}
     sums: dict[str, np.ndarray] = {}
     for cid, pid in cell_map.items():
         acc = sums.get(pid)
@@ -847,55 +876,62 @@ def _seed_initial_boundary_state(
     if age_my <= 0.0:
         return
 
-    for cid in range(n):
-        pid_a = cell_map.get(cid)
-        pa = plate_dict.get(pid_a) if pid_a is not None else None
-        ca = centroids.get(pid_a) if pid_a is not None else None
-        if pa is None or ca is None:
-            continue
-        best_conv = 0.0
-        best_div = 0.0
-        a = xyz[cid]
-        for nb in mesh.cells[cid].neighbors:
-            if not (0 <= nb < n):
-                continue
-            qid = cell_map.get(nb)
-            if qid is None or qid == pid_a:
-                continue
-            pb = plate_dict.get(qid)
-            cb = centroids.get(qid)
-            if pb is None or cb is None:
-                continue
-            b = xyz[nb]
-            mid = a + b
-            norm_mid = float(np.linalg.norm(mid))
-            if norm_mid < 1e-9:
-                continue
-            mid /= norm_mid
-            tangent = b - a
-            tangent -= mid * float(np.dot(mid, tangent))
-            norm_t = float(np.linalg.norm(tangent))
-            if norm_t < 1e-9:
-                continue
-            tangent /= norm_t
-            normal = np.cross(mid, tangent)
-            normal /= float(np.linalg.norm(normal)) or 1.0
-            if float(np.dot(normal, cb - ca)) < 0.0:
-                normal = -normal
-            va = _plate_velocity_cm_yr(pa, mid, radius_km)
-            vb = _plate_velocity_cm_yr(pb, mid, radius_km)
-            v_n = float(np.dot(va - vb, normal))
-            if v_n > 0.0:
-                best_conv = max(best_conv, v_n)
-            else:
-                best_div = max(best_div, -v_n)
-        if best_conv > 0.1:
-            km = min(3000.0, best_conv * 10.0 * age_my)
-            mesh.cells[cid].cumulative_convergence_km = km
-            mesh.cells[cid].convergent_duration_my = age_my
-            mesh.cells[cid].convergent_run_km = km
-        if best_div > 0.1:
-            mesh.cells[cid].cumulative_divergence_km = min(1000.0, best_div * 10.0 * age_my)
+    from .plate_generator import mesh_adjacency_csr
+
+    plate_codes = {plate.id: i for i, plate in enumerate(plates)}
+    codes = _codes_from_map(n, cell_map, plate_codes, assign_new=False)
+    offsets, target_ids = mesh_adjacency_csr(mesh)
+    source_ids = np.repeat(np.arange(n), np.diff(offsets).astype(np.intp, copy=False))
+    numbered = (target_ids >= 0) & (target_ids < n)
+    source_ids, target_ids = source_ids[numbered], target_ids[numbered]
+    cross_plate = (
+        (codes[source_ids] >= 0)
+        & (codes[target_ids] >= 0)
+        & (codes[source_ids] != codes[target_ids])
+    )
+    source_ids, target_ids = source_ids[cross_plate], target_ids[cross_plate]
+    if not source_ids.size:
+        return
+
+    mid = xyz[source_ids] + xyz[target_ids]
+    norm_mid = np.linalg.norm(mid, axis=1)
+    valid_mid = norm_mid >= 1e-9
+    mid = mid[valid_mid] / norm_mid[valid_mid, None]
+    source_ids, target_ids = source_ids[valid_mid], target_ids[valid_mid]
+    tangent = xyz[target_ids] - xyz[source_ids]
+    tangent -= mid * np.einsum("ij,ij->i", mid, tangent)[:, None]
+    norm_tangent = np.linalg.norm(tangent, axis=1)
+    valid_tangent = norm_tangent >= 1e-9
+    mid = mid[valid_tangent]
+    tangent = tangent[valid_tangent] / norm_tangent[valid_tangent, None]
+    source_ids, target_ids = source_ids[valid_tangent], target_ids[valid_tangent]
+    first, second = codes[source_ids], codes[target_ids]
+
+    centers = np.array([centroids.get(p.id, np.zeros(3)) for p in plates])
+    normal = np.cross(mid, tangent)
+    norm_normal = np.linalg.norm(normal, axis=1)
+    normal /= np.where(norm_normal > 0.0, norm_normal, 1.0)[:, None]
+    reverse = np.einsum("ij,ij->i", normal, centers[second] - centers[first]) < 0.0
+    normal[reverse] *= -1.0
+    axes = np.array([[p.euler_pole.x, p.euler_pole.y, p.euler_pole.z] for p in plates])
+    rates = np.array([p.euler_pole.omega_rad_yr for p in plates])
+    va = _euler_velocity_cm_yr(axes[first], rates[first, None], mid, radius_km)
+    vb = _euler_velocity_cm_yr(axes[second], rates[second, None], mid, radius_km)
+    velocity = np.einsum("ij,ij->i", va - vb, normal)
+
+    convergence = np.zeros(n)
+    divergence = np.zeros(n)
+    np.maximum.at(convergence, source_ids, velocity)
+    np.maximum.at(divergence, source_ids, -velocity)
+    for index in np.flatnonzero(convergence > 0.1):
+        km = min(3000.0, float(convergence[index]) * 10.0 * age_my)
+        mesh.cells[index].cumulative_convergence_km = km
+        mesh.cells[index].convergent_duration_my = age_my
+        mesh.cells[index].convergent_run_km = km
+    for index in np.flatnonzero(divergence > 0.1):
+        mesh.cells[index].cumulative_divergence_km = min(
+            1000.0, float(divergence[index]) * 10.0 * age_my
+        )
 
 
 def _evolve_cortial2019(
@@ -1747,7 +1783,7 @@ def _trench_arc_relaxation(
     pid_list = sorted(set(cell_plate_map.values()))
     pid_code = {pid: k for k, pid in enumerate(pid_list)}
     codes = _codes_from_map(n_cells, cell_plate_map, pid_code, assign_new=False)
-    row_of = np.repeat(np.arange(n_cells), np.diff(adj_offsets))
+    row_of = np.repeat(np.arange(n_cells), np.diff(adj_offsets).astype(np.intp, copy=False))
 
     # ---- boundary cells grouped by plate pair ----------------------------
     # each cell joins the pair formed with its first neighbour of another plate
@@ -2217,7 +2253,7 @@ def _smooth_partition(
         count=n,
     )
     offsets, nbrs = mesh_adjacency_csr(mesh)
-    row = np.repeat(np.arange(n), np.diff(offsets))
+    row = np.repeat(np.arange(n), np.diff(offsets).astype(np.intp, copy=False))
     pos = np.arange(nbrs.size) - offsets[row]
     degree = np.diff(offsets)
     n_codes = len(pid_code)

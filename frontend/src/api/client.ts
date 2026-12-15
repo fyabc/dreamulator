@@ -53,7 +53,7 @@ export function packTopoUrl(pack: string, original = false): string {
 // ---------------------------------------------------------------------------
 
 import { decodeMsgpackUrl } from '../workers/msgpackClient'
-import { composeSplitMesh, isSplitFields, isSplitGeometry } from './meshColumns'
+import { composeColumnarMesh, isColumnarMesh } from './meshColumns'
 import { mark } from '../utils/perf'
 
 /** Fetch CVT mesh as MessagePack, decoded in a Web Worker (non-blocking). */
@@ -69,31 +69,6 @@ function fetchCvtMeshMsgPack(
   return (decodeMsgpackUrl(url, true) as Promise<any>).finally(() => mark('mesh-fetch-end'))
 }
 
-/** Fetch the geometry/fields split pair in parallel (P1 分离存储, 2026-09-29).
- *
- * Both halves arrive as columnar blobs the worker transfers zero-copy; the
- * static geometry revalidates to 304 across climate/ecology rebuilds. 404
- * (world predates the split) rejects → the caller falls back to the combined
- * mesh. */
-function fetchCvtMeshSplit(
-  name: string,
-  planetId: string,
-  query: string,
-): Promise<unknown> {
-  const base = `${API_BASE}/worlds/${encodeURIComponent(name)}/maps/${encodeURIComponent(planetId)}`
-  mark('mesh-fetch-start')
-  return Promise.all([
-    decodeMsgpackUrl(`${base}/cvt-mesh/geometry${query}`, true),
-    decodeMsgpackUrl(`${base}/cvt-mesh/fields${query}`, true),
-  ]).then(([geo, flds]) => {
-    if (!isSplitGeometry(geo) || !isSplitFields(flds)) {
-      throw new Error('unexpected split mesh payload')
-    }
-    return { geo, flds }
-  })
-}
-
-// ---------------------------------------------------------------------------
 // CVT mesh adapter — converts backend raw format to frontend typed format
 // ---------------------------------------------------------------------------
 
@@ -182,7 +157,7 @@ function adaptCvtMesh(raw: any): CVTMesh | null {
 function timedAdaptCvtMesh(raw: any): CVTMesh | null {
   mark('mesh-adapt-start')
   try {
-    return adaptCvtMesh(raw)
+    return isColumnarMesh(raw) ? composeColumnarMesh(raw) : adaptCvtMesh(raw)
   } finally {
     mark('mesh-adapt-end')
   }
@@ -736,37 +711,11 @@ const readApi = {
         ),
 
   getCvtMesh: (name: string, planetId: string, branch?: string | null): Promise<CVTMesh | null> => {
-    if (isStaticMode()) {
-      return staticApi.getCvtMesh(name, planetId, branch).then((raw: any) => {
-        if (raw?.__split) {
-          // Static split pair (meshColumns shapes) — compose the same way
-          // as the API path.
-          return composeSplitMesh(raw.geo, raw.flds)
-        }
-        return timedAdaptCvtMesh(raw)
-      })
-    }
+    if (isStaticMode()) return staticApi.getCvtMesh(name, planetId, branch).then(timedAdaptCvtMesh)
     const query = branch ? `?branch=${encodeURIComponent(branch)}` : ''
-    // Split pair first (columnar, zero-copy, geometry 304s across
-    // climate-only rebuilds) → combined msgpack → JSON (legacy).
-    return fetchCvtMeshSplit(name, planetId, query)
-      .then((payload) => {
-        mark('mesh-fetch-end')
-        const split = payload as { geo: Record<string, unknown>; flds: Record<string, unknown> }
-        const mesh = composeSplitMesh(split.geo, split.flds)
-        if (!mesh) throw new Error('empty split mesh')
-        return mesh
-      })
-      .catch((err) => {
-        console.error('[mesh-split] fallback to combined:', err)
-        return fetchCvtMeshMsgPack(name, planetId, query)
-          .then(timedAdaptCvtMesh)
-          .catch(() =>
-            fetchJson<any>(`/worlds/${name}/maps/${planetId}/cvt-mesh${query}`).then(
-              timedAdaptCvtMesh,
-            ),
-          )
-      })
+    return fetchCvtMeshMsgPack(name, planetId, query)
+      .then(timedAdaptCvtMesh)
+      .catch(() => fetchJson<any>(`/worlds/${name}/maps/${planetId}/cvt-mesh${query}`).then(timedAdaptCvtMesh))
   },
 
   getMonthlyClimate: (
@@ -1144,9 +1093,8 @@ export async function fetchSkyFast(
 }
 
 async function getClimateProducts(path: string): Promise<ClimateTrialProducts> {
-  const [geometry, fields, monthlyBlob, yearlyBlob] = await Promise.all([
-    decodeMsgpackUrl(`${API_BASE}${path}/geometry`, true),
-    decodeMsgpackUrl(`${API_BASE}${path}/fields`, true),
+  const [meshPayload, monthlyBlob, yearlyBlob] = await Promise.all([
+    decodeMsgpackUrl(`${API_BASE}${path}/mesh`, true),
     fetchBlob(`${path}/monthly`),
     fetch(`${API_BASE}${path}/yearly`).then(response => {
       if (response.status === 404) return null
@@ -1154,7 +1102,7 @@ async function getClimateProducts(path: string): Promise<ClimateTrialProducts> {
       return response.arrayBuffer()
     }),
   ])
-  const mesh = isSplitGeometry(geometry) && isSplitFields(fields) ? composeSplitMesh(geometry, fields) : null
+  const mesh = composeColumnarMesh(meshPayload)
   const monthly = decodeMonthlyClimate(await monthlyBlob.arrayBuffer())
   const yearly = yearlyBlob ? decodeYearlyClimate(yearlyBlob) : null
   if (!mesh || monthly.numCells !== mesh.cells.length || (yearly && yearly.numCells !== mesh.cells.length)) {
@@ -1203,8 +1151,7 @@ export interface GalaxyNeighborhood {
 }
 
 export const api = {
-  startBrowserWorldBuild: (world: string, planet: string, signal: AbortSignal) =>
-    staticApi.startClimateTrial(world, planet, null, {}, signal, 'build'),
+  runBrowserWorldBuild: staticApi.runBrowserWorldBuild,
 
   getClimateTrialInputs: (world: string, planet: string, branch: string | null) => isStaticMode()
     ? staticApi.getClimateTrialInputs(world, planet, branch)

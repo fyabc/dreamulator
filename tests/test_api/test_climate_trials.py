@@ -61,7 +61,7 @@ def trial_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestCl
 def test_trial_requires_correct_body_mesh_and_ignores_reference_root(trial_world) -> None:
     client, world, _ = trial_world
     other_mesh = world / "maps/planet_other" / MESH_FILENAME
-    save_cvt_mesh(other_mesh, {"num_cells": 0, "cells": []})
+    save_cvt_mesh(other_mesh, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
     assert client.get(f"{ENDPOINT}/inputs").json() == {"detail": "build_mesh"}
     assert client.get(f"{ENDPOINT}/inputs", params={"branch": "missing"}).status_code == 404
     assert client.post(ENDPOINT, json={"branch": ".."}).status_code == 422
@@ -89,7 +89,7 @@ def test_unfinished_trial_cannot_be_saved(trial_world, tmp_path) -> None:
 
 def test_trial_rejects_stellar_synchronization_and_explicit_zero_co2(trial_world) -> None:
     client, world, mesh_path = trial_world
-    save_cvt_mesh(mesh_path, {"num_cells": 1, "cells": []})
+    save_cvt_mesh(mesh_path, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
     settings = client.get(f"{ENDPOINT}/inputs").json()
     year = settings["orbital_period_days"]
     assert year > 300
@@ -115,7 +115,7 @@ def test_trial_rejects_stellar_synchronization_and_explicit_zero_co2(trial_world
 
 def test_trial_exposes_and_rejects_saved_legacy_radiation(trial_world) -> None:
     client, world, mesh_path = trial_world
-    save_cvt_mesh(mesh_path, {"num_cells": 1, "cells": []})
+    save_cvt_mesh(mesh_path, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
     branch_inputs = world / "branches/pinned/layers/climate/input"
     branch_inputs.mkdir(parents=True)
     (branch_inputs / "climate_forcing.yaml").write_text(
@@ -140,7 +140,7 @@ def test_trial_exposes_and_rejects_saved_legacy_radiation(trial_world) -> None:
 
 def test_world_defaults_exclude_formal_climate_spin_overrides(trial_world) -> None:
     client, world, mesh_path = trial_world
-    save_cvt_mesh(mesh_path, {"num_cells": 1, "cells": []})
+    save_cvt_mesh(mesh_path, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
     source = client.get(f"{ENDPOINT}/inputs").json()
     branch_inputs = world / "branches/pinned/layers/climate/input"
     branch_inputs.mkdir(parents=True)
@@ -187,7 +187,7 @@ def test_fast_adoption_can_replace_pinned_eps_climate(trial_world, tmp_path: Pat
     from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, provenance_path
 
     client, world, mesh = trial_world
-    save_cvt_mesh(mesh, {"num_cells": 0, "cells": []})
+    save_cvt_mesh(mesh, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
     branch = world / "branches/pinned"
     pin = branch / "layers/climate/input" / GCM_FIELDS_FILENAME
     pin.parent.mkdir(parents=True)
@@ -371,8 +371,7 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     assert status["cells"] == 320
     assert status["stage"] == "export"
     assert client.get(f"{ENDPOINT}/{job_id}/products/yearly").status_code == 200
-    assert client.get(f"{ENDPOINT}/{job_id}/products/geometry").status_code == 200
-    assert client.get(f"{ENDPOINT}/{job_id}/products/fields").status_code == 200
+    assert client.get(f"{ENDPOINT}/{job_id}/products/mesh").status_code == 200
     assert (
         client.get(ENDPOINT.replace("planet_gaia", "planet_other") + f"/{job_id}").status_code
         == 404
@@ -434,7 +433,7 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
 
     products = {
         asset: client.get(f"{ENDPOINT}/{job_id}/products/{asset}").content
-        for asset in ("geometry", "fields", "monthly", "yearly")
+        for asset in ("mesh", "monthly", "yearly")
     }
     products["elevation"] = before[source_raster]
     source_raster.write_bytes(b"surface replaced after the run")

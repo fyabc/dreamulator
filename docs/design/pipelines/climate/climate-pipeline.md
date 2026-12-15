@@ -5,7 +5,7 @@
 | 场景 | 当前路径 |
 | --- | --- |
 | CLI 和本机 API 构建 | Node.js 22.18 或更新版本运行 TypeScript 快速核心。Python 负责构建顺序、世界输入、分支和产物。构建面板显示模型及阻止运行的原因。 |
-| 浏览器世界构建 | 从高度图创建的浏览器世界使用同一 TypeScript 核心。Worker 通过 Pyodide 生成地质网格、转换数据和导出。兼容条件见[浏览器高度图世界构建](../frontend/browser-playground.md#浏览器高度图世界构建)。 |
+| 浏览器世界构建 | 浏览器自建世界使用同一 TypeScript 核心。工作线程通过 Pyodide 执行正式管线，生成地质网格并导出结果。兼容条件见[浏览器世界构建](../frontend/browser-playground.md#浏览器世界构建)。 |
 | 气候试算 | 参数实验台使用 TypeScript 快速气候核心。API 通过 Node.js 调用，静态站在 Worker 中调用。 |
 | 冻结 GCM 分支 | 气候层读取导入的全球环流模型（GCM）定版场，写回世界网格并导出气候层。 |
 | 观测锚点 | Earth 主干保存真实地球数据。气候模型在分支运行。 |
@@ -63,6 +63,8 @@ Python 按采样足迹将月场映回 CVT，并按地形高差修正温度。导
 | `climate_monthly.npz` | 保存同批月温、月降水的 float32 科学数组，以 SHA-256 绑定同批显示包。气候月场读取器优先使用这份文件，只有显示包的旧产物可以直接反量化。 |
 | `climate_yearly.msgpack` | 由月场计算统一气候描述（UCC）、连续描述量和缺失状态，供分类及下游使用。引擎结果用参照年，观测导入可声明各自的统计窗口。 |
 | `climate_metadata.json` 与 `climate_summary.yaml` | 分别保存地图编码与气候摘要。两者均通过 `climate_solver` 记录实际运行的求解器，新构建使用 `orogen` 或 `gcm`。旧结果可保留 `ebm` 标签。 |
+
+年度包的描述量和分类按格子分批计算。批量导出与单格诊断共用时段权重、供需比、有效性判断和分类阈值。[年度描述实现](../../../../src/dreamulator/map/ucc.py)
 
 模型气候图层写入 `maps/<planet>/climate/`。构建存在权威高程元数据时，气候元数据还保存 `derived_from_truth`。全球地图、生态层及区域细化沿用共用的地图和气候包格式。年度包的分类编码、数据来源及两种年长基准见 [UCC 规范](../../../ucc/specification.md)。[导出实现](../../../../src/dreamulator/map/export.py) · [地图结果契约](../../data-model.md#4-权威来源与过期) · [画布气候通道](../map/canvas-chain.md#25-条件场与气候通道)
 

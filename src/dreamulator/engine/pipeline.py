@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
 
+from dreamulator.map.export import reuse_build_meshes
 from dreamulator.models.layers import LAYER_ORDER, Layer, get_layer_index
 from dreamulator.resolver import LayerResolver
 from dreamulator.utils.logging import setup_logging
@@ -69,6 +70,7 @@ def topological_sort(engines: list[type[BaseEngine]]) -> list[type[BaseEngine]]:
     return result
 
 
+@reuse_build_meshes()
 def run_pipeline(
     engines: list[type[BaseEngine]],
     world_dir: Path,

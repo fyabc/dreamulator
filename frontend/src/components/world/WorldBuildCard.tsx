@@ -76,15 +76,17 @@ export function WorldBuildGridStatus({ grid, loading, builtCells = grid?.built_c
   </>
 }
 
-export function WorldBuildStageDetails({ running, titleId, children }: {
+export function WorldBuildStageDetails({ running, titleId, duration, children }: {
   running: boolean
   titleId?: string
+  duration?: string
   children: ReactNode
 }) {
   const { t } = useTranslation('worlds')
   return <details open={running} className="space-y-2 border-t border-space-border pt-2 text-sm">
     <summary id={titleId} className="w-fit cursor-pointer rounded text-gray-300 hover:text-neon-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan">
       {t('build.stageDetails')}
+      {duration && <span className="ml-3 inline-block tabular-nums text-gray-200">{duration}</span>}
     </summary>
     {children}
   </details>

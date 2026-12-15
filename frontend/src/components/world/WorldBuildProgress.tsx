@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BuildJob, BuildStage } from '../../api/buildJobs'
+import type { BrowserBuildTiming } from '../../projects/browserBuildTiming'
 import ProgressTimeline, { type TimelineItem } from '../ProgressTimeline'
 import { buildStageSteps } from './buildStageSteps'
 import { WorldBuildStageDetails } from './WorldBuildCard'
@@ -28,10 +29,13 @@ export default function WorldBuildProgress({ job, running }: { job: BuildJob; ru
     const label = t(`layer.${stage.layer}`, { defaultValue: stage.engine })
     const done = steps.filter(step => step.state === 'done').length
     if (state === 'active') current = { id, layer: label, done, total: steps.length }
+    const status = steps.length ? t('build.layerStepCount', { done, total: steps.length, status: t(`build.stage.${stage.state}`) }) : t(`build.stage.${stage.state}`)
+    const duration = (state === 'done' || state === 'failed') && stage.started_at && stage.finished_at
+      ? t('build.stepElapsed', { seconds: elapsed(stage.started_at, stage.finished_at) }) : undefined
     items.push({
       id, state,
       label: <span className="text-sm font-semibold">{label}{stage.bootstrap && <span className="ml-2 text-xs font-normal">{t('build.bootstrap')}</span>}</span>,
-      status: steps.length ? t('build.layerStepCount', { done, total: steps.length, status: t(`build.stage.${stage.state}`) }) : t(`build.stage.${stage.state}`),
+      status: duration ? `${status} · ${duration}` : status,
       detail: stage.errors.length > 0 && <ul className="list-disc break-words pl-4 text-red-300">
         {stage.errors.map((error, index) => <li key={index}>{error}</li>)}
       </ul>,
@@ -57,12 +61,29 @@ export default function WorldBuildProgress({ job, running }: { job: BuildJob; ru
     }))
   }
 
-  return <WorldBuildStageDetails running={running} titleId={titleId}>
+  return <WorldBuildStageDetails running={running} titleId={titleId}
+    duration={job.finished_at ? t('build.totalElapsed', { seconds: format.format(job.elapsed_seconds) }) : undefined}>
     {current && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-gray-300">
       <span role="status" className="font-semibold text-neon-cyan">{current.step
         ? t('build.currentStep', { layer: current.layer, step: current.step }) : current.layer}</span>
       {current.total > 0 && <span className="tabular-nums">{t('build.stepCount', { done: current.done, total: current.total })}</span>}
     </div>}
     <ProgressTimeline items={items} titleId={titleId} current={current?.id} follow={running} />
+  </WorldBuildStageDetails>
+}
+
+export function SavedWorldBuildProgress({ timing }: { timing: BrowserBuildTiming }) {
+  const { t, i18n } = useTranslation('worlds')
+  const titleId = useId()
+  const format = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 1 })
+  const items: TimelineItem[] = timing.layers.map(layer => ({
+    id: layer.name,
+    state: 'done',
+    label: <span className="text-sm font-semibold">{t(`layer.${layer.name}`, { defaultValue: layer.name })}</span>,
+    status: t('build.stepElapsed', { seconds: format.format(layer.seconds) }),
+  }))
+  return <WorldBuildStageDetails running={false} titleId={titleId}
+    duration={t(timing.includesSaving ? 'build.totalElapsed' : 'build.pipelineElapsed', { seconds: format.format(timing.seconds) })}>
+    <ProgressTimeline items={items} titleId={titleId} follow={false} />
   </WorldBuildStageDetails>
 }

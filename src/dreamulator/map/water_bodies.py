@@ -240,34 +240,31 @@ def compute_land_mask(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> np.
         Boolean land mask, shape (N,).  True = land, False = ocean.
     """
     n = len(cells)
-    is_water = np.array([c.elevation <= sea_level_m for c in cells], dtype=bool)
+    is_water = [c.elevation <= sea_level_m for c in cells]
 
-    basin_id = np.full(n, -1, dtype=np.int64)
-    basins: list[np.ndarray] = []
+    visited = [False] * n
+    largest: list[int] = []
     for seed in range(n):
-        if not is_water[seed] or basin_id[seed] >= 0:
+        if not is_water[seed] or visited[seed]:
             continue
         queue: deque[int] = deque([seed])
-        basin_id[seed] = len(basins)
+        visited[seed] = True
         members: list[int] = [seed]
         while queue:
             i = queue.popleft()
             for j in cells[i].neighbors:
-                if 0 <= j < n and is_water[j] and basin_id[j] < 0:
-                    basin_id[j] = len(basins)
+                if 0 <= j < n and is_water[j] and not visited[j]:
+                    visited[j] = True
                     queue.append(j)
                     members.append(j)
-        basins.append(np.array(members, dtype=np.int64))
-
-    if not basins:
-        # No water anywhere → the whole surface is land.
-        return np.ones(n, dtype=bool)
+        if len(members) > len(largest):
+            largest = members
 
     # Global ocean = largest connected water basin.  Everything else is land
     # (emergent land AND closed below-sea-level basins / inland lakes).
-    ocean = np.zeros(n, dtype=bool)
-    ocean[max(basins, key=len)] = True
-    return ~ocean
+    land = np.ones(n, dtype=bool)
+    land[largest] = False
+    return land
 
 
 def resolve_land_mask(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> np.ndarray:
@@ -329,17 +326,17 @@ def graph_distance_to_coast(
         If ``ocean_value`` is given, also returns the nearest ocean's value.
     """
     n = len(cells)
-    dist = np.full(n, np.inf, dtype=np.float64)
-    val = np.full(n, np.nan, dtype=np.float64)
-    visited = np.zeros(n, dtype=bool)
+    dist = [float("inf")] * n
+    val = [float("nan")] * n if ocean_value is not None else None
+    visited = [False] * n
 
     # Seed: all ocean cells at distance 0
     heap: list[tuple[float, int]] = []
-    for i in range(n):
-        if not is_land[i]:
+    for i, land in enumerate(is_land.tolist()):
+        if not land:
             dist[i] = 0.0
-            if ocean_value is not None:
-                val[i] = ocean_value[i]
+            if val is not None and ocean_value is not None:
+                val[i] = float(ocean_value[i])
             heapq.heappush(heap, (0.0, i))
 
     while heap:
@@ -347,22 +344,23 @@ def graph_distance_to_coast(
         if visited[i]:
             continue
         visited[i] = True
-        for j in cells[i].neighbors:
+        ci = cells[i]
+        for j in ci.neighbors:
             if j < 0 or j >= n or visited[j]:
                 continue
             # Great-circle distance between cell centres (unit sphere)
-            ci, cj = cells[i], cells[j]
+            cj = cells[j]
             dot = ci.x * cj.x + ci.y * cj.y + ci.z * cj.z
             dot = max(-1.0, min(1.0, dot))
-            edge_km = radius_km * np.arccos(dot)
+            edge_km = radius_km * math.acos(dot)
             nd = d + edge_km
             if nd < dist[j]:
                 dist[j] = nd
-                if ocean_value is not None:
+                if val is not None:
                     val[j] = val[i]
                 heapq.heappush(heap, (nd, j))
 
-    return dist, val if ocean_value is not None else None
+    return np.asarray(dist, dtype=np.float64), np.asarray(val) if val is not None else None
 
 
 def upgrade_large_endorheic_lakes(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> int:

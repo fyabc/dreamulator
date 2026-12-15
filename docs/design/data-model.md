@@ -64,9 +64,7 @@ maps/<planet>/
 │   ├── truth.json               # 来源、编码、哈希与派生清单
 │   └── exchange.png             # 4K 交换高程（原 elevation.png）
 ├── mesh/                        # 仿真网格
-│   ├── cvt_mesh.msgpack.gz
-│   ├── mesh_geometry.msgpack.gz
-│   └── mesh_fields.msgpack.gz
+│   └── cvt_mesh.msgpack.gz         # 完整的双精度分列网格档案
 ├── geology/                     # 地质派生
 │   ├── plates.json
 │   ├── orogen_contract.json

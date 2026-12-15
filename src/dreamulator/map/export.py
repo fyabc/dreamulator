@@ -9,17 +9,22 @@ See ``docs/design/pipelines/geology/geological-pipeline.md`` §10 for algorithm 
 from __future__ import annotations
 
 import logging
+import math
+import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Union
 
 import numpy as np
 from PIL import Image
 
 from .layout import LAYOUT_VERSION, PlanetLayout
+from .mesh_columns import MESH_FORMAT, pack_mesh, unpack_mesh
 from .palettes import ColorStop, hex_to_rgb, sequential_color
 from .pipeline_types import TerrainPipelineConfig, make_equirect_grid
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from scipy.spatial import cKDTree
@@ -66,27 +71,22 @@ def export_cell_index_grid(
     if tree is None:
         tree = build_export_tree(mesh)
 
-    # Create output grid
-    lat_grid, lon_grid = make_equirect_grid(width, height)
-
-    # Convert grid to Cartesian on unit sphere
-    cos_lat = np.cos(lat_grid)
-    grid_x = cos_lat * np.cos(lon_grid)
-    grid_y = np.sin(lat_grid)
-    grid_z = cos_lat * np.sin(lon_grid)
-
-    # Flatten for KD-tree query
-    grid_flat = np.column_stack(
-        [
-            grid_x.ravel(),
-            grid_y.ravel(),
-            grid_z.ravel(),
-        ]
-    )
-
-    # Query nearest cell for each grid point
-    _, indices = tree.query(grid_flat)
-    return np.asarray(indices).reshape(height, width)
+    # Bound memory at high resolutions while retaining the same raster coordinates.
+    lat, _ = make_equirect_grid(1, height)
+    _, lon = make_equirect_grid(width, 1)
+    cos_lon, sin_lon = np.cos(lon), np.sin(lon)
+    index_grid = np.empty((height, width), dtype=np.intp)
+    rows_per_query = max(1, 262_144 // width)
+    for start in range(0, height, rows_per_query):
+        rows = slice(start, start + rows_per_query)
+        latitude = lat[rows]
+        cos_lat = np.cos(latitude)
+        coordinates = np.empty((len(latitude), width, 3))
+        coordinates[..., 0] = cos_lat * cos_lon
+        coordinates[..., 1] = np.sin(latitude)
+        coordinates[..., 2] = cos_lat * sin_lon
+        index_grid[rows] = tree.query(coordinates)[1]
+    return index_grid
 
 
 def export_equirectangular(
@@ -152,17 +152,11 @@ def export_multiple_fields(
     if fields is None:
         fields = ["elevation"]
 
-    tree = build_export_tree(mesh)
-    results = {}
-    for field_name in fields:
-        results[field_name] = export_equirectangular(
-            mesh,
-            config.export_width,
-            config.export_height,
-            field=field_name,
-            tree=tree,
-        )
-    return results
+    indices = export_cell_index_grid(mesh, config.export_width, config.export_height)
+    return {
+        field: np.array([getattr(cell, field, 0.0) for cell in mesh.cells], dtype=float)[indices]
+        for field in fields
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -473,7 +467,7 @@ def export_elevation_png(
 
     img = Image.fromarray(data_16)
     path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(str(path))
+    img.save(str(path), compress_level=1)
     logger.info("  Saved elevation PNG: %s", path)
 
 
@@ -499,7 +493,7 @@ def export_layer_png(
     data_16 = (normalized * 65535).astype(np.uint16)
     img = Image.fromarray(data_16)
     path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(str(path))
+    img.save(str(path), compress_level=1)
     logger.info("  Saved layer PNG: %s", path)
 
 
@@ -507,17 +501,23 @@ def export_layer_png(
 # JSON export
 # ---------------------------------------------------------------------------
 
-# Floats with more than SIG_DIGITS decimal places are truncated in-place.
+# Floats with more than four decimal places are truncated.
 # At 71 km/cell, 4 decimal digits of lat/lon ≈ 7.8 m, far below the
 # mesh resolution; for elevation / temperature / precipitation this is
 # also well under any meaningful precision.  Reduces file size ~20–30%.
-_SIG_DIGITS = 4
-_FLOAT_TRUNC_RE = __import__("re").compile(rb"(-?\d+\.\d{" + str(_SIG_DIGITS).encode() + rb"})\d+")
+_FLOAT_TRUNC_RE = re.compile(rb"([0-9]\.[0-9]{4})[0-9]+")
+_FLOAT_TRUNC_DOT_RE = re.compile(rb"(\.(?<=[0-9]\.)[0-9]{4})[0-9]+")
+_OVERLAPPING_DECIMALS_RE = re.compile(rb"\.[0-9]{5,}\.[0-9]{5}")
 
 
 def _truncate_float_precision(data: bytes) -> bytes:
-    """Truncate excessive float precision in JSON to ``_SIG_DIGITS`` places."""
-    return _FLOAT_TRUNC_RE.sub(rb"\1", data)  # type: ignore[no-any-return]
+    """Truncate excessive float precision in JSON to four decimal places."""
+    if _OVERLAPPING_DECIMALS_RE.search(data):
+        # A string can contain adjacent decimal-like substrings. Keep the
+        # original match boundaries if both would use the same digit.
+        return _FLOAT_TRUNC_RE.sub(rb"\1", data)
+    # The literal dot prefix lets the regex engine skip the intervening text.
+    return _FLOAT_TRUNC_DOT_RE.sub(rb"\1", data)
 
 
 # ---------------------------------------------------------------------------
@@ -527,69 +527,11 @@ def _truncate_float_precision(data: bytes) -> bytes:
 
 MESH_FILENAME = "cvt_mesh.msgpack.gz"
 LEGACY_MESH_FILENAME = "cvt_mesh.json"
-# Geometry/fields split (P1 分离存储, 2026-09-29): the combined mesh is joined
-# at build time by everything downstream (climate edits cells in place and the
-# next stage re-reads them), so it stays the canonical Python artifact.  The
-# split pair is the frontend transport format: static geometry (mesh topology
-# + geological identity — stable across climate/ecology/civ rebuilds, so its
-# ETag lets revisits and downstream-layer rebuilds 304) and the dynamic
-# per-cell fields in COLUMNAR form (one f32/u8/interned-string column per
-# field — no 200k × 50-field object graph to decode, clone or hold).
+# Remove the old display copies when rewriting a world's mesh.
 GEOMETRY_FILENAME = "mesh_geometry.msgpack.gz"
 FIELDS_FILENAME = "mesh_fields.msgpack.gz"
 
-# Dynamic per-cell fields (climate → ecology → civilization engines); every
-# other VoronoiCell field is geological/static.  Kinds:
-#   'f' float-or-null (f32 column, null → NaN)
-#   'b' bool (u8 column)
-#   's' str-or-null (interned string table + u32 index column, null → 0xFFFFFFFF)
-#   'S' list[str] (interned '\x1f'-joined encoding, empty → null)
-# Static (geological) per-cell columns for the split geometry half; ``id``
-# and small ints ride the f32 column kind (exact to 2^24).  ``neighbors``
-# is packed separately as a flat i32 index with u32 offsets (like regions).
-STATIC_CELL_COLUMNS: dict[str, str] = {
-    "id": "f",
-    "lon": "f",
-    "lat": "f",
-    "x": "f",
-    "y": "f",
-    "z": "f",
-    "area_km2": "f",
-    "elevation": "f",
-    "crust_type": "s",
-    "crust_thickness_km": "f",
-    "crust_density_kg_m3": "f",
-    "crust_age_myr": "f",
-    "margin_type": "s",
-    "margin_age_myr": "f",
-    "orogen_age_myr": "f",
-    "shortening_km": "f",
-    "extension_beta": "f",
-    "sediment_thickness_m": "f",
-    "distance_to_boundary_km": "f",
-    "plate_id": "s",
-    "boundary_type": "s",
-    "convergence_rate_cm_yr": "f",
-    "tangential_fraction": "f",
-    "cumulative_convergence_km": "f",
-    "cumulative_divergence_km": "f",
-    "relief_std_m": "f",
-    "peak_elevation_m": "f",
-    "trench_axis_elevation_m": "f",
-    "island_count": "f",
-    "island_area_frac": "f",
-    "island_peak_m": "f",
-    "convergent_duration_my": "f",
-    "convergent_run_km": "f",
-    "is_lake": "b",
-    "water_class": "s",
-    "hotspot_id": "s",
-    "landform": "s",
-    "ice_thickness_m": "f",
-}
-# Everything the frontend needs from CVTMesh besides cells/adjacency.
-_SPLIT_MESH_META = ("seed", "num_cells", "jitter_sigma", "lloyd_iterations")
-
+# Climate trials clear these per-cell fields before solving.
 DYNAMIC_CELL_FIELDS: dict[str, str] = {
     # climate
     "temperature_C": "f",
@@ -624,364 +566,155 @@ DYNAMIC_CELL_FIELDS: dict[str, str] = {
     "habitability_score": "f",
     "agriculture_score": "f",
 }
-_NULL_STR_IDX = 0xFFFFFFFF
-_TAG_SEP = "\x1f"
-
-# 6 = zlib sweet spot: ~3× faster compress than level 9 for ~3-5% larger
-# output (2026-09-27 speed round: gzip at 9 was ~42 s of the build across the
-# per-layer mesh re-saves; level 6 recovers ~2/3 of that).
-_MESH_GZIP_LEVEL = 6
-# Split pair: transport artifact (ETag/304 makes re-transfers rare; size is
-# secondary to the per-mesh-save cost — geometry at lvl6 was 3.6 s of gzip
-# vs 1.0 s at lvl1 for +3.7 MB, 2026-09-29).
-_SPLIT_GZIP_LEVEL = 1
+_MESH_GZIP_LEVEL = 1
 
 
-def _mesh_json_bytes(mesh: CVTMeshLike) -> bytes:
-    """Canonical JSON text for *mesh* — the serialization intermediate.
-
-    Float truncation and pydantic's non-finite→null semantics live in the
-    JSON layer; the packed representation just re-encodes that text.
-    """
-    import json
-
-    if isinstance(mesh, dict):
-        return _truncate_float_precision(json.dumps(mesh, default=str).encode("utf-8"))
+def _normalize_build_mesh(mesh: CVTMesh) -> CVTMesh:
+    """Use the established discretization at the first layer handoff."""
     from pydantic import TypeAdapter
 
     from .models import CVTMesh
 
-    return _truncate_float_precision(TypeAdapter(CVTMesh).dump_json(mesh))
+    adapter = TypeAdapter(CVTMesh)
+    normalized = adapter.validate_json(
+        _truncate_float_precision(adapter.dump_json(mesh, exclude_none=True))
+    )
+    # Missing boundary distance in the serialized grid is null, whereas the
+    # in-memory model defaults to infinity before the boundary step runs.
+    for cell in normalized.cells:
+        if cell.distance_to_boundary_km == math.inf:
+            cell.distance_to_boundary_km = None
+    return normalized
 
 
-def _column_values(cells: list[dict[str, Any]], name: str) -> list[Any]:
-    """Extract one column with ``operator.itemgetter`` (C-level map) when every
-    cell has the key, falling back to ``dict.get`` for partial dicts."""
-    from operator import itemgetter
+_DEFERRED_MESH_PATHS: ContextVar[set[Path] | None] = ContextVar(
+    "_DEFERRED_MESH_PATHS", default=None
+)
+_BUILD_MESHES: ContextVar[dict[Path, CVTMesh] | None] = ContextVar("_BUILD_MESHES", default=None)
 
+
+def _write_compressed_mesh(path: Path, packed: bytes, *, compression_level: int) -> None:
+    import gzip
+
+    # Keep the gzip header deterministic so identical meshes can share static assets.
+    path.write_bytes(gzip.compress(packed, compresslevel=compression_level, mtime=0))
+
+
+@contextmanager
+def reuse_build_meshes() -> Iterator[None]:
+    """Share the mesh a producer wrote with later engines in this pipeline."""
+    if _BUILD_MESHES.get() is not None:
+        yield
+        return
+    token = _BUILD_MESHES.set({})
     try:
-        return list(map(itemgetter(name), cells))
-    except KeyError:
-        return [c.get(name) for c in cells]
+        yield
+    finally:
+        _BUILD_MESHES.reset(token)
 
 
-def _pack_one_column(cells: list[dict[str, Any]], name: str, kind: str) -> dict[str, Any]:
-    """Encode a single cell column (see the kind registry docstring)."""
-    vals = _column_values(cells, name)
-    if kind == "f":
-        arr = np.asarray([np.nan if v is None else v for v in vals], dtype="<f4")
-        return {"t": "f", "data": arr.tobytes()}
-    if kind == "b":
-        # 2 = null (bool | None fields, e.g. habitable_coast): the None vs
-        # False distinction survives the round trip.
-        data = [2 if v is None else (1 if v else 0) for v in vals]
-        return {"t": "b", "data": np.asarray(data, dtype=np.uint8).tobytes()}
-    # interned string(s)
-    table: list[str] = []
-    idx: dict[str, int] = {}
-    if kind == "s":
-        keys = [v for v in vals]
-    else:
-        # Empty list stays '' (a real table entry); only None maps to null.
-        keys = [_TAG_SEP.join(v) if v is not None else None for v in vals]
-    out = []
-    for v in keys:
-        if v is None:
-            out.append(_NULL_STR_IDX)
-            continue
-        j = idx.get(v)
-        if j is None:
-            j = len(table)
-            idx[v] = j
-            table.append(v)
-        out.append(j)
-    return {
-        "t": kind,
-        "table": table,
-        "idx": np.asarray(out, dtype="<u4").tobytes(),
-    }
+@contextmanager
+def defer_cvt_mesh_packing() -> Iterator[None]:
+    """Package the final meshes once, after a successful isolated build."""
+    paths: set[Path] = set()
+    with reuse_build_meshes():
+        token = _DEFERRED_MESH_PATHS.set(paths)
+        try:
+            yield
+        finally:
+            _DEFERRED_MESH_PATHS.reset(token)
+        meshes = _BUILD_MESHES.get()
+        assert meshes is not None
+        for path in sorted(paths):
+            save_cvt_mesh(path, meshes[path])
 
 
-def _pack_columns(cells: list[dict[str, Any]]) -> dict[str, Any]:
-    """Encode the dynamic per-cell fields as columnar blobs (msgpack-bin).
-
-    Floats → little-endian f32 (matches the combined file's 4-decimal
-    precision; null → NaN), bools → u8, nullable strings → interned table +
-    u32 indices (Köppen/biome columns hold ~30 distinct values for 200k
-    cells), string lists (domesticable_tags) → interned ``\\x1f``-joined.
-    """
-    return {
-        "format": "mesh-fields-v1",
-        "num_cells": len(cells),
-        "columns": {
-            name: _pack_one_column(cells, name, kind) for name, kind in DYNAMIC_CELL_FIELDS.items()
-        },
-    }
-
-
-def _pack_neighbors(cells: list[dict[str, Any]]) -> dict[str, Any]:
-    """Flatten per-cell neighbor lists to i32 indices + u32 offsets."""
-    offsets = np.zeros(len(cells) + 1, dtype="<u4")
-    total = 0
-    for i, c in enumerate(cells):
-        total += len(c.get("neighbors") or ())
-        offsets[i + 1] = total
-    flat = np.zeros(total, dtype="<i4")
-    o = 0
-    for c in cells:
-        for nb in c.get("neighbors") or ():
-            flat[o] = nb
-            o += 1
-    return {"off": offsets.tobytes(), "idx": flat.tobytes()}
-
-
-def save_mesh_split(mesh_dir: Path, mesh_obj: dict[str, Any]) -> None:
-    """Write the geometry/fields split pair next to the combined mesh.
-
-    Takes the DECODED combined-mesh dict (as :func:`save_cvt_mesh` already
-    has it — re-running the pydantic dump for 200k cells would cost another
-    second).  Both halves are COLUMNAR: the worker never materialises a
-    200k-cell object graph — column blobs decode to typed-array buffers that
-    cross the thread boundary as transferables and the main thread builds the
-    cell objects once.
-
-    * geometry (``mesh-geometry-v1``): mesh metadata, flat f64 vertices,
-      flat regions, static geological columns, flat neighbors.  Adjacency is
-      dropped (no frontend consumer — 2026-09-29 profile).  Byte-stable
-      across climate/ecology/civ rebuilds → ETag 304s.
-    * fields (``mesh-fields-v1``): the dynamic columns.
-
-    Unknown model fields (not in either registry) default to STATIC and are
-    silently absent from the split — the combined mesh remains the canonical
-    superset; extend the registries when adding fields.
-    """
-    import gzip
-
-    import msgpack
-
-    obj = mesh_obj
-    cells = obj.get("cells") or []
-    vertices = np.asarray(obj.get("vertices") or [], dtype="<f8").reshape(-1, 3)
-    regions = obj.get("regions") or []
-    region_offsets = np.zeros(len(regions) + 1, dtype="<u4")
-    total = 0
-    for i, r in enumerate(regions):
-        total += len(r)
-        region_offsets[i + 1] = total
-    regions_flat = np.zeros(total, dtype="<i4")
-    o = 0
-    for r in regions:
-        for v in r:
-            regions_flat[o] = v
-            o += 1
-    geometry_obj = {
-        "format": "mesh-geometry-v1",
-        **{k: obj[k] for k in _SPLIT_MESH_META if k in obj},
-        "vertices": vertices.tobytes(),
-        "regions": {"off": region_offsets.tobytes(), "idx": regions_flat.tobytes()},
-        "neighbors": _pack_neighbors(cells),
-        "columns": {
-            name: _pack_one_column(cells, name, kind) for name, kind in STATIC_CELL_COLUMNS.items()
-        },
-    }
-    fields_obj = _pack_columns(cells)
-    mesh_dir.mkdir(parents=True, exist_ok=True)
-    (mesh_dir / GEOMETRY_FILENAME).write_bytes(
-        gzip.compress(
-            msgpack.packb(geometry_obj, use_bin_type=True),
-            compresslevel=_SPLIT_GZIP_LEVEL,
-            mtime=0,
-        )
-    )
-    (mesh_dir / FIELDS_FILENAME).write_bytes(
-        gzip.compress(
-            msgpack.packb(fields_obj, use_bin_type=True),
-            compresslevel=_SPLIT_GZIP_LEVEL,
-            mtime=0,
-        )
-    )
-
-
-def _decode_columns(columns: dict[str, Any]) -> dict[str, Any]:
-    """Decode a column pack into plain per-field lists (nulls preserved)."""
-    out: dict[str, Any] = {}
-    for name, col in columns.items():
-        t = col["t"]
-        if t == "f":
-            arr = np.frombuffer(col["data"], dtype="<f4")
-            out[name] = [None if np.isnan(v) else float(v) for v in arr]
-        elif t == "b":
-            out[name] = [None if v == 2 else bool(v) for v in col["data"]]
-        elif t in ("s", "S"):
-            table = [s.decode("utf-8") if isinstance(s, bytes) else s for s in col["table"]]
-            idx = np.frombuffer(col["idx"], dtype="<u4")
-            vals = [None if i == _NULL_STR_IDX else table[i] for i in idx]
-            if t == "S":
-                out[name] = [None if v is None else (v.split(_TAG_SEP) if v else []) for v in vals]
-            else:
-                out[name] = vals
-        else:  # pragma: no cover - future kinds
-            raise ValueError(f"unknown column kind {t!r} for {name!r}")
-    return out
-
-
-def load_mesh_geometry(path: Path) -> dict[str, Any]:
-    """Decode a split geometry file (metadata + flat geometry + static columns).
-
-    Python-side decoder (round-trip tests, diagnostics); the frontend
-    consumes the same blobs directly as typed-array buffers.
-    """
-    import gzip
-
-    import msgpack
-
-    raw = path.read_bytes()
-    if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
-    obj = msgpack.unpackb(raw)
-    cells_cols = _decode_columns(obj["columns"])
-    nb = obj["neighbors"]
-    off = np.frombuffer(nb["off"], dtype="<u4")
-    idx = np.frombuffer(nb["idx"], dtype="<i4")
-    neighbors = [idx[off[i] : off[i + 1]].tolist() for i in range(len(off) - 1)]
-    regions_off = np.frombuffer(obj["regions"]["off"], dtype="<u4")
-    regions_idx = np.frombuffer(obj["regions"]["idx"], dtype="<i4")
-    regions = [
-        regions_idx[regions_off[i] : regions_off[i + 1]].tolist()
-        for i in range(len(regions_off) - 1)
-    ]
-    return {
-        **{k: obj[k] for k in _SPLIT_MESH_META if k in obj},
-        "vertices": np.frombuffer(obj["vertices"], dtype="<f8").reshape(-1, 3).tolist(),
-        "regions": regions,
-        "neighbors": neighbors,
-        "columns": cells_cols,
-    }
-
-
-def load_mesh_fields(path: Path) -> dict[str, Any]:
-    """Decode a fields file into plain per-field lists (nulls preserved).
-
-    The Python-side decoder (round-trip tests, diagnostics); the frontend
-    consumes the same blobs directly as typed-array buffers.
-    """
-    import gzip
-
-    import msgpack
-
-    raw = path.read_bytes()
-    if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
-    obj = msgpack.unpackb(raw)
-    n = int(obj["num_cells"])
-    out = _decode_columns(obj["columns"])
-    if n and out:
-        first = next(iter(out.values()))
-        if len(first) != n:
-            raise ValueError(f"fields column length {len(first)} != num_cells {n}")
-    return out
-
-
-def save_cvt_mesh(path: Path, mesh: CVTMeshLike, *, backup_existing: bool = False) -> None:
-    """Write *mesh* as gzip-framed MessagePack (``cvt_mesh.msgpack.gz``).
-
-    gzip is the size win (the mesh is field-name/string heavy — measured
-    2026-09-23: msgpack alone is ~2/3 of plain JSON, gzip on top lands within
-    ±20% of the old gzip-JSON depending on string density); msgpack is the
-    regularization win — one canonical binary the API can stream unparsed
-    and the frontend decodes in a worker.  A legacy ``cvt_mesh.json``
-    sibling is removed so a planet never carries two divergent meshes.
-
-    ``backup_existing=True`` rotates the file being replaced to
-    ``cvt_mesh.msgpack.gz.prev`` (1 generation, same directory) before the
-    overwrite — for real-data root meshes that are expensive to re-import
-    (earth root: external source datasets + a single on-disk copy; lost to a
-    self-destruct overwrite 2026-09-25).  Generated/branch meshes stay at the
-    default: reproducible from seed, and a per-build copy buys nothing.  The
-    ``.prev`` keeps whatever bytes were on disk (legacy gzip-JSON included);
-    :func:`decode_mesh_bytes` sniffs content, so it loads regardless of name.
-    """
-    import gzip
-    import json
+def save_cvt_mesh(
+    path: Path,
+    mesh: CVTMeshLike,
+    *,
+    backup_existing: bool = False,
+    compression_level: int = _MESH_GZIP_LEVEL,
+    normalize_initial: bool = False,
+) -> None:
+    """Write the complete columnar mesh as one gzip-framed MessagePack file."""
     import shutil
 
     import msgpack
 
-    obj = json.loads(_mesh_json_bytes(mesh))
-    path.parent.mkdir(parents=True, exist_ok=True)
+    from .models import CVTMesh
+
     if path.name == LEGACY_MESH_FILENAME:
-        # Never write *into* the legacy name: the sibling cleanup below would
-        # then delete what was just written (root earth re-import lost its
-        # mesh this way, 2026-09-25).  Canonicalize to the msgpack.gz name.
         path = path.with_name(MESH_FILENAME)
-    if backup_existing:
-        previous = path if path.exists() else path.with_name(LEGACY_MESH_FILENAME)
-        if previous.exists():
-            shutil.copy2(previous, path.with_name(MESH_FILENAME + ".prev"))
-    # mtime=0 keeps the gzip header deterministic: the same mesh always writes
-    # the same bytes, so byte-comparing two worlds' copies is meaningful (the
-    # static export skips branch copies identical to root).
-    path.write_bytes(
-        gzip.compress(
-            msgpack.packb(obj, use_bin_type=True),
-            compresslevel=_MESH_GZIP_LEVEL,
-            mtime=0,
+    path.parent.mkdir(parents=True, exist_ok=True)
+    deferred = _DEFERRED_MESH_PATHS.get()
+    meshes = _BUILD_MESHES.get()
+    model = mesh if isinstance(mesh, CVTMesh) else CVTMesh.model_validate(mesh)
+    if normalize_initial:
+        model = _normalize_build_mesh(model)
+    if deferred is not None:
+        # The isolated browser workspace exposes the path to the next engine
+        # before the final archive is written.
+        path.touch()
+        deferred.add(path)
+    else:
+        if backup_existing:
+            previous = path if path.exists() else path.with_name(LEGACY_MESH_FILENAME)
+            if previous.exists():
+                shutil.copy2(previous, path.with_name(MESH_FILENAME + ".prev"))
+        _write_compressed_mesh(
+            path,
+            msgpack.packb(pack_mesh(model), use_bin_type=True),
+            compression_level=compression_level,
         )
-    )
-    legacy = path.with_name(LEGACY_MESH_FILENAME)
-    if legacy.exists():
-        legacy.unlink()
-    # Split pair (frontend transport).  Written on EVERY mesh save so the
-    # frontend never sees a stale half after a downstream-layer rebuild.
-    save_mesh_split(path.parent, obj)
+        for filename in (LEGACY_MESH_FILENAME, GEOMETRY_FILENAME, FIELDS_FILENAME):
+            if filename != path.name:
+                path.with_name(filename).unlink(missing_ok=True)
+    if meshes is not None:
+        meshes[path] = model
 
 
-def decode_mesh_bytes(raw: bytes) -> dict[str, Any]:
-    """Decode mesh bytes of any on-disk generation.
-
-    Sniffs in order: gzip framing (containing legacy JSON or msgpack),
-    plain JSON, raw msgpack.  This is what makes the format migration
-    zero-rebuild — old worlds keep loading until their next build.
-    """
+def decode_mesh_payload(raw: bytes) -> dict[str, Any]:
+    """Decode the file envelope, retaining columns when present."""
     import gzip
     import json
 
     import msgpack
 
-    if raw[:2] == b"\x1f\x8b":  # gzip magic number
+    if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
-    if raw.lstrip()[:1] in (b"{", b"["):
+    if raw.lstrip().startswith(b"{"):
         data: dict[str, Any] = json.loads(raw)
         return data
-    unpacked: dict[str, Any] = msgpack.unpackb(raw, raw=False)
-    return unpacked
+    payload: dict[str, Any] = msgpack.unpackb(raw, raw=False)
+    return payload
+
+
+def decode_mesh_bytes(raw: bytes) -> dict[str, Any]:
+    """Decode a mesh file and expand its typed columns into cell records."""
+    payload = decode_mesh_payload(raw)
+    return unpack_mesh(payload) if payload.get("format") == MESH_FORMAT else payload
 
 
 def load_cvt_mesh(path: Path) -> dict[str, Any]:
-    """Load a mesh file as a dict, regardless of on-disk generation."""
+    """Load a complete mesh as plain data."""
+    from .models import sanitize_nonfinite
+
+    meshes = _BUILD_MESHES.get()
+    if meshes is not None and path in meshes:
+        payload: dict[str, Any] = sanitize_nonfinite(meshes[path].model_dump(mode="json"))
+        return payload
     return decode_mesh_bytes(path.read_bytes())
 
 
 def load_cvt_mesh_model(path: Path) -> CVTMesh:
-    """Load a mesh file as a validated :class:`~dreamulator.map.models.CVTMesh`.
-
-    Legacy JSON bytes take the pydantic-core ``validate_json`` fast path
-    (Rust parser); msgpack bytes unpack (C extension) then validate.
-    """
-    import gzip
-
-    raw = path.read_bytes()
-    if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
+    """Load a complete mesh validated against the engine's CVT model."""
     from .models import CVTMesh
 
-    if raw.lstrip()[:1] == b"{":
-        from pydantic import TypeAdapter
-
-        return TypeAdapter(CVTMesh).validate_json(raw)
-    import msgpack
-
-    return CVTMesh.model_validate(msgpack.unpackb(raw, raw=False))
+    meshes = _BUILD_MESHES.get()
+    if meshes is not None and path in meshes:
+        return meshes[path]
+    return CVTMesh.model_validate(decode_mesh_bytes(path.read_bytes()))
 
 
 def find_mesh_file(directory: Path) -> Path | None:
@@ -1044,7 +777,7 @@ def save_outputs(
     #    per generation/import (not per climate build), so the 1-generation
     #    backup is cheap insurance for real-data root re-imports.
     mesh_path = layout.path("mesh_combined", for_write=True)
-    save_cvt_mesh(mesh_path, mesh, backup_existing=True)
+    save_cvt_mesh(mesh_path, mesh, backup_existing=True, normalize_initial=True)
     logger.info("  Saved CVT mesh: %s", mesh_path)
 
     # 3. Plates JSON
@@ -1307,10 +1040,10 @@ def _export_climate_diagnostic_rasters(
     height: int,
 ) -> dict[str, object]:
     """Write temperature and precipitation PNGs and return their encoding metadata."""
-    tree = build_export_tree(mesh)  # Stage 0.3: shared across both rasters
+    indices = export_cell_index_grid(mesh, width, height)
 
     # 1. Temperature raster
-    temp_grid = export_equirectangular(mesh, width, height, field="temperature_C", tree=tree)
+    temp_grid = np.array([cell.temperature_C for cell in mesh.cells], dtype=float)[indices]
     t_min, t_max = _nice_range(
         float(np.nanmin(temp_grid)), float(np.nanmax(temp_grid)), -40.0, 50.0
     )
@@ -1318,7 +1051,7 @@ def _export_climate_diagnostic_rasters(
     logger.info("  Exported temperature.png [%.0f, %.0f] °C", t_min, t_max)
 
     # 2. Precipitation raster
-    precip_grid = export_equirectangular(mesh, width, height, field="precipitation_mm", tree=tree)
+    precip_grid = np.array([cell.precipitation_mm for cell in mesh.cells], dtype=float)[indices]
     p_min, p_max = _nice_range(
         float(np.nanmin(precip_grid)), float(np.nanmax(precip_grid)), 0.0, 6000.0
     )

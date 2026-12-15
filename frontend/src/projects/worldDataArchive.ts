@@ -1,5 +1,5 @@
 import { assertProjectCapacity, importProject, maxProjectBytes, readElevationLayers, record,
-  type ElevationSource, type LocalProject, type ProjectLayer } from './elevationProject'
+  type BrowserWorldBuild, type ElevationSource, type LocalProject, type ProjectLayer } from './elevationProject'
 import { maxTemperatureDrafts, restoreTemperatureDraft } from '../playground/temperatureDraft'
 import { browserClimateAssets, maxBrowserClimateTrials } from '../api/climateTrials'
 import { restoreBrowserEbm } from '../playground/savedBrowserEbm'
@@ -12,7 +12,7 @@ const maxMetadata = 16 * 1024
 const worldId = /^[a-zA-Z0-9_-]{1,100}$/
 const layerId = /^[a-f0-9-]{36}$/
 const archivePath = /^[a-zA-Z0-9_./-]{1,100}$/
-const maxFiles = 3 + 128 * 3 + maxTemperatureDrafts * 2 + maxBrowserClimateTrials * (browserClimateAssets.length + 2)
+const maxFiles = 128 + 128 * 3 + maxTemperatureDrafts * 2 + maxBrowserClimateTrials * (browserClimateAssets.length + 2)
 const maxArchive = maxProjectBytes + maxFiles * (maxMetadata + 2 * blockSize) + 2 * blockSize
 
 function tarHeader(path: string, bytes: number) {
@@ -116,9 +116,15 @@ export function exportWorldData(world: LocalProject) {
   json('world-data.json', { type: 'dreamulator-world-data', version: 1, id: world.id, name: world.name,
     published: world.published === true, layers: world.layers.map((layer) => layer.id),
     ...(world.creationSnapshot && { creation: world.creationKind ?? 'heightmap' }),
+    ...(world.build && { build: true }),
     ...(world.climateTrials?.length && { climate_trials: world.climateTrials.map(trial => trial.metadata.id) }),
     ...(world.temperatureDrafts?.length && { temperature_drafts: world.temperatureDrafts.map(draft => draft.id) }) })
   if (world.creationSnapshot) files.set('creation.tar.gz', world.creationSnapshot)
+  if (world.build) {
+    const { files: products, ...metadata } = world.build
+    json('build.json', metadata)
+    for (const [path, file] of products) files.set(`build/${path}`, file)
+  }
   for (const draft of world.temperatureDrafts ?? []) {
     const { id, grid, ...metadata } = draft
     if (!layerId.test(id)) throw new Error('Invalid temperature draft ID')
@@ -154,7 +160,7 @@ export function downloadWorldBackup(world: LocalProject) {
 }
 
 export async function importWorldData(file: Blob): Promise<LocalProject> {
-  const files = await readTar(file)
+  const files = await readTar(file, true)
   const take = (path: string) => {
     const blob = files.get(path)
     if (!blob) throw new Error(`Missing world data entry: ${path}`)
@@ -229,16 +235,40 @@ export async function importWorldData(file: Blob): Promise<LocalProject> {
   const climateTrials = await Promise.all(trialIds.map(async (id: unknown) => {
     if (typeof id !== 'string' || !layerId.test(id)) throw new Error('Invalid climate trial ID')
     const dir = `experiments/climate/${id}`
-    const assets = { geometry: take(`${dir}/geometry`), fields: take(`${dir}/fields`),
+    const assets = { mesh: take(`${dir}/mesh`),
       monthly: take(`${dir}/monthly`), yearly: take(`${dir}/yearly`), elevation: take(`${dir}/elevation`),
       ...(files.has(`${dir}/terrain`) && { terrain: take(`${dir}/terrain`) }) }
     return restoreBrowserEbm(id, await json(`${dir}/result.json`), assets)
   }))
+  let build: BrowserWorldBuild | undefined
+  if (manifest.build !== undefined) {
+    const metadata = await json('build.json')
+    if (manifest.build !== true || !creationSnapshot || !record(metadata) ||
+        typeof metadata.inputHash !== 'string' || !/^[a-f0-9]{64}$/.test(metadata.inputHash) ||
+        typeof metadata.savedAt !== 'string' || !Number.isFinite(Date.parse(metadata.savedAt)) ||
+        !record(metadata.maps) || !Object.keys(metadata.maps).length) throw new Error('Invalid world build')
+    const products = new Map<string, Blob>()
+    for (const name of files.keys()) {
+      if (!/^build\/(?:build_profile\.json|layers\/[a-z]+\/derived\/[\w.-]+|maps\/[\w-]+\/[\w./-]+)$/.test(name)) continue
+      products.set(name.slice('build/'.length), take(name))
+    }
+    for (const [planet, map] of Object.entries(metadata.maps)) {
+      if (!record(map) || map.planet_id !== planet || !/^[\w-]+$/.test(planet) ||
+          !Number.isSafeInteger(map.voronoi_num_cells) ||
+          !['map.yaml', 'terrain/exchange.png', 'mesh/cvt_mesh.msgpack.gz',
+            'climate/climate_monthly.msgpack', 'climate/climate_yearly.msgpack'].every(path => products.has(`maps/${planet}/${path}`))) {
+        throw new Error('Incomplete world build')
+      }
+    }
+    if (!products.has('build_profile.json')) throw new Error('Incomplete world build')
+    build = { inputHash: metadata.inputHash, savedAt: metadata.savedAt,
+      maps: metadata.maps as BrowserWorldBuild['maps'], files: products }
+  }
   if (files.size) throw new Error('Unexpected world archive entries')
   const world: LocalProject = { id: manifest.id, name: manifest.name, updatedAt: Date.now(), layers,
     ...(creationSnapshot && { creationSnapshot, ...(manifest.creation === 'starter' && { creationKind: 'starter' as const }) }),
     ...(manifest.published && { published: true }), ...(temperatureDrafts.length && { temperatureDrafts }),
-    ...(climateTrials.length && { climateTrials }) }
+    ...(climateTrials.length && { climateTrials }), ...(build && { build }) }
   assertProjectCapacity(world)
   return world
 }

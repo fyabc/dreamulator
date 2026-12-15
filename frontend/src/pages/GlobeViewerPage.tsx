@@ -364,7 +364,7 @@ export default function GlobeViewerPage() {
       : 'atlas-workbench flex flex-col'}>
       <WorldContextSlot>
         {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
-          planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)}
+          planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)} browserOwned={vs.browserWorld}
           awaitingBuild={awaitingBuild} results={trial.results} onBuilt={() => trial.results.select('base')} />}
       </WorldContextSlot>
       {!cleanMode && (

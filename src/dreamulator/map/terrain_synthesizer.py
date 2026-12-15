@@ -39,6 +39,7 @@ import numpy as np
 from .distance import geodesic_bfs, geodesic_bfs_with_source
 from .geography import build_elevation_pins, build_land_bias_field, feature_noise_seed
 from .pipeline_types import TerrainPipelineConfig
+from .plate_generator import mesh_adjacency_csr
 
 if TYPE_CHECKING:
     from .geography import GeographyFeature
@@ -226,12 +227,13 @@ def _neighbor_continental_fraction(mesh: CVTMesh) -> np.ndarray:
     oceanic divergent boundary — the latter must follow the oceanic ridge
     profile, not the +1400 m continental-rift one.
     """
-    isc = np.array([c.crust_type == "continental" for c in mesh.cells], dtype=np.float64)
-    out = np.empty(len(isc), dtype=np.float64)
-    for i, c in enumerate(mesh.cells):
-        nb = c.neighbors
-        out[i] = (isc[i] + float(isc[np.asarray(nb, dtype=np.int64)].sum())) / (1 + len(nb))
-    return out
+    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    offsets, neighbors = mesh_adjacency_csr(mesh)
+    counts = np.empty(len(neighbors) + 1, dtype=np.int64)
+    counts[0] = 0
+    np.cumsum(continental[neighbors], out=counts[1:])
+    fraction: np.ndarray = (continental + np.diff(counts[offsets])) / (1 + np.diff(offsets))
+    return fraction
 
 
 def _continental_undulation(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.ndarray:
@@ -1306,17 +1308,11 @@ def _synthesize_gaussian(
     logger.info("  Step 5/5: Combining elevation components")
     elevation = base + boundary_delta + regional_contribution + detail_contribution
 
-    # Write back to cells
-    for i, cell in enumerate(mesh.cells):
-        cell.elevation = float(elevation[i])
-
     # Sea level auto-calibration ("倒水")
     if config.sea_level_auto:
         elevation = _apply_sea_level_calibration(
             mesh, elevation, config, overlay_mask=_overlay_calibration_mask(mesh, config)
         )
-        for i, cell in enumerate(mesh.cells):
-            cell.elevation = float(elevation[i])
 
     # Post-processing (shared with asymmetric: shelf/plain must run last)
     sea_level = config.sea_level_offset_m
@@ -1462,6 +1458,7 @@ def _synthesize_asymmetric(
     trench, _axis_offset, subducting = trench_relief(
         mesh, plates, orogen_contract, config.radius_km, config.gravity_m_s2
     )
+    strike = _compute_boundary_strike(mesh, config) if config.noise_anisotropy > 0 else None
     boundary_delta, transform_boost = _asymmetric_boundary_effects(
         mesh,
         config,
@@ -1471,6 +1468,7 @@ def _synthesize_asymmetric(
         cont_frac=_neighbor_continental_fraction(mesh),
         continental_orogens_from_contract=True,
         subducting=subducting,
+        fault_strike=strike,
     )
     continental_mask = np.array([c.crust_type == "continental" for c in mesh.cells])
     divergent_mask = np.array([c.boundary_type == "divergent" for c in mesh.cells])
@@ -1636,7 +1634,6 @@ def _synthesize_asymmetric(
         config.noise_octaves,
         config.noise_anisotropy,
     )
-    strike = _compute_boundary_strike(mesh, config) if config.noise_anisotropy > 0 else None
     fbm = _anisotropic_fbm(mesh, config, strike) if strike else generate_fbm_on_cells(mesh, config)
     noise_amp = np.where(
         base >= 0.0,
@@ -1675,9 +1672,6 @@ def _synthesize_asymmetric(
     )
     capture_source_field(source_fields, "combined_elevation_m", elevation)
 
-    for i, cell in enumerate(mesh.cells):
-        cell.elevation = float(elevation[i])
-
     # Sea level auto-calibration ("倒水"): a uniform shift, which the forearc surface
     # (computed on the pre-calibration datum) follows
     datum_shift = 0.0
@@ -1687,8 +1681,6 @@ def _synthesize_asymmetric(
             mesh, elevation, config, overlay_mask=_overlay_calibration_mask(mesh, config)
         )
         datum_shift = float(elevation[0]) - _before
-        for i, cell in enumerate(mesh.cells):
-            cell.elevation = float(elevation[i])
 
     capture_source_field(source_fields, "after_initial_sea_level_m", elevation)
 
@@ -1708,6 +1700,7 @@ def _synthesize_asymmetric(
     # plateau mean stays put.
     plateau_relief_k = float(config.plateau_mesoscale_relief_m_per_km)
     plateau_threshold = float(config.plateau_mesoscale_threshold_m)
+    anisotropy = max(1.0, float(config.orogen_mesoscale_anisotropy))
     if plateau_relief_k > 0.0:
         from .orogen_mesoscale_relief import (
             apply_orogen_mesoscale_relief,
@@ -1718,12 +1711,12 @@ def _synthesize_asymmetric(
         plateau_support = elevation - sea_level > plateau_threshold
         if bool(plateau_support.any()):
             plateau_scale = np.where(plateau_support, np.maximum(elevation - sea_level, 0.0), 0.0)
-            plateau_strike, plateau_coherence = orogen_strike_frame(
-                mesh.cell_xyz,
-                plateau_scale,
-                plateau_support,
-                config.radius_km,
-            )
+            plateau_strike: np.ndarray | None = None
+            plateau_coherence: np.ndarray | None = None
+            if anisotropy > 1.0:
+                plateau_strike, plateau_coherence = orogen_strike_frame(
+                    mesh.cell_xyz, plateau_scale, plateau_support, config.radius_km
+                )
             plateau_field = mesoscale_relief_field(
                 mesh.cell_xyz,
                 plateau_support,
@@ -1731,7 +1724,7 @@ def _synthesize_asymmetric(
                 config.seed + 810,
                 strike=plateau_strike,
                 coherence=plateau_coherence,
-                anisotropy=max(1.0, float(config.orogen_mesoscale_anisotropy)),
+                anisotropy=anisotropy,
             )
             elevation, plateau_delta = apply_orogen_mesoscale_relief(
                 elevation,
@@ -2042,6 +2035,7 @@ def _asymmetric_boundary_effects(
     cont_frac: np.ndarray | None = None,
     continental_orogens_from_contract: bool = False,
     subducting: np.ndarray | None = None,
+    fault_strike: dict[int, tuple[float, float, float]] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Boundary-type-specific elevation profiles.
 
@@ -2225,7 +2219,8 @@ def _asymmetric_boundary_effects(
     # Horst-graben fault-block noise: high-frequency anisotropic fBm aligned to
     # boundary strike, so blocks are elongated along the rift axis (not isotropic
     # blobs).  Only used in the continental rift branch, confined to the graben.
-    fault_strike = _compute_boundary_strike(mesh, config) if config.noise_anisotropy > 0 else None
+    if fault_strike is None and config.noise_anisotropy > 0:
+        fault_strike = _compute_boundary_strike(mesh, config)
     fault_cfg = TerrainPipelineConfig(
         seed=config.seed + 700,
         noise_scale=config.noise_scale * 4.0,
@@ -2562,55 +2557,27 @@ def _anisotropic_fbm(
 
     anisotropy = config.noise_anisotropy
 
-    # Vectorized strike frame (Stage 1.1): boundary_strike dict → (n, 3) array
-    # once, outside the octave loop (formerly re-looked-up per cell per octave).
-    strike_arr: np.ndarray | None = None
-    if anisotropy > 0.0 and boundary_strike is not None:
+    if anisotropy > 0.0 and boundary_strike:
         strike_arr = np.zeros((n, 3), dtype=np.float64)
-        for i, s in boundary_strike.items():
-            strike_arr[i] = s
+        strike_arr[list(boundary_strike)] = list(boundary_strike.values())
+        sx, sy, sz = strike_arr.T
+        has_strike = np.any(strike_arr != 0.0, axis=1)
+        along = x * sx + y * sy + z * sz
+        px, py, pz = x - along * sx, y - along * sy, z - along * sz
+        across = np.sqrt(px * px + py * py + pz * pz)
+        # All octaves use the same stretch. Only the frequency and seed vary.
+        fa = along / (1.0 + anisotropy)
+        fb = across * (1.0 + anisotropy)
+        x = np.where(has_strike, fa * sx + fb * px, x)
+        y = np.where(has_strike, fa * sy + fb * py, y)
+        z = np.where(has_strike, fa * sz + fb * pz, z)
 
     result = np.zeros(n, dtype=np.float64)
     amplitude = 1.0
     frequency = config.noise_scale
 
     for octave in range(config.noise_octaves):
-        if strike_arr is not None:
-            # Stretch coordinates along local strike direction (vectorized)
-            sx = strike_arr[:, 0]
-            sy = strike_arr[:, 1]
-            sz = strike_arr[:, 2]
-            has_strike = np.any(strike_arr != 0.0, axis=1)
-
-            along = x * sx + y * sy + z * sz
-            px = x - along * sx
-            py = y - along * sy
-            pz = z - along * sz
-            across = np.sqrt(px * px + py * py + pz * pz)
-
-            # Tangential compress / perpendicular expand
-            fa = along / (1.0 + anisotropy)
-            fb = across * (1.0 + anisotropy)
-            fx = np.where(has_strike, fa * sx + fb * px, x)
-            fy = np.where(has_strike, fa * sy + fb * py, y)
-            fz = np.where(has_strike, fa * sz + fb * pz, z)
-
-            noise = _compute_noise_elementwise_xyz(
-                fx,
-                fy,
-                fz,
-                frequency,
-                config.seed + octave * 1000,
-            )
-        else:
-            noise = _compute_noise_elementwise_xyz(
-                x,
-                y,
-                z,
-                frequency,
-                config.seed + octave * 1000,
-            )
-
+        noise = _compute_noise_elementwise_xyz(x, y, z, frequency, config.seed + octave * 1000)
         result += amplitude * noise
         amplitude *= config.noise_persistence
         frequency *= config.noise_lacunarity
@@ -2635,38 +2602,32 @@ def _compute_boundary_strike(
         Dict mapping cell_id → (sx, sy, sz) unit strike vector,
         only for cells within boundary influence radius.
     """
-    # Find boundary cells
-    boundary_cells = [i for i, c in enumerate(mesh.cells) if c.boundary_type]
-
-    strike: dict[int, tuple[float, float, float]] = {}
-
-    # For each boundary cell, estimate strike from neighbor boundary cells
-    for cid in boundary_cells:
-        cell = mesh.cells[cid]
-        pos = np.array([cell.x, cell.y, cell.z])
-
-        # Collect neighboring boundary cells (same boundary type preferred)
-        strike_vec = np.zeros(3, dtype=np.float64)
-        count = 0
-        for nid in cell.neighbors:
-            nb = mesh.cells[nid]
-            if nb.boundary_type and nb.boundary_type == cell.boundary_type:
-                # Direction to neighbor approximates boundary strike
-                nb_pos = np.array([nb.x, nb.y, nb.z])
-                dir_vec = nb_pos - pos
-                norm = np.linalg.norm(dir_vec)
-                if norm > 1e-12:
-                    strike_vec += dir_vec / norm
-                    count += 1
-
-        if count > 0:
-            strike_vec /= count
-            # Orthogonalize to position (tangent to sphere)
-            strike_vec -= np.dot(strike_vec, pos) * pos
-            nrm = np.linalg.norm(strike_vec)
-            if nrm > 1e-12:
-                strike_vec /= nrm
-                strike[cid] = (float(strike_vec[0]), float(strike_vec[1]), float(strike_vec[2]))
+    kinds = np.array([c.boundary_type or "" for c in mesh.cells], dtype=str)
+    offsets, neighbors = mesh_adjacency_csr(mesh)
+    origins = np.repeat(np.arange(len(kinds), dtype=np.intp), np.diff(offsets).astype(np.intp))
+    same_boundary = (kinds[origins] != "") & (kinds[origins] == kinds[neighbors])
+    origins, targets = origins[same_boundary], neighbors[same_boundary]
+    xyz = mesh.cell_xyz
+    edges = xyz[targets] - xyz[origins]
+    lengths = np.linalg.norm(edges, axis=1)
+    valid = lengths > 1e-12
+    origins = origins[valid]
+    directions = edges[valid] / lengths[valid, None]
+    sums = np.zeros_like(xyz)
+    # Keep each cell's original neighbor order when summing edge directions.
+    np.add.at(sums, origins, directions)
+    counts = np.bincount(origins, minlength=len(kinds))
+    cells = np.flatnonzero(counts)
+    pos = xyz[cells]
+    vectors = sums[cells] / counts[cells, None]
+    vectors -= np.einsum("ij,ij->i", vectors, pos)[:, None] * pos
+    norms = np.linalg.norm(vectors, axis=1)
+    valid = norms > 1e-12
+    unit = vectors[valid] / norms[valid, None]
+    strike = {
+        int(cid): (float(sx), float(sy), float(sz))
+        for cid, (sx, sy, sz) in zip(cells[valid], unit, strict=True)
+    }
 
     # Propagate strike to cells within the boundary influence radius, each
     # cell inheriting the strike of its nearest boundary cell.
@@ -2703,6 +2664,8 @@ def _compute_quality_metrics(
         hypsometric curve for Earth has clear bimodal peaks at
         ~840 m (continents) and ~-3800 m (ocean floor).
     """
+    if not logger.isEnabledFor(logging.INFO):
+        return
     elevations = np.array([c.elevation for c in mesh.cells])
     n = len(elevations)
     if n == 0:
@@ -2721,7 +2684,7 @@ def _compute_quality_metrics(
     #    adjacency graph via bincount accumulation (previously a per-cell
     #    Python loop calling np.var on tiny lists).
     offsets = np.fromiter((len(cell.neighbors) for cell in mesh.cells), dtype=np.int64, count=n)
-    rows = np.repeat(np.arange(n), offsets)
+    rows = np.repeat(np.arange(n), offsets.astype(np.intp, copy=False))
     cols = np.fromiter(
         (nb for cell in mesh.cells for nb in cell.neighbors),
         dtype=np.int64,
@@ -3394,6 +3357,39 @@ def _apply_continental_shelf(
     return elevation
 
 
+def _shelf_coast_distance(
+    mesh: CVTMesh, ocean: np.ndarray, radius_km: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Distances and source land cells along ocean paths from the Voronoi coast."""
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    n = len(mesh.cells)
+    offsets, neighbors = mesh_adjacency_csr(mesh)
+    rows = np.repeat(np.arange(n), np.diff(offsets).astype(np.intp, copy=False))
+    outgoing = ocean[rows]
+    sea_cells, neighbors = rows[outgoing], neighbors[outgoing]
+    coast_edges = ~ocean[neighbors]
+    seeds = np.unique(sea_cells[coast_edges])
+    if not seeds.size:
+        return np.full(n, np.inf), np.full(n, -1, dtype=np.int64), seeds
+
+    # Reverse coast edges into the sea and start at their midpoints.
+    origin = np.where(coast_edges, neighbors, sea_cells)
+    target = np.where(coast_edges, sea_cells, neighbors)
+    xyz = mesh.cell_xyz
+    cosines = np.einsum("ij,ij->i", xyz[sea_cells], xyz[neighbors])
+    lengths = np.arccos(np.clip(cosines, -1.0, 1.0)) * radius_km
+    lengths[coast_edges] *= 0.5
+    graph = csr_matrix((lengths, (origin, target)), shape=(n, n))
+    dist, _, sources = dijkstra(
+        graph, indices=np.unique(origin[coast_edges]), min_only=True, return_predecessors=True
+    )
+    dist[~ocean] = np.inf
+    source = np.where(np.isfinite(dist), sources, -1)
+    return dist, source, seeds
+
+
 def _shelf_profile(
     mesh: CVTMesh,
     elevation: np.ndarray,
@@ -3445,31 +3441,13 @@ def _shelf_profile(
 
     Returns ``(touched, z_new)``: the changed cell ids and their elevations.
     """
-    import heapq
-
     sea_level = config.sea_level_offset_m
     n = len(mesh.cells)
     ocean = elevation <= sea_level
-    xyz = mesh.cell_xyz
     area = np.array([c.area_km2 for c in mesh.cells])
     footprint_r = np.sqrt(area / np.pi)
 
-    def arc_km(i: int, j: int) -> float:
-        return float(config.radius_km * np.arccos(np.clip(xyz[i] @ xyz[j], -1.0, 1.0)))
-
-    # 1. Coast-adjacent ocean cells start at half the spacing to their nearest
-    #    land neighbour (the shared Voronoi edge bisects the two centres); that
-    #    land cell is the coast source the cell's shelf width is read from.
-    dist = np.full(n, np.inf)
-    source = np.full(n, -1, dtype=np.int64)
-    for oc in np.nonzero(ocean)[0]:
-        for nid in mesh.cells[oc].neighbors:
-            if not ocean[nid]:
-                h = 0.5 * arc_km(int(oc), nid)
-                if h < dist[oc]:
-                    dist[oc] = h
-                    source[oc] = nid
-    seeds = np.nonzero(np.isfinite(dist))[0]
+    dist, source, seeds = _shelf_coast_distance(mesh, ocean, config.radius_km)
     if seeds.size == 0:
         from .terrain_source_export import capture_source_field
 
@@ -3494,21 +3472,6 @@ def _shelf_profile(
             if drowned[nid] and not margin[nid]:
                 margin[nid] = True
                 stack.append(nid)
-
-    # 3. Geodesic Dijkstra through the ocean, carrying the coast source.
-    heap = [(float(dist[i]), int(i)) for i in seeds]
-    heapq.heapify(heap)
-    while heap:
-        d, i = heapq.heappop(heap)
-        if d > dist[i]:
-            continue
-        for nid in mesh.cells[i].neighbors:
-            if ocean[nid]:
-                nd = d + arc_km(i, nid)
-                if nd < dist[nid]:
-                    dist[nid] = nd
-                    source[nid] = source[i]
-                    heapq.heappush(heap, (nd, nid))
 
     # 4. Shelf width per coast source: out to the seaward edge of the farthest
     #    drowned-continental-crust cell it is nearest to (the COB), and at least

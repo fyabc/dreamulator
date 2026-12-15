@@ -64,8 +64,8 @@ self.onmessage = async (e: MessageEvent<{ reqId: number; url: string; gunzip?: b
       const packed = packMeshGeometry(data)
       data = packed.data
       transfer.push(...packed.buffers)
-    } else if (isSplitPayload(data)) {
-      // Split geometry/fields halves are already columnar — every bin blob
+    } else if (isColumnarPayload(data)) {
+      // The mesh is already columnar — every bin blob
       // decodes to a Uint8Array VIEW into the decoder's shared buffer, at
       // arbitrary offsets.  Re-slice each into an owning, byte-0-aligned
       // copy (~20 ms of worker-side memcpy for 23 MB) so the main thread
@@ -101,9 +101,9 @@ function isMeshLike(d: unknown): d is MeshLike {
   )
 }
 
-function isSplitPayload(d: unknown): d is Record<string, unknown> {
+function isColumnarPayload(d: unknown): d is Record<string, unknown> {
   const fmt = (d as Record<string, unknown> | null)?.format
-  return fmt === 'mesh-geometry-v1' || fmt === 'mesh-fields-v1'
+  return fmt === 'mesh-columns-v1'
 }
 
 /** Recursively replace bin-blob views with owning aligned copies and collect

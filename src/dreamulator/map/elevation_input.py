@@ -150,8 +150,8 @@ def sample_elevation_import(mesh: CVTMesh, imported: MetricImport) -> None:
     from .export import _truncate_float_precision
 
     height, width = imported.metres.shape
-    # Sample at the coordinates consumers will read. Mesh serialization truncates decimal
-    # places; a few metres can cross a raster pixel boundary even on a coarse mesh.
+    # Use the coordinates of the initial grid handed to the climate layer.
+    # A few metres can cross a raster pixel boundary even on a coarse mesh.
     coordinates = json.loads(
         _truncate_float_precision(json.dumps([[c.lon, c.lat] for c in mesh.cells]).encode())
     )
@@ -162,6 +162,11 @@ def sample_elevation_import(mesh: CVTMesh, imported: MetricImport) -> None:
     # The unassigned tectonic fields remain at mesh defaults. Only the climate water mask
     # is authoritative; the heightmap does not supply a tectonic history.
     _sample_mean_land_elevation(mesh, imported.metres, imported.land)
+    # Store the same coordinates as the point samples. The archive retains
+    # their precision, including when this function is used outside a build.
+    for cell, (lon, lat) in zip(mesh.cells, coordinates, strict=True):
+        cell.lon, cell.lat = lon, lat
+    mesh._lon = mesh._lat = None
 
 
 def _sample_mean_land_elevation(

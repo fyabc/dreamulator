@@ -1,3 +1,4 @@
+import type { MapResultMetadata } from '../api/resultContract'
 import type { ElevationRaster } from '../viewers/packs/elevationRaster'
 import type { BrowserTerrainResult } from '../viewers/packs/TerrainCompute'
 import { validTerrainConditionSnapshot, type TerrainConditionSnapshot } from '../viewers/packs/terrainConditions'
@@ -35,7 +36,14 @@ export type RefinementConditioningRecord = {
   /** Inputs the snapshot was prepared from; a mismatch marks the record stale. */
   fingerprint?: { radiusKm: number; truthWidth: number | null; version: string }
 }
-export type LocalProject = { id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; refinementConditioning?: RefinementConditioningRecord[] }
+export type BrowserWorldBuild = {
+  inputHash: string
+  savedAt: string
+  maps: Record<string, MapResultMetadata>
+  files: Map<string, Blob>
+}
+
+export type LocalProject = { id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; build?: BrowserWorldBuild; refinementConditioning?: RefinementConditioningRecord[] }
 
 export function hasProjectHeightmap(project: LocalProject) {
   return !!project.creationSnapshot && project.creationKind !== 'starter'
@@ -51,6 +59,7 @@ export function projectBytes(project: LocalProject) {
     + (project.temperatureDrafts?.reduce((size, draft) => size + draft.grid.size, 0) ?? 0) + (project.creationSnapshot?.size ?? 0)
     + (project.climateTrials?.reduce((size, trial) => size + (trial.assets.terrain?.size ?? 0) +
       browserClimateAssets.reduce((total, key) => total + trial.assets[key].size, 0), 0) ?? 0)
+    + (project.build ? Array.from(project.build.files.values()).reduce((size, file) => size + file.size, 0) : 0)
     + (project.refinementConditioning?.reduce((size, entry) => size + conditioningBytes(entry.snapshot), 0) ?? 0)
 }
 

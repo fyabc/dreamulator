@@ -55,7 +55,7 @@ export interface ClimateTrialProducts {
 
 export interface SavedClimateTrial {
   id: string
-  format: 1
+  format: 2
   solver: BrowserClimateSolver
   planet: string
   branch: string | null
@@ -73,7 +73,7 @@ export interface SavedClimateTrial {
   surface: MapMetadata
 }
 
-export const browserClimateAssets = ['geometry', 'fields', 'monthly', 'yearly', 'elevation'] as const
+export const browserClimateAssets = ['mesh', 'monthly', 'yearly', 'elevation'] as const
 export const maxBrowserClimateTrials = 8
 export type SavedBrowserEbm = {
   metadata: SavedClimateTrial

@@ -187,14 +187,14 @@ export default function WorldDetail() {
   const { data: climateData } = useQuery({
     queryKey: ['climate', worldName, selectedBranch],
     queryFn: () => api.getClimate(worldName!, selectedBranch),
-    enabled: !!worldName && !localWorld && (!staticMode || browserWorld.isSuccess) && activeTab === 'climate',
+    enabled: !!worldName && (localWorld ? !!localWorld.build : !staticMode || browserWorld.isSuccess) && activeTab === 'climate',
     retry: false,
   })
 
   const { data: ecologyData } = useQuery({
     queryKey: ['ecology', worldName, selectedBranch],
     queryFn: () => api.getEcology(worldName!, selectedBranch),
-    enabled: !!worldName && !localWorld && (!staticMode || browserWorld.isSuccess) && activeTab === 'ecology',
+    enabled: !!worldName && (localWorld ? !!localWorld.build : !staticMode || browserWorld.isSuccess) && activeTab === 'ecology',
     retry: false,
   })
 
@@ -211,7 +211,9 @@ export default function WorldDetail() {
   }
   const waiting = isLoading || (staticMode && !!worldName && browserWorld.isPending)
   const offlineData = staticMode && !!error && browserWorld.data?.published === true
-  const localMap = localWorld && hasProjectHeightmap(localWorld) ? heightmapMapPath(localWorld.id) : null
+  const builtPlanet = Object.keys(localWorld?.build?.maps ?? {})[0]
+  const localMap = localWorld && builtPlanet ? `${worldOverviewPath(localWorld.id)}/map/${encodeURIComponent(builtPlanet)}`
+    : localWorld && hasProjectHeightmap(localWorld) ? heightmapMapPath(localWorld.id) : null
   const firstMappedPlanet = overviewMaps.data?.[0]
   const map = localMap ?? (worldName && firstMappedPlanet ? `${worldOverviewPath(worldName)}/map${guideMap
     ? `/${encodeURIComponent(firstMappedPlanet)}?layer=temperature`
@@ -227,6 +229,7 @@ export default function WorldDetail() {
   const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 })
   const layerStatus = (layer: WorldLayer | 'design-notes') => {
     if (layer === 'design-notes') return 'noNotes'
+    if (localWorld?.build && ['astronomy', 'geological', 'climate', 'ecology', 'civilization'].includes(layer)) return 'built'
     if (layer === 'climate' && latestClimate) return 'savedClimate'
     if (layer === 'geological' && latestClimate) return 'savedGrid'
     if (layer === 'geological' && localMap) return 'heightmap'
@@ -772,7 +775,7 @@ export default function WorldDetail() {
                 worldName={worldName!}
                 tab="climate"
                 documents={layerDocuments('climate')}
-                derived={localWorld ? latestClimate && (
+                derived={localWorld && !localWorld.build ? latestClimate && (
                   <dl className="grid grid-cols-2 gap-4 text-sm">
                     {[
                       [t('browserOverview.climate.solver'), `${latestClimate.solver === 'orogen' ? t('playground:ebm.model.fast.name') : 'EBM'} ${latestClimate.inputs.solver_version}`],

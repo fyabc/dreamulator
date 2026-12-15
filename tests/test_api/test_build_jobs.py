@@ -95,14 +95,14 @@ def test_build_grid_uses_config_before_build_and_inherits_actual_mesh_after_geol
     }
     map_dir = world / "maps/planet_test"
     map_dir.mkdir(parents=True)
-    save_cvt_mesh(map_dir / MESH_FILENAME, {"num_cells": 2048})
+    save_cvt_mesh(map_dir / MESH_FILENAME, {"seed": 0, "num_cells": 2048})
     (map_dir / "map.yaml").write_text("voronoi_num_cells: 2048\n", encoding="utf-8")
     assert client.get(endpoint, params={"branch": "climate"}).json() == {
         "num_cells": 2048,
         "reuses_mesh": True,
     }
     branch_mesh = world / "branches/climate/maps/planet_test" / MESH_FILENAME
-    save_cvt_mesh(branch_mesh, {"num_cells": 2048})
+    save_cvt_mesh(branch_mesh, {"seed": 0, "num_cells": 2048})
     assert client.get(endpoint, params={"branch": "climate"}).json() == {
         "num_cells": 2048,
         "reuses_mesh": True,

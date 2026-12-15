@@ -11,11 +11,12 @@ from __future__ import annotations
 import heapq
 from typing import Any
 
-import numba
 import numpy as np
 
+from ._kernel_runtime import njit
 
-@numba.njit(cache=True)
+
+@njit(cache=True)
 def warped_voronoi(
     seeds: np.ndarray,
     cell_cost: np.ndarray,

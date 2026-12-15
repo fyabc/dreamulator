@@ -43,15 +43,13 @@ def priority_flood_fill(
         ``(filled, connected)`` — filled elevation (temporary) and the
         ocean-connected mask.
     """
-    n = len(elevation)
-    filled = elevation.astype(np.float64, copy=True)
-    connected = np.zeros(n, dtype=bool)
+    filled: list[float] = elevation.astype(np.float64, copy=False).tolist()
+    connected: list[bool] = np.logical_not(is_land).tolist()
     heap: list[tuple[float, int]] = []
 
-    for i in range(n):
-        if not is_land[i]:
-            connected[i] = True
-            heapq.heappush(heap, (float(filled[i]), i))
+    for i, is_connected in enumerate(connected):
+        if is_connected:
+            heapq.heappush(heap, (filled[i], i))
 
     while heap:
         e, i = heapq.heappop(heap)
@@ -59,10 +57,10 @@ def priority_flood_fill(
             if connected[j]:
                 continue
             connected[j] = True
-            filled[j] = max(float(elevation[j]), e)
-            heapq.heappush(heap, (float(filled[j]), j))
+            filled[j] = max(filled[j], e)
+            heapq.heappush(heap, (filled[j], j))
 
-    return filled, connected
+    return np.asarray(filled, dtype=np.float64), np.asarray(connected, dtype=bool)
 
 
 def detect_closed_basins(
@@ -89,8 +87,8 @@ def detect_closed_basins(
         (n,) bool mask — True for closed-lake cells.
     """
     n = len(elevation)
-    below = elevation < sea_level
-    comp = np.full(n, -1, dtype=np.int32)
+    below: list[bool] = (elevation < sea_level).tolist()
+    comp = [-1] * n
     sizes: list[int] = []
     for s in range(n):
         if not below[s] or comp[s] >= 0:
@@ -112,8 +110,8 @@ def detect_closed_basins(
         return np.zeros(n, dtype=bool)
 
     ocean = int(np.argmax(sizes))
-    is_lake = np.zeros(n, dtype=bool)
-    is_lake[below & (comp != ocean)] = True
+    labels = np.asarray(comp)
+    is_lake: np.ndarray = (labels >= 0) & (labels != ocean)
     return is_lake
 
 

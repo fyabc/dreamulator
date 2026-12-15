@@ -1,18 +1,4 @@
-/**
- * Shared MessagePack worker client.
- *
- * One worker instance serves both the dev-API path (``fmt=msgpack`` mesh
- * responses, served as ``application/gzip`` so ETag revalidation can reuse
- * the cache entry) and the static-site path (``cvt_mesh.msgpack.gz`` /
- * ``mesh_geometry|fields.msgpack.gz`` blobs fetched by the static client and
- * handed over as object URLs) — both use ``gunzip: true`` and the worker
- * sniffs the actual magic bytes.
- *
- * Calls are routed by request id so parallel requests (the split mesh loads
- * its geometry and fields halves concurrently) each get their own reply —
- * the former single ``onmessage`` reassignment silently clobbered the
- * previous caller's handler.
- */
+/** Shared worker for off-thread mesh and climate MessagePack decoding. */
 import MsgPackWorker from './msgpack.worker.ts?worker'
 import { recordExternal } from '../utils/perf'
 

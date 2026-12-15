@@ -74,6 +74,21 @@ def test_strike_frame_follows_belt_axis() -> None:
     assert np.median(coherence[flank]) > 0.5
 
 
+def test_strike_frame_preserves_a_rank_deficient_tangent_fit() -> None:
+    from dreamulator.map.orogen_mesoscale_relief import orogen_strike_frame
+
+    angle = np.linspace(0.0, 2.0 * np.pi, 256, endpoint=False)
+    xyz = np.column_stack((np.cos(angle), np.sin(angle), np.zeros_like(angle)))
+    relief = 1000.0 + 200.0 * np.sin(3.0 * angle)
+    support = np.ones(len(xyz), dtype=bool)
+
+    strike, coherence = orogen_strike_frame(xyz, relief, support, 6371.0)
+
+    # Equatorial neighbors constrain the east-west gradient only.
+    np.testing.assert_allclose(np.abs(strike[:, 2]), 1.0, atol=1e-12, rtol=0.0)
+    np.testing.assert_allclose(coherence, 1.0, atol=1e-12, rtol=0.0)
+
+
 def _along_minus_across_correlation(anisotropy: float) -> float:
     from scipy.spatial import cKDTree
 

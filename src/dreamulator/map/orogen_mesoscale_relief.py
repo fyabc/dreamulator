@@ -24,8 +24,14 @@ are numerical closures; strike-aligned structure is left to the canvas stage.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
+from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 #: Difference-of-Gaussians band (km): the scales measured on Earth (150 km detrend,
 #: 400 km mean); numerical closure.
@@ -39,16 +45,56 @@ STRIKE_SMOOTH_KM = 150.0
 STRIKE_TENSOR_KM = 300.0
 
 
+def _neighbor_batches(
+    tree: cKDTree,
+    points: np.ndarray,
+    rows: np.ndarray,
+    reach: float,
+) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """Group equal-size, noncentral neighborhoods for the batched gradient fit."""
+    for start in range(0, len(rows), 512):
+        batch = rows[start : start + 512]
+        groups: dict[int, tuple[list[int], list[list[int]]]] = {}
+        for row, neighbors in zip(batch, tree.query_ball_point(points[batch], reach), strict=True):
+            others = [j for j in neighbors if j != row]
+            if len(others) < 3:
+                continue
+            indices, group = groups.setdefault(len(others), ([], []))
+            indices.append(int(row))
+            group.append(others)
+        for indices, group in groups.values():
+            yield np.asarray(indices, dtype=np.intp), np.asarray(group, dtype=np.intp)
+
+
+def _gaussian_windows(
+    tree: cKDTree,
+    points: np.ndarray,
+    rows: np.ndarray,
+    radius_km: float,
+    sigma_km: float,
+) -> Iterator[tuple[np.ndarray, csr_matrix]]:
+    """Evaluate the spherical Gaussian on bounded sparse neighborhoods."""
+    for start in range(0, len(rows), 256):
+        batch = rows[start : start + 256]
+        local = cKDTree(points[batch])
+        neighbors = local.sparse_distance_matrix(
+            tree, 3 * sigma_km / radius_km, output_type="coo_matrix"
+        )
+        distance = 2 * radius_km * np.arcsin(np.minimum(neighbors.data * 0.5, 1.0))
+        weights = np.exp(-0.5 * (distance / sigma_km) ** 2)
+        yield batch, csr_matrix((weights, (neighbors.row, neighbors.col)), shape=neighbors.shape)
+
+
 def orogen_strike_frame(
     xyz: np.ndarray, orogen_relief_m: np.ndarray, support: np.ndarray, radius_km: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """Strike (unit tangent along the orogen contours) and its coherence on supported cells.
 
-    The orogen relief is smoothed by a Gaussian of ``STRIKE_SMOOTH_KM``; each cell's gradient is
-    a least-squares fit over its neighbours in the local tangent plane; the 3-D outer products
-    ``g gᵀ`` are averaged with a Gaussian of ``STRIKE_TENSOR_KM`` and projected back onto the
-    tangent plane. The strike is perpendicular to the dominant gradient; the coherence
-    ``(λ₁ − λ₂)/(λ₁ + λ₂)`` is 0 where no direction dominates. Unsupported cells get zeros.
+    Smooth the orogen relief with the configured Gaussian, fit its local gradient,
+    and average gradient outer products into a surface structure tensor. The
+    strike is perpendicular to the dominant gradient, and the coherence is
+    the normalized gap between the two leading eigenvalues. The Gaussian
+    reductions use sparse windows. The gradient fits group rows by neighborhood size.
     """
     points = np.asarray(xyz, dtype=np.float64)
     points = points / np.linalg.norm(points, axis=1, keepdims=True)
@@ -60,57 +106,51 @@ def orogen_strike_frame(
     idx = np.flatnonzero(mask)
     if len(idx) < 3:
         return strike, coherence
+
     tree = cKDTree(points)
-    # cells near the support carry the smoothed field and its gradient
-    near_support = np.zeros(n, dtype=bool)
-    for js in tree.query_ball_point(
-        points[idx], (STRIKE_TENSOR_KM + 3 * STRIKE_SMOOTH_KM) / radius_km
-    ):
-        near_support[js] = True
-    work = np.flatnonzero(near_support)
+    reach = (STRIKE_TENSOR_KM + 3 * STRIKE_SMOOTH_KM) / radius_km
+    support_tree = cKDTree(points[idx])
+    work = np.flatnonzero(support_tree.query_ball_point(points, reach, return_length=True))
+
     smooth = np.zeros(n)
-    for i, js in zip(
-        work, tree.query_ball_point(points[work], 3 * STRIKE_SMOOTH_KM / radius_km), strict=True
-    ):
-        jj = np.asarray(js, dtype=np.int64)
-        d = np.arccos(np.clip(points[jj] @ points[i], -1.0, 1.0)) * radius_km
-        w = np.exp(-0.5 * (d / STRIKE_SMOOTH_KM) ** 2)
-        smooth[i] = float(w @ relief[jj]) / float(w.sum())
+    for rows, weights in _gaussian_windows(tree, points, work, radius_km, STRIKE_SMOOTH_KM):
+        smooth[rows] = (weights @ relief) / np.asarray(weights.sum(axis=1)).ravel()
+
     spacing = float(np.sqrt(4 * np.pi / n)) * radius_km
     grad = np.zeros((n, 3))
-    for i, js in zip(
-        work, tree.query_ball_point(points[work], 1.6 * spacing / radius_km), strict=True
-    ):
-        jj = np.asarray([j for j in js if j != i], dtype=np.int64)
-        if len(jj) < 3:
-            continue
-        p = points[i]
-        e = np.cross([0.0, 0.0, 1.0], p) if abs(p[2]) < 0.99 else np.cross([1.0, 0.0, 0.0], p)
-        e /= np.linalg.norm(e)
-        nrt = np.cross(p, e)
-        dv = (points[jj] - p) * radius_km
-        a = np.c_[dv @ e, dv @ nrt]
-        coef, *_ = np.linalg.lstsq(a, smooth[jj] - smooth[i], rcond=None)
-        grad[i] = coef[0] * e + coef[1] * nrt
-    outer = grad[:, :, None] * grad[:, None, :]
-    for i, js in zip(
-        idx, tree.query_ball_point(points[idx], 3 * STRIKE_TENSOR_KM / radius_km), strict=True
-    ):
-        jj = np.asarray(js, dtype=np.int64)
-        d = np.arccos(np.clip(points[jj] @ points[i], -1.0, 1.0)) * radius_km
-        w = np.exp(-0.5 * (d / STRIKE_TENSOR_KM) ** 2)
-        tensor = np.tensordot(w, outer[jj], axes=1)
-        p = points[i]
-        proj = np.eye(3) - np.outer(p, p)
-        tensor = proj @ tensor @ proj
-        vals, vecs = np.linalg.eigh(tensor)
-        l1, l2 = vals[2], vals[1]
-        if l1 <= 0:
-            continue
-        g_dir = vecs[:, 2]
-        s_dir = np.cross(p, g_dir)
-        strike[i] = s_dir / np.linalg.norm(s_dir)
-        coherence[i] = float((l1 - l2) / (l1 + l2)) if l1 + l2 > 0 else 0.0
+    for rows, js in _neighbor_batches(tree, points, work, 1.6 * spacing / radius_km):
+        p = points[rows]
+        reference = np.where((np.abs(p[:, 2]) < 0.99)[:, None], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+        east = np.cross(reference, p)
+        east /= np.linalg.norm(east, axis=1, keepdims=True)
+        north = np.cross(p, east)
+        tangent = np.stack((east, north), axis=-1)
+        offsets = (points[js] - p[:, None, :]) * radius_km
+        a = offsets @ tangent
+        u, singular, vh = np.linalg.svd(a, full_matrices=False)
+        # Use the same default singular-value cutoff as numpy.linalg.lstsq.
+        cutoff = singular[:, :1] * (np.finfo(a.dtype).eps * max(a.shape[-2:]))
+        projection = (u.swapaxes(-1, -2) @ (smooth[js] - smooth[rows, None])[..., None])[..., 0]
+        scaled = np.divide(
+            projection, singular, out=np.zeros_like(projection), where=singular > cutoff
+        )
+        coef = (vh.swapaxes(-1, -2) @ scaled[..., None])[..., 0]
+        grad[rows] = coef[:, :1] * east + coef[:, 1:] * north
+
+    outer = (grad[:, :, None] * grad[:, None, :]).reshape(n, 9)
+    for rows, weights in _gaussian_windows(tree, points, idx, radius_km, STRIKE_TENSOR_KM):
+        tensor = (weights @ outer).reshape(-1, 3, 3)
+        p = points[rows]
+        proj = np.eye(3) - p[:, :, None] * p[:, None, :]
+        vals, vecs = np.linalg.eigh(proj @ tensor @ proj)
+        l1, l2 = vals[:, 2], vals[:, 1]
+        active = l1 > 0
+        selected = rows[active]
+        direction = np.cross(p[active], vecs[active, :, 2])
+        strike[selected] = direction / np.linalg.norm(direction, axis=1, keepdims=True)
+        a, b = l1[active], l2[active]
+        total = a + b
+        coherence[selected] = np.divide(a - b, total, out=np.zeros_like(total), where=total > 0)
     return strike, coherence
 
 
@@ -160,23 +200,30 @@ def mesoscale_relief_field(
     s1, s2 = BAND_SIGMA_KM
     white = np.random.default_rng(seed).standard_normal(len(points))
     tree = cKDTree(points)
-    reach = 3.0 * s2 * (anisotropy if oriented else 1.0) / radius_km
-    for i, near in zip(idx, tree.query_ball_point(points[idx], reach), strict=True):
-        js = np.asarray(near, dtype=np.int64)
-        if oriented:
-            assert strike is not None and coherence is not None
+    if oriented:
+        assert strike is not None and coherence is not None
+        reach = 3.0 * s2 * anisotropy / radius_km
+        for i, near in zip(idx, tree.query_ball_point(points[idx], reach), strict=True):
+            js = np.asarray(near, dtype=np.intp)
             dv = (points[js] - points[i]) * radius_km
             along = dv @ strike[i]
             across2 = np.maximum((dv * dv).sum(axis=1) - along**2, 0.0)
             stretch = 1.0 + (anisotropy - 1.0) * float(np.clip(coherence[i], 0.0, 1.0))
             q1 = across2 / s1**2 + (along / (s1 * stretch)) ** 2
             q2 = across2 / s2**2 + (along / (s2 * stretch)) ** 2
-        else:
-            d = np.arccos(np.clip(points[js] @ points[i], -1.0, 1.0)) * radius_km
-            q1, q2 = (d / s1) ** 2, (d / s2) ** 2
-        g1 = np.exp(-0.5 * q1)
-        g2 = np.exp(-0.5 * q2)
-        out[i] = float(g1 @ white[js]) / float(g1.sum()) - float(g2 @ white[js]) / float(g2.sum())
+            g1 = np.exp(-0.5 * q1)
+            g2 = np.exp(-0.5 * q2)
+            out[i] = float(g1 @ white[js]) / float(g1.sum()) - float(g2 @ white[js]) / float(
+                g2.sum()
+            )
+    else:
+        # Both Gaussians use the broad kernel's neighborhood. Raising its
+        # weights to the squared width ratio gives the narrow kernel.
+        for rows, broad in _gaussian_windows(tree, points, idx, radius_km, s2):
+            narrow = broad.power((s2 / s1) ** 2)
+            narrow_mean = (narrow @ white) / np.asarray(narrow.sum(axis=1)).ravel()
+            broad_mean = (broad @ white) / np.asarray(broad.sum(axis=1)).ravel()
+            out[rows] = narrow_mean - broad_mean
     values = out[idx] - out[idx].mean()
     std = float(values.std())
     out[idx] = values / std if std > 0 else 0.0

@@ -32,6 +32,7 @@ OUT_OF_DOMAIN = "out_of_domain"  # demand model outside its validity domain (see
 # Canonical status ordering — the uint8 codes embedded in climate_yearly.msgpack
 # index into this list; both exporters and the experiment scripts share it.
 STATUS_CODES = (VALID, MISSING_INPUT, NOT_APPLICABLE, NO_POSITIVE_DEMAND, OUT_OF_DOMAIN)
+_VALID, _MISSING, _NA, _NO_DEMAND, _OUTSIDE = range(len(STATUS_CODES))
 
 
 @dataclass
@@ -93,124 +94,119 @@ def compute_descriptors(
     *,
     freeze_threshold_c: float = 0.0,
 ) -> ClimateDescriptors:
-    """Compute the continuous descriptors from a climate sequence.
-
-    Args:
-        t: (M,) bin-mean temperature (°C).
-        p_rate: (M,) precipitation *rate* (mm per unit time) — not cumulative.
-        et_rate: (M,) reference-demand *rate* (mm per unit time); None = no PET.
-        dt: (M,) positive bin durations; None = equal bins.
-        freeze_threshold_c: threshold for the time-fraction-below statistic.
-
-    Returns:
-        ClimateDescriptors — undefined fields carry a status and a None value.
-    """
+    """Describe one climate sequence using positive bin durations and flux rates."""
     t = np.asarray(t, dtype=np.float64)
     p_rate = np.asarray(p_rate, dtype=np.float64)
-    m = t.shape[0]
-    dt = np.ones(m, dtype=np.float64) if dt is None else np.asarray(dt, dtype=np.float64)
-    if dt.shape != (m,) or p_rate.shape != (m,):
+    dt = np.ones(t.size, dtype=np.float64) if dt is None else np.asarray(dt, dtype=np.float64)
+    if t.ndim != 1 or dt.shape != t.shape or p_rate.shape != t.shape:
         raise ValueError("t, p_rate, dt must share the same bin count")
+    et = (
+        None
+        if et_rate is None
+        else np.broadcast_to(np.asarray(et_rate, dtype=np.float64), t.shape)[None, :]
+    )
+    data = _descriptor_arrays(t[None, :], p_rate[None, :], et, dt, freeze_threshold_c)
 
-    w = dt / dt.sum()  # time weights
+    def get(name: str) -> float:
+        return float(data[name][0])
 
-    t_mean = float(np.sum(w * t))
-    t_min = float(np.min(t))
-    t_max = float(np.max(t))
-    t_range = t_max - t_min
-    t_below_frac = float(np.sum(w[t < freeze_threshold_c]))
+    def value(name: str, defined: bool) -> float | None:
+        return get(name) if defined else None
 
-    p_total = float(np.sum(p_rate * dt))
-    p_mean_rate = float(np.sum(w * p_rate))
+    def status(name: str) -> str:
+        return STATUS_CODES[int(data[name + "_status"][0])]
 
-    ai, ai_status = _supply_demand(p_rate, et_rate, dt)
-    deficit, deficit_status = _seasonal_deficit(p_rate, et_rate, dt)
-    concentration = _concentration(p_rate, dt, p_total)
-
-    # Seasonal shape / phase (v2-α): circular bin-centre phases weighted by dt.
-    cum = np.cumsum(dt) - 0.5 * dt
-    phi = 2.0 * np.pi * cum / dt.sum()
-    p_harmonic1: float | None = None
-    p_harmonic2: float | None = None
-    if p_total > 0.0:
-        q_p = p_rate * dt / p_total
-        p_harmonic1 = float(np.abs(np.sum(q_p * np.exp(1j * phi))))
-        p_harmonic2 = float(np.abs(np.sum(q_p * np.exp(2j * phi))))
-    p_phase, p_phase_status = _p_phase(p_rate, et_rate, dt, p_total, phi, p_harmonic1)
-
-    # Demand-model validity domain (ucc-review §2.3/§4.4): the Hamon reference
-    # demand is an empirical formula for evaporation from *liquid* water
-    # surfaces.  Cold side: when no bin-mean temperature reaches the freeze
-    # threshold (no liquid water all year — ice-cap climates), the reference
-    # demand is undefined in physical terms: Eref collapses toward zero while
-    # sublimation physics takes over, and P/Eref inflates into a meaningless
-    # "humid" ice sheet.  Hot side (v2-α gate, symmetric with the cold one):
-    # when no bin-mean temperature falls below HOT_DOMAIN_GATE_C, the whole
-    # year sits beyond the hottest Earth monthly means (~36 °C) — the formula
-    # is pure arithmetic extrapolation there with no calibration anchor
-    # (declared empirical candidate; Venus flips Ra-w → Rn under it).
-    # MISSING_INPUT (no PET at all) takes precedence over both gates.
-    if t_max < freeze_threshold_c or t_min > HOT_DOMAIN_GATE_C:
-        if ai_status != MISSING_INPUT:
-            ai, ai_status = None, OUT_OF_DOMAIN
-        if deficit_status != MISSING_INPUT:
-            deficit, deficit_status = None, OUT_OF_DOMAIN
-        if p_phase_status != MISSING_INPUT:
-            p_phase, p_phase_status = None, OUT_OF_DOMAIN
-
+    p_total = get("p_total")
     return ClimateDescriptors(
-        t_mean=t_mean,
-        t_min=t_min,
-        t_max=t_max,
-        t_range=t_range,
-        t_below_frac=t_below_frac,
-        p_mean_rate=p_mean_rate,
+        t_mean=get("t_mean"),
+        t_min=get("t_min"),
+        t_max=get("t_max"),
+        t_range=get("t_range"),
+        t_below_frac=get("t_below_frac"),
+        p_mean_rate=get("p_mean_rate"),
         p_total=p_total,
-        ai=ai,
-        ai_status=ai_status,
-        deficit=deficit,
-        deficit_status=deficit_status,
-        concentration=concentration,
-        p_harmonic1=p_harmonic1,
-        p_harmonic2=p_harmonic2,
-        p_phase=p_phase,
-        p_phase_status=p_phase_status,
+        ai=value("ai", status("ai") == VALID),
+        ai_status=status("ai"),
+        deficit=value("deficit", status("deficit") == VALID),
+        deficit_status=status("deficit"),
+        concentration=value("concentration", not p_total <= 0.0),
+        p_harmonic1=value("p_harmonic1", p_total > 0.0),
+        p_harmonic2=value("p_harmonic2", p_total > 0.0),
+        p_phase=value("p_phase", status("p_phase") == VALID),
+        p_phase_status=status("p_phase"),
     )
 
 
-def _supply_demand(
-    p_rate: np.ndarray, et_rate: np.ndarray | None, dt: np.ndarray
-) -> tuple[float | None, str]:
-    p_total = float(np.sum(p_rate * dt))
+def _descriptor_arrays(
+    t: np.ndarray,
+    p_rate: np.ndarray,
+    et_rate: np.ndarray | None,
+    dt: np.ndarray,
+    freeze_threshold_c: float,
+) -> dict[str, np.ndarray]:
+    """Compute one block of time-weighted descriptors in float64."""
+    total_time = dt.sum()
+    weights = dt / total_time
+    t_min = t.min(axis=1)
+    t_max = t.max(axis=1)
+    rain = p_rate * dt
+    p_total = rain.sum(axis=1)
+    has_rain = p_total > 0.0
+    fraction = np.divide(
+        rain, p_total[:, None], out=np.full_like(rain, np.nan), where=~(p_total[:, None] <= 0.0)
+    )
+    phi = 2.0 * np.pi * (np.cumsum(dt) - 0.5 * dt) / total_time
+    wave = np.exp(1j * phi)
+    first = np.sum(fraction * wave, axis=1)
+    second = np.sum(fraction * np.exp(2j * phi), axis=1)
+    harmonic1 = np.where(has_rain, np.abs(first), np.nan)
+    result = {
+        "t_mean": (t * weights).sum(axis=1),
+        "t_min": t_min,
+        "t_max": t_max,
+        "t_range": t_max - t_min,
+        "t_below_frac": ((t < freeze_threshold_c) * weights).sum(axis=1),
+        "p_mean_rate": (p_rate * weights).sum(axis=1),
+        "p_total": p_total,
+        "concentration": 0.5 * np.abs(fraction - weights).sum(axis=1),
+        "p_harmonic1": harmonic1,
+        "p_harmonic2": np.where(has_rain, np.abs(second), np.nan),
+    }
     if et_rate is None:
-        return None, MISSING_INPUT
-    et_total = float(np.sum(np.asarray(et_rate, dtype=np.float64) * dt))
-    if et_total <= 0.0:
-        # P>0, Eref=0 → "no positive demand"; P=Eref=0 → undefined.  Neither is a
-        # finite AI; do not smuggle an inf into a wet class (§4.4).
-        return None, NO_POSITIVE_DEMAND if p_total > 0.0 else NOT_APPLICABLE
-    return p_total / et_total, VALID
+        for name in ("ai", "deficit", "p_phase"):
+            result[name] = np.full(len(t), np.nan)
+            result[name + "_status"] = np.full(len(t), _MISSING, dtype=np.uint8)
+        return result
 
+    et_mass = et_rate * dt
+    et_total = et_mass.sum(axis=1)
+    has_demand = ~(et_total <= 0.0)
+    outside = (t_max < freeze_threshold_c) | (t_min > HOT_DOMAIN_GATE_C)
+    valid_demand = has_demand & ~outside
+    result["ai"] = np.divide(p_total, et_total, out=np.full(len(t), np.nan), where=valid_demand)
+    unavailable_ai = np.where(has_rain, _NO_DEMAND, _NA)
+    result["ai_status"] = np.where(outside, _OUTSIDE, np.where(has_demand, _VALID, unavailable_ai))
+    deficit = (np.maximum(et_rate - p_rate, 0.0) * dt).sum(axis=1)
+    result["deficit"] = np.divide(
+        deficit, et_total, out=np.full(len(t), np.nan), where=valid_demand
+    )
+    result["deficit_status"] = np.where(outside, _OUTSIDE, np.where(has_demand, _VALID, _NA))
 
-def _seasonal_deficit(
-    p_rate: np.ndarray, et_rate: np.ndarray | None, dt: np.ndarray
-) -> tuple[float | None, str]:
-    if et_rate is None:
-        return None, MISSING_INPUT
-    et_rate = np.asarray(et_rate, dtype=np.float64)
-    et_total = float(np.sum(et_rate * dt))
-    if et_total <= 0.0:
-        return None, NOT_APPLICABLE
-    deficit = np.sum(np.maximum(et_rate - p_rate, 0.0) * dt) / et_total
-    return float(deficit), VALID
-
-
-def _concentration(p_rate: np.ndarray, dt: np.ndarray, p_total: float) -> float | None:
-    if p_total <= 0.0:
-        return None  # undefined when there is no precipitation (§4.2)
-    q = p_rate * dt / p_total  # precipitation mass fraction per bin
-    w = dt / dt.sum()  # uniform-rate reference
-    return float(0.5 * np.sum(np.abs(q - w)))
+    demand_fraction = np.divide(
+        et_mass, et_total[:, None], out=np.zeros_like(et_mass), where=has_demand[:, None]
+    )
+    first_et = np.sum(demand_fraction * wave, axis=1)
+    phase_valid = (
+        valid_demand
+        & has_rain
+        & ~(harmonic1 < PHASE_CONCENTRATION_GATE)
+        & ~(np.abs(first_et) < PHASE_CONCENTRATION_GATE)
+    )
+    delta = (np.angle(first) - np.angle(first_et)) / (2.0 * np.pi)
+    delta = (delta + 0.5) % 1.0 - 0.5
+    result["p_phase"] = np.where(phase_valid, np.where(delta == -0.5, 0.5, delta), np.nan)
+    result["p_phase_status"] = np.where(outside, _OUTSIDE, np.where(phase_valid, _VALID, _NA))
+    return result
 
 
 #: Gate on the first-harmonic amplitude below which an axis has no dominant
@@ -244,38 +240,6 @@ CLIMATE_STATES = (
     "methane_hydrology",  # Titan (Schneider 2012 methane cycle)
     "airless",  # Moon / Mercury-type (no atmosphere, no lapse rate)
 )
-
-
-def _p_phase(
-    p_rate: np.ndarray,
-    et_rate: np.ndarray | None,
-    dt: np.ndarray,
-    p_total: float,
-    phi: np.ndarray,
-    p_harmonic1: float | None,
-) -> tuple[float | None, str]:
-    """Signed rain–demand phase (fraction of the seasonal cycle, (−0.5, 0.5])."""
-    if et_rate is None:
-        return None, MISSING_INPUT
-    et_rate = np.asarray(et_rate, dtype=np.float64)
-    et_total = float(np.sum(et_rate * dt))
-    if p_total <= 0.0 or et_total <= 0.0:
-        return None, NOT_APPLICABLE
-    if p_harmonic1 is None or p_harmonic1 < PHASE_CONCENTRATION_GATE:
-        return None, NOT_APPLICABLE
-    q_e = et_rate * dt / et_total
-    r1_e = float(np.abs(np.sum(q_e * np.exp(1j * phi))))
-    if r1_e < PHASE_CONCENTRATION_GATE:
-        return None, NOT_APPLICABLE
-    q_p = p_rate * dt / p_total
-    arg_p = np.angle(np.sum(q_p * np.exp(1j * phi)))
-    arg_e = np.angle(np.sum(q_e * np.exp(1j * phi)))
-    delta = (arg_p - arg_e) / (2.0 * np.pi)
-    # wrap into (−0.5, 0.5]
-    delta = (delta + 0.5) % 1.0 - 0.5
-    if delta == -0.5:
-        delta = 0.5
-    return float(delta), VALID
 
 
 # ---------------------------------------------------------------------------
@@ -400,20 +364,64 @@ class UCCClassV0:
         return code + ("-" + mods if mods else "")
 
 
-def _thermal_band_for_extremes(t_max: float, t_min: float) -> str:
-    """Thermal band from bin-extreme temperatures (the v0 node ladder).
+def _thermal_band_indices(t_max: np.ndarray, t_min: np.ndarray) -> np.ndarray:
+    return np.select(
+        [t_max < T_NODE_POLAR_C_V0, t_min < T_NODE_COLD_C_V0, t_min < T_NODE_TROPICAL_C_V0],
+        [0, 1, 2],
+        default=3,
+    )
 
-    Shared by the main classification path and the sea-level reduction check
-    of the v2 highland modifier — both must answer "which band do these
-    extremes fall in" with the same thresholds.
-    """
-    if t_max < T_NODE_POLAR_C_V0:
-        return THERMAL_BANDS_V0[0]
-    if t_min < T_NODE_COLD_C_V0:
-        return THERMAL_BANDS_V0[1]
-    if t_min < T_NODE_TROPICAL_C_V0:
-        return THERMAL_BANDS_V0[2]
-    return THERMAL_BANDS_V0[3]
+
+def _classification_arrays(
+    d: dict[str, np.ndarray], is_land: np.ndarray, ai_edges: tuple[float, ...]
+) -> dict[str, np.ndarray]:
+    """Shared thermal, supply, and modifier rules for the frozen profiles."""
+    thermal = _thermal_band_indices(d["t_max"], d["t_min"])
+    supply_status = np.where(is_land, d["ai_status"], _NA)
+    ai = d["ai"]
+    band = (ai[:, None] >= np.asarray(ai_edges)).sum(axis=1)
+    supply = np.where((supply_status == _VALID) & ~np.isnan(ai), band, 255)
+    continental = d["t_range"] >= MOD_T_RANGE_C_V0
+    stress = is_land & (d["deficit_status"] == _VALID) & (d["deficit"] >= MOD_DEFICIT_V0)
+    return {
+        "ucc_thermal": thermal,
+        "ucc_supply": supply,
+        "ucc_supply_status": supply_status,
+        "ucc_modifiers": continental.astype(np.uint8) | (2 * stress.astype(np.uint8)),
+    }
+
+
+def _classification_inputs(d: ClimateDescriptors) -> dict[str, np.ndarray]:
+    return {
+        name: np.asarray(
+            [STATUS_CODES.index(value) if name.endswith("_status") else value], dtype=np.float64
+        )
+        for name, value in vars(d).items()
+    }
+
+
+def _class_from_array(
+    d: ClimateDescriptors,
+    arrays: dict[str, np.ndarray],
+    *,
+    is_land: bool,
+    supply_bands: tuple[str, ...],
+    profile: str,
+) -> UCCClassV0:
+    supply = int(arrays["ucc_supply"][0])
+    mods = int(arrays["ucc_modifiers"][0])
+    stress = (
+        bool(mods & 2) if is_land and d.deficit_status == VALID and d.deficit is not None else None
+    )
+    return UCCClassV0(
+        profile=profile,
+        thermal=THERMAL_BANDS_V0[int(arrays["ucc_thermal"][0])],
+        supply=None if supply == 255 else supply_bands[supply],
+        supply_status=STATUS_CODES[int(arrays["ucc_supply_status"][0])],
+        is_land=is_land,
+        continental=bool(mods & 1),
+        water_stress=stress,
+    )
 
 
 def _classify(
@@ -424,32 +432,12 @@ def _classify(
     supply_bands: tuple[str, ...],
     profile: str,
 ) -> UCCClassV0:
-    """Shared classification core: thermal nodes + AI digitize + modifiers."""
-    thermal = _thermal_band_for_extremes(d.t_max, d.t_min)
-
-    supply: str | None = None
-    supply_status = NOT_APPLICABLE
-    if is_land:
-        supply_status = d.ai_status
-        if d.ai_status == VALID and d.ai is not None:
-            band = 0
-            for edge in ai_edges:
-                if d.ai >= edge:
-                    band += 1
-            supply = supply_bands[band]
-
-    water_stress: bool | None = None
-    if is_land and d.deficit_status == VALID and d.deficit is not None:
-        water_stress = d.deficit >= MOD_DEFICIT_V0
-
-    return UCCClassV0(
-        profile=profile,
-        thermal=thermal,
-        supply=supply,
-        supply_status=supply_status,
+    return _class_from_array(
+        d,
+        _classification_arrays(_classification_inputs(d), np.asarray([is_land]), ai_edges),
         is_land=is_land,
-        continental=d.t_range >= MOD_T_RANGE_C_V0,
-        water_stress=water_stress,
+        supply_bands=supply_bands,
+        profile=profile,
     )
 
 
@@ -624,36 +612,15 @@ def classify_v2(
     ~1.38 Lindal/HASI); airless worlds declare none, so the modifier stays
     off there by construction.
     """
-    base = _classify(
-        d, is_land=is_land, ai_edges=AI_EDGES_V1, supply_bands=SUPPLY_BANDS_V1, profile=PROFILE_V2
+    elevation = None if elevation_m is None else np.asarray([elevation_m], dtype=np.float64)
+    arrays = _v2_classification_arrays(
+        _classification_inputs(d), np.asarray([is_land]), elevation, lapse_rate_c_per_km
     )
-    highland = False
-    if (
-        is_land
-        and elevation_m is not None
-        and lapse_rate_c_per_km is not None
-        and elevation_m != 0.0
-    ):
-        delta = float(lapse_rate_c_per_km) * float(elevation_m) / 1000.0
-        band_reduced = _thermal_band_for_extremes(d.t_max + delta, d.t_min + delta)
-        highland = band_reduced != base.thermal
-    shape: str | None = None
-    if (
-        d.concentration is not None
-        and d.concentration >= SHAPE_GATE_C_TV_V2
-        and d.p_harmonic1 is not None
-        and d.p_harmonic2 is not None
-    ):
-        # Tolerance: a delta spike carries *every* harmonic at amplitude 1 —
-        # float noise must not flip a pure spike to "bimodal".
-        shape = "bimodal" if d.p_harmonic2 > d.p_harmonic1 + 1e-9 else "unimodal"
-    phase: str | None = None
-    if d.p_phase_status == VALID and d.p_phase is not None:
-        abs_phase = abs(d.p_phase)
-        if abs_phase <= PHASE_LETTER_IN_CYCLE:
-            phase = "in_phase"
-        elif abs_phase >= PHASE_LETTER_ANTI_CYCLE:
-            phase = "anti_phase"
+    base = _class_from_array(
+        d, arrays, is_land=is_land, supply_bands=SUPPLY_BANDS_V1, profile=PROFILE_V2
+    )
+    shape = int(arrays["ucc_shape"][0])
+    phase = int(arrays["ucc_phase"][0])
     return UCCClassV2(
         profile=base.profile,
         thermal=base.thermal,
@@ -662,10 +629,41 @@ def classify_v2(
         is_land=base.is_land,
         continental=base.continental,
         water_stress=base.water_stress,
-        shape=shape,
-        phase=phase,
-        highland=highland,
+        shape=None if shape == 255 else tuple(SHAPE_CODE_LETTERS_V2)[shape],
+        phase=None if phase == 255 else tuple(PHASE_CODE_LETTERS_V2)[phase],
+        highland=bool(arrays["ucc_modifiers"][0] & 4),
     )
+
+
+def _v2_classification_arrays(
+    d: dict[str, np.ndarray],
+    is_land: np.ndarray,
+    elevation_m: np.ndarray | None,
+    lapse_rate_c_per_km: float | None,
+) -> dict[str, np.ndarray]:
+    result = _classification_arrays(d, is_land, AI_EDGES_V1)
+    harmonic1, harmonic2 = d["p_harmonic1"], d["p_harmonic2"]
+    has_shape = (
+        (d["concentration"] >= SHAPE_GATE_C_TV_V2) & ~np.isnan(harmonic1) & ~np.isnan(harmonic2)
+    )
+    # A single-bin spike excites both harmonics equally. Do not classify it
+    # as bimodal when the second amplitude is larger only by round-off.
+    result["ucc_shape"] = np.where(has_shape, harmonic2 > harmonic1 + 1e-9, 255)
+    phase = np.abs(d["p_phase"])
+    result["ucc_phase"] = np.select(
+        [
+            (d["p_phase_status"] == _VALID) & (phase <= PHASE_LETTER_IN_CYCLE),
+            (d["p_phase_status"] == _VALID) & (phase >= PHASE_LETTER_ANTI_CYCLE),
+        ],
+        [0, 1],
+        default=255,
+    )
+    if elevation_m is not None and lapse_rate_c_per_km is not None:
+        delta = lapse_rate_c_per_km * elevation_m / 1000.0
+        reduced = _thermal_band_indices(d["t_max"] + delta, d["t_min"] + delta)
+        highland = is_land & (elevation_m != 0.0) & (reduced != result["ucc_thermal"])
+        result["ucc_modifiers"] |= 4 * highland.astype(np.uint8)
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -880,88 +878,54 @@ def yearly_cell_arrays(
         ``ucc_modifiers`` bitmask: bit 0 continental, bit 1 water_stress,
         bit 2 highland.
     """
-    t_monthly = np.asarray(t_monthly, dtype=np.float64)
-    p_monthly = np.asarray(p_monthly, dtype=np.float64)
-    n = t_monthly.shape[0]
+    t_monthly = np.asarray(t_monthly)
+    p_monthly = np.asarray(p_monthly)
+    et_monthly = None if et_monthly is None else np.asarray(et_monthly)
     is_land = np.asarray(is_land, dtype=bool)
+    n, bins = t_monthly.shape
+    if p_monthly.shape != t_monthly.shape or (
+        et_monthly is not None and et_monthly.shape != t_monthly.shape
+    ):
+        raise ValueError("monthly climate arrays must share a shape")
+    if is_land.shape != (n,):
+        raise ValueError("land mask must have one entry per cell")
 
-    status_index = {s: i for i, s in enumerate(STATUS_CODES)}
-    thermal_index = {b: i for i, b in enumerate(THERMAL_BANDS_CURRENT)}
-    supply_index = {b: i for i, b in enumerate(SUPPLY_BANDS_CURRENT)}
-    shape_codes = list(SHAPE_CODE_LETTERS_V2)
-    shape_index = {c: i for i, c in enumerate(shape_codes)}
-    phase_codes = list(PHASE_CODE_LETTERS_V2)
-    phase_index = {c: i for i, c in enumerate(phase_codes)}
-
-    out: dict[str, np.ndarray] = {
-        "t_mean_c": np.empty(n, np.float32),
-        "t_min_c": np.empty(n, np.float32),
-        "t_max_c": np.empty(n, np.float32),
-        "t_range_c": np.empty(n, np.float32),
-        "t_below_frac": np.empty(n, np.float32),
-        "p_mean_mm_per_month": np.empty(n, np.float32),
-        "p_total_mm": np.empty(n, np.float32),
-        "ai": np.full(n, np.nan, np.float32),
-        "ai_status": np.empty(n, np.uint8),
-        "deficit": np.full(n, np.nan, np.float32),
-        "deficit_status": np.empty(n, np.uint8),
-        "concentration": np.full(n, np.nan, np.float32),
-        "p_harmonic1": np.full(n, np.nan, np.float32),
-        "p_harmonic2": np.full(n, np.nan, np.float32),
-        "p_phase": np.full(n, np.nan, np.float32),
-        "p_phase_status": np.empty(n, np.uint8),
-        "ucc_thermal": np.empty(n, np.uint8),
-        "ucc_supply": np.empty(n, np.uint8),
-        "ucc_supply_status": np.empty(n, np.uint8),
-        "ucc_modifiers": np.empty(n, np.uint8),
-        "ucc_shape": np.empty(n, np.uint8),
-        "ucc_phase": np.empty(n, np.uint8),
+    rename = {
+        "t_mean": "t_mean_c",
+        "t_min": "t_min_c",
+        "t_max": "t_max_c",
+        "t_range": "t_range_c",
+        "p_mean_rate": "p_mean_mm_per_month",
+        "p_total": "p_total_mm",
     }
-
-    elev_arr: np.ndarray | None = None
-    cell_lapse: float | None = None
-    if elevation_m is not None and lapse_rate_c_per_km is not None:
-        elev_arr = np.asarray(elevation_m, dtype=np.float64)
-        cell_lapse = float(lapse_rate_c_per_km)
-    for i in range(n):
-        et_i = None if et_monthly is None else et_monthly[i]
-        d = compute_descriptors(t_monthly[i], p_monthly[i], et_i)
-        out["t_mean_c"][i] = d.t_mean
-        out["t_min_c"][i] = d.t_min
-        out["t_max_c"][i] = d.t_max
-        out["t_range_c"][i] = d.t_range
-        out["t_below_frac"][i] = d.t_below_frac
-        out["p_mean_mm_per_month"][i] = d.p_mean_rate
-        out["p_total_mm"][i] = d.p_total
-        if d.ai is not None:
-            out["ai"][i] = d.ai
-        out["ai_status"][i] = status_index[d.ai_status]
-        if d.deficit is not None:
-            out["deficit"][i] = d.deficit
-        out["deficit_status"][i] = status_index[d.deficit_status]
-        if d.concentration is not None:
-            out["concentration"][i] = d.concentration
-        if d.p_harmonic1 is not None:
-            out["p_harmonic1"][i] = d.p_harmonic1
-        if d.p_harmonic2 is not None:
-            out["p_harmonic2"][i] = d.p_harmonic2
-        if d.p_phase is not None:
-            out["p_phase"][i] = d.p_phase
-        out["p_phase_status"][i] = status_index[d.p_phase_status]
-        cls = classify_v2(
+    dt = np.ones(bins, dtype=np.float64)
+    out: dict[str, np.ndarray] = {}
+    elevation = None if elevation_m is None else np.asarray(elevation_m, dtype=np.float64)
+    # Bound temporary month arrays even for imported high-resolution worlds.
+    for start in range(0, max(1, n), 16384):
+        rows = slice(start, start + 16384)
+        d = _descriptor_arrays(
+            np.asarray(t_monthly[rows], dtype=np.float64),
+            np.asarray(p_monthly[rows], dtype=np.float64),
+            None if et_monthly is None else np.asarray(et_monthly[rows], dtype=np.float64),
+            dt,
+            0.0,
+        )
+        classes = _v2_classification_arrays(
             d,
-            is_land=bool(is_land[i]),
-            elevation_m=float(elev_arr[i]) if elev_arr is not None else None,
-            lapse_rate_c_per_km=cell_lapse,
+            is_land[rows],
+            None if elevation is None else elevation[rows],
+            lapse_rate_c_per_km,
         )
-        out["ucc_thermal"][i] = thermal_index[cls.thermal]
-        out["ucc_supply"][i] = supply_index[cls.supply] if cls.supply is not None else 255
-        out["ucc_supply_status"][i] = status_index[cls.supply_status]
-        out["ucc_modifiers"][i] = (
-            (1 if cls.continental else 0)
-            | (2 if cls.water_stress else 0)
-            | (4 if cls.highland else 0)
-        )
-        out["ucc_shape"][i] = shape_index[cls.shape] if cls.shape is not None else 255
-        out["ucc_phase"][i] = phase_index[cls.phase] if cls.phase is not None else 255
+        for name, values in d.items():
+            buffer_name = rename.get(name, name)
+            if buffer_name not in out:
+                out[buffer_name] = np.empty(
+                    n, dtype=np.uint8 if name.endswith("_status") else np.float32
+                )
+            out[buffer_name][rows] = values
+        for name, values in classes.items():
+            if name not in out:
+                out[name] = np.empty(n, dtype=np.uint8)
+            out[name][rows] = values
     return out

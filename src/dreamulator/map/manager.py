@@ -393,8 +393,6 @@ class MapManager:
                 "climate_monthly_msgpack",
                 "climate_yearly_msgpack",
                 "mesh_combined",
-                "mesh_geometry",
-                "mesh_fields",
                 "plates_json",
                 "temperature_png",
                 "koppen_json",

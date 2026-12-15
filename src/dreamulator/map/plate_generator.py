@@ -34,6 +34,7 @@ import logging
 import math
 from collections import Counter, deque
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -192,8 +193,16 @@ def _merge_disconnected_components(
     reassigned to its majority neighbouring plate, restoring plate connectivity
     without moving the main partition.  Iterates until stable.
     """
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+
     new_map = dict(cell_map)
     merged = 0
+    n = len(mesh.cells)
+    offsets, neighbors = mesh_adjacency_csr(mesh)
+    origins = np.repeat(np.arange(n, dtype=np.intp), np.diff(offsets).astype(np.intp))
+    valid = (neighbors >= 0) & (neighbors < n)
+    origins, neighbors = origins[valid], neighbors[valid]
     # A merge can give another plate a new exclave, so keep iterating until a
     # pass makes no change.  Four passes were enough for the legacy Poisson
     # path but not for a heavily warped roster cut.
@@ -201,10 +210,33 @@ def _merge_disconnected_components(
         by_plate: dict[str, list[int]] = {}
         for cid, pid in new_map.items():
             by_plate.setdefault(pid, []).append(cid)
+        labels = np.full(n, -1, dtype=np.int32)
+        for label, cids in enumerate(by_plate.values()):
+            labels[cids] = label
+        same_plate = (labels[origins] >= 0) & (labels[origins] == labels[neighbors])
+        graph = csr_matrix(
+            (
+                np.ones(int(same_plate.sum()), dtype=np.uint8),
+                (origins[same_plate], neighbors[same_plate]),
+            ),
+            shape=(n, n),
+        )
+        _, components = connected_components(graph, directed=True, connection="strong")
+        sizes = np.bincount(components)
+        # Strong components are also the original DFS components whenever
+        # their induced subgraphs have no one-way edges between them.
+        separate = not np.any(same_plate & (components[origins] != components[neighbors]))
         changed = 0
         for pid, cids in by_plate.items():
-            if len(cids) < 2:
+            if len(cids) < 2 or sizes[components[cids[0]]] == len(cids):
                 continue
+            if separate:
+                ids = np.asarray(cids, dtype=np.intp)
+                groups = components[ids]
+                largest = groups[np.argmax(sizes[groups])]
+                cids = ids[groups != largest].tolist()
+            # Use the original ordered traversal for fragments so tied
+            # component sizes and neighbour votes keep their resolution.
             cellset = set(cids)
             seen: set[int] = set()
             comps: list[list[int]] = []
@@ -222,10 +254,8 @@ def _merge_disconnected_components(
                             seen.add(nb)
                             stack.append(nb)
                 comps.append(comp)
-            if len(comps) < 2:
-                continue
             comps.sort(key=len, reverse=True)
-            for comp in comps[1:]:
+            for comp in comps if separate else comps[1:]:
                 votes: Counter[str] = Counter()
                 for u in comp:
                     for nb in mesh.cells[u].neighbors:
@@ -285,9 +315,49 @@ def _pair_boundary_segments(
     return segments
 
 
+class _PlateCarving:
+    """Ownership and the reusable mesh graph for a sequence of band cuts."""
+
+    def __init__(self, mesh: CVTMesh, cell_map: dict[int, str]) -> None:
+        from scipy.sparse import csr_matrix
+
+        self.cell_map = cell_map
+        self.members: dict[str, set[int]] = {}
+        for cid, plate in cell_map.items():
+            self.members.setdefault(plate, set()).add(cid)
+        offsets, neighbors = mesh_adjacency_csr(mesh)
+        n = mesh.num_cells
+        self.graph = csr_matrix(
+            (np.ones(len(neighbors), dtype=np.uint8), neighbors, offsets), shape=(n, n)
+        )
+
+    def size(self, plate: str) -> int:
+        members = self.members.get(plate)
+        return len(members) if members is not None else 0
+
+    def move(self, cells: set[int] | list[int], origin: str, destination: str) -> None:
+        self.members[origin].difference_update(cells)
+        self.members.setdefault(destination, set()).update(cells)
+        self.cell_map.update(dict.fromkeys(cells, destination))
+
+    def keeps_donor_connected(self, donor: str, cut: set[int]) -> bool:
+        from scipy.sparse.csgraph import breadth_first_order
+
+        # Start at the lowest remaining cell, as in the ownership traversal.
+        # Reachability uses outgoing mesh edges, including on hand-built grids.
+        remaining = np.fromiter(self.members[donor].difference(cut), dtype=np.intp)
+        if remaining.size < 2:
+            return True
+        graph = self.graph[remaining][:, remaining]
+        visited = breadth_first_order(
+            graph, int(remaining.argmin()), directed=True, return_predecessors=False
+        )
+        return len(visited) == remaining.size
+
+
 def _carve_band_at(
     mesh: CVTMesh,
-    cell_map: dict[int, str],
+    carving: _PlateCarving,
     plate_id: str,
     target_cells: int,
     key: tuple[str, str],
@@ -310,19 +380,21 @@ def _carve_band_at(
     modulates the depth cost so the outer edge varies in width, and a
     quadratic along-run penalty tapers both ends, so the result is a lobed
     sliver rather than a rectangular strip.  Rejects the attempt if the donor
-    would be split.  Returns True when the band was carved.
+    would be split. A successful carve updates both the ownership map and
+    its plate membership index.
     """
+    cell_map = carving.cell_map
     n = mesh.num_cells
-    counts = Counter(cell_map.values())
     xyz = mesh.cell_xyz
     a, b = key
     if donor_hint is not None and donor_hint in (a, b):
         donor = donor_hint
-    elif counts.get(a, 0) >= counts.get(b, 0):
+    elif carving.size(a) >= carving.size(b):
         donor = a
     else:
         donor = b
-    if counts.get(donor, 0) < max(3 * target_cells, int(0.02 * n)):
+    donor_size = carving.size(donor)
+    if donor_size < max(3 * target_cells, int(0.02 * n)):
         return False
     if cell_map.get(seed) != donor:
         seed_candidates = [c for c in cells if cell_map.get(c) == donor]
@@ -424,22 +496,10 @@ def _carve_band_at(
     if len(chosen) < max(6, int(0.5 * target_cells)):
         return False
 
-    chosen_set = set(chosen)
-    donor_rest = [cid for cid in range(n) if cell_map.get(cid) == donor and cid not in chosen_set]
-    if donor_rest:
-        seen = {donor_rest[0]}
-        stack = [donor_rest[0]]
-        while stack:
-            u = stack.pop()
-            for nb in mesh.cells[u].neighbors:
-                if cell_map.get(nb) == donor and nb not in chosen_set and nb not in seen:
-                    seen.add(nb)
-                    stack.append(nb)
-        if len(seen) < len(donor_rest):
-            return False  # carving would split the donor
-
-    for cid in chosen:
-        cell_map[cid] = plate_id
+    cut = set(chosen)
+    if not carving.keeps_donor_connected(donor, cut):
+        return False
+    carving.move(cut, donor, plate_id)
     return True
 
 
@@ -459,13 +519,13 @@ def _carve_one_sliver(
     so the region hugs the boundary and elongates along it.  Returns True when
     the sliver was carved.
     """
-    counts = Counter(cell_map.values())
+    carving = _PlateCarving(mesh, cell_map)
     xyz = mesh.cell_xyz
     for si, (key, cells, path) in enumerate(segments[:8]):
         if key in used:
             continue
         a, b = key
-        donor = a if counts.get(a, 0) >= counts.get(b, 0) else b
+        donor = a if carving.size(a) >= carving.size(b) else b
         seed_candidates = [c for c in cells if cell_map.get(c) == donor]
         if len(seed_candidates) < 3:
             continue
@@ -478,7 +538,7 @@ def _carve_one_sliver(
             segments[si] = (key, cells, path)
         if _carve_band_at(
             mesh,
-            cell_map,
+            carving,
             plate_id,
             target_cells,
             key,
@@ -500,13 +560,12 @@ def _major_boundary_seats(
     spacing_km: float,
     radius_km: float,
 ) -> list[tuple[tuple[str, str], list[int], list[int], int, str]]:
-    """Boundary seats along major plates, spread by farthest-point sampling.
+    """Select boundary seats from regularly sampled major-plate margins.
 
-    Each candidate is one boundary cell on a major plate; the candidates
-    are sampled every half spacing along every major margin, then greedily
-    chosen to maximize the distance to the already chosen seats.  The result
-    is a list of ``(pair, segment cells, path, seed cell, major plate)``
-    tuples in which no two microplates land in the same corner of the world.
+    After the first sorted candidate, each pick maximizes the minimum dot
+    product with the selected seats. Ties go to the first remaining candidate
+    in sorted order. Each result is (pair, segment cells, path, seed cell,
+    major plate).
     """
     xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
     xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
@@ -541,17 +600,25 @@ def _major_boundary_seats(
         return []
     candidates.sort(key=lambda item: (item[0], item[3]))
     selected: list[tuple[tuple[str, str], list[int], list[int], int, str]] = [candidates.pop(0)]
+    scores: list[float] = []
     while candidates and len(selected) < count:
-        chosen_xyz = [xyz[item[3]] for item in selected]
+        latest_xyz = xyz[selected[-1][3]]
+        # Each candidate already has the minimum over the earlier seats.
+        # Add the newest dot product without changing the sorted tie-break.
+        latest_scores = [float(np.dot(xyz[item[3]], latest_xyz)) for item in candidates]
+        scores = (
+            [min(previous, latest) for previous, latest in zip(scores, latest_scores, strict=True)]
+            if scores
+            else latest_scores
+        )
         best_index = 0
         best_score = -2.0
-        for i, item in enumerate(candidates):
-            seed_xyz = xyz[item[3]]
-            score = min(float(np.dot(seed_xyz, other)) for other in chosen_xyz)
+        for i, score in enumerate(scores):
             if score > best_score:
                 best_score = score
                 best_index = i
         selected.append(candidates.pop(best_index))
+        scores.pop(best_index)
     return selected
 
 
@@ -602,6 +669,7 @@ def _carve_small_plate_slivers(
     seats = _major_boundary_seats(
         mesh, cell_map, major_ids, max(1, 2 * len(small)), spacing_km, radius_km
     )
+    carving = _PlateCarving(mesh, cell_map)
     seat_index = 0
     carved = 0
     carved_ids: set[str] = set()
@@ -618,8 +686,7 @@ def _carve_small_plate_slivers(
         if not votes:
             continue
         target = votes.most_common(1)[0][0]
-        for cid in cids:
-            cell_map[cid] = target
+        carving.move(cids, pid, target)
         target_cells = max(6, int(round(target_by_id.get(pid, 0.0) * n)))
         success = False
         while seat_index < len(seats) and not success:
@@ -627,7 +694,7 @@ def _carve_small_plate_slivers(
             seat_index += 1
             success = _carve_band_at(
                 mesh,
-                cell_map,
+                carving,
                 pid,
                 target_cells,
                 key,
@@ -647,8 +714,7 @@ def _carve_small_plate_slivers(
         else:
             # Restore the convex leaf: dissolving it without a successful
             # carve would silently hand its area to the majority neighbour.
-            for cid in cids:
-                cell_map[cid] = pid
+            carving.move(cids, target, pid)
 
     if carved_ids and noise is not None:
         _roughen_microplates(mesh, cell_map, carved_ids, noise)
@@ -946,10 +1012,12 @@ def _restore_ocean_microplates(
     from .noise_kernels import fbm_on_points
 
     n = mesh.num_cells
-    current = len(set(cell_map.values()))
-    if target_count <= current or target_fraction <= 0.0:
+    if target_fraction <= 0.0:
         return cell_map, 0
     counts = Counter(cell_map.values())
+    current = len(counts)
+    if target_count <= current:
+        return cell_map, 0
     major_ids = {pid for pid, _ in counts.most_common(min(10, len(counts)))}
     seats = _major_boundary_seats(
         mesh,
@@ -981,6 +1049,7 @@ def _restore_ocean_microplates(
         default=-1,
     )
     added = 0
+    carving = _PlateCarving(mesh, cell_map)
     for key, cells, path, seat, major in seats:
         if current + added >= target_count:
             break
@@ -994,7 +1063,7 @@ def _restore_ocean_microplates(
         pid = f"plate_{next_index + added:03d}"
         if _carve_band_at(
             mesh,
-            cell_map,
+            carving,
             pid,
             target_cells,
             key,
@@ -1489,12 +1558,11 @@ def build_cell_cost(
 
 def mesh_adjacency_csr(mesh: CVTMesh) -> tuple[np.ndarray, np.ndarray]:
     """Neighbour lists as CSR arrays: ``nbrs[offsets[i]:offsets[i + 1]]`` are cell i's."""
-    counts = np.fromiter((len(c.neighbors) for c in mesh.cells), dtype=np.int64)
+    rows = [cell.neighbors for cell in mesh.cells]
+    counts = np.fromiter(map(len, rows), dtype=np.int64, count=len(rows))
     offsets = np.zeros(len(counts) + 1, dtype=np.int64)
     np.cumsum(counts, out=offsets[1:])
-    nbrs = np.fromiter(
-        (j for c in mesh.cells for j in c.neighbors), dtype=np.int64, count=int(offsets[-1])
-    )
+    nbrs = np.fromiter(chain.from_iterable(rows), dtype=np.int64, count=int(offsets[-1]))
     return offsets, nbrs
 
 
@@ -1665,7 +1733,7 @@ def _harmonic_floor(
 
 
 def _local_nucleus_warp(
-    mesh: CVTMesh,
+    radius_km: float,
     xyz: np.ndarray,
     radius0: float,
     rng: np.random.Generator,
@@ -1677,7 +1745,6 @@ def _local_nucleus_warp(
         return np.zeros(len(xyz), dtype=np.float64)
     from .noise_kernels import fbm_on_points
 
-    radius_km = _mesh_radius_km(mesh)
     scale_km = max(80.0, float(scale_factor) * float(radius0) * radius_km)
     warp = fbm_on_points(
         xyz[:, 0],
@@ -1692,6 +1759,16 @@ def _local_nucleus_warp(
     return float(amplitude) * (warp - float(warp.mean()))
 
 
+def _fourier_log_radius(
+    angle: np.ndarray, amplitudes: np.ndarray, phases: np.ndarray
+) -> np.ndarray:
+    """Evaluate positive harmonics of the log-radius with Horner's method."""
+    basis = np.cos(angle) + 1j * np.sin(angle)
+    coeff = amplitudes * (np.cos(phases) + 1j * np.sin(phases))
+    result: np.ndarray = (basis * np.polynomial.polynomial.polyval(basis, coeff)).real
+    return result
+
+
 def _star_nucleus_field(
     xyz: np.ndarray,
     center: np.ndarray,
@@ -1704,18 +1781,18 @@ def _star_nucleus_field(
     radius_cap: float,
 ) -> np.ndarray:
     """One hemisphere-local Fourier-star field for a compound nucleus."""
-    rel = xyz - center[None, :]
+    active = xyz @ center > 1e-9
+    rel = xyz[active] - center
     dx = (rel @ axis_u) / max(aspect, 1e-9)
     dy = rel @ axis_v
     radius = np.hypot(dx, dy)
     angle = np.arctan2(dy, dx)
-    log_radius = np.zeros(len(xyz), dtype=np.float64)
-    for k, (amp, phase) in enumerate(zip(amplitudes, phases, strict=True)):
-        log_radius += amp * np.cos((k + 1) * angle + phase)
+    log_radius = _fourier_log_radius(angle, amplitudes, phases)
     raw = radius0 * np.exp(np.clip(log_radius, -0.9, 0.9))
     group = np.minimum(raw, radius_cap)
-    value = 1.0 - radius / np.maximum(group, 1e-9)
-    return np.where(xyz @ center > 1e-9, value, -np.inf)
+    field = np.full(len(xyz), -np.inf)
+    field[active] = 1.0 - radius / np.maximum(group, 1e-9)
+    return field
 
 
 def _select_continent_seeds(
@@ -1808,7 +1885,7 @@ def _select_continent_seeds(
 
 
 def _compound_nucleus_field(
-    mesh: CVTMesh,
+    radius_km: float,
     xyz: np.ndarray,
     rng: np.random.Generator,
     centre: np.ndarray,
@@ -1888,7 +1965,7 @@ def _compound_nucleus_field(
             octaves=3,
             lacunarity=2.1,
             persistence=0.55,
-            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 1800.0,
+            base_freq=2.0 * math.pi * radius_km / 1800.0,
         )
         angle = angle + warp_angle * (warp - float(warp.mean()))
     if warp_radial > 0.0:
@@ -1900,12 +1977,10 @@ def _compound_nucleus_field(
             octaves=3,
             lacunarity=2.1,
             persistence=0.55,
-            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / 900.0,
+            base_freq=2.0 * math.pi * radius_km / 900.0,
         )
         radius = radius * np.exp(warp_radial * (warp_r - float(warp_r.mean())))
-    log_radius = np.zeros(len(xyz), dtype=np.float64)
-    for k in range(harmonics):
-        log_radius += amplitudes[k] * np.cos((k + 1) * angle + phases[k])
+    log_radius = _fourier_log_radius(angle, amplitudes, phases)
     raw_radius = radius0 * np.exp(np.clip(log_radius, -0.9, 0.9))
     max_raw = float(np.max(raw_radius))
     clip_ratio = max(0.0, max_raw / max(radius_cap, 1e-9) - 1.0)
@@ -1917,7 +1992,7 @@ def _compound_nucleus_field(
         bay = clip_bay_strength * min(1.0, clip_ratio) * (0.5 + 0.5 * np.cos(2.0 * angle + phase_a))
         out = out - bay
     out = out + _local_nucleus_warp(
-        mesh, xyz, radius0, rng, local_warp_amplitude, local_warp_scale_factor
+        radius_km, xyz, radius0, rng, local_warp_amplitude, local_warp_scale_factor
     )
 
     subs: list[tuple[np.ndarray, float]] = []
@@ -1971,7 +2046,7 @@ def _compound_nucleus_field(
         )
         strength = float(rng.uniform(lobe_strength_min, lobe_strength_max))
         lobe_field = strength * lobe_field + _local_nucleus_warp(
-            mesh,
+            radius_km,
             xyz,
             lobe_radius0,
             rng,
@@ -2058,6 +2133,8 @@ def _assign_nucleus_thickness_crust(
         area[i] = float(cell.area_km2)
     total_area = float(area.sum())
     target_area = float(np.clip(target_fraction, 0.0, 1.0)) * total_area
+    # Use the same area summation as the mesh-radius calculation for all noise scales.
+    radius_km = _mesh_radius_km(mesh)
 
     count = max(1, min(int(continent_count), n))
     sampling_strategy = str(
@@ -2098,7 +2175,7 @@ def _assign_nucleus_thickness_crust(
         sat_radius = float(nucleus_satellite_radius)
         sat_offset = float(nucleus_satellite_offset)
         nucleus_field, subs = _compound_nucleus_field(
-            mesh,
+            radius_km,
             xyz,
             rng,
             centre,
@@ -2173,7 +2250,7 @@ def _assign_nucleus_thickness_crust(
         sat_radius = float(nucleus_satellite_radius)
         sat_offset = float(nucleus_satellite_offset)
         micro_field, subs = _compound_nucleus_field(
-            mesh,
+            radius_km,
             xyz,
             rng,
             micro_center,
@@ -2214,7 +2291,7 @@ def _assign_nucleus_thickness_crust(
             octaves=4,
             lacunarity=2.2,
             persistence=0.55,
-            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / max(50.0, edge_warp_scale_km),
+            base_freq=2.0 * math.pi * radius_km / max(50.0, edge_warp_scale_km),
         )
         field = field + edge_warp * (warp - float(warp.mean()))
     if coast_meander > 0.0:
@@ -2226,7 +2303,7 @@ def _assign_nucleus_thickness_crust(
             octaves=3,
             lacunarity=2.1,
             persistence=0.55,
-            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / max(200.0, coast_meander_scale_km),
+            base_freq=2.0 * math.pi * radius_km / max(200.0, coast_meander_scale_km),
         )
         field = field + coast_meander * (meander - float(meander.mean()))
     if continent_coast_warp > 0.0:
@@ -2251,7 +2328,7 @@ def _assign_nucleus_thickness_crust(
             octaves=3,
             lacunarity=2.0,
             persistence=0.6,
-            base_freq=2.0 * math.pi * _mesh_radius_km(mesh) / max(30.0, coast_detail_scale_km),
+            base_freq=2.0 * math.pi * radius_km / max(30.0, coast_detail_scale_km),
         )
         field = field + coast_detail_amplitude * (detail - float(detail.mean()))
 

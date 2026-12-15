@@ -60,11 +60,13 @@ def _bfs_distance(
     sources: np.ndarray,
     allowed: np.ndarray,
     step_km: float,
+    limit_km: float,
 ) -> np.ndarray:
-    """Graph distance (km) from *sources* through *allowed* cells (inf outside)."""
+    """Graph distance within the classification limit, with infinity beyond it."""
     from collections import deque
 
-    dist = np.full(mesh.num_cells, np.inf, dtype=np.float64)
+    dist = [float("inf")] * mesh.num_cells
+    allowed_cells = allowed.tolist()
     q: deque[int] = deque()
     for cid in np.flatnonzero(sources).tolist():
         dist[cid] = 0.0
@@ -72,11 +74,13 @@ def _bfs_distance(
     while q:
         cid = q.popleft()
         nd = dist[cid] + step_km
+        if nd > limit_km:
+            continue
         for nb in mesh.cells[cid].neighbors:
-            if allowed[nb] and nd < dist[nb]:
+            if allowed_cells[nb] and nd < dist[nb]:
                 dist[nb] = nd
                 q.append(nb)
-    return dist
+    return np.asarray(dist)
 
 
 def _components(mesh: CVTMesh, mask: np.ndarray) -> list[list[int]]:
@@ -126,7 +130,7 @@ def build_continent_framework(
         land = np.asarray(land_mask, dtype=bool)
         if land.shape != (n,):
             raise ValueError("land_mask must have one entry per mesh cell")
-    step_km = np.sqrt(4.0 * np.pi * radius_km**2 / n)
+    step_km = float(np.sqrt(4.0 * np.pi * radius_km**2 / n))
 
     # Coast = land cell with a non-land neighbour (islands and lake shores included).
     coast = np.zeros(n, dtype=bool)
@@ -135,8 +139,10 @@ def build_continent_framework(
             coast[cid] = True
 
     active_boundary = np.array([c.boundary_type in {"convergent", "transform"} for c in mesh.cells])
-    active_dist = _bfs_distance(mesh, active_boundary, np.ones(n, dtype=bool), step_km)
-    craton_dist = _bfs_distance(mesh, coast, continental, step_km)
+    active_dist = _bfs_distance(
+        mesh, active_boundary, np.ones(n, dtype=bool), step_km, active_margin_km
+    )
+    craton_dist = _bfs_distance(mesh, coast, continental, step_km, craton_core_km)
 
     margin = np.full(n, MARGIN_NONE, dtype=np.int8)
     margin[coast & (active_dist <= active_margin_km)] = MARGIN_ACTIVE

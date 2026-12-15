@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
-from ruamel.yaml import YAML
 
 from dreamulator.engine.geological import GeologicalEngine
 from dreamulator.engine.physical_inputs import load_planets
@@ -19,6 +18,8 @@ from dreamulator.map.export import find_mesh_file
 from dreamulator.models.layers import Layer, get_layer_index
 
 if TYPE_CHECKING:
+    from ruamel.yaml import YAML
+
     from dreamulator.resolver import LayerResolver
 
 MIN_BUILD_CELLS = 100
@@ -217,6 +218,8 @@ def read_world_parameters(
 
 
 def _input_editor(resolver: LayerResolver, relative: str) -> tuple[Path, Path, YAML]:
+    from ruamel.yaml import YAML
+
     root = resolver.world_dir
     source = root / relative
     target = root / "branches" / resolver.branch_name if resolver.branch_name else root

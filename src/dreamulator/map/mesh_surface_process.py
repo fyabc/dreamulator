@@ -100,7 +100,8 @@ def _edge_conductances(
 
     edge_i: list[int] = []
     edge_j: list[int] = []
-    edge_l: list[float] = []
+    edge_a: list[int] = []
+    edge_b: list[int] = []
     for i, cell in enumerate(mesh.cells):
         ri = regions[i]
         for j in cell.neighbors:
@@ -109,20 +110,28 @@ def _edge_conductances(
             shared = ri.intersection(regions[j])
             if len(shared) == 2 and verts.size:
                 a, b = shared
-                cosang = float(np.dot(verts[a], verts[b]))
-                edge_l.append(radius_m * float(np.arccos(np.clip(cosang, -1.0, 1.0))))
             else:
-                # Degenerate or missing Voronoi geometry: use the cell-size
-                # scale so the operator still runs on hand-built toy meshes.
-                edge_l.append(float(np.sqrt(max(areas_m2[i] * areas_m2[j], 0.0))))
+                a = b = -1
             edge_i.append(i)
             edge_j.append(j)
+            edge_a.append(a)
+            edge_b.append(b)
 
     ei = np.asarray(edge_i, dtype=np.int64)
     ej = np.asarray(edge_j, dtype=np.int64)
-    length = np.asarray(edge_l, dtype=np.float64)
     if ei.size == 0:
         return ei, ej, np.zeros(0, dtype=np.float64)
+    va = np.asarray(edge_a, dtype=np.intp)
+    vb = np.asarray(edge_b, dtype=np.intp)
+    has_vertices = va >= 0
+    # The cell-size scale also handles legacy meshes without Voronoi vertices.
+    length = np.sqrt(np.maximum(areas_m2[ei] * areas_m2[ej], 0.0))
+    vertex_cosines = (
+        np.einsum("ij,ij->i", verts[va[has_vertices]], verts[vb[has_vertices]])
+        if has_vertices.any()
+        else np.empty(0)
+    )
+    length[has_vertices] = radius_m * np.arccos(np.clip(vertex_cosines, -1.0, 1.0))
     cosang = np.clip(np.einsum("ij,ij->i", xyz[ei], xyz[ej]), -1.0, 1.0)
     dist = radius_m * np.arccos(cosang)
     conductance = np.divide(length, dist, out=np.zeros_like(length), where=dist > 0.0)

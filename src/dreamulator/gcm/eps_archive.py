@@ -431,7 +431,7 @@ def adopt_eps_climate(
             )
         if any(
             not layout.exists(key)
-            for key in ("mesh_fields", "climate_monthly_msgpack", "climate_yearly_msgpack")
+            for key in ("mesh_combined", "climate_monthly_msgpack", "climate_yearly_msgpack")
         ):
             raise ValueError("The pinned climate build did not write all required products")
         current = resolve_trial_source(world, planet, parent)

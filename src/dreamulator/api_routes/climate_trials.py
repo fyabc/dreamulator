@@ -61,10 +61,9 @@ _lock = Lock()
 _route = "/{world_name}/maps/{planet_id}/climate-trials"
 _saved_route = "/{world_name}/climate-results"
 
-Asset = Literal["geometry", "fields", "monthly", "yearly"]
+Asset = Literal["mesh", "monthly", "yearly"]
 _assets: dict[Asset, tuple[str, str]] = {
-    "geometry": ("mesh_geometry.msgpack.gz", "application/gzip"),
-    "fields": ("mesh_fields.msgpack.gz", "application/gzip"),
+    "mesh": ("cvt_mesh.msgpack.gz", "application/gzip"),
     "monthly": ("climate_monthly.msgpack", "application/x-msgpack"),
     "yearly": ("climate_yearly.msgpack", "application/x-msgpack"),
 }
@@ -85,7 +84,7 @@ class TrialJob(BaseModel):
 
 
 class SavedTrial(BaseModel):
-    format: Literal[1] = 1
+    format: Literal[2] = 2
     solver: Literal["ebm", "orogen"] = "ebm"
     id: str
     planet: str

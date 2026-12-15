@@ -49,6 +49,7 @@ terrain:
   interior_lowland_floor_m: 0.0
   interior_lowland_origin: boundary
   orogen_mesoscale_relief_m_per_km: 75.0
+  orogen_mesoscale_anisotropy: 1.0
   plateau_mesoscale_threshold_m: 2500
   plateau_mesoscale_relief_m_per_km: 75.0
   island_catalog_enabled: false
@@ -297,5 +298,5 @@ isostasy:
   max_continental_elevation_m: 8848.0
   max_ocean_depth_m: 11034.0
 export:
-  export_width: 4096
-  export_height: 2048
+  export_width: 1536
+  export_height: 768
