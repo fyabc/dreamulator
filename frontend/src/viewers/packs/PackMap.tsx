@@ -455,12 +455,13 @@ export default function PackMap({
     const map = mapRef.current
     if (!map || !context || !onSelectionChange || selectionLocked) return
     const frame = createSelectionFrame({
-      map, spanKm: window.extentKmX, minSpanKm: minTerrainSpanKm, maxSpanKm: MAX_REGION_SPAN_KM,
+      map, spanKm: window.extentKmX, spanKmY: window.extentKmY, minSpanKm: minTerrainSpanKm, maxSpanKm: MAX_REGION_SPAN_KM,
       moveTitle: t('packs.frame.move'), resizeTitle: t('packs.frame.resize'),
       describe: (edit) => describeSelection(edit, window),
       onChange: (edit) => {
         const next = editedWindow(edit, window)
-        const current: RegionWindow = { lat: window.centerLat, lon: window.centerLon, spanKm: window.extentKmX }
+        const current: RegionWindow = { lat: window.centerLat, lon: window.centerLon, spanKm: window.extentKmX,
+          ...(window.extentKmY !== window.extentKmX ? { spanKmY: window.extentKmY } : {}) }
         if (encodeRegionWindow(next) !== encodeRegionWindow(current)) selectionChange.current?.(next)
       },
     })

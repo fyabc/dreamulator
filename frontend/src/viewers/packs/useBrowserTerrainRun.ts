@@ -27,6 +27,7 @@ export type TerrainRunState = ProgressState | { kind: 'idle' | 'cancelled' } |
 export interface BrowserTerrainJob {
   raster: ElevationRaster
   spanKm: number
+  spanKmY?: number
   sea: number
   recipe: TerrainRecipe
   conditioning?: TerrainConditionGrid

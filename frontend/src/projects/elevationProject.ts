@@ -100,7 +100,9 @@ function validFrame(value: unknown): value is ElevationFrame {
     number(sea) && Math.abs(sea) <= 1e9 && number(sourceStepKm) && sourceStepKm > 0 &&
     number(window.centerLat) && Math.abs(window.centerLat) <= 90 && number(window.centerLon) && Math.abs(window.centerLon) <= 180 &&
     number(window.radiusKm) && window.radiusKm > 0 && number(window.extentKmX) && window.extentKmX > 0 &&
-    window.extentKmX < Math.PI * window.radiusKm && window.extentKmX === window.extentKmY && window.projection === 'azimuthal_equidistant'
+    number(window.extentKmY) && window.extentKmY > 0 &&
+    window.extentKmX < Math.PI * window.radiusKm && window.extentKmY < Math.PI * window.radiusKm &&
+    window.projection === 'azimuthal_equidistant'
 }
 
 function validSettings(value: unknown, source: ElevationSource, width: number): value is ElevationResult['settings'] {
@@ -109,13 +111,13 @@ function validSettings(value: unknown, source: ElevationSource, width: number): 
   const { seed, residualGain, method, preserveKm } = recipe
   if ((method !== 'redraw' && method !== 'enhanced' && method !== 'blend') || !number(seed) || !number(residualGain) ||
     (nativeSpacingKm !== null && (!number(nativeSpacingKm) || nativeSpacingKm <= 0)) || (recommendation !== null && recommendation !== 'redraw') ||
-    typeof manifestSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifestSha256) || !supportsTerrainSpan(source.frame.window.extentKmX) ||
+    typeof manifestSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifestSha256) || !supportsTerrainSpan(source.frame.window.extentKmX, source.frame.window.extentKmY) ||
     (method === 'blend' && !number(preserveKm))) return false
   const actual = terrainRecipe(method, nativeSpacingKm, source.frame.window.extentKmX / width,
     { seed: String(seed), gain: String(residualGain), wavelength: method === 'blend' ? String(preserveKm) : '' })
   const coarse = typeof value.coarseKm === 'number' ? value.coarseKm : 23
   return actual !== null && actual.residualGain === residualGain && (value.conditioning === undefined ||
-    validTerrainConditionSnapshot(value.conditioning, source.frame.window.extentKmX, coarse))
+    validTerrainConditionSnapshot(value.conditioning, source.frame.window.extentKmX, coarse, source.frame.window.extentKmY))
 }
 
 const projectType = 'dreamulator-project'

@@ -32,7 +32,7 @@ describe('region view glide', () => {
 
   it('carries a view over from the previous selection into the new frame', () => {
     // The old selection's centre seen from the new one is exactly where the drag left it.
-    const moved = editedWindow(draggedSelection(550, { mode: 'move' }, 100, 0, 0.5, { min: 45, max: 550 }), WINDOW)
+    const moved = editedWindow(draggedSelection(550, 550, { mode: 'move' }, 100, 0, 0.5, { min: 45, max: 550 }), WINDOW)
     const frame: PackWindow = { ...WINDOW, centerLat: moved.lat, centerLon: moved.lon }
     const carried = viewInFrame({ x: 0, y: 0, zoom: 0.3, window: WINDOW }, frame)
     expect(carried.zoom).toBe(0.3)

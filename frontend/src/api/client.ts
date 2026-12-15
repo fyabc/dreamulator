@@ -851,7 +851,7 @@ const readApi = {
   cancelRegionRefinement: (id: string) => isStaticMode() ? staticApi.cancelRegionRefinement()
     : fetchJson<RegionRefinementJob>(`/region-refinement/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   getRefinementRepoStatus: (world: string, planet: string, tier = '90m', profile = 'default', branch?: string | null,
-    window?: { centerLat: number; centerLon: number; extentKmX: number }) => {
+    window?: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }) => {
     if (isStaticMode()) return staticApi.getRefinementRepoStatus(world, planet, tier, profile, branch ?? null, window)
     const params = new URLSearchParams({ tier, profile })
     if (branch) params.set('branch', branch)
@@ -861,13 +861,14 @@ const readApi = {
   },
 
   prepareRefinementConditioning: (world: string, planet: string, branch?: string | null, tier = '90m',
-    scope: 'global' | 'window' = 'global', window?: { lat: number; lon: number; spanKm: number }) => {
+    scope: 'global' | 'window' = 'global', window?: { lat: number; lon: number; spanKm: number; spanKmY?: number }) => {
     const params = new URLSearchParams({ tier, scope })
     if (branch) params.set('branch', branch)
     if (scope === 'window' && window) {
       params.set('lat', String(window.lat))
       params.set('lon', String(window.lon))
       params.set('span_km', String(window.spanKm))
+      if (window.spanKmY !== undefined && window.spanKmY !== window.spanKm) params.set('span_km_y', String(window.spanKmY))
     }
     return fetchJson<{ conditioning_ready: boolean; truth_sha256?: string; blocks_written?: number }>(
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/prepare?${params}`,
@@ -936,6 +937,7 @@ const readApi = {
     spanKm: number,
     tier: '90m' | '30m' = '90m',
     branch?: string | null,
+    spanKmY?: number,
   ) => {
     const params = new URLSearchParams({
       lat: String(lat),
@@ -943,6 +945,7 @@ const readApi = {
       span_km: String(spanKm),
       tier,
     })
+    if (spanKmY !== undefined && spanKmY !== spanKm) params.set('span_km_y', String(spanKmY))
     if (branch) params.set('branch', branch)
     return fetchJson<{ tier: string; tiles_hit: number; tiles_computed: number }>(
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/refine?${params}`,
@@ -958,13 +961,17 @@ const readApi = {
     tier: string,
     size = 512,
     branch?: string | null,
+    spanKmY?: number,
+    sizeY?: number,
   ): Promise<Blob | null> => {
     if (isStaticMode()) {
-      return staticApi.getRefinementConditioningWindow(world, planet, lat, lon, spanKm, tier, branch ?? null)
+      return staticApi.getRefinementConditioningWindow(world, planet, lat, lon, spanKm, tier, branch ?? null, spanKmY)
     }
     const params = new URLSearchParams({
       lat: String(lat), lon: String(lon), span_km: String(spanKm), tier, size: String(size),
     })
+    if (spanKmY !== undefined && spanKmY !== spanKm) params.set('span_km_y', String(spanKmY))
+    if (sizeY !== undefined) params.set('size_y', String(sizeY))
     if (branch) params.set('branch', branch)
     const response = await fetch(
       `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/conditioning-window?${params}`,
@@ -983,6 +990,8 @@ const readApi = {
     tier: string,
     size = 512,
     branch?: string | null,
+    spanKmY?: number,
+    sizeY?: number,
   ): Promise<Blob | null> => {
     if (isStaticMode() || tier === 'truth') return null
     const params = new URLSearchParams({
@@ -992,6 +1001,8 @@ const readApi = {
       tier,
       size: String(size),
     })
+    if (spanKmY !== undefined && spanKmY !== spanKm) params.set('span_km_y', String(spanKmY))
+    if (sizeY !== undefined) params.set('size_y', String(sizeY))
     if (branch) params.set('branch', branch)
     const res = await fetch(
       `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/window?${params}`,

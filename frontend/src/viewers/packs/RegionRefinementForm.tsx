@@ -51,6 +51,7 @@ export type RefinementElevation = 'imported' | 'generated'
 export interface BrowserRefinementInput {
   raster: ElevationRaster | null
   spanKm: number
+  spanKmY?: number
   sourceRowSpacingKm: number | null
   nativeEstimateKm?: number | null
   elevation?: RefinementElevation
@@ -128,6 +129,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const openSettings = useSettingsDrawerStore((state) => state.openDrawer)
 
   const spanKm = browser?.spanKm
+  const spanKmY = browser?.spanKmY ?? spanKm
   const browserCoarseKm = coarseKmForTier(tierChoice)
   const worldSource = browser?.worldSource
   // Anchor the browser run at the repository's global cell coordinates so its
@@ -138,7 +140,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const browserChart = useMemo(() => worldSource && browserOrigin
     ? selectChart(makeGlobalGrid(worldSource.window.radiusKm, browserCoarseKm), worldSource.window.centerLat)
     : undefined, [worldSource, browserCoarseKm, browserOrigin])
-  const browserPlan = useMemo(() => spanKm !== undefined && supportsTerrainSpan(spanKm) ? makeTerrainPlan(spanKm, browserCoarseKm, browserOrigin) : null, [spanKm, browserCoarseKm, browserOrigin])
+  const browserPlan = useMemo(() => spanKm !== undefined && supportsTerrainSpan(spanKm, spanKmY) ? makeTerrainPlan(spanKm, browserCoarseKm, browserOrigin, spanKmY) : null, [spanKm, spanKmY, browserCoarseKm, browserOrigin])
   const conditions = useQuery({ queryKey: ['world-terrain-conditions', worldSource, browserCoarseKm, browserOrigin],
     enabled: onBrowser && !!worldSource && open && !!browserPlan, retry: false, staleTime: 60_000,
     queryFn: async ({ signal }) => {
@@ -186,21 +188,28 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   // here, the local pipeline conditions the pack on the same 23 km cells.
   // The browser span cap does not apply here: the server computes whole repository
   // tiles at any selection size, so its budget must not fall back to the span curve.
-  const repoCells = plan && repoMode && localMethod !== 'hydrology'
-    ? terrainConditionSide(plan.span_km, coarseKmForTier(tierChoice)) : null
-  const repoTiles = repoCells === null ? null : repositoryTileCount(repoCells)
+  // Repository tiles cover the OUTPUT window, so the estimate uses its coarse-cell
+  // extent (output_px / pixels-per-cell, fractional) rather than the rounded model
+  // input side; ceil in repositoryTileCount then steps up as the window grows.
+  const repoCells = plan && repoMode && localMethod !== 'hydrology' ? plan.output_px / 256 : null
+  const repoCellsY = plan && repoMode && localMethod !== 'hydrology'
+    ? (plan.output_px_y ?? plan.output_px) / 256 : null
+  const repoTiles = repoCells === null ? null : repositoryTileCount(repoCells, repoCellsY ?? repoCells)
   const budget: Budget | null = onBrowser
-    ? browserPlan && browser ? { windowKm: browser.spanKm, modelSize: browserPlan.inputSize, outputSize: browserPlan.size,
+    ? browserPlan && browser ? { windowKm: browser.spanKm, windowKmY: browser.spanKmY ?? browser.spanKm,
+      modelSize: browserPlan.inputSizeX, modelSizeY: browserPlan.inputSizeY, outputSize: browserPlan.sizeX, outputSizeY: browserPlan.sizeY,
       nativeKm: browser.nativeEstimateKm ?? null, tiles: browserPlan.totals } : null
-    : plan ? { windowKm: plan.span_km, modelSize: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km, coarseKmForTier(tierChoice)),
-      outputSize: plan.output_px, nativeKm: plan.native_scale_km,
+    : plan ? { windowKm: plan.span_km, windowKmY: plan.span_km_y ?? plan.span_km,
+      modelSize: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km, coarseKmForTier(tierChoice)),
+      modelSizeY: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km_y ?? plan.span_km, coarseKmForTier(tierChoice)),
+      outputSize: plan.output_px, outputSizeY: plan.output_px_y ?? plan.output_px, nativeKm: plan.native_scale_km,
       tiles: repoTiles !== null
         ? { coarse: repoTiles, base: repoTiles, decoder: repoTiles }
-        : localMethod === 'hydrology' || !supportsTerrainSpan(plan.span_km)
-          ? undefined : makeTerrainPlan(plan.span_km, coarseKmForTier(tierChoice)).totals,
+        : localMethod === 'hydrology' || !supportsTerrainSpan(plan.span_km, plan.span_km_y ?? plan.span_km)
+          ? undefined : makeTerrainPlan(plan.span_km, coarseKmForTier(tierChoice), undefined, plan.span_km_y ?? plan.span_km).totals,
       // A repository run pays for whole coarse-grid tiles, not for the window.
       repo: repoCells !== null
-        ? { cells: repoCells, coarseKm: coarseKmForTier(tierChoice), tierM: tierChoice === '30m' ? 30 : 90 }
+        ? { cells: repoCells, cellsY: repoCellsY ?? repoCells, coarseKm: coarseKmForTier(tierChoice), tierM: tierChoice === '30m' ? 30 : 90 }
         : undefined } : null
   const modelKm = budget?.modelSize ? budget.windowKm / budget.modelSize : null
   const outputKm = budget ? budget.windowKm / budget.outputSize : null
@@ -241,9 +250,9 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
     if (!browserReady || !browser || !gpu || !recipe || !raster) return
     // The model is conditioned on the elevation the map shows; the world's source adds the climate.
     const conditioning = conditions.data
-      ? withPictureElevation(conditions.data, raster, browser.spanKm, browserCoarseKm, browserOrigin, worldSource?.window, browserChart)
-      : prepareTerrainConditions(raster, browser.spanKm, undefined, browserCoarseKm)
-    void browserRun.run({ raster, spanKm: browser.spanKm, sea: browser.seaLevel, recipe, conditioning, tier: tierChoice, origin: browserOrigin }, gpu, (result) => browser.onResult({
+      ? withPictureElevation(conditions.data, raster, browser.spanKm, browserCoarseKm, browserOrigin, worldSource?.window, browserChart, browser.spanKmY)
+      : prepareTerrainConditions(raster, browser.spanKm, undefined, browserCoarseKm, browser.spanKmY)
+    void browserRun.run({ raster, spanKm: browser.spanKm, spanKmY: browser.spanKmY, sea: browser.seaLevel, recipe, conditioning, tier: tierChoice, origin: browserOrigin }, gpu, (result) => browser.onResult({
       raster: result, manifestSha256: terrainModelHashFor(tierChoice), nativeSpacingKm: effectiveNative,
       recommendation: recommendation?.method ?? null, recipe, conditioning: snapshotTerrainConditions(conditioning),
       coarseKm: browserCoarseKm,
@@ -298,7 +307,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
           <button type="button" className={button} onClick={() => void conditions.refetch()}>{t('conditions.retry')}</button>
         </div> : <p role="status">{t(worldSource && (conditions.isPending || conditions.isFetching) ? 'conditions.loading'
           : conditions.data ? worldSource?.browserWorld ? 'conditions.browserClimate' : 'conditions.climate' : 'conditions.elevation',
-          { size: browserPlan.inputSize })}</p>)}
+          { size: browserPlan.inputSizeX })}</p>)}
         {onBrowser && !browserPlan && <p>{t('windowLimit', { min: minTerrainSpanKm, max: maxTerrainSpanKm })}</p>}
         {budget && <div className="space-y-1">
           {method !== 'hydrology' && <>

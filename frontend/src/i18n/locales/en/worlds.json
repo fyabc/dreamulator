@@ -122,7 +122,7 @@
     "deleteWorldHelp": "Deleting “{{name}}” removes the world and its saved assets from this browser. Exported files are kept.",
     "sourceLayer": "Original elevation",
     "resultLayer": "Refined elevation",
-    "layerSpan": "{{span}} km across",
+    "layerSpan": "{{span}} × {{spanY}} km",
     "backToData": "Back to world data",
     "layerUnavailable": "This elevation layer could not be found in this browser.",
     "name": "World name",
@@ -165,7 +165,7 @@
       "enhanced": "Detail-enhanced elevation",
       "blend": "Blended elevation"
     },
-    "extent": "Centre {{lat}}°, {{lon}}°; {{span}} km across; sea level {{sea}} m.",
+    "extent": "Centre {{lat}}°, {{lon}}°; {{span}} × {{spanY}} km; sea level {{sea}} m.",
     "dimensions": "Elevation grid: {{width}} × {{height}} pixels.",
     "resultSettings": "Processing settings",
     "modelVersion": "Model checksum",

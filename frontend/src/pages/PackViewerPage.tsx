@@ -293,7 +293,7 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
 
   return (
     <RegionMapWorkspace backTo={regionReturn ?? '/worlds'} backLabel={t(regionReturn ? 'regionWindow.back' : 'packs.entry.openWorlds')}
-      subtitle={win ? t('regionWindow.summary', { lat: win.centerLat, lon: win.centerLon, spanKm: summary?.span_km ?? win.extentKmX }) : undefined}
+      subtitle={win ? t('regionWindow.summary', { lat: win.centerLat, lon: win.centerLon, spanKm: summary?.span_km ?? win.extentKmX, spanKmY: win.extentKmY }) : undefined}
       sourceControl={sourceControl}
       tools={win && !sourceControl ? packChooser : undefined}
       status={win && <PackStatusBar hover={hover} window={win} kmPerPx={kmPerPx}

@@ -14,6 +14,7 @@ export interface SelectionEdit {
   x: number
   y: number
   spanKm: number
+  spanKmY: number
 }
 
 export type SelectionDrag =
@@ -22,34 +23,36 @@ export type SelectionDrag =
 
 /**
  * The selection after a drag of `dx` × `dy` screen pixels. A border drag moves
- * the centre; a corner drag keeps the opposite corner pinned and grows the
- * square towards the dragged one, so the area under the other three corners
+ * the centre; a corner drag keeps the opposite corner pinned and grows each axis
+ * independently towards the dragged one, so the area under the other three corners
  * stays put. `kmPerPx` is the ground scale of the map.
  */
 export function draggedSelection(
-  spanKm: number, drag: SelectionDrag, dx: number, dy: number, kmPerPx: number, limits: { min: number; max: number },
+  spanKm: number, spanKmY: number, drag: SelectionDrag, dx: number, dy: number, kmPerPx: number,
+  limits: { min: number; max: number },
 ): SelectionEdit {
-  if (drag.mode === 'move') return { x: dx * kmPerPx, y: -dy * kmPerPx, spanKm }
+  if (drag.mode === 'move') return { x: dx * kmPerPx, y: -dy * kmPerPx, spanKm, spanKmY }
   const [east, north] = drag.corner
   const eastKm = dx * kmPerPx
   const northKm = -dy * kmPerPx
-  // Each axis extends from the pinned corner by the old side plus the drag's
-  // outward component; the square takes the larger axis.
-  const side = Math.max(limits.min, Math.min(limits.max,
-    Math.max(spanKm + east * eastKm, spanKm + north * northKm)))
-  const shift = (side - spanKm) / 2
-  return { x: east * shift, y: north * shift, spanKm: side }
+  const clamp = (value: number) => Math.max(limits.min, Math.min(limits.max, value))
+  const sideX = clamp(spanKm + east * eastKm)
+  const sideY = clamp(spanKmY + north * northKm)
+  return { x: east * (sideX - spanKm) / 2, y: north * (sideY - spanKmY) / 2, spanKm: sideX, spanKmY: sideY }
 }
 
 /** The selection a finished drag stands for, as coordinates rounded for the address bar. */
 export function editedWindow(edit: SelectionEdit, window: PackWindow): RegionWindow {
   const { lat, lon } = kmToLonLat(edit.x, edit.y, window)
-  return { lat: Math.round(lat * 100) / 100, lon: Math.round(wrapLon(lon) * 100) / 100, spanKm: Math.round(edit.spanKm) }
+  const spanKm = Math.round(edit.spanKm)
+  const spanKmY = Math.round(edit.spanKmY)
+  return { lat: Math.round(lat * 100) / 100, lon: Math.round(wrapLon(lon) * 100) / 100, spanKm,
+    ...(spanKmY !== spanKm ? { spanKmY } : {}) }
 }
 
 export function describeSelection(edit: SelectionEdit, window: PackWindow): string {
   const { lat, lon } = kmToLonLat(edit.x, edit.y, window)
-  return `${lat.toFixed(2)}°, ${lon.toFixed(2)}° · ${Math.round(edit.spanKm)} km`
+  return `${lat.toFixed(2)}°, ${lon.toFixed(2)}° · ${Math.round(edit.spanKm)} × ${Math.round(edit.spanKmY)} km`
 }
 
 export interface FrameMetrics {
@@ -75,6 +78,7 @@ export interface SelectionFrameOptions {
   map: L.Map
   /** Width of the selection in kilometres; the map frame is centred on it. */
   spanKm: number
+  spanKmY: number
   minSpanKm: number
   maxSpanKm: number
   /** Hover help on the border and on the corners. */
@@ -162,24 +166,25 @@ export function createSelectionFrame(options: SelectionFrameOptions) {
   }
   const label = element('div', 'selection-label', root)
 
-  let edit: SelectionEdit = { x: 0, y: 0, spanKm: options.spanKm }
-  let drag: { start: SelectionDrag; x: number; y: number; spanKm: number; active: boolean } | null = null
+  let edit: SelectionEdit = { x: 0, y: 0, spanKm: options.spanKm, spanKmY: options.spanKmY }
+  let drag: { start: SelectionDrag; x: number; y: number; spanKm: number; spanKmY: number; active: boolean } | null = null
 
   const update = () => {
     const scale = 2 ** map.getZoom()
     const centre = map.latLngToContainerPoint([0, 0] as L.LatLngExpression)
-    const size = edit.spanKm * scale
-    const left = centre.x + edit.x * scale - size / 2
-    const top = centre.y - edit.y * scale - size / 2
-    place(edges.top, left - edge / 2, top - edge / 2, size + edge, edge)
-    place(edges.bottom, left - edge / 2, top + size - edge / 2, size + edge, edge)
-    place(edges.left, left - edge / 2, top, edge, size)
-    place(edges.right, left + size - edge / 2, top, edge, size)
+    const sizeX = edit.spanKm * scale
+    const sizeY = edit.spanKmY * scale
+    const left = centre.x + edit.x * scale - sizeX / 2
+    const top = centre.y - edit.y * scale - sizeY / 2
+    place(edges.top, left - edge / 2, top - edge / 2, sizeX + edge, edge)
+    place(edges.bottom, left - edge / 2, top + sizeY - edge / 2, sizeX + edge, edge)
+    place(edges.left, left - edge / 2, top, edge, sizeY)
+    place(edges.right, left + sizeX - edge / 2, top, edge, sizeY)
     for (const corner of ['nw', 'ne', 'se', 'sw'] as const) {
       const [ax, ay] = corners[corner].anchor
-      place(handles[corner], left + ax * size, top + ay * size, hit, hit, 0.5, 0.5)
+      place(handles[corner], left + ax * sizeX, top + ay * sizeY, hit, hit, 0.5, 0.5)
     }
-    place(label, left + size / 2, top - 6, 0, 0, 0.5, 1)
+    place(label, left + sizeX / 2, top - 6, 0, 0, 0.5, 1)
   }
 
   const onMove = (event: PointerEvent) => {
@@ -191,7 +196,7 @@ export function createSelectionFrame(options: SelectionFrameOptions) {
       drag.active = true
       root.setAttribute('data-dragging', '')
     }
-    edit = draggedSelection(drag.spanKm, drag.start, dx, dy, 2 ** -map.getZoom(), limits)
+    edit = draggedSelection(drag.spanKm, drag.spanKmY, drag.start, dx, dy, 2 ** -map.getZoom(), limits)
     label.textContent = options.describe(edit)
     update()
   }
@@ -204,7 +209,7 @@ export function createSelectionFrame(options: SelectionFrameOptions) {
     root.removeAttribute('data-dragging')
     if (!finished?.active) return
     const result = edit
-    edit = { x: 0, y: 0, spanKm: options.spanKm }
+    edit = { x: 0, y: 0, spanKm: options.spanKm, spanKmY: options.spanKmY }
     update()
     options.onChange(result)
   }
@@ -218,7 +223,7 @@ export function createSelectionFrame(options: SelectionFrameOptions) {
     } catch {
       // A synthetic pointer has nothing to capture; window listeners still follow it.
     }
-    drag = { start, x: event.clientX, y: event.clientY, spanKm: edit.spanKm, active: false }
+    drag = { start, x: event.clientX, y: event.clientY, spanKm: edit.spanKm, spanKmY: edit.spanKmY, active: false }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)

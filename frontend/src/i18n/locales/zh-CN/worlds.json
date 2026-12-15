@@ -122,7 +122,7 @@
     "deleteWorldHelp": "删除后，「{{name}}」及其资料将从此浏览器中移除，已导出的文件会保留。",
     "sourceLayer": "原始高程",
     "resultLayer": "细化高程",
-    "layerSpan": "边长 {{span}} km",
+    "layerSpan": "{{span}} × {{spanY}} km",
     "backToData": "返回世界数据",
     "layerUnavailable": "此浏览器中找不到这份高程资料。",
     "name": "世界名称",
@@ -165,7 +165,7 @@
       "enhanced": "增强重绘高程",
       "blend": "混合细化高程"
     },
-    "extent": "中心 {{lat}}°、{{lon}}°，边长 {{span}} km，海平面 {{sea}} m。",
+    "extent": "中心 {{lat}}°、{{lon}}°，{{span}} × {{spanY}} km，海平面 {{sea}} m。",
     "dimensions": "高程网格：{{width}} × {{height}} 像素。",
     "resultSettings": "处理参数",
     "modelVersion": "模型校验值",

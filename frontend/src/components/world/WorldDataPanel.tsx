@@ -78,6 +78,7 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
           {world.layers.map((layer) => {
             const source = elevationSource(world.layers, layer)
             const span = source?.frame.window.extentKmX
+            const spanY = source?.frame.window.extentKmY
             const inUse = world.layers.some(other => other.kind === 'elevation-result' && other.sourceId === layer.id)
             return <li key={layer.id} className="flex items-center gap-2">
               <Link to={layerPath(layer.id)}
@@ -85,7 +86,7 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
                 <span className="min-w-0 space-y-1">
                   <span className="block break-words font-medium">{layer.name}</span>
                   <span className="block text-xs text-gray-400">{t(layer.kind === 'elevation-source' ? 'sourceLayer' : 'resultLayer')}
-                    {span !== undefined && <> · {t('layerSpan', { span: formatNumber.format(span) })}</>}
+                    {span !== undefined && <> · {t('layerSpan', { span: formatNumber.format(span), spanY: formatNumber.format(spanY ?? span) })}</>}
                   </span>
                 </span>
                 <AtlasIcon name="arrow" className="size-4 text-neon-cyan" />

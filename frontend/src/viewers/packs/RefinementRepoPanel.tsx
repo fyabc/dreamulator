@@ -21,6 +21,7 @@ interface Props {
   lat: number
   lon: number
   spanKm: number
+  spanKmY?: number
   tier: string
   onTierChange: (tier: string) => void
   /** Recentre the map on a tile; omitted hides the jump buttons. */
@@ -40,6 +41,7 @@ export default function RefinementRepoPanel({
   lat,
   lon,
   spanKm,
+  spanKmY,
   tier,
   onTierChange,
   onJump,
@@ -50,10 +52,11 @@ export default function RefinementRepoPanel({
 }: Props) {
   const { t } = useTranslation('map', { keyPrefix: 'packs.repo' })
   const queryClient = useQueryClient()
+  const spanY = spanKmY ?? spanKm
   const { data } = useQuery({
-    queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm],
+    queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm, spanY],
     queryFn: () => api.getRefinementRepoStatus(world, planet, tier, 'default', branch,
-      { centerLat: lat, centerLon: lon, extentKmX: spanKm }),
+      { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }),
     retry: false,
   })
   const invalidateRepo = () => {
@@ -81,7 +84,7 @@ export default function RefinementRepoPanel({
   const prepareWindowMutation = useMutation({
     mutationFn: (target: string) => (onPrepare
       ? onPrepare()
-      : api.prepareRefinementConditioning(world, planet, branch, target, 'window', { lat, lon, spanKm })),
+      : api.prepareRefinementConditioning(world, planet, branch, target, 'window', { lat, lon, spanKm, spanKmY: spanY })),
     onSuccess: invalidateRepo,
   })
   const prepareGlobalMutation = useMutation({
@@ -102,7 +105,7 @@ export default function RefinementRepoPanel({
   const coverage = useMemo(() => {
     const boxes = (data?.charts ?? []).flatMap((chart) => chart.tile_boxes)
     if (boxes.length === 0) return 0
-    const halfLat = spanKm / 2 / 111.32
+    const halfLat = spanY / 2 / 111.32
     const halfLon = spanKm / 2 / (111.32 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)))
     let hit = 0
     for (let i = 0; i < COVERAGE_SAMPLES; i++) {
@@ -113,7 +116,7 @@ export default function RefinementRepoPanel({
       }
     }
     return hit / (COVERAGE_SAMPLES * COVERAGE_SAMPLES)
-  }, [data, lat, lon, spanKm])
+  }, [data, lat, lon, spanKm, spanY])
 
   if (!data) return null
 

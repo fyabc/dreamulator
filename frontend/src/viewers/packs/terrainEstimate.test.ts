@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateRefinementSeconds, estimateRepositorySeconds } from './terrainEstimate'
+import { estimateRefinementSeconds, estimateRepositorySeconds, repositoryTileCount } from './terrainEstimate'
 
 describe('refinement runtime estimate', () => {
   it('matches the measured local reference at 120 km on the reference laptop GPU', () => {
@@ -47,5 +47,22 @@ describe('refinement runtime estimate', () => {
     const fit = (megapixels: number) => 7.7 + 3.74 * megapixels
     expect(fit(1.64)).toBeCloseTo(13.8, 0)
     expect(fit(7.93)).toBeCloseTo(37.3, 0)
+  })
+
+  it('counts rectangular repository tiles per axis from the fractional output extent', () => {
+    expect(repositoryTileCount(12, 12)).toBe(9)
+    // A 281x319 km 90m window spans 12.22 x 13.87 coarse cells: 4 x 4 tiles, not 3 x 4.
+    expect(repositoryTileCount(12.22, 13.87)).toBe(16)
+    expect(repositoryTileCount(12.22)).toBe(16)
+    const rect = estimateRepositorySeconds({ cells: 12.22, cellsY: 16.1, coarseKm: 23, tierM: 90 }, 'RTX 3060 Laptop GPU')!
+    const square = estimateRepositorySeconds({ cells: 12.22, coarseKm: 23, tierM: 90 }, 'RTX 3060 Laptop GPU')!
+    expect(repositoryTileCount(12.22, 16.1)).toBe(20)
+    expect(rect.seconds).toBeGreaterThan(square.seconds)
+  })
+
+  it('estimates a rectangular window from its area-equivalent span', () => {
+    const rect = estimateRefinementSeconds(281, 'local', 'RTX 3060 Laptop GPU', 319)!
+    const equivalent = estimateRefinementSeconds(Math.sqrt(281 * 319), 'local', 'RTX 3060 Laptop GPU')!
+    expect(rect.seconds).toBeCloseTo(equivalent.seconds, 6)
   })
 })

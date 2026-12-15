@@ -8,6 +8,13 @@ export interface RegionWindow {
   lat: number
   lon: number
   spanKm: number
+  /** North-south extent; omitted (or equal to spanKm) for a square selection. */
+  spanKmY?: number
+}
+
+/** North-south extent of a selection, defaulting to the east-west span. */
+export function windowSpanY(window: RegionWindow): number {
+  return window.spanKmY ?? window.spanKm
 }
 
 interface RegionScope {
@@ -18,32 +25,36 @@ interface RegionScope {
 
 export function readRegionWindow(raw: string | null, radiusKm: number): RegionWindow | null {
   const parts = raw?.split(',')
-  if (parts?.length !== 3 || parts.some((part) => !part.trim())) return null
-  const [lat, lon, spanKm] = parts.map(Number)
+  if ((parts?.length !== 3 && parts?.length !== 4) || parts.some((part) => !part.trim())) return null
+  const [lat, lon, spanKm, spanKmY] = parts.map(Number)
   if (![lat, lon, spanKm, radiusKm].every(Number.isFinite)) return null
-  if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || spanKm <= 0 || spanKm >= Math.PI * radiusKm) {
-    return null
-  }
-  return { lat, lon: lon === 180 ? -180 : lon, spanKm }
+  const limit = Math.PI * radiusKm
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || spanKm <= 0 || spanKm >= limit) return null
+  const y = parts.length === 4 ? spanKmY : spanKm
+  if (!Number.isFinite(y) || y <= 0 || y >= limit) return null
+  return { lat, lon: lon === 180 ? -180 : lon, spanKm, ...(parts.length === 4 && y !== spanKm ? { spanKmY: y } : {}) }
 }
 
-export function encodeRegionWindow({ lat, lon, spanKm }: RegionWindow): string {
-  return `${lat},${lon},${spanKm}`
+export function encodeRegionWindow({ lat, lon, spanKm, spanKmY }: RegionWindow): string {
+  return spanKmY !== undefined && spanKmY !== spanKm
+    ? `${lat},${lon},${spanKm},${spanKmY}`
+    : `${lat},${lon},${spanKm}`
 }
 
 const EDGE_STEPS = 64
 
 export function regionPackWindow(window: RegionWindow, radiusKm: number): PackWindow {
   return { centerLat: window.lat, centerLon: window.lon, radiusKm, projection: 'azimuthal_equidistant',
-    extentKmX: window.spanKm, extentKmY: window.spanKm }
+    extentKmX: window.spanKm, extentKmY: windowSpanY(window) }
 }
 
 export function readRegionBoundary(raw: string | null, radiusKm: number): LonLat[] | null {
   const window = readRegionWindow(raw, radiusKm)
   if (!window) return null
   const projection = regionPackWindow(window, radiusKm)
-  const half = window.spanKm / 2
-  const corners = [[-half, half], [half, half], [half, -half], [-half, -half], [-half, half]]
+  const halfX = window.spanKm / 2
+  const halfY = windowSpanY(window) / 2
+  const corners = [[-halfX, halfY], [halfX, halfY], [halfX, -halfY], [-halfX, -halfY], [-halfX, halfY]]
 
   const boundary: LonLat[] = []
   for (let edge = 0; edge < corners.length - 1; edge++) {

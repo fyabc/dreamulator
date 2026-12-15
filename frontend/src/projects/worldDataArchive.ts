@@ -208,7 +208,7 @@ export async function importWorldData(file: Blob): Promise<LocalProject> {
     const blob = take(`${path}/height.meters.npy`)
     const header = npyHeader(Number(entry.width), Number(entry.height))
     const actual = new Uint8Array(await blob.slice(0, header.length).arrayBuffer())
-    if (blob.size !== header.length + Number(entry.width) ** 2 * 4 || !header.every((byte, index) => byte === actual[index])) {
+    if (blob.size !== header.length + Number(entry.width) * Number(entry.height) * 4 || !header.every((byte, index) => byte === actual[index])) {
       throw new Error('Invalid world elevation array')
     }
     return blob.slice(header.length)

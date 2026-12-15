@@ -155,8 +155,11 @@ export function browserRegionTiles(project: LocalProject | null | undefined, pla
 
 /** Identity of one prepared conditioning field: planet, branch and selection window. */
 export function refinementConditioningKey(planet: string, branch: string | null,
-  window: { centerLat: number; centerLon: number; extentKmX: number }) {
-  return `${planet}|${branch ?? ''}|${window.centerLat},${window.centerLon},${window.extentKmX}`
+  window: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }) {
+  const base = `${planet}|${branch ?? ''}|${window.centerLat},${window.centerLon},${window.extentKmX}`
+  return window.extentKmY !== undefined && window.extentKmY !== window.extentKmX
+    ? `${base},${window.extentKmY}`
+    : base
 }
 
 export function saveRefinementConditioning(worldId: string, record: RefinementConditioningRecord) {

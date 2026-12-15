@@ -5,7 +5,7 @@
 
 const publishedModel = {
   url: 'https://modelscope.cn/models/fy95102/dreamulator-models/resolve/master/terrain-diffusion/90m-v1/',
-  sha256: '8f939e490b9568dd322302cabd2e4e01e23ee5d3e32b047b2a1b6eae1d7f83f9',
+  sha256: 'd28321b9f8429bf832edd7319ff36a95334c9a82eede783b4ab35bf779865d14',
 }
 
 export const terrainModelUrl = publishedModel.url
@@ -20,7 +20,7 @@ export type TerrainTier = '90m' | '30m'
 const published30m = {
   url: 'https://modelscope.cn/models/fy95102/dreamulator-models/resolve/master/terrain-diffusion/30m-v1/',
   // Digest of the LF bytes the model host serves; the export writes LF to match.
-  sha256: 'bf06502f97836c85d8285f8ff548a207314e579fe7444cdf9f13e6fc13e98965',
+  sha256: '40e3c3630792e49b06cf5c83b67bdd20855f05e23a410c355aa60fb64cf98e80',
 }
 export const browser30mPublished = /^[a-f0-9]{64}$/.test(published30m.sha256)
 export const terrainModelUrlFor = (tier: TerrainTier) =>

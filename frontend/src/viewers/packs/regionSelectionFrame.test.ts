@@ -10,35 +10,40 @@ const limits = { min: 45, max: 550 }
 describe('selection frame geometry', () => {
   it('moves the centre with a border drag and keeps the width', () => {
     // 100 screen pixels east at 0.5 km per pixel is 50 km east; screen y grows southward.
-    const moved = draggedSelection(550, { mode: 'move' }, 100, -40, 0.5, limits)
-    expect(moved).toEqual({ x: 50, y: 20, spanKm: 550 })
+    const moved = draggedSelection(550, 550, { mode: 'move' }, 100, -40, 0.5, limits)
+    expect(moved).toEqual({ x: 50, y: 20, spanKm: 550, spanKmY: 550 })
     const next = editedWindow(moved, WINDOW)
     expect(next).toEqual({ lat: Math.round(next.lat * 100) / 100, lon: Math.round(next.lon * 100) / 100, spanKm: 550 })
     const centre = kmToLonLat(50, 20, WINDOW)
     expect(next.lat).toBeCloseTo(centre.lat, 1)
     expect(next.lon).toBeCloseTo(centre.lon, 1)
     expect(next.lon).toBeGreaterThan(WINDOW.centerLon)
-    expect(describeSelection(moved, WINDOW)).toMatch(/°.*· 550 km$/)
+    expect(describeSelection(moved, WINDOW)).toMatch(/°.*· 550 × 550 km$/)
   })
 
-  it('grows a corner drag towards the dragged corner, pinning the opposite one', () => {
-    // Dragging the north-east corner 100 px (50 km) out widens the square by
+  it('grows each axis independently towards the dragged corner, pinning the opposite one', () => {
+    // Dragging the north-east corner 100 px (50 km) out widens both axes by
     // 50 km and moves the centre half that, leaving the south-west corner put.
-    const grown = draggedSelection(300, { mode: 'resize', corner: [1, 1] }, 100, -100, 0.5, limits)
-    expect(grown).toEqual({ x: 25, y: 25, spanKm: 350 })
+    const grown = draggedSelection(300, 300, { mode: 'resize', corner: [1, 1] }, 100, -100, 0.5, limits)
+    expect(grown).toEqual({ x: 25, y: 25, spanKm: 350, spanKmY: 350 })
     expect(grown.x - grown.spanKm / 2).toBe(-150)
-    expect(grown.y - grown.spanKm / 2).toBe(-150)
-    // The width stops at the largest selection the local refinement accepts.
-    expect(draggedSelection(300, { mode: 'resize', corner: [-1, -1] }, -900, 900, 0.5, limits).spanKm).toBe(550)
-    // Dragging the south-east corner inwards shrinks the square towards the north-west one.
-    const shrunk = draggedSelection(550, { mode: 'resize', corner: [1, -1] }, -480, -480, 0.5, limits)
+    expect(grown.y - grown.spanKmY / 2).toBe(-150)
+    // Each axis stops at the largest selection the local refinement accepts.
+    expect(draggedSelection(300, 300, { mode: 'resize', corner: [-1, -1] }, -900, 900, 0.5, limits).spanKm).toBe(550)
+    // Dragging the south-east corner inwards shrinks towards the north-west one.
+    const shrunk = draggedSelection(550, 550, { mode: 'resize', corner: [1, -1] }, -480, -480, 0.5, limits)
     expect(shrunk.spanKm).toBe(310)
     expect(shrunk.x - shrunk.spanKm / 2).toBe(-275)
-    expect(shrunk.y + shrunk.spanKm / 2).toBe(275)
+    expect(shrunk.y + shrunk.spanKmY / 2).toBe(275)
     // … down to the smallest one.
-    expect(draggedSelection(550, { mode: 'resize', corner: [1, -1] }, -1200, -1200, 0.5, limits).spanKm).toBe(45)
-    // A corner drag takes the larger of the two axes, so the selection stays square.
-    expect(draggedSelection(300, { mode: 'resize', corner: [1, 1] }, 0, -200, 0.5, limits).spanKm).toBe(400)
+    expect(draggedSelection(550, 550, { mode: 'resize', corner: [1, -1] }, -1200, -1200, 0.5, limits).spanKm).toBe(45)
+    // A purely northward drag grows only the north-south axis: the selection becomes rectangular.
+    const rect = draggedSelection(300, 300, { mode: 'resize', corner: [1, 1] }, 0, -200, 0.5, limits)
+    expect(rect.spanKm).toBe(300)
+    expect(rect.spanKmY).toBe(400)
+    const rectWindow = editedWindow(rect, WINDOW)
+    expect(rectWindow.spanKmY).toBe(400)
+    expect(describeSelection(rect, WINDOW)).toMatch(/· 300 × 400 km$/)
   })
 })
 

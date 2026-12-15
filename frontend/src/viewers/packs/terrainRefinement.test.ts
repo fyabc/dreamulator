@@ -109,12 +109,26 @@ describe('browser terrain refinement inputs', () => {
   it('shares the same input grid, output size and tile counts between the budget and the runner', () => {
     for (const span of [NaN, Infinity, 0, 20, 500]) expect(() => makeTerrainPlan(span)).toThrow(/out of range/)
     const plan = makeTerrainPlan(46)
-    expect(plan).toMatchObject({ inputSize: 2, size: 512, totals: { coarse: 4, base: 100, decoder: 9 } })
-    expect(makeTerrainPlan(184)).toMatchObject({ inputSize: 8, size: 2048 })
-    expect(makeTerrainPlan(103.5).inputSize).toBe(4)
+    expect(plan).toMatchObject({ inputSizeX: 2, inputSizeY: 2, sizeX: 512, sizeY: 512, totals: { coarse: 4, base: 100, decoder: 9 } })
+    expect(makeTerrainPlan(184)).toMatchObject({ inputSizeX: 8, sizeX: 2048 })
+    expect(makeTerrainPlan(103.5).inputSizeX).toBe(4)
     expect(plan.padded.right - plan.padded.left).toBe(512 + 96)
     expect(plan.low.right - plan.low.left).toBe((512 + 96) / 8)
     expect(plan.initial.length).toBeGreaterThan(plan.final.length)
+  })
+
+  it('plans a rectangular mosaic of square tiles', () => {
+    const plan = makeTerrainPlan(184, 23, undefined, 92)
+    expect(plan.inputSizeX).toBe(8)
+    expect(plan.inputSizeY).toBe(4)
+    expect(plan.sizeX).toBe(2048)
+    expect(plan.sizeY).toBe(1024)
+    expect(plan.padded.right - plan.padded.left).toBe(2048 + 96)
+    expect(plan.padded.bottom - plan.padded.top).toBe(1024 + 96)
+    // Tiles stay square; only the covering counts differ per axis.
+    expect(plan.decoder.length).toBeGreaterThan(0)
+    expect(() => makeTerrainPlan(500, 23, undefined, 100)).toThrow(/out of range/)
+    expect(() => makeTerrainPlan(100, 23, undefined, 20)).toThrow(/out of range/)
   })
 
   it('uses the selected elevation in metres relative to sea level, without changing climate placeholders', () => {

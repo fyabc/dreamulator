@@ -138,7 +138,7 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
     canRefine={canRefine} regionTools={<>
     <div className="space-y-1">
       <h2 className="break-words text-sm font-semibold text-gray-200">{layer.name}</h2>
-      <p>{t('extent', { lat: window.centerLat, lon: window.centerLon, span, sea })}</p>
+      <p>{t('extent', { lat: window.centerLat, lon: window.centerLon, span, spanY: window.extentKmY, sea })}</p>
       {source.location && <p className="break-words">
         {t('location', { planet: source.location.planet, branch: source.location.branch ?? t('mainBranch') })}
       </p>}
@@ -170,7 +170,7 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
       </dl>
     </details>}
     {activeTemporary && <SaveProjectResult result={activeTemporary} target={{ worldId: projectId, sourceId: source.id, branch }} />}
-    {canRefine && <TerrainCompute browser={{ raster: sourceRaster.data ?? null, spanKm: span, seaLevel: sea,
+    {canRefine && <TerrainCompute browser={{ raster: sourceRaster.data ?? null, spanKm: span, spanKmY: window.extentKmY, seaLevel: sea,
       worldSource: browserWorld && source.location ? { world: projectId, window, browserWorld, ...source.location } : undefined,
       sourceRowSpacingKm: sourceStepKm, onResult: (result) => { setTemporary(result); setUseTemporary(true); setCompare(false) } }} />}
   </>}>

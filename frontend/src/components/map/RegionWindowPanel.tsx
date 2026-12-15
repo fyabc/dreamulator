@@ -76,14 +76,14 @@ export default function RegionWindowPanel({
         <button ref={expandButton} type="button" className={`${buttonClass} min-h-10 font-medium lg:min-h-9 ${window ? '!border-neon-cyan/60 !text-neon-cyan' : '!border-neon-cyan/35 !text-neon-cyan/90'}`}
           data-tutorial-anchor="region"
           aria-expanded={expanded} aria-controls={expanded ? formId : undefined}
-          title={window ? t('regionWindow.summary', { ...window }) : t('regionWindow.hint.toggle')}
+          title={window ? t('regionWindow.summary', { ...window, spanKmY: window.spanKmY ?? window.spanKm }) : t('regionWindow.hint.toggle')}
           onClick={() => setExpanded((open) => {
             if (!open) tutorialMilestone({ type: 'regionOpened', world })
             return !open
           })}>{t('regionWindow.title')}</button>
         {expanded && <div id={formId} className="atlas-region-window absolute inset-x-0 top-full z-10 max-h-[55dvh] space-y-2 overflow-y-auto overscroll-contain border border-space-border bg-space-panel p-3 shadow-lg lg:left-auto lg:mt-2 lg:w-[28rem] lg:rounded-lg">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-medium text-gray-200">{window ? t('regionWindow.summary', { ...window }) : t('regionWindow.title')}</span>
+            <span className="font-medium text-gray-200">{window ? t('regionWindow.summary', { ...window, spanKmY: window.spanKmY ?? window.spanKm }) : t('regionWindow.title')}</span>
             <MapHelpLink section="region-selection" label={t('regionWindow.help')} />
           </div>
           {window && onRegionScale && <div className="flex flex-wrap items-center gap-2">
@@ -122,6 +122,7 @@ function RegionWindowForm({ initial, radiusKm, selectedPoint, pickedPoint, onMov
   const [lat, setLat] = useState(initial?.lat.toString() ?? '')
   const [lon, setLon] = useState(initial?.lon.toString() ?? '')
   const [spanKm, setSpanKm] = useState(initial?.spanKm.toString() ?? '500')
+  const [spanKmY, setSpanKmY] = useState(initial?.spanKmY?.toString() ?? '')
   const [invalid, setInvalid] = useState(false)
   useEffect(() => {
     if (!pickedPoint) return
@@ -133,7 +134,9 @@ function RegionWindowForm({ initial, radiusKm, selectedPoint, pickedPoint, onMov
   return (
     <form noValidate className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
       event.preventDefault()
-      const window = readRegionWindow(`${lat},${lon},${spanKm}`, radiusKm)
+      const y = spanKmY.trim()
+      const raw = y && Number(y) !== Number(spanKm) ? `${lat},${lon},${spanKm},${y}` : `${lat},${lon},${spanKm}`
+      const window = readRegionWindow(raw, radiusKm)
       setInvalid(window === null)
       if (window) onMove(window)
     }}>
@@ -151,6 +154,11 @@ function RegionWindowForm({ initial, radiusKm, selectedPoint, pickedPoint, onMov
         {t('regionWindow.span')}
         <input className={inputClass} type="number" step="any" value={spanKm} title={t('regionWindow.hint.span')}
           onChange={(event) => setSpanKm(event.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1 text-gray-400">
+        {t('regionWindow.spanY')}
+        <input className={inputClass} type="number" step="any" value={spanKmY} placeholder={spanKm}
+          title={t('regionWindow.hint.spanY')} onChange={(event) => setSpanKmY(event.target.value)} />
       </label>
       <span title={t(selectedPoint ? 'regionWindow.hint.usePoint' : 'regionWindow.hint.needsPoint')}>
         <button type="button" className={`${buttonClass} disabled:pointer-events-none disabled:opacity-50`}

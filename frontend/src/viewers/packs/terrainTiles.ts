@@ -1,11 +1,8 @@
 import { terrainConditionSide } from './terrainConditions'
+import { coveringTiles, makeStagePlan, square, tileKey, type Rect, type Tile } from '../../td-core/tdWindow.ts'
 
-export interface Rect {
-  top: number
-  left: number
-  bottom: number
-  right: number
-}
+export type { Rect, Tile } from '../../td-core/tdWindow.ts'
+export { coveringTiles, square, unionTiles, tileKey } from '../../td-core/tdWindow.ts'
 
 export const minTerrainSpanKm = 45
 export const maxTerrainSpanKm = 184
@@ -19,28 +16,6 @@ export const latentStride = 32
 export const decoderSize = 512
 export const decoderStride = 384
 
-export interface Tile {
-  row: number
-  col: number
-}
-
-export function square(top: number, left: number, size: number): Rect {
-  return { top, left, bottom: top + size, right: left + size }
-}
-
-export function coveringTiles(rect: Rect, size: number, stride: number): Tile[] {
-  const result = []
-  for (let row = Math.floor((rect.top - size) / stride) + 1; row * stride < rect.bottom; row++) {
-    for (let col = Math.floor((rect.left - size) / stride) + 1; col * stride < rect.right; col++) {
-      result.push({ row, col })
-    }
-  }
-  return result
-}
-
-export const unionTiles = (tiles: Tile[]) => [...new Map(tiles.map((tile) => [tileKey(tile), tile])).values()]
-export const tileKey = ({ row, col }: Tile) => `${row},${col}`
-
 export function latentArea({ row, col }: Tile) {
   return square(row * latentStride, col * latentStride, tileSize)
 }
@@ -53,41 +28,26 @@ export function decoderInputArea({ row, col }: Tile) {
   return square(row * decoderStride / latentScale, col * decoderStride / latentScale, decoderSize / latentScale)
 }
 
-export function supportsTerrainSpan(spanKm: number) {
-  return spanKm >= minTerrainSpanKm && spanKm <= maxTerrainSpanKm
+export function supportsTerrainSpan(spanKm: number, spanKmY = spanKm) {
+  return spanKm >= minTerrainSpanKm && spanKm <= maxTerrainSpanKm &&
+    spanKmY >= minTerrainSpanKm && spanKmY <= maxTerrainSpanKm
 }
 
-export function makeGlobalTerrainPlan(originRowPx: number, originColPx: number, inputSize: number) {
-  const size = inputSize * pixelsPerCell
-  const padded = {
-    top: originRowPx - synthesisPadding,
-    left: originColPx - synthesisPadding,
-    bottom: originRowPx + size + synthesisPadding,
-    right: originColPx + size + synthesisPadding,
-  }
-  const low = {
-    top: padded.top / latentScale,
-    left: padded.left / latentScale,
-    bottom: padded.bottom / latentScale,
-    right: padded.right / latentScale,
-  }
-  const decoder = coveringTiles(padded, decoderSize, decoderStride)
-  const final = unionTiles([...decoder.map(decoderInputArea), low].flatMap((rect) => coveringTiles(rect, tileSize, latentStride)))
-  const initial = unionTiles(final.flatMap((tile) => coveringTiles(latentArea(tile), tileSize, latentStride)))
-  const coarse = unionTiles(initial.flatMap((tile) => coveringTiles(coarseArea(tile), tileSize, coarseStride)))
-  const totals = { coarse: coarse.length, base: initial.length + final.length, decoder: decoder.length }
-  return { size, inputSize, totals, padded, low, decoder, final, initial, coarse }
+/** Rectangular stage grids (tiles stay square); delegates to the shared TD core. */
+export function makeGlobalTerrainPlan(originRowPx: number, originColPx: number, inputSizeX: number, inputSizeY = inputSizeX) {
+  return makeStagePlan(originRowPx, originColPx, inputSizeX, inputSizeY)
 }
 
-export function makeTerrainPlan(spanKm: number, coarse = 23, originCells?: { row: number; col: number }) {
-  if (!supportsTerrainSpan(spanKm)) throw new Error('TD window out of range')
-  const inputSize = terrainConditionSide(spanKm, coarse)
+export function makeTerrainPlan(spanKm: number, coarse = 23, originCells?: { row: number; col: number }, spanKmY = spanKm) {
+  if (!supportsTerrainSpan(spanKm, spanKmY)) throw new Error('TD window out of range')
+  const inputSizeX = terrainConditionSide(spanKm, coarse)
+  const inputSizeY = terrainConditionSide(spanKmY, coarse)
   // A global cell origin anchors TD noise at the same absolute coordinates the
   // server repository uses; without one the plan stays window-local (legacy).
   const originRowPx = (originCells?.row ?? conditioningPadding) * pixelsPerCell
   const originColPx = (originCells?.col ?? conditioningPadding) * pixelsPerCell
   return {
-    ...makeGlobalTerrainPlan(originRowPx, originColPx, inputSize),
+    ...makeGlobalTerrainPlan(originRowPx, originColPx, inputSizeX, inputSizeY),
     origin: originCells ?? { row: conditioningPadding, col: conditioningPadding },
   }
 }

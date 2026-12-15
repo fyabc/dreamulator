@@ -78,6 +78,7 @@ export type RegionRefinementMode = 'redraw' | 'blend' | 'hydrology'
 
 export type RegionRefinementSource = ({ kind: 'pack'; pack: string } | {
   kind: 'world'; world: string; planet: string; branch: string | null; lat: number; lon: number; span_km: number
+  span_km_y?: number
   input_px?: number
   /** Fixed repository tier; when set the job writes tiles into the global store. */
   tier?: '90m' | '30m'
@@ -94,8 +95,10 @@ export type RegionRefinementSource = ({ kind: 'pack'; pack: string } | {
 
 export interface RegionRefinementPlan {
   span_km: number
+  span_km_y?: number | null
   input_px: number
   output_px: number
+  output_px_y?: number | null
   native_scale_km: number | null
   mode: RegionRefinementMode
   native_resolution_km: number | null

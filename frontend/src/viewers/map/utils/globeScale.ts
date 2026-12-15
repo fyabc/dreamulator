@@ -21,8 +21,8 @@ export function overviewProjectionZoom(fovDeg: number, aspect: number): number {
   return Math.min(1, horizontalTangent * 0.92 / globeTangent)
 }
 
-export function regionCameraDistance(spanKm: number, radiusKm: number, fovDeg: number, aspect: number): number {
-  const diagonalAngle = spanKm / (Math.SQRT2 * radiusKm)
+export function regionCameraDistance(spanKm: number, radiusKm: number, fovDeg: number, aspect: number, spanKmY = spanKm): number {
+  const diagonalAngle = Math.hypot(spanKm, spanKmY) / (2 * radiusKm)
   const overviewDistance = overviewCameraDistance(fovDeg, aspect)
   if (diagonalAngle >= Math.acos(1 / overviewDistance)) return overviewDistance
 

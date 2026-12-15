@@ -466,13 +466,13 @@ export const staticApi = {
   // The browser repository is the project storage: saved refinement products are
   // its tiles and a prepared conditioning snapshot marks the field ready.
   getRefinementRepoStatus: async (world: string, planet: string, tier = 'browser', profile = 'default',
-    branch: string | null = null, window?: { centerLat: number; centerLon: number; extentKmX: number }): Promise<RefinementRepoStatus> => {
+    branch: string | null = null, window?: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }): Promise<RefinementRepoStatus> => {
     const { getProject, browserRegionTiles, refinementConditioningKey } = await import('../projects/projectStore')
     const project = await getProject(world)
     const tiles = browserRegionTiles(project, planet, branch)
     const boxes = tiles.map(({ source }, index) => {
       const frame = source.frame.window
-      const halfLat = frame.extentKmX / 2 / 111.32
+      const halfLat = frame.extentKmY / 2 / 111.32
       const halfLon = frame.extentKmX / 2 / (111.32 * Math.max(0.2, Math.cos((frame.centerLat * Math.PI) / 180)))
       return {
         tile_row: index,
@@ -510,8 +510,8 @@ export const staticApi = {
           .filter((record) => record.key.startsWith(prefix))
           .map((record, index) => {
             const [, , windowPart] = record.key.split('|')
-            const [centerLat, centerLon, extentKmX] = windowPart.split(',').map(Number)
-            const halfLat = extentKmX / 2 / 111.32
+            const [centerLat, centerLon, extentKmX, extentKmY] = windowPart.split(',').map(Number)
+            const halfLat = (extentKmY ?? extentKmX) / 2 / 111.32
             const halfLon = extentKmX / 2 / (111.32 * Math.max(0.2, Math.cos((centerLat * Math.PI) / 180)))
             return {
               chart_id: 'browser',
@@ -552,16 +552,17 @@ export const staticApi = {
     return { deleted: true }
   },
   getRefinementConditioningWindow: async (world: string, planet: string, lat: number, lon: number,
-    spanKm: number, _tier: string, branch: string | null = null): Promise<Blob | null> => {
+    spanKm: number, _tier: string, branch: string | null = null, spanKmY?: number): Promise<Blob | null> => {
     const { getProject, refinementConditioningKey } = await import('../projects/projectStore')
     const project = await getProject(world)
-    const key = refinementConditioningKey(planet, branch, { centerLat: lat, centerLon: lon, extentKmX: spanKm })
+    const key = refinementConditioningKey(planet, branch, { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanKmY ?? spanKm })
     const record = project?.refinementConditioning?.find((item) => item.key === key)
     if (!record) return null
     const size = record.snapshot.size
+    const sizeY = record.snapshot.sizeY ?? size
     const values = Float32Array.from(record.snapshot.elevation_m)
-    // Minimal .npy v1.0 header for a square float32 raster.
-    const header = `{'descr': '<f4', 'fortran_order': False, 'shape': (${size}, ${size}), }`
+    // Minimal .npy v1.0 header for a float32 raster (rectangular when sizeY ≠ size).
+    const header = `{'descr': '<f4', 'fortran_order': False, 'shape': (${sizeY}, ${size}), }`
     const pad = 64 - ((10 + header.length + 1) % 64)
     const head = new Uint8Array(10 + header.length + pad + 1)
     head.set([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0])

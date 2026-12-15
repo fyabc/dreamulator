@@ -72,8 +72,9 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const navigate = useNavigate()
   const regionToGlobal = useCrossScaleZoomStore((s) => s.regionToGlobal)
   const staticMode = isStaticMode()
-  const { lat, lon, spanKm } = selection
-  const window = useMemo(() => regionPackWindow({ lat, lon, spanKm }, radiusKm), [lat, lon, spanKm, radiusKm])
+  const { lat, lon, spanKm, spanKmY } = selection
+  const spanY = spanKmY ?? spanKm
+  const window = useMemo(() => regionPackWindow({ lat, lon, spanKm, spanKmY }, radiusKm), [lat, lon, spanKm, spanKmY, radiusKm])
   const contextWindow = useMemo(() => regionContextWindow(window), [window])
   const meta = useQuery({ queryKey: ['mapMeta', world, planet, branch], queryFn: () => api.getMapMeta(world, planet, branch), retry: false })
   // Sample the elevation truth (8K) when the world has one; the 4K exchange
@@ -106,8 +107,9 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   // A result belongs to the selection it was made for and does not follow a move.
   const temporary = browserResult?.key === selectionKey ? browserResult.result : null
   const localSource = useMemo(() => staticMode ? null
-    : { kind: 'world' as const, world, planet, branch, lat, lon, span_km: spanKm },
-  [staticMode, world, planet, branch, lat, lon, spanKm])
+    : { kind: 'world' as const, world, planet, branch, lat, lon, span_km: spanKm,
+      ...(spanY !== spanKm ? { span_km_y: spanY } : {}) },
+  [staticMode, world, planet, branch, lat, lon, spanKm, spanY])
   // The local backend's job is kept here: the frame waits for it and shows its result.
   const localJobs = useLocalRegionJob(localSource)
   const localJob = localJobs.job.data
@@ -191,7 +193,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const [frameAction, setFrameAction] = useState<FrameAction | null>(null)
   const packControl = useRef<PackMapControl | null>(null)
   const repoRaster = useQuery({
-    queryKey: ['refinementRepoWindow', world, planet, branch, lat, lon, spanKm, selectedTier],
+    queryKey: ['refinementRepoWindow', world, planet, branch, lat, lon, spanKm, spanY, selectedTier],
     enabled: !staticMode && (selectedTier === '90m' || selectedTier === '30m'),
     retry: false,
     // Repository tiles can be re-refined outside this page (CLI/server jobs);
@@ -199,7 +201,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      const blob = await api.getRefinementRepoWindow(world, planet, lat, lon, spanKm, selectedTier, 512, branch)
+      const blob = await api.getRefinementRepoWindow(world, planet, lat, lon, spanKm, selectedTier, 512, branch, spanY)
       if (!blob) return null
       const buf = await blob.arrayBuffer()
       const view = new DataView(buf)
@@ -221,14 +223,14 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     ? repoRaster.data : undefined
   const condTier = selectedTier.startsWith('cond-') ? selectedTier.slice(5) : null
   const condRaster = useQuery({
-    queryKey: ['refinementConditioningWindow', world, planet, branch, lat, lon, spanKm, condTier, staticMode],
+    queryKey: ['refinementConditioningWindow', world, planet, branch, lat, lon, spanKm, spanY, condTier, staticMode],
     enabled: condTier !== null && (staticMode ? condTier === '90m' : condTier === '90m' || condTier === '30m'),
     retry: false,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
       const blob = await api.getRefinementConditioningWindow(
-        world, planet, lat, lon, spanKm, staticMode ? 'browser' : condTier!, 512, branch,
+        world, planet, lat, lon, spanKm, staticMode ? 'browser' : condTier!, 512, branch, spanY,
       )
       if (!blob) return null
       const buf = await blob.arrayBuffer()
@@ -268,11 +270,11 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   })
   // In the static site the repository lives in this browser's project storage.
   const repoStatusBrowser = useQuery({
-    queryKey: ['refinementRepoStatus', world, planet, branch, 'browser', lat, lon, spanKm],
+    queryKey: ['refinementRepoStatus', world, planet, branch, 'browser', lat, lon, spanKm, spanY],
     enabled: staticMode,
     retry: false,
     queryFn: () => api.getRefinementRepoStatus(world, planet, 'browser', 'default', branch,
-      { centerLat: lat, centerLon: lon, extentKmX: spanKm }),
+      { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }),
   })
   const tileCoverage = useMemo(() => {
     const boxes: Array<{ latMin: number; latMax: number; lonMin: number; lonMax: number; color: string; tier: string }> = []
@@ -486,7 +488,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
       decoder_residual_gain: result.recipe.residualGain,
       ...(result.recipe.method === 'blend' && { preserve_wavelength_km: result.recipe.preserveKm }),
       projection: window.projection, center_lat: lat, center_lon: lon, radius_km: radiusKm,
-      extent_km: { x: spanKm, y: spanKm }, sea_level_m: palette.sea, pixel_size_m: spanKm * 1000 / result.raster.width,
+      extent_km: { x: spanKm, y: spanY }, sea_level_m: palette.sea, pixel_size_m: spanKm * 1000 / result.raster.width,
     }, result.raster)
   }
 
@@ -527,10 +529,16 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     },
     onSuccess: invalidateRepo,
   })
-  // A finished repository job switches the map to the tier it just wrote.
+  // A finished repository job switches the map to the tier it just wrote — once per
+  // job. syncParams changes identity whenever the URL changes (react-router's
+  // setSearchParams closes over searchParams), so without this guard the effect would
+  // re-run on every tier switch and force the view back to the written tier.
   const writtenTier = localJob?.state === 'succeeded' ? localJob.result_tier : null
+  const appliedWrittenJob = useRef<string | null>(null)
   useEffect(() => {
     if (writtenTier !== '90m' && writtenTier !== '30m') return
+    if (localJob?.id === appliedWrittenJob.current) return
+    appliedWrittenJob.current = localJob?.id ?? null
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoStatus', world, planet, branch] })
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoWindow', world, planet, branch] })
     setSelectedTier(writtenTier)
@@ -540,7 +548,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
 
   return (
       <RegionMapWorkspace backTo={globalReturn} backLabel={t('regionWindow.back')}
-        subtitle={t('regionWindow.summary', { lat, lon, spanKm })}
+        subtitle={t('regionWindow.summary', { lat, lon, spanKm, spanKmY: spanY })}
         layerSource={<LayerSourceSelect model={layerSource} />}
         sourceControl={
           <div className="flex items-center gap-2 text-xs text-gray-300">
@@ -574,7 +582,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
           </div>
         }
         repoOverlay={repoOpen ? (
-          <RefinementRepoPanel world={world} planet={planet} branch={branch} lat={lat} lon={lon} spanKm={spanKm}
+          <RefinementRepoPanel world={world} planet={planet} branch={branch} lat={lat} lon={lon} spanKm={spanKm} spanKmY={spanY}
             tier={selectedTier.startsWith('cond-') ? '90m' : selectedTier}
             onTierChange={(next) => {
               if (next === 'browser' && savedResults[0]) {
@@ -599,7 +607,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
             className="inline-flex size-5 items-center justify-center rounded text-gray-400 hover:bg-space-surface hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
             <AtlasIcon name="compass" className="size-3.5" />
           </button>
-        )} regionSummary={t('regionWindow.summary', { lat: selection.lat, lon: selection.lon, spanKm: selection.spanKm })} kmPerPx={kmPerPx} onResetView={() => setViewResetRevision(revision => revision + 1)}
+        )} regionSummary={t('regionWindow.summary', { lat: selection.lat, lon: selection.lon, spanKm: selection.spanKm, spanKmY: spanY })} kmPerPx={kmPerPx} onResetView={() => setViewResetRevision(revision => revision + 1)}
           legend={conditions.layer
             ? <RegionFieldLegend layer={conditions.layer} raster={conditions.raster} palette={palette} />
             : <RegionElevationLegend min={palette.min} max={palette.max} sea={palette.sea} />} />}
@@ -630,7 +638,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
           tileGrid={{ opacity: tileGridOpacity, onChange: setTileGridOpacity }}
           tierCoverage={{ opacity: tierTintOpacity, onChange: setTierTintOpacity }} />}
         regionTools={<>
-          <TerrainCompute browser={{ raster: preview?.raster ?? null, spanKm, seaLevel: sea,
+          <TerrainCompute browser={{ raster: preview?.raster ?? null, spanKm, spanKmY: spanY, seaLevel: sea,
             nativeEstimateKm, elevation: refinementElevation, worldSource: { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult },
             sourceRowSpacingKm: shown && shown.sourceHeight > 1 ? stepKm : null, onResult: (result) => {
               setBrowserResult({ key: selectionKey, result })
@@ -645,7 +653,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
               setSaveWarning(null)
               void persistBrowserRegionResult({
                 worldId: world, planet, branch, climateResult,
-                sourceName: `${world} · ${planet} · ${lat}°, ${lon}° · ${spanKm} km`,
+                sourceName: `${world} · ${planet} · ${lat}°, ${lon}° · ${spanKm} × ${spanY} km`,
                 raster: inputRaster, frame: { window, min, max, sea, sourceStepKm: stepKm },
                 browserWorld: meta.data?.browser_heightmap,
               }, result)

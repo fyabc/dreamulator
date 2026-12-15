@@ -25,9 +25,21 @@ describe('regional window selection', () => {
     expect(readRegionWindow(encodeRegionWindow(window), radiusKm)).toEqual(window)
   })
 
-  it.each([null, '0,1', '0,,500', '0,0,500,1', '91,0,500', '0,181,500', '0,0,0', '0,0,Infinity',
+  it.each([null, '0,1', '0,,500', '0,0,500,0', '0,0,500,-5', '0,0,500,Infinity', '91,0,500', '0,181,500', '0,0,0', '0,0,Infinity',
     `0,0,${Math.PI * radiusKm}`])('does not restore invalid window %s', (raw) => {
     expect(readRegionWindow(raw, radiusKm)).toBeNull()
+  })
+
+  it('round-trips a rectangular window and keeps square URLs three-part', () => {
+    const rect = { lat: -44.02, lon: 171.19, spanKm: 200, spanKmY: 120 }
+    expect(readRegionWindow('-44.02,171.19,200,120', radiusKm)).toEqual(rect)
+    expect(encodeRegionWindow(rect)).toBe('-44.02,171.19,200,120')
+    expect(readRegionWindow(encodeRegionWindow(rect), radiusKm)).toEqual(rect)
+    const square = { lat: 10, lon: 20, spanKm: 150 }
+    expect(encodeRegionWindow(square)).toBe('10,20,150')
+    expect(readRegionWindow('10,20,150,150', radiusKm)).toEqual(square)
+    const boundary = readRegionWindow('10,20,200,120', radiusKm)!
+    expect(boundary.spanKmY).toBe(120)
   })
 
   it('offers only addressable packs for this world, body and branch', () => {

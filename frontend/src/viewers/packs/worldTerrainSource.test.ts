@@ -24,8 +24,19 @@ describe('scientific TD assets', () => {
       window, { width: 2, height: 1, values: Float64Array.of(350, 350) })
     expect(meshOnly.elevation.values).toEqual(Float32Array.of(100, 100, 100, 100))
     expect(native.elevation.values).toEqual(Float32Array.of(350, 350, 350, 350))
-    expect(native.climate).toEqual(meshOnly.climate)
-    expect(native.climate?.temperature_mean_c[0]).toBe(10.5)
+    // Sea-level temperature references the conditioning cell elevation (canonical
+    // truth-cell): truth 350 m for native, mesh 100 m for mesh-only. lapse(1000 mm)
+    // = -0.005 °C/m, so T_sea = 10 + 0.005*350 = 11.75 vs 10 + 0.005*100 = 10.5.
+    expect(meshOnly.climate?.temperature_mean_c[0]).toBe(10.5)
+    expect(native.climate?.temperature_mean_c[0]).toBe(11.75)
     expect(native.climate?.precipitation_total_mm[0]).toBe(1000)
+  })
+
+  it('prepares a rectangular conditioning grid', () => {
+    const rectWindow = { ...window, extentKmX: 92, extentKmY: 46 }
+    const grid = prepareWorldTerrainSource(decodeWorldTerrainSource(bytes(packet))!, rectWindow, null)
+    expect(grid.elevation.width).toBe(4)
+    expect(grid.elevation.height).toBe(2)
+    expect(grid.elevation.values.length).toBe(8)
   })
 })

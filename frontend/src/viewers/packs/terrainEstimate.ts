@@ -38,10 +38,13 @@ export function estimateRefinementSeconds(
   spanKm: number,
   backend: EstimateBackend,
   deviceName?: string | null,
+  spanKmY = spanKm,
 ): RefinementEstimate | null {
-  if (!Number.isFinite(spanKm) || spanKm <= 0) return null
+  if (!Number.isFinite(spanKm) || spanKm <= 0 || !Number.isFinite(spanKmY) || spanKmY <= 0) return null
   const { factor, known } = deviceFactor(deviceName)
-  const reference = REFERENCE_SECONDS * (spanKm / REFERENCE_SPAN_KM) ** SPAN_EXPONENT
+  // Area-equivalent span keeps the square-calibrated curve meaningful for rectangles.
+  const effectiveSpan = Math.sqrt(spanKm * spanKmY)
+  const reference = REFERENCE_SECONDS * (effectiveSpan / REFERENCE_SPAN_KM) ** SPAN_EXPONENT
   const seconds = reference * factor * (backend === 'webgpu' ? BROWSER_FACTOR : 1)
   const band = backend === 'webgpu' ? 0.6 : known ? 0.35 : 0.5
   return { seconds, band }
@@ -57,8 +60,10 @@ const SECONDS_PER_MEGAPIXEL = 3.74
 const TILE_SETUP_SECONDS = 22.8
 
 export interface RepositoryEstimateInput {
-  /** Coarse cells on one side of the selection's input grid. */
+  /** Coarse cells on the east-west side of the selection's input grid. */
   cells: number
+  /** Coarse cells on the north-south side (defaults to cells for a square). */
+  cellsY?: number
   coarseKm: number
   tierM: number
   tileCells?: number
@@ -66,9 +71,8 @@ export interface RepositoryEstimateInput {
 
 /** Repository runs compute whole coarse-grid tiles, so the cost follows the
  *  tile count and tile pixel area, not the selection's input grid size. */
-export function repositoryTileCount(cells: number, tileCells = REPO_TILE_CELLS): number {
-  const perSide = Math.ceil(cells / tileCells)
-  return perSide * perSide
+export function repositoryTileCount(cells: number, cellsY = cells, tileCells = REPO_TILE_CELLS): number {
+  return Math.ceil(cells / tileCells) * Math.ceil(cellsY / tileCells)
 }
 
 export function estimateRepositorySeconds(
@@ -76,12 +80,13 @@ export function estimateRepositorySeconds(
   deviceName?: string | null,
 ): RefinementEstimate | null {
   const { cells, coarseKm, tierM } = input
-  if (![cells, coarseKm, tierM].every(value => Number.isFinite(value) && value > 0)) return null
+  const cellsY = input.cellsY ?? cells
+  if (![cells, cellsY, coarseKm, tierM].every(value => Number.isFinite(value) && value > 0)) return null
   const tileCells = input.tileCells ?? REPO_TILE_CELLS
   const tilePx = tileCells * coarseKm * 1000 / tierM
   const megapixels = tilePx * tilePx / 1e6
   const { factor, known } = deviceFactor(deviceName)
-  const seconds = repositoryTileCount(cells, tileCells) * (TILE_SETUP_SECONDS + SECONDS_PER_MEGAPIXEL * megapixels) * factor
+  const seconds = repositoryTileCount(cells, cellsY, tileCells) * (TILE_SETUP_SECONDS + SECONDS_PER_MEGAPIXEL * megapixels) * factor
   return { seconds, band: known ? 0.4 : 0.6 }
 }
 

@@ -40,6 +40,12 @@ type Manifest = CoarseSchedule & {
   stds: number[]
   residualMean: number
   residualStd: number
+  // Base-model conditioning normalization and decoder low-frequency elevation
+  // affine, single-sourced from the exported manifest (TD model constants).
+  latentMeans: number[]
+  latentStds: number[]
+  decoderLowScale: number
+  decoderLowOffset: number
   models: Record<TerrainStage, { sha256: string; bytes: number }>
 }
 
@@ -140,9 +146,9 @@ export function coarseCondition({ elevation, climate }: TerrainConditionGrid, ti
   })
 }
 
-function latentCondition(coarse: Float32Array) {
-  const means = [14.99, 11.65, 15.87, 619.26, 833.12, 69.40, 0.66]
-  const stds = [21.72, 21.78, 10.40, 452.29, 738.09, 34.59, 0.47]
+function latentCondition(coarse: Float32Array, manifest: Pick<Manifest, 'latentMeans' | 'latentStds'>) {
+  const means = manifest.latentMeans
+  const stds = manifest.latentStds
   const normalized = (plane: number, index: number) => round(round(coarse[plane * 16 + index] - round(means[plane])) / round(stds[plane]))
   const span = (plane: number) => Array.from({ length: 16 }, (_, index) => normalized(plane, index))
   const climate = [2, 3, 4, 5].map((plane) => [5, 6, 9, 10].reduce((sum, index) => sum + normalized(plane, index), 0) / 4)
@@ -166,17 +172,19 @@ async function predict(
   } finally { Object.values(feeds).forEach((tensor) => tensor.dispose()) }
 }
 
-function restoreElevation(residual: Float32Array, low: Float32Array, area: Rect, size: number, sea: number) {
+function restoreElevation(residual: Float32Array, low: Float32Array, area: Rect, sizeX: number, sizeY: number, sea: number) {
   const width = area.right - area.left
+  const height = area.bottom - area.top
   const lowWidth = width / latentScale
-  const lowRaster: ElevationRaster = { values: low, width: lowWidth, height: lowWidth }
-  const expanded = resizeElevation(lowRaster, width, width).values
+  const lowHeight = height / latentScale
+  const lowRaster: ElevationRaster = { values: low, width: lowWidth, height: lowHeight }
+  const expanded = resizeElevation(lowRaster, width, height).values
   const down = new Float32Array(low.length)
-  for (let row = 0; row < lowWidth; row++) {
+  for (let row = 0; row < lowHeight; row++) {
     for (let col = 0; col < lowWidth; col++) {
       let sum = 0
       let weight = 0
-      for (let y = Math.max(0, row * latentScale - 4); y < Math.min(width, row * latentScale + 12); y++) {
+      for (let y = Math.max(0, row * latentScale - 4); y < Math.min(height, row * latentScale + 12); y++) {
         for (let x = Math.max(0, col * latentScale - 4); x < Math.min(width, col * latentScale + 12); x++) {
           const index = y * width + x
           const factor = (1 - Math.abs(y / latentScale - row - 7 / 16)) * (1 - Math.abs(x / latentScale - col - 7 / 16))
@@ -187,29 +195,29 @@ function restoreElevation(residual: Float32Array, low: Float32Array, area: Rect,
       down[row * lowWidth + col] = sum / weight
     }
   }
+  const reflect = (value: number, limit: number) => value < 0 ? -value : value >= limit ? 2 * limit - 2 - value : value
   const blur = down.map((_, index) => {
     const row = Math.floor(index / lowWidth)
     const col = index % lowWidth
     let sum = 0
     let weight = 0
-    const reflect = (value: number) => value < 0 ? -value : value >= lowWidth ? 2 * lowWidth - 2 - value : value
     for (let y = -5; y <= 5; y++) {
       for (let x = -5; x <= 5; x++) {
         const factor = Math.exp(-(y * y + x * x) / 50)
-        sum += factor * down[reflect(row + y) * lowWidth + reflect(col + x)]
+        sum += factor * down[reflect(row + y, lowHeight) * lowWidth + reflect(col + x, lowWidth)]
         weight += factor
       }
     }
     return sum / weight
   })
-  const base = resizeElevation({ ...lowRaster, values: blur }, width, width).values
-  const values = Float32Array.from({ length: size * size }, (_, index) => {
-    const position = (Math.floor(index / size) + synthesisPadding) * width + index % size + synthesisPadding
+  const base = resizeElevation({ ...lowRaster, values: blur }, width, height).values
+  const values = Float32Array.from({ length: sizeX * sizeY }, (_, index) => {
+    const position = (Math.floor(index / sizeX) + synthesisPadding) * width + index % sizeX + synthesisPadding
     const transformed = round(residual[position] + base[position])
     return Math.sign(transformed) * transformed * transformed + sea
   })
   if (!values.every(Number.isFinite)) throw new Error('TD produced invalid elevations')
-  return { width: size, height: size, values }
+  return { width: sizeX, height: sizeY, values }
 }
 
 let running = false
@@ -221,13 +229,14 @@ export async function refineTerrain(
   conditioning?: TerrainConditionGrid,
   coarseKm = 23,
   origin?: { row: number; col: number },
+  spanKmY = spanKm,
 ): Promise<ElevationRaster> {
   if (running) throw new Error('TD is already running')
   running = true
   try {
     const { seed, residualGain } = recipe
-    const plan = makeTerrainPlan(spanKm, coarseKm, origin)
-    const conditions = conditioning ?? prepareTerrainConditions(input, spanKm, undefined, coarseKm)
+    const plan = makeTerrainPlan(spanKm, coarseKm, origin, spanKmY)
+    const conditions = conditioning ?? prepareTerrainConditions(input, spanKm, undefined, coarseKm, spanKmY)
     progress({ phase: 'manifest' })
     const cache = await openTerrainModelCache()
     const { data: manifestData } = await checkedAsset(base, 'manifest.json', hash, signal, undefined, cache)
@@ -307,7 +316,7 @@ export async function refineTerrain(
         const sine = round(Math.sin(angle))
         for (const tile of tiles) {
           const rect = latentArea(tile)
-          const condition = latentCondition(stitchTiles(coarse, coarseArea(tile), tileSize, coarseStride, 6))
+          const condition = latentCondition(stitchTiles(coarse, coarseArea(tile), tileSize, coarseStride, 6), manifest)
           const noise = terrainNoise(noiseSeed, rect.top, rect.left, tileSize, 5)
           const input = previous && stitchTiles(previous, rect, tileSize, latentStride, 5)
           const image = noise.map((value, index) => round(sine * value) + round(cosine * (input?.[index] ?? 0)))
@@ -346,9 +355,11 @@ export async function refineTerrain(
     progress({ phase: 'finalize' })
     await yieldTerrainTask(signal)
     const low = stitchTiles(latent, plan.low, tileSize, latentStride, 5)
-    const donor = restoreElevation(residual, low.subarray(low.length * 4 / 5).map((value) => round(value * 38.6) - 31.4), plan.padded, plan.size, conditions.climate ? 0 : sea)
+    const lowScale = manifest.decoderLowScale
+    const lowOffset = manifest.decoderLowOffset
+    const donor = restoreElevation(residual, low.subarray(low.length * 4 / 5).map((value) => round(value * lowScale) + lowOffset), plan.padded, plan.sizeX, plan.sizeY, conditions.climate ? 0 : sea)
     if (recipe.method !== 'blend') return donor
     progress({ phase: 'blend' })
-    return await blendTerrain(input, donor, spanKm / plan.size, recipe.preserveKm, sea, () => yieldTerrainTask(signal))
+    return await blendTerrain(input, donor, spanKm / plan.sizeX, recipe.preserveKm, sea, () => yieldTerrainTask(signal))
   } finally { running = false }
 }

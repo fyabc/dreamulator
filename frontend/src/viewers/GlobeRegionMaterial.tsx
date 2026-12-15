@@ -40,13 +40,13 @@ export default function GlobeRegionMaterial({ map, detail }: { map: THREE.Textur
   const uniforms = useMemo(() => ({
     regionMap: { value: null as THREE.Texture | null },
     regionCentre: { value: new THREE.Vector3() }, regionEast: { value: new THREE.Vector3() }, regionNorth: { value: new THREE.Vector3() },
-    regionScale: { value: 0 }, regionBlend: { value: 0 },
+    regionScale: { value: new THREE.Vector2() }, regionBlend: { value: 0 },
   }), [])
   useFrame(({ camera }) => {
     uniforms.regionCentre.value = basis.centre
     uniforms.regionEast.value = basis.east
     uniforms.regionNorth.value = basis.north
-    uniforms.regionScale.value = frame.window.radiusKm / frame.window.extentKmX
+    uniforms.regionScale.value.set(frame.window.radiusKm / frame.window.extentKmX, frame.window.radiusKm / frame.window.extentKmY)
     uniforms.regionMap.value = ready?.detail === detail ? ready.texture : null
     uniforms.regionBlend.value = uniforms.regionMap.value && camera instanceof THREE.PerspectiveCamera
       ? globeRegionBlend(frame.window, camera.position.length(), camera.fov, camera.aspect) : 0
@@ -60,7 +60,8 @@ export default function GlobeRegionMaterial({ map, detail }: { map: THREE.Textur
       varying vec3 regionSurface;
       uniform sampler2D regionMap;
       uniform vec3 regionCentre, regionEast, regionNorth;
-      uniform float regionScale, regionBlend;
+      uniform vec2 regionScale;
+      uniform float regionBlend;
       ${shader.fragmentShader}`.replace('#include <map_fragment>', `
       #include <map_fragment>
       if (regionBlend > 0.0) {

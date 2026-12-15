@@ -13,8 +13,9 @@ export function savedGlobeRegion(project: LocalProject | null | undefined, scope
   const matches = (source: ElevationSource) => {
     const { location, frame: { window } } = source
     return location?.planet === scope.planet && location.branch === scope.branch &&
-      window.projection === 'azimuthal_equidistant' && window.radiusKm === scope.radiusKm && window.extentKmX === window.extentKmY &&
-      encodeRegionWindow({ lat: window.centerLat, lon: window.centerLon, spanKm: window.extentKmX }) === encodeRegionWindow(scope.selection)
+      window.projection === 'azimuthal_equidistant' && window.radiusKm === scope.radiusKm &&
+      encodeRegionWindow({ lat: window.centerLat, lon: window.centerLon, spanKm: window.extentKmX,
+        ...(window.extentKmY !== window.extentKmX ? { spanKmY: window.extentKmY } : {}) }) === encodeRegionWindow(scope.selection)
   }
   for (let index = project.layers.length - 1; index >= 0; index--) {
     const result = project.layers[index]
@@ -34,7 +35,7 @@ export function globeRegionBasis({ centerLon: lon, centerLat: lat }: PackWindow)
 }
 
 export function globeRegionBlend(window: PackWindow, distance: number, fov: number, aspect: number) {
-  const close = regionCameraDistance(window.extentKmX, window.radiusKm, fov, aspect)
+  const close = regionCameraDistance(window.extentKmX, window.radiusKm, fov, aspect, window.extentKmY)
   const far = Math.min(overviewCameraDistance(fov, aspect), 1 + 2 * (close - 1))
   return close < far ? 1 - MathUtils.smoothstep(distance, close, far) : 0
 }
