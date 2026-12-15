@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { buildEpsWorkerBundle, epsSharedDeviceSource } from './eps-worker-bundle-audit.mjs'
+import { buildEpsWorkerBundle, epsSharedRuntimeSources } from './eps-worker-bundle-audit.mjs'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const inventoryPath = new URL('./eps-runtime-origins.json', import.meta.url)
@@ -22,11 +22,12 @@ export function verifyEpsRuntimeOrigins(audit, inventory) {
     }
     groupIds.add(id)
     for (const file of files) {
-      if (file !== epsSharedDeviceSource &&
+      const shared = epsSharedRuntimeSources.includes(file)
+      if (!shared &&
         (typeof file !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]*(?:\.worker)?\.ts$/.test(file))) {
         throw new Error(`Invalid EPS provenance filename: ${file}`)
       }
-      const path = file === epsSharedDeviceSource ? file : `src/eps/${file}`
+      const path = shared ? file : `src/eps/${file}`
       if (Object.hasOwn(byModule, path)) throw new Error(`Duplicate EPS runtime provenance: ${path}`)
       byModule[path] = id
     }

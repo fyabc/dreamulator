@@ -44,6 +44,12 @@
       "implementation": "The compatibility shortwave and longwave paths independently reconstruct optical paths, band overlap and boundary transmission for the pinned settings. The experimental GPU radiation kernels port the repository's own CPU transfer formulas. They share atmospheric inputs and return both sets of fluxes through one buffer. The historical idealized path retains its own fitting and cloud approximations. Neither path imports a reference shader, executable or spectral asset."
     },
     {
+      "id": "shared-sea-ice",
+      "files": ["src/climate-core/seaIcePhysics.ts"],
+      "basis": "Shared sea-ice density, latent heat of fusion, and ice-area redistribution used in the surface reservoir models.",
+      "implementation": "Dreamulator uses the same constants and area update for the fast climate diagnostic and the EPS surface step."
+    },
+    {
       "id": "surface-reservoirs",
       "files": ["landColumn.ts", "landSurface.ts", "seaIce.ts", "slabOcean.ts", "stockLandColumn.ts", "stockLandSurfaceWgsl.ts", "stockOceanIce.ts", "stockOceanIceWebGpu.ts", "stockOceanIceWgsl.ts", "stockRunoff.ts", "stockSurfaceExchange.ts", "stockSurfaceStep.ts", "stockSurfaceWebGpu.ts", "sharedSurfaceBoundary.ts"],
       "basis": "Heat capacities, conductive and phase-change budgets, and the reference's slab ocean, thermodynamic ice, land and runoff settings and state handoffs.",

@@ -22,21 +22,25 @@ export function solveOrogenClimate(
   onStage?.('initialCirculation')
   const firstWind = solveOrogenCirculation({ ...input, monthlyNearSurfaceC: dry.monthlyNearSurfaceC,
     monthlyInversionC: dry.monthlyInversionC, iceDomeHeightKm: dry.iceDomeHeightKm })
-  const firstOcean = solveOrogenOcean({ ...input, monthlySeaLevelC: dry.monthlySeaLevelC, ...firstWind })
+  const firstOcean = solveOrogenOcean({ ...input, monthlySeaLevelC: dry.monthlySeaLevelC,
+    monthlySeaIceFraction: dry.monthlySeaIceFraction, ...firstWind })
   onStage?.('coupledTemperature')
   const warm = solveOrogenTemperature({ ...input, initial: dry.state, wind: firstWind,
     windBelts: firstWind.belts, oceanHeat: firstOcean })
   onStage?.('circulation')
   const circulation = solveOrogenCirculation({ ...input, monthlyNearSurfaceC: warm.monthlyNearSurfaceC,
     monthlyInversionC: warm.monthlyInversionC, iceDomeHeightKm: warm.iceDomeHeightKm })
-  const ocean = solveOrogenOcean({ ...input, monthlySeaLevelC: warm.monthlySeaLevelC, ...circulation })
+  const ocean = solveOrogenOcean({ ...input, monthlySeaLevelC: warm.monthlySeaLevelC,
+    monthlySeaIceFraction: warm.monthlySeaIceFraction, ...circulation })
   onStage?.('precipitation')
   const precipitation = solveOrogenRain({ ...input, ...circulation,
     monthlyNearSurfaceC: warm.monthlyNearSurfaceC, monthlySeaLevelC: warm.monthlySeaLevelC,
     monthlySeaIceFraction: warm.monthlySeaIceFraction })
   onStage?.('finalTemperature')
+  // Resolve the shallow inversion after the bulk atmospheric and moisture budgets.
   const temperature = solveOrogenTemperature({ ...input, initial: warm.state, wind: circulation,
-    windBelts: circulation.belts, oceanHeat: ocean, rainMmPerMonth: precipitation.monthlyRainMm })
+    windBelts: circulation.belts, oceanHeat: ocean, rainMmPerMonth: precipitation.monthlyRainMm,
+    diagnoseSnowInversion: true })
   const points = input.landFraction.length
   const anchors = new Float64Array(6 * points)
   for (let index = 0; index < 6; index++) {

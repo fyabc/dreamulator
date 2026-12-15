@@ -16,6 +16,8 @@ export interface OceanSurfaceInput {
   eastMs: Float64Array
   northMs: Float64Array
   monthlySeaLevelC: Float64Array
+  /** Mid-month sea-ice concentration used for direct ocean heat exchange. */
+  monthlySeaIceFraction?: Float64Array
   planet?: Partial<OrogenPlanet>
 }
 
@@ -28,11 +30,14 @@ export function oceanGeometry(columns: number, land: Float64Array, planet = eart
   const latitude = latitudeCentersDeg(rows)
   const cosine = latitude.map(value => Math.cos(value * Math.PI / 180))
   const water = Uint8Array.from(land, value => Number(value < 0.5))
+  const waterAreaWeight = land.map((fraction, point) =>
+    water[point] * (1 - fraction) * cosine[Math.floor(point / columns)])
   const openRow = Uint8Array.from(latitude, (_, row) =>
     Number(water.subarray(row * columns, (row + 1) * columns).every(Boolean)))
   const dxM = cosine.map(value => planet.radiusM * stepRad * Math.max(0.05, value))
   const dyM = planet.radiusM * stepRad
-  return { points, rows, columns, stepDeg, stepRad, latitude, cosine, dxM, dyM, water, openRow, planet }
+  return { points, rows, columns, stepDeg, stepRad, latitude, cosine, dxM, dyM,
+    water, waterAreaWeight, openRow, planet }
 }
 
 export type OceanGeometry = ReturnType<typeof oceanGeometry>

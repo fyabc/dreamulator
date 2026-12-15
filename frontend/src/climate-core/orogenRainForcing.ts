@@ -8,6 +8,7 @@ import { solveSphericalHeat } from './sphericalHeat.ts'
 const deg = Math.PI / 180
 const vapourScaleHeightM = 2500
 const mixingLengthM = 1_100_000
+const backgroundMoistureDiffusivityM2PerS = 600_000
 
 export interface RainWeatherFields {
   eastMs: Float64Array
@@ -96,6 +97,24 @@ function growthProfile(grid: RainGeometry, temperature: Float64Array) {
   return { smooth, growth }
 }
 
+/** Limit meridional storm mixing by the Rhines scale in the regime of local geostrophic flow. */
+function meridionalStormDiffusivity(grid: RainGeometry, growth: Float64Array): Float64Array {
+  const { planet: { radiusM, rotationRadPerS }, latitude } = grid
+  const lengthSquared = mixingLengthM ** 2
+  return growth.map((rate, row) => {
+    const phi = latitude[row] * Math.PI / 180
+    const sine = Math.sin(phi)
+    const cosine = Math.cos(phi)
+    const beta = 2 * rotationRadPerS * cosine / radiusM
+    const rhinesSquared = rate === 0 ? 0 : Math.min(lengthSquared, rate * mixingLengthM / beta)
+    // Near the equator f changes substantially across an eddy. Fade the local beta-plane limit there.
+    const variation = cosine * mixingLengthM / radiusM
+    const geostrophicWeight = sine ** 2 / (sine ** 2 + variation ** 2)
+    const effectiveLengthSquared = lengthSquared + geostrophicWeight * (rhinesSquared - lengthSquared)
+    return (backgroundMoistureDiffusivityM2PerS + rate * effectiveLengthSquared) / radiusM ** 2
+  })
+}
+
 /** Carry the regional thermal stability and subsidence downwind. */
 function stabilityField(grid: RainGeometry, fields: RainWeatherFields, land: Float64Array, belt: TemperatureBelts) {
   const { rows, columns, latitude, planet } = grid
@@ -168,7 +187,9 @@ export function prepareRainAnchor(
     rotationalEastMs: u.map((value, point) => 0.757 * (weather.eastMs[point] - value) / sharedWind[point]),
     rotationalNorthMs: v.map((value, point) => 0.757 * (weather.northMs[point] - value) / sharedWind[point]),
     divergentEastMs: u, divergentNorthMs: v,
-    rowDiffusivity: growth.map(value => (600_000 + value * mixingLengthM ** 2) / planet.radiusM ** 2),
+    rowDiffusivity: growth.map(value =>
+      (backgroundMoistureDiffusivityM2PerS + value * mixingLengthM ** 2) / planet.radiusM ** 2),
+    rowMeridionalDiffusivity: meridionalStormDiffusivity(grid, growth),
     rate: new Float64Array(size), liftPerS: new Float64Array(size), saturationKgM2: new Float64Array(size),
     oceanEvaporation: new Float64Array(size), potentialLandEvaporation: new Float64Array(size),
     snowShare: weather.airC.map(temperature => Math.max(0, Math.min(1, (2 - temperature) / 4))),

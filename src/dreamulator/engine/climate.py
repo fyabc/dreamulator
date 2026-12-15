@@ -246,7 +246,13 @@ class ClimateEngine(BaseEngine):
             self.report_step("fast_climate")
             try:
                 phase_timings = simulate_fast_climate(
-                    mesh, config, planet, self.seed, node, climate_input=physical_input
+                    mesh,
+                    config,
+                    planet,
+                    self.seed,
+                    node,
+                    climate_input=physical_input,
+                    mesh_path=mesh_source,
                 )
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 return EngineResult(

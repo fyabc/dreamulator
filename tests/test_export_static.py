@@ -115,6 +115,50 @@ def test_browser_trial_does_not_enable_reference_anchor(export_static: Any, tmp_
     }
 
 
+def test_legacy_trial_exports_projection_heights_without_replacing_displayed_mesh(
+    export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator.map.elevation_codec import encode_elevation
+    from dreamulator.map.export import load_cvt_mesh_model
+    from dreamulator.map.models import CVTMesh, VoronoiCell
+
+    planet = tmp_path / "planet_test"
+    planet.mkdir()
+    source = planet / MESH_FILENAME
+    save_cvt_mesh(
+        source,
+        CVTMesh(
+            seed=1,
+            num_cells=1,
+            cells=[VoronoiCell(id=0, lon=0, lat=0, x=1, elevation=100, water_class="land")],
+        ),
+    )
+    (planet / "elevation.png").write_bytes(encode_elevation(np.full((2, 4), 0.5)))
+    _write_yaml(
+        planet / "map.yaml",
+        {
+            "planet_id": planet.name,
+            "width": 4,
+            "height": 2,
+            "pipeline_version": "etopo1-import",
+            "elevation_min_m": -100,
+            "elevation_max_m": 900,
+        },
+    )
+    monkeypatch.setattr(
+        export_static,
+        "resolve_trial_source",
+        lambda *_: TrialSource(TerrainPipelineConfig(), source),
+    )
+    before = source.read_bytes()
+    export_static._export_browser_trial(tmp_path, planet.name, None, planet, source, 1)
+    result = json.loads((planet / "climate_trial.json").read_text(encoding="utf-8"))
+    assert result["mesh"] == "climate_trial_mesh.bin"
+    trial = load_cvt_mesh_model(planet / result["mesh"])
+    assert trial.land_mean_elevation_m == pytest.approx([400], abs=0.02)
+    assert source.read_bytes() == before
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_export_civmap_reference_matches_api(
     export_static: Any, tmp_path: Path, legacy: bool

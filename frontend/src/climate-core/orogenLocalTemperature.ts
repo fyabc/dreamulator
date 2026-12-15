@@ -1,6 +1,7 @@
 import { seasonalForcingMode, seasonalTemperatureAt, type SeasonalTemperature } from './seasonalEnergyBalance.ts'
 import type { SphericalAdvection } from './sphericalHeat.ts'
 import { climateKmPerDegree, earthOrogenPlanet, type OrogenPlanet } from './orogenPlanet.ts'
+import { seasonalIceBudget } from './orogenIceBudget.ts'
 
 /** Apply a separable Gaussian with wrapped longitude and a renormalized polar boundary. */
 export function smoothTemperatureField(
@@ -141,42 +142,15 @@ export function applyLocalSeasonalTemperature(
 
 /** Diagnose monthly persistent sea ice used to mask evaporation along the coupled rainfall path. */
 export function monthlyOceanIce(
-  cycle: SeasonalTemperature, monthlySeaLevelC: Float64Array, land: Float64Array, columns: number,
-  frozenFraction: (temperatureC: number) => number, planet: OrogenPlanet,
+  cycle: SeasonalTemperature, land: Float64Array, columns: number, planet: OrogenPlanet,
 ) {
   const rows = land.length / columns
-  const size = land.length
   const seaWeight = smoothTemperatureField(land.map(fraction => 1 - fraction), rows, columns, 700, planet.radiusM)
-  // The Orogen reference uses a 365-day ice clock beside its thermal orbital period.
-  const iceYearDays = planet.orbitalPeriodS === earthOrogenPlanet.orbitalPeriodS ? 365 : planet.orbitalPeriodS / 86400
   const temperatures = Array.from({ length: 12 }, (_, month) => {
     const field = seasonalTemperatureAt(cycle, (month + 0.5) / 12)
     const sum = smoothTemperatureField(field.map((temperature, point) => temperature * (1 - land[point])),
       rows, columns, 700, planet.radiusM)
     return sum.map((temperature, point) => seaWeight[point] > 1e-3 ? temperature / seaWeight[point] : 0)
   })
-  const ice = new Float64Array(12 * size)
-  for (let point = 0; point < size; point++) {
-    if (land[point] >= 0.5) continue
-    let thicknessM = 0
-    for (let step = 0; step < 36; step++) {
-      const month = step % 12
-      const temperature = temperatures[month][point]
-      const growth = temperature < 0
-        ? -0.002 * temperature * Math.min(1, 0.2 / Math.max(thicknessM, 1e-3))
-        : -0.003 * temperature
-      thicknessM = Math.min(3, Math.max(0, thicknessM + growth * iceYearDays / 12))
-      if (step >= 24) {
-        const fraction = Math.min(1, 2 * thicknessM)
-        ice[month * size + point] = fraction ** 2 * (3 - 2 * fraction)
-      }
-    }
-    const winter = temperatures[0][point] <= temperatures[6][point] ? 0 : 6
-    const winterLimit = Math.max(ice[winter * size + point], frozenFraction(temperatures[winter][point]))
-    for (let month = 0; month < 12; month++) {
-      const index = month * size + point
-      ice[index] = Math.max(Math.min(ice[index], winterLimit), frozenFraction(monthlySeaLevelC[index]))
-    }
-  }
-  return ice
+  return seasonalIceBudget(land, temperatures, planet.orbitalPeriodS).coverage
 }

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { solveSphericalHeat } from './sphericalHeat'
 
-it('conserves a transported column across coastal faces, convergent winds and the longitude seam', () => {
+it.each([1, 0.25])('conserves a transported column across coastal faces with northward mixing scaled by %s', (meridionalScale) => {
   const rows = 12
   const columns = 24
   const size = rows * columns
@@ -19,7 +19,8 @@ it('conserves a transported column across coastal faces, convergent winds and th
     velocityScale: 680_000,
   }
   const mixing = Float64Array.from({ length: rows }, (_, row) => 0.4 + row / rows)
-  solveSphericalHeat({ real: source, imag: zero }, rows, columns, zero, sink, mixing, mixing, 0,
+  const meridional = mixing.map(value => value * meridionalScale)
+  solveSphericalHeat({ real: source, imag: zero }, rows, columns, zero, sink, meridional, mixing, 0,
     { conservative: true, openFaces, advection })
   let budget = 0
   for (let point = 0; point < size; point++) {

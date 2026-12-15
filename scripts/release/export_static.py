@@ -328,7 +328,15 @@ def _export_browser_trial(
     displayed_mesh: Path | None,
     displayed_cells: int | None,
 ) -> None:
-    from dreamulator.map.export import MESH_FILENAME, load_cvt_mesh
+    from tempfile import TemporaryDirectory
+
+    from dreamulator.map.elevation_input import legacy_elevation_image, sample_legacy_land_elevation
+    from dreamulator.map.export import (
+        MESH_FILENAME,
+        load_cvt_mesh,
+        load_cvt_mesh_model,
+        save_cvt_mesh,
+    )
 
     manifest: dict[str, object] = {"version": 1}
     try:
@@ -339,7 +347,13 @@ def _export_browser_trial(
         cells = displayed_cells if same_mesh else load_cvt_mesh(source.mesh_path)["num_cells"]
         if cells > BROWSER_TRIAL_MAX_CELLS:
             raise TrialUnavailableError("browser_grid_limit")
-        mesh_name = MESH_FILENAME if same_mesh else "climate_trial_mesh.bin"
+        prepared = None
+        if terrain := legacy_elevation_image(source.mesh_path):
+            trial_mesh = load_cvt_mesh_model(source.mesh_path)
+            if trial_mesh.land_mean_elevation_m is None:
+                sample_legacy_land_elevation(trial_mesh, terrain)
+                prepared = trial_mesh
+        mesh_name = MESH_FILENAME if same_mesh and prepared is None else "climate_trial_mesh.bin"
         config = asdict(source.config)
         forcing = TrialForcing.from_config(source.config).model_dump(mode="json")
         co2 = source.co2_mole_fraction
@@ -355,7 +369,13 @@ def _export_browser_trial(
             allow_nan=False,
             separators=(",", ":"),
         )
-        if not same_mesh:
+        if prepared is not None:
+            # Keep published geometry and fields independent of the trial's solver mesh.
+            with TemporaryDirectory() as temp:
+                packed = Path(temp) / MESH_FILENAME
+                save_cvt_mesh(packed, prepared)
+                shutil.copyfile(packed, output / mesh_name)
+        elif not same_mesh:
             shutil.copyfile(source.mesh_path, output / mesh_name)
     except TrialUnavailableError as error:
         ready = json.dumps({**manifest, "reason": str(error)})

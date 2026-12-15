@@ -91,9 +91,10 @@ def test_import_build_and_deleted_products_reconstruct_from_input(imported_world
     assert mesh_path is not None
     mesh = load_cvt_mesh(mesh_path)
     assert mesh["num_cells"] == 256
-    for cell in mesh["cells"]:
+    for cell, land_mean in zip(mesh["cells"], mesh["land_mean_elevation_m"], strict=True):
         land = cell["lon"] < 0
         assert cell["elevation"] == (4000 if land else -2500)
+        assert land_mean == (pytest.approx(4000) if land else None)
         assert cell["water_class"] == ("land" if land else "ocean")
         assert cell["plate_id"] is None and cell["temperature_C"] is None
     assert sum(c["area_km2"] for c in mesh["cells"]) == pytest.approx(

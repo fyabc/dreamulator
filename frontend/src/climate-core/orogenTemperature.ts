@@ -11,6 +11,7 @@ import { applyCoastalTemperature, applyLocalSeasonalTemperature, monthlyOceanIce
 import { iceAlbedosUnderStellarSpectrum, temperatureAlbedoAnomaly } from './orogenAlbedo.ts'
 import { dailySolarWm2, resolveOrogenPlanet, seasonSolarPosition, type OrogenPlanet } from './orogenPlanet.ts'
 import { co2RadiativeForcingWm2 } from './orogenGreenhouse.ts'
+import { snowConductanceWm2K, snowInversionC } from './orogenSnowInversion.ts'
 
 /** The temperature stage receives sea-level fractions and the mean height of land in each cell. */
 export interface OrogenTemperatureInput {
@@ -34,6 +35,8 @@ export interface OrogenTemperatureInput {
   windBelts?: readonly TemperatureBelts[]
   evaporativeDamping?: boolean
   localLandSeasons?: boolean
+  /** Diagnose the shallow perennial-snow inversion for the reported 2 m air temperature. */
+  diagnoseSnowInversion?: boolean
   planet?: Partial<OrogenPlanet>
 }
 
@@ -146,9 +149,13 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
   const heatWind = wind?.seasonalTransport === false ? undefined : preparedWind
   const frozenFraction = (temperatureC: number) => iceEnabled ? smoothFraction(-temperatureC / 10) : 0
   const updatePerennial = (point: number) => {
-    const newIce = smoothFraction((snowFraction[point] - 0.8) / 0.2)
-    const remaining = perennial[point] * smoothFraction((snowFraction[point] - 0.76) / 0.14)
-    perennial[point] = iceEnabled ? Math.max(newIce, remaining) : 0
+    if (iceEnabled && landFraction[point] > 0) {
+      const newIce = smoothFraction((snowFraction[point] - 0.8) / 0.2)
+      const remaining = perennial[point] * smoothFraction((snowFraction[point] - 0.76) / 0.14)
+      perennial[point] = Math.max(newIce, remaining)
+    } else {
+      perennial[point] = 0
+    }
     lapse[point] = 4.84 + (8 - 4.84) * perennial[point]
   }
   for (let round = 0; round < rounds; round++) {
@@ -167,7 +174,8 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
         const land = landFraction[point]
         const temperature = temperatures[point]
         const frozenOcean = frozenFraction(temperature)
-        const snow = iceEnabled ? smoothFraction((lapse[point] * heightWithIce[point] - temperature) / 10) : 0
+        const snow = iceEnabled && land > 0
+          ? smoothFraction((lapse[point] * heightWithIce[point] - temperature) / 10) : 0
         const clearAlbedo = baseAlbedo[row] + albedoAnomaly[point]
         const snowAlbedo = seasonalSnowAlbedo + (denseIceAlbedo - seasonalSnowAlbedo) * perennial[point]
         const snowCovered = Math.max(snow, perennial[point])
@@ -218,6 +226,8 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
   const monthlyInversionC = new Float64Array(months * points)
   for (let point = 0; point < points; point++) updatePerennial(point)
   const iceDomeHeightKm = perennial.map(fraction => 1.5 * fraction)
+  const diagnoseSnowInversion = input.diagnoseSnowInversion === true && wind !== undefined
+  const snowConductance = snowConductanceWm2K(planet.rotationRadPerS)
   for (let month = 0; month < months; month++) {
     const seaLevel = seasonalTemperatureAt(cycle, (month + 0.5) / months)
     if (wind && wind.nearSurfaceAdvection !== false) {
@@ -229,15 +239,25 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
       const row = Math.floor(point / columns)
       const temperature = seaLevel[point]
       const land = landFraction[point]
+      const frozenLand = iceEnabled && land > 0
+        ? smoothFraction((lapse[point] * heightWithIce[point] - temperature) / 10) : 0
       const frozen = iceEnabled
-        ? land * smoothFraction((lapse[point] * heightWithIce[point] - temperature) / 10)
-          + (1 - land) * smoothFraction(-temperature / 10)
+        ? land * frozenLand + (1 - land) * smoothFraction(-temperature / 10)
         : 0
       const dark = smoothFraction(1 - midmonthSun[month][row] / Math.max(Number.EPSILON, planet.fluxAtSemimajorAxisWm2 / 8))
-      const correction = lapse[point] * Math.max(elevation[point], iceDomeHeightKm[point])
+      const heightKm = Math.max(elevation[point], iceDomeHeightKm[point])
+      const correction = lapse[point] * heightKm
       const index = month * points + point
-      const calm = wind ? 1 / (1 + (wind.eastMs[index] ** 2 + wind.northMs[index] ** 2) / 4.69 ** 2) : 1
-      const inversion = -10 * frozen * dark * calm
+      const windSquared = wind ? wind.eastMs[index] ** 2 + wind.northMs[index] ** 2 : 0
+      const calm = 1 / (1 + windSquared / 4.69 ** 2)
+      let inversion = -10 * frozen * dark * calm
+      const stableIceShare = land * frozenLand * perennial[point] * dark
+      if (diagnoseSnowInversion && stableIceShare > 0) {
+        const iceInversion = snowInversionC(temperature - correction, heightKm, correction,
+          midmonthSun[month][row] * (1 - denseIceAlbedo), Math.sqrt(windSquared), planet.meanSeaLevelPressureHpa,
+          planet.gravityMs2, snowConductance)
+        inversion += stableIceShare * (iceInversion + 10 * dark * calm)
+      }
       const groundAirC = temperature + inversion - correction
       const wetCooling = rainMmPerMonth ? wetLandCoolingC(groundAirC, rainMmPerMonth[index], land,
         midmonthSun[month][row] * moisture.tropicalMonths[month][row]) : 0
@@ -251,7 +271,7 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
     monthlySeaLevelC, monthlyNearSurfaceC, monthlyInversionC, iceDomeHeightKm, iceCover, state, greenhouseForcingWm2,
     get monthlySeaIceFraction() {
       return monthlySeaIceFraction ??= iceEnabled
-        ? monthlyOceanIce(cycle, monthlySeaLevelC, landFraction, columns, frozenFraction, planet)
+        ? monthlyOceanIce(cycle, landFraction, columns, planet)
         : new Float64Array(months * points)
     },
   }

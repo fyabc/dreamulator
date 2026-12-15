@@ -1,3 +1,6 @@
+import {
+  advanceSeaIceCoverage as advanceCompactness, iceFusionHeatJPerM3, seaIceSpreadThicknessM as spreadIceThicknessM,
+} from '../climate-core/seaIcePhysics.ts'
 import { TRIPLE_POINT_K } from './moistColumn'
 import { snowFusionHeatJPerKg } from './precipitationPhase'
 import { minimumCoveredIceThicknessM, seaIceDensityKgPerM3, seawaterFreezingTemperatureK } from './seaIce'
@@ -8,12 +11,10 @@ const densityContrastKgPerM3 = seawaterDensityKgPerM3 - seaIceDensityKgPerM3
 const iceConductivityWPerMK = 2.03
 const snowConductivityWPerMK = 0.31
 const snowDensityKgPerM3 = 330
-const iceFusionHeatJPerM3 = 328_000 * seaIceDensityKgPerM3
 const skinHeatCapacityJPerM2K = minimumCoveredIceThicknessM * seaIceDensityKgPerM3 * 2070
 const maximumIceThicknessM = 9
 const smallestIceThicknessM = 1e-9
 const exposedIceFraction = 0.5
-const spreadIceThicknessM = 0.5
 
 export const stockOceanIcePhysics = {
   densityContrastKgPerM3, seawaterDensityKgPerM3, seaIceDensityKgPerM3, snowDensityKgPerM3, snowFusionHeatJPerKg,
@@ -43,14 +44,6 @@ export interface StockOceanIceConfig {
 export interface StockOceanIceForcing {
   readonly netSurfaceHeatWPerM2: Float64Array
   readonly snowfallKgPerM2PerS: Float64Array
-}
-
-/** Update continuous ice compactness from the change in ice thickness. */
-function advanceCompactness(before: number, oldThicknessM: number, thicknessM: number) {
-  if (thicknessM === 0) return 0
-  const changeM = thicknessM - oldThicknessM
-  return changeM >= 0 ? Math.min(1, before + (1 - before) * changeM / spreadIceThicknessM)
-    : Math.max(0, before + before * changeM / (2 * oldThicknessM))
 }
 
 /** Update one ice column's thickness, surface temperature and snow and return its ocean heat flux. */

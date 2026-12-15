@@ -8,6 +8,7 @@ export interface RainAnchor {
   divergentEastMs: Float64Array
   divergentNorthMs: Float64Array
   rowDiffusivity: Float64Array
+  rowMeridionalDiffusivity: Float64Array
   rate: Float64Array
   liftPerS: Float64Array
   saturationKgM2: Float64Array
@@ -86,7 +87,7 @@ function solveRainAnchor(
     }
     rainCarrierWind(anchor, water, east, north)
     solveSphericalHeat({ real: source, imag: zero }, rows, columns, zero, reaction,
-      anchor.rowDiffusivity, anchor.rowDiffusivity, 0, {
+      anchor.rowMeridionalDiffusivity, anchor.rowDiffusivity, 0, {
         relativeTolerance: 1e-4, cycleBudget: 4, initial: { real: guess, imag: zero },
         conservative: true, openFaces: anchor.openFaces,
         advection: { eastMs: east, northMs: north, velocityScale: 1, radiusM },

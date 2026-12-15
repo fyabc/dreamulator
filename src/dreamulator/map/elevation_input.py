@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -20,11 +21,14 @@ from .models import ElevationImportSource
 if TYPE_CHECKING:
     from pathlib import Path
 
+    import numpy as np
+
     from .importer import MetricImport
-    from .models import CVTMesh, ElevationImportProvenance
+    from .models import CVTMesh, ElevationImportProvenance, MapMetadata
 
 SOURCE_MANIFEST = "elevation_imports.yaml"
 _SOURCES = TypeAdapter(dict[str, ElevationImportSource])
+logger = logging.getLogger(__name__)
 
 
 def load_elevation_sources(path: Path | None) -> dict[str, ElevationImportSource]:
@@ -157,3 +161,93 @@ def sample_elevation_import(mesh: CVTMesh, imported: MetricImport) -> None:
         cell.water_class = "land" if imported.land[y, x] else "ocean"
     # The unassigned tectonic fields remain at mesh defaults. Only the climate water mask
     # is authoritative; the heightmap does not supply a tectonic history.
+    _sample_mean_land_elevation(mesh, imported.metres, imported.land)
+
+
+def _sample_mean_land_elevation(
+    mesh: CVTMesh, metres: np.ndarray, pixels_land: np.ndarray, *, gridline: bool = False
+) -> None:
+    """Assign dry pixels to Voronoi cells and integrate by spherical area in strips."""
+    import numpy as np
+    from scipy.spatial import cKDTree
+
+    from .pipeline_types import lonlat_to_xyz
+    from .water_bodies import resolve_land_mask
+
+    height, width = metres.shape
+    if gridline:
+        lat = np.linspace(90, -90, height)
+        edges = np.r_[90, (lat[1:] + lat[:-1]) / 2, -90]
+        lon = -180 + np.arange(width) * (360 / width)
+    else:
+        edges = np.linspace(90, -90, height + 1)
+        lat = (edges[1:] + edges[:-1]) / 2
+        lon = -180 + (np.arange(width) + 0.5) * (360 / width)
+    area_per_row = -np.diff(np.sin(np.radians(edges)))
+    # Use centres rather than the lower-precision Cartesian coordinates in legacy mesh files.
+    centres = lonlat_to_xyz(
+        np.array([cell.lon for cell in mesh.cells]), np.array([cell.lat for cell in mesh.cells])
+    )
+    tree = cKDTree(np.column_stack(centres))
+    area = np.zeros(mesh.num_cells)
+    height_moment = np.zeros(mesh.num_cells)
+    for first in range(0, height, 64):
+        y, x = np.nonzero(pixels_land[first : first + 64])
+        xy = lonlat_to_xyz(lon[x], lat[first + y])
+        cells = tree.query(np.column_stack(xy))[1]
+        weight = area_per_row[first + y]
+        area += np.bincount(cells, weights=weight, minlength=mesh.num_cells)
+        height_moment += np.bincount(
+            cells, weights=weight * metres[first + y, x], minlength=mesh.num_cells
+        )
+    land = resolve_land_mask(mesh.cells)
+    samples = land & (area > 0)
+    means = np.divide(height_moment, area, out=np.zeros_like(area), where=samples)
+    mesh.land_mean_elevation_m = [
+        float(value) if valid else None for value, valid in zip(means, samples, strict=True)
+    ]
+
+
+def legacy_elevation_image(mesh_path: Path) -> tuple[Path, MapMetadata, bool] | None:
+    """Resolve the locally paired raster for legacy point-sampled imports."""
+    from .layout import PlanetLayout
+    from .models import MapMetadata
+
+    folder = mesh_path.parent
+    layout = PlanetLayout.for_planet(folder.parent if folder.name == "mesh" else folder)
+    meta_path = layout.read_path("map_yaml")
+    if meta_path is None:
+        return None
+    try:
+        raw = yaml.safe_load(meta_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise ValueError("Invalid metadata for the source elevation image") from error
+    if not isinstance(raw, dict):
+        return None
+    gridline = raw.get("pipeline_version") == "etopo1-import"
+    if not gridline and not raw.get("elevation_import"):
+        # Generated terrain already provides representative elevations on the mesh.
+        return None
+    path = layout.read_path("exchange_png")
+    if path is None:
+        logger.warning("No source elevation image beside point-sampled mesh %s", mesh_path.name)
+        return None
+    return path, MapMetadata.model_validate(raw), gridline
+
+
+def sample_legacy_land_elevation(
+    mesh: CVTMesh, source: tuple[Path, MapMetadata, bool] | None
+) -> None:
+    """Populate an older point-sampled mesh for temperature projection."""
+    if mesh.land_mean_elevation_m is not None or source is None:
+        return
+
+    from .elevation_codec import decode_elevation
+
+    path, meta, gridline = source
+    heights = decode_elevation(path.read_bytes())
+    if heights.shape != (meta.height, meta.width):
+        raise ValueError("Elevation image dimensions do not match its map metadata")
+    heights *= meta.elevation_max_m - meta.elevation_min_m
+    heights += meta.elevation_min_m
+    _sample_mean_land_elevation(mesh, heights, heights > meta.sea_level_m, gridline=gridline)

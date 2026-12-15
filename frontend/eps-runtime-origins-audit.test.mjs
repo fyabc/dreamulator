@@ -12,6 +12,8 @@ test('registers every EPS runtime module and records transitive reachability by 
   assert.deepEqual(coverage.modules['src/eps/stockOceanIce.ts'], {
     sha256: audit.modules['src/eps/stockOceanIce.ts'], group: 'surface-reservoirs',
   })
+  assert.equal(coverage.modules['src/climate-core/seaIcePhysics.ts'].group, 'shared-sea-ice')
+  assert(coverage.entries.stockCoupled.includes('src/climate-core/seaIcePhysics.ts'))
   assert(coverage.entries.stockCoupled.includes('src/eps/stockCoupledStep.ts'))
   assert(coverage.entries.stockCoupled.includes('src/eps/spectralWebGpu.ts'))
   for (const modules of Object.values(coverage.entries)) {

@@ -307,6 +307,14 @@ $P_i=P_p w_i / (\sum_{i\in p} A_i w_i/\sum_{i\in p}A_i)$。
 输运相抵。降水随柱相对湿度非线性增大。第一遍求解使用当时的降水估算可蒸发的陆地水量，第二遍加入雪融水和
 土壤蓄水。海冰抑制其覆盖部分的海面蒸发。
 
+快核用斜压风暴增长率 $\sigma$ 和参考混合长度 $L=1100\ \mathrm{km}$ 估计风暴混合。东西向的风暴扩散为 $\sigma L^2$。南北向参考 Rhines 尺度。当涡旋的运动开始受科里奥利参数随纬度变化的控制时，涡旋跨纬度混合的距离受限。令 $f=2\Omega\sin\varphi$，$\beta=2\Omega\cos\varphi/R$，东向和北向扩散系数分别为
+
+$$
+D_x=D_0+\sigma L^2,\qquad D_y=D_0+\sigma\left[(1-w)L^2+w\min\left(L^2,\frac{\sigma L}{\beta}\right)\right],\qquad w=\frac{f^2}{f^2+(\beta L)^2}.
+$$
+
+这里 $\Omega$ 是自转角速度，$R$ 是行星半径，$\sigma L$ 是估算的涡旋速度，$D_0=600\,000\ \mathrm{m^2/s}$ 是基底混合。权重 $w$ 比较科里奥利参数和它在参考混合长度上的变化。在赤道附近，局地地转近似变弱，权重平滑降至零。这样施加的 Rhines 限制属于快核的区域平均近似。它保留了现行格边水量守恒，也继续用季节场做区域气候验收。 [快核混合系数](../../../frontend/src/climate-core/orogenRainForcing.ts) · [Held 与 Larichev 的涡旋混合尺度](https://arxiv.org/abs/ao-sci/9503001)
+
 地图降水另经地形分配和经验锋面降水订正，再通过对降水平方根插值来重建十二个月。水量账本的收敛阈值适用
 于粗网格求解阶段，地图订正后的水量须单独检查。[TypeScript 降水与水量账本](../../../frontend/src/climate-core/orogenRain.ts) ·
 [World Orogen 柱水汽参考](https://github.com/raguilar011095/planet_heightmap_generation/blob/47edc28acc17719b6bed03e211d20eb87441c2be/v2/js/climate/rain.js)

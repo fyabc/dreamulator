@@ -704,6 +704,10 @@ class CVTMesh(BaseModel):
         default_factory=list,
         description="All Voronoi cells",
     )
+    land_mean_elevation_m: list[float | None] | None = Field(
+        default=None,
+        description="Land-only area-mean elevation in cell order, when the source provides it",
+    )
     adjacency: dict[str, list[int]] = Field(
         default_factory=dict,
         description="Cell adjacency graph (cell_id as string → neighbor IDs)",

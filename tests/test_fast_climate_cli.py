@@ -60,3 +60,36 @@ def test_unsupported_fast_inputs_fail_without_python_fallback(tmp_path, monkeypa
             None,
             blocker,
         )
+
+
+def test_land_footprint_height_only_changes_projected_temperature() -> None:
+    import numpy as np
+
+    from dreamulator.map.fast_climate import solve_fast_climate
+    from dreamulator.map.models import CVTMesh, VoronoiCell
+    from dreamulator.map.pipeline_types import TerrainPipelineConfig
+
+    mesh = CVTMesh(
+        seed=1,
+        num_cells=2,
+        cells=[
+            VoronoiCell(id=0, lon=0, lat=0, x=1, elevation=700, water_class="land"),
+            VoronoiCell(id=1, lon=180, lat=0, x=-1, elevation=-200, water_class="ocean"),
+        ],
+    )
+    candidate = mesh.model_copy(update={"land_mean_elevation_m": [200.0, None]}, deep=True)
+    grids = []
+
+    def solve(surface, forcing):
+        grids.append(surface.copy())
+        packed = np.ones(85 * 360 * 180, dtype=np.float32)
+        return packed, {"seconds": 0, "rainMonthSeconds": 30 * 86400, "orogenEquinoxMonth": 0}
+
+    for case in (mesh, candidate):
+        solve_fast_climate(case, TerrainPipelineConfig(), None, 1, solve)
+    np.testing.assert_array_equal(grids[0], grids[1])
+    assert candidate.cells[0].temperature_C == 4.25
+    assert candidate.cells[1].temperature_C == mesh.cells[1].temperature_C
+    assert [cell.precipitation_mm for cell in candidate.cells] == [
+        cell.precipitation_mm for cell in mesh.cells
+    ]

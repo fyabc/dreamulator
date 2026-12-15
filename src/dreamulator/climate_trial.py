@@ -308,6 +308,7 @@ def compute_trial(
         fast_grid_solver,
         on_project=lambda: phase("fastProject"),
         climate_input=physical,
+        mesh_path=source.mesh_path,
     )
     phase("export")
     save_cvt_mesh(output / MESH_FILENAME, mesh)

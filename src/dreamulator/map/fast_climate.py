@@ -133,6 +133,7 @@ def solve_fast_climate(
     on_project: Callable[[], None] | None = None,
     co2_mole_fraction: float | None = None,
     climate_input: ClimateInput | None = None,
+    mesh_path: Path | None = None,
 ) -> dict[str, float]:
     """Prepare the spherical overlaps and write the solver's result back to the CVT mesh."""
     if mesh.num_cells == 0:
@@ -179,8 +180,22 @@ def solve_fast_climate(
     )
     t, p, slp, we, wn, oe, on, dp = monthly
     local_height, ocean_anomaly = static.T
-    # Keep the grid's mean land height while restoring differences within each CVT footprint.
-    t += ((local_height - above_sea_km) * config.lapse_rate_c_km)[:, None]
+    if mesh_path is not None and mesh.land_mean_elevation_m is None:
+        from .elevation_input import legacy_elevation_image, sample_legacy_land_elevation
+
+        sample_legacy_land_elevation(mesh, legacy_elevation_image(mesh_path))
+    target_height = above_sea_km
+    if mesh.land_mean_elevation_m is not None:
+        mean = np.asarray(mesh.land_mean_elevation_m, dtype=float)
+        if mean.shape != (mesh.num_cells,) or np.isinf(mean).any():
+            raise ValueError("Invalid land mean elevations for the climate mesh")
+        target_height = np.where(
+            is_land & np.isfinite(mean),
+            np.maximum((mean - config.sea_level_offset_m) / 1000, 0),
+            above_sea_km,
+        )
+    # The coarse field retains its original elevation reference.
+    t += ((local_height - target_height) * config.lapse_rate_c_km)[:, None]
     p *= np.float32(365.25 * 86400 / (_MONTHS * float(metadata["rainMonthSeconds"])))
     np.maximum(p, 0, out=p)
     _write_mesh_fields(mesh, config, is_land, t, p, slp, we, wn, oe, on, dp, ocean_anomaly)
@@ -229,6 +244,7 @@ def simulate_fast_climate(
     node: str,
     *,
     climate_input: ClimateInput | None = None,
+    mesh_path: Path | None = None,
 ) -> dict[str, float]:
     """Run the shared mesh adapter with a local Node process as the grid solver."""
     _console.print(f"  [dim]Prepare 360 × 180 climate grid from {mesh.num_cells:,} cells[/dim]")
@@ -246,6 +262,7 @@ def simulate_fast_climate(
         node_grid_solver(node),
         on_project=report_projection,
         climate_input=climate_input,
+        mesh_path=mesh_path,
     )
     timings["node_climate"] = timings.pop("solve_grid")
     timings["node_exchange"] = timings.pop("grid_exchange")

@@ -606,6 +606,12 @@ $B_n$ 表示温度变化引起的单位面积热量损失。$\mathcal L$ 表示�
 湿地与开阔海面可增加热带季节温度的蒸发阻尼。月中的近地气温还受到高程、风输送的位温和冬季逆温影响。
 这些闭合采用地球条件下的近似和经验参数，并在两个反馈阶段之间传递温度与积雪状态。[温度阶段](../../../frontend/src/climate-core/orogenTemperature.ts) · [North 与 Coakley，1979](https://faculty.washington.edu/battisti/589paleo2005/Papers/NorthCoakley.pdf) · [World Orogen 温度参考](https://github.com/raguilar011095/planet_heightmap_generation/blob/47edc28acc17719b6bed03e211d20eb87441c2be/v2/js/climate/temperature.js)
 
+#### 季节海冰的潜热预算
+
+快速气候用 $E=-\rho_i L_f h$ 表示每平方米海面的冰量。其中 $h$ 是按整个海面计的等效冰厚，$\rho_i L_f$ 是体积熔化潜热。覆盖率为 $c$ 时，覆冰区的实际厚度为 $h/c$。结冰时，开阔水面的等效热通量与经过冰层导热衰减的通量按面积合成。融冰时，只有覆冰区的等效热通量用于相变。每步用该热量更新 $E$ 和冰覆盖率，融尽时尚余的热量归于预先求得的海面热状态。
+
+等效热通量由快核的海面平滑温度给出。结冰和融化系数沿用经验度日响应，换算成以 W/m² 计的热通量后再推进潜热。零度是该等效温度的经验分界。每轨道月积分两步。经过四个周期的预热后，取第五个周期的十二个月覆盖率。此方法适用于快速诊断，其结果受输入温度及度日系数的适用范围限制。 [预算实现](../../../frontend/src/climate-core/orogenIceBudget.ts) · [Eisenman 与 Wettlaufer，2009](https://doi.org/10.1073/pnas.0806887106)
+
 #### 二氧化碳分压与辐射强迫
 
 快速核心接收 CO₂ 分压 `pco2Bar` 和行星总表压 `meanSeaLevelPressureHpa`。总表压须包含 CO₂。
@@ -670,6 +676,19 @@ Orogen 的季节雪反照率 0.325，以及常年冰雪和海冰反照率 0.60�
 光谱，两者分别为 0.303 和 0.525。温度求解用自己的雪冰覆盖率加权这些反照率，再计算吸收短波。
 季节冰雪覆盖、基础纬度反照率和陆地云仍由快速核心的原有机制求得。这是地球标定的两段光学近似。
 [快速核心冰雪反照率](../../../frontend/src/climate-core/orogenAlbedo.ts) · [ExoPlaSim 的双波段辐射](https://doi.org/10.1093/mnras/stac172)
+
+### 低日照冰雪的近地逆温
+
+日照很弱时，冰雪持续向天空散发长波。风弱且地面比上方冷时，稳定的空气抑制湍流回热，最贴近冰雪的空气可以冷很多。快核在最终 2 米气温中用雪面能量平衡估算这段降温。令 $T_a$ 为经高程订正的大尺度空气温度，$T_s$ 为雪面温度，求满足下式的降温 $Delta T=T_a-T_s\geq 0$。
+
+$$
+\varepsilon_s\sigma(T_s^4-\varepsilon_a T_a^4) =
+S_{\rm abs} + (K_s+K_h)\Delta T.
+$$
+
+$S_{\rm abs}$ 是按快核的光谱雪冰反照率计算的吸收短波。陆地冰雪发射率 $\varepsilon_s$ 取 0.99。下行长波采用单一有效吸收系数，$\varepsilon_a=1-\exp(-\kappa p_s/g)$，其中 $p_s$ 是按高程估算的当地气压。$\kappa=9.3\times10^{-5}\ \mathrm{m^2/kg}$ 是用 Concordia 三个极夜月份的辐射和低层气温估计的平均值。它是干冷冰盖的近似，云和水汽变化较大时精度会降低。 [雪盖辐射与雪下传热](https://doi.org/10.5194/tc-16-2183-2022) · [Concordia 辐射资料](https://doi.org/10.1594/PANGAEA.935421) · [逆温层顶温度与向下长波](https://doi.org/10.1017/S0954102013000096)
+
+雪下的等效导热系数 $K_s=\sqrt{kC\Omega/2}$ 来自均质雪层受周期温度扰动时的热响应。$k$ 取 0.25 W/(m·K)，体积热容量 $C$ 取 0.63 MJ/(m³·K)。用行星自转角速度 $\Omega$ 作为短时扰动的代理，并用 $T_a$ 作热交换参照。这一近似省去逐时雪温积分。$K_h$ 用近地风和 1 毫米雪面粗糙度计算中性湍流换热，再用非负的体积理查森数削弱回热。这里的理查森数衡量温差造成的稳定度相对于机械混合的强弱。求解用二分法，降温幅度乘冻结陆地比例、常年冰雪覆盖和低日照权重。薄层雪面降温用作 2 米气温订正。 [快核求解实现](../../../frontend/src/climate-core/orogenSnowInversion.ts) · [Louis 的稳定度方案](https://doi.org/10.1007/BF00117978) · [Dome C 的冬季逆温观测](https://doi.org/10.1002/qj.3450)
 
 ### 海陆热容量差（海洋性 vs 大陆性）
 

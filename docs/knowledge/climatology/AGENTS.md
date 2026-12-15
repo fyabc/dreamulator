@@ -3,8 +3,10 @@
 ## 已有文档
 
 - 快速气候核心的物理近似见[二维季节能量平衡](energy_balance.md#二维季节能量平衡)、[混合层供热](ocean_currents.md#季节风应力与混合层供热)与[柱水汽预算](precipitation.md#六个季节点的柱水汽预算)。
+- [低日照冰雪的近地逆温](energy_balance.md#低日照冰雪的近地逆温)说明雪面散热、雪下导热和稳定度对湍流回热的影响。
+- [季节海冰的潜热预算](energy_balance.md#季节海冰的潜热预算)说明快核如何根据开阔水和有冰面积分配结冰和融化热量。
 
-- `precipitation.md` 同时说明地形暴露的经验参数化、原生降水分量的面积守恒及线性地形雨的适用范围。
+- `precipitation.md` 同时说明 [快核风暴混合的自转约束](precipitation.md#六个季节点的柱水汽预算)、地形暴露的经验参数化、原生降水分量的面积守恒及线性地形雨的适用范围。
 
 - `energy_balance.md` — 能量平衡模型（EBM）、温室效应、1D EBM 经向温度分布、大陆度、副热带下沉增温及其干燥度门控（Hamon PET + UNEP AI）、季节 EBM、质量守恒水汽收支（完整方程：地形凝结 φ 衰减 + 冷阱上风路由 + 收敛哨兵）、土壤水桶（Manabe 1969，周期稳态）
 - `ocean_provinces.md` — Longhurst 海洋生物地球化学省份（海洋版 Köppen）

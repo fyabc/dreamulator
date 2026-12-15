@@ -269,13 +269,13 @@ export function prepareOceanHeating(
   return { depthM, coldBelowC, overturningWm2, coastal }
 }
 
-/** Add gyre and upwelling heat, then remove the monthly area-weighted ocean mean. */
+/** Add gyre and upwelling heat, then balance it by the actual sea area. */
 export function monthlyOceanHeating(
   grid: OceanGeometry, annual: ReturnType<typeof prepareOceanHeating>,
   stressEast: Float64Array, stressNorth: Float64Array, east: Float64Array, north: Float64Array,
   temperature: Float64Array,
 ) {
-  const { points, water, cosine, columns, dxM, dyM } = grid
+  const { points, water, waterAreaWeight, columns, dxM, dyM } = grid
   const flow = ekmanTransport(grid, stressEast, stressNorth)
   const { coastal, coldBelowC, overturningWm2 } = annual
   const coastalFlux = new Float64Array(points)
@@ -308,8 +308,9 @@ export function monthlyOceanHeating(
     const activation = Math.max(0, Math.min(1, (temperature[point] - 2) / 15))
     upwellingWm2[point] = -oceanHeatCapacityJm3K * rise * coldBelowC[point] * activation
     fluxWm2[point] = Math.max(-150, Math.min(150, advection[point] + upwellingWm2[point] + overturningWm2[point]))
-    total += cosine[row] * fluxWm2[point]
-    area += cosine[row]
+    const weight = waterAreaWeight[point]
+    total += weight * fluxWm2[point]
+    area += weight
   }
   const mean = area > 0 ? total / area : 0
   for (let point = 0; point < points; point++) {
