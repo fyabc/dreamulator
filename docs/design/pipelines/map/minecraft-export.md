@@ -46,11 +46,12 @@ tall 世界用原版 `dimension_type` datapack 突破高度；real-scale 下超�
 
 ## 4. 溯源护照
 
-`dreamulator_mc.json` 记录机器可读字段：world/branch/lat/lon/span_km/tier/profile/
+`dreamulator_mc.json` 记录机器可读字段：world/branch/lat/lon/span_km/span_km_y/tier/profile/
 conditioning_sha256/seed/horizontal_m_per_block/vertical_scale_m_per_block/sea_level_y/
 max_y/tall_world/climate_driven_biomes/rivers_cells/lake_cells/spawn/preview 路径。
-水平比例 = span_km×1000/blocks_x；F3 坐标与经纬度可逆换算依赖水平+垂直比例与窗口中心。
-`preview.png` 为水体深度染色 + NW 晕渲 + 树冠叠加的俯视图。
+导出栅格本就是矩形（blocks_x 与 blocks_z 各自由数组宽高推出），矩形窗口另记 span_km_y。
+像素间距各向同性，水平比例 = span_km×1000/blocks_x；F3 坐标与经纬度可逆换算依赖水平+垂直
+比例与窗口中心。`preview.png` 为水体深度染色 + NW 晕渲 + 树冠叠加的俯视图。
 
 ## 5. 已知限制
 

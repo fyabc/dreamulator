@@ -17,7 +17,7 @@
 | 气候实验台 | 可（发布世界 ≤20k 格、浏览器世界 ≤200k 格） | 可 | 可 | TS 快速气候核心 + Pyodide 网格；存分支/采纳仅 API |
 | 球体 3D + 天空星历 | 可（Pyodide worker 算天空） | 可 | 部分 | 星系邻域为静态 stub |
 | 2D 地图/图层/区域裁切 | 可 | 可 | 可 | 预导出 msgpack/PNG |
-| 地形细化 | 可（浏览器 ONNX + WebGPU，span 45–184 km、选区 ≤550 km） | 可（服务器 torch） | 可 | 服务器任务端点静态抛 notAvailable，浏览器路径替代 |
+| 地形细化 | 可（浏览器 ONNX + WebGPU，逐轴 span 45–184 km、选区 ≤550 km，支持矩形） | 可（服务器 torch，矩形需选输出档） | 可 | 服务器任务端点静态抛 notAvailable，浏览器路径替代 |
 | 水文/河流图层 | 不可 | 可 | 可 | numba 路由只有 Python，无 TS/WASM 实现 |
 | 文明地图 | 只读 | 全功能 | 全功能 | 写操作静态抛错 |
 | AI 叙述 | 不可（入口隐藏） | 可 | 可 | 服务器 LLM 调用 |
@@ -50,7 +50,13 @@ td-source/起始模板/气候求解器 zip。未覆盖：build 任务、参数�
 **已统一**：快速气候求解器只在 TS（`frontend/src/climate-core/`），Python 经
 `map/fast_climate.py` + `node_climate.mjs` 子进程消费，浏览器同模块；气候实验台同核；
 CVT 网格生成只有一份 Python 实现、浏览器经 Pyodide 运行；色标数据单源 `map/palettes.json`
-（前端经 vite alias 消费）。
+（前端经 vite alias 消费）。TD 窗口几何与条件装配配方只在 TS（`frontend/src/td-core/`），
+Python 经 `map/td_core.py` + `node_td.mjs` 子进程消费 plan/recipe、逐像素切线网格留
+parity 钉住的 numpy（`refinement_store.tangent_plane_latlon`），浏览器直接 import；
+配方常量单源 `td-core/tdRecipe.json`（lapse、p_cv epsilon、通道标度、padding、cond_snr、
+seed 界），画布 `DEFAULT_GENERATION` 与 `region_inputs` 均从中读取；浏览器 latent 归一化
+与 decoder low affine 由导出 manifest 单源（`export_td_web_models.py`）。详见
+[TD 细化核心](../map/td-refinement-core.md)。
 
 **孪生实现（常量手抄，漂移债）**：
 
@@ -58,7 +64,7 @@ CVT 网格生成只有一份 Python 实现、浏览器经 Pyodide 运行；色�
 |---|---|---|---|
 | Köppen 分类 | `engine/climate_physics.py` koppen_classify | `viewers/map/koppenDownscale.ts` | 阈值手抄（18/−3/−38/22 °C 等） |
 | Hamon PET / UCC 描述子 | `climate_physics.py`、`map/ucc.py` | `climate-core/uccDescriptors.ts` | 公式常量重复 |
-| TD 细化前后处理 | `media/terrain_refine.py`、`terrain_blend.py` | `packs/terrainConditions.ts`、`terrainBlend.ts` | 海平面递减率、coarse km、DCT blend、seed 界各抄一份；权重同族不同格式 |
+| TD blend 数学 | `media/terrain_blend.py`、`refinement_tiers.apply_preserve_detail` | `packs/terrainBlend.ts` | DCT/高斯高通 + 海岸 EDT 渐隐各一份；默认 redraw，blend 统一留 v2 |
 | 高程 PNG codec | `map/elevation_codec.py` | `packs/elevationRaster.ts` | 16 位量程与默认值重复 |
 | 窗口坐标换算 | `region_export.region_window` 逆 | `packs/packCoords.ts`（自认 frontend twin） | cos(lat) 缩放重复 |
 | 色标插值数学 | `map/palettes.py` | `colorScales.ts` | 要求逐字节同色，数学逐语言重写 |

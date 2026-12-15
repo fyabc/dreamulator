@@ -1,0 +1,80 @@
+# TD 细化核心（几何与条件装配单源）
+
+> 状态：已实现；立项日期：2026-12-15。
+> 现行实现：`frontend/src/td-core/`、`src/dreamulator/map/td_core.py`、`src/dreamulator/node_td.mjs`。
+> 原则正文在根 `AGENTS.md`「多端一致性」节；本文是 TD 细化几何与条件装配的单核心参考。
+
+## 为什么需要单核心
+
+地形细化（Terrain Diffusion，简称 TD）的窗口几何与条件装配曾在三处各写一份：全球画布链
+（`td_canvas_build.py` / `td_canvas_worker.py`）、仓库瓦片 worker（`refinement_tiers.py`）、
+浏览器 ONNX 路径（`packs/terrainConditions.ts` / `terrainTiles.ts` / `terrainRefinement.ts`）。
+三份实现已经漂移：海平面温度的参考高度各不相同（画布用 mesh 块均值、仓库用 truth 格心、
+浏览器用最近 mesh 格），降水变率（p_cv）的近零保护阈值有 1e-9 与 1e-3 两种，浏览器的
+latent 归一化均值/标准差与 decoder 低频仿射常量直接硬编码在 TypeScript 里。矩形选区支持
+若继续在三处各补一遍，只会加重漂移。因此把几何与配方收成一个核心，矩形支持在核心里落一次。
+
+## 核心的权属
+
+核心住在 `frontend/src/td-core/`，自包含、不 import 目录外的模块，因此可以原样打进 wheel。
+它拥有三层：
+
+- **几何**（`tdGeometry.ts`）：方位等距（azimuthal equidistant）切平面投影的逆与正、五图全局
+  网格（赤道带、南北中纬带、两极冠）、chart 选择、经纬度与连续 cell 坐标互转、边界纬度混合
+  权重（smoothstep ramp 加 L2 归一）、逐像素切线网格的标量参考 `tangentGridPoint`。
+- **窗口计划**（`tdWindow.ts`）：条件场粗格边长 `conditionSide`（half-to-even 舍入、下限 2）、
+  瓦片覆盖 `coveringTiles`、浏览器三阶段瓦片计划 `makeStagePlan`、仓库窗口计划 `windowPlan`。
+- **条件装配配方**（`tdConditioning.ts` + `tdRecipe.json`）：温度递减率、海平面温度参考、
+  降水变率，以及机器可读的配方描述子。常量单源是 `tdRecipe.json`：通道序与内标度、lapse
+  系数、p_cv epsilon、edge padding、cond 默认值、cond_snr、seed 界、coarse km、band edges、
+  overlap、tile stride、海平面参考策略。
+
+`tdRecipe.ts` 是 `tdRecipe.json` 的类型化镜像。Node 原生 TypeScript 加载 JSON 需要 import
+attribute，Vite 用 plain import，同一语法无法两端通用，所以浏览器与 Node 桥 import 这个镜像，
+Python 直接读 JSON。parity 测试（`tdCore.test.ts` 与 `test_td_core_parity.py`）断言镜像与
+JSON 逐字段相等，两边永不漂移。
+
+## 矩形原生与各向同性不变量
+
+矩形窗口就是覆盖该区域的 M×N 个方形瓦片：单个瓦片的 TD 渲染过程完全不变，变的只是瓦片的
+选择与排列。模型只要求单瓦片方形（coarse 64²、latent 64²、decoder 512²），矩形窗口是方形
+瓦片的矩形排列，模型兼容。
+
+核心保持**像素间距各向同性**：span_x/n_x == span_y/n_y。x 轴定义间距，y 轴像素数由
+`round(span_y / pitch)` 推出，y 跨度吸附到整像素（半像素容差）。这样方形瓦片无缝铺满矩形，
+水文阈值、MC 水平比例、TD 条件数学继续用标量 pitch，不需要把面积公式泛化到各向异性像素。
+`validateWindow` 与 `tangent_plane_latlon` 都拒绝真正各向异性的请求。
+
+## 三端消费方式
+
+- **浏览器**直接 import 核心模块。`packCoords` 的 AEQ 分支、`refinementGrid` 的 chart 几何、
+  `terrainConditions` 的 lapse/side、`terrainTiles` 的 coveringTiles/stage 计划都委托核心。
+- **Python** 经 `map/td_core.py` 消费。配方常量直读 `tdRecipe.json`（运行时不需要 Node）；
+  窗口计划、chart spec、标量参考经 `node_td.mjs` 这个小 JSON 桥（镜像 `node_climate.mjs`，
+  Node ≥ 22.18 原生 TS）。仓库的热路径 `query_window` 直接用 numpy，不依赖 Node；只有计划
+  校验与 parity 用桥。Node 缺失时计划回退到 parity 钉住的 numpy 计算并记日志。
+- **逐像素切线网格留 numpy**（`refinement_store.tangent_plane_latlon`），镜像核心的标量
+  `tangentGridPoint`，由 `test_td_core_parity.py` 钉住一致。把逐像素网格搬过 IPC 会为 1024²
+  窗口搬运上百 MB 经纬度去替代几毫秒的 numpy 计算，主导交互预览，违反 IO 与物理分账；拼接层
+  本就矩形原生，搬它无收益。这与快速气候核心「重核 TS、numpy 投影 glue 留 Python」一致。
+
+模型运行时本身保持双实现（服务器 torch WorldPipeline、浏览器 ONNX 手写采样器），这是原则 2
+允许的「权重 pin 加 parity」双实现，不收成一个。
+
+## 标定决定
+
+- **海平面温度参考统一为 truth 高程@条件格心**（仓库口径）。浏览器 `worldTerrainSource`
+  携带原始地表均温，由 `prepareTerrainConditions` 按网格高程（有 native 时为 truth）归算到
+  海平面。画布链保留 mesh 块均值口径，在配方描述子里声明为 per-chain 分歧。
+- **p_cv epsilon 统一 1e-3**（仓库口径），`region_inputs.conditioning_fields` 与
+  `refinement_grid._load_climate_cells` 都从配方读取。只影响月均降水低于 0.001 mm 的极干格。
+- **浏览器 latent 归一化与 decoder low affine 由导出 manifest 单源**。`export_td_web_models.py`
+  把 `latentMeans`/`latentStds`/`decoderLowScale`/`decoderLowOffset` 写进 manifest（值取自 TD
+  推理代码的 `COND_INPUT_MEAN/STD` 与 `LOWFREQ_STD/MEAN`）；`terrainRefinement.ts` 直读这些
+  字段，不再硬编码。90m/30m bundle 已重导出并重发布，pinned digest 同步更新。
+
+## 验收
+
+parity 测试覆盖切线网格（方形与矩形）、cell 映射、边界权重、conditionSide 舍入、lapse、
+海平面温度、窗口计划 Node 与 numpy 一致、矩形 stage 瓦片仍方形。前端 `tdCore.test.ts` 覆盖
+镜像与 JSON 相等、几何往返、矩形计划与配方。矩形选区的静态页走查见执行台与能力矩阵。

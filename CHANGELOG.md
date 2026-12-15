@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 区域选区支持矩形：网址接受四段矩形窗口（纬度、经度、宽度、高度），方形仍发三段；角点拖拽各轴独立增长（去掉方形锁），面板提供宽度与高度输入，球面着色器与相机按逐轴比例和半对角取景。矩形贯穿仓库查询、细化任务、浏览器 TD 运行、项目存储与导出；像素间距保持各向同性，y 跨度吸附到整像素。仓库矩形细化需选输出档，区域包与画布裁窗仍为方形。
+- TD 窗口几何与条件装配收成单核心 `frontend/src/td-core/`：浏览器直接 import，Python 经 `map/td_core.py` + `node_td.mjs` 子进程消费计划与配方，逐像素切线网格留 parity 钉住的 numpy。配方常量单源 `tdRecipe.json`（lapse、p_cv epsilon、通道标度、padding、cond_snr、seed 界），画布与区域输入均从中读取。
+- 标定统一：海平面温度参考统一为 truth 高程@条件格心（画布保留 mesh 块均值并声明分歧），p_cv 近零保护阈值统一 1e-3。浏览器 latent 归一化与 decoder 低频仿射常量改由导出 manifest 单源，90m/30m 模型包重导出并重发布、pinned 摘要同步更新。
+
 ## [1.5.1] — 2026-12-14
 
 - 修复区域地图在真值高程图（静态站约 29 MB）或其兜底交换图下载期间显示错误语气的「无法读取此选区对应的全球高程图」的问题：高程源现在暴露 pending 状态，下载期间显示加载态，缺失提示只用于真实失败。
