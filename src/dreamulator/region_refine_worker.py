@@ -75,6 +75,7 @@ def _refine_repository(work: dict[str, Any], root: Path) -> None:
         tier_id=tier.tier_id,
         output_m=tier.output_m,
         cond_dir=cond_dir,
+        span_km_y=work.get("span_km_y"),
         on_block=lambda done, total: progress("preparing", done, total, "blocks"),
     )
     cache_root = repo_dir / "td-cache" / tier.tier_id / "default"
@@ -89,7 +90,9 @@ def _refine_repository(work: dict[str, Any], root: Path) -> None:
     )
     # The store only calls the provider for tiles it does not have yet, so the
     # missing-tile count is exactly the work this run will do.
-    needed = store.window_tiles(work["lat"], work["lon"], work["span_km"])
+    needed = store.window_tiles(
+        work["lat"], work["lon"], work["span_km"], span_km_y=work.get("span_km_y")
+    )
     total = sum(
         1
         for chart, pairs in needed.items()
@@ -114,6 +117,7 @@ def _refine_repository(work: dict[str, Any], root: Path) -> None:
         tier_id=tier.tier_id,
         profile_id="default",
         provider=provider,
+        span_km_y=work.get("span_km_y"),
     )
     (root / "result.json").write_text(
         json.dumps(

@@ -93,8 +93,11 @@ def monthly_runoff_shape(
 
 def conditioning_fields(heights: np.ndarray, t: np.ndarray, p: np.ndarray) -> dict[str, np.ndarray]:
     """TD's five fields, from co-registered surface height and monthly climate."""
+    from .td_core import recipe_constants
+
     if t.shape != p.shape or t.shape[:-1] != heights.shape or t.shape[-1] != 12:
         raise ValueError("conditioning climate must share the elevation grid and have 12 months")
+    eps = float(recipe_constants()["precipitationCvEpsilonMm"])
     mean_p = p.mean(axis=-1)
     return {
         "elevation_m": heights,
@@ -102,14 +105,22 @@ def conditioning_fields(heights: np.ndarray, t: np.ndarray, p: np.ndarray) -> di
         "temperature_std_c": t.std(axis=-1),
         "precipitation_total_mm": p.sum(axis=-1),
         "precipitation_cv_pct": np.where(
-            mean_p > 1e-9, p.std(axis=-1) / np.maximum(mean_p, 1e-9) * 100.0, 0.0
+            mean_p > eps, p.std(axis=-1) / np.maximum(mean_p, eps) * 100.0, 0.0
         ),
     }
 
 
 def td_temperature_lapse_c_per_m(annual_precipitation_mm: np.ndarray) -> np.ndarray:
-    """The existing precipitation-dependent terrain-conditioning convention."""
-    return np.clip(-6.5 + 0.0015 * annual_precipitation_mm, -9.8, -4.0) / 1000.0
+    """Precipitation-dependent lapse rate, sourced from the shared TD recipe."""
+    from .td_core import recipe_constants
+
+    lapse = recipe_constants()["lapse"]
+    base = float(lapse["base"])
+    slope = float(lapse["precipSlope"])
+    clip_min = float(lapse["clipMin"])
+    clip_max = float(lapse["clipMax"])
+    per_m = float(lapse["perM"])
+    return np.clip(base + slope * annual_precipitation_mm, clip_min, clip_max) * per_m
 
 
 def write_refinement_inputs(

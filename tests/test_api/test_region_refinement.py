@@ -139,8 +139,10 @@ def test_pack_preflight(setup, monkeypatch):
     response = client.post(f"{PREFIX}/plan", json=PACK_SOURCE)
     assert response.json() == {
         "span_km": 100,
+        "span_km_y": None,
         "input_px": 256,
         "output_px": 512,
+        "output_px_y": None,
         "native_scale_km": 0.5,
         "mode": "redraw",
         "native_resolution_km": None,
@@ -371,6 +373,53 @@ def test_world_plan_takes_its_source_scale_from_the_truth_raster(setup, tmp_path
     # With one, it is the raster's row spacing, as `region pack` records it.
     scale = client.post(f"{PREFIX}/plan", json=request).json()["native_scale_km"]
     assert scale == pytest.approx(math.pi * 6816.97 / 4096)
+
+
+def _rect_world(tmp_path, monkeypatch):
+    monkeypatch.setenv("DREAMULATOR_DATA_DIR", str(tmp_path))
+    world = tmp_path / "test-rect"
+    maps = world / "maps" / "planet_gaia"
+    (maps / "climate").mkdir(parents=True)
+    (world / "world.yaml").write_text("name: test-rect\n", encoding="utf-8")
+    (maps / "cvt_mesh.json").touch()
+    (maps / "climate" / "climate_monthly.msgpack").touch()
+    terrain = maps / "terrain"
+    terrain.mkdir()
+    (terrain / "truth.json").write_text(
+        json.dumps({"width": 8192, "height": 4096}), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        routes.MapManager, "get_map_metadata", lambda *_: SimpleNamespace(voronoi_num_cells=200_000)
+    )
+    monkeypatch.setattr(routes, "read_radius_km", lambda *_: 6816.97)
+    return {
+        "kind": "world",
+        "world": "test-rect",
+        "planet": "planet_gaia",
+        "lat": 45,
+        "lon": -123,
+        "span_km": 200,
+        "span_km_y": 120,
+    }
+
+
+def test_world_rectangular_without_tier_is_rejected(setup, tmp_path, monkeypatch):
+    client, _, _, _ = setup
+    request = _rect_world(tmp_path, monkeypatch)
+    response = client.post(f"{PREFIX}/plan", json=request)
+    assert response.status_code == 422
+    assert "choose an output tier" in response.json()["detail"]
+
+
+def test_world_rectangular_repo_plan_has_dual_output(setup, tmp_path, monkeypatch):
+    client, _, _, _ = setup
+    request = {**_rect_world(tmp_path, monkeypatch), "tier": "90m"}
+    response = client.post(f"{PREFIX}/plan", json=request)
+    assert response.status_code == 200, response.text
+    plan = response.json()
+    assert plan["span_km_y"] == 120
+    assert plan["output_px_y"] < plan["output_px"]
+    assert plan["output_px_y"] > 0
 
 
 def test_starting_during_another_job_names_the_busy_slot(setup, monkeypatch):

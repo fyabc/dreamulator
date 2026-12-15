@@ -130,6 +130,35 @@ def test_provenance_passport_records_window_and_scales(tmp_path: Path) -> None:
     assert passport["lat"] == 10.0
 
 
+def test_rectangular_export_blocks_and_provenance(tmp_path: Path) -> None:
+    elev = np.full((32, 64), 120.0, dtype=np.float32)
+    summary = export_elevation_to_minecraft(
+        elev,
+        tmp_path / "mc_rect",
+        lat=10.0,
+        lon=40.0,
+        span_km=5.76,
+        span_km_y=2.88,
+        tier="90m",
+        trees=False,
+    )
+    assert summary.blocks_x == 64
+    assert summary.blocks_z == 32
+    assert summary.chunks_x == 4
+    assert summary.chunks_z == 2
+    assert summary.span_km == 5.76
+    assert summary.span_km_y == 2.88
+    # Isotropic pitch: horizontal scale derives from the x axis.
+    assert summary.horizontal_m_per_block == 90.0
+    import json
+
+    passport = json.loads(
+        (tmp_path / "mc_rect" / "dreamulator_mc.json").read_text(encoding="utf-8")
+    )
+    assert passport["span_km_y"] == 2.88
+    assert (tmp_path / "mc_rect" / "region" / "r.0.0.mca").is_file()
+
+
 def test_ore_pattern_depends_on_seed(tmp_path: Path) -> None:
     elev = np.full((32, 32), 400.0, dtype=np.float32)
     a = export_elevation_to_minecraft(elev, tmp_path / "a", seed=1, trees=False)

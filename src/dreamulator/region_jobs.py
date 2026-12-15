@@ -33,8 +33,10 @@ logger = logging.getLogger(__name__)
 
 class RegionPlan(BaseModel):
     span_km: float
+    span_km_y: float | None = None
     input_px: int
     output_px: int
+    output_px_y: int | None = None
     native_scale_km: float | None
     mode: RefinementMode = RefinementMode.REDRAW
     native_resolution_km: float | None = None
@@ -197,6 +199,7 @@ class RegionJobs:
                     "lat": job.plan.center_lat,
                     "lon": job.plan.center_lon,
                     "span_km": job.plan.span_km,
+                    "span_km_y": job.plan.span_km_y,
                     "limit": RSS_LIMIT,
                 }
             ),

@@ -19,6 +19,15 @@ from terrain_diffusion.scheduler.dpmsolver import EDMDPMSolverMultistepScheduler
 _CONV2D = torch.nn.functional.conv2d
 _STAGES = {"coarse": (64, 11, 6), "base": (64, 5, 5), "decoder": (512, 5, 1)}
 
+# Fixed TD model constants the browser inference needs, emitted into the manifest so
+# the browser reads them from one source instead of hardcoding. They mirror the TD
+# inference code: COND_INPUT_MEAN/STD (base-model conditioning normalization) and
+# LOWFREQ_STD/MEAN (decoder low-frequency elevation affine) in world_pipeline.py.
+_LATENT_MEANS = [14.99, 11.65, 15.87, 619.26, 833.12, 69.40, 0.66]
+_LATENT_STDS = [21.72, 21.78, 10.40, 452.29, 738.09, 34.59, 0.47]
+_DECODER_LOW_SCALE = 38.6
+_DECODER_LOW_OFFSET = -31.4
+
 
 def _static_padding(value, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
     if isinstance(padding, (tuple, list)) and len(padding) == 1:
@@ -108,6 +117,10 @@ def export_bundle(snapshot: Path, output: Path, device: str) -> None:
         "stds": world.kwargs["coarse_stds"],
         "residualMean": world.kwargs["residual_mean"],
         "residualStd": world.kwargs["residual_std"],
+        "latentMeans": _LATENT_MEANS,
+        "latentStds": _LATENT_STDS,
+        "decoderLowScale": _DECODER_LOW_SCALE,
+        "decoderLowOffset": _DECODER_LOW_OFFSET,
         "models": models,
     }
     manifest_path = output / "manifest.json"

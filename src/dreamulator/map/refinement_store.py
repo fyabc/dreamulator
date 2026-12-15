@@ -90,11 +90,28 @@ def tangent_plane_latlon(
     radius_km: float,
     span_km: float,
     n_px: int,
+    *,
+    span_km_y: float | None = None,
+    n_px_y: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Local isotropic tangent-plane grid ``(n_px, n_px)`` in ``(lat_deg, lon_deg)``."""
+    """Local tangent-plane grid ``(n_px_y, n_px)`` in ``(lat_deg, lon_deg)``.
+
+    Row 0 is north, col 0 is west. The pixel pitch is isotropic: when a rectangular
+    window is given (``span_km_y``/``n_px_y``), ``span_km/n_px`` must equal
+    ``span_km_y/n_px_y`` so square TD tiles tile the rectangle seamlessly. Defaults
+    reproduce the square ``(n_px, n_px)`` grid. This is the numpy adapter mirroring
+    the shared core's scalar ``tangentGridPoint`` (pinned by test_td_core_parity).
+    """
+    span_y = span_km if span_km_y is None else span_km_y
+    n_y = n_px if n_px_y is None else n_px_y
     px_km = span_km / n_px
-    coords = (np.arange(n_px, dtype=np.float64) - (n_px - 1) / 2.0) * px_km
-    ex, ny = np.meshgrid(coords, -coords)
+    if abs(span_y - n_y * px_km) > px_km / 2 + 1e-6:
+        raise ValueError(
+            "Rectangular window must keep isotropic pixel pitch (span_y snaps to n_y whole pixels)"
+        )
+    coords_x = (np.arange(n_px, dtype=np.float64) - (n_px - 1) / 2.0) * px_km
+    coords_y = (np.arange(n_y, dtype=np.float64) - (n_y - 1) / 2.0) * px_km
+    ex, ny = np.meshgrid(coords_x, -coords_y)
     rho = np.hypot(ex, ny)
     c_ang = rho / radius_km
     lat0 = math.radians(lat0_deg)
@@ -309,12 +326,19 @@ class RefinementStore:
         span_km: float,
         *,
         output_px: int | None = None,
+        output_px_y: int | None = None,
+        span_km_y: float | None = None,
         band_km: float = 20.0,
     ) -> dict[str, list[tuple[int, int]]]:
         """Tile coordinates a window touches, per chart, without reading tiles."""
         px_km = self.grid.coarse_km / self.pixels_per_cell
         n_px = output_px if output_px is not None else max(32, int(round(span_km / px_km)))
-        t_lat, t_lon = tangent_plane_latlon(lat_deg, lon_deg, self.grid.radius_km, span_km, n_px)
+        span_y = span_km if span_km_y is None else span_km_y
+        pitch = span_km / n_px
+        n_px_y = output_px_y if output_px_y is not None else max(32, int(round(span_y / pitch)))
+        t_lat, t_lon = tangent_plane_latlon(
+            lat_deg, lon_deg, self.grid.radius_km, span_km, n_px, span_km_y=span_y, n_px_y=n_px_y
+        )
         weights = self.grid.boundary_weights(t_lat, band_km=band_km)
         active = [cid for cid, w in weights.items() if float(w.max()) > 0.0]
         if not active:
@@ -349,6 +373,7 @@ class RefinementStore:
         tier_id: str,
         output_m: float,
         cond_dir: Path,
+        span_km_y: float | None = None,
         on_block: Callable[[int, int], None] | None = None,
     ) -> int:
         """Prepare the conditioning blocks a window needs; returns blocks written."""
@@ -359,7 +384,7 @@ class RefinementStore:
             prepare_conditioning_blocks,
         )
 
-        needed = self.window_tiles(lat_deg, lon_deg, span_km)
+        needed = self.window_tiles(lat_deg, lon_deg, span_km, span_km_y=span_km_y)
         manifest = load_blocks_manifest(cond_dir)
         fingerprint = conditioning_fingerprint(planet_dir, coarse_km=self.grid.coarse_km)
         if manifest is not None and fingerprint_matches(manifest, fingerprint):
@@ -456,19 +481,28 @@ class RefinementStore:
         profile_id: str,
         provider: TileProvider,
         output_px: int | None = None,
+        output_px_y: int | None = None,
+        span_km_y: float | None = None,
         blend_boundaries: bool = True,
         band_km: float = 20.0,
         cache_tiles: bool = True,
     ) -> WindowQueryResult:
         """Query an arbitrary tangent-plane window, reusing cached tiles on disk.
 
-        ``cache_tiles=False`` bypasses the tile store entirely (always calls the
+        A rectangular window is given by ``span_km_y`` (and optionally ``output_px_y``);
+        the pixel pitch stays isotropic (span_km/n_px), the y extent snapping to whole
+        pixels. ``cache_tiles=False`` bypasses the tile store entirely (always calls the
         provider, never writes): the store caches refined *elevation* products,
         so conditioning-channel queries must not read or pollute it.
         """
         px_km = self.grid.coarse_km / self.pixels_per_cell
         n_px = output_px if output_px is not None else max(32, int(round(span_km / px_km)))
-        t_lat, t_lon = tangent_plane_latlon(lat_deg, lon_deg, self.grid.radius_km, span_km, n_px)
+        span_y = span_km if span_km_y is None else span_km_y
+        pitch = span_km / n_px
+        n_px_y = output_px_y if output_px_y is not None else max(32, int(round(span_y / pitch)))
+        t_lat, t_lon = tangent_plane_latlon(
+            lat_deg, lon_deg, self.grid.radius_km, span_km, n_px, span_km_y=span_y, n_px_y=n_px_y
+        )
 
         primary = self.grid.select_chart(lat_deg)
         primary_spec = self.grid.chart(primary)

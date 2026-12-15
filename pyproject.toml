@@ -109,6 +109,7 @@ packages = ["src/dreamulator"]
 [tool.hatch.build.targets.wheel.force-include]
 "frontend/src/climate-core" = "dreamulator/_node_climate/climate-core"
 "frontend/src/eps/stellarForcing.ts" = "dreamulator/_node_climate/eps/stellarForcing.ts"
+"frontend/src/td-core" = "dreamulator/_node_td/td-core"
 
 [tool.uv.workspace]
 members = ["packages/*"]

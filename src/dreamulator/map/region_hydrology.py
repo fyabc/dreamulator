@@ -129,16 +129,24 @@ def conditioning_climate_sha(cond_dir: Path) -> str:
 
 
 def window_fingerprint(
-    elev_m: np.ndarray, lat: float, lon: float, span_km: float, climate_sha: str = ""
+    elev_m: np.ndarray,
+    lat: float,
+    lon: float,
+    span_km: float,
+    climate_sha: str = "",
+    *,
+    span_km_y: float | None = None,
 ) -> str:
     """Cache key of one window: elevation bytes + geometry + conditioning fingerprint.
 
     The conditioning sha makes a rebuilt climate field invalidate stored hydrology
-    even when the elevation is unchanged.
+    even when the elevation is unchanged. ``span_km_y`` distinguishes rectangular
+    windows; it defaults to ``span_km`` so square keys stay stable.
     """
+    span_y = span_km if span_km_y is None else span_km_y
     digest = hashlib.sha256()
     digest.update(np.ascontiguousarray(elev_m, dtype="<f4").tobytes())
-    digest.update(f"{lat:.4f}|{lon:.4f}|{span_km:.3f}|{climate_sha}".encode())
+    digest.update(f"{lat:.4f}|{lon:.4f}|{span_km:.3f}|{span_y:.3f}|{climate_sha}".encode())
     return digest.hexdigest()[:16]
 
 

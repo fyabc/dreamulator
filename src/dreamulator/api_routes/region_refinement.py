@@ -68,6 +68,7 @@ class RegionSelection(ProcessingOptions):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     span_km: float = Field(gt=0)
+    span_km_y: float | None = Field(default=None, gt=0)
     input_px: Literal[256, 512, 1024] = 512
     """Fixed repository tier; when set the job writes tiles into the global store."""
     tier: Literal["90m", "30m"] | None = None
@@ -146,6 +147,7 @@ def _plan(
     td = _environment(source.mode, starting=starting)
     override = os.environ.get("DREAMULATOR_PACKS_DIR")
     native: float | None = None
+    span_y: float | None = None
     if isinstance(source, RegionPackSource):
         pack = _pack_dir(source.pack)
         meta = _input_meta(pack)
@@ -192,8 +194,11 @@ def _plan(
             raise HTTPException(422, "This selection needs monthly climate from a world build")
         radius = read_radius_km(map_dir, world)
         span = source.span_km
+        span_y = source.span_km_y if source.span_km_y is not None else span
         try:
             region_window(source.lat, source.lon, span, radius)
+            if span_y != span:
+                region_window(source.lat, source.lon, span_y, radius)
             retained = world_elevation_source(world, source.branch, source.planet)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -209,6 +214,10 @@ def _plan(
             else round(radius * math.sqrt(4 * math.pi / meta_world.voronoi_num_cells), 2)
         )
         repo_tier = source.tier
+        if repo_tier is None and span_y != span:
+            raise HTTPException(
+                422, "Rectangular selections refine into the repository; choose an output tier"
+            )
         if repo_tier is not None:
             if source.mode not in (RefinementMode.REDRAW, RefinementMode.BLEND):
                 raise HTTPException(422, "Repository refinement supports redraw and blend only")
@@ -235,6 +244,8 @@ def _plan(
         ]
         if source.branch is not None:
             args.extend(("--branch", source.branch))
+        if span_y != span:
+            args.extend(("--span-km-y", str(span_y)))
         work = RegionWork(
             Path(override).resolve() if override else world / "packs",
             td,
@@ -242,6 +253,11 @@ def _plan(
             repo_planet=map_dir if repo_tier is not None else None,
         )
     if not 0 < span <= MAX_SPAN_KM:
+        raise HTTPException(
+            422, f"Choose a window no larger than {MAX_SPAN_KM} km for web refinement"
+        )
+    span_y = span if span_y is None else span_y
+    if not 0 < span_y <= MAX_SPAN_KM:
         raise HTTPException(
             422, f"Choose a window no larger than {MAX_SPAN_KM} km for web refinement"
         )
@@ -253,9 +269,12 @@ def _plan(
     if repo_tier is not None:
         from dreamulator.map.refinement_tiers import get_tier
 
-        output_px = max(64, min(4096, round(span * 1000.0 / get_tier(repo_tier).output_m)))
+        output_m = get_tier(repo_tier).output_m
+        output_px = max(64, min(4096, round(span * 1000.0 / output_m)))
+        output_px_y = max(64, min(4096, round(span_y * 1000.0 / output_m)))
     else:
         output_px = pixels * REFINE_FACTOR
+        output_px_y = output_px
     pixel_km = span / output_px
     if source.mode == RefinementMode.BLEND and spacing is None:
         if native is None:
@@ -269,8 +288,10 @@ def _plan(
         raise HTTPException(422, "Enter a smaller native spacing or set a preserve wavelength")
     return RegionPlan(
         span_km=span,
+        span_km_y=span_y if span_y != span else None,
         input_px=pixels,
         output_px=output_px,
+        output_px_y=output_px_y if output_px_y != output_px else None,
         native_scale_km=native,
         mode=source.mode,
         native_resolution_km=spacing,

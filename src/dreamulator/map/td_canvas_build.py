@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 from . import td_canvas as tc
 from .astronomy_inputs import load_astronomy as load_astronomy
 from .region_inputs import td_temperature_lapse_c_per_m
+from .td_core import recipe_constants
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,11 +54,11 @@ DEFAULT_GENERATION: dict[str, Any] = {
     "model": "xandergos/terrain-diffusion-90m",
     "model_revision": "2bb1a93141140040091d44f0770d4ba22c8cf145",
     "td_commit": "e8dcb4b1a834ab2f6b1a6f5256ed7c9f2f3e8230",
-    "seed": 42,
-    "cond_snr": [0.2, 0.2, 1.0, 0.2, 1.0],
+    "seed": recipe_constants()["seed"]["default"],
+    "cond_snr": list(recipe_constants()["condSnr"]),
     "dtype": "fp32",
     "torch_compile": True,
-    "edge_padding_cells": 64,
+    "edge_padding_cells": recipe_constants()["edgePaddingCells"],
 }
 LAYOUT_FORMAT = "td-canvas-layout-v1"
 #: Recorded in canvas.json: how the height conditioning base was sampled (``antialiased_height``).

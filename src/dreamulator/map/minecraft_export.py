@@ -255,6 +255,7 @@ class MinecraftExportSummary:
     lat: float | None = None
     lon: float | None = None
     span_km: float | None = None
+    span_km_y: float | None = None
     tier: str | None = None
     profile: str | None = None
     conditioning_sha256: str | None = None
@@ -890,6 +891,7 @@ def export_elevation_to_minecraft(
     lat: float | None = None,
     lon: float | None = None,
     span_km: float | None = None,
+    span_km_y: float | None = None,
     tier: str | None = None,
     profile: str | None = None,
     conditioning_sha256: str | None = None,
@@ -1144,6 +1146,7 @@ def export_elevation_to_minecraft(
         lat=lat,
         lon=lon,
         span_km=span_km,
+        span_km_y=span_km_y if span_km_y is not None else span_km,
         tier=tier,
         profile=profile,
         conditioning_sha256=conditioning_sha256,

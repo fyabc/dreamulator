@@ -136,6 +136,10 @@ def region_refine(
     lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
     lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
     span_km: Annotated[float, typer.Option("--span-km", help="Window width/height in km.")] = 120.0,
+    span_km_y: Annotated[
+        float | None,
+        typer.Option("--span-km-y", help="Window north-south extent in km (rectangular)."),
+    ] = None,
     tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "90m",
     profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
     seed: Annotated[int, typer.Option("--seed", help="Random seed for TD synthesis.")] = 42,
@@ -207,6 +211,7 @@ def region_refine(
         tier_id=tier_spec.tier_id,
         output_m=tier_spec.output_m,
         cond_dir=cond_dir,
+        span_km_y=span_km_y,
     )
     cache_root = repo_dir / "td-cache" / tier_spec.tier_id / profile
     provider = make_td_tile_provider(
@@ -226,6 +231,7 @@ def region_refine(
         profile_id=profile,
         provider=provider,
         blend_boundaries=not no_blend,
+        span_km_y=span_km_y,
     )
     console.print(
         f"Refined ({lat:.2f}, {lon:.2f}) span={span_km:.0f} km "
@@ -251,6 +257,13 @@ def region_export(
     ] = None,
     output_px: Annotated[
         int | None, typer.Option("--size", help="Override output pixel side length.")
+    ] = None,
+    span_km_y: Annotated[
+        float | None,
+        typer.Option("--span-km-y", help="Window north-south extent in km (rectangular)."),
+    ] = None,
+    output_px_y: Annotated[
+        int | None, typer.Option("--size-y", help="Override output pixel height (rectangular).")
     ] = None,
     no_blend: Annotated[
         bool,
@@ -312,6 +325,8 @@ def region_export(
         profile_id=profile,
         provider=provider,
         output_px=output_px,
+        output_px_y=output_px_y,
+        span_km_y=span_km_y,
         blend_boundaries=not no_blend,
     )
     output.mkdir(parents=True, exist_ok=True)
@@ -324,6 +339,7 @@ def region_export(
         "lat_deg": lat,
         "lon_deg": lon,
         "span_km": span_km,
+        "span_km_y": span_km_y if span_km_y is not None else span_km,
         "shape": list(res.elevation_m.shape),
         "charts_used": list(res.charts_used),
         "tiles_hit": res.tiles_hit,
@@ -358,6 +374,14 @@ def region_minecraft(
     size: Annotated[
         int, typer.Option("--size", help="World side length in blocks (multiple of 16).")
     ] = 512,
+    span_km_y: Annotated[
+        float | None,
+        typer.Option("--span-km-y", help="Window north-south extent in km (rectangular)."),
+    ] = None,
+    size_y: Annotated[
+        int | None,
+        typer.Option("--size-y", help="World north-south length in blocks (multiple of 16)."),
+    ] = None,
     vert_scale: Annotated[
         float | None,
         typer.Option(
@@ -446,6 +470,7 @@ def region_minecraft(
         )
     )
     eff_size = max(64, (size // 16) * 16)
+    eff_size_y = max(64, (size_y // 16) * 16) if size_y is not None else eff_size
     default_m_per_block = {"30m": 30.0, "90m": 90.0, "truth": 1000.0}.get(tier_spec.tier_id, 90.0)
     if span_km is not None:
         eff_span_km = span_km
@@ -453,6 +478,8 @@ def region_minecraft(
         eff_span_km = eff_size / 1000.0
     else:
         eff_span_km = eff_size * default_m_per_block / 1000.0
+    # Isotropic pitch: the y extent follows the x pixel size unless given explicitly.
+    eff_span_km_y = span_km_y if span_km_y is not None else eff_span_km * eff_size_y / eff_size
     if real_scale:
         console.print(
             f"[dim]Real-scale 1:1 mode ({eff_span_km:.3f} km span, 1 block = 1 m); "
@@ -467,6 +494,8 @@ def region_minecraft(
         profile_id=profile,
         provider=provider,
         output_px=eff_size,
+        output_px_y=eff_size_y,
+        span_km_y=eff_span_km_y,
     )
     # Climate channels from the same repository window drive biomes/snowline, so
     # the save is a projection of the engine climate, not an elevation heuristic.
@@ -489,6 +518,8 @@ def region_minecraft(
             profile_id=profile,
             provider=chan_provider,
             output_px=eff_size,
+            output_px_y=eff_size_y,
+            span_km_y=eff_span_km_y,
             cache_tiles=False,
         )
         channel_rasters[channel] = chan_res.elevation_m
@@ -508,15 +539,22 @@ def region_minecraft(
     store_hydrology(
         hydrology_dir_for(planet_dir, tier_spec.tier_id),
         window_fingerprint(
-            res.elevation_m, lat, lon, eff_span_km, str(manifest.get("truth_sha256", ""))
+            res.elevation_m,
+            lat,
+            lon,
+            eff_span_km,
+            str(manifest.get("truth_sha256", "")),
+            span_km_y=eff_span_km_y,
         ),
         hyd,
         meta={
             "lat": lat,
             "lon": lon,
             "span_km": eff_span_km,
+            "span_km_y": eff_span_km_y,
             "tier": tier_spec.tier_id,
             "size": eff_size,
+            "size_y": eff_size_y,
         },
     )
     summary = export_elevation_to_minecraft(
@@ -538,6 +576,7 @@ def region_minecraft(
         lat=lat,
         lon=lon,
         span_km=eff_span_km,
+        span_km_y=eff_span_km_y,
         tier=tier_spec.tier_id,
         profile=profile,
         conditioning_sha256=str(manifest.get("truth_sha256", "")),
@@ -564,6 +603,13 @@ def region_hydrology(
     span_km: Annotated[float, typer.Option("--span-km", help="Window edge length (km).")] = 120.0,
     tier: Annotated[str, typer.Option("--tier", help="truth | 90m | 30m.")] = "90m",
     size: Annotated[int, typer.Option("--size", help="Output raster edge (px).")] = 512,
+    span_km_y: Annotated[
+        float | None,
+        typer.Option("--span-km-y", help="Window north-south extent in km (rectangular)."),
+    ] = None,
+    size_y: Annotated[
+        int | None, typer.Option("--size-y", help="Output raster height (px, rectangular).")
+    ] = None,
     planet: Annotated[str | None, typer.Option("--planet")] = None,
     branch: Annotated[str | None, typer.Option("--branch")] = None,
     data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
@@ -603,6 +649,8 @@ def region_hydrology(
         )
     )
     eff_size = max(64, (size // 16) * 16)
+    eff_size_y = max(64, (size_y // 16) * 16) if size_y is not None else eff_size
+    eff_span_km_y = span_km_y if span_km_y is not None else span_km * eff_size_y / eff_size
     res = store.query_window(
         lat,
         lon,
@@ -611,6 +659,8 @@ def region_hydrology(
         profile_id="default",
         provider=make_truth_tile_provider(planet_dir, pixels_per_cell=store.pixels_per_cell),
         output_px=eff_size,
+        output_px_y=eff_size_y,
+        span_km_y=eff_span_km_y,
     )
     cdir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
     temp_c = precip_mm = None
@@ -631,6 +681,8 @@ def region_hydrology(
                     channel=channel,
                 ),
                 output_px=eff_size,
+                output_px_y=eff_size_y,
+                span_km_y=eff_span_km_y,
                 cache_tiles=False,
             ).elevation_m
         temp_c = channels["temperature_sea_level_c"]
@@ -641,7 +693,9 @@ def region_hydrology(
         temp_c=temp_c,
         precip_mm=precip_mm,
     )
-    key = window_fingerprint(res.elevation_m, lat, lon, span_km, conditioning_climate_sha(cdir))
+    key = window_fingerprint(
+        res.elevation_m, lat, lon, span_km, conditioning_climate_sha(cdir), span_km_y=eff_span_km_y
+    )
     path = store_hydrology(
         hydrology_dir_for(planet_dir, tier_spec.tier_id),
         key,
@@ -650,12 +704,14 @@ def region_hydrology(
             "lat": lat,
             "lon": lon,
             "span_km": span_km,
+            "span_km_y": eff_span_km_y,
             "tier": tier_spec.tier_id,
             "size": eff_size,
+            "size_y": eff_size_y,
         },
     )
     console.print(
-        f"Hydrology {eff_size}x{eff_size} @ {hyd.km_per_px * 1000:.1f} m/px: "
+        f"Hydrology {eff_size_y}x{eff_size} @ {hyd.km_per_px * 1000:.1f} m/px: "
         f"channels={int(hyd.channels.sum())}, perennial={int(hyd.perennial.sum())}, "
         f"lakes={int(hyd.lakes.sum())} cells -> [bold]{path}[/bold]"
     )

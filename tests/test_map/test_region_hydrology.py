@@ -87,3 +87,12 @@ def test_mc_export_consumes_hydrology_water_above_sea(tmp_path: Path) -> None:
     without = export_elevation_to_minecraft(elev, tmp_path / "mc_plain", trees=False, seed=3)
     assert without.rivers_cells == 0
     assert without.lake_cells == 0
+
+
+def test_window_fingerprint_rectangular_distinct_and_square_stable() -> None:
+    elev = _demo_dem()
+    square = window_fingerprint(elev, 10.0, 40.0, 32.0)
+    square_explicit = window_fingerprint(elev, 10.0, 40.0, 32.0, span_km_y=32.0)
+    rect = window_fingerprint(elev, 10.0, 40.0, 32.0, span_km_y=20.0)
+    assert square == square_explicit  # default y == x keeps square keys stable
+    assert rect != square

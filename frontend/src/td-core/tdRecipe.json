@@ -1,0 +1,37 @@
+{
+  "schema": "td-recipe-v1",
+  "channels": [
+    "elevation_m",
+    "temperature_sea_level_c",
+    "temperature_std_c",
+    "precipitation_mm",
+    "precipitation_cv_pct"
+  ],
+  "internalScales": { "temperature_std_c": 100 },
+  "lapse": { "base": -6.5, "precipSlope": 0.0015, "clipMin": -9.8, "clipMax": -4.0, "perM": 0.001 },
+  "precipitationCvEpsilonMm": 1e-3,
+  "edgePaddingCells": 64,
+  "condDefaults": { "0": -1000 },
+  "condSnr": [0.2, 0.2, 1.0, 0.2, 1.0],
+  "seed": { "default": 42, "max": 2147483647 },
+  "coarseKm": { "90m": 23, "30m": 7.86 },
+  "pixelsPerCell": 256,
+  "tileCells": 4,
+  "bandEdgesDeg": [25, 50],
+  "overlapDeg": 2.5,
+  "tileStrideCells": 48,
+  "boundaryBandKm": 20,
+  "seaLevelReference": "truth-cell",
+  "rounding": "half-even",
+  "browserStage": {
+    "tileSize": 64,
+    "coarseStride": 48,
+    "latentStride": 32,
+    "decoderSize": 512,
+    "decoderStride": 384,
+    "latentScale": 8,
+    "synthesisPaddingCells": 6,
+    "minSpanKm": 45,
+    "maxSpanKm": 184
+  }
+}

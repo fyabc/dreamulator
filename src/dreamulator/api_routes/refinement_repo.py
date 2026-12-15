@@ -261,6 +261,7 @@ def prepare_refinement_conditioning(
     lat: float | None = None,
     lon: float | None = None,
     span_km: float | None = None,
+    span_km_y: float | None = None,
     branch: str | None = None,
 ) -> dict[str, object]:
     """Materialize conditioning of one tier: whole planet, or just a selection's blocks."""
@@ -306,6 +307,7 @@ def prepare_refinement_conditioning(
             tier_id=tier_spec.tier_id,
             output_m=tier_spec.output_m,
             cond_dir=cond_dir,
+            span_km_y=span_km_y,
         )
         return {
             "world": world_name,
@@ -462,6 +464,7 @@ def refine_refinement_window(
     span_km: float = 120.0,
     tier: str = "90m",
     profile: str = "default",
+    span_km_y: float | None = None,
     branch: str | None = None,
 ) -> dict[str, object]:
     """Refine a window into the unified refinement tile repository."""
@@ -511,6 +514,7 @@ def refine_refinement_window(
         tier_id=tier_spec.tier_id,
         output_m=tier_spec.output_m,
         cond_dir=cond_dir,
+        span_km_y=span_km_y,
     )
     cache_root = repo_dir / "td-cache" / tier_spec.tier_id / profile
     provider = make_td_tile_provider(
@@ -526,6 +530,7 @@ def refine_refinement_window(
         tier_id=tier_spec.tier_id,
         profile_id=profile,
         provider=provider,
+        span_km_y=span_km_y,
     )
     return {
         "world": world_name,
@@ -546,6 +551,8 @@ def get_refinement_repo_window(
     tier: str = "90m",
     profile: str = "default",
     size: int = 512,
+    span_km_y: float | None = None,
+    size_y: int | None = None,
     branch: str | None = None,
 ) -> Response:
     """Return a float32 .npy elevation window using persisted tiles with truth fallback.
@@ -588,6 +595,7 @@ def get_refinement_repo_window(
     # Query without writing fallback tiles into the persistent store:
     # check coverage first, then sample persisted tiles + in-memory truth fallback.
     out_px = max(64, min(1024, size))
+    out_px_y = max(64, min(1024, size_y)) if size_y is not None else None
     orig_put = store.put_tile
 
     def _noop_put(*_args: Any, **_kwargs: Any) -> Any:
@@ -603,6 +611,8 @@ def get_refinement_repo_window(
             profile_id=profile,
             provider=read_only_provider,
             output_px=out_px,
+            output_px_y=out_px_y,
+            span_km_y=span_km_y,
         )
     finally:
         store.put_tile = orig_put  # type: ignore[method-assign]
@@ -631,6 +641,8 @@ def get_refinement_conditioning_window(
     span_km: float = 120.0,
     tier: str = "90m",
     size: int = 512,
+    span_km_y: float | None = None,
+    size_y: int | None = None,
     branch: str | None = None,
 ) -> Response:
     """Preview the prepared conditioning elevation of a tier over a window (.npy)."""
@@ -650,12 +662,13 @@ def get_refinement_conditioning_window(
     if not has_blocks and not has_chart:
         return Response(status_code=204)
     out_px = max(64, min(1024, size))
+    out_px_y = max(64, min(1024, size_y)) if size_y is not None else out_px
     # The conditioning preview must sample the input field, never reuse or
     # write persisted refinement tiles (which would show refined terrain).
     # Belt-native cells are anisotropic in ground km (E-W stretches with
-    # 1/cos(lat)); registering them on the square selection would stretch the
+    # 1/cos(lat)); registering them on the selection would stretch the
     # displayed grid. Sample square tangent coarse cells (pixels_per_cell=1,
-    # bilinear between cell centres) in a throwaway store, then upscale.
+    # bilinear between cell centres) in a throwaway store, then upscale per axis.
     with tempfile.TemporaryDirectory(prefix="dreamulator-cond-preview-") as tmp:
         preview_store = RefinementStore(
             Path(tmp),
@@ -678,10 +691,12 @@ def get_refinement_conditioning_window(
             profile_id="default",
             provider=provider,
             cache_tiles=False,
+            span_km_y=span_km_y,
         )
-    side = res.elevation_m.shape[0]
-    factor = max(1, out_px // side)
-    elev = np.repeat(np.repeat(res.elevation_m, factor, 0), factor, 1)[:out_px, :out_px]
+    side_y, side_x = res.elevation_m.shape
+    factor_y = max(1, out_px_y // side_y)
+    factor_x = max(1, out_px // side_x)
+    elev = np.repeat(np.repeat(res.elevation_m, factor_y, 0), factor_x, 1)[:out_px_y, :out_px]
     buf = io.BytesIO()
     np.save(buf, elev.astype(np.float32))
     return Response(content=buf.getvalue(), media_type="application/octet-stream")
@@ -696,6 +711,8 @@ def get_refinement_hydrology_window(
     span_km: float = 120.0,
     tier: str = "90m",
     size: int = 512,
+    span_km_y: float | None = None,
+    size_y: int | None = None,
     branch: str | None = None,
 ) -> Response:
     """Regional hydrology of a window (.npz): channels/perennial/lakes/accumulation.
@@ -735,6 +752,7 @@ def get_refinement_hydrology_window(
         )
     )
     out_px = max(64, min(1024, size))
+    out_px_y = max(64, min(1024, size_y)) if size_y is not None else None
     res = store.query_window(
         lat,
         lon,
@@ -743,10 +761,14 @@ def get_refinement_hydrology_window(
         profile_id="default",
         provider=make_truth_tile_provider(pdir, pixels_per_cell=store.pixels_per_cell),
         output_px=out_px,
+        output_px_y=out_px_y,
+        span_km_y=span_km_y,
     )
     elev = res.elevation_m
     cdir = resolve_conditioning_dir(pdir, tier_spec.tier_id)
-    key = window_fingerprint(elev, lat, lon, span_km, conditioning_climate_sha(cdir))
+    key = window_fingerprint(
+        elev, lat, lon, span_km, conditioning_climate_sha(cdir), span_km_y=span_km_y
+    )
     hdir = hydrology_dir_for(pdir, tier_spec.tier_id)
     hyd = load_hydrology(hdir, key)
     if hyd is None:
@@ -769,6 +791,8 @@ def get_refinement_hydrology_window(
                     profile_id="default",
                     provider=provider,
                     output_px=out_px,
+                    output_px_y=out_px_y,
+                    span_km_y=span_km_y,
                     cache_tiles=False,
                 ).elevation_m
             temp_c = channels["temperature_sea_level_c"]
@@ -787,8 +811,10 @@ def get_refinement_hydrology_window(
                 "lat": lat,
                 "lon": lon,
                 "span_km": span_km,
+                "span_km_y": span_km_y if span_km_y is not None else span_km,
                 "tier": tier_spec.tier_id,
                 "size": out_px,
+                "size_y": out_px_y if out_px_y is not None else out_px,
             },
         )
     buf = io.BytesIO()

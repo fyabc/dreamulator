@@ -182,3 +182,41 @@ def test_conditioning_query_bypasses_elevation_tile_cache(tmp_path: Path) -> Non
     assert res.tiles_hit == 0
     # The bypass neither reads nor writes the elevation tile store.
     assert store.coverage_summary("90m", "default") == coverage_before
+
+
+def test_query_window_rectangular_isotropic_pitch(tmp_path: Path) -> None:
+    grid = make_global_grid(6371.0)
+    store = RefinementStore(
+        tmp_path / "repo", grid, planet_id="planet_test", tile_cells=4, pixels_per_cell=16
+    )
+    provider = _make_provider(16)
+    res = store.query_window(
+        0.0,
+        10.0,
+        150.0,
+        tier_id="90m",
+        profile_id="default",
+        provider=provider,
+        output_px=64,
+        output_px_y=38,
+        span_km_y=90.0,
+    )
+    assert res.elevation_m.shape == (38, 64)
+    np.testing.assert_allclose(
+        res.elevation_m, _analytic_elevation(res.lat_deg, res.lon_deg), atol=2.0
+    )
+    # window_tiles coverage is rectangular too (independent row/col ranges).
+    tiles = store.window_tiles(0.0, 10.0, 150.0, output_px=64, output_px_y=38, span_km_y=90.0)
+    assert tiles
+    with pytest.raises(ValueError, match="isotropic pixel pitch"):
+        store.query_window(
+            0.0,
+            10.0,
+            150.0,
+            tier_id="90m",
+            profile_id="default",
+            provider=provider,
+            output_px=64,
+            output_px_y=10,
+            span_km_y=90.0,
+        )

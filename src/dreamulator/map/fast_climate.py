@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -20,6 +19,7 @@ from dreamulator.engine.climate_seasonality import seasonal_precip_extremes, war
 from dreamulator.gcm.to_mesh import band_ocean_anomaly
 
 from .export import build_export_tree
+from .node_runtime import node_ts_runtime
 from .water_bodies import graph_distance_to_coast, resolve_land_mask
 
 if TYPE_CHECKING:
@@ -40,19 +40,7 @@ type FastGridSolver = Callable[[np.ndarray, dict[str, object]], tuple[np.ndarray
 
 def fast_climate_runtime() -> str | None:
     """Find a Node runtime that can directly load the bundled TypeScript sources."""
-    node = shutil.which("node")
-    if node is None:
-        return None
-    try:
-        version = (
-            subprocess.check_output([node, "--version"], encoding="utf-8", timeout=5)
-            .strip()
-            .removeprefix("v")
-        )
-        major, minor, *_ = (int(piece) for piece in version.split("."))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-    return node if (major, minor) >= (22, 18) else None
+    return node_ts_runtime()
 
 
 def _core_path() -> Path:

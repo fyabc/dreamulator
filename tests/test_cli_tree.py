@@ -79,6 +79,13 @@ def test_group_contents() -> None:
     assert "--river-threshold" in _help("canvas", "hydrology")
 
 
+def test_region_commands_accept_rectangular_window() -> None:
+    for cmd in ("refine", "export", "minecraft", "hydrology"):
+        assert "--span-km-y" in _help("region", cmd)
+    for cmd in ("export", "minecraft", "hydrology"):
+        assert "--size-y" in _help("region", cmd)
+
+
 def test_old_paths_still_resolve() -> None:
     for path in (
         ("export", "layers"),
