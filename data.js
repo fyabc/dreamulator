@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797346680826,
+  "lastUpdate": 1797373678578,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1488,6 +1488,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00004349051967071849",
             "extra": "mean: 5.169858200001443 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "90488734b42c43632f9c375678e9290524dc411a",
+          "message": "docs: browser-local-3d pipeline, capability matrix row and proposal status\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-16T06:26:18+08:00",
+          "tree_id": "f557c7aa4164203d35ac2dea0a70dd5012abb2bd",
+          "url": "https://github.com/fyabc/dreamulator/commit/90488734b42c43632f9c375678e9290524dc411a"
+        },
+        "date": 1797373677944,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.7555169788434304,
+            "unit": "iter/sec",
+            "range": "stddev: 0.17566835420749125",
+            "extra": "mean: 266.2749244999993 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.5049462355248275,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6377474992241678",
+            "extra": "mean: 399.2101650000019 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 1070.1218761794075,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00007007937543334329",
+            "extra": "mean: 934.4730000009349 usec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 254.33899786982252,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00010391930060847807",
+            "extra": "mean: 3.9317603999990074 msec\nrounds: 5"
           }
         ]
       }
