@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -91,8 +91,25 @@ export default function Sidebar({
     regionParams.set('world', scope.id)
     if (scope.branch) regionParams.set('branch', scope.branch)
   }
+  const local3dParams = new URLSearchParams(regionParams)
+  for (const key of ['planet', 'radius', 'window', 'tier']) {
+    const value = search.get(key)
+    if (value) local3dParams.set(key, value)
+  }
+  if (!local3dParams.has('radius')) local3dParams.set('radius', '6371')
+  if (!local3dParams.has('window')) local3dParams.set('window', '0,0,120')
+  // Three groups (author ruling 2026-12-16): global entries | world scale chain
+  // (overview → parameters → stellar → globe → region → local, largest to
+  // smallest, mirroring the wheel zoom chain) | sky/tools (celestial view and
+  // future small tools like the calendar). Frequency order was rejected: it
+  // shifts with the current work phase and teaches no stable mental model.
+  const overviewItem: NavigationItem | null = scope ? {
+    path: `${worldPath}${branchQuery}`, label: t('nav.overview'), icon: 'overview', tab: scope.browserWorld ? 'overview' : undefined,
+  } : null
   const worldNavItems: NavigationItem[] = scope ? [
-    { path: `${worldPath}${branchQuery}`, label: t('nav.overview'), icon: 'overview', tab: scope.browserWorld ? 'overview' : undefined },
+    ...(!scope.browserWorld ? [{
+      path: `${worldPath}/viewer3d${branchQuery}`, label: t('nav.viewer3d'), icon: 'system' as const,
+    }] : []),
     ...(!scope.browserWorld || hasProjectHeightmap(scope.browserWorld) ? [{
       path: scope.browserWorld ? heightmapMapPath(scope.id) : `${worldPath}/globe${mapQuery}`,
       label: t('nav.map'), icon: 'globe' as const, matchMap: true,
@@ -101,10 +118,18 @@ export default function Sidebar({
       path: `/packs?${regionParams.toString()}`,
       label: t('nav.regionMap'), icon: 'layers' as const,
     }] : []),
+    // The local 3D voxel view is a step of the zoom chain; it needs a planet and
+    // carries the current selection when the address has one.
+    ...(!scope.browserWorld && search.get('planet') ? [{
+      path: `/local3d?${local3dParams.toString()}`,
+      label: t('nav.local3d'), icon: 'cube' as const,
+    }] : []),
     ...(scope.browserWorld
       ? [{ path: worldDataPath(scope.id), label: t('worlds:worldData.title'), icon: 'folder' as const, tab: 'data' }]
-      : [{ path: `${worldPath}/viewer3d${branchQuery}`, label: t('nav.viewer3d'), icon: 'system' as const },
-        { path: `${worldPath}/sky${branchQuery}`, label: t('nav.sky'), icon: 'stars' as const }]),
+      : []),
+  ] : []
+  const toolNavItems: NavigationItem[] = scope && !scope.browserWorld ? [
+    { path: `${worldPath}/sky${branchQuery}`, label: t('nav.sky'), icon: 'stars' as const },
   ] : []
 
   const revealHint = (label: string, anchor: HTMLElement) => {
@@ -112,6 +137,22 @@ export default function Sidebar({
     const { right, top, height } = anchor.getBoundingClientRect()
     setHint({ label, anchor, left: right, top: top + height / 2 })
   }
+
+  // Every sidebar control uses the same styled portal hint as the nav links
+  // (the 世界管理 format); native title tooltips were the inconsistent ones.
+  const hintHandlers = (label: string) => ({
+    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+      if (event.pointerType === 'mouse') revealHint(label, event.currentTarget)
+    },
+    onPointerLeave: (event: PointerEvent<HTMLElement>) => {
+      if (event.currentTarget.matches(':focus-visible') || (event.relatedTarget instanceof Node && hintElement.current?.contains(event.relatedTarget))) return
+      setHint(null)
+    },
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      if (event.currentTarget.matches(':focus-visible')) revealHint(label, event.currentTarget)
+    },
+    onBlur: () => setHint(null),
+  })
 
   const renderNavLinks = (items: NavigationItem[]) => items.map((item) => {
     const path = item.path.split('?')[0]
@@ -123,13 +164,7 @@ export default function Sidebar({
         to={item.path}
         onClick={onClose}
         aria-label={collapsed ? item.label : undefined}
-        onPointerEnter={(event) => { if (event.pointerType === 'mouse') revealHint(item.label, event.currentTarget) }}
-        onPointerLeave={(event) => {
-          if (event.currentTarget.matches(':focus-visible') || (event.relatedTarget instanceof Node && hintElement.current?.contains(event.relatedTarget))) return
-          setHint(null)
-        }}
-        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) revealHint(item.label, event.currentTarget) }}
-        onBlur={() => setHint(null)}
+        {...hintHandlers(item.label)}
         aria-current={isActive ? 'page' : undefined}
         className={[
           'flex items-center rounded-lg transition-all duration-200',
@@ -166,7 +201,7 @@ export default function Sidebar({
     >
       {/* Logo + close button (mobile) */}
       <div className={`flex min-h-16 items-center justify-between border-b border-space-border ${collapsed ? 'px-4 md:justify-center md:px-1' : 'px-4'}`}>
-        <Link to="/" onClick={onClose} aria-label={t('nav.home')} title={t('nav.home')}
+        <Link to="/" onClick={onClose} aria-label={t('nav.home')} {...hintHandlers(t('nav.home'))}
           className={[
             'inline-flex min-h-11 items-center gap-2 rounded-lg px-2 -ml-2 text-lg font-semibold tracking-tight transition-colors',
             'hover:bg-space-surface hover:text-neon-cyan',
@@ -196,11 +231,11 @@ export default function Sidebar({
             <div className={`px-2 pb-1 text-xs font-semibold text-slate-300 ${collapsed ? 'md:hidden' : ''}`}>
               <p className="truncate" title={scope.name}>{scope.name}</p>
             </div>
-            {renderNavLinks(worldNavItems)}
+            {overviewItem && renderNavLinks([overviewItem])}
             {onOpenEditor && <button id={worldParametersButtonId} type="button"
               data-tutorial-anchor="parameters" aria-label={t('worlds:parameters.edit')}
               aria-controls={worldParametersPanelId} aria-expanded={editorOpen}
-              onClick={onOpenEditor} title={collapsed ? t('worlds:parameters.edit') : undefined}
+              onClick={onOpenEditor} {...hintHandlers(t('worlds:parameters.edit'))}
               className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium focus-visible:outline focus-visible:outline-neon-cyan ${
                 collapsed ? 'md:justify-center md:px-0 md:py-2.5' : ''} ${
                 editorOpen ? 'border-space-border bg-space-surface text-neon-cyan'
@@ -208,6 +243,16 @@ export default function Sidebar({
               <AtlasIcon name="sliders" className="size-[18px] shrink-0" />
               <span className={collapsed ? 'md:hidden' : ''}>{t('worlds:parameters.edit')}</span>
             </button>}
+            {renderNavLinks(worldNavItems)}
+          </div>
+        )}
+        {toolNavItems.length > 0 && (
+          <div role="group" aria-label={t('nav.tools')}
+            className="mt-2 space-y-0.5 border-t border-space-border pt-2">
+            <div className={`px-2 pb-1 text-xs font-semibold text-slate-300 ${collapsed ? 'md:hidden' : ''}`}>
+              {t('nav.tools')}
+            </div>
+            {renderNavLinks(toolNavItems)}
           </div>
         )}
       </nav>
@@ -230,7 +275,8 @@ export default function Sidebar({
         <Link
           to="/help"
           onClick={onClose}
-          title={collapsed ? t('nav.help') : undefined}
+          aria-label={collapsed ? t('nav.help') : undefined}
+          {...hintHandlers(t('nav.help'))}
           className={[
             'flex items-center gap-2 rounded-lg px-2 py-2 text-xs transition-colors',
             collapsed ? 'justify-center' : '',
@@ -249,7 +295,8 @@ export default function Sidebar({
             onClose()
             useSettingsDrawerStore.getState().toggleDrawer()
           }}
-          title={collapsed ? t('settings.nav') : undefined}
+          aria-label={collapsed ? t('settings.nav') : undefined}
+          {...hintHandlers(t('settings.nav'))}
           className={[
             'flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs transition-colors',
             collapsed ? 'justify-center' : '',
@@ -269,6 +316,7 @@ export default function Sidebar({
           onClick={onToggleCollapse}
           className="hidden md:flex items-center w-full px-2 py-2 rounded-lg text-gray-400 hover:text-gray-200 hover:bg-space-surface transition-colors justify-center"
           aria-label={collapsed ? t('action.expandSidebar') : t('action.collapseSidebar')}
+          {...hintHandlers(collapsed ? t('action.expandSidebar') : t('action.collapseSidebar'))}
         >
           <svg
             className={`w-5 h-5 transition-transform duration-200 ${collapsed ? 'rotate-180' : ''}`}

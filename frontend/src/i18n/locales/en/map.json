@@ -215,15 +215,36 @@
     "low": "Low"
   },
   "koppen": {
-    "Af": "Tropical rainforest", "Am": "Tropical monsoon", "Aw": "Tropical savanna",
-    "BWh": "Hot desert", "BWk": "Cold desert", "BSh": "Hot semi-arid", "BSk": "Cold semi-arid",
-    "Csa": "Mediterranean (hot summer)", "Csb": "Mediterranean (warm summer)", "Csc": "Mediterranean (cold summer)",
-    "Cwa": "Subtropical monsoon (hot)", "Cwb": "Subtropical monsoon (warm)", "Cwc": "Subtropical monsoon (cold)",
-    "Cfa": "Humid subtropical", "Cfb": "Oceanic", "Cfc": "Subpolar oceanic",
-    "Dsa": "Continental Mediterranean (hot)", "Dsb": "Continental Mediterranean (warm)", "Dsc": "Continental Mediterranean (cold)", "Dsd": "Continental Mediterranean (severe)",
-    "Dwa": "Monsoon continental (hot)", "Dwb": "Monsoon continental (warm)", "Dwc": "Monsoon subarctic", "Dwd": "Monsoon subarctic (severe)",
-    "Dfa": "Humid continental (hot)", "Dfb": "Humid continental (warm)", "Dfc": "Subarctic (cool summer)", "Dfd": "Subarctic (severe winter)",
-    "ET": "Tundra", "EF": "Ice cap",
+    "Af": "Tropical rainforest",
+    "Am": "Tropical monsoon",
+    "Aw": "Tropical savanna",
+    "BWh": "Hot desert",
+    "BWk": "Cold desert",
+    "BSh": "Hot semi-arid",
+    "BSk": "Cold semi-arid",
+    "Csa": "Mediterranean (hot summer)",
+    "Csb": "Mediterranean (warm summer)",
+    "Csc": "Mediterranean (cold summer)",
+    "Cwa": "Subtropical monsoon (hot)",
+    "Cwb": "Subtropical monsoon (warm)",
+    "Cwc": "Subtropical monsoon (cold)",
+    "Cfa": "Humid subtropical",
+    "Cfb": "Oceanic",
+    "Cfc": "Subpolar oceanic",
+    "Dsa": "Continental Mediterranean (hot)",
+    "Dsb": "Continental Mediterranean (warm)",
+    "Dsc": "Continental Mediterranean (cold)",
+    "Dsd": "Continental Mediterranean (severe)",
+    "Dwa": "Monsoon continental (hot)",
+    "Dwb": "Monsoon continental (warm)",
+    "Dwc": "Monsoon subarctic",
+    "Dwd": "Monsoon subarctic (severe)",
+    "Dfa": "Humid continental (hot)",
+    "Dfb": "Humid continental (warm)",
+    "Dfc": "Subarctic (cool summer)",
+    "Dfd": "Subarctic (severe winter)",
+    "ET": "Tundra",
+    "EF": "Ice cap",
     "Ocean": "Ocean",
     "SeaTrop": "Tropical sea",
     "SeaTemp": "Non-tropical sea",
@@ -233,14 +254,32 @@
     "marineHint": "This map extension uses the coldest monthly temperature. Above 18 °C is tropical. These bands do not indicate sea ice."
   },
   "uccClass": {
-    "polar/arid": "Polar · arid", "polar/semi_arid": "Polar · semi-arid", "polar/transitional": "Polar · transitional", "polar/humid": "Polar · humid",
-    "cold/arid": "Cold · arid", "cold/semi_arid": "Cold · semi-arid", "cold/transitional": "Cold · transitional", "cold/humid": "Cold · humid",
-    "temperate/arid": "Temperate · arid", "temperate/semi_arid": "Temperate · semi-arid", "temperate/transitional": "Temperate · transitional", "temperate/humid": "Temperate · humid",
-    "tropical/arid": "Tropical · arid", "tropical/semi_arid": "Tropical · semi-arid", "tropical/transitional": "Tropical · transitional", "tropical/humid": "Tropical · humid",
-    "polar": "Polar (ocean)", "cold": "Cold (ocean)", "temperate": "Temperate (ocean)", "tropical": "Tropical (ocean)"
+    "polar/arid": "Polar · arid",
+    "polar/semi_arid": "Polar · semi-arid",
+    "polar/transitional": "Polar · transitional",
+    "polar/humid": "Polar · humid",
+    "cold/arid": "Cold · arid",
+    "cold/semi_arid": "Cold · semi-arid",
+    "cold/transitional": "Cold · transitional",
+    "cold/humid": "Cold · humid",
+    "temperate/arid": "Temperate · arid",
+    "temperate/semi_arid": "Temperate · semi-arid",
+    "temperate/transitional": "Temperate · transitional",
+    "temperate/humid": "Temperate · humid",
+    "tropical/arid": "Tropical · arid",
+    "tropical/semi_arid": "Tropical · semi-arid",
+    "tropical/transitional": "Tropical · transitional",
+    "tropical/humid": "Tropical · humid",
+    "polar": "Polar (ocean)",
+    "cold": "Cold (ocean)",
+    "temperate": "Temperate (ocean)",
+    "tropical": "Tropical (ocean)"
   },
   "uccThermal": {
-    "polar": "Polar", "cold": "Cold", "temperate": "Temperate", "tropical": "Tropical"
+    "polar": "Polar",
+    "cold": "Cold",
+    "temperate": "Temperate",
+    "tropical": "Tropical"
   },
   "uccMod": {
     "continental": "Strong seasonality",
@@ -295,10 +334,18 @@
     "draft_animals_low": "Draft (low)"
   },
   "soil": {
-    "gelisol": "Gelisol", "histosol": "Histosol", "spodosol": "Spodosol",
-    "andisol": "Andisol", "oxisol": "Oxisol", "vertisol": "Vertisol",
-    "aridisol": "Aridisol", "ultisol": "Ultisol", "mollisol": "Mollisol",
-    "alfisol": "Alfisol", "inceptisol": "Inceptisol", "entisol": "Entisol"
+    "gelisol": "Gelisol",
+    "histosol": "Histosol",
+    "spodosol": "Spodosol",
+    "andisol": "Andisol",
+    "oxisol": "Oxisol",
+    "vertisol": "Vertisol",
+    "aridisol": "Aridisol",
+    "ultisol": "Ultisol",
+    "mollisol": "Mollisol",
+    "alfisol": "Alfisol",
+    "inceptisol": "Inceptisol",
+    "entisol": "Entisol"
   },
   "inspector": {
     "openInspection": "Cells and statistics",
@@ -509,7 +556,20 @@
     "annualHint": "Show annual data.",
     "monthlyHint": "Show the selected month for layers that have monthly data."
   },
-  "months": ["March", "April", "May", "June", "July", "August", "September", "October", "November", "December", "January", "February"],
+  "months": [
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+    "January",
+    "February"
+  ],
   "info": {
     "star": "Star",
     "planet": "Planet",
@@ -701,6 +761,21 @@
     "noPlateData": "This map has no tectonic plate data (imported heightmaps contain no plates).",
     "escClearSelection": "Esc clears all selections"
   },
+  "local3d": {
+    "preparing": "Preparing the voxel window…",
+    "failed": "The voxel window failed to load.",
+    "staticFallback": "Local 3D is not available in static mode yet: open it under the local server (dreamulator serve), or wait for the browser voxel path.",
+    "noTiles": "This window has no refined tiles yet. Run a refinement on the selection page first, then enter Local 3D.",
+    "noHydrology": "No rivers or lakes in this window (sea-level water only)",
+    "noClimate": "No climate conditioning: biomes follow elevation bands",
+    "walkHint": "Walk: WASD to move, Shift to sprint, mouse to look, Esc back to orbit (walking on water is allowed)",
+    "toWalk": "Walk",
+    "toOrbit": "Orbit",
+    "toWalkHint": "Switch to the walk camera (WASD + mouse)",
+    "toOrbitHint": "Switch to the orbit camera (drag to rotate, wheel to zoom)",
+    "transitionToRegion": "Keep zooming out to return to the regional map",
+    "browserEngine": "Browser voxel engine: grid capped at 2048 columns, effective resolution ~{{m}} m/column (coarser than the local server native tiers)"
+  },
   "regionWindow": {
     "title": "Region refinement",
     "latitude": "Centre latitude (°)",
@@ -853,6 +928,8 @@
       "retryList": "Reload map list",
       "refineTerrain": "Refine terrain",
       "elevationExport": "Elevation & export",
+      "local3d": "Local 3D",
+      "local3dHint": "Enter the selection as a Minecraft-style voxel view (needs refined tiles)",
       "closeTools": "Close panel",
       "unlockPoint": "Unlock point",
       "tapToProbe": "Tap the map to inspect a point"
@@ -947,7 +1024,10 @@
       "subLoad": "loading the model",
       "subConditioning": "importing conditioning",
       "subStepLabel": "Inference progress within the current tile",
-      "unit": { "blocks": "conditioning blocks", "tiles": "tiles" },
+      "unit": {
+        "blocks": "conditioning blocks",
+        "tiles": "tiles"
+      },
       "completed": "Refinement finished in {{run}}.",
       "repoWritten": "Wrote {{count}} {{tier}} tiles into the global refinement repository.",
       "startHydrology": "Compute hydrology",
@@ -1090,7 +1170,11 @@
       },
       "run": "Start refinement",
       "cancel": "Cancel",
-      "stage": { "coarse": "Generating coarse terrain", "base": "Generating terrain details", "decoder": "Decoding refined elevation" },
+      "stage": {
+        "coarse": "Generating coarse terrain",
+        "base": "Generating terrain details",
+        "decoder": "Decoding refined elevation"
+      },
       "phase": {
         "prepare": "Preparing the refinement tool",
         "manifest": "Reading and verifying the model manifest",
@@ -1190,6 +1274,7 @@
     "regime": {
       "perennial": "Perennial",
       "nonPerennial": "Non-perennial"
-    }
+    },
+    "transitionToLocal3d": "Keep zooming in to enter local 3D"
   }
 }

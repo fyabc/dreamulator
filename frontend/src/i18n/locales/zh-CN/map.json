@@ -214,15 +214,36 @@
     "low": "低"
   },
   "koppen": {
-    "Af": "热带雨林", "Am": "热带季风", "Aw": "热带草原",
-    "BWh": "热带沙漠", "BWk": "温带沙漠", "BSh": "热带草原(半干旱)", "BSk": "温带草原(半干旱)",
-    "Csa": "地中海(热夏)", "Csb": "地中海(温夏)", "Csc": "地中海(冷夏)",
-    "Cwa": "亚热带季风(热夏)", "Cwb": "亚热带季风(温夏)", "Cwc": "亚热带季风(冷夏)",
-    "Cfa": "湿润亚热带(热夏)", "Cfb": "海洋性(温夏)", "Cfc": "海洋性(冷夏)",
-    "Dsa": "大陆性地中海(热夏)", "Dsb": "大陆性地中海(温夏)", "Dsc": "大陆性地中海(冷夏)", "Dsd": "大陆性地中海(严冬)",
-    "Dwa": "大陆性季风(热夏)", "Dwb": "大陆性季风(温夏)", "Dwc": "大陆性季风(冷夏)", "Dwd": "大陆性季风(严冬)",
-    "Dfa": "湿润大陆性(热夏)", "Dfb": "湿润大陆性(温夏)", "Dfc": "亚寒带针叶林(冷夏)", "Dfd": "亚寒带针叶林(严冬)",
-    "ET": "苔原", "EF": "冰原",
+    "Af": "热带雨林",
+    "Am": "热带季风",
+    "Aw": "热带草原",
+    "BWh": "热带沙漠",
+    "BWk": "温带沙漠",
+    "BSh": "热带草原(半干旱)",
+    "BSk": "温带草原(半干旱)",
+    "Csa": "地中海(热夏)",
+    "Csb": "地中海(温夏)",
+    "Csc": "地中海(冷夏)",
+    "Cwa": "亚热带季风(热夏)",
+    "Cwb": "亚热带季风(温夏)",
+    "Cwc": "亚热带季风(冷夏)",
+    "Cfa": "湿润亚热带(热夏)",
+    "Cfb": "海洋性(温夏)",
+    "Cfc": "海洋性(冷夏)",
+    "Dsa": "大陆性地中海(热夏)",
+    "Dsb": "大陆性地中海(温夏)",
+    "Dsc": "大陆性地中海(冷夏)",
+    "Dsd": "大陆性地中海(严冬)",
+    "Dwa": "大陆性季风(热夏)",
+    "Dwb": "大陆性季风(温夏)",
+    "Dwc": "大陆性季风(冷夏)",
+    "Dwd": "大陆性季风(严冬)",
+    "Dfa": "湿润大陆性(热夏)",
+    "Dfb": "湿润大陆性(温夏)",
+    "Dfc": "亚寒带针叶林(冷夏)",
+    "Dfd": "亚寒带针叶林(严冬)",
+    "ET": "苔原",
+    "EF": "冰原",
     "Ocean": "海洋",
     "SeaTrop": "热带海域",
     "SeaTemp": "非热带海域",
@@ -232,14 +253,32 @@
     "marineHint": "此地图扩展按最冷月温度划分海域：高于 18 °C 为热带海域。分带不表示海冰覆盖。"
   },
   "uccClass": {
-    "polar/arid": "极地·干旱", "polar/semi_arid": "极地·半干旱", "polar/transitional": "极地·过渡", "polar/humid": "极地·湿润",
-    "cold/arid": "寒冷·干旱", "cold/semi_arid": "寒冷·半干旱", "cold/transitional": "寒冷·过渡", "cold/humid": "寒冷·湿润",
-    "temperate/arid": "温和·干旱", "temperate/semi_arid": "温和·半干旱", "temperate/transitional": "温和·过渡", "temperate/humid": "温和·湿润",
-    "tropical/arid": "热带·干旱", "tropical/semi_arid": "热带·半干旱", "tropical/transitional": "热带·过渡", "tropical/humid": "热带·湿润",
-    "polar": "极地（海洋）", "cold": "寒冷（海洋）", "temperate": "温和（海洋）", "tropical": "热带（海洋）"
+    "polar/arid": "极地·干旱",
+    "polar/semi_arid": "极地·半干旱",
+    "polar/transitional": "极地·过渡",
+    "polar/humid": "极地·湿润",
+    "cold/arid": "寒冷·干旱",
+    "cold/semi_arid": "寒冷·半干旱",
+    "cold/transitional": "寒冷·过渡",
+    "cold/humid": "寒冷·湿润",
+    "temperate/arid": "温和·干旱",
+    "temperate/semi_arid": "温和·半干旱",
+    "temperate/transitional": "温和·过渡",
+    "temperate/humid": "温和·湿润",
+    "tropical/arid": "热带·干旱",
+    "tropical/semi_arid": "热带·半干旱",
+    "tropical/transitional": "热带·过渡",
+    "tropical/humid": "热带·湿润",
+    "polar": "极地（海洋）",
+    "cold": "寒冷（海洋）",
+    "temperate": "温和（海洋）",
+    "tropical": "热带（海洋）"
   },
   "uccThermal": {
-    "polar": "极地", "cold": "寒冷", "temperate": "温和", "tropical": "热带"
+    "polar": "极地",
+    "cold": "寒冷",
+    "temperate": "温和",
+    "tropical": "热带"
   },
   "uccMod": {
     "continental": "强季节",
@@ -294,10 +333,18 @@
     "draft_animals_low": "役用(低)"
   },
   "soil": {
-    "gelisol": "冻土", "histosol": "有机土", "spodosol": "灰土",
-    "andisol": "火山灰土", "oxisol": "氧化土", "vertisol": "变性土",
-    "aridisol": "干旱土", "ultisol": "老成土", "mollisol": "软土",
-    "alfisol": "淋溶土", "inceptisol": "始成土", "entisol": "新成土"
+    "gelisol": "冻土",
+    "histosol": "有机土",
+    "spodosol": "灰土",
+    "andisol": "火山灰土",
+    "oxisol": "氧化土",
+    "vertisol": "变性土",
+    "aridisol": "干旱土",
+    "ultisol": "老成土",
+    "mollisol": "软土",
+    "alfisol": "淋溶土",
+    "inceptisol": "始成土",
+    "entisol": "新成土"
   },
   "inspector": {
     "openInspection": "单元格与统计",
@@ -508,7 +555,20 @@
     "annualHint": "显示年度数据。",
     "monthlyHint": "对有逐月数据的图层，显示所选月份。"
   },
-  "months": ["三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月", "一月", "二月"],
+  "months": [
+    "三月",
+    "四月",
+    "五月",
+    "六月",
+    "七月",
+    "八月",
+    "九月",
+    "十月",
+    "十一月",
+    "十二月",
+    "一月",
+    "二月"
+  ],
   "info": {
     "star": "恒星",
     "planet": "行星",
@@ -700,6 +760,21 @@
     "noPlateData": "该地图无板块构造数据（导入的高度图不含 plates）。",
     "escClearSelection": "Esc 清除全部选中"
   },
+  "local3d": {
+    "preparing": "正在准备体素窗口…",
+    "failed": "体素窗口加载失败。",
+    "staticFallback": "静态模式暂不支持局地 3D：请在本地服务（dreamulator serve）中打开，或等待浏览器体素路径上线。",
+    "noTiles": "这个窗口还没有细化瓦片。请先在选区页运行细化，再进入局地 3D。",
+    "noHydrology": "此窗口无河湖（仅海平面水面）",
+    "noClimate": "无气候条件场：群系按高程带划分",
+    "walkHint": "步行：WASD 移动，Shift 加速，鼠标转向，Esc 返回轨道视角（水面可行走）",
+    "toWalk": "步行",
+    "toOrbit": "轨道",
+    "toWalkHint": "切换到步行相机（WASD + 鼠标）",
+    "toOrbitHint": "切换到轨道相机（拖拽旋转，滚轮缩放）",
+    "transitionToRegion": "继续缩小返回区域地图",
+    "browserEngine": "浏览器体素引擎：网格上限 2048 列，有效分辨率约 {{m}} m/列（粗于本地服务原生档）"
+  },
   "regionWindow": {
     "title": "区域细化",
     "latitude": "中心纬度（°）",
@@ -852,6 +927,8 @@
       "retryList": "重新载入地图列表",
       "refineTerrain": "细化地形",
       "elevationExport": "高程与导出",
+      "local3d": "局地 3D",
+      "local3dHint": "以类 Minecraft 体素视角进入当前选区（需已细化瓦片）",
       "closeTools": "关闭面板",
       "unlockPoint": "解除点位锁定",
       "tapToProbe": "点按地图查看点位信息"
@@ -946,7 +1023,10 @@
       "subLoad": "加载模型",
       "subConditioning": "导入条件场",
       "subStepLabel": "当前块内推理进度",
-      "unit": { "blocks": "块条件场", "tiles": "块瓦片" },
+      "unit": {
+        "blocks": "块条件场",
+        "tiles": "块瓦片"
+      },
       "completed": "细化完成，共用时 {{run}}。",
       "repoWritten": "已写入 {{count}} 块 {{tier}} 瓦片到全球细化仓库。",
       "startHydrology": "开始计算水文",
@@ -1071,7 +1151,7 @@
           "coarse": "原图网格较粗，适合按大尺度地势重绘。",
           "detail": "原图网格比模型输入更细。想保留已有地形，再补些小起伏，可以选混合细化。",
           "dense": "原图采样已达到输出密度。需要重绘时，请手动选择处理方式。",
-        "generated": "来源是引擎生成的高程，默认按输入场重绘以重新生成大地形；混合细化会原样保留输入的粗糙海岸线，作为显式选择保留。"
+          "generated": "来源是引擎生成的高程，默认按输入场重绘以重新生成大地形；混合细化会原样保留输入的粗糙海岸线，作为显式选择保留。"
         }
       },
       "parameters": {
@@ -1088,7 +1168,11 @@
       },
       "run": "开始细化",
       "cancel": "取消",
-      "stage": { "coarse": "生成粗地形", "base": "生成地形细节", "decoder": "解码细化高程" },
+      "stage": {
+        "coarse": "生成粗地形",
+        "base": "生成地形细节",
+        "decoder": "解码细化高程"
+      },
       "phase": {
         "prepare": "正在准备细化工具",
         "manifest": "正在读取并校验模型清单",
@@ -1188,6 +1272,7 @@
     "regime": {
       "perennial": "常流",
       "nonPerennial": "非常流"
-    }
+    },
+    "transitionToLocal3d": "继续放大进入局地 3D"
   }
 }

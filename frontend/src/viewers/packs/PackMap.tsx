@@ -57,6 +57,8 @@ interface PackMapProps {
   onLockPoint: (ll: LonLat) => void
   /** Fired when the user deliberately scrolls out past minZoom to return to the global map. */
   onZoomOutPastMin?: () => void
+  /** Continued wheel-in at max zoom crosses into the local 3D voxel view. */
+  onZoomInPastMax?: () => void
   /** Reports the ground scale (kilometres per CSS pixel) for the status bar's scale bar. */
   onScaleChange?: (kmPerPx: number) => void
   /** Restore the default framing (centre and zoom of the window). */
@@ -135,6 +137,7 @@ export default function PackMap({
   onHover,
   onLockPoint,
   onZoomOutPastMin,
+  onZoomInPastMax,
   onScaleChange,
   viewResetRevision = 0,
   onSelectionChange,
@@ -164,9 +167,15 @@ export default function PackMap({
   const [atMinZoom, setAtMinZoom] = useState(false)
   const [zoomOutProgress, setZoomOutProgress] = useState(0)
   const zoomOutDecayTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null)
+  const zoomInPastMaxRef = useRef(onZoomInPastMax)
+  const zoomInOvershootRef = useRef(createOvershootDetector())
+  const [atMaxZoom, setAtMaxZoom] = useState(false)
+  const [zoomInProgress, setZoomInProgress] = useState(0)
+  const zoomInDecayTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null)
   hoverRef.current = onHover
   lockRef.current = onLockPoint
   zoomOutPastMinRef.current = onZoomOutPastMin
+  zoomInPastMaxRef.current = onZoomInPastMax
   const scaleChangeRef = useRef(onScaleChange)
   scaleChangeRef.current = onScaleChange
   const appliedResetRevision = useRef(0)
@@ -176,7 +185,24 @@ export default function PackMap({
     if (!element) return
     const onWheel = (event: WheelEvent) => {
       const map = mapRef.current
-      if (!map || !zoomOutPastMinRef.current) return
+      if (!map) return
+      const isAtMax = map.getZoom() >= map.getMaxZoom() - 1e-3
+      setAtMaxZoom(isAtMax)
+      if (event.deltaY < 0 && isAtMax && zoomInPastMaxRef.current) {
+        const step = zoomInOvershootRef.current.push(Math.abs(event.deltaY))
+        setZoomInProgress(step.progress)
+        if (zoomInDecayTimerRef.current) globalThis.clearTimeout(zoomInDecayTimerRef.current)
+        if (step.triggered) {
+          zoomInPastMaxRef.current()
+          setZoomInProgress(0)
+        } else {
+          zoomInDecayTimerRef.current = globalThis.setTimeout(() => setZoomInProgress(0), 650)
+        }
+        return
+      }
+      zoomInOvershootRef.current.reset()
+      setZoomInProgress(0)
+      if (!zoomOutPastMinRef.current) return
       const isAtMin = map.getZoom() <= map.getMinZoom() + 1e-3
       setAtMinZoom(isAtMin)
       if (event.deltaY > 0 && isAtMin) {
@@ -198,6 +224,7 @@ export default function PackMap({
     return () => {
       element.removeEventListener('wheel', onWheel)
       if (zoomOutDecayTimerRef.current) globalThis.clearTimeout(zoomOutDecayTimerRef.current)
+      if (zoomInDecayTimerRef.current) globalThis.clearTimeout(zoomInDecayTimerRef.current)
     }
   }, [])
   // Base raster load state (the topo composite is ~10 MB and the first render
@@ -805,6 +832,12 @@ function clipSegmentToRect(
         <CrossScaleZoomHint
           label={t('viewer.transitionToGlobal')}
           progress={zoomOutProgress}
+        />
+      )}
+      {onZoomInPastMax && atMaxZoom && (
+        <CrossScaleZoomHint
+          label={t('packs.transitionToLocal3d')}
+          progress={zoomInProgress}
         />
       )}
       {base && !onFrameAction && <button type="button" onClick={() => changeFrame.current?.(frameAction === 'fit')}

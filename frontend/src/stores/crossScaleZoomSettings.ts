@@ -7,6 +7,8 @@ export interface CrossScaleZoomFlags {
   mapToStellar: boolean
   mapToRegion: boolean
   regionToGlobal: boolean
+  regionToLocal3d: boolean
+  local3dToRegion: boolean
 }
 
 export type CrossScaleZoomKey = keyof CrossScaleZoomFlags
@@ -18,6 +20,8 @@ export const DEFAULT_CROSS_SCALE_ZOOM: CrossScaleZoomFlags = {
   mapToStellar: true,
   mapToRegion: true,
   regionToGlobal: true,
+  regionToLocal3d: true,
+  local3dToRegion: true,
 }
 
 const STORAGE_KEY = 'dreamulator-cross-scale-zoom'
@@ -34,6 +38,8 @@ function readInitial(): CrossScaleZoomFlags {
       mapToStellar: parsed.mapToStellar ?? true,
       mapToRegion: parsed.mapToRegion ?? true,
       regionToGlobal: parsed.regionToGlobal ?? true,
+      regionToLocal3d: parsed.regionToLocal3d ?? true,
+      local3dToRegion: parsed.local3dToRegion ?? true,
     }
   } catch {
     return { ...DEFAULT_CROSS_SCALE_ZOOM }
@@ -64,6 +70,8 @@ export const useCrossScaleZoomStore = create<CrossScaleZoomStore>((set) => ({
         mapToStellar: state.mapToStellar,
         mapToRegion: state.mapToRegion,
         regionToGlobal: state.regionToGlobal,
+        regionToLocal3d: state.regionToLocal3d,
+        local3dToRegion: state.local3dToRegion,
         [key]: value,
       }
       writeStorage(next)

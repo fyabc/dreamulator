@@ -14,7 +14,9 @@
     "packs": "Regional maps",
     "playground": "Lab",
     "sky": "Sky view",
-    "import": "Import map"
+    "import": "Import map",
+    "local3d": "Local 3D",
+    "tools": "Tools"
   },
   "context": {
     "label": "Current world and branch",
@@ -210,7 +212,9 @@
       "globeToRegion": "3D globe → zoom in to regional map",
       "mapToStellar": "2D global map → zoom out to stellar system",
       "mapToRegion": "2D global map → zoom in to regional map",
-      "regionToGlobal": "Regional map → zoom out to global map"
+      "regionToGlobal": "Regional map → zoom out to global map",
+      "regionToLocal3d": "Regional map → zoom in to local 3D",
+      "local3dToRegion": "Local 3D → zoom out to regional map"
     },
     "compute": {
       "title": "Compute devices",

@@ -71,6 +71,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const regionToGlobal = useCrossScaleZoomStore((s) => s.regionToGlobal)
+  const regionToLocal3d = useCrossScaleZoomStore((s) => s.regionToLocal3d)
   const staticMode = isStaticMode()
   const { lat, lon, spanKm, spanKmY } = selection
   const spanY = spanKmY ?? spanKm
@@ -549,6 +550,19 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   return (
       <RegionMapWorkspace backTo={globalReturn} backLabel={t('regionWindow.back')}
         subtitle={t('regionWindow.summary', { lat, lon, spanKm, spanKmY: spanY })}
+        tools={
+          <Link to={(() => {
+            const params = new URLSearchParams({ world, planet, radius: String(radiusKm), window: selectionKey,
+              tier: selectedTier === '30m' ? '30m' : '90m' })
+            if (branch) params.set('branch', branch)
+            return `/local3d?${params}`
+          })()}
+            title={t('packs.entry.local3dHint')}
+            className="atlas-tool-button min-h-11 gap-1.5 px-2.5 text-xs focus-visible:outline focus-visible:outline-neon-cyan lg:min-h-9">
+            <AtlasIcon name="globe" className="size-4" />
+            <span className="hidden sm:inline">{t('packs.entry.local3d')}</span>
+          </Link>
+        }
         layerSource={<LayerSourceSelect model={layerSource} />}
         sourceControl={
           <div className="flex items-center gap-2 text-xs text-gray-300">
@@ -689,6 +703,12 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
           loading={conditions.layer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
           rivers={null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover} onLockPoint={setPin}
           onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined}
+          onZoomInPastMax={regionToLocal3d ? () => {
+            const params = new URLSearchParams({ world, planet, radius: String(radiusKm), window: selectionKey,
+              tier: selectedTier === '30m' ? '30m' : '90m' })
+            if (branch) params.set('branch', branch)
+            navigate(`/local3d?${params}`)
+          } : undefined}
           onSelectionChange={onSelectionChange} selectionLocked={refining}
           onFrameAction={setFrameAction} controlRef={packControl}
           onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />

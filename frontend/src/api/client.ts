@@ -22,6 +22,7 @@ import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRe
   RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
 import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyQuery } from '../viewers/sky/types'
 import type { StarterSettings } from '../projects/starterWorld'
+import type { VoxelManifest } from '../viewers/voxel/voxelTypes'
 
 const base = import.meta.env.BASE_URL
 export const API_BASE = `${base.startsWith('/') ? base.replace(/\/$/, '') : ''}/api`
@@ -1011,6 +1012,60 @@ const readApi = {
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.blob()
   },
+
+  /** Voxel window manifest; null when no refined tiles cover it (204) or in static mode. */
+  getVoxelManifest: async (
+    world: string,
+    planet: string,
+    lat: number,
+    lon: number,
+    spanKm: number,
+    tier: string,
+    opts: { spanKmY?: number; seed?: number; trees?: boolean; tall?: boolean; branch?: string | null } = {},
+  ): Promise<VoxelManifest | null> => {
+    if (isStaticMode() || tier === 'truth') return null
+    const params = new URLSearchParams({ lat: String(lat), lon: String(lon), span_km: String(spanKm), tier })
+    if (opts.spanKmY !== undefined && opts.spanKmY !== spanKm) params.set('span_km_y', String(opts.spanKmY))
+    if (opts.seed !== undefined) params.set('seed', String(opts.seed))
+    if (opts.trees !== undefined) params.set('trees', String(opts.trees))
+    if (opts.tall) params.set('tall', 'true')
+    if (opts.branch) params.set('branch', opts.branch)
+    const res = await fetch(
+      `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/voxel-manifest?${params}`,
+    )
+    if (res.status === 204) return null
+    if (!res.ok) throw new Error(`voxel-manifest ${res.status}`)
+    return res.json() as Promise<VoxelManifest>
+  },
+
+  /** One LOD level's overview bundle, gunzipped to raw VXC1 bundle bytes. */
+  getVoxelOverview: async (
+    world: string, planet: string, tier: string, lod: number, fingerprint: string, branch?: string | null,
+  ): Promise<ArrayBuffer> => {
+    const params = new URLSearchParams({ fingerprint, tier })
+    if (branch) params.set('branch', branch)
+    const res = await fetch(
+      `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/voxel-overview/${lod}?${params}`,
+    )
+    if (!res.ok) throw new Error(`voxel-overview ${res.status}`)
+    return new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  },
+
+  /** One VXC1 chunk, gunzipped. A 409 means the fingerprint went stale. */
+  getVoxelChunk: async (
+    world: string, planet: string, tier: string, lod: number, cz: number, cx: number,
+    fingerprint: string, branch?: string | null, signal?: AbortSignal,
+  ): Promise<ArrayBuffer> => {
+    const params = new URLSearchParams({ fingerprint, tier })
+    if (branch) params.set('branch', branch)
+    const res = await fetch(
+      `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/voxel-chunk/${lod}/${cz}/${cx}?${params}`,
+      { signal },
+    )
+    if (!res.ok) throw new Error(`voxel-chunk ${res.status}`)
+    return new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  },
+
   getGalaxyNeighborhood: (world: string, count = 120) => {
     if (isStaticMode()) return staticApi.getGalaxyNeighborhood(world)
     return fetchJson<GalaxyNeighborhood>(`/worlds/${encodeURIComponent(world)}/galaxy-neighborhood?count=${count}`)

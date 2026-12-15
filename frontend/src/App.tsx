@@ -17,6 +17,7 @@ const GlobeViewerPage = lazy(() => import('./pages/GlobeViewerPage'))
 const SkyViewerPage = lazy(() => import('./pages/SkyViewerPage'))
 const CivMapEditorPage = lazy(() => import('./pages/CivMapEditorPage'))
 const PackViewerPage = lazy(() => import('./pages/PackViewerPage'))
+const Local3DPage = lazy(() => import('./pages/Local3DPage'))
 const HelpPage = lazy(() => import('./pages/HelpPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const PlaygroundPage = lazy(() => import('./pages/PlaygroundPage'))
@@ -67,6 +68,7 @@ function App() {
               <Route path="worlds/:worldName/viewer3d" element={<StellarSystemViewerPage />} />
               <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
               <Route path="packs" element={<PackViewerPage />} />
+              <Route path="local3d" element={<Local3DPage />} />
             </Route>
             <Route path="playground" element={<PlaygroundPage />} />
             <Route path="help" element={<HelpPage />} />
