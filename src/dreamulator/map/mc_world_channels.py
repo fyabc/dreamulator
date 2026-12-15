@@ -40,18 +40,21 @@ def climate_biome_ids(
     p = np.asarray(precip_mm, dtype=np.float64)
     e = np.asarray(elev_m, dtype=np.float64)
     out = np.array(base_biomes, copy=True)
+    from .voxel_core import recipe_constants
+
+    c = recipe_constants()["climateBiome"]
     land = (e > sea_level_m) & (out != 6) & (out != 7)  # not stony/snowy peaks
-    out[land & (t <= 0.0)] = BIOME_SNOWY_PLAINS
-    out[land & (t > 0.0) & (t <= 8.0)] = 5  # taiga
-    dry = land & (t > 8.0) & (p < 250.0)
-    out[dry & (slope > 0.9)] = BIOME_BADLANDS
-    out[dry & (slope <= 0.9)] = BIOME_DESERT
-    semi = land & (t > 8.0) & (p >= 250.0) & (p < 500.0)
-    out[semi & (t > 18.0)] = BIOME_SAVANNA
-    out[semi & (t <= 18.0)] = 3  # dry plains
-    wet = land & (t > 18.0) & (p >= 2000.0)
+    out[land & (t <= c["freezeT"])] = BIOME_SNOWY_PLAINS
+    out[land & (t > c["freezeT"]) & (t <= c["taigaT"])] = 5  # taiga
+    dry = land & (t > c["taigaT"]) & (p < c["dryP"])
+    out[dry & (slope > c["badlandsSlope"])] = BIOME_BADLANDS
+    out[dry & (slope <= c["badlandsSlope"])] = BIOME_DESERT
+    semi = land & (t > c["taigaT"]) & (p >= c["dryP"]) & (p < c["semiP"])
+    out[semi & (t > c["hotT"])] = BIOME_SAVANNA
+    out[semi & (t <= c["hotT"])] = 3  # dry plains
+    wet = land & (t > c["hotT"]) & (p >= c["jungleP"])
     out[wet] = BIOME_JUNGLE
-    temperate = land & (t > 8.0) & (t <= 18.0) & (p >= 500.0)
-    out[temperate & (p >= 800.0)] = 4  # forest
-    out[temperate & (p < 800.0)] = 3  # plains
+    temperate = land & (t > c["taigaT"]) & (t <= c["hotT"]) & (p >= c["semiP"])
+    out[temperate & (p >= c["forestP"])] = 4  # forest
+    out[temperate & (p < c["forestP"])] = 3  # plains
     return out

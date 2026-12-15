@@ -284,34 +284,10 @@ def _pack_palette_indices(
 
 
 def _fbm_value_noise_2d(h: int, w: int, *, seed: int = 42) -> np.ndarray:
-    """Fast pure-NumPy 2D multi-octave value noise in [-1, 1]."""
-    rng = np.random.default_rng(seed)
-    out = np.zeros((h, w), dtype=np.float32)
-    amp = 0.55
-    total_amp = 0.0
-    for cell in (32, 12, 5):
-        gh = max(2, math.ceil(h / cell) + 2)
-        gw = max(2, math.ceil(w / cell) + 2)
-        grid = rng.uniform(-1.0, 1.0, size=(gh, gw)).astype(np.float32)
-        ys = np.arange(h, dtype=np.float32) / cell
-        xs = np.arange(w, dtype=np.float32) / cell
-        y0 = ys.astype(np.int32)
-        x0 = xs.astype(np.int32)
-        fy = ys - y0
-        fx = xs - x0
-        # Smoothstep interpolation
-        fy = fy * fy * (3.0 - 2.0 * fy)
-        fx = fx * fx * (3.0 - 2.0 * fx)
-        v00 = grid[y0[:, None], x0[None, :]]
-        v10 = grid[y0[:, None], (x0 + 1)[None, :]]
-        v01 = grid[(y0 + 1)[:, None], x0[None, :]]
-        v11 = grid[(y0 + 1)[:, None], (x0 + 1)[None, :]]
-        top = v00 + (v10 - v00) * fx[None, :]
-        bot = v01 + (v11 - v01) * fx[None, :]
-        out += amp * (top + (bot - top) * fy[:, None])
-        total_amp += amp
-        amp *= 0.5
-    return out / max(total_amp, 1e-6)
+    """Legacy sequential noise; superseded by voxel_numpy.fbm_value_noise_2d (hash RNG)."""
+    from dreamulator.map import voxel_numpy
+
+    return voxel_numpy.fbm_value_noise_2d(h, w, seed)
 
 
 def _encode_chunk_nbt(
@@ -781,6 +757,60 @@ def _generate_vegetation_overlays(
     return overlays, trees_placed
 
 
+def _vegetation_hash(
+    surf_y: np.ndarray,
+    surf_block: np.ndarray,
+    slope: np.ndarray,
+    forest: np.ndarray,
+    full_biome: np.ndarray,
+    max_y: int,
+    seed: int,
+    precip_mm: np.ndarray | None,
+) -> tuple[dict[tuple[int, int], list[tuple[int, int, int, int]]], int]:
+    """Whole-window vegetation via the shared voxel core's chunk-local hash RNG.
+
+    Replaces the legacy sequential generator: each chunk's overlays come from
+    `voxel_numpy.vegetation_overlays` on a halo patch, so positions are chunk-local
+    and identical to the browser. Species/density/rules are unchanged.
+    """
+    from dreamulator.map import voxel_numpy
+
+    blocks_z, blocks_x = surf_y.shape
+    halo = 6
+    ps = 16 + 2 * halo
+    sy_p = np.pad(surf_y, halo, mode="edge")
+    sb_p = np.pad(surf_block, halo, mode="edge")
+    sl_p = np.pad(slope, halo, mode="edge")
+    fn_p = np.pad(forest, halo, mode="edge")
+    pr_p = np.pad(precip_mm, halo, mode="edge") if precip_mm is not None else None
+    scalars = {"maxY": max_y}
+    overlays: dict[tuple[int, int], list[tuple[int, int, int, int]]] = {}
+    trees_placed = 0
+    for cz in range(blocks_z // 16):
+        for cx in range(blocks_x // 16):
+            z0, x0 = cz * 16, cx * 16
+            biome4 = full_biome[z0 + 2 : z0 + 16 : 4, x0 + 2 : x0 + 16 : 4]
+            pr_patch = pr_p[z0 : z0 + ps, x0 : x0 + ps] if pr_p is not None else None
+            ov = voxel_numpy.vegetation_overlays(
+                sy_p[z0 : z0 + ps, x0 : x0 + ps],
+                sb_p[z0 : z0 + ps, x0 : x0 + ps],
+                sl_p[z0 : z0 + ps, x0 : x0 + ps],
+                fn_p[z0 : z0 + ps, x0 : x0 + ps],
+                biome4,
+                scalars,
+                cx,
+                cz,
+                seed,
+                halo,
+                ps,
+                pr_patch,
+            )
+            if ov:
+                overlays[(cx, cz)] = ov
+                trees_placed += sum(1 for _, _, _, blk in ov if blk in (10, 12, 20, 28, 30, 33))
+    return overlays, trees_placed
+
+
 def _write_preview_png(
     path: Path,
     surf_y: np.ndarray,
@@ -955,12 +985,16 @@ def export_elevation_to_minecraft(
     )
     conifer_y = int(base_land_y + 0.45 * max(1, eff_snowline - base_land_y))
 
-    # Surface block classification with 2D noise feathering & splat blending
+    # Surface block classification with 2D noise feathering & splat blending.
+    # Noise uses the shared voxel core's chunk-local hash RNG (single source with
+    # the browser; replaces the legacy sequential generator).
+    from dreamulator.map import voxel_numpy
+
     gy, gx = np.gradient(surf_y.astype(np.float32))
     slope = np.hypot(gx, gy)
-    band_noise = _fbm_value_noise_2d(blocks_z, blocks_x, seed=seed + 101)
-    splat_noise = _fbm_value_noise_2d(blocks_z, blocks_x, seed=seed + 202)
-    forest_noise = _fbm_value_noise_2d(blocks_z, blocks_x, seed=seed + 303)
+    band_noise = voxel_numpy.fbm_value_noise_2d(blocks_z, blocks_x, seed + 101)
+    splat_noise = voxel_numpy.fbm_value_noise_2d(blocks_z, blocks_x, seed + 202)
+    forest_noise = voxel_numpy.fbm_value_noise_2d(blocks_z, blocks_x, seed + 303)
 
     # Feather elevation bands by +/- 10 blocks so snowline & treeline look organic
     feathered_y = surf_y.astype(np.float32) + band_noise * 10.0
@@ -1052,15 +1086,8 @@ def export_elevation_to_minecraft(
     overlays: dict[tuple[int, int], list[tuple[int, int, int, int]]] = {}
     trees_placed = 0
     if trees:
-        overlays, trees_placed = _generate_vegetation_overlays(
-            surf_y,
-            surf_block,
-            slope,
-            forest_noise,
-            max_y=max_y,
-            seed=seed,
-            biome_ids=full_biome,
-            precip_mm=precip_mm,
+        overlays, trees_placed = _vegetation_hash(
+            surf_y, surf_block, slope, forest_noise, full_biome, max_y, seed, precip_mm
         )
 
     # Clean stale world files to avoid half-upgraded save conflicts (e.g. MC 26.x migration)

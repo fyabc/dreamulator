@@ -110,6 +110,7 @@ packages = ["src/dreamulator"]
 "frontend/src/climate-core" = "dreamulator/_node_climate/climate-core"
 "frontend/src/eps/stellarForcing.ts" = "dreamulator/_node_climate/eps/stellarForcing.ts"
 "frontend/src/td-core" = "dreamulator/_node_td/td-core"
+"frontend/src/voxel-core" = "dreamulator/_node_voxel/voxel-core"
 
 [tool.uv.workspace]
 members = ["packages/*"]
