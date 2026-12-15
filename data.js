@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797272159083,
+  "lastUpdate": 1797346680826,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1436,6 +1436,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00030165416372576796",
             "extra": "mean: 4.171027000001004 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "de8cd30f1d6373e687069c45085c7fa2f82b85ea",
+          "message": "docs: rectangular selection and TD refinement core unification\n\nRegister the shared td-core as unified in the capability matrix, add the\ntd-refinement-core pipeline reference, and document rectangular windows across\nregion-hydrology, minecraft-export, CLI and the map workflow.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-15T22:55:04+08:00",
+          "tree_id": "9984082f5f71e620c5cca932bba8a9c7adcc44c2",
+          "url": "https://github.com/fyabc/dreamulator/commit/de8cd30f1d6373e687069c45085c7fa2f82b85ea"
+        },
+        "date": 1797346679964,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 2.3824785343031945,
+            "unit": "iter/sec",
+            "range": "stddev: 0.2411002320101089",
+            "extra": "mean: 419.7309590000025 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.6483088856040353,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9619905156774359",
+            "extra": "mean: 606.6824056666676 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 922.9248818503216,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00009849617816972317",
+            "extra": "mean: 1.0835118000017019 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 193.42890294355095,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00004349051967071849",
+            "extra": "mean: 5.169858200001443 msec\nrounds: 5"
           }
         ]
       }
