@@ -9,14 +9,17 @@ downloads that tarball before running the static export.
 
 This script performs the whole "rebuild + publish" loop in one command:
 
-  1. Rebuild each world in-place on ``data/worlds`` (the default data dir; the output
-     is gitignored, so it does not dirty the working tree). Procedural worlds run
-     ``dreamulator build``; imported (real-data) worlds such as ``earth`` run their
-     importer scripts instead.
-     Frozen-climate branches (``climate_source: gcm``, if any are listed in
-     ``_BRANCH_BUILDS``) are built after their world; they need their pinned GCM
-     field set present.
-  2. Package the generated maps and derived directories into a tarball.
+  1. Rebuild every bundled world (``DEFAULT_WORLDS``) in-place on ``data/worlds``
+     (the default data dir; the output is gitignored, so it does not dirty the
+     working tree), plus every published branch of those worlds.  Procedural
+     worlds run ``dreamulator build``; imported (real-data) worlds such as
+     ``earth`` run their importer scripts instead.  Each successful build writes
+     a ``maps/_publish_stamp.json`` recording the code digest it was built with.
+  2. Package the generated maps and derived directories into a tarball.  Only
+     bundled worlds are collected; local scratch worlds, ``refinement`` caches
+     and display bulk never travel.  Packaging refuses products whose stamp
+     predates the current code, so stale-schema rasters can never ship against
+     a new frontend.
   3. Upload the tarball to the ``worlds-data`` release.  The tarball is packaged
      into ``exports/release/`` (gitignored) and stays there after the run, so a
      failed upload can retry without repackaging and the file doubles as an
@@ -26,16 +29,20 @@ Usage::
 
     uv run python scripts/release/publish_world_data.py                 # rebuild all + publish
     uv run python scripts/release/publish_world_data.py --worlds demo # rebuild one world
-    uv run python scripts/release/publish_world_data.py --skip-build    # publish only (built)
+    uv run python scripts/release/publish_world_data.py --skip-build --allow-stale
+                                                                        # emergency tail only
     uv run python scripts/release/publish_world_data.py --dry-run       # build+package, no upload
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import subprocess
 import sys
 import tarfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 DEFAULT_TAG = "worlds-data"
@@ -58,11 +65,81 @@ def _dreamulator_cli() -> Path:
     return Path(sys.executable).with_name(name)
 
 
-# Branches rebuilt after their world.  Frozen-climate branches (climate_source: gcm)
-# rebuild cheaply — the climate is applied from the pinned field set, not simulated —
-# and must follow the root so their inherited terrain is current (a stale field set
-# fails the build loudly instead of shipping).  The bundled worlds have none.
-_BRANCH_BUILDS: dict[str, tuple[str, ...]] = {}
+def _code_digest() -> str:
+    """Fingerprint of the engine and importer code that produces the products.
+
+    Packaging refuses products whose stamp predates the current code, so a
+    ``--skip-build`` tail can never ship stale-schema rasters against a new
+    frontend (the 2026-12-16 earth climate incident).
+    """
+    root = _project_root()
+    h = hashlib.sha256()
+    for base in ("src/dreamulator", "scripts"):
+        for path in sorted((root / base).rglob("*.py")):
+            h.update(str(path.relative_to(root)).encode("utf-8"))
+            h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+def _stamp_path(worlds_dir: Path, world: str, branch: str | None) -> Path:
+    base = worlds_dir / world
+    if branch is not None:
+        base = base / "branches" / branch
+    return base / "maps" / "_publish_stamp.json"
+
+
+def _write_stamp(worlds_dir: Path, world: str, branch: str | None = None) -> None:
+    path = _stamp_path(worlds_dir, world, branch)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "code_digest": _code_digest(),
+                "built_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "world": world,
+                "branch": branch,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+
+def _published_branches(worlds_dir: Path, world: str) -> list[str]:
+    """Every non-local-only branch of a bundled world is rebuilt and published."""
+    from local_branches import local_only_branches
+
+    root = _project_root()
+    local_only = local_only_branches(root, worlds_dir / world)
+    branches_dir = worlds_dir / world / "branches"
+    if not branches_dir.is_dir():
+        return []
+    return sorted(
+        p.name
+        for p in branches_dir.iterdir()
+        if p.is_dir() and p.name not in local_only and not p.name.startswith(".")
+    )
+
+
+def _check_stamps(worlds_dir: Path) -> None:
+    digest = _code_digest()
+    stale: list[str] = []
+    for world in DEFAULT_WORLDS:
+        for branch in [None, *_published_branches(worlds_dir, world)]:
+            path = _stamp_path(worlds_dir, world, branch)
+            label = f"{world}" + (f"/{branch}" if branch else "")
+            if not path.is_file():
+                stale.append(f"{label}: no build stamp (never built by publish)")
+                continue
+            stamp = json.loads(path.read_text(encoding="utf-8"))
+            if stamp.get("code_digest") != digest:
+                stale.append(f"{label}: products predate the current code")
+    if stale:
+        print("Refusing to package stale products:", file=sys.stderr)
+        for line in stale:
+            print(f"  {line}", file=sys.stderr)
+        print("Run a full publish (default) or pass --allow-stale to override.", file=sys.stderr)
+        sys.exit(1)
 
 
 def _build_world(world: str, worlds_dir: Path, branch: str | None = None) -> None:
@@ -74,6 +151,7 @@ def _build_world(world: str, worlds_dir: Path, branch: str | None = None) -> Non
     cmd = [str(cli), *args] if cli.exists() else ["uv", "run", "dreamulator", *args]
     print(f"Building '{world}'" + (f" branch '{branch}'" if branch else "") + " ...")
     subprocess.run(cmd, check=True)
+    _write_stamp(worlds_dir, world, branch)
 
 
 # Real-data (imported) worlds are not procedurally generated — their ``maps/``
@@ -184,6 +262,7 @@ def _import_world(world: str, worlds_dir: Path, proxy: str | None = None) -> Non
                 cmd += ["--proxy", proxy]
         print(f"Importing '{world}' via {subdir}/{module} ...")
         subprocess.run(cmd, check=True, cwd=str(_project_root()))
+    _write_stamp(worlds_dir, world)
 
 
 def _is_generated_maps_dir(path: Path) -> bool:
@@ -309,7 +388,16 @@ def main() -> None:
     )
     parser.add_argument("--tag", default=DEFAULT_TAG, help="Release tag")
     parser.add_argument(
-        "--skip-build", action="store_true", help="Publish only, skip the build step"
+        "--skip-build",
+        action="store_true",
+        help="Publish only, skip the build step (requires --allow-stale: on-disk "
+        "products may predate the current code)",
+    )
+    parser.add_argument(
+        "--allow-stale",
+        action="store_true",
+        help="Accept products whose build stamp predates the current code "
+        "(emergency tail-completion only; schemas may mismatch the frontend)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Build + package, but do not upload")
     parser.add_argument(
@@ -324,18 +412,27 @@ def main() -> None:
     root = _project_root()
     worlds_dir = (args.worlds_dir or (root / "data" / "worlds")).resolve()
 
+    if args.skip_build and not args.allow_stale:
+        parser.error(
+            "--skip-build reuses on-disk products that may predate the current code; "
+            "run a full publish (default) or pass --allow-stale to accept the risk"
+        )
+
     if not args.skip_build:
         for world in args.worlds:
             if world in _IMPORTED_WORLDS:
                 _import_world(world, worlds_dir, proxy=args.proxy)
             else:
                 _build_world(world, worlds_dir)
-            for branch in _BRANCH_BUILDS.get(world, ()):
+            for branch in _published_branches(worlds_dir, world):
                 _build_world(world, worlds_dir, branch=branch)
 
     if not worlds_dir.is_dir():
         print(f"Worlds directory not found: {worlds_dir}", file=sys.stderr)
         sys.exit(1)
+
+    if not args.allow_stale:
+        _check_stamps(worlds_dir)
 
     out_dir = root / "exports" / "release"
     out_dir.mkdir(parents=True, exist_ok=True)
