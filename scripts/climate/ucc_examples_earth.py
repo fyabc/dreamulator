@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Generate the Earth UCC worked-examples document (UCC-01 第四步 4c).
 
-Reads the L2 external-climate-state dataset (``<workdir>/ucc/ucc-l2-earth-obs-
-*.msgpack``, built by ``ucc_obs_descriptors.py`` from the earth root's observed
-monthly series: NCEP R1 temperature + GPCP v2.3 precipitation + Beck 2018
-Köppen reference column) and produces a human-review document:
+Reads the L2 external-climate-state dataset
+(``data/worlds/earth/maps/planet_earth/climate/ucc-l2-earth-obs-*.msgpack``,
+built by ``ucc_obs_descriptors.py`` from the earth root's observed monthly
+series: NCEP R1 temperature + GPCP v2.3 precipitation + Beck 2018 Köppen
+reference column) and produces a human-review document:
 
 - a summary table of ~30 curated real-world locations (this doubles as the 4b
   创作验收 review list: v1 labels vs geographic intuition);
@@ -28,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import os
 import sys
 from pathlib import Path
 
@@ -55,7 +55,7 @@ from dreamulator.map.ucc import (  # noqa: E402
 
 def _latest_dataset() -> Path:
     """The newest ``ucc-l2-earth-obs-*.msgpack`` (or the legacy fixed name)."""
-    ucc_dir = Path(os.environ.get("DREAMULATOR_WORK_DIR", "work")) / "ucc"
+    ucc_dir = Path(__file__).resolve().parents[2] / "data/worlds/earth/maps/planet_earth/climate"
     candidates = sorted(ucc_dir.glob("ucc-l2-earth-obs-*.msgpack"))
     if candidates:
         return candidates[-1]

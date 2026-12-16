@@ -37,7 +37,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
-import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -335,16 +334,16 @@ def main() -> None:
 
     l2 = args.l2
     if l2 is None:
-        ucc_dir = Path(os.environ.get("DREAMULATOR_WORK_DIR", "work")) / "ucc"
+        ucc_dir = (
+            Path(__file__).resolve().parents[2] / "data/worlds/earth/maps/planet_earth/climate"
+        )
         candidates = sorted(ucc_dir.glob(_L2_GLOB))
         if not candidates:
             sys.exit("No L2 dataset found; run scripts/climate/ucc_obs_descriptors.py first")
         l2 = candidates[-1]
     stamp = datetime.date.today().isoformat()
     out = args.out or (
-        Path(os.environ.get("DREAMULATOR_WORK_DIR", "work"))
-        / "ucc"
-        / f"ucc-l2-classify-{stamp}.json"
+        Path(__file__).resolve().parents[2] / "exports" / "ucc" / f"ucc-l2-classify-{stamp}.json"
     )
     out.parent.mkdir(parents=True, exist_ok=True)
 

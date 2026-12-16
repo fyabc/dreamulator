@@ -15,7 +15,8 @@ two stay comparable (ucc-review §2.3: record the demand model; do not claim
 FAO-56 calibration).  A FAO-56 ET0 cross-check (e.g. Zomer 2022) is a possible
 later sensitivity pass, not part of this dataset.
 
-Output: ``<workdir>/ucc/ucc-l2-earth-obs-<date>.msgpack`` with per-cell
+Output: ``data/worlds/earth/maps/planet_earth/climate/ucc-l2-earth-obs-<date>.msgpack``
+with per-cell
 descriptors + lat/lon/water_class/Beck Köppen + provenance metadata, plus a
 stdout coverage summary (Köppen regime tally × descriptor medians).
 
@@ -28,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -91,8 +91,8 @@ def main() -> None:
     if out is None:
         stamp = datetime.date.today().isoformat()
         out = (
-            Path(os.environ.get("DREAMULATOR_WORK_DIR", "work"))
-            / "ucc"
+            Path(__file__).resolve().parents[2]
+            / "data/worlds/earth/maps/planet_earth/climate"
             / f"ucc-l2-earth-obs-{stamp}.msgpack"
         )
     out.parent.mkdir(parents=True, exist_ok=True)
