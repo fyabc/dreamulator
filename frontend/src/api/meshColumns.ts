@@ -22,14 +22,27 @@ interface ColumnView {
   idx?: Uint32Array
 }
 
+/** msgpack bin blobs are views into one shared decode buffer at arbitrary
+ * offsets; typed arrays need aligned starts. Copy only when unaligned (the
+ * decoder worker usually hands owning aligned copies already). */
+function alignedBytes(bin: Uint8Array, size: number): Uint8Array {
+  // Constructor copy, not slice(): node Buffers slice as views.
+  return bin.byteOffset % size === 0 ? bin : new Uint8Array(bin)
+}
+
 function viewOf(col: ColumnPack): ColumnView {
   const v: ColumnView = {}
-  if (col.t === 'd' && col.data) v.number = new Float64Array(col.data.buffer, col.data.byteOffset, col.data.byteLength / 8)
-  else if (col.t === 'i' && col.data) v.number = new Int32Array(col.data.buffer, col.data.byteOffset, col.data.byteLength / 4)
-  else if (col.t === 'b' && col.data) v.b = col.data
+  if (col.t === 'd' && col.data) {
+    const b = alignedBytes(col.data, 8)
+    v.number = new Float64Array(b.buffer, b.byteOffset, b.byteLength / 8)
+  } else if (col.t === 'i' && col.data) {
+    const b = alignedBytes(col.data, 4)
+    v.number = new Int32Array(b.buffer, b.byteOffset, b.byteLength / 4)
+  } else if (col.t === 'b' && col.data) v.b = col.data
   else if ((col.t === 's' || col.t === 'S2') && col.idx) {
     v.table = col.table ?? []
-    v.idx = new Uint32Array(col.idx.buffer, col.idx.byteOffset, col.idx.byteLength / 4)
+    const b = alignedBytes(col.idx, 4)
+    v.idx = new Uint32Array(b.buffer, b.byteOffset, b.byteLength / 4)
   }
   return v
 }
@@ -73,7 +86,7 @@ export function composeColumnarMesh(value: unknown): CVTMesh | null {
   )) throw new Error('Invalid mesh column length')
 
   // Vertices: flat f64 blob → {id, lon, lat} (same math as the combined path).
-  const vbytes = geo.vertices as Uint8Array
+  const vbytes = alignedBytes(geo.vertices as Uint8Array, 8)
   const vflat = new Float64Array(vbytes.buffer, vbytes.byteOffset, vbytes.byteLength / 8)
   const vertices: CVTVertex[] = new Array(vflat.length / 3)
   for (let i = 0; i < vertices.length; i++) {
@@ -128,7 +141,9 @@ export function composeColumnarMesh(value: unknown): CVTMesh | null {
 
 function flatIndex(pack: Record<string, Uint8Array> | undefined): FlatIndex {
   if (!pack?.off || !pack?.idx) return { off: new Uint32Array(0), idx: new Int32Array(0) }
-  const off = new Uint32Array(pack.off.buffer, pack.off.byteOffset, pack.off.byteLength / 4)
-  const idx = new Int32Array(pack.idx.buffer, pack.idx.byteOffset, pack.idx.byteLength / 4)
+  const offBytes = alignedBytes(pack.off, 4)
+  const idxBytes = alignedBytes(pack.idx, 4)
+  const off = new Uint32Array(offBytes.buffer, offBytes.byteOffset, offBytes.byteLength / 4)
+  const idx = new Int32Array(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength / 4)
   return { off, idx }
 }

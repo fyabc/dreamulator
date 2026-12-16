@@ -39,8 +39,6 @@ interface UseMonthlyClimateArgs {
   downscale: boolean
   native: ClimateRasterTerrain | null
   seaLevelM: number
-  /** Fetch monthly data for a chart or monthly map. */
-  active: boolean
   cvtMesh: CVTMesh | null
   cellIdMap: CellIdMap | null
   width: number
@@ -87,7 +85,6 @@ export function useMonthlyClimate({
   downscale,
   native,
   seaLevelM,
-  active,
   cvtMesh,
   cellIdMap,
   width,
@@ -97,12 +94,15 @@ export function useMonthlyClimate({
   const { data, isFetching } = useQuery({
     queryKey: ['monthlyClimate', worldName, planetId, branch],
     queryFn: () => api.getMonthlyClimate(worldName!, planetId!, branch),
-    enabled: !trialData && !!worldName && !!planetId && active,
+    // Availability of the annual climate layers depends on this query even in
+    // annual view, so it must not be gated on `active` (2026-12-16 regression:
+    // gating hid the whole climate group until a monthly/koppen mode was picked).
+    enabled: !trialData && !!worldName && !!planetId,
     retry: false,
   })
 
   const source = trialData ?? data
-  const monthly = active && source && (!cvtMesh || source.numCells === cvtMesh.cells.length) ? source : null
+  const monthly = source && (!cvtMesh || source.numCells === cvtMesh.cells.length) ? source : null
   const monthValues = field && monthlyMode ? scalarMonthValues(field, monthly) : undefined
   const displayingMonthly = Boolean(monthValues?.length && monthly && monthValues.length === monthly.numCells * monthly.months && month < monthly.months)
   const seasonal = isSeasonalClimateLayer(field)

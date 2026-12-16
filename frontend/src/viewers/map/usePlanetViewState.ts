@@ -43,12 +43,11 @@ import { truthTierWidth } from './truthBaseImage'
 import { solarDeclinationDeg } from '../utils/solar'
 import useCellIdMap from './useCellIdMap'
 import { useMonthlyClimate } from './useMonthlyClimate'
-import { isSeasonalClimateLayer } from './seasonalClimate'
 import { isScalarLayer } from './scalarLayers'
 import { useClimateClassDownscale } from './useClimateClassDownscale'
 import { koppenProductFor } from './observedKoppen'
 import { useObservedKoppen } from './useObservedKoppen'
-import { isMonthlyLayer, monthFromSearch } from '../../components/map/climateTime'
+import { monthFromSearch } from '../../components/map/climateTime'
 import { useYearlyClimate } from './useYearlyClimate'
 import { useUccLayer } from './useUccLayer'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
@@ -594,7 +593,6 @@ export function usePlanetViewState(
     planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
     trialData: ebm?.result.monthly,
     field: isScalarLayer(activeMainLayer) ? activeMainLayer : null,
-    active: koppenActive || uccActive || monthlyMode || isMonthlyLayer(activeColorMode) || isSeasonalClimateLayer(activeMainLayer),
     monthlyMode, downscale, native, seaLevelM,
     cvtMesh: cvtMesh ?? null, cellIdMap,
     ...meshTextureSize, flipHorizontal: false,
