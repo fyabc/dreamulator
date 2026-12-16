@@ -91,8 +91,11 @@ def run_build_in_subprocess(
         "branch": branch,
         "start_layer": start_layer.value if start_layer is not None else None,
     }
+    # Force UTF-8 mode in the child: without it Windows pipes inherit the
+    # locale code page (e.g. GBK), so non-ASCII progress/log text crashes the
+    # utf-8 decode below and masks the real build error.
     proc = subprocess.Popen(
-        [sys.executable, "-m", "dreamulator.build_worker"],
+        [sys.executable, "-X", "utf8", "-m", "dreamulator.build_worker"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from dreamulator.build_worker import (
     deserialize_pipeline_event,
     run_build_in_subprocess,
@@ -46,3 +48,21 @@ def test_run_build_in_subprocess_streams_events_and_returns_summary(tmp_path: Pa
     assert summary.status == "success"
     assert summary.engines_run >= 1
     assert any(ev.engine == "astronomy" and ev.state == StageState.SUCCEEDED for ev in observed)
+
+
+def test_worker_non_ascii_output_does_not_crash_utf8_decode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The child must write UTF-8 even when the server locale is not UTF-8.
+
+    On Windows the child's pipes otherwise inherit the ANSI code page (GBK),
+    and any non-ASCII progress or error text crashes the parent's utf-8
+    decode, masking the real build error.  A missing branch with a Chinese
+    name forces a non-ASCII error message through the event stream.
+    """
+    monkeypatch.delenv("PYTHONUTF8", raising=False)
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    manager = WorldManager(tmp_path / "worlds")
+    manager.create_world("ascii_world", template="minimal", seed=42)
+    with pytest.raises(RuntimeError, match="不存在的分支"):
+        run_build_in_subprocess(manager.world_dir("ascii_world"), seed=42, branch="不存在的分支")
