@@ -216,20 +216,28 @@ def _is_scratch(path: Path) -> bool:
     return any(part.startswith("_") for part in path.parts)
 
 
+def _is_local_cache(path: Path) -> bool:
+    """Refinement and voxel caches are fingerprint-keyed local scratch: the
+    static site samples truth.png and recomputes in-browser, and the API
+    rebuilds tiles on demand, so these never travel with the release."""
+    return "refinement" in path.parts
+
+
 def collect_generated(worlds_dir: Path) -> list[Path]:
     """Collect generated files: ``maps/**`` and ``layers/*/derived/**``, including
     branch subtrees (``branches/<b>/maps/...``, ``branches/<b>/layers/*/derived/...``).
 
-    Gitignored local-only branches (``bridge-*`` diagnostic experiments — see
-    ``local_branches``) are excluded: they must not reach the release tarball
-    or the public site.
+    Only the bundled worlds (``DEFAULT_WORLDS``) are published: local scratch
+    worlds in the data directory must not leak into the release tarball or the
+    public site.  Gitignored local-only branches (``bridge-*`` diagnostic
+    experiments — see ``local_branches``) are excluded for the same reason.
     """
     from local_branches import local_only_branches, under_local_only_branch
 
     root = _project_root()
     files: list[Path] = []
     for world in sorted(worlds_dir.iterdir()):
-        if not world.is_dir() or world.name.startswith("."):
+        if not world.is_dir() or world.name not in DEFAULT_WORLDS:
             continue
         local_only = local_only_branches(root, world)
         if local_only:
@@ -239,6 +247,7 @@ def collect_generated(worlds_dir: Path) -> list[Path]:
             return (
                 not _is_scratch(p)
                 and not _is_display_bulk(p)
+                and not _is_local_cache(p)
                 and not under_local_only_branch(p, world, local_only)
             )
 
