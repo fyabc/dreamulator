@@ -83,11 +83,9 @@ export function useLayerSource(
   const cells = formatCells(vs.cvtMesh?.cells.length ?? 0)
   const describe = (id: string): LayerSourceOption => {
     switch (id) {
-      case 'display': {
-        const tier = rasterTier(vs.meta?.display_width ?? 0)
-        return vs.meta?.display_preview
-          ? { id, label: t('source.displayPreview', { tier }), hint: t('source.hintDisplayPreview') }
-          : { id, label: t('source.display', { tier }), hint: t('source.hintDisplay') }
+      case 'composer': {
+        const tier = rasterTier(vs.meshTextureSize.width)
+        return { id, label: t('source.composer', { tier }), hint: t('source.hintComposer') }
       }
       case 'truth': return { id, label: t('source.truth', { tier: rasterTier(vs.meta?.truth?.width ?? 0) }), hint: t('source.hintTruth') }
       case 'raster': return {
@@ -111,6 +109,7 @@ export function useLayerSource(
   const options = plan.ids.map(describe)
   const failed = (plan.value === 'truth' && vs.truthFailed) || (plan.kind === 'observed' && vs.observedFailed && vs.observedDetail)
   const pending = !failed && ((plan.value === 'truth' && vs.truthPending) ||
+    (plan.value === 'composer' && !vs.surfaceBase) ||
     (plan.value === 'smooth' && vs.smoothPending) || (plan.value === 'observedRaster' && vs.observedPending))
   const onChange = (id: string) => {
     if (plan.kind === 'terrain') vs.setBaseSource(id as BaseSource)

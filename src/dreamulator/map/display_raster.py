@@ -1,28 +1,27 @@
-"""L1 display raster: render the simulation mesh as a global viewing raster.
+"""Elevation truth and satellite surface-colour core.
 
 The engine's exchange raster is a 4096x2048 nearest-cell sampling of the CVT
 mesh: every cell becomes a flat patch of about 42 pixels.  That is correct for
-data exchange but it is not what the map should look like.  This module builds
-a separate, purely derived viewing product at 16384x8192: C1-interpolated base
-fields, physically-modulated detail in the 25-150 km band, latitude-aware
-hillshade and per-pixel colour.  The engine never reads it back, and the 4K
-``elevation.png`` plus ``map.yaml`` width/height stay the exchange contract.
+data exchange but it is not the terrain authority.  This module builds the
+continuous channel field (C1-interpolated base channels plus physically
+modulated detail in the 25-150 km band) and evaluates it in bounded blocks.
+``terrain_truth.materialize_truth`` consumes that machinery to write the 8K
+16-bit elevation truth; the 4K ``elevation.png`` plus ``map.yaml`` width/height
+stay the exchange contract.
 
-The raster is generated in 2048x2048 blocks so memory stays bounded and the
-block boundaries never show: every field is evaluated from global unit-sphere
-coordinates, the detail normaliser comes from one global pre-pass, and the
-shading halo reads real neighbouring pixels.  Blocks also carry the full
-resolution tile of a JPEG pyramid (levels 0-2) and the 16-bit DEM.
+``satellite_surface_colour`` is the per-pixel satellite reflectance formula
+shared with the TypeScript surface composer
+(``frontend/src/viewers/map/surfaceComposer.ts``); the browser composes the
+viewing picture from the truth and this formula, pinned by
+``tests/test_map/test_surface_composer_parity.py``.  Fields are evaluated from
+global unit-sphere coordinates in row strips so block boundaries never show and
+memory stays bounded.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import math
-import multiprocessing
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,27 +29,17 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
-import dreamulator.map.noise_kernels as noise_kernels
-import dreamulator.map.palettes as palettes
-import dreamulator.map.spherical_terrain as spherical_terrain
-from dreamulator.map.cartography import shade_from_gradients
 from dreamulator.map.noise_kernels import fbm_on_points
-from dreamulator.map.palettes import build_adaptive_terrain_lut, whittaker_colors
+from dreamulator.map.palettes import (
+    build_adaptive_terrain_lut,
+    satellite_reflectance,
+    whittaker_colors,
+)
 from dreamulator.map.spherical_terrain import SphericalC1Field
 from dreamulator.utils.resources import MEMORY_FRACTION, available_memory_bytes, cpu_quota
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from dreamulator.map.models import CVTMesh
-
-VERSION = 1
-GENERATOR = "dreamulator.map.display_raster"
-DISPLAY_DIR = "display"
-COLOUR_FILENAME = "colour.jpg"
-DEM_FILENAME = "dem16.tif"
-META_FILENAME = "meta.json"
-CACHE_RECORD = ".display-raster.json"
 
 DEFAULT_WIDTH = 16_384
 DEFAULT_HEIGHT = 8_192
@@ -78,7 +67,7 @@ CHANNEL_ORDER = (
 
 @dataclass(frozen=True)
 class DisplayConfig:
-    """Style and geometry knobs of the display raster (fingerprinted)."""
+    """Geometry, detail and colour knobs of the surface core (fingerprinted)."""
 
     width: int = DEFAULT_WIDTH
     height: int = DEFAULT_HEIGHT
@@ -129,22 +118,6 @@ class DisplayConfig:
             if not 0.0 <= value <= 1.0:
                 raise ValueError(f"{name} must lie in [0, 1]")
 
-    @property
-    def full_level(self) -> int:
-        return int(round(math.log2(self.width / self.block_px)))
-
-    def level_size(self, level: int) -> tuple[int, int]:
-        if not 0 <= level <= self.full_level:
-            raise ValueError(f"level {level} is outside 0..{self.full_level}")
-        return (
-            self.width // 2 ** (self.full_level - level),
-            self.height // 2 ** (self.full_level - level),
-        )
-
-    def level_tiles(self, level: int) -> tuple[int, int]:
-        width, height = self.level_size(level)
-        return math.ceil(width / self.block_px), math.ceil(height / self.block_px)
-
 
 @dataclass
 class DisplayFields:
@@ -193,33 +166,20 @@ def _coast_distance(cells: list[Any]) -> np.ndarray:
 
 
 #: Natural low-saturation surface reflectance colours (NASA Blue Marble style)
-#: for the satellite imagery display raster.
-_SATELLITE_BIOME_RGB: dict[str, tuple[float, float, float]] = {
-    "tropical_rainforest": (0.11, 0.24, 0.09),
-    "tropical_seasonal_forest": (0.17, 0.30, 0.12),
-    "tropical_savanna": (0.42, 0.44, 0.22),
-    "tropical_desert": (0.74, 0.64, 0.46),
-    "temperate_rainforest": (0.12, 0.26, 0.13),
-    "temperate_forest": (0.20, 0.32, 0.15),
-    "temperate_grassland": (0.46, 0.47, 0.27),
-    "temperate_desert": (0.66, 0.59, 0.45),
-    "boreal_forest": (0.15, 0.24, 0.15),
-    "taiga": (0.15, 0.24, 0.15),
-    "tundra": (0.44, 0.43, 0.36),
-    "polar_ice": (0.88, 0.91, 0.94),
-    "ice": (0.88, 0.91, 0.94),
-    "alpine": (0.48, 0.46, 0.43),
-}
+#: for the satellite imagery display raster.  Single source: palettes.json
+#: ``categorical.satellite_reflectance``, shared with the TS surface composer.
+# Read per call so settings saves take effect without a server restart.
 
 
 def _biome_rgb(cells: list[Any]) -> np.ndarray:
+    reflectance = satellite_reflectance()
     whittaker = {key: _hex_rgb(value) for key, value in whittaker_colors().items()}
     fallback = (0.44, 0.40, 0.32)
     values = np.zeros((len(cells), 3), dtype=np.float64)
     for index, cell in enumerate(cells):
         name = cell.biome or ""
-        if name in _SATELLITE_BIOME_RGB:
-            values[index] = _SATELLITE_BIOME_RGB[name]
+        if name in reflectance:
+            values[index] = reflectance[name]
         elif name in whittaker:
             values[index] = whittaker[name]
         else:
@@ -558,172 +518,61 @@ def _detail(
     return np.asarray(detail).reshape(shape)
 
 
-def _hillshade(
-    final_m: np.ndarray,
-    lat_deg: np.ndarray,
-    radius_km: float,
-    config: DisplayConfig,
-    width: int,
-    height: int,
-) -> np.ndarray:
-    """Latitude-aware hillshade on a halo-padded block (interior is returned)."""
-    dy_m = radius_km * math.radians(180.0 / height) * 1000.0
-    dx_m = (
-        radius_km
-        * math.radians(360.0 / width)
-        * np.clip(np.cos(np.radians(lat_deg)), 0.002, None)
-        * 1000.0
-    )
-    # The cell-mean field is smooth: a 50 km mesh cell turns a 1 km mountain
-    # range into a gentle ramp, so raw slopes are about 0.1 even in mountains
-    # and the shade would differ by a few percent.  Hillshade is a viewing
-    # convention, and cartographic hillshade routinely exaggerates the
-    # vertical scale; the factor changes contrast, not the DEM or its values.
-    z_factor = config.hillshade_z_factor
-    height_map = final_m
-    gy = z_factor * (height_map[2:, 1:-1] - height_map[:-2, 1:-1]) / (2.0 * dy_m)
-    gx = z_factor * (height_map[1:-1, 2:] - height_map[1:-1, :-2]) / (2.0 * dx_m[1:-1, None])
-    shade = shade_from_gradients(
-        gx, gy, config.hillshade_azimuth_deg, config.hillshade_altitude_deg
-    )
-    # The central difference drops one row/column per side; replicate the edge
-    # so the caller keeps the block shape.
-    return np.asarray(np.pad(shade, 1, mode="edge"))
-
-
-def shade_and_colour(
+def satellite_surface_colour(
     base_m: np.ndarray,
     final_m: np.ndarray,
-    channels: np.ndarray,
-    fields: DisplayFields,
-    lat_rows: np.ndarray,
+    land_mask: np.ndarray,
+    lake: np.ndarray,
+    ice_thickness_m: np.ndarray,
+    biome_rgb: np.ndarray | None,
+    sea_level_m: float,
+    ice_blend: float,
 ) -> np.ndarray:
-    """Colour and shade one halo-padded block; returns the interior RGB.
+    """Satellite-style surface reflectance colour, float RGB in [0, 1].
 
-    ``lat_rows`` holds one latitude per row (the hillshade spacing shrinks
-    with the cosine of latitude).
+    Pure per-pixel formula shared with the TypeScript surface composer
+    (``frontend/src/viewers/map/surfaceComposer.ts``); parity is pinned by
+    ``tests/test_map/test_surface_composer_parity.py``.  Hillshade is applied by
+    the caller afterwards, exactly as the block renderer does.  ``biome_rgb``
+    is the per-pixel biome reflectance (None when the world has no climate).
     """
-    config = fields.config
-    width, height = config.width, config.height
-    lut = fields.lut
-    span = max(fields.elevation_max_m - fields.elevation_min_m, 1.0)
-    sea = fields.sea_level_m
+    land = base_m > sea_level_m
+    # Natural ocean depth ramp: deep abyssal navy -> mid-ocean blue -> coastal teal.
+    depth_m = np.maximum(sea_level_m - base_m, 0.0)
+    shallow = _smoothstep(1.0 - depth_m / 250.0)
+    mid = _smoothstep(1.0 - depth_m / 2500.0)
+    deep_rgb = np.asarray([0.035, 0.095, 0.21], dtype=np.float32)
+    mid_rgb = np.asarray([0.06, 0.17, 0.34], dtype=np.float32)
+    shelf_rgb = np.asarray([0.14, 0.39, 0.48], dtype=np.float32)
+    ocean_colour = deep_rgb + (mid_rgb - deep_rgb) * mid[..., None]
+    ocean_colour = ocean_colour + (shelf_rgb - ocean_colour) * shallow[..., None]
 
-    def lut_rgb(values: np.ndarray) -> np.ndarray:
-        index = np.clip(
-            ((values - fields.elevation_min_m) / span * (len(lut) - 1)).astype(np.int64),
-            0,
-            len(lut) - 1,
-        )
-        return lut[index].astype(np.float32) / 255.0
-
-    land = base_m > sea
-    land_mask = channels[..., CHANNEL_ORDER.index("land_fraction")] > 0.5
-    if config.style == "satellite":
-        # Natural ocean depth ramp: deep abyssal navy -> mid-ocean blue -> coastal teal.
-        depth_m = np.maximum(sea - base_m, 0.0)
-        shallow = _smoothstep(1.0 - depth_m / 250.0)
-        mid = _smoothstep(1.0 - depth_m / 2500.0)
-        deep_rgb = np.asarray([0.035, 0.095, 0.21], dtype=np.float32)
-        mid_rgb = np.asarray([0.06, 0.17, 0.34], dtype=np.float32)
-        shelf_rgb = np.asarray([0.14, 0.39, 0.48], dtype=np.float32)
-        ocean_colour = deep_rgb + (mid_rgb - deep_rgb) * mid[..., None]
-        ocean_colour = ocean_colour + (shelf_rgb - ocean_colour) * shallow[..., None]
-
-        # Natural land surface: biome reflectance + alpine bare rock + high-elevation snow.
-        elev_above = np.maximum(final_m - sea, 0.0)
-        if fields.has_climate:
-            land_colour = channels[..., 5:8].astype(np.float32)
-        else:
-            bare_low = np.asarray([0.42, 0.38, 0.30], dtype=np.float32)
-            bare_high = np.asarray([0.52, 0.48, 0.42], dtype=np.float32)
-            land_colour = (
-                bare_low + (bare_high - bare_low) * _smoothstep(elev_above / 3000.0)[..., None]
-            )
-        rock_rgb = np.asarray([0.46, 0.43, 0.39], dtype=np.float32)
-        rock_mix = (0.55 * _smoothstep((elev_above - 2200.0) / 2000.0)).astype(np.float32)[
-            ..., None
-        ]
-        land_colour = land_colour * (1.0 - rock_mix) + rock_rgb * rock_mix
-        snow_rgb = np.asarray([0.89, 0.92, 0.95], dtype=np.float32)
-        snow_mix = (0.88 * _smoothstep((elev_above - 4200.0) / 1400.0)).astype(np.float32)[
-            ..., None
-        ]
-        land_colour = land_colour * (1.0 - snow_mix) + snow_rgb * snow_mix
-        colour = np.where(land[..., None], land_colour, ocean_colour)
+    # Natural land surface: biome reflectance + alpine bare rock + high-elevation snow.
+    elev_above = np.maximum(final_m - sea_level_m, 0.0)
+    if biome_rgb is not None:
+        land_colour = biome_rgb.astype(np.float32)
     else:
-        colour = np.where(land[..., None], lut_rgb(final_m), lut_rgb(base_m))
-        if fields.has_climate and config.biome_tint > 0:
-            biome = channels[..., 5:8]
-            mix = (config.biome_tint * land_mask)[..., None]
-            colour = colour * (1.0 - mix) + biome * mix
+        bare_low = np.asarray([0.42, 0.38, 0.30], dtype=np.float32)
+        bare_high = np.asarray([0.52, 0.48, 0.42], dtype=np.float32)
+        land_colour = (
+            bare_low + (bare_high - bare_low) * _smoothstep(elev_above / 3000.0)[..., None]
+        )
+    rock_rgb = np.asarray([0.46, 0.43, 0.39], dtype=np.float32)
+    rock_mix = (0.55 * _smoothstep((elev_above - 2200.0) / 2000.0)).astype(np.float32)[..., None]
+    land_colour = land_colour * (1.0 - rock_mix) + rock_rgb * rock_mix
+    snow_rgb = np.asarray([0.89, 0.92, 0.95], dtype=np.float32)
+    snow_mix = (0.88 * _smoothstep((elev_above - 4200.0) / 1400.0)).astype(np.float32)[..., None]
+    land_colour = land_colour * (1.0 - snow_mix) + snow_rgb * snow_mix
+    colour = np.where(land[..., None], land_colour, ocean_colour)
 
-    # Lakes paint last so neither the biome tint nor the ocean LUT dilutes
-    # their colour; land-class lakes below the datum are still lakes.
-    lake = channels[..., CHANNEL_ORDER.index("lake_fraction")] > 0.5
+    # Lakes paint last so neither the biome tint nor the ocean LUT dilutes their
+    # colour; land-class lakes below the datum are still lakes.
     lake_rgb = np.asarray([28.0, 68.0, 108.0], dtype=np.float32) / 255.0
     colour = np.where((lake & land_mask)[..., None], colour * 0.2 + lake_rgb * 0.8, colour)
-
-    ice = _smoothstep(channels[..., CHANNEL_ORDER.index("ice_thickness_m")] / 50.0)
+    ice = _smoothstep(ice_thickness_m / 50.0)
     ice_rgb = np.asarray([0.90, 0.94, 0.97], dtype=np.float32)
-    ice_mix = (ice * config.ice_blend * land)[..., None]
-    colour = colour * (1.0 - ice_mix) + ice_rgb * ice_mix
-
-    if config.hillshade_strength > 0.0 or config.ocean_shade_strength > 0.0:
-        shade = _hillshade(final_m, lat_rows, fields.radius_km, config, width, height)
-        strength = np.where(land, config.hillshade_strength, config.ocean_shade_strength)
-        factor = 1.0 - strength * (1.0 - shade)
-        colour = np.clip(colour * factor[..., None], 0.0, 1.0)
-    return np.asarray(np.clip(colour * 255.0, 0, 255).round(), dtype=np.uint8)
-
-
-def _block_pixels(
-    fields: DisplayFields, row: int, col: int, block_px: int
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Evaluate one halo-padded block: channels, base, final, lon, lat."""
-    config = fields.config
-    width, height = config.width, config.height
-    x0, y0 = col * block_px, row * block_px
-    size = block_px + 2 * HALO_PX
-    xs = np.arange(x0 - HALO_PX, x0 + block_px + HALO_PX) % width
-    ys = np.clip(np.arange(y0 - HALO_PX, y0 + block_px + HALO_PX), 0, height - 1)
-    lon = (-180.0 + (xs + 0.5) * (360.0 / width))[None, :]
-    lat = (90.0 - (ys + 0.5) * (180.0 / height))[:, None]
-    lon_grid = np.broadcast_to(lon, (size, size)).copy()
-    lat_grid = np.broadcast_to(lat, (size, size)).copy()
-    xyz = _lonlat_to_xyz(lon_grid, lat_grid)
-    # Evaluate in row strips: the C1 patch evaluation materialises per-query
-    # (faces x 3 x channels) arrays, which would need ~2.5 GiB for a whole
-    # 2052x2052 block.
-    channels = np.empty((size, size, len(CHANNEL_ORDER)), dtype=np.float64)
-    for start in range(0, size, STRIP_PX):
-        stop = min(start + STRIP_PX, size)
-        strip = xyz[start * size : stop * size]
-        channels[start:stop] = bounded_c1(
-            fields.c1, strip, fields.face_min, fields.face_max
-        ).reshape(stop - start, size, len(CHANNEL_ORDER))
-    base = channels[..., CHANNEL_ORDER.index("elevation_m")]
-    detail = _detail(
-        xyz,
-        channels[..., CHANNEL_ORDER.index("relief_std_m")].reshape(-1),
-        channels[..., CHANNEL_ORDER.index("continental")].reshape(-1),
-        channels[..., CHANNEL_ORDER.index("coast_km")].reshape(-1),
-        base.reshape(-1),
-        fields.sea_level_m,
-        fields.radius_km,
-        config,
-        fields.seed,
-        fields.detail_normalizer,
-        fields.ridge_offset,
-        fields.coarse_strike_cos2,
-        fields.coarse_strike_sin2,
-        fields.coarse_coherence,
-        lon_grid.reshape(-1),
-        lat_grid.reshape(-1),
-    ).reshape(size, size)
-    land = base > fields.sea_level_m
-    final = np.where(land, np.maximum(base + detail, fields.sea_level_m + 1.0), base)
-    return channels, base, final, lon_grid, lat_grid
+    ice_mix = (ice * ice_blend * land)[..., None]
+    return np.asarray(colour * (1.0 - ice_mix) + ice_rgb * ice_mix, dtype=np.float32)
 
 
 def _encode_dem(values: np.ndarray, fields: DisplayFields) -> np.ndarray:
@@ -732,96 +581,12 @@ def _encode_dem(values: np.ndarray, fields: DisplayFields) -> np.ndarray:
     return scaled.astype(np.uint16)
 
 
-def _render_block(
-    task: tuple[int, int, int, str],
-) -> tuple[int, int, np.ndarray, np.ndarray, np.ndarray]:
-    row, col, block_px, out_dir = task
-    fields = _WORKER_FIELDS
-    if fields is None:  # pragma: no cover - initializer always runs
-        raise RuntimeError("display worker was not initialised")
-    config = fields.config
-    width, height = config.width, config.height
-    x0 = col * block_px
-    xs = np.arange(x0 - HALO_PX, x0 + block_px + HALO_PX) % width
-    lon = (-180.0 + (xs + 0.5) * (360.0 / width))[None, :]
-    padded_cols = block_px + 2 * HALO_PX
-    # Render the whole pipeline in row strips.  A full 2052x2052 block would
-    # hold ~340 MB of detail arrays per worker on top of the C1 evaluation;
-    # eight such workers exhaust system memory.  Each strip carries its own
-    # 2 px halo, so shading and the noise stay continuous across strips.
-    rgb = np.empty((block_px, block_px, 3), dtype=np.uint8)
-    dem = np.empty((block_px, block_px), dtype=np.uint16)
-    for start in range(0, block_px, STRIP_PX):
-        stop = min(start + STRIP_PX, block_px)
-        rows = stop - start
-        ys = np.clip(
-            np.arange(row * block_px + start - HALO_PX, row * block_px + stop + HALO_PX),
-            0,
-            height - 1,
-        )
-        lat = (90.0 - (ys + 0.5) * (180.0 / height))[:, None]
-        height_px = rows + 2 * HALO_PX
-        lon_grid = np.broadcast_to(lon, (height_px, padded_cols)).copy()
-        lat_grid = np.broadcast_to(lat, (height_px, padded_cols)).copy()
-        xyz = _lonlat_to_xyz(lon_grid, lat_grid)
-        channels = bounded_c1(fields.c1, xyz, fields.face_min, fields.face_max).reshape(
-            height_px, padded_cols, len(CHANNEL_ORDER)
-        )
-        base = channels[..., CHANNEL_ORDER.index("elevation_m")]
-        truth_values = _sample_worker_truth(lon_grid, lat_grid)
-        if truth_values is not None:
-            base = truth_values
-            final = base
-        else:
-            detail = _detail(
-                xyz,
-                channels[..., CHANNEL_ORDER.index("relief_std_m")].reshape(-1),
-                channels[..., CHANNEL_ORDER.index("continental")].reshape(-1),
-                channels[..., CHANNEL_ORDER.index("coast_km")].reshape(-1),
-                base.reshape(-1),
-                fields.sea_level_m,
-                fields.radius_km,
-                config,
-                fields.seed,
-                fields.detail_normalizer,
-                fields.ridge_offset,
-                fields.coarse_strike_cos2,
-                fields.coarse_strike_sin2,
-                fields.coarse_coherence,
-                lon_grid.reshape(-1),
-                lat_grid.reshape(-1),
-            ).reshape(height_px, padded_cols)
-            land = base > fields.sea_level_m
-            final = np.where(land, np.maximum(base + detail, fields.sea_level_m + 1.0), base)
-        shaded = shade_and_colour(base, final, channels, fields, lat[:, 0])
-        interior = (
-            slice(HALO_PX, HALO_PX + rows),
-            slice(HALO_PX, HALO_PX + block_px),
-        )
-        rgb[start:stop] = shaded[interior]
-        dem[start:stop] = _encode_dem(final[interior], fields)
-    from PIL import Image
-
-    tile_dir = Path(out_dir) / "tiles" / f"z{fields.config.full_level}"
-    tile_dir.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(rgb, "RGB").save(
-        tile_dir / f"{row}_{col}.jpg", quality=fields.config.jpeg_quality, optimize=False
-    )
-    down = (
-        rgb.reshape(block_px // 2, 2, block_px // 2, 2, 3)
-        .mean(axis=(1, 3))
-        .round()
-        .astype(np.uint8)
-    )
-    return row, col, rgb, dem, down
-
-
 def elevation_block(fields: DisplayFields, row: int, col: int, block_px: int) -> np.ndarray:
-    """Quantized elevation of one display block, without colour or shading.
+    """Quantized elevation of one truth block, without colour or shading.
 
-    The terrain truth materializer uses the same C1 channels, strike frame and
-    detail as the viewing raster, so its elevation and the display DEM cannot
-    drift apart.  Called in worker processes.
+    The terrain truth materializer and the surface composer sample one identical
+    C1 channel field, strike frame and deterministic detail, so the truth and the
+    composed picture cannot drift apart.  Called in worker processes.
     """
     config = fields.config
     width, height = config.width, config.height
@@ -978,120 +743,6 @@ def _init_worker(arrays_path: str, meta_path: str) -> None:
     )
 
 
-def _palette_version() -> str:
-    path = Path(palettes.__file__).with_name("palettes.json")
-    try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-    except OSError:
-        return "missing"
-
-
-def _module_digest() -> str:
-    digest = hashlib.sha256()
-    for module in (spherical_terrain, noise_kernels, palettes):
-        path = Path(module.__file__ or "")
-        digest.update(path.read_bytes() if path.is_file() else b"")
-    return digest.hexdigest()[:16]
-
-
-def _config_fingerprint(config: DisplayConfig, levels: Sequence[int]) -> str:
-    payload = {
-        "config": asdict(config),
-        "levels": list(levels),
-        "palette_version": _palette_version(),
-        "module_digest": _module_digest(),
-        "version": VERSION,
-    }
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-
-
-def _fingerprint(mesh_fingerprint: str, config_fingerprint: str) -> str:
-    return hashlib.sha256(f"{mesh_fingerprint}|{config_fingerprint}".encode()).hexdigest()
-
-
-def _display_meta(
-    fields: DisplayFields, config_fingerprint: str, levels: Sequence[int], workers: int
-) -> dict[str, Any]:
-    config = fields.config
-    pyramid = {
-        str(level): {
-            "width": config.level_size(level)[0],
-            "height": config.level_size(level)[1],
-            "cols": config.level_tiles(level)[0],
-            "rows": config.level_tiles(level)[1],
-        }
-        for level in range(0, config.full_level + 1)
-    }
-    return {
-        "version": VERSION,
-        "generator": GENERATOR,
-        "width": config.width,
-        "height": config.height,
-        "block_px": config.block_px,
-        "workers": workers,
-        "full_level": config.full_level,
-        "levels": pyramid,
-        "written_levels": sorted({*levels, config.full_level}),
-        "tiles": "tiles/z{z}/{row}_{col}.jpg",
-        "elevation_min_m": fields.elevation_min_m,
-        "elevation_max_m": fields.elevation_max_m,
-        "sea_level_m": fields.sea_level_m,
-        "radius_km": fields.radius_km,
-        "palette": config.palette,
-        "palette_version": _palette_version(),
-        "style": config.style,
-        "seed": fields.seed,
-        "mesh_fingerprint": fields.mesh_fingerprint,
-        "climate_fingerprint": "present" if fields.has_climate else "none",
-        "fingerprint": _fingerprint(fields.mesh_fingerprint, config_fingerprint),
-        "colour": {"file": COLOUR_FILENAME, "media_type": "image/jpeg"},
-        "dem": {"file": DEM_FILENAME, "media_type": "image/tiff", "dtype": "uint16"},
-        "detail": {
-            "wavelength_km": list(config.detail_wavelength_km),
-            "strength": config.detail_strength,
-            "ridge_share": config.ridge_share,
-        },
-        "hillshade": {
-            "azimuth_deg": config.hillshade_azimuth_deg,
-            "altitude_deg": config.hillshade_altitude_deg,
-            "strength": config.hillshade_strength,
-            "ocean_strength": config.ocean_shade_strength,
-            "z_factor": config.hillshade_z_factor,
-        },
-        "biome_tint": config.biome_tint,
-    }
-
-
-def _cache_path(out_dir: Path) -> Path:
-    return out_dir.parent / CACHE_RECORD
-
-
-def _cache_hit(out_dir: Path, fingerprint: str) -> dict[str, Any] | None:
-    record_path = _cache_path(out_dir)
-    try:
-        record = json.loads(record_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if record.get("fingerprint") != fingerprint:
-        return None
-    for relative in record.get("files", []):
-        if not (out_dir.parent / relative).is_file():
-            return None
-    try:
-        loaded: dict[str, Any] = json.loads((out_dir / META_FILENAME).read_text(encoding="utf-8"))
-        return loaded
-    except (OSError, ValueError):
-        return None
-
-
-def _write_cache(out_dir: Path, fingerprint: str, files: list[str]) -> None:
-    record = {"fingerprint": fingerprint, "files": files}
-    target = _cache_path(out_dir)
-    temp = target.with_suffix(".tmp")
-    temp.write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
-    temp.replace(target)
-
-
 def _plan_pool(task_count: int, requested: int | None, config: DisplayConfig) -> int:
     """Workers that fit both the CPU budget and the memory free right now.
 
@@ -1107,172 +758,3 @@ def _plan_pool(task_count: int, requested: int | None, config: DisplayConfig) ->
         budget = max(0.0, available * MEMORY_FRACTION - parent)
         limit = min(limit, max(1, int(budget // WORKER_BYTES)))
     return max(1, limit)
-
-
-def generate_display_raster(
-    mesh: CVTMesh,
-    config: DisplayConfig,
-    out_dir: Path,
-    *,
-    levels: Sequence[int] = (0, 1, 2),
-    workers: int | None = None,
-    force: bool = False,
-    sea_level_m: float | None = None,
-    radius_km: float | None = None,
-    truth: Any | None = None,
-    on_progress: Any | None = None,
-    on_stage: Any | None = None,
-) -> dict[str, Any]:
-    """Generate the display raster, reusing a cached result when current."""
-
-    def _stage(name: str) -> None:
-        if on_stage is not None:
-            on_stage(name)
-
-    config.validate()
-    block_px = config.block_px
-    sea = float(sea_level_m if sea_level_m is not None else 0.0)
-    radius = float(radius_km if radius_km is not None else 6371.0)
-    _stage("channels")
-    channels = collect_channels(mesh)
-    mesh_fp = mesh_fingerprint(*channels)
-    config_fp = _config_fingerprint(config, levels)
-    truth_fp = None if truth is None else str(truth.meta.get("sha256", ""))
-    fingerprint = _fingerprint(f"{mesh_fp}|{truth_fp or ''}", config_fp)
-    out_dir = Path(out_dir)
-    if not force:
-        _stage("cache")
-        cached = _cache_hit(out_dir, fingerprint)
-        if cached is not None:
-            _stage("cache-hit")
-            return cached
-    _stage("fields")
-    fields = build_display_fields(
-        mesh,
-        sea_level_m=sea,
-        radius_km=radius,
-        config=config,
-        seed=config.seed,
-        channels=channels,
-        truth=truth,
-    )
-    out_dir.mkdir(parents=True, exist_ok=True)
-    if (out_dir / "tiles").exists():
-        import shutil
-
-        shutil.rmtree(out_dir / "tiles")
-
-    cols = config.width // block_px
-    rows = config.height // block_px
-    tasks = [(row, col, block_px, str(out_dir)) for row in range(rows) for col in range(cols)]
-    _stage("workers")
-    pool_size = _plan_pool(len(tasks), workers, config)
-
-    full_rgb = np.empty((config.height, config.width, 3), dtype=np.uint8)
-    full_dem = np.empty((config.height, config.width), dtype=np.uint16)
-    down_rgb = np.empty((config.height // 2, config.width // 2, 3), dtype=np.uint8)
-    truth_path = None if truth is None else str(Path(out_dir).parent / "terrain" / "truth.tif")
-    _stage("blocks")
-    arrays_path, meta_path = _write_worker_inputs(fields, out_dir, truth_path=truth_path)
-    attempt = pool_size
-    try:
-        while True:
-            try:
-                with ProcessPoolExecutor(
-                    max_workers=attempt,
-                    mp_context=multiprocessing.get_context("spawn"),
-                    initializer=_init_worker,
-                    initargs=(str(arrays_path), str(meta_path)),
-                ) as pool:
-                    futures = {pool.submit(_render_block, task): task for task in tasks}
-                    for completed, future in enumerate(as_completed(futures), start=1):
-                        row, col, rgb, dem, down = future.result()
-                        if on_progress is not None:
-                            on_progress(completed, len(tasks))
-                        y, x = row * block_px, col * block_px
-                        full_rgb[y : y + block_px, x : x + block_px] = rgb
-                        full_dem[y : y + block_px, x : x + block_px] = dem
-                        step = block_px // 2
-                        down_rgb[y // 2 : y // 2 + step, x // 2 : x // 2 + step] = down
-                break
-            except (MemoryError, BrokenProcessPool):
-                # Another application may take memory between planning and the
-                # first blocks.  Halve the pool and rerun; tiles are overwritten
-                # deterministically, so a retry costs time but not correctness.
-                if attempt <= 1:
-                    raise
-                attempt = max(1, attempt // 2)
-    finally:
-        arrays_path.unlink(missing_ok=True)
-        meta_path.unlink(missing_ok=True)
-
-    _stage("assemble")
-    from PIL import Image
-
-    Image.fromarray(full_rgb, "RGB").save(
-        out_dir / COLOUR_FILENAME, quality=config.jpeg_quality, optimize=False
-    )
-    import tifffile
-
-    tifffile.imwrite(
-        out_dir / DEM_FILENAME,
-        full_dem,
-        bigtiff=True,
-        tile=(512, 512),
-        compression="deflate",
-        photometric="minisblack",
-    )
-    current = down_rgb
-    requested = set(levels)
-    for level in range(config.full_level - 1, -1, -1):
-        if level in requested:
-            level_dir = out_dir / "tiles" / f"z{level}"
-            level_dir.mkdir(parents=True, exist_ok=True)
-            for tile_row in range(config.level_tiles(level)[1]):
-                for tile_col in range(config.level_tiles(level)[0]):
-                    y, x = tile_row * block_px, tile_col * block_px
-                    tile = current[y : y + block_px, x : x + block_px]
-                    Image.fromarray(tile, "RGB").save(
-                        level_dir / f"{tile_row}_{tile_col}.jpg",
-                        quality=config.jpeg_quality,
-                        optimize=False,
-                    )
-        if level:
-            next_width, next_height = config.level_size(level - 1)
-            current = (
-                current.reshape(next_height, 2, next_width, 2, 3)
-                .mean(axis=(1, 3))
-                .round()
-                .astype(np.uint8)
-            )
-
-    meta = _display_meta(fields, config_fp, levels, attempt)
-    if truth is not None:
-        meta["truth_hash"] = truth.meta.get("sha256")
-        meta["terrain_source"] = "truth"
-    (out_dir / META_FILENAME).write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    files = [
-        f"{DISPLAY_DIR}/{COLOUR_FILENAME}",
-        f"{DISPLAY_DIR}/{DEM_FILENAME}",
-        f"{DISPLAY_DIR}/{META_FILENAME}",
-    ]
-    for level in sorted({*levels, config.full_level}):
-        cols_l, rows_l = config.level_tiles(level)
-        files.extend(
-            f"{DISPLAY_DIR}/tiles/z{level}/{r}_{c}.jpg"
-            for r in range(rows_l)
-            for c in range(cols_l)
-        )
-    _write_cache(out_dir, fingerprint, files)
-    return meta
-
-
-def read_display_meta(planet_dir: Path) -> dict[str, Any] | None:
-    """Read the display metadata of a planet map directory, if present."""
-    try:
-        loaded: dict[str, Any] = json.loads(
-            (planet_dir / DISPLAY_DIR / META_FILENAME).read_text(encoding="utf-8")
-        )
-        return loaded
-    except (OSError, ValueError):
-        return None

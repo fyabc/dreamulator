@@ -25,18 +25,22 @@ describe('global elevation sources', () => {
     expect(meshTextureDimensions(meta)).toEqual({ width: 2048, height: 1024 })
   })
 
-  it('keeps the 4K exchange contract when a display raster is present', () => {
-    const withDisplay = { ...meta, display_color: 'display/colour.jpg', display_width: 16384, display_height: 8192 }
-    expect(meshTextureDimensions(withDisplay)).toEqual({ width: 2048, height: 1024 })
-    const generated = { ...withDisplay, elevation_import: null, width: 4096, height: 2048 }
+  it('bakes generated worlds at 4K and keeps imported worlds at their capped native size', () => {
+    expect(meshTextureDimensions(meta)).toEqual({ width: 2048, height: 1024 })
+    const generated = { ...meta, elevation_import: null, width: 4096, height: 2048 }
     expect(meshTextureDimensions(generated)).toEqual({ width: 4096, height: 2048 })
-    // A built world offers the model mesh on Terrain (display raster is its own Satellite layer).
+    // The exchange width is a data budget, not a viewing budget: a 1536-wide
+    // exchange (earthlike starter template) still bakes at 4K.
+    const narrowExchange = { ...generated, width: 1536, height: 768 }
+    expect(meshTextureDimensions(narrowExchange)).toEqual({ width: 4096, height: 2048 })
+    // A built world offers the model mesh on Terrain; the satellite picture is
+    // its own composer-driven layer.
     expect(terrainSourceOptions(generated, true, true)).toEqual(['mesh'])
     expect(terrainSourceFor(['mesh'], generated, null)).toBe('mesh')
     expect(terrainSourceFor(['mesh'], generated, 'mesh')).toBe('mesh')
     expect(terrainSourceFor(['mesh'], generated, 'raster')).toBe('mesh')
     expect(terrainBaseFor('mesh', generated, true)).toBe('mesh')
-    expect(terrainBaseFor('raster', withDisplay, true)).toBe('raster')
+    expect(terrainBaseFor('raster', meta, true)).toBe('raster')
   })
 
   it('prefers inherited ETOPO1 terrain without applying that default to replaced branch terrain', () => {

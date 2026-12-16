@@ -39,7 +39,6 @@ import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import useGPUTerrain from '../viewers/map/useGPUTerrain'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
 import { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
-import { useDisplayTexture } from '../viewers/map/displayTexture'
 import { EpsCellClimate, EpsMapReadings, EpsMapViewControls } from '../components/map/OurEpsDemo'
 import { useEpsMapSource } from '../viewers/map/useEpsMapSource'
 import { useEpsDemoMap } from '../viewers/map/useEpsDemoMap'
@@ -88,7 +87,7 @@ export default function GlobeViewerPage() {
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap, awaitingBuild,
     bodyByName, planetRadiusM,
-    elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, cellIdMap, terrainSource, meshTextureSize,
+    elevation, elevationDims, cvtMesh, voronoiCells, cellIdMap, terrainSource, meshTextureSize,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, handleCellHover, selectedCells,
     selectCell, clearSelection,
@@ -98,7 +97,7 @@ export default function GlobeViewerPage() {
   const epsMap = useEpsDemoMap(epsDemo)
   useEpsMapSource(trial.registerEpsSource, vs, worldName)
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
-    Boolean(uccTexture), Boolean(meta?.display_color && !trial.ebm))
+    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm))
   const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
 
   // Auto spin (?spin=1): slow continuous orbit for recording.  Independent of
@@ -182,8 +181,7 @@ export default function GlobeViewerPage() {
     [display.state.layers, showCoastlines],
   )
   const renderLayers = useRafCoalesced(effectiveLayers)
-  const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
-  const { baseImage, readout, terrainRange } = terrainPicture(vs, displayRaster.texture)
+  const { baseImage, readout, terrainRange } = terrainPicture(vs, vs.surfaceBase)
   const layerSource = useLayerSource(vs, display, epsDemo, epsMap)
 
   const { texture: terrainTexture, renderComposite } = useGPUTerrain({

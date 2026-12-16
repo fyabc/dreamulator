@@ -39,6 +39,29 @@ Minecraft 导出（`minecraft_export.py`）消费同一 numpy 对偶与哈希 RN
 quad。纹理为程序化 16×16 pixel-art atlas（`voxelTextures.ts`，原创像素噪点，非
 Mojang 素材），面 UV + MC 式方向面 shading；开销仅一张 256² 纹理与 UV 属性。
 
+屏上显示（期 0 终版，作者裁决放弃屏上体素）：局地 3D 一律渲染**平滑高度场 + 客户端合成器
+的 Whittaker/卫星反射色纹理**（`RegionPreview.tsx`，细化与未细化同一路径），不再用体素
+mesher 作屏上画面——体素在中远距离的最近邻最小化摩尔纹与 LOD 环带跳变由此消除。体素
+mesher / 浏览器体素源保留给 MC 导出与可选风格；`VoxelViewer.tsx` 与 `voxelStream.ts` 已删除。
+高度优先采**细化仓库自身的 surfY/waterTop**（`voxel-overview` lod0 解码，与区域地图/原体素
+同一份产物；store-tile 的 window npy 是另一份 conditioning 期产物、与区域地图不一致，弃用），
+无细化/静态回退 truth-window 裁剪；水面钳海平面；**垂直不做夸张，按真实比例尺**（局地视角
+起伏必须符合事实）；步行模式把眼睛钳制在平滑高度场上。窗 albedo 烘成单张 CanvasTexture：
+合成器表面色逐格采样 + 水掩膜override 海色（合成器色是 truth 基，会在细化海盆上盖陆色），
+标准 mip 抗锯齿。相机 `far` 必须大于最大相机距离 + 天空穹顶半径，否则穹顶远帽被远平面裁剪、
+露出黑色背景形成「黑色半圆」（曾误判为高度场/裙边问题）。
+
+地面感：窗外地形由 `TerrainSkirt.tsx` + `skirtGeometry.ts` 补一圈**圆形**环（内缘内接并
+tucked 到窗缘之下、环宽为窗跨度的数倍、环网格约 128×128 预算）。高度采样 8K 高程 truth
+（未细化地面应有约 5 km 细节，而非 4K exchange 的约 10 km；无 truth 时回退 exchange 并按其
+自身量程解码），按顶点足迹选 mip 面积平均；水面钳到海平面；远地按行星曲率相对内缘下垂，
+使地平线圆滑而非矩形角。着色直接贴**与细化地表同一张合成器全球表面纹理**（等距圆柱 UV），
+GPU 三线性 mip 自动面积平均消除点采样的径向扇形摩尔纹，且保证细化与未细化完全同色；平直
+向上法线由场景光照亮。`GroundSky.tsx` 提供恒白昼天空渐变穹顶与云面（云只在相机低于云层时
+显示，overview 不遮地面），雾色与地平线色接行星大气压（`atmosphereSky.ts` 的 Rayleigh 光学
+厚度代理：1 atm 呈白昼蓝、稀薄大气趋近太空黑）。相机初始压低带地平线。遗留：群系格状海岸
+边界→质感项（L1 粗糙度）；邻接已细化窗的加载→期 1 可选。
+
 ## 3. API 端点与缓存
 
 `src/dreamulator/api_routes/voxel.py`（注册同 refinement-repo 前缀）：

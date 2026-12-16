@@ -713,9 +713,9 @@ def test_export_map_data_root_writes_placeholders(export_static: Any, tmp_path: 
     }
 
 
-def test_export_map_data_ships_display_colour_only(export_static: Any, tmp_path: Path) -> None:
-    """The static site consumes the viewing colour image; the 16-bit DEM and
-    the tile pyramid stay local and must not bloat the Pages payload."""
+def test_export_map_data_drops_stale_display(export_static: Any, tmp_path: Path) -> None:
+    """The satellite picture is composed in the browser; no server display
+    product ships. A display directory left by an older build is dropped."""
     world = tmp_path / "test-world"
     _build_world(world)
     root_maps = world / "maps" / "planet_x"
@@ -732,11 +732,7 @@ def test_export_map_data_ships_display_colour_only(export_static: Any, tmp_path:
     out = tmp_path / "out" / "maps"
     export_static._export_map_data(world, out, branch=None)
 
-    planet_out = out / "planet_x" / "display"
-    assert (planet_out / "colour.jpg").read_bytes() == b"colour"
-    assert (planet_out / "meta.json").is_file()
-    assert not (planet_out / "dem16.tif").exists()
-    assert not (planet_out / "tiles").exists()
+    assert not (out / "planet_x" / "display").exists()
 
 
 def test_export_map_data_ships_the_truth_only_while_it_exists(

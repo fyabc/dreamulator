@@ -63,10 +63,18 @@ export function rasterTier(width: number): string {
   return width >= 2048 && width % 1024 === 0 ? `${width / 1024}K` : String(width)
 }
 
+/** Bake canvas for generated worlds. The exchange raster width is a climate/data
+ *  product budget, not a viewing budget: tying bakes to it made every layer of a
+ *  1536-wide-exchange world render at 1536 and read as blur. Generated worlds bake
+ *  at 4K (device caps apply in the callers); imported worlds keep their native
+ *  resolution capped at 2K. */
+const GENERATED_BAKE_WIDTH = 4096
+
 export function meshTextureDimensions(meta: MapMetadata | null | undefined) {
-  const width = meta?.width ?? 2048
-  const height = meta?.height ?? 1024
-  const scale = meta?.elevation_import ? Math.min(1, 2048 / width, 1024 / height) : 1
+  const imported = Boolean(meta?.elevation_import)
+  const width = imported ? (meta?.width ?? 2048) : GENERATED_BAKE_WIDTH
+  const height = imported ? (meta?.height ?? 1024) : GENERATED_BAKE_WIDTH / 2
+  const scale = imported ? Math.min(1, 2048 / width, 1024 / height) : 1
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 

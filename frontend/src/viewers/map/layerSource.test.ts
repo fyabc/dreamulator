@@ -14,11 +14,11 @@ const baseInput = {
 }
 
 describe('layerSourcePlan', () => {
-  it('shows the display raster as a read-only source on the satellite layer', () => {
+  it('shows the client composer as a read-only source on the satellite layer', () => {
     expect(layerSourcePlan({ ...baseInput, layer: 'satellite' })).toEqual({
       kind: 'satellite',
-      value: 'display',
-      ids: ['display'],
+      value: 'composer',
+      ids: ['composer'],
     })
   })
 

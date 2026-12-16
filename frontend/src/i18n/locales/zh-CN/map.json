@@ -133,8 +133,7 @@
   },
   "source": {
     "label": "图层来源",
-    "display": "展示 {{tier}}",
-    "displayPreview": "预览 {{tier}}",
+    "composer": "合成 {{tier}}",
     "truth": "真值 {{tier}}",
     "raster": "原图 {{tier}}",
     "mesh": "模型网格",
@@ -142,8 +141,7 @@
     "observedGrid": "观测网格",
     "observedRaster": "高分观测",
     "loading": "正在读取所选来源的数据…",
-    "hintDisplay": "后端渲染的观看用展示图：在高程真值上叠加山体阴影和群系着色。只用于观看，不用于科学判读。",
-    "hintDisplayPreview": "构建结束后自动生成的展示图预览。运行 dreamulator map display 生成 16K 全量图后自动替换。",
+    "hintComposer": "浏览器就地合成的卫星风格地表：在高程真值上按群系反射色着色，叠高山裸岩与雪、海洋深度和湖冰。配色改动即时生效，只用于观看，不用于科学判读。",
     "hintTruth": "高程权威栅格，按高程配色如实显示并带海岸线；光标读数取自这份栅格。",
     "hintTruthFailed": "高程真值读取失败，地图暂时显示默认来源。换一个来源再切回来可以重试。",
     "hintRaster": "作者导入的原始高程图（{{width}} × {{height}}），按原图分辨率显示。",
@@ -319,7 +317,10 @@
     "tundra": "冻原",
     "ice": "冰原",
     "lake": "湖泊",
-    "ocean": "海洋"
+    "ocean": "海洋",
+    "taiga": "泰加林",
+    "polar_ice": "极地冰盖",
+    "alpine": "高山寒漠"
   },
   "tag": {
     "large_herbivores_high": "大型食草动物",
@@ -776,7 +777,9 @@
     "toWalkHint": "切换到步行相机（WASD + 鼠标）",
     "toOrbitHint": "切换到轨道相机（拖拽旋转，滚轮缩放）",
     "transitionToRegion": "继续缩小返回区域地图",
-    "browserEngine": "浏览器体素引擎：网格上限 2048 列，有效分辨率约 {{m}} m/列（粗于本地服务原生档）"
+    "browserEngine": "浏览器体素引擎：网格上限 2048 列，有效分辨率约 {{m}} m/列（粗于本地服务原生档）",
+    "previewBanner": "此区域未细化：当前为全球预览，无水文与气候细节。细化后可进入局地体素视图。",
+    "refineHere": "细化此区域"
   },
   "regionWindow": {
     "title": "区域细化",

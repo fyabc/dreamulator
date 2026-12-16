@@ -225,6 +225,11 @@
     "developer": {
       "title": "开发与实验功能",
       "desc": "启用面向开发者和仍在演进中的实验特性。"
-    }
+    },
+    "paletteTitle": "卫星群系配色",
+    "paletteHint": "改动即时作用于卫星遥感图与未细化预览，并保存在本浏览器；恢复默认清除本地保存。配色为纯前端设置，不写服务端。",
+    "paletteSave": "保存到浏览器",
+    "paletteReset": "恢复默认",
+    "paletteSaved": "已保存"
   }
 }

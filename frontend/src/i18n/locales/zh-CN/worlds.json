@@ -438,7 +438,6 @@
       "fast_climate": "运行快速气候核心",
       "save_climate": "将气候字段写入网格",
       "export_climate": "导出气候图层",
-      "display_preview": "生成卫星风格地图预览",
       "summarize_climate": "写入气候摘要",
       "read_ecology": "读取网格并检查气候输入",
       "biosphere": "划分生物群系与土壤类型",

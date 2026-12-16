@@ -438,7 +438,6 @@
       "fast_climate": "Run the fast climate solver",
       "save_climate": "Save climate fields to the grid",
       "export_climate": "Export climate map layers",
-      "display_preview": "Generate the satellite-style map preview",
       "summarize_climate": "Write the climate summary",
       "read_ecology": "Read the grid and check climate inputs",
       "biosphere": "Classify biomes and soils",

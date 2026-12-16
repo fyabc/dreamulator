@@ -13,7 +13,6 @@ import yaml
 from PIL import Image
 
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.display_raster import DisplayConfig, generate_display_raster
 from dreamulator.map.layout import PlanetLayout
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
@@ -222,48 +221,6 @@ def test_pipeline_writes_truth_and_resamples_the_mesh(tmp_path: Path) -> None:
     apply_truth_stats(
         saved,
         sample_truth_to_mesh(saved, truth, sea_level_m=0.0),
-    )
-
-
-def test_display_uses_truth_and_does_not_resynthesize_detail(tmp_path: Path, mesh) -> None:
-    terrain = tmp_path / "terrain"
-    terrain.mkdir()
-    materialize_truth(
-        mesh,
-        terrain,
-        planet_id="p",
-        sea_level_m=0.0,
-        radius_km=6371.0,
-        seed=7,
-        width=128,
-        height=64,
-        block_px=32,
-        workers=1,
-    )
-    truth = read_truth(tmp_path)
-    assert truth is not None
-    display = DisplayConfig(
-        width=128,
-        height=64,
-        block_px=32,
-        coarse_width=32,
-        coarse_height=16,
-        seed=7,
-        jpeg_quality=85,
-    )
-    meta = generate_display_raster(
-        mesh,
-        display,
-        tmp_path / "display",
-        levels=(0,),
-        workers=1,
-        truth=truth,
-    )
-    assert meta["terrain_source"] == "truth"
-    assert meta["truth_hash"] == truth.meta["sha256"]
-    assert np.array_equal(
-        tifffile.imread(tmp_path / "display" / "dem16.tif"),
-        truth.values,
     )
 
 

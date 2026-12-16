@@ -225,6 +225,11 @@
     "developer": {
       "title": "Developer & Experimental",
       "desc": "Toggle developer diagnostics and experimental features."
-    }
+    },
+    "paletteTitle": "Satellite biome colours",
+    "paletteHint": "Edits apply immediately to the satellite imagery and unrefined preview and are saved in this browser; reset clears the local save. Palette is a frontend-only setting, never written to the server.",
+    "paletteSave": "Save in browser",
+    "paletteReset": "Reset",
+    "paletteSaved": "Saved"
   }
 }

@@ -678,23 +678,12 @@ def _export_map_data(
         ):
             shared_files.append(f"{planet_id}/truth.png")
 
-        # L1 display raster: ship the viewing colour image and its metadata only.
-        # The 16-bit DEM and the tile pyramid stay local (see publish_world_data),
-        # and the 4K elevation.png above remains the exchange/readout raster.
-        display_colour = _inherit("display_colour")
-        if display_colour is not None and _write_map_copy(
-            display_colour,
-            planet_out / "display" / "colour.jpg",
-            root_planet_out / "display" / "colour.jpg" if root_planet_out is not None else None,
-        ):
-            shared_files.append(f"{planet_id}/display/colour.jpg")
-        display_meta = _inherit("display_meta")
-        if display_meta is not None:
-            _write_map_bytes(
-                display_meta.read_bytes(),
-                planet_out / "display" / "meta.json",
-                root_planet_out / "display" / "meta.json" if root_planet_out is not None else None,
-            )
+        # The satellite picture is composed in the browser from truth.png and
+        # the mesh biomes; no server display product is exported. Drop any stale
+        # display directory left by earlier exports so it cannot ship.
+        shutil.rmtree(planet_out / "display", ignore_errors=True)
+        if root_planet_out is not None:
+            shutil.rmtree(root_planet_out / "display", ignore_errors=True)
 
         # Copy monthly climate MessagePack (Phase 4 monthly display), if present.
         monthly_msgpack = _inherit("climate_monthly_msgpack")

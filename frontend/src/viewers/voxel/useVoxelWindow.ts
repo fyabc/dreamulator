@@ -42,28 +42,33 @@ export function useVoxelWindow(request: VoxelWindowRequest) {
     staleTime: 30_000,
   })
   const apiManifest: VoxelManifest | null = query.data ?? null
-  const needsBrowser = staticMode || (query.isSuccess && !apiManifest)
+  // API mode without tiles shows the composer preview, not the voxel fallback.
+  const preview = !staticMode && query.isSuccess && !apiManifest
+  const needsBrowser = staticMode
 
   const meta = useQuery({
     queryKey: ['mapMeta', world, planet, branch],
     queryFn: () => api.getMapMeta(world, planet, branch),
-    enabled: needsBrowser,
+    enabled: !!world && !!planet,
     retry: false,
   })
   const palette = truthPalette(meta.data)
+  // API mode fetches only the selection's truth crop (kilobytes instead of the
+  // whole 8K PNG); the static site keeps the full exported raster.
   const truth = useQuery({
-    queryKey: ['truthBlob', world, planet, branch],
-    queryFn: () => api.getTruthPngBlob(world, planet, branch),
+    queryKey: ['truthBlob', world, planet, branch, staticMode ? 'full' : [selection.lat, selection.lon, selection.spanKm, selection.spanKmY ?? selection.spanKm]],
+    queryFn: () => api.getTruthWindowBlob(world, planet, selection, branch),
     enabled: needsBrowser && Boolean(palette),
     retry: false,
   })
   const decoded = useQuery({
     queryKey: ['voxelTruthDecoded', world, planet, branch, truth.data],
     queryFn: async () => {
-      if (!truth.data || !palette) throw new Error('truth unavailable')
-      return readElevationPng(truth.data, palette.min, palette.max)
+      if (!truth.data?.blob || !palette) throw new Error('truth unavailable')
+      const raster = await readElevationPng(truth.data.blob, palette.min, palette.max)
+      return truth.data.bounds ? { ...raster, bounds: truth.data.bounds } : raster
     },
-    enabled: needsBrowser && Boolean(truth.data) && Boolean(palette),
+    enabled: needsBrowser && Boolean(truth.data?.blob) && Boolean(palette),
     retry: false,
     staleTime: Infinity,
   })
@@ -86,11 +91,13 @@ export function useVoxelWindow(request: VoxelWindowRequest) {
   return {
     manifest,
     localSource,
+    preview,
+    meta: meta.data,
     engine: (apiManifest ? 'api' : 'browser') as 'api' | 'browser',
     scope,
     loading: needsBrowser
       ? meta.isPending || (Boolean(palette) && truth.isPending) || decoded.isPending
-      : query.isPending,
+      : query.isPending || (preview && meta.isPending),
     failed: needsBrowser ? (meta.isError || truth.isError || decoded.isError) : query.isError,
     error: query.error ?? meta.error ?? truth.error ?? decoded.error,
     retry: () => {

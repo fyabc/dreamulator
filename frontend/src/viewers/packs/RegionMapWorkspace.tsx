@@ -12,6 +12,8 @@ interface Props {
   backTo: string
   backLabel: string
   backRef?: Ref<HTMLAnchorElement>
+  /** Toolbar title; defaults to the region map prompt. */
+  title?: string
   subtitle?: string
   layers?: ReactNode
   tools?: ReactNode
@@ -25,11 +27,13 @@ interface Props {
   onClearPoint?: () => void
   /** Repository inspector floating over the map, toggled from the toolbar. */
   repoOverlay?: ReactNode
+  /** Show the toolbar controls directly in the bar instead of the dropdown. */
+  inlineTools?: boolean
 }
 
 const toolPanelId = 'region-work-panel'
 
-export default function RegionMapWorkspace({ children, layers, tools, sourceControl, layerSource, regionTools, canRefine = true, status, inspector, onClearPoint, repoOverlay }: Props) {
+export default function RegionMapWorkspace({ children, layers, tools, sourceControl, layerSource, regionTools, canRefine = true, status, inspector, onClearPoint, repoOverlay, inlineTools, title }: Props) {
   const { t } = useTranslation('map')
   const [searchParams, setSearchParams] = useSearchParams()
   const cleanMode = searchParams.get('clean') === '1'
@@ -79,8 +83,9 @@ export default function RegionMapWorkspace({ children, layers, tools, sourceCont
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col'}>
       {!cleanMode && (
-      <MapWorkbenchToolbar view="region" title={t('packs.pickPrompt')}
+      <MapWorkbenchToolbar view="region" title={title ?? t('packs.pickPrompt')}
         layersOpen={layersOpen}
+        inlineTools={inlineTools}
         regionControls={sourceControl} layerSource={layerSource}
         panelControls={regionTools && (
           <button ref={toolsButton} type="button" aria-controls={toolPanelId} aria-expanded={toolsOpen}

@@ -1,11 +1,11 @@
 import type * as THREE from 'three'
 import { isScalarLayer } from './scalarLayers'
-import type { BaseSource, TerrainSource } from './elevationSource'
+import { truthRasterMeta, type BaseSource, type TerrainSource } from './elevationSource'
 import type { PlanetViewState } from './usePlanetViewState'
 
 /** What the renderers read for the terrain picture of the selected source. */
 export interface TerrainPicture {
-  /** Pre-rendered terrain picture (display raster or baked truth); null uses the bake path. */
+  /** Pre-rendered terrain picture (client-composed surface or baked truth); null uses the bake path. */
   baseImage: THREE.Texture | null
   /** Raster behind the cursor readout: the elevation truth while it is the terrain source. */
   readout: PlanetViewState['truthRaster']
@@ -14,13 +14,11 @@ export interface TerrainPicture {
 }
 
 /** Resolve the selected layer source into what the 2D and 3D renderers draw. */
-export function terrainPicture(vs: PlanetViewState, displayTexture: THREE.Texture | null): TerrainPicture {
+export function terrainPicture(vs: PlanetViewState, baseImage: THREE.Texture | null): TerrainPicture {
   if (vs.activeMainLayer === 'satellite') {
-    const displayMin = vs.meta?.display_elevation_min_m
-    const displayMax = vs.meta?.display_elevation_max_m
-    const terrainRange = displayMin != null && displayMax != null
-      ? { minM: displayMin, maxM: displayMax } : null
-    return { baseImage: displayTexture, readout: vs.truthRaster, terrainRange }
+    const truth = truthRasterMeta(vs.meta)
+    const terrainRange = truth ? { minM: truth.minM, maxM: truth.maxM } : null
+    return { baseImage, readout: vs.truthRaster, terrainRange }
   }
   if (vs.activeMainLayer === 'terrain' && vs.baseSource === 'truth') {
     const readout = vs.truthRaster
@@ -58,9 +56,9 @@ export interface LayerSourceInput {
 /**
  * Which sources the layer source selector offers for the active main layer.
  *
- * Terrain lists the terrain products (display picture, truth, imported
- * heightmap, model mesh).  Land/sea is not part of the display or truth
- * picture: it follows the data behind the bakes and is only selectable while
+ * Terrain lists the terrain products (truth, imported heightmap, model mesh).
+ * Land/sea is not part of the truth picture: it follows the data behind the
+ * bakes and is only selectable while
  * that data is already the terrain source.  Climate layers offer the model
  * grid and, once it can be computed, the interpolated smooth picture.  Every
  * other thematic layer has a single source, the model grid.
@@ -68,7 +66,7 @@ export interface LayerSourceInput {
 export function layerSourcePlan(input: LayerSourceInput): LayerSourcePlan | null {
   const { layer } = input
   if (!layer) return null
-  if (layer === 'satellite') return { kind: 'satellite', value: 'display', ids: ['display'] }
+  if (layer === 'satellite') return { kind: 'satellite', value: 'composer', ids: ['composer'] }
   if (layer === 'terrain') return { kind: 'terrain', value: input.baseSource, ids: [...input.baseOptions] }
   if (layer === 'landsea') {
     const bakeSources = input.baseOptions.filter(id => id === 'raster' || id === 'mesh')

@@ -163,6 +163,13 @@ def whittaker_colors() -> dict[str, str]:
     return dict(_PALETTES["categorical"]["whittaker"])
 
 
+def satellite_reflectance() -> dict[str, tuple[float, float, float]]:
+    """Satellite biome reflectance triples (0..1), single source with the TS
+    surface composer.  Natural low-saturation Blue Marble style colours."""
+    raw = _PALETTES["categorical"]["satellite_reflectance"]
+    return {key: (float(v[0]), float(v[1]), float(v[2])) for key, v in raw.items()}
+
+
 def soil_colors() -> dict[str, str]:
     """USDA soil order → hex colour."""
     return dict(_PALETTES["categorical"]["soil"])

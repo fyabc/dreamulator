@@ -1,12 +1,37 @@
-import { pxToLonLat, type PackWindow } from './packCoords'
+import { pxToLonLat, type PackWindow } from './packCoords.ts'
 
 export interface ElevationRaster {
   width: number
   height: number
   values: Float32Array
+  /** Georeference of a sub-rectangle crop: pixel-centre lon/lat of the first
+   *  (north-west) and last (south-east) pixel.  Absent = global equirectangular. */
+  bounds?: { lon0: number; lat0: number; lon1: number; lat1: number }
 }
 
 export type ElevationFormat = 'png' | 'tiff'
+
+/** Read a little-endian float32 .npy elevation window (refinement-repo/window). */
+export async function readNpyFloat32(blob: Blob): Promise<{ values: Float32Array; width: number; height: number }> {
+  const buf = new Uint8Array(await blob.arrayBuffer())
+  if (buf[0] !== 0x93 || buf[1] !== 0x4e) throw new Error('not a npy file')
+  const major = buf[6]
+  const dv0 = new DataView(buf.buffer)
+  const headerLen = major === 1 ? dv0.getUint16(8, true) : dv0.getUint32(8, true)
+  const headerStart = major === 1 ? 10 : 12
+  const header = new TextDecoder('latin1').decode(buf.subarray(headerStart, headerStart + headerLen))
+  const descr = /'descr':\s*'([^']+)'/.exec(header)?.[1]
+  if (descr !== '<f4' && descr !== '|f4') throw new Error('npy is not float32')
+  if (/'fortran_order':\s*True/.test(header)) throw new Error('fortran-order npy unsupported')
+  const shape = (/'shape':\s*\(([^)]*)\)/.exec(header)?.[1] ?? '')
+    .split(',').map(s => parseInt(s.trim(), 10)).filter(n => Number.isFinite(n))
+  const height = shape[0]
+  const width = shape[1] ?? 1
+  const dv = new DataView(buf.buffer, headerStart + headerLen)
+  const values = new Float32Array(width * height)
+  for (let i = 0; i < values.length; i++) values[i] = dv.getFloat32(i * 4, true)
+  return { values, width, height }
+}
 
 const MAX_PIXELS = 8192 * 4096
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
@@ -211,10 +236,21 @@ export function sampleGlobalElevation(source: ElevationRaster, window: PackWindo
   for (let row = 0; row < height; row++) {
     for (let col = 0; col < width; col++) {
       const { lon, lat } = pxToLonLat(col, row, width, height, window)
-      const x = (lon + 180) / 360 * source.width
-      const y = (90 - lat) / 180
-      values[row * width + col] = interpolate(source, pixelCentres ? x - 0.5 : x,
-        pixelCentres ? y * source.height - 0.5 : y * (source.height - 1), true)
+      if (source.bounds) {
+        // A crop maps lon/lat into its own pixel-centre rect and clamps at the
+        // edges instead of wrapping longitude.  Bounds are pixel-centre
+        // registered, so the pixelCentres shift of the global path does not
+        // apply here.
+        const b = source.bounds
+        const x = (lon - b.lon0) / (b.lon1 - b.lon0) * (source.width - 1)
+        const y = (b.lat0 - lat) / (b.lat0 - b.lat1) * (source.height - 1)
+        values[row * width + col] = interpolate(source, x, y, false)
+      } else {
+        const x = (lon + 180) / 360 * source.width
+        const y = (90 - lat) / 180
+        values[row * width + col] = interpolate(source, pixelCentres ? x - 0.5 : x,
+          pixelCentres ? y * source.height - 0.5 : y * (source.height - 1), true)
+      }
     }
   }
   return { width, height, values }

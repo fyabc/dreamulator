@@ -98,6 +98,21 @@ def test_manifest_204_without_tiles(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert res.status_code == 204
 
 
+def test_manifest_out_of_coverage_window_is_204_without_preparation(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """A window touching no persisted tile answers 204 before any heavy work.
+
+    The tiles cover (0,0); a window at (60,100) must not build conditioning
+    blocks or sample the truth before falling back to the browser engine.
+    """
+    res = client.get(f"{_PREFIX}/voxel-manifest", params={"lat": 60, "lon": 100, "span_km": 2.875})
+    assert res.status_code == 204
+    planet_dir = tmp_path / "worlds" / "sample" / "maps" / "planet_test"
+    assert not (planet_dir / "refinement" / "voxel").exists()
+    assert not (planet_dir / "refinement" / "conditioning").exists()
+
+
 def test_manifest_truth_tier_is_204(client: TestClient) -> None:
     res = client.get(f"{_PREFIX}/voxel-manifest", params={"lat": 0, "lon": 0, "tier": "truth"})
     assert res.status_code == 204

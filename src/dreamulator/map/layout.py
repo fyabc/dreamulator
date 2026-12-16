@@ -45,9 +45,6 @@ ARTIFACTS: dict[str, str] = {
     "climate_monthly_msgpack": "climate/climate_monthly.msgpack",
     "climate_monthly_npz": "climate/climate_monthly.npz",
     "climate_yearly_msgpack": "climate/climate_yearly.msgpack",
-    "display_colour": "display/colour.jpg",
-    "display_dem": "display/dem16.tif",
-    "display_meta": "display/meta.json",
 }
 
 #: Old flat names accepted by readers.  A tuple because a mesh may still be a
@@ -73,12 +70,9 @@ LEGACY_ARTIFACTS: dict[str, tuple[str, ...]] = {
     "climate_monthly_msgpack": ("climate_monthly.msgpack",),
     "climate_monthly_npz": ("climate_monthly.npz",),
     "climate_yearly_msgpack": ("climate_yearly.msgpack",),
-    "display_colour": ("display/colour.jpg",),
-    "display_dem": ("display/dem16.tif",),
-    "display_meta": ("display/meta.json",),
 }
 
-ARTIFACT_DIRS = frozenset({"terrain", "mesh", "geology", "climate", "display"})
+ARTIFACT_DIRS = frozenset({"terrain", "mesh", "geology", "climate"})
 
 
 def planet_id_from_map_yaml(root: Path) -> str | None:

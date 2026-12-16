@@ -110,7 +110,79 @@
    "#ffd8b1",
    "#000075",
    "#a9a9a9"
-  ]
+  ],
+  "satellite_reflectance": {
+   "tropical_rainforest": [
+    0.11,
+    0.24,
+    0.09
+   ],
+   "tropical_seasonal_forest": [
+    0.17,
+    0.3,
+    0.12
+   ],
+   "tropical_savanna": [
+    0.42,
+    0.44,
+    0.22
+   ],
+   "tropical_desert": [
+    0.74,
+    0.64,
+    0.46
+   ],
+   "temperate_rainforest": [
+    0.12,
+    0.26,
+    0.13
+   ],
+   "temperate_forest": [
+    0.2,
+    0.32,
+    0.15
+   ],
+   "temperate_grassland": [
+    0.46,
+    0.47,
+    0.27
+   ],
+   "temperate_desert": [
+    0.66,
+    0.59,
+    0.45
+   ],
+   "boreal_forest": [
+    0.15,
+    0.24,
+    0.15
+   ],
+   "taiga": [
+    0.15,
+    0.24,
+    0.15
+   ],
+   "tundra": [
+    0.44,
+    0.43,
+    0.36
+   ],
+   "polar_ice": [
+    0.88,
+    0.91,
+    0.94
+   ],
+   "ice": [
+    0.88,
+    0.91,
+    0.94
+   ],
+   "alpine": [
+    0.48,
+    0.46,
+    0.43
+   ]
+  }
  },
  "continuous": {
   "terrain": [

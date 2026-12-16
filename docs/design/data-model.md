@@ -92,10 +92,9 @@ maps/<planet>/
 | `plates.json` | 板块分组与欧拉极 | 地质层派生 |
 | `climate_monthly.msgpack` | 逐月气候场 | 气候层派生 |
 | `koppen.json`、温度与降水图层 | 气候分类与专题栅格 | 气候层派生 |
-| `display/` | 16384×8192 彩色图、16 位 DEM、瓦片与元数据 | 观看产物，由网格派生 |
 | `terrain_sources.npz` | 区域细化与画布的条件来源 | 地质层派生 |
 
-权威顺序是「高程 truth 优先」：4K 交换图、CVT 网格的 `cell.elevation`、展示栅格与区域
+权威顺序是「高程 truth 优先」：4K 交换图、CVT 网格的 `cell.elevation`、卫星合成与区域
 条件场都从 truth 派生。旧世界没有 truth 时回退到网格，并标记为 legacy。
 
 导入高程的世界还在地质层 `input/elevation_sources/` 保存原始文件，区域包优先从原图
@@ -109,7 +108,7 @@ maps/<planet>/
 | 阶梯 | 典型分辨率 | 来源 | 用途 |
 |------|------------|------|------|
 | L0 模拟网格 | 5 万–20 万格（约 50 km/格） | 板块、构造与地形合成 | 气候、生态、文明与所有逐格计算 |
-| L1 展示栅格 | 16384×8192（约 2.4 km/像素） | 高程 truth；着色通道取网格 | 地图页、球面、导出图与宣传素材 |
+| L1 高程 truth 与卫星地表 | truth 8192×4096；卫星合成桌面 4096 宽 | 高程 truth；群系取网格 | 地图页与球面观看、区域条件场 |
 | L2 画布 | 约 90 m/像素 | 整块大陆的 TD 生成、侵蚀与水文 | 区域查看、高清放大与区域包 |
 | L3 区域细化 | 约 30 m/像素 | Terrain Diffusion 局部细化 | 单区域高清出图与外部工具交换 |
 
@@ -123,13 +122,13 @@ L1 的条件场并独立生成，L3 读取区域包与 L2 窗口。高精度 tru
 
 - **来源**：输入投影记录每个消费者读取的输入字段与文件指纹；分支继承的输入按解析后的
   有效文件计算。
-- **版本**：网格、4K 图、展示栅格、区域包与画布条件场各自带内容哈希或指纹；调色板、
+- **版本**：网格、4K 图、truth、区域包与画布条件场各自带内容哈希或指纹；调色板、
   编码器、重采样器版本变化时，产物同样失效。
 - **过期**：构建计划优先比较输入投影，没有投影的旧构建回退到输入文件与派生文件的
   修改时间。地图页顶部的层条带显示哪些层需要重算。
 
-truth 的哈希进入地质层与气候层的输入投影，`derived_from_truth` 记录在气候元数据与
-展示栅格元数据中；没有 truth 的旧产物按 legacy 处理。`map.yaml` 的 `data_model.layout_version`
+truth 的哈希进入地质层与气候层的输入投影，`derived_from_truth` 记录在气候元数据中；
+没有 truth 的旧产物按 legacy 处理。`map.yaml` 的 `data_model.layout_version`
 记录布局版本，旧世界按版本读取 legacy 平铺路径。
 
 ## 5 分支
@@ -149,10 +148,10 @@ truth 的哈希进入地质层与气候层的输入投影，`derived_from_truth`
 - `maps/` 与 `layers/*/derived/` 是「input + 代码 + seed」的确定性产物，**不入 git**。
 - 世界构建数据通过 `scripts/release/publish_world_data.py` 打包到固定 release，
   GitHub Pages 从 release 下载后做静态导出。
-- 静态站只发布前端需要的数据：4K 高程、月度气候、展示彩色图与元数据；16K DEM、瓦片、
-  画布与区域包留在本地。
-- 展示栅格的体积守卫、静态去重与发布裁剪见[地图系统](pipelines/map/map-system.md)与
-  [展示栅格](pipelines/map/display-raster.md)。
+- 静态站只发布前端需要的数据：4K 高程、高程 truth、月度气候与网格类别；卫星观看图由
+  浏览器就地合成，画布与区域包留在本地。
+- 静态去重与发布裁剪见[地图系统](pipelines/map/map-system.md)与
+  [地表核心](pipelines/map/display-raster.md)。
 
 ## 7 传输
 
@@ -175,7 +174,7 @@ API 与静态站共用同一套结果契约：
 | 地形各相位、湖盆、冰盖与导出算法 | [地质管线](pipelines/geology/geological-pipeline.md) |
 | 引擎 DAG、构建反馈与新鲜度 | [世界生成管线](pipelines/world-generation-pipeline.md) |
 | 区域包、区域条件场与 TD 细化的文件格式 | [区域数据包](pipelines/map/region-pack.md) |
-| L1 展示栅格的产物、缓存与查看器档位 | [展示栅格](pipelines/map/display-raster.md) |
+| L1 地表核心、truth 物化与卫星合成 | [地表核心](pipelines/map/display-raster.md) |
 | 字段级 Pydantic 模型 | `src/dreamulator/map/models.py` |
 
 发生冲突时，文件路径与权威关系以本文件为准；算法与语义以对应管线文档为准。新增地图
@@ -187,6 +186,6 @@ API 与静态站共用同一套结果契约：
 - [世界生成管线](pipelines/world-generation-pipeline.md) — 引擎 DAG、构建反馈与数据流
 - [地图系统](pipelines/map/map-system.md) — 网格、高程语义、导入契约与 API
 - [地质管线](pipelines/geology/geological-pipeline.md) — 地形各相位与导出
-- [展示栅格](pipelines/map/display-raster.md) — L1 观看产物与查看器消费
+- [地表核心](pipelines/map/display-raster.md) — 高程 truth 机器、卫星配色公式与浏览器合成
 - [区域数据包](pipelines/map/region-pack.md) — 区域条件场、细化与移交
 - [高精度地形 truth 提案](proposals/map/terrain-truth-model.md) — 已接受并部分实现；剩余为导入世界细化升格、truth 编辑与兼容清理

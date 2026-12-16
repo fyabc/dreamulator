@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { usePaletteStore, tripleToHex } from '../stores/paletteStore'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import ComputeDeviceSettings from '../components/compute/ComputeDeviceSettings'
 import TerrainModelCacheSettings from '../components/compute/TerrainModelCacheSettings'
@@ -26,6 +27,10 @@ const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
 ]
 
 export function SettingsContent({ compact = false }: { compact?: boolean }) {
+  const paletteTables = usePaletteStore(st => st.tables)
+  const setBiome = usePaletteStore(st => st.setBiome)
+  const savePalette = usePaletteStore(st => st.save)
+  const paletteSavedAt = usePaletteStore(st => st.savedAt)
   const { t } = useTranslation('common')
   const gcmStrategyHelp = useId()
   const gcmStrategy = useGcmInitializationSettings((state) => state.strategy)
@@ -213,6 +218,34 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
           </div>
         </section>
       )}
+      <section className="space-y-3">
+        <h3 className="text-sm font-semibold text-gray-200">{t('settings.paletteTitle')}</h3>
+        <p className="text-xs text-gray-400">{t('settings.paletteHint')}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {Object.keys(paletteTables.reflectance).map(name => (
+            <label key={name} className="flex items-center gap-2 text-xs text-gray-300">
+              <input
+                type="color"
+                value={tripleToHex(paletteTables.reflectance[name])}
+                onChange={(e) => setBiome(name, e.target.value)}
+                className="h-6 w-8 cursor-pointer rounded border border-space-border bg-transparent"
+              />
+              <span className="truncate">{t(`map:biome.${name}`, name)}</span>
+            </label>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={savePalette}
+            className="rounded border border-neon-cyan/60 bg-neon-cyan/15 px-2.5 py-1 text-xs text-neon-cyan disabled:opacity-50">
+            {t('settings.paletteSave')}
+          </button>
+          <button type="button" data-testid="palette-reset" onClick={() => usePaletteStore.getState().reset()}
+            className="rounded border border-space-border px-2.5 py-1 text-xs text-gray-300 hover:bg-space-surface">
+            {t('settings.paletteReset')}
+          </button>
+          {paletteSavedAt && <span className="text-xs text-gray-400">{t('settings.paletteSaved')}</span>}
+        </div>
+      </section>
     </div>
   )
 }

@@ -342,7 +342,6 @@ dreamulator guard archive demo --limit 20
 |---|---|---|
 | `map layers` | 整颗星球 | 地图图层烘焙为彩色 PNG，与前端逐字节同色 |
 | `map globe` | 整颗星球 | 太空俯瞰镜头：地表与云纹理、双层云、大气和圆盘静帧 |
-| `map display` | 整颗星球 | L1 展示栅格：16K 彩色图、16 位 DEM 与瓦片金字塔 |
 | `map plates` | 整颗星球 | 从全球 2:1 高程图推断板块边界与板块分区 |
 | `region prepare` | 全球细化仓库 | 从权威真值高程与月度气候生成五图块全球条件场。 |
 | `region refine` | 全球细化仓库 | 在固定全球格网上按指定档位（`90m` / `30m`）细化窗口并落盘缓存瓦片。 |
@@ -435,31 +434,6 @@ dreamulator map plates data/worlds/earth/maps/planet_earth/elevation.png \
 `--geojson` 额外写出 `plate-boundaries.geojson`。首次运行若没有网格缓存，会先生成并缓存
 200k 基础 CVT 网格；之后单次推断通常在 1–2 分钟内。详细算法和模型卡见
 [板块边界推断](../design/pipelines/map/plate-inference.md)。
-
-### 整球展示栅格（map display）
-
-把网格渲染成 16384×8192 的观看图：纬度感知的山体阴影和像素级群系着色。生成世界已有
-`terrain/truth.tif` 时直接采样 truth 高程，C1 只提供冰、湖、群系与海岸等着色通道；旧世界
-仍从网格插值并合成细节。请在气候层构建完成后运行，颜色会读取 Köppen 与温度。命令只写
-`maps/<planet>/display/` 并在 `map.yaml` 追加 `display_*` 键，不改变 4K exchange 与交换
-分辨率。导入高程但没有 truth 栅格的世界仍拒绝生成。
-
-```bash
-dreamulator map display demo --planet satellite_demo
-dreamulator map display demo -p satellite_demo --force --workers 8   # 忽略缓存重算
-dreamulator map display demo -p satellite_demo --levels 0,1,2        # 概览级别（默认 0,1,2）
-dreamulator map display demo -p satellite_demo --preview             # 只出 4K 快速预览
-```
-
-完整 `build` 在气候层完成后会自动生成 4K 预览，地图页立即可用；`--only geological`
-不触发预览，可手动运行 `map display --preview`。已有全量展示图时，预览不会降级覆盖它。
-
-产物包括 `colour.jpg`（16K 彩色图）、`dem16.tif`（16K 16 位高程，仅本地）、
-`tiles/z{z}/`（2048 瓦片）与 `meta.json`。实际进程数按当前可用内存自动限制，`--workers`
-只是上限，实际值写在 `meta.json`，运行中内存不足时会减半进程数重试。在 20 万格世界上，6 到 8 个进程约需 6 分钟；
-缓存命中且产物齐全时数秒返回。静态站只发布彩色图与 `meta.json`，浏览器按设备档位
-（桌面最多 16K、手机最多 4K、低内存 2K）加载，并可回退到 4K 逐格烘焙。技术细节见
-[展示栅格](../design/pipelines/map/display-raster.md)。
 
 ### 目录迁移（map migrate-layout）
 

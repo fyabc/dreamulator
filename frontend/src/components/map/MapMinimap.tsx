@@ -18,9 +18,10 @@ interface MapMinimapProps {
   height: number
   /** Sea level as a fraction of the elevation range (0–1), matching `elevation`. */
   seaLevelFraction: number
-  /** L1 display colour, when present: the minimap then shows the same water,
-   *  ice and biome colours as the main map instead of a flat elevation split. */
-  displayBlob?: Blob | null
+  /** Client-composed surface picture (store-driven palette): the minimap shows
+   *  the same water, ice and biome colours as the main map. Without it the
+   *  minimap falls back to a flat land/sea elevation split. */
+  surfaceRgba?: { data: Uint8Array; width: number; height: number } | null
   mapCenter: { lon: number; lat: number }
   zoom: number
   containerWidth: number
@@ -32,7 +33,7 @@ export default function MapMinimap({
   width: mapW,
   height: mapH,
   seaLevelFraction,
-  displayBlob,
+  surfaceRgba,
   mapCenter,
   zoom,
   containerWidth: _cw,
@@ -42,9 +43,29 @@ export default function MapMinimap({
   const thumbW = 180
   const thumbH = Math.round((mapH / mapW) * thumbW)
 
-  // Render the display colour when available (same water/ice/lake colours as
-  // the main map); fall back to the flat elevation split.
+  // Render the client-composed surface when available (same palette as the
+  // main map, single client source); otherwise a flat land/sea split.
   useEffect(() => {
+    const canvas0 = canvasRef.current
+    if (canvas0 && surfaceRgba) {
+      const ctx0 = canvas0.getContext('2d')
+      if (ctx0) {
+        const img = ctx0.createImageData(thumbW, thumbH)
+        for (let ty = 0; ty < thumbH; ty++) {
+          for (let tx = 0; tx < thumbW; tx++) {
+            const sx = Math.min(surfaceRgba.width - 1, Math.round((tx / thumbW) * surfaceRgba.width))
+            const sy = Math.min(surfaceRgba.height - 1, Math.round((1 - ty / thumbH) * surfaceRgba.height))
+            const si = (sy * surfaceRgba.width + sx) * 4
+            const di = (ty * thumbW + tx) * 4
+            img.data[di] = surfaceRgba.data[si]
+            img.data[di + 1] = surfaceRgba.data[si + 1]
+            img.data[di + 2] = surfaceRgba.data[si + 2]
+            img.data[di + 3] = 255
+          }
+        }
+        ctx0.putImageData(img, 0, 0)
+      }
+    }
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -69,36 +90,10 @@ export default function MapMinimap({
       ctx.putImageData(imageData, 0, 0)
     }
 
+    if (surfaceRgba) return
     ctx.clearRect(0, 0, thumbW, thumbH)
-    if (!displayBlob) {
-      paintElevation()
-      return
-    }
-
-    let cancelled = false
-    let bitmap: ImageBitmap | null = null
-    void createImageBitmap(displayBlob, {
-      resizeWidth: thumbW,
-      resizeHeight: thumbH,
-      resizeQuality: 'high',
-      colorSpaceConversion: 'none',
-    }).then(image => {
-      if (cancelled) {
-        image.close()
-        return
-      }
-      bitmap = image
-      ctx.drawImage(image, 0, 0, thumbW, thumbH)
-      image.close()
-      bitmap = null
-    }).catch(() => {
-      if (!cancelled) paintElevation()
-    })
-    return () => {
-      cancelled = true
-      bitmap?.close()
-    }
-  }, [displayBlob, elevation, mapW, mapH, seaLevelFraction, thumbW, thumbH])
+    paintElevation()
+  }, [surfaceRgba, elevation, mapW, mapH, seaLevelFraction, thumbW, thumbH])
 
   // Compute viewport rectangle in minimap pixel coordinates
   const getViewportRects = () => {

@@ -33,7 +33,6 @@ import MapDataLoading from '../components/map/MapDataLoading'
 import { HeightmapOnlyNotice, MapEmptyState } from '../components/map/MapEmptyState'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
-import { useDisplayTexture } from '../viewers/map/displayTexture'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
@@ -74,7 +73,7 @@ export default function MapViewerPage() {
     dayNightEnabled, setDayNightEnabled, solarDeclination, axialTiltDeg,
     selectedPlanet, mapPlanets, meta, bodyByName, currentPlanetName, planetRadiusM,
     platesError, mapLoadError, emptyMap,
-    elevation, elevationDims, displayBlob, cvtMesh, voronoiCells, awaitingBuild, terrainSource,
+    elevation, elevationDims, cvtMesh, voronoiCells, awaitingBuild, terrainSource,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, hoveredCell, handleCellHover, selectedCells,
     selectCell, clearSelection,
@@ -84,12 +83,11 @@ export default function MapViewerPage() {
   const epsMap = useEpsDemoMap(epsDemo)
   useEpsMapSource(trial.registerEpsSource, vs, worldName)
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
-    Boolean(uccTexture), Boolean(meta?.display_color && !trial.ebm))
+    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm))
   const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
   const elevationReady = Boolean(elevation && elevationDims.w > 0)
   const desktopLayout = useIsDesktop()
-  const displayRaster = useDisplayTexture(meta, displayBlob, { lowMemory: !desktopLayout, isDesktop: desktopLayout })
-  const { baseImage, readout, terrainRange } = terrainPicture(vs, displayRaster.texture)
+  const { baseImage, readout, terrainRange } = terrainPicture(vs, vs.surfaceBase)
   const layerSource = useLayerSource(vs, display, epsDemo, epsMap)
   const [mapPainted, setMapPainted] = useState(false)
   useEffect(() => {
@@ -551,8 +549,8 @@ export default function MapViewerPage() {
                 </div>
                 {minimapOpen && <div className="p-3 pt-1">
                   <MapMinimap
+                    surfaceRgba={vs.surfaceTexture ? { data: vs.surfaceTexture.image.data as Uint8Array, width: vs.surfaceTexture.image.width, height: vs.surfaceTexture.image.height } : null}
                     elevation={elevation}
-                    displayBlob={displayBlob}
                     width={meta?.width ?? 2048}
                     height={meta?.height ?? 1024}
                     seaLevelFraction={meta && meta.elevation_max_m > meta.elevation_min_m

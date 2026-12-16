@@ -63,7 +63,7 @@ design/
 `map/`：
 
 - `map-system.md` — 地图子系统（球面网格、高程语义、导入契约、API 与静态一致性）。
-- `display-raster.md` — L1 展示栅格：16K 彩色图、16 位 DEM、瓦片、缓存指纹与查看器档位。
+- `display-raster.md` — 地表核心：连续通道场与块状高程求值（truth 物化消费）、卫星配色参考公式与浏览器合成器 parity。
 - `plate-inference.md` — 全球高程图 → 板块边界概率场与分区；模型、特征与输出契约。
 - `region-pack.md` — 区域数据包、局部高度图与 Blender 静帧。
 - `region-hydrology.md` — 区域水文通道：画布 S2 族 + Turc–Pike 径流权重的窗口排水、河湖掩膜与指纹缓存。

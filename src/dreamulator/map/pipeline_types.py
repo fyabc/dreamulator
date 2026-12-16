@@ -1438,8 +1438,6 @@ class TerrainPipelineConfig:
     truth_height: int = 4_096
     truth_block_px: int = 2_048
     truth_min_nodes: int = 100_000
-    # Build the fast 4K truth-backed preview after the ecology layer.
-    display_preview: bool = True
 
     # Isostasy — physical elevation limits (see isostasy_elevation_limits.md)
     isostasy_enabled: bool = False  # clip elevations beyond continental / oceanic limits

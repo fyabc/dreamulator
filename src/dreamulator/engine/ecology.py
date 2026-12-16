@@ -67,7 +67,6 @@ class EcologyEngine(BaseEngine):
             4. Per cell: biome / NPP / domesticable tags + soil order/fertility.
             5. Partition land cells into biogeographic realms → provinces.
             6. Write ecology_summary.yaml and update the mesh file.
-            7. Render the satellite preview using the completed biomes.
 
         Returns
         -------
@@ -174,9 +173,6 @@ class EcologyEngine(BaseEngine):
             encoding="utf-8",
         )
 
-        if planet_id is not None:
-            self._render_display_preview(mesh, planet_id)
-
         return EngineResult(
             engine_name=self.name,
             success=True,
@@ -189,29 +185,6 @@ class EcologyEngine(BaseEngine):
                 "biome_counts": biome_counts,
             },
         )
-
-    def _render_display_preview(self, mesh: CVTMesh, planet_id: str) -> None:
-        """Render the optional preview after the new biomes have been saved."""
-        from dreamulator.map.display_preview import generate_display_preview
-        from dreamulator.map.layout import PlanetLayout
-        from dreamulator.map.pipeline_types import TerrainPipelineConfig
-
-        planet_dir = self.maps_output_dir / planet_id
-        try:
-            if PlanetLayout.for_planet(planet_dir, planet_id).read_path("truth_tif") is None:
-                return
-            config_path = self.find_input("terrain_config.yaml")
-            if (
-                config_path is not None
-                and not TerrainPipelineConfig.from_yaml(config_path).display_preview
-            ):
-                return
-            self.report_step("display_preview")
-            preview = generate_display_preview(planet_dir, planet_id, mesh, seed=mesh.seed)
-            if preview is not None:
-                logger.info("Display preview ready: %s", preview.get("width"))
-        except Exception as error:  # noqa: BLE001 - preview must not fail the build
-            logger.warning("Display preview failed: %s", error)
 
 
 # ---------------------------------------------------------------------------

@@ -1,19 +1,22 @@
 /**
- * Local 3D voxel view of one selection (G3). The URL carries the same window
- * parameters as the packs page plus the voxel source (tier/seed/trees) and the
- * camera mode (walk=1, look=drag for pointer-lock-free capture, autoOrbit=1).
- * Clean mode (?clean=1) hides every overlay for capture; the workspace owns it.
+ * Local 3D surface view of one selection (G3). The URL carries the same window
+ * parameters as the packs page plus the source tier and the camera mode (walk=1).
+ * The screen picture is a smooth heightfield with the composer's Whittaker
+ * surface colours (author ruling: on-screen voxel retired; the voxel mesher stays
+ * for MC export / an optional style). Clean mode (?clean=1) hides every overlay
+ * for capture; the workspace owns it.
  */
 
 import { useCallback, useMemo } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../components/AtlasIcon'
-import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { readRegionWindow, REGION_WINDOW_PARAM, windowSpanY } from '../viewers/map/regionWindow'
 import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
-import VoxelViewer from '../viewers/voxel/VoxelViewer.tsx'
+import RegionPreview from '../viewers/voxel/RegionPreview'
 import { useVoxelWindow, type VoxelWindowRequest } from '../viewers/voxel/useVoxelWindow.ts'
+import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
+import { horizonColor, zenithColor } from '../viewers/voxel/atmosphereSky'
 
 export default function Local3DPage() {
   const { t } = useTranslation('map')
@@ -28,8 +31,6 @@ export default function Local3DPage() {
   const seed = Number(search.get('seed')) || 42
   const trees = search.get('trees') !== '0'
   const walk = search.get('walk') === '1'
-  const lookDrag = search.get('look') === 'drag'
-  const autoOrbit = search.get('autoOrbit') === '1'
   const cleanMode = search.get('clean') === '1'
 
   const setWalk = useCallback((next: boolean) => {
@@ -66,45 +67,44 @@ export default function Local3DPage() {
       </div>
     )
   }
-  return <Local3DInner request={request} backTo={backTo} walk={walk} lookDrag={lookDrag}
-    autoOrbit={autoOrbit} cleanMode={cleanMode} setWalk={setWalk}
+  return <Local3DInner request={request} backTo={backTo} walk={walk}
+    cleanMode={cleanMode} setWalk={setWalk}
     summary={t('regionWindow.summary', { lat: selection.lat, lon: selection.lon, spanKm: selection.spanKm, spanKmY: windowSpanY(selection) })} />
-}
-
-function useZoomOutToRegion(backTo: string): (() => void) | undefined {
-  const navigate = useNavigate()
-  const enabled = useCrossScaleZoomStore((s) => s.local3dToRegion)
-  return enabled ? () => navigate(backTo) : undefined
 }
 
 interface InnerProps {
   request: VoxelWindowRequest
   backTo: string
   walk: boolean
-  lookDrag: boolean
-  autoOrbit: boolean
   cleanMode: boolean
   setWalk: (next: boolean) => void
   summary: string
 }
 
-function Local3DInner({ request, backTo, walk, lookDrag, autoOrbit, cleanMode, setWalk, summary }: InnerProps) {
+function Local3DInner({ request, backTo, walk, cleanMode, setWalk, summary }: InnerProps) {
   const { t } = useTranslation('map')
   const voxel = useVoxelWindow(request)
   const { manifest } = voxel
-  const onZoomOutPastMax = useZoomOutToRegion(backTo)
+  const { catalog } = useWorldSystemCatalog(request.world, request.branch)
+  const pressure = catalog?.bodies?.find(b => b.id === request.planet)?.atmosphere?.surface_pressure_atm
+  const horizon = useMemo(() => horizonColor(pressure), [pressure])
+  const zenith = useMemo(() => zenithColor(pressure), [pressure])
 
   const notices: string[] = []
-  if (manifest && voxel.engine === 'browser') notices.push(t('local3d.browserEngine', { m: Math.round(manifest.hScaleM) }))
-  if (manifest && !manifest.hydrology) notices.push(t('local3d.noHydrology'))
-  if (manifest && !manifest.climateDriven) notices.push(t('local3d.noClimate'))
   if (walk) notices.push(t('local3d.walkHint'))
+  if (voxel.preview) notices.push(t('local3d.previewBanner'))
 
   return (
     <RegionMapWorkspace backTo={backTo} backLabel={t('regionWindow.back')} subtitle={summary}
-      canRefine={false}
+      title={t('packs.entry.local3d')} canRefine={false} inlineTools
       tools={
         <div className="flex items-center gap-2 text-xs text-gray-300">
+          {voxel.preview && (
+            <Link to={`/packs?world=${encodeURIComponent(request.world)}&planet=${encodeURIComponent(request.planet)}${request.branch ? `&branch=${encodeURIComponent(request.branch)}` : ''}&radius=${request.radiusKm}&window=${request.selection.lat},${request.selection.lon},${request.selection.spanKm}`}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded border border-neon-cyan/60 bg-neon-cyan/15 px-2.5 text-neon-cyan lg:min-h-9">
+              {t('local3d.refineHere')}
+            </Link>
+          )}
           <button type="button" onClick={() => setWalk(!walk)}
             aria-pressed={walk}
             title={t(walk ? 'local3d.toOrbitHint' : 'local3d.toWalkHint')}
@@ -119,24 +119,7 @@ function Local3DInner({ request, backTo, walk, lookDrag, autoOrbit, cleanMode, s
           </span>
         </div>
       }>
-      {voxel.loading && (
-        <div className="absolute inset-0 grid place-content-center text-sm text-gray-400">
-          <p role="status">{t('local3d.preparing')}</p>
-        </div>
-      )}
-      {voxel.failed && (
-        <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-sm text-gray-400">
-          <p role="alert">{t('local3d.failed')}</p>
-          <button type="button" className="min-h-11 text-neon-cyan hover:underline" onClick={() => void voxel.retry()}>
-            {t('packs.export.retry')}
-          </button>
-        </div>
-      )}
-      {manifest && (
-        <VoxelViewer manifest={manifest} scope={voxel.scope} walk={walk} lookDrag={lookDrag}
-          autoOrbit={autoOrbit} onWalkChange={setWalk} onStale={voxel.onStale}
-          onZoomOutPastMax={onZoomOutPastMax} localSource={voxel.localSource ?? undefined} />
-      )}
+      <RegionPreview request={request} meta={voxel.meta} horizon={horizon} zenith={zenith} walk={walk} />
       {!cleanMode && notices.length > 0 && (
         <div className="pointer-events-none absolute left-3 top-3 z-[460] max-w-[80%] space-y-1">
           {notices.map((notice) => (

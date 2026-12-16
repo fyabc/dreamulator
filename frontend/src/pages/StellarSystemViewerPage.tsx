@@ -28,6 +28,9 @@ import AtlasIcon from '../components/AtlasIcon'
 import { CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useCelestialName } from '../i18n/celestialNames'
 import { decodePngToFloat32, generatePlanetTexture } from '../viewers/map/utils/imageCodec'
+import { useSurfacePicture } from '../viewers/map/useSurfacePicture'
+import { truthRasterMeta } from '../viewers/map/elevationSource'
+import type { MapMetadata } from '../viewers/map/types'
 import type { SelectedBody } from '../viewers/InfoPanel'
 import type { StellarFocusMode } from '../viewers/utils/stellarCamera'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
@@ -37,6 +40,41 @@ import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog
 
 const actionClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border border-space-border px-2.5 text-sm font-medium text-gray-200 hover:bg-space-surface'
 const combineQueryData = <Data,>(results: { data?: Data }[]) => results.map(({ data }) => data)
+
+/** Composes a coarse satellite picture for one planet through the shared surface
+ *  composer — the same worker and OPFS cache as the map satellite layer — and
+ *  lifts the texture to the parent. Low precision (512×256 from the exchange
+ *  raster plus mesh biomes, no truth download) keeps the stellar view cheap.
+ *  Renders nothing. */
+function PlanetSatelliteTexture({ world, planet, branch, meta, elevation, onTexture }: {
+  world: string
+  planet: string
+  branch: string | null
+  meta: MapMetadata | undefined
+  elevation: { values: Float32Array; width: number; height: number } | null
+  onTexture: (planet: string, texture: THREE.DataTexture | null) => void
+}) {
+  const meshQuery = useQuery({
+    queryKey: ['cvtMesh', world, planet, branch] as const,
+    queryFn: () => api.getCvtMesh(world, planet, branch),
+    enabled: !!world && !!planet,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const mesh = meshQuery.data ?? null
+  const texture = useSurfacePicture({
+    world, planet, branch, mesh, cellIdMap: null,
+    width: 512, height: 256,
+    seaLevelM: meta?.sea_level_m ?? 0,
+    elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
+    elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
+    enabled: !!mesh && !!elevation,
+    coarseElevation: elevation,
+    coarseOnly: true,
+  })
+  useEffect(() => { onTexture(planet, texture) }, [planet, texture, onTexture])
+  return null
+}
 
 export default function StellarSystemViewerPage() {
   const { t } = useTranslation('common')
@@ -216,80 +254,16 @@ export default function StellarSystemViewerPage() {
     combine: combineQueryData,
   })
 
-  // 4. Batch-load satellite display rasters (preferred) and fallback elevation PNGs
-  const displayBlobs = useQueries({
-    queries: (mapPlanetIds ?? []).map((pid, i) => ({
-      queryKey: ['displayColor', worldName, pid, selectedBranch] as const,
-      queryFn: () => api.getDisplayColorBlob(worldName!, pid, selectedBranch),
-      enabled: !!worldName && !!mapPlanetIds && !!mapMeta[i]?.display_color,
-      retry: false,
-    })),
-    combine: combineQueryData,
-  })
+  // 4. Batch-load elevation PNGs; each planet texture is hypsometric from them.
   const elevationBlobs = useQueries({
     queries: (mapPlanetIds ?? []).map((pid, i) => ({
       queryKey: ['elevationBlob', worldName, pid, selectedBranch] as const,
       queryFn: () => api.getElevationBlob(worldName!, pid, selectedBranch),
-      enabled: !!worldName && !!mapPlanetIds && !!mapMeta[i] && !mapMeta[i]?.display_color,
+      enabled: !!worldName && !!mapPlanetIds && !!mapMeta[i],
       retry: false,
     })),
     combine: combineQueryData,
   })
-
-  // 4b. Decode satellite display rasters off the main thread at 2048×1024
-  const [satelliteTextures, setSatelliteTextures] = useState<Map<string, THREE.Texture>>(new Map())
-  useEffect(() => {
-    if (!mapPlanetIds) return
-    let cancelled = false
-    const created: THREE.Texture[] = []
-
-    async function loadSatellite() {
-      const next = new Map<string, THREE.Texture>()
-      for (let i = 0; i < mapPlanetIds!.length; i++) {
-        if (cancelled) break
-        const pid = mapPlanetIds![i]
-        const blob = displayBlobs[i]
-        if (!blob) continue
-        try {
-          const bitmap = await createImageBitmap(blob, {
-            resizeWidth: 2048,
-            resizeHeight: 1024,
-            resizeQuality: 'high',
-            colorSpaceConversion: 'none',
-            premultiplyAlpha: 'none',
-            imageOrientation: 'flipY',
-          })
-          if (cancelled) {
-            bitmap.close()
-            break
-          }
-          const tex = new THREE.Texture(bitmap)
-          tex.flipY = false
-          tex.wrapS = THREE.RepeatWrapping
-          tex.wrapT = THREE.ClampToEdgeWrapping
-          tex.colorSpace = THREE.SRGBColorSpace
-          tex.generateMipmaps = true
-          tex.minFilter = THREE.LinearMipmapLinearFilter
-          tex.magFilter = THREE.LinearFilter
-          tex.needsUpdate = true
-          created.push(tex)
-          next.set(pid, tex)
-        } catch {
-          // Fall back to elevation texture if decode fails
-        }
-      }
-      if (!cancelled) setSatelliteTextures(next)
-    }
-
-    void loadSatellite()
-    return () => {
-      cancelled = true
-      for (const tex of created) {
-        tex.dispose()
-        if (tex.image instanceof ImageBitmap) tex.image.close()
-      }
-    }
-  }, [mapPlanetIds, displayBlobs])
 
   // 5. Async: decode each loaded PNG blob → Float32Array, then store
   const [elevData, setElevData] = useState<Map<string, Float32Array>>(new Map())
@@ -340,13 +314,25 @@ export default function StellarSystemViewerPage() {
     return ids
   }, [catalog])
 
+  // Satellite pictures composed by the shared surface composer (one child per
+  // mapped planet); preferred over the hypsometric fallback when ready.
+  const [satTextures, setSatTextures] = useState<Map<string, THREE.DataTexture>>(new Map())
+  const handleSatTexture = useCallback((planet: string, texture: THREE.DataTexture | null) => {
+    setSatTextures(prev => {
+      const next = new Map(prev)
+      if (texture) next.set(planet, texture)
+      else next.delete(planet)
+      return next
+    })
+  }, [])
+
   const planetTextures = useMemo(() => {
     const map = new Map<string, THREE.Texture>()
     if (!mapPlanetIds) return map
 
     for (let i = 0; i < mapPlanetIds.length; i++) {
       const pid = mapPlanetIds[i]
-      const sat = satelliteTextures.get(pid)
+      const sat = satTextures.get(pid)
       if (sat) {
         map.set(pid, sat)
         continue
@@ -367,7 +353,7 @@ export default function StellarSystemViewerPage() {
       map.set(pid, tex)
     }
     return map
-  }, [mapPlanetIds, mapMeta, satelliteTextures, elevData, elevDataDims, waterlessIds])
+  }, [mapPlanetIds, mapMeta, elevData, elevDataDims, waterlessIds, satTextures])
 
   // --- Render ---
 
@@ -383,6 +369,14 @@ export default function StellarSystemViewerPage() {
     <div className={cleanMode
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-system-workspace flex flex-col'}>
+      {mapPlanetIds?.map((pid, i) => {
+        const elev = elevData.get(pid)
+        const dims = elevDataDims.get(pid)
+        return <PlanetSatelliteTexture key={pid} world={worldName} planet={pid} branch={selectedBranch}
+          meta={mapMeta[i]}
+          elevation={elev && dims ? { values: elev, width: dims.w, height: dims.h } : null}
+          onTexture={handleSatTexture} />
+      })}
       {!cleanMode && (selectedPlanetId || bodies[0]?.id) && <WorldContextSlot>
         <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
           planet={selectedPlanetId ?? bodies[0].id} resultReady={false} browserWorld={false}

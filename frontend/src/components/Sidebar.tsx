@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useMatch } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
 import AtlasIcon, { type AtlasIconName } from './AtlasIcon'
 import VersionStamp from './VersionStamp'
 import { worldDataPath, worldOverviewPath } from '../projects/projectStore'
@@ -98,6 +100,19 @@ export default function Sidebar({
   }
   if (!local3dParams.has('radius')) local3dParams.set('radius', '6371')
   if (!local3dParams.has('window')) local3dParams.set('window', '0,0,120')
+  // The local 3D entry stays in the sidebar on every world page, not only on
+  // the region map: the planet comes from the address, the open map route, or
+  // the world's first planet when neither carries one.
+  const routePlanet = useMatch('/worlds/:worldName/:view/:planetId?')?.params.planetId
+  const addressPlanet = search.get('planet') ?? routePlanet ?? null
+  const fallbackPlanets = useQuery({
+    queryKey: ['planets', scope?.id, scope?.branch],
+    queryFn: () => api.getPlanets(scope!.id, scope!.branch),
+    enabled: !!scope && !scope.browserWorld && !addressPlanet,
+    retry: false,
+  })
+  const local3dPlanet = addressPlanet ?? fallbackPlanets.data?.[0]?.id ?? null
+  if (local3dPlanet) local3dParams.set('planet', local3dPlanet)
   // Three groups (author ruling 2026-12-16): global entries | world scale chain
   // (overview → parameters → stellar → globe → region → local, largest to
   // smallest, mirroring the wheel zoom chain) | sky/tools (celestial view and
@@ -118,11 +133,11 @@ export default function Sidebar({
       path: `/packs?${regionParams.toString()}`,
       label: t('nav.regionMap'), icon: 'layers' as const,
     }] : []),
-    // The local 3D voxel view is a step of the zoom chain; it needs a planet and
-    // carries the current selection when the address has one.
-    ...(!scope.browserWorld && search.get('planet') ? [{
+    // The local 3D surface view is a step of the zoom chain; it needs a planet
+    // and carries the current selection when the address has one.
+    ...(!scope.browserWorld && local3dPlanet ? [{
       path: `/local3d?${local3dParams.toString()}`,
-      label: t('nav.local3d'), icon: 'cube' as const,
+      label: t('nav.local3d'), icon: 'terrain' as const,
     }] : []),
     ...(scope.browserWorld
       ? [{ path: worldDataPath(scope.id), label: t('worlds:worldData.title'), icon: 'folder' as const, tab: 'data' }]
@@ -289,8 +304,7 @@ export default function Sidebar({
           <span className={collapsed ? 'md:hidden' : ''}>{t('nav.help')}</span>
         </Link>
         {/* Settings slide-over drawer trigger */}
-        <button
-          type="button"
+        <button data-testid="settings-open"           type="button"
           onClick={() => {
             onClose()
             useSettingsDrawerStore.getState().toggleDrawer()

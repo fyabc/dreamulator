@@ -32,16 +32,6 @@ export interface MapMetadata {
     output_resolution: number[]
     was_resampled: boolean
   } | null
-  /** L1 display raster (viewer product). Absent on older builds and on
-   *  imported-heightmap worlds, where the viewer bakes from elevation.png. */
-  display_color?: string | null
-  display_width?: number | null
-  display_height?: number | null
-  display_levels?: number[] | null
-  display_palette?: string | null
-  display_preview?: boolean | null
-  display_elevation_min_m?: number | null
-  display_elevation_max_m?: number | null
   /** Elevation truth, the terrain authority, when the world has one.  Imports
    *  that only record the retained source image carry no `encoding`. */
   truth?: {

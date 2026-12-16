@@ -15,7 +15,7 @@
 
 import { recipe, BLK } from '../../voxel-core/voxelRecipe.ts'
 import type { DecodedChunk } from '../../voxel-core/voxelFormat.ts'
-import { FACE_SHADE, tileUV, tintOf, type FaceKind } from './voxelTextures.ts'
+import { FACE_SHADE, tileUV, tintOf, grassTintOf, type FaceKind } from './voxelTextures.ts'
 
 export interface MeshBuffers {
   positions: Float32Array
@@ -150,7 +150,11 @@ export function meshChunk(input: MesherInput): ChunkMesh {
       yMin = Math.min(yMin, sy)
       yMax = Math.max(yMax, Math.max(sy, wt) + 1)
       const block = chunk.surfBlock[i]
-      const blockTint = tintOf(block)
+      // Grass carries the biome albedo (savanna yellow-green, taiga grey-green),
+      // so refined ground matches the biome-coloured surrounding skirt.
+      const blockTint = (block === BLK.GRASS || block === BLK.SHORT_GRASS || block === BLK.FERN)
+        ? grassTintOf(chunk.biome4[(lz >> 2) * 4 + (lx >> 2)])
+        : tintOf(block)
       const submerged = wt > sy
       let topColor = shaded(blockTint, FACE_SHADE.top)
       if (submerged) {
@@ -236,7 +240,9 @@ export function meshChunk(input: MesherInput): ChunkMesh {
       const z1 = z0 + cellW
       const y0 = yOf(y)
       const y1 = yOf(y + 1)
-      const cubeTint = tintOf(blk)
+      const cubeTint = (blk === BLK.GRASS || blk === BLK.SHORT_GRASS || blk === BLK.FERN)
+        ? grassTintOf(chunk.biome4[(lz >> 2) * 4 + (lx >> 2)])
+        : tintOf(blk)
       yMax = Math.max(yMax, y + 1)
       const free = (dlx: number, dy: number, dlz: number): boolean =>
         !occupied.has(cellKey(lx + dlx, y + dy, lz + dlz))
@@ -257,7 +263,9 @@ export function meshChunk(input: MesherInput): ChunkMesh {
       const z1 = z0 + cellW
       const y0 = yOf(y)
       const y1 = yOf(y + 1)
-      const color = tintOf(blk)
+      const color = (blk === BLK.GRASS || blk === BLK.SHORT_GRASS || blk === BLK.FERN)
+        ? grassTintOf(chunk.biome4[(lz >> 2) * 4 + (lx >> 2)])
+        : tintOf(blk)
       const uv = tileUV(blk, 'plant')
       plants.quad([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], NORTH, color, uv)
       plants.quad([x1, y0, z0], [x0, y0, z1], [x0, y1, z1], [x1, y1, z0], NORTH, color, uv)

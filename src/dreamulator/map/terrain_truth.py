@@ -3,9 +3,9 @@
 The truth is a single-band, 2:1 equirectangular elevation raster at the
 highest resolution the world declares (16384x8192 for generated worlds).  It
 is materialized from the finished geological mesh: the same C1 channels, strike
-frame and deterministic detail as the viewing raster, but elevation only.  The
-4K exchange raster, the CVT mesh cell means and the display colour all derive
-from it; the engine never writes it back except through an explicit rebuild.
+frame and deterministic detail as the surface core, but elevation only.  The
+4K exchange raster, the CVT mesh cell means and the satellite surface colour all
+derive from it; the engine never writes it back except through an explicit rebuild.
 
 Encoding is uint16 with a linear scale/offset recorded in ``truth.json``.  The
 content hash is over the raw little-endian uint16 pixels, so recompressing the
@@ -37,8 +37,8 @@ GENERATOR = "dreamulator.map.terrain_truth"
 DEFAULT_TRUTH_WIDTH = 8_192
 DEFAULT_TRUTH_HEIGHT = 4_096
 #: Channels the elevation/detail path actually reads.  Building a C1 field for
-#: only these (instead of all display channels) roughly halves the truth cost;
-#: colour, ice, lake and biome channels are display-only.
+#: only these (instead of all surface channels) roughly halves the truth cost;
+#: colour, ice, lake and biome channels are not needed for elevation.
 TRUTH_CHANNELS = ("elevation_m", "relief_std_m", "continental", "coast_km")
 
 

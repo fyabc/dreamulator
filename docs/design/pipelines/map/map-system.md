@@ -33,9 +33,9 @@ dreamulator 的地图系统为每颗有固体表面的行星提供 2D/3D 交互�
   或从固定 GCM 分支读取有限面积月气候。
 - **栅格图层**（Raster，派生导出）：4096×2048 像素，由 CVT 网格导出，
   作为外部工具（Gaea 等）的交换格式，也是浏览器回退渲染的基准
-- **展示栅格**（Display raster，派生观看产物）：16384×8192 像素，由网格经 C1 插值、
-  细节合成、山体阴影与群系着色生成，供地图页、球面与导出图直接观看。它不参与交换，
-  也不被引擎读回；技术细节见[展示栅格](display-raster.md)
+- **卫星观看图**（浏览器合成，派生观看产物）：由客户端表面合成器解码高程 truth、按格
+  rasterize 群系类别、按群系反射色着色生成，供地图页与球面直接观看，桌面合成上限 4096 宽。
+  它不参与交换，也不被引擎读回；技术细节见[地表核心](display-raster.md)
 
 高清地形使用独立画布链。原生地质档案提供山带、岸坡、陆架及阶段表面，
 连续来源按球面覆盖积分写入 TD 条件。GCM 降水保持原生父格月预算，
@@ -328,10 +328,11 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
 
 > **参考**：[Paradox](https://www.paradoxinteractive.com/) 的 terrain rendering；[Azgaar](https://github.com/Azgaar/Fantasy-Map-Generator) 的 SVG overlay 系统
 
-- **展示底图**：世界有 `display_*` 元数据时，`useDisplayTexture` 按设备档位（桌面最多 16384、
-  手机最多 4096、低内存 2048）解码 `colour.jpg`，由 `useGPUTerrain` 直接采样为底图；
-  叠加层仍按 4096×2048（低内存 2048×1024）合成，不按展示尺寸分配帧缓冲。没有展示产物、
-  解码失败或设备放不下时回退到逐格烘焙，4K 契约不变（详见[展示栅格](display-raster.md)）
+- **卫星底图**：卫星图层由客户端表面合成器就地出图（`useSurfacePicture` 加 composer worker）。
+  它解码高程 truth，按格 rasterize 群系类别，按群系反射色着色，再叠高山裸岩与雪、海洋深度
+  和湖冰。桌面合成上限 4096 宽，手机 2048 宽；`useGPUTerrain` 直接采样合成结果作底图，
+  叠加层仍按 4096×2048（低内存 2048×1024）合成，不按底图尺寸分配帧缓冲。配色是单一客户端
+  源，设置侧栏改色即时生效；合成公式与服务端参考由 parity 测试钉住（详见[地表核心](display-raster.md)）
 - **地形渲染**：`layerBakes.ts` CPU 预烘焙各图层纹理（全分辨率 cell 贴图）→
   `useGPUTerrain` GPU 槽位合成（底图/专题/填充/特征，opacity 为 uniform）
   - 海拔→颜色映射（hypsometric tint，参考 GIS 标准色表）
@@ -448,7 +449,7 @@ UI 按学科组织为五个面板组：**地形** / **气候** / **生态** / **
 - **3D 球面地球视图** — equirectangular 纹理贴 SphereGeometry + OrbitControls + 昼夜光照 + 风/洋流/偏差箭头 + 月度模式 + 星系过渡（见上文"3D 球面渲染"）
 - **行星纹理** — 恒星系中有地图的行星显示真实地形纹理
 - **2D 等距圆柱地图** — GPU 纹理直贴（`useGPUTerrain`）+ 经纬线网格
-- **L1 展示栅格** — `dreamulator map display` 生成的 16K 彩色底图与 16 位 DEM，按设备档位消费，4K 路径保留回退（见[展示栅格](display-raster.md)）
+- **L1 卫星地表** — 浏览器表面合成器从高程 truth 与群系就地合成的观看底图，桌面 4096 宽、手机 2048 宽（见[地表核心](display-raster.md)）
 - **昼夜光照（2D + 3D）** — 着色器内太阳天顶角计算，季节/时刻滑块驱动赤纬/经度，URL 同步
 - **SVG 单元格高亮 + 经纬网** — 统一 SVG 叠加层
 - **气候图层与月度模式** — 温度/降水/气压/Köppen 专题层 + 月度切换（`climate-monthly` 端点）

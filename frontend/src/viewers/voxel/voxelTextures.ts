@@ -212,3 +212,18 @@ export function tintOf(block: number): RGB {
   }
   return [1, 1, 1]
 }
+
+/** Biome grass albedo (MC-style), keyed by short biome name. Savanna is the
+ *  yellow-green dry grass, taiga the grey-green conifer floor, jungle lush. */
+export const BIOME_GRASS: Record<string, RGB> = {
+  plains: [109, 158, 72], forest: [98, 150, 70], taiga: [96, 128, 80],
+  stony_peaks: [128, 138, 120], snowy_slopes: [128, 148, 128], snowy_plains: [128, 148, 128],
+  savanna: [191, 183, 85], jungle: [89, 142, 40], badlands: [148, 128, 80],
+}
+
+/** Grass tint multiplier for a chunk biome4 index (recipe.biomes order). */
+export function grassTintOf(biomeIndex: number): RGB {
+  const name = (recipe.biomes[biomeIndex] ?? '').replace('minecraft:', '')
+  const g = BIOME_GRASS[name] ?? BIOME_GRASS.plains
+  return [g[0] / 124, g[1] / 176, g[2] / 84]
+}

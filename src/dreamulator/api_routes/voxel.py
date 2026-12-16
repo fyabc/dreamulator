@@ -176,6 +176,24 @@ def get_voxel_manifest(
     coverage = store.coverage_summary(tier_spec.tier_id, profile)
     if not coverage:
         return Response(status_code=204)
+    # Window-level overlap before any heavy work: a window touching no persisted
+    # tile falls back to the browser engine immediately.  Previously this was
+    # only discovered after conditioning blocks and a full truth sampling had
+    # been built (seconds to tens of seconds of wasted work per 204).
+    touched = store.window_tiles(
+        lat,
+        lon,
+        eff_span_km,
+        output_px=blocks_x,
+        output_px_y=blocks_z,
+        span_km_y=eff_span_km_y,
+    )
+    if not any(
+        pair in set(coverage.get(chart_id, ()))
+        for chart_id, pairs in touched.items()
+        for pair in pairs
+    ):
+        return Response(status_code=204)
 
     cdir = resolve_conditioning_dir(pdir, tier_spec.tier_id)
     # Warm path: a cached manifest whose window, settings, conditioning fingerprint

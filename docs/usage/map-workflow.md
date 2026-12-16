@@ -80,22 +80,12 @@ uv run dreamulator serve --open
 浏览器自动打开 → 进入目标世界 → 选择行星 → 地图查看器（2D）或球面查看器（3D）。
 操作见[第 4 节](#4-在查看器中查看)。
 
-### 2.4 生成展示底图
+### 2.4 查看卫星地表
 
-地图页与球面页在没有展示栅格时使用 4K 高程图逐格烘焙；要看到 16K 的平滑地形、山脊细节
-与山体阴影，在生态层构建完成后运行一次：
-
-```bash
-uv run dreamulator map display myworld --planet planet_gaia
-```
-
-完整 `build` 在生态阶段末尾会自动生成使用群系配色的 4K 高程预览，地图页和球面页会显示
-“4K 预览”提示；要 16K 全量时再运行上面的命令，它会替换预览并清除 `display_preview` 标记，
-打开中的页面检测到后会自动换图。命令写出
-`maps/<planet>/display/colour.jpg`、16 位 DEM、瓦片与元数据，并在 `map.yaml`
-追加 `display_*` 键。刷新地图页或球面页后，浏览器按设备能力选择 16K、8K、4K 或 2K 档；
-不支持时自动回退到原路径。地形或群系发生变化时，可以重跑命令刷新全量展示图。
-细节见 [CLI 参考](cli.md#整球展示栅格map-display)。
+地图页与球面页的卫星图层由浏览器就地合成，构建完成后无需额外命令。合成器读取高程 truth
+与网格群系类别，按群系反射色着色，再叠高山裸岩与雪、海洋深度和湖冰；打开页面即自动出图，
+在设置侧栏改配色即时生效。桌面合成上限 4096 宽，手机 2048 宽。合成逻辑与服务端参考公式
+由 parity 测试钉住，细节见[地表核心](../design/pipelines/map/display-raster.md)。
 
 ---
 
@@ -451,8 +441,7 @@ uv run dreamulator serve --open
 │   └── exchange.png        # 4K 16-bit 交换图（旧名 elevation.png）
 ├── mesh/                   # CVT 网格（合并 + 几何/字段拆分）
 ├── geology/                # plates / orogen / island / terrain_sources
-├── climate/                # 温度、降水、Köppen、月度/年度气候
-└── display/                # 展示栅格（map display 生成；可选）
+└── climate/                # 温度、降水、Köppen、月度/年度气候
 
 <world>/branches/<name>/maps/<planet_id>/    # 分支地图（覆盖主地图，缺省沿继承链向上取）
 ```
@@ -477,8 +466,6 @@ git、不走 LFS**（`.gitignore` 已忽略）。发版由
 | `plates.json` | ~3 MB |
 | `terrain/exchange.png`（4096×2048 16-bit） | ~3 MB |
 | `terrain/truth.tif`（8192×4096 16-bit） | ~37 MB（仅本地/发布包；16K 最终档约 147 MB） |
-| `display/colour.jpg`（16384×8192） | ~8 MB |
-| `display/dem16.tif`（16384×8192 16-bit） | ~147 MB（仅本地） |
 
 ---
 

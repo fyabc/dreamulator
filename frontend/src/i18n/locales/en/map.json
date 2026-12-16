@@ -134,8 +134,7 @@
   },
   "source": {
     "label": "Layer source",
-    "display": "Display {{tier}}",
-    "displayPreview": "Preview {{tier}}",
+    "composer": "Composed {{tier}}",
     "truth": "Truth {{tier}}",
     "raster": "Source {{tier}}",
     "mesh": "Model grid",
@@ -143,8 +142,7 @@
     "observedGrid": "Obs grid",
     "observedRaster": "Obs raster",
     "loading": "Loading the selected source…",
-    "hintDisplay": "Viewing picture rendered by the backend: hillshade and biome colours over the elevation truth. For looking, not for scientific reading.",
-    "hintDisplayPreview": "Fast preview rendered after the build. It is replaced automatically once `dreamulator map display` renders the full 16K picture.",
+    "hintComposer": "Satellite-style surface composed in the browser: biome reflectance over the elevation truth, with alpine bare rock and snow, ocean depth and lake ice. Palette edits apply immediately. For looking, not for scientific reading.",
     "hintTruth": "The authoritative elevation raster, coloured by height as it is, with its coastline. Cursor readouts come from this raster.",
     "hintTruthFailed": "The elevation truth could not be loaded; the map shows the default source for now. Switch to another source and back to retry.",
     "hintRaster": "The author's imported heightmap ({{width}} × {{height}}) at its original resolution.",
@@ -320,7 +318,10 @@
     "tundra": "Tundra",
     "ice": "Ice",
     "lake": "Lake",
-    "ocean": "Ocean"
+    "ocean": "Ocean",
+    "taiga": "Taiga",
+    "polar_ice": "Polar ice",
+    "alpine": "Alpine"
   },
   "tag": {
     "large_herbivores_high": "Large herbivores",
@@ -777,7 +778,9 @@
     "toWalkHint": "Switch to the walk camera (WASD + mouse)",
     "toOrbitHint": "Switch to the orbit camera (drag to rotate, wheel to zoom)",
     "transitionToRegion": "Keep zooming out to return to the regional map",
-    "browserEngine": "Browser voxel engine: grid capped at 2048 columns, effective resolution ~{{m}} m/column (coarser than the local server native tiers)"
+    "browserEngine": "Browser voxel engine: grid capped at 2048 columns, effective resolution ~{{m}} m/column (coarser than the local server native tiers)",
+    "previewBanner": "This region is not refined: showing the global preview without hydrology or climate detail. Refine it to enter the local voxel view.",
+    "refineHere": "Refine this region"
   },
   "regionWindow": {
     "title": "Region refinement",

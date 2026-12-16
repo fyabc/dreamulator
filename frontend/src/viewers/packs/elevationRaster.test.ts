@@ -139,3 +139,48 @@ describe('region elevation', () => {
     expect(JSON.parse(metadata.split('\0')[0])).toMatchObject({ source: '海岸', unit: 'm', width: 2, height: 1 })
   })
 })
+
+describe('georeferenced truth crops', () => {
+  it('samples a bounds crop identically to the global raster inside the crop', () => {
+    // A field linear in lon/lat is reproduced exactly by bilinear sampling, so
+    // the crop path and the global path must agree to floating-point noise.
+    const width = 64
+    const height = 32
+    const values = new Float32Array(width * height)
+    for (let r = 0; r < height; r++) {
+      for (let c = 0; c < width; c++) {
+        const lon = (c + 0.5) / width * 360 - 180
+        const lat = 90 - (r + 0.5) / height * 180
+        values[r * width + c] = 2 * lon + 3 * lat
+      }
+    }
+    const global = { width, height, values }
+    const r0 = 8, r1 = 23, c0 = 16, c1 = 47
+    const cropValues = new Float32Array((r1 - r0 + 1) * (c1 - c0 + 1))
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        cropValues[(r - r0) * (c1 - c0 + 1) + (c - c0)] = values[r * width + c]
+      }
+    }
+    const crop = {
+      width: c1 - c0 + 1,
+      height: r1 - r0 + 1,
+      values: cropValues,
+      bounds: {
+        lon0: (c0 + 0.5) / width * 360 - 180,
+        lat0: 90 - (r0 + 0.5) / height * 180,
+        lon1: (c1 + 0.5) / width * 360 - 180,
+        lat1: 90 - (r1 + 0.5) / height * 180,
+      },
+    }
+    const inside: PackWindow = { centerLat: 0, centerLon: 0, extentKmX: 500, extentKmY: 400,
+      radiusKm: 6371, projection: 'azimuthal_equidistant' }
+    const fromGlobal = sampleGlobalElevation(global, inside, 16, true)
+    const fromCrop = sampleGlobalElevation(crop, inside, 16, true)
+    expect(fromCrop.width).toBe(fromGlobal.width)
+    expect(fromCrop.height).toBe(fromGlobal.height)
+    for (let i = 0; i < fromGlobal.values.length; i++) {
+      expect(fromCrop.values[i]).toBeCloseTo(fromGlobal.values[i], 6)
+    }
+  })
+})

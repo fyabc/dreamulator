@@ -42,7 +42,9 @@ export default function Layout() {
   const [search] = useSearchParams()
   const map = useMatch('/worlds/:worldName/:view/:planetId?')?.params
   const globalMap = map?.view === 'map' || map?.view === 'globe'
-  const region = Boolean(useMatch('/packs'))
+  const inPacks = Boolean(useMatch('/packs'))
+  const inLocal3d = Boolean(useMatch('/local3d'))
+  const region = inPacks || inLocal3d
   const stellar = map?.view === 'viewer3d'
   const focus = stellar ? search.get('focus') : null
   const catalog = useQuery({

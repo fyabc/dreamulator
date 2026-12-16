@@ -276,14 +276,11 @@ def _is_derived_dir(path: Path) -> bool:
     return path.name == "derived" and path.parent.parent.name == "layers"
 
 
-def _is_display_bulk(path: Path) -> bool:
-    """Display rasters' heavy products stay local: only colour.jpg and meta.json
-    travel with the release.  The 16-bit DEM and the tile pyramid are large and
-    the static site does not consume them."""
-    parts = path.parts
-    if "display" not in parts:
-        return False
-    return path.name == "dem16.tif" or "tiles" in parts
+def _is_display_dir(path: Path) -> bool:
+    """The server display product line is retired: the satellite picture is
+    composed in the browser from truth.png and mesh biomes. Any ``display/``
+    directory left on disk by older builds stays local and never ships."""
+    return "display" in path.parts
 
 
 def _is_scratch(path: Path) -> bool:
@@ -325,7 +322,7 @@ def collect_generated(worlds_dir: Path) -> list[Path]:
         def _keep(p: Path, world: Path = world, local_only: set[str] = local_only) -> bool:
             return (
                 not _is_scratch(p)
-                and not _is_display_bulk(p)
+                and not _is_display_dir(p)
                 and not _is_local_cache(p)
                 and not under_local_only_branch(p, world, local_only)
             )

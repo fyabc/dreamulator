@@ -807,12 +807,6 @@ export const staticApi = {
     return result
   },
 
-  getDisplayColorBlob: async (name: string, planetId: string, branch?: string | null) => {
-    if (await browserProject(name)) return null
-    const path = `/maps/${planetId}/display/colour.jpg`
-    return fetchBranchAwareBlob(name, branch, path, path)
-  },
-
   getTruthPngBlob: async (name: string, planetId: string, branch?: string | null) => {
     if (await browserProject(name)) return null
     const path = `/maps/${planetId}/truth.png`

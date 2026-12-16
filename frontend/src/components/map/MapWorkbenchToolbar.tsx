@@ -17,7 +17,7 @@ export interface MapBodyMenu {
   onSelect: (id: string) => void
 }
 
-export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, climateLab, layersOpen, onToggleLayers, layerSource, children }: {
+export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, climateLab, layersOpen, onToggleLayers, layerSource, inlineTools, children }: {
   title: string
   subtitle?: string
   view: 'map' | 'globe' | 'region'
@@ -34,6 +34,8 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   layersOpen: boolean
   onToggleLayers?: () => void
   layerSource?: ReactNode
+  /** Render the tool controls directly in the bar instead of the dropdown. */
+  inlineTools?: boolean
   children?: ReactNode
 }) {
   const { t } = useTranslation('map')
@@ -92,7 +94,8 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
           className="atlas-tool-button text-sm lg:hidden" onClick={onToggleLayers}>
           <AtlasIcon name="layers" className="size-4" /> {t('workbench.layers')}
         </button>}
-        {(children || bodies) && <details ref={tools} className={`group relative${children ? '' : ' sm:hidden'}`} onKeyDown={(event) => {
+        {inlineTools && children}
+        {((children && !inlineTools) || bodies) && <details ref={tools} className={`group relative${children && !inlineTools ? '' : ' sm:hidden'}`} onKeyDown={(event) => {
           if (event.key !== 'Escape' || !tools.current?.open || !event.currentTarget.contains(event.target as Node)) return
           event.preventDefault()
           tools.current.open = false

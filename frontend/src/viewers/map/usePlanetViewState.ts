@@ -37,11 +37,14 @@ import {
   hasOriginalTerrain, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
   type BaseSource, type ElevationRaster, type TerrainSource,
 } from './elevationSource'
-import { maxTextureSize } from './displayTexture'
+import { maxTextureSize } from './gpuCaps'
+import { DEFAULT_WATER_DEPTH_FACTOR, makeTerrainColor } from './utils/terrainColor'
 import { decodeTruthBase, useTruthTexture } from './useTruthBase'
 import { truthTierWidth } from './truthBaseImage'
 import { solarDeclinationDeg } from '../utils/solar'
 import useCellIdMap from './useCellIdMap'
+import { useSurfacePicture } from './useSurfacePicture'
+import { usePaletteStore } from '../../stores/paletteStore'
 import { useMonthlyClimate } from './useMonthlyClimate'
 import { isScalarLayer } from './scalarLayers'
 import { useClimateClassDownscale } from './useClimateClassDownscale'
@@ -63,6 +66,11 @@ const EMPTY_ELEVATION_DIMENSIONS = { w: 0, h: 0 }
 type ImportMessage = { ok: boolean; text: string; temperatureOrigin?: TemperatureOrigin }
 const assetMissing = (error: unknown) => error instanceof ApiError && error.status === 404
 
+/** Neutral base while a palette override awaits recomposition: never flash the
+ *  stale-palette server jpg. */
+const PLACEHOLDER_BASE = new THREE.DataTexture(new Uint8Array([10, 12, 16, 255]), 1, 1, THREE.RGBAFormat)
+PLACEHOLDER_BASE.needsUpdate = true
+
 export interface PlanetViewState {
   // --- URL-derived posture (shared across 2D↔3D navigation) ---
   selectedBranch: string | null
@@ -74,6 +82,12 @@ export interface PlanetViewState {
   setLayerState: (next: LayerState) => void
   activeMainLayer: string | null
   activeColorMode: ColorMode | null
+  /** Client-composed satellite surface picture; null until composed. */
+  surfaceTexture: THREE.DataTexture | null
+  /** Satellite base picture: composer when ready; a neutral placeholder while
+   *  a palette override awaits recomposition (never the stale-palette jpg); the
+   *  server jpg only when no override is active. */
+  surfaceBase: THREE.DataTexture | null
 
   // --- Monthly climate mode (Phase 4 / tech debt 24) ---
   monthlyMode: boolean
@@ -136,12 +150,12 @@ export interface PlanetViewState {
   elevationDims: { w: number; h: number }
   /** Original elevation PNG used for calculations that need its exact samples. */
   elevationBlob?: Blob
-  /** L1 display colour image (backend-rendered); null while absent or loading. */
-  displayBlob: Blob | null
+  /** The client surface composer can serve the satellite layer (mesh + truth). */
+  satelliteAvailable: boolean
   /** Data behind the terrain and land/sea bakes (raster or mesh). */
   terrainSource: TerrainSource
-  /** Terrain picture source (?terrain=): display raster, elevation truth,
-   *  imported heightmap or model mesh, whichever the world offers. */
+  /** Terrain picture source (?terrain=): elevation truth, imported heightmap
+   *  or model mesh, whichever the world offers. */
   baseSource: BaseSource
   baseSourceOptions: BaseSource[]
   setBaseSource: (source: BaseSource) => void
@@ -212,12 +226,23 @@ export function usePlanetViewState(
   }
 
   // --- Layers (?layer= deep link, slot semantics identical to panel clicks) ---
-  const hadLayerParam = useRef(searchParams.has('layer'))
+  // Tracks the CURRENT address, not just mount: an explicit ?layer= must never be
+  // overridden by the satellite default, even if the formal meta arrives after
+  // the user already picked a layer from the panel.
+  const layerParamPresent = useRef(searchParams.has('layer'))
+  layerParamPresent.current = searchParams.has('layer')
   const satelliteDefaultApplied = useRef<string | null>(null)
   const [officialLayers, setOfficialLayers] = useState<LayerState>(() =>
     initialLayerState(searchParams.get('layer'), worldName === 'earth'))
   const layerState = ebm?.layers ?? officialLayers
-  const setLayerState = ebm?.setLayers ?? setOfficialLayers
+  // Panel picks are explicit choices: they earn a ?layer= deep link even when
+  // they equal the default, and they block the satellite default flip.
+  const explicitLayerChoice = useRef(false)
+  const applyLayers = ebm?.setLayers ?? setOfficialLayers
+  const setLayerState = useCallback((next: LayerState) => {
+    explicitLayerChoice.current = true
+    applyLayers(next)
+  }, [applyLayers])
   const activeMainLayer = activeMainLayerId(layerState)
   const officialMainLayer = activeMainLayerId(officialLayers)
 
@@ -383,10 +408,6 @@ export function usePlanetViewState(
     queryFn: () => api.getMapMeta(worldName!, selectedPlanet, selectedBranch),
     enabled: loadOfficialMap,
     retry: false,
-    // A 4K preview is replaced by the full display asynchronously; poll the
-    // small metadata document until the preview flag clears.
-    refetchInterval: query =>
-      !isStaticMode() && query.state.data?.display_preview ? 15_000 : false,
   })
 
   const { data: formalElevation, error: formalElevationFailure } = useQuery({
@@ -395,35 +416,8 @@ export function usePlanetViewState(
     enabled: loadOfficialMap,
     retry: false,
   })
-  const { data: formalDisplay } = useQuery({
-    queryKey: ['displayColor', worldName, selectedPlanet, selectedBranch],
-    queryFn: () => api.getDisplayColorBlob(worldName!, selectedPlanet, selectedBranch),
-    enabled: loadOfficialMap && !!formalMeta?.display_color,
-    retry: false,
-  })
   const meta = saved?.metadata.surface ?? (loadOfficialMap ? formalMeta : undefined)
   const elevationBlob = saved?.elevation ?? (loadOfficialMap ? formalElevation : undefined)
-
-  const defaultMainLayer = formalMeta?.display_color ? 'satellite' : 'terrain'
-  // When a world ships a display raster and the URL did not pick a layer,
-  // default to the satellite imagery layer once per planet/branch load.
-  useEffect(() => {
-    const key = `${worldName ?? ''}:${selectedPlanet}:${selectedBranch ?? ''}`
-    if (!formalMeta?.display_color || hadLayerParam.current || satelliteDefaultApplied.current === key) return
-    satelliteDefaultApplied.current = key
-    setOfficialLayers(prev => {
-      if (activeMainLayerId(prev) !== 'terrain') return prev
-      return { ...prev, layers: { ...prev.layers, terrain: 0, satellite: 1 } }
-    })
-  }, [formalMeta?.display_color, worldName, selectedPlanet, selectedBranch])
-  useEffect(() => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (officialMainLayer && officialMainLayer !== defaultMainLayer) next.set('layer', officialMainLayer)
-      else next.delete('layer')
-      return next
-    }, { replace: true })
-  }, [officialMainLayer, defaultMainLayer, setSearchParams])
 
   // Decode the elevation PNG once per blob — both pages render from the same
   // Float32Array; the 3D texture bake also needs the decoded dimensions.
@@ -523,12 +517,91 @@ export function usePlanetViewState(
   const desktopLayout = useIsDesktop()
   const meshTextureSize = useMemo(() => {
     const size = meshTextureDimensions(meta)
-    if (desktopLayout || size.width <= 2048 || size.width <= 0) return size
-    const scale = 2048 / size.width
-    return { width: 2048, height: Math.max(1, Math.round(size.height * scale)) }
+    // Desktop bakes at the generated 4K budget (or the GPU ceiling); phones keep
+    // the 2K memory cap shared with MapViewer's lowMemory path.
+    const cap = desktopLayout ? Math.min(4096, maxTextureSize()) : 2048
+    if (size.width <= cap || size.width <= 0) return size
+    const scale = cap / size.width
+    return { width: cap, height: Math.max(1, Math.round(size.height * scale)) }
   }, [meta, desktopLayout])
   const cellIdMap = useCellIdMap({ cvtMesh: cvtMesh ?? null, ...meshTextureSize })
   const hasMesh = Boolean(cvtMesh?.cells.length)
+  // The satellite layer is the client-composed surface picture. It is available
+  // whenever the world has a mesh and an elevation truth the composer can read;
+  // no server-rendered display product is involved.
+  const satelliteAvailable = hasMesh && truthRasterMeta(formalMeta) !== null
+  const defaultMainLayer = satelliteAvailable ? 'satellite' : 'terrain'
+  // When the composer can serve satellite imagery and the URL did not pick a
+  // layer, default to it once per planet/branch load.
+  useEffect(() => {
+    const key = `${worldName ?? ''}:${selectedPlanet}:${selectedBranch ?? ''}`
+    if (!satelliteAvailable || layerParamPresent.current || explicitLayerChoice.current ||
+      satelliteDefaultApplied.current === key) return
+    satelliteDefaultApplied.current = key
+    setOfficialLayers(prev => {
+      if (activeMainLayerId(prev) !== 'terrain') return prev
+      return { ...prev, layers: { ...prev.layers, terrain: 0, satellite: 1 } }
+    })
+  }, [satelliteAvailable, worldName, selectedPlanet, selectedBranch])
+  useEffect(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      // Only an explicit ?layer= deep link or an explicit panel choice writes the
+      // param (satellite included, kept even when it equals the default). The
+      // automatic satellite default must not write it: writing the stale initial
+      // layer on the meta-arrival commit would race the default flip and pin the
+      // wrong layer into the address.
+      if (officialMainLayer && (prev.has('layer') || explicitLayerChoice.current)) {
+        next.set('layer', officialMainLayer)
+      } else next.delete('layer')
+      return next
+    }, { replace: true })
+  }, [officialMainLayer, defaultMainLayer, setSearchParams])
+  const paletteOverrideActive = usePaletteStore(st => Object.keys(st.overrides).length > 0)
+  const surfaceTexture = useSurfacePicture({
+    world: worldName ?? '',
+    planet: selectedPlanet ?? '',
+    branch: selectedBranch,
+    mesh: cvtMesh,
+    cellIdMap,
+    width: meshTextureSize.width,
+    height: meshTextureSize.height,
+    seaLevelM: meta?.sea_level_m ?? 0,
+    // truth.png codes encode the truth's own range, not the mesh elevation range.
+    elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
+    elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
+    enabled: loadOfficialMap && (activeMainLayer === 'satellite' || satelliteAvailable),
+    coarseElevation: elevation ? { values: elevation, width: elevationDims.w, height: elevationDims.h } : null,
+  })
+  // Coarse hypsometric relief from the exchange raster: the first painted stage
+  // while a palette override awaits the composer, so loading never shows grey.
+  const coarseHyps = useMemo(() => {
+    if (!paletteOverrideActive || surfaceTexture || !elevation || elevationDims.w < 2) return null
+    const w = 512
+    const h = 256
+    const color = makeTerrainColor(meta?.elevation_min_m ?? -1, meta?.elevation_max_m ?? 1,
+      meta?.sea_level_m ?? 0, DEFAULT_WATER_DEPTH_FACTOR)
+    const rgba = new Uint8Array(w * h * 4)
+    const fx = elevationDims.w / w
+    const fy = elevationDims.h / h
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const v = elevation[Math.min(elevation.length - 1, Math.round(y * fy) * elevationDims.w + Math.round(x * fx))]
+        const c = color(v, v <= (meta?.sea_level_m ?? 0))
+        const i = (y * w + x) * 4
+        rgba[i] = c[0]; rgba[i + 1] = c[1]; rgba[i + 2] = c[2]; rgba[i + 3] = 255
+      }
+    }
+    const tex = new THREE.DataTexture(rgba, w, h, THREE.RGBAFormat)
+    tex.flipY = false
+    tex.wrapS = THREE.RepeatWrapping
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.generateMipmaps = true
+    tex.minFilter = THREE.LinearMipmapLinearFilter
+    tex.needsUpdate = true
+    return tex
+  }, [paletteOverrideActive, surfaceTexture, elevation, elevationDims.w, elevationDims.h, meta])
+  const surfaceBase = surfaceTexture ?? coarseHyps ?? (paletteOverrideActive ? PLACEHOLDER_BASE : null)
   // --- Terrain picture source (?terrain=) ---
   // The elevation truth is an 8192 × 4096 raster (about 270 MB decoded with
   // its picture), so it is offered on the desktop layout only.
@@ -702,18 +775,6 @@ export function usePlanetViewState(
 
   // --- Heightmap import (write op; live mode only) ---
   const queryClient = useQueryClient()
-  const wasDisplayPreview = useRef(false)
-  useEffect(() => {
-    if (formalMeta?.display_preview) {
-      wasDisplayPreview.current = true
-      return
-    }
-    if (!wasDisplayPreview.current) return
-    wasDisplayPreview.current = false
-    queryClient.invalidateQueries({
-      queryKey: ['displayColor', worldName, selectedPlanet, selectedBranch],
-    })
-  }, [formalMeta?.display_preview, queryClient, worldName, selectedPlanet, selectedBranch])
   const [importMsg, setImportMsg] = useState<ImportMessage | null>(null)
   const handleImported = useCallback(
     (r: ImportElevationResult) => {
@@ -765,7 +826,7 @@ export function usePlanetViewState(
   return {
     selectedBranch,
     cleanMode, setCleanMode,
-    layerState, setLayerState, activeMainLayer, activeColorMode,
+    layerState, setLayerState, activeMainLayer, activeColorMode, surfaceTexture, surfaceBase,
     monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
     downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: climateClass.pending,
     observedPending: observedKoppen.pending, observedFailed: observedKoppen.failed,
@@ -778,7 +839,7 @@ export function usePlanetViewState(
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
     platesError,
-    elevation, elevationDims, elevationBlob, displayBlob: formalDisplay ?? null,
+    elevation, elevationDims, elevationBlob, satelliteAvailable,
     terrainSource, baseSource, baseSourceOptions, setBaseSource,
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,
     truthPending: truthWanted && truthLoading, truthFailed: truthWanted && truthError,

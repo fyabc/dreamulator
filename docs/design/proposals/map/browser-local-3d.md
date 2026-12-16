@@ -21,8 +21,8 @@ PolyForm Noncommercial，只借思路）的无缝 demo 以地面级 3D 山谷收
 
 - 几何源：复用 `map/minecraft_export.py` 的体素化口径（palette、生物群系、海平面），
   导出为浏览器友好的分块二进制（每块 16×16×高度列，量化 uint16），不要求安装 MC。
-- 渲染：three.js InstancedMesh / 自定义 chunk mesh，按视锥流式加载；与 L1 展示栅格
-  瓦片金字塔共用调度与缓存键（[展示栅格](../../pipelines/map/display-raster.md)），
+- 渲染：three.js InstancedMesh / 自定义 chunk mesh，按视锥流式加载；与 L1 卫星地表
+  合成器共用 OPFS 缓存层与几何指纹键（[地表核心](../../pipelines/map/display-raster.md)），
   避免第二套流式逻辑。
 - 相机：轨道 + 第一人称步行两档；步行高度采样同一高程场，禁止穿地。
 - 入口：区域地图「局地 3D」按钮，携带当前选区与档位；纯净模式同样可用（视频捕获依赖）。

@@ -265,7 +265,6 @@ _TERRAIN_FP_EXCLUDES = frozenset(
         "truth_height",
         "truth_min_nodes",
         "truth_block_px",
-        "display_preview",
     }
 )
 
