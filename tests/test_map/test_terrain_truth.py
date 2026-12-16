@@ -156,8 +156,29 @@ def test_materialized_truth_follows_geographic_latitude(tmp_path: Path) -> None:
 def test_area_mean_downsample_preserves_a_constant_field() -> None:
     values = np.full((64, 128), 1234, dtype=np.uint16)
     assert np.allclose(downsample_area_mean(values, 32, 16), 1234.0)
-    with pytest.raises(ValueError, match="integer multiples"):
-        downsample_area_mean(values, 30, 15)
+    # Fractional ratios (8192-wide truth → 1536-wide exchange) stay exact on
+    # a constant field instead of rejecting the target size.
+    assert np.allclose(downsample_area_mean(values, 30, 15), 1234.0)
+
+
+def test_area_mean_downsample_fractional_ratio_matches_explicit_weights() -> None:
+    """The fractional path equals a brute-force area-weighted mean."""
+    rng = np.random.default_rng(11)
+    values = rng.uniform(-8000.0, 6000.0, size=(16, 24))
+    target_w, target_h = 9, 6  # 24/9 and 16/6 are both non-integer
+    got = downsample_area_mean(values, target_w, target_h)
+    sx, sy = 24 / target_w, 16 / target_h
+    expected = np.empty((target_h, target_w))
+    for j in range(target_h):
+        for i in range(target_w):
+            total = 0.0
+            for r in range(16):
+                wy = max(0.0, min((j + 1) * sy, r + 1) - max(j * sy, r))
+                for c in range(24):
+                    wx = max(0.0, min((i + 1) * sx, c + 1) - max(i * sx, c))
+                    total += wy * wx * values[r, c]
+            expected[j, i] = total / (sx * sy)
+    assert np.allclose(got, expected, atol=1e-9)
 
 
 def test_mesh_stats_follow_a_constant_truth(mesh) -> None:

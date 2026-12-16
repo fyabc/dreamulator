@@ -321,15 +321,51 @@ def materialize_truth(
 
 
 def exchange_metres(truth: TruthRaster, width: int, height: int) -> np.ndarray:
-    """4K exchange raster in metres, area-averaged from the truth."""
+    """Exchange raster in metres, area-averaged from the truth."""
     return truth.metres(downsample_area_mean(truth.values, width, height))
 
 
 def downsample_area_mean(values: np.ndarray, width: int, height: int) -> np.ndarray:
-    """Area-mean downsample of a 2:1 raster to exactly (height, width)."""
+    """Area-mean downsample of a 2:1 raster to exactly (height, width).
+
+    Integer source/target ratios use the exact block mean.  Fractional ratios
+    (e.g. 8192-wide truth to a 1536-wide exchange grid) integrate the
+    piecewise-constant pixel field over each target bin with linear
+    interpolation of the prefix sums at fractional bin edges, so every output
+    pixel is the true area-weighted mean of the truth it covers.
+    """
     source_h, source_w = values.shape
-    if source_h % height or source_w % width:
-        raise ValueError("truth dimensions must be integer multiples of the target")
-    fy, fx = source_h // height, source_w // width
-    reshaped = values.reshape(height, fy, width, fx).astype(np.float64)
-    return np.asarray(reshaped.mean(axis=(1, 3)))
+    if source_h % height == 0 and source_w % width == 0:
+        fy, fx = source_h // height, source_w // width
+        reshaped = values.reshape(height, fy, width, fx).astype(np.float64)
+        return np.asarray(reshaped.mean(axis=(1, 3)))
+    work = np.asarray(values, dtype=np.float64)
+    if source_w % width:
+        work = _axis_area_mean(work, width, axis=1)
+    if source_h % height:
+        work = _axis_area_mean(work, height, axis=0)
+    return work
+
+
+def _axis_area_mean(values: np.ndarray, target: int, axis: int) -> np.ndarray:
+    """Exact area-mean resample along one axis for a fractional ratio."""
+    source = values.shape[axis]
+    scale = source / target
+    edges = np.arange(target + 1, dtype=np.float64) * scale
+    lower = np.floor(edges).astype(np.int64)
+    frac = edges - lower
+    prefix = np.concatenate(
+        [np.zeros_like(np.take(values, [0], axis=axis)), np.cumsum(values, axis=axis)],
+        axis=axis,
+    )
+    # Integral of the piecewise-constant field from 0 to x:
+    # prefix[floor(x)] + frac(x) * pixel[floor(x)] (the last edge has frac 0).
+    pixel_idx = np.minimum(lower, source - 1)
+    integral_at = np.take(prefix, lower, axis=axis) + np.take(
+        values, pixel_idx, axis=axis
+    ) * frac.reshape([-1 if dim == axis else 1 for dim in range(values.ndim)])
+    end = [slice(None)] * values.ndim
+    start = [slice(None)] * values.ndim
+    end[axis] = slice(1, None)
+    start[axis] = slice(None, -1)
+    return np.asarray((integral_at[tuple(end)] - integral_at[tuple(start)]) / scale)
