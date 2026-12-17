@@ -1267,15 +1267,25 @@
     "transitionToExplore": "Keep zooming in to enter the explorer"
   },
   "explore": {
-    "walkHint": "Walk: WASD to move, Shift to sprint, mouse to look, Esc back to orbit (walking on water is allowed)",
-    "previewBanner": "This region is unrefined: low-resolution global terrain without hydrology or climate detail. Refine to load fine terrain.",
-    "refineHere": "Refine this region",
-    "toWalk": "Walk",
-    "toOrbit": "Orbit",
-    "toWalkHint": "Switch to the walk camera (WASD + mouse)",
-    "toOrbitHint": "Switch to the orbit camera (drag to rotate, wheel to zoom)",
-    "refined": "Refined",
-    "unrefined": "Unrefined",
-    "loading": "Loading terrain…"
+    "loading": "Loading terrain…",
+    "loadFailed": "Terrain load failed",
+    "debug": {
+      "title": "Explore debug",
+      "timing": "Timing",
+      "tiles": "Tiles",
+      "source": "Sources",
+      "yes": "yes",
+      "no": "no",
+      "copy": "Copy",
+      "copied": "Copied",
+      "grid": "Grid",
+      "gridHint": "Show or hide the tile coordinate grid (on by default in debug mode)"
+    },
+    "jumpHint": "Move the camera to this tile centre",
+    "regime": {
+      "space": "Planet mode",
+      "air": "Flight mode",
+      "ground": "Ground mode"
+    }
   }
 }

@@ -24,8 +24,10 @@ interface Props {
   spanKmY?: number
   tier: string
   onTierChange: (tier: string) => void
-  /** Recentre the map on a tile; omitted hides the jump buttons. */
+  /** Recentre the view on a tile; omitted hides the jump buttons. */
   onJump?: (lat: number, lon: number, spanKm: number) => void
+  /** Override the jump tooltip when the host is not the region map. */
+  jumpHint?: string
   onClose?: () => void
   /** Browser-side conditioning preparation; omitted falls back to the server endpoint. */
   onPrepare?: () => Promise<unknown>
@@ -45,6 +47,7 @@ export default function RefinementRepoPanel({
   tier,
   onTierChange,
   onJump,
+  jumpHint,
   onClose,
   onPrepare,
   tab,
@@ -280,7 +283,7 @@ export default function RefinementRepoPanel({
                           <span className="ml-auto flex shrink-0 items-center gap-1">
                             {onJump && (
                               <button type="button" onClick={() => onJump(centerLat, centerLon, Math.max(20, Math.round(blockSpan)))}
-                                title={t('jumpHint')} aria-label={t('jump')}
+                                title={jumpHint ?? t('jumpHint')} aria-label={t('jump')}
                                 className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan">
                                 {t('jump')}
                               </button>
@@ -340,7 +343,7 @@ export default function RefinementRepoPanel({
                         <span className="ml-auto flex shrink-0 items-center gap-1">
                           {onJump && (
                             <button type="button" onClick={() => onJump(centerLat, centerLon, Math.max(20, Math.round(spanKm)))}
-                              title={t('jumpHint')} aria-label={t('jump')}
+                              title={jumpHint ?? t('jumpHint')} aria-label={t('jump')}
                               className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan">
                               {t('jump')}
                             </button>

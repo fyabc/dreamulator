@@ -265,16 +265,34 @@
     "contents": "Contents",
     "local": {
       "intro": "Import your own heightmap, build a world, then choose a place to inspect or refine.",
-      "first": { "action": "Import a global heightmap", "description": "Choose a heightmap, check the elevation range, sea level, and preview, then save it to a world. If you do not have a heightmap, create a world from a template in the worlds list." },
-      "second": { "action": "Open and build a world", "description": "On the world page, confirm the branch and terrain grid size before selecting Build. When it finishes, open the map to see the available terrain and climate layers." },
-      "third": { "action": "Inspect and refine a region", "description": "Use Region refinement on the flat map or globe. Choose Move to selection to centre the view, then View region. Inspect the original elevation or use the local options to refine terrain or extract rivers and lakes." },
+      "first": {
+        "action": "Import a global heightmap",
+        "description": "Choose a heightmap, check the elevation range, sea level, and preview, then save it to a world. If you do not have a heightmap, create a world from a template in the worlds list."
+      },
+      "second": {
+        "action": "Open and build a world",
+        "description": "On the world page, confirm the branch and terrain grid size before selecting Build. When it finishes, open the map to see the available terrain and climate layers."
+      },
+      "third": {
+        "action": "Inspect and refine a region",
+        "description": "Use Region refinement on the flat map or globe. Choose Move to selection to centre the view, then View region. Inspect the original elevation or use the local options to refine terrain or extract rivers and lakes."
+      },
       "backup": "To continue on another device, download a world backup from the World build panel. It includes regions saved in the world directory and can be restored with the command line."
     },
     "static": {
       "intro": "Explore published worlds or save your own regional elevation in this browser. To build a complete world, use the local app.",
-      "first": { "action": "Open the worlds list", "description": "Choose a published world to open its map. To work with your own regional heightmap, create a browser world and import the source under World data." },
-      "second": { "action": "Choose a region on the global map", "description": "Use Move to selection to centre the view, then choose View region. You can also open an imported heightmap directly from World data." },
-      "third": { "action": "Learn how to refine and save terrain", "description": "When the region page offers browser refinement, generate a result and compare it with the source before saving or downloading it. The original elevation remains available without refinement." },
+      "first": {
+        "action": "Open the worlds list",
+        "description": "Choose a published world to open its map. To work with your own regional heightmap, create a browser world and import the source under World data."
+      },
+      "second": {
+        "action": "Choose a region on the global map",
+        "description": "Use Move to selection to centre the view, then choose View region. You can also open an imported heightmap directly from World data."
+      },
+      "third": {
+        "action": "Learn how to refine and save terrain",
+        "description": "When the region page offers browser refinement, generate a result and compare it with the source before saving or downloading it. The original elevation remains available without refinement."
+      },
       "backup": "Before switching devices, export a browser data archive from World data and import it from the worlds list on the other device. The archive does not include published maps or cached models."
     }
   },
@@ -500,6 +518,27 @@
         {
           "title": "Sky cultures (asterism lines)",
           "content": "The Display dialog's asterism-lines toggle (URL parameter cul) draws the civilization layer's sky cultures: cultures name background stars and connect them into figures strictly by id (authored in sky_culture.yaml; every reference is validated at build time). In the look-around view, hovering a figure brightens it and shows the culture's asterism name, and clicking opens the inspector (culture, member stars with magnitudes, meaning). An authored star's inspector also lists each culture's proper name for it. The toggle stays hidden for worlds without sky cultures."
+        }
+      ]
+    },
+    "exploreControls": {
+      "title": "Explorer controls",
+      "entries": [
+        {
+          "title": "Three camera regimes",
+          "content": "The explorer switches between three control regimes by altitude, with hysteresis; on a switch the pivot and orientation are re-anchored from the live camera so the view never jumps.\n\nPlanet mode (above ~2000 km) reuses Cesium's native controls: left-drag spins the globe, wheel zooms toward the cursor.\n\nFlight mode (~25 m to 2000 km) orbits a picked ground point: left-drag changes azimuth and elevation, wheel zooms toward the cursor and converges the pivot onto it, middle-drag or Ctrl+left or right-drag pans the pivot, double-click sets the pivot and closes in.\n\nGround mode (eye level) reuses Cesium's native low-altitude controls (drag to strafe and look, wheel to zoom) plus WASD or arrows to move and Shift to sprint; the eye is clamped 1.7 m above the loaded terrain."
+        },
+        {
+          "title": "Entry, jumps and double-click",
+          "content": "Entry and repository tile jumps use an oblique view (pitch about −60°) with a horizon, not a nadir lock on the planet centre.\n\nDouble-clicking the ground flies to ~50 km oblique above the point in planet mode, converges the pivot and closes to ~5 km in flight mode, and teleports in ground mode."
+        },
+        {
+          "title": "Walking entry",
+          "content": "walk=1 in the URL forces ground mode. Zooming in below ~25 m in flight mode enters ground mode automatically; zooming out above ~60 m returns to aerial. Walking on water is declared semantics."
+        },
+        {
+          "title": "Debug readings",
+          "content": "The settings developer mode (or debug=1, debug=0 to force off) enables the debug HUD and the tile coordinate grid; clean capture mode hides both. The HUD shows the active regime and pivot coordinates, camera position and orientation, frame rate, tile and timing counters and error counts, with one-click copy of all readings."
         }
       ]
     }

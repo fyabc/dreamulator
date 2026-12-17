@@ -2,9 +2,61 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { execSync } from 'child_process'
-import { existsSync, readFileSync } from 'fs'
+import { cpSync, createReadStream, existsSync, readFileSync } from 'fs'
 import { parse } from 'yaml'
 import { ebmPackages, playgroundRuntime, playgroundRuntimePath } from './playgroundRuntime'
+
+const CESIUM_MIME: Record<string, string> = {
+  '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.svg': 'image/svg+xml', '.woff': 'font/woff', '.woff2': 'font/woff2',
+  '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.ktx2': 'image/ktx2',
+  '.html': 'text/html', '.xml': 'application/xml', '.txt': 'text/plain',
+}
+
+/**
+ * Cesium loads its Workers, ThirdParty, Assets and Widgets from
+ * `window.CESIUM_BASE_URL` at runtime, so they must exist as plain static files
+ * next to the app: served from node_modules in dev, copied into the build output
+ * for production. They are third-party runtime assets, never committed.
+ */
+function cesiumStaticAssets(base: string): Plugin {
+  const source = path.resolve(__dirname, 'node_modules/cesium/Build/Cesium')
+  const directories = ['Workers', 'ThirdParty', 'Assets', 'Widgets']
+  const prefix = `${base}cesium/`
+  let outDir = ''
+  return {
+    name: 'dreamulator-cesium-assets',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir)
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const url = decodeURIComponent((request.url ?? '').split('?')[0])
+        if (!url.startsWith(prefix)) {
+          next()
+          return
+        }
+        const relative = url.slice(prefix.length)
+        const file = path.resolve(source, relative)
+        if (!directories.some(dir => relative.startsWith(`${dir}/`)) || !file.startsWith(source) || !existsSync(file)) {
+          response.statusCode = 404
+          response.end()
+          return
+        }
+        response.setHeader('Content-Type', CESIUM_MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream')
+        createReadStream(file).pipe(response)
+      })
+    },
+    closeBundle() {
+      // Vitest runs the build pipeline with a dummy outDir; never copy assets there.
+      if (process.env.VITEST) return
+      for (const dir of directories) {
+        cpSync(path.join(source, dir), path.join(outDir, 'cesium', dir), { recursive: true })
+      }
+    },
+  }
+}
 
 /** Preview-only: missing /data/ files answer 404 instead of index.html. */
 function previewMissingData404(): Plugin {
@@ -81,7 +133,7 @@ export default defineConfig(({ mode, isPreview }) => {
     // Static previews still answer missing data files with 404 via the
     // preview-only middleware below, matching GitHub Pages for map fallbacks.
 
-    plugins: [react(), previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), !isPreview && mode !== 'test' && playgroundRuntime(env.VITE_STATIC_MODE === 'true')],
+    plugins: [react(), previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), cesiumStaticAssets(base), !isPreview && mode !== 'test' && playgroundRuntime(env.VITE_STATIC_MODE === 'true')],
     worker: { format: 'es' },
 
     // Inject build-time constants so version numbers never go stale.
