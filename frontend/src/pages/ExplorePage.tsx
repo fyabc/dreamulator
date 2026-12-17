@@ -99,10 +99,10 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     enabled: !!world && !!planet,
     retry: false,
   })
-  // The repository inspector is the same panel the region map uses; its tile jump
-  // flies this view's camera to the tile centre at a scale-matched altitude.
+  // Explorer flavour of the repository inspector: read/jump only (no conditioning,
+  // no tile delete); jump flies the camera to the tile centre, jump-ground lands
+  // right on the tile centre in ground mode.
   const [repoOpen, setRepoOpen] = useState(false)
-  const [repoTab, setRepoTab] = useState<'tiles' | 'conditioning'>('tiles')
   const [repoTier, setRepoTier] = useState(tier)
   const [regime, setRegime] = useState<'space' | 'orbit' | 'ground' | 'fly'>('space')
   const [landSeq, setLandSeq] = useState(0)
@@ -167,12 +167,18 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         <RefinementRepoPanel world={world} planet={planet} branch={branch}
           lat={repoWindow.lat} lon={repoWindow.lon} spanKm={repoWindow.spanKm} spanKmY={repoWindow.spanKmY}
           tier={repoTier} onTierChange={setRepoTier}
-          tab={repoTab} onTabChange={setRepoTab}
+          mode="explore"
+          tab="tiles" onTabChange={() => {}}
           onClose={() => setRepoOpen(false)}
           jumpHint={t('explore.jumpHint')}
           onJump={(jumpLat, jumpLon, jumpSpan) => {
             const heightKm = spanToHeightKm(jumpSpan)
             setJump(prev => ({ lat: jumpLat, lon: jumpLon, heightKm, seq: (prev?.seq ?? 0) + 1 }))
+            setRepoOpen(false)
+          }}
+          onJumpGround={(jumpLat, jumpLon) => {
+            // heightKm 0 → jumpTo's ground path (eye above the tile-centre terrain)
+            setJump(prev => ({ lat: jumpLat, lon: jumpLon, heightKm: 0, seq: (prev?.seq ?? 0) + 1 }))
             setRepoOpen(false)
           }} />
       ) : undefined}>

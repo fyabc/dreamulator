@@ -838,6 +838,8 @@
       "close": "Close repository panel",
       "jump": "Jump",
       "jumpHint": "Centre the selection on this tile",
+      "jumpGround": "Land",
+      "jumpGroundHint": "Jump straight to the tile centre on the ground (enters ground mode)",
       "delete": "Delete tile",
       "deleteHint": "Remove this tile from the global repository; it can be refined again later",
       "deleteConfirm": "Delete tile r{{row}}c{{col}} of chart {{chart}}? The area falls back to the coarser tier and can be refined again.",
@@ -1292,7 +1294,7 @@
       "space": "Planet mode: left-drag spins the globe, wheel zooms toward the cursor, double-click ground to fly there. Zooming below ~1500 km enters orbit mode.",
       "orbit": "Orbit mode: left-drag orbits the view around a ground point, wheel zooms toward the cursor, middle / Ctrl+left / right drag pans, double-click sets the pivot and closes in. Zooming above ~2000 km returns to planet mode; below ~140 m AGL it enters flight mode at the same height.",
       "ground": "Ground mode: left-drag looks around in place (no movement), WASD / arrows walk, Shift sprints; the wheel only zooms the view (position untouched) and widening it enough enters orbit mode with a lift; Space taps to jump, double-taps to switch on hovering flight (auto-raised to ~5 m), holds to ascend past 5 m to switch on flight (a shorter hold is a jump that falls back). Eye height ~1.7 m.",
-      "fly": "Flight mode (hover jets on): same controls as ground but faster; left-drag looks, WASD / arrows move, hold Space to ascend, hold Shift to descend; rising past 150 m AGL enters orbit mode, descending within 2 m AGL lands automatically; double-tap Space or the top-bar Land button returns to ground; widening the wheel view enters orbit mode."
+      "fly": "Flight mode (hover jets on): same controls as ground, faster and speed grows with height above ground (capped ~2000 m/s); left-drag looks, WASD / arrows move, hold Space to ascend, hold Shift to descend; rising past 150 m AGL enters orbit mode, descending within 2 m AGL lands automatically; double-tap Space or the top-bar Land button returns to ground; the wheel only zooms the view and never changes height."
     },
     "land": "Land",
     "landHint": "Land in place (return to ground mode)",

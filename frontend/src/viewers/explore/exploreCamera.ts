@@ -40,6 +40,9 @@ const ORBIT_LIFTOFF_M = 160
 const EYE_M = 1.7
 const WALK_MPS = 12
 const FLY_MPS = 40
+/** Flight speed grows with AGL: +FLY_MPS per FLY_SPEED_ALT_M of height, capped. */
+const FLY_SPEED_ALT_M = 200
+const FLY_MAX_MPS = 2000
 const MIN_AIR_RADIUS_M = 8
 const MAX_AIR_RADIUS_M = 3_000_000
 // Ground/fly (Dyson Sphere Program / Minecraft creative hybrid): wheel zooms the
@@ -189,6 +192,19 @@ export class ExploreCameraController {
     this.setNativeEnabled(false, false)
     if (this.regime === 'ground') {
       this.ground.eye = EYE_M
+      this.groundLift = 0
+      this.zoomAltM = 0
+      this.groundVel = 0
+      this.jumping = false
+      this.spaceHeld = false
+      this.ground.yaw = 0
+      this.ground.pitch = CesiumMath.toRadians(-30)
+      if (this.jumpTimer) { clearTimeout(this.jumpTimer); this.jumpTimer = null }
+      const frustum = this.viewer.camera.frustum
+      if ('fov' in frustum) {
+        this.baseFov = CesiumMath.toRadians(60)
+        ;(frustum as { fov: number }).fov = this.baseFov
+      }
       this.placeGround(pivot)
       return
     }
@@ -419,12 +435,22 @@ export class ExploreCameraController {
   private onWheel(event: WheelEvent): void {
     if (this.regime === 'space') return
     event.preventDefault()
-    if (this.regime === 'ground' || this.regime === 'fly') {
-      // Wheel zoom: first widen the lens up to a comfortable FOV; past that it
+    if (this.regime === 'fly') {
+      // In hover flight the altitude is owned by Space/Shift, so the wheel only
+      // zooms the lens: it must never raise the camera (which used to push AGL
+      // past the fly→orbit band and jump into orbit on a zoom-out).
+      const frustum = this.viewer.camera.frustum
+      if (!('fov' in frustum)) return
+      const persp = frustum as { fov: number }
+      persp.fov = CesiumMath.clamp(persp.fov * Math.exp(event.deltaY * 0.0012), GROUND_MIN_FOV, GROUND_WIDE_FOV)
+      return
+    }
+    if (this.regime === 'ground') {
+      // Ground wheel: first widen the lens up to a comfortable FOV; past that it
       // dollies the camera upward for a true bird's-eye view (unlimited zoom-out,
-      // not a fisheye-pinned FOV cap). In ground the dolly reaches the configured
-      // orbit height and hands over to orbit; in fly it rises until the fly→orbit
-      // band. With the hand-over disabled the wheel stays a pure FOV zoom.
+      // not a fisheye-pinned FOV cap), handing over to orbit when it reaches the
+      // configured horizon-dip height. With the hand-over disabled the wheel stays
+      // a pure FOV zoom.
       const frustum = this.viewer.camera.frustum
       if (!('fov' in frustum)) return
       const persp = frustum as { fov: number }
@@ -449,28 +475,16 @@ export class ExploreCameraController {
           return
         }
         if (!enabled) return // pure lens zoom, never rises or enters orbit
-        if (this.regime === 'ground') {
-          const goal = Math.max(liftoffM!, rest + 1)
-          const step = Math.max(5, (goal - rest) * 0.08)
-          const nextAgl = Math.max(agl * factor, agl + step)
-          if (nextAgl >= liftoffM!) { this.enterOrbitAt(liftoffM!); return }
-          this.zoomAltM = Math.max(0, nextAgl - rest)
-          return
-        }
-        // fly: rise until the fly→orbit band (update() hands over past 150 m)
-        const step = Math.max(5, agl * 0.12)
+        const goal = Math.max(liftoffM!, rest + 1)
+        const step = Math.max(5, (goal - rest) * 0.08)
         const nextAgl = Math.max(agl * factor, agl + step)
-        camera.position = Cartesian3.fromRadians(carto.longitude, carto.latitude, base + nextAgl, this.ellipsoid)
+        if (nextAgl >= liftoffM!) { this.enterOrbitAt(liftoffM!); return }
+        this.zoomAltM = Math.max(0, nextAgl - rest)
         return
       }
       // zoom in
-      if (this.regime === 'ground' && this.zoomAltM > 0.01) {
+      if (this.zoomAltM > 0.01) {
         this.zoomAltM = Math.max(0, this.zoomAltM * factor - 4)
-        return
-      }
-      if (this.regime === 'fly' && agl > this.ground.eye + 0.5) {
-        const nextAgl = Math.max(this.ground.eye, agl * factor - Math.max(4, agl * 0.15))
-        camera.position = Cartesian3.fromRadians(carto.longitude, carto.latitude, base + nextAgl, this.ellipsoid)
         return
       }
       persp.fov = CesiumMath.clamp(persp.fov * factor, GROUND_MIN_FOV, maxFov)
@@ -536,9 +550,16 @@ export class ExploreCameraController {
     const air = this.air
     if (!air) return
     if (drag.pan) {
+      // Pan in the camera's current ground-plane axes (screen right/forward), not
+      // fixed east/north: after the view is rotated, a fixed world axis makes the
+      // map slide sideways relative to the cursor. heading is clockwise from north,
+      // so screen-right in ENU is (cos h, -sin h) and forward is (sin h, cos h).
       const frame = Transforms.eastNorthUpToFixedFrame(air.pivot, this.viewer.scene.globe.ellipsoid, this.scratchFrame)
       const scale = air.radius * 0.0016
-      const offset = new Cartesian3(-dx * scale, dy * scale, 0)
+      const h = this.viewer.camera.heading
+      const east = (-dx * Math.cos(h) + dy * Math.sin(h)) * scale
+      const north = (dx * Math.sin(h) + dy * Math.cos(h)) * scale
+      const offset = new Cartesian3(east, north, 0)
       Matrix4.multiplyByPoint(frame, offset, this.scratchWorld)
       Cartesian3.subtract(this.scratchWorld, air.pivot, this.scratchWorld)
       Cartesian3.add(air.pivot, this.scratchWorld, air.pivot)
@@ -793,11 +814,16 @@ export class ExploreCameraController {
     if (keys.has('KeyS') || keys.has('ArrowDown')) forward -= 1
     if (keys.has('KeyD') || keys.has('ArrowRight')) right += 1
     if (keys.has('KeyA') || keys.has('ArrowLeft')) right -= 1
-    const step = FLY_MPS * delta
+    const carto = camera.positionCartographic
+    const base = this.groundAnchor ?? this.terrainCacheM ?? (carto.height - EYE_M)
+    const agl = Math.max(carto.height - base, 0)
+    // Flight speed grows with height above ground so crossing a mountain is easy:
+    // FLY_MPS at the surface, doubling every FLY_SPEED_ALT_M, capped at FLY_MAX_MPS.
+    const speed = Math.min(FLY_MAX_MPS, FLY_MPS * (1 + agl / FLY_SPEED_ALT_M))
+    const step = speed * delta
     this.lastStepM = step
     if (forward) camera.moveForward(forward * step)
     if (right) camera.moveRight(right * step)
-    const carto = camera.positionCartographic
     // Ascend/descend along geodetic up, not camera up (camera up is nearly
     // horizontal at a steep look pitch, so moveUp would barely climb).
     if (vertical) {

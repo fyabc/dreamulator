@@ -26,8 +26,13 @@ interface Props {
   onTierChange: (tier: string) => void
   /** Recentre the view on a tile; omitted hides the jump buttons. */
   onJump?: (lat: number, lon: number, spanKm: number) => void
+  /** Jump straight to the tile centre on the ground (explorer host). */
+  onJumpGround?: (lat: number, lon: number) => void
   /** Override the jump tooltip when the host is not the region map. */
   jumpHint?: string
+  /** Host flavour: the region map shows conditioning state and tile delete; the
+   *  explorer is a read/jump-only inspector without conditioning. */
+  mode?: 'region' | 'explore'
   onClose?: () => void
   /** Browser-side conditioning preparation; omitted falls back to the server endpoint. */
   onPrepare?: () => Promise<unknown>
@@ -47,13 +52,16 @@ export default function RefinementRepoPanel({
   tier,
   onTierChange,
   onJump,
+  onJumpGround,
   jumpHint,
+  mode = 'region',
   onClose,
   onPrepare,
   tab,
   onTabChange,
 }: Props) {
   const { t } = useTranslation('map', { keyPrefix: 'packs.repo' })
+  const explore = mode === 'explore'
   const queryClient = useQueryClient()
   const spanY = spanKmY ?? spanKm
   const { data } = useQuery({
@@ -134,9 +142,11 @@ export default function RefinementRepoPanel({
       <div className="flex items-center justify-between gap-2">
         <span className="atlas-parameter-heading font-medium text-gray-100">{t('title')}</span>
         <span className="flex items-center gap-2">
-          <span className={data.conditioning_ready ? 'text-emerald-400' : 'text-amber-400'}>
-            {t(data.conditioning_ready ? 'conditioningReady' : 'conditioningMissing')}
-          </span>
+          {!explore && (
+            <span className={data.conditioning_ready ? 'text-emerald-400' : 'text-amber-400'}>
+              {t(data.conditioning_ready ? 'conditioningReady' : 'conditioningMissing')}
+            </span>
+          )}
           {onClose && (
             <button type="button" onClick={onClose} aria-label={t('close')} title={t('close')}
               className="rounded p-0.5 text-gray-400 hover:text-neon-cyan">
@@ -146,7 +156,7 @@ export default function RefinementRepoPanel({
         </span>
       </div>
 
-      {!data.conditioning_ready && (
+      {!explore && !data.conditioning_ready && (
         <button
           type="button"
           disabled={prepareMutation.isPending}
@@ -157,21 +167,23 @@ export default function RefinementRepoPanel({
           {prepareMutation.isPending ? t('preparingConditioning') : t('prepareConditioning')}
         </button>
       )}
-      {prepareMutation.isError && <p role="alert" className="text-red-300">{t('prepareFailed')}</p>}
+      {!explore && prepareMutation.isError && <p role="alert" className="text-red-300">{t('prepareFailed')}</p>}
 
       <div className="flex flex-wrap gap-1" role="group" aria-label={t('tierLabel')}>
-        <button
-          type="button"
-          onClick={() => onTabChange('conditioning')}
-          className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
-            tab === 'conditioning'
-              ? 'border-neon-cyan bg-neon-cyan/15 text-neon-cyan'
-              : 'border-space-border text-gray-400 hover:border-gray-500 hover:text-gray-200'
-          }`}
-          title={t('conditioningSectionHint')}
-        >
-          {t('conditioningTab')}
-        </button>
+        {!explore && (
+          <button
+            type="button"
+            onClick={() => onTabChange('conditioning')}
+            className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
+              tab === 'conditioning'
+                ? 'border-neon-cyan bg-neon-cyan/15 text-neon-cyan'
+                : 'border-space-border text-gray-400 hover:border-gray-500 hover:text-gray-200'
+            }`}
+            title={t('conditioningSectionHint')}
+          >
+            {t('conditioningTab')}
+          </button>
+        )}
         {refinementTiers.map((item) => {
           const active = tab === 'tiles' && item.tier_id === tier
           return (
@@ -199,7 +211,7 @@ export default function RefinementRepoPanel({
         </span>
       </div>
 
-      {tab === 'conditioning' && (data.conditioning ?? []).length > 0 && (
+      {!explore && tab === 'conditioning' && (data.conditioning ?? []).length > 0 && (
         <div className="space-y-1 border-t border-space-border pt-2">
           <p className="atlas-parameter-heading text-[11px] font-medium text-gray-100" title={t('conditioningSectionHint')}>
             {t('conditioningTitle')}
@@ -348,17 +360,26 @@ export default function RefinementRepoPanel({
                               {t('jump')}
                             </button>
                           )}
-                          <button type="button"
-                            disabled={deleteMutation.isPending}
-                            onClick={() => {
-                              if (window.confirm(t('deleteConfirm', { chart: chart.chart_id, row: box.tile_row, col: box.tile_col }))) {
-                                deleteMutation.mutate({ chartId: chart.chart_id, row: box.tile_row, col: box.tile_col })
-                              }
-                            }}
-                            title={t('deleteHint')} aria-label={t('delete')}
-                            className="rounded border border-space-border p-0.5 text-gray-400 hover:border-red-400/60 hover:text-red-300 disabled:opacity-50">
-                            <AtlasIcon name="close" className="size-3" />
-                          </button>
+                          {onJumpGround && (
+                            <button type="button" onClick={() => onJumpGround(centerLat, centerLon)}
+                              title={t('jumpGroundHint')} aria-label={t('jumpGround')}
+                              className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan">
+                              {t('jumpGround')}
+                            </button>
+                          )}
+                          {!explore && (
+                            <button type="button"
+                              disabled={deleteMutation.isPending}
+                              onClick={() => {
+                                if (window.confirm(t('deleteConfirm', { chart: chart.chart_id, row: box.tile_row, col: box.tile_col }))) {
+                                  deleteMutation.mutate({ chartId: chart.chart_id, row: box.tile_row, col: box.tile_col })
+                                }
+                              }}
+                              title={t('deleteHint')} aria-label={t('delete')}
+                              className="rounded border border-space-border p-0.5 text-gray-400 hover:border-red-400/60 hover:text-red-300 disabled:opacity-50">
+                              <AtlasIcon name="close" className="size-3" />
+                            </button>
+                          )}
                         </span>
                       </li>
                     )
