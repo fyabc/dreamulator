@@ -1,4 +1,5 @@
 import { TRIPLE_POINT_K } from './moistColumn'
+import type { StockGpuBatchCheck } from './stockCoupledValidation'
 import { stockSoilLayerCount } from './stockLandColumn'
 import { landDiagnostics, landState, landStatePlanes, landSurfaceFields, landSurfaceOutput, soilPartsPerK, stockLandSurfaceShader, surfaceBudgetSize } from './stockLandSurfaceWgsl'
 import { createStockOceanIceWebGpu } from './stockOceanIceWebGpu'
@@ -10,6 +11,10 @@ import type { DryCoreConfig } from './dryCore'
 const groupSize = 64
 const floatBytes = Float32Array.BYTES_PER_ELEMENT
 type SurfaceConfig = ReturnType<typeof createStockSurfaceStep>['gpuConfig']
+
+function stockSkinTemperatureK(roundedSkinK: number, flags: number) {
+  return (flags & 2) !== 0 ? Math.min(roundedSkinK, TRIPLE_POINT_K) : roundedSkinK
+}
 
 /** Build a regular forecast's complete GPU surface update from the same inputs as the CPU step. */
 export async function createStockSurfaceWebGpu(device: GPUDevice, grid: StockSurfaceGrid,
@@ -128,8 +133,24 @@ export async function createStockSurfaceWebGpu(device: GPUDevice, grid: StockSur
   const packedExchange = new Float32Array(landSurfaceFields * points)
   const batched = {
     exchangeView,
+    checks: [
+      { buffer: next, count: outputBytes / floatBytes, message: 'Nonfinite stock GPU land state' },
+      { buffer: next, first: (landSurfaceOutput + 1) * points, count: points, rule: 'humidity',
+        message: 'Invalid stock GPU boundary humidity' },
+      { buffer: ocean.stateOutput, count: ocean.stateValues, message: 'Nonfinite stock GPU ocean output' },
+      { buffer: budget, count: surfaceBudgetSize, message: 'Nonfinite stock GPU surface budget' },
+    ] satisfies StockGpuBatchCheck[],
     iceFractionView: ocean.iceFractionView,
     oceanDiagnosticPlanes: ocean.diagnosticPlanes,
+    /** Capture just the committed skin temperatures and phase flags for the current map. */
+    encodeSkinSnapshot(encoder: GPUCommandEncoder, output: GPUBuffer, offsetBytes: number) {
+      const planeBytes = points * floatBytes
+      encoder.copyBufferToBuffer(next, exchangeView.offsetBytes, output, offsetBytes, planeBytes)
+      encoder.copyBufferToBuffer(next, exchangeView.offsetBytes + 5 * planeBytes, output, offsetBytes + planeBytes, planeBytes)
+    },
+    readSkinSnapshot(skinK: Float32Array, flags: Float32Array) {
+      return skinK.map((value, point) => stockSkinTemperatureK(value, flags[point]))
+    },
     /** Initialize the land, ocean and boundary fields together from the current checkpoint. */
     seed(before: StockSurfaceState) {
       uploadState(before)
@@ -196,9 +217,7 @@ export async function createStockSurfaceWebGpu(device: GPUDevice, grid: StockSur
       const exchange: StockSurfaceSnapshot[] = Array.from(config.landMask, (land, point) => {
         const q = read(landSurfaceOutput + 1, point)
         if (!(q >= 0 && q < 1)) throw new RangeError('Invalid stock GPU boundary humidity')
-        const roundedSkin = read(landSurfaceOutput, point)
-        const frozen = (read(landSurfaceOutput + 5, point) & 2) !== 0
-        const skinTemperatureK = frozen && roundedSkin > TRIPLE_POINT_K ? TRIPLE_POINT_K : roundedSkin
+        const skinTemperatureK = stockSkinTemperatureK(read(landSurfaceOutput, point), read(landSurfaceOutput + 5, point))
         return { land: Boolean(land), skinTemperatureK, saturationSpecificHumidityKgPerKg: q,
           roughnessM: read(landSurfaceOutput + 2, point), wetness: read(landSurfaceOutput + 3, point),
           albedo: [read(landSurfaceOutput + 6, point), read(landSurfaceOutput + 7, point)],

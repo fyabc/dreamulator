@@ -2,6 +2,7 @@ import { decodeCheckpointArrays, encodeCheckpointArrays } from './checkpointArra
 import { validGlobalMeans } from '../playground/epsLiveClimate'
 import { stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
 import { validGcmInitialization } from './mapInitialization'
+import { validStockMapTimestep } from './stockMapCalendar'
 
 const fileFormat = 'dreamulator-eps-checkpoint-v1'
 // A T42 checkpoint can include all ten levels of four atmospheric fields
@@ -20,6 +21,7 @@ export async function readStockMapCheckpointFile(file: Blob): Promise<StockMapCh
   const checkpoint = envelope?.checkpoint
   if (envelope?.format !== fileFormat || checkpoint?.format !== 1 || checkpoint.solverVersion !== stockMapSolverVersion
     || (checkpoint.resolution !== 21 && checkpoint.resolution !== 42) || typeof checkpoint.runId !== 'string' || !checkpoint.runId
+    || (checkpoint.timestepMinutes !== undefined && !validStockMapTimestep(checkpoint.timestepMinutes))
     || !Number.isSafeInteger(checkpoint.step) || checkpoint.step < 1 || typeof checkpoint.state !== 'string'
     || (checkpoint.surfaceKind !== undefined && checkpoint.surfaceKind !== 'mesh' && checkpoint.surfaceKind !== 'raster')
     || (checkpoint.initialization !== undefined && !validGcmInitialization(checkpoint.initialization))

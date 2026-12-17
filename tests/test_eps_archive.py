@@ -5,7 +5,7 @@ from dreamulator.gcm.eps_archive import EpsClimateArchive, _aligned_fields
 from dreamulator.gcm.to_mesh import SECONDS_PER_EARTH_MONTH
 
 
-def _archive() -> EpsClimateArchive:
+def _archive(seconds_per_step: int = 900) -> EpsClimateArchive:
     points = 32 * 64
     duration = 35065  # The orbital year is not divisible by twelve model months.
     edges = [index * duration // 12 for index in range(13)]
@@ -17,10 +17,10 @@ def _archive() -> EpsClimateArchive:
             "solverVersion": "ourwebeps-stock-map-v2",
             "resolution": 21,
             "stepsPerOrbit": duration,
-            "secondsPerStep": 900,
+            "secondsPerStep": seconds_per_step,
             "forcing": {
                 "rotationPeriodDays": 1,
-                "orbitalPeriodDays": duration * 900 / 86400,
+                "orbitalPeriodDays": duration * seconds_per_step / 86400,
                 "stellarFluxWPerM2": 1361,
                 "eccentricity": 0.0167,
                 "obliquityDeg": 23.44,
@@ -48,7 +48,7 @@ def _archive() -> EpsClimateArchive:
                     "fromStep": start,
                     "untilStep": end,
                     "airTemperature2mK": [273.15 + index] * points,
-                    "precipitationMm": [(end - start) * 900 * 1e-5] * points,
+                    "precipitationMm": [(end - start) * seconds_per_step * 1e-5] * points,
                     "seaLevelPressureHpa": [1000] * points,
                     "lowestLayerWindEastMs": [-4] * points,
                     "lowestLayerWindNorthMs": [2] * points,
@@ -59,8 +59,9 @@ def _archive() -> EpsClimateArchive:
     )
 
 
-def test_alignment_conserves_precipitation_and_orbital_mean() -> None:
-    archive = _archive()
+@pytest.mark.parametrize("seconds_per_step", [900, 2700])
+def test_alignment_conserves_precipitation_and_orbital_mean(seconds_per_step: int) -> None:
+    archive = _archive(seconds_per_step)
     start, fields = _aligned_fields(archive)
     assert start == 0
     widths = np.array([month.until_step - month.from_step for month in archive.months])

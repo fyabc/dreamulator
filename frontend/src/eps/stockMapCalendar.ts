@@ -1,4 +1,11 @@
-export const stockMapStepSeconds = 900
+export const stockMapTimestepsMinutes = [5, 10, 15, 20, 30, 45] as const
+export type StockMapTimestepMinutes = typeof stockMapTimestepsMinutes[number]
+export const defaultStockMapTimestepMinutes: StockMapTimestepMinutes = 45
+export const legacyStockMapTimestepMinutes: StockMapTimestepMinutes = 15
+
+export function validStockMapTimestep(value: unknown): value is StockMapTimestepMinutes {
+  return stockMapTimestepsMinutes.some(minutes => minutes === value)
+}
 
 export interface StockMapMonth {
   year: number

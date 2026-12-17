@@ -1,6 +1,8 @@
 import { useId, useMemo, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { defaultStockSpectralResolution, stockSpectralGrids } from '../../eps/stockSpectralGrid'
+import { defaultStockMapTimestepMinutes, stockMapTimestepsMinutes, validStockMapTimestep } from '../../eps/stockMapCalendar'
+import { secondsPerClimateDay } from '../../climate-core/climateInput'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { ColdMonthsRow, FieldGroup, FieldValue, HottestColdestRow, KoppenField, TemperatureRow, WindDetail } from './MapInspectorFields'
 import { describeUccYear } from '../../climate-core/uccDescriptors'
@@ -99,8 +101,9 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, on
         {date && <LabReadoutRow label={t('epsPreview.time')} testId="eps-run-date">{t('epsPreview.modelTime', {
           ...date, hour: String(date.hour).padStart(2, '0'), minute: String(date.minute).padStart(2, '0'),
         })}</LabReadoutRow>}
-        {trial.rates && <LabReadoutRow label={t('epsPreview.runBar.speed')}>
-          {number(trial.rates.stepsPerSecond)} {t('epsPreview.runBar.stepsPerSecond')}
+        {trial.rates && trial.runTimestepMinutes && <LabReadoutRow label={t('epsPreview.runBar.speed')}
+          title={`${number(trial.rates.stepsPerSecond)} ${t('epsPreview.runBar.stepsPerSecond')}`}>
+          {number(trial.rates.stepsPerSecond * trial.runTimestepMinutes * 60 / secondsPerClimateDay, 2)} {t('epsPreview.runBar.modelDaysPerSecond')}
           {' · '}{number(trial.rates.framesPerSecond)} {t('epsPreview.runBar.framesPerSecond')}
         </LabReadoutRow>}
         {trial.balance && <LabReadoutRow label={t('epsPreview.balance.label')} title={t('epsPreview.balance.help')} testId="eps-balance">
@@ -176,6 +179,28 @@ export function EpsResolutionPicker({ value, onChange }: {
       </label>)}
     </div>
   </fieldset>
+}
+
+export function EpsTimestepPicker({ value, onChange }: {
+  value: OurEpsDemo['timestepMinutes']; onChange: OurEpsDemo['setTimestepMinutes']
+}) {
+  const { t } = useTranslation('playground')
+  const modified = value !== defaultStockMapTimestepMinutes || undefined
+  return <label className="flex items-center justify-between gap-2" title={t('epsPreview.world.timestepHelp')}>
+    <span data-parameter-label-modified={modified} className="atlas-parameter-text font-medium text-gray-300">
+      {t('epsPreview.world.timestep')}
+    </span>
+    <select value={value} data-parameter-modified={modified}
+      className="atlas-parameter-text min-h-7 rounded border border-space-border bg-space-bg px-2 tabular-nums text-gray-200 disabled:opacity-75"
+      onChange={event => {
+        const minutes = Number(event.target.value)
+        if (validStockMapTimestep(minutes)) onChange(minutes)
+      }}>
+      {stockMapTimestepsMinutes.map(minutes => <option key={minutes} value={minutes}>
+        {t('epsPreview.world.timestepMinutes', { count: minutes })}
+      </option>)}
+    </select>
+  </label>
 }
 
 const modelMonths = Array.from({ length: 12 }, (_, index) => index + 1)

@@ -12,9 +12,10 @@ import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import type { EpsMapSource } from '../../viewers/map/useEpsMapSource'
 import type { EpsMapEnvironment } from '../../eps/mapSurface'
 import { defaultStockSpectralResolution } from '../../eps/stockSpectralGrid'
+import { defaultStockMapTimestepMinutes } from '../../eps/stockMapCalendar'
 import { applyTrialOverrides, epsTrialBlocker, epsTrialDefaults, epsTrialEnvironment, epsTrialFields,
   spinTrialFields, type TrialOverrides } from '../../eps/mapTrialParameters'
-import { EpsResolutionPicker, EpsRunBar } from './OurEpsDemo'
+import { EpsResolutionPicker, EpsRunBar, EpsTimestepPicker } from './OurEpsDemo'
 import { EpsClimateAdoption } from './EpsClimateAdoption'
 import { ClimateModelPicker } from '../../playground/ClimateModelPicker'
 import { climateModels, type ClimateModel } from '../../playground/climateModels'
@@ -135,7 +136,8 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
         inputs.data.co2_mole_fraction, inputs.data.climate_input, fastParameters.axial_tilt_deg,
       )
     : null
-  const epsBlocker = epsEnvironment ? epsTrialBlocker(epsEnvironment) : null
+  const timestepMinutes = epsLocked ? epsDemo?.runTimestepMinutes ?? epsDemo?.timestepMinutes : epsDemo?.timestepMinutes
+  const epsBlocker = epsEnvironment ? epsTrialBlocker(epsEnvironment, timestepMinutes) : null
 
   function changeOverride(key: keyof TrialOverrides, value: number, defaultValue: number | undefined) {
     setOverrides(previous => {
@@ -161,12 +163,14 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
 
   const epsSettings = epsDemo && <ClimateTrialSettings locked={epsLocked ? 'eps' : undefined} fromDraft={fromDraft}
     onReset={Object.values(epsTrialFields).some(fields => fields.some(({ key }) => overrides[key] !== undefined))
-      || epsDemo.resolution !== defaultStockSpectralResolution ? () => {
+      || epsDemo.resolution !== defaultStockSpectralResolution || epsDemo.timestepMinutes !== defaultStockMapTimestepMinutes ? () => {
         setOverrides({})
         epsDemo.setResolution(defaultStockSpectralResolution)
+        epsDemo.setTimestepMinutes(defaultStockMapTimestepMinutes)
       } : undefined}>
     <TrialSettingGroup name="model">
       <EpsResolutionPicker value={epsLocked ? epsDemo.runResolution ?? epsDemo.resolution : epsDemo.resolution} onChange={epsDemo.setResolution} />
+      <EpsTimestepPicker value={timestepMinutes ?? defaultStockMapTimestepMinutes} onChange={epsDemo.setTimestepMinutes} />
     </TrialSettingGroup>
     {displayedEps && (['planet', 'star', 'orbit', 'atmosphere'] as const).map(name => (
       <TrialSettingGroup key={name} name={name}>

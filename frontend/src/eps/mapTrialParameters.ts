@@ -3,7 +3,7 @@ import { stellarSynchronizationBlocker } from '../api/climateSupport'
 import { secondsPerClimateDay } from '../climate-core/climateInput'
 import { epsForcingWithTrialParameters, type EpsMapForcing } from './mapForcing'
 import type { EpsMapEnvironment } from './mapSurface'
-import { stockMapStepSeconds } from './stockMapCalendar'
+import { defaultStockMapTimestepMinutes, validStockMapTimestep, type StockMapTimestepMinutes } from './stockMapCalendar'
 
 export type EpsTrialValues = ClimateTrialParameters & {
   radiusKm: number
@@ -28,9 +28,6 @@ export const spinTrialFields = [
   { key: 'rotation_period_days', min: 0, exclusiveMin: true },
 ] as const satisfies readonly TrialField[]
 
-// The stock map clock rounds each period to whole 15-minute steps.
-const shortestPeriodDays = stockMapStepSeconds / 2 / secondsPerClimateDay
-
 export const epsTrialFields = {
   planet: [
     { key: 'radiusKm', min: 0, exclusiveMin: true },
@@ -39,8 +36,8 @@ export const epsTrialFields = {
   star: [{ key: 'stellarFluxWPerM2', min: 0, exclusiveMin: true }],
   orbit: [
     spinTrialFields[0],
-    { key: 'rotation_period_days', min: shortestPeriodDays },
-    { key: 'orbitalPeriodDays', min: shortestPeriodDays },
+    spinTrialFields[1],
+    { key: 'orbitalPeriodDays', min: 0, exclusiveMin: true },
     { key: 'eccentricity', min: 0, max: 1, exclusiveMax: true },
     { key: 'periapsisSolarLongitudeDeg', min: 0, max: 360 },
     { key: 'epochMeanAnomalyDeg', min: 0, max: 360 },
@@ -102,12 +99,16 @@ export function validTrialField(value: number, { min, max = Infinity, exclusiveM
 }
 
 /** Reject invalid numbers and unsupported world features before opening a WebGPU run. */
-export function epsTrialBlocker(environment: EpsMapEnvironment) {
+export function epsTrialBlocker(environment: EpsMapEnvironment, timestepMinutes: StockMapTimestepMinutes = defaultStockMapTimestepMinutes) {
   const { forcing } = environment
   const values = epsTrialDefaults(environment)
   const valid = Object.values(epsTrialFields).every(fields => fields.every(field => validTrialField(values[field.key], field)))
-  const finiteClock = [forcing.rotationPeriodDays, forcing.orbitalPeriodDays].every(days =>
-    Number.isSafeInteger(Math.round(days * secondsPerClimateDay / stockMapStepSeconds) * stockMapStepSeconds))
+  const secondsPerStep = timestepMinutes * 60
+  const finiteClock = validStockMapTimestep(timestepMinutes) &&
+    [forcing.rotationPeriodDays, forcing.orbitalPeriodDays].every(days => {
+      const steps = Math.round(days * secondsPerClimateDay / secondsPerStep)
+      return steps >= 1 && Number.isSafeInteger(steps * secondsPerStep)
+    })
   if (!valid || !finiteClock || !Number.isFinite(environment.radiusM) || !Number.isFinite(forcing.seaLevelPressurePa)
     || forcing.co2MoleFraction < 0 || forcing.co2MoleFraction > 1) {
     return 'eps_params'

@@ -57,7 +57,7 @@
     },
     {
       "id": "startup-and-run-contract",
-      "files": ["aquaplanetCheckpoint.ts", "checkpointArrays.ts", "pairedColdStart.ts", "seasonalComparisonInput.ts", "stockColdStart.ts", "stockCoupledCheckpoint.ts", "stockCoupledClock.ts", "stockCoupledProbe.ts", "stockCoupledProbe.worker.ts", "stockCoupledStep.ts", "stockCoupledWebGpu.ts"],
+      "files": ["aquaplanetCheckpoint.ts", "checkpointArrays.ts", "pairedColdStart.ts", "seasonalComparisonInput.ts", "stockColdStart.ts", "stockCoupledCheckpoint.ts", "stockCoupledClock.ts", "stockCoupledProbe.ts", "stockCoupledProbe.worker.ts", "stockCoupledStep.ts", "stockCoupledValidation.ts", "stockCoupledWebGpu.ts"],
       "basis": "Dreamulator's worker and checkpoint contracts, the native startup/calendar behavior, and the effective settings in native diagnostics.",
       "implementation": "The worker consumes validated scenario values or independently encoded warm state as input and orchestrates the repository's own modules. The run and checkpoint schemas reject incompatible state and keep the native data outside the distributed worker."
     },

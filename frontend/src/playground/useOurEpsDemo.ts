@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EpsInputReader, EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { defaultStockSpectralResolution, type StockSpectralResolution } from '../eps/stockSpectralGrid'
-import { EpsRasterChangedError, restoreStockMapInput, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
+import { EpsRasterChangedError, restoreStockMapInput, stockMapCheckpointTimestep, type StockMapCheckpoint } from '../eps/stockMapCheckpoint'
+import { defaultStockMapTimestepMinutes, type StockMapTimestepMinutes } from '../eps/stockMapCalendar'
 import { epsTemperatureField, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveGrid } from './epsLiveClimate'
 import type { EpsMapEnvironment, EpsMapInput } from '../eps/mapSurface'
 import type { EpsBalance } from '../eps/stockMapBalance'
@@ -40,6 +41,8 @@ function initialDemoLayers(): LayerState {
 export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, source: EpsMapSource | null, autoRestore: boolean) {
   const enabled = allowed && loadOurEpsDemo !== null
   const [resolution, setResolution] = useState<StockSpectralResolution>(defaultStockSpectralResolution)
+  const [timestepMinutes, setTimestepMinutes] = useState<StockMapTimestepMinutes>(defaultStockMapTimestepMinutes)
+  const [runTimestepMinutes, setRunTimestepMinutes] = useState<StockMapTimestepMinutes | null>(null)
   const [runResolution, setRunResolution] = useState<StockSpectralResolution | null>(null)
   const [runEnvironment, setRunEnvironment] = useState<EpsMapEnvironment | null>(null)
   const [runSurface, setRunSurface] = useState<EpsMapInput['surface']['kind'] | null>(null)
@@ -150,6 +153,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     selectPeriod('current')
     setStatus('idle')
     setRunResolution(null)
+    setRunTimestepMinutes(null)
     setRunEnvironment(null)
     setRunSurface(null)
     setInitialization(null)
@@ -218,6 +222,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
   const start = useCallback((readInput: EpsInputReader, restart?: StockMapCheckpoint, persistRestart = false) => {
     if (!enabled || !loadOurEpsDemo || !checkpointScope) return
     const selectedResolution = restart?.resolution ?? resolution
+    const selectedTimestep = restart ? stockMapCheckpointTimestep(restart) : timestepMinutes
     const initializationStrategy = useGcmInitializationSettings.getState().strategy
     attempted.current = checkpointScope
     closeWorker()
@@ -237,6 +242,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     setError(null)
     setCheckpointError(null)
     setRunResolution(selectedResolution)
+    setRunTimestepMinutes(selectedTimestep)
     setRunEnvironment(null)
     setRunSurface(null)
     setInitialization(null)
@@ -252,7 +258,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       const input = restart ? restoreStockMapInput(source, restart) : source
       setRunEnvironment({ radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing })
       setRunSurface(input.surface.kind)
-      control.current = startOurEpsPreview(input, selectedResolution, checkpointScope, initializationStrategy, {
+      control.current = startOurEpsPreview(input, selectedResolution, selectedTimestep, checkpointScope, initializationStrategy, {
         status: setStatus, frame: setResult, error: setError, device: setDevice,
         initialization: setInitialization,
         mean: mean => {
@@ -279,7 +285,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
       else setError(reason instanceof Error ? reason.message : String(reason))
       setStatus('failed')
     })
-  }, [checkpointScope, closeWorker, enabled, resolution, source?.raster])
+  }, [checkpointScope, closeWorker, enabled, resolution, timestepMinutes, source?.raster])
 
   useEffect(() => {
     if (!autoRestore || !enabled || !checkpointScope || !stored || uploading || attempted.current === checkpointScope) return
@@ -378,7 +384,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     checkpointPending, checkpointInfo, checkpointError: checkpointError ?? (pendingSurface ? 'surfaceUnavailable' : null),
     downloadCheckpoint, uploadCheckpoint, uploading, uploadReady, clearing,
     archiveYear, exportClimate, exportStatus, readClimateArchive,
-    error, device, surface, resolution, setResolution, runResolution, runEnvironment, runSurface, initialization, balance, grid, layers, setLayers,
+    error, device, surface, resolution, setResolution, runResolution, timestepMinutes, setTimestepMinutes, runTimestepMinutes,
+    runEnvironment, runSurface, initialization, balance, grid, layers, setLayers,
     smooth, setSmooth, terrain, koppenYear, mapRaster, temperatureKind, rates, countRenderedFrame, showLowestWind,
     availableLayers, mapField, mapFieldOptions, hasMapField, selectMapField, hasDataAt, diagnosticLevel, setDiagnosticLevel, seasonalValues,
     start, stop, exit, clear, pause: () => control.current?.pause(), resume: () => control.current?.resume() }

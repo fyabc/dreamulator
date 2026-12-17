@@ -201,6 +201,7 @@
       "location": "在此浏览器使用 WebGPU 计算，断点也保存在此浏览器。",
       "speed": "推进速度",
       "stepsPerSecond": "步/秒",
+      "modelDaysPerSecond": "模式日/秒",
       "framesPerSecond": "地图更新/秒"
     },
     "initialization": {
@@ -235,6 +236,9 @@
     "temperature": "2 米气温",
     "world": {
       "resolution": "模式分辨率",
+      "timestep": "时间步长",
+      "timestepMinutes": "{{count}} 分钟",
+      "timestepHelp": "每步推进的模式时间。步长越长，推进越快。若试算不稳定，可缩短步长后重新启动。",
       "runGrid": "运行网格",
       "surfaceSource": "运行地形",
       "surface": {

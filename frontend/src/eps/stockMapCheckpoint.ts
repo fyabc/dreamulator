@@ -4,6 +4,7 @@ import type { EpsClimateMeansCheckpoint } from './stockMapClimateMeans'
 import type { EpsMapInput, EpsMapEnvironment, EpsMapSurface, EpsRasterVersion } from './mapSurface'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 import type { GcmInitialization } from './mapInitialization'
+import { legacyStockMapTimestepMinutes, type StockMapTimestepMinutes } from './stockMapCalendar'
 
 export const stockMapSolverVersion = 'ourwebeps-stock-map-v2'
 export const stockMapMonthHistory = 12
@@ -14,6 +15,8 @@ export interface StockMapCheckpoint {
   readonly solverVersion: typeof stockMapSolverVersion
   readonly runId: string
   readonly resolution: StockSpectralResolution
+  /** Checkpoints without this field use the original 15-minute step. */
+  readonly timestepMinutes?: StockMapTimestepMinutes
   readonly step: number
   readonly savedYear?: number
   readonly surfaceKind?: EpsMapSurface['kind']
@@ -41,6 +44,10 @@ export interface StockMapCheckpoint {
   readonly months: readonly EpsMonthlyFrame[]
   readonly completeYear?: readonly EpsMonthlyFrame[]
   readonly climateMeans?: EpsClimateMeansCheckpoint
+}
+
+export function stockMapCheckpointTimestep(checkpoint: StockMapCheckpoint): StockMapTimestepMinutes {
+  return checkpoint.timestepMinutes ?? legacyStockMapTimestepMinutes
 }
 
 /** Pair saved run settings with the current terrain, which is checked by the solver's input digests. */

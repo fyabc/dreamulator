@@ -40,6 +40,12 @@ describe('EPS map trial settings', () => {
       .toEqual({ axial_tilt_deg: 30, rotation_period_days: 1 })
   })
 
+  it('rejects a period that rounds to zero steps at the selected timestep', () => {
+    const rapid = epsTrialEnvironment(branch, { rotation_period_days: 15 / 1440 })
+    expect(epsTrialBlocker(rapid)).toBe('eps_params')
+    expect(epsTrialBlocker(rapid, 15)).toBeNull()
+  })
+
   it('reuses the saved effective environment and restores earlier checkpoints with branch defaults', () => {
     const surface = { kind: 'mesh', samples: new Float64Array([0, 0, 1, 0, 0]) } as const
     const input = { ...branch, surface }

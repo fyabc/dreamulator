@@ -1,3 +1,4 @@
+import type { StockGpuBatchCheck } from './stockCoupledValidation'
 import { SIGMA_LAYER_COUNT } from './sigmaColumn'
 import { requireLiquidCloudProfile } from './cloudShortwave'
 import { createStockLongwaveEmissionScratch, prepareStockLongwaveEmission, stockLongwaveFluxes, type StockLongwaveBatch, type StockLongwaveColumn } from './stockLongwave'
@@ -705,7 +706,9 @@ async function createRadiationBuffers(device: GPUDevice, points: number, withSho
         }
         pass.end()
       },
-      /** Save the cloud fractions and liquid water needed by the next batch or checkpoint. */
+      checks: [{ buffer: output, first: columns.output.cloud * points, count: 2 * layers * points, rule: 'unitInterval',
+        message: 'Invalid stock GPU cloud history' }] satisfies StockGpuBatchCheck[],
+      /** Save the cloud fractions and liquid water needed by a checkpoint. */
       encodeReadback(encoder: GPUCommandEncoder) {
         encoder.copyBufferToBuffer(output, columns.output.cloud * bytesPerField, readback, 0, 2 * layers * bytesPerField)
       },

@@ -4,12 +4,13 @@ import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
 import type { StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import type { EpsBalance } from '../eps/stockMapBalance'
 import type { GcmInitialization, GcmInitializationStrategy } from '../eps/mapInitialization'
+import type { StockMapTimestepMinutes } from '../eps/stockMapCalendar'
 import { createEpsLiveClimate, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveRun } from './epsLiveClimate'
 import type { EpsPreviewEvents, EpsPreviewMean, EpsPreviewStatus } from './epsPreview'
 import i18n from '../i18n'
 
 /** Control the independent integrator and draw only the newest published snapshot. */
-export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, checkpointScope: string,
+export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, timestepMinutes: StockMapTimestepMinutes, checkpointScope: string,
   initializationStrategy: GcmInitializationStrategy, events: EpsPreviewEvents & {
   initialization: (value: GcmInitialization) => void
   grid: (grid: EpsLiveRun['grid']) => void
@@ -130,7 +131,7 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
         fail(error)
       }
     }
-    send({ type: 'start', runId: restart?.runId ?? crypto.randomUUID(), input, resolution, checkpointScope,
+    send({ type: 'start', runId: restart?.runId ?? crypto.randomUUID(), input, resolution, timestepMinutes, checkpointScope,
       initializationStrategy, restart, persistRestart }, 120_000)
   } catch (error) {
     fail(error)

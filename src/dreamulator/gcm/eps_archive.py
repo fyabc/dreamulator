@@ -105,7 +105,7 @@ class EpsClimateArchive(_ArchiveModel):
     solver_version: Literal["ourwebeps-stock-map-v2"]
     resolution: Literal[21, 42]
     steps_per_orbit: int = Field(ge=12, strict=True)
-    seconds_per_step: Literal[900]
+    seconds_per_step: Literal[300, 600, 900, 1200, 1800, 2700]
     forcing: _Forcing
     source: _Surface
     grid: _Grid

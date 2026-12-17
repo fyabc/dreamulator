@@ -203,6 +203,7 @@
       "details": "Technical details",
       "location": "Runs with WebGPU in this browser. Checkpoints are saved in this browser.",
       "stepsPerSecond": "steps/s",
+      "modelDaysPerSecond": "model days/s",
       "speed": "Run speed",
       "framesPerSecond": "map updates/s"
     },
@@ -239,6 +240,9 @@
     "temperature": "2 m air temperature",
     "world": {
       "resolution": "Model resolution",
+      "timestep": "Time step",
+      "timestepMinutes": "{{count}} min",
+      "timestepHelp": "Model time per step. Longer steps advance faster. If the run becomes unstable, restart it with a shorter time step.",
       "runGrid": "Run grid",
       "surfaceSource": "Run terrain",
       "surface": {

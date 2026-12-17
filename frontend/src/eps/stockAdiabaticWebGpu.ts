@@ -1,3 +1,4 @@
+import type { StockGpuBatchCheck } from './stockCoupledValidation'
 import type { DryCoreConfig, DryLayerState } from './dryCore'
 import type { StockGpuColumnWriteback } from './stockColumnStep'
 import { SIGMA_CENTERS, SIGMA_LAYER_COUNT as levels, SIGMA_LAYER_WIDTH } from './sigmaColumn'
@@ -854,6 +855,13 @@ export async function createStockAdiabaticWebGpu(device: GPUDevice, config: DryC
   const repairFlagOffset = (gridFields.VAPOR_REPAIR_WORK * points + 2 * levels + 3 * grid.latitudesRad.length + 1) * floatBytes
   const batchLedgerBytes = 4 * floatBytes
   const batched = vaporWriteback && batchVaporBudget && {
+    checks: [
+      { buffer: state, first: repairFlagOffset / floatBytes, count: 1, rule: 'zero',
+        message: 'Stock GPU batch exhausted the water available for vapor repair' },
+      { buffer: state, first: repairFlagOffset / floatBytes + 1, count: 3, message: 'Nonfinite stock batch water ledger' },
+      { buffer: source, count: readbackSpectralValues, message: 'Nonfinite GPU atmospheric spectrum' },
+      { buffer: previous, count: readbackSpectralValues, message: 'Nonfinite GPU atmospheric spectrum' },
+    ] satisfies StockGpuBatchCheck[],
     forecastView: forecastView(),
     currentLowestWind: {
       buffer: state, eastOffsetBytes: (gridFields.WIND_EAST + levels - 1) * planeBytes,

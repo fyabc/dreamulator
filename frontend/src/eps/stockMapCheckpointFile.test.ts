@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
+import { stockMapCheckpointTimestep, stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
 import { encodeStockMapCheckpointFile, readStockMapCheckpointFile } from './stockMapCheckpointFile'
 
 const checkpoint: StockMapCheckpoint = {
@@ -22,6 +22,16 @@ describe('EPS map checkpoint files', () => {
     await expect(readStockMapCheckpointFile(encodeStockMapCheckpointFile({
       ...initialized, initialization: { strategy: 'fast', temperatureK: 0 },
     }))).rejects.toThrow()
+  })
+
+  it('keeps the saved timestep and interprets old checkpoints as 15-minute runs', async () => {
+    const old = await readStockMapCheckpointFile(encodeStockMapCheckpointFile(checkpoint))
+    const saved = await readStockMapCheckpointFile(encodeStockMapCheckpointFile({ ...checkpoint, timestepMinutes: 45 }))
+    expect(stockMapCheckpointTimestep(old)).toBe(15)
+    expect(stockMapCheckpointTimestep(saved)).toBe(45)
+    const encoded = await encodeStockMapCheckpointFile(saved).text()
+    const invalid = new Blob([encoded.replace('"timestepMinutes":45', '"timestepMinutes":60')])
+    await expect(readStockMapCheckpointFile(invalid)).rejects.toThrow()
   })
 
   it('rejects a climate statistics file and an invalid checkpoint envelope', async () => {
