@@ -60,7 +60,11 @@ def region_prepare(
 
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
     tier_id = next(
-        (spec.tier_id for spec in REFINEMENT_TIERS.values() if spec.coarse_km == coarse_km),
+        (
+            spec.tier_id
+            for spec in REFINEMENT_TIERS.values()
+            if spec.model_id is not None and spec.coarse_km == coarse_km
+        ),
         f"{coarse_km:g}km",
     )
     out_dir = output or conditioning_dir_for(planet_dir, tier_id)
@@ -623,13 +627,13 @@ def region_hydrology(
     from dreamulator.map.refinement_store import RefinementStore
     from dreamulator.map.refinement_tiers import (
         get_tier,
-        make_conditioning_tile_provider,
         make_truth_tile_provider,
     )
     from dreamulator.map.region_hydrology import (
         compute_region_hydrology,
-        conditioning_climate_sha,
         hydrology_dir_for,
+        sample_region_climate,
+        sampled_climate_sha,
         store_hydrology,
         window_fingerprint,
     )
@@ -661,32 +665,21 @@ def region_hydrology(
         output_px=eff_size,
         output_px_y=eff_size_y,
         span_km_y=eff_span_km_y,
+        persist_new_tiles=False,
     )
     cdir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
-    temp_c = precip_mm = None
-    if (cdir / "eq.npz").is_file():
-        channels = {}
-        for channel in ("temperature_sea_level_c", "precipitation_mm"):
-            channels[channel] = store.query_window(
-                lat,
-                lon,
-                span_km,
-                tier_id=tier_spec.tier_id,
-                profile_id="default",
-                provider=make_conditioning_tile_provider(
-                    cdir,
-                    tier_id=tier_spec.tier_id,
-                    pixels_per_cell=store.pixels_per_cell,
-                    tile_cells=store.tile_cells,
-                    channel=channel,
-                ),
-                output_px=eff_size,
-                output_px_y=eff_size_y,
-                span_km_y=eff_span_km_y,
-                cache_tiles=False,
-            ).elevation_m
-        temp_c = channels["temperature_sea_level_c"]
-        precip_mm = channels["precipitation_mm"]
+    temp_c, precip_mm = sample_region_climate(
+        store,
+        cdir,
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        output_px=eff_size,
+        output_px_y=eff_size_y,
+        span_km_y=eff_span_km_y,
+    )
+    weighting = "climate" if temp_c is not None else "uniform"
     hyd = compute_region_hydrology(
         res.elevation_m,
         km_per_px=span_km / eff_size,
@@ -694,7 +687,12 @@ def region_hydrology(
         precip_mm=precip_mm,
     )
     key = window_fingerprint(
-        res.elevation_m, lat, lon, span_km, conditioning_climate_sha(cdir), span_km_y=eff_span_km_y
+        res.elevation_m,
+        lat,
+        lon,
+        span_km,
+        sampled_climate_sha(temp_c, precip_mm),
+        span_km_y=eff_span_km_y,
     )
     path = store_hydrology(
         hydrology_dir_for(planet_dir, tier_spec.tier_id),
@@ -706,12 +704,13 @@ def region_hydrology(
             "span_km": span_km,
             "span_km_y": eff_span_km_y,
             "tier": tier_spec.tier_id,
+            "weighting": weighting,
             "size": eff_size,
             "size_y": eff_size_y,
         },
     )
     console.print(
-        f"Hydrology {eff_size_y}x{eff_size} @ {hyd.km_per_px * 1000:.1f} m/px: "
+        f"Hydrology {eff_size_y}x{eff_size} @ {hyd.km_per_px * 1000:.1f} m/px ({weighting}): "
         f"channels={int(hyd.channels.sum())}, perennial={int(hyd.perennial.sum())}, "
         f"lakes={int(hyd.lakes.sum())} cells -> [bold]{path}[/bold]"
     )

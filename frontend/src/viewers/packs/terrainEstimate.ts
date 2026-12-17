@@ -5,6 +5,7 @@
  * region-refinement plan (RTX 3060 Laptop, torch, compiled): 13.8 s at 120 km
  * and 37.3 s at 250 km, i.e. ~span^1.36. Device throughput scales that curve.
  */
+import { recipe } from '../../td-core/tdRecipe.ts'
 
 export type EstimateBackend = 'local' | 'webgpu'
 
@@ -56,8 +57,7 @@ export function estimateBrowserSeconds(
   return { seconds: 1.45 * tiles.coarse + 0.6 * tiles.base + 5.18 * tiles.decoder, band: 0.35 }
 }
 
-/** Coarse cells per repository tile, mirroring the server's DEFAULT_TILE_CELLS. */
-export const REPO_TILE_CELLS = 4
+export const REPO_TILE_CELLS = recipe.tileCells
 // Per-pixel inference cost from the two measured reference runs (1.64 Mpx in
 // 13.8 s and 7.93 Mpx in 37.3 s). Each repository tile additionally pays a
 // subprocess setup (model load, conditioning import), calibrated on a measured

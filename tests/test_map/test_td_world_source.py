@@ -78,6 +78,13 @@ def test_packet_elevation_follows_truth_at_cell_lonlat(tmp_path: Path) -> None:
     )
 
     packet = msgpack.unpackb(terrain_packet(planet_dir, mesh_path, None), raw=False)
+    assert packet["truth"] == {
+        "width": width,
+        "height": height,
+        "offset_m": offset,
+        "scale_m": scale,
+        "sha256": hashlib.sha256(raw.tobytes()).hexdigest(),
+    }
     positions = np.frombuffer(packet["positions"], dtype="<f8").reshape(-1, 3)
     served = np.frombuffer(packet["fields"]["elevation_m"], dtype="<f8")
     lon, lat = xyz_to_lonlat(positions[:, 0], positions[:, 1], positions[:, 2])

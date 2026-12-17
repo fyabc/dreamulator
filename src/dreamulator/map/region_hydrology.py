@@ -42,6 +42,8 @@ from dreamulator.map.prog_erosion import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from .refinement_store import RefinementStore
+
 HYDROLOGY_SCHEMA = "region-hydrology-v2"
 
 
@@ -121,11 +123,73 @@ def hydrology_dir_for(planet_dir: Path, tier_id: str) -> Path:
 
 
 def conditioning_climate_sha(cond_dir: Path) -> str:
-    """Fingerprint of the conditioning field backing a hydrology cache key."""
-    manifest = cond_dir / "conditioning.json"
-    if not manifest.is_file():
+    """Identity of available global and block conditioning for manifest lookups."""
+    digest = hashlib.sha256()
+    for name in ("conditioning.json", "blocks.json"):
+        path = cond_dir / name
+        if path.is_file():
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest.pop("built_at", None)
+            digest.update(name.encode())
+            digest.update(json.dumps(manifest, sort_keys=True).encode())
+    return digest.hexdigest()
+
+
+def sample_region_climate(
+    store: RefinementStore,
+    cond_dir: Path,
+    lat: float,
+    lon: float,
+    span_km: float,
+    *,
+    tier_id: str,
+    output_px: int,
+    output_px_y: int | None,
+    span_km_y: float | None,
+) -> tuple[np.ndarray, np.ndarray] | tuple[None, None]:
+    """Read climate only when conditioning covers the full drainage window."""
+    from .refinement_tiers import make_conditioning_tile_provider
+
+    if not cond_dir.is_dir():
+        return None, None
+    channels = []
+    try:
+        for channel in ("temperature_sea_level_c", "precipitation_mm"):
+            provider = make_conditioning_tile_provider(
+                cond_dir,
+                tier_id=tier_id,
+                pixels_per_cell=store.pixels_per_cell,
+                tile_cells=store.tile_cells,
+                channel=channel,
+            )
+            channels.append(
+                store.query_window(
+                    lat,
+                    lon,
+                    span_km,
+                    tier_id=tier_id,
+                    profile_id="default",
+                    provider=provider,
+                    output_px=output_px,
+                    output_px_y=output_px_y,
+                    span_km_y=span_km_y,
+                    cache_tiles=False,
+                ).elevation_m
+            )
+    except FileNotFoundError:
+        # A partially covered window must not mix climate weights with uniform weights.
+        return None, None
+    return channels[0], channels[1]
+
+
+def sampled_climate_sha(temp_c: np.ndarray | None, precip_mm: np.ndarray | None) -> str:
+    """Cache the climate actually used for routing, including absent coverage."""
+    if temp_c is None or precip_mm is None:
         return ""
-    return str(json.loads(manifest.read_text(encoding="utf-8")).get("truth_sha256", ""))
+    digest = hashlib.sha256()
+    digest.update(np.ascontiguousarray(temp_c, dtype="<f4"))
+    digest.update(np.ascontiguousarray(precip_mm, dtype="<f4"))
+    return digest.hexdigest()
 
 
 def window_fingerprint(

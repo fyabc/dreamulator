@@ -118,7 +118,8 @@ async function grayscalePng8(width: number, height: number, samples: Uint8Array)
     pngChunk(0x49454e44, new Uint8Array(0))], { type: 'image/png' })
 }
 
-export async function readElevationPng(blob: Blob, min: number, max: number, strict = false): Promise<ElevationRaster & { depth: 8 | 16 }> {
+export async function readElevationPng(blob: Blob, min: number, max: number, strict = false,
+  truth?: { width: number; height: number; sha256: string }): Promise<ElevationRaster & { depth: 8 | 16 }> {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   const header = new DataView(bytes.buffer)
   if (bytes.length < 33 || !PNG_SIGNATURE.every((value, index) => bytes[index] === value) ||
@@ -130,6 +131,9 @@ export async function readElevationPng(blob: Blob, min: number, max: number, str
   const depth = bytes[24]
   if ((depth !== 8 && depth !== 16) || bytes[25] || bytes[26] || bytes[27] || bytes[28]) {
     throw new Error('Expected a non-interlaced grayscale heightmap')
+  }
+  if (truth && (depth !== 16 || width !== truth.width || height !== truth.height)) {
+    throw new Error('TD truth raster dimensions or encoding do not match its metadata')
   }
   const chunks: Uint8Array<ArrayBuffer>[] = []
   let ended = false
@@ -164,6 +168,7 @@ export async function readElevationPng(blob: Blob, min: number, max: number, str
   }
   if (received !== scanlines.length) throw new Error('Incomplete heightmap')
   const values = new Float32Array(width * height)
+  const codes = truth ? new DataView(new ArrayBuffer(width * height * 2)) : undefined
   const channels = depth / 8
   const scale = (max - min) / (depth === 16 ? 65535 : 255)
   for (let row = 0; row < height; row++) {
@@ -181,7 +186,13 @@ export async function readElevationPng(blob: Blob, min: number, max: number, str
       const offset = start + 1 + col * channels
       const sample = depth === 16 ? scanlines[offset] * 256 + scanlines[offset + 1] : scanlines[offset]
       values[row * width + col] = min + sample * scale
+      codes?.setUint16((row * width + col) * 2, sample, true)
     }
+  }
+  if (truth && codes) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', codes))
+    const actual = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+    if (actual !== truth.sha256) throw new Error('TD truth raster checksum mismatch')
   }
   return { width, height, values, depth }
 }

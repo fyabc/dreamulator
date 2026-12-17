@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import shutil
 import tempfile
 from datetime import datetime
@@ -661,8 +662,17 @@ def get_refinement_conditioning_window(
     has_chart = (cdir / "eq.npz").is_file()
     if not has_blocks and not has_chart:
         return Response(status_code=204)
+    span_y = span_km if span_km_y is None else span_km_y
+    if any(not math.isfinite(span) or span <= 0 for span in (span_km, span_y)):
+        raise HTTPException(status_code=422, detail="Window spans must be positive and finite")
     out_px = max(64, min(1024, size))
-    out_px_y = max(64, min(1024, size_y)) if size_y is not None else out_px
+    out_px_y = (
+        max(64, min(1024, size_y))
+        if size_y is not None
+        else max(1, min(1024, round(out_px * span_y / span_km)))
+    )
+    coarse_x = max(2, round(span_km / tier_spec.coarse_km))
+    coarse_y = max(1, round(span_y * coarse_x / span_km))
     # The conditioning preview must sample the input field, never reuse or
     # write persisted refinement tiles (which would show refined terrain).
     # Belt-native cells are anisotropic in ground km (E-W stretches with
@@ -683,16 +693,21 @@ def get_refinement_conditioning_window(
             pixels_per_cell=1,
             tile_cells=preview_store.tile_cells,
         )
-        res = preview_store.query_window(
-            lat,
-            lon,
-            span_km,
-            tier_id=tier_spec.tier_id,
-            profile_id="default",
-            provider=provider,
-            cache_tiles=False,
-            span_km_y=span_km_y,
-        )
+        try:
+            res = preview_store.query_window(
+                lat,
+                lon,
+                span_km,
+                tier_id=tier_spec.tier_id,
+                profile_id="default",
+                provider=provider,
+                cache_tiles=False,
+                output_px=coarse_x,
+                output_px_y=coarse_y,
+                span_km_y=span_y,
+            )
+        except FileNotFoundError:
+            return Response(status_code=204)
     side_y, side_x = res.elevation_m.shape
     factor_y = max(1, out_px_y // side_y)
     factor_x = max(1, out_px // side_x)
@@ -720,16 +735,13 @@ def get_refinement_hydrology_window(
     Computed with the canvas S2 routing family and a Turc–Pike runoff weight from
     the repository conditioning; cached per (tier, window, elevation fingerprint).
     """
-    from dreamulator.map.refinement_grid import load_blocks_manifest
-    from dreamulator.map.refinement_tiers import (
-        make_conditioning_tile_provider,
-        make_truth_tile_provider,
-    )
+    from dreamulator.map.refinement_tiers import make_truth_tile_provider
     from dreamulator.map.region_hydrology import (
         compute_region_hydrology,
-        conditioning_climate_sha,
         hydrology_dir_for,
         load_hydrology,
+        sample_region_climate,
+        sampled_climate_sha,
         store_hydrology,
         window_fingerprint,
     )
@@ -763,40 +775,28 @@ def get_refinement_hydrology_window(
         output_px=out_px,
         output_px_y=out_px_y,
         span_km_y=span_km_y,
+        persist_new_tiles=False,
     )
     elev = res.elevation_m
     cdir = resolve_conditioning_dir(pdir, tier_spec.tier_id)
+    temp_c, precip_mm = sample_region_climate(
+        store,
+        cdir,
+        lat,
+        lon,
+        span_km,
+        tier_id=tier_spec.tier_id,
+        output_px=out_px,
+        output_px_y=out_px_y,
+        span_km_y=span_km_y,
+    )
+    weighting = "climate" if temp_c is not None else "uniform"
     key = window_fingerprint(
-        elev, lat, lon, span_km, conditioning_climate_sha(cdir), span_km_y=span_km_y
+        elev, lat, lon, span_km, sampled_climate_sha(temp_c, precip_mm), span_km_y=span_km_y
     )
     hdir = hydrology_dir_for(pdir, tier_spec.tier_id)
     hyd = load_hydrology(hdir, key)
     if hyd is None:
-        temp_c = precip_mm = None
-        if (cdir / "eq.npz").is_file() or load_blocks_manifest(cdir) is not None:
-            channels = {}
-            for channel in ("temperature_sea_level_c", "precipitation_mm"):
-                provider = make_conditioning_tile_provider(
-                    cdir,
-                    tier_id=tier_spec.tier_id,
-                    pixels_per_cell=store.pixels_per_cell,
-                    tile_cells=store.tile_cells,
-                    channel=channel,
-                )
-                channels[channel] = store.query_window(
-                    lat,
-                    lon,
-                    span_km,
-                    tier_id=tier_spec.tier_id,
-                    profile_id="default",
-                    provider=provider,
-                    output_px=out_px,
-                    output_px_y=out_px_y,
-                    span_km_y=span_km_y,
-                    cache_tiles=False,
-                ).elevation_m
-            temp_c = channels["temperature_sea_level_c"]
-            precip_mm = channels["precipitation_mm"]
         hyd = compute_region_hydrology(
             elev,
             km_per_px=span_km / out_px,
@@ -813,6 +813,7 @@ def get_refinement_hydrology_window(
                 "span_km": span_km,
                 "span_km_y": span_km_y if span_km_y is not None else span_km,
                 "tier": tier_spec.tier_id,
+                "weighting": weighting,
                 "size": out_px,
                 "size_y": out_px_y if out_px_y is not None else out_px,
             },
@@ -827,4 +828,8 @@ def get_refinement_hydrology_window(
         accumulation=hyd.accumulation.astype(np.float32),
         runoff_mm=hyd.runoff_mm.astype(np.float32),
     )
-    return Response(content=buf.getvalue(), media_type="application/octet-stream")
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/octet-stream",
+        headers={"X-Hydrology-Weighting": weighting},
+    )

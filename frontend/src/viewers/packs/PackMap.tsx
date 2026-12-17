@@ -20,10 +20,12 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import AtlasIcon from '../../components/AtlasIcon'
 import type { LonLat } from '../map/utils/mapCoords'
+import type { RepositoryTile } from '../../td-core/tdWindow'
 import { kmToLonLat, lonLatToKm, pictureBounds, regionContextWindow, regionFrameZooms, sameWindow, type PackWindow } from './packCoords'
 import { encodeRegionWindow, type RegionWindow } from '../map/regionWindow'
 import { createSelectionFrame, describeSelection, editedWindow } from './regionSelectionFrame'
 import { GLIDE_MS, glidedView, viewInFrame, type RegionView } from './regionViewGlide'
+import { visibleRepositoryGrid } from './regionRepositoryGrid'
 import { minTerrainSpanKm } from './terrainTiles'
 import type { RiverData } from './types'
 import type { RegionContext } from './useRegionContext'
@@ -49,6 +51,7 @@ interface PackMapProps {
   graticuleOpacity: number
   tileCoverage?: {
     boxes: Array<{ corners: LonLat[]; color: string }>
+    grid: { rendered: RepositoryTile[]; coarseKm: number; color: string }
     gridOpacity: number
     tintOpacity: number
   }
@@ -149,7 +152,6 @@ export default function PackMap({
   const rendererRef = useRef<L.Canvas | null>(null)
   const riversRef = useRef<L.LayerGroup | null>(null)
   const graticuleRef = useRef<L.LayerGroup | null>(null)
-  const coverageRef = useRef<L.LayerGroup | null>(null)
   const pinRef = useRef<L.CircleMarker | null>(null)
   const baseLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
   const contextLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
@@ -772,30 +774,47 @@ function clipSegmentToRect(
   // Refinement tile grid & tier coverage tint.
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return
-    if (coverageRef.current) {
-      map.removeLayer(coverageRef.current)
-      coverageRef.current = null
+    if (!map || !tileCoverage || (tileCoverage.gridOpacity <= 0 && tileCoverage.tintOpacity <= 0)) return
+    const tint = L.layerGroup().addTo(map)
+    const lines = L.layerGroup().addTo(map)
+    if (tileCoverage.tintOpacity > 0) {
+      for (const box of tileCoverage.boxes) {
+        const corners = box.corners.map(point => lonLatToKm(point, window))
+        if (corners.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) continue
+        tint.addLayer(L.polygon(corners.map(({ x, y }) => L.latLng(y, x)), {
+          pane: 'region-coverage', interactive: false, stroke: false,
+          fillColor: box.color, fillOpacity: 0.2 * tileCoverage.tintOpacity,
+        }))
+      }
     }
-    if (!tileCoverage || (tileCoverage.gridOpacity <= 0 && tileCoverage.tintOpacity <= 0)) return
-    const group = L.layerGroup()
-    for (const box of tileCoverage.boxes) {
-      const corners = box.corners.map(point => lonLatToKm(point, window))
-      if (corners.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) continue
-      const latlngs = corners.map(({ x, y }) => L.latLng(y, x))
-      group.addLayer(L.polygon(latlngs, {
-        pane: 'region-coverage',
-        interactive: false,
-        color: box.color,
-        weight: tileCoverage.gridOpacity > 0 ? 1.5 : 0,
-        opacity: tileCoverage.gridOpacity,
-        fill: tileCoverage.tintOpacity > 0,
-        fillColor: box.color,
-        fillOpacity: 0.2 * tileCoverage.tintOpacity,
-      }))
+    let drawnBounds: L.LatLngBounds | undefined
+    const redrawGrid = () => {
+      const viewport = map.getBounds()
+      if (drawnBounds?.contains(viewport)) return
+      drawnBounds = viewport.pad(0.25)
+      lines.clearLayers()
+      const { coarseKm, color, rendered } = tileCoverage.grid
+      const edges = visibleRepositoryGrid(window, {
+        west: drawnBounds.getWest(), east: drawnBounds.getEast(), south: drawnBounds.getSouth(), north: drawnBounds.getNorth(),
+      }, coarseKm, rendered)
+      for (const { from, to, solid } of edges) {
+        const points = [from, to].map(point => lonLatToKm(point, window))
+        if (points.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) continue
+        lines.addLayer(L.polyline(points.map(({ x, y }) => L.latLng(y, x)), {
+          pane: 'region-coverage', interactive: false, color, weight: 1.5,
+          opacity: tileCoverage.gridOpacity, dashArray: solid ? undefined : '5 5',
+        }))
+      }
     }
-    coverageRef.current = group
-    group.addTo(map)
+    if (tileCoverage.gridOpacity > 0) {
+      map.whenReady(redrawGrid)
+      map.on('moveend resize', redrawGrid)
+    }
+    return () => {
+      map.off('load moveend resize', redrawGrid)
+      lines.remove()
+      tint.remove()
+    }
   }, [tileCoverage, window])
 
   // Locked point.

@@ -393,7 +393,7 @@ def get_climate_monthly(
 
 @lru_cache(maxsize=8)
 def _td_source_cached(
-    world_name: str, planet_id: str, branch: str | None, fingerprint: tuple[float, ...]
+    world_name: str, planet_id: str, branch: str | None, fingerprint: tuple[int, ...]
 ) -> bytes:
     """Packing the 200k-cell source takes seconds; reuse it until inputs change."""
     from ..map.td_world_source import terrain_source
@@ -413,16 +413,17 @@ def get_td_source(world_name: str, planet_id: str, branch: str | None = None) ->
         raise HTTPException(status_code=404, detail=f"Planet not found: {planet_id}")
     from ..map.layout import PlanetLayout
 
-    mesh = find_mesh_file(map_dir)
+    layout = PlanetLayout.for_planet(map_dir)
     inputs = [
-        map_dir / "terrain" / "truth.tif",
-        map_dir / "climate" / "climate_monthly.npz",
+        layout.read_path("truth_tif"),
+        layout.read_path("truth_json"),
+        layout.read_path("climate_monthly_npz"),
         # The display file is what load_climate_monthly validates against the
         # scientific companion; corrupting it must invalidate the cache too.
-        PlanetLayout.for_planet(map_dir).read_path("climate_monthly_msgpack"),
-        mesh,
+        layout.read_path("climate_monthly_msgpack"),
+        find_mesh_file(map_dir),
     ]
-    fingerprint = tuple(p.stat().st_mtime if p is not None and p.exists() else 0.0 for p in inputs)
+    fingerprint = tuple(p.stat().st_mtime_ns if p is not None and p.exists() else 0 for p in inputs)
     try:
         packet = _td_source_cached(world_name, planet_id, branch, fingerprint)
     except (OSError, ValueError) as error:

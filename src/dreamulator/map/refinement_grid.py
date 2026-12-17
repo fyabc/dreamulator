@@ -28,7 +28,9 @@ import numpy as np
 from PIL import Image
 from scipy.spatial import cKDTree
 
-from .export import find_mesh_file, load_cvt_mesh
+from .export import find_mesh_file, load_climate_monthly, load_cvt_mesh_model
+from .layout import PlanetLayout
+from .region_inputs import conditioning_fields, td_temperature_lapse_c_per_m
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -272,8 +274,8 @@ def _sample_bilinear(
     grid: np.ndarray, y: np.ndarray, x: np.ndarray, *, wrap_x: bool = True
 ) -> np.ndarray:
     h, w = grid.shape
-    yc = np.clip(y, 0.0, h - 1.0001)
-    xc = np.mod(x, w) if wrap_x else np.clip(x, 0.0, w - 1.0001)
+    yc = np.clip(y, 0.0, h - 1)
+    xc = np.mod(x, w) if wrap_x else np.clip(x, 0.0, w - 1)
     y0 = np.floor(yc).astype(np.int32)
     x0 = np.floor(xc).astype(np.int32)
     y1 = np.minimum(y0 + 1, h - 1)
@@ -306,41 +308,42 @@ def _load_climate_cells(
     mesh_path = find_mesh_file(planet_dir)
     if mesh_path is None:
         raise FileNotFoundError(f"CVT mesh not found in {planet_dir}")
-    mesh = load_cvt_mesh(mesh_path)
-    cells = mesh["cells"]
-    lon = np.radians(np.array([c["lon"] for c in cells], dtype=np.float64))
-    lat = np.radians(np.array([c["lat"] for c in cells], dtype=np.float64))
-    xyz = np.column_stack((np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)))
-    tree = cKDTree(xyz)
-
-    monthly_npz = planet_dir / "climate" / "climate_monthly.npz"
-    if monthly_npz.is_file():
-        data = np.load(monthly_npz)
-        t_mon = np.asarray(data["t_monthly_c"], dtype=np.float32)
-        p_mon = np.asarray(data["p_monthly_mm"], dtype=np.float32)
-        t_mean = np.mean(t_mon, axis=1)
-        t_std = np.std(t_mon, axis=1)
-        p_tot = np.sum(p_mon, axis=1)
-        p_mean = np.mean(p_mon, axis=1)
-        p_cv = np.where(
-            p_mean > 1e-3, 100.0 * np.std(p_mon, axis=1) / np.maximum(p_mean, 1e-3), 0.0
-        )
-        climate_sha = str(data["source_monthly_sha256"]) if "source_monthly_sha256" in data else ""
-    else:
-        t_mean = np.array([float(c.get("temperature_c") or 15.0) for c in cells], dtype=np.float32)
-        t_std = np.full(len(cells), 5.0, dtype=np.float32)
-        p_tot = np.array(
-            [float(c.get("precipitation_mm") or 800.0) for c in cells], dtype=np.float32
-        )
-        p_cv = np.full(len(cells), 40.0, dtype=np.float32)
-        climate_sha = "mesh-annual-fallback"
+    mesh = load_cvt_mesh_model(mesh_path)
+    cells = mesh.cells
+    tree = cKDTree(mesh.cell_xyz)
+    layout = PlanetLayout.for_planet(planet_dir)
+    monthly_npz = layout.read_path("climate_monthly_npz")
+    try:
+        t_mon, p_mon = load_climate_monthly(planet_dir)
+    except FileNotFoundError:
+        if monthly_npz is None:
+            return (
+                tree,
+                np.array([15.0 if c.temperature_C is None else c.temperature_C for c in cells]),
+                np.full(len(cells), 5.0),
+                np.array(
+                    [800.0 if c.precipitation_mm is None else c.precipitation_mm for c in cells]
+                ),
+                np.full(len(cells), 40.0),
+                "mesh-annual-fallback",
+            )
+        # An older workspace may have only the scientific companion.
+        with np.load(monthly_npz, allow_pickle=False) as data:
+            t_mon = data["t_monthly_c"].astype(np.float64)
+            p_mon = data["p_monthly_mm"].astype(np.float64)
+    if not np.isfinite(t_mon).all() or not np.isfinite(p_mon).all() or (p_mon < 0).any():
+        raise ValueError("TD monthly climate must contain finite temperatures and precipitation")
+    fields = conditioning_fields(np.zeros(len(cells)), t_mon, p_mon)
+    digest = hashlib.sha256()
+    digest.update(np.ascontiguousarray(t_mon, dtype="<f8"))
+    digest.update(np.ascontiguousarray(p_mon, dtype="<f8"))
     return (
         tree,
-        t_mean.astype(np.float32),
-        t_std.astype(np.float32),
-        p_tot.astype(np.float32),
-        p_cv.astype(np.float32),
-        climate_sha,
+        fields["temperature_mean_c"].astype(np.float32),
+        fields["temperature_std_c"].astype(np.float32),
+        fields["precipitation_total_mm"].astype(np.float32),
+        fields["precipitation_cv_pct"].astype(np.float32),
+        digest.hexdigest(),
     )
 
 
@@ -375,8 +378,8 @@ def _chart_channels(
     q_xyz = np.column_stack(
         (
             (np.cos(lat_r) * np.cos(lon_r)).ravel(),
-            (np.cos(lat_r) * np.sin(lon_r)).ravel(),
             np.sin(lat_r).ravel(),
+            (np.cos(lat_r) * np.sin(lon_r)).ravel(),
         )
     )
     _, idx = tree.query(q_xyz, workers=1)
@@ -385,7 +388,7 @@ def _chart_channels(
     c_tstd = t_std[idx].reshape(shape)
     c_ptot = p_tot[idx].reshape(shape)
     c_pcv = p_cv[idx].reshape(shape)
-    lapse = np.clip(-6.5 + 0.0015 * c_ptot, -9.8, -4.0) / 1000.0
+    lapse = td_temperature_lapse_c_per_m(c_ptot)
     c_tsl = (c_tmean - lapse * np.maximum(0.0, chart_elev)).astype(np.float32)
     return {
         "elevation_m": chart_elev,
@@ -537,32 +540,25 @@ def fingerprint_matches(manifest: dict[str, Any], fingerprint: dict[str, Any]) -
 
 
 def conditioning_dir_for(planet_dir: Path, tier_id: str) -> Path:
-    """Per-tier conditioning directory; a legacy root field serves the 90 m tier."""
-    base = planet_dir / "refinement" / "conditioning"
-    if tier_id == "90m" and (base / "conditioning.json").is_file():
-        return base
-    return base / tier_id
+    """Canonical directory for writing a tier's conditioning."""
+    return planet_dir / "refinement" / "conditioning" / tier_id
 
 
 def resolve_conditioning_dir(planet_dir: Path, tier_id: str) -> Path:
-    """Conditioning directory a consumer should read for this tier.
-
-    ``region prepare`` writes the truth-tier field; when a tier has no field of
-    its own but the truth field's coarse spacing equals the tier's, the truth
-    field *is* the tier's conditioning (same coarse cells) and is reused instead
-    of silently degrading consumers to uniform weights.
-    """
-    from dreamulator.map.refinement_tiers import get_tier
+    """Prefer a matching global field to partial blocks."""
+    from .refinement_tiers import get_tier
 
     tier_dir = conditioning_dir_for(planet_dir, tier_id)
     if (tier_dir / "conditioning.json").is_file() or (tier_dir / "eq.npz").is_file():
         return tier_dir
-    truth_dir = conditioning_dir_for(planet_dir, "truth")
-    manifest = truth_dir / "conditioning.json"
-    if tier_id != "truth" and manifest.is_file():
-        meta = json.loads(manifest.read_text(encoding="utf-8"))
-        if float(meta.get("coarse_km", -1.0)) == get_tier(tier_id).coarse_km:
-            return truth_dir
+    if tier_id != "truth":
+        truth_dir = conditioning_dir_for(planet_dir, "truth")
+        for legacy in (tier_dir.parent, truth_dir) if tier_id == "90m" else (truth_dir,):
+            manifest = legacy / "conditioning.json"
+            if manifest.is_file():
+                meta = json.loads(manifest.read_text(encoding="utf-8"))
+                if float(meta.get("coarse_km", -1.0)) == get_tier(tier_id).coarse_km:
+                    return legacy
     return tier_dir
 
 
@@ -638,7 +634,12 @@ def prepare_conditioning_blocks(
     }
     th, tw = elev_m.shape
     known_by_chart = {
-        chart_id: {tuple(pair) for pair in prepared.get(chart_id, [])} for chart_id in blocks
+        chart_id: {
+            (row, col)
+            for row, col in prepared.get(chart_id, [])
+            if conditioning_block_path(output_dir, chart_id, row, col).is_file()
+        }
+        for chart_id in blocks
     }
     total = sum(
         1

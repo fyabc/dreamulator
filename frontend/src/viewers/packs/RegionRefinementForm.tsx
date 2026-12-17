@@ -6,10 +6,10 @@
  * active backend's own progress and result.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ApiError, api } from '../../api/client'
+import { api } from '../../api/client'
 import AtlasIcon from '../../components/AtlasIcon'
 import type { HardwareGpu } from '../../compute/webGpuDevice'
 import { MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
@@ -24,15 +24,18 @@ import { localRequest, methodSupported, refinementMethods, resolveMethod, type R
 import { readTerrainModelCacheBytes } from './terrainModelCache'
 import { useSettingsDrawerStore } from '../../stores/settingsDrawerStore'
 import { browser30mPublished, coarseKmForTier, terrainModelHashFor } from './terrainModelSource'
-import { BrowserRunProgress, BrowserRunSummary, LocalRunProgress, LocalRunSummary } from './TerrainRefinementProgress'
+import TerrainRefinementProgress from './TerrainRefinementProgress'
 import RefinementBudget, { type RefinementBudget as Budget } from './TerrainRefinementBudget'
 import { TerrainParameter } from './TerrainParameter'
 import { makeTerrainPlan, maxTerrainSpanKm, minTerrainSpanKm, supportsTerrainSpan } from './terrainTiles'
 import { repositoryTileCount } from './terrainEstimate'
 import { makeGlobalGrid, selectChart, windowCellOrigin } from './refinementGrid'
 import { kmToLonLat } from './packCoords'
+import { repositoryTilePlan, repositoryWindowSize, repositoryWindowTiles } from '../../td-core/tdWindow'
+import { recipe as gridRecipe } from '../../td-core/tdRecipe.ts'
+import { refinementWindowSpec } from './browserRefinementTiles'
 import { type LocalRegionJobs } from './useLocalRegionJob'
-import { useBrowserTerrainRun } from './useBrowserTerrainRun'
+import { useRefinementRun } from './useRefinementRun'
 import type { RegionRefinementSource } from './types'
 
 export interface BrowserTerrainResult {
@@ -46,6 +49,7 @@ export interface BrowserTerrainResult {
   conditioning?: TerrainConditionSnapshot
   /** Coarse conditioning spacing of the tier this product was refined at. */
   coarseKm?: number
+  repository?: { generated: number; reused: number }
 }
 
 /** Where the elevation being refined comes from; generated terrain has no surveyed detail to preserve. */
@@ -60,6 +64,8 @@ export interface BrowserRefinementInput {
   elevation?: RefinementElevation
   seaLevel: number
   worldSource?: WorldTerrainSelection
+  /** World selections refine into the fixed repository. Imported snapshots refine as windows. */
+  repository?: boolean
   onResult: (result: BrowserTerrainResult) => void
 }
 
@@ -85,7 +91,7 @@ interface Props {
   browser?: BrowserRefinementInput
   local?: LocalRefinementInput
   /** The local backend's job, kept by the page so that the map can follow it too. */
-  jobs: LocalRegionJobs
+  jobs?: LocalRegionJobs
   /** Identifies the selection; a browser run is stopped when it changes. */
   selectionKey?: string
   /** Reports whether a browser run is in progress, so that the page can lock what the run depends on. */
@@ -110,15 +116,10 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const isLocal = backend === 'local'
   const onBrowser = backend === 'webgpu'
   const localSource = local?.source ?? null
-  const browserRun = useBrowserTerrainRun(onBrowser, selectionKey)
-  const reportRunning = useRef(onBrowserRunning)
-  reportRunning.current = onBrowserRunning
-  useEffect(() => { reportRunning.current?.(browserRun.busy) }, [browserRun.busy])
-  // The page locks the selection while a run is on; a form that goes away must not leave it locked.
-  useEffect(() => () => reportRunning.current?.(false), [])
-  const job = jobs.job
-  const runningJob = jobs.ongoing
-  const busy = isLocal ? runningJob : browserRun.busy
+  const run = useRefinementRun(backend, jobs, selectionKey, onBrowserRunning)
+  const job = jobs?.job
+  const runningJob = jobs?.ongoing
+  const { busy } = run
   const [open, setOpen] = useState(true)
   const [choice, setChoice] = useState<RefinementMethod | null>(null)
   const [native, setNative] = useState('')
@@ -135,6 +136,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const spanKmY = browser?.spanKmY ?? spanKm
   const browserCoarseKm = coarseKmForTier(tierChoice)
   const worldSource = browser?.worldSource
+  const fixedSource = browser?.repository ? worldSource : undefined
   // Anchor the browser run at the repository's global cell coordinates so its
   // tiles and conditioning match the server realization for the same place.
   const browserOrigin = useMemo(() => worldSource
@@ -143,9 +145,24 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const browserChart = useMemo(() => worldSource && browserOrigin
     ? selectChart(makeGlobalGrid(worldSource.window.radiusKm, browserCoarseKm), worldSource.window.centerLat)
     : undefined, [worldSource, browserCoarseKm, browserOrigin])
-  const browserPlan = useMemo(() => spanKm !== undefined && supportsTerrainSpan(spanKm, spanKmY) ? makeTerrainPlan(spanKm, browserCoarseKm, browserOrigin, spanKmY) : null, [spanKm, spanKmY, browserCoarseKm, browserOrigin])
+  const browserPlan = useMemo(() => {
+    if (spanKm === undefined || !supportsTerrainSpan(spanKm, spanKmY)) return null
+    if (!fixedSource) return { ...makeTerrainPlan(spanKm, browserCoarseKm, browserOrigin, spanKmY), coverageTiles: undefined }
+    const spec = refinementWindowSpec(fixedSource.window)
+    const tiles = repositoryWindowTiles(spec, browserCoarseKm)
+    const { nX, nY } = repositoryWindowSize(spec, browserCoarseKm)
+    const totals = { coarse: 0, base: 0, decoder: 0 }
+    for (const tile of tiles) {
+      const plan = repositoryTilePlan(tile)
+      totals.coarse += plan.totals.coarse
+      totals.base += plan.totals.base
+      totals.decoder += plan.totals.decoder
+    }
+    return { sizeX: nX, sizeY: nY, inputSizeX: gridRecipe.tileCells, inputSizeY: gridRecipe.tileCells,
+      totals, coverageTiles: tiles.length }
+  }, [spanKm, spanKmY, browserCoarseKm, browserOrigin, fixedSource])
   const conditions = useQuery({ queryKey: ['world-terrain-conditions', worldSource, browserCoarseKm, browserOrigin],
-    enabled: onBrowser && !!worldSource && open && !!browserPlan, retry: false, staleTime: 60_000,
+    enabled: onBrowser && !!worldSource && !fixedSource && open && !!browserPlan, retry: false, staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!worldSource) return null
       const { loadWorldTerrainConditions } = await import('./loadWorldTerrainConditions')
@@ -178,9 +195,10 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   // A selection wider than the local limit is answered here, in the reader's language, before it reaches the server.
   const tooLarge = isLocal && localSource?.kind === 'world' && localSource.span_km > MAX_REGION_SPAN_KM
   const localPlan = useQuery({ queryKey: ['region-refinement-plan', request], queryFn: () => api.planRegionRefinement(request!),
-    enabled: isLocal && open && request !== null && !tooLarge && !invalidLocalOptions && !runningJob && (jobs.jobId === null || !job.isPending),
+    enabled: isLocal && open && request !== null && !tooLarge && !invalidLocalOptions && !busy &&
+      (jobs?.jobId === null || !job?.isPending),
     retry: false, placeholderData: (previous) => previous })
-  const plan = runningJob ? job.data?.plan : localPlan.data
+  const plan = runningJob ? job?.data?.plan : localPlan.data
   // Adaptive default: the tier whose conditioning grid is closest to the source
   // spacing; a manual choice wins over the recommendation.
   const nativeForTier = browser?.nativeEstimateKm ?? plan?.native_scale_km ?? null
@@ -201,7 +219,8 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const budget: Budget | null = onBrowser
     ? browserPlan && browser ? { windowKm: browser.spanKm, windowKmY: browser.spanKmY ?? browser.spanKm,
       modelSize: browserPlan.inputSizeX, modelSizeY: browserPlan.inputSizeY, outputSize: browserPlan.sizeX, outputSizeY: browserPlan.sizeY,
-      nativeKm: browser.nativeEstimateKm ?? null, tiles: browserPlan.totals, tier: tierChoice } : null
+      nativeKm: browser.nativeEstimateKm ?? null, tiles: browserPlan.totals, tier: tierChoice,
+      coverageTiles: browserPlan.coverageTiles, modelCoarseKm: fixedSource ? browserCoarseKm : undefined } : null
     : plan ? { windowKm: plan.span_km, windowKmY: plan.span_km_y ?? plan.span_km,
       modelSize: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km, coarseKmForTier(tierChoice)),
       modelSizeY: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km_y ?? plan.span_km, coarseKmForTier(tierChoice)),
@@ -214,7 +233,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
       repo: repoCells !== null
         ? { cells: repoCells, cellsY: repoCellsY ?? repoCells, coarseKm: coarseKmForTier(tierChoice), tierM: tierChoice === '30m' ? 30 : 90 }
         : undefined } : null
-  const modelKm = budget?.modelSize ? budget.windowKm / budget.modelSize : null
+  const modelKm = budget?.modelCoarseKm ?? (budget?.modelSize ? budget.windowKm / budget.modelSize : null)
   const outputKm = budget ? budget.windowKm / budget.outputSize : null
   const effectiveNative = nativeKm ?? budget?.nativeKm ?? null
   const generated = (isLocal ? local?.elevation : browser?.elevation) === 'generated'
@@ -234,41 +253,35 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
     ? terrainRecipe(browserMethod, effectiveNative, outputKm, { seed, gain, wavelength }) : null
   const blendNeedsSpacing = onBrowser && method === 'blend' && !(effectiveNative !== null && outputKm !== null && effectiveNative > outputKm)
   const browserReady = !!browser && !!gpu && !!recipe && !!browser.raster &&
-    (!worldSource || (conditions.isSuccess && !conditions.isFetching))
-  const missingJob = job.error instanceof ApiError && job.error.status === 404
-  const localReady = !!localPlan.data && !localPlan.isFetching && !localPlan.isError && !jobs.start.isPending &&
-    (jobs.jobId === null || job.isSuccess || missingJob)
+    (!worldSource || !!fixedSource || (conditions.isSuccess && !conditions.isFetching))
+  const localReady = run.canStartLocal && !!request && !!localPlan.data && !localPlan.isFetching && !localPlan.isError
   const canStart = !busy && (isLocal ? localReady : browserReady)
-  const cancelling = isLocal ? runningJob && !!job.data && job.data.stage !== 'publishing' : browserRun.state.kind === 'running'
 
   const start = () => {
-    if (busy) return
+    if (!canStart) return
     if (isLocal) {
-      if (!localReady || !request) return
-      jobs.cancel.reset()
-      jobs.start.mutate(request)
+      if (request) run.start({ backend: 'local', source: request })
       return
     }
     const raster = browser?.raster
     if (!browserReady || !browser || !gpu || !recipe || !raster) return
     // The model is conditioned on the elevation the map shows; the world's source adds the climate.
-    const conditioning = conditions.data
+    const conditioning = fixedSource ? undefined : conditions.data
       ? withPictureElevation(conditions.data, raster, browser.spanKm, browserCoarseKm, browserOrigin, worldSource?.window, browserChart, browser.spanKmY)
       : prepareTerrainConditions(raster, browser.spanKm, undefined, browserCoarseKm, browser.spanKmY)
-    void browserRun.run({ raster, spanKm: browser.spanKm, spanKmY: browser.spanKmY, sea: browser.seaLevel, recipe, conditioning, tier: tierChoice, origin: browserOrigin }, gpu, (result) => browser.onResult({
-      raster: result.raster, latentBatchSize: result.latentBatchSize,
-      manifestSha256: terrainModelHashFor(tierChoice), nativeSpacingKm: effectiveNative,
-      recommendation: recommendation?.method ?? null, recipe, conditioning: snapshotTerrainConditions(conditioning),
-      coarseKm: browserCoarseKm,
-    }))
+    run.start({
+      backend: 'webgpu', gpu,
+      job: { raster, spanKm: browser.spanKm, spanKmY: browser.spanKmY, sea: browser.seaLevel, recipe, conditioning, tier: tierChoice,
+        origin: browserOrigin, repository: fixedSource },
+      onResult: (result) => browser.onResult({
+        raster: result.raster, latentBatchSize: result.latentBatchSize,
+        manifestSha256: terrainModelHashFor(tierChoice), nativeSpacingKm: effectiveNative,
+        recommendation: recommendation?.method ?? null, recipe,
+        conditioning: conditioning ? snapshotTerrainConditions(conditioning) : undefined,
+        coarseKm: browserCoarseKm, repository: result.repository,
+      }),
+    })
   }
-  const cancel = () => {
-    if (isLocal) { if (job.data) jobs.cancel.mutate(job.data.id) } else browserRun.cancel()
-  }
-  const detail = jobs.cancel.error ?? jobs.start.error ?? localPlan.error
-  const browserState = browserRun.state
-  const browserProgress = browserState.kind === 'running' || browserState.kind === 'cancelling' || browserState.kind === 'error'
-    ? browserState : null
   const followLabel = !follow ? t('method.choose')
     : recommendation?.method ? t('method.follow', { method: t(`method.${follow}`) })
       : t('method.default', { method: t(`method.${follow}`) })
@@ -282,9 +295,8 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
           disabled={!canStart} onClick={start}>
           {isLocal && method === 'hydrology' ? map('packs.refinement.startHydrology') : t('run')}
         </button>
-        {cancelling && <button type="button" className={button}
-          disabled={isLocal ? jobs.cancel.isPending || jobs.cancel.isSuccess : browserRun.state.kind === 'cancelling'} onClick={cancel}>
-          {isLocal ? map(jobs.cancel.isSuccess ? 'packs.refinement.cancelling' : 'packs.refinement.cancel') : t('cancel')}
+        {run.cancellable && <button type="button" className={button} disabled={run.cancelling} onClick={run.cancel}>
+          {t(run.cancelling ? 'cancelling' : 'cancel')}
         </button>}
       </div>
       <div className="flex flex-wrap items-start gap-2">
@@ -306,7 +318,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
       </summary>
       <div className="atlas-parameter-fields mt-1.5 space-y-2">
       {!busy && <>
-        {onBrowser && browserPlan && (worldSource && conditions.isError ? <div className="space-y-1">
+        {onBrowser && browserPlan && (fixedSource ? <p>{t('conditions.repository')}</p> : worldSource && conditions.isError ? <div className="space-y-1">
           <p role="alert" className="text-red-300">{t('conditions.failed')}</p>
           <button type="button" className={button} onClick={() => void conditions.refetch()}>{t('conditions.retry')}</button>
         </div> : <p role="status">{t(worldSource && (conditions.isPending || conditions.isFetching) ? 'conditions.loading'
@@ -383,19 +395,8 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
         </div>}
       </>}
       {!busy && onBrowser && recipe && <p>{t('browserHint')}</p>}
-      {browserProgress && <BrowserRunProgress state={browserProgress} />}
-      {onBrowser && browserState.kind === 'completed' && <BrowserRunSummary state={browserState} />}
-      {onBrowser && browserState.kind === 'cancelled' && <p role="status">{t('cancelled')}</p>}
-      {isLocal && local && job.data && <>
-        {runningJob && <LocalRunProgress job={job.data} />}
-        {job.data.state === 'succeeded' && <LocalRunSummary job={job.data} />}
-        {job.data.state === 'failed' && <p role="alert" className="break-words text-red-300">{map('packs.refinement.failed')} {job.data.error}</p>}
-        {job.data.state === 'cancelled' && <p role="status">{map('packs.refinement.cancelled')}</p>}
-        {job.error && !missingJob && <button type="button" className={button} onClick={() => void job.refetch()}>
-          {map('packs.refinement.reconnect')}</button>}
-        {missingJob && <p role="status">{map('packs.refinement.missing')}</p>}
-      </>}
-      {isLocal && detail && <p role="alert" className="break-words text-red-300">{detail.message}</p>}
+      <TerrainRefinementProgress view={run.view} buttonClassName={button} />
+      {isLocal && localPlan.error && <p role="alert" className="break-words text-red-300">{localPlan.error.message}</p>}
       {isLocal && localPlan.isError && <button type="button" className={button} onClick={() => void localPlan.refetch()}>
         {map('packs.export.retry')}</button>}
       {onBrowser && browser && <div className="flex items-center gap-2 border-t border-space-border pt-1.5 text-[11px] text-gray-400">

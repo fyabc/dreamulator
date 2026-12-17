@@ -63,11 +63,16 @@ JSON 逐字段相等，两边永不漂移。
 
 ## 标定决定
 
-- **海平面温度参考统一为 truth 高程@条件格心**（仓库口径）。浏览器 `worldTerrainSource`
-  携带原始地表均温，由 `prepareTerrainConditions` 按网格高程（有 native 时为 truth）归算到
-  海平面。画布链保留 mesh 块均值口径，在配方描述子里声明为 per-chain 分歧。
-- **p_cv epsilon 统一 1e-3**（仓库口径），`region_inputs.conditioning_fields` 与
-  `refinement_grid._load_climate_cells` 都从配方读取。只影响月均降水低于 0.001 mm 的极干格。
+- **海平面温度以条件格心的权威高程为参考。** 服务端和浏览器分别从同一份权威高程的 TIFF
+  与无损 PNG 在格心插值。浏览器用数据包声明的量程和像素校验值验证 PNG，最多读取 33,554,432
+  个像素。缺少适用的权威高程时，既有浏览器数据仍可使用保留的导入高程或网格高程。
+  画布链使用计算网格块的平均高程。
+- **月度气候汇总使用同一函数。** 服务端的条件场和浏览器数据包都调用
+  `region_inputs.conditioning_fields`。它按配方计算年平均气温、月温标准差、年降水与月降水
+  变率。月均降水不超过 0.001 毫米时，月降水变率为零。两个运行端从格心的最近计算网格点
+  取气候统计，再用共享配方把温度归算到海平面。
+- **`region prepare` 默认把 23 千米粗格写入 90 米档目录。** 读取端也识别粗格间距相同的旧版
+  条件场目录，并支持只为当前选区持久化的条件场块。
 - **浏览器 latent 归一化与 decoder low affine 由导出 manifest 单源**。`export_td_web_models.py`
   把 `latentMeans`/`latentStds`/`decoderLowScale`/`decoderLowOffset` 写进 manifest（值取自 TD
   推理代码的 `COND_INPUT_MEAN/STD` 与 `LOWFREQ_STD/MEAN`）；`terrainRefinement.ts` 直读这些

@@ -214,17 +214,20 @@ async function fetchBranchAwareBlob(
   branch: string | null | undefined,
   branchPath: string,
   rootPath: string,
+  signal?: AbortSignal,
 ): Promise<Blob | null> {
   if (branch && !(await branchFileIsShared(name, branch, branchPath))) {
     try {
-      return await fetchStaticBlob(`/worlds/${name}/branches/${branch}${branchPath}`)
+      return await fetchStaticBlob(`/worlds/${name}/branches/${branch}${branchPath}`, signal)
     } catch {
+      signal?.throwIfAborted()
       // Fall through to root
     }
   }
   try {
-    return await fetchStaticBlob(`/worlds/${name}${rootPath}`)
+    return await fetchStaticBlob(`/worlds/${name}${rootPath}`, signal)
   } catch {
+    signal?.throwIfAborted()
     return null
   }
 }
@@ -452,22 +455,12 @@ export const staticApi = {
   // its tiles and a prepared conditioning snapshot marks the field ready.
   getRefinementRepoStatus: async (world: string, planet: string, tier = 'browser', profile = 'default',
     branch: string | null = null, window?: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }): Promise<RefinementRepoStatus> => {
-    const { getProject, browserRegionTiles, refinementConditioningKey } = await import('../projects/projectStore')
+    const [{ getProject, browserRegionTiles, refinementConditioningKey }, { browserTileCharts, listBrowserRefinementTiles }] = await Promise.all([
+      import('../projects/projectStore'), import('../viewers/packs/browserRefinementTiles'),
+    ])
     const project = await getProject(world)
     const tiles = browserRegionTiles(project, planet, branch)
-    const boxes = tiles.map(({ source }, index) => {
-      const frame = source.frame.window
-      const halfLat = frame.extentKmY / 2 / 111.32
-      const halfLon = frame.extentKmX / 2 / (111.32 * Math.max(0.2, Math.cos((frame.centerLat * Math.PI) / 180)))
-      return {
-        tile_row: index,
-        tile_col: 0,
-        lat_min: frame.centerLat - halfLat,
-        lat_max: frame.centerLat + halfLat,
-        lon_min: frame.centerLon - halfLon,
-        lon_max: frame.centerLon + halfLon,
-      }
-    })
+    const charts = browserTileCharts(await listBrowserRefinementTiles({ world, planet, branch }), tier)
     const prefix = `${planet}|${branch ?? ''}|`
     const key = window ? refinementConditioningKey(planet, branch, window) : null
     const conditioningReady = Boolean(
@@ -481,12 +474,12 @@ export const staticApi = {
       profile,
       conditioning_ready: conditioningReady,
       store_initialized: Boolean(project),
-      total_tiles: boxes.length,
+      total_tiles: charts.reduce((total, chart) => total + chart.tiles_count, 0),
       tiers: [
         { tier_id: '90m', coarse_km: 23, output_m: 89.84, description: 'Browser WebGPU refinement products stored in this browser (90 m).' },
-        { tier_id: '30m', coarse_km: 7.86, output_m: 30.71, description: 'Requires the local 30 m model bundle; unavailable in the static site.' },
+        { tier_id: '30m', coarse_km: 7.86, output_m: 30.71, description: 'Browser WebGPU refinement products stored in this browser (30 m).' },
       ],
-      charts: boxes.length ? [{ chart_id: 'browser', kind: 'browser', tiles_count: boxes.length, tile_boxes: boxes }] : [],
+      charts,
       conditioning: [{
         tier_id: '90m',
         prepared: conditioningReady,
@@ -571,20 +564,19 @@ export const staticApi = {
     }))
     return { deleted: true }
   },
-  deleteRefinementTierTiles: async (world: string, planet: string, _tier: string, branch: string | null = null) => {
-    const { getProject, browserRegionTiles, deleteProjectLayer } = await import('../projects/projectStore')
-    const tiles = browserRegionTiles(await getProject(world), planet, branch)
-    for (const { layer } of tiles) await deleteProjectLayer(world, layer.id)
+  deleteRefinementTierTiles: async (world: string, planet: string, tier: string, branch: string | null = null) => {
+    const { listBrowserRefinementTiles, deleteBrowserRefinementTile } = await import('../viewers/packs/browserRefinementTiles')
+    const tiles = (await listBrowserRefinementTiles({ world, planet, branch })).filter(tile => tile.tier === tier)
+    for (const { id } of tiles) await deleteBrowserRefinementTile(id)
     return { deleted: tiles.length }
   },
-  deleteRefinementTile: async (world: string, planet: string, chartId: string, tileRow: number, _tileCol: number,
-    _tier = 'browser', branch: string | null = null) => {
-    const { getProject, browserRegionTiles, deleteProjectLayer } = await import('../projects/projectStore')
-    if (chartId !== 'browser') return { deleted: false }
-    const tiles = browserRegionTiles(await getProject(world), planet, branch)
-    const target = tiles[tileRow]
+  deleteRefinementTile: async (world: string, planet: string, chartId: string, tileRow: number, tileCol: number,
+    tier = 'browser', branch: string | null = null) => {
+    const { listBrowserRefinementTiles, deleteBrowserRefinementTile } = await import('../viewers/packs/browserRefinementTiles')
+    const tiles = await listBrowserRefinementTiles({ world, planet, branch })
+    const target = tiles.find(tile => tile.tier === tier && tile.chartId === chartId && tile.row === tileRow && tile.col === tileCol)
     if (!target) return { deleted: false }
-    await deleteProjectLayer(world, target.layer.id)
+    await deleteBrowserRefinementTile(target.id)
     return { deleted: true }
   },
   getGalaxyNeighborhood: async (world: string) => ({
@@ -805,10 +797,10 @@ export const staticApi = {
     return result
   },
 
-  getTruthPngBlob: async (name: string, planetId: string, branch?: string | null) => {
+  getTruthPngBlob: async (name: string, planetId: string, branch?: string | null, signal?: AbortSignal) => {
     if (await browserProject(name)) return null
     const path = `/maps/${planetId}/truth.png`
-    return fetchBranchAwareBlob(name, branch, path, path)
+    return fetchBranchAwareBlob(name, branch, path, path, signal)
   },
 
   getObservedKoppen: (world: string, planet: string, branch: string | null, signal: AbortSignal) => {

@@ -882,10 +882,10 @@
       "chartKind": {
         "belt": "belt",
         "polar_cap": "polar cap",
-        "browser": "selection window"
+        "browser": "browser repository"
       },
-      "tileGrid": "Refinement tile grid",
-      "tileGridHint": "Outline persisted refinement tiles to show tier boundaries.",
+      "tileGrid": "Global tile grid",
+      "tileGridHint": "Show the global grid for this tier. Saved refinement tiles have solid borders. Tiles yet to be refined have dashed borders.",
       "tierCoverage": "Refinement tier tint",
       "tierCoverageHint": "Tint persisted tiles by tier color (90m cyan, 30m amber)."
     },
@@ -1066,6 +1066,7 @@
         "td_dir_missing": "Set DREAMULATOR_TD_DIR to the Terrain Diffusion folder, or place the folder inside this repository (up to three levels) or next to it, then restart the local site."
       },
       "conditions": {
+        "repository": "Reads elevation and climate at the fixed world tile coordinates.",
         "loading": "Preparing TD inputs for this region…",
         "climate": "Using published elevation and climate. TD grid: {{size}} × {{size}}.",
         "browserClimate": "Using this world's original elevation and saved climate trial. TD grid: {{size}} × {{size}}.",
@@ -1089,6 +1090,8 @@
         "inputGrid": "Model input",
         "outputGrid": "Output size",
         "outputSpacing": "Output spacing",
+        "coverageTiles": "Fixed repository tiles",
+        "coverageEstimateHint": "Counts and estimates include all tiles covering this selection. Existing tiles are reused.",
         "coarseTiles": "Coarse terrain",
         "baseTiles": "Terrain details",
         "decoderTiles": "Elevation decoding",
@@ -1109,6 +1112,7 @@
           "inputGrid": "The coarse grid the model reads elevation from. The selection is placed on it before the model generates terrain.",
           "outputGrid": "The number of pixel columns and rows in the generated heightmap.",
           "outputSpacing": "The ground distance between adjacent pixels in the generated heightmap.",
+          "coverageTiles": "Counts and estimates include all tiles covering this selection. Existing tiles are reused.",
           "coarseTiles": "The number of tiles used to generate broad terrain.",
           "baseTiles": "The number of tiles used to add terrain detail.",
           "decoderTiles": "The number of tiles used to turn the generated result into a heightmap.",
@@ -1188,6 +1192,9 @@
       "received": "Read {{received}} of {{total}} MB ({{percent}}%).",
       "cacheUnavailable": "The browser could not save all models. They may need to be downloaded again. Check site storage permissions and free space.",
       "initializeHint": "The browser is preparing the model for your GPU. There is no percentage for this step, and timing depends on your device.",
+      "repositoryLabel": "Fixed tiles",
+      "repositoryProgress": "{{done}} of {{total}} missing tiles generated.",
+      "repositoryDone": "Generated {{generated}} fixed tiles and reused {{reused}}.",
       "compileProgress": "Prepared {{done}} of {{total}} GPU pipelines.",
       "tilesActive": "Computing tile {{next}} of {{total}}; {{done}} complete.",
       "tilesComplete": "Computed {{done}} of {{total}} tiles.",

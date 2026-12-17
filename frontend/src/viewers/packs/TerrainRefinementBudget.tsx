@@ -27,10 +27,12 @@ export interface RefinementBudget {
   /** Set when the run computes whole repository tiles rather than a window pass. */
   repo?: RepositoryEstimateInput
   tier?: '90m' | '30m'
+  coverageTiles?: number
+  modelCoarseKm?: number
 }
 
 type Row = 'window' | 'nativeScale' | 'inputGrid' | 'outputGrid' | 'outputSpacing' |
-  'coarseTiles' | 'baseTiles' | 'decoderTiles'
+  'coarseTiles' | 'baseTiles' | 'decoderTiles' | 'coverageTiles'
 
 export default function RefinementBudgetView({ budget, pending, backend, deviceName }: {
   budget: RefinementBudget | null
@@ -47,9 +49,10 @@ export default function RefinementBudgetView({ budget, pending, backend, deviceN
   const rows: [Row, string | null][] = [
     ['window', budget ? (rectWindow ? t('windowRect', { x: number.format(budget.windowKm), y: number.format(windowY!) }) : km(budget.windowKm)) : null],
     ['nativeScale', budget?.nativeKm != null ? km(budget.nativeKm) : null],
-    ['inputGrid', budget?.modelSize ? t('inputValue', { sizeX: budget.modelSize, sizeY: budget.modelSizeY ?? budget.modelSize, km: number.format(budget.windowKm / budget.modelSize) }) : null],
+    ['inputGrid', budget?.modelSize ? t('inputValue', { sizeX: budget.modelSize, sizeY: budget.modelSizeY ?? budget.modelSize, km: number.format(budget.modelCoarseKm ?? budget.windowKm / budget.modelSize) }) : null],
     ['outputGrid', budget ? t('outputValue', { sizeX: budget.outputSize, sizeY: budget.outputSizeY ?? budget.outputSize }) : null],
     ['outputSpacing', budget ? t('metres', { metres: number.format(budget.windowKm * 1000 / budget.outputSize) }) : null],
+    ['coverageTiles', budget?.coverageTiles !== undefined ? t('tileCount', { count: budget.coverageTiles }) : null],
     ['coarseTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.coarse }) : null],
     ['baseTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.base }) : null],
     ['decoderTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.decoder }) : null],
@@ -79,6 +82,7 @@ export default function RefinementBudgetView({ budget, pending, backend, deviceN
         </dd>
       </div>}
       {backend === 'webgpu' && <p className="mt-1 text-gray-300">{t('browserEstimateHint')}</p>}
+      {budget.coverageTiles !== undefined && <p className="mt-1 text-gray-300">{t('coverageEstimateHint')}</p>}
     </dl>}
   </div>
 }

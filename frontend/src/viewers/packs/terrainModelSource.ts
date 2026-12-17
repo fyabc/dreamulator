@@ -2,6 +2,7 @@
  * The published web model bundle this inference code is written for. The build
  * variables override it to try a new bundle before it becomes the default.
  */
+import { recipe } from '../../td-core/tdRecipe.ts'
 
 const publishedModel = {
   url: 'https://modelscope.cn/models/fy95102/dreamulator-models/resolve/master/terrain-diffusion/90m-v1/',
@@ -27,4 +28,4 @@ export const terrainModelUrlFor = (tier: TerrainTier) =>
   tier === '30m' && browser30mPublished ? published30m.url : terrainModelUrl
 export const terrainModelHashFor = (tier: TerrainTier) =>
   tier === '30m' && browser30mPublished ? published30m.sha256 : terrainModelHash
-export const coarseKmForTier = (tier: TerrainTier) => (tier === '30m' ? 7.86 : 23)
+export const coarseKmForTier = (tier: TerrainTier) => recipe.coarseKm[tier]

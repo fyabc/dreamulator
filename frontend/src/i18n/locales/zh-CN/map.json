@@ -881,10 +881,10 @@
       "chartKind": {
         "belt": "纬带",
         "polar_cap": "极盖",
-        "browser": "选区窗口"
+        "browser": "浏览器瓦片库"
       },
-      "tileGrid": "渲染瓦片网格",
-      "tileGridHint": "绘制已落盘细化瓦片的边框，区分不同档位边界。",
+      "tileGrid": "全球瓦片网格",
+      "tileGridHint": "显示当前档位的全球瓦片网格。已细化的瓦片用实线描边，尚未细化的瓦片用虚线描边。",
       "tierCoverage": "细化程度染色",
       "tierCoverageHint": "按档位配色（90m 青色、30m 琥珀色）给已细化区域叠加半透明覆盖色。"
     },
@@ -1065,6 +1065,7 @@
         "td_dir_missing": "设置环境变量 DREAMULATOR_TD_DIR 指向 Terrain Diffusion 目录；或者把它放在本仓库目录内（最多三层）或与仓库同级，然后重新启动本机站。"
       },
       "conditions": {
+        "repository": "按世界格网固定瓦片读取高程和气候。",
         "loading": "正在准备当前区域的 TD 条件…",
         "climate": "使用正式高程和气候。TD 条件网格：{{size}} × {{size}}。",
         "browserClimate": "使用此世界的原始高程和已保存的气候试算。TD 条件网格：{{size}} × {{size}}。",
@@ -1088,6 +1089,8 @@
         "inputGrid": "模型输入",
         "outputGrid": "输出尺寸",
         "outputSpacing": "输出像素间距",
+        "coverageTiles": "覆盖的固定瓦片",
+        "coverageEstimateHint": "预算按覆盖选区的全部瓦片估算。已有瓦片可直接复用。",
         "coarseTiles": "粗地形",
         "baseTiles": "地形细节",
         "decoderTiles": "高程解码",
@@ -1107,6 +1110,7 @@
           "inputGrid": "模型读取高程的粗网格。选区先归到这组格子，模型再据此生成地形。",
           "outputGrid": "生成的高程图有多少列、多少行像素。",
           "outputSpacing": "生成图上相邻像素在地面上的距离。",
+          "coverageTiles": "预算按覆盖选区的全部瓦片估算。已有瓦片可直接复用。",
           "coarseTiles": "生成大致地形时需要计算的块数。",
           "baseTiles": "补充地形细节时需要计算的块数。",
           "decoderTiles": "把生成结果还原成高程图时需要计算的块数。",
@@ -1186,6 +1190,9 @@
       "received": "已读取 {{received}} / {{total}} MB（{{percent}}%）。",
       "cacheUnavailable": "浏览器未能保存全部模型。下次可能需要重新下载，请检查站点存储权限和剩余空间。",
       "initializeHint": "浏览器正在为显卡准备模型。初始化没有可用的百分比，耗时取决于设备。",
+      "repositoryLabel": "固定瓦片",
+      "repositoryProgress": "已生成 {{done}} / {{total}} 块缺失瓦片。",
+      "repositoryDone": "生成 {{generated}} 块固定瓦片，复用 {{reused}} 块。",
       "compileProgress": "GPU 管线准备进度 {{done}} / {{total}}。",
       "tilesActive": "正在计算第 {{next}} 块，共 {{total}} 块；已完成 {{done}} 块。",
       "tilesComplete": "计算已完成 {{done}} / {{total}} 块。",

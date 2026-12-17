@@ -48,7 +48,7 @@ export async function runTerrainRefinement(job: TerrainJob, gpu: WebGpuDevice, s
       const { refineTerrain } = await import('./terrainRefinement')
       signal.throwIfAborted()
       result = await refineTerrain(new URL(job.base), job.hash, gpu, job.raster, job.spanKm, job.sea, job.recipe,
-        signal, reportProgress, undefined, job.conditioning, job.coarseKm, job.origin, job.spanKmY, latentBatchSize)
+        signal, reportProgress, undefined, job.conditioning, job.coarseKm, job.origin, job.spanKmY, latentBatchSize, job.repositoryTile)
     }
     signal.throwIfAborted()
     if (profile && result.latentMsPerTile !== undefined) {

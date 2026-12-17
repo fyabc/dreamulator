@@ -21,7 +21,8 @@
    （`climate_physics.annual_runoff_turc_pike`）从年降水与潜在蒸散算出每格年径流深，
    除以固定参考径流 `RUNOFF_REFERENCE_MM`（300 mm）归一为权重。潜在蒸散用 Hamon 公式；
    条件场只携带年均气温，月循环由年均值重复 12 个月近似——这是声明在案的近似，
-   所有消费者共享同一口径。无条件场时退化为陆地均匀权重。
+   所有消费者共享同一口径。整图条件场和分块条件场都能提供气候权重。窗口没有完整的气候
+   覆盖时，整个窗口按陆地均匀权重计算。
 2. **填洼与流向**：`priority_flood` 做优先队列填洼（eps 梯度保证排水方向唯一），
    输出填洼面、下游优先遍历序与 D8 单接收者。
 3. **汇流**：`flow_accumulation` 按遍历序把径流权重向下游累加，得到无量纲汇流量
@@ -41,10 +42,10 @@
 ## 3. 存储与指纹
 
 产物写入 `maps/<planet>/refinement/hydrology/<tier>/<key>.npz` 与同名 `.json` 清单
-（schema `region-hydrology-v2`）。键是窗口指纹：高程 float32 字节、中心经纬度、东西宽度
-与南北高度（`span_km_y`，方形时等于宽度）、条件场指纹（conditioning.json 的 truth_sha256）
-一起取 SHA-256 前 16 位（`window_fingerprint`）。高程、窗口或气候场任一变化即失效重算；
-清单记录 km_per_px 与窗口参数。npz 内含填洼面、汇流量、channels/perennial/lakes 掩膜、
+（schema `region-hydrology-v2`）。`window_fingerprint` 用高程的 float32 字节、中心经纬度、
+东西宽度、南北高度和实际参与计算的气温与降水栅格指纹生成缓存键，取 SHA-256 前 16 位。
+高程、窗口或气候场变化后会重新计算。清单记录像素间距与窗口参数。npz 内含填洼面、
+汇流量、河道掩膜、常年河道掩膜、湖泊掩膜、
 湖面水位、径流深与接收者索引，全部与窗口 DEM 逐格对齐。
 
 窗口支持矩形，但像素间距各向同性（东西宽度/列数 == 南北高度/行数），所以 `km_per_px`
@@ -52,11 +53,9 @@
 
 ## 4. 接口
 
-- **API**：`GET /worlds/{world}/maps/{planet}/refinement-repo/hydrology-window`，
-  参数 lat/lon/span_km/tier/size/branch，矩形另传 span_km_y/size_y。服务端打开仓库、按指纹
-  查缓存，未命中则取高程瓦片与条件场气温/降水通道现算并落盘，返回 npz 字节流。条件场查询以
-  `cache_tiles=False` 绕过瓦片缓存——瓦片库存的是细化高程，气候通道直接读条件场块，
-  不读也不写高程瓦片。
+- **API** 的 `hydrology-window` 端点接收中心、跨度、档位、像素数和分支参数。矩形可以
+  另传 `span_km_y` 和 `size_y`。服务端读取高程瓦片和条件场，按窗口指纹复用或写入水文
+  缓存。响应返回 npz 字节流，`X-Hydrology-Weighting` 标识气候权重或陆地均匀权重。
 - **CLI**：`dreamulator region hydrology <world> --lat --lon --span-km [--tier --size]`，
   矩形另传 `--span-km-y --size-y`，计算并落盘后打印河道/常年河/湖泊格数。`region minecraft` 内部走同一函数，
   导出存档时自动带上水文。

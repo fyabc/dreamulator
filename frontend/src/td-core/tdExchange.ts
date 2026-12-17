@@ -15,13 +15,15 @@ import {
   makeGlobalGrid,
   tangentGridPoint,
 } from './tdGeometry.ts'
-import { conditionSide, makeStagePlan, windowPlan, type WindowSpec } from './tdWindow.ts'
+import { conditionSide, makeStagePlan, repositoryWindowTiles, windowPlan, type WindowSpec } from './tdWindow.ts'
 import { conditioningRecipe, lapseRate, precipitationCv, seaLevelTemperature } from './tdConditioning.ts'
 import { recipe } from './tdRecipe.ts'
 
 export function chartSpec(radiusKm: number, coarseKm: number) {
   return makeGlobalGrid(radiusKm, coarseKm)
 }
+
+export { repositoryWindowTiles }
 
 export function planWindow(req: {
   window: WindowSpec

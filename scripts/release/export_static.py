@@ -533,12 +533,16 @@ def _td_fingerprint(inputs: TerrainInputs) -> str:
     import dreamulator.map.td_world_source as td_source
     from dreamulator.map.layout import PlanetLayout
 
-    monthly_path = PlanetLayout.for_planet(inputs.map_dir).read_path("climate_monthly_msgpack")
+    layout = PlanetLayout.for_planet(inputs.map_dir)
+    monthly_path = layout.read_path("climate_monthly_msgpack")
     monthly = _file_identity(monthly_path) if monthly_path is not None else None
+    scientific_path = layout.read_path("climate_monthly_npz")
+    truth_path = layout.read_path("truth_json")
     encoder = _module_digest(td_source, region_inputs, mesh_export, mesh_columns, mesh_models)
     return (
         f"{monthly}|{_file_identity(inputs.mesh_path)}|{inputs.native_key}|"
-        f"{inputs.truth_hash}|{encoder}"
+        f"{inputs.truth_hash}|{_file_identity(truth_path) if truth_path else None}|"
+        f"{_file_identity(scientific_path) if scientific_path else None}|{encoder}"
     )
 
 

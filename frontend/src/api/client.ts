@@ -664,13 +664,14 @@ const readApi = {
         ),
 
   /** Elevation truth as a 16-bit PNG (the browser rendition of terrain/truth.tif). */
-  getTruthPngBlob: (name: string, planetId: string, branch?: string | null) =>
+  getTruthPngBlob: (name: string, planetId: string, branch?: string | null, signal?: AbortSignal) =>
     isStaticMode()
-      ? staticApi.getTruthPngBlob(name, planetId, branch)
+      ? staticApi.getTruthPngBlob(name, planetId, branch, signal)
       : fetchBlob(
           `/worlds/${encodeURIComponent(name)}/maps/${encodeURIComponent(planetId)}/truth${
             branch ? `?branch=${encodeURIComponent(branch)}` : ''
           }`,
+          signal,
         ),
 
   /** Truth crop for one selection window (API mode); the static site keeps the

@@ -31,6 +31,7 @@ from .refinement_grid import (
     _sample_bilinear,
     load_blocks_manifest,
 )
+from .td_core import recipe_constants
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,7 +42,7 @@ RefinementMode = Literal["blend", "redraw"]
 
 #: Output-pixel halo requested around each redraw tile; decoder/base edge
 #: padding artifacts stay inside it and are cropped away (seam-free borders).
-REDRAW_HALO_PX = 64
+REDRAW_HALO_PX = int(recipe_constants()["redrawHaloPixels"])
 
 
 @dataclass(frozen=True)
@@ -247,11 +248,25 @@ def make_conditioning_tile_provider(
     channel: str = "elevation_m",
 ) -> TileProvider:
     """Read prepared conditioning channels as tiles, for previewing the input field."""
-    from .refinement_grid import conditioning_block_path, load_blocks_manifest
+    from .refinement_grid import conditioning_block_path, fingerprint_matches
 
-    tier = get_tier(tier_id)
+    get_tier(tier_id)
     manifest = load_blocks_manifest(conditioning_dir)
+    global_manifest = conditioning_dir / "conditioning.json"
+    if manifest is not None and (
+        int(manifest["tile_cells"]) != tile_cells
+        or global_manifest.is_file()
+        and not fingerprint_matches(
+            manifest, json.loads(global_manifest.read_text(encoding="utf-8"))
+        )
+    ):
+        manifest = None
     halo = int(manifest["halo_cells"]) if manifest else 0
+    prepared = {
+        chart: {tuple(pair) for pair in pairs}
+        for chart, pairs in (manifest or {}).get("blocks", {}).items()
+    }
+    charts: dict[str, np.ndarray] = {}
 
     def provider(
         chart: RefinementChartSpec,
@@ -263,24 +278,20 @@ def make_conditioning_tile_provider(
         c1_cell: int,
     ) -> tuple[np.ndarray, dict[str, Any]]:
         block = conditioning_block_path(conditioning_dir, chart.chart_id, tile_row, tile_col)
-        if block.is_file():
+        if (tile_row, tile_col) in prepared.get(chart.chart_id, ()) and block.is_file():
             with np.load(block) as data:
                 cells = np.asarray(data[channel], dtype=np.float32)[
                     halo : halo + (r1_cell - r0_cell), halo : halo + (c1_cell - c0_cell)
                 ]
-            out = np.repeat(np.repeat(cells, pixels_per_cell, axis=0), pixels_per_cell, axis=1)
-            return out, {"source": "conditioning-block"}
-        chart_npz = conditioning_dir / f"{chart.chart_id}.npz"
-        with np.load(chart_npz) as data:
-            arr = np.asarray(data[channel], dtype=np.float32)
-        # Conditioning channels live on coarse cells; repeat each cell to pixel scale.
-        cells = arr[r0_cell:r1_cell, c0_cell:c1_cell]
-        out = np.empty(
-            ((r1_cell - r0_cell) * pixels_per_cell, (c1_cell - c0_cell) * pixels_per_cell),
-            dtype=np.float32,
-        )
-        out[:] = np.repeat(np.repeat(cells, pixels_per_cell, axis=0), pixels_per_cell, axis=1)
-        return out, {"source": "conditioning-chart", "tier": tier.tier_id}
+            source = "conditioning-block"
+        else:
+            if chart.chart_id not in charts:
+                with np.load(conditioning_dir / f"{chart.chart_id}.npz") as data:
+                    charts[chart.chart_id] = np.asarray(data[channel], dtype=np.float32)
+            cells = charts[chart.chart_id][r0_cell:r1_cell, c0_cell:c1_cell]
+            source = "conditioning-chart"
+        out = np.repeat(np.repeat(cells, pixels_per_cell, axis=0), pixels_per_cell, axis=1)
+        return out, {"source": source, "tier": tier_id}
 
     return provider
 

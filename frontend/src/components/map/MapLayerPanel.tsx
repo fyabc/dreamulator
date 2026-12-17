@@ -66,7 +66,7 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
 }
 
 /** A group with its member layers, split by interaction style. */
-export type PanelLayer<Id extends string> = Omit<LayerHelpEntry, 'id' | 'detail'> & { id: Id }
+export type PanelLayer<Id extends string> = Omit<LayerHelpEntry, 'id' | 'detail'> & { id: Id; toggleOnly?: boolean }
 
 interface LayerGroup<Id extends string> {
   id: string
@@ -300,11 +300,12 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
     [applyPatch],
   )
 
-  /** Eye toggle (fill/feature): 0 ↔ last non-zero opacity. */
+  /** Turn a layer off or restore its opacity. Toggle-only layers use a fixed opacity. */
   const toggleLayer = useCallback(
     (l: PanelLayer<Id>) => {
       const cur = state.layers[l.id] ?? l.defaultOpacity
-      const next = cur > 0 ? 0 : (lastNonZero.current[l.id] ?? (l.defaultOpacity > 0 ? l.defaultOpacity : 0.8))
+      const fallback = l.defaultOpacity > 0 ? l.defaultOpacity : 0.8
+      const next = cur > 0 ? 0 : l.toggleOnly ? fallback : (lastNonZero.current[l.id] ?? fallback)
       setLayerOpacity(l.id, next)
     },
     [state.layers, setLayerOpacity],
@@ -383,14 +384,14 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                   )
                 })}
 
-                {/* Eye + slider rows (fill / feature overlays). */}
+                {/* Fill and feature overlays. */}
                 {g.toggleMembers.map((l) => {
                   const op = opacityOf(l)
                   const missing = available != null && !available.has(l.id)
                   const pct = Math.round(op * 100)
                   const visible = op > 0
                   // Track last non-zero for restore (matches original behaviour).
-                  if (visible) lastNonZero.current[l.id] = op
+                  if (visible && !l.toggleOnly) lastNonZero.current[l.id] = op
                   return (
                     <div key={l.id} className={`flex items-center gap-1.5 ${missing ? 'opacity-50' : ''}`}
                       title={missing ? t('panel.layerUnavailable') : t(l.desc)}>
@@ -409,28 +410,26 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                       >
                         {visible ? <EyeOpen /> : <EyeClosed />}
                       </button>
-                      <span className={`shrink-0 whitespace-nowrap text-xs ${visible ? 'text-gray-300' : 'text-gray-500'}`}>
+                      <span className={`${l.toggleOnly ? 'min-w-0' : 'shrink-0 whitespace-nowrap'} text-xs ${visible ? 'text-gray-300' : 'text-gray-500'}`}>
                         {t(l.label)}
                       </span>
                       {monthBadge(l, !visible)}
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={pct}
-                        disabled={missing}
-                        onChange={(e) => setLayerOpacity(l.id, parseInt(e.target.value) / 100)}
-                        className="flex-1 min-w-0 h-1 accent-neon-cyan cursor-pointer"
-                        title={t(l.desc)}
-                        aria-label={t('panel.opacity', { label: t(l.label) })}
-                      />
-                      <span
-                        className={`shrink-0 w-8 text-right text-[10px] font-mono tabular-nums ${
+                      {!l.toggleOnly && <>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={pct}
+                          disabled={missing}
+                          onChange={(e) => setLayerOpacity(l.id, parseInt(e.target.value) / 100)}
+                          className="flex-1 min-w-0 h-1 accent-neon-cyan cursor-pointer"
+                          title={t(l.desc)}
+                          aria-label={t('panel.opacity', { label: t(l.label) })}
+                        />
+                        <span className={`shrink-0 w-8 text-right text-[10px] font-mono tabular-nums ${
                           visible ? 'text-neon-cyan' : 'text-gray-600'
-                        }`}
-                      >
-                        {pct}%
-                      </span>
+                        }`}>{pct}%</span>
+                      </>}
                     </div>
                   )
                 })}

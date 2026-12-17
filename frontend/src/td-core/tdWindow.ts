@@ -15,8 +15,11 @@ import {
   type RefinementChart,
   boundaryWeights,
   latlonToCell,
+  cellToLatlon,
   makeGlobalGrid,
   selectChart,
+  aeqForward,
+  tangentGridPoint,
   aeqInverse,
 } from './tdGeometry.ts'
 
@@ -30,6 +33,117 @@ export interface Rect {
 export interface Tile {
   row: number
   col: number
+}
+
+export interface RepositoryTile extends Tile {
+  chartId: string
+}
+
+export const repositoryTileKey = ({ chartId, row, col }: RepositoryTile) => `${chartId}/${row}/${col}`
+
+export function repositoryTileCorners(chart: RefinementChart, tile: Tile) {
+  const block = recipe.tileCells
+  const top = tile.row * block - 0.5
+  const left = tile.col * block - 0.5
+  return [[top, left], [top, left + block], [top + block, left + block], [top + block, left]]
+    .map(([row, col]) => cellToLatlon(chart, row, col))
+}
+
+export const repositoryTilePixels = recipe.tileCells * recipe.pixelsPerCell
+
+export function repositoryTilePlan(tile: RepositoryTile) {
+  const halo = recipe.redrawHaloPixels
+  const top = tile.row * repositoryTilePixels - halo
+  const left = tile.col * repositoryTilePixels - halo
+  const side = (repositoryTilePixels + 2 * halo) / recipe.pixelsPerCell
+  const plan = makeStagePlan(top, left, side, side)
+  const stride = recipe.browserStage.coarseStride
+  const size = recipe.browserStage.tileSize
+  const rows = plan.coarse.map(({ row }) => row * stride)
+  const cols = plan.coarse.map(({ col }) => col * stride)
+  return { ...plan, top, left, halo, conditioning: {
+    top: Math.min(...rows), left: Math.min(...cols),
+    bottom: Math.max(...rows) + size, right: Math.max(...cols) + size,
+  } }
+}
+
+export function normalizeRepositoryColumn(chart: RefinementChart, col: number) {
+  const count = chart.width / recipe.tileCells
+  return chart.periodicX ? ((col % count) + count) % count : col
+}
+
+export function repositoryWindowSize(w: WindowSpec, coarseKm: number, width?: number) {
+  validateWindow(w)
+  const rounded = (value: number) => {
+    const lower = Math.floor(value)
+    return Math.max(32, value - lower === 0.5 ? lower + lower % 2 : Math.round(value))
+  }
+  const nX = width ?? rounded(w.spanXKm * recipe.pixelsPerCell / coarseKm)
+  return { nX, nY: rounded(w.spanYKm / (w.spanXKm / nX)) }
+}
+
+/** Cover the native pixel-centre footprint, as RefinementStore.window_tiles does.
+ * Chart coordinates reach their extrema on the perimeter. Include a pole
+ * inside the footprint when determining the active latitude bands. */
+export function repositoryWindowTiles(w: WindowSpec, coarseKm: number, sampleWidth?: number): RepositoryTile[] {
+  const { nX, nY } = repositoryWindowSize(w, coarseKm, sampleWidth)
+  const charts = makeGlobalGrid(w.radiusKm, coarseKm)
+  const points: { lat: number; lon: number }[] = []
+  const addPoint = (x: number, y: number) =>
+    points.push(tangentGridPoint(w.lat, w.lon, w.radiusKm, w.spanXKm, w.spanYKm, nX, nY, x, y))
+  for (let x = 0; x < nX; x++) {
+    addPoint(x, 0)
+    addPoint(x, nY - 1)
+  }
+  for (let y = 1; y < nY - 1; y++) {
+    addPoint(0, y)
+    addPoint(nX - 1, y)
+  }
+  let minLat = Infinity, maxLat = -Infinity
+  for (const point of points) {
+    minLat = Math.min(minLat, point.lat)
+    maxLat = Math.max(maxLat, point.lat)
+  }
+  const pitch = w.spanXKm / nX
+  for (const pole of [-90, 90]) {
+    const { x, y } = aeqForward({ lat: pole, lon: w.lon }, w.lat, w.lon, w.radiusKm)
+    if (Math.abs(x) <= (nX - 1) * pitch / 2 && Math.abs(y) <= (nY - 1) * pitch / 2) {
+      minLat = Math.min(minLat, pole)
+      maxLat = Math.max(maxLat, pole)
+    }
+  }
+  const [low, high] = recipe.bandEdgesDeg
+  const samples = [minLat, maxLat, -(low + high) / 2, 0, (low + high) / 2]
+  const active = samples.filter(lat => minLat <= lat && lat <= maxLat).map(lat => boundaryWeights(lat, w.radiusKm))
+  const result: RepositoryTile[] = []
+  const block = recipe.tileCells
+  for (const chart of charts) {
+    if (!active.some(weight => weight[chart.chartId] > 0)) continue
+    let top = Infinity, bottom = -Infinity, left = Infinity, right = -Infinity
+    let wrappedLeft = Infinity, wrappedRight = -Infinity
+    for (const point of points) {
+      const { row, col } = latlonToCell(chart, point.lat, point.lon)
+      top = Math.min(top, row + 0.5)
+      bottom = Math.max(bottom, row + 0.5)
+      left = Math.min(left, col + 0.5)
+      right = Math.max(right, col + 0.5)
+      const wrapped = col < chart.width / 2 ? col + chart.width : col
+      wrappedLeft = Math.min(wrappedLeft, wrapped + 0.5)
+      wrappedRight = Math.max(wrappedRight, wrapped + 0.5)
+    }
+    if (chart.periodicX && right - left > chart.width / 2) {
+      left = wrappedLeft
+      right = wrappedRight
+    }
+    const columns = new Set<number>()
+    for (let c = Math.floor(left / block); c <= Math.floor(right / block); c++) {
+      columns.add(normalizeRepositoryColumn(chart, c))
+    }
+    for (let row = Math.floor(top / block); row <= Math.floor(bottom / block); row++) {
+      for (const col of columns) result.push({ chartId: chart.chartId, row, col })
+    }
+  }
+  return result
 }
 
 export function square(top: number, left: number, size: number): Rect {

@@ -24,14 +24,12 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from dreamulator.map import voxel_numpy
 from dreamulator.map.prog_erosion import river_threshold_cells
 from dreamulator.map.refinement_grid import (
-    load_blocks_manifest,
     resolve_conditioning_dir,
     store_dir_for,
 )
 from dreamulator.map.refinement_store import RefinementStore
 from dreamulator.map.refinement_tiers import (
     get_tier,
-    make_conditioning_tile_provider,
     make_truth_tile_provider,
 )
 from dreamulator.map.region_hydrology import (
@@ -39,6 +37,8 @@ from dreamulator.map.region_hydrology import (
     conditioning_climate_sha,
     hydrology_dir_for,
     load_hydrology,
+    sample_region_climate,
+    sampled_climate_sha,
     store_hydrology,
     window_fingerprint,
 )
@@ -236,64 +236,38 @@ def get_voxel_manifest(
             span_km_y=eff_span_km_y,
         )
 
-    # Read-only elevation query: persisted refined tiles with in-memory truth
-    # fallback, never writing fallback tiles into the store (refinement_repo pattern).
-    truth_provider = make_truth_tile_provider(pdir, pixels_per_cell=store.pixels_per_cell)
-    orig_put = store.put_tile
-
-    def _noop_put(*_args: Any, **_kwargs: Any) -> Any:
-        return None
-
-    store.put_tile = _noop_put  # type: ignore[method-assign]
-    try:
-        res = store.query_window(
-            lat,
-            lon,
-            eff_span_km,
-            tier_id=tier_spec.tier_id,
-            profile_id=profile,
-            provider=truth_provider,
-            output_px=blocks_x,
-            output_px_y=blocks_z,
-            span_km_y=eff_span_km_y,
-        )
-    finally:
-        store.put_tile = orig_put  # type: ignore[method-assign]
+    res = store.query_window(
+        lat,
+        lon,
+        eff_span_km,
+        tier_id=tier_spec.tier_id,
+        profile_id=profile,
+        provider=make_truth_tile_provider(pdir, pixels_per_cell=store.pixels_per_cell),
+        output_px=blocks_x,
+        output_px_y=blocks_z,
+        span_km_y=eff_span_km_y,
+        persist_new_tiles=False,
+    )
     if res.tiles_hit == 0:
         return Response(status_code=204)
     elev = res.elevation_m.astype(np.float32)
 
-    # Climate channels from the same repository window (never pollute the tile store).
-    temp_c: np.ndarray | None = None
-    precip_mm: np.ndarray | None = None
-    if (cdir / "eq.npz").is_file() or load_blocks_manifest(cdir) is not None:
-        channels: dict[str, np.ndarray] = {}
-        for channel in ("temperature_sea_level_c", "precipitation_mm"):
-            provider = make_conditioning_tile_provider(
-                cdir,
-                tier_id=tier_spec.tier_id,
-                pixels_per_cell=store.pixels_per_cell,
-                tile_cells=store.tile_cells,
-                channel=channel,
-            )
-            channels[channel] = store.query_window(
-                lat,
-                lon,
-                eff_span_km,
-                tier_id=tier_spec.tier_id,
-                profile_id=profile,
-                provider=provider,
-                output_px=blocks_x,
-                output_px_y=blocks_z,
-                span_km_y=eff_span_km_y,
-                cache_tiles=False,
-            ).elevation_m
-        temp_c = channels["temperature_sea_level_c"]
-        precip_mm = channels["precipitation_mm"]
-    climate_driven = temp_c is not None and precip_mm is not None
-
-    climate_sha = conditioning_climate_sha(cdir)
-    base_fp = window_fingerprint(elev, lat, lon, eff_span_km, climate_sha, span_km_y=eff_span_km_y)
+    temp_c, precip_mm = sample_region_climate(
+        store,
+        cdir,
+        lat,
+        lon,
+        eff_span_km,
+        tier_id=tier_spec.tier_id,
+        output_px=blocks_x,
+        output_px_y=blocks_z,
+        span_km_y=eff_span_km_y,
+    )
+    climate_driven = temp_c is not None
+    base_fp = window_fingerprint(
+        elev, lat, lon, eff_span_km, sampled_climate_sha(temp_c, precip_mm), span_km_y=eff_span_km_y
+    )
+    cond_sha = conditioning_climate_sha(cdir)
     key = _voxel_key(base_fp, seed, trees, tall)
     cache = _cache_dir(pdir, tier_spec.tier_id, key)
     cache.mkdir(parents=True, exist_ok=True)

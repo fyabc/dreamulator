@@ -20,12 +20,21 @@ if TYPE_CHECKING:
 
     from .manager import MapManager
     from .models import ElevationImportSource
+    from .terrain_truth import TruthRaster
 
 MAX_NATIVE_PIXELS = 4096 * 2048
+MAX_BROWSER_TRUTH_PIXELS = 8192 * 4096
 
 
 def native_terrain_key(source: ElevationImportSource) -> str:
     return hashlib.sha256(f"v1:{source.model_dump_json()}".encode()).hexdigest()
+
+
+def _browser_truth(truth: TruthRaster) -> bool:
+    return (
+        truth.meta["encoding"]["dtype"] == "uint16"
+        and truth.width * truth.height <= MAX_BROWSER_TRUTH_PIXELS
+    )
 
 
 @dataclass(frozen=True)
@@ -54,15 +63,18 @@ def terrain_inputs(manager: MapManager, planet: str) -> TerrainInputs | None:
     layout = PlanetLayout.for_planet(map_dir, planet)
     if not layout.exists("climate_monthly_msgpack"):
         return None
-    retained = world_elevation_source(manager.world_dir, manager.branch, planet)
-    native_key = native_terrain_key(retained[0]) if retained else None
     from .terrain_truth import read_truth
 
     truth = read_truth(map_dir)
+    retained = (
+        world_elevation_source(manager.world_dir, manager.branch, planet)
+        if truth is None or not _browser_truth(truth)
+        else None
+    )
     return TerrainInputs(
         map_dir,
         mesh_path,
-        native_key,
+        native_terrain_key(retained[0]) if retained else None,
         retained,
         None if truth is None else str(truth.meta.get("sha256")),
     )
@@ -102,11 +114,20 @@ def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None
     from .terrain_truth import read_truth
 
     truth = read_truth(map_dir)
+    truth_raster = None
     if truth is not None:
         from .pipeline_types import xyz_to_lonlat
 
         lon, lat = xyz_to_lonlat(mesh.cell_xyz[:, 0], mesh.cell_xyz[:, 1], mesh.cell_xyz[:, 2])
         heights = truth.sample(np.asarray(lon), np.asarray(lat))
+        if _browser_truth(truth):
+            truth_raster = {
+                "width": truth.width,
+                "height": truth.height,
+                "offset_m": truth.encoding["offset_m"],
+                "scale_m": truth.encoding["scale_m"],
+                "sha256": truth.meta["sha256"],
+            }
     fields = conditioning_fields(heights, temperature, precipitation)
     packet: bytes = msgpack.packb(
         {
@@ -117,6 +138,7 @@ def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None
                 name: values.astype("<f8", copy=False).tobytes() for name, values in fields.items()
             },
             "native": native_key,
+            **({"truth": truth_raster} if truth_raster is not None else {}),
         }
     )
     return packet

@@ -8,8 +8,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HardwareGpu } from '../../compute/webGpuDevice'
 import type { ElevationRaster } from './elevationRaster'
 import type { TerrainConditionGrid } from './terrainConditions'
-import type { TerrainProgress, TerrainRefinementResult } from './terrainRefinement'
+import type { TerrainProgress } from './terrainRefinement'
 import type { TerrainRecipe } from './terrainRecommendation'
+import type { LatentBatchSize } from './terrainBatch'
+import type { WorldTerrainSelection } from './loadWorldTerrainConditions'
 import { coarseKmForTier, loadTerrainRefinement, terrainModelHashFor, terrainModelUrlFor } from './terrainModelSource'
 
 export type ProgressState = {
@@ -20,9 +22,15 @@ export type ProgressState = {
   cacheUnavailable: boolean
 }
 
-export type TerrainRunState = ProgressState | { kind: 'idle' | 'cancelled' } |
+export type TerrainRunState = ProgressState | { kind: 'idle' } | { kind: 'cancelled' } |
   { kind: 'error'; progress: TerrainProgress; deviceLost: boolean } |
-  { kind: 'completed'; elapsed: number; cacheUnavailable: boolean }
+  { kind: 'completed'; elapsed: number; cacheUnavailable: boolean; repository?: BrowserTerrainResult['repository'] }
+
+export type BrowserTerrainResult = {
+  raster: ElevationRaster
+  latentBatchSize?: LatentBatchSize
+  repository?: { generated: number; reused: number }
+}
 
 export interface BrowserTerrainJob {
   raster: ElevationRaster
@@ -35,6 +43,7 @@ export interface BrowserTerrainJob {
   tier?: '90m' | '30m'
   /** Global cell origin anchoring TD tiles to the repository grid. */
   origin?: { row: number; col: number }
+  repository?: WorldTerrainSelection
 }
 
 export function useBrowserTerrainRun(active: boolean, scope?: string) {
@@ -53,7 +62,7 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
   useEffect(() => { cancel() }, [scope, cancel])
 
   const run = async (job: BrowserTerrainJob, gpu: HardwareGpu,
-    onResult: (result: TerrainRefinementResult) => void) => {
+    onResult: (result: BrowserTerrainResult) => void) => {
     if (controller.current) return
     const task = new AbortController()
     controller.current = task
@@ -68,18 +77,22 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
       if (base.protocol !== 'https:' && !(base.protocol === 'http:' && base.origin === window.location.origin)) {
         throw new Error('Invalid TD asset origin')
       }
-      const { runTerrainRefinement } = await loadTerrainRefinement()
       task.signal.throwIfAborted()
-      const result = await runTerrainRefinement({ base: base.href, hash: terrainModelHashFor(tier), coarseKm: coarseKmForTier(tier), ...job }, gpu, task.signal, (progress) => {
+      const report = (progress: TerrainProgress) => {
         if (controller.current !== task || task.signal.aborted) return
         if (progress.phase !== latest.phase || progress.stage !== latest.stage) phaseStartedAt = performance.now()
         if (progress.phase === 'initialize' && !progress.reusable) cacheUnavailable = true
         latest = progress
         setState({ kind: 'running', progress, startedAt, phaseStartedAt, cacheUnavailable })
-      })
+      }
+      const hash = terrainModelHashFor(tier)
+      const coarseKm = coarseKmForTier(tier)
+      const result: BrowserTerrainResult = job.repository
+        ? await (await import('./runBrowserRepository')).runBrowserRepository(job, gpu, base.href, hash, coarseKm, task.signal, report)
+        : await (await loadTerrainRefinement()).runTerrainRefinement({ base: base.href, hash, coarseKm, ...job }, gpu, task.signal, report)
       if (controller.current === task && !task.signal.aborted) {
         onResult(result)
-        setState({ kind: 'completed', elapsed: performance.now() - startedAt, cacheUnavailable })
+        setState({ kind: 'completed', elapsed: performance.now() - startedAt, cacheUnavailable, repository: result.repository })
       }
     } catch (error) {
       if (controller.current === task) {

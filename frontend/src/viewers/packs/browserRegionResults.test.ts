@@ -3,6 +3,7 @@ import type { ElevationResult, ElevationSource, LocalProject } from '../../proje
 import { browserRegionResults, browserResultsForWindow, matchingBrowserRegionResults,
   readBrowserRefinementWindow } from './browserRegionResults'
 import type { PackWindow } from './packCoords'
+import { readRefinementWindow } from './useRefinementWindow'
 
 const window: PackWindow = { centerLat: 24.1, centerLon: -180, radiusKm: 6371, extentKmX: 150, extentKmY: 150,
   projection: 'azimuthal_equidistant' }
@@ -38,6 +39,14 @@ describe('browser regional result choices', () => {
     expect(result?.values[Math.floor(result!.height / 2) * result!.width + result!.width / 2]).toBe(5)
     expect(original.values[0]).toBe(-10)
     expect(await readBrowserRefinementWindow(original, oldWindow, matching)).toMatchObject({ width: 1, height: 1 })
+
+    const server = { ...original, values: Float32Array.of(-30) }
+    const readRepository = async () => server
+    expect(await readRefinementWindow(moved, original, matching, false, readRepository)).toBe(server)
+    const combined = await readRefinementWindow(moved, original, matching, true, readRepository)
+    expect(combined?.values[0]).toBe(-30)
+    expect(combined?.values.includes(5)).toBe(true)
+    expect(await readRefinementWindow(moved, original, matching, false, async () => null)).toEqual(result)
   })
 
   it('only lists results from the same location and frame, including an equivalent antimeridian longitude', () => {

@@ -23,6 +23,7 @@ export interface TdRecipe {
   coarseKm: Record<string, number>
   pixelsPerCell: number
   tileCells: number
+  redrawHaloPixels: number
   bandEdgesDeg: [number, number]
   overlapDeg: number
   tileStrideCells: number
@@ -61,6 +62,7 @@ export const recipe: TdRecipe = {
   coarseKm: { '90m': 23, '30m': 7.86 },
   pixelsPerCell: 256,
   tileCells: 4,
+  redrawHaloPixels: 64,
   bandEdgesDeg: [25, 50],
   overlapDeg: 2.5,
   tileStrideCells: 48,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { elevationPng, elevationTiff, isJpegBytes, jpegToGrayscalePng, readElevationNpy, readElevationPng,
   resizeElevation, sampleGlobalElevation } from './elevationRaster'
@@ -33,10 +34,15 @@ describe('region elevation', () => {
     ])
     const compressed = new Uint8Array(await new Response(new Blob([filtered]).stream()
       .pipeThrough(new CompressionStream('deflate'))).arrayBuffer())
-    const raster = await readElevationPng(new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
-      chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', new Uint8Array())]), -5, 65530)
+    const png = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', new Uint8Array())])
+    const codes = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 9, 10, 12].flatMap(value => [value, 0]))
+    const truth = { width: 2, height: 5, sha256: createHash('sha256').update(codes).digest('hex') }
+    const raster = await readElevationPng(png, -5, 65530, false, truth)
     expect([raster.width, raster.height]).toEqual([2, 5])
     expect(Array.from(raster.values)).toEqual([-4, -3, -2, -1, 0, 1, 2, 4, 5, 7])
+    await expect(readElevationPng(png, -5, 65530, false, { ...truth, sha256: '0'.repeat(64) }))
+      .rejects.toThrow('TD truth raster checksum mismatch')
   })
 
   it('recognises a JPEG header and re-encodes it as 8-bit grayscale PNG', async () => {

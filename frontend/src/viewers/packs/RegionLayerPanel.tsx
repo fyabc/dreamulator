@@ -48,8 +48,8 @@ const catalog: readonly PanelLayer<RegionLayerId>[] = [
     defaultOpacity: 1 })),
   { id: 'rivers', label: 'packs.layers.rivers', desc: 'packs.layers.regionalRivers', kind: 'feature', group: 'hydrology', defaultOpacity: 1 },
   { id: 'graticule', label: 'packs.graticule', desc: 'packs.hint.graticule', kind: 'feature', group: 'reference', defaultOpacity: 1 },
-  { id: 'tileGrid', label: 'packs.repo.tileGrid', desc: 'packs.repo.tileGridHint', kind: 'feature', group: 'reference', defaultOpacity: 0.85 },
-  { id: 'tierCoverage', label: 'packs.repo.tierCoverage', desc: 'packs.repo.tierCoverageHint', kind: 'feature', group: 'reference', defaultOpacity: 0.7 },
+  { id: 'tileGrid', label: 'packs.repo.tileGrid', desc: 'packs.repo.tileGridHint', kind: 'feature', group: 'reference', defaultOpacity: 0.85, toggleOnly: true },
+  { id: 'tierCoverage', label: 'packs.repo.tierCoverage', desc: 'packs.repo.tierCoverageHint', kind: 'feature', group: 'reference', defaultOpacity: 0.7, toggleOnly: true },
 ]
 
 export default function RegionLayerPanel({ availableBase = terrainOnly, value = 'mapElevation', onSelect, graticule, tileGrid, tierCoverage, rivers, notice, notes, conditionsEnabled = true }: {

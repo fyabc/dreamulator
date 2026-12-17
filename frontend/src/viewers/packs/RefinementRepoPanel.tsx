@@ -9,7 +9,9 @@ import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
+import { isStaticMode } from '../../api/mode'
 import AtlasIcon from '../../components/AtlasIcon'
+import { browserTileCharts, deleteBrowserRefinementTile, type BrowserRepositoryTile } from './browserRefinementTiles'
 
 /** Samples per side when estimating how much of the selection the tiles cover. */
 const COVERAGE_SAMPLES = 48
@@ -23,6 +25,7 @@ interface Props {
   spanKm: number
   spanKmY?: number
   tier: string
+  browserTiles: BrowserRepositoryTile[]
   onTierChange: (tier: string) => void
   /** Recentre the view on a tile; omitted hides the jump buttons. */
   onJump?: (lat: number, lon: number, spanKm: number) => void
@@ -50,6 +53,7 @@ export default function RefinementRepoPanel({
   spanKm,
   spanKmY,
   tier,
+  browserTiles,
   onTierChange,
   onJump,
   onJumpGround,
@@ -64,24 +68,34 @@ export default function RefinementRepoPanel({
   const explore = mode === 'explore'
   const queryClient = useQueryClient()
   const spanY = spanKmY ?? spanKm
-  const { data } = useQuery({
+  const { data: repository } = useQuery({
     queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm, spanY],
     queryFn: () => api.getRefinementRepoStatus(world, planet, tier, 'default', branch,
       { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }),
     retry: false,
   })
+  const data = useMemo(() => {
+    if (!repository) return undefined
+    const browser = browserTileCharts(browserTiles, tier)
+    const localCharts = isStaticMode() ? [] : repository.charts
+    return { ...repository, charts: [...localCharts, ...browser],
+      total_tiles: (isStaticMode() ? 0 : repository.total_tiles) + browser.reduce((total, chart) => total + chart.tiles_count, 0) }
+  }, [repository, browserTiles, tier])
   const invalidateRepo = () => {
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoStatus', world, planet, branch] })
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoWindow', world, planet, branch] })
     void queryClient.invalidateQueries({ queryKey: ['browser-projects'] })
+    void queryClient.invalidateQueries({ queryKey: ['browser-refinement-tiles'] })
   }
   const prepareMutation = useMutation({
     mutationFn: () => (onPrepare ? onPrepare() : api.prepareRefinementConditioning(world, planet, branch)),
     onSuccess: invalidateRepo,
   })
   const deleteMutation = useMutation({
-    mutationFn: (tile: { chartId: string; row: number; col: number }) =>
-      api.deleteRefinementTile(world, planet, tile.chartId, tile.row, tile.col, tier, branch),
+    mutationFn: async (tile: { chartId: string; row: number; col: number; browserLayerId?: string }) => {
+      if (tile.browserLayerId) await deleteBrowserRefinementTile(tile.browserLayerId)
+      else await api.deleteRefinementTile(world, planet, tile.chartId, tile.row, tile.col, tier, branch)
+    },
     onSuccess: invalidateRepo,
   })
   const deleteConditioningMutation = useMutation({
@@ -326,7 +340,7 @@ export default function RefinementRepoPanel({
       {tab === 'tiles' && data.charts.length > 0 && (
         <div className="space-y-1">
           {data.charts.map((chart) => (
-            <details key={chart.chart_id} className="group/chart rounded border border-space-border/70">
+            <details key={`${chart.kind}/${chart.chart_id}`} className="group/chart rounded border border-space-border/70">
               <summary title={t(`chartHelp.${chart.chart_id}`, { defaultValue: '' })}
                 className="flex min-h-6 cursor-pointer list-none items-center gap-1.5 px-1.5 text-[11px] text-gray-300 hover:text-neon-cyan">
                 <AtlasIcon name="chevronDown" className="size-3 shrink-0 -rotate-90 group-open/chart:rotate-0" />
@@ -371,8 +385,12 @@ export default function RefinementRepoPanel({
                             <button type="button"
                               disabled={deleteMutation.isPending}
                               onClick={() => {
+                                const browserLayerId = chart.kind === 'browser' ? browserTiles.find(tile => tile.tier === tier &&
+                                  tile.chartId === chart.chart_id && tile.row === box.tile_row && tile.col === box.tile_col)?.id : undefined
+                                if (chart.kind === 'browser' && !browserLayerId) return
                                 if (window.confirm(t('deleteConfirm', { chart: chart.chart_id, row: box.tile_row, col: box.tile_col }))) {
-                                  deleteMutation.mutate({ chartId: chart.chart_id, row: box.tile_row, col: box.tile_col })
+                                  deleteMutation.mutate({ chartId: chart.chart_id, row: box.tile_row, col: box.tile_col,
+                                    browserLayerId })
                                 }
                               }}
                               title={t('deleteHint')} aria-label={t('delete')}

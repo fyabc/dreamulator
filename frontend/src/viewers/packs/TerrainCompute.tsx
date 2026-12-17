@@ -40,7 +40,7 @@ export default function TerrainCompute({ browser, local, jobs, selectionKey, onB
     {!desktopLayout && backend && runnable && <p role="status" className="mt-2 rounded border border-space-border p-2">{t('mobileUnavailable')}</p>}
   </ComputeBackendSelect>
   return <div className="space-y-2 text-xs text-gray-400">
-    {desktopLayout && backend && runnable && jobs
+    {desktopLayout && backend && runnable
       ? <RegionRefinementForm backend={backend.id} gpu={backend.id === 'webgpu' ? devices.gpu : null} browser={browser} local={local}
         jobs={jobs} selectionKey={selectionKey} onBrowserRunning={onBrowserRunning} computeControl={backendSelect}
         repository={local?.source.kind === 'world' || (isStaticMode() && !!browser?.worldSource)}

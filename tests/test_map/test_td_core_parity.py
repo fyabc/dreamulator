@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -18,12 +19,52 @@ import pytest
 from dreamulator.map import td_core
 from dreamulator.map.node_runtime import node_ts_runtime
 from dreamulator.map.refinement_grid import make_global_grid
-from dreamulator.map.refinement_store import tangent_plane_latlon
+from dreamulator.map.refinement_store import RefinementStore, tangent_plane_latlon
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = pytest.mark.skipif(node_ts_runtime() is None, reason="Node >= 22.18 required")
 
 RADIUS_KM = 6371.0
 COARSE_KM = 23.0
+
+
+@pytest.mark.parametrize(
+    ("lat", "lon", "span_x", "span_y", "coarse"),
+    [
+        (40, 23, 46, 46, 23),
+        (39.99, 22.91, 62, 49, 23),
+        (20, 179.9, 62, 52, 23),
+        (25, 115, 65, 80, 23),
+        (50, 17, 90, 64, 23),
+        (89.9, 80, 65, 60, 23),
+        (-89.9, -87, 73, 91, 23),
+        (-50, 177, 46, 47, 7.86),
+    ],
+)
+def test_repository_tile_coverage_matches_api(
+    tmp_path: Path, lat: float, lon: float, span_x: float, span_y: float, coarse: float
+) -> None:
+    grid = make_global_grid(RADIUS_KM, coarse_km=coarse)
+    store = RefinementStore(tmp_path / "repository", grid, planet_id="planet_earth")
+    wanted = store.window_tiles(lat, lon, span_x, span_km_y=span_y)
+    got = td_core._node_call(
+        "repositoryWindowTiles",
+        {
+            "window": {
+                "lat": lat,
+                "lon": lon,
+                "spanXKm": span_x,
+                "spanYKm": span_y,
+                "radiusKm": RADIUS_KM,
+            },
+            "coarseKm": coarse,
+        },
+    )
+    assert {(tile["chartId"], tile["row"], tile["col"]) for tile in got} == {
+        (chart, row, col) for chart, pairs in wanted.items() for row, col in pairs
+    }
 
 
 def test_recipe_constants_match_json_single_source() -> None:

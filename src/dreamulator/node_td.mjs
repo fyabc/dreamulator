@@ -17,6 +17,9 @@ switch (op) {
   case 'chartSpec':
     result = mod.chartSpec(params.radiusKm, params.coarseKm)
     break
+  case 'repositoryWindowTiles':
+    result = mod.repositoryWindowTiles(params.window, params.coarseKm)
+    break
   case 'conditioningRecipe':
     result = mod.conditioningRecipe(params.tier)
     break

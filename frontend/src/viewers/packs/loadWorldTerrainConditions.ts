@@ -1,5 +1,5 @@
 import { api } from '../../api/client'
-import type { WorldTerrainRequest } from '../../workers/worldTerrainSource.worker'
+import type { WorldTerrainInput, WorldTerrainRequest, WorldTerrainSample } from '../../workers/worldTerrainSource.worker'
 import type { PackWindow } from './packCoords'
 import type { TerrainConditionGrid } from './terrainConditions'
 import { decodeWorldTerrainSource } from './worldTerrainSource'
@@ -7,9 +7,8 @@ import { decodeWorldTerrainSource } from './worldTerrainSource'
 export type WorldTerrainSelection = { world: string; planet: string; branch: string | null; window: PackWindow;
   browserWorld?: true; climateResult?: string }
 
-export async function loadWorldTerrainConditions(selection: WorldTerrainSelection, signal: AbortSignal, coarse = 23,
-  origin?: { row: number; col: number }, gridKm?: number) {
-  const { world, planet, branch, window, browserWorld, climateResult } = selection
+export async function fetchWorldTerrainInput(selection: WorldTerrainSelection, signal: AbortSignal): Promise<WorldTerrainInput | null> {
+  const { world, planet, branch, browserWorld, climateResult } = selection
   let packet: Blob | null
   let png: WorldTerrainRequest['png']
   if (browserWorld) {
@@ -28,23 +27,37 @@ export async function loadWorldTerrainConditions(selection: WorldTerrainSelectio
   const bytes = await packet.arrayBuffer()
   const source = decodeWorldTerrainSource(bytes)
   if (!source) return null
-  const native = !png && source.native ? await api.getTerrainNativeElevation(world, planet, branch, source.native, signal) : null
+  const truth = source.truth && await api.getTruthPngBlob(world, planet, branch, signal)
+  if (source.truth && !truth) throw new Error('Missing authoritative TD elevation')
+  const native = !truth && !png && source.native ? await api.getTerrainNativeElevation(world, planet, branch, source.native, signal) : null
+  signal.throwIfAborted()
+  return { bytes, native, png, truth }
+}
+
+export async function sampleWorldTerrain<T>(input: WorldTerrainInput, sample: WorldTerrainSample, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted()
   const worker = new Worker(new URL('../../workers/worldTerrainSource.worker.ts', import.meta.url), { type: 'module' })
   const workerScope = new AbortController()
   try {
-    return await new Promise<TerrainConditionGrid>((resolve, reject) => {
+    return await new Promise<T>((resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true, signal: workerScope.signal })
-      worker.onmessage = ({ data }: MessageEvent<{ grid: TerrainConditionGrid } | { error: string }>) => {
-        if ('error' in data) reject(new Error(data.error))
-        else resolve(data.grid)
+      worker.onmessage = ({ data }: MessageEvent<T | { error: string }>) => {
+        if (typeof data === 'object' && data !== null && 'error' in data) reject(new Error(String(data.error)))
+        else resolve(data as T)
       }
       worker.onerror = (event) => reject(new Error(event.message || 'Unable to prepare world TD inputs'))
       worker.onmessageerror = () => reject(new Error('Unable to read world TD inputs'))
-      worker.postMessage({ bytes, native, png, window, coarseKm: coarse, origin, gridKm } satisfies WorldTerrainRequest, [bytes])
+      worker.postMessage({ ...input, ...sample } satisfies WorldTerrainRequest, [input.bytes])
     })
   } finally {
     workerScope.abort()
     worker.terminate()
   }
+}
+
+export async function loadWorldTerrainConditions(selection: WorldTerrainSelection, signal: AbortSignal, coarse = 23,
+  origin?: { row: number; col: number }, gridKm?: number) {
+  const input = await fetchWorldTerrainInput(selection, signal)
+  return input && sampleWorldTerrain<TerrainConditionGrid>(input,
+    { kind: 'window', window: selection.window, coarseKm: coarse, origin, gridKm }, signal)
 }

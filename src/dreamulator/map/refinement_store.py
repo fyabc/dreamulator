@@ -28,14 +28,15 @@ from .refinement_grid import (
     _sample_bilinear,
     make_global_grid,
 )
+from .td_core import recipe_constants
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
 STORE_SCHEMA_VERSION = "refinement-store-v1"
-DEFAULT_TILE_CELLS = 4
-DEFAULT_PIXELS_PER_CELL = 256
+DEFAULT_TILE_CELLS = int(recipe_constants()["tileCells"])
+DEFAULT_PIXELS_PER_CELL = int(recipe_constants()["pixelsPerCell"])
 
 
 class TileProvider(Protocol):
@@ -378,6 +379,7 @@ class RefinementStore:
     ) -> int:
         """Prepare the conditioning blocks a window needs; returns blocks written."""
         from .refinement_grid import (
+            conditioning_block_path,
             conditioning_fingerprint,
             fingerprint_matches,
             load_blocks_manifest,
@@ -393,7 +395,12 @@ class RefinementStore:
                 for chart, pairs in manifest.get("blocks", {}).items()
             }
             missing = {
-                chart: [pair for pair in pairs if pair not in prepared.get(chart, set())]
+                chart: [
+                    (row, col)
+                    for row, col in pairs
+                    if (row, col) not in prepared.get(chart, set())
+                    or not conditioning_block_path(cond_dir, chart, row, col).is_file()
+                ]
                 for chart, pairs in needed.items()
             }
             missing = {chart: pairs for chart, pairs in missing.items() if pairs}
@@ -423,6 +430,7 @@ class RefinementStore:
         profile_id: str,
         provider: TileProvider,
         cache_tiles: bool = True,
+        persist_new_tiles: bool = True,
     ) -> tuple[np.ndarray, int, int]:
         cell_r, cell_c = chart.latlon_to_cell(lat_deg, lon_deg)
         # Unwrap longitude cells for belts crossing the antimeridian
@@ -451,7 +459,7 @@ class RefinementStore:
                 else:
                     r0, c0, r1, c1 = self.tile_bounds_cells(tr, norm_tc)
                     tile_arr, prov = provider(chart, tr, norm_tc, r0, c0, r1, c1)
-                    if cache_tiles:
+                    if cache_tiles and persist_new_tiles:
                         self.put_tile(
                             tier_id,
                             profile_id,
@@ -486,6 +494,7 @@ class RefinementStore:
         blend_boundaries: bool = True,
         band_km: float = 20.0,
         cache_tiles: bool = True,
+        persist_new_tiles: bool = True,
     ) -> WindowQueryResult:
         """Query an arbitrary tangent-plane window, reusing cached tiles on disk.
 
@@ -520,6 +529,7 @@ class RefinementStore:
                 profile_id=profile_id,
                 provider=provider,
                 cache_tiles=cache_tiles,
+                persist_new_tiles=persist_new_tiles,
             )
             return WindowQueryResult(elev, t_lat, t_lon, (primary,), hits, comp)
 
@@ -535,6 +545,7 @@ class RefinementStore:
                 profile_id=profile_id,
                 provider=provider,
                 cache_tiles=cache_tiles,
+                persist_new_tiles=persist_new_tiles,
             )
             return WindowQueryResult(elev, t_lat, t_lon, (active[0],), hits, comp)
 
@@ -554,6 +565,7 @@ class RefinementStore:
                 profile_id=profile_id,
                 provider=provider,
                 cache_tiles=cache_tiles,
+                persist_new_tiles=persist_new_tiles,
             )
             w = weights[cid]
             accum += w * part

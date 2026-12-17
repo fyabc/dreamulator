@@ -9,6 +9,7 @@ import { defaultTerrainSeed, type TerrainRecipe } from './terrainRecommendation'
 import { yieldTerrainTask } from './terrainScheduling'
 import type { LatentBatchSize } from './terrainBatch'
 import { createTerrainPipelineCache, loadTerrainPipelineManifest } from './terrainPipelineCache'
+import { repositoryTilePixels, repositoryTilePlan, type RepositoryTile } from '../../td-core/tdWindow'
 import { coarseArea, coarseStride, conditioningPadding, createTerrainNoiseCache, decoderInputArea, decoderSize, decoderStride,
   latentArea, latentScale, latentStride, makeTerrainPlan, stitchTiles, synthesisPadding, terrainNoise, tileKey, tileSize,
   type Rect, type Tile } from './terrainTiles'
@@ -27,13 +28,14 @@ export type TerrainRefinementResult = {
 
 export type TerrainStage = 'coarse' | 'base' | 'decoder'
 type ModelSource = 'network' | 'cache'
-export type TerrainProgress =
+export type TerrainProgress = (
   | { phase: 'prepare' | 'manifest' | 'runtime' | 'finalize' | 'blend'; stage?: never }
   | { phase: 'download' | 'cacheRead'; stage: TerrainStage; received: number; total: number }
   | { phase: 'verify' | 'cacheWrite' | 'merge'; stage: TerrainStage }
   | { phase: 'initialize'; stage: TerrainStage; reusable: boolean }
   | { phase: 'compile'; stage: TerrainStage; done: number; total: number }
   | { phase: 'tiles'; stage: TerrainStage; done: number; total: number; inference?: CoarseInferenceProgress }
+) & { repository?: { done: number; total: number } }
 
 type AssetProgress = {
   bytes: number
@@ -242,12 +244,18 @@ export async function refineTerrain(
   origin?: { row: number; col: number },
   spanKmY = spanKm,
   latentBatchSize: LatentBatchSize = 1,
+  repositoryTile?: RepositoryTile,
 ): Promise<TerrainRefinementResult> {
   if (running) throw new Error('TD is already running')
   running = true
   try {
     const { seed, residualGain } = recipe
-    const plan = makeTerrainPlan(spanKm, coarseKm, origin, spanKmY)
+    const fixedPlan = repositoryTile && repositoryTilePlan(repositoryTile)
+    const plan = fixedPlan ?? makeTerrainPlan(spanKm, coarseKm, origin, spanKmY)
+    const conditionOrigin = fixedPlan
+      ? { row: fixedPlan.conditioning.top, col: fixedPlan.conditioning.left }
+      : origin
+    if (fixedPlan && !conditioning) throw new Error('Missing repository tile conditioning')
     const conditions = conditioning ?? prepareTerrainConditions(input, spanKm, undefined, coarseKm, spanKmY)
     const noiseCache = createTerrainNoiseCache()
     progress({ phase: 'manifest' })
@@ -319,7 +327,7 @@ export async function refineTerrain(
       for (const tile of plan.coarse) {
         const initial = noiseCache.sample(seed + 1, tile.row * coarseStride, tile.col * coarseStride, tileSize, 6)
           .map((value) => value * manifest.sigmaMax)
-        const condition = coarseCondition(conditions, tile, sea, manifest, seed, plan.origin, noiseCache.sample)
+        const condition = coarseCondition(conditions, tile, sea, manifest, seed, conditionOrigin, noiseCache.sample)
         const values = await sampleCoarseTile(ort.Tensor, session, manifest, condition, initial, signal, reportInference)
         const area = tileSize * tileSize
         for (let index = 0; index < values.length; index++) {
@@ -418,6 +426,15 @@ export async function refineTerrain(
     if (recipe.method === 'blend') {
       progress({ phase: 'blend' })
       result.raster = await blendTerrain(input, donor, spanKm / plan.sizeX, recipe.preserveKm, sea, () => yieldTerrainTask(signal))
+    }
+    if (fixedPlan) {
+      const side = repositoryTilePixels
+      const values = new Float32Array(side * side)
+      for (let row = 0; row < side; row++) {
+        const offset = (row + fixedPlan.halo) * result.raster.width + fixedPlan.halo
+        values.set(result.raster.values.subarray(offset, offset + side), row * side)
+      }
+      result.raster = { width: side, height: side, values }
     }
     return result
   } finally { running = false }

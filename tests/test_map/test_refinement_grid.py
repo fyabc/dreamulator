@@ -123,7 +123,8 @@ def test_build_save_load_global_conditioning_and_checksum_guard(tmp_path: Path) 
     grid, fields, manifest = build_global_conditioning(planet_dir, output_dir=out_dir)
     assert manifest["schema"] == SCHEMA_VERSION
     assert manifest["truth_sha256"] == truth_meta["sha256"]
-    assert manifest["climate_sha256"] == "abc123"
+    climate_bytes = t_mon.astype("<f8").tobytes() + p_mon.astype("<f8").tobytes()
+    assert manifest["climate_sha256"] == hashlib.sha256(climate_bytes).hexdigest()
     assert set(fields.keys()) == {"eq", "mid_n", "mid_s", "pole_n", "pole_s"}
     for spec in grid.charts:
         for ch in CHANNEL_NAMES:
@@ -208,6 +209,18 @@ def test_prepare_conditioning_blocks_materializes_only_requested_tiles(tmp_path:
     )
     assert again["blocks"] == {"eq": [[2, 3], [2, 4]]}
     assert load_blocks_manifest(out_dir) == again
+    missing = conditioning_block_path(out_dir, "eq", 2, 3)
+    missing.unlink()
+    prepare_conditioning_blocks(
+        planet_dir,
+        blocks={"eq": [(2, 3)]},
+        output_dir=out_dir,
+        coarse_km=23.0,
+        output_m=89.84,
+        pixels_per_cell=256,
+        tile_cells=4,
+    )
+    assert missing.is_file()
 
 
 def test_resolve_conditioning_dir_reuses_matching_truth_field(tmp_path: Path) -> None:

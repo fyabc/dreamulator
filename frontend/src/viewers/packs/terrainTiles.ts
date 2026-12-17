@@ -1,20 +1,22 @@
 import { terrainConditionSide } from './terrainConditions'
 import { coveringTiles, makeStagePlan, square, tileKey, type Rect, type Tile } from '../../td-core/tdWindow.ts'
+import { recipe } from '../../td-core/tdRecipe.ts'
 
 export type { Rect, Tile } from '../../td-core/tdWindow.ts'
 export { coveringTiles, square, unionTiles, tileKey } from '../../td-core/tdWindow.ts'
 
-export const minTerrainSpanKm = 45
-export const maxTerrainSpanKm = 184
-const pixelsPerCell = 256
-export const conditioningPadding = 64
-export const latentScale = 8
-export const synthesisPadding = 6 * latentScale
-export const tileSize = 64
-export const coarseStride = 48
-export const latentStride = 32
-export const decoderSize = 512
-export const decoderStride = 384
+const stage = recipe.browserStage
+export const minTerrainSpanKm = stage.minSpanKm
+export const maxTerrainSpanKm = stage.maxSpanKm
+const pixelsPerCell = recipe.pixelsPerCell
+export const conditioningPadding = recipe.edgePaddingCells
+export const latentScale = stage.latentScale
+export const synthesisPadding = stage.synthesisPaddingCells * latentScale
+export const tileSize = stage.tileSize
+export const coarseStride = stage.coarseStride
+export const latentStride = stage.latentStride
+export const decoderSize = stage.decoderSize
+export const decoderStride = stage.decoderStride
 
 export function latentArea({ row, col }: Tile) {
   return square(row * latentStride, col * latentStride, tileSize)

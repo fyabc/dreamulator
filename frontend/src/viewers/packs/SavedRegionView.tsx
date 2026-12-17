@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { isStaticMode } from '../../api/mode'
 import RegionElevationDownload from '../../components/map/RegionElevationDownload'
 import SaveProjectResult, { projectButton } from '../../components/projects/SaveProjectResult'
 import { elevationSource, openProjectRaster, type ElevationSource, type ProjectLayer } from '../../projects/elevationProject'
@@ -107,7 +106,7 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
   }
 
   const unreadable = sourceRaster.isError || result.isError
-  const canRefine = layer.kind === 'elevation-source' && isStaticMode()
+  const canRefine = layer.kind === 'elevation-source'
   const choices = matches?.map(({ layer }) => ({ name: layer.id, label: layer.name }))
   if (temporary) choices?.unshift({ name: currentBrowserRefinement, label: map('packs.results.currentBrowser') })
   return <RegionMapWorkspace backTo={backTo} backLabel={backLabel} backRef={focusReturn} subtitle={layer.name}
