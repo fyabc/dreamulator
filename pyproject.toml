@@ -108,7 +108,20 @@ packages = ["src/dreamulator"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "frontend/src/climate-core" = "dreamulator/_node_climate/climate-core"
+"frontend/src/eps/cloudLongwave.ts" = "dreamulator/_node_climate/eps/cloudLongwave.ts"
+"frontend/src/eps/cloudShortwave.ts" = "dreamulator/_node_climate/eps/cloudShortwave.ts"
+"frontend/src/eps/columnDiffusion.ts" = "dreamulator/_node_climate/eps/columnDiffusion.ts"
+"frontend/src/eps/moistColumn.ts" = "dreamulator/_node_climate/eps/moistColumn.ts"
+"frontend/src/eps/precipitationPhase.ts" = "dreamulator/_node_climate/eps/precipitationPhase.ts"
+"frontend/src/eps/radiativePaths.ts" = "dreamulator/_node_climate/eps/radiativePaths.ts"
+"frontend/src/eps/seaIce.ts" = "dreamulator/_node_climate/eps/seaIce.ts"
+"frontend/src/eps/sigmaColumn.ts" = "dreamulator/_node_climate/eps/sigmaColumn.ts"
 "frontend/src/eps/stellarForcing.ts" = "dreamulator/_node_climate/eps/stellarForcing.ts"
+"frontend/src/eps/stockBoundaryLayer.ts" = "dreamulator/_node_climate/eps/stockBoundaryLayer.ts"
+"frontend/src/eps/stockLongwave.ts" = "dreamulator/_node_climate/eps/stockLongwave.ts"
+"frontend/src/eps/stockShortwave.ts" = "dreamulator/_node_climate/eps/stockShortwave.ts"
+"frontend/src/eps/stockThermodynamics.ts" = "dreamulator/_node_climate/eps/stockThermodynamics.ts"
+"frontend/src/eps/stratiformCloud.ts" = "dreamulator/_node_climate/eps/stratiformCloud.ts"
 "frontend/src/td-core" = "dreamulator/_node_td/td-core"
 "frontend/src/voxel-core" = "dreamulator/_node_voxel/voxel-core"
 

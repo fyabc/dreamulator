@@ -1024,6 +1024,8 @@ def load_climate_monthly(map_dir: Path) -> tuple[np.ndarray, np.ndarray]:
             )
     with path.open("rb") as f:
         d = msgpack.unpackb(f.read())
+    if d.get("time_kind") in ("steady", "solar-day-phase"):
+        raise FileNotFoundError(f"orbital-month climate series missing under {map_dir}")
     n, m = int(d["num_cells"]), int(d["months"])
 
     def deq(prefix: str) -> np.ndarray:
@@ -1136,6 +1138,9 @@ def export_climate_layers(
             ).get("sha256")
     if climate_solver is not None:
         climate_meta["climate_solver"] = climate_solver
+    fast_route = getattr(mesh, "_fast_climate_route", None)
+    if fast_route is not None:
+        climate_meta["fast_climate"] = fast_route
     meta_path = output_dir / "climate_metadata.json"
     with meta_path.open("w", encoding="utf-8") as _f:
         json.dump(climate_meta, _f, indent=2)

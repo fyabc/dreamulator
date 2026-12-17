@@ -13,6 +13,8 @@ export interface ClimateInput extends LegacyClimateRadiation {
   co2MoleFraction: number | null
   periapsisSolarLongitudeDeg: number
   epochMeanAnomalyDeg: number | null
+  substellarLongitudeAtEpochDeg?: number | null
+  backgroundAtmosphere?: 'other' | null
 }
 
 interface LegacyClimateRadiation {

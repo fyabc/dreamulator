@@ -36,7 +36,7 @@ class TrialUnavailableError(ValueError):
 class TrialForcing(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    axial_tilt_deg: float | None = Field(default=None, ge=0, le=90)
+    axial_tilt_deg: float | None = Field(default=None, ge=0, le=180)
     rotation_period_days: float | None = Field(default=None, gt=0)
     albedo: float | None = Field(default=None, ge=0, le=1)
     greenhouse_warming_k: float | None = Field(default=None, ge=0)
@@ -111,6 +111,7 @@ class TrialInputs(BaseModel):
     forcing: TrialForcing
     radius_km: float
     climate_input: ClimateInput | None = None
+    fast_climate: dict[str, str | int] | None = None
 
 
 @dataclass(frozen=True)
@@ -310,6 +311,10 @@ def compute_trial(
         climate_input=physical,
         mesh_path=source.mesh_path,
     )
+    trial_inputs.fast_climate = getattr(mesh, "_fast_climate_route", None)
+    (output / "inputs.json").write_text(
+        trial_inputs.model_dump_json(by_alias=True), encoding="utf-8"
+    )
     phase("export")
     save_cvt_mesh(output / MESH_FILENAME, mesh)
     export_climate_layers(
@@ -329,6 +334,7 @@ def compute_trial(
         summary["climate_source"] = "engine"
         summary["climate_solver"] = "orogen"
         summary["climate_input"] = physical.model_dump(by_alias=True)
+        summary["fast_climate"] = getattr(mesh, "_fast_climate_route", None)
         (output / "climate_summary.yaml").write_text(
             yaml.safe_dump(summary, allow_unicode=True), encoding="utf-8"
         )

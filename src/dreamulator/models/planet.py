@@ -92,7 +92,15 @@ class Planet(BaseModel):
     radius: EarthRadius
 
     rotation_period_days: Day = Field(default=1.0, description="Sidereal rotation period")
-    axial_tilt_deg: float = Field(default=23.4, ge=0, le=90, description="Axial obliquity")
+    axial_tilt_deg: float = Field(
+        default=23.4, ge=0, le=180, description="Directed axial obliquity"
+    )
+    substellar_longitude_at_epoch_deg: float | None = Field(
+        default=None,
+        ge=-180,
+        le=180,
+        description="East-positive longitude of the star at the epoch",
+    )
     albedo: float = Field(default=0.3, ge=0, le=1, description="Bond albedo")
 
     atmosphere: Atmosphere | None = None

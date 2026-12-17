@@ -26,6 +26,7 @@ def test_registry_loads_the_first_slice() -> None:
     assert set(by_id) == {
         "planet.axial_tilt_deg",
         "planet.rotation_period_days",
+        "planet.substellar_longitude_at_epoch_deg",
         "planet.albedo",
         "planet.greenhouse_warming_k",
     }
@@ -39,6 +40,7 @@ def test_parameters_for_group_keeps_registry_order() -> None:
     climate = parameters_for_group(Layer.CLIMATE)
     assert [parameter.id for parameter in astronomy] == [
         "planet.axial_tilt_deg",
+        "planet.substellar_longitude_at_epoch_deg",
         "planet.rotation_period_days",
     ]
     assert [parameter.id for parameter in climate] == [

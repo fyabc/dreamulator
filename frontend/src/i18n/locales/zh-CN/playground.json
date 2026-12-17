@@ -426,6 +426,9 @@
     },
     "error": {
       "climate_invalid_period": "气候计算需要有效且大于零的自转周期和绕恒星公转周期。",
+      "climate_fast_orbit_range": "当前快速气候暂不支持这组自转和轨道参数。可尝试使用 EPS。",
+      "climate_fast_radiation_range": "显式昼夜计算需要类地参照大气。",
+      "climate_fast_epoch_longitude": "请设置历元的恒星直射经度。",
       "climate_stellar_synchronous": "当前模型尚不支持被恒星潮汐锁定的天体。这类气候需要分别计算昼面和夜面。",
       "climate_legacy_sub_planet": "快速气候目前无法计算已保存的母行星增温。请移除该设置后再运行。",
       "climate_legacy_radiation": "快速气候目前无法使用已保存的邦德反照率或等效温室增温覆盖值。请移除这些覆盖值，温室效应改用大气 CO₂ 含量设定。",

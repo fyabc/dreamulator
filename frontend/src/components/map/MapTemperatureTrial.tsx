@@ -130,9 +130,9 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
   const displayedEps = epsLocked && epsDemo?.runEnvironment ? epsTrialDefaults(epsDemo.runEnvironment) : epsParameters
   const validFast = fastParameters !== null && validClimateTrialParameters(fastParameters)
   const fastBlocker = validFast && inputs.data
-    ? fastParameters.axial_tilt_deg > 90 ? 'fast_obliquity_range' : fastClimateBlocker(
+    ? fastClimateBlocker(
         fastParameters.rotation_period_days, inputs.data.orbital_period_days,
-        inputs.data.co2_mole_fraction, inputs.data.climate_input,
+        inputs.data.co2_mole_fraction, inputs.data.climate_input, fastParameters.axial_tilt_deg,
       )
     : null
   const epsBlocker = epsEnvironment ? epsTrialBlocker(epsEnvironment) : null

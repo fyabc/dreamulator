@@ -265,6 +265,7 @@ def run_pipeline(
         _elapsed = _time.time() - _t0
         upstream_ran = True
         results.append(result)
+        metadata = getattr(result, "metadata", None) or {}
         if on_progress:
             on_progress(
                 PipelineEvent(
@@ -272,6 +273,7 @@ def run_pipeline(
                     engine.layer,
                     StageState.SUCCEEDED if result.success else StageState.FAILED,
                     errors=tuple(result.warnings) if not result.success else (),
+                    warning=metadata.get("climate_warning"),
                 )
             )
 
@@ -281,7 +283,6 @@ def run_pipeline(
             "wall_seconds": round(_elapsed, 3),
             "success": bool(result.success),
         }
-        metadata = getattr(result, "metadata", None) or {}
         stages = metadata.get("stage_timings") or metadata.get("phase_timings")
         if isinstance(stages, dict):
             record["stages"] = {k: round(float(v), 3) for k, v in stages.items()}

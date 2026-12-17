@@ -10,9 +10,22 @@
       },
       "type": "number",
       "unit": "deg",
-      "range": { "minimum": 0, "maximum": 90 },
+      "range": { "minimum": 0, "maximum": 180 },
       "consumers": ["astronomy", "geological", "climate"],
       "note": "Astronomy catalog metadata; geological polar ice sheets; climate seasons."
+    },
+    {
+      "id": "planet.substellar_longitude_at_epoch_deg",
+      "group": "astronomy",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "substellar_longitude_at_epoch_deg"]
+      },
+      "type": "number",
+      "unit": "deg",
+      "range": { "minimum": -180, "maximum": 180 },
+      "consumers": ["climate"],
+      "note": "East-positive longitude of the star at the epoch used for explicit daylight maps."
     },
     {
       "id": "planet.rotation_period_days",

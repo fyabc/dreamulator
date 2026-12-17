@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from rich.console import Console
@@ -35,7 +35,7 @@ _ROWS = 180
 _MONTHS = 12
 _PACKAGE = Path(__file__).resolve().parents[1]
 _console = Console()
-type FastGridSolver = Callable[[np.ndarray, dict[str, object]], tuple[np.ndarray, dict[str, float]]]
+type FastGridSolver = Callable[[np.ndarray, dict[str, object]], tuple[np.ndarray, dict[str, Any]]]
 
 
 def fast_climate_runtime() -> str | None:
@@ -44,10 +44,10 @@ def fast_climate_runtime() -> str | None:
 
 
 def _core_path() -> Path:
-    packaged = _PACKAGE / "_node_climate" / "climate-core" / "orogenGridExchange.ts"
+    packaged = _PACKAGE / "_node_climate" / "climate-core" / "fastClimateExchange.ts"
     if packaged.is_file():
         return packaged
-    checkout = _PACKAGE.parents[1] / "frontend" / "src" / "climate-core" / "orogenGridExchange.ts"
+    checkout = _PACKAGE.parents[1] / "frontend" / "src" / "climate-core" / "fastClimateExchange.ts"
     if checkout.is_file():
         return checkout
     raise ValueError("The shared TypeScript climate module is missing from this installation")
@@ -107,8 +107,6 @@ def _monthly_mesh_fields(
     rows = np.minimum(_ROWS - 1, ((90 - lat) * _ROWS / 180).astype(int))
     columns = (((lon + 180) % 360) * _COLUMNS / 360).astype(int)
     nearest = rows * _COLUMNS + columns
-    phase_index = (np.arange(_MONTHS) + int(equinox_month)) % _MONTHS
-    fraction = equinox_month % 1
     divisor = np.where(empty, 1.0, areas)[:, None]
 
     def project(values: np.ndarray) -> np.ndarray:
@@ -116,6 +114,10 @@ def _monthly_mesh_fields(
         mapped[empty] = values[:, nearest[empty]].T
         return mapped.astype(np.float32)
 
+    if equinox_month == 0:
+        return [project(field) for field in monthly], project(annual)
+    phase_index = (np.arange(_MONTHS) + int(equinox_month)) % _MONTHS
+    fraction = equinox_month % 1
     fields = [
         project((1 - fraction) * field[phase_index] + fraction * field[(phase_index + 1) % _MONTHS])
         for field in monthly
@@ -158,22 +160,32 @@ def solve_fast_climate(
     packed, metadata = solve_grid(
         surface, _forcing(config, planet, seed, co2_mole_fraction, climate_input)
     )
-    points = _ROWS * _COLUMNS
-    if packed.size != (7 * _MONTHS + 1) * points or not np.isfinite(packed).all():
-        raise ValueError("Invalid grid returned by the TypeScript climate core")
-    fields = packed[:-points].reshape(7, _MONTHS, points)
-    carried_temperature = packed[-points:]
     exchange_seconds = time.perf_counter() - start
     if on_project is not None:
         on_project()
     start = time.perf_counter()
+    mesh._fast_climate_route = {  # type: ignore[attr-defined]
+        "route": metadata.get("route", "daily-mean"),
+        "version": metadata.get("routeVersion", 1),
+    }
+    if isinstance(metadata.get("warning"), str):
+        mesh._fast_climate_route["warning"] = metadata["warning"]  # type: ignore[attr-defined]
+    points = _ROWS * _COLUMNS
+    explicit = metadata.get("route") in ("fixed-star", "moving-star")
+    monthly_size = 7 * _MONTHS * points
+    expected_size = monthly_size + (2 if explicit else 1) * points
+    if packed.size != expected_size or not np.isfinite(packed).all():
+        raise ValueError("Invalid grid returned by the TypeScript climate core")
+    fields = packed[:monthly_size].reshape(7, _MONTHS, points)
+    carried_temperature = packed[monthly_size : monthly_size + points]
+    reference_height = packed[-points:] if explicit else surface[1]
     anomaly = band_ocean_anomaly(
         fields[2].reshape(_MONTHS, _ROWS, _COLUMNS),
         (1 - surface[0]).reshape(_ROWS, _COLUMNS),
     ).reshape(_MONTHS, -1)
     monthly, static = _monthly_mesh_fields(
         np.concatenate((fields, anomaly[None]), axis=0),
-        np.stack((surface[1], carried_temperature)),
+        np.stack((reference_height, carried_temperature)),
         footprints,
         mesh,
         float(metadata["orogenEquinoxMonth"]),
@@ -213,7 +225,7 @@ def node_grid_solver(node: str) -> FastGridSolver:
 
     def solve_grid(
         surface: np.ndarray, forcing: dict[str, object]
-    ) -> tuple[np.ndarray, dict[str, float]]:
+    ) -> tuple[np.ndarray, dict[str, Any]]:
         with TemporaryDirectory(prefix="dreamulator-climate-") as tmp:
             directory = Path(tmp)
             surface.astype("<f8", copy=False).tofile(directory / "surface.f64")

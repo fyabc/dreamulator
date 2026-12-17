@@ -565,6 +565,8 @@ def build(
     for r in results:
         if r.success:
             console.print(f"  [green]+[/green] {r.engine_name}")
+            if r.metadata.get("climate_warning"):
+                console.print(f"      [yellow]{r.warnings[-1]}[/yellow]")
         else:
             console.print(f"  [red]x[/red] {r.engine_name}")
             for w in r.warnings:

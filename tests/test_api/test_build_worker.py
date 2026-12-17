@@ -28,6 +28,7 @@ def test_pipeline_event_json_roundtrip() -> None:
         errors=("warn1",),
         step=EngineStep(name="cvt", completed=3, total=10, pass_number=2, plan=("cvt", "plates")),
         planned_steps=("cvt", "plates"),
+        warning="climate_fast_orbit_approximation",
     )
     restored = deserialize_pipeline_event(serialize_pipeline_event(ev))
     assert restored == ev

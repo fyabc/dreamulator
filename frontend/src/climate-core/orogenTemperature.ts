@@ -9,6 +9,7 @@ import {
 } from './orogenMoisture.ts'
 import { applyCoastalTemperature, applyLocalSeasonalTemperature, monthlyOceanIce } from './orogenLocalTemperature.ts'
 import { iceAlbedosUnderStellarSpectrum, temperatureAlbedoAnomaly } from './orogenAlbedo.ts'
+import { openOceanSpectralAlbedo } from './orogenOceanAlbedo.ts'
 import { dailySolarWm2, resolveOrogenPlanet, seasonSolarPosition, type OrogenPlanet } from './orogenPlanet.ts'
 import { co2RadiativeForcingWm2 } from './orogenGreenhouse.ts'
 import { snowConductanceWm2K, snowInversionC } from './orogenSnowInversion.ts'
@@ -26,6 +27,8 @@ export interface OrogenTemperatureInput {
   seed?: number
   /** The intercomparison can prescribe a reflectivity anomaly and switch phase-change feedback off. */
   albedoAnomaly?: Float64Array
+  /** Optional monthly absorbed shortwave perturbation in W/m² on the same grid. */
+  absorbedShortwaveAdjustmentWm2?: Float64Array
   snowIce?: boolean
   initial?: OrogenTemperatureState
   /** Surface heat convergence from the ocean stage, with monthly samples at mid-month. */
@@ -37,6 +40,7 @@ export interface OrogenTemperatureInput {
   localLandSeasons?: boolean
   /** Diagnose the shallow perennial-snow inversion for the reported 2 m air temperature. */
   diagnoseSnowInversion?: boolean
+  measureSeasonalHeatLedger?: boolean
   planet?: Partial<OrogenPlanet>
 }
 
@@ -45,6 +49,19 @@ export interface OrogenTemperatureState {
   cycle: SeasonalTemperature
   snowFraction: Float64Array
   perennialFraction: Float64Array
+}
+
+/** Global annual terms from the final frozen-forcing solve, in W/m² unless marked C. */
+export interface OrogenAnnualHeatLedger {
+  absorbedShortwaveWm2: number
+  oceanHeatConvergenceWm2: number
+  seasonalWindHeatingWm2: number
+  horizontalHeatSinkWm2: number
+  outgoingLongwaveBeforeRelaxationWm2: number
+  outgoingLongwaveAfterRelaxationWm2: number
+  linearResidualWm2: number
+  /** Temperature correction relative to the relaxed radiative state, before export interpolates months. */
+  monthlyNearSurfaceMinusRadiativeC: number
 }
 
 const months = 12
@@ -77,12 +94,14 @@ function relaxTemperature(next: SeasonalTemperature, previous: SeasonalTemperatu
 /** Reconstruct sea-level and near-surface temperatures with prescribed ocean heat and snow feedback. */
 export function solveOrogenTemperature(input: OrogenTemperatureInput) {
   const { columns, landFraction, meanLandHeightKm, initial, oceanHeat, wind,
-    rainMmPerMonth, windBelts } = input
+    rainMmPerMonth, windBelts, absorbedShortwaveAdjustmentWm2 } = input
   const points = landFraction.length
   const rows = points / columns
   const iceEnabled = input.snowIce ?? true
   if (!Number.isInteger(columns) || columns < 3 || !Number.isInteger(rows) || rows < 1
       || meanLandHeightKm.length !== points || (input.albedoAnomaly && input.albedoAnomaly.length !== points)
+      || (absorbedShortwaveAdjustmentWm2 && (absorbedShortwaveAdjustmentWm2.length !== months * points
+        || absorbedShortwaveAdjustmentWm2.some(value => !Number.isFinite(value))))
       || (oceanHeat?.annualWm2 && oceanHeat.annualWm2.length !== points)
       || (oceanHeat?.monthlyWm2 && oceanHeat.monthlyWm2.length !== months * points)
       || (oceanHeat?.carriedC && oceanHeat.carriedC.length !== points)
@@ -117,6 +136,11 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
   }
   const sunlight = Array.from({ length: months }, (_, month) => sunByLatitude(month))
   const midmonthSun = Array.from({ length: months }, (_, month) => sunByLatitude(month + 0.5))
+  const oceanSpectralAlbedo = openOceanSpectralAlbedo(planet)
+  const oceanAlbedoOffsets = Array.from({ length: months }, (_, month) => {
+    const { declination } = seasonSolarPosition(planet, obliquity, month)
+    return latitude.map(phi => oceanSpectralAlbedo(phi, declination))
+  })
   const elevation = meanLandHeightKm.map(value => Number.isFinite(value) ? Math.max(0, value) : 0)
   const initialMean = latitude.map((_, row) => {
     const absorbed = sunlight.reduce((sum, month) => sum + month[row] * (1 - baseAlbedo[row]) / months, 0)
@@ -145,6 +169,16 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
   const capacity = new Float64Array(points)
   const seasonalSlope = input.evaporativeDamping === false ? undefined : new Float64Array(points)
   const rounds = initial ? 2 : 4
+  const absorbedShortwaveWm2 = input.measureSeasonalHeatLedger ? new Float64Array(points) : undefined
+  const areaWeights = (input.measureSeasonalHeatLedger || absorbedShortwaveAdjustmentWm2) && latitude.map(phi => Math.cos(phi))
+  const shortwaveAreaWeights = absorbedShortwaveAdjustmentWm2 && areaWeights
+  const latitudeWeightSum = areaWeights ? areaWeights.reduce((sum, weight) => sum + weight, 0) : 0
+  const weightedMean = areaWeights && ((field: Float64Array) => field.reduce((sum, value, i) =>
+    sum + value * areaWeights[Math.floor((i % points) / columns)], 0) / (field.length / rows * latitudeWeightSum))
+  let appliedShortwaveAdjustmentSumWm2 = 0
+  let finalOceanHeatWeightedSum = 0
+  let finalSeasonalWindWeightedSum = 0
+  let finalOutgoingBeforeRelaxationWm2 = 0
   const preparedWind = wind ? prepareTemperatureWind(wind, rows, columns, planet.radiusM) : undefined
   const heatWind = wind?.seasonalTransport === false ? undefined : preparedWind
   const frozenFraction = (temperatureC: number) => iceEnabled ? smoothFraction(-temperatureC / 10) : 0
@@ -159,6 +193,7 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
     lapse[point] = 4.84 + (8 - 4.84) * perennial[point]
   }
   for (let round = 0; round < rounds; round++) {
+    const meanAbsorbed = round === rounds - 1 ? absorbedShortwaveWm2 : undefined
     seaIce.fill(0)
     iceCover.fill(0)
     for (let point = 0; point < points; point++) {
@@ -181,6 +216,7 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
         const snowCovered = Math.max(snow, perennial[point])
         const index = month * points + point
         const reflected = clearAlbedo
+          + (1 - land) * (1 - frozenOcean) * oceanAlbedoOffsets[month][row]
           + land * snowCovered * (snowAlbedo - clearAlbedo)
           + (1 - land) * frozenOcean * (denseIceAlbedo - clearAlbedo)
           + land * (1 - snowCovered) * (moisture.cloudAlbedo?.[index] ?? 0)
@@ -188,7 +224,19 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
           ? (oceanHeat.monthlyWm2[priorMonth * points + point] + oceanHeat.monthlyWm2[month * points + point]) / 2
           : oceanHeat?.annualWm2?.[point] ?? 0
         const windHeat = heatWind ? seasonalWindHeating(point, index, temperatures, columns, heatWind) : 0
-        forcing[index] = sunlight[month][row] * (1 - reflected) - outgoing + (1 - land) * marine + windHeat
+        const incident = sunlight[month][row]
+        let absorbedShortwave = incident * (1 - reflected)
+        if (absorbedShortwaveAdjustmentWm2 && shortwaveAreaWeights) {
+          const baseline = absorbedShortwave
+          absorbedShortwave = Math.max(0, Math.min(incident, absorbedShortwave + absorbedShortwaveAdjustmentWm2[index]))
+          if (round === rounds - 1) appliedShortwaveAdjustmentSumWm2 += shortwaveAreaWeights[row] * (absorbedShortwave - baseline)
+        }
+        if (meanAbsorbed && areaWeights) {
+          meanAbsorbed[point] += absorbedShortwave / months
+          finalOceanHeatWeightedSum += areaWeights[row] * (1 - land) * marine
+          finalSeasonalWindWeightedSum += areaWeights[row] * windHeat
+        }
+        forcing[index] = absorbedShortwave - outgoing + (1 - land) * marine + windHeat
         snowFraction[point] += snow / months
         seaIce[point] += frozenOcean / months
         iceCover[point] += (land * snow + (1 - land) * frozenOcean) / months
@@ -208,11 +256,22 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
       heatCapacityJm2K: capacity, netForcingWm2: forcing, longwaveSlopeWm2K: outgoingSlopeWm2K,
       seasonalSlopeWm2K: seasonalSlope, diffusivityWm2K: 0.65, advection: heatWind?.annual,
       iteration: { initial: cycle, relativeTolerance: round === rounds - 1 ? 1e-4 : 1e-3 },
+      measureHeatLedger: input.measureSeasonalHeatLedger && round === rounds - 1,
     })
+    if (meanAbsorbed && weightedMean) {
+      finalOutgoingBeforeRelaxationWm2 = outgoing + outgoingSlopeWm2K * weightedMean(next.meanC)
+    }
     if (initial || round > 0) relaxTemperature(next, cycle, 0.8)
     cycle = next
   }
 
+  // Use the temperature passed through the radiative feedback rounds, before
+  // the geographical and near-surface temperature diagnostics are applied.
+  const annualEnergy = absorbedShortwaveWm2 && {
+    absorbedShortwaveWm2,
+    outgoingLongwaveWm2: cycle.meanC.map(value => outgoing + outgoingSlopeWm2K * value),
+    seaIceFraction: seaIce.map((value, point) => value * (1 - landFraction[point])),
+  }
   if (input.localLandSeasons !== false || oceanHeat?.carriedC) {
     const inland = applyCoastalTemperature(cycle.meanC, landFraction, seaIce, columns,
       preparedWind?.annual, oceanHeat?.carriedC, planet.radiusM)
@@ -266,9 +325,29 @@ export function solveOrogenTemperature(input: OrogenTemperatureInput) {
     }
   }
   const state: OrogenTemperatureState = { cycle, snowFraction, perennialFraction: perennial }
+  const linear = cycle.heatLedger
+  let annualHeatLedger: OrogenAnnualHeatLedger | undefined
+  if (annualEnergy && linear && weightedMean) {
+    const outgoingAfterRelaxationWm2 = weightedMean(annualEnergy.outgoingLongwaveWm2)
+    annualHeatLedger = {
+      absorbedShortwaveWm2: weightedMean(annualEnergy.absorbedShortwaveWm2),
+      oceanHeatConvergenceWm2: finalOceanHeatWeightedSum / (months * columns * latitudeWeightSum),
+      seasonalWindHeatingWm2: finalSeasonalWindWeightedSum / (months * columns * latitudeWeightSum),
+      horizontalHeatSinkWm2: linear.globalMeanHorizontalHeatSinkWm2,
+      outgoingLongwaveBeforeRelaxationWm2: finalOutgoingBeforeRelaxationWm2,
+      outgoingLongwaveAfterRelaxationWm2: outgoingAfterRelaxationWm2,
+      linearResidualWm2: linear.globalMeanResidualWm2,
+      monthlyNearSurfaceMinusRadiativeC: weightedMean(monthlyNearSurfaceC)
+        - (outgoingAfterRelaxationWm2 - outgoing) / outgoingSlopeWm2K,
+    }
+  }
   let monthlySeaIceFraction: Float64Array | undefined
   return {
     monthlySeaLevelC, monthlyNearSurfaceC, monthlyInversionC, iceDomeHeightKm, iceCover, state, greenhouseForcingWm2,
+    annualEnergy, annualHeatLedger,
+    appliedShortwaveAdjustmentMeanWm2: shortwaveAreaWeights
+      ? appliedShortwaveAdjustmentSumWm2 / (months * columns * latitudeWeightSum)
+      : undefined,
     get monthlySeaIceFraction() {
       return monthlySeaIceFraction ??= iceEnabled
         ? monthlyOceanIce(cycle, landFraction, columns, planet)

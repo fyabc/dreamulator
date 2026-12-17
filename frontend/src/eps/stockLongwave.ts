@@ -1,4 +1,4 @@
-import { cloudLongwaveLayerTransmission, type CloudLongwaveColumn } from './cloudLongwave'
+import { cloudLongwaveLayerTransmission, type CloudLongwaveColumn } from './cloudLongwave.ts'
 
 const transmissionFloor = 1e-6
 /** Bound the path transmission away from the singular endpoints used in the layer formulas. */
@@ -43,7 +43,7 @@ export function stockClearLongwavePath(water: number, carbon: number, ozone: num
   const waterLines = water <= 0.01 ? waterLine(water) : waterAtJoin + 0.24 * Math.log10((water + 0.01) / 0.02)
   const waterAbsorption = Math.min(1, waterLines - Math.expm1(-continuum * water))
   const carbonAbsorption = carbon <= 1 ? carbonLine(carbon) : carbonAtJoin + 0.0546 * Math.log10(carbon)
-  const ozoneAbsorption = ozone <= 0.01 ? ozoneLine(ozone) : ozoneAtJoin + 0.0212 * Math.log10(ozone / 0.01)
+  const ozoneAbsorption = ozone === 0 ? 0 : ozone <= 0.01 ? ozoneLine(ozone) : ozoneAtJoin + 0.0212 * Math.log10(ozone / 0.01)
   const overlap = water <= 2 ? carbonWindow(water) : Math.max(0, windowAtJoin - 0.1196 * Math.log((water - 0.6931) / (2 - 0.6931)))
   return boundTransmission(1 - waterAbsorption - ozoneAbsorption - carbonAbsorption * overlap)
 }
@@ -102,12 +102,11 @@ export function stockLongwaveFluxes(upwardWPerM2: Float64Array, downwardWPerM2: 
     surfaceHeatingWPerM2: netDownwardWPerM2[ground], outgoingAtTopWPerM2: upwardWPerM2[0] }
 }
 
-/** Integrate stock longwave transfer through gases, clouds and the emitting surface. */
-export function solveStockLongwaveColumn(column: StockLongwaveColumn) {
-  const { interfacePressurePa: pressure, waterVaporMassFraction, ozoneMassFraction, surfaceEmissivity,
+/** Prepare gas columns independently of the radiation sources. */
+function prepareStockLongwaveClearPath(column: StockLongwaveColumn, centerPressure: Float64Array) {
+  const { interfacePressurePa: pressure, waterVaporMassFraction, ozoneMassFraction,
     gravityMPerS2, carbonDioxideMoleFraction, waterContinuumPerGPerCm2 } = column
-  const { center, face, skin, centerPressure, cloudLayer } = prepareStockLongwaveEmission(column)
-  const ground = center.length
+  const ground = centerPressure.length
   const count = ground + 1
   const water = new Float64Array(count)
   const carbon = new Float64Array(count)
@@ -122,9 +121,14 @@ export function solveStockLongwaveColumn(column: StockLongwaveColumn) {
     ozone[layer + 1] = ozone[layer] + (100 / 2.14) * ozoneMassFraction[layer] * weightedMass
   }
 
-  /** Evaluate the clear-sky transmission over the path between two interfaces. */
-  const clear = (upper: number, lower: number) => stockClearLongwavePath(water[lower] - water[upper], carbon[lower] - carbon[upper],
+  return (upper: number, lower: number) => stockClearLongwavePath(water[lower] - water[upper], carbon[lower] - carbon[upper],
     ozone[lower] - ozone[upper], waterContinuumPerGPerCm2)
+}
+
+/** Prepare optical paths independently of the radiation sources. */
+function prepareStockLongwavePaths(column: StockLongwaveColumn, centerPressure: Float64Array, cloudLayer: Float64Array) {
+  const count = centerPressure.length + 1
+  const clear = prepareStockLongwaveClearPath(column, centerPressure)
   const transmission = new Float64Array(count * count)
   const clearFromTop = new Float64Array(count)
   for (let upper = 0; upper < count; upper++) {
@@ -139,9 +143,58 @@ export function solveStockLongwaveColumn(column: StockLongwaveColumn) {
       transmission[upper * count + lower] = path
     }
   }
-  /** Read the combined cloudy and clear transmission from the interface matrix. */
-  const path = (upper: number, lower: number) => transmission[upper * count + lower]
+  return { path: (upper: number, lower: number) => transmission[upper * count + lower], clearFromTop }
+}
 
+/** Compute only the paths used by an isothermal column's boundary fluxes. */
+function createIsothermalBoundaryPlan(column: StockLongwaveColumn, centerPressure: Float64Array, cloudLayer: Float64Array) {
+  const clear = prepareStockLongwaveClearPath(column, centerPressure)
+  const layers = centerPressure.length
+  const fromTop = new Float64Array(layers + 1)
+  const toSurface = new Float64Array(layers + 1)
+  fromTop[0] = toSurface[layers] = 1
+  let product = 1
+  for (let i = 0; i < layers; i++) {
+    product *= cloudLayer[i]
+    fromTop[i + 1] = clear(0, i + 1) * product
+  }
+  toSurface[0] = fromTop[layers]
+  for (let i = 1; i < layers; i++) {
+    let suffix = 1
+    for (let j = i; j < layers; j++) suffix *= cloudLayer[j]
+    toSurface[i] = clear(i, layers) * suffix
+  }
+  const upWeight = cloudLayer.map((_, i) => fromTop[i] - fromTop[i + 1])
+  const downWeight = cloudLayer.map((_, i) => toSurface[i + 1] - toSurface[i])
+  const emission = new Float64Array(layers)
+  const { surfaceEmissivity } = column
+  const escape = fromTop[layers]
+  if (!Number.isFinite(escape) || upWeight.some(value => !Number.isFinite(value))
+    || downWeight.some(value => !Number.isFinite(value))) throw new RangeError('Invalid stock longwave transmission')
+  return (temperature: Float64Array, surfaceK: number) => {
+    if (temperature.length !== layers || !(surfaceK > 0 && Number.isFinite(surfaceK))) {
+      throw new RangeError('Invalid stock longwave temperature profile')
+    }
+    let downwardAtSurfaceWm2 = 0
+    for (let i = 0; i < layers; i++) {
+      emission[i] = 5.67e-8 * temperature[i] ** 4
+      if (!(temperature[i] > 0 && Number.isFinite(emission[i]))) throw new RangeError(`Invalid stock longwave layer ${i}`)
+      downwardAtSurfaceWm2 += downWeight[i] * emission[i]
+    }
+    const emitted = surfaceEmissivity * (5.67e-8 * surfaceK ** 4)
+    const reflected = (1 - surfaceEmissivity) * downwardAtSurfaceWm2
+    let outgoingAtTopWm2 = (emitted + reflected) * escape
+    for (let i = 0; i < layers; i++) outgoingAtTopWm2 += upWeight[i] * emission[i]
+    const surfaceHeatingWm2 = downwardAtSurfaceWm2 - emitted
+    return { downwardAtSurfaceWm2, outgoingAtTopWm2, surfaceHeatingWm2,
+      atmosphericHeatingWm2: -outgoingAtTopWm2 - surfaceHeatingWm2 }
+  }
+}
+
+/** Build each layer's directional source for the prepared optical paths. */
+function stockLongwaveSources(center: Float64Array, face: Float64Array,
+  clearFromTop: Float64Array, cloudLayer: Float64Array) {
+  const ground = center.length
   let priorClear = 1 - transmissionFloor
   const upwardSource = new Float64Array(ground)
   const downwardSource = new Float64Array(ground)
@@ -161,15 +214,60 @@ export function solveStockLongwaveColumn(column: StockLongwaveColumn) {
     }
   }
 
-  const downwardWPerM2 = Float64Array.from({ length: count }, (_, level) => downwardSource.subarray(0, level)
+  return { upwardSource, downwardSource }
+}
+
+/** Integrate stock longwave transfer through gases, clouds and the emitting surface. */
+export function solveStockLongwaveColumn(column: StockLongwaveColumn) {
+  const { surfaceEmissivity } = column
+  const { center, face, skin, centerPressure, cloudLayer } = prepareStockLongwaveEmission(column)
+  const { path, clearFromTop } = prepareStockLongwavePaths(column, centerPressure, cloudLayer)
+  const { upwardSource, downwardSource } = stockLongwaveSources(center, face, clearFromTop, cloudLayer)
+  const ground = center.length
+  const downwardWPerM2 = Float64Array.from({ length: ground + 1 }, (_, level) => downwardSource.subarray(0, level)
     .reduce((total, source, layer) => total + source * (path(layer + 1, level) - path(layer, level)), 0))
   const surfaceEmission = surfaceEmissivity * skin
   const reflected = (1 - surfaceEmissivity) * downwardWPerM2[ground]
-  const upwardWPerM2 = Float64Array.from({ length: count }, (_, level) => {
+  const upwardWPerM2 = Float64Array.from({ length: ground + 1 }, (_, level) => {
     if (level === ground) return surfaceEmission
     let flux = (surfaceEmission + reflected) * path(level, ground)
     for (let layer = level; layer < ground; layer++) flux += upwardSource[layer] * (path(level, layer) - path(level, layer + 1))
     return flux
   })
   return stockLongwaveFluxes(upwardWPerM2, downwardWPerM2)
+}
+
+/** Reuse fixed pressure, gas and cloud optics while a coarse thermal column iterates. */
+export function createStockLongwaveBoundaryPlan(column: StockLongwaveColumn,
+  layerEmission: 'stock' | 'isothermal' = 'stock') {
+  const basis = layerEmission === 'isothermal' ? column
+    : { ...column, interfacePressurePa: column.interfacePressurePa.slice(),
+      waterVaporMassFraction: column.waterVaporMassFraction.slice(), ozoneMassFraction: column.ozoneMassFraction.slice() }
+  const scratch = createStockLongwaveEmissionScratch(column.layerTemperatureK.length)
+  const { centerPressure, cloudLayer } = prepareStockLongwaveEmission(basis, scratch)
+  if (layerEmission === 'isothermal') return createIsothermalBoundaryPlan(basis, centerPressure, cloudLayer)
+  const { path, clearFromTop } = prepareStockLongwavePaths(basis, centerPressure, cloudLayer)
+  const fixedCloud = cloudLayer.slice()
+  const ground = column.layerTemperatureK.length
+  const toSpace = path(0, ground)
+  const { surfaceEmissivity } = column
+  return (layerTemperatureK: Float64Array, surfaceTemperatureK: number) => {
+    const { center, face, skin } = prepareStockLongwaveEmission({
+      ...basis, layerTemperatureK, surfaceTemperatureK, cloud: undefined,
+    }, scratch)
+    const { upwardSource, downwardSource } = stockLongwaveSources(center, face, clearFromTop, fixedCloud)
+    let downwardAtSurfaceWm2 = 0
+    for (let layer = 0; layer < ground; layer++) {
+      downwardAtSurfaceWm2 += downwardSource[layer] * (path(layer + 1, ground) - path(layer, ground))
+    }
+    const emitted = surfaceEmissivity * skin
+    const reflected = (1 - surfaceEmissivity) * downwardAtSurfaceWm2
+    let outgoingAtTopWm2 = (emitted + reflected) * toSpace
+    for (let layer = 0; layer < ground; layer++) {
+      outgoingAtTopWm2 += upwardSource[layer] * (path(0, layer) - path(0, layer + 1))
+    }
+    const surfaceHeatingWm2 = downwardAtSurfaceWm2 - emitted
+    return { downwardAtSurfaceWm2, outgoingAtTopWm2, surfaceHeatingWm2,
+      atmosphericHeatingWm2: -outgoingAtTopWm2 - surfaceHeatingWm2 }
+  }
 }

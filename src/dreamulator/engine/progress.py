@@ -40,3 +40,4 @@ class PipelineEvent:
     errors: tuple[str, ...] = ()
     step: EngineStep | None = None
     planned_steps: tuple[str, ...] | None = None
+    warning: str | None = None

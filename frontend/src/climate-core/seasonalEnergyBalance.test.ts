@@ -56,6 +56,41 @@ describe('zonal seasonal energy balance', () => {
 })
 
 describe('two-dimensional seasonal energy balance', () => {
+  it('measures the retained heat residual separately from unresolved seasonal forcing', () => {
+    const columns = 8
+    const points = 4 * columns
+    const netForcingWm2 = Float64Array.from({ length: 12 * points }, (_, index) => {
+      const phase = Math.floor(index / points) * 2 * Math.PI / 12
+      return 25 + 3 * Math.sin(phase) + 11 * Math.cos(3 * phase)
+    })
+    const { heatLedger } = solveSeasonalEnergyBalance({
+      netForcingWm2, heatCapacityJm2K: new Float64Array(points).fill(1e7), orbitalPeriodS,
+      longwaveSlopeWm2K, diffusivityWm2K: .65, longitude: { columns, diffusivityWm2K: .3 },
+      measureHeatLedger: true,
+    })
+    expect(heatLedger!.maxGlobalResidualWm2).toBeLessThan(1e-5)
+    expect(heatLedger!.maxLocalResidualWm2).toBeLessThan(1e-5)
+    expect(heatLedger!.maxGlobalOmittedForcingWm2).toBeCloseTo(11, 9)
+    expect(heatLedger!.omittedForcingRmsWm2).toBeCloseTo(11 / Math.sqrt(2), 9)
+    expect(heatLedger!.globalMeanHorizontalHeatSinkWm2).toBeCloseTo(0, 9)
+  })
+
+  it('keeps the global advection sink separate from a converged linear residual', () => {
+    const columns = 12
+    const points = 6 * columns
+    const longitude = (i: number) => 2 * Math.PI * (i % columns) / columns
+    const forcing = Float64Array.from({ length: 12 * points }, (_, i) => 20 + 15 * Math.cos(longitude(i)))
+    const { heatLedger } = solveSeasonalEnergyBalance({
+      netForcingWm2: forcing, heatCapacityJm2K: new Float64Array(points).fill(1e7),
+      orbitalPeriodS, longwaveSlopeWm2K, diffusivityWm2K: .65,
+      longitude: { columns, diffusivityWm2K: .3 }, measureHeatLedger: true,
+      advection: { eastMs: Float64Array.from({ length: points }, (_, i) => 2 * Math.sin(longitude(i))),
+        northMs: new Float64Array(points), velocityScale: 1e6 },
+    })
+    expect(heatLedger!.maxGlobalResidualWm2).toBeLessThan(1e-5)
+    expect(Math.abs(heatLedger!.globalMeanHorizontalHeatSinkWm2)).toBeGreaterThan(.1)
+  })
+
   it('balances annual energy across irregular heat stores on the full sphere', () => {
     const rows = 12
     const columns = 24

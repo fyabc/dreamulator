@@ -1,5 +1,5 @@
 import { LATENT_HEAT_J_PER_KG, tetensSaturation, TRIPLE_POINT_K, type MoistColumnLayer,
-  WATER_VAPOR_GAS_CONSTANT_J_PER_KG_K, WATER_VAPOR_HEAT_CAPACITY_J_PER_KG_K } from './moistColumn'
+  WATER_VAPOR_GAS_CONSTANT_J_PER_KG_K, WATER_VAPOR_HEAT_CAPACITY_J_PER_KG_K } from './moistColumn.ts'
 
 export const snowFusionHeatJPerKg = 333_700
 const t21PlaSimEvaporationGamma = 0.01

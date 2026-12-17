@@ -106,9 +106,16 @@ class MapManager:
     def find_map_artifact(self, planet_id: str, key: str) -> Path | None:
         """Find the first existing logical artifact across the map overlays."""
         for directory in self.map_overlay_dirs(planet_id):
-            path = PlanetLayout.for_planet(directory, planet_id).read_path(key)
+            layout = PlanetLayout.for_planet(directory, planet_id)
+            path = layout.read_path(key)
             if path is not None:
                 return path
+            if key in ("climate_yearly_msgpack", "climate_monthly_npz"):
+                metadata = layout.read_path("climate_metadata_json")
+                if metadata is not None:
+                    with metadata.open(encoding="utf-8") as stream:
+                        if json.load(stream).get("time_kind") in ("steady", "solar-day-phase"):
+                            return None
         return None
 
     def _map_derived_dir(self, planet_id: str, layer: str = "geological") -> Path | None:

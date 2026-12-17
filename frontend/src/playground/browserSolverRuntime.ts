@@ -12,10 +12,12 @@ export async function loadBrowserSolver(runtime: string, solver: string) {
 }
 
 export async function installBrowserGridSolver(py: PyodideInterface, progress: (stage: string) => void) {
-  const { fastGridForcing, solveOrogenGrid } = await import('../climate-core/orogenGridExchange')
-  py.globals.set('solve_orogen_grid', (forcing: string) => {
+  const { solveFastClimateGrid } = await import('../climate-core/fastClimateExchange')
+  const { resolveFastClimateRoute } = await import('../climate-core/fastClimateRoute')
+  py.globals.set('resolve_fast_climate_route', (input: string) => JSON.stringify(resolveFastClimateRoute(JSON.parse(input))))
+  py.globals.set('solve_fast_climate_grid', (forcing: string) => {
     const surface = new Uint8Array(py.FS.readFile('/surface.f64'))
-    const { packed, metadata } = solveOrogenGrid(fastGridForcing(JSON.parse(forcing)),
+    const { packed, metadata } = solveFastClimateGrid(JSON.parse(forcing),
       new Float64Array(surface.buffer), progress)
     py.FS.writeFile('/climate.f32', new Uint8Array(packed.buffer))
     return JSON.stringify(metadata)
@@ -24,11 +26,13 @@ export async function installBrowserGridSolver(py: PyodideInterface, progress: (
 import json, sys
 from pathlib import Path
 sys.path.insert(0, '/solver')
+from dreamulator.climate_support import install_fast_climate_router
+install_fast_climate_router(resolve_fast_climate_route)
 
 def solve_grid(surface, forcing):
     import numpy as np
     surface.astype('<f8', copy=False).tofile('/surface.f64')
-    metadata = json.loads(solve_orogen_grid(json.dumps(forcing, allow_nan=False)))
+    metadata = json.loads(solve_fast_climate_grid(json.dumps(forcing, allow_nan=False)))
     return np.fromfile('/climate.f32', dtype='<f4'), metadata
 `)
 }

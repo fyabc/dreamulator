@@ -31,7 +31,7 @@ function limitedEvaporation(water: number, potential: number): number {
 }
 
 /** Advance the bounded rain-out exponential, continuing its tangent past high humidity. */
-function excessRain(relativeHumidity: number, shape: number): number {
+export function excessRain(relativeHumidity: number, shape: number): number {
   return relativeHumidity < 1.5 ? Math.exp(shape * (relativeHumidity - 1))
     : Math.exp(shape * 0.5) * (1 + shape * (relativeHumidity - 1.5))
 }

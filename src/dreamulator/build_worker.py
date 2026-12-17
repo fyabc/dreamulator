@@ -42,6 +42,7 @@ def serialize_pipeline_event(event: PipelineEvent) -> dict[str, Any]:
         "state": event.state.value,
         "bootstrap": event.bootstrap,
         "errors": list(event.errors),
+        "warning": event.warning,
         "step": step_data,
         "planned_steps": list(event.planned_steps) if event.planned_steps is not None else None,
     }
@@ -67,6 +68,7 @@ def deserialize_pipeline_event(data: dict[str, Any]) -> PipelineEvent:
         state=StageState(str(data["state"])),
         bootstrap=bool(data.get("bootstrap", False)),
         errors=tuple(str(e) for e in data.get("errors", ())),
+        warning=data.get("warning"),
         step=step,
         planned_steps=tuple(planned_raw) if planned_raw is not None else None,
     )

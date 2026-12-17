@@ -12,11 +12,19 @@ export interface OrogenClimateInput extends Pick<OrogenTemperatureInput,
 export type OrogenClimateStage = 'initialTemperature' | 'initialCirculation' | 'coupledTemperature'
   | 'circulation' | 'precipitation' | 'finalTemperature'
 
+export interface OrogenClimateCoupling {
+  /** Apply the same monthly shortwave perturbation before circulation and in the final heat solve. */
+  absorbedShortwaveAdjustmentWm2?: Float64Array
+  measureSeasonalHeatLedger?: boolean
+}
+
 /** Run the reference coupling order on a prepared latitude-longitude surface. */
 export function solveOrogenClimate(
   input: OrogenClimateInput,
   onStage?: (stage: OrogenClimateStage) => void,
+  coupling?: OrogenClimateCoupling,
 ) {
+  const absorbedShortwaveAdjustmentWm2 = coupling?.absorbedShortwaveAdjustmentWm2
   onStage?.('initialTemperature')
   const dry = solveOrogenTemperature(input)
   onStage?.('initialCirculation')
@@ -26,7 +34,7 @@ export function solveOrogenClimate(
     monthlySeaIceFraction: dry.monthlySeaIceFraction, ...firstWind })
   onStage?.('coupledTemperature')
   const warm = solveOrogenTemperature({ ...input, initial: dry.state, wind: firstWind,
-    windBelts: firstWind.belts, oceanHeat: firstOcean })
+    windBelts: firstWind.belts, oceanHeat: firstOcean, absorbedShortwaveAdjustmentWm2 })
   onStage?.('circulation')
   const circulation = solveOrogenCirculation({ ...input, monthlyNearSurfaceC: warm.monthlyNearSurfaceC,
     monthlyInversionC: warm.monthlyInversionC, iceDomeHeightKm: warm.iceDomeHeightKm })
@@ -40,7 +48,7 @@ export function solveOrogenClimate(
   // Resolve the shallow inversion after the bulk atmospheric and moisture budgets.
   const temperature = solveOrogenTemperature({ ...input, initial: warm.state, wind: circulation,
     windBelts: circulation.belts, oceanHeat: ocean, rainMmPerMonth: precipitation.monthlyRainMm,
-    diagnoseSnowInversion: true })
+    diagnoseSnowInversion: true, absorbedShortwaveAdjustmentWm2, measureSeasonalHeatLedger: coupling?.measureSeasonalHeatLedger })
   const points = input.landFraction.length
   const anchors = new Float64Array(6 * points)
   for (let index = 0; index < 6; index++) {

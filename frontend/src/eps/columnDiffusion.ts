@@ -1,4 +1,4 @@
-import type { MoistColumnLayer } from './moistColumn'
+import type { MoistColumnLayer } from './moistColumn.ts'
 
 /** Solve the implicit exchange between adjacent layers for a capacity-weighted column field. */
 export function diffuseColumn(values: Float64Array, capacity: Float64Array, exchange: Float64Array) {

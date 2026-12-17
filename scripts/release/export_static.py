@@ -746,7 +746,9 @@ def _export_map_data(
                 )
 
         # Copy yearly climate descriptors (UCC-01), if present.
-        yearly_msgpack = _inherit("climate_yearly_msgpack")
+        yearly_msgpack = manager.find_map_artifact(planet_id, "climate_yearly_msgpack")
+        if yearly_msgpack is None:
+            (planet_out / "climate_yearly.msgpack").unlink(missing_ok=True)
         if yearly_msgpack is not None and _write_map_copy(
             yearly_msgpack,
             planet_out / "climate_yearly.msgpack",

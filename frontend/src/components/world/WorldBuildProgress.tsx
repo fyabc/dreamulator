@@ -61,15 +61,19 @@ export default function WorldBuildProgress({ job, running }: { job: BuildJob; ru
     }))
   }
 
-  return <WorldBuildStageDetails running={running} titleId={titleId}
-    duration={job.finished_at ? t('build.totalElapsed', { seconds: format.format(job.elapsed_seconds) }) : undefined}>
-    {current && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-gray-300">
-      <span role="status" className="font-semibold text-neon-cyan">{current.step
-        ? t('build.currentStep', { layer: current.layer, step: current.step }) : current.layer}</span>
-      {current.total > 0 && <span className="tabular-nums">{t('build.stepCount', { done: current.done, total: current.total })}</span>}
-    </div>}
-    <ProgressTimeline items={items} titleId={titleId} current={current?.id} follow={running} />
-  </WorldBuildStageDetails>
+  const warning = job.stages.find(stage => stage.warning)?.warning
+  return <>
+    {warning && <p role="status" className="text-sm text-amber-200">{t(`build.climateReason.${warning}`)}</p>}
+    <WorldBuildStageDetails running={running} titleId={titleId}
+      duration={job.finished_at ? t('build.totalElapsed', { seconds: format.format(job.elapsed_seconds) }) : undefined}>
+      {current && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-gray-300">
+        <span role="status" className="font-semibold text-neon-cyan">{current.step
+          ? t('build.currentStep', { layer: current.layer, step: current.step }) : current.layer}</span>
+        {current.total > 0 && <span className="tabular-nums">{t('build.stepCount', { done: current.done, total: current.total })}</span>}
+      </div>}
+      <ProgressTimeline items={items} titleId={titleId} current={current?.id} follow={running} />
+    </WorldBuildStageDetails>
+  </>
 }
 
 export function SavedWorldBuildProgress({ timing }: { timing: BrowserBuildTiming }) {

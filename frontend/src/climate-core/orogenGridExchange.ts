@@ -1,10 +1,34 @@
-import { solveOrogenClimate, type OrogenClimateInput, type OrogenClimateStage } from './orogenClimate.ts'
+import { solveOrogenClimate, type OrogenClimateCoupling, type OrogenClimateInput, type OrogenClimateStage } from './orogenClimate.ts'
 import { orogenEquinoxMonth } from './orogenPlanet.ts'
 import { rainMonthSeconds } from './orogenRainBudget.ts'
 import type { ClimateInput } from './climateInput.ts'
 
 export type OrogenGridForcing = Omit<OrogenClimateInput, 'landFraction' | 'meanLandHeightKm' | 'meanHeightKm'>
 export type FastClimateGridRequest = Pick<OrogenGridForcing, 'columns' | 'seed'> & { climateInput: ClimateInput }
+
+function meanSeasonalAnchors(anchors: Float64Array, points: number, unitScale = 1) {
+  const count = anchors.length / points
+  const mean = new Float64Array(points)
+  for (let index = 0; index < anchors.length; index++) mean[index % points] += anchors[index] * unitScale / count
+  return mean
+}
+
+/** Share the field layout between the seasonal and explicit-daylight solvers. */
+export function packOrogenClimatology(fields: readonly Float64Array[], carriedC: Float64Array, points: number,
+  elevationReferenceKm?: Float64Array) {
+  const monthlySize = 12 * points
+  const packed = new Float32Array(fields.length * monthlySize + (elevationReferenceKm ? 2 : 1) * points)
+  for (const [index, field] of fields.entries()) {
+    if (field.length !== monthlySize) throw new Error('Invalid quick climate monthly grid')
+    packed.set(field, index * monthlySize)
+  }
+  if (carriedC.length !== points || (elevationReferenceKm && elevationReferenceKm.length !== points)) {
+    throw new Error('Invalid quick climate annual grid')
+  }
+  packed.set(carriedC, fields.length * monthlySize)
+  if (elevationReferenceKm) packed.set(elevationReferenceKm, fields.length * monthlySize + points)
+  return packed
+}
 
 /** Convert shared physical input to the fast core's native units. */
 export function fastGridForcing({ columns, seed, climateInput: input }: FastClimateGridRequest): OrogenGridForcing {
@@ -32,6 +56,7 @@ export function solveOrogenGrid(
   forcing: OrogenGridForcing,
   surface: Float64Array,
   onStage: (stage: OrogenClimateStage) => void,
+  coupling?: OrogenClimateCoupling,
 ) {
   const points = forcing.columns * forcing.columns / 2
   if (surface.length !== 3 * points) throw new Error('Invalid quick climate surface grid')
@@ -42,7 +67,7 @@ export function solveOrogenGrid(
     landFraction: surface.subarray(0, points),
     meanLandHeightKm: surface.subarray(points, 2 * points),
     meanHeightKm: surface.subarray(2 * points),
-  }, onStage)
+  }, onStage, coupling)
   const seconds = (performance.now() - start) / 1000
   const fields = [
     climate.monthlyAirC,
@@ -53,13 +78,18 @@ export function solveOrogenGrid(
     climate.ocean.monthlyEastMs,
     climate.ocean.monthlyNorthMs,
   ]
-  const monthlySize = 12 * points
-  const packed = new Float32Array(fields.length * monthlySize + points)
-  for (const [index, field] of fields.entries()) {
-    if (field.length !== monthlySize) throw new Error('Invalid quick climate monthly grid')
-    packed.set(field, index * monthlySize)
-  }
-  if (climate.ocean.carriedC.length !== points) throw new Error('Invalid quick climate annual grid')
-  packed.set(climate.ocean.carriedC, fields.length * monthlySize)
-  return { packed, metadata: { seconds, orogenEquinoxMonth, rainMonthSeconds } }
+  const packed = packOrogenClimatology(fields, climate.ocean.carriedC, points)
+  const annualMoisture = coupling?.measureSeasonalHeatLedger ? {
+    columnWaterKgM2: meanSeasonalAnchors(climate.precipitation.anchorWater, points),
+    evaporationMmDay: meanSeasonalAnchors(climate.precipitation.anchorEvaporationMm, points, 86_400 / rainMonthSeconds),
+  } : undefined
+  return { packed, diagnostics: { seasonalWaterBalance: climate.precipitation.waterBalance,
+    seasonalHeatLedger: climate.temperature.state.cycle.heatLedger, annualHeatLedger: climate.temperature.annualHeatLedger,
+    annualEnergy: climate.temperature.annualEnergy, annualMoisture },
+    metadata: { seconds, orogenEquinoxMonth, rainMonthSeconds,
+    ...(coupling?.absorbedShortwaveAdjustmentWm2 && {
+      appliedShortwaveAdjustmentMeanWm2: climate.temperature.appliedShortwaveAdjustmentMeanWm2,
+      waterBalance: climate.precipitation.waterBalance,
+    }),
+  } }
 }

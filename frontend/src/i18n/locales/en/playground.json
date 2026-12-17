@@ -430,6 +430,9 @@
     },
     "error": {
       "climate_invalid_period": "Climate requires positive rotation and stellar orbital periods.",
+      "climate_fast_orbit_range": "Fast climate does not cover this spin and orbit. Try EPS where available.",
+      "climate_fast_radiation_range": "Explicit daylight requires reference atmospheric conditions.",
+      "climate_fast_epoch_longitude": "Set the stellar longitude at the epoch to use explicit daylight.",
       "climate_stellar_synchronous": "This climate model does not yet support rotation synchronized with the star. It requires a model that can resolve the day and night sides.",
       "climate_legacy_sub_planet": "Fast climate cannot apply the saved parent-planet warming. Remove this setting before running.",
       "climate_legacy_radiation": "Fast climate cannot apply the saved Bond albedo or equivalent greenhouse warming overrides. Remove these overrides and set atmospheric CO₂ to specify greenhouse forcing.",

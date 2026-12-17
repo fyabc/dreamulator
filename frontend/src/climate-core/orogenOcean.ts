@@ -45,13 +45,14 @@ export function solveOrogenOcean(input: OceanSurfaceInput) {
     }
     const first = month * size
     const last = first + size
+    const iceFraction = monthlySeaIceFraction?.subarray(first, last)
     // This prescribed heat enters directly through the open-water fraction.
-    const overturningWm2 = monthlySeaIceFraction
-      ? annual.overturningWm2.map((heat, point) => heat * (1 - monthlySeaIceFraction[first + point]))
+    const overturningWm2 = iceFraction
+      ? annual.overturningWm2.map((heat, point) => heat * (1 - iceFraction[point]))
       : annual.overturningWm2
     const heat = monthlyOceanHeating(grid, { ...annual, overturningWm2 },
       forcing.monthlyStress.east.subarray(first, last), forcing.monthlyStress.north.subarray(first, last),
-      east, north, forcing.seaTemperature.subarray(first, last))
+      east, north, forcing.seaTemperature.subarray(first, last), iceFraction)
     monthlyWm2.set(heat.fluxWm2, first)
     for (let point = 0; point < size; point++) {
       annualWm2[point] += heat.fluxWm2[point] / 12

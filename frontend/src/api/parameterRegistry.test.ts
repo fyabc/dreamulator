@@ -5,6 +5,7 @@ describe('parameterRegistry', () => {
   it('loads the shared first-slice entries', () => {
     expect(parameterRegistry.map(parameter => parameter.id)).toEqual([
       'planet.axial_tilt_deg',
+      'planet.substellar_longitude_at_epoch_deg',
       'planet.rotation_period_days',
       'planet.albedo',
       'planet.greenhouse_warming_k',
@@ -14,6 +15,7 @@ describe('parameterRegistry', () => {
   it('groups by the UI layer', () => {
     expect(parametersForGroup('astronomy').map(parameter => parameter.id)).toEqual([
       'planet.axial_tilt_deg',
+      'planet.substellar_longitude_at_epoch_deg',
       'planet.rotation_period_days',
     ])
     expect(parametersForGroup('climate').map(parameter => parameter.id)).toEqual([

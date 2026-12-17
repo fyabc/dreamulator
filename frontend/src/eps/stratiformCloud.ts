@@ -1,9 +1,9 @@
-import type { LiquidCloudProfile } from './cloudShortwave'
-import type { ConvectiveRain } from './kuoConvection'
-import { stockTetensSaturation, TETENS_TEMPERATURE_OFFSET_K, tetensSaturation, WATER_VAPOR_GAS_CONSTANT_J_PER_KG_K } from './moistColumn'
-import { SIGMA_CENTERS, SIGMA_LAYER_COUNT, SIGMA_LAYER_WIDTH } from './sigmaColumn'
-import type { StockThermalColumn } from './stockRainPhysics'
-import { stockWaterVaporGasConstantJPerKgK } from './stockThermodynamics'
+import type { LiquidCloudProfile } from './cloudShortwave.ts'
+import type { ConvectiveRain } from './kuoConvection.ts'
+import { stockTetensSaturation, TETENS_TEMPERATURE_OFFSET_K, tetensSaturation, WATER_VAPOR_GAS_CONSTANT_J_PER_KG_K } from './moistColumn.ts'
+import { SIGMA_CENTERS, SIGMA_LAYER_COUNT, SIGMA_LAYER_WIDTH } from './sigmaColumn.ts'
+import type { StockThermalColumn } from './stockRainPhysics.ts'
+import { stockWaterVaporGasConstantJPerKgK } from './stockThermodynamics.ts'
 
 const referenceLiquidWaterDensityKgPerM3 = 0.21e-3
 const cloudWaterScaleHeightM = 700

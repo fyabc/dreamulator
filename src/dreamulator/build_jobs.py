@@ -63,6 +63,7 @@ class BuildStage(BaseModel):
     finished_at: datetime | None = None
     errors: list[str] = Field(default_factory=list)
     steps: list[BuildStep] = Field(default_factory=list)
+    warning: str | None = None
     planned_steps: tuple[str, ...] = ()
 
 
@@ -202,6 +203,7 @@ class BuildJobs:
                 return
             stage.state = event.state
             stage.errors = list(event.errors)
+            stage.warning = event.warning
             if event.state in {StageState.VALIDATING, StageState.RUNNING}:
                 stage.started_at = stage.started_at or now
                 job.current_engine = event.engine

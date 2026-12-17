@@ -66,6 +66,7 @@ export interface BuildStage {
   finished_at: string | null
   errors: string[]
   steps?: BuildStep[]
+  warning?: string | null
   planned_steps?: string[]
 }
 

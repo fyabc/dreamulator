@@ -390,18 +390,16 @@ export const staticApi = {
       co2_mole_fraction: source.co2MoleFraction, climate_input: source.climateInput, world_parameters: source.worldParameters }
   },
   startClimateTrial: async (world: string, planet: string, branch: string | null,
-    forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, purpose: 'trial' | 'build' = 'trial') => {
+    forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, _purpose: 'trial' | 'build' = 'trial') => {
     const source = await browserEbmSource(world, planet, branch, signal)
     if (forcing.albedo !== undefined || forcing.greenhouse_warming_k !== undefined) {
       throw new Error('fast_legacy_override')
     }
-    if (purpose === 'trial' && (forcing.axial_tilt_deg ?? source.forcing.axial_tilt_deg) > 90) {
-      throw new Error('fast_obliquity_range')
-    }
     const rotation = forcing.rotation_period_days ?? source.forcing.rotation_period_days
     const year = source.climateInput
       ? source.climateInput.orbitalPeriodS / secondsPerClimateDay : Number(source.config.orbital_period_days)
-    const blocker = fastClimateBlocker(rotation, year, source.co2MoleFraction, source.climateInput)
+    const blocker = fastClimateBlocker(rotation, year, source.co2MoleFraction, source.climateInput,
+      forcing.axial_tilt_deg)
     if (blocker) throw new Error(blocker)
     const { startBrowserEbm } = await import('../playground/browserEbm')
     return startBrowserEbm({ config: source.config, cells: source.cells, mesh: source.mesh, forcing: {

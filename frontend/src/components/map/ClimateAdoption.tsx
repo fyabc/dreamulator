@@ -69,7 +69,7 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
   const validName = isWorldBranchName(name)
   const changes = trialParameterDifferences(parameters, baseline, t)
   const supported = changes.every(({ key, after }) => key === 'rotation_period_days' ||
-    (key === 'axial_tilt_deg' && after !== null && after <= 90))
+    (key === 'axial_tilt_deg' && after !== null && after <= 180))
   const includeTrialParameters = changes.length > 0 && supported && saveParameters
   const maySubmitChanges = !changes.length || includeTrialParameters
   const tracker = useBuildJob(world, branch, { startLayer: 'climate' }, {

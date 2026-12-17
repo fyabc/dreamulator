@@ -8,6 +8,7 @@ planets:
     radius: 1.0
     rotation_period_days: 0.9973
     axial_tilt_deg: 23.44
+    substellar_longitude_at_epoch_deg: 0.0
     albedo: 0.306
     atmosphere:
       surface_pressure_atm: 1.0

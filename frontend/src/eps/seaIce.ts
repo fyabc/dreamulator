@@ -1,12 +1,12 @@
-import { snowFusionHeatJPerKg } from './precipitationPhase'
-import { seaIceDensityKgPerM3 } from '../climate-core/seaIcePhysics.ts'
+import { snowFusionHeatJPerKg } from './precipitationPhase.ts'
+import { seaIceDensityKgPerM3, seaIceThicknessLimitM } from '../climate-core/seaIcePhysics.ts'
 
 export { seaIceDensityKgPerM3 }
 
 export const seawaterFreezingTemperatureK = 271.25
 export const minimumCoveredIceThicknessM = 0.1
 const iceSurfaceMeltingTemperatureK = 273.16
-const insulatingIceThicknessM = 9
+const insulatingIceThicknessM = seaIceThicknessLimitM
 const iceSpreadThicknessM = 0.5
 
 const fusionHeatJPerKg = 328_000

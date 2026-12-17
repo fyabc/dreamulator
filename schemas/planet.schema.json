@@ -176,11 +176,26 @@
     },
     "axial_tilt_deg": {
       "default": 23.4,
-      "description": "Axial obliquity",
-      "maximum": 90,
+      "description": "Directed axial obliquity",
+      "maximum": 180,
       "minimum": 0,
       "title": "Axial Tilt Deg",
       "type": "number"
+    },
+    "substellar_longitude_at_epoch_deg": {
+      "anyOf": [
+        {
+          "maximum": 180,
+          "minimum": -180,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "East-positive longitude of the star at the epoch",
+      "title": "Substellar Longitude At Epoch Deg"
     },
     "albedo": {
       "default": 0.3,

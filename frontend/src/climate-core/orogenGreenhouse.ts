@@ -1,5 +1,5 @@
 /** Zero-forcing anchor for the reference longwave fit, independent of each world's CO₂ input. */
-const referenceCo2MoleFraction = 362e-6
+export const referenceCo2MoleFraction = 362e-6
 
 /** Map CO₂ partial pressure to incremental longwave forcing for an Earth-like background atmosphere. */
 export function co2RadiativeForcingWm2(pco2Bar: number, surfacePressureHpa: number): number {

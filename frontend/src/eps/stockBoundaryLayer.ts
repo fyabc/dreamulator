@@ -1,7 +1,7 @@
-import { diffuseColumn } from './columnDiffusion'
-import type { DryCoreConfig } from './dryCore'
-import { SIGMA_CENTERS, SIGMA_LAYER_COUNT, SIGMA_LAYER_WIDTH } from './sigmaColumn'
-import { stockMoistHeatCapacityJPerKgK, stockWaterVaporGasConstantJPerKgK } from './stockThermodynamics'
+import { diffuseColumn } from './columnDiffusion.ts'
+import type { DryCoreConfig } from './dryCore.ts'
+import { SIGMA_CENTERS, SIGMA_LAYER_COUNT, SIGMA_LAYER_WIDTH } from './sigmaColumn.ts'
+import { stockMoistHeatCapacityJPerKgK, stockWaterVaporGasConstantJPerKgK } from './stockThermodynamics.ts'
 
 const vonKarman = 0.4
 const louisB = 5
@@ -10,6 +10,12 @@ const louisD = 5
 const minimumShearMPerS = 1
 const momentumMixingLengthM = 160
 const referenceTemperatureK = 250
+
+/** Combine neutral shear and free convection for an unstable ocean surface. */
+export function stockUnstableOceanScalarSpeed(neutralSpeedMPerS: number, unstableVirtualContrastK: number) {
+  const freeSpeedMPerS = 0.0016 * Math.cbrt(Math.max(0, unstableVirtualContrastK))
+  return (neutralSpeedMPerS ** 1.25 + freeSpeedMPerS ** 1.25) ** 0.8
+}
 
 type BoundaryConstants = Pick<DryCoreConfig, 'gravityMPerS2' | 'gasConstantJPerKgK' | 'specificHeatJPerKgK'>
 
@@ -83,7 +89,7 @@ export function exchangeStockSurface(air: StockAirLayer, surface: StockSurface, 
   const denominator = 1 + 3 * louisB * louisC * neutral * Math.sqrt(Math.max(0, -richardson) * (1 + roughnessRatio))
   const momentumSpeedMPerS = wind * neutral * stability(richardson, denominator, true)
   const scalarSpeedMPerS = richardson <= 0 && !surface.land
-    ? ((wind * neutral) ** 1.25 + (0.0016 * Math.cbrt(Math.max(0, -virtualDifferenceK))) ** 1.25) ** 0.8
+    ? stockUnstableOceanScalarSpeed(wind * neutral, -virtualDifferenceK)
     : wind * neutral * stability(richardson, denominator, false)
   const airMassKgPerM2 = pressurePa * SIGMA_LAYER_WIDTH / gravity
   const exposureScale = physicalSpanS * gravity / (gas * skin * SIGMA_LAYER_WIDTH)

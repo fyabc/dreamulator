@@ -45,8 +45,9 @@ def test_read_lab_returns_registry_values(setup) -> None:
     state = _lab(client)
     assert state["planet"] == "planet_terra"
     assert state["read_only"] is False
-    assert len(state["parameters"]) == 4
+    assert len(state["parameters"]) == 5
     assert _value(state, "planet.axial_tilt_deg") == 23.4
+    assert _value(state, "planet.substellar_longitude_at_epoch_deg") == 0.0
     assert _value(state, "planet.albedo") == 0.3
     assert _value(state, "planet.greenhouse_warming_k") == 33.0
 

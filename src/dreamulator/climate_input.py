@@ -29,6 +29,12 @@ class ClimateInput(BaseModel):
     co2_mole_fraction: float | None = Field(default=None, ge=0, le=1)
     periapsis_solar_longitude_deg: float = Field(ge=0, lt=360)
     epoch_mean_anomaly_deg: float | None = Field(default=None, ge=0, lt=360)
+    substellar_longitude_at_epoch_deg: float | None = Field(
+        default=None, ge=-180, le=180, exclude_if=lambda value: value is None
+    )
+    background_atmosphere: Literal["other"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     legacy_sub_planet_warming_k: float = 0.0
     legacy_albedo_override: float | None = Field(default=None, ge=0, le=1)
     legacy_greenhouse_override_k: float | None = Field(default=None, ge=0)
@@ -42,6 +48,8 @@ class ClimateInput(BaseModel):
         *,
         legacy_albedo_override: float | None = None,
         legacy_greenhouse_override_k: float | None = None,
+        substellar_longitude_at_epoch_deg: float | None = None,
+        background_atmosphere: Literal["other"] | None = None,
     ) -> ClimateInput:
         """Translate resolved world settings without applying a model's defaults."""
         from dreamulator.engine.climate_physics import SOLAR_CONSTANT
@@ -72,4 +80,6 @@ class ClimateInput(BaseModel):
             legacy_sub_planet_warming_k=config.sub_planet_warming_c,
             legacy_albedo_override=legacy_albedo_override,
             legacy_greenhouse_override_k=legacy_greenhouse_override_k,
+            substellar_longitude_at_epoch_deg=substellar_longitude_at_epoch_deg,
+            background_atmosphere=background_atmosphere,
         )

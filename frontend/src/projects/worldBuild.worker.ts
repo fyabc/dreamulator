@@ -5,7 +5,7 @@ import type { BrowserWorldBuild } from './elevationProject'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { PyodideInterface } from 'pyodide'
 
-export type BuildEvent = Pick<BuildStage, 'engine' | 'layer' | 'state' | 'errors' | 'bootstrap'> & {
+export type BuildEvent = Pick<BuildStage, 'engine' | 'layer' | 'state' | 'errors' | 'bootstrap' | 'warning'> & {
   planned_steps: string[] | null
   step: (Pick<BuildStep, 'name' | 'completed' | 'total' | 'pass_number'> & { plan: string[] | null }) | null
 }

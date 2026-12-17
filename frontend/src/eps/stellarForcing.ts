@@ -1,4 +1,4 @@
-import type { createT21SpectralTransform } from './spectralTransform'
+import type { createT21SpectralTransform } from './spectralTransform.ts'
 
 export interface StellarOrbit {
   readonly fluxAtSemimajorAxisWPerM2: number
@@ -17,6 +17,7 @@ export type StellarSampleClock = (elapsedS: number, stepS: number) => {
 }
 
 type T21Grid = ReturnType<typeof createT21SpectralTransform>['grid']
+type StellarGrid = Pick<T21Grid, 'points' | 'latitudeSines' | 'longitudesRad'>
 const fullTurn = 2 * Math.PI
 
 /** Solve Kepler's equation for the eccentric anomaly at a given mean anomaly. */
@@ -34,8 +35,8 @@ export function solveEccentricAnomaly(meanAnomalyRad: number, eccentricity: numb
   return Math.sign(meanAnomalyRad) * (lower + upper) / 2
 }
 
-/** Build the orbit and rotation sampler for incident shortwave on the Gaussian grid. */
-export function createT21StellarForcing(grid: T21Grid, orbit: StellarOrbit) {
+/** Build the orbit and rotation sampler for incident shortwave on a latitude–longitude grid. */
+export function createT21StellarForcing(grid: StellarGrid, orbit: StellarOrbit) {
   const { fluxAtSemimajorAxisWPerM2, orbitalPeriodS, rotationRadPerS, eccentricity, obliquityRad,
     periapsisSolarLongitudeRad, epochMeanAnomalyRad, epochPrimeMeridianRightAscensionRad } = orbit
   if (![fluxAtSemimajorAxisWPerM2, orbitalPeriodS, rotationRadPerS, eccentricity, obliquityRad,

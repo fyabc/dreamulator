@@ -505,8 +505,6 @@ export default function useGPUTerrain({
     const thematicLayers: [ColorMode, THREE.DataTexture][] = [
       // These overlays have no baked counterpart. Keep them above the active terrain base.
       ...seasonalClimateLayers.map<[ColorMode, THREE.DataTexture]>(layer => [layer, emptyTexture()]),
-      ['terrain', baked.terrainThematic],
-      ['landsea', baked.landseaThematic],
       ['koppen', koppenTexture ?? baked.koppen],
       ['ucc', uccTexture ?? emptyTexture()],
       ['biomes', baked.biomes],
@@ -525,6 +523,8 @@ export default function useGPUTerrain({
       ['pressure', baked.pressure],
       ['slp', baked.slp],
       ...epsOnlyLayers.map<[ColorMode, THREE.DataTexture]>(layer => [layer, emptyTexture()]),
+      ['landsea', baked.landseaThematic],
+      ['terrain', baked.terrainThematic],
     ]
     let activeThematic = baked.terrainThematic
     let thematicOp = 1.0  // default: terrain on

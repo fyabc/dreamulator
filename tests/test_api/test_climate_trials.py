@@ -87,8 +87,11 @@ def test_unfinished_trial_cannot_be_saved(trial_world, tmp_path) -> None:
     assert not (world / "experiments").exists()
 
 
-def test_trial_rejects_stellar_synchronization_and_explicit_zero_co2(trial_world) -> None:
+def test_trial_accepts_near_synchronous_forcing_and_rejects_explicit_zero_co2(
+    trial_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, world, mesh_path = trial_world
+    monkeypatch.setattr(climate_trials, "_execute", lambda *_: None)
     save_cvt_mesh(mesh_path, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
     settings = client.get(f"{ENDPOINT}/inputs").json()
     year = settings["orbital_period_days"]
@@ -97,8 +100,7 @@ def test_trial_rejects_stellar_synchronization_and_explicit_zero_co2(trial_world
     assert settings["climate_input"]["orbitalPeriodS"] == year * 86400
     assert settings["climate_input"]["seaLevelPressurePa"] == 101325.0
     response = client.post(ENDPOINT, json={"forcing": {"rotation_period_days": year}})
-    assert response.status_code == 409
-    assert response.json() == {"detail": "climate_stellar_synchronous"}
+    assert response.status_code == 202, response.text
     planets_path = world / "layers/geological/input/planets.yaml"
     planets = yaml.safe_load(planets_path.read_text(encoding="utf-8"))
     planet = planets["planets"][0]
@@ -106,11 +108,11 @@ def test_trial_rejects_stellar_synchronization_and_explicit_zero_co2(trial_world
     planet["atmosphere"]["composition"]["CO2"] = 0
     planets_path.write_text(yaml.safe_dump(planets), encoding="utf-8")
     assert client.get(f"{ENDPOINT}/inputs").json()["rotation_period_days"] == year
-    assert client.post(ENDPOINT, json={}).json() == {"detail": "climate_stellar_synchronous"}
+    assert client.post(ENDPOINT, json={}).json() == {"detail": "fast_zero_co2"}
     response = client.post(ENDPOINT, json={"forcing": {"rotation_period_days": 1}})
     assert response.status_code == 409
     assert response.json() == {"detail": "fast_zero_co2"}
-    assert not climate_trials._runs
+    assert len(climate_trials._runs) == 1
 
 
 def test_trial_exposes_and_rejects_saved_legacy_radiation(trial_world) -> None:

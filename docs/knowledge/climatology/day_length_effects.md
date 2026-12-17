@@ -17,6 +17,12 @@
 惯性周期等于太阳日的纬度 φ_c 在两个世界几乎相同，因为两者的太阳日都接近恒星日；
 φ_c 由比值决定，与日长本身无关。
 
+### 随太阳日变化的土壤热惯性
+
+若土壤均匀且足够深，频率为 $\omega$ 的周期地温信号随深度衰减。设导热系数为 $k$，单位体积热容量为 $C_v$，温度振幅衰减到 $1/e$ 的深度为 $\sqrt{2k/(C_v\omega)}$。由热传导方程可得，对应地表导热通量的复系数为 $(1+i)\sqrt{k C_v \omega/2}$。实部衰减温度振幅，虚部使地表升温晚于强迫。在只保留储热的单列模型中，虚部等效为表面热容量 $\sqrt{k C_v/(2\omega)}$，单位是 J/(m²·K)。这一近似适用于主周期占优的土壤，加热和冷却的不对称、土壤分层及冻结需要另行处理。 [PlaSim 的分层土壤热传导实现](https://github.com/alphaparrot/ExoPlaSim/blob/5f8dff4aaa8d6cd8813e6e0cf21c49883cbfb7ff/exoplasim/plasim/src/landmod.f90) · [原型的等效热容量](../../../frontend/src/climate-core/rotationClimatePrototype.ts)
+
+移动昼夜试算可将这项等效热容用于周期求解和晴空预报，避免在两阶段使用不同的土壤热惯性。参考土壤沿用 PlaSim 的导热系数 1.8 W/(m·K) 和体积热容量 2.4 MJ/(m³·K)。这一选项只保留周期导热的储热分量，仍需按海陆分别核对温度和降水。 [移动日照的周期热量实现](../../../frontend/src/climate-core/rotationClimatePrototype.ts)
+
 ## 2. 短时天气
 
 1. **日较差增大。** 黑夜越长，陆地持续辐射冷却的时间越长，晴夜的最低温越低；白天越长，地表
@@ -202,6 +208,39 @@ Heller & Turner 2017）；Haqq-Misra & Heller（2018）在理想化的 GFDL GCM 
   打断，出现短暂降温。
 - **赤道超旋转。** GCM 里没有出现，赤道高空纬向风约为零。理想化实验中的超旋转出现在比演示世界
   慢得多的自转速率下。
+
+## 在一个季节位置内近似太阳日
+
+太阳日由自转角速度与恒星在天球赤道上的赤经变化率之差决定。若轴倾角为 $\varepsilon$，
+恒星黄经为 $\lambda$，则赤经是 $\alpha=\operatorname{atan2}(\cos\varepsilon\sin\lambda,\cos\lambda)$。
+用开普勒轨道的瞬时黄经速度 $\dot\lambda$，可得
+$\dot\alpha=\dot\lambda\cos\varepsilon/(1-\sin^2\varepsilon\sin^2\lambda)$，
+局地太阳日为 $2\pi/|\Omega-\dot\alpha|$。这也解释了地球的视太阳日随季节略有变化。
+
+太阳日远短于一年时，可以在较慢的季节位置固定恒星赤纬和辐照，只让地表的时角在该太阳日内
+变化。移动昼夜的原型用这项近似核对普通自转与慢转的地表温度日变化。程序仅在太阳日短于公转
+周期的二十分之一且恒星赤经有定义时使用这项诊断。较长的太阳日需要保留实际轨道日照变化。
+[共用恒星位置计算](../../../frontend/src/eps/stellarForcing.ts) ·
+[季节内周期试算](../../../frontend/src/climate-core/rotationClimatePrototype.ts) ·
+[美国海军天文台的时差说明](https://aa.usno.navy.mil/faq/eqtime)
+
+## 共面圆轨道的时相入射短波
+
+共面圆轨道上，移动直射点的时角以恒定速率变化，地面法向的投影为 $\cos\phi\cos H$。纬度为 $\phi$，
+时角为 $H$。若一个相位的时角宽度是 $2h$，其中受光区间为 $[a,b]$，平均入射短波为
+$S\cos\phi(\sin b-\sin a)/(2h)$。$S$ 是垂直于入射方向的恒星辐照。积分在日出和日落处截断，
+分母覆盖整个相位，所以跨晨昏线的相位会计入部分日照。
+
+短波辐射仍对每相位使用一次光学计算，天顶角余弦取以入射能量加权的平均，即
+$\int_{a}^{b}\mu^2\,dH/\int_{a}^{b}\mu\,dH$，其中 $\mu=\cos\phi\cos H$。这个近似保留入射能量和
+加权角度矩，云及环流的昼夜判别沿用相位中点。跨晨昏线的非线性云反射仍需用细分角度检验。
+[相位积分实现](../../../frontend/src/climate-core/rotationSolarPhase.ts) · [climlab 的解析日照积分](https://climlab.readthedocs.io/en/latest/api/climlab.solar.insolation.html)
+
+### 从相位端点估算中点温度
+
+若相位内的等效输入与线性散热系数保持固定，温度会按时间尺度 $C/B$ 指数趋近该相位的平衡温度。其中 $C$ 是单位面积热容，单位为 J/(m²·K)，$B$ 是散热随温度变化的系数，单位为 W/(m²·K)。设相位长度为 $\Delta t$，其开始和结束温度分别为 $T_0$ 与 $T_1$。按此近似，中点温度为 $T_0+(T_1-T_0)/(1+\exp[-B\Delta t/(2C)])$。热响应远慢于相位时，权重趋于二分之一。响应远快于相位时，权重趋于一。
+
+移动日照原型可选用此近似显示地表与近地气温。它分别用地表和气柱的热容与线性散热，冻结或融化涉及非线性焓变化，因此有冰的地表继续用线性插值。近地气温由重建后的地表和气柱重新诊断。真实入射会在步内变化，线性化也忽略了热储层的部分相互作用，所以仍需对照细相位结果。周期水量、热量和辐射仍按原相位预算计算。 [热容量与弛豫时间](https://doi.org/10.5194/esd-11-1195-2020) · [中点公式](../../../frontend/src/climate-core/rotationPeriodicHeat.ts) · [温度重建](../../../frontend/src/climate-core/rotationClimatePrototype.ts)
 
 ## 与项目的关联
 

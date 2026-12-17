@@ -60,9 +60,20 @@ _SOLVER_NOTICES = {
     ),
     "climate_invalid_period": "climate requires positive, finite rotation and orbital periods",
     "climate_stellar_synchronous": "the fast core cannot model stellar synchronous rotation",
+    "climate_fast_orbit_range": "this spin and orbit are outside fast climate coverage",
+    "climate_fast_radiation_range": "explicit daylight requires reference atmospheric conditions",
+    "climate_fast_epoch_longitude": "set substellar_longitude_at_epoch_deg for explicit daylight",
     "fast_zero_co2": "the fast core cannot represent explicit zero CO₂",
     "fast_runtime": "the fast core needs Node.js 22.18 or newer",
     "climate_invalid_forcing": "the climate forcing file is invalid",
+}
+_APPROXIMATION_NOTICES = {
+    "climate_fast_orbit_approximation": "used daily-mean climate for an unvalidated spin and orbit",
+    "climate_fast_radiation_approximation": "used daily-mean climate for this atmosphere",
+    "climate_fast_epoch_approximation": "assumed a substellar longitude of 0° at the epoch",
+    "climate_fast_convergence_approximation": (
+        "used daily-mean climate after daylight failed to converge"
+    ),
 }
 
 
@@ -79,6 +90,7 @@ class ClimateEngine(BaseEngine):
         {
             "planet.axial_tilt_deg",
             "planet.rotation_period_days",
+            "planet.substellar_longitude_at_epoch_deg",
             "planet.albedo",
             "planet.greenhouse_warming_k",
         }
@@ -164,6 +176,7 @@ class ClimateEngine(BaseEngine):
 
         # Resolve inputs before opening the mesh or making any result writable.
         climate_source = self._climate_source()
+        climate_warning: str | None = None
         physical_input: ClimateInput | None = None
         node: str | None = None
         try:
@@ -274,6 +287,12 @@ class ClimateEngine(BaseEngine):
                 return EngineResult(
                     engine_name=self.name, success=False, warnings=[*warnings, str(error)]
                 )
+            climate_warning = getattr(mesh, "_fast_climate_route", {}).get("warning")
+            if climate_warning in _APPROXIMATION_NOTICES:
+                message = _APPROXIMATION_NOTICES[climate_warning]
+                warnings.append(
+                    f"Fast climate {message}. Results may be inaccurate. Try EPS where available."
+                )
 
         # ---- 5b. Write climate data back to the source mesh file ----
         # The frontend reads the mesh (geological layer) and expects
@@ -328,6 +347,7 @@ class ClimateEngine(BaseEngine):
         summary["climate_solver"] = climate_solver
         if physical_input is not None:
             summary["climate_input"] = physical_input.model_dump(by_alias=True)
+            summary["fast_climate"] = getattr(mesh, "_fast_climate_route", None)
         if gcm_provenance is not None:
             summary["gcm_provenance"] = gcm_provenance
         self._write_yaml("climate_summary.yaml", summary)
@@ -366,6 +386,7 @@ class ClimateEngine(BaseEngine):
                 "phase_timings": phase_timings,
                 "climate_source": climate_source.value,
                 "climate_solver": climate_solver,
+                "climate_warning": climate_warning,
             },
         )
 
@@ -387,6 +408,15 @@ class ClimateEngine(BaseEngine):
             except (OSError, yaml.YAMLError):
                 return False
             if not isinstance(summary, dict) or summary.get("climate_solver") != "orogen":
+                return False
+            route = summary.get("fast_climate")
+            if route is not None and (
+                not isinstance(route, dict)
+                or (
+                    route.get("route") in ("fixed-star", "moving-star")
+                    and route.get("version") not in (2, 3)
+                )
+            ):
                 return False
 
         for planet in iter_planet_dirs(self.maps_output_dir):
@@ -513,6 +543,12 @@ class ClimateEngine(BaseEngine):
     def physical_input(self, config: TerrainPipelineConfig, planet: Planet) -> ClimateInput:
         """Capture the resolved physical conditions and any required compatibility settings."""
         co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere else None
+        gas = planet.atmosphere.composition if planet.atmosphere else {}
+        earthlike = not gas or (
+            gas.get("N2", 0) > gas.get("O2", 0)
+            and gas.get("O2", 0) > 0
+            and gas.get("N2", 0) + gas.get("O2", 0) >= 0.95
+        )
         albedo, greenhouse = self._legacy_radiation_overrides(planet)
         return ClimateInput.from_config(
             config,
@@ -520,6 +556,8 @@ class ClimateEngine(BaseEngine):
             stellar_epoch_mean_anomaly_deg(self, planet.id),
             legacy_albedo_override=albedo,
             legacy_greenhouse_override_k=greenhouse,
+            substellar_longitude_at_epoch_deg=planet.substellar_longitude_at_epoch_deg,
+            background_atmosphere=None if earthlike else "other",
         )
 
     def output_paths(self) -> list[Path]:

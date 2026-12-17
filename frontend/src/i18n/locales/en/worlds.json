@@ -278,6 +278,10 @@
     "loadError": "Could not load world parameters. Refresh the page and try again.",
     "planet": {
       "title": "Primary world body: {{name}}",
+      "substellar_longitude_at_epoch_deg": {
+        "label": "Stellar longitude at epoch",
+        "description": "Longitude of the substellar point at the orbital epoch, positive east."
+      },
       "rotation_period_days": {
         "label": "Sidereal rotation period",
         "unit": "Earth days",
@@ -372,6 +376,13 @@
       "climate_legacy_radiation": "Fast climate cannot apply the saved Bond albedo or equivalent greenhouse warming overrides. Remove these overrides and set atmospheric CO₂ to specify greenhouse forcing.",
       "fast_zero_co2": "The fast core requires a positive CO₂ concentration.",
       "fast_runtime": "The fast core requires Node.js 22.18 or newer.",
+      "climate_fast_orbit_range": "Fast climate does not cover this spin and orbit. Try EPS where available.",
+      "climate_fast_orbit_approximation": "Fast climate used a daily average for this spin and orbit. Results may be inaccurate. Use EPS if it supports this configuration.",
+      "climate_fast_radiation_approximation": "The explicit day–night solver is unvalidated for this atmosphere. The build used a daily average and may be inaccurate. Use EPS if it supports this configuration.",
+      "climate_fast_epoch_approximation": "The stellar longitude at the epoch was missing, so the build assumed 0°. Climate patterns may be shifted. Set the longitude and use EPS where available.",
+      "climate_fast_convergence_approximation": "The explicit day–night solver did not converge. The build used a daily average and may be inaccurate. Use EPS if it supports this configuration.",
+      "climate_fast_radiation_range": "Explicit daylight requires reference atmospheric conditions.",
+      "climate_fast_epoch_longitude": "Set the stellar longitude at the epoch to use explicit daylight.",
       "climate_stellar_synchronous": "The climate solver needs separate day and night calculations for rotation synchronized with the star.",
       "climate_invalid_period": "Climate requires positive rotation and stellar orbital periods.",
       "climate_invalid_forcing": "The climate input settings could not be read."

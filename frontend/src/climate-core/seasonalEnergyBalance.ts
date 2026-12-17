@@ -15,6 +15,19 @@ export interface SeasonalEnergyBalanceInput {
   advection?: SphericalAdvection
   /** Continue the nonlinear seasonal calculation from a previously solved temperature cycle. */
   iteration?: { initial: SeasonalTemperature; relativeTolerance: number }
+  /** Report the retained harmonics and the discarded forcing separately. */
+  measureHeatLedger?: boolean
+}
+
+export interface SeasonalHeatLedger {
+  /** Signed retained annual forcing minus the annual linear operator. */
+  globalMeanResidualWm2: number
+  maxGlobalResidualWm2: number
+  maxLocalResidualWm2: number
+  omittedForcingRmsWm2: number
+  maxGlobalOmittedForcingWm2: number
+  /** Signed global mean loss from the horizontal part of the solved linear operator. */
+  globalMeanHorizontalHeatSinkWm2: number
 }
 
 /** Real temperature amplitudes evaluated as mean + cosine × cos(phase) + sine × sin(phase). */
@@ -22,12 +35,13 @@ export interface SeasonalTemperature {
   meanC: Float64Array
   annual: { cosineC: Float64Array; sineC: Float64Array }
   semiannual: { cosineC: Float64Array; sineC: Float64Array }
+  heatLedger?: SeasonalHeatLedger
 }
 
 const samples = 12
 
 /** Fourier projection of month-start forcing, stored as a complex amplitude. */
-export function seasonalForcingMode(netForcingWm2: Float64Array, order: number) {
+export function seasonalForcingMode(netForcingWm2: Float64Array, order: number): { real: Float64Array; imag: Float64Array } {
   const size = netForcingWm2.length / samples
   const real = new Float64Array(size)
   const imag = new Float64Array(size)
@@ -48,11 +62,12 @@ export function seasonalForcingMode(netForcingWm2: Float64Array, order: number) 
 /** Keep the first two harmonics of the forcing and solve the periodic spherical energy balance. */
 export function solveSeasonalEnergyBalance(input: SeasonalEnergyBalanceInput): SeasonalTemperature {
   const { netForcingWm2, heatCapacityJm2K, longwaveSlopeWm2K, seasonalSlopeWm2K,
-    diffusivityWm2K, orbitalPeriodS, longitude, iteration, advection } = input
+    diffusivityWm2K, orbitalPeriodS, longitude, iteration, advection, measureHeatLedger } = input
   const size = heatCapacityJm2K.length
   const columns = longitude?.columns ?? 1
   const rows = size / columns
   if (!Number.isInteger(rows) || rows < 1 || netForcingWm2.length !== samples * size
+      || (measureHeatLedger && !longitude)
       || (longitude && (!Number.isInteger(columns) || columns < 3
         || !Number.isFinite(longitude.diffusivityWm2K) || longitude.diffusivityWm2K < 0))
       || !Number.isFinite(longwaveSlopeWm2K) || longwaveSlopeWm2K <= 0
@@ -77,8 +92,11 @@ export function solveSeasonalEnergyBalance(input: SeasonalEnergyBalanceInput): S
   const band = meridionalTransport(rows, diffusivityWm2K)
   const annualFrequency = 2 * Math.PI / orbitalPeriodS
   const modes = []
+  const residuals: ReturnType<typeof seasonalForcingMode>[] = []
+  const forcingModes: ReturnType<typeof seasonalForcingMode>[] = []
   for (let order = 0; order <= 2; order++) {
     const { real, imag } = seasonalForcingMode(netForcingWm2, order)
+    if (measureHeatLedger) forcingModes.push({ real: real.slice(), imag: imag.slice() })
     const frequency = order * annualFrequency
     if (longitude) {
       const previous = iteration?.initial
@@ -87,6 +105,7 @@ export function solveSeasonalEnergyBalance(input: SeasonalEnergyBalanceInput): S
       solveSphericalHeat({ real, imag }, rows, columns, heatCapacityJm2K,
         damping, diffusivityWm2K, longitude.diffusivityWm2K, frequency, {
           advection,
+          ...(measureHeatLedger && { onResidual: field => { residuals[order] = field } }),
           ...(iteration && previous && {
             relativeTolerance: iteration.relativeTolerance,
             referenceRelaxation: true,
@@ -102,7 +121,56 @@ export function solveSeasonalEnergyBalance(input: SeasonalEnergyBalanceInput): S
     }
     modes.push({ cosineC: real, sineC: imag.map(value => -value) })
   }
-  return { meanC: modes[0].cosineC, annual: modes[1], semiannual: modes[2] }
+  return { meanC: modes[0].cosineC, annual: modes[1], semiannual: modes[2],
+    ...(measureHeatLedger && { heatLedger: measureSeasonalHeat(
+      netForcingWm2, residuals, forcingModes, band.area, columns, modes[0].cosineC, longwaveSlopeWm2K,
+    ) }),
+  }
+}
+
+/** Reconstruct the three retained harmonics at the twelve input phases. */
+function measureSeasonalHeat(netForcingWm2: Float64Array, residuals: ReturnType<typeof seasonalForcingMode>[],
+  forcingModes: ReturnType<typeof seasonalForcingMode>[], latitudeArea: Float64Array, columns: number,
+  meanTemperatureC: Float64Array, longwaveSlopeWm2K: number): SeasonalHeatLedger {
+  const points = columns * latitudeArea.length
+  // Annual storage vanishes. The remainder of the measured operator, after
+  // subtracting longwave and the linear residual, is horizontal transport.
+  let globalMeanHorizontalHeatSinkWm2 = 0
+  let globalMeanResidualWm2 = 0
+  for (let i = 0; i < points; i++) {
+    const weight = latitudeArea[Math.floor(i / columns)] / (2 * columns)
+    const transport = forcingModes[0].real[i] - residuals[0].real[i] - longwaveSlopeWm2K * meanTemperatureC[i]
+    globalMeanHorizontalHeatSinkWm2 += weight * transport
+    globalMeanResidualWm2 += weight * residuals[0].real[i]
+  }
+  let maxGlobalResidualWm2 = 0
+  let maxLocalResidualWm2 = 0
+  let omittedSquares = 0
+  let maxGlobalOmittedForcingWm2 = 0
+  for (let month = 0; month < samples; month++) {
+    const phase = 2 * Math.PI * month / samples
+    const c1 = Math.cos(phase)
+    const s1 = Math.sin(phase)
+    const c2 = Math.cos(2 * phase)
+    const s2 = Math.sin(2 * phase)
+    const sample = (series: ReturnType<typeof seasonalForcingMode>[], i: number) => series[0].real[i]
+      + c1 * series[1].real[i] - s1 * series[1].imag[i] + c2 * series[2].real[i] - s2 * series[2].imag[i]
+    let globalResidualWm2 = 0
+    let globalOmittedWm2 = 0
+    for (let i = 0; i < points; i++) {
+      const weight = latitudeArea[Math.floor(i / columns)] / (2 * columns)
+      const residual = sample(residuals, i)
+      const omitted = netForcingWm2[month * points + i] - sample(forcingModes, i)
+      globalResidualWm2 += weight * residual
+      globalOmittedWm2 += weight * omitted
+      omittedSquares += weight * omitted * omitted / samples
+      maxLocalResidualWm2 = Math.max(maxLocalResidualWm2, Math.abs(residual))
+    }
+    maxGlobalResidualWm2 = Math.max(maxGlobalResidualWm2, Math.abs(globalResidualWm2))
+    maxGlobalOmittedForcingWm2 = Math.max(maxGlobalOmittedForcingWm2, Math.abs(globalOmittedWm2))
+  }
+  return { globalMeanResidualWm2, maxGlobalResidualWm2, maxLocalResidualWm2, omittedForcingRmsWm2: Math.sqrt(omittedSquares),
+    maxGlobalOmittedForcingWm2, globalMeanHorizontalHeatSinkWm2 }
 }
 
 /** Eliminate neighbouring latitude bands in a complex tridiagonal solve, overwriting the forcing with temperature. */

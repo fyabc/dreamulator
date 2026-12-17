@@ -5,6 +5,47 @@ import {
 import { climateKmPerDegree } from './orogenPlanet.ts'
 
 const deg = Math.PI / 180
+const maximumMixedLayerFluxWm2 = 150
+
+/** Close the mixed-layer heat budget through open water, retaining the sea-area weights. */
+export function balanceMixedLayerHeat(fluxWm2: Float64Array, waterAreaWeight: Float64Array,
+  iceFraction?: Float64Array) {
+  let netHeat = 0
+  let openArea = 0
+  for (let point = 0; point < fluxWm2.length; point++) {
+    const area = waterAreaWeight[point]
+    netHeat += area * fluxWm2[point]
+    openArea += area * (1 - (iceFraction?.[point] ?? 0))
+  }
+  if (netHeat === 0) return
+
+  const perOpenArea = openArea > 0 ? netHeat / openArea : 0
+  const correction = Math.max(-maximumMixedLayerFluxWm2, Math.min(maximumMixedLayerFluxWm2, perOpenArea))
+  for (let point = 0; point < fluxWm2.length; point++) {
+    if (waterAreaWeight[point] > 0) {
+      fluxWm2[point] -= correction * (1 - (iceFraction?.[point] ?? 0))
+    }
+  }
+  if (openArea > 0 && correction === perOpenArea) return
+
+  // An almost frozen ocean cannot take an unbounded open-water correction.
+  // Close the remainder by reducing the larger signed part of the diagnosed flux.
+  let warming = 0
+  let cooling = 0
+  for (let point = 0; point < fluxWm2.length; point++) {
+    const weighted = waterAreaWeight[point] * fluxWm2[point]
+    warming += Math.max(0, weighted)
+    cooling -= Math.min(0, weighted)
+  }
+  const balanced = Math.min(warming, cooling)
+  const warmingScale = warming > 0 ? balanced / warming : 0
+  const coolingScale = cooling > 0 ? balanced / cooling : 0
+  for (let point = 0; point < fluxWm2.length; point++) {
+    if (waterAreaWeight[point] > 0) {
+      fluxWm2[point] *= fluxWm2[point] > 0 ? warmingScale : coolingScale
+    }
+  }
+}
 
 /** Average the ocean temperature over six degrees on either side of each latitude. */
 function oceanLatitudeTemperature(grid: OceanGeometry, temperature: Float64Array) {
@@ -269,11 +310,12 @@ export function prepareOceanHeating(
   return { depthM, coldBelowC, overturningWm2, coastal }
 }
 
-/** Add gyre and upwelling heat, then balance it by the actual sea area. */
+/** Add gyre and upwelling heat, then balance the diagnosed heat through open water. */
 export function monthlyOceanHeating(
   grid: OceanGeometry, annual: ReturnType<typeof prepareOceanHeating>,
   stressEast: Float64Array, stressNorth: Float64Array, east: Float64Array, north: Float64Array,
   temperature: Float64Array,
+  iceFraction?: Float64Array,
 ) {
   const { points, water, waterAreaWeight, columns, dxM, dyM } = grid
   const flow = ekmanTransport(grid, stressEast, stressNorth)
@@ -293,8 +335,6 @@ export function monthlyOceanHeating(
   const upwellingWm2 = new Float64Array(points)
   const upwellingMs = new Float64Array(points)
   const fluxWm2 = new Float64Array(points)
-  let total = 0
-  let area = 0
   for (let point = 0; point < points; point++) {
     if (!water[point]) continue
     const row = Math.floor(point / columns)
@@ -307,14 +347,9 @@ export function monthlyOceanHeating(
     upwellingMs[point] = rise
     const activation = Math.max(0, Math.min(1, (temperature[point] - 2) / 15))
     upwellingWm2[point] = -oceanHeatCapacityJm3K * rise * coldBelowC[point] * activation
-    fluxWm2[point] = Math.max(-150, Math.min(150, advection[point] + upwellingWm2[point] + overturningWm2[point]))
-    const weight = waterAreaWeight[point]
-    total += weight * fluxWm2[point]
-    area += weight
+    const heat = advection[point] + upwellingWm2[point] + overturningWm2[point]
+    fluxWm2[point] = Math.max(-maximumMixedLayerFluxWm2, Math.min(maximumMixedLayerFluxWm2, heat))
   }
-  const mean = area > 0 ? total / area : 0
-  for (let point = 0; point < points; point++) {
-    if (water[point]) fluxWm2[point] -= mean
-  }
+  balanceMixedLayerHeat(fluxWm2, waterAreaWeight, iceFraction)
   return { fluxWm2, advection, upwellingWm2, upwellingMs }
 }

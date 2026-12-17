@@ -1,4 +1,4 @@
-import { SIGMA_LAYER_WIDTH } from './sigmaColumn'
+import { SIGMA_LAYER_WIDTH } from './sigmaColumn.ts'
 
 export const stockVaporHeatCapacityJPerKgK = 1870
 export const stockWaterVaporGasConstantJPerKgK = 461.51

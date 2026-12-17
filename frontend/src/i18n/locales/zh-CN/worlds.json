@@ -278,6 +278,10 @@
     "loadError": "未能读取世界参数。请刷新页面后重试。",
     "planet": {
       "title": "主要天体：{{name}}",
+      "substellar_longitude_at_epoch_deg": {
+        "label": "历元恒星直射经度",
+        "description": "恒星在轨道历元直射的位置，东经为正。"
+      },
       "rotation_period_days": {
         "label": "自转周期",
         "unit": "地球日",
@@ -372,6 +376,13 @@
       "climate_legacy_radiation": "快速气候目前无法使用已保存的邦德反照率或等效温室增温覆盖值。请移除这些覆盖值，温室效应改用大气 CO₂ 含量设定。",
       "fast_zero_co2": "快速核心需要大于零的 CO₂ 浓度。",
       "fast_runtime": "快速核心需要 Node.js 22.18 或更新版本。",
+      "climate_fast_orbit_range": "当前快速气候暂不支持这组自转和轨道参数。可尝试使用 EPS。",
+      "climate_fast_orbit_approximation": "快速气候用日均近似构建了这组自转和轨道，结果可能不准确。建议在支持该配置的情况下用 EPS 模拟。",
+      "climate_fast_radiation_approximation": "显式昼夜求解未经这类大气验证。本次使用日均近似，结果可能不准确。建议在支持该配置的情况下用 EPS 模拟。",
+      "climate_fast_epoch_approximation": "缺少历元恒星直射经度，本次暂按 0° 计算。气候在地图上的位置可能有偏差。建议补全参数，并在可用时用 EPS 模拟。",
+      "climate_fast_convergence_approximation": "显式昼夜求解未收敛，本次使用日均近似，结果可能不准确。建议在支持该配置的情况下用 EPS 模拟。",
+      "climate_fast_radiation_range": "显式昼夜计算需要类地参照大气。",
+      "climate_fast_epoch_longitude": "请设置历元的恒星直射经度。",
       "climate_stellar_synchronous": "被恒星潮汐锁定的天体需要分别计算昼面和夜面。",
       "climate_invalid_period": "气候计算需要有效且大于零的自转周期和绕恒星公转周期。",
       "climate_invalid_forcing": "无法读取气候输入设定。"

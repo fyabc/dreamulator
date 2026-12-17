@@ -41,13 +41,18 @@ export interface HeatSolveOptions {
   initial?: ComplexField
   relativeTolerance?: number
   advection?: SphericalAdvection
+  faceTransport?: SphericalFaceTransport
   /** Use shared face fluxes for a conserved substance. Each fraction belongs to the cell's east or north face. */
   conservative?: boolean
   openFaces?: { east: Float64Array; north: Float64Array }
   /** The caller handles nonlinear progress after an intentionally bounded linear iteration. */
   cycleBudget?: number
+  /** Allow extra iterations while retaining the original residual check. */
+  cycleLimit?: number
   /** Match the reference circulation hierarchy and residual norm at sensitive feedback boundaries. */
   referenceRelaxation?: boolean
+  /** Read the original operator's last residual before discarding the level. */
+  onResidual?: (field: ComplexField) => void
 }
 
 /** Cell-centred heat-carrying wind on the same grid as the temperature. */
@@ -56,6 +61,15 @@ export interface SphericalAdvection {
   northMs: Float64Array
   velocityScale: number
   radiusM?: number
+}
+
+/** Directional face rates use planet area as the common normalization of both neighbouring cells. */
+export interface SphericalFaceTransport {
+  eastForward: Float64Array
+  eastBackward: Float64Array
+  northForward: Float64Array
+  northBackward: Float64Array
+  scale: number
 }
 
 type Diffusivity = number | Float64Array
@@ -90,7 +104,7 @@ function buildLevel(
   rows: number, columns: number, damping: Float64Array, storage: Float64Array,
   meridionalDiffusivity: Diffusivity, zonalDiffusivity: Diffusivity, realOnly: boolean, options?: HeatSolveOptions,
 ): HeatLevel {
-  const { advection, conservative, openFaces, referenceRelaxation = false } = options ?? {}
+  const { advection, conservative, openFaces, faceTransport, referenceRelaxation = false } = options ?? {}
   const radiusM = advection?.radiusM ?? earthOrogenPlanet.radiusM
   const band = meridionalTransport(rows, meridionalDiffusivity)
   if (referenceRelaxation) {
@@ -143,6 +157,23 @@ function buildLevel(
         level.north[point] = band.north[row] * northOpen + Math.max(-n, 0)
         level.south[point] = band.south[row] * southOpen + Math.max(s, 0)
         level.damping[point] += e - w + n - s
+        if (faceTransport) {
+          const inverseArea = faceTransport.scale * (2 * columns) / band.area[row]
+          const forwardEast = faceTransport.eastForward[point]
+          const backwardWest = faceTransport.eastBackward[left]
+          const forwardNorth = row > 0 ? faceTransport.northForward[point] : 0
+          const backwardSouth = row + 1 < rows ? faceTransport.northBackward[point + columns] : 0
+          const incomingWest = faceTransport.eastForward[left]
+          const incomingEast = faceTransport.eastBackward[point]
+          const incomingNorth = row > 0 ? faceTransport.northBackward[point] : 0
+          const incomingSouth = row + 1 < rows ? faceTransport.northForward[point + columns] : 0
+          level.west[point] += incomingWest * inverseArea
+          level.east[point] += incomingEast * inverseArea
+          level.north[point] += incomingNorth * inverseArea
+          level.south[point] += incomingSouth * inverseArea
+          level.damping[point] += inverseArea * (forwardEast + backwardWest + forwardNorth + backwardSouth
+            - incomingWest - incomingEast - incomingNorth - incomingSouth)
+        }
         level.diagonal[point] = level.damping[point] + level.west[point] + level.east[point]
           + level.north[point] + level.south[point]
         continue
@@ -192,11 +223,34 @@ function buildLevel(
     level.coarse = {
       level: buildLevel(rows / ratio, columns / ratio, coarseDamping, coarseStorage,
         restrictDiffusivity(meridionalDiffusivity, ratio), restrictDiffusivity(zonalDiffusivity, ratio), realOnly,
-        { advection: coarseAdvection, conservative, openFaces: coarseFaces, referenceRelaxation }),
+        { advection: coarseAdvection, conservative, openFaces: coarseFaces,
+          faceTransport: faceTransport && restrictFaceTransport(faceTransport, rows, columns, ratio), referenceRelaxation }),
       ratio,
     }
   }
   return level
+}
+
+/** Aggregate directional fine faces that lie on the coarse boundaries. */
+function restrictFaceTransport(faces: SphericalFaceTransport, rows: number, columns: number, ratio: number) {
+  const coarseColumns = columns / ratio
+  const count = rows * columns / ratio ** 2
+  const coarse: SphericalFaceTransport = { eastForward: new Float64Array(count), eastBackward: new Float64Array(count),
+    northForward: new Float64Array(count), northBackward: new Float64Array(count), scale: faces.scale }
+  for (let row = 0; row < rows; row += ratio) {
+    for (let column = 0; column < columns; column += ratio) {
+      const i = row / ratio * coarseColumns + column / ratio
+      for (let offset = 0; offset < ratio; offset++) {
+        const east = (row + offset) * columns + column + ratio - 1
+        const north = row * columns + column + offset
+        coarse.eastForward[i] += faces.eastForward[east]
+        coarse.eastBackward[i] += faces.eastBackward[east]
+        coarse.northForward[i] += faces.northForward[north]
+        coarse.northBackward[i] += faces.northBackward[north]
+      }
+    }
+  }
+  return coarse
 }
 
 /** Average the coefficient of each set of latitude rows for a coarse operator. */
@@ -410,6 +464,9 @@ export function solveSphericalHeat(
   meridionalDiffusivity: Diffusivity, zonalDiffusivity: Diffusivity, frequency: number,
   options?: HeatSolveOptions,
 ) {
+  if (options?.faceTransport && !options.conservative) {
+    throw new RangeError('Shared face transport requires the conservative spherical solver')
+  }
   const reaction = typeof damping === 'number' ? new Float64Array(rows * columns).fill(damping) : damping
   const realOnly = frequency === 0 && forcing.imag.every(value => value === 0)
     && (!options?.initial || options.initial.imag.every(value => value === 0))
@@ -431,7 +488,7 @@ export function solveSphericalHeat(
     threshold = Math.max(Math.sqrt(energy) * options.relativeTolerance, heatToleranceWm2)
   }
   let error = residual(level, useNorm)
-  const cycleLimit = options?.cycleBudget ?? 80
+  const cycleLimit = options?.cycleBudget ?? options?.cycleLimit ?? 80
   for (let iteration = 0; iteration < cycleLimit && error > threshold; iteration++) {
     cycle(level)
     error = residual(level, useNorm)
@@ -439,6 +496,7 @@ export function solveSphericalHeat(
   if (!Number.isFinite(error) || (options?.cycleBudget === undefined && error > threshold)) {
     throw new Error(`Spherical heat solve did not converge (residual ${error} W/m²)`)
   }
+  options?.onResidual?.(level.residual)
   forcing.real.set(level.solution.real)
   forcing.imag.set(level.solution.imag)
   return error
