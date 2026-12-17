@@ -4,6 +4,7 @@ import type { BrowserTerrainResult } from '../viewers/packs/TerrainCompute'
 import { validTerrainConditionSnapshot, type TerrainConditionSnapshot } from '../viewers/packs/terrainConditions'
 import type { PackWindow } from '../viewers/packs/packCoords'
 import { supportsTerrainSpan } from '../viewers/packs/terrainTiles'
+import { isLatentBatchSize } from '../viewers/packs/terrainBatch'
 import { terrainRecipe } from '../viewers/packs/terrainRecommendation'
 import { maxTemperatureDrafts, type TemperatureDraft } from '../playground/temperatureDraft'
 import { browserClimateAssets, maxBrowserClimateTrials, type SavedBrowserEbm } from '../api/climateTrials'
@@ -119,6 +120,7 @@ function validSettings(value: unknown, source: ElevationSource, width: number): 
   const { recipe, nativeSpacingKm, recommendation, manifestSha256 } = value
   const { seed, residualGain, method, preserveKm } = recipe
   if ((method !== 'redraw' && method !== 'enhanced' && method !== 'blend') || !number(seed) || !number(residualGain) ||
+    (value.latentBatchSize !== undefined && !isLatentBatchSize(value.latentBatchSize)) ||
     (nativeSpacingKm !== null && (!number(nativeSpacingKm) || nativeSpacingKm <= 0)) || (recommendation !== null && recommendation !== 'redraw') ||
     typeof manifestSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifestSha256) || !supportsTerrainSpan(source.frame.window.extentKmX, source.frame.window.extentKmY) ||
     (method === 'blend' && !number(preserveKm))) return false

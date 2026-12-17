@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ElevationResult, ElevationSource, LocalProject } from '../../projects/elevationProject'
-import { matchingBrowserRegionResults } from './browserRegionResults'
+import { browserRegionResults, browserResultsForWindow, matchingBrowserRegionResults,
+  readBrowserRefinementWindow } from './browserRegionResults'
 import type { PackWindow } from './packCoords'
 
 const window: PackWindow = { centerLat: 24.1, centerLon: -180, radiusKm: 6371, extentKmX: 150, extentKmY: 150,
@@ -18,6 +19,27 @@ function resultPair(id: string, locationOverride: Partial<NonNullable<ElevationS
 }
 
 describe('browser regional result choices', () => {
+  it('renders the saved 90 m overlap after moving and resizing and fills the rest with original elevation', async () => {
+    const oldWindow = { ...window, centerLat: 40, centerLon: 23, extentKmX: 46, extentKmY: 46 }
+    const moved = { ...oldWindow, centerLat: 39.99, centerLon: 22.91, extentKmX: 62, extentKmY: 49 }
+    const [source, layer] = resultPair('90m', {}, oldWindow)
+    const other = resultPair('other', { branch: 'other' }, oldWindow)
+    const project: LocalProject = {
+      id: 'earth', name: 'Earth', published: true, updatedAt: 1, layers: [source, layer, ...other],
+    }
+    const tiles = browserRegionResults(project, location)
+    expect(matchingBrowserRegionResults(project, location, moved)).toEqual([])
+    expect(browserResultsForWindow(tiles, moved, '30m')).toEqual([])
+    const matching = browserResultsForWindow(tiles, moved, '90m')
+    expect(matching).toEqual([{ source, layer }])
+    const original = { width: 1, height: 1, values: Float32Array.of(-10) }
+    const result = await readBrowserRefinementWindow(original, moved, matching)
+    expect(result?.values[0]).toBe(-10)
+    expect(result?.values[Math.floor(result!.height / 2) * result!.width + result!.width / 2]).toBe(5)
+    expect(original.values[0]).toBe(-10)
+    expect(await readBrowserRefinementWindow(original, oldWindow, matching)).toMatchObject({ width: 1, height: 1 })
+  })
+
   it('only lists results from the same location and frame, including an equivalent antimeridian longitude', () => {
     const [source, layer] = resultPair('matching', {}, { centerLon: 180 })
     const project: LocalProject = { id: 'earth', name: 'Earth', published: true, updatedAt: 1, layers: [source, layer,

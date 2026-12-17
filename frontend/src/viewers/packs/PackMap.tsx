@@ -48,7 +48,7 @@ interface PackMapProps {
   riverOpacity?: number
   graticuleOpacity: number
   tileCoverage?: {
-    boxes: Array<{ latMin: number; latMax: number; lonMin: number; lonMax: number; color: string; tier: string }>
+    boxes: Array<{ corners: LonLat[]; color: string }>
     gridOpacity: number
     tintOpacity: number
   }
@@ -780,14 +780,9 @@ function clipSegmentToRect(
     if (!tileCoverage || (tileCoverage.gridOpacity <= 0 && tileCoverage.tintOpacity <= 0)) return
     const group = L.layerGroup()
     for (const box of tileCoverage.boxes) {
-      const corners = [
-        lonLatToKm({ lon: box.lonMin, lat: box.latMin }, window),
-        lonLatToKm({ lon: box.lonMax, lat: box.latMin }, window),
-        lonLatToKm({ lon: box.lonMax, lat: box.latMax }, window),
-        lonLatToKm({ lon: box.lonMin, lat: box.latMax }, window),
-      ]
-      if (corners.some(c => !c)) continue
-      const latlngs = corners.map(c => L.latLng(c!.y, c!.x))
+      const corners = box.corners.map(point => lonLatToKm(point, window))
+      if (corners.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) continue
+      const latlngs = corners.map(({ x, y }) => L.latLng(y, x))
       group.addLayer(L.polygon(latlngs, {
         pane: 'region-coverage',
         interactive: false,

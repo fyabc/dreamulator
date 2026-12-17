@@ -48,9 +48,10 @@ describe('portable elevation projects', () => {
     const conditioning = { version: 'region-td-grid-v1' as const, size: 2, elevation_m: [-4.25, 1.125, 5, 7.75],
       climate: { temperature_mean_c: [-10, 2, 6, 8], temperature_std_c: [8, 9, 10, 3],
         precipitation_total_mm: [400, 1000, 150, 100], precipitation_cv_pct: [0, 14, 75, 2] } }
-    const saved = { ...project, layers: [source, { ...result, settings: { ...result.settings, conditioning } }] }
-    expect((await importProject(exportProject(saved))).layers[1]).toMatchObject({ settings: { conditioning } })
-    expect((await importWorldData(exportWorldData(saved))).layers[1]).toMatchObject({ settings: { conditioning } })
+    const settings = { ...result.settings, conditioning, latentBatchSize: 8 as const }
+    const saved = { ...project, layers: [source, { ...result, settings }] }
+    expect((await importProject(exportProject(saved))).layers[1]).toMatchObject({ settings })
+    expect((await importWorldData(exportWorldData(saved))).layers[1]).toMatchObject({ settings })
     conditioning.climate.precipitation_cv_pct[1] = -1
     await expect(importProject(exportProject(saved))).rejects.toThrow('Invalid result settings')
   })

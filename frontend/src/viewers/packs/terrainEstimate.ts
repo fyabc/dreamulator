@@ -3,9 +3,7 @@
  *
  * The reference curve is calibrated on the measured local runs recorded in the
  * region-refinement plan (RTX 3060 Laptop, torch, compiled): 13.8 s at 120 km
- * and 37.3 s at 250 km, i.e. ~span^1.36. Device classes scale that curve; the
- * browser ONNX/WebGPU path carries an extra uncalibrated factor and a wider
- * uncertainty band until it is measured on reference hardware.
+ * and 37.3 s at 250 km, i.e. ~span^1.36. Device throughput scales that curve.
  */
 
 export type EstimateBackend = 'local' | 'webgpu'
@@ -19,7 +17,6 @@ export interface RefinementEstimate {
 const REFERENCE_SECONDS = 13.8
 const REFERENCE_SPAN_KM = 120
 const SPAN_EXPONENT = 1.36
-const BROWSER_FACTOR = 2.5
 
 function deviceFactor(name: string | null | undefined): { factor: number; known: boolean } {
   const label = (name ?? '').toLowerCase()
@@ -40,14 +37,23 @@ export function estimateRefinementSeconds(
   deviceName?: string | null,
   spanKmY = spanKm,
 ): RefinementEstimate | null {
+  if (backend === 'webgpu') return null
   if (!Number.isFinite(spanKm) || spanKm <= 0 || !Number.isFinite(spanKmY) || spanKmY <= 0) return null
   const { factor, known } = deviceFactor(deviceName)
   // Area-equivalent span keeps the square-calibrated curve meaningful for rectangles.
   const effectiveSpan = Math.sqrt(spanKm * spanKmY)
   const reference = REFERENCE_SECONDS * (effectiveSpan / REFERENCE_SPAN_KM) ** SPAN_EXPONENT
-  const seconds = reference * factor * (backend === 'webgpu' ? BROWSER_FACTOR : 1)
-  const band = backend === 'webgpu' ? 0.6 : known ? 0.35 : 0.5
-  return { seconds, band }
+  return { seconds: reference / factor, band: known ? 0.35 : 0.5 }
+}
+
+export function estimateBrowserSeconds(
+  tiles: { coarse: number; base: number; decoder: number } | undefined,
+  deviceName?: string | null,
+): RefinementEstimate | null {
+  if (!tiles || !/\bxe[-\s]lpg\b/i.test(deviceName ?? '')) return null
+  // Edge/WebGPU at 90 m measured ~1.45 s per coarse tile, 0.53–0.62 s
+  // per latent tile, and 5.18 s per decode tile with warmed pipelines.
+  return { seconds: 1.45 * tiles.coarse + 0.6 * tiles.base + 5.18 * tiles.decoder, band: 0.35 }
 }
 
 /** Coarse cells per repository tile, mirroring the server's DEFAULT_TILE_CELLS. */
@@ -86,7 +92,7 @@ export function estimateRepositorySeconds(
   const tilePx = tileCells * coarseKm * 1000 / tierM
   const megapixels = tilePx * tilePx / 1e6
   const { factor, known } = deviceFactor(deviceName)
-  const seconds = repositoryTileCount(cells, cellsY, tileCells) * (TILE_SETUP_SECONDS + SECONDS_PER_MEGAPIXEL * megapixels) * factor
+  const seconds = repositoryTileCount(cells, cellsY, tileCells) * (TILE_SETUP_SECONDS + SECONDS_PER_MEGAPIXEL * megapixels) / factor
   return { seconds, band: known ? 0.4 : 0.6 }
 }
 

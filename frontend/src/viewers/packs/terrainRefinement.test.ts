@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { checkedAsset, coarseCondition } from './terrainRefinement'
 import { prepareTerrainConditions } from './terrainConditions'
-import { coveringTiles, makeTerrainPlan, square, stitchTiles, terrainNoise } from './terrainTiles'
+import { coveringTiles, createTerrainNoiseCache, makeTerrainPlan, square, stitchTiles, terrainNoise } from './terrainTiles'
 
 describe('browser terrain model loading', () => {
   const base = new URL('https://example.test/models/')
@@ -173,5 +173,25 @@ describe('browser terrain refinement inputs', () => {
     expect(stitchTiles(tiles, area, 4, 2, 1)[0]).toBeCloseTo(42, 4)
     tiles.clear()
     expect(() => stitchTiles(tiles, area, 4, 2, 1)).toThrow(/Missing/)
+  })
+
+  it('reuses deterministic noise across tile edges and after cache eviction', () => {
+    const size = 16
+    const planes = 3
+    const cache = createTerrainNoiseCache(size * size * planes * Float32Array.BYTES_PER_ELEMENT)
+    const check = (seed: number, top: number, left: number, channels = planes) => {
+      const result = cache.sample(seed, top, left, size, channels)
+      const original = terrainNoise(seed, top, left, size, channels)
+      expect(new Uint8Array(result.buffer)).toEqual(new Uint8Array(original.buffer))
+      return result
+    }
+    check(42, -7, 13)
+    check(42, -7, 14)
+    check(43, -7, 13)
+    check(43, -7, 13, 4)
+    check(42, 0, 0).fill(0)
+    check(42, 0, 0)
+    cache.clear()
+    check(42, -7, 13)
   })
 })

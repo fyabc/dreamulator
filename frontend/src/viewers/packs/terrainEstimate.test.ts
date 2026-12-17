@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateRefinementSeconds, estimateRepositorySeconds, repositoryTileCount } from './terrainEstimate'
+import { estimateBrowserSeconds, estimateRefinementSeconds, estimateRepositorySeconds, repositoryTileCount } from './terrainEstimate'
 
 describe('refinement runtime estimate', () => {
   it('matches the measured local reference at 120 km on the reference laptop GPU', () => {
@@ -15,16 +15,15 @@ describe('refinement runtime estimate', () => {
     expect(large.seconds).toBeGreaterThan(small.seconds)
     const fast = estimateRefinementSeconds(120, 'local', 'RTX 4090')!
     const reference = estimateRefinementSeconds(120, 'local', 'RTX 3060 Laptop GPU')!
-    expect(fast.seconds).toBeGreaterThan(reference.seconds)
+    expect(fast.seconds).toBeLessThan(reference.seconds)
+    expect(estimateRefinementSeconds(120, 'local', 'Intel xe-lpg')!.seconds).toBeGreaterThan(reference.seconds)
   })
 
-  it('marks the browser path as uncalibrated with a wider band', () => {
-    const browser = estimateRefinementSeconds(120, 'webgpu', 'RTX 3060 Laptop GPU')!
-    const local = estimateRefinementSeconds(120, 'local', 'RTX 3060 Laptop GPU')!
-    expect(browser.seconds).toBeGreaterThan(local.seconds)
-    expect(browser.band).toBeGreaterThan(local.band)
-    const unknown = estimateRefinementSeconds(120, 'local', null)!
-    expect(unknown.band).toBe(0.5)
+  it('uses measured stage costs for the Xe-LPG browser and omits estimates for unknown devices', () => {
+    const tiles = { coarse: 2, base: 114, decoder: 9 }
+    expect(estimateBrowserSeconds(tiles, 'Intel xe-lpg')!.seconds).toBeCloseTo(118, 0)
+    expect(estimateBrowserSeconds(tiles, 'other GPU')).toBeNull()
+    expect(estimateRefinementSeconds(120, 'local', null)!.band).toBe(0.5)
   })
 
   it('rejects invalid spans', () => {

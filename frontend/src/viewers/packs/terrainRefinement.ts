@@ -7,7 +7,9 @@ import { blendTerrain } from './terrainBlend'
 import { prepareTerrainConditions, type TerrainConditionGrid } from './terrainConditions'
 import { defaultTerrainSeed, type TerrainRecipe } from './terrainRecommendation'
 import { yieldTerrainTask } from './terrainScheduling'
-import { coarseArea, coarseStride, conditioningPadding, decoderInputArea, decoderSize, decoderStride,
+import type { LatentBatchSize } from './terrainBatch'
+import { createTerrainPipelineCache, loadTerrainPipelineManifest } from './terrainPipelineCache'
+import { coarseArea, coarseStride, conditioningPadding, createTerrainNoiseCache, decoderInputArea, decoderSize, decoderStride,
   latentArea, latentScale, latentStride, makeTerrainPlan, stitchTiles, synthesisPadding, terrainNoise, tileKey, tileSize,
   type Rect, type Tile } from './terrainTiles'
 import type { WebGpuDevice } from '../../compute/webGpuDevice'
@@ -15,6 +17,13 @@ import type { WebGpuDevice } from '../../compute/webGpuDevice'
 const initialAngle = Math.fround(Math.atan(80 / 0.5))
 const secondAngle = Math.fround(Math.atan(0.35 / 0.5))
 const round = Math.fround
+const latentConditionSize = 58
+
+export type TerrainRefinementResult = {
+  raster: ElevationRaster
+  latentBatchSize: LatentBatchSize
+  latentMsPerTile?: number
+}
 
 export type TerrainStage = 'coarse' | 'base' | 'decoder'
 type ModelSource = 'network' | 'cache'
@@ -23,6 +32,7 @@ export type TerrainProgress =
   | { phase: 'download' | 'cacheRead'; stage: TerrainStage; received: number; total: number }
   | { phase: 'verify' | 'cacheWrite' | 'merge'; stage: TerrainStage }
   | { phase: 'initialize'; stage: TerrainStage; reusable: boolean }
+  | { phase: 'compile'; stage: TerrainStage; done: number; total: number }
   | { phase: 'tiles'; stage: TerrainStage; done: number; total: number; inference?: CoarseInferenceProgress }
 
 type AssetProgress = {
@@ -116,11 +126,12 @@ export async function checkedAsset(base: URL, name: string, hash: string, signal
 }
 
 export function coarseCondition({ elevation, climate }: TerrainConditionGrid, tile: Tile, sea: number, manifest: Pick<Manifest, 'means' | 'stds' | 'snr'>,
-  seed = defaultTerrainSeed, origin: { row: number; col: number } = { row: conditioningPadding, col: conditioningPadding }) {
+  seed = defaultTerrainSeed, origin: { row: number; col: number } = { row: conditioningPadding, col: conditioningPadding },
+  sampleNoise = terrainNoise) {
   const top = tile.row * coarseStride
   const left = tile.col * coarseStride
   const area = tileSize * tileSize
-  const noise = terrainNoise(seed, top, left, tileSize, 5)
+  const noise = sampleNoise(seed, top, left, tileSize, 5)
   const channels = [0, 2, 3, 4, 5]
   const climatePlanes = climate && [climate.temperature_mean_c, climate.temperature_std_c,
     climate.precipitation_total_mm, climate.precipitation_cv_pct]
@@ -154,18 +165,18 @@ function latentCondition(coarse: Float32Array, manifest: Pick<Manifest, 'latentM
   const climate = [2, 3, 4, 5].map((plane) => [5, 6, 9, 10].reduce((sum, index) => sum + normalized(plane, index), 0) / 4)
   const mask = Array<number>(16).fill((1 - means[6]) / stds[6])
   const groups = [span(0), span(1), climate, mask, Array<number>(5).fill(0), [-Math.sqrt(3)]]
-  return Float32Array.from(groups.flatMap((group) => group.map((value) => value * Math.sqrt(58 / (6 * group.length)))))
+  return Float32Array.from(groups.flatMap((group) => group.map((value) => value * Math.sqrt(latentConditionSize / (6 * group.length)))))
 }
 
 async function predict(
   TensorType: typeof Tensor, session: InferenceSession, image: Float32Array, size: number, angle: number,
-  condition?: Float32Array,
+  condition?: Float32Array, batchSize = 1,
 ) {
   const feeds: Record<string, Tensor> = {
-    x: new TensorType('float32', image, [1, 5, size, size]),
-    noise_labels: new TensorType('float32', Float32Array.of(angle), [1]),
+    x: new TensorType('float32', image, [batchSize, 5, size, size]),
+    noise_labels: new TensorType('float32', new Float32Array(batchSize).fill(angle), [batchSize]),
   }
-  if (condition) feeds.cond_0 = new TensorType('float32', condition, [1, condition.length])
+  if (condition) feeds.cond_0 = new TensorType('float32', condition, [batchSize, condition.length / batchSize])
   try {
     const { output } = await session.run(feeds)
     try { return (output.data as Float32Array).slice() } finally { output.dispose() }
@@ -230,13 +241,15 @@ export async function refineTerrain(
   coarseKm = 23,
   origin?: { row: number; col: number },
   spanKmY = spanKm,
-): Promise<ElevationRaster> {
+  latentBatchSize: LatentBatchSize = 1,
+): Promise<TerrainRefinementResult> {
   if (running) throw new Error('TD is already running')
   running = true
   try {
     const { seed, residualGain } = recipe
     const plan = makeTerrainPlan(spanKm, coarseKm, origin, spanKmY)
     const conditions = conditioning ?? prepareTerrainConditions(input, spanKm, undefined, coarseKm, spanKmY)
+    const noiseCache = createTerrainNoiseCache()
     progress({ phase: 'manifest' })
     const cache = await openTerrainModelCache()
     const { data: manifestData } = await checkedAsset(base, 'manifest.json', hash, signal, undefined, cache)
@@ -250,13 +263,15 @@ export async function refineTerrain(
       ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, globalThis.location.href).href }
       ort.env.webgpu.adapter = device.adapter
     }
-    const watched = new WeakSet<object>()
-    const watchDevice = async () => {
-      const gpu = await ort.env.webgpu.device as { lost: Promise<{ reason: string; message: string }> } | undefined
-      if (!gpu?.lost || watched.has(gpu)) return
+    const pipelineManifest = await loadTerrainPipelineManifest(hash, ort.env.versions.web, signal)
+    const runWithPipelines = createTerrainPipelineCache()
+    const watched = new WeakSet<GPUDevice>()
+    const watchDevice = (gpu: GPUDevice) => {
+      if (!onDeviceLost || watched.has(gpu)) return
       watched.add(gpu)
-      const { reason, message } = await gpu.lost
-      if (reason !== 'destroyed' && !signal.aborted) onDeviceLost?.(message || reason)
+      void gpu.lost.then(({ reason, message }) => {
+        if (reason !== 'destroyed' && !signal.aborted) onDeviceLost(message || reason)
+      }).catch((error) => console.warn('Unable to monitor the terrain WebGPU device', error))
     }
     const stage = async <Result>(name: TerrainStage, compute: (
       session: InferenceSession, step: () => Promise<void>, reportInference: (inference: CoarseInferenceProgress) => void,
@@ -281,22 +296,30 @@ export async function refineTerrain(
       }
       const session = await initialise()
       try {
-        if (onDeviceLost) void watchDevice().catch((error) => console.warn('Unable to monitor the terrain WebGPU device', error))
-        reportTiles()
-        await yieldTerrainTask(signal)
-        return await compute(session, async () => {
-          done += 1
+        const gpu = onDeviceLost || pipelineManifest ? await ort.env.webgpu.device : undefined
+        if (gpu) watchDevice(gpu)
+        const run = async () => {
           reportTiles()
           await yieldTerrainTask(signal)
-        }, reportTiles)
+          return compute(session, async () => {
+            done += 1
+            reportTiles()
+            await yieldTerrainTask(signal)
+          }, reportTiles)
+        }
+        const key = name === 'base' ? `base-${latentBatchSize}` as const : name
+        const sources = pipelineManifest?.stages[key]?.map(index => pipelineManifest.shaders[index])
+        if (!gpu || !sources) return await run()
+        return await runWithPipelines(gpu, sources, signal,
+          (done, total) => progress({ phase: 'compile', stage: name, done, total }), run)
       } finally { await session.release() }
     }
     const coarse = await stage('coarse', async (session, step, reportInference) => {
       const tiles = new Map<string, Float32Array>()
       for (const tile of plan.coarse) {
-        const initial = terrainNoise(seed + 1, tile.row * coarseStride, tile.col * coarseStride, tileSize, 6)
+        const initial = noiseCache.sample(seed + 1, tile.row * coarseStride, tile.col * coarseStride, tileSize, 6)
           .map((value) => value * manifest.sigmaMax)
-        const condition = coarseCondition(conditions, tile, sea, manifest, seed, plan.origin)
+        const condition = coarseCondition(conditions, tile, sea, manifest, seed, plan.origin, noiseCache.sample)
         const values = await sampleCoarseTile(ort.Tensor, session, manifest, condition, initial, signal, reportInference)
         const area = tileSize * tileSize
         for (let index = 0; index < values.length; index++) {
@@ -307,23 +330,54 @@ export async function refineTerrain(
         tiles.set(tileKey(tile), values)
         await step()
       }
+      noiseCache.clear()
       return tiles
     })
+    let latentMs = 0
+    let measuredTiles = 0
+    let firstLatentCall = true
     const latent = await stage('base', async (session, step) => {
       const make = async (tiles: Tile[], angle: number, noiseSeed: number, previous?: Map<string, Float32Array>) => {
         const result = new Map<string, Float32Array>()
         const cosine = round(Math.cos(angle))
         const sine = round(Math.sin(angle))
-        for (const tile of tiles) {
-          const rect = latentArea(tile)
-          const condition = latentCondition(stitchTiles(coarse, coarseArea(tile), tileSize, coarseStride, 6), manifest)
-          const noise = terrainNoise(noiseSeed, rect.top, rect.left, tileSize, 5)
-          const input = previous && stitchTiles(previous, rect, tileSize, latentStride, 5)
-          const image = noise.map((value, index) => round(sine * value) + round(cosine * (input?.[index] ?? 0)))
-          const output = await predict(ort.Tensor, session, image, tileSize, angle, condition)
-          result.set(tileKey(tile), output.map((value, index) => round(sine * value) + round(cosine * image[index])))
-          await step()
+        const imageSize = 5 * tileSize * tileSize
+        for (let start = 0; start < tiles.length; start += latentBatchSize) {
+          const group = tiles.slice(start, start + latentBatchSize)
+          const images = new Float32Array(latentBatchSize * imageSize)
+          const conditions = new Float32Array(latentBatchSize * latentConditionSize)
+          for (const [index, tile] of group.entries()) {
+            const rect = latentArea(tile)
+            const condition = latentCondition(stitchTiles(coarse, coarseArea(tile), tileSize, coarseStride, 6), manifest)
+            conditions.set(condition, index * latentConditionSize)
+            const noise = noiseCache.sample(noiseSeed, rect.top, rect.left, tileSize, 5)
+            const input = previous && stitchTiles(previous, rect, tileSize, latentStride, 5)
+            const offset = index * imageSize
+            for (let value = 0; value < imageSize; value++) {
+              images[offset + value] = round(sine * noise[value]) + round(cosine * (input?.[value] ?? 0))
+            }
+          }
+          // Repeat the last input to keep the model shape fixed for tail batches.
+          for (let index = group.length; index < latentBatchSize; index++) {
+            images.copyWithin(index * imageSize, (group.length - 1) * imageSize, group.length * imageSize)
+            conditions.copyWithin(index * latentConditionSize, (group.length - 1) * latentConditionSize, group.length * latentConditionSize)
+          }
+          const startedAt = performance.now()
+          const output = await predict(ort.Tensor, session, images, tileSize, angle, conditions, latentBatchSize)
+          if (!firstLatentCall && group.length === latentBatchSize) {
+            latentMs += performance.now() - startedAt
+            measuredTiles += group.length
+          }
+          firstLatentCall = false
+          if (output.length !== images.length) throw new Error('TD latent output shape differs from its input')
+          for (const [index, tile] of group.entries()) {
+            const offset = index * imageSize
+            const values = output.subarray(offset, offset + imageSize)
+            result.set(tileKey(tile), values.map((value, i) => round(sine * value) + round(cosine * images[offset + i])))
+            await step()
+          }
         }
+        noiseCache.clear()
         return result
       }
       return make(plan.final, secondAngle, seed + 5820, await make(plan.initial, initialAngle, seed + 5819))
@@ -335,7 +389,7 @@ export async function refineTerrain(
       const cosine = round(Math.cos(initialAngle))
       for (const tile of plan.decoder) {
         const condition = stitchTiles(latent, decoderInputArea(tile), tileSize, latentStride, 4)
-        const noise = terrainNoise(seed + 5819, tile.row * decoderStride, tile.col * decoderStride, decoderSize, 1)
+        const noise = noiseCache.sample(seed + 5819, tile.row * decoderStride, tile.col * decoderStride, decoderSize, 1)
         const image = new Float32Array(5 * area)
         for (let index = 0; index < area; index++) {
           image[index] = noise[index] * sine
@@ -346,6 +400,7 @@ export async function refineTerrain(
         result.set(tileKey(tile), output.map((value, index) => round(sine * value) + round(cosine * image[index])))
         await step()
       }
+      noiseCache.clear()
       progress({ phase: 'merge', stage: 'decoder' })
       await yieldTerrainTask(signal)
       const amplitude = manifest.residualStd * residualGain
@@ -358,8 +413,12 @@ export async function refineTerrain(
     const lowScale = manifest.decoderLowScale
     const lowOffset = manifest.decoderLowOffset
     const donor = restoreElevation(residual, low.subarray(low.length * 4 / 5).map((value) => round(value * lowScale) + lowOffset), plan.padded, plan.sizeX, plan.sizeY, conditions.climate ? 0 : sea)
-    if (recipe.method !== 'blend') return donor
-    progress({ phase: 'blend' })
-    return await blendTerrain(input, donor, spanKm / plan.sizeX, recipe.preserveKm, sea, () => yieldTerrainTask(signal))
+    const result: TerrainRefinementResult = { raster: donor, latentBatchSize }
+    if (measuredTiles && latentMs > 0) result.latentMsPerTile = latentMs / measuredTiles
+    if (recipe.method === 'blend') {
+      progress({ phase: 'blend' })
+      result.raster = await blendTerrain(input, donor, spanKm / plan.sizeX, recipe.preserveKm, sea, () => yieldTerrainTask(signal))
+    }
+    return result
   } finally { running = false }
 }

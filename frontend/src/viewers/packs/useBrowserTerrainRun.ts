@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HardwareGpu } from '../../compute/webGpuDevice'
 import type { ElevationRaster } from './elevationRaster'
 import type { TerrainConditionGrid } from './terrainConditions'
-import type { TerrainProgress } from './terrainRefinement'
+import type { TerrainProgress, TerrainRefinementResult } from './terrainRefinement'
 import type { TerrainRecipe } from './terrainRecommendation'
 import { coarseKmForTier, loadTerrainRefinement, terrainModelHashFor, terrainModelUrlFor } from './terrainModelSource'
 
@@ -53,7 +53,7 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
   useEffect(() => { cancel() }, [scope, cancel])
 
   const run = async (job: BrowserTerrainJob, gpu: HardwareGpu,
-    onResult: (raster: ElevationRaster, conditioning: TerrainConditionGrid | undefined) => void) => {
+    onResult: (result: TerrainRefinementResult) => void) => {
     if (controller.current) return
     const task = new AbortController()
     controller.current = task
@@ -78,7 +78,7 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
         setState({ kind: 'running', progress, startedAt, phaseStartedAt, cacheUnavailable })
       })
       if (controller.current === task && !task.signal.aborted) {
-        onResult(result, job.conditioning)
+        onResult(result)
         setState({ kind: 'completed', elapsed: performance.now() - startedAt, cacheUnavailable })
       }
     } catch (error) {

@@ -865,7 +865,7 @@
       "tierCondHint": "The input conditioning field of {{tier}} TD refinement (elevation and climate statistics on a {{coarse}} coarse grid), not a refinement product.",
       "tierCondMissingHint": "The input conditioning of tier {{tier}} is not prepared or is stale; prepare it in the repository's conditioning tab.",
       "tierCondOnlyHint": "A TD refinement input layer is displayed, so only conditioning tiers apply. Pick “Map elevation” in the layer panel to restore the other tiers.",
-      "tierBrowserHint": "Shows refinement products saved in this browser, matched by selection window.",
+      "tierBrowserHint": "Shows saved browser refinement where it covers the map. Uncovered areas use the original elevation.",
       "prepareFailed": "Preparing the conditioning field failed; check the inputs and retry.",
       "tilesTotal": "{{count}} persisted tiles",
       "selectionCovered": "Selection covered",
@@ -1101,6 +1101,8 @@
         "tileCount_other": "{{count}} tiles",
         "estimate": "Estimated compute time",
         "estimateValue": "≈ {{time}} (±{{band}}%)",
+        "estimateUnmeasured": "No measurement for this device and tier",
+        "browserEstimateHint": "Browser estimate covers warm inference. Model loading, downloads, and initial GPU compilation add to the run time.",
         "hint": {
           "window": "The ground width and height of the selection.",
           "nativeScale": "The representative scale of the source elevation, estimated from its original resolution or average cell area. Generated detail is not measured terrain.",
@@ -1110,7 +1112,7 @@
           "coarseTiles": "The number of tiles used to generate broad terrain.",
           "baseTiles": "The number of tiles used to add terrain detail.",
           "decoderTiles": "The number of tiles used to turn the generated result into a heightmap.",
-          "estimate": "Pure compute time excluding model download. The repository path charges whole coarse-grid tiles (4 cells per side): tile count times per-tile cost, each tile paying a fixed setup (model load) plus per-pixel inference, so the count jumps in steps as the selection grows. The browser path estimates from the selection width. The reference curve comes from local measurements; unknown devices and the browser path carry a wider band."
+          "estimate": "Repository estimates include per-tile setup and inference. Browser estimates use measured inference time per stage."
         }
       },
       "method": {
@@ -1175,6 +1177,7 @@
         "verify": "Verifying the model file (SHA-256)",
         "cacheWrite": "Saving the model to the browser cache",
         "initialize": "Initializing the WebGPU model",
+        "compile": "Preparing GPU pipelines",
         "tiles": "Computing tiles",
         "merge": "Stitching the decoded terrain tiles",
         "finalize": "Restoring elevations and preparing the map result",
@@ -1185,6 +1188,7 @@
       "received": "Read {{received}} of {{total}} MB ({{percent}}%).",
       "cacheUnavailable": "The browser could not save all models. They may need to be downloaded again. Check site storage permissions and free space.",
       "initializeHint": "The browser is preparing the model for your GPU. There is no percentage for this step, and timing depends on your device.",
+      "compileProgress": "Prepared {{done}} of {{total}} GPU pipelines.",
       "tilesActive": "Computing tile {{next}} of {{total}}; {{done}} complete.",
       "tilesComplete": "Computed {{done}} of {{total}} tiles.",
       "inferenceProgress": "Completed {{done}} of {{total}} inference steps for this tile.",

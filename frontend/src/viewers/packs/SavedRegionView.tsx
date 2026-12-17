@@ -155,6 +155,7 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
         ...(settings && { seed: settings.recipe.seed, processing_mode: settings.recipe.method,
           ...(settings.conditioning && { conditioning: settings.conditioning.climate ? 'climate' : 'elevation_only', td_grid: settings.conditioning }),
           model_manifest_sha256: settings.manifestSha256, source_native_spacing_km: settings.nativeSpacingKm,
+          ...(settings.latentBatchSize && { latent_batch_size: settings.latentBatchSize }),
           decoder_residual_gain: settings.recipe.residualGain,
           ...(settings.recipe.method === 'blend' && { preserve_wavelength_km: settings.recipe.preserveKm }) }),
       })} />}

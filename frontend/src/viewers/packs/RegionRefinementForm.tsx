@@ -14,6 +14,7 @@ import AtlasIcon from '../../components/AtlasIcon'
 import type { HardwareGpu } from '../../compute/webGpuDevice'
 import { MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import type { ElevationRaster } from './elevationRaster'
+import type { LatentBatchSize } from './terrainBatch'
 import type { WorldTerrainSelection } from './loadWorldTerrainConditions'
 import { prepareTerrainConditions, snapshotTerrainConditions, terrainConditionSide, withPictureElevation,
   type TerrainConditionSnapshot } from './terrainConditions'
@@ -40,6 +41,8 @@ export interface BrowserTerrainResult {
   nativeSpacingKm: number | null
   recommendation: TerrainMethod | null
   recipe: TerrainRecipe
+  /** Older browser results used batch 1 and may omit this field. */
+  latentBatchSize?: LatentBatchSize
   conditioning?: TerrainConditionSnapshot
   /** Coarse conditioning spacing of the tier this product was refined at. */
   coarseKm?: number
@@ -198,7 +201,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const budget: Budget | null = onBrowser
     ? browserPlan && browser ? { windowKm: browser.spanKm, windowKmY: browser.spanKmY ?? browser.spanKm,
       modelSize: browserPlan.inputSizeX, modelSizeY: browserPlan.inputSizeY, outputSize: browserPlan.sizeX, outputSizeY: browserPlan.sizeY,
-      nativeKm: browser.nativeEstimateKm ?? null, tiles: browserPlan.totals } : null
+      nativeKm: browser.nativeEstimateKm ?? null, tiles: browserPlan.totals, tier: tierChoice } : null
     : plan ? { windowKm: plan.span_km, windowKmY: plan.span_km_y ?? plan.span_km,
       modelSize: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km, coarseKmForTier(tierChoice)),
       modelSizeY: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km_y ?? plan.span_km, coarseKmForTier(tierChoice)),
@@ -253,7 +256,8 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
       ? withPictureElevation(conditions.data, raster, browser.spanKm, browserCoarseKm, browserOrigin, worldSource?.window, browserChart, browser.spanKmY)
       : prepareTerrainConditions(raster, browser.spanKm, undefined, browserCoarseKm, browser.spanKmY)
     void browserRun.run({ raster, spanKm: browser.spanKm, spanKmY: browser.spanKmY, sea: browser.seaLevel, recipe, conditioning, tier: tierChoice, origin: browserOrigin }, gpu, (result) => browser.onResult({
-      raster: result, manifestSha256: terrainModelHashFor(tierChoice), nativeSpacingKm: effectiveNative,
+      raster: result.raster, latentBatchSize: result.latentBatchSize,
+      manifestSha256: terrainModelHashFor(tierChoice), nativeSpacingKm: effectiveNative,
       recommendation: recommendation?.method ?? null, recipe, conditioning: snapshotTerrainConditions(conditioning),
       coarseKm: browserCoarseKm,
     }))

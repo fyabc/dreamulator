@@ -864,7 +864,7 @@
       "tierCondHint": "{{tier}} 档 TD 细化的输入条件场（{{coarse}} 粗格的高程与气候统计），不是细化成果。",
       "tierCondMissingHint": "{{tier}} 档的输入条件场尚未准备或已失效；在仓库面板的条件场页签准备。",
       "tierCondOnlyHint": "正在显示 TD 细化输入图层，只有条件场档位可用；在图层面板选回“地图高程”后恢复其他档位。",
-      "tierBrowserHint": "显示此浏览器保存的细化成果，按选区窗口匹配。",
+      "tierBrowserHint": "显示此浏览器已保存的细化覆盖，未覆盖区域使用原始高程。",
       "prepareFailed": "准备条件场失败，请检查输入后重试。",
       "tilesTotal": "已落盘 {{count}} 块瓦片",
       "selectionCovered": "当前选区已覆盖",
@@ -1099,6 +1099,8 @@
         "tileCount": "{{count}} 块",
         "estimate": "预计计算耗时",
         "estimateValue": "≈ {{time}}（±{{band}}%）",
+        "estimateUnmeasured": "该设备和档位暂无实测数据",
+        "browserEstimateHint": "浏览器估算基于热态推理。加载模型、下载权重和首次编译 GPU 管线会另耗时间。",
         "hint": {
           "window": "选区在地面上的宽度和高度。",
           "nativeScale": "来源高程数据的代表性尺度，按原始分辨率或每格平均面积估算。新增的细节是生成的，不是实测地形。",
@@ -1108,7 +1110,7 @@
           "coarseTiles": "生成大致地形时需要计算的块数。",
           "baseTiles": "补充地形细节时需要计算的块数。",
           "decoderTiles": "把生成结果还原成高程图时需要计算的块数。",
-          "estimate": "不含模型下载的纯计算耗时。仓库路径按整块粗格瓦片（4 格见方）计费：块数乘每块耗时，每块含模型加载等固定开销加像素量推理，故选区变大时块数跳档增加；浏览器路径按选区边长估算。参考曲线来自本机实测，未识别的设备与浏览器路径区间更宽。"
+          "estimate": "仓库估算计入每块的启动和推理时间。浏览器估算按各阶段的实测推理耗时计算。"
         }
       },
       "method": {
@@ -1173,6 +1175,7 @@
         "verify": "正在校验模型文件（SHA-256）",
         "cacheWrite": "正在将模型保存到浏览器缓存",
         "initialize": "正在初始化 WebGPU 模型",
+        "compile": "正在准备 GPU 管线",
         "tiles": "正在逐块计算",
         "merge": "正在拼接解码后的地形块",
         "finalize": "正在还原高程并生成地图结果",
@@ -1183,6 +1186,7 @@
       "received": "已读取 {{received}} / {{total}} MB（{{percent}}%）。",
       "cacheUnavailable": "浏览器未能保存全部模型。下次可能需要重新下载，请检查站点存储权限和剩余空间。",
       "initializeHint": "浏览器正在为显卡准备模型。初始化没有可用的百分比，耗时取决于设备。",
+      "compileProgress": "GPU 管线准备进度 {{done}} / {{total}}。",
       "tilesActive": "正在计算第 {{next}} 块，共 {{total}} 块；已完成 {{done}} 块。",
       "tilesComplete": "计算已完成 {{done}} / {{total}} 块。",
       "inferenceProgress": "本块已完成 {{done}} / {{total}} 步推理。",

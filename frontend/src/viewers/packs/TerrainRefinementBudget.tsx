@@ -6,7 +6,7 @@
  */
 
 import { useTranslation } from 'react-i18next'
-import { estimateRefinementSeconds, estimateRepositorySeconds, formatEstimateDuration,
+import { estimateBrowserSeconds, estimateRefinementSeconds, estimateRepositorySeconds, formatEstimateDuration,
   type EstimateBackend, type RepositoryEstimateInput } from './terrainEstimate'
 
 export interface RefinementBudget {
@@ -26,6 +26,7 @@ export interface RefinementBudget {
   tiles?: { coarse: number; base: number; decoder: number }
   /** Set when the run computes whole repository tiles rather than a window pass. */
   repo?: RepositoryEstimateInput
+  tier?: '90m' | '30m'
 }
 
 type Row = 'window' | 'nativeScale' | 'inputGrid' | 'outputGrid' | 'outputSpacing' |
@@ -54,7 +55,9 @@ export default function RefinementBudgetView({ budget, pending, backend, deviceN
     ['decoderTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.decoder }) : null],
   ]
   const estimate = budget
-    ? budget.repo && backend === 'local'
+    ? backend === 'webgpu'
+      ? budget.tier === '90m' ? estimateBrowserSeconds(budget.tiles, deviceName) : null
+      : budget.repo
       ? estimateRepositorySeconds(budget.repo, deviceName)
       : estimateRefinementSeconds(budget.windowKm, backend, deviceName, budget.windowKmY)
     : null
@@ -66,15 +69,16 @@ export default function RefinementBudgetView({ budget, pending, backend, deviceN
         <dt title={t(`hint.${key}`)}>{t(key)}</dt>
         <dd className="whitespace-nowrap text-right tabular-nums text-gray-200">{value}</dd>
       </div>)}
-      {estimate && <div className="flex items-baseline justify-between gap-2 border-t border-space-border/60 pt-0.5">
+      {(estimate || backend === 'webgpu') && <div className="flex items-baseline justify-between gap-2 border-t border-space-border/60 pt-0.5">
         <dt title={t('hint.estimate')}>{t('estimate')}</dt>
-        <dd className="whitespace-nowrap text-right tabular-nums text-gray-200">
-          {t('estimateValue', {
+        <dd className="text-right tabular-nums text-gray-200">
+          {estimate ? t('estimateValue', {
             time: formatEstimateDuration(estimate.seconds, i18n.resolvedLanguage ?? 'en'),
             band: Math.round(estimate.band * 100),
-          })}
+          }) : t('estimateUnmeasured')}
         </dd>
       </div>}
+      {backend === 'webgpu' && <p className="mt-1 text-gray-300">{t('browserEstimateHint')}</p>}
     </dl>}
   </div>
 }

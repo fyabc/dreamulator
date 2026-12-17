@@ -83,37 +83,83 @@ export function stitchTiles(tiles: Map<string, Float32Array>, rect: Rect, size: 
   return output.map((value, index) => value / total[index % area])
 }
 
-export function terrainNoise(seed: number, top: number, left: number, size: number, planes: number) {
+function generateNoiseTile(seed: number, tile: Tile, size: number, planes: number) {
+  const values = new Float32Array(planes * size * size)
+  const golden = 0x9e3779b9n
+  let state = (BigInt(seed) * golden + BigInt(tile.row >>> 0)) * golden + BigInt(tile.col >>> 0)
+  const uniform = () => {
+    state = BigInt.asUintN(64, state * 6364136223846793005n + 1442695040888963407n)
+    const bits = Number(BigInt.asUintN(32, ((state >> 18n) ^ state) >> 27n))
+    const rotation = Number(state >> 59n)
+    const value = ((bits >>> rotation) | (bits << ((32 - rotation) & 31))) >>> 0
+    return 2 * (value + 1) / 4294967296 - 1
+  }
+  let index = 0
+  while (index < values.length) {
+    const first = uniform()
+    const second = uniform()
+    const radius = first * first + second * second
+    if (radius <= 0 || radius >= 1) continue
+    const scale = Math.sqrt(-2 * Math.log(radius) / radius)
+    values[index++] = first * scale
+    if (index < values.length) values[index++] = second * scale
+  }
+  return values
+}
+
+function sampleTerrainNoise(readTile: typeof generateNoiseTile, seed: number, top: number, left: number, size: number, planes: number) {
   const result = new Float32Array(planes * size * size)
   for (const tile of coveringTiles(square(top, left, size), size, size)) {
+    const values = readTile(seed, tile, size, planes)
     const tileTop = tile.row * size
     const tileLeft = tile.col * size
-    const golden = 0x9e3779b9n
-    let state = (BigInt(seed) * golden + BigInt(tile.row >>> 0)) * golden + BigInt(tile.col >>> 0)
-    const uniform = () => {
-      state = BigInt.asUintN(64, state * 6364136223846793005n + 1442695040888963407n)
-      const bits = Number(BigInt.asUintN(32, ((state >> 18n) ^ state) >> 27n))
-      const rotation = Number(state >> 59n)
-      const value = ((bits >>> rotation) | (bits << ((32 - rotation) & 31))) >>> 0
-      return 2 * (value + 1) / 4294967296 - 1
-    }
-    let index = 0
-    const put = (value: number) => {
-      const plane = Math.floor(index / (size * size))
-      const row = tileTop + Math.floor(index / size) % size - top
-      const col = tileLeft + index % size - left
-      if (row >= 0 && row < size && col >= 0 && col < size) result[(plane * size + row) * size + col] = value
-      index++
-    }
-    while (index < result.length) {
-      const first = uniform()
-      const second = uniform()
-      const radius = first * first + second * second
-      if (radius <= 0 || radius >= 1) continue
-      const scale = Math.sqrt(-2 * Math.log(radius) / radius)
-      put(first * scale)
-      if (index < result.length) put(second * scale)
+    const startCol = Math.max(left, tileLeft)
+    const cols = Math.min(left + size, tileLeft + size) - startCol
+    for (let plane = 0; plane < planes; plane++) {
+      for (let row = Math.max(top, tileTop); row < Math.min(top + size, tileTop + size); row++) {
+        const src = (plane * size + row - tileTop) * size + startCol - tileLeft
+        const dst = (plane * size + row - top) * size + startCol - left
+        result.set(values.subarray(src, src + cols), dst)
+      }
     }
   }
   return result
+}
+
+export function terrainNoise(seed: number, top: number, left: number, size: number, planes: number) {
+  return sampleTerrainNoise(generateNoiseTile, seed, top, left, size, planes)
+}
+
+/** Reuses aligned noise tiles within one refinement, with a bounded working set. */
+export function createTerrainNoiseCache(maxBytes = 32 * 1024 ** 2) {
+  const tiles = new Map<string, ReturnType<typeof generateNoiseTile>>()
+  let bytes = 0
+  const readTile: typeof generateNoiseTile = (seed, tile, size, planes) => {
+    const key = `${seed},${size},${planes},${tile.row},${tile.col}`
+    const cached = tiles.get(key)
+    if (cached) {
+      tiles.delete(key)
+      tiles.set(key, cached)
+      return cached
+    }
+    const values = generateNoiseTile(seed, tile, size, planes)
+    if (values.byteLength > maxBytes) return values
+    for (const [oldKey, oldTile] of tiles) {
+      if (bytes + values.byteLength <= maxBytes) break
+      tiles.delete(oldKey)
+      bytes -= oldTile.byteLength
+    }
+    tiles.set(key, values)
+    bytes += values.byteLength
+    return values
+  }
+  const sample: typeof terrainNoise = (seed, top, left, size, planes) =>
+    sampleTerrainNoise(readTile, seed, top, left, size, planes)
+  return {
+    sample,
+    clear() {
+      tiles.clear()
+      bytes = 0
+    },
+  }
 }
