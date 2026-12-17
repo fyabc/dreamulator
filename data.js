@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797378664012,
+  "lastUpdate": 1797535750159,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1592,6 +1592,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0006493116054438022",
             "extra": "mean: 89.38842880000095 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "d955ce884135361d0b76f68707fab985e5e6157b",
+          "message": "Explore P1: CesiumJS globe with custom terrain/imagery providers, view-window refinement, debug mode\n\nThe explore renderer moves from the R3F smooth heightfield to CesiumJS: the engine\nowns the quadtree, screen-space-error LOD, streaming, cross-fade, skirts, atmosphere\nand logarithmic depth, while world data enters through two custom providers backed\nby an explore tile worker. The worker keeps the exchange and truth rasters (truth\nstored as 16-bit samples to halve memory), the mesh cell channels and a smooth\nland-reflectance field, and serves one refinement window per camera view (double\nmargin, capped at 550 km) so every tile inside samples the same grid and coastlines\nregister across tile borders; above refinement scale the window is cleared and\ntruth alone is the surface. Land/sea colour and geometry read the same surface, and\nheights are footprint area-means (never finer than one source pixel) so parent and\nchild tiles agree and LOD boundaries cannot step. Provider images are created with\nimageOrientation flipY because Cesium treats provider ImageBitmaps as already\nflip-oriented; without the compensation every tile was vertically mirrored and\ncoastlines did not connect. Truth decode and new refinement windows replace both\nproviders so cached tiles recompose instead of lingering as stale patches.\n\nDebug mode links to the settings developer mode (?debug=1/0 overrides, hidden in\nclean capture): tile coordinate grid on by default, HUD with camera, frame rate,\ntile and timing counters, one-click copy of all readings and a grid toggle. A vite\nplugin serves Cesium static assets in dev and copies them into the build output.\nThe R3F heightfield, skirt geometry, ground sky and explore source hook are\nretired; atmosphereSky stays for atmosphere visibility and voxel-core for MC parity.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-18T03:27:44+08:00",
+          "tree_id": "0a77660d1243f852a4dbe171318fea0797d3be76",
+          "url": "https://github.com/fyabc/dreamulator/commit/d955ce884135361d0b76f68707fab985e5e6157b"
+        },
+        "date": 1797535748859,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.312936368176069,
+            "unit": "iter/sec",
+            "range": "stddev: 0.21876261424112192",
+            "extra": "mean: 301.84702900000104 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.7184612589480601,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9217843381037069",
+            "extra": "mean: 581.9159406666756 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 52.66850899707368,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00022585022578930822",
+            "extra": "mean: 18.986677599997392 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 9.128125054232857,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0006894520578448442",
+            "extra": "mean: 109.55152279999538 msec\nrounds: 5"
           }
         ]
       }
