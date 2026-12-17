@@ -104,7 +104,13 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   const [repoOpen, setRepoOpen] = useState(false)
   const [repoTab, setRepoTab] = useState<'tiles' | 'conditioning'>('tiles')
   const [repoTier, setRepoTier] = useState(tier)
-  const [regime, setRegime] = useState<'space' | 'air' | 'ground'>('space')
+  const [regime, setRegime] = useState<'space' | 'orbit' | 'ground' | 'fly'>('space')
+  const [landSeq, setLandSeq] = useState(0)
+  // Live camera readout for the top bar (lon/lat/AGL/heading/pitch), ~4 Hz.
+  const [cam, setCam] = useState<{ lat: number; lon: number; aglM: number; hdg: number; pitch: number } | null>(null)
+  const onCamera = useCallback((lat: number, lon: number, _altKm: number, aglM: number, hdg: number, pitch: number) => {
+    setCam({ lat, lon, aglM, hdg, pitch })
+  }, [])
   // The repository panel re-queries on its window; feeding it the live 4 Hz camera
   // made it flicker on every zoom/pan. Feed a trailing-debounced window instead.
   const [repoWindow, setRepoWindow] = useState({ lat, lon, spanKm, spanKmY })
@@ -127,9 +133,24 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       title={t('packs.entry.explore')} canRefine={false} inlineTools
       tools={
         <div className="flex items-center gap-2">
-        <span className="rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400">
+        <span className="rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400"
+          title={t(`explore.regimeHelp.${regime}`)}>
           {t(`explore.regime.${regime}`)}
         </span>
+        {cam && (
+          <span className="hidden rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400 sm:inline"
+            title={t('explore.posHint')}>
+            {t('explore.pos.lon')} {cam.lon.toFixed(2)}° · {t('explore.pos.lat')} {cam.lat.toFixed(2)}° · {t('explore.pos.agl')} {cam.aglM >= 1000 ? `${(cam.aglM / 1000).toFixed(2)} km` : `${cam.aglM.toFixed(0)} m`}
+            <span className="hidden lg:inline"> · {t('explore.pos.hdg')} {cam.hdg.toFixed(0)}° · {t('explore.pos.pitch')} {cam.pitch.toFixed(0)}°</span>
+          </span>
+        )}
+        {(regime === 'fly' || regime === 'orbit') && (
+          <button type="button" onClick={() => setLandSeq(seq => seq + 1)}
+            title={t('explore.landHint')}
+            className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100">
+            {t('explore.land')}
+          </button>
+        )}
         <button type="button" aria-expanded={repoOpen}
           onClick={() => setRepoOpen(open => !open)}
           title={t('packs.repo.openHint')}
@@ -157,7 +178,8 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       ) : undefined}>
       <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} meta={meta.data} pressureAtm={pressure}
-        walk={walk} debug={debug && !cleanMode} jump={jump}
+        walk={walk} debug={debug && !cleanMode} jump={jump} landSeq={landSeq}
+        onCameraChange={onCamera}
         onZoomOutPastMin={zoomOutToRegion} onRegimeChange={setRegime} />
     </RegionMapWorkspace>
   )

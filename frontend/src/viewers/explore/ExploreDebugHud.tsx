@@ -18,6 +18,8 @@ export interface ExploreHudData {
   altKm: number
   headingDeg: number
   pitchDeg: number
+  fovDeg: number
+  aglM: number
   fps: number
   tilesLoaded: boolean
   firstTileMs: number
@@ -43,7 +45,7 @@ export default function ExploreDebugHud({ data, grid, onToggleGrid }: {
   const yesNo = (value: boolean) => (value ? t('explore.debug.yes') : t('explore.debug.no'))
   const lines = [
     `lat ${data.lat.toFixed(5)} lon ${data.lon.toFixed(5)}`,
-    `alt ${data.altKm.toFixed(3)} km hdg ${data.headingDeg.toFixed(1)} pitch ${data.pitchDeg.toFixed(1)}`,
+    `alt ${data.altKm.toFixed(3)} km hdg ${data.headingDeg.toFixed(1)} pitch ${data.pitchDeg.toFixed(1)} fov ${data.fovDeg.toFixed(0)} agl ${data.aglM.toFixed(1)} m`,
     `fps ${data.fps.toFixed(0)} tilesLoaded ${data.tilesLoaded}`,
     `setup ${data.setupMs.toFixed(0)}ms firstTile ${data.firstTileMs.toFixed(0)}ms exchange ${stats.exchangeDecodeMs.toFixed(0)}ms truth ${stats.truthDecodeMs.toFixed(0)}ms`,
     `terrain ${stats.terrainTiles} (${avg(stats.terrainMs, stats.terrainTiles).toFixed(1)}ms) imagery ${stats.imageryTiles} (${avg(stats.imageryMs, stats.imageryTiles).toFixed(1)}ms)`,
@@ -76,9 +78,10 @@ export default function ExploreDebugHud({ data, grid, onToggleGrid }: {
       </div>
       <p>lat {data.lat.toFixed(5)} · lon {data.lon.toFixed(5)}</p>
       <p>alt {data.altKm.toFixed(3)} km · hdg {data.headingDeg.toFixed(1)}° · pitch {data.pitchDeg.toFixed(1)}°</p>
+      <p>fov {data.fovDeg.toFixed(0)}° · agl {data.aglM.toFixed(1)} m</p>
       <p>fps {data.fps.toFixed(0)} · tiles {yesNo(data.tilesLoaded)} · {t(`explore.regime.${data.regime}`)}</p>
       {data.pivot && <p>pivot {data.pivot.lat.toFixed(4)} / {data.pivot.lon.toFixed(4)}</p>}
-      {data.regime === 'ground' && <p>step {data.stepM.toFixed(3)} m · eye {data.eyeM.toFixed(2)} m</p>}
+      {(data.regime === 'ground' || data.regime === 'fly') && <p>step {data.stepM.toFixed(3)} m · eye {data.eyeM.toFixed(2)} m</p>}
       <p className="mt-1 text-gray-400">{t('explore.debug.timing')}</p>
       <p>setup {data.setupMs.toFixed(0)} ms · first tile {data.firstTileMs.toFixed(0)} ms</p>
       <p>exchange {stats.exchangeDecodeMs.toFixed(0)} ms · truth {stats.truthDecodeMs.toFixed(0)} ms</p>

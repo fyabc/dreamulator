@@ -31,7 +31,7 @@ import {
   makeEllipsoid, makeImageryProvider, makeTerrainProvider, makeTilingScheme, type ProviderCounters,
 } from './cesiumProviders'
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
-import { ExploreCameraController } from './exploreCamera'
+import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
 import type { MapMetadata } from '../map/types'
 import { truthPalette } from '../packs/useRegionElevationSource'
 
@@ -54,9 +54,11 @@ export interface CesiumExploreProps {
   /** Explicit camera command (repository tile jump), sequenced so URL echoes
    *  from the live camera never re-trigger it. */
   jump: { lat: number; lon: number; heightKm: number; seq: number } | null
-  onCameraChange?: (lat: number, lon: number, heightKm: number) => void
+  /** Sequenced land command (top-bar button) from fly/orbit back to ground. */
+  landSeq?: number
+  onCameraChange?: (lat: number, lon: number, heightKm: number, aglM: number, headingDeg: number, pitchDeg: number) => void
   onZoomOutPastMin?: () => void
-  onRegimeChange?: (regime: 'space' | 'air' | 'ground') => void
+  onRegimeChange?: (regime: ExploreRegime) => void
 }
 
 export default function CesiumExplore(props: CesiumExploreProps) {
@@ -189,7 +191,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       scene.screenSpaceCameraController.minimumZoomDistance = 20
       scene.screenSpaceCameraController.maximumZoomDistance = radiusKm * 1000 * 5
       viewer.camera.setView({
-        destination: Cartesian3.fromDegrees(entry.lon, entry.lat, Math.max(20, entry.heightKm * 1000)),
+        destination: Cartesian3.fromDegrees(entry.lon, entry.lat, Math.max(20, entry.heightKm * 1000), ellipsoid),
         // Planet mode looks straight down so the whole globe is centred; lower
         // entries are oblique with a horizon.
         orientation: { heading: 0, pitch: CesiumMath.toRadians(entry.heightKm * 1000 >= 2_000_000 ? -90 : -60), roll: 0 },
@@ -227,6 +229,32 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         appliedGridRef.current = nextGrid
       }
       const cameraController = new ExploreCameraController(viewer)
+      // Ground-eye placement needs the refined surface height at a point; the
+      // globe's own pick/getHeight only see resident tiles and read nothing once
+      // the eye dips underground, so sample the worker's height field instead.
+      cameraController.setTerrainSampler(async (lon, lat) => {
+        const spanDeg = 0.6 / 111
+        const level = Math.min(18, Math.max(0, Math.round(Math.log2(360 / (2 * spanDeg)))))
+        const tilesX = 2 * 2 ** level
+        const tilesY = 2 ** level
+        const x = Math.min(tilesX - 1, Math.floor(((lon + 180) / 360) * tilesX))
+        const y = Math.min(tilesY - 1, Math.floor(((90 - lat) / 180) * tilesY))
+        const rect = scheme.tileXYToRectangle(x, y, level)
+        const n = 33
+        const field = await client.heights({
+          x, y, level, west: rect.west, south: rect.south, east: rect.east, north: rect.north, width: n, height: n,
+        })
+        // Bilinear at the exact point (row 0 = north); a tile max would float the
+        // eye above saddles, a tile centre would miss the point on slopes.
+        const fx = CesiumMath.clamp(((lon - CesiumMath.toDegrees(rect.west)) / CesiumMath.toDegrees(rect.east - rect.west)) * (n - 1), 0, n - 1)
+        const fy = CesiumMath.clamp(((CesiumMath.toDegrees(rect.north) - lat) / CesiumMath.toDegrees(rect.north - rect.south)) * (n - 1), 0, n - 1)
+        const x0 = Math.floor(fx), y0 = Math.floor(fy)
+        const x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1)
+        const tx = fx - x0, ty = fy - y0
+        const h00 = field[y0 * n + x0], h10 = field[y0 * n + x1], h01 = field[y1 * n + x0], h11 = field[y1 * n + x1]
+        const value = (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty
+        return Number.isFinite(value) ? value : null
+      })
       cameraController.setForceGround(entry.walk)
       cameraControllerRef.current = cameraController
       viewerRef.current = viewer
@@ -245,7 +273,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       }
       canvas.addEventListener('wheel', onWheel, { passive: true })
 
-      let lastRegime: 'space' | 'air' | 'ground' = 'space'
+      let lastRegime: ExploreRegime = 'space'
       let lastTilesLoaded = false
       let lastEmit = 0
       let lastFrame = performance.now()
@@ -281,12 +309,18 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           prevLon = lon
           prevAlt = altKm
         }
-        entryRef.current.onCameraChange?.(lat, lon, altKm)
+        entryRef.current.onCameraChange?.(
+          lat, lon, altKm, cameraController.aglM,
+          CesiumMath.toDegrees(viewer!.camera.heading), CesiumMath.toDegrees(viewer!.camera.pitch),
+        )
         if (entryRef.current.debug) {
+          const frustum = viewer!.camera.frustum
           setHud({
             lat, lon, altKm,
             headingDeg: CesiumMath.toDegrees(viewer!.camera.heading),
             pitchDeg: CesiumMath.toDegrees(viewer!.camera.pitch),
+            fovDeg: 'fov' in frustum ? CesiumMath.toDegrees((frustum as { fov: number }).fov) : 0,
+            aglM: cameraController.aglM,
             fps,
             tilesLoaded: scene.globe.tilesLoaded,
             firstTileMs,
@@ -330,6 +364,14 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     clientRef.current?.prefetch(jump.lat, jump.lon, heightToSpanKm(jump.heightKm))
     controller.jumpTo(jump.lat, jump.lon, jump.heightKm)
   }, [jump, status])
+
+  const appliedLandRef = useRef(0)
+  useEffect(() => {
+    const seq = props.landSeq ?? 0
+    if (!seq || seq === appliedLandRef.current || status !== 'ready') return
+    appliedLandRef.current = seq
+    cameraControllerRef.current?.landToGround()
+  }, [props.landSeq, status])
 
   useEffect(() => {
     cameraControllerRef.current?.setForceGround(walk)
