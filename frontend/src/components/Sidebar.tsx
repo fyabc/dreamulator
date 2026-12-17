@@ -10,6 +10,7 @@ import { worldDataPath, worldOverviewPath } from '../projects/projectStore'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import { heightmapMapPath } from '../projects/heightmapWorld'
 import type { WorldScope } from './world/useWorldScope'
+import { useDevModeStore } from '../stores/devModeStore'
 import { useSettingsDrawerStore } from '../stores/settingsDrawerStore'
 import { worldParametersButtonId, worldParametersPanelId } from './world/worldParameterWorkspace'
 
@@ -29,6 +30,8 @@ interface NavigationItem {
   icon: AtlasIconName
   matchMap?: boolean
   tab?: string
+  iconOnly?: boolean
+  onClick?: () => void
 }
 
 interface SidebarHint {
@@ -49,7 +52,9 @@ export default function Sidebar({
 }: SidebarProps) {
   const location = useLocation()
   const { t } = useTranslation()
+  const developerMode = useDevModeStore((s) => s.devMode)
   const settingsOpen = useSettingsDrawerStore((s) => s.open)
+  const closeSettings = useSettingsDrawerStore((s) => s.closeDrawer)
   const closeButton = useRef<HTMLButtonElement>(null)
   const hintElement = useRef<HTMLDivElement>(null)
   const [hint, setHint] = useState<SidebarHint | null>(null)
@@ -58,7 +63,7 @@ export default function Sidebar({
   }, [open])
   useEffect(() => {
     setHint(null)
-  }, [collapsed, location.pathname])
+  }, [collapsed, developerMode, location.pathname])
   useEffect(() => {
     if (!hint) return
     const dismissHint = () => setHint(null)
@@ -146,24 +151,24 @@ export default function Sidebar({
     { path: `${worldPath}/sky${branchQuery}`, label: t('nav.sky'), icon: 'stars' as const },
   ] : []
 
-  const revealHint = (label: string, anchor: HTMLElement) => {
-    if (!collapsed) return
+  const revealHint = (label: string, anchor: HTMLElement, iconOnly: boolean) => {
+    if (!collapsed && !iconOnly) return
     const { right, top, height } = anchor.getBoundingClientRect()
     setHint({ label, anchor, left: right, top: top + height / 2 })
   }
 
   // Every sidebar control uses the same styled portal hint as the nav links
   // (the 世界管理 format); native title tooltips were the inconsistent ones.
-  const hintHandlers = (label: string) => ({
+  const hintHandlers = (label: string, iconOnly = false) => ({
     onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-      if (event.pointerType === 'mouse') revealHint(label, event.currentTarget)
+      if (event.pointerType === 'mouse') revealHint(label, event.currentTarget, iconOnly)
     },
     onPointerLeave: (event: PointerEvent<HTMLElement>) => {
       if (event.currentTarget.matches(':focus-visible') || (event.relatedTarget instanceof Node && hintElement.current?.contains(event.relatedTarget))) return
       setHint(null)
     },
     onFocus: (event: FocusEvent<HTMLElement>) => {
-      if (event.currentTarget.matches(':focus-visible')) revealHint(label, event.currentTarget)
+      if (event.currentTarget.matches(':focus-visible')) revealHint(label, event.currentTarget, iconOnly)
     },
     onBlur: () => setHint(null),
   })
@@ -176,23 +181,26 @@ export default function Sidebar({
       <Link
         key={item.path}
         to={item.path}
-        onClick={onClose}
-        aria-label={collapsed ? item.label : undefined}
-        {...hintHandlers(item.label)}
+        onClick={() => {
+          onClose()
+          item.onClick?.()
+        }}
+        aria-label={collapsed || item.iconOnly ? item.label : undefined}
+        {...hintHandlers(item.label, item.iconOnly)}
         aria-current={isActive ? 'page' : undefined}
         className={[
           'flex items-center rounded-lg transition-all duration-200',
-          collapsed ? 'md:justify-center md:px-0 md:py-2.5' : '',
-          'px-3 py-2 gap-2.5',
+          item.iconOnly ? 'min-h-11 w-full max-w-11 justify-center focus-visible:outline focus-visible:outline-neon-cyan'
+            : `gap-2.5 px-3 py-2 ${collapsed ? 'md:justify-center md:px-0 md:py-2.5' : ''}`,
           isActive
             ? 'bg-space-surface text-neon-cyan border border-space-border'
             : 'text-gray-400 hover:bg-space-surface hover:text-gray-200 border border-transparent',
         ].join(' ')}
       >
         <AtlasIcon name={item.icon} className="size-[18px] shrink-0" />
-        <span className={['font-medium text-sm', collapsed ? 'md:hidden' : ''].join(' ')}>
+        {!item.iconOnly && <span className={['font-medium text-sm', collapsed ? 'md:hidden' : ''].join(' ')}>
           {item.label}
-        </span>
+        </span>}
       </Link>
     )
   })
@@ -271,7 +279,7 @@ export default function Sidebar({
         )}
       </nav>
 
-      {collapsed && hint && createPortal(
+      {hint && createPortal(
         <div ref={hintElement} aria-hidden="true"
           className="fixed z-50 hidden -translate-y-1/2 pl-2 md:block" style={{ left: hint.left, top: hint.top }}
           onPointerLeave={(event) => {
@@ -283,8 +291,12 @@ export default function Sidebar({
         document.body,
       )}
 
-      {/* Footer with help + settings + collapse toggle */}
+      {/* Footer with developer tools, help and settings */}
       <div className="p-3 border-t border-space-border space-y-0.5">
+        {developerMode && renderNavLinks([{
+          path: '/dev/terrain', label: t('devMode.terrainDiagnostics'), icon: 'terrainRefinement',
+          iconOnly: true, onClick: closeSettings,
+        }])}
         {/* Help link */}
         <Link
           to="/help"

@@ -5,6 +5,27 @@
     "stellar": "恒星系 3D 可视化",
     "mapFallback": "地图"
   },
+  "terrainDiagnostics": {
+    "description": "固定的柏林噪声高程样例。每个样例覆盖 {{span}} × {{span}} 千米，细化种子均为 {{seed}}。",
+    "fixture": "输入样例",
+    "fixtures": { "hills": "内陆丘陵", "coast": "海岸" },
+    "tier": "细化档位",
+    "batch": "潜场批量",
+    "actualBatch": "实际潜场批量",
+    "probing": "正在检测 WebGPU…",
+    "noGpu": "运行细化需要 WebGPU 硬件显卡。",
+    "input": "输入高程",
+    "output": "细化高程",
+    "empty": "运行细化后可查看结果。",
+    "measurement": "本次运行记录",
+    "elapsed": "总耗时",
+    "manifest": "模型清单 SHA-256",
+    "hash": "Float32 高程 SHA-256",
+    "stage": "阶段",
+    "setup": "模型加载与初始化",
+    "compile": "GPU 管线准备",
+    "tiles": "瓦片推理与合并"
+  },
   "workbench": {
     "parameterLab": "参数实验台",
     "lab": "实验台",

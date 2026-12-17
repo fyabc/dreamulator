@@ -78,6 +78,30 @@ JSON 逐字段相等，两边永不漂移。
   推理代码的 `COND_INPUT_MEAN/STD` 与 `LOWFREQ_STD/MEAN`）；`terrainRefinement.ts` 直读这些
   字段，不再硬编码。90m/30m bundle 已重导出并重发布，pinned digest 同步更新。
 
+## 浏览器推理与性能
+
+区域地图的静态页和 API 页共用浏览器推理入口。浏览器运行固定档位、图幅和行列所确定的
+瓦片，只计算当前选区尚缺的瓦片，并在没有细化覆盖的位置读取原始高程。三个推理阶段使用
+按种子、绝对坐标、方块尺寸和通道数索引的噪声缓存，最多占用 32 MiB。完成粗级阶段、每轮
+潜场和解码阶段时，工作线程清空各自用过的噪声。[固定瓦片入口](../../../../frontend/src/viewers/packs/runBrowserRepository.ts) ·
+[噪声缓存](../../../../frontend/src/viewers/packs/terrainTiles.ts)
+
+潜场自动调优从用户发起的正常任务取样。浏览器依次在有实际推理的任务中尝试批量 1、2、4、
+8。每次潜场推理用固定批量，两轮之间先完成拼接再进入下一轮。尾批不足时重复最后一个输入，
+并丢弃填充项的输出。测速跳过首次潜场调用和所有填充过的尾批，按参与测速的完整批次计算平均
+单瓦片耗时。收齐样本后使用最快的成功配置。测量结果按应用版本、浏览器、模型清单和显卡身份
+保存在本站，同一组合在后续任务中复用测量。无法识别设备时使用批量 1。[批量选择](../../../../frontend/src/viewers/packs/terrainBatch.ts) ·
+[潜场推理](../../../../frontend/src/viewers/packs/terrainRefinement.ts)
+
+90 米浏览器模型的管线清单绑定模型清单指纹和 ONNX Runtime Web 版本，覆盖粗级、四种潜场批量
+和解码。匹配时，浏览器在每阶段首次提交前异步准备 GPU 计算管线，并在推理时复用编译结果。
+计算预算以热态模型调用为口径，下载、模型读取和首次编译单独计时。[GPU 管线缓存](../../../../frontend/src/viewers/packs/terrainPipelineCache.ts) ·
+[预算口径](../../../../frontend/src/viewers/packs/terrainEstimate.ts)
+
+发布工具可以把 90 米解码器中沿新轴堆叠两个残差分支再求和的子图改成逐元素相加。生成的新包
+沿用粗级和潜场文件，解码器有自己的校验值。新包发布到独立版本目录，同时更新模型地址、清单指纹和解码器的
+GPU 管线清单。[解码器发布工具](../../../../scripts/release/optimize_td_web_decoder.py)
+
 ## 验收
 
 parity 测试覆盖切线网格（方形与矩形）、cell 映射、边界权重、conditionSide 舍入、lapse、

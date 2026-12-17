@@ -124,7 +124,8 @@
   },
   "devMode": {
     "toggle": "Developer mode",
-    "forced": "Developer mode is always enabled in this preview."
+    "forced": "Developer mode is always enabled in this preview.",
+    "terrainDiagnostics": "Terrain refinement diagnostics"
   },
   "experimental": {
     "toggle": "Experimental features"

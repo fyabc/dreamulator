@@ -41,6 +41,7 @@ export interface BrowserTerrainJob {
   conditioning?: TerrainConditionGrid
   /** Repository tier whose model bundle and coarse grid the run uses. */
   tier?: '90m' | '30m'
+  latentBatchSize?: LatentBatchSize
   /** Global cell origin anchoring TD tiles to the repository grid. */
   origin?: { row: number; col: number }
   repository?: WorldTerrainSelection
@@ -62,7 +63,7 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
   useEffect(() => { cancel() }, [scope, cancel])
 
   const run = async (job: BrowserTerrainJob, gpu: HardwareGpu,
-    onResult: (result: BrowserTerrainResult) => void) => {
+    onResult: (result: BrowserTerrainResult) => void, onProgress?: (progress: TerrainProgress) => void) => {
     if (controller.current) return
     const task = new AbortController()
     controller.current = task
@@ -84,6 +85,7 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
         if (progress.phase === 'initialize' && !progress.reusable) cacheUnavailable = true
         latest = progress
         setState({ kind: 'running', progress, startedAt, phaseStartedAt, cacheUnavailable })
+        onProgress?.(progress)
       }
       const hash = terrainModelHashFor(tier)
       const coarseKm = coarseKmForTier(tier)

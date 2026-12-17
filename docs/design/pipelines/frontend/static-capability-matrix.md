@@ -18,6 +18,7 @@
 | 球体 3D + 天空星历 | 可（Pyodide worker 算天空） | 可 | 部分 | 星系邻域为静态 stub |
 | 2D 地图/图层/区域裁切 | 可 | 可 | 可 | 预导出 msgpack/PNG |
 | 地形细化 | 可（浏览器 ONNX + WebGPU，逐轴 span 45–184 km、选区 ≤550 km，支持矩形） | 可（服务器 torch，矩形需选输出档） | 可 | 服务器任务端点静态抛 notAvailable，浏览器路径替代 |
+| 地形细化诊断 | 静态开发预览开启开发者模式后可用 | 开启开发者模式后可用 | 无 | 两端使用同一浏览器推理和固定样例，无需世界数据 |
 | 无缝探索器（explore，继任局地 3D） | 可（低清 truth + 程序化细节兜底；细化瓦片缺席显式回退，横幅声明；WebGL2 必需） | 可（CesiumJS 自定义 provider：refinement 视域单窗流式 + truth/exchange 高程 + 合成器影像，原生 90m/30m） | 无前端 UI（MC 存档导出为 python 独立实现） | 共享客户端合成器与真值金字塔；体素前端已退役，voxel-core 保留供 MC parity | 
 | 水文/河流图层 | 不可 | 可 | 可 | numba 路由只有 Python，无 TS/WASM 实现 |
 | 文明地图 | 只读 | 全功能 | 全功能 | 写操作静态抛错 |

@@ -2,9 +2,9 @@ import { lazy, Suspense } from 'react'
 import { HashRouter, BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import Layout from './components/Layout'
 import { isStaticMode } from './api/mode'
+import { developerModeAvailable, DeveloperModeOverride, useDeveloperMode } from './stores/devModeStore'
 import { readRegionWindow, REGION_WINDOW_PARAM } from './viewers/map/regionWindow'
 import { spanToHeightKm } from './viewers/map/crossScaleZoom'
-import { DeveloperModeOverride } from './stores/devModeStore'
 
 const EpsPreviewPage = import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1'
   ? lazy(() => import('./pages/EpsPreviewPage')) : null
@@ -26,6 +26,12 @@ const PlaygroundPage = lazy(() => import('./pages/PlaygroundPage'))
 const ImportPage = lazy(() => import('./pages/ImportPage'))
 const NewWorldPage = lazy(() => import('./pages/NewWorldPage'))
 const MapWorkbenchRoute = lazy(() => import('./pages/MapWorkbenchRoute'))
+const TerrainDiagnosticsPage = lazy(() => import('./pages/TerrainDiagnosticsPage'))
+
+function TerrainDiagnosticsRoute() {
+  const { enabled } = useDeveloperMode()
+  return enabled ? <TerrainDiagnosticsPage /> : <Navigate to="/settings" replace />
+}
 
 const PageFallback = () => (
   <div className="flex items-center justify-center min-h-[60vh]">
@@ -96,6 +102,7 @@ function App() {
             <Route path="playground" element={<PlaygroundPage />} />
             <Route path="help" element={<HelpPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            {developerModeAvailable && <Route path="dev/terrain" element={<TerrainDiagnosticsRoute />} />}
           </Route>
           {EpsPreviewPage && !staticMode && <Route element={<DeveloperModeOverride.Provider value><Layout /></DeveloperModeOverride.Provider>}>
             <Route path="/dev/eps" element={<EpsPreviewPage />} />

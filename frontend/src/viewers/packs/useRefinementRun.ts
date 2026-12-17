@@ -7,6 +7,7 @@ import type { RefinementBackend } from './refinementOptions'
 import type { LocalRegionJobs } from './useLocalRegionJob'
 import { useBrowserTerrainRun, type BrowserTerrainJob, type BrowserTerrainResult, type TerrainRunState } from './useBrowserTerrainRun'
 import type { RegionRefinementSource } from './types'
+import type { TerrainProgress } from './terrainRefinement'
 
 type Notice = { text: string; role?: 'status' | 'alert'; tone?: 'warning' | 'success' }
 type RunDetail = { text?: string; gauge?: { label: string; value?: number; max?: number } }
@@ -24,7 +25,8 @@ export interface RefinementRunView {
 }
 
 type RefinementRequest = { backend: 'local'; source: RegionRefinementSource } |
-  { backend: 'webgpu'; job: BrowserTerrainJob; gpu: HardwareGpu; onResult: (result: BrowserTerrainResult) => void }
+  { backend: 'webgpu'; job: BrowserTerrainJob; gpu: HardwareGpu; onResult: (result: BrowserTerrainResult) => void;
+    onProgress?: (progress: TerrainProgress) => void }
 
 const modelStages = ['coarse', 'base', 'decoder'] as const
 const localStages = ['preparing', 'terrain', 'hydrology', 'publishing'] as const
@@ -198,7 +200,7 @@ export function useRefinementRun(backend: RefinementBackend, jobs: LocalRegionJo
       if (request.backend === 'local') {
         jobs?.cancel.reset()
         jobs?.start.mutate(request.source)
-      } else void browser.run(request.job, request.gpu, request.onResult)
+      } else void browser.run(request.job, request.gpu, request.onResult, request.onProgress)
     },
     cancel() {
       if (!cancellable || cancelling) return

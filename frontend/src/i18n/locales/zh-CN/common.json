@@ -124,7 +124,8 @@
   },
   "devMode": {
     "toggle": "开发者模式",
-    "forced": "此预览始终开启开发者模式。"
+    "forced": "此预览始终开启开发者模式。",
+    "terrainDiagnostics": "地形细化诊断"
   },
   "experimental": {
     "toggle": "实验功能"

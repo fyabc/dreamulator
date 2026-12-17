@@ -1,4 +1,4 @@
-const latentBatchSizes = [1, 2, 4, 8] as const
+export const latentBatchSizes = [1, 2, 4, 8] as const
 export type LatentBatchSize = typeof latentBatchSizes[number]
 
 export function isLatentBatchSize(value: unknown): value is LatentBatchSize {

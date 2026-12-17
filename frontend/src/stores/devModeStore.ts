@@ -6,7 +6,8 @@ import { isStaticMode } from '../api/mode'
  *  are useful to engine authors but noise for end users.  Persisted so it
  *  survives a reload; default off. */
 const STORAGE_KEY = 'dreamulator-dev-mode'
-export const developerModeAvailable = !isStaticMode() || import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
+export const developerModeAvailable = !isStaticMode() || import.meta.env.VITE_DEVELOPER_MODE === '1' ||
+  import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
 
 function initialDevMode(): boolean {
   if (!developerModeAvailable) return false

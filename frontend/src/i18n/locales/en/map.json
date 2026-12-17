@@ -5,6 +5,27 @@
     "stellar": "Stellar System 3D",
     "mapFallback": "Map"
   },
+  "terrainDiagnostics": {
+    "description": "Fixed Perlin elevation samples. Each covers {{span}} × {{span}} km and runs with refinement seed {{seed}}.",
+    "fixture": "Input sample",
+    "fixtures": { "hills": "Inland hills", "coast": "Coastline" },
+    "tier": "Refinement tier",
+    "batch": "Latent batch size",
+    "actualBatch": "Actual latent batch size",
+    "probing": "Detecting WebGPU…",
+    "noGpu": "Refinement requires a hardware WebGPU adapter.",
+    "input": "Input elevation",
+    "output": "Refined elevation",
+    "empty": "Run refinement to see the output.",
+    "measurement": "Run measurements",
+    "elapsed": "Total elapsed time",
+    "manifest": "Model manifest SHA-256",
+    "hash": "Elevation Float32 SHA-256",
+    "stage": "Stage",
+    "setup": "Model setup",
+    "compile": "GPU preparation",
+    "tiles": "Tiles and merge"
+  },
   "workbench": {
     "parameterLab": "Parameter lab",
     "lab": "Lab",
