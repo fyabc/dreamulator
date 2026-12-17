@@ -222,7 +222,7 @@
       "orbitLiftoffToggle": "Enter orbit mode when the bird's-eye dolly reaches this height",
       "orbitLiftoffToggleHint": "When off, the wheel on ground or flight only zooms the view (FOV up to 160°) and never rises or enters orbit mode.",
       "orbitLiftoffLabel": "Horizon dip angle when entering orbit mode: {{value}}°",
-      "orbitLiftoffHint": "On a ground / flight wheel zoom-out the lens widens to 90° first, then the camera dollies upward for a bird's-eye view; in ground mode the horizon dip reaching this angle hands over to orbit mode. The angle depends only on height/radius, so it stays the same when switching bodies; the actual height h = R(1/cosθ − 1) scales with radius (the default ~1.24° equals 1500 m above Earth)."
+      "orbitLiftoffHint": "On a ground / flight wheel zoom-out the lens widens to 90° first, then the camera dollies upward for a bird's-eye view; in ground mode the horizon dip reaching this angle hands over to orbit mode. The angle depends only on height/radius, so it stays the same when switching bodies; the actual height h = R(1/cosθ − 1) scales with radius (default 3°, range 0.5°–12°)."
     },
     "compute": {
       "title": "Compute devices",

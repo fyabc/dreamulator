@@ -7,11 +7,10 @@ import { create } from 'zustand'
  *  every body while the actual height scales with the planet's radius:
  *  h = R(1/cos γ − 1). `null` disables the hand-over entirely (the wheel only
  *  zooms the view and never enters orbit). */
-const EARTH_RADIUS_M = 6_371_000
-/** Angle equivalent to 1500 m above Earth's surface (≈1.24°). */
-export const DEFAULT_ORBIT_LIFTOFF_DEG = Math.acos(EARTH_RADIUS_M / (EARTH_RADIUS_M + 1500)) * 180 / Math.PI
+/** Default horizon dip angle (degrees) for the ground bird's-eye hand-over. */
+export const DEFAULT_ORBIT_LIFTOFF_DEG = 3
 export const ORBIT_LIFTOFF_MIN_DEG = 0.5
-export const ORBIT_LIFTOFF_MAX_DEG = 8
+export const ORBIT_LIFTOFF_MAX_DEG = 12
 
 function clampDeg(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_ORBIT_LIFTOFF_DEG

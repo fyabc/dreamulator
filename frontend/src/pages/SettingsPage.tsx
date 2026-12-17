@@ -54,7 +54,7 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const orbitLiftoffDeg = useExploreSettings((s) => s.orbitLiftoffDeg)
   const setOrbitLiftoffDeg = useExploreSettings((s) => s.setOrbitLiftoffDeg)
   const orbitLiftoffEnabled = orbitLiftoffDeg !== null
-  const orbitLiftoffSlider = orbitLiftoffDeg ?? 1.24
+  const orbitLiftoffSlider = orbitLiftoffDeg ?? 3
 
   const card = compact
     ? 'rounded-lg border border-space-border bg-space-bg/60 p-4 space-y-3'
