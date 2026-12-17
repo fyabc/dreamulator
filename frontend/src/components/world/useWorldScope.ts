@@ -9,15 +9,17 @@ export function useWorldScope() {
   const world = useMatch('/worlds/:worldName/*')?.params.worldName
   const civilizationBranch = useMatch('/worlds/:worldName/civmap/:branchName')?.params.branchName
   const inRegion = !!useMatch('/packs')
-  // The local 3D view carries the same ?world=&branch= scope as the region
-  // map, so the world sidebar and context bar stay identical across both.
-  const inLocal3d = !!useMatch('/local3d')
+  // The explore view (successor of local 3D) carries the same ?world=&branch=
+  // scope as the region map, so the sidebar and context bar stay identical.
+  const legacyLocal3d = useMatch('/local3d')
+  const exploreRoute = useMatch('/worlds/:worldName/explore/*')
+  const inExplore = !!legacyLocal3d || !!exploreRoute
   const [search] = useSearchParams()
   const projectId = inRegion ? search.get('project') : null
   const pack = inRegion && !projectId && !search.has('world') ? search.get('pack') : null
   const packs = useQuery({ queryKey: ['packs'], queryFn: api.listPacks, enabled: !!pack && !isStaticMode(), retry: false })
   const origin = packs.data?.find(item => item.name === pack)
-  const id = world ?? (inRegion || inLocal3d ? projectId ?? search.get('world') ?? origin?.world : undefined)
+  const id = world ?? (inRegion || inExplore ? projectId ?? search.get('world') ?? origin?.world : undefined)
   const project = useQuery({ queryKey: projectKey(id ?? ''), queryFn: () => getProject(id!),
     enabled: !!id && (isStaticMode() || !!projectId), retry: false })
   if (!id) return null

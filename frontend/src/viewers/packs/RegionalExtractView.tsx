@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useCrossScaleZoomStore } from '../../stores/crossScaleZoomSettings'
+import { spanToHeightKm } from '../map/crossScaleZoom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
@@ -71,7 +72,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const regionToGlobal = useCrossScaleZoomStore((s) => s.regionToGlobal)
-  const regionToLocal3d = useCrossScaleZoomStore((s) => s.regionToLocal3d)
+  const regionToExplore = useCrossScaleZoomStore((s) => s.regionToExplore)
   const staticMode = isStaticMode()
   const { lat, lon, spanKm, spanKmY } = selection
   const spanY = spanKmY ?? spanKm
@@ -552,15 +553,16 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
         subtitle={t('regionWindow.summary', { lat, lon, spanKm, spanKmY: spanY })}
         tools={
           <Link to={(() => {
-            const params = new URLSearchParams({ world, planet, radius: String(radiusKm), window: selectionKey,
+            const params = new URLSearchParams({ world, planet, radius: String(radiusKm),
+              lat: String(lat), lon: String(lon), height: spanToHeightKm(spanKm).toFixed(3),
               tier: selectedTier === '30m' ? '30m' : '90m' })
             if (branch) params.set('branch', branch)
-            return `/local3d?${params}`
+            return `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${params}`
           })()}
-            title={t('packs.entry.local3dHint')}
+            title={t('packs.entry.exploreHint')}
             className="atlas-tool-button min-h-11 gap-1.5 px-2.5 text-xs focus-visible:outline focus-visible:outline-neon-cyan lg:min-h-9">
-            <AtlasIcon name="globe" className="size-4" />
-            <span className="hidden sm:inline">{t('packs.entry.local3d')}</span>
+            <AtlasIcon name="terrain" className="size-4" />
+            <span className="hidden sm:inline">{t('packs.entry.explore')}</span>
           </Link>
         }
         layerSource={<LayerSourceSelect model={layerSource} />}
@@ -703,11 +705,12 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
           loading={conditions.layer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
           rivers={null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover} onLockPoint={setPin}
           onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined}
-          onZoomInPastMax={regionToLocal3d ? () => {
-            const params = new URLSearchParams({ world, planet, radius: String(radiusKm), window: selectionKey,
+          onZoomInPastMax={regionToExplore ? () => {
+            const params = new URLSearchParams({ world, planet, radius: String(radiusKm),
+              lat: String(lat), lon: String(lon), height: spanToHeightKm(spanKm).toFixed(3),
               tier: selectedTier === '30m' ? '30m' : '90m' })
             if (branch) params.set('branch', branch)
-            navigate(`/local3d?${params}`)
+            navigate(`/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${params}`)
           } : undefined}
           onSelectionChange={onSelectionChange} selectionLocked={refining}
           onFrameAction={setFrameAction} controlRef={packControl}

@@ -90,3 +90,18 @@ export function computeRegionWindowForZoom(
   const lon = Math.round(normalizedLon * 100) / 100
   return { lat, lon, spanKm }
 }
+
+/** Explore camera vertical FOV (deg); matches the explore renderer. */
+export const EXPLORE_FOV_DEG = 50
+
+/** Ground span (km) subtended by the explore camera at a given altitude (km). */
+export function heightToSpanKm(heightKm: number, fovDeg: number = EXPLORE_FOV_DEG): number {
+  const h = Number.isFinite(heightKm) && heightKm > 0 ? heightKm : spanToHeightKm(DEFAULT_ZOOM_IN_SPAN_KM, fovDeg)
+  return 2 * h * Math.tan((fovDeg * Math.PI) / 360)
+}
+
+/** Camera altitude (km) that frames a given ground span (km) at the explore FOV. */
+export function spanToHeightKm(spanKm: number, fovDeg: number = EXPLORE_FOV_DEG): number {
+  const s = Number.isFinite(spanKm) && spanKm > 0 ? spanKm : DEFAULT_ZOOM_IN_SPAN_KM
+  return s / (2 * Math.tan((fovDeg * Math.PI) / 360))
+}

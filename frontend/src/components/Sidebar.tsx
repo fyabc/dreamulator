@@ -12,6 +12,8 @@ import { heightmapMapPath } from '../projects/heightmapWorld'
 import type { WorldScope } from './world/useWorldScope'
 import { useSettingsDrawerStore } from '../stores/settingsDrawerStore'
 import { worldParametersButtonId, worldParametersPanelId } from './world/worldParameterWorkspace'
+import { readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
+import { spanToHeightKm } from '../viewers/map/crossScaleZoom'
 
 interface SidebarProps {
   open: boolean
@@ -93,13 +95,20 @@ export default function Sidebar({
     regionParams.set('world', scope.id)
     if (scope.branch) regionParams.set('branch', scope.branch)
   }
-  const local3dParams = new URLSearchParams(regionParams)
-  for (const key of ['planet', 'radius', 'window', 'tier']) {
+  const exploreParams = new URLSearchParams(regionParams)
+  for (const key of ['planet', 'radius', 'tier', 'walk', 'clean']) {
     const value = search.get(key)
-    if (value) local3dParams.set(key, value)
+    if (value) exploreParams.set(key, value)
   }
-  if (!local3dParams.has('radius')) local3dParams.set('radius', '6371')
-  if (!local3dParams.has('window')) local3dParams.set('window', '0,0,120')
+  if (!exploreParams.has('radius')) exploreParams.set('radius', '6371')
+  // Continuous camera state: carry lat/lon/height, converting legacy ?window=.
+  const legacyWin = readRegionWindow(search.get(REGION_WINDOW_PARAM), Number(exploreParams.get('radius')) || 6371)
+  const lat = search.get('lat') ?? String(legacyWin?.lat ?? 0)
+  const lon = search.get('lon') ?? String(legacyWin?.lon ?? 0)
+  const height = search.get('height') ?? spanToHeightKm(legacyWin?.spanKm ?? 120).toFixed(3)
+  exploreParams.set('lat', lat)
+  exploreParams.set('lon', lon)
+  exploreParams.set('height', height)
   // The local 3D entry stays in the sidebar on every world page, not only on
   // the region map: the planet comes from the address, the open map route, or
   // the world's first planet when neither carries one.
@@ -111,8 +120,8 @@ export default function Sidebar({
     enabled: !!scope && !scope.browserWorld && !addressPlanet,
     retry: false,
   })
-  const local3dPlanet = addressPlanet ?? fallbackPlanets.data?.[0]?.id ?? null
-  if (local3dPlanet) local3dParams.set('planet', local3dPlanet)
+  const explorePlanet = addressPlanet ?? fallbackPlanets.data?.[0]?.id ?? null
+  if (explorePlanet) exploreParams.set('planet', explorePlanet)
   // Three groups (author ruling 2026-12-16): global entries | world scale chain
   // (overview → parameters → stellar → globe → region → local, largest to
   // smallest, mirroring the wheel zoom chain) | sky/tools (celestial view and
@@ -133,11 +142,11 @@ export default function Sidebar({
       path: `/packs?${regionParams.toString()}`,
       label: t('nav.regionMap'), icon: 'layers' as const,
     }] : []),
-    // The local 3D surface view is a step of the zoom chain; it needs a planet
-    // and carries the current selection when the address has one.
-    ...(!scope.browserWorld && local3dPlanet ? [{
-      path: `/local3d?${local3dParams.toString()}`,
-      label: t('nav.local3d'), icon: 'terrain' as const,
+    // The explore view (successor of local 3D) is a step of the zoom chain; it
+    // needs a planet and carries the current continuous camera state.
+    ...(!scope.browserWorld && explorePlanet ? [{
+      path: `${worldPath}/explore/${encodeURIComponent(explorePlanet)}?${exploreParams.toString()}`,
+      label: t('nav.explore'), icon: 'terrain' as const,
     }] : []),
     ...(scope.browserWorld
       ? [{ path: worldDataPath(scope.id), label: t('worlds:worldData.title'), icon: 'folder' as const, tab: 'data' }]

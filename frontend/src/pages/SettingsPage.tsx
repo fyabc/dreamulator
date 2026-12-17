@@ -22,8 +22,8 @@ const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
   { key: 'mapToStellar', labelKey: 'settings.zoom.mapToStellar' },
   { key: 'mapToRegion', labelKey: 'settings.zoom.mapToRegion' },
   { key: 'regionToGlobal', labelKey: 'settings.zoom.regionToGlobal' },
-  { key: 'regionToLocal3d', labelKey: 'settings.zoom.regionToLocal3d' },
-  { key: 'local3dToRegion', labelKey: 'settings.zoom.local3dToRegion' },
+  { key: 'regionToExplore', labelKey: 'settings.zoom.regionToExplore' },
+  { key: 'exploreToRegion', labelKey: 'settings.zoom.exploreToRegion' },
 ]
 
 export function SettingsContent({ compact = false }: { compact?: boolean }) {

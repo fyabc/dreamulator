@@ -43,8 +43,10 @@ export default function Layout() {
   const map = useMatch('/worlds/:worldName/:view/:planetId?')?.params
   const globalMap = map?.view === 'map' || map?.view === 'globe'
   const inPacks = Boolean(useMatch('/packs'))
-  const inLocal3d = Boolean(useMatch('/local3d'))
-  const region = inPacks || inLocal3d
+  const legacyLocal3d = useMatch('/local3d')
+  const exploreRoute = useMatch('/worlds/:worldName/explore/*')
+  const inExplore = Boolean(legacyLocal3d) || Boolean(exploreRoute)
+  const region = inPacks || inExplore
   const stellar = map?.view === 'viewer3d'
   const focus = stellar ? search.get('focus') : null
   const catalog = useQuery({

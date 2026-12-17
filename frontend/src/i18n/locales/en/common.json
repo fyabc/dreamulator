@@ -15,8 +15,8 @@
     "playground": "Lab",
     "sky": "Sky view",
     "import": "Import map",
-    "local3d": "Local 3D",
-    "tools": "Tools"
+    "tools": "Tools",
+    "explore": "Explorer"
   },
   "context": {
     "label": "Current world and branch",
@@ -213,8 +213,8 @@
       "mapToStellar": "2D global map → zoom out to stellar system",
       "mapToRegion": "2D global map → zoom in to regional map",
       "regionToGlobal": "Regional map → zoom out to global map",
-      "regionToLocal3d": "Regional map → zoom in to local 3D",
-      "local3dToRegion": "Local 3D → zoom out to regional map"
+      "regionToExplore": "Region → Explorer",
+      "exploreToRegion": "Explorer → Region"
     },
     "compute": {
       "title": "Compute devices",

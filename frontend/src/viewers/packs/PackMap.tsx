@@ -836,7 +836,7 @@ function clipSegmentToRect(
       )}
       {onZoomInPastMax && atMaxZoom && (
         <CrossScaleZoomHint
-          label={t('packs.transitionToLocal3d')}
+          label={t('packs.transitionToExplore')}
           progress={zoomInProgress}
         />
       )}

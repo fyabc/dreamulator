@@ -1,7 +1,13 @@
-# 浏览器局地 3D 体素视图（G3，已实现）
+# 浏览器局地 3D 体素视图（G3，已被无缝探索器继任）
 
-> 状态：已实现（2026-12-16）。提案：[browser-local-3d](../../proposals/map/browser-local-3d.md)。
-> 验收 harness（Playwright 量化首屏/步行帧率）尚未落地，见提案待办。
+> 状态：屏上体素渲染已退役（2026-12-17，作者裁决）；继任者为无缝探索器
+> （`/worlds/:w/explore/:planetId`，平滑高度场 + 客户端合成器影像 + 全球曲率裙边，
+> 见 private 计划 seamless-explorer）。本文保留体素化契约的技术参考，供 MC 存档导出
+> 与可选体素风格复用。
+> 体素前端模块（mesher、textures、browserVoxelSource、voxelChunk worker、屏上 viewer）
+> 已清除；`voxel-core`（TS 规范核心）保留，供 Python MC 导出 parity 与探索器天空噪声复用。
+> MC 存档导出为 python 独立实现（voxel_numpy），以自有测试钉住，不依赖 TS 屏上模块。
+> 验收 harness 以 CDP 探针 + vitest 量化（仓库无 Playwright 依赖）。
 
 ## 1. 一份体素化契约，两个生产者，一个渲染器
 
@@ -83,10 +89,10 @@ LRU（maxsize 2）避免逐 chunk 重读 npz。服务端窗上限 8192 列/边�
 
 轨道（默认，drei OrbitControls）/ 步行（PointerLock + WASD，地面钳制于最细驻留块量化
 surfY，眼高 1.62 块；水面可行走为声明语义）/ drag-look（无指针锁回退，触屏与 headless
-捕获一等模式）。入口三处：侧栏世界导航「局地 3D」（尺度序组）、packs 工具栏按钮、
-滚轮链 region↔local3d（cross-scale 旗标 + overshoot 提示）。路由 `/local3d`，URL 携带
-world/planet/branch/radius/window/tier/seed/trees/walk/look/clean/autoOrbit。
-纯净模式 `clean=1` 零叠层供出片。
+捕获一等模式）。**屏上入口已继任为探索器**：侧栏世界导航「探索器」（尺度序组）、packs
+工具栏按钮、滚轮链 region↔explore（cross-scale 旗标 + overshoot 提示）。路由
+`/worlds/:w/explore/:planetId`，URL 携带连续相机状态 world/planet/branch/radius/lat/lon/
+height/tier/walk/clean；旧 `/local3d` 深链自动换算重定向。纯净模式 `clean=1` 零叠层供出片。
 
 ## 5. 静态路径与显式降级
 

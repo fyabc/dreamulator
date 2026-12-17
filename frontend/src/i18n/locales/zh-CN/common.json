@@ -15,8 +15,8 @@
     "playground": "实验台",
     "sky": "天球视图",
     "import": "导入地图",
-    "local3d": "局地 3D",
-    "tools": "小工具"
+    "tools": "小工具",
+    "explore": "探索器"
   },
   "context": {
     "label": "当前世界与分支",
@@ -213,8 +213,8 @@
       "mapToStellar": "全球 2D 地图 → 缩小返回行星系视图",
       "mapToRegion": "全球 2D 地图 → 放大进入区域地图",
       "regionToGlobal": "区域地图 → 缩小返回全球地图",
-      "regionToLocal3d": "区域地图 → 放大进入局地 3D",
-      "local3dToRegion": "局地 3D → 缩小返回区域地图"
+      "regionToExplore": "区域 → 探索器",
+      "exploreToRegion": "探索器 → 区域"
     },
     "compute": {
       "title": "计算设备",

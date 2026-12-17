@@ -18,7 +18,7 @@
 | 球体 3D + 天空星历 | 可（Pyodide worker 算天空） | 可 | 部分 | 星系邻域为静态 stub |
 | 2D 地图/图层/区域裁切 | 可 | 可 | 可 | 预导出 msgpack/PNG |
 | 地形细化 | 可（浏览器 ONNX + WebGPU，逐轴 span 45–184 km、选区 ≤550 km，支持矩形） | 可（服务器 torch，矩形需选输出档） | 可 | 服务器任务端点静态抛 notAvailable，浏览器路径替代 |
-| 局地 3D 体素视图 | 可（浏览器体素引擎：truth.png 采样 ≤2048 列、仅海平面水、高程带群系，横幅显式声明） | 可（服务器 VXC1 流式，原生 90m/30m） | 无前端 UI（MC 导出同源核心） | 共享 TS 体素核心 + parity numpy；水文与 sea-level 气候通道待服务器多端复用 | 
+| 无缝探索器（explore，继任局地 3D） | 可（低清 truth + 程序化细节兜底；细化瓦片缺席显式回退，横幅声明；WebGL2 必需） | 可（refinement 瓦片流式 + 平滑高度场 + 合成器影像，原生 90m/30m） | 无前端 UI（MC 存档导出为 python 独立实现） | 共享客户端合成器与真值金字塔；体素前端已退役，voxel-core 保留供 MC parity | 
 | 水文/河流图层 | 不可 | 可 | 可 | numba 路由只有 Python，无 TS/WASM 实现 |
 | 文明地图 | 只读 | 全功能 | 全功能 | 写操作静态抛错 |
 | AI 叙述 | 不可（入口隐藏） | 可 | 可 | 服务器 LLM 调用 |
@@ -58,10 +58,11 @@ parity 钉住的 numpy（`refinement_store.tangent_plane_latlon`），浏览器�
 配方常量单源 `td-core/tdRecipe.json`（lapse、p_cv epsilon、通道标度、padding、cond_snr、
 seed 界），画布 `DEFAULT_GENERATION` 与 `region_inputs` 均从中读取；浏览器 latent 归一化
 与 decoder low affine 由导出 manifest 单源（`export_td_web_models.py`）。详见
-[TD 细化核心](../map/td-refinement-core.md)。体素化契约只在 TS（`frontend/src/voxel-core/`，
-配方单源 `voxelRecipe.json`），服务器热路径留 parity 钉住的 numpy 对偶
-（`map/voxel_numpy.py`），Node 桥只传标量/小 fixture/跨解码；Minecraft 导出与浏览器
-体素引擎消费同一核心与哈希 RNG。详见 [浏览器局地 3D](../map/browser-local-3d.md)。
+[TD 细化核心](../map/td-refinement-core.md)。体素化规范核心保留在 TS
+（`frontend/src/voxel-core/`，配方单源 `voxelRecipe.json`），服务器热路径留 parity 钉住的
+numpy 对偶（`map/voxel_numpy.py`），Node 桥只传标量/小 fixture/跨解码；Minecraft 存档导出
+为 python 独立实现消费 voxel_numpy，屏上体素引擎已退役（探索器为平滑高度场），voxel-core
+另供探索器天空噪声复用。详见 [浏览器局地 3D（已继任）](../map/browser-local-3d.md)。
 
 **孪生实现（常量手抄，漂移债）**：
 

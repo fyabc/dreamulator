@@ -10,10 +10,12 @@
  */
 
 import { useEffect, useMemo, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
+import { createOvershootDetector } from '../map/crossScaleZoom'
 import { api } from '../../api/client'
 import { interpolate, readElevationPng, readNpyFloat32 } from '../packs/elevationRaster'
 import { truthPalette } from '../packs/useRegionElevationSource'
@@ -22,7 +24,7 @@ import { useSurfacePicture } from '../map/useSurfacePicture'
 import { oceanReflectance } from '../map/surfaceComposer'
 import { usePaletteStore } from '../../stores/paletteStore'
 import type { MapMetadata } from '../map/types'
-import type { VoxelWindowRequest } from './useVoxelWindow'
+import type { ExploreWindowRequest } from './useExploreSource'
 import GroundSky from './GroundSky'
 import TerrainSkirt from './TerrainSkirt'
 
@@ -118,13 +120,54 @@ function WalkRig({ relief, seg, segY, spanKm, spanY, sea }: {
   return null
 }
 
-export default function RegionPreview({ request, meta, horizon, zenith, walk = false }: {
-  request: VoxelWindowRequest
+/** Wheel-out past the orbit cap hands off to the region workbench; camera
+ *  altitude is reported (throttled) so the URL carries continuous height. */
+function CameraBridge({ walk, onZoomOutPastMin, onHeightChange }: {
+  walk: boolean
+  onZoomOutPastMin?: () => void
+  onHeightChange?: (h: number) => void
+}) {
+  const { camera, gl, controls } = useThree()
+  const detector = useMemo(() => createOvershootDetector(), [])
+  const lastEmit = useRef(0)
+  const lastHeight = useRef(0)
+  useEffect(() => {
+    const el = gl.domElement
+    const onWheel = (e: WheelEvent) => {
+      if (walk || !onZoomOutPastMin) return
+      const c = controls as unknown as { target: THREE.Vector3; maxDistance: number } | null
+      if (!c) return
+      const atMax = camera.position.distanceTo(c.target) >= c.maxDistance - 1
+      if (e.deltaY > 0 && atMax) {
+        if (detector.push(e.deltaY).triggered) onZoomOutPastMin()
+      } else detector.reset()
+    }
+    el.addEventListener('wheel', onWheel, { passive: true })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [gl, camera, controls, walk, onZoomOutPastMin, detector])
+  useFrame(() => {
+    if (!onHeightChange) return
+    const h = camera.position.length()
+    const now = performance.now()
+    if (now - lastEmit.current > 250 && Math.abs(h - lastHeight.current) > 0.01) {
+      lastEmit.current = now
+      lastHeight.current = h
+      onHeightChange(h)
+    }
+  })
+  return null
+}
+
+export default function RegionPreview({ request, meta, horizon, zenith, walk = false, onZoomOutPastMin, onHeightChange }: {
+  request: ExploreWindowRequest
   meta: MapMetadata | undefined
   horizon: THREE.Color
   zenith: THREE.Color
   walk?: boolean
+  onZoomOutPastMin?: () => void
+  onHeightChange?: (h: number) => void
 }) {
+  const { t } = useTranslation('map')
   const { world, planet, branch, selection } = request
   const spanY = selection.spanKmY ?? selection.spanKm
   const palette = truthPalette(meta)
@@ -133,7 +176,7 @@ export default function RegionPreview({ request, meta, horizon, zenith, walk = f
     queryFn: () => api.getCvtMesh(world, planet, branch),
     enabled: !!meta, retry: false, staleTime: Infinity,
   })
-  const cellIdMap = useCellIdMap({ cvtMesh: mesh.data ?? null, width: 4096, height: 2048 })
+  const cellIdMap = useCellIdMap({ cvtMesh: mesh.data ?? null, width: 2048, height: 1024 })
   const biomeById = useMemo(() => {
     const m = new Map<number, string>()
     for (const c of mesh.data?.cells ?? []) m.set(c.id, c.biome ?? '')
@@ -143,7 +186,7 @@ export default function RegionPreview({ request, meta, horizon, zenith, walk = f
   const surface = useSurfacePicture({
     world, planet, branch,
     mesh: mesh.data, cellIdMap,
-    width: 4096, height: 2048,
+    width: 2048, height: 1024,
     seaLevelM: meta?.sea_level_m ?? 0,
     elevMinM: palette?.min ?? -1,
     elevMaxM: palette?.max ?? 1,
@@ -306,15 +349,14 @@ export default function RegionPreview({ request, meta, horizon, zenith, walk = f
     geo.computeVertexNormals()
     return geo
   }, [relief.data, winX, winY, sea])
-  if (!texture || !relief.data || !geometry) {
-    return <p role="status" className="absolute inset-0 grid place-content-center text-sm text-gray-400">…</p>
-  }
   const span = Math.max(winX, winY)
+  const ready = Boolean(texture && geometry && relief.data)
   // Capture aid: ?dist=N scales the initial camera distance (1 = default).
   const distMul = Number(new URLSearchParams(window.location.search).get('dist')) || 1
   // far must exceed max camera distance + sky-dome radius, else the dome's far
   // cap is far-plane clipped and shows the black background as a "dome".
   return (
+    <>
     <Canvas camera={{ position: [0, winY * 0.12 * distMul, winX * 1.2 * distMul], fov: 50, near: 0.05, far: span * 24 }}>
       <fog attach="fog" args={[horizon, span * 1.2, span * 5]} />
       <GroundSky span={span} unitM={1000} horizon={horizon} zenith={zenith} />
@@ -322,17 +364,26 @@ export default function RegionPreview({ request, meta, horizon, zenith, walk = f
         lat={selection.lat} lon={selection.lon} spanKm={winX} spanKmY={winY}
         unitM={1000} exaggeration={1} radiusKm={request.radiusKm} surface={coarseSurface}
         ringFactor={5} disc useExchange yBias={-0.5} />
-      <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]}>
-        <meshLambertMaterial map={texture} />
-      </mesh>
+      {geometry && texture && (
+        <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]}>
+          <meshLambertMaterial map={texture} />
+        </mesh>
+      )}
       <hemisphereLight args={['#bcd8ff', '#3a3f35', 0.55]} />
       <directionalLight position={[600, 1000, 400]} intensity={1.7} />
       <TerrainSkirt world={world} planet={planet} branch={branch}
         lat={selection.lat} lon={selection.lon} spanKm={winX} spanKmY={winY}
         unitM={1000} exaggeration={1} radiusKm={request.radiusKm} surface={surface} ringFactor={5} yBias={-0.05} />
-      {walk
+      <CameraBridge walk={walk} onZoomOutPastMin={onZoomOutPastMin} onHeightChange={onHeightChange} />
+      {walk && relief.data
         ? <WalkRig relief={relief.data.data} seg={relief.data.seg} segY={relief.data.segY} spanKm={winX} spanY={winY} sea={sea} />
-        : <OrbitControls target={[0, 0, 0]} maxDistance={span * 5} maxPolarAngle={Math.PI / 2 - 0.02} />}
+        : <OrbitControls makeDefault target={[0, 0, 0]} maxDistance={span * 5} maxPolarAngle={Math.PI / 2 - 0.02} />}
     </Canvas>
+    {!ready && (
+      <p role="status" className="pointer-events-none absolute left-3 top-3 z-[460] w-fit rounded border border-space-border bg-space-panel/90 px-2 py-1 text-xs text-gray-300">
+        {t('explore.loading')}
+      </p>
+    )}
+    </>
   )
 }

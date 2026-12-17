@@ -764,23 +764,6 @@
     "noPlateData": "该地图无板块构造数据（导入的高度图不含 plates）。",
     "escClearSelection": "Esc 清除全部选中"
   },
-  "local3d": {
-    "preparing": "正在准备体素窗口…",
-    "failed": "体素窗口加载失败。",
-    "staticFallback": "静态模式暂不支持局地 3D：请在本地服务（dreamulator serve）中打开，或等待浏览器体素路径上线。",
-    "noTiles": "这个窗口还没有细化瓦片。请先在选区页运行细化，再进入局地 3D。",
-    "noHydrology": "此窗口无河湖（仅海平面水面）",
-    "noClimate": "无气候条件场：群系按高程带划分",
-    "walkHint": "步行：WASD 移动，Shift 加速，鼠标转向，Esc 返回轨道视角（水面可行走）",
-    "toWalk": "步行",
-    "toOrbit": "轨道",
-    "toWalkHint": "切换到步行相机（WASD + 鼠标）",
-    "toOrbitHint": "切换到轨道相机（拖拽旋转，滚轮缩放）",
-    "transitionToRegion": "继续缩小返回区域地图",
-    "browserEngine": "浏览器体素引擎：网格上限 2048 列，有效分辨率约 {{m}} m/列（粗于本地服务原生档）",
-    "previewBanner": "此区域未细化：当前为全球预览，无水文与气候细节。细化后可进入局地体素视图。",
-    "refineHere": "细化此区域"
-  },
   "regionWindow": {
     "title": "区域细化",
     "latitude": "中心纬度（°）",
@@ -933,11 +916,11 @@
       "retryList": "重新载入地图列表",
       "refineTerrain": "细化地形",
       "elevationExport": "高程与导出",
-      "local3d": "局地 3D",
-      "local3dHint": "以类 Minecraft 体素视角进入当前选区（需已细化瓦片）",
       "closeTools": "关闭面板",
       "unlockPoint": "解除点位锁定",
-      "tapToProbe": "点按地图查看点位信息"
+      "tapToProbe": "点按地图查看点位信息",
+      "explore": "探索器",
+      "exploreHint": "在无缝探索器中查看此区域"
     },
     "results": {
       "label": "区域数据来源",
@@ -1279,6 +1262,18 @@
       "perennial": "常流",
       "nonPerennial": "非常流"
     },
-    "transitionToLocal3d": "继续放大进入局地 3D"
+    "transitionToExplore": "继续放大进入探索器"
+  },
+  "explore": {
+    "walkHint": "步行：WASD 移动，Shift 加速，鼠标转向，Esc 返回轨道视角（水面可行走）",
+    "previewBanner": "此区域未细化：当前为低清全球地形，无水文与气候细节。细化后可加载精细地形。",
+    "refineHere": "细化此区域",
+    "toWalk": "步行",
+    "toOrbit": "轨道",
+    "toWalkHint": "切换到步行相机（WASD + 鼠标）",
+    "toOrbitHint": "切换到轨道相机（拖拽旋转，滚轮缩放）",
+    "refined": "已细化",
+    "unrefined": "未细化",
+    "loading": "正在加载地形…"
   }
 }

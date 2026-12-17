@@ -2,6 +2,8 @@ import { lazy, Suspense } from 'react'
 import { HashRouter, BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import Layout from './components/Layout'
 import { isStaticMode } from './api/mode'
+import { readRegionWindow, REGION_WINDOW_PARAM } from './viewers/map/regionWindow'
+import { spanToHeightKm } from './viewers/map/crossScaleZoom'
 import { DeveloperModeOverride } from './stores/devModeStore'
 
 const EpsPreviewPage = import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREVIEW === '1'
@@ -17,7 +19,7 @@ const GlobeViewerPage = lazy(() => import('./pages/GlobeViewerPage'))
 const SkyViewerPage = lazy(() => import('./pages/SkyViewerPage'))
 const CivMapEditorPage = lazy(() => import('./pages/CivMapEditorPage'))
 const PackViewerPage = lazy(() => import('./pages/PackViewerPage'))
-const Local3DPage = lazy(() => import('./pages/Local3DPage'))
+const ExplorePage = lazy(() => import('./pages/ExplorePage'))
 const HelpPage = lazy(() => import('./pages/HelpPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const PlaygroundPage = lazy(() => import('./pages/PlaygroundPage'))
@@ -30,6 +32,26 @@ const PageFallback = () => (
     <div className="animate-spin h-8 w-8 border-4 border-blue-400 border-t-transparent rounded-full" />
   </div>
 )
+
+/** Old /local3d deep links convert to the continuous explore camera state. */
+function LegacyLocal3DLink() {
+  const [current] = useSearchParams()
+  const world = current.get('world') ?? ''
+  const planet = current.get('planet') ?? ''
+  const radius = Number(current.get('radius')) || 6371
+  const win = readRegionWindow(current.get(REGION_WINDOW_PARAM), radius)
+  const search = new URLSearchParams(current)
+  search.delete(REGION_WINDOW_PARAM)
+  if (win) {
+    search.set('lat', String(win.lat))
+    search.set('lon', String(win.lon))
+    search.set('height', spanToHeightKm(win.spanKm).toFixed(3))
+  }
+  const target = world && planet
+    ? `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${search}`
+    : `/worlds?${search}`
+  return <Navigate to={target} replace />
+}
 
 function LegacyProjectLink() {
   const { projectId } = useParams()
@@ -68,7 +90,8 @@ function App() {
               <Route path="worlds/:worldName/viewer3d" element={<StellarSystemViewerPage />} />
               <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
               <Route path="packs" element={<PackViewerPage />} />
-              <Route path="local3d" element={<Local3DPage />} />
+              <Route path="worlds/:worldName/explore/:planetId?" element={<ExplorePage />} />
+              <Route path="local3d" element={<LegacyLocal3DLink />} />
             </Route>
             <Route path="playground" element={<PlaygroundPage />} />
             <Route path="help" element={<HelpPage />} />

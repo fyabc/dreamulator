@@ -7,8 +7,8 @@ export interface CrossScaleZoomFlags {
   mapToStellar: boolean
   mapToRegion: boolean
   regionToGlobal: boolean
-  regionToLocal3d: boolean
-  local3dToRegion: boolean
+  regionToExplore: boolean
+  exploreToRegion: boolean
 }
 
 export type CrossScaleZoomKey = keyof CrossScaleZoomFlags
@@ -20,8 +20,8 @@ export const DEFAULT_CROSS_SCALE_ZOOM: CrossScaleZoomFlags = {
   mapToStellar: true,
   mapToRegion: true,
   regionToGlobal: true,
-  regionToLocal3d: true,
-  local3dToRegion: true,
+  regionToExplore: true,
+  exploreToRegion: true,
 }
 
 const STORAGE_KEY = 'dreamulator-cross-scale-zoom'
@@ -30,7 +30,10 @@ function readInitial(): CrossScaleZoomFlags {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return { ...DEFAULT_CROSS_SCALE_ZOOM }
-    const parsed = JSON.parse(raw) as Partial<CrossScaleZoomFlags>
+    const parsed = JSON.parse(raw) as Partial<CrossScaleZoomFlags> & {
+      regionToLocal3d?: boolean
+      local3dToRegion?: boolean
+    }
     return {
       stellarToGlobe: parsed.stellarToGlobe ?? true,
       globeToStellar: parsed.globeToStellar ?? true,
@@ -38,8 +41,8 @@ function readInitial(): CrossScaleZoomFlags {
       mapToStellar: parsed.mapToStellar ?? true,
       mapToRegion: parsed.mapToRegion ?? true,
       regionToGlobal: parsed.regionToGlobal ?? true,
-      regionToLocal3d: parsed.regionToLocal3d ?? true,
-      local3dToRegion: parsed.local3dToRegion ?? true,
+      regionToExplore: parsed.regionToExplore ?? parsed.regionToLocal3d ?? true,
+      exploreToRegion: parsed.exploreToRegion ?? parsed.local3dToRegion ?? true,
     }
   } catch {
     return { ...DEFAULT_CROSS_SCALE_ZOOM }
@@ -70,8 +73,8 @@ export const useCrossScaleZoomStore = create<CrossScaleZoomStore>((set) => ({
         mapToStellar: state.mapToStellar,
         mapToRegion: state.mapToRegion,
         regionToGlobal: state.regionToGlobal,
-        regionToLocal3d: state.regionToLocal3d,
-        local3dToRegion: state.local3dToRegion,
+        regionToExplore: state.regionToExplore,
+        exploreToRegion: state.exploreToRegion,
         [key]: value,
       }
       writeStorage(next)

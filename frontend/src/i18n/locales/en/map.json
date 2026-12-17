@@ -765,23 +765,6 @@
     "noPlateData": "This map has no tectonic plate data (imported heightmaps contain no plates).",
     "escClearSelection": "Esc clears all selections"
   },
-  "local3d": {
-    "preparing": "Preparing the voxel window…",
-    "failed": "The voxel window failed to load.",
-    "staticFallback": "Local 3D is not available in static mode yet: open it under the local server (dreamulator serve), or wait for the browser voxel path.",
-    "noTiles": "This window has no refined tiles yet. Run a refinement on the selection page first, then enter Local 3D.",
-    "noHydrology": "No rivers or lakes in this window (sea-level water only)",
-    "noClimate": "No climate conditioning: biomes follow elevation bands",
-    "walkHint": "Walk: WASD to move, Shift to sprint, mouse to look, Esc back to orbit (walking on water is allowed)",
-    "toWalk": "Walk",
-    "toOrbit": "Orbit",
-    "toWalkHint": "Switch to the walk camera (WASD + mouse)",
-    "toOrbitHint": "Switch to the orbit camera (drag to rotate, wheel to zoom)",
-    "transitionToRegion": "Keep zooming out to return to the regional map",
-    "browserEngine": "Browser voxel engine: grid capped at 2048 columns, effective resolution ~{{m}} m/column (coarser than the local server native tiers)",
-    "previewBanner": "This region is not refined: showing the global preview without hydrology or climate detail. Refine it to enter the local voxel view.",
-    "refineHere": "Refine this region"
-  },
   "regionWindow": {
     "title": "Region refinement",
     "latitude": "Centre latitude (°)",
@@ -934,11 +917,11 @@
       "retryList": "Reload map list",
       "refineTerrain": "Refine terrain",
       "elevationExport": "Elevation & export",
-      "local3d": "Local 3D",
-      "local3dHint": "Enter the selection as a Minecraft-style voxel view (needs refined tiles)",
       "closeTools": "Close panel",
       "unlockPoint": "Unlock point",
-      "tapToProbe": "Tap the map to inspect a point"
+      "tapToProbe": "Tap the map to inspect a point",
+      "explore": "Explorer",
+      "exploreHint": "View this region in the seamless explorer"
     },
     "results": {
       "label": "Regional data source",
@@ -1281,6 +1264,18 @@
       "perennial": "Perennial",
       "nonPerennial": "Non-perennial"
     },
-    "transitionToLocal3d": "Keep zooming in to enter local 3D"
+    "transitionToExplore": "Keep zooming in to enter the explorer"
+  },
+  "explore": {
+    "walkHint": "Walk: WASD to move, Shift to sprint, mouse to look, Esc back to orbit (walking on water is allowed)",
+    "previewBanner": "This region is unrefined: low-resolution global terrain without hydrology or climate detail. Refine to load fine terrain.",
+    "refineHere": "Refine this region",
+    "toWalk": "Walk",
+    "toOrbit": "Orbit",
+    "toWalkHint": "Switch to the walk camera (WASD + mouse)",
+    "toOrbitHint": "Switch to the orbit camera (drag to rotate, wheel to zoom)",
+    "refined": "Refined",
+    "unrefined": "Unrefined",
+    "loading": "Loading terrain…"
   }
 }

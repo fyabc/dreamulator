@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 无缝探索器 P0：局地 3D 改名升格为探索器（`/worlds/:w/explore/:planetId`，旧 `/local3d` 深链自动换算连续相机状态重定向）；网址改连续 (lat, lon, height)，档位退化为数据可用性标注；区域→探索器与探索器→区域改尺度匹配相机交接（滚轮越界不再语义跳变）；侧栏/设置/i18n/能力矩阵同步。体素前端退役清除（mesher/textures/browserVoxelSource/voxelChunk worker/屏上 viewer），仅保留 MC 存档导出（python 独立实现+自有测试）与 voxel-core 规范核心（MC parity + 探索器天空噪声）。
+
 - 局地 3D 平滑面接回细化细节：高度采细化仓库自身 surfY/waterTop（voxel-overview，与区域地图同产物），垂直不夸张按真实比例尺，无细化回退 truth 裁剪；窗 albedo 烘单张 CanvasTexture（合成器色 + 水掩膜override 海色，修「细化海盆上盖陆色」）。修复远 zoom「黑色半圆」：天空穹顶远帽超出 camera.far 被远平面裁剪露黑背景，far 放大到最大相机距离 + 穹顶半径以上。
 - 局地 3D 放弃屏上体素（作者裁决）：细化与未细化窗一律渲染平滑高度场 + 客户端合成器的 Whittaker/卫星反射色纹理，消除体素中远距离的最近邻摩尔纹与 LOD 环带随缩放跳变；体素 mesher 与浏览器体素源保留给 MC 导出/可选风格，屏上 VoxelViewer 与 voxelStream 删除；步行模式改为钳制在平滑高度场。裙边与细化地表贴同一张合成器全球表面纹理，保证完全同色、无矩形边界。
 - 局地 3D 地面感（期 0 收尾）：窗外地形补一圈圆形裙边环（内缘 tucked 窗缘下、环宽数倍窗跨度、约 128×128 环网格），高度采样 8K 高程 truth（未细化地面约 5 km 细节，无 truth 回退 exchange 并按其自身量程解码）、按顶点足迹选 mip、水面钳到海平面、远地按行星曲率下垂，地面填满画面并以圆滑地平线融入天空，不再是虚空中的悬浮平板或矩形角。着色为与 truth 同分辨率的群系 albedo 等距圆柱纹理，色板与体素 mesher 共用（稀树草原黄绿、泰加灰绿等，mesher 草色按 chunk 群系变调），GPU 三线性 mip 面积平均消除径向扇形摩尔纹；平直向上法线加场景光照使细化与未细化同色调。恒白昼天空渐变穹顶与云面（云仅在相机低于云层时显示），雾与地平线色接行星大气压（Rayleigh 光学厚度代理）。未细化预览同样加裙边/天空/雾/光照并把相机初始压低带地平线。
