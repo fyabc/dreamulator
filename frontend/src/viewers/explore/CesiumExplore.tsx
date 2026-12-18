@@ -17,8 +17,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
-  Cartesian3, Color, GeographicProjection, Globe, Math as CesiumMath,
-  SkyAtmosphere, SkyBox, Viewer,
+  BoundingSphere, Cartesian3, Color, ColorGeometryInstanceAttribute, ComponentDatatype,
+  CylinderGeometry, EllipsoidGeometry, GeographicProjection, Geometry, GeometryAttribute,
+  GeometryInstance, Globe, Material, MaterialAppearance, Math as CesiumMath, Matrix4,
+  PerInstanceColorAppearance, Primitive, PrimitiveType, SkyAtmosphere, SkyBox, Transforms,
+  VertexFormat, Viewer,
 } from 'cesium'
 import { api, API_BASE } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
@@ -38,6 +41,92 @@ import { truthPalette } from '../packs/useRegionElevationSource'
 const CELL_MAP_WIDTH = 2048
 const CELL_MAP_HEIGHT = 1024
 
+
+// --- Tree impostor atlas & crossed-quad geometry (far LOD) -------------------
+const TREE_ATLAS_PX = 256
+let treeAtlasCanvas: HTMLCanvasElement | null = null
+function treeAtlas(): HTMLCanvasElement {
+  if (treeAtlasCanvas) return treeAtlasCanvas
+  const c = document.createElement('canvas')
+  c.width = TREE_ATLAS_PX
+  c.height = TREE_ATLAS_PX
+  const ctx = c.getContext('2d')!
+  // Left half: broadleaf (trunk + ellipsoid crown). Right half: conifer tiers.
+  ctx.fillStyle = 'rgb(118, 88, 58)'
+  ctx.fillRect(58, 155, 14, 101)
+  ctx.fillStyle = 'rgb(92, 156, 68)'
+  ctx.beginPath(); ctx.ellipse(64, 108, 54, 58, 0, 0, Math.PI * 2); ctx.fill()
+  ctx.fillStyle = 'rgb(76, 136, 58)'
+  ctx.beginPath(); ctx.ellipse(48, 92, 26, 26, 0, 0, Math.PI * 2); ctx.fill()
+  ctx.fillStyle = 'rgb(112, 80, 52)'
+  ctx.fillRect(188, 210, 12, 46)
+  ctx.fillStyle = 'rgb(42, 98, 56)'
+  for (let k = 0; k < 4; k++) {
+    const w = 58 - k * 12
+    const y0 = 30 + k * 46
+    ctx.beginPath()
+    ctx.moveTo(194, y0)
+    ctx.lineTo(194 + w, y0 + 70)
+    ctx.lineTo(194 - w, y0 + 70)
+    ctx.closePath()
+    ctx.fill()
+  }
+  treeAtlasCanvas = c
+  return c
+}
+function treeCrossGeometry(u0: number, u1: number): Geometry {
+  const w = 0.36
+  const pos: number[] = []
+  const st: number[] = []
+  const idx: number[] = []
+  const addQuad = (axis: 0 | 1) => {
+    const base = pos.length / 3
+    // bottom edge (z=0) then top edge (z=1); texture v is 1 at the image top
+    for (const [a, z] of [[-w, 0], [w, 0], [w, 1], [-w, 1]]) {
+      pos.push(axis === 0 ? a : 0, axis === 0 ? 0 : a, z)
+    }
+    // ImageMaterial/Cesium texture v runs bottom->top: bottom edge v=0, top v=1
+    st.push(u0, 0, u1, 0, u1, 1, u0, 1)
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
+  }
+  addQuad(0)
+  addQuad(1)
+  const positions = new Float64Array(pos)
+  return new Geometry({
+    attributes: {
+      position: new GeometryAttribute({
+        componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: positions,
+      }),
+      st: new GeometryAttribute({
+        componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: new Float32Array(st),
+      }),
+    } as unknown as Geometry['attributes'],
+    indices: new Uint16Array(idx),
+    primitiveType: PrimitiveType.TRIANGLES,
+    boundingSphere: BoundingSphere.fromVertices(positions),
+  })
+}
+
+let treeImpostorBroad: { geometry: Geometry; appearance: MaterialAppearance } | null = null
+let treeImpostorConifer: { geometry: Geometry; appearance: MaterialAppearance } | null = null
+function getTreeImpostors() {
+  if (!treeImpostorBroad || !treeImpostorConifer) {
+    const image = treeAtlas().toDataURL()
+    const make = (u0: number, u1: number) => ({
+      geometry: treeCrossGeometry(u0, u1),
+      appearance: new MaterialAppearance({
+        material: Material.fromType('Image', { image }),
+        materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
+        flat: true,
+        translucent: true,
+      }),
+    })
+    treeImpostorBroad = make(0, 0.5)
+    treeImpostorConifer = make(0.5, 1)
+  }
+  return { broad: treeImpostorBroad, conifer: treeImpostorConifer }
+}
+
 export interface CesiumExploreProps {
   world: string
   planet: string
@@ -56,6 +145,8 @@ export interface CesiumExploreProps {
   jump: { lat: number; lon: number; heightKm: number; seq: number } | null
   /** Sequenced land command (top-bar button) from fly/orbit back to ground. */
   landSeq?: number
+  /** Sequenced first-person toggle (top-bar button, same as V). */
+  firstPersonSeq?: number
   onCameraChange?: (lat: number, lon: number, heightKm: number, aglM: number, headingDeg: number, pitchDeg: number) => void
   onZoomOutPastMin?: () => void
   onRegimeChange?: (regime: ExploreRegime) => void
@@ -187,15 +278,33 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       if (scene.skyAtmosphere) scene.skyAtmosphere.show = scatteringMix(entry.pressureAtm) > 0.02
       if (scene.sun) scene.sun.show = false
       if (scene.moon) scene.moon.show = false
+      // Keep fog culling but skip fog shader rendering: the globe shader then
+      // never switches between FOG/no-FOG variants as altitude drops, so landings
+      // do not stall while compiling a second multi-megabyte shader.
       scene.fog.enabled = true
+      scene.fog.renderable = false
       scene.screenSpaceCameraController.minimumZoomDistance = 20
       scene.screenSpaceCameraController.maximumZoomDistance = radiusKm * 1000 * 5
-      viewer.camera.setView({
-        destination: Cartesian3.fromDegrees(entry.lon, entry.lat, Math.max(20, entry.heightKm * 1000), ellipsoid),
-        // Planet mode looks straight down so the whole globe is centred; lower
-        // entries are oblique with a horizon.
-        orientation: { heading: 0, pitch: CesiumMath.toRadians(entry.heightKm * 1000 >= 2_000_000 ? -90 : -60), roll: 0 },
-      })
+      const entryHeightM = Math.max(20, entry.heightKm * 1000)
+      const entryDestination = Cartesian3.fromDegrees(entry.lon, entry.lat, entryHeightM, ellipsoid)
+      const entryOrientation = {
+        heading: 0,
+        pitch: CesiumMath.toRadians(entryHeightM >= 2_000_000 ? -90 : -60),
+        roll: 0,
+      }
+      viewer.camera.setView({ destination: entryDestination, orientation: entryOrientation })
+      // Some shader variants (e.g. the quantized-height, textured globe program)
+      // only compile once a fine terrain tile renders; precompile them at low
+      // altitude behind the loading chip so the first landing does not hitch.
+      if (entryHeightM > 5000) {
+        // Hide the canvas during the low-altitude shader warm-up so the user
+        // does not see a momentary ground flash before the entry view returns.
+        viewer.canvas.style.opacity = '0'
+        viewer.camera.setView({
+          destination: Cartesian3.fromDegrees(entry.lon, entry.lat, 2000, ellipsoid),
+          orientation: { heading: 0, pitch: CesiumMath.toRadians(-60), roll: 0 },
+        })
+      }
       // Cesium caches composed tiles; when the truth decode or a new refinement
       // window lands, the cached tiles are stale, so both providers are replaced
       // (public API) and the globe recomposes with cross-fade. Replacing providers
@@ -227,6 +336,43 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         viewer.imageryLayers.removeAll()
         viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, nextGrid))
         appliedGridRef.current = nextGrid
+      }
+      // Build the tree impostor atlas / appearance before any landing asks for
+      // it (canvas + toDataURL is a noticeable hitch if done mid-descent).
+      const treeImpostorAppearance = getTreeImpostors()
+      // Compile the tree materials (PerInstanceColor + textured impostors) during
+      // the low-altitude loading warm-up; otherwise the first tree scatter after
+      // landing links those programs mid-flight.
+      const warmTreePrims: Primitive[] = []
+      const clearWarmTreePrims = () => {
+        for (const prim of warmTreePrims) scene.primitives.remove(prim)
+        warmTreePrims.length = 0
+      }
+      cleanupExtras.push(clearWarmTreePrims)
+      if (entryHeightM > 5000) {
+        const aheadLat = entry.lat + 200 / 111320
+        const warmPos = Cartesian3.fromDegrees(entry.lon, aheadLat, Math.max(0, 1500), ellipsoid)
+        const frame = Transforms.eastNorthUpToFixedFrame(warmPos, ellipsoid)
+        const warmScale = Matrix4.multiplyByScale(frame, new Cartesian3(12, 12, 12), new Matrix4())
+        const colorAttr = { color: ColorGeometryInstanceAttribute.fromColor(Color.WHITE) }
+        const warmTrunk = new CylinderGeometry({ length: 1, topRadius: 0.02, bottomRadius: 0.032, vertexFormat: VertexFormat.POSITION_ONLY })
+        const warmCone = new CylinderGeometry({ length: 1, topRadius: 0.004, bottomRadius: 0.24, vertexFormat: VertexFormat.POSITION_ONLY })
+        const warmColorAppearance = new PerInstanceColorAppearance({ flat: true, translucent: false })
+        warmTreePrims.push(scene.primitives.add(new Primitive({
+          geometryInstances: [
+            new GeometryInstance({ geometry: warmTrunk, modelMatrix: warmScale, attributes: colorAttr }),
+            new GeometryInstance({ geometry: warmCone, modelMatrix: warmScale, attributes: colorAttr }),
+          ],
+          appearance: warmColorAppearance, asynchronous: false, allowPicking: false,
+        })))
+        warmTreePrims.push(scene.primitives.add(new Primitive({
+          geometryInstances: [new GeometryInstance({ geometry: treeImpostorAppearance.broad.geometry, modelMatrix: warmScale })],
+          appearance: treeImpostorAppearance.broad.appearance, asynchronous: false, allowPicking: false,
+        })))
+        warmTreePrims.push(scene.primitives.add(new Primitive({
+          geometryInstances: [new GeometryInstance({ geometry: treeImpostorAppearance.conifer.geometry, modelMatrix: warmScale })],
+          appearance: treeImpostorAppearance.conifer.appearance, asynchronous: false, allowPicking: false,
+        })))
       }
       const cameraController = new ExploreCameraController(viewer)
       // Ground-eye placement needs the refined surface height at a point; the
@@ -261,6 +407,116 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       clientRef.current = client
       setStatus('ready')
 
+      // Vegetation scatter (P2 natural terrain): deterministic trees from the
+      // worker rendered as batched Cesium geometry instances near the camera.
+      let treePrimitives: Primitive[] = []
+      let treeRequestSeq = 0
+      let lastTreeAt = 0
+      let lastTreeKey = ''
+      const clearTrees = () => {
+        treeBuild = null
+        for (const p of treePrimitives) scene.primitives.remove(p)
+        treePrimitives = []
+      }
+      cleanupExtras.push(clearTrees)
+      let treeBuild: { data: Float32Array; next: number; total: number; camPos: Cartesian3 } | null = null
+      let treeGeoms: { trunk: CylinderGeometry; cone: CylinderGeometry; crown: EllipsoidGeometry } | null = null
+      let treeColorAppearance: PerInstanceColorAppearance | null = null
+      const TREE_CHUNK = 24
+      const rebuildTrees = (trees: Float32Array) => {
+        clearTrees()
+        const n = Math.floor(trees.length / 6)
+        if (n <= 0) return
+        treeBuild = { data: trees, next: 0, total: n, camPos: viewer!.camera.positionWC.clone() }
+      }
+      /** Builds the next chunk of tree primitives; spread across frames so a
+       *  fresh scatter (700 trees) does not block one long frame on landing. */
+      const stepTreeBuild = () => {
+        const job = treeBuild
+        if (!job) return
+        if (!treeGeoms) {
+          treeGeoms = {
+            trunk: new CylinderGeometry({ length: 1, topRadius: 0.02, bottomRadius: 0.032, vertexFormat: VertexFormat.POSITION_ONLY }),
+            cone: new CylinderGeometry({ length: 1, topRadius: 0.004, bottomRadius: 0.24, vertexFormat: VertexFormat.POSITION_ONLY }),
+            crown: new EllipsoidGeometry({ radii: new Cartesian3(0.24, 0.24, 0.22), vertexFormat: VertexFormat.POSITION_ONLY }),
+          }
+        }
+        if (!treeColorAppearance) treeColorAppearance = new PerInstanceColorAppearance({ flat: true, translucent: false })
+        const { trunk: trunkGeom, cone: coneGeom, crown: crownGeom } = treeGeoms
+        const ell = scene.globe.ellipsoid
+        const trunk: GeometryInstance[] = []
+        const conifer: GeometryInstance[] = []
+        const broadleaf: GeometryInstance[] = []
+        const farBroad: GeometryInstance[] = []
+        const farConifer: GeometryInstance[] = []
+        const impostors = getTreeImpostors()
+        const nearM = 320
+        const camPos = job.camPos
+        const trunkColor = Color.fromBytes(96, 70, 48, 255)
+        const end = Math.min(job.total, job.next + TREE_CHUNK)
+        for (let i = job.next; i < end; i++) {
+          const b = i * 6
+          const lon = job.data[b], lat = job.data[b + 1], h = job.data[b + 2], size = job.data[b + 3]
+          const kind = job.data[b + 4], tint = job.data[b + 5]
+          const origin = Cartesian3.fromDegrees(lon, lat, h, ell)
+          const frame = Transforms.eastNorthUpToFixedFrame(origin, ell)
+          if (Cartesian3.distance(origin, camPos) > nearM) {
+            // Far LOD: crossed textured quad (view-independent impostor).
+            const model = Matrix4.multiplyByScale(frame, new Cartesian3(size, size, size), new Matrix4())
+            if (kind > 0.5) {
+              farConifer.push(new GeometryInstance({ geometry: impostors.conifer.geometry, modelMatrix: model }))
+            } else {
+              farBroad.push(new GeometryInstance({ geometry: impostors.broad.geometry, modelMatrix: model }))
+            }
+            continue
+          }
+          const trunkH = size * 0.38
+          const mt = Matrix4.fromTranslation(new Cartesian3(0, 0, trunkH / 2))
+          Matrix4.multiplyByScale(mt, new Cartesian3(size, size, trunkH), mt)
+          trunk.push(new GeometryInstance({
+            geometry: trunkGeom, modelMatrix: Matrix4.multiply(frame, mt, new Matrix4()),
+            attributes: { color: ColorGeometryInstanceAttribute.fromColor(trunkColor) },
+          }))
+          const leaf = kind > 0.5
+            ? Color.fromBytes(Math.round(48 + tint * 14), Math.round(110 + tint * 22), Math.round(62 + tint * 10), 255)
+            : Color.fromBytes(Math.round(92 + tint * 22), Math.round(156 + tint * 30), Math.round(68 + tint * 14), 255)
+          if (kind > 0.5) {
+            const crownH = size * 0.78
+            const mc = Matrix4.fromTranslation(new Cartesian3(0, 0, trunkH + crownH * 0.46))
+            Matrix4.multiplyByScale(mc, new Cartesian3(size, size, crownH), mc)
+            conifer.push(new GeometryInstance({
+              geometry: coneGeom, modelMatrix: Matrix4.multiply(frame, mc, new Matrix4()),
+              attributes: { color: ColorGeometryInstanceAttribute.fromColor(leaf) },
+            }))
+          } else {
+            const mc = Matrix4.fromTranslation(new Cartesian3(0, 0, trunkH + size * 0.2))
+            Matrix4.multiplyByScale(mc, new Cartesian3(size, size, size * 1.05), mc)
+            broadleaf.push(new GeometryInstance({
+              geometry: crownGeom, modelMatrix: Matrix4.multiply(frame, mc, new Matrix4()),
+              attributes: { color: ColorGeometryInstanceAttribute.fromColor(leaf) },
+            }))
+          }
+        }
+        const appearance = treeColorAppearance
+        const add = (instances: GeometryInstance[]) => {
+          if (!instances.length) return
+          const prim = new Primitive({ geometryInstances: instances, appearance, asynchronous: false, allowPicking: false })
+          scene.primitives.add(prim)
+          treePrimitives.push(prim)
+        }
+        add(trunk); add(conifer); add(broadleaf)
+        const addFar = (instances: GeometryInstance[], farAppearance: MaterialAppearance) => {
+          if (!instances.length) return
+          const prim = new Primitive({ geometryInstances: instances, appearance: farAppearance, asynchronous: false, allowPicking: false })
+          scene.primitives.add(prim)
+          treePrimitives.push(prim)
+        }
+        addFar(farBroad, impostors.broad.appearance)
+        addFar(farConifer, impostors.conifer.appearance)
+        job.next = end
+        if (job.next >= job.total) treeBuild = null
+      }
+
       const detector = createOvershootDetector()
       const canvas = viewer.canvas
       const onWheel = (event: WheelEvent) => {
@@ -274,7 +530,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       canvas.addEventListener('wheel', onWheel, { passive: true })
 
       let lastRegime: ExploreRegime = 'space'
-      let lastTilesLoaded = false
+      // Loading warm-up: render fine tiles at low altitude first to compile the
+      // quantized globe shader variant, then restore the entry view and reveal.
+      let shaderWarmup: 'low' | 'hide' | 'restore' | 'await' | 'done' = 'low'
+      let warmupFrames = 0
       let lastEmit = 0
       let lastFrame = performance.now()
       let prevLat = entry.lat
@@ -288,10 +547,65 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         lastFrame = now
         fps = fps * 0.9 + (1000 / Math.max(delta, 1)) * 0.1
         if (!firstTileMs && client.stats.imageryTiles > 0) firstTileMs = now - started
+        if (shaderWarmup !== 'done') {
+          if (shaderWarmup === 'low') {
+            if (scene.globe.tilesLoaded) {
+              const layer = viewer!.imageryLayers.get(0)
+              if (layer) {
+                layer.show = false
+                shaderWarmup = 'hide'
+                warmupFrames = 2
+              } else {
+                viewer!.camera.setView({ destination: entryDestination, orientation: entryOrientation })
+                shaderWarmup = 'restore'
+                warmupFrames = 0
+              }
+            }
+          } else if (shaderWarmup === 'hide') {
+            if (--warmupFrames <= 0) {
+              const layer = viewer!.imageryLayers.get(0)
+              if (layer) layer.show = true
+              clearWarmTreePrims()
+              viewer!.canvas.style.opacity = ''
+              viewer!.camera.setView({ destination: entryDestination, orientation: entryOrientation })
+              shaderWarmup = 'restore'
+              warmupFrames = 0
+              lastFrame = performance.now()
+            }
+          } else if (shaderWarmup === 'restore') {
+            warmupFrames++
+            if (warmupFrames >= 2 && scene.globe.tilesLoaded) {
+              shaderWarmup = 'done'
+              setFirstLoadDone(true)
+            }
+          }
+          return
+        }
         cameraController.update(Math.min(0.1, delta / 1000))
-        if (scene.globe.tilesLoaded && !lastTilesLoaded) {
-          lastTilesLoaded = true
-          setFirstLoadDone(true)
+        stepTreeBuild()
+        // Refresh the near-camera tree scatter (deterministic, world-anchored).
+        if (now - lastTreeAt > 700) {
+          lastTreeAt = now
+          const carto0 = viewer!.camera.positionCartographic
+          const agl = cameraController.aglM
+          const clat = CesiumMath.toDegrees(carto0.latitude)
+          const clon = CesiumMath.toDegrees(carto0.longitude)
+          if (agl < 2500) {
+            const radiusKm = Math.max(0.25, Math.min(2.4, agl * 0.0035 + 0.25))
+            const cellDeg = Math.max(0.002, radiusKm / 111 * 0.5)
+            const ckey = `${Math.round(clat / cellDeg)}|${Math.round(clon / cellDeg)}|${radiusKm.toFixed(2)}`
+            if (ckey !== lastTreeKey) {
+              lastTreeKey = ckey
+              const seq = ++treeRequestSeq
+              void client.vegetation({ lat: clat, lon: clon, radiusKm, count: 700 }).then(trees => {
+                if (cancelled || seq !== treeRequestSeq) return
+                rebuildTrees(trees)
+              }).catch(() => { /* decorative; ignore */ })
+            }
+          } else if (treePrimitives.length || treeBuild) {
+            lastTreeKey = ''
+            clearTrees()
+          }
         }
         if (cameraController.regime !== lastRegime) {
           lastRegime = cameraController.regime
@@ -370,8 +684,28 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     const seq = props.landSeq ?? 0
     if (!seq || seq === appliedLandRef.current || status !== 'ready') return
     appliedLandRef.current = seq
-    cameraControllerRef.current?.landToGround()
+    const controller = cameraControllerRef.current
+    const viewer = viewerRef.current
+    if (!controller || !viewer) return
+    // Landing commits to a concrete ground point (the orbit pivot, or the hover
+    // observer under the camera): start the repository-window prefetch for that
+    // point in the same click tick as the descent.
+    if (controller.regime === 'orbit' && controller.pivotLatLon) {
+      clientRef.current?.prefetch(controller.pivotLatLon.lat, controller.pivotLatLon.lon, 120)
+    } else if (controller.regime === 'fly') {
+      const carto = viewer.camera.positionCartographic
+      clientRef.current?.prefetch(CesiumMath.toDegrees(carto.latitude), CesiumMath.toDegrees(carto.longitude), 120)
+    }
+    controller.landToGround()
   }, [props.landSeq, status])
+
+  const appliedFirstPersonRef = useRef(0)
+  useEffect(() => {
+    const seq = props.firstPersonSeq ?? 0
+    if (!seq || seq === appliedFirstPersonRef.current || status !== 'ready') return
+    appliedFirstPersonRef.current = seq
+    cameraControllerRef.current?.toggleFirstPerson()
+  }, [props.firstPersonSeq, status])
 
   useEffect(() => {
     cameraControllerRef.current?.setForceGround(walk)

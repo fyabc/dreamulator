@@ -69,7 +69,7 @@ export class ExploreTileClient {
     this.worker.postMessage({ type: 'init', ...init })
   }
 
-  private request(kind: 'heights' | 'imagery', job: TileJob): Promise<ArrayBuffer> {
+  private request(kind: 'heights' | 'imagery' | 'vegetation', job: object): Promise<ArrayBuffer> {
     if (this.disposed) return Promise.reject(new Error('explore tile client disposed'))
     const id = this.nextId++
     return new Promise<ArrayBuffer>((resolve, reject) => {
@@ -84,6 +84,11 @@ export class ExploreTileClient {
 
   async imagery(job: TileJob): Promise<Uint8Array> {
     return new Uint8Array(await this.request('imagery', job))
+  }
+
+  /** Deterministic tree scatter around a point (see protocol layout). */
+  async vegetation(job: { lat: number; lon: number; radiusKm: number; count: number }): Promise<Float32Array> {
+    return new Float32Array(await this.request('vegetation', job))
   }
 
   /** Hand the full-resolution truth over once it downloads; the worker keeps

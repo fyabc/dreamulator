@@ -59,6 +59,10 @@ export type ExploreWorkerRequest =
   | { type: 'prefetch'; lat: number; lon: number; spanKm: number }
   | { type: 'tables'; tables: PaletteTables }
   | { type: 'stats'; id: number }
+  /** Deterministic scatter of trees in a disk around (lat, lon); answers with a
+   *  `vegetation` result: 6 floats per tree = lonDeg, latDeg, heightM, scaleM,
+   *  kind (0 broadleaf, 1 conifer), tint (-1..1). */
+  | { type: 'vegetation'; id: number; lat: number; lon: number; radiusKm: number; count: number }
 
 export interface ExploreTileStats {
   terrainTiles: number
@@ -78,6 +82,6 @@ export type ExploreWorkerReply =
   | { type: 'ready'; stats: ExploreTileStats }
   | { type: 'truthReady'; stats: ExploreTileStats }
   | { type: 'stats'; stats: ExploreTileStats }
-  | { type: 'result'; id: number; kind: 'heights' | 'imagery'; buffer: ArrayBuffer }
+  | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'vegetation'; buffer: ArrayBuffer }
   | { type: 'error'; id: number; message: string }
   | { type: 'fatal'; message: string }

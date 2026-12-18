@@ -13,9 +13,6 @@ import {
 } from '../stores/crossScaleZoomSettings'
 import { inspectorDetailKeys, useMapDisplaySettings } from '../stores/mapDisplaySettings'
 import { useGcmInitializationSettings } from '../stores/gcmInitializationSettings'
-import {
-  ORBIT_LIFTOFF_MAX_DEG, ORBIT_LIFTOFF_MIN_DEG, useExploreSettings,
-} from '../stores/exploreSettings'
 import { isGcmInitializationStrategy } from '../eps/mapInitialization'
 
 const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
@@ -51,10 +48,6 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const setShowCoastlines = useMapDisplaySettings((s) => s.setShowCoastlines)
   const inspectorDetails = useMapDisplaySettings((s) => s.inspectorDetails)
   const setInspectorDetail = useMapDisplaySettings((s) => s.setInspectorDetail)
-  const orbitLiftoffDeg = useExploreSettings((s) => s.orbitLiftoffDeg)
-  const setOrbitLiftoffDeg = useExploreSettings((s) => s.setOrbitLiftoffDeg)
-  const orbitLiftoffEnabled = orbitLiftoffDeg !== null
-  const orbitLiftoffSlider = orbitLiftoffDeg ?? 3
 
   const card = compact
     ? 'rounded-lg border border-space-border bg-space-bg/60 p-4 space-y-3'
@@ -182,44 +175,6 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
               <span>{t(labelKey)}</span>
             </label>
           ))}
-        </div>
-      </section>
-
-      {/* Explore view: wheel zoom-out hand-over to orbit */}
-      <section className={card}>
-        <div>
-          <h2 className="text-base font-medium text-gray-100">{t('settings.explore.title')}</h2>
-          <p className="text-xs text-gray-400 mt-0.5">{t('settings.explore.desc')}</p>
-        </div>
-        <div className="space-y-3">
-          <label className="flex items-start gap-3 text-sm text-gray-200 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={orbitLiftoffEnabled}
-              onChange={(e) => setOrbitLiftoffDeg(e.target.checked ? orbitLiftoffSlider : null)}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-space-border accent-neon-cyan"
-            />
-            <span className="min-w-0">
-              <span className="block">{t('settings.explore.orbitLiftoffToggle')}</span>
-              <span className="block text-xs text-gray-400 mt-0.5">{t('settings.explore.orbitLiftoffToggleHint')}</span>
-            </span>
-          </label>
-          <label className={`block space-y-2 ${orbitLiftoffEnabled ? '' : 'opacity-50'}`}>
-            <span className="block text-sm text-gray-200">
-              {t('settings.explore.orbitLiftoffLabel', { value: orbitLiftoffSlider.toFixed(2) })}
-            </span>
-            <input
-              type="range"
-              min={ORBIT_LIFTOFF_MIN_DEG}
-              max={ORBIT_LIFTOFF_MAX_DEG}
-              step={0.05}
-              value={orbitLiftoffSlider}
-              disabled={!orbitLiftoffEnabled}
-              onChange={(e) => setOrbitLiftoffDeg(Number(e.target.value))}
-              className="w-full max-w-md accent-neon-cyan"
-            />
-          </label>
-          <p className="text-xs text-gray-400">{t('settings.explore.orbitLiftoffHint')}</p>
         </div>
       </section>
 

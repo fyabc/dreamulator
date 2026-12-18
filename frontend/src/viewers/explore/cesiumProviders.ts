@@ -25,6 +25,37 @@ export interface ProviderCounters {
   imageryErrors: number
 }
 
+/** Releases finished tile payloads to Cesium at a bounded per-frame rate.
+ *  Worker responses tend to arrive in bursts; resolving them all in one frame
+ *  makes Cesium upload a batch of textures / meshes at once, causing 100 ms
+ *  hitches during camera moves. Delivering a few tiles per frame keeps frames
+ *  smooth without changing total throughput much. */
+class TilePacer {
+  private queue: Array<() => void> = []
+  private scheduled = false
+  constructor(private readonly perFrame: number) {}
+
+  push<T>(value: T): Promise<T> {
+    return new Promise<T>((resolve) => {
+      this.queue.push(() => resolve(value))
+      this.schedule()
+    })
+  }
+
+  private schedule(): void {
+    if (this.scheduled || !this.queue.length) return
+    this.scheduled = true
+    const run = () => {
+      this.scheduled = false
+      let budget = this.perFrame
+      while (budget-- > 0 && this.queue.length) this.queue.shift()!()
+      if (this.queue.length) this.schedule()
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else setTimeout(run, 16)
+  }
+}
+
 export function makeEllipsoid(radiusKm: number): Ellipsoid {
   const metres = Math.max(1, radiusKm) * 1000
   return new Ellipsoid(metres, metres, metres)
@@ -41,6 +72,7 @@ export function makeTerrainProvider(
   counters: ProviderCounters,
 ): CustomHeightmapTerrainProvider {
   const size = TERRAIN_TILE_SAMPLES
+  const pacer = new TilePacer(4)
   return new CustomHeightmapTerrainProvider({
     width: size,
     height: size,
@@ -50,6 +82,7 @@ export function makeTerrainProvider(
       const rect = tilingScheme.tileXYToRectangle(x, y, level)
       return client
         .heights({ x, y, level, west: rect.west, south: rect.south, east: rect.east, north: rect.north, width: size, height: size })
+        .then(data => pacer.push(data))
         .catch(() => {
           // A failed tile must not leave a hole in the globe: sea level is the
           // same fallback the unrefined path uses, and the HUD counts the error.
@@ -74,6 +107,8 @@ class ComposerImageryProvider {
   readonly tileDiscardPolicy = undefined
   readonly proxy = undefined
   readonly credit = undefined as unknown as Credit
+
+  private pacer = new TilePacer(3)
 
   constructor(
     private client: ExploreTileClient,
@@ -103,6 +138,7 @@ class ComposerImageryProvider {
     const size = IMAGERY_TILE_PX
     return this.client
       .imagery({ x, y, level, west: rect.west, south: rect.south, east: rect.east, north: rect.north, width: size, height: size })
+      .then(rgba => this.pacer.push(rgba))
       .then(async (rgba) => {
         const data = new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer), size, size)
         if (!this.grid) {

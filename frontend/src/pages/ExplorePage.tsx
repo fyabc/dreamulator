@@ -106,6 +106,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   const [repoTier, setRepoTier] = useState(tier)
   const [regime, setRegime] = useState<'space' | 'orbit' | 'ground' | 'fly'>('space')
   const [landSeq, setLandSeq] = useState(0)
+  const [firstPersonSeq, setFirstPersonSeq] = useState(0)
   // Live camera readout for the top bar (lon/lat/AGL/heading/pitch), ~4 Hz.
   const [cam, setCam] = useState<{ lat: number; lon: number; aglM: number; hdg: number; pitch: number } | null>(null)
   const onCamera = useCallback((lat: number, lon: number, _altKm: number, aglM: number, hdg: number, pitch: number) => {
@@ -140,9 +141,16 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         {cam && (
           <span className="hidden rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400 sm:inline"
             title={t('explore.posHint')}>
-            {t('explore.pos.lon')} {cam.lon.toFixed(2)}° · {t('explore.pos.lat')} {cam.lat.toFixed(2)}° · {t('explore.pos.agl')} {cam.aglM >= 1000 ? `${(cam.aglM / 1000).toFixed(2)} km` : `${cam.aglM.toFixed(0)} m`}
+            {t('explore.pos.lon')} {cam.lon.toFixed(2)}° · {t('explore.pos.lat')} {cam.lat.toFixed(2)}° · {t(regime === 'space' ? 'explore.pos.alt' : 'explore.pos.agl')} {cam.aglM >= 1000 ? `${(cam.aglM / 1000).toFixed(2)} km` : `${cam.aglM.toFixed(0)} m`}
             <span className="hidden lg:inline"> · {t('explore.pos.hdg')} {cam.hdg.toFixed(0)}° · {t('explore.pos.pitch')} {cam.pitch.toFixed(0)}°</span>
           </span>
+        )}
+        {regime === 'orbit' && (
+          <button type="button" onClick={() => setFirstPersonSeq(seq => seq + 1)}
+            title={t('explore.firstPersonHint')}
+            className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100">
+            {t('explore.firstPerson')}
+          </button>
         )}
         {(regime === 'fly' || regime === 'orbit') && (
           <button type="button" onClick={() => setLandSeq(seq => seq + 1)}
@@ -184,7 +192,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       ) : undefined}>
       <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} meta={meta.data} pressureAtm={pressure}
-        walk={walk} debug={debug && !cleanMode} jump={jump} landSeq={landSeq}
+        walk={walk} debug={debug && !cleanMode} jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
         onCameraChange={onCamera}
         onZoomOutPastMin={zoomOutToRegion} onRegimeChange={setRegime} />
     </RegionMapWorkspace>
