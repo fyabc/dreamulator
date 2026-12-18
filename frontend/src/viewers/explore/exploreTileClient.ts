@@ -17,6 +17,19 @@ export const EMPTY_STATS: ExploreTileStats = {
 
 type TileJob = Omit<ExploreTileMessage, 'type' | 'id'>
 
+/** Bytes before the transferred mesh arrays (see exploreTiles.worker.ts). */
+export const MESH_HEADER_BYTES = 80
+
+export interface ExploreTerrainMesh {
+  minHeight: number
+  maxHeight: number
+  boundingSphere: { center: [number, number, number]; radius: number }
+  horizonOcclusionPoint: [number, number, number]
+  quantizedVertices: Uint16Array
+  indices: Uint16Array
+  encodedNormals: Uint8Array
+}
+
 export class ExploreTileClient {
   readonly ready: Promise<void>
   stats: ExploreTileStats = { ...EMPTY_STATS }
@@ -69,7 +82,7 @@ export class ExploreTileClient {
     this.worker.postMessage({ type: 'init', ...init })
   }
 
-  private request(kind: 'heights' | 'imagery' | 'vegetation', job: object): Promise<ArrayBuffer> {
+  private request(kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation', job: object): Promise<ArrayBuffer> {
     if (this.disposed) return Promise.reject(new Error('explore tile client disposed'))
     const id = this.nextId++
     return new Promise<ArrayBuffer>((resolve, reject) => {
@@ -84,6 +97,33 @@ export class ExploreTileClient {
 
   async imagery(job: TileJob): Promise<Uint8Array> {
     return new Uint8Array(await this.request('imagery', job))
+  }
+
+  /** Terrain mesh payload for Cesium's QuantizedMeshTerrainData: quantized
+   *  vertices, triangle indices and ECEF oct-encoded vertex normals, plus
+   *  bounding/horizon volumes. Layout matches the worker's packMesh(). */
+  async terrainMesh(job: TileJob): Promise<ExploreTerrainMesh> {
+    const buffer = await this.request('terrainMesh', job)
+    const view = new DataView(buffer)
+    const minHeight = view.getFloat64(0, true)
+    const maxHeight = view.getFloat64(8, true)
+    const center: [number, number, number] = [view.getFloat64(16, true), view.getFloat64(24, true), view.getFloat64(32, true)]
+    const radius = view.getFloat64(40, true)
+    const horizon: [number, number, number] = [view.getFloat64(48, true), view.getFloat64(56, true), view.getFloat64(64, true)]
+    const vertexCount = view.getUint32(72, true)
+    const indexCount = view.getUint32(76, true)
+    const qvOffset = MESH_HEADER_BYTES
+    const idxOffset = qvOffset + vertexCount * 6
+    const nrmOffset = idxOffset + indexCount * 2
+    return {
+      minHeight,
+      maxHeight,
+      boundingSphere: { center, radius },
+      horizonOcclusionPoint: horizon,
+      quantizedVertices: new Uint16Array(buffer, qvOffset, vertexCount * 3),
+      indices: new Uint16Array(buffer, idxOffset, indexCount),
+      encodedNormals: new Uint8Array(buffer, nrmOffset, vertexCount * 2),
+    }
   }
 
   /** Deterministic tree scatter around a point (see protocol layout). */

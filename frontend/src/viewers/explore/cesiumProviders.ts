@@ -9,10 +9,11 @@
 
 import './cesiumBase'
 import {
-  CustomHeightmapTerrainProvider, Ellipsoid, Event, GeographicTilingScheme, ImageryProvider,
-  Rectangle, type Credit, type ImageryLayerFeatureInfo, type Request, type TilingScheme,
+  BoundingSphere, Cartesian3, Ellipsoid, Event, GeographicTilingScheme, ImageryProvider,
+  OrientedBoundingBox, QuantizedMeshTerrainData, Rectangle, TerrainProvider,
+  type Credit, type ImageryLayerFeatureInfo, type Request, type TilingScheme,
 } from 'cesium'
-import type { ExploreTileClient } from './exploreTileClient'
+import type { ExploreTerrainMesh, ExploreTileClient } from './exploreTileClient'
 
 export const TERRAIN_TILE_SAMPLES = 65
 export const IMAGERY_TILE_PX = 256
@@ -65,32 +66,191 @@ export function makeTilingScheme(ellipsoid: Ellipsoid): GeographicTilingScheme {
   return new GeographicTilingScheme({ ellipsoid, numberOfLevelZeroTilesX: 2, numberOfLevelZeroTilesY: 1 })
 }
 
+/** Edge vertex indices of a regular-grid quantized mesh (sorted as Cesium's
+ *  QuantizedMeshTerrainData expects: west/east by v ascending, north/south by u
+ *  ascending). Vertex ids follow the worker layout: row 0 = north, col 0 = west. */
+function regularGridEdges(n: number): {
+  west: number[]; south: number[]; east: number[]; north: number[]
+} {
+  const west: number[] = []
+  const east: number[] = []
+  const south: number[] = []
+  const north: number[] = []
+  for (let k = 0; k < n; k++) {
+    west.push((n - 1 - k) * n)
+    east.push((n - 1 - k) * n + (n - 1))
+    north.push(k)
+    south.push((n - 1) * n + k)
+  }
+  return { west, south, east, north }
+}
+
+const REGULAR_EDGES = regularGridEdges(TERRAIN_TILE_SAMPLES)
+
+function octEncodeByte(x: number, y: number, z: number, out: Uint8Array, offset: number): void {
+  const inv = 1 / Math.max(1e-9, Math.hypot(x, y, z))
+  const ex = x * inv, ey = y * inv, ez = z * inv
+  const s = 1 / (Math.abs(ex) + Math.abs(ey) + Math.abs(ez))
+  let px = ex * s
+  let py = ey * s
+  if (ez < 0) {
+    const ox = px
+    px = (1 - Math.abs(py)) * (ox < 0 ? -1 : 1)
+    py = (1 - Math.abs(ox)) * (py < 0 ? -1 : 1)
+  }
+  out[offset] = Math.round((Math.max(-1, Math.min(1, px)) * 0.5 + 0.5) * 255)
+  out[offset + 1] = Math.round((Math.max(-1, Math.min(1, py)) * 0.5 + 0.5) * 255)
+}
+
+/** Terrain provider returning QuantizedMeshTerrainData with per-vertex normals
+ *  so Cesium's vertex-lighting path shades relief with the real sun direction
+ *  (the worker builds the mesh and normals; this provider wraps it in Cesium's
+ *  terrain-data contract). */
+class ExploreTerrainProvider {
+  readonly errorEvent = new Event()
+  readonly hasWaterMask = false
+  readonly hasVertexNormals = true
+  readonly availability = undefined
+  readonly credit = undefined as unknown as Credit
+  readonly ready = true
+
+  private readonly levelZeroMaximumGeometricError: number
+  private readonly pacer = new TilePacer(4)
+
+  constructor(
+    private readonly client: ExploreTileClient,
+    private readonly ellipsoid: Ellipsoid,
+    private readonly scheme: TilingScheme,
+    private readonly counters: ProviderCounters,
+  ) {
+    this.levelZeroMaximumGeometricError = TerrainProvider.getEstimatedLevelZeroGeometricErrorForAHeightmap(
+      ellipsoid,
+      Math.max(TERRAIN_TILE_SAMPLES, TERRAIN_TILE_SAMPLES),
+      scheme.getNumberOfXTilesAtLevel(0),
+    )
+  }
+
+  get tilingScheme(): TilingScheme {
+    return this.scheme
+  }
+
+  getLevelMaximumGeometricError(level: number): number {
+    return this.levelZeroMaximumGeometricError / (1 << level)
+  }
+
+  getTileDataAvailable(): undefined {
+    return undefined
+  }
+
+  loadTileDataAvailability(): undefined {
+    return undefined
+  }
+
+  requestTileGeometry(x: number, y: number, level: number, _request?: Request): Promise<QuantizedMeshTerrainData> {
+    const rect = this.scheme.tileXYToRectangle(x, y, level)
+    return this.client
+      .terrainMesh({
+        x, y, level,
+        west: rect.west, south: rect.south, east: rect.east, north: rect.north,
+        width: TERRAIN_TILE_SAMPLES, height: TERRAIN_TILE_SAMPLES,
+      })
+      .then(mesh => this.pacer.push(mesh))
+      .then(mesh => this.toData(mesh, rect, level))
+      .catch(() => {
+        // A failed tile must not leave a hole in the globe: sea level is the
+        // same fallback the unrefined path uses, and the HUD counts the error.
+        this.counters.terrainErrors++
+        return this.flatData(rect, level)
+      })
+  }
+
+  private skirtHeight(level: number): number {
+    return this.getLevelMaximumGeometricError(level) * 5.0
+  }
+
+  private toData(mesh: ExploreTerrainMesh, rect: Rectangle, level: number): QuantizedMeshTerrainData {
+    const bs = mesh.boundingSphere
+    const h = mesh.horizonOcclusionPoint
+    const skirt = this.skirtHeight(level)
+    return new QuantizedMeshTerrainData({
+      minimumHeight: mesh.minHeight,
+      maximumHeight: mesh.maxHeight,
+      quantizedVertices: mesh.quantizedVertices,
+      encodedNormals: mesh.encodedNormals,
+      indices: mesh.indices,
+      westIndices: REGULAR_EDGES.west,
+      southIndices: REGULAR_EDGES.south,
+      eastIndices: REGULAR_EDGES.east,
+      northIndices: REGULAR_EDGES.north,
+      westSkirtHeight: skirt,
+      southSkirtHeight: skirt,
+      eastSkirtHeight: skirt,
+      northSkirtHeight: skirt,
+      boundingSphere: new BoundingSphere(new Cartesian3(bs.center[0], bs.center[1], bs.center[2]), bs.radius),
+      orientedBoundingBox: OrientedBoundingBox.fromRectangle(rect, mesh.minHeight, mesh.maxHeight, this.ellipsoid),
+      horizonOcclusionPoint: new Cartesian3(h[0], h[1], h[2]),
+    })
+  }
+
+  /** Error fallback: one flat 2x2 quad at sea level with geodetic-up normals. */
+  private flatData(rect: Rectangle, level: number): QuantizedMeshTerrainData {
+    const qv = new Uint16Array(12)
+    qv.set([0, 32767, 0, 32767], 0)
+    qv.set([32767, 32767, 0, 0], 4)
+    // NW, NE, SW, SE in vertex-id order (row 0 = north, col 0 = west).
+    const lonLat: Array<[number, number]> = [
+      [rect.west, rect.north],
+      [rect.east, rect.north],
+      [rect.west, rect.south],
+      [rect.east, rect.south],
+    ]
+    const normals = new Uint8Array(8)
+    for (let k = 0; k < 4; k++) {
+      const lon = lonLat[k][0]
+      const lat = lonLat[k][1]
+      octEncodeByte(
+        Math.cos(lat) * Math.cos(lon),
+        Math.cos(lat) * Math.sin(lon),
+        Math.sin(lat),
+        normals,
+        k * 2,
+      )
+    }
+    const indices = new Uint16Array([2, 3, 1, 2, 1, 0])
+    const center = this.ellipsoid.cartographicToCartesian(Rectangle.center(rect))
+    const corner = this.ellipsoid.cartographicToCartesian(Rectangle.northeast(rect))
+    const radius = Cartesian3.distance(center, corner) + 1
+    const up = Cartesian3.normalize(center, new Cartesian3())
+    const horizon = Cartesian3.multiplyByScalar(up, 1e6, new Cartesian3())
+    const skirt = this.skirtHeight(level)
+    return new QuantizedMeshTerrainData({
+      minimumHeight: 0,
+      maximumHeight: 0,
+      quantizedVertices: qv,
+      encodedNormals: normals,
+      indices,
+      westIndices: [2, 0],
+      southIndices: [2, 3],
+      eastIndices: [3, 1],
+      northIndices: [0, 1],
+      westSkirtHeight: skirt,
+      southSkirtHeight: skirt,
+      eastSkirtHeight: skirt,
+      northSkirtHeight: skirt,
+      boundingSphere: new BoundingSphere(center, radius),
+      orientedBoundingBox: OrientedBoundingBox.fromRectangle(rect, 0, 0, this.ellipsoid),
+      horizonOcclusionPoint: horizon,
+    })
+  }
+}
+
 export function makeTerrainProvider(
   client: ExploreTileClient,
   ellipsoid: Ellipsoid,
   tilingScheme: TilingScheme,
   counters: ProviderCounters,
-): CustomHeightmapTerrainProvider {
-  const size = TERRAIN_TILE_SAMPLES
-  const pacer = new TilePacer(4)
-  return new CustomHeightmapTerrainProvider({
-    width: size,
-    height: size,
-    ellipsoid,
-    tilingScheme,
-    callback: (x, y, level) => {
-      const rect = tilingScheme.tileXYToRectangle(x, y, level)
-      return client
-        .heights({ x, y, level, west: rect.west, south: rect.south, east: rect.east, north: rect.north, width: size, height: size })
-        .then(data => pacer.push(data))
-        .catch(() => {
-          // A failed tile must not leave a hole in the globe: sea level is the
-          // same fallback the unrefined path uses, and the HUD counts the error.
-          counters.terrainErrors++
-          return new Float32Array(size * size)
-        })
-    },
-  })
+): TerrainProvider {
+  return new ExploreTerrainProvider(client, ellipsoid, tilingScheme, counters) as unknown as TerrainProvider
 }
 
 /** Duck-typed imagery provider. Cesium's `ImageryProvider` base class throws on

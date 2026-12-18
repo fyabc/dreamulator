@@ -38,7 +38,7 @@ export interface ExploreInitMessage {
 }
 
 export interface ExploreTileMessage {
-  type: 'heights' | 'imagery'
+  type: 'heights' | 'imagery' | 'terrainMesh'
   id: number
   x: number
   y: number
@@ -82,6 +82,6 @@ export type ExploreWorkerReply =
   | { type: 'ready'; stats: ExploreTileStats }
   | { type: 'truthReady'; stats: ExploreTileStats }
   | { type: 'stats'; stats: ExploreTileStats }
-  | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'vegetation'; buffer: ArrayBuffer }
+  | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation'; buffer: ArrayBuffer }
   | { type: 'error'; id: number; message: string }
   | { type: 'fatal'; message: string }

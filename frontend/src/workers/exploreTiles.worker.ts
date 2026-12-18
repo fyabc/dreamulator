@@ -94,10 +94,12 @@ const repoWaiters: Array<() => void> = []
 // returns) instead of recomposing from the rasters every request.
 const heightTileCache = new Map<string, Float32Array>()
 const imageryTileCache = new Map<string, Uint8Array>()
+const meshTileCache = new Map<string, ArrayBuffer>()
 let heightTileVersion = 0
 let imageryTileVersion = 0
 const HEIGHT_TILE_CACHE_MAX = 400
 const IMAGERY_TILE_CACHE_MAX = 240
+const MESH_TILE_CACHE_MAX = 160
 function cacheGet<T>(cache: Map<string, T>, key: string): T | undefined {
   const value = cache.get(key)
   if (value !== undefined) { cache.delete(key); cache.set(key, value) }
@@ -112,7 +114,7 @@ function cachePut<T>(cache: Map<string, T>, key: string, value: T, max: number):
   }
 }
 function clearTileCaches(what: 'heights' | 'imagery' | 'all'): void {
-  if (what !== 'imagery') { heightTileCache.clear(); heightTileVersion++ }
+  if (what !== 'imagery') { heightTileCache.clear(); meshTileCache.clear(); heightTileVersion++ }
   if (what !== 'heights') { imageryTileCache.clear(); imageryTileVersion++ }
 }
 const stats = {
@@ -357,7 +359,11 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   ) * 1.02
   const params = new URLSearchParams({
     lat: String(centerLat), lon: String(centerLon), span_km: String(spanKm),
-    span_km_y: String(spanKm), tier, size: String(spanKm <= 120 ? 257 : 129),
+    span_km_y: String(spanKm), tier,
+    // Match the window's sample spacing to the tier's output resolution
+    // (90 m or 30 m) so the refinement is not blurred by the window grid;
+    // the server clamps output_px to 1024.
+    size: String(Math.max(129, Math.min(1024, Math.round(spanKm * 1000 / (tier === '30m' ? 30 : 90)) + 1))),
   })
   const task = (async () => {
     await acquireRepoSlot()
@@ -488,10 +494,62 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const dLat = (job.north - job.south) / h
   const dLon = (job.east - job.west) / w
   const channel = cells!
-  const shade = new Float32Array(n)
   const slope = new Float32Array(n)
   const grain = new Float32Array(n)
   const footprint = tileSpanKm(job) / job.width
+  const field = truth ?? exchange
+  // Terrain ambient occlusion: concavity of the surface at two world-space
+  // radii, sampled on a coarse tile grid and bilinearly lifted per pixel. It
+  // darkens valleys and cliff feet independently of the sun direction; the
+  // directional term now comes from the terrain mesh's vertex normals lit by
+  // real sky light, so no fixed-direction hillshade is baked into albedo.
+  const AO_N = 33
+  const aoFade = Math.max(0, Math.min(1, (1.6 - footprint) / 1.0))
+  let aoGrid: Float32Array | null = null
+  let aoWestDeg = 0, aoEastDeg = 0, aoSouthDeg = 0, aoNorthDeg = 0
+  if (aoFade > 0.01 && field) {
+    aoWestDeg = job.west * 180 / Math.PI
+    aoEastDeg = job.east * 180 / Math.PI
+    aoSouthDeg = job.south * 180 / Math.PI
+    aoNorthDeg = job.north * 180 / Math.PI
+    const sampleSurface = (lonDeg: number, latDeg: number): number => {
+      if (refined.length) {
+        const rh = refinedAt(refined, lonDeg, latDeg, footprint)
+        if (Number.isFinite(rh)) return Math.max(rh, seaLevelM) - seaLevelM
+      }
+      const box = Math.max(footprint, sourcePixelKm)
+      const dLonBox = box / 4 / (KM_PER_DEG_LON * Math.max(0.05, Math.cos(latDeg * Math.PI / 180)))
+      const dLatBox = box / 4 / KM_PER_DEG_LAT
+      const g = (field.at(lonDeg - dLonBox, latDeg - dLatBox) + field.at(lonDeg + dLonBox, latDeg - dLatBox)
+        + field.at(lonDeg - dLonBox, latDeg + dLatBox) + field.at(lonDeg + dLonBox, latDeg + dLatBox)) / 4
+      return Math.max(g, seaLevelM) - seaLevelM
+    }
+    aoGrid = new Float32Array(AO_N * AO_N)
+    for (let gy = 0; gy < AO_N; gy++) {
+      const lat = aoNorthDeg + (aoSouthDeg - aoNorthDeg) * (gy / (AO_N - 1))
+      const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180))
+      for (let gx = 0; gx < AO_N; gx++) {
+        const lon = aoWestDeg + (aoEastDeg - aoWestDeg) * (gx / (AO_N - 1))
+        const h0 = sampleSurface(lon, lat)
+        if (h0 <= 0.5) { aoGrid[gy * AO_N + gx] = 1; continue }
+        let occ = 0
+        for (let ring = 0; ring < 2; ring++) {
+          const rKm = ring === 0 ? 0.24 : 0.95
+          const weight = ring === 0 ? 0.55 : 0.45
+          const dLat = rKm / KM_PER_DEG_LAT
+          const dLon = rKm / (KM_PER_DEG_LON * cosLat)
+          let sum = 0
+          for (let dir = 0; dir < 8; dir++) {
+            const a = dir * Math.PI / 4
+            sum += sampleSurface(lon + Math.cos(a) * dLon, lat + Math.sin(a) * dLat)
+          }
+          const diff = sum / 8 - h0
+          if (diff > 0) occ += weight * diff / (rKm * 1000)
+        }
+        aoGrid[gy * AO_N + gx] = 1 - Math.min(0.42, occ * 1.15) * aoFade
+      }
+    }
+  }
   // Fine material grain wavelength scales with tile footprint so it is visible
   // but not sub-pixel at every zoom (multi-octave in fbm2).
   // Fixed world-space grain wavelength keeps adjacent tiles continuous; the
@@ -509,8 +567,7 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       const mapCol = Math.max(0, Math.min(cellMapWidth - 1, Math.round((((lon + 180) % 360) + 360) % 360 / 360 * (cellMapWidth - 1))))
       const ci = byId.get(cellIdMap![mapRow * cellMapWidth + mapCol])
       const refinedH = refined.length ? refinedAt(refined, lon, lat, footprint) : NaN
-      // Footprint mean plus its gradient: the same four samples give a hillshade.
-      const field = truth ?? exchange
+      // Footprint mean heights and their gradient for slope-based materials.
       const box = Math.max(footprint, sourcePixelKm)
       const dLonBox = box / 4 / (KM_PER_DEG_LON * Math.max(0.05, Math.cos(latRad)))
       const dLatBox = box / 4 / KM_PER_DEG_LAT
@@ -521,7 +578,6 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       const global = (s00 + s10 + s01 + s11) / 4
       const gx = ((s10 + s11) - (s00 + s01)) / (2 * box)
       const gy = ((s01 + s11) - (s00 + s10)) / (2 * box)
-      shade[k] = Math.max(0.55, Math.min(1.35, 1 + (gx * -0.6 + gy * -0.6) * 0.002))
       // Height difference between opposite sides of a box/2-km span → mean slope.
       slope[k] = Math.hypot(gx, gy) / 500
       grain[k] = fbm2(lon * KM_PER_DEG_LON * Math.cos(latRad) / grainWaveKm, lat * KM_PER_DEG_LAT / grainWaveKm)
@@ -574,8 +630,21 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
         b = b * (1 - sandMix) + SAND_B * (1 + grainV * 0.05) * sandMix
       }
       if (above < 1.6) { const wet = 1 - 0.18 * (1 - above / 1.6); r *= wet; g *= wet; b *= wet }
-      const f = shade[k]
-      r *= f; g *= f; b *= f
+      if (aoGrid) {
+        const pi = k % w
+        const pj = (k / w) | 0
+        const lonDeg = (job.west + (pi + 0.5) * dLon) * 180 / Math.PI
+        const latDeg = (job.north - (pj + 0.5) * dLat) * 180 / Math.PI
+        const au = Math.max(0, Math.min(AO_N - 1, (lonDeg - aoWestDeg) / (aoEastDeg - aoWestDeg) * (AO_N - 1)))
+        const av = Math.max(0, Math.min(AO_N - 1, (aoNorthDeg - latDeg) / (aoNorthDeg - aoSouthDeg) * (AO_N - 1)))
+        const u0 = Math.floor(au), v0 = Math.floor(av)
+        const u1 = Math.min(AO_N - 1, u0 + 1), v1 = Math.min(AO_N - 1, v0 + 1)
+        const tu = au - u0, tv = av - v0
+        const a00 = aoGrid[v0 * AO_N + u0], a10 = aoGrid[v0 * AO_N + u1]
+        const a01 = aoGrid[v1 * AO_N + u0], a11 = aoGrid[v1 * AO_N + u1]
+        const ao = (a00 * (1 - tu) + a10 * tu) * (1 - tv) + (a01 * (1 - tu) + a11 * tu) * tv
+        r *= ao; g *= ao; b *= ao
+      }
     } else {
       // Water: gentle surface grain plus a pale turquoise shoal and thin foam at the
       // shoreline. Lakes are left to the composer's lake colour.
@@ -605,6 +674,249 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   stats.imageryTiles++
   stats.imageryMs += performance.now() - started
   return rgba
+}
+
+/** Terrain mesh payload for Cesium's QuantizedMeshTerrainData. The height
+ *  grid is encoded as quantized vertices (u, v, height in 16-bit), a regular
+ *  triangulation, and ECEF oct-encoded per-vertex normals computed from the
+ *  height gradient (plus procedural micro-relief in unrefined near ground).
+ *  Cesium's vertex-lighting path then shades the terrain with the real sun
+ *  direction instead of a fixed baked hillshade. Packed layout (little-endian):
+ *  80-byte header (minH f64, maxH f64, bs center xyz f64, bs radius f64,
+ *  horizon xyz f64, vertexCount u32, indexCount u32), then Uint16 xyz of
+ *  quantized vertices, Uint16 indices, Uint8 normal pairs. */
+function detailField(xKm: number, yKm: number, wlKm: number, ampM: number, ox: number, oy: number): number {
+  return fbm2(xKm / wlKm + ox, yKm / wlKm + oy) * ampM
+}
+
+async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
+  const started = performance.now()
+  const cacheKey = `${heightTileVersion}|${job.x},${job.y},${job.level},${job.width}x${job.height}`
+  const cached = cacheGet(meshTileCache, cacheKey)
+  if (cached) {
+    stats.terrainMs += performance.now() - started
+    return cached.slice(0)
+  }
+  const grid = await heights(job)
+  const refined = await refinedWindows(job)
+  const cols = job.width
+  const rows = job.height
+  const n = cols * rows
+  let minH = Infinity
+  let maxH = -Infinity
+  for (let k = 0; k < n; k++) {
+    const h = grid[k]
+    if (h < minH) minH = h
+    if (h > maxH) maxH = h
+  }
+  if (!(maxH >= minH)) { minH = 0; maxH = 0 }
+  const range = maxH - minH
+  const R = radiusKm * 1000
+  const dLonStep = (job.east - job.west) / (cols - 1)
+  const dLatStep = (job.north - job.south) / (rows - 1)
+  const dyN = R * dLatStep
+  const footprintKm = tileSpanKm(job) / Math.max(1, cols - 1)
+
+  const rowLatDeg = new Float64Array(rows)
+  const rowSinLat = new Float64Array(rows)
+  const rowCosLat = new Float64Array(rows)
+  const rowCosLonMetric = new Float64Array(rows)
+  for (let j = 0; j < rows; j++) {
+    const latRad = job.north - j * dLatStep
+    rowLatDeg[j] = latRad * 180 / Math.PI
+    rowSinLat[j] = Math.sin(latRad)
+    rowCosLat[j] = Math.cos(latRad)
+    rowCosLonMetric[j] = Math.max(0.05, Math.cos(latRad))
+  }
+  const colLonDeg = new Float64Array(cols)
+  const colSinLon = new Float64Array(cols)
+  const colCosLon = new Float64Array(cols)
+  for (let i = 0; i < cols; i++) {
+    const lonRad = job.west + i * dLonStep
+    colLonDeg[i] = lonRad * 180 / Math.PI
+    colSinLon[i] = Math.sin(lonRad)
+    colCosLon[i] = Math.cos(lonRad)
+  }
+
+  const qv = new Uint16Array(3 * n)
+  const normals = new Uint8Array(2 * n)
+  const positions = new Float64Array(3 * n)
+  // Procedural micro-relief for unrefined ground (normals only, heights are
+  // not moved): two world-space noise octaves, faded out as the vertex spacing
+  // can no longer resolve them, and skipped where refinement covers the surface.
+  const fadeFor = (wl: number) => Math.max(0, Math.min(1, (wl * 0.35 - footprintKm) / (wl * 0.2)))
+  const octaves = [
+    { wl: 1.8, amp: 50, ox: 4.1, oy: -7.3, fade: fadeFor(1.8) },
+    { wl: 0.55, amp: 20, ox: -11.2, oy: 29.4, fade: fadeFor(0.55) },
+    { wl: 0.16, amp: 8, ox: 17.9, oy: -3.6, fade: fadeFor(0.16) },
+  ]
+  const detailActive = octaves.some(o => o.fade > 0.001)
+  const deltaKm = 0.02
+  const twoDeltaM = deltaKm * 2000
+  const signNotZero = (v: number) => (v < 0 ? -1 : 1)
+
+  let minX = Infinity, minY = Infinity, minZ = Infinity
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity
+  for (let j = 0; j < rows; j++) {
+    const latDeg = rowLatDeg[j]
+    const sinLat = rowSinLat[j]
+    const cosLat = rowCosLat[j]
+    const cosMetric = rowCosLonMetric[j]
+    const latKm = latDeg * KM_PER_DEG_LAT
+    const v = Math.round((1 - j / (rows - 1)) * 32767)
+    for (let i = 0; i < cols; i++) {
+      const k = j * cols + i
+      const idx = k * 3
+      const u = Math.round(i / (cols - 1) * 32767)
+      const h = grid[k]
+      qv[k] = u
+      qv[n + k] = v
+      qv[2 * n + k] = range > 0 ? Math.round((h - minH) / range * 32767) : 0
+
+      const iL = i > 0 ? i - 1 : i
+      const iR = i < cols - 1 ? i + 1 : i
+      const dxE = Math.max(1, iR - iL) * dLonStep * R * cosMetric
+      let dE = (grid[j * cols + iR] - grid[j * cols + iL]) / dxE
+      const jN = j > 0 ? j - 1 : j
+      const jS = j < rows - 1 ? j + 1 : j
+      let dN = (grid[jN * cols + i] - grid[jS * cols + i]) / (Math.max(1, jS - jN) * dyN)
+
+      const lonDeg = colLonDeg[i]
+      if (h > 2 && detailActive) {
+        const isRefined = refined.length ? Number.isFinite(refinedAt(refined, lonDeg, latDeg, footprintKm)) : false
+        const xKm = lonDeg * KM_PER_DEG_LON * cosMetric
+        const yKm = latKm
+        const landBoost = Math.min(1, h / 10)
+        for (const oct of octaves) {
+          if (oct.fade <= 0.001) continue
+          // Coarse detail fills unrefined ground only; the finest octave is
+          // below both refinement tiers' resolution and stays everywhere.
+          if (isRefined && oct.wl > 0.3) continue
+          const e = (detailField(xKm + deltaKm, yKm, oct.wl, oct.amp, oct.ox, oct.oy)
+            - detailField(xKm - deltaKm, yKm, oct.wl, oct.amp, oct.ox, oct.oy)) / twoDeltaM
+          const n0 = (detailField(xKm, yKm + deltaKm, oct.wl, oct.amp, oct.ox, oct.oy)
+            - detailField(xKm, yKm - deltaKm, oct.wl, oct.amp, oct.ox, oct.oy)) / twoDeltaM
+          dE += e * oct.fade * landBoost
+          dN += n0 * oct.fade * landBoost
+        }
+      }
+
+      // Local ENU normal (-dh/dE, -dh/dN, 1) rotated into ECEF.
+      const invLen = 1 / Math.hypot(dE, dN, 1)
+      const nE = -dE * invLen
+      const nN = -dN * invLen
+      const nU = invLen
+      const sinLon = colSinLon[i]
+      const cosLon = colCosLon[i]
+      const nx = nE * -sinLon + nN * (-sinLat * cosLon) + nU * cosLat * cosLon
+      const ny = nE * cosLon + nN * (-sinLat * sinLon) + nU * cosLat * sinLon
+      const nz = nN * cosLat + nU * sinLat
+      const nInv = 1 / Math.max(1e-9, Math.hypot(nx, ny, nz))
+      const ex = nx * nInv, ey = ny * nInv, ez = nz * nInv
+      const invS = 1 / (Math.abs(ex) + Math.abs(ey) + Math.abs(ez))
+      let px = ex * invS
+      let py = ey * invS
+      if (ez < 0) {
+        const ox = px
+        px = (1 - Math.abs(py)) * signNotZero(ox)
+        py = (1 - Math.abs(ox)) * signNotZero(py)
+      }
+      normals[2 * k] = Math.round((Math.max(-1, Math.min(1, px)) * 0.5 + 0.5) * 255)
+      normals[2 * k + 1] = Math.round((Math.max(-1, Math.min(1, py)) * 0.5 + 0.5) * 255)
+
+      const r = R + h
+      const x = r * cosLat * cosLon
+      const y = r * cosLat * sinLon
+      const z = r * sinLat
+      positions[idx] = x
+      positions[idx + 1] = y
+      positions[idx + 2] = z
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+      if (z < minZ) minZ = z
+      if (z > maxZ) maxZ = z
+    }
+  }
+
+  // Triangles counter-clockwise in u/v (row 0 = north, v = 1 - row/(rows-1)).
+  const indexCount = (cols - 1) * (rows - 1) * 6
+  const indices = new Uint16Array(indexCount)
+  let ip = 0
+  for (let j = 0; j < rows - 1; j++) {
+    for (let i = 0; i < cols - 1; i++) {
+      const nw = j * cols + i
+      const ne = nw + 1
+      const sw = nw + cols
+      const se = sw + 1
+      indices[ip++] = sw
+      indices[ip++] = se
+      indices[ip++] = ne
+      indices[ip++] = sw
+      indices[ip++] = ne
+      indices[ip++] = nw
+    }
+  }
+
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
+  const cz = (minZ + maxZ) / 2
+  let radiusSq = 0
+  for (let k = 0; k < n; k++) {
+    const dx = positions[k * 3] - cx
+    const dy = positions[k * 3 + 1] - cy
+    const dz = positions[k * 3 + 2] - cz
+    const d2 = dx * dx + dy * dy + dz * dz
+    if (d2 > radiusSq) radiusSq = d2
+  }
+
+  // Horizon occlusion point in ellipsoid-scaled space (sphere: radii = R).
+  const cLonRad = (job.west + job.east) / 2
+  const cLatRad = (job.south + job.north) / 2
+  const cdx = Math.cos(cLatRad) * Math.cos(cLonRad)
+  const cdy = Math.cos(cLatRad) * Math.sin(cLonRad)
+  const cdz = Math.sin(cLatRad)
+  let horizonMag = 0
+  let horizonValid = true
+  for (let k = 0; k < n; k++) {
+    const h = grid[k]
+    const mag = (R + h) / R
+    const ux = positions[k * 3] / (R + h)
+    const uy = positions[k * 3 + 1] / (R + h)
+    const uz = positions[k * 3 + 2] / (R + h)
+    const cosAlpha = ux * cdx + uy * cdy + uz * cdz
+    const sinAlpha = Math.sqrt(Math.max(0, 1 - cosAlpha * cosAlpha))
+    const cosBeta = 1 / mag
+    const sinBeta = Math.sqrt(Math.max(0, mag * mag - 1)) * cosBeta
+    const denom = cosAlpha * cosBeta - sinAlpha * sinBeta
+    if (!(denom > 1e-9)) { horizonValid = false; break }
+    const cand = 1 / denom
+    if (cand > horizonMag) horizonMag = cand
+  }
+  if (!horizonValid) horizonMag = 1e6
+
+  const totalBytes = 80 + n * 6 + indexCount * 2 + n * 2
+  const buffer = new ArrayBuffer(totalBytes)
+  const view = new DataView(buffer)
+  view.setFloat64(0, minH, true)
+  view.setFloat64(8, maxH, true)
+  view.setFloat64(16, cx, true)
+  view.setFloat64(24, cy, true)
+  view.setFloat64(32, cz, true)
+  view.setFloat64(40, Math.sqrt(radiusSq), true)
+  view.setFloat64(48, cdx * horizonMag, true)
+  view.setFloat64(56, cdy * horizonMag, true)
+  view.setFloat64(64, cdz * horizonMag, true)
+  view.setUint32(72, n, true)
+  view.setUint32(76, indexCount, true)
+  new Uint8Array(buffer, 80, n * 6).set(new Uint8Array(qv.buffer, qv.byteOffset, qv.byteLength))
+  new Uint8Array(buffer, 80 + n * 6, indexCount * 2)
+    .set(new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength))
+  new Uint8Array(buffer, 80 + n * 6 + indexCount * 2, n * 2).set(normals)
+  cachePut(meshTileCache, cacheKey, buffer.slice(0), MESH_TILE_CACHE_MAX)
+  stats.terrainMs += performance.now() - started
+  return buffer
 }
 
 /** The DOM lib types `self` as Window; this is a dedicated worker. */
@@ -798,6 +1110,12 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       const trees = vegetationScatter(message.lat, message.lon, message.radiusKm, message.count, refined)
       const buffer = trees.buffer as ArrayBuffer
       postWithTransfer({ type: 'result', id: message.id, kind: 'vegetation', buffer }, [buffer])
+      return
+    }
+    if (message.type === 'terrainMesh') {
+      const meshBuffer = await terrainMesh(message)
+      postWithTransfer({ type: 'result', id: message.id, kind: 'terrainMesh', buffer: meshBuffer }, [meshBuffer])
+      postStats()
       return
     }
     const result = message.type === 'heights' ? await heights(message) : await imagery(message)
