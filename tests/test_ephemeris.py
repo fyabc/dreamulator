@@ -678,6 +678,28 @@ def test_altitude_rate_physical_ceiling_and_cross_check() -> None:
         assert row.altitude_rate_deg_per_hr == pytest.approx(expect, rel=0.02, abs=0.05)
 
 
+def test_observer_frame_matrix_maps_ecliptic_to_enu_for_single_target() -> None:
+    """A sparse system with one target needs the exported matrix; the fit
+    rotation approach cannot orient a starfield from a single direction."""
+    result = sky_ephemeris(
+        ENTITIES, "satellite_demo", 0.0, 0.0, T_DAWN, targets=["star_demo"], include_events=False
+    )
+    matrix = result.ecliptic_to_enu
+    assert matrix is not None and len(matrix) == 9
+    star = result.targets[0]
+    lon = math.radians(star.ecliptic_lon_deg)
+    lat = math.radians(star.ecliptic_lat_deg)
+    direction = (math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat))
+    east = sum(matrix[i] * direction[i] for i in range(3))
+    north = sum(matrix[3 + i] * direction[i] for i in range(3))
+    up = sum(matrix[6 + i] * direction[i] for i in range(3))
+    assert math.degrees(math.asin(max(-1.0, min(1.0, up)))) == pytest.approx(
+        star.altitude_deg, abs=1e-6
+    )
+    azimuth = math.degrees(math.atan2(east, north)) % 360.0
+    assert azimuth == pytest.approx(star.azimuth_deg, abs=1e-6)
+
+
 def test_events_default_on() -> None:
     from dreamulator.engine.ephemeris import SkyEphemerisParams
 

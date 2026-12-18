@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import tarfile
 from io import BytesIO
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -21,8 +22,6 @@ from dreamulator.world_manager import WorldManager
 from dreamulator.world_parameters import grid_engine
 from dreamulator.world_snapshot import export_snapshot, restore_snapshot
 
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -53,6 +52,22 @@ def _contents(world: Path) -> dict[str, bytes]:
         for path in world.rglob("*")
         if path.is_file() and not path.name.startswith(".")
     }
+
+
+@pytest.mark.parametrize(
+    ("template", "planet"), [("minimal", "planet_terra"), ("earthlike", "planet_gaia")]
+)
+def test_starter_template_declares_planet_spin_axis(template: str, planet: str) -> None:
+    """Non-locked template planets need an explicit spin-axis azimuth so the
+    sky ephemeris (and explorer's true sky/time axis) can observe from them."""
+    root = Path(__file__).resolve().parents[1]
+    stellar = yaml.safe_load(
+        (root / "data/templates" / template / "layers/astronomy/input/stellar.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    body = next(entry for entry in stellar["bodies"] if entry["id"] == planet)
+    assert body.get("spin_axis_ecliptic_longitude_deg") is not None
 
 
 @pytest.mark.parametrize(

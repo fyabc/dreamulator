@@ -102,6 +102,14 @@ export function buildGridLayers(
  *  Shared by the ecliptic grid and the background-sky layer (both rotate
  *  ecliptic-frame directions into the observer frame). */
 export function eclipticRotation(result: SkyEphemerisResult): import('./frameFit').Mat3 | null {
+  const matrix = result.ecliptic_to_enu
+  if (Array.isArray(matrix) && matrix.length === 9 && matrix.every(Number.isFinite)) {
+    return [
+      { e: matrix[0], n: matrix[1], u: matrix[2] },
+      { e: matrix[3], n: matrix[4], u: matrix[5] },
+      { e: matrix[6], n: matrix[7], u: matrix[8] },
+    ]
+  }
   return fitRotation(
     framePairs(
       result,

@@ -22,3 +22,12 @@ orbits:
     argument_of_periapsis_deg: 102.9
     mean_anomaly_epoch_deg: 357.5
     epoch_year: 0.0
+bodies:
+  - id: "planet_terra"
+    name: "Terra"
+    body_type: terrestrial
+    # 合成模板世界没有真实地球的观测锚点：显式声明自转轴黄经与本初子午线
+    # 相位，使天球星历与探索器真实天空可以从该行星表面观测（未声明时星历
+    # 按约定拒绝猜测自转轴方位）。
+    spin_axis_ecliptic_longitude_deg: 90.0
+    prime_meridian_phase_at_epoch_deg: 0.0

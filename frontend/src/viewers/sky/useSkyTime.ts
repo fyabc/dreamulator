@@ -33,6 +33,9 @@ export interface SkyTimeState {
   /** Feed the observer's solar-day length (render-time latest-value ref —
    *  the data that provides it also depends on this hook). */
   setSolarDay: (solarDayDays: number | null) => void
+  /** Live time updated every animation frame while playing (and on every
+   *  scrub/commit), for renderers that interpolate between sky queries. */
+  liveAtRef: { current: number }
 }
 
 const DEFAULT_SPEED_SOLAR_PER_SEC = 0.01
@@ -63,33 +66,41 @@ export function useSkyTime(): SkyTimeState {
     )
   }, [atCommitted, dragging, playing, setSearchParams])
 
+  // Every-frame live clock (continuous during playback) plus a render-synced
+  // mirror used by endDrag/stop. Renderers interpolating between sky queries
+  // read liveAtRef, so they are not limited to the 15 Hz state cadence.
+  const liveAtRef = useRef(atCommitted)
+
   const commit = useCallback((days: number) => {
+    liveAtRef.current = days
     setAtLive(days)
     setAtCommitted(days)
   }, [])
 
   const setAt = useCallback(commit, [commit])
 
-  const setLive = useCallback((days: number) => setAtLive(days), [])
+  const setLive = useCallback((days: number) => {
+    liveAtRef.current = days
+    setAtLive(days)
+  }, [])
 
   const beginDrag = useCallback(() => setDragging(true), [])
 
   const endDrag = useCallback(
     (days?: number) => {
       setDragging(false)
-      commit(days ?? atLiveRef.current)
+      commit(days ?? liveAtRef.current)
     },
     [commit],
   )
-  // Keep a ref so endDrag without an argument commits the latest live value.
-  const atLiveRef = useRef(atLive)
-  atLiveRef.current = atLive
 
   const setPlayingState = useCallback((next: boolean) => {
     setPlaying(next)
     if (!next) {
       setDragging(false)
-      setAtCommitted(atLiveRef.current)
+      const days = liveAtRef.current
+      setAtLive(days)
+      setAtCommitted(days)
     }
   }, [])
 
@@ -106,12 +117,15 @@ export function useSkyTime(): SkyTimeState {
   useEffect(() => {
     if (!playing) return
     let raf = 0
-    let lastEmit = performance.now()
+    let lastFrame = performance.now()
+    let lastEmit = lastFrame
     const loop = (now: number) => {
+      const dt = (now - lastFrame) / 1000
+      lastFrame = now
+      liveAtRef.current += speed * solarDayRef.current * dt
       if (now - lastEmit >= 66) {
-        const dt = (now - lastEmit) / 1000
         lastEmit = now
-        setAtLive((v) => v + speed * solarDayRef.current * dt)
+        setAtLive(liveAtRef.current)
       }
       raf = requestAnimationFrame(loop)
     }
@@ -133,5 +147,6 @@ export function useSkyTime(): SkyTimeState {
     setPlaying: setPlayingState,
     setPlaySpeed,
     setSolarDay,
+    liveAtRef,
   }
 }

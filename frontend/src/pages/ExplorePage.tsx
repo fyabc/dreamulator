@@ -20,6 +20,7 @@ import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
 import CesiumExplore from '../viewers/explore/CesiumExplore'
 import RefinementRepoPanel from '../viewers/packs/RefinementRepoPanel'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
+import type { SkyCatalog } from '../viewers/sky/types'
 
 export default function ExplorePage() {
   const { t } = useTranslation('map')
@@ -192,7 +193,10 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       ) : undefined}>
       <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} meta={meta.data} pressureAtm={pressure}
-        walk={walk} debug={debug && !cleanMode} jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
+        walk={walk} debug={debug && !cleanMode} cleanMode={cleanMode}
+        skyCatalog={(catalog ?? null) as SkyCatalog | null}
+        observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}
+        jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
         onCameraChange={onCamera}
         onZoomOutPastMin={zoomOutToRegion} onRegimeChange={setRegime} />
     </RegionMapWorkspace>

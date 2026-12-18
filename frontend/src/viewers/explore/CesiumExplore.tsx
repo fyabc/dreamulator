@@ -35,6 +35,11 @@ import {
 } from './cesiumProviders'
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
 import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
+import { ExploreSkyRenderer, type ExploreSkyPayload } from './exploreSky'
+import { useExploreSky } from './useExploreSky'
+import SkyTimeControl from '../sky/SkyTimeControl'
+import { useSkyTime } from '../sky/useSkyTime'
+import type { SkyCatalog } from '../sky/types'
 import type { MapMetadata } from '../map/types'
 import { truthPalette } from '../packs/useRegionElevationSource'
 
@@ -140,6 +145,13 @@ export interface CesiumExploreProps {
   pressureAtm: number | undefined
   walk: boolean
   debug: boolean
+  /** Pure overlay mode for capture frames (no time bar / HUD). */
+  cleanMode?: boolean
+  /** Astronomy catalog: enables the real sky and time axis when present. */
+  skyCatalog?: SkyCatalog | null
+  /** Current explorer observer sub-point (falls back to the entry lat/lon). */
+  observerLat?: number
+  observerLon?: number
   /** Explicit camera command (repository tile jump), sequenced so URL echoes
    *  from the live camera never re-trigger it. */
   jump: { lat: number; lon: number; heightKm: number; seq: number } | null
@@ -170,7 +182,54 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   const lastReloadAtRef = useRef(0)
   const rebuildImageryRef = useRef<((grid: boolean) => void) | null>(null)
   const cameraControllerRef = useRef<ExploreCameraController | null>(null)
+  const skyRendererRef = useRef<ExploreSkyRenderer | null>(null)
+  const skyPayloadRef = useRef<ExploreSkyPayload | null>(null)
   const tables = usePaletteStore(s => s.tables)
+
+  // Real sky + time axis (existing sky ephemeris; fast path while playing).
+  const skyCatalog = props.skyCatalog ?? null
+  const skyObserverId = skyCatalog?.bodies?.some(body => body.id === planet) ? planet : null
+  const skyEnabled = Boolean(skyCatalog && skyObserverId)
+  const skyTime = useSkyTime()
+  // The viewer effect is built once; hand it the latest clock ref every frame.
+  const skyTimeRef = useRef(skyTime)
+  skyTimeRef.current = skyTime
+  const observerLat = props.observerLat ?? props.lat
+  const observerLon = props.observerLon ?? props.lon
+  const { result: skyResult, error: skyError } = useExploreSky({
+    world,
+    branch,
+    observerId: skyObserverId,
+    lat: observerLat,
+    lon: observerLon,
+    atDays: skyTime.atLive,
+    enabled: skyEnabled,
+  })
+  // Playback speed is expressed in the observer's own solar days; feed the
+  // engine's solar-day length into the clock (otherwise it falls back to one
+  // Earth day and runs 3.2× slow on the demo satellite).
+  const setSolarDay = skyTime.setSolarDay
+  const solarDayDays = skyResult?.solar_day_days ?? null
+  useEffect(() => { setSolarDay(solarDayDays) }, [setSolarDay, solarDayDays])
+  const skyBackground = useQuery({
+    queryKey: ['exploreSkyBackground', world, branch],
+    queryFn: () => api.getSkyBackground(world, branch),
+    enabled: skyEnabled,
+    retry: false,
+    staleTime: Infinity,
+  })
+  useEffect(() => {
+    const payload: ExploreSkyPayload | null = skyEnabled && skyResult
+      ? {
+          result: skyResult,
+          background: skyBackground.data ?? null,
+          starIds: skyCatalog?.stars?.map(star => star.id) ?? [],
+          starTemperatureK: skyCatalog?.stars?.[0]?.temperature_k ?? null,
+        }
+      : null
+    skyPayloadRef.current = payload
+    skyRendererRef.current?.setSky(payload)
+  }, [skyEnabled, skyResult, skyBackground.data, skyCatalog])
 
   // Entry camera and latest callbacks live in refs: the viewer is built once per
   // world/planet, and URL camera updates must never rebuild it.
@@ -285,6 +344,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       scene.fog.renderable = false
       scene.screenSpaceCameraController.minimumZoomDistance = 20
       scene.screenSpaceCameraController.maximumZoomDistance = radiusKm * 1000 * 5
+      const skyRenderer = new ExploreSkyRenderer(viewer, ellipsoid)
+      skyRendererRef.current = skyRenderer
+      cleanupExtras.push(() => {
+        skyRenderer.dispose()
+        if (skyRendererRef.current === skyRenderer) skyRendererRef.current = null
+      })
+      if (skyPayloadRef.current) skyRenderer.setSky(skyPayloadRef.current)
       const entryHeightM = Math.max(20, entry.heightKm * 1000)
       const entryDestination = Cartesian3.fromDegrees(entry.lon, entry.lat, entryHeightM, ellipsoid)
       const entryOrientation = {
@@ -582,6 +648,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           return
         }
         cameraController.update(Math.min(0.1, delta / 1000))
+        skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current)
         stepTreeBuild()
         // Refresh the near-camera tree scatter (deterministic, world-anchored).
         if (now - lastTreeAt > 700) {
@@ -742,6 +809,23 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         </p>
       )}
       {debug && hud && <ExploreDebugHud data={hud} grid={grid} onToggleGrid={() => setGrid(!grid)} />}
+      {!props.cleanMode && skyEnabled && skyResult && (
+        <div className="pointer-events-auto absolute bottom-2 right-3 z-[465] w-[min(780px,calc(100%-1.5rem))] rounded-lg border border-space-border bg-space-panel/90 px-3 py-1.5 backdrop-blur">
+          <SkyTimeControl
+            time={skyTime}
+            solarDayDays={skyResult.solar_day_days}
+            referenceEpoch={skyCatalog?.reference_epoch}
+          />
+        </div>
+      )}
+      {!props.cleanMode && skyEnabled && !skyResult && skyError && (
+        <div className="pointer-events-auto absolute bottom-2 right-3 z-[465] max-w-[min(34rem,calc(100%-1.5rem))] rounded-lg border border-amber-400/40 bg-space-panel/95 px-3 py-2 text-xs text-amber-200"
+          title={skyError}>
+          {skyError.includes('spin_axis_ecliptic_longitude_deg')
+            ? t('explore.skyNoSpinAxis')
+            : t('explore.skyUnavailable')}
+        </div>
+      )}
     </div>
   )
 }

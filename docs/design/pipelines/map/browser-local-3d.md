@@ -72,6 +72,23 @@ duck-typed 类实现 `ImageryProvider` 契约（Cesium 的基类构造即抛错�
 truth 解码完成仍替换一次 provider（交换栅格到 truth 的唯一一次整球重算）。
 细化窗取回时建立面积平均 mip 金字塔（2× 盒式滤波逐级减半，直至约 16 格），采样按 Cesium 瓦片足迹选最接近的 mip：近景用原窗细节，粗瓦片（L6 及更粗）得到细化区域的面积平均轮廓而不是点采样噪声；细化窗门控为跨度 ≤600 km 一律采样、更粗仅覆盖率 ≥25%。worker 另带版本号 LRU 瓦片缓存（高程 400 片、影像 240 片，键含 x/y/level 与瓦片尺寸；truth 解码、细化窗到达、调色板变更时清缓存），provider 重载与 LOD 往返时复用粗/中层瓦片。
 
+真实天空与时间轴（`exploreSky.ts` / `useExploreSky.ts`）：探索器消费天球星历快路径
+（`include_events=false`，约 10 Hz 节流，观测点按 0.1° 量化；静态站经同一浏览器 worker 同核求解）
+与背景天球。背景星与深空天体以黄道系单位方向存进 `PointPrimitiveCollection`，整体 `modelMatrix`
+由星历顶层导出的黄道→当地 ENU 矩阵与观测者 ENU→行星固连系拼成（旧数据缺少矩阵时退回按目标拟合；
+单目标等无法拟合的系统在探索器显示明确不可用提示）；太阳与行星/卫星以 billboard 绘制并按角直径和当前相机
+垂直视场逐帧换算像素尺寸，星等与照亮比例调制亮度。星历响应之间，渲染器用最近两次采样与逐帧时钟
+（`useSkyTime` 的 `liveAtRef`）按行星匀速自转外推当前时刻的朝向，每帧更新星场/天体 `modelMatrix` 与
+太阳光方向，播放时星空、行星位置与晨昏线以显示帧率平滑移动，不随 10 Hz 查询步进；时间跳变超出线性
+窗口（拖动时间轴）时退回最新采样。母星方向同时设为 `DirectionalLight`
+（`globe.enableLighting = true`、`dynamicAtmosphereLighting = true`、`fromSun = false`，大气走
+`SCENE_LIGHT`），并把 Cesium 地球的 `lightingFadeOutDistance` / `lightingFadeInDistance` 设为 0 / 1：
+默认值在距地心约 1.5 倍半径以内淡出昼夜明暗（贴近地表时强制均匀受光），覆盖了环绕、飞行与地面全部视角；
+关闭淡出后这些模式下同样按真实太阳方向呈现昼夜与晨昏线。母星高于地平线时隐藏背景星，无天文目录或
+星历不可解时回退 Cesium 默认星空与光照。底栏复用天球视图的 `SkyTimeControl` / `useSkyTime`
+（纪元日、时钟、播放速度、太阳日/地球日切换，写入网址 `at`），纯净化模式隐藏；地面材质把固定方向
+晕渲替换为真实太阳方向光照属于后续期 2。
+
 Cesium 的四叉树与仓库五图切面格网结构不同，且引擎的四叉树细分不可改；协调方式不是改引擎
 格网，而是把**查询与缓存对齐到仓库瓦片**、把重采样留在 provider 内：Cesium 瓦片只负责渲染
 与 LOD，仓库瓦片只负责数据与缓存，两者经覆盖盒相交关系连接。代价是瓦片边界处细化海岸与

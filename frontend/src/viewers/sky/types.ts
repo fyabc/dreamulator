@@ -38,6 +38,9 @@ export interface SkyEphemerisResult {
   at_days: number
   solar_day_days: number | null
   spin_source: string | null
+  /** Row-major 3×3 rotation from ecliptic inertial vectors to local ENU
+   *  (rows east/north/up in ecliptic axes); exported by newer engines. */
+  ecliptic_to_enu?: number[] | null
   targets: TargetPosition[]
 }
 
