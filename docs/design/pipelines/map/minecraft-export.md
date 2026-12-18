@@ -3,7 +3,7 @@
 > 状态：已实现（v2 通道版，2026-12-14）；现行实现 `src/dreamulator/map/minecraft_export.py`
 > 与 `src/dreamulator/map/mc_world_channels.py`，CLI `cli_region_grid.py::region_minecraft`。
 > 未实现：城市/道路结构（见 [城市生成提案](../../proposals/civilization/city-generation.md)）、
-> 异星自定义 biome datapack、增量重导与流式写盘、golden-file 与真实 MC 冒烟测试。
+> 异星自定义 biome datapack、增量重导与流式写盘、golden-file 对照测试。
 
 ## 1. 定位
 
@@ -60,4 +60,5 @@ max_y/tall_world/climate_driven_biomes/rivers_cells/lake_cells/spawn/preview 路
 - 群系映射为 Köppen-lite 经验阈值，异星非水溶剂世界不适用（待自定义 biome datapack）。
 - 全 chunk 字节先驻内存再写盘；大 real-scale 世界需逐 region 流式+并行（待做）。
 - 光照靠原版加载时重算（`isLightOn=0`），大世界首次进图有可见的重光照耗时；
-  structures/block_entities 仍为空；真实 MC 光照/出生冒烟待作者进图复验。
+  structures/block_entities 仍为空；真实 MC 进图冒烟（光照、出生与渲染）已由作者验收通过；
+  golden-file 对照测试待补。
