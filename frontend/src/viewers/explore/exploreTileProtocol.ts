@@ -50,6 +50,12 @@ export interface ExploreTileMessage {
   north: number
   width: number
   height: number
+  /** Coarse-only probe (skip refinement-repository windows); used for the
+   *  startup warm-up ground-height lookup without triggering repo fetches. */
+  noRefine?: boolean
+  /** Wait for refinement windows (camera landing sampling) instead of
+   *  returning cached/coarse data immediately while windows stream in. */
+  waitRefine?: boolean
 }
 
 export type ExploreWorkerRequest =
@@ -81,6 +87,7 @@ export interface ExploreTileStats {
 export type ExploreWorkerReply =
   | { type: 'ready'; stats: ExploreTileStats }
   | { type: 'truthReady'; stats: ExploreTileStats }
+  | { type: 'repoWindow'; stats: ExploreTileStats }
   | { type: 'stats'; stats: ExploreTileStats }
   | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation'; buffer: ArrayBuffer }
   | { type: 'error'; id: number; message: string }

@@ -50,7 +50,7 @@ const MIN_ORBIT_RADIUS_M = 8
 const MAX_ORBIT_RADIUS_M = 3_000_000
 const GROUND_MIN_FOV = CesiumMath.toRadians(20)
 /** Ground/fly lens range: the wheel only zooms the view, never height or regime. */
-const GROUND_MAX_FOV = CesiumMath.toRadians(160)
+const GROUND_MAX_FOV = CesiumMath.toRadians(100)
 const JUMP_MPS = 6
 const GRAVITY_MPS2 = 18
 const RISE_MPS = 30
@@ -76,6 +76,9 @@ interface FlightTarget {
   heightAboveM: number
   heading: number
   pitch: number
+  /** Destination regime class; orbit/ground targets fly the phased command
+   *  path (climb → travel → descend → approach), space keeps the sweep. */
+  kind: 'ground' | 'orbit' | 'space'
 }
 
 /** Active command flight (custom path, see updateFlight / flightPose). */
@@ -94,7 +97,16 @@ interface FlightState {
   surfaceTargetM: number
   style: 'descend' | 'sweep'
   flare: boolean
+  /** First fraction of the timeline spent climbing vertically at the start to
+   *  the cruise altitude (0 when the start is already at/above cruise). */
+  climbDur: number
+  /** End of the align/travel phase (climb + horizontal travel). */
   alignFrac: number
+  /** Absolute cruise altitude used while crossing horizontally. */
+  cruiseM: number
+  /** Smoothed destination pitch; async slope probing updates target.pitch and
+   *  this eases toward it without jolting the path. */
+  livePitch: number
   /** Start of the final approach: a point behind the target along the view
    *  heading, where the descent ends and the camera flies forward to the target
    *  while tilting to the target pitch (preloads the view ahead). */
@@ -116,6 +128,21 @@ interface FlightState {
  *  stops looking straight down and tilts up to the horizon. */
 const FLARE_AGL_M = 120
 const FLARE_START_FRAC = 0.55
+/** Third-person orbit cameras keep at least this clearance above terrain at
+ *  the camera position (prevents orbiting into a hillside when entering from a
+ *  slope or dragging the orbit across ridges). */
+const ORBIT_CLEARANCE_M = 30
+const ORBIT_TERRAIN_SAMPLE_MS = 20
+/** Short horizontal hops stay local; longer command flights climb above the
+ *  world's terrain ceiling before crossing it. */
+const LOCAL_TRAVEL_M = 2500
+const CRUISE_CLEARANCE_M = 300
+/** Auto-landing look direction: face the horizon on flat ground, and tilt up
+ *  enough above the local forward slope to keep sky in view on hillsides. */
+const LAND_PITCH_MARGIN = CesiumMath.toRadians(3)
+const LAND_MIN_PITCH = CesiumMath.toRadians(3)
+const LAND_MAX_PITCH = CesiumMath.toRadians(30)
+const LAND_PROBE_M = 45
 
 /** Observer = player position + view direction (see file header). */
 interface Observer {
@@ -160,11 +187,24 @@ export class ExploreCameraController {
   private hasObserver = false
   private orbitDirty = true
   private terrainSampler: ((lon: number, lat: number) => Promise<number | null>) | null = null
-  private lastGroundSampleAt = 0
   /** Worker-sampled terrain under the camera, refreshed ~2 Hz; keeps low-altitude
    *  cameras above the refined surface where getHeight reads nothing. */
   private terrainCacheM: number | null = null
   private lastTerrainSampleAt = 0
+  private groundSampleInFlight = false
+  /** Maximum terrain height above sea level (from map metadata); command
+   *  flights cruise above it when crossing terrain. */
+  private terrainCeilingM: number | null = null
+  /** Worker-sampled terrain at the orbit camera's candidate ground point. */
+  private orbitTerrainM: number | null = null
+  private orbitTerrainLon = 0
+  private orbitTerrainLat = 0
+  private orbitTerrainKey = ''
+  private orbitTerrainPending = false
+  private orbitSampleSeq = 0
+  private lastOrbitTerrainAt = 0
+  /** Last computed actual clearance above terrain for the orbit readout. */
+  private orbitClearanceM: number | null = null
   private placementSeq = 0
   private blendFrom: { pos: Cartesian3; heading: number; pitch: number } | null = null
   private blendT = 0
@@ -237,6 +277,21 @@ export class ExploreCameraController {
 
   setTerrainSampler(fn: (lon: number, lat: number) => Promise<number | null>): void {
     this.terrainSampler = fn
+  }
+
+  setTerrainCeiling(maxElevationAboveSeaM: number | null): void {
+    this.terrainCeilingM = maxElevationAboveSeaM !== null && Number.isFinite(maxElevationAboveSeaM)
+      ? Math.max(0, maxElevationAboveSeaM)
+      : null
+  }
+
+  private resetOrbitTerrainSample(): void {
+    this.orbitTerrainM = null
+    this.orbitTerrainKey = ''
+    this.orbitTerrainPending = false
+    this.orbitClearanceM = null
+    this.lastOrbitTerrainAt = 0
+    this.orbitSampleSeq++
   }
 
   // ---- command flights -----------------------------------------------------
@@ -332,12 +387,10 @@ export class ExploreCameraController {
     const endPos = Cartesian3.fromRadians(target.lon, target.lat, targetAbsHeight, this.ellipsoid)
     const distanceKm = Cartesian3.distance(startPos, endPos) / 1000
     const duration = this.flightDurationSeconds(distanceKm, minDuration)
-    const style: 'descend' | 'sweep' = start.heightM - targetAbsHeight > 2000 && start.heightM > 5000
-      ? 'descend'
-      : 'sweep'
+    const style: 'descend' | 'sweep' = target.kind === 'space' ? 'sweep' : 'descend'
     const flare = style === 'descend' && target.pitch >= CesiumMath.toRadians(-10)
     const angularDeg = ExploreCameraController.angularDistanceDeg(start.lon, start.lat, target.lon, target.lat)
-    const alignFrac = style !== 'descend' ? 0 : angularDeg > 1 ? 0.3 : angularDeg > 0.05 ? 0.2 : 0.08
+    const baseAlign = style !== 'descend' ? 0 : angularDeg > 1 ? 0.3 : angularDeg > 0.05 ? 0.2 : 0.08
     const approachDistM = style !== 'descend' || flare ? 0 : Math.min(100_000, Math.max(1000, target.heightAboveM * 0.5))
     const cosLat = Math.max(0.05, Math.cos(target.lat))
     const approachLat = CesiumMath.clamp(
@@ -347,6 +400,36 @@ export class ExploreCameraController {
     )
     let approachLon = target.lon - Math.sin(target.heading) * approachDistM / (this.radiusM * cosLat)
     approachLon = ((approachLon + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI
+    // Unified command flight plan: orbit/ground targets use a phased path
+    // (optional vertical climb → great-circle travel at cruise altitude →
+    // descend over the approach point → final approach/flare). Any horizontal
+    // travel climbs above the world's terrain ceiling first, so ground-to-
+    // ground and low-altitude jumps cannot sweep through the terrain.
+    let cruiseM = start.heightM
+    let climbDur = 0
+    let alignFrac = baseAlign
+    if (style === 'descend') {
+      const travelM = angularDeg * Math.PI / 180 * this.radiusM
+      cruiseM = Math.max(
+        start.heightM,
+        targetAbsHeight,
+        provisionalSurfaceM + (flare ? FLARE_AGL_M : 0),
+      )
+      if (travelM > LOCAL_TRAVEL_M) {
+        if (this.terrainCeilingM !== null) {
+          cruiseM = Math.max(cruiseM, this.terrainCeilingM + CRUISE_CLEARANCE_M)
+        } else {
+          cruiseM = Math.max(
+            cruiseM,
+            Math.max(start.heightM, targetAbsHeight) + CesiumMath.clamp(travelM * 0.02, 300, 15000),
+          )
+        }
+      }
+      if (cruiseM > start.heightM + 1) {
+        climbDur = Math.max(0, Math.min(0.14, FLARE_START_FRAC - 0.12 - baseAlign))
+        alignFrac = baseAlign + climbDur
+      }
+    }
     const flight: FlightState = {
       start,
       target,
@@ -354,7 +437,10 @@ export class ExploreCameraController {
       surfaceTargetM: provisionalSurfaceM,
       style,
       flare,
+      climbDur,
       alignFrac,
+      cruiseM,
+      livePitch: target.pitch,
       approachLon,
       approachLat,
       duration,
@@ -378,6 +464,8 @@ export class ExploreCameraController {
   } {
     const { start, target } = flight
     const finalHeight = flight.surfaceM + target.heightAboveM
+    const aimPitch = flight.livePitch
+    const cruise = Math.max(flight.cruiseM, flight.surfaceM + (flight.flare ? FLARE_AGL_M : target.heightAboveM))
     if (flight.style === 'sweep') {
       const k = ExploreCameraController.easeInOut(t)
       const { lon, lat } = ExploreCameraController.slerpLonLat(start.lon, start.lat, target.lon, target.lat, k)
@@ -386,17 +474,28 @@ export class ExploreCameraController {
         lat,
         heightM: start.heightM + (finalHeight - start.heightM) * k,
         heading: start.heading + ExploreCameraController.shortDelta(start.heading, target.heading) * k,
-        pitch: start.pitch + (target.pitch - start.pitch) * k,
+        pitch: start.pitch + (aimPitch - start.pitch) * k,
+      }
+    }
+    if (flight.climbDur > 0 && t <= flight.climbDur) {
+      const u = ExploreCameraController.easeInOut(t / flight.climbDur)
+      return {
+        lon: start.lon,
+        lat: start.lat,
+        heightM: start.heightM + (cruise - start.heightM) * u,
+        heading: start.heading,
+        pitch: start.pitch,
       }
     }
     const alignFrac = flight.alignFrac
     if (t <= alignFrac && alignFrac > 0) {
-      const u = ExploreCameraController.easeInOut(t / alignFrac)
+      const span = alignFrac - flight.climbDur
+      const u = ExploreCameraController.easeInOut(span > 0 ? (t - flight.climbDur) / span : 1)
       const { lon, lat } = ExploreCameraController.slerpLonLat(start.lon, start.lat, flight.approachLon, flight.approachLat, u)
       return {
         lon,
         lat,
-        heightM: start.heightM,
+        heightM: cruise,
         heading: start.heading + ExploreCameraController.shortDelta(start.heading, target.heading) * u,
         pitch: start.pitch,
       }
@@ -410,7 +509,7 @@ export class ExploreCameraController {
       return {
         lon: flight.approachLon,
         lat: flight.approachLat,
-        heightM: start.heightM + (endHeight - start.heightM) * u,
+        heightM: cruise + (endHeight - cruise) * u,
         heading: target.heading,
         pitch: start.pitch,
       }
@@ -430,7 +529,7 @@ export class ExploreCameraController {
       lat,
       heightM: fromHeight + (finalHeight - fromHeight) * heightU,
       heading: target.heading,
-      pitch: start.pitch + (target.pitch - start.pitch) * u,
+      pitch: start.pitch + (aimPitch - start.pitch) * u,
     }
   }
 
@@ -460,12 +559,14 @@ export class ExploreCameraController {
     flight.elapsed += delta * flight.rate
     const alpha = 1 - Math.exp(-delta * 8)
     flight.surfaceM += (flight.surfaceTargetM - flight.surfaceM) * alpha
+    flight.livePitch += (flight.target.pitch - flight.livePitch) * (1 - Math.exp(-delta * 4))
     const t = CesiumMath.clamp(flight.elapsed / flight.duration, 0, 1)
     if (t >= 0.995) flight.surfaceM = flight.surfaceTargetM
     this.writeFlightPose(flight, t)
     this.aglM = Math.max(0, this.viewer.camera.positionCartographic.height)
     if (t >= 1) {
       const surfaceM = flight.surfaceTargetM
+      flight.target.pitch = flight.livePitch
       this.flight = null
       flight.done(surfaceM)
       this.commandLockUntil = performance.now() + 300
@@ -508,6 +609,7 @@ export class ExploreCameraController {
       heightAboveM: carto ? carto.height - surfaceM : radius * Math.sin(elevation),
       heading: azimuth + Math.PI,
       pitch: -elevation,
+      kind: 'orbit',
     }
   }
 
@@ -515,11 +617,12 @@ export class ExploreCameraController {
     this.regime = 'ground'
     this.orbit = null
     this.hasObserver = true
+    this.resetOrbitTerrainSample()
     this.setNativeEnabled(false)
+    this.resetOrbitTerrainSample()
     this.resetGroundLook(lon, lat, heading, pitch)
     this.obs.surfaceM = surfaceM
     this.obs.elevM = surfaceM + EYE_M
-    this.lastGroundSampleAt = performance.now()
     this.blendFrom = null
   }
 
@@ -535,6 +638,7 @@ export class ExploreCameraController {
     this.obs.elevM = surfaceM
     this.obs.heading = azimuth + Math.PI
     this.obs.pitch = -elevation
+    this.resetOrbitTerrainSample()
     this.orbit = {
       radius,
       azimuth,
@@ -545,6 +649,28 @@ export class ExploreCameraController {
     this.resetFov()
     this.blendFrom = null
     this.orbitDirty = true
+  }
+
+  /** Auto-landing pitch: sample the terrain a short distance ahead along the
+   *  facing heading and tilt up above that local slope so a hillside does not
+   *  fill the whole view with ground; flat/downhill landings keep a small
+   *  upward bias. */
+  private async landingPitchFor(lon: number, lat: number, heading: number, baseSurfaceM: number): Promise<number> {
+    if (!this.terrainSampler) return LAND_MIN_PITCH
+    const cosLat = Math.max(0.05, Math.cos(lat))
+    const north = Math.cos(heading) * LAND_PROBE_M
+    const east = Math.sin(heading) * LAND_PROBE_M
+    const latAhead = CesiumMath.clamp(lat + north / this.radiusM, -Math.PI / 2, Math.PI / 2)
+    let lonAhead = lon + east / (this.radiusM * cosLat)
+    lonAhead = ((lonAhead + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI
+    try {
+      const ahead = await this.terrainSampler(CesiumMath.toDegrees(lonAhead), CesiumMath.toDegrees(latAhead))
+      if (ahead === null || !Number.isFinite(ahead)) return LAND_MIN_PITCH
+      const slope = Math.atan2(ahead - baseSurfaceM, LAND_PROBE_M)
+      return CesiumMath.clamp(Math.max(0, slope) + LAND_PITCH_MARGIN, LAND_MIN_PITCH, LAND_MAX_PITCH)
+    } catch {
+      return LAND_MIN_PITCH
+    }
   }
 
   /** Repository tile jump / entry command: fly to the place at a scale-matched
@@ -561,6 +687,7 @@ export class ExploreCameraController {
         heightAboveM: height,
         heading: 0,
         pitch: CesiumMath.toRadians(-90),
+        kind: 'space',
       }
       this.startFlight(target, 0, () => {
         if (this.disposed) return
@@ -574,21 +701,26 @@ export class ExploreCameraController {
     const fallback = this.targetSurfaceFallback(lonRad, latRad)
     if (height <= GROUND_ENTER_M) {
       const heading = 0
-      const pitch = 0
       const target: FlightTarget = {
         lon: lonRad,
         lat: latRad,
         heightAboveM: EYE_M,
         heading,
-        pitch,
+        pitch: LAND_MIN_PITCH,
+        kind: 'ground',
       }
       const flight = this.startFlight(target, fallback, (surfaceM) => {
         if (this.disposed) return
-        this.commitGround(lonRad, latRad, surfaceM, heading, pitch)
+        this.commitGround(lonRad, latRad, surfaceM, heading, target.pitch)
       })
       void this.sampleSurfaceAt(lonRad, latRad, fallback).then(surfaceM => {
         if (this.disposed || seq !== this.commandSeq) return
-        if (this.flight === flight) flight.surfaceTargetM = surfaceM
+        if (this.flight === flight) {
+          flight.surfaceTargetM = surfaceM
+          void this.landingPitchFor(lonRad, latRad, heading, surfaceM).then(pitch => {
+            if (!this.disposed && seq === this.commandSeq && this.flight === flight) target.pitch = pitch
+          })
+        }
       })
       return
     }
@@ -648,7 +780,7 @@ export class ExploreCameraController {
       else if (flyAgl <= GROUND_LAND_M) this.enterGround('fly')
     }
     if (this.regime === 'orbit') this.updateOrbit(delta)
-    else if (this.regime === 'ground') { this.updateGround(delta); this.clampGroundEye() }
+    else if (this.regime === 'ground') { this.updateGround(delta) }
     else if (this.regime === 'fly') this.updateFly(delta)
     this.updateReadouts()
     this.orbitDirty = false
@@ -679,7 +811,7 @@ export class ExploreCameraController {
       return
     }
     if (this.regime === 'orbit' && this.orbit) {
-      this.aglM = this.orbit.radius * Math.sin(this.orbit.elevation)
+      this.aglM = this.orbitClearanceM ?? this.orbit.radius * Math.sin(this.orbit.elevation)
       this.pivotLatLon = {
         lat: CesiumMath.toDegrees(this.obs.lat),
         lon: CesiumMath.toDegrees(this.obs.lon),
@@ -801,6 +933,7 @@ export class ExploreCameraController {
     const frame = Transforms.eastNorthUpToFixedFrame(pivot, this.ellipsoid, this.scratchFrame)
     Matrix4.multiplyByPoint(Matrix4.inverseTransformation(frame, new Matrix4()), camera.positionWC, this.scratchLocal)
     const radius = Math.max(MIN_ORBIT_RADIUS_M, Cartesian3.magnitude(this.scratchLocal))
+    this.resetOrbitTerrainSample()
     this.regime = 'orbit'
     this.setNativeEnabled(false)
     this.orbit = {
@@ -820,6 +953,7 @@ export class ExploreCameraController {
     const elev = CesiumMath.clamp(-this.obs.pitch, CesiumMath.toRadians(5), CesiumMath.toRadians(89))
     const agl = Math.max(this.obs.elevM - this.obs.surfaceM, 0)
     const target = Math.max(agl, ORBIT_LIFTOFF_M)
+    this.resetOrbitTerrainSample()
     this.regime = 'orbit'
     this.hasObserver = true
     this.setNativeEnabled(false)
@@ -854,6 +988,7 @@ export class ExploreCameraController {
     this.obs.pitch = camera.pitch
     this.regime = 'fly'
     this.orbit = null
+    this.resetOrbitTerrainSample()
     this.beginBlend()
   }
 
@@ -866,6 +1001,7 @@ export class ExploreCameraController {
     this.commandLockUntil = performance.now() + 900
     this.regime = 'space'
     this.orbit = null
+    this.resetOrbitTerrainSample()
     this.setNativeEnabled(true)
     camera.flyTo({
       destination: Cartesian3.fromRadians(carto.longitude, carto.latitude, Math.max(SPACE_ENTER_M, carto.height), this.ellipsoid),
@@ -900,6 +1036,7 @@ export class ExploreCameraController {
     this.regime = 'ground'
     this.orbit = null
     this.hasObserver = true
+    this.resetOrbitTerrainSample()
     this.setNativeEnabled(false)
     let lon = carto.longitude
     let lat = carto.latitude
@@ -938,17 +1075,23 @@ export class ExploreCameraController {
     const lon = this.obs.lon
     const lat = this.obs.lat
     const heading = from === 'orbit' ? this.viewer.camera.heading : this.obs.heading
-    const pitch = 0
     const fallback = this.obs.surfaceM
     const minDuration = from === 'orbit' ? 3.0 : 0.8
-    const target: FlightTarget = { lon, lat, heightAboveM: EYE_M, heading, pitch }
+    const target: FlightTarget = {
+      lon, lat, heightAboveM: EYE_M, heading, pitch: LAND_MIN_PITCH, kind: 'ground',
+    }
     const flight = this.startFlight(target, fallback, (surfaceM) => {
       if (this.disposed) return
-      this.commitGround(lon, lat, surfaceM, heading, pitch)
+      this.commitGround(lon, lat, surfaceM, heading, target.pitch)
     }, minDuration)
     void this.sampleSurfaceAt(lon, lat, fallback).then(surfaceM => {
       if (this.disposed || seq !== this.commandSeq) return
-      if (this.flight === flight) flight.surfaceTargetM = surfaceM
+      if (this.flight === flight) {
+        flight.surfaceTargetM = surfaceM
+        void this.landingPitchFor(lon, lat, heading, surfaceM).then(pitch => {
+          if (!this.disposed && seq === this.commandSeq && this.flight === flight) target.pitch = pitch
+        })
+      }
     })
   }
 
@@ -966,7 +1109,6 @@ export class ExploreCameraController {
     this.obs.lat = lat
     this.obs.surfaceM = surface
     this.obs.elevM = surface + EYE_M + this.groundLift
-    this.lastGroundSampleAt = performance.now()
     this.beginBlend()
     this.commandLockUntil = performance.now() + 450
   }
@@ -1191,28 +1333,41 @@ export class ExploreCameraController {
         Math.cos(heading) * fwd - Math.sin(heading) * str,
       )
     }
-    const surface = this.surfaceAtObserver()
-    if (surface !== undefined) this.obs.surfaceM = surface
+    if (this.terrainSampler) {
+      // Follow the terrain every frame with the cached walk sampler: the
+      // promise resolves in a microtask for the resident tile, so uphill and
+      // downhill steps both update the surface height promptly. Never reuse a
+      // stale higher/lower height (downhill float) nor wait for a 1 Hz clamp
+      // (uphill clipping).
+      this.requestGroundSurface()
+    } else {
+      const surface = this.surfaceAtObserver()
+      if (surface !== undefined) this.obs.surfaceM = surface
+    }
     this.obs.elevM = this.obs.surfaceM + EYE_M + this.groundLift
     this.writeCamera(this.observerCartesian(this.obs.elevM), this.obs.heading, this.obs.pitch)
     if (EYE_M + this.groundLift > FLY_HOVER_M) this.enterFly()
   }
 
-  /** Keep the ground eye above refined terrain between height-field updates. */
-  private clampGroundEye(): void {
-    const now = performance.now()
-    if (this.terrainSampler && now - this.lastGroundSampleAt > 1000) {
-      this.lastGroundSampleAt = now
-      const lon = this.obs.lon
-      const lat = this.obs.lat
-      void this.terrainSampler(CesiumMath.toDegrees(lon), CesiumMath.toDegrees(lat)).then(sampled => {
-        if (this.disposed || this.regime !== 'ground' || sampled === null || !Number.isFinite(sampled)) return
-        if (sampled > this.obs.surfaceM) {
-          this.obs.surfaceM = sampled
-          this.obs.elevM = sampled + EYE_M + this.groundLift
-        }
-      })
-    }
+  private requestGroundSurface(): void {
+    const sampler = this.terrainSampler
+    if (!sampler || this.groundSampleInFlight) return
+    this.groundSampleInFlight = true
+    const lon = this.obs.lon
+    const lat = this.obs.lat
+    void sampler(CesiumMath.toDegrees(lon), CesiumMath.toDegrees(lat)).then(sampled => {
+      this.groundSampleInFlight = false
+      if (this.disposed || this.regime !== 'ground') return
+      if (sampled === null || !Number.isFinite(sampled)) return
+      // Discard a result for a position the observer has already left far behind.
+      const dLon = lon - this.obs.lon
+      const dLat = lat - this.obs.lat
+      if (Math.hypot(dLon * Math.cos(this.obs.lat) * this.radiusM, dLat * this.radiusM) > 3) return
+      this.obs.surfaceM = sampled
+      this.obs.elevM = sampled + EYE_M + this.groundLift
+    }).catch(() => {
+      this.groundSampleInFlight = false
+    })
   }
 
   private updateFly(delta: number): void {
@@ -1247,6 +1402,7 @@ export class ExploreCameraController {
   private updateOrbit(delta: number): void {
     const orbit = this.orbit
     if (!orbit) return
+    this.maybeSampleOrbitTerrain(orbit)
     const easing = orbit.targetRadius !== null || orbit.targetObs !== null
     if (!this.orbitDirty && !easing && !this.blendFrom) return
     const ease = Math.min(1, delta * 6)
@@ -1267,9 +1423,10 @@ export class ExploreCameraController {
     this.orbitDirty = true
   }
 
-  private applyOrbit(): void {
-    const orbit = this.orbit
-    if (!orbit) return
+  /** Request a worker terrain sample under the desired orbit camera point when
+   *  the orbit moves; the result lifts the camera clear of hillsides. */
+  private maybeSampleOrbitTerrain(orbit: OrbitState): void {
+    if (!this.terrainSampler) return
     const ellipsoid = this.ellipsoid
     const pivot = this.observerCartesian(this.obs.surfaceM)
     const frame = Transforms.eastNorthUpToFixedFrame(pivot, ellipsoid, this.scratchFrame)
@@ -1281,14 +1438,79 @@ export class ExploreCameraController {
     )
     Matrix4.multiplyByPoint(frame, local, this.scratchWorld)
     const carto = ellipsoid.cartesianToCartographic(this.scratchWorld, this.scratchCarto)
+    if (!carto) return
+    const lonDeg = CesiumMath.toDegrees(carto.longitude)
+    const latDeg = CesiumMath.toDegrees(carto.latitude)
+    const key = `${lonDeg.toFixed(4)},${latDeg.toFixed(4)}`
+    if (key === this.orbitTerrainKey || this.orbitTerrainPending) return
+    const now = performance.now()
+    if (now - this.lastOrbitTerrainAt < ORBIT_TERRAIN_SAMPLE_MS) return
+    this.lastOrbitTerrainAt = now
+    this.orbitTerrainPending = true
+    const requestSeq = ++this.orbitSampleSeq
+    const lonRad = carto.longitude
+    const latRad = carto.latitude
+    void this.terrainSampler(lonDeg, latDeg)
+      .then(sampled => {
+        if (requestSeq !== this.orbitSampleSeq) return
+        this.orbitTerrainPending = false
+        if (this.disposed || this.regime !== 'orbit') return
+        this.orbitTerrainKey = key
+        if (sampled !== null && Number.isFinite(sampled)) {
+          this.orbitTerrainM = sampled
+          this.orbitTerrainLon = lonRad
+          this.orbitTerrainLat = latRad
+          this.orbitDirty = true
+        }
+      })
+      .catch(() => {
+        if (requestSeq === this.orbitSampleSeq) this.orbitTerrainPending = false
+      })
+  }
+
+  private applyOrbit(): void {
+    const orbit = this.orbit
+    if (!orbit) return
+    const ellipsoid = this.ellipsoid
+    const pivot = this.observerCartesian(this.obs.surfaceM)
+    const frame = Transforms.eastNorthUpToFixedFrame(pivot, ellipsoid, this.scratchFrame)
+    const horizontal = orbit.radius * Math.cos(orbit.elevation)
+    const azimuth = orbit.azimuth
+    const local = new Cartesian3(
+      horizontal * Math.sin(azimuth),
+      horizontal * Math.cos(azimuth),
+      orbit.radius * Math.sin(orbit.elevation),
+    )
+    Matrix4.multiplyByPoint(frame, local, this.scratchWorld)
+    const carto = ellipsoid.cartesianToCartographic(this.scratchWorld, this.scratchCarto)
+    let ground = -Infinity
     if (carto) {
-      const sampled = this.terrainCacheM
-      const surface = Math.max(this.viewer.scene.globe.getHeight(carto) ?? -Infinity, sampled ?? -Infinity)
-      if (Number.isFinite(surface) && carto.height < surface + 2) {
-        carto.height = surface + 2
-        Cartesian3.fromRadians(carto.longitude, carto.latitude, carto.height, ellipsoid, this.scratchWorld)
+      const globeHeight = this.viewer.scene.globe.getHeight(carto)
+      if (globeHeight !== undefined && Number.isFinite(globeHeight)) ground = Math.max(ground, globeHeight)
+      if (this.orbitTerrainM !== null) {
+        const dLon = carto.longitude - this.orbitTerrainLon
+        const dLat = carto.latitude - this.orbitTerrainLat
+        // Reuse the worker sample only when it is at essentially this spot
+        // (a loose tolerance let fast orbit/zoom reuse a stale hillside height
+        // from hundreds of metres away and clip through ridges).
+        const distM = Math.hypot(dLon * Math.cos(carto.latitude) * this.radiusM, dLat * this.radiusM)
+        if (distM < 60) ground = Math.max(ground, this.orbitTerrainM)
       }
     }
-    this.writeCamera(this.scratchWorld.clone(), orbit.azimuth + Math.PI, -orbit.elevation)
+    const stateVertical = orbit.radius * Math.sin(orbit.elevation)
+    let effectiveVertical = stateVertical
+    let clearance: number | null = null
+    if (Number.isFinite(ground)) {
+      const minVertical = ground + ORBIT_CLEARANCE_M - this.obs.surfaceM
+      if (minVertical > effectiveVertical) effectiveVertical = minVertical
+      clearance = Math.max(0, this.obs.surfaceM + effectiveVertical - ground)
+    }
+    this.orbitClearanceM = clearance
+    if (effectiveVertical !== stateVertical) {
+      local.z = effectiveVertical
+      Matrix4.multiplyByPoint(frame, local, this.scratchWorld)
+    }
+    const effectiveElevation = Math.atan2(effectiveVertical, Math.max(1e-6, horizontal))
+    this.writeCamera(this.scratchWorld.clone(), azimuth + Math.PI, -effectiveElevation)
   }
 }

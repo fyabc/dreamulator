@@ -72,7 +72,7 @@ export class ExploreTileClient {
       this.stats = reply.stats
       this.onStats?.(reply.stats)
       if (reply.type === 'ready') this.readyResolve?.()
-      if (reply.type === 'truthReady') this.onReload?.()
+      if (reply.type === 'truthReady' || reply.type === 'repoWindow') this.onReload?.()
     }
     this.worker.onerror = (event) => {
       const message = event.message || 'explore tile worker failed'

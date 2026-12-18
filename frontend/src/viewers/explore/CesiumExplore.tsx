@@ -19,8 +19,8 @@ import { useTranslation } from 'react-i18next'
 import {
   BoundingSphere, Cartesian3, Color, ColorGeometryInstanceAttribute, ComponentDatatype,
   CylinderGeometry, EllipsoidGeometry, GeographicProjection, Geometry, GeometryAttribute,
-  GeometryInstance, Globe, Material, MaterialAppearance, Math as CesiumMath, Matrix4,
-  PerInstanceColorAppearance, Primitive, PrimitiveType, SkyAtmosphere, SkyBox, Transforms,
+  GeometryInstance, Globe, Material, MaterialAppearance, Math as CesiumMath, Matrix3, Matrix4,
+  PerInstanceColorAppearance, Primitive, PrimitiveType, Quaternion, SkyAtmosphere, SkyBox, Transforms,
   VertexFormat, Viewer,
 } from 'cesium'
 import { api, API_BASE } from '../../api/client'
@@ -56,23 +56,48 @@ function treeAtlas(): HTMLCanvasElement {
   c.width = TREE_ATLAS_PX
   c.height = TREE_ATLAS_PX
   const ctx = c.getContext('2d')!
-  // Left half: broadleaf (trunk + ellipsoid crown). Right half: conifer tiers.
-  ctx.fillStyle = 'rgb(118, 88, 58)'
-  ctx.fillRect(58, 155, 14, 101)
-  ctx.fillStyle = 'rgb(92, 156, 68)'
-  ctx.beginPath(); ctx.ellipse(64, 108, 54, 58, 0, 0, Math.PI * 2); ctx.fill()
-  ctx.fillStyle = 'rgb(76, 136, 58)'
-  ctx.beginPath(); ctx.ellipse(48, 92, 26, 26, 0, 0, Math.PI * 2); ctx.fill()
-  ctx.fillStyle = 'rgb(112, 80, 52)'
-  ctx.fillRect(188, 210, 12, 46)
-  ctx.fillStyle = 'rgb(42, 98, 56)'
-  for (let k = 0; k < 4; k++) {
-    const w = 58 - k * 12
-    const y0 = 30 + k * 46
+  // Left half: broadleaf (shaded trunk + layered canopy clumps).
+  const trunk = ctx.createLinearGradient(56, 0, 76, 0)
+  trunk.addColorStop(0, 'rgb(86, 62, 42)')
+  trunk.addColorStop(0.5, 'rgb(118, 86, 58)')
+  trunk.addColorStop(1, 'rgb(72, 52, 36)')
+  ctx.fillStyle = trunk
+  ctx.beginPath()
+  ctx.moveTo(58, 156); ctx.lineTo(71, 156); ctx.lineTo(77, 252); ctx.lineTo(51, 252); ctx.closePath()
+  ctx.fill()
+  const blob = (cx: number, cy: number, rx: number, ry: number, dark: string, light: string) => {
+    const g = ctx.createRadialGradient(cx - rx * 0.35, cy - ry * 0.45, 1, cx, cy, Math.max(rx, ry))
+    g.addColorStop(0, light)
+    g.addColorStop(0.55, 'rgb(86, 142, 60)')
+    g.addColorStop(1, dark)
+    ctx.fillStyle = g
+    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fill()
+  }
+  blob(48, 136, 34, 30, 'rgb(38, 76, 36)', 'rgb(132, 184, 86)')
+  blob(82, 132, 34, 31, 'rgb(42, 82, 38)', 'rgb(140, 190, 92)')
+  blob(64, 100, 42, 38, 'rgb(40, 78, 38)', 'rgb(148, 198, 98)')
+  blob(36, 106, 26, 25, 'rgb(34, 68, 34)', 'rgb(118, 170, 78)')
+  blob(92, 102, 25, 26, 'rgb(34, 68, 34)', 'rgb(124, 176, 82)')
+  blob(65, 68, 30, 27, 'rgb(44, 84, 40)', 'rgb(160, 208, 106)')
+  // Right half: conifer (layered boughs with shaded undersides).
+  const ctrunk = ctx.createLinearGradient(184, 0, 198, 0)
+  ctrunk.addColorStop(0, 'rgb(78, 56, 38)')
+  ctrunk.addColorStop(0.5, 'rgb(108, 78, 52)')
+  ctrunk.addColorStop(1, 'rgb(64, 46, 32)')
+  ctx.fillStyle = ctrunk
+  ctx.fillRect(187, 196, 10, 58)
+  for (let k = 0; k < 5; k++) {
+    const y0 = 22 + k * 38
+    const w = 34 + k * 16
+    const g = ctx.createLinearGradient(194 - w, y0, 194 + w, y0 + 64)
+    g.addColorStop(0, 'rgb(52, 104, 62)')
+    g.addColorStop(0.45, 'rgb(70, 132, 78)')
+    g.addColorStop(1, 'rgb(28, 62, 42)')
+    ctx.fillStyle = g
     ctx.beginPath()
     ctx.moveTo(194, y0)
-    ctx.lineTo(194 + w, y0 + 70)
-    ctx.lineTo(194 - w, y0 + 70)
+    ctx.lineTo(194 + w, y0 + 62)
+    ctx.quadraticCurveTo(194, y0 + 46, 194 - w, y0 + 62)
     ctx.closePath()
     ctx.fill()
   }
@@ -147,6 +172,8 @@ export interface CesiumExploreProps {
   debug: boolean
   /** Pure overlay mode for capture frames (no time bar / HUD). */
   cleanMode?: boolean
+  /** Top-bar time button state: the time panel is hidden until opened. */
+  timeOpen?: boolean
   /** Astronomy catalog: enables the real sky and time axis when present. */
   skyCatalog?: SkyCatalog | null
   /** Current explorer observer sub-point (falls back to the entry lat/lon). */
@@ -296,10 +323,31 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     }))
     client.onError = (message) => { if (!cancelled) { setFailure(message); setStatus('error') } }
     const started = performance.now()
-    void client.ready.then(() => {
+    void client.ready.then(async () => {
       if (cancelled) return
       const ellipsoid = makeEllipsoid(radiusKm)
       const scheme = makeTilingScheme(ellipsoid)
+      // Cheap coarse-only ground probe so the low-altitude shader warm-up can
+      // sit safely above terrain (fixed 2 km altitude is underground on high
+      // mountain worlds); no refinement windows are fetched for this probe.
+      let warmupGroundM = 0
+      try {
+        const spanDeg = 0.6 / 111
+        const level = Math.min(18, Math.max(0, Math.round(Math.log2(360 / (2 * spanDeg)))))
+        const tilesX = 2 * 2 ** level
+        const tilesY = 2 ** level
+        const px = Math.min(tilesX - 1, Math.floor(((entry.lon + 180) / 360) * tilesX))
+        const py = Math.min(tilesY - 1, Math.floor(((90 - entry.lat) / 180) * tilesY))
+        const rect = scheme.tileXYToRectangle(px, py, level)
+        const probe = await client.heights({
+          x: px, y: py, level, west: rect.west, south: rect.south, east: rect.east, north: rect.north,
+          width: 3, height: 3, noRefine: true,
+        })
+        for (const value of probe) {
+          if (Number.isFinite(value) && value > warmupGroundM) warmupGroundM = value
+        }
+      } catch { /* fall back to the 2 km default */ }
+      if (cancelled) return
       const globe = new Globe(ellipsoid)
       globe.maximumScreenSpaceError = 2
       globe.tileCacheSize = 400
@@ -362,13 +410,17 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // Some shader variants (e.g. the quantized-height, textured globe program)
       // only compile once a fine terrain tile renders; precompile them at low
       // altitude behind the loading chip so the first landing does not hitch.
+      const warmupAltM = Math.max(2000, warmupGroundM + 800)
       if (entryHeightM > 5000) {
         // Hide the canvas during the low-altitude shader warm-up so the user
         // does not see a momentary ground flash before the entry view returns.
+        // Straight down keeps the visible footprint tiny: only a handful of
+        // fine tiles (and the covering refinement window) need to load instead
+        // of the whole oblique horizon fan.
         viewer.canvas.style.opacity = '0'
         viewer.camera.setView({
-          destination: Cartesian3.fromDegrees(entry.lon, entry.lat, 2000, ellipsoid),
-          orientation: { heading: 0, pitch: CesiumMath.toRadians(-60), roll: 0 },
+          destination: Cartesian3.fromDegrees(entry.lon, entry.lat, warmupAltM, ellipsoid),
+          orientation: { heading: 0, pitch: CesiumMath.toRadians(-90), roll: 0 },
         })
       }
       // Cesium caches composed tiles; when the truth decode or a new refinement
@@ -396,7 +448,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
         arm(900)
       }
-      client.onReload = scheduleReload
+      client.onReload = () => {
+        walkTiles.clear()
+        scheduleReload()
+      }
       rebuildImageryRef.current = (nextGrid: boolean) => {
         if (!viewer) return
         viewer.imageryLayers.removeAll()
@@ -416,14 +471,18 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       }
       cleanupExtras.push(clearWarmTreePrims)
       if (entryHeightM > 5000) {
-        const aheadLat = entry.lat + 200 / 111320
-        const warmPos = Cartesian3.fromDegrees(entry.lon, aheadLat, Math.max(0, 1500), ellipsoid)
+        const aheadLat = entry.lat + 120 / 111320
+        const warmPos = Cartesian3.fromDegrees(entry.lon, aheadLat, Math.max(0, warmupGroundM + 2), ellipsoid)
         const frame = Transforms.eastNorthUpToFixedFrame(warmPos, ellipsoid)
         const warmScale = Matrix4.multiplyByScale(frame, new Cartesian3(12, 12, 12), new Matrix4())
         const colorAttr = { color: ColorGeometryInstanceAttribute.fromColor(Color.WHITE) }
-        const warmTrunk = new CylinderGeometry({ length: 1, topRadius: 0.02, bottomRadius: 0.032, vertexFormat: VertexFormat.POSITION_ONLY })
-        const warmCone = new CylinderGeometry({ length: 1, topRadius: 0.004, bottomRadius: 0.24, vertexFormat: VertexFormat.POSITION_ONLY })
-        const warmColorAppearance = new PerInstanceColorAppearance({ flat: true, translucent: false })
+        const warmTrunk = new CylinderGeometry({
+          length: 1, topRadius: 0.022, bottomRadius: 0.042, slices: 6, vertexFormat: VertexFormat.POSITION_AND_NORMAL,
+        })
+        const warmCone = new CylinderGeometry({
+          length: 1, topRadius: 0.002, bottomRadius: 0.24, slices: 8, vertexFormat: VertexFormat.POSITION_AND_NORMAL,
+        })
+        const warmColorAppearance = new PerInstanceColorAppearance({ flat: false, translucent: false })
         warmTreePrims.push(scene.primitives.add(new Primitive({
           geometryInstances: [
             new GeometryInstance({ geometry: warmTrunk, modelMatrix: warmScale, attributes: colorAttr }),
@@ -441,31 +500,96 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         })))
       }
       const cameraController = new ExploreCameraController(viewer)
-      // Ground-eye placement needs the refined surface height at a point; the
-      // globe's own pick/getHeight only see resident tiles and read nothing once
-      // the eye dips underground, so sample the worker's height field instead.
-      cameraController.setTerrainSampler(async (lon, lat) => {
-        const spanDeg = 0.6 / 111
-        const level = Math.min(18, Math.max(0, Math.round(Math.log2(360 / (2 * spanDeg)))))
-        const tilesX = 2 * 2 ** level
-        const tilesY = 2 ** level
-        const x = Math.min(tilesX - 1, Math.floor(((lon + 180) / 360) * tilesX))
-        const y = Math.min(tilesY - 1, Math.floor(((90 - lat) / 180) * tilesY))
-        const rect = scheme.tileXYToRectangle(x, y, level)
-        const n = 33
-        const field = await client.heights({
-          x, y, level, west: rect.west, south: rect.south, east: rect.east, north: rect.north, width: n, height: n,
+      // Long command flights cruise above the world's highest terrain; the
+      // metadata ceiling is relative to sea level like the worker's heights.
+      const ceilingMaxM = truthPalette(meta)?.max ?? meta.elevation_max_m
+      cameraController.setTerrainCeiling(
+        ceilingMaxM !== null && ceilingMaxM !== undefined
+          ? Math.max(0, ceilingMaxM - (meta.sea_level_m ?? 0))
+          : null,
+      )
+      // Ground placement / walking needs refined terrain heights at points.
+      // A small per-tile cache (33x33 worker height grid, world-anchored) keeps
+      // per-frame walking samples local and fast: cached tiles resolve in a
+      // microtask, missing tiles fetch once (waitRefine) and near-edge
+      // neighbours are prefetched so downhill/uphill walking follows the
+      // terrain smoothly instead of holding a stale height or clipping.
+      const walkN = 33
+      const walkTiles = new Map<string, Float32Array>()
+      const walkPending = new Map<string, Promise<Float32Array>>()
+      interface WalkTileSpec {
+        x: number; y: number; level: number
+        west: number; south: number; east: number; north: number
+        key: string
+      }
+      const walkLevel = Math.min(18, Math.max(0, Math.round(Math.log2(360 / (2 * (0.6 / 111))))))
+      const walkTilesX = 2 * 2 ** walkLevel
+      const walkTilesY = 2 ** walkLevel
+      const walkSpecAt = (x: number, y: number): WalkTileSpec => {
+        const wx = ((x % walkTilesX) + walkTilesX) % walkTilesX
+        const wy = Math.min(walkTilesY - 1, Math.max(0, y))
+        const rect = scheme.tileXYToRectangle(wx, wy, walkLevel)
+        return {
+          x: wx, y: wy, level: walkLevel,
+          west: CesiumMath.toDegrees(rect.west), south: CesiumMath.toDegrees(rect.south),
+          east: CesiumMath.toDegrees(rect.east), north: CesiumMath.toDegrees(rect.north),
+          key: `${wx},${wy},${walkLevel}`,
+        }
+      }
+      const walkTileSpec = (lonDeg: number, latDeg: number): WalkTileSpec => {
+        const x = Math.min(walkTilesX - 1, Math.max(0, Math.floor(((lonDeg + 180) / 360) * walkTilesX)))
+        const y = Math.min(walkTilesY - 1, Math.max(0, Math.floor(((90 - latDeg) / 180) * walkTilesY)))
+        return walkSpecAt(x, y)
+      }
+      const loadWalkTile = (spec: WalkTileSpec): Promise<Float32Array> => {
+        const cached = walkTiles.get(spec.key)
+        if (cached) return Promise.resolve(cached)
+        const pending = walkPending.get(spec.key)
+        if (pending) return pending
+        const task = client.heights({
+          x: spec.x, y: spec.y, level: spec.level,
+          west: spec.west * Math.PI / 180, south: spec.south * Math.PI / 180,
+          east: spec.east * Math.PI / 180, north: spec.north * Math.PI / 180,
+          width: walkN, height: walkN, waitRefine: true,
+        }).then(field => {
+          walkPending.delete(spec.key)
+          walkTiles.delete(spec.key)
+          walkTiles.set(spec.key, field)
+          if (walkTiles.size > 96) {
+            const oldest = walkTiles.keys().next().value
+            if (oldest !== undefined) walkTiles.delete(oldest)
+          }
+          return field
+        }).catch(error => {
+          walkPending.delete(spec.key)
+          throw error
         })
-        // Bilinear at the exact point (row 0 = north); a tile max would float the
-        // eye above saddles, a tile centre would miss the point on slopes.
-        const fx = CesiumMath.clamp(((lon - CesiumMath.toDegrees(rect.west)) / CesiumMath.toDegrees(rect.east - rect.west)) * (n - 1), 0, n - 1)
-        const fy = CesiumMath.clamp(((CesiumMath.toDegrees(rect.north) - lat) / CesiumMath.toDegrees(rect.north - rect.south)) * (n - 1), 0, n - 1)
-        const x0 = Math.floor(fx), y0 = Math.floor(fy)
-        const x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1)
-        const tx = fx - x0, ty = fy - y0
-        const h00 = field[y0 * n + x0], h10 = field[y0 * n + x1], h01 = field[y1 * n + x0], h11 = field[y1 * n + x1]
-        const value = (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty
-        return Number.isFinite(value) ? value : null
+        walkPending.set(spec.key, task)
+        return task
+      }
+      cameraController.setTerrainSampler(async (lon, lat) => {
+        const spec = walkTileSpec(lon, lat)
+        // Prefetch the tile(s) we are about to walk into when near an edge.
+        const fx = (lon - spec.west) / (spec.east - spec.west)
+        const fy = (spec.north - lat) / (spec.north - spec.south)
+        if (fx > 0.75) void loadWalkTile(walkSpecAt(spec.x + 1, spec.y)).catch(() => {})
+        else if (fx < 0.25) void loadWalkTile(walkSpecAt(spec.x - 1, spec.y)).catch(() => {})
+        if (fy > 0.75) void loadWalkTile(walkSpecAt(spec.x, spec.y + 1)).catch(() => {})
+        else if (fy < 0.25) void loadWalkTile(walkSpecAt(spec.x, spec.y - 1)).catch(() => {})
+        try {
+          const field = await loadWalkTile(spec)
+          const gx = CesiumMath.clamp((lon - spec.west) / (spec.east - spec.west) * (walkN - 1), 0, walkN - 1)
+          const gy = CesiumMath.clamp((spec.north - lat) / (spec.north - spec.south) * (walkN - 1), 0, walkN - 1)
+          const x0 = Math.floor(gx), y0 = Math.floor(gy)
+          const x1 = Math.min(walkN - 1, x0 + 1), y1 = Math.min(walkN - 1, y0 + 1)
+          const tx = gx - x0, ty = gy - y0
+          const h00 = field[y0 * walkN + x0], h10 = field[y0 * walkN + x1]
+          const h01 = field[y1 * walkN + x0], h11 = field[y1 * walkN + x1]
+          const value = (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty
+          return Number.isFinite(value) ? value : null
+        } catch {
+          return null
+        }
       })
       cameraController.setForceGround(entry.walk)
       cameraControllerRef.current = cameraController
@@ -475,25 +599,51 @@ export default function CesiumExplore(props: CesiumExploreProps) {
 
       // Vegetation scatter (P2 natural terrain): deterministic trees from the
       // worker rendered as batched Cesium geometry instances near the camera.
-      let treePrimitives: Primitive[] = []
+      // A double-buffered rebuild keeps the previous forest visible while the
+      // next one is built in chunks; scatter cells are world-anchored so common
+      // trees keep their exact positions across refresh requests.
+      let treeActive: Primitive[] = []
+      let treePending: Primitive[] = []
+      let treeBuild: { data: Float32Array; next: number; total: number; camPos: Cartesian3; target: Primitive[] } | null = null
       let treeRequestSeq = 0
+      let treeRequesting = false
       let lastTreeAt = 0
-      let lastTreeKey = ''
-      const clearTrees = () => {
+      let treeBuiltCenter: { lat: number; lon: number } | null = null
+      let treeBuiltRadiusKm = 0
+      const removePrimitives = (list: Primitive[]) => {
+        for (const p of list) scene.primitives.remove(p)
+        list.length = 0
+      }
+      const clearPendingTrees = () => {
         treeBuild = null
-        for (const p of treePrimitives) scene.primitives.remove(p)
-        treePrimitives = []
+        removePrimitives(treePending)
+      }
+      const clearTrees = () => {
+        clearPendingTrees()
+        removePrimitives(treeActive)
+        treeBuiltCenter = null
+        treeBuiltRadiusKm = 0
+        treeRequesting = false
+        treeRequestSeq++
       }
       cleanupExtras.push(clearTrees)
-      let treeBuild: { data: Float32Array; next: number; total: number; camPos: Cartesian3 } | null = null
       let treeGeoms: { trunk: CylinderGeometry; cone: CylinderGeometry; crown: EllipsoidGeometry } | null = null
       let treeColorAppearance: PerInstanceColorAppearance | null = null
       const TREE_CHUNK = 24
-      const rebuildTrees = (trees: Float32Array) => {
-        clearTrees()
+      const treeHash = (lon: number, lat: number, salt: number): number => {
+        const v = Math.sin(lon * 127.1 + lat * 311.7 + salt * 74.7) * 43758.5453
+        return v - Math.floor(v)
+      }
+      const rebuildTrees = (trees: Float32Array, center: { lat: number; lon: number }, radiusKm: number) => {
+        clearPendingTrees()
+        treeBuiltCenter = center
+        treeBuiltRadiusKm = radiusKm
         const n = Math.floor(trees.length / 6)
-        if (n <= 0) return
-        treeBuild = { data: trees, next: 0, total: n, camPos: viewer!.camera.positionWC.clone() }
+        if (n <= 0) {
+          removePrimitives(treeActive)
+          return
+        }
+        treeBuild = { data: trees, next: 0, total: n, camPos: viewer!.camera.positionWC.clone(), target: treePending }
       }
       /** Builds the next chunk of tree primitives; spread across frames so a
        *  fresh scatter (700 trees) does not block one long frame on landing. */
@@ -502,12 +652,19 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         if (!job) return
         if (!treeGeoms) {
           treeGeoms = {
-            trunk: new CylinderGeometry({ length: 1, topRadius: 0.02, bottomRadius: 0.032, vertexFormat: VertexFormat.POSITION_ONLY }),
-            cone: new CylinderGeometry({ length: 1, topRadius: 0.004, bottomRadius: 0.24, vertexFormat: VertexFormat.POSITION_ONLY }),
-            crown: new EllipsoidGeometry({ radii: new Cartesian3(0.24, 0.24, 0.22), vertexFormat: VertexFormat.POSITION_ONLY }),
+            trunk: new CylinderGeometry({
+              length: 1, topRadius: 0.022, bottomRadius: 0.042, slices: 6, vertexFormat: VertexFormat.POSITION_AND_NORMAL,
+            }),
+            cone: new CylinderGeometry({
+              length: 1, topRadius: 0.002, bottomRadius: 0.24, slices: 8, vertexFormat: VertexFormat.POSITION_AND_NORMAL,
+            }),
+            crown: new EllipsoidGeometry({
+              radii: new Cartesian3(0.24, 0.24, 0.22), stackPartitions: 8, slicePartitions: 10,
+              vertexFormat: VertexFormat.POSITION_AND_NORMAL,
+            }),
           }
         }
-        if (!treeColorAppearance) treeColorAppearance = new PerInstanceColorAppearance({ flat: true, translucent: false })
+        if (!treeColorAppearance) treeColorAppearance = new PerInstanceColorAppearance({ flat: false, translucent: false })
         const { trunk: trunkGeom, cone: coneGeom, crown: crownGeom } = treeGeoms
         const ell = scene.globe.ellipsoid
         const trunk: GeometryInstance[] = []
@@ -518,17 +675,33 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         const impostors = getTreeImpostors()
         const nearM = 320
         const camPos = job.camPos
-        const trunkColor = Color.fromBytes(96, 70, 48, 255)
         const end = Math.min(job.total, job.next + TREE_CHUNK)
+        const localMatrix = (
+          frame: Matrix4, angle: number, tx: number, ty: number, tz: number, sx: number, sy: number, sz: number,
+        ) => {
+          const rot = Matrix3.fromQuaternion(
+            Quaternion.fromAxisAngle(Cartesian3.UNIT_Z, angle, new Quaternion()),
+            new Matrix3(),
+          )
+          const local = Matrix4.fromRotationTranslation(rot, new Cartesian3(tx, ty, tz), new Matrix4())
+          Matrix4.multiplyByScale(local, new Cartesian3(sx, sy, sz), local)
+          return Matrix4.multiply(frame, local, new Matrix4())
+        }
         for (let i = job.next; i < end; i++) {
           const b = i * 6
           const lon = job.data[b], lat = job.data[b + 1], h = job.data[b + 2], size = job.data[b + 3]
           const kind = job.data[b + 4], tint = job.data[b + 5]
           const origin = Cartesian3.fromDegrees(lon, lat, h, ell)
           const frame = Transforms.eastNorthUpToFixedFrame(origin, ell)
+          const s1 = treeHash(lon, lat, 1)
+          const s2 = treeHash(lon, lat, 2)
+          const s3 = treeHash(lon, lat, 3)
+          const aspect = 0.78 + s1 * 0.48
+          const angle = s2 * Math.PI * 2
           if (Cartesian3.distance(origin, camPos) > nearM) {
             // Far LOD: crossed textured quad (view-independent impostor).
-            const model = Matrix4.multiplyByScale(frame, new Cartesian3(size, size, size), new Matrix4())
+            const hScale = size * (0.88 + s3 * 0.24)
+            const model = localMatrix(frame, angle, 0, 0, 0, hScale * aspect, hScale * aspect, hScale)
             if (kind > 0.5) {
               farConifer.push(new GeometryInstance({ geometry: impostors.conifer.geometry, modelMatrix: model }))
             } else {
@@ -536,31 +709,62 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             }
             continue
           }
-          const trunkH = size * 0.38
-          const mt = Matrix4.fromTranslation(new Cartesian3(0, 0, trunkH / 2))
-          Matrix4.multiplyByScale(mt, new Cartesian3(size, size, trunkH), mt)
+          const trunkH = size * 0.26
+          const trunkColor = Color.fromBytes(
+            Math.round(78 + s3 * 20), Math.round(58 + s3 * 14), Math.round(40 + s3 * 10), 255,
+          )
           trunk.push(new GeometryInstance({
-            geometry: trunkGeom, modelMatrix: Matrix4.multiply(frame, mt, new Matrix4()),
+            geometry: trunkGeom,
+            modelMatrix: localMatrix(frame, angle, 0, 0, trunkH / 2, size * 0.9 * aspect, size * 0.9 * aspect, trunkH),
             attributes: { color: ColorGeometryInstanceAttribute.fromColor(trunkColor) },
           }))
-          const leaf = kind > 0.5
-            ? Color.fromBytes(Math.round(48 + tint * 14), Math.round(110 + tint * 22), Math.round(62 + tint * 10), 255)
-            : Color.fromBytes(Math.round(92 + tint * 22), Math.round(156 + tint * 30), Math.round(68 + tint * 14), 255)
           if (kind > 0.5) {
-            const crownH = size * 0.78
-            const mc = Matrix4.fromTranslation(new Cartesian3(0, 0, trunkH + crownH * 0.46))
-            Matrix4.multiplyByScale(mc, new Cartesian3(size, size, crownH), mc)
-            conifer.push(new GeometryInstance({
-              geometry: coneGeom, modelMatrix: Matrix4.multiply(frame, mc, new Matrix4()),
-              attributes: { color: ColorGeometryInstanceAttribute.fromColor(leaf) },
-            }))
+            // Conifer: three overlapping bough tiers, darker and narrower upward.
+            const crownH = size - trunkH
+            const tiers = [
+              { base: 0.0, ht: 0.54, w: 1.0, tone: 0 },
+              { base: 0.28, ht: 0.44, w: 0.78, tone: 1 },
+              { base: 0.52, ht: 0.48, w: 0.56, tone: 2 },
+            ]
+            for (const tier of tiers) {
+              const tierH = crownH * tier.ht
+              const tierW = size * tier.w * aspect
+              const zc = trunkH + crownH * tier.base + tierH * 0.5
+              const leaf = Color.fromBytes(
+                Math.round(36 + tint * 10 + tier.tone * 4),
+                Math.round(84 + tint * 20 + tier.tone * 7),
+                Math.round(52 + tint * 10 + tier.tone * 3),
+                255,
+              )
+              conifer.push(new GeometryInstance({
+                geometry: coneGeom,
+                modelMatrix: localMatrix(frame, angle, 0, 0, zc, tierW, tierW, tierH),
+                attributes: { color: ColorGeometryInstanceAttribute.fromColor(leaf) },
+              }))
+            }
           } else {
-            const mc = Matrix4.fromTranslation(new Cartesian3(0, 0, trunkH + size * 0.2))
-            Matrix4.multiplyByScale(mc, new Cartesian3(size, size, size * 1.05), mc)
-            broadleaf.push(new GeometryInstance({
-              geometry: crownGeom, modelMatrix: Matrix4.multiply(frame, mc, new Matrix4()),
-              attributes: { color: ColorGeometryInstanceAttribute.fromColor(leaf) },
-            }))
+            // Broadleaf: three overlapping crown lobes of varied widths.
+            const leafBase = [
+              Math.round(70 + tint * 20 + s3 * 12),
+              Math.round(116 + tint * 26 + s3 * 14),
+              Math.round(50 + tint * 12 + s3 * 8),
+            ]
+            const lobe = (tx: number, ty: number, tz: number, w: number, h: number, shade: number) => {
+              const leaf = Color.fromBytes(
+                Math.max(0, Math.min(255, leafBase[0] + shade)),
+                Math.max(0, Math.min(255, leafBase[1] + shade)),
+                Math.max(0, Math.min(255, leafBase[2] + Math.round(shade * 0.5))),
+                255,
+              )
+              broadleaf.push(new GeometryInstance({
+                geometry: crownGeom,
+                modelMatrix: localMatrix(frame, angle, tx, ty, tz, w * aspect, w * aspect * (0.88 + s3 * 0.22), h),
+                attributes: { color: ColorGeometryInstanceAttribute.fromColor(leaf) },
+              }))
+            }
+            lobe(0, 0, trunkH + size * 0.38, size * 1.05, size * 1.25, 6)
+            lobe(size * 0.23, size * 0.1, trunkH + size * 0.28, size * 0.76, size * 0.82, -10)
+            lobe(-size * 0.2, -size * 0.14, trunkH + size * 0.46, size * 0.68, size * 0.74, 8)
           }
         }
         const appearance = treeColorAppearance
@@ -568,19 +772,25 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           if (!instances.length) return
           const prim = new Primitive({ geometryInstances: instances, appearance, asynchronous: false, allowPicking: false })
           scene.primitives.add(prim)
-          treePrimitives.push(prim)
+          job.target.push(prim)
         }
         add(trunk); add(conifer); add(broadleaf)
         const addFar = (instances: GeometryInstance[], farAppearance: MaterialAppearance) => {
           if (!instances.length) return
           const prim = new Primitive({ geometryInstances: instances, appearance: farAppearance, asynchronous: false, allowPicking: false })
           scene.primitives.add(prim)
-          treePrimitives.push(prim)
+          job.target.push(prim)
         }
         addFar(farBroad, impostors.broad.appearance)
         addFar(farConifer, impostors.conifer.appearance)
         job.next = end
-        if (job.next >= job.total) treeBuild = null
+        if (job.next >= job.total) {
+          const finished = job.target
+          removePrimitives(treeActive)
+          treeActive = finished
+          if (treePending === finished) treePending = []
+          treeBuild = null
+        }
       }
 
       const detector = createOvershootDetector()
@@ -650,27 +860,38 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         cameraController.update(Math.min(0.1, delta / 1000))
         skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current)
         stepTreeBuild()
-        // Refresh the near-camera tree scatter (deterministic, world-anchored).
-        if (now - lastTreeAt > 700) {
+        // Refresh the near-camera tree scatter only when the camera leaves the
+        // hysteresis window or zooms across a radius band; world-cell scatter
+        // keeps common trees identical while the double buffer avoids gaps.
+        if (now - lastTreeAt > 400) {
           lastTreeAt = now
           const carto0 = viewer!.camera.positionCartographic
           const agl = cameraController.aglM
           const clat = CesiumMath.toDegrees(carto0.latitude)
           const clon = CesiumMath.toDegrees(carto0.longitude)
           if (agl < 2500) {
-            const radiusKm = Math.max(0.25, Math.min(2.4, agl * 0.0035 + 0.25))
-            const cellDeg = Math.max(0.002, radiusKm / 111 * 0.5)
-            const ckey = `${Math.round(clat / cellDeg)}|${Math.round(clon / cellDeg)}|${radiusKm.toFixed(2)}`
-            if (ckey !== lastTreeKey) {
-              lastTreeKey = ckey
-              const seq = ++treeRequestSeq
-              void client.vegetation({ lat: clat, lon: clon, radiusKm, count: 700 }).then(trees => {
-                if (cancelled || seq !== treeRequestSeq) return
-                rebuildTrees(trees)
-              }).catch(() => { /* decorative; ignore */ })
+            const desiredRadiusKm = Math.max(0.25, Math.min(2.4, agl * 0.0035 + 0.25))
+            let need = !treeBuiltCenter
+            if (treeBuiltCenter) {
+              const dLat = (clat - treeBuiltCenter.lat) * 110.57
+              const dLon = (clon - treeBuiltCenter.lon) * 111.32 * Math.max(0.05, Math.cos(clat * Math.PI / 180))
+              const movedKm = Math.hypot(dLat, dLon)
+              need = movedKm > Math.max(0.12, treeBuiltRadiusKm * 0.45)
+                || desiredRadiusKm > treeBuiltRadiusKm * 1.35
+                || desiredRadiusKm < treeBuiltRadiusKm * 0.72
             }
-          } else if (treePrimitives.length || treeBuild) {
-            lastTreeKey = ''
+            if (need && !treeRequesting) {
+              treeRequesting = true
+              const seq = ++treeRequestSeq
+              const center = { lat: clat, lon: clon }
+              void client.vegetation({ lat: clat, lon: clon, radiusKm: desiredRadiusKm, count: 700 }).then(trees => {
+                if (cancelled || seq !== treeRequestSeq) return
+                rebuildTrees(trees, center, desiredRadiusKm)
+              }).catch(() => { /* decorative; ignore */ }).finally(() => {
+                if (seq === treeRequestSeq) treeRequesting = false
+              })
+            }
+          } else if (treeActive.length || treePending.length || treeBuild) {
             clearTrees()
           }
         }
@@ -809,8 +1030,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         </p>
       )}
       {debug && hud && <ExploreDebugHud data={hud} grid={grid} onToggleGrid={() => setGrid(!grid)} />}
-      {!props.cleanMode && skyEnabled && skyResult && (
-        <div className="pointer-events-auto absolute bottom-2 right-3 z-[465] w-[min(780px,calc(100%-1.5rem))] rounded-lg border border-space-border bg-space-panel/90 px-3 py-1.5 backdrop-blur">
+      {!props.cleanMode && props.timeOpen && skyEnabled && skyResult && (
+        <div className="pointer-events-auto absolute right-3 top-2 z-[465] w-[min(780px,calc(100%-1.5rem))] rounded-lg border border-space-border bg-space-panel/90 px-3 py-1.5 shadow-lg backdrop-blur">
           <SkyTimeControl
             time={skyTime}
             solarDayDays={skyResult.solar_day_days}
@@ -819,7 +1040,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         </div>
       )}
       {!props.cleanMode && skyEnabled && !skyResult && skyError && (
-        <div className="pointer-events-auto absolute bottom-2 right-3 z-[465] max-w-[min(34rem,calc(100%-1.5rem))] rounded-lg border border-amber-400/40 bg-space-panel/95 px-3 py-2 text-xs text-amber-200"
+        <div className="pointer-events-auto absolute right-3 top-2 z-[465] max-w-[min(34rem,calc(100%-1.5rem))] rounded-lg border border-amber-400/40 bg-space-panel/95 px-3 py-2 text-xs text-amber-200"
           title={skyError}>
           {skyError.includes('spin_axis_ecliptic_longitude_deg')
             ? t('explore.skyNoSpinAxis')

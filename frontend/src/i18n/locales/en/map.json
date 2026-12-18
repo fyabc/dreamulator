@@ -1292,12 +1292,12 @@
     },
     "regimeHelp": {
       "space": "Space (camera free around the planet): left-drag spins the planet, wheel zooms toward the cursor, double-click ground to fly there and set it as the observer. Zooming below ~1500 km enters orbit around the retained observer point (or the screen-centre ground point when there is no observer yet or the camera has moved far away).",
-      "orbit": "Orbit (observer at a ground point, third-person): left-drag orbits the ground point, wheel zooms toward the cursor, middle / Ctrl+left / right drag pans the target, double-click sets the target and closes in. V or the top-bar First-person button returns to hover in place; below ~140 m AGL it automatically becomes hover; wheeling out past ~2000 km radius enters space and keeps the observer point; L or the top-bar Land button flies down to the ground and faces the horizon.",
-      "ground": "Ground (observer standing on the surface, first-person): left-drag looks around in place, WASD / arrows walk, Shift sprints; the wheel only zooms the view (20–160°), never height; V enters orbit around the current observer; Space taps to jump, double-taps switch to hover (raised to ~5 m), holds past 5 m switch to hover. Eye height ~1.7 m.",
-      "fly": "Hover (observer hovering above the ground, first-person): left-drag looks, WASD moves (speed grows with height above ground, capped ~2000 m/s), hold Space to ascend, hold Shift to descend; V enters orbit around the observer; L, double-tap Space or the top-bar Land button flies down to the ground and faces the horizon; rising past 150 m AGL enters orbit and descending within 2 m lands automatically; the wheel only zooms the view and never changes height."
+      "orbit": "Orbit (observer at a ground point, third-person): left-drag orbits the ground point, wheel zooms toward the cursor, middle / Ctrl+left / right drag pans the target, double-click sets the target and closes in. V or the top-bar First-person button returns to hover in place; below ~140 m AGL it automatically becomes hover; wheeling out past ~2000 km radius enters space and keeps the observer point; L or the top-bar Land button flies down to the ground and tilts up above the slope ahead so the sky stays visible.",
+      "ground": "Ground (observer standing on the surface, first-person): left-drag looks around in place, WASD / arrows walk, Shift sprints; the wheel only zooms the view (20–100°), never height; V enters orbit around the current observer; Space taps to jump, double-taps switch to hover (raised to ~5 m), holds past 5 m switch to hover. Eye height ~1.7 m.",
+      "fly": "Hover (observer hovering above the ground, first-person): left-drag looks, WASD moves (speed grows with height above ground, capped ~2000 m/s), hold Space to ascend, hold Shift to descend; V enters orbit around the observer; L, double-tap Space or the top-bar Land button flies down to the ground and tilts up above the slope ahead so the sky stays visible; rising past 150 m AGL enters orbit and descending within 2 m lands automatically; the wheel only zooms the view and never changes height."
     },
     "land": "Land",
-    "landHint": "Land on the ground (L): fly down to the surface and face the horizon",
+    "landHint": "Land on the ground (L): fly down to the surface and tilt up above the slope ahead to keep the sky visible",
     "pos": {
       "lon": "lon",
       "lat": "lat",
@@ -1310,6 +1310,8 @@
     "firstPerson": "First person",
     "firstPersonHint": "Return to first person (V): switch from orbit to hover in place",
     "skyNoSpinAxis": "True sky and time axis unavailable: this body has no authored spin-axis azimuth (spin_axis_ecliptic_longitude_deg); the ephemeris refuses to guess.",
-    "skyUnavailable": "Could not load the sky ephemeris."
+    "skyUnavailable": "Could not load the sky ephemeris.",
+    "time": "Time",
+    "timeHint": "Toggle time controls: epoch days, clock, playback speed and real-sky lighting"
   }
 }

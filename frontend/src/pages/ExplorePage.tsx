@@ -104,7 +104,9 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   // no tile delete); jump flies the camera to the tile centre, jump-ground lands
   // right on the tile centre in ground mode.
   const [repoOpen, setRepoOpen] = useState(false)
+  const [timeOpen, setTimeOpen] = useState(false)
   const [repoTier, setRepoTier] = useState(tier)
+  const skyPossible = Boolean(catalog?.bodies?.some(body => body.id === planet))
   const [regime, setRegime] = useState<'space' | 'orbit' | 'ground' | 'fly'>('space')
   const [landSeq, setLandSeq] = useState(0)
   const [firstPersonSeq, setFirstPersonSeq] = useState(0)
@@ -160,8 +162,20 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
             {t('explore.land')}
           </button>
         )}
+        {skyPossible && (
+          <button type="button" aria-expanded={timeOpen}
+            onClick={() => { setTimeOpen(open => !open); setRepoOpen(false) }}
+            title={t('explore.timeHint')}
+            className={`rounded border px-2 py-1 text-xs transition-colors ${
+              timeOpen
+                ? 'border-neon-cyan/60 bg-neon-cyan/15 text-neon-cyan'
+                : 'border-space-border text-gray-300 hover:border-gray-500 hover:text-gray-100'
+            }`}>
+            {t('explore.time')}
+          </button>
+        )}
         <button type="button" aria-expanded={repoOpen}
-          onClick={() => setRepoOpen(open => !open)}
+          onClick={() => { setRepoOpen(open => !open); setTimeOpen(false) }}
           title={t('packs.repo.openHint')}
           className={`rounded border px-2 py-1 text-xs transition-colors ${
             repoOpen
@@ -196,6 +210,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         walk={walk} debug={debug && !cleanMode} cleanMode={cleanMode}
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
         observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}
+        timeOpen={timeOpen}
         jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
         onCameraChange={onCamera}
         onZoomOutPastMin={zoomOutToRegion} onRegimeChange={setRegime} />
