@@ -297,9 +297,21 @@ function buildMips(values: Float32Array, width: number, height: number, spanKm: 
   return mips
 }
 
-/** Bilinear sample of the mip whose cell size best matches the tile footprint
- *  (area-averaged outline at coarse tiles; native window near the ground). */
-function windowAt(window: RefinedWindow, lon: number, lat: number, footprintKm = 0): number {
+/** Catmull-Rom cubic interpolation across four samples at unit spacing. */
+function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t
+  const t3 = t2 * t
+  return 0.5 * (2 * p1 + (-p0 + p2) * t
+    + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
+    + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+}
+
+/** Sample of the mip whose cell size best matches the tile footprint
+ *  (area-averaged outline at coarse tiles; native window near the ground).
+ *  Bilinear by default; `cubic` uses Catmull-Rom so slopes stay continuous
+ *  across DEM cell boundaries (a piecewise-linear surface makes normals jump
+ *  at every grid line, visible as a net/facet pattern at close range). */
+function windowAt(window: RefinedWindow, lon: number, lat: number, footprintKm = 0, cubic = false): number {
   let mip = window.mips[0]
   if (footprintKm > mip.cellKm && window.mips.length > 1) {
     let best = Infinity
@@ -318,14 +330,31 @@ function windowAt(window: RefinedWindow, lon: number, lat: number, footprintKm =
   if (col < 0 || row < 0 || col > mip.width - 1 || row > mip.height - 1) return NaN
   const x0 = Math.floor(col)
   const y0 = Math.floor(row)
-  const x1 = Math.min(mip.width - 1, x0 + 1)
-  const y1 = Math.min(mip.height - 1, y0 + 1)
   const tx = col - x0
   const ty = row - y0
-  const at = (x: number, y: number) => mip.values[y * mip.width + x]
-  const top = at(x0, y0) * (1 - tx) + at(x1, y0) * tx
-  const bottom = at(x0, y1) * (1 - tx) + at(x1, y1) * tx
-  return top * (1 - ty) + bottom * ty
+  const mw = mip.width
+  const mh = mip.height
+  const at = (x: number, y: number) => mip.values[y * mw + x]
+  if (!cubic) {
+    const x1 = Math.min(mw - 1, x0 + 1)
+    const y1 = Math.min(mh - 1, y0 + 1)
+    const top = at(x0, y0) * (1 - tx) + at(x1, y0) * tx
+    const bottom = at(x0, y1) * (1 - tx) + at(x1, y1) * tx
+    return top * (1 - ty) + bottom * ty
+  }
+  const xm1 = x0 > 0 ? x0 - 1 : 0
+  const x1 = x0
+  const x2 = x0 + 1 < mw ? x0 + 1 : mw - 1
+  const x3 = x2 + 1 < mw ? x2 + 1 : mw - 1
+  const ym1 = y0 > 0 ? y0 - 1 : 0
+  const y1 = y0
+  const y2 = y0 + 1 < mh ? y0 + 1 : mh - 1
+  const y3 = y2 + 1 < mh ? y2 + 1 : mh - 1
+  const rowM1 = catmullRom(at(xm1, ym1), at(x1, ym1), at(x2, ym1), at(x3, ym1), tx)
+  const row0 = catmullRom(at(xm1, y1), at(x1, y1), at(x2, y1), at(x3, y1), tx)
+  const row1 = catmullRom(at(xm1, y2), at(x1, y2), at(x2, y2), at(x3, y2), tx)
+  const row2 = catmullRom(at(xm1, y3), at(x1, y3), at(x2, y3), at(x3, y3), tx)
+  return catmullRom(rowM1, row0, row1, row2, ty)
 }
 
 async function acquireRepoSlot(): Promise<void> {
@@ -420,9 +449,9 @@ async function refinedWindows(job: TileMessage): Promise<RefinedWindow[]> {
   return windows.filter((w): w is RefinedWindow => w !== null)
 }
 
-function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprintKm = 0): number {
+function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprintKm = 0, cubic = false): number {
   for (const window of windows) {
-    const h = windowAt(window, lon, lat, footprintKm)
+    const h = windowAt(window, lon, lat, footprintKm, cubic)
     if (Number.isFinite(h)) return h
   }
   return NaN
@@ -448,7 +477,9 @@ async function heights(job: TileMessage): Promise<Float32Array> {
     const lat = (job.north - j * dLat) * 180 / Math.PI
     for (let i = 0; i < job.width; i++) {
       const lon = (job.west + i * dLon) * 180 / Math.PI
-      let h = refined.length ? refinedAt(refined, lon, lat, tileSpanKm(job) / Math.max(1, job.width - 1)) : NaN
+      // Cubic sampling keeps the derived vertex normals C1-smooth instead of
+      // showing the DEM cell grid as flat facets at close range.
+      let h = refined.length ? refinedAt(refined, lon, lat, tileSpanKm(job) / Math.max(1, job.width - 1), true) : NaN
       if (Number.isFinite(h)) refinedSamples++
       else h = smoothHeight(lon, lat, tileSpanKm(job) / (job.width - 1))
       const value = Math.max(h, seaLevelM) - seaLevelM
@@ -992,7 +1023,7 @@ function vegetationScatter(lat: number, lon: number, radiusKm: number, count: nu
       if (!spec || spec.density <= 0) continue
       const accept = hash2(gi * 11 + 3, gj * 17 + 5) * 0.5 + 0.5
       if (accept > spec.density) continue
-      let height = refined.length ? refinedAt(refined, pLon, pLat) : NaN
+      let height = refined.length ? refinedAt(refined, pLon, pLat, 0, true) : NaN
       if (!Number.isFinite(height)) height = smoothHeight(pLon, pLat, 0.03)
       const size = spec.height * (0.72 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.6)
       const tint = hash2(gi * 23 + 13, gj * 29 + 17)
