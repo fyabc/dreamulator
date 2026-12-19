@@ -775,6 +775,11 @@ export const staticApi = {
     return result
   },
 
+  nativeTerrainUrl: (world: string, planet: string, asset: string, branch?: string | null) => {
+    const scope = branch ? `/branches/${encodeURIComponent(branch)}` : ''
+    return `${DATA_BASE}/worlds/${encodeURIComponent(world)}${scope}/maps/${encodeURIComponent(planet)}/terrain-pyramid/${asset}`
+  },
+
   getElevationBlob: async (name: string, planetId: string, branch?: string | null) => {
     const project = await browserProject(name)
     if (project) {

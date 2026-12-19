@@ -4,6 +4,14 @@
  */
 
 import type { PaletteTables } from '../map/surfaceComposer'
+import type { NativeManifest } from '../../td-core/nativeSurface'
+import type { BrowserRepositoryTile } from '../packs/browserRefinementTiles'
+
+export interface ExploreRefinementSources {
+  browserTiles: BrowserRepositoryTile[]
+  preferBrowser: boolean
+  native?: { manifest: NativeManifest; url: string; revision: string }
+}
 
 export interface ExploreCellChannels {
   ids: Uint32Array
@@ -39,6 +47,7 @@ export interface ExploreInitMessage {
   repoUrl: string | null
   /** Repository status endpoint (coverage boxes), or null in static mode. */
   statusUrl: string | null
+  sources: ExploreRefinementSources
   tier: string
 }
 

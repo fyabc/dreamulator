@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useCrossScaleZoomStore } from '../../stores/crossScaleZoomSettings'
 import { spanToHeightKm } from '../map/crossScaleZoom'
+import { useDeveloperMode } from '../../stores/devModeStore'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
@@ -26,6 +27,7 @@ import RegionMapWorkspace from './RegionMapWorkspace'
 import RegionLayerPanel, { RegionFieldLegend } from './RegionLayerPanel'
 import { browserRegionResults, browserResultTier, currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { browserTileCorners } from './browserRefinementTiles'
+import { nativeCoverage } from './nativeRefinementWindow'
 import { regionContextWindow } from './packCoords'
 import { elevationBlobKey, useRegionElevation, type ElevationInput } from './useRegionElevation'
 import { useLocalRegionJob } from './useLocalRegionJob'
@@ -86,6 +88,8 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const window = useMemo(() => regionPackWindow({ lat, lon, spanKm, spanKmY }, radiusKm), [lat, lon, spanKm, spanKmY, radiusKm])
   const contextWindow = useMemo(() => regionContextWindow(window), [window])
   const meta = useQuery({ queryKey: ['mapMeta', world, planet, branch], queryFn: () => api.getMapMeta(world, planet, branch), retry: false })
+  const { enabled: developerMode } = useDeveloperMode()
+  const nativeTerrain = developerMode && !searchParams.get('climateResult') ? meta.data?.native_refinement : undefined
   // Sample the elevation truth (8K) when the world has one; the 4K exchange
   // raster repeats the model grid and is only the fallback.
   const elevationSource = useRegionElevationSource(meta.data, world, planet, branch)
@@ -202,8 +206,8 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const [repoTab, setRepoTab] = useState<'tiles' | 'conditioning'>('tiles')
   const [frameAction, setFrameAction] = useState<FrameAction | null>(null)
   const packControl = useRef<PackMapControl | null>(null)
-  const { raster: repoRaster, preferBrowser, inventory } = useRefinementWindow(
-    { world, planet, branch, climateResult }, window, selectedTier, browserTiles, preview?.raster)
+  const { raster: repoRaster, preferBrowser, inventory, native } = useRefinementWindow(
+    { world, planet, branch, climateResult }, window, selectedTier, browserTiles, preview?.raster, nativeTerrain?.revision)
   const fixedTiles = useMemo(() => (inventory.data ?? []).filter(tile => tile.radiusKm === window.radiusKm),
     [inventory.data, window.radiusKm])
   const condTier = selectedTier.startsWith('cond-') ? selectedTier.slice(5) : null
@@ -229,12 +233,12 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     ...conditions.fields,
     terrain: { source: 'grid' as const, raster: conditionElevation, loading: false, failed: false },
   } : conditions.fields
-  // The inspector samples the same persisted product as the map.
+  // The inspector reads the exact authority even where the picture blends levels.
   const repoRefined = !conditions.layer && (selectedTier === '90m' || selectedTier === '30m')
     ? repoRaster.data : undefined
   const tierRaster = condTier !== null
     ? condRaster.data ?? null
-    : selectedTier !== 'truth' ? repoRaster.data ?? null : null
+    : selectedTier !== 'truth' ? repoRaster.data?.displayRaster ?? repoRaster.data ?? null : null
   const [showRefined, setShowRefined] = useState(false)
   const [graticule, setGraticule] = useState(0)
   const [tileGridOpacity, setTileGridOpacity] = useState(0)
@@ -291,8 +295,10 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
       [repoStatus90.data, '90m'],
       [repoStatus30.data, '30m'],
     ] as const) {
-      if (!data) continue
-      for (const chart of data.charts) {
+      if (native.data) {
+        for (const box of nativeCoverage(native.data.manifest, tier)) addBox(box, tierColors[tier])
+      }
+      for (const chart of data?.charts ?? []) {
         for (const box of chart.tile_boxes) {
           addBox(box, tierColors[tier])
         }
@@ -302,11 +308,15 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
       boxes.push({ color: tierColors[tile.tier], corners: browserTileCorners(tile) })
     }
     return { boxes, grid, gridOpacity: tileGridOpacity, tintOpacity: tierTintOpacity }
-  }, [repoTab, selectedTier, staticMode, repoStatus90.data, repoStatus30.data, repoStatusBrowser.data, fixedTiles, tileGridOpacity, tierTintOpacity])
+  }, [repoTab, selectedTier, staticMode, repoStatus90.data, repoStatus30.data, repoStatusBrowser.data, fixedTiles, native.data, tileGridOpacity, tierTintOpacity])
   const original = savedRasters.data?.original ?? shown?.raster
   const showingResult = Boolean(current) && showRefined &&
     (!!result?.pack || (!!result && selectedTier === browserResultTier(result)))
-  const displayed = (showingResult ? refined : tierRaster ?? original) ?? null
+  const waitingForPublishedTier = nativeTerrain && (selectedTier === '90m' || selectedTier === '30m') &&
+    !native.isError && !repoRaster.isError && (native.isPending || repoRaster.isPending)
+  // The preview keeps its previous picture and geographic registration while
+  // the requested layer arrives. The regular raster is the settled fallback.
+  const displayed = (showingResult ? refined : waitingForPublishedTier ? null : tierRaster ?? original) ?? null
   // The picture on screen belongs to the current selection or to the one kept
   // from before a move; each is registered on its own selection.
   const displayedWindow = fieldLayer ? conditionWindow
@@ -342,8 +352,10 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     if (km < 1) return `${Math.round(km * 1000)}m`
     return km >= 10 || Math.abs(km - Math.round(km)) < 0.15 ? `${Math.round(km)}km` : `${km.toFixed(1)}km`
   })()
-  const tiles90 = (repoStatus90.data?.total_tiles ?? 0) + fixedTiles.filter(tile => tile.tier === '90m').length
-  const tiles30 = (repoStatus30.data?.total_tiles ?? 0) + fixedTiles.filter(tile => tile.tier === '30m').length
+  const tiles90 = (repoStatus90.data?.total_tiles ?? 0) + fixedTiles.filter(tile => tile.tier === '90m').length +
+    (nativeTerrain?.tiles['90m'] ?? 0)
+  const tiles30 = (repoStatus30.data?.total_tiles ?? 0) + fixedTiles.filter(tile => tile.tier === '30m').length +
+    (nativeTerrain?.tiles['30m'] ?? 0)
   const selectTier = useCallback((next: string) => {
     setShowRefined(false)
     if (preferBrowser) {
@@ -393,8 +405,8 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     return {
       kind: 'terrain',
       value: selectedTier,
-      pending: selectedTier !== 'truth' && (condTier ? condRaster.isFetching : repoRaster.isFetching),
-      failed: selectedTier !== 'truth' && (condTier ? condRaster.isError : repoRaster.isError),
+      pending: selectedTier !== 'truth' && (condTier ? condRaster.isFetching : native.isFetching || repoRaster.isFetching),
+      failed: selectedTier !== 'truth' && (condTier ? condRaster.isError : native.isError || repoRaster.isError),
       onChange: selectTier,
       options: [
         {
@@ -411,7 +423,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
         tierOption('30m'),
       ],
     }
-  }, [elevation, elevationSource.truth, shown, meta.data, selectedTier, repoRaster.isFetching, repoRaster.isError,
+  }, [elevation, elevationSource.truth, shown, meta.data, selectedTier, native.isFetching, native.isError, repoRaster.isFetching, repoRaster.isError,
     condTier, condRaster.isFetching, condRaster.isError, repoStatus90.data, repoStatus30.data, repoStatusBrowser.data,
     truthResLabel, staticMode, tiles90, tiles30, browserTiles, temporary, fieldLayer, selectTier, t])
   // A copied address may name a tier this world cannot show (no tiles, or no
@@ -544,17 +556,18 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     syncParams({ tier: writtenTier, layer: null })
   }, [writtenTier, localJob?.id, queryClient, world, planet, branch, syncParams])
 
+  const exploreParams = new URLSearchParams({ world, planet, radius: String(radiusKm),
+    lat: String(lat), lon: String(lon), height: spanToHeightKm(spanKm).toFixed(3),
+    tier: selectedTier === '30m' ? '30m' : '90m' })
+  if (branch) exploreParams.set('branch', branch)
+  if (climateResult) exploreParams.set('climateResult', climateResult)
+  const explorePath = `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${exploreParams}`
+
   return (
       <RegionMapWorkspace backTo={globalReturn} backLabel={t('regionWindow.back')}
         subtitle={t('regionWindow.summary', { lat, lon, spanKm, spanKmY: spanY })}
         tools={
-          <Link to={(() => {
-            const params = new URLSearchParams({ world, planet, radius: String(radiusKm),
-              lat: String(lat), lon: String(lon), height: spanToHeightKm(spanKm).toFixed(3),
-              tier: selectedTier === '30m' ? '30m' : '90m' })
-            if (branch) params.set('branch', branch)
-            return `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${params}`
-          })()}
+          <Link to={explorePath}
             title={t('packs.entry.exploreHint')}
             className="atlas-tool-button min-h-11 gap-1.5 px-2.5 text-xs focus-visible:outline focus-visible:outline-neon-cyan lg:min-h-9">
             <AtlasIcon name="terrain" className="size-4" />
@@ -597,6 +610,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
           <RefinementRepoPanel world={world} planet={planet} branch={branch} lat={lat} lon={lon} spanKm={spanKm} spanKmY={spanY}
             tier={selectedTier === '30m' || selectedTier === 'cond-30m' ? '30m' : '90m'}
             browserTiles={fixedTiles}
+            nativeManifest={native.data?.manifest}
             onTierChange={selectTier}
             onJump={(jumpLat, jumpLon, jumpSpan) => onSelectionChange?.({ lat: jumpLat, lon: jumpLon, spanKm: jumpSpan })}
             onPrepare={staticMode ? prepareBrowserConditioning : undefined}
@@ -700,13 +714,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
           loading={fieldLayer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
           rivers={null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover} onLockPoint={setPin}
           onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined}
-          onZoomInPastMax={regionToExplore ? () => {
-            const params = new URLSearchParams({ world, planet, radius: String(radiusKm),
-              lat: String(lat), lon: String(lon), height: spanToHeightKm(spanKm).toFixed(3),
-              tier: selectedTier === '30m' ? '30m' : '90m' })
-            if (branch) params.set('branch', branch)
-            navigate(`/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${params}`)
-          } : undefined}
+          onZoomInPastMax={regionToExplore ? () => navigate(explorePath) : undefined}
           onSelectionChange={onSelectionChange} selectionLocked={refining}
           onFrameAction={setFrameAction} controlRef={packControl}
           onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />

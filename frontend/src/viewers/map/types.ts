@@ -27,6 +27,7 @@ export interface MapMetadata {
   pipeline_version?: string | null
   koppen?: KoppenProduct
   browser_heightmap?: true
+  native_refinement?: { revision: string; tiles: { '90m': number; '30m': number } }
   elevation_import?: {
     source_resolution: number[]
     output_resolution: number[]

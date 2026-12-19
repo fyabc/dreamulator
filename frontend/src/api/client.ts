@@ -656,6 +656,12 @@ const readApi = {
           `/worlds/${name}/maps/${planetId}/meta${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),
 
+  nativeTerrainUrl: (world: string, planet: string, asset: string, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.nativeTerrainUrl(world, planet, asset, branch)
+    const query = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+    return `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/terrain-pyramid/${asset}${query}`
+  },
+
   getElevationBlob: (name: string, planetId: string, branch?: string | null) =>
     isStaticMode()
       ? staticApi.getElevationBlob(name, planetId, branch)

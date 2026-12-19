@@ -9,6 +9,7 @@ context is unavailable.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -733,6 +734,64 @@ def test_export_map_data_drops_stale_display(export_static: Any, tmp_path: Path)
     export_static._export_map_data(world, out, branch=None)
 
     assert not (out / "planet_x" / "display").exists()
+
+
+def test_native_terrain_scope_and_revision_match_api(
+    export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from dreamulator.api_routes import maps
+    from dreamulator.world_manager import WorldManager
+
+    world = tmp_path / "test-world"
+    _build_world(world)
+    planet = world / "maps" / "planet_x"
+    _write_yaml(planet / "map.yaml", {"planet_id": "planet_x"})
+    (planet / "elevation.png").write_bytes(b"png")
+    truth = {"width": 8, "height": 4, "radius_km": 6371, "sha256": "a" * 64}
+    _write(planet / "terrain" / "truth.json", json.dumps(truth))
+    pyramid = planet / "refinement" / "terrain-pyramid"
+    payload = np.array([42], dtype="<f4").tobytes()
+    digest = hashlib.sha256(payload).hexdigest()
+    asset = f"assets/{digest}.f32"
+    (pyramid / "assets").mkdir(parents=True)
+    (pyramid / asset).write_bytes(payload)
+    record = {"path": asset, "sha256": digest, "level": "90m", "state": "adopted"}
+    manifest = {
+        "schema": "dreamulator-terrain-native-authority-v1",
+        "registration": "global-equirectangular-pixel-centre",
+        "source_elevation_sha256": truth["sha256"],
+        "native_shape_yx": [4, 8],
+        "radius_km": 6371,
+        "records": {"tile": record},
+    }
+    _write(pyramid / "native.json", json.dumps(manifest))
+    monkeypatch.setattr(maps, "_manager", WorldManager(tmp_path))
+    app = FastAPI()
+    app.include_router(maps.router)
+    client = TestClient(app)
+    prefix = "/api/worlds/test-world/maps/planet_x"
+    out = tmp_path / "out" / "maps"
+    export_static._export_map_data(world, out, branch=None)
+    exported = out / "planet_x" / "terrain-pyramid"
+    metadata = json.loads((out / "planet_x" / "meta.json").read_text(encoding="utf-8"))
+    assert metadata["native_refinement"] == client.get(f"{prefix}/meta").json()["native_refinement"]
+    assert metadata["native_refinement"]["tiles"] == {"90m": 1, "30m": 0}
+    for name in ("native.json", asset):
+        response = client.get(f"{prefix}/terrain-pyramid/{name}")
+        assert response.content == (exported / name).read_bytes()
+    assert client.get(f"{prefix}/terrain-pyramid/native.json?branch=other").status_code == 404
+    assert client.get(f"{prefix}/terrain-pyramid/assets/unknown.f32").status_code == 404
+    for state, source_hash in (("candidate", truth["sha256"]), ("adopted", "b" * 64)):
+        record["state"] = state
+        manifest["source_elevation_sha256"] = source_hash
+        _write(pyramid / "native.json", json.dumps(manifest))
+        export_static._export_map_data(world, out, branch=None)
+        assert not exported.exists()
+        assert "native_refinement" not in client.get(f"{prefix}/meta").json()
+        assert client.get(f"{prefix}/terrain-pyramid/{asset}").status_code == 404
 
 
 def test_export_map_data_ships_the_truth_only_while_it_exists(

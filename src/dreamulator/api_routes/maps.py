@@ -7,7 +7,7 @@ from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from PIL import Image
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,7 @@ from dreamulator.world_manager import WorldManager
 
 from ..map.koppen_product import resolve_koppen_product
 from ..map.manager import MapManager
+from ..map.published_terrain import published_terrain
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -131,7 +132,32 @@ def get_map_meta(
     if meta is None:
         raise HTTPException(status_code=404, detail=f"No map metadata for '{planet_id}'")
     meta["koppen"], _ = resolve_koppen_product(mgr.map_overlay_dirs(planet_id))
+    if terrain := published_terrain(mgr, planet_id):
+        meta["native_refinement"] = terrain.metadata
     return meta
+
+
+@router.get("/{world_name}/maps/{planet_id}/terrain-pyramid/{asset:path}")
+def get_published_terrain(
+    world_name: str, planet_id: str, asset: str, branch: str | None = None
+) -> Response:
+    """Serve the same manifest and immutable elevation bytes as the static export."""
+    terrain = published_terrain(_get_map_manager(world_name, branch), planet_id)
+    if terrain is None:
+        raise HTTPException(status_code=404, detail="No published terrain pyramid")
+    if asset == "native.json":
+        return Response(
+            terrain.manifest,
+            media_type="application/json",
+            headers={"Cache-Control": "no-cache", "ETag": f'"{terrain.revision}"'},
+        )
+    if asset not in terrain.assets:
+        raise HTTPException(status_code=404, detail="Unknown terrain asset")
+    return FileResponse(
+        terrain.root / asset,
+        media_type="application/octet-stream" if asset.endswith(".f32") else "application/json",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @router.get("/{world_name}/maps/{planet_id}/koppen-observed")

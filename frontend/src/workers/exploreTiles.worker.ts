@@ -20,6 +20,9 @@
 
 import { interpolate, readElevationPng, readNpyFloat32, type ElevationRaster } from '../viewers/packs/elevationRaster'
 import { composeSurface, type PaletteTables } from '../viewers/map/surfaceComposer'
+import { exploreCoverage, explorePixel, exploreWindow, intersects, type CoverageBox } from '../viewers/explore/exploreRefinement'
+import { lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
+import { recipe } from '../td-core/tdRecipe'
 import {
   GROUND_COVER_KIND_BASE,
   type ExploreCellChannels, type ExploreTileMessage, type ExploreWorkerRequest,
@@ -37,14 +40,6 @@ interface Field {
   at(lon: number, lat: number): number
 }
 
-interface CoverageBox {
-  id: string
-  latMin: number
-  latMax: number
-  lonMin: number
-  lonMax: number
-}
-
 interface RefinedMip {
   values: Float32Array
   width: number
@@ -52,16 +47,8 @@ interface RefinedMip {
   cellKm: number
 }
 
-interface RefinedWindow {
-  values: Float32Array
-  width: number
-  height: number
-  centerLat: number
-  centerLon: number
-  spanKm: number
-  /** Precomputed geographic half-extents of the window in degrees. */
-  halfLon: number
-  halfLat: number
+interface RefinedWindow extends PackWindow {
+  nativeWeight?: CoverageBox['nativeWeight']
   /** Area-averaged pyramid for coarse LOD sampling (mip 0 = native window). */
   mips: RefinedMip[]
   /** Last mip selection for this window (tile jobs call windowAt thousands of
@@ -559,8 +546,8 @@ function tileSpanKm(job: TileMessage): number {
 
 /** Build an area-averaged mip pyramid (2x box filter per level) for a refined
  *  window so coarse tiles sample a coarse outline instead of aliased points. */
-function buildMips(values: Float32Array, width: number, height: number, spanKm: number): RefinedMip[] {
-  const mips: RefinedMip[] = [{ values, width, height, cellKm: spanKm / Math.max(1, width - 1) }]
+function buildMips(values: Float32Array, width: number, height: number, cellKm: number): RefinedMip[] {
+  const mips: RefinedMip[] = [{ values, width, height, cellKm }]
   let cur = mips[0]
   while (cur.width > 16 && cur.height > 16 && mips.length < 8) {
     const w = Math.max(1, Math.floor(cur.width / 2))
@@ -609,14 +596,9 @@ function windowAt(window: RefinedWindow, lon: number, lat: number, footprintKm =
     window.lastFootprintKm = footprintKm
     window.lastMip = mip
   }
-  const halfLon = window.halfLon
-  const halfLat = window.halfLat
-  let dLon = lon - window.centerLon
-  if (dLon > 180) dLon -= 360
-  if (dLon < -180) dLon += 360
-  const col = (dLon + halfLon) / (2 * halfLon) * (mip.width - 1)
-  const row = (halfLat - (lat - window.centerLat)) / (2 * halfLat) * (mip.height - 1)
-  if (col < 0 || row < 0 || col > mip.width - 1 || row > mip.height - 1) return NaN
+  const pixel = explorePixel(window, lon, lat, mip.width, mip.height)
+  if (!pixel) return NaN
+  const { col, row } = pixel
   const x0 = Math.floor(col)
   const y0 = Math.floor(row)
   const tx = col - x0
@@ -669,34 +651,36 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   if (cached !== undefined) return cached
   const pending = repoTileInflight.get(box.id)
   if (pending) return pending
-  const centerLat = (box.latMin + box.latMax) / 2
-  const centerLon = (box.lonMin + box.lonMax) / 2
-  const spanKm = Math.max(
-    (box.lonMax - box.lonMin) * KM_PER_DEG_LON * Math.cos(centerLat * Math.PI / 180),
-    (box.latMax - box.latMin) * KM_PER_DEG_LAT,
-  ) * 1.02
+  const frame = exploreWindow(box, radiusKm)
+  const { centerLat, centerLon, extentKmX: spanKm } = frame
+  const size = Math.max(129, Math.min(1024, Math.round(spanKm * recipe.pixelsPerCell / recipe.coarseKm[tier])))
   const params = new URLSearchParams({
     lat: String(centerLat), lon: String(centerLon), span_km: String(spanKm),
     span_km_y: String(spanKm), tier,
     // Match the window's sample spacing to the tier's output resolution
     // (90 m or 30 m) so the refinement is not blurred by the window grid;
     // the server clamps output_px to 1024.
-    size: String(Math.max(129, Math.min(1024, Math.round(spanKm * 1000 / (tier === '30m' ? 30 : 90)) + 1))),
+    size: String(size),
   })
   const task = (async () => {
     await acquireRepoSlot()
     const started = performance.now()
     try {
-      const response = await fetch(`${repoUrl}${repoUrl!.includes('?') ? '&' : '?'}${params}`)
+      let raster: ElevationRaster | null
+      if (box.load) raster = await box.load(frame, size)
+      else {
+        if (!repoUrl) return null
+        const response = await fetch(`${repoUrl}${repoUrl.includes('?') ? '&' : '?'}${params}`)
+        if (response.status === 204 || !response.ok) return null
+        raster = await readNpyFloat32(await response.blob())
+      }
+      if (!raster) return null
+      const { values, width, height } = raster
       stats.refinedFetches++
       stats.refinedFetchMs += performance.now() - started
-      if (response.status === 204 || !response.ok) return null
-      const { values, width, height } = await readNpyFloat32(await response.blob())
-      const mips = buildMips(values, width, height, spanKm)
+      const mips = buildMips(values, width, height, frame.extentKmY / height)
       return {
-        values, width, height, centerLat, centerLon, spanKm,
-        halfLon: spanKm / 2 / (KM_PER_DEG_LON * Math.cos(centerLat * Math.PI / 180)),
-        halfLat: spanKm / 2 / KM_PER_DEG_LAT,
+        ...frame, nativeWeight: box.nativeWeight,
         mips,
         lastFootprintKm: -1,
         lastMip: mips[0],
@@ -730,12 +714,12 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
 /** Repository windows intersecting a Cesium tile; empty outside coverage, so
  *  unrefined ground never touches the network. */
 async function refinedWindows(job: TileMessage, waitRefine = false): Promise<RefinedWindow[]> {
-  if (!coverage.length || !repoUrl) return []
+  if (!coverage.length) return []
   const west = job.west * 180 / Math.PI
   const east = job.east * 180 / Math.PI
   const south = job.south * 180 / Math.PI
   const north = job.north * 180 / Math.PI
-  const hits = coverage.filter(box => box.latMax >= south && box.latMin <= north && box.lonMax >= west && box.lonMin <= east)
+  const hits = coverage.filter(box => intersects(box, west, east, south, north))
   if (!hits.length) return []
   // Tiles down to the immediate parent of refined content (≈600 km, level 6)
   // always sample refinement, so zooming out one level does not drop the detail
@@ -800,14 +784,9 @@ function windowAtGradient(
     window.lastFootprintKm = footprintKm
     window.lastMip = mip
   }
-  let dLon = lon - window.centerLon
-  if (dLon > 180) dLon -= 360
-  if (dLon < -180) dLon += 360
-  const halfLon = window.halfLon
-  const halfLat = window.halfLat
-  const col = (dLon + halfLon) / (2 * halfLon) * (mip.width - 1)
-  const row = (halfLat - (lat - window.centerLat)) / (2 * halfLat) * (mip.height - 1)
-  if (col < 0 || row < 0 || col > mip.width - 1 || row > mip.height - 1) return false
+  const pixel = explorePixel(window, lon, lat, mip.width, mip.height)
+  if (!pixel) return false
+  const { col, row } = pixel
   const x0 = Math.floor(col)
   const y0 = Math.floor(row)
   const tx = col - x0
@@ -836,31 +815,24 @@ function windowAtGradient(
   const dr2 = catmullRomDeriv(c0, c1, c2, c3, tx)
   const dr3 = catmullRomDeriv(d0, d1, d2, d3, tx)
   out[0] = catmullRom(r0, r1, r2, r3, ty)
-  const dLonDeg = catmullRom(dr0, dr1, dr2, dr3, ty) * (mip.width - 1) / (2 * halfLon)
+  const eastScale = window.projection ? 1 : Math.cos(window.centerLat * Math.PI / 180) / cosLat
+  out[1] = catmullRom(dr0, dr1, dr2, dr3, ty) * mip.width * eastScale / window.extentKmX
   // d(value)/d(row) is negated because row grows southward.
-  const dRowStep = -catmullRomDeriv(r0, r1, r2, r3, ty) * (mip.height - 1) / (2 * halfLat)
-  out[1] = dLonDeg / (KM_PER_DEG_LON * cosLat)
-  out[2] = dRowStep / KM_PER_DEG_LAT
-  return true
+  out[2] = -catmullRomDeriv(r0, r1, r2, r3, ty) * mip.height / window.extentKmY
+  return Number.isFinite(out[1]) && Number.isFinite(out[2])
 }
 
 /** Continuous weight of refinement coverage at a point, feathered inward from
  *  window edges so the procedural coarse-detail fill crossfades instead of
  *  switching off abruptly at the refined-window boundary. */
-function refinedDetailBlend(windows: RefinedWindow[], lon: number, lat: number, cosLat: number): number {
+function refinedDetailBlend(windows: RefinedWindow[], lon: number, lat: number): number {
   const FEATHER_KM = 1.5
   let best = 0
   for (const window of windows) {
-    let dLon = lon - window.centerLon
-    if (dLon > 180) dLon -= 360
-    if (dLon < -180) dLon += 360
-    const dLat = lat - window.centerLat
-    if (Math.abs(dLon) > window.halfLon || Math.abs(dLat) > window.halfLat) continue
-    const edgeKm = Math.min(
-      (window.halfLon - Math.abs(dLon)) * KM_PER_DEG_LON * cosLat,
-      (window.halfLat - Math.abs(dLat)) * KM_PER_DEG_LAT,
-    )
-    const w = smoothstepRange(0, FEATHER_KM, edgeKm)
+    const offset = lonLatToKm({ lon, lat }, window)
+    const edgeKm = Math.min(window.extentKmX / 2 - Math.abs(offset.x), window.extentKmY / 2 - Math.abs(offset.y))
+    if (edgeKm < 0) continue
+    const w = window.nativeWeight?.(lat, lon) ?? smoothstepRange(0, FEATHER_KM, edgeKm)
     if (w > best) best = w
     if (best >= 1) break
   }
@@ -878,7 +850,7 @@ function terrainGradientAt(
   windows: RefinedWindow[], lonDeg: number, latDeg: number, cosLat: number,
   footprintKm: number, out: Float64Array,
 ): void {
-  const blend = windows.length ? refinedDetailBlend(windows, lonDeg, latDeg, cosLat) : 0
+  const blend = windows.length ? refinedDetailBlend(windows, lonDeg, latDeg) : 0
   let rE = 0, rN = 0, hasRefined = false
   if (blend > 0.001) {
     for (const window of windows) {
@@ -909,11 +881,17 @@ function terrainGradientAt(
 }
 
 function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprintKm = 0, cubic = false): number {
+  let total = 0
+  let remaining = 1
   for (const window of windows) {
     const h = windowAt(window, lon, lat, footprintKm, cubic)
-    if (Number.isFinite(h)) return h
+    if (!Number.isFinite(h)) continue
+    const weight = window.nativeWeight?.(lat, lon) ?? 1
+    if (weight === 1) return total + remaining * h
+    total += remaining * weight * h
+    remaining *= 1 - weight
   }
-  return NaN
+  return remaining === 1 ? NaN : total + remaining * smoothHeight(lon, lat, footprintKm)
 }
 
 /** Terrain heights: row 0 = north, col 0 = west, edges inclusive (Cesium's
@@ -1116,7 +1094,7 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       if (refined.length) {
         for (const window of refined) {
           if (windowAtGradient(window, lon, lat, footprint, cosLat, grad)) {
-            refinedH = grad[0]
+            refinedH = window.nativeWeight ? refinedAt(refined, lon, lat, footprint, true) : grad[0]
             slope[k] = Math.hypot(grad[1], grad[2]) / 1000
             break
           }
@@ -1450,7 +1428,7 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
 
       const lonDeg = colLonDeg[i]
       const refineBlend = refined.length
-        ? refinedDetailBlend(refined, lonDeg, latDeg, cosMetric) : 0
+        ? refinedDetailBlend(refined, lonDeg, latDeg) : 0
       let dE = 0
       let dN = 0
       if (h > 0.001) {
@@ -1640,7 +1618,8 @@ function treeGroundAt(
         gE = treeGradScratch[1] / 1000
         gN = treeGradScratch[2] / 1000
       }
-      return { h, slope: Math.hypot(gE, gN), gE, gN }
+      const ground = window.nativeWeight ? refinedAt(refined, lon, lat, 0, cubic) : h
+      if (Number.isFinite(ground)) return { h: ground, slope: Math.hypot(gE, gN), gE, gN }
     }
   }
   const h = smoothHeight(lon, lat, cubic ? 0.03 : 0.05)
@@ -1964,6 +1943,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
           coverage = []
         }
       }
+      coverage = exploreCoverage(message.sources, coverage, tier, radiusKm)
       self.postMessage({ type: 'ready', stats: { ...stats, repoAvailable: coverage.length > 0, truthReady: false } })
       return
     }
@@ -1991,10 +1971,8 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       const east = west + l5SpanDeg
       const north = 90 - latIdx * l5SpanDeg
       const south = north - l5SpanDeg
-      const hits = coverage.filter(box => box.latMax >= south && box.latMin <= north
-        && box.lonMax >= west && box.lonMin <= east)
+      const hits = coverage.filter(box => intersects(box, west, east, south, north))
       await Promise.all(hits.map(box => repoTileWindow(box)))
-      postStats()
       postStats()
       return
     }

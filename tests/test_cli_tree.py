@@ -45,7 +45,6 @@ def test_group_contents() -> None:
         "layers",
         "atlas",
         "globe",
-        "display",
         "migrate-layout",
         "plates",
         "info",

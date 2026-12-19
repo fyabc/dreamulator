@@ -19,6 +19,7 @@ import { heightToSpanKm, spanToHeightKm } from '../viewers/map/crossScaleZoom'
 import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
 import CesiumExplore from '../viewers/explore/CesiumExplore'
 import RefinementRepoPanel from '../viewers/packs/RefinementRepoPanel'
+import { useRefinementSources } from '../viewers/packs/useRefinementWindow'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 import type { SkyCatalog } from '../viewers/sky/types'
 
@@ -28,6 +29,7 @@ export default function ExplorePage() {
   const world = search.get('world') ?? ''
   const planet = search.get('planet') ?? ''
   const branch = search.get('branch') || null
+  const climateResult = search.get('climateResult') || undefined
   const radiusKm = Number(search.get('radius')) || 6371
   const tier = search.get('tier') === '30m' ? '30m' : '90m'
   const walk = search.get('walk') === '1'
@@ -48,11 +50,12 @@ export default function ExplorePage() {
     params.set('world', world)
     params.set('planet', planet)
     if (branch) params.set('branch', branch)
+    if (climateResult) params.set('climateResult', climateResult)
     params.set('radius', String(radiusKm))
     params.set(REGION_WINDOW_PARAM, `${lat},${lon},${Math.min(550, Math.max(10, spanKm))}`)
     params.set('tier', tier)
     return `/packs?${params}`
-  }, [world, planet, branch, radiusKm, lat, lon, spanKm, tier])
+  }, [world, planet, branch, climateResult, radiusKm, lat, lon, spanKm, tier])
 
   if (!world || !planet) {
     return (
@@ -66,11 +69,11 @@ export default function ExplorePage() {
   }
   return <ExploreInner world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
     lat={lat} lon={lon} heightKm={heightKm} spanKm={spanKm} spanKmY={spanKmY}
-    backTo={backTo} walk={walk} cleanMode={cleanMode} debug={debug}
- />
+    backTo={backTo} walk={walk} cleanMode={cleanMode} debug={debug} climateResult={climateResult} />
 }
 
 interface InnerProps {
+  climateResult?: string
   world: string
   planet: string
   branch: string | null
@@ -88,7 +91,7 @@ interface InnerProps {
 }
 
 function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightKm, spanKm, spanKmY,
-  backTo, walk, cleanMode, debug }: InnerProps) {
+  backTo, walk, cleanMode, debug, climateResult }: InnerProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const exploreToRegion = useCrossScaleZoomStore((s) => s.exploreToRegion)
@@ -100,12 +103,22 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     enabled: !!world && !!planet,
     retry: false,
   })
+  const { enabled: developerMode } = useDeveloperMode()
+  const revision = developerMode && !climateResult ? meta.data?.native_refinement?.revision : undefined
+  const { inventory, native, preferBrowser } = useRefinementSources({ world, planet, branch, climateResult }, revision)
+  const browserTiles = useMemo(() => (inventory.data ?? []).filter(tile => tile.radiusKm === radiusKm),
+    [inventory.data, radiusKm])
+  const sources = useMemo(() => ({
+    browserTiles: browserTiles.filter(tile => tile.tier === tier), preferBrowser,
+    native: native.data?.manifest.radius_km === radiusKm && revision
+      ? { manifest: native.data.manifest, url: native.data.url, revision } : undefined,
+  }), [browserTiles, tier, preferBrowser, native.data, radiusKm, revision])
   // Explorer flavour of the repository inspector: read/jump only (no conditioning,
   // no tile delete); jump flies the camera to the tile centre, jump-ground lands
   // right on the tile centre in ground mode.
   const [repoOpen, setRepoOpen] = useState(false)
   const [timeOpen, setTimeOpen] = useState(false)
-  const [repoTier, setRepoTier] = useState(tier)
+  const [, setSearch] = useSearchParams()
   const skyPossible = Boolean(catalog?.bodies?.some(body => body.id === planet))
   const [regime, setRegime] = useState<'space' | 'orbit' | 'ground' | 'fly'>('space')
   const [landSeq, setLandSeq] = useState(0)
@@ -201,7 +214,12 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       repoOverlay={repoOpen ? (
         <RefinementRepoPanel world={world} planet={planet} branch={branch}
           lat={repoWindow.lat} lon={repoWindow.lon} spanKm={repoWindow.spanKm} spanKmY={repoWindow.spanKmY}
-          tier={repoTier} onTierChange={setRepoTier}
+          tier={tier} onTierChange={next => setSearch(previous => {
+            const params = new URLSearchParams(previous)
+            params.set('tier', next)
+            return params
+          }, { replace: true })}
+          browserTiles={browserTiles} nativeManifest={sources.native?.manifest}
           mode="explore"
           tab="tiles" onTabChange={() => {}}
           onClose={() => setRepoOpen(false)}
@@ -218,7 +236,8 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
           }} />
       ) : undefined}>
       <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
-        lat={lat} lon={lon} heightKm={heightKm} meta={meta.data} pressureAtm={pressure}
+        lat={lat} lon={lon} heightKm={heightKm} sources={sources}
+        meta={inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
         walk={walk} debug={debug && !cleanMode} cleanMode={cleanMode}
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
         observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}

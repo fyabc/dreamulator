@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
 import AtlasIcon from '../../components/AtlasIcon'
+import type { NativeManifest } from '../../td-core/nativeSurface'
+import { nativeCharts } from './nativeRefinementWindow'
 import { browserTileCharts, deleteBrowserRefinementTile, type BrowserRepositoryTile } from './browserRefinementTiles'
 
 /** Samples per side when estimating how much of the selection the tiles cover. */
@@ -26,6 +28,7 @@ interface Props {
   spanKmY?: number
   tier: string
   browserTiles: BrowserRepositoryTile[]
+  nativeManifest?: NativeManifest
   onTierChange: (tier: string) => void
   /** Recentre the view on a tile; omitted hides the jump buttons. */
   onJump?: (lat: number, lon: number, spanKm: number) => void
@@ -54,6 +57,7 @@ export default function RefinementRepoPanel({
   spanKmY,
   tier,
   browserTiles,
+  nativeManifest,
   onTierChange,
   onJump,
   onJumpGround,
@@ -76,11 +80,11 @@ export default function RefinementRepoPanel({
   })
   const data = useMemo(() => {
     if (!repository) return undefined
-    const browser = browserTileCharts(browserTiles, tier)
+    const local = [...browserTileCharts(browserTiles, tier), ...nativeCharts(nativeManifest, tier)]
     const localCharts = isStaticMode() ? [] : repository.charts
-    return { ...repository, charts: [...localCharts, ...browser],
-      total_tiles: (isStaticMode() ? 0 : repository.total_tiles) + browser.reduce((total, chart) => total + chart.tiles_count, 0) }
-  }, [repository, browserTiles, tier])
+    return { ...repository, charts: [...localCharts, ...local],
+      total_tiles: (isStaticMode() ? 0 : repository.total_tiles) + local.reduce((total, chart) => total + chart.tiles_count, 0) }
+  }, [repository, browserTiles, nativeManifest, tier])
   const invalidateRepo = () => {
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoStatus', world, planet, branch] })
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoWindow', world, planet, branch] })
@@ -381,7 +385,7 @@ export default function RefinementRepoPanel({
                               {t('jumpGround')}
                             </button>
                           )}
-                          {!explore && (
+                          {!explore && chart.kind !== 'native' && (
                             <button type="button"
                               disabled={deleteMutation.isPending}
                               onClick={() => {

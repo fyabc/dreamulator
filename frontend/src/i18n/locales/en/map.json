@@ -893,6 +893,7 @@
       "selectionPartial": "Partly covered · ~{{percent}}%",
       "selectionUncovered": "Not refined here",
       "chart": {
+        "native": "Native elevation grid",
         "browser": "Browser products",
         "eq": "Equatorial belt",
         "mid_n": "North mid-latitude belt",
@@ -901,6 +902,7 @@
         "pole_s": "South polar cap"
       },
       "chartKind": {
+        "native": "adopted, read-only",
         "belt": "belt",
         "polar_cap": "polar cap",
         "browser": "browser repository"

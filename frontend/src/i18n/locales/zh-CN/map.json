@@ -892,6 +892,7 @@
       "selectionPartial": "部分覆盖 · 约 {{percent}}%",
       "selectionUncovered": "当前选区未细化",
       "chart": {
+        "native": "原生高程格",
         "browser": "浏览器成果",
         "eq": "赤道带",
         "mid_n": "北中纬带",
@@ -900,6 +901,7 @@
         "pole_s": "南极盖"
       },
       "chartKind": {
+        "native": "已采纳，只读",
         "belt": "纬带",
         "polar_cap": "极盖",
         "browser": "浏览器瓦片库"

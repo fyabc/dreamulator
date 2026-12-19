@@ -45,7 +45,7 @@ import { useExploreLightingSettings } from '../../stores/exploreLightingSettings
 import {
   TREE_CLUSTER_SPRITE_OFFSET, TREE_SPRITE_URLS, treeSpriteIndex,
 } from './treeSprites'
-import { GROUND_COVER_KIND_BASE } from './exploreTileProtocol'
+import { GROUND_COVER_KIND_BASE, type ExploreRefinementSources } from './exploreTileProtocol'
 import { createGroundDetailMask, createGroundDetailMaterial } from './groundDetail'
 import {
   GROUND_COVER_ASPECTS, GROUND_COVER_ATLAS_COLS, GROUND_COVER_ATLAS_ROWS,
@@ -140,6 +140,7 @@ function getTreeShadowAssets() {
 }
 
 export interface CesiumExploreProps {
+  sources: ExploreRefinementSources
   world: string
   planet: string
   branch: string | null
@@ -174,7 +175,7 @@ export interface CesiumExploreProps {
 }
 
 export default function CesiumExplore(props: CesiumExploreProps) {
-  const { world, planet, branch, radiusKm, tier, meta, walk, debug, jump } = props
+  const { world, planet, branch, radiusKm, tier, meta, walk, debug, jump, sources } = props
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
@@ -274,8 +275,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     const cells = mesh.data.cells
     const hasLandClass = cells.some(cell => cell.water_class === 'land')
     const branchQuery = branch ? `?branch=${encodeURIComponent(branch)}` : ''
-    const clientKey = [world, planet, branch ?? '', tier, radiusKm, meta.sea_level_m ?? 0].join('|')
+    const clientKey = JSON.stringify([world, planet, branch, tier, radiusKm, meta.sea_level_m, meta.truth?.hash,
+      sources.native?.revision, sources.preferBrowser, sources.browserTiles.map(tile => [tile.id, tile.signature])])
     const client = sharedExploreClient(clientKey, () => new ExploreTileClient({
+      sources,
       exchangeBlob: exchange.data,
       elevMinM: meta.elevation_min_m ?? -1,
       elevMaxM: meta.elevation_max_m ?? 1,
@@ -1786,7 +1789,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       clientRef.current = null
       // The shared worker stays alive across route mounts (see sharedExploreClient).
     }
-  }, [meta, exchange.data, mesh.data, cellIdMap, tables, world, planet, branch, radiusKm, tier])
+  }, [meta, exchange.data, mesh.data, cellIdMap, tables, world, planet, branch, radiusKm, tier, sources])
 
   // Repository tile jumps move the camera through the regime controller, which
   // re-anchors pivot/orientation for whichever regime owns the view afterwards.
