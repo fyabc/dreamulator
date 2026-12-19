@@ -1,0 +1,11 @@
+Ground-cover billboard sprites in this directory are baked from the free
+Standard subset of the Quaternius "Stylized Nature MegaKit" (Grass_*, Bush_*,
+Fern_1, Flower_*, Rock_Medium_*). The plain bush card is hue-shifted from the
+pack's red twisted-tree foliage to green.
+
+License: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Models by @Quaternius (https://quaternius.com). Credit is voluntary.
+The PNG/WebP files here are offline billboard renders of those models, not
+the original glTF assets.

@@ -45,6 +45,14 @@ import { useExploreLightingSettings } from '../../stores/exploreLightingSettings
 import {
   TREE_CLUSTER_SPRITE_OFFSET, TREE_SPRITE_URLS, treeSpriteIndex,
 } from './treeSprites'
+import { GROUND_COVER_KIND_BASE } from './exploreTileProtocol'
+import { createGroundDetailMask, createGroundDetailMaterial } from './groundDetail'
+import {
+  GROUND_COVER_ASPECTS, GROUND_COVER_ATLAS_COLS, GROUND_COVER_ATLAS_ROWS,
+  GROUND_COVER_ATLAS_URL, GROUND_COVER_FERN_MODEL, GROUND_COVER_GRASS_MODELS,
+  GROUND_COVER_MODEL_COUNT, GROUND_COVER_ROCK_START, groundCoverBillboardUrls,
+  groundCoverSpriteIndex,
+} from './groundCoverSprites'
 
 const CELL_MAP_WIDTH = 2048
 const CELL_MAP_HEIGHT = 1024
@@ -62,6 +70,20 @@ const TREE_STRIDE = 10
 /** Shared soft ground-shadow quad assets reused by every near tree: a
  *  sun-stretched directional cast shadow and a tiny night contact patch. */
 interface TreeShadowAsset { geometry: Geometry; appearance: MaterialAppearance }
+
+interface CoverChunkData {
+  positions: number[]
+  normals: number[]
+  sts: number[]
+  tints: number[]
+  indices: number[]
+  vertexCount: number
+  instanceCount: number
+  cx: number
+  cy: number
+  cz: number
+  radiusSq: number
+}
 let treeShadowAssets: { directional: TreeShadowAsset; contact: TreeShadowAsset } | null = null
 function getTreeShadowAssets() {
   if (treeShadowAssets) return treeShadowAssets
@@ -376,6 +398,17 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       scene.fog.visualDensityScalar = 0.22
       scene.screenSpaceCameraController.minimumZoomDistance = 20
       scene.screenSpaceCameraController.maximumZoomDistance = radiusKm * 1000 * 5
+      // Near-ground CC0 detail overlay riding on the terrain material (fades
+      // out beyond ~140 m; no decal geometry or z-fighting).
+      const detailMask = createGroundDetailMask(
+        cells, cellIdMap, CELL_MAP_WIDTH, CELL_MAP_HEIGHT, meta.sea_level_m ?? 0,
+      )
+      const detailMaterial = createGroundDetailMaterial(detailMask)
+      globe.material = detailMaterial
+      cleanupExtras.push(() => {
+        if (globe.material === detailMaterial) globe.material = undefined
+        detailMaterial.destroy()
+      })
       const skyRenderer = new ExploreSkyRenderer(viewer, ellipsoid)
       skyRendererRef.current = skyRenderer
       cleanupExtras.push(() => {
@@ -590,6 +623,63 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const SHADOW_CHUNK = 700
       const TREE_SPRITE_CONTENT = 0.8984 // 460 px tree height in the 512 px card
       const TREE_SPRITE_BASE_LIFT = 0.043 // 22 px transparent margin under the base
+      // Ground cover: world-anchored crossed-quad cards from one texture
+      // atlas, rendered as opaque alpha-tested geometry. Unlike camera-facing
+      // billboards, the crossed planes keep their world yaw as the camera
+      // turns, so grass tussocks do not spin on the ground with the view.
+      // Each atlas cell is 256 px; the model content fits a 236 px box with
+      // its base 6 px above the cell bottom, and `size` from the worker is the
+      // visible content height in metres (aspect metadata widens strips).
+      const COVER_ATLAS_COLS = GROUND_COVER_ATLAS_COLS
+      const COVER_ATLAS_ROWS = GROUND_COVER_ATLAS_ROWS
+      const COVER_ATLAS_URL = GROUND_COVER_ATLAS_URL
+      const COVER_CARD_PX = 256
+      const COVER_FIT_PX = 236
+      const COVER_BASE_MARGIN_PX = 6
+      const COVER_MAX_AGL_M = 650
+      const COVER_REBUILD_M = 110
+      const COVER_SCATTER_KM = 0.38
+      const COVER_MAX_INSTANCES = 50000
+      const COVER_CHUNK_INSTANCES = 2500
+      // The shader fades cards out between 150 m and 250 m (screen-door
+      // discard keeps the opaque alpha-tested depth path).
+      const COVER_VS = `
+        in vec3 position3DHigh;
+        in vec3 position3DLow;
+        in vec3 normal;
+        in vec2 st;
+        in vec3 a_tint;
+        in float batchId;
+        out vec2 v_st;
+        out vec3 v_tint;
+        out float v_fade;
+        void main() {
+          vec4 p = czm_computePosition();
+          float dist = length((czm_modelViewRelativeToEye * p).xyz);
+          v_fade = 1.0 - smoothstep(150.0, 250.0, dist);
+          v_st = st;
+          v_tint = a_tint;
+          gl_Position = czm_modelViewProjectionRelativeToEye * p;
+        }
+      `
+      const COVER_FS = `
+        in vec2 v_st;
+        in vec3 v_tint;
+        in float v_fade;
+        void main() {
+          czm_materialInput materialInput;
+          materialInput.normalEC = vec3(0.0, 0.0, 1.0);
+          materialInput.positionToEyeEC = vec3(0.0, 0.0, 1.0);
+          materialInput.st = v_st;
+          czm_material material = czm_getMaterial(materialInput);
+          float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          if (v_fade <= 0.02 || dither > v_fade || material.alpha < 0.38) discard;
+          vec3 shade = material.diffuse * v_tint;
+          float lum = dot(shade, vec3(0.299, 0.587, 0.114));
+          shade = mix(vec3(lum), shade, 0.62) * 0.93;
+          out_FragColor = vec4(shade, 1.0);
+        }
+      `
       // Direct sunlight gain and twilight fade: lambertDiffuseMultiplier is set
       // to DIRECT_LIGHT_GAIN * daylight every frame so the sun fades out near
       // and below the horizon instead of staying at full strength all night.
@@ -605,9 +695,15 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const computeTreeBrightness = (
         sunDir: Cartesian3 | null, latDeg: number, lonDeg: number, ambient: number,
       ): number => {
-        const daylight = sunDir ? daylightFromSunUp(sunUpAt(latDeg, lonDeg, sunDir)) : 1
+        const sunUp = sunDir ? sunUpAt(latDeg, lonDeg, sunDir) : 0.77
+        const daylight = sunDir ? daylightFromSunUp(sunUp) : 1
         const night = Math.max(0.03, Math.min(0.7, 0.06 + ambient * 1.75))
-        return night + (1 - night) * daylight
+        const dayBright = night + (1 - night) * daylight
+        if (!sunDir) return dayBright
+        // Match the terrain's horizontal light intensity so cards do not glow
+        // brightly against dimly lit ground at low sun angles.
+        const terrainLit = Math.min(1, ambient + DIRECT_LIGHT_GAIN * daylight * Math.max(0, sunUp))
+        return Math.max(night, Math.min(dayBright, terrainLit))
       }
       const treeHash = (lon: number, lat: number, salt: number): number => {
         const v = Math.sin(lon * 127.1 + lat * 311.7 + salt * 74.7) * 43758.5453
@@ -621,6 +717,45 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           Math.max(0, Math.min(1, base * (0.96 - tint * 0.04))),
           1,
         )
+      }
+      /** Distance-prioritized deterministic instance cap: fills the budget
+       *  from the nearest distance band outward, randomizing only inside the
+       *  boundary band so nearby detail stays intact at large radii. */
+      const thinRecords = (
+        records: Float32Array, maxInstances: number, centerLat: number, centerLon: number,
+        farKm: number,
+      ): Float32Array => {
+        const total = Math.floor(records.length / TREE_STRIDE)
+        if (total <= maxInstances) return records
+        const bands = 16
+        const counts = new Uint32Array(bands)
+        const maxM = Math.max(1, farKm * 1000)
+        const cosC = Math.max(0.05, Math.cos(centerLat * Math.PI / 180))
+        const bandOf = (i: number): number => {
+          const b = i * TREE_STRIDE
+          const dx = (records[b + 1] - centerLat) * 111320
+          const dy = (records[b] - centerLon) * 111320 * cosC
+          return Math.min(bands - 1, Math.floor(Math.hypot(dx, dy) / maxM * bands))
+        }
+        for (let i = 0; i < total; i++) counts[bandOf(i)]++
+        const keep = new Float32Array(bands)
+        let remaining = maxInstances
+        for (let b = 0; b < bands; b++) {
+          const allow = Math.min(counts[b], remaining)
+          remaining -= allow
+          keep[b] = counts[b] > 0 ? allow / counts[b] : 0
+        }
+        const out = new Float32Array(total * TREE_STRIDE)
+        let oi = 0
+        for (let i = 0; i < total; i++) {
+          const frac = keep[bandOf(i)]
+          if (frac <= 0) continue
+          const b = i * TREE_STRIDE
+          if (frac < 1 && treeHash(records[b], records[b + 1], 9) > frac) continue
+          out.set(records.subarray(b, b + TREE_STRIDE), oi)
+          oi += TREE_STRIDE
+        }
+        return out.subarray(0, oi)
       }
       const shadowAssets = getTreeShadowAssets()
       const SHADOW_STRIDE = 7
@@ -649,6 +784,23 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let activeTreeColors = new Float32Array(0)
       let activeTreeBrightness = 1
       let treeTintJob: { next: number; total: number; factor: number } | null = null
+      let coverActive: Primitive[] = []
+      let coverPending: Primitive[] = []
+      let coverActiveBills: BillboardCollection | null = null
+      let activeCoverBillColors = new Float32Array(0)
+      let coverBillTintJob: { next: number; total: number; factor: number } | null = null
+      let coverBuild: {
+        data: Float32Array; next: number; total: number
+        chunk: CoverChunkData; bills: BillboardCollection; billColors: number[]
+        billCount: number; centerLat: number; centerLon: number
+      } | null = null
+      let coverBuiltCamPos: Cartesian3 | null = null
+      let coverRequesting = false
+      let coverSeq = 0
+      let activeCoverLat = 0
+      let activeCoverLon = 0
+      let coverBrightness = 1
+      let lastCoverProbeAt = 0
       const tintScratch = new Color()
       let lastShadowBuildAt = 0
       let lastShadowProbeAt = 0
@@ -819,46 +971,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         billBuiltCamPos = camPos
         billBuiltMidKm = midKm
         billBuiltFarKm = farKm
-        let data = trees
-        let total = Math.floor(trees.length / TREE_STRIDE)
-        if (total > TREE_MAX_INSTANCES) {
-          // Distance-prioritized deterministic thinning: fill the budget from
-          // the nearest distance band outward, randomizing only inside the
-          // boundary band. Keeps nearby forest intact when high altitude makes
-          // the far radius large.
-          const bands = 16
-          const counts = new Uint32Array(bands)
-          const maxM = Math.max(1, farKm * 1000)
-          const cosC = Math.max(0.05, Math.cos(centerLat * Math.PI / 180))
-          const bandOf = (i: number): number => {
-            const b = i * TREE_STRIDE
-            const dx = (trees[b + 1] - centerLat) * 111320
-            const dy = (trees[b] - centerLon) * 111320 * cosC
-            return Math.min(bands - 1, Math.floor(Math.hypot(dx, dy) / maxM * bands))
-          }
-          for (let i = 0; i < total; i++) counts[bandOf(i)]++
-          const keep = new Float32Array(bands)
-          let remaining = TREE_MAX_INSTANCES
-          for (let b = 0; b < bands; b++) {
-            const allow = Math.min(counts[b], remaining)
-            remaining -= allow
-            keep[b] = counts[b] > 0 ? allow / counts[b] : 0
-          }
-          const out = new Float32Array(total * TREE_STRIDE)
-          let oi = 0
-          let kept = 0
-          for (let i = 0; i < total; i++) {
-            const frac = keep[bandOf(i)]
-            if (frac <= 0) continue
-            const b = i * TREE_STRIDE
-            if (frac < 1 && treeHash(trees[b], trees[b + 1], 9) > frac) continue
-            out.set(trees.subarray(b, b + TREE_STRIDE), oi)
-            oi += TREE_STRIDE
-            kept++
-          }
-          data = out.subarray(0, oi)
-          total = kept
-        }
+        const data = thinRecords(trees, TREE_MAX_INSTANCES, centerLat, centerLon, farKm)
+        const total = Math.floor(data.length / TREE_STRIDE)
         if (!total) {
           if (billActive) {
             scene.primitives.remove(billActive)
@@ -1086,6 +1200,325 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
       }
 
+      const coverMaterial = Material.fromType('Image', {
+        image: COVER_ATLAS_URL,
+        color: new Color(1, 1, 1, 1),
+      })
+      const coverAppearance = new MaterialAppearance({
+        material: coverMaterial,
+        materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
+        flat: true,
+        translucent: false,
+        vertexShaderSource: COVER_VS,
+        fragmentShaderSource: COVER_FS,
+      })
+      coverAppearance.isTranslucent = () => false
+      coverAppearance.getRenderState = () => ({
+        depthTest: { enabled: true },
+        depthMask: true,
+        cull: { enabled: false },
+      })
+      const setCoverBrightness = (value: number) => {
+        coverBrightness = value
+        const color = coverMaterial.uniforms.color as Color
+        color.red = value
+        color.green = value
+        color.blue = value
+        color.alpha = 1
+      }
+      const createCoverChunk = (): CoverChunkData => ({
+        positions: [], normals: [], sts: [], tints: [], indices: [],
+        vertexCount: 0, instanceCount: 0, cx: 0, cy: 0, cz: 0, radiusSq: 0,
+      })
+      const flushCoverChunk = (job: NonNullable<typeof coverBuild>) => {
+        const chunk = job.chunk
+        if (chunk.vertexCount === 0) return
+        const geometry = new Geometry({
+          attributes: {
+            position: new GeometryAttribute({
+              componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3,
+              values: new Float64Array(chunk.positions),
+            }),
+            normal: new GeometryAttribute({
+              componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 3,
+              values: new Float32Array(chunk.normals),
+            }),
+            st: new GeometryAttribute({
+              componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 2,
+              values: new Float32Array(chunk.sts),
+            }),
+            a_tint: new GeometryAttribute({
+              componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 3,
+              values: new Float32Array(chunk.tints),
+            }),
+          } as unknown as Geometry['attributes'],
+          indices: new Uint16Array(chunk.indices),
+          primitiveType: PrimitiveType.TRIANGLES,
+          boundingSphere: new BoundingSphere(
+            new Cartesian3(chunk.cx, chunk.cy, chunk.cz),
+            Math.max(1, Math.sqrt(chunk.radiusSq)),
+          ),
+        })
+        const prim = new Primitive({
+          geometryInstances: [new GeometryInstance({ geometry })],
+          appearance: coverAppearance,
+          asynchronous: false,
+          allowPicking: false,
+        })
+        prim.show = false
+        scene.primitives.add(prim)
+        coverPending.push(prim)
+        job.chunk = createCoverChunk()
+      }
+      const clearPendingCover = () => {
+        coverBuild = null
+        coverBillTintJob = null
+        for (const prim of coverPending) scene.primitives.remove(prim)
+        coverPending = []
+      }
+      const clearCover = () => {
+        clearPendingCover()
+        for (const prim of coverActive) scene.primitives.remove(prim)
+        coverActive = []
+        if (coverActiveBills) {
+          scene.primitives.remove(coverActiveBills)
+          coverActiveBills = null
+        }
+        activeCoverBillColors = new Float32Array(0)
+        coverBuiltCamPos = null
+        coverRequesting = false
+        coverSeq++
+      }
+      cleanupExtras.push(clearCover)
+      const rebuildCover = (
+        records: Float32Array, camPos: Cartesian3, centerLat: number, centerLon: number,
+        sunDir: Cartesian3 | null,
+      ) => {
+        clearPendingCover()
+        coverBuiltCamPos = camPos
+        const data = thinRecords(records, COVER_MAX_INSTANCES, centerLat, centerLon, COVER_SCATTER_KM)
+        const total = Math.floor(data.length / TREE_STRIDE)
+        const ambient = useExploreLightingSettings.getState().ambientLight
+        setCoverBrightness(computeTreeBrightness(sunDir, centerLat, centerLon, ambient))
+        if (!total) {
+          for (const prim of coverActive) scene.primitives.remove(prim)
+          coverActive = []
+          if (coverActiveBills) {
+            scene.primitives.remove(coverActiveBills)
+            coverActiveBills = null
+          }
+          activeCoverBillColors = new Float32Array(0)
+          return
+        }
+        const bills = new BillboardCollection({ scene })
+        bills.show = false
+        coverBuild = {
+          data, next: 0, total, chunk: createCoverChunk(), bills, billColors: [],
+          billCount: 0, centerLat, centerLon,
+        }
+      }
+      const stepCoverBuild = () => {
+        const job = coverBuild
+        if (!job) return
+        const startedAt = performance.now()
+        const radiusM = treeEllipsoid.maximumRadius
+        const cosRows = 1 / COVER_ATLAS_ROWS
+        const cosCols = 1 / COVER_ATLAS_COLS
+        while (job.next < job.total) {
+          if (job.next > 0 && performance.now() - startedAt > 4) break
+          const i = job.next++
+          const b = i * TREE_STRIDE
+          const lon = job.data[b], lat = job.data[b + 1], h = job.data[b + 2], size = job.data[b + 3]
+          const kind = Math.round(job.data[b + 4])
+          const tint = job.data[b + 5]
+          const gE = job.data[b + 6], gN = job.data[b + 7]
+          const model = Math.max(0, Math.min(GROUND_COVER_MODEL_COUNT - 1, kind - GROUND_COVER_KIND_BASE))
+          const isGrass = model < GROUND_COVER_GRASS_MODELS
+          const isRock = model >= GROUND_COVER_ROCK_START
+          const isGeometry = isGrass || model === GROUND_COVER_FERN_MODEL
+          const s1 = treeHash(lon, lat, 11)
+          const s2 = treeHash(lon, lat, 12)
+          const s3 = treeHash(lon, lat, 13)
+          const variant = treeHash(lon, lat, 14) > 0.5 ? 1 : 0
+          const spriteIndex = groundCoverSpriteIndex(model, variant)
+          const aspect = GROUND_COVER_ASPECTS[spriteIndex] ?? 1
+          const heightM = size * (0.9 + s1 * 0.2)
+          const cardSide = heightM * (COVER_CARD_PX / COVER_FIT_PX) * Math.max(1, aspect)
+          const latRad = lat * CesiumMath.RADIANS_PER_DEGREE
+          const lonRad = lon * CesiumMath.RADIANS_PER_DEGREE
+          const sinLat = Math.sin(latRad), cosLat = Math.cos(latRad)
+          const sinLon = Math.sin(lonRad), cosLon = Math.cos(lonRad)
+          const slopeMag = Math.hypot(gE, gN)
+          let uE = 0, uN = 0, uU = 1
+          if (slopeMag > 1e-4) {
+            const strength = isRock ? 0.75 : isGrass ? 0.45 : 0.6
+            const cap = isRock ? 0.55 : isGrass ? 0.32 : 0.45
+            const tilt = Math.min(strength * Math.atan(slopeMag), cap)
+            const sinTilt = Math.sin(tilt)
+            uE = (-gE / slopeMag) * sinTilt
+            uN = (-gN / slopeMag) * sinTilt
+            uU = Math.cos(tilt)
+          }
+          const ux = uE * -sinLon + uN * (-sinLat * cosLon) + uU * cosLat * cosLon
+          const uy = uE * cosLon + uN * (-sinLat * sinLon) + uU * cosLat * sinLon
+          const uz = uN * cosLat + uU * sinLat
+          let tr: number, tg: number, tb: number
+          if (isRock) {
+            const base = Math.max(0.2, Math.min(1, 0.9 + (s3 - 0.5) * 0.1 + tint * 0.05))
+            tr = base; tg = base; tb = base
+          } else {
+            const c = treeBillTint(tint, s3)
+            if (isGeometry) {
+              // Blend grass/fern cards toward the local ground-detail palette:
+              // dry biomes go straw-warm, lush ones stay gently green.
+              const dry = job.data[b + 9] ?? 0
+              tr = Math.min(1, c.red * (0.80 + 0.10 * dry))
+              tg = Math.min(1, c.green * (0.90 - 0.06 * dry))
+              tb = Math.min(1, c.blue * (0.80 - 0.22 * dry))
+            } else {
+              tr = c.red; tg = c.green; tb = c.blue
+            }
+          }
+          if (!isGeometry) {
+            const urls = groundCoverBillboardUrls(model)
+            if (urls) {
+              job.billColors.push(tr, tg, tb)
+              const color = coverBrightness === 1 ? new Color(tr, tg, tb, 1) : new Color(
+                tr * coverBrightness, tg * coverBrightness, tb * coverBrightness, 1,
+              )
+              const position = Cartesian3.fromDegrees(
+                lon, lat, h + 0.03 - cardSide * (COVER_BASE_MARGIN_PX / COVER_CARD_PX), treeEllipsoid,
+              )
+              job.bills.add({
+                image: urls[variant],
+                position,
+                width: 128, height: 128,
+                sizeInMeters: true, scale: cardSide / 128,
+                verticalOrigin: VerticalOrigin.BOTTOM, horizontalOrigin: HorizontalOrigin.CENTER,
+                color, alignedAxis: new Cartesian3(ux, uy, uz), rotation: (s2 - 0.5) * 0.12,
+                distanceDisplayCondition: new DistanceDisplayCondition(0, 250),
+                translucencyByDistance: new NearFarScalar(150, 1.0, 250, 0.0),
+              })
+              job.billCount++
+            }
+            continue
+          }
+          const col = spriteIndex % COVER_ATLAS_COLS
+          const row = Math.floor(spriteIndex / COVER_ATLAS_COLS)
+          const uL0 = col * cosCols
+          const uR0 = (col + 1) * cosCols
+          const mirrored = treeHash(lon, lat, 16) > 0.5
+          const uLeft = mirrored ? uR0 : uL0
+          const uRight = mirrored ? uL0 : uR0
+          // Cesium material textures have v=0 at the image bottom: map the
+          // atlas card row (counted from the top) into bottom-up v and map
+          // the card's top edge to the larger v.
+          const vTop = 1 - row * cosRows
+          const vBottom = 1 - (row + 1) * cosRows
+          // Ground anchor in ECEF (sphere ellipsoid).
+          const r = radiusM + h
+          const groundX = r * cosLat * cosLon
+          const groundY = r * cosLat * sinLon
+          const groundZ = r * sinLat
+          const margin = cardSide * (COVER_BASE_MARGIN_PX / COVER_CARD_PX)
+          const bx = groundX - ux * margin
+          const by = groundY - uy * margin
+          const bz = groundZ - uz * margin
+          // World-fixed yaw: first plane along a deterministic horizontal
+          // direction, second plane perpendicular to it (crossed quads).
+          const yaw = treeHash(lon, lat, 15) * Math.PI
+          const yawE = Math.cos(yaw), yawN = Math.sin(yaw)
+          const eastX = -sinLon, eastY = cosLon
+          const northX = -sinLat * cosLon, northY = -sinLat * sinLon, northZ = cosLat
+          let p1x = yawE * eastX + yawN * northX
+          let p1y = yawE * eastY + yawN * northY
+          let p1z = yawN * northZ
+          const p1u = p1x * ux + p1y * uy + p1z * uz
+          p1x -= ux * p1u; p1y -= uy * p1u; p1z -= uz * p1u
+          const p1Inv = 1 / Math.max(1e-9, Math.hypot(p1x, p1y, p1z))
+          p1x *= p1Inv; p1y *= p1Inv; p1z *= p1Inv
+          const p2x = uy * p1z - uz * p1y
+          const p2y = uz * p1x - ux * p1z
+          const p2z = ux * p1y - uy * p1x
+          const chunk = job.chunk
+          const half = cardSide * 0.5
+          const emitQuad = (rx: number, ry: number, rz: number) => {
+            const blx = bx - rx * half, bly = by - ry * half, blz = bz - rz * half
+            const brx = bx + rx * half, bry = by + ry * half, brz = bz + rz * half
+            const tlx = blx + ux * cardSide, tly = bly + uy * cardSide, tlz = blz + uz * cardSide
+            const trx = brx + ux * cardSide, try_ = bry + uy * cardSide, trz = brz + uz * cardSide
+            if (chunk.vertexCount === 0) {
+              chunk.cx = blx; chunk.cy = bly; chunk.cz = blz
+            }
+            const base = chunk.vertexCount
+            const pts = [
+              blx, bly, blz, brx, bry, brz, trx, try_, trz, tlx, tly, tlz,
+            ]
+            for (let k = 0; k < 12; k += 3) {
+              chunk.positions.push(pts[k], pts[k + 1], pts[k + 2])
+              const dx = pts[k] - chunk.cx, dy = pts[k + 1] - chunk.cy, dz = pts[k + 2] - chunk.cz
+              const d2 = dx * dx + dy * dy + dz * dz
+              if (d2 > chunk.radiusSq) chunk.radiusSq = d2
+            }
+            for (let k = 0; k < 4; k++) {
+              chunk.normals.push(ux, uy, uz)
+              chunk.tints.push(tr, tg, tb)
+            }
+            chunk.sts.push(
+              uLeft, vBottom, uRight, vBottom, uRight, vTop, uLeft, vTop,
+            )
+            chunk.indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+            chunk.vertexCount += 4
+          }
+          emitQuad(p1x, p1y, p1z)
+          emitQuad(p2x, p2y, p2z)
+          chunk.instanceCount++
+          if (chunk.instanceCount >= COVER_CHUNK_INSTANCES) flushCoverChunk(job)
+        }
+        if (job.next >= job.total) {
+          flushCoverChunk(job)
+          for (const prim of coverPending) prim.show = true
+          for (const prim of coverActive) scene.primitives.remove(prim)
+          coverActive = coverPending
+          coverPending = []
+          let finishedBills: BillboardCollection | null = null
+          if (job.billCount > 0) {
+            job.bills.show = true
+            scene.primitives.add(job.bills)
+            finishedBills = job.bills
+          }
+          if (coverActiveBills) scene.primitives.remove(coverActiveBills)
+          coverActiveBills = finishedBills
+          activeCoverBillColors = Float32Array.from(job.billColors)
+          coverBillTintJob = null
+          activeCoverLat = job.centerLat
+          activeCoverLon = job.centerLon
+          coverBuild = null
+        }
+      }
+      const stepCoverBillTint = () => {
+        const job = coverBillTintJob
+        if (!job) return
+        const collection = coverActiveBills
+        if (!collection) { coverBillTintJob = null; return }
+        const startedAt = performance.now()
+        const base = activeCoverBillColors
+        const total = Math.min(job.total, collection.length)
+        while (job.next < total) {
+          if (job.next > 0 && performance.now() - startedAt > 4) break
+          const i = job.next++
+          const b = i * 3
+          tintScratch.red = base[b] * job.factor
+          tintScratch.green = base[b + 1] * job.factor
+          tintScratch.blue = base[b + 2] * job.factor
+          tintScratch.alpha = 1
+          collection.get(i).color = tintScratch
+        }
+        if (job.next >= total) {
+          coverBillTintJob = null
+        }
+      }
+
       const detector = createOvershootDetector()
       const canvas = viewer.canvas
       const onWheel = (event: WheelEvent) => {
@@ -1170,6 +1603,25 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
         stepBillBuild()
         if (treeTintJob) stepTreeTint()
+        if (coverBuild) stepCoverBuild()
+        if (coverBillTintJob) stepCoverBillTint()
+        if (now - lastCoverProbeAt >= SHADOW_PROBE_MS) {
+          lastCoverProbeAt = now
+          if (coverActive.length || coverActiveBills) {
+            const ambientCover = useExploreLightingSettings.getState().ambientLight
+            const coverTarget = computeTreeBrightness(
+              getSkySun(sunProbe) ? sunProbe : null, activeCoverLat, activeCoverLon, ambientCover,
+            )
+            if (Math.abs(coverTarget - coverBrightness) > 0.02) {
+              setCoverBrightness(coverTarget)
+              if (coverActiveBills && activeCoverBillColors.length) {
+                coverBillTintJob = {
+                  next: 0, total: Math.floor(activeCoverBillColors.length / 3), factor: coverTarget,
+                }
+              }
+            }
+          }
+        }
         if (shadowBuild) {
           stepShadowBuild()
         } else if (!billBuild && activeShadowTrees.length && now - lastShadowProbeAt >= SHADOW_PROBE_MS) {
@@ -1216,6 +1668,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           if (treeHeightsDirty) {
             treeHeightsDirty = false
             billBuiltCamPos = null
+            coverBuiltCamPos = null
           }
           const carto0 = viewer!.camera.positionCartographic
           const agl = cameraController.aglM
@@ -1250,6 +1703,27 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             }
           } else if (billActive || billPending || billBuild || billBuiltCamPos) {
             clearTrees()
+          }
+          if (agl < COVER_MAX_AGL_M) {
+            let needCover = !coverBuiltCamPos
+            if (coverBuiltCamPos) {
+              needCover = Cartesian3.distance(coverBuiltCamPos, camPos) > COVER_REBUILD_M
+            }
+            if (needCover && !coverRequesting && !coverBuild) {
+              coverRequesting = true
+              const seq = ++coverSeq
+              const requestCam = Cartesian3.clone(camPos)
+              void client.cover({
+                lat: clat, lon: clon, radiusKm: COVER_SCATTER_KM,
+              }).then(cover => {
+                if (cancelled || seq !== coverSeq) return
+                rebuildCover(cover, requestCam, clat, clon, effectiveSunCopy())
+              }).catch(() => { /* decorative; ignore */ }).finally(() => {
+                if (seq === coverSeq) coverRequesting = false
+              })
+            }
+          } else if (coverActive.length || coverPending.length || coverActiveBills || coverBuild || coverBuiltCamPos) {
+            clearCover()
           }
         }
         if (cameraController.regime !== lastRegime) {

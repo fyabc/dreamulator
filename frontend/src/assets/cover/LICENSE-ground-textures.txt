@@ -1,0 +1,25 @@
+Ground detail textures in this directory are downscaled 512px WebP
+conversions of CC0 textures; no attribution is required, recorded here for
+provenance:
+
+- detail_lush.webp   <- ambientCG "Grass001" 1K-JPG Color map
+                        https://ambientcg.com/view?id=Grass001
+                        License: CC0 1.0 Universal (https://docs.ambientcg.com/license/)
+- detail_dry.webp    <- Poly Haven "grass_ground" 1K Diffuse map
+                        https://polyhaven.com/a/grass_ground
+                        License: CC0 (https://polyhaven.com/license)
+- detail_forest.webp <- Poly Haven "forest_ground_04" 1K Diffuse map
+                        https://polyhaven.com/a/forest_ground_04
+                        License: CC0 (https://polyhaven.com/license)
+- detail_sand.webp   <- Poly Haven "coast_sand_01" 1K Diffuse map
+                        https://polyhaven.com/a/coast_sand_01
+                        License: CC0 (https://polyhaven.com/license)
+- detail_rock.webp   <- Poly Haven "aerial_ground_rock" 1K Diffuse map
+                        https://polyhaven.com/a/aerial_ground_rock
+                        License: CC0 (https://polyhaven.com/license)
+- detail_snow.webp   <- Poly Haven "snow_02" 1K Diffuse map
+                        https://polyhaven.com/a/snow_02
+                        License: CC0 (https://polyhaven.com/license)
+
+Raw downloads are kept outside the public repo under the private external
+reference resource area with the same provenance notes.

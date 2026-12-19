@@ -20,8 +20,9 @@
 
 import { interpolate, readElevationPng, readNpyFloat32, type ElevationRaster } from '../viewers/packs/elevationRaster'
 import { composeSurface, type PaletteTables } from '../viewers/map/surfaceComposer'
-import type {
-  ExploreCellChannels, ExploreTileMessage, ExploreWorkerRequest,
+import {
+  GROUND_COVER_KIND_BASE,
+  type ExploreCellChannels, type ExploreTileMessage, type ExploreWorkerRequest,
 } from '../viewers/explore/exploreTileProtocol'
 
 const KM_PER_DEG_LAT = 110.57
@@ -203,19 +204,71 @@ interface TreeSpecies {
 const TREE_SPECIES: Record<string, TreeSpecies> = {
   tropical_rainforest: { density: 0.95, height: 16, conifer: false, models: [4, 0, 1, 2, 3] },
   tropical_seasonal_forest: { density: 0.8, height: 14, conifer: false, models: [0, 1, 4, 2, 3] },
-  tropical_savanna: { density: 0.22, height: 7, conifer: false, models: [1, 4, 3, 2] },
+  tropical_savanna: { density: 0.18, height: 7, conifer: false, models: [1, 4, 3, 2] },
   temperate_rainforest: { density: 0.95, height: 15, conifer: true, models: [5, 6, 8, 7, 9] },
   temperate_forest: { density: 0.85, height: 13, conifer: false, models: [0, 1, 2, 4, 3] },
-  temperate_grassland: { density: 0.07, height: 6, conifer: false, models: [1, 3, 4, 2] },
+  temperate_grassland: { density: 0.035, height: 6, conifer: false, models: [1, 3, 4, 2] },
   boreal_forest: { density: 0.8, height: 12, conifer: true, models: [5, 6, 7, 8, 9] },
   taiga: { density: 0.65, height: 11, conifer: true, models: [5, 6, 7, 8, 9] },
-  tundra: { density: 0.03, height: 4, conifer: true, models: [8, 9] },
-  boreal_shrubland: { density: 0.14, height: 4, conifer: true, models: [8, 9] },
-  alpine: { density: 0.02, height: 4, conifer: true, models: [7, 8, 9] },
+  tundra: { density: 0.02, height: 4, conifer: true, models: [8, 9] },
+  boreal_shrubland: { density: 0.12, height: 4, conifer: true, models: [8, 9] },
+  alpine: { density: 0.015, height: 4, conifer: true, models: [7, 8, 9] },
   tropical_desert: { density: 0, height: 0, conifer: false, models: [] },
   temperate_desert: { density: 0, height: 0, conifer: false, models: [] },
   polar_ice: { density: 0, height: 0, conifer: false, models: [] },
   ice: { density: 0, height: 0, conifer: false, models: [] },
+}
+
+/** Per-biome ground-cover scatter spec: acceptance probabilities per cell for
+ *  grass cards (models 0-5: single/pair/trio/strips), shrubs (bush/fern/flower
+ *  models 6-10) and rocks (models 11-13), plus typical height multipliers. */
+interface GroundCoverRule {
+  grass: number
+  grassModels: number[]
+  shrub: number
+  shrubModels: number[]
+  rock: number
+  grassScale?: number
+  shrubScale?: number
+  rockScale?: number
+}
+/** Per-biome dryness (0 lush .. 1 straw) shared with the grass card tint. */
+const GROUND_COVER_DRY: Record<string, number> = {
+  tropical_rainforest: 0.05,
+  tropical_seasonal_forest: 0.2,
+  tropical_savanna: 0.9,
+  temperate_rainforest: 0.1,
+  temperate_forest: 0.18,
+  temperate_grassland: 0.35,
+  boreal_forest: 0.25,
+  taiga: 0.3,
+  tundra: 0.65,
+  boreal_shrubland: 0.55,
+  alpine: 0.35,
+  tropical_desert: 1,
+  temperate_desert: 0.95,
+  polar_ice: 1,
+  ice: 1,
+}
+const GROUND_COVER_FALLBACK: GroundCoverRule = {
+  grass: 0.2, grassModels: [0, 1, 2], shrub: 0.08, shrubModels: [6], rock: 0.2,
+}
+const GROUND_COVER_RULES: Record<string, GroundCoverRule> = {
+  tropical_rainforest: { grass: 0.34, grassModels: [5, 3, 2, 0, 5], grassScale: 1.0, shrub: 0.28, shrubModels: [8, 8, 6, 7, 10], shrubScale: 1.05, rock: 0.06 },
+  tropical_seasonal_forest: { grass: 0.5, grassModels: [3, 5, 4, 1, 3], shrub: 0.18, shrubModels: [6, 7, 8, 9], rock: 0.07 },
+  tropical_savanna: { grass: 0.8, grassModels: [4, 3, 5, 3, 0], grassScale: 1.05, shrub: 0.07, shrubModels: [6, 7, 9], rock: 0.06 },
+  temperate_rainforest: { grass: 0.55, grassModels: [4, 5, 3, 1, 4], shrub: 0.24, shrubModels: [8, 8, 6, 7], rock: 0.09 },
+  temperate_forest: { grass: 0.55, grassModels: [3, 5, 4, 1, 5], shrub: 0.16, shrubModels: [6, 7, 8, 9], rock: 0.08 },
+  temperate_grassland: { grass: 0.84, grassModels: [3, 4, 5, 5, 4, 3, 1, 0], shrub: 0.05, shrubModels: [6, 9, 10], rock: 0.06 },
+  boreal_forest: { grass: 0.34, grassModels: [3, 0, 1], shrub: 0.18, shrubModels: [8, 6, 7], rock: 0.12 },
+  taiga: { grass: 0.26, grassModels: [3, 0, 5, 1], shrub: 0.14, shrubModels: [8, 6], rock: 0.14 },
+  tundra: { grass: 0.22, grassModels: [0, 2], grassScale: 0.7, shrub: 0.14, shrubModels: [6, 10], shrubScale: 0.75, rock: 0.34 },
+  boreal_shrubland: { grass: 0.5, grassModels: [3, 4, 1, 5], grassScale: 0.8, shrub: 0.26, shrubModels: [6, 7, 8], rock: 0.14 },
+  alpine: { grass: 0.16, grassModels: [0, 1], grassScale: 0.65, shrub: 0.06, shrubModels: [6, 8], shrubScale: 0.6, rock: 0.48, rockScale: 1.25 },
+  tropical_desert: { grass: 0, grassModels: [], shrub: 0.06, shrubModels: [6], shrubScale: 0.8, rock: 0.35, rockScale: 1.1 },
+  temperate_desert: { grass: 0.02, grassModels: [0], grassScale: 0.8, shrub: 0.06, shrubModels: [6], shrubScale: 0.8, rock: 0.38, rockScale: 1.1 },
+  polar_ice: { grass: 0, grassModels: [], shrub: 0, shrubModels: [], rock: 0 },
+  ice: { grass: 0, grassModels: [], shrub: 0, shrubModels: [], rock: 0 },
 }
 
 /** Smooth land-reflectance field over the cell map: water cells carry a land
@@ -342,16 +395,22 @@ function snowCoverAt(
   return Math.max(0, Math.min(1, cold * precipMod * slopeHold))
 }
 
-/** Lake water at a geographic point: same nearest-cell-map lookup the imagery
- *  uses for its lake colour, so reflective highlights follow the painted lakes. */
-function isLakeAtDeg(lonDeg: number, latDeg: number): boolean {
-  if (!cells || !cellIdMap) return false
+/** Nearest cell-map cell index at a geographic point (shared by lake lookup
+ *  and ground-cover biome/surface gates). */
+function cellIndexAtDeg(lonDeg: number, latDeg: number): number | undefined {
+  if (!cells || !cellIdMap) return undefined
   const mapCol = Math.max(0, Math.min(cellMapWidth - 1,
     Math.round((((lonDeg + 180) % 360) + 360) % 360 / 360 * (cellMapWidth - 1))))
   const mapRow = Math.max(0, Math.min(cellMapHeight - 1,
     Math.round((90 - latDeg) / 180 * (cellMapHeight - 1))))
-  const ci = byId.get(cellIdMap[mapRow * cellMapWidth + mapCol])
-  return ci !== undefined && cells.lake[ci] > 0 && cells.elevation[ci] > seaLevelM
+  return byId.get(cellIdMap[mapRow * cellMapWidth + mapCol])
+}
+
+/** Lake water at a geographic point: same nearest-cell-map lookup the imagery
+ *  uses for its lake colour, so reflective highlights follow the painted lakes. */
+function isLakeAtDeg(lonDeg: number, latDeg: number): boolean {
+  const ci = cellIndexAtDeg(lonDeg, latDeg)
+  return ci !== undefined && cells!.lake[ci] > 0 && cells!.elevation[ci] > seaLevelM
 }
 
 function landColorAt(lon: number, lat: number): [number, number, number] {
@@ -1561,7 +1620,7 @@ function postStats(): void {
 /** World-anchored vegetation cell sizes: 15 m for the main tree disk, 60 m for
  *  far cluster silhouettes. Fixed sizes keep every tree's position, size and
  *  tint identical across rebuilds and layers. */
-const VEG_CELL_KM = 0.015
+const VEG_CELL_KM = 0.0075
 const VEG_FAR_CELL_KM = 0.06
 
 /** Height and local surface slope (dimensionless tan) under a tree. Refined
@@ -1648,7 +1707,7 @@ function vegetationScatter(
       if (d2 > midRadiusKm * midRadiusKm) continue
       const d = Math.sqrt(d2)
       let weight = 1
-      if (d > fullRadiusKm) weight = Math.pow(fullRadiusKm / d, 1.0)
+      if (d > fullRadiusKm) weight = Math.pow(fullRadiusKm / d, 2.0)
       const accept = hash2(gi * 11 + 3, gj * 17 + 5) * 0.5 + 0.5
       if (accept > weight) continue
       const cover = forestCoverAt(pLon, pLat)
@@ -1723,6 +1782,144 @@ function vegetationScatter(
 
 function clampLat(value: number): number {
   return Math.max(-89.9, Math.min(89.9, value))
+}
+
+function hash01(a: number, b: number): number {
+  return hash2(a, b) * 0.5 + 0.5
+}
+
+/** Ground-cover scatter (grass meadows, shrubs/ferns/flowers, rocks) on
+ *  world-anchored near-camera grids. The default 0.38 km disk covers the
+ *  camera's 250 m fade horizon plus the 110 m rebuild hysteresis so moving
+ *  the camera never exposes a visible pop-in ring. Records use the same
+ *  10-float layout as trees, with kinds GROUND_COVER_KIND_BASE + model. */
+const GROUND_COVER_RADIUS_KM = 0.38
+const COVER_GRASS_CELL_KM = 0.0025
+const COVER_SHRUB_CELL_KM = 0.011
+const COVER_ROCK_CELL_KM = 0.015
+
+function groundCoverScatter(
+  job: Extract<InMessage, { type: 'cover' }>, refined: RefinedWindow[] = [],
+): Float32Array {
+  if (!cells || !cellIdMap || !forestField) return new Float32Array(0)
+  const channel = cells
+  const lat = job.lat
+  const lon = job.lon
+  const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180))
+  const radiusKm = Math.max(0.12, Math.min(0.8, job.radiusKm ?? GROUND_COVER_RADIUS_KM))
+  const all: number[] = []
+  const avgKm = (KM_PER_DEG_LAT + KM_PER_DEG_LON) / 2
+  const pushCover = (
+    pLon: number, pLat: number, ground: { h: number; slope: number; gE: number; gN: number },
+    size: number, model: number, tint: number, embedFactor: number, dry = 0,
+  ) => {
+    const embed = Math.min(
+      size * embedFactor, 0.02 + size * embedFactor * 0.6 * Math.min(2, ground.slope),
+    )
+    // For cover records the last float carries the biome dryness (0..1)
+    // instead of the trees' snowy flag; grass/fern geometry uses it to tint
+    // the cards toward the local ground-detail palette.
+    all.push(
+      pLon, pLat, ground.h - embed, size + embed, GROUND_COVER_KIND_BASE + model,
+      tint, ground.gE, ground.gN, ground.h, dry,
+    )
+  }
+  const pass = (
+    cellKm: number, salt: number,
+    visit: (pLat: number, pLon: number, h1: number, h2: number, h3: number, gi: number, gj: number) => void,
+  ) => {
+    const cellDeg = cellKm / avgKm
+    const rLat = radiusKm / KM_PER_DEG_LAT
+    const rLon = radiusKm / (KM_PER_DEG_LON * cosLat)
+    const i0 = Math.floor((lat - rLat) / cellDeg)
+    const i1 = Math.floor((lat + rLat) / cellDeg)
+    const j0 = Math.floor((lon - rLon) / cellDeg)
+    const j1 = Math.floor((lon + rLon) / cellDeg)
+    for (let gi = i0; gi <= i1; gi++) {
+      const cLat = (gi + 0.5) * cellDeg
+      const cdx = (cLat - lat) * KM_PER_DEG_LAT
+      for (let gj = j0; gj <= j1; gj++) {
+        const cLon = (gj + 0.5) * cellDeg
+        const cdy = (cLon - lon) * KM_PER_DEG_LON * cosLat
+        if (cdx * cdx + cdy * cdy > radiusKm * radiusKm) continue
+        const sx = gi * 37 + salt
+        const sy = gj * 41 + salt * 3
+        const jitterLat = 0.12 + 0.76 * hash01(sx + 1, sy + 2)
+        const jitterLon = 0.12 + 0.76 * hash01(sx + 5, sy + 7)
+        const pLat = clampLat((gi + jitterLat) * cellDeg)
+        const pLon = (gj + jitterLon) * cellDeg
+        const dx = (pLat - lat) * KM_PER_DEG_LAT
+        const dy = (pLon - lon) * KM_PER_DEG_LON * cosLat
+        if (dx * dx + dy * dy > radiusKm * radiusKm) continue
+        visit(pLat, pLon, hash01(sx + 11, sy + 13), hash01(sx + 17, sy + 19), hash01(sx + 23, sy + 29), gi, gj)
+      }
+    }
+  }
+
+  // Meadow patches: dense on grassland/savanna, moderate under forest canopy,
+  // suppressed on steep slopes and where snow covers the ground.
+  pass(COVER_GRASS_CELL_KM, 101, (pLat, pLon, h1, h2, h3, gi, gj) => {
+    const ci = cellIndexAtDeg(pLon, pLat)
+    if (ci === undefined || channel.lake[ci] || channel.ice[ci] > 1) return
+    const biome = channel.biome[ci] ?? ''
+    const rule = GROUND_COVER_RULES[biome] ?? GROUND_COVER_FALLBACK
+    if (rule.grass <= 0 || !rule.grassModels.length || h1 > rule.grass) return
+    const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
+    if (!(ground.h > seaLevelM + 0.3)) return
+    if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.12) return
+    const slopeMul = 1 - smoothstepRange(0.35, 0.8, ground.slope)
+    const forestMul = 1 - 0.35 * forestCoverAt(pLon, pLat)
+    if (h2 > slopeMul * forestMul) return
+    const rand = hash01(gi * 43 + 9, gj * 47 + 3)
+    const model = rule.grassModels[Math.min(rule.grassModels.length - 1, Math.floor(h3 * rule.grassModels.length))]
+    // `size` is the visible card content height in metres: single tufts are
+    // knee-high, multi-clump strips stay ankle-to-shin-high while spreading
+    // wider through their card aspect ratio.
+    const baseH = model <= 2 ? 0.26 + rand * 0.22 : 0.20 + rand * 0.18
+    const size = baseH * (rule.grassScale ?? 1)
+    pushCover(pLon, pLat, ground, size, model, hash2(gi * 53 + 7, gj * 59 + 11), 0.1, GROUND_COVER_DRY[biome] ?? 0.3)
+  })
+
+  // Shrubs, ferns and flowers: a sparse shrub-layer accent that tolerates
+  // steeper ground than grass and prefers forest/shrub biomes.
+  pass(COVER_SHRUB_CELL_KM, 211, (pLat, pLon, h1, h2, h3, gi, gj) => {
+    const ci = cellIndexAtDeg(pLon, pLat)
+    if (ci === undefined || channel.lake[ci] || channel.ice[ci] > 1) return
+    const biome = channel.biome[ci] ?? ''
+    const rule = GROUND_COVER_RULES[biome] ?? GROUND_COVER_FALLBACK
+    if (rule.shrub <= 0 || !rule.shrubModels.length || h1 > rule.shrub) return
+    const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
+    if (!(ground.h > seaLevelM + 0.3)) return
+    if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.12) return
+    if (h2 > 1 - smoothstepRange(0.7, 1.35, ground.slope)) return
+    const rand = hash01(gi * 61 + 13, gj * 67 + 17)
+    const model = rule.shrubModels[Math.min(rule.shrubModels.length - 1, Math.floor(h3 * rule.shrubModels.length))]
+    let size = model === 6 ? 0.55 + rand * 0.75
+      : model === 7 ? 0.5 + rand * 0.6
+        : model === 8 ? 0.28 + rand * 0.3
+          : 0.28 + rand * 0.22
+    size *= rule.shrubScale ?? 1
+    pushCover(pLon, pLat, ground, size, model, hash2(gi * 71 + 19, gj * 73 + 23), 0.16, GROUND_COVER_DRY[biome] ?? 0.3)
+  })
+
+  // Rocks and boulders: more frequent on steep/alpine/desert ground, allowed
+  // on light snow cover (bare rock outcrops) but not on deep snow.
+  pass(COVER_ROCK_CELL_KM, 307, (pLat, pLon, h1, h2, h3, gi, gj) => {
+    const ci = cellIndexAtDeg(pLon, pLat)
+    if (ci === undefined || channel.lake[ci] || channel.ice[ci] > 1) return
+    const rule = GROUND_COVER_RULES[channel.biome[ci] ?? ''] ?? GROUND_COVER_FALLBACK
+    if (rule.rock <= 0 || h1 > rule.rock) return
+    const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
+    if (!(ground.h > seaLevelM + 0.3)) return
+    if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.35) return
+    if (h2 > 0.55 + 0.45 * smoothstepRange(0.15, 0.8, ground.slope)) return
+    const rand = hash01(gi * 79 + 29, gj * 83 + 31)
+    const model = 11 + Math.min(2, Math.floor(h3 * 3))
+    const size = (0.42 + rand * rand * 1.0) * (rule.rockScale ?? 1)
+    pushCover(pLon, pLat, ground, size, model, hash2(gi * 89 + 37, gj * 97 + 41), 0.35)
+  })
+
+  return Float32Array.from(all)
 }
 
 self.onmessage = async (event: MessageEvent<InMessage>) => {
@@ -1825,6 +2022,22 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       const trees = vegetationScatter(message, refined)
       const buffer = trees.buffer as ArrayBuffer
       postWithTransfer({ type: 'result', id: message.id, kind: 'vegetation', buffer }, [buffer])
+      return
+    }
+    if (message.type === 'cover') {
+      const scatterKm = Math.max(0.12, Math.min(0.8, message.radiusKm ?? GROUND_COVER_RADIUS_KM))
+      const rAng = scatterKm / radiusKm
+      const cosL = Math.max(0.05, Math.cos(message.lat * Math.PI / 180))
+      const rect = {
+        x: 0, y: 0, level: 0, width: 256, height: 256,
+        west: message.lon * Math.PI / 180 - rAng / cosL, east: message.lon * Math.PI / 180 + rAng / cosL,
+        south: message.lat * Math.PI / 180 - rAng, north: message.lat * Math.PI / 180 + rAng,
+        id: message.id, type: 'heights' as const,
+      }
+      const refined = await refinedWindows(rect)
+      const cover = groundCoverScatter(message, refined)
+      const buffer = cover.buffer as ArrayBuffer
+      postWithTransfer({ type: 'result', id: message.id, kind: 'cover', buffer }, [buffer])
       return
     }
     if (message.type === 'terrainMesh') {

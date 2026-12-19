@@ -77,6 +77,16 @@ export type ExploreWorkerRequest =
    *  Kinds 0-4 are CommonTree_1..5 (broadleaf), 5-9 are Pine_1..5 (conifer),
    *  and 10/11 are far broadleaf/conifer clusters. */
   | ({ type: 'vegetation'; id: number } & VegetationScatterJob)
+  /** Deterministic near-camera ground cover (grass, bushes/ferns/flowers,
+   *  rocks); answers with a `cover` result using the same 10-float record
+   *  layout, kinds `GROUND_COVER_KIND_BASE + model` (20-33). */
+  | ({ type: 'cover'; id: number } & CoverScatterJob)
+
+/** Record stride (floats) shared by vegetation and ground-cover scatter. */
+export const VEGETATION_STRIDE = 10
+/** Ground-cover records use kinds from this offset upward; kinds below are
+ *  trees/clusters. Cover kinds 20-33 map to groundCoverSprites model indices. */
+export const GROUND_COVER_KIND_BASE = 20
 
 export interface VegetationScatterJob {
   lat: number
@@ -88,6 +98,13 @@ export interface VegetationScatterJob {
   midRadiusKm?: number
   /** Far cluster radius (km): coarse-grid cluster billboards in the outer band. */
   farRadiusKm?: number
+}
+
+export interface CoverScatterJob {
+  lat: number
+  lon: number
+  /** Scatter disk radius around the camera ground point (km). */
+  radiusKm?: number
 }
 
 export interface ExploreTileStats {
@@ -109,6 +126,6 @@ export type ExploreWorkerReply =
   | { type: 'truthReady'; stats: ExploreTileStats }
   | { type: 'repoWindow'; stats: ExploreTileStats }
   | { type: 'stats'; stats: ExploreTileStats }
-  | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation'; buffer: ArrayBuffer }
+  | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover'; buffer: ArrayBuffer }
   | { type: 'error'; id: number; message: string }
   | { type: 'fatal'; message: string }

@@ -86,7 +86,7 @@ export class ExploreTileClient {
     this.worker.postMessage({ type: 'init', ...init })
   }
 
-  private request(kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation', job: object): Promise<ArrayBuffer> {
+  private request(kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover', job: object): Promise<ArrayBuffer> {
     if (this.disposed) return Promise.reject(new Error('explore tile client disposed'))
     const id = this.nextId++
     return new Promise<ArrayBuffer>((resolve, reject) => {
@@ -135,6 +135,11 @@ export class ExploreTileClient {
   /** Deterministic tree scatter around a point (see protocol layout). */
   async vegetation(job: VegetationScatterJob): Promise<Float32Array> {
     return new Float32Array(await this.request('vegetation', job))
+  }
+
+  /** Deterministic ground-cover scatter around a point (same record layout). */
+  async cover(job: { lat: number; lon: number; radiusKm?: number }): Promise<Float32Array> {
+    return new Float32Array(await this.request('cover', job))
   }
 
   /** Hand the full-resolution truth over once it downloads; the worker keeps
