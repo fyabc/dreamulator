@@ -3,7 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useCrossScaleZoomStore } from '../../stores/crossScaleZoomSettings'
 import { spanToHeightKm } from '../map/crossScaleZoom'
 import { useDeveloperMode } from '../../stores/devModeStore'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import type { MapResultMetadata } from '../../api/resultContract'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
@@ -45,6 +46,7 @@ import type { TerrainRecipe } from './terrainRecommendation'
 import type { RegionRefinementPlan } from './types'
 
 interface Props {
+  meta: UseQueryResult<MapResultMetadata>
   world: string
   planet: string
   branch: string | null
@@ -74,7 +76,7 @@ function localRecipe(plan: RegionRefinementPlan): TerrainRecipe {
     : { method: 'redraw', seed: plan.seed, residualGain: plan.residual_gain }
 }
 
-export default function RegionalExtractView({ world, planet, branch, radiusKm, selection, globalReturn, regionParams, onSelectionChange }: Props) {
+export default function RegionalExtractView({ world, planet, branch, meta, radiusKm, selection, globalReturn, regionParams, onSelectionChange }: Props) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const regionToGlobal = useCrossScaleZoomStore((s) => s.regionToGlobal)
@@ -87,7 +89,6 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   const conditioningCoarseKm = selectedTier === '30m' || selectedTier === 'cond-30m' ? 7.86 : 23
   const window = useMemo(() => regionPackWindow({ lat, lon, spanKm, spanKmY }, radiusKm), [lat, lon, spanKm, spanKmY, radiusKm])
   const contextWindow = useMemo(() => regionContextWindow(window), [window])
-  const meta = useQuery({ queryKey: ['mapMeta', world, planet, branch], queryFn: () => api.getMapMeta(world, planet, branch), retry: false })
   const { enabled: developerMode } = useDeveloperMode()
   const nativeTerrain = developerMode && !searchParams.get('climateResult') ? meta.data?.native_refinement : undefined
   // Sample the elevation truth (8K) when the world has one; the 4K exchange
@@ -263,15 +264,15 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
     queryFn: () => api.getRefinementRepoStatus(world, planet, 'browser', 'default', branch,
       { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }),
   })
+  const serverTiles = useMemo(() => {
+    const tiles = (status: typeof repoStatus90.data) => status?.charts.flatMap(chart =>
+      chart.tile_boxes.map(tile => ({ chartId: chart.chart_id, row: tile.tile_row, col: tile.tile_col })))
+    return { '90m': tiles(repoStatus90.data), '30m': tiles(repoStatus30.data) }
+  }, [repoStatus90.data, repoStatus30.data])
   const tileCoverage = useMemo(() => {
     const tier = selectedTier === '30m' || selectedTier === 'cond-30m' ? '30m' : '90m'
     const rendered: RepositoryTile[] = fixedTiles.filter(tile => tile.tier === tier)
-    const repository = (tier === '30m' ? repoStatus30 : repoStatus90).data
-    for (const chart of repository?.charts ?? []) {
-      for (const tile of chart.tile_boxes) rendered.push({
-        chartId: chart.chart_id, row: tile.tile_row, col: tile.tile_col,
-      })
-    }
+    for (const tile of serverTiles[tier] ?? []) rendered.push(tile)
     const grid = { rendered, color: tierColors[tier], coarseKm: coarseKmForTier(tier) }
     const boxes: Array<{ corners: LonLat[]; color: string }> = []
     const addBox = ({ lat_min, lat_max, lon_min, lon_max }: { lat_min: number; lat_max: number; lon_min: number; lon_max: number },
@@ -308,7 +309,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
       boxes.push({ color: tierColors[tile.tier], corners: browserTileCorners(tile) })
     }
     return { boxes, grid, gridOpacity: tileGridOpacity, tintOpacity: tierTintOpacity }
-  }, [repoTab, selectedTier, staticMode, repoStatus90.data, repoStatus30.data, repoStatusBrowser.data, fixedTiles, native.data, tileGridOpacity, tierTintOpacity])
+  }, [repoTab, selectedTier, staticMode, repoStatus90.data, repoStatus30.data, repoStatusBrowser.data, serverTiles, fixedTiles, native.data, tileGridOpacity, tierTintOpacity])
   const original = savedRasters.data?.original ?? shown?.raster
   const showingResult = Boolean(current) && showRefined &&
     (!!result?.pack || (!!result && selectedTier === browserResultTier(result)))
@@ -545,16 +546,17 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
   // setSearchParams closes over searchParams), so without this guard the effect would
   // re-run on every tier switch and force the view back to the written tier.
   const writtenTier = localJob?.state === 'succeeded' ? localJob.result_tier : null
-  const appliedWrittenJob = useRef<string | null>(null)
+  const finishedRepoJob = localJob?.plan.tier && !localJobs.ongoing ? localJob.id : null
+  const refreshedRepoJob = useRef<string | null>(null)
   useEffect(() => {
-    if (writtenTier !== '90m' && writtenTier !== '30m') return
-    if (localJob?.id === appliedWrittenJob.current) return
-    appliedWrittenJob.current = localJob?.id ?? null
+    if (!finishedRepoJob || finishedRepoJob === refreshedRepoJob.current) return
+    refreshedRepoJob.current = finishedRepoJob
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoStatus', world, planet, branch] })
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoWindow', world, planet, branch] })
+    if (writtenTier !== '90m' && writtenTier !== '30m') return
     setShowRefined(false)
     syncParams({ tier: writtenTier, layer: null })
-  }, [writtenTier, localJob?.id, queryClient, world, planet, branch, syncParams])
+  }, [writtenTier, finishedRepoJob, queryClient, world, planet, branch, syncParams])
 
   const exploreParams = new URLSearchParams({ world, planet, radius: String(radiusKm),
     lat: String(lat), lon: String(lon), height: spanToHeightKm(spanKm).toFixed(3),
@@ -686,7 +688,7 @@ export default function RegionalExtractView({ world, planet, branch, radiusKm, s
                 .catch((error: unknown) => setSaveWarning(error instanceof Error ? error.message : String(error)))
             } }} selectionKey={selectionKey} jobs={localJobs} onBrowserRunning={setBrowserRunning}
             local={localSource ? {
-              source: localSource, elevation: refinementElevation, globalReturn,
+              source: localSource, elevation: refinementElevation, globalReturn, window, serverTiles,
               resultUrl: (pack) => {
                 const params = new URLSearchParams(regionParams)
                 params.set('pack', pack)

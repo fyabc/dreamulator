@@ -28,10 +28,10 @@ import TerrainRefinementProgress from './TerrainRefinementProgress'
 import RefinementBudget, { type RefinementBudget as Budget } from './TerrainRefinementBudget'
 import { TerrainParameter } from './TerrainParameter'
 import { makeTerrainPlan, maxTerrainSpanKm, minTerrainSpanKm, supportsTerrainSpan } from './terrainTiles'
-import { repositoryTileCount } from './terrainEstimate'
+import { repositoryBudget } from './terrainEstimate'
 import { makeGlobalGrid, selectChart, windowCellOrigin } from './refinementGrid'
-import { kmToLonLat } from './packCoords'
-import { repositoryTilePlan, repositoryWindowSize, repositoryWindowTiles } from '../../td-core/tdWindow'
+import { kmToLonLat, type PackWindow } from './packCoords'
+import { repositoryTilePlan, repositoryWindowSize, repositoryWindowTiles, type RepositoryTile } from '../../td-core/tdWindow'
 import { recipe as gridRecipe } from '../../td-core/tdRecipe.ts'
 import { refinementWindowSpec } from './browserRefinementTiles'
 import { type LocalRegionJobs } from './useLocalRegionJob'
@@ -72,6 +72,8 @@ export interface BrowserRefinementInput {
 /** The local backend refines a saved region map or a world selection into a new region map. */
 export interface LocalRefinementInput {
   source: RegionRefinementSource
+  window?: PackWindow
+  serverTiles?: Record<'90m' | '30m', RepositoryTile[] | undefined>
   /** What the selection or the region map was cut from. */
   elevation?: RefinementElevation
   resultUrl: (pack: string) => string
@@ -146,7 +148,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
     ? selectChart(makeGlobalGrid(worldSource.window.radiusKm, browserCoarseKm), worldSource.window.centerLat)
     : undefined, [worldSource, browserCoarseKm, browserOrigin])
   const browserPlan = useMemo(() => {
-    if (spanKm === undefined || !supportsTerrainSpan(spanKm, spanKmY)) return null
+    if (!onBrowser || spanKm === undefined || !supportsTerrainSpan(spanKm, spanKmY)) return null
     if (!fixedSource) return { ...makeTerrainPlan(spanKm, browserCoarseKm, browserOrigin, spanKmY), coverageTiles: undefined }
     const spec = refinementWindowSpec(fixedSource.window)
     const tiles = repositoryWindowTiles(spec, browserCoarseKm)
@@ -160,7 +162,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
     }
     return { sizeX: nX, sizeY: nY, inputSizeX: gridRecipe.tileCells, inputSizeY: gridRecipe.tileCells,
       totals, coverageTiles: tiles.length }
-  }, [spanKm, spanKmY, browserCoarseKm, browserOrigin, fixedSource])
+  }, [onBrowser, spanKm, spanKmY, browserCoarseKm, browserOrigin, fixedSource])
   const conditions = useQuery({ queryKey: ['world-terrain-conditions', worldSource, browserCoarseKm, browserOrigin],
     enabled: onBrowser && !!worldSource && !fixedSource && open && !!browserPlan, retry: false, staleTime: 60_000,
     queryFn: async ({ signal }) => {
@@ -197,7 +199,11 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const localPlan = useQuery({ queryKey: ['region-refinement-plan', request], queryFn: () => api.planRegionRefinement(request!),
     enabled: isLocal && open && request !== null && !tooLarge && !invalidLocalOptions && !busy &&
       (jobs?.jobId === null || !job?.isPending),
-    retry: false, placeholderData: (previous) => previous })
+    retry: false, placeholderData: previous => {
+      if (localSource?.kind !== 'world' || !previous) return previous
+      return previous.tier === tierChoice && previous.span_km === localSource.span_km &&
+        (previous.span_km_y ?? previous.span_km) === (localSource.span_km_y ?? localSource.span_km) ? previous : undefined
+    } })
   const plan = runningJob ? job?.data?.plan : localPlan.data
   // Adaptive default: the tier whose conditioning grid is closest to the source
   // spacing; a manual choice wins over the recommendation.
@@ -205,17 +211,11 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   useEffect(() => {
     if (!tierTouched && nativeForTier !== null) setTierChoice(recommendedOutputTier(nativeForTier))
   }, [tierTouched, nativeForTier])
-  // The model reads a coarse grid whatever the backend: the browser plans it
-  // here, the local pipeline conditions the pack on the same 23 km cells.
-  // The browser span cap does not apply here: the server computes whole repository
-  // tiles at any selection size, so its budget must not fall back to the span curve.
-  // Repository tiles cover the OUTPUT window, so the estimate uses its coarse-cell
-  // extent (output_px / pixels-per-cell, fractional) rather than the rounded model
-  // input side; ceil in repositoryTileCount then steps up as the window grows.
-  const repoCells = plan && repoMode && localMethod !== 'hydrology' ? plan.output_px / 256 : null
-  const repoCellsY = plan && repoMode && localMethod !== 'hydrology'
-    ? (plan.output_px_y ?? plan.output_px) / 256 : null
-  const repoTiles = repoCells === null ? null : repositoryTileCount(repoCells, repoCellsY ?? repoCells)
+  const repoWindow = local?.window
+  const savedTiles = local?.serverTiles?.[tierChoice]
+  const repo = useMemo(() => isLocal && repoWindow && repoMode && plan
+    ? repositoryBudget(refinementWindowSpec(repoWindow), browserCoarseKm, savedTiles) : undefined,
+  [isLocal, repoWindow, repoMode, plan, browserCoarseKm, savedTiles])
   const budget: Budget | null = onBrowser
     ? browserPlan && browser ? { windowKm: browser.spanKm, windowKmY: browser.spanKmY ?? browser.spanKm,
       modelSize: browserPlan.inputSizeX, modelSizeY: browserPlan.inputSizeY, outputSize: browserPlan.sizeX, outputSizeY: browserPlan.sizeY,
@@ -225,14 +225,9 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
       modelSize: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km, coarseKmForTier(tierChoice)),
       modelSizeY: localMethod === 'hydrology' ? null : terrainConditionSide(plan.span_km_y ?? plan.span_km, coarseKmForTier(tierChoice)),
       outputSize: plan.output_px, outputSizeY: plan.output_px_y ?? plan.output_px, nativeKm: plan.native_scale_km,
-      tiles: repoTiles !== null
-        ? { coarse: repoTiles, base: repoTiles, decoder: repoTiles }
-        : localMethod === 'hydrology' || !supportsTerrainSpan(plan.span_km, plan.span_km_y ?? plan.span_km)
+      tiles: repo || localMethod === 'hydrology' || !supportsTerrainSpan(plan.span_km, plan.span_km_y ?? plan.span_km)
           ? undefined : makeTerrainPlan(plan.span_km, coarseKmForTier(tierChoice), undefined, plan.span_km_y ?? plan.span_km).totals,
-      // A repository run pays for whole coarse-grid tiles, not for the window.
-      repo: repoCells !== null
-        ? { cells: repoCells, cellsY: repoCellsY ?? repoCells, coarseKm: coarseKmForTier(tierChoice), tierM: tierChoice === '30m' ? 30 : 90 }
-        : undefined } : null
+      repo, coverageTiles: repo?.covered, modelCoarseKm: repo ? browserCoarseKm : undefined } : null
   const modelKm = budget?.modelCoarseKm ?? (budget?.modelSize ? budget.windowKm / budget.modelSize : null)
   const outputKm = budget ? budget.windowKm / budget.outputSize : null
   const effectiveNative = nativeKm ?? budget?.nativeKm ?? null

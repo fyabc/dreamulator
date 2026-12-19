@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateBrowserSeconds, estimateRefinementSeconds, estimateRepositorySeconds, repositoryTileCount } from './terrainEstimate'
+import { estimateBrowserSeconds, estimateRefinementSeconds, estimateRepositorySeconds, repositoryBudget } from './terrainEstimate'
 
 describe('refinement runtime estimate', () => {
   it('matches the measured local reference at 120 km on the reference laptop GPU', () => {
@@ -32,14 +32,13 @@ describe('refinement runtime estimate', () => {
   })
 
   it('charges per repository tile, so the input grid size alone does not set the time', () => {
-    // 73 km at 30 m reads a 9-cell grid: 3x3 tiles of ~1k px a side, ~4 min measured.
-    const small = estimateRepositorySeconds({ cells: 9, coarseKm: 7.86, tierM: 30 }, 'RTX 3060 Laptop GPU')!
+    const small = estimateRepositorySeconds(9, 'RTX 3060 Laptop GPU')!
     expect(small.seconds).toBeGreaterThan(180)
     expect(small.seconds).toBeLessThan(320)
-    // 172 km reads 22 cells: 6x6 tiles, four the work of the 73 km selection.
-    const large = estimateRepositorySeconds({ cells: 22, coarseKm: 7.86, tierM: 30 }, 'RTX 3060 Laptop GPU')!
+    const large = estimateRepositorySeconds(36, 'RTX 3060 Laptop GPU')!
     expect(large.seconds).toBeCloseTo(small.seconds * 4, 0)
-    expect(estimateRepositorySeconds({ cells: 0, coarseKm: 7.86, tierM: 30 })).toBeNull()
+    expect(estimateRepositorySeconds(0)).toBeNull()
+    expect(estimateRepositorySeconds(null)).toBeNull()
   })
 
   it('reproduces the measured reference runs through the per-pixel fit', () => {
@@ -48,15 +47,15 @@ describe('refinement runtime estimate', () => {
     expect(fit(7.93)).toBeCloseTo(37.3, 0)
   })
 
-  it('counts rectangular repository tiles per axis from the fractional output extent', () => {
-    expect(repositoryTileCount(12, 12)).toBe(9)
-    // A 281x319 km 90m window spans 12.22 x 13.87 coarse cells: 4 x 4 tiles, not 3 x 4.
-    expect(repositoryTileCount(12.22, 13.87)).toBe(16)
-    expect(repositoryTileCount(12.22)).toBe(16)
-    const rect = estimateRepositorySeconds({ cells: 12.22, cellsY: 16.1, coarseKm: 23, tierM: 90 }, 'RTX 3060 Laptop GPU')!
-    const square = estimateRepositorySeconds({ cells: 12.22, coarseKm: 23, tierM: 90 }, 'RTX 3060 Laptop GPU')!
-    expect(repositoryTileCount(12.22, 16.1)).toBe(20)
-    expect(rect.seconds).toBeGreaterThan(square.seconds)
+  it('counts the same fixed tiles as the worker and subtracts only matching chart coordinates', () => {
+    const window = { lat: -19.72, lon: -139.52, radiusKm: 6816.97, spanXKm: 55, spanYKm: 58 }
+    const tiles = [177, 178, 179].flatMap(row => [152, 153, 154].map(col => ({ chartId: 'eq', row, col })))
+    expect(repositoryBudget({ ...window, radiusKm: 6371 }, 7.86, []).covered).toBe(4)
+    expect(repositoryBudget(window, 7.86, [])).toEqual({ covered: 9, cached: 0, missing: 9 })
+    expect(repositoryBudget(window, 7.86, undefined)).toEqual({ covered: 9, cached: null, missing: null })
+    const partial = [...tiles.slice(0, 4), { ...tiles[4], chartId: 'mid_s' }, { ...tiles[4], row: 180 }]
+    expect(repositoryBudget(window, 7.86, partial)).toEqual({ covered: 9, cached: 4, missing: 5 })
+    expect(repositoryBudget(window, 7.86, tiles)).toEqual({ covered: 9, cached: 9, missing: 0 })
   })
 
   it('estimates a rectangular window from its area-equivalent span', () => {

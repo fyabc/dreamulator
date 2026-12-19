@@ -5,12 +5,12 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, packTopoUrl } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import MapHelpLink from '../components/map/MapHelpLink'
-import { encodeRegionWindow, REGION_WINDOW_PARAM, readRegionWindow, type RegionWindow } from '../viewers/map/regionWindow'
+import { encodeRegionWindow, REGION_WINDOW_PARAM, readRegionWindow, regionRadiusKm, type RegionWindow } from '../viewers/map/regionWindow'
 import type { LonLat } from '../viewers/map/utils/mapCoords'
 import PackMap from '../viewers/packs/PackMap'
 import PackStatusBar from '../viewers/packs/PackStatusBar'
@@ -87,7 +87,6 @@ function DefaultWorldRegionEntry({ world, branch }: { world: string; branch: str
     next.set('world', world)
     if (branch) next.set('branch', branch)
     next.set('planet', first)
-    if (!next.has('radius')) next.set('radius', '6371')
     if (!next.has(REGION_WINDOW_PARAM)) {
       next.set(
         REGION_WINDOW_PARAM,
@@ -124,15 +123,24 @@ export default function PackViewerPage() {
   const project = search.get('project')
   const layer = search.get('layer')
   const branch = search.get('branch') || null
+  const world = search.get('world')
+  const planet = search.get('planet')
+  const rawWindow = search.get(REGION_WINDOW_PARAM)
+  const extract = project === null && !!world && !!planet && rawWindow !== null && (!search.has('pack') || isStaticMode())
+  const meta = useQuery({ queryKey: ['mapMeta', world, planet, branch], enabled: extract, retry: false,
+    queryFn: () => api.getMapMeta(world!, planet!, branch) })
   if (project !== null) {
     return <SavedRegionView key={search.toString()} projectId={project} layerId={layer} branch={branch} />
   }
-  const world = search.get('world')
-  const planet = search.get('planet')
-  const radiusKm = Number(search.get('radius'))
-  const rawWindow = search.get(REGION_WINDOW_PARAM)
+  if (extract && meta.isPending) return <div className="p-6 text-sm text-gray-400">{t('status.loading')}</div>
+  const radiusKm = extract ? regionRadiusKm(meta.data?.radius_km, search.get('radius')) : Number(search.get('radius'))
   const selection = readRegionWindow(rawWindow, radiusKm)
   if (world && planet && selection) {
+    if (extract && meta.isSuccess && Number(search.get('radius')) !== radiusKm) {
+      const params = new URLSearchParams(search)
+      params.set('radius', String(radiusKm))
+      return <Navigate to={{ search: params.toString() }} replace state={state} />
+    }
     const globalParams = new URLSearchParams({ [REGION_WINDOW_PARAM]: rawWindow! })
     if (branch) globalParams.set('branch', branch)
     const climateResult = search.get('climateResult')
@@ -142,11 +150,11 @@ export default function PackViewerPage() {
       : `/worlds/${encodeURIComponent(world)}/${view}/${encodeURIComponent(planet)}?${globalParams}`
     const sourceControl = !isStaticMode() && <RegionResultSelector world={world} planet={planet} branch={branch}
       radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} />
-    if (!search.has('pack') || isStaticMode()) {
+    if (extract) {
       // The view stays mounted while only the selection changes, so that the map
       // does not flash and the previous picture can remain until the new one arrives.
       const scope = JSON.stringify([world, planet, branch, radiusKm, climateResult])
-      return <RegionalExtractView key={scope} world={world} planet={planet} branch={branch}
+      return <RegionalExtractView key={scope} world={world} planet={planet} branch={branch} meta={meta}
         radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} regionParams={search}
         onSelectionChange={changeSelection} />
     }

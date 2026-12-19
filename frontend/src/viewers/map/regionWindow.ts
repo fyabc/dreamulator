@@ -23,6 +23,12 @@ interface RegionScope {
   branch: string | null
 }
 
+export function regionRadiusKm(mapRadius: unknown, urlRadius: string | null): number {
+  if (typeof mapRadius === 'number' && Number.isFinite(mapRadius) && mapRadius > 0) return mapRadius
+  const fallback = Number(urlRadius)
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 6371
+}
+
 export function readRegionWindow(raw: string | null, radiusKm: number): RegionWindow | null {
   const parts = raw?.split(',')
   if ((parts?.length !== 3 && parts?.length !== 4) || parts.some((part) => !part.trim())) return null

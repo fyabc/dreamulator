@@ -7,7 +7,7 @@
 
 import { useTranslation } from 'react-i18next'
 import { estimateBrowserSeconds, estimateRefinementSeconds, estimateRepositorySeconds, formatEstimateDuration,
-  type EstimateBackend, type RepositoryEstimateInput } from './terrainEstimate'
+  type EstimateBackend, type repositoryBudget } from './terrainEstimate'
 
 export interface RefinementBudget {
   windowKm: number
@@ -25,14 +25,14 @@ export interface RefinementBudget {
   /** Number of tiles per inference stage, shared by both backends. */
   tiles?: { coarse: number; base: number; decoder: number }
   /** Set when the run computes whole repository tiles rather than a window pass. */
-  repo?: RepositoryEstimateInput
+  repo?: ReturnType<typeof repositoryBudget>
   tier?: '90m' | '30m'
   coverageTiles?: number
   modelCoarseKm?: number
 }
 
 type Row = 'window' | 'nativeScale' | 'inputGrid' | 'outputGrid' | 'outputSpacing' |
-  'coarseTiles' | 'baseTiles' | 'decoderTiles' | 'coverageTiles'
+  'coarseTiles' | 'baseTiles' | 'decoderTiles' | 'coverageTiles' | 'cachedTiles' | 'missingTiles'
 
 export default function RefinementBudgetView({ budget, pending, backend, deviceName }: {
   budget: RefinementBudget | null
@@ -53,6 +53,8 @@ export default function RefinementBudgetView({ budget, pending, backend, deviceN
     ['outputGrid', budget ? t('outputValue', { sizeX: budget.outputSize, sizeY: budget.outputSizeY ?? budget.outputSize }) : null],
     ['outputSpacing', budget ? t('metres', { metres: number.format(budget.windowKm * 1000 / budget.outputSize) }) : null],
     ['coverageTiles', budget?.coverageTiles !== undefined ? t('tileCount', { count: budget.coverageTiles }) : null],
+    ['cachedTiles', budget?.repo?.cached != null ? t('tileCount', { count: budget.repo.cached }) : null],
+    ['missingTiles', budget?.repo?.missing != null ? t('tileCount', { count: budget.repo.missing }) : null],
     ['coarseTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.coarse }) : null],
     ['baseTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.base }) : null],
     ['decoderTiles', budget?.tiles ? t('tileCount', { count: budget.tiles.decoder }) : null],
@@ -61,7 +63,7 @@ export default function RefinementBudgetView({ budget, pending, backend, deviceN
     ? backend === 'webgpu'
       ? budget.tier === '90m' ? estimateBrowserSeconds(budget.tiles, deviceName) : null
       : budget.repo
-      ? estimateRepositorySeconds(budget.repo, deviceName)
+      ? estimateRepositorySeconds(budget.repo.missing, deviceName)
       : estimateRefinementSeconds(budget.windowKm, backend, deviceName, budget.windowKmY)
     : null
   return <div className="rounded border border-space-border bg-space-surface p-2">
@@ -82,7 +84,8 @@ export default function RefinementBudgetView({ budget, pending, backend, deviceN
         </dd>
       </div>}
       {backend === 'webgpu' && <p className="mt-1 text-gray-300">{t('browserEstimateHint')}</p>}
-      {budget.coverageTiles !== undefined && <p className="mt-1 text-gray-300">{t('coverageEstimateHint')}</p>}
+      {budget.repo?.missing === null && <p className="mt-1 text-gray-300">{t('cacheUnknown')}</p>}
+      {backend === 'webgpu' && budget.coverageTiles !== undefined && <p className="mt-1 text-gray-300">{t('coverageEstimateHint')}</p>}
     </dl>}
   </div>
 }

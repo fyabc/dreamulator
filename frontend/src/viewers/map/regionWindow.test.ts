@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PackSummary } from '../packs/types'
 import {
   availableRegionPacks, encodeRegionWindow, matchingRegionPacks,
-  projectRegionOutline, readRegionBoundary, readRegionWindow,
+  projectRegionOutline, readRegionBoundary, readRegionWindow, regionRadiusKm,
 } from './regionWindow'
 import { lonLatToScreen } from './utils/mapCoords'
 
@@ -19,6 +19,13 @@ const pack: PackSummary = {
 }
 
 describe('regional window selection', () => {
+  it('prefers the map radius over stale links and preserves legacy links without metadata', () => {
+    expect(regionRadiusKm(6816.97, '6371')).toBe(6816.97)
+    expect(regionRadiusKm(6816.97, null)).toBe(6816.97)
+    expect(regionRadiusKm(undefined, '3390')).toBe(3390)
+    expect(regionRadiusKm(Number.NaN, '-1')).toBe(6371)
+  })
+
   it('round-trips a polar window and treats both antimeridian spellings alike', () => {
     const window = { lat: 85.125, lon: -180, spanKm: 550 }
     expect(readRegionWindow('85.125,180,550', radiusKm)).toEqual(window)

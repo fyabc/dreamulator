@@ -5,7 +5,8 @@
  * region-refinement plan (RTX 3060 Laptop, torch, compiled): 13.8 s at 120 km
  * and 37.3 s at 250 km, i.e. ~span^1.36. Device throughput scales that curve.
  */
-import { recipe } from '../../td-core/tdRecipe.ts'
+import { repositoryTileKey, repositoryTilePixels, repositoryWindowTiles,
+  type RepositoryTile, type WindowSpec } from '../../td-core/tdWindow.ts'
 
 export type EstimateBackend = 'local' | 'webgpu'
 
@@ -57,7 +58,6 @@ export function estimateBrowserSeconds(
   return { seconds: 1.45 * tiles.coarse + 0.6 * tiles.base + 5.18 * tiles.decoder, band: 0.35 }
 }
 
-export const REPO_TILE_CELLS = recipe.tileCells
 // Per-pixel inference cost from the two measured reference runs (1.64 Mpx in
 // 13.8 s and 7.93 Mpx in 37.3 s). Each repository tile additionally pays a
 // subprocess setup (model load, conditioning import), calibrated on a measured
@@ -65,34 +65,22 @@ export const REPO_TILE_CELLS = recipe.tileCells
 const SECONDS_PER_MEGAPIXEL = 3.74
 const TILE_SETUP_SECONDS = 22.8
 
-export interface RepositoryEstimateInput {
-  /** Coarse cells on the east-west side of the selection's input grid. */
-  cells: number
-  /** Coarse cells on the north-south side (defaults to cells for a square). */
-  cellsY?: number
-  coarseKm: number
-  tierM: number
-  tileCells?: number
-}
-
-/** Repository runs compute whole coarse-grid tiles, so the cost follows the
- *  tile count and tile pixel area, not the selection's input grid size. */
-export function repositoryTileCount(cells: number, cellsY = cells, tileCells = REPO_TILE_CELLS): number {
-  return Math.ceil(cells / tileCells) * Math.ceil(cellsY / tileCells)
+export function repositoryBudget(window: WindowSpec, coarseKm: number, saved: readonly RepositoryTile[] | undefined) {
+  const tiles = repositoryWindowTiles(window, coarseKm)
+  if (!saved) return { covered: tiles.length, cached: null, missing: null }
+  const keys = new Set(saved.map(repositoryTileKey))
+  const cached = tiles.filter(tile => keys.has(repositoryTileKey(tile))).length
+  return { covered: tiles.length, cached, missing: tiles.length - cached }
 }
 
 export function estimateRepositorySeconds(
-  input: RepositoryEstimateInput,
+  missing: number | null,
   deviceName?: string | null,
 ): RefinementEstimate | null {
-  const { cells, coarseKm, tierM } = input
-  const cellsY = input.cellsY ?? cells
-  if (![cells, cellsY, coarseKm, tierM].every(value => Number.isFinite(value) && value > 0)) return null
-  const tileCells = input.tileCells ?? REPO_TILE_CELLS
-  const tilePx = tileCells * coarseKm * 1000 / tierM
-  const megapixels = tilePx * tilePx / 1e6
+  if (missing === null || !Number.isInteger(missing) || missing <= 0) return null
+  const megapixels = repositoryTilePixels ** 2 / 1e6
   const { factor, known } = deviceFactor(deviceName)
-  const seconds = repositoryTileCount(cells, cellsY, tileCells) * (TILE_SETUP_SECONDS + SECONDS_PER_MEGAPIXEL * megapixels) / factor
+  const seconds = missing * (TILE_SETUP_SECONDS + SECONDS_PER_MEGAPIXEL * megapixels) / factor
   return { seconds, band: known ? 0.4 : 0.6 }
 }
 
