@@ -99,6 +99,30 @@ function fillCellIdMap({ ids, x, y, z }: CellArrays, width: number, height: numb
   return map
 }
 
+/** Derive a coarser map from an already-built larger map of the same mesh so
+ *  consumers such as the stellar-view satellite picture do not rebuild the
+ *  KD-tree pass at a different resolution after the explorer/map viewer. */
+function deriveFromCachedCellIdMap(cvtMesh: CVTMesh, width: number, height: number): CellIdMap | null {
+  if (!cellIdCache || cellIdCache.mesh !== cvtMesh) return null
+  if (cellIdCache.width === width && cellIdCache.height === height) return cellIdCache.map
+  if (cellIdCache.width < width || cellIdCache.height < height || width < 2 || height < 2) return null
+  const src = cellIdCache.map
+  const sw = cellIdCache.width
+  const sh = cellIdCache.height
+  const map = new Uint32Array(width * height)
+  const cols = new Int32Array(width)
+  for (let px = 0; px < width; px++) {
+    cols[px] = Math.round((px / (width - 1)) * (sw - 1))
+  }
+  for (let py = 0; py < height; py++) {
+    const sy = Math.round((py / (height - 1)) * (sh - 1))
+    const rowOff = py * width
+    const srcOff = sy * sw
+    for (let px = 0; px < width; px++) map[rowOff + px] = src[srcOff + cols[px]]
+  }
+  return map
+}
+
 function loadCellIdMap(cvtMesh: CVTMesh, width: number, height: number): Promise<CellIdMap> {
   if (cellIdCache && cellIdCache.mesh === cvtMesh && cellIdCache.width === width &&
     cellIdCache.height === height) {
@@ -162,17 +186,16 @@ export default function useCellIdMap({
   height,
 }: UseCellIdMapOptions): CellIdMap | null {
   const [map, setMap] = useState<CellIdMap | null>(() =>
-    cvtMesh && cellIdCache && cellIdCache.mesh === cvtMesh && cellIdCache.width === width &&
-      cellIdCache.height === height ? cellIdCache.map : null)
+    cvtMesh ? deriveFromCachedCellIdMap(cvtMesh, width, height) : null)
 
   useEffect(() => {
     if (!cvtMesh || !cvtMesh.cells.length || width <= 0 || height <= 0) {
       setMap(null)
       return
     }
-    if (cellIdCache && cellIdCache.mesh === cvtMesh && cellIdCache.width === width &&
-      cellIdCache.height === height) {
-      setMap(cellIdCache.map)
+    const derived = deriveFromCachedCellIdMap(cvtMesh, width, height)
+    if (derived) {
+      setMap(derived)
       return
     }
     let cancelled = false

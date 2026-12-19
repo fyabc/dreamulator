@@ -37,16 +37,21 @@ import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
 import { ExploreSkyRenderer, type ExploreSkyPayload } from './exploreSky'
 import { useExploreSky } from './useExploreSky'
 import SkyTimeControl from '../sky/SkyTimeControl'
+import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 import { useSkyTime } from '../sky/useSkyTime'
 import type { SkyCatalog } from '../sky/types'
 import type { MapMetadata } from '../map/types'
 import { truthPalette } from '../packs/useRegionElevationSource'
 import { useExploreLightingSettings } from '../../stores/exploreLightingSettings'
+import { dayClock } from '../sky/timeFormat'
+import type { ExploreSkyInfo } from './ExplorePlaceInfoPanel'
 import {
   TREE_CLUSTER_SPRITE_OFFSET, TREE_SPRITE_URLS, treeSpriteIndex,
 } from './treeSprites'
-import { GROUND_COVER_KIND_BASE, type ExploreRefinementSources } from './exploreTileProtocol'
-import { createGroundDetailMask, createGroundDetailMaterial } from './groundDetail'
+import {
+  GROUND_COVER_KIND_BASE, type ExplorePlaceProbe, type ExploreRefinementSources,
+} from './exploreTileProtocol'
+import { createGroundDetailMask, createGroundDetailMaterial, updateGroundDetailCamera } from './groundDetail'
 import {
   GROUND_COVER_ASPECTS, GROUND_COVER_ATLAS_COLS, GROUND_COVER_ATLAS_ROWS,
   GROUND_COVER_ATLAS_URL, GROUND_COVER_FERN_MODEL, GROUND_COVER_GRASS_MODELS,
@@ -170,7 +175,13 @@ export interface CesiumExploreProps {
   /** Sequenced first-person toggle (top-bar button, same as V). */
   firstPersonSeq?: number
   onCameraChange?: (lat: number, lon: number, heightKm: number, aglM: number, headingDeg: number, pitchDeg: number) => void
-  onZoomOutPastMin?: () => void
+  /** Throttled local sky/time snapshot for the place-info panel. */
+  onSkyInfo?: (info: ExploreSkyInfo) => void
+  /** Whether the place-info panel is open (drives refined point probes). */
+  infoOpen?: boolean
+  /** Refined surface probe at the current camera ground point. */
+  onPlaceProbe?: (probe: ExplorePlaceProbe) => void
+  onZoomOutPastMin?: (info?: { planetDiameterPx?: number }) => void
   onRegimeChange?: (regime: ExploreRegime) => void
 }
 
@@ -185,6 +196,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   const [failure, setFailure] = useState('')
   const [hud, setHud] = useState<ExploreHudData | null>(null)
   const [grid, setGrid] = useState(debug)
+  const [zoomOutProgress, setZoomOutProgress] = useState(0)
+  const zoomOutDecayTimerRef = useRef<number>(0)
   const appliedGridRef = useRef<boolean | null>(null)
   const appliedJumpRef = useRef(0)
   const lastMoveAtRef = useRef(0)
@@ -216,6 +229,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     atDays: skyTime.atLive,
     enabled: skyEnabled,
   })
+  const skyDayRef = useRef<number | null>(null)
+  skyDayRef.current = skyResult?.solar_day_days ?? null
   // Playback speed is expressed in the observer's own solar days; feed the
   // engine's solar-day length into the clock (otherwise it falls back to one
   // Earth day and runs 3.2× slow on the demo satellite).
@@ -248,13 +263,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   entryRef.current = props
 
   const mesh = useQuery({
-    queryKey: ['exploreMesh', world, planet, branch],
+    queryKey: ['cvtMesh', world, planet, branch],
     queryFn: () => api.getCvtMesh(world, planet, branch),
     enabled: !!meta, retry: false, staleTime: Infinity,
   })
   const cellIdMap = useCellIdMap({ cvtMesh: mesh.data ?? null, width: CELL_MAP_WIDTH, height: CELL_MAP_HEIGHT })
   const exchange = useQuery({
-    queryKey: ['exploreExchange', world, planet, branch],
+    queryKey: ['elevationBlob', world, planet, branch],
     queryFn: () => api.getElevationBlob(world, planet, branch),
     enabled: !!meta, retry: false, staleTime: Infinity,
   })
@@ -338,7 +353,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       if (cancelled) return
       const globe = new Globe(ellipsoid)
       globe.maximumScreenSpaceError = 2
-      globe.tileCacheSize = 400
+      // Retain more terrain/imagery tiles across camera moves so short
+      // excursions and LOD revisits do not re-request the whole view.
+      globe.tileCacheSize = 800
       // Unloaded imagery tiles show the deep-ocean tone, not Cesium's default blue.
       globe.baseColor = Color.fromCssColorString('#091836')
       viewer = new Viewer(container, {
@@ -387,10 +404,17 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       {
         const sm = scene.shadowMap as unknown as {
           _numberOfCascades: number; _passes: unknown[]; _debugCascadeFrustums: unknown[]
+          _terrainBias: { depthBias: number; normalOffsetScale: number }
         }
         sm._numberOfCascades = 1
         sm._passes = [sm._passes[0]]
         sm._debugCascadeFrustums = [sm._debugCascadeFrustums[0]]
+        // The single cascade spans the whole ground view frustum up to
+        // maximumDistance (coarse texels near the ground); the default 0.0001
+        // terrain depth bias self-shadows flat terrain as large dark blocks
+        // when walking. A larger bias clears the acne without moving the
+        // hand-placed tree contact shadows (which are separate geometry).
+        sm._terrainBias.depthBias = 0.0012
       }
       scene.globe.shadows = ShadowMode.ENABLED
       // Near-ground fog doubles as atmospheric perspective: distant ridges fade
@@ -408,7 +432,15 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       )
       const detailMaterial = createGroundDetailMaterial(detailMask)
       globe.material = detailMaterial
+      const updateDetailCamera = () => {
+        const carto = viewer?.camera.positionCartographic
+        if (!carto) return
+        updateGroundDetailCamera(detailMaterial, carto.longitude, carto.latitude, ellipsoid.maximumRadius)
+      }
+      updateDetailCamera()
+      scene.preRender.addEventListener(updateDetailCamera)
       cleanupExtras.push(() => {
+        scene.preRender.removeEventListener(updateDetailCamera)
         if (globe.material === detailMaterial) globe.material = undefined
         detailMaterial.destroy()
       })
@@ -458,15 +490,21 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       }
       const scheduleReload = () => {
         if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current)
+        const requestedAt = performance.now()
         const arm = (delay: number) => {
           reloadTimerRef.current = setTimeout(() => {
             const now = performance.now()
-            if (now - lastMoveAtRef.current < 600) { arm(600); return }
+            // Prefer to reload once the camera is still, but do not let a
+            // camera flight/settle postpone the refresh for many seconds:
+            // waiting until after arrival made Cesium recompose the view once
+            // more after it had already rendered refined tiles during the
+            // flight. Cap the deferral at ~1.6 s from the first window.
+            if (now - lastMoveAtRef.current < 500 && now - requestedAt < 1600) { arm(500); return }
             if (now - lastReloadAtRef.current < 2500) { arm(2500 - (now - lastReloadAtRef.current)); return }
             doReload()
           }, delay)
         }
-        arm(900)
+        arm(500)
       }
       let treeHeightsDirty = false
       client.onReload = () => {
@@ -1529,8 +1567,32 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         if (cb.walk || !cb.onZoomOutPastMin) return
         const cap = scene.screenSpaceCameraController.maximumZoomDistance ?? Infinity
         if (event.deltaY > 0 && viewer!.camera.positionCartographic.height >= cap - 1) {
-          if (detector.push(event.deltaY).triggered) cb.onZoomOutPastMin()
-        } else detector.reset()
+          const step = detector.push(event.deltaY)
+          setZoomOutProgress(step.progress)
+          if (zoomOutDecayTimerRef.current) window.clearTimeout(zoomOutDecayTimerRef.current)
+          if (step.triggered) {
+            setZoomOutProgress(0)
+            let planetDiameterPx: number | undefined
+            try {
+              const radiusM = ellipsoid.maximumRadius
+              const centerDist = radiusM + viewer!.camera.positionCartographic.height
+              if (centerDist > radiusM) {
+                const tanAlpha = radiusM / Math.sqrt(centerDist * centerDist - radiusM * radiusM)
+                const frustum = viewer!.camera.frustum as { fovy?: number; fov?: number; aspectRatio?: number }
+                const vfov = frustum.fovy ?? 2 * Math.atan(
+                  Math.tan(((frustum.fov ?? Math.PI / 3)) / 2) / Math.max(0.01, frustum.aspectRatio ?? 1),
+                )
+                planetDiameterPx = tanAlpha / Math.tan(vfov / 2) * canvas.clientHeight
+              }
+            } catch { /* fall back to the stellar viewer's default close-up size */ }
+            cb.onZoomOutPastMin({ planetDiameterPx })
+          } else {
+            zoomOutDecayTimerRef.current = window.setTimeout(() => setZoomOutProgress(0), 650)
+          }
+        } else {
+          detector.reset()
+          setZoomOutProgress(0)
+        }
       }
       canvas.addEventListener('wheel', onWheel, { passive: true })
 
@@ -1547,6 +1609,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let fps = 60
       let firstTileMs = 0
       let lastTreeAt = 0
+      let lastSkyInfoAt = 0
+      let lastPlaceProbeAt = 0
+      let placeProbeSeq = 0
       const onFrame = () => {
         const now = performance.now()
         const delta = now - lastFrame
@@ -1589,6 +1654,43 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
         cameraController.update(Math.min(0.1, delta / 1000))
         skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current)
+        if (entryRef.current.infoOpen && entryRef.current.onPlaceProbe
+          && (cameraController.regime === 'ground' || cameraController.regime === 'fly')
+          && now - lastPlaceProbeAt >= 500) {
+          lastPlaceProbeAt = now
+          const carto = viewer!.camera.positionCartographic
+          const seq = ++placeProbeSeq
+          const latDeg = CesiumMath.toDegrees(carto.latitude)
+          const lonDeg = CesiumMath.toDegrees(carto.longitude)
+          void client.probe({ lat: latDeg, lon: lonDeg }).then((probe) => {
+            if (cancelled || seq !== placeProbeSeq) return
+            if (entryRef.current.infoOpen) entryRef.current.onPlaceProbe?.(probe)
+          }).catch(() => { /* panel probe is best-effort */ })
+        }
+        if (entryRef.current.onSkyInfo && now - lastSkyInfoAt >= 500) {
+          lastSkyInfoAt = now
+          const atDays = skyTimeRef.current.liveAtRef.current
+          const solarDayDays = skyDayRef.current
+          let sunAltitudeDeg: number | null = null
+          let sunAzimuthDeg: number | null = null
+          if (getSkySun(sunProbe)) {
+            const carto = viewer!.camera.positionCartographic
+            const lat = carto.latitude
+            const lon = carto.longitude
+            const sinLat = Math.sin(lat), cosLat = Math.cos(lat)
+            const sinLon = Math.sin(lon), cosLon = Math.cos(lon)
+            const east = -sunProbe.x * sinLon + sunProbe.y * cosLon
+            const north = -sunProbe.x * sinLat * cosLon - sunProbe.y * sinLat * sinLon + sunProbe.z * cosLat
+            const up = sunProbe.x * cosLat * cosLon + sunProbe.y * cosLat * sinLon + sunProbe.z * sinLat
+            sunAltitudeDeg = Math.asin(Math.max(-1, Math.min(1, up))) * 180 / Math.PI
+            sunAzimuthDeg = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360
+          }
+          entryRef.current.onSkyInfo({
+            sunAltitudeDeg, sunAzimuthDeg,
+            localClock: dayClock(atDays, solarDayDays),
+            solarDayDays, atDays,
+          })
+        }
         {
           const lighting = useExploreLightingSettings.getState()
           let daylight = 0
@@ -1773,6 +1875,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const removeFrame = scene.postRender.addEventListener(onFrame)
       cleanupExtras.push(() => {
         canvas.removeEventListener('wheel', onWheel)
+        if (zoomOutDecayTimerRef.current) window.clearTimeout(zoomOutDecayTimerRef.current)
         removeFrame()
       })
     }).catch((error: unknown) => {
@@ -1866,6 +1969,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
+      <CrossScaleZoomHint label={t('viewer.transitionToStellar')} progress={zoomOutProgress} />
       {(status !== 'ready' || !firstLoadDone) && (
         <p role="status" className="pointer-events-none absolute left-3 top-3 z-[460] w-fit rounded border border-space-border bg-space-panel/90 px-2 py-1 text-xs text-gray-300">
           {status === 'error' ? `${t('explore.loadFailed')}: ${failure}` : t('explore.loading')}

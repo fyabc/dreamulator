@@ -555,6 +555,7 @@ def get_refinement_repo_window(
     span_km_y: float | None = None,
     size_y: int | None = None,
     branch: str | None = None,
+    persisted_only: bool = False,
 ) -> Response:
     """Return a float32 .npy elevation window using persisted tiles with truth fallback.
 
@@ -614,6 +615,7 @@ def get_refinement_repo_window(
             output_px=out_px,
             output_px_y=out_px_y,
             span_km_y=span_km_y,
+            clip_to_available=persisted_only,
         )
     finally:
         store.put_tile = orig_put  # type: ignore[method-assign]

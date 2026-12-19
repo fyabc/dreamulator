@@ -56,8 +56,10 @@ export function exploreWindow(box: CoverageBox, radiusKm: number): PackWindow {
   const extentKmX = (box.lonMax - box.lonMin) * kmPerDegree * Math.cos(centerLat * Math.PI / 180)
   const extentKmY = (box.latMax - box.latMin) * kmPerDegree
   if (box.nativeWeight) return { centerLat, centerLon, radiusKm, extentKmX, extentKmY }
-  const span = Math.max(extentKmX, extentKmY) * 1.02
-  return { centerLat, centerLon, radiusKm, extentKmX: span, extentKmY: span, projection: 'azimuthal_equidistant' }
+  // Exact geographic tile box in the tangent-plane projection: padding to a
+  // square max-dimension window spilled into neighbouring repository files and
+  // triggered costly truth fallback tiles on every jump.
+  return { centerLat, centerLon, radiusKm, extentKmX, extentKmY, projection: 'azimuthal_equidistant' }
 }
 
 export function explorePixel(window: PackWindow, lon: number, lat: number, width: number, height: number) {

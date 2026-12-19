@@ -220,3 +220,50 @@ def test_query_window_rectangular_isotropic_pitch(tmp_path: Path) -> None:
             output_px_y=10,
             span_km_y=90.0,
         )
+
+
+def test_query_window_persisted_only_clips_missing_edge_tiles(tmp_path: Path) -> None:
+    """A window matching a persisted tile box should not compute neighbours."""
+    grid = make_global_grid(6371.0)
+    store = RefinementStore(
+        tmp_path / "repo", grid, planet_id="planet_test", tile_cells=4, pixels_per_cell=16
+    )
+    chart = grid.chart("eq")
+    provider = _make_provider(16)
+    tile_row, tile_col = 5, 10
+    r0, c0, r1, c1 = store.tile_bounds_cells(tile_row, tile_col)
+    tile_arr, prov = provider(chart, tile_row, tile_col, r0, c0, r1, c1)
+    store.put_tile("90m", "default", "eq", tile_row, tile_col, tile_arr, provenance=prov)
+
+    center_lat, center_lon = chart.cell_to_latlon(np.array([r0 + 1.5]), np.array([c0 + 1.5]))
+    # A square window larger than the 4-cell tile spills into the neighbours'
+    # edge pixels; persisted-only clipping must serve the centre tile without
+    # calling the provider for the unpresented neighbours.
+    lat_deg = float(center_lat[0])
+    lon_deg = float(center_lon[0])
+    span_km = 94.0
+
+    def forbidden_provider(*args: Any, **kwargs: Any) -> tuple[np.ndarray, dict[str, Any]]:
+        raise AssertionError("provider must not be called in persisted-only mode")
+
+    res = store.query_window(
+        lat_deg,
+        lon_deg,
+        span_km,
+        tier_id="90m",
+        profile_id="default",
+        provider=forbidden_provider,
+        output_px=96,
+        clip_to_available=True,
+    )
+    assert res.tiles_hit == 1
+    assert res.tiles_computed == 0
+    assert res.elevation_m.shape == (96, 96)
+    # The tile interior follows the analytic field; the clamped fringe may
+    # duplicate the edge value instead of extrapolating the neighbour.
+    middle = slice(20, 76)
+    np.testing.assert_allclose(
+        res.elevation_m[middle, middle],
+        _analytic_elevation(res.lat_deg, res.lon_deg)[middle, middle],
+        atol=3.0,
+    )

@@ -3,11 +3,12 @@
  * continuous Cesium camera over the whole planet: the URL carries continuous
  * (lat, lon, height) instead of discrete window/tier state, refinement tiles are
  * loaded per tile where the repository covers them, and unrefined ground shows
- * low-resolution truth. Wheel-out past the zoom cap hands off to the region
- * workbench at a scale-matched window (no page-jump semantics).
+ * low-resolution truth. Wheel-out past the zoom cap hands off to the stellar
+ * system viewer focused on the current planet (the region workbench remains
+ * reachable from the header and place-info links).
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -18,8 +19,11 @@ import { readRegionWindow, REGION_WINDOW_PARAM, windowSpanY } from '../viewers/m
 import { heightToSpanKm, spanToHeightKm } from '../viewers/map/crossScaleZoom'
 import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
 import CesiumExplore from '../viewers/explore/CesiumExplore'
+import ExplorePlaceInfoPanel, { type ExploreSkyInfo } from '../viewers/explore/ExplorePlaceInfoPanel'
+import type { ExplorePlaceProbe } from '../viewers/explore/exploreTileProtocol'
 import RefinementRepoPanel from '../viewers/packs/RefinementRepoPanel'
 import { useRefinementSources } from '../viewers/packs/useRefinementWindow'
+import useCellIdMap from '../viewers/map/useCellIdMap'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 import type { SkyCatalog } from '../viewers/sky/types'
 
@@ -94,7 +98,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   backTo, walk, cleanMode, debug, climateResult }: InnerProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
-  const exploreToRegion = useCrossScaleZoomStore((s) => s.exploreToRegion)
+  const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
   const { catalog } = useWorldSystemCatalog(world, branch)
   const pressure = catalog?.bodies?.find(b => b.id === planet)?.atmosphere?.surface_pressure_atm
   const meta = useQuery({
@@ -119,8 +123,33 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   const [repoOpen, setRepoOpen] = useState(false)
   const [timeOpen, setTimeOpen] = useState(false)
   const [, setSearch] = useSearchParams()
-  const skyPossible = Boolean(catalog?.bodies?.some(body => body.id === planet))
+  const [infoOpen, setInfoOpen] = useState(false)
   const [regime, setRegime] = useState<'space' | 'orbit' | 'ground' | 'fly'>('space')
+  const [skyInfo, setSkyInfo] = useState<ExploreSkyInfo | null>(null)
+  const [placeProbe, setPlaceProbe] = useState<ExplorePlaceProbe | null>(null)
+  const infoOpenRef = useRef(false)
+  infoOpenRef.current = infoOpen
+  const onSkyInfo = useCallback((info: ExploreSkyInfo) => {
+    if (infoOpenRef.current) setSkyInfo(info)
+  }, [])
+  // Place-info data (shared react-query cache with CesiumExplore; climate only
+  // loads while the panel is open in ground/fly mode).
+  const placeActive = infoOpen && (regime === 'ground' || regime === 'fly')
+  useEffect(() => {
+    if (regime !== 'ground' && regime !== 'fly') setInfoOpen(false)
+  }, [regime])
+  useEffect(() => {
+    if (!placeActive) setPlaceProbe(null)
+  }, [placeActive])
+  const placeMesh = useQuery({
+    queryKey: ['cvtMesh', world, planet, branch],
+    queryFn: () => api.getCvtMesh(world, planet, branch),
+    enabled: placeActive,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const placeCellIdMap = useCellIdMap({ cvtMesh: placeMesh.data ?? null, width: 2048, height: 1024 })
+  const skyPossible = Boolean(catalog?.bodies?.some(body => body.id === planet))
   const [landSeq, setLandSeq] = useState(0)
   const [firstPersonSeq, setFirstPersonSeq] = useState(0)
   // Live camera readout for the top bar (lon/lat/altitude/AGL/heading/pitch), ~4 Hz.
@@ -141,9 +170,20 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   // not re-trigger them, so they carry their own sequence number.
   const [jump, setJump] = useState<{ lat: number; lon: number; heightKm: number; seq: number } | null>(null)
 
-  const zoomOutToRegion = useCallback(() => {
-    if (exploreToRegion) navigate(backTo)
-  }, [exploreToRegion, navigate, backTo])
+  const zoomOutToStellar = useCallback((info?: { planetDiameterPx?: number }) => {
+    if (!exploreToStellar) return
+    const params = new URLSearchParams()
+    if (planet) params.set('focus', planet)
+    if (branch) params.set('branch', branch)
+    params.set('focusMode', 'close-up')
+    // Match the planet's on-screen diameter in the stellar view so the scale
+    // switch does not visibly shrink/grow the planet.
+    if (info?.planetDiameterPx && Number.isFinite(info.planetDiameterPx)) {
+      params.set('framePx', info.planetDiameterPx.toFixed(1))
+    }
+    if (cleanMode) params.set('clean', '1')
+    navigate(`/worlds/${encodeURIComponent(world)}/viewer3d?${params.toString()}`)
+  }, [exploreToStellar, navigate, world, planet, branch, cleanMode])
 
   const summary = t('regionWindow.summary', { lat, lon, spanKm, spanKmY })
 
@@ -187,9 +227,21 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
             {t('explore.land')}
           </button>
         )}
+        {(regime === 'ground' || regime === 'fly') && (
+          <button type="button" aria-expanded={infoOpen}
+            onClick={() => { setInfoOpen(open => !open); setRepoOpen(false); setTimeOpen(false) }}
+            title={t('explore.placeInfo.toggleHint')}
+            className={`rounded border px-2 py-1 text-xs transition-colors ${
+              infoOpen
+                ? 'border-neon-cyan/60 bg-neon-cyan/15 text-neon-cyan'
+                : 'border-space-border text-gray-300 hover:border-gray-500 hover:text-gray-100'
+            }`}>
+            {t('explore.placeInfo.toggle')}
+          </button>
+        )}
         {skyPossible && (
           <button type="button" aria-expanded={timeOpen}
-            onClick={() => { setTimeOpen(open => !open); setRepoOpen(false) }}
+            onClick={() => { setTimeOpen(open => !open); setRepoOpen(false); setInfoOpen(false) }}
             title={t('explore.timeHint')}
             className={`rounded border px-2 py-1 text-xs transition-colors ${
               timeOpen
@@ -200,7 +252,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
           </button>
         )}
         <button type="button" aria-expanded={repoOpen}
-          onClick={() => { setRepoOpen(open => !open); setTimeOpen(false) }}
+          onClick={() => { setRepoOpen(open => !open); setTimeOpen(false); setInfoOpen(false) }}
           title={t('packs.repo.openHint')}
           className={`rounded border px-2 py-1 text-xs transition-colors ${
             repoOpen
@@ -211,7 +263,14 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         </button>
         </div>
       }
-      repoOverlay={repoOpen ? (
+      repoOverlay={infoOpen && regime !== 'space' && cam ? (
+        <ExplorePlaceInfoPanel
+          world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
+          cam={cam} meta={meta.data}
+          cvtMesh={placeMesh.data ?? null} cellIdMap={placeCellIdMap}
+          skyInfo={skyInfo} probe={placeProbe}
+          onClose={() => setInfoOpen(false)} />
+      ) : repoOpen ? (
         <RefinementRepoPanel world={world} planet={planet} branch={branch}
           lat={repoWindow.lat} lon={repoWindow.lon} spanKm={repoWindow.spanKm} spanKmY={repoWindow.spanKmY}
           tier={tier} onTierChange={next => setSearch(previous => {
@@ -243,8 +302,9 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}
         timeOpen={timeOpen}
         jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
-        onCameraChange={onCamera}
-        onZoomOutPastMin={zoomOutToRegion} onRegimeChange={setRegime} />
+        onCameraChange={onCamera} onSkyInfo={onSkyInfo}
+        infoOpen={placeActive} onPlaceProbe={setPlaceProbe}
+        onZoomOutPastMin={zoomOutToStellar} onRegimeChange={setRegime} />
     </RegionMapWorkspace>
   )
 }

@@ -689,6 +689,7 @@
     "transitionToRegion": "Switch to regional map",
     "transitionToGlobal": "Switch to global map",
     "transitionToGlobe": "Switch to 3D globe",
+    "transitionToExplorer": "Switch to explorer",
     "loadingGlobe": "Loading 3D globe..."
   },
   "legend": {
@@ -1330,7 +1331,7 @@
       "fly": "Hover"
     },
     "regimeHelp": {
-      "space": "Space (camera free around the planet): left-drag spins the planet, wheel zooms toward the cursor, double-click ground to fly there and set it as the observer. Zooming below ~1500 km enters orbit around the retained observer point (or the screen-centre ground point when there is no observer yet or the camera has moved far away).",
+      "space": "Space (camera free around the planet): left-drag spins the planet, wheel zooms toward the cursor, double-click ground to fly there and set it as the observer; wheeling outward past the farthest distance (~5 planet radii) switches to the stellar system viewer focused on the current planet (can be disabled in Settings). Zooming below ~1500 km enters orbit around the retained observer point (or the screen-centre ground point when there is no observer yet or the camera has moved far away).",
       "orbit": "Orbit (observer at a ground point, third-person): left-drag orbits the ground point, wheel zooms toward the cursor, middle / Ctrl+left / right drag or WASD / arrows pan the target (Shift boosts), double-click sets the target and closes in. V or the top-bar First-person button returns to hover in place; below ~140 m AGL it automatically becomes hover; wheeling out past ~2000 km radius enters space and keeps the observer point; L or the top-bar Land button flies down to the ground and tilts up above the slope ahead so the sky stays visible.",
       "ground": "Ground (observer standing on the surface, first-person): left-drag looks around in place, WASD / arrows walk, Shift sprints; the wheel only zooms the view (20–100°), never height; V enters orbit around the current observer; Space taps to jump, double-taps switch to hover (raised to ~5 m), holds past 5 m switch to hover. Eye height ~1.7 m.",
       "fly": "Hover (observer hovering above the ground, first-person): left-drag looks, WASD moves (speed grows with height above ground, capped ~2000 m/s), hold Space to ascend, hold Shift to descend; V or the top-bar Orbit button enters orbit around the observer; L, double-tap Space or the top-bar Land button flies down to the ground and tilts up above the slope ahead so the sky stays visible; descending within 2 m lands automatically; the wheel only zooms the view and never changes height, and climbing never switches to orbit automatically."
@@ -1354,6 +1355,39 @@
     "skyNoSpinAxis": "True sky and time axis unavailable: this body has no authored spin-axis azimuth (spin_axis_ecliptic_longitude_deg); the ephemeris refuses to guess.",
     "skyUnavailable": "Could not load the sky ephemeris.",
     "time": "Time",
-    "timeHint": "Toggle time controls: epoch days, clock, playback speed and real-sky lighting"
+    "timeHint": "Toggle time controls: epoch days, clock, playback speed and real-sky lighting",
+    "placeInfo": {
+      "toggle": "Place info",
+      "toggleHint": "Show local terrain, climate, ecology and cross-tool links",
+      "title": "Current place",
+      "position": "Position & terrain",
+      "altitude": "Camera altitude",
+      "heading": "Heading",
+      "pitch": "Pitch",
+      "surface": "Surface",
+      "surfaceType": {
+        "land": "Land",
+        "ocean": "Ocean",
+        "lake": "Lake"
+      },
+      "cellElevation": "Cell mean elevation",
+      "groundElevation": "Local ground elevation",
+      "refinedLand": "Land (refined surface)",
+      "cell": "Cell",
+      "climate": "Climate & sky",
+      "hottest": "Hottest month",
+      "coldest": "Coldest month",
+      "wind": "Mean wind",
+      "localTime": "Local solar time",
+      "sunAltitude": "Sun altitude",
+      "sunAzimuth": "Sun azimuth",
+      "solarDay": "Solar day",
+      "links": "Open in tools",
+      "openMap": "Open in map viewer",
+      "openRegion": "Open regional map",
+      "openSky": "Open in sky viewer",
+      "copyCoords": "Copy coordinates",
+      "copied": "Coordinates copied"
+    }
   }
 }

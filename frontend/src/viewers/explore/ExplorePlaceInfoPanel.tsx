@@ -1,0 +1,331 @@
+/**
+ * Ground/fly-mode place information panel for the explorer.
+ *
+ * Reuses the global map inspector's field components and visual language
+ * (FieldGroup / FieldValue / CoordinateFields / KoppenField), showing the
+ * current observer position, nearest CVT cell, climate, ecology, geology,
+ * local sky/time, and deep links into the map, region-pack and sky viewers.
+ * Hidden by default; mounted only while the top-bar toggle is open.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import AtlasIcon from '../../components/AtlasIcon'
+import { FieldGroup, FieldValue, CoordinateFields, KoppenField } from '../../components/map/MapInspectorFields'
+import type { CVTMesh, VoronoiCell } from '../../viewers/map/types'
+import type { MapMetadata } from '../map/types'
+import { displayKoppenClass } from '../map/koppenDownscale'
+import { windDirection, windMagnitude } from '../map/scalarLayers'
+import { encodeRegionWindow, REGION_WINDOW_PARAM } from '../map/regionWindow'
+import type { ExplorePlaceProbe } from './exploreTileProtocol'
+
+export interface ExplorePlaceCam {
+  lat: number
+  lon: number
+  altKm: number
+  aglM: number
+  hdg: number
+  pitch: number
+}
+
+export interface ExploreSkyInfo {
+  sunAltitudeDeg: number | null
+  sunAzimuthDeg: number | null
+  localClock: string | null
+  solarDayDays: number | null
+  atDays: number
+}
+
+export interface ExplorePlaceInfoPanelProps {
+  world: string
+  planet: string
+  branch: string | null
+  radiusKm: number
+  tier: string
+  cam: ExplorePlaceCam
+  meta?: MapMetadata
+  cvtMesh: CVTMesh | null
+  cellIdMap: Uint32Array | null
+  skyInfo: ExploreSkyInfo | null
+  /** Refined/truth DEM point probe at the camera's ground point; clears up
+   *  coarse-cell land/water mismatches near refined coastlines. */
+  probe?: ExplorePlaceProbe | null
+  onClose: () => void
+}
+
+const CELL_MAP_WIDTH = 2048
+const CELL_MAP_HEIGHT = 1024
+
+function fmtNumber(value: number | null | undefined, digits = 1, suffix = ''): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${value.toFixed(digits)}${suffix}`
+}
+
+function formatDistance(km: number | null | undefined): string {
+  if (km == null || !Number.isFinite(km)) return '—'
+  return km >= 10 ? `${km.toFixed(1)} km` : `${(km * 1000).toFixed(0)} m`
+}
+
+const SOIL_KEYS: Record<string, string> = {
+  alfisol: 'soil.alfisol',
+  andisol: 'soil.andisol',
+  aridisol: 'soil.aridisol',
+  entisol: 'soil.entisol',
+  gelisol: 'soil.gelisol',
+  histosol: 'soil.histosol',
+  inceptisol: 'soil.inceptisol',
+  mollisol: 'soil.mollisol',
+  oxisol: 'soil.oxisol',
+  spodosol: 'soil.spodosol',
+  ultisol: 'soil.ultisol',
+  vertisol: 'soil.vertisol',
+}
+
+function biomeKey(biome: string): string {
+  return `biome.${biome}`
+}
+
+export default function ExplorePlaceInfoPanel({
+  world, planet, branch, radiusKm, tier, cam, meta, cvtMesh, cellIdMap,
+  skyInfo, probe, onClose,
+}: ExplorePlaceInfoPanelProps) {
+  const { t } = useTranslation('map')
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
+
+  const cellIndexById = useMemo(() => {
+    const map = new Map<number, number>()
+    if (!cvtMesh) return map
+    for (let i = 0; i < cvtMesh.cells.length; i++) map.set(cvtMesh.cells[i].id, i)
+    return map
+  }, [cvtMesh])
+
+  const found = useMemo<{ cell: VoronoiCell; index: number } | null>(() => {
+    if (!cvtMesh || !cellIdMap || cellIdMap.length !== CELL_MAP_WIDTH * CELL_MAP_HEIGHT) return null
+    const px = Math.max(0, Math.min(CELL_MAP_WIDTH - 1, Math.round((cam.lon + 180) / 360 * (CELL_MAP_WIDTH - 1))))
+    const py = Math.max(0, Math.min(CELL_MAP_HEIGHT - 1, Math.round((90 - cam.lat) / 180 * (CELL_MAP_HEIGHT - 1))))
+    const id = cellIdMap[py * CELL_MAP_WIDTH + px]
+    const index = cellIndexById.get(id)
+    if (index === undefined) return null
+    const cell = cvtMesh.cells[index]
+    return cell ? { cell, index } : null
+  }, [cvtMesh, cellIdMap, cellIndexById, cam.lat, cam.lon])
+
+  const cell = found?.cell ?? null
+  const seaLevelM = meta?.sea_level_m ?? 0
+  const koppen = cell ? displayKoppenClass(cell, seaLevelM) : null
+  const isLake = Boolean(cell?.is_lake)
+  const isLand = cell
+    ? (cell.water_class != null ? cell.water_class === 'land' : cell.elevation > seaLevelM) && !isLake
+    : false
+  const coarseSurface = !cell ? null : isLake ? 'lake' : isLand ? 'land' : 'ocean'
+  // The refinement repository only replaces elevation; the coarse CVT cell's
+  // land/water class and biome can disagree with the refined DEM near coasts.
+  // Prefer the refined/truth DEM point probe for the local surface and show
+  // the coarse cell fields explicitly labelled as cell statistics.
+  const surface = probe
+    ? (probe.lake ? 'lake' : probe.heightM > probe.seaLevelM ? 'land' : 'ocean')
+    : coarseSurface
+  const isWaterSurface = surface === 'ocean' || surface === 'lake'
+  const cellBiomeIsWater = cell?.biome === 'ocean' || cell?.biome === 'lake'
+  const showTerrestrialEcology = !isWaterSurface && !cellBiomeIsWater
+  const localBiomeLabel = surface === 'ocean'
+    ? t('biome.ocean')
+    : surface === 'lake'
+      ? t('biome.lake')
+      : surface === 'land' && cellBiomeIsWater
+        ? t('explore.placeInfo.refinedLand')
+        : cell?.biome
+          ? t(biomeKey(cell.biome), { defaultValue: cell.biome })
+          : null
+
+  const windU = cell?.wind_east_m_s ?? null
+  const windV = cell?.wind_north_m_s ?? null
+  const cellWindSpeed = windMagnitude(windU, windV)
+  const cellWindDir = cellWindSpeed != null && windU != null && windV != null
+    ? windDirection(windU, windV) : null
+
+  const spanKm = 50
+  const regionWindow = encodeRegionWindow({ lat: Number(cam.lat.toFixed(5)), lon: Number(cam.lon.toFixed(5)), spanKm })
+  const mapSearch = new URLSearchParams()
+  mapSearch.set(REGION_WINDOW_PARAM, regionWindow)
+  if (branch) mapSearch.set('branch', branch)
+  const mapLink = `/worlds/${encodeURIComponent(world)}/map/${encodeURIComponent(planet)}?${mapSearch.toString()}`
+
+  const packSearch = new URLSearchParams()
+  packSearch.set('world', world)
+  packSearch.set('planet', planet)
+  if (branch) packSearch.set('branch', branch)
+  packSearch.set('radius', String(radiusKm))
+  packSearch.set(REGION_WINDOW_PARAM, regionWindow)
+  packSearch.set('tier', tier)
+  const packLink = `/packs?${packSearch.toString()}`
+
+  const skySearch = new URLSearchParams()
+  skySearch.set('from', planet)
+  skySearch.set('lat', cam.lat.toFixed(4))
+  skySearch.set('lon', cam.lon.toFixed(4))
+  skySearch.set('at', String(skyInfo?.atDays ?? 0))
+  skySearch.set('mode', 'pan')
+  if (branch) skySearch.set('branch', branch)
+  const skyLink = `/worlds/${encodeURIComponent(world)}/sky/${encodeURIComponent(planet)}?${skySearch.toString()}`
+
+  const copyCoords = async () => {
+    try {
+      await navigator.clipboard.writeText(`${cam.lat.toFixed(5)}, ${cam.lon.toFixed(5)}`)
+      setCopied(true)
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // clipboard unavailable
+    }
+  }
+
+  const linkClass = 'flex min-h-8 items-center justify-between rounded border border-space-border px-2 py-1 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100'
+
+  return (
+    <div className="space-y-2 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xs font-medium text-neon-cyan">{t('explore.placeInfo.title')}</h2>
+        <button type="button" onClick={onClose} aria-label={t('inspector.close')} title={t('inspector.close')}
+          className="flex size-7 items-center justify-center rounded text-gray-400 hover:bg-space-surface hover:text-white">
+          <AtlasIcon name="close" className="size-4" />
+        </button>
+      </div>
+
+      <FieldGroup icon="compass" label={t('explore.placeInfo.position')} defaultOpen>
+        <CoordinateFields point={{ lon: cam.lon, lat: cam.lat }} digits={4} />
+        <FieldValue label={t('explore.placeInfo.altitude')}>
+          {cam.altKm >= 1 ? `${cam.altKm.toFixed(3)} km` : `${(cam.altKm * 1000).toFixed(0)} m`}
+        </FieldValue>
+        <FieldValue label={t('explore.pos.agl')}>
+          {cam.aglM >= 1000 ? `${(cam.aglM / 1000).toFixed(2)} km` : `${cam.aglM.toFixed(0)} m`}
+        </FieldValue>
+        <FieldValue label={t('explore.placeInfo.heading')}>{cam.hdg.toFixed(0)}°</FieldValue>
+        <FieldValue label={t('explore.placeInfo.pitch')}>{cam.pitch.toFixed(0)}°</FieldValue>
+        {cell && <>
+          <FieldValue label={t('explore.placeInfo.surface')}>
+            {surface ? t(`explore.placeInfo.surfaceType.${surface}`) : '—'}
+          </FieldValue>
+          <FieldValue label={t('explore.placeInfo.cellElevation')}>{fmtNumber(cell.elevation, 1, ' m')}</FieldValue>
+          {probe && (
+            <FieldValue label={t('explore.placeInfo.groundElevation')}>
+              {fmtNumber(probe.heightM, 1, ' m')}
+            </FieldValue>
+          )}
+          <FieldValue label={t('explore.placeInfo.cell')}>#{cell.id}</FieldValue>
+        </>}
+      </FieldGroup>
+
+      <FieldGroup icon="climate" label={t('explore.placeInfo.climate')} defaultOpen>
+        {koppen && <KoppenField code={koppen} />}
+        {cell?.temperature_C != null && (
+          <FieldValue label={t('inspector.meanTemp')}>{fmtNumber(cell.temperature_C, 1, ' °C')}</FieldValue>
+        )}
+        {cell?.precipitation_mm != null && (
+          <FieldValue label={t('inspector.precipTotal')}>{fmtNumber(cell.precipitation_mm, 0, ' mm')}</FieldValue>
+        )}
+        {cell?.temperature_hottest_month_C != null && (
+          <FieldValue label={t('explore.placeInfo.hottest')}>
+            {fmtNumber(cell.temperature_hottest_month_C, 1, ' °C')}
+          </FieldValue>
+        )}
+        {cell?.temperature_coldest_month_C != null && (
+          <FieldValue label={t('explore.placeInfo.coldest')}>
+            {fmtNumber(cell.temperature_coldest_month_C, 1, ' °C')}
+          </FieldValue>
+        )}
+        {(cellWindSpeed != null && Number.isFinite(cellWindSpeed)) && (
+          <FieldValue label={t('explore.placeInfo.wind')}>
+            {cellWindSpeed.toFixed(1)} m/s {cellWindDir ?? ''}
+          </FieldValue>
+        )}
+        {skyInfo && <>
+          {skyInfo.localClock && (
+            <FieldValue label={t('explore.placeInfo.localTime')}>{skyInfo.localClock}</FieldValue>
+          )}
+          {skyInfo.sunAltitudeDeg != null && (
+            <FieldValue label={t('explore.placeInfo.sunAltitude')}>{fmtNumber(skyInfo.sunAltitudeDeg, 1, '°')}</FieldValue>
+          )}
+          {skyInfo.sunAzimuthDeg != null && (
+            <FieldValue label={t('explore.placeInfo.sunAzimuth')}>{fmtNumber(skyInfo.sunAzimuthDeg, 0, '°')}</FieldValue>
+          )}
+          {skyInfo.solarDayDays != null && (
+            <FieldValue label={t('explore.placeInfo.solarDay')}>
+              {(skyInfo.solarDayDays * 24).toFixed(1)} h
+            </FieldValue>
+          )}
+        </>}
+      </FieldGroup>
+
+      {cell && (localBiomeLabel || (showTerrestrialEcology && (cell.npp_gc_m2_yr != null
+        || cell.soil_type || cell.biogeographic_province))) && (
+        <FieldGroup icon="leaf" label={t('inspector.ecology')} defaultOpen>
+          {localBiomeLabel && (
+            <FieldValue label={t('inspector.whittakerBiome')}>{localBiomeLabel}</FieldValue>
+          )}
+          {showTerrestrialEcology && cell.npp_gc_m2_yr != null && (
+            <FieldValue label={t('inspector.npp')}>{fmtNumber(cell.npp_gc_m2_yr, 0, ' gC/m²/yr')}</FieldValue>
+          )}
+          {showTerrestrialEcology && cell.soil_type && (
+            <FieldValue label={t('inspector.soilType')}>
+              {t(SOIL_KEYS[cell.soil_type] ?? cell.soil_type, { defaultValue: cell.soil_type })}
+            </FieldValue>
+          )}
+          {showTerrestrialEcology && cell.soil_fertility && (
+            <FieldValue label={t('inspector.soilFertility')}>{cell.soil_fertility}</FieldValue>
+          )}
+          {showTerrestrialEcology && cell.biogeographic_province && (
+            <FieldValue label={t('inspector.biogeographicProvince')}>{cell.biogeographic_province}</FieldValue>
+          )}
+          {showTerrestrialEcology && cell.distance_to_coast_km != null && (
+            <FieldValue label={t('inspector.distanceToCoast')}>{formatDistance(cell.distance_to_coast_km)}</FieldValue>
+          )}
+          {showTerrestrialEcology && cell.habitability_score != null && (
+            <FieldValue label={t('inspector.habitableCoast')}>{fmtNumber(cell.habitability_score, 2)}</FieldValue>
+          )}
+          {showTerrestrialEcology && cell.agriculture_score != null && (
+            <FieldValue label={t('inspector.agriculturalCore')}>{fmtNumber(cell.agriculture_score, 2)}</FieldValue>
+          )}
+        </FieldGroup>
+      )}
+
+      {cell && (cell.crust_type || cell.plate_id || cell.boundary_type || cell.relief_std_m != null) && (
+        <FieldGroup icon="geology" label={t('inspector.geology')} defaultOpen={false}>
+          {cell.crust_type && <FieldValue label={t('inspector.crustType')}>{cell.crust_type}</FieldValue>}
+          {cell.plate_id && <FieldValue label={t('inspector.plate')}>{cell.plate_id}</FieldValue>}
+          {cell.boundary_type && <FieldValue label={t('inspector.boundaryType')}>{cell.boundary_type}</FieldValue>}
+          {cell.convergence_rate_cm_yr != null && (
+            <FieldValue label={t('inspector.convergenceRate')}>{fmtNumber(cell.convergence_rate_cm_yr, 1, ' cm/yr')}</FieldValue>
+          )}
+          {cell.relief_std_m != null && (
+            <FieldValue label={t('inspector.reliefStd')}>{fmtNumber(cell.relief_std_m, 0, ' m')}</FieldValue>
+          )}
+          {cell.peak_elevation_m != null && (
+            <FieldValue label={t('inspector.peakElevation')}>{fmtNumber(cell.peak_elevation_m, 0, ' m')}</FieldValue>
+          )}
+        </FieldGroup>
+      )}
+
+      <FieldGroup icon="globe" label={t('explore.placeInfo.links')} defaultOpen>
+        <Link to={mapLink} className={linkClass}>
+          <span>{t('explore.placeInfo.openMap')}</span>
+          <AtlasIcon name="worlds" className="size-3.5" />
+        </Link>
+        <Link to={packLink} className={linkClass}>
+          <span>{t('explore.placeInfo.openRegion')}</span>
+          <AtlasIcon name="layers" className="size-3.5" />
+        </Link>
+        <Link to={skyLink} className={linkClass}>
+          <span>{t('explore.placeInfo.openSky')}</span>
+          <AtlasIcon name="stars" className="size-3.5" />
+        </Link>
+        <button type="button" onClick={() => { void copyCoords() }} className={linkClass}>
+          <span>{copied ? t('explore.placeInfo.copied') : t('explore.placeInfo.copyCoords')}</span>
+          <AtlasIcon name="overview" className="size-3.5" />
+        </button>
+      </FieldGroup>
+    </div>
+  )
+}

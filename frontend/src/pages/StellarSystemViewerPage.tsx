@@ -27,7 +27,7 @@ import type { CosmicScale } from '../viewers/CosmicScaleGroups'
 import AtlasIcon from '../components/AtlasIcon'
 import { CleanModeExitButton } from '../components/map/CleanModeControls'
 import { useCelestialName } from '../i18n/celestialNames'
-import { decodePngToFloat32, generatePlanetTexture } from '../viewers/map/utils/imageCodec'
+import { decodePngToFloat32 } from '../viewers/map/utils/imageCodec'
 import { useSurfacePicture } from '../viewers/map/useSurfacePicture'
 import { truthRasterMeta } from '../viewers/map/elevationSource'
 import type { MapMetadata } from '../viewers/map/types'
@@ -82,7 +82,7 @@ export default function StellarSystemViewerPage() {
   const celestialName = useCelestialName(worldName)
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
-  const stellarToGlobe = useCrossScaleZoomStore((s) => s.stellarToGlobe)
+  const stellarZoomTarget = useCrossScaleZoomStore((s) => s.stellarZoomTarget)
   const selectedBranch = searchParams.get('branch') || null
   const rawScale = searchParams.get('scale')
   const viewScale: CosmicScale =
@@ -123,7 +123,12 @@ export default function StellarSystemViewerPage() {
   }, [cleanMode, setCleanMode])
   const requestedBodyId = searchParams.get('focus')
   const requestedFocusMode = searchParams.get('focusMode')
-  const initialFocusApplied = useRef(false)
+  // Capture initial framing intent once: it drives the viewer's very first
+  // camera pose (direct close-up) rather than a flight after a system overview.
+  const initialCloseUpRef = useRef(requestedFocusMode === 'close-up')
+  const initialFrameDiameterPxRef = useRef<number | undefined>(
+    Number(searchParams.get('framePx')) > 0 ? Number(searchParams.get('framePx')) : undefined,
+  )
   const [detailsBodyId, setDetailsBodyId] = useState<string | null>(null)
   const detailsButton = useRef<HTMLButtonElement>(null)
   const [focusRequest, setFocusRequest] = useState<{ id: string; mode: StellarFocusMode; nonce: number } | null>(null)
@@ -222,18 +227,17 @@ export default function StellarSystemViewerPage() {
   // 2. Fetch CVT mesh for the selected planet (enables terrain summary in InfoPanel)
   const selectedPlanetId = selectedPlanet?.id
   const mapPath = selectedPlanetId && mapPlanetIds?.includes(selectedPlanetId) ? encodeURIComponent(selectedPlanetId) : null
-  // When arriving from a 2D/3D planet view via wheel zoom-out (?focusMode=close-up),
-  // start in close-up framing on that body so the scale transition feels continuous.
+  // Initial close-up arrival is handled synchronously by the viewer's first
+  // camera pose; only strip the one-shot URL hints afterwards.
   useEffect(() => {
-    if (initialFocusApplied.current || !focusBodyId || requestedFocusMode !== 'close-up') return
-    initialFocusApplied.current = true
-    setFocusRequest({ id: focusBodyId, mode: 'close-up', nonce: Date.now() })
+    if (requestedFocusMode === null && !searchParams.has('framePx')) return
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
       next.delete('focusMode')
+      next.delete('framePx')
       return next
     }, { replace: true })
-  }, [focusBodyId, requestedFocusMode, setSearchParams])
+  }, [requestedFocusMode, searchParams, setSearchParams])
   const branchQuery = selectedBranch ? `?${new URLSearchParams({ branch: selectedBranch })}` : ''
   const worldPath = `/worlds/${encodeURIComponent(worldName ?? '')}`
   const { data: selectedPlanetCvtMesh } = useQuery({
@@ -241,6 +245,7 @@ export default function StellarSystemViewerPage() {
     queryFn: () => api.getCvtMesh(worldName!, selectedPlanetId!, selectedBranch),
     enabled: !!worldName && !!mapPath && detailsOpen,
     retry: false,
+    staleTime: Infinity,
   })
 
   // 3. Batch-load map metadata for each planet that has a map
@@ -261,6 +266,7 @@ export default function StellarSystemViewerPage() {
       queryFn: () => api.getElevationBlob(worldName!, pid, selectedBranch),
       enabled: !!worldName && !!mapPlanetIds && !!mapMeta[i],
       retry: false,
+      staleTime: Infinity,
     })),
     combine: combineQueryData,
   })
@@ -301,21 +307,10 @@ export default function StellarSystemViewerPage() {
     return () => { cancelled = true }
   }, [mapPlanetIds, elevationBlobs])
 
-  // 6. Generate DataTextures from decoded elevation data + metadata
-  // Waterless bodies (no hydrosphere / ~zero water coverage — Mars, Moon,
-  // Venus, Titan) use the arid land ramp: below-datum lows are dark basins,
-  // never ocean blue.  Water worlds (Earth, demo) keep the ETOPO scheme.
-  const waterlessIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const body of catalog?.bodies ?? []) {
-      const coverage = body.hydrosphere?.water_coverage
-      if (coverage == null || coverage < 0.005) ids.add(body.id)
-    }
-    return ids
-  }, [catalog])
-
   // Satellite pictures composed by the shared surface composer (one child per
-  // mapped planet); preferred over the hypsometric fallback when ready.
+  // mapped planet). Mapped planets wait for the satellite texture instead of
+  // showing a hypsometric elevation ramp first; until it arrives PlanetMesh
+  // keeps its solid procedural colour.
   const [satTextures, setSatTextures] = useState<Map<string, THREE.DataTexture>>(new Map())
   const handleSatTexture = useCallback((planet: string, texture: THREE.DataTexture | null) => {
     setSatTextures(prev => {
@@ -329,31 +324,38 @@ export default function StellarSystemViewerPage() {
   const planetTextures = useMemo(() => {
     const map = new Map<string, THREE.Texture>()
     if (!mapPlanetIds) return map
-
-    for (let i = 0; i < mapPlanetIds.length; i++) {
-      const pid = mapPlanetIds[i]
+    for (const pid of mapPlanetIds) {
       const sat = satTextures.get(pid)
-      if (sat) {
-        map.set(pid, sat)
-        continue
-      }
-      const meta = mapMeta[i]
-      const elev = elevData.get(pid)
-      const dims = elevDataDims.get(pid)
-      if (!meta || !elev || !dims) continue
-
-      const tex = generatePlanetTexture(
-        elev, dims.w, dims.h,
-        meta.elevation_min_m ?? -11000,
-        meta.elevation_max_m ?? 9000,
-        meta.sea_level_m ?? 0,
-        1024,
-        waterlessIds.has(pid),
-      )
-      map.set(pid, tex)
+      if (sat) map.set(pid, sat)
     }
     return map
-  }, [mapPlanetIds, mapMeta, elevData, elevDataDims, waterlessIds, satTextures])
+  }, [mapPlanetIds, satTextures])
+
+  const openInExplorer = useCallback(() => {
+    if (!worldName || !selectedPlanetId) return
+    const params = new URLSearchParams()
+    params.set('world', worldName)
+    params.set('planet', selectedPlanetId)
+    if (selectedBranch) params.set('branch', selectedBranch)
+    const radiusKm = (selectedPlanet?.radius ?? 1) * 6371
+    params.set('radius', String(Math.round(radiusKm)))
+    params.set('lat', '0')
+    params.set('lon', '0')
+    // Start in space just below the explorer's 5R altitude cap, matching the
+    // stellar close-up apparent size as closely as the two cameras allow.
+    params.set('height', (radiusKm * 4.8).toFixed(1))
+    if (cleanMode) params.set('clean', '1')
+    navigate(`/worlds/${encodeURIComponent(worldName)}/explore/${encodeURIComponent(selectedPlanetId)}?${params.toString()}`)
+  }, [worldName, selectedPlanetId, selectedBranch, selectedPlanet, cleanMode, navigate])
+
+  const openInGlobe = useCallback(() => {
+    if (!worldName || !mapPath) return
+    const params = new URLSearchParams()
+    if (selectedBranch) params.set('branch', selectedBranch)
+    if (cleanMode) params.set('clean', '1')
+    const qs = params.toString()
+    navigate(`${worldPath}/globe/${mapPath}${qs ? `?${qs}` : ''}`)
+  }, [worldName, mapPath, selectedBranch, cleanMode, worldPath, navigate])
 
   // --- Render ---
 
@@ -485,6 +487,8 @@ export default function StellarSystemViewerPage() {
             onScaleChange={(next) => setViewScale(next, false)}
             focusBodyId={focusBodyId}
             focusRequest={focusRequest}
+            initialCloseUp={initialCloseUpRef.current}
+            initialDiameterPx={initialFrameDiameterPxRef.current}
             detailsOpen={!cleanMode && detailsOpen}
             onCloseDetails={() => {
               setDetailsBodyId(null)
@@ -544,13 +548,10 @@ export default function StellarSystemViewerPage() {
                 </button>
               </>
             ) : undefined}
-            onZoomInToGlobe={stellarToGlobe && mapPath ? () => {
-              const params = new URLSearchParams()
-              if (selectedBranch) params.set('branch', selectedBranch)
-              if (cleanMode) params.set('clean', '1')
-              const qs = params.toString()
-              navigate(`${worldPath}/globe/${mapPath}${qs ? `?${qs}` : ''}`)
-            } : undefined}
+            onZoomIn={mapPath && stellarZoomTarget !== 'off'
+              ? (stellarZoomTarget === 'explore' ? openInExplorer : openInGlobe)
+              : undefined}
+            zoomInLabel={stellarZoomTarget === 'explore' ? t('map:viewer.transitionToExplorer') : t('map:viewer.transitionToGlobe')}
             starCatalog={starCatalog}
             onSelectionChange={handleSelectionChange}
           />

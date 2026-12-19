@@ -431,6 +431,7 @@ class RefinementStore:
         provider: TileProvider,
         cache_tiles: bool = True,
         persist_new_tiles: bool = True,
+        clip_to_available: bool = False,
     ) -> tuple[np.ndarray, int, int]:
         cell_r, cell_c = chart.latlon_to_cell(lat_deg, lon_deg)
         # Unwrap longitude cells for belts crossing the antimeridian
@@ -450,12 +451,49 @@ class RefinementStore:
         hits = 0
         computed = 0
 
+        # In persisted-only mode, a window matching a persisted tile box can
+        # spill a sub-pixel fringe into neighbouring tiles (tangent-plane
+        # curvature and coordinate rounding). Those missing edge tiles are
+        # clipped to the available tile bounds instead of generating expensive
+        # truth fallback tiles; genuinely interior missing tiles still fall
+        # back through the provider.
+        availability: dict[tuple[int, int], bool] | None = None
+        avail_bounds: tuple[int, int, int, int] | None = None
+        if clip_to_available and cache_tiles:
+            availability = {}
+            for tr in range(tr_min, tr_max + 1):
+                for tc in range(tc_min, tc_max + 1):
+                    norm_tc = self.normalize_tile_col(chart, tc)
+                    availability[(tr, tc)] = self.has_tile(
+                        tier_id, profile_id, chart.chart_id, tr, norm_tc
+                    )
+            loaded = [(tr, tc) for (tr, tc), present in availability.items() if present]
+            if loaded:
+                avail_bounds = (
+                    min(tr for tr, _ in loaded),
+                    max(tr for tr, _ in loaded),
+                    min(tc for _, tc in loaded),
+                    max(tc for _, tc in loaded),
+                )
+            else:
+                availability = None
+
         for tr in range(tr_min, tr_max + 1):
             for tc in range(tc_min, tc_max + 1):
                 norm_tc = self.normalize_tile_col(chart, tc)
                 if cache_tiles and self.has_tile(tier_id, profile_id, chart.chart_id, tr, norm_tc):
                     tile_arr, _ = self.get_tile(tier_id, profile_id, chart.chart_id, tr, norm_tc)
                     hits += 1
+                elif (
+                    availability is not None
+                    and not availability[(tr, tc)]
+                    and avail_bounds is not None
+                    and not (
+                        avail_bounds[0] <= tr <= avail_bounds[1]
+                        and avail_bounds[2] <= tc <= avail_bounds[3]
+                    )
+                ):
+                    continue
                 else:
                     r0, c0, r1, c1 = self.tile_bounds_cells(tr, norm_tc)
                     tile_arr, prov = provider(chart, tr, norm_tc, r0, c0, r1, c1)
@@ -476,6 +514,13 @@ class RefinementStore:
 
         local_y = px_r - tr_min * self.tile_px - 0.5
         local_x = px_c - tc_min * self.tile_px - 0.5
+        if clip_to_available and avail_bounds is not None and hits > 0:
+            row_lo = (avail_bounds[0] - tr_min) * self.tile_px
+            row_hi = (avail_bounds[1] - tr_min + 1) * self.tile_px - 1
+            col_lo = (avail_bounds[2] - tc_min) * self.tile_px
+            col_hi = (avail_bounds[3] - tc_min + 1) * self.tile_px - 1
+            local_y = np.clip(local_y, row_lo, row_hi)
+            local_x = np.clip(local_x, col_lo, col_hi)
         sampled = _sample_bilinear(mosaic, local_y, local_x, wrap_x=False)
         return sampled, hits, computed
 
@@ -495,6 +540,7 @@ class RefinementStore:
         band_km: float = 20.0,
         cache_tiles: bool = True,
         persist_new_tiles: bool = True,
+        clip_to_available: bool = False,
     ) -> WindowQueryResult:
         """Query an arbitrary tangent-plane window, reusing cached tiles on disk.
 
@@ -530,6 +576,7 @@ class RefinementStore:
                 provider=provider,
                 cache_tiles=cache_tiles,
                 persist_new_tiles=persist_new_tiles,
+                clip_to_available=clip_to_available,
             )
             return WindowQueryResult(elev, t_lat, t_lon, (primary,), hits, comp)
 
@@ -546,6 +593,7 @@ class RefinementStore:
                 provider=provider,
                 cache_tiles=cache_tiles,
                 persist_new_tiles=persist_new_tiles,
+                clip_to_available=clip_to_available,
             )
             return WindowQueryResult(elev, t_lat, t_lon, (active[0],), hits, comp)
 
@@ -566,6 +614,7 @@ class RefinementStore:
                 provider=provider,
                 cache_tiles=cache_tiles,
                 persist_new_tiles=persist_new_tiles,
+                clip_to_available=clip_to_available,
             )
             w = weights[cid]
             accum += w * part

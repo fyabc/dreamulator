@@ -48,7 +48,19 @@ interface CameraFlight {
   frameRadius?: number
   orbitNormal?: THREE.Vector3
   elapsed: number
-  start?: { target: THREE.Vector3; direction: THREE.Vector3; distance: number }
+  /** Duration in seconds; defaults to 0.9 for ordinary target/orbit flights. */
+  duration?: number
+  /** Close-up flights fly toward the destination body itself (log-distance
+   *  anchored on the destination, target rotating to it early) so the body
+   *  stays framed and grows smoothly instead of zooming past empty space. */
+  closeUpPath?: boolean
+  start?: {
+    target: THREE.Vector3
+    direction: THREE.Vector3
+    distance: number
+    anchorDirection?: THREE.Vector3
+    anchorDistance?: number
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -86,6 +98,11 @@ interface StellarSystemViewerProps {
   planetTextures?: Map<string, THREE.Texture>
   focusBodyId?: string
   focusRequest?: { id: string; mode: StellarFocusMode; nonce: number } | null
+  /** Arrive already framed close-up on the focus body (no system-view fly-in). */
+  initialCloseUp?: boolean
+  /** On-screen planet diameter in CSS px from the previous planet view, used to
+   *  keep the apparent size continuous across the route switch. */
+  initialDiameterPx?: number
   detailsOpen: boolean
   onCloseDetails: () => void
   /** CVT mesh for the currently selected planet — enables terrain summary in InfoPanel. */
@@ -97,7 +114,9 @@ interface StellarSystemViewerProps {
   /** Called when the user selects or deselects a body. */
   onSelectionChange?: (body: SelectedBody) => void
   /** Called when the user scrolls in past minDistance on a focused body with map data. */
-  onZoomInToGlobe?: () => void
+  onZoomIn?: () => void
+  /** Banner label for the wheel zoom-in transition target. */
+  zoomInLabel?: string
   galaxyData?: GalaxyNeighborhood | null
   activeScale?: CosmicScale
   scaleRequestNonce?: number
@@ -247,6 +266,7 @@ function Scene({
   onViewDistance,
   flightRef,
   pivotRadiusRef,
+  initialFocus,
   activeScale,
 }: {
   stellar: StellarSystemData | null | undefined
@@ -263,6 +283,7 @@ function Scene({
   onViewDistance: (distance: number) => void
   flightRef: React.MutableRefObject<CameraFlight | null>
   pivotRadiusRef: React.MutableRefObject<number | null>
+  initialFocus: { bodyId: string; radiusAU: number; diameterPx?: number } | null
   activeScale: CosmicScale
 }) {
   const orbits = stellar?.orbits ?? []
@@ -272,7 +293,8 @@ function Scene({
     const position = selectedId && positionMap.get(selectedId)
     return position ? new THREE.Vector3(...position) : null
   }, [positionMap, selectedId])
-  const [orbitHidden, setOrbitHidden] = useState(false)
+  const [orbitHidden, setOrbitHidden] = useState(Boolean(initialFocus))
+  const initialFocusDoneRef = useRef(false)
 
   // Label decluttering — hide child labels when angular size is too small
   const [labelVisibility, setLabelVisibility] = useState<Record<string, boolean>>({})
@@ -307,29 +329,98 @@ function Scene({
     }
   })
 
-  useFrame(({ camera }, delta) => {
+  useFrame(({ camera, size }, delta) => {
     const controls = controlsRef.current
     if (!controls || !(camera instanceof THREE.PerspectiveCamera)) return
+
+    if (!initialFocusDoneRef.current && initialFocus) {
+      // The first R3F frame can arrive before the ResizeObserver reports the
+      // canvas size (size.height=0 / stale camera aspect); wait for real
+      // dimensions before computing the matched close-up distance.
+      if (size.width > 0 && size.height > 0) {
+        initialFocusDoneRef.current = true
+        const pos = positionMap.get(initialFocus.bodyId)
+        if (pos) {
+          const target = new THREE.Vector3(...pos)
+          const aspect = size.width / size.height
+          const diameterFraction = initialFocus.diameterPx
+            ? THREE.MathUtils.clamp(initialFocus.diameterPx / size.height, 0.06, 1.7)
+            : null
+          let distance: number
+          if (diameterFraction != null && initialFocus.radiusAU > 0) {
+            const tanAlpha = diameterFraction * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+            distance = initialFocus.radiusAU / Math.sin(Math.atan(tanAlpha))
+          } else if (initialFocus.radiusAU > 0) {
+            distance = stellarCloseUpDistance(initialFocus.radiusAU, camera.fov, aspect)
+          } else {
+            distance = Math.max(camera.position.distanceTo(controls.target), 0.005)
+          }
+          const direction = camera.position.clone().normalize()
+          if (direction.lengthSq() < 1e-12) direction.set(0, 0, 1)
+          pivotRadiusRef.current = initialFocus.radiusAU > 0 ? initialFocus.radiusAU : null
+          controls.minDistance = pivotRadiusRef.current == null ? 0.005 : pivotRadiusRef.current * 1.5
+          controls.target.copy(target)
+          camera.position.copy(target).addScaledVector(direction, distance)
+          camera.lookAt(target)
+          controls.update()
+        }
+      }
+    } else if (!initialFocus && !initialFocusDoneRef.current) {
+      initialFocusDoneRef.current = true
+    }
 
     const pivotRadius = pivotRadiusRef.current
     controls.minDistance = pivotRadius == null ? 0.005 : pivotRadius * 1.5
     const flight = flightRef.current
     if (flight) {
-      const start = flight.start ??= {
-        target: controls.target.clone(),
-        direction: camera.position.clone().sub(controls.target).normalize(),
-        distance: Math.max(camera.position.distanceTo(controls.target), controls.minDistance),
-      }
-      const frameDistance = flight.frameRadius == null ? start.distance
+      const duration = flight.duration ?? 0.9
+      // Clamp first-frame/lag spikes (shader compilation, background tab) so a
+      // flight is never skipped in a single frame.
+      const dt = Math.min(Math.max(delta, 0), 0.05)
+      const destination = flight.target
+      const start = flight.start ??= flight.closeUpPath
+        ? (() => {
+            const position = camera.position.clone()
+            const offset = position.clone().sub(destination)
+            const anchorDistance = offset.length()
+            const anchorDirection = anchorDistance > 1e-12
+              ? offset.clone().divideScalar(anchorDistance)
+              : camera.position.clone().sub(controls.target).normalize()
+            return {
+              target: controls.target.clone(),
+              direction: anchorDirection.clone(),
+              distance: Math.max(anchorDistance, controls.minDistance),
+              anchorDirection,
+              anchorDistance: Math.max(anchorDistance, controls.minDistance),
+            }
+          })()
+        : {
+            target: controls.target.clone(),
+            direction: camera.position.clone().sub(controls.target).normalize(),
+            distance: Math.max(camera.position.distanceTo(controls.target), controls.minDistance),
+          }
+      const frameDistance = flight.frameRadius == null
+        ? start.distance
         : flight.orbitNormal ? stellarFrameDistance(flight.frameRadius, camera.fov, camera.aspect)
         : stellarCloseUpDistance(flight.frameRadius, camera.fov, camera.aspect)
-      const destinationDirection = flight.orbitNormal ? orbitFrameDirection(start.direction, flight.orbitNormal) : start.direction
-      flight.elapsed += delta
-      const progress = THREE.MathUtils.smoothstep(flight.elapsed, 0, 0.9)
-      const distance = Math.exp(THREE.MathUtils.lerp(Math.log(start.distance), Math.log(frameDistance), progress))
-      const direction = start.direction.clone().lerp(destinationDirection, progress).normalize()
-      controls.target.lerpVectors(start.target, flight.target, progress)
-      camera.position.copy(controls.target).addScaledVector(direction, distance)
+      flight.elapsed += dt
+      const progress = THREE.MathUtils.smoothstep(flight.elapsed, 0, duration)
+      if (flight.closeUpPath) {
+        const dir = start.anchorDirection ?? start.direction
+        const d0 = Math.max(start.anchorDistance ?? start.distance, 1e-12)
+        const distance = Math.exp(THREE.MathUtils.lerp(Math.log(d0), Math.log(Math.max(frameDistance, 1e-12)), progress))
+        // Turn toward the destination body early, then keep it centred while
+        // exponential distance easing pulls the camera in smoothly.
+        const aim = THREE.MathUtils.smoothstep(progress, 0, 0.4)
+        controls.target.lerpVectors(start.target, destination, aim)
+        camera.position.copy(destination).addScaledVector(dir, distance)
+      } else {
+        const destinationDirection = flight.orbitNormal ? orbitFrameDirection(start.direction, flight.orbitNormal) : start.direction
+        const distance = Math.exp(THREE.MathUtils.lerp(Math.log(start.distance), Math.log(frameDistance), progress))
+        const direction = start.direction.clone().lerp(destinationDirection, progress).normalize()
+        controls.target.lerpVectors(start.target, destination, progress)
+        camera.position.copy(controls.target).addScaledVector(direction, distance)
+      }
       camera.lookAt(controls.target)
       if (progress === 1) flightRef.current = null
     }
@@ -460,13 +551,16 @@ export default function StellarSystemViewer({
   planetTextures,
   focusBodyId,
   focusRequest,
+  initialCloseUp = false,
+  initialDiameterPx,
   detailsOpen,
   onCloseDetails,
   selectedPlanetCvtMesh,
   bodyCatalog,
   starCatalog,
   onSelectionChange,
-  onZoomInToGlobe,
+  onZoomIn,
+  zoomInLabel,
   galaxyData,
   activeScale = 'system',
   scaleRequestNonce = 0,
@@ -483,8 +577,8 @@ export default function StellarSystemViewer({
   const [cameraDistanceLabel, setCameraDistanceLabel] = useState('')
   const lastDistanceLabel = useRef('')
   const [zoomInProgress, setZoomInProgress] = useState(0)
-  const onZoomInToGlobeRef = useRef(onZoomInToGlobe)
-  onZoomInToGlobeRef.current = onZoomInToGlobe
+  const onZoomInRef = useRef(onZoomIn)
+  onZoomInRef.current = onZoomIn
   const zoomInOvershootRef = useRef(createOvershootDetector())
   const zoomInDecayTimerRef = useRef<number>(0)
 
@@ -493,7 +587,7 @@ export default function StellarSystemViewer({
     if (!element) return
     const onWheel = (event: WheelEvent) => {
       const controls = controlsRef.current
-      if (!controls || !onZoomInToGlobeRef.current) return
+      if (!controls || !onZoomInRef.current) return
       const dist = controls.getDistance()
       const minDist = Math.max(controls.minDistance, 1e-6)
       if (event.deltaY < 0 && dist <= minDist * 1.15) {
@@ -501,7 +595,7 @@ export default function StellarSystemViewer({
         setZoomInProgress(step.progress)
         if (zoomInDecayTimerRef.current) window.clearTimeout(zoomInDecayTimerRef.current)
         if (step.triggered) {
-          onZoomInToGlobeRef.current()
+          onZoomInRef.current()
           setZoomInProgress(0)
         } else {
           zoomInDecayTimerRef.current = window.setTimeout(() => setZoomInProgress(0), 650)
@@ -555,6 +649,11 @@ export default function StellarSystemViewer({
     return star ? solarRadiiToAU(star.derived?.computed_radius ?? star.radius ?? 0) : 0
   }, [allBodies, stellar?.stars])
 
+  const initialFocus = useMemo(() => {
+    if (!initialCloseUp || !focusBodyId) return null
+    return { bodyId: focusBodyId, radiusAU: bodyRadiusAU(focusBodyId), diameterPx: initialDiameterPx }
+  }, [initialCloseUp, focusBodyId, bodyRadiusAU, initialDiameterPx])
+
   const focusBody = useCallback((id: string, mode?: StellarFocusMode) => {
     const position = positionMap.get(id)
     if (!position) return
@@ -574,27 +673,35 @@ export default function StellarSystemViewer({
       return
     }
     pivotRadiusRef.current = radius > 0 ? radius : null
+    const closeUp = mode === 'close-up'
     flightRef.current = {
       target: new THREE.Vector3(...position),
-      frameRadius: mode === 'close-up' && radius > 0 ? radius : undefined,
+      frameRadius: closeUp && radius > 0 ? radius : undefined,
+      closeUpPath: closeUp,
+      duration: closeUp ? 1.5 : 0.9,
       elapsed: 0,
     }
   }, [positionMap, orbitMap, bodyRadiusAU])
 
+  const lastFocusNonceRef = useRef(0)
+  const skipInitialFocusRef = useRef(Boolean(initialFocus))
   useEffect(() => {
-    if (focusBodyId) focusBody(focusBodyId)
-    else {
+    if (focusRequest && focusRequest.id === focusBodyId && focusRequest.nonce !== lastFocusNonceRef.current) {
+      lastFocusNonceRef.current = focusRequest.nonce
+      focusBody(focusRequest.id, focusRequest.mode)
+      return
+    }
+    if (focusBodyId) {
+      if (skipInitialFocusRef.current) {
+        skipInitialFocusRef.current = false
+        return
+      }
+      focusBody(focusBodyId)
+    } else {
       flightRef.current = null
       pivotRadiusRef.current = null
     }
-  }, [focusBodyId, focusBody])
-
-  const lastFocusNonceRef = useRef(0)
-  useEffect(() => {
-    if (!focusRequest || focusRequest.id !== focusBodyId || focusRequest.nonce === lastFocusNonceRef.current) return
-    lastFocusNonceRef.current = focusRequest.nonce
-    focusBody(focusRequest.id, focusRequest.mode)
-  }, [focusRequest, focusBody, focusBodyId])
+  }, [focusBodyId, focusRequest, focusBody])
 
   // InfoPanel enrichment: catalog entries + orbit-derived context
   const selectedCatalogBody =
@@ -618,7 +725,7 @@ export default function StellarSystemViewer({
     )
   }
 
-  const distLabel = cameraDistanceLabel || formatCameraDistance(Math.hypot(initialDist, initialDist * 0.4))
+  const distLabel = cameraDistanceLabel || (initialFocus ? '' : formatCameraDistance(Math.hypot(initialDist, initialDist * 0.4)))
   const showLegend = !!resolveHZ(habitableZones)
 
   return (
@@ -626,7 +733,7 @@ export default function StellarSystemViewer({
       <div className="relative min-h-0 flex-1 bg-[#030308]">
         <ErrorBoundary message={t('viewer.renderError')}>
           <div ref={canvasWrapRef} className="relative h-full w-full">
-          {onZoomInToGlobe && <CrossScaleZoomHint label={t('viewer.transitionToGlobe')} progress={zoomInProgress} />}
+          {onZoomIn && <CrossScaleZoomHint label={zoomInLabel ?? t('viewer.transitionToGlobe')} progress={zoomInProgress} />}
           <Suspense
             fallback={
               <div className="flex items-center justify-center h-full text-gray-300">
@@ -665,6 +772,7 @@ export default function StellarSystemViewer({
                 onViewDistance={handleViewDistance}
                 flightRef={flightRef}
                 pivotRadiusRef={pivotRadiusRef}
+                initialFocus={initialFocus}
                 activeScale={activeScale}
               />
               {galaxyData && onScaleChange && (
