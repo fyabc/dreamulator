@@ -63,6 +63,24 @@ export function rasterTier(width: number): string {
   return width >= 2048 && width % 1024 === 0 ? `${width / 1024}K` : String(width)
 }
 
+/** Bake canvas for smoothed climate layers.  Unlike terrain-derived pictures
+ *  these come from sparse model cells, so imported worlds (which cap their
+ *  terrain texture at the native heightmap width) still bake at the desktop
+ *  4K budget (2048 on phones); the aspect ratio follows the mesh texture. */
+export function climateTextureDimensions(
+  meshSize: { width: number; height: number }, desktopLayout: boolean, maxTextureSize: number,
+): { width: number; height: number } {
+  const cap = desktopLayout ? Math.min(4096, maxTextureSize) : 2048
+  const ratio = meshSize.width > 0 ? meshSize.height / meshSize.width : 0.5
+  let width = Math.max(1, cap)
+  let height = Math.max(1, Math.round(width * ratio))
+  if (height > 2048) {
+    height = 2048
+    width = Math.max(1, Math.round(height / ratio))
+  }
+  return { width, height }
+}
+
 /** Bake canvas for generated worlds. The exchange raster width is a climate/data
  *  product budget, not a viewing budget: tying bakes to it made every layer of a
  *  1536-wide-exchange world render at 1536 and read as blur. Generated worlds bake

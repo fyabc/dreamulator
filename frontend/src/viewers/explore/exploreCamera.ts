@@ -34,8 +34,9 @@ const GROUND_ENTER_M = 25
 /** Shared hover height: double-tap raises the eye to this AGL, and holding Space
  *  past this AGL on the ground switches to persistent fly (below it, a jump). */
 const FLY_HOVER_M = 5
-/** Fly→orbit at or above this AGL; orbit→fly a little below it (hysteresis). */
-const FLY_TO_ORBIT_M = 150
+/** Orbit→fly at or below this AGL. Hover never auto-enters orbit: switching
+ *  to orbit from hover/ground is an explicit V / top-bar action so mountain
+ *  flight is not interrupted by terrain-relative AGL changes. */
 const ORBIT_TO_FLY_M = 140
 const GROUND_LAND_M = 2
 /** Entering orbit from low altitude lifts to at least this AGL. */
@@ -776,8 +777,7 @@ export class ExploreCameraController {
     } else if (this.regime === 'orbit') {
       if (orbitAgl < ORBIT_TO_FLY_M && this.orbit) this.enterFlyFromOrbit()
     } else if (this.regime === 'fly') {
-      if (flyAgl > FLY_TO_ORBIT_M) this.enterOrbitFromFirstPerson()
-      else if (flyAgl <= GROUND_LAND_M) this.enterGround('fly')
+      if (flyAgl <= GROUND_LAND_M) this.enterGround('fly')
     }
     if (this.regime === 'orbit') this.updateOrbit(delta)
     else if (this.regime === 'ground') { this.updateGround(delta) }

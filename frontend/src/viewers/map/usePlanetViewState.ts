@@ -34,7 +34,7 @@ import type { LayerState } from '../../components/map/MapLayerPanel'
 import { decodePngToFloat32 } from './utils/imageCodec'
 import { readElevationPng } from '../packs/elevationRaster'
 import {
-  hasOriginalTerrain, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
+  climateTextureDimensions, hasOriginalTerrain, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
   type BaseSource, type ElevationRaster, type TerrainSource,
 } from './elevationSource'
 import { maxTextureSize } from './gpuCaps'
@@ -165,6 +165,8 @@ export interface PlanetViewState {
   truthPending: boolean
   truthFailed: boolean
   meshTextureSize: { width: number; height: number }
+  /** Output canvas for smoothed climate layers (decoupled from terrain caps). */
+  climateTextureSize: { width: number; height: number }
   cvtMesh: CVTMesh | null
   voronoiCells: VoronoiCell[]
   cellIdMap: ReturnType<typeof useCellIdMap>
@@ -421,7 +423,6 @@ export function usePlanetViewState(
 
   // Decode the elevation PNG once per blob — both pages render from the same
   // Float32Array; the 3D texture bake also needs the decoded dimensions.
-  const importedElevation = Boolean(meta?.elevation_import)
   const originalTerrain = hasOriginalTerrain(meta)
   const [decoded, setDecoded] = useState<{ blob: Blob; original: boolean; data: Float32Array | null; w: number; h: number } | null>(null)
   const currentElevation = decoded?.blob === elevationBlob && decoded?.original === originalTerrain ? decoded : null
@@ -524,6 +525,10 @@ export function usePlanetViewState(
     const scale = cap / size.width
     return { width: cap, height: Math.max(1, Math.round(size.height * scale)) }
   }, [meta, desktopLayout])
+  const climateTextureSize = useMemo(
+    () => climateTextureDimensions(meshTextureSize, desktopLayout, maxTextureSize()),
+    [meshTextureSize, desktopLayout],
+  )
   const cellIdMap = useCellIdMap({ cvtMesh: cvtMesh ?? null, ...meshTextureSize })
   const hasMesh = Boolean(cvtMesh?.cells.length)
   // The satellite layer is the client-composed surface picture. It is available
@@ -649,9 +654,11 @@ export function usePlanetViewState(
 
   // --- Monthly/UCC climate products ---
   const seaLevelM = meta?.sea_level_m ?? 0
-  const native = useMemo(() => importedElevation && elevation && meta && elevation.length === elevationDims.w * elevationDims.h ? {
+  // Fine terrain for climate lapse correction: any decoded elevation raster
+  // (imported heightmap or the generated exchange raster), not only imports.
+  const native = useMemo(() => elevation && meta && elevation.length === elevationDims.w * elevationDims.h ? {
     elevation, width: elevationDims.w, height: elevationDims.h, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM,
-  } : null, [importedElevation, elevation, meta, elevationDims, seaLevelM])
+  } : null, [elevation, meta, elevationDims, seaLevelM])
   const koppenActive = activeMainLayer === 'koppen'
   const experimental = useExperimentalStore((state) => state.experimental)
   const uccActive = experimental && activeMainLayer === 'ucc'
@@ -668,7 +675,9 @@ export function usePlanetViewState(
     field: isScalarLayer(activeMainLayer) ? activeMainLayer : null,
     monthlyMode, downscale, native, seaLevelM,
     cvtMesh: cvtMesh ?? null, cellIdMap,
-    ...meshTextureSize, flipHorizontal: false,
+    width: meshTextureSize.width, height: meshTextureSize.height,
+    outputWidth: climateTextureSize.width, outputHeight: climateTextureSize.height,
+    flipHorizontal: false,
   })
   const officialYearly = useYearlyClimate(!ebm && loadOfficialMap && officialMesh ? worldName : undefined,
     selectedPlanet, selectedBranch)
@@ -677,7 +686,8 @@ export function usePlanetViewState(
   const classification = uccActive ? 'ucc'
     : koppenActive && koppenProduct.source === 'model' && koppenProduct.same_grid_monthly ? 'koppen' : null
   const climateClass = useClimateClassDownscale(classification, downscale, monthlyData, yearlyData,
-    cvtMesh ?? null, cellIdMap, meshTextureSize.width, meshTextureSize.height, seaLevelM, native)
+    cvtMesh ?? null, cellIdMap, meshTextureSize.width, meshTextureSize.height, seaLevelM, native,
+    climateTextureSize.width, climateTextureSize.height)
   const koppenTexture = observedKoppen.texture ?? (koppenActive ? climateClass.texture : null)
   const smoothAvailable = koppenActive || uccActive ? climateClass.available
     : isScalarLayer(activeMainLayer) && Boolean(cvtMesh)
@@ -843,7 +853,7 @@ export function usePlanetViewState(
     terrainSource, baseSource, baseSourceOptions, setBaseSource,
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,
     truthPending: truthWanted && truthLoading, truthFailed: truthWanted && truthError,
-    meshTextureSize,
+    meshTextureSize, climateTextureSize,
     cvtMesh: cvtMesh ?? null, voronoiCells, cellIdMap,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
     cursor, setCursor, hoveredCell, handleCellHover, lastCell, selectedCells,

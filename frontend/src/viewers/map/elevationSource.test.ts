@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  importedRasterSpacingKm, meshTextureDimensions, rasterRowSpacingKm, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
+  climateTextureDimensions, importedRasterSpacingKm, meshTextureDimensions, rasterRowSpacingKm, terrainBaseFor,
+  terrainSourceFor, terrainSourceOptions, truthRasterMeta,
 } from './elevationSource'
 import { getLayerTextures } from './layerBakes'
 import type { CVTMesh, MapMetadata } from './types'
@@ -33,6 +34,11 @@ describe('global elevation sources', () => {
     // exchange (earthlike starter template) still bakes at 4K.
     const narrowExchange = { ...generated, width: 1536, height: 768 }
     expect(meshTextureDimensions(narrowExchange)).toEqual({ width: 4096, height: 2048 })
+    // Smoothed climate layers use their own desktop 4K budget even when an
+    // imported world's terrain texture stays at its 1536-wide native size.
+    expect(climateTextureDimensions({ width: 1536, height: 768 }, true, 16384)).toEqual({ width: 4096, height: 2048 })
+    expect(climateTextureDimensions({ width: 1536, height: 768 }, false, 16384)).toEqual({ width: 2048, height: 1024 })
+    expect(climateTextureDimensions({ width: 1536, height: 1024 }, true, 16384)).toEqual({ width: 3072, height: 2048 })
     // A built world offers the model mesh on Terrain; the satellite picture is
     // its own composer-driven layer.
     expect(terrainSourceOptions(generated, true, true)).toEqual(['mesh'])

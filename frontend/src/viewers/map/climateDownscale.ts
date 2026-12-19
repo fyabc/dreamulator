@@ -85,9 +85,23 @@ export function climateRasterPixels(grid: ClimateGrid, width: number, height: nu
 export function climateRasterSurface(terrain: ClimateRasterTerrain, width: number, height: number) {
   const span = terrain.maxM - terrain.minM
   return (column: number, row: number) => {
-    const sourceX = Math.floor((column + 0.5) * terrain.width / width)
-    const sourceY = Math.floor((row + 0.5) * terrain.height / height)
-    return terrain.minM + terrain.elevation[sourceY * terrain.width + sourceX] * span - terrain.seaLevelM
+    // Bilinear sample of the fine terrain raster: nearest sampling would turn
+    // the lapse correction into repeated source-pixel blocks at 4K output.
+    const x = ((column + 0.5) * terrain.width / width) - 0.5
+    const y = Math.max(0, Math.min(terrain.height - 1, ((row + 0.5) * terrain.height / height) - 0.5))
+    const x0 = Math.floor(x)
+    const x1 = (x0 + 1) % terrain.width
+    const wx0 = ((x0 % terrain.width) + terrain.width) % terrain.width
+    const tx = x - x0
+    const y0 = Math.floor(y)
+    const y1 = Math.min(terrain.height - 1, y0 + 1)
+    const ty = y - y0
+    const a = terrain.elevation[y0 * terrain.width + wx0]
+    const b = terrain.elevation[y0 * terrain.width + x1]
+    const c = terrain.elevation[y1 * terrain.width + wx0]
+    const d = terrain.elevation[y1 * terrain.width + x1]
+    const value = (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
+    return terrain.minM + value * span - terrain.seaLevelM
   }
 }
 

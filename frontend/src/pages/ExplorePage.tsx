@@ -160,6 +160,13 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
             {t('explore.firstPerson')}
           </button>
         )}
+        {regime === 'fly' && (
+          <button type="button" onClick={() => setFirstPersonSeq(seq => seq + 1)}
+            title={t('explore.orbitHint')}
+            className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100">
+            {t('explore.orbit')}
+          </button>
+        )}
         {(regime === 'fly' || regime === 'orbit') && (
           <button type="button" onClick={() => setLandSeq(seq => seq + 1)}
             title={t('explore.landHint')}

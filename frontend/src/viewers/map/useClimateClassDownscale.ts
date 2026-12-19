@@ -11,7 +11,8 @@ import { uccDownscaleSettings } from './uccDownscale'
 export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled: boolean,
   monthly: MonthlyClimateData | null, yearly: YearlyClimateData | null,
   mesh: CVTMesh | null, cellIds: Uint32Array | null, meshWidth: number, meshHeight: number,
-  seaLevelM: number, native: ClimateRasterTerrain | null) {
+  seaLevelM: number, native: ClimateRasterTerrain | null,
+  outputWidth = Math.min(meshWidth, 4096), outputHeight = Math.min(meshHeight, 2048)) {
   const ucc = useMemo(() => kind === 'ucc' && monthly ? uccDownscaleSettings(monthly, yearly) : null,
     [kind, monthly, yearly])
   const input = useMemo<ClimateClassWorkerInput | null>(() => {
@@ -20,11 +21,11 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
     if (kind === 'koppen' && !mesh.cells.some(cell => cell.koppen_class || Number.isFinite(cell.temperature_coldest_month_C))) return null
     const common = {
       cells: mesh.cells.map(({ id, elevation, water_class, koppen_class }) => ({ id, elevation, water_class, koppen_class })),
-      cellIds, meshWidth, meshHeight, width: Math.min(meshWidth, 4096), height: Math.min(meshHeight, 2048),
+      cellIds, meshWidth, meshHeight, width: Math.min(outputWidth, 4096), height: Math.min(outputHeight, 2048),
       seaLevelM, native, tMonthly: monthly.tMonthly, pMonthly: monthly.pMonthly,
     }
     return ucc ? { ...common, kind: 'ucc', ...ucc } : { ...common, kind: 'koppen' }
-  }, [kind, ucc, mesh, cellIds, monthly, meshWidth, meshHeight, seaLevelM, native])
+  }, [kind, ucc, mesh, cellIds, monthly, meshWidth, meshHeight, seaLevelM, native, outputWidth, outputHeight])
   const [cachedResult, setResult] = useState<{ input: ClimateClassWorkerInput; pixels: Uint8Array | null } | null>(null)
   const result = cachedResult?.input === input ? cachedResult : null
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { canDownscale, climateRasterPixels, downscaledClimatePixels, temperatureLapseCPerM } from './climateDownscale'
+import {
+  canDownscale, climateRasterPixels, climateRasterSurface, downscaledClimatePixels, temperatureLapseCPerM,
+} from './climateDownscale'
 import type { VoronoiCell } from './types'
 import { scalarColor, scalarScale } from './scalarLayers'
 import { temperatureColor } from './utils/colorScales'
@@ -23,6 +25,14 @@ describe('climate display downscaling', () => {
       { elevation: new Float32Array([0.75, 0]), width: 2, height: 1, minM: -2000, maxM: 2000, seaLevelM: 0 }, null, null)
     expect(temperatureLapseCPerM(1000)).toBe(-0.005)
     expect(Array.from(pixels ?? [])).toEqual([...temperatureColor(17.5), 255, ...temperatureColor(20), 255])
+  })
+
+  it('bilinearly samples the fine terrain used by the lapse correction', () => {
+    const surface = climateRasterSurface(
+      { elevation: new Float32Array([0, 1]), width: 2, height: 1, minM: 0, maxM: 1000, seaLevelM: 0 }, 4, 1)
+    // Output pixel centres land at x = -0.25, 0.25, 0.75, 1.25 on the wrapped
+    // 2-pixel raster; bilinear sampling gives smooth intermediate heights.
+    expect([0, 1, 2, 3].map(column => surface(column, 0))).toEqual([250, 250, 750, 750])
   })
 
   it('paints valid annual and monthly ocean precipitation, not missing values', () => {
