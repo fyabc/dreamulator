@@ -58,7 +58,8 @@ interface RefinedWindow {
   height: number
   centerLat: number
   centerLon: number
-  spanKm: number
+  spanKmX: number
+  spanKmY: number
   /** Precomputed geographic half-extents of the window in degrees. */
   halfLon: number
   halfLat: number
@@ -105,6 +106,23 @@ const repoTileCache = new Map<string, RefinedWindow | null>()
 const repoTileInflight = new Map<string, Promise<RefinedWindow | null>>()
 let repoActive = 0
 const repoWaiters: Array<() => void> = []
+let repoReloadTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Coalesces refinement-window arrivals into one cache invalidation and one
+ *  provider reload message; a jump prefetches several windows at once and
+ *  clearing the tile caches per arrival used to throw away freshly composed
+ *  tiles several times in a row. */
+function scheduleRepoReload(): void {
+  if (repoReloadTimer !== null) return
+  repoReloadTimer = setTimeout(() => {
+    repoReloadTimer = null
+    clearTileCaches('all')
+    self.postMessage({
+      type: 'repoWindow',
+      stats: { ...stats, repoAvailable: coverage.length > 0, truthReady: truth !== null },
+    })
+  }, 150)
+}
 // Version-stamped LRU tile caches: coarse tiles (and recent mid-level tiles) are
 // reused across provider reloads (truth arrival, palette/grid changes, LOD
 // returns) instead of recomposing from the rasters every request.
@@ -113,9 +131,9 @@ const imageryTileCache = new Map<string, Uint8Array>()
 const meshTileCache = new Map<string, ArrayBuffer>()
 let heightTileVersion = 0
 let imageryTileVersion = 0
-const HEIGHT_TILE_CACHE_MAX = 400
-const IMAGERY_TILE_CACHE_MAX = 240
-const MESH_TILE_CACHE_MAX = 160
+const HEIGHT_TILE_CACHE_MAX = 600
+const IMAGERY_TILE_CACHE_MAX = 480
+const MESH_TILE_CACHE_MAX = 320
 function cacheGet<T>(cache: Map<string, T>, key: string): T | undefined {
   const value = cache.get(key)
   if (value !== undefined) { cache.delete(key); cache.set(key, value) }
@@ -559,8 +577,8 @@ function tileSpanKm(job: TileMessage): number {
 
 /** Build an area-averaged mip pyramid (2x box filter per level) for a refined
  *  window so coarse tiles sample a coarse outline instead of aliased points. */
-function buildMips(values: Float32Array, width: number, height: number, spanKm: number): RefinedMip[] {
-  const mips: RefinedMip[] = [{ values, width, height, cellKm: spanKm / Math.max(1, width - 1) }]
+function buildMips(values: Float32Array, width: number, height: number, cellKm: number): RefinedMip[] {
+  const mips: RefinedMip[] = [{ values, width, height, cellKm }]
   let cur = mips[0]
   while (cur.width > 16 && cur.height > 16 && mips.length < 8) {
     const w = Math.max(1, Math.floor(cur.width / 2))
@@ -671,17 +689,33 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   if (pending) return pending
   const centerLat = (box.latMin + box.latMax) / 2
   const centerLon = (box.lonMin + box.lonMax) / 2
-  const spanKm = Math.max(
-    (box.lonMax - box.lonMin) * KM_PER_DEG_LON * Math.cos(centerLat * Math.PI / 180),
-    (box.latMax - box.latMin) * KM_PER_DEG_LAT,
-  ) * 1.02
+  // Request the repository tile box itself as a rectangular tangent window.
+  // A padded square window (max dimension + 2%) spilled a few pixels into
+  // neighbouring tile files, making the server compute expensive truth
+  // fallback chunks for non-persisted neighbours on every jump.
+  const degKm = radiusKm * Math.PI / 180
+  const spanKmX = Math.max(0.1, (box.lonMax - box.lonMin) * degKm * Math.cos(centerLat * Math.PI / 180))
+  const spanKmYRaw = Math.max(0.1, (box.latMax - box.latMin) * degKm)
+  const targetM = tier === '30m' ? 30 : 90
+  let pxX = Math.max(64, Math.round(spanKmX * 1000 / targetM))
+  let pxY = Math.max(64, Math.round(spanKmYRaw * 1000 / targetM))
+  const maxPx = Math.max(pxX, pxY)
+  if (maxPx > 1024) {
+    pxX = Math.max(64, Math.floor(pxX * 1024 / maxPx))
+    pxY = Math.max(64, Math.floor(pxY * 1024 / maxPx))
+  }
+  // The API requires an isotropic pixel pitch; snap the y sample count to the
+  // x pitch and use the resulting exact served span so the grid matches.
+  const pitchKm = spanKmX / pxX
+  pxY = Math.max(64, Math.min(1024, Math.round(spanKmYRaw / pitchKm)))
+  const spanKmY = pxY * pitchKm
   const params = new URLSearchParams({
-    lat: String(centerLat), lon: String(centerLon), span_km: String(spanKm),
-    span_km_y: String(spanKm), tier,
-    // Match the window's sample spacing to the tier's output resolution
-    // (90 m or 30 m) so the refinement is not blurred by the window grid;
-    // the server clamps output_px to 1024.
-    size: String(Math.max(129, Math.min(1024, Math.round(spanKm * 1000 / (tier === '30m' ? 30 : 90)) + 1))),
+    lat: String(centerLat), lon: String(centerLon),
+    span_km: String(spanKmX), span_km_y: String(spanKmY),
+    size: String(pxX), size_y: String(pxY), tier,
+    // Repository boxes only need persisted tiles: clip the sub-pixel window
+    // fringe at the centre tile's edge instead of generating fallback tiles.
+    persisted_only: '1',
   })
   const task = (async () => {
     await acquireRepoSlot()
@@ -692,11 +726,12 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
       stats.refinedFetchMs += performance.now() - started
       if (response.status === 204 || !response.ok) return null
       const { values, width, height } = await readNpyFloat32(await response.blob())
-      const mips = buildMips(values, width, height, spanKm)
+      const cellKm = Math.max(spanKmX / Math.max(1, width - 1), spanKmY / Math.max(1, height - 1))
+      const mips = buildMips(values, width, height, cellKm)
       return {
-        values, width, height, centerLat, centerLon, spanKm,
-        halfLon: spanKm / 2 / (KM_PER_DEG_LON * Math.cos(centerLat * Math.PI / 180)),
-        halfLat: spanKm / 2 / KM_PER_DEG_LAT,
+        values, width, height, centerLat, centerLon, spanKmX, spanKmY,
+        halfLon: spanKmX / 2 / (degKm * Math.cos(centerLat * Math.PI / 180)),
+        halfLat: spanKmY / 2 / degKm,
         mips,
         lastFootprintKm: -1,
         lastMip: mips[0],
@@ -711,15 +746,7 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   const result = await task
   repoTileInflight.delete(box.id)
   repoTileCache.set(box.id, result)
-  if (result) {
-    clearTileCaches('all')
-    // Tell the main thread new refinement is available so it can replace the
-    // providers and recompose tiles that first rendered from coarse data.
-    self.postMessage({
-      type: 'repoWindow',
-      stats: { ...stats, repoAvailable: coverage.length > 0, truthReady: truth !== null },
-    })
-  }
+  if (result) scheduleRepoReload()
   if (repoTileCache.size > REPO_TILE_CACHE_LIMIT) {
     const oldest = repoTileCache.keys().next().value
     if (oldest !== undefined) repoTileCache.delete(oldest)
@@ -1927,6 +1954,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
   try {
     if (message.type === 'init') {
       const started = performance.now()
+      if (repoReloadTimer !== null) { clearTimeout(repoReloadTimer); repoReloadTimer = null }
       clearTileCaches('all')
       seaLevelM = message.seaLevelM
       radiusKm = message.radiusKm
@@ -2006,6 +2034,33 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
     }
     if (message.type === 'stats') {
       postStats()
+      return
+    }
+    if (message.type === 'probe') {
+      const lat = message.lat
+      const lon = message.lon
+      const latRad = lat * Math.PI / 180
+      const lonRad = lon * Math.PI / 180
+      const halfAng = 0.5 / radiusKm
+      const cosL = Math.max(0.05, Math.cos(latRad))
+      const rect = {
+        x: 0, y: 0, level: 0, width: 16, height: 16,
+        west: lonRad - halfAng / cosL, east: lonRad + halfAng / cosL,
+        south: latRad - halfAng, north: latRad + halfAng,
+        id: message.id, type: 'heights' as const,
+      }
+      const refined = await refinedWindows(rect, message.waitRefine === true)
+      let raw = refined.length ? refinedAt(refined, lon, lat, 0, true) : NaN
+      const usedRefined = Number.isFinite(raw)
+      if (!Number.isFinite(raw)) {
+        if (truth) raw = truth.at(lon, lat)
+        else if (exchange) raw = exchange.at(lon, lat)
+        else raw = seaLevelM
+      }
+      const lake = raw > seaLevelM && isLakeAtDeg(lon, lat)
+      const probe = new Float32Array([raw, usedRefined ? 1 : 0, lake ? 1 : 0, seaLevelM])
+      const buffer = probe.buffer as ArrayBuffer
+      postWithTransfer({ type: 'result', id: message.id, kind: 'probe', buffer }, [buffer])
       return
     }
     if (message.type === 'vegetation') {

@@ -1313,6 +1313,39 @@
     "skyNoSpinAxis": "真实天空与时间轴不可用：该天体未在天文学层声明显式自转轴方位（spin_axis_ecliptic_longitude_deg），星历拒绝猜测。",
     "skyUnavailable": "无法获取天球星历。",
     "time": "时间",
-    "timeHint": "展开/收起时间控制：纪元日、时钟、播放速度与真实天空光照"
+    "timeHint": "展开/收起时间控制：纪元日、时钟、播放速度与真实天空光照",
+    "placeInfo": {
+      "toggle": "位置信息",
+      "toggleHint": "显示当前所在位置的地形、气候、生态与跨工具入口",
+      "title": "当前位置",
+      "position": "位置与地形",
+      "altitude": "相机海拔",
+      "heading": "航向",
+      "pitch": "俯仰",
+      "surface": "地表",
+      "surfaceType": {
+        "land": "陆地",
+        "ocean": "海洋",
+        "lake": "湖泊"
+      },
+      "cellElevation": "细胞均值海拔",
+      "groundElevation": "当地地表海拔",
+      "refinedLand": "陆地（细化地表）",
+      "cell": "所在细胞",
+      "climate": "气候与天文",
+      "hottest": "最热月",
+      "coldest": "最冷月",
+      "wind": "年均风",
+      "localTime": "当地太阳时",
+      "sunAltitude": "太阳高度",
+      "sunAzimuth": "太阳方位",
+      "solarDay": "太阳日长",
+      "links": "跨工具查看",
+      "openMap": "在地图中查看",
+      "openRegion": "在区域地图查看",
+      "openSky": "在天球视图查看",
+      "copyCoords": "复制坐标",
+      "copied": "已复制坐标"
+    }
   }
 }

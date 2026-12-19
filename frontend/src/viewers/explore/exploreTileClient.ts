@@ -6,7 +6,8 @@
 
 import type { PaletteTables } from '../map/surfaceComposer'
 import type {
-  ExploreInitMessage, ExploreTileMessage, ExploreTileStats, ExploreWorkerReply, VegetationScatterJob,
+  ExploreInitMessage, ExplorePlaceProbe, ExplorePlaceProbeJob, ExploreTileMessage, ExploreTileStats,
+  ExploreWorkerReply, VegetationScatterJob,
 } from './exploreTileProtocol'
 
 export const EMPTY_STATS: ExploreTileStats = {
@@ -86,7 +87,7 @@ export class ExploreTileClient {
     this.worker.postMessage({ type: 'init', ...init })
   }
 
-  private request(kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover', job: object): Promise<ArrayBuffer> {
+  private request(kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover' | 'probe', job: object): Promise<ArrayBuffer> {
     if (this.disposed) return Promise.reject(new Error('explore tile client disposed'))
     const id = this.nextId++
     return new Promise<ArrayBuffer>((resolve, reject) => {
@@ -129,6 +130,17 @@ export class ExploreTileClient {
       indices: new Uint16Array(buffer, idxOffset, indexCount),
       encodedNormals: new Uint8Array(buffer, nrmOffset, vertexCount * 2),
       waterMask: new Uint8Array(buffer, maskOffset),
+    }
+  }
+
+  /** Refined land/water point probe for the place-info panel. */
+  async probe(job: ExplorePlaceProbeJob): Promise<ExplorePlaceProbe> {
+    const values = new Float32Array(await this.request('probe', job))
+    return {
+      heightM: values[0] ?? 0,
+      refined: (values[1] ?? 0) > 0.5,
+      lake: (values[2] ?? 0) > 0.5,
+      seaLevelM: values[3] ?? 0,
     }
   }
 

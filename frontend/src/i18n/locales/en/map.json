@@ -1315,6 +1315,39 @@
     "skyNoSpinAxis": "True sky and time axis unavailable: this body has no authored spin-axis azimuth (spin_axis_ecliptic_longitude_deg); the ephemeris refuses to guess.",
     "skyUnavailable": "Could not load the sky ephemeris.",
     "time": "Time",
-    "timeHint": "Toggle time controls: epoch days, clock, playback speed and real-sky lighting"
+    "timeHint": "Toggle time controls: epoch days, clock, playback speed and real-sky lighting",
+    "placeInfo": {
+      "toggle": "Place info",
+      "toggleHint": "Show local terrain, climate, ecology and cross-tool links",
+      "title": "Current place",
+      "position": "Position & terrain",
+      "altitude": "Camera altitude",
+      "heading": "Heading",
+      "pitch": "Pitch",
+      "surface": "Surface",
+      "surfaceType": {
+        "land": "Land",
+        "ocean": "Ocean",
+        "lake": "Lake"
+      },
+      "cellElevation": "Cell mean elevation",
+      "groundElevation": "Local ground elevation",
+      "refinedLand": "Land (refined surface)",
+      "cell": "Cell",
+      "climate": "Climate & sky",
+      "hottest": "Hottest month",
+      "coldest": "Coldest month",
+      "wind": "Mean wind",
+      "localTime": "Local solar time",
+      "sunAltitude": "Sun altitude",
+      "sunAzimuth": "Sun azimuth",
+      "solarDay": "Solar day",
+      "links": "Open in tools",
+      "openMap": "Open in map viewer",
+      "openRegion": "Open regional map",
+      "openSky": "Open in sky viewer",
+      "copyCoords": "Copy coordinates",
+      "copied": "Coordinates copied"
+    }
   }
 }

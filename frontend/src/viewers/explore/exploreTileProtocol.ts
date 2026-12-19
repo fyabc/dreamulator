@@ -70,6 +70,8 @@ export type ExploreWorkerRequest =
   | { type: 'prefetch'; lat: number; lon: number; spanKm: number }
   | { type: 'tables'; tables: PaletteTables }
   | { type: 'stats'; id: number }
+  /** Refined land/water classification at one point for the place-info panel. */
+  | ({ type: 'probe'; id: number } & ExplorePlaceProbeJob)
   /** Deterministic tree scatter around (lat, lon); answers with a `vegetation`
    *  result: 10 floats per tree = lonDeg, latDeg, anchoredHeightM, spriteSizeM,
    *  kind, tint (-1..1), terrain gE, terrain gN (dimensionless dh/dEast and
@@ -107,6 +109,21 @@ export interface CoverScatterJob {
   radiusKm?: number
 }
 
+export interface ExplorePlaceProbeJob {
+  lat: number
+  lon: number
+  waitRefine?: boolean
+}
+
+/** Result of the worker point probe (raw DEM height relative to the datum,
+ *  whether a refinement window supplied it, and the coarse lake flag). */
+export interface ExplorePlaceProbe {
+  heightM: number
+  refined: boolean
+  lake: boolean
+  seaLevelM: number
+}
+
 export interface ExploreTileStats {
   terrainTiles: number
   imageryTiles: number
@@ -126,6 +143,6 @@ export type ExploreWorkerReply =
   | { type: 'truthReady'; stats: ExploreTileStats }
   | { type: 'repoWindow'; stats: ExploreTileStats }
   | { type: 'stats'; stats: ExploreTileStats }
-  | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover'; buffer: ArrayBuffer }
+  | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover' | 'probe'; buffer: ArrayBuffer }
   | { type: 'error'; id: number; message: string }
   | { type: 'fatal'; message: string }

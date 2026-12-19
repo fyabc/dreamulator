@@ -10,7 +10,7 @@
  * overlay out beyond ~140 m so it costs nothing in the distance and never
  * fights the terrain mesh (no decal quads, no z-fighting, no patch edges).
  */
-import { Material } from 'cesium'
+import { Cartesian2, Material } from 'cesium'
 import detailLush from '../../assets/cover/detail_lush.webp'
 import detailDry from '../../assets/cover/detail_dry.webp'
 import detailForest from '../../assets/cover/detail_forest.webp'
@@ -158,6 +158,12 @@ uniform sampler2D detailRock;
 uniform sampler2D detailSnow;
 uniform sampler2D coverMaskA;
 uniform sampler2D coverMaskB;
+// Camera map position modulo DETAIL_WRAP_M (Mercator x/y, metres) and the
+// camera geodetic lon/lat in radians. The detail layer adds the camera-relative
+// ground offset to this world-fixed anchor so the texture stays on the terrain
+// while keeping float precision at <= ~20 km instead of planetary scale.
+uniform vec2 u_anchorMeters;
+uniform vec2 u_camLatLon;
 
 czm_material czm_getMaterial(czm_materialInput materialInput)
 {
@@ -181,7 +187,12 @@ czm_material czm_getMaterial(czm_materialInput materialInput)
     vec3 wb = texture(coverMaskB, maskUV).rgb;
     float sum = wa.r + wa.g + wa.b + wb.r + wb.g + wb.b;
     if (sum < 0.02) {
-        return material;
+        // Refined terrain can rise above sea level inside a coarse water cell;
+        // the mesh water mask already says land, so give it a neutral dry/rock
+        // ground detail instead of leaving a coarse-coloured hole.
+        wa = vec3(0.22, 0.38, 0.16);
+        wb = vec3(0.06, 0.18, 0.0);
+        sum = 1.0;
     }
 
     float fade = 1.0 - smoothstep(55.0, 140.0, dist);
@@ -191,13 +202,17 @@ czm_material czm_getMaterial(czm_materialInput materialInput)
         return material;
     }
 
-    // Camera-relative world vector keeps the UV magnitude <= ~150 m, avoiding
-    // float precision banding from planetary-scale world coordinates.
-    vec3 east = cross(vec3(0.0, 0.0, 1.0), n);
-    float eLen = length(east);
-    east = eLen > 1e-4 ? east / eLen : vec3(1.0, 0.0, 0.0);
-    vec3 north = cross(n, east);
-    vec2 local = vec2(dot(rel, east), dot(rel, north));
+    // World-anchored camera-relative tangent coordinates: rel is the fragment
+    // minus camera in world axes; projecting it onto the camera's local east /
+    // north directions and adding the camera's own map anchor yields a stable
+    // world-fixed position. Mercator scales both local axes by 1/cos(lat), so
+    // the detail pattern remains isotropic (and wraps seamlessly at the
+    // common texture period because u_anchorMeters is reduced modulo it).
+    float camLat = u_camLatLon.y;
+    float camLon = u_camLatLon.x;
+    vec3 east = vec3(-sin(camLon), cos(camLon), 0.0);
+    vec3 north = vec3(-sin(camLat) * cos(camLon), -sin(camLat) * sin(camLon), cos(camLat));
+    vec2 local = u_anchorMeters + vec2(dot(rel, east), dot(rel, north)) / max(0.1, cos(camLat));
 
     vec3 color = vec3(0.0);
     if (wa.r > 0.01) {
@@ -232,6 +247,34 @@ czm_material czm_getMaterial(czm_materialInput materialInput)
 }
 `
 
+// Least common multiple of every detail layer period (in tenths of a metre:
+// 2.4, 2.8, 3.2, 3.6, 4.0, 3.0 and the 9.5 m tone layer), so shifting the
+// camera anchor by this many map metres leaves every fract() phase unchanged.
+const DETAIL_WRAP_M = 19152
+const MAX_MERCATOR_LAT_RAD = 1.478 // ~84.7 deg; keeps the Mercator anchor finite
+
+/** Updates the camera anchor / local basis uniforms of the detail material.
+ *  Call before each frame render (camera position changes every frame while
+ *  walking). Uses double precision in JS so the wrapped anchor has millimetre
+ *  float32 resolution at ground level. */
+export function updateGroundDetailCamera(
+  material: Material,
+  lonRad: number,
+  latRad: number,
+  radiusMeters: number,
+): void {
+  const lonM = lonRad * radiusMeters
+  const clampedLat = Math.max(-MAX_MERCATOR_LAT_RAD, Math.min(MAX_MERCATOR_LAT_RAD, latRad))
+  const mercY = radiusMeters * Math.log(Math.tan(Math.PI / 4 + clampedLat / 2))
+  const wrap = (value: number) => ((value % DETAIL_WRAP_M) + DETAIL_WRAP_M) % DETAIL_WRAP_M
+  const anchor = material.uniforms.u_anchorMeters as Cartesian2
+  anchor.x = wrap(lonM)
+  anchor.y = wrap(mercY)
+  const cam = material.uniforms.u_camLatLon as Cartesian2
+  cam.x = lonRad
+  cam.y = latRad
+}
+
 /** Creates the Cesium globe material overlay (caller assigns to globe.material
  *  and restores it to undefined on cleanup). */
 export function createGroundDetailMaterial(masks: GroundDetailMasks): Material {
@@ -247,6 +290,8 @@ export function createGroundDetailMaterial(masks: GroundDetailMasks): Material {
         detailSnow: detailSnow as string,
         coverMaskA: masks.maskA as unknown as string,
         coverMaskB: masks.maskB as unknown as string,
+        u_anchorMeters: new Cartesian2(0, 0),
+        u_camLatLon: new Cartesian2(0, 0),
       },
       source: GROUND_DETAIL_GLSL,
     },
