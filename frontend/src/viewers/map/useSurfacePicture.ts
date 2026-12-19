@@ -97,7 +97,7 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
   // satellite picture from the exchange raster (no truth decode, cheap KD) so
   // the user watches refinement instead of a placeholder.
   useEffect(() => {
-    if (!enabled || !mesh || !coarseIds || texture || !coarseElevation) return
+    if (!enabled || !mesh || texture) return
     let cancelled = false
     let worker: Worker | null = null
     const cells = mesh.cells
@@ -108,6 +108,7 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
     const opfsKey = `${CACHE_SCHEMA}_${geoKey}_${paletteTag}`
     const hasLandClass = cells.some(cell => cell.water_class === 'land')
     const buildJob = (): SurfaceJob => {
+      if (!coarseElevation || !coarseIds) throw new Error('coarse inputs unavailable')
       const coarseFinal = new Float32Array(cw * ch)
       const fx = coarseElevation.width / cw
       const fy = coarseElevation.height / ch
@@ -135,6 +136,7 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
         setTexture(makeTexture(cached, cw, ch))
         return
       }
+      if (!coarseIds || !coarseElevation) return
       const job = buildJob()
       if (typeof Worker === 'undefined') {
         const rgba = await processSurfaceJob(job)

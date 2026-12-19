@@ -3,8 +3,9 @@
  * continuous Cesium camera over the whole planet: the URL carries continuous
  * (lat, lon, height) instead of discrete window/tier state, refinement tiles are
  * loaded per tile where the repository covers them, and unrefined ground shows
- * low-resolution truth. Wheel-out past the zoom cap hands off to the region
- * workbench at a scale-matched window (no page-jump semantics).
+ * low-resolution truth. Wheel-out past the zoom cap hands off to the stellar
+ * system viewer focused on the current planet (the region workbench remains
+ * reachable from the header and place-info links).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -94,7 +95,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   backTo, walk, cleanMode, debug }: InnerProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
-  const exploreToRegion = useCrossScaleZoomStore((s) => s.exploreToRegion)
+  const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
   const { catalog } = useWorldSystemCatalog(world, branch)
   const pressure = catalog?.bodies?.find(b => b.id === planet)?.atmosphere?.surface_pressure_atm
   const meta = useQuery({
@@ -128,7 +129,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     if (!placeActive) setPlaceProbe(null)
   }, [placeActive])
   const placeMesh = useQuery({
-    queryKey: ['exploreMesh', world, planet, branch],
+    queryKey: ['cvtMesh', world, planet, branch],
     queryFn: () => api.getCvtMesh(world, planet, branch),
     enabled: placeActive,
     retry: false,
@@ -156,9 +157,20 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   // not re-trigger them, so they carry their own sequence number.
   const [jump, setJump] = useState<{ lat: number; lon: number; heightKm: number; seq: number } | null>(null)
 
-  const zoomOutToRegion = useCallback(() => {
-    if (exploreToRegion) navigate(backTo)
-  }, [exploreToRegion, navigate, backTo])
+  const zoomOutToStellar = useCallback((info?: { planetDiameterPx?: number }) => {
+    if (!exploreToStellar) return
+    const params = new URLSearchParams()
+    if (planet) params.set('focus', planet)
+    if (branch) params.set('branch', branch)
+    params.set('focusMode', 'close-up')
+    // Match the planet's on-screen diameter in the stellar view so the scale
+    // switch does not visibly shrink/grow the planet.
+    if (info?.planetDiameterPx && Number.isFinite(info.planetDiameterPx)) {
+      params.set('framePx', info.planetDiameterPx.toFixed(1))
+    }
+    if (cleanMode) params.set('clean', '1')
+    navigate(`/worlds/${encodeURIComponent(world)}/viewer3d?${params.toString()}`)
+  }, [exploreToStellar, navigate, world, planet, branch, cleanMode])
 
   const summary = t('regionWindow.summary', { lat, lon, spanKm, spanKmY })
 
@@ -273,7 +285,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
         onCameraChange={onCamera} onSkyInfo={onSkyInfo}
         infoOpen={placeActive} onPlaceProbe={setPlaceProbe}
-        onZoomOutPastMin={zoomOutToRegion} onRegimeChange={setRegime} />
+        onZoomOutPastMin={zoomOutToStellar} onRegimeChange={setRegime} />
     </RegionMapWorkspace>
   )
 }

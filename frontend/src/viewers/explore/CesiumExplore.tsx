@@ -37,6 +37,7 @@ import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
 import { ExploreSkyRenderer, type ExploreSkyPayload } from './exploreSky'
 import { useExploreSky } from './useExploreSky'
 import SkyTimeControl from '../sky/SkyTimeControl'
+import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 import { useSkyTime } from '../sky/useSkyTime'
 import type { SkyCatalog } from '../sky/types'
 import type { MapMetadata } from '../map/types'
@@ -177,7 +178,7 @@ export interface CesiumExploreProps {
   infoOpen?: boolean
   /** Refined surface probe at the current camera ground point. */
   onPlaceProbe?: (probe: ExplorePlaceProbe) => void
-  onZoomOutPastMin?: () => void
+  onZoomOutPastMin?: (info?: { planetDiameterPx?: number }) => void
   onRegimeChange?: (regime: ExploreRegime) => void
 }
 
@@ -192,6 +193,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   const [failure, setFailure] = useState('')
   const [hud, setHud] = useState<ExploreHudData | null>(null)
   const [grid, setGrid] = useState(debug)
+  const [zoomOutProgress, setZoomOutProgress] = useState(0)
+  const zoomOutDecayTimerRef = useRef<number>(0)
   const appliedGridRef = useRef<boolean | null>(null)
   const appliedJumpRef = useRef(0)
   const lastMoveAtRef = useRef(0)
@@ -257,13 +260,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   entryRef.current = props
 
   const mesh = useQuery({
-    queryKey: ['exploreMesh', world, planet, branch],
+    queryKey: ['cvtMesh', world, planet, branch],
     queryFn: () => api.getCvtMesh(world, planet, branch),
     enabled: !!meta, retry: false, staleTime: Infinity,
   })
   const cellIdMap = useCellIdMap({ cvtMesh: mesh.data ?? null, width: CELL_MAP_WIDTH, height: CELL_MAP_HEIGHT })
   const exchange = useQuery({
-    queryKey: ['exploreExchange', world, planet, branch],
+    queryKey: ['elevationBlob', world, planet, branch],
     queryFn: () => api.getElevationBlob(world, planet, branch),
     enabled: !!meta, retry: false, staleTime: Infinity,
   })
@@ -1559,8 +1562,32 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         if (cb.walk || !cb.onZoomOutPastMin) return
         const cap = scene.screenSpaceCameraController.maximumZoomDistance ?? Infinity
         if (event.deltaY > 0 && viewer!.camera.positionCartographic.height >= cap - 1) {
-          if (detector.push(event.deltaY).triggered) cb.onZoomOutPastMin()
-        } else detector.reset()
+          const step = detector.push(event.deltaY)
+          setZoomOutProgress(step.progress)
+          if (zoomOutDecayTimerRef.current) window.clearTimeout(zoomOutDecayTimerRef.current)
+          if (step.triggered) {
+            setZoomOutProgress(0)
+            let planetDiameterPx: number | undefined
+            try {
+              const radiusM = ellipsoid.maximumRadius
+              const centerDist = radiusM + viewer!.camera.positionCartographic.height
+              if (centerDist > radiusM) {
+                const tanAlpha = radiusM / Math.sqrt(centerDist * centerDist - radiusM * radiusM)
+                const frustum = viewer!.camera.frustum as { fovy?: number; fov?: number; aspectRatio?: number }
+                const vfov = frustum.fovy ?? 2 * Math.atan(
+                  Math.tan(((frustum.fov ?? Math.PI / 3)) / 2) / Math.max(0.01, frustum.aspectRatio ?? 1),
+                )
+                planetDiameterPx = tanAlpha / Math.tan(vfov / 2) * canvas.clientHeight
+              }
+            } catch { /* fall back to the stellar viewer's default close-up size */ }
+            cb.onZoomOutPastMin({ planetDiameterPx })
+          } else {
+            zoomOutDecayTimerRef.current = window.setTimeout(() => setZoomOutProgress(0), 650)
+          }
+        } else {
+          detector.reset()
+          setZoomOutProgress(0)
+        }
       }
       canvas.addEventListener('wheel', onWheel, { passive: true })
 
@@ -1843,6 +1870,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const removeFrame = scene.postRender.addEventListener(onFrame)
       cleanupExtras.push(() => {
         canvas.removeEventListener('wheel', onWheel)
+        if (zoomOutDecayTimerRef.current) window.clearTimeout(zoomOutDecayTimerRef.current)
         removeFrame()
       })
     }).catch((error: unknown) => {
@@ -1936,6 +1964,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
+      <CrossScaleZoomHint label={t('viewer.transitionToStellar')} progress={zoomOutProgress} />
       {(status !== 'ready' || !firstLoadDone) && (
         <p role="status" className="pointer-events-none absolute left-3 top-3 z-[460] w-fit rounded border border-space-border bg-space-panel/90 px-2 py-1 text-xs text-gray-300">
           {status === 'error' ? `${t('explore.loadFailed')}: ${failure}` : t('explore.loading')}

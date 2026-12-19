@@ -152,9 +152,9 @@ export default function PlanetMesh({
       >
         <sphereGeometry args={[realRadiusAU, 24, 24]} />
         {terrainTexture ? (
-          <meshBasicMaterial map={terrainTexture} />
+          <meshBasicMaterial key="textured" map={terrainTexture} />
         ) : (
-          <meshStandardMaterial color={color} roughness={0.8} metalness={0.1} />
+          <meshBasicMaterial key="solid" color={color} />
         )}
       </mesh>
 

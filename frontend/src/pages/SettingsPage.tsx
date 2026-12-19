@@ -8,6 +8,7 @@ import { experimentalFeaturesAvailable } from '../api/mode'
 import { developerModeAvailable, useDeveloperMode, useDevModeStore } from '../stores/devModeStore'
 import { useExperimentalStore } from '../stores/experimentalStore'
 import {
+  isStellarZoomTarget,
   useCrossScaleZoomStore,
   type CrossScaleZoomKey,
 } from '../stores/crossScaleZoomSettings'
@@ -20,14 +21,13 @@ import {
 import { isGcmInitializationStrategy } from '../eps/mapInitialization'
 
 const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
-  { key: 'stellarToGlobe', labelKey: 'settings.zoom.stellarToGlobe' },
   { key: 'globeToStellar', labelKey: 'settings.zoom.globeToStellar' },
   { key: 'globeToRegion', labelKey: 'settings.zoom.globeToRegion' },
   { key: 'mapToStellar', labelKey: 'settings.zoom.mapToStellar' },
   { key: 'mapToRegion', labelKey: 'settings.zoom.mapToRegion' },
   { key: 'regionToGlobal', labelKey: 'settings.zoom.regionToGlobal' },
   { key: 'regionToExplore', labelKey: 'settings.zoom.regionToExplore' },
-  { key: 'exploreToRegion', labelKey: 'settings.zoom.exploreToRegion' },
+  { key: 'exploreToStellar', labelKey: 'settings.zoom.exploreToStellar' },
 ]
 
 export function SettingsContent({ compact = false }: { compact?: boolean }) {
@@ -226,6 +226,22 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
           </button>
         </div>
         <div className="space-y-2.5">
+          <label className="block max-w-md space-y-1.5">
+            <span className="block text-sm text-gray-200">{t('settings.zoom.stellarZoomTarget')}</span>
+            <select
+              value={zoomStore.stellarZoomTarget}
+              onChange={(e) => {
+                if (isStellarZoomTarget(e.target.value)) zoomStore.setStellarZoomTarget(e.target.value)
+              }}
+              className="w-full rounded border border-space-border bg-space-bg px-2.5 py-1.5 text-sm text-gray-200
+                focus-visible:outline focus-visible:outline-neon-cyan"
+            >
+              <option value="explore">{t('settings.zoom.stellarTargetExplore')}</option>
+              <option value="globe">{t('settings.zoom.stellarTargetGlobe')}</option>
+              <option value="off">{t('settings.zoom.stellarTargetOff')}</option>
+            </select>
+            <span className="block text-xs text-gray-400">{t('settings.zoom.stellarZoomTargetHint')}</span>
+          </label>
           {ZOOM_ITEMS.map(({ key, labelKey }) => (
             <label key={key} className="flex items-center gap-3 text-sm text-gray-200 cursor-pointer">
               <input

@@ -278,7 +278,12 @@ export function updateGroundDetailCamera(
 /** Creates the Cesium globe material overlay (caller assigns to globe.material
  *  and restores it to undefined on cleanup). */
 export function createGroundDetailMaterial(masks: GroundDetailMasks): Material {
-  return new Material({
+  // Cesium caches the first Material instance of a custom fabric type and deep
+  // clones its fabric on every later mount. HTMLCanvasElement/ImageBitmap cannot
+  // be constructed by clone() (new HTMLCanvasElement() throws Illegal
+  // constructor), so the cached template only carries clonable string
+  // placeholders; the per-view canvases are assigned to the instance below.
+  const material = new Material({
     fabric: {
       type: 'GroundDetail',
       uniforms: {
@@ -288,12 +293,15 @@ export function createGroundDetailMaterial(masks: GroundDetailMasks): Material {
         detailSand: detailSand as string,
         detailRock: detailRock as string,
         detailSnow: detailSnow as string,
-        coverMaskA: masks.maskA as unknown as string,
-        coverMaskB: masks.maskB as unknown as string,
+        coverMaskA: Material.DefaultImageId,
+        coverMaskB: Material.DefaultImageId,
         u_anchorMeters: new Cartesian2(0, 0),
         u_camLatLon: new Cartesian2(0, 0),
       },
       source: GROUND_DETAIL_GLSL,
     },
   })
+  material.uniforms.coverMaskA = masks.maskA as unknown as string
+  material.uniforms.coverMaskB = masks.maskB as unknown as string
+  return material
 }

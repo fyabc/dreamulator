@@ -216,14 +216,18 @@
       "title": "Cross-scale Wheel Transitions",
       "desc": "Switch automatically to the adjacent scale view when scrolling past a zoom boundary.",
       "reset": "Reset all",
-      "stellarToGlobe": "Stellar system → zoom in to 3D globe",
+      "stellarZoomTarget": "Stellar system → wheel zoom-in target",
+      "stellarTargetExplore": "Explorer (default)",
+      "stellarTargetGlobe": "3D globe map",
+      "stellarTargetOff": "No automatic switch",
+      "stellarZoomTargetHint": "Where wheeling in past the closest stellar-system zoom leads; the focused body needs map data.",
       "globeToStellar": "3D globe → zoom out to stellar system",
       "globeToRegion": "3D globe → zoom in to regional map",
       "mapToStellar": "2D global map → zoom out to stellar system",
       "mapToRegion": "2D global map → zoom in to regional map",
       "regionToGlobal": "Regional map → zoom out to global map",
       "regionToExplore": "Region → Explorer",
-      "exploreToRegion": "Explorer → Region"
+      "exploreToStellar": "Explorer → wheel out to stellar system"
     },
     "compute": {
       "title": "Compute devices",
