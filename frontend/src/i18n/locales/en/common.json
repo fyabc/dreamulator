@@ -199,7 +199,16 @@
         }
       }
     },
-    "general": {
+    "exploreLighting": {
+    "title": "Explorer lighting",
+    "desc": "Adjust the explorer's ambient light and screen exposure; changes apply immediately.",
+    "reset": "Reset defaults",
+    "ambient": "Ambient light",
+    "ambientHint": "Ambient (sky) brightness for shadows and night as a fraction of direct sunlight. Default 8%; raise it to brighten night and shaded slopes, lower it for deeper shadows.",
+    "exposure": "Screen exposure",
+    "exposureHint": "Brightens or darkens the whole explorer image without changing the physical sun direction, shadows, or ambient light."
+  },
+  "general": {
       "title": "General & Language",
       "desc": "Choose the interface display language."
     },

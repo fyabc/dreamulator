@@ -87,6 +87,11 @@ let colorField: Float32Array | null = null
 /** Per-cell forest density (0..1) on the same grid as the color field; drives
  *  both tree scatter acceptance and the canopy shading painted into imagery. */
 let forestField: Float32Array | null = null
+/** Per-cell sea-level-referenced temperature (°C) field and precipitation field
+ *  on the same grid as the color field, for the explorer snowline. Null when
+ *  the world carries no climate data. */
+let tempSeaField: Float32Array | null = null
+let precipField: Float32Array | null = null
 let cellMapWidth = 0
 let cellMapHeight = 0
 let byId = new Map<number, number>()
@@ -223,6 +228,14 @@ function buildColorField(): void {
   const field = new Float32Array(n * 3)
   const forest = new Float32Array(n)
   const fallback = tables.reflectance.grassland ?? [0.42, 0.4, 0.3]
+  const temperature = cells.temperature
+  const precipitation = cells.precipitation
+  let hasTemp = false
+  for (let i = 0; i < temperature.length; i++) {
+    if (Number.isFinite(temperature[i])) { hasTemp = true; break }
+  }
+  const tempSea = hasTemp ? new Float32Array(n).fill(NaN) : null
+  const precip = hasTemp && precipitation?.length ? new Float32Array(n).fill(NaN) : null
   for (let i = 0; i < n; i++) {
     const ci = byId.get(cellIdMap[i])
     let rgb = fallback
@@ -240,6 +253,18 @@ function buildColorField(): void {
       }
       if (!cells.lake[ci] && cells.ice[ci] <= 1) density = TREE_SPECIES[name]?.density ?? 0
     }
+    if (ci !== undefined) {
+      if (tempSea) {
+        const t = temperature[ci]
+        // Reference the cell's temperature to sea level so refined terrain can
+        // apply the environmental lapse rate per pixel.
+        tempSea[i] = Number.isFinite(t) ? t + 0.0065 * Math.max(0, cells.elevation[ci] - seaLevelM) : NaN
+      }
+      if (precip) {
+        const p = precipitation[ci]
+        precip[i] = Number.isFinite(p) ? p : NaN
+      }
+    }
     field[i * 3] = rgb[0]
     field[i * 3 + 1] = rgb[1]
     field[i * 3 + 2] = rgb[2]
@@ -247,6 +272,74 @@ function buildColorField(): void {
   }
   colorField = field
   forestField = forest
+  tempSeaField = tempSea
+  precipField = precip
+}
+
+/** Bilinear sample of a cell-map scalar field; NaN corners are skipped and the
+ *  finite weights renormalised so missing climate cells do not punch holes. */
+function sampleCellScalar(field: Float32Array, lon: number, lat: number): number {
+  const mx = ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
+  const my = Math.max(0, Math.min(cellMapHeight - 1, (90 - lat) / 180 * (cellMapHeight - 1)))
+  const x0 = Math.floor(mx)
+  const x1 = Math.min(cellMapWidth - 1, x0 + 1)
+  const y0 = Math.floor(my)
+  const y1 = Math.min(cellMapHeight - 1, y0 + 1)
+  const tx = mx - x0
+  const ty = my - y0
+  let sum = 0
+  let wsum = 0
+  const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty
+  const v00 = field[y0 * cellMapWidth + x0]
+  if (Number.isFinite(v00)) { sum += v00 * w00; wsum += w00 }
+  const v10 = field[y0 * cellMapWidth + x1]
+  if (Number.isFinite(v10)) { sum += v10 * w10; wsum += w10 }
+  const v01 = field[y1 * cellMapWidth + x0]
+  if (Number.isFinite(v01)) { sum += v01 * w01; wsum += w01 }
+  const v11 = field[y1 * cellMapWidth + x1]
+  if (Number.isFinite(v11)) { sum += v11 * w11; wsum += w11 }
+  return wsum > 0 ? sum / wsum : NaN
+}
+
+/** Fallback mean temperature for worlds without a climate layer: latitude
+ *  insolation proxy minus the environmental lapse rate. */
+function fallbackTemperature(latRad: number, surfaceM: number): number {
+  const s = Math.sin(latRad)
+  return 30 - 46 * s * s - 0.0065 * Math.max(0, surfaceM)
+}
+
+/** Climate snow cover (0..1) at a point and actual/refined surface height.
+ *  Shared by imagery shading and tree scatter so snow-dusted sprites appear
+ *  exactly where the ground is painted snowy. `broadFade`/`fineFade` damp the
+ *  two world-space noise octaves on coarse tiles (trees use 1/1). */
+function snowCoverAt(
+  lonDeg: number, latDeg: number, surfaceM: number, slopeTan: number,
+  broadFade = 1, fineFade = 1,
+): number {
+  const slopeHold = 1 - smoothstepRange(0.55, 1.15, slopeTan)
+  if (slopeHold <= 0.001) return 0
+  const latRad = latDeg * Math.PI / 180
+  const cosLat = Math.max(0.05, Math.cos(latRad))
+  const xKm = lonDeg * KM_PER_DEG_LON * cosLat
+  const latKm = latDeg * KM_PER_DEG_LAT
+  const snowNoise = (broadFade > 0.01
+    ? valueNoise(xKm / 2.4 + 13.1, latKm / 2.4 - 7.7) * 0.65 * broadFade : 0)
+    + (fineFade > 0.01
+      ? valueNoise(xKm / 0.42 - 3.3, latKm / 0.42 + 9.1) * 0.35 * fineFade : 0)
+  let temp: number
+  let precipMod = 1
+  const tSea = tempSeaField ? sampleCellScalar(tempSeaField, lonDeg, latDeg) : NaN
+  if (Number.isFinite(tSea)) {
+    temp = tSea - 0.0065 * Math.max(0, surfaceM - seaLevelM)
+    if (precipField) {
+      const p = sampleCellScalar(precipField, lonDeg, latDeg)
+      if (Number.isFinite(p)) precipMod = 0.4 + 0.6 * smoothstepRange(40, 280, p)
+    }
+  } else {
+    temp = fallbackTemperature(latRad, Math.max(0, surfaceM - seaLevelM))
+  }
+  const cold = 1 - smoothstepRange(-3.2, 1.8, temp + snowNoise * 2.2)
+  return Math.max(0, Math.min(1, cold * precipMod * slopeHold))
 }
 
 function landColorAt(lon: number, lat: number): [number, number, number] {
@@ -736,9 +829,12 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const canopy = new Float32Array(n)
   const crown = new Float32Array(n)
   const crownCoarse = new Float32Array(n)
+  const snow = new Float32Array(n)
   const footprint = tileSpanKm(job) / job.width
   const crownFade = Math.min(1, 0.016 / Math.max(1e-6, footprint * 4))
   const crownCoarseFade = Math.min(1, 0.055 / Math.max(1e-6, footprint * 4))
+  const snowBroadFade = Math.min(1, 2.4 / Math.max(1e-6, footprint * 4))
+  const snowFineFade = Math.min(1, 0.42 / Math.max(1e-6, footprint * 4))
   const field = truth ?? exchange
   // Terrain ambient occlusion: concavity of the surface at two world-space
   // radii, sampled on a coarse tile grid and bilinearly lifted per pixel. It
@@ -921,6 +1017,12 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       canopy[k] = cover
       crown[k] = crownN
       crownCoarse[k] = crownCoarseN
+      // Snowline from climate (temperature at sea level minus the lapse rate to
+      // the pixel's actual/refined elevation, plus world-space noise), gated by
+      // precipitation and suppressed on steep slopes that shed snow.
+      if (land) {
+        snow[k] = snowCoverAt(lon, lat, surface, slope[k], snowBroadFade, snowFineFade)
+      }
     }
   }
   const rgba = composeSurface(input)
@@ -955,7 +1057,15 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
         g = g * (1 - sandMix) + SAND_G * (1 + grainV * 0.05) * sandMix
         b = b * (1 - sandMix) + SAND_B * (1 + grainV * 0.05) * sandMix
       }
-      if (above < 1.6) { const wet = 1 - 0.18 * (1 - above / 1.6); r *= wet; g *= wet; b *= wet }
+      // Wet shore: a darker, slightly cooler band up to ~2.2 m above the
+      // waterline with grain breakup so the coast is not a uniform stripe.
+      if (above < 2.2) {
+        const wetT = 1 - above / 2.2
+        const wet = 1 - 0.22 * wetT * (0.85 + 0.15 * grainV)
+        r *= wet * (1 - 0.02 * wetT)
+        g *= wet * (1 - 0.01 * wetT)
+        b *= wet
+      }
       // Far forest canopy: the same forest density field that plants trees
       // darkens and greens the ground beneath them, with a crown mottling that
       // fades out as the tile footprint outgrows the 16 m crowns. This carries
@@ -973,6 +1083,17 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
           g = g * (1 - blend) + 0.24 * blend
           b = b * (1 - blend) + 0.09 * blend
         }
+      }
+      // Snow cover over rock, sand and far canopy; AO below still shades it.
+      const snowMix = snow[k]
+      if (snowMix > 0.004) {
+        const tone = 1 + grainV * 0.03
+        const sr = Math.min(1, 0.92 * tone)
+        const sg = Math.min(1, 0.94 * tone)
+        const sb = Math.min(1, 0.97 * tone)
+        r = r * (1 - snowMix) + sr * snowMix
+        g = g * (1 - snowMix) + sg * snowMix
+        b = b * (1 - snowMix) + sb * snowMix
       }
       if (aoGrid) {
         const pi = k % w
@@ -1043,6 +1164,7 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   }
   const grid = await heights(job)
   const refined = await refinedWindows(job)
+  const field = truth ?? exchange
   const cols = job.width
   const rows = job.height
   const n = cols * rows
@@ -1085,6 +1207,7 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   const qv = new Uint16Array(3 * n)
   const normals = new Uint8Array(2 * n)
   const positions = new Float64Array(3 * n)
+  const waterMask = new Uint8Array(n)
   // Procedural micro-relief for unrefined ground (normals only, heights are
   // not moved): two world-space noise octaves, faded out as the vertex spacing
   // can no longer resolve them, and skipped where refinement covers the surface.
@@ -1116,6 +1239,18 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
       qv[k] = u
       qv[n + k] = v
       qv[2 * n + k] = range > 0 ? Math.round((h - minH) / range * 32767) : 0
+      // Water mask for Cesium's reflective ocean: ocean vertices are clamped to
+      // sea level in `grid`, so re-evaluate only those candidates for their real
+      // depth and feather the mask over the first 2.5 m of shallow water.
+      if (h <= 0.001) {
+        let raw = NaN
+        if (refined.length) raw = refinedAt(refined, colLonDeg[i], latDeg, footprintKm, true)
+        if (!Number.isFinite(raw) && field) raw = smoothHeight(colLonDeg[i], latDeg, footprintKm)
+        const depth = seaLevelM - raw
+        if (Number.isFinite(depth) && depth > 0) {
+          waterMask[k] = Math.round(255 * Math.min(1, depth / 2.5))
+        }
+      }
 
       const iL = i > 0 ? i - 1 : i
       const iR = i < cols - 1 ? i + 1 : i
@@ -1240,7 +1375,15 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   }
   if (!horizonValid) horizonMag = 1e6
 
-  const totalBytes = 80 + n * 6 + indexCount * 2 + n * 2
+  let anyWater = false
+  let allWater = true
+  for (let k = 0; k < n; k++) {
+    if (waterMask[k] > 0) anyWater = true
+    else allWater = false
+  }
+  const maskBytes = !anyWater ? new Uint8Array([0])
+    : allWater ? new Uint8Array([1]) : waterMask
+  const totalBytes = 80 + n * 6 + indexCount * 2 + n * 2 + maskBytes.length
   const buffer = new ArrayBuffer(totalBytes)
   const view = new DataView(buffer)
   view.setFloat64(0, minH, true)
@@ -1258,6 +1401,7 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   new Uint8Array(buffer, 80 + n * 6, indexCount * 2)
     .set(new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength))
   new Uint8Array(buffer, 80 + n * 6 + indexCount * 2, n * 2).set(normals)
+  new Uint8Array(buffer, 80 + n * 6 + indexCount * 2 + n * 2, maskBytes.length).set(maskBytes)
   cachePut(meshTileCache, cacheKey, buffer.slice(0), MESH_TILE_CACHE_MAX)
   stats.terrainMs += performance.now() - started
   return buffer
@@ -1325,8 +1469,9 @@ function treeGroundAt(
  *    decaying as (0.9*midRadius/d)^1.0 with distance.
  *  Cover reads the shared forest field (biome density x patch noise) used by
  *  the imagery canopy shading, so planted trees and painted canopy agree.
- *  Output 9 floats per tree: lonDeg, latDeg, anchoredHeightM, spriteSizeM, kind,
- *  tint, terrain gE, terrain gN (dimensionless dh/dEast, dh/dNorth), groundH (m);
+ *  Output 10 floats per tree: lonDeg, latDeg, anchoredHeightM, spriteSizeM, kind,
+ *  tint, terrain gE, terrain gN (dimensionless dh/dEast, dh/dNorth), groundH (m),
+ *  snowy (0/1: climate snow at the tree point selects the snow-baked sprites);
  *  kinds 0-4 CommonTree_1..5, 5-9 Pine_1..5, 10/11 far cluster cards. */
 function vegetationScatter(
   job: Extract<InMessage, { type: 'vegetation' }>, refined: RefinedWindow[] = [],
@@ -1371,6 +1516,7 @@ function vegetationScatter(
       const spec = forestSpecAt(pLon, pLat)
       if (!spec || !spec.models.length) continue
       const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
+      const snowy = snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.28 ? 1 : 0
       let size = spec.height * (0.68 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.64)
       // Embed the base into hillsides so the vertical card meets the slope;
       // grow `size` by the same depth so the crown keeps its height.
@@ -1381,7 +1527,7 @@ function vegetationScatter(
       const pick = Math.min(spec.models.length - 1, Math.floor(form * spec.models.length))
       const kind = spec.models[pick]
       const tint = hash2(gi * 23 + 13, gj * 29 + 17)
-      all.push(pLon, pLat, height, size, kind, tint, ground.gE, ground.gN, ground.h)
+      all.push(pLon, pLat, height, size, kind, tint, ground.gE, ground.gN, ground.h, snowy)
     }
   }
   if (farRadiusKm > midRadiusKm) {
@@ -1422,12 +1568,13 @@ function vegetationScatter(
         const spec = forestSpecAt(pLon, pLat)
         if (!spec || !spec.models.length) continue
         const ground = treeGroundAt(refined, pLon, pLat, false, cosLat)
+        const snowy = snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.28 ? 1 : 0
         let size = spec.height * (0.8 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.5)
         const embed = Math.min(size * 0.3, 0.2 + size * 0.22 * Math.min(2.2, ground.slope))
         size += embed
         const height = ground.h - embed
         const tint = hash2(gi * 23 + 13, gj * 29 + 17)
-        all.push(pLon, pLat, height, size, spec.conifer ? 11 : 10, tint, ground.gE, ground.gN, ground.h)
+        all.push(pLon, pLat, height, size, spec.conifer ? 11 : 10, tint, ground.gE, ground.gN, ground.h, snowy)
       }
     }
   }

@@ -204,6 +204,8 @@ export class ExploreCameraController {
   private orbitTerrainPending = false
   private orbitSampleSeq = 0
   private lastOrbitTerrainAt = 0
+  /** Worker-sampled ground height under the orbit pivot while panning. */
+  private orbitPivotSampleInFlight = false
   /** Last computed actual clearance above terrain for the orbit readout. */
   private orbitClearanceM: number | null = null
   private placementSeq = 0
@@ -230,7 +232,23 @@ export class ExploreCameraController {
     const onMove = (event: PointerEvent) => this.onMove(event)
     const onUp = () => { this.drag = null }
     const onDbl = (event: MouseEvent) => this.onDoubleClick(event)
+    const isTypingTarget = (target: EventTarget | null): boolean => {
+      const el = target as HTMLElement | null
+      if (!el || !el.tagName) return false
+      if (el.isContentEditable) return true
+      const tag = el.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+    }
+    const isButtonTarget = (target: EventTarget | null): boolean => {
+      const tag = (target as HTMLElement | null)?.tagName
+      return tag === 'BUTTON' || tag === 'A'
+    }
     const onKeyDown = (event: KeyboardEvent) => {
+      // Leave browser shortcuts and form fields alone. Focused buttons keep
+      // Space for activation, but V/L/WASD still work after clicking the top bar.
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (isTypingTarget(event.target)) return
+      if (event.code === 'Space' && isButtonTarget(event.target)) return
       if (this.animating) return
       if (event.code === 'Space') { this.onSpaceDown(event); return }
       if (event.code === 'KeyV') { if (!event.repeat) this.toggleFirstPerson(); return }
@@ -238,8 +256,20 @@ export class ExploreCameraController {
       this.keys.add(event.code)
     }
     const onKeyUp = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target)
+        || (event.code === 'Space' && isButtonTarget(event.target))) {
+        this.keys.delete(event.code)
+        return
+      }
       if (event.code === 'Space') { this.onSpaceUp(); return }
       this.keys.delete(event.code)
+    }
+    const onBlur = () => {
+      this.keys.clear()
+      this.spaceHeld = false
+      this.spaceDownAt = 0
+      this.jumping = false
+      this.groundVel = 0
     }
     this.canvas.addEventListener('wheel', onWheel, { passive: false })
     this.canvas.addEventListener('pointerdown', onDown)
@@ -248,6 +278,7 @@ export class ExploreCameraController {
     this.canvas.addEventListener('dblclick', onDbl)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
     this.cleanups.push(() => {
       this.canvas.removeEventListener('wheel', onWheel)
       this.canvas.removeEventListener('pointerdown', onDown)
@@ -256,6 +287,7 @@ export class ExploreCameraController {
       this.canvas.removeEventListener('dblclick', onDbl)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
     })
     this.setNativeEnabled(true)
   }
@@ -1204,6 +1236,7 @@ export class ExploreCameraController {
       this.moveObserver(east, north)
       orbit.targetObs = null
       this.orbitDirty = true
+      this.requestOrbitPivotSurface()
       return
     }
     orbit.azimuth -= dx * 0.005
@@ -1402,6 +1435,30 @@ export class ExploreCameraController {
   private updateOrbit(delta: number): void {
     const orbit = this.orbit
     if (!orbit) return
+    // Keyboard pan matches ground/hover: WASD or arrows move the pivot along
+    // the camera's horizontal axes, Shift boosts. Both the pivot and its orbit
+    // rig translate together, keeping radius and elevation.
+    const keys = this.keys
+    const forward = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0)
+      - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)
+    const right = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0)
+      - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0)
+    if (forward || right) {
+      const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3 : 1
+      const speed = Math.min(1500, Math.max(20, orbit.radius * 0.1)) * sprint
+      const step = speed * delta
+      const heading = orbit.azimuth + Math.PI
+      const fwd = forward * step
+      const str = right * step
+      this.moveObserver(
+        Math.sin(heading) * fwd + Math.cos(heading) * str,
+        Math.cos(heading) * fwd - Math.sin(heading) * str,
+      )
+      orbit.targetObs = null
+      this.orbitDirty = true
+      this.lastStepM = step
+      this.requestOrbitPivotSurface()
+    }
     this.maybeSampleOrbitTerrain(orbit)
     const easing = orbit.targetRadius !== null || orbit.targetObs !== null
     if (!this.orbitDirty && !easing && !this.blendFrom) return
@@ -1421,6 +1478,30 @@ export class ExploreCameraController {
     }
     this.applyOrbit()
     this.orbitDirty = true
+  }
+
+  /** Follow the terrain under the orbit pivot while it pans (drag or WASD),
+   *  so orbiting across ridges keeps the target on the ground. */
+  private requestOrbitPivotSurface(): void {
+    const sampler = this.terrainSampler
+    if (!sampler || this.orbitPivotSampleInFlight) return
+    this.orbitPivotSampleInFlight = true
+    const lon = this.obs.lon
+    const lat = this.obs.lat
+    void sampler(CesiumMath.toDegrees(lon), CesiumMath.toDegrees(lat)).then(sampled => {
+      this.orbitPivotSampleInFlight = false
+      if (this.disposed || this.regime !== 'orbit') return
+      if (sampled === null || !Number.isFinite(sampled)) return
+      const dLon = lon - this.obs.lon
+      const dLat = lat - this.obs.lat
+      if (Math.hypot(dLon * Math.cos(this.obs.lat) * this.radiusM, dLat * this.radiusM) > 8) return
+      if (Math.abs(sampled - this.obs.surfaceM) > 0.01) {
+        this.obs.surfaceM = sampled
+        this.orbitDirty = true
+      }
+    }).catch(() => {
+      this.orbitPivotSampleInFlight = false
+    })
   }
 
   /** Request a worker terrain sample under the desired orbit camera point when

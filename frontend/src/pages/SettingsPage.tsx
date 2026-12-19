@@ -13,6 +13,10 @@ import {
 } from '../stores/crossScaleZoomSettings'
 import { inspectorDetailKeys, useMapDisplaySettings } from '../stores/mapDisplaySettings'
 import { useGcmInitializationSettings } from '../stores/gcmInitializationSettings'
+import {
+  AMBIENT_MAX, AMBIENT_MIN, AMBIENT_STEP, EXPOSURE_MAX, EXPOSURE_MIN, EXPOSURE_STEP,
+  useExploreLightingSettings,
+} from '../stores/exploreLightingSettings'
 import { isGcmInitializationStrategy } from '../eps/mapInitialization'
 
 const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
@@ -48,6 +52,11 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const setShowCoastlines = useMapDisplaySettings((s) => s.setShowCoastlines)
   const inspectorDetails = useMapDisplaySettings((s) => s.inspectorDetails)
   const setInspectorDetail = useMapDisplaySettings((s) => s.setInspectorDetail)
+  const ambientLight = useExploreLightingSettings((s) => s.ambientLight)
+  const setAmbientLight = useExploreLightingSettings((s) => s.setAmbientLight)
+  const exposure = useExploreLightingSettings((s) => s.exposure)
+  const setExposure = useExploreLightingSettings((s) => s.setExposure)
+  const resetLighting = useExploreLightingSettings((s) => s.resetDefaults)
 
   const card = compact
     ? 'rounded-lg border border-space-border bg-space-bg/60 p-4 space-y-3'
@@ -145,6 +154,59 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
               </label>
             ))}
           </fieldset>
+        </div>
+      </section>
+
+      {/* Explorer lighting: physical ambient term plus a separate exposure fallback */}
+      <section className={card}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-base font-medium text-gray-100">{t('settings.exploreLighting.title')}</h2>
+            <p className="text-xs text-gray-400 mt-0.5">{t('settings.exploreLighting.desc')}</p>
+          </div>
+          <button
+            type="button"
+            onClick={resetLighting}
+            className="shrink-0 rounded-md border border-space-border px-2.5 py-1 text-xs text-gray-300 hover:border-neon-cyan hover:text-neon-cyan transition-colors"
+          >
+            {t('settings.exploreLighting.reset')}
+          </button>
+        </div>
+        <div className="space-y-4">
+          <label className="block space-y-1.5">
+            <span className="flex items-center justify-between gap-3 text-sm text-gray-200">
+              <span>{t('settings.exploreLighting.ambient')}</span>
+              <span className="tabular-nums text-xs text-gray-400">{Math.round(ambientLight * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              min={AMBIENT_MIN}
+              max={AMBIENT_MAX}
+              step={AMBIENT_STEP}
+              value={ambientLight}
+              onChange={(e) => setAmbientLight(Number(e.target.value))}
+              className="w-full accent-neon-cyan"
+              aria-label={t('settings.exploreLighting.ambient')}
+            />
+            <span className="block text-xs text-gray-400">{t('settings.exploreLighting.ambientHint')}</span>
+          </label>
+          <label className="block space-y-1.5">
+            <span className="flex items-center justify-between gap-3 text-sm text-gray-200">
+              <span>{t('settings.exploreLighting.exposure')}</span>
+              <span className="tabular-nums text-xs text-gray-400">{Math.round(exposure * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              min={EXPOSURE_MIN}
+              max={EXPOSURE_MAX}
+              step={EXPOSURE_STEP}
+              value={exposure}
+              onChange={(e) => setExposure(Number(e.target.value))}
+              className="w-full accent-neon-cyan"
+              aria-label={t('settings.exploreLighting.exposure')}
+            />
+            <span className="block text-xs text-gray-400">{t('settings.exploreLighting.exposureHint')}</span>
+          </label>
         </div>
       </section>
 

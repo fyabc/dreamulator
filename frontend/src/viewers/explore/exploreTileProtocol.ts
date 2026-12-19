@@ -12,6 +12,11 @@ export interface ExploreCellChannels {
   lake: Uint8Array
   ice: Float32Array
   biome: string[]
+  /** Per-cell mean annual air temperature (°C) at cell elevation; NaN when
+   *  the world has no climate layer. Drives the explorer snowline. */
+  temperature: Float32Array
+  /** Per-cell annual precipitation (mm); NaN when absent. */
+  precipitation: Float32Array
 }
 
 export interface ExploreInitMessage {
@@ -66,10 +71,11 @@ export type ExploreWorkerRequest =
   | { type: 'tables'; tables: PaletteTables }
   | { type: 'stats'; id: number }
   /** Deterministic tree scatter around (lat, lon); answers with a `vegetation`
-   *  result: 9 floats per tree = lonDeg, latDeg, anchoredHeightM, spriteSizeM,
+   *  result: 10 floats per tree = lonDeg, latDeg, anchoredHeightM, spriteSizeM,
    *  kind, tint (-1..1), terrain gE, terrain gN (dimensionless dh/dEast and
-   *  dh/dNorth), groundH (m). Kinds 0-4 are CommonTree_1..5 (broadleaf), 5-9
-   *  are Pine_1..5 (conifer), and 10/11 are far broadleaf/conifer clusters. */
+   *  dh/dNorth), groundH (m), snowy (0/1, climate snow at the tree point).
+   *  Kinds 0-4 are CommonTree_1..5 (broadleaf), 5-9 are Pine_1..5 (conifer),
+   *  and 10/11 are far broadleaf/conifer clusters. */
   | ({ type: 'vegetation'; id: number } & VegetationScatterJob)
 
 export interface VegetationScatterJob {

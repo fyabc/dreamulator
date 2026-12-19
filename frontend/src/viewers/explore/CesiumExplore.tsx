@@ -41,6 +41,7 @@ import { useSkyTime } from '../sky/useSkyTime'
 import type { SkyCatalog } from '../sky/types'
 import type { MapMetadata } from '../map/types'
 import { truthPalette } from '../packs/useRegionElevationSource'
+import { useExploreLightingSettings } from '../../stores/exploreLightingSettings'
 import {
   TREE_CLUSTER_SPRITE_OFFSET, TREE_SPRITE_URLS, treeSpriteIndex,
 } from './treeSprites'
@@ -56,7 +57,7 @@ const TREE_BILLBOARD_H = 128
 const CLUSTER_BILLBOARD_W = 150
 const CLUSTER_BILLBOARD_H = 100
 const TREE_CLUSTER_MIN_KIND = 10
-const TREE_STRIDE = 9
+const TREE_STRIDE = 10
 
 /** Shared soft ground-shadow quad assets reused by every near tree: a
  *  sun-stretched directional cast shadow and a tiny night contact patch. */
@@ -171,6 +172,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   const skyRendererRef = useRef<ExploreSkyRenderer | null>(null)
   const skyPayloadRef = useRef<ExploreSkyPayload | null>(null)
   const tables = usePaletteStore(s => s.tables)
+  const exposure = useExploreLightingSettings(s => s.exposure)
 
   // Real sky + time axis (existing sky ephemeris; fast path while playing).
   const skyCatalog = props.skyCatalog ?? null
@@ -272,6 +274,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         lake: Uint8Array.from(cells, cell => cell.is_lake ? 1 : 0),
         ice: Float32Array.from(cells, cell => cell.ice_thickness_m ?? 0),
         biome: cells.map(cell => cell.biome ?? ''),
+        temperature: Float32Array.from(cells, cell => cell.temperature_C ?? NaN),
+        precipitation: Float32Array.from(cells, cell => cell.precipitation_mm ?? NaN),
       },
       tables,
       repoUrl: isStaticMode() ? null
@@ -339,6 +343,11 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       scene.globe.enableLighting = false
       scene.globe.showGroundAtmosphere = true
       scene.globe.depthTestAgainstTerrain = true
+      // Replace Cesium's fixed 0.3 vertex-lighting floor with the configurable
+      // ambient term; the direct multiplier is updated per frame from the sun
+      // altitude (see onFrame).
+      scene.globe.vertexShadowDarkness = useExploreLightingSettings.getState().ambientLight
+      scene.globe.lambertDiffuseMultiplier = 0
       // Cesium enables logarithmic depth by default; the atmosphere is the
       // engine's own scattering, shown only when the planet has one.
       if (scene.skyAtmosphere) scene.skyAtmosphere.show = scatteringMix(entry.pressureAtm) > 0.02
@@ -565,6 +574,25 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const SHADOW_CHUNK = 700
       const TREE_SPRITE_CONTENT = 0.8984 // 460 px tree height in the 512 px card
       const TREE_SPRITE_BASE_LIFT = 0.043 // 22 px transparent margin under the base
+      // Direct sunlight gain and twilight fade: lambertDiffuseMultiplier is set
+      // to DIRECT_LIGHT_GAIN * daylight every frame so the sun fades out near
+      // and below the horizon instead of staying at full strength all night.
+      const DIRECT_LIGHT_GAIN = 1.1
+      const smoothStep = (e0: number, e1: number, x: number): number => {
+        const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))
+        return t * t * (3 - 2 * t)
+      }
+      const daylightFromSunUp = (sunUp: number): number => smoothStep(-0.05, 0.12, sunUp)
+      // Trees are unlit baked billboards: dim them with the same daylight curve
+      // (with a small ambient-dependent night floor) so they do not stay bright
+      // green after the terrain goes dark.
+      const computeTreeBrightness = (
+        sunDir: Cartesian3 | null, latDeg: number, lonDeg: number, ambient: number,
+      ): number => {
+        const daylight = sunDir ? daylightFromSunUp(sunUpAt(latDeg, lonDeg, sunDir)) : 1
+        const night = Math.max(0.03, Math.min(0.7, 0.06 + ambient * 1.75))
+        return night + (1 - night) * daylight
+      }
       const treeHash = (lon: number, lat: number, salt: number): number => {
         const v = Math.sin(lon * 127.1 + lat * 311.7 + salt * 74.7) * 43758.5453
         return v - Math.floor(v)
@@ -602,6 +630,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let activeShadowLat = 0
       let activeShadowLon = 0
       let activeShadowSun: Cartesian3 | null = null
+      let activeTreeColors = new Float32Array(0)
+      let activeTreeBrightness = 1
+      let treeTintJob: { next: number; total: number; factor: number } | null = null
+      const tintScratch = new Color()
       let lastShadowBuildAt = 0
       let lastShadowProbeAt = 0
       const sunProbe = new Cartesian3()
@@ -724,6 +756,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         sunDir: Cartesian3 | null
         shadowChunks: ShadowChunks
         shadowRecords: number[]
+        treeBrightness: number
+        treeColors: number[]
       } | null = null
       let billBuiltCamPos: Cartesian3 | null = null
       let billBuiltMidKm = 0
@@ -733,6 +767,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const clearPendingBills = () => {
         billBuild = null
         shadowBuild = null
+        treeTintJob = null
         if (billPending) {
           scene.primitives.remove(billPending)
           billPending = null
@@ -750,6 +785,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         shadowActive = []
         activeShadowTrees = new Float32Array(0)
         activeShadowSun = null
+        activeTreeColors = new Float32Array(0)
+        activeTreeBrightness = 1
         billBuiltCamPos = null
         billBuiltMidKm = 0
         billBuiltFarKm = 0
@@ -820,9 +857,12 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         const target = new BillboardCollection({ scene })
         target.show = false
         billPending = target
+        const ambient = useExploreLightingSettings.getState().ambientLight
         billBuild = {
           data, next: 0, total, target, midKm, farKm, centerLat, centerLon, sunDir,
           shadowChunks: newShadowChunks(), shadowRecords: [],
+          treeBrightness: computeTreeBrightness(sunDir, centerLat, centerLon, ambient),
+          treeColors: [],
         }
       }
       const flushShadow = (chunks: ShadowChunks) => {
@@ -875,6 +915,29 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           shadowBuild = null
         }
       }
+      const stepTreeTint = () => {
+        const job = treeTintJob
+        if (!job) return
+        const collection = billActive
+        if (!collection) { treeTintJob = null; return }
+        const startedAt = performance.now()
+        const base = activeTreeColors
+        const total = Math.min(job.total, collection.length)
+        while (job.next < total) {
+          if (job.next > 0 && performance.now() - startedAt > 4) break
+          const i = job.next++
+          const b = i * 3
+          tintScratch.red = base[b] * job.factor
+          tintScratch.green = base[b + 1] * job.factor
+          tintScratch.blue = base[b + 2] * job.factor
+          tintScratch.alpha = 1
+          collection.get(i).color = tintScratch
+        }
+        if (job.next >= total) {
+          activeTreeBrightness = job.factor
+          treeTintJob = null
+        }
+      }
       /** Builds the next frame-budgeted chunk of tree billboards and shadows. */
       const stepBillBuild = () => {
         const job = billBuild
@@ -896,13 +959,21 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           const lon = job.data[b], lat = job.data[b + 1], h = job.data[b + 2], size = job.data[b + 3]
           const kind = Math.round(job.data[b + 4]), tint = job.data[b + 5]
           const gE = job.data[b + 6], gN = job.data[b + 7], groundH = job.data[b + 8]
+          const snowy = job.data[b + 9] > 0.5
           const s1 = treeHash(lon, lat, 1)
           const s2 = treeHash(lon, lat, 2)
           const s3 = treeHash(lon, lat, 3)
           const isCluster = kind >= TREE_CLUSTER_MIN_KIND
           const variant = treeHash(lon, lat, 4) > 0.5 ? 1 : 0
-          const imgIndex = treeSpriteIndex(kind, variant)
-          const color = treeBillTint(tint, s3)
+          const imgIndex = treeSpriteIndex(kind, variant, snowy)
+          const baseColor = treeBillTint(tint, s3)
+          job.treeColors.push(baseColor.red, baseColor.green, baseColor.blue)
+          const color = job.treeBrightness === 1 ? baseColor : new Color(
+            baseColor.red * job.treeBrightness,
+            baseColor.green * job.treeBrightness,
+            baseColor.blue * job.treeBrightness,
+            1,
+          )
           const latRad = lat * CesiumMath.RADIANS_PER_DEGREE
           const lonRad = lon * CesiumMath.RADIANS_PER_DEGREE
           const sinLat = Math.sin(latRad), cosLat = Math.cos(latRad)
@@ -991,6 +1062,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           activeShadowLat = job.centerLat
           activeShadowLon = job.centerLon
           activeShadowSun = job.sunDir ? Cartesian3.clone(job.sunDir) : null
+          activeTreeColors = Float32Array.from(job.treeColors)
+          activeTreeBrightness = job.treeBrightness
+          treeTintJob = null
           lastShadowBuildAt = performance.now()
           billBuild = null
         }
@@ -1063,13 +1137,40 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
         cameraController.update(Math.min(0.1, delta / 1000))
         skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current)
+        {
+          const lighting = useExploreLightingSettings.getState()
+          let daylight = 0
+          if (getSkySun(sunProbe)) {
+            const cartoLight = viewer!.camera.positionCartographic
+            const sunUp = sunUpAt(
+              CesiumMath.toDegrees(cartoLight.latitude),
+              CesiumMath.toDegrees(cartoLight.longitude),
+              sunProbe,
+            )
+            daylight = daylightFromSunUp(sunUp)
+          }
+          scene.globe.vertexShadowDarkness = lighting.ambientLight
+          scene.globe.lambertDiffuseMultiplier = DIRECT_LIGHT_GAIN * daylight
+        }
         stepBillBuild()
+        if (treeTintJob) stepTreeTint()
         if (shadowBuild) {
           stepShadowBuild()
         } else if (!billBuild && activeShadowTrees.length && now - lastShadowProbeAt >= SHADOW_PROBE_MS) {
           lastShadowProbeAt = now
+          const hasSun = getSkySun(sunProbe)
+          if (!treeTintJob && billActive && activeTreeColors.length) {
+            const ambient = useExploreLightingSettings.getState().ambientLight
+            const target = computeTreeBrightness(
+              hasSun ? sunProbe : null, activeShadowLat, activeShadowLon, ambient,
+            )
+            if (Math.abs(target - activeTreeBrightness) > 0.02) {
+              treeTintJob = {
+                next: 0, total: Math.floor(activeTreeColors.length / 3), factor: target,
+              }
+            }
+          }
           if (now - lastShadowBuildAt >= SHADOW_MIN_INTERVAL_MS) {
-            const hasSun = getSkySun(sunProbe)
             let changed = false
             if (hasSun) {
               if (!activeShadowSun) {
@@ -1238,6 +1339,14 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   useEffect(() => {
     cameraControllerRef.current?.setForceGround(walk)
   }, [walk, status])
+
+  // Exposure is a display fallback separate from physical lighting: scale the
+  // final canvas only (DOM overlays such as the HUD stay untouched).
+  useEffect(() => {
+    const canvas = viewerRef.current?.canvas
+    if (!canvas) return
+    canvas.style.filter = Math.abs(exposure - 1) < 1e-3 ? '' : `brightness(${exposure})`
+  }, [exposure, status])
 
   // Palette edits rebuild the worker colour field and recompose the imagery layer.
   useEffect(() => {

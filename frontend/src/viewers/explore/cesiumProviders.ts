@@ -108,7 +108,7 @@ function octEncodeByte(x: number, y: number, z: number, out: Uint8Array, offset:
  *  terrain-data contract). */
 class ExploreTerrainProvider {
   readonly errorEvent = new Event()
-  readonly hasWaterMask = false
+  readonly hasWaterMask = true
   readonly hasVertexNormals = true
   readonly availability = undefined
   readonly credit = undefined as unknown as Credit
@@ -189,6 +189,7 @@ class ExploreTerrainProvider {
       boundingSphere: new BoundingSphere(new Cartesian3(bs.center[0], bs.center[1], bs.center[2]), bs.radius),
       orientedBoundingBox: OrientedBoundingBox.fromRectangle(rect, mesh.minHeight, mesh.maxHeight, this.ellipsoid),
       horizonOcclusionPoint: new Cartesian3(h[0], h[1], h[2]),
+      waterMask: mesh.waterMask,
     })
   }
 
@@ -240,6 +241,7 @@ class ExploreTerrainProvider {
       boundingSphere: new BoundingSphere(center, radius),
       orientedBoundingBox: OrientedBoundingBox.fromRectangle(rect, 0, 0, this.ellipsoid),
       horizonOcclusionPoint: horizon,
+      waterMask: new Uint8Array([0]),
     })
   }
 }

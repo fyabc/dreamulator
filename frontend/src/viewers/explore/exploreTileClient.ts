@@ -28,6 +28,9 @@ export interface ExploreTerrainMesh {
   quantizedVertices: Uint16Array
   indices: Uint16Array
   encodedNormals: Uint8Array
+  /** Water mask for Cesium's reflective ocean: one byte per mesh vertex
+   *  (0 land, 255 water), or a single 0/1 byte for all-land/all-water tiles. */
+  waterMask: Uint8Array
 }
 
 export class ExploreTileClient {
@@ -115,6 +118,7 @@ export class ExploreTileClient {
     const qvOffset = MESH_HEADER_BYTES
     const idxOffset = qvOffset + vertexCount * 6
     const nrmOffset = idxOffset + indexCount * 2
+    const maskOffset = nrmOffset + vertexCount * 2
     return {
       minHeight,
       maxHeight,
@@ -123,6 +127,7 @@ export class ExploreTileClient {
       quantizedVertices: new Uint16Array(buffer, qvOffset, vertexCount * 3),
       indices: new Uint16Array(buffer, idxOffset, indexCount),
       encodedNormals: new Uint8Array(buffer, nrmOffset, vertexCount * 2),
+      waterMask: new Uint8Array(buffer, maskOffset),
     }
   }
 
