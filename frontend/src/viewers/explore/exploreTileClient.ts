@@ -28,8 +28,9 @@ export interface ExploreTerrainMesh {
   quantizedVertices: Uint16Array
   indices: Uint16Array
   encodedNormals: Uint8Array
-  /** Water mask for Cesium's reflective ocean: one byte per mesh vertex
-   *  (0 land, 255 water), or a single 0/1 byte for all-land/all-water tiles. */
+  /** Water mask for Cesium's reflective water (ocean and lakes): one byte
+   *  per mesh vertex (0 land, 255 water), or a single 0/1 byte for
+   *  all-land/all-water tiles. */
   waterMask: Uint8Array
 }
 

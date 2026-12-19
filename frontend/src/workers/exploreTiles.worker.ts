@@ -342,6 +342,18 @@ function snowCoverAt(
   return Math.max(0, Math.min(1, cold * precipMod * slopeHold))
 }
 
+/** Lake water at a geographic point: same nearest-cell-map lookup the imagery
+ *  uses for its lake colour, so reflective highlights follow the painted lakes. */
+function isLakeAtDeg(lonDeg: number, latDeg: number): boolean {
+  if (!cells || !cellIdMap) return false
+  const mapCol = Math.max(0, Math.min(cellMapWidth - 1,
+    Math.round((((lonDeg + 180) % 360) + 360) % 360 / 360 * (cellMapWidth - 1))))
+  const mapRow = Math.max(0, Math.min(cellMapHeight - 1,
+    Math.round((90 - latDeg) / 180 * (cellMapHeight - 1))))
+  const ci = byId.get(cellIdMap[mapRow * cellMapWidth + mapCol])
+  return ci !== undefined && cells.lake[ci] > 0 && cells.elevation[ci] > seaLevelM
+}
+
 function landColorAt(lon: number, lat: number): [number, number, number] {
   const field = colorField!
   const mx = ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
@@ -830,11 +842,13 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const crown = new Float32Array(n)
   const crownCoarse = new Float32Array(n)
   const snow = new Float32Array(n)
+  const debris = new Float32Array(n)
   const footprint = tileSpanKm(job) / job.width
   const crownFade = Math.min(1, 0.016 / Math.max(1e-6, footprint * 4))
   const crownCoarseFade = Math.min(1, 0.055 / Math.max(1e-6, footprint * 4))
   const snowBroadFade = Math.min(1, 2.4 / Math.max(1e-6, footprint * 4))
   const snowFineFade = Math.min(1, 0.42 / Math.max(1e-6, footprint * 4))
+  const debrisFade = Math.min(1, 0.42 / Math.max(1e-6, footprint * 4))
   const field = truth ?? exchange
   // Terrain ambient occlusion: concavity of the surface at two world-space
   // radii, sampled on a coarse tile grid and bilinearly lifted per pixel. It
@@ -981,6 +995,9 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       grain[k] = grainFade > 0.01
         ? fbm2(lon * lonKmScale / grainWaveKm, latKm / grainWaveKm)
         : 0
+      debris[k] = debrisFade > 0.01
+        ? fbm2(lon * lonKmScale / 0.42 + 7.3, latKm / 0.42 - 11.7) * debrisFade
+        : 0
       // One surface for geometry and colour: truth, or the refinement window where
       // it covers, so the painted coastline is exactly the rendered coastline.
       const land = surface > seaLevelM
@@ -1029,6 +1046,8 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const smooth = (u: number): number => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 - 2 * v) }
   const ROCK_R = 0.45, ROCK_G = 0.42, ROCK_B = 0.38
   const SAND_R = 0.78, SAND_G = 0.72, SAND_B = 0.55
+  const SOIL_R = 0.36, SOIL_G = 0.30, SOIL_B = 0.23
+  const STONE_R = 0.40, STONE_G = 0.38, STONE_B = 0.35
   for (let k = 0; k < n; k++) {
     const o = k * 4
     let r = rgba[o] / 255
@@ -1056,6 +1075,28 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
         r = r * (1 - sandMix) + SAND_R * (1 + grainV * 0.05) * sandMix
         g = g * (1 - sandMix) + SAND_G * (1 + grainV * 0.05) * sandMix
         b = b * (1 - sandMix) + SAND_B * (1 + grainV * 0.05) * sandMix
+      }
+      // Soil and debris layer: bare-soil patches on gentle low-canopy ground
+      // plus talus/scree on moderate slopes below the rock threshold. Driven by
+      // a 0.42 km world-space patch noise so it joins across tiles and fades on
+      // coarse tiles where the wavelength is sub-pixel.
+      {
+        const debrisN = debris[k]
+        const patch = 0.55 + 0.45 * smooth((debrisN + 0.35) / 0.7)
+        const talus = smooth((sl - 0.16) / 0.34)
+        const soilMix = Math.max(0, Math.min(0.45,
+          (0.10 * patch + 0.32 * talus * patch)
+          * (1 - rockMix * 0.9) * (1 - sandMix * 0.8) * (1 - canopy[k] * 0.75)))
+        if (soilMix > 0.003) {
+          const stone = smooth((sl - 0.28) / 0.30)
+          const tone = 1 + grainV * 0.12 + debrisN * 0.08
+          const sr = Math.min(1, (SOIL_R * (1 - stone) + STONE_R * stone) * tone)
+          const sg = Math.min(1, (SOIL_G * (1 - stone) + STONE_G * stone) * tone)
+          const sb = Math.min(1, (SOIL_B * (1 - stone) + STONE_B * stone) * tone)
+          r = r * (1 - soilMix) + sr * soilMix
+          g = g * (1 - soilMix) + sg * soilMix
+          b = b * (1 - soilMix) + sb * soilMix
+        }
       }
       // Wet shore: a darker, slightly cooler band up to ~2.2 m above the
       // waterline with grain breakup so the coast is not a uniform stripe.
@@ -1239,9 +1280,10 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
       qv[k] = u
       qv[n + k] = v
       qv[2 * n + k] = range > 0 ? Math.round((h - minH) / range * 32767) : 0
-      // Water mask for Cesium's reflective ocean: ocean vertices are clamped to
+      // Water mask for Cesium's reflective water: ocean vertices are clamped to
       // sea level in `grid`, so re-evaluate only those candidates for their real
-      // depth and feather the mask over the first 2.5 m of shallow water.
+      // depth and feather the mask over the first 2.5 m of shallow water; lake
+      // cells above sea level are marked at full strength for lake highlights.
       if (h <= 0.001) {
         let raw = NaN
         if (refined.length) raw = refinedAt(refined, colLonDeg[i], latDeg, footprintKm, true)
@@ -1250,6 +1292,8 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
         if (Number.isFinite(depth) && depth > 0) {
           waterMask[k] = Math.round(255 * Math.min(1, depth / 2.5))
         }
+      } else if (h > 2 && isLakeAtDeg(colLonDeg[i], latDeg)) {
+        waterMask[k] = 255
       }
 
       const iL = i > 0 ? i - 1 : i

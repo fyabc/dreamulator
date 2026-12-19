@@ -353,11 +353,12 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       if (scene.skyAtmosphere) scene.skyAtmosphere.show = scatteringMix(entry.pressureAtm) > 0.02
       if (scene.sun) scene.sun.show = false
       if (scene.moon) scene.moon.show = false
-      // Keep fog culling but skip fog shader rendering: the globe shader then
-      // never switches between FOG/no-FOG variants as altitude drops, so landings
-      // do not stall while compiling a second multi-megabyte shader.
+      // Near-ground fog doubles as atmospheric perspective: distant ridges fade
+      // into the sky-lit haze. The FOG shader variant compiles during the hidden
+      // low-altitude warm-up render, so later landing/detail tiles reuse it.
       scene.fog.enabled = true
-      scene.fog.renderable = false
+      scene.fog.renderable = true
+      scene.fog.visualDensityScalar = 0.22
       scene.screenSpaceCameraController.minimumZoomDistance = 20
       scene.screenSpaceCameraController.maximumZoomDistance = radiusKm * 1000 * 5
       const skyRenderer = new ExploreSkyRenderer(viewer, ellipsoid)

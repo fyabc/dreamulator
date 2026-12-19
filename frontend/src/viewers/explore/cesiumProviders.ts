@@ -102,7 +102,7 @@ function octEncodeByte(x: number, y: number, z: number, out: Uint8Array, offset:
   out[offset + 1] = Math.round((Math.max(-1, Math.min(1, py)) * 0.5 + 0.5) * 255)
 }
 
-/** Terrain provider returning QuantizedMeshTerrainData with per-vertex normals
+/** Terrain provider returning QuantizedMeshTerrainData with per-vertex normals and water mask
  *  so Cesium's vertex-lighting path shades relief with the real sun direction
  *  (the worker builds the mesh and normals; this provider wraps it in Cesium's
  *  terrain-data contract). */
