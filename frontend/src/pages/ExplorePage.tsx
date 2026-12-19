@@ -110,10 +110,12 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   const [regime, setRegime] = useState<'space' | 'orbit' | 'ground' | 'fly'>('space')
   const [landSeq, setLandSeq] = useState(0)
   const [firstPersonSeq, setFirstPersonSeq] = useState(0)
-  // Live camera readout for the top bar (lon/lat/AGL/heading/pitch), ~4 Hz.
-  const [cam, setCam] = useState<{ lat: number; lon: number; aglM: number; hdg: number; pitch: number } | null>(null)
-  const onCamera = useCallback((lat: number, lon: number, _altKm: number, aglM: number, hdg: number, pitch: number) => {
-    setCam({ lat, lon, aglM, hdg, pitch })
+  // Live camera readout for the top bar (lon/lat/altitude/AGL/heading/pitch), ~4 Hz.
+  const [cam, setCam] = useState<{
+    lat: number; lon: number; altKm: number; aglM: number; hdg: number; pitch: number
+  } | null>(null)
+  const onCamera = useCallback((lat: number, lon: number, altKm: number, aglM: number, hdg: number, pitch: number) => {
+    setCam({ lat, lon, altKm, aglM, hdg, pitch })
   }, [])
   // The repository panel re-queries on its window; feeding it the live 4 Hz camera
   // made it flicker on every zoom/pan. Feed a trailing-debounced window instead.
@@ -144,7 +146,10 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         {cam && (
           <span className="hidden rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400 sm:inline"
             title={t('explore.posHint')}>
-            {t('explore.pos.lon')} {cam.lon.toFixed(2)}° · {t('explore.pos.lat')} {cam.lat.toFixed(2)}° · {t(regime === 'space' ? 'explore.pos.alt' : 'explore.pos.agl')} {cam.aglM >= 1000 ? `${(cam.aglM / 1000).toFixed(2)} km` : `${cam.aglM.toFixed(0)} m`}
+            {t('explore.pos.lon')} {cam.lon.toFixed(2)}° · {t('explore.pos.lat')} {cam.lat.toFixed(2)}° · {t('explore.pos.altitude')} {cam.altKm >= 1 ? `${cam.altKm.toFixed(2)} km` : `${(cam.altKm * 1000).toFixed(0)} m`}
+            {regime !== 'space' && (
+              <> · {t('explore.pos.agl')} {cam.aglM >= 1000 ? `${(cam.aglM / 1000).toFixed(2)} km` : `${cam.aglM.toFixed(0)} m`}</>
+            )}
             <span className="hidden lg:inline"> · {t('explore.pos.hdg')} {cam.hdg.toFixed(0)}° · {t('explore.pos.pitch')} {cam.pitch.toFixed(0)}°</span>
           </span>
         )}

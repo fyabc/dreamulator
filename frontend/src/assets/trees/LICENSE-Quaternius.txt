@@ -1,0 +1,10 @@
+Tree billboard sprites in this directory are baked from the free Standard
+subset of the Quaternius "Stylized Nature MegaKit" (CommonTree_1..5 and
+Pine_1..5).
+
+License: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Models by @Quaternius (https://quaternius.com). Credit is voluntary.
+The PNG/WebP files here are offline billboard renders of those models, not
+the original glTF assets.

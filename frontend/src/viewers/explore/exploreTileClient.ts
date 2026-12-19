@@ -6,7 +6,7 @@
 
 import type { PaletteTables } from '../map/surfaceComposer'
 import type {
-  ExploreInitMessage, ExploreTileMessage, ExploreTileStats, ExploreWorkerReply,
+  ExploreInitMessage, ExploreTileMessage, ExploreTileStats, ExploreWorkerReply, VegetationScatterJob,
 } from './exploreTileProtocol'
 
 export const EMPTY_STATS: ExploreTileStats = {
@@ -127,7 +127,7 @@ export class ExploreTileClient {
   }
 
   /** Deterministic tree scatter around a point (see protocol layout). */
-  async vegetation(job: { lat: number; lon: number; radiusKm: number; count: number }): Promise<Float32Array> {
+  async vegetation(job: VegetationScatterJob): Promise<Float32Array> {
     return new Float32Array(await this.request('vegetation', job))
   }
 

@@ -1302,9 +1302,10 @@
       "agl": "离地",
       "hdg": "航向",
       "pitch": "俯仰",
-      "alt": "距地表"
+      "alt": "距地表",
+      "altitude": "高度"
     },
-    "posHint": "相机位置与视角：经度、纬度、离地高度、航向、俯仰",
+    "posHint": "相机位置与视角：经度、纬度、高度（相对海平面/椭球面）、离地高度、航向、俯仰",
     "firstPerson": "第一人称",
     "firstPersonHint": "回到第一人称（V）：环绕时原地切换为悬停",
     "skyNoSpinAxis": "真实天空与时间轴不可用：该天体未在天文学层声明显式自转轴方位（spin_axis_ecliptic_longitude_deg），星历拒绝猜测。",

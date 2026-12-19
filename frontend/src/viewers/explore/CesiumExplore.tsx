@@ -17,11 +17,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
-  BoundingSphere, Cartesian3, Color, ColorGeometryInstanceAttribute, ComponentDatatype,
-  CylinderGeometry, EllipsoidGeometry, GeographicProjection, Geometry, GeometryAttribute,
-  GeometryInstance, Globe, Material, MaterialAppearance, Math as CesiumMath, Matrix3, Matrix4,
-  PerInstanceColorAppearance, Primitive, PrimitiveType, Quaternion, SkyAtmosphere, SkyBox, Transforms,
-  VertexFormat, Viewer,
+  BillboardCollection, Cartesian3, Color, DistanceDisplayCondition, GeographicProjection, Globe,
+  HorizontalOrigin, Math as CesiumMath, NearFarScalar, SkyAtmosphere, SkyBox, VerticalOrigin, Viewer,
 } from 'cesium'
 import { api, API_BASE } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
@@ -42,120 +39,19 @@ import { useSkyTime } from '../sky/useSkyTime'
 import type { SkyCatalog } from '../sky/types'
 import type { MapMetadata } from '../map/types'
 import { truthPalette } from '../packs/useRegionElevationSource'
+import { TREE_SPRITE_URLS } from './treeSprites'
 
 const CELL_MAP_WIDTH = 2048
 const CELL_MAP_HEIGHT = 1024
 
 
-// --- Tree impostor atlas & crossed-quad geometry (far LOD) -------------------
-const TREE_ATLAS_PX = 256
-let treeAtlasCanvas: HTMLCanvasElement | null = null
-function treeAtlas(): HTMLCanvasElement {
-  if (treeAtlasCanvas) return treeAtlasCanvas
-  const c = document.createElement('canvas')
-  c.width = TREE_ATLAS_PX
-  c.height = TREE_ATLAS_PX
-  const ctx = c.getContext('2d')!
-  // Left half: broadleaf (shaded trunk + layered canopy clumps).
-  const trunk = ctx.createLinearGradient(56, 0, 76, 0)
-  trunk.addColorStop(0, 'rgb(86, 62, 42)')
-  trunk.addColorStop(0.5, 'rgb(118, 86, 58)')
-  trunk.addColorStop(1, 'rgb(72, 52, 36)')
-  ctx.fillStyle = trunk
-  ctx.beginPath()
-  ctx.moveTo(58, 156); ctx.lineTo(71, 156); ctx.lineTo(77, 252); ctx.lineTo(51, 252); ctx.closePath()
-  ctx.fill()
-  const blob = (cx: number, cy: number, rx: number, ry: number, dark: string, light: string) => {
-    const g = ctx.createRadialGradient(cx - rx * 0.35, cy - ry * 0.45, 1, cx, cy, Math.max(rx, ry))
-    g.addColorStop(0, light)
-    g.addColorStop(0.55, 'rgb(86, 142, 60)')
-    g.addColorStop(1, dark)
-    ctx.fillStyle = g
-    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fill()
-  }
-  blob(48, 136, 34, 30, 'rgb(38, 76, 36)', 'rgb(132, 184, 86)')
-  blob(82, 132, 34, 31, 'rgb(42, 82, 38)', 'rgb(140, 190, 92)')
-  blob(64, 100, 42, 38, 'rgb(40, 78, 38)', 'rgb(148, 198, 98)')
-  blob(36, 106, 26, 25, 'rgb(34, 68, 34)', 'rgb(118, 170, 78)')
-  blob(92, 102, 25, 26, 'rgb(34, 68, 34)', 'rgb(124, 176, 82)')
-  blob(65, 68, 30, 27, 'rgb(44, 84, 40)', 'rgb(160, 208, 106)')
-  // Right half: conifer (layered boughs with shaded undersides).
-  const ctrunk = ctx.createLinearGradient(184, 0, 198, 0)
-  ctrunk.addColorStop(0, 'rgb(78, 56, 38)')
-  ctrunk.addColorStop(0.5, 'rgb(108, 78, 52)')
-  ctrunk.addColorStop(1, 'rgb(64, 46, 32)')
-  ctx.fillStyle = ctrunk
-  ctx.fillRect(187, 196, 10, 58)
-  for (let k = 0; k < 5; k++) {
-    const y0 = 22 + k * 38
-    const w = 34 + k * 16
-    const g = ctx.createLinearGradient(194 - w, y0, 194 + w, y0 + 64)
-    g.addColorStop(0, 'rgb(52, 104, 62)')
-    g.addColorStop(0.45, 'rgb(70, 132, 78)')
-    g.addColorStop(1, 'rgb(28, 62, 42)')
-    ctx.fillStyle = g
-    ctx.beginPath()
-    ctx.moveTo(194, y0)
-    ctx.lineTo(194 + w, y0 + 62)
-    ctx.quadraticCurveTo(194, y0 + 46, 194 - w, y0 + 62)
-    ctx.closePath()
-    ctx.fill()
-  }
-  treeAtlasCanvas = c
-  return c
-}
-function treeCrossGeometry(u0: number, u1: number): Geometry {
-  const w = 0.36
-  const pos: number[] = []
-  const st: number[] = []
-  const idx: number[] = []
-  const addQuad = (axis: 0 | 1) => {
-    const base = pos.length / 3
-    // bottom edge (z=0) then top edge (z=1); texture v is 1 at the image top
-    for (const [a, z] of [[-w, 0], [w, 0], [w, 1], [-w, 1]]) {
-      pos.push(axis === 0 ? a : 0, axis === 0 ? 0 : a, z)
-    }
-    // ImageMaterial/Cesium texture v runs bottom->top: bottom edge v=0, top v=1
-    st.push(u0, 0, u1, 0, u1, 1, u0, 1)
-    idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
-  }
-  addQuad(0)
-  addQuad(1)
-  const positions = new Float64Array(pos)
-  return new Geometry({
-    attributes: {
-      position: new GeometryAttribute({
-        componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: positions,
-      }),
-      st: new GeometryAttribute({
-        componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: new Float32Array(st),
-      }),
-    } as unknown as Geometry['attributes'],
-    indices: new Uint16Array(idx),
-    primitiveType: PrimitiveType.TRIANGLES,
-    boundingSphere: BoundingSphere.fromVertices(positions),
-  })
-}
-
-let treeImpostorBroad: { geometry: Geometry; appearance: MaterialAppearance } | null = null
-let treeImpostorConifer: { geometry: Geometry; appearance: MaterialAppearance } | null = null
-function getTreeImpostors() {
-  if (!treeImpostorBroad || !treeImpostorConifer) {
-    const image = treeAtlas().toDataURL()
-    const make = (u0: number, u1: number) => ({
-      geometry: treeCrossGeometry(u0, u1),
-      appearance: new MaterialAppearance({
-        material: Material.fromType('Image', { image }),
-        materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
-        flat: true,
-        translucent: true,
-      }),
-    })
-    treeImpostorBroad = make(0, 0.5)
-    treeImpostorConifer = make(0.5, 1)
-  }
-  return { broad: treeImpostorBroad, conifer: treeImpostorConifer }
-}
+// Tree sprites are baked from Quaternius Stylized Nature models (see
+// treeSprites.ts); every tree renders as a billboard sized in metres.
+const TREE_BILLBOARD_W = 128
+const TREE_BILLBOARD_H = 128
+const CLUSTER_BILLBOARD_W = 150
+const CLUSTER_BILLBOARD_H = 100
+const TREE_CLUSTER_MIN_KIND = 10
 
 export interface CesiumExploreProps {
   world: string
@@ -448,8 +344,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
         arm(900)
       }
+      let treeHeightsDirty = false
       client.onReload = () => {
         walkTiles.clear()
+        treeHeightsDirty = true
         scheduleReload()
       }
       rebuildImageryRef.current = (nextGrid: boolean) => {
@@ -458,13 +356,11 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, nextGrid))
         appliedGridRef.current = nextGrid
       }
-      // Build the tree impostor atlas / appearance before any landing asks for
-      // it (canvas + toDataURL is a noticeable hitch if done mid-descent).
-      const treeImpostorAppearance = getTreeImpostors()
-      // Compile the tree materials (PerInstanceColor + textured impostors) during
-      // the low-altitude loading warm-up; otherwise the first tree scatter after
-      // landing links those programs mid-flight.
-      const warmTreePrims: Primitive[] = []
+      const treeImageUrls = TREE_SPRITE_URLS
+      // Compile the tree billboard shader variant during the low-altitude
+      // loading warm-up; otherwise the first forest after landing links the
+      // program mid-descent.
+      const warmTreePrims: BillboardCollection[] = []
       const clearWarmTreePrims = () => {
         for (const prim of warmTreePrims) scene.primitives.remove(prim)
         warmTreePrims.length = 0
@@ -473,31 +369,21 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       if (entryHeightM > 5000) {
         const aheadLat = entry.lat + 120 / 111320
         const warmPos = Cartesian3.fromDegrees(entry.lon, aheadLat, Math.max(0, warmupGroundM + 2), ellipsoid)
-        const frame = Transforms.eastNorthUpToFixedFrame(warmPos, ellipsoid)
-        const warmScale = Matrix4.multiplyByScale(frame, new Cartesian3(12, 12, 12), new Matrix4())
-        const colorAttr = { color: ColorGeometryInstanceAttribute.fromColor(Color.WHITE) }
-        const warmTrunk = new CylinderGeometry({
-          length: 1, topRadius: 0.022, bottomRadius: 0.042, slices: 6, vertexFormat: VertexFormat.POSITION_AND_NORMAL,
+        const warmBills = new BillboardCollection({ scene })
+        treeImageUrls.forEach((image, i) => {
+          const isCluster = i >= TREE_CLUSTER_MIN_KIND
+          const hUnits = isCluster ? CLUSTER_BILLBOARD_H : TREE_BILLBOARD_H
+          warmBills.add({
+            image, position: warmPos,
+            width: isCluster ? CLUSTER_BILLBOARD_W : TREE_BILLBOARD_W, height: hUnits,
+            sizeInMeters: true, scale: (isCluster ? 22 : 12) / hUnits,
+            verticalOrigin: VerticalOrigin.BOTTOM, horizontalOrigin: HorizontalOrigin.CENTER,
+            color: new Color(1, 1, 1, 1), rotation: 0.03,
+            distanceDisplayCondition: new DistanceDisplayCondition(0, 5000),
+            translucencyByDistance: new NearFarScalar(500, 1, 4000, 0.1),
+          })
         })
-        const warmCone = new CylinderGeometry({
-          length: 1, topRadius: 0.002, bottomRadius: 0.24, slices: 8, vertexFormat: VertexFormat.POSITION_AND_NORMAL,
-        })
-        const warmColorAppearance = new PerInstanceColorAppearance({ flat: false, translucent: false })
-        warmTreePrims.push(scene.primitives.add(new Primitive({
-          geometryInstances: [
-            new GeometryInstance({ geometry: warmTrunk, modelMatrix: warmScale, attributes: colorAttr }),
-            new GeometryInstance({ geometry: warmCone, modelMatrix: warmScale, attributes: colorAttr }),
-          ],
-          appearance: warmColorAppearance, asynchronous: false, allowPicking: false,
-        })))
-        warmTreePrims.push(scene.primitives.add(new Primitive({
-          geometryInstances: [new GeometryInstance({ geometry: treeImpostorAppearance.broad.geometry, modelMatrix: warmScale })],
-          appearance: treeImpostorAppearance.broad.appearance, asynchronous: false, allowPicking: false,
-        })))
-        warmTreePrims.push(scene.primitives.add(new Primitive({
-          geometryInstances: [new GeometryInstance({ geometry: treeImpostorAppearance.conifer.geometry, modelMatrix: warmScale })],
-          appearance: treeImpostorAppearance.conifer.appearance, asynchronous: false, allowPicking: false,
-        })))
+        warmTreePrims.push(scene.primitives.add(warmBills))
       }
       const cameraController = new ExploreCameraController(viewer)
       // Long command flights cruise above the world's highest terrain; the
@@ -513,8 +399,11 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // per-frame walking samples local and fast: cached tiles resolve in a
       // microtask, missing tiles fetch once (waitRefine) and near-edge
       // neighbours are prefetched so downhill/uphill walking follows the
-      // terrain smoothly instead of holding a stale height or clipping.
-      const walkN = 33
+      // terrain smoothly instead of holding a stale height or clipping. The
+      // 0.15 km tile with 65 samples puts samples ~2.4 m apart, matching the
+      // rendered fine-mesh vertex spacing so the 1.7 m eye cannot sink into a
+      // steep interpolated slope between coarse samples.
+      const walkN = 65
       const walkTiles = new Map<string, Float32Array>()
       const walkPending = new Map<string, Promise<Float32Array>>()
       interface WalkTileSpec {
@@ -522,7 +411,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         west: number; south: number; east: number; north: number
         key: string
       }
-      const walkLevel = Math.min(18, Math.max(0, Math.round(Math.log2(360 / (2 * (0.6 / 111))))))
+      const walkSpanKm = 0.15
+      const walkLevel = Math.min(18, Math.max(0, Math.round(Math.log2(360 / (2 * (walkSpanKm / 111))))))
       const walkTilesX = 2 * 2 ** walkLevel
       const walkTilesY = 2 ** walkLevel
       const walkSpecAt = (x: number, y: number): WalkTileSpec => {
@@ -597,199 +487,147 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       clientRef.current = client
       setStatus('ready')
 
-      // Vegetation scatter (P2 natural terrain): deterministic trees from the
-      // worker rendered as batched Cesium geometry instances near the camera.
-      // A double-buffered rebuild keeps the previous forest visible while the
-      // next one is built in chunks; scatter cells are world-anchored so common
-      // trees keep their exact positions across refresh requests.
-      let treeActive: Primitive[] = []
-      let treePending: Primitive[] = []
-      let treeBuild: { data: Float32Array; next: number; total: number; camPos: Cartesian3; target: Primitive[] } | null = null
-      let treeRequestSeq = 0
-      let treeRequesting = false
-      let lastTreeAt = 0
-      let treeBuiltCenter: { lat: number; lon: number } | null = null
-      let treeBuiltRadiusKm = 0
-      const removePrimitives = (list: Primitive[]) => {
-        for (const p of list) scene.primitives.remove(p)
-        list.length = 0
-      }
-      const clearPendingTrees = () => {
-        treeBuild = null
-        removePrimitives(treePending)
-      }
-      const clearTrees = () => {
-        clearPendingTrees()
-        removePrimitives(treeActive)
-        treeBuiltCenter = null
-        treeBuiltRadiusKm = 0
-        treeRequesting = false
-        treeRequestSeq++
-      }
-      cleanupExtras.push(clearTrees)
-      let treeGeoms: { trunk: CylinderGeometry; cone: CylinderGeometry; crown: EllipsoidGeometry } | null = null
-      let treeColorAppearance: PerInstanceColorAppearance | null = null
-      const TREE_CHUNK = 24
+      // Vegetation (P2 natural terrain): one billboard layer renders the whole
+      // forest from the camera to the horizon. The worker scatters
+      // world-anchored trees (Quaternius CommonTree/Pine sprites) and far
+      // three-tree cluster cards; the double-buffered layer is built in
+      // frame-budgeted chunks so camera movement keeps the previous forest
+      // visible until the next one is complete.
+      const treeEllipsoid = scene.globe.ellipsoid
+      const TREE_FULL_KM = 0.65
+      const TREE_MAX_AGL_M = 3200
+      const TREE_SPRITE_CONTENT = 0.8984 // 460 px tree height in the 512 px card
+      const TREE_SPRITE_BASE_LIFT = 0.043 // 22 px transparent margin under the base
       const treeHash = (lon: number, lat: number, salt: number): number => {
         const v = Math.sin(lon * 127.1 + lat * 311.7 + salt * 74.7) * 43758.5453
         return v - Math.floor(v)
       }
-      const rebuildTrees = (trees: Float32Array, center: { lat: number; lon: number }, radiusKm: number) => {
-        clearPendingTrees()
-        treeBuiltCenter = center
-        treeBuiltRadiusKm = radiusKm
-        const n = Math.floor(trees.length / 6)
-        if (n <= 0) {
-          removePrimitives(treeActive)
+      const treeBillTint = (tint: number, s3: number): Color => {
+        const base = 0.98 + (s3 - 0.5) * 0.06
+        return new Color(
+          Math.max(0, Math.min(1, base * (0.98 + tint * 0.04))),
+          Math.max(0, Math.min(1, base)),
+          Math.max(0, Math.min(1, base * (0.96 - tint * 0.04))),
+          1,
+        )
+      }
+
+      let billActive: BillboardCollection | null = null
+      let billPending: BillboardCollection | null = null
+      let billBuild: {
+        data: Float32Array; next: number; total: number; target: BillboardCollection; midKm: number; farKm: number
+      } | null = null
+      let billBuiltCamPos: Cartesian3 | null = null
+      let billBuiltMidKm = 0
+      let billBuiltFarKm = 0
+      let billRequesting = false
+      let billSeq = 0
+      const clearPendingBills = () => {
+        billBuild = null
+        if (billPending) {
+          scene.primitives.remove(billPending)
+          billPending = null
+        }
+      }
+      const clearBills = () => {
+        clearPendingBills()
+        if (billActive) {
+          scene.primitives.remove(billActive)
+          billActive = null
+        }
+        billBuiltCamPos = null
+        billBuiltMidKm = 0
+        billBuiltFarKm = 0
+        billRequesting = false
+        billSeq++
+      }
+      const clearTrees = () => clearBills()
+      cleanupExtras.push(clearTrees)
+      const rebuildTrees = (trees: Float32Array, camPos: Cartesian3, midKm: number, farKm: number) => {
+        clearPendingBills()
+        billBuiltCamPos = camPos
+        billBuiltMidKm = midKm
+        billBuiltFarKm = farKm
+        const total = Math.floor(trees.length / 6)
+        if (!total) {
+          if (billActive) {
+            scene.primitives.remove(billActive)
+            billActive = null
+          }
           return
         }
-        treeBuild = { data: trees, next: 0, total: n, camPos: viewer!.camera.positionWC.clone(), target: treePending }
+        const target = new BillboardCollection({ scene })
+        target.show = false
+        scene.primitives.add(target)
+        billPending = target
+        billBuild = { data: trees, next: 0, total, target, midKm, farKm }
       }
-      /** Builds the next chunk of tree primitives; spread across frames so a
-       *  fresh scatter (700 trees) does not block one long frame on landing. */
-      const stepTreeBuild = () => {
-        const job = treeBuild
+      /** Builds the next frame-budgeted chunk of tree billboards. */
+      const stepBillBuild = () => {
+        const job = billBuild
         if (!job) return
-        if (!treeGeoms) {
-          treeGeoms = {
-            trunk: new CylinderGeometry({
-              length: 1, topRadius: 0.022, bottomRadius: 0.042, slices: 6, vertexFormat: VertexFormat.POSITION_AND_NORMAL,
-            }),
-            cone: new CylinderGeometry({
-              length: 1, topRadius: 0.002, bottomRadius: 0.24, slices: 8, vertexFormat: VertexFormat.POSITION_AND_NORMAL,
-            }),
-            crown: new EllipsoidGeometry({
-              radii: new Cartesian3(0.24, 0.24, 0.22), stackPartitions: 8, slicePartitions: 10,
-              vertexFormat: VertexFormat.POSITION_AND_NORMAL,
-            }),
-          }
-        }
-        if (!treeColorAppearance) treeColorAppearance = new PerInstanceColorAppearance({ flat: false, translucent: false })
-        const { trunk: trunkGeom, cone: coneGeom, crown: crownGeom } = treeGeoms
-        const ell = scene.globe.ellipsoid
-        const trunk: GeometryInstance[] = []
-        const conifer: GeometryInstance[] = []
-        const broadleaf: GeometryInstance[] = []
-        const farBroad: GeometryInstance[] = []
-        const farConifer: GeometryInstance[] = []
-        const impostors = getTreeImpostors()
-        const nearM = 320
-        const camPos = job.camPos
-        const end = Math.min(job.total, job.next + TREE_CHUNK)
-        const localMatrix = (
-          frame: Matrix4, angle: number, tx: number, ty: number, tz: number, sx: number, sy: number, sz: number,
-        ) => {
-          const rot = Matrix3.fromQuaternion(
-            Quaternion.fromAxisAngle(Cartesian3.UNIT_Z, angle, new Quaternion()),
-            new Matrix3(),
-          )
-          const local = Matrix4.fromRotationTranslation(rot, new Cartesian3(tx, ty, tz), new Matrix4())
-          Matrix4.multiplyByScale(local, new Cartesian3(sx, sy, sz), local)
-          return Matrix4.multiply(frame, local, new Matrix4())
-        }
-        for (let i = job.next; i < end; i++) {
+        const startedAt = performance.now()
+        const treeFadeStartM = Math.max(500, job.midKm * 0.80 * 1000)
+        const treeFadeEndM = Math.max(800, job.midKm * 1000)
+        const treeRange = new DistanceDisplayCondition(0, job.midKm * 1.02 * 1000)
+        const treeFade = new NearFarScalar(treeFadeStartM, 1.0, treeFadeEndM, 0.0)
+        const clusterStartM = Math.max(350, job.midKm * 0.78 * 1000)
+        const clusterFadeEndM = Math.max(clusterStartM + 250, job.midKm * 1.12 * 1000)
+        const clusterRange = new DistanceDisplayCondition(clusterStartM, job.farKm * 1.02 * 1000)
+        const clusterFade = new NearFarScalar(clusterStartM, 0.0, clusterFadeEndM, 1.0)
+        while (job.next < job.total) {
+          if (job.next > 0 && performance.now() - startedAt > 4) break
+          const i = job.next++
           const b = i * 6
           const lon = job.data[b], lat = job.data[b + 1], h = job.data[b + 2], size = job.data[b + 3]
-          const kind = job.data[b + 4], tint = job.data[b + 5]
-          const origin = Cartesian3.fromDegrees(lon, lat, h, ell)
-          const frame = Transforms.eastNorthUpToFixedFrame(origin, ell)
+          const kind = Math.round(job.data[b + 4]), tint = job.data[b + 5]
           const s1 = treeHash(lon, lat, 1)
           const s2 = treeHash(lon, lat, 2)
           const s3 = treeHash(lon, lat, 3)
-          const aspect = 0.78 + s1 * 0.48
-          const angle = s2 * Math.PI * 2
-          if (Cartesian3.distance(origin, camPos) > nearM) {
-            // Far LOD: crossed textured quad (view-independent impostor).
-            const hScale = size * (0.88 + s3 * 0.24)
-            const model = localMatrix(frame, angle, 0, 0, 0, hScale * aspect, hScale * aspect, hScale)
-            if (kind > 0.5) {
-              farConifer.push(new GeometryInstance({ geometry: impostors.conifer.geometry, modelMatrix: model }))
-            } else {
-              farBroad.push(new GeometryInstance({ geometry: impostors.broad.geometry, modelMatrix: model }))
-            }
-            continue
-          }
-          const trunkH = size * 0.26
-          const trunkColor = Color.fromBytes(
-            Math.round(78 + s3 * 20), Math.round(58 + s3 * 14), Math.round(40 + s3 * 10), 255,
-          )
-          trunk.push(new GeometryInstance({
-            geometry: trunkGeom,
-            modelMatrix: localMatrix(frame, angle, 0, 0, trunkH / 2, size * 0.9 * aspect, size * 0.9 * aspect, trunkH),
-            attributes: { color: ColorGeometryInstanceAttribute.fromColor(trunkColor) },
-          }))
-          if (kind > 0.5) {
-            // Conifer: three overlapping bough tiers, darker and narrower upward.
-            const crownH = size - trunkH
-            const tiers = [
-              { base: 0.0, ht: 0.54, w: 1.0, tone: 0 },
-              { base: 0.28, ht: 0.44, w: 0.78, tone: 1 },
-              { base: 0.52, ht: 0.48, w: 0.56, tone: 2 },
-            ]
-            for (const tier of tiers) {
-              const tierH = crownH * tier.ht
-              const tierW = size * tier.w * aspect
-              const zc = trunkH + crownH * tier.base + tierH * 0.5
-              const leaf = Color.fromBytes(
-                Math.round(36 + tint * 10 + tier.tone * 4),
-                Math.round(84 + tint * 20 + tier.tone * 7),
-                Math.round(52 + tint * 10 + tier.tone * 3),
-                255,
-              )
-              conifer.push(new GeometryInstance({
-                geometry: coneGeom,
-                modelMatrix: localMatrix(frame, angle, 0, 0, zc, tierW, tierW, tierH),
-                attributes: { color: ColorGeometryInstanceAttribute.fromColor(leaf) },
-              }))
-            }
+          const isCluster = kind >= TREE_CLUSTER_MIN_KIND
+          const imgIndex = Math.max(0, Math.min(treeImageUrls.length - 1, kind))
+          const color = treeBillTint(tint, s3)
+          if (isCluster) {
+            const heightM = size * (1.05 + s3 * 0.25) / TREE_SPRITE_CONTENT
+            const position = Cartesian3.fromDegrees(
+              lon, lat, h + 0.1 - heightM * TREE_SPRITE_BASE_LIFT, treeEllipsoid,
+            )
+            job.target.add({
+              image: treeImageUrls[imgIndex],
+              position,
+              width: CLUSTER_BILLBOARD_W, height: CLUSTER_BILLBOARD_H,
+              sizeInMeters: true, scale: heightM / CLUSTER_BILLBOARD_H,
+              verticalOrigin: VerticalOrigin.BOTTOM, horizontalOrigin: HorizontalOrigin.CENTER,
+              color, rotation: (s2 - 0.5) * 0.08,
+              scaleByDistance: new NearFarScalar(clusterStartM, 1.0, job.farKm * 1000, 1.35),
+              distanceDisplayCondition: clusterRange,
+              translucencyByDistance: clusterFade,
+            })
           } else {
-            // Broadleaf: three overlapping crown lobes of varied widths.
-            const leafBase = [
-              Math.round(70 + tint * 20 + s3 * 12),
-              Math.round(116 + tint * 26 + s3 * 14),
-              Math.round(50 + tint * 12 + s3 * 8),
-            ]
-            const lobe = (tx: number, ty: number, tz: number, w: number, h: number, shade: number) => {
-              const leaf = Color.fromBytes(
-                Math.max(0, Math.min(255, leafBase[0] + shade)),
-                Math.max(0, Math.min(255, leafBase[1] + shade)),
-                Math.max(0, Math.min(255, leafBase[2] + Math.round(shade * 0.5))),
-                255,
-              )
-              broadleaf.push(new GeometryInstance({
-                geometry: crownGeom,
-                modelMatrix: localMatrix(frame, angle, tx, ty, tz, w * aspect, w * aspect * (0.88 + s3 * 0.22), h),
-                attributes: { color: ColorGeometryInstanceAttribute.fromColor(leaf) },
-              }))
-            }
-            lobe(0, 0, trunkH + size * 0.38, size * 1.05, size * 1.25, 6)
-            lobe(size * 0.23, size * 0.1, trunkH + size * 0.28, size * 0.76, size * 0.82, -10)
-            lobe(-size * 0.2, -size * 0.14, trunkH + size * 0.46, size * 0.68, size * 0.74, 8)
+            const heightM = size * (0.98 + s3 * 0.16) / TREE_SPRITE_CONTENT
+            const widthUnits = Math.round(TREE_BILLBOARD_W * (0.82 + s1 * 0.36))
+            const position = Cartesian3.fromDegrees(
+              lon, lat, h + 0.1 - heightM * TREE_SPRITE_BASE_LIFT, treeEllipsoid,
+            )
+            job.target.add({
+              image: treeImageUrls[imgIndex],
+              position,
+              width: widthUnits, height: TREE_BILLBOARD_H,
+              sizeInMeters: true, scale: heightM / TREE_BILLBOARD_H,
+              verticalOrigin: VerticalOrigin.BOTTOM, horizontalOrigin: HorizontalOrigin.CENTER,
+              color, rotation: (s2 - 0.5) * 0.10,
+              distanceDisplayCondition: treeRange,
+              translucencyByDistance: treeFade,
+            })
           }
         }
-        const appearance = treeColorAppearance
-        const add = (instances: GeometryInstance[]) => {
-          if (!instances.length) return
-          const prim = new Primitive({ geometryInstances: instances, appearance, asynchronous: false, allowPicking: false })
-          scene.primitives.add(prim)
-          job.target.push(prim)
-        }
-        add(trunk); add(conifer); add(broadleaf)
-        const addFar = (instances: GeometryInstance[], farAppearance: MaterialAppearance) => {
-          if (!instances.length) return
-          const prim = new Primitive({ geometryInstances: instances, appearance: farAppearance, asynchronous: false, allowPicking: false })
-          scene.primitives.add(prim)
-          job.target.push(prim)
-        }
-        addFar(farBroad, impostors.broad.appearance)
-        addFar(farConifer, impostors.conifer.appearance)
-        job.next = end
         if (job.next >= job.total) {
           const finished = job.target
-          removePrimitives(treeActive)
-          treeActive = finished
-          if (treePending === finished) treePending = []
-          treeBuild = null
+          finished.show = true
+          if (billActive) scene.primitives.remove(billActive)
+          billActive = finished
+          if (billPending === finished) billPending = null
+          billBuild = null
         }
       }
 
@@ -817,6 +655,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let prevAlt = entry.heightKm
       let fps = 60
       let firstTileMs = 0
+      let lastTreeAt = 0
       const onFrame = () => {
         const now = performance.now()
         const delta = now - lastFrame
@@ -859,39 +698,47 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
         cameraController.update(Math.min(0.1, delta / 1000))
         skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current)
-        stepTreeBuild()
-        // Refresh the near-camera tree scatter only when the camera leaves the
-        // hysteresis window or zooms across a radius band; world-cell scatter
-        // keeps common trees identical while the double buffer avoids gaps.
+        stepBillBuild()
+        // Refresh the forest when the camera leaves the hysteresis window or
+        // changes the mid/far radius bands with altitude.
         if (now - lastTreeAt > 400) {
           lastTreeAt = now
+          if (treeHeightsDirty) {
+            treeHeightsDirty = false
+            billBuiltCamPos = null
+          }
           const carto0 = viewer!.camera.positionCartographic
           const agl = cameraController.aglM
           const clat = CesiumMath.toDegrees(carto0.latitude)
           const clon = CesiumMath.toDegrees(carto0.longitude)
-          if (agl < 2500) {
-            const desiredRadiusKm = Math.max(0.25, Math.min(2.4, agl * 0.0035 + 0.25))
-            let need = !treeBuiltCenter
-            if (treeBuiltCenter) {
-              const dLat = (clat - treeBuiltCenter.lat) * 110.57
-              const dLon = (clon - treeBuiltCenter.lon) * 111.32 * Math.max(0.05, Math.cos(clat * Math.PI / 180))
-              const movedKm = Math.hypot(dLat, dLon)
-              need = movedKm > Math.max(0.12, treeBuiltRadiusKm * 0.45)
-                || desiredRadiusKm > treeBuiltRadiusKm * 1.35
-                || desiredRadiusKm < treeBuiltRadiusKm * 0.72
+          const camPos = viewer!.camera.positionWC
+          if (agl < TREE_MAX_AGL_M) {
+            const desiredMidKm = Math.max(2.0, Math.min(3.8, 2.0 + Math.min(agl, 2000) * 0.0009))
+            const desiredFarKm = Math.max(6.0, Math.min(10.0, 6.0 + Math.min(agl, 2000) * 0.002))
+            let needBill = !billBuiltCamPos
+            if (billBuiltCamPos) {
+              const moved = Cartesian3.distance(billBuiltCamPos, camPos)
+              needBill = moved > Math.max(250, billBuiltMidKm * 180)
+                || desiredMidKm > billBuiltMidKm * 1.3
+                || desiredMidKm < billBuiltMidKm * 0.72
+                || desiredFarKm > billBuiltFarKm * 1.25
+                || desiredFarKm < billBuiltFarKm * 0.75
             }
-            if (need && !treeRequesting) {
-              treeRequesting = true
-              const seq = ++treeRequestSeq
-              const center = { lat: clat, lon: clon }
-              void client.vegetation({ lat: clat, lon: clon, radiusKm: desiredRadiusKm, count: 700 }).then(trees => {
-                if (cancelled || seq !== treeRequestSeq) return
-                rebuildTrees(trees, center, desiredRadiusKm)
+            if (needBill && !billRequesting && !billBuild) {
+              billRequesting = true
+              const seq = ++billSeq
+              const requestCam = Cartesian3.clone(camPos)
+              void client.vegetation({
+                lat: clat, lon: clon, fullRadiusKm: TREE_FULL_KM,
+                midRadiusKm: desiredMidKm, farRadiusKm: desiredFarKm,
+              }).then(trees => {
+                if (cancelled || seq !== billSeq) return
+                rebuildTrees(trees, requestCam, desiredMidKm, desiredFarKm)
               }).catch(() => { /* decorative; ignore */ }).finally(() => {
-                if (seq === treeRequestSeq) treeRequesting = false
+                if (seq === billSeq) billRequesting = false
               })
             }
-          } else if (treeActive.length || treePending.length || treeBuild) {
+          } else if (billActive || billPending || billBuild || billBuiltCamPos) {
             clearTrees()
           }
         }

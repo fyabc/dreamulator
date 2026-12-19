@@ -84,6 +84,9 @@ let truthMinM = -1
 let truthMaxM = 1
 let cellIdMap: Uint32Array | null = null
 let colorField: Float32Array | null = null
+/** Per-cell forest density (0..1) on the same grid as the color field; drives
+ *  both tree scatter acceptance and the canopy shading painted into imagery. */
+let forestField: Float32Array | null = null
 let cellMapWidth = 0
 let cellMapHeight = 0
 let byId = new Map<number, number>()
@@ -183,6 +186,33 @@ function quantizedField(raster: ElevationRaster, depth: 8 | 16, min: number, max
   }
 }
 
+/** Per-biome tree scatter spec: density (0..1), typical height (m), conifer,
+ *  and the billboard sprite kinds used for that biome (0-4 CommonTree_1..5,
+ *  5-9 Pine_1..5). */
+interface TreeSpecies {
+  density: number
+  height: number
+  conifer: boolean
+  models: number[]
+}
+const TREE_SPECIES: Record<string, TreeSpecies> = {
+  tropical_rainforest: { density: 0.95, height: 16, conifer: false, models: [4, 0, 1] },
+  tropical_seasonal_forest: { density: 0.8, height: 14, conifer: false, models: [0, 1, 4] },
+  tropical_savanna: { density: 0.22, height: 7, conifer: false, models: [1, 4, 3] },
+  temperate_rainforest: { density: 0.95, height: 15, conifer: true, models: [5, 6, 8] },
+  temperate_forest: { density: 0.85, height: 13, conifer: false, models: [0, 1, 2, 4, 3] },
+  temperate_grassland: { density: 0.07, height: 6, conifer: false, models: [1, 3, 4] },
+  boreal_forest: { density: 0.8, height: 12, conifer: true, models: [5, 6, 8, 7] },
+  taiga: { density: 0.65, height: 11, conifer: true, models: [5, 6, 7, 8, 9] },
+  tundra: { density: 0.03, height: 4, conifer: true, models: [8, 9] },
+  boreal_shrubland: { density: 0.14, height: 4, conifer: true, models: [8, 9] },
+  alpine: { density: 0.02, height: 4, conifer: true, models: [7, 8, 9] },
+  tropical_desert: { density: 0, height: 0, conifer: false, models: [] },
+  temperate_desert: { density: 0, height: 0, conifer: false, models: [] },
+  polar_ice: { density: 0, height: 0, conifer: false, models: [] },
+  ice: { density: 0, height: 0, conifer: false, models: [] },
+}
+
 /** Smooth land-reflectance field over the cell map: water cells carry a land
  *  fallback colour (the composer's ocean branch paints sea from depth anyway), so
  *  bilinear sampling gives satellite-like soft biome transitions instead of hard
@@ -191,10 +221,12 @@ function buildColorField(): void {
   if (!cellIdMap || !cells || !tables) return
   const n = cellMapWidth * cellMapHeight
   const field = new Float32Array(n * 3)
+  const forest = new Float32Array(n)
   const fallback = tables.reflectance.grassland ?? [0.42, 0.4, 0.3]
   for (let i = 0; i < n; i++) {
     const ci = byId.get(cellIdMap[i])
     let rgb = fallback
+    let density = 0
     if (ci !== undefined && cells.elevation[ci] > seaLevelM) {
       const name = cells.biome[ci]
       const hit = tables.reflectance[name]
@@ -206,12 +238,15 @@ function buildColorField(): void {
           rgb = [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]
         }
       }
+      if (!cells.lake[ci] && cells.ice[ci] <= 1) density = TREE_SPECIES[name]?.density ?? 0
     }
     field[i * 3] = rgb[0]
     field[i * 3 + 1] = rgb[1]
     field[i * 3 + 2] = rgb[2]
+    forest[i] = density
   }
   colorField = field
+  forestField = forest
 }
 
 function landColorAt(lon: number, lat: number): [number, number, number] {
@@ -272,6 +307,84 @@ function valueNoise(xKm: number, yKm: number): number {
 function fbm2(xKm: number, yKm: number): number {
   return (valueNoise(xKm, yKm) * 0.57 + valueNoise(xKm * 2.13 + 17.3, yKm * 2.13 - 9.1) * 0.29
     + valueNoise(xKm * 4.37 - 5.7, yKm * 4.37 + 3.9) * 0.14)
+}
+
+function smoothstepRange(e0: number, e1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))
+  return t * t * (3 - 2 * t)
+}
+
+/** Forest density at a geographic point: bilinear biome tree density times a
+ *  world-space patchiness field (3.4 km clearings plus 1.15 km gaps). Scatter
+ *  acceptance and imagery canopy shading both read this same field, so the
+ *  visible canopy patches and the actually planted trees agree. */
+function forestPatchKm(lonKm: number, latKm: number): number {
+  const n1 = valueNoise(lonKm / 3.4 + 31.7, latKm / 3.4 - 12.9)
+  const n2 = valueNoise(lonKm / 1.15 - 7.3, latKm / 1.15 + 22.1)
+  const v = 0.68 * n1 + 0.32 * n2
+  return 0.32 + 0.68 * smoothstepRange(-0.35, 0.35, v)
+}
+
+function forestBaseAt(lon: number, lat: number): number {
+  const field = forestField
+  if (!field) return 0
+  const mx = ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
+  const my = Math.max(0, Math.min(cellMapHeight - 1, (90 - lat) / 180 * (cellMapHeight - 1)))
+  const x0 = Math.floor(mx)
+  const x1 = Math.min(cellMapWidth - 1, x0 + 1)
+  const y0 = Math.floor(my)
+  const y1 = Math.min(cellMapHeight - 1, y0 + 1)
+  const tx = mx - x0
+  const ty = my - y0
+  const top = field[y0 * cellMapWidth + x0] * (1 - tx) + field[y0 * cellMapWidth + x1] * tx
+  const bottom = field[y1 * cellMapWidth + x0] * (1 - tx) + field[y1 * cellMapWidth + x1] * tx
+  return top * (1 - ty) + bottom * ty
+}
+
+function forestCoverAt(lon: number, lat: number): number {
+  const base = forestBaseAt(lon, lat)
+  if (base <= 0.005) return 0
+  const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180))
+  const patch = forestPatchKm(lon * KM_PER_DEG_LON * cosLat, lat * KM_PER_DEG_LAT)
+  return Math.max(0, Math.min(1, base * patch))
+}
+
+/** Forest species at a point: the nearest raster pixel with a tree-bearing
+ *  biome, preferring the rounded pixel and falling back to the bilinear corners
+ *  (plus one-pixel neighbours) when the rounded pixel is a zero-density ice /
+ *  water cell. Without this fallback the bilinear transition band would be
+ *  left empty because one corner is ice, producing a hard straight forest edge
+ *  along coarse biome-pixel boundaries. */
+function forestSpecAt(lon: number, lat: number): TreeSpecies | null {
+  if (!cells || !cellIdMap || !forestField) return null
+  const mx = ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
+  const my = Math.max(0, Math.min(cellMapHeight - 1, (90 - lat) / 180 * (cellMapHeight - 1)))
+  const rx = Math.max(0, Math.min(cellMapWidth - 1, Math.round(mx)))
+  const ry = Math.max(0, Math.min(cellMapHeight - 1, Math.round(my)))
+  const x0 = Math.floor(mx), x1 = Math.min(cellMapWidth - 1, x0 + 1)
+  const y0 = Math.floor(my), y1 = Math.min(cellMapHeight - 1, y0 + 1)
+  const candidates: Array<[number, number]> = [
+    [rx, ry], [x0, y0], [x1, y0], [x0, y1], [x1, y1],
+    [Math.max(0, rx - 1), ry], [Math.min(cellMapWidth - 1, rx + 1), ry],
+    [rx, Math.max(0, ry - 1)], [rx, Math.min(cellMapHeight - 1, ry + 1)],
+  ]
+  let best: TreeSpecies | null = null
+  let bestScore = 0
+  for (const [px, py] of candidates) {
+    const pi = py * cellMapWidth + px
+    const score = forestField[pi]
+    if (score <= bestScore) continue
+    const ci = byId.get(cellIdMap[pi])
+    if (ci === undefined || cells.elevation[ci] <= seaLevelM || cells.lake[ci] || cells.ice[ci] > 1) continue
+    const spec = TREE_SPECIES[cells.biome[ci]]
+    if (!spec || spec.density <= 0) continue
+    best = spec
+    bestScore = score
+    // The rounded pixel already has a valid forest biome: stop at the first
+    // candidate that matches the bilinear neighbourhood's strongest signal.
+    if (px === rx && py === ry) break
+  }
+  return best
 }
 
 /** Tile ground span (km) from its radian rectangle, for footprint sizing. */
@@ -620,7 +733,12 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const channel = cells!
   const slope = new Float32Array(n)
   const grain = new Float32Array(n)
+  const canopy = new Float32Array(n)
+  const crown = new Float32Array(n)
+  const crownCoarse = new Float32Array(n)
   const footprint = tileSpanKm(job) / job.width
+  const crownFade = Math.min(1, 0.016 / Math.max(1e-6, footprint * 4))
+  const crownCoarseFade = Math.min(1, 0.055 / Math.max(1e-6, footprint * 4))
   const field = truth ?? exchange
   // Terrain ambient occlusion: concavity of the surface at two world-space
   // radii, sampled on a coarse tile grid and bilinearly lifted per pixel. It
@@ -715,7 +833,7 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
         fieldSurf[idx] = (s00 + s10 + s01 + s11) / 4
         const gxM = ((s10 + s11) - (s00 + s01)) / (2 * box)
         const gyM = ((s01 + s11) - (s00 + s10)) / (2 * box)
-        fieldSlope[idx] = Math.hypot(gxM, gyM) / 500
+        fieldSlope[idx] = Math.hypot(gxM, gyM) / 1000
       }
     }
     fieldU = new Float64Array(w)
@@ -741,7 +859,7 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
         for (const window of refined) {
           if (windowAtGradient(window, lon, lat, footprint, cosLat, grad)) {
             refinedH = grad[0]
-            slope[k] = Math.hypot(grad[1], grad[2]) / 500
+            slope[k] = Math.hypot(grad[1], grad[2]) / 1000
             break
           }
         }
@@ -777,7 +895,22 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       input.biomeRgb[k * 3] = rgb[0]
       input.biomeRgb[k * 3 + 1] = rgb[1]
       input.biomeRgb[k * 3 + 2] = rgb[2]
+      let cover = 0
+      let crownN = 0
+      let crownCoarseN = 0
       if (land) {
+        const baseDensity = forestBaseAt(lon, lat)
+        if (baseDensity > 0.005) {
+          cover = Math.max(0, Math.min(1, baseDensity * forestPatchKm(lon * lonKmScale, latKm)))
+          if (cover > 0.01) {
+            if (crownFade > 0.01) {
+              crownN = fbm2(lon * lonKmScale / 0.016 + 3.1, latKm / 0.016 - 8.4)
+            }
+            if (crownCoarseFade > 0.01) {
+              crownCoarseN = valueNoise(lon * lonKmScale / 0.055 + 41.3, latKm / 0.055 - 27.7)
+            }
+          }
+        }
         const mapCol = Math.max(0, Math.min(cellMapWidth - 1, Math.round((((lon + 180) % 360) + 360) % 360 / 360 * (cellMapWidth - 1))))
         const ci = byId.get(cellIdMap![mapRow * cellMapWidth + mapCol])
         if (ci !== undefined && channel.elevation[ci] > seaLevelM) {
@@ -785,6 +918,9 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
           input.iceM[k] = channel.ice[ci]
         }
       }
+      canopy[k] = cover
+      crown[k] = crownN
+      crownCoarse[k] = crownCoarseN
     }
   }
   const rgba = composeSurface(input)
@@ -803,7 +939,7 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       r *= mott; g *= mott; b *= mott
       // Rock on steep slopes, with grain variation in its tone.
       const sl = slope[k]
-      const rockMix = 0.75 * smooth((sl - 0.24) / 0.30)
+      const rockMix = 0.75 * smooth((sl - 0.42) / 0.40)
       if (rockMix > 0.001) {
         const tone = 1 + grainV * 0.12
         r = r * (1 - rockMix) + Math.max(0, Math.min(1, ROCK_R * tone)) * rockMix
@@ -812,13 +948,32 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       }
       // Coastal band: sandy low shore and a wet darker line at the waterline.
       const above = input.finalM[k] - seaLevelM
-      if (above < 8 && sl < 0.5) {
-        const sandMix = 0.5 * (1 - above / 8) * (1 - rockMix)
+      let sandMix = 0
+      if (above < 8 && sl < 0.45) {
+        sandMix = 0.5 * (1 - above / 8) * (1 - rockMix)
         r = r * (1 - sandMix) + SAND_R * (1 + grainV * 0.05) * sandMix
         g = g * (1 - sandMix) + SAND_G * (1 + grainV * 0.05) * sandMix
         b = b * (1 - sandMix) + SAND_B * (1 + grainV * 0.05) * sandMix
       }
       if (above < 1.6) { const wet = 1 - 0.18 * (1 - above / 1.6); r *= wet; g *= wet; b *= wet }
+      // Far forest canopy: the same forest density field that plants trees
+      // darkens and greens the ground beneath them, with a crown mottling that
+      // fades out as the tile footprint outgrows the 16 m crowns. This carries
+      // forest continuity to the horizon where individual trees are sub-pixel.
+      const cover = canopy[k]
+      if (cover > 0.01) {
+        const mix = cover * (1 - rockMix * 0.45) * (1 - sandMix * 0.5)
+        if (mix > 0.005) {
+          const cr = crown[k] * crownFade
+          const cc = crownCoarse[k] * crownCoarseFade
+          const shade = 1 - 0.24 * mix + (cr * 0.12 + cc * 0.10) * mix
+          r *= shade; g *= shade; b *= shade
+          const blend = 0.38 * mix
+          r = r * (1 - blend) + 0.13 * blend
+          g = g * (1 - blend) + 0.24 * blend
+          b = b * (1 - blend) + 0.09 * blend
+        }
+      }
       if (aoGrid) {
         const pi = k % w
         const pj = (k / w) | 0
@@ -1119,73 +1274,158 @@ function postStats(): void {
   self.postMessage({ type: 'stats', stats: { ...stats } })
 }
 
-/** Per-biome tree scatter spec: density (0..1), typical height (m), conifer. */
-const TREE_SPECIES: Record<string, { density: number; height: number; conifer: boolean }> = {
-  tropical_rainforest: { density: 0.95, height: 16, conifer: false },
-  tropical_seasonal_forest: { density: 0.8, height: 14, conifer: false },
-  tropical_savanna: { density: 0.22, height: 7, conifer: false },
-  temperate_rainforest: { density: 0.95, height: 15, conifer: true },
-  temperate_forest: { density: 0.85, height: 13, conifer: false },
-  temperate_grassland: { density: 0.07, height: 6, conifer: false },
-  boreal_forest: { density: 0.8, height: 12, conifer: true },
-  taiga: { density: 0.65, height: 11, conifer: true },
-  tundra: { density: 0.03, height: 4, conifer: true },
-  boreal_shrubland: { density: 0.14, height: 4, conifer: true },
-  alpine: { density: 0.02, height: 4, conifer: true },
-  tropical_desert: { density: 0, height: 0, conifer: false },
-  temperate_desert: { density: 0, height: 0, conifer: false },
-  polar_ice: { density: 0, height: 0, conifer: false },
-  ice: { density: 0, height: 0, conifer: false },
+/** World-anchored vegetation cell sizes: 15 m for the main tree disk, 60 m for
+ *  far cluster silhouettes. Fixed sizes keep every tree's position, size and
+ *  tint identical across rebuilds and layers. */
+const VEG_CELL_KM = 0.015
+const VEG_FAR_CELL_KM = 0.06
+
+/** Height and local surface slope (dimensionless tan) under a tree. Refined
+ *  windows use their own gradient; unrefined ground samples the truth/
+ *  exchange field. The slope drives how far the tree base is embedded into
+ *  the ground so a vertical billboard still meets a hillside cleanly. */
+const treeGradScratch = new Float64Array(3)
+function treeGroundAt(
+  refined: RefinedWindow[], lon: number, lat: number, cubic: boolean, cosLat: number,
+): { h: number; slope: number } {
+  if (refined.length) {
+    for (const window of refined) {
+      const h = windowAt(window, lon, lat, 0, cubic)
+      if (!Number.isFinite(h)) continue
+      let slope = 0
+      if (windowAtGradient(window, lon, lat, 0, cosLat, treeGradScratch)) {
+        slope = Math.hypot(treeGradScratch[1], treeGradScratch[2]) / 1000
+      }
+      return { h, slope }
+    }
+  }
+  const h = smoothHeight(lon, lat, cubic ? 0.03 : 0.05)
+  const field = truth ?? exchange
+  let slope = 0
+  if (field) {
+    const dKm = 0.018
+    const dLat = dKm / KM_PER_DEG_LAT
+    const dLon = dKm / (KM_PER_DEG_LON * Math.max(0.05, cosLat))
+    const hE = field.at(lon + dLon, lat)
+    const hW = field.at(lon - dLon, lat)
+    const hN = field.at(lon, lat + dLat)
+    const hS = field.at(lon, lat - dLat)
+    slope = Math.hypot((hE - hW) / (2 * dKm), (hN - hS) / (2 * dKm)) / 1000
+  }
+  return { h, slope }
 }
 
-/** Deterministic tree scatter in a disk on a world-anchored cell grid: one
- *  jittered tree per cell, accepted by biome density with a fixed integer hash.
- *  The cell size is snapped to 1.5x steps from the view radius so camera motion
- *  within a zoom band reuses identical trees (common cells keep the same tree,
- *  position, size and tint) instead of reshuffling the whole forest; the tree
- *  budget is bounded by the cell count (~count) without global downsampling.
- *  Output 6 floats per tree: lonDeg, latDeg, heightM, scaleM (tree height),
- *  kind (0 broadleaf / 1 conifer), tint (-1..1). */
-function vegetationScatter(lat: number, lon: number, radiusKm: number, count: number, refined: RefinedWindow[] = []): Float32Array {
-  if (!cells || !cellIdMap) return new Float32Array(0)
-  const target = Math.max(1, Math.floor(count))
+/** Deterministic tree scatter on world-anchored cell grids.
+ *  - Main disk: every cell inside `fullRadiusKm` at full density; beyond it the
+ *    acceptance thins as (fullRadius/d)^1.5 up to `midRadiusKm`.
+ *  - Far band: a separate 75 m grid of cluster silhouettes from 0.78*midRadius
+ *    out to `farRadiusKm`, ramping in to blend with the fading mid ring and
+ *    decaying with distance.
+ *  Cover reads the shared forest field (biome density x patch noise) used by
+ *  the imagery canopy shading, so planted trees and painted canopy agree.
+ *  Output 6 floats per tree: lonDeg, latDeg, heightM, sizeM, kind, tint;
+ *  kinds 0-4 CommonTree_1..5, 5-9 Pine_1..5, 10/11 far cluster cards. */
+function vegetationScatter(
+  job: Extract<InMessage, { type: 'vegetation' }>, refined: RefinedWindow[] = [],
+): Float32Array {
+  if (!cells || !cellIdMap || !forestField) return new Float32Array(0)
+  const lat = job.lat
+  const lon = job.lon
   const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180))
-  // World-anchored square cells (degrees): snap the cell size up by 1.5x steps
-  // so the disk holds at most ~target cells while staying stable across moves.
-  const rawCellKm = Math.max(0.001, radiusKm) * Math.sqrt(Math.PI / target)
-  const baseKm = 0.01
-  const step = Math.max(1, Math.ceil(Math.log(rawCellKm / baseKm) / Math.log(1.5)))
-  const cellKm = baseKm * Math.pow(1.5, step)
-  const cellDeg = cellKm / ((KM_PER_DEG_LAT + KM_PER_DEG_LON) / 2)
-  const rLat = radiusKm / KM_PER_DEG_LAT
-  const rLon = radiusKm / (KM_PER_DEG_LON * cosLat)
+  const cellDeg = VEG_CELL_KM / ((KM_PER_DEG_LAT + KM_PER_DEG_LON) / 2)
+  const midRadiusKm = Math.max(0.1, job.midRadiusKm ?? 2)
+  const fullRadiusKm = Math.max(0.05, job.fullRadiusKm ?? 0.65)
+  const farRadiusKm = Math.max(midRadiusKm, job.farRadiusKm ?? 6)
+  const all: number[] = []
+  const rLat = midRadiusKm / KM_PER_DEG_LAT
+  const rLon = midRadiusKm / (KM_PER_DEG_LON * cosLat)
   const i0 = Math.floor((lat - rLat) / cellDeg)
   const i1 = Math.floor((lat + rLat) / cellDeg)
   const j0 = Math.floor((lon - rLon) / cellDeg)
   const j1 = Math.floor((lon + rLon) / cellDeg)
-  const all: number[] = []
   for (let gi = i0; gi <= i1; gi++) {
+    const cLat = (gi + 0.5) * cellDeg
+    const cdx = (cLat - lat) * KM_PER_DEG_LAT
     for (let gj = j0; gj <= j1; gj++) {
+      const cLon = (gj + 0.5) * cellDeg
+      const cdy = (cLon - lon) * KM_PER_DEG_LON * cosLat
+      if (cdx * cdx + cdy * cdy > (midRadiusKm + VEG_CELL_KM) * (midRadiusKm + VEG_CELL_KM)) continue
       const jitterLat = 0.15 + 0.7 * (hash2(gi * 7 + 1, gj * 3 + 2) * 0.5 + 0.5)
       const jitterLon = 0.15 + 0.7 * (hash2(gi * 11 + 5, gj * 13 + 7) * 0.5 + 0.5)
       const pLat = clampLat((gi + jitterLat) * cellDeg)
       const pLon = (gj + jitterLon) * cellDeg
       const dx = (pLat - lat) * KM_PER_DEG_LAT
       const dy = (pLon - lon) * KM_PER_DEG_LON * cosLat
-      if (dx * dx + dy * dy > radiusKm * radiusKm) continue
-      const mapRow = Math.max(0, Math.min(cellMapHeight - 1, Math.round((90 - pLat) / 180 * (cellMapHeight - 1))))
-      const mapCol = Math.max(0, Math.min(cellMapWidth - 1, Math.round((((pLon + 180) % 360) + 360) % 360 / 360 * (cellMapWidth - 1))))
-      const ci = byId.get(cellIdMap[mapRow * cellMapWidth + mapCol])
-      if (ci === undefined || cells.elevation[ci] <= seaLevelM || cells.lake[ci] || cells.ice[ci] > 1) continue
-      const spec = TREE_SPECIES[cells.biome[ci]]
-      if (!spec || spec.density <= 0) continue
+      const d2 = dx * dx + dy * dy
+      if (d2 > midRadiusKm * midRadiusKm) continue
+      const d = Math.sqrt(d2)
+      let weight = 1
+      if (d > fullRadiusKm) weight = Math.pow(fullRadiusKm / d, 1.0)
       const accept = hash2(gi * 11 + 3, gj * 17 + 5) * 0.5 + 0.5
-      if (accept > spec.density) continue
-      let height = refined.length ? refinedAt(refined, pLon, pLat, 0, true) : NaN
-      if (!Number.isFinite(height)) height = smoothHeight(pLon, pLat, 0.03)
-      const size = spec.height * (0.72 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.6)
+      if (accept > weight) continue
+      const cover = forestCoverAt(pLon, pLat)
+      if (cover <= 0 || accept > cover * weight) continue
+      const spec = forestSpecAt(pLon, pLat)
+      if (!spec || !spec.models.length) continue
+      const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
+      let size = spec.height * (0.68 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.64)
+      // Embed the base into hillsides so the vertical card meets the slope;
+      // grow `size` by the same depth so the crown keeps its height.
+      const embed = Math.min(size * 0.32, 0.16 + size * 0.24 * Math.min(2.2, ground.slope))
+      size += embed
+      const height = ground.h - embed
+      const form = hash2(gi * 29 + 11, gj * 31 + 19) * 0.5 + 0.5
+      const pick = Math.min(spec.models.length - 1, Math.floor(form * spec.models.length))
+      const kind = spec.models[pick]
       const tint = hash2(gi * 23 + 13, gj * 29 + 17)
-      all.push(pLon, pLat, height, size, spec.conifer ? 1 : 0, tint)
+      all.push(pLon, pLat, height, size, kind, tint)
+    }
+  }
+  if (farRadiusKm > midRadiusKm) {
+    const farDeg = VEG_FAR_CELL_KM / ((KM_PER_DEG_LAT + KM_PER_DEG_LON) / 2)
+    const innerKm = midRadiusKm * 0.78
+    const fLat = farRadiusKm / KM_PER_DEG_LAT
+    const fLon = farRadiusKm / (KM_PER_DEG_LON * cosLat)
+    const fi0 = Math.floor((lat - fLat) / farDeg)
+    const fi1 = Math.floor((lat + fLat) / farDeg)
+    const fj0 = Math.floor((lon - fLon) / farDeg)
+    const fj1 = Math.floor((lon + fLon) / farDeg)
+    for (let gi = fi0; gi <= fi1; gi++) {
+      const cLat = (gi + 0.5) * farDeg
+      const cdx = (cLat - lat) * KM_PER_DEG_LAT
+      for (let gj = fj0; gj <= fj1; gj++) {
+        const cLon = (gj + 0.5) * farDeg
+        const cdy = (cLon - lon) * KM_PER_DEG_LON * cosLat
+        const cd2 = cdx * cdx + cdy * cdy
+        if (cd2 < (innerKm - VEG_FAR_CELL_KM) * (innerKm - VEG_FAR_CELL_KM)
+          || cd2 > (farRadiusKm + VEG_FAR_CELL_KM) * (farRadiusKm + VEG_FAR_CELL_KM)) continue
+        const sx = gi * 17 + 401
+        const sy = gj * 13 + 233
+        const jitterLat = 0.12 + 0.76 * (hash2(sx + 1, sy + 2) * 0.5 + 0.5)
+        const jitterLon = 0.12 + 0.76 * (hash2(sx + 5, sy + 7) * 0.5 + 0.5)
+        const pLat = clampLat((gi + jitterLat) * farDeg)
+        const pLon = (gj + jitterLon) * farDeg
+        const dx = (pLat - lat) * KM_PER_DEG_LAT
+        const dy = (pLon - lon) * KM_PER_DEG_LON * cosLat
+        const d = Math.hypot(dx, dy)
+        if (d < innerKm || d > farRadiusKm) continue
+        const ramp = smoothstepRange(innerKm, midRadiusKm * 1.05, d)
+        const decay = Math.pow(Math.max(0.05, midRadiusKm * 0.9) / Math.max(d, midRadiusKm * 0.9), 1.0)
+        const weight = ramp * decay
+        const accept = hash2(gi * 23 + 7, gj * 29 + 3) * 0.5 + 0.5
+        if (accept > weight) continue
+        const cover = forestCoverAt(pLon, pLat)
+        if (cover <= 0 || accept > cover * weight) continue
+        const spec = forestSpecAt(pLon, pLat)
+        if (!spec || !spec.models.length) continue
+        const ground = treeGroundAt(refined, pLon, pLat, false, cosLat)
+        let size = spec.height * (0.8 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.5)
+        const embed = Math.min(size * 0.3, 0.2 + size * 0.22 * Math.min(2.2, ground.slope))
+        size += embed
+        const height = ground.h - embed
+        const tint = hash2(gi * 23 + 13, gj * 29 + 17)
+        all.push(pLon, pLat, height, size, spec.conifer ? 11 : 10, tint)
+      }
     }
   }
   return Float32Array.from(all)
@@ -1282,7 +1522,8 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       return
     }
     if (message.type === 'vegetation') {
-      const rAng = message.radiusKm / radiusKm
+      const scatterKm = Math.max(0.1, message.midRadiusKm ?? 2)
+      const rAng = scatterKm / radiusKm
       const cosL = Math.max(0.05, Math.cos(message.lat * Math.PI / 180))
       const rect = {
         x: 0, y: 0, level: 0, width: 256, height: 256,
@@ -1291,7 +1532,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
         id: message.id, type: 'heights' as const,
       }
       const refined = await refinedWindows(rect)
-      const trees = vegetationScatter(message.lat, message.lon, message.radiusKm, message.count, refined)
+      const trees = vegetationScatter(message, refined)
       const buffer = trees.buffer as ArrayBuffer
       postWithTransfer({ type: 'result', id: message.id, kind: 'vegetation', buffer }, [buffer])
       return

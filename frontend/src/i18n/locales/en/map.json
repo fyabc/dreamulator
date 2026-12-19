@@ -1304,9 +1304,10 @@
       "agl": "AGL",
       "hdg": "hdg",
       "pitch": "pitch",
-      "alt": "alt"
+      "alt": "alt",
+      "altitude": "alt"
     },
-    "posHint": "Camera position and view: longitude, latitude, height above ground, heading, pitch",
+    "posHint": "Camera position and view: longitude, latitude, altitude, height above ground, heading, pitch",
     "firstPerson": "First person",
     "firstPersonHint": "Return to first person (V): switch from orbit to hover in place",
     "skyNoSpinAxis": "True sky and time axis unavailable: this body has no authored spin-axis azimuth (spin_axis_ecliptic_longitude_deg); the ephemeris refuses to guess.",
