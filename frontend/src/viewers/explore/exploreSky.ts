@@ -115,6 +115,7 @@ export class ExploreSkyRenderer {
   private savedDynamicAtmosphereLightingFromSun = false
   private savedLightingFadeOut = 0
   private savedLightingFadeIn = 0
+  private savedShadowMapEnabled = false
   private savedLight: Viewer['scene']['light'] | undefined
   private savedBackgroundColor = Color.BLACK.clone()
   private savedColorsCaptured = false
@@ -153,6 +154,7 @@ export class ExploreSkyRenderer {
     this.savedDynamicAtmosphereLightingFromSun = scene.globe.dynamicAtmosphereLightingFromSun
     this.savedLightingFadeOut = scene.globe.lightingFadeOutDistance
     this.savedLightingFadeIn = scene.globe.lightingFadeInDistance
+    this.savedShadowMapEnabled = scene.shadowMap.enabled
     this.savedLight = scene.light
     this.savedBackgroundColor = Color.clone(scene.backgroundColor)
   }
@@ -176,6 +178,7 @@ export class ExploreSkyRenderer {
     scene.globe.dynamicAtmosphereLightingFromSun = this.savedDynamicAtmosphereLightingFromSun
     scene.globe.lightingFadeOutDistance = this.savedLightingFadeOut
     scene.globe.lightingFadeInDistance = this.savedLightingFadeIn
+    scene.shadowMap.enabled = this.savedShadowMapEnabled
     if (this.savedLight) scene.light = this.savedLight
     scene.backgroundColor = Color.clone(this.savedBackgroundColor)
   }
@@ -248,6 +251,8 @@ export class ExploreSkyRenderer {
       // must hold at every altitude, so keep the lighting fade fully applied.
       scene.globe.lightingFadeOutDistance = 0
       scene.globe.lightingFadeInDistance = 1
+      // Terrain self-shadowing is only meaningful with the real sun light.
+      scene.shadowMap.enabled = true
     }
 
     // Background starfield: rebuild only when the catalogue itself changes.

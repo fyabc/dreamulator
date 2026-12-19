@@ -20,7 +20,7 @@ import {
   BillboardCollection, BlendingState, BoundingSphere, Cartesian3, Color, ComponentDatatype, DistanceDisplayCondition,
   GeographicProjection, Geometry, GeometryAttribute, GeometryInstance, Globe, HorizontalOrigin,
   Material, MaterialAppearance, Math as CesiumMath, Matrix4, NearFarScalar, Primitive, PrimitiveType,
-  SkyAtmosphere, SkyBox, Transforms, VerticalOrigin, Viewer,
+  ShadowMode, SkyAtmosphere, SkyBox, Transforms, VerticalOrigin, Viewer,
 } from 'cesium'
 import { api, API_BASE } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
@@ -353,6 +353,21 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       if (scene.skyAtmosphere) scene.skyAtmosphere.show = scatteringMix(entry.pressureAtm) > 0.02
       if (scene.sun) scene.sun.show = false
       if (scene.moon) scene.moon.show = false
+      // Terrain self-shadowing with a single 2048² cascade (the engine default
+      // runs 4 cascades, which halves ground frame rate on integrated GPUs).
+      // Enabled only while the real sky supplies the sun light (ExploreSkyRenderer).
+      scene.shadowMap.softShadows = false
+      scene.shadowMap.size = 2048
+      scene.shadowMap.maximumDistance = 3000
+      {
+        const sm = scene.shadowMap as unknown as {
+          _numberOfCascades: number; _passes: unknown[]; _debugCascadeFrustums: unknown[]
+        }
+        sm._numberOfCascades = 1
+        sm._passes = [sm._passes[0]]
+        sm._debugCascadeFrustums = [sm._debugCascadeFrustums[0]]
+      }
+      scene.globe.shadows = ShadowMode.ENABLED
       // Near-ground fog doubles as atmospheric perspective: distant ridges fade
       // into the sky-lit haze. The FOG shader variant compiles during the hidden
       // low-altitude warm-up render, so later landing/detail tiles reuse it.

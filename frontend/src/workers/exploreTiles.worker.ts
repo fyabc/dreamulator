@@ -712,9 +712,19 @@ async function refinedWindows(job: TileMessage, waitRefine = false): Promise<Ref
   return windows
 }
 
-/** Bilinear value plus terrain gradient (m per km east/north) from one window
- *  sample. Used by imagery so fully refined pixels get their slope from the
- *  refined surface directly instead of four extra truth-field samples. */
+/** Derivative of the Catmull-Rom cubic with respect to t (unit sample spacing). */
+function catmullRomDeriv(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const c1 = -p0 + p2
+  const c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3
+  const c3 = -p0 + 3 * p1 - 3 * p2 + p3
+  return 0.5 * (c1 + 2 * c2 * t + 3 * c3 * t * t)
+}
+
+/** Cubic value plus terrain gradient (m per km east/north) from one window
+ *  sample. Catmull-Rom keeps the slope continuous across DEM cell boundaries,
+ *  so neither vertex normals nor slope-driven surface colour show the refined
+ *  grid as flat facets. Used by imagery and terrain normals so refined pixels
+ *  get their slope from the refined surface directly. */
 function windowAtGradient(
   window: RefinedWindow, lon: number, lat: number, footprintKm: number, cosLat: number, out: Float64Array,
 ): boolean {
@@ -741,23 +751,102 @@ function windowAtGradient(
   if (col < 0 || row < 0 || col > mip.width - 1 || row > mip.height - 1) return false
   const x0 = Math.floor(col)
   const y0 = Math.floor(row)
-  const x1 = Math.min(mip.width - 1, x0 + 1)
-  const y1 = Math.min(mip.height - 1, y0 + 1)
   const tx = col - x0
   const ty = row - y0
   const mw = mip.width
-  const v00 = mip.values[y0 * mw + x0]
-  const v10 = mip.values[y0 * mw + x1]
-  const v01 = mip.values[y1 * mw + x0]
-  const v11 = mip.values[y1 * mw + x1]
-  out[0] = (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty
-  const dCol = (v10 - v00) * (1 - ty) + (v11 - v01) * ty
-  const dRow = (v01 - v00) * (1 - tx) + (v11 - v10) * tx
-  const dLonDeg = dCol * (mip.width - 1) / (2 * halfLon)
-  const dRowStep = dRow * (mip.height - 1) / (2 * halfLat)
+  const mh = mip.height
+  const xm1 = x0 > 0 ? x0 - 1 : 0
+  const x1 = x0
+  const x2 = x0 + 1 < mw ? x0 + 1 : mw - 1
+  const x3 = x2 + 1 < mw ? x2 + 1 : mw - 1
+  const ym1 = y0 > 0 ? y0 - 1 : 0
+  const y1 = y0
+  const y2 = y0 + 1 < mh ? y0 + 1 : mh - 1
+  const y3 = y2 + 1 < mh ? y2 + 1 : mh - 1
+  const at = (x: number, y: number) => mip.values[y * mw + x]
+  const a0 = at(xm1, ym1), a1 = at(x1, ym1), a2 = at(x2, ym1), a3 = at(x3, ym1)
+  const b0 = at(xm1, y1), b1 = at(x1, y1), b2 = at(x2, y1), b3 = at(x3, y1)
+  const c0 = at(xm1, y2), c1 = at(x1, y2), c2 = at(x2, y2), c3 = at(x3, y2)
+  const d0 = at(xm1, y3), d1 = at(x1, y3), d2 = at(x2, y3), d3 = at(x3, y3)
+  const r0 = catmullRom(a0, a1, a2, a3, tx)
+  const r1 = catmullRom(b0, b1, b2, b3, tx)
+  const r2 = catmullRom(c0, c1, c2, c3, tx)
+  const r3 = catmullRom(d0, d1, d2, d3, tx)
+  const dr0 = catmullRomDeriv(a0, a1, a2, a3, tx)
+  const dr1 = catmullRomDeriv(b0, b1, b2, b3, tx)
+  const dr2 = catmullRomDeriv(c0, c1, c2, c3, tx)
+  const dr3 = catmullRomDeriv(d0, d1, d2, d3, tx)
+  out[0] = catmullRom(r0, r1, r2, r3, ty)
+  const dLonDeg = catmullRom(dr0, dr1, dr2, dr3, ty) * (mip.width - 1) / (2 * halfLon)
+  // d(value)/d(row) is negated because row grows southward.
+  const dRowStep = -catmullRomDeriv(r0, r1, r2, r3, ty) * (mip.height - 1) / (2 * halfLat)
   out[1] = dLonDeg / (KM_PER_DEG_LON * cosLat)
-  out[2] = -dRowStep / KM_PER_DEG_LAT
+  out[2] = dRowStep / KM_PER_DEG_LAT
   return true
+}
+
+/** Continuous weight of refinement coverage at a point, feathered inward from
+ *  window edges so the procedural coarse-detail fill crossfades instead of
+ *  switching off abruptly at the refined-window boundary. */
+function refinedDetailBlend(windows: RefinedWindow[], lon: number, lat: number, cosLat: number): number {
+  const FEATHER_KM = 1.5
+  let best = 0
+  for (const window of windows) {
+    let dLon = lon - window.centerLon
+    if (dLon > 180) dLon -= 360
+    if (dLon < -180) dLon += 360
+    const dLat = lat - window.centerLat
+    if (Math.abs(dLon) > window.halfLon || Math.abs(dLat) > window.halfLat) continue
+    const edgeKm = Math.min(
+      (window.halfLon - Math.abs(dLon)) * KM_PER_DEG_LON * cosLat,
+      (window.halfLat - Math.abs(dLat)) * KM_PER_DEG_LAT,
+    )
+    const w = smoothstepRange(0, FEATHER_KM, edgeKm)
+    if (w > best) best = w
+    if (best >= 1) break
+  }
+  return best
+}
+
+const terrainGradScratch = new Float64Array(3)
+
+/** Terrain slope (dimensionless dh/dEast, dh/dNorth) at a point from the
+ *  refined window (or the truth field at source-pixel scale), crossfaded over
+ *  the refinement feather band. The cubic sample matches the vertex heights
+ *  and the mip follows the vertex footprint, so normals are smooth across DEM
+ *  cells and do not alias on coarse terrain tiles. */
+function terrainGradientAt(
+  windows: RefinedWindow[], lonDeg: number, latDeg: number, cosLat: number,
+  footprintKm: number, out: Float64Array,
+): void {
+  const blend = windows.length ? refinedDetailBlend(windows, lonDeg, latDeg, cosLat) : 0
+  let rE = 0, rN = 0, hasRefined = false
+  if (blend > 0.001) {
+    for (const window of windows) {
+      if (windowAtGradient(window, lonDeg, latDeg, footprintKm, cosLat, terrainGradScratch)) {
+        rE = terrainGradScratch[1] / 1000
+        rN = terrainGradScratch[2] / 1000
+        hasRefined = true
+        break
+      }
+    }
+  }
+  const rb = hasRefined ? blend : 0
+  let cE = 0, cN = 0
+  if (rb < 0.999) {
+    const dKm = Math.max(sourcePixelKm, 0.1)
+    const dLatDeg = dKm / KM_PER_DEG_LAT
+    const dLonDeg = dKm / (KM_PER_DEG_LON * Math.max(0.05, cosLat))
+    const hE = smoothHeight(lonDeg + dLonDeg, latDeg, dKm)
+    const hW = smoothHeight(lonDeg - dLonDeg, latDeg, dKm)
+    const hN = smoothHeight(lonDeg, latDeg + dLatDeg, dKm)
+    const hS = smoothHeight(lonDeg, latDeg - dLatDeg, dKm)
+    const twoDm = 2 * dKm * 1000
+    cE = (hE - hW) / twoDm
+    cN = (hN - hS) / twoDm
+  }
+  out[0] = cE * (1 - rb) + rE * rb
+  out[1] = cN * (1 - rb) + rN * rb
 }
 
 function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprintKm = 0, cubic = false): number {
@@ -1221,7 +1310,6 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   const R = radiusKm * 1000
   const dLonStep = (job.east - job.west) / (cols - 1)
   const dLatStep = (job.north - job.south) / (rows - 1)
-  const dyN = R * dLatStep
   const footprintKm = tileSpanKm(job) / Math.max(1, cols - 1)
 
   const rowLatDeg = new Float64Array(rows)
@@ -1252,7 +1340,12 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   // Procedural micro-relief for unrefined ground (normals only, heights are
   // not moved): two world-space noise octaves, faded out as the vertex spacing
   // can no longer resolve them, and skipped where refinement covers the surface.
-  const fadeFor = (wl: number) => Math.max(0, Math.min(1, (wl * 0.35 - footprintKm) / (wl * 0.2)))
+  // Smoothstep fade as the vertex spacing outgrows an octave's wavelength, so
+  // procedural normal detail eases out across zoom levels instead of stepping.
+  const fadeFor = (wl: number) => {
+    const t = Math.max(0, Math.min(1, (wl * 0.75 - footprintKm) / (wl * 0.375)))
+    return t * t * (3 - 2 * t)
+  }
   const octaves = [
     { wl: 1.8, amp: 50, ox: 4.1, oy: -7.3, fade: fadeFor(1.8) },
     { wl: 0.55, amp: 20, ox: -11.2, oy: 29.4, fade: fadeFor(0.55) },
@@ -1296,17 +1389,17 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
         waterMask[k] = 255
       }
 
-      const iL = i > 0 ? i - 1 : i
-      const iR = i < cols - 1 ? i + 1 : i
-      const dxE = Math.max(1, iR - iL) * dLonStep * R * cosMetric
-      let dE = (grid[j * cols + iR] - grid[j * cols + iL]) / dxE
-      const jN = j > 0 ? j - 1 : j
-      const jS = j < rows - 1 ? j + 1 : j
-      let dN = (grid[jN * cols + i] - grid[jS * cols + i]) / (Math.max(1, jS - jN) * dyN)
-
       const lonDeg = colLonDeg[i]
+      const refineBlend = refined.length
+        ? refinedDetailBlend(refined, lonDeg, latDeg, cosMetric) : 0
+      let dE = 0
+      let dN = 0
+      if (h > 0.001) {
+        terrainGradientAt(refined, lonDeg, latDeg, cosMetric, footprintKm, terrainGradScratch)
+        dE = terrainGradScratch[0]
+        dN = terrainGradScratch[1]
+      }
       if (h > 2 && detailActive) {
-        const isRefined = refined.length ? Number.isFinite(refinedAt(refined, lonDeg, latDeg, footprintKm)) : false
         const xKm = lonDeg * KM_PER_DEG_LON * cosMetric
         const yKm = latKm
         const landBoost = Math.min(1, h / 10)
@@ -1314,13 +1407,16 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
           if (oct.fade <= 0.001) continue
           // Coarse detail fills unrefined ground only; the finest octave is
           // below both refinement tiers' resolution and stays everywhere.
-          if (isRefined && oct.wl > 0.3) continue
+          // Near refinement edges the coarse octaves crossfade out over 1.5 km.
+          const coverage = oct.wl > 0.3 ? 1 - refineBlend : 1
+          if (coverage <= 0.001) continue
           const e = (detailField(xKm + deltaKm, yKm, oct.wl, oct.amp, oct.ox, oct.oy)
             - detailField(xKm - deltaKm, yKm, oct.wl, oct.amp, oct.ox, oct.oy)) / twoDeltaM
           const n0 = (detailField(xKm, yKm + deltaKm, oct.wl, oct.amp, oct.ox, oct.oy)
             - detailField(xKm, yKm - deltaKm, oct.wl, oct.amp, oct.ox, oct.oy)) / twoDeltaM
-          dE += e * oct.fade * landBoost
-          dN += n0 * oct.fade * landBoost
+          const amp = oct.fade * coverage * landBoost
+          dE += e * amp
+          dN += n0 * amp
         }
       }
 
