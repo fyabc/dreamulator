@@ -23,7 +23,6 @@ from dreamulator.world_parameters import grid_engine
 from dreamulator.world_snapshot import export_snapshot, restore_snapshot
 
 
-
 @pytest.fixture
 def world(tmp_path: Path) -> Path:
     world = WorldManager(tmp_path / "original").create_world("snapshot-test", seed=42)

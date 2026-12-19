@@ -947,9 +947,15 @@ def sky_ephemeris(
         solar_day_days=float(solar_day) if solar_day is not None else None,
         spin_source=frame.spin_source,
         ecliptic_to_enu=[
-            frame.east[0], frame.east[1], frame.east[2],
-            frame.north[0], frame.north[1], frame.north[2],
-            frame.up[0], frame.up[1], frame.up[2],
+            frame.east[0],
+            frame.east[1],
+            frame.east[2],
+            frame.north[0],
+            frame.north[1],
+            frame.north[2],
+            frame.up[0],
+            frame.up[1],
+            frame.up[2],
         ],
         targets=rows,
     )
