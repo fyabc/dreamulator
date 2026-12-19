@@ -17,8 +17,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
-  BillboardCollection, Cartesian3, Color, DistanceDisplayCondition, GeographicProjection, Globe,
-  HorizontalOrigin, Math as CesiumMath, NearFarScalar, SkyAtmosphere, SkyBox, VerticalOrigin, Viewer,
+  BillboardCollection, BlendingState, BoundingSphere, Cartesian3, Color, ComponentDatatype, DistanceDisplayCondition,
+  GeographicProjection, Geometry, GeometryAttribute, GeometryInstance, Globe, HorizontalOrigin,
+  Material, MaterialAppearance, Math as CesiumMath, Matrix4, NearFarScalar, Primitive, PrimitiveType,
+  SkyAtmosphere, SkyBox, Transforms, VerticalOrigin, Viewer,
 } from 'cesium'
 import { api, API_BASE } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
@@ -39,7 +41,9 @@ import { useSkyTime } from '../sky/useSkyTime'
 import type { SkyCatalog } from '../sky/types'
 import type { MapMetadata } from '../map/types'
 import { truthPalette } from '../packs/useRegionElevationSource'
-import { TREE_SPRITE_URLS } from './treeSprites'
+import {
+  TREE_CLUSTER_SPRITE_OFFSET, TREE_SPRITE_URLS, treeSpriteIndex,
+} from './treeSprites'
 
 const CELL_MAP_WIDTH = 2048
 const CELL_MAP_HEIGHT = 1024
@@ -52,6 +56,65 @@ const TREE_BILLBOARD_H = 128
 const CLUSTER_BILLBOARD_W = 150
 const CLUSTER_BILLBOARD_H = 100
 const TREE_CLUSTER_MIN_KIND = 10
+const TREE_STRIDE = 9
+
+/** Shared soft ground-shadow quad assets reused by every near tree: a
+ *  sun-stretched directional cast shadow and a tiny night contact patch. */
+interface TreeShadowAsset { geometry: Geometry; appearance: MaterialAppearance }
+let treeShadowAssets: { directional: TreeShadowAsset; contact: TreeShadowAsset } | null = null
+function getTreeShadowAssets() {
+  if (treeShadowAssets) return treeShadowAssets
+  const positions = new Float64Array([
+    -0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0,
+  ])
+  const st = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1])
+  const geometry = new Geometry({
+    attributes: {
+      position: new GeometryAttribute({
+        componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: positions,
+      }),
+      st: new GeometryAttribute({
+        componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: st,
+      }),
+    } as unknown as Geometry['attributes'],
+    indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+    primitiveType: PrimitiveType.TRIANGLES,
+    boundingSphere: BoundingSphere.fromVertices(Array.from(positions)),
+  })
+  const makeAsset = (stops: Array<[number, string]>): TreeShadowAsset => {
+    const c = document.createElement('canvas')
+    c.width = 64
+    c.height = 64
+    const ctx = c.getContext('2d')!
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30)
+    for (const [offset, color] of stops) g.addColorStop(offset, color)
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 64, 64)
+    const appearance = new MaterialAppearance({
+      material: Material.fromType('Image', { image: c.toDataURL() }),
+      materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
+      flat: true,
+      translucent: false,
+    })
+    // Render in the opaque pass (with explicit alpha blending and no depth
+    // write) so the tree cards always cover their own ground shadow. In the
+    // translucent pass the blob blends over the opaque trunk of an embedded
+    // card and visually cuts the root off the tree.
+    appearance.isTranslucent = () => false
+    appearance.getRenderState = () => ({
+      depthTest: { enabled: true },
+      depthMask: false,
+      blending: BlendingState.ALPHA_BLEND,
+      polygonOffset: { enabled: true, factor: -1, units: -2 },
+    })
+    return { geometry, appearance }
+  }
+  treeShadowAssets = {
+    directional: makeAsset([[0, 'rgba(0,0,0,0.32)'], [0.55, 'rgba(0,0,0,0.13)'], [1, 'rgba(0,0,0,0)']]),
+    contact: makeAsset([[0, 'rgba(0,0,0,0.26)'], [0.55, 'rgba(0,0,0,0.1)'], [1, 'rgba(0,0,0,0)']]),
+  }
+  return treeShadowAssets
+}
 
 export interface CesiumExploreProps {
   world: string
@@ -371,7 +434,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         const warmPos = Cartesian3.fromDegrees(entry.lon, aheadLat, Math.max(0, warmupGroundM + 2), ellipsoid)
         const warmBills = new BillboardCollection({ scene })
         treeImageUrls.forEach((image, i) => {
-          const isCluster = i >= TREE_CLUSTER_MIN_KIND
+          const isCluster = i >= TREE_CLUSTER_SPRITE_OFFSET
           const hUnits = isCluster ? CLUSTER_BILLBOARD_H : TREE_BILLBOARD_H
           warmBills.add({
             image, position: warmPos,
@@ -489,13 +552,17 @@ export default function CesiumExplore(props: CesiumExploreProps) {
 
       // Vegetation (P2 natural terrain): one billboard layer renders the whole
       // forest from the camera to the horizon. The worker scatters
-      // world-anchored trees (Quaternius CommonTree/Pine sprites) and far
-      // three-tree cluster cards; the double-buffered layer is built in
-      // frame-budgeted chunks so camera movement keeps the previous forest
-      // visible until the next one is complete.
+      // world-anchored trees (two-azimuth Quaternius CommonTree/Pine sprites)
+      // and far three-tree cluster cards; near trees also receive a slope-
+      // aligned soft ground-contact shadow. The double-buffered layer is built
+      // in frame-budgeted chunks, with a distance-prioritized total instance
+      // cap so large high-altitude radii stay within budget.
       const treeEllipsoid = scene.globe.ellipsoid
       const TREE_FULL_KM = 0.65
       const TREE_MAX_AGL_M = 3200
+      const TREE_MAX_INSTANCES = 22000
+      const SHADOW_RADIUS_M = 750
+      const SHADOW_CHUNK = 700
       const TREE_SPRITE_CONTENT = 0.8984 // 460 px tree height in the 512 px card
       const TREE_SPRITE_BASE_LIFT = 0.043 // 22 px transparent margin under the base
       const treeHash = (lon: number, lat: number, salt: number): number => {
@@ -511,11 +578,152 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           1,
         )
       }
+      const shadowAssets = getTreeShadowAssets()
+      const SHADOW_STRIDE = 7
+      const SHADOW_LIFT_M = 0.08
+      const SHADOW_SUN_COS = Math.cos(0.35 * Math.PI / 180)
+      const SHADOW_MIN_INTERVAL_MS = 350
+      const SHADOW_PROBE_MS = 180
+      // Local ENU direction toward the sun when the world has no active sky
+      // ephemeris (static daylight; shadows fall to the north-west).
+      const FALLBACK_SUN_E = 0.45
+      const FALLBACK_SUN_N = -0.45
+      const FALLBACK_SUN_U = 0.77
 
       let billActive: BillboardCollection | null = null
       let billPending: BillboardCollection | null = null
+      let shadowActive: Primitive[] = []
+      let shadowPending: Primitive[] = []
+      const newShadowChunks = () => ({
+        directional: [] as GeometryInstance[], contact: [] as GeometryInstance[],
+      })
+      type ShadowChunks = ReturnType<typeof newShadowChunks>
+      let activeShadowTrees = new Float32Array(0)
+      let activeShadowLat = 0
+      let activeShadowLon = 0
+      let activeShadowSun: Cartesian3 | null = null
+      let lastShadowBuildAt = 0
+      let lastShadowProbeAt = 0
+      const sunProbe = new Cartesian3()
+      let shadowBuild: {
+        records: Float32Array; next: number; total: number; sunDir: Cartesian3 | null
+        chunks: ShadowChunks
+      } | null = null
+      /** Copies the current sky-ephemeris sun direction (planet to star, ECEF)
+       *  into `out`; returns false when the real sky is not active. */
+      const getSkySun = (out: Cartesian3): boolean => {
+        const renderer = skyRendererRef.current
+        return renderer !== null && renderer.getSunDirection(out) !== null
+      }
+      const effectiveSunCopy = (): Cartesian3 | null => {
+        const out = new Cartesian3()
+        return getSkySun(out) ? out : null
+      }
+      const sunUpAt = (latDeg: number, lonDeg: number, dir: Cartesian3): number => {
+        const lat = latDeg * CesiumMath.RADIANS_PER_DEGREE
+        const lon = lonDeg * CesiumMath.RADIANS_PER_DEGREE
+        return dir.x * Math.cos(lat) * Math.cos(lon)
+          + dir.y * Math.cos(lat) * Math.sin(lon)
+          + dir.z * Math.sin(lat)
+      }
+      /** Builds one soft ground shadow instance. With the sun above the local
+       *  terrain plane the radial texture is stretched along the sun's ground
+       *  projection (length from tree height / sun elevation, capped) and the
+       *  quad lies in the tree's tangent plane; at night or on slopes facing
+       *  away from the sun only a tiny contact patch remains at the base. */
+      const makeShadowInstance = (
+        lon: number, lat: number, size: number, groundH: number, gE: number, gN: number,
+        isCluster: boolean, sunDir: Cartesian3 | null,
+      ): { style: 'directional' | 'contact'; instance: GeometryInstance } => {
+        const latRad = lat * CesiumMath.RADIANS_PER_DEGREE
+        const lonRad = lon * CesiumMath.RADIANS_PER_DEGREE
+        const sinLat = Math.sin(latRad), cosLat = Math.cos(latRad)
+        const sinLon = Math.sin(lonRad), cosLon = Math.cos(lonRad)
+        const nLen = 1 / Math.hypot(gE, gN, 1)
+        const nx = -gE * nLen, ny = -gN * nLen, nz = nLen
+        let sunE: number, sunN: number, sunU: number
+        if (sunDir) {
+          sunE = -sunDir.x * sinLon + sunDir.y * cosLon
+          sunN = -sunDir.x * sinLat * cosLon - sunDir.y * sinLat * sinLon + sunDir.z * cosLat
+          sunU = sunDir.x * cosLat * cosLon + sunDir.y * cosLat * sinLon + sunDir.z * sinLat
+        } else {
+          sunE = FALLBACK_SUN_E
+          sunN = FALLBACK_SUN_N
+          sunU = FALLBACK_SUN_U
+        }
+        const denom = -gE * sunE - gN * sunN + sunU
+        const sunOnPlane = denom * nLen
+        const frame = Transforms.eastNorthUpToFixedFrame(
+          Cartesian3.fromDegrees(lon, lat, groundH, treeEllipsoid), treeEllipsoid,
+        )
+        if (sunU > 0.005 && sunOnPlane > 0.03) {
+          const treeH = size * 0.85
+          const t = treeH / denom
+          if (t > 0) {
+            let sE = -t * sunE, sN = -t * sunN, sU = treeH - t * sunU
+            let sLen = Math.hypot(sE, sN, sU)
+            const maxLen = Math.max(size * 1.35, 3)
+            if (sLen > maxLen) {
+              const k = maxLen / sLen
+              sE *= k; sN *= k; sU *= k
+              sLen = maxLen
+            }
+            if (sLen > 1e-3) {
+              const invS = 1 / sLen
+              const dE = sE * invS, dN = sN * invS, dU = sU * invS
+              let cE = ny * dU - nz * dN
+              let cN = nz * dE - nx * dU
+              let cU = nx * dN - ny * dE
+              const cInv = 1 / (Math.hypot(cE, cN, cU) || 1)
+              cE *= cInv; cN *= cInv; cU *= cInv
+              const width = size * (isCluster ? 0.52 : 0.36)
+              const length = Math.max(sLen + width * 0.5, width * 0.9)
+              const local = Matrix4.fromColumnMajorArray([
+                dE * length, dN * length, dU * length, 0,
+                cE * width, cN * width, cU * width, 0,
+                nx, ny, nz, 0,
+                sE * 0.5 + nx * SHADOW_LIFT_M,
+                sN * 0.5 + ny * SHADOW_LIFT_M,
+                sU * 0.5 + nz * SHADOW_LIFT_M, 1,
+              ], new Matrix4())
+              const model = Matrix4.multiply(frame, local, new Matrix4())
+              return {
+                style: 'directional',
+                instance: new GeometryInstance({
+                  geometry: shadowAssets.directional.geometry, modelMatrix: model,
+                }),
+              }
+            }
+          }
+        }
+        const sx = size * (isCluster ? 0.38 : 0.26)
+        const sy = sx * 0.85
+        let t1x = 1 - nx * nx, t1y = -nx * ny, t1z = -nx * nz
+        const t1Inv = 1 / (Math.hypot(t1x, t1y, t1z) || 1)
+        t1x *= t1Inv; t1y *= t1Inv; t1z *= t1Inv
+        const t2x = ny * t1z - nz * t1y
+        const t2y = nz * t1x - nx * t1z
+        const t2z = nx * t1y - ny * t1x
+        const local = Matrix4.fromColumnMajorArray([
+          t1x * sx, t1y * sx, t1z * sx, 0,
+          t2x * sy, t2y * sy, t2z * sy, 0,
+          nx, ny, nz, 0,
+          nx * SHADOW_LIFT_M, ny * SHADOW_LIFT_M, nz * SHADOW_LIFT_M, 1,
+        ], new Matrix4())
+        const model = Matrix4.multiply(frame, local, new Matrix4())
+        return {
+          style: 'contact',
+          instance: new GeometryInstance({
+            geometry: shadowAssets.contact.geometry, modelMatrix: model,
+          }),
+        }
+      }
       let billBuild: {
-        data: Float32Array; next: number; total: number; target: BillboardCollection; midKm: number; farKm: number
+        data: Float32Array; next: number; total: number; target: BillboardCollection
+        midKm: number; farKm: number; centerLat: number; centerLon: number
+        sunDir: Cartesian3 | null
+        shadowChunks: ShadowChunks
+        shadowRecords: number[]
       } | null = null
       let billBuiltCamPos: Cartesian3 | null = null
       let billBuiltMidKm = 0
@@ -524,10 +732,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let billSeq = 0
       const clearPendingBills = () => {
         billBuild = null
+        shadowBuild = null
         if (billPending) {
           scene.primitives.remove(billPending)
           billPending = null
         }
+        for (const p of shadowPending) scene.primitives.remove(p)
+        shadowPending = []
       }
       const clearBills = () => {
         clearPendingBills()
@@ -535,6 +746,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           scene.primitives.remove(billActive)
           billActive = null
         }
+        for (const p of shadowActive) scene.primitives.remove(p)
+        shadowActive = []
+        activeShadowTrees = new Float32Array(0)
+        activeShadowSun = null
         billBuiltCamPos = null
         billBuiltMidKm = 0
         billBuiltFarKm = 0
@@ -543,26 +758,124 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       }
       const clearTrees = () => clearBills()
       cleanupExtras.push(clearTrees)
-      const rebuildTrees = (trees: Float32Array, camPos: Cartesian3, midKm: number, farKm: number) => {
+      const rebuildTrees = (
+        trees: Float32Array, camPos: Cartesian3, centerLat: number, centerLon: number,
+        midKm: number, farKm: number, sunDir: Cartesian3 | null,
+      ) => {
         clearPendingBills()
         billBuiltCamPos = camPos
         billBuiltMidKm = midKm
         billBuiltFarKm = farKm
-        const total = Math.floor(trees.length / 6)
+        let data = trees
+        let total = Math.floor(trees.length / TREE_STRIDE)
+        if (total > TREE_MAX_INSTANCES) {
+          // Distance-prioritized deterministic thinning: fill the budget from
+          // the nearest distance band outward, randomizing only inside the
+          // boundary band. Keeps nearby forest intact when high altitude makes
+          // the far radius large.
+          const bands = 16
+          const counts = new Uint32Array(bands)
+          const maxM = Math.max(1, farKm * 1000)
+          const cosC = Math.max(0.05, Math.cos(centerLat * Math.PI / 180))
+          const bandOf = (i: number): number => {
+            const b = i * TREE_STRIDE
+            const dx = (trees[b + 1] - centerLat) * 111320
+            const dy = (trees[b] - centerLon) * 111320 * cosC
+            return Math.min(bands - 1, Math.floor(Math.hypot(dx, dy) / maxM * bands))
+          }
+          for (let i = 0; i < total; i++) counts[bandOf(i)]++
+          const keep = new Float32Array(bands)
+          let remaining = TREE_MAX_INSTANCES
+          for (let b = 0; b < bands; b++) {
+            const allow = Math.min(counts[b], remaining)
+            remaining -= allow
+            keep[b] = counts[b] > 0 ? allow / counts[b] : 0
+          }
+          const out = new Float32Array(total * TREE_STRIDE)
+          let oi = 0
+          let kept = 0
+          for (let i = 0; i < total; i++) {
+            const frac = keep[bandOf(i)]
+            if (frac <= 0) continue
+            const b = i * TREE_STRIDE
+            if (frac < 1 && treeHash(trees[b], trees[b + 1], 9) > frac) continue
+            out.set(trees.subarray(b, b + TREE_STRIDE), oi)
+            oi += TREE_STRIDE
+            kept++
+          }
+          data = out.subarray(0, oi)
+          total = kept
+        }
         if (!total) {
           if (billActive) {
             scene.primitives.remove(billActive)
             billActive = null
           }
+          for (const p of shadowActive) scene.primitives.remove(p)
+          shadowActive = []
+          activeShadowTrees = new Float32Array(0)
+          activeShadowSun = null
           return
         }
         const target = new BillboardCollection({ scene })
         target.show = false
-        scene.primitives.add(target)
         billPending = target
-        billBuild = { data: trees, next: 0, total, target, midKm, farKm }
+        billBuild = {
+          data, next: 0, total, target, midKm, farKm, centerLat, centerLon, sunDir,
+          shadowChunks: newShadowChunks(), shadowRecords: [],
+        }
       }
-      /** Builds the next frame-budgeted chunk of tree billboards. */
+      const flushShadow = (chunks: ShadowChunks) => {
+        for (const style of ['directional', 'contact'] as const) {
+          const instances = chunks[style]
+          if (!instances.length) continue
+          const prim = new Primitive({
+            geometryInstances: instances, appearance: shadowAssets[style].appearance,
+            asynchronous: false, allowPicking: false,
+          })
+          prim.show = false
+          scene.primitives.add(prim)
+          shadowPending.push(prim)
+          chunks[style] = []
+        }
+      }
+      const startShadowRebuild = (sunDir: Cartesian3 | null) => {
+        if (!activeShadowTrees.length) return
+        for (const p of shadowPending) scene.primitives.remove(p)
+        shadowPending = []
+        shadowBuild = {
+          records: activeShadowTrees, next: 0,
+          total: Math.floor(activeShadowTrees.length / SHADOW_STRIDE),
+          sunDir, chunks: newShadowChunks(),
+        }
+        lastShadowBuildAt = performance.now()
+      }
+      const stepShadowBuild = () => {
+        const job = shadowBuild
+        if (!job) return
+        const startedAt = performance.now()
+        while (job.next < job.total) {
+          if (job.next > 0 && performance.now() - startedAt > 4) break
+          const b = job.next++ * SHADOW_STRIDE
+          const made = makeShadowInstance(
+            job.records[b], job.records[b + 1], job.records[b + 2], job.records[b + 3],
+            job.records[b + 4], job.records[b + 5], job.records[b + 6] > 0.5, job.sunDir,
+          )
+          job.chunks[made.style].push(made.instance)
+          if (job.chunks[made.style].length >= SHADOW_CHUNK) flushShadow(job.chunks)
+        }
+        if (job.next >= job.total) {
+          flushShadow(job.chunks)
+          for (const p of shadowPending) p.show = true
+          for (const p of shadowActive) scene.primitives.remove(p)
+          shadowActive = shadowPending
+          shadowPending = []
+          activeShadowSun = job.sunDir ? Cartesian3.clone(job.sunDir) : null
+          lastShadowBuildAt = performance.now()
+          shadowBuild = null
+        }
+      }
+      /** Builds the next frame-budgeted chunk of tree billboards and shadows. */
       const stepBillBuild = () => {
         const job = billBuild
         if (!job) return
@@ -575,18 +888,45 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         const clusterFadeEndM = Math.max(clusterStartM + 250, job.midKm * 1.12 * 1000)
         const clusterRange = new DistanceDisplayCondition(clusterStartM, job.farKm * 1.02 * 1000)
         const clusterFade = new NearFarScalar(clusterStartM, 0.0, clusterFadeEndM, 1.0)
+        const cosCenter = Math.max(0.05, Math.cos(job.centerLat * Math.PI / 180))
         while (job.next < job.total) {
           if (job.next > 0 && performance.now() - startedAt > 4) break
           const i = job.next++
-          const b = i * 6
+          const b = i * TREE_STRIDE
           const lon = job.data[b], lat = job.data[b + 1], h = job.data[b + 2], size = job.data[b + 3]
           const kind = Math.round(job.data[b + 4]), tint = job.data[b + 5]
+          const gE = job.data[b + 6], gN = job.data[b + 7], groundH = job.data[b + 8]
           const s1 = treeHash(lon, lat, 1)
           const s2 = treeHash(lon, lat, 2)
           const s3 = treeHash(lon, lat, 3)
           const isCluster = kind >= TREE_CLUSTER_MIN_KIND
-          const imgIndex = Math.max(0, Math.min(treeImageUrls.length - 1, kind))
+          const variant = treeHash(lon, lat, 4) > 0.5 ? 1 : 0
+          const imgIndex = treeSpriteIndex(kind, variant)
           const color = treeBillTint(tint, s3)
+          const latRad = lat * CesiumMath.RADIANS_PER_DEGREE
+          const lonRad = lon * CesiumMath.RADIANS_PER_DEGREE
+          const sinLat = Math.sin(latRad), cosLat = Math.cos(latRad)
+          const sinLon = Math.sin(lonRad), cosLon = Math.cos(lonRad)
+          // Tilt the screen-aligned card partway toward the real 3D slope
+          // normal (35% of the slope angle, capped at ~18 degrees) and feed
+          // the resulting ECEF up axis to Cesium's alignedAxis. Screen-aligned
+          // cards otherwise stay screen-vertical while the slope rotates with
+          // the camera, so the apparent tree-ground angle changes on every
+          // heading; tilting toward the ground normal keeps trees planted in
+          // the terrain while still growing mostly upright.
+          const slopeMag = Math.hypot(gE, gN)
+          let nE = 0, nN = 0, nU = 1
+          if (slopeMag > 1e-4) {
+            const tilt = Math.min(0.35 * Math.atan(slopeMag), 0.32)
+            const sinTilt = Math.sin(tilt)
+            nE = (-gE / slopeMag) * sinTilt
+            nN = (-gN / slopeMag) * sinTilt
+            nU = Math.cos(tilt)
+          }
+          const ax = nE * -sinLon + nN * (-sinLat * cosLon) + nU * cosLat * cosLon
+          const ay = nE * cosLon + nN * (-sinLat * sinLon) + nU * cosLat * sinLon
+          const az = nN * cosLat + nU * sinLat
+          const alignedAxis = new Cartesian3(ax, ay, az)
           if (isCluster) {
             const heightM = size * (1.05 + s3 * 0.25) / TREE_SPRITE_CONTENT
             const position = Cartesian3.fromDegrees(
@@ -598,7 +938,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
               width: CLUSTER_BILLBOARD_W, height: CLUSTER_BILLBOARD_H,
               sizeInMeters: true, scale: heightM / CLUSTER_BILLBOARD_H,
               verticalOrigin: VerticalOrigin.BOTTOM, horizontalOrigin: HorizontalOrigin.CENTER,
-              color, rotation: (s2 - 0.5) * 0.08,
+              color, alignedAxis, rotation: (s2 - 0.5) * 0.08,
               scaleByDistance: new NearFarScalar(clusterStartM, 1.0, job.farKm * 1000, 1.35),
               distanceDisplayCondition: clusterRange,
               translucencyByDistance: clusterFade,
@@ -615,18 +955,43 @@ export default function CesiumExplore(props: CesiumExploreProps) {
               width: widthUnits, height: TREE_BILLBOARD_H,
               sizeInMeters: true, scale: heightM / TREE_BILLBOARD_H,
               verticalOrigin: VerticalOrigin.BOTTOM, horizontalOrigin: HorizontalOrigin.CENTER,
-              color, rotation: (s2 - 0.5) * 0.10,
+              color, alignedAxis, rotation: (s2 - 0.5) * 0.10,
               distanceDisplayCondition: treeRange,
               translucencyByDistance: treeFade,
             })
           }
+          if (Number.isFinite(groundH)) {
+            const dx = (lat - job.centerLat) * 111320
+            const dy = (lon - job.centerLon) * 111320 * cosCenter
+            if (dx * dx + dy * dy <= SHADOW_RADIUS_M * SHADOW_RADIUS_M) {
+              job.shadowRecords.push(lon, lat, size, groundH, gE, gN, isCluster ? 1 : 0)
+              const made = makeShadowInstance(
+                lon, lat, size, groundH, gE, gN, isCluster, job.sunDir,
+              )
+              job.shadowChunks[made.style].push(made.instance)
+              if (job.shadowChunks[made.style].length >= SHADOW_CHUNK) {
+                flushShadow(job.shadowChunks)
+              }
+            }
+          }
         }
         if (job.next >= job.total) {
+          flushShadow(job.shadowChunks)
           const finished = job.target
+          scene.primitives.add(finished)
           finished.show = true
           if (billActive) scene.primitives.remove(billActive)
           billActive = finished
           if (billPending === finished) billPending = null
+          for (const p of shadowPending) p.show = true
+          for (const p of shadowActive) scene.primitives.remove(p)
+          shadowActive = shadowPending
+          shadowPending = []
+          activeShadowTrees = Float32Array.from(job.shadowRecords)
+          activeShadowLat = job.centerLat
+          activeShadowLon = job.centerLon
+          activeShadowSun = job.sunDir ? Cartesian3.clone(job.sunDir) : null
+          lastShadowBuildAt = performance.now()
           billBuild = null
         }
       }
@@ -699,6 +1064,34 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         cameraController.update(Math.min(0.1, delta / 1000))
         skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current)
         stepBillBuild()
+        if (shadowBuild) {
+          stepShadowBuild()
+        } else if (!billBuild && activeShadowTrees.length && now - lastShadowProbeAt >= SHADOW_PROBE_MS) {
+          lastShadowProbeAt = now
+          if (now - lastShadowBuildAt >= SHADOW_MIN_INTERVAL_MS) {
+            const hasSun = getSkySun(sunProbe)
+            let changed = false
+            if (hasSun) {
+              if (!activeShadowSun) {
+                changed = true
+              } else {
+                const upNow = sunUpAt(activeShadowLat, activeShadowLon, sunProbe)
+                const upOld = sunUpAt(activeShadowLat, activeShadowLon, activeShadowSun)
+                // Deep night only draws tiny contact patches that do not depend
+                // on the sun direction, so skip rebuilding until sunrise.
+                if (upNow > 0.01 || upOld > 0.01) {
+                  const dot = activeShadowSun.x * sunProbe.x
+                    + activeShadowSun.y * sunProbe.y + activeShadowSun.z * sunProbe.z
+                  if (dot < SHADOW_SUN_COS) changed = true
+                  else if ((upNow > 0.01) !== (upOld > 0.01)) changed = true
+                }
+              }
+            } else if (activeShadowSun) {
+              changed = true
+            }
+            if (changed) startShadowRebuild(hasSun ? Cartesian3.clone(sunProbe) : null)
+          }
+        }
         // Refresh the forest when the camera leaves the hysteresis window or
         // changes the mid/far radius bands with altitude.
         if (now - lastTreeAt > 400) {
@@ -733,7 +1126,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
                 midRadiusKm: desiredMidKm, farRadiusKm: desiredFarKm,
               }).then(trees => {
                 if (cancelled || seq !== billSeq) return
-                rebuildTrees(trees, requestCam, desiredMidKm, desiredFarKm)
+                rebuildTrees(trees, requestCam, clat, clon, desiredMidKm, desiredFarKm, effectiveSunCopy())
               }).catch(() => { /* decorative; ignore */ }).finally(() => {
                 if (seq === billSeq) billRequesting = false
               })

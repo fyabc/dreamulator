@@ -345,6 +345,13 @@ export class ExploreSkyRenderer {
     this.applyOrientation(this.displayQuat ?? quat)
   }
 
+  /** Unit direction from the planet toward the parent star in ECEF, or null
+   *  when the real sky (with a star target) is not active. */
+  getSunDirection(result: Cartesian3): Cartesian3 | null {
+    if (!this.active || !this.light || !this.sunEcliptic) return null
+    return Cartesian3.negate(this.light.direction, result)
+  }
+
   /** Per-frame orientation/light interpolation and body disc sizing.
    *  `liveAtDays` is the clock's current instant; omitted means "latest
    *  ephemeris sample". */

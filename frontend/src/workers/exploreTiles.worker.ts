@@ -196,13 +196,13 @@ interface TreeSpecies {
   models: number[]
 }
 const TREE_SPECIES: Record<string, TreeSpecies> = {
-  tropical_rainforest: { density: 0.95, height: 16, conifer: false, models: [4, 0, 1] },
-  tropical_seasonal_forest: { density: 0.8, height: 14, conifer: false, models: [0, 1, 4] },
-  tropical_savanna: { density: 0.22, height: 7, conifer: false, models: [1, 4, 3] },
-  temperate_rainforest: { density: 0.95, height: 15, conifer: true, models: [5, 6, 8] },
+  tropical_rainforest: { density: 0.95, height: 16, conifer: false, models: [4, 0, 1, 2, 3] },
+  tropical_seasonal_forest: { density: 0.8, height: 14, conifer: false, models: [0, 1, 4, 2, 3] },
+  tropical_savanna: { density: 0.22, height: 7, conifer: false, models: [1, 4, 3, 2] },
+  temperate_rainforest: { density: 0.95, height: 15, conifer: true, models: [5, 6, 8, 7, 9] },
   temperate_forest: { density: 0.85, height: 13, conifer: false, models: [0, 1, 2, 4, 3] },
-  temperate_grassland: { density: 0.07, height: 6, conifer: false, models: [1, 3, 4] },
-  boreal_forest: { density: 0.8, height: 12, conifer: true, models: [5, 6, 8, 7] },
+  temperate_grassland: { density: 0.07, height: 6, conifer: false, models: [1, 3, 4, 2] },
+  boreal_forest: { density: 0.8, height: 12, conifer: true, models: [5, 6, 7, 8, 9] },
   taiga: { density: 0.65, height: 11, conifer: true, models: [5, 6, 7, 8, 9] },
   tundra: { density: 0.03, height: 4, conifer: true, models: [8, 9] },
   boreal_shrubland: { density: 0.14, height: 4, conifer: true, models: [8, 9] },
@@ -1287,21 +1287,22 @@ const VEG_FAR_CELL_KM = 0.06
 const treeGradScratch = new Float64Array(3)
 function treeGroundAt(
   refined: RefinedWindow[], lon: number, lat: number, cubic: boolean, cosLat: number,
-): { h: number; slope: number } {
+): { h: number; slope: number; gE: number; gN: number } {
   if (refined.length) {
     for (const window of refined) {
       const h = windowAt(window, lon, lat, 0, cubic)
       if (!Number.isFinite(h)) continue
-      let slope = 0
+      let gE = 0, gN = 0
       if (windowAtGradient(window, lon, lat, 0, cosLat, treeGradScratch)) {
-        slope = Math.hypot(treeGradScratch[1], treeGradScratch[2]) / 1000
+        gE = treeGradScratch[1] / 1000
+        gN = treeGradScratch[2] / 1000
       }
-      return { h, slope }
+      return { h, slope: Math.hypot(gE, gN), gE, gN }
     }
   }
   const h = smoothHeight(lon, lat, cubic ? 0.03 : 0.05)
   const field = truth ?? exchange
-  let slope = 0
+  let gE = 0, gN = 0
   if (field) {
     const dKm = 0.018
     const dLat = dKm / KM_PER_DEG_LAT
@@ -1310,20 +1311,22 @@ function treeGroundAt(
     const hW = field.at(lon - dLon, lat)
     const hN = field.at(lon, lat + dLat)
     const hS = field.at(lon, lat - dLat)
-    slope = Math.hypot((hE - hW) / (2 * dKm), (hN - hS) / (2 * dKm)) / 1000
+    gE = (hE - hW) / (2 * dKm) / 1000
+    gN = (hN - hS) / (2 * dKm) / 1000
   }
-  return { h, slope }
+  return { h, slope: Math.hypot(gE, gN), gE, gN }
 }
 
 /** Deterministic tree scatter on world-anchored cell grids.
  *  - Main disk: every cell inside `fullRadiusKm` at full density; beyond it the
- *    acceptance thins as (fullRadius/d)^1.5 up to `midRadiusKm`.
- *  - Far band: a separate 75 m grid of cluster silhouettes from 0.78*midRadius
+ *    acceptance thins as (fullRadius/d)^1.0 up to `midRadiusKm`.
+ *  - Far band: a separate 60 m grid of cluster silhouettes from 0.78*midRadius
  *    out to `farRadiusKm`, ramping in to blend with the fading mid ring and
- *    decaying with distance.
+ *    decaying as (0.9*midRadius/d)^1.0 with distance.
  *  Cover reads the shared forest field (biome density x patch noise) used by
  *  the imagery canopy shading, so planted trees and painted canopy agree.
- *  Output 6 floats per tree: lonDeg, latDeg, heightM, sizeM, kind, tint;
+ *  Output 9 floats per tree: lonDeg, latDeg, anchoredHeightM, spriteSizeM, kind,
+ *  tint, terrain gE, terrain gN (dimensionless dh/dEast, dh/dNorth), groundH (m);
  *  kinds 0-4 CommonTree_1..5, 5-9 Pine_1..5, 10/11 far cluster cards. */
 function vegetationScatter(
   job: Extract<InMessage, { type: 'vegetation' }>, refined: RefinedWindow[] = [],
@@ -1378,7 +1381,7 @@ function vegetationScatter(
       const pick = Math.min(spec.models.length - 1, Math.floor(form * spec.models.length))
       const kind = spec.models[pick]
       const tint = hash2(gi * 23 + 13, gj * 29 + 17)
-      all.push(pLon, pLat, height, size, kind, tint)
+      all.push(pLon, pLat, height, size, kind, tint, ground.gE, ground.gN, ground.h)
     }
   }
   if (farRadiusKm > midRadiusKm) {
@@ -1424,7 +1427,7 @@ function vegetationScatter(
         size += embed
         const height = ground.h - embed
         const tint = hash2(gi * 23 + 13, gj * 29 + 17)
-        all.push(pLon, pLat, height, size, spec.conifer ? 11 : 10, tint)
+        all.push(pLon, pLat, height, size, spec.conifer ? 11 : 10, tint, ground.gE, ground.gN, ground.h)
       }
     }
   }

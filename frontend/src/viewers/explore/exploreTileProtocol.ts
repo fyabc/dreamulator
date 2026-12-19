@@ -66,9 +66,10 @@ export type ExploreWorkerRequest =
   | { type: 'tables'; tables: PaletteTables }
   | { type: 'stats'; id: number }
   /** Deterministic tree scatter around (lat, lon); answers with a `vegetation`
-   *  result: 6 floats per tree = lonDeg, latDeg, heightM, sizeM, kind, tint
-   *  (-1..1). Kinds 0-4 are CommonTree_1..5 (broadleaf), 5-9 are Pine_1..5
-   *  (conifer), and 10/11 are far broadleaf/conifer cluster billboards. */
+   *  result: 9 floats per tree = lonDeg, latDeg, anchoredHeightM, spriteSizeM,
+   *  kind, tint (-1..1), terrain gE, terrain gN (dimensionless dh/dEast and
+   *  dh/dNorth), groundH (m). Kinds 0-4 are CommonTree_1..5 (broadleaf), 5-9
+   *  are Pine_1..5 (conifer), and 10/11 are far broadleaf/conifer clusters. */
   | ({ type: 'vegetation'; id: number } & VegetationScatterJob)
 
 export interface VegetationScatterJob {
@@ -76,8 +77,8 @@ export interface VegetationScatterJob {
   lon: number
   /** Full-density forest radius (km): every 15 m world cell is a candidate. */
   fullRadiusKm?: number
-  /** Mid impostor radius (km): density thins as (fullRadius/d)^1.5 beyond
-   *  fullRadius, reaching ~0.2 at this radius. */
+  /** Mid impostor radius (km): density thins linearly as fullRadius/d beyond
+   *  fullRadius (about 0.17-0.33 of full density at this radius). */
   midRadiusKm?: number
   /** Far cluster radius (km): coarse-grid cluster billboards in the outer band. */
   farRadiusKm?: number
