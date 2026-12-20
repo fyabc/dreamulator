@@ -1,0 +1,121 @@
+"""API tests for GET /api/worlds/{world}/settlements (G4 phase 1A)."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from dreamulator.api_routes import worlds as worlds_module
+from dreamulator.world_manager import WorldManager
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+import pytest
+
+
+def _settlement(cell_id: int, name: str | None = None) -> dict[str, object]:
+    return {
+        "id": f"settlement_c{cell_id:06d}",
+        "cell_id": cell_id,
+        "lon": 10.0,
+        "lat": 20.0,
+        "cell_lon": 10.0,
+        "cell_lat": 20.0,
+        "site": {"lon": 10.0, "lat": 20.0, "precision": "cell_centroid", "elevation_m": 100.0},
+        "name": name,
+        "tier": "town",
+        "population": 2000,
+        "supported_population": 20000,
+        "rural_population": 18000,
+        "functions": ["farm"],
+        "primary_function": "farm",
+        "water_source": {
+            "kind": "ocean",
+            "basis": "mesh_shore",
+            "cell_id": 0,
+            "distance_km": None,
+            "evidence": {"water_cell_id": 0},
+        },
+        "hinterland": {
+            "cell_count": 1,
+            "area_km2": 1000.0,
+            "cell_ids": [cell_id],
+            "capacity_persons": 20000,
+        },
+        "scores": {},
+        "parent": None,
+        "source": "generated",
+    }
+
+
+def _document(cell_id: int, name: str | None = None) -> dict[str, object]:
+    return {
+        "schema": "settlements-v1",
+        "planet": {"id": "planet_x", "name": "Planet X"},
+        "algorithm": {"name": "capacity_central_place_allocation", "version": 1},
+        "config": {},
+        "inputs": {"mesh_cells_sha256": "abc", "hydrology": []},
+        "summary": {
+            "n_settlements": 1,
+            "total_population": 2000,
+            "total_supported_population": 20000,
+            "by_tier": {"town": 1},
+            "by_function": {"farm": 1},
+            "excluded_candidates": {},
+            "rank_size_slope": None,
+            "violations": 0,
+        },
+        "settlements": [_settlement(cell_id, name)],
+    }
+
+
+def _write(path: Path, payload: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    worlds_dir = tmp_path / "worlds"
+    world = worlds_dir / "test-world"
+    world.mkdir(parents=True)
+    (world / "world.yaml").write_text("seed:\n  seed: 1\n", encoding="utf-8")
+    _write(world / "layers" / "civilization" / "derived" / "settlements.json", _document(1, "Root"))
+    branch_root = world / "branches" / "fork"
+    (branch_root / "layers" / "civilization" / "derived").mkdir(parents=True)
+    (branch_root / "branch.yaml").write_text(
+        "name: fork\nfork_layer: civilization\n", encoding="utf-8"
+    )
+    _write(
+        branch_root / "layers" / "civilization" / "derived" / "settlements.json",
+        _document(2, "Branch"),
+    )
+    monkeypatch.setattr(worlds_module, "_manager", WorldManager(worlds_dir))
+    app = FastAPI()
+    app.include_router(worlds_module.router)
+    return TestClient(app)
+
+
+def test_root_settlements(client: TestClient) -> None:
+    response = client.get("/api/worlds/test-world/settlements")
+    assert response.status_code == 200
+    assert response.json()["settlements"][0]["name"] == "Root"
+
+
+def test_branch_settlements(client: TestClient) -> None:
+    response = client.get("/api/worlds/test-world/settlements?branch=fork")
+    assert response.status_code == 200
+    assert response.json()["settlements"][0]["name"] == "Branch"
+
+
+def test_missing_settlements_404(client: TestClient, tmp_path: Path) -> None:
+    empty = tmp_path / "worlds" / "empty-world"
+    empty.mkdir(parents=True)
+    (empty / "world.yaml").write_text("seed:\n  seed: 1\n", encoding="utf-8")
+    response = client.get("/api/worlds/empty-world/settlements")
+    assert response.status_code == 404
+    assert "settlements.json" in response.json()["detail"]

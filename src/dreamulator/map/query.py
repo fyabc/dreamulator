@@ -20,7 +20,23 @@ if TYPE_CHECKING:
 
     from dreamulator.map.models import CVTMesh, VoronoiCell
 
-__all__ = ["cell_facts", "lonlat_to_xyz", "nearest_cell"]
+__all__ = ["cell_facts", "lonlat_to_xyz", "mesh_adjacency", "nearest_cell"]
+
+
+def mesh_adjacency(mesh: CVTMesh) -> tuple[list[list[int]], dict[int, int]]:
+    """Index-based adjacency and id-to-index map for a CVT mesh.
+
+    ``VoronoiCell.neighbors`` stores cell ids; engines work on list indices.
+    Unknown ids are dropped, matching the existing seed-discovery helper.
+    """
+    id_to_index = {cell.id: index for index, cell in enumerate(mesh.cells)}
+    adjacency: list[list[int]] = [[] for _ in mesh.cells]
+    for index, cell in enumerate(mesh.cells):
+        for neighbor_id in cell.neighbors:
+            neighbor_index = id_to_index.get(neighbor_id)
+            if neighbor_index is not None:
+                adjacency[index].append(neighbor_index)
+    return adjacency, id_to_index
 
 
 def lonlat_to_xyz(lon_deg: float, lat_deg: float) -> tuple[float, float, float]:

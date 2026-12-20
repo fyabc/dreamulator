@@ -28,6 +28,7 @@ import { sampleTemperature, summarizeTemperature, type TemperaturePreview } from
 import { trialTerrainCell, type InspectedCell } from '../../viewers/map/trialInspection'
 import { displayKoppenClass, koppenClassColor } from '../../viewers/map/koppenDownscale'
 import { isOceanCell, windDirection } from '../../viewers/map/scalarLayers'
+import type { SettlementRecord } from '../../api/settlements'
 import { formalSeasonalSource, isSeasonalClimateLayer } from '../../viewers/map/seasonalClimate'
 import AtlasIcon from '../AtlasIcon'
 import { ClimateClassCode, ColdMonthsRow, CoordinateFields, FieldGroup, FieldValue, HottestColdestRow, KoppenField,
@@ -60,6 +61,8 @@ interface MapCellInspectorProps {
   /** True for the Earth reference world — gates the ΔT/ΔP deviation rows
    *  (vs observed zonal climatology), meaningless on fictional worlds. */
   isEarth?: boolean
+  /** Settlement at the hovered cell or under the pointer, shown in civilization. */
+  settlement?: SettlementRecord | null
 }
 
 // ---------------------------------------------------------------------------
@@ -386,6 +389,7 @@ function CellDetails({
   temperature,
   climateDetails,
   seaLevelM,
+  settlement,
 }: {
   cell: InspectedCell
   seaLevelM: number
@@ -400,6 +404,7 @@ function CellDetails({
   isEarth?: boolean
   temperature?: { value: number; window?: string; coldMonths: number | null }
   climateDetails?: ReactNode
+  settlement?: SettlementRecord | null
 }) {
   const { t } = useTranslation('map')
   const [displayMode, setDisplayMode] = useState<'default' | 'full'>('default')
@@ -485,7 +490,7 @@ function CellDetails({
   const hasCivilization = Boolean(
     cell.habitable_coast != null || cell.agricultural_core != null ||
     cell.habitability_score != null || cell.agriculture_score != null ||
-    showDomesticable,
+    showDomesticable || settlement,
   )
 
   // Δ* vs the per-grid observed climatology (the same values the ΔT/ΔP/ΔSLP/
@@ -911,9 +916,23 @@ function CellDetails({
           <FieldGroup
             icon="temple"
             label={t('inspector.civilization')}
-            key={`civilization-${displayMode}-${highlightGroup}`}
-            defaultOpen={displayMode === 'full' || highlightGroup === 'civilization'}
+            key={`civilization-${displayMode}-${highlightGroup}-${settlement?.id ?? ''}`}
+            defaultOpen={displayMode === 'full' || highlightGroup === 'civilization' || Boolean(settlement)}
           >
+            {settlement && (
+              <>
+                <FieldValue label={t('inspector.settlement')} hint={settlement.id}>
+                  <span className="block max-w-[120px] truncate text-neon-cyan" title={settlement.name || settlement.id}>
+                    {settlement.name || settlement.id}
+                  </span>
+                </FieldValue>
+                <FieldValue label={t('settlement.tier')}>{t(`settlement.tierLabel.${settlement.tier}`)}</FieldValue>
+                <FieldValue label={t('settlement.population')}>{settlement.population.toLocaleString()}</FieldValue>
+                <FieldValue label={t('settlement.primaryFunction')}>
+                  {t(`settlement.functionLabel.${settlement.primary_function}`)}
+                </FieldValue>
+              </>
+            )}
             {cell.habitability_score != null && (
               <div className="flex justify-between">
                 <dt className="text-gray-500">{t('inspector.habitableCoast')}</dt>
@@ -1252,6 +1271,7 @@ export default function MapCellInspector({
   monthlyData = null,
   yearlyData = null,
   isEarth = true,
+  settlement = null,
 }: MapCellInspectorProps) {
   const { t } = useTranslation('map')
   const window = typeof trial?.period === 'number' ? trial.label : undefined
@@ -1283,6 +1303,7 @@ export default function MapCellInspector({
           isEarth={!trialMode && isEarth}
           climateDetails={climateDetails}
           temperature={trial ? { value: sampleTemperature(trial.field, cell), window, coldMonths: trialColdMonths(trial, cell) } : undefined}
+          settlement={settlement}
         />
       ) : climateDetails ?? (trial && cursor ? (
         <FieldGroup icon="climate" label={window ? `${t('inspector.climate')} · ${window}` : t('inspector.climate')} defaultOpen>

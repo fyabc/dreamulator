@@ -29,6 +29,11 @@ import { visibleRepositoryGrid } from './regionRepositoryGrid'
 import { minTerrainSpanKm } from './terrainTiles'
 import type { RiverData } from './types'
 import type { RegionContext } from './useRegionContext'
+import type { SettlementDocument, SettlementFunction, SettlementTier } from '../../api/settlements'
+import {
+  settlementMarkerColor, settlementMarkerRadius, settlementMarkerSvgPoints, settlementMatchesFunction,
+  settlementRankForTier,
+} from '../map/settlementLayer'
 import { createOvershootDetector, MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 
@@ -77,6 +82,12 @@ interface PackMapProps {
    * selection it was started for.
    */
   selectionLocked?: boolean
+  /** Derived settlements for this world+branch (G4 phase 1A). */
+  settlements?: SettlementDocument | null
+  settlementOpacity?: number
+  settlementMinTier?: SettlementTier
+  settlementFunctions?: readonly SettlementFunction[] | null
+  settlementLabels?: boolean
 }
 
 /** Time a new picture takes to fade in over the one it replaces. */
@@ -110,6 +121,12 @@ function keptBounds(picture: PackWindow, frame: PackWindow): L.LatLngBounds {
 const LABEL_STYLE =
   'font: 10px/1.4 ui-monospace, monospace; color: #8c7355; background: rgba(248,244,233,0.75);' +
   'padding: 0 3px; border-radius: 2px; white-space: nowrap;'
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[char] ?? char))
+}
 
 function labelIcon(text: string, anchor: [number, number]): L.DivIcon {
   return L.divIcon({
@@ -145,12 +162,18 @@ export default function PackMap({
   viewResetRevision = 0,
   onSelectionChange,
   selectionLocked = false,
+  settlements = null,
+  settlementOpacity = 1,
+  settlementMinTier = 'town',
+  settlementFunctions = null,
+  settlementLabels = false,
 }: PackMapProps) {
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const rendererRef = useRef<L.Canvas | null>(null)
   const riversRef = useRef<L.LayerGroup | null>(null)
+  const settlementsRef = useRef<L.LayerGroup | null>(null)
   const graticuleRef = useRef<L.LayerGroup | null>(null)
   const pinRef = useRef<L.CircleMarker | null>(null)
   const baseLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
@@ -250,6 +273,7 @@ export default function PackMap({
     })
     mapRef.current.createPane('region-context').style.zIndex = '200'
     mapRef.current.createPane('region-boundary').style.zIndex = '410'
+    mapRef.current.createPane('region-settlements').style.zIndex = '415'
     const grid = mapRef.current.createPane('region-graticule')
     grid.style.zIndex = '405'
     grid.style.pointerEvents = 'none'
@@ -263,6 +287,7 @@ export default function PackMap({
       baseLayerRef.current = null
       contextLayerRef.current = null
       riversRef.current = null
+      settlementsRef.current = null
       graticuleRef.current = null
       pinRef.current = null
     }
@@ -577,6 +602,86 @@ export default function PackMap({
     riversRef.current = group
     group.addTo(map)
   }, [rivers, riverOpacity, window])
+
+  // Derived settlements — markers pinned to the same km frame as the picture.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    if (settlementsRef.current) {
+      map.removeLayer(settlementsRef.current)
+      settlementsRef.current = null
+    }
+    if (!settlements || settlements.settlements.length === 0 || settlementOpacity <= 0) return
+    const group = L.layerGroup()
+    const halfX = window.extentKmX / 2 + 8
+    const halfY = window.extentKmY / 2 + 8
+    const minRank = settlementRankForTier(settlementMinTier)
+    for (const record of settlements.settlements) {
+      if (settlementRankForTier(record.tier) < minRank) continue
+      if (!settlementMatchesFunction(record, settlementFunctions)) continue
+      const km = lonLatToKm({ lon: record.lon, lat: record.lat }, window)
+      if (Math.abs(km.x) > halfX || Math.abs(km.y) > halfY) continue
+      const title = document.createElement('div')
+      title.className = 'text-[11px] font-medium text-gray-100'
+      title.textContent = record.name || record.id
+      const meta = document.createElement('div')
+      meta.className = 'text-[10px] text-gray-400'
+      meta.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
+      const tooltip = document.createElement('div')
+      tooltip.append(title, meta)
+      const popup = document.createElement('div')
+      popup.className = 'space-y-1 text-xs'
+      const heading = document.createElement('div')
+      heading.className = 'font-semibold text-gray-900'
+      heading.textContent = record.name || record.id
+      const detail = document.createElement('div')
+      detail.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
+      const water = document.createElement('div')
+      water.textContent = `${t('settlement.waterKind')}: ${t(`settlement.waterKindValue.${record.water_source.kind}`)} (${t(`settlement.waterBasisValue.${record.water_source.basis}`)})`
+      const precision = document.createElement('div')
+      precision.textContent = `${t('settlement.sitePrecision')}: ${t(`settlement.precision.${record.site.precision}`)}`
+      const lines = [heading, detail, water]
+      if (record.water_source.distance_km != null) {
+        const distance = document.createElement('div')
+        distance.textContent = `${t('settlement.waterDistance')}: ${record.water_source.distance_km.toFixed(3)} km`
+        lines.push(distance)
+      }
+      const cell = document.createElement('div')
+      cell.textContent = `${t('settlement.cell')}: ${record.cell_id}`
+      lines.push(precision, cell)
+      popup.append(...lines)
+      const markerRadius = settlementMarkerRadius(record.tier) + 1
+      const iconSize = Math.ceil((markerRadius + 5) * 2)
+      const half = iconSize / 2
+      const color = settlementMarkerColor(record)
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 ${iconSize} ${iconSize}">`
+        + `<polygon points="${settlementMarkerSvgPoints(record.tier, half, half, markerRadius + 1.4)}" fill="rgba(7,11,18,0.85)" stroke="rgba(7,11,18,0.85)" stroke-width="1" stroke-linejoin="round"/>`
+        + `<polygon points="${settlementMarkerSvgPoints(record.tier, half, half, markerRadius)}" fill="${color}" stroke="rgba(7,11,18,0.9)" stroke-width="0.7" stroke-linejoin="round"/>`
+        + '</svg>'
+      const label = settlementLabels
+        ? `<span style="position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:2px;font:10px/1.2 system-ui,sans-serif;color:#f3f4f6;text-shadow:0 1px 2px rgba(0,0,0,0.95),0 0 3px rgba(0,0,0,0.9);white-space:nowrap;pointer-events:none">${escapeHtml(record.name || record.id)}</span>`
+        : ''
+      const marker = L.marker([km.y, km.x], {
+        pane: 'region-settlements',
+        interactive: true,
+        icon: L.divIcon({
+          className: 'dreamulator-settlement-marker',
+          html: `<div style="position:relative;width:${iconSize}px;height:${iconSize}px;">${svg}${label}</div>`,
+          iconSize: [iconSize, iconSize],
+          iconAnchor: [half, half],
+        }),
+      })
+      marker.setOpacity(settlementOpacity)
+      marker.bindTooltip(tooltip, { direction: 'top', offset: [0, -markerRadius - 2], opacity: 0.95 })
+      marker.bindPopup(popup, { closeButton: true, autoPan: true })
+      marker.on('click', (event) => {
+        L.DomEvent.stopPropagation(event as unknown as Event)
+      })
+      group.addLayer(marker)
+    }
+    settlementsRef.current = group
+    group.addTo(map)
+  }, [settlements, settlementOpacity, settlementMinTier, settlementFunctions, settlementLabels, window, t])
 
 const GRATICULE_STEPS_DEG = [10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05] as const
 

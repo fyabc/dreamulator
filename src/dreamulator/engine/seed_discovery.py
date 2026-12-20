@@ -153,6 +153,38 @@ def cradle_score(area_km2: float, mean_npp: float | None, fertility_weight: floa
     return area_km2 * (mean_npp if mean_npp is not None else 1.0) * fertility_weight
 
 
+def discover_seed_candidates_with_regions(
+    mesh: CVTMesh,
+    *,
+    min_cells: int = MIN_REGION_CELLS,
+    sub_planet_longitude_deg: float = 0.0,
+) -> tuple[list[dict[str, object]], list[list[int]]]:
+    """Seed-candidate pipeline that also returns each candidate's cell indices.
+
+    The candidate list has the same order and fields as
+    :func:`discover_seed_candidates`; the second value is parallel to it and
+    holds the mesh-index list of each candidate region.
+    """
+    regions = label_agricultural_regions(mesh, min_cells=min_cells)
+    items: list[tuple[dict[str, object], list[int]]] = [
+        (
+            region_features(mesh, region, sub_planet_longitude_deg=sub_planet_longitude_deg),
+            region,
+        )
+        for region in regions
+    ]
+
+    items.sort(key=lambda item: cast("float", item[0]["score"]), reverse=True)
+    candidates: list[dict[str, object]] = []
+    ordered_regions: list[list[int]] = []
+    for rank, (candidate, region) in enumerate(items, 1):
+        candidate["rank"] = rank
+        candidate["id"] = f"cradle_{rank:02d}"
+        candidates.append(candidate)
+        ordered_regions.append(region)
+    return candidates, ordered_regions
+
+
 def discover_seed_candidates(
     mesh: CVTMesh,
     *,
@@ -164,17 +196,9 @@ def discover_seed_candidates(
     Returns candidates sorted by carrying-capacity score (descending), each with
     a ``rank`` and ``id``.  Deterministic for a given mesh.
     """
-    regions = label_agricultural_regions(mesh, min_cells=min_cells)
-    candidates: list[dict[str, object]] = []
-    for region in regions:
-        candidates.append(
-            region_features(mesh, region, sub_planet_longitude_deg=sub_planet_longitude_deg)
-        )
-
-    candidates.sort(key=lambda c: cast("float", c["score"]), reverse=True)
-    for rank, c in enumerate(candidates, 1):
-        c["rank"] = rank
-        c["id"] = f"cradle_{rank:02d}"
+    candidates, _regions = discover_seed_candidates_with_regions(
+        mesh, min_cells=min_cells, sub_planet_longitude_deg=sub_planet_longitude_deg
+    )
     return candidates
 
 
@@ -191,15 +215,9 @@ def _mean(values: Iterable[float | None]) -> float | None:
 
 def _adjacency(mesh: CVTMesh) -> tuple[list[list[int]], dict[int, int]]:
     """Index-based adjacency and id→index map."""
-    n = mesh.num_cells
-    id_to_index = {c.id: i for i, c in enumerate(mesh.cells)}
-    adj: list[list[int]] = [[] for _ in range(n)]
-    for i, c in enumerate(mesh.cells):
-        for nid in c.neighbors:
-            j = id_to_index.get(nid)
-            if j is not None:
-                adj[i].append(j)
-    return adj, id_to_index
+    from dreamulator.map.query import mesh_adjacency
+
+    return mesh_adjacency(mesh)
 
 
 def _longitude_zone(lon_mean: float, sub_planet_longitude_deg: float) -> str:

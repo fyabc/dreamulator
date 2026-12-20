@@ -302,6 +302,17 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         # reader and was written once per world.
         result["civ_territory"] = civ_territory
 
+    # 7. Derived settlements (G4 phase 1A).  Kept as its own static file so
+    # the already-large world.json does not carry every settlement record.
+    civilization = resolver.find_derived_dir("civilization")
+    settlements_path = civilization / "settlements.json" if civilization is not None else None
+    if settlements_path is not None and settlements_path.is_file():
+        try:
+            with settlements_path.open("r", encoding="utf-8") as handle:
+                result["settlements"] = json.load(handle)
+        except (OSError, ValueError):
+            pass
+
     # 8. Layer documents (.md files) — export for all layers
     for layer in ("astronomy", "geological", "climate", "ecology", "civilization"):
         layer_docs = _export_layer_documents(resolver, layer, render_context)
@@ -892,6 +903,7 @@ def _write_branch_defaults(branch_out_dir: Path, branch_data: dict) -> None:
         "ecology_documents": [],
         "civilization_documents": [],
         "design-notes_documents": [],
+        "settlements": None,
     }
     for key, default_value in defaults.items():
         if key not in branch_data:

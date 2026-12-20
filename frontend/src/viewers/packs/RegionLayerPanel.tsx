@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { MapLayerTree, type PanelLayer } from '../../components/map/MapLayerPanel'
+import SettlementLayerControls from '../../components/map/SettlementLayerControls'
 import RegionElevationLegend from './RegionElevationLegend'
 import type { ElevationRaster } from './elevationRaster'
 import {
@@ -31,7 +32,7 @@ export interface RegionInputNotes {
   pending?: readonly RegionFieldLayer[]
 }
 
-type RegionLayerId = RegionPackBaseLayer | 'graticule' | 'rivers' | 'tileGrid' | 'tierCoverage'
+type RegionLayerId = RegionPackBaseLayer | 'graticule' | 'rivers' | 'tileGrid' | 'tierCoverage' | 'settlements'
 const terrainOnly: ReadonlySet<RegionPackBaseLayer> = new Set(['mapElevation'])
 // Groups follow the refinement pipeline: what the map shows, what TD reads,
 // what the hydrology step reads, and the reference overlays.
@@ -39,6 +40,7 @@ const groups = [
   { id: 'terrain', label: 'packs.inputs.mapElevation' },
   { id: 'conditions', label: 'packs.inputs.conditions' },
   { id: 'hydrology', label: 'packs.inputs.hydrology' },
+  { id: 'settlements', label: 'packs.layers.civilization' },
   { id: 'reference', label: 'packs.conditions.reference' },
 ]
 const catalog: readonly PanelLayer<RegionLayerId>[] = [
@@ -50,14 +52,16 @@ const catalog: readonly PanelLayer<RegionLayerId>[] = [
   { id: 'graticule', label: 'packs.graticule', desc: 'packs.hint.graticule', kind: 'feature', group: 'reference', defaultOpacity: 1 },
   { id: 'tileGrid', label: 'packs.repo.tileGrid', desc: 'packs.repo.tileGridHint', kind: 'feature', group: 'reference', defaultOpacity: 0.85, toggleOnly: true },
   { id: 'tierCoverage', label: 'packs.repo.tierCoverage', desc: 'packs.repo.tierCoverageHint', kind: 'feature', group: 'reference', defaultOpacity: 0.7, toggleOnly: true },
+  { id: 'settlements', label: 'packs.layers.settlements', desc: 'packs.layers.settlementsHint', kind: 'feature', group: 'settlements', defaultOpacity: 1 },
 ]
 
-export default function RegionLayerPanel({ availableBase = terrainOnly, value = 'mapElevation', onSelect, graticule, tileGrid, tierCoverage, rivers, notice, notes, conditionsEnabled = true }: {
+export default function RegionLayerPanel({ availableBase = terrainOnly, value = 'mapElevation', onSelect, graticule, tileGrid, tierCoverage, rivers, settlements, notice, notes, conditionsEnabled = true }: {
   availableBase?: ReadonlySet<RegionPackBaseLayer>; value?: RegionPackBaseLayer; onSelect?: (id: RegionPackBaseLayer) => void
   graticule?: Overlay
   tileGrid?: Overlay
   tierCoverage?: Overlay
   rivers?: Overlay
+  settlements?: Overlay
   notice?: 'elevationOnly' | 'missingGrid'
   /** Source and status of each input; omitted falls back to plain labels. */
   notes?: RegionInputNotes
@@ -73,6 +77,7 @@ export default function RegionLayerPanel({ availableBase = terrainOnly, value = 
   if (tileGrid) available.add('tileGrid')
   if (tierCoverage) available.add('tierCoverage')
   if (rivers && !rivers.disabled) available.add('rivers')
+  if (settlements && !settlements.disabled) available.add('settlements')
   // Pending inputs stay out of `available`: MapLayerTree dims missing rows and
   // refuses selection, which is exactly the "exists but not previewable" state.
   const pending = new Set<RegionFieldLayer>(notes?.pending ?? [])
@@ -81,6 +86,7 @@ export default function RegionLayerPanel({ availableBase = terrainOnly, value = 
   if (tileGrid) layers.tileGrid = tileGrid.opacity
   if (tierCoverage) layers.tierCoverage = tierCoverage.opacity
   if (rivers) layers.rivers = rivers.opacity
+  if (settlements) layers.settlements = settlements.opacity
   // The top bar's tier switch decides the conditioning grid; the panel always
   // names the sea-level temperature variant the TD input uses.
   const visibleCatalog = catalog.map(layer => layer.id === 'temperature'
@@ -89,6 +95,7 @@ export default function RegionLayerPanel({ availableBase = terrainOnly, value = 
   return <div className="space-y-2">
     <MapLayerTree catalog={visibleCatalog} groupCatalog={groups} available={available} state={{ layers }} isEarth={false} expandGroups
       unavailable={pending}
+      toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls disabled={disabled} /> : null}
       mainControls={notice
         ? <p className="rounded border border-space-border px-2 py-1.5 text-[11px] leading-relaxed text-gray-400">{t(`packs.conditions.${notice}`)}</p>
         : undefined}
@@ -99,6 +106,7 @@ export default function RegionLayerPanel({ availableBase = terrainOnly, value = 
         if (tileGrid && next.tileGrid !== tileGrid.opacity) tileGrid.onChange(next.tileGrid)
         if (tierCoverage && next.tierCoverage !== tierCoverage.opacity) tierCoverage.onChange(next.tierCoverage)
         if (rivers && !rivers.disabled && next.rivers !== rivers.opacity) rivers.onChange(next.rivers)
+        if (settlements && !settlements.disabled && next.settlements !== settlements.opacity) settlements.onChange(next.settlements)
       }} />
   </div>
 }

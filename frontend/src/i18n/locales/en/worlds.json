@@ -212,7 +212,9 @@
       "savedClimate": "The saved climate layers are available on the map.",
       "noNotes": "This browser world has no design notes."
     },
-    "climate": { "solver": "Solver" }
+    "climate": {
+      "solver": "Solver"
+    }
   },
   "browserBuild": {
     "mobileUnavailable": "Use a computer to build a world or refine terrain. Existing maps are available on a phone.",
@@ -458,6 +460,7 @@
       "read_habitability": "Read the grid and habitability inputs",
       "habitability": "Evaluate habitability and agriculture",
       "settlement_seeds": "Find candidate settlement regions",
+      "settlements": "Allocate settlements",
       "save_civilization": "Save civilization layers and summaries"
     },
     "bootstrap": "Prepare inherited data",

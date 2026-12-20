@@ -8,7 +8,10 @@
   "terrainDiagnostics": {
     "description": "固定的柏林噪声高程样例。每个样例覆盖 {{span}} × {{span}} 千米，细化种子均为 {{seed}}。",
     "fixture": "输入样例",
-    "fixtures": { "hills": "内陆丘陵", "coast": "海岸" },
+    "fixtures": {
+      "hills": "内陆丘陵",
+      "coast": "海岸"
+    },
     "tier": "细化档位",
     "batch": "潜场批量",
     "actualBatch": "实际潜场批量",
@@ -446,6 +449,7 @@
     "soilFertility": "土壤肥力",
     "biogeographicProvince": "生物地理省",
     "civilization": "文明",
+    "settlement": "聚落",
     "dev": "开发",
     "habitableCoast": "宜居等级",
     "agriculturalCore": "农业等级",
@@ -1011,7 +1015,10 @@
       "rivers": "河流",
       "regionalRivers": "河网由区域高程计算，仅显示在选区内。",
       "refinedRiversOnly": "这份河网来自细化成果，不叠加到原始高程。",
-      "heightChange": "高程变化"
+      "heightChange": "高程变化",
+      "civilization": "聚落",
+      "settlements": "聚落",
+      "settlementsHint": "叠加自动生成的聚落点，按职能着色；点击标记查看人口、职能与水源依据。"
     },
     "help": "区域地图帮助（在新标签页打开）",
     "refinement": {
@@ -1386,6 +1393,92 @@
       "openSky": "在天球视图查看",
       "copyCoords": "复制坐标",
       "copied": "已复制坐标"
+    }
+  },
+  "settlement": {
+    "close": "关闭",
+    "minTier": "最低显示等级",
+    "minTierHint": "选择聚落图层最少显示到哪一等级；缩放拉远时仍会按缩放层级自动隐藏较小聚落。",
+    "functionFilterHint": "筛选主要职能：{{label}}",
+    "labels": "标签",
+    "labelsHint": "显示聚落名称标签（按缩放稀疏显示）",
+    "overview": "聚落概况",
+    "tier": "层级",
+    "population": "聚落人口",
+    "supportedPopulation": "腹地供养人口",
+    "ruralPopulation": "农村人口",
+    "functions": "职能",
+    "primaryFunction": "主要职能",
+    "source": "来源",
+    "locked": "已锁定",
+    "yes": "是",
+    "note": "备注",
+    "site": "位置",
+    "sitePrecision": "定位精度",
+    "cell": "所在格",
+    "cellCentroid": "格心经纬度",
+    "elevation": "格心海拔",
+    "selectCell": "选中所属格",
+    "whyHere": "为什么在这里",
+    "agricultureScore": "农业评分",
+    "habitabilityScore": "宜居评分",
+    "temperature": "年均温",
+    "precipitation": "年降水",
+    "soilFertility": "土壤肥力",
+    "npp": "净初级生产力",
+    "parentCradle": "父级摇篮候选",
+    "capacity": "承载力与人口",
+    "hinterlandCells": "腹地格数",
+    "hinterlandArea": "腹地面积",
+    "hinterlandCapacity": "腹地承载力",
+    "fArable": "可耕地比例 f_arable",
+    "arablePerPerson": "人均耕地",
+    "maxUrbanShare": "聚落人口份额上限",
+    "capacityHint": "聚落人口上限 = 腹地承载力 × 聚落人口份额上限；承载力按农业评分、可耕地比例与人均耕地估算。",
+    "water": "水源证据",
+    "waterKind": "水源类型",
+    "waterBasis": "证据依据",
+    "waterDistance": "到水源距离",
+    "waterCell": "水体格",
+    "waterPrecip": "年降水",
+    "waterPet": "年潜在蒸散",
+    "waterRunoff": "年径流",
+    "noMeasuredDistance": "当前依据不是实际地表水测距：湿润气候代理只表示降水和蒸散条件支持雨养，未测量到河流或湖泊的距离。",
+    "provenance": "模型与溯源",
+    "algorithm": "算法",
+    "inputsHash": "输入摘要",
+    "tierLabel": {
+      "hamlet": "小村",
+      "village": "村庄",
+      "town": "镇",
+      "city": "城市",
+      "metropolis": "都会"
+    },
+    "functionLabel": {
+      "farm": "农业",
+      "port": "港口",
+      "admin": "行政",
+      "mine": "矿业"
+    },
+    "sourceValue": {
+      "generated": "自动生成",
+      "author": "作者覆盖"
+    },
+    "precision": {
+      "cell_centroid": "格心",
+      "unified_hydrology_window": "统一水文窗口（未启用）"
+    },
+    "waterKindValue": {
+      "ocean": "海洋",
+      "lake": "湖泊",
+      "perennial_river": "常流河",
+      "seasonal_river": "季节性河道",
+      "humid_rainfed": "湿润气候雨养代理"
+    },
+    "waterBasisValue": {
+      "unified_hydrology": "统一水文",
+      "mesh_shore": "网格岸线邻接",
+      "mesh_water_balance_proxy": "湿润气候水平衡代理"
     }
   }
 }
