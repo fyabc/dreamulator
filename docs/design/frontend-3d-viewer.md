@@ -33,7 +33,7 @@ StellarSystemViewerPage.tsx  ──useQuery──→  systemCatalog（恒星/轨
     ↓
 StellarSystemViewer
     ├── allBodies = planets[] + stellar.bodies[]   ← 合并行星 + 卫星/小行星（按 id 去重，planets 优先）
-    ├── positionMap = resolvePositions(stars, allBodies, orbits)
+    ├── positionMap = resolvePositions(stars, allBodies, orbits, atDays)
     ├── StarMesh[]        ← stellar.stars[]
     ├── OrbitLine[]       ← stellar.orbits[] + parentPosition
     ├── PlanetMesh[]      ← allBodies + positionMap + declutter
@@ -291,7 +291,7 @@ catalog body 的 `hydrosphere.water_coverage`，缺省或 <0.5% = 无水）：
 
 | 候选控件 | 参照 | 依赖 | 备注 |
 |---------|------|------|------|
-| 时间控制条（播放/暂停/倍速/日期） | NASA Eyes、Celestia | 时间动画 | 天体轨道运动（现仅 epoch 位置）|
+| 时间控制条（播放/暂停/倍速/日期） | NASA Eyes、Celestia | 无（已实现页首「时间」面板与共享 `at`） | 天体轨道运动按目录 `period_days` 与时刻 T 解算 |
 | 回全景 / 回主星按钮 | Celestia（GoTo）、NASA Eyes | 无 | 一键回到系统概览或恒星 |
 | 轨道线开关 | Celestia、Stellarium | 无 | 密集系统（卫星/小行星）降噪 |
 | 标签开关 / 阈值滑杆 | Space Engine、Stellarium | 无 | 标签全隐藏或调整去重叠阈值 |
@@ -306,7 +306,7 @@ catalog body 的 `hydrosphere.water_coverage`，缺省或 <0.5% = 无水）：
 
 - **多恒星系统**：当前已支持多星渲染（`stellar.stars[]`），但轨道力学仅处理行星绕单星
 - **~~卫星~~**：✅ 已实现 — `StellarSystem.bodies[]` + 层级位置解算 + 标签去重叠
-- **时间动画**：轨道运动动画（当前只显示 epoch 位置）；也是时间控制条控件的前置
+- **时间动画**：轨道位置已按共享时刻 T 解算（目录 `period_days` 与 `at`）；行星自转仍为显示用慢速旋转，后续可按自转周期与历元定向
 - **大气光谱**：根据大气成分渲染行星大气层颜色
 - **~~表面纹理~~**：✅ 已实现（Route C，见「天体表面纹理」节）——真实高程
   烘焙 + 水/无水双配色板；程序化水/陆/冰分布不再是方向

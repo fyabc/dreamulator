@@ -118,6 +118,13 @@ function solveKepler(M: number, e: number): number {
   return E
 }
 
+/** Mean anomaly elapsed since the catalog epoch, degrees; 0 when period/time is unknown. */
+export function orbitalAnomalyDeg(periodDays: number | null | undefined, atDays: number): number {
+  if (!Number.isFinite(atDays) || periodDays === null || periodDays === undefined) return 0
+  if (!Number.isFinite(periodDays) || periodDays <= 0) return 0
+  return (atDays / periodDays) * 360
+}
+
 /**
  * Compute the 3D position of an orbiting body in AU.
  *

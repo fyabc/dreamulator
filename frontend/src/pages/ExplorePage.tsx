@@ -194,7 +194,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   // not re-trigger them, so they carry their own sequence number.
   const [jump, setJump] = useState<{ lat: number; lon: number; heightKm: number; seq: number } | null>(null)
 
-  const zoomOutToStellar = useCallback((info?: { planetDiameterPx?: number }) => {
+  const zoomOutToStellar = useCallback((info?: { planetDiameterPx?: number; atDays?: number }) => {
     if (!exploreToStellar) return
     const params = new URLSearchParams()
     if (planet) params.set('focus', planet)
@@ -204,6 +204,9 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     // switch does not visibly shrink/grow the planet.
     if (info?.planetDiameterPx && Number.isFinite(info.planetDiameterPx)) {
       params.set('framePx', info.planetDiameterPx.toFixed(1))
+    }
+    if (info?.atDays !== undefined && Number.isFinite(info.atDays) && Math.abs(info.atDays) > 1e-9) {
+      params.set('at', String(info.atDays))
     }
     if (cleanMode) params.set('clean', '1')
     navigate(`/worlds/${encodeURIComponent(world)}/viewer3d?${params.toString()}`)

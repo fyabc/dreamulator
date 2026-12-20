@@ -30,7 +30,7 @@ import ErrorBoundary from '../components/ErrorBoundary'
 import CrossScaleZoomHint from '../components/map/CrossScaleZoomHint'
 import { CleanModeButton } from '../components/map/CleanModeControls'
 import { createOvershootDetector } from './map/crossScaleZoom'
-import { computeOrbitalPosition, earthRadiiToAU, solarRadiiToAU } from './utils/scale'
+import { computeOrbitalPosition, earthRadiiToAU, orbitalAnomalyDeg, solarRadiiToAU } from './utils/scale'
 import {
   orbitFrameDirection, orbitFrameNormal, orbitFrameRadius, stellarCloseUpDistance, stellarFrameDistance, stellarNearPlane,
   STELLAR_DEFAULT_NEAR_AU, STELLAR_MAX_POLAR_ANGLE, type StellarFocusMode,
@@ -121,6 +121,8 @@ interface StellarSystemViewerProps {
   activeScale?: CosmicScale
   scaleRequestNonce?: number
   onScaleChange?: (scale: CosmicScale) => void
+  /** Shared sky-ephemeris time in days since the catalog epoch; moves bodies along their orbits. */
+  atDays?: number
   /** Clean recording mode: hide bottom status/legend bar and details panel. */
   cleanMode?: boolean
   /** Enter clean view (button rendered inside the main 3D canvas area). */
@@ -153,6 +155,7 @@ function resolvePositions(
   stars: StarData[],
   allBodies: PlanetData[],
   orbitMap: Map<string, OrbitalElementsData>,
+  atDays: number = 0,
 ): Map<string, Vec3> {
   const positions = new Map<string, Vec3>()
   const ORIGIN: Vec3 = [0, 0, 0]
@@ -179,7 +182,7 @@ function resolvePositions(
 
     // Recursively resolve parent position first
     const parentPos = resolve(orbit.parent_id, visited)
-    const relative = computeOrbitalPosition(orbit)
+    const relative = computeOrbitalPosition(orbit, orbitalAnomalyDeg(orbit.period_days, atDays))
     const abs: Vec3 = [
       parentPos[0] + relative[0],
       parentPos[1] + relative[1],
@@ -562,6 +565,7 @@ export default function StellarSystemViewer({
   onZoomIn,
   zoomInLabel,
   galaxyData,
+  atDays = 0,
   activeScale = 'system',
   scaleRequestNonce = 0,
   onScaleChange,
@@ -625,9 +629,13 @@ export default function StellarSystemViewer({
   const orbitMap = useMemo(() => buildOrbitLookup(orbits), [orbits])
   const satelliteCountMap = useMemo(() => buildSatelliteCountMap(orbits), [orbits])
   const positionMap = useMemo(
-    () => resolvePositions(stellar?.stars ?? [], allBodies, orbitMap),
-    [stellar?.stars, allBodies, orbitMap],
+    () => resolvePositions(stellar?.stars ?? [], allBodies, orbitMap, atDays),
+    [stellar?.stars, allBodies, orbitMap, atDays],
   )
+  // Keep the latest positions in a ref so orbiting during time playback does
+  // not invalidate focus callbacks and retrigger camera flights.
+  const positionMapRef = useRef(positionMap)
+  positionMapRef.current = positionMap
   const initialDist = useMemo(() => computeInitialCameraDistance(orbits), [orbits])
 
   const handleViewDistance = useCallback((distance: number) => {
@@ -655,14 +663,15 @@ export default function StellarSystemViewer({
   }, [initialCloseUp, focusBodyId, bodyRadiusAU, initialDiameterPx])
 
   const focusBody = useCallback((id: string, mode?: StellarFocusMode) => {
-    const position = positionMap.get(id)
+    const positions = positionMapRef.current
+    const position = positions.get(id)
     if (!position) return
     const radius = bodyRadiusAU(id)
     if (mode === 'orbit') {
       const orbit = orbitMap.get(id)
       if (!orbit || orbit.semi_major_axis_au <= 0) return
       const parentRadius = bodyRadiusAU(orbit.parent_id)
-      const parentPosition = positionMap.get(orbit.parent_id) ?? [0, 0, 0]
+      const parentPosition = positions.get(orbit.parent_id) ?? [0, 0, 0]
       pivotRadiusRef.current = parentRadius > 0 ? parentRadius : Number.EPSILON
       flightRef.current = {
         target: new THREE.Vector3(...parentPosition),
@@ -681,7 +690,7 @@ export default function StellarSystemViewer({
       duration: closeUp ? 1.5 : 0.9,
       elapsed: 0,
     }
-  }, [positionMap, orbitMap, bodyRadiusAU])
+  }, [orbitMap, bodyRadiusAU])
 
   const lastFocusNonceRef = useRef(0)
   const skipInitialFocusRef = useRef(Boolean(initialFocus))

@@ -44,6 +44,8 @@ interface OrbitalElementsData {
   longitude_ascending_node_deg?: number
   argument_of_periapsis_deg?: number
   mean_anomaly_epoch_deg?: number
+  /** Sidereal orbital period in days, from the system catalog. */
+  period_days?: number
 }
 
 interface PlanetMeshProps {

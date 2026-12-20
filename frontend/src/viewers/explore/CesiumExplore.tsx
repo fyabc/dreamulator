@@ -35,6 +35,7 @@ import {
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
 import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
 import { ExploreSkyRenderer, type ExploreSkyBodyStyle, type ExploreSkyPayload } from './exploreSky'
+import { sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
 import { useExploreSky } from './useExploreSky'
 import SkyTimeControl from '../sky/SkyTimeControl'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
@@ -183,7 +184,7 @@ export interface CesiumExploreProps {
   infoOpen?: boolean
   /** Refined surface probe at the current camera ground point. */
   onPlaceProbe?: (probe: ExplorePlaceProbe) => void
-  onZoomOutPastMin?: (info?: { planetDiameterPx?: number }) => void
+  onZoomOutPastMin?: (info?: { planetDiameterPx?: number; atDays?: number }) => void
   onRegimeChange?: (regime: ExploreRegime) => void
 }
 
@@ -728,6 +729,17 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // to DIRECT_LIGHT_GAIN * daylight every frame so the sun fades out near
       // and below the horizon instead of staying at full strength all night.
       const DIRECT_LIGHT_GAIN = 1.1
+      const ATMOSPHERE_LIGHT_INTENSITY = 50
+      const resetTwilightAtmosphere = () => {
+        const atmo = viewer?.scene.skyAtmosphere
+        if (!atmo) return
+        atmo.atmosphereLightIntensity = ATMOSPHERE_LIGHT_INTENSITY
+        atmo.hueShift = 0
+        atmo.saturationShift = 0
+        atmo.brightnessShift = 0
+        skyRendererRef.current?.setAtmosphereSunDirection(null)
+      }
+      cleanupExtras.push(() => { skyRendererRef.current?.setAtmosphereSunDirection(null) })
       const smoothStep = (e0: number, e1: number, x: number): number => {
         const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))
         return t * t * (3 - 2 * t)
@@ -1588,7 +1600,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
                 planetDiameterPx = tanAlpha / Math.tan(vfov / 2) * canvas.clientHeight
               }
             } catch { /* fall back to the stellar viewer's default close-up size */ }
-            cb.onZoomOutPastMin({ planetDiameterPx })
+            cb.onZoomOutPastMin({ planetDiameterPx, atDays: skyTimeRef.current.liveAtRef.current })
           } else {
             zoomOutDecayTimerRef.current = window.setTimeout(() => setZoomOutProgress(0), 650)
           }
@@ -1697,14 +1709,31 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         {
           const lighting = useExploreLightingSettings.getState()
           let daylight = 0
+          const atmo = scene.skyAtmosphere
           if (getSkySun(sunProbe)) {
             const cartoLight = viewer!.camera.positionCartographic
-            const sunUp = sunUpAt(
-              CesiumMath.toDegrees(cartoLight.latitude),
-              CesiumMath.toDegrees(cartoLight.longitude),
-              sunProbe,
-            )
+            const latDeg = CesiumMath.toDegrees(cartoLight.latitude)
+            const lonDeg = CesiumMath.toDegrees(cartoLight.longitude)
+            const sunUp = sunUpAt(latDeg, lonDeg, sunProbe)
             daylight = daylightFromSunUp(sunUp)
+            if (atmo && atmo.show) {
+              const elevationDeg = Math.asin(Math.max(-1, Math.min(1, sunUp))) * 180 / Math.PI
+              const twilight = twilightAtmosphere(elevationDeg, cartoLight.height / 1000)
+              atmo.atmosphereLightIntensity = ATMOSPHERE_LIGHT_INTENSITY * twilight.lightIntensityScale
+              atmo.hueShift = twilight.hueShift
+              atmo.saturationShift = twilight.saturationShift
+              atmo.brightnessShift = twilight.brightnessShift
+              const remapped = Math.abs(twilight.virtualElevationDeg - elevationDeg) > 1e-6
+                ? sunDirectionAtElevation(
+                  [sunProbe.x, sunProbe.y, sunProbe.z], latDeg, lonDeg, twilight.virtualElevationDeg,
+                )
+                : null
+              skyRendererRef.current?.setAtmosphereSunDirection(
+                remapped ? new Cartesian3(remapped[0], remapped[1], remapped[2]) : null,
+              )
+            }
+          } else if (atmo && atmo.show) {
+            resetTwilightAtmosphere()
           }
           scene.globe.vertexShadowDarkness = lighting.ambientLight
           scene.globe.lambertDiffuseMultiplier = DIRECT_LIGHT_GAIN * daylight

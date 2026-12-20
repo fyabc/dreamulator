@@ -179,6 +179,9 @@ export class ExploreSkyRenderer {
   private upEcliptic: Vec3 | null = null
   /** Unit direction from the planet toward the light source, ecliptic frame. */
   private lightDirLocal: { e: number; n: number; u: number } | null = null
+  /** Actual sun direction in ECEF; kept independent of any twilight override
+   *  applied to the Cesium scene light. */
+  private actualSunWorld: Cartesian3 | null = null
   private samplePrev: RotationSample | null = null
   private sampleCur: RotationSample | null = null
   // Scratch values reused every frame.
@@ -218,6 +221,7 @@ export class ExploreSkyRenderer {
     this.lightItem = null
     this.upEcliptic = null
     this.lightDirLocal = null
+    this.actualSunWorld = null
     this.starSource = null
     this.samplePrev = null
     this.sampleCur = null
@@ -267,6 +271,8 @@ export class ExploreSkyRenderer {
       sun.z = this.lightDirLocal.u
       Matrix3.multiplyByVector(m3, sun, sun)
       Cartesian3.normalize(sun, sun)
+      if (!this.actualSunWorld) this.actualSunWorld = new Cartesian3()
+      Cartesian3.clone(sun, this.actualSunWorld)
       // DirectionalLight.direction is the direction light travels, opposite
       // to the star's direction from the planet.
       Cartesian3.negate(sun, this.light.direction)
@@ -514,10 +520,21 @@ export class ExploreSkyRenderer {
   }
 
   /** Unit direction from the planet toward the parent star in ECEF, or null
-   *  when the real sky (with a star target) is not active. */
+   *  when the real sky (with a star target) is not active.  This is the true
+   *  geometric sun direction even when the atmosphere uses a twilight-adjusted
+   *  scene light direction. */
   getSunDirection(result: Cartesian3): Cartesian3 | null {
-    if (!this.active || !this.light || !this.lightDirLocal) return null
-    return Cartesian3.negate(this.light.direction, result)
+    if (!this.active || !this.light || !this.lightDirLocal || !this.actualSunWorld) return null
+    return Cartesian3.clone(this.actualSunWorld, result)
+  }
+
+  /** Override the Cesium scene-light direction for atmosphere lighting only.
+   *  Pass null to restore the true sun direction on the next call. */
+  setAtmosphereSunDirection(sunWorld: Cartesian3 | null): void {
+    if (!this.light) return
+    const source = sunWorld ?? this.actualSunWorld
+    if (!source) return
+    Cartesian3.negate(source, this.light.direction)
   }
 
   /** Per-frame extrapolation, body sizing and phase-limb orientation.

@@ -37,6 +37,8 @@ import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { WorldViewNotice } from '../components/world/WorldViewNotice'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
+import { useSkyTime } from '../viewers/sky/useSkyTime'
+import SkyTimeControl from '../viewers/sky/SkyTimeControl'
 
 const actionClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border border-space-border px-2.5 text-sm font-medium text-gray-200 hover:bg-space-surface'
 const combineQueryData = <Data,>(results: { data?: Data }[]) => results.map(({ data }) => data)
@@ -130,6 +132,11 @@ export default function StellarSystemViewerPage() {
     Number(searchParams.get('framePx')) > 0 ? Number(searchParams.get('framePx')) : undefined,
   )
   const [detailsBodyId, setDetailsBodyId] = useState<string | null>(null)
+  const [timeOpen, setTimeOpen] = useState(false)
+  const skyTime = useSkyTime()
+  useEffect(() => {
+    if (viewScale !== 'system') setTimeOpen(false)
+  }, [viewScale])
   const detailsButton = useRef<HTMLButtonElement>(null)
   const [focusRequest, setFocusRequest] = useState<{ id: string; mode: StellarFocusMode; nonce: number } | null>(null)
 
@@ -166,16 +173,21 @@ export default function StellarSystemViewerPage() {
     ...body, name: celestialName(body.id, body.name),
   })), [catalog, celestialName])
 
-  const stellarSystem = useMemo(
-    () =>
-      catalog
-        ? {
-            stars: stars.map(catalogStarToStarData),
-            orbits: catalog.orbits ?? [],
-          }
-        : null,
-    [catalog, stars],
-  )
+  const stellarSystem = useMemo(() => {
+    if (!catalog) return null
+    const periods = new Map(
+      (catalog.bodies ?? []).map(body => [body.id, body.orbit?.period_days]),
+    )
+    return {
+      stars: stars.map(catalogStarToStarData),
+      orbits: (catalog.orbits ?? []).map(orbit => {
+        const period = periods.get(orbit.body_id)
+        return period !== undefined && period !== null
+          ? { ...orbit, period_days: period }
+          : orbit
+      }),
+    }
+  }, [catalog, stars])
 
   const planets = useMemo(
     () => bodies.map(catalogBodyToPlanetData),
@@ -338,6 +350,9 @@ export default function StellarSystemViewerPage() {
     params.set('planet', selectedPlanetId)
     if (selectedBranch) params.set('branch', selectedBranch)
     const radiusKm = (selectedPlanet?.radius ?? 1) * 6371
+    if (Number.isFinite(skyTime.atLive) && Math.abs(skyTime.atLive) > 1e-9) {
+      params.set('at', String(skyTime.atLive))
+    }
     params.set('radius', String(Math.round(radiusKm)))
     params.set('lat', '0')
     params.set('lon', '0')
@@ -346,7 +361,7 @@ export default function StellarSystemViewerPage() {
     params.set('height', (radiusKm * 4.8).toFixed(1))
     if (cleanMode) params.set('clean', '1')
     navigate(`/worlds/${encodeURIComponent(worldName)}/explore/${encodeURIComponent(selectedPlanetId)}?${params.toString()}`)
-  }, [worldName, selectedPlanetId, selectedBranch, selectedPlanet, cleanMode, navigate])
+  }, [worldName, selectedPlanetId, selectedBranch, selectedPlanet, cleanMode, navigate, skyTime.atLive])
 
   const openInGlobe = useCallback(() => {
     if (!worldName || !mapPath) return
@@ -449,6 +464,19 @@ export default function StellarSystemViewerPage() {
               </Link>
             </>
           )}
+          {viewScale === 'system' && (
+            <button
+              type="button"
+              aria-expanded={timeOpen}
+              onClick={() => setTimeOpen(open => !open)}
+              title={t('stellar.timeHint')}
+              className={`${actionClass} min-h-9 shrink-0 ${
+                timeOpen ? 'border-neon-cyan/60 bg-neon-cyan/15 text-neon-cyan' : 'bg-space-panel'
+              }`}
+            >
+              {t('stellar.time')}
+            </button>
+          )}
           <Link to="/help#stellar-viewer" className={`${actionClass} min-h-9 shrink-0`}>
             <AtlasIcon name="help" className="size-4" />{t('stellar.help')}
           </Link>
@@ -476,12 +504,14 @@ export default function StellarSystemViewerPage() {
             </div>
           </div>
         ) : (
+          <>
           <StellarSystemViewer
             stellar={stellarSystem}
             planets={planets}
             habitableZones={habitableZones}
             planetTextures={planetTextures}
             galaxyData={galaxyData}
+            atDays={skyTime.atLive}
             activeScale={viewScale}
             scaleRequestNonce={scaleRequestNonce}
             onScaleChange={(next) => setViewScale(next, false)}
@@ -555,6 +585,16 @@ export default function StellarSystemViewerPage() {
             starCatalog={starCatalog}
             onSelectionChange={handleSelectionChange}
           />
+          {!cleanMode && viewScale === 'system' && timeOpen && (
+            <div className="pointer-events-auto absolute right-3 top-2 z-30 w-[min(780px,calc(100%-1.5rem))] rounded-lg border border-space-border bg-space-panel/90 px-3 py-1.5 shadow-lg backdrop-blur">
+              <SkyTimeControl
+                time={skyTime}
+                solarDayDays={null}
+                referenceEpoch={catalog?.reference_epoch}
+              />
+            </div>
+          )}
+          </>
         )}
       </div>
       {cleanMode && <CleanModeExitButton onExit={() => setCleanMode(false)} />}
