@@ -12,7 +12,7 @@ export function terrainBatchProfileKey(hash: string, adapter: GPUAdapter) {
   const info = adapter.info
   if (!info || !(info.vendor || info.architecture || info.device || info.description)) return
   return 'dreamulator-terrain-batch-v1:' + JSON.stringify([
-    __GIT_COMMIT__, __APP_VERSION__, navigator.userAgent, hash,
+    __GIT_COMMIT__, __APP_VERSION__, typeof navigator === 'undefined' ? '' : navigator.userAgent, hash,
     info.vendor, info.architecture, info.device, info.description,
   ])
 }
