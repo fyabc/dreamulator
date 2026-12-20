@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797726395141,
+  "lastUpdate": 1797726829827,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1748,6 +1748,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.005636497807548533",
             "extra": "mean: 107.86575699999901 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "e533a3e0e08b975588f510f44c48dc252ee8d9d6",
+          "message": "chore: bump version 1.6.0 → 1.6.1\n\nPatch the terrain batch profile key for environments without navigator so the Node 20 frontend CI job passes.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-20T08:33:12+08:00",
+          "tree_id": "1172253813b946142c0dd2328abe72495adb250e",
+          "url": "https://github.com/fyabc/dreamulator/commit/e533a3e0e08b975588f510f44c48dc252ee8d9d6"
+        },
+        "date": 1797726829445,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 4.088644670326591,
+            "unit": "iter/sec",
+            "range": "stddev: 0.1771757248456473",
+            "extra": "mean: 244.57982550000423 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.361435515610919,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6689163208189847",
+            "extra": "mean: 423.47122899999806 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 65.5555817195191,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0001702387296451638",
+            "extra": "mean: 15.254231199999424 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 10.954688817363127,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0011718502188771086",
+            "extra": "mean: 91.28511239999852 msec\nrounds: 5"
           }
         ]
       }
