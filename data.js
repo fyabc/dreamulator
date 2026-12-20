@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797697764456,
+  "lastUpdate": 1797726395141,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1696,6 +1696,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0007617371305730494",
             "extra": "mean: 100.55546439999716 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "376ead6960033204a45934ce852101b83801d8d9",
+          "message": "chore: bump version 1.5.1 → 1.6.0\n\nRelease the server handoff and explorer features: seamless explorer place info, ground detail and astronomy hand-off; shared fixed-grid terrain and 90 m conditioning; faster fast-climate and OurWebEPS paths; 200k browser climate trial and observed Köppen raster fixes.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-20T08:09:35+08:00",
+          "tree_id": "1fc861d4b26bf8ac01e6a1599d5ac0b5d3c800f1",
+          "url": "https://github.com/fyabc/dreamulator/commit/376ead6960033204a45934ce852101b83801d8d9"
+        },
+        "date": 1797726394350,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.261193887404747,
+            "unit": "iter/sec",
+            "range": "stddev: 0.22508127094034014",
+            "extra": "mean: 306.63616899999727 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.687848279264163,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9378630028216748",
+            "extra": "mean: 592.470314000001 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 54.60296019901946,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0001480081686135728",
+            "extra": "mean: 18.314025399999423 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 9.27078275638495,
+            "unit": "iter/sec",
+            "range": "stddev: 0.005636497807548533",
+            "extra": "mean: 107.86575699999901 msec\nrounds: 5"
           }
         ]
       }
