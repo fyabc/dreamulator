@@ -19,8 +19,10 @@
  */
 
 import {
-  BillboardCollection, Cartesian3, Color, DirectionalLight, Matrix3, Matrix4,
-  PointPrimitiveCollection, Quaternion, Transforms, type Billboard, type Ellipsoid,
+  BillboardCollection, BoundingSphere, Cartesian3, Color, ComponentDatatype,
+  DirectionalLight, Geometry, GeometryAttribute, GeometryInstance, Material,
+  MaterialAppearance, Matrix3, Matrix4, PointPrimitiveCollection, Primitive,
+  PrimitiveType, Quaternion, Transforms, type Billboard, type Ellipsoid,
   type Viewer,
 } from 'cesium'
 import { starColorCss } from '../sky/bodyColor'
@@ -35,6 +37,9 @@ import {
   phaseDiscRGBA, predictQuaternion, quantizeIlluminated, SKY_BACKGROUND_DEPTH_M,
   skyBodyDepthM, starBodyColor, type SkyBodyStyle, type SkyQuat,
 } from './skyBodies'
+import {
+  buildGalacticBandRibbon, galacticBandColorAt, GALACTIC_BAND_RADIUS_FACTOR,
+} from './exploreGalacticBand'
 
 export interface ExploreSkyBodyStyle extends SkyBodyStyle {
   id: string
@@ -157,6 +162,7 @@ export class ExploreSkyRenderer {
   private ellipsoid: Ellipsoid
   private stars: PointPrimitiveCollection | null = null
   private bodies: BillboardCollection | null = null
+  private galacticBand: Primitive | null = null
   private starSource: SkyBackground | null = null
   private bodyItems: BodyItem[] = []
   private bodyById = new Map<string, BodyItem>()
@@ -216,6 +222,7 @@ export class ExploreSkyRenderer {
   private clearSky(): void {
     this.stars?.removeAll()
     this.bodies?.removeAll()
+    this.removeGalacticBand()
     this.bodyItems = []
     this.bodyById.clear()
     this.lightItem = null
@@ -238,6 +245,81 @@ export class ExploreSkyRenderer {
     scene.shadowMap.enabled = this.savedShadowMapEnabled
     if (this.savedLight) scene.light = this.savedLight
     scene.backgroundColor = Color.clone(this.savedBackgroundColor)
+  }
+
+  private removeGalacticBand(): void {
+    if (!this.galacticBand) return
+    this.viewer.scene.primitives.remove(this.galacticBand)
+    this.galacticBand = null
+  }
+
+  /** Camera-relative ribbon on the background dome for the catalogue's soft
+   *  galactic band. It sits just behind the starfield so stars and planets
+   *  stay in front, and shares the starfield's daylight visibility. */
+  private rebuildGalacticBand(background: SkyBackground | null): void {
+    this.removeGalacticBand()
+    const band = background?.galactic_band
+    if (!band) return
+    const radius = SKY_BACKGROUND_DEPTH_M * GALACTIC_BAND_RADIUS_FACTOR
+    const ribbon = buildGalacticBandRibbon(band.pole_unit, band.width_deg, radius)
+    const geometry = new Geometry({
+      attributes: {
+        position: new GeometryAttribute({
+          componentDatatype: ComponentDatatype.DOUBLE,
+          componentsPerAttribute: 3,
+          values: ribbon.positions,
+        }),
+        normal: new GeometryAttribute({
+          componentDatatype: ComponentDatatype.FLOAT,
+          componentsPerAttribute: 3,
+          values: ribbon.normals,
+        }),
+        st: new GeometryAttribute({
+          componentDatatype: ComponentDatatype.FLOAT,
+          componentsPerAttribute: 2,
+          values: ribbon.st,
+        }),
+      } as unknown as Geometry['attributes'],
+      indices: ribbon.indices,
+      primitiveType: PrimitiveType.TRIANGLES,
+      boundingSphere: new BoundingSphere(Cartesian3.ZERO, radius * 1.01),
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = 4
+    canvas.height = 256
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      const image = ctx.createImageData(canvas.width, canvas.height)
+      for (let py = 0; py < canvas.height; py++) {
+        const across = ((py + 0.5) / canvas.height) * 2 - 1
+        const [red, green, blue, alpha] = galacticBandColorAt(across, band.width_deg, band.brightness)
+        for (let px = 0; px < canvas.width; px++) {
+          const offset = (py * canvas.width + px) * 4
+          image.data[offset] = red
+          image.data[offset + 1] = green
+          image.data[offset + 2] = blue
+          image.data[offset + 3] = alpha
+        }
+      }
+      ctx.putImageData(image, 0, 0)
+    }
+    const material = Material.fromType('Image', {
+      image: canvas.toDataURL(),
+      color: Color.WHITE,
+    })
+    const appearance = new MaterialAppearance({
+      material,
+      materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
+      flat: true,
+    })
+    appearance.isTranslucent = () => true
+    const primitive = new Primitive({
+      geometryInstances: new GeometryInstance({ geometry }),
+      appearance,
+      asynchronous: false,
+      allowPicking: false,
+    })
+    this.galacticBand = this.viewer.scene.primitives.add(primitive)
   }
 
   private phaseCanvas(step: number): HTMLCanvasElement {
@@ -264,6 +346,7 @@ export class ExploreSkyRenderer {
     const m4 = Matrix4.fromRotationTranslation(m3, this.viewer.camera.positionWC, this.rotM4)
     if (this.stars) this.stars.modelMatrix = m4
     if (this.bodies) this.bodies.modelMatrix = m4
+    if (this.galacticBand) this.galacticBand.modelMatrix = m4
     if (this.light && this.lightDirLocal) {
       const sun = this.lightScratch
       sun.x = this.lightDirLocal.e
@@ -378,14 +461,17 @@ export class ExploreSkyRenderer {
           })
         }
       }
+      this.rebuildGalacticBand(background)
     }
     const starTarget = result.targets.find(t => starIds.includes(t.body_id))
       ?? [...result.targets].sort((a, b) => b.illuminance_w_m2 - a.illuminance_w_m2)[0]
+    const backgroundVisible = !starTarget || starTarget.altitude_deg < -3
     if (this.stars) {
       // Background stars fade out once the parent star is above the horizon
       // (daylight; a few degrees of twilight allowance).
-      this.stars.show = !starTarget || starTarget.altitude_deg < -3
+      this.stars.show = backgroundVisible
     }
+    if (this.galacticBand) this.galacticBand.show = backgroundVisible
     if (this.bodies) this.bodies.show = true
 
     // Rotation sample history: safe to shift after reading the old sample.
