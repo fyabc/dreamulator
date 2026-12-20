@@ -626,9 +626,18 @@ export default function PackMap({
       detail.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
       const water = document.createElement('div')
       water.textContent = `${t('settlement.waterKind')}: ${t(`settlement.waterKindValue.${record.water_source.kind}`)} (${t(`settlement.waterBasisValue.${record.water_source.basis}`)})`
+      const precision = document.createElement('div')
+      precision.textContent = `${t('settlement.sitePrecision')}: ${t(`settlement.precision.${record.site.precision}`)}`
+      const lines = [heading, detail, water]
+      if (record.water_source.distance_km != null) {
+        const distance = document.createElement('div')
+        distance.textContent = `${t('settlement.waterDistance')}: ${record.water_source.distance_km.toFixed(3)} km`
+        lines.push(distance)
+      }
       const cell = document.createElement('div')
       cell.textContent = `${t('settlement.cell')}: ${record.cell_id}`
-      popup.append(heading, detail, water, cell)
+      lines.push(precision, cell)
+      popup.append(...lines)
       const markerRadius = settlementMarkerRadius(record.tier) + 1
       const iconSize = Math.ceil((markerRadius + 5) * 2)
       const half = iconSize / 2

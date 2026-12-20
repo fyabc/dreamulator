@@ -24,6 +24,8 @@ import TerrainCompute, { type BrowserTerrainResult } from './TerrainCompute'
 import { useElevationPreview } from './useElevationPreview'
 import { useBrowserRegionConditions } from './useBrowserRegionConditions'
 import { useRegionElevation, type ElevationInput } from './useRegionElevation'
+import { useSettlements } from '../map/useSettlements'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 
 const focusReturn = (node: HTMLAnchorElement | null) => node?.focus({ preventScroll: true })
 
@@ -73,6 +75,13 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
   const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
   const [viewResetRevision, setViewResetRevision] = useState(0)
   const [graticule, setGraticule] = useState(0)
+  const [showSettlements, setShowSettlements] = useState(true)
+  const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
+  const settlementsQuery = useSettlements(source.location ? projectId : undefined,
+    source.location?.branch ?? branch)
+  const settlementDoc = settlementsQuery.data && source.location && settlementsQuery.data.planet.id === source.location.planet
+    ? settlementsQuery.data : null
+  const availableSettlements = Boolean(settlementDoc?.settlements.length)
   const { window, min, max, sea, sourceStepKm } = source.frame
   const span = window.extentKmX
   const sourceRaster = useQuery({ queryKey: ['project-raster', projectId, source.id], queryFn: () => openProjectRaster(source),
@@ -110,7 +119,7 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
   const choices = matches?.map(({ layer }) => ({ name: layer.id, label: layer.name }))
   if (temporary) choices?.unshift({ name: currentBrowserRefinement, label: map('packs.results.currentBrowser') })
   return <RegionMapWorkspace backTo={backTo} backLabel={backLabel} backRef={focusReturn} subtitle={layer.name}
-    sourceControl={choices && <RegionDataSourceSelect results={choices}
+    sourceControl={choices?.length ? <RegionDataSourceSelect results={choices}
       current={activeTemporary ? currentBrowserRefinement : layer.kind === 'elevation-result' ? layer.id : ''} onChange={id => {
         if (id === currentBrowserRefinement || (!id && layer.id === source.id)) {
           setUseTemporary(Boolean(id))
@@ -118,7 +127,7 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
         } else {
           navigate(projectRegionPath(projectId, id || source.id, source.location?.branch))
         }
-      }} />}
+      }} /> : undefined}
     status={<PackStatusBar hover={hover} window={window} kmPerPx={kmPerPx}
       onResetView={() => setViewResetRevision(revision => revision + 1)}
       legend={conditions.layer
@@ -133,6 +142,9 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
       notes={{ elevationTier: map('source.raster', { tier: rasterTier(sourceRaster.data?.width ?? 0) }),
         gridSize: conditions.raster?.width ?? terrainConditionSide(span),
         runoffFallback: !settings?.conditioning?.climate }}
+      settlements={availableSettlements
+        ? { opacity: showSettlements ? 1 : 0, onChange: (opacity) => setShowSettlements(opacity > 0) }
+        : undefined}
       graticule={{ opacity: graticule, onChange: setGraticule }} />}
     canRefine={canRefine} regionTools={<>
     <div className="space-y-1">
@@ -176,6 +188,8 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
   </>}>
     {selected ? <PackMap window={window} base={conditions.layer ? conditions.preview : preview}
       loading={!!conditions.layer && !conditions.preview} context={context} rivers={null} graticuleOpacity={graticule}
+      settlements={settlementDoc} settlementOpacity={showSettlements ? 1 : 0}
+      settlementMinTier={settlementMinTier}
       pin={pin} onHover={setHover} onLockPoint={setPin}
       onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
       : <p role={unreadable ? 'alert' : 'status'} className="absolute inset-0 grid place-content-center p-4 text-center text-sm text-gray-400">
