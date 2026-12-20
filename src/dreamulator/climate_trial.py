@@ -25,7 +25,9 @@ if TYPE_CHECKING:
     from dreamulator.models.planet import Planet
 
 
-BROWSER_TRIAL_MAX_CELLS = 20_000
+# Unified with the frontend browser-build limit (maxWorldGridCells) and
+# MAX_BUILD_CELLS: browser fast trials are validated up to 200k cells.
+BROWSER_TRIAL_MAX_CELLS = 200_000
 CLIMATE_FORCING_FILENAME = "climate_forcing.yaml"
 
 

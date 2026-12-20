@@ -15,7 +15,13 @@ export interface ObservedKoppenRaster {
 }
 
 export async function readObservedKoppen(blob: Blob): Promise<ObservedKoppenRaster> {
-  const raw = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  // GitHub Pages / Vite preview serve *.gz with Content-Encoding: gzip, so the
+  // browser already decompresses it; API/other hosts may deliver raw gzip.
+  // Sniff the magic header like msgpack.worker instead of assuming one form.
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer())
+  const raw = head.length === 2 && head[0] === 0x1f && head[1] === 0x8b
+    ? await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    : await blob.arrayBuffer()
   const packet = decode(raw) as Partial<ObservedKoppenRaster & { version: number }> | null
   if (!packet || packet.version !== 1 || packet.width !== 4320 || packet.height !== 2160 ||
       !Array.isArray(packet.classes) || packet.classes.length !== 31 || packet.classes[0] !== 'N/A' ||

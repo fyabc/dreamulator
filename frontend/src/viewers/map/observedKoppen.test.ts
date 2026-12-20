@@ -26,6 +26,7 @@ describe('observed Köppen', () => {
 
   it('rejects invalid raster packets instead of displaying incorrect coordinates', async () => {
     const data = new Blob([new Uint8Array(encode({ version: 1, width: 1, height: 1 }))])
+    await expect(readObservedKoppen(data)).rejects.toThrow('Invalid observed Köppen raster')
     const gzip = await new Response(data.stream().pipeThrough(new CompressionStream('gzip'))).blob()
     await expect(readObservedKoppen(gzip)).rejects.toThrow('Invalid observed Köppen raster')
   })
