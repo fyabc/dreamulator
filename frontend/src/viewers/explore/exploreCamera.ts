@@ -52,6 +52,10 @@ const MAX_ORBIT_RADIUS_M = 3_000_000
 const GROUND_MIN_FOV = CesiumMath.toRadians(20)
 /** Ground/fly lens range: the wheel only zooms the view, never height or regime. */
 const GROUND_MAX_FOV = CesiumMath.toRadians(100)
+/** Ground/hover look pitch range; the upper bound stops just short of the zenith.
+ *  Cesium uses pitch > 0 for looking up. */
+const GROUND_PITCH_MIN = -1.45
+const GROUND_PITCH_MAX = CesiumMath.toRadians(89)
 const JUMP_MPS = 6
 const GRAVITY_MPS2 = 18
 const RISE_MPS = 30
@@ -1077,7 +1081,7 @@ export class ExploreCameraController {
       lat = this.obs.lat
     }
     // Orbit cameras are pitched down at the pivot; landing faces the horizon.
-    const pitch = from === 'orbit' ? 0 : CesiumMath.clamp(camera.pitch, -1.45, 1.2)
+    const pitch = from === 'orbit' ? 0 : CesiumMath.clamp(camera.pitch, GROUND_PITCH_MIN, GROUND_PITCH_MAX)
     this.resetGroundLook(lon, lat, camera.heading, pitch)
     const fallback = from === 'orbit' ? this.obs.surfaceM
       : (this.surfaceAtObserver() ?? this.terrainCacheM ?? Math.max(0, carto.height - EYE_M))
@@ -1222,7 +1226,7 @@ export class ExploreCameraController {
     if (this.regime === 'ground' || this.regime === 'fly') {
       // Grab-style in-place look (world follows cursor).
       this.obs.heading -= dx * 0.003
-      this.obs.pitch = CesiumMath.clamp(this.obs.pitch + dy * 0.003, -1.45, 1.2)
+      this.obs.pitch = CesiumMath.clamp(this.obs.pitch + dy * 0.003, GROUND_PITCH_MIN, GROUND_PITCH_MAX)
       return
     }
     if (this.regime !== 'orbit' || !this.orbit) return

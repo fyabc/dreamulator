@@ -34,7 +34,7 @@ import {
 } from './cesiumProviders'
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
 import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
-import { ExploreSkyRenderer, type ExploreSkyPayload } from './exploreSky'
+import { ExploreSkyRenderer, type ExploreSkyBodyStyle, type ExploreSkyPayload } from './exploreSky'
 import { useExploreSky } from './useExploreSky'
 import SkyTimeControl from '../sky/SkyTimeControl'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
@@ -164,6 +164,8 @@ export interface CesiumExploreProps {
   timeOpen?: boolean
   /** Astronomy catalog: enables the real sky and time axis when present. */
   skyCatalog?: SkyCatalog | null
+  /** Authored planet rows (planets.yaml) joined for sky body colors. */
+  skyBodyStyles?: readonly ExploreSkyBodyStyle[] | null
   /** Current explorer observer sub-point (falls back to the entry lat/lon). */
   observerLat?: number
   observerLon?: number
@@ -251,11 +253,12 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           background: skyBackground.data ?? null,
           starIds: skyCatalog?.stars?.map(star => star.id) ?? [],
           starTemperatureK: skyCatalog?.stars?.[0]?.temperature_k ?? null,
+          bodyStyles: props.skyBodyStyles ?? null,
         }
       : null
     skyPayloadRef.current = payload
     skyRendererRef.current?.setSky(payload)
-  }, [skyEnabled, skyResult, skyBackground.data, skyCatalog])
+  }, [skyEnabled, skyResult, skyBackground.data, skyCatalog, props.skyBodyStyles])
 
   // Entry camera and latest callbacks live in refs: the viewer is built once per
   // world/planet, and URL camera updates must never rebuild it.

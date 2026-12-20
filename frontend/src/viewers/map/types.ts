@@ -22,6 +22,8 @@ export interface MapMetadata {
   elevation_min_m: number
   elevation_max_m: number
   sea_level_m: number
+  /** Planet radius the map was built on, km (legacy maps may omit it). */
+  radius_km?: number | null
   voronoi_seed: number | null
   voronoi_num_cells: number
   pipeline_version?: string | null

@@ -95,10 +95,26 @@ truth 解码完成仍替换一次 provider（交换栅格到 truth 的唯一一�
 与背景天球。背景星与深空天体以黄道系单位方向存进 `PointPrimitiveCollection`，整体 `modelMatrix`
 由星历顶层导出的黄道→当地 ENU 矩阵与观测者 ENU→行星固连系拼成（旧数据缺少矩阵时退回按目标拟合；
 单目标等无法拟合的系统在探索器显示明确不可用提示）；太阳与行星/卫星以 billboard 绘制并按角直径和当前相机
-垂直视场逐帧换算像素尺寸，星等与照亮比例调制亮度。星历响应之间，渲染器用最近两次采样与逐帧时钟
-（`useSkyTime` 的 `liveAtRef`）按行星匀速自转外推当前时刻的朝向，每帧更新星场/天体 `modelMatrix` 与
-太阳光方向，播放时星空、行星位置与晨昏线以显示帧率平滑移动，不随 10 Hz 查询步进；时间跳变超出线性
-窗口（拖动时间轴）时退回最新采样。母星方向同时设为 `DirectionalLight`
+视场逐帧换算像素尺寸（Cesium 在宽屏视口按横向 FOV 定义视场，焦距取画布长边）。天球以相机位置为原点平移：
+星场、太阳与各天体都放在随相机移动的天穹上；星历给出的是地表观测点的方向与角直径，渲染器再按相机相对该点的
+离地高度做视差与距离修正：沿当地天顶减去相机高度得到真正的相机指向目标向量，用修正后的距离重新计算角直径
+与深度，因此在环绕/太空高度下 Aegis 等天体的位置、视直径和遮挡关系都与相机实际位置一致。
+恒星使用按黑体温度着色的光晕贴图；行星、卫星与矮行星使用相位圆盘：按星历受照比例量化为 64 档生成相位贴图，
+亮面朝贴图上方，片元由球面法线与光照方向求明暗交界、加入轻微临边昏暗，暗面以很暗的 RGB 亮度保持不透明；
+alpha 只表示圆盘覆盖率，圆盘内部完全不透明并参与不透明深度通道，billboard 每帧按相机右/上方向与天体指向母星
+的切向旋转，使亮面朝向母星在屏幕上的方向。每个天体的天穹半径按 `distance_km` 的对数单调映射到不同深度
+（近处 20,000–65,000 km，背景星场在更远的 90,000 km），因此相互遮挡按真实观测距离排序：比母星更远的行星、
+卫星与恒星会被圆盘挡住，只有观测距离更近的卫星才从圆盘前方经过。天体的天穹 billboard 使用完整的地球深度缓冲
+（`coarseDepthTestDistance = Infinity`），避免 Cesium 默认的椭球近似把圆心视线落在行星外、圆盘却压到行星边缘的
+天体整体画在行星前面。圆盘底色由 `planets.yaml` 查询
+（与侧栏共用缓存键）提供行星类型与海洋覆盖率：气态巨行星为暖褐色、冰巨行星为青色、海洋世界为深蓝色，
+类地行星按海洋覆盖率混合，卫星与矮行星使用中性色调；没有行星类型数据时退回中性灰蓝。星等决定圆盘 RGB
+亮度，很小的天体仍保证最小可见像素尺寸。
+星历响应之间，渲染器用最近两次采样与逐帧时钟（`useSkyTime` 的 `liveAtRef`）同时外推当前时刻的行星朝向
+与每个目标的黄道方向：朝向按四元数幂（修正为从当前采样向前外推 `Δ^s · cur`），目标方向沿相邻两次采样
+之间的同一大圆旋转按相同比例外推；每帧更新星场/天体 `modelMatrix`、天体位置与太阳光方向，播放时星空、
+行星位置、相位与晨昏线以显示帧率平滑移动，不随 10 Hz 查询步进，潮汐锁定卫星天空中的母星保持不动；
+时间跳变超出外推窗口（拖动时间轴）时退回采样区间内插值。母星方向同时设为 `DirectionalLight`
 （`globe.enableLighting = true`、`dynamicAtmosphereLighting = true`、`fromSun = false`，大气走
 `SCENE_LIGHT`），并把 Cesium 地球的 `lightingFadeOutDistance` / `lightingFadeInDistance` 设为 0 / 1：
 默认值在距地心约 1.5 倍半径以内淡出昼夜明暗（贴近地表时强制均匀受光），覆盖了环绕、飞行与地面全部视角；
@@ -155,7 +171,7 @@ LRU（maxsize 2）避免逐 chunk 重读 npz。服务端窗上限 8192 列/边�
 轨道（左键方位/俯仰、滚轮朝光标缩放并把枢轴向光标收敛、中键/Ctrl+左键/右键按相机当前水平右/前轴平移枢轴——旋转视角后仍随鼠标方向移动、双击设枢轴并
 拉近），因为原生 rotate 在高空以椭球中心为枢轴，斜视时观感即「锁死地心」；轨道滚轮不直接步进半径而是
 设目标半径/目标枢轴、由每帧缓动收敛（约 1/6 s 时间常数），以匹配太空原生缩放的惯性手感。
-地面模式（眼高量级）左键拖拽为原地自由转向（只改航向/俯仰、不改位置，故点住地面拖拽不会穿模；
+地面模式（眼高量级）左键拖拽为原地自由转向（只改航向/俯仰、不改位置，俯仰范围向下约 83°、向上约 89°，故点住地面拖拽不会穿模；
 抓握式方向，与星球/轨道拖拽手感一致），WASD/方向键行走、Shift 加速、眼高 1.7 m 钳制；滚轮只缩放视野
 （FOV 20°–100° 水平视场），不改变高度、也不会自动进入轨道（原「地平线俯角鸟瞰升轨」按作者裁决移除，设置
 「探索器」节一并删除；鸟瞰由轨道/悬停升空承担）；空格轻点跳跃（重力落回）、双击开启悬停（自动抬到约 5 m）、按住抬升超过 5 m 开启
@@ -283,4 +299,4 @@ headless Chrome CDP 探针实测：轨道/步行/clean/packs 入口/大窗冷暖
 
 **位置信息栏（地面/悬停）**：探索器顶栏在地面/悬停（fly）模式新增「位置信息」按钮，默认隐藏，点击后复用全球地图右侧信息栏的组件与视觉语言（`MapInspectorFields` 的 `FieldGroup`/`FieldValue`/`CoordinateFields`/`KoppenField` 与 `AtlasIcon`）在右侧展开当前位置面板。数据全部来自探索器会话已有或共享缓存：相机位置/离地/航向俯仰来自 `onCameraChange`（250 ms 节流）；所在细胞由共享的 `['exploreMesh', world, planet, branch]` 查询与 `useCellIdMap` 按当前经纬度 O(1) 查出，显示细胞 ID、所在地表（陆地/海洋/湖泊）、细胞均值海拔、当地地表海拔、群系、Köppen（`displayKoppenClass`）、均温/降水/最热最冷月、年均风（`windMagnitude`/`windDirection`）、生态字段（NPP、土壤类型/肥力、生物地理省、距岸距离、宜居/农业评分）与地质字段（地壳类型、板块、边界类型、汇聚速率、亚格子起伏/峰顶）；面板打开时 `CesiumExplore` 每 500 ms 还通过 worker 的 `probe` 请求用细化窗（无窗时退回 truth/exchange）采样相机所在点的 DEM 高程，按 `> seaLevelM` 与湖泊标记判定实际海陆并显示当地地表海拔，避免粗 CVT 细胞与细化 DEM 海岸线不一致时把海面显示成陆地（或在细化陆地格显示粗水体群系）；水面时群系显示海洋/湖泊并隐藏陆地生态统计，粗水体细胞上的细化陆地以「陆地（细化地表）」标注。`CesiumExplore` 每 500 ms 通过 `onSkyInfo` 回调推送当地太阳时（`dayClock`）、太阳高度/方位（由真实天空太阳方向在相机当地 ENU 分解）和太阳日长。面板底部提供联动入口：在地图中查看（ `/worlds/:world/map/:planet?window=<lat>,<lon>,50&branch=...` ）、在区域地图查看（`/packs?...&window=...&tier=...`）、在天球视图查看（`/worlds/:world/sky/:planet?from=&lat=&lon=&at=&mode=pan&branch=...`）与复制坐标。面板仅在打开且处于地面/悬停时挂载并计算；关闭时不产生额外请求/重渲染；v1 直接使用细胞年度字段与最热/最冷月字段，避免首版在主线程解码月度气候 msgpack 造成卡顿。中英文 `map.json` 与帮助页 `help.json` 同步；截图 `exports/infopanel-open.png`。
 
-**跨尺度滚轮：探索器 → 行星系视图**：探索器在太空模式下的最大缩放距离为 5 倍行星半径（`radiusKm * 1000 * 5`）。相机到达该上限后继续向外滚并累积超过既有 `createOvershootDetector` 阈值时，`ExplorePage` 路由跳转到 `/worlds/:world/viewer3d?focus=<当前行星>&focusMode=close-up`，分支参数 `branch` 与纯净模式 `clean=1` 一并透传；恒星系视图沿用既有 `focus`/`focusMode=close-up` 机制直接近景聚焦当前行星并删除 `focusMode` 查询参数，返回按钮或页内链接可继续访问平面/球面地图。滚轮越界累积到达阈值前，探索器在画面上方复用统一的 `CrossScaleZoomHint` 显示「转入星系视图」与进度条（650 ms 无新滚轮事件后自动淡出）；设置「跨尺度滚轮切换」对应开关为 `exploreToStellar`（默认开启，从旧本地存储 `exploreToRegion`/`local3dToRegion` 迁移），关闭后探索器滚轮越界不再跳转。探索器与恒星系/地图页共用 `cvtMesh` 与 `elevationBlob` 查询缓存；恒星系卫星贴图复用已缓存的大尺寸 cellIdMap 降采样结果并优先读取 OPFS 缓存，合成完成前只用无光照基础色占位（不显示高程色带图）。探索器滚轮越界时上报当前行星的屏幕像素直径（按相机距球心半径、当前垂直 FOV 与画布高度计算）并写入恒星系路由的 `framePx`；恒星系视图收到 `focusMode=close-up` 后在首个有效画布帧直接以目标天体为锚放置近景相机（按 `framePx / 画布高度` 换算垂直方向占屏比例与相机距离，使星球在切换前后像素大小一致，不再先显示系统全景再飞近），同时同步 `OrbitControls` 目标与 `minDistance`；行星贴图尚未完成时使用无光照基础色占位避免暗盘。页内交互点击「近看天体」仍使用 1.5 s 目标锚定平滑飞行（以目标为锚按对数距离缩放、目标朝向在前 40% 行程转到位，并夹紧单帧时间步长避免首帧跳变）。区域地图仍可从探索器标题栏返回链接和位置信息栏「在区域地图查看」进入。反向的恒星系视图滚轮拉近由设置项 `stellarZoomTarget` 决定：默认 `explore` 跳转到 `/worlds/:world/explore/:planet?world=&planet=&branch=&radius=&lat=0&lon=0&height=4.8×半径`（太空域、与恒星系近景大小接近）并保留 `clean=1`；`globe` 走原 3D 球面地图（`/worlds/:world/globe/:planet`）；`off` 不自动切换；旧本地存储布尔值 `stellarToGlobe` 自动迁移（true→explore、false→off）。过渡进度条按目标显示「转入探索器」或「转入球面地图」（`map:viewer.transitionToExplorer`/`transitionToGlobe`，不混用 `common` 命名空间）。方案 B 的预热交接与单场景连续留待后续。
+**跨尺度滚轮：探索器 → 行星系视图**：探索器的行星半径优先采用地图元数据中的 `radius_km`（侧栏生成的探索器链接也按行星自身半径写入 `radius`），随后最大缩放距离为 5 倍行星半径（`radiusKm * 1000 * 5`）。相机到达该上限后继续向外滚并累积超过既有 `createOvershootDetector` 阈值时，`ExplorePage` 路由跳转到 `/worlds/:world/viewer3d?focus=<当前行星>&focusMode=close-up`，分支参数 `branch` 与纯净模式 `clean=1` 一并透传；恒星系视图沿用既有 `focus`/`focusMode=close-up` 机制直接近景聚焦当前行星并删除 `focusMode` 查询参数，返回按钮或页内链接可继续访问平面/球面地图。滚轮越界累积到达阈值前，探索器在画面上方复用统一的 `CrossScaleZoomHint` 显示「转入星系视图」与进度条（650 ms 无新滚轮事件后自动淡出）；设置「跨尺度滚轮切换」对应开关为 `exploreToStellar`（默认开启，从旧本地存储 `exploreToRegion`/`local3dToRegion` 迁移），关闭后探索器滚轮越界不再跳转。探索器与恒星系/地图页共用 `cvtMesh` 与 `elevationBlob` 查询缓存；恒星系卫星贴图复用已缓存的大尺寸 cellIdMap 降采样结果并优先读取 OPFS 缓存，合成完成前只用无光照基础色占位（不显示高程色带图）。探索器滚轮越界时上报当前行星的屏幕像素直径（按相机距球心半径、当前垂直 FOV 与画布高度计算）并写入恒星系路由的 `framePx`；恒星系视图收到 `focusMode=close-up` 后在首个有效画布帧直接以目标天体为锚放置近景相机（按 `framePx / 画布高度` 换算垂直方向占屏比例与相机距离，使星球在切换前后像素大小一致，不再先显示系统全景再飞近），同时同步 `OrbitControls` 目标与 `minDistance`；行星贴图尚未完成时使用无光照基础色占位避免暗盘。页内交互点击「近看天体」仍使用 1.5 s 目标锚定平滑飞行（以目标为锚按对数距离缩放、目标朝向在前 40% 行程转到位，并夹紧单帧时间步长避免首帧跳变）。区域地图仍可从探索器标题栏返回链接和位置信息栏「在区域地图查看」进入。反向的恒星系视图滚轮拉近由设置项 `stellarZoomTarget` 决定：默认 `explore` 跳转到 `/worlds/:world/explore/:planet?world=&planet=&branch=&radius=&lat=0&lon=0&height=4.8×半径`（太空域、与恒星系近景大小接近）并保留 `clean=1`；`globe` 走原 3D 球面地图（`/worlds/:world/globe/:planet`）；`off` 不自动切换；旧本地存储布尔值 `stellarToGlobe` 自动迁移（true→explore、false→off）。过渡进度条按目标显示「转入探索器」或「转入球面地图」（`map:viewer.transitionToExplorer`/`transitionToGlobe`，不混用 `common` 命名空间）。方案 B 的预热交接与单场景连续留待后续。

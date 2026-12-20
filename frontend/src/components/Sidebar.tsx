@@ -103,7 +103,6 @@ export default function Sidebar({
     const value = search.get(key)
     if (value) exploreParams.set(key, value)
   }
-  if (!exploreParams.has('radius')) exploreParams.set('radius', '6371')
   // The local 3D entry stays in the sidebar on every world page, not only on
   // the region map: the planet comes from the address, the open map route, or
   // the world's first planet when neither carries one.
@@ -112,11 +111,16 @@ export default function Sidebar({
   const fallbackPlanets = useQuery({
     queryKey: ['planets', scope?.id, scope?.branch],
     queryFn: () => api.getPlanets(scope!.id, scope!.branch),
-    enabled: !!scope && !scope.browserWorld && !addressPlanet,
+    enabled: !!scope && !scope.browserWorld,
     retry: false,
   })
   const explorePlanet = addressPlanet ?? fallbackPlanets.data?.[0]?.id ?? null
   if (explorePlanet) exploreParams.set('planet', explorePlanet)
+  if (!exploreParams.has('radius')) {
+    const planetRow = fallbackPlanets.data?.find((row: { id?: string }) => row.id === explorePlanet)
+    const radiusEarth = Number(planetRow?.radius)
+    exploreParams.set('radius', String(radiusEarth > 0 ? Math.round(radiusEarth * 6371) : 6371))
+  }
   // Three groups (author ruling 2026-12-16): global entries | world scale chain
   // (overview → parameters → stellar → globe → region → local, largest to
   // smallest, mirroring the wheel zoom chain) | sky/tools (celestial view and

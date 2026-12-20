@@ -100,6 +100,29 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   const navigate = useNavigate()
   const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
   const { catalog } = useWorldSystemCatalog(world, branch)
+  const planetCatalog = useQuery({
+    queryKey: ['planets', world, branch],
+    queryFn: () => api.getPlanets(world, branch),
+    enabled: !!world,
+    retry: false,
+  })
+  const skyBodyStyles = useMemo(() => {
+    const types = new Map((catalog?.bodies ?? []).map(body => [body.id, body.body_type ?? null]))
+    return (planetCatalog.data ?? []).map((row: {
+      id?: string
+      planet_type?: string | null
+      body_type?: string | null
+      hydrosphere?: { water_coverage?: number | null } | null
+    }) => {
+      const id = String(row.id ?? '')
+      return {
+        id,
+        body_type: types.get(id) ?? row.body_type ?? null,
+        planet_type: row.planet_type ?? null,
+        hydrosphere: row.hydrosphere ?? null,
+      }
+    }).filter(row => row.id)
+  }, [planetCatalog.data, catalog])
   const pressure = catalog?.bodies?.find(b => b.id === planet)?.atmosphere?.surface_pressure_atm
   const meta = useQuery({
     queryKey: ['mapMeta', world, planet, branch],
@@ -108,15 +131,16 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     retry: false,
   })
   const { enabled: developerMode } = useDeveloperMode()
+  const effectiveRadiusKm = meta.data?.radius_km && meta.data.radius_km > 0 ? meta.data.radius_km : radiusKm
   const revision = developerMode && !climateResult ? meta.data?.native_refinement?.revision : undefined
   const { inventory, native, preferBrowser } = useRefinementSources({ world, planet, branch, climateResult }, revision)
-  const browserTiles = useMemo(() => (inventory.data ?? []).filter(tile => tile.radiusKm === radiusKm),
-    [inventory.data, radiusKm])
+  const browserTiles = useMemo(() => (inventory.data ?? []).filter(tile => tile.radiusKm === effectiveRadiusKm),
+    [inventory.data, effectiveRadiusKm])
   const sources = useMemo(() => ({
     browserTiles: browserTiles.filter(tile => tile.tier === tier), preferBrowser,
-    native: native.data?.manifest.radius_km === radiusKm && revision
+    native: native.data?.manifest.radius_km === effectiveRadiusKm && revision
       ? { manifest: native.data.manifest, url: native.data.url, revision } : undefined,
-  }), [browserTiles, tier, preferBrowser, native.data, radiusKm, revision])
+  }), [browserTiles, tier, preferBrowser, native.data, effectiveRadiusKm, revision])
   // Explorer flavour of the repository inspector: read/jump only (no conditioning,
   // no tile delete); jump flies the camera to the tile centre, jump-ground lands
   // right on the tile centre in ground mode.
@@ -265,7 +289,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       }
       repoOverlay={infoOpen && regime !== 'space' && cam ? (
         <ExplorePlaceInfoPanel
-          world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
+          world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
           cam={cam} meta={meta.data}
           cvtMesh={placeMesh.data ?? null} cellIdMap={placeCellIdMap}
           skyInfo={skyInfo} probe={placeProbe}
@@ -294,11 +318,12 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
             setRepoOpen(false)
           }} />
       ) : undefined}>
-      <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
+      <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} sources={sources}
         meta={inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
         walk={walk} debug={debug && !cleanMode} cleanMode={cleanMode}
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
+        skyBodyStyles={skyBodyStyles}
         observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}
         timeOpen={timeOpen}
         jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}

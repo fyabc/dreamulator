@@ -4,26 +4,41 @@
  * The sky-page chart is a 2D planetarium; here the same ephemeris result and
  * ecliptic-frame background are turned into Cesium primitives: background
  * stars as one rotated PointPrimitiveCollection (ecliptic frame), solar-system
- * bodies as screen-aligned glow billboards sized from their angular diameters,
- * and the star direction becomes the scene's directional light so the globe
+ * bodies as screen-aligned billboards sized from their angular diameters, and
+ * the star direction becomes the scene's directional light so the globe
  * atmosphere day/night terminator follows the engine's own astronomy instead
  * of Cesium's Earth-only sun.
  *
- * Ephemeris results arrive at the polling rate (~10 Hz); between results the
- * planet's rotation is extrapolated per frame from the last two samples, so
- * the starfield, body positions and terminator move at display rate instead
- * of stepping with the network responses.
+ * Resolved non-star bodies use phase-disc sprites: the illuminated fraction
+ * shapes the lit limb and the billboard is rotated each frame so that the lit
+ * side faces the parent star on screen.  Ephemeris results arrive at the
+ * polling rate (~10 Hz); between results both the planet's rotation and each
+ * target's ecliptic direction are extrapolated per frame from the last two
+ * samples, so the starfield, body positions, phases and terminator move at
+ * display rate instead of stepping with the network responses.
  */
 
 import {
   BillboardCollection, Cartesian3, Color, DirectionalLight, Matrix3, Matrix4,
-  PointPrimitiveCollection, Quaternion, Transforms, type Ellipsoid, type Viewer,
+  PointPrimitiveCollection, Quaternion, Transforms, type Billboard, type Ellipsoid,
+  type Viewer,
 } from 'cesium'
 import { starColorCss } from '../sky/bodyColor'
 import { starDotAlpha, starDotRadius } from '../sky/backgroundStars'
 import { eclipticDir } from '../sky/frameFit'
+import type { Vec3 } from '../sky/panProjector'
 import { eclipticRotation } from '../sky/skyGrids'
 import type { SkyBackground, SkyEphemerisResult } from '../sky/types'
+import {
+  bodyMagnitudeAlpha, bodyStyleColor, extrapolateDirection, extrapolationFactor,
+  PHASE_DISC_FILL, PHASE_DISC_MAX_PX, PHASE_DISC_MIN_PX, PHASE_DISC_SIZE,
+  phaseDiscRGBA, predictQuaternion, quantizeIlluminated, SKY_BACKGROUND_DEPTH_M,
+  skyBodyDepthM, starBodyColor, type SkyBodyStyle, type SkyQuat,
+} from './skyBodies'
+
+export interface ExploreSkyBodyStyle extends SkyBodyStyle {
+  id: string
+}
 
 export interface ExploreSkyPayload {
   result: SkyEphemerisResult
@@ -31,10 +46,9 @@ export interface ExploreSkyPayload {
   /** Catalog star ids, to tell the parent star from planets/moons. */
   starIds: readonly string[]
   starTemperatureK?: number | null
+  /** Authored planet rows (planets.yaml) joined by id for body colors/types. */
+  bodyStyles?: readonly ExploreSkyBodyStyle[] | null
 }
-
-const SKY_RADIUS_FACTOR = 12
-const BODY_RADIUS_FACTOR = 11.4
 
 let glowCanvas: HTMLCanvasElement | null = null
 function skyGlow(): HTMLCanvasElement {
@@ -62,7 +76,10 @@ function skyGlow(): HTMLCanvasElement {
  *  The engine rows carry the observer's ENU basis in ecliptic axes, so the
  *  rotation is ecliptic→ENU, lifted into the planet-fixed world axes by the
  *  observer's ENU frame (the product is independent of the observer). */
-function eclipticToFixed(result: SkyEphemerisResult, ellipsoid: Ellipsoid): Matrix3 | null {
+function eclipticToFixed(
+  result: SkyEphemerisResult,
+  ellipsoid: Ellipsoid,
+): { fixed: Matrix3; upEcliptic: Vec3 } | null {
   const rotation = eclipticRotation(result)
   if (!rotation) return null
   const eclipticToEnu = Matrix3.fromRowMajorArray([
@@ -75,30 +92,64 @@ function eclipticToFixed(result: SkyEphemerisResult, ellipsoid: Ellipsoid): Matr
     Transforms.eastNorthUpToFixedFrame(origin, ellipsoid),
     new Matrix3(),
   )
-  return Matrix3.multiply(enuToFixed, eclipticToEnu, new Matrix3())
+  return {
+    fixed: Matrix3.multiply(enuToFixed, eclipticToEnu, new Matrix3()),
+    // Rows of the ecliptic->ENU rotation are the local east/north/up axes in
+    // ecliptic components; up is the third row.
+    upEcliptic: { e: rotation[2].e, n: rotation[2].n, u: rotation[2].u },
+  }
 }
 
-function bodyColor(target: { body_id: string }, starIds: readonly string[], starTempK: number | null | undefined): Color {
-  if (starIds.includes(target.body_id)) return Color.fromCssColorString(starColorCss(starTempK))
-  return Color.fromCssColorString('#c6d2e6')
+function quatFromMatrix3(m: Matrix3): SkyQuat {
+  const q = Quaternion.fromRotationMatrix(m)
+  return { x: q.x, y: q.y, z: q.z, w: q.w }
 }
 
-function bodyBrightness(magnitude: number, illuminated: number | null | undefined, isStar: boolean): number {
+function bodyGlowBrightness(
+  magnitude: number,
+  illuminated: number | null | undefined,
+  isStar: boolean,
+): number {
   if (isStar) return 1
-  const magAlpha = magnitude < -2 ? 1 : Math.max(0.18, Math.min(1, (6 - magnitude) / 8))
+  const magAlpha = bodyMagnitudeAlpha(magnitude)
   const phaseAlpha = illuminated === null || illuminated === undefined ? 1 : 0.35 + 0.65 * illuminated
   return Math.max(0.12, magAlpha * phaseAlpha)
 }
 
+/** Opaque tint: brightness in RGB, alpha kept at 1 so the disc takes part in
+ *  the opaque depth pass and occludes whatever lies behind it. */
+function opaqueBodyColor(base: Color, brightness: number): Color {
+  return new Color(base.red * brightness, base.green * brightness, base.blue * brightness, 1)
+}
+
 interface BodyItem {
-  billboard: import('cesium').Billboard
-  angularDiameterDeg: number
+  billboard: Billboard
+  bodyId: string
   isStar: boolean
+  usePhaseDisc: boolean
+  imageKey: string
+  /** Angular diameter as seen from the camera (surface ephemeris corrected
+   *  for the observer's offset when the camera is high above the surface). */
+  angularDiameterDeg: number
+  rawAngularDiameterDeg: number
+  /** Observer->target distance from the ephemeris result, km. */
+  distanceKm: number
+  apparentMagnitude: number
+  baseColor: Color
+  /** Camera-relative sky-dome depth, monotonic in observer distance. */
+  depthM: number
+  /** Ecliptic unit directions at the previous and current ephemeris samples. */
+  prevDir: Vec3 | null
+  curDir: Vec3
+  /** Extrapolated ecliptic unit direction in the collection's local frame. */
+  dirE: number
+  dirN: number
+  dirU: number
 }
 
 interface RotationSample {
   atDays: number
-  quat: Quaternion
+  quat: SkyQuat
 }
 
 export class ExploreSkyRenderer {
@@ -108,6 +159,8 @@ export class ExploreSkyRenderer {
   private bodies: BillboardCollection | null = null
   private starSource: SkyBackground | null = null
   private bodyItems: BodyItem[] = []
+  private bodyById = new Map<string, BodyItem>()
+  private phaseCanvases = new Map<number, HTMLCanvasElement>()
   private active = false
   private savedSkyBoxShow = true
   private savedEnableLighting = false
@@ -121,27 +174,25 @@ export class ExploreSkyRenderer {
   private savedColorsCaptured = false
 
   private light: DirectionalLight | null = null
-  private sunEcliptic: Cartesian3 | null = null
+  private lightItem: BodyItem | null = null
+  /** Local up at the observer expressed in ecliptic components. */
+  private upEcliptic: Vec3 | null = null
+  /** Unit direction from the planet toward the light source, ecliptic frame. */
+  private lightDirLocal: { e: number; n: number; u: number } | null = null
   private samplePrev: RotationSample | null = null
   private sampleCur: RotationSample | null = null
-  private displayQuat: Quaternion | null = null
   // Scratch values reused every frame.
   private readonly rotM3 = new Matrix3()
   private readonly rotM4 = new Matrix4()
-  private readonly sunScratch = new Cartesian3()
-  private readonly qA = new Quaternion()
-  private readonly qB = new Quaternion()
-  private readonly qC = new Quaternion()
-  private readonly qD = new Quaternion()
-  private readonly axisScratch = new Cartesian3()
+  private readonly lightScratch = new Cartesian3()
+  private readonly bodyLocalScratch = new Cartesian3()
+  private readonly bodyWorldScratch = new Cartesian3()
+  private readonly starWorldScratch = new Cartesian3()
+  private readonly tangentScratch = new Cartesian3()
 
   constructor(viewer: Viewer, ellipsoid: Ellipsoid) {
     this.viewer = viewer
     this.ellipsoid = ellipsoid
-  }
-
-  private radius(): number {
-    return this.ellipsoid.maximumRadius
   }
 
   private captureDefaults(): void {
@@ -163,11 +214,13 @@ export class ExploreSkyRenderer {
     this.stars?.removeAll()
     this.bodies?.removeAll()
     this.bodyItems = []
+    this.bodyById.clear()
+    this.lightItem = null
+    this.upEcliptic = null
+    this.lightDirLocal = null
     this.starSource = null
     this.samplePrev = null
     this.sampleCur = null
-    this.displayQuat = null
-    this.sunEcliptic = null
     this.light = null
     if (!this.active) return
     this.active = false
@@ -183,46 +236,81 @@ export class ExploreSkyRenderer {
     scene.backgroundColor = Color.clone(this.savedBackgroundColor)
   }
 
-  private applyOrientation(quat: Quaternion): void {
-    const m3 = Matrix3.fromQuaternion(quat, this.rotM3)
-    const m4 = Matrix4.fromRotationTranslation(m3, Cartesian3.ZERO, this.rotM4)
+  private phaseCanvas(step: number): HTMLCanvasElement {
+    const cached = this.phaseCanvases.get(step)
+    if (cached) return cached
+    const canvas = document.createElement('canvas')
+    canvas.width = PHASE_DISC_SIZE
+    canvas.height = PHASE_DISC_SIZE
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      const image = ctx.createImageData(PHASE_DISC_SIZE, PHASE_DISC_SIZE)
+      image.data.set(phaseDiscRGBA(step, PHASE_DISC_SIZE))
+      ctx.putImageData(image, 0, 0)
+    }
+    this.phaseCanvases.set(step, canvas)
+    return canvas
+  }
+
+  private applyOrientation(quat: SkyQuat): void {
+    const q = new Quaternion(quat.x, quat.y, quat.z, quat.w)
+    const m3 = Matrix3.fromQuaternion(q, this.rotM3)
+    // The sky dome is camera-relative: directions are exact from the camera and
+    // each body keeps its depth along the view ray for occlusion ordering.
+    const m4 = Matrix4.fromRotationTranslation(m3, this.viewer.camera.positionWC, this.rotM4)
     if (this.stars) this.stars.modelMatrix = m4
     if (this.bodies) this.bodies.modelMatrix = m4
-    if (this.light && this.sunEcliptic) {
-      const sunWorld = Matrix3.multiplyByVector(m3, this.sunEcliptic, this.sunScratch)
-      Cartesian3.normalize(sunWorld, sunWorld)
+    if (this.light && this.lightDirLocal) {
+      const sun = this.lightScratch
+      sun.x = this.lightDirLocal.e
+      sun.y = this.lightDirLocal.n
+      sun.z = this.lightDirLocal.u
+      Matrix3.multiplyByVector(m3, sun, sun)
+      Cartesian3.normalize(sun, sun)
       // DirectionalLight.direction is the direction light travels, opposite
       // to the star's direction from the planet.
-      Cartesian3.negate(sunWorld, this.light.direction)
+      Cartesian3.negate(sun, this.light.direction)
     }
   }
 
-  /** Rotation at `atDays`, extrapolated from the last two ephemeris samples
-   *  (the planet spins at a constant rate between them). Jumps outside the
-   *  linear window (scrubbing) fall back to the latest sample. */
-  private predictQuat(atDays: number | null): Quaternion {
-    const cur = this.sampleCur!
-    const prev = this.samplePrev
-    if (!prev || atDays === null || !Number.isFinite(atDays)) return cur.quat
-    const span = cur.atDays - prev.atDays
-    if (!(Math.abs(span) > 1e-9)) return cur.quat
-    let s = (atDays - cur.atDays) / span
-    if (s > 2 || s < -1) s = Math.max(0, Math.min(1, s))
-    if (Math.abs(s) < 1e-9) return cur.quat
-    // Δ = cur · prev⁻¹ is the rotation in the planet-fixed frame; the
-    // rotation at offset s is Δ^(s-1) · cur.
-    const invPrev = Quaternion.conjugate(prev.quat, this.qA)
-    const delta = Quaternion.multiply(cur.quat, invPrev, this.qB)
-    Quaternion.normalize(delta, delta)
-    const half = Math.acos(Math.max(-1, Math.min(1, delta.w)))
-    const sinHalf = Math.sin(half)
-    if (sinHalf < 1e-7) return cur.quat
-    const axis = this.axisScratch
-    axis.x = delta.x / sinHalf
-    axis.y = delta.y / sinHalf
-    axis.z = delta.z / sinHalf
-    const qPow = Quaternion.fromAxisAngle(axis, 2 * half * (s - 1), this.qC)
-    return Quaternion.multiply(qPow, cur.quat, this.qD)
+  /** Move every body to its extrapolated ecliptic direction for the frame and
+   *  apply the rotation + light direction built from the same factor. */
+  private updateExtrapolated(quat: SkyQuat, factor: number): void {
+    this.lightDirLocal = null
+    // Ephemeris directions and angular diameters are evaluated at the surface
+    // observer directly below the camera. When the camera is high above that
+    // point (orbit / space), subtract its altitude along local up to get the
+    // true camera->target direction, distance and angular diameter.
+    const cameraHeightKm = Math.max(0, this.viewer.camera.positionCartographic.height / 1000)
+    const up = this.upEcliptic
+    for (const item of this.bodyItems) {
+      const raw = extrapolateDirection(item.prevDir, item.curDir, factor)
+      let dir = raw
+      let distanceKm = item.distanceKm
+      if (up && cameraHeightKm > 1e-4 && Number.isFinite(distanceKm) && distanceKm > 0) {
+        const vx = raw.e * distanceKm - up.e * cameraHeightKm
+        const vy = raw.n * distanceKm - up.n * cameraHeightKm
+        const vz = raw.u * distanceKm - up.u * cameraHeightKm
+        const correctedDistance = Math.hypot(vx, vy, vz)
+        if (correctedDistance > 1e-6) {
+          dir = { e: vx / correctedDistance, n: vy / correctedDistance, u: vz / correctedDistance }
+          const radiusKm = Math.tan(Math.max(0, item.rawAngularDiameterDeg) * Math.PI / 360) * distanceKm
+          item.angularDiameterDeg = 2 * Math.atan(radiusKm / correctedDistance) * 180 / Math.PI
+          distanceKm = correctedDistance
+        } else {
+          item.angularDiameterDeg = item.rawAngularDiameterDeg
+        }
+      } else {
+        item.angularDiameterDeg = item.rawAngularDiameterDeg
+      }
+      item.depthM = skyBodyDepthM(distanceKm)
+      item.dirE = dir.e
+      item.dirN = dir.n
+      item.dirU = dir.u
+      item.billboard.position = new Cartesian3(dir.e * item.depthM, dir.n * item.depthM, dir.u * item.depthM)
+      if (item === this.lightItem) this.lightDirLocal = dir
+    }
+    this.applyOrientation(quat)
   }
 
   setSky(payload: ExploreSkyPayload | null): void {
@@ -231,12 +319,14 @@ export class ExploreSkyRenderer {
       this.clearSky()
       return
     }
-    const { result, background, starIds, starTemperatureK } = payload
-    const toFixed = eclipticToFixed(result, this.ellipsoid)
-    if (!toFixed) {
+    const { result, background, starIds, starTemperatureK, bodyStyles } = payload
+    const frame = eclipticToFixed(result, this.ellipsoid)
+    if (!frame) {
       this.clearSky()
       return
     }
+    const toFixed = frame.fixed
+    this.upEcliptic = frame.upEcliptic
     const scene = this.viewer.scene
     if (!this.active) {
       this.active = true
@@ -263,7 +353,7 @@ export class ExploreSkyRenderer {
       }
       this.stars.removeAll()
       if (background) {
-        const radius = this.radius() * SKY_RADIUS_FACTOR
+        const radius = SKY_BACKGROUND_DEPTH_M
         const limit = background.starfield.magnitude_limit
         for (const star of background.stars) {
           if (star.magnitude > limit) continue
@@ -292,50 +382,118 @@ export class ExploreSkyRenderer {
     }
     if (this.bodies) this.bodies.show = true
 
-    // Solar-system bodies: few enough to rebuild per ephemeris update.
-    if (!this.bodies) {
-      this.bodies = scene.primitives.add(new BillboardCollection())
-    }
-    this.bodies.removeAll()
-    this.bodyItems = []
-    const bodyRadius = this.radius() * BODY_RADIUS_FACTOR
-    const image = skyGlow()
-    for (const target of result.targets) {
-      if (!Number.isFinite(target.ecliptic_lon_deg) || !Number.isFinite(target.ecliptic_lat_deg)) continue
-      const dir = eclipticDir(target.ecliptic_lon_deg, target.ecliptic_lat_deg)
-      const isStar = starIds.includes(target.body_id)
-      const color = bodyColor(target, starIds, starTemperatureK)
-        .withAlpha(bodyBrightness(target.apparent_magnitude, target.illuminated_fraction, isStar))
-      const billboard = this.bodies.add({
-        position: new Cartesian3(dir.e * bodyRadius, dir.n * bodyRadius, dir.u * bodyRadius),
-        image,
-        color,
-        width: 8,
-        height: 8,
-      })
-      this.bodyItems.push({
-        billboard,
-        angularDiameterDeg: target.angular_diameter_deg,
-        isStar,
-      })
-    }
-
-    // Ecliptic→fixed orientation sample for smooth per-frame extrapolation.
-    const quat = Quaternion.fromRotationMatrix(toFixed)
+    // Rotation sample history: safe to shift after reading the old sample.
+    const quat = quatFromMatrix3(toFixed)
+    let advanced = false
     if (!this.sampleCur) {
       this.sampleCur = { atDays: result.at_days, quat }
-      this.displayQuat = Quaternion.clone(quat)
     } else if (result.at_days !== this.sampleCur.atDays) {
       this.samplePrev = this.sampleCur
       this.sampleCur = { atDays: result.at_days, quat }
+      advanced = true
     } else {
       this.sampleCur = { atDays: result.at_days, quat }
     }
 
-    // The parent star lights the globe and the atmosphere (SCENE_LIGHT).
-    if (starTarget) {
-      const dir = eclipticDir(starTarget.ecliptic_lon_deg, starTarget.ecliptic_lat_deg)
-      this.sunEcliptic = new Cartesian3(dir.e, dir.n, dir.u)
+    if (!this.bodies) {
+      this.bodies = scene.primitives.add(new BillboardCollection({
+        scene,
+        // Sky bodies sit tens of thousands of km away; Cesium's default
+        // coarse ellipsoid approximation would treat a billboard whose centre
+        // ray misses the planet as fully in front of it, letting a large disc
+        // overlap the globe limb. Use the full globe depth buffer instead.
+        coarseDepthTestDistance: Number.POSITIVE_INFINITY,
+      }))
+    }
+    const starIdSet = new Set(starIds)
+    const stylesById = new Map((bodyStyles ?? []).map(style => [style.id, style]))
+    const image = skyGlow()
+    const seen = new Set<string>()
+    const liveItems: BodyItem[] = []
+    const lightId = starTarget?.body_id ?? null
+    for (const target of result.targets) {
+      if (!Number.isFinite(target.ecliptic_lon_deg) || !Number.isFinite(target.ecliptic_lat_deg)) continue
+      if (seen.has(target.body_id)) continue
+      seen.add(target.body_id)
+      const isStar = starIdSet.has(target.body_id)
+      const baseColor = Color.fromCssColorString(
+        isStar ? starBodyColor(starTemperatureK) : bodyStyleColor(stylesById.get(target.body_id)),
+      )
+      const curDir = eclipticDir(target.ecliptic_lon_deg, target.ecliptic_lat_deg)
+      const usePhaseDisc = !isStar
+        && target.illuminated_fraction !== null
+        && target.illuminated_fraction !== undefined
+        && Number.isFinite(target.angular_diameter_deg)
+      let item = this.bodyById.get(target.body_id)
+      if (item) {
+        if (advanced) item.prevDir = item.curDir
+        item.curDir = curDir
+        item.isStar = isStar
+        item.usePhaseDisc = usePhaseDisc
+        item.rawAngularDiameterDeg = target.angular_diameter_deg
+        item.angularDiameterDeg = target.angular_diameter_deg
+        item.distanceKm = target.distance_km
+        item.apparentMagnitude = target.apparent_magnitude
+        item.baseColor = baseColor
+        item.depthM = skyBodyDepthM(target.distance_km)
+      } else {
+        const depth = skyBodyDepthM(target.distance_km)
+        const billboard = this.bodies.add({
+          position: new Cartesian3(curDir.e * depth, curDir.n * depth, curDir.u * depth),
+          image,
+          color: Color.WHITE,
+          width: 8,
+          height: 8,
+        })
+        item = {
+          billboard,
+          bodyId: target.body_id,
+          isStar,
+          usePhaseDisc,
+          imageKey: '',
+          angularDiameterDeg: target.angular_diameter_deg,
+          rawAngularDiameterDeg: target.angular_diameter_deg,
+          distanceKm: target.distance_km,
+          apparentMagnitude: target.apparent_magnitude,
+          baseColor,
+          depthM: depth,
+          prevDir: null,
+          curDir,
+          dirE: curDir.e,
+          dirN: curDir.n,
+          dirU: curDir.u,
+        }
+        this.bodyById.set(target.body_id, item)
+      }
+      if (item.usePhaseDisc) {
+        const step = quantizeIlluminated(target.illuminated_fraction)
+        const imageKey = `phase:${step}`
+        if (item.imageKey !== imageKey) {
+          item.imageKey = imageKey
+          item.billboard.setImage(imageKey, this.phaseCanvas(step))
+        }
+        item.billboard.color = opaqueBodyColor(baseColor, bodyMagnitudeAlpha(item.apparentMagnitude))
+      } else {
+        const imageKey = 'glow'
+        if (item.imageKey !== imageKey) {
+          item.imageKey = imageKey
+          item.billboard.setImage(imageKey, image)
+        }
+        const brightness = bodyGlowBrightness(target.apparent_magnitude, target.illuminated_fraction, isStar)
+        item.billboard.color = baseColor.withAlpha(brightness)
+      }
+      liveItems.push(item)
+    }
+    // Remove billboards for targets that left the result.
+    for (const [id, item] of this.bodyById) {
+      if (!seen.has(id)) {
+        this.bodies.remove(item.billboard)
+        this.bodyById.delete(id)
+      }
+    }
+    this.bodyItems = liveItems
+    this.lightItem = lightId ? (this.bodyById.get(lightId) ?? null) : null
+    if (this.lightItem) {
       if (!this.light) {
         this.light = new DirectionalLight({
           direction: new Cartesian3(0, 0, -1),
@@ -345,43 +503,101 @@ export class ExploreSkyRenderer {
       }
       scene.light = this.light
     } else {
-      this.sunEcliptic = null
+      this.lightDirLocal = null
     }
-    this.applyOrientation(this.displayQuat ?? quat)
+    const factor = this.samplePrev && this.sampleCur
+      ? extrapolationFactor(this.samplePrev.atDays, this.sampleCur.atDays, result.at_days)
+      : 0
+    const q = predictQuaternion(this.samplePrev?.quat ?? null, this.sampleCur.quat, factor)
+    this.updateExtrapolated(q, factor)
+    this.updateBodySizing()
   }
 
   /** Unit direction from the planet toward the parent star in ECEF, or null
    *  when the real sky (with a star target) is not active. */
   getSunDirection(result: Cartesian3): Cartesian3 | null {
-    if (!this.active || !this.light || !this.sunEcliptic) return null
+    if (!this.active || !this.light || !this.lightDirLocal) return null
     return Cartesian3.negate(this.light.direction, result)
   }
 
-  /** Per-frame orientation/light interpolation and body disc sizing.
+  /** Per-frame extrapolation, body sizing and phase-limb orientation.
    *  `liveAtDays` is the clock's current instant; omitted means "latest
    *  ephemeris sample". */
   updateFrame(liveAtDays?: number): void {
     if (!this.active || !this.sampleCur) return
     const live = liveAtDays !== undefined && Number.isFinite(liveAtDays) ? liveAtDays : null
-    const q = this.predictQuat(live)
-    if (!this.displayQuat) this.displayQuat = new Quaternion()
-    Quaternion.clone(q, this.displayQuat)
-    this.applyOrientation(this.displayQuat)
+    const factor = extrapolationFactor(
+      this.samplePrev?.atDays ?? null,
+      this.sampleCur.atDays,
+      live,
+    )
+    const q = predictQuaternion(this.samplePrev?.quat ?? null, this.sampleCur.quat, factor)
+    this.updateExtrapolated(q, factor)
+    this.updateBodySizing()
+  }
+
+  private updateBodySizing(): void {
     if (!this.bodyItems.length) return
     const camera = this.viewer.camera
     const frustum = camera.frustum
     const fov = 'fov' in frustum ? (frustum as { fov: number }).fov : Math.PI / 3
-    const height = this.viewer.canvas.clientHeight || 900
-    const focalPx = height / (2 * Math.tan(fov / 2))
+    // Cesium applies `fov` along the larger canvas dimension (horizontal on
+    // landscape viewports, vertical on portrait ones).
+    const canvasWidth = this.viewer.canvas.clientWidth || 1440
+    const canvasHeight = this.viewer.canvas.clientHeight || 900
+    const fovAxis = Math.max(canvasWidth, canvasHeight)
+    const focalPx = fovAxis / (2 * Math.tan(fov / 2))
+    let starWorld: Cartesian3 | null = null
+    if (this.lightDirLocal) {
+      const local = this.bodyLocalScratch
+      local.x = this.lightDirLocal.e
+      local.y = this.lightDirLocal.n
+      local.z = this.lightDirLocal.u
+      starWorld = Matrix3.multiplyByVector(this.rotM3, local, this.starWorldScratch)
+      Cartesian3.normalize(starWorld, starWorld)
+    }
+    const right = camera.rightWC
+    const up = camera.upWC
     for (const item of this.bodyItems) {
       const angle = Math.max(0, item.angularDiameterDeg) * Math.PI / 180
       const diskPx = 2 * Math.tan(angle / 2) * focalPx
-      // Canvas core occupies ~34% of its radius; enlarge so the visible disc
-      // matches the real angular diameter, but keep small bodies at least a
-      // couple of pixels and clamp extreme near passes.
-      const size = Math.max(item.isStar ? 4 : 2.5, Math.min(420, diskPx * 2.6))
-      item.billboard.width = size
-      item.billboard.height = size
+      if (item.usePhaseDisc) {
+        const size = Math.max(
+          PHASE_DISC_MIN_PX,
+          Math.min(PHASE_DISC_MAX_PX, diskPx / PHASE_DISC_FILL),
+        )
+        item.billboard.width = size
+        item.billboard.height = size
+        if (starWorld && item !== this.lightItem) {
+          const local = this.bodyLocalScratch
+          local.x = item.dirE
+          local.y = item.dirN
+          local.z = item.dirU
+          const bodyWorld = Matrix3.multiplyByVector(this.rotM3, local, this.bodyWorldScratch)
+          Cartesian3.normalize(bodyWorld, bodyWorld)
+          const dot = Cartesian3.dot(starWorld, bodyWorld)
+          const tangent = Cartesian3.subtract(starWorld, Cartesian3.multiplyByScalar(bodyWorld, dot, this.tangentScratch), this.tangentScratch)
+          const len = Cartesian3.magnitude(tangent)
+          if (len > 1e-9) {
+            Cartesian3.divideByScalar(tangent, len, tangent)
+            const x = Cartesian3.dot(tangent, right)
+            const y = Cartesian3.dot(tangent, up)
+            item.billboard.rotation = Math.atan2(y, x) - Math.PI / 2
+          } else {
+            item.billboard.rotation = 0
+          }
+        } else {
+          item.billboard.rotation = 0
+        }
+      } else {
+        // Canvas core occupies ~34% of its radius; enlarge so the visible disc
+        // matches the real angular diameter, but keep small bodies at least a
+        // couple of pixels and clamp extreme near passes.
+        const size = Math.max(item.isStar ? 4 : 2.5, Math.min(420, diskPx * 2.6))
+        item.billboard.width = size
+        item.billboard.height = size
+        item.billboard.rotation = 0
+      }
     }
   }
 
@@ -396,5 +612,6 @@ export class ExploreSkyRenderer {
       scene.primitives.remove(this.bodies)
       this.bodies = null
     }
+    this.phaseCanvases.clear()
   }
 }
