@@ -21,6 +21,7 @@ import type { CVTMesh, CVTVertex, CVTRegion, VoronoiCell } from '../viewers/map/
 import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRepoStatus, RegionDevice, RegionRefinementJob,
   RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
 import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyQuery } from '../viewers/sky/types'
+import type { SettlementDocument } from './settlements'
 import type { StarterSettings } from '../projects/starterWorld'
 
 const base = import.meta.env.BASE_URL
@@ -1002,6 +1003,8 @@ const readApi = {
   getSkyBackground,
 
   getSkyCulture,
+
+  getSettlements,
 }
 
 /** Build the sky endpoint query string (exported for the fast-path fetch). */
@@ -1045,6 +1048,23 @@ async function getSkyCulture(name: string, branch?: string | null): Promise<SkyC
     throw new Error(error.detail || `HTTP ${response.status}`)
   }
   return (await response.json()) as SkyCulture
+}
+
+/** Derived settlement document (G4 phase 1A); 404 means this world/branch
+ * has not been built with settlements yet, not an error. */
+async function getSettlements(
+  name: string,
+  branch?: string | null,
+): Promise<SettlementDocument | null> {
+  if (isStaticMode()) return staticApi.getSettlements(name, branch)
+  const qs = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+  const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/settlements${qs}`)
+  if (response.status === 404) return null
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
+    throw new Error(error.detail || `HTTP ${response.status}`)
+  }
+  return (await response.json()) as SettlementDocument
 }
 
 export async function fetchSkyFast(

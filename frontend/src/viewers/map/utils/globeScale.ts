@@ -2,7 +2,14 @@ import { Quaternion, Vector3 } from 'three'
 
 export const GLOBE_OVERVIEW_DISTANCE = 2.8
 export const GLOBE_PREVIEW_MIN_DISTANCE = 1.03
+/** Camera distance (planet radii) whose surface scale matches the 2D map's 50× entry zoom. */
+export const GLOBE_REGION_ENTRY_DISTANCE = 1.08
 export const GLOBE_MAX_DISTANCE = 8
+
+/** Near plane kept well in front of the closest surface at any allowed camera distance. */
+export function globeNearPlane(distance: number): number {
+  return Math.min(0.1, Math.max(0.01, (distance - 1) * 0.25))
+}
 
 export type GlobeScale = 'region' | 'globe'
 

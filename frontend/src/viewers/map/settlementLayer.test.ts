@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest'
+import type { SettlementDocument, SettlementRecord, SettlementTier } from '../../api/settlements'
+import {
+  nearestSettlementMarker,
+  projectGlobeSettlementMarkers,
+  projectSettlementMarkers,
+  settlementMarkerColor,
+  settlementMarkerPolygon,
+  settlementMarkerRadius,
+  settlementMarkerShape,
+  settlementMinRankForGlobeDistance,
+  settlementMinRankForZoom,
+  settlementRankForTier,
+  type SettlementMarkerShape,
+} from './settlementLayer'
+
+function record(id: string, tier: SettlementTier, lon: number, population = 1000): SettlementRecord {
+  return {
+    id,
+    cell_id: Number(id.replace(/\D/g, '')),
+    lon,
+    lat: 0,
+    cell_lon: lon,
+    cell_lat: 0,
+    site: { lon, lat: 0, precision: 'cell_centroid', elevation_m: 100 },
+    tier,
+    population,
+    supported_population: population * 10,
+    rural_population: population * 9,
+    functions: ['farm'],
+    primary_function: 'farm',
+    water_source: { kind: 'ocean', basis: 'mesh_shore', cell_id: 1, distance_km: null, evidence: {} },
+    hinterland: { cell_count: 1, area_km2: 1000, cell_ids: [Number(id.replace(/\D/g, ''))], capacity_persons: population * 10 },
+    scores: {},
+    parent: null,
+    source: 'generated',
+  }
+}
+
+function doc(records: SettlementRecord[]): SettlementDocument {
+  return {
+    schema: 'settlements-v1',
+    planet: { id: 'p', name: 'P' },
+    algorithm: { name: 'test', version: 1 },
+    config: {},
+    inputs: {},
+    summary: {
+      n_settlements: records.length,
+      total_population: 0,
+      total_supported_population: 0,
+      by_tier: {},
+      by_function: {},
+      excluded_candidates: {},
+      violations: 0,
+    },
+    settlements: records,
+  }
+}
+
+const project = (lon: number) => ({ x: lon + 180, y: 100 })
+
+describe('settlementLayer', () => {
+  it('shows larger centres first and reveals smaller tiers with zoom', () => {
+    expect(settlementMinRankForZoom(1)).toBe(5)
+    expect(settlementMinRankForZoom(3)).toBe(4)
+    expect(settlementMinRankForZoom(4)).toBe(3)
+    expect(settlementMinRankForZoom(7)).toBe(2)
+    expect(settlementMinRankForZoom(12)).toBe(1)
+    const markers = projectSettlementMarkers(
+      doc([record('c1', 'metropolis', 0), record('c2', 'town', 10), record('c3', 'hamlet', 20)]),
+      1, project, 400, 200,
+    )
+    expect(markers.map((m) => m.record.id)).toEqual(['c1'])
+    const zoomed = projectSettlementMarkers(
+      doc([record('c1', 'metropolis', 0), record('c2', 'town', 10), record('c3', 'hamlet', 20)]),
+      12, project, 400, 200,
+    )
+    expect(zoomed.map((m) => m.record.id)).toEqual(['c1', 'c2', 'c3'])
+  })
+
+  it('always keeps the selected settlement and culls off-screen markers', () => {
+    const markers = projectSettlementMarkers(
+      doc([record('c1', 'metropolis', 0), record('c2', 'hamlet', 20), record('c3', 'hamlet', 300)]),
+      1, project, 400, 200, 'c2',
+    )
+    expect(markers.map((m) => m.record.id)).toEqual(['c1', 'c2'])
+  })
+
+  it('finds the nearest marker within its hit radius', () => {
+    const markers = projectSettlementMarkers(
+      doc([record('c1', 'metropolis', 0), record('c2', 'village', 20)]),
+      12, project, 400, 200,
+    )
+    expect(nearestSettlementMarker(markers, 180.2, 100.1)?.record.id).toBe('c1')
+    expect(nearestSettlementMarker(markers, 250, 180)).toBeNull()
+    expect(nearestSettlementMarker(markers, 200, 100)?.record.id).toBe('c2')
+  })
+
+  it('projects globe markers with distance-based LOD and back-face culling', () => {
+    expect(settlementMinRankForGlobeDistance(2.8)).toBe(5)
+    expect(settlementMinRankForGlobeDistance(2.3)).toBe(4)
+    expect(settlementMinRankForGlobeDistance(1.9)).toBe(3)
+    expect(settlementMinRankForGlobeDistance(1.5)).toBe(2)
+    expect(settlementMinRankForGlobeDistance(1.1)).toBe(1)
+    const records = [
+      record('c1', 'metropolis', 0),
+      record('c2', 'town', 10),
+      record('c3', 'hamlet', 20),
+    ]
+    const projectGlobe = (lon: number, _lat: number, out: { x: number; y: number; edgeFade: number }) => {
+      if (lon > 15) return false
+      out.x = 200 + lon
+      out.y = 100
+      out.edgeFade = 1
+      return true
+    }
+    const overview = projectGlobeSettlementMarkers(doc(records), 2.8, projectGlobe, 400, 200)
+    expect(overview.map((m) => m.record.id)).toEqual(['c1'])
+    const close = projectGlobeSettlementMarkers(doc(records), 1.1, projectGlobe, 400, 200)
+    expect(close.map((m) => m.record.id)).toEqual(['c1', 'c2'])
+    expect(close[0].radius).toBeGreaterThan(settlementMarkerRadius('metropolis'))
+    const selected = projectGlobeSettlementMarkers(doc(records), 2.8, projectGlobe, 400, 200, 'c2')
+    expect(selected.map((m) => m.record.id)).toEqual(['c1', 'c2'])
+  })
+
+  it('maps tiers and primary functions to sizes and colours', () => {
+    expect(settlementMarkerRadius('city')).toBeGreaterThan(settlementMarkerRadius('hamlet'))
+    expect(settlementMarkerColor(record('c1', 'town', 0))).toBe('#7bc96f')
+    expect(settlementMarkerColor({ ...record('c2', 'town', 0), primary_function: 'port' })).toBe('#38bdf8')
+  })
+
+  it('gives every tier a distinct silhouette and clearly separated sizes', () => {
+    const tiers = ['hamlet', 'village', 'town', 'city', 'metropolis'] as const
+    const shapes = tiers.map(settlementMarkerShape)
+    expect(new Set(shapes).size).toBe(tiers.length)
+    for (let i = 1; i < tiers.length; i++) {
+      const ratio = settlementMarkerRadius(tiers[i]) / settlementMarkerRadius(tiers[i - 1])
+      expect(ratio).toBeGreaterThan(1.3)
+    }
+    const expected: Record<SettlementMarkerShape, number> = {
+      circle: 14, diamond: 4, triangle: 3, square: 4, star: 10,
+    }
+    for (const tier of tiers) {
+      expect(settlementMarkerPolygon(tier, 0, 0, 5)).toHaveLength(expected[settlementMarkerShape(tier)])
+    }
+    const area = (tier: SettlementTier) => {
+      const points = settlementMarkerPolygon(tier, 0, 0, settlementMarkerRadius(tier))
+      let sum = 0
+      for (let i = 0; i < points.length; i++) {
+        const [x1, y1] = points[i]
+        const [x2, y2] = points[(i + 1) % points.length]
+        sum += x1 * y2 - x2 * y1
+      }
+      return Math.abs(sum) / 2
+    }
+    for (let i = 1; i < tiers.length; i++) {
+      expect(area(tiers[i]) / area(tiers[i - 1])).toBeGreaterThan(1.25)
+    }
+    expect(area('metropolis') / area('city')).toBeGreaterThan(1.5)
+  })
+
+  it('applies the minimum tier filter on top of zoom LOD', () => {
+    const records = [
+      record('c1', 'metropolis', 0),
+      record('c2', 'city', 5),
+      record('c3', 'town', 10),
+      record('c4', 'village', 15),
+      record('c5', 'hamlet', 20),
+    ]
+    const all = doc(records)
+    const townPlus = projectSettlementMarkers(all, 12, project, 400, 200, null, settlementRankForTier('town'))
+    expect(townPlus.map((m) => m.record.id)).toEqual(['c1', 'c2', 'c3'])
+    // Zoom LOD still hides smaller tiers when zoomed out, even if filter allows all.
+    const zoomedOut = projectSettlementMarkers(all, 1, project, 400, 200, null, settlementRankForTier('hamlet'))
+    expect(zoomedOut.map((m) => m.record.id)).toEqual(['c1'])
+    const selected = projectSettlementMarkers(all, 1, project, 400, 200, 'c5', settlementRankForTier('town'))
+    expect(selected.map((m) => m.record.id)).toContain('c5')
+    const globeTownPlus = projectGlobeSettlementMarkers(
+      all, 1.1, (_lon, _lat, out) => { out.x = 200; out.y = 100; out.edgeFade = 1; return true },
+      400, 200, null, settlementRankForTier('town'),
+    )
+    expect(globeTownPlus.map((m) => m.record.id).sort()).toEqual(['c1', 'c2', 'c3'])
+  })
+})

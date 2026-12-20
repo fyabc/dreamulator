@@ -214,7 +214,7 @@ export type ColorMode =
   | 'ucc' | 'currents' | 'winds' | 'windSpeed' | 'biomes' | 'npp' | 'domesticable' | 'soil' | 'provinces'
   | 'temperature' | 'precipitation' | 'temperatureError' | 'precipitationError'
   | 'pressureError' | 'windError' | 'currentError' | 'pressure' | 'slp' | 'habitable'
-  | 'agriculture' | EpsOnlyLayer | SeasonalClimateLayer
+  | 'agriculture' | 'settlements' | EpsOnlyLayer | SeasonalClimateLayer
 
 // ---------------------------------------------------------------------------
 // Layer visibility state

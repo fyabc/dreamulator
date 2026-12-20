@@ -356,6 +356,15 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     group: 'civilization',
   },
   {
+    id: 'settlements',
+    label: 'help:layer.settlements.label',
+    desc: 'help:layer.settlements.desc',
+    detail: 'help:layer.settlements.detail',
+    defaultOpacity: 1,
+    kind: 'feature',
+    group: 'civilization',
+  },
+  {
     id: 'currents',
     label: 'help:layer.currents.label',
     desc: 'help:layer.currents.desc',

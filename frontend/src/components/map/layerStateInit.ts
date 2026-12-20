@@ -20,7 +20,7 @@ const DEFAULT_LAYER_OPACITIES: LayerOpacities = {
   soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0,
   temperatureRange: 0, driestMonthPrecipitation: 0,
   precipitationError: 0, pressureError: 0, windError: 0, currentError: 0,
-  pressure: 0, slp: 0, habitable: 0, agriculture: 0,
+  pressure: 0, slp: 0, habitable: 0, agriculture: 0, settlements: 0,
   epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0,
 }
 

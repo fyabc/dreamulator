@@ -139,7 +139,16 @@ Python 负责世界构建、网格转换和输出，Node 运行 TypeScript 气�
 dreamulator build demo --only geological   # 只跑地质层（地形生成）
 dreamulator build demo --only climate      # 只跑气候层
 dreamulator build demo --layer climate     # 从气候层开始（跳过已完成的层）
+dreamulator build demo --only civilization --force   # 重跑文明层并生成 settlements.json
 ```
+
+`--only civilization` 写出 `layers/civilization/derived/settlements.json`。聚落算法
+不使用随机数，`--seed` 不会直接重排聚落。可选输入
+`layers/civilization/input/settlement_config.yaml` 用于覆盖承载力标定、层级阈值、
+中心地间距/服务范围、水源策略与站点坡度约束；
+`settlement_overrides.yaml` 按稳定 ID 或格号改名、加注、锁定、排除或替换职能。
+两个文件都可按分支覆盖，改动会被构建脏检查发现；带 `--only` 时 `--force` 只强制
+目标引擎，详细字段与默认值见[文明管线](../design/pipelines/civilization/civilization-pipeline.md)。
 
 ### 分支构建
 

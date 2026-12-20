@@ -65,10 +65,12 @@ export function createOvershootDetector(options: OvershootOptions = {}): Oversho
 export const MAX_REGION_SPAN_KM = 550
 /** Default region window span (km) when zooming in from the global map (sweet spot for local & browser TD). */
 export const DEFAULT_ZOOM_IN_SPAN_KM = 120
+/** Global-map 2D zoom at which continued scrolling offers the regional map. */
+export const REGION_ENTRY_ZOOM = 50
 
 /**
  * Derive a sensible regional window from the global 2D map center and zoom so
- * zooming past MAX_ZOOM lands on an immediately refinable local scale (~120 km).
+ * zooming past REGION_ENTRY_ZOOM lands on an immediately refinable local scale (~120 km).
  */
 export function computeRegionWindowForZoom(
   center: LonLat,
@@ -76,7 +78,7 @@ export function computeRegionWindowForZoom(
   zoom: number,
 ): RegionWindow {
   const safeRadius = Number.isFinite(radiusKm) && radiusKm > 0 ? radiusKm : 6371
-  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 20
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : REGION_ENTRY_ZOOM
   const verticalSpanDeg = 180 / safeZoom
   const rawSpanKm = verticalSpanDeg * (Math.PI / 180) * safeRadius
   const maxAllowed = Math.max(DEFAULT_ZOOM_IN_SPAN_KM, Math.floor(Math.PI * safeRadius * 0.5))

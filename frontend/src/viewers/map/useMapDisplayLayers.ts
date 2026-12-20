@@ -24,8 +24,9 @@ function hasAnnualWind(mesh: CVTMesh | null) {
   return Boolean(mesh?.cells.some(cell => Number.isFinite(windMagnitude(cell.wind_east_m_s, cell.wind_north_m_s))))
 }
 
-export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false) {
+export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false, hasSettlements = false) {
   const available = new Set<ColorMode>(hasDisplay ? ['satellite', 'terrain', 'landsea', 'coastlines'] : ['terrain', 'landsea', 'coastlines'])
+  if (hasSettlements) available.add('settlements')
   for (const [id, field] of Object.entries(annualFields)) {
     if (mesh?.cells.some(cell => cell[field] != null)) available.add(id as ColorMode)
   }
@@ -50,9 +51,9 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
 
 export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official: LayerState,
   setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null,
-  hasUcc: boolean, hasDisplay = false) {
-  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay),
-    [mesh, monthly, hasUcc, hasDisplay])
+  hasUcc: boolean, hasDisplay = false, hasSettlements = false) {
+  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay, hasSettlements),
+    [mesh, monthly, hasUcc, hasDisplay, hasSettlements])
   const windSpeedMonthlyOnly = useMemo(() => !hasAnnualWind(mesh), [mesh])
   const changeOfficial = useCallback((next: LayerState) => setOfficial(withWindSpeedArrows(official, next)), [official, setOfficial])
   const koppenAvailable = Boolean(trial.epsDemo?.koppenYear)

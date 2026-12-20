@@ -21,6 +21,13 @@ import AtlasIcon from '../components/AtlasIcon'
 import MapLayerPanel from '../components/map/MapLayerPanel'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
+import SettlementInspector from '../components/map/SettlementInspector'
+import SettlementLegend from '../components/map/SettlementLegend'
+import SettlementTierSelect from '../components/map/SettlementTierSelect'
+import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
+import { settlementRankForTier } from '../viewers/map/settlementLayer'
+import { useSettlements } from '../viewers/map/useSettlements'
+import type { SettlementRecord } from '../api/settlements'
 import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
 import MapLegend from '../components/map/MapLegend'
 import ClimateLegend from '../components/map/ClimateLegend'
@@ -82,8 +89,27 @@ export default function MapViewerPage() {
   } = vs
   const epsMap = useEpsDemoMap(epsDemo)
   useEpsMapSource(trial.registerEpsSource, vs, worldName)
+  const settlementsQuery = useSettlements(worldName, selectedBranch)
+  const settlementDoc = settlementsQuery.data ?? null
+  const settlementCount = settlementDoc?.settlements.length ?? 0
+  const [selectedSettlement, setSelectedSettlement] = useState<SettlementRecord | null>(null)
+  const [hoveredSettlement, setHoveredSettlement] = useState<SettlementRecord | null>(null)
+  const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
+  const settlementMinTierRank = settlementRankForTier(settlementMinTier)
+  useEffect(() => {
+    setSelectedSettlement(null)
+    setHoveredSettlement(null)
+  }, [worldName, selectedPlanet, selectedBranch])
+  const settlementByCell = useMemo(() => {
+    const map = new Map<number, SettlementRecord>()
+    for (const record of settlementDoc?.settlements ?? []) map.set(record.cell_id, record)
+    return map
+  }, [settlementDoc])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
-    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm))
+    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0)
+  useEffect(() => {
+    if ((display.state.layers.settlements ?? 0) <= 0) setHoveredSettlement(null)
+  }, [display.state.layers.settlements])
   const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
   const elevationReady = Boolean(elevation && elevationDims.w > 0)
   const desktopLayout = useIsDesktop()
@@ -190,6 +216,8 @@ export default function MapViewerPage() {
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
   const epsPoint = selectedCells.size === 1 ? selectedCellData : cursor
+  const cellSettlement = inspectorCell ? settlementByCell.get(inspectorCell.id) ?? null : null
+  const panelSettlement = selectedCells.size === 1 ? cellSettlement : hoveredSettlement ?? cellSettlement
   const inspection = <div className="space-y-3">
     {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
       sampleDiagnostic={epsMap.sampleDiagnostic} koppenYear={epsMap.koppenYear} point={epsPoint} />}
@@ -199,6 +227,14 @@ export default function MapViewerPage() {
         monthlyData={monthlyData} loading={monthlyLoading} monthlyMode={monthlyMode} cell={inspectorCell}
         onMonthlyModeChange={handleMonthlyModeChange} monthIndex={monthlyMonth} onSelectMonth={selectMonth} />
     </div>}
+    {selectedSettlement && settlementDoc && (
+      <SettlementInspector
+        record={selectedSettlement}
+        document={settlementDoc}
+        onClose={() => setSelectedSettlement(null)}
+        onSelectCell={(cellId) => selectCell(cellId, false)}
+      />
+    )}
     <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
     climateDetails={epsDemo && epsPoint
       ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
@@ -206,7 +242,8 @@ export default function MapViewerPage() {
           koppen={epsMap.sampleKoppen(epsPoint.lat, epsPoint.lon)} /> : undefined}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanetName} selectedCells={selectedCellObjects}
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
-    monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
+    monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m}
+    settlement={panelSettlement} />
   </div>
   const effectiveLayers = useMemo(
     () => ({ ...display.state.layers, coastlines: showCoastlines ? 1 : 0 }),
@@ -218,11 +255,17 @@ export default function MapViewerPage() {
     epsKoppenAvailable={Boolean(epsDemo?.koppenYear)}
     windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
     temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
-    monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
-  const legend = (inline = false) => !cleanMode && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
-    eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
-      seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
-    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
+    monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
+    toggleControls={(id, disabled) => id === 'settlements' ? <SettlementTierSelect disabled={disabled} /> : null} />
+  const legend = (inline = false) => !cleanMode && <>
+    <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
+      eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
+        seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
+      monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
+    {(display.state.layers.settlements ?? 0) > 0 && (
+      <SettlementLegend inline={inline} functions={settlementDoc ? Object.keys(settlementDoc.summary.by_function) : undefined} />
+    )}
+  </>
 
   if (!worldName) {
     return <div className="text-center py-12 text-gray-400">{t('status.noWorld')}</div>
@@ -361,6 +404,11 @@ export default function MapViewerPage() {
                     particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
                     showGraticule={!cleanMode}
+                    settlements={settlementDoc}
+                    settlementMinTierRank={settlementMinTierRank}
+                    selectedSettlementId={selectedSettlement?.id ?? null}
+                    onSettlementClick={setSelectedSettlement}
+                    onSettlementHover={setHoveredSettlement}
                     onZoomChange={setDisplayZoom}
                     onViewStateChange={setViewState}
                     onZoomInPastMax={mapToRegion ? handleZoomInPastMax : undefined}
@@ -483,6 +531,11 @@ export default function MapViewerPage() {
                     particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
                     showGraticule={!cleanMode}
+                    settlements={settlementDoc}
+                    settlementMinTierRank={settlementMinTierRank}
+                    selectedSettlementId={selectedSettlement?.id ?? null}
+                    onSettlementClick={setSelectedSettlement}
+                    onSettlementHover={setHoveredSettlement}
                     onZoomChange={setDisplayZoom}
                     onViewStateChange={setViewState}
                     onZoomInPastMax={mapToRegion ? handleZoomInPastMax : undefined}

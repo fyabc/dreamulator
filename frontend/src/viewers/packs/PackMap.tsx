@@ -29,6 +29,10 @@ import { visibleRepositoryGrid } from './regionRepositoryGrid'
 import { minTerrainSpanKm } from './terrainTiles'
 import type { RiverData } from './types'
 import type { RegionContext } from './useRegionContext'
+import type { SettlementDocument, SettlementTier } from '../../api/settlements'
+import {
+  settlementMarkerColor, settlementMarkerRadius, settlementMarkerSvgPoints, settlementRankForTier,
+} from '../map/settlementLayer'
 import { createOvershootDetector, MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 
@@ -77,6 +81,10 @@ interface PackMapProps {
    * selection it was started for.
    */
   selectionLocked?: boolean
+  /** Derived settlements for this world+branch (G4 phase 1A). */
+  settlements?: SettlementDocument | null
+  settlementOpacity?: number
+  settlementMinTier?: SettlementTier
 }
 
 /** Time a new picture takes to fade in over the one it replaces. */
@@ -145,12 +153,16 @@ export default function PackMap({
   viewResetRevision = 0,
   onSelectionChange,
   selectionLocked = false,
+  settlements = null,
+  settlementOpacity = 1,
+  settlementMinTier = 'town',
 }: PackMapProps) {
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const rendererRef = useRef<L.Canvas | null>(null)
   const riversRef = useRef<L.LayerGroup | null>(null)
+  const settlementsRef = useRef<L.LayerGroup | null>(null)
   const graticuleRef = useRef<L.LayerGroup | null>(null)
   const pinRef = useRef<L.CircleMarker | null>(null)
   const baseLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
@@ -250,6 +262,7 @@ export default function PackMap({
     })
     mapRef.current.createPane('region-context').style.zIndex = '200'
     mapRef.current.createPane('region-boundary').style.zIndex = '410'
+    mapRef.current.createPane('region-settlements').style.zIndex = '415'
     const grid = mapRef.current.createPane('region-graticule')
     grid.style.zIndex = '405'
     grid.style.pointerEvents = 'none'
@@ -263,6 +276,7 @@ export default function PackMap({
       baseLayerRef.current = null
       contextLayerRef.current = null
       riversRef.current = null
+      settlementsRef.current = null
       graticuleRef.current = null
       pinRef.current = null
     }
@@ -577,6 +591,73 @@ export default function PackMap({
     riversRef.current = group
     group.addTo(map)
   }, [rivers, riverOpacity, window])
+
+  // Derived settlements — markers pinned to the same km frame as the picture.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    if (settlementsRef.current) {
+      map.removeLayer(settlementsRef.current)
+      settlementsRef.current = null
+    }
+    if (!settlements || settlements.settlements.length === 0 || settlementOpacity <= 0) return
+    const group = L.layerGroup()
+    const halfX = window.extentKmX / 2 + 8
+    const halfY = window.extentKmY / 2 + 8
+    const minRank = settlementRankForTier(settlementMinTier)
+    for (const record of settlements.settlements) {
+      if (settlementRankForTier(record.tier) < minRank) continue
+      const km = lonLatToKm({ lon: record.lon, lat: record.lat }, window)
+      if (Math.abs(km.x) > halfX || Math.abs(km.y) > halfY) continue
+      const title = document.createElement('div')
+      title.className = 'text-[11px] font-medium text-gray-100'
+      title.textContent = record.name || record.id
+      const meta = document.createElement('div')
+      meta.className = 'text-[10px] text-gray-400'
+      meta.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
+      const tooltip = document.createElement('div')
+      tooltip.append(title, meta)
+      const popup = document.createElement('div')
+      popup.className = 'space-y-1 text-xs'
+      const heading = document.createElement('div')
+      heading.className = 'font-semibold text-gray-900'
+      heading.textContent = record.name || record.id
+      const detail = document.createElement('div')
+      detail.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
+      const water = document.createElement('div')
+      water.textContent = `${t('settlement.waterKind')}: ${t(`settlement.waterKindValue.${record.water_source.kind}`)} (${t(`settlement.waterBasisValue.${record.water_source.basis}`)})`
+      const cell = document.createElement('div')
+      cell.textContent = `${t('settlement.cell')}: ${record.cell_id}`
+      popup.append(heading, detail, water, cell)
+      const markerRadius = settlementMarkerRadius(record.tier) + 1
+      const iconSize = Math.ceil((markerRadius + 5) * 2)
+      const half = iconSize / 2
+      const color = settlementMarkerColor(record)
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 ${iconSize} ${iconSize}">`
+        + `<polygon points="${settlementMarkerSvgPoints(record.tier, half, half, markerRadius + 1.4)}" fill="rgba(7,11,18,0.85)" stroke="rgba(7,11,18,0.85)" stroke-width="1" stroke-linejoin="round"/>`
+        + `<polygon points="${settlementMarkerSvgPoints(record.tier, half, half, markerRadius)}" fill="${color}" stroke="rgba(7,11,18,0.9)" stroke-width="0.7" stroke-linejoin="round"/>`
+        + '</svg>'
+      const marker = L.marker([km.y, km.x], {
+        pane: 'region-settlements',
+        interactive: true,
+        icon: L.divIcon({
+          className: 'dreamulator-settlement-marker',
+          html: svg,
+          iconSize: [iconSize, iconSize],
+          iconAnchor: [half, half],
+        }),
+      })
+      marker.setOpacity(settlementOpacity)
+      marker.bindTooltip(tooltip, { direction: 'top', offset: [0, -markerRadius - 2], opacity: 0.95 })
+      marker.bindPopup(popup, { closeButton: true, autoPan: true })
+      marker.on('click', (event) => {
+        L.DomEvent.stopPropagation(event as unknown as Event)
+      })
+      group.addLayer(marker)
+    }
+    settlementsRef.current = group
+    group.addTo(map)
+  }, [settlements, settlementOpacity, settlementMinTier, window, t])
 
 const GRATICULE_STEPS_DEG = [10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05] as const
 

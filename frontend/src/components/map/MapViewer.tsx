@@ -22,11 +22,14 @@ import { useTranslation } from 'react-i18next'
 import type { TrialTerrain } from '../../playground/temperaturePreview'
 import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
 import useRafCoalesced from '../../viewers/map/useRafCoalesced'
-import { computeRegionWindowForZoom, createOvershootDetector } from '../../viewers/map/crossScaleZoom'
+import { computeRegionWindowForZoom, createOvershootDetector, REGION_ENTRY_ZOOM } from '../../viewers/map/crossScaleZoom'
 import { encodeRegionWindow, readRegionBoundary } from '../../viewers/map/regionWindow'
 import CrossScaleZoomHint from './CrossScaleZoomHint'
 import MapSvgOverlay from './MapSvgOverlay'
+import SettlementOverlay from './SettlementOverlay'
 import FlowParticles from './FlowParticles'
+import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
+import { nearestSettlementMarker, projectSettlementMarkers } from '../../viewers/map/settlementLayer'
 import { normalisedToMeters } from '../../viewers/map/utils/mapCoords'
 import {
   lonLatToScreen,
@@ -124,6 +127,14 @@ interface MapViewerProps {
   onZoomInPastMax?: (center: LonLat, zoom: number) => void
   /** Fired when the user deliberately scrolls out past zoom=1. */
   onZoomOutPastMin?: () => void
+  /** Derived settlements for the active world+branch (G4 phase 1A). */
+  settlements?: SettlementDocument | null
+  /** Minimum tier rank selected by the layer filter (1 = hamlet … 5 = metropolis). */
+  settlementMinTierRank?: number
+  selectedSettlementId?: string | null
+  onSettlementClick?: (record: SettlementRecord | null) => void
+  /** Fired when the settlement marker under the pointer changes. */
+  onSettlementHover?: (record: SettlementRecord | null) => void
 }
 
 export interface CursorInfo {
@@ -139,7 +150,7 @@ export interface CursorInfo {
 // Constants
 // ---------------------------------------------------------------------------
 
-const MAX_ZOOM = 20
+const MAX_ZOOM = REGION_ENTRY_ZOOM
 // camera visible height at zoom=1
 const BASE_VIS_H = 2 * 5 * Math.tan(THREE.MathUtils.degToRad(25))
 
@@ -194,6 +205,11 @@ export default function MapViewer({
   showGraticule = true,
   onZoomInPastMax,
   onZoomOutPastMin,
+  settlements = null,
+  settlementMinTierRank = 1,
+  selectedSettlementId = null,
+  onSettlementClick,
+  onSettlementHover,
 }: MapViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -205,6 +221,16 @@ export default function MapViewer({
   const ghostRightRef = useRef<THREE.Mesh | null>(null)
   const [containerSize, setContainerSize] = useState({ width: 800, height: 400 })
   const [webgpuReady, setWebgpuReady] = useState(false)
+  const [settlementHover, setSettlementHover] = useState<{ record: SettlementRecord; x: number; y: number } | null>(null)
+  const settlementHoverRecordRef = useRef<SettlementRecord | null>(null)
+  const onSettlementHoverRef = useRef(onSettlementHover)
+  settlementHoverRecordRef.current = settlementHover?.record ?? null
+  onSettlementHoverRef.current = onSettlementHover
+  const settlementHoverId = settlementHover?.record.id ?? null
+  useEffect(() => {
+    onSettlementHoverRef.current?.(settlementHoverRecordRef.current)
+  }, [settlementHoverId])
+  useEffect(() => () => onSettlementHoverRef.current?.(null), [])
 
   // --- View state ---
   const [mapCenter, setMapCenter] = useState<LonLat>(() => regionFocus ?? { lon: 0, lat: 0 })
@@ -496,6 +522,16 @@ export default function MapViewer({
     [vp, mapCenter, zoom, containerSize],
   )
 
+  const settlementOpacity = layers?.settlements ?? 0
+  const settlementMarkers = useMemo(
+    () => settlementOpacity > 0
+      ? projectSettlementMarkers(settlements, zoom, project, containerSize.width, containerSize.height,
+        selectedSettlementId, settlementMinTierRank)
+      : [],
+    [settlements, zoom, project, containerSize.width, containerSize.height, selectedSettlementId, settlementOpacity,
+      settlementMinTierRank],
+  )
+
   // --- Reverse projection (screen → geographic) ---
   const unproject = useCallback(
     (px: number, py: number) => {
@@ -625,7 +661,19 @@ export default function MapViewer({
       rafRef.current = requestAnimationFrame(() => {
         rafRef.current = 0
         const pos = lastMousePos.current
-        if (!pos || !readoutData) return
+        if (!pos) return
+        if (settlementMarkers.length) {
+          const hit = nearestSettlementMarker(settlementMarkers, pos.px, pos.py)
+          if (hit) {
+            setSettlementHover({ record: hit.record, x: hit.x, y: hit.y })
+            onCellHover?.(null)
+          } else {
+            setSettlementHover(null)
+          }
+        } else {
+          setSettlementHover(null)
+        }
+        if (!readoutData) return
 
         const ll = unproject(pos.px, pos.py)
         // Out of lat range
@@ -655,7 +703,7 @@ export default function MapViewer({
       })
     },
     [readoutData, readW, readH, readMin, readMax, readout, isDragging, zoom, mapCenter, vp,
-     onCursorMove, onCellHover, cellIdMap, cellAtLonLat, terrainSource, voronoiCells],
+     onCursorMove, onCellHover, cellIdMap, cellAtLonLat, terrainSource, voronoiCells, settlementMarkers],
   )
 
   // --- Touch: single-finger pan + two-finger pinch zoom ---
@@ -829,7 +877,19 @@ export default function MapViewer({
       if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) return
       const rect = containerRef.current?.getBoundingClientRect()
       if (!rect) return
-      const ll = unproject(e.clientX - rect.left, e.clientY - rect.top)
+      const px = e.clientX - rect.left
+      const py = e.clientY - rect.top
+      const settlementHit = settlementMarkers.length
+        ? nearestSettlementMarker(settlementMarkers, px, py)
+        : null
+      if (settlementHit) {
+        onSettlementClick?.(settlementHit.record)
+        return
+      }
+      if (onSettlementClick && !onPickPoint && !e.ctrlKey && !e.metaKey) {
+        onSettlementClick(null)
+      }
+      const ll = unproject(px, py)
       if (isNaN(ll.lon) || isNaN(ll.lat) || ll.lat < -90 || ll.lat > 90) return
       const ctrl = e.ctrlKey || e.metaKey
       // Ctrl/Cmd+click keeps its cell-selection meaning, so the "Use selected
@@ -862,7 +922,7 @@ export default function MapViewer({
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, readout, onCursorMove, onCellHover, terrainSource, voronoiCells],
+    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, onSettlementClick],
   )
 
   const handleDoubleClick = useCallback(
@@ -932,6 +992,7 @@ export default function MapViewer({
   const handleMouseLeave = useCallback(() => {
     handleMouseUp()
     if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0 }
+    setSettlementHover(null)
     onCursorMove?.(null)
     onCellHover?.(null)
   }, [handleMouseUp, onCursorMove, onCellHover])
@@ -1028,6 +1089,41 @@ export default function MapViewer({
         month={month}
         showGraticule={showGraticule}
       />
+
+      {settlementOpacity > 0 && settlements && (
+        <SettlementOverlay
+          document={settlements}
+          opacity={settlementOpacity}
+          zoom={zoom}
+          viewWidth={containerSize.width}
+          viewHeight={containerSize.height}
+          project={project}
+          selectedId={selectedSettlementId}
+          hoveredId={settlementHover?.record.id ?? null}
+          minTierRank={settlementMinTierRank}
+        />
+      )}
+
+      {settlementOpacity > 0 && settlementHover && (
+        <div
+          className="pointer-events-none absolute z-30 max-w-[240px] rounded border border-space-border bg-space-panel/95 px-2 py-1 text-[11px] text-gray-200 shadow-lg"
+          style={{
+            left: Math.min(Math.max(4, settlementHover.x + 12), Math.max(4, containerSize.width - 244)),
+            top: Math.min(Math.max(4, settlementHover.y + 12), Math.max(4, containerSize.height - 64)),
+          }}
+        >
+          <div className="truncate font-medium text-gray-100">
+            {settlementHover.record.name || settlementHover.record.id}
+          </div>
+          <div className="truncate text-gray-400">
+            {t(`settlement.tierLabel.${settlementHover.record.tier}`)}
+            {' · '}
+            {settlementHover.record.population.toLocaleString()}
+            {' · '}
+            {t(`settlement.functionLabel.${settlementHover.record.primary_function}`)}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

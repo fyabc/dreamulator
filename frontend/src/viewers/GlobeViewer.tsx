@@ -24,7 +24,7 @@ import * as THREE from 'three'
 import { sunDirection } from './utils/solar'
 import { measureFromStart } from '../utils/perf'
 import CrossScaleZoomHint from '../components/map/CrossScaleZoomHint'
-import { computeRegionWindowForZoom, createOvershootDetector } from './map/crossScaleZoom'
+import { computeRegionWindowForZoom, createOvershootDetector, REGION_ENTRY_ZOOM } from './map/crossScaleZoom'
 import { encodeRegionWindow, readRegionBoundary } from './map/regionWindow'
 import type { PointProjector } from './map/types'
 import type { RegionWindow } from './map/regionWindow'
@@ -32,7 +32,8 @@ import type { LonLat } from './map/utils/mapCoords'
 import { lonLatToGlobePosition } from './map/utils/globeCoords'
 import GlobeRegionMaterial, { type GlobeRegionDetail } from './GlobeRegionMaterial'
 import {
-  globeCameraPath, GLOBE_MAX_DISTANCE, GLOBE_OVERVIEW_DISTANCE, GLOBE_PREVIEW_MIN_DISTANCE,
+  globeCameraPath, globeNearPlane, GLOBE_MAX_DISTANCE, GLOBE_OVERVIEW_DISTANCE, GLOBE_PREVIEW_MIN_DISTANCE,
+  GLOBE_REGION_ENTRY_DISTANCE,
   overviewCameraDistance, overviewProjectionZoom, regionCameraDistance, type GlobeScale,
 } from './map/utils/globeScale'
 
@@ -512,7 +513,7 @@ function GlobeScene({
       cameraLonLatRef.current = { lon, lat }
     }
     if (camera instanceof THREE.PerspectiveCamera) {
-      const near = scalePreview ? Math.min(0.1, (distance - SPHERE_RADIUS) * 0.25) : 0.1
+      const near = globeNearPlane(distance / SPHERE_RADIUS)
       if (near > 0 && near !== camera.near) {
         camera.near = near
         camera.updateProjectionMatrix()
@@ -841,7 +842,7 @@ function GlobeScene({
       </mesh>
 
       <OrbitControls ref={controlsRef} enableDamping dampingFactor={0.08} enablePan={!scalePreview}
-        minDistance={scalePreview ? GLOBE_PREVIEW_MIN_DISTANCE : 1.2} maxDistance={TRANSITION_END_DIST}
+        minDistance={scalePreview ? GLOBE_PREVIEW_MIN_DISTANCE : GLOBE_REGION_ENTRY_DISTANCE} maxDistance={TRANSITION_END_DIST}
         maxPolarAngle={Math.PI} target={[0, 0, 0]}
         zoomSpeed={0.8} autoRotateSpeed={AUTO_ROTATE_SPEED} />
     </>
@@ -878,7 +879,7 @@ export default function GlobeViewer({
   useEffect(() => {
     const element = viewerRef.current
     if (!element) return
-    const minDist = scalePreview ? GLOBE_PREVIEW_MIN_DISTANCE : 1.2
+    const minDist = scalePreview ? GLOBE_PREVIEW_MIN_DISTANCE : GLOBE_REGION_ENTRY_DISTANCE
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY < 0 && distanceRef.current <= minDist + 0.08 && onZoomInPastMinRef.current) {
         const step = zoomInOvershootRef.current.push(Math.abs(event.deltaY))
@@ -910,7 +911,7 @@ export default function GlobeViewer({
 
   const previewRegionBoundary = useMemo(() => {
     if (zoomInProgress <= 0 || !previewCenter) return null
-    const nextWindow = computeRegionWindowForZoom(previewCenter, planetRadiusKm, 20)
+    const nextWindow = computeRegionWindowForZoom(previewCenter, planetRadiusKm, REGION_ENTRY_ZOOM)
     return readRegionBoundary(encodeRegionWindow(nextWindow), planetRadiusKm)
   }, [zoomInProgress, previewCenter, planetRadiusKm])
 

@@ -23,6 +23,7 @@ import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climate
 import type { HeightmapWorld } from '../projects/heightmapWorld'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
+import type { SettlementDocument } from './settlements'
 
 interface DocumentMeta {
   filename: string
@@ -647,6 +648,8 @@ export const staticApi = {
     fetchStaticJson<SkyBackground | null>(`${astronomyScope(name, branch)}/sky_background.json`, () => null),
   getSkyCulture: (name: string, branch?: string | null) =>
     fetchStaticJson<SkyCulture | null>(`${astronomyScope(name, branch)}/sky_culture.json`, () => null),
+  getSettlements: (name: string, branch?: string | null) =>
+    fetchBranchAwareJson<SettlementDocument>(name, branch, '/settlements.json', '/settlements.json'),
 
   // Branches
   listBranches: async (name: string) =>

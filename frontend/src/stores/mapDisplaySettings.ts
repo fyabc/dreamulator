@@ -1,6 +1,8 @@
 import { create } from 'zustand'
+import type { SettlementTier } from '../api/settlements'
 
 const STORAGE_KEY = 'dreamulator-map-display-settings'
+const SETTLEMENT_TIERS: readonly SettlementTier[] = ['hamlet', 'village', 'town', 'city', 'metropolis']
 
 export const inspectorDetailKeys = ['grid', 'geology', 'climate', 'currents', 'ecology', 'civilization'] as const
 type InspectorDetail = typeof inspectorDetailKeys[number]
@@ -13,6 +15,8 @@ interface MapDisplayPreferences {
   /** Draw coastline outlines on thematic layers (hidden on satellite imagery and truth). */
   showCoastlines: boolean
   inspectorDetails: Partial<Record<InspectorDetail, boolean>>
+  /** Smallest settlement tier the settlement layer shows; zoom LOD can still hide more. */
+  settlementMinTier: SettlementTier
 }
 
 export interface MapDisplaySettingsState extends MapDisplayPreferences {
@@ -20,6 +24,7 @@ export interface MapDisplaySettingsState extends MapDisplayPreferences {
   setParticleMode: (enabled: boolean) => void
   setShowCoastlines: (enabled: boolean) => void
   setInspectorDetail: (detail: InspectorDetail, enabled: boolean) => void
+  setSettlementMinTier: (tier: SettlementTier) => void
 }
 
 const defaults: MapDisplayPreferences = {
@@ -27,6 +32,7 @@ const defaults: MapDisplayPreferences = {
   particleMode: false,
   showCoastlines: true,
   inspectorDetails: {},
+  settlementMinTier: 'town',
 }
 
 function loadInitial(): MapDisplayPreferences {
@@ -34,20 +40,26 @@ function loadInitial(): MapDisplayPreferences {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return defaults
     const parsed = JSON.parse(raw) as Partial<MapDisplayPreferences>
+    const settlementMinTier = SETTLEMENT_TIERS.includes(parsed.settlementMinTier as SettlementTier)
+      ? parsed.settlementMinTier as SettlementTier
+      : defaults.settlementMinTier
     return {
       hillshade: Boolean(parsed.hillshade),
       particleMode: Boolean(parsed.particleMode),
       showCoastlines: parsed.showCoastlines ?? true,
       inspectorDetails: parsed.inspectorDetails ?? {},
+      settlementMinTier,
     }
   } catch {
     return defaults
   }
 }
 
-function save({ hillshade, particleMode, showCoastlines, inspectorDetails }: MapDisplayPreferences) {
+function save({ hillshade, particleMode, showCoastlines, inspectorDetails, settlementMinTier }: MapDisplayPreferences) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ hillshade, particleMode, showCoastlines, inspectorDetails }))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      hillshade, particleMode, showCoastlines, inspectorDetails, settlementMinTier,
+    }))
   } catch {
     // ignore storage quota / private mode errors
   }
@@ -69,6 +81,10 @@ export const useMapDisplaySettings = create<MapDisplaySettingsState>((set, get) 
   },
   setInspectorDetail: (detail, enabled) => {
     set((state) => ({ inspectorDetails: { ...state.inspectorDetails, [detail]: enabled } }))
+    save(get())
+  },
+  setSettlementMinTier: (settlementMinTier) => {
+    set({ settlementMinTier })
     save(get())
   },
 }))

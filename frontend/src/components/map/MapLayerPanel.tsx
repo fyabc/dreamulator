@@ -63,6 +63,8 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
    *  layers (ΔT/ΔP vs observed zonal climatology) which are meaningless on
    *  fictional worlds. */
   isEarth: boolean
+  /** Optional per-layer replacement for the opacity slider in feature rows. */
+  toggleControls?: (id: Id, disabled: boolean) => ReactNode
 }
 
 /** A group with its member layers, split by interaction style. */
@@ -175,7 +177,7 @@ export default function MapLayerPanel(props: MapLayerPanelProps) {
 }
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,
-  monthlyData = null, monthIndex = null, onMonthlyModeChange, isEarth,
+  monthlyData = null, monthIndex = null, onMonthlyModeChange, isEarth, toggleControls,
   catalog, layerControls, mainControls, groupCatalog = LAYER_GROUPS, expandGroups = false, rowDecor, unavailable }: MapLayerPanelProps<Id> & {
   catalog: readonly PanelLayer<Id>[]; groupCatalog?: readonly { id: string; label: string }[]
   /** Extra controls under the active radio row. */
@@ -392,6 +394,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                   const visible = op > 0
                   // Track last non-zero for restore (matches original behaviour).
                   if (visible && !l.toggleOnly) lastNonZero.current[l.id] = op
+                  const customControl = toggleControls?.(l.id, missing) ?? null
                   return (
                     <div key={l.id} className={`flex items-center gap-1.5 ${missing ? 'opacity-50' : ''}`}
                       title={missing ? t('panel.layerUnavailable') : t(l.desc)}>
@@ -414,7 +417,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                         {t(l.label)}
                       </span>
                       {monthBadge(l, !visible)}
-                      {!l.toggleOnly && <>
+                      {customControl ?? (!l.toggleOnly && <>
                         <input
                           type="range"
                           min="0"
@@ -429,7 +432,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                         <span className={`shrink-0 w-8 text-right text-[10px] font-mono tabular-nums ${
                           visible ? 'text-neon-cyan' : 'text-gray-600'
                         }`}>{pct}%</span>
-                      </>}
+                      </>)}
                     </div>
                   )
                 })}

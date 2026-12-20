@@ -8,7 +8,10 @@
   "terrainDiagnostics": {
     "description": "Fixed Perlin elevation samples. Each covers {{span}} × {{span}} km and runs with refinement seed {{seed}}.",
     "fixture": "Input sample",
-    "fixtures": { "hills": "Inland hills", "coast": "Coastline" },
+    "fixtures": {
+      "hills": "Inland hills",
+      "coast": "Coastline"
+    },
     "tier": "Refinement tier",
     "batch": "Latent batch size",
     "actualBatch": "Actual latent batch size",
@@ -447,6 +450,7 @@
     "soilFertility": "Soil fertility",
     "biogeographicProvince": "Province",
     "civilization": "Civilization",
+    "settlement": "Settlement",
     "dev": "Dev",
     "habitableCoast": "Habitability",
     "agriculturalCore": "Agriculture",
@@ -1012,7 +1016,10 @@
       "rivers": "Rivers",
       "regionalRivers": "Rivers are derived from regional elevation and shown only inside the selected region.",
       "refinedRiversOnly": "These rivers come from the refined terrain and are not drawn over the original elevation.",
-      "heightChange": "Elevation change"
+      "heightChange": "Elevation change",
+      "civilization": "Settlements",
+      "settlements": "Settlements",
+      "settlementsHint": "Overlay generated settlements, coloured by function; click a marker for population, tier and water evidence."
     },
     "help": "Regional map help (opens in a new tab)",
     "refinement": {
@@ -1388,6 +1395,89 @@
       "openSky": "Open in sky viewer",
       "copyCoords": "Copy coordinates",
       "copied": "Coordinates copied"
+    }
+  },
+  "settlement": {
+    "close": "Close",
+    "minTier": "Minimum shown tier",
+    "minTierHint": "Choose the smallest settlement tier the layer shows; zooming out still hides smaller settlements automatically.",
+    "overview": "Settlement overview",
+    "tier": "Tier",
+    "population": "Settlement population",
+    "supportedPopulation": "Supported population",
+    "ruralPopulation": "Rural population",
+    "functions": "Functions",
+    "primaryFunction": "Primary function",
+    "source": "Source",
+    "locked": "Locked",
+    "yes": "Yes",
+    "note": "Note",
+    "site": "Location",
+    "sitePrecision": "Site precision",
+    "cell": "Cell",
+    "cellCentroid": "Cell centroid",
+    "elevation": "Cell elevation",
+    "selectCell": "Select cell",
+    "whyHere": "Why here",
+    "agricultureScore": "Agriculture score",
+    "habitabilityScore": "Habitability score",
+    "temperature": "Mean temperature",
+    "precipitation": "Annual precipitation",
+    "soilFertility": "Soil fertility",
+    "npp": "NPP",
+    "parentCradle": "Parent cradle",
+    "capacity": "Capacity and population",
+    "hinterlandCells": "Hinterland cells",
+    "hinterlandArea": "Hinterland area",
+    "hinterlandCapacity": "Hinterland capacity",
+    "fArable": "Arable fraction f_arable",
+    "arablePerPerson": "Arable land per person",
+    "maxUrbanShare": "Settlement population share",
+    "capacityHint": "Settlement population ≤ hinterland capacity × population share. Capacity is estimated from agriculture score, arable fraction and arable land per person.",
+    "water": "Water evidence",
+    "waterKind": "Water kind",
+    "waterBasis": "Evidence basis",
+    "waterDistance": "Distance to water",
+    "waterCell": "Water cell",
+    "waterPrecip": "Annual precipitation",
+    "waterPet": "Annual PET",
+    "waterRunoff": "Annual runoff",
+    "noMeasuredDistance": "This basis is not a measured surface-water distance: the humid rain-fed proxy only checks precipitation and evapotranspiration conditions and does not measure distance to a river or lake.",
+    "provenance": "Model and provenance",
+    "algorithm": "Algorithm",
+    "inputsHash": "Input digest",
+    "tierLabel": {
+      "hamlet": "Hamlet",
+      "village": "Village",
+      "town": "Town",
+      "city": "City",
+      "metropolis": "Metropolis"
+    },
+    "functionLabel": {
+      "farm": "Farm",
+      "port": "Port",
+      "admin": "Admin",
+      "mine": "Mine"
+    },
+    "sourceValue": {
+      "generated": "Generated",
+      "author": "Author override"
+    },
+    "precision": {
+      "cell_centroid": "Cell centroid",
+      "unified_hydrology_window": "Unified hydrology window (disabled)"
+    },
+    "waterKindValue": {
+      "ocean": "Ocean",
+      "lake": "Lake",
+      "perennial_river": "Perennial river",
+      "seasonal_river": "Seasonal river",
+      "humid_rainfed": "Humid rain-fed proxy"
+    },
+    "waterBasisValue": {
+      "unified_hydrology": "Unified hydrology",
+      "mesh_shore": "Mesh shore adjacency",
+      "mesh_water_balance_proxy": "Humid climate water-balance proxy"
     }
   }
 }

@@ -1,8 +1,8 @@
 import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import {
-  globeCameraPath, GLOBE_OVERVIEW_DISTANCE, GLOBE_PREVIEW_MIN_DISTANCE, overviewCameraDistance,
-  overviewProjectionZoom, regionCameraDistance,
+  globeCameraPath, globeNearPlane, GLOBE_OVERVIEW_DISTANCE, GLOBE_PREVIEW_MIN_DISTANCE,
+  GLOBE_REGION_ENTRY_DISTANCE, overviewCameraDistance, overviewProjectionZoom, regionCameraDistance,
 } from './globeScale'
 
 describe('globe region scale preview', () => {
@@ -54,6 +54,13 @@ describe('globe region scale preview', () => {
       previousDistance = distance
     }
     expect(position.distanceTo(end)).toBeCloseTo(0)
+  })
+
+  it('keeps the near plane ahead of the globe surface at the closest allowed distance', () => {
+    expect(GLOBE_REGION_ENTRY_DISTANCE).toBeLessThan(1.2)
+    expect(GLOBE_REGION_ENTRY_DISTANCE).toBeGreaterThan(GLOBE_PREVIEW_MIN_DISTANCE)
+    expect(globeNearPlane(GLOBE_REGION_ENTRY_DISTANCE)).toBeLessThan((GLOBE_REGION_ENTRY_DISTANCE - 1) * 0.3)
+    expect(globeNearPlane(GLOBE_OVERVIEW_DISTANCE)).toBe(0.1)
   })
 
   it('keeps the viewing direction fixed when zooming on the same location', () => {

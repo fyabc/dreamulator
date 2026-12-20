@@ -44,6 +44,8 @@ import { regionFieldLayers, type RegionPackBaseLayer } from './regionPackLayers'
 import { readElevationNpy, type ElevationFormat } from './elevationRaster'
 import type { TerrainRecipe } from './terrainRecommendation'
 import type { RegionRefinementPlan } from './types'
+import { useSettlements } from '../map/useSettlements'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 
 interface Props {
   meta: UseQueryResult<MapResultMetadata>
@@ -82,6 +84,11 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const regionToGlobal = useCrossScaleZoomStore((s) => s.regionToGlobal)
   const regionToExplore = useCrossScaleZoomStore((s) => s.regionToExplore)
   const staticMode = isStaticMode()
+  const settlementsQuery = useSettlements(world, branch)
+  const settlementDoc = settlementsQuery.data ?? null
+  const [showSettlements, setShowSettlements] = useState(true)
+  const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
+  const availableSettlements = Boolean(settlementDoc?.settlements.length)
   const { lat, lon, spanKm, spanKmY } = selection
   const spanY = spanKmY ?? spanKm
   const [searchParams, setSearchParams] = useSearchParams()
@@ -636,6 +643,9 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
         onClearPoint={pin ? () => setPin(null) : undefined}
         layers={<RegionLayerPanel availableBase={availableLayers} value={activeLayer}
           conditionsEnabled={condTier !== null}
+          settlements={availableSettlements
+            ? { opacity: showSettlements ? 1 : 0, onChange: (opacity) => setShowSettlements(opacity > 0) }
+            : undefined}
           onSelect={id => {
             if (id === 'mapElevation' && condTier !== null) {
               selectTier('truth')
@@ -715,6 +725,8 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           : savedRasters.isError ? null : base}
           loading={fieldLayer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
           rivers={null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover} onLockPoint={setPin}
+          settlements={settlementDoc} settlementOpacity={showSettlements ? 1 : 0}
+          settlementMinTier={settlementMinTier}
           onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined}
           onZoomInPastMax={regionToExplore ? () => navigate(explorePath) : undefined}
           onSelectionChange={onSelectionChange} selectionLocked={refining}

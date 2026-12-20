@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeRegionWindowForZoom, createOvershootDetector } from './crossScaleZoom'
+import { computeRegionWindowForZoom, createOvershootDetector, REGION_ENTRY_ZOOM } from './crossScaleZoom'
 
 describe('createOvershootDetector', () => {
   it('tracks progress and triggers only after cumulative overshoot reaches the threshold', () => {
@@ -29,7 +29,10 @@ describe('createOvershootDetector', () => {
 
 describe('computeRegionWindowForZoom', () => {
   it('lands on the 120 km default sweet spot for local and browser refinement', () => {
+    expect(REGION_ENTRY_ZOOM).toBe(50)
     expect(computeRegionWindowForZoom({ lon: 116.404, lat: 39.915 }, 6371, 20))
+      .toEqual({ lat: 39.92, lon: 116.4, spanKm: 120 })
+    expect(computeRegionWindowForZoom({ lon: 116.404, lat: 39.915 }, 6371, REGION_ENTRY_ZOOM))
       .toEqual({ lat: 39.92, lon: 116.4, spanKm: 120 })
     expect(computeRegionWindowForZoom({ lon: -80.38, lat: -6.26 }, 6816.97, 20).spanKm).toBe(120)
     expect(computeRegionWindowForZoom({ lon: 0, lat: 0 }, 6371, 60).spanKm).toBe(120)

@@ -670,6 +670,45 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     return data
 
 
+_SETTLEMENTS: OrderedDict[tuple[str, str | None], tuple[int, int, dict[str, Any]]] = OrderedDict()
+
+
+@router.get("/{world_name}/settlements")
+def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any]:
+    """Derived settlements (G4 phase 1A), stat-cached like the sky culture."""
+    try:
+        world_dir = _manager.world_dir(world_name)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    from dreamulator.resolver import LayerResolver
+
+    derived_dir = LayerResolver(world_dir, branch).find_derived_dir("civilization")
+    path = derived_dir / "settlements.json" if derived_dir is not None else None
+    if path is None or not path.exists():
+        raise HTTPException(
+            status_code=404, detail="settlements.json not found — run dreamulator build"
+        )
+    stat = path.stat()
+    key = (world_name, branch)
+    cached = _SETTLEMENTS.get(key)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        _SETTLEMENTS.move_to_end(key)
+        return cached[2]
+    try:
+        import json
+
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise HTTPException(status_code=404, detail="settlements.json is unreadable") from e
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=404, detail="settlements.json is unreadable")
+    _SETTLEMENTS[key] = (stat.st_mtime_ns, stat.st_size, data)
+    _SETTLEMENTS.move_to_end(key)
+    while len(_SETTLEMENTS) > _SKY_CACHE_CAP:
+        _SETTLEMENTS.popitem(last=False)
+    return data
+
+
 _SKY_CULTURE: OrderedDict[tuple[str, str | None], tuple[int, int, dict[str, Any]]] = OrderedDict()
 
 

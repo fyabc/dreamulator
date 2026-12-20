@@ -23,12 +23,15 @@ Output files (written to ``layers/civilization/derived/``):
     - habitability_summary.yaml — per-cell habitable/agricultural counts + overlap
     - civilization_seed_candidates.yaml — derived seed-candidate regions (ranked
       by carrying capacity, features inherited from climate/ecology/geography)
+    - settlements.json — deterministic settlement allocation (G4 phase 1A)
     - sky_culture.yaml — validated star lore (cultures → asterisms → id edges)
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -43,7 +46,11 @@ from dreamulator.engine.habitability import (
     habitability_score,
 )
 from dreamulator.engine.physical_inputs import load_planet_for_engine
-from dreamulator.engine.seed_discovery import discover_seed_candidates
+from dreamulator.engine.seed_discovery import discover_seed_candidates_with_regions
+from dreamulator.engine.settlement_allocation import (
+    build_settlement_document,
+    validate_settlement_document,
+)
 from dreamulator.engine.sky_background import derive_sky_background
 from dreamulator.engine.sky_culture import (
     collect_reference_ids,
@@ -54,6 +61,7 @@ from dreamulator.io.loader import load_yaml_model
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.water_bodies import resolve_land_mask
 from dreamulator.models.layers import Layer
+from dreamulator.models.settlement import SettlementConfig, SettlementOverridesDocument
 from dreamulator.models.sky_background import SkyBackgroundDerived, SkyBackgroundInput
 from dreamulator.models.sky_culture import SkyCultureInput
 
@@ -101,14 +109,21 @@ class CivilizationEngine(BaseEngine):
         "read_habitability",
         "habitability",
         "settlement_seeds",
+        "settlements",
         "save_civilization",
     )
     requires = ["ecology", "climate", "geological"]
     input_files: list[str] = []
-    optional_input_files: list[str] = ["sky_culture.yaml", "climate_summary.yaml"]
+    optional_input_files: list[str] = [
+        "sky_culture.yaml",
+        "climate_summary.yaml",
+        "settlement_config.yaml",
+        "settlement_overrides.yaml",
+    ]
     output_files = [
         "habitability_summary.yaml",
         "civilization_seed_candidates.yaml",
+        "settlements.json",
         "sky_culture.yaml",
     ]
 
@@ -157,6 +172,81 @@ class CivilizationEngine(BaseEngine):
                         validate_cultures(source.cultures, collect_reference_ids(catalogue))
                     )
         return derive_sky_culture(source), warnings, errors
+
+    def _record_source_path(self, path: Path) -> str:
+        """World-relative authored input path for provenance records."""
+        try:
+            return path.resolve().relative_to(self.world_dir.resolve()).as_posix()
+        except ValueError:
+            return path.name
+
+    @staticmethod
+    def _file_sha256(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def _load_settlement_inputs(
+        self,
+    ) -> tuple[
+        SettlementConfig,
+        str,
+        str | None,
+        SettlementOverridesDocument | None,
+        str | None,
+        str | None,
+        list[str],
+    ]:
+        """Load optional settlement config and overrides with explicit provenance."""
+        errors: list[str] = []
+        config = SettlementConfig()
+        config_source = "default"
+        config_sha: str | None = None
+        overrides: SettlementOverridesDocument | None = None
+        overrides_source: str | None = None
+        overrides_sha: str | None = None
+
+        config_path = self.find_input("settlement_config.yaml")
+        if config_path is not None:
+            try:
+                raw_config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+                if raw_config is None:
+                    raw_config = {}
+                if not isinstance(raw_config, dict):
+                    raise ValueError("top level must be a mapping")
+                config = SettlementConfig.model_validate(raw_config)
+            except (OSError, yaml.YAMLError, ValidationError, ValueError) as exc:
+                errors.append(f"settlement_config.yaml: {exc}")
+            else:
+                config_source = self._record_source_path(config_path)
+                config_sha = self._file_sha256(config_path)
+
+        overrides_path = self.find_input("settlement_overrides.yaml")
+        if overrides_path is not None:
+            try:
+                raw_overrides = yaml.safe_load(overrides_path.read_text(encoding="utf-8"))
+                if raw_overrides is None:
+                    raw_overrides = {}
+                if not isinstance(raw_overrides, dict):
+                    raise ValueError("top level must be a mapping")
+                overrides = SettlementOverridesDocument.model_validate(raw_overrides)
+            except (OSError, yaml.YAMLError, ValidationError, ValueError) as exc:
+                errors.append(f"settlement_overrides.yaml: {exc}")
+            else:
+                overrides_source = self._record_source_path(overrides_path)
+                overrides_sha = self._file_sha256(overrides_path)
+
+        return (
+            config,
+            config_source,
+            config_sha,
+            overrides,
+            overrides_source,
+            overrides_sha,
+            errors,
+        )
 
     def run(
         self, parameters: dict[str, object] | None = None, *, force: bool = False
@@ -299,9 +389,60 @@ class CivilizationEngine(BaseEngine):
         # ---- 4.5 Discover seed candidate regions (derived, deterministic) ----
         self.report_step("habitability", n_cells, n_cells)
         self.report_step("settlement_seeds")
-        candidates = discover_seed_candidates(
+        candidates, cradle_regions = discover_seed_candidates_with_regions(
             mesh, sub_planet_longitude_deg=sub_planet_longitude_deg
         )
+
+        # ---- 4.6 Settlements (G4 phase 1A; deterministic mesh fallback) ----
+        self.report_step("settlements")
+        (
+            settlement_config,
+            config_source,
+            config_sha,
+            settlement_overrides,
+            overrides_source,
+            overrides_sha,
+            settlement_input_errors,
+        ) = self._load_settlement_inputs()
+        if settlement_input_errors:
+            return EngineResult(
+                engine_name=self.name,
+                success=False,
+                warnings=warnings + settlement_input_errors,
+            )
+        try:
+            settlement_doc = build_settlement_document(
+                mesh,
+                planet_id or "unknown",
+                planet_name or "unknown",
+                config=settlement_config,
+                overrides=settlement_overrides,
+                config_source=config_source,
+                config_sha256=config_sha,
+                overrides_source=overrides_source,
+                overrides_sha256=overrides_sha,
+                sub_planet_longitude_deg=sub_planet_longitude_deg,
+                cradle_regions=cradle_regions,
+            )
+        except ValueError as exc:
+            return EngineResult(
+                engine_name=self.name,
+                success=False,
+                warnings=warnings + [f"settlements: {exc}"],
+            )
+        settlement_errors = validate_settlement_document(settlement_doc, mesh, settlement_config)
+        if settlement_errors:
+            return EngineResult(
+                engine_name=self.name,
+                success=False,
+                warnings=warnings + [f"settlements: {item}" for item in settlement_errors],
+            )
+        settlement_path = self.output_path("settlements.json")
+        settlement_path.parent.mkdir(parents=True, exist_ok=True)
+        settlement_payload = settlement_doc.model_dump_json(by_alias=True) + "\n"
+        staging_path = settlement_path.with_name(f".{settlement_path.name}.tmp")
+        staging_path.write_text(settlement_payload, encoding="utf-8")
+        os.replace(staging_path, settlement_path)
 
         # ---- 5. Write habitability data back to the source mesh ----
         self.report_step("save_civilization")
@@ -344,12 +485,19 @@ class CivilizationEngine(BaseEngine):
             engine_name=self.name,
             success=True,
             warnings=warnings,
-            output_files=[str(yaml_path), str(candidates_path), str(culture_path)],
+            output_files=[
+                str(yaml_path),
+                str(candidates_path),
+                str(settlement_path),
+                str(culture_path),
+            ],
             metadata={
                 "n_cells": n_cells,
                 "n_land": n_land,
                 "habitability_counts": counts,
                 "n_seed_candidates": len(candidates),
+                "n_settlements": settlement_doc.summary.n_settlements,
+                "settlement_population": settlement_doc.summary.total_population,
             },
         )
 

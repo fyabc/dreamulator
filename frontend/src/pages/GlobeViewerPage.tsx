@@ -11,7 +11,7 @@
  */
 
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
-import { useState, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import useIsDesktop from '../hooks/useIsDesktop'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -20,6 +20,14 @@ import MapStatusBar from '../components/map/MapStatusBar'
 import MapLayerPanel from '../components/map/MapLayerPanel'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
+import SettlementInspector from '../components/map/SettlementInspector'
+import SettlementLegend from '../components/map/SettlementLegend'
+import SettlementTierSelect from '../components/map/SettlementTierSelect'
+import GlobeSettlementOverlay from '../components/map/GlobeSettlementOverlay'
+import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
+import { settlementRankForTier } from '../viewers/map/settlementLayer'
+import { useSettlements } from '../viewers/map/useSettlements'
+import type { SettlementRecord } from '../api/settlements'
 import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
@@ -56,7 +64,7 @@ import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
 import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
 import { bodySwitchQuery } from '../viewers/map/bodySwitch'
 import { terrainPicture } from '../viewers/map/layerSource'
-import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
+import { computeRegionWindowForZoom, REGION_ENTRY_ZOOM } from '../viewers/map/crossScaleZoom'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { savedGlobeRegion } from '../viewers/map/utils/globeRegionDetail'
 import { isStaticMode } from '../api/mode'
@@ -96,8 +104,27 @@ export default function GlobeViewerPage() {
   } = vs
   const epsMap = useEpsDemoMap(epsDemo)
   useEpsMapSource(trial.registerEpsSource, vs, worldName)
+  const settlementsQuery = useSettlements(worldName, selectedBranch)
+  const settlementDoc = settlementsQuery.data ?? null
+  const settlementCount = settlementDoc?.settlements.length ?? 0
+  const [selectedSettlement, setSelectedSettlement] = useState<SettlementRecord | null>(null)
+  const [hoveredSettlement, setHoveredSettlement] = useState<SettlementRecord | null>(null)
+  const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
+  const settlementMinTierRank = settlementRankForTier(settlementMinTier)
+  useEffect(() => {
+    setSelectedSettlement(null)
+    setHoveredSettlement(null)
+  }, [worldName, selectedPlanet, selectedBranch])
+  const settlementByCell = useMemo(() => {
+    const map = new Map<number, SettlementRecord>()
+    for (const record of settlementDoc?.settlements ?? []) map.set(record.cell_id, record)
+    return map
+  }, [settlementDoc])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
-    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm))
+    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0)
+  useEffect(() => {
+    if ((display.state.layers.settlements ?? 0) <= 0) setHoveredSettlement(null)
+  }, [display.state.layers.settlements])
   const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
 
   // Auto spin (?spin=1): slow continuous orbit for recording.  Independent of
@@ -134,7 +161,7 @@ export default function GlobeViewerPage() {
   const handleZoomInPastMin = useCallback((center: { lon: number; lat: number }) => {
     if (!worldName || !selectedPlanet) return
     const radiusKm = planetRadiusM / 1000
-    const nextWindow = computeRegionWindowForZoom(center, radiusKm, 20)
+    const nextWindow = computeRegionWindowForZoom(center, radiusKm, REGION_ENTRY_ZOOM)
     const encoded = encodeRegionWindow(nextWindow)
     const params = new URLSearchParams({
       world: worldName,
@@ -326,6 +353,8 @@ export default function GlobeViewerPage() {
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
   const epsPoint = selectedCells.size === 1 ? selectedCellData : cursor
+  const cellSettlement = inspectorCell ? settlementByCell.get(inspectorCell.id) ?? null : null
+  const panelSettlement = selectedCells.size === 1 ? cellSettlement : hoveredSettlement ?? cellSettlement
   const inspection = <div className="space-y-3">
     {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
       sampleDiagnostic={epsMap.sampleDiagnostic} koppenYear={epsMap.koppenYear} point={epsPoint} />}
@@ -335,6 +364,14 @@ export default function GlobeViewerPage() {
         monthlyData={monthlyData} loading={monthlyLoading} monthlyMode={monthlyMode} cell={inspectorCell}
         onMonthlyModeChange={handleMonthlyModeChange} monthIndex={monthlyMonth} onSelectMonth={selectMonth} />
     </div>}
+    {selectedSettlement && settlementDoc && (
+      <SettlementInspector
+        record={selectedSettlement}
+        document={settlementDoc}
+        onClose={() => setSelectedSettlement(null)}
+        onSelectCell={(cellId) => selectCell(cellId, false)}
+      />
+    )}
     <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
     climateDetails={epsDemo && epsPoint
       ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
@@ -342,7 +379,8 @@ export default function GlobeViewerPage() {
           koppen={epsMap.sampleKoppen(epsPoint.lat, epsPoint.lon)} /> : undefined}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanet?.name ?? selectedPlanet} selectedCells={selectedCellObjects}
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
-    monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m} />
+    monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m}
+    settlement={panelSettlement} />
   </div>
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
@@ -350,11 +388,17 @@ export default function GlobeViewerPage() {
     epsKoppenAvailable={Boolean(epsDemo?.koppenYear)}
     windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
     temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
-    monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange} />
-  const legend = (inline = false) => !cleanMode && displayTexture && <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
-    eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
-      seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
-    monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
+    monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
+    toggleControls={(id, disabled) => id === 'settlements' ? <SettlementTierSelect disabled={disabled} /> : null} />
+  const legend = (inline = false) => !cleanMode && displayTexture && <>
+    <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
+      eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
+        seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
+      monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
+    {(display.state.layers.settlements ?? 0) > 0 && (
+      <SettlementLegend inline={inline} functions={settlementDoc ? Object.keys(settlementDoc.summary.by_function) : undefined} />
+    )}
+  </>
 
   return (
     <div className={cleanMode
@@ -544,6 +588,19 @@ export default function GlobeViewerPage() {
               deviation
             />
             </>
+            {!desktopLayout && (
+              <GlobeSettlementOverlay
+                projectRef={globePointProjectRef}
+                document={settlementDoc}
+                opacity={display.state.layers.settlements ?? 0}
+                distance={globeZoom}
+                selectedId={selectedSettlement?.id ?? null}
+                minTierRank={settlementMinTierRank}
+                interactive={!cleanMode}
+                onSelect={setSelectedSettlement}
+                onHoverChange={setHoveredSettlement}
+              />
+            )}
             {legend()}
           </div>
           {!cleanMode && (
@@ -691,6 +748,19 @@ export default function GlobeViewerPage() {
             deviation
           />
           </>
+          {desktopLayout && (
+            <GlobeSettlementOverlay
+              projectRef={globePointProjectRef}
+              document={settlementDoc}
+              opacity={display.state.layers.settlements ?? 0}
+              distance={globeZoom}
+              selectedId={selectedSettlement?.id ?? null}
+              minTierRank={settlementMinTierRank}
+              interactive={!cleanMode}
+              onSelect={setSelectedSettlement}
+              onHoverChange={setHoveredSettlement}
+            />
+          )}
 
           {!cleanMode && (
             <MapPanelExpandButtons

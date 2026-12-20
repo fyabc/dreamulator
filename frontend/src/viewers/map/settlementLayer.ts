@@ -1,0 +1,244 @@
+import type { SettlementDocument, SettlementFunction, SettlementRecord, SettlementTier } from '../../api/settlements'
+
+export const SETTLEMENT_MARKER_LIMIT = 1800
+
+const TIER_RANK: Record<SettlementTier, number> = {
+  hamlet: 1,
+  village: 2,
+  town: 3,
+  city: 4,
+  metropolis: 5,
+}
+
+export const SETTLEMENT_TIER_ORDER: readonly SettlementTier[] = [
+  'metropolis', 'city', 'town', 'village', 'hamlet',
+]
+
+// Outer radii chosen so the filled silhouette area of each tier stays clearly
+// larger than the tier below it even though the square (city) encloses more
+// area than the five-point star (metropolis) at the same radius.
+const TIER_RADIUS: Record<SettlementTier, number> = {
+  hamlet: 2.2,
+  village: 3.5,
+  town: 5,
+  city: 6.6,
+  metropolis: 12,
+}
+
+export type SettlementMarkerShape = 'circle' | 'diamond' | 'triangle' | 'square' | 'star'
+
+const TIER_SHAPE: Record<SettlementTier, SettlementMarkerShape> = {
+  hamlet: 'circle',
+  village: 'diamond',
+  town: 'triangle',
+  city: 'square',
+  metropolis: 'star',
+}
+
+export function settlementRankForTier(tier: SettlementTier): number {
+  return TIER_RANK[tier] ?? 1
+}
+
+export const SETTLEMENT_FUNCTION_COLORS: Record<SettlementFunction, string> = {
+  admin: '#f6c453',
+  port: '#38bdf8',
+  farm: '#7bc96f',
+  mine: '#e5a54b',
+}
+
+export function settlementTierRank(tier: SettlementTier): number {
+  return TIER_RANK[tier] ?? 1
+}
+
+/** Zoom-dependent level of detail.  Larger circles appear earlier. */
+export function settlementMinRankForZoom(zoom: number): number {
+  if (zoom < 2) return 5
+  if (zoom < 3.5) return 4
+  if (zoom < 6) return 3
+  if (zoom < 10) return 2
+  return 1
+}
+
+export function settlementMarkerRadius(tier: SettlementTier): number {
+  return TIER_RADIUS[tier] ?? 2.2
+}
+
+export function settlementMarkerShape(tier: SettlementTier): SettlementMarkerShape {
+  return TIER_SHAPE[tier] ?? 'circle'
+}
+
+/** Closed polygon outline for one marker; every tier gets a distinct silhouette. */
+export function settlementMarkerPolygon(
+  tier: SettlementTier,
+  x: number,
+  y: number,
+  radius: number,
+): Array<[number, number]> {
+  const shape = settlementMarkerShape(tier)
+  const points: Array<[number, number]> = []
+  if (shape === 'circle') {
+    const n = 14
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2
+      points.push([x + Math.cos(a) * radius, y + Math.sin(a) * radius])
+    }
+    return points
+  }
+  if (shape === 'diamond') {
+    return [[x, y - radius], [x + radius, y], [x, y + radius], [x - radius, y]]
+  }
+  if (shape === 'triangle') {
+    return [
+      [x, y - radius * 1.12],
+      [x + radius * 1.02, y + radius * 0.78],
+      [x - radius * 1.02, y + radius * 0.78],
+    ]
+  }
+  if (shape === 'square') {
+    const half = radius * 0.84
+    return [
+      [x - half, y - half],
+      [x + half, y - half],
+      [x + half, y + half],
+      [x - half, y + half],
+    ]
+  }
+  // Five-point star for metropolises.
+  const inner = radius * 0.46
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5
+    const r = i % 2 === 0 ? radius : inner
+    points.push([x + Math.cos(a) * r, y + Math.sin(a) * r])
+  }
+  return points
+}
+
+export function settlementMarkerSvgPoints(
+  tier: SettlementTier,
+  x: number,
+  y: number,
+  radius: number,
+): string {
+  return settlementMarkerPolygon(tier, x, y, radius)
+    .map(([px, py]) => `${px.toFixed(2)},${py.toFixed(2)}`)
+    .join(' ')
+}
+
+export function settlementMarkerColor(record: SettlementRecord): string {
+  return SETTLEMENT_FUNCTION_COLORS[record.primary_function] ?? SETTLEMENT_FUNCTION_COLORS.farm
+}
+
+export interface ProjectedSettlementMarker {
+  record: SettlementRecord
+  x: number
+  y: number
+  radius: number
+  color: string
+}
+
+/** Globe overlay LOD from camera distance (planet radii; 2.8 = overview). */
+export function settlementMinRankForGlobeDistance(distance: number): number {
+  if (distance >= 2.6) return 5
+  if (distance >= 2.2) return 4
+  if (distance >= 1.8) return 3
+  if (distance >= 1.45) return 2
+  return 1
+}
+
+export interface GlobeProjectionOut {
+  x: number
+  y: number
+  edgeFade: number
+}
+
+export function projectGlobeSettlementMarkers(
+  document: SettlementDocument | null | undefined,
+  distance: number,
+  project: (lon: number, lat: number, out: GlobeProjectionOut) => boolean,
+  viewWidth: number,
+  viewHeight: number,
+  selectedId: string | null = null,
+  minTierRank = 1,
+): ProjectedSettlementMarker[] {
+  if (!document || !document.settlements.length || viewWidth <= 0 || viewHeight <= 0) return []
+  const minRank = Math.max(settlementMinRankForGlobeDistance(distance), minTierRank)
+  const scale = Math.max(0.8, Math.min(1.55, 1.6 / Math.max(1.03, distance)))
+  const out: GlobeProjectionOut = { x: 0, y: 0, edgeFade: 0 }
+  const markers: ProjectedSettlementMarker[] = []
+  for (const record of document.settlements) {
+    const selected = record.id === selectedId
+    if (!selected && settlementTierRank(record.tier) < minRank) continue
+    if (!project(record.lon, record.lat, out)) continue
+    if (out.edgeFade < 0.04) continue
+    if (!Number.isFinite(out.x) || !Number.isFinite(out.y)) continue
+    if (out.x < -16 || out.y < -16 || out.x > viewWidth + 16 || out.y > viewHeight + 16) continue
+    markers.push({
+      record,
+      x: out.x,
+      y: out.y,
+      radius: settlementMarkerRadius(record.tier) * scale,
+      color: settlementMarkerColor(record),
+    })
+  }
+  markers.sort((a, b) => (
+    settlementTierRank(b.record.tier) - settlementTierRank(a.record.tier)
+    || b.record.population - a.record.population
+    || a.record.id.localeCompare(b.record.id)
+  ))
+  if (markers.length > SETTLEMENT_MARKER_LIMIT) markers.length = SETTLEMENT_MARKER_LIMIT
+  return markers
+}
+
+export function projectSettlementMarkers(
+  document: SettlementDocument | null | undefined,
+  zoom: number,
+  project: (lon: number, lat: number) => { x: number; y: number },
+  viewWidth: number,
+  viewHeight: number,
+  selectedId: string | null = null,
+  minTierRank = 1,
+): ProjectedSettlementMarker[] {
+  if (!document || !document.settlements.length || viewWidth <= 0 || viewHeight <= 0) return []
+  const minRank = Math.max(settlementMinRankForZoom(zoom), minTierRank)
+  const markers: ProjectedSettlementMarker[] = []
+  for (const record of document.settlements) {
+    const selected = record.id === selectedId
+    if (!selected && settlementTierRank(record.tier) < minRank) continue
+    const point = project(record.lon, record.lat)
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue
+    if (point.x < -16 || point.y < -16 || point.x > viewWidth + 16 || point.y > viewHeight + 16) continue
+    markers.push({
+      record,
+      x: point.x,
+      y: point.y,
+      radius: settlementMarkerRadius(record.tier),
+      color: settlementMarkerColor(record),
+    })
+  }
+  markers.sort((a, b) => (
+    settlementTierRank(b.record.tier) - settlementTierRank(a.record.tier)
+    || b.record.population - a.record.population
+    || a.record.id.localeCompare(b.record.id)
+  ))
+  if (markers.length > SETTLEMENT_MARKER_LIMIT) markers.length = SETTLEMENT_MARKER_LIMIT
+  return markers
+}
+
+export function nearestSettlementMarker(
+  markers: readonly ProjectedSettlementMarker[],
+  x: number,
+  y: number,
+  thresholdPx = 10,
+): ProjectedSettlementMarker | null {
+  let best: ProjectedSettlementMarker | null = null
+  let bestDistance = Infinity
+  for (const marker of markers) {
+    const distance = Math.hypot(marker.x - x, marker.y - y)
+    if (distance > Math.max(thresholdPx, marker.radius + 5)) continue
+    if (distance < bestDistance) {
+      best = marker
+      bestDistance = distance
+    }
+  }
+  return best
+}

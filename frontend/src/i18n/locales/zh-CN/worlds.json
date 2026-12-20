@@ -212,7 +212,9 @@
       "savedClimate": "已保存气候图层。打开地图即可查看。",
       "noNotes": "这个浏览器世界没有设计笔记。"
     },
-    "climate": { "solver": "求解器" }
+    "climate": {
+      "solver": "求解器"
+    }
   },
   "browserBuild": {
     "mobileUnavailable": "请在电脑上构建世界或细化地形。手机上可以浏览已有地图。",
@@ -458,6 +460,7 @@
       "read_habitability": "读取网格与宜居性输入",
       "habitability": "评估宜居性与农业适宜度",
       "settlement_seeds": "查找聚落候选区域",
+      "settlements": "生成聚落",
       "save_civilization": "保存文明图层和摘要"
     },
     "bootstrap": "准备继承的数据",
