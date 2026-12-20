@@ -23,11 +23,12 @@ import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
 import SettlementInspector from '../components/map/SettlementInspector'
 import SettlementLegend from '../components/map/SettlementLegend'
-import SettlementTierSelect from '../components/map/SettlementTierSelect'
+import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
 import { settlementRankForTier } from '../viewers/map/settlementLayer'
 import { useSettlements } from '../viewers/map/useSettlements'
-import type { SettlementRecord } from '../api/settlements'
+import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
+import type { SettlementFunction, SettlementRecord } from '../api/settlements'
 import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
 import MapLegend from '../components/map/MapLegend'
 import ClimateLegend from '../components/map/ClimateLegend'
@@ -92,14 +93,10 @@ export default function MapViewerPage() {
   const settlementsQuery = useSettlements(worldName, selectedBranch)
   const settlementDoc = settlementsQuery.data ?? null
   const settlementCount = settlementDoc?.settlements.length ?? 0
-  const [selectedSettlement, setSelectedSettlement] = useState<SettlementRecord | null>(null)
-  const [hoveredSettlement, setHoveredSettlement] = useState<SettlementRecord | null>(null)
   const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
   const settlementMinTierRank = settlementRankForTier(settlementMinTier)
-  useEffect(() => {
-    setSelectedSettlement(null)
-    setHoveredSettlement(null)
-  }, [worldName, selectedPlanet, selectedBranch])
+  const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
+  const settlementLabels = useMapDisplaySettings((state) => state.settlementLabels)
   const settlementByCell = useMemo(() => {
     const map = new Map<number, SettlementRecord>()
     for (const record of settlementDoc?.settlements ?? []) map.set(record.cell_id, record)
@@ -107,9 +104,24 @@ export default function MapViewerPage() {
   }, [settlementDoc])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
     Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0)
-  useEffect(() => {
-    if ((display.state.layers.settlements ?? 0) <= 0) setHoveredSettlement(null)
-  }, [display.state.layers.settlements])
+  const { state: displayState, onChange: changeDisplayLayers } = display
+  const enableSettlementLayer = useCallback(() => {
+    if ((displayState.layers.settlements ?? 0) > 0) return
+    changeDisplayLayers({ ...displayState, layers: { ...displayState.layers, settlements: 1 } })
+  }, [displayState, changeDisplayLayers])
+  const {
+    selectedSettlement, hoveredSettlement, setHoveredSettlement, selectSettlement, focusPoint,
+  } = useSettlementDeepLink({
+    worldName,
+    planet: selectedPlanet,
+    branch: selectedBranch,
+    document: settlementDoc,
+    settlementsOpacity: displayState.layers.settlements ?? 0,
+    enableSettlementLayer,
+  })
+  const settlementLegendFunctions = settlementDoc
+    ? Object.keys(settlementDoc.summary.by_function).filter((fn) => settlementFunctions.includes(fn as SettlementFunction))
+    : undefined
   const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
   const elevationReady = Boolean(elevation && elevationDims.w > 0)
   const desktopLayout = useIsDesktop()
@@ -231,7 +243,7 @@ export default function MapViewerPage() {
       <SettlementInspector
         record={selectedSettlement}
         document={settlementDoc}
-        onClose={() => setSelectedSettlement(null)}
+        onClose={() => selectSettlement(null)}
         onSelectCell={(cellId) => selectCell(cellId, false)}
       />
     )}
@@ -256,14 +268,14 @@ export default function MapViewerPage() {
     windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
     temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
-    toggleControls={(id, disabled) => id === 'settlements' ? <SettlementTierSelect disabled={disabled} /> : null} />
+    toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls disabled={disabled} /> : null} />
   const legend = (inline = false) => !cleanMode && <>
     <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
       eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
         seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
       monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
     {(display.state.layers.settlements ?? 0) > 0 && (
-      <SettlementLegend inline={inline} functions={settlementDoc ? Object.keys(settlementDoc.summary.by_function) : undefined} />
+      <SettlementLegend inline={inline} functions={settlementLegendFunctions} />
     )}
   </>
 
@@ -406,8 +418,11 @@ export default function MapViewerPage() {
                     showGraticule={!cleanMode}
                     settlements={settlementDoc}
                     settlementMinTierRank={settlementMinTierRank}
+                    settlementFunctions={settlementFunctions}
+                    settlementLabels={settlementLabels}
+                    settlementFocus={focusPoint}
                     selectedSettlementId={selectedSettlement?.id ?? null}
-                    onSettlementClick={setSelectedSettlement}
+                    onSettlementClick={selectSettlement}
                     onSettlementHover={setHoveredSettlement}
                     onZoomChange={setDisplayZoom}
                     onViewStateChange={setViewState}
@@ -533,8 +548,11 @@ export default function MapViewerPage() {
                     showGraticule={!cleanMode}
                     settlements={settlementDoc}
                     settlementMinTierRank={settlementMinTierRank}
+                    settlementFunctions={settlementFunctions}
+                    settlementLabels={settlementLabels}
+                    settlementFocus={focusPoint}
                     selectedSettlementId={selectedSettlement?.id ?? null}
-                    onSettlementClick={setSelectedSettlement}
+                    onSettlementClick={selectSettlement}
                     onSettlementHover={setHoveredSettlement}
                     onZoomChange={setDisplayZoom}
                     onViewStateChange={setViewState}

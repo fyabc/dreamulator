@@ -28,7 +28,7 @@ import CrossScaleZoomHint from './CrossScaleZoomHint'
 import MapSvgOverlay from './MapSvgOverlay'
 import SettlementOverlay from './SettlementOverlay'
 import FlowParticles from './FlowParticles'
-import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
+import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
 import { nearestSettlementMarker, projectSettlementMarkers } from '../../viewers/map/settlementLayer'
 import { normalisedToMeters } from '../../viewers/map/utils/mapCoords'
 import {
@@ -131,6 +131,10 @@ interface MapViewerProps {
   settlements?: SettlementDocument | null
   /** Minimum tier rank selected by the layer filter (1 = hamlet … 5 = metropolis). */
   settlementMinTierRank?: number
+  settlementFunctions?: readonly SettlementFunction[] | null
+  settlementLabels?: boolean
+  /** Deep-linked settlement to centre the map on once. */
+  settlementFocus?: { id: string; lon: number; lat: number } | null
   selectedSettlementId?: string | null
   onSettlementClick?: (record: SettlementRecord | null) => void
   /** Fired when the settlement marker under the pointer changes. */
@@ -207,6 +211,9 @@ export default function MapViewer({
   onZoomOutPastMin,
   settlements = null,
   settlementMinTierRank = 1,
+  settlementFunctions = null,
+  settlementLabels = false,
+  settlementFocus = null,
   selectedSettlementId = null,
   onSettlementClick,
   onSettlementHover,
@@ -256,6 +263,14 @@ export default function MapViewer({
   useEffect(() => {
     if (regionFocus) syncMapCenter(regionFocus)
   }, [regionFocus, regionMoveRevision, syncMapCenter])
+  useEffect(() => {
+    if (!settlementFocus) return
+    const vMargin = 90 / Math.max(1, zoomRef.current)
+    syncMapCenter({
+      lon: settlementFocus.lon,
+      lat: Math.max(-90 + vMargin, Math.min(90 - vMargin, settlementFocus.lat)),
+    })
+  }, [settlementFocus?.id, syncMapCenter])
   // Reset button: return to the initial centre and zoom, like a fresh load.
   const resetRevisionRef = useRef(0)
   useEffect(() => {
@@ -526,10 +541,10 @@ export default function MapViewer({
   const settlementMarkers = useMemo(
     () => settlementOpacity > 0
       ? projectSettlementMarkers(settlements, zoom, project, containerSize.width, containerSize.height,
-        selectedSettlementId, settlementMinTierRank)
+        selectedSettlementId, settlementMinTierRank, settlementFunctions)
       : [],
     [settlements, zoom, project, containerSize.width, containerSize.height, selectedSettlementId, settlementOpacity,
-      settlementMinTierRank],
+      settlementMinTierRank, settlementFunctions],
   )
 
   // --- Reverse projection (screen → geographic) ---
@@ -1101,6 +1116,8 @@ export default function MapViewer({
           selectedId={selectedSettlementId}
           hoveredId={settlementHover?.record.id ?? null}
           minTierRank={settlementMinTierRank}
+          functions={settlementFunctions}
+          labels={settlementLabels}
         />
       )}
 

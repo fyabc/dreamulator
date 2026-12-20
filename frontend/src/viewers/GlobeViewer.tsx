@@ -91,6 +91,8 @@ interface GlobeViewerProps {
   regionBoundary?: readonly LonLat[] | null
   regionFocus?: LonLat | null
   regionMoveRevision?: number
+  /** Deep-linked settlement to rotate the globe toward (keeps camera distance). */
+  focusPoint?: { id: string; lon: number; lat: number } | null
   scalePreview?: boolean
   regionFlight?: GlobeRegionFlight | null
   regionDetail?: GlobeRegionDetail | null
@@ -361,6 +363,7 @@ interface GlobeSceneProps {
   regionBoundary?: readonly LonLat[] | null
   regionFocus?: LonLat | null
   regionMoveRevision?: number
+  focusPoint?: { id: string; lon: number; lat: number } | null
   scalePreview?: boolean
   regionFlight?: GlobeRegionFlight | null
   regionDetail?: GlobeRegionDetail | null
@@ -392,7 +395,7 @@ interface NorthAnimState {
 function GlobeScene({
   texture, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, viewResetRevision = 0, onHoverOut,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
-  regionMoveRevision, scalePreview = false, regionFlight, regionDetail,
+  regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
   autoSpin = false, chrome = true, interactive = true,
   globeProjectRef, globePointProjectRef,
@@ -435,6 +438,21 @@ function GlobeScene({
     controls.update()
     controls.enableDamping = damping
   }, [regionFocus, regionMoveRevision])
+
+  useEffect(() => {
+    const controls = controlsRef.current
+    if (!focusPoint || !controls) return
+    northAnimRef.current = null
+    regionFlightRef.current = null
+    const radius = controls.getDistance()
+    const damping = controls.enableDamping
+    controls.enableDamping = false
+    controls.update()
+    controls.target.set(0, 0, 0)
+    controls.object.position.set(...lonLatToGlobePosition(focusPoint, radius))
+    controls.update()
+    controls.enableDamping = damping
+  }, [focusPoint?.id])
 
   useEffect(() => {
     regionFlightRef.current = null
@@ -857,7 +875,7 @@ export default function GlobeViewer({
   texture, renderComposite, onTransition, transitionLabel, onZoomInPastMin, planetRadiusKm = 6371,
   onCellHover, onCellClick, onPickPoint, viewResetRevision, onHoverOut, onDistanceChange,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
-  regionMoveRevision, scalePreview = false, regionFlight, regionDetail,
+  regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
   autoSpin = false, chrome = true, interactive = true, frameless = false,
   globeProjectRef, globePointProjectRef,
@@ -955,6 +973,7 @@ export default function GlobeViewer({
             regionBoundary={previewRegionBoundary ?? regionBoundary}
             regionFocus={regionFocus}
             regionMoveRevision={regionMoveRevision}
+            focusPoint={focusPoint}
             scalePreview={scalePreview}
             regionFlight={regionFlight}
             regionDetail={regionDetail}

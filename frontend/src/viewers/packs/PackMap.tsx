@@ -29,9 +29,10 @@ import { visibleRepositoryGrid } from './regionRepositoryGrid'
 import { minTerrainSpanKm } from './terrainTiles'
 import type { RiverData } from './types'
 import type { RegionContext } from './useRegionContext'
-import type { SettlementDocument, SettlementTier } from '../../api/settlements'
+import type { SettlementDocument, SettlementFunction, SettlementTier } from '../../api/settlements'
 import {
-  settlementMarkerColor, settlementMarkerRadius, settlementMarkerSvgPoints, settlementRankForTier,
+  settlementMarkerColor, settlementMarkerRadius, settlementMarkerSvgPoints, settlementMatchesFunction,
+  settlementRankForTier,
 } from '../map/settlementLayer'
 import { createOvershootDetector, MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
@@ -85,6 +86,8 @@ interface PackMapProps {
   settlements?: SettlementDocument | null
   settlementOpacity?: number
   settlementMinTier?: SettlementTier
+  settlementFunctions?: readonly SettlementFunction[] | null
+  settlementLabels?: boolean
 }
 
 /** Time a new picture takes to fade in over the one it replaces. */
@@ -118,6 +121,12 @@ function keptBounds(picture: PackWindow, frame: PackWindow): L.LatLngBounds {
 const LABEL_STYLE =
   'font: 10px/1.4 ui-monospace, monospace; color: #8c7355; background: rgba(248,244,233,0.75);' +
   'padding: 0 3px; border-radius: 2px; white-space: nowrap;'
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[char] ?? char))
+}
 
 function labelIcon(text: string, anchor: [number, number]): L.DivIcon {
   return L.divIcon({
@@ -156,6 +165,8 @@ export default function PackMap({
   settlements = null,
   settlementOpacity = 1,
   settlementMinTier = 'town',
+  settlementFunctions = null,
+  settlementLabels = false,
 }: PackMapProps) {
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
@@ -607,6 +618,7 @@ export default function PackMap({
     const minRank = settlementRankForTier(settlementMinTier)
     for (const record of settlements.settlements) {
       if (settlementRankForTier(record.tier) < minRank) continue
+      if (!settlementMatchesFunction(record, settlementFunctions)) continue
       const km = lonLatToKm({ lon: record.lon, lat: record.lat }, window)
       if (Math.abs(km.x) > halfX || Math.abs(km.y) > halfY) continue
       const title = document.createElement('div')
@@ -646,12 +658,15 @@ export default function PackMap({
         + `<polygon points="${settlementMarkerSvgPoints(record.tier, half, half, markerRadius + 1.4)}" fill="rgba(7,11,18,0.85)" stroke="rgba(7,11,18,0.85)" stroke-width="1" stroke-linejoin="round"/>`
         + `<polygon points="${settlementMarkerSvgPoints(record.tier, half, half, markerRadius)}" fill="${color}" stroke="rgba(7,11,18,0.9)" stroke-width="0.7" stroke-linejoin="round"/>`
         + '</svg>'
+      const label = settlementLabels
+        ? `<span style="position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:2px;font:10px/1.2 system-ui,sans-serif;color:#f3f4f6;text-shadow:0 1px 2px rgba(0,0,0,0.95),0 0 3px rgba(0,0,0,0.9);white-space:nowrap;pointer-events:none">${escapeHtml(record.name || record.id)}</span>`
+        : ''
       const marker = L.marker([km.y, km.x], {
         pane: 'region-settlements',
         interactive: true,
         icon: L.divIcon({
           className: 'dreamulator-settlement-marker',
-          html: svg,
+          html: `<div style="position:relative;width:${iconSize}px;height:${iconSize}px;">${svg}${label}</div>`,
           iconSize: [iconSize, iconSize],
           iconAnchor: [half, half],
         }),
@@ -666,7 +681,7 @@ export default function PackMap({
     }
     settlementsRef.current = group
     group.addTo(map)
-  }, [settlements, settlementOpacity, settlementMinTier, window, t])
+  }, [settlements, settlementOpacity, settlementMinTier, settlementFunctions, settlementLabels, window, t])
 
 const GRATICULE_STEPS_DEG = [10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05] as const
 

@@ -1,7 +1,10 @@
 import { useMemo } from 'react'
-import type { SettlementDocument } from '../../api/settlements'
+import type { SettlementDocument, SettlementFunction } from '../../api/settlements'
 import {
   projectSettlementMarkers,
+  settlementLabelLimitForZoom,
+  settlementLabelMarkers,
+  settlementLabelRankForZoom,
   settlementMarkerSvgPoints,
   type ProjectedSettlementMarker,
 } from '../../viewers/map/settlementLayer'
@@ -17,14 +20,23 @@ interface SettlementOverlayProps {
   hoveredId: string | null
   /** Minimum tier rank selected by the layer filter (1 = hamlet … 5 = metropolis). */
   minTierRank?: number
+  /** Primary functions the layer filter allows; null means all. */
+  functions?: readonly SettlementFunction[] | null
+  labels?: boolean
 }
 
 export default function SettlementOverlay({
   document, opacity, zoom, viewWidth, viewHeight, project, selectedId, hoveredId, minTierRank = 1,
+  functions = null, labels = false,
 }: SettlementOverlayProps) {
   const markers = useMemo(
-    () => projectSettlementMarkers(document, zoom, project, viewWidth, viewHeight, selectedId, minTierRank),
-    [document, zoom, project, viewWidth, viewHeight, selectedId, minTierRank],
+    () => projectSettlementMarkers(document, zoom, project, viewWidth, viewHeight, selectedId, minTierRank, functions),
+    [document, zoom, project, viewWidth, viewHeight, selectedId, minTierRank, functions],
+  )
+  const labelMarkers = useMemo(
+    () => labels ? settlementLabelMarkers(markers, settlementLabelRankForZoom(zoom), selectedId,
+      settlementLabelLimitForZoom(zoom)) : [],
+    [labels, markers, zoom, selectedId],
   )
   if (!document || opacity <= 0 || markers.length === 0) return null
   return (
@@ -66,6 +78,31 @@ export default function SettlementOverlay({
               strokeLinejoin="round"
             />
           </g>
+        )
+      })}
+      {labelMarkers.map((marker) => {
+        const { record, x, y, radius } = marker
+        const text = record.name || record.id
+        const estimatedWidth = text.length * 6.2
+        const onLeft = x + radius + 5 + estimatedWidth > viewWidth - 2
+        const selected = record.id === selectedId
+        return (
+          <text
+            key={`label-${record.id}`}
+            x={onLeft ? x - radius - 4 : x + radius + 4}
+            y={y + 3.5}
+            textAnchor={onLeft ? 'end' : 'start'}
+            fontSize={10}
+            fontWeight={selected ? 600 : 400}
+            fill={selected ? '#ffffff' : '#e5e7eb'}
+            stroke="rgba(7,11,18,0.85)"
+            strokeWidth={2.5}
+            strokeLinejoin="round"
+            style={{ paintOrder: 'stroke' }}
+            opacity={opacity}
+          >
+            {text}
+          </text>
         )
       })}
     </svg>

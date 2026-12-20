@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { MapLayerTree, type PanelLayer } from '../../components/map/MapLayerPanel'
-import SettlementTierSelect from '../../components/map/SettlementTierSelect'
+import SettlementLayerControls from '../../components/map/SettlementLayerControls'
 import RegionElevationLegend from './RegionElevationLegend'
 import type { ElevationRaster } from './elevationRaster'
 import {
@@ -95,7 +95,7 @@ export default function RegionLayerPanel({ availableBase = terrainOnly, value = 
   return <div className="space-y-2">
     <MapLayerTree catalog={visibleCatalog} groupCatalog={groups} available={available} state={{ layers }} isEarth={false} expandGroups
       unavailable={pending}
-      toggleControls={(id, disabled) => id === 'settlements' ? <SettlementTierSelect disabled={disabled} /> : null}
+      toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls disabled={disabled} /> : null}
       mainControls={notice
         ? <p className="rounded border border-space-border px-2 py-1.5 text-[11px] leading-relaxed text-gray-400">{t(`packs.conditions.${notice}`)}</p>
         : undefined}

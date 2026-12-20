@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
+import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
 import type { PointProjector } from '../../viewers/map/types'
 import {
   nearestSettlementMarker,
   projectGlobeSettlementMarkers,
+  settlementLabelLimitForGlobeDistance,
+  settlementLabelMarkers,
+  settlementLabelRankForGlobeDistance,
   settlementMarkerPolygon,
   type ProjectedSettlementMarker,
 } from '../../viewers/map/settlementLayer'
@@ -18,6 +21,9 @@ interface GlobeSettlementOverlayProps {
   selectedId: string | null
   /** Minimum tier rank selected by the layer filter (1 = hamlet … 5 = metropolis). */
   minTierRank?: number
+  /** Primary functions the layer filter allows; null means all. */
+  functions?: readonly SettlementFunction[] | null
+  labels?: boolean
   interactive: boolean
   onSelect?: (record: SettlementRecord | null) => void
   /** Fired when the settlement marker under the pointer changes. */
@@ -46,6 +52,8 @@ export default function GlobeSettlementOverlay({
   distance,
   selectedId,
   minTierRank = 1,
+  functions = null,
+  labels = false,
   interactive,
   onSelect,
   onHoverChange,
@@ -69,6 +77,8 @@ export default function GlobeSettlementOverlay({
   const distanceRef = useRef(distance)
   const selectedIdRef = useRef(selectedId)
   const minTierRankRef = useRef(minTierRank)
+  const functionsRef = useRef(functions)
+  const labelsRef = useRef(labels)
   const interactiveRef = useRef(interactive)
   const onSelectRef = useRef(onSelect)
   const onHoverChangeRef = useRef(onHoverChange)
@@ -77,6 +87,8 @@ export default function GlobeSettlementOverlay({
   distanceRef.current = distance
   selectedIdRef.current = selectedId
   minTierRankRef.current = minTierRank
+  functionsRef.current = functions
+  labelsRef.current = labels
   interactiveRef.current = interactive
   onSelectRef.current = onSelect
   onHoverChangeRef.current = onHoverChange
@@ -208,6 +220,7 @@ export default function GlobeSettlementOverlay({
       height,
       selectedIdRef.current,
       minTierRankRef.current,
+      functionsRef.current,
     )
     markersRef.current = markers
     if (hoverIdRef.current && !markers.some((marker) => marker.record.id === hoverIdRef.current)) {
@@ -240,6 +253,32 @@ export default function GlobeSettlementOverlay({
       ctx.strokeStyle = selected ? '#ffffff' : 'rgba(7,11,18,0.9)'
       ctx.lineWidth = selected ? 1.2 : 0.7
       ctx.stroke()
+    }
+    if (labelsRef.current) {
+      const labelMarkers = settlementLabelMarkers(
+        markers,
+        settlementLabelRankForGlobeDistance(effectiveDistance),
+        selectedIdRef.current,
+        settlementLabelLimitForGlobeDistance(effectiveDistance),
+      )
+      ctx.font = '11px system-ui, -apple-system, Segoe UI, sans-serif'
+      ctx.textBaseline = 'middle'
+      ctx.lineJoin = 'round'
+      for (const marker of labelMarkers) {
+        const text = marker.record.name || marker.record.id
+        const widthPx = ctx.measureText(text).width
+        const rightX = marker.x + marker.radius + 4
+        const onLeft = rightX + widthPx > width - 2
+        const x = onLeft ? marker.x - marker.radius - 4 : rightX
+        const selected = marker.record.id === selectedIdRef.current
+        ctx.textAlign = onLeft ? 'right' : 'left'
+        ctx.strokeStyle = 'rgba(7,11,18,0.85)'
+        ctx.lineWidth = 3
+        ctx.strokeText(text, x, marker.y)
+        ctx.fillStyle = selected ? '#ffffff' : '#e5e7eb'
+        ctx.fillText(text, x, marker.y)
+      }
+      ctx.textAlign = 'left'
     }
     ctx.globalAlpha = 1
   }, [bindSource, clearHover, projectRef])

@@ -1,6 +1,9 @@
 import type { SettlementDocument, SettlementFunction, SettlementRecord, SettlementTier } from '../../api/settlements'
 
 export const SETTLEMENT_MARKER_LIMIT = 1800
+export const SETTLEMENT_LABEL_LIMIT = 80
+
+export const SETTLEMENT_FUNCTION_ORDER: readonly SettlementFunction[] = ['admin', 'port', 'farm', 'mine']
 
 const TIER_RANK: Record<SettlementTier, number> = {
   hamlet: 1,
@@ -145,6 +148,59 @@ export function settlementMinRankForGlobeDistance(distance: number): number {
   return 1
 }
 
+/** Whether a settlement passes the primary-function filter; null means all functions. */
+export function settlementMatchesFunction(
+  record: SettlementRecord,
+  functions: readonly SettlementFunction[] | null | undefined,
+): boolean {
+  return !functions || functions.includes(record.primary_function)
+}
+
+/** Tier rank from which name labels are drawn at a 2D map zoom. */
+export function settlementLabelRankForZoom(zoom: number): number {
+  if (zoom < 3) return 5
+  if (zoom < 6) return 4
+  if (zoom < 12) return 3
+  if (zoom < 20) return 2
+  return 1
+}
+
+/** Tier rank from which name labels are drawn at a globe camera distance. */
+export function settlementLabelRankForGlobeDistance(distance: number): number {
+  if (distance >= 2.4) return 5
+  if (distance >= 2.0) return 4
+  if (distance >= 1.6) return 3
+  if (distance >= 1.3) return 2
+  return 1
+}
+
+export function settlementLabelLimitForZoom(zoom: number): number {
+  if (zoom < 2.5) return 24
+  if (zoom < 5) return 40
+  return SETTLEMENT_LABEL_LIMIT
+}
+
+export function settlementLabelLimitForGlobeDistance(distance: number): number {
+  if (distance >= 2.4) return 24
+  if (distance >= 1.8) return 40
+  return SETTLEMENT_LABEL_LIMIT
+}
+
+/** Select markers that get a name label: sparse by tier, selected kept, capped. */
+export function settlementLabelMarkers(
+  markers: readonly ProjectedSettlementMarker[],
+  minRank: number,
+  selectedId: string | null = null,
+  limit = SETTLEMENT_LABEL_LIMIT,
+): ProjectedSettlementMarker[] {
+  const eligible = markers.filter((marker) =>
+    marker.record.id === selectedId || settlementTierRank(marker.record.tier) >= minRank)
+  if (eligible.length <= limit) return eligible
+  const selected = selectedId ? eligible.find((marker) => marker.record.id === selectedId) : undefined
+  const rest = eligible.filter((marker) => marker !== selected).slice(0, Math.max(0, limit - (selected ? 1 : 0)))
+  return selected ? [selected, ...rest] : rest
+}
+
 export interface GlobeProjectionOut {
   x: number
   y: number
@@ -159,6 +215,7 @@ export function projectGlobeSettlementMarkers(
   viewHeight: number,
   selectedId: string | null = null,
   minTierRank = 1,
+  functions: readonly SettlementFunction[] | null = null,
 ): ProjectedSettlementMarker[] {
   if (!document || !document.settlements.length || viewWidth <= 0 || viewHeight <= 0) return []
   const minRank = Math.max(settlementMinRankForGlobeDistance(distance), minTierRank)
@@ -167,7 +224,7 @@ export function projectGlobeSettlementMarkers(
   const markers: ProjectedSettlementMarker[] = []
   for (const record of document.settlements) {
     const selected = record.id === selectedId
-    if (!selected && settlementTierRank(record.tier) < minRank) continue
+    if (!selected && (settlementTierRank(record.tier) < minRank || !settlementMatchesFunction(record, functions))) continue
     if (!project(record.lon, record.lat, out)) continue
     if (out.edgeFade < 0.04) continue
     if (!Number.isFinite(out.x) || !Number.isFinite(out.y)) continue
@@ -197,13 +254,14 @@ export function projectSettlementMarkers(
   viewHeight: number,
   selectedId: string | null = null,
   minTierRank = 1,
+  functions: readonly SettlementFunction[] | null = null,
 ): ProjectedSettlementMarker[] {
   if (!document || !document.settlements.length || viewWidth <= 0 || viewHeight <= 0) return []
   const minRank = Math.max(settlementMinRankForZoom(zoom), minTierRank)
   const markers: ProjectedSettlementMarker[] = []
   for (const record of document.settlements) {
     const selected = record.id === selectedId
-    if (!selected && settlementTierRank(record.tier) < minRank) continue
+    if (!selected && (settlementTierRank(record.tier) < minRank || !settlementMatchesFunction(record, functions))) continue
     const point = project(record.lon, record.lat)
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue
     if (point.x < -16 || point.y < -16 || point.x > viewWidth + 16 || point.y > viewHeight + 16) continue

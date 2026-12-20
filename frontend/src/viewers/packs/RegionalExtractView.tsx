@@ -88,6 +88,8 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const settlementDoc = settlementsQuery.data ?? null
   const [showSettlements, setShowSettlements] = useState(true)
   const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
+  const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
+  const settlementLabels = useMapDisplaySettings((state) => state.settlementLabels)
   const availableSettlements = Boolean(settlementDoc?.settlements.length)
   const { lat, lon, spanKm, spanKmY } = selection
   const spanY = spanKmY ?? spanKm
@@ -727,6 +729,8 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           rivers={null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover} onLockPoint={setPin}
           settlements={settlementDoc} settlementOpacity={showSettlements ? 1 : 0}
           settlementMinTier={settlementMinTier}
+          settlementFunctions={settlementFunctions}
+          settlementLabels={settlementLabels}
           onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined}
           onZoomInPastMax={regionToExplore ? () => navigate(explorePath) : undefined}
           onSelectionChange={onSelectionChange} selectionLocked={refining}

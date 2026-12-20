@@ -77,6 +77,8 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
   const [graticule, setGraticule] = useState(0)
   const [showSettlements, setShowSettlements] = useState(true)
   const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
+  const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
+  const settlementLabels = useMapDisplaySettings((state) => state.settlementLabels)
   const settlementsQuery = useSettlements(source.location ? projectId : undefined,
     source.location?.branch ?? branch)
   const settlementDoc = settlementsQuery.data && source.location && settlementsQuery.data.planet.id === source.location.planet
@@ -190,6 +192,8 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
       loading={!!conditions.layer && !conditions.preview} context={context} rivers={null} graticuleOpacity={graticule}
       settlements={settlementDoc} settlementOpacity={showSettlements ? 1 : 0}
       settlementMinTier={settlementMinTier}
+      settlementFunctions={settlementFunctions}
+      settlementLabels={settlementLabels}
       pin={pin} onHover={setHover} onLockPoint={setPin}
       onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
       : <p role={unreadable ? 'alert' : 'status'} className="absolute inset-0 grid place-content-center p-4 text-center text-sm text-gray-400">

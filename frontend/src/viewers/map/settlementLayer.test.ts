@@ -4,10 +4,14 @@ import {
   nearestSettlementMarker,
   projectGlobeSettlementMarkers,
   projectSettlementMarkers,
+  settlementLabelMarkers,
+  settlementLabelRankForGlobeDistance,
+  settlementLabelRankForZoom,
   settlementMarkerColor,
   settlementMarkerPolygon,
   settlementMarkerRadius,
   settlementMarkerShape,
+  settlementMatchesFunction,
   settlementMinRankForGlobeDistance,
   settlementMinRankForZoom,
   settlementRankForTier,
@@ -180,5 +184,47 @@ describe('settlementLayer', () => {
       400, 200, null, settlementRankForTier('town'),
     )
     expect(globeTownPlus.map((m) => m.record.id).sort()).toEqual(['c1', 'c2', 'c3'])
+  })
+
+  it('filters markers by primary function and keeps the selected one visible', () => {
+    const farmDoc = doc([
+      record('c1', 'city', 0),
+      { ...record('c2', 'city', 10), primary_function: 'port' },
+      { ...record('c3', 'town', 20), primary_function: 'admin' },
+    ])
+    const portOnly = projectSettlementMarkers(farmDoc, 12, project, 400, 200, null, 1, ['port'])
+    expect(portOnly.map((m) => m.record.id)).toEqual(['c2'])
+    const selectedFarm = projectSettlementMarkers(farmDoc, 12, project, 400, 200, 'c1', 1, ['port'])
+    expect(selectedFarm.map((m) => m.record.id)).toEqual(['c1', 'c2'])
+    const globeAdmin = projectGlobeSettlementMarkers(
+      farmDoc, 1.1, (_lon, _lat, out) => { out.x = 100; out.y = 100; out.edgeFade = 1; return true },
+      400, 200, null, 1, ['admin'],
+    )
+    expect(globeAdmin.map((m) => m.record.id)).toEqual(['c3'])
+    expect(settlementMatchesFunction(farmDoc.settlements[0], null)).toBe(true)
+    expect(settlementMatchesFunction(farmDoc.settlements[0], [])).toBe(false)
+  })
+
+  it('sparsifies labels by zoom, always labels the selection and caps the count', () => {
+    expect(settlementLabelRankForZoom(1)).toBe(5)
+    expect(settlementLabelRankForZoom(3.5)).toBe(4)
+    expect(settlementLabelRankForZoom(7)).toBe(3)
+    expect(settlementLabelRankForZoom(13)).toBe(2)
+    expect(settlementLabelRankForZoom(25)).toBe(1)
+    expect(settlementLabelRankForGlobeDistance(2.8)).toBe(5)
+    expect(settlementLabelRankForGlobeDistance(2.1)).toBe(4)
+    expect(settlementLabelRankForGlobeDistance(1.7)).toBe(3)
+    expect(settlementLabelRankForGlobeDistance(1.4)).toBe(2)
+    expect(settlementLabelRankForGlobeDistance(1.2)).toBe(1)
+
+    const records = [
+      record('c1', 'metropolis', 0),
+      record('c2', 'metropolis', 5),
+      record('c3', 'town', 10),
+    ]
+    const markers = projectSettlementMarkers(doc(records), 12, project, 400, 200)
+    expect(settlementLabelMarkers(markers, 5).map((m) => m.record.id)).toEqual(['c1', 'c2'])
+    expect(settlementLabelMarkers(markers, 5, 'c3').map((m) => m.record.id)).toEqual(['c1', 'c2', 'c3'])
+    expect(settlementLabelMarkers(markers, 1, null, 2).map((m) => m.record.id)).toEqual(['c1', 'c2'])
   })
 })

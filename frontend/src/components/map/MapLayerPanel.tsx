@@ -396,43 +396,46 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                   if (visible && !l.toggleOnly) lastNonZero.current[l.id] = op
                   const customControl = toggleControls?.(l.id, missing) ?? null
                   return (
-                    <div key={l.id} className={`flex items-center gap-1.5 ${missing ? 'opacity-50' : ''}`}
-                      title={missing ? t('panel.layerUnavailable') : t(l.desc)}>
-                      <button
-                        type="button"
-                        disabled={missing}
-                        onClick={() => toggleLayer(l)}
-                        title={missing ? t('panel.layerUnavailable') : t(l.desc)}
-                        aria-label={visible ? t('panel.hideLayer', { label: t(l.label) }) : t('panel.showLayer', { label: t(l.label) })}
-                        aria-pressed={visible}
-                        className={`shrink-0 p-0.5 rounded transition-colors ${
-                          visible
-                            ? 'text-neon-cyan hover:text-white hover:bg-neon-cyan/20'
-                            : 'text-gray-600 hover:text-gray-400 hover:bg-gray-700/50'
-                        }`}
-                      >
-                        {visible ? <EyeOpen /> : <EyeClosed />}
-                      </button>
-                      <span className={`${l.toggleOnly ? 'min-w-0' : 'shrink-0 whitespace-nowrap'} text-xs ${visible ? 'text-gray-300' : 'text-gray-500'}`}>
-                        {t(l.label)}
-                      </span>
-                      {monthBadge(l, !visible)}
-                      {customControl ?? (!l.toggleOnly && <>
-                        <input
-                          type="range"
-                          min="0"
-                          max="100"
-                          value={pct}
+                    <div key={l.id} className={`${missing ? 'opacity-50' : ''}`}>
+                      <div className="flex items-center gap-1.5"
+                        title={missing ? t('panel.layerUnavailable') : t(l.desc)}>
+                        <button
+                          type="button"
                           disabled={missing}
-                          onChange={(e) => setLayerOpacity(l.id, parseInt(e.target.value) / 100)}
-                          className="flex-1 min-w-0 h-1 accent-neon-cyan cursor-pointer"
-                          title={t(l.desc)}
-                          aria-label={t('panel.opacity', { label: t(l.label) })}
-                        />
-                        <span className={`shrink-0 w-8 text-right text-[10px] font-mono tabular-nums ${
-                          visible ? 'text-neon-cyan' : 'text-gray-600'
-                        }`}>{pct}%</span>
-                      </>)}
+                          onClick={() => toggleLayer(l)}
+                          title={missing ? t('panel.layerUnavailable') : t(l.desc)}
+                          aria-label={visible ? t('panel.hideLayer', { label: t(l.label) }) : t('panel.showLayer', { label: t(l.label) })}
+                          aria-pressed={visible}
+                          className={`shrink-0 p-0.5 rounded transition-colors ${
+                            visible
+                              ? 'text-neon-cyan hover:text-white hover:bg-neon-cyan/20'
+                              : 'text-gray-600 hover:text-gray-400 hover:bg-gray-700/50'
+                          }`}
+                        >
+                          {visible ? <EyeOpen /> : <EyeClosed />}
+                        </button>
+                        <span className={`${l.toggleOnly ? 'min-w-0' : 'shrink-0 whitespace-nowrap'} text-xs ${visible ? 'text-gray-300' : 'text-gray-500'}`}>
+                          {t(l.label)}
+                        </span>
+                        {monthBadge(l, !visible)}
+                        {!customControl && !l.toggleOnly && <>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={pct}
+                            disabled={missing}
+                            onChange={(e) => setLayerOpacity(l.id, parseInt(e.target.value) / 100)}
+                            className="flex-1 min-w-0 h-1 accent-neon-cyan cursor-pointer"
+                            title={t(l.desc)}
+                            aria-label={t('panel.opacity', { label: t(l.label) })}
+                          />
+                          <span className={`shrink-0 w-8 text-right text-[10px] font-mono tabular-nums ${
+                            visible ? 'text-neon-cyan' : 'text-gray-600'
+                          }`}>{pct}%</span>
+                        </>}
+                      </div>
+                      {customControl && <div className="mt-1 ml-5">{customControl}</div>}
                     </div>
                   )
                 })}
