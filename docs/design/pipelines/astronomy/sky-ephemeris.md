@@ -100,7 +100,7 @@ uv run dreamulator sky demo --at 61.979 --targets planet_giant,satellite_inner -
 ## 5. 消费方与验证
 
 视频侧的天空镜头状态与 FUI 数据卡读取 `dreamulator sky --json` 的结果，原有的两体开普勒原型已退为薄封装；前端星图页
-与探索器（真实天空与时间轴，见[探索器渲染参考](../map/browser-local-3d.md)）读取天空端点与背景端点。测试对齐 `sky_geometry` 的冻结锚点，包括母天体高度、卫星视径与方位以及相位表。
+与探索器（真实天空与时间轴，见[探索器渲染参考](../map/seamless-explorer.md)）读取天空端点与背景端点。测试对齐 `sky_geometry` 的冻结锚点，包括母天体高度、卫星视径与方位以及相位表。
 
 ## 6. 已知限制
 

@@ -68,7 +68,8 @@ design/
 - `region-pack.md` — 区域数据包、局部高度图与 Blender 静帧。
 - `region-hydrology.md` — 区域水文通道：画布 S2 族 + Turc–Pike 径流权重的窗口排水、河湖掩膜与指纹缓存。
 - `td-refinement-core.md` — TD 细化几何与条件装配单核心：td-core 权属、Node 桥与 parity numpy、矩形各向同性不变量、标定决定与 manifest 单源。
-- `browser-local-3d.md` — 浏览器局地 3D 体素视图：voxel-core 权属与 parity numpy、VXC1 端点与指纹缓存、LOD 流式与相机、静态浏览器引擎与显式降级。
+- `seamless-explorer.md` — 无缝探索器（CesiumJS 连续尺度渲染）：自定义高程与影像 provider、探索器瓦片 worker 与细化窗、四域相机与命令飞行、地面内容与真实天空、位置信息栏、跨尺度交接与静态限制。
+- `voxel-contract.md` — 体素化契约：voxel-core 与 numpy 对偶、VXC1 端点与缓存、Minecraft 存档导出与可选体素复用。
 - `minecraft-export.md` — MC 存档导出：仓库下游消费者、水文/气候群系通道、溯源护照与格式兼容。
 - `canvas-chain.md` — 全球画布链（连续地质来源、气候反馈、覆冰、两档高清图与外存水文）。
 - `canvas-acceptance.md` — 画布链分项验收清单。
@@ -121,7 +122,9 @@ design/
 `map/`：
 
 - `terrain-truth-model.md` — 高程 truth 与派生数据模型：truth 契约、兼容行为与未完成的升格流程。
-- `browser-local-3d.md` — 浏览器局地 3D 体素视图（类 MC 免安装）：几何源、流式加载与验收。
+- `explorer-astronomy-link.md` — 探索器与天文层联动：真实天空、时间流逝、方案 B1/B2 交接与共享时间等未实现设计。
+- `explorer-ground-content.md` — 探索器地面自然地形内容：生境规则、风摆、多方位贴图等剩余设计与已否证方向。
+- `explorer-tiling.md` — 探索器瓦片化与静态经济性：瓦片级缓存、静态细层托管、TD 瓦片对接与剩余分期。
 - `canvas-conditioning-structure.md` — 画布条件场的构造结构需求与采用范围。
 - `canvas-glacial-landforms.md` — 画布覆冰与冰川地貌。
 - `canvas-erosion-deposition.md` — 画布二次侵蚀、沉积与溢口切穿。
@@ -165,6 +168,7 @@ design/
 
 ### archive/ — 已归档设计
 
+- `browser-local-3d.md` — 浏览器局地 3D 体素视图立项提案（2026-12-20 归档，已被无缝探索器继任）。
 - `python-ebm.md` 记录已退役的 Python 气候求解器及保存结果的历史口径。
 - `moist-static-energy-convergence.md` — 湿静力能辐合闭合的阶段 0 终止说明（已否证终止，2026-11-30 归档）。
 

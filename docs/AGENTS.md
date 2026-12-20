@@ -51,6 +51,7 @@ LLM 编写世界 input 文件时应参考这些文档确保物理合理性；开
 - ExoPlaSim GCM 参照臂运行指南与踩坑记录（`exoplasim-gcm.md`）
 - 文明地图使用指南（`civmap-guide.md`）
 - 3D 恒星系可视化器操作（`frontend-3d-viewer.md`）
+- 探索器操作（`explorer.md`）
 
 详见 `usage/AGENTS.md`。
 

@@ -18,6 +18,7 @@
 - `video-samples.md` — 样片复现手册（静帧、云流、自转、掩食、板块运动五条链的一条命令重跑配方）
 - `frontend-3d-viewer.md` — 3D 恒星系可视化器操作（架构说明在 [design/frontend-3d-viewer.md](../design/frontend-3d-viewer.md)）
 - `sky-viewer.md` — 天球视图操作（星空观察者视角：沉浸环视 + 全天概览圆盘、时间滑块、相位与升落；架构说明在 [design/pipelines/sky-ephemeris.md](../design/pipelines/astronomy/sky-ephemeris.md)）
+- `explorer.md` — 探索器用法（四域相机、时间与位置信息面板、光照设置、地表内容、真实天空与静态限制；架构说明在 [design/pipelines/map/seamless-explorer.md](../design/pipelines/map/seamless-explorer.md)）
 
 ## 相关设计文档
 
