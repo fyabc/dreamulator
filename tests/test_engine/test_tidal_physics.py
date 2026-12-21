@@ -85,7 +85,7 @@ def test_plate_heat_flux_scales_as_sqrt_speed() -> None:
     assert ocean_4 == pytest.approx(2.0 * ocean_1)
 
 
-# Tidal-range parameters (tidal_effects.md): the ~44 m resonant equilibrium tide.
+# Demo world tidal-range parameters: the ~44 m resonant equilibrium tide.
 _MASS_DEMO_KG = 1.2 * EARTH_MASS_KG
 _GRAVITY_DEMO_M_S2 = 10.282
 _OCEAN_DEPTH_DEMO_M = 4000.0
@@ -100,19 +100,19 @@ def test_tidal_potential_scale_demo() -> None:
 def test_ocean_equilibrium_tide_range_demo() -> None:
     z = tidal_potential_scale_m(_MASS_GIANT_KG, _MASS_DEMO_KG, _RADIUS_DEMO_M, _A_DEMO_M)
     rng = ocean_equilibrium_tide_range_m(z, _E_DEMO)
-    # 19.0 m peak-to-trough (tidal_effects.md).
+    # 19.0 m peak-to-trough.
     assert rng == pytest.approx(19.0, rel=0.01)
 
 
 def test_ocean_natural_period_demo() -> None:
     period_h = ocean_natural_period_h(_RADIUS_DEMO_M, _GRAVITY_DEMO_M_S2, _OCEAN_DEPTH_DEMO_M)
-    # 58.7 h (tidal_effects.md).
+    # 58.7 h.
     assert period_h == pytest.approx(58.7, rel=0.01)
 
 
 def test_resonance_factor_demo() -> None:
     rf = resonance_factor(58.7, _TIDAL_PERIOD_H)
-    # 2.3× (tidal_effects.md).
+    # 2.3×.
     assert rf == pytest.approx(2.3, rel=0.01)
 
 
@@ -127,5 +127,5 @@ def test_resonant_tidal_range_demo() -> None:
         ocean_depth_m=_OCEAN_DEPTH_DEMO_M,
         tidal_period_h=_TIDAL_PERIOD_H,
     )
-    # ~44 m (tidal_effects.md).
+    # ~44 m.
     assert rng == pytest.approx(43.9, rel=0.01)

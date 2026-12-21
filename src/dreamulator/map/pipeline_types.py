@@ -267,7 +267,7 @@ class TerrainPipelineConfig:
     convection_harmonic_amp_auto: bool = True
     # Internal heating fraction Q_internal / Q_total for the semi-derived
     # closure.  Earth ≈ 0.37 (radiogenic ≈ 0.032 of 0.087 W/m² total); a
-    # tidally dominated world such as Nacrea is close to 1.
+    # tidally dominated world such as the demo world is close to 1.
     internal_heating_fraction: float = 0.37
     # Continental plates move slower than oceanic ones: thicker, buoyant
     # lithosphere (crust ~35 km + ~150 km cratonic root vs ~7 km oceanic

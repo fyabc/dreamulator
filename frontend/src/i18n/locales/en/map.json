@@ -107,7 +107,7 @@
     "done": "Build finished; the map has been refreshed",
     "failed": "Build failed",
     "note": "Builds write formal results; the map refreshes when it finishes.",
-    "staticNote": "This static site is a read-only snapshot; run dreamulator locally to build.",
+    "staticNote": "Published worlds are read-only on the static site and show their exported build state; browser-created worlds can build from the world overview.",
     "noInput": "No input"
   },
   "parameterLab": {

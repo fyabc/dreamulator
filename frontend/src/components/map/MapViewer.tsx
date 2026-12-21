@@ -227,7 +227,7 @@ export default function MapViewer({
   const ghostLeftRef = useRef<THREE.Mesh | null>(null)
   const ghostRightRef = useRef<THREE.Mesh | null>(null)
   const [containerSize, setContainerSize] = useState({ width: 800, height: 400 })
-  const [webgpuReady, setWebgpuReady] = useState(false)
+  const [rendererReady, setRendererReady] = useState(false)
   const [settlementHover, setSettlementHover] = useState<{ record: SettlementRecord; x: number; y: number } | null>(null)
   const settlementHoverRecordRef = useRef<SettlementRecord | null>(null)
   const onSettlementHoverRef = useRef(onSettlementHover)
@@ -450,7 +450,7 @@ export default function MapViewer({
     camera.position.set(0, 5, 0)
     camera.lookAt(0, 0, 0)
     cameraRef.current = camera
-    setWebgpuReady(true)
+    setRendererReady(true)
     return () => {
       try { rendererRef.current?.dispose() } catch { /* ignore */ }
       scene.clear()
@@ -465,7 +465,7 @@ export default function MapViewer({
 
   // --- Mesh creation ---
   useEffect(() => {
-    if (!webgpuReady || !sceneRef.current || !cameraRef.current || !rendererRef.current) return
+    if (!rendererReady || !sceneRef.current || !cameraRef.current || !rendererRef.current) return
     const scene = sceneRef.current
     const camera = cameraRef.current
     const renderer = rendererRef.current
@@ -516,7 +516,7 @@ export default function MapViewer({
         }
       }
     }
-  }, [webgpuReady, useGPU, gpuMaterial, mapW, mapH, containerSize])
+  }, [rendererReady, useGPU, gpuMaterial, mapW, mapH, containerSize])
 
   // --- Viewport (used by mapCoords functions) ---
   // Memoised so `project` (and the SVG graticule that depends on it) only

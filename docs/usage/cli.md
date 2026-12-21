@@ -402,7 +402,7 @@ dreamulator map layers demo -l temperature_diff,koppen_agreement \
 | `biome` | 分类（Whittaker） | `biome` | 未匹配处透明 |
 | `agriculture` | 0–100 连续 | `agriculture_score` | 仅陆地 |
 | `habitability` | 0–100 连续 | `habitability_score` | 仅陆地 |
-| `plate_motion` | 板块速度 | 欧拉极 | 需要 `plates.json` |
+| `plate_motion` | 板块速度 | 欧拉极 | 需要 `geology/plates.json` |
 | `temperature` | −40…+40 °C 连续 | `temperature_C` | 仅陆地，与前端温度图层同色标同区间 |
 | `precipitation` | 对数连续 | `precipitation_mm` | 仅陆地，log10(P+1)/log10(30001)，与前端一致 |
 | `pressure` | ±5 hPa 发散 | `pressure_anomaly_annual_hpa` | 陆地与海洋；`slp_reduction_unreliable` 的格点透明 |
@@ -963,7 +963,7 @@ plates:
   tectonic_algorithm: cortial2019   # 正向模拟算法；"" = 不跑构造阶段
   tectonic_output_time_my: null  # evolving 模式的快照时刻（Myr）；null = 演化到完整时长
   convection_harmonic_amp_auto: true  # 用边界密度 + 内部加热半推导环向幅度
-  internal_heating_fraction: 0.37     # Q_internal/Q_total；Earth≈0.37，Nacrea≈1
+  internal_heating_fraction: 0.37     # Q_internal/Q_total；Earth≈0.37，演示世界≈1
   tectonic_steps: 0         # 演化步数（0 = 跳过演化）
   tectonic_dt_my: 0.0       # 步长 Myr（0 = 自动缩放）
 
@@ -996,9 +996,10 @@ data/worlds/<name>/
 ├── maps/<planet>/                # 地图产物（构建输出，已 gitignore）
 │   ├── terrain/exchange.png      # 高度图（4K 交换栅格）
 │   ├── mesh/cvt_mesh.msgpack.gz  # CVT 网格
-│   ├── plates.json               # 板块数据
-│   ├── climate/                  # 气候派生与气候图层（monthly/yearly、图层栅格等）
-│   └── climate/climate_monthly.msgpack  # 月度气候场
+│   ├── geology/plates.json       # 板块数据
+│   └── climate/                  # 气候派生与气候图层
+│       ├── climate_monthly.msgpack  # 月度气候场
+│       └── climate_yearly.msgpack   # 年度气候与 UCC 分类
 ├── layers/
 │   ├── astronomy/input/          # 恒星系参数
 │   ├── geological/input/         # 行星参数 + terrain_config.yaml + geography.yaml

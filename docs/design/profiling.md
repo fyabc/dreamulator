@@ -21,33 +21,39 @@ cat data/worlds/demo/build_profile.json
 uv run python scripts/dev/profile_build.py demo --data-dir data/worlds
 ```
 
-输出示例（演示世界 200k，seed=42，本机）：
+输出示例（演示世界 200k，seed=42，2026-12-22 两次 `--force` 强制构建实测：构建基线不计
+truth 物化，按 truth 退场后的口径统计，8K 图由浏览器统一算法在地质层直接生成；下面取
+202.4 s 的一次，列为地质各阶段）：
 
 ```
-Build profile: demo (seed=42, total 347.4s)
+Build profile: demo (seed=42, total 202.4s，不含 truth 物化)
 
-  astronomy      0.6s   0%  ok
-  geological   213.8s  62%  ok
-    mesh                 34.2s
-    tectonics            77.0s
-    terrain              80.6s
-    export               12.5s
-    plates                4.6s
-    boundaries            4.6s
-  climate      121.8s  35%  ok
-    ocean                60.2s
-    precipitation        25.8s
-    wind                  8.1s
-    temperature           5.9s
-  ecology       11.3s   3%  ok
+  astronomy      0.1s   0%  ok
+  geological   135.5s  67%  ok
+    plates                28.1s
+    export                26.1s
+    terrain               24.2s
+    mesh                  24.1s
+    tectonics             11.7s
+    boundaries             7.8s
+    ice                    3.3s
+  climate       34.1s  17%  ok
+    node_climate           9.9s
+    export_products        9.0s
+    save_mesh              7.9s
+    project_climate        5.2s
+  ecology       11.9s   6%  ok
+  civilization  20.6s  10%  ok
 ```
+
+地质各阶段合计约 125 s，其余约 10 s 为管线准备与收尾开销。
 
 ### 1.2 关注指标
 
 | 关注点 | 看什么 |
 |--------|--------|
-| 地质总耗时 | tectonics + terrain 之和。地形合成（terrain）通常最重 |
-| 气候总耗时 | ocean (GMRES) 是唯一超线性项，其他 O(N) |
+| 地质总耗时 | 七个阶段（不含 truth 物化）；板块与导出各约 26–28 s，地形与网格各约 24 s |
+| 气候总耗时 | TypeScript 快速核心求解、网格投影与导出；`node_climate` 约 10 s |
 | 阶段突增 | 改动前后同一阶段耗时翻倍 → 立即排查算法回归 |
 
 ---
@@ -99,7 +105,11 @@ OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 uv run dreamulator build ...
 **建议**：≤32 GB 内存机器跑 200k 网格、或两个重任务并跑时设 4；空闲机器
 单发构建可不设。
 
-**GW6 默认开（湿槽 3 pass × pickup 门）的当前构建耗时**（2026-09-27 S 速度轮
+> **归档实现的历史测量**：下面的 2026-09-27 气候段耗时、S 速度轮、排序复用与内存画像
+> 记录的是已归档的 Python EBM 求解器；现行 CLI 气候层使用 TypeScript 快速核心，耗时以
+> 每次构建的 `build_profile.json` 为准，历史求解细节见 [Python EBM 技术归档](archive/python-ebm.md)。
+
+**GW6 默认开（湿槽 3 pass × pickup 门）的历史构建耗时**（2026-09-27 S 速度轮
 + S5-lite 后，200k 网格，OPENBLAS=4，同机）：
 
 | 世界 | 气候段 | 其中降水 | 总构建 | 对照轮前 |
@@ -128,7 +138,7 @@ OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 uv run dreamulator build ...
 > **排序复用（2026-11-02）**：一次构建 100 次预算分解共用同一稀疏结构，现行排序
 > 改为网格上算一次的几何嵌套剖分（`map/sparse_ordering.py`），矩阵按消元顺序直接
 > 装配、`splu` 用 `NATURAL`。单次分解 1.70 → 1.11 秒，填充多 7% 但超节点更大；
-> 存储层逐位不变。预算求解与缓存的当前定义见[气候管线](archive/python-ebm.md#71-求解与缓存)，
+> 存储层逐位不变。预算求解与缓存的历史定义见[归档求解与缓存](archive/python-ebm.md#71-求解与缓存)，
 > 湿槽停止点的限制见[收口结论](proposals/climate/climate-engine-round.md#33-湿槽迭代)。
 >
 > **内存画像**（进程树 RSS 轮询）：
@@ -228,21 +238,19 @@ uv run dreamulator serve --data-dir data/worlds --reload
 输出分组瀑布（⏱ dreamulator load）。CDP 自动化采集脚本为零依赖 Node 脚本
 （Chrome --remote-debugging-port，采集 measures/resources/longtasks/堆）。
 
-**当前 200k 基线**（2026-09-29，earth root，冷缓存，本机；含同日优化轮 ①voronoi gate
-②ETag/304 ③kd-tree 重写 ④几何 transferable）：
+**当前 200k 基线**（2026-12-22，earth root，API 模式 `dreamulator serve` 端口 8000，生产
+`dist/`，Chrome headless 1440×900，新 profile 冷缓存，本机）：
 
-| 场景 | first-frame（交互就绪） | 传输总量 | JS 堆 used |
+| 场景 | 就绪时间 | 传输总量 | JS 堆 used |
 |------|----:|----:|----:|
-| globe 页 | **14.4 s** | ~64 MB（冷） | 271 MB |
-| 2D 地图页 | — | **~25 MB** | ~290 MB |
-| globe 页（热缓存，304） | ~14 s | **3.6 MB** | ~270 MB |
+| globe 页（冷缓存） | first-frame **3.3–3.5 s**（first-paint 2.2–2.4 s） | ~57.3 MB（主线程资源 16.9 MB + worker 网格 40.5 MB） | ~720 MB |
+| 2D 地图页（冷缓存） | 地图就绪 **3.3–3.4 s**（月度/年度气候随后加载） | 地图就绪 ~55.9 MB（主线程 15.4 MB + worker 网格 40.5 MB）；气候加载后累计 ~87.9 MB | 地图就绪 ~720 MB；气候加载后 ~740 MB |
+| globe 页（热缓存，304） | first-frame ~3.0 s | 主线程资源 ~5.3 MB（worker 网格走缓存/条件请求） | ~740 MB |
 
-globe 冷加载瀑布（主线程阻塞加 ★）：mesh fetch（`cvt_mesh.msgpack.gz`，`application/gzip`
-+ ETag）0.57 s 净传 → worker gunzip 0.54 s → msgpack 解码 2.1 s → cells 克隆 ~1.9 s
-（序列化 0.98 + 反序列化 ~0.97；vertices/regions 已 transferable 零拷贝、adjacency 已丢弃）
-→ adapt 0.16 s → **kd-tree + 8.4M 查询 3.6 s★** → **layer-bake 3.4 s★** → 纹理就绪 →
-R3F/WebGL 初始化 + 首帧 ~1.4 s★。剩余大头 = cells 对象图（克隆 80%）与 bake——前者归
-P1「几何/气候数据分离存储」。
+globe 冷加载瀑布：worker `mesh-fetch` 0.8–0.9 s（其中 `msgpack-net` ~0.15 s、
+`msgpack-gunzip` ~0.34 s、`msgpack-decode` ~2 ms，列式网格传输）→ `mesh-adapt` ~0.7 s★ →
+`layer-bake` ~0.5–0.6 s★ → `first-paint` 2.2–2.4 s → `first-frame` 3.3–3.5 s★。2D 地图页
+另有 `elev-decode` ~0.2 s（使用交换栅格时），`mesh-fetch` 与 `layer-bake` 和 globe 同量级。
 
 注意：**手工声明 `Content-Encoding: gzip` 的响应 Chrome 不复用 HTTP 缓存条目**（同 URL
 二次仍全量拉取）——大二进制端点要缓存就走

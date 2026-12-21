@@ -765,7 +765,7 @@ coast_cost = 1 + w · max(0, 1 − d / band)
 | `convection_harmonics` | 3 | 0–8 | 叠加的 degree-2 环向对流胞数量 |
 | `convection_harmonic_amp` | 0.3 | 0.2–0.6 | 每个环向胞相对潮汐极向场的幅度；地球 toroidal/poloidal 约 0.2–0.6（Lithgow-Bertelloni & Richards 1993），0.3 是观测拟合，不是普适物理常数 |
 | `convection_harmonic_amp_auto` | true | — | 用边界边占比与内部加热比例半推导幅度：`0.3·G·sqrt(f_int/0.37)`，截断 0.2–0.6 |
-| `internal_heating_fraction` | 0.37 | 0–1 | 内部加热/总热流；Earth≈0.37，Nacrea≈1（潮汐主导） |
+| `internal_heating_fraction` | 0.37 | 0–1 | 内部加热/总热流；Earth≈0.37，演示世界≈1（潮汐主导） |
 | `tectonic_mode` | evolving | quick / evolving | quick 在 t=0 定格现状板块快照（不推进时间）；evolving 正向演化到 `tectonic_duration_my` |
 | `tectonic_output_time_my` | null | — | evolving 模式的快照时刻（Myr）；null 表示演化到完整时长，quick 模式忽略 |
 | `plate_speed_mean_cm_yr` | 5.0 | 1–25 | 面积加权平均地表速度（世界输入） |

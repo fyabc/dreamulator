@@ -312,7 +312,7 @@ $$α_{eff} = α_{vis}\,f_{vis} + α_{nir}\,(1-f_{vis})$$
 | 恒星 | T_eff | α_ice_eff |
 |------|:---:|:---:|
 | 太阳 | 5772 K | 0.700 |
-| demo M1 | 3930.8 K | 0.563 |
+| 演示世界恒星（K6） | 4365 K | 0.605 |
 | 3300 K 黑体 | 3300 K | 0.486 |
 
 `stellar_temperature_k`（默认 5772）从天文层 `stellar_derived.yaml` 的 `computed_temperature`
@@ -550,7 +550,12 @@ $$E = \rho_{air}\, C_E\, |U|\,\bigl[q_{sat}(T_s) - \mathrm{RH}\cdot q_{sat}(T_s 
 
 ### 对应源码
 
+现行快速核心的降水与水汽预算位于 `frontend/src/climate-core/`（`orogenRain.ts` 等），Python 适配与导出位于 `src/dreamulator/map/fast_climate.py`；下列 `climate_simulator` 条目保留为归档实现的出处（见 `docs/design/archive/python-ebm.md`）。
+
 ```
+# 现行快速核心：frontend/src/climate-core/ 与 src/dreamulator/map/fast_climate.py
+
+# 归档实现（docs/design/archive/python-ebm.md）
 dreamulator.map.climate_simulator._compute_precipitation_monthly_budget  # 月度预算编排 + 账本
 dreamulator.map.climate_simulator._solve_moisture_budget                 # 守恒求解器（含 φ 衰减）
 dreamulator.map.climate_simulator._apply_cold_trap                       # 饱和钳制 + 上风路由
@@ -704,7 +709,7 @@ $$α_{eff} = α_{vis}\,f_{vis} + α_{nir}\,(1-f_{vis})$$
 注入，是推导量而非自由旋钮。源码 `climate_physics.spectral_ice_albedo`。
 
 快速核心的 `stellarTemperatureK` 使用同一套 1.1 µm 分段和太阳谱归一化。它保留 5772 K 时
-Orogen 的季节雪反照率 0.325，以及常年冰雪和海冰反照率 0.60。按 Nacrea T42-712 的 4365 K
+Orogen 的季节雪反照率 0.325，以及常年冰雪和海冰反照率 0.60。按演示世界恒星的 4365 K
 光谱，两者分别为 0.303 和 0.525。温度求解用自己的雪冰覆盖率加权这些反照率，再计算吸收短波。
 季节冰雪覆盖、基础纬度反照率和陆地云仍由快速核心的原有机制求得。这是地球标定的两段光学近似。
 [快速核心冰雪反照率](../../../frontend/src/climate-core/orogenAlbedo.ts) · [ExoPlaSim 的双波段辐射](https://doi.org/10.1093/mnras/stac172)
@@ -751,7 +756,7 @@ $$C(P) = C_{atm} + (C_{earth} - C_{atm})\cdot\sqrt{P/P_{earth}}$$
 
 实现：`climate_seasonality.period_scaled_heat_capacity`（`seasonal_heat_capacity` 的
 `orbital_period_days` 参数与湖容量 override 同走此函数）。地球（P = 365.25 d）精确
-回退原值（ratio = 1）；nacrea 短年（P ≈ 100 d）表面份额 ×√(100/365.25) ≈ 0.523 →
+回退原值（ratio = 1）；演示世界短年（P ≈ 100 d）表面份额 ×√(100/365.25) ≈ 0.523 →
 陆地 2×10⁷ → 1.5×10⁷、海洋 2×10⁸ → 1.1×10⁸（≈29 m 等效混合层），季节振幅放大。
 认识论类别：近似推导（份额分解的大气项来自推导常数；表面项锚在地球站点振幅标定，
 指数来自穿透物理；逐世界 $p_s/g$ 差异对集总常数二阶，取地球值）。
@@ -762,10 +767,10 @@ $$C(P) = C_{atm} + (C_{earth} - C_{atm})\cdot\sqrt{P/P_{earth}}$$
 
 - `seasonal_coastal_scale_km`（容量沿海混合 e 折，250 km）——季节机械的一部分；
 - 月度 4.1-B 距平弛豫长度（`maritime_advection_scale_km` 1500 km 的**月度孪生**
-  分支，nacrea → 785 km）——周期机械；**年平孪生是稳态场，不缩**。
+  分支，演示世界为 785 km）——周期机械；**年平孪生是稳态场，不缩**。
 
 注意：地球 1500 km 是「平流（u·τ 气团尺度）+ 涡旋扩散」的复合标定，纯平流份额
-不随周期变化——√P 形式只标度复合中频率依赖的部分（近似推导类，nacrea 实测收口）。
+不随周期变化——√P 形式只标度复合中频率依赖的部分（近似推导类，演示世界实测收口）。
 
 ### 内湖热容量（淡水湖，介于海陆之间）
 
@@ -777,7 +782,7 @@ $$C(P) = C_{atm} + (C_{earth} - C_{atm})\cdot\sqrt{P/P_{earth}}$$
   热容量 `seasonal_lake_heat_capacity = 4×10⁷` J/m²/K（≈ ρ_w·c_p·10 m 季节性温跃层，
   介于陆地 2×10⁷ 与海洋 2×10⁸ 之间），月度温度再钳制 ≥0°C（淡水冰点，物理常数非地球标定）。
   五大湖实测：冬季 0°C（观测 ~1°C）、夏季 ~19°C（观测 ~20°C）。
-- **永久冰湖**（年均 T<0，如 nacrea 78–80°N 内流海）：保留海冰面剖面（`_ocean_surface_temperature`
+- **永久冰湖**（年均 T<0，如演示世界 78–80°N 内流海）：保留海冰面剖面（`_ocean_surface_temperature`
   的冰分支已正确），因为封冻湖表面即冰面。
 
 ### 方向性海洋调节（东西向海陆不对称，4.1-B）

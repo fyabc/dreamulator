@@ -177,8 +177,8 @@ Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
   默认告警退出 0，`--strict` 时存在提醒返回 1。
 - `verify_contracts.py` — 一次运行文档检查、能力矩阵、i18n、参数注册表和静态客户端委托；`--base <ref>`
   指定文档变更基线。
-- `check_code_doc_paths.py` — 代码、测试、脚本、前端 help JSON 与 skills 中的 `docs/...md` 路径
-  与锚点检查。
+- `check_code_doc_paths.py` — 代码、测试、脚本、前端 help JSON、包文档与 skills 中的 `docs/...md`
+  路径与锚点检查。
 - `check_markdown_links.py` — 根 README、`docs/**`、`scripts/README.md` 与包文档的相对链接和锚点。
 - `profile_build.py` — 构建性能剖析（产出 `build_profile.json`，见 `docs/design/profiling.md`）。
 - `prepare_civmap_data.py` — 文明地图底图数据下载与预处理。
@@ -187,10 +187,10 @@ Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
 - `sync_agent_skills.py` — 把 `.agents/skills/` 同步到 `.claude/skills/` 并校验一致性。
 - `check_canvas_seams.py` 按 `seam_pairs.json` 取样两侧画布的高程、冰厚、海陆、湖泊、河段与流量。
   缺少必需测量时退出码为 2；测量完整但有实际分歧或阈值超限时为 1；其余为 0。
-
-文档与契约检查由 pre-push 钩子在推送 `main` 时强制执行（`.git/hooks/pre-push`），CI 的
-`docs.yml` 在 PR 上运行 `verify_contracts.py` 与伴随改动检查。
   未提供数值阈值时，退出码 0 只表示取样完成。
+
+文档与契约检查由 pre-push 钩子在推送 `main` 时强制执行（用 `bash .githooks/setup.sh` 安装到
+`.git/hooks/pre-push`），CI 的 `docs.yml` 在 PR 上运行 `verify_contracts.py` 与伴随改动检查。
 
 ## 约定
 

@@ -7,8 +7,8 @@ built by ``ucc_obs_descriptors.py`` from the earth root's observed monthly
 series: NCEP R1 temperature + GPCP v2.3 precipitation + Beck 2018 Köppen
 reference column) and produces a human-review document:
 
-- a summary table of ~30 curated real-world locations (this doubles as the 4b
-  创作验收 review list: v1 labels vs geographic intuition);
+- a summary table of 38 curated real-world locations (this doubles as the 4b
+  创作验收 review list: current-profile labels vs geographic intuition);
 - per-site detail blocks (monthly series → descriptors → classification +
   Köppen parallel);
 - a class-coverage check — land classes not hit by any named site are topped up
@@ -370,7 +370,10 @@ def main() -> None:
     out_lines = [
         f"# Earth · UCC Worked Examples — 数据表（{PROFILE_CURRENT}）",
         "",
-        "> UCC-01 第四步 4c 产物，同时是 4b 创作验收的审阅清单（v1 标签对照地理直觉，",
+        (
+            f"> UCC-01 第四步 4c 产物，同时是 4b 创作验收的审阅清单（{PROFILE_CURRENT} 标签"
+            "对照地理直觉，"
+        ),
         "> 逐站点人工判读）。本文档由脚本生成，勿手改——重生成：",
         "> `uv run python scripts/climate/ucc_examples_earth.py`。",
         "> 解读与读法见手写文档 `docs/ucc/examples/earth.md`。",

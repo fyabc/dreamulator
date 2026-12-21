@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
@@ -26,12 +26,13 @@ import { useRefinementSources } from '../viewers/packs/useRefinementWindow'
 import useCellIdMap from '../viewers/map/useCellIdMap'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 import type { SkyCatalog } from '../viewers/sky/types'
+import { resolveExploreTarget } from './exploreTarget'
 
 export default function ExplorePage() {
   const { t } = useTranslation('map')
   const [search] = useSearchParams()
-  const world = search.get('world') ?? ''
-  const planet = search.get('planet') ?? ''
+  const route = useParams<{ worldName?: string; planetId?: string }>()
+  const { world, planet } = resolveExploreTarget(route, search)
   const branch = search.get('branch') || null
   const climateResult = search.get('climateResult') || undefined
   const radiusKm = Number(search.get('radius')) || 6371

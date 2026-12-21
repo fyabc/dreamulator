@@ -51,8 +51,8 @@
 
 现行快核的调度和数据契约见[气候管线](../../design/pipelines/climate/climate-pipeline.md)。下表中引用 `climate_simulator.py` 的行只记录[已归档的旧版实现](../../design/archive/python-ebm.md)的方法来源，不代表当前代码入口；现行实现位于 `frontend/src/climate-core/`、`src/dreamulator/map/fast_climate.py` 与 `node_climate.mjs`。
 
-| 知识文档 | 引擎模块 | 输出 |
-|---------|---------|------|
+| 知识文档 | 引擎模块或历史出处 | 输出 |
+|---------|-------------------|------|
 | `energy_balance.md` | `climate_physics.py:equilibrium_temperature()` | 全球平均温度 |
 | `energy_balance.md` §3 | `climate_seasonality.py:solve_1d_ebm_temperature()` | 纬向年均温（1D EBM 谱解） |
 | `energy_balance.md` §4 | `climate_simulator.py`（`ebm_diffusion_land_wm2k`） | 大陆度（海陆年均对比） |

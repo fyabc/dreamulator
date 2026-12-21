@@ -106,12 +106,12 @@ describe('explorer phase disc sprites', () => {
 
 describe('explorer sky dome depths', () => {
   it('keeps body depths monotonic in observer distance behind the starfield', () => {
-    const aegis = skyBodyDepthM(718169)
+    const nearBody = skyBodyDepthM(718169)
     const glint = skyBodyDepthM(874869)
     const star = skyBodyDepthM(51658049)
     const dwarf = skyBodyDepthM(2321268747)
-    expect(aegis).toBeGreaterThanOrEqual(SKY_BODY_DEPTH_NEAR_M)
-    expect(aegis).toBeLessThan(glint)
+    expect(nearBody).toBeGreaterThanOrEqual(SKY_BODY_DEPTH_NEAR_M)
+    expect(nearBody).toBeLessThan(glint)
     expect(glint).toBeLessThan(star)
     expect(star).toBeLessThan(dwarf)
     expect(dwarf).toBeLessThanOrEqual(SKY_BODY_DEPTH_FAR_M)

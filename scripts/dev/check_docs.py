@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCOPES = ("docs", "packages", "README.md", "README.zh-CN.md", "scripts/README.md")
+SCOPES = ("docs", "packages", ".agents/skills", "README.md", "README.zh-CN.md", "scripts/README.md")
 PROPOSALS = Path("docs/design/proposals")
 PIPELINES = Path("docs/design/pipelines")
 HISTORY_EXEMPT = (Path("docs/design/archive"), Path("docs/design/audit"))
@@ -54,7 +54,7 @@ CHECKS = (
         "docs/knowledge",
         "docs/worldbuilding",
         "docs/ucc",
-        "packages/conlang/docs",
+        "packages",
         ".agents/skills",
         "--allow-missing-symbols",
     ),

@@ -14,7 +14,7 @@ description: 用视觉模型 + 数据交叉校验读取世界地图图层，抽�
    先提醒用户 `/model` 切换，再继续。
 2. 图层来源（优先级）：
    1. `dreamulator map layers <world> --planet <id>`（headless 直出；无经纬网叠加，坐标按第 1 步公式换算）
-   2. `data/worlds/<w>/maps/<planet>/terrain/exchange.png` 与 `climate/` 下的图层栅格（build 已产出；旧版平铺文件名仅作兼容读取）
+   2. `data/worlds/<w>/maps/<planet>/terrain/exchange.png` 与 `climate/` 下的图层栅格（build 已产出；平铺文件名仅作兼容读取）
    3. 用户手动截图（任意本地路径）
 3. 中文文件名在 Windows 下会因控制台编码（gbk）崩脚本——先复制成 ASCII 名再处理。
 
@@ -68,7 +68,7 @@ def bfs(pred, pool):
 
 ## ai civ 适配
 
-- 对 `civilizations.yaml` 每个 anchor，用 `cell_facts(lon, lat)` 读 koppen / 驯化潜力
+- 对 `civilizations.yaml` 每个 anchor，用 `cell_facts(mesh, tree, lon_deg, lat_deg)` 读 koppen / 驯化潜力
   （domesticable_tags）/ 农业 / 宜居图层，逐条核对叙事（如「锚点驯化全黑 → 文明应起源自内陆」）。
 - 文明层图层用 `dreamulator map layers <world> -l agriculture,habitability` 直出；
   也可以用数据路直接按 cell 统计（农业核心区/宜居海岸计数）。

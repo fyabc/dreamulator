@@ -1,6 +1,6 @@
 /**
- * useGPUTerrain — GPU-composited layer rendering (Step 3 of the layer
- * refactor, see docs/design/pipelines/map/map-system.md).
+ * useGPUTerrain — GPU-composited layer rendering (see
+ * docs/design/pipelines/map/map-system.md).
  *
  * Bake/display separation:
  *  - `layerBakes.getLayerTextures()` bakes one DataTexture PER LAYER, keyed
@@ -8,20 +8,21 @@
  *    cached at module level so route navigation never re-bakes.
  *  - A tiny full-screen-quad pass composites the layers
  *    (base → thematic → fill → feature) into a WebGLRenderTarget, applying
- *    per-layer opacity on the GPU.
- *  - The returned display material shows the composited texture.  The public
- *    interface is unchanged from the old single-texture design:
- *    `material.uniforms.u_colorMap.value` IS the composited texture, so
- *    the 3D globe consumes it as-is.
+ *    per-layer opacity on the GPU and real-time hillshade when enabled.
+ *  - The returned display material shows the composited texture.
+ *    `material.uniforms.u_colorMap.value` IS the composited texture, so the
+ *    3D globe consumes it as-is.
  *
  * Opacity slider drag = uniform update + one cheap GPU composite pass — no
- * CPU re-bake (the old pipeline re-baked ~8.4M pixels per drag event).
+ * CPU re-bake (~8.4M pixels per drag event otherwise).
  *
  * Usage: call `renderComposite(renderer)` once per frame BEFORE the main
- * `renderer.render(...)`.  The pass always renders (one fullscreen quad,
- * ~0.1–0.5 ms) — no shared dirty-flag gating, so pages with several canvases
- * (mobile + desktop globe layouts, two GL contexts) each refresh their own
- * framebuffer without racing over one flag.
+ * `renderer.render(...)`. After one warm-up render, the pass re-runs only
+ * while overlay layers are active and their inputs change; when no overlay is
+ * active the display samples the baked base texture directly. Per-renderer
+ * composite state replaces a shared dirty flag, so pages with several
+ * canvases (mobile + desktop globe layouts, two GL contexts) each refresh
+ * their own framebuffer without racing.
  */
 
 import { useMemo, useEffect, useCallback, useRef } from 'react'
@@ -143,10 +144,10 @@ void main() {
 
 /**
  * Display pass: show the active colour source (+ optional day/night).
- * u_useComposite = 0 → sample the baked base texture DIRECTLY.  This is the
- * pre-refactor code path, used whenever no overlay layer is active (the common
- * "plain elevation map" view): zero per-frame composite cost, byte-identical
- * colours.  u_useComposite = 1 → sample the FBO-composited texture (overlays).
+ * u_useComposite = 0 → sample the baked base texture DIRECTLY when no overlay
+ * layer is active (the common "plain elevation map" view): zero per-frame
+ * composite cost.  u_useComposite = 1 → sample the FBO-composited texture
+ * when overlays are active.
  */
 const displayFragmentShader = /* glsl */ `
 precision highp float;
@@ -594,10 +595,11 @@ export default function useGPUTerrain({
 
   // --- Composite pass — consumers call it once per frame, before the main render. ---
   // Re-composites only while overlay layers are active (one fullscreen quad,
-  // ~0.1–0.5 ms). With no overlays the display samples the baked base texture
-  // directly and this is a no-op. No shared dirty flag: GlobeViewerPage keeps
-  // mobile+desktop canvases mounted (two GL contexts), and a single flag cleared
-  // by one would leave the other's framebuffer stale.
+  // ~0.1–0.5 ms); the first call also runs once for shader warm-up. With no
+  // overlays the display samples the baked base texture directly. No shared
+  // dirty flag: GlobeViewerPage keeps mobile+desktop canvases mounted (two GL
+  // contexts), and a single flag cleared by one would leave the other's
+  // framebuffer stale.
   const lastComposite = useRef<{
     target: THREE.WebGLRenderTarget; baked: typeof baked; layers: typeof layers
     scalar: typeof scalarThematic; koppen: typeof koppenTexture; ucc: typeof uccTexture

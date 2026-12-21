@@ -9,7 +9,7 @@
 - `getting-started.md` — 新手教程（零基础完整链路：创建世界 → 设参数 → 构建 → 查看 → 出图）
 - `cli.md` — CLI 命令参考（init、list、info、validate、schema、delete、branch、conlang、build、climate、data、narrate、guard、map、region、canvas、serve）
 - `skills.md` — 项目技能速查（Claude Code 与 Codex 共用）（/grill-world 拷问、/read-map 读图、/narrate 叙述、/audit-doc 文档审计、/diagnose-climate 气候诊断）
-- `map-workflow.md` — 地图工作流指南（CVT 网格地形生成 → 查看器检查 → 可选 Gaea 精细化的完整流程）
+- `map-workflow.md` — 地图工作流指南（CVT 网格地形生成、查看器检查、区域细化与静态站浏览器流程）
 - `terrain-chain.md` — 地形视频链主手册（region pack → terrain-diffusion 细化 + 水文提取 → colorize/carto/blender 渲染腿）
 - `gaea-video-chain.md` — Gaea 2 手动链手册和踩坑记录（第②步的手动替代；其第③③'④步渲染腿为主链共用）
 - `climate-validation-workflow.md` — 气候验证工作流（真实高程导入、参考数据下载、运行验证、保存报告）

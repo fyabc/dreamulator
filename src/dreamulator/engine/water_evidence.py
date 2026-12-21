@@ -1,8 +1,8 @@
 """Water-evidence fallback for G4 phase 1A settlement allocation.
 
 The long-term hydrology source is the server-side unified refinement and
-hydrology model (see private/plans/city-generation.md).  Until that product is
-available, this module carries only the deterministic mesh fallback: a land
+hydrology model described by ``docs/design/proposals/civilization/city-generation.md``.
+Until that product is available, this module carries only the deterministic mesh fallback: a land
 cell is water-accessible when it borders the ocean or a lake, or — under the
 default ``auto`` policy and when the local water balance is humid — when it can
 rely on the declared rain-fed proxy.  No hydrology routing is implemented here.

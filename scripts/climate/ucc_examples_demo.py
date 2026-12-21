@@ -214,7 +214,7 @@ def main() -> None:
     ood_land = int(((ai_status == 4) & land).sum())
     supply_na_land = int((land & (sp == 255)).sum())
 
-    # --- Expectation checks (plan 4b, restated for profile v1) --------------
+    # --- Expectation checks (plan 4b, restated for current profile) ---------
     top5 = land_base.most_common(5)
     top5_share = sum(c for _, c in top5) / n_land
     e1_verdict = top5_share >= 0.8
@@ -223,9 +223,9 @@ def main() -> None:
     checks = [
         (
             "E1 主类集中 tropical/temperate × transitional/humid（计划按 v0 预期；"
-            "v1 干旱带 0.2 细分后 semi_arid/arid 单列）",
+            "现行供需分档在 AI 0.2 处细分，semi_arid/arid 单列）",
             f"top5 组合占陆地 {top5_share:.0%}：" + "、".join(f"{k} {v}" for k, v in top5),
-            "✓" if e1_verdict else "△（实际见分布表，计划预期按 v1 修正）",
+            "✓" if e1_verdict else "△（实际见分布表，计划预期按现行供需分档修正）",
         ),
         (
             "E2 continental ≈ 0（t_range 全域 0–5.4 °C，构造性低于 25 °C 阈值）",
@@ -416,7 +416,7 @@ t_mean 全域 {t_mean.min():.1f} .. {t_mean.max():.1f} °C；t_range 全域 0 ..
 
 ## 2. 预期 vs 实际（迁移验收）
 
-计划时（ucc-01-plan 4b）按 v0 记录的预期，v1 语义下逐条核对：
+计划时（ucc-01-plan 4b）按 v0 记录的预期，现行 {profile} 语义下逐条核对：
 
 | 预期 | 实际 | 判定 |
 |------|------|------|

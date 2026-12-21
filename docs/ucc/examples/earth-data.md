@@ -1,10 +1,10 @@
 # Earth · UCC Worked Examples — 数据表（ucc-v2）
 
-> UCC-01 第四步 4c 产物，同时是 4b 创作验收的审阅清单（v1 标签对照地理直觉，
+> UCC-01 第四步 4c 产物，同时是 4b 创作验收的审阅清单（ucc-v2 标签对照地理直觉，
 > 逐站点人工判读）。本文档由脚本生成，勿手改——重生成：
 > `uv run python scripts/climate/ucc_examples_earth.py`。
 > 解读与读法见手写文档 `docs/ucc/examples/earth.md`。
-> 生成日期：2026-10-26 · profile：ucc-v2
+> 生成日期：2026-12-22 · profile：ucc-v2
 > （`classify_v2`）· 数据集：`ucc-l2-earth-obs-2026-10-26.msgpack`
 >
 > 数据源（观测，非引擎输出）：温度 NCEP/NCAR R1 air.mon.ltm (2.5°, monthly climatology)；

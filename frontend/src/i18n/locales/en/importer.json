@@ -178,7 +178,7 @@
     "unreadable": "The heightmap could not be read. Export a valid PNG, TIFF or JPG file and try again."
   },
   "static": {
-    "unavailable": "The static site only browses published worlds; importing a map needs a local dreamulator serve.",
-    "browse": "Browse published worlds"
+    "unavailable": "The static site does not import heightmaps into an existing world's map page; run dreamulator serve locally, or create a browser heightmap world from New World.",
+    "browse": "Open worlds"
   }
 }

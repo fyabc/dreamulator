@@ -12,8 +12,8 @@
 
 - `specification.md` — **主文档（规格书）**：为什么不以 Köppen 为统一标准、时间基准
   契约、连续描述量（t_*/p_*/ai/deficit/concentration + 五种部分有效状态）、Hamon-1961
-  参考需求模型声明与有效域（冻结线规则）、分类 profile（v1 冻结基线；当前导出
-  profile 为 v2，含季节性后缀、热侧域门与双基准 p_total）、L2 实验冻结依据、范围限制、canonical
+  参考需求模型声明与有效域（冻结线规则）、分类 profile（当前导出 v2，含季节性后缀、
+  热侧域门与双基准 p_total；v1/v0 冻结基线保留可复现）、L2 实验冻结依据、范围限制、canonical
   合成序列反例对、迁移语义演练表。
 - `climate-input.sample.yaml` — 世界气候声明的注释样例（作者输入面
   `layers/climate/input/climate.yaml` 的模板；climate_state 判定线索与

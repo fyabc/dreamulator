@@ -5,11 +5,19 @@
 
 ## 当前基线
 
-演示世界 200k 地质层强制重建（`--only geological --force`，2026-10-22）：约 190 s = 构造演化 88 s +
-地形合成 31 s + 导出 25 s + 网格 22 s + 其余约 24 s。只改地形输入时（网格、板块、构造命中缓存）约 80 s，
-全部命中缓存约 40 s。
+2026-12-22，演示世界 200k、seed=42、`OPENBLAS_NUM_THREADS=4`、`OMP_NUM_THREADS=4`。构建基线
+不计 truth 物化：truth 按退场路径处理，8K 图由浏览器统一算法在地质层直接生成。
+
+- 全量强制构建（`build demo --force`）两次实测 202–212 s（不含 truth 物化）；其中一次
+  202.4 s = 地质 135.5 s、气候 34.1 s、文明 20.6 s、生态 11.9 s、天文 0.1 s。地质内
+  板块与导出各约 26–28 s，地形与网格各约 24 s。
+- 地质层强制重建（`build demo --force --only geological`）约 142 s（不含 truth 物化）。
+- 构建耗时以每次构建的 `build_profile.json` 为准（统计基线时排除 truth 物化）；前端加载基线见
+  [profiling.md](profiling.md) §5.1。
 
 ## 已完成优化（按主题）
+
+> 下列前后对照数字是各次改动实施时的实测结果；当前完整基线以上节为准。
 
 - **地质层子阶段缓存**（`terrain_cache.py`）：5 个阶段中间产物 + 指纹
   （seed | config | geography_hash | upstream）；二次构建地质 244 s → 16 s（15×），
@@ -54,6 +62,5 @@
 | P1 | 网格保存去掉 JSON 中间层与正则截断小数 | map/export.py | 导出 25 s → 约 8 s；需保证小数截断语义不变 |
 | P2 | 热管火山的逐时段回溯向量化 | island_catalog.py | 约 10 s → 数秒 |
 | P2 | S2 河段提取去拼装化（分块 D8 + 跨块转移，接 `accumulate_canvas_tiled` 波次） | canvas_pipeline.py | 拼装路径内存与画布同阶（54 块画布约 15 GiB 地板），分块化后可跑大陆级画布不受单机内存限制 |
-| P2 | Ocean 并行 basin 求解 | climate_simulator.py | 有限（主海盆 139k cells 占 99% 时间） |
 | P2 | useCellIdMap Web Worker | useCellIdMap.ts | KD-tree 构建不阻塞主线程 |
 | P2 | Progressive cvt_mesh loading | 前端 | 首帧渲染提前 2-5 s |

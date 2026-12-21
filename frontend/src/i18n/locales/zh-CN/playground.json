@@ -335,7 +335,7 @@
     "clearHelp": "清除本次快速气候的试算结果。",
     "openWorld": "前往世界构建",
     "ready": "试算完成。已计算 {{cells}} 个单元，用时 {{seconds}} 秒。",
-    "grid": "模式网格：{{cells}} 个单元",
+    "grid": "模型网格：{{cells}} 个单元",
     "months": "水汽收支第 {{pass}} 轮：已求解 {{done}} / {{total}} 个月。",
     "model": {
       "label": "气候模型",
@@ -406,7 +406,7 @@
       "queued": "启动本机计算",
       "browserQueued": "准备浏览器计算",
       "browserRuntime": "载入浏览器计算组件",
-      "browserMesh": "从原始高程生成模式网格",
+      "browserMesh": "从原始高程生成模型网格",
       "reading": "读取已有地质网格",
       "temperature": "计算温度",
       "wind": "计算风场与气压",

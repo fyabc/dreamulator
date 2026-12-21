@@ -359,7 +359,7 @@ Metathesis（易位）和 Haplology（叠音脱落）本质上是不规则的。
 | **Lexurgy** | `target => output / env` | ❌ | ✅ | ✅ |
 | **TriSCA** | `target > output / env` | ❌ | ❌ | ❌ |
 | **ASCA** | `target > output / env` | ❌ | 部分 | ✅ |
-| **本项目** | `target > output / env [prob]` | ✅ | ✅（计划中） | ✅（Token-aware） |
+| **本项目** | `target > output / env [prob]` | ✅ | 部分（特征表已建，规则待开发） | ✅（Token-aware） |
 
 本项目的核心优势是 **Token-aware**：基于 ASCIIPA 词法分析器，`{sh}`、`p^h`、`<b` 等多字符结构被视为不可分割的原子 Token，规则不会误伤其内部组件。
 

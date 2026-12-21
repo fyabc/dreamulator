@@ -151,7 +151,7 @@
 | P3 | **nullschool 式粒子流可视化** ✅ 2026-10-23：风/洋流粒子平流拖尾并入 2D/3D 查看器；技术参考见 `pipelines/map-system.md` | — | ★★ |
 | P1 | **前端入口与用户旅程**：世界创建使用[统一入口](proposals/frontend/frontend-entry.md#统一创建入口)，平面和球面地图均可往返[气候实验台](pipelines/frontend/browser-playground.md)。 | 后续阶段见前端入口提案。 | ★★★★ |
 | P1 | **正式世界参数编辑**：在首次构建前及查看结果后使用同一个[世界参数入口](proposals/frontend/frontend-entry.md#正式世界参数编辑)，保存输入与重新构建分开。 | 在创作旅程打通后安排。 | ★★★★ |
-| P1 | **开发工作台：正式/开发结果与地图内构建**：第一、二阶段已实现（2026-11-24）——气候模式开关迁到世界栏并写入 URL，构建计划与地图内 `start_layer` 构建上线；参数实验台首批已实现（五个登记的行星参数，其中四个可在根世界编辑）；浏览器自建世界的正式五层构建已实现；后续为参数实验台演示级改版（P1）、网格/水覆盖登记、按层开发台（P2）与开发结果来源的浏览器全层构建。见[参数归属提案](proposals/frontend/parameter-ownership.md)与[开发工作台提案](proposals/frontend/development-workbench.md)。 | 四步，见提案。 | ★★★★ |
+| P1 | **开发工作台：正式/开发结果与地图内构建**：第一、二阶段已实现（2026-11-24）——气候模式开关迁到世界栏并写入 URL，构建计划与地图内 `start_layer` 构建上线；参数实验台首批已实现（五个登记的行星参数，其中四个可在根世界编辑）；浏览器自建世界的正式五层构建已实现；后续为参数实验台演示级改版（P1）、网格/水覆盖登记、按层开发台（P2）与开发工作台的浏览器按层开发结果来源。见[参数归属提案](proposals/frontend/parameter-ownership.md)与[开发工作台提案](proposals/frontend/development-workbench.md)。 | 四步，见提案。 | ★★★★ |
 | P1 | **试算接入完整 EBM**：先复用本机正式气候管线并显示阶段进度。见[气候接入顺序](proposals/frontend/browser-playground.md#完整气候接入与验证顺序)。 | 先验收本机版本，再验证静态站的同核运行。 | ★★★★ |
 | P1 | **独立浏览器 EPS**提供 T21 干湿计算和海陆地图预览。[正式开放](proposals/frontend/browser-playground.md#开发者预览与正式开放)需要接入世界强迫和结果保存。 | 验收沿用固定的原版参照、短程配对和季节统计。 | ★★★★ |
 | P2 | **EPS++**：基线通过后，单独验证守恒的海洋热输运。见[浏览器环流模式设计](proposals/frontend/browser-playground.md#浏览器环流模式设计)。 | 依赖独立 EPS 的物理基线，不依赖更高分辨率。 | ★★★ |

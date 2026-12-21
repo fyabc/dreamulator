@@ -360,22 +360,21 @@ features:
 
 **概念**：世界事实（天体物理、气候/生态聚合等）的单一来源是 `system_catalog.yaml`
 + 各层 `*_summary.yaml`，由 `guard/facts.py::build_fact_context` 组装为**事实上下文**
-（见 harness.md §5）。此前参数还被**手抄**进多个 Markdown 文档、衍生值靠手算，
-改一次参数要手动同步多处且屡有遗漏。现在：参数表类文档写 **Jinja2 占位符**，
+（见 harness.md §5）。参数表类文档写 **Jinja2 占位符**，
 在**读取时**（API `layer-documents`/`design-documents` 端点）与**静态导出时**
 （`export_static.py`）统一从事实上下文渲染；**渲染产物不落盘、不进 git**——渲染是
-<1ms 纯函数，是缓存而非引擎产物。模板因此成为唯一被 git 跟踪的来源，从机制上
+<1ms 纯函数，是缓存而非引擎产物。模板因此是唯一被 git 跟踪的来源，从机制上
 杜绝漂移。
 
 占位符**按实体寻址**：`{{ entities.<id>.<field> }}`（天体，稳定 ID）+ 
-`{{ aggregates.<layer>.<field> }}`（气候/生态/文明聚合）。旧的角色键
-（`body` / `star` / `orbit` / `derived` / `satellite`）已废弃。
+`{{ aggregates.<layer>.<field> }}`（气候/生态/文明聚合）。占位符键使用实体 ID 与
+聚合层，不使用 `body` / `star` / `orbit` / `derived` / `satellite` 等角色键。
 
 ```markdown
-<!-- 模板化前（手抄，易漂移） -->
+<!-- 手抄表格：值变化后容易与事实上下文漂移 -->
 | 太阳日 | **3.42 天（82.0 小时）** | 1/(1/3.25 − 1/67) |
 
-<!-- 模板化后（渲染时从事实上下文填充） -->
+<!-- 占位符表格：渲染时从事实上下文填充 -->
 | 太阳日 | **{{ entities.satellite_demo.solar_day_days | round2 }} 天（{{ entities.satellite_demo.solar_day_days | hours | round1 }} 小时）** | 1/(1/{{ entities.satellite_demo.rotation_period_days }} − 1/{{ entities.planet_giant.period_days | round0 }}) |
 ```
 

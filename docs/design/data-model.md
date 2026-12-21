@@ -1,6 +1,6 @@
 # 世界数据模型入口
 
-> 状态：当前实现（2026-11-30）。本文是数据模型的索引，说明一个世界的数据放在哪里、
+> 状态：当前实现（2026-12-21）。本文是数据模型的索引，说明一个世界的数据放在哪里、
 > 谁是权威、哪些是派生，以及改变输入后哪些下游会过期。算法的细节留在各自的管线文档里，
 > 本文不重复。
 >
@@ -38,7 +38,7 @@ civilization`。每一层声明自己的输入与输出，构建系统按拓扑�
 |------|----------|------------|
 | `world.yaml` | 世界身份、种子、层级清单、行星清单与数据布局版本 | 单个行星的高程 truth、栅格或哈希 |
 | `layers/<layer>/` | 该层的作者输入与层内派生结果（摘要、索引、投影记录） | 按行星组织的网格、栅格与 truth |
-| `maps/<planet>/` | 按行星组织的空间数据包：网格、高程、气候栅格、展示产物与 truth | 世界级身份与层级配置 |
+| `maps/<planet>/` | 按行星组织的空间数据包：网格、高程、气候栅格、区域细化仓库与 truth | 世界级身份与层级配置 |
 
 `planet_ids` 是行星清单的缓存，地质层输入的行星定义在
 `layers/geological/input/planets.yaml`；两者不一致时以 `planets.yaml` 为准，清单用于
@@ -81,7 +81,12 @@ maps/<planet>/
 │   ├── climate_monthly.msgpack
 │   ├── climate_monthly.npz
 │   └── climate_yearly.msgpack
-└── display/                     # L1 观看产物
+├── refinement/                  # 区域细化仓库
+│   ├── store/                   # 90m / 30m 瓦片仓库
+│   ├── conditioning/            # 各档条件场与 truth 条件
+│   ├── hydrology/               # 区域水文产物
+│   └── terrain-pyramid/         # 原生高程金字塔与清单
+└── display/                     # 可选的本机高分辨率展示导出（不发布）
 ```
 
 各文件的内容与权威性如下：
@@ -96,6 +101,10 @@ maps/<planet>/
 | `climate_monthly.msgpack` | 逐月气候场 | 气候层派生 |
 | `koppen.json`、温度与降水图层 | 气候分类与专题栅格 | 气候层派生 |
 | `terrain_sources.npz` | 区域细化与画布的条件来源 | 地质层派生 |
+
+`refinement/` 保存区域细化仓库的瓦片、条件场、区域水文与原生高程金字塔，目录按档位组织；
+`display/` 是可选的本地高分辨率展示导出（如 DEM 与彩色图），不参与发布与静态导出。地图与
+球面的卫星观看图由浏览器从 truth 与网格就地合成。
 
 权威顺序是「高程 truth 优先」：4K 交换图、CVT 网格的 `cell.elevation`、卫星合成与区域
 条件场都从 truth 派生。旧世界没有 truth 时回退到网格，并标记为 legacy。
@@ -143,22 +152,27 @@ truth 的哈希进入地质层与气候层的输入投影，`derived_from_truth`
 - 在 `climate` 层分叉：相同地质条件下的不同气候。
 
 地图目录在分支中同样只存差异：与父世界逐字节相同的文件会省略并记入共享清单，静态
-客户端读取父世界的同名文件。高精度 truth 按分支覆盖链查找：分支未自带 truth 时
-沿用父世界（根世界）的 truth，区域细化计划与地图端点都按这一继承链回退；从地质层
-重建的分支是否需要物化自己的 truth，仍留作提案中的开放问题。
+客户端读取父世界的同名文件。高精度 truth 按构建边界物化并按分支覆盖链读取：在
+`geological` 层或更早层分叉并重建的分支把与分支网格同源的 truth 写入自己的
+`maps/<planet>/terrain/`；在 `climate` 或更晚层分叉的分支不重建地质，沿用父分支或根
+世界的 truth。地图端点、区域细化计划和静态导出统一按分支覆盖链查找，分支自有 truth
+优先；静态导出对与根世界一致的 truth 保持共享去重。
 
 ## 6 存储与发布
 
 - `maps/` 与 `layers/*/derived/` 是「input + 代码 + seed」的确定性产物，**不入 git**。
 - 世界构建数据通过 `scripts/release/publish_world_data.py` 打包到固定 release，
   GitHub Pages 从 release 下载后做静态导出。
-- 静态站发布前端需要的数据，包括世界与分支元数据、地图网格与栅格（4K 高程、高程 truth、
-  月度气候与网格类别）、天体目录、带星系邻域补充的背景天球与星空文化、聚落、文明领土与
-  文明地图边界等；完整清单以 `scripts/release/export_static.py` 与
+- 静态站发布前端需要的数据，包括世界与分支元数据、构建计划快照、地图网格与栅格（4K 高程、
+  高程 truth、月度气候与网格类别及 `td-source` 条件来源）、天体目录、带星系邻域补充的
+  背景天球与星空文化、聚落、文明领土与文明地图边界、起始模板与气候求解器包等；完整清单以
+  `scripts/release/export_static.py` 与
   [静态能力矩阵](pipelines/frontend/static-capability-matrix.md)为准。卫星观看图由浏览器
   就地合成，画布与区域包留在本地。
-- 静态站的浏览器自建世界保存在当前浏览器的 IndexedDB 与源私有文件系统中，随世界数据包
-  导出与导入；其存储层与权威世界目录分离，不写入发布数据。
+- 静态站的浏览器自建世界保存在当前浏览器的 IndexedDB 数据库（`dreamulator-projects`）中，
+  包含输入快照、五层构建产物、气候试算与区域细化成果，可随世界数据包（tar）导出与导入。
+  OPFS 缓存浏览器合成的地表纹理等可重建观看产物，不进入世界数据包。两者与权威世界目录
+  分离，不写入发布数据。
 - 静态去重与发布裁剪见[地图系统](pipelines/map/map-system.md)与
   [地表核心](pipelines/map/display-raster.md)。
 
@@ -180,7 +194,7 @@ API 与静态站共用同一套结果契约：
 |------|------------|
 | 地图、网格与气候文件的路径、权威与派生 | 本文件 |
 | 投影、高程导入契约、网格序列化与地图 API | [地图系统](pipelines/map/map-system.md) |
-| 地形各相位、湖盆、冰盖与导出算法 | [地质管线](pipelines/geology/geological-pipeline.md) |
+| 地形各阶段、湖盆、冰盖与导出算法 | [地质管线](pipelines/geology/geological-pipeline.md) |
 | 引擎 DAG、构建反馈与新鲜度 | [世界生成管线](pipelines/world-generation-pipeline.md) |
 | 区域包、区域条件场与 TD 细化的文件格式 | [区域数据包](pipelines/map/region-pack.md) |
 | L1 地表核心、truth 物化与卫星合成 | [地表核心](pipelines/map/display-raster.md) |
@@ -194,7 +208,7 @@ API 与静态站共用同一套结果契约：
 - [架构总览](architecture.md) — 目录结构、层级、分支与 input/derived 原则
 - [世界生成管线](pipelines/world-generation-pipeline.md) — 引擎 DAG、构建反馈与数据流
 - [地图系统](pipelines/map/map-system.md) — 网格、高程语义、导入契约与 API
-- [地质管线](pipelines/geology/geological-pipeline.md) — 地形各相位与导出
+- [地质管线](pipelines/geology/geological-pipeline.md) — 地形各阶段与导出
 - [地表核心](pipelines/map/display-raster.md) — 高程 truth 机器、卫星配色公式与浏览器合成
 - [区域数据包](pipelines/map/region-pack.md) — 区域条件场、细化与移交
 - [高精度地形 truth 提案](proposals/map/terrain-truth-model.md) — 已接受并部分实现；剩余为导入世界细化升格、truth 编辑与兼容清理

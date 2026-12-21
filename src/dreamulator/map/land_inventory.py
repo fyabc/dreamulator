@@ -35,7 +35,7 @@ class LandRegion:
 
 
 #: Area classes in km².  The middle class is the subcontinent band; the small
-#: classes use the same 0.5/0.1/0.01 M km² breaks as the Nacrea inventory.
+#: classes use the same 0.5/0.1/0.01 M km² breaks as the demo world inventory.
 _CONTINENT_KM2 = 5.0e6
 _SUBCONTINENT_KM2 = 1.0e6
 _LARGE_ISLAND_KM2 = 5.0e5

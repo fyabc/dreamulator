@@ -156,6 +156,38 @@ def test_branch_truth_is_served_as_a_png_rendition(client: TestClient, tmp_path:
     assert (root / "terrain" / "truth.png").is_file()
 
 
+def test_branch_own_truth_precedes_root(client: TestClient, tmp_path: Path) -> None:
+    """A branch with its own truth uses it; root truth is only a fallback."""
+    from io import BytesIO
+
+    import numpy as np
+    import tifffile
+    from PIL import Image
+
+    root = tmp_path / "worlds" / "test-world" / "maps" / PLANET
+    branch = tmp_path / "worlds" / "test-world" / "branches" / "gcm-branch" / "maps" / PLANET
+    root_values = np.arange(16, dtype=np.uint16).reshape(2, 8)
+    branch_values = (np.arange(16, dtype=np.uint16) + 100).reshape(2, 8)
+    (root / "terrain").mkdir(parents=True)
+    (branch / "terrain").mkdir(parents=True)
+    tifffile.imwrite(root / "terrain" / "truth.tif", root_values)
+    _write(
+        root / "terrain" / "truth.json",
+        '{"encoding": {"dtype": "uint16", "offset_m": 0.0, "scale_m": 0.001}}',
+    )
+    tifffile.imwrite(branch / "terrain" / "truth.tif", branch_values)
+    _write(
+        branch / "terrain" / "truth.json",
+        '{"encoding": {"dtype": "uint16", "offset_m": 0.0, "scale_m": 0.001}}',
+    )
+
+    r = client.get(f"{BASE}/truth{BRANCH_Q}")
+    assert r.status_code == 200
+    assert np.array_equal(np.asarray(Image.open(BytesIO(r.content))), branch_values)
+    assert (branch / "terrain" / "truth.png").is_file()
+    assert not (root / "terrain" / "truth.png").exists()
+
+
 def test_branch_climate_monthly_prefers_overlay(client: TestClient) -> None:
     """The branch's own climate product wins over root's — no fallback."""
     r = client.get(f"{BASE}/climate-monthly{BRANCH_Q}")

@@ -39,7 +39,7 @@ packages/conlang/
 │   │   ├── ipa_table.py           #   IPA 音标映射表（~100 音素）
 │   │   ├── sca.py                 #   SCA 音变引擎
 │   │   ├── features.py            #   音素特征矩阵
-│   │   └── xsampa.py              #   ASCIIPA ↔ X-SAMPA 转换
+│   │   └── xsampa.py              #   IPA → X-SAMPA 转换
 │   ├── morphology/                # 形态学模块
 │   │   ├── __init__.py
 │   │   ├── fst.py                 #   有限状态转换器引擎
@@ -73,7 +73,7 @@ packages/conlang/
 | `ipa_table.py` | 完整的 IPA ↔ ASCIIPA 映射表，覆盖肺部气流辅音、非肺部气流辅音（搭嘴音、内爆音、挤喉音）、元音、附加符号 |
 | `sca.py` | Token-aware SCA 引擎。支持音类定义、环境匹配（左右上下文 + 词边界 `#`）、概率规则 `[0.X]`、词频加权、多代模拟 |
 | `features.py` | 音素特征矩阵数据库。支持 `[+voice]` `[manner:stop]` 式特征查询，为特征音变规则提供基础 |
-| `xsampa.py` | ASCIIPA ↔ X-SAMPA 转换桥 |
+| `xsampa.py` | IPA → X-SAMPA 转换。`to_xsampa()` 接受 ASCIIPA、IPA 或 X-SAMPA 输入：ASCIIPA 经 IPA 中转，X-SAMPA 原样返回 |
 
 ### morphology（形态学）
 

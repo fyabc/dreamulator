@@ -311,7 +311,7 @@ DREAMULATOR_TD_DIR=/path/to/terrain-diffusion uv run dreamulator serve
 
 混合细化的「原生间距」留空时取数据来源的尺度：有高程真值的世界取真值相邻两行的距离，例如 8192 × 4096 的真值约为 5.23 km；导入了原始高程图的世界取原图的行距，例如地球的 4096 × 2048 原图约为 9.77 km。网页细化、命令行 `region pack` 和浏览器三处用同一个口径。「混合尺度」留空时取原生间距的四倍。重绘、重绘并增强细节和混合细化共用「高级参数」里的「随机种子」，留空时是 42；「河道起始阈值」对三种方式都有效，数值越小，画出的支流越多，留空则按网格自动设定。这些设置分别对应 `region build` 的 `--native-resolution-km`、`--preserve-wavelength-km`、`--seed` 和 `--river-threshold`，细节强度对应 `--residual-gain`。同一个随机种子在浏览器和本机生成的地形可能不同。
 
-任务完成后，选区里直接换成细化后的高程；在「底图」里切换原始高程和生成结果时，地图的位置及缩放不变，点击同一地点可以读取两份数值。只计算水文不改变高程，完成后仍显示原图。点击「对照并下载结果」打开保存下来的区域地图，那里还有河流和湖泊。下载面板使用当前显示的地形来源，默认保留该来源的像素尺寸。细化结果另存为一份区域地图，不改写原始世界或原区域地图。
+任务完成后，选区里直接换成细化后的高程；在「底图」里切换原始高程和生成结果时，地图的位置及缩放不变，点击同一地点可以读取两份数值。只计算水文不改变高程，完成后仍显示原图。点击「对照并下载结果」打开保存下来的区域地图，那里还有河流和湖泊。下载面板使用当前显示的图层来源，默认保留该来源的像素尺寸。细化结果另存为一份区域地图，不改写原始世界或原区域地图。
 
 #### 静态站的浏览器细化
 
@@ -446,7 +446,7 @@ uv run dreamulator serve --open
 ├── terrain/                # 高程权威与交换图
 │   ├── truth.tif           # 8K 高程 truth（生成世界；16K 可选）
 │   ├── truth.json
-│   └── exchange.png        # 4K 16-bit 交换图（旧名 elevation.png）
+│   └── exchange.png        # 4K 16-bit 交换图（兼容读取 elevation.png）
 ├── mesh/                   # CVT 网格（合并 + 几何/字段拆分）
 ├── geology/                # plates / orogen / island / terrain_sources
 └── climate/                # 温度、降水、Köppen、月度/年度气候
@@ -470,8 +470,8 @@ git、不走 LFS**（`.gitignore` 已忽略）。发版由
 |------|----------|
 | `mesh/cvt_mesh.msgpack.gz` | ~31 MB（含气候字段时更大） |
 | `climate/climate_monthly.msgpack` | ~23 MB |
-| `koppen.json` | ~4 MB |
-| `plates.json` | ~3 MB |
+| `climate/koppen.json` | ~4 MB |
+| `geology/plates.json` | ~3 MB |
 | `terrain/exchange.png`（4096×2048 16-bit） | ~3 MB |
 | `terrain/truth.tif`（8192×4096 16-bit） | ~37 MB（仅本地/发布包；16K 最终档约 147 MB） |
 
@@ -525,7 +525,7 @@ API 模式提供。面板接受 8 位或 16 位 PNG、16 位 TIFF、32 位浮点
 - 想"形状手绘、地貌物理补全"的中间路线：顶栏"⬆ 锚定灰度图"上传灰度概率图
   （存 `geography_raster.png`，白=陆/黑=海/中灰=中立），下次生成时与
   geography.yaml 叠加（`raster_weight` 调和）——形状是你的，地貌细节是物理的。
-- 静态模式（GitHub Pages）为只读，按钮禁用。
+- 静态模式下已发布世界的导入按钮禁用；浏览器自建高度图世界从「新建世界」入口创建。
 
 ### 7.1 后端导入链验收
 
@@ -631,7 +631,7 @@ A: 等距圆柱投影在极地附近有水平拉伸。管线在球面 CVT 网格
 
 **Q: 导出的高度图和查看器里看到的不一样？**
 
-A: 查看器的「地形」着色包含山体阴影（hillshading），导出的 PNG 是纯海拔数据。
+A: 查看器的「地形」着色在开启地形起伏时叠加山体阴影，导出的 PNG 是纯海拔数据。
 
 **Q: `num_nodes` 设太大（> 500K）会怎样？**
 

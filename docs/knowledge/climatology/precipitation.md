@@ -183,8 +183,9 @@ k_rain 解一遍得到 W₀，门由 W₀ 定出，然后带着门重解——�
 794 mm、干旱类（Köppen B）占 45%，东部三分之一约 1298 mm、干旱类占 16%；低层相对湿度从
 东部的 80% 降到西部的 68%。可见只靠前两种大气机制，就足以造成这种不对称。
 
-引擎实现：前两种机制由质量守恒水汽收支的迎风平流自然给出（`climate_simulator.py:
-_solve_moisture_budget()`，水汽沿风场从东岸进入、向西耗尽）；第三种由涌升冷舌
+引擎实现：前两种机制由质量守恒水汽收支的迎风平流自然给出（现行快速核心位于
+`frontend/src/climate-core/` 与 `map/fast_climate.py`，水汽沿风场从东岸进入、向西耗尽；
+归档实现的 `_solve_moisture_budget()` 见 `docs/design/archive/python-ebm.md`）；第三种由涌升冷舌
 （`map/ocean_circulation.py:apply_upwelling_sst_correction()`）和 SST 对流门
 （`climate_physics.sst_convection_gate`）表示。引擎没有动力副热带高压，第二种机制只能
 间接体现（见 `docs/design/pipelines/climate/climate-pipeline.md` §5.1）。

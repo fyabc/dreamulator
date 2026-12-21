@@ -10,8 +10,8 @@
   "layer": {
     "satellite": {
       "label": "Satellite Imagery",
-      "desc": "Pre-rendered shaded relief with biomes, ice caps, and lakes (default when available)",
-      "detail": "Viewing raster pre-rendered by the backend from elevation truth and climate biomes, combining hillshade, biome tinting, polar ice caps, and inland lakes. For visual exploration only; switch to Terrain to inspect pure elevation values."
+      "desc": "Biomes, ice caps, and lakes composed in the browser (default when available)",
+      "detail": "Viewing imagery composed in the browser from elevation truth and climate biomes, combining biome tinting, polar ice caps, and inland lakes; when terrain relief is enabled, the viewer adds real-time hillshade on top. For visual exploration only; switch to Terrain to inspect pure elevation values."
     },
     "terrain": {
       "label": "Terrain",
@@ -354,7 +354,7 @@
         },
         {
           "title": "Build & validate",
-          "content": "Select Build on the world page in the local app. After it finishes, open the map to view available terrain and climate. The world directory stores map products in `maps/<planet>/` and simulation results in `layers/<layer>/derived/`.\n\nCheck base settings checks the world configuration and YAML inputs for the base world. It does not run the simulation or verify the scientific accuracy of existing results."
+          "content": "Select Build on a browser world's or local app's world page to run the simulation. Browser worlds run the astronomy, terrain, climate, ecology, and civilization pipeline in the browser (up to 200,000 grid cells) and save results in the current browser; the local app writes map products to `maps/<planet>/` and layer results to `layers/<layer>/derived/` in the world directory. When it finishes, open the map to view the generated terrain, climate, and other layers.\n\nCheck base settings checks the YAML input files. It does not run the simulation or verify the scientific accuracy of existing results."
         }
       ]
     },

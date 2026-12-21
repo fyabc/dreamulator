@@ -10,7 +10,7 @@ uv pip install --python .venv-experiments/bin/python -e /path/to/experiment-serv
 .venv-experiments/bin/python -m experiment_server --help
 ```
 
-Windows将Python路径改为 `.venv-experiments/Scripts/python.exe`。也可安装wheel后直接 `server --help`。固定数值依赖见pyproject.toml；Typer中文帮助明确每个选项。不要在正在运行的旧服务器共享虚拟环境中升级依赖，用新环境部署此包。
+Windows将Python路径改为 `.venv-experiments/Scripts/python.exe`。也可安装wheel后直接 `server --help`。固定数值依赖见pyproject.toml；Typer中文帮助明确每个选项。不要在运行中的服务器共享虚拟环境中升级依赖，用新环境部署此包。
 
 ## 同一套Windows/Linux命令
 
@@ -28,7 +28,7 @@ Windows的work-dir可为 `D:/Data/experiments`。后台启动隐藏窗口，Linu
 
 `run`用于前台／调度器单组；`start --name a --name b`显式批量启动，容量检查先于launch。并发上限 `capacity --max-active N`，注册数量不限、不会自动启动列表全体；每组主要一个CPU核、数学库线程1。Windows暂不强制processor-group affinity，交由OS调度；Linux优先使用不同可用逻辑核。额度较大不表示单条BS多线程加速。
 
-`start --resume`仅明确恢复未闭合保存，完成／采样失败／资源裁剪不能重启或延长。保存检查点不会反复重启积分。旧Demo shell启动的活动worker不是本包worker，不直接接管其PID；它们跑完或明确停机后，可以 `import-state` 将已提交portable-state.json以新实验名导入，保留原epoch／粒子／16state，不能把t改0伪装新初态。
+`start --resume` 仅明确恢复未闭合保存，完成、采样失败或资源裁剪不能重启或延长。保存检查点不会反复重启积分。由其他入口启动的活动 worker 不是本包 worker，不直接接管其 PID；它们跑完或明确停机后，可以 `import-state` 将已提交的 portable-state.json 以新实验名导入，保留原 epoch、粒子和 16state，不能把 t 改 0 伪装新初态。
 
 ## 通用初始配置
 
@@ -58,6 +58,6 @@ server variant -w /persistent/experiments --from-name base --name phase01 --phas
 
 内部耗散不直接等火山、气候／生态事件；2yr距离不证连续安全，径向壳负不等碰撞。CTL无温度—黏度—J2反馈，有限轨迹不认证永久材料形状或Myr/Gyr。同名蓝线保持500k证据只是当前叙事基线，服务器未来替换需另做同窗比较。
 
-测试：`python -m pytest tests -q`，覆盖通用两体、CTL精确粒子／16state、短积分commit/恢复、SHA篡改拒绝、容量预检、Typer帮助、真实Windows/Linux后台握手／停止／检查点。数值核仅把局部imports改为包内relative imports；不复用旧路径绑定的run.py／stage500窗口监控。
+测试：`python -m pytest tests -q`，覆盖通用两体、CTL 精确粒子与 16state、短积分 commit 和恢复、SHA 篡改拒绝、容量预检、Typer 帮助、真实 Windows/Linux 后台握手、停止与检查点。数值核只使用包内相对 imports，运行入口不依赖 `run.py` 或 `stage500` 窗口监控。
 
 本包位于 `packages/experiment-server`（版本 0.2.1），作为可选研究包维护，不添加为 worldbuilder 的默认依赖。安装与命令见上文；独立包测试在 `packages/experiment-server/tests` 下运行。

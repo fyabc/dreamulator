@@ -59,7 +59,7 @@ uv run python scripts/dev/check_docs.py --base <ref>    # 指定比较基线
 uv run python scripts/dev/check_doc_refs.py --docs docs/design/pipelines docs/usage
 uv run python scripts/dev/check_doc_refs.py --docs docs/design/proposals --allow-missing-symbols
 uv run python scripts/dev/check_doc_refs.py --docs docs/knowledge docs/worldbuilding docs/ucc \
-  packages/conlang/docs .agents/skills --allow-missing-symbols
+  packages .agents/skills --allow-missing-symbols
 uv run python scripts/dev/check_code_doc_paths.py
 uv run python scripts/dev/check_markdown_links.py
 ```

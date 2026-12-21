@@ -178,7 +178,7 @@
     "unreadable": "无法读取高度图。请重新导出有效的 PNG、TIFF 或 JPG 文件后重试。"
   },
   "static": {
-    "unavailable": "静态站只能浏览已发布的世界，导入地图需要在本机运行 dreamulator serve。",
-    "browse": "浏览已发布的世界"
+    "unavailable": "静态站不支持在已有世界的地图页导入高度图；请在本机运行 dreamulator serve，或从「新建世界」创建浏览器高度图世界。",
+    "browse": "打开世界列表"
   }
 }

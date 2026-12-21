@@ -79,11 +79,14 @@ dreamulator 的地图系统为每颗有固体表面的行星提供 2D/3D 交互�
 - **WebGL**（Three.js `WebGLRenderer`）渲染：CPU 预烘焙纹理 + GPU slot-based 合成
   - 底图/专题/填充/特征四个槽位依次合成（`WebGLRenderTarget` 全屏 quad），opacity 控制为 GPU uniform（零重烘）
   - 全分辨率 cell 贴图（~8 px/cell），NearestFilter 保持锐利边缘
-- **SVG 叠加**渲染矢量特征（洋流箭头）：DOM 层，任意缩放清晰
+- **叠加层**：SVG 层绘制经纬网、单元格高亮、区域边界以及 2D 常规风/洋流箭头；3D 球面的
+  风/洋流箭头（`MapWindArrows` / `GlobeCurrentArrows`）和 2D/3D 共用的流线粒子
+  （`FlowParticles`）使用独立的 Canvas 2D 实时叠加层
 - **槽位分离**：slot-based 架构确保互斥层不会同时激活
 
-> **CPU 预烘焙的技术动机**：交互性能——图层切换 = uniform 更新 + 一次便宜的 GPU
-> 合成 pass，零重烘；山体阴影烘焙在纹理中（固定强度 0.7）。AMD 集显 +
+> **预烘焙与 GPU 合成的技术动机**：交互性能——图层切换 = uniform 更新 + 一次便宜的 GPU
+> 合成 pass，零重烘。山体阴影是可选的 GPU 实时 pass（`?relief=1` 或显示设置），由
+> `useGPUTerrain` 在合成时读取高程纹理或真值 relief 栅格计算，不烘焙进图层纹理。AMD 集显 +
 > ANGLE/D3D11 顶点属性插值 bug（大视口 mesh 上 `uv`/`position` 不插值，2026-06
 > 记录）已于 2026-10 探针复核确认**不复现**：同一 GPU 上三种 shader 变体大视口
 > checkerboard 插值全部正常。它不再是渲染方案的约束条件。
@@ -333,17 +336,20 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
   它解码高程 truth，按格 rasterize 群系类别，按群系反射色着色，再叠高山裸岩与雪、海洋深度
   和湖冰。桌面合成上限 4096 宽，手机 2048 宽；`useGPUTerrain` 直接采样合成结果作底图，
   叠加层仍按 4096×2048（低内存 2048×1024）合成，不按底图尺寸分配帧缓冲。配色是单一客户端
-  源，设置侧栏改色即时生效；合成公式与服务端参考由 parity 测试钉住（详见[地表核心](display-raster.md)）
+  源，设置侧栏改色即时生效；表面合成公式不包含山体阴影，查看器在 `useGPUTerrain` 中按需叠加；
+  合成公式与服务端参考由 parity 测试钉住（详见[地表核心](display-raster.md)）
 - **地形渲染**：`layerBakes.ts` CPU 预烘焙各图层纹理（全分辨率 cell 贴图）→
   `useGPUTerrain` GPU 槽位合成（底图/专题/填充/特征，opacity 为 uniform）
   - 海拔→颜色映射（hypsometric tint，参考 GIS 标准色表）
-  - 山体阴影（hillshading，CPU 计算梯度 + 模拟西北 45° 光源，固定强度 0.7）
   - 水面深度暗化
+  - 可选实时山体阴影（`?relief=1` 或显示设置开启；合成 shader 从高程纹理或真值 relief
+    栅格计算西北 45° 光源，陆地与水域使用不同强度，不写入预烘焙纹理）
   - 由 `THREE.WebGLRenderer` + `WebGLRenderTarget` 槽位合成后显示
   - 缩放/平移通过调整 Three.js 相机和 mesh 位置实现
-- **矢量叠加**：SVG 层覆盖在地形 Canvas 上
+- **屏幕叠加**：SVG 层覆盖在地形 Canvas 上
   - 经纬网（等距圆柱直线网格实时绘制）
   - 单元格高亮（蓝=悬停 / 黄=选中）
+  - 2D 常规风/洋流箭头（3D 球面与试算风场使用 Canvas 2D 叠加组件）
   - 板块边界、地壳类型等特征层烘焙进纹理（特征槽位，见「图层系统」）
 - **鸟瞰图**：`MapMinimap` 组件，Canvas 2D 缩略图 + SVG 视口矩形
 
@@ -368,6 +374,7 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
 | `?spin=1` | 自动旋转（仅 3D）：慢速匀速自转（~120 s/圈），视频录制用。拖拽或 N 键北极飞行期间自动暂停、松手恢复；与 `?clean=1` 组合为标准录制姿态 |
 | `?monthly=1&month=<索引>` | 显示所选月份的数据。窗口索引从 0 开始，与光照参数独立。 |
 | `?detail=downscaled` | 对支持降尺度的主图层显示插值结果。 |
+| `?relief=1` | 开启实时 GPU 山体阴影（作用于卫星/地形底图，默认关；也可在显示设置中切换）。 |
 | `?layer=<id>` | 主图层深链（如 `terrain` / `temperature` / `precipitation` / `koppen`）：打开时该图层按默认不透明度点亮，槽位语义与面板点击一致（仅同槽互斥，地形底默认保留）。切换主图层时回写 `?layer=`（replace，不进历史）；默认地形底不写，保持 URL 干净 |
 
 > 光照参数（`sun`/`season`/`night`）在 2D↔3D 视图间通过 URL 同步、可分享。
@@ -390,13 +397,13 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
   经度方向的覆盖远长于纬度方向，各向同性 mipmap 会按长轴选到过粗层级而把极区纵向细节
   抹糊；各向异性过滤按短轴选择 mip 并沿长轴多次采样，不增加纹理显存，也不改变 2D 与 3D
   共用的同一份全球数据。
-- **昼夜光照**：`SunLight` 组件按太阳直射经度 + 赤纬（随季节参数变化）放置
-  `directionalLight`（`GlobeViewer.tsx:142-148`）；昼夜模式下 `ambientLight` 降至 0.25
-  （`:766`），晨昏线由几何自然产生。光照参数（sun/season/night）与 2D 视图经 URL 同步。
-- **矢量箭头**：风/洋流箭头为独立实例（`GlobeWindArrows` / `GlobeCurrentArrows`，
-  GlobeViewerPage.tsx:36-37），切空间投影用 THREE 相机矩阵解析计算（不用数值差分，
-  避免与缩放耦合）；速度与方向分离归一（洋流 ~0.002 m/s 与风速 ~5 m/s 差 3 个量级）。
-  偏差（deviation）箭头是独立图层实例，与常规箭头各自控制透明度。
+- **昼夜光照**：`GlobeViewer.tsx` 的 `SunLight` 组件按太阳直射经度与赤纬（随季节参数变化）放置
+  `directionalLight`；昼夜模式下 `ambientLight` 降至 0.25，晨昏线由几何自然产生。
+  光照参数（sun/season/night）与 2D 视图经 URL 同步。
+- **矢量箭头**：风/洋流箭头为独立实例（2D/3D 共用的 `MapWindArrows` 与球面的
+  `GlobeCurrentArrows`，由 `GlobeViewerPage.tsx` 挂载），切空间投影用 THREE 相机矩阵解析计算
+  （不用数值差分，避免与缩放耦合）；速度与方向分离归一（洋流 ~0.002 m/s 与风速 ~5 m/s
+  差 3 个量级）。偏差（deviation）箭头是独立图层实例，与常规箭头各自控制透明度。
 - **粒子流**：图层面板顶部开关把风/洋流从箭头切换为平流粒子（`FlowParticles`）。
   `flowField.ts` 把逐细胞矢量按面积加权聚合成 2° 经纬网格，粒子用 RK2 在球面
   前向积分（m/s→°/s 以行星半径换算；洋流比风慢约三个量级，用更大的显示倍率）。
@@ -408,10 +415,12 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
   的细胞上则立即消亡重生；2° 流场网格只负责矢量平滑，不承担陆地掩膜。风场月度数据来自
   `climate_monthly.msgpack` 的 `wind_east_monthly` / `wind_north_monthly`；
   洋流当前只有年均场。
-- **月度模式**：月度风场（箭头或粒子）+ 月度专题层（`climate-monthly` 端点数据，
-  monthlyMode 状态组，GlobeViewerPage.tsx:69-83）。
-- **缩小过渡**：缩放超出阈值触发「转入星系视图」动画（`onTransition` 回调，
-  `GlobeViewer.tsx:66`、`:944-946`）——类《戴森球计划》的球面→恒星系过渡。
+- **月度模式**：月度风场（箭头或粒子）+ 月度专题层（`climate-monthly` 端点数据）。
+  `monthlyMode`、`handleMonthlyModeChange` 与 `selectMonth` 由 `usePlanetViewState.ts`
+  统一管理，`GlobeViewerPage.tsx` 消费并传递给控件和矢量层。
+- **缩小过渡**：缩放超出阈值触发「转入星系视图」动画（`GlobeViewerProps.onTransition`
+  回调，由 `GlobeViewer.tsx` 的距离轮询逻辑在进度到达 1 后触发）——类《戴森球计划》的
+  球面→恒星系过渡。
 
 ## 图层系统（Slot-based Map Modes）
 

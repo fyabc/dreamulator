@@ -94,7 +94,7 @@ if (!data) return null
 多端一致性原则（静态流程完整、单核心多端消费、能力分级显式降级）正文在根
 `../AGENTS.md`「多端一致性」节；三端能力矩阵、静态死端清单与孪生实现清单见
 [`../docs/design/pipelines/frontend/static-capability-matrix.md`](../docs/design/pipelines/frontend/static-capability-matrix.md)。
-新增功能先查矩阵：静态页没有完整路径（浏览器可算/预导出/显式只读降级）不算完成。
+新增功能先查能力清单与矩阵：静态页没有完整路径（浏览器可算/预导出/显式只读降级）不算完成。
 
 新增 API 端点或数据字段时，**必须同步更新**以下三个文件，否则 GitHub Pages 部署后对应功能不可用：
 

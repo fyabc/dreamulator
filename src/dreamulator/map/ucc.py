@@ -265,7 +265,7 @@ worlds — never per-world quantiles; §4.3):
 """
 
 PROFILE_V1 = "ucc-v1"
-"""Current classification profile.  v1 = v0 with the arid band split at
+"""Frozen profile v1 (kept for reproducibility alongside v0).  v1 = v0 with the arid band split at
 AI = 0.2 (arid / semi_arid), separating desert cores from steppe margins —
 the evidence (L2 experiments + map readability: ~23 % of land sat in one arid
 band, ~51 % of it below AI 0.2) was recorded in the 2026-09-20 L2 comparison

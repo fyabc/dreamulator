@@ -99,8 +99,8 @@ Layer 1: Validation（校验层） —— 自洽性守卫
 
 | 守护对象 | 名称 | 现有落点 | 状态 |
 |---|---|---|---|
-| **引擎代码** | 三波审计（工程卫生/物理/架构） | [audit-plan.md](../../audit-plan.md) | 已规划，第一波部分完成 |
-| **世界设定** | 设定维护工作流（§3） | 散落：`validate`、`doc_render`、决策记录提案 | 未成形，本文件补全 |
+| **引擎代码** | 审计波次与台账（工程卫生 / 物理 / 架构 / 专题审计） | [audit-plan.md](../../audit-plan.md) | 第一、三波已执行，第二波待启动；专题快照已登记至 wave13 |
+| **世界设定** | 设定维护工作流（§3） | 事实上下文、`guard` 命令与决策记录台账，见 [guard-ledger.md](../../pipelines/methodology/guard-ledger.md) | 确定性内核已实现（§15） |
 
 两者共用同一套机制：证据锚定（`文件:行号` / 文献）、子代理互审（audit-plan §五）、校验和/指纹、单点裁决升级用户。
 
@@ -520,7 +520,7 @@ P0–P2 是**确定性内核**（纯函数、可单测、不依赖 LLM），先�
 ## 16. 与其他文档的关系
 
 - **总纲**：本文件（守护轴）；[vision.md](vision.md)（愿景，需补「守护轴」为第三条轨道，见 §1.1）。
-- **守护引擎**：[audit-plan.md](../../audit-plan.md)（三波审计），是本文件「两个守护对象」之一。
+- **守护引擎**：[audit-plan.md](../../audit-plan.md)（审计波次与台账），是本文件「两个守护对象」之一。
 - **守护世界**：本文件 §3–§12 补全。
 - **机制复用**：[layer-control-model.md](layer-control-model.md)（校验层）、[ai-cli-commands.md](../frontend/ai-cli-commands.md)（`ai critique`/`ai civ`/`ai trace`/`ai reconcile` 入口）。
 - **单一数据源**：`doc_render.py`（渲染）、`physical_inputs.py::build_system_catalog`（system_catalog 派生数据）、`ComputationManifest`（校验和）。

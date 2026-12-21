@@ -67,11 +67,11 @@ t_mean 全域 -29.2 .. 26.3 °C；t_range 全域 0 ..
 
 ## 2. 预期 vs 实际（迁移验收）
 
-计划时（ucc-01-plan 4b）按 v0 记录的预期，v1 语义下逐条核对：
+计划时（ucc-01-plan 4b）按 v0 记录的预期，现行 ucc-v2 语义下逐条核对：
 
 | 预期 | 实际 | 判定 |
 |------|------|------|
-| E1 主类集中 tropical/temperate × transitional/humid（计划按 v0 预期；v1 干旱带 0.2 细分后 semi_arid/arid 单列） | top5 组合占陆地 70%：Cp 13004、Cu 7611、Ca 7543、Au 5482、At 5221 | △（实际见分布表，计划预期按 v1 修正） |
+| E1 主类集中 tropical/temperate × transitional/humid（计划按 v0 预期；现行供需分档在 AI 0.2 处细分，semi_arid/arid 单列） | top5 组合占陆地 70%：Cp 13004、Cu 7611、Ca 7543、Au 5482、At 5221 | △（实际见分布表，计划预期按现行供需分档修正） |
 | E2 continental ≈ 0（t_range 全域 0–5.4 °C，构造性低于 25 °C 阈值） | continental 份额 0.00%，max t_range 23.53 °C | ✓ |
 | E3 water_stress 标记季节干旱区（deficit ≥ 0.5） | 陆地份额 47.7%；极值点见 §4 | ✓ |
 | E4 海洋 cell 供需轴全部 n/a（o 槽位） | 海洋 255 份额 100% | ✓ |

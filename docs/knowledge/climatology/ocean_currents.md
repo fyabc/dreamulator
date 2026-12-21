@@ -16,8 +16,10 @@
 u_surface ≈ 0.02 · |wind|,  direction = rotate(wind, ±45°·sign(φ))
 ```
 
-源码：`engine/climate_physics.py:ekman_current_direction()`（已实现、当前零引用——
-3A.3 的接入点）。
+快速核心用深度积分的 Ekman 输运计算洋流与上升流，实现在
+`frontend/src/climate-core/orogenOceanHeat.ts:ekmanTransport()`；Python 侧
+`engine/climate_physics.py:ekman_current_direction()` 保留表层偏转 45° 与 2% 流速的
+独立助手，未接入构建管线。
 
 ### 1.2 Sverdrup 平衡与西边界强化
 
@@ -154,17 +156,18 @@ L = |u|·τ —— 这是洋流对气候影响的距离标度，也是引擎 SST
 （洋流翻转周期 4 月–10 年不可预测，见
 乐意 Ajax《季风世界》EP1 视频分析）。
 
-对 dreamulator：稳态 EBM 无年际模态；最小可行版 = 风应力与温度梯度博弈的
-双驱动表层流 + 海峡水力学约束流（roadmap 3A.3）。
+对 dreamulator：稳态 EBM 无年际模态；快速核心用风应力驱动的 Stommel 流函数、
+Ekman 输运和混合层供热近似表层洋流，海峡水力学约束流仍是独立诊断与设计余量。
 
 ## 5. 与引擎的对应关系
 
 | 知识 | 引擎模块 / 计划 | 状态 |
 |------|----------------|------|
-| Ekman 偏转 45° / 流速 2% | `climate_physics.py:ekman_current_direction()` | ✅ 已实现、待接入 |
-| 西边界强化 / 沿岸热输送 | roadmap 3A.3 子任务表 | 📋 |
-| 上升流（东边界离岸风） | roadmap 3A.3 子任务表 | 📋 |
-| 海峡水力学约束流 | `map/ocean_circulation.py:detect_straits()`、`compute_strait_flux()`（已实现，未接入管线）；海平面敏感海峡诊断 `scripts/climate/diagnose_ocean_gateways.py` | 📋 设计 |
+| Ekman 输运（深度积分，风向偏 90°） | `frontend/src/climate-core/orogenOceanHeat.ts:ekmanTransport()` | ✅ 快速核心已接入 |
+| 表层 Ekman 偏转 45° / 流速 2% | `climate_physics.py:ekman_current_direction()` | 独立助手，未接入管线 |
+| 西边界强化 / 混合层供热 | `orogenOcean.ts:solveOrogenOcean()`、`orogenOceanHeat.ts:monthlyOceanHeating()` | ✅ 快速核心已接入 |
+| 上升流（沿岸与赤道离岸风） | `orogenOceanHeat.ts:coastalUpwellingGrid()` | ✅ 快速核心已接入 |
+| 海峡水力学约束流 | `map/ocean_circulation.py:detect_straits()`、`compute_strait_flux()`（独立诊断，未接入管线）；海平面敏感海峡诊断 `scripts/climate/diagnose_ocean_gateways.py` | 📋 设计 |
 | 海洋省份子省（WBC/EBC/GYRE…） | 3A.5 Phase 2，见 `ocean_provinces.md` | 📋 |
 | 热盐多稳态 / ENSO 时变 | 长期愿景（简化 GCM 之后） | ❌ |
 

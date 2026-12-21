@@ -48,6 +48,14 @@ _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 _CODE_ROOTS = ["src", "scripts", "tests", "frontend/src"]
 _CODE_SUFFIXES = {".py", ".ts", ".tsx", ".yaml", ".json"}
+_SKIP_PARTS = {
+    ".git",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+    "node_modules",
+}
 
 # Documented-planned forward references inside implemented docs (pipelines/).
 # These are symbols the design doc names but the engine hasn't implemented yet
@@ -172,6 +180,8 @@ def main() -> None:
         files = [base] if base.is_file() else sorted(base.rglob("*.md"))
         for p in files:
             rel = p.relative_to(root)
+            if any(part in _SKIP_PARTS for part in rel.parts):
+                continue
             if not args.include_history and _is_historical(rel):
                 skipped_total += 1
                 continue

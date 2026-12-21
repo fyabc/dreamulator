@@ -65,6 +65,9 @@ dreamulator/
 │   ├── astro/               # 天文 N 体与恒星诊断（rebound_*、diagnose_stellar_physics）
 │   ├── release/             # 发布与静态导出（publish_world_data、export_static）
 │   └── dev/                 # 开发工具（文档检查、profile_build、prepare_civmap_data）
+├── packages/
+│   ├── conlang/             # 独立子包：人造语言工具（自有文档与路线图）
+│   └── experiment-server/   # 可选研究包：轨道实验服务器（自有 README 与测试）
 ├── .github/
 │   └── workflows/
 │       └── deploy-pages.yml # GitHub Pages 自动部署
@@ -138,7 +141,7 @@ uv run mypy src/
 
 ### TypeScript 前端
 
-前端支持两种模式：**API 模式**（默认，需要后端）和**静态模式**（GitHub Pages，只读）。
+前端支持两种模式：**API 模式**（默认，需要后端）和**静态模式**（GitHub Pages，已发布世界只读）。
 
 ```bash
 cd frontend
@@ -155,7 +158,7 @@ npm run build
 # 导出世界数据为静态 JSON（静态模式前置步骤）
 npm run export
 
-# 构建静态站点（GitHub Pages，只读模式，base path 由 .env.static 控制）
+# 构建静态站点（GitHub Pages，静态模式，base path 由 .env.static 控制）
 npm run build:static
 
 # 本地预览静态构建结果（含导出，数据未变时改用下面两条跳过导出）
@@ -180,12 +183,13 @@ npm run lint
 > 静态构建写 `dist-static/`，API 构建写 `dist/`；`dreamulator serve` 只挂载 `dist/`。
 >
 > **静态模式**：`VITE_STATIC_MODE=true` 时前端读取预导出的 JSON（`scripts/release/export_static.py`），
-> 不依赖后端，但创建/删除/构建/验证/叙述等写操作不可用。
+> 不依赖后端。已发布世界只读；浏览器自建世界可在本地存储中新建、运行五层构建、试算、细化与备份，服务器写操作、正式分支管理与叙述不可用。
 > GitHub Pages 部署通过 `.github/workflows/deploy-pages.yml` 自动化。
 > 新增 API 端点/数据字段时的三文件同步义务见 `frontend/AGENTS.md`「静态导出同步」。
-> 新增或变更对外能力（命令、API、静态导出、界面流程）时，同步更新对应管线/用法文档、
-> `docs/design/pipelines/frontend/static-capability-matrix.md`、测试或 CDP 验证；每次发版前
-> 执行一次全量 `audit-doc` 并把快照登记到 `docs/design/audit-plan.md`。
+> 新增或变更对外能力（命令、API、静态导出、界面流程、教程步骤）时，同步更新对应管线/用法文档、
+> `docs/design/pipelines/frontend/static-capability-manifest.json`、由其生成的能力矩阵
+> `docs/design/pipelines/frontend/static-capability-matrix.md`、测试或 CDP 验证；每次发版前按
+> `docs/design/audit-plan.md` 执行一次全量 `/audit-doc` 并把快照登记到该台账。
 
 ### 项目技能
 

@@ -21,29 +21,32 @@ dreamulator/
 ├── src/dreamulator/             # Python 后端
 │   ├── models/                  # Pydantic 数据模型（layers、branch、stellar、world 等）
 │   ├── engine/                  # 模拟引擎（DAG pipeline）
-│   ├── map/                     # 地图子系统（栅格高度图 + Voronoi 语义网络）
+│   ├── map/                     # 地图子系统（球面 CVT 网格、地形管线与地图数据）
 │   ├── civmap/                  # 文明地图子系统（真实地球行政区划 + 架空领土涂色）
 │   ├── guard/                   # 守护轴：校验/审计/设定维护（与生成轴 engine 正交）
 │   ├── io/                      # 文件读写层（YAML loader、schema 生成）
 │   ├── api.py                   # FastAPI 应用（同时 serve 前端静态文件）
-│   ├── api_routes/              # API 路由模块（worlds、narrate、maps、civmap）
+│   ├── api_routes/              # API 路由模块（worlds、maps、civmap、narrate、climate_trials、guard、packs、refinement_repo、region_refinement）
 │   ├── branch_manager.py        # 分支 CRUD
 │   ├── resolver.py              # 层级数据解析器（分支继承链）
 │   ├── narrator.py              # AI 叙述后端（Claude API）
 │   ├── world_manager.py         # 世界 CRUD
 │   ├── cli.py                   # Typer CLI 入口
-│   ├── cli_climate.py           # climate 子命令组
+│   ├── cli_*.py                 # 数据、气候、导出、画布、星空、UCC 与播种等子命令
 │   └── utils/                   # 物理常量、单位换算、种子化 RNG
-├── scripts/                     # 开发/验证脚本（静态导出、气候验证、底图数据准备等）
-├── frontend/                    # TypeScript SPA（Vite + React + Three.js + Leaflet）
+├── scripts/                     # 按域组织的开发/验证/发布脚本（见 scripts/README.md）
+├── frontend/                    # TypeScript SPA（Vite + React + Three.js + CesiumJS + Leaflet，含 Pyodide 与 ONNX Runtime Web）
 │   └── src/
 │       ├── api/                 # API 客户端（API 模式 / 静态模式双客户端）
-│       ├── components/          # UI 组件（含 map/ 地图编辑器组件）
-│       ├── pages/               # 页面（首页、世界详情、地图/球面/文明地图查看器、帮助）
+│       ├── components/          # UI 组件（含 map/ 地图工作区组件）
+│       ├── pages/               # 页面（首页、世界详情、地图/球面/探索器/恒星系/天球/区域工作台等）
+│       ├── projects/            # 浏览器自建世界存储、构建产物与世界数据归档
 │       ├── stores/              # Zustand 状态管理
-│       └── viewers/             # 可视化器（3D 恒星系、3D 球面、2D 地图）
+│       ├── viewers/             # 可视化器（3D 恒星系、3D 球面、2D 地图、探索器、天球、区域细化面板）
+│       └── workers/             # 地表合成、瓦片与地形细化 Worker
 ├── packages/
-│   └── conlang/                 # 独立子包：人造语言工具（自有文档与路线图）
+│   ├── conlang/                 # 独立子包：人造语言工具（自有文档与路线图）
+│   └── experiment-server/       # 可选研究包：轨道实验服务器（自有 README 与测试）
 ├── .github/workflows/           # GitHub Actions（GitHub Pages 自动部署）
 ├── <私有工作区>/                # 作者私有的计划与实验数据，git 排除，不随仓库分发
 └── tests/                       # Python 测试
@@ -57,7 +60,7 @@ dreamulator/
 |------|------|
 | `models/` | Pydantic 数据模型：世界（`WorldConfig`）、分支元数据、层级定义、恒星系、地图数据模型等 |
 | `engine/` | 模拟引擎。每个引擎继承 `BaseEngine`，声明 `layer`、`requires`、`input_files`、`output_files`；`pipeline.py` 拓扑排序后按序执行。已实现：`astronomy`（含纯函数模块 `stellar_physics.py`，输出含 `system_catalog.yaml` 天体统一目录）、`geological`（封装地形管线）、`climate`（含纯函数模块 `climate_physics.py`）、`ecology`（群系、NPP 与可驯化标签）、`civilization`（宜居/农业评分与聚落生成）；`physical_inputs.py` 统一解析卫星感知物理参数 + `build_system_catalog()` 天体目录合并（stellar.yaml + planets.yaml，后者为共享字段权威），`satellite_dynamics.py` 纯函数提供卫星系统派生量（希尔几何/互希尔间距/稳定极限/同步轨道半径；k₂/Q、J2 类时标待参数 authored 后接入） |
-| `map/` | 地图子系统：CVT 网格生成、板块构造（Cortial 2019 时间演化）、地形合成、边界检测、地理锚定、气候模拟、栅格编解码、外部高度图导入、高程 truth 与地表核心、地图 CRUD + 分支继承。算法原理见 [geological-pipeline.md](pipelines/geology/geological-pipeline.md)，系统架构见 [map-system.md](pipelines/map/map-system.md)，地表核心见 [display-raster.md](pipelines/map/display-raster.md) |
+| `map/` | 地图子系统：CVT 网格生成、板块构造（Cortial 2019 时间演化）、地形合成、边界检测、地理锚定、气候快速核心适配、栅格编解码、外部高度图导入、高程 truth 与地表核心、区域细化仓库、地图 CRUD + 分支继承。算法原理见 [geological-pipeline.md](pipelines/geology/geological-pipeline.md)，系统架构见 [map-system.md](pipelines/map/map-system.md)，地表核心见 [display-raster.md](pipelines/map/display-raster.md) |
 | `civmap/` | 文明地图：真实地球国家/省份底图上的架空领土涂色与时间快照 |
 | `guard/` | 守护轴：校验、审计与设定维护（与生成轴 `engine/` 正交）。含事实上下文（扩展 `doc_render`）、几何/空间查询、过期检测、拷问编排。设计见 [harness.md](proposals/methodology/harness.md) |
 | `io/` | YAML 文件加载（支持分支继承链查找）和 JSON Schema 生成 |
@@ -65,29 +68,35 @@ dreamulator/
 | `resolver.py` | 层级数据解析器，沿分支继承链向上查找每层的实际数据来源（支持 `_inherit` 深度合并） |
 | `branch_manager.py` / `world_manager.py` | 分支与世界的 CRUD |
 | `narrator.py` | AI 叙述：读取结构化世界数据，经 Claude API 生成口语化描述 |
-| `cli.py` / `cli_climate.py` | Typer CLI（命令参考见 [../usage/cli.md](../usage/cli.md)） |
+| `cli.py` / `cli_*.py` | Typer CLI 入口与 climate、data、export、canvas、sky、UCC、explore-seeds 子命令（命令参考见 [../usage/cli.md](../usage/cli.md)） |
 | `utils/` | 物理常量、单位换算、种子化随机数生成器 |
 
 ### scripts/
 
-| 脚本 | 用途 |
+脚本按域分组；完整清单与每个分组的说明见 [scripts/README.md](../../scripts/README.md)。
+
+| 目录 | 用途 |
 |------|------|
-| `release/export_static.py` | 将世界数据导出为静态 JSON（GitHub Pages 静态模式前置步骤） |
-| `climate/validate_climate.py` | 气候验证 CLI 薄壳（实现在 `dreamulator.validate_climate`；zonal 加权 RMSE、Cohen's Kappa），见 [climate-validation.md](pipelines/climate/climate-validation.md) |
-| `earth/import_earth_elevation.py` | ETOPO1 导入 CLI 薄壳（实现在 `dreamulator.import_earth_elevation`） |
-| `climate/convert_koppen_map.py` | 转换 Beck et al. (2018) Köppen 参考数据 |
-| `dev/prepare_civmap_data.py` | 文明地图底图数据下载与预处理 |
-| `dev/generate_planet_heightmap.py` | 行星高度图生成工具（CVT 管线前的原型，见地形工作流文档） |
-| `dev/profile_build.py` | 构建性能剖析 + 基准 harness（见 [profiling.md](profiling.md)） |
+| `astro/` | 恒星物理与天文诊断（如 `diagnose_stellar_physics.py`） |
+| `climate/` | 气候验证（`validate_climate.py`，见 [climate-validation.md](pipelines/climate/climate-validation.md)）、诊断脚本与 Köppen 参考转换（`convert_koppen_map.py`） |
+| `earth/` | 真实地球高程、构造、水掩膜与气候导入（如 `import_earth_elevation.py`）及验证参考生成 |
+| `solar/` | 火星、月球、金星与土卫六参照天体的数据导入 |
+| `geology/` | 古地理重演、板块拓扑与地壳输运诊断 |
+| `media/` | 视频、Canvas 与 Blender 渲染及 QA 脚本 |
+| `release/` | 静态导出（`export_static.py`）、世界数据发布打包（`publish_world_data.py`）与浏览器细化模型导出 |
+| `dev/` | 文档与契约检查、构建剖析（`profile_build.py`，见 [profiling.md](profiling.md)）、文明地图底图（`prepare_civmap_data.py`）与高度图原型（`generate_planet_heightmap.py`） |
 
 ### frontend/src/
 
 | 目录 | 职责 |
 |------|------|
 | `api/` | REST API 客户端。`client.ts`（统一入口）、`staticClient.ts`（静态模式只读）、`civmapClient.ts`、`mode.ts`（模式检测） |
-| `components/` | 全局 UI 组件 + `map/` 地图编辑器组件（图层面板、配色、帮助内容） |
-| `pages/` | 页面：首页、世界信息/列表/详情、2D 地图查看器、3D 球面查看器、恒星系查看器、文明地图编辑器、帮助页 |
-| `viewers/` | 可视化器：3D 恒星系（Three.js，详见 [frontend-3d-viewer.md](frontend-3d-viewer.md)）、3D 球面地球（见 [pipelines/map-system.md](pipelines/map/map-system.md)）、2D 多投影地图（`viewers/map/`，GPU 地形渲染） |
+| `components/` | 全局 UI 组件 + `map/` 地图工作区组件（图层面板、配色、帮助内容） |
+| `pages/` | 页面：首页、世界列表/详情、2D 地图查看器、3D 球面查看器、恒星系与天球查看器、无缝探索器、区域工作台、文明地图编辑器、实验台、帮助与设置 |
+| `projects/` | 浏览器自建世界的 IndexedDB 项目库、构建产物、世界数据归档与起始模板 |
+| `viewers/` | 可视化器：3D 恒星系（Three.js，详见 [frontend-3d-viewer.md](frontend-3d-viewer.md)）、3D 球面与 2D 等距圆柱地图（`viewers/map/`，WebGL 槽位合成，见 [map-system.md](pipelines/map/map-system.md)）、CesiumJS 无缝探索器（`viewers/explore/`，见 [seamless-explorer.md](pipelines/map/seamless-explorer.md)）、天球（`viewers/sky/`）与区域细化面板（`viewers/packs/`） |
+| `climate-core/` / `td-core/` / `compute/` / `eps/` | 浏览器共享计算核心：快速气候、TD 窗口与配方、WebGPU 设备与 EPS 预览 |
+| `workers/` | 地表合成、瓦片加载与地形细化 Worker |
 | `stores/` | Zustand 全局状态管理 |
 
 ## 核心概念
@@ -137,7 +146,7 @@ input 下的 **Markdown 文档**（`*.md` 与 `design-notes/`）同样属于人�
 与「生成轴」（`engine/` 推演）正交的「守护轴」（校验 / 审计 / 设定维护）——防止世界设定与
 文档随演化静默漂移（silent drift / stale memory）。核心理念：**生成轴决定「能造出什么」，
 守护轴决定「造出的东西能不能信任」**。两个守护对象：**引擎代码**（[audit-plan.md](audit-plan.md)
-三波审计）与**世界设定**（设定维护工作流：拷问 → 补全 → 归档 → 过期检测）。设计总纲见
+审计波次与台账）与**世界设定**（设定维护工作流：拷问 → 补全 → 归档 → 过期检测）。设计总纲见
 [harness.md](proposals/methodology/harness.md)。
 
 - **事实上下文**：扩展 `doc_render.py` 渲染上下文至各层 `derived/*_summary.yaml`，作为
@@ -163,7 +172,7 @@ input 下的 **Markdown 文档**（`*.md` 与 `design-notes/`）同样属于人�
 | 模式 | 数据来源 | 写操作 | 适用场景 |
 |------|---------|--------|---------|
 | **API 模式**（默认） | FastAPI 后端 | 全部可用 | 本地开发、云服务器 |
-| **静态模式** | 预导出的静态 JSON + 浏览器本地世界（IndexedDB 与源私有文件系统） | 只写浏览器本地世界：新建世界、完整五层正式构建、气候试算、区域细化与备份；不写服务器 | GitHub Pages 等静态托管 |
+| **静态模式** | 预导出的静态 JSON + 浏览器本地世界（IndexedDB；OPFS 缓存合成观看产物） | 只写浏览器本地世界：新建世界、完整五层正式构建、气候试算、区域细化与备份；不写服务器 | GitHub Pages 等静态托管 |
 
 > **静态导出同步原则**：新增 API 端点或数据字段时，必须同步更新 `scripts/release/export_static.py`、
 > `frontend/src/api/staticClient.ts`、`frontend/src/api/client.ts` 三处，否则静态部署后功能缺失。
@@ -192,7 +201,7 @@ Dreamulator 的核心是一套 Python 引擎与数据契约。CLI、本地前端
 
 1. **每个引擎只维护一份实现**：CLI 与 API 直接运行 Python 构建管线，浏览器工作线程通过 Pyodide 运行同一个管线。三端共用 TypeScript 快速气候核心，输入、结果和数据格式由共用管线衔接。
 2. **单一界面代码库**：Vite/React 通过静态模式标志与构建变量切换能力，不维护两套界面。
-3. **显式能力边界**：新增功能标注「本机完整 / 浏览器预览 / 静态只读」，界面直接说明当前端能做什么、不能做什么。
+3. **显式能力边界**：新增功能按三端能力矩阵标明可计算、预导出、浏览器本地写入或显式降级，界面直接说明当前端能做什么、不能做什么。
 4. **桌面端是外壳**：将来若需要完全离线分发，用 Tauri 或 PyInstaller 打包 `dreamulator serve` 与已构建的前端，复用本地服务，不新增界面代码。
 5. **导出契约先行**：跨端迁移依赖 JSON schema、msgpack 与数据包版本；静态导出与本地构建保持同一数据口径。
 
@@ -206,12 +215,12 @@ Dreamulator 的核心是一套 Python 引擎与数据契约。CLI、本地前端
 
 ### 地图子系统
 
-行星地图采用**栅格高度图 + Voronoi 语义网络**混合表示：CVT 球面网格承载语义数据
-（板块、气候、生态），最终可视化时投影为 2D 栅格。设计文档：
+行星地图采用**球面 CVT 网格 + 派生栅格**的分工：CVT 球面网格承载语义数据
+（板块、气候、生态），等距圆柱栅格用于交换、展示与区域链入口。设计文档：
 
-- [geological-pipeline.md](pipelines/geology/geological-pipeline.md) — 12 阶段地形生成管线技术参考（算法原理、数学公式、论文解读）
+- [geological-pipeline.md](pipelines/geology/geological-pipeline.md) — 七阶段地形生成管线技术参考（算法原理、数学公式、论文解读）
 - [data-model.md](data-model.md) — 世界数据模型入口（目录、产物、分辨率阶梯、权威与派生）
-- [map-system.md](pipelines/map/map-system.md) — 地图系统架构（数据模型、多投影 GPU 渲染、API 端点）
+- [map-system.md](pipelines/map/map-system.md) — 地图系统架构（CVT 网格、高程语义、2D/3D 渲染、图层与 API）
 - [display-raster.md](pipelines/map/display-raster.md) — 地表核心（高程 truth 机器、卫星配色公式与浏览器合成 parity）
 - [climate-pipeline.md](pipelines/climate/climate-pipeline.md) — 气候引擎实现架构（模块、执行顺序、各阶段物理）
 - [climate-validation.md](pipelines/climate/climate-validation.md) — 真实地球数据验证方法

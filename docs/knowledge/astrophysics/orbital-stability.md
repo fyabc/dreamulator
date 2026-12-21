@@ -10,9 +10,10 @@
 无法描述多体系统的真实演化。当世界含**共振链**、**紧密轨道卫星**、**长期摄动**时，
 仅凭开普勒根数判断「系统稳不稳定」是危险的——需要 N-body 数值积分来验证。
 
-dreamulator 用 REBOUND（Rein & Liu 2012）做这件事。脚本 `scripts/astro/rebound_nbody.py`
-是完整验证工具：直读目标世界 `stellar.yaml`（轨道要素 + 质量/半径/自转倾角），
-支持 J2 长期摄动与常数 Q 潮汐 e 阻尼算子（Lie 分裂）。**卫星系统的物理判据**
+dreamulator 用 REBOUND（Rein & Liu 2012）做 N-body 验证；现行长期稳定性认证由
+`packages/experiment-server` 承担。归档脚本 `scripts/astro/rebound_nbody.py` 的接口记录
+覆盖目标世界 `stellar.yaml` 读取（轨道要素 + 质量/半径/自转倾角）、J2 长期摄动与常数 Q
+潮汐 e 阻尼算子（Lie 分裂）。**卫星系统的物理判据**
 （互希尔间距、恒星潮汐极限、共振链冷启动陷阱、潮汐自洽核算）见姊妹篇
 [satellite_system_stability.md](satellite_system_stability.md)。
 
@@ -20,7 +21,7 @@ dreamulator 用 REBOUND（Rein & Liu 2012）做这件事。脚本 `scripts/astro
 
 已退役的 `scripts/astro/rebound_nbody.py` 曾提供落地构型判定（IAS15 20 kyr + MEGNO）、
 10 yr 健全性对照、θ₁×θ₂ 共振相位扫描（36 点 × 300 yr）、J2 进动/潮汐阻尼算子与自定义
-时长。现行认证工具与用法见 `packages/experiment-server/README.md`。
+时长。现行认证工具与用法见 [experiment-server](../../../packages/experiment-server/README.md)。
 
 依赖在 `pyproject.toml` 的 `dev` extra（`rebound>=4.0`），`uv sync --all-extras` 安装，
 **不是**默认运行时依赖。REBOUND 5.x API 与数值方法教训（WHFast 对卫星系统无效、
@@ -31,13 +32,12 @@ additional_forces 不可靠等）见 satellite_system_stability.md §7。
 REBOUND 默认单位：`G=1`，长度 AU、质量 M☉、时间 yr。质量换算 `M⊕ = 3.003×10⁻⁶ M☉`
 （脚本里的 `MEARTH_MSUN` 常量）。
 
-### 怎么改成别的世界
+### 归档脚本的接口记录
 
-脚本直读 `stellar.yaml`：`load_system()` 联结 `orbits`（要素）与 `bodies`
-（mass_earth / radius_km / axial_tilt_deg），`build_landed_system()` 按 yaml 逐体
-构建**真实构型**（含 mean_anomaly_epoch_deg——不再有硬编码要素）。`_STELLAR_YAML_RELPATH`
-指向演示世界，其他世界改此常量或给 `load_system(yaml_path=...)` 传路径。
-卫星经 `primary=` 绕行星；角度从 yaml 的度自动转弧度。
+`load_system()` 联结 `orbits`（要素）与 `bodies`（mass_earth / radius_km / axial_tilt_deg），
+`build_landed_system()` 按 YAML 逐体构建真实构型（含 `mean_anomaly_epoch_deg`）。`_STELLAR_YAML_RELPATH`
+指向演示世界，其他世界通过 `load_system(yaml_path=...)` 传入路径。
+卫星经 `primary=` 绕行星；角度从 YAML 的度自动转弧度。
 
 报告用 `p.orbit(primary=...)` 取轨道根数——**REBOUND 5.x 里 `orbit` 是方法**，要显式传
 `primary`（行星相对恒星、卫星相对母星），否则默认相对质心会算出错的根数。

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.dev.check_docs import CHECKS, deprecated_copy_issues, hygiene_issues
+from scripts.dev.check_docs import CHECKS, SCOPES, deprecated_copy_issues, hygiene_issues
 
 PROPOSALS = "docs/design/proposals/climate"
 PIPELINES = "docs/design/pipelines/climate"
@@ -75,10 +75,11 @@ def test_check_docs_covers_usage_and_full_public_scope() -> None:
         "docs/design/roadmap.md",
         "docs/worldbuilding",
         "docs/ucc",
-        "packages/conlang/docs",
+        "packages",
         ".agents/skills",
     ):
         assert scope in broad
+    assert ".agents/skills" in SCOPES
 
 
 def test_changed_docs_reject_historical_wording_but_allow_archives(repo: tuple[Path, str]) -> None:
@@ -90,6 +91,15 @@ def test_changed_docs_reject_historical_wording_but_allow_archives(repo: tuple[P
     _write(root, "docs/design/audit/wave99.md", "# 审计\n\n该流程已修正，旧值不再使用。\n")
     assert hygiene_issues(root, base) == [
         f"{PIPELINE}:3: 新增的公开文档含历史表述「此前」，请写当前设定（历史留在 git/CHANGELOG）"
+    ]
+
+
+def test_skill_documents_are_in_changed_text_scope(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    path = ".agents/skills/example/SKILL.md"
+    _write(root, path, "# 技能\n\n这个流程此前采用旧参数。\n")
+    assert hygiene_issues(root, base) == [
+        f"{path}:3: 新增的公开文档含历史表述「此前」，请写当前设定（历史留在 git/CHANGELOG）"
     ]
 
 
