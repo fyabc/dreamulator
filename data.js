@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797880794551,
+  "lastUpdate": 1797883434995,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1852,6 +1852,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0005351894096580266",
             "extra": "mean: 88.87469040000013 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "769d2eb3ad61cd549e334d36a63f4bb517d1ef9a",
+          "message": "chore: bump version 1.6.1 → 1.7.0\n\nRelease settlements phase 1A/1B with global and region overlays, explorer real sky and ground detail core, settings search with parameter panel and tutorial expansion, unified multi-end sky/galaxy/settlement artifacts and browser five-layer builds, contract verification gates, and the interlude cleanup.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-22T04:02:47+08:00",
+          "tree_id": "236169eff4e2755ccd530b25196200e0a2c52eaf",
+          "url": "https://github.com/fyabc/dreamulator/commit/769d2eb3ad61cd549e334d36a63f4bb517d1ef9a"
+        },
+        "date": 1797883434490,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 4.572751241031622,
+            "unit": "iter/sec",
+            "range": "stddev: 0.1607990978522355",
+            "extra": "mean: 218.6867264999961 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.4868953051893,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6433858802623377",
+            "extra": "mean: 402.10780000000074 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 77.18619635403357,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0001223273768679064",
+            "extra": "mean: 12.955684400009204 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 13.070532091454435,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00019757510229603586",
+            "extra": "mean: 76.50797939999734 msec\nrounds: 5"
           }
         ]
       }
