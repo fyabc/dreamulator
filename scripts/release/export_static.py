@@ -34,7 +34,6 @@ import contextlib
 import json
 import shutil
 import sys
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -63,8 +62,8 @@ from dreamulator import doc_render  # noqa: E402
 from dreamulator.civmap.manager import CivMapManager  # noqa: E402
 from dreamulator.climate_trial import (  # noqa: E402
     BROWSER_TRIAL_MAX_CELLS,
-    TrialForcing,
     TrialUnavailableError,
+    browser_trial_manifest,
     resolve_trial_source,
 )
 from dreamulator.engine.sky_background import enrich_sky_background  # noqa: E402
@@ -395,18 +394,8 @@ def _export_browser_trial(
                 sample_legacy_land_elevation(trial_mesh, terrain)
                 prepared = trial_mesh
         mesh_name = MESH_FILENAME if same_mesh and prepared is None else "climate_trial_mesh.bin"
-        config = asdict(source.config)
-        forcing = TrialForcing.from_config(source.config).model_dump(mode="json")
-        co2 = source.co2_mole_fraction
         ready = json.dumps(
-            {
-                **manifest,
-                "cells": cells,
-                "mesh": mesh_name,
-                "forcing": forcing,
-                "config": config,
-                **({"co2MoleFraction": co2} if co2 is not None else {}),
-            },
+            browser_trial_manifest(source, cells=cells, mesh=mesh_name),
             allow_nan=False,
             separators=(",", ":"),
         )

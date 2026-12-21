@@ -45,7 +45,7 @@
 
 | 编号 | 位置 | 开放问题 | 现状 |
 |---|---|---|---|
-| OPEN-1 | `docs/design/proposals/frontend/static-capability-matrix.md` 与 `browser-playground.md` | 模板浏览器世界的气候试算/EPS 目前仍走高度图专用输入，未读取已构建网格；范围应限定为高度图世界还是扩展试算入口到已构建模板网格？ | 矩阵与死端清单暂按「高度图世界可用、模板世界待接入」记录。 |
+| OPEN-1 | `docs/design/proposals/frontend/static-capability-matrix.md` 与 `browser-playground.md` | 模板浏览器世界的气候试算/EPS 目前仍走高度图专用输入，未读取已构建网格；范围应限定为高度图世界还是扩展试算入口到已构建模板网格？ | 已解决：已构建的模板与高度图浏览器世界统一读取 `resolve_trial_source` 生成的 `maps/<planet>/climate_trial.json` 与构建地质网格，试算和 EPS 与 API 共用解析输入；未构建的高度图世界保留原始高程生成路径。 |
 | OPEN-2 | `docs/design/proposals/civilization/city-generation.md` 与代码 | 计划记录称 G4 一期 B 本机部分已补齐，但当前分支聚落分配代码只实现一期 A（`settlement_allocation.py` 注明 phase 1A）；需确认二期街区/1B 实测水源的边界与任务状态是否在别处实现。 | 文档与代码按一期 A 对齐，待作者裁决。 |
 | OPEN-3 | `docs/design/proposals/frontend/development-workbench.md` | 「浏览器全层构建」一词同时可指浏览器自建世界的正式五层构建（已实现）与开发工作台按层开发结果来源切换（待实现）；本轮已拆分表述，后续计划需保持区分。 | 已拆分，待后续阶段确认。 |
 | OPEN-4 | `docs/design/pipelines/geology/geological-pipeline.md` 与 `terrain_pipeline.py` | 旧地形 `climate` 阶段选择现在明确抛错；是否需要兼容别名或保持永久拒绝？文档已按七阶段更新。 | 文档已修，兼容策略 OPEN。 |

@@ -30,7 +30,7 @@ EPS 地图试算和诊断探针共用浏览器的 WebGPU 适配器选择逻辑�
 
 观测参照世界的主干只展示参照数据。实验台在该范围显示切换分支的说明，模型分支才可作为 EBM 或 EPS 试算的入口。地图和球面在桌面共用一个右栏位置，参数实验台打开后接替指标面板。窄屏在地图下方为实验台保留空间。 [试算入口](../../../../frontend/src/pages/MapWorkbenchRoute.tsx) · [共用侧栏](../../../../frontend/src/components/map/MapInspectorFields.tsx)
 
-浏览器从高度图创建的世界可以直接试算。静态客户端从创建快照中读取恒星轨道、已保存的天体输入和大气组成，地图将导入的高程交给运行器。在该路径中，CO₂ 取自大气组成，缺项按零处理。 [浏览器世界输入](../../../../frontend/src/projects/browserWorldOverview.ts)
+已构建的浏览器世界（高度图或模板）直接从构建产物读取 `maps/<planet>/climate_trial.json` 中的物理输入与地质网格，与 API 的解析路径一致。未构建的高度图世界可以在快速试算中由创建快照组装输入，静态客户端从创建快照读取恒星轨道、已保存的天体输入和大气组成，地图将导入的高程交给运行器；该路径的 CO₂ 取自大气组成，缺项按零处理。EPS 在已构建世界优先使用构建清单的物理输入，缺少清单时退回恒星系目录来源。 [浏览器试算来源](../../../../frontend/src/projects/browserTrialSource.ts) · [浏览器世界输入](../../../../frontend/src/projects/browserWorldOverview.ts)
 
 ## 一个组合时间步
 

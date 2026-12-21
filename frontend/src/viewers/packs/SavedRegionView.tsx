@@ -42,7 +42,7 @@ export default function SavedRegionView({ projectId, layerId, branch }: {
   const backLabel = projectId ? t('backToData') : map('packs.entry.openWorlds')
 
   if (layer && source) return <SavedElevationMap projectId={projectId} layer={layer} source={source} branch={branch}
-    browserWorld={project.data?.creationSnapshot && project.data.creationKind !== 'starter' ? true : undefined}
+    browserWorld={project.data?.creationSnapshot && (project.data.creationKind !== 'starter' || project.data.build) ? true : undefined}
     backTo={backTo} backLabel={backLabel} />
 
   return <RegionMapWorkspace backTo={backTo} backLabel={backLabel} backRef={focusReturn}>

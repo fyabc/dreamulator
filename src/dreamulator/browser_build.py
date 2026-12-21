@@ -8,6 +8,12 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from dreamulator.climate_trial import (
+    BROWSER_TRIAL_MAX_CELLS,
+    TrialUnavailableError,
+    browser_trial_manifest,
+    resolve_trial_source,
+)
 from dreamulator.engine import get_all_engines
 from dreamulator.engine.climate import ClimateEngine
 from dreamulator.engine.pipeline import run_pipeline
@@ -24,6 +30,41 @@ if TYPE_CHECKING:
 
     from dreamulator.engine.progress import PipelineEvent
     from dreamulator.map.fast_climate import FastGridSolver
+
+
+def write_browser_trial(world: Path, planet: str, map_metadata: dict[str, object]) -> None:
+    """Write the trial inputs the static browser client reads for a built planet."""
+    planet_dir = world / "maps" / planet
+    manifest: dict[str, object] = {"version": 1}
+    try:
+        source = resolve_trial_source(world, planet, None)
+        manifest["climateInput"] = source.physical_input().model_dump(by_alias=True)
+        manifest["worldParameters"] = source.world_parameters().model_dump(mode="json")
+        cells = map_metadata.get("voronoi_num_cells")
+        if not isinstance(cells, int) or isinstance(cells, bool) or cells < 1:
+            from dreamulator.map.export import load_cvt_mesh
+
+            cells = int(load_cvt_mesh(source.mesh_path)["num_cells"])
+        if cells > BROWSER_TRIAL_MAX_CELLS:
+            raise TrialUnavailableError("browser_grid_limit")
+        try:
+            mesh = source.mesh_path.relative_to(planet_dir).as_posix()
+        except ValueError:
+            try:
+                mesh = source.mesh_path.resolve().relative_to(planet_dir.resolve()).as_posix()
+            except ValueError as error:
+                raise TrialUnavailableError("build_mesh") from error
+        ready = json.dumps(
+            browser_trial_manifest(source, cells=cells, mesh=mesh),
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+    except TrialUnavailableError as error:
+        ready = json.dumps({**manifest, "reason": str(error)})
+    except (OSError, TypeError, ValueError, KeyError):
+        ready = json.dumps({**manifest, "reason": "build_inputs"})
+    planet_dir.mkdir(parents=True, exist_ok=True)
+    (planet_dir / "climate_trial.json").write_text(ready, encoding="utf-8")
 
 
 def build_world(
@@ -76,5 +117,7 @@ def build_world(
     metadata = {}
     for planet in config.planet_ids:
         if result_metadata := maps.get_map_metadata_result(planet):
-            metadata[planet] = result_metadata
+            map_metadata = {**result_metadata, "browser_heightmap": True}
+            metadata[planet] = map_metadata
+            write_browser_trial(world, planet, map_metadata)
     return json.dumps(metadata, allow_nan=False)

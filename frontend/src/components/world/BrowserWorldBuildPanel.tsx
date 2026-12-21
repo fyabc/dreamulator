@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { buildPlanKey, type BuildJob, type BuildStage } from '../../api/buildJobs'
+import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
 import { maxWorldGridCells, worldParametersKey } from '../../api/worldParameters'
 import type { LocalProject } from '../../projects/elevationProject'
 import { projectsKey } from '../../projects/projectStore'
@@ -94,6 +95,8 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
         queryClient.invalidateQueries({ queryKey: projectsKey }),
         queryClient.invalidateQueries({ queryKey: worldParametersKey(project.id, null) }),
         queryClient.invalidateQueries({ queryKey: buildPlanKey(project.id, null) }),
+        queryClient.invalidateQueries({ queryKey: climateInputKey(project.id) }),
+        queryClient.invalidateQueries({ queryKey: climateTrialOptionsKey(project.id) }),
         ...['mapPlanets', 'systemCatalog', 'climate', 'ecology'].map(key =>
           queryClient.invalidateQueries({ queryKey: [key, project.id] })),
       ])

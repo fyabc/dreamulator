@@ -9,10 +9,15 @@ export type BrowserHeightmapMapping =
   | { mode: 'threshold'; sea_level: number; max_m: number; seafloor_m: number
       curve: 'linear' | 'gamma'; gamma: number }
 
+export type BrowserEbmMesh =
+  | string
+  | { image: Blob; name: string; sha256: string; mapping: BrowserHeightmapMapping }
+  | { file: Blob }
+
 export interface BrowserEbmRequest {
   runtime: string
   solver: string
-  mesh: string | { image: Blob; name: string; sha256: string; mapping: BrowserHeightmapMapping }
+  mesh: BrowserEbmMesh
   cells: number
   forcing: Partial<ClimateTrialForcing>
   config: Record<string, unknown>
@@ -66,6 +71,9 @@ self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
     if (typeof request.mesh === 'string') {
       send({ progress: { stage: 'reading' } })
       py.FS.writeFile('/mesh.bin', await resource(request.mesh))
+    } else if ('file' in request.mesh) {
+      send({ progress: { stage: 'reading' } })
+      py.FS.writeFile('/mesh.bin', new Uint8Array(await request.mesh.file.arrayBuffer()))
     } else {
       send({ progress: { stage: 'browserMesh' } })
       py.FS.writeFile('/elevation.png', new Uint8Array(await request.mesh.image.arrayBuffer()))
@@ -114,7 +122,7 @@ compute_trial(
     send({ progress: { stage: 'loading' } })
     const read = (name: string) => new Uint8Array(py.FS.readFile(`/result/${name}`)).buffer
     let terrain: ArrayBuffer | undefined
-    if (typeof request.mesh !== 'string') {
+    if (typeof request.mesh !== 'string' && 'image' in request.mesh) {
       py.globals.set('native_key', request.mesh.sha256)
       await py.runPythonAsync(`
 from dreamulator.map.export import MESH_FILENAME

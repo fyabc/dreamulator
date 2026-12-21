@@ -116,6 +116,80 @@ def test_browser_trial_does_not_enable_reference_anchor(export_static: Any, tmp_
     }
 
 
+def test_browser_build_trial_manifest_matches_static_export(
+    export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator import browser_build
+
+    world = tmp_path / "world"
+    planet = "planet_gaia"
+    mesh = world / "maps" / planet / "mesh" / "cvt_mesh.msgpack.gz"
+    mesh.parent.mkdir(parents=True)
+    mesh.write_bytes(b"mesh")
+    source = TrialSource(
+        TerrainPipelineConfig(axial_tilt_deg=31.0, greenhouse_warming_K=12.0),
+        mesh,
+        co2_mole_fraction=0.0004,
+    )
+    monkeypatch.setattr(browser_build, "resolve_trial_source", lambda *_args: source)
+    monkeypatch.setattr(export_static, "resolve_trial_source", lambda *_args: source)
+    browser_build.write_browser_trial(world, planet, {"voronoi_num_cells": 18032})
+    built = json.loads((world / "maps" / planet / "climate_trial.json").read_text(encoding="utf-8"))
+    output = tmp_path / "static"
+    output.mkdir()
+    export_static._export_browser_trial(world, planet, None, output, mesh, 18032)
+    exported = json.loads((output / "climate_trial.json").read_text(encoding="utf-8"))
+    assert built["mesh"] == "mesh/cvt_mesh.msgpack.gz"
+    assert exported["mesh"] == "cvt_mesh.msgpack.gz"
+    assert {key: value for key, value in built.items() if key != "mesh"} == {
+        key: value for key, value in exported.items() if key != "mesh"
+    }
+
+
+def test_browser_build_trial_manifest_reports_blockers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator import browser_build
+    from dreamulator.climate_trial import TrialUnavailableError
+
+    world = tmp_path / "world"
+    planet = "planet_gaia"
+    mesh = world / "maps" / planet / "mesh" / "cvt_mesh.msgpack.gz"
+    manifest = world / "maps" / planet / "climate_trial.json"
+
+    def unavailable(*_args: object) -> TrialSource:
+        raise TrialUnavailableError("build_mesh")
+
+    monkeypatch.setattr(browser_build, "resolve_trial_source", unavailable)
+    browser_build.write_browser_trial(world, planet, {"voronoi_num_cells": 123})
+    assert json.loads(manifest.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "reason": "build_mesh",
+    }
+
+    source = TrialSource(TerrainPipelineConfig(), mesh)
+    monkeypatch.setattr(browser_build, "resolve_trial_source", lambda *_args: source)
+    browser_build.write_browser_trial(
+        world, planet, {"voronoi_num_cells": BROWSER_TRIAL_MAX_CELLS + 1}
+    )
+    assert json.loads(manifest.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "reason": "browser_grid_limit",
+        "climateInput": source.physical_input().model_dump(by_alias=True),
+        "worldParameters": source.world_parameters().model_dump(mode="json"),
+    }
+
+    def broken(*_args: object) -> TrialSource:
+        raise ValueError("broken source")
+
+    monkeypatch.setattr(browser_build, "resolve_trial_source", broken)
+    browser_build.write_browser_trial(world, planet, {"voronoi_num_cells": 123})
+    assert json.loads(manifest.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "reason": "build_inputs",
+    }
+
+
 def test_legacy_trial_exports_projection_heights_without_replacing_displayed_mesh(
     export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

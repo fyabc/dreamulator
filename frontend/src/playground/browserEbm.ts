@@ -27,7 +27,7 @@ export function startBrowserEbm(request: BrowserEbmRequest, signal: AbortSignal,
     id, state: 'running', stage: 'browserRuntime', cells: request.cells, months_done: null,
     months_total: null, moisture_pass: null, elapsed_seconds: 0, stage_seconds: 0, error: null,
     solver: 'orogen',
-    ...(typeof request.mesh !== 'string' && { builds_mesh: true }),
+    ...(typeof request.mesh !== 'string' && 'image' in request.mesh && { builds_mesh: true as const }),
   }
   const startedAt = performance.now()
   const entry: BrowserJob = { job, startedAt, stageAt: startedAt, scope }

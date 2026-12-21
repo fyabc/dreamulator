@@ -96,7 +96,8 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const restoreEps = inMap && !saved && !fastBusy && ((labOpen && epsSelected) ||
     (mode === 'trial' && !ebmResult && search.get('trialEngine') !== 'ebm'))
   const eps = useOurEpsDemo(epsRequested && !referenceOnly && Boolean(branch || worldMeta ||
-    (browserWorld && hasProjectHeightmap(browserWorld))), world && planet ? JSON.stringify([world, planet, branch]) : null,
+    (browserWorld && (Boolean(browserWorld.build) || hasProjectHeightmap(browserWorld)))),
+    world && planet ? JSON.stringify([world, planet, branch]) : null,
     epsSource, restoreEps)
   const parametersLocked = fastBusy || eps.runLocked
   const activeTrials = parametersLocked || (eps.active && Boolean(eps.result)) || Boolean(ebmResult && !saved)

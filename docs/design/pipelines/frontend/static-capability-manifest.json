@@ -68,26 +68,34 @@
     {
       "id": "climate-lab",
       "name": "气候实验台",
-      "static": "可（发布世界与浏览器自建高度图世界 ≤20 万格；模板世界待接入已构建网格，OPEN）",
+      "static": "可（发布世界与浏览器自建的模板和高度图世界 ≤20 万格；已构建世界读取构建网格与解析输入，未构建的高度图世界可由原始高程生成试算网格）",
       "api": "可",
       "cli": "可",
-      "notes": "TS 快速气候核心 + Pyodide 网格；存分支/采纳仅 API",
+      "notes": "TS 快速气候核心 + Pyodide 网格；浏览器构建清单与 API 共用 resolve_trial_source；存分支/采纳仅 API",
       "ui": ["map2d", "map3d", "lab", "data"],
       "files": [
         "frontend/src/playground/EbmClimateLab.tsx",
         "frontend/src/playground/ebm.worker.ts",
         "frontend/src/api/climateTrials.ts",
-        "src/dreamulator/api_routes/climate_trials.py"
+        "frontend/src/projects/browserTrialSource.ts",
+        "src/dreamulator/api_routes/climate_trials.py",
+        "src/dreamulator/browser_build.py"
       ],
       "static_evidence": [
         "frontend/src/playground/EbmClimateLab.tsx",
         "frontend/src/playground/ebm.worker.ts",
-        "frontend/src/api/staticClient.ts"
+        "frontend/src/projects/browserTrialSource.ts",
+        "frontend/src/api/staticClient.ts",
+        "src/dreamulator/browser_build.py"
       ],
       "tests": [
         "frontend/src/playground/temperatureDraft.test.ts",
         "frontend/src/playground/temperaturePreview.test.ts",
-        "tests/test_api/test_climate_trials.py"
+        "frontend/src/playground/browserEbm.test.ts",
+        "frontend/src/projects/browserTrialSource.test.ts",
+        "frontend/src/api/staticClientBrowserTrial.test.ts",
+        "tests/test_api/test_climate_trials.py",
+        "tests/test_export_static.py"
       ],
       "static_client": [
         "getClimateTrialInputs",

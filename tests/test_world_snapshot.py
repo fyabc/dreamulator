@@ -122,6 +122,52 @@ def test_browser_build_checks_the_authored_grid_limit(
     assert not (world / "maps").exists()
 
 
+def test_browser_build_marks_maps_and_writes_trial_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from types import SimpleNamespace
+
+    from dreamulator import browser_build
+    from dreamulator.climate_trial import TrialSource
+    from dreamulator.map.pipeline_types import TerrainPipelineConfig
+
+    world = WorldManager(tmp_path).create_world("browser-world", template="earthlike", seed=42)
+    planet = "planet_gaia"
+    mesh = world / "maps" / planet / "mesh" / "cvt_mesh.msgpack.gz"
+    mesh.parent.mkdir(parents=True)
+    mesh.write_bytes(b"mesh")
+    (world / "maps" / planet / "map.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "planet_id": planet,
+                "width": 128,
+                "height": 64,
+                "voronoi_num_cells": 321,
+            }
+        ),
+        encoding="utf-8",
+    )
+    source = TrialSource(TerrainPipelineConfig(axial_tilt_deg=28.0), mesh)
+    monkeypatch.setattr(browser_build, "resolve_trial_source", lambda *_args: source)
+
+    def fake_pipeline(*_, **__):
+        return [
+            SimpleNamespace(success=True, engine_name=name, warnings=[])
+            for name in ("astronomy", "geological", "climate", "ecology", "civilization")
+        ]
+
+    monkeypatch.setattr(browser_build, "run_pipeline", fake_pipeline)
+    maps = json.loads(build_world(world, fake_pipeline, lambda _: None, 200_000))
+    assert maps[planet]["browser_heightmap"] is True
+    manifest = json.loads(
+        (world / "maps" / planet / "climate_trial.json").read_text(encoding="utf-8")
+    )
+    assert manifest["cells"] == 321
+    assert manifest["mesh"] == "mesh/cvt_mesh.msgpack.gz"
+    assert manifest["forcing"]["axial_tilt_deg"] == 28.0
+
+
 def test_invalid_starter_template_does_not_leave_a_world(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

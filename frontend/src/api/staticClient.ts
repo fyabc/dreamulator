@@ -16,11 +16,11 @@ import type { StarterFiles, StarterSettings, StarterTemplate } from '../projects
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
 import type { WorldBranch } from './worldBranches'
 import type { ParameterDefaults } from '../projects/worldParameters'
-import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialParameters, MapClimateInputs } from './climateTrials'
+import type { ClimateTrialForcing, ClimateTrialOptions, MapClimateInputs } from './climateTrials'
 import { fastClimateBlocker } from './climateSupport'
-import type { BrowserEbmSource } from '../playground/browserEbm'
-import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
+import { secondsPerClimateDay } from '../climate-core/climateInput'
 import type { HeightmapWorld } from '../projects/heightmapWorld'
+import { browserBuildClimateSource, browserTrialSource, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
@@ -67,7 +67,7 @@ function browserHeightmap(id: string) {
   return load
 }
 
-async function browserHeightmapClimateSource(world: string, planet: string, branch: string | null) {
+async function browserHeightmapClimateSource(world: string, planet: string, branch: string | null): Promise<BrowserTrialSource> {
   const { heightmapPlanet, heightmapEbmSource } = await import('../projects/heightmapWorld')
   const input = !branch && planet === heightmapPlanet ? await browserHeightmap(world) : null
   if (!input) throw new Error('browser_unavailable')
@@ -77,7 +77,24 @@ async function browserHeightmapClimateSource(world: string, planet: string, bran
     tiltDeg: body?.physical?.axial_tilt_deg ?? input.params.tiltDeg,
     rotationDays: body?.physical?.rotation_period_days ?? input.params.rotationDays,
     albedo: body?.physical?.albedo ?? input.params.albedo }
-  return heightmapEbmSource({ ...input, params }, body?.atmosphere, body?.physical)
+  const source = heightmapEbmSource({ ...input, params }, body?.atmosphere, body?.physical)
+  return { ...source, worldParameters: {
+    axial_tilt_deg: source.forcing.axial_tilt_deg, rotation_period_days: source.forcing.rotation_period_days,
+  } }
+}
+
+async function browserProjectClimateSource(project: Awaited<ReturnType<typeof browserProject>>, world: string,
+  planet: string, branch: string | null): Promise<BrowserTrialSource> {
+  if (!project || branch) throw new Error('browser_unavailable')
+  if (project.build) {
+    const built = await browserBuildClimateSource(project.build, planet)
+    if (built) return built
+  }
+  const { heightmapPlanet } = await import('../projects/heightmapWorld')
+  if (project.creationKind !== 'starter' && planet === heightmapPlanet) {
+    return browserHeightmapClimateSource(world, planet, branch)
+  }
+  throw new Error('build_inputs')
 }
 
 async function publishedClimateSource(world: string, planet: string, branch: string | null, signal?: AbortSignal) {
@@ -88,8 +105,7 @@ async function publishedClimateSource(world: string, planet: string, branch: str
     return null
   }
   if (!response.ok) throw new Error('browser_source')
-  const data = await response.json() as { version: number; climateInput?: ClimateInput; worldParameters?: ClimateTrialParameters } &
-    ((BrowserEbmSource & { mesh: string }) | { reason: string })
+  const data = await response.json() as BrowserTrialManifest
   if (data.version !== 1) return null
   // Older exports keep the planet settings in planets.json.
   if (!data.worldParameters) {
@@ -110,24 +126,21 @@ async function publishedClimateSource(world: string, planet: string, branch: str
   return { data, directory }
 }
 
-async function browserEbmSource(world: string, planet: string, branch: string | null, signal?: AbortSignal): Promise<
-  BrowserEbmSource & { worldParameters?: ClimateTrialParameters }
-> {
+async function browserEbmSource(world: string, planet: string, branch: string | null, signal?: AbortSignal): Promise<BrowserTrialSource> {
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined' || typeof DecompressionStream === 'undefined') {
     throw new Error('browser_incompatible')
   }
-  if (await browserProject(world)) {
-    const source = await browserHeightmapClimateSource(world, planet, branch)
+  const project = await browserProject(world)
+  if (project) {
+    const source = await browserProjectClimateSource(project, world, planet, branch)
     signal?.throwIfAborted()
-    return { ...source, worldParameters: source.forcing }
+    return source
   }
   const published = await publishedClimateSource(world, planet, branch, signal)
   if (!published) throw new Error('browser_unavailable')
   const { data, directory } = published
-  if ('reason' in data) throw new Error(data.reason)
-  if (!['cvt_mesh.msgpack.gz', 'climate_trial_mesh.bin'].includes(data.mesh) || !data.config ||
-      !data.forcing || !Number.isInteger(data.cells) || data.cells < 1) throw new Error('browser_source')
-  return { ...data, mesh: new URL(`${directory}${data.mesh}`, document.baseURI).href }
+  signal?.throwIfAborted()
+  return browserTrialSource(data, path => new URL(`${directory}${path}`, document.baseURI).href)
 }
 
 async function fetchStaticJson<T>(path: string, onMissing?: () => T): Promise<T> {
@@ -389,9 +402,20 @@ export const staticApi = {
     return fetchBranchAwareJson<BuildPlan>(name, branch, '/build-plan.json', '/build-plan.json')
   },
   getMapClimateInputs: async (world: string, planet: string, branch: string | null): Promise<MapClimateInputs> => {
-    if (await browserProject(world)) {
-      const source = await browserHeightmapClimateSource(world, planet, branch)
-      return { formalInput: source.climateInput ?? null, worldParameters: source.forcing }
+    const project = await browserProject(world)
+    if (project) {
+      if (branch || !project.build) return { formalInput: null }
+      try {
+        const source = await browserBuildClimateSource(project.build, planet)
+        return { formalInput: source?.climateInput ?? null, worldParameters: source?.worldParameters }
+      } catch (error) {
+        // Like the API client, EPS can fall back to the catalog and raster
+        // when built trial inputs are missing.
+        if (error instanceof Error && ['build_mesh', 'build_inputs'].includes(error.message)) {
+          return { formalInput: null }
+        }
+        throw error
+      }
     }
     const published = await publishedClimateSource(world, planet, branch)
     return { formalInput: published?.data.climateInput ?? null, worldParameters: published?.data.worldParameters }
@@ -804,7 +828,7 @@ export const staticApi = {
     const project = await browserProject(name)
     if (project) {
       const map = !branch && project.build?.maps[planetId]
-      if (map) return map
+      if (map) return map.browser_heightmap ? map : { ...map, browser_heightmap: true as const }
       const { heightmapPlanet, heightmapMapMetadata } = await import('../projects/heightmapWorld')
       const world = !branch && planetId === heightmapPlanet ? await browserHeightmap(name) : null
       if (!world) throw new Error(`No browser map metadata for ${planetId}`)

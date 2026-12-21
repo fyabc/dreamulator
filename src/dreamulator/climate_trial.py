@@ -6,7 +6,7 @@ import hashlib
 import json
 import shutil
 import sys
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Literal
@@ -148,6 +148,23 @@ class TrialSource:
         return ClimateInput.from_config(
             self.config, self.co2_mole_fraction, self.epoch_mean_anomaly_deg
         )
+
+
+def browser_trial_manifest(source: TrialSource, *, cells: int, mesh: str) -> dict[str, object]:
+    """The browser trial inputs shared by static export and browser world builds."""
+    config = asdict(source.config)
+    forcing = TrialForcing.from_config(source.config).model_dump(mode="json")
+    co2 = source.co2_mole_fraction
+    return {
+        "version": 1,
+        "climateInput": source.physical_input().model_dump(by_alias=True),
+        "worldParameters": source.world_parameters().model_dump(mode="json"),
+        "cells": cells,
+        "mesh": mesh,
+        "forcing": forcing,
+        "config": config,
+        **({"co2MoleFraction": co2} if co2 is not None else {}),
+    }
 
 
 def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) -> TrialSource:
