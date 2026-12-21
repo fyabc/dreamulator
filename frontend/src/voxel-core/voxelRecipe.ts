@@ -1,9 +1,9 @@
 /**
  * Typed mirror of `voxelRecipe.json`, the single source of voxelization constants.
  *
- * Python reads `voxelRecipe.json` directly at runtime (no Node). The browser and the
- * Node bridge import this mirror because Node's native TypeScript loader needs an
- * import attribute for JSON while Vite uses a plain import. A parity test
+ * Python reads `voxelRecipe.json` directly at runtime (no Node). Frontend tests and
+ * the Node parity bridge import this mirror because Node's native TypeScript loader
+ * needs an import attribute for JSON while Vite uses a plain import. A parity test
  * (`voxelCore.test.ts` and `tests/test_map/test_voxel_core_parity.py`) asserts this
  * object deep-equals the JSON so the two can never drift (principle 2 pinned+parity).
  */

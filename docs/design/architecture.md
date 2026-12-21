@@ -61,7 +61,7 @@ dreamulator/
 | `civmap/` | 文明地图：真实地球国家/省份底图上的架空领土涂色与时间快照 |
 | `guard/` | 守护轴：校验、审计与设定维护（与生成轴 `engine/` 正交）。含事实上下文（扩展 `doc_render`）、几何/空间查询、过期检测、拷问编排。设计见 [harness.md](proposals/methodology/harness.md) |
 | `io/` | YAML 文件加载（支持分支继承链查找）和 JSON Schema 生成 |
-| `api.py` / `api_routes/` | FastAPI 应用与路由（worlds、narrate、maps、civmap、climate_trials、guard、packs、refinement_repo、region_refinement、voxel），同时 serve `frontend/dist/`；浏览器世界构建运行器在 `browser_build.py` |
+| `api.py` / `api_routes/` | FastAPI 应用与路由（worlds、narrate、maps、civmap、climate_trials、guard、packs、refinement_repo、region_refinement），同时 serve `frontend/dist/`；浏览器世界构建运行器在 `browser_build.py` |
 | `resolver.py` | 层级数据解析器，沿分支继承链向上查找每层的实际数据来源（支持 `_inherit` 深度合并） |
 | `branch_manager.py` / `world_manager.py` | 分支与世界的 CRUD |
 | `narrator.py` | AI 叙述：读取结构化世界数据，经 Claude API 生成口语化描述 |

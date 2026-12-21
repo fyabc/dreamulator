@@ -1,7 +1,7 @@
 /**
- * VXC1 chunk binary format — single source for the browser decoder and the Node
+ * VXC1 chunk binary format — single source for the TS decoder and the Node
  * bridge; the Python writer (`voxel_numpy.encode_vxc1`) mirrors this layout and is
- * pinned by cross-decode parity tests. Little-endian, gzip over HTTP.
+ * pinned by cross-decode parity tests. Little-endian payload with gzip framing.
  *
  * header 20B: magic u32 "VXC1" | version u16 | lod u8 | flags u8
  *             (bit0 hydrology, bit1 climate, bit2 vegetation) | cx i32 | cz i32

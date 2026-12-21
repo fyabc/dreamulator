@@ -8,7 +8,7 @@
 > [3D 恒星系可视化器](../../frontend-3d-viewer.md)。
 > 活跃设计见[天文层联动](../../proposals/map/explorer-astronomy-link.md)、
 > [地面内容](../../proposals/map/explorer-ground-content.md)与
-> [探索器瓦片化与静态经济性](../../proposals/map/explorer-tiling.md)；体素化契约见
+> [探索器瓦片化与静态经济性](../../proposals/map/explorer-tiling.md)；共享体素配方与 Minecraft 导出契约见
 > [体素化契约](voxel-contract.md)。
 
 ## 1. 数据供给、地形与影像

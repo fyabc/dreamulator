@@ -1,10 +1,11 @@
 """Python adapter for the shared voxel core (`frontend/src/voxel-core/`).
 
-The TS core is the canonical voxelization contract; Python keeps a parity-pinned
-numpy dual (`map/voxel_numpy.py`) for the server hot path (16M columns cannot cross
-a JSON bridge). This adapter reads the recipe constants straight from
-`voxelRecipe.json` (no Node at runtime) and exposes the Node bridge for scalar
-references and VXC1 cross-decode used by parity tests — the td-core precedent.
+The TS core is the canonical voxelization recipe and format contract; Python keeps
+a parity-pinned numpy dual (`map/voxel_numpy.py`) for the Minecraft exporter and
+parity tests (16M columns cannot cross a JSON bridge). This adapter reads the
+recipe constants straight from `voxelRecipe.json` (no Node at runtime) and exposes
+the Node bridge for scalar references and VXC1 cross-decode used by parity tests —
+the td-core precedent.
 """
 
 from __future__ import annotations

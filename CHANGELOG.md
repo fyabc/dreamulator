@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 移除无调用方的 `truth-window` 真值裁剪端点与前端 `getTruthWindowBlob` 方法；真值图继续使用 16 位 PNG `truth` 端点与客户端真值图层。
+- 体素能力收敛为命令行 Minecraft 导出：移除无前端消费者的 API 体素端点（`voxel-manifest`、`voxel-overview`、`voxel-chunk`）与对应测试，保留 `voxelRecipe.json`、`voxel-core` 与 numpy 对偶、VXC1 契约和 CLI `region minecraft`；能力矩阵将 Minecraft 存档导出与画布/区域包拆分，明确静态站与 API 无入口并使用命令行导出，同步体素契约与架构文档。
 - 浏览器自建世界的快速气候试算与 EPS 接入已构建网格：浏览器构建按静态导出同样的清单契约写入 `maps/<planet>/climate_trial.json` 并标记浏览器世界地图元数据；静态站的模板与高度图世界完成构建后，试算和 EPS 读取构建网格及解析物理输入，与 API 保持一致；未构建的高度图世界保留原始高程生成路径。补充浏览器构建清单、静态客户端来源选择与浏览器 EBM 网格传递的测试，并同步能力矩阵、用法与设计文档。
 - 清理收尾机制：新增机器可读静态能力清单与矩阵生成校验、文档历史措辞与废弃界面文案检查、i18n 中英文 key 与字面量翻译键检查、参数注册表双语词条与静态客户端委托检查；提供 `scripts/dev/verify_contracts.py` 统一验证入口和 `check_change_impact.py` 伴随改动提醒，并接入 pre-push 与 docs CI；修复细化面板里一处 30m 模型包提示的命名空间错配。
 - 多端实验台与细化测试矩阵：新增浏览器构建产物到 TD 条件场的 TS/Python parity 测试与静态导出三资产契约测试；完成 API 与静态两端的试算、参数保存/分叉/冲突、浏览器世界五层构建、细化入口与仓库档位 CDP 复验，并同步能力矩阵与文档。

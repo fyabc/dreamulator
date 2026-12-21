@@ -363,6 +363,8 @@ dreamulator guard archive demo --limit 20
 | `canvas …` | 全球画布 | 整块大陆的 90 m 画布链：规划、生成、侵蚀、水文、裁窗和总览图 |
 | `region render` | 数据包 | 区域包与画布裁窗通用的出图：卫星真彩或制图风格 |
 
+`region minecraft` 只在命令行提供；静态站与本机 API 没有 Minecraft 存档下载入口，需要存档时使用本命令。
+
 仓库窗口（`region refine` / `export` / `hydrology` / `minecraft`）支持矩形：`--span-km` 是
 东西宽度，另传 `--span-km-y` 设南北高度；`export` / `hydrology` / `minecraft` 还可用 `--size-y`
 设南北像素/方块数。像素间距保持各向同性（宽度/列数 == 高度/行数），y 跨度吸附到整像素。

@@ -7,7 +7,7 @@
 
 ## 1. 定位
 
-存档是**统一细化仓库的下游消费者**，不是独立生成器：CLI 先按指纹校验/重建全局条件场，
+`dreamulator region minecraft` 是当前 Minecraft 存档导出的唯一入口，静态站与本机 API 不提供对应端点。存档是**统一细化仓库的下游消费者**，不是独立生成器：CLI 先按指纹校验/重建全局条件场，
 再 `RefinementStore.query_window` 取选定档位（truth/90m/30m）的高程瓦片，喂给导出器。
 同一窗口还采样条件场的气温/降水通道（`make_conditioning_tile_provider`），并计算
 [区域水文通道](region-hydrology.md)（画布 S2 族 + Turc–Pike 径流权重），

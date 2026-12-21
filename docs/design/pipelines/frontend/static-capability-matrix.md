@@ -29,7 +29,8 @@
 | 水文/河流图层 | 不可 | 可 | 可 | numba 路由只有 Python，无 TS/WASM 实现 |
 | 文明地图 | 只读 | 全功能 | 全功能 | 写操作静态抛错 |
 | AI 叙述 | 不可（入口隐藏） | 可 | 可 | 服务器 LLM 调用 |
-| MC 导出/画布/区域包 | 无前端 UI | 包 QA 只读 | 可 | Python 实现，前端无对应页面 |
+| Minecraft 存档导出 | 不可（无前端入口，使用命令行 `region minecraft`） | 不可（无 API 端点，使用命令行 `region minecraft`） | 可（`region minecraft`） | Python 实现；共享 voxelRecipe.json 与 voxel_numpy.py；静态站与 API 显式降级为命令行导出 |
+| 画布/区域包（含包 QA） | 无前端 UI | 包 QA 只读 | 可 | Python 实现，前端无对应页面 |
 | 参数实验台 | 不可 | 可 | 部分 | 无静态委托；静态浏览器世界由世界参数面板提供有限编辑 |
 <!-- capability-matrix:end -->
 
@@ -65,11 +66,11 @@ parity 钉住的 numpy（`refinement_store.tangent_plane_latlon`），浏览器�
 seed 界），画布 `DEFAULT_GENERATION` 与 `region_inputs` 均从中读取；浏览器 latent 归一化
 与 decoder low affine 由导出 manifest 单源（`export_td_web_models.py`）。详见
 [TD 细化核心](../map/td-refinement-core.md)。体素化规范核心保留在 TS
-（`frontend/src/voxel-core/`，配方单源 `voxelRecipe.json`），服务器热路径留 parity 钉住的
-numpy 对偶（`map/voxel_numpy.py`），Node 桥只传标量/小 fixture/跨解码；Minecraft 存档导出
-为 python 独立实现消费 voxel_numpy，屏上体素引擎已退役（探索器为平滑高度场）；
-voxel-core 现供诊断 fixture 与 Python parity 消费，探索器天空噪声使用独立的
-`viewers/voxel/atmosphereSky.ts`。详见 [体素化契约](../map/voxel-contract.md)。
+（`frontend/src/voxel-core/`，配方单源 `voxelRecipe.json`），Minecraft 存档导出与 parity
+测试消费 parity 钉住的 numpy 对偶（`map/voxel_numpy.py`），Node 桥只传标量/小 fixture/跨解码；
+Minecraft 存档导出为 python 独立实现（命令行 `region minecraft`，静态站与 API 无入口），
+屏上体素引擎已退役（探索器为平滑高度场）；voxel-core 现供诊断 fixture 与 Python parity 消费，
+探索器天空噪声使用独立的 `viewers/voxel/atmosphereSky.ts`。详见 [体素化契约](../map/voxel-contract.md)。
 
 **孪生实现（常量手抄，漂移债）**：
 

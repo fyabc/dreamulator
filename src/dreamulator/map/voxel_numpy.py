@@ -1,9 +1,10 @@
 """Parity-pinned numpy dual of the shared voxel core (`frontend/src/voxel-core/`).
 
-The TS core is canonical; this module reproduces it bit-for-bit for the server hot
-path (16M columns cannot cross a JSON bridge). Constants come from `voxelRecipe.json`
-via `voxel_core.recipe_constants()`; the counter-based hash RNG matches the TS
-`Math.imul` mix using uint32 arithmetic. `test_voxel_core_parity.py` pins the agreement.
+The TS core is canonical; this module reproduces it bit-for-bit for the Minecraft
+exporter and parity tests (16M columns cannot cross a JSON bridge). Constants come
+from `voxelRecipe.json` via `voxel_core.recipe_constants()`; the counter-based hash
+RNG matches the TS `Math.imul` mix using uint32 arithmetic.
+`test_voxel_core_parity.py` pins the agreement.
 """
 
 from __future__ import annotations

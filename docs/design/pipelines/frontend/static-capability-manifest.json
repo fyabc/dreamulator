@@ -392,8 +392,29 @@
       "static_client": []
     },
     {
+      "id": "minecraft-export",
+      "name": "Minecraft 存档导出",
+      "static": "不可（无前端入口，使用命令行 `region minecraft`）",
+      "api": "不可（无 API 端点，使用命令行 `region minecraft`）",
+      "cli": "可（`region minecraft`）",
+      "notes": "Python 实现；共享 voxelRecipe.json 与 voxel_numpy.py；静态站与 API 显式降级为命令行导出",
+      "ui": ["cli"],
+      "files": [
+        "src/dreamulator/map/minecraft_export.py",
+        "src/dreamulator/map/mc_world_channels.py",
+        "src/dreamulator/map/voxel_numpy.py",
+        "src/dreamulator/cli_region_grid.py"
+      ],
+      "static_evidence": [],
+      "tests": [
+        "tests/test_map/test_minecraft_export.py",
+        "tests/test_map/test_voxel_core_parity.py"
+      ],
+      "static_client": []
+    },
+    {
       "id": "map-exports",
-      "name": "MC 导出/画布/区域包",
+      "name": "画布/区域包（含包 QA）",
       "static": "无前端 UI",
       "api": "包 QA 只读",
       "cli": "可",
@@ -401,14 +422,12 @@
       "ui": ["cli", "data"],
       "files": [
         "src/dreamulator/map/region_export.py",
-        "src/dreamulator/map/minecraft_export.py",
         "src/dreamulator/cli_region_grid.py",
         "src/dreamulator/cli_export.py"
       ],
       "static_evidence": [],
       "tests": [
-        "tests/test_region_export.py",
-        "tests/test_map/test_minecraft_export.py"
+        "tests/test_region_export.py"
       ],
       "static_client": []
     },

@@ -3,8 +3,8 @@
  *
  * Python (`map/voxel_core.py` via `node_voxel.mjs`) calls these for parity: scalar
  * reference formulas evaluated on points, and VXC1 cross-decode (Python-written
- * bytes → JSON fields). The browser imports the core modules directly. The full
- * window encode (file-path based) is added with the Python producer.
+ * bytes → JSON fields). Frontend diagnostics import the noise helper directly;
+ * voxelization runs in the Python exporter for Minecraft saves.
  */
 
 import { hashDraw, fbmValueNoise2D, rintHalfEven } from './voxelNoise.ts'

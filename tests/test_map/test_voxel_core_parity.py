@@ -1,7 +1,8 @@
 """Parity between the shared TS voxel core and the parity-pinned numpy dual.
 
 The TS core (`frontend/src/voxel-core/`) is canonical; `map/voxel_numpy.py` reproduces
-it for the server hot path. These tests pin the agreement (multi-end principle 2/6):
+it for the Minecraft exporter and parity tests. These tests pin the agreement (multi-end
+principle 2/6):
 hash RNG bit-exactness, fbm, window scalars, column stacks, climate biomes, chunk
 fields, and VXC1 format cross-decode. Skipped without Node >= 22.18.
 """

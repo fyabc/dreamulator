@@ -65,7 +65,7 @@ interface PackMapProps {
   onLockPoint: (ll: LonLat) => void
   /** Fired when the user deliberately scrolls out past minZoom to return to the global map. */
   onZoomOutPastMin?: () => void
-  /** Continued wheel-in at max zoom crosses into the local 3D voxel view. */
+  /** Continued wheel-in at max zoom crosses into the explorer view. */
   onZoomInPastMax?: () => void
   /** Reports the ground scale (kilometres per CSS pixel) for the status bar's scale bar. */
   onScaleChange?: (kmPerPx: number) => void

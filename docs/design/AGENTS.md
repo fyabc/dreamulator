@@ -69,7 +69,7 @@ design/
 - `region-hydrology.md` — 区域水文通道：画布 S2 族 + Turc–Pike 径流权重的窗口排水、河湖掩膜与指纹缓存。
 - `td-refinement-core.md` — TD 细化几何与条件装配单核心：td-core 权属、Node 桥与 parity numpy、矩形各向同性不变量、标定决定与 manifest 单源。
 - `seamless-explorer.md` — 无缝探索器（CesiumJS 连续尺度渲染）：自定义高程与影像 provider、探索器瓦片 worker 与细化窗、四域相机与命令飞行、地面内容与真实天空、位置信息栏、跨尺度交接与静态限制。
-- `voxel-contract.md` — 体素化契约：voxel-core 与 numpy 对偶、VXC1 端点与缓存、Minecraft 存档导出与可选体素复用。
+- `voxel-contract.md` — 体素化契约：共享配方、voxel-core 与 numpy 对偶、VXC1 格式，以及命令行 Minecraft 导出的多端边界。
 - `minecraft-export.md` — MC 存档导出：仓库下游消费者、水文/气候群系通道、溯源护照与格式兼容。
 - `canvas-chain.md` — 全球画布链（连续地质来源、气候反馈、覆冰、两档高清图与外存水文）。
 - `canvas-acceptance.md` — 画布链分项验收清单。

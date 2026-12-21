@@ -681,34 +681,6 @@ const readApi = {
           signal,
         ),
 
-  /** Truth crop for one selection window (API mode); the static site keeps the
-   *  full exported truth PNG because it has no server to crop it. */
-  getTruthWindowBlob: async (
-    name: string,
-    planetId: string,
-    window: { lat: number; lon: number; spanKm: number; spanKmY?: number },
-    branch?: string | null,
-  ): Promise<{ blob: Blob | null; bounds: { lon0: number; lat0: number; lon1: number; lat1: number } | null }> => {
-    if (isStaticMode()) {
-      return { blob: await staticApi.getTruthPngBlob(name, planetId, branch), bounds: null }
-    }
-    const params = new URLSearchParams({
-      lat: String(window.lat), lon: String(window.lon), span_km: String(window.spanKm),
-    })
-    if (window.spanKmY != null) params.set('span_km_y', String(window.spanKmY))
-    if (branch) params.set('branch', branch)
-    const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/maps/${encodeURIComponent(planetId)}/truth-window?${params}`)
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-      throw new ApiError(response.status, error.detail || `HTTP ${response.status}`)
-    }
-    const parts = response.headers.get('X-Truth-Bounds')?.split(',').map(Number)
-    const bounds = parts && parts.length === 4 && parts.every(Number.isFinite)
-      ? { lon0: parts[0], lat0: parts[1], lon1: parts[2], lat1: parts[3] }
-      : null
-    return { blob: await response.blob(), bounds }
-  },
-
   getObservedKoppen: (world: string, planet: string, branch: string | null, signal: AbortSignal) =>
     isStaticMode() ? staticApi.getObservedKoppen(world, planet, branch, signal) : fetchBlob(
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/koppen-observed${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, signal,
