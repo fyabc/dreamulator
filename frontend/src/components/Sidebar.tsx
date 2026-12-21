@@ -8,7 +8,7 @@ import AtlasIcon, { type AtlasIconName } from './AtlasIcon'
 import VersionStamp from './VersionStamp'
 import { worldDataPath, worldOverviewPath } from '../projects/projectStore'
 import { hasProjectHeightmap } from '../projects/elevationProject'
-import { heightmapMapPath } from '../projects/heightmapWorld'
+import { heightmapPlanet } from '../projects/heightmapWorld'
 import type { WorldScope } from './world/useWorldScope'
 import { useDevModeStore } from '../stores/devModeStore'
 import { useSettingsDrawerStore } from '../stores/settingsDrawerStore'
@@ -93,10 +93,22 @@ export default function Sidebar({
   if (search.get('result') === 'development') mapParams.set('result', 'development')
   const mapQuery = mapParams.size ? `?${mapParams}` : ''
   const worldPath = scope ? worldOverviewPath(scope.id) : ''
+  const browserWorld = scope?.browserWorld ?? null
+  const browserMapPlanet = browserWorld
+    ? Object.keys(browserWorld.build?.maps ?? {})[0] ??
+      (hasProjectHeightmap(browserWorld) ? heightmapPlanet : null)
+    : null
+  const browserHasMap = Boolean(browserMapPlanet)
+  const browserHasAstronomy = Boolean(browserWorld &&
+    (browserWorld.build || hasProjectHeightmap(browserWorld)))
+  const browserMapPath = browserMapPlanet
+    ? `${worldPath}/map/${encodeURIComponent(browserMapPlanet)}`
+    : null
   const regionParams = new URLSearchParams()
   if (scope) {
     regionParams.set('world', scope.id)
     if (scope.branch) regionParams.set('branch', scope.branch)
+    if (scope.browserWorld && browserMapPlanet) regionParams.set('planet', browserMapPlanet)
   }
   const exploreParams = new URLSearchParams(regionParams)
   for (const key of ['planet', 'radius', 'tier', 'walk', 'clean']) {
@@ -114,7 +126,7 @@ export default function Sidebar({
     enabled: !!scope && !scope.browserWorld,
     retry: false,
   })
-  const explorePlanet = addressPlanet ?? fallbackPlanets.data?.[0]?.id ?? null
+  const explorePlanet = addressPlanet ?? fallbackPlanets.data?.[0]?.id ?? browserMapPlanet ?? null
   if (explorePlanet) exploreParams.set('planet', explorePlanet)
   if (!exploreParams.has('radius')) {
     const planetRow = fallbackPlanets.data?.find((row: { id?: string }) => row.id === explorePlanet)
@@ -130,20 +142,24 @@ export default function Sidebar({
     path: `${worldPath}${branchQuery}`, label: t('nav.overview'), icon: 'overview', tab: scope.browserWorld ? 'overview' : undefined,
   } : null
   const worldNavItems: NavigationItem[] = scope ? [
-    ...(!scope.browserWorld ? [{
+    ...(!scope.browserWorld || browserHasAstronomy ? [{
       path: `${worldPath}/viewer3d${branchQuery}`, label: t('nav.viewer3d'), icon: 'system' as const,
     }] : []),
-    ...(!scope.browserWorld || hasProjectHeightmap(scope.browserWorld) ? [{
-      path: scope.browserWorld ? heightmapMapPath(scope.id) : `${worldPath}/globe${mapQuery}`,
-      label: t('nav.map'), icon: 'globe' as const, matchMap: true,
-    }] : []),
-    ...(!scope.browserWorld ? [{
+    ...(scope.browserWorld
+      ? browserHasMap && browserMapPath ? [{
+        path: browserMapPath, label: t('nav.map'), icon: 'globe' as const, matchMap: true,
+      }] : []
+      : [{
+        path: `${worldPath}/globe${mapQuery}`,
+        label: t('nav.map'), icon: 'globe' as const, matchMap: true,
+      }]),
+    ...(!scope.browserWorld || browserHasMap ? [{
       path: `/packs?${regionParams.toString()}`,
       label: t('nav.regionMap'), icon: 'layers' as const,
     }] : []),
     // The explore view (successor of local 3D) is a step of the zoom chain; it
     // needs a planet and carries the current continuous camera state.
-    ...(!scope.browserWorld && explorePlanet ? [{
+    ...((!scope.browserWorld || browserHasMap) && explorePlanet ? [{
       path: `${worldPath}/explore/${encodeURIComponent(explorePlanet)}?${exploreParams.toString()}`,
       label: t('nav.explore'), icon: 'terrain' as const,
     }] : []),
@@ -151,7 +167,7 @@ export default function Sidebar({
       ? [{ path: worldDataPath(scope.id), label: t('worlds:worldData.title'), icon: 'folder' as const, tab: 'data' }]
       : []),
   ] : []
-  const toolNavItems: NavigationItem[] = scope && !scope.browserWorld ? [
+  const toolNavItems: NavigationItem[] = scope && (!scope.browserWorld || browserHasAstronomy) ? [
     { path: `${worldPath}/sky${branchQuery}`, label: t('nav.sky'), icon: 'stars' as const },
   ] : []
 

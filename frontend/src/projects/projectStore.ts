@@ -1,3 +1,4 @@
+import { heightmapPlanet } from './heightmapWorld'
 import { assertProjectCapacity, elevationSource as elevationSourceOf, hasProjectHeightmap, makeElevationResult,
   makeElevationSource, projectBytes, type ElevationFrame, type LocalProject,
   type RefinementConditioningRecord } from './elevationProject'
@@ -57,8 +58,12 @@ export function listProjects() {
   return transact<LocalProject[]>('readonly', (store, done) => {
     const request = store.getAll()
     request.onsuccess = () => done(request.result)
-  }).then((projects) => projects.map((project) => ({ id: project.id, name: project.name, updatedAt: project.updatedAt, published: project.published,
-    layers: project.layers.length, bytes: projectBytes(project), hasMap: hasProjectHeightmap(project) || !!project.build }))
+  }).then((projects) => projects.map((project) => {
+    const builtPlanet = project.build ? Object.keys(project.build.maps)[0] ?? null : null
+    const mapPlanet = builtPlanet ?? (hasProjectHeightmap(project) ? heightmapPlanet : null)
+    return { id: project.id, name: project.name, updatedAt: project.updatedAt, published: project.published,
+      layers: project.layers.length, bytes: projectBytes(project), hasMap: mapPlanet !== null, mapPlanet }
+  })
     .sort((left, right) => right.updatedAt - left.updatedAt))
 }
 

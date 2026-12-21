@@ -132,9 +132,17 @@ async function browserEbmSource(world: string, planet: string, branch: string | 
 
 async function fetchStaticJson<T>(path: string, onMissing?: () => T): Promise<T> {
   const response = await fetch(`${DATA_BASE}${path}`, FETCH_INIT)
-  if (response.status === 404 && onMissing) return onMissing()
+  const contentType = response.headers.get('content-type') ?? ''
+  // Vite's dev/preview SPA fallback answers missing /data files with index.html
+  // and HTTP 200; treat that the same as a 404 so optional files degrade cleanly.
+  if ((response.status === 404 || contentType.includes('text/html')) && onMissing) {
+    return onMissing()
+  }
   if (!response.ok) {
     throw new Error(`Static data not found: ${path} (HTTP ${response.status})`)
+  }
+  if (contentType.includes('text/html')) {
+    throw new Error(`Static data not found: ${path} (HTML fallback)`)
   }
   return response.json() as Promise<T>
 }
@@ -274,7 +282,7 @@ async function saveCreationWorld(id: string, title: string, archive: Blob, creat
 async function readBrowserProduct<T>(file?: Blob): Promise<T | null> {
   if (!file) return null
   const { parse } = await import('yaml')
-  return parse(await file.text(), { version: '1.1' }) as T
+  return parse(await file.text(), { version: '1.2' }) as T
 }
 
 async function worldLayerSummary(world: string, branch: string | null | undefined, layer: 'climate' | 'ecology') {
@@ -638,16 +646,44 @@ export const staticApi = {
 
   getSky: async (name: string, query: SkyQuery, signal?: AbortSignal) => {
     const { runBrowserSky } = await import('../viewers/sky/browserSky')
+    const project = await browserProject(name)
+    let catalog: string
+    let catalogText: string | undefined
+    if (project) {
+      const file = !query.branch
+        ? project.build?.files.get('layers/astronomy/derived/system_catalog.yaml') : undefined
+      const catalogDoc = await readBrowserProduct<SystemCatalog>(file)
+      if (!file || !catalogDoc) throw new Error('browser_unavailable')
+      // The Pyodide solver loads the catalog as JSON; the browser build stores YAML.
+      catalogText = JSON.stringify(catalogDoc)
+      catalog = `browser://${name}/${file.size}`
+    } else {
+      catalog = new URL(`${DATA_BASE}${astronomyScope(name, query.branch)}/system_catalog.json`, document.baseURI).href
+    }
     return runBrowserSky({ query,
       runtime: new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
       solver: new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href,
-      catalog: new URL(`${DATA_BASE}${astronomyScope(name, query.branch)}/system_catalog.json`, document.baseURI).href,
+      catalog, catalogText,
     }, signal)
   },
-  getSkyBackground: (name: string, branch?: string | null) =>
-    fetchStaticJson<SkyBackground | null>(`${astronomyScope(name, branch)}/sky_background.json`, () => null),
-  getSkyCulture: (name: string, branch?: string | null) =>
-    fetchStaticJson<SkyCulture | null>(`${astronomyScope(name, branch)}/sky_culture.json`, () => null),
+  getSkyBackground: async (name: string, branch?: string | null) => {
+    const project = await browserProject(name)
+    if (project) {
+      return readBrowserProduct<SkyBackground>(
+        !branch ? project.build?.files.get('layers/astronomy/derived/sky_background.yaml') : undefined,
+      )
+    }
+    return fetchStaticJson<SkyBackground | null>(`${astronomyScope(name, branch)}/sky_background.json`, () => null)
+  },
+  getSkyCulture: async (name: string, branch?: string | null) => {
+    const project = await browserProject(name)
+    if (project) {
+      return readBrowserProduct<SkyCulture>(
+        !branch ? project.build?.files.get('layers/civilization/derived/sky_culture.yaml') : undefined,
+      )
+    }
+    return fetchStaticJson<SkyCulture | null>(`${astronomyScope(name, branch)}/sky_culture.json`, () => null)
+  },
   getSettlements: async (name: string, branch?: string | null) => {
     const project = await browserProject(name)
     if (project) {

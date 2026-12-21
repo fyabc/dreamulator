@@ -18,7 +18,7 @@ export async function readBrowserWorldOverview(archive: Blob) {
 async function readOverview(snapshot: CreationSnapshot) {
   const readInput = async (path: string) => {
     const file = snapshot.files.get(path)
-    return file ? parse(await file.text(), { version: '1.1' }) : null
+    return file ? parse(await file.text(), { version: '1.2' }) : null
   }
   const [world, system, geology] = await Promise.all([
     snapshot.parse('world.yaml'), readInput('layers/astronomy/input/stellar.yaml'),

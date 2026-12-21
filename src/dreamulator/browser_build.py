@@ -6,9 +6,12 @@ import json
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
+import yaml
+
 from dreamulator.engine import get_all_engines
 from dreamulator.engine.climate import ClimateEngine
 from dreamulator.engine.pipeline import run_pipeline
+from dreamulator.engine.sky_background import enrich_sky_background
 from dreamulator.io.loader import load_world
 from dreamulator.map.export import defer_cvt_mesh_packing
 from dreamulator.map.manager import MapManager
@@ -56,6 +59,19 @@ def build_world(
         for result in results:
             if not result.success:
                 raise ValueError(f"{result.engine_name}: {', '.join(result.warnings)}")
+    astronomy_derived = LayerResolver(world).get_derived_dir("astronomy")
+    if astronomy_derived is not None:
+        bg_path = astronomy_derived / "sky_background.yaml"
+        if bg_path.is_file():
+            background = yaml.safe_load(bg_path.read_text(encoding="utf-8"))
+            if isinstance(background, dict):
+                enriched = enrich_sky_background(
+                    background, seed=config.seed.seed, world_name=world.name
+                )
+                bg_path.write_text(
+                    yaml.safe_dump(enriched, allow_unicode=True, sort_keys=False),
+                    encoding="utf-8",
+                )
     maps = MapManager(world)
     metadata = {}
     for planet in config.planet_ids:

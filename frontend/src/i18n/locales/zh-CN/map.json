@@ -839,6 +839,7 @@
       "preparingConditioning": "正在准备条件场…",
       "conditioningTab": "条件场",
       "prepareWindow": "准备选区",
+      "prepareWindowConditioning": "准备选区条件场",
       "prepareWindowHint": "只物化当前选区触及的条件场块，按需付费；重叠选区复用已准备的块。",
       "prepareGlobal": "准备全球",
       "prepareGlobalStaticHint": "静态站浏览器存储配额有限，不提供全球条件场准备；请使用准备选区。",
@@ -953,17 +954,7 @@
       "exploreHint": "在无缝探索器中查看此区域"
     },
     "results": {
-      "label": "区域数据来源",
-      "original": "原始高程（全球截取）",
-      "currentBrowser": "本次细化（浏览器）",
-      "currentLocal": "本次细化（本机）",
-      "unreadable": "无法读取此浏览器中保存的区域地图。",
-      "saved": "已保存的区域地图",
-      "redraw": "TD 重绘",
-      "blend": "TD 混合细化",
-      "hydrology": "仅计算水文",
-      "withGrid": "{{method}} · 含 TD 条件网格",
-      "withoutGrid": "{{method}} · 无条件网格记录"
+      "unreadable": "无法读取此浏览器中保存的区域地图。"
     },
     "frame": {
       "fit": "全图",

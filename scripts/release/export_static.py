@@ -67,6 +67,7 @@ from dreamulator.climate_trial import (  # noqa: E402
     TrialUnavailableError,
     resolve_trial_source,
 )
+from dreamulator.engine.sky_background import enrich_sky_background  # noqa: E402
 from dreamulator.io.loader import load_world  # noqa: E402
 from dreamulator.map.export import (  # noqa: E402
     FIELDS_FILENAME,
@@ -88,6 +89,7 @@ from dreamulator.map.td_world_source import (  # noqa: E402
     terrain_packet,
 )
 from dreamulator.models.planet import Planet  # noqa: E402
+from dreamulator.planet_catalog import geological_planets  # noqa: E402
 from dreamulator.resolver import LayerResolver  # noqa: E402
 from dreamulator.world_layer_status import compute_build_plan  # noqa: E402
 from dreamulator.world_manager import STARTER_TEMPLATES, _templates_dir  # noqa: E402
@@ -200,6 +202,17 @@ def _export_layer_documents(
     return _export_dir_documents(md_files[0].parent, render_context)
 
 
+def _static_world_parameters(settings: WorldParameters) -> WorldParameters:
+    """Keep read-only reasons while marking writable worlds as published read-only."""
+    updates: dict[str, Any] = {}
+    if settings.read_only is None:
+        updates.update(read_only="published", revision=None)
+    planet = settings.planet
+    if planet is not None and planet.read_only is None:
+        updates["planet"] = planet.model_copy(update={"read_only": "published", "revision": None})
+    return settings.model_copy(update=updates) if updates else settings
+
+
 def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     """Export layer data for a world or branch using the resolver.
 
@@ -215,8 +228,8 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
             resolver,
             config.seed.seed,
             reference=branch is None and (config.reference_anchor or world_dir.name == "earth"),
-            published=True,
         )
+        settings = _static_world_parameters(settings)
     except (FileNotFoundError, ValueError, yaml.YAMLError):
         settings = WorldParameters(reuses_mesh=False, read_only="published")
     result["world-parameters"] = settings.model_dump()
@@ -274,16 +287,31 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         catalog = load_yaml(derived_dir / "system_catalog.yaml")
         if catalog:
             result["system_catalog"] = catalog
-            result["sky_background"] = load_yaml(derived_dir / "sky_background.yaml")
+            background = load_yaml(derived_dir / "sky_background.yaml")
+            if isinstance(background, dict):
+                try:
+                    world_cfg = load_world(world_dir)
+                except (FileNotFoundError, ValueError, yaml.YAMLError):
+                    world_cfg = None
+                if world_cfg is not None:
+                    background = enrich_sky_background(
+                        background, seed=world_cfg.seed.seed, world_name=world_dir.name
+                    )
+            result["sky_background"] = background
             civilization = resolver.get_derived_dir("civilization")
-            result["sky_culture"] = (
+            culture = (
                 load_yaml(civilization / "sky_culture.yaml") if civilization is not None else None
             )
+            if culture is None and world_dir.name == "earth":
+                from dreamulator.engine.galaxy_physics import load_earth_constellations
 
-    # 3. Planets
-    planets_data = resolver.load_layer_yaml("geological", "planets.yaml")
-    if planets_data and isinstance(planets_data, dict) and "planets" in planets_data:
-        result["planets"] = planets_data["planets"]
+                culture = load_earth_constellations()
+            result["sky_culture"] = culture
+
+    # 3. Planets (authored geological planets + map-bearing catalog bodies)
+    planets = geological_planets(world_dir, branch)
+    if planets:
+        result["planets"] = planets
 
     # 4. Climate
     climate_data = resolver.load_layer_yaml("climate", "climate.yaml")
@@ -884,6 +912,15 @@ def _export_map_data(
     return planets_with_maps
 
 
+def _civ_territory_default() -> dict[str, object]:
+    return {
+        "countries": [],
+        "snapshots": [],
+        "active_snapshot": None,
+        "assignments": {},
+    }
+
+
 def _write_branch_defaults(branch_out_dir: Path, branch_data: dict) -> None:
     """Write empty placeholder JSON files for data a branch doesn't have.
 
@@ -891,12 +928,7 @@ def _write_branch_defaults(branch_out_dir: Path, branch_data: dict) -> None:
     (civ_territory, civ_documents, maps) on branches that don't have it.
     """
     defaults = {
-        "civ_territory": {
-            "countries": [],
-            "snapshots": [],
-            "active_snapshot": None,
-            "assignments": {},
-        },
+        "civ_territory": _civ_territory_default(),
         "astronomy_documents": [],
         "geological_documents": [],
         "climate_documents": [],
@@ -1127,6 +1159,16 @@ def main() -> None:
             out_file = world_out_dir / f"{key}.json"
             with out_file.open("w", encoding="utf-8") as f:
                 json.dump(value, f, ensure_ascii=False, separators=(",", ":"), default=str)
+        if "settlements" not in data:
+            # Match branches and the API: worlds without a civilization build
+            # answer null instead of causing a 404 fetch on global map pages.
+            with (world_out_dir / "settlements.json").open("w", encoding="utf-8") as f:
+                json.dump(None, f)
+        if "civ_territory" not in data:
+            # Match branch defaults: static clients always fetch this optional
+            # file, so publish an empty territory instead of a missing file.
+            with (world_out_dir / "civ_territory.json").open("w", encoding="utf-8") as f:
+                json.dump(_civ_territory_default(), f, ensure_ascii=False)
 
         # Publish actual grid sizes in map metadata. The live build-grid preview
         # is not exported because a static site cannot start a build.

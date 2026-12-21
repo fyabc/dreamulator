@@ -17,7 +17,8 @@ interface Props {
   subtitle?: string
   layers?: ReactNode
   tools?: ReactNode
-  sourceControl?: ReactNode
+  /** Repository controls shown in the toolbar's region slot (prepare conditioning, open repository). */
+  repositoryControls?: ReactNode
   /** Elevation source chip next to the title, as on the global map. */
   layerSource?: ReactNode
   regionTools?: ReactNode
@@ -33,7 +34,7 @@ interface Props {
 
 const toolPanelId = 'region-work-panel'
 
-export default function RegionMapWorkspace({ children, layers, tools, sourceControl, layerSource, regionTools, canRefine = true, status, inspector, onClearPoint, repoOverlay, inlineTools, title }: Props) {
+export default function RegionMapWorkspace({ children, layers, tools, repositoryControls, layerSource, regionTools, canRefine = true, status, inspector, onClearPoint, repoOverlay, inlineTools, title }: Props) {
   const { t } = useTranslation('map')
   const [searchParams, setSearchParams] = useSearchParams()
   const cleanMode = searchParams.get('clean') === '1'
@@ -86,7 +87,7 @@ export default function RegionMapWorkspace({ children, layers, tools, sourceCont
       <MapWorkbenchToolbar view="region" title={title ?? t('packs.pickPrompt')}
         layersOpen={layersOpen}
         inlineTools={inlineTools}
-        regionControls={sourceControl} layerSource={layerSource}
+        regionControls={repositoryControls} layerSource={layerSource}
         panelControls={regionTools && (
           <button ref={toolsButton} type="button" aria-controls={toolPanelId} aria-expanded={toolsOpen}
             aria-label={toolsLabel} title={toolsLabel}

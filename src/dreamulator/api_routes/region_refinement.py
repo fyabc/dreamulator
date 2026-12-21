@@ -16,7 +16,6 @@ from dreamulator.branch_manager import BranchManager
 from dreamulator.build_jobs import BuildBusyError, local_compute_slot
 from dreamulator.map.elevation_input import native_elevation_spacing_km, world_elevation_source
 from dreamulator.map.export import find_mesh_file
-from dreamulator.map.layout import PlanetLayout
 from dreamulator.map.manager import MapManager
 from dreamulator.map.region_export import read_radius_km, region_window
 from dreamulator.map.terrain_truth import raster_row_spacing_km, truth_grid
@@ -190,7 +189,7 @@ def _plan(
             raise HTTPException(404, "World or branch not found") from exc
         if map_dir is None or meta_world is None or find_mesh_file(map_dir) is None:
             raise HTTPException(422, "Build the world terrain before refining this selection")
-        if not PlanetLayout.for_planet(map_dir, source.planet).exists("climate_monthly_msgpack"):
+        if maps.find_map_artifact(source.planet, "climate_monthly_msgpack") is None:
             raise HTTPException(422, "This selection needs monthly climate from a world build")
         radius = read_radius_km(map_dir, world)
         span = source.span_km
@@ -205,7 +204,12 @@ def _plan(
         pixels = source.input_px
         # Same preference as `region pack`, which cuts the selection: the truth
         # raster, then an imported source, then the pitch of the model mesh.
-        truth = truth_grid(map_dir)
+        # Search the branch overlay chain so inherited root truth is found.
+        truth = None
+        for candidate_dir in maps.map_overlay_dirs(source.planet):
+            truth = truth_grid(candidate_dir)
+            if truth is not None:
+                break
         native = (
             raster_row_spacing_km(*truth, radius)
             if truth is not None

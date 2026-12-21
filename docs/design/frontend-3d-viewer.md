@@ -264,7 +264,7 @@ catalog body 的 `hydrosphere.water_coverage`，缺省或 <0.5% = 无水）：
 | 端点 | 用途 | 支持分支 |
 |------|------|---------|
 | `GET /api/worlds/{name}/stellar` | 恒星系数据（input + derived 合并） | ✅ `?branch=` |
-| `GET /api/worlds/{name}/planets` | 行星定义列表 | ✅ `?branch=` |
+| `GET /api/worlds/{name}/planets` | 行星定义列表（含拥有地图数据的天体） | ✅ `?branch=` |
 | `GET /api/worlds/{name}/habitable-zones` | 宜居带 + 凝结线数据 | ✅ `?branch=` |
 
 在静态模式下，这些端点由 `frontend/public/data/` 中预导出的 JSON 文件提供（通过 `scripts/release/export_static.py` 生成）。

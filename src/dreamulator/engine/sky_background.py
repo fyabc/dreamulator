@@ -14,6 +14,7 @@ but deterministic (seeded), so builds reproduce exactly.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 
@@ -183,3 +184,35 @@ def derive_sky_background(source: SkyBackgroundInput) -> SkyBackgroundDerived:
         transient_events=[derive_event(e) for e in source.transient_events],
         wandering_objects=[derive_wandering(o) for o in source.wandering_objects],
     )
+
+
+def enrich_sky_background(data: dict[str, Any], *, seed: int, world_name: str) -> dict[str, Any]:
+    """Merge the seeded galaxy-neighborhood stars into a derived sky background.
+
+    The astronomy engine derives authored stars and the procedural starfield from
+    ``sky_background.yaml``; the host galaxy neighborhood is deterministic per
+    world seed and added by the API when serving the catalogue.  Exporters and
+    the API must call this same helper so both ends publish the same sky.
+    """
+    existing_stars = data.get("stars")
+    if not isinstance(existing_stars, list):
+        return data
+    has_authored = any(
+        isinstance(star, dict) and star.get("source") == "authored" for star in existing_stars
+    )
+    if has_authored:
+        return data
+    from dreamulator.engine.galaxy_physics import (
+        generate_galaxy_neighborhood,
+        sky_background_from_neighborhood,
+    )
+
+    neighborhood = generate_galaxy_neighborhood(
+        seed,
+        host_star_name=world_name,
+        is_earth=(world_name == "earth"),
+    )
+    extra = sky_background_from_neighborhood(neighborhood).get("stars")
+    if not isinstance(extra, list):
+        return data
+    return {**data, "stars": [*extra, *existing_stars]}

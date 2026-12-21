@@ -840,6 +840,7 @@
       "preparingConditioning": "Preparing conditioning…",
       "conditioningTab": "Conditioning",
       "prepareWindow": "Prepare selection",
+      "prepareWindowConditioning": "Prepare selection conditioning",
       "prepareWindowHint": "Materialize only the conditioning blocks the current selection touches; overlapping selections reuse prepared blocks.",
       "prepareGlobal": "Prepare global",
       "prepareGlobalStaticHint": "The static site's browser storage quota is limited, so global conditioning preparation is unavailable; use Prepare selection.",
@@ -954,17 +955,7 @@
       "exploreHint": "View this region in the seamless explorer"
     },
     "results": {
-      "label": "Regional data source",
-      "original": "Original elevation (global crop)",
-      "currentBrowser": "Current refinement (browser)",
-      "currentLocal": "Current refinement (local)",
-      "unreadable": "Could not read the saved regional map on this browser.",
-      "saved": "Saved regional map",
-      "redraw": "TD redraw",
-      "blend": "TD blended refinement",
-      "hydrology": "Hydrology only",
-      "withGrid": "{{method}} · TD input grid recorded",
-      "withoutGrid": "{{method}} · No input grid record"
+      "unreadable": "Could not read the saved regional map on this browser."
     },
     "frame": {
       "fit": "Fit region",

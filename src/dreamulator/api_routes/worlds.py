@@ -34,6 +34,7 @@ from dreamulator.climate_support import ClimateBuildChoice
 from dreamulator.engine.ephemeris import sky_ephemeris
 from dreamulator.models.catalog import load_entities
 from dreamulator.models.layers import Layer  # noqa: TC001 — Pydantic model field.
+from dreamulator.planet_catalog import geological_planets
 from dreamulator.world_layer_status import BuildPlan, compute_build_plan
 from dreamulator.world_manager import STARTER_TEMPLATES, WorldManager
 from dreamulator.world_parameters import (
@@ -456,7 +457,7 @@ def get_stellar_system(world_name: str, branch: str | None = None) -> dict[str, 
 
 @router.get("/{world_name}/planets")
 def get_planets(world_name: str, branch: str | None = None) -> list[dict[str, Any]]:
-    """Get planet definitions from the geological layer."""
+    """Get planet definitions from the geological layer and map-bearing bodies."""
     try:
         world_dir = _manager.world_dir(world_name)
     except FileNotFoundError as e:
@@ -465,12 +466,7 @@ def get_planets(world_name: str, branch: str | None = None) -> list[dict[str, An
     planets_data = _load_layer_yaml(world_dir, "geological", "planets.yaml", branch)
     if planets_data is None:
         raise HTTPException(status_code=404, detail="planets.yaml not found")
-
-    # Return the planets list (matching static export format)
-    if isinstance(planets_data, dict) and "planets" in planets_data:
-        result: list[dict[str, Any]] = planets_data["planets"]
-        return result
-    return planets_data if isinstance(planets_data, list) else []
+    return geological_planets(world_dir, branch)
 
 
 @router.get("/{world_name}/system-catalog")
@@ -636,33 +632,18 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
         _SKY_BACKGROUND.move_to_end(key)
         return cached[2]
-    data = _load_yaml(bg_path)
-    if not isinstance(data, dict):
+    loaded = _load_yaml(bg_path)
+    if not isinstance(loaded, dict):
         raise HTTPException(status_code=404, detail="sky_background.yaml is unreadable")
-    existing_stars = data.get("stars")
-    if isinstance(existing_stars, list):
-        has_authored = any(
-            isinstance(s, dict) and s.get("source") == "authored" for s in existing_stars
-        )
-        if not has_authored:
-            from dreamulator.engine.galaxy_physics import (
-                generate_galaxy_neighborhood,
-                sky_background_from_neighborhood,
-            )
+    data: dict[str, Any] = dict(loaded)
+    try:
+        world_cfg = _manager.load_world(world_name)
+    except FileNotFoundError:
+        world_cfg = None
+    if world_cfg is not None:
+        from dreamulator.engine.sky_background import enrich_sky_background
 
-            try:
-                world_cfg = _manager.load_world(world_name)
-            except FileNotFoundError:
-                world_cfg = None
-            if world_cfg is not None:
-                nb = generate_galaxy_neighborhood(
-                    world_cfg.seed.seed,
-                    host_star_name=world_name,
-                    is_earth=(world_name == "earth"),
-                )
-                extra = sky_background_from_neighborhood(nb)["stars"]
-                if isinstance(extra, list):
-                    data = {**data, "stars": [*extra, *existing_stars]}
+        data = enrich_sky_background(data, seed=world_cfg.seed.seed, world_name=world_name)
     _SKY_BACKGROUND[key] = (stat.st_mtime_ns, stat.st_size, data)
     _SKY_BACKGROUND.move_to_end(key)
     while len(_SKY_BACKGROUND) > _SKY_CACHE_CAP:
@@ -674,8 +655,13 @@ _SETTLEMENTS: OrderedDict[tuple[str, str | None], tuple[int, int, dict[str, Any]
 
 
 @router.get("/{world_name}/settlements")
-def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any]:
-    """Derived settlements (G4 phase 1A), stat-cached like the sky culture."""
+def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any] | None:
+    """Derived settlements (G4 phase 1A), stat-cached like the sky culture.
+
+    A world or branch without ``settlements.json`` returns JSON ``null`` with
+    HTTP 200, matching the static export's null placeholder; worlds with an
+    unreadable file still fail loudly.
+    """
     try:
         world_dir = _manager.world_dir(world_name)
     except FileNotFoundError as e:
@@ -685,9 +671,7 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
     derived_dir = LayerResolver(world_dir, branch).find_derived_dir("civilization")
     path = derived_dir / "settlements.json" if derived_dir is not None else None
     if path is None or not path.exists():
-        raise HTTPException(
-            status_code=404, detail="settlements.json not found — run dreamulator build"
-        )
+        return None
     stat = path.stat()
     key = (world_name, branch)
     cached = _SETTLEMENTS.get(key)

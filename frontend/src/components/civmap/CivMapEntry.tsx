@@ -17,8 +17,10 @@ export default function CivMapEntry({ world, branch }: { world: string; branch: 
   const hasTerritory = !!(territory?.countries.length || territory?.snapshots.length)
   const { data: levels } = useQuery({
     queryKey: ['civmap', 'levels', world, branch],
-    queryFn: () => api.getAvailableLevels(world, branch),
-    enabled: !staticMode && territoryChecked && !hasTerritory,
+    queryFn: () => staticMode
+      ? staticApi.getCivAvailableLevels(world)
+      : api.getAvailableLevels(world, branch),
+    enabled: territoryChecked && !hasTerritory,
     retry: false,
   })
 

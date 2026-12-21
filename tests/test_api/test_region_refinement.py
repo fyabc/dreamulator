@@ -375,6 +375,49 @@ def test_world_plan_takes_its_source_scale_from_the_truth_raster(setup, tmp_path
     assert scale == pytest.approx(math.pi * 6816.97 / 4096)
 
 
+def test_branch_plan_reuses_root_truth_raster(setup, tmp_path, monkeypatch):
+    """A climate branch inherits root terrain truth instead of failing as unbuilt."""
+    client, _, _, _ = setup
+    monkeypatch.setenv("DREAMULATOR_DATA_DIR", str(tmp_path))
+    world = tmp_path / "test-branch-truth"
+    root_maps = world / "maps" / "planet_gaia"
+    branch = world / "branches" / "climate-dev"
+    branch_maps = branch / "maps" / "planet_gaia"
+    (root_maps / "terrain").mkdir(parents=True)
+    (root_maps / "climate").mkdir(parents=True)
+    (branch_maps / "climate").mkdir(parents=True)
+    (world / "world.yaml").write_text("name: test-branch-truth\n", encoding="utf-8")
+    (branch / "branch.yaml").write_text(
+        "name: climate-dev\nfork_layer: climate\n", encoding="utf-8"
+    )
+    (root_maps / "cvt_mesh.json").touch()
+    (root_maps / "climate" / "climate_monthly.msgpack").touch()
+    (branch_maps / "cvt_mesh.json").touch()
+    (branch_maps / "climate" / "climate_monthly.msgpack").touch()
+    (root_maps / "terrain" / "truth.json").write_text(
+        json.dumps({"width": 8192, "height": 4096}), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        routes.MapManager, "get_map_metadata", lambda *_: SimpleNamespace(voronoi_num_cells=200_000)
+    )
+    monkeypatch.setattr(routes, "read_radius_km", lambda *_: 6816.97)
+    response = client.post(
+        f"{PREFIX}/plan",
+        json={
+            "kind": "world",
+            "world": "test-branch-truth",
+            "planet": "planet_gaia",
+            "branch": "climate-dev",
+            "lat": 45,
+            "lon": -123,
+            "span_km": 200,
+            "tier": "90m",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["native_scale_km"] == pytest.approx(math.pi * 6816.97 / 4096)
+
+
 def _rect_world(tmp_path, monkeypatch):
     monkeypatch.setenv("DREAMULATOR_DATA_DIR", str(tmp_path))
     world = tmp_path / "test-rect"

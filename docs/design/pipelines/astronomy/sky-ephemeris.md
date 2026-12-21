@@ -82,7 +82,9 @@ uv run dreamulator sky demo --at 61.979 --targets planet_giant,satellite_inner -
 ## 4. 背景天球
 
 天文层读取可选输入 `layers/astronomy/input/sky_background.yaml`（`SkyBackgroundInput`），由 `derive_sky_background`
-派生后总是写出 `layers/astronomy/derived/sky_background.yaml`；没有输入时写出空目录。背景方向固定在黄道系天球上，与时刻和观测者无关，
+派生后总是写出 `layers/astronomy/derived/sky_background.yaml`；没有输入时写出空目录。API 与静态导出再通过
+`engine/sky_background.py::enrich_sky_background` 按世界种子补充星系邻域星表（无 authored 星时）；地球的
+星空文化在没有文明层派生时回退到内置 IAU 88 星座。背景方向固定在黄道系天球上，与时刻和观测者无关，
 前端用查询结果反解的旋转就地投影，因此环视拖动不发请求。
 
 | 对象 | 派生内容 |

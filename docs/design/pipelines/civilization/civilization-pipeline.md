@@ -220,8 +220,9 @@ CLI 使用现有构建命令：`dreamulator build <world> --only civilization [-
 `settlement_overrides.yaml` 列入可选输入，改动会触发脏检查与输入投影更新。
 `--seed` 不直接重排聚落，因为该算法没有随机数。
 
-API 提供 `GET /api/worlds/{world}/settlements?branch=`（stat 校验缓存），静态
-导出为世界或分支目录下的 `settlements.json`（分支缺少时写 `null` 占位）。
+API 提供 `GET /api/worlds/{world}/settlements?branch=`（stat 校验缓存）；世界或分支
+尚未构建聚落时返回 HTTP 200 与 JSON `null`，避免地图页加载时产生 404 请求。静态
+导出为世界或分支目录下的 `settlements.json`，缺少聚落文件时同样写 `null` 占位。
 静态站的浏览器自建世界完成构建后，前端从该项目本地构建文件
 `layers/civilization/derived/settlements.json` 读取聚落，不依赖静态导出。
 全球平面地图、3D 球面地图与区域地图在文明组或聚落组提供聚落特征层：五个等级

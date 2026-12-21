@@ -4,6 +4,8 @@ export interface BrowserSkyRequest {
   runtime: string
   solver: string
   catalog: string
+  /** In-memory catalog text for browser-built worlds (bypasses URL fetch). */
+  catalogText?: string
   query: SkyQuery
 }
 
@@ -44,6 +46,7 @@ def observe_sky(query_json):
 
 let runtime: ReturnType<typeof initialize> | undefined
 let currentCatalog: string | undefined
+let currentCatalogText: string | undefined
 
 self.onmessage = async ({ data }: MessageEvent<BrowserSkyRequest>) => {
   let reply: BrowserSkyReply
@@ -53,12 +56,19 @@ self.onmessage = async ({ data }: MessageEvent<BrowserSkyRequest>) => {
       throw error
     })
     const python = await runtime
-    if (currentCatalog !== data.catalog) {
-      const response = await fetch(data.catalog)
-      if (!response.ok) throw new Error(`HTTP ${response.status}: ${data.catalog}`)
-      python.globals.set('catalog_json', await response.text())
+    const catalogChanged = currentCatalog !== data.catalog ||
+      (data.catalogText !== undefined && currentCatalogText !== data.catalogText)
+    if (catalogChanged) {
+      let text = data.catalogText
+      if (text === undefined) {
+        const response = await fetch(data.catalog)
+        if (!response.ok) throw new Error(`HTTP ${response.status}: ${data.catalog}`)
+        text = await response.text()
+      }
+      python.globals.set('catalog_json', text)
       python.runPython('set_catalog(catalog_json)')
       currentCatalog = data.catalog
+      currentCatalogText = data.catalogText
     }
     python.globals.set('query_json', JSON.stringify(data.query))
     reply = { result: JSON.parse(python.runPython('observe_sky(query_json)') as string) as SkyEphemerisResult }

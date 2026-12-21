@@ -338,6 +338,66 @@ def test_export_layer_data_ships_a_build_plan_snapshot(export_static: Any, tmp_p
     assert set(branched_names) < set(names)
 
 
+def test_static_world_parameters_keep_read_only_reason(export_static: Any) -> None:
+    from dreamulator.world_parameters import WorldParameters, WorldPlanet
+
+    planet = WorldPlanet(
+        id="p",
+        name="P",
+        source="layers/geological/input/planets.yaml",
+        rotation_period_days=1.0,
+        albedo=0.3,
+        read_only=None,
+        revision="abc",
+        needs_rebuild=False,
+    )
+    editable = WorldParameters(
+        num_cells=100_000,
+        reuses_mesh=False,
+        source="terrain_config.yaml",
+        read_only=None,
+        revision="grid",
+        planet=planet,
+    )
+    published = export_static._static_world_parameters(editable)
+    assert published.read_only == "published"
+    assert published.revision is None
+    assert published.planet is not None
+    assert published.planet.read_only == "published"
+    assert published.planet.revision is None
+
+    reference = editable.model_copy(
+        update={
+            "read_only": "reference",
+            "revision": None,
+            "planet": planet.model_copy(update={"read_only": "reference", "revision": None}),
+        }
+    )
+    assert export_static._static_world_parameters(reference) == reference
+
+
+def test_export_sky_background_enriches_and_earth_culture_falls_back(
+    export_static: Any, tmp_path: Path
+) -> None:
+    from dreamulator.engine.galaxy_physics import load_earth_constellations
+
+    world = tmp_path / "earth"
+    _build_world(world)
+    _write(
+        world / "world.yaml",
+        "metadata:\n  name: earth\n  created: '2026-12-21'\n  modified: '2026-12-21'\n"
+        "seed:\n  seed: 42\n",
+    )
+    background = {"frame": "ecliptic", "stars": [], "deep_sky": []}
+    _write_yaml(world / "layers" / "astronomy" / "derived" / "sky_background.yaml", background)
+
+    result = export_static._export_layer_data(world)
+
+    assert len(result["sky_background"]["stars"]) > 0
+    assert result["sky_culture"] == load_earth_constellations()
+    assert len(result["sky_culture"]["cultures"]) > 0
+
+
 def test_export_layer_data_keeps_the_resolved_catalog_epoch(
     export_static: Any, tmp_path: Path
 ) -> None:

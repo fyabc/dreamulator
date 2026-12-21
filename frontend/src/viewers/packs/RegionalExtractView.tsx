@@ -586,7 +586,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           </Link>
         }
         layerSource={<LayerSourceSelect model={layerSource} />}
-        sourceControl={
+        repositoryControls={
           <div className="flex items-center gap-2 text-xs text-gray-300">
             {(staticMode ? repoStatusBrowser.data : repoStatus90.data)?.conditioning_ready === false && (
               <button
@@ -596,7 +596,8 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
                 onClick={() => prepareMutation.mutate()}
                 className="rounded border border-amber-400/50 bg-amber-500/15 px-2 py-1 text-xs text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
               >
-                {prepareMutation.isPending ? t('packs.repo.preparingConditioning') : t('packs.repo.prepareConditioning')}
+                {prepareMutation.isPending ? t('packs.repo.preparingConditioning')
+                  : t(staticMode ? 'packs.repo.prepareWindowConditioning' : 'packs.repo.prepareConditioning')}
               </button>
             )}
             <button

@@ -182,7 +182,8 @@ export default function RefinementRepoPanel({
           onClick={() => prepareMutation.mutate()}
           className="atlas-tool-button atlas-lab-button w-full justify-center"
         >
-          {prepareMutation.isPending ? t('preparingConditioning') : t('prepareConditioning')}
+          {prepareMutation.isPending ? t('preparingConditioning')
+            : t(onPrepare ? 'prepareWindowConditioning' : 'prepareConditioning')}
         </button>
       )}
       {!explore && prepareMutation.isError && <p role="alert" className="text-red-300">{t('prepareFailed')}</p>}

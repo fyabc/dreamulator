@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RegionElevationDownload from '../../components/map/RegionElevationDownload'
 import SaveProjectResult, { projectButton } from '../../components/projects/SaveProjectResult'
 import { elevationSource, openProjectRaster, type ElevationSource, type ProjectLayer } from '../../projects/elevationProject'
-import { getProject, projectKey, projectRegionPath, worldDataPath } from '../../projects/projectStore'
+import { getProject, projectKey, worldDataPath } from '../../projects/projectStore'
 import { downloadBlob } from '../../utils/downloadBlob'
 import type { LonLat } from '../map/utils/mapCoords'
 import PackMap from './PackMap'
@@ -13,8 +13,6 @@ import PackStatusBar from './PackStatusBar'
 import ProbePanel from './ProbePanel'
 import RegionMapWorkspace from './RegionMapWorkspace'
 import RegionLayerPanel, { RegionFieldLegend } from './RegionLayerPanel'
-import { RegionDataSourceSelect } from './RegionResultSelector'
-import { currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { useRegionContext } from './useRegionContext'
 import RegionElevationLegend from './RegionElevationLegend'
 import { terrainConditionSide } from './terrainConditions'
@@ -43,8 +41,7 @@ export default function SavedRegionView({ projectId, layerId, branch }: {
   const backTo = projectId ? worldDataPath(projectId, branch) : '/worlds'
   const backLabel = projectId ? t('backToData') : map('packs.entry.openWorlds')
 
-  const matches = source?.location ? matchingBrowserRegionResults(project.data, source.location, source.frame.window) : undefined
-  if (layer && source) return <SavedElevationMap projectId={projectId} layer={layer} source={source} branch={branch} matches={matches}
+  if (layer && source) return <SavedElevationMap projectId={projectId} layer={layer} source={source} branch={branch}
     browserWorld={project.data?.creationSnapshot && project.data.creationKind !== 'starter' ? true : undefined}
     backTo={backTo} backLabel={backLabel} />
 
@@ -54,22 +51,18 @@ export default function SavedRegionView({ projectId, layerId, branch }: {
   </RegionMapWorkspace>
 }
 
-function SavedElevationMap({ projectId, layer, source, branch, matches, browserWorld, backTo, backLabel }: {
+function SavedElevationMap({ projectId, layer, source, branch, browserWorld, backTo, backLabel }: {
   projectId: string
   layer: ProjectLayer
   source: ElevationSource
   branch: string | null
-  matches?: ReturnType<typeof matchingBrowserRegionResults>
   browserWorld?: true
   backTo: string
   backLabel: string
 }) {
   const { t } = useTranslation('worlds', { keyPrefix: 'worldData' })
   const { t: map } = useTranslation('map')
-  const navigate = useNavigate()
   const [temporary, setTemporary] = useState<BrowserTerrainResult | null>(null)
-  const [useTemporary, setUseTemporary] = useState(false)
-  const [compare, setCompare] = useState(false)
   const [hover, setHover] = useState<LonLat | null>(null)
   const [pin, setPin] = useState<LonLat | null>(null)
   const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
@@ -90,9 +83,9 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
     retry: false, staleTime: Infinity, gcTime: 0 })
   const result = useQuery({ queryKey: ['project-raster', projectId, layer.id], queryFn: () => openProjectRaster(layer),
     enabled: layer.kind === 'elevation-result', retry: false, staleTime: Infinity, gcTime: 0 })
-  const activeTemporary = useTemporary ? temporary : null
+  const activeTemporary = temporary
   const selected = activeTemporary?.raster ?? (layer.kind === 'elevation-result' ? result.data : sourceRaster.data)
-  const displayed = (compare ? sourceRaster.data : selected) ?? null
+  const displayed = selected ?? null
   const preview = useElevationPreview(displayed, min, max, sea)
   const context = useRegionContext(source.location ? { world: projectId, ...source.location } : null, window, { min, max, sea })
   const input = useMemo<ElevationInput | null>(() => selected ? { kind: 'project-raster', raster: selected } : null, [selected])
@@ -118,25 +111,14 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
 
   const unreadable = sourceRaster.isError || result.isError
   const canRefine = layer.kind === 'elevation-source'
-  const choices = matches?.map(({ layer }) => ({ name: layer.id, label: layer.name }))
-  if (temporary) choices?.unshift({ name: currentBrowserRefinement, label: map('packs.results.currentBrowser') })
   return <RegionMapWorkspace backTo={backTo} backLabel={backLabel} backRef={focusReturn} subtitle={layer.name}
-    sourceControl={choices?.length ? <RegionDataSourceSelect results={choices}
-      current={activeTemporary ? currentBrowserRefinement : layer.kind === 'elevation-result' ? layer.id : ''} onChange={id => {
-        if (id === currentBrowserRefinement || (!id && layer.id === source.id)) {
-          setUseTemporary(Boolean(id))
-          setCompare(false)
-        } else {
-          navigate(projectRegionPath(projectId, id || source.id, source.location?.branch))
-        }
-      }} /> : undefined}
     status={<PackStatusBar hover={hover} window={window} kmPerPx={kmPerPx}
       onResetView={() => setViewResetRevision(revision => revision + 1)}
       legend={conditions.layer
         ? <RegionFieldLegend layer={conditions.layer} raster={conditions.raster} palette={{ min, max, sea }} />
         : displayed ? <RegionElevationLegend min={min} max={max} sea={sea} /> : undefined} />}
     inspector={<ProbePanel point={pin ?? hover} window={window} original={sourceRaster.data}
-      refined={settings ? selected : undefined} showingOriginal={compare || displayed === sourceRaster.data}
+      refined={settings ? selected : undefined} showingOriginal={displayed === sourceRaster.data}
       fields={conditions.fields} active={conditions.active} source="grid" />}
     onClearPoint={pin ? () => setPin(null) : undefined}
     layers={<RegionLayerPanel notice={settings ? settings.conditioning ? settings.conditioning.climate ? undefined : 'elevationOnly' : 'missingGrid' : undefined}
@@ -186,7 +168,7 @@ function SavedElevationMap({ projectId, layer, source, branch, matches, browserW
     {activeTemporary && <SaveProjectResult result={activeTemporary} target={{ worldId: projectId, sourceId: source.id, branch }} />}
     {canRefine && <TerrainCompute browser={{ raster: sourceRaster.data ?? null, spanKm: span, spanKmY: window.extentKmY, seaLevel: sea,
       worldSource: browserWorld && source.location ? { world: projectId, window, browserWorld, ...source.location } : undefined,
-      sourceRowSpacingKm: sourceStepKm, onResult: (result) => { setTemporary(result); setUseTemporary(true); setCompare(false) } }} />}
+      sourceRowSpacingKm: sourceStepKm, onResult: (result) => setTemporary(result) }} />}
   </>}>
     {selected ? <PackMap window={window} base={conditions.layer ? conditions.preview : preview}
       loading={!!conditions.layer && !conditions.preview} context={context} rivers={null} graticuleOpacity={graticule}

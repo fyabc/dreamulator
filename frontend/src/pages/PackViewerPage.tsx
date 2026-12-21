@@ -3,7 +3,7 @@
  * also expose the recorded conditioning and hydrology used in refinement.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +16,6 @@ import PackMap from '../viewers/packs/PackMap'
 import PackStatusBar from '../viewers/packs/PackStatusBar'
 import ProbePanel, { type RegionInspectorFields } from '../viewers/packs/ProbePanel'
 import RegionalExtractView from '../viewers/packs/RegionalExtractView'
-import RegionResultSelector from '../viewers/packs/RegionResultSelector'
 import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
 import RegionLayerPanel, { RegionFieldLegend } from '../viewers/packs/RegionLayerPanel'
 import SavedRegionView from '../viewers/packs/SavedRegionView'
@@ -148,8 +147,6 @@ export default function PackViewerPage() {
     const view = search.get('view') === 'globe' ? 'globe' : 'map'
     const globalReturn = typeof state?.regionReturn === 'string' ? state.regionReturn
       : `/worlds/${encodeURIComponent(world)}/${view}/${encodeURIComponent(planet)}?${globalParams}`
-    const sourceControl = !isStaticMode() && <RegionResultSelector world={world} planet={planet} branch={branch}
-      radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} />
     if (extract) {
       // The view stays mounted while only the selection changes, so that the map
       // does not flash and the previous picture can remain until the new one arrives.
@@ -158,7 +155,7 @@ export default function PackViewerPage() {
         radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} regionParams={search}
         onSelectionChange={changeSelection} />
     }
-    return <ExistingPackViewer key={search.get('pack')} globalReturn={globalReturn} sourceControl={sourceControl} />
+    return <ExistingPackViewer key={search.get('pack')} globalReturn={globalReturn} />
   }
   if (world && (!planet || !selection) && rawWindow === null && !search.has('pack')) {
     return <DefaultWorldRegionEntry world={world} branch={branch} />
@@ -173,7 +170,7 @@ export default function PackViewerPage() {
   return <ExistingPackViewer key={search.get('pack')} />
 }
 
-function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: string; sourceControl?: ReactNode }) {
+function ExistingPackViewer({ globalReturn }: { globalReturn?: string }) {
   const { t } = useTranslation('map')
   const staticMode = isStaticMode()
   const { state } = useLocation()
@@ -302,8 +299,7 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
   return (
     <RegionMapWorkspace backTo={regionReturn ?? '/worlds'} backLabel={t(regionReturn ? 'regionWindow.back' : 'packs.entry.openWorlds')}
       subtitle={win ? t('regionWindow.summary', { lat: win.centerLat, lon: win.centerLon, spanKm: summary?.span_km ?? win.extentKmX, spanKmY: win.extentKmY }) : undefined}
-      sourceControl={sourceControl}
-      tools={win && !sourceControl ? packChooser : undefined}
+      tools={win ? packChooser : undefined}
       status={win && <PackStatusBar hover={hover} window={win} kmPerPx={kmPerPx}
         onResetView={() => setViewResetRevision(revision => revision + 1)}
         legend={conditionLayer
@@ -353,7 +349,7 @@ function ExistingPackViewer({ globalReturn, sourceControl }: { globalReturn?: st
         {condition?.failed && <p role="alert" className="absolute left-3 top-3 z-[500] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-red-300">
           {t('packs.conditions.unavailable')}</p>}</> : (
         <div className="max-w-lg space-y-2 px-3 py-5 text-sm text-gray-300 sm:px-4">
-          {!sourceControl && packChooser}
+          {packChooser}
           <p role={hasEntryError ? 'alert' : 'status'}>{t(entryMessage)}</p>
           {retry && <button type="button" onClick={() => void retry()} className="min-h-11 text-neon-cyan hover:underline">
             {t('packs.export.retry')}

@@ -112,10 +112,10 @@ def test_branch_settlements(client: TestClient) -> None:
     assert response.json()["settlements"][0]["name"] == "Branch"
 
 
-def test_missing_settlements_404(client: TestClient, tmp_path: Path) -> None:
+def test_missing_settlements_returns_null(client: TestClient, tmp_path: Path) -> None:
     empty = tmp_path / "worlds" / "empty-world"
     empty.mkdir(parents=True)
     (empty / "world.yaml").write_text("seed:\n  seed: 1\n", encoding="utf-8")
     response = client.get("/api/worlds/empty-world/settlements")
-    assert response.status_code == 404
-    assert "settlements.json" in response.json()["detail"]
+    assert response.status_code == 200
+    assert response.json() is None

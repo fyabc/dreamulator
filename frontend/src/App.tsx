@@ -103,6 +103,7 @@ function App() {
             <Route path="help" element={<HelpPage />} />
             <Route path="settings" element={<SettingsPage />} />
             {developerModeAvailable && <Route path="dev/terrain" element={<TerrainDiagnosticsRoute />} />}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
           {EpsPreviewPage && !staticMode && <Route element={<DeveloperModeOverride.Provider value><Layout /></DeveloperModeOverride.Provider>}>
             <Route path="/dev/eps" element={<EpsPreviewPage />} />

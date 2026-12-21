@@ -23,7 +23,8 @@ const CESIUM_MIME: Record<string, string> = {
 function cesiumStaticAssets(base: string): Plugin {
   const source = path.resolve(__dirname, 'node_modules/cesium/Build/Cesium')
   const directories = ['Workers', 'ThirdParty', 'Assets', 'Widgets']
-  const prefix = `${base}cesium/`
+  // Dev requests always use an absolute path even when the build base is './'.
+  const prefix = `${(base.startsWith('/') ? base : '/').replace(/\/$/, '')}/cesium/`
   let outDir = ''
   return {
     name: 'dreamulator-cesium-assets',

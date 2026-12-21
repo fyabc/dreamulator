@@ -449,7 +449,7 @@
       "entries": [
         {
           "title": "Open a regional map",
-          "content": "Open **View region** from a global selection to see the original terrain cropped from the global heightmap. The current world and branch stay visible at the top even when the sidebar is collapsed. On the local site, use **Regional data source** to open saved results for the same region. Switching does not rerun refinement or change the global map. You can also open saved regions from the world's **World data** page."
+          "content": "Open **View region** from a global selection to see the original terrain cropped from the global heightmap. The current world and branch stay visible at the top even when the sidebar is collapsed. The top-left of the regional toolbar switches between truth, conditioning and 90m/30m display tiers; saved regional results open from the world's **World data** list. Switching does not rerun refinement or change the global map."
         },
         {
           "title": "Browse and change the display",

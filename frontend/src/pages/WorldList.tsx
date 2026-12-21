@@ -122,7 +122,8 @@ export default function WorldList() {
   const offline = projects.data?.filter(project => project.published && !publishedIds.has(project.id.toLowerCase())) ?? []
   const entries = [
     ...local.map(project => ({ id: project.id, name: project.name, source: 'browser' as const,
-      map: project.hasMap ? heightmapMapPath(project.id) : null })),
+      map: project.mapPlanet ? `${worldOverviewPath(project.id)}/map/${encodeURIComponent(project.mapPlanet)}`
+        : project.hasMap ? heightmapMapPath(project.id) : null })),
     ...published.map(id => ({ id, name: id, source: 'catalog' as const, map: `${worldOverviewPath(id)}/map` })),
     ...(!catalog.isPending ? offline.map(project => ({ id: project.id, name: project.name,
       source: 'offline' as const, map: null })) : []),

@@ -15,7 +15,7 @@ const sections = ['export', 'climate', 'noise', 'plates', 'terrain', 'planet']
 async function inputDocument(snapshot: CreationSnapshot, source: string) {
   const file = snapshot.files.get(source)
   if (!file) throw new Error('No formal input in this snapshot')
-  const document = parseDocument(await file.text(), { version: '1.1' })
+  const document = parseDocument(await file.text(), { version: '1.2' })
   if (document.errors.length) throw document.errors[0]
   return document
 }

@@ -102,7 +102,7 @@ export default function HomeEarth() {
   return (
     <figure className="atlas-hero-figure">
       <div className="atlas-hero-globe">
-        <img src={earthRelief} alt={imageDescription} width={960} height={960} fetchPriority="high"
+        <img src={earthRelief} alt={imageDescription} width={960} height={960} {...({ fetchpriority: 'high' } as Record<string, string>)}
           onLoad={() => setPosterReady(true)} onError={() => setPosterReady(true)} />
         {canAnimate && (
           <>
