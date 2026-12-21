@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.dev.check_docs import hygiene_issues
+from scripts.dev.check_docs import CHECKS, hygiene_issues
 
 PROPOSALS = "docs/design/proposals/climate"
 PIPELINES = "docs/design/pipelines/climate"
@@ -56,3 +56,26 @@ def test_new_proposal_requires_status_and_valid_date(repo: tuple[Path, str]) -> 
         f"{path}: 文首需要规范的提案状态",
         f"{path}: 立项日期无效",
     ]
+
+
+def test_check_docs_covers_usage_and_full_public_scope() -> None:
+    commands = [" ".join(check) for check in CHECKS]
+    assert any(
+        "docs/usage" in command and "--allow-missing-symbols" not in command for command in commands
+    )
+    broad = next(
+        command
+        for command in commands
+        if "--allow-missing-symbols" in command and "docs/knowledge" in command
+    )
+    for scope in (
+        "README.md",
+        "scripts/README.md",
+        "docs/design/architecture.md",
+        "docs/design/roadmap.md",
+        "docs/worldbuilding",
+        "docs/ucc",
+        "packages/conlang/docs",
+        ".agents/skills",
+    ):
+        assert scope in broad

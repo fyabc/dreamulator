@@ -24,12 +24,12 @@
     "source": "Upload your own global heightmap or load the Earth sample.",
     "upload": "Choose a global heightmap, or select Use the Earth sample.",
     "configure": "Check the elevations for pure black and white and the sea level. Name and save your world.",
-    "configureBrowser": "Check the elevation range, name the world, and save it in this browser. Building and terrain refinement run in this browser; the local app adds the full pipeline build and climate-branch workflows.",
+    "configureBrowser": "Check the elevation range, name the world, and save it in this browser. The full pipeline build (astronomy, terrain, climate, ecology, and civilization) and terrain refinement run in this browser; climate branches and official branch management need the local app.",
     "parameters": "Open Edit parameters in the world's sidebar, then check the grid size under Terrain.",
     "parametersMenu": "Open the menu and find Edit parameters under the current world.",
     "build": "You can keep the default of 18,432 spherical cells. Save any changes before selecting Build.",
     "building": "Wait for the layers to finish building before opening the map. You can leave this page in the meantime.",
-    "browserBuild": "Select Build. The browser runs the climate model and saves the result; keep the page open while it runs.",
+    "browserBuild": "Select Build. The browser runs the pipeline and saves every layer's results; keep the page open while it runs.",
     "map": "Your world is built. Open the map to see the official temperature layer.",
     "monthly": "Switch to Monthly on the right and select a bar to see that month. If the climate layer is not active, choose Temperature in the layers panel first.",
     "climate": "Open the Lab from the map toolbar. Edit settings in their groups if needed, then click Start. Open Region refinement when ready.",
@@ -46,7 +46,7 @@
     "regionResult": "The region pack is saved. Open the result to compare the original and refined terrain.",
     "backup": "Download the world backup. It includes settings, layers, branches and saved region packs.",
     "snapshot": "Download the world backup. It includes settings, layers, branches and saved region packs.",
-    "browserMap": "Open the global map to inspect the imported elevation and the climate you built.",
+    "browserMap": "Open the global map to inspect the imported elevation and the built layers.",
     "browserBackup": "Download the world backup. You can import it from the world list in another browser.",
     "done": "The download has started. Your work stays where you saved it. Keep exploring, or restart the tutorial from Help."
   }

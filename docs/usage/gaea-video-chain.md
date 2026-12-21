@@ -372,7 +372,7 @@ dreamulator region render <pack> --style medieval --title "演示世界 · 海"
 
 **survey（近代测绘风，默认）** = `carto_render.py`（复用 satellite_color
 的 `load_inputs`/`hillshade`）。要素：分层设色 × hillshade
-（HILLSHADE_STRENGTH 0.45——小比例尺全景图上浮雕只做暗示）、两级等高线
+（HILLSHADE_STRENGTH 0.60——小比例尺全景图上浮雕只做暗示）、两级等高线
 （500 m 首曲线细线 / 1000 m 计曲线粗线；**等高距按图幅比例尺定**——
 2364 km 幅面 ≈ 1:1000 万，250 m 间隔会糊成网）、**自适应经纬网**
 （GRATICULE_STEPS_DEG 从 1° 起选让 3–8 条线过图，虚线 + 边缘度数

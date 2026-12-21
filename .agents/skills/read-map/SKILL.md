@@ -14,7 +14,7 @@ description: 用视觉模型 + 数据交叉校验读取世界地图图层，抽�
    先提醒用户 `/model` 切换，再继续。
 2. 图层来源（优先级）：
    1. `dreamulator map layers <world> --planet <id>`（headless 直出；无经纬网叠加，坐标按第 1 步公式换算）
-   2. `data/worlds/<w>/maps/<planet>/`：elevation.png / temperature.png / precipitation.png（build 已产出）
+   2. `data/worlds/<w>/maps/<planet>/terrain/exchange.png` 与 `climate/` 下的图层栅格（build 已产出；旧版平铺文件名仅作兼容读取）
    3. 用户手动截图（任意本地路径）
 3. 中文文件名在 Windows 下会因控制台编码（gbk）崩脚本——先复制成 ASCII 名再处理。
 
@@ -31,7 +31,7 @@ description: 用视觉模型 + 数据交叉校验读取世界地图图层，抽�
 
 ## 第 3 步：数据路（定量）
 
-对 `cvt_mesh.json` 做连通分量 + 面积加权统计。核心脚本模式（可存 /tmp 运行，
+对 `mesh/cvt_mesh.msgpack.gz`（经 `map/export.py` 的 `load_cvt_mesh_model` 读取）做连通分量 + 面积加权统计。核心脚本模式（可存 /tmp 运行，
 注意 `sys.stdout` 包 UTF-8 防 gbk 崩）：
 
 ```python

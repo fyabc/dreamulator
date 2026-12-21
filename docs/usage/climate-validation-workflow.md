@@ -36,9 +36,9 @@ uv run dreamulator climate validate earth --branch climate-dev --spatial
 
 | Tier | 文件 | 内容 | 数据依赖 | 耗时 | CI |
 |---|---|---|---|---|---|
-| **T3 物理合理性** | `test_physical_plausibility.py` | 7 纯理论断言（单调性、无大气极限、倾角振幅）+ 3 xfail（未实现物理） | 无 | < 1s | ✅ 每次 push |
-| **T2 太阳系端元** | `test_end_members.py` | Venus 温室 / Mars 冰封 / 裸岩黑体 / 演示世界 HZ 宜居性 | 无（合成网格） | < 1s | ✅ 每次 push |
-| **T1 回归门** | `test_regression.py` | 演示世界 200k 基线对比：温度、降水、Köppen 组分布、陆地占比 | 已提交的演示世界 CVT mesh | ~90s | ❌ `@pytest.mark.slow`（手动触发） |
+| **T3 物理合理性** | `test_physical_plausibility.py` | 3 项物理合理性断言（单调性等） | 无 | < 1s | ✅ 每次 push |
+| **T2 确定性** | `test_determinism.py` | 同输入同种子的可复现性 | 无（合成网格） | < 1s | ✅ 每次 push |
+| **T1 回归门** | `test_regression.py` | 演示世界 200k 基线对比：温度、降水、Köppen 组分布、陆地占比 | 本地生成的演示世界 200k 基线（缺失时跳过）与 CVT mesh | ~90s | ❌ `@pytest.mark.slow`（手动触发） |
 | **T1 现代地球** | `dreamulator climate validate`（CLI） | 读取模型分支保存的气候，与 ERA5、GPCP 和 Beck 参考比较。 | 已构建的模型网格。逐格比较还需要 Beck 参考。 | 秒级，随网格规模变化。 | 准备产物后可离线执行。 |
 
 **运行速查**：
@@ -58,7 +58,7 @@ dreamulator climate validate earth --branch climate-dev --dataset all
 - `@pytest.mark.slow` — 默认被 `pyproject.toml` 的 `addopts` 排除，需显式 `-m slow` 运行
 - `@pytest.mark.xfail` — 预期的失败（引擎尚未实现的物理），实现后从 xfail → XPASS 报警
 
-**基线快照**：`tests/validation/baselines/demo-200k.json`（schema v1）。
+**基线快照**：`exports/climate/baselines/demo-200000.json`（schema v2，本地生成、不入 git）。
 当引擎改动导致指标有预期内变化时，重新生成基线：
 ```bash
 uv run python tests/validation/baselines/generate_baseline.py demo --planet satellite_demo
@@ -72,7 +72,7 @@ uv run python tests/validation/baselines/generate_baseline.py demo --planet sate
 # 安装验证脚本依赖（xarray, netCDF4, tifffile）
 uv sync --extra validation
 
-# 自动下载 ETOPO1 (~400 MB)，生成 elevation.png + CVT mesh
+# 自动下载 ETOPO1 (~400 MB)，生成 terrain/exchange.png + CVT mesh
 uv run python scripts/earth/import_earth_elevation.py
 
 # 指定输出目录和分辨率（规范位置：<world>/maps/<planet>/；省略 --output-dir 时
@@ -87,8 +87,8 @@ uv run python scripts/earth/import_earth_elevation.py --skip-download --skip-mes
 ```
 
 **输出文件**：
-- `elevation.png` — 16-bit PNG 高度图（2048×1024）
-- `cvt_mesh.json` — CVT 网格（32768 cells），每个 cell 的 elevation 从真实 DEM 采样
+- `maps/planet_earth/terrain/exchange.png` — 16-bit PNG 高度图（2048×1024）
+- `maps/planet_earth/mesh/cvt_mesh.msgpack.gz` — CVT 网格（32768 cells），每个 cell 的 elevation 从真实 DEM 采样
 - `map.yaml` — 地图元数据
 - `metadata.json` — 数据来源 + 编码参数
 
@@ -105,7 +105,7 @@ uv run python scripts/climate/convert_koppen_map.py
 # 或显式指定 GeoTIFF / mesh / 输出
 uv run python scripts/climate/convert_koppen_map.py \
     --tif path/to/Beck_KG_V1.zip \
-    --mesh data/worlds/earth/branches/climate-dev/maps/planet_earth/cvt_mesh.json \
+    --mesh data/worlds/earth/branches/climate-dev/maps/planet_earth/mesh/cvt_mesh.msgpack.gz \
     --output data/worlds/earth/branches/climate-dev/maps/planet_earth/koppen_obs.json
 ```
 
@@ -200,9 +200,9 @@ uv run python tests/validation/baselines/generate_baseline.py demo \
 uv run pytest tests/validation/test_regression.py -m slow -v
 ```
 
-基线快照位于 `tests/validation/baselines/demo-200k.json`，
+基线快照位于 `exports/climate/baselines/demo-200000.json`，
 包含温度、降水、Köppen 分类、陆地占比的全局指标。
-回归测试加载提交的 200k CVT mesh，运行气候模拟，逐项对比基线。
+回归测试读取构建好的 200k CVT mesh，运行气候模拟，逐项对比基线；基线缺失时跳过。
 
 ---
 

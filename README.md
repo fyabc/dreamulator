@@ -18,7 +18,7 @@ A fantasy world building and simulation tool grounded in real science. Starting 
 - **Reproducible results** — Seeded RNG and checksum-tracked manifests ensure identical inputs always produce identical outputs
 - **Self-verifying worlds (Harness)** — A guard axis orthogonal to the simulation engine: cross-examine settings against engine-derived facts, detect drift via checksums + template re-render, and keep a traceable decision-record ledger of every design decision
 - **3D globe & star system** — Interactive 3D globe view with terrain textures, star system visualization, and a Dyson-Sphere-Program-style zoom-out transition between planet and system views
-- **Multi-projection 2D maps** — Equirectangular / Mollweide / Robinson projections with GPU-accelerated terrain rendering, adaptive hypsometric coloring, and graticule overlays
+- **2D maps** — Interactive Equirectangular map with GPU-accelerated terrain rendering, adaptive hypsometric coloring, and graticule overlays; the Python atlas also renders Mollweide maps
 - **AI narration** — Generate conversational descriptions of your worlds via the Claude API (`dreamulator narrate`)
 - **LLM-friendly architecture** — Structured YAML/JSON data, JSON Schema validation, and hierarchical documentation minimize hallucinations during AI-assisted world building
 
@@ -30,7 +30,7 @@ A fantasy world building and simulation tool grounded in real science. Starting 
 | Scientific computing | NumPy, SciPy, Astropy |
 | Frontend | TypeScript, React, Vite, Tailwind CSS |
 | 3D visualization | Three.js via @react-three/fiber |
-| 2D maps | Leaflet via react-leaflet |
+| 2D maps | Three.js terrain plane + SVG overlays (main map); Leaflet via react-leaflet (civilization and region maps) |
 | Package management | uv (Python), npm (Node.js) |
 | AI narration | Anthropic SDK (Claude API) |
 
@@ -38,7 +38,7 @@ A fantasy world building and simulation tool grounded in real science. Starting 
 
 **Start in the browser.** Select **New World** to import a global heightmap, use the Earth sample, or start from a template. For a guided walkthrough, choose **Start tutorial** on the home page. The static site keeps your work in your browser, so download a backup before clearing site data or moving to another device.
 
-**Use the local app for a full build.** The local app lets you set world parameters, build the layers, save a climate trial as a branch, refine a region, and back up the entire world. See the [complete map workflow](docs/usage/map-workflow.md#从高度图走到完整世界备份) for the steps and the differences between the two modes.
+**Browser-created worlds can run the full build.** Worlds created in the browser from a template or heightmap can run the astronomy, terrain, climate, ecology, and civilization pipeline in the browser (up to 200,000 grid cells), save trials, refine regions, and export a world backup; published worlds stay read-only. Use the local app to manage official branches, rebuild published worlds or worlds from the CLI, run AI narration, or use server-side refinement. See the [complete map workflow](docs/usage/map-workflow.md#从高度图走到完整世界备份) for the steps and the differences between the two modes.
 
 ### Prerequisites
 
@@ -138,7 +138,7 @@ The frontend supports two deployment modes controlled by the `VITE_STATIC_MODE` 
 
 ### Static site (GitHub Pages)
 
-The static site needs no backend. You can run and save an energy-balance climate trial on supported published maps or on a world you created from a heightmap. On your own world, open the saved trial before selecting a region to use that climate for refinement. Terrain Diffusion requires a configured model and a browser with hardware WebGPU support. Full world builds, official branches, and AI narration require the local app. See [browser terrain refinement](docs/usage/map-workflow.md#静态站的浏览器细化) for model setup.
+The static site needs no backend. Published worlds are read-only and support map viewing, energy-balance climate trials, and regional refinement; worlds you create in the browser from a template or heightmap can run the full five-layer build, save trials and regional results, and export a world backup. On your own world, open the saved trial before selecting a region to use that climate for refinement. Terrain Diffusion requires a configured model and a browser with hardware WebGPU support. Official branch management, AI narration, and rebuilding published worlds require the local app. See [browser terrain refinement](docs/usage/map-workflow.md#静态站的浏览器细化) for model setup.
 
 ```bash
 cd frontend
@@ -149,7 +149,7 @@ uv run python ../scripts/release/export_static.py
 # 2. Build with static mode (uses .env.static for base path)
 npx vite build --mode static
 
-# 3. The output in dist/ can be deployed to any static host
+# 3. The output in dist-static/ can be deployed to any static host
 ```
 
 Or use the combined script:
@@ -163,7 +163,7 @@ cd frontend && npm run build:static
 ```bash
 cd frontend
 npm run build:static:local    # export all worlds + typecheck + build with base path '/'
-npm run preview:static        # serves dist/ at http://localhost:8026
+npm run preview:static        # serves dist-static/ at http://localhost:8026
 ```
 
 Open `http://localhost:8026/#/worlds/earth/map/planet_earth` and check that the map loads without missing assets. For quick iteration, export just one world with `uv run python scripts/release/export_static.py --worlds earth` from the repository root.
@@ -200,12 +200,12 @@ See `docs/usage/cli.md` for deployment options and the `dreamulator serve` comma
 | [3D Viewer](docs/usage/frontend-3d-viewer.md) | Star system view + globe interaction guide |
 | [Architecture](docs/design/architecture.md) | Project architecture, layer system, branching, input/derived separation |
 | [Harness / Guard Axis](docs/design/proposals/methodology/harness.md) | Validation, audit, and setting-maintenance: the guard axis orthogonal to the simulation engine |
-| [Terrain Pipeline](docs/design/pipelines/geology/geological-pipeline.md) | 12-stage algorithm, Cortial 2019 plate partitioning, geography.yaml anchoring |
+| [Terrain Pipeline](docs/design/pipelines/geology/geological-pipeline.md) | Seven geological stages plus truth materialization, Cortial 2019 plate partitioning, geography.yaml anchoring |
 | [Climate Engine](docs/design/pipelines/climate/climate-pipeline.md) | Fast seasonal climate in TypeScript, frozen GCM fields, and shared map outputs |
 
 ## Roadmap
 
-**Current status**: Phases 1–2.5 complete (scaffolding, CLI, 3D/2D visualization, terrain realism enhancement); Phase 3A climate engine core merged and under accuracy tuning (1D EBM, seasonal model, mass-conserving moisture budget, monsoon dynamics, monthly fields, real-Earth validation against Beck 2018); the Harness guard axis is implemented (`dreamulator guard` CLI + API). River networks landed with fluvial erosion deferred to local high-res refinement (3B). Up next: civilization semi-structured modeling (3C), world-line diff visualization (3D), LLM narrative bridge (3E).
+**Current status**: Physics, astronomy, geology, climate, ecology, and civilization engines are implemented (including settlement generation and browser-built worlds running the full five-layer pipeline); the Harness guard axis (`dreamulator guard` CLI + API), 2D/3D viewers, region refinement, and the static site are available. The project is focused on accuracy tuning, refinement quality, and presentation. See the roadmap for the current active work.
 
 See [docs/design/roadmap.md](docs/design/roadmap.md) for the full roadmap, competitive analysis and design references, and [docs/design/proposals/methodology/vision.md](docs/design/proposals/methodology/vision.md) for the project's long-term vision and design philosophy.
 

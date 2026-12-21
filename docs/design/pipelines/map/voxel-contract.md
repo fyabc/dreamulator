@@ -2,9 +2,10 @@
 
 > 当前参考。浏览器屏上体素视图已退役，三维浏览由[无缝探索器](seamless-explorer.md)承担。
 > 本文件保留体素化规范核心（`frontend/src/voxel-core/`）、Python numpy 对偶、VXC1 端点与
-> Minecraft 存档导出的契约。屏上体素前端模块已清除；`voxel-core` 继续供 Python MC 导出
-> parity 与探索器天空噪声复用。MC 存档导出为 Python 独立实现（`voxel_numpy`），以自有测试
-> 钉住，不依赖 TS 屏上模块。验收 harness 以 CDP 探针 + vitest 量化（仓库无 Playwright 依赖）。
+> Minecraft 存档导出的契约。屏上体素前端模块已清除；`voxel-core` 继续供诊断 fixture 与
+> Python parity 消费，探索器天空噪声使用独立的 `viewers/voxel/atmosphereSky.ts`。MC 存档导出
+> 为 Python 独立实现（`voxel_numpy`），以自有测试钉住，不依赖 TS 屏上模块。验收 harness 以
+> CDP 探针 + vitest 量化（仓库无 Playwright 依赖）。
 
 ## 1. 一份体素化契约与双实现
 
@@ -22,9 +23,9 @@ VXC1 编解码（`voxelFormat.ts`）。
 Minecraft 导出（`minecraft_export.py`）消费同一 numpy 对偶与哈希 RNG，因此存档与
 浏览器产物在同输入下几何一致（植被位置在哈希 RNG 切换时变更过一次，已记录）。
 
-体素化产物有两个入口：API 侧由 numpy 对偶生成（端点见 §3）；静态站或无瓦片回退时由浏览器
-从 truth.png 采样选区窗并在 worker 中调用同一 TS 核心生成 VXC1。屏上体素渲染前端已退役，
-VXC1 契约保留供 Minecraft 存档导出、可选体素风格复用与契约测试使用。
+体素化产物由 API 侧 numpy 对偶生成（端点见 §3）；浏览器端的 VXC1 生产者与屏上渲染已随
+屏上体素引擎退役，前端 `voxel-core` 仅保留格式/配方与 parity、诊断 fixture 用途。VXC1
+契约保留供 Minecraft 存档导出、可选体素风格复用与契约测试使用。
 
 ## 2. 体素网格、流式与 LOD 契约
 
@@ -59,12 +60,9 @@ LRU（maxsize 2）避免逐 chunk 重读 npz。服务端窗上限 8192 列/边�
 
 ## 4. 静态路径与显式降级
 
-静态站（无后端）走浏览器生产者：truth.png 已在静态导出中（**无需新导出产物**），
-选区窗采样上限 `browserVoxel.maxSide` = 2048 列（有效分辨率 chip/横幅明示，粗于 API
-原生档）。**水文缺席**（仅海平面水面）与**气候缺席**（高程带群系）均为显式横幅声明：
-浏览器条件场网格携带 surface 基温度，而体素核心消费服务端 sea-level 通道，直接喂会
-静默偏离 API；两通道并入多端待办，完成后浏览器复用（见路线图与能力矩阵）。
-能力矩阵行见 [能力矩阵](../frontend/static-capability-matrix.md)。
+静态站（无后端）不提供体素导出或 VXC1 端点：浏览器端生产者已随屏上体素引擎退役，
+Minecraft 导出作为命令行功能保留。能力矩阵行见
+[能力矩阵](../frontend/static-capability-matrix.md)。
 
 ## 5. 验收状态
 

@@ -52,8 +52,8 @@
 
 | 调用方 | 入口 | 场景 |
 |--------|------|------|
-| 地质引擎 | `GeologicalEngine` 调 `run_terrain_pipeline`（`terrain_pipeline.py:189`） | `dreamulator build` DAG 主路径 |
-| 气候引擎 | 相位 6/8 内嵌 `simulate_climate`（`GeologicalEngine` 的默认阶段列表不含此相位）；`ClimateEngine` 独立重建 | [climate-pipeline.md](../climate/climate-pipeline.md) §10 |
+| 地质引擎 | `GeologicalEngine` 调 `run_terrain_pipeline`（`terrain_pipeline.py:201`） | `dreamulator build` DAG 主路径 |
+| 气候引擎 | `ClimateEngine` 独立构建，地形阶段不再内嵌气候；选择 `stages=["climate"]` 会抛错 | [climate-pipeline.md](../climate/climate-pipeline.md) |
 | 生态 / 文明引擎 | 读 mesh 上的气候/生态字段 | [world-generation-pipeline.md](../world-generation-pipeline.md) |
 | 地图 API / 前端 | `api_routes/maps.py` 与前端查看器消费导出产物 | [map-system.md](../map/map-system.md) |
 
@@ -84,27 +84,27 @@
 
 ## 2. 执行顺序
 
-`run_terrain_pipeline(config, output_dir, stages, ...)`（`terrain_pipeline.py:189`）按固定
+`run_terrain_pipeline(config, output_dir, stages, ...)`（`terrain_pipeline.py:201`）按固定
 顺序执行所选阶段。默认构建包含七个地质阶段，气候由独立的气候层构建。`stages` 参数可选子集，
-`resolve_terrain_stages` 校验阶段名称，并按管线顺序列出选定阶段，供执行器与构建时间线使用。调用方提供选定阶段所需的前置状态。
+`resolve_terrain_stages` 校验阶段名称（选择 `climate` 会抛错提示改用 `--only climate`），
+并按管线顺序列出选定阶段，供执行器与构建时间线使用。调用方提供选定阶段所需的前置状态。
 行号锚为 `terrain_pipeline.py` 当前值，
 细节章节在 §3-§10 展开。
 
-| 相位 | 名称 | 行号 | 调用 | 产出 → 下游 |
+| 阶段 | 名称 | 行号 | 调用 | 产出 → 下游 |
 |------|------|------|------|------------|
-| 1/8 | mesh | `:235` | `generate_cvt_mesh`；geography 栅格偏置采样 | `CVTMesh` → 全部后续相位 |
-| 2/8 | plates | `:280` | `generate_plates`（种子 / 剖分 / 地壳 / 欧拉极 / 地理锚定，§4） | `plate_id` / `crust_type` → 3、4 |
-| 3/8 | tectonics | `:325` | `run_tectonic_evolution`（§5）+ `apply_geography_crust` 重锚定 | 演化后 plates 与累积构造量 → 4、5 |
-| 4/8 | boundaries | `:424` | `detect_boundaries`（§6） | `boundary_type` → 5 |
-| 5/8 | terrain | `:465` | `synthesize_terrain`（§7）；`compute_land_mask` → `water_class` 写入 | `elevation` / 海陆掩膜 → 6-8 |
-| 6/8 | climate | `:615` | `stages` 明确选中 `climate` 后调用旧版 `simulate_climate`。正式气候由气候层引擎计算（见 [climate-pipeline.md](../climate/climate-pipeline.md) §10）。 | 温度 / 降水 / Köppen / 风 / 洋流 |
-| 7/8 | ice | `:638` | `apply_polar_ice_sheets`（§8 极地冰盖：日照门 + 海陆分域 + 完美塑性穹丘） | `ice_thickness_m` / 冰面 `elevation` → 8 |
-| 8/8 | export | `:650` | `upgrade_large_endorheic_lakes` → `export_equirectangular` + `save_outputs`（§10） | 栅格 PNG + plates.json + cvt_mesh.msgpack.gz |
+| 1/7 | mesh | `:304` | `generate_cvt_mesh`；geography 栅格偏置采样 | `CVTMesh` → 全部后续阶段 |
+| 2/7 | plates | `:356` | `generate_plates`（种子 / 剖分 / 地壳 / 欧拉极 / 地理锚定，§4） | `plate_id` / `crust_type` → 3、4 |
+| 3/7 | tectonics | `:405` | `run_tectonic_evolution`（§5）+ `apply_geography_crust` 重锚定 | 演化后 plates 与累积构造量 → 4、5 |
+| 4/7 | boundaries | `:499` | `detect_boundaries`（§6） | `boundary_type` → 5 |
+| 5/7 | terrain | `:583` | `synthesize_terrain`（§7）；`compute_land_mask` → `water_class` 写入 | `elevation` / 海陆掩膜 → 6-7 |
+| 6/7 | ice | `:714` | `apply_polar_ice_sheets`（§8 极地冰盖：日照门 + 海陆分域 + 完美塑性穹丘） | `ice_thickness_m` / 冰面 `elevation` → 7 |
+| 7/7 | export | `:901` | `upgrade_large_endorheic_lakes` → `export_equirectangular` + `save_outputs`（§10） | 栅格 PNG + plates.json + cvt_mesh.msgpack.gz |
 
-海陆分类在 5/8 末尾写入。气候相位之后、冰盖之前，管线调用 `mark_closed_basin_lakes`
-（`terrain_pipeline.py:634`）把与全球海洋不连通的低于海平面盆地标记为湖泊（§9）。
-极地冰盖在 7/8 追加到陆地上，大内流湖升级在 8/8 开头执行。因此「海平面与水系统」（§8）
-横跨多个相位，该章开头有说明。
+海陆分类在 5/7 末尾写入。地形阶段之后、冰盖之前，管线调用 `mark_closed_basin_lakes`
+把与全球海洋不连通的低于海平面盆地标记为湖泊（§9）。极地冰盖在 6/7 追加到陆地上，
+大内流湖升级在 7/7 开头执行；冰盖之后、导出之前还有 truth 阶段（`:723`）物化高程
+truth 并重采样网格。因此「海平面与水系统」（§8）横跨多个阶段，该章开头有说明。
 
 **增量缓存**（`terrain_cache.py`）：每个相位的输入做内容指纹（config 字段 + 相位
 schema 版本 + 上游相位指纹 + geography 哈希，`build_stage_fingerprint`），指纹命中则
@@ -1012,7 +1012,7 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 
 ### 7.1 合成流程（6 步）
 
-**实现**：`terrain_synthesizer.py:_synthesize_asymmetric`（默认算法，
+**实现**：`terrain_synthesizer.py:_synthesize_asymmetric`（`:1384`，默认算法，
 策略由 `terrain_algorithm` 选择；`cortial2019_gaussian` 为对称版）：
 
 1. **基准高程**：按地壳类型双峰分配——continental `continental_elevation_m`
@@ -1202,7 +1202,7 @@ omega_global / tide_stress / sea_level）、半拉格朗日属性平流（Thickn
 
 ### 7.3 内部低地：大陆内部系统性下压
 
-> 实施：`terrain_synthesizer.py:_apply_interior_lowlands`
+> 实施：`terrain_synthesizer.py:_apply_interior_lowlands`（`:2932`）
 > 科学依据：`knowledge/geology/terrain_synthesis.md` §4.4（Cogley 1984；ETOPO1）
 
 双峰基准（大陆 850 m）+ 汇聚边界隆起后，板块内部残留为均匀高原——纯过程合成会把
@@ -1254,7 +1254,7 @@ elev     = softmax(elev − lowering, sea_level + floor)   # 软钳制，只降�
 
 ### 7.4 洋底年龄-深度沉降（板块冷却模型）
 
-> 实施：`terrain_synthesizer.py:_compute_ocean_age_depth`
+> 实施：`terrain_synthesizer.py:_compute_ocean_age_depth`（`:108`）
 > 配置：`terrain_config.yaml` → `ocean:` 段落；理论：`isostasy_elevation_limits.md`
 
 洋底深度随距洋中脊距离增加而加深，遵循半空间冷却律：
@@ -1585,7 +1585,7 @@ def check_polar_configuration(
 ### 极地冰盖（7/8 追加相位，`ice_sheets.py`）
 
 极地冰盖在海平面校准、地理钉扎、均衡压缩、平滑与封闭盆地湖泊标记全部完成**之后**追加
-（`apply_polar_ice_sheets`，`ice_sheets.py:168`）：冰只堆叠在陆地 cell 上，海平面
+（`apply_polar_ice_sheets`，`ice_sheets.py:170`）：冰只堆叠在陆地 cell 上，海平面
 维持校准值不动，**海岸线格局不受影响**。
 每个 cell 的 `ice_thickness_m` 字段记录冰厚，受载基岩高程为 `elevation − ice_thickness_m`。冰载荷按局地 Airy
 均衡压低基岩 `ICE_LOAD_DEPRESSION` = ρ_i/ρ_m ≈ 0.28 倍冰厚（技术债 45），冰面 = 无冰基岩 + 0.72·冰厚；重跑幂等
@@ -1656,9 +1656,9 @@ def check_polar_configuration(
 
 ### 9.2 低于海平面的闭合盆地
 
-气候相位之后、冰盖相位之前，管线调用 `mark_closed_basin_lakes(mesh, sea_level_m)`
-（`hydrology.py:120`，调用点 `terrain_pipeline.py:634`）。它委托 `detect_closed_basins`
-（`hydrology.py:68`）对低于海平面的 cell 做连通分量划分：最大的分量视为全球海洋，
+地形阶段之后、冰盖阶段之前，管线调用 `mark_closed_basin_lakes(mesh, sea_level_m)`
+（`hydrology.py:118`，调用点 `terrain_pipeline.py:709`）。它委托 `detect_closed_basins`
+（`hydrology.py:66`）对低于海平面的 cell 做连通分量划分：最大的分量视为全球海洋，
 其余低于海平面的分量是没有出海口的内陆海或盐湖，这些 cell 被标记为 `is_lake`。
 沉积填充已经标记的湖泊保持不变。这一判据假设世界有一个占主导的全球海洋；在陆地
 占绝对优势、没有全球海洋的世界上，最大分量本身可能是湖泊，函数不对此做特殊处理。

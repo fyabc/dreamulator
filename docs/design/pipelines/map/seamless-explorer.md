@@ -213,7 +213,7 @@ CDP 帧间隔实测降落全程最大约 16–20 ms。
 悬浮提示与档位/步行徽标已清除；Cesium 版权容器脱离视图（不使用 ion 底图）。
 **入口与路由**：侧栏世界导航「探索器」（尺度序组）、packs
 工具栏按钮、滚轮链 region↔explore（cross-scale 旗标 + overshoot 提示）。路由
-`/worlds/:w/explore/:planetId`，URL 只携带 world/planet/branch/radius/tier/walk/clean/debug；
+`/worlds/:w/explore/:planetId`，URL 携带 world/planet/branch/radius/tier/walk/clean/debug 与 `climateResult`；
 相机状态不再逐帧写网址（参数多且无消费方），仍接受 lat/lon/height 与旧 window 深链作入口交接；
 旧 `/local3d` 深链自动换算重定向。纯净模式 `clean=1` 零叠层供出片。
 

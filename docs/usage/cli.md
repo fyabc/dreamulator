@@ -113,7 +113,7 @@ dreamulator map open earth --planet earth --branch terrain-dev
 dreamulator map validate earth --planet earth --branch terrain-dev
 ```
 
-用种子 42 重新生成地形，与 `benchmark.json` 对比。偏差超阈值时退出码非零。
+使用 `benchmark.json` 记录的种子与参数重新生成地形，再与 `benchmark.json` 对比。偏差超阈值时退出码非零。
 
 ---
 
@@ -125,7 +125,7 @@ dreamulator map validate earth --planet earth --branch terrain-dev
 dreamulator build demo --data-dir data/worlds
 ```
 
-按 DAG 拓扑序执行所有引擎：`astronomy → geological → climate`。每层输出保存到对应的 `layers/<layer>/derived/` 目录。
+按 DAG 拓扑序执行所有引擎：`astronomy → geological → climate → ecology → civilization`。每层输出保存到对应的 `layers/<layer>/derived/` 目录。
 
 CLI 使用快速气候核心。将 **Node.js 22.18 或更新版本**放在 `PATH` 中即可离线计算。
 Python 负责世界构建、网格转换和输出，Node 运行 TypeScript 气候核心。快速核心在 1° 全球网格求解，再把结果映射到
@@ -162,7 +162,7 @@ dreamulator build earth --branch climate-dev --only climate
 
 | 选项 | 说明 | 示例 |
 |------|------|------|
-| `--only, -o` | 只运行指定引擎 | `--only climate` |
+| `--only` | 只运行指定引擎 | `--only climate` |
 | `--layer, -l` | 从指定层开始 | `--layer climate` |
 | `--force, -f` | 强制重算（跳过输出存在检查 + 禁用子阶段缓存） | `--force` |
 | `--seed` | 覆盖随机种子 | `--seed 123` |
@@ -431,9 +431,9 @@ dreamulator map plates land-only.png --mapping threshold --sea-level 0.5 \
     --ocean-mode backfill -o exports/plates/land-only
 
 # 复用已构建的 200k 网格，避免首次生成
-dreamulator map plates data/worlds/earth/maps/planet_earth/elevation.png \
+dreamulator map plates data/worlds/earth/maps/planet_earth/terrain/exchange.png \
     --mapping range --min-m -10765.7 --max-m 7487.4 \
-    --mesh data/worlds/earth/maps/planet_earth/cvt_mesh.msgpack.gz \
+    --mesh data/worlds/earth/maps/planet_earth/mesh/cvt_mesh.msgpack.gz \
     --geojson -o exports/plates/earth
 ```
 
@@ -605,7 +605,7 @@ dreamulator canvas mosaic data/worlds/<world>/canvases/<画布名> --step 2
 ```bash
 uv sync --extra media        # 首次需要（OpenEXR）
 dreamulator region render data/worlds/demo/packs/demo-15_90_2350km --style satellite
-# 默认读 <pack>/gaea-out/（有 refined-out 时优先），写 exports/canvas/<slug>/color/{albedo.png, preview.png}
+# 默认读 <pack>/gaea-out/（缺失时回退 refined-out），写 exports/canvas/<slug>/color/{albedo.png, preview.png}
 # --gaea / --output 可覆盖；--no-texture 关闭植被纹理（默认开）
 ```
 
@@ -615,7 +615,7 @@ Blender 当贴图（不烘焙光照），`preview.png` 叠软 hillshade 供肉�
 参数在 `TEXTURE_PARAMS`）。色表与调制权重在
 `src/dreamulator/media/satellite_color.py` 顶部常量。
 
-默认附带同分辨率气候通道（卫星影像契约，`--no-climate` 关闭）：年降水量
+同分辨率气候通道由 `region pack` 导出（`--climate/--no-climate` 控制），`region render --style satellite` 不生成气候通道。完整通道包括年降水量
 `precipitation.mm`（float32 `.npy` 为主，16-bit PNG 按区域最大值归一，供 Gaea 2 作
 降雨 mask）、年均温 `temperature.C`、冰川厚度 `ice.m`（无冰格为 0，雪线 mask 由下游
 从冰厚与温度导出）、NPP `npp.gc_m2_yr`（着色器的连续植被密度通道）、河源掩膜
@@ -659,10 +659,10 @@ dreamulator region build <pack> --mode redraw --residual-gain 2 --seed 7
 命令（`--style`）：
 
 ```bash
-dreamulator region render <pack> --style survey                # 分层设色测绘图 topo.png（默认）
+dreamulator region render <pack> --style survey                # 分层设色测绘图 topo.png
 dreamulator region render <pack> --style relief                # 遥感自然色晕渲 relief.png
 dreamulator region render <pack> --style biome                 # 群系图 biome.png
-dreamulator region render <pack> --style all                   # 一键出 topo + relief + biome 三张
+dreamulator region render <pack> --style all                   # 一键出 topo + relief + biome 三张（默认风格为 satellite）
 dreamulator region render <pack> --style hand                  # 旧印刷质感 topo.hand.png
 dreamulator region render <pack> --style medieval --title "演示世界 · 未知海域"
 # 读 <pack>/input + <pack>/gaea-out（或 --gaea 指向 refined-out）
@@ -714,7 +714,7 @@ dreamulator map globe demo --branch gcm-t42 \
 | `--planet, -p` | 自动 | 行星/卫星 ID；默认取第一张地图 |
 | `--branch, -b` | root | 读取的分支 |
 | `--config` | 无 | YAML 配置文件；显式命令行参数覆盖文件 |
-| `--grid, -g` | `8192x4096` | 等距圆柱纹理分辨率 `WxH`；16K×8K 内存开销较大 |
+| `--grid, -g` | `4096x2048` | 等距圆柱纹理分辨率 `WxH`；16K×8K 内存开销较大 |
 | `--seed` | 7 | 噪声种子；同场 + 同 seed = 逐位相同 |
 | `--output, -o` | `<export-dir>/globe/<world>[-<branch>][-f<frame>]/` | 输出目录；带 `--weather-pack` 时追加帧号后缀 |
 | `--globe-res` | 1600 | 正交圆盘预览分辨率（方形） |
@@ -928,7 +928,6 @@ dreamulator serve --data-dir data/worlds  # 自定义数据目录
 terrain:
   num_nodes: 100000         # CVT 分辨率（默认 10 万 cell；现行标准 20 万，如 demo）
   lloyd_iterations: 8       # Lloyd 松弛迭代
-  hotspot_count: 3          # 热点链数量（默认 3；demo 覆写 9）
   mountain_asymmetry: 0.4   # 山脉不对称度（0=对称， 1=强不对称）
   shelf_width_km: 150.0     # 大陆架宽度
   target_land_fraction: 0.29  # 陆地占比目标；缺省从 planets.yaml 的
@@ -938,8 +937,8 @@ terrain:
 
 plates:
   num_plates: 20            # 板块数量
-  continental_fraction_min: 0.38   # 大陆地壳配额下限；地壳面积必须大于出露陆地
-  continental_fraction_max: 0.48   # 目标（1 − 水覆盖率），否则海平面压到克拉通
+  continental_fraction_min: 0.28   # 大陆地壳配额下限；地壳面积必须大于出露陆地
+  continental_fraction_max: 0.36   # 目标（1 − 水覆盖率），否则海平面压到克拉通
                                    # 基座之下、洋中脊出露成陆（引擎会告警）
   crust_noise_freq_scale: 4.0  # 地壳分配噪声频率倍率；默认 1.0 海岸线会呈
                                # 大圆式长直线段（逐板块得分场过低频所致）
@@ -948,7 +947,7 @@ plates:
   continent_count: 6          # 大陆种子数（0 = 只用全局连续场）
   continent_size_variety: 0.4 # 种子尺寸的对数均匀变化幅度
   continent_seed_weight: 0.6  # 种子距离项在总得分中的权重（0–1）
-  continent_coast_warp: 0.12  # 给种子距离场加高频扰动，增加海岸细碎度
+  continent_coast_warp: 0.0   # 给种子距离场加高频扰动，增加海岸细碎度（demo 覆写 0.1）
                                # （0 = 圆滑的种子等值线）
   continent_coast_warp_freq: 16  # 扰动的频率倍率；4 是大尺度起伏，
                                # 16 更接近海湾/岬角尺度
@@ -956,14 +955,14 @@ plates:
   crust_kinematic_exponent: 0.8    # 陆壳比例对运动学分数的敏感度（0=均匀）
   plate_algorithm: cortial2019
   plate_subseeds: 1        # 每块板块的 Voronoi 子种子数；>1 允许凹形板块
-  plate_size_factor_min: -1.2  # 板块面积权重的对数均匀下限
+  plate_size_factor_min: -0.8  # 板块面积权重的对数均匀下限
   plate_size_factor_max: 0.8   # 上限；越宽，极少数大板块越突出
-  tectonic_mode: evolving  # quick = 现状快照（t=0）；evolving = 按 tectonic_duration_my 正向演化
+  tectonic_mode: quick     # quick = 现状快照（t=0）；evolving = 按 tectonic_duration_my 正向演化
   tectonic_algorithm: cortial2019   # 正向模拟算法；"" = 不跑构造阶段
   tectonic_output_time_my: null  # evolving 模式的快照时刻（Myr）；null = 演化到完整时长
   convection_harmonic_amp_auto: true  # 用边界密度 + 内部加热半推导环向幅度
   internal_heating_fraction: 0.37     # Q_internal/Q_total；Earth≈0.37，Nacrea≈1
-  tectonic_steps: 0         # 演化步数（0 = 跳过演化；demo 覆写 50）
+  tectonic_steps: 0         # 演化步数（0 = 跳过演化）
   tectonic_dt_my: 0.0       # 步长 Myr（0 = 自动缩放）
 
 noise:
@@ -993,11 +992,11 @@ truth_block_px: 2048
 data/worlds/<name>/
 ├── world.yaml                    # 世界元数据
 ├── maps/<planet>/                # 地图产物（构建输出，已 gitignore）
-│   ├── elevation.png             # 高度图
-│   ├── cvt_mesh.json             # CVT 网格
+│   ├── terrain/exchange.png      # 高度图（4K 交换栅格）
+│   ├── mesh/cvt_mesh.msgpack.gz  # CVT 网格
 │   ├── plates.json               # 板块数据
-│   ├── temperature.png           # 气候图层（+ precipitation.png / koppen.json …）
-│   └── climate_monthly.msgpack   # 月度气候场
+│   ├── climate/                  # 气候派生与气候图层（monthly/yearly、图层栅格等）
+│   └── climate/climate_monthly.msgpack  # 月度气候场
 ├── layers/
 │   ├── astronomy/input/          # 恒星系参数
 │   ├── geological/input/         # 行星参数 + terrain_config.yaml + geography.yaml

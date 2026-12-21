@@ -146,7 +146,7 @@ Fortran 程序，约需两分钟；之后同样的配置直接复用编译结果
 ```bash
 uv run dreamulator build demo --only geological
 uv run python scripts/climate/gcm/make_landmap.py --world demo --planet satellite_demo \
-    --mesh data/worlds/demo/maps/satellite_demo/cvt_mesh.msgpack.gz --resolution T21 \
+    --mesh data/worlds/demo/maps/satellite_demo/mesh/cvt_mesh.msgpack.gz --resolution T21 \
     --out <gcm-workdir>/surf/demo_N032_surf_0172.sra \
     --topo-out <gcm-workdir>/surf/demo_N032_surf_0129.sra
 ```
@@ -537,7 +537,7 @@ python scripts/climate/gcm/gcm_to_mesh.py --world data/worlds/demo --planet sate
     --out <gcm-workdir>/mesh/demo_t42/cvt_mesh.msgpack.gz
 deactivate
 G=<gcm-workdir>/mesh/demo_t42/cvt_mesh.msgpack.gz
-E=data/worlds/demo/maps/satellite_demo/cvt_mesh.msgpack.gz
+E=data/worlds/demo/maps/satellite_demo/mesh/cvt_mesh.msgpack.gz
 uv run dreamulator map layers demo -l koppen,temperature,precipitation,pressure \
     --mesh $G -o <gcm-workdir>/export/gcm
 uv run dreamulator map layers demo -l koppen,temperature,precipitation,pressure \

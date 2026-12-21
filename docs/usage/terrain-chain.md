@@ -39,8 +39,8 @@
 dreamulator build demo       # geological + climate 两层
 ```
 
-构建产出 `maps/<planet>/cvt_mesh.msgpack.gz`（地形合成网格）与
-`climate_monthly.msgpack`（月度气候序列，第②步的条件场与河道权重都
+构建产出 `maps/<planet>/mesh/cvt_mesh.msgpack.gz`（地形合成网格）与
+`maps/<planet>/climate/climate_monthly.msgpack`（月度气候序列，第②步的条件场与河道权重都
 读它）。世界构建过一次后链路各步可反复重跑，互不依赖重新构建。
 独立局部图也可以直接打包，输入方式见 [CLI 的局部图入口](cli.md#独立局部高度图)。
 带月气候的新包在导出时保存完整细化输入，后续步骤只需完整包和 TD 环境。

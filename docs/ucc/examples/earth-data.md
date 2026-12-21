@@ -5,7 +5,7 @@
 > `uv run python scripts/climate/ucc_examples_earth.py`。
 > 解读与读法见手写文档 `docs/ucc/examples/earth.md`。
 > 生成日期：2026-10-26 · profile：ucc-v2
-> （`classify_v1`）· 数据集：`ucc-l2-earth-obs-2026-10-26.msgpack`
+> （`classify_v2`）· 数据集：`ucc-l2-earth-obs-2026-10-26.msgpack`
 >
 > 数据源（观测，非引擎输出）：温度 NCEP/NCAR R1 air.mon.ltm (2.5°, monthly climatology)；
 > 降水 GPCP v2.3 precip.mon.mean (2.5°, monthly climatology)；Köppen 参照列 Beck et al. 2018 present-day Köppen-Geiger (5 arc-min)；

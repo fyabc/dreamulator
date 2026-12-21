@@ -60,4 +60,4 @@ server variant -w /persistent/experiments --from-name base --name phase01 --phas
 
 测试：`python -m pytest tests -q`，覆盖通用两体、CTL精确粒子／16state、短积分commit/恢复、SHA篡改拒绝、容量预检、Typer帮助、真实Windows/Linux后台握手／停止／检查点。数值核仅把局部imports改为包内relative imports；不复用旧路径绑定的run.py／stage500窗口监控。
 
-建议入库落点 `packages/experiment-server`，作为可选研究包，不添加为worldbuilder默认依赖。先审查source ZIP／wheel验证、同配置跨平台数值差异，再在具备push的环境提交。当前版本只准备private交接，未commit／push。
+本包位于 `packages/experiment-server`（版本 0.2.1），作为可选研究包维护，不添加为 worldbuilder 的默认依赖。安装与命令见上文；独立包测试在 `packages/experiment-server/tests` 下运行。

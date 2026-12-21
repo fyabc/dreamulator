@@ -1,5 +1,9 @@
 # 轨道稳定性（N-body 验证）
 
+> 历史说明：本文的 `scripts/astro/rebound_nbody.py` 验证脚本已在 2026-09 退役并迁出
+> 公开仓，现行长期稳定性认证工具位于 `packages/experiment-server`。下面的工具命令与
+> 脚本符号保留为当时方法与判据的记录，不再作为可运行入口。
+
 ## 核心概念
 
 解析的轨道根数（`stellar.yaml` 里的半长轴、偏心率、倾角）只能描述**单天体开普勒轨道**，
@@ -12,17 +16,11 @@ dreamulator 用 REBOUND（Rein & Liu 2012）做这件事。脚本 `scripts/astro
 （互希尔间距、恒星潮汐极限、共振链冷启动陷阱、潮汐自洽核算）见姊妹篇
 [satellite_system_stability.md](satellite_system_stability.md)。
 
-## 工具：`scripts/astro/rebound_nbody.py`
+## 历史工具与现行入口
 
-### 怎么跑
-
-```bash
-uv run python scripts/astro/rebound_nbody.py                     # 落地构型判定（IAS15 20 kyr + MEGNO）
-uv run python scripts/astro/rebound_nbody.py --baseline          # 10 yr 健全性对照
-uv run python scripts/astro/rebound_nbody.py --sat-scan          # θ₁×θ₂ 共振相位扫描（36 点 × 300 yr）
-uv run python scripts/astro/rebound_nbody.py --j2 0.008 --tides  # + J2 进动与潮汐阻尼算子
-uv run python scripts/astro/rebound_nbody.py --t-end 1e5         # 自定义时长（IAS15 ~16 yr/s）
-```
+已退役的 `scripts/astro/rebound_nbody.py` 曾提供落地构型判定（IAS15 20 kyr + MEGNO）、
+10 yr 健全性对照、θ₁×θ₂ 共振相位扫描（36 点 × 300 yr）、J2 进动/潮汐阻尼算子与自定义
+时长。现行认证工具与用法见 `packages/experiment-server/README.md`。
 
 依赖在 `pyproject.toml` 的 `dev` extra（`rebound>=4.0`），`uv sync --all-extras` 安装，
 **不是**默认运行时依赖。REBOUND 5.x API 与数值方法教训（WHFast 对卫星系统无效、

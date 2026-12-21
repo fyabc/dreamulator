@@ -375,7 +375,7 @@ def main() -> None:
         "> `uv run python scripts/climate/ucc_examples_earth.py`。",
         "> 解读与读法见手写文档 `docs/ucc/examples/earth.md`。",
         f"> 生成日期：{datetime.date.today().isoformat()} · profile：{PROFILE_CURRENT}",
-        f"> （`classify_v1`）· 数据集：`{args.dataset.name}`",
+        f"> （`classify_v2`）· 数据集：`{args.dataset.name}`",
         ">",
         f"> 数据源（观测，非引擎输出）：温度 {prov.get('temperature', '—')}；",
         f"> 降水 {prov.get('precipitation', '—')}；Köppen 参照列 {prov.get('koppen_obs', '—')}；",

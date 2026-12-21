@@ -1,8 +1,9 @@
 # 内陆水体分类学：water_class × is_lake 的二维语义
 
 > 实现：`src/dreamulator/map/water_bodies.py`（分类）、`src/dreamulator/engine/ecology.py`
-> 与 `civilization.py`（下游消费）、`src/dreamulator/map/climate_simulator.py`（湖面
-> 温度机制）。管线细节见
+> 与 `civilization.py`（下游消费）；湖面温度机制在现行快速气候核心
+> （`frontend/src/climate-core/` 与 `map/fast_climate.py`）中实现，旧版
+> `map/climate_simulator.py` 已归档（见 archive/python-ebm.md）。管线细节见
 > [ecology-pipeline.md](../../design/pipelines/ecology/ecology-pipeline.md) 与
 > [civilization-pipeline.md](../../design/pipelines/civilization/civilization-pipeline.md)；
 > 湖命运的 P−E 判决提案见

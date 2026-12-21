@@ -12,8 +12,8 @@
 
 - `specification.md` — **主文档（规格书）**：为什么不以 Köppen 为统一标准、时间基准
   契约、连续描述量（t_*/p_*/ai/deficit/concentration + 五种部分有效状态）、Hamon-1961
-  参考需求模型声明与有效域（冻结线规则）、分类 profile v1（热量 4 节点 × AI 4 档 +
-  continental/water_stress 修饰语 + 简码）、L2 实验冻结依据、范围限制、canonical
+  参考需求模型声明与有效域（冻结线规则）、分类 profile（v1 冻结基线；当前导出
+  profile 为 v2，含季节性后缀、热侧域门与双基准 p_total）、L2 实验冻结依据、范围限制、canonical
   合成序列反例对、迁移语义演练表。
 - `climate-input.sample.yaml` — 世界气候声明的注释样例（作者输入面
   `layers/climate/input/climate.yaml` 的模板；climate_state 判定线索与
@@ -28,8 +28,8 @@
 每个世界两个文件（2026-10-04 重构）：**`<world>.md` = 手写解读**（世界图景、
 数据认知地位、UCC 视角的发现、读表指南——可随时手改）；**`<world>-data.md`
 = 生成数据表**（provenance 头 + 全局分布/站点/极值/覆盖检查，脚本再生、
-勿手改）。生成脚本只写 `-data.md`，绝不触碰手写文件。演示世界是唯一的例外：
-它没有叙事设定，所以两个文件都由脚本在构建之后生成，不手写。
+勿手改）。生成脚本只写 `-data.md`，绝不触碰手写文件。演示世界同样只有一个生成
+数据表 `demo-data.md` 由脚本在构建之后生成；`demo.md` 是手写夹具与维护说明。
 
 | 世界 | 手写解读 | 数据表（生成） | 数据源 | 生成脚本 |
 |---|---|---|---|---|
@@ -73,7 +73,7 @@
 
 | 实现 | 位置 |
 |---|---|
-| 描述量 + 分类 profile | `src/dreamulator/map/ucc.py`（`compute_descriptors()` / `classify_v0()` / `classify_v1()`） |
+| 描述量 + 分类 profile | `src/dreamulator/map/ucc.py`（`compute_descriptors()` / `classify_v2()`；`classify_v1()` / `classify_v0()` 保留可复现） |
 | 导出格式 | `src/dreamulator/map/export.py` → `maps/<planet_id>/climate_yearly.msgpack` |
 | 一条命令重生成全部 | `scripts/climate/ucc_pipeline.py`（全部 yearly + 例证 + 新鲜度审计；`--plan` 只列动作，`--only fixtures,demo` 等可分域） |
 | 时间约定 | `src/dreamulator/result_contract.py`（`REFERENCE_MONTH_DAYS` / `result_metadata()`） |

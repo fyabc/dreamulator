@@ -285,7 +285,7 @@
       "backup": "To continue on another device, download a world backup from the World build panel. It includes regions saved in the world directory and can be restored with the command line."
     },
     "static": {
-      "intro": "Explore published worlds or save your own regional elevation in this browser. To build a complete world, use the local app.",
+      "intro": "Explore published worlds, create and build a browser world (astronomy, terrain, climate, ecology, and civilization), or save your own regional elevation in this browser.",
       "first": {
         "action": "Open the worlds list",
         "description": "Choose a published world to open its map. To work with your own regional heightmap, create a browser world and import the source under World data."

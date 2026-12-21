@@ -136,7 +136,7 @@ SVG 叠加层使用 **动态偏移副本** 方案：
 
 - **桌面端（≥ 768px）**：三栏布局（左面板 + 地图 + 右面板）
 - **移动端（< 768px）**：地图全屏，左面板变为抽屉覆盖层（☰ 按钮触发），右面板隐藏
-- WebGPU 不可用时自动 fallback 到 WebGL（移动端 Safari 等）
+- 2D 地图使用 `THREE.WebGLRenderer` 与 `WebGLRenderTarget` 做槽位合成，不依赖 WebGPU
 
 ### 数据架构：input/ + derived/ 分离
 
@@ -339,7 +339,7 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
   - 海拔→颜色映射（hypsometric tint，参考 GIS 标准色表）
   - 山体阴影（hillshading，CPU 计算梯度 + 模拟西北 45° 光源，固定强度 0.7）
   - 水面深度暗化
-  - 由 `WebGPURenderer` + `MeshBasicMaterial` 在 GPU 上显示
+  - 由 `THREE.WebGLRenderer` + `WebGLRenderTarget` 槽位合成后显示
   - 缩放/平移通过调整 Three.js 相机和 mesh 位置实现
 - **矢量叠加**：SVG 层覆盖在地形 Canvas 上
   - 经纬网（等距圆柱直线网格实时绘制）
@@ -386,8 +386,8 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
 - **球体**：equirectangular 纹理直接贴 `SphereGeometry`（与 2D 等距圆柱同一纹理，
   零额外烘焙）+ `OrbitControls` 交互。
 - **昼夜光照**：`SunLight` 组件按太阳直射经度 + 赤纬（随季节参数变化）放置
-  `directionalLight`（GlobeViewer.tsx:95-101）；昼夜模式下 `ambientLight` 降至 0.25
-  （:437），晨昏线由几何自然产生。光照参数（sun/season/night）与 2D 视图经 URL 同步。
+  `directionalLight`（`GlobeViewer.tsx:142-148`）；昼夜模式下 `ambientLight` 降至 0.25
+  （`:766`），晨昏线由几何自然产生。光照参数（sun/season/night）与 2D 视图经 URL 同步。
 - **矢量箭头**：风/洋流箭头为独立实例（`GlobeWindArrows` / `GlobeCurrentArrows`，
   GlobeViewerPage.tsx:36-37），切空间投影用 THREE 相机矩阵解析计算（不用数值差分，
   避免与缩放耦合）；速度与方向分离归一（洋流 ~0.002 m/s 与风速 ~5 m/s 差 3 个量级）。
@@ -406,7 +406,7 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
 - **月度模式**：月度风场（箭头或粒子）+ 月度专题层（`climate-monthly` 端点数据，
   monthlyMode 状态组，GlobeViewerPage.tsx:69-83）。
 - **缩小过渡**：缩放超出阈值触发「转入星系视图」动画（`onTransition` 回调，
-  GlobeViewer.tsx:15、:556-558）——类《戴森球计划》的球面→恒星系过渡。
+  `GlobeViewer.tsx:66`、`:944-946`）——类《戴森球计划》的球面→恒星系过渡。
 
 ## 图层系统（Slot-based Map Modes）
 
@@ -424,9 +424,9 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
 | **分类填充** (fill) | 0–N（多选叠加） | 半透明 cell 着色 | 板块 |
 | **特征标注** (feature) | 0–N（多选叠加，永远置顶） | 线/箭头/高亮 | 地壳边界、洋流、风场、海岸线、风/洋流偏差箭头 |
 
-UI 按学科组织为五个面板组：**地形** / **气候** / **生态** / **文明** / **开发**
-（开发组为诊断偏差层，仅开发者模式 + Earth 世界显示）。每个分组先列出单选的主图层，再列出可叠加的
-开关图层与透明度滑块。专题着色槽内选项互斥（radio）——
+UI 按学科组织为六个面板组：**卫星影像** / **地形** / **气候** / **生态** / **文明** /
+**开发**（开发组为诊断偏差层，仅开发者模式 + Earth 世界显示；聚落叠层归入文明组）。
+每个分组先列出单选的主图层，再列出可叠加的开关图层与透明度滑块。专题着色槽内选项互斥（radio）——
 这与 Azgaar 的 Style 下拉和 P 社的 map mode 切换逻辑一致，
 用户一次只能看到一个"地图模式"，不会出现两个全表面涂色叠加导致的视觉混乱。
 

@@ -8,18 +8,18 @@
 conlang version                                         # 查看版本
 conlang convert "{th}I{ng}k"                            # ASCIIPA → IPA（默认）
 conlang convert "θɪŋk" -f ipa -t asc                   # IPA → ASCIIPA
-conlang tokenize "p^h a . {ng} o"                       # Token 拆解
+conlang sca tokenize "p^h a . {ng} o"                       # Token 拆解
 conlang speak "p^h a . t a"                             # 发音（需要 eSpeak-NG）
 conlang speak "θɪŋk" -f ipa -o think.wav               # IPA 输入，保存 .wav
 conlang sca run --rules rules.sca --lexicon words.yaml  # 运行音变
 ```
 
-### `conlang tokenize`
+### `conlang sca tokenize`
 
 显示 ASCIIPA 字符串的词法拆解结果。
 
 ```bash
-$ conlang tokenize "p^h a . {ng} o"
+$ conlang sca tokenize "p^h a . {ng} o"
 ASCIIPA: p^h a . {ng} o
 Tokens (5):
   'p^h'  base='p'  mods=('^h',)
@@ -169,7 +169,7 @@ dreamulator conlang tokenize "!i:55"                        # Token 拆解
 
 ### `dreamulator conlang tokenize`
 
-与独立 `conlang tokenize` 功能相同。
+与独立 `conlang sca tokenize` 功能相同。
 
 ## 语言数据目录结构
 

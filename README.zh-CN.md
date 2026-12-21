@@ -18,7 +18,7 @@
 - **可复现的结果** — 种子化随机数生成器和带校验和的计算清单确保相同输入始终产生相同输出
 - **自校验世界（守护轴 / Harness）** — 与模拟引擎正交的守护轴：对照引擎派生事实拷问设定、通过校验和 + 模板重渲染检测漂移、为每个设计决策保留可追溯的决策记录台账
 - **3D 球面 + 恒星系** — 交互式 3D 球面地球视图（带真实地形纹理）、恒星系可视化、类似《戴森球计划》的缩小过渡特效
-- **多投影 2D 地图** — 等距圆柱 / Mollweide / Robinson 投影，GPU 加速地形渲染，自适应分层设色，经纬线网格
+- **2D 地图** — 交互式等距圆柱地图，GPU 加速地形渲染，自适应分层设色，经纬线网格；Python 图集另提供 Mollweide 投影
 - **AI 叙述** — 通过 Claude API 生成世界的口语化描述（`dreamulator narrate`）
 - **LLM 友好架构** — 结构化的 YAML/JSON 数据、JSON Schema 验证和分层文档，最大限度减少 AI 辅助世界构建时的幻觉
 
@@ -30,7 +30,7 @@
 | 科学计算 | NumPy, SciPy, Astropy |
 | 前端 | TypeScript, React, Vite, Tailwind CSS |
 | 3D 可视化 | Three.js (@react-three/fiber) |
-| 2D 地图 | Leaflet (react-leaflet) |
+| 2D 地图 | Three.js 地形平面 + SVG 叠加（主地图）；Leaflet (react-leaflet)（文明与区域地图） |
 | 包管理 | uv (Python), npm (Node.js) |
 | AI 叙述 | Anthropic SDK (Claude API) |
 
@@ -38,7 +38,7 @@
 
 **先在网页里试用。** 点击「新建世界」，可以导入自己的全球高度图、使用地球示例，或从模板开始。如果希望跟着提示操作，可以在首页点击「开始教程」。静态站把你的数据存在当前浏览器里；清理站点数据或更换设备前，请先下载备份。
 
-**需要完整构建时使用本机版。** 本机版可以调整世界参数、构建各层、将气候试算保存为正式分支、细化区域并下载完整世界备份。具体操作和两种版本的区别见[地图工作流](docs/usage/map-workflow.md#从高度图走到完整世界备份)。
+**浏览器自建世界可以完成完整构建。** 从模板或高度图创建的浏览器世界能在浏览器内运行天文、地质、气候、生态、文明管线（最多 20 万个网格单元）、保存试算、细化区域并下载世界备份；已发布世界只读。需要管理正式分支、在已发布世界或命令行上重建、使用 AI 叙述或服务端细化时使用本机版。具体操作和两种版本的区别见[地图工作流](docs/usage/map-workflow.md#从高度图走到完整世界备份)。
 
 ### 环境要求
 
@@ -136,7 +136,7 @@ npm run build
 
 ### 静态站点（GitHub Pages）
 
-静态站不需要后端。支持的已发布地图和用户从高度图创建的世界都可以在浏览器运行并保存能量平衡气候试算。想把自建世界的试算用作细化条件时，先打开已保存的试算，再选取区域。地形扩散（TD）细化需要站点配置模型，并使用支持硬件 WebGPU 的浏览器。完整世界构建、正式分支和 AI 叙述需要本机版。模型配置见[静态站的浏览器细化](docs/usage/map-workflow.md#静态站的浏览器细化)。
+静态站不需要后端。已发布的只读世界可查看地图、运行并保存能量平衡气候试算和细化区域；用户从模板或高度图创建的浏览器世界可在浏览器内运行完整五层构建、保存试算和区域成果并下载世界备份。想把自建世界的试算用作细化条件时，先打开已保存的试算，再选取区域。地形扩散（TD）细化需要站点配置模型，并使用支持硬件 WebGPU 的浏览器。正式分支管理、AI 叙述，以及在已发布世界上重建需要本机版。模型配置见[静态站的浏览器细化](docs/usage/map-workflow.md#静态站的浏览器细化)。
 
 ```bash
 cd frontend
@@ -147,7 +147,7 @@ uv run python ../scripts/release/export_static.py
 # 2. 以静态模式构建（使用 .env.static 中的 base path）
 npx vite build --mode static
 
-# 3. dist/ 目录可部署到任意静态托管服务
+# 3. dist-static/ 目录可部署到任意静态托管服务
 ```
 
 或使用合并脚本：
@@ -197,12 +197,12 @@ uv run dreamulator serve
 | [3D 可视化器](docs/usage/frontend-3d-viewer.md) | 恒星系视图 + 球面地球操作指南 |
 | [架构设计](docs/design/architecture.md) | 项目架构、层级系统、分支管理、input/derived 分离 |
 | [守护轴 / Harness](docs/design/proposals/methodology/harness.md) | 校验、审计与设定维护：与模拟引擎正交的守护轴 |
-| [地形管线](docs/design/pipelines/geology/geological-pipeline.md) | 12 阶段算法、Cortial 2019 板块剖分、geography.yaml 锚定 |
+| [地形管线](docs/design/pipelines/geology/geological-pipeline.md) | 七个地质阶段加 truth 物化、Cortial 2019 板块剖分、geography.yaml 锚定 |
 | [气候引擎](docs/design/pipelines/climate/climate-pipeline.md) | 说明 TypeScript 快速气候、冻结 GCM 和共用地图产物。 |
 
 ## 路线图
 
-**当前状态**：Phase 1–2.5 已完成（项目骨架、CLI、3D/2D 可视化、地形真实感增强）；Phase 3A 气候引擎核心已合并、精度调优进行中（1D EBM、季节模型、质量守恒水汽预算、季风动力学、月度场、对照 Beck 2018 的真实地球验证）；守护轴 Harness 已实现（`dreamulator guard` CLI + API）；河网已落地、流水侵蚀转局地高清精修（3B）。后续方向：文明半格式化管理（3C）、世界线 Diff（3D）、LLM 叙事桥（3E）。
+**当前状态**：物理、天文、地质、气候、生态、文明引擎均已实现（含聚落生成与浏览器自建世界的完整五层构建）；守护轴 Harness（`dreamulator guard` CLI + API）、2D/3D 查看器、区域细化与静态站均已可用。当前重点在精度调优、细化质量与展示。完整路线图见 roadmap。
 
 完整路线图、竞品分析与设计参考见 [docs/design/roadmap.md](docs/design/roadmap.md)；项目长期愿景见 [docs/design/proposals/methodology/vision.md](docs/design/proposals/methodology/vision.md)。
 

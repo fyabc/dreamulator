@@ -1,6 +1,6 @@
 # 审计计划与台账
 
-> 最后更新：2026-11-30。本文维护审计原则、各波的启动判据与产物索引；具体发现与证据住在
+> 最后更新：2026-12-21。本文维护审计原则、各波的启动判据与产物索引；具体发现与证据住在
 > `audit/waveN-<slug>.md`，不在本文复述。
 > 背景：项目规模大（200k 网格全链路、前后端 + 知识库文档群），一次性全审会「审完即过期」，
 > 因此按**变化速率**分波，每波有明确的启动判据与可验收的审计产物。
@@ -67,7 +67,7 @@
 > 耦合不破坏 DAG；`full` 耦合单趟不可行（留接口位）；发现两处实施坑——地质分叉
 > 分支静默丢失 geography.yaml、`TerrainCache` 未覆盖 erosion/rivers 阶段。
 
-### 第四至十一波：专题审计（按需启动）
+### 第四至十三波：专题审计（按需启动）
 
 这些波由对应专题触发，不设统一启动门；产物是 `audit/` 下的快照。
 
@@ -80,6 +80,8 @@
 | 第九波 | [wave9-canvas-seam-readiness.md](audit/wave9-canvas-seam-readiness.md) | 跨画布接缝的产品与阶段来源 |
 | 第十波 | [wave10-canvas-seam-products.md](audit/wave10-canvas-seam-products.md) | 接缝输入准备与工具判定 |
 | 第十一波 | [wave11-docs-audit.md](audit/wave11-docs-audit.md) | 文档目录重组、链接、引用与提案状态（2026-11-30） |
+| 第十二波 | [wave12-climate-doc-sync.md](audit/wave12-climate-doc-sync.md) | 气候合版后的入口说明、验证记录和文档守护核对（2026-12-08） |
+| 第十三波 | [wave13-full-docs-audit.md](audit/wave13-full-docs-audit.md) | 全量对外文档语义审计：多端能力、界面文案、命令/API/配置与知识库实现引用（2026-12-21） |
 
 ---
 

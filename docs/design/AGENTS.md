@@ -189,6 +189,7 @@ design/
 - `wave10-canvas-seam-products.md` — 接缝输入准备与工具判定。
 - `wave11-docs-audit.md` — 文档目录重组、链接与引用检查、提案状态收口。
 - `wave12-climate-doc-sync.md` — 气候合版后的入口说明、验证记录和文档守护核对。
+- `wave13-full-docs-audit.md` — 全量对外文档语义审计：多端能力、界面文案、命令/API/配置与知识库实现引用。
 
 ## 写作原则
 
@@ -261,7 +262,8 @@ design/
 对齐当前代码**；`proposals/` 的未来字段与设计词汇是合法的前向引用，历史目录默认跳过。
 
 - **动笔前找到现行事实源。** 先读目标目录规则和现有索引。更新已有负责文档时，只补本次改变的事实，其他文档使用链接。新增文件前确认现有文档的职责无法容纳。默认算法、开关、参数、数据格式和实现状态先对照入口与相应测试，提交说明写明核对了哪项事实和哪份文档。
-- **统一检查入口**为 `python scripts/dev/check_docs.py`。日常检查用 `HEAD`，合版或审阅指定目标时加 `--base <ref>`。入口调用管线及提案的代码引用检查、代码及界面中的文档路径检查、Markdown 链接及锚点检查。它同时核对新增或改动状态头的提案，以及新加入公开文档的明确本机路径。现行代码引用优先链接文件与函数名，历史取证同时记录对应提交。
+- **统一检查入口**为 `python scripts/dev/check_docs.py`。日常检查用 `HEAD`，合版或审阅指定目标时加 `--base <ref>`。入口对 `docs/design/pipelines/` 与 `docs/usage/` 的代码引用做严格检查，对 `docs/design/proposals/`、`docs/design/` 根目录、根 README、`scripts/README.md`、`docs/knowledge/`、`docs/worldbuilding/`、`docs/ucc/`、包文档与技能说明做咨询扫描，并运行代码及界面中的文档路径检查（含 help 双语路径一致性）与 Markdown 链接及锚点检查。它同时核对新增或改动状态头的提案，以及新加入公开文档的明确本机路径。现行代码引用优先链接文件与函数名，历史取证同时记录对应提交。
+- **同步义务与全量审计**：新增或变更对外能力（命令、API、静态导出、界面流程、教程步骤）时，必须同步更新对应管线/用法文档、`docs/design/pipelines/frontend/static-capability-matrix.md`、测试或 CDP 验证；发版前与重大 UI/API 变更后执行一次全量 `audit-doc`，把发现、处置和验证记入新波次快照并登记在 `audit-plan.md`。能力矩阵与教程文案属于对外事实，不允许只改代码不改文档。
 - **推送与 CI**使用同一检查入口。用 `bash .githooks/setup.sh` 安装本地入口，可从普通克隆或关联工作树执行。推送到 `main` 时按远端基线检查新增内容。CI 也检查 agent 规则的导入、大小和技能镜像。
 - **审计发现**记入 `audit/waveN-<slug>.md`（映射表 + `文件:行号` 证据），修复后重跑检查器
   确认归零。斜杠技能 `/audit-doc` 封装了这条流程。

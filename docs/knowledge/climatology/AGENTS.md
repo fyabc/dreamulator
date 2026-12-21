@@ -49,7 +49,7 @@
 
 ## 与引擎实现的对应关系
 
-现行快核的调度和数据契约见[气候管线](../../design/pipelines/climate/climate-pipeline.md)。下表中引用 `climate_simulator.py` 的行记录[已归档的旧版实现](../../design/archive/python-ebm.md)。
+现行快核的调度和数据契约见[气候管线](../../design/pipelines/climate/climate-pipeline.md)。下表中引用 `climate_simulator.py` 的行只记录[已归档的旧版实现](../../design/archive/python-ebm.md)的方法来源，不代表当前代码入口；现行实现位于 `frontend/src/climate-core/`、`src/dreamulator/map/fast_climate.py` 与 `node_climate.mjs`。
 
 | 知识文档 | 引擎模块 | 输出 |
 |---------|---------|------|
@@ -70,4 +70,4 @@
 | `ocean_currents.md` | `map/ocean_circulation.py`（`solve_ocean_gyre` 等） | 洋流矢量 |
 | `ocean_currents.md` §3.3 | `scripts/climate/diagnose_ocean_gateways.py` | 海平面敏感海峡（诊断，非引擎） |
 | `koppen_classification.md` | `climate_physics.py:koppen_classify()` | 气候类型 |
-| `docs/ucc/specification.md` | `map/ucc.py:compute_descriptors()` / `classify_v1()` | 气候描述量 / UCC 分类 |
+| `docs/ucc/specification.md` | `map/ucc.py:compute_descriptors()` / `classify_v2()` | 气候描述量 / UCC 分类（v1/v0 保留可复现） |

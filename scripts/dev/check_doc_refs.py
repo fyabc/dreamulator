@@ -26,6 +26,8 @@ Usage::
     uv run python scripts/dev/check_doc_refs.py --docs docs/design/pipelines docs/usage
     uv run python scripts/dev/check_doc_refs.py --docs docs/design/proposals \
         --allow-missing-symbols
+    uv run python scripts/dev/check_doc_refs.py --docs README.md scripts/README.md \
+        --allow-missing-symbols
 
 Exit code 1 when a strict reference is stale (file missing / line out of range /
 identifier not found in code), so it can gate a pre-push hook or CI step.
@@ -53,6 +55,14 @@ _CODE_SUFFIXES = {".py", ".ts", ".tsx", ".yaml", ".json"}
 # short and remove an entry once the symbol lands in code.
 _PLANNED_SYMBOLS = {
     "detect_lakes_and_endorheic",  # geological-pipeline §8.5 湖泊/内流盆地（留第二批）
+}
+
+# Identifiers that belong to an external tool/environment rather than this
+# repository (e.g. ExoPlaSim's Fortran diagnostics documented in usage/).
+_EXTERNAL_SYMBOLS = {
+    "swr_",
+    "plasim_diag",
+    "plasim_output",
 }
 
 
@@ -159,7 +169,8 @@ def main() -> None:
         if not base.exists():
             print(f"WARNING: {docs_dir} not found, skipped", file=sys.stderr)
             continue
-        for p in sorted(base.rglob("*.md")):
+        files = [base] if base.is_file() else sorted(base.rglob("*.md"))
+        for p in files:
             rel = p.relative_to(root)
             if not args.include_history and _is_historical(rel):
                 skipped_total += 1
@@ -185,8 +196,8 @@ def main() -> None:
 
             for m in _REF_BACKTICK.finditer(text):
                 name = m.group(1)
-                if name in _PLANNED_SYMBOLS:
-                    continue  # documented-planned forward reference
+                if name in _PLANNED_SYMBOLS or name in _EXTERNAL_SYMBOLS:
+                    continue  # documented-planned or external-tool reference
                 if not _is_snake_case(name) or name in idents:
                     continue
                 sym_total += 1
@@ -202,7 +213,7 @@ def main() -> None:
         f"({mode}); skipped {skipped_total} historical files."
     )
     if advisory:
-        print(f"\n{len(advisory)} advisory unknown symbols (planned in design):\n")
+        print(f"\n{len(advisory)} advisory unknown symbols (planned or external names):\n")
         for loc in advisory:
             print(f"  {loc}")
     if not issues:

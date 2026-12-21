@@ -17,7 +17,7 @@
       "browserSave": "Saves the settings to this browser without uploading them or generating a map.",
       "saveError": "Could not save. Your settings are still on this page.",
       "savedHeading": "World settings saved. No map has been generated.",
-      "savedBrowserHelp": "The backup includes the template and seed. Restore this world locally to import a global heightmap or build a map.",
+      "savedBrowserHelp": "The backup includes the template and seed. Select Build in the world overview to generate the map and layers in the browser, or restore/import it into another browser or the local app.",
       "savedLocalHelp": "Import a global heightmap, or use World Build above to generate a map.",
       "importHeightmap": "Import a global heightmap for this world"
     },

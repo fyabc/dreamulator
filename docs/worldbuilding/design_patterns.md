@@ -86,7 +86,7 @@ orbits:
 **参考**：
 - `src/dreamulator/models/world.py` — Star/OrbitBody 模型
 - `src/dreamulator/engine/astronomy.py` — 双星宜居带计算
-- `src/dreamulator/viewers/utils/scale.ts` — `computeOrbitalPosition()` 多层级位置解析
+- `frontend/src/viewers/utils/scale.ts` — `computeOrbitalPosition()` 多层级位置解析
 
 ---
 
@@ -140,7 +140,7 @@ bodies:
 
 **参考**：
 - `src/dreamulator/models/world.py` — Planet 模型
-- `src/dreamulator/viewers/PlanetMesh.tsx` — `getPlanetColor()`
+- `frontend/src/viewers/PlanetMesh.tsx` — `getPlanetColor()`
 
 ---
 
@@ -266,7 +266,7 @@ vector_layers:
 `seaLevelM` 动态计算，无需手动调色；地球类/浅海/深谷世界同一套代码自动适配。
 配色方案（海洋 NOAA ETOPO1 + 陆地 ESRI Natural Earth）与断点公式见
 [map-system.md](../design/pipelines/map/map-system.md) 的渲染章节与
-`src/viewers/map/utils/colorScales.ts` 的 `generateAdaptiveTerrainScale()`。
+`frontend/src/viewers/map/utils/colorScales.ts` 的 `generateAdaptiveTerrainScale()`。
 
 ---
 
@@ -352,7 +352,7 @@ features:
 **参考**：
 - `docs/design/pipelines/geology/geological-pipeline.md` §4.4 — 地理锚定算法与注入点
 - `src/dreamulator/map/geography.py` — `GeographySpec` / `build_land_bias_field()` / `apply_geography_crust()`
-- `data/worlds/demo/layers/geological/input/geography.yaml` — 演示世界实例
+- `docs/design/proposals/geology/` — geography 锚定与相关提案的设计说明
 
 ---
 
@@ -416,7 +416,7 @@ features:
 - `src/dreamulator/guard/facts.py::build_fact_context` — 事实上下文（实体 + 聚合）
 - `src/dreamulator/engine/physical_inputs.py::build_system_catalog` — `system_catalog.yaml` 的生产者（含卫星动力学派生量：`hill_radius_km`/`a_rh_ratio`/互希尔间距/`synchronous_orbit_radius_km`/自转轴方位；物理源 `engine/satellite_dynamics.py`）
 - `docs/design/roadmap.md` #22 — 世界参数单一来源（两阶段）背景
-- `data/worlds/demo/layers/astronomy/input/orbital_dynamics.md` — 演示世界模板化实例
+- `docs/design/pipelines/astronomy/sky-ephemeris.md` — 天体目录与模板化渲染的现行实现说明
 
 ---
 

@@ -119,7 +119,7 @@
 | [**Dwarf Fortress**](https://store.steampowered.com/app/975370/Dwarf_Fortress/) | 商用 | 完整程序化链：地质→生态→文明→历史→传说物品。200+ 年世界史自动生成 | 终极参照——全链程序化文明的黄金标准。Dreamulator 目标同构但侧重科学推演+架空世界设计 |
 | [**Ultima Ratio Regum**](https://www.markrjohnsongames.com/) | 独立 | 程序化文明/宗教/语言/旗帜/文化史生成。社会科学家开发，受博尔赫斯启发 | 文明层方法论参照；v0.10.1（2023） |
 | [**Songs of the Eons**](https://songsoftheeons.com/) | 独立 | 地质时间尺度世界演化 + 文明生态模拟 | 与 Dreamulator 最接近的独立项目；开发缓慢但理念高度重叠 |
-| [**星球推演 planet-simulation**](https://github.com/yuuranku/planet-simulation) | 开源（PolyForm Noncommercial 1.0） | 种子/手绘大陆 → 地形→气候→水系→人口→文明→宗教→国家→**城市与街区**；浏览器 + Android WebView；v1.7.0.2（2026-12-14 调研，60 star，同类中最高） | 城市生成与街区内部地图是本库当前缺口（G4）的直接参照；水文用 Rust→WASM priority-flood；气候为 Köppen+生物群系（无物理气候引擎）。许可非商用，**只借鉴思路不抄码** |
+| [**星球推演 planet-simulation**](https://github.com/yuuranku/planet-simulation) | 开源（PolyForm Noncommercial 1.0） | 种子/手绘大陆 → 地形→气候→水系→人口→文明→宗教→国家→**城市与街区**；浏览器 + Android WebView；v1.7.0.2（2026-12-14 调研，60 star，同类中最高） | 街区内部地图与二期城市形态是本库当前缺口（G4 一期 A 聚落选址与生成已落地，见[城市生成](proposals/civilization/city-generation.md)），是该方向的直接参照；水文用 Rust→WASM priority-flood；气候为 Köppen+生物群系（无物理气候引擎）。许可非商用，**只借鉴思路不抄码** |
 
 ### 3.5 星球推演的分阶段工具栈（2026-12-14 调研）
 
@@ -136,7 +136,7 @@
 
 对照结论：它的强项在**文明下游的可见产物**（城市、街区、宗教、战争）与**免安装分发**（浏览器+WebView），
 气候与地形仍是经验分类+噪声，无物理因果链——本库的护城河（物理第一性+分支+可复现）不变；
-应借鉴的是城市/街区生成与 WASM 水文加速两条，见内部调研笔记与工具介绍片缺口 G3/G4。
+应借鉴的是街区/城市形态生成（一期 A 聚落已实现，二期街区仍是缺口）与 WASM 水文加速两条，见内部调研笔记与城市生成计划。
 
 ---
 

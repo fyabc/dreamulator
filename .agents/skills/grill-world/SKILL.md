@@ -20,13 +20,13 @@ description: 拷问世界设定（设定 vs 引擎派生事实 vs 理论），�
 
 ## 引擎辅助（防幻觉的根本，优先级最高）
 
-- **取证入口** `guard/critique.py::gather_facts(world, branch)` —— 一次拿全
+- **取证入口** `guard/critique.py::gather_facts(world_dir, branch)`（`world_dir` 为世界目录的 `Path`） —— 一次拿全
   `{fact_context, queries, dimensions}`，answerer 只许从这里取证
 - **事实上下文** `guard/facts.py::build_fact_context`（实体目录 + 各层 derived summary）
 - **空间查询** `map/query.py::cell_facts(mesh, tree, lon, lat)`（koppen / 驯化潜力 / 离岸距离）
 - **天空几何** `engine/sky_geometry.py`：视直径 / 天空位置 / 凌掩 / Hill 球 / 视亮度 / 潮汐
-- **查询注册表** `query_registry.list_queries()` —— 7 个原语的 JSON Schema（可作 function-calling tools）
-- **数据路脚本**：读 `cvt_mesh.json` 做连通分量 / 占比统计（见 `read-map` 技能 的脚本模式）
+- **查询注册表** `query_registry.list_queries()` —— 8 个原语的 JSON Schema（可作 function-calling tools）
+- **数据路脚本**：读 `mesh/cvt_mesh.msgpack.gz` 做连通分量 / 占比统计（见 `read-map` 技能 的脚本模式）
 
 > 数值一律从数据读，不许脑补；视觉只用于定性。只加 agent 不加事实库 = 更多更自信的幻觉矛盾。
 

@@ -40,5 +40,5 @@ cd packages/conlang && uv build
 ```bash
 pip install packages/conlang/dist/conlang-0.1.0-py3-none-any.whl
 conlang version
-conlang tokenize "p^h a"
+conlang sca tokenize "p^h a"
 ```

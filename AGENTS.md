@@ -183,6 +183,9 @@ npm run lint
 > 不依赖后端，但创建/删除/构建/验证/叙述等写操作不可用。
 > GitHub Pages 部署通过 `.github/workflows/deploy-pages.yml` 自动化。
 > 新增 API 端点/数据字段时的三文件同步义务见 `frontend/AGENTS.md`「静态导出同步」。
+> 新增或变更对外能力（命令、API、静态导出、界面流程）时，同步更新对应管线/用法文档、
+> `docs/design/pipelines/frontend/static-capability-matrix.md`、测试或 CDP 验证；每次发版前
+> 执行一次全量 `audit-doc` 并把快照登记到 `docs/design/audit-plan.md`。
 
 ### 项目技能
 

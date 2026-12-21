@@ -56,12 +56,12 @@ dreamulator/
 | 模块 | 职责 |
 |------|------|
 | `models/` | Pydantic 数据模型：世界（`WorldConfig`）、分支元数据、层级定义、恒星系、地图数据模型等 |
-| `engine/` | 模拟引擎。每个引擎继承 `BaseEngine`，声明 `layer`、`requires`、`input_files`、`output_files`；`pipeline.py` 拓扑排序后按序执行。已实现：`astronomy`（含纯函数模块 `stellar_physics.py`，输出含 `system_catalog.yaml` 天体统一目录）、`geological`（封装地形管线）、`climate`（含纯函数模块 `climate_physics.py`）；`physical_inputs.py` 统一解析卫星感知物理参数 + `build_system_catalog()` 天体目录合并（stellar.yaml + planets.yaml，后者为共享字段权威），`satellite_dynamics.py` 纯函数提供卫星系统派生量（希尔几何/互希尔间距/稳定极限/同步轨道半径；k₂/Q、J2 类时标待参数 authored 后接入） |
+| `engine/` | 模拟引擎。每个引擎继承 `BaseEngine`，声明 `layer`、`requires`、`input_files`、`output_files`；`pipeline.py` 拓扑排序后按序执行。已实现：`astronomy`（含纯函数模块 `stellar_physics.py`，输出含 `system_catalog.yaml` 天体统一目录）、`geological`（封装地形管线）、`climate`（含纯函数模块 `climate_physics.py`）、`ecology`（群系、NPP 与可驯化标签）、`civilization`（宜居/农业评分与聚落生成）；`physical_inputs.py` 统一解析卫星感知物理参数 + `build_system_catalog()` 天体目录合并（stellar.yaml + planets.yaml，后者为共享字段权威），`satellite_dynamics.py` 纯函数提供卫星系统派生量（希尔几何/互希尔间距/稳定极限/同步轨道半径；k₂/Q、J2 类时标待参数 authored 后接入） |
 | `map/` | 地图子系统：CVT 网格生成、板块构造（Cortial 2019 时间演化）、地形合成、边界检测、地理锚定、气候模拟、栅格编解码、外部高度图导入、高程 truth 与地表核心、地图 CRUD + 分支继承。算法原理见 [geological-pipeline.md](pipelines/geology/geological-pipeline.md)，系统架构见 [map-system.md](pipelines/map/map-system.md)，地表核心见 [display-raster.md](pipelines/map/display-raster.md) |
 | `civmap/` | 文明地图：真实地球国家/省份底图上的架空领土涂色与时间快照 |
 | `guard/` | 守护轴：校验、审计与设定维护（与生成轴 `engine/` 正交）。含事实上下文（扩展 `doc_render`）、几何/空间查询、过期检测、拷问编排。设计见 [harness.md](proposals/methodology/harness.md) |
 | `io/` | YAML 文件加载（支持分支继承链查找）和 JSON Schema 生成 |
-| `api.py` / `api_routes/` | FastAPI 应用与路由（worlds、narrate、maps、civmap），同时 serve `frontend/dist/` |
+| `api.py` / `api_routes/` | FastAPI 应用与路由（worlds、narrate、maps、civmap、climate_trials、guard、packs、refinement_repo、region_refinement、voxel），同时 serve `frontend/dist/`；浏览器世界构建运行器在 `browser_build.py` |
 | `resolver.py` | 层级数据解析器，沿分支继承链向上查找每层的实际数据来源（支持 `_inherit` 深度合并） |
 | `branch_manager.py` / `world_manager.py` | 分支与世界的 CRUD |
 | `narrator.py` | AI 叙述：读取结构化世界数据，经 Claude API 生成口语化描述 |
@@ -72,13 +72,13 @@ dreamulator/
 
 | 脚本 | 用途 |
 |------|------|
-| `export_static.py` | 将世界数据导出为静态 JSON（GitHub Pages 静态模式前置步骤） |
-| `validate_climate.py` | 气候验证 CLI 薄壳（实现在 `dreamulator.validate_climate`；zonal 加权 RMSE、Cohen's Kappa），见 [climate-validation.md](pipelines/climate/climate-validation.md) |
-| `import_earth_elevation.py` | ETOPO1 导入 CLI 薄壳（实现在 `dreamulator.import_earth_elevation`） |
-| `convert_koppen_map.py` | 转换 Beck et al. (2018) Köppen 参考数据 |
-| `prepare_civmap_data.py` | 文明地图底图数据下载与预处理 |
-| `generate_planet_heightmap.py` | 行星高度图生成工具（CVT 管线前的原型，见地形工作流文档） |
-| `profile_build.py` | 构建性能剖析 + 基准 harness（见 [profiling.md](profiling.md)） |
+| `release/export_static.py` | 将世界数据导出为静态 JSON（GitHub Pages 静态模式前置步骤） |
+| `climate/validate_climate.py` | 气候验证 CLI 薄壳（实现在 `dreamulator.validate_climate`；zonal 加权 RMSE、Cohen's Kappa），见 [climate-validation.md](pipelines/climate/climate-validation.md) |
+| `earth/import_earth_elevation.py` | ETOPO1 导入 CLI 薄壳（实现在 `dreamulator.import_earth_elevation`） |
+| `climate/convert_koppen_map.py` | 转换 Beck et al. (2018) Köppen 参考数据 |
+| `dev/prepare_civmap_data.py` | 文明地图底图数据下载与预处理 |
+| `dev/generate_planet_heightmap.py` | 行星高度图生成工具（CVT 管线前的原型，见地形工作流文档） |
+| `dev/profile_build.py` | 构建性能剖析 + 基准 harness（见 [profiling.md](profiling.md)） |
 
 ### frontend/src/
 
@@ -163,7 +163,7 @@ input 下的 **Markdown 文档**（`*.md` 与 `design-notes/`）同样属于人�
 | 模式 | 数据来源 | 写操作 | 适用场景 |
 |------|---------|--------|---------|
 | **API 模式**（默认） | FastAPI 后端 | 全部可用 | 本地开发、云服务器 |
-| **静态模式** | 预导出的静态 JSON + 浏览器本地世界（IndexedDB 与源私有文件系统） | 只写浏览器本地世界：新建世界、气候试算、区域细化与备份；不写服务器 | GitHub Pages 等静态托管 |
+| **静态模式** | 预导出的静态 JSON + 浏览器本地世界（IndexedDB 与源私有文件系统） | 只写浏览器本地世界：新建世界、完整五层正式构建、气候试算、区域细化与备份；不写服务器 | GitHub Pages 等静态托管 |
 
 > **静态导出同步原则**：新增 API 端点或数据字段时，必须同步更新 `scripts/release/export_static.py`、
 > `frontend/src/api/staticClient.ts`、`frontend/src/api/client.ts` 三处，否则静态部署后功能缺失。
@@ -179,12 +179,12 @@ Dreamulator 的核心是一套 Python 引擎与数据契约。CLI、本地前端
 |------|------|----------|----------|
 | CLI | 批量处理、研究复现 | 完整引擎与构建 | 本地文件 |
 | 本地前端 | 日常创作与验收 | 完整引擎、长任务、后台构建 | 本地文件 |
-| 静态站 | 零安装展示、分享与浏览器创作 | 浏览器能量平衡试算与 WebGPU 地形细化，受浏览器资源限制 | 预导出数据与浏览器本地存储 |
+| 静态站 | 零安装展示、分享与浏览器创作 | 浏览器正式五层构建（Pyodide 运行同一 Python 管线 + 共享快速气候核心）、能量平衡试算与 WebGPU 地形细化，受浏览器资源限制 | 预导出数据与浏览器本地存储 |
 | 离线桌面（可选） | 无 Python、无网络环境分发 | 与本地前端相同 | 本地文件 |
 
 静态站的取舍：
 
-- 优点：零安装，链接即可访问，托管成本低，适合演示、教学和社区分发；浏览器已经能运行能量平衡模型与 WebGPU 地形细化。
+- 优点：零安装，链接即可访问，托管成本低，适合演示、教学和社区分发；浏览器已经能运行完整五层正式管线、能量平衡模型与 WebGPU 地形细化。
 - 限制：单站点 1 GB；没有后台长任务与文件系统；浏览器内存、显存和模型下载成本构成硬顶；模型权重需要单独托管并允许跨域读取；Pyodide 能运行的包有限；不能保存密钥；数据迁移依赖导出与导入。
 - 静态站是免安装入口。浏览器自建世界可以由正式输入构建五层结果，再打开地图并备份成果。生成世界在浏览器中使用地质交换栅格，完整的高分辨率地质真值由本机档生成。
 

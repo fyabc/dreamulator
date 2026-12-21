@@ -739,7 +739,7 @@
     },
     "needsHeightmap": {
       "title": "浏览器世界暂无地图",
-      "description": "这个世界目前只有设定。你可以在世界概览下载备份，再用本机版构建地图。"
+      "description": "这个世界目前只有设定。在世界概览点击「构建」，浏览器会生成地形和各层结果。"
     },
     "reference": {
       "title": "暂无参照地图",
@@ -752,7 +752,7 @@
     "openBuild": "前往世界构建",
     "openOverview": "返回世界概览",
     "heightmapOnly": "正在显示原始高程。构建世界后可查看模式网格和各层结果。",
-    "browserHeightmapOnly": "正在显示原始高程。打开实验台可生成网格和气候。"
+    "browserHeightmapOnly": "正在显示原始高程。在世界概览点击「构建」可生成各层结果，也可打开实验台运行快速气候试算。"
   },
   "label": {
     "planetSelect": "选择行星...",
@@ -859,7 +859,6 @@
       "deleteTierTilesConfirm": "删除 {{tier}} 档的全部瓦片？删除后这些位置回退到上一级精度。",
       "prepareHintGlobal": "一次性为整颗行星生成五图块全球条件场（约 23 km 粗格的高程与气候统计），与选区无关，之后所有选区细化共用。",
       "prepareHintBrowser": "为当前选区窗口准备浏览器条件场（该窗口的粗格高程与气候输入），存入浏览器存储供重跑复用；换选区需重新准备。",
-      "staticReadOnly": "静态站为只读模式，无法准备条件场或写入瓦片。",
       "openHint": "查看全球细化仓库的瓦片清单",
       "close": "收起仓库面板",
       "jump": "跳转",

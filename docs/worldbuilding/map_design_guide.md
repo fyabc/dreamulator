@@ -4,7 +4,7 @@
 2026-08 重写；旧版"内置编辑器"工作流已随 ADR-001 废弃）。
 
 操作层面的完整流程见 [`../usage/map-workflow.md`](../usage/map-workflow.md)；
-算法原理见 [`../design/pipelines/geological-pipeline.md`](../design/pipelines/geology/geological-pipeline.md)。
+算法原理见 [`../design/pipelines/geology/geological-pipeline.md`](../design/pipelines/geology/geological-pipeline.md)。
 
 ## 参考资源
 
@@ -54,7 +54,7 @@
 - 锚定只钉地壳类型；构造演化后可按 `reapply_after_tectonics` 重锚。
   **已知限制**：锚定不钉高程（汇聚抬升可盖过锚定裂谷）、浅海深度控制待补——
   见 `../design/roadmap.md` 功能性 #9 与
-  `../design/pipelines/geological-pipeline.md` §4.4
+  `../design/pipelines/geology/geological-pipeline.md` §4.4
 
 需要"手绘形状"时，走高度图导入模式（外部灰度图 → 偏置场或最终高程），
 同一份计划文档给出了双模式谱系。

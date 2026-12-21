@@ -1,8 +1,9 @@
 # 大气环流
 
 dreamulator 风场的科学基础与实现映射：科里奥利参数、三胞环流、地转风与
-热成风式的温度-气压耦合。本文为 `climate_simulator.py` Stage 2 的反写
-（2026-08 自实现反写）。
+热成风式的温度-气压耦合。本文最初为已归档旧版气候模拟器的 Stage 2 反写
+（2026-08），现行快速核心位于 `frontend/src/climate-core/` 与 `map/fast_climate.py`；
+正文中的 `climate_simulator.py` 符号只记录历史出处（见 archive/python-ebm.md）。
 
 ## 1. 科里奥利参数
 

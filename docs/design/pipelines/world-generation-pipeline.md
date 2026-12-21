@@ -41,21 +41,22 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 | `EcologyEngine` | ecology | climate, geological | 群系/NPP/可驯化/土纲/生物地理省图层 | [ecology-pipeline.md](ecology/ecology-pipeline.md)；设计动机见 [ecology-layer.md](../proposals/ecology/ecology-layer.md) |
 | `CivilizationEngine` | civilization | ecology, climate, geological | 文明层 derived（消费 mesh 上的气候/生态字段） | [civilization-pipeline.md](civilization/civilization-pipeline.md)；Phase 3C 半结构化设计见 [civilization-layer.md](../proposals/civilization/civilization-layer.md) |
 
-**地形管线 8 相位**（`GeologicalEngine` 内部，`map/terrain_pipeline.py:189-716`，
-配置 = `terrain_config.yaml`；每相位有内容指纹缓存，详见 geological-pipeline）：
+**地形管线七个阶段**（`GeologicalEngine` 内部，`map/terrain_pipeline.py:201`，
+配置 = `terrain_config.yaml`；每阶段有内容指纹缓存，详见 geological-pipeline）：
 
-| 相位 | 名称 | 行号 | 细节 |
+| 阶段 | 名称 | 行号 | 细节 |
 |------|------|------|------|
-| 1/8 | CVT 网格 | `:235` | geological-pipeline §CVT |
-| 2/8 | 板块剖分 | `:280` | 同 §板块（欧拉极分配在此相位的字段分配里，不单列） |
-| 3/8 | 构造时间演化 | `:325` | 同 §时间演化（Cortial 2019） |
-| 4/8 | 边界检测 | `:424` | 同 §边界 |
-| 5/8 | 地形合成 | `:465` | 同 §地形（海陆分类 water_class 在本相位末尾写入） |
-| 6/8 | 气候模拟 | `:615` | `GeologicalEngine` 默认跳过此相位，气候由 `ClimateEngine` 构建；委托 [climate-pipeline.md](climate/climate-pipeline.md) §10 |
-| 7/8 | 极地冰盖 | `:638` | 同 §8 极地冰盖（相位开始前先标记封闭盆地湖泊，见 §9） |
-| 8/8 | 导出 | `:650` | 同 §导出（大内流湖升级在本相位开头） |
+| 1/7 | CVT 网格 | `:304` | geological-pipeline §CVT |
+| 2/7 | 板块剖分 | `:356` | 同 §板块（欧拉极分配在此阶段的字段分配里，不单列） |
+| 3/7 | 构造时间演化 | `:405` | 同 §时间演化（Cortial 2019） |
+| 4/7 | 边界检测 | `:499` | 同 §边界 |
+| 5/7 | 地形合成 | `:583` | 同 §地形（海陆分类 water_class 在本阶段末尾写入） |
+| 6/7 | 极地冰盖 | `:714` | 同 §8 极地冰盖（阶段开始前先标记封闭盆地湖泊，见 §9） |
+| 7/7 | 导出 | `:901` | 同 §导出（大内流湖升级在本阶段开头） |
 
-冰盖之后、导出之前还有 truth 阶段：物化 8K 高程 truth 并用它重采样网格，详见
+气候已由独立 `ClimateEngine` 构建，`stages` 选择 `climate` 会报错，不再属于地形阶段；
+见 [climate-pipeline.md](climate/climate-pipeline.md)。冰盖之后、导出之前还有 truth 阶段
+（`:723`）：物化 8K 高程 truth 并用它重采样网格，详见
 [地质管线](geology/geological-pipeline.md) §10.1.1。
 
 全球网格上不做河网汇流；渲染用的汇流、河流与湖泊在高分辨率画布链上计算，见

@@ -1,5 +1,9 @@
 # 卫星系统稳定性（间距判据、共振链、J2 与潮汐）
 
+> 历史说明：文中 `scripts/astro/rebound_nbody.py` 是 2026-09 的实验脚本，已退役并迁出
+> 公开仓；现行长期稳定性认证工具见 `packages/experiment-server`。以下保留方法、判据与
+> 当时实验记录，不再作为可运行入口。
+>
 > 2026-09-08/09 演示世界卫星链 REBOUND 判定轮的沉淀。工具与用法见
 > [orbital-stability.md](orbital-stability.md)；本文档回答「为什么一个看起来合理的
 > 卫星系统会在数值积分里死掉，以及什么样的架构能活」。案例数据出自

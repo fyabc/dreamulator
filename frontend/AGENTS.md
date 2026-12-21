@@ -86,6 +86,11 @@ if (!data) return null
 2. `src/api/staticClient.ts` — 添加对应的静态数据读取方法
 3. `src/api/client.ts` — 确保 unified API 在静态模式下委托给 staticClient
 
+同时更新 [`../docs/design/pipelines/frontend/static-capability-matrix.md`](../docs/design/pipelines/frontend/static-capability-matrix.md)
+中对应能力行的静态/API/CLI 状态与证据；能力矩阵与实现或教程文案不一致时视为未完成。新增或变更
+帮助/教程步骤时同步 `i18n/locales/*/help.json` 与 `docs/usage/`，并在新功能验收中走查静态模式
+（发布前另跑一次全量 `audit-doc`，快照记入 `docs/design/audit-plan.md`）。
+
 **改动后必须本地验证静态站**，按改动范围选最省的一档：
 
 | 改动范围 | 命令 | 耗时 | 说明 |

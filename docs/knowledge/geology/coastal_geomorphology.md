@@ -3,7 +3,7 @@
 > 来源：2026-08 调研。关键引用：Bird 2008; Trenhaile 1987/2015; Hayes 1975/1979;
 > Davis 1964; Davis & Hayes 1984; Dalrymple, Zaitlin & Boyd 1992; Dalrymple & Choi 2007;
 > Masselink & Short 1993; Archer 2013; Levoy et al. 2000。
-> 应用对象：演示世界的 44 m 潮差海岸（设定推导见 `tidal_effects.md`）。
+> 应用对象：演示世界的 44 m 潮差海岸；具体世界的潮差设定写在对应世界的 design-notes 中。
 
 海岸地貌的形态首先由三种过程的相对强弱决定：波浪、潮汐、河流。其中潮差是最直观的
 控制量——它决定了一片海岸是「波浪说了算」还是「潮汐说了算」，从而决定会出现哪一套

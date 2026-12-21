@@ -1,11 +1,11 @@
 # scripts/ 目录说明
 
-按域分组，共 73 个脚本（含 gcm/ 子组 6 个）。一律在仓库根目录以 `uv run python scripts/<组>/<脚本>.py` 运行。
+按域分组；脚本数量随功能演进，以目录实际内容为准。一律在仓库根目录以 `uv run python scripts/<组>/<脚本>.py` 运行。
 新增脚本放入对应组；跨组通用工具放 `dev/`。本说明只到目录级——单个脚本的用途看其
 模块 docstring，气候诊断的方法论见 `docs/design/proposals/climate/climate-layer-improvement.md` §6
 与 `docs/usage/climate-validation-workflow.md`。
 
-## climate/gcm/ — ExoPlaSim offline oracle（6 个）
+## climate/gcm/ — ExoPlaSim offline oracle
 
 GCM 验证工具（`[gcm]` 可选 extra + Fortran 工具链，单位约定见
 `src/dreamulator/gcm/mapping.py` docstring）。完整运行步骤见
@@ -25,7 +25,7 @@ GCM 验证工具（`[gcm]` 可选 extra + Fortran 工具链，单位约定见
 - `make_landmap.py` — 世界网格 → ExoPlaSim `.sra` 海陆掩膜与地表位势
 - `gcm_to_mesh.py` — GCM 结果投影到世界网格：`--out` 输出对比用网格，供 `dreamulator map layers --mesh` 与 EBM 对比；`--emit-fields` 输出固定气候分支（`climate_source: gcm`）的字段文件
 
-## climate/ — 气候验证与诊断（33 个）
+## climate/ — 气候验证与诊断
 
 围绕 earth/climate-dev 验证环与气候攻关的诊断脚本群。
 
@@ -60,7 +60,7 @@ GCM 验证工具（`[gcm]` 可选 extra + Fortran 工具链，单位约定见
 - `regen_climate_yearly.py` — 引擎世界 climate_yearly.msgpack 免重建重导出（从盘上
   climate_monthly 反量化 + 共享 writer；描述量/分类语义变更后的刷新通道）。
 
-## earth/ — 真实地球数据导入与验证参考（10 个）
+## earth/ — 真实地球数据导入与验证参考
 
 earth 基础世界是**导入世界**（不走 build 管线）；这组把真实观测采样到 CVT 网格。
 发布时 `release/publish_world_data.py` 按依赖序自动调用四个 importer。
@@ -76,7 +76,7 @@ earth 基础世界是**导入世界**（不走 build 管线）；这组把真实
   `climate_yearly.msgpack`（描述量 + 当前 profile 分类，`data_source: "observation"`；
   root 永不 build 的 obs 侧对应物，已注册进 publish_world_data 导入链）。
 
-## solar/ — 太阳系参照天体（6 个）
+## solar/ — 太阳系参照天体
 
 Mars / Moon / Venus / Titan 真实数据参照天体（UCC-01 4d）——**并入 earth root
 （现实世界数据锚）作为额外 planet_ids**，不单开世界（用户裁决 2026-09-21；ID 沿用
@@ -108,7 +108,7 @@ Diviner 为观测级地表温度例外），provenance 随导出文件走。原�
   venus|titan`：全局分布 + 世界要点注记 + 命名地貌地点 + 极值点 →
   `docs/ucc/examples/<body>.md`）。
 
-## astro/ — 天文 N 体与恒星诊断（1 个）
+## astro/ — 天文 N 体与恒星诊断
 
 - `diagnose_stellar_physics.py` — 恒星物理公式（质光关系、演化时标）诊断。
 
@@ -126,7 +126,7 @@ Diviner 为观测级地表温度例外），provenance 随导出文件走。原�
   （板块拓扑层在附录 A）。
 - `ocean_crust_transport.py` 提供外部历史模型示踪的搬运助手。它用已确认归属选择有效板块或变形网络，再调用 pyGPlates 的原生点搬运接口；未知重叠保留未确认状态，数值移除与俯冲消费另行核查。
 
-## release/ — 发布与静态导出（3 个）
+## release/ — 发布与静态导出
 
 - `publish_world_data.py` — 发版一条命令：构建全部世界（earth 走 importer）+ 打包 +
   上传 GitHub Release（固定 tag `worlds-data`）；`deploy-pages.yml` 消费该产物。
@@ -161,11 +161,14 @@ Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
   用于目视核查接缝。使用 `uv run python scripts/media/render_canvas_seam_products.py <left> <right>
   --lat <纬度> --lon <经度> --output exports/canvas-seams/window.png`。
 
-## dev/ — 开发工具（10 个）
+## dev/ — 开发工具
 
-- `check_doc_refs.py` — 文档↔代码引用审计（`docs/design/pipelines/` 的 file:line 与反引号符号；
-  提案用 `--allow-missing-symbols` 查询模式）。
-- `check_docs.py` 运行文档引用、链接以及变更内容检查。使用 `--base <ref>` 指定比较基线。
+- `check_doc_refs.py` — 文档↔代码引用审计：接受目录或文件，默认严格扫描
+  `docs/design/pipelines/`；`--docs` 可扫描 usage 或全量文档目录，非严格范围加
+  `--allow-missing-symbols` 输出咨询清单（外部工具符号在 `_EXTERNAL_SYMBOLS` 登记）。
+- `check_docs.py` 运行统一文档检查入口：管线与 usage 的严格引用、提案/根文档/知识库/包/技能的
+  咨询引用、代码与界面中的文档路径、Markdown 链接以及变更内容卫生检查。使用 `--base <ref>`
+  指定比较基线。
 - `check_code_doc_paths.py` — 代码、测试、脚本、前端 help JSON 与 skills 中的 `docs/...md` 路径
   与锚点检查。
 - `check_markdown_links.py` — 根 README、`docs/**`、`scripts/README.md` 与包文档的相对链接和锚点。

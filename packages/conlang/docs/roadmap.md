@@ -3,11 +3,11 @@
 ## 已完成
 
 - [x] **Phase 1** —— phonology（ASCIIPA + SCA）、morphology（FST）、lexicon（词典库）
+- [x] **Phase 2（部分）** —— 概率音变 `[0.X]` 与词频加权的世代模拟已实现于 `phonology/sca.py`（见 `sca-guide.md` 与 `cli.md`）
 
 ## 计划中
 
-- [ ] **Phase 2** —— SCA v2 增强
-  - 概率音变 + 词频加权的世代模拟
+- [ ] **Phase 2** —— SCA v2 其余增强
   - 特征矩阵音变规则（`[+aspirated] > [-aspirated]`）
     —— 设计稿：[design/feature-rules.md](design/feature-rules.md)（喉音理论作为端到端测试用例）
   - 社会语域过滤器（神圣语/俗语分别演化）

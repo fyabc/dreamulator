@@ -740,7 +740,7 @@
     },
     "needsHeightmap": {
       "title": "This browser world has no map yet",
-      "description": "The world’s settings are saved. Download a backup from the world overview and build the map in the local app."
+      "description": "The world’s settings are saved. Select Build in the world overview and the browser will generate the terrain and layers."
     },
     "reference": {
       "title": "No reference map is available",
@@ -753,7 +753,7 @@
     "openBuild": "Go to world build",
     "openOverview": "Back to world overview",
     "heightmapOnly": "Showing the original heightmap. Build the world to see the model grid and generated layers.",
-    "browserHeightmapOnly": "Showing the original heightmap. Open the Lab to generate the grid and climate."
+    "browserHeightmapOnly": "Showing the original heightmap. Select Build in the world overview for the full pipeline, or open the Lab for a quick climate trial."
   },
   "label": {
     "planetSelect": "Select planet...",
@@ -860,7 +860,6 @@
       "deleteTierTilesConfirm": "Delete every tile of tier {{tier}}? Those areas fall back to the coarser tier.",
       "prepareHintGlobal": "Builds the five-chart global conditioning field for the whole planet once (~23 km coarse cells of elevation and climate statistics), independent of the selection and shared by every later refinement.",
       "prepareHintBrowser": "Prepares the browser conditioning grid for the current selection window (its coarse elevation and climate inputs) and stores it in browser storage for reruns; a new selection needs its own preparation.",
-      "staticReadOnly": "The static site is read-only; conditioning and tiles cannot be written here.",
       "openHint": "Inspect the global refinement repository tile inventory",
       "close": "Close repository panel",
       "jump": "Jump",

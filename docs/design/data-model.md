@@ -40,9 +40,12 @@ civilization`。每一层声明自己的输入与输出，构建系统按拓扑�
 | `layers/<layer>/` | 该层的作者输入与层内派生结果（摘要、索引、投影记录） | 按行星组织的网格、栅格与 truth |
 | `maps/<planet>/` | 按行星组织的空间数据包：网格、高程、气候栅格、展示产物与 truth | 世界级身份与层级配置 |
 
-`planet_ids` 是行星清单的缓存，真正的行星定义在
+`planet_ids` 是行星清单的缓存，地质层输入的行星定义在
 `layers/geological/input/planets.yaml`；两者不一致时以 `planets.yaml` 为准，清单用于
-快速列出构建目标。`world.yaml` 可以记录一个全局默认策略（例如生成世界默认使用
+快速列出构建目标。面向界面的地质行星列表（API 与静态导出共用 `planet_catalog.py`）
+还会把 `system_catalog.yaml` 中拥有地图数据的天体并入，例如地球的 `planets.yaml`
+只定义 `planet_earth`，而火星、金星、月球与土卫六作为有地图数据的目录天体一并列出。
+`world.yaml` 可以记录一个全局默认策略（例如生成世界默认使用
 8192×4096 的 truth），但实际分辨率、来源与哈希必须写在
 `maps/<planet>/terrain/truth.json`，不能出现两个权威。
 
@@ -140,16 +143,22 @@ truth 的哈希进入地质层与气候层的输入投影，`derived_from_truth`
 - 在 `climate` 层分叉：相同地质条件下的不同气候。
 
 地图目录在分支中同样只存差异：与父世界逐字节相同的文件会省略并记入共享清单，静态
-客户端读取父世界的同名文件。高精度 truth 如果体积较大，分支是否各自保存还是共享父
-世界并只存差异，是提案中的开放问题。
+客户端读取父世界的同名文件。高精度 truth 按分支覆盖链查找：分支未自带 truth 时
+沿用父世界（根世界）的 truth，区域细化计划与地图端点都按这一继承链回退；从地质层
+重建的分支是否需要物化自己的 truth，仍留作提案中的开放问题。
 
 ## 6 存储与发布
 
 - `maps/` 与 `layers/*/derived/` 是「input + 代码 + seed」的确定性产物，**不入 git**。
 - 世界构建数据通过 `scripts/release/publish_world_data.py` 打包到固定 release，
   GitHub Pages 从 release 下载后做静态导出。
-- 静态站只发布前端需要的数据：4K 高程、高程 truth、月度气候与网格类别；卫星观看图由
-  浏览器就地合成，画布与区域包留在本地。
+- 静态站发布前端需要的数据，包括世界与分支元数据、地图网格与栅格（4K 高程、高程 truth、
+  月度气候与网格类别）、天体目录、带星系邻域补充的背景天球与星空文化、聚落、文明领土与
+  文明地图边界等；完整清单以 `scripts/release/export_static.py` 与
+  [静态能力矩阵](pipelines/frontend/static-capability-matrix.md)为准。卫星观看图由浏览器
+  就地合成，画布与区域包留在本地。
+- 静态站的浏览器自建世界保存在当前浏览器的 IndexedDB 与源私有文件系统中，随世界数据包
+  导出与导入；其存储层与权威世界目录分离，不写入发布数据。
 - 静态去重与发布裁剪见[地图系统](pipelines/map/map-system.md)与
   [地表核心](pipelines/map/display-raster.md)。
 
