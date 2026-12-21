@@ -15,6 +15,7 @@ import * as THREE from 'three'
 import { earthRadiiToAU, formatRadius, formatMass } from './utils/scale'
 import { CursorStack } from './utils/cursorStack'
 import Label from './Label'
+import { applyBicubicMapSampling } from './bicubicTexture'
 
 interface PlanetData {
   id: string
@@ -154,7 +155,7 @@ export default function PlanetMesh({
       >
         <sphereGeometry args={[realRadiusAU, 24, 24]} />
         {terrainTexture ? (
-          <meshBasicMaterial key="textured" map={terrainTexture} />
+          <meshBasicMaterial key="textured" map={terrainTexture} onBeforeCompile={applyBicubicMapSampling} />
         ) : (
           <meshBasicMaterial key="solid" color={color} />
         )}

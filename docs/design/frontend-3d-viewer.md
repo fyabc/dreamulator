@@ -257,6 +257,11 @@ catalog body 的 `hydrosphere.water_coverage`，缺省或 <0.5% = 无水）：
   海洋蓝；Mars / Moon / Venus / Titan——2026-09-23 修复：此前全部天体共用
   ETOPO 板，Hellas 盆地/月海等低地被染成海洋蓝）。
 
+恒星系中的行星纹理同样开启 16× 各向异性过滤（`textureQuality.ts`），避免等距圆柱纹理
+在球面极区因各向同性 mipmap 选择偏粗而变糊。恒星系视图的粗贴图（512×256 表面合成图）
+在放大显示时改用 Catmull-Rom 双三次采样（`bicubicTexture.ts`），缩小时仍走 mipmap 双线性
+采样，以减轻近距离观察的像素网格感；贴图分辨率、显存占用与数据源保持不变。
+
 ## 后端 API 端点
 
 3D 视图需要以下 API 端点（均已实现）：

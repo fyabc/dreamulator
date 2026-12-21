@@ -5,6 +5,7 @@ import type { ElevationFrame } from '../projects/elevationProject'
 import { generateAdaptiveTerrainScale, terrainBinIndex } from './map/utils/colorScales'
 import { globeRegionBasis, globeRegionBlend } from './map/utils/globeRegionDetail'
 import type { ElevationRaster } from './packs/elevationRaster'
+import { withGlobalAnisotropy } from './map/textureQuality'
 
 export type GlobeRegionDetail = { raster: ElevationRaster; frame: ElevationFrame }
 
@@ -31,6 +32,7 @@ export default function GlobeRegionMaterial({ map, detail }: { map: THREE.Textur
     texture.magFilter = THREE.LinearFilter
     texture.minFilter = THREE.LinearMipmapLinearFilter
     texture.generateMipmaps = true
+    withGlobalAnisotropy(texture)
     texture.needsUpdate = true
     setReady({ detail, texture })
     return () => texture.dispose()

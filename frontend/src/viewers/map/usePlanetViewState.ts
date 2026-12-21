@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { withGlobalAnisotropy } from './textureQuality'
 import useIsDesktop from '../../hooks/useIsDesktop'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -603,6 +604,7 @@ export function usePlanetViewState(
     tex.colorSpace = THREE.SRGBColorSpace
     tex.generateMipmaps = true
     tex.minFilter = THREE.LinearMipmapLinearFilter
+    withGlobalAnisotropy(tex)
     tex.needsUpdate = true
     return tex
   }, [paletteOverrideActive, surfaceTexture, elevation, elevationDims.w, elevationDims.h, meta])

@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
+import { withGlobalAnisotropy } from './textureQuality'
 import { readElevationPng } from '../packs/elevationRaster'
 import type { ElevationRaster } from './elevationSource'
 import { bakeTerrainPicture, downsampleRaster } from './truthBaseImage'
@@ -65,6 +66,7 @@ export function makeTruthTexture(rgba: Uint8Array, width: number, height: number
   texture.magFilter = THREE.LinearFilter
   texture.generateMipmaps = true
   texture.colorSpace = THREE.SRGBColorSpace
+  withGlobalAnisotropy(texture)
   texture.needsUpdate = true
   return texture
 }

@@ -4,6 +4,7 @@ import { bakeAnnualWindSpeed, bakeMonthlyLayer, getLayerTextures, type OverlayNa
 import type { CVTMesh, VoronoiCell } from './types'
 import { temperatureColor } from './utils/colorScales'
 import { scalarColor, windSpeedScale } from './scalarLayers'
+import { GLOBAL_TEXTURE_ANISOTROPY } from './textureQuality'
 
 it('keeps one-pixel coastlines available to a smaller climate render target', () => {
   const { coastlines } = getLayerTextures({
@@ -14,6 +15,8 @@ it('keeps one-pixel coastlines available to a smaller climate render target', ()
   expect(coastlines.generateMipmaps).toBe(true)
   expect(coastlines.minFilter).toBe(LinearMipmapLinearFilter)
   expect(coastlines.wrapS).toBe(RepeatWrapping)
+  expect(coastlines.anisotropy).toBe(GLOBAL_TEXTURE_ANISOTROPY)
+  expect(GLOBAL_TEXTURE_ANISOTROPY).toBe(16)
 })
 
 describe('model-grid ocean climate layers', () => {

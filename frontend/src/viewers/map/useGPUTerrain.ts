@@ -27,6 +27,7 @@
 import { useMemo, useEffect, useCallback, useRef } from 'react'
 import type { TerrainSource } from './elevationSource'
 import * as THREE from 'three'
+import { withGlobalAnisotropy } from './textureQuality'
 import type { ColorMode } from './types'
 import type { ScalarTexture } from './useMonthlyClimate'
 import type { OverlayName } from './layerBakes'
@@ -357,6 +358,7 @@ export default function useGPUTerrain({
     tex.minFilter = THREE.LinearFilter
     tex.magFilter = THREE.LinearFilter
     tex.colorSpace = THREE.NoColorSpace
+    withGlobalAnisotropy(tex)
     tex.needsUpdate = true
     return { tex, w, h }
   }, [hillshade, reliefRaster, elevation, width, height, elevMinM, elevMaxM, seaLevel])
@@ -398,6 +400,7 @@ export default function useGPUTerrain({
     // reads as a dashed line.
     target.texture.generateMipmaps = true
     target.texture.minFilter = THREE.LinearMipmapLinearFilter
+    withGlobalAnisotropy(target.texture)
     // Composite target stores linear RGB (sampled from sRGB inputs in WebGL2
     // without sRGB-encoding the FBO output), so downstream materials/shaders
     // receive true linear values without double-gamma darkening.

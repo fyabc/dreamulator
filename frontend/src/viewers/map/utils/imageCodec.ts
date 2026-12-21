@@ -7,6 +7,7 @@
  */
 
 import * as THREE from 'three'
+import { withGlobalAnisotropy } from '../textureQuality'
 import { generateAdaptiveTerrainScale } from './colorScales'
 import { mark } from '../../../utils/perf'
 
@@ -217,6 +218,7 @@ export function generatePlanetTexture(
   tex.wrapT = THREE.ClampToEdgeWrapping
   tex.minFilter = THREE.LinearFilter
   tex.magFilter = THREE.LinearFilter
+  withGlobalAnisotropy(tex)
   tex.needsUpdate = true
   return tex
 }

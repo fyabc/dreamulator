@@ -23,6 +23,7 @@
 
 import type { TerrainSource } from './elevationSource'
 import * as THREE from 'three'
+import { withGlobalAnisotropy } from './textureQuality'
 import { mark } from '../../utils/perf'
 import type { CVTMesh, BoundaryType } from './types'
 import type { CellIdMap } from './useCellIdMap'
@@ -331,6 +332,7 @@ export function makeTexture(
   // sRGB lets the 3D globe's PBR (MeshStandardMaterial + ACES) decode them to
   // linear before lighting, and the 2D map round-trips decode→encode losslessly.
   tex.colorSpace = THREE.SRGBColorSpace
+  withGlobalAnisotropy(tex)
   tex.needsUpdate = true
   return tex
 }

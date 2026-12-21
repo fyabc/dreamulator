@@ -384,7 +384,12 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
 独立（`frontend/src/viewers/GlobeViewer.tsx` + `pages/GlobeViewerPage.tsx`，Three.js/R3F）：
 
 - **球体**：equirectangular 纹理直接贴 `SphereGeometry`（与 2D 等距圆柱同一纹理，
-  零额外烘焙）+ `OrbitControls` 交互。
+  零额外烘焙）+ `OrbitControls` 交互。全球等距圆柱纹理（烘焙层、表面合成图、真值图、
+  合成 RenderTarget、粗地形与区域性纹理）统一开启 16× 各向异性过滤（`textureQuality.ts`，
+  Three.js 上传时按 `getMaxAnisotropy()` 自动钳制）：球面高纬的屏幕像素在纹理空间里沿
+  经度方向的覆盖远长于纬度方向，各向同性 mipmap 会按长轴选到过粗层级而把极区纵向细节
+  抹糊；各向异性过滤按短轴选择 mip 并沿长轴多次采样，不增加纹理显存，也不改变 2D 与 3D
+  共用的同一份全球数据。
 - **昼夜光照**：`SunLight` 组件按太阳直射经度 + 赤纬（随季节参数变化）放置
   `directionalLight`（`GlobeViewer.tsx:142-148`）；昼夜模式下 `ambientLight` 降至 0.25
   （`:766`），晨昏线由几何自然产生。光照参数（sun/season/night）与 2D 视图经 URL 同步。

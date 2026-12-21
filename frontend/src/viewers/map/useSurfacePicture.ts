@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { withGlobalAnisotropy } from './textureQuality'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { packRgb, processSurfaceJob, remapReflectance, type PaletteTables, type SurfaceJob } from './surfaceComposer'
@@ -52,6 +53,7 @@ function makeTexture(rgba: Uint8Array, width: number, height: number): THREE.Dat
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.magFilter = THREE.LinearFilter
+  withGlobalAnisotropy(texture)
   texture.needsUpdate = true
   return texture
 }
