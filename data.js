@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797726829827,
+  "lastUpdate": 1797880794551,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1800,6 +1800,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0011718502188771086",
             "extra": "mean: 91.28511239999852 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "d7d488d7c243a5dbacd70a5783dc5de7c3a93366",
+          "message": "docs(map): keep 30m withdrawal guard and tighten canvas seam limits\n\nKeep the 30m unavailable guard with clearer copy, and tighten window continuity and canvas seam documentation.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-22T03:18:56+08:00",
+          "tree_id": "77129f599843d0e84fb72cced5c019642e2b8982",
+          "url": "https://github.com/fyabc/dreamulator/commit/d7d488d7c243a5dbacd70a5783dc5de7c3a93366"
+        },
+        "date": 1797880794188,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.986146848190957,
+            "unit": "iter/sec",
+            "range": "stddev: 0.1782602293651939",
+            "extra": "mean: 250.868831 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.2767058178687725,
+            "unit": "iter/sec",
+            "range": "stddev: 0.7024438772057555",
+            "extra": "mean: 439.2310996666673 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 66.07581234760363,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00019423725506323737",
+            "extra": "mean: 15.134130999999229 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 11.251797283335442,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0005351894096580266",
+            "extra": "mean: 88.87469040000013 msec\nrounds: 5"
           }
         ]
       }
