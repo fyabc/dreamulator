@@ -1045,7 +1045,7 @@
       "outputTier": "Output tier",
       "outputTierHint": "Fixed repository tier the refined tiles are written at.",
       "outputTierConditioning": "This tier's input conditioning uses a {{coarse}} coarse grid; the default adapts to the tier closest to the truth spacing.",
-      "browser30mUnavailable": "The static site does not ship the 30 m browser model bundle yet; the local API mode supports 30 m.",
+      "browser30mUnavailable": "The static site does not provide the 30 m browser model bundle; the local API mode supports 30 m.",
       "tooLarge": "The selection is wider than {{max}} km, the largest window local refinement accepts. Return to the global map and choose a smaller selection.",
       "step": {
         "preparing": "Prepare inputs",

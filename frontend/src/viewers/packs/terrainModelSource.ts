@@ -1,6 +1,6 @@
 /**
- * The published web model bundle this inference code is written for. The build
- * variables override it to try a new bundle before it becomes the default.
+ * Published web model bundles used by browser terrain refinement. Model URLs
+ * and manifest digests are maintained here for development, local and static builds.
  */
 import { recipe } from '../../td-core/tdRecipe.ts'
 
@@ -16,8 +16,10 @@ export const loadTerrainRefinement = () => import('./runTerrainRefinement')
 
 export type TerrainTier = '90m' | '30m'
 
-/** The 30 m web bundle lands here once exported and published; until its digest
- *  is recorded the static site keeps the 30 m tier disabled. */
+/**
+ * Published 30 m web bundle. An empty or invalid digest disables the 30 m tier
+ * in browser and static builds as a withdrawal guard; local API mode is unaffected.
+ */
 const published30m = {
   url: 'https://modelscope.cn/models/fy95102/dreamulator-models/resolve/master/terrain-diffusion/30m-v1/',
   // Digest of the LF bytes the model host serves; the export writes LF to match.

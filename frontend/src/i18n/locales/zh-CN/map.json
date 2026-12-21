@@ -1044,7 +1044,7 @@
       "outputTier": "输出精度",
       "outputTierHint": "细化结果写入全球仓库的固定精度档位。",
       "outputTierConditioning": "该档的输入条件场为 {{coarse}} 粗格；默认按与真值间距最接近的档自适应选择。",
-      "browser30mUnavailable": "静态站尚未发布 30m 浏览器模型包；本机 API 模式可用 30m。",
+      "browser30mUnavailable": "静态站未提供 30m 浏览器模型包；本机 API 模式可用 30m。",
       "tooLarge": "选区边长超过 {{max}} km，本机细化最多支持这么大的边长。请返回全球地图缩小选区。",
       "step": {
         "preparing": "准备输入",

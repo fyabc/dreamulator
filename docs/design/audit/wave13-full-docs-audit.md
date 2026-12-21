@@ -54,8 +54,8 @@
 | OPEN-7 | `docs/knowledge/climatology/energy_balance.md` | 残留 `Nacrea/nacrea` 旧世界名（历史案例）是否统一改为演示世界或移入 archive；本轮只修实现入口与归档说明，未改历史数值案例。 | 已收口：公式与数值案例属于现行知识，保留在知识库并统一使用演示世界口径；W13-17 已替换四处旧世界名，本轮把遗留的演示世界恒星参数更新为当前 K6、4365 K 与 `spectral_ice_albedo` 值 0.605，`CHANGELOG.md` 中的旧名作为历史记录保留。 |
 | OPEN-8 | `packages/conlang/README.md` 与形态学文档 | 环缀（circumfix）当前实现按后缀处理；本轮文档已如实收窄，是否实现独立环缀解析待作者决定。 | 已收口：实现独立环缀支持。`AffixRule` 增加可选 `circumfix_end` 并校验环缀结束部分，`FSTEngine` 支持环缀首尾附着、解析与词干变化还原，`affix.py` 增加 `circumfix_rule()` 工厂；README 与项目结构文档同步为支持环缀，补充环缀形态学测试。 |
 | OPEN-9 | `packages/conlang/docs/cli.md` | `dreamulator conlang evolve earth vha_klik` 示例依赖用户自备语言文件，bundled worlds 无 `.sca`/lexicon 夹具；需补夹具或注明前置条件。 | 已收口：内置世界不附语言夹具，文档注明前置条件。`packages/conlang/docs/cli.md` 改为通用占位示例，说明 `evolve` 读取用户自备的 `sca_rules.sca` 与 `lexicon.yaml`，并给出运行仓库内瓦克里克语示例的 `conlang sca run` 命令与复制到世界目录的用法；`docs/usage/cli.md` 补前置条件与文档链接。 |
-| OPEN-10 | `frontend/src/i18n/locales/*/map.json` | `browser30mUnavailable` 文案仅在 30m 模型未发布时条件显示；当前 30m 摘要已发布且 `browser30mPublished` 为真。是否需要删除该未触发分支，还是保留为未来撤回保护的提示？ | 保留条件分支（代码仍引用），待决定。 |
-| OPEN-11 | `docs/usage/terrain-chain.md` | gap 清单第 3 条称跨窗口对齐仍待 canvas window 路径落地，但 `canvas window` 已实现；需确认是否仍指某个子场景未覆盖。 | 待作者确认后收紧措辞。 |
+| OPEN-10 | `frontend/src/i18n/locales/*/map.json` | `browser30mUnavailable` 文案仅在 30m 模型未发布时条件显示；当前 30m 摘要已发布且 `browser30mPublished` 为真。是否需要删除该未触发分支，还是保留为未来撤回保护的提示？ | 已收口：保留条件分支作为模型撤回保护。`published30m.sha256` 为空或无效时，浏览器与静态站的 30m 档位禁用并显示 `browser30mUnavailable` 提示；文案改为“未提供/does not provide”，`terrainModelSource.ts` 注释与 `map-workflow.md` 的降级说明同步。 |
+| OPEN-11 | `docs/usage/terrain-chain.md` | gap 清单第 3 条称跨窗口对齐仍待 canvas window 路径落地，但 `canvas window` 已实现；需确认是否仍指某个子场景未覆盖。 | 已收口：`canvas window` 已落地，同一画布内相邻窗口共享同一份地形、河网和湖泊，不再存在独立重绘接缝；差距清单第 3 条收紧为跨画布接缝与跨窗接续，明确局部 `region build` 独立窗口仍需从同一母窗口裁出、中央大陆联合前沿与 S5 跨画布总览待完成，并说明服务器地形算法更新后需重新规划并整批重建画布；局部窗口段同步指向画布链与差距清单第 3 条。 |
 
 ## 复验与统计
 
