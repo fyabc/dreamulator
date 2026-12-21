@@ -31,12 +31,13 @@ dreamulator 的地图系统采用**球面质心 Voronoi 镶嵌（Spherical CVT�
 
 地形生成**没有独立的 `map` 命令**——它由 `dreamulator build` 的 geological 层统一
 驱动（`terrain_config.yaml` + `geography.yaml` 配置），管线内部按固定顺序执行七个
-地质阶段：CVT 网格、板块、构造演化、边界、地形、极地冰盖、导出；气候由独立的
-气候层构建，冰盖之后、导出之前另有 truth 物化与网格重采样阶段。`dreamulator build` 不再把气候放进地形管线，气候由 climate 层的引擎单独构建；truth 阶段只对节点数达到阈值（默认 10 万）的生成世界运行。每个相位按输入内容指纹
-缓存，改动只重跑受影响的部分。全量构建（200k，含 climate 层）基线
-~391 s（v0.36.0 口径；性能剖析见 [design/profiling.md](../design/profiling.md)）。
+地质阶段：CVT 网格、板块、构造演化、边界、地形、极地冰盖、导出。气候由独立的
+`ClimateEngine` 构建；冰盖之后、导出之前另有 truth 物化与网格重采样阶段，truth
+阶段只对节点数达到阈值（默认 10 万）的生成世界运行。每个阶段按输入内容指纹缓存，
+改动只重跑受影响的部分。全量构建（200k，含 climate 层）基线 ~391 s
+（v0.36.0 口径；性能剖析见 [design/profiling.md](../design/profiling.md)）。
 
-各相位的算法原理（Cortial 2019 板块演化、边界效应地形、fBm、海陆判定、封闭盆地
+各阶段的算法原理（Cortial 2019 板块演化、边界效应地形、fBm、海陆判定、封闭盆地
 湖泊）见 [geological-pipeline.md](../design/pipelines/geology/geological-pipeline.md)。
 
 ---
@@ -49,7 +50,7 @@ dreamulator 的地图系统采用**球面质心 Voronoi 镶嵌（Spherical CVT�
 # 初始化世界（模板自带合理默认配置）
 uv run dreamulator init myworld --template earthlike
 
-# 构建：按层级 DAG 顺序执行，geological 层内跑地形管线（默认跳过气候相位，由 climate 层构建）
+# 构建：按层级 DAG 顺序执行，geological 层运行七个地质阶段，气候由 climate 层独立构建
 uv run dreamulator build myworld
 
 # 强制全量重建（跳过指纹缓存）
@@ -399,7 +400,7 @@ uv run dreamulator build myworld --force
 > 与噪声换算）。
 
 增量重建无需 `--force`：子阶段缓存按输入内容指纹自动失效（例如只改 `geography.yaml`
-只重跑地理锚定之后的相位）。
+只重跑地理锚定之后的阶段）。
 
 ### 5.2 分支工作流
 
@@ -639,7 +640,7 @@ A: 生成时间与后续阶段计算量与 cell 数成正比；cvt_mesh 文件�
 
 **Q: 修改了 geography.yaml 需要重建整个地图吗？**
 
-A: 不需要 `--force`——子阶段缓存按输入指纹自动失效，只重跑地理锚定之后的相位。
+A: 不需要 `--force`——子阶段缓存按输入指纹自动失效，只重跑地理锚定之后的阶段。
 `--force` 只用于强制全量重建。
 
 ---

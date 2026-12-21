@@ -1,8 +1,9 @@
 """Geological engine — wraps the terrain generation pipeline as a DAG engine.
 
 This enables ``dreamulator build --only geological`` to run the full terrain
-pipeline (CVT mesh → plates → boundaries → terrain synthesis → export)
-through the standard BaseEngine interface.
+pipeline (CVT mesh → plates → tectonics → boundaries → terrain synthesis →
+ice sheets → export) through the standard BaseEngine interface.  Climate is a
+separate DAG engine and is not a terrain stage.
 """
 
 from __future__ import annotations
@@ -54,7 +55,6 @@ class GeologicalEngine(BaseEngine):
     name = "geological"
     layer = Layer.GEOLOGICAL
     consumed_parameters = frozenset({"planet.axial_tilt_deg", "planet.rotation_period_days"})
-    _generated_steps = ("mesh", "plates", "tectonics", "boundaries", "terrain", "ice", "export")
     _import_steps = ("prepare_terrain", "read_elevation", "mesh", "sample_elevation", "export")
     progress_steps = ("prepare_terrain",)
     requires: list[str] = ["astronomy"]
@@ -99,7 +99,11 @@ class GeologicalEngine(BaseEngine):
         Returns:
             EngineResult describing the outcome.
         """
-        from dreamulator.map.terrain_pipeline import resolve_terrain_stages, run_terrain_pipeline
+        from dreamulator.map.terrain_pipeline import (
+            TERRAIN_STAGES,
+            resolve_terrain_stages,
+            run_terrain_pipeline,
+        )
 
         warnings: list[str] = []
         self.report_step("prepare_terrain")
@@ -111,7 +115,7 @@ class GeologicalEngine(BaseEngine):
         elif isinstance(stages_val, list):
             requested = [str(stage) for stage in stages_val]
         else:
-            requested = list(self._generated_steps)
+            requested = list(TERRAIN_STAGES)
         try:
             stage_list = resolve_terrain_stages(requested)
         except ValueError as error:

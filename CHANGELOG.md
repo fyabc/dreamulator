@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- 地形阶段契约统一：`terrain_pipeline.py` 以唯一的 `TERRAIN_STAGES` 顺序定义七个地质阶段，`VALID_STAGES`、阶段排序、进度显示与 `GeologicalEngine` 默认阶段列表由它派生；`stages=["climate"]` 保持永久拒绝并提示改用独立气候层构建；同步修正世界生成、地质管线与地图工作流文档中的七阶段、truth 锚点、独立 `ClimateEngine` 产出与术语表述，更新相关回归测试。
 - 天球与聚落的多端产物统一：已构建浏览器世界按构建产物读取天球目录、背景、星空文化与星系邻域；`sky_background` / `sky_culture` 缺失在 API 与静态站统一返回 `null`；静态导出与浏览器构建共享 `world_galaxy_neighborhood` 并发布 `galaxy_neighborhood.json`；未构建浏览器世界的天球与恒星系页统一显示构建引导；`?settlement=` 在无聚落文档或无效 id 时清理网址；补充 API、导出、浏览器构建与前端回归测试及 CDP 矩阵。
 - 移除无调用方的 `truth-window` 真值裁剪端点与前端 `getTruthWindowBlob` 方法；真值图继续使用 16 位 PNG `truth` 端点与客户端真值图层。
 - 体素能力收敛为命令行 Minecraft 导出：移除无前端消费者的 API 体素端点（`voxel-manifest`、`voxel-overview`、`voxel-chunk`）与对应测试，保留 `voxelRecipe.json`、`voxel-core` 与 numpy 对偶、VXC1 契约和 CLI `region minecraft`；能力矩阵将 Minecraft 存档导出与画布/区域包拆分，明确静态站与 API 无入口并使用命令行导出，同步体素契约与架构文档。

@@ -1,7 +1,7 @@
 # 世界生成管线总览
 
 > 本文档是完整世界推演的**引擎目录**：每个引擎（层级）一行——依赖、产出、技术参考
-> 指针。地图生成段的内部结构（geological 引擎内嵌的 8 相位地形管线）以嵌套小表表达。
+> 指针。地图生成段的内部结构（`GeologicalEngine` 内嵌的七阶段地形管线）以嵌套小表表达。
 > 各引擎的技术细节在对应文档，此处只给结构、依赖与指针。
 
 ---
@@ -17,10 +17,12 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 ```
 
 - **physics / chemistry 无引擎**：这两层的 input 为空即标准物理/化学，derived 无内容。
-- **geological 是复合引擎**：内部使用地形管线的相位编排（见下表），默认跳过
-  6/8 气候相位，由 `ClimateEngine` 独立构建气候。显式指定相位时可以在地形管线中顺跑气候。
-- **climate 的 geological 依赖走 maps 不走 DAG**（`climate.py:48`）：气候引擎从
-  `maps/{planet}/` 读 geological 的 mesh 产物，而非层级 derived 文件。
+- **geological 是复合引擎**：内部按固定顺序执行地形管线的七个阶段（见下表）。气候由独立的
+  `ClimateEngine` 构建，不属于地形阶段；地形管线的阶段选择包含 `climate` 时会明确报错并提示
+  改用 `--only climate`。
+- **climate 的 geological 依赖走 maps 不走 DAG**（`engine/climate.py`）：气候引擎从
+  `maps/{planet}/` 读 geological 的 mesh 产物，而非层级 derived 文件。`terrain_config.yaml`
+  中的 `climate:` 段是气候引擎与地质引擎共用的配置输入。
 
 ## 引擎目录
 
@@ -41,22 +43,22 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 | `EcologyEngine` | ecology | climate, geological | 群系/NPP/可驯化/土纲/生物地理省图层 | [ecology-pipeline.md](ecology/ecology-pipeline.md)；设计动机见 [ecology-layer.md](../proposals/ecology/ecology-layer.md) |
 | `CivilizationEngine` | civilization | ecology, climate, geological | 文明层 derived（消费 mesh 上的气候/生态字段） | [civilization-pipeline.md](civilization/civilization-pipeline.md)；Phase 3C 半结构化设计见 [civilization-layer.md](../proposals/civilization/civilization-layer.md) |
 
-**地形管线七个阶段**（`GeologicalEngine` 内部，`map/terrain_pipeline.py:201`，
+**地形管线七个阶段**（`GeologicalEngine` 内部，`map/terrain_pipeline.py:193`，
 配置 = `terrain_config.yaml`；每阶段有内容指纹缓存，详见 geological-pipeline）：
 
 | 阶段 | 名称 | 行号 | 细节 |
 |------|------|------|------|
-| 1/7 | CVT 网格 | `:304` | geological-pipeline §CVT |
-| 2/7 | 板块剖分 | `:356` | 同 §板块（欧拉极分配在此阶段的字段分配里，不单列） |
-| 3/7 | 构造时间演化 | `:405` | 同 §时间演化（Cortial 2019） |
-| 4/7 | 边界检测 | `:499` | 同 §边界 |
-| 5/7 | 地形合成 | `:583` | 同 §地形（海陆分类 water_class 在本阶段末尾写入） |
-| 6/7 | 极地冰盖 | `:714` | 同 §8 极地冰盖（阶段开始前先标记封闭盆地湖泊，见 §9） |
-| 7/7 | 导出 | `:901` | 同 §导出（大内流湖升级在本阶段开头） |
+| 1/7 | CVT 网格 | `:296` | geological-pipeline §CVT |
+| 2/7 | 板块剖分 | `:348` | 同 §板块（欧拉极分配在此阶段的字段分配里，不单列） |
+| 3/7 | 构造时间演化 | `:397` | 同 §时间演化（Cortial 2019） |
+| 4/7 | 边界检测 | `:491` | 同 §边界 |
+| 5/7 | 地形合成 | `:575` | 同 §地形（海陆分类 water_class 在本阶段末尾写入） |
+| 6/7 | 极地冰盖 | `:706` | 同 §8 极地冰盖（阶段开始前先标记封闭盆地湖泊，见 §9） |
+| 7/7 | 导出 | `:893` | 同 §导出（大内流湖升级在本阶段开头） |
 
 气候已由独立 `ClimateEngine` 构建，`stages` 选择 `climate` 会报错，不再属于地形阶段；
 见 [climate-pipeline.md](climate/climate-pipeline.md)。冰盖之后、导出之前还有 truth 阶段
-（`:723`）：物化 8K 高程 truth 并用它重采样网格，详见
+（`:715`）：物化 8K 高程 truth 并用它重采样网格，详见
 [地质管线](geology/geological-pipeline.md) §10.1.1。
 
 全球网格上不做河网汇流；渲染用的汇流、河流与湖泊在高分辨率画布链上计算，见
@@ -71,11 +73,11 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 stellar/planets 参数（astronomy）
       │  luminosity / orbit / tilt / rotation / greenhouse
       ▼
-GeologicalEngine ── terrain_pipeline 8 相位（默认跳过 6/8 气候）
-      │  地形完成后物化 8K truth，并重采样 200k 网格
-      │  maps/{planet}/terrain/truth.tif + mesh/ + geology/ + climate/ + display/
+GeologicalEngine ── terrain_pipeline 七阶段
+      │  冰盖之后、导出之前物化 8K truth，并重采样 200k 网格
+      │  maps/{planet}/terrain/truth.tif + mesh/ + geology/ + display/
       ▼
-ClimateEngine ── 写回 mesh 气候字段
+ClimateEngine ── 写回 mesh 气候字段，并导出 maps/{planet}/climate/
       ▼
 EcologyEngine ── 群系 / NPP（消费 mesh 上的 T/P）
       ▼
@@ -90,7 +92,7 @@ DAG 之外还有一条观看链：卫星地表由浏览器表面合成器在打�
 ## 分支与增量重建
 
 每个分支只重跑受影响的层（如 geological 层分叉只重跑地图段），引擎输出按层落在
-分支目录；子相位缓存按输入内容指纹失效（改 geography.yaml 不需要 `--force`）。
+分支目录；子阶段缓存按输入内容指纹失效（改 geography.yaml 不需要 `--force`）。
 分支系统见 [layer-control-model.md](../proposals/methodology/layer-control-model.md) 与
 [geological-pipeline.md](geology/geological-pipeline.md)。
 

@@ -431,6 +431,33 @@ class TestTerrainPipeline:
         with pytest.raises(ValueError, match="dreamulator build WORLD --only climate"):
             run_terrain_pipeline(config, stages=["mesh", "climate"])
 
+    def test_stage_contract_uses_single_ordered_stage_list(self):
+        from dreamulator.map.terrain_pipeline import (
+            TERRAIN_STAGES,
+            VALID_STAGES,
+            resolve_terrain_stages,
+        )
+
+        assert TERRAIN_STAGES == (
+            "mesh",
+            "plates",
+            "tectonics",
+            "boundaries",
+            "terrain",
+            "ice",
+            "export",
+        )
+        assert frozenset(TERRAIN_STAGES) == VALID_STAGES
+        assert resolve_terrain_stages(None) == list(TERRAIN_STAGES)
+        assert resolve_terrain_stages(["export", "mesh", "terrain"]) == [
+            "mesh",
+            "terrain",
+            "export",
+        ]
+        assert resolve_terrain_stages([]) == []
+        with pytest.raises(ValueError, match="Valid stages"):
+            resolve_terrain_stages(["mesh", "unknown"])
+
     def test_determinism(self):
         """Same config should produce identical results."""
         from dreamulator.map.terrain_pipeline import run_terrain_pipeline

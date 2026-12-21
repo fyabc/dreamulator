@@ -1,11 +1,11 @@
 # 行星地形生成管线技术参考
 
 > 本文档描述 dreamulator 地质层生成管线的当前实现：模块与调用方（§1）、执行顺序
-> （§2）、各相位细节（§3-§10）、数据模型与性能（§11-§12）、已知限制与未实现设计
+> （§2）、各阶段细节（§3-§10）、数据模型与性能（§11-§12）、已知限制与未实现设计
 > 余量（§13）。对应源码：`src/dreamulator/map/` 与 `src/dreamulator/engine/geological.py`。
 > **球面质心 Voronoi 镶嵌（CVT Mesh）是一等公民数据，等距圆柱投影高度图是派生导出产物**：
 > 全部模拟（构造、地形、湖泊标记、气候）在 CVT 不规则网格上完成，仅在最终导出阶段投影为栅格。
-> 使用向操作指南见 [map-workflow.md](../../../usage/map-workflow.md)；气候相位细节见
+> 使用向操作指南见 [map-workflow.md](../../../usage/map-workflow.md)；气候层细节见
 > [climate-pipeline.md](../climate/climate-pipeline.md)；引擎总目录见
 > [world-generation-pipeline.md](../world-generation-pipeline.md)。
 
@@ -42,7 +42,7 @@
 - `terrain_synthesizer.py` - 地形合成：双峰基底 + 边界效应 + fBm + 后处理（§7）
 - `water_bodies.py` - 海陆分类（连通性洪泛）与大内流湖升级（§8）
 - `hydrology.py` - 优先洪泛填洼（供地形合成的沉积填充使用）与封闭盆地湖泊标记（§9）
-- `ice_sheets.py` - 极地冰盖追加相位：日照门 + 海陆分域 + 完美塑性穹丘（§8）
+- `ice_sheets.py` - 极地冰盖追加阶段：日照门 + 海陆分域 + 完美塑性穹丘（§8）
 - `terrain_cache.py` - 子阶段内容指纹缓存，增量重建（§2）
 - `export.py` - 等距圆柱栅格导出 + 图层导出（§10）
 - `importer.py` / `elevation_codec.py` - 外部高度图导入与 16-bit PNG 编解码（§10）
@@ -52,7 +52,7 @@
 
 | 调用方 | 入口 | 场景 |
 |--------|------|------|
-| 地质引擎 | `GeologicalEngine` 调 `run_terrain_pipeline`（`terrain_pipeline.py:201`） | `dreamulator build` DAG 主路径 |
+| 地质引擎 | `GeologicalEngine` 调 `run_terrain_pipeline`（`terrain_pipeline.py:193`） | `dreamulator build` DAG 主路径 |
 | 气候引擎 | `ClimateEngine` 独立构建，地形阶段不再内嵌气候；选择 `stages=["climate"]` 会抛错 | [climate-pipeline.md](../climate/climate-pipeline.md) |
 | 生态 / 文明引擎 | 读 mesh 上的气候/生态字段 | [world-generation-pipeline.md](../world-generation-pipeline.md) |
 | 地图 API / 前端 | `api_routes/maps.py` 与前端查看器消费导出产物 | [map-system.md](../map/map-system.md) |
@@ -84,7 +84,7 @@
 
 ## 2. 执行顺序
 
-`run_terrain_pipeline(config, output_dir, stages, ...)`（`terrain_pipeline.py:201`）按固定
+`run_terrain_pipeline(config, output_dir, stages, ...)`（`terrain_pipeline.py:193`）按固定
 顺序执行所选阶段。默认构建包含七个地质阶段，气候由独立的气候层构建。`stages` 参数可选子集，
 `resolve_terrain_stages` 校验阶段名称（选择 `climate` 会抛错提示改用 `--only climate`），
 并按管线顺序列出选定阶段，供执行器与构建时间线使用。调用方提供选定阶段所需的前置状态。
@@ -93,22 +93,22 @@
 
 | 阶段 | 名称 | 行号 | 调用 | 产出 → 下游 |
 |------|------|------|------|------------|
-| 1/7 | mesh | `:304` | `generate_cvt_mesh`；geography 栅格偏置采样 | `CVTMesh` → 全部后续阶段 |
-| 2/7 | plates | `:356` | `generate_plates`（种子 / 剖分 / 地壳 / 欧拉极 / 地理锚定，§4） | `plate_id` / `crust_type` → 3、4 |
-| 3/7 | tectonics | `:405` | `run_tectonic_evolution`（§5）+ `apply_geography_crust` 重锚定 | 演化后 plates 与累积构造量 → 4、5 |
-| 4/7 | boundaries | `:499` | `detect_boundaries`（§6） | `boundary_type` → 5 |
-| 5/7 | terrain | `:583` | `synthesize_terrain`（§7）；`compute_land_mask` → `water_class` 写入 | `elevation` / 海陆掩膜 → 6-7 |
-| 6/7 | ice | `:714` | `apply_polar_ice_sheets`（§8 极地冰盖：日照门 + 海陆分域 + 完美塑性穹丘） | `ice_thickness_m` / 冰面 `elevation` → 7 |
-| 7/7 | export | `:901` | `upgrade_large_endorheic_lakes` → `export_equirectangular` + `save_outputs`（§10） | 栅格 PNG + plates.json + cvt_mesh.msgpack.gz |
+| 1/7 | mesh | `:296` | `generate_cvt_mesh`；geography 栅格偏置采样 | `CVTMesh` → 全部后续阶段 |
+| 2/7 | plates | `:348` | `generate_plates`（种子 / 剖分 / 地壳 / 欧拉极 / 地理锚定，§4） | `plate_id` / `crust_type` → 3、4 |
+| 3/7 | tectonics | `:397` | `run_tectonic_evolution`（§5）+ `apply_geography_crust` 重锚定 | 演化后 plates 与累积构造量 → 4、5 |
+| 4/7 | boundaries | `:491` | `detect_boundaries`（§6） | `boundary_type` → 5 |
+| 5/7 | terrain | `:575` | `synthesize_terrain`（§7）；`compute_land_mask` → `water_class` 写入 | `elevation` / 海陆掩膜 → 6-7 |
+| 6/7 | ice | `:706` | `apply_polar_ice_sheets`（§8 极地冰盖：日照门 + 海陆分域 + 完美塑性穹丘） | `ice_thickness_m` / 冰面 `elevation` → 7 |
+| 7/7 | export | `:893` | `upgrade_large_endorheic_lakes` → `export_equirectangular` + `save_outputs`（§10） | 栅格 PNG + plates.json + cvt_mesh.msgpack.gz |
 
 海陆分类在 5/7 末尾写入。地形阶段之后、冰盖之前，管线调用 `mark_closed_basin_lakes`
 把与全球海洋不连通的低于海平面盆地标记为湖泊（§9）。极地冰盖在 6/7 追加到陆地上，
-大内流湖升级在 7/7 开头执行；冰盖之后、导出之前还有 truth 阶段（`:723`）物化高程
+大内流湖升级在 7/7 开头执行；冰盖之后、导出之前还有 truth 阶段（`:715`）物化高程
 truth 并重采样网格。因此「海平面与水系统」（§8）横跨多个阶段，该章开头有说明。
 
-**增量缓存**（`terrain_cache.py`）：每个相位的输入做内容指纹（config 字段 + 相位
-schema 版本 + 上游相位指纹 + geography 哈希，`build_stage_fingerprint`），指纹命中则
-整相位跳过——改 geography.yaml 只失效受影响的相位，不需要 `--force`（`--force` 仅用于
+**增量缓存**（`terrain_cache.py`）：每个阶段的输入做内容指纹（config 字段 + 阶段
+schema 版本 + 上游阶段指纹 + geography 哈希，`build_stage_fingerprint`），指纹命中则
+整阶段跳过——改 geography.yaml 只失效受影响的阶段，不需要 `--force`（`--force` 仅用于
 强制全量重建）。
 
 **固定构造状态续算**：`run_terrain_pipeline(..., tectonic_state=...)` 接受明确选定的
@@ -118,21 +118,21 @@ schema 版本 + 上游相位指纹 + geography 哈希，`build_stage_fingerprint
 若提供历史契约，地形与后续导出共同消费该契约；采用范围变化时另行建立并核验来源。
 这种续算保留已选定的构造格局，地形重算的海陆与高程变化仍需独立检查。
 
-**缓存负载必须覆盖相位的全部 in-place cell 副作用**（2026-09-17 演示世界图层丢失教训）：
-凡「计算过程直接改 `mesh.cells[*]` 字段」的相位，缓存负载要一并保存这些字段数组、
+**缓存负载必须覆盖阶段的全部 in-place cell 副作用**（2026-09-17 演示世界图层丢失教训）：
+凡「计算过程直接改 `mesh.cells[*]` 字段」的阶段，缓存负载要一并保存这些字段数组、
 命中时回放到 cells——否则全缓存命中的重建会导出空字段（inf 距离→null、缺失→None），
 前端图层静默消失。当前覆盖：tectonics → `cumulative_convergence_km`/
 `cumulative_divergence_km`；boundaries → `distance_to_boundary_km`/
 `convergence_rate_cm_yr`/`tangential_fraction`；terrain → `elevation`/`crust_type`/
 `boundary_type`/`landform`/`hotspot_id`。**新增 in-place 字段时**：加入
 `terrain_pipeline.py` 的阶段负载 + 回放，并提升 `terrain_cache._STAGE_SCHEMA_VERSIONS`
-中该相位的版本号（旧 pickle 自动失效）。回归守卫 =
+中该阶段的版本号（旧 pickle 自动失效）。回归守卫 =
 `tests/test_map/test_cell_field_cache_replay.py`（新鲜运行 vs 全缓存回放逐字段全等）。
 地形阶段从格子字段现算的量（如历史契约）不得依赖进程级状态：Python 的字符串哈希按进程随机化，遍历字符串
 集合的顺序因此每次运行不同，按出现次数取众数时平局必须按编号决断（`orogen_contract.contact_polarity`），
 `test_orogen_contract.py::test_contract_independent_of_hash_seed` 在三个哈希种子下比较契约。
 
-**ice 相位不缓存**：极地冰盖是幂等的追加后处理（先从 `elevation − ice_thickness_m`
+**ice 阶段不缓存**：极地冰盖是幂等的追加后处理（先从 `elevation − ice_thickness_m`
 加回冰载荷下沉量重建无冰基岩再重算，`ice_sheets.py`），秒级完成，每次重建从头执行，也不进入
 `_STAGE_SCHEMA_VERSIONS`。
 
@@ -709,7 +709,7 @@ coast_cost = 1 + w · max(0, 1 − d / band)
 
 ---
 
-### 4.6 欧拉极与板块运动学（plates 相位的组成步骤）
+### 4.6 欧拉极与板块运动学（plates 阶段的组成步骤）
 
 #### 欧拉极分配
 
@@ -1460,8 +1460,8 @@ age = max_age · d_div / (d_div + d_conv)
 
 ## 8. 海平面与水系统
 
-> 本章机制横跨多个相位：海陆分类（`water_class`）在 5/8 地形合成末尾写入，封闭盆地湖泊
-> 在冰盖之前标记（§9），极地冰盖在 7/8 独立相位追加，大内流湖升级在 8/8 导出开头执行（见 §2）。
+> 本章机制横跨多个阶段：海陆分类（`water_class`）在 5/7 地形合成末尾写入，封闭盆地湖泊
+> 在冰盖之前标记（§9），极地冰盖在 6/7 独立阶段追加，大内流湖升级在 7/7 导出开头执行（见 §2）。
 
 ### 海平面设定
 
@@ -1582,7 +1582,7 @@ def check_polar_configuration(
     }
 ```
 
-### 极地冰盖（7/8 追加相位，`ice_sheets.py`）
+### 极地冰盖（6/7 追加阶段，`ice_sheets.py`）
 
 极地冰盖在海平面校准、地理钉扎、均衡压缩、平滑与封闭盆地湖泊标记全部完成**之后**追加
 （`apply_polar_ice_sheets`，`ice_sheets.py:170`）：冰只堆叠在陆地 cell 上，海平面
@@ -1620,7 +1620,7 @@ def check_polar_configuration(
 
 | 参数 | 默认值 | 物理含义 |
 |------|--------|----------|
-| `ice_sheet_enabled` | true | 相位开关 |
+| `ice_sheet_enabled` | true | 阶段开关 |
 | `ice_sheet_insolation_fraction` | 0.50 | 日照门无量纲阈值 q̄(lat)/q̄(eq) |
 | `ice_sheet_driving_stress_kpa` | 40 | 完美塑性驱动应力 τ_d |
 | `ice_maritime_distance_km` | 700 | 穹丘 / 冰帽分域的距海阈值 |
@@ -1657,13 +1657,13 @@ def check_polar_configuration(
 ### 9.2 低于海平面的闭合盆地
 
 地形阶段之后、冰盖阶段之前，管线调用 `mark_closed_basin_lakes(mesh, sea_level_m)`
-（`hydrology.py:118`，调用点 `terrain_pipeline.py:709`）。它委托 `detect_closed_basins`
+（`hydrology.py:118`，调用点 `terrain_pipeline.py:701`）。它委托 `detect_closed_basins`
 （`hydrology.py:66`）对低于海平面的 cell 做连通分量划分：最大的分量视为全球海洋，
 其余低于海平面的分量是没有出海口的内陆海或盐湖，这些 cell 被标记为 `is_lake`。
 沉积填充已经标记的湖泊保持不变。这一判据假设世界有一个占主导的全球海洋；在陆地
 占绝对优势、没有全球海洋的世界上，最大分量本身可能是湖泊，函数不对此做特殊处理。
 
-标记在地形表面上进行，因此先于冰盖堆叠。导出相位开头的
+标记在地形表面上进行，因此先于冰盖堆叠。导出阶段开头的
 `upgrade_large_endorheic_lakes` 读取这些标记，把面积不小于 6×10⁴ km² 且大部分由湖泊
 cell 组成的封闭水体升级为 `water_class` 为 "ocean" 的类海水体（§8）。
 

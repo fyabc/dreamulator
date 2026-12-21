@@ -14,7 +14,8 @@ Rivers are not routed on the global mesh; the canvas chain computes drainage at 
 resolution.  Closed below-sea-level basins are marked as lakes before the ice sheets.
 
 See ``docs/design/pipelines/geology/geological-pipeline.md`` for the algorithm
-reference of stages 1-5/7-8 and ``climate-pipeline.md`` for stage 6.
+reference of the seven terrain stages and ``climate-pipeline.md`` for the
+separate climate layer.
 """
 
 from __future__ import annotations
@@ -55,28 +56,29 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 _console = Console(highlight=False)
 
-# Valid stage names for partial pipeline execution
-VALID_STAGES = frozenset(
-    {
-        "mesh",
-        "plates",
-        "tectonics",
-        "boundaries",
-        "terrain",
-        "ice",
-        "export",
-    }
+# Canonical terrain stage order and display labels for stdout
+TERRAIN_STAGES: tuple[str, ...] = (
+    "mesh",
+    "plates",
+    "tectonics",
+    "boundaries",
+    "terrain",
+    "ice",
+    "export",
 )
-
-# Stage display names for stdout
+VALID_STAGES = frozenset(TERRAIN_STAGES)
+_STAGE_LABELS: dict[str, str] = {
+    "mesh": "CVT Mesh",
+    "plates": "Plate Tectonics",
+    "tectonics": "Tectonic Evolution",
+    "boundaries": "Boundary Detection",
+    "terrain": "Terrain Synthesis",
+    "ice": "Polar Ice Sheets",
+    "export": "Export",
+}
 _STAGE_NAMES: dict[str, str] = {
-    "mesh": "1/7  CVT Mesh",
-    "plates": "2/7  Plate Tectonics",
-    "tectonics": "3/7  Tectonic Evolution",
-    "boundaries": "4/7  Boundary Detection",
-    "terrain": "5/7  Terrain Synthesis",
-    "ice": "6/7  Polar Ice Sheets",
-    "export": "7/7  Export",
+    stage: f"{index}/{len(TERRAIN_STAGES)}  {_STAGE_LABELS[stage]}"
+    for index, stage in enumerate(TERRAIN_STAGES, start=1)
 }
 
 
@@ -124,18 +126,8 @@ def resolve_terrain_stages(requested: list[str] | None) -> list[str]:
     If ``requested`` is None, returns the standard terrain stages.
     Otherwise validates and returns the requested stages in pipeline order.
     """
-    all_stages = [
-        "mesh",
-        "plates",
-        "tectonics",
-        "boundaries",
-        "terrain",
-        "ice",
-        "export",
-    ]
-
     if requested is None:
-        return all_stages
+        return list(TERRAIN_STAGES)
 
     # Validate
     for s in requested:
@@ -147,7 +139,7 @@ def resolve_terrain_stages(requested: list[str] | None) -> list[str]:
             raise ValueError(f"Unknown stage '{s}'. Valid stages: {sorted(VALID_STAGES)}")
 
     # Return in pipeline order, only including requested
-    return [s for s in all_stages if s in requested]
+    return [s for s in TERRAIN_STAGES if s in requested]
 
 
 # Per-cell fields each cached stage writes in place (2026-09-17 demo-world
@@ -217,9 +209,9 @@ def run_terrain_pipeline(
     Args:
         config: Pipeline configuration.
         output_dir: Directory for output files. If None, no files are saved.
-        stages: Optional list of stages to run. If None, runs the terrain stages.
-            Valid stages: mesh, plates, tectonics, boundaries, terrain,
-            climate, ice, export.
+        stages: Optional list of stages to run. If None, runs all seven terrain
+            stages. Valid stages are listed in ``TERRAIN_STAGES``; climate is a
+            separate engine layer and is rejected here.
         cache: Optional caching configuration. When enabled, intermediate
             results are saved to ``_cache/`` and re-used on subsequent runs
             when inputs haven't changed.
@@ -708,7 +700,7 @@ def run_terrain_pipeline(
 
         mark_closed_basin_lakes(result.mesh, config.sea_level_offset_m)
 
-    # ---- Stage 7: Polar ice sheets (the calibrated coastline is untouched, ice only
+    # ---- Stage 6: Polar ice sheets (the calibrated coastline is untouched, ice only
     #      stacks onto land cells) ----
     if "ice" in ordered:
         _stage_begin("ice", on_progress)
@@ -720,7 +712,7 @@ def run_terrain_pipeline(
         result.stage_timings["ice"] = time.time() - t
         _stage_end(result.stage_timings["ice"])
 
-    # ---- Stage 7b: High-resolution elevation truth (generated worlds) ----
+    # ---- Pre-export truth: High-resolution elevation truth (generated worlds) ----
     truth_meta: dict[str, object] | None = None
     if (
         "export" in ordered
@@ -896,7 +888,7 @@ def run_terrain_pipeline(
                     key=lambda plate: plate.id,
                 )
 
-    # ---- Stage 8: Export ----
+    # ---- Stage 7: Export ----
     if "export" in ordered:
         _stage_begin("export", on_progress)
         t = time.time()
