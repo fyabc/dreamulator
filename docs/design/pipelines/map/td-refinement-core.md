@@ -115,5 +115,7 @@ GPU 管线清单。[解码器发布工具](../../../../scripts/release/optimize_
 ## 验收
 
 parity 测试覆盖切线网格（方形与矩形）、cell 映射、边界权重、conditionSide 舍入、lapse、
-海平面温度、窗口计划 Node 与 numpy 一致、矩形 stage 瓦片仍方形。前端 `tdCore.test.ts` 覆盖
-镜像与 JSON 相等、几何往返、矩形计划与配方。矩形选区的静态页走查见执行台与能力矩阵。
+海平面温度、窗口计划 Node 与 numpy 一致、矩形 stage 瓦片仍方形；浏览器构建产物组装的 TD
+条件场与 Python `conditioning_fields` / `terrain_packet` 由 `test_browser_build_td_parity.py`
+逐字段对照。前端 `tdCore.test.ts` 覆盖镜像与 JSON 相等、几何往返、矩形计划与配方。矩形选区的
+静态页走查见执行台与能力矩阵。

@@ -1,8 +1,8 @@
 import { decode, encode } from '@msgpack/msgpack'
-import { decodeMonthlyClimate } from '../../api/monthlyClimate'
-import { composeColumnarMesh, isColumnarMesh } from '../../api/meshColumns'
-import { recipe } from '../../td-core/tdRecipe'
-import type { WorldTerrainInput } from '../../workers/worldTerrainSource.worker'
+import { decodeMonthlyClimate } from '../../api/monthlyClimate.ts'
+import { composeColumnarMesh, isColumnarMesh } from '../../api/meshColumns.ts'
+import { recipe } from '../../td-core/tdRecipe.ts'
+import type { WorldTerrainInput } from '../../workers/worldTerrainSource.worker.ts'
 
 interface BuildMeshCell {
   x?: number

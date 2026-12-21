@@ -363,7 +363,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
               <select className={button} value={tierChoice} onChange={(event) => { setTierTouched(true); setTierChoice(event.target.value as '90m' | '30m') }}>
               {repoTiers.map((tier) => (
                 <option key={tier} value={tier} disabled={tier === '30m' && onBrowser && !browser30mPublished}
-                  title={tier === '30m' && onBrowser && !browser30mPublished ? t('method.browser30mUnavailable') : undefined}>
+                  title={tier === '30m' && onBrowser && !browser30mPublished ? map('packs.refinement.browser30mUnavailable') : undefined}>
                   {tier}
                 </option>
               ))}

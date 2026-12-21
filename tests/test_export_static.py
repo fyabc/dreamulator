@@ -885,3 +885,47 @@ def test_export_map_data_ships_the_truth_only_while_it_exists(
     shutil.rmtree(root_maps / "terrain")
     export_static._export_map_data(world, out, branch=None)
     assert not truth_out.exists()
+
+
+def test_export_map_data_ships_climate_truth_and_td_source(
+    export_static: Any, tmp_path: Path
+) -> None:
+    """A published world keeps all three refinement assets together."""
+    import tifffile
+
+    world = tmp_path / "test-world"
+    _build_world(world)
+    root_maps = world / "maps" / "planet_x"
+    _write_yaml(root_maps / "map.yaml", {"planet_id": "planet_x"})
+    (root_maps / "elevation.png").write_bytes(b"png")
+    save_cvt_mesh(root_maps / MESH_FILENAME, _tiny_mesh(7))
+    _write_monthly(root_maps, 7, 20.0)
+    values = (np.arange(16, dtype=np.uint32).reshape(2, 8) * 4093).astype(np.uint16)
+    (root_maps / "terrain").mkdir()
+    tifffile.imwrite(root_maps / "terrain" / "truth.tif", values)
+    (root_maps / "terrain" / "truth.json").write_text(
+        json.dumps(
+            {
+                "width": 8,
+                "height": 2,
+                "encoding": {"dtype": "uint16", "offset_m": 0.0, "scale_m": 1.0},
+                "sha256": hashlib.sha256(values.astype("<u2").tobytes()).hexdigest(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out = tmp_path / "out" / "maps"
+    planet_out = out / "planet_x"
+    export_static._export_map_data(world, out, branch=None)
+    assert (planet_out / "climate_monthly.msgpack").is_file()
+    assert (planet_out / "truth.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    packet = msgpack.unpackb((planet_out / "td-source.msgpack").read_bytes(), raw=False)
+    assert packet["cells"] == 7
+    assert set(packet["fields"]) == {
+        "elevation_m",
+        "temperature_mean_c",
+        "temperature_std_c",
+        "precipitation_total_mm",
+        "precipitation_cv_pct",
+    }

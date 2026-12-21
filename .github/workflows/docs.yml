@@ -61,7 +61,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Documentation checks
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen --extra dev
+
+      - name: Contract and documentation checks
         env:
           DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -69,9 +76,9 @@ jobs:
           if ! git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
             BASE="HEAD~1"
           fi
-          python scripts/dev/check_docs.py --base "$BASE"
+          uv run python scripts/dev/verify_contracts.py --base "$BASE"
+          uv run python scripts/dev/check_change_impact.py --base "$BASE"
 
       - name: Agent instructions and documentation guard tests
         run: |
-          python -m pip install pytest PyYAML
-          python -m pytest -o addopts= -q tests/test_agent_instructions.py tests/test_doc_hygiene.py
+          uv run pytest -o addopts= -q tests/test_agent_instructions.py tests/test_doc_hygiene.py tests/test_capability_contract.py tests/test_contract_checks.py

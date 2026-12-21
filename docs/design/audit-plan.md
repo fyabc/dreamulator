@@ -83,6 +83,15 @@
 | 第十二波 | [wave12-climate-doc-sync.md](audit/wave12-climate-doc-sync.md) | 气候合版后的入口说明、验证记录和文档守护核对（2026-12-08） |
 | 第十三波 | [wave13-full-docs-audit.md](audit/wave13-full-docs-audit.md) | 全量对外文档语义审计：多端能力、界面文案、命令/API/配置与知识库实现引用（2026-12-21） |
 
+### 发布前全量审计（固定流程）
+
+- **触发条件**：每次发版本标签，或合并重大 UI、API、静态导出能力变更时，在发布前执行一轮全量 `audit-doc`。
+- **产物与登记**：按下一可用编号新建 `audit/waveN-<slug>.md`，更新本文件的最后更新日期与波次索引；
+  快照保留发现、证据、处置和复验结果。OPEN 项必须清零或记录作者裁决。
+- **机械门禁**：`uv run python scripts/dev/verify_contracts.py --base <基线>` 通过，CI 的 `docs.yml` 运行同一入口；
+  能力清单、矩阵、i18n、参数注册表与静态客户端委托必须一致。
+- **证据归档**：静态站与 API 走查、截图与 CDP 结果保存在 `exports/`，在快照中登记路径；发版说明记录本轮审计波次号。
+
 ---
 
 ## 三、自由参数处置分类

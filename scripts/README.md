@@ -167,8 +167,16 @@ Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
   `docs/design/pipelines/`；`--docs` 可扫描 usage 或全量文档目录，非严格范围加
   `--allow-missing-symbols` 输出咨询清单（外部工具符号在 `_EXTERNAL_SYMBOLS` 登记）。
 - `check_docs.py` 运行统一文档检查入口：管线与 usage 的严格引用、提案/根文档/知识库/包/技能的
-  咨询引用、代码与界面中的文档路径、Markdown 链接以及变更内容卫生检查。使用 `--base <ref>`
-  指定比较基线。
+  咨询引用、代码与界面中的文档路径、Markdown 链接、变更内容卫生检查、历史措辞与废弃界面文案检查。
+  使用 `--base <ref>` 指定比较基线；废弃文案黑名单在 `deprecated_copy.json`。
+- `check_capability_matrix.py` — 校验静态能力清单 JSON 与能力矩阵 Markdown 表一致、来源与测试路径存在、
+  静态客户端方法已定义并委托；`--update` 从清单重新生成表格。
+- `contract_checks.py` — 供验证入口与测试复用的 i18n key 一致性、字面量翻译键、参数注册表双语词条与
+  静态客户端委托检查。
+- `check_change_impact.py` — 对 API/静态导出三件套、参数注册表、locale 与删除 UI 文件输出伴随改动提醒；
+  默认告警退出 0，`--strict` 时存在提醒返回 1。
+- `verify_contracts.py` — 一次运行文档检查、能力矩阵、i18n、参数注册表和静态客户端委托；`--base <ref>`
+  指定文档变更基线。
 - `check_code_doc_paths.py` — 代码、测试、脚本、前端 help JSON 与 skills 中的 `docs/...md` 路径
   与锚点检查。
 - `check_markdown_links.py` — 根 README、`docs/**`、`scripts/README.md` 与包文档的相对链接和锚点。
@@ -180,8 +188,8 @@ Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
 - `check_canvas_seams.py` 按 `seam_pairs.json` 取样两侧画布的高程、冰厚、海陆、湖泊、河段与流量。
   缺少必需测量时退出码为 2；测量完整但有实际分歧或阈值超限时为 1；其余为 0。
 
-文档检查器由 pre-push 钩子在推送 `main` 时强制执行（`.git/hooks/pre-push`），CI 的
-`docs.yml` 在 PR 上运行同一组检查。
+文档与契约检查由 pre-push 钩子在推送 `main` 时强制执行（`.git/hooks/pre-push`），CI 的
+`docs.yml` 在 PR 上运行 `verify_contracts.py` 与伴随改动检查。
   未提供数值阈值时，退出码 0 只表示取样完成。
 
 ## 约定

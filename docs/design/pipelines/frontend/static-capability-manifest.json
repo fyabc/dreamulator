@@ -1,0 +1,430 @@
+{
+  "schema": "static-capability-matrix-v1",
+  "rows": [
+    {
+      "id": "world-creation",
+      "name": "世界创建（高度图导入/模板/恢复备份）",
+      "static": "可（IndexedDB 快照）",
+      "api": "可",
+      "cli": "可",
+      "notes": "浏览器解码即可；模板来自 starter-templates.json",
+      "ui": ["world", "data"],
+      "files": [
+        "frontend/src/pages/NewWorldPage.tsx",
+        "frontend/src/projects/starterWorld.ts",
+        "frontend/src/projects/heightmapWorld.ts",
+        "src/dreamulator/browser_creation.py",
+        "src/dreamulator/api_routes/worlds.py"
+      ],
+      "static_evidence": [
+        "frontend/src/pages/NewWorldPage.tsx",
+        "frontend/src/projects/starterWorld.ts",
+        "frontend/src/projects/heightmapWorld.ts"
+      ],
+      "tests": [
+        "frontend/src/projects/starterWorld.test.ts",
+        "frontend/src/projects/heightmapWorld.test.ts",
+        "tests/test_world_snapshot.py"
+      ],
+      "static_client": [
+        "listWorlds",
+        "saveStarterWorld",
+        "saveHeightmapWorld",
+        "restoreCreationWorld",
+        "getHeightmapWorld"
+      ]
+    },
+    {
+      "id": "full-build",
+      "name": "引擎全量 build（天文/地质/气候/生态/文明）",
+      "static": "可（浏览器自建的模板与高度图世界运行完整五层管线，≤20 万格，地质不导出 truth；已发布世界只读）",
+      "api": "可",
+      "cli": "可",
+      "notes": "浏览器经 Pyodide 运行同一 Python 管线，气候步调用共享 TS 快速核心；发布日期世界构建任务不可用",
+      "ui": ["world", "map2d", "map3d"],
+      "files": [
+        "src/dreamulator/browser_build.py",
+        "frontend/src/projects/worldBuild.worker.ts",
+        "frontend/src/projects/runBrowserWorldBuild.ts",
+        "frontend/src/api/staticClient.ts"
+      ],
+      "static_evidence": [
+        "src/dreamulator/browser_build.py",
+        "frontend/src/projects/worldBuild.worker.ts",
+        "frontend/src/projects/runBrowserWorldBuild.ts"
+      ],
+      "tests": [
+        "tests/test_world_snapshot.py",
+        "tests/test_api/test_build_jobs.py"
+      ],
+      "static_client": [
+        "runBrowserWorldBuild",
+        "startBuildJob",
+        "getBuildJob",
+        "getBuildPlan",
+        "getBuildGrid"
+      ]
+    },
+    {
+      "id": "climate-lab",
+      "name": "气候实验台",
+      "static": "可（发布世界与浏览器自建高度图世界 ≤20 万格；模板世界待接入已构建网格，OPEN）",
+      "api": "可",
+      "cli": "可",
+      "notes": "TS 快速气候核心 + Pyodide 网格；存分支/采纳仅 API",
+      "ui": ["map2d", "map3d", "lab", "data"],
+      "files": [
+        "frontend/src/playground/EbmClimateLab.tsx",
+        "frontend/src/playground/ebm.worker.ts",
+        "frontend/src/api/climateTrials.ts",
+        "src/dreamulator/api_routes/climate_trials.py"
+      ],
+      "static_evidence": [
+        "frontend/src/playground/EbmClimateLab.tsx",
+        "frontend/src/playground/ebm.worker.ts",
+        "frontend/src/api/staticClient.ts"
+      ],
+      "tests": [
+        "frontend/src/playground/temperatureDraft.test.ts",
+        "frontend/src/playground/temperaturePreview.test.ts",
+        "tests/test_api/test_climate_trials.py"
+      ],
+      "static_client": [
+        "getClimateTrialInputs",
+        "startClimateTrial",
+        "getClimateTrial",
+        "getClimateTrialProducts",
+        "saveClimateTrial",
+        "saveClimateTrialBranch",
+        "adoptFastClimate",
+        "listSavedClimateTrials",
+        "getSavedClimateTrial",
+        "deleteSavedClimateTrial",
+        "getMapClimateInputs"
+      ]
+    },
+    {
+      "id": "stellar-sky",
+      "name": "球体 3D + 天空星历",
+      "static": "可（Pyodide worker 算天空）",
+      "api": "可",
+      "cli": "部分",
+      "notes": "星系邻域为静态 stub",
+      "ui": ["sky", "stellar"],
+      "files": [
+        "frontend/src/pages/SkyViewerPage.tsx",
+        "frontend/src/viewers/sky/browserSky.worker.ts",
+        "frontend/src/viewers/sky/browserSky.ts",
+        "frontend/src/api/staticClient.ts",
+        "src/dreamulator/engine/ephemeris.py"
+      ],
+      "static_evidence": [
+        "frontend/src/viewers/sky/browserSky.worker.ts",
+        "frontend/src/viewers/sky/browserSky.ts",
+        "frontend/src/api/staticClient.ts"
+      ],
+      "tests": [
+        "tests/test_api/test_sky.py",
+        "tests/test_sky_geometry.py",
+        "frontend/src/i18n/celestialNames.test.ts"
+      ],
+      "static_client": [
+        "getSky",
+        "getSkyBackground",
+        "getSkyCulture",
+        "getStellarSystem",
+        "getSystemCatalog",
+        "getGalaxyNeighborhood",
+        "getHabitableZones"
+      ]
+    },
+    {
+      "id": "map-layers",
+      "name": "2D 地图/图层/区域裁切",
+      "static": "可",
+      "api": "可",
+      "cli": "可",
+      "notes": "预导出 msgpack/PNG",
+      "ui": ["map2d", "map3d", "region"],
+      "files": [
+        "frontend/src/pages/MapViewerPage.tsx",
+        "frontend/src/pages/GlobeViewerPage.tsx",
+        "frontend/src/components/map/MapLayerPanel.tsx",
+        "frontend/src/viewers/map/layerSource.ts",
+        "src/dreamulator/api_routes/maps.py"
+      ],
+      "static_evidence": [
+        "frontend/src/pages/MapViewerPage.tsx",
+        "frontend/src/pages/GlobeViewerPage.tsx",
+        "frontend/src/viewers/map/layerSource.ts",
+        "frontend/src/api/staticClient.ts"
+      ],
+      "tests": [
+        "frontend/src/viewers/map/layerSource.test.ts",
+        "frontend/src/viewers/map/regionWindow.test.ts",
+        "tests/test_api/test_maps_branch_overlay.py"
+      ],
+      "static_client": [
+        "getMapMeta",
+        "getElevationBlob",
+        "getMonthlyClimate",
+        "getYearlyClimate",
+        "getCvtMesh",
+        "getVoronoi",
+        "getPlates",
+        "getClimate",
+        "getEcology",
+        "getPlanets",
+        "listMapPlanets",
+        "getObservedKoppen"
+      ]
+    },
+    {
+      "id": "settlements",
+      "name": "聚落叠层与检查（G4 一期 A，2D/3D 球面与区域地图）",
+      "static": "可（发布世界读预导出 `settlements.json`，浏览器自建世界读本地构建产物中的 `settlements.json`）",
+      "api": "可",
+      "cli": "可（`build --only civilization` 生成）",
+      "notes": "当前水源仅网格岸线邻接与湿润气候代理；区域地图含临时选区与已保存区域视图；真实地表水距离与站点细化待服务器统一水文产物",
+      "ui": ["map2d", "map3d", "region"],
+      "files": [
+        "frontend/src/viewers/map/useSettlements.ts",
+        "frontend/src/components/map/SettlementLayerControls.tsx",
+        "frontend/src/components/map/SettlementInspector.tsx",
+        "src/dreamulator/api_routes/worlds.py"
+      ],
+      "static_evidence": [
+        "frontend/src/viewers/map/useSettlements.ts",
+        "frontend/src/components/map/SettlementLayerControls.tsx",
+        "frontend/src/components/map/SettlementInspector.tsx"
+      ],
+      "tests": [
+        "tests/test_api/test_settlements.py",
+        "tests/test_settlement_allocation.py"
+      ],
+      "static_client": ["getSettlements"]
+    },
+    {
+      "id": "terrain-refinement",
+      "name": "地形细化",
+      "static": "可（浏览器 ONNX + WebGPU，逐轴 span 45–184 km、选区 ≤550 km，支持矩形；浏览器自建世界从构建网格与逐月气候组装条件场）",
+      "api": "可（服务器 torch，矩形需选输出档）",
+      "cli": "可",
+      "notes": "服务器任务端点静态抛 notAvailable，浏览器路径替代；浏览器构建条件场与 Python `td_world_source` 由 parity 测试钉住一致",
+      "ui": ["region", "map2d", "map3d"],
+      "files": [
+        "frontend/src/viewers/packs/RegionRefinementForm.tsx",
+        "frontend/src/viewers/packs/runBrowserRepository.ts",
+        "frontend/src/viewers/packs/browserBuildTerrainSource.ts",
+        "frontend/src/td-core/tdRecipe.json",
+        "src/dreamulator/api_routes/region_refinement.py",
+        "src/dreamulator/api_routes/refinement_repo.py"
+      ],
+      "static_evidence": [
+        "frontend/src/viewers/packs/RegionRefinementForm.tsx",
+        "frontend/src/viewers/packs/runBrowserRepository.ts",
+        "frontend/src/viewers/packs/browserBuildTerrainSource.ts",
+        "frontend/src/td-core/tdRecipe.json",
+        "scripts/release/export_static.py"
+      ],
+      "tests": [
+        "tests/test_map/test_browser_build_td_parity.py",
+        "tests/test_export_static.py",
+        "frontend/src/viewers/packs/browserBuildTerrainSource.test.ts",
+        "frontend/src/viewers/packs/terrainRefinement.test.ts",
+        "tests/test_api/test_region_refinement.py"
+      ],
+      "static_client": [
+        "getTerrainSource",
+        "getTruthPngBlob",
+        "getRefinementRepoStatus",
+        "getRefinementConditioningWindow",
+        "planRegionRefinement",
+        "startRegionRefinement",
+        "getRegionRefinement",
+        "cancelRegionRefinement",
+        "getRegionDevice",
+        "nativeTerrainUrl",
+        "getTerrainNativeElevation"
+      ]
+    },
+    {
+      "id": "terrain-diagnostics",
+      "name": "地形细化诊断",
+      "static": "静态开发预览（`dev:static` / `static-local` 模式）默认开启开发者模式后可用；生产静态站隐藏",
+      "api": "开启开发者模式后可用",
+      "cli": "无",
+      "notes": "两端使用同一浏览器推理和固定样例，无需世界数据",
+      "ui": ["developer", "lab"],
+      "files": [
+        "frontend/src/pages/TerrainDiagnosticsPage.tsx",
+        "frontend/src/viewers/packs/terrainDiagnosticFixtures.ts",
+        "frontend/src/viewers/packs/runTerrainRefinement.ts"
+      ],
+      "static_evidence": [
+        "frontend/src/pages/TerrainDiagnosticsPage.tsx",
+        "frontend/src/viewers/packs/terrainDiagnosticFixtures.ts"
+      ],
+      "tests": [
+        "frontend/src/viewers/packs/runTerrainRefinement.test.ts",
+        "frontend/src/viewers/packs/terrainEstimate.test.ts"
+      ],
+      "static_client": []
+    },
+    {
+      "id": "seamless-explorer",
+      "name": "无缝探索器（[技术参考](../map/seamless-explorer.md)）",
+      "static": "浏览器需要 WebGL2，能读取本地保存的固定瓦片。",
+      "api": "浏览器还能按固定瓦片读取服务器仓库。",
+      "cli": "命令行不提供交互视图。",
+      "notes": "两端共用地表合成器。没有细化覆盖时，探索器使用原始高程，原始高程缺失时使用交换图。",
+      "ui": ["explorer"],
+      "files": [
+        "frontend/src/pages/ExplorePage.tsx",
+        "frontend/src/viewers/explore/CesiumExplore.tsx",
+        "frontend/src/viewers/explore/exploreRefinement.ts",
+        "frontend/src/viewers/explore/exploreTileClient.ts",
+        "src/dreamulator/api_routes/refinement_repo.py"
+      ],
+      "static_evidence": [
+        "frontend/src/viewers/explore/CesiumExplore.tsx",
+        "frontend/src/viewers/explore/exploreRefinement.ts",
+        "frontend/src/viewers/explore/exploreTileClient.ts"
+      ],
+      "tests": [
+        "frontend/src/viewers/explore/exploreRefinement.test.ts",
+        "frontend/src/viewers/explore/exploreAtmosphere.test.ts",
+        "tests/test_api/test_refinement_repo.py"
+      ],
+      "static_client": ["getRefinementRepoStatus", "getRefinementConditioningWindow"]
+    },
+    {
+      "id": "native-terrain",
+      "name": "原生高程格",
+      "static": "静态开发预览从导出目录读取已采纳的高程。",
+      "api": "开发者模式按世界、分支和天体读取已采纳的高程。",
+      "cli": "静态导出会核对原始高程指纹、尺寸和行星半径。",
+      "notes": "区域图和探索器共用覆盖清单与边缘过渡。区域图的探针读取原值，探索器为连续表面做插值。",
+      "ui": ["region", "explorer"],
+      "files": [
+        "frontend/src/td-core/nativeSurface.ts",
+        "frontend/src/viewers/packs/nativeRefinementWindow.ts",
+        "scripts/release/export_static.py",
+        "src/dreamulator/map/terrain_truth.py"
+      ],
+      "static_evidence": [
+        "frontend/src/td-core/nativeSurface.ts",
+        "frontend/src/viewers/packs/nativeRefinementWindow.ts",
+        "scripts/release/export_static.py"
+      ],
+      "tests": [
+        "tests/test_export_static.py",
+        "tests/test_api/test_refinement_repo.py",
+        "frontend/src/viewers/explore/exploreRefinement.test.ts"
+      ],
+      "static_client": []
+    },
+    {
+      "id": "hydrology",
+      "name": "水文/河流图层",
+      "static": "不可",
+      "api": "可",
+      "cli": "可",
+      "notes": "numba 路由只有 Python，无 TS/WASM 实现",
+      "ui": ["region"],
+      "files": [
+        "src/dreamulator/map/region_hydrology.py",
+        "frontend/src/viewers/packs/RegionLayerPanel.tsx"
+      ],
+      "static_evidence": [],
+      "tests": [
+        "tests/test_map/test_region_hydrology.py",
+        "tests/test_map/test_hydrology.py"
+      ],
+      "static_client": []
+    },
+    {
+      "id": "civmap",
+      "name": "文明地图",
+      "static": "只读",
+      "api": "全功能",
+      "cli": "全功能",
+      "notes": "写操作静态抛错",
+      "ui": ["civmap"],
+      "files": [
+        "frontend/src/pages/CivMapEditorPage.tsx",
+        "frontend/src/components/civmap/CivMapEntry.tsx",
+        "frontend/src/api/civmapClient.ts",
+        "src/dreamulator/api_routes/civmap.py"
+      ],
+      "static_evidence": [
+        "frontend/src/pages/CivMapEditorPage.tsx",
+        "frontend/src/components/civmap/CivMapEntry.tsx",
+        "frontend/src/api/civmapClient.ts"
+      ],
+      "tests": ["tests/test_export_static.py"],
+      "static_client": []
+    },
+    {
+      "id": "narration",
+      "name": "AI 叙述",
+      "static": "不可（入口隐藏）",
+      "api": "可",
+      "cli": "可",
+      "notes": "服务器 LLM 调用",
+      "ui": ["world", "api"],
+      "files": [
+        "src/dreamulator/narrator.py",
+        "src/dreamulator/api_routes/narrate.py",
+        "frontend/src/api/client.ts"
+      ],
+      "static_evidence": [],
+      "tests": [],
+      "verification_note": "入口仅在 API 模式显示；叙述请求依赖外部 LLM 配置，自动化走查覆盖入口隐藏与静态守卫。",
+      "static_client": []
+    },
+    {
+      "id": "map-exports",
+      "name": "MC 导出/画布/区域包",
+      "static": "无前端 UI",
+      "api": "包 QA 只读",
+      "cli": "可",
+      "notes": "Python 实现，前端无对应页面",
+      "ui": ["cli", "data"],
+      "files": [
+        "src/dreamulator/map/region_export.py",
+        "src/dreamulator/map/minecraft_export.py",
+        "src/dreamulator/cli_region_grid.py",
+        "src/dreamulator/cli_export.py"
+      ],
+      "static_evidence": [],
+      "tests": [
+        "tests/test_region_export.py",
+        "tests/test_map/test_minecraft_export.py"
+      ],
+      "static_client": []
+    },
+    {
+      "id": "parameter-lab",
+      "name": "参数实验台",
+      "static": "不可",
+      "api": "可",
+      "cli": "部分",
+      "notes": "无静态委托；静态浏览器世界由世界参数面板提供有限编辑",
+      "ui": ["lab", "api"],
+      "files": [
+        "frontend/src/components/map/ParameterLab.tsx",
+        "src/dreamulator/parameter_registry.json",
+        "src/dreamulator/api_routes/worlds.py",
+        "frontend/src/api/client.ts"
+      ],
+      "static_evidence": [],
+      "tests": [
+        "tests/test_api/test_parameter_lab.py",
+        "tests/test_parameter_registry.py",
+        "frontend/src/api/parameterRegistry.test.ts"
+      ],
+      "static_client": []
+    }
+  ]
+}

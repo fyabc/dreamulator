@@ -10,6 +10,10 @@
 模式门在 `frontend/src/api/mode.ts`，统一客户端逐方法委托 `frontend/src/api/client.ts` 与
 `frontend/src/api/staticClient.ts`，静态数据由 `scripts/release/export_static.py` 预导出。
 
+下表是 `static-capability-manifest.json` 的渲染结果；修改能力状态、证据或测试时先改清单，再运行
+`uv run python scripts/dev/check_capability_matrix.py --update` 生成表格；校验由 `scripts/dev/verify_contracts.py` 执行。
+
+<!-- capability-matrix:start -->
 | 流程 | 静态 | API | CLI | 依赖与静态阻塞点 |
 |---|---|---|---|---|
 | 世界创建（高度图导入/模板/恢复备份） | 可（IndexedDB 快照） | 可 | 可 | 浏览器解码即可；模板来自 starter-templates.json |
@@ -18,7 +22,7 @@
 | 球体 3D + 天空星历 | 可（Pyodide worker 算天空） | 可 | 部分 | 星系邻域为静态 stub |
 | 2D 地图/图层/区域裁切 | 可 | 可 | 可 | 预导出 msgpack/PNG |
 | 聚落叠层与检查（G4 一期 A，2D/3D 球面与区域地图） | 可（发布世界读预导出 `settlements.json`，浏览器自建世界读本地构建产物中的 `settlements.json`） | 可 | 可（`build --only civilization` 生成） | 当前水源仅网格岸线邻接与湿润气候代理；区域地图含临时选区与已保存区域视图；真实地表水距离与站点细化待服务器统一水文产物 |
-| 地形细化 | 可（浏览器 ONNX + WebGPU，逐轴 span 45–184 km、选区 ≤550 km，支持矩形） | 可（服务器 torch，矩形需选输出档） | 可 | 服务器任务端点静态抛 notAvailable，浏览器路径替代 |
+| 地形细化 | 可（浏览器 ONNX + WebGPU，逐轴 span 45–184 km、选区 ≤550 km，支持矩形；浏览器自建世界从构建网格与逐月气候组装条件场） | 可（服务器 torch，矩形需选输出档） | 可 | 服务器任务端点静态抛 notAvailable，浏览器路径替代；浏览器构建条件场与 Python `td_world_source` 由 parity 测试钉住一致 |
 | 地形细化诊断 | 静态开发预览（`dev:static` / `static-local` 模式）默认开启开发者模式后可用；生产静态站隐藏 | 开启开发者模式后可用 | 无 | 两端使用同一浏览器推理和固定样例，无需世界数据 |
 | 无缝探索器（[技术参考](../map/seamless-explorer.md)） | 浏览器需要 WebGL2，能读取本地保存的固定瓦片。 | 浏览器还能按固定瓦片读取服务器仓库。 | 命令行不提供交互视图。 | 两端共用地表合成器。没有细化覆盖时，探索器使用原始高程，原始高程缺失时使用交换图。 |
 | 原生高程格 | 静态开发预览从导出目录读取已采纳的高程。 | 开发者模式按世界、分支和天体读取已采纳的高程。 | 静态导出会核对原始高程指纹、尺寸和行星半径。 | 区域图和探索器共用覆盖清单与边缘过渡。区域图的探针读取原值，探索器为连续表面做插值。 |
@@ -26,7 +30,8 @@
 | 文明地图 | 只读 | 全功能 | 全功能 | 写操作静态抛错 |
 | AI 叙述 | 不可（入口隐藏） | 可 | 可 | 服务器 LLM 调用 |
 | MC 导出/画布/区域包 | 无前端 UI | 包 QA 只读 | 可 | Python 实现，前端无对应页面 |
-| 参数实验台 | 不可 | 可 | 部分 | 无静态委托 |
+| 参数实验台 | 不可 | 可 | 部分 | 无静态委托；静态浏览器世界由世界参数面板提供有限编辑 |
+<!-- capability-matrix:end -->
 
 静态导出已覆盖：世界/分支/恒星/行星/气候/生态/文明领土/聚落/文档/地图栅格与网格/气候包/
 td-source/起始模板/气候求解器 zip。未覆盖：build 任务、参数实验台、快照归档、区域包、

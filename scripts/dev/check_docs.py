@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import re
 import subprocess
 import sys
@@ -15,6 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SCOPES = ("docs", "packages", "README.md", "README.zh-CN.md", "scripts/README.md")
 PROPOSALS = Path("docs/design/proposals")
 PIPELINES = Path("docs/design/pipelines")
+HISTORY_EXEMPT = (Path("docs/design/archive"), Path("docs/design/audit"))
+DEPRECATED_COPY_FILE = Path(__file__).with_name("deprecated_copy.json")
+HISTORY_TERMS = re.compile(
+    r"已修正|已修复|旧值|原为|原先为|原先是|此前|旧版|上一版|曾经|已改为|已改成|改成"
+)
 STATUS = re.compile(
     r"^(?:\*\*)?状态(?:\*\*)?[：:]\s*(草案|已接受|部分实现|已实现|已否证终止)(?=$|[\s。；，])", re.M
 )
@@ -78,6 +84,62 @@ def _header(text: str) -> str:
     return "\n".join(header)
 
 
+def _header_end(text: str) -> int:
+    """Return the number of leading lines occupied by the title and status header."""
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines) and not lines[index].lstrip().startswith("# "):
+        index += 1
+    index += 1
+    header: list[str] = []
+    for offset in range(index, len(lines)):
+        line = lines[offset]
+        if not line.strip() and not header:
+            index = offset + 1
+            continue
+        if not line.startswith(">"):
+            return offset
+        header.append(line)
+    return len(lines)
+
+
+def load_deprecated_copy(path: Path = DEPRECATED_COPY_FILE) -> tuple[str, ...]:
+    """Read the maintained blacklist of removed UI copy and review-only symbols."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ()
+    if not isinstance(raw, list) or not all(isinstance(item, str) and item for item in raw):
+        raise ValueError(f"{path} 必须是字符串数组")
+    return tuple(raw)
+
+
+def deprecated_copy_issues(root: Path, blacklist: tuple[str, ...] | None = None) -> list[str]:
+    """Scan current docs and shipped i18n copy for removed UI wording."""
+    root = root.resolve()
+    terms = load_deprecated_copy() if blacklist is None else blacklist
+    if not terms:
+        return []
+    files: list[Path] = []
+    for path in sorted((root / "docs").rglob("*.md")):
+        relative = path.relative_to(root)
+        if any(relative.is_relative_to(exempt) for exempt in HISTORY_EXEMPT):
+            continue
+        files.append(path)
+    files.extend(sorted((root / "frontend/src/i18n/locales").glob("*/*.json")))
+    issues: list[str] = []
+    for path in files:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        relative = path.relative_to(root).as_posix()
+        for number, line in enumerate(text.splitlines(), start=1):
+            for term in terms:
+                if term in line:
+                    issues.append(f"{relative}:{number}: 含已废弃的界面文案或符号「{term}」")
+    return issues
+
+
 def _header_issues(root: Path, path: Path, header: str) -> list[str]:
     issues: list[str] = []
     status = STATUS.search(header)
@@ -132,14 +194,23 @@ def hygiene_issues(root: Path, base: str) -> list[str]:
                 f"{name}: {issue}" for issue in _header_issues(root, path, _header(current))
             )
         lines = current.splitlines()
+        exempt_history = any(path.is_relative_to(folder) for folder in HISTORY_EXEMPT)
+        header_end = _header_end(current) if path.is_relative_to(PROPOSALS) else 0
         diff = difflib.SequenceMatcher(None, before.splitlines(), lines, autojunk=False)
         for operation, _, _, start, end in diff.get_opcodes():
-            if operation in {"insert", "replace"}:
-                issues.extend(
-                    f"{name}:{index + 1}: 新增的公开文档内容含本机路径或地址"
-                    for index in range(start, end)
-                    if PRIVATE_PATH.search(lines[index])
-                )
+            if operation not in {"insert", "replace"}:
+                continue
+            for index in range(start, end):
+                if PRIVATE_PATH.search(lines[index]):
+                    issues.append(f"{name}:{index + 1}: 新增的公开文档内容含本机路径或地址")
+                if exempt_history or index < header_end:
+                    continue
+                history = HISTORY_TERMS.search(lines[index])
+                if history:
+                    issues.append(
+                        f"{name}:{index + 1}: 新增的公开文档含历史表述「{history.group(0)}」，"
+                        "请写当前设定（历史留在 git/CHANGELOG）"
+                    )
     return issues
 
 
@@ -158,13 +229,14 @@ def main() -> int:
             return result.returncode
     try:
         issues = hygiene_issues(ROOT, args.base)
+        issues.extend(deprecated_copy_issues(ROOT))
     except subprocess.CalledProcessError as error:
         print(error.stderr.strip(), file=sys.stderr)
         return 1
     if issues:
         print("\n".join(issues), file=sys.stderr)
         return 1
-    print("Changed Markdown hygiene checks passed.")
+    print("Changed Markdown hygiene and deprecated-copy checks passed.")
     return 0
 
 

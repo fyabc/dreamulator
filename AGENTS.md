@@ -363,6 +363,7 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 9. **长任务先估内存峰值，超限必须分块**：本机内存溢出会让整台机器重启，丢掉所有会话和未存盘的结果。
    峰值预计超过可用内存一半的任务改为分块处理；后台长任务要设每进程内存上限，并挂看门狗，
    内存用量越线就终止该任务。
+10. **分支收尾清单（可检查）**：每个功能分支在合并或提交验收前，逐项确认：代码与算法、必要的 2D/3D 同步；API/静态导出三件套（`export_static.py`、`staticClient.ts`、`client.ts`）与能力清单/矩阵同步；受影响的用法、帮助与设计文档更新；目标测试与静态或 CDP 证据；计划与执行台状态更新。被替换的旧入口要同时列出组件、文案、帮助和文档清理项，不保留新入口与旧入口并存。提交前运行 `uv run python scripts/dev/verify_contracts.py` 一次完成文档、能力矩阵、i18n key、参数注册表与静态委托检查，并用 `uv run python scripts/dev/check_change_impact.py --base <基线>` 查看伴随改动提醒（`--strict` 可转为阻断）。发版前按 [docs/design/audit-plan.md](docs/design/audit-plan.md) 的发布前全量审计流程执行 `/audit-doc` 并登记波次，OPEN 项清零或由作者裁决。
 
 ## 作用域规则索引
 

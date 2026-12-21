@@ -29,10 +29,11 @@ if [ -z "$main_base" ]; then
     exit 0
 fi
 
-echo "[pre-push] Checking formatting, lint, Python types and documentation for main"
+echo "[pre-push] Checking formatting, lint, Python types, docs and contracts for main"
 uv run ruff format --check src/ tests/
 uv run ruff check src/ tests/
 uv run mypy src/
-uv run python scripts/dev/check_docs.py --base "$main_base"
+uv run python scripts/dev/verify_contracts.py --base "$main_base"
+uv run python scripts/dev/check_change_impact.py --base "$main_base"
 echo "[pre-push] All checks passed"
 run_lfs "$@"

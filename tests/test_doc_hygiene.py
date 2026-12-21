@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.dev.check_docs import CHECKS, hygiene_issues
+from scripts.dev.check_docs import CHECKS, deprecated_copy_issues, hygiene_issues
 
 PROPOSALS = "docs/design/proposals/climate"
 PIPELINES = "docs/design/pipelines/climate"
@@ -79,3 +79,30 @@ def test_check_docs_covers_usage_and_full_public_scope() -> None:
         ".agents/skills",
     ):
         assert scope in broad
+
+
+def test_changed_docs_reject_historical_wording_but_allow_archives(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    _write(root, PIPELINE, "# 实现\n\n这个流程此前采用旧参数。\n")
+    assert hygiene_issues(root, base) == [
+        f"{PIPELINE}:3: 新增的公开文档含历史表述「此前」，请写当前设定（历史留在 git/CHANGELOG）"
+    ]
+    _write(root, "docs/design/audit/wave99.md", "# 审计\n\n该流程已修正，旧值不再使用。\n")
+    assert hygiene_issues(root, base) == [
+        f"{PIPELINE}:3: 新增的公开文档含历史表述「此前」，请写当前设定（历史留在 git/CHANGELOG）"
+    ]
+
+
+def test_deprecated_copy_blacklist_scans_docs_and_locales(tmp_path: Path) -> None:
+    _write(tmp_path, str(Path("docs") / "usage" / "old.md"), "旧的区域数据来源入口\n")
+    _write(
+        tmp_path,
+        "frontend/src/i18n/locales/zh-CN/map.json",
+        '{"label": "区域数据来源"}',
+    )
+    _write(tmp_path, "docs/design/audit/wave99.md", "区域数据来源")
+    issues = deprecated_copy_issues(tmp_path, ("区域数据来源",))
+    assert issues == [
+        "docs/usage/" + "old.md:1: 含已废弃的界面文案或符号「区域数据来源」",
+        "frontend/src/i18n/locales/zh-CN/map.json:1: 含已废弃的界面文案或符号「区域数据来源」",
+    ]
