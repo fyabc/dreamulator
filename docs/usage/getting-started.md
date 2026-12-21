@@ -37,7 +37,7 @@ cd frontend && npm ci && npm run build && cd ..   # 构建前端（serve 要用�
 uv run dreamulator version
 ```
 
-预期输出：打印版本号，例如 `dreamulator v1.6.1`。
+预期输出：打印版本号，例如 `dreamulator v1.7.0`。
 
 **如果出错**：`uv sync` 报 Python 版本问题时，uv 会提示并可以自动下载 3.12；
 `npm ci` 失败时先确认 `node --version` 不低于 22.18。
