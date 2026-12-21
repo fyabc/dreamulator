@@ -56,7 +56,7 @@ packages/conlang/
 └── tests/                         # 测试套件
     ├── test_asciipa.py            #   ASCIIPA tokenizer + 编解码
     ├── test_sca.py                #   SCA 引擎（含瓦克里克语集成测试）
-    ├── test_morphology.py         #   FST + 元音和谐
+    ├── test_morphology.py         #   FST（含环缀）+ 元音和谐
     ├── test_lexicon.py            #   词典数据库 + 词源追踪
     └── test_xsampa.py             #   X-SAMPA 转换
 ```
@@ -79,8 +79,8 @@ packages/conlang/
 
 | 文件 | 职责 |
 |:---|:---|
-| `fst.py` | 规则式有限状态转换器，支持前缀/后缀/中缀附着与解析（环缀暂按后缀处理） |
-| `affix.py` | 词缀规则工厂函数：`suffix_rule()`、`prefix_rule()`、`agglutinative_chain()` |
+| `fst.py` | 规则式有限状态转换器，支持前缀、后缀、中缀与环缀的附着与解析 |
+| `affix.py` | 词缀规则工厂函数：`suffix_rule()`、`prefix_rule()`、`circumfix_rule()`、`agglutinative_chain()` |
 | `harmony.py` | 元音和谐引擎（前/后元音分类 + 后缀交替）和辅音突变引擎（凯尔特语风格） |
 
 ### lexicon（词汇学）

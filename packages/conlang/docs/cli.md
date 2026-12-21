@@ -153,13 +153,25 @@ $ conlang speak "k^w a" -o output.wav
 在 dreamulator 项目中，通过 `dreamulator conlang` 子命令使用：
 
 ```bash
-dreamulator conlang evolve earth vha_klik --generations 5  # 多代音变模拟
+dreamulator conlang evolve myworld my_lang --generations 5  # 多代音变模拟
 dreamulator conlang tokenize "!i:55"                        # Token 拆解
 ```
 
 ### `dreamulator conlang evolve`
 
-对指定世界中的一种语言运行多代音变模拟，以表格形式展示每一代的演变结果。
+对指定世界中的一种语言运行多代音变模拟，以表格形式展示每一代的演变结果。该命令读取
+`layers/civilization/input/languages/<语言ID>/` 下的 `sca_rules.sca` 与 `lexicon.yaml`，
+需要用户在世界目录中准备这两个文件；内置的 `earth` 与 `demo` 世界不附带语言数据。想直接
+运行仓库中自带的瓦克里克语示例，可在仓库根目录使用独立 CLI：
+
+```bash
+conlang sca run \
+  --rules packages/conlang/examples/vhaklik/lowland_rules.sca \
+  --lexicon packages/conlang/examples/vhaklik/highland_lexicon.yaml
+```
+
+也可以把这两个文件复制为 `<world>/layers/civilization/input/languages/vha_klik/` 下的
+`sca_rules.sca` 与 `lexicon.yaml`，再运行 `dreamulator conlang evolve <world> vha_klik --generations 5`。
 
 参数：
 - `world` — 世界名称
@@ -173,10 +185,11 @@ dreamulator conlang tokenize "!i:55"                        # Token 拆解
 
 ## 语言数据目录结构
 
-语言数据存放在 `layers/civilization/input/languages/<语言ID>/` 目录下：
+语言数据存放在 `layers/civilization/input/languages/<语言ID>/` 目录下，`evolve` 读取其中的
+`sca_rules.sca` 与 `lexicon.yaml`：
 
 ```
-languages/vha_klik/
+languages/my_lang/
 ├── sca_rules.sca       # SCA 音变规则脚本
 ├── lexicon.yaml        # 词典（YAML 格式）
 ├── phonology.yaml      # 音位表

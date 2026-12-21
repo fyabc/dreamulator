@@ -42,11 +42,14 @@ class AffixRule:
     """A rule for attaching an affix to a stem.
 
     Attributes:
-        affix: The affix morpheme to attach.
+        affix: The affix morpheme to attach. For circumfixes, this is the
+            opening (prefix) part.
         affix_type: Prefix, suffix, infix, or circumfix.
         condition: Optional environment condition (e.g. 'after vowel-final stem').
         stem_changes: Optional list of (pattern, replacement) for stem modification.
         description: Human-readable description of the rule.
+        circumfix_end: Closing (suffix) morpheme of a circumfix. Required when
+            ``affix_type`` is ``AffixType.CIRCUMFIX``.
     """
 
     affix: Morpheme
@@ -54,6 +57,11 @@ class AffixRule:
     condition: str | None = None
     stem_changes: list[tuple[str, str]] = field(default_factory=list)
     description: str = ""
+    circumfix_end: Morpheme | None = None
+
+    def __post_init__(self) -> None:
+        if self.affix_type == AffixType.CIRCUMFIX and self.circumfix_end is None:
+            raise ValueError("circumfix rules require circumfix_end")
 
 
 @dataclass
@@ -146,12 +154,23 @@ class FSTEngine:
                     stripped = self._try_strip(remaining, affix_rule)
                     if stripped is not None:
                         remaining = stripped
-                        found_features.append((affix_rule.affix.form, name))
+                        found_features.append((self._affix_label(affix_rule), name))
                         changed = True
 
         if found_features:
             return [(remaining, "ROOT")] + list(reversed(found_features))
         return None
+
+    @staticmethod
+    def _circumfix_end(rule: AffixRule) -> Morpheme:
+        if rule.circumfix_end is None:
+            raise ValueError("circumfix rules require circumfix_end")
+        return rule.circumfix_end
+
+    def _affix_label(self, rule: AffixRule) -> str:
+        if rule.affix_type == AffixType.CIRCUMFIX:
+            return f"{rule.affix.form}...{self._circumfix_end(rule).form}"
+        return rule.affix.form
 
     def _apply_affix(self, stem: str, rule: AffixRule) -> str:
         """Apply a single affix rule to a stem."""
@@ -164,26 +183,40 @@ class FSTEngine:
         affix_form = rule.affix.form
         if rule.affix_type == AffixType.PREFIX:
             return affix_form + modified_stem
-        elif rule.affix_type == AffixType.SUFFIX:
+        if rule.affix_type == AffixType.SUFFIX:
             return modified_stem + affix_form
-        elif rule.affix_type == AffixType.INFIX:
+        if rule.affix_type == AffixType.INFIX:
             # Insert after first vowel (simplified)
             for i, ch in enumerate(modified_stem):
                 if ch in "aeiouAEIOU":
                     return modified_stem[: i + 1] + affix_form + modified_stem[i + 1 :]
             return modified_stem + affix_form
-        else:
-            return modified_stem + affix_form
+        if rule.affix_type == AffixType.CIRCUMFIX:
+            end_form = self._circumfix_end(rule).form
+            return affix_form + modified_stem + end_form
+        return modified_stem + affix_form
 
     def _try_strip(self, form: str, rule: AffixRule) -> str | None:
         """Try to strip an affix from a form, returning the stem if successful."""
         affix = rule.affix.form
         if rule.affix_type == AffixType.SUFFIX and form.endswith(affix):
-            stem = form[: -len(affix)]
-            # Reverse stem changes
-            for pattern, replacement in reversed(rule.stem_changes):
-                stem = stem.replace(replacement, pattern)
-            return stem
-        elif rule.affix_type == AffixType.PREFIX and form.startswith(affix):
+            stem = form[: len(form) - len(affix)]
+            return self._reverse_stem_changes(stem, rule.stem_changes)
+        if rule.affix_type == AffixType.PREFIX and form.startswith(affix):
             return form[len(affix) :]
+        if rule.affix_type == AffixType.CIRCUMFIX:
+            end_form = self._circumfix_end(rule).form
+            if (
+                form.startswith(affix)
+                and form.endswith(end_form)
+                and len(form) >= len(affix) + len(end_form)
+            ):
+                stem = form[len(affix) : len(form) - len(end_form)]
+                return self._reverse_stem_changes(stem, rule.stem_changes)
         return None
+
+    @staticmethod
+    def _reverse_stem_changes(stem: str, stem_changes: list[tuple[str, str]]) -> str:
+        for pattern, replacement in reversed(stem_changes):
+            stem = stem.replace(replacement, pattern)
+        return stem

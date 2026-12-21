@@ -1,7 +1,9 @@
 """Tests for morphology module."""
 
-from conlang.morphology.affix import prefix_rule, suffix_rule
-from conlang.morphology.fst import FSTEngine
+import pytest
+
+from conlang.morphology.affix import circumfix_rule, prefix_rule, suffix_rule
+from conlang.morphology.fst import AffixRule, AffixType, FSTEngine, Morpheme
 from conlang.morphology.harmony import ConsonantMutation, VowelHarmony
 
 
@@ -40,6 +42,31 @@ class TestFSTEngine:
         assert len(result) == 2
         assert result[0] == ("ev", "ROOT")
         assert result[1][1] == "plural"
+
+
+class TestCircumfix:
+    """Tests for circumfix attachment and parsing."""
+
+    def setup_method(self) -> None:
+        self.fst = FSTEngine()
+        self.fst.add_rule(circumfix_rule("circumfix", "ma", "t", gloss="CIRC"))
+
+    def test_circumfix_attachment(self) -> None:
+        assert self.fst.inflect("katab", ["circumfix"]) == "makatabt"
+
+    def test_parse_circumfix(self) -> None:
+        result = self.fst.parse("makatabt")
+        assert result == [("katab", "ROOT"), ("ma...t", "circumfix")]
+
+    def test_circumfix_with_stem_changes(self) -> None:
+        fst = FSTEngine()
+        fst.add_rule(circumfix_rule("umlaut", "ge", "t", stem_changes=[("a", "e")]))
+        assert fst.inflect("katab", ["umlaut"]) == "geketebt"
+        assert fst.parse("geketebt") == [("katab", "ROOT"), ("ge...t", "umlaut")]
+
+    def test_circumfix_requires_end(self) -> None:
+        with pytest.raises(ValueError, match="circumfix_end"):
+            AffixRule(affix=Morpheme(form="ma"), affix_type=AffixType.CIRCUMFIX)
 
 
 class TestVowelHarmony:

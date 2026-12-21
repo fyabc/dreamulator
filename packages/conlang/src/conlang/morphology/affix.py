@@ -1,8 +1,9 @@
 """Affix rule builders — convenience functions for common morphological patterns.
 
 Provides factory functions for creating common affix patterns found in
-natural and constructed languages: agglutinative suffix chains, fusional
-portmanteau morphemes, and templatic morphology.
+natural and constructed languages: suffixes, prefixes, circumfixes,
+agglutinative suffix chains, fusional portmanteau morphemes, and templatic
+morphology.
 """
 
 from __future__ import annotations
@@ -73,6 +74,42 @@ def prefix_rule(
             AffixRule(
                 affix=Morpheme(form=prefix_form, gloss=gloss or name.upper()),
                 affix_type=AffixType.PREFIX,
+            )
+        ],
+    )
+
+
+def circumfix_rule(
+    name: str,
+    prefix_form: str,
+    suffix_form: str,
+    *,
+    gloss: str = "",
+    category: str = "",
+    stem_changes: list[tuple[str, str]] | None = None,
+) -> MorphologicalRule:
+    """Create a circumfix rule (discontinuous affix around the stem).
+
+    Args:
+        name: Rule name.
+        prefix_form: ASCIIPA opening form.
+        suffix_form: ASCIIPA closing form.
+        gloss: Meaning label.
+        category: Grammatical category.
+        stem_changes: Optional (pattern, replacement) pairs for stem modification.
+
+    Returns:
+        MorphologicalRule with a single circumfix AffixRule.
+    """
+    return MorphologicalRule(
+        name=name,
+        category=category,
+        affix_rules=[
+            AffixRule(
+                affix=Morpheme(form=prefix_form, gloss=gloss or name.upper()),
+                affix_type=AffixType.CIRCUMFIX,
+                stem_changes=stem_changes or [],
+                circumfix_end=Morpheme(form=suffix_form, gloss=gloss or name.upper()),
             )
         ],
     )

@@ -73,6 +73,8 @@ dreamulator conlang evolve <world> <lang>   # 对词汇表运行 SCA 音变
 dreamulator conlang tokenize <word>         # 显示 ASCIIPA 词的 token 分解
 ```
 
+`dreamulator conlang evolve` 从 `<world>/layers/civilization/input/languages/<lang>/` 读取 `sca_rules.sca` 与 `lexicon.yaml`；内置的 `earth` 与 `demo` 世界不附带语言数据，需要先在世界目录中准备这些文件。详细格式与独立 CLI 的瓦克里克语示例见 [conlang 命令行文档](../../packages/conlang/docs/cli.md)。
+
 ---
 
 ## 地形
