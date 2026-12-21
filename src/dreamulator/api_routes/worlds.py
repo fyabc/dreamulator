@@ -1013,6 +1013,8 @@ class LabParameter(BaseModel):
     source: str | None = None
     editable: bool
     reason: str | None = None
+    status: str = "editable"
+    inherited: bool = False
 
 
 class ParameterLabState(BaseModel):
@@ -1022,6 +1024,7 @@ class ParameterLabState(BaseModel):
     branch: str | None
     fork_layer: str | None
     read_only: bool
+    read_only_reason: str | None = None
     revision: str
     parameters: list[LabParameter]
     affected: list[str] = Field(default_factory=list)
@@ -1088,9 +1091,15 @@ def get_build_plan(world_name: str, branch: str | None = None) -> BuildPlan:
     return plan
 
 
-def _parameter_lab_read_only(world_name: str, branch: str | None) -> bool:
+def _parameter_lab_read_only_reason(world_name: str, branch: str | None) -> str | None:
+    if branch is not None:
+        return None
     config = _manager.load_world(world_name)
-    return branch is None and (config.reference_anchor or world_name == "earth")
+    return "reference" if config.reference_anchor or world_name == "earth" else None
+
+
+def _parameter_lab_read_only(world_name: str, branch: str | None) -> bool:
+    return _parameter_lab_read_only_reason(world_name, branch) is not None
 
 
 @router.get("/{world_name}/parameter-lab", response_model=ParameterLabState)
@@ -1106,11 +1115,13 @@ def get_parameter_lab(
     try:
         world_dir = _manager.world_dir(world_name)
         read = read_climate_lab if scope == "climate" else read_lab
+        read_only_reason = _parameter_lab_read_only_reason(world_name, branch)
         state = read(
             world_dir,
             branch,
             planet,
-            read_only=_parameter_lab_read_only(world_name, branch),
+            read_only=read_only_reason is not None,
+            read_only_reason=read_only_reason,
         )
         return ParameterLabState.model_validate(state)
     except FileNotFoundError as error:

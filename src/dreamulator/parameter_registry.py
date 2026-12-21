@@ -11,9 +11,10 @@ per-layer input projections described in
 ``docs/design/proposals/frontend/parameter-ownership.md``.  It is a checked-in JSON file
 so the frontend can import the same data without a second copy.
 
-This first slice covers the four planet physical parameters edited by the
-climate lab and world-parameters panel.  Grid size and water coverage need a
-storage resolver for their alternative files; they join in a later slice.
+This first slice registers five planet parameters: axial tilt, substellar
+longitude at epoch, rotation period, Bond albedo and equivalent greenhouse
+warming.  Grid size and water coverage need a storage resolver for their
+alternative files; they join in a later slice.
 """
 
 from __future__ import annotations

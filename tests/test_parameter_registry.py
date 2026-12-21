@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -85,3 +86,24 @@ def test_storage_paths_resolve_in_templates() -> None:
 def test_unknown_parameter_raises() -> None:
     with pytest.raises(KeyError):
         consumers_of("planet.not_a_parameter")
+
+
+def _lookup(document: object, key: str) -> object:
+    node = document
+    for part in key.split("."):
+        assert isinstance(node, dict), key
+        node = node[part]
+    return node
+
+
+def test_registry_parameters_have_bilingual_labels_and_help() -> None:
+    locales = Path("frontend/src/i18n/locales")
+    registry = load_registry()
+    for locale in ("zh-CN", "en"):
+        document = json.loads((locales / locale / "map.json").read_text(encoding="utf-8"))
+        for parameter in registry.parameters:
+            for field in ("label", "help"):
+                value = _lookup(document, f"parameterLab.params.{parameter.id}.{field}")
+                assert isinstance(value, str), f"{locale} {parameter.id}.{field}"
+                assert value.strip(), f"{locale} {parameter.id}.{field} is empty"
+                assert "parameterLab" not in value, f"{locale} {parameter.id}.{field}"

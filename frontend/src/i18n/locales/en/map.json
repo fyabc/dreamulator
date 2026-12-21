@@ -124,37 +124,50 @@
     "close": "Collapse",
     "save": "Save parameters",
     "saving": "Saving…",
-    "createBranchInToolbar": "Use Save as branch in the top bar to carry these changes into a new branch.",
+    "createBranchInToolbar": "Earlier-layer changes cannot be saved to this branch. Use Save as branch in the top bar to write them into a new branch forked at an earlier layer.",
     "noChanges": "No changes to save.",
     "saved": "Parameters saved.",
     "conflict": "The parameter files changed elsewhere. Reload before saving.",
     "reload": "Reload",
     "readOnly": "This world is read-only; its parameters cannot be changed.",
     "unavailable": "This body has no editable planet parameters.",
-    "forkBlocked": "Save as a branch from an earlier layer.",
-    "missing": "Not defined",
     "impact": "Affected layers: {{layers}}",
     "startLayer": "The build will start at {{layer}}",
     "goBuild": "Open build status",
     "error": "Could not save: {{message}}",
     "params": {
-      "axial_tilt_deg": {
-        "label": "Axial tilt",
-        "help": "Obliquity of the spin axis. Affects seasons, polar ice and the astronomy catalog."
-      },
-      "rotation_period_days": {
-        "label": "Rotation period",
-        "help": "One sidereal rotation in Earth days. Affects the Coriolis force, tidal lock and the solar day."
-      },
-      "albedo": {
-        "label": "Bond albedo",
-        "help": "Fraction of incident radiation reflected back to space. Used for the astronomy equilibrium temperature."
-      },
-      "greenhouse_warming_k": {
-        "label": "Equivalent greenhouse warming",
-        "help": "Equivalent greenhouse warming in kelvin. Fast climate calculates longwave forcing from atmospheric CO₂."
+      "planet": {
+        "axial_tilt_deg": {
+          "label": "Axial tilt",
+          "help": "Obliquity of the spin axis. Affects seasons, polar ice and the astronomy catalog."
+        },
+        "substellar_longitude_at_epoch_deg": {
+          "label": "Substellar longitude at epoch",
+          "help": "Longitude of the substellar point at the orbital epoch, positive east. Sets the initial seasonal insolation phase for the climate layer."
+        },
+        "rotation_period_days": {
+          "label": "Rotation period",
+          "help": "One sidereal rotation in Earth days. Affects the Coriolis force, tidal lock and the solar day."
+        },
+        "albedo": {
+          "label": "Bond albedo",
+          "help": "Fraction of incident radiation reflected back to space. Used for the astronomy equilibrium temperature."
+        },
+        "greenhouse_warming_k": {
+          "label": "Equivalent greenhouse warming",
+          "help": "Equivalent greenhouse warming in kelvin. Fast climate calculates longwave forcing from atmospheric CO₂."
+        }
       }
-    }
+    },
+    "emptyValue": "Enter a value.",
+    "readOnlyReference": "This is the Earth reference world (read-only): its parameters come from observed settings and it is not built. To try different values, use Save as branch in the top bar and edit the new branch.",
+    "readOnlySave": "These parameters cannot be saved to this world or branch.",
+    "forkBadge": "Save via new branch",
+    "forkNotice": "This branch forks at the {{fork}} layer. Parameters marked “{{badge}}” belong to earlier layers and are inherited from upstream, so they cannot be saved to this branch. Use Save as branch in the top bar to create a new branch at or before those layers, then edit them there.",
+    "inheritedBadge": "Inherited",
+    "inheritedHelp": "This value is inherited from upstream; saving writes an override into this branch.",
+    "notSet": "Not set",
+    "missingHelp": "This parameter is absent from the input file and cannot be set here in this round."
   },
   "source": {
     "label": "Layer source",
@@ -828,8 +841,10 @@
       "usePoint": "Fill in the coordinates of the selected cell centre, keeping the current side length.",
       "move": "Centre the view on the selection and record its centre and side length in the URL without generating a map.",
       "clear": "Remove the selection from the URL without deleting any maps.",
-      "open": "Open the saved selection on the regional map, even if it has not been refined."
-    }
+      "open": "Open the saved selection on the regional map, even if it has not been refined.",
+      "useSample": "Fill in the Earth sample coordinates: 24.1° N, 121.45° E, 60 km side."
+    },
+    "useSample": "Use sample"
   },
   "packs": {
     "repo": {
@@ -1187,7 +1202,9 @@
           "detail": "The source is finer than the model input. Choose Blend to keep the broad shapes and add small features.",
           "dense": "The source already meets the output sampling density. Choose a method manually if you want to redraw it.",
           "generated": "The source is terrain the engine generated, so redraw is the default and regenerates the broad terrain; blending keeps the input's coarse coastline verbatim and remains an explicit choice."
-        }
+        },
+        "chooseBeforeStart": "Choose a method under Method below before selecting Start refinement.",
+        "chooseDetail": "This source is finer than the tier's model input grid, so the method is not chosen automatically; choose Redraw from the input field or Blend under Method below, then select Start refinement."
       },
       "parameters": {
         "advanced": "Advanced settings",
@@ -1253,7 +1270,9 @@
       "autoSaved": "The product was saved into browser storage and stays manageable in the repository after reloads.",
       "autoSaveFailed": "Auto-save failed (browser storage may be full); the elevation can still be downloaded:",
       "refinedHint": "The map shows the refined elevation. Switch back to the original to compare the same place.",
-      "download": "Download refined elevation"
+      "download": "Download refined elevation",
+      "errorMissingWorldSource": "Could not prepare refinement inputs: build the browser world first, or save a quick climate trial and open refinement from it; published worlds need a static export with terrain source.",
+      "errorDetail": "Details: {{detail}}"
     },
     "export": {
       "title": "Export elevation",

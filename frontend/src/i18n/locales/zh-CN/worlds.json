@@ -280,20 +280,12 @@
     "loadError": "未能读取世界参数。请刷新页面后重试。",
     "planet": {
       "title": "主要天体：{{name}}",
-      "substellar_longitude_at_epoch_deg": {
-        "label": "历元恒星直射经度",
-        "description": "恒星在轨道历元直射的位置，东经为正。"
-      },
       "rotation_period_days": {
-        "label": "自转周期",
         "unit": "地球日",
-        "constraint": "地球日，须大于 0",
-        "help": "天体相对远方恒星自转一周的时间。1 地球日等于 24 小时。"
+        "constraint": "地球日，须大于 0"
       },
       "albedo": {
-        "label": "邦德反照率",
-        "constraint": "0 至 1（无单位）",
-        "help": "天体反射回太空的入射辐射比例。用于计算天文平衡温度。"
+        "constraint": "0 至 1（无单位）"
       },
       "inherited": "这个分支沿用上游的天体设定，不能单独修改。",
       "unavailable": "这个天体的设定不能在此处修改。"
@@ -304,7 +296,8 @@
       "inherited": "这个分支沿用上游地质网格，不能单独修改网格大小。",
       "fixed": "当前构建复用已有网格，不能直接修改单元数。",
       "unavailable": "这个世界没有可供编辑的网格输入。"
-    }
+    },
+    "emptyValue": "请填写数值。"
   },
   "layer": {
     "physics": "物理定律",

@@ -216,7 +216,7 @@ export default function WorldDetail() {
     : localWorld && hasProjectHeightmap(localWorld) ? heightmapMapPath(localWorld.id) : null
   const firstMappedPlanet = overviewMaps.data?.[0]
   const map = localMap ?? (worldName && firstMappedPlanet ? `${worldOverviewPath(worldName)}/map${guideMap
-    ? `/${encodeURIComponent(firstMappedPlanet)}?layer=temperature`
+    ? `/${encodeURIComponent(firstMappedPlanet)}`
     : selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}` : null)
   const showBuild = activeTab === 'overview'
   const snapshot = localOverview.data

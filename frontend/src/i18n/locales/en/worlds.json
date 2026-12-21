@@ -280,20 +280,12 @@
     "loadError": "Could not load world parameters. Refresh the page and try again.",
     "planet": {
       "title": "Primary world body: {{name}}",
-      "substellar_longitude_at_epoch_deg": {
-        "label": "Stellar longitude at epoch",
-        "description": "Longitude of the substellar point at the orbital epoch, positive east."
-      },
       "rotation_period_days": {
-        "label": "Sidereal rotation period",
         "unit": "Earth days",
-        "constraint": "Earth days, greater than 0",
-        "help": "Time for one turn relative to distant stars. One Earth day equals 24 hours."
+        "constraint": "Earth days, greater than 0"
       },
       "albedo": {
-        "label": "Bond albedo",
-        "constraint": "0 to 1 (unitless)",
-        "help": "Fraction of incoming radiation reflected back into space. Used to calculate the astronomical equilibrium temperature."
+        "constraint": "0 to 1 (unitless)"
       },
       "inherited": "This branch uses its upstream body settings and cannot change them independently.",
       "unavailable": "This body's settings cannot be edited here."
@@ -304,7 +296,8 @@
       "inherited": "This branch uses its upstream terrain grid and cannot change the cell count independently.",
       "fixed": "This build reuses an existing grid, so the cell count cannot be changed here.",
       "unavailable": "This world has no editable grid input."
-    }
+    },
+    "emptyValue": "Enter a value."
   },
   "layer": {
     "physics": "Physics",

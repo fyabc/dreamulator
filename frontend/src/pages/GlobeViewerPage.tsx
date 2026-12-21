@@ -651,7 +651,7 @@ export default function GlobeViewerPage() {
         <div className="hidden min-h-0 min-w-0 flex-1 lg:flex">
           {/* Left panel: layers */}
           {!cleanMode && !leftPanelCollapsed && !trial.parametersOpen && (
-          <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
+          <div data-tutorial-anchor="layerPanel" className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
             <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
             <div className="p-3 space-y-4">
             {layers}

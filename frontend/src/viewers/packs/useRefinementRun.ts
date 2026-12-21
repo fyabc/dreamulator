@@ -63,9 +63,14 @@ function browserView(state: TerrainRunState, t: TFunction<'map'>, now: number, l
     ...modelStages.map(id => ({ id, label: compute(`stage.${id}`) })),
     { id: 'finalize', label: compute('phase.finalize') },
   ]
-  if (state.kind === 'error') return {
-    timeline: { stages, current, failed: true,
-      heading: compute('failedAt', { heading }) + ' ' + compute(state.deviceLost ? 'deviceLost' : 'error') },
+  if (state.kind === 'error') {
+    const missingSource = /Missing world TD source|No static TD source|Missing conditioning data|Missing climate/i.test(state.message)
+    return {
+      timeline: { stages, current, failed: true,
+        heading: compute('failedAt', { heading }) + ' ' +
+          compute(state.deviceLost ? 'deviceLost' : missingSource ? 'errorMissingWorldSource' : 'error') },
+      ...(state.message ? { notices: [{ text: compute('errorDetail', { detail: state.message }) }] } : {}),
+    }
   }
   const details: RunDetail[] = []
   if (progress.repository && progress.repository.total > 0) details.push({

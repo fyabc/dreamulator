@@ -46,6 +46,7 @@ import type { TerrainRecipe } from './terrainRecommendation'
 import type { RegionRefinementPlan } from './types'
 import { useSettlements } from '../map/useSettlements'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
+import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 
 interface Props {
   meta: UseQueryResult<MapResultMetadata>
@@ -136,6 +137,12 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   // The local backend's job is kept here: the frame waits for it and shows its result.
   const localJobs = useLocalRegionJob(localSource)
   const localJob = localJobs.job.data
+  const tutorialJob = useRef<string | null>(null)
+  useEffect(() => {
+    if (localJob?.state !== 'succeeded' || tutorialJob.current === localJob.id) return
+    tutorialJob.current = localJob.id
+    tutorialMilestone({ type: 'regionResult', world, planet, branch })
+  }, [localJob, world, planet, branch])
   const [browserRunning, setBrowserRunning] = useState(false)
   // A run computes on the selection it was started for, so the frame is locked until it ends.
   const refining = localJobs.start.isPending || localJobs.ongoing || browserRunning
@@ -609,6 +616,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
             )}
             <button
               type="button"
+              data-tutorial-anchor="repoOpen"
               aria-expanded={repoOpen}
               onClick={() => setRepoOpen(open => !open)}
               title={t('packs.repo.openHint')}
@@ -696,6 +704,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
               if (result.repository) {
                 invalidateRepo()
                 void queryClient.invalidateQueries({ queryKey: browserTileQueryKey({ world, planet, branch, climateResult }) })
+                tutorialMilestone({ type: 'regionResult', world, planet, branch })
                 return
               }
               // Persist the product so it survives reloads and lists in the repository.
@@ -709,7 +718,11 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
                 raster: inputRaster, frame: { window, min, max, sea, sourceStepKm: stepKm },
                 browserWorld: meta.data?.browser_heightmap,
               }, result)
-                .then((id) => { setAutoSavedId(id); invalidateRepo() })
+                .then((id) => {
+                  setAutoSavedId(id)
+                  invalidateRepo()
+                  tutorialMilestone({ type: 'regionResult', world, planet, branch })
+                })
                 .catch((error: unknown) => setSaveWarning(error instanceof Error ? error.message : String(error)))
             } }} selectionKey={selectionKey} jobs={localJobs} onBrowserRunning={setBrowserRunning}
             local={localSource ? {

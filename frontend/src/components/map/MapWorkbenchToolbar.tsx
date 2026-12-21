@@ -67,7 +67,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
           {layerSource && <div className="atlas-map-source mr-auto min-w-0 empty:hidden">{layerSource}</div>}
           <div className="atlas-map-view-selectors contents">
             {timeControls}
-            {switchTo && <nav aria-label={t('workbench.views')} className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-space-border bg-space-bg p-0.5">
+            {switchTo && <nav aria-label={t('workbench.views')} data-tutorial-anchor="switchView" className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-space-border bg-space-bg p-0.5">
               {(['map', 'globe'] as const).map((item) => {
                 const label = t(item === 'map' ? 'workbench.flat' : 'workbench.globe')
                 const dimension = item === 'map' ? '2D' : '3D'
@@ -170,7 +170,7 @@ export function MapLayerDrawer({ onClose, children, persistent = false, open = t
   return (
     <>
       {open && <div className={`absolute inset-0 z-40 bg-black/50 ${persistent ? 'lg:hidden' : ''}`} onClick={close} />}
-      <aside id={layerPanelId} aria-label={t('label.layerSettings')}
+      <aside id={layerPanelId} data-tutorial-anchor="layerPanel" aria-label={t('label.layerSettings')}
         onKeyDown={(event) => {
           if (event.key !== 'Escape' || !open || !closeButton.current?.getClientRects().length) return
           event.preventDefault()

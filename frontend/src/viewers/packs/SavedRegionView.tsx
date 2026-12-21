@@ -165,7 +165,8 @@ function SavedElevationMap({ projectId, layer, source, branch, browserWorld, bac
         <dt>{t('modelVersion')}</dt><dd className="break-all font-mono" title={settings.manifestSha256}>{settings.manifestSha256.slice(0, 12)}</dd>
       </dl>
     </details>}
-    {activeTemporary && <SaveProjectResult result={activeTemporary} target={{ worldId: projectId, sourceId: source.id, branch }} />}
+    {activeTemporary && <SaveProjectResult result={activeTemporary} target={{ worldId: projectId, sourceId: source.id,
+      planet: source.location?.planet, branch: source.location?.branch ?? branch }} />}
     {canRefine && <TerrainCompute browser={{ raster: sourceRaster.data ?? null, spanKm: span, spanKmY: window.extentKmY, seaLevel: sea,
       worldSource: browserWorld && source.location ? { world: projectId, window, browserWorld, ...source.location } : undefined,
       sourceRowSpacingKm: sourceStepKm, onResult: (result) => setTemporary(result) }} />}

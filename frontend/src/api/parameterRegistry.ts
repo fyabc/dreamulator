@@ -54,3 +54,32 @@ export function parametersForGroup(group: ParameterGroup): ParameterSpec[] {
 export function consumersOf(parameterId: string): ParameterGroup[] {
   return document.parameters.find(parameter => parameter.id === parameterId)?.consumers ?? []
 }
+
+export type ParameterTextField = 'label' | 'help'
+
+/** Full-id i18n key under the map namespace, e.g. parameterLab.params.planet.albedo.label. */
+export function parameterTextKey(id: string, field: ParameterTextField) {
+  return `parameterLab.params.${id}.${field}`
+}
+
+/** Readable fallback used only when a translation is missing. */
+export function parameterFallbackLabel(id: string) {
+  const tail = id.split('.').pop() ?? id
+  return tail.replace(/_/g, ' ')
+}
+
+/**
+ * Resolve a registry parameter's label or help through its full id. Missing
+ * translations fall back to a readable label (or empty help) instead of the
+ * raw i18n key.
+ */
+export function resolveParameterText(
+  id: string,
+  field: ParameterTextField,
+  exists: (key: string) => boolean,
+  translate: (key: string) => string,
+) {
+  const key = parameterTextKey(id, field)
+  if (exists(key)) return translate(key)
+  return field === 'label' ? parameterFallbackLabel(id) : ''
+}

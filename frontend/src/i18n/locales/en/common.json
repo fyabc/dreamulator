@@ -141,6 +141,40 @@
     "nav": "Settings",
     "title": "Settings",
     "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, compute device notes, and developer options live.",
+    "search": {
+      "label": "Search settings",
+      "placeholder": "Search setting names, descriptions, or keywords…",
+      "clear": "Clear search",
+      "matchCount": "{{count}} matching settings",
+      "empty": "No settings match. Try keywords such as GPU, coastline, language, lighting, or model cache."
+    },
+    "groups": {
+      "general": {
+        "title": "General & Language",
+        "desc": "Interface language and basic options.",
+        "keywords": "general language interface Chinese English locale"
+      },
+      "display": {
+        "title": "Map & Globe Display",
+        "desc": "2D map and 3D globe rendering, overlays, inspector details, and colours.",
+        "keywords": "map globe display rendering layers colours coastlines hillshade particles inspector satellite biomes"
+      },
+      "navigation": {
+        "title": "Views & Navigation",
+        "desc": "Cross-scale wheel transitions and explorer lighting.",
+        "keywords": "views navigation wheel cross-scale zoom transition explorer lighting ambient exposure"
+      },
+      "compute": {
+        "title": "Compute & Storage",
+        "desc": "Compute devices, runtime environment, and browser model cache.",
+        "keywords": "compute storage GPU CUDA browser local environment model cache space download"
+      },
+      "developer": {
+        "title": "Development & Experiments",
+        "desc": "Developer mode, experimental features, and experimental initialization options.",
+        "keywords": "developer development experimental diagnostics GCM initialization strategy"
+      }
+    },
     "models": {
       "title": "Terrain model cache",
       "desc": "The Terrain Diffusion models used by browser refinement are downloaded per tier and stored in this browser, shared by all worlds. Deleting a tier does not touch world data or saved products; the next refinement at that tier downloads it again.",
@@ -203,15 +237,15 @@
       }
     },
     "exploreLighting": {
-    "title": "Explorer lighting",
-    "desc": "Adjust the explorer's ambient light and screen exposure; changes apply immediately.",
-    "reset": "Reset defaults",
-    "ambient": "Ambient light",
-    "ambientHint": "Ambient (sky) brightness for shadows and night as a fraction of direct sunlight. Default 8%; raise it to brighten night and shaded slopes, lower it for deeper shadows.",
-    "exposure": "Screen exposure",
-    "exposureHint": "Brightens or darkens the whole explorer image without changing the physical sun direction, shadows, or ambient light."
-  },
-  "general": {
+      "title": "Explorer lighting",
+      "desc": "Adjust the explorer's ambient light and screen exposure; changes apply immediately.",
+      "reset": "Reset defaults",
+      "ambient": "Ambient light",
+      "ambientHint": "Ambient (sky) brightness for shadows and night as a fraction of direct sunlight. Default 8%; raise it to brighten night and shaded slopes, lower it for deeper shadows.",
+      "exposure": "Screen exposure",
+      "exposureHint": "Brightens or darkens the whole explorer image without changing the physical sun direction, shadows, or ambient light."
+    },
+    "general": {
       "title": "General & Language",
       "desc": "Choose the interface display language."
     },
@@ -246,6 +280,12 @@
     "paletteHint": "Edits apply immediately to the satellite imagery and unrefined preview and are saved in this browser; reset clears the local save. Palette is a frontend-only setting, never written to the server.",
     "paletteSave": "Save in browser",
     "paletteReset": "Reset",
-    "paletteSaved": "Saved"
+    "paletteSaved": "Saved",
+    "runtime": {
+      "title": "Running on",
+      "desc": "Whether this page is the static site or the API frontend connected to a local server.",
+      "static": "Static site (read-only published data and browser-local worlds)",
+      "api": "API frontend (connected to the local FastAPI server)"
+    }
   }
 }

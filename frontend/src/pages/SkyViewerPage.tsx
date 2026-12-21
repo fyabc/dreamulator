@@ -317,7 +317,7 @@ export default function SkyViewerPage() {
           }
         }}>
         {/* The sky, filling everything */}
-        <div ref={skyRef} className="absolute inset-0"
+        <div ref={skyRef} data-tutorial-anchor="skyChart" className="absolute inset-0"
           onPointerMove={controlsHidden ? undefined : revealChrome} onPointerDown={controlsHidden ? undefined : revealChrome}>
           {system.unbuilt && worldName ? (
             <div className="absolute inset-0 flex">
@@ -408,7 +408,7 @@ export default function SkyViewerPage() {
           </header>
 
           <div className="relative flex min-h-0 items-start gap-2">
-            <div id="sky-controls" className={`${chromeClass} flex max-h-full min-w-0 max-w-full flex-col gap-2`} {...chromeEvents}>
+            <div id="sky-controls" data-tutorial-anchor="skyControls" className={`${chromeClass} flex max-h-full min-w-0 max-w-full flex-col gap-2`} {...chromeEvents}>
               <div className={`${chromeHit} flex w-fit shrink-0 items-stretch rounded-lg border border-space-border bg-space-panel/95`}>
                 {([
                   ['observer', 'globe', t('dialog.observer.title')],
@@ -459,7 +459,7 @@ export default function SkyViewerPage() {
             </div>
 
             {display && (bodyId || bgId || activePanel) && (
-              <aside className={`${dialog === 'none' ? 'flex' : 'hidden md:flex'} absolute bottom-0 right-0 max-h-[min(65%,calc(100%-3.5rem))] min-h-0 w-full flex-col items-end gap-2 md:static md:max-h-full md:min-w-0 md:w-auto md:flex-1`} aria-label={t('dialog.display.panels')}>
+              <aside data-tutorial-anchor="skyPanels" className={`${dialog === 'none' ? 'flex' : 'hidden md:flex'} absolute bottom-0 right-0 max-h-[min(65%,calc(100%-3.5rem))] min-h-0 w-full flex-col items-end gap-2 md:static md:max-h-full md:min-w-0 md:w-auto md:flex-1`} aria-label={t('dialog.display.panels')}>
                 {(bodyId || bgId) && (
                   <div className={`${panelShell} ${activePanel ? 'hidden md:block' : ''} pointer-events-auto relative w-64 max-w-full`}>
                     <button type="button" onClick={clearSelection} className={`${iconButton} absolute right-1 top-1 size-9`}
@@ -489,7 +489,7 @@ export default function SkyViewerPage() {
             )}
           </div>
 
-          <div id="sky-time-controls" className={`${chromeClass} ${chromeHit} mx-auto w-full max-w-3xl rounded-xl border border-space-border bg-space-panel/95 px-3 py-2 sm:px-4`} {...chromeEvents}>
+          <div id="sky-time-controls" data-tutorial-anchor="skyTime" className={`${chromeClass} ${chromeHit} mx-auto w-full max-w-3xl rounded-xl border border-space-border bg-space-panel/95 px-3 py-2 sm:px-4`} {...chromeEvents}>
             {mode === 'pan' && <div className="mb-1.5 flex flex-wrap justify-between gap-x-4 border-b border-space-border pb-1.5 text-xs text-slate-400">
               <span className="tabular-nums">
                 {t('chart.azimuth')} {safeLook.azDeg.toFixed(0)}° · {t('chart.altitude')}{' '}

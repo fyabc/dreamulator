@@ -23,9 +23,18 @@
   justify-content: space-between;
   align-items: baseline;
   font-size: 0.94rem;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
 }
 
-.workflow-guide-heading span {
+.workflow-guide-grip {
+  flex-shrink: 0;
+  color: #7fa7a0;
+  letter-spacing: -0.15em;
+}
+
+.workflow-guide-heading > span:not(.workflow-guide-grip) {
   flex-shrink: 0;
   color: #a4c4be;
   font-size: 0.75rem;

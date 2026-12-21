@@ -165,7 +165,7 @@ export default function RefinementRepoPanel({
   const conditionStale = requestedConditioning?.stale ?? false
 
   return (
-    <div className="space-y-2 text-xs text-gray-300">
+    <div data-tutorial-anchor="repoPanel" className="space-y-2 text-xs text-gray-300">
       <div className="flex items-center justify-between gap-2">
         <span className="atlas-parameter-heading font-medium text-gray-100">{t('title')}</span>
         <span className="flex items-center gap-2">

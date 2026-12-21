@@ -160,6 +160,14 @@ function RegionWindowForm({ initial, radiusKm, selectedPoint, pickedPoint, onMov
         <input className={inputClass} type="number" step="any" value={spanKmY} placeholder={spanKm}
           title={t('regionWindow.hint.spanY')} onChange={(event) => setSpanKmY(event.target.value)} />
       </label>
+      <button type="button" data-tutorial-anchor="regionPreset" className={buttonClass}
+        title={t('regionWindow.hint.useSample')} onClick={() => {
+          setLat('24.1')
+          setLon('121.45')
+          setSpanKm('60')
+          setSpanKmY('')
+          setInvalid(false)
+        }}>{t('regionWindow.useSample')}</button>
       <span title={t(selectedPoint ? 'regionWindow.hint.usePoint' : 'regionWindow.hint.needsPoint')}>
         <button type="button" className={`${buttonClass} disabled:pointer-events-none disabled:opacity-50`}
           disabled={!selectedPoint} onClick={() => {

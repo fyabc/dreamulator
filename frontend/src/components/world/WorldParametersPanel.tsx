@@ -5,6 +5,7 @@ import { api, ApiError } from '../../api/client'
 import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
 import { isStaticMode } from '../../api/mode'
 import { validPlanetValues, worldParametersKey, type PlanetValues, type WorldParameters, type WorldParameterUpdate, type WorldPlanet } from '../../api/worldParameters'
+import { resolveParameterText } from '../../api/parameterRegistry'
 import { projectKey } from '../../projects/projectStore'
 import AtlasIcon from '../AtlasIcon'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
@@ -210,6 +211,9 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
           </div>
         </ParameterRow>
       </div>
+      {editor.draft !== null && value.trim() === '' && <p role="alert" className="text-sm text-amber-200">
+        {t('parameters.emptyValue')}
+      </p>}
       <EditorActions editor={editor} locked={locked} details={details} />
     </form>
   )
@@ -223,14 +227,16 @@ function PlanetEditor({ world, branch, settings, workspaceKey, reportDraft, lock
   const draftCount = Object.entries(editor.draft?.values ?? {}).filter(([key, value]) => value !== String(settings[key as keyof PlanetValues])).length
   useEffect(() => { reportDraft('browser-planet', draftCount) }, [draftCount, reportDraft])
   const fields = ['rotation_period_days', 'albedo'] as const
+  const parameterText = (field: keyof PlanetValues, part: 'label' | 'help') =>
+    resolveParameterText(`planet.${field}`, part, key => i18n.exists(key, { ns: 'map' }), key => t(`map:${key}`))
   const value = (field: keyof PlanetValues) => editor.draft?.values[field] ?? String(settings[field])
   const values = { rotation_period_days: Number(value('rotation_period_days')), albedo: Number(value('albedo')) }
   const invalid = (field: keyof PlanetValues) => value(field) === '' || !validPlanetValues({ ...settings, [field]: values[field] })
   const changedFields = fields.filter(field => value(field) === '' || values[field] !== settings[field])
   useReportParameterDraft('astronomy', changedFields.length && editor.revision ? {
     kind: 'browser-planet', storageKey, revision: editor.revision, valid: !settings.read_only && !editor.changedElsewhere && !changedFields.some(invalid),
-    changes: changedFields.map(field => ({ key: field, label: t(`parameters.planet.${field}.label`),
-      before: settings[field], after: value(field) !== '' && Number.isFinite(values[field]) ? values[field] : null })),
+    changes: changedFields.map(field => ({ key: field, label: parameterText(field, 'label'),
+      before: settings[field], after: value(field).trim() !== '' && Number.isFinite(values[field]) ? values[field] : null })),
   } : null)
   const canSave = !locked && fields.every(field => value(field) !== '') && validPlanetValues(values) &&
     fields.some(field => values[field] !== settings[field]) && !editor.changedElsewhere && !editor.save.isPending
@@ -245,8 +251,8 @@ function PlanetEditor({ world, branch, settings, workspaceKey, reportDraft, lock
     <section aria-labelledby="world-planet-title" className="space-y-2">
       <ParameterHeading id="world-planet-title" title={title} context={context} status={status && t(status)} />
       <div className={rowsClass}>
-        {fields.map(field => <ParameterRow key={field} id={`world-planet-${field}`} label={t(`parameters.planet.${field}.label`)}
-          help={t(`parameters.planet.${field}.help`)} restriction={restriction}
+        {fields.map(field => <ParameterRow key={field} id={`world-planet-${field}`} label={parameterText(field, 'label')}
+          help={parameterText(field, 'help')} restriction={restriction}
           value={settings[field].toLocaleString(i18n.resolvedLanguage, { maximumSignificantDigits: 10 })}
           hint={field === 'rotation_period_days' ? t('parameters.planet.rotation_period_days.unit') : undefined} />)}
       </div>
@@ -263,8 +269,8 @@ function PlanetEditor({ world, branch, settings, workspaceKey, reportDraft, lock
       <WorkspaceSaveButton host={saveHost} form={formId} busy={editor.save.isPending} enabled={canSave} />
       <ParameterHeading id="world-planet-title" title={title} context={context} />
       <div className={rowsClass}>
-        {fields.map(field => <ParameterRow key={field} id={`world-planet-${field}`} label={t(`parameters.planet.${field}.label`)}
-          help={t(`parameters.planet.${field}.help`)} hint={t(`parameters.planet.${field}.constraint`)} modified={changedFields.includes(field)}>
+        {fields.map(field => <ParameterRow key={field} id={`world-planet-${field}`} label={parameterText(field, 'label')}
+          help={parameterText(field, 'help')} hint={t(`parameters.planet.${field}.constraint`)} modified={changedFields.includes(field)}>
           <input id={`world-planet-${field}`} type="number" required step="any" min={0}
             max={field === 'albedo' ? 1 : undefined} value={value(field)} disabled={locked || editor.save.isPending}
             aria-describedby={`world-planet-${field}-hint world-planet-${field}-help`} className={inputClass}
@@ -273,6 +279,9 @@ function PlanetEditor({ world, branch, settings, workspaceKey, reportDraft, lock
             onChange={event => editor.change(field, event.target.value)} />
         </ParameterRow>)}
       </div>
+      {fields.some(field => changedFields.includes(field) && value(field).trim() === '') && <p role="alert" className="text-sm text-amber-200">
+        {t('parameters.emptyValue')}
+      </p>}
       <EditorActions editor={editor} locked={locked} details={details} />
     </form>
   )
@@ -287,7 +296,7 @@ export default function WorldParametersPanel({ world, branch, section, workspace
   const editable = Boolean(query.data?.revision || query.data?.planet?.revision)
   const readOnly = query.data?.read_only
   return (
-    <section className="atlas-parameter-text space-y-3">
+    <section data-tutorial-anchor="parameterFields" className="atlas-parameter-text space-y-3">
       <header className="space-y-1">
         {query.data && <p className="max-w-prose text-gray-300">
           {t(editable ? (isStaticMode() ? 'parameters.browser' : 'parameters.intro') :

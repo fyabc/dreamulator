@@ -13,8 +13,18 @@
   "complete": "Tutorial complete",
   "chapterCount": "Part {{chapter}} of {{total}}",
   "chapters": {
-    "local": { "1": "Import and build a world", "2": "Explore the map and climate", "3": "Refine a region", "4": "Back up the whole world" },
-    "browser": { "1": "Import and build a browser world", "2": "Explore the map and climate", "3": "Refine a region", "4": "Back up the whole world" }
+    "local": {
+      "1": "Import and build a world",
+      "2": "Explore the map and climate",
+      "3": "Refine a region",
+      "4": "Back up the whole world"
+    },
+    "browser": {
+      "1": "Import and build a browser world",
+      "2": "Explore the map and climate",
+      "3": "Refine a region",
+      "4": "Back up the whole world"
+    }
   },
   "return": {
     "default": "Your progress is saved. Return to this step whenever you’re ready.",
@@ -27,20 +37,20 @@
     "configureBrowser": "Check the elevation range, name the world, and save it in this browser. The full pipeline build (astronomy, terrain, climate, ecology, and civilization) and terrain refinement run in this browser; climate branches and official branch management need the local app.",
     "parameters": "Open Edit parameters in the world's sidebar, then check the grid size under Terrain.",
     "parametersMenu": "Open the menu and find Edit parameters under the current world.",
-    "build": "You can keep the default of 18,432 spherical cells. Save any changes before selecting Build.",
+    "build": "The default is 200,000 spherical cells. Save any changes before selecting Build.",
     "building": "Wait for the layers to finish building before opening the map. You can leave this page in the meantime.",
     "browserBuild": "Select Build. The browser runs the pipeline and saves every layer's results; keep the page open while it runs.",
-    "map": "Your world is built. Open the map to see the official temperature layer.",
-    "monthly": "Switch to Monthly on the right and select a bar to see that month. If the climate layer is not active, choose Temperature in the layers panel first.",
+    "map": "Your world is built. Open the global map to inspect its layers.",
+    "monthly": "Switch to Monthly in the top bar or the right time control and click a bar to see that month.",
     "climate": "Open the Lab from the map toolbar. Edit settings in their groups if needed, then click Start. Open Region refinement when ready.",
-    "region": "Open Region refinement and pick a place to inspect in greater detail.",
-    "regionForm": "Set a centre and side length, then move to the selection. On the Earth sample, try 24.1° N, 121.45° E and 150 km.",
-    "regionOpen": "Open the regional map. Refinement will use the source elevations and the current climate.",
-    "regionTools": "Select Refine terrain in the bottom left to see the device and refinement options.",
-    "refine": "Expand Generate refined terrain and check the input and output scales.",
-    "browserRefine": "Expand Generate refined terrain and check the input and output scales.",
-    "refineRun": "Choose redraw or blend, check the scale, then start refinement. The first run may need to prepare the model.",
-    "browserRefineRun": "Check the refinement method and scale, then select Start refinement. This needs a WebGPU browser; the first run downloads the terrain model and only the selected region is processed.",
+    "region": "Open Region refinement in the top bar and pick a place to inspect in greater detail.",
+    "regionForm": "Set a centre and side length, then choose Move to selection. With the Earth sample, choose Use sample to fill 24.1° N, 121.45° E and a 60 km side automatically.",
+    "regionOpen": "Open the regional map. Use the source switch in its top bar for truth, conditioning or the 90m/30m refined tiers; refinement uses this source elevation and the current climate.",
+    "regionTools": "Choose Refine terrain at the upper right to see the device and refinement options.",
+    "refine": "Expand Refinement settings and check the method, output tier and scale.",
+    "browserRefine": "Expand Refinement settings and check the method, output tier and scale.",
+    "refineRun": "Choose redraw from the input field or Blend, check the output tier, then start refinement. The first run may need to prepare the model.",
+    "browserRefineRun": "Check the method and output tier, then select Start refinement. If Method shows Choose, pick Redraw from the input field or Blend first; for a larger selection, switching the output tier to 90m is much faster. This needs a WebGPU browser; the first run downloads the terrain model and only the selected region is processed.",
     "browserSave": "When refinement finishes, select Save result to store it back in the world.",
     "refining": "The terrain tools show progress and let you cancel. On success, the result is saved as a region pack.",
     "regionResult": "The region pack is saved. Open the result to compare the original and refined terrain.",
@@ -48,6 +58,69 @@
     "snapshot": "Download the world backup. It includes settings, layers, branches and saved region packs.",
     "browserMap": "Open the global map to inspect the imported elevation and the built layers.",
     "browserBackup": "Download the world backup. You can import it from the world list in another browser.",
-    "done": "The download has started. Your work stays where you saved it. Keep exploring, or restart the tutorial from Help."
-  }
+    "done": "The download has started. Your work stays where you saved it. Keep exploring, or restart the tutorial from Help.",
+    "temperature": "Expand the Climate group in the left layer panel, then choose Temperature to view the official climate layer.",
+    "climateBrowser": "Open the Lab from the map toolbar to run and save a quick climate trial. A built browser world can refine directly; an unbuilt world needs a saved trial opened before region refinement."
+  },
+  "previous": "Previous",
+  "next": "Next",
+  "finish": "Finish",
+  "stepCount": "Step {{current}} of {{total}}",
+  "topics": {
+    "start": "Start",
+    "complete": "This topic tutorial is complete. Keep exploring, or reopen another topic from Help.",
+    "settlements": {
+      "title": "Settlements and deep links",
+      "summary": "Open the settlement layer, learn the tiers, function filters and labels, then jump straight to one settlement with a link.",
+      "steps": {
+        "layer": "Open the Settlements layer in the Civilization group of the layer panel. Marker shapes and sizes show the tier; the slider beside the layer controls overlay opacity.",
+        "filters": "Under the settlement layer, choose the minimum shown tier, filter by administration, port, agriculture and mining, and turn on Labels. These settings are shared by the 2D map, globe and region map.",
+        "deepLink": "A settlement parameter in the link selects and centres that settlement. Clicking a marker also updates the address bar, and the right panel shows population, water source, hinterland and supported population."
+      }
+    },
+    "layers": {
+      "title": "Layered map and inspector",
+      "summary": "Learn the layer groups and main layer, switch between 2D and 3D, and read cell and monthly values from the inspector.",
+      "steps": {
+        "panel": "The left layer panel groups layers by discipline. Only one thematic main layer is shown at a time; overlay layers marked with an eye icon can be toggled and faded independently.",
+        "switch": "Expand the Climate group in the left layer panel and choose another thematic layer, such as Köppen climate classes. The Flat / Globe switch in the top bar changes between 2D and 3D while sharing layers, time and inspector state.",
+        "inspector": "Hover over the map or click a cell to read its coordinates, elevation, climate and civilization fields in the right inspector. Clicking a cell locks the selection.",
+        "time": "Switch to Monthly in the top bar or the right time control. On a monthly-capable layer such as Temperature, click a month bar or a cell to compare months, then switch back to Annual."
+      }
+    },
+    "branches": {
+      "title": "Branches and parameters",
+      "summary": "Understand what branches do, edit inputs in the parameter panel, and keep a comparison direction with Save as branch.",
+      "steps": {
+        "context": "The branch selector in the world bar switches between the current parent world and its branches. A branch forks at one layer; later layers follow the branch and earlier layers are inherited from upstream.",
+        "parameters": "Open Edit parameters from the sidebar and inspect the Astronomy, Terrain and Climate groups. The panel marks editable, inherited, read-only reference, earlier-layer fork and not-set states; save changes with Save parameters at the top of the panel.",
+        "saveAsBranch": "To keep a comparison set of inputs, choose Save as branch in the top bar. The dialog lists current drafts and starts the new branch at the earliest affected layer; in the local app the parameter drafts are written into the new branch.",
+        "saveAsBranchBrowser": "Published worlds on the static site are read-only, so Save as branch is not available here. Create a browser world under New world, then edit and save its inputs under Edit parameters.",
+        "existingBranch": "Switch to the Earth climate-dev branch and open Edit parameters to see inherited upstream values and fork-layer restrictions. Returning to the base world keeps its values; branch changes affect only that branch and its downstream layers.",
+        "existingBranchBrowser": "Switch to the Earth climate-dev branch and open Edit parameters to see the inherited state and read-only notices preserved on the static site. To edit inputs, create your own browser world."
+      }
+    },
+    "refinement": {
+      "title": "Region refinement and repository",
+      "summary": "Select a region on the global map, learn the precision tiers on the region map, refine terrain and inspect the global refinement repository.",
+      "steps": {
+        "selection": "Choose Region refinement in the top bar of the global map, enter the centre latitude and longitude and the side length, or choose Use sample to fill a centre and 60 km side automatically, then choose Move to selection. Once the frame is placed, choose View region to open the region map.",
+        "open": "The source switch in the region map top bar selects the precision tier: truth, conditioning or saved 90m/30m refined tiles. Choose Refine terrain at the upper right to open the refinement panel.",
+        "refine": "Expand Refinement settings, choose a method (redraw from the input field or blend) and an output tier, then start refinement. Switching the output tier to 90m is much faster for a larger selection; Start refinement stays disabled while the method is unset. The local app uses the local graphics card; the static site runs browser refinement, which needs WebGPU and downloads the model on first use.",
+        "repo": "Choose Global refinement repo in the top bar to inspect tile and conditioning status by tier. Stale tiles are marked on the Tiles tab and cannot be jumped to; clear stale tiles there or rebuild conditioning on the Conditioning tab."
+      }
+    },
+    "explorer": {
+      "title": "Explorer and sky view",
+      "summary": "Move across space, orbit and ground scales in the seamless explorer, then open the sky view to observe the same world's sky.",
+      "steps": {
+        "explore": "The explorer uses one continuous camera across space, orbit, flight and ground. Scroll to zoom and drag to turn; the toolbar offers First person, Orbit, Land, Place info, Sky time and Refinement repo as the scale changes.",
+        "exploreTools": "In orbit or flight mode choose Land to reach the ground. Place info shows terrain and climate at the current place, Sky time sets the sky instant, and Refinement repo lists refined tiles you can jump to.",
+        "sky": "The sky view shows the sky from the current observer. Drag to turn and scroll to zoom; the Observer and Display dialogs at the upper left adjust location, coordinate grids, constellation culture and panels.",
+        "skyPanels": "Click a star or solar-system body to open its info panel. The Rise/set almanac and Below horizon panels list rise and set times and bodies below the horizon. Observation parameters stay in the address bar so the same sky can be shared."
+      }
+    }
+  },
+  "minimize": "Minimize",
+  "dragHint": "Drag the title to move the tutorial panel"
 }

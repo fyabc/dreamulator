@@ -104,7 +104,7 @@ export default function RegionMapWorkspace({ children, layers, tools, repository
       )}
       <div className="relative isolate flex min-h-0 flex-1">
         {!cleanMode && layers && !leftPanelCollapsed && (
-          <div className="hidden w-48 shrink-0 overflow-y-auto border-r border-space-border bg-space-panel lg:block">
+          <div data-tutorial-anchor="layerPanel" className="hidden w-48 shrink-0 overflow-y-auto border-r border-space-border bg-space-panel lg:block">
             <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
             <div className="space-y-4 p-3">{layers}</div>
           </div>

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { guideForRoute, markMilestone, observeTutorialRoute, type TutorialProgress } from './tutorialProgress'
+import enTutorial from '../i18n/locales/en/tutorial.json'
+import zhTutorial from '../i18n/locales/zh-CN/tutorial.json'
+import { guideForRoute, markMilestone, observeTutorialRoute, startTopicTour, stepTopicTour, type TutorialProgress } from './tutorialProgress'
+import { TOPIC_TOURS, topicStepRoute, topicTourDef, type TopicTour } from './tutorialTopics'
+
+function lookup(document: unknown, path: string) {
+  let node: unknown = document
+  for (const part of path.split('.')) {
+    if (!node || typeof node !== 'object') return undefined
+    node = (node as Record<string, unknown>)[part]
+  }
+  return node
+}
 
 const world = 'guide-earth'
 const planet = 'planet_terra'
@@ -27,7 +39,10 @@ describe('workflow tutorial', () => {
     expect(map.step).toBe('map')
     expect(guideForRoute(map, overviewPath, '')).toMatchObject({ anchors: ['browserMap', 'map'], chapter: 2 })
     expect(observeTutorialRoute(map, mapPath, '?creation=1')).toBe(map)
-    const monthly = observeTutorialRoute(map, mapPath, '?layer=temperature')
+    const temperature = observeTutorialRoute(map, mapPath, '?layer=temperature')
+    expect(temperature).toMatchObject({ planet, step: 'temperature' })
+    expect(guideForRoute(temperature, mapPath, '').anchors).toEqual(['layer-temperature', 'layer-group-climate'])
+    const monthly = observeTutorialRoute(temperature, mapPath, '?layer=temperature')
     expect(monthly).toMatchObject({ planet, step: 'monthly' })
     expect(guideForRoute(monthly, mapPath, '').anchors).toEqual(['monthly'])
     const climate = observeTutorialRoute(monthly, mapPath, '?layer=temperature&monthly=1')
@@ -39,7 +54,7 @@ describe('workflow tutorial', () => {
     expect(markMilestone(climate, { type: 'labOpened', world }).step).toBe('region')
     const region = markMilestone(climate, { type: 'forked', world, planet, base: null, branch })
     expect(region).toMatchObject({ step: 'region', branch })
-    expect(guideForRoute(region, mapPath, '').anchors).toEqual(['regionOpen', 'regionForm', 'region'])
+    expect(guideForRoute(region, mapPath, '').anchors).toEqual(['regionPreset', 'regionForm', 'regionOpen', 'region'])
     expect(observeTutorialRoute(region, '/packs', regionSearch.replace(branch, 'other'))).toBe(region)
     const refine = observeTutorialRoute(region, '/packs', regionSearch)
     expect(refine).toMatchObject({ step: 'refine', region: regionSearch })
@@ -62,7 +77,9 @@ describe('workflow tutorial', () => {
     expect(markMilestone(build, { type: 'built', world, branch })).toBe(build)
     const built = markMilestone(build, { type: 'built', world })
     expect(built.step).toBe('map')
-    const monthly = observeTutorialRoute(built, mapPath, '')
+    const temperature = observeTutorialRoute(built, mapPath, '')
+    expect(temperature).toMatchObject({ step: 'temperature', planet })
+    const monthly = observeTutorialRoute(temperature, mapPath, '?layer=temperature')
     expect(monthly).toMatchObject({ step: 'monthly', planet })
     const climate = markMilestone(monthly, { type: 'monthly', world })
     expect(climate.step).toBe('climate')
@@ -82,5 +99,98 @@ describe('workflow tutorial', () => {
     expect(guideForRoute(backup, overviewPath, '')).toMatchObject({ active: false, to: `${overviewPath}?tab=data` })
     expect(markMilestone(backup, { type: 'backup', world: 'other' })).toBe(backup)
     expect(markMilestone(backup, { type: 'backup', world }).step).toBe('done')
+  })
+})
+
+
+describe('topic tutorials', () => {
+  it('defines short topic tours with stable routes and anchors', () => {
+    for (const tour of TOPIC_TOURS) {
+      const definition = topicTourDef(tour)
+      expect(definition.world).toBeTruthy()
+      expect(definition.planet).toBeTruthy()
+      expect(definition.steps.length).toBeGreaterThanOrEqual(3)
+      expect(new Set(definition.steps.map(step => step.id)).size).toBe(definition.steps.length)
+      for (const step of definition.steps) {
+        expect(step.anchors.length).toBeGreaterThan(0)
+        expect(step.hintKey).toBeTruthy()
+        expect(topicStepRoute(step).startsWith(step.path)).toBe(true)
+      }
+      const progress = startTopicTour(tour, 'local')
+      expect(progress).toMatchObject({ flow: 'local', tour, step: definition.steps[0].id,
+        world: definition.world, planet: definition.planet })
+      const guide = guideForRoute(progress, '/help', '')
+      expect(guide).toMatchObject({ active: false, to: topicStepRoute(definition.steps[0]),
+        titleKey: `topics.${tour}.title`, stepIndex: 0, stepCount: definition.steps.length })
+      expect(guide.chapter).toBeUndefined()
+    }
+  })
+
+  it('walks a topic tour with next/previous and completes it', () => {
+    let progress = startTopicTour('settlements', 'local')
+    const definition = topicTourDef('settlements')
+    expect(guideForRoute(progress, definition.steps[0].path, '?layer=settlements')).toMatchObject({
+      active: true, anchors: ['layer-settlements', 'layerPanel'], hintKey: 'topics.settlements.steps.layer',
+    })
+    const first = progress
+    progress = stepTopicTour(progress, 1)
+    expect(progress.step).toBe(definition.steps[1].id)
+    expect(stepTopicTour(progress, -1)).toMatchObject({ step: first.step })
+    const deepLink = stepTopicTour(progress, 1)
+    expect(deepLink.step).toBe('deepLink')
+    expect(guideForRoute(deepLink, definition.steps[2].path,
+      '?layer=settlements&settlement=settlement_c124018')).toMatchObject({ active: true, hintKey: 'topics.settlements.steps.deepLink' })
+    const done = stepTopicTour(deepLink, 1)
+    expect(done.step).toBe('done')
+    expect(stepTopicTour(done, 1)).toBe(done)
+    expect(guideForRoute(done, definition.steps[2].path, '')).toMatchObject({
+      active: true, anchors: [], hintKey: 'topics.complete', stepId: 'done',
+    })
+    expect(markMilestone(deepLink, { type: 'built', world: 'demo' })).toBe(deepLink)
+    expect(observeTutorialRoute(deepLink, '/worlds/demo/map/satellite_demo', '?layer=settlements')).toBe(deepLink)
+  })
+
+  it('matches routes with extra query parameters and rejects other targets', () => {
+    const progress = { ...startTopicTour('refinement', 'local'), step: 'open' }
+    const step = topicTourDef('refinement').steps.find(item => item.id === 'open')!
+    expect(guideForRoute(progress, '/packs', '?world=demo&planet=satellite_demo&window=0,0,60&radius=6817&tier=90m'))
+      .toMatchObject({ active: true, hintKey: 'topics.refinement.steps.open' })
+    expect(guideForRoute(progress, '/packs', '?world=demo&planet=other&window=0,0,60').active).toBe(false)
+    expect(guideForRoute(progress, '/worlds/demo/map/satellite_demo', '?window=0,0,60').active).toBe(false)
+    expect(topicStepRoute(step)).toContain('window=0%2C0%2C60')
+  })
+
+  it('uses browser-specific guidance for branch tutorials', () => {
+    const local = { ...startTopicTour('branches', 'local'), step: 'saveAsBranch' }
+    const browser = { ...startTopicTour('branches', 'browser'), step: 'saveAsBranch' }
+    expect(guideForRoute(local, '/help', '').hintKey).toBe('topics.branches.steps.saveAsBranch')
+    expect(guideForRoute(browser, '/help', '').hintKey).toBe('topics.branches.steps.saveAsBranchBrowser')
+    const existing = { ...startTopicTour('branches', 'browser'), step: 'existingBranch' }
+    expect(guideForRoute(existing, '/help', '').hintKey).toBe('topics.branches.steps.existingBranchBrowser')
+  })
+
+  it('has zh-CN and en strings for every topic and step', () => {
+    for (const locale of [zhTutorial, enTutorial]) {
+      for (const key of ['previous', 'next', 'finish', 'stepCount', 'topics.start', 'topics.complete']) {
+        const value = lookup(locale, key)
+        expect(typeof value, key).toBe('string')
+        expect((value as string).trim().length, key).toBeGreaterThan(0)
+      }
+      for (const tour of TOPIC_TOURS as readonly TopicTour[]) {
+        for (const key of [`topics.${tour}.title`, `topics.${tour}.summary`]) {
+          const value = lookup(locale, key)
+          expect(typeof value, key).toBe('string')
+          expect((value as string).trim().length, key).toBeGreaterThan(0)
+        }
+        for (const step of topicTourDef(tour).steps) {
+          for (const key of [step.hintKey, step.hintBrowserKey].filter((value): value is string => Boolean(value))) {
+            const value = lookup(locale, key)
+            expect(typeof value, key).toBe('string')
+            expect((value as string).trim().length, key).toBeGreaterThan(0)
+            expect(value as string, key).not.toContain('parameterLab')
+          }
+        }
+      }
+    }
   })
 })

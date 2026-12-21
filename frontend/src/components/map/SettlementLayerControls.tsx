@@ -17,7 +17,7 @@ export default function SettlementLayerControls({ disabled = false }: { disabled
   const labels = useMapDisplaySettings((state) => state.settlementLabels)
   const setLabels = useMapDisplaySettings((state) => state.setSettlementLabels)
   return (
-    <div className="space-y-1.5" data-testid="settlement-layer-controls">
+    <div className="space-y-1.5" data-testid="settlement-layer-controls" data-tutorial-anchor="settlementControls">
       <select
         value={minTier}
         disabled={disabled}

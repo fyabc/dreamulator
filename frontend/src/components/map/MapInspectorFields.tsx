@@ -8,7 +8,7 @@ export function MapInspectorPane({ children, header, footer, panelRef, labelledB
   children: ReactNode; footer?: ReactNode; panelRef?: Ref<HTMLElement>; labelledBy?: string
   header?: ReactNode; className?: string
 }) {
-  return <aside ref={panelRef} aria-label={labelledBy} className={`min-h-0 flex-col ${className}`}>
+  return <aside ref={panelRef} aria-label={labelledBy} data-tutorial-anchor="inspector" className={`min-h-0 flex-col ${className}`}>
     {header && <div className="shrink-0">{header}</div>}
     <div className="min-h-0 flex-1 overflow-y-auto p-3">{children}</div>
     {footer}

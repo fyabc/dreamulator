@@ -6,6 +6,7 @@ import { HELP_SECTIONS, type HelpSection } from '../components/map/helpContent'
 import { isStaticMode } from '../api/mode'
 import { temperatureSampleOrigins, temperatureTrialMapPath } from '../playground/temperatureDraft'
 import { TutorialEntry } from '../tutorial/WorkflowTutorial'
+import { TOPIC_TOURS } from '../tutorial/tutorialTopics'
 
 const startId = 'start'
 
@@ -29,6 +30,7 @@ function SectionContent({ section }: { section: HelpSection }) {
 
 function GettingStarted() {
   const { t } = useTranslation('help')
+  const { t: tutorialT } = useTranslation('tutorial')
   const mode = isStaticMode() ? 'static' : 'local'
   const entry = mode === 'static' ? '/worlds' : '/import'
   const steps = [
@@ -42,6 +44,21 @@ function GettingStarted() {
       <h1 id={`help-heading-${startId}`} tabIndex={-1} className="text-3xl font-semibold tracking-tight text-gray-100">{t('start.title')}</h1>
       <p className="mt-3 leading-relaxed text-gray-300">{t(`start.${mode}.intro`)}</p>
       <TutorialEntry restart />
+      <div className="mt-5 space-y-3 border-t border-space-border pt-4">
+        <div>
+          <h2 className="text-base font-semibold text-gray-100">{t('start.topicsTitle')}</h2>
+          <p className="mt-1 text-sm leading-relaxed text-gray-300">{t('start.topicsIntro')}</p>
+        </div>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {TOPIC_TOURS.map(tour => (
+            <li key={tour} className="flex flex-col gap-1 rounded border border-space-border p-3">
+              <p className="font-semibold text-gray-100">{tutorialT(`topics.${tour}.title`)}</p>
+              <p className="text-sm leading-relaxed text-gray-300">{tutorialT(`topics.${tour}.summary`)}</p>
+              <TutorialEntry tour={tour} />
+            </li>
+          ))}
+        </ul>
+      </div>
       <ol className="mt-5 list-decimal space-y-4 pl-5 marker:font-semibold marker:text-neon-cyan">
         {steps.map(({ key, to }) => (
           <li key={key} className="pl-1">

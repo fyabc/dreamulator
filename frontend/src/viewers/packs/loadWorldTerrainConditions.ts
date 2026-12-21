@@ -1,5 +1,7 @@
 import { api } from '../../api/client'
+import { isStaticMode } from '../../api/mode'
 import type { WorldTerrainInput, WorldTerrainRequest, WorldTerrainSample } from '../../workers/worldTerrainSource.worker'
+import { terrainSourceFromBuildFiles } from './browserBuildTerrainSource'
 import type { PackWindow } from './packCoords'
 import type { TerrainConditionGrid } from './terrainConditions'
 import { decodeWorldTerrainSource } from './worldTerrainSource'
@@ -9,6 +11,17 @@ export type WorldTerrainSelection = { world: string; planet: string; branch: str
 
 export async function fetchWorldTerrainInput(selection: WorldTerrainSelection, signal: AbortSignal): Promise<WorldTerrainInput | null> {
   const { world, planet, branch, browserWorld, climateResult } = selection
+  if (isStaticMode() && !branch) {
+    const { getProject } = await import('../../projects/projectStore')
+    const project = await getProject(world)
+    if (project && !project.published && project.build) {
+      const input = await terrainSourceFromBuildFiles(project.build.files, planet)
+      if (input) {
+        signal.throwIfAborted()
+        return input
+      }
+    }
+  }
   let packet: Blob | null
   let png: WorldTerrainRequest['png']
   if (browserWorld) {

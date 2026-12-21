@@ -288,7 +288,7 @@
       "intro": "Explore published worlds, create and build a browser world (astronomy, terrain, climate, ecology, and civilization), or save your own regional elevation in this browser.",
       "first": {
         "action": "Open the worlds list",
-        "description": "Choose a published world to open its map. To work with your own regional heightmap, create a browser world and import the source under World data."
+        "description": "Choose a published world to open its map, or create a browser world from a template or heightmap under New world, then build and inspect its layers in the browser."
       },
       "second": {
         "action": "Choose a region on the global map",
@@ -299,7 +299,9 @@
         "description": "When the region page offers browser refinement, generate a result and compare it with the source before saving or downloading it. The original elevation remains available without refinement."
       },
       "backup": "Before switching devices, export a browser data archive from World data and import it from the worlds list on the other device. The archive does not include published maps or cached models."
-    }
+    },
+    "topicsTitle": "Learn by topic",
+    "topicsIntro": "Short tutorials point to real controls in the current interface and keep progress in this tab; exit at any time and reopen them from Help."
   },
   "section": {
     "cli": {

@@ -171,15 +171,35 @@ def _param_editable(
     value: Any,
     fork_layer: Layer | None,
 ) -> tuple[bool, str | None]:
-    if read_only:
-        return False, "read_only"
     if value is None:
         return False, "missing"
+    if read_only:
+        return False, "read_only"
     if fork_layer is not None:
         earliest = min(get_layer_index(layer) for layer in spec.consumers)
         if earliest < get_layer_index(fork_layer):
             return False, "fork"
     return True, None
+
+
+def _is_inherited_path(world_dir: Path, branch: str | None, path: Path | None) -> bool:
+    """True when a branch reads a value from an upstream scope rather than its own dir."""
+    if branch is None or path is None:
+        return False
+    branch_scope = (world_dir / "branches" / branch).resolve()
+    try:
+        path.resolve().relative_to(branch_scope)
+    except ValueError:
+        return True
+    return False
+
+
+def _param_status(editable: bool, reason: str | None, *, inherited: bool) -> str:
+    if reason in {"missing", "read_only", "fork"}:
+        return reason
+    if not editable:
+        return reason or "missing"
+    return "inherited" if inherited else "editable"
 
 
 def read_lab(
@@ -188,6 +208,7 @@ def read_lab(
     planet_id: str | None,
     *,
     read_only: bool,
+    read_only_reason: str | None = None,
 ) -> dict[str, Any]:
     """Read the effective values for one planet and the current revision."""
     resolver = LayerResolver(world_dir, branch)
@@ -213,6 +234,7 @@ def read_lab(
         editable, reason = _param_editable(
             spec, read_only=read_only, value=value, fork_layer=fork_layer
         )
+        inherited = value is not None and _is_inherited_path(world_dir, branch, path)
         parameters.append(
             {
                 "id": spec.id,
@@ -226,6 +248,8 @@ def read_lab(
                 "source": path.relative_to(world_dir).as_posix() if path is not None else None,
                 "editable": editable,
                 "reason": reason,
+                "status": _param_status(editable, reason, inherited=inherited),
+                "inherited": inherited,
             }
         )
     return {
@@ -233,6 +257,7 @@ def read_lab(
         "branch": branch,
         "fork_layer": fork_layer.value if fork_layer is not None else None,
         "read_only": read_only,
+        "read_only_reason": read_only_reason if read_only else None,
         "revision": _revision(effective_paths, world_dir),
         "parameters": parameters,
     }
@@ -448,12 +473,19 @@ def _climate_forcing_path(world_dir: Path, branch: str | None) -> Path | None:
 
 
 def read_climate_lab(
-    world_dir: Path, branch: str | None, planet_id: str | None, *, read_only: bool
+    world_dir: Path,
+    branch: str | None,
+    planet_id: str | None,
+    *,
+    read_only: bool,
+    read_only_reason: str | None = None,
 ) -> dict[str, Any]:
     """Read climate overrides and their revision alongside inherited world inputs."""
     from dreamulator.engine.physical_inputs import load_planets
 
-    state = read_lab(world_dir, branch, planet_id, read_only=read_only)
+    state = read_lab(
+        world_dir, branch, planet_id, read_only=read_only, read_only_reason=read_only_reason
+    )
     planets_path = LayerResolver(world_dir, branch).find_input_file(
         Layer.GEOLOGICAL, "planets.yaml"
     )
@@ -484,15 +516,33 @@ def read_climate_lab(
     for parameter in parameters:
         field = _CLIMATE_PARAMETER_FIELDS[parameter["id"]]
         value = getattr(forcing, field)
+        source_path: Path | None = None
         if value is not None:
             parameter["value"] = value
             assert forcing_path is not None
             parameter["source"] = forcing_path.relative_to(world_dir).as_posix()
+            source_path = forcing_path
         parameter["editable"] = can_write
         parameter["reason"] = (
             None if can_write else "pinned" if pinned else "read_only" if read_only else "fork"
         )
         parameter["consumers"] = [Layer.CLIMATE.value]
+        inherited = parameter["value"] is not None and (
+            _is_inherited_path(world_dir, branch, source_path)
+            if source_path is not None
+            else bool(parameter.get("inherited"))
+        )
+        parameter["inherited"] = inherited
+        reason = parameter["reason"]
+        if parameter["value"] is None:
+            status = "missing"
+        elif reason == "read_only" or read_only:
+            status = "read_only"
+        elif reason in {"pinned", "fork"}:
+            status = reason
+        else:
+            status = "inherited" if inherited else "editable"
+        parameter["status"] = status
     paths = [forcing_path] if forcing_path is not None else []
     if branch is not None:
         paths.append(world_dir / "branches" / branch / "branch.yaml")

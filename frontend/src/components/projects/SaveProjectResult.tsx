@@ -10,7 +10,7 @@ import type { ElevationRaster } from '../../viewers/packs/elevationRaster'
 export const projectButton = 'rounded border border-space-border bg-space-surface px-2 py-1 text-neon-cyan disabled:opacity-50'
 export const projectField = 'min-w-0 rounded border border-space-border bg-space-bg px-2 py-1 text-gray-200'
 
-type Target = { worldId: string } & ({ sourceId: string; branch?: string | null } | {
+type Target = { worldId: string; planet?: string; branch?: string | null } & ({ sourceId: string } | {
   planet: string; branch: string | null; sourceName: string; raster: ElevationRaster; frame: ElevationFrame;
   browserWorld?: true; climateResult?: string
 })
@@ -31,8 +31,8 @@ export default function SaveProjectResult({ target, result }: { target: Target; 
     return output.id
   }, onSuccess: () => {
     void queryClient.invalidateQueries({ queryKey: projectsKey })
-    if ('planet' in target && target.browserWorld) {
-      tutorialMilestone({ type: 'regionResult', world: target.worldId, planet: target.planet, branch: target.branch })
+    if (target.planet) {
+      tutorialMilestone({ type: 'regionResult', world: target.worldId, planet: target.planet, branch: target.branch ?? null })
     }
   } })
 

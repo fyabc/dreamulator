@@ -1,16 +1,26 @@
 import { create } from 'zustand'
 import { isStaticMode } from '../api/mode'
+import {
+  isTopicTour,
+  topicStep,
+  topicStepHintKey,
+  topicStepMatches,
+  topicStepRoute,
+  topicTourDef,
+  type TopicTour,
+  type TutorialFlow,
+  type TutorialTour,
+} from './tutorialTopics'
 
 export const tutorialStartPath = '/new-world?start=heightmap'
 const storageKey = `dreamulator-workflow-tutorial-v2:${isStaticMode() ? 'browser' : 'local'}`
-const steps = ['source', 'parameters', 'build', 'map', 'monthly', 'climate', 'region', 'refine', 'backup',
-  'done'] as const
+const workflowSteps = ['source', 'parameters', 'build', 'map', 'temperature', 'monthly', 'climate', 'region',
+  'refine', 'backup', 'done'] as const
 
-type Step = typeof steps[number]
-type Flow = 'local' | 'browser'
 export type TutorialProgress = {
-  flow: Flow
-  step: Step
+  flow: TutorialFlow
+  tour?: TutorialTour
+  step: string
   world?: string
   planet?: string
   branch?: string
@@ -25,10 +35,25 @@ type Milestone =
   | { type: 'monthly' | 'labOpened' | 'parametersOpened' | 'regionOpened'; world: string }
   | { type: 'regionResult'; world: string; planet: string; branch: string | null }
 
+export interface TutorialGuide {
+  tour?: TutorialTour
+  active: boolean
+  to: string
+  anchors: string[]
+  chapter?: number
+  hintKey?: string
+  titleKey?: string
+  stepIndex?: number
+  stepCount?: number
+  stepId?: string
+}
+
 const sameBranch = (left: string | null | undefined, right: string | null | undefined) =>
   (left ?? null) === (right ?? null)
+const isWorkflow = (progress: TutorialProgress) => !progress.tour || progress.tour === 'workflow'
 
 export function markMilestone(progress: TutorialProgress, event: Milestone): TutorialProgress {
+  if (!isWorkflow(progress)) return progress
   if (event.type === 'imported') {
     return progress.step === 'source' ? { flow: progress.flow, world: event.world,
       step: progress.flow === 'browser' ? 'build' : 'parameters' } : progress
@@ -79,6 +104,7 @@ function scope(progress: TutorialProgress, pathname: string, search: string) {
 }
 
 export function observeTutorialRoute(progress: TutorialProgress, pathname: string, search: string): TutorialProgress {
+  if (!isWorkflow(progress)) return progress
   const route = scope(progress, pathname, search)
   if (progress.step === 'parameters' && route.detail && !route.branch && route.query.get('tab') === 'parameters') {
     return { ...progress, step: 'build', muted: false }
@@ -87,6 +113,11 @@ export function observeTutorialRoute(progress: TutorialProgress, pathname: strin
     return { ...progress, step: 'map', planet: route.planet, muted: false }
   }
   if (progress.step === 'map' && route.map && route.planet) {
+    return { ...progress, step: route.query.get('monthly') === '1' ? 'climate' : 'temperature',
+      planet: route.planet, branch: route.branch ?? undefined, muted: false }
+  }
+  if (progress.step === 'temperature' && route.map && route.planet === progress.planet &&
+    sameBranch(route.branch, progress.branch) && route.query.get('layer') === 'temperature') {
     return { ...progress, step: route.query.get('monthly') === '1' ? 'climate' : 'monthly',
       planet: route.planet, branch: route.branch ?? undefined, muted: false }
   }
@@ -101,7 +132,40 @@ export function observeTutorialRoute(progress: TutorialProgress, pathname: strin
   return progress
 }
 
-export function guideForRoute(progress: TutorialProgress, pathname: string, search: string) {
+function topicGuideForRoute(
+  progress: TutorialProgress,
+  tour: TopicTour,
+  pathname: string,
+  search: string,
+): TutorialGuide {
+  const definition = topicTourDef(tour)
+  const titleKey = `topics.${tour}.title`
+  if (progress.step === 'done') {
+    const last = definition.steps[definition.steps.length - 1]
+    return {
+      tour, active: true, to: topicStepRoute(last), anchors: [], hintKey: 'topics.complete', titleKey,
+      stepIndex: definition.steps.length - 1, stepCount: definition.steps.length, stepId: 'done',
+    }
+  }
+  const found = definition.steps.findIndex(step => step.id === progress.step)
+  const index = found >= 0 ? found : 0
+  const step = definition.steps[index]
+  return {
+    tour,
+    active: topicStepMatches(step, pathname, search),
+    to: topicStepRoute(step),
+    anchors: [...step.anchors],
+    hintKey: topicStepHintKey(step, progress.flow),
+    titleKey,
+    stepIndex: index,
+    stepCount: definition.steps.length,
+    stepId: step.id,
+  }
+}
+
+export function guideForRoute(progress: TutorialProgress, pathname: string, search: string): TutorialGuide {
+  const topic = progress.tour && progress.tour !== 'workflow' ? progress.tour : null
+  if (topic) return topicGuideForRoute(progress, topic, pathname, search)
   const route = scope(progress, pathname, search)
   const browser = progress.flow === 'browser'
   const world = `/worlds/${encodeURIComponent(progress.world ?? '')}`
@@ -125,24 +189,60 @@ export function guideForRoute(progress: TutorialProgress, pathname: string, sear
       ? { active: route.detail && !route.branch, to: world, anchors: ['browserBuild'], chapter: 1 }
       : { active: buildVisible && !route.branch, to: world, anchors: ['building', 'build'], chapter: 1 }
     case 'map': return { active: route.detail && !route.branch, to: world, anchors: ['browserMap', 'map'], chapter: 2 }
+    case 'temperature': return { active: tutorialMap, to: stepMap, anchors: ['layer-temperature', 'layer-group-climate'], chapter: 2 }
     case 'monthly': return { active: tutorialMap, to: stepMap, anchors: ['monthly'], chapter: 2 }
     case 'climate': return { active: tutorialMap, to: stepMap, anchors: ['climate'], chapter: 2 }
-    case 'region': return { active: tutorialMap, to: stepMap, anchors: ['regionOpen', 'regionForm', 'region'], chapter: 3 }
+    case 'region': return { active: tutorialMap, to: stepMap, anchors: ['regionPreset', 'regionForm', 'regionOpen', 'region'], chapter: 3 }
     case 'refine': return { active: route.region && !route.query.has('pack'), to: `/packs${progress.region ?? ''}`,
       anchors: ['regionResult', 'browserSave', 'refineRun', 'browserRefineRun', 'browserRefine', 'refine', 'regionTools'], chapter: 3 }
     case 'backup': return browser
       ? { active: route.detail && tab === 'data', to: data, anchors: ['browserBackup'], chapter: 4 }
       : { active: buildVisible, to: world, anchors: ['snapshot'], chapter: 4 }
     case 'done': return { active: true, to: world, anchors: [], chapter: 4 }
+    default: return { active: false, to: tutorialStartPath, anchors: [], chapter: 1 }
   }
+}
+
+export function tutorialFlow(): TutorialFlow {
+  return isStaticMode() ? 'browser' : 'local'
+}
+
+export function startTopicTour(tour: TopicTour, flow: TutorialFlow = tutorialFlow()): TutorialProgress {
+  const definition = topicTourDef(tour)
+  return { flow, tour, step: definition.steps[0].id, world: definition.world, planet: definition.planet }
+}
+
+export function stepTopicTour(progress: TutorialProgress, delta: -1 | 1): TutorialProgress {
+  const topic = progress.tour && progress.tour !== 'workflow' ? progress.tour : null
+  if (!topic) return progress
+  const definition = topicTourDef(topic)
+  if (progress.step === 'done') return progress
+  const found = definition.steps.findIndex(step => step.id === progress.step)
+  const index = found >= 0 ? found : 0
+  const next = index + delta
+  if (next < 0) return progress
+  if (next >= definition.steps.length) return { ...progress, step: 'done', muted: false }
+  return { ...progress, step: definition.steps[next].id, muted: false }
 }
 
 function readProgress(): TutorialProgress | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') as TutorialProgress | null
-    if (!saved || !['local', 'browser'].includes(saved.flow) || !steps.includes(saved.step)) return null
+    if (!saved || !['local', 'browser'].includes(saved.flow)) return null
+    const tour = saved.tour ?? 'workflow'
+    if (tour !== 'workflow' && !isTopicTour(tour)) return null
+    if (typeof saved.step !== 'string') return null
+    if (tour === 'workflow') {
+      if (!(workflowSteps as readonly string[]).includes(saved.step)) return null
+    } else if (saved.step !== 'done' && !topicStep(tour, saved.step)) {
+      return null
+    }
     const isId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value)
-    if (saved.step !== 'source' && !isId(saved.world)) return null
+    if (tour === 'workflow') {
+      if (saved.step !== 'source' && !isId(saved.world)) return null
+    } else if (!isId(saved.world)) {
+      return null
+    }
     if (saved.planet !== undefined && !isId(saved.planet)) return null
     if (saved.branch !== undefined && !isId(saved.branch)) return null
     if (saved.region !== undefined && (typeof saved.region !== 'string' || !saved.region.startsWith('?'))) return null

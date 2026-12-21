@@ -66,7 +66,7 @@ export default function LayerSourceSelect({ model }: { model: LayerSourceModel |
     const only = model.options[0]
     const hint = statusHint(only.id, only.hint)
     return (
-      <div data-layer-source={model.value} role="group" aria-label={t('source.label')} title={hint} className={SHELL}>
+      <div data-layer-source={model.value} data-tutorial-anchor="tierSwitch" role="group" aria-label={t('source.label')} title={hint} className={SHELL}>
         <span title={hint} className={`${ITEM} ${activeTone(only.id, model.failed)}`}>
           {only.label}
         </span>
@@ -75,7 +75,7 @@ export default function LayerSourceSelect({ model }: { model: LayerSourceModel |
   }
 
   return (
-    <div data-layer-source={model.value} role="group" aria-label={t('source.label')} className={SHELL}>
+    <div data-layer-source={model.value} data-tutorial-anchor="tierSwitch" role="group" aria-label={t('source.label')} className={SHELL}>
       {model.options.map(option => {
         const active = option.id === model.value
         const disabled = Boolean(option.disabled) && !active

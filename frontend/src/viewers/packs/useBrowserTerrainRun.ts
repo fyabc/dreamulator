@@ -23,7 +23,7 @@ export type ProgressState = {
 }
 
 export type TerrainRunState = ProgressState | { kind: 'idle' } | { kind: 'cancelled' } |
-  { kind: 'error'; progress: TerrainProgress; deviceLost: boolean } |
+  { kind: 'error'; progress: TerrainProgress; deviceLost: boolean; message: string } |
   { kind: 'completed'; elapsed: number; cacheUnavailable: boolean; repository?: BrowserTerrainResult['repository'] }
 
 export type BrowserTerrainResult = {
@@ -100,7 +100,8 @@ export function useBrowserTerrainRun(active: boolean, scope?: string) {
       if (controller.current === task) {
         if (!task.signal.aborted) console.error('Browser terrain refinement failed', error)
         setState(task.signal.aborted ? { kind: 'cancelled' } : { kind: 'error', progress: latest,
-          deviceLost: error instanceof DOMException && error.name === 'WebGpuDeviceLostError' })
+          deviceLost: error instanceof DOMException && error.name === 'WebGpuDeviceLostError',
+          message: error instanceof Error ? error.message : String(error) })
       }
     } finally {
       if (controller.current === task) {

@@ -343,6 +343,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
               </button>
               <button
                 type="button"
+                data-tutorial-anchor={`layer-group-${g.id}`}
                 onClick={() => toggleCollapse(g)}
                 className="flex-1 text-left text-sm text-gray-300 hover:text-white"
               >
@@ -377,7 +378,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                   // still selectable, and selecting one auto-enables monthly.
                   const dimmed = l.monthlyOnly && !monthlyMode
                   return (
-                    <div key={l.id}><MapLayerRadio name={`${panelId}-${l.kind}`} checked={active} disabled={missing}
+                    <div key={l.id} data-tutorial-anchor={`layer-${l.id}`}><MapLayerRadio name={`${panelId}-${l.kind}`} checked={active} disabled={missing}
                       title={missing && !unavailable?.has(l.id) ? t('panel.layerUnavailable') : t(l.desc)} label={t(l.label)} dimmed={dimmed}
                       onChange={() => selectSlotLayer(l)} onClick={() => { if (active) onChange({ ...state, inspectedLayer: l.id }) }}>
                       {monthBadge(l, dimmed || !active)}
@@ -396,7 +397,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                   if (visible && !l.toggleOnly) lastNonZero.current[l.id] = op
                   const customControl = toggleControls?.(l.id, missing) ?? null
                   return (
-                    <div key={l.id} className={`${missing ? 'opacity-50' : ''}`}>
+                    <div key={l.id} data-tutorial-anchor={`layer-${l.id}`} className={`${missing ? 'opacity-50' : ''}`}>
                       <div className="flex items-center gap-1.5"
                         title={missing ? t('panel.layerUnavailable') : t(l.desc)}>
                         <button

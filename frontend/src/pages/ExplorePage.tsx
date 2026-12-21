@@ -218,8 +218,8 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     <RegionMapWorkspace backTo={backTo} backLabel={t('regionWindow.back')} subtitle={summary}
       title={t('packs.entry.explore')} canRefine={false} inlineTools
       tools={
-        <div className="flex items-center gap-2">
-        <span className="rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400"
+        <div data-tutorial-anchor="exploreTools" className="flex items-center gap-2">
+        <span data-tutorial-anchor="exploreRegime" className="rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400"
           title={t(`explore.regimeHelp.${regime}`)}>
           {t(`explore.regime.${regime}`)}
         </span>
@@ -255,7 +255,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
           </button>
         )}
         {(regime === 'ground' || regime === 'fly') && (
-          <button type="button" aria-expanded={infoOpen}
+          <button type="button" data-tutorial-anchor="explorePlaceInfo" aria-expanded={infoOpen}
             onClick={() => { setInfoOpen(open => !open); setRepoOpen(false); setTimeOpen(false) }}
             title={t('explore.placeInfo.toggleHint')}
             className={`rounded border px-2 py-1 text-xs transition-colors ${
@@ -267,7 +267,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
           </button>
         )}
         {skyPossible && (
-          <button type="button" aria-expanded={timeOpen}
+          <button type="button" data-tutorial-anchor="exploreTime" aria-expanded={timeOpen}
             onClick={() => { setTimeOpen(open => !open); setRepoOpen(false); setInfoOpen(false) }}
             title={t('explore.timeHint')}
             className={`rounded border px-2 py-1 text-xs transition-colors ${
@@ -278,7 +278,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
             {t('explore.time')}
           </button>
         )}
-        <button type="button" aria-expanded={repoOpen}
+        <button type="button" data-tutorial-anchor="exploreRepo" aria-expanded={repoOpen}
           onClick={() => { setRepoOpen(open => !open); setTimeOpen(false); setInfoOpen(false) }}
           title={t('packs.repo.openHint')}
           className={`rounded border px-2 py-1 text-xs transition-colors ${

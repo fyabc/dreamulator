@@ -39,7 +39,7 @@ export default function SettlementInspector({
   const runoff = typeof evidence.runoff_mm === 'number' ? evidence.runoff_mm : null
   const sitePrecision = record.site.precision
   return (
-    <section className="space-y-2 rounded border border-space-border/70 bg-space-panel/40 p-2" data-testid="settlement-inspector">
+    <section className="space-y-2 rounded border border-space-border/70 bg-space-panel/40 p-2" data-testid="settlement-inspector" data-tutorial-anchor="settlementInspector">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold text-neon-cyan" title={name}>{name}</h3>

@@ -82,7 +82,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
       </label>
       {!scope.browserWorld && <>
         <span aria-hidden="true" className="h-3 shrink-0 border-l border-space-border" />
-        <label className="flex min-w-0 items-center gap-1.5" title={scope.branch ? branchOptions.get(scope.branch) || branchName : branchName}>
+        <label data-tutorial-anchor="branchContext" className="flex min-w-0 items-center gap-1.5" title={scope.branch ? branchOptions.get(scope.branch) || branchName : branchName}>
           <span className="hidden shrink-0 text-slate-400 sm:inline">{t('context.branch')}</span>
           {branchOptions.size > 0 ? <select aria-label={t('context.switchBranch')} className={controlClass}
             value={scope.branch ?? ''} onChange={event => changeBranch(event.target.value)}>
@@ -90,7 +90,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
             {[...branchOptions.keys()].map(name => <option key={name} value={name}>{name}</option>)}
           </select> : <span className="truncate text-slate-200">{branchName}</span>}
         </label>
-        {!isStaticMode() && <button ref={branchTrigger} type="button"
+        {!isStaticMode() && <button ref={branchTrigger} type="button" data-tutorial-anchor="branchSave"
           className="atlas-tool-button atlas-lab-button shrink-0 whitespace-nowrap"
           onClick={() => setBranchDialog(true)}>{t('context.saveAsBranch')}</button>}
       </>}

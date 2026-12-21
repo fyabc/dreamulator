@@ -303,6 +303,9 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
             backend={isLocal ? 'local' : 'webgpu'} deviceName={deviceName} />}
         </div>
       </div>
+      {!busy && onBrowser && !method && <p role="status" className="text-amber-200">
+        {t(recommendation?.reason === 'detail' ? 'method.chooseDetail' : 'method.chooseBeforeStart')}
+      </p>}
     </div>
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}
       className="group border-t border-space-border pt-1">

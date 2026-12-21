@@ -480,7 +480,7 @@ export default function MapViewerPage() {
         <div className="hidden lg:flex flex-1 min-h-0 min-w-0">
           {/* Left panel: layers */}
           {!cleanMode && !leftPanelCollapsed && !trial.parametersOpen && (
-          <div className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
+          <div data-tutorial-anchor="layerPanel" className="w-48 shrink-0 bg-space-panel border-r border-space-border overflow-y-auto">
             <MapPanelHeader side="left" onCollapse={() => setLeftPanelCollapsed(true)} />
             <div className="space-y-4 p-3">
               {layers}

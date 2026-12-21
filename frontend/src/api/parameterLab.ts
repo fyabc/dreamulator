@@ -9,6 +9,8 @@ export interface LabParameter {
   source: string | null
   editable: boolean
   reason: string | null
+  status?: string
+  inherited?: boolean
 }
 
 export interface ParameterLabState {
@@ -16,6 +18,7 @@ export interface ParameterLabState {
   branch: string | null
   fork_layer: string | null
   read_only: boolean
+  read_only_reason?: string | null
   revision: string
   parameters: LabParameter[]
   affected: string[]

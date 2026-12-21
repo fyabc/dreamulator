@@ -256,3 +256,130 @@ def test_climate_workspace_saves_overrides_then_promotes_tilt_to_the_world(setup
     assert (world / "branches/whole-world/layers/climate/input/terrain_config.yaml").read_text(
         encoding="utf-8"
     ) == "seed: 99\n"
+
+
+def test_read_lab_reports_status_and_branch_inheritance(setup) -> None:
+    client, manager = setup
+    from dreamulator.branch_manager import BranchManager
+
+    root = _lab(client)
+    assert root["read_only_reason"] is None
+    by_id = {item["id"]: item for item in root["parameters"]}
+    assert by_id["planet.axial_tilt_deg"]["status"] == "editable"
+    assert by_id["planet.axial_tilt_deg"]["inherited"] is False
+
+    BranchManager(manager.world_dir("sample")).create_branch("climate-dev", "climate")
+    branch = _lab(client, "climate-dev")
+    assert branch["fork_layer"] == "climate"
+    by_id = {item["id"]: item for item in branch["parameters"]}
+    tilt = by_id["planet.axial_tilt_deg"]
+    assert tilt["editable"] is False and tilt["reason"] == "fork"
+    assert tilt["status"] == "fork"
+    assert tilt["inherited"] is True
+    greenhouse = by_id["planet.greenhouse_warming_k"]
+    assert greenhouse["editable"] is True
+    assert greenhouse["status"] == "inherited"
+    assert greenhouse["inherited"] is True
+
+
+def test_missing_parameter_reports_missing_and_rejects_save(setup) -> None:
+    client, manager = setup
+    path = manager.world_dir("sample") / "layers/geological/input/planets.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["planets"][0].pop("substellar_longitude_at_epoch_deg")
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    state = _lab(client)
+    parameter = next(
+        item
+        for item in state["parameters"]
+        if item["id"] == "planet.substellar_longitude_at_epoch_deg"
+    )
+    assert parameter["value"] is None
+    assert parameter["editable"] is False
+    assert parameter["reason"] == "missing"
+    assert parameter["status"] == "missing"
+    response = client.put(
+        "/api/worlds/sample/parameter-lab",
+        params={"planet": "planet_terra"},
+        json={
+            "revision": state["revision"],
+            "values": {"planet.substellar_longitude_at_epoch_deg": 10.0},
+        },
+    )
+    assert response.status_code == 409
+
+
+def test_reference_root_reports_read_only_reason(setup) -> None:
+    client, manager = setup
+    config = manager.world_dir("sample") / "world.yaml"
+    data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    config.write_text(
+        yaml.safe_dump({**data, "reference_anchor": True}, sort_keys=False), encoding="utf-8"
+    )
+    state = _lab(client)
+    assert state["read_only"] is True
+    assert state["read_only_reason"] == "reference"
+    for parameter in state["parameters"]:
+        assert parameter["editable"] is False
+        assert parameter["status"] == "read_only"
+        assert parameter["reason"] == "read_only"
+
+
+def test_saving_inherited_branch_parameter_creates_override_and_conflicts(setup) -> None:
+    client, manager = setup
+    from dreamulator.branch_manager import BranchManager
+
+    world = manager.world_dir("sample")
+    BranchManager(world).create_branch("climate-dev", "climate")
+    params = {"planet": "planet_terra", "branch": "climate-dev"}
+    original = _lab(client, "climate-dev")
+    greenhouse = next(
+        item for item in original["parameters"] if item["id"] == "planet.greenhouse_warming_k"
+    )
+    assert greenhouse["status"] == "inherited"
+    assert greenhouse["editable"] is True
+
+    response = client.put(
+        "/api/worlds/sample/parameter-lab",
+        params=params,
+        json={
+            "revision": original["revision"],
+            "values": {"planet.greenhouse_warming_k": 40.0},
+        },
+    )
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["revision"] != original["revision"]
+    saved = next(
+        item for item in updated["parameters"] if item["id"] == "planet.greenhouse_warming_k"
+    )
+    assert saved["value"] == 40.0
+    assert saved["status"] == "editable"
+    assert saved["inherited"] is False
+    assert saved["source"].startswith("branches/climate-dev/")
+    branch_file = world / "branches/climate-dev/layers/geological/input/planets.yaml"
+    document = yaml.safe_load(branch_file.read_text(encoding="utf-8"))
+    assert document["planets"][0]["atmosphere"]["greenhouse_factor"] == 40.0
+    assert _value(_lab(client), "planet.greenhouse_warming_k") == 33.0
+
+    stale = client.put(
+        "/api/worlds/sample/parameter-lab",
+        params=params,
+        json={
+            "revision": original["revision"],
+            "values": {"planet.greenhouse_warming_k": 41.0},
+        },
+    )
+    assert stale.status_code == 409
+    reloaded = _lab(client, "climate-dev")
+    assert reloaded["revision"] == updated["revision"]
+    saved_again = client.put(
+        "/api/worlds/sample/parameter-lab",
+        params=params,
+        json={
+            "revision": reloaded["revision"],
+            "values": {"planet.greenhouse_warming_k": 41.0},
+        },
+    )
+    assert saved_again.status_code == 200, saved_again.text
+    assert _value(saved_again.json(), "planet.greenhouse_warming_k") == 41.0

@@ -73,6 +73,22 @@ if (!data) return null
 ```
 
 
+## 教程与锚点
+
+教程分为线性工作流（`src/tutorial/tutorialProgress.ts`）和按主题短教程（`src/tutorial/tutorialTopics.ts`，入口在帮助页）。
+所有教程文案放在 `tutorial` 命名空间的中英文 JSON 中，不在组件里写死；步骤通过 `data-tutorial-anchor` 指向真实控件，
+进度保存在当前标签页的 sessionStorage。新增或调整教程步骤时，同时补齐中英文词条、返回当前步骤与退出恢复行为，
+在 `src/tutorial/tutorialProgress.test.ts` 覆盖新步骤/章节，并同步 `docs/usage/map-workflow.md` 与 `help.json`。
+改动被教程指向的控件位置、标签或路由时，同步核对对应锚点和主题步骤。
+
+## 设置页分组约定
+
+设置页（`src/pages/SettingsPage.tsx`，同时供完整页面与地图侧滑抽屉复用）固定按五组组织，并默认提供折叠分区与搜索：
+「常规与语言」「地图与球面显示」「视图与导航」「计算与存储」「开发与实验」。新增设置项必须放入对应分组，
+在 `SettingsContent` 中带 `data-settings-item` 标记，并在 `src/pages/settingsSearch.ts` 的 `SETTINGS_GROUPS`
+登记其检索词条与关键词；只属于有条件的设置时按环境从 `availableItems` 过滤。分组、折叠和搜索仅是展示层，
+不改变任何设置的存储键、默认值或持久化格式，不引入迁移。设置项较多时把说明并入搜索词条，保持窄屏抽屉可读。
+
 ## 静态导出同步
 
 多端一致性原则（静态流程完整、单核心多端消费、能力分级显式降级）正文在根

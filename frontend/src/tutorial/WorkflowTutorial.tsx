@@ -1,27 +1,34 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { isStaticMode } from '../api/mode'
 import AtlasIcon from '../components/AtlasIcon'
-import { guideForRoute, observeTutorialRoute, tutorialStartPath, useWorkflowTutorial, type TutorialProgress } from './tutorialProgress'
+import { guideForRoute, observeTutorialRoute, startTopicTour, stepTopicTour, tutorialFlow, tutorialStartPath, useWorkflowTutorial, type TutorialProgress } from './tutorialProgress'
+import { topicStepRoute, topicTourDef, type TopicTour } from './tutorialTopics'
 import './workflowTutorial.css'
 
-export function TutorialEntry({ restart = false }: { restart?: boolean }) {
+export function TutorialEntry({ restart = false, tour }: { restart?: boolean; tour?: TopicTour }) {
   const { t } = useTranslation('tutorial')
   const navigate = useNavigate()
-  const continuing = useWorkflowTutorial(state => !!state.progress && state.progress.step !== 'done') && !restart
+  const activeProgress = useWorkflowTutorial(state => state.progress)
+  const continuing = !tour && !restart && !!activeProgress && activeProgress.step !== 'done'
   const update = useWorkflowTutorial(state => state.update)
   return <button type="button" className="atlas-text-action workflow-guide-entry" onClick={() => {
+    if (tour) {
+      const next = startTopicTour(tour, tutorialFlow())
+      update(() => next)
+      navigate(topicStepRoute(topicTourDef(tour).steps[0]))
+      return
+    }
     const current = useWorkflowTutorial.getState().progress
     if (continuing && current) {
       update(() => ({ ...current, muted: false }))
       navigate(guideForRoute(current, '', '').to)
     } else {
-      update(() => ({ flow: isStaticMode() ? 'browser' : 'local', step: 'source' }))
+      update(() => ({ flow: tutorialFlow(), step: 'source' }))
       navigate(tutorialStartPath)
     }
-  }}><AtlasIcon name="help" />{t(continuing ? 'resume' : restart ? 'restart' : 'start')}</button>
+  }}><AtlasIcon name="help" />{t(tour ? 'topics.start' : continuing ? 'resume' : restart ? 'restart' : 'start')}</button>
 }
 
 export default function WorkflowTutorial() {
@@ -32,12 +39,20 @@ export default function WorkflowTutorial() {
 function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   const { t } = useTranslation('tutorial')
   const { pathname, search } = useLocation()
+  const navigate = useNavigate()
   const update = useWorkflowTutorial(state => state.update)
   const guide = guideForRoute(progress, pathname, search)
+  const isTopic = Boolean(progress.tour && progress.tour !== 'workflow')
+  const topicStepIndex = guide.stepIndex ?? 0
+  const topicStepCount = guide.stepCount ?? 0
   const panel = useRef<HTMLElement>(null)
   const target = useRef<HTMLElement | null>(null)
   const [layout, setLayout] = useState<{ name?: string; visible?: boolean; offscreen?: boolean; top?: number; left?: number }>({})
+  const [dragPosition, setDragPosition] = useState<{ left: number; top: number } | null>(null)
+  const drag = useRef<{ startX: number; startY: number; left: number; top: number; pointerId: number } | null>(null)
   const anchorKeys = guide.active && !progress.muted ? guide.anchors.join(' ') : ''
+
+  useEffect(() => { setDragPosition(null) }, [progress.step, pathname])
 
   useEffect(() => {
     update(current => current && observeTutorialRoute(current, pathname, search))
@@ -95,31 +110,93 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   }, [anchorKeys, pathname])
 
   const toggle = () => update(current => current && { ...current, muted: !current.muted })
+  const minimize = () => update(current => current && { ...current, muted: true })
   const exit = () => update(() => null)
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    const card = panel.current
+    if (!card) return
+    const rect = card.getBoundingClientRect()
+    drag.current = { startX: event.clientX, startY: event.clientY, left: rect.left, top: rect.top, pointerId: event.pointerId }
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* synthetic pointers have no active capture */ }
+    event.preventDefault()
+  }
+  const moveDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const current = drag.current
+    const card = panel.current
+    if (!current || !card || current.pointerId !== event.pointerId) return
+    const edge = 8
+    const maxLeft = Math.max(edge, window.innerWidth - card.offsetWidth - edge)
+    const maxTop = Math.max(edge, window.innerHeight - card.offsetHeight - edge)
+    setDragPosition({
+      left: Math.round(Math.min(maxLeft, Math.max(edge, current.left + event.clientX - current.startX))),
+      top: Math.round(Math.min(maxTop, Math.max(edge, current.top + event.clientY - current.startY))),
+    })
+  }
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current?.pointerId !== event.pointerId) return
+    drag.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+  const moveTopic = (delta: -1 | 1) => {
+    const next = stepTopicTour(progress, delta)
+    if (next === progress) return
+    const nextGuide = guideForRoute(next, pathname, search)
+    update(() => next)
+    if (next.step !== 'done' && !nextGuide.active) {
+      // Let the current page settle before navigating; some map pages sync their
+      // own URL parameters during the same render and would otherwise overwrite
+      // the new route.
+      window.setTimeout(() => navigate(nextGuide.to), 0)
+    }
+  }
   if (progress.muted) return createPortal(<aside className="workflow-guide-dock" aria-label={t('label')}>
     <button type="button" className="atlas-tool-button" onClick={toggle}><AtlasIcon name="help" />{t('resume')}</button>
   </aside>, document.body)
 
   const name = anchorKeys && guide.anchors.find(anchor => anchor === layout.name) || progress.step
-  const message = progress.flow === 'browser' && name === 'configure' ? 'configureBrowser'
-    : progress.flow === 'browser' && name === 'build' ? 'browserBuild'
-      : progress.flow === 'browser' && name === 'backup' ? 'browserBackup'
-        : progress.flow === 'browser' && name === 'refine' ? 'browserRefineRun' : name
+  const message = progress.step === 'temperature' ? 'temperature'
+    : progress.flow === 'browser' && name === 'configure' ? 'configureBrowser'
+      : progress.flow === 'browser' && name === 'build' ? 'browserBuild'
+        : progress.flow === 'browser' && name === 'backup' ? 'browserBackup'
+          : progress.flow === 'browser' && name === 'climate' ? 'climateBrowser'
+            : progress.flow === 'browser' && name === 'refine' ? 'browserRefineRun' : name
   const done = progress.step === 'done'
   const anchored = !!anchorKeys && layout.visible && name === layout.name
+  const placed = dragPosition
+    ? {
+        left: Math.max(8, Math.min(dragPosition.left, window.innerWidth - 8 - (panel.current?.offsetWidth ?? 0))),
+        top: Math.max(8, Math.min(dragPosition.top, window.innerHeight - 8 - (panel.current?.offsetHeight ?? 0))),
+      }
+    : null
+  const hint = isTopic
+    ? guide.active && guide.hintKey ? t(guide.hintKey) : t('return.default')
+    : t(guide.active ? `hint.${message}` : `return.${progress.step === 'backup' ? 'backup' : 'default'}`)
   return createPortal(<aside ref={panel} aria-label={t('label')} className="workflow-guide"
-    style={anchored ? { left: layout.left, top: layout.top, right: 'auto', bottom: 'auto' } : undefined}>
-    <div className="workflow-guide-heading">
-      <strong>{t(done ? 'complete' : `chapters.${progress.flow}.${guide.chapter}`)}</strong>
-      {!done && <span>{t('chapterCount', { chapter: guide.chapter, total: 4 })}</span>}
+    style={placed ? { left: placed.left, top: placed.top, right: 'auto', bottom: 'auto' }
+      : anchored ? { left: layout.left, top: layout.top, right: 'auto', bottom: 'auto' } : undefined}>
+    <div className="workflow-guide-heading" title={t('dragHint')}
+      onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+      <span aria-hidden="true" className="workflow-guide-grip">⋮⋮</span>
+      <strong>{t(done ? 'complete' : isTopic && guide.titleKey ? guide.titleKey : `chapters.${progress.flow}.${guide.chapter}`)}</strong>
+      {!done && <span>{isTopic
+        ? t('stepCount', { current: topicStepIndex + 1, total: topicStepCount })
+        : t('chapterCount', { chapter: guide.chapter, total: 4 })}</span>}
     </div>
-    <p aria-live="polite" aria-atomic="true">{t(guide.active ? `hint.${message}` : `return.${progress.step === 'backup' ? 'backup' : 'default'}`)}</p>
+    <p aria-live="polite" aria-atomic="true">{hint}</p>
     <div className="workflow-guide-actions">
-      {!guide.active && <Link className="workflow-guide-action" to={guide.to}>{t(progress.step === 'backup'
-        ? progress.flow === 'browser' ? 'openData' : 'openOverview' : 'openStep')}</Link>}
+      {!guide.active && <Link className="workflow-guide-action" to={guide.to}>{t(isTopic ? 'openStep'
+        : progress.step === 'backup' ? progress.flow === 'browser' ? 'openData' : 'openOverview' : 'openStep')}</Link>}
       {!!anchorKeys && layout.offscreen && name === layout.name && <button type="button" className="workflow-guide-action"
         onClick={() => locateTarget(target.current)}>{t('locate')}</button>}
+      {isTopic && !done && <>
+        {topicStepIndex > 0 && <button type="button" onClick={() => moveTopic(-1)}>{t('previous')}</button>}
+        <button type="button" onClick={() => moveTopic(1)}>
+          {t(topicStepIndex < topicStepCount - 1 ? 'next' : 'finish')}
+        </button>
+      </>}
       {!done && <button type="button" onClick={toggle}>{t('skipHint')}</button>}
+      {!done && <button type="button" onClick={minimize}>{t('minimize')}</button>}
       <button type="button" onClick={exit}>{t(done ? 'close' : 'exit')}</button>
     </div>
   </aside>, document.body)
