@@ -102,6 +102,16 @@ JSON 逐字段相等，两边永不漂移。
 沿用粗级和潜场文件，解码器有自己的校验值。新包发布到独立版本目录，同时更新模型地址、清单指纹和解码器的
 GPU 管线清单。[解码器发布工具](../../../../scripts/release/optimize_td_web_decoder.py)
 
+## 仓库瓦片的输入指纹与失效判定
+
+持久化瓦片的 provenance 记录输入指纹：真值哈希、月气候摘要、半径与网格几何（`conditioning_fingerprint`）；
+只依赖真值的 `truth-resample` 瓦片记录 `truth_sha256`。状态端点按当前输入的精确指纹判定失效，
+不使用文件修改时间，因此仅拷贝或触碰文件不会误报；瓦片文件缺失或元数据损坏单独标为无法读取。
+读取窗口与细化时，指纹不匹配的瓦片按缓存未命中处理，不把过期数据静默提供给地图；重新细化会
+覆盖为新瓦片，删除失效瓦片后回退到上一级真值。状态响应为条件场、图表与每个瓦片分别返回失效
+标记和原因（`input_fingerprint_mismatch` / `conditioning_stale` / `fingerprint_missing` /
+`inputs_unavailable` / `unreadable`）。
+
 ## 验收
 
 parity 测试覆盖切线网格（方形与矩形）、cell 映射、边界权重、conditionSide 舍入、lapse、

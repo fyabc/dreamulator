@@ -362,10 +362,12 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
     if (km < 1) return `${Math.round(km * 1000)}m`
     return km >= 10 || Math.abs(km - Math.round(km)) < 0.15 ? `${Math.round(km)}km` : `${km.toFixed(1)}km`
   })()
-  const tiles90 = (repoStatus90.data?.total_tiles ?? 0) + fixedTiles.filter(tile => tile.tier === '90m').length +
-    (nativeTerrain?.tiles['90m'] ?? 0)
-  const tiles30 = (repoStatus30.data?.total_tiles ?? 0) + fixedTiles.filter(tile => tile.tier === '30m').length +
-    (nativeTerrain?.tiles['30m'] ?? 0)
+  const stale90 = repoStatus90.data?.stale_tiles ?? 0
+  const stale30 = repoStatus30.data?.stale_tiles ?? 0
+  const tiles90 = Math.max(0, (repoStatus90.data?.total_tiles ?? 0) - stale90) +
+    fixedTiles.filter(tile => tile.tier === '90m').length + (nativeTerrain?.tiles['90m'] ?? 0)
+  const tiles30 = Math.max(0, (repoStatus30.data?.total_tiles ?? 0) - stale30) +
+    fixedTiles.filter(tile => tile.tier === '30m').length + (nativeTerrain?.tiles['30m'] ?? 0)
   const selectTier = useCallback((next: string) => {
     setShowRefined(false)
     if (preferBrowser) {
@@ -390,13 +392,18 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
       const tiles = (tier === '90m' ? tiles90 : tiles30) +
         (temporary && browserResultTier(temporary) === tier ? 1 : 0) +
         (browserTiles.some(({ layer }) => browserResultTier(layer.settings) === tier) ? 1 : 0)
+      const stale = staticMode ? 0 : tier === '90m' ? stale90 : stale30
       return {
         id: tier,
         label: t(`packs.repo.tier.${tier}`),
         // While a TD input layer is displayed only conditioning tiers apply.
         disabled: tiles === 0 || Boolean(fieldLayer),
         hint: fieldLayer ? t('packs.repo.tierCondOnlyHint')
-          : tiles === 0 ? t('packs.repo.tierEmptyHint') : t('packs.repo.tierHint'),
+          : tiles === 0 ? stale > 0
+            ? t('packs.repo.tierStaleHint', { tier, count: stale })
+            : t('packs.repo.tierEmptyHint')
+          : stale > 0 ? t('packs.repo.tierHintWithStale', { tier, count: stale })
+            : t('packs.repo.tierHint'),
       }
     }
     const condOption = (tier: '90m' | '30m') => {
@@ -435,7 +442,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
     }
   }, [elevation, elevationSource.truth, shown, meta.data, selectedTier, native.isFetching, native.isError, repoRaster.isFetching, repoRaster.isError,
     condTier, condRaster.isFetching, condRaster.isError, repoStatus90.data, repoStatus30.data, repoStatusBrowser.data,
-    truthResLabel, staticMode, tiles90, tiles30, browserTiles, temporary, fieldLayer, selectTier, t])
+    truthResLabel, staticMode, tiles90, tiles30, stale90, stale30, browserTiles, temporary, fieldLayer, selectTier, t])
   // A copied address may name a tier this world cannot show (no tiles, or no
   // prepared conditioning); fall back to the truth instead of a dead active tab.
   const tierStatusReady = layerSource !== null && project.isFetched && inventory.isFetched && (staticMode
@@ -614,6 +621,11 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
               {t('packs.repo.title')}
               <span className="ml-1.5 hidden font-mono text-[11px] text-gray-400 md:inline">
                 {`90m: ${tiles90} · 30m: ${tiles30}`}
+                {stale90 + stale30 > 0 && (
+                  <span className="ml-1 text-amber-300" title={t('packs.repo.tileStaleHint')}>
+                    {` · ${t('packs.repo.staleTiles', { count: stale90 + stale30 })}`}
+                  </span>
+                )}
               </span>
             </button>
           </div>

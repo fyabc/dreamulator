@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from dreamulator.map import voxel_numpy
 from dreamulator.map.prog_erosion import river_threshold_cells
 from dreamulator.map.refinement_grid import (
+    conditioning_fingerprint_fast,
     resolve_conditioning_dir,
     store_dir_for,
 )
@@ -172,7 +173,11 @@ def get_voxel_manifest(
     repo_dir = store_dir_for(pdir, tier_spec.tier_id, tier_spec.coarse_km)
     if not (repo_dir / "store.json").is_file():
         return Response(status_code=204)
-    store = RefinementStore.open(repo_dir)
+    try:
+        current_fp = conditioning_fingerprint_fast(pdir, coarse_km=tier_spec.coarse_km)
+    except (FileNotFoundError, OSError, ValueError, KeyError, json.JSONDecodeError):
+        current_fp = None
+    store = RefinementStore.open(repo_dir, current_fingerprint=current_fp)
     coverage = store.coverage_summary(tier_spec.tier_id, profile)
     if not coverage:
         return Response(status_code=204)

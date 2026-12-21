@@ -7,7 +7,6 @@ import json
 import math
 import shutil
 import tempfile
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -46,12 +45,15 @@ class TileCoverageBox(BaseModel):
     lat_max: float
     lon_min: float
     lon_max: float
+    stale: bool = False
+    stale_reason: str | None = None
 
 
 class ChartCoverage(BaseModel):
     chart_id: str
     kind: str
     tiles_count: int
+    stale_tiles: int = 0
     tile_boxes: list[TileCoverageBox]
 
 
@@ -59,6 +61,7 @@ class ConditioningInfo(BaseModel):
     tier_id: str
     prepared: bool
     stale: bool
+    stale_reason: str | None = None
     global_prepared: bool = False
     built_at: str | None = None
     truth_sha256: str | None = None
@@ -74,47 +77,83 @@ class RefinementRepoStatus(BaseModel):
     conditioning_ready: bool
     store_initialized: bool
     total_tiles: int
+    stale_tiles: int = 0
     tiers: list[TierInfo]
     charts: list[ChartCoverage]
     conditioning: list[ConditioningInfo] = []
 
 
-def _conditioning_entries(pdir: Path) -> list[ConditioningInfo]:
-    """Prepared conditioning fields per tier, with a cheap input-mtime staleness flag.
+def _current_fingerprint(pdir: Path, coarse_km: float) -> dict[str, Any] | None:
+    """Current input fingerprint, or ``None`` when truth/climate are unavailable."""
+    from dreamulator.map.refinement_grid import conditioning_fingerprint_fast
 
-    The exact fingerprint check happens when a refinement runs; this flag only
-    tells the inspector that the inputs changed after the field was prepared.
+    try:
+        return conditioning_fingerprint_fast(pdir, coarse_km=coarse_km)
+    except (FileNotFoundError, OSError, ValueError, KeyError, json.JSONDecodeError):
+        return None
+
+
+def _conditioning_entries(pdir: Path) -> list[ConditioningInfo]:
+    """Prepared conditioning fields per tier with fingerprint-based staleness.
+
+    Staleness compares the manifest's exact input fingerprint
+    (truth hash, climate digest, radius and grid geometry) against the current
+    world inputs; timestamp comparisons are intentionally not used because
+    touching files or copying derived data must not invalidate a valid field.
     """
-    from dreamulator.map.refinement_grid import load_blocks_manifest, make_global_grid
+    from dreamulator.map.refinement_grid import (
+        fingerprint_matches,
+        load_blocks_manifest,
+        make_global_grid,
+    )
 
     entries: list[ConditioningInfo] = []
-    inputs = [pdir / "terrain" / "truth.json", pdir / "climate" / "climate_monthly.npz"]
-    input_mtime = max((p.stat().st_mtime for p in inputs if p.is_file()), default=0.0)
     for spec in REFINEMENT_TIERS.values():
         if spec.tier_id == "truth":
             continue
         cdir = resolve_conditioning_dir(pdir, spec.tier_id)
         manifest_path = cdir / "conditioning.json"
         blocks_manifest = load_blocks_manifest(cdir)
-        global_prepared = manifest_path.is_file()
+        global_manifest: dict[str, Any] | None = None
+        if manifest_path.is_file():
+            try:
+                loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+                global_manifest = loaded if isinstance(loaded, dict) else None
+            except (OSError, json.JSONDecodeError):
+                global_manifest = None
+        global_prepared = global_manifest is not None
         if not global_prepared and blocks_manifest is None:
             entries.append(ConditioningInfo(tier_id=spec.tier_id, prepared=False, stale=False))
             continue
+        current_fp = _current_fingerprint(pdir, spec.coarse_km)
+        valid_global = bool(
+            global_manifest is not None
+            and current_fp is not None
+            and fingerprint_matches(global_manifest, current_fp)
+        )
+        valid_blocks = bool(
+            blocks_manifest is not None
+            and current_fp is not None
+            and fingerprint_matches(blocks_manifest, current_fp)
+        )
+        prepared = valid_global or valid_blocks
+        stale = not prepared
+        stale_reason = (
+            None
+            if prepared
+            else ("inputs_unavailable" if current_fp is None else "input_fingerprint_mismatch")
+        )
         manifest = (
-            json.loads(manifest_path.read_text(encoding="utf-8"))
-            if global_prepared
+            global_manifest
+            if valid_global
             else blocks_manifest
+            if valid_blocks
+            else global_manifest or blocks_manifest
         )
         assert manifest is not None
         built_at = manifest.get("built_at")
-        stale = False
-        if built_at:
-            try:
-                stale = input_mtime > datetime.fromisoformat(str(built_at)).timestamp()
-            except ValueError:
-                stale = True
-        else:
-            stale = input_mtime > manifest_path.stat().st_mtime
+        blocks_stale = blocks_manifest is not None and not valid_blocks
+        blocks_reason = "inputs_unavailable" if current_fp is None else "input_fingerprint_mismatch"
         charts: list[ChartCoverage] = []
         if blocks_manifest is not None:
             grid = make_global_grid(
@@ -127,8 +166,8 @@ def _conditioning_entries(pdir: Path) -> list[ConditioningInfo]:
                 for row, col in pairs:
                     r0, c0 = row * tile_cells, col * tile_cells
                     r1, c1 = r0 + tile_cells, c0 + tile_cells
-                    corners_r = np.array([r0 - 0.5, r0 - 0.5, r1 - 0.5, r1 - 0.5])
-                    corners_c = np.array([c0 - 0.5, c1 - 0.5, c0 - 0.5, c1 - 0.5])
+                    corners_r = np.array([r0 - 0.5, r1 - 0.5, r1 - 0.5, r0 - 0.5])
+                    corners_c = np.array([c0 - 0.5, c0 - 0.5, c1 - 0.5, c1 - 0.5])
                     lats, lons = chart.cell_to_latlon(corners_r, corners_c)
                     boxes.append(
                         TileCoverageBox(
@@ -138,18 +177,25 @@ def _conditioning_entries(pdir: Path) -> list[ConditioningInfo]:
                             lat_max=round(float(lats.max()), 4),
                             lon_min=round(float(lons.min()), 4),
                             lon_max=round(float(lons.max()), 4),
+                            stale=blocks_stale,
+                            stale_reason=blocks_reason if blocks_stale else None,
                         )
                     )
                 charts.append(
                     ChartCoverage(
-                        chart_id=chart_id, kind=chart.kind, tiles_count=len(boxes), tile_boxes=boxes
+                        chart_id=chart_id,
+                        kind=chart.kind,
+                        tiles_count=len(boxes),
+                        stale_tiles=len(boxes) if blocks_stale else 0,
+                        tile_boxes=boxes,
                     )
                 )
         entries.append(
             ConditioningInfo(
                 tier_id=spec.tier_id,
-                prepared=True,
+                prepared=prepared,
                 stale=stale,
+                stale_reason=stale_reason,
                 global_prepared=global_prepared,
                 built_at=built_at,
                 truth_sha256=manifest.get("truth_sha256"),
@@ -208,17 +254,27 @@ def get_refinement_repo_status(
 
     charts: list[ChartCoverage] = []
     total_tiles = 0
+    stale_tiles = 0
     if store_ready:
+        from dreamulator.map.refinement_grid import tile_stale_reason
+
         store = RefinementStore.open(repo_dir)
+        current_fp = _current_fingerprint(pdir, get_tier(tier).coarse_km)
         coverage = store.coverage_summary(tier, profile)
         for spec in store.grid.charts:
             coords = coverage.get(spec.chart_id, [])
             boxes: list[TileCoverageBox] = []
+            stale_count = 0
             for tr, tc in coords:
                 r0, c0, r1, c1 = store.tile_bounds_cells(tr, tc)
                 corners_r = np.array([r0 - 0.5, r0 - 0.5, r1 - 0.5, r1 - 0.5], dtype=np.float64)
                 corners_c = np.array([c0 - 0.5, c1 - 0.5, c0 - 0.5, c1 - 0.5], dtype=np.float64)
                 lats, lons = spec.cell_to_latlon(corners_r, corners_c)
+                stale, stale_reason = _tile_staleness(
+                    store, tier, profile, spec.chart_id, tr, tc, current_fp, tile_stale_reason
+                )
+                if stale:
+                    stale_count += 1
                 boxes.append(
                     TileCoverageBox(
                         tile_row=tr,
@@ -227,14 +283,18 @@ def get_refinement_repo_status(
                         lat_max=round(float(lats.max()), 4),
                         lon_min=round(float(lons.min()), 4),
                         lon_max=round(float(lons.max()), 4),
+                        stale=stale,
+                        stale_reason=stale_reason,
                     )
                 )
             total_tiles += len(boxes)
+            stale_tiles += stale_count
             charts.append(
                 ChartCoverage(
                     chart_id=spec.chart_id,
                     kind=spec.kind,
                     tiles_count=len(boxes),
+                    stale_tiles=stale_count,
                     tile_boxes=boxes,
                 )
             )
@@ -247,10 +307,41 @@ def get_refinement_repo_status(
         conditioning_ready=cond_ready,
         store_initialized=store_ready,
         total_tiles=total_tiles,
+        stale_tiles=stale_tiles,
         tiers=tiers,
         charts=charts,
         conditioning=conditioning,
     )
+
+
+def _tile_staleness(
+    store: RefinementStore,
+    tier: str,
+    profile: str,
+    chart_id: str,
+    tile_row: int,
+    tile_col: int,
+    current_fp: dict[str, Any] | None,
+    stale_reason_for: Any,
+) -> tuple[bool, str | None]:
+    """Return ``(stale, reason)`` for one persisted tile.
+
+    ``unreadable`` is reserved for missing/corrupt tile files; input drift is
+    reported as ``conditioning_stale``/``fingerprint_missing``/``inputs_unavailable``.
+    """
+    base = store.root / "tiles" / tier / profile / chart_id
+    stem = f"r{tile_row:04d}_c{tile_col:04d}"
+    meta_path = base / f"{stem}.json"
+    npz_path = base / f"{stem}.npz"
+    if not meta_path.is_file() or not npz_path.is_file():
+        return True, "unreadable"
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        provenance = meta.get("provenance") if isinstance(meta, dict) else None
+    except (OSError, ValueError):
+        return True, "unreadable"
+    reason = stale_reason_for(provenance, current_fp)
+    return reason is not None, reason
 
 
 @router.post("/{world_name}/maps/{planet_id}/refinement-repo/prepare")
@@ -497,7 +588,7 @@ def refine_refinement_window(
 
     repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
-        RefinementStore.open(repo_dir)
+        RefinementStore.open(repo_dir, current_fingerprint=fingerprint)
         if (repo_dir / "store.json").is_file()
         else RefinementStore(
             repo_dir,
@@ -505,6 +596,7 @@ def refine_refinement_window(
             planet_id=planet_dir.name,
             conditioning_sha256=str(manifest.get("truth_sha256", "")),
             pixels_per_cell=tier_spec.pixels_per_cell,
+            current_fingerprint=fingerprint,
         )
     )
     store.ensure_conditioning_blocks(
@@ -523,6 +615,7 @@ def refine_refinement_window(
         cond_dir,
         cache_root,
         tier_id=tier_spec.tier_id,
+        conditioning_fingerprint=fingerprint,
     )
     res = store.query_window(
         lat,
@@ -574,7 +667,9 @@ def get_refinement_repo_window(
     if not (repo_dir / "store.json").is_file():
         return Response(status_code=204)
 
-    store = RefinementStore.open(repo_dir)
+    store = RefinementStore.open(
+        repo_dir, current_fingerprint=_current_fingerprint(pdir, tier_spec.coarse_km)
+    )
     if not store.coverage_summary(tier_spec.tier_id, profile):
         return Response(status_code=204)
 
@@ -754,8 +849,9 @@ def get_refinement_hydrology_window(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     pdir = _planet_dir(world_name, planet_id, branch)
     repo_dir = store_dir_for(pdir, tier_spec.tier_id, tier_spec.coarse_km)
+    current_fp = _current_fingerprint(pdir, tier_spec.coarse_km)
     store = (
-        RefinementStore.open(repo_dir)
+        RefinementStore.open(repo_dir, current_fingerprint=current_fp)
         if (repo_dir / "store.json").is_file()
         else RefinementStore(
             repo_dir,
@@ -763,6 +859,7 @@ def get_refinement_hydrology_window(
             planet_id=pdir.name,
             conditioning_sha256="",
             pixels_per_cell=tier_spec.pixels_per_cell,
+            current_fingerprint=current_fp,
         )
     )
     out_px = max(64, min(1024, size))

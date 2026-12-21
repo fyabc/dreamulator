@@ -267,3 +267,47 @@ def test_query_window_persisted_only_clips_missing_edge_tiles(tmp_path: Path) ->
         _analytic_elevation(res.lat_deg, res.lon_deg)[middle, middle],
         atol=3.0,
     )
+
+
+def test_current_fingerprint_ignores_stale_tiles(tmp_path: Path) -> None:
+    grid = make_global_grid(6371.0)
+    store = RefinementStore(
+        tmp_path / "repo", grid, planet_id="planet_test", tile_cells=4, pixels_per_cell=16
+    )
+    fingerprint = {"schema": "v1", "truth_sha256": "truth-a", "climate_sha256": "climate-a"}
+
+    def provider(
+        chart: RefinementChartSpec,
+        tile_row: int,
+        tile_col: int,
+        r0_cell: int,
+        c0_cell: int,
+        r1_cell: int,
+        c1_cell: int,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
+        return np.zeros((64, 64), dtype=np.float32), {"conditioning_fingerprint": fingerprint}
+
+    store.query_window(
+        0.0, 10.0, 150.0, tier_id="90m", profile_id="default", provider=provider, output_px=48
+    )
+    assert store.coverage_summary("90m", "default") != {}
+    reopened = RefinementStore.open(tmp_path / "repo")
+    assert all(
+        reopened.has_tile("90m", "default", chart, row, col)
+        for chart, coords in reopened.coverage_summary("90m", "default").items()
+        for row, col in coords
+    )
+
+    drifted = RefinementStore.open(
+        tmp_path / "repo",
+        current_fingerprint={
+            "schema": "v1",
+            "truth_sha256": "truth-b",
+            "climate_sha256": "climate-a",
+        },
+    )
+    assert not any(
+        drifted.has_tile("90m", "default", chart, row, col)
+        for chart, coords in drifted.coverage_summary("90m", "default").items()
+        for row, col in coords
+    )

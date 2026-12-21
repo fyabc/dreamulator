@@ -170,12 +170,15 @@ export interface TileCoverageBox {
   lat_max: number
   lon_min: number
   lon_max: number
+  stale?: boolean
+  stale_reason?: string | null
 }
 
 export interface ChartCoverage {
   chart_id: string
   kind: string
   tiles_count: number
+  stale_tiles?: number
   tile_boxes: TileCoverageBox[]
 }
 
@@ -183,6 +186,7 @@ export interface ConditioningInfo {
   tier_id: string
   prepared: boolean
   stale: boolean
+  stale_reason?: string | null
   global_prepared?: boolean
   built_at?: string | null
   truth_sha256?: string | null
@@ -198,6 +202,7 @@ export interface RefinementRepoStatus {
   conditioning_ready: boolean
   store_initialized: boolean
   total_tiles: number
+  stale_tiles?: number
   tiers: TierInfo[]
   charts: ChartCoverage[]
   conditioning?: ConditioningInfo[]

@@ -27,6 +27,7 @@ from .refinement_grid import (
     RefinementGridSpec,
     _sample_bilinear,
     make_global_grid,
+    tile_stale_reason,
 )
 from .td_core import recipe_constants
 
@@ -143,6 +144,7 @@ class RefinementStore:
         conditioning_sha256: str = "",
         tile_cells: int = DEFAULT_TILE_CELLS,
         pixels_per_cell: int = DEFAULT_PIXELS_PER_CELL,
+        current_fingerprint: dict[str, Any] | None = None,
     ) -> None:
         if grid.tile_stride_cells % tile_cells != 0:
             raise ValueError(
@@ -156,10 +158,18 @@ class RefinementStore:
         self.tile_cells = tile_cells
         self.pixels_per_cell = pixels_per_cell
         self.tile_px = tile_cells * pixels_per_cell
+        # When set, tile reads ignore tiles whose provenance no longer matches
+        # the world's current conditioning inputs (they count as cache misses).
+        self.current_fingerprint = current_fingerprint
         self._ensure_manifest()
 
     @classmethod
-    def open(cls, root: Path) -> RefinementStore:
+    def open(
+        cls,
+        root: Path,
+        *,
+        current_fingerprint: dict[str, Any] | None = None,
+    ) -> RefinementStore:
         """Open an existing refinement store from disk."""
         manifest_path = root / "store.json"
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -180,6 +190,7 @@ class RefinementStore:
             conditioning_sha256=str(data.get("conditioning_sha256", "")),
             tile_cells=int(data["tile_cells"]),
             pixels_per_cell=int(data["pixels_per_cell"]),
+            current_fingerprint=current_fingerprint,
         )
 
     def _ensure_manifest(self) -> None:
@@ -225,7 +236,17 @@ class RefinementStore:
         chart = self.grid.chart(chart_id)
         col = self.normalize_tile_col(chart, tile_col)
         npz_path, meta_path = self._tile_paths(tier_id, profile_id, chart_id, tile_row, col)
-        return npz_path.is_file() and meta_path.is_file()
+        if not (npz_path.is_file() and meta_path.is_file()):
+            return False
+        if self.current_fingerprint is not None:
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return False
+            provenance = meta.get("provenance") if isinstance(meta, dict) else None
+            if tile_stale_reason(provenance, self.current_fingerprint) is not None:
+                return False
+        return True
 
     def delete_tile(
         self, tier_id: str, profile_id: str, chart_id: str, tile_row: int, tile_col: int

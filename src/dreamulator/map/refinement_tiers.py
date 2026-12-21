@@ -307,6 +307,7 @@ def make_td_tile_provider(
     preserve_wavelength_km: float = 10.0,
     td_repo: Path | None = None,
     on_sub: Callable[[dict[str, Any]], None] | None = None,
+    conditioning_fingerprint: dict[str, Any] | None = None,
 ) -> TileProvider:
     """Create a TD subprocess tile provider backed by per-chart HDF5 caches.
 
@@ -431,12 +432,15 @@ def make_td_tile_provider(
         else:
             final_arr = td_halo[halo_px:-halo_px, halo_px:-halo_px] if halo_px else td_halo
 
-        return final_arr, {
+        provenance: dict[str, Any] = {
             "tier": tier.tier_id,
             "model_id": tier.model_id,
             "seed": seed,
             "mode": mode,
             "preserve_wavelength_km": preserve_wavelength_km if mode == "blend" else None,
         }
+        if conditioning_fingerprint is not None:
+            provenance["conditioning_fingerprint"] = dict(conditioning_fingerprint)
+        return final_arr, provenance
 
     return provider

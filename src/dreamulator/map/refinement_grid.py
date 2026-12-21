@@ -534,6 +534,132 @@ def conditioning_fingerprint(planet_dir: Path, *, coarse_km: float) -> dict[str,
     }
 
 
+_CLIMATE_SHA_CACHE: dict[tuple[object, ...], str] = {}
+
+
+def _climate_sha_fast(planet_dir: Path) -> str:
+    """Compute the monthly-climate digest without building the CVT KD-tree.
+
+    The digest is byte-for-byte the same value as ``_load_climate_cells``
+    produces, so status checks can verify manifests without the ~10 s spatial
+    index and channel-field setup that only refinement runs need.
+    """
+    layout = PlanetLayout.for_planet(planet_dir)
+    monthly_path = layout.read_path("climate_monthly_msgpack")
+    scientific = layout.read_path("climate_monthly_npz")
+    if monthly_path is None and scientific is None:
+        raise FileNotFoundError(f"monthly climate series missing under {planet_dir}")
+    signatures: list[object] = [str(planet_dir.resolve())]
+    if monthly_path is not None:
+        signatures.extend(
+            [
+                str(monthly_path.resolve()),
+                monthly_path.stat().st_mtime_ns,
+                monthly_path.stat().st_size,
+            ]
+        )
+    else:
+        signatures.extend([None, None, None])
+    if scientific is not None:
+        signatures.extend(
+            [str(scientific.resolve()), scientific.stat().st_mtime_ns, scientific.stat().st_size]
+        )
+    else:
+        signatures.append(None)
+    key = tuple(signatures)
+    cached = _CLIMATE_SHA_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        t_mon, p_mon = load_climate_monthly(planet_dir)
+    except FileNotFoundError:
+        if scientific is None:
+            result = "mesh-annual-fallback"
+            if len(_CLIMATE_SHA_CACHE) > 32:
+                _CLIMATE_SHA_CACHE.clear()
+            _CLIMATE_SHA_CACHE[key] = result
+            return result
+        with np.load(scientific, allow_pickle=False) as data:
+            t_mon = data["t_monthly_c"].astype(np.float64)
+            p_mon = data["p_monthly_mm"].astype(np.float64)
+    if not np.isfinite(t_mon).all() or not np.isfinite(p_mon).all() or (p_mon < 0).any():
+        raise ValueError("TD monthly climate must contain finite temperatures and precipitation")
+    digest = hashlib.sha256()
+    digest.update(np.ascontiguousarray(t_mon, dtype="<f8"))
+    digest.update(np.ascontiguousarray(p_mon, dtype="<f8"))
+    result = digest.hexdigest()
+    if len(_CLIMATE_SHA_CACHE) > 32:
+        _CLIMATE_SHA_CACHE.clear()
+    _CLIMATE_SHA_CACHE[key] = result
+    return result
+
+
+def _truth_identity_fast(planet_dir: Path) -> tuple[float, str]:
+    """Read truth identity from its metadata without decoding the raster."""
+    terrain_dir = planet_dir / "terrain"
+    truth_json = terrain_dir / "truth.json"
+    truth_tif = terrain_dir / "truth.tif"
+    if not truth_json.is_file() or not truth_tif.is_file():
+        raise FileNotFoundError(f"Authoritative terrain truth not found in {terrain_dir}")
+    meta = json.loads(truth_json.read_text(encoding="utf-8"))
+    return float(meta["radius_km"]), str(meta["sha256"])
+
+
+def conditioning_fingerprint_fast(planet_dir: Path, *, coarse_km: float) -> dict[str, Any]:
+    """Metadata-only conditioning fingerprint for status/staleness checks.
+
+    Produces exactly the same dictionary as :func:`conditioning_fingerprint`
+    for normal worlds (metadata truth hash plus the monthly-climate digest),
+    without decoding the truth raster or building the CVT KD-tree.
+    """
+    radius_km, truth_sha = _truth_identity_fast(planet_dir)
+    climate_sha = _climate_sha_fast(planet_dir)
+    return {
+        "schema": SCHEMA_VERSION,
+        "truth_sha256": truth_sha,
+        "climate_sha256": climate_sha,
+        "radius_km": radius_km,
+        "coarse_km": coarse_km,
+        "tile_stride_cells": DEFAULT_TILE_STRIDE_CELLS,
+        "overlap_deg": DEFAULT_OVERLAP_DEG,
+        "band_edges_deg": list(DEFAULT_BAND_EDGES_DEG),
+    }
+
+
+TILE_FINGERPRINT_KEY = "conditioning_fingerprint"
+
+
+def tile_stale_reason(
+    provenance: dict[str, Any] | None, current_fingerprint: dict[str, Any] | None
+) -> str | None:
+    """Classify a persisted tile against the current conditioning inputs.
+
+    Returns ``None`` when the tile is still valid, or one of
+    ``"conditioning_stale"`` (inputs/fingerprint changed),
+    ``"fingerprint_missing"`` (legacy tile without verifiable provenance), or
+    ``"inputs_unavailable"`` (current world lacks truth/climate inputs).
+    """
+    if not isinstance(provenance, dict):
+        return "fingerprint_missing"
+    stored = provenance.get(TILE_FINGERPRINT_KEY)
+    if isinstance(stored, dict):
+        if current_fingerprint is None:
+            return "inputs_unavailable"
+        matches = all(stored.get(key) == current_fingerprint.get(key) for key in FINGERPRINT_KEYS)
+        return None if matches else "conditioning_stale"
+    truth_sha = provenance.get("truth_sha256")
+    climate_sha = provenance.get("climate_sha256")
+    if truth_sha is not None or climate_sha is not None:
+        if current_fingerprint is None:
+            return "inputs_unavailable"
+        if truth_sha is not None and truth_sha != current_fingerprint.get("truth_sha256"):
+            return "conditioning_stale"
+        if climate_sha is not None and climate_sha != current_fingerprint.get("climate_sha256"):
+            return "conditioning_stale"
+        return None
+    return "fingerprint_missing"
+
+
 def fingerprint_matches(manifest: dict[str, Any], fingerprint: dict[str, Any]) -> bool:
     """Whether a prepared manifest still describes the current inputs."""
     return all(manifest.get(key) == fingerprint.get(key) for key in FINGERPRINT_KEYS)

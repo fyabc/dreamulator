@@ -154,6 +154,15 @@ export default function RefinementRepoPanel({
     : coverage > 0
       ? t('selectionPartial', { percent: Math.round(coverage * 100) })
       : t('selectionUncovered')
+  const staleReasonText = (reason?: string | null) => {
+    if (reason === 'unreadable') return t('tileStaleUnreadable')
+    if (reason === 'fingerprint_missing') return t('tileStaleFingerprintMissing')
+    if (reason === 'inputs_unavailable') return t('tileStaleInputsUnavailable')
+    return t('tileStaleConditioning')
+  }
+  const staleTotal = data.stale_tiles ?? 0
+  const requestedConditioning = (data.conditioning ?? []).find(item => item.tier_id === tier)
+  const conditionStale = requestedConditioning?.stale ?? false
 
   return (
     <div className="space-y-2 text-xs text-gray-300">
@@ -161,8 +170,11 @@ export default function RefinementRepoPanel({
         <span className="atlas-parameter-heading font-medium text-gray-100">{t('title')}</span>
         <span className="flex items-center gap-2">
           {!explore && (
-            <span className={data.conditioning_ready ? 'text-emerald-400' : 'text-amber-400'}>
-              {t(data.conditioning_ready ? 'conditioningReady' : 'conditioningMissing')}
+            <span
+              className={data.conditioning_ready ? 'text-emerald-400' : 'text-amber-400'}
+              title={requestedConditioning?.stale_reason ?? undefined}
+            >
+              {t(data.conditioning_ready ? 'conditioningReady' : conditionStale ? 'conditioningStale' : 'conditioningMissing')}
             </span>
           )}
           {onClose && (
@@ -223,8 +235,13 @@ export default function RefinementRepoPanel({
         })}
       </div>
 
-      <div className="flex items-center justify-between text-[11px] text-gray-400">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-gray-400">
         <span>{t('tilesTotal', { count: data.total_tiles })}</span>
+        {staleTotal > 0 && (
+          <span className="text-amber-300" title={t('tileStaleHint')}>
+            {t('staleTiles', { count: staleTotal })}
+          </span>
+        )}
         <span className={coverage > 0 ? 'text-neon-cyan' : 'text-gray-500'}>
           {coverageLabel}
         </span>
@@ -270,19 +287,6 @@ export default function RefinementRepoPanel({
                     <AtlasIcon name="close" className="size-3" />
                   </button>
                 )}
-                {entry.stale && (
-                  <button type="button"
-                    disabled={deleteTilesMutation.isPending}
-                    title={t('deleteTierTilesHint')}
-                    onClick={() => {
-                      if (window.confirm(t('deleteTierTilesConfirm', { tier: entry.tier_id }))) {
-                        deleteTilesMutation.mutate(entry.tier_id)
-                      }
-                    }}
-                    className="rounded border border-amber-400/50 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/20 disabled:opacity-50">
-                    {t('deleteTierTiles')}
-                  </button>
-                )}
               </span>
             </div>
           ))}
@@ -294,6 +298,9 @@ export default function RefinementRepoPanel({
                     className="flex min-h-6 cursor-pointer list-none items-center gap-1.5 px-1.5 text-[11px] text-gray-300 hover:text-neon-cyan">
                     <AtlasIcon name="chevronDown" className="size-3 shrink-0 -rotate-90 group-open/cblock:rotate-0" />
                     <span>{t(`tier.${entry.tier_id}`, { defaultValue: entry.tier_id })} · {t(`chart.${chart.chart_id}`, { defaultValue: chart.chart_id })}</span>
+                    {(chart.stale_tiles ?? 0) > 0 && (
+                      <span className="text-amber-300">{t('chartStaleCount', { count: chart.stale_tiles ?? 0 })}</span>
+                    )}
                     <span className="ml-auto tabular-nums text-neon-cyan">{chart.tiles_count}</span>
                   </summary>
                   <ul className="max-h-40 space-y-0.5 overflow-y-auto border-t border-space-border/60 p-1">
@@ -304,18 +311,25 @@ export default function RefinementRepoPanel({
                         (box.lat_max - box.lat_min) * 111,
                         (box.lon_max - box.lon_min) * 111 * Math.cos((centerLat * Math.PI) / 180),
                       )
+                      const staleReason = box.stale ? staleReasonText(box.stale_reason) : null
                       return (
-                        <li key={`${box.tile_row}-${box.tile_col}`}
+                        <li key={`${box.tile_row}-${box.tile_col}`} data-tile-stale={box.stale ? 'true' : undefined}
                           className="flex items-center gap-1.5 rounded px-1 py-0.5 font-mono text-[10px] text-gray-400 hover:bg-space-surface">
                           <span className="shrink-0 text-gray-500">r{box.tile_row}c{box.tile_col}</span>
                           <span className="min-w-0 truncate tabular-nums">
                             {box.lat_min.toFixed(1)}…{box.lat_max.toFixed(1)}°, {box.lon_min.toFixed(1)}…{box.lon_max.toFixed(1)}°
                           </span>
+                          {box.stale && (
+                            <span className="rounded bg-amber-500/15 px-1 text-[10px] text-amber-300" title={staleReason ?? undefined}>
+                              {t('tileStale')}
+                            </span>
+                          )}
                           <span className="ml-auto flex shrink-0 items-center gap-1">
                             {onJump && (
-                              <button type="button" onClick={() => onJump(centerLat, centerLon, Math.max(20, Math.round(blockSpan)))}
-                                title={jumpHint ?? t('jumpHint')} aria-label={t('jump')}
-                                className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan">
+                              <button type="button" disabled={Boolean(box.stale)}
+                                onClick={() => onJump(centerLat, centerLon, Math.max(20, Math.round(blockSpan)))}
+                                title={box.stale ? staleReason ?? t('tileStale') : jumpHint ?? t('jumpHint')} aria-label={t('jump')}
+                                className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan disabled:cursor-not-allowed disabled:opacity-40">
                                 {t('jump')}
                               </button>
                             )}
@@ -342,6 +356,27 @@ export default function RefinementRepoPanel({
         </div>
       )}
 
+      {tab === 'tiles' && staleTotal > 0 && !explore && (
+        <div className="flex items-center justify-between gap-2 rounded border border-amber-400/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">
+          <span className="min-w-0 truncate" title={t('tileStaleHint')}>
+            {t('staleTiles', { count: staleTotal })}
+          </span>
+          <button
+            type="button"
+            disabled={deleteTilesMutation.isPending}
+            title={t('deleteTierTilesHint')}
+            onClick={() => {
+              if (window.confirm(t('deleteTierTilesConfirm', { tier }))) {
+                deleteTilesMutation.mutate(tier)
+              }
+            }}
+            className="shrink-0 rounded border border-amber-400/50 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+          >
+            {t('deleteTierTiles')}
+          </button>
+        </div>
+      )}
+
       {tab === 'tiles' && data.charts.length > 0 && (
         <div className="space-y-1">
           {data.charts.map((chart) => (
@@ -351,7 +386,10 @@ export default function RefinementRepoPanel({
                 <AtlasIcon name="chevronDown" className="size-3 shrink-0 -rotate-90 group-open/chart:rotate-0" />
                 <span>{t(`chart.${chart.chart_id}`, { defaultValue: chart.chart_id })}</span>
                 <span className="text-gray-500">{t(`chartKind.${chart.kind}`, { defaultValue: chart.kind })}</span>
-                <span className={`ml-auto tabular-nums ${chart.tiles_count > 0 ? 'text-neon-cyan' : 'text-gray-500'}`}>
+                {(chart.stale_tiles ?? 0) > 0 && (
+                  <span className="ml-auto text-amber-300">{t('chartStaleCount', { count: chart.stale_tiles ?? 0 })}</span>
+                )}
+                <span className={`${(chart.stale_tiles ?? 0) > 0 ? '' : 'ml-auto'} tabular-nums ${chart.tiles_count > 0 ? 'text-neon-cyan' : 'text-gray-500'}`}>
                   {chart.tiles_count}
                 </span>
               </summary>
@@ -364,25 +402,33 @@ export default function RefinementRepoPanel({
                       (box.lat_max - box.lat_min) * 111,
                       (box.lon_max - box.lon_min) * 111 * Math.cos((centerLat * Math.PI) / 180),
                     )
+                    const staleReason = box.stale ? staleReasonText(box.stale_reason) : null
                     return (
-                      <li key={`${box.tile_row}-${box.tile_col}`}
+                      <li key={`${box.tile_row}-${box.tile_col}`} data-tile-stale={box.stale ? 'true' : undefined}
                         className="flex items-center gap-1.5 rounded px-1 py-0.5 font-mono text-[10px] text-gray-400 hover:bg-space-surface">
                         <span className="shrink-0 text-gray-500">r{box.tile_row}c{box.tile_col}</span>
                         <span className="min-w-0 truncate tabular-nums">
                           {box.lat_min.toFixed(1)}…{box.lat_max.toFixed(1)}°, {box.lon_min.toFixed(1)}…{box.lon_max.toFixed(1)}°
                         </span>
+                        {box.stale && (
+                          <span className="rounded bg-amber-500/15 px-1 text-[10px] text-amber-300" title={staleReason ?? undefined}>
+                            {t('tileStale')}
+                          </span>
+                        )}
                         <span className="ml-auto flex shrink-0 items-center gap-1">
                           {onJump && (
-                            <button type="button" onClick={() => onJump(centerLat, centerLon, Math.max(20, Math.round(spanKm)))}
-                              title={jumpHint ?? t('jumpHint')} aria-label={t('jump')}
-                              className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan">
+                            <button type="button" disabled={Boolean(box.stale)}
+                              onClick={() => onJump(centerLat, centerLon, Math.max(20, Math.round(spanKm)))}
+                              title={box.stale ? staleReason ?? t('tileStale') : jumpHint ?? t('jumpHint')} aria-label={t('jump')}
+                              className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan disabled:cursor-not-allowed disabled:opacity-40">
                               {t('jump')}
                             </button>
                           )}
                           {onJumpGround && (
-                            <button type="button" onClick={() => onJumpGround(centerLat, centerLon)}
-                              title={t('jumpGroundHint')} aria-label={t('jumpGround')}
-                              className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan">
+                            <button type="button" disabled={Boolean(box.stale)}
+                              onClick={() => onJumpGround(centerLat, centerLon)}
+                              title={box.stale ? staleReason ?? t('tileStale') : t('jumpGroundHint')} aria-label={t('jumpGround')}
+                              className="rounded border border-space-border px-1.5 py-0.5 font-sans text-[10px] text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan disabled:cursor-not-allowed disabled:opacity-40">
                               {t('jumpGround')}
                             </button>
                           )}

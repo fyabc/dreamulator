@@ -129,3 +129,116 @@ def test_hydrology_reads_prepared_90m_climate_and_reports_absence(
     assert partial.status_code == 200
     assert partial.headers["X-Hydrology-Weighting"] == "uniform"
     assert not list((planet / "refinement/store").rglob("*.npz"))
+
+
+def _minimal_stale_fixture(tmp_path: Path) -> tuple[TestClient, Path, object, dict[str, object]]:
+    """Planet with truth metadata + monthly climate and a matching 90m conditioning."""
+    from dreamulator.map.refinement_grid import conditioning_fingerprint_fast
+
+    manager = WorldManager(tmp_path / "worlds")
+    world_dir = manager.create_world("sample", seed=42)
+    planet = world_dir / "maps" / "planet_test"
+    (planet / "terrain").mkdir(parents=True)
+    (planet / "climate").mkdir(parents=True)
+    (planet / "terrain" / "truth.tif").write_bytes(b"truth-raster")
+    (planet / "terrain" / "truth.json").write_text(
+        json.dumps({"radius_km": 6371.0, "sha256": "truth-v1"}), encoding="utf-8"
+    )
+    np.savez(
+        planet / "climate" / "climate_monthly.npz",
+        t_monthly_c=np.full((4, 12), 15.0, dtype=np.float32),
+        p_monthly_mm=np.full((4, 12), 80.0, dtype=np.float32),
+    )
+    fingerprint = conditioning_fingerprint_fast(planet, coarse_km=23.0)
+    cdir = planet / "refinement" / "conditioning" / "90m"
+    cdir.mkdir(parents=True)
+    (cdir / "conditioning.json").write_text(
+        json.dumps({**fingerprint, "built_at": "2020-01-01T00:00:00+00:00"}), encoding="utf-8"
+    )
+    app = FastAPI()
+    app.include_router(refinement_repo.router)
+    return TestClient(app), planet, manager, fingerprint
+
+
+def test_status_staleness_uses_fingerprint_not_mtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    client, planet, manager, fingerprint = _minimal_stale_fixture(tmp_path)
+    monkeypatch.setattr(refinement_repo, "_manager", manager)
+    url = "/api/worlds/sample/maps/planet_test/refinement-repo/status"
+    fresh = client.get(url, params={"tier": "90m"}).json()
+    assert fresh["conditioning_ready"] is True
+    assert fresh["conditioning"][0]["stale"] is False
+    assert fresh["conditioning"][0]["stale_reason"] is None
+
+    # Touching only the mtime must not mark a valid field stale.
+    future = 1_900_000_000.0
+    os.utime(planet / "terrain" / "truth.json", (future, future))
+    still = client.get(url, params={"tier": "90m"}).json()
+    assert still["conditioning_ready"] is True
+    assert still["conditioning"][0]["stale"] is False
+
+    # Changing the truth hash marks the conditioning stale and reports why.
+    (planet / "terrain" / "truth.json").write_text(
+        json.dumps({"radius_km": 6371.0, "sha256": "truth-v2"}), encoding="utf-8"
+    )
+    stale = client.get(url, params={"tier": "90m"}).json()
+    assert stale["conditioning_ready"] is False
+    assert stale["conditioning"][0]["stale"] is True
+    assert stale["conditioning"][0]["stale_reason"] == "input_fingerprint_mismatch"
+    assert stale["conditioning"][0]["truth_sha256"] == fingerprint["truth_sha256"]
+
+
+def test_status_marks_individual_tiles_stale_and_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, planet, manager, fingerprint = _minimal_stale_fixture(tmp_path)
+    monkeypatch.setattr(refinement_repo, "_manager", manager)
+    store = RefinementStore(
+        planet / "refinement" / "store" / "90m",
+        make_global_grid(6371.0),
+        planet_id="planet_test",
+        tile_cells=4,
+        pixels_per_cell=16,
+    )
+    tile = np.zeros((64, 64), dtype=np.float32)
+    store.put_tile(
+        "90m", "default", "eq", 10, 5, tile, provenance={"conditioning_fingerprint": fingerprint}
+    )
+    store.put_tile(
+        "90m",
+        "default",
+        "eq",
+        10,
+        6,
+        tile,
+        provenance={"tier": "truth", "algorithm": "truth-resample", "truth_sha256": "truth-v1"},
+    )
+    store.put_tile("90m", "default", "eq", 10, 7, tile, provenance={"seed": 42})
+    store.put_tile(
+        "90m", "default", "eq", 10, 8, tile, provenance={"conditioning_fingerprint": fingerprint}
+    )
+    (store.root / "tiles" / "90m" / "default" / "eq" / "r0010_c0008.npz").unlink()
+
+    url = "/api/worlds/sample/maps/planet_test/refinement-repo/status"
+    body = client.get(url, params={"tier": "90m"}).json()
+    assert body["total_tiles"] == 4
+    boxes = {b["tile_col"]: b for c in body["charts"] for b in c["tile_boxes"]}
+    assert boxes[5]["stale"] is False
+    assert boxes[6]["stale"] is False
+    assert boxes[7]["stale"] is True and boxes[7]["stale_reason"] == "fingerprint_missing"
+    assert boxes[8]["stale"] is True and boxes[8]["stale_reason"] == "unreadable"
+    assert body["stale_tiles"] == 2
+    assert sum(c["stale_tiles"] for c in body["charts"]) == 2
+
+    # Input drift turns fingerprint-stamped and truth-resample tiles stale too.
+    (planet / "terrain" / "truth.json").write_text(
+        json.dumps({"radius_km": 6371.0, "sha256": "truth-v2"}), encoding="utf-8"
+    )
+    drifted = client.get(url, params={"tier": "90m"}).json()
+    boxes = {b["tile_col"]: b for c in drifted["charts"] for b in c["tile_boxes"]}
+    assert boxes[5]["stale"] is True and boxes[5]["stale_reason"] == "conditioning_stale"
+    assert boxes[6]["stale"] is True and boxes[6]["stale_reason"] == "conditioning_stale"
+    assert drifted["stale_tiles"] == 4

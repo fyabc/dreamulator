@@ -182,22 +182,21 @@ def region_refine(
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
     cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
+    fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
         )
     else:
         grid, _, manifest = load_global_conditioning(cond_dir)
-        if not fingerprint_matches(
-            manifest, conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
-        ):
+        if not fingerprint_matches(manifest, fingerprint):
             grid, _, manifest = build_global_conditioning(
                 planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
             )
 
     repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
-        RefinementStore.open(repo_dir)
+        RefinementStore.open(repo_dir, current_fingerprint=fingerprint)
         if (repo_dir / "store.json").is_file()
         else RefinementStore(
             repo_dir,
@@ -205,6 +204,7 @@ def region_refine(
             planet_id=planet_dir.name,
             conditioning_sha256=str(manifest.get("truth_sha256", "")),
             pixels_per_cell=tier_spec.pixels_per_cell,
+            current_fingerprint=fingerprint,
         )
     )
     store.ensure_conditioning_blocks(
@@ -226,6 +226,7 @@ def region_refine(
         seed=seed,
         mode="blend" if mode == "blend" else "redraw",
         td_repo=td_repo,
+        conditioning_fingerprint=fingerprint,
     )
     res = store.query_window(
         lat,
@@ -295,22 +296,21 @@ def region_export(
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
     cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
+    fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
         )
     else:
         grid, _, manifest = load_global_conditioning(cond_dir)
-        if not fingerprint_matches(
-            manifest, conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
-        ):
+        if not fingerprint_matches(manifest, fingerprint):
             grid, _, manifest = build_global_conditioning(
                 planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
             )
 
     repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
-        RefinementStore.open(repo_dir)
+        RefinementStore.open(repo_dir, current_fingerprint=fingerprint)
         if (repo_dir / "store.json").is_file()
         else RefinementStore(
             repo_dir,
@@ -318,6 +318,7 @@ def region_export(
             planet_id=planet_dir.name,
             conditioning_sha256=str(manifest.get("truth_sha256", "")),
             pixels_per_cell=tier_spec.pixels_per_cell,
+            current_fingerprint=fingerprint,
         )
     )
     provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
@@ -448,22 +449,21 @@ def region_minecraft(
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
     cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
+    fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
     if not (cond_dir / "conditioning.json").is_file():
         grid, _, manifest = build_global_conditioning(
             planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
         )
     else:
         grid, _, manifest = load_global_conditioning(cond_dir)
-        if not fingerprint_matches(
-            manifest, conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
-        ):
+        if not fingerprint_matches(manifest, fingerprint):
             grid, _, manifest = build_global_conditioning(
                 planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
             )
 
     repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
-        RefinementStore.open(repo_dir)
+        RefinementStore.open(repo_dir, current_fingerprint=fingerprint)
         if (repo_dir / "store.json").is_file()
         else RefinementStore(
             repo_dir,
@@ -471,6 +471,7 @@ def region_minecraft(
             planet_id=planet_dir.name,
             conditioning_sha256=str(manifest.get("truth_sha256", "")),
             pixels_per_cell=tier_spec.pixels_per_cell,
+            current_fingerprint=fingerprint,
         )
     )
     eff_size = max(64, (size // 16) * 16)
@@ -620,6 +621,7 @@ def region_hydrology(
 ) -> None:
     """Compute and store the regional hydrology channel of a window (canvas S2 family)."""
     from dreamulator.map.refinement_grid import (
+        conditioning_fingerprint_fast,
         make_global_grid_for,
         resolve_conditioning_dir,
         store_dir_for,
@@ -640,9 +642,15 @@ def region_hydrology(
 
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    try:
+        current_fp: dict[str, object] | None = conditioning_fingerprint_fast(
+            planet_dir, coarse_km=tier_spec.coarse_km
+        )
+    except (FileNotFoundError, OSError, ValueError, KeyError):
+        current_fp = None
     repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
     store = (
-        RefinementStore.open(repo_dir)
+        RefinementStore.open(repo_dir, current_fingerprint=current_fp)
         if (repo_dir / "store.json").is_file()
         else RefinementStore(
             repo_dir,
@@ -650,6 +658,7 @@ def region_hydrology(
             planet_id=planet_dir.name,
             conditioning_sha256="",
             pixels_per_cell=tier_spec.pixels_per_cell,
+            current_fingerprint=current_fp,
         )
     )
     eff_size = max(64, (size // 16) * 16)
