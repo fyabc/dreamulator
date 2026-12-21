@@ -126,7 +126,7 @@ Results: 1 succeeded, 0 failed, 4 skipped
 
 打开 `data/worlds/myworld/layers/geological/input/planets.yaml`，做两处改动：
 
-1. `axial_tilt_deg: 23.44` 改成 `37.0`——更大的自转轴倾角意味着更极端的季节。
+1. `axial_tilt_deg: 23.44` 改为 `37.0`——更大的自转轴倾角意味着更极端的季节。
 2. `hydrosphere` 下的 `water_coverage: 0.708` 改成 `0.65`——海洋覆盖率 65%，
    陆地比地球略多但保留开阔大洋。地形引擎的海平面校准目标默认就取
    「1 − 水覆盖率」：设定里写多少水，生成的地图上就有多少水，两者不会脱节

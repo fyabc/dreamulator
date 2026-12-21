@@ -4,7 +4,7 @@
 > （现行实现位于 `frontend/src/climate-core/` 与 `map/fast_climate.py`，公式与各项含义见
 > `energy_balance.md` §8）+ 预算内的地形抬升凝结（本文 §三）+ 相态（雨/雪）
 > 转换构成。本文档收录降水相态、低温降水与地形降水的科学底座；正文中的
-> `climate_simulator.py` 符号是已归档旧版实现的出处（见 archive/python-ebm.md）。
+> `climate_simulator.py` 符号是已归档实现的出处（见 archive/python-ebm.md）。
 
 ---
 

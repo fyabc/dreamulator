@@ -2,7 +2,7 @@
 
 > 实现：`src/dreamulator/map/water_bodies.py`（分类）、`src/dreamulator/engine/ecology.py`
 > 与 `civilization.py`（下游消费）；湖面温度机制在现行快速气候核心
-> （`frontend/src/climate-core/` 与 `map/fast_climate.py`）中实现，旧版
+> （`frontend/src/climate-core/` 与 `map/fast_climate.py`）中实现，
 > `map/climate_simulator.py` 已归档（见 archive/python-ebm.md）。管线细节见
 > [ecology-pipeline.md](../../design/pipelines/ecology/ecology-pipeline.md) 与
 > [civilization-pipeline.md](../../design/pipelines/civilization/civilization-pipeline.md)；

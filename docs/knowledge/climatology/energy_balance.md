@@ -1,6 +1,6 @@
 # 能量平衡模型 (Energy Balance Model)
 
-> 本文介绍辐射平衡、季节性和水汽收支。旧版一维实现见[技术归档](../../design/archive/python-ebm.md)；正文中出现的 `climate_simulator.py` Stage 符号只记录该归档实现的出处，现行快速核心位于 `frontend/src/climate-core/` 与 `map/fast_climate.py`。现行快速核心的温度方法见[二维季节能量平衡](#二维季节能量平衡)。
+> 本文介绍辐射平衡、季节性和水汽收支。一维实现见[技术归档](../../design/archive/python-ebm.md)；正文中出现的 `climate_simulator.py` Stage 符号只记录该归档实现的出处，现行快速核心位于 `frontend/src/climate-core/` 与 `map/fast_climate.py`。现行快速核心的温度方法见[二维季节能量平衡](#二维季节能量平衡)。
 
 ---
 

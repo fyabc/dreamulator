@@ -58,6 +58,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       # Pin the interpreter: pygplates (validation extra) ships wheels only up
       # to cp313. The runner's default python3 is newer and would fall back to
@@ -81,6 +83,11 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen --all-extras
+
+      - name: Install frontend Node dependencies
+        # Node parity tests import frontend TypeScript modules directly, which
+        # resolve packages such as @msgpack/msgpack from frontend/node_modules.
+        run: npm ci --prefix frontend
 
       - name: Run test suite
         # -n 4: the runner has 4 vCPUs; pyproject's -n auto (capped at 8)

@@ -2,7 +2,7 @@
 
 > 海洋学中等价于 Köppen 气候分类的全球分区系统。
 > 用于替代单一 "Ocean" 标签，为海洋 cell 赋予有意义的气候/生态分区。
-> 下表引用的 `climate_simulator` 是已归档旧版实现（见 archive/python-ebm.md），
+> 下表引用的 `climate_simulator` 是已归档实现（见 archive/python-ebm.md），
 > 现行快速核心入口为 `frontend/src/climate-core/` 与 `map/fast_climate.py`。
 
 ---

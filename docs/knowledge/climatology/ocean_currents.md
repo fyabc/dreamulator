@@ -2,7 +2,7 @@
 
 表层洋流的两大驱动机制（风生与热盐）、海峡"闸门"动力学与年际变率。
 本文是 roadmap 3A.3（洋流 + 温度精细化）的科学底座；正文中引用的
-`climate_simulator.py` 符号属于已归档旧版实现，现行快速核心位于
+`climate_simulator.py` 符号属于已归档实现，现行快速核心位于
 `frontend/src/climate-core/` 与 `map/fast_climate.py`。
 
 ## 1. 风生环流

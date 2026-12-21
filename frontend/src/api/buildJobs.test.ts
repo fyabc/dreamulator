@@ -89,7 +89,12 @@ describe('build job client', () => {
     const plan = { branch: 'climate-dev', fork_layer: null, read_only: false,
       layers: [{ name: 'climate', derived_fresh: 'fresh', input_source: null, last_build_time: null }],
       start_layer: null, recompute: [] }
-    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => plan })
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => plan,
+    })
     vi.stubGlobal('fetch', fetch)
     await expect(api.getBuildPlan('sample', 'climate-dev')).resolves.toEqual(plan)
     expect(String(fetch.mock.calls[0][0]))

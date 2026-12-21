@@ -12,6 +12,8 @@ afterEach(() => {
 function stubFetch(shared: string[], planets: string[]) {
   const fetch = vi.fn(async (url: string) => ({
     ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => (String(url).endsWith('/maps/shared.json') ? shared : planets),
   }))
   vi.stubGlobal('fetch', fetch)
@@ -28,6 +30,8 @@ describe('map index transport', () => {
     const planets = ['z_overlaid', 'a_inherited']
     const fetch = vi.fn().mockResolvedValue({
       ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
       json: async () => mode === 'true' ? planets : { ok: true, data: planets },
     })
     vi.stubGlobal('fetch', fetch)
