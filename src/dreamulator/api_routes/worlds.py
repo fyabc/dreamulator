@@ -593,7 +593,7 @@ _SKY_BACKGROUND: OrderedDict[tuple[str, str | None], tuple[int, int, dict[str, A
 
 
 @router.get("/{world_name}/sky/background")
-def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, Any]:
+def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, Any] | None:
     """The static universe setting around the system (sky-background framework).
 
     Neighbour stars, deep-sky objects, the galactic band and transient-event
@@ -601,6 +601,7 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     engine.  Time- and observer-independent, so it is served once (cached per
     (world, branch), stat-validated like the sky-entities cache) and rotated
     into the observer frame client-side — keeping look-around fetch-free.
+    A world or branch without ``sky_background.yaml`` returns JSON ``null``.
     """
     try:
         world_dir = _manager.world_dir(world_name)
@@ -609,23 +610,7 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     derived_dir = _resolve_layer_dir(world_dir, "astronomy", "derived", branch)
     bg_path = derived_dir / "sky_background.yaml" if derived_dir is not None else None
     if bg_path is None or not bg_path.exists():
-        from dreamulator.engine.galaxy_physics import (
-            generate_galaxy_neighborhood,
-            sky_background_from_neighborhood,
-        )
-
-        try:
-            config = _manager.load_world(world_name)
-        except FileNotFoundError as exc:
-            raise HTTPException(
-                status_code=404, detail=f"No sky_background.yaml for '{world_name}'"
-            ) from exc
-        nb = generate_galaxy_neighborhood(
-            config.seed.seed,
-            host_star_name=world_name,
-            is_earth=(world_name == "earth"),
-        )
-        return sky_background_from_neighborhood(nb)
+        return None
     stat = bg_path.stat()
     key = (world_name, branch)
     cached = _SKY_BACKGROUND.get(key)
@@ -697,15 +682,16 @@ _SKY_CULTURE: OrderedDict[tuple[str, str | None], tuple[int, int, dict[str, Any]
 
 
 @router.get("/{world_name}/sky/culture")
-def get_sky_culture(world_name: str, branch: str | None = None) -> dict[str, Any]:
+def get_sky_culture(world_name: str, branch: str | None = None) -> dict[str, Any] | None:
     """The world's authored star lore (the civilization-layer sky-culture hook).
 
     Cultures name and connect background objects strictly by id — positions
     stay in the sky-background catalogue and the client joins the two, so a
     star can move without breaking any culture.  Validated against the
     astronomy catalogue at build time (unknown ids fail the build).  Static
-    per (world, branch): served with the same stat-validated cache posture
-    as the sky background.
+    per (world, branch) with the same stat-validated cache posture as the sky
+    background.  Earth falls back to its bundled IAU constellations; worlds
+    or branches without a culture file return JSON ``null``.
     """
     try:
         world_dir = _manager.world_dir(world_name)
@@ -720,11 +706,7 @@ def get_sky_culture(world_name: str, branch: str | None = None) -> dict[str, Any
             earth_const = load_earth_constellations()
             if earth_const is not None:
                 return earth_const
-        if derived_dir is None:
-            raise HTTPException(status_code=404, detail="civilization derived layer not found")
-        raise HTTPException(
-            status_code=404, detail="sky_culture.yaml not found — run dreamulator build"
-        )
+        return None
     stat = culture_path.stat()
     key = (world_name, branch)
     cached = _SKY_CULTURE.get(key)
@@ -1486,31 +1468,16 @@ async def upload_geography_raster(
 
 
 @router.get("/{world_name}/galaxy-neighborhood")
-def get_galaxy_neighborhood(world_name: str, count: int = 120) -> dict[str, Any]:
+def get_galaxy_neighborhood(
+    world_name: str, count: int = 120, branch: str | None = None
+) -> dict[str, Any]:
     """Return deterministic host galaxy context and local 3D stellar neighborhood."""
-    from dreamulator.engine.galaxy_physics import generate_galaxy_neighborhood
+    from dreamulator.engine.galaxy_physics import world_galaxy_neighborhood
 
     try:
-        config = _manager.load_world(world_name)
         world_dir = _manager.world_dir(world_name)
-    except FileNotFoundError as exc:
+        return world_galaxy_neighborhood(world_dir, branch=branch, count=count).model_dump(
+            mode="json"
+        )
+    except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404, detail=f"World not found: {world_name}") from exc
-
-    host_name = world_name
-    host_spectral = "G"
-    stellar_path = world_dir / "layers" / "astronomy" / "input" / "stellar.yaml"
-    if stellar_path.is_file():
-        stellar_data = yaml.safe_load(stellar_path.read_text(encoding="utf-8")) or {}
-        stars = stellar_data.get("stars", [])
-        if isinstance(stars, list) and stars and isinstance(stars[0], dict):
-            host_name = str(stars[0].get("name") or host_name)
-            host_spectral = str(stars[0].get("spectral_class") or "G")
-
-    neighborhood = generate_galaxy_neighborhood(
-        config.seed.seed,
-        host_star_name=host_name,
-        host_spectral_class=host_spectral,
-        count=max(20, min(300, count)),
-        is_earth=(world_name == "earth"),
-    )
-    return neighborhood.model_dump(mode="json")

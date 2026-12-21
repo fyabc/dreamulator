@@ -66,6 +66,7 @@ from dreamulator.climate_trial import (  # noqa: E402
     browser_trial_manifest,
     resolve_trial_source,
 )
+from dreamulator.engine.galaxy_physics import world_galaxy_neighborhood  # noqa: E402
 from dreamulator.engine.sky_background import enrich_sky_background  # noqa: E402
 from dreamulator.io.loader import load_world  # noqa: E402
 from dreamulator.map.export import (  # noqa: E402
@@ -306,6 +307,14 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
 
                 culture = load_earth_constellations()
             result["sky_culture"] = culture
+
+    # Galaxy context and local stellar neighborhood, shared with the API.
+    try:
+        result["galaxy_neighborhood"] = world_galaxy_neighborhood(
+            world_dir, branch=branch
+        ).model_dump(mode="json")
+    except (FileNotFoundError, ValueError, yaml.YAMLError):
+        result["galaxy_neighborhood"] = None
 
     # 3. Planets (authored geological planets + map-bearing catalog bodies)
     planets = geological_planets(world_dir, branch)
@@ -925,6 +934,7 @@ def _write_branch_defaults(branch_out_dir: Path, branch_data: dict) -> None:
         "civilization_documents": [],
         "design-notes_documents": [],
         "settlements": None,
+        "galaxy_neighborhood": None,
     }
     for key, default_value in defaults.items():
         if key not in branch_data:

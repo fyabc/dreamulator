@@ -960,9 +960,11 @@ const readApi = {
     return res.blob()
   },
 
-  getGalaxyNeighborhood: (world: string, count = 120) => {
-    if (isStaticMode()) return staticApi.getGalaxyNeighborhood(world)
-    return fetchJson<GalaxyNeighborhood>(`/worlds/${encodeURIComponent(world)}/galaxy-neighborhood?count=${count}`)
+  getGalaxyNeighborhood: (world: string, count = 120, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.getGalaxyNeighborhood(world, count, branch)
+    const query = new URLSearchParams({ count: String(count) })
+    if (branch) query.set('branch', branch)
+    return fetchJson<GalaxyNeighborhood>(`/worlds/${encodeURIComponent(world)}/galaxy-neighborhood?${query}`)
   },
 
   getSky: (name: string, params: SkyQuery, signal?: AbortSignal) => isStaticMode()
@@ -1001,11 +1003,12 @@ async function getSkyBackground(name: string, branch?: string | null): Promise<S
   if (isStaticMode()) return staticApi.getSkyBackground(name, branch)
   const qs = branch ? `?branch=${encodeURIComponent(branch)}` : ''
   const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/sky/background${qs}`)
+  if (response.status === 404) return null
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
     throw new Error(error.detail || `HTTP ${response.status}`)
   }
-  return (await response.json()) as SkyBackground
+  return (await response.json()) as SkyBackground | null
 }
 
 /** The civilization layer's star lore (asterism figures + per-star culture
@@ -1015,11 +1018,12 @@ async function getSkyCulture(name: string, branch?: string | null): Promise<SkyC
   if (isStaticMode()) return staticApi.getSkyCulture(name, branch)
   const qs = branch ? `?branch=${encodeURIComponent(branch)}` : ''
   const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/sky/culture${qs}`)
+  if (response.status === 404) return null
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
     throw new Error(error.detail || `HTTP ${response.status}`)
   }
-  return (await response.json()) as SkyCulture
+  return (await response.json()) as SkyCulture | null
 }
 
 /** Derived settlement document (G4 phase 1A); 404 means this world/branch

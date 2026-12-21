@@ -16,6 +16,7 @@ from dreamulator.climate_trial import (
 )
 from dreamulator.engine import get_all_engines
 from dreamulator.engine.climate import ClimateEngine
+from dreamulator.engine.galaxy_physics import world_galaxy_neighborhood
 from dreamulator.engine.pipeline import run_pipeline
 from dreamulator.engine.sky_background import enrich_sky_background
 from dreamulator.io.loader import load_world
@@ -113,6 +114,11 @@ def build_world(
                     yaml.safe_dump(enriched, allow_unicode=True, sort_keys=False),
                     encoding="utf-8",
                 )
+        galaxy = world_galaxy_neighborhood(world)
+        (astronomy_derived / "galaxy_neighborhood.json").write_text(
+            json.dumps(galaxy.model_dump(mode="json"), allow_nan=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
     maps = MapManager(world)
     metadata = {}
     for planet in config.planet_ids:

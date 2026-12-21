@@ -125,8 +125,8 @@ export default function SkyViewerPage() {
 
   // The civilization layer's star lore (asterism figures + culture star
   // names), joined against the background catalogue by id client-side.  A
-  // world without cultures 404s — that is normal, not an error state: the
-  // toggle and the layer simply stay hidden.
+  // world without cultures has no culture document (API and static both
+  // return null here); the toggle and the layer simply stay hidden.
   const cultureQuery = useQuery({
     queryKey: ['sky-culture', worldName, branch],
     queryFn: () => api.getSkyCulture(worldName!, branch),

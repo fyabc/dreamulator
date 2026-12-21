@@ -1,0 +1,79 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { LocalProject } from '../projects/elevationProject'
+import { staticApi } from './staticClient'
+
+const galaxy = {
+  schema_version: 'galaxy-neighborhood-v1',
+  seed: 7,
+  radius_ly: 35,
+  galaxy: {
+    name: 'Spiral-007', morphology: 'barred_spiral', arm_count: 4, disk_radius_kpc: 15,
+    bulge_radius_kpc: 2.6, host_galactocentric_kpc: 8.2, host_azimuth_deg: 270,
+    host_z_kpc: 0.02, arm_pitch_deg: 12.5,
+  },
+  host_star_name: 'Test Star',
+  host_spectral_class: 'K',
+  neighbors: [{ id: 'n1' }, { id: 'n2' }],
+}
+
+function browserProject(built: boolean): LocalProject {
+  return {
+    id: 'browser-world', name: 'Browser world', updatedAt: 1, layers: [],
+    creationSnapshot: new Blob(['snapshot']), creationKind: 'starter',
+    ...(built && {
+      build: {
+        inputHash: 'a'.repeat(64), savedAt: '2026-12-21T00:00:00Z', maps: {},
+        files: new Map([
+          ['layers/astronomy/derived/galaxy_neighborhood.json', new Blob([JSON.stringify(galaxy)])],
+          ['layers/astronomy/derived/sky_background.yaml', new Blob(['frame: ecliptic\nstars: []\n'])],
+        ]),
+      },
+    }),
+  }
+}
+
+function stubIndexedDb(project: LocalProject) {
+  let complete: (() => void) | undefined
+  const transaction = {
+    objectStore: () => ({
+      get: () => {
+        const request: { result: LocalProject; onsuccess?: () => void } = { result: project }
+        setTimeout(() => { request.onsuccess?.(); complete?.() }, 0)
+        return request
+      },
+    }),
+    set oncomplete(fn: (() => void) | undefined) { complete = fn },
+    set onabort(_fn: (() => void) | undefined) {},
+    abort: () => {},
+  }
+  const database = { transaction: () => transaction, close: () => {} }
+  vi.stubGlobal('indexedDB', {
+    open: () => {
+      const request: { result: typeof database; onsuccess?: () => void } = { result: database }
+      setTimeout(() => request.onsuccess?.(), 0)
+      return request
+    },
+  })
+}
+
+describe('static browser world sky and galaxy artifacts', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('reads the built galaxy neighborhood and sky background, honoring counts', async () => {
+    stubIndexedDb(browserProject(true))
+    expect(await staticApi.getGalaxyNeighborhood('browser-world')).toEqual(galaxy)
+    expect(await staticApi.getGalaxyNeighborhood('browser-world', 1)).toMatchObject({
+      neighbors: [{ id: 'n1' }],
+    })
+    expect(await staticApi.getSkyBackground('browser-world')).toMatchObject({ frame: 'ecliptic' })
+    expect(await staticApi.getSkyCulture('browser-world')).toBeNull()
+  })
+
+  it('returns null for optional artifacts on an unbuilt browser world', async () => {
+    stubIndexedDb(browserProject(false))
+    expect(await staticApi.getGalaxyNeighborhood('browser-world')).toBeNull()
+    expect(await staticApi.getSkyBackground('browser-world')).toBeNull()
+    expect(await staticApi.getSkyCulture('browser-world')).toBeNull()
+    expect(await staticApi.getSettlements('browser-world')).toBeNull()
+  })
+})

@@ -150,6 +150,7 @@ def test_browser_build_marks_maps_and_writes_trial_manifest(
     )
     source = TrialSource(TerrainPipelineConfig(axial_tilt_deg=28.0), mesh)
     monkeypatch.setattr(browser_build, "resolve_trial_source", lambda *_args: source)
+    (world / "layers/astronomy/derived").mkdir(parents=True)
 
     def fake_pipeline(*_, **__):
         return [
@@ -166,6 +167,10 @@ def test_browser_build_marks_maps_and_writes_trial_manifest(
     assert manifest["cells"] == 321
     assert manifest["mesh"] == "mesh/cvt_mesh.msgpack.gz"
     assert manifest["forcing"]["axial_tilt_deg"] == 28.0
+    galaxy_file = world / "layers/astronomy/derived/galaxy_neighborhood.json"
+    assert json.loads(galaxy_file.read_text(encoding="utf-8"))["schema_version"] == (
+        "galaxy-neighborhood-v1"
+    )
 
 
 def test_invalid_starter_template_does_not_leave_a_world(

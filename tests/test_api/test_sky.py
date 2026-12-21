@@ -226,10 +226,12 @@ def test_sky_entities_cache_stat_validated(
     assert "planet_reject" not in ids
 
 
-def test_sky_background_missing_is_404(client: TestClient) -> None:
+def test_sky_background_missing_is_null(client: TestClient) -> None:
     worlds_module._SKY_BACKGROUND.clear()
     resp = client.get("/api/worlds/test-world/sky/background")
-    assert resp.status_code == 404
+    assert resp.status_code == 200
+    assert resp.json() is None
+    assert client.get("/api/worlds/no-such/sky/background").status_code == 404
 
 
 def test_sky_background_serves_and_caches(
@@ -284,10 +286,12 @@ def test_sky_background_serves_and_caches(
     assert loads["count"] == 1
 
 
-def test_sky_culture_missing_is_404(client: TestClient) -> None:
+def test_sky_culture_missing_is_null(client: TestClient) -> None:
     worlds_module._SKY_CULTURE.clear()
     resp = client.get("/api/worlds/test-world/sky/culture")
-    assert resp.status_code == 404
+    assert resp.status_code == 200
+    assert resp.json() is None
+    assert client.get("/api/worlds/no-such/sky/culture").status_code == 404
 
 
 def test_sky_culture_serves_and_caches(

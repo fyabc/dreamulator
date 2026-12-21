@@ -116,6 +116,7 @@ export default function MapViewerPage() {
     planet: selectedPlanet,
     branch: selectedBranch,
     document: settlementDoc,
+    settlementsReady: settlementsQuery.isSuccess,
     settlementsOpacity: displayState.layers.settlements ?? 0,
     enableSettlementLayer,
   })

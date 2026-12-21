@@ -317,6 +317,31 @@ def sky_background_from_neighborhood(nb: GalaxyNeighborhood) -> dict[str, object
     }
 
 
+def world_galaxy_neighborhood(
+    world_dir: Path, *, branch: str | None = None, count: int = 120
+) -> GalaxyNeighborhood:
+    """Generate the deterministic host galaxy context for a world or branch."""
+    from dreamulator.io.loader import load_world
+    from dreamulator.resolver import LayerResolver
+
+    config = load_world(world_dir)
+    stellar = LayerResolver(world_dir, branch).load_layer_yaml("astronomy", "stellar.yaml")
+    host_name = world_dir.name
+    host_spectral = "G"
+    if isinstance(stellar, dict):
+        stars = stellar.get("stars")
+        if isinstance(stars, list) and stars and isinstance(stars[0], dict):
+            host_name = str(stars[0].get("name") or host_name)
+            host_spectral = str(stars[0].get("spectral_class") or host_spectral)
+    return generate_galaxy_neighborhood(
+        config.seed.seed,
+        host_star_name=host_name,
+        host_spectral_class=host_spectral,
+        count=max(20, min(300, count)),
+        is_earth=world_dir.name == "earth",
+    )
+
+
 def generate_galaxy_neighborhood(
     seed: int,
     *,

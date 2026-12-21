@@ -100,8 +100,8 @@ export default function StellarSystemViewerPage() {
     if (fly) setScaleRequestNonce((n) => n + 1)
   }, [setSearchParams])
   const { data: galaxyData } = useQuery({
-    queryKey: ['galaxyNeighborhood', worldName],
-    queryFn: () => api.getGalaxyNeighborhood(worldName!, 120),
+    queryKey: ['galaxyNeighborhood', worldName, selectedBranch],
+    queryFn: () => api.getGalaxyNeighborhood(worldName!, 120, selectedBranch),
     enabled: !!worldName,
     staleTime: Infinity,
     retry: false,

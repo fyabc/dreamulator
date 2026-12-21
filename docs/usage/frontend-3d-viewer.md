@@ -19,7 +19,7 @@
 - **时间状态**：页首「时间」按钮展开时间控制面板，可按自历元天数查看或播放时间；行星与卫星按目录轨道要素和周期沿轨道运动，并与探索器、天球视图共享网址 `at` 参数，滚轮切换时携带当前时刻。
 - **URL 状态同步**：选中的天体写入 `?focus=` 参数，时刻写入 `?at=` 参数。刷新或分享链接后，镜头仍对准该天体，时间保持所选时刻，但不恢复自定义缩放。
 - **分支感知**：自动加载分支世界的恒星/行星数据
-- **静态模式兼容**：GitHub Pages 上完全可用（无需后端）
+- **静态模式兼容**：GitHub Pages 上完全可用（无需后端）；星系与局部恒星邻域读取导出的 `galaxy_neighborhood.json`，浏览器自建世界完成构建后读取项目保存的同名产物，未构建浏览器世界显示构建引导。
 
 ## 访问方式
 
@@ -46,6 +46,6 @@
 
 ## 数据端点
 
-恒星系（`/stellar`）、行星（`/planets`）、宜居带（`/habitable-zones`）三个端点，
+恒星系（`/stellar`）、行星（`/planets`）、宜居带（`/habitable-zones`）与星系邻域（`/galaxy-neighborhood`）端点
 均支持 `?branch=`；参数细节见 serve 后的 OpenAPI 文档（`http://localhost:8000/docs`）。
-静态模式下由预导出 JSON 提供（`scripts/release/export_static.py`）。
+静态模式下由预导出 JSON（含 `galaxy_neighborhood.json`）提供（`scripts/release/export_static.py`）。

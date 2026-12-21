@@ -472,6 +472,19 @@ def test_export_sky_background_enriches_and_earth_culture_falls_back(
     assert len(result["sky_culture"]["cultures"]) > 0
 
 
+def test_export_layer_data_exports_shared_galaxy_neighborhood(
+    export_static: Any, tmp_path: Path
+) -> None:
+    from dreamulator.engine.galaxy_physics import world_galaxy_neighborhood
+    from dreamulator.world_manager import WorldManager
+
+    world = WorldManager(tmp_path / "worlds").create_world(
+        "galaxy-world", seed=7, template="earthlike"
+    )
+    result = export_static._export_layer_data(world)
+    assert result["galaxy_neighborhood"] == world_galaxy_neighborhood(world).model_dump(mode="json")
+
+
 def test_export_layer_data_keeps_the_resolved_catalog_epoch(
     export_static: Any, tmp_path: Path
 ) -> None:

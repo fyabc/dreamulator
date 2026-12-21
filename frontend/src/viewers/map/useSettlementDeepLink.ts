@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
 
@@ -7,8 +7,26 @@ interface SettlementDeepLinkOptions {
   planet: string | undefined
   branch: string | null
   document: SettlementDocument | null
+  settlementsReady: boolean
   settlementsOpacity: number
   enableSettlementLayer: () => void
+}
+
+export type SettlementDeepLinkResolution =
+  | { state: 'wait' }
+  | { state: 'empty' }
+  | { state: 'clear' }
+  | { state: 'invalid' }
+  | { state: 'selected'; record: SettlementRecord }
+
+/** Decide what a settlement URL parameter means for the current document. */
+export function resolveSettlementDeepLink(
+  document: SettlementDocument | null, ready: boolean, id: string | null,
+): SettlementDeepLinkResolution {
+  if (!document) return ready ? { state: 'clear' } : { state: 'wait' }
+  if (!id) return { state: 'empty' }
+  const record = document.settlements.find(item => item.id === id) ?? null
+  return record ? { state: 'selected', record } : { state: 'invalid' }
 }
 
 /** Settlement selection, hover, and `?settlement=<id>` URL deep-link state.
@@ -22,6 +40,7 @@ export default function useSettlementDeepLink({
   planet,
   branch,
   document: settlementDoc,
+  settlementsReady,
   settlementsOpacity,
   enableSettlementLayer,
 }: SettlementDeepLinkOptions) {
@@ -37,11 +56,6 @@ export default function useSettlementDeepLink({
   enableSettlementLayerRef.current = enableSettlementLayer
   const scopeKey = `${worldName ?? ''}|${planet ?? ''}|${branch ?? ''}`
   const settlementParam = searchParams.get('settlement')
-  const settlementById = useMemo(() => {
-    const map = new Map<string, SettlementRecord>()
-    for (const record of settlementDoc?.settlements ?? []) map.set(record.id, record)
-    return map
-  }, [settlementDoc])
 
   useEffect(() => {
     setSelectedSettlement(null)
@@ -56,22 +70,21 @@ export default function useSettlementDeepLink({
   }, [settlementsOpacity])
 
   useEffect(() => {
-    if (!settlementDoc) return
-    if (!settlementParam) {
+    const resolution = resolveSettlementDeepLink(settlementDoc, settlementsReady, settlementParam)
+    if (resolution.state === 'wait') return
+    if (resolution.state !== 'selected') {
       setSelectedSettlement(null)
+      if ((resolution.state === 'clear' || resolution.state === 'invalid') && settlementParam !== null) {
+        setSearchParams((previous) => {
+          if (!previous.has('settlement')) return previous
+          const next = new URLSearchParams(previous)
+          next.delete('settlement')
+          return next
+        }, { replace: true })
+      }
       return
     }
-    const record = settlementById.get(settlementParam) ?? null
-    if (!record) {
-      setSelectedSettlement(null)
-      setSearchParams((previous) => {
-        if (!previous.has('settlement')) return previous
-        const next = new URLSearchParams(previous)
-        next.delete('settlement')
-        return next
-      }, { replace: true })
-      return
-    }
+    const { record } = resolution
     setSelectedSettlement(record)
     const key = `${scopeKey}|${record.id}`
     if (skipFocusRef.current) {
@@ -84,7 +97,7 @@ export default function useSettlementDeepLink({
       if (settlementsOpacityRef.current <= 0) enableSettlementLayerRef.current()
       setFocusPoint({ id: record.id, lon: record.lon, lat: record.lat })
     }
-  }, [settlementDoc, settlementParam, settlementById, scopeKey, setSearchParams])
+  }, [settlementDoc, settlementsReady, settlementParam, scopeKey, setSearchParams])
 
   const selectSettlement = useCallback((record: SettlementRecord | null) => {
     setSelectedSettlement(record)

@@ -74,10 +74,11 @@ uv run dreamulator sky demo --at 61.979 --targets planet_giant,satellite_inner -
 | 端点 | 内容 | 缓存 |
 |---|---|---|
 | `GET /api/worlds/{world}/sky` | 查询结果原文，参数为 `from`、`lat`、`lon`、`at`、`targets`、`include_events`、`branch`。世界或天体不存在返回 404，参数越界或自转轴不可解返回 422。 | 实体表按 (世界, 分支) 缓存，`system_catalog.yaml` 的修改时间或大小变化时重读；每次重新解析约 135 ms，缓存避免时间滑块逐帧重读。 |
-| `GET /api/worlds/{world}/sky/background` | 天文层派生的背景天球。 | 同样按文件修改时间与大小校验。 |
-| `GET /api/worlds/{world}/sky/culture` | 文明层派生的星空文化，消费规则见[文明管线第 6 节](../civilization/civilization-pipeline.md)。 | 同上。 |
+| `GET /api/worlds/{world}/sky/background` | 天文层派生的背景天球；世界或分支没有该文件时返回 JSON `null`。 | 同样按文件修改时间与大小校验。 |
+| `GET /api/worlds/{world}/sky/culture` | 文明层派生的星空文化，消费规则见[文明管线第 6 节](../civilization/civilization-pipeline.md)；缺失时地球使用内置星座，其余返回 JSON `null`。 | 同上。 |
+| `GET /api/worlds/{world}/galaxy-neighborhood` | 宿主星系与局部 3D 恒星邻域，支持 `count` 与 `branch`；由 `world_galaxy_neighborhood` 按世界种子和分支恒星输入生成。 | 确定性生成。 |
 
-三个端点最多各缓存 8 个世界和分支组合。静态站导出天体目录、背景天球和星空文化，不预生成随观测点和时刻变化的星历。浏览器工作线程加载与本机端点相同的 `sky_ephemeris` 和 `load_entities`，首次使用时从站点加载 Python 运行时。两种站点共用观测设置、投影和交互，播放时都跳过升落搜索，停下后再计算完整结果。
+前三个端点最多各缓存 8 个世界和分支组合。静态站导出天体目录、背景天球、星空文化与星系邻域，不预生成随观测点和时刻变化的星历；浏览器自建世界完成构建后从项目保存的同一批派生文件读取这些产物。浏览器工作线程加载与本机端点相同的 `sky_ephemeris` 和 `load_entities`，首次使用时从站点加载 Python 运行时。未构建的浏览器世界在天球视图与恒星系视图统一显示构建引导。两种站点共用观测设置、投影和交互，播放时都跳过升落搜索，停下后再计算完整结果。
 
 ## 4. 背景天球
 

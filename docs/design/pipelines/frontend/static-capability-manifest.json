@@ -114,17 +114,19 @@
     {
       "id": "stellar-sky",
       "name": "球体 3D + 天空星历",
-      "static": "可（Pyodide worker 算天空）",
+      "static": "可（Pyodide worker 算天空；发布世界与已构建浏览器世界读取导出或构建产物，未构建浏览器世界显示构建引导）",
       "api": "可",
       "cli": "部分",
-      "notes": "星系邻域为静态 stub",
+      "notes": "天球目录、背景、星空文化与星系邻域由静态导出或浏览器构建共享同一 Python 生成器；未构建浏览器世界显示统一提示",
       "ui": ["sky", "stellar"],
       "files": [
         "frontend/src/pages/SkyViewerPage.tsx",
         "frontend/src/viewers/sky/browserSky.worker.ts",
         "frontend/src/viewers/sky/browserSky.ts",
+        "frontend/src/components/world/useWorldSystemCatalog.ts",
         "frontend/src/api/staticClient.ts",
-        "src/dreamulator/engine/ephemeris.py"
+        "src/dreamulator/engine/ephemeris.py",
+        "src/dreamulator/engine/galaxy_physics.py"
       ],
       "static_evidence": [
         "frontend/src/viewers/sky/browserSky.worker.ts",
@@ -133,7 +135,12 @@
       ],
       "tests": [
         "tests/test_api/test_sky.py",
+        "tests/test_api/test_galaxy_neighborhood.py",
         "tests/test_sky_geometry.py",
+        "tests/test_engine/test_galaxy_physics.py",
+        "frontend/src/components/world/useWorldSystemCatalog.test.ts",
+        "frontend/src/api/staticClientBrowserWorld.test.ts",
+        "frontend/src/api/clientSky.test.ts",
         "frontend/src/i18n/celestialNames.test.ts"
       ],
       "static_client": [
@@ -208,7 +215,8 @@
       ],
       "tests": [
         "tests/test_api/test_settlements.py",
-        "tests/test_settlement_allocation.py"
+        "tests/test_settlement_allocation.py",
+        "frontend/src/viewers/map/useSettlementDeepLink.test.ts"
       ],
       "static_client": ["getSettlements"]
     },

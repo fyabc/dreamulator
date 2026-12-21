@@ -24,6 +24,7 @@ import { browserBuildClimateSource, browserTrialSource, type BrowserTrialManifes
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
+import type { GalaxyNeighborhood } from './client'
 
 interface DocumentMeta {
   filename: string
@@ -612,25 +613,19 @@ export const staticApi = {
     await deleteBrowserRefinementTile(target.id)
     return { deleted: true }
   },
-  getGalaxyNeighborhood: async (world: string) => ({
-    schema_version: 'galaxy-neighborhood-v1',
-    seed: 42,
-    radius_ly: 35,
-    galaxy: {
-      name: world === 'earth' ? 'Milky Way' : 'Spiral-042',
-      morphology: 'barred_spiral' as const,
-      arm_count: 4,
-      disk_radius_kpc: 15,
-      bulge_radius_kpc: 2.6,
-      host_galactocentric_kpc: 8.2,
-      host_azimuth_deg: 270,
-      host_z_kpc: 0.02,
-      arm_pitch_deg: 12.5,
-    },
-    host_star_name: world,
-    host_spectral_class: 'G',
-    neighbors: [],
-  }),
+  getGalaxyNeighborhood: async (world: string, count = 120, branch?: string | null): Promise<GalaxyNeighborhood | null> => {
+    const project = await browserProject(world)
+    if (project) {
+      if (branch || !project.build) return null
+      const file = project.build.files.get('layers/astronomy/derived/galaxy_neighborhood.json')
+      if (!file) return null
+      const data = JSON.parse(await file.text()) as GalaxyNeighborhood
+      return count >= data.neighbors.length ? data : { ...data, neighbors: data.neighbors.slice(0, count) }
+    }
+    return fetchBranchAwareJson<GalaxyNeighborhood | null>(
+      world, branch, '/galaxy_neighborhood.json', '/galaxy_neighborhood.json',
+    )
+  },
   planRegionRefinement: async (_source: RegionRefinementSource) => notAvailable('planRegionRefinement'),
   startRegionRefinement: async (_source: RegionRefinementSource) => notAvailable('startRegionRefinement'),
   getRegionRefinement: async () => notAvailable('getRegionRefinement'),
