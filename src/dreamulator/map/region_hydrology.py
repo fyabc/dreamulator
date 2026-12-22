@@ -46,6 +46,23 @@ if TYPE_CHECKING:
 
 HYDROLOGY_SCHEMA = "region-hydrology-v2"
 
+SECONDS_PER_EARTH_YEAR = 365.25 * 86400.0
+
+
+def river_threshold_cells_for_q(q_m3s: float, km_per_px: float) -> int:
+    """Reference-cell channel threshold equivalent to one mean annual discharge.
+
+    Inverse of the river-channel discharge conversion
+    ``Q = A_ref * R0 * dx^2 / T_year``.  Passing a lower ``q_m3s`` than the
+    cartographic onset (~2.1 m³/s) widens the channel network to smaller streams.
+    """
+    if not np.isfinite(q_m3s) or q_m3s <= 0:
+        raise ValueError("q_m3s must be finite and positive")
+    dx_m = km_per_px * 1000.0
+    r0_m = RUNOFF_REFERENCE_MM / 1000.0
+    cells = q_m3s * SECONDS_PER_EARTH_YEAR / (r0_m * dx_m * dx_m)
+    return max(4, int(round(cells)))
+
 
 @dataclass(frozen=True)
 class RegionHydrology:
@@ -73,12 +90,16 @@ def compute_region_hydrology(
     temp_c: np.ndarray | None = None,
     precip_mm: np.ndarray | None = None,
     sea_level_m: float = 0.0,
+    river_min_q_m3s: float | None = None,
 ) -> RegionHydrology:
     """Route water over the window with the canvas S2 family and a Turc–Pike weight.
 
     Temperature is the conditioning annual mean; the monthly Hamon cycle is
     approximated by repeating it (the conditioning grid carries no monthly cycle),
     a declared approximation shared with every consumer of this channel.
+
+    ``river_min_q_m3s`` optionally overrides the channel-onset discharge; the
+    default uses the cartographic threshold (Q ≈ 2.1 m³/s at any pixel size).
     """
     elev = np.asarray(elev_m, dtype=np.float64)
     land = elev > sea_level_m
@@ -94,7 +115,12 @@ def compute_region_hydrology(
         weight = land.astype(np.float64)
     filled, order, receiver = priority_flood(elev, land)
     acc = flow_accumulation(order, receiver, weight)
-    channels = river_mask(acc, land, threshold_cells=river_threshold_cells(km_per_px))
+    threshold_cells = (
+        river_threshold_cells(km_per_px)
+        if river_min_q_m3s is None
+        else river_threshold_cells_for_q(river_min_q_m3s, km_per_px)
+    )
+    channels = river_mask(acc, land, threshold_cells=threshold_cells)
     if temp_c is not None and precip_mm is not None:
         # Annual-only regime approximation (conditioning carries no monthly
         # cycle): humid-climate reaches sustain baseflow year-round, arid ones
@@ -200,17 +226,20 @@ def window_fingerprint(
     climate_sha: str = "",
     *,
     span_km_y: float | None = None,
+    river_min_q_m3s: float | None = None,
 ) -> str:
     """Cache key of one window: elevation bytes + geometry + conditioning fingerprint.
 
     The conditioning sha makes a rebuilt climate field invalidate stored hydrology
     even when the elevation is unchanged. ``span_km_y`` distinguishes rectangular
-    windows; it defaults to ``span_km`` so square keys stay stable.
+    windows; it defaults to ``span_km`` so square keys stay stable. A non-default
+    ``river_min_q_m3s`` extends the key so overridden channels never collide.
     """
     span_y = span_km if span_km_y is None else span_km_y
+    q_tag = "" if river_min_q_m3s is None else f"|q{river_min_q_m3s:.6g}"
     digest = hashlib.sha256()
     digest.update(np.ascontiguousarray(elev_m, dtype="<f4").tobytes())
-    digest.update(f"{lat:.4f}|{lon:.4f}|{span_km:.3f}|{span_y:.3f}|{climate_sha}".encode())
+    digest.update(f"{lat:.4f}|{lon:.4f}|{span_km:.3f}|{span_y:.3f}|{climate_sha}{q_tag}".encode())
     return digest.hexdigest()[:16]
 
 

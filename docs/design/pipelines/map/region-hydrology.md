@@ -30,7 +30,9 @@
 4. **河道分级**：制图河网用画布标定的河道初始阈值 `RIVER_THRESHOLD_CELLS`
    （2048/550 km 打包网格上 3000 参考格，约合年均流量 2.1 m³/s——「最细永久绘制
    河流」的源头尺度），由 `river_threshold_cells` 按像素尺寸比的平方缩放，保证
-   河网密度不随分辨率变化。流态（regime）分类上，画布链用月活跃规则（1 L/s）
+   河网密度不随分辨率变化。可选参数 `river_min_q_m3s`（CLI `--river-min-q`）
+   把河道起始门限改写为指定的年均流量（由 `river_threshold_cells_for_q` 反算
+   参考格数）；不传时保持制图阈值。流态（regime）分类上，画布链用月活跃规则（1 L/s）
    逐月判定；区域条件场只有年均值，因此采用声明在案的干旱度近似：湿润气候
    （年降水 ≥ 年潜在蒸散）的河段判为常年河（perennial），干旱气候的河段判为
    季节性/事件性河道——后者有河床但可能常年无水。月循环条件场落地后，此近似
@@ -57,7 +59,8 @@
   另传 `span_km_y` 和 `size_y`。服务端读取高程瓦片和条件场，按窗口指纹复用或写入水文
   缓存。响应返回 npz 字节流，`X-Hydrology-Weighting` 标识气候权重或陆地均匀权重。
 - **CLI**：`dreamulator region hydrology <world> --lat --lon --span-km [--tier --size]`，
-  矩形另传 `--span-km-y --size-y`，计算并落盘后打印河道/常年河/湖泊格数。`region minecraft` 内部走同一函数，
+  矩形另传 `--span-km-y --size-y`，计算并落盘后打印河道/常年河/湖泊格数；可选
+  `--river-min-q <m3/s>` 覆盖河道门限并计入缓存指纹。`region minecraft` 内部走同一函数，
   导出存档时自动带上水文。
 
 ## 5. 已知限制

@@ -615,6 +615,16 @@ def region_hydrology(
     size_y: Annotated[
         int | None, typer.Option("--size-y", help="Output raster height (px, rectangular).")
     ] = None,
+    river_min_q: Annotated[
+        float | None,
+        typer.Option(
+            "--river-min-q",
+            help=(
+                "Override channel onset as minimum mean annual discharge (m3/s); "
+                "omit for the standard ~2.1 m3/s cartographic threshold."
+            ),
+        ),
+    ] = None,
     planet: Annotated[str | None, typer.Option("--planet")] = None,
     branch: Annotated[str | None, typer.Option("--branch")] = None,
     data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
@@ -694,6 +704,7 @@ def region_hydrology(
         km_per_px=span_km / eff_size,
         temp_c=temp_c,
         precip_mm=precip_mm,
+        river_min_q_m3s=river_min_q,
     )
     key = window_fingerprint(
         res.elevation_m,
@@ -702,21 +713,25 @@ def region_hydrology(
         span_km,
         sampled_climate_sha(temp_c, precip_mm),
         span_km_y=eff_span_km_y,
+        river_min_q_m3s=river_min_q,
     )
+    meta: dict[str, object] = {
+        "lat": lat,
+        "lon": lon,
+        "span_km": span_km,
+        "span_km_y": eff_span_km_y,
+        "tier": tier_spec.tier_id,
+        "weighting": weighting,
+        "size": eff_size,
+        "size_y": eff_size_y,
+    }
+    if river_min_q is not None:
+        meta["river_min_q_m3s"] = river_min_q
     path = store_hydrology(
         hydrology_dir_for(planet_dir, tier_spec.tier_id),
         key,
         hyd,
-        meta={
-            "lat": lat,
-            "lon": lon,
-            "span_km": span_km,
-            "span_km_y": eff_span_km_y,
-            "tier": tier_spec.tier_id,
-            "weighting": weighting,
-            "size": eff_size,
-            "size_y": eff_size_y,
-        },
+        meta=meta,
     )
     console.print(
         f"Hydrology {eff_size_y}x{eff_size} @ {hyd.km_per_px * 1000:.1f} m/px ({weighting}): "

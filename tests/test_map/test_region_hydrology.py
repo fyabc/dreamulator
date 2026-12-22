@@ -9,6 +9,7 @@ import numpy as np
 from dreamulator.map.region_hydrology import (
     compute_region_hydrology,
     load_hydrology,
+    river_threshold_cells_for_q,
     store_hydrology,
     window_fingerprint,
 )
@@ -96,3 +97,15 @@ def test_window_fingerprint_rectangular_distinct_and_square_stable() -> None:
     rect = window_fingerprint(elev, 10.0, 40.0, 32.0, span_km_y=20.0)
     assert square == square_explicit  # default y == x keeps square keys stable
     assert rect != square
+
+
+def test_lowered_channel_threshold_adds_streams() -> None:
+    elev = _demo_dem()
+    base = compute_region_hydrology(elev, km_per_px=0.5)
+    lowered = compute_region_hydrology(elev, km_per_px=0.5, river_min_q_m3s=0.05)
+    assert lowered.channels.sum() > base.channels.sum()
+    assert (base.channels & ~lowered.channels).sum() == 0  # stricter set stays a subset
+    assert (lowered.channels & (elev <= 0)).sum() == 0
+    assert river_threshold_cells_for_q(0.05, 0.5) < river_threshold_cells_for_q(2.1, 0.5)
+    base_key = window_fingerprint(elev, 10.0, 40.0, 32.0)
+    assert window_fingerprint(elev, 10.0, 40.0, 32.0, river_min_q_m3s=0.05) != base_key
