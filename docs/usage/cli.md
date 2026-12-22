@@ -663,6 +663,9 @@ dreamulator region build <pack> --mode redraw --residual-gain 2 --seed 7
 命令（`--style`）：
 
 ```bash
+dreamulator region render <pack> --profile survey              # 用内置渲染 profile（等价 --style survey）
+dreamulator region render <pack> --profile my-sheet.yaml       # 自定义 YAML 渲染 profile
+# 未指定 --profile 时，若 <pack>/render.yaml 存在会自动读取；命令行参数覆盖 profile
 dreamulator region render <pack> --style survey                # 分层设色测绘图 topo.png
 dreamulator region render <pack> --style relief                # 遥感自然色晕渲 relief.png
 dreamulator region render <pack> --style biome                 # 群系图 biome.png
@@ -892,6 +895,115 @@ dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 ge
 
 对比指标：海洋/陆地占比、均陆高、最大海拔、最大洋深、大陆数、板块数。
 输出 `seed-catalog.json` + `thumbnails/<seed>.png`（地形 RGBA，配色与前端一致）。
+
+---
+
+## 城市街区（city）
+
+根据文明层聚落与已细化的 30m 瓦片生成规则式城市街区计划（`city-plan-v1`）。当前支持
+`city` 与 `metropolis` 等级的聚落；风格预设默认 `voronoi`（Voronoi 有机街块），另有
+`planned_grid`（正交网格）可选，要求该聚落所在的 30m 瓦片已在细化仓库中（先用
+`dreamulator region refine --tier 30m` 细化）。
+
+```bash
+dreamulator city build demo --settlement civ/settlement/050088 --profile data/profiles/city/voronoi.yaml
+dreamulator city build demo --settlement civ/settlement/050088 --profile planned_grid
+```
+
+| 选项 | 说明 | 默认 |
+|------|------|------|
+| `--settlement` | `settlements.json` 中的聚落完整 ID（如 `civ/settlement/050088`） | 必填 |
+| `--profile` | 城市生成 profile（必填）：内置名（`voronoi`、`planned_grid`）或 YAML 文件路径；字段见 `data/profiles/city/README.md` | 必填 |
+
+城市生成参数全部保存在 YAML profile 中，profile 字段包括
+`style`、`seed`、`rural_transition`（相对城市半径归一化的城乡过渡强度 0–1，默认 `0.85`）、`tier_id`、
+`river_min_q_m3s` 以及可选的 `planet`、`branch`、`data_dir`、`output`（相对 profile
+文件目录解析；`output` 为空时写到文明层派生目录 `cities/<ID 最后一段>.json`）。
+
+生成内容包含：细化 30m 瓦片的连续样条高程底图、区域水文（溪流门限 0.5 m³/s）与带流量和
+宽度的矢量河道、聚落锚点细化、按地形与近邻聚落方位选线的区域主干路、以可达性分数场
+圈定可建设包络并由面片细分生长出的主干路/次干路/街道三级路网、由道路围合面片自然得到
+的街块、地块与建筑占地，城市包络外按坡度与水系生成的自然绿地与农田背景、外圈低密度
+城乡过渡带与农田间的小型低层村庄，以及配方、瓦片/水文引用和内容哈希。接口与限制见
+[文明层管线第 8 节](../design/pipelines/civilization/civilization-pipeline.md#8-城市街区计划city-plan-v1)。
+
+```bash
+dreamulator city render exports/city-demo/c050088.json -o exports/city-demo/c050088.png --svg
+dreamulator city render exports/city-demo/c050088.json --profile zh_topo --world demo
+dreamulator city render exports/city-demo/c050088.json -o exports/city-demo/c050088_first.png --world demo
+dreamulator city render exports/city-demo/c050088.json -o exports/city-demo/c050088_topo.png --style zh_topo --hillshade --world demo
+```
+
+| 选项 | 说明 | 默认 |
+|------|------|------|
+| `plan_path` | 城市计划 JSON 路径 | 必填 |
+| `--output, -o` | 地图输出路径（`.png` 或 `.svg`） | 与计划同名的 `.png` |
+| `--profile` | 渲染 profile：内置名（`zh_plan`、`zh_topo`、`zh_street`、`osm`）或 YAML 路径；见下方「渲染 profile」 | 无（用内置默认值） |
+| `--style` | 地图样式：`zh_plan`（中国城市规划图）、`zh_topo`（同色系地形预设，默认同样不叠加阴影）、`zh_street`（中国电子地图浅色）、`osm`（OpenStreetMap Carto 色系） | `zh_plan` |
+| `--dpi` | PNG 分辨率 | 200 |
+| `--svg` | 额外导出同名 SVG | 关 |
+| `--title` | 自定义地图标题 | 聚落显示名生成的默认标题 |
+| `--hillshade` | 叠加 30 米瓦片山体阴影地形底图（默认关闭） | 关 |
+| `--exit-labels` / `--no-exit-labels` | 在地图边界标注通向图外的主干道去向（邻接聚落显示名或八方位区域名，如 `通向城市050931`、`通向东部`） | 开 |
+| `--road-level` | 最低显示道路等级：`street`（街道，全部道路）、`collector`（次干路及以上）、`main`（仅主干路）；低于该等级的道路隐藏，其走廊由城市底衬填充，相邻街块视觉上连成整体 | `collector` |
+| `--block-outlines` / `--no-block-outlines` | 是否绘制街块轮廓线（`blocks` 的深色外边界）；开启后描出街块边界，默认关闭 | 关 |
+| `--world` / `--planet` / `--branch` / `--data-dir` | 读取地形/海洋底图使用的世界与 30 米细化瓦片 | 计划内的世界字段与行星 |
+
+正式城市平面图默认中文标注、按中国城市规划图常见版式绘制：左上标题带与右上深色图类框，
+右侧「图例」与「图幅信息」栏，主图不绘制坐标轴与坐标网格，保留图形比例尺、数字比例与
+指北针（北）；地块按正式用地分类着色（居住 R、公共设施 C、工业 M、仓储 W、市政 U、绿地 G、
+广场 S、道路 S、水域 E），海港聚落另绘港口码头用地 T 与突堤（港口码头 T），建筑用同色系饱和色叠加，街道与主干路绘制在地块和建筑之上并
+避开街块，河道按真实地面宽度完整绘制到图框边缘，能在 30 米瓦片中读取高程时叠加海洋
+水面填色，桥梁位于河道之上。`zh_plan` 用
+CJJ/T 97-2003 用地色系并与 `media/carto_render.py` 纸底/墨色对齐；`zh_topo` 为同色系
+地形预设（默认同样使用纸底，不自动叠加山体阴影）；`zh_street` 为中国电子地图浅色路网
+风格；`osm` 为 OpenStreetMap Carto 色系。山体阴影是独立选项 `--hillshade`，默认关闭（仅调试查看地形起伏时使用）：
+常规城市用地规划图通常以纸白/浅色平底表现用地与路网，只有需要同时看地形起伏的山区城市
+或调试时才叠加淡淡的地形阴影。样式依据见
+[城市地图图式、标准与常见软件风格](../knowledge/cartography/city_map_styles.md)。渲染
+依赖 matplotlib（`uv sync --extra media`）。
+
+### 渲染 profile（city render / region render）
+
+`city render` 与 `region render` 共用 YAML 渲染 profile，命令树不变（两者仍分别挂在
+`city` 与 `region` 组下）。profile 只保存出图参数，不改变城市 JSON 或世界数据：
+
+- 内置 profile 在 `data/profiles/render/city/`（`zh_plan`、`zh_topo`、`zh_street`、
+  `osm`）和 `data/profiles/render/region/`（`satellite`、`survey`、`hand`、
+  `medieval`、`biome`、`relief`）；
+- `--profile <名>` 查找内置 profile，`--profile <path.yaml>` 直接加载文件；
+  `$DREAMULATOR_PROFILE_DIR` 可指向另一套同结构的 `render/` 目录；
+- `region render` 未给 `--profile` 时，若 `<pack>/render.yaml`（或 `.yml`）存在则自动
+  作为任务级 profile；
+- 优先级：显式命令行参数 > profile > 内置默认值；profile 内相对路径字段相对 profile
+  文件所在目录解析；
+- profile 必须写 `kind`（`city-map` 或 `region-sheet`）与 `version: 1`，未知字段报错。
+
+```yaml
+# data/profiles/render/city/zh_plan.yaml
+kind: city-map
+version: 1
+style: zh_plan
+dpi: 200
+svg: false
+hillshade: false
+```
+
+```yaml
+# data/profiles/render/region/survey.yaml
+kind: region-sheet
+version: 1
+style: survey
+res: 2048
+dpi: 300
+contours: false
+contour_labels: false
+svg: false
+```
+
+完整字段见 `data/profiles/render/README.md`。`region render --profile survey` 等价于
+`region render --style survey` 的内置默认参数，显式参数（如 `--res 4096`、`--svg`）
+会覆盖 profile。
 
 ---
 

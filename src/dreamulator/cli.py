@@ -313,6 +313,11 @@ from dreamulator.cli_explore_seeds import explore_seeds  # noqa: E402
 
 app.command(name="explore-seeds")(explore_seeds)
 
+# City block plans (G4 phase 2) — imported late like the other product groups.
+from dreamulator.cli_city import city_app  # noqa: E402
+
+app.add_typer(city_app, name="city")
+
 
 @app.command()
 def version() -> None:

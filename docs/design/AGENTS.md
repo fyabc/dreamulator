@@ -139,7 +139,8 @@ design/
 `civilization/`：
 
 - `civilization-layer.md` — 文明层事件溯源与状态机的 Phase 3C 设计。
-- `city-generation.md` — 城市生成：摇篮候选到聚落与街区两期方案、约束与验收。
+- `city-generation.md` — 城市生成：摇篮候选到聚落与街区的总提案、约束与验收。
+- `city-blocks.md` — 城市街区生成：一期实现边界、后续分期（API/前端/湖泊面/模板/MC）与开放问题。
 
 `frontend/`：
 

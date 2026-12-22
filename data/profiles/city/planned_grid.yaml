@@ -1,0 +1,15 @@
+kind: city-plan
+version: 1
+style: planned_grid
+seed: 42
+rural_transition: 0.85
+water_influence: 1.8
+commercial_share: 0.09
+public_share: 0.07
+industrial_share: 0.18
+port_industrial_share: 0.25
+park_share: 0.08
+plaza_share: 0.012
+municipal_share: 0.02
+tier_id: 30m
+river_min_q_m3s: 0.5
