@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797883434995,
+  "lastUpdate": 1797983818968,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1904,6 +1904,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00019757510229603586",
             "extra": "mean: 76.50797939999734 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "475297257c7ef5208a8b73043c8fb3dadf5d3026",
+          "message": "feat(city): add road-graph city generation, balanced land use and map export",
+          "timestamp": "2026-12-23T07:55:57+08:00",
+          "tree_id": "fa3517b4dcfeb85354412f139d4c9ad46bf1e801",
+          "url": "https://github.com/fyabc/dreamulator/commit/475297257c7ef5208a8b73043c8fb3dadf5d3026"
+        },
+        "date": 1797983818293,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 4.577429251602671,
+            "unit": "iter/sec",
+            "range": "stddev: 0.16038425527426783",
+            "extra": "mean: 218.4632344999926 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.714331279377124,
+            "unit": "iter/sec",
+            "range": "stddev: 0.587240855237783",
+            "extra": "mean: 368.4148680000021 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 76.25802831176779,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00029689721865575725",
+            "extra": "mean: 13.113373400000228 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 13.113538262687966,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0024465357720052715",
+            "extra": "mean: 76.25706959999548 msec\nrounds: 5"
           }
         ]
       }
