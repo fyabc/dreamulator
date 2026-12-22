@@ -24,7 +24,7 @@ export interface TopicTourDef {
 }
 
 const demoMap = '/worlds/demo/map/satellite_demo'
-const demoSettlement = 'settlement_c124018'
+const demoSettlement = '124018'
 const demoRegionQuery = { world: 'demo', planet: 'satellite_demo', window: '0,0,60' } as const
 
 export const TOPIC_TOUR_DEFS: Record<TopicTour, TopicTourDef> = {

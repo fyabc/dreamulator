@@ -1,5 +1,7 @@
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementFunction } from '../../api/settlements'
+import { settlementDisplayName } from '../../api/settlements'
 import {
   projectSettlementMarkers,
   settlementLabelLimitForZoom,
@@ -29,6 +31,7 @@ export default function SettlementOverlay({
   document, opacity, zoom, viewWidth, viewHeight, project, selectedId, hoveredId, minTierRank = 1,
   functions = null, labels = false,
 }: SettlementOverlayProps) {
+  const { t } = useTranslation('map')
   const markers = useMemo(
     () => projectSettlementMarkers(document, zoom, project, viewWidth, viewHeight, selectedId, minTierRank, functions),
     [document, zoom, project, viewWidth, viewHeight, selectedId, minTierRank, functions],
@@ -82,7 +85,7 @@ export default function SettlementOverlay({
       })}
       {labelMarkers.map((marker) => {
         const { record, x, y, radius } = marker
-        const text = record.name || record.id
+        const text = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
         const estimatedWidth = text.length * 6.2
         const onLeft = x + radius + 5 + estimatedWidth > viewWidth - 2
         const selected = record.id === selectedId

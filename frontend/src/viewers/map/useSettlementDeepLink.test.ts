@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
 import { resolveSettlementDeepLink } from './useSettlementDeepLink'
 
-const record = { id: 'settlement_c000001', lon: 10, lat: 20 } as SettlementRecord
+const record = { id: 'civ/settlement/000001', lon: 10, lat: 20 } as SettlementRecord
 const document = {
-  schema: 'settlements-v1',
+  schema: 'settlements-v2',
   planet: { id: 'planet_terra', name: 'Terra' },
   algorithm: { name: 'test', version: 1 },
   config: {},
@@ -18,18 +18,18 @@ const document = {
 
 describe('settlement deep link resolution', () => {
   it('waits while the settlement document is still loading', () => {
-    expect(resolveSettlementDeepLink(null, false, record.id)).toEqual({ state: 'wait' })
+    expect(resolveSettlementDeepLink(null, false, '000001')).toEqual({ state: 'wait' })
   })
 
   it('clears a query id once loading finishes without settlements', () => {
-    expect(resolveSettlementDeepLink(null, true, record.id)).toEqual({ state: 'clear' })
+    expect(resolveSettlementDeepLink(null, true, '000001')).toEqual({ state: 'clear' })
   })
 
   it('selects known ids and rejects unknown ids after the document loads', () => {
-    expect(resolveSettlementDeepLink(document, true, record.id)).toEqual({
+    expect(resolveSettlementDeepLink(document, true, '000001')).toEqual({
       state: 'selected', record,
     })
-    expect(resolveSettlementDeepLink(document, true, 'settlement_c999999')).toEqual({
+    expect(resolveSettlementDeepLink(document, true, '999999')).toEqual({
       state: 'invalid',
     })
     expect(resolveSettlementDeepLink(document, true, null)).toEqual({ state: 'empty' })

@@ -29,6 +29,7 @@ import MapSvgOverlay from './MapSvgOverlay'
 import SettlementOverlay from './SettlementOverlay'
 import FlowParticles from './FlowParticles'
 import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
+import { settlementDisplayName } from '../../api/settlements'
 import { nearestSettlementMarker, projectSettlementMarkers } from '../../viewers/map/settlementLayer'
 import { normalisedToMeters } from '../../viewers/map/utils/mapCoords'
 import {
@@ -1130,7 +1131,7 @@ export default function MapViewer({
           }}
         >
           <div className="truncate font-medium text-gray-100">
-            {settlementHover.record.name || settlementHover.record.id}
+            {settlementDisplayName(settlementHover.record, tier => t(`settlement.tierLabel.${tier}`))}
           </div>
           <div className="truncate text-gray-400">
             {t(`settlement.tierLabel.${settlementHover.record.tier}`)}

@@ -20,6 +20,7 @@ from dreamulator.engine.seed_discovery import (
     discover_seed_candidates_with_regions,
 )
 from dreamulator.engine.water_evidence import WaterEvidence, mesh_water_evidence
+from dreamulator.entity_ids import settlement_id_for_cell
 from dreamulator.map.coast_distance import mesh_radius_km
 from dreamulator.map.query import lonlat_to_xyz, mesh_adjacency
 from dreamulator.map.water_bodies import resolve_land_mask
@@ -431,7 +432,7 @@ def _record_from_center(
         cradle_id, rank = parents[cell_index]
         parent = SettlementParent(cradle_id=cradle_id, cradle_rank=rank)
     return SettlementRecord(
-        id=f"settlement_c{cell.id:06d}",
+        id=settlement_id_for_cell(cell.id),
         cell_id=cell.id,
         lon=cell.lon,
         lat=cell.lat,
@@ -723,7 +724,7 @@ def validate_settlement_document(
         if record.cell_id in seen_cells:
             errors.append(prefix + "duplicate settlement cell_id")
         seen_cells.add(record.cell_id)
-        if record.id != f"settlement_c{record.cell_id:06d}":
+        if record.id != settlement_id_for_cell(record.cell_id):
             errors.append(prefix + "id is not anchored to its cell_id")
         index = id_to_index.get(record.cell_id)
         if index is None:

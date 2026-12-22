@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
+import { settlementDisplayName } from '../../api/settlements'
 import { CoordinateFields, FieldGroup, FieldValue } from './MapInspectorFields'
 
 function formatNumber(value: number | null | undefined, digits = 0): string {
@@ -26,7 +27,7 @@ export default function SettlementInspector({
   onSelectCell?: (cellId: number) => void
 }) {
   const { t } = useTranslation('map')
-  const name = record.name || record.id
+  const name = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
   const calibration = {
     fArable: nestedNumber(document.config, 'calibration', 'f_arable'),
     arablePerPerson: nestedNumber(document.config, 'calibration', 'arable_per_person_ha'),

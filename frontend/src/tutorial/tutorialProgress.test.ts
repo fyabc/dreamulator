@@ -139,7 +139,7 @@ describe('topic tutorials', () => {
     const deepLink = stepTopicTour(progress, 1)
     expect(deepLink.step).toBe('deepLink')
     expect(guideForRoute(deepLink, definition.steps[2].path,
-      '?layer=settlements&settlement=settlement_c124018')).toMatchObject({ active: true, hintKey: 'topics.settlements.steps.deepLink' })
+      '?layer=settlements&settlement=124018')).toMatchObject({ active: true, hintKey: 'topics.settlements.steps.deepLink' })
     const done = stepTopicTour(deepLink, 1)
     expect(done.step).toBe('done')
     expect(stepTopicTour(done, 1)).toBe(done)

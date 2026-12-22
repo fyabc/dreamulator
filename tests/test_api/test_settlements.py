@@ -19,7 +19,7 @@ import pytest
 
 def _settlement(cell_id: int, name: str | None = None) -> dict[str, object]:
     return {
-        "id": f"settlement_c{cell_id:06d}",
+        "id": f"civ/settlement/{cell_id:06d}",
         "cell_id": cell_id,
         "lon": 10.0,
         "lat": 20.0,
@@ -54,7 +54,7 @@ def _settlement(cell_id: int, name: str | None = None) -> dict[str, object]:
 
 def _document(cell_id: int, name: str | None = None) -> dict[str, object]:
     return {
-        "schema": "settlements-v1",
+        "schema": "settlements-v2",
         "planet": {"id": "planet_x", "name": "Planet X"},
         "algorithm": {"name": "capacity_central_place_allocation", "version": 1},
         "config": {},

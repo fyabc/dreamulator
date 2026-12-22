@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
+import { settlementUrlKey } from '../../api/settlements'
 
 interface SettlementDeepLinkOptions {
   worldName: string | undefined
@@ -25,15 +26,15 @@ export function resolveSettlementDeepLink(
 ): SettlementDeepLinkResolution {
   if (!document) return ready ? { state: 'clear' } : { state: 'wait' }
   if (!id) return { state: 'empty' }
-  const record = document.settlements.find(item => item.id === id) ?? null
+  const record = document.settlements.find(item => settlementUrlKey(item.id) === id) ?? null
   return record ? { state: 'selected', record } : { state: 'invalid' }
 }
 
-/** Settlement selection, hover, and `?settlement=<id>` URL deep-link state.
+/** Settlement selection, hover, and `?settlement=<url-key>` URL deep-link state.
  *
  * The URL is the source of truth for the selected settlement: opening a link
- * selects and centres it once, clicking a marker writes the id, and closing
- * the inspector removes it.  Invalid ids are dropped after the document loads.
+ * selects and centres it once, clicking a marker writes the ID's URL key, and closing
+ * the inspector removes it.  Invalid keys are dropped after the document loads.
  */
 export default function useSettlementDeepLink({
   worldName,
@@ -101,13 +102,13 @@ export default function useSettlementDeepLink({
 
   const selectSettlement = useCallback((record: SettlementRecord | null) => {
     setSelectedSettlement(record)
-    const nextId = record?.id ?? null
-    if (nextId === settlementParam) return
-    if (nextId) skipFocusRef.current = true
+    const nextKey = record ? settlementUrlKey(record.id) : null
+    if (nextKey === settlementParam) return
+    if (record) skipFocusRef.current = true
     else setFocusPoint(null)
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous)
-      if (nextId) next.set('settlement', nextId)
+      if (nextKey) next.set('settlement', nextKey)
       else next.delete('settlement')
       return next
     }, { replace: true })

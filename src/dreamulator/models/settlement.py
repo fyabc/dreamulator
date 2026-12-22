@@ -15,6 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from dreamulator.entity_ids import SETTLEMENT_ID_PATTERN
 from dreamulator.models.civilization import SettlementType
 
 # ---------------------------------------------------------------------------
@@ -356,7 +357,7 @@ class SettlementParent(BaseModel):
 class SettlementRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    id: str
+    id: str = Field(pattern=SETTLEMENT_ID_PATTERN)
     cell_id: int
     lon: float
     lat: float
@@ -412,7 +413,7 @@ class SettlementSummary(BaseModel):
 class SettlementDocument(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    schema_version: Literal["settlements-v1"] = Field(default="settlements-v1", alias="schema")
+    schema_version: Literal["settlements-v2"] = Field(default="settlements-v2", alias="schema")
     planet: SettlementPlanet
     algorithm: SettlementAlgorithm = Field(default_factory=SettlementAlgorithm)
     config: dict[str, object] = Field(default_factory=dict)

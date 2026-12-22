@@ -1,4 +1,6 @@
-/** Derived settlement document (G4 phase 1A, settlements-v1). */
+/** Derived settlement document (G4 phase 1A, settlements-v2). */
+
+import { entityUrlKey } from './entityId'
 
 export type SettlementTier = 'hamlet' | 'village' | 'town' | 'city' | 'metropolis'
 
@@ -75,11 +77,26 @@ export interface SettlementSummary {
 }
 
 export interface SettlementDocument {
-  schema: 'settlements-v1'
+  schema: 'settlements-v2'
   planet: { id: string; name: string }
   algorithm: { name: string; version: number }
   config: Record<string, unknown>
   inputs: Record<string, unknown>
   summary: SettlementSummary
   settlements: SettlementRecord[]
+}
+
+/** URL key for a settlement ID (its final slash-delimited segment). */
+export function settlementUrlKey(id: string): string {
+  return entityUrlKey(id)
+}
+
+/** Display label: author name when set, otherwise tier label + URL key. */
+export function settlementDisplayName(
+  record: Pick<SettlementRecord, 'id' | 'name' | 'tier'>,
+  tierLabel: (tier: SettlementTier) => string,
+): string {
+  const name = record.name?.trim()
+  if (name) return name
+  return `${tierLabel(record.tier)}${entityUrlKey(record.id)}`
 }

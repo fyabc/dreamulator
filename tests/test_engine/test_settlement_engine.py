@@ -87,7 +87,7 @@ def test_engine_writes_valid_settlements_and_applies_overrides(tmp_path: Path) -
     civ_input = world_dir / "layers" / "civilization" / "input"
     civ_input.mkdir(parents=True)
     (civ_input / "settlement_overrides.yaml").write_text(
-        "overrides:\n  - id: settlement_c000001\n    name: Testport\n    lock: true\n",
+        "overrides:\n  - id: civ/settlement/000001\n    name: Testport\n    lock: true\n",
         encoding="utf-8",
     )
     result = _engine(world_dir).run()

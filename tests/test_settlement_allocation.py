@@ -13,6 +13,12 @@ from dreamulator.engine.settlement_allocation import (
     validate_settlement_document,
 )
 from dreamulator.engine.water_evidence import mesh_water_evidence
+from dreamulator.entity_ids import (
+    entity_url_key,
+    is_settlement_id,
+    settlement_display_name,
+    settlement_id_for_cell,
+)
 from dreamulator.map.models import CVTMesh, VoronoiCell
 from dreamulator.models.civilization import SettlementType
 from dreamulator.models.settlement import (
@@ -160,9 +166,14 @@ def test_document_invariants_and_determinism() -> None:
     mesh = _mesh(_chain(6))
     config = _fast_config()
     doc = build_settlement_document(mesh, "p_test", "Test", config)
+    assert doc.schema_version == "settlements-v2"
     assert doc.summary.n_settlements > 0
     assert doc.summary.violations == 0
     assert validate_settlement_document(doc, mesh, config) == []
+    assert all(
+        record.id == settlement_id_for_cell(record.cell_id) and is_settlement_id(record.id)
+        for record in doc.settlements
+    )
 
     capacity = compute_cell_capacity(mesh, config)
     assigned: list[int] = []
@@ -232,7 +243,7 @@ def test_override_unknown_target_and_invalid_port_are_rejected() -> None:
     mesh = _mesh(_chain(6))
     config = _fast_config()
     unknown = SettlementOverridesDocument.model_validate(
-        {"overrides": [{"id": "settlement_c999999", "name": "Nowhere"}]}
+        {"overrides": [{"id": "civ/settlement/999999", "name": "Nowhere"}]}
     )
     with pytest.raises(ValueError, match="unknown id"):
         build_settlement_document(mesh, "p_test", "Test", config, unknown)
@@ -266,6 +277,13 @@ def test_validator_catches_tampering() -> None:
     errors = validate_settlement_document(broken, mesh, config)
     assert any("exceeds carrying-capacity share" in error for error in errors)
 
+    misanchored = doc.model_copy(deep=True)
+    misanchored.settlements[0].id = settlement_id_for_cell(
+        misanchored.settlements[0].cell_id + 1000
+    )
+    errors = validate_settlement_document(misanchored, mesh, config)
+    assert any("id is not anchored to its cell_id" in error for error in errors)
+
     duplicate = doc.model_copy(deep=True)
     if len(duplicate.settlements) > 1:
         duplicate.settlements[1].hinterland.cell_ids.append(
@@ -284,7 +302,7 @@ def test_config_and_overrides_validation() -> None:
         SettlementConfig.model_validate({"tiers": {"thresholds": {"hamlet": 500, "village": 100}}})
     with pytest.raises(ValidationError):
         SettlementOverridesDocument.model_validate(
-            {"overrides": [{"id": "settlement_c000001", "exclude": True, "name": "X"}]}
+            {"overrides": [{"id": "civ/settlement/000001", "exclude": True, "name": "X"}]}
         )
     with pytest.raises(ValidationError):
         SettlementOverridesDocument.model_validate(
@@ -295,3 +313,16 @@ def test_config_and_overrides_validation() -> None:
                 ]
             }
         )
+
+
+def test_entity_ids_url_key_and_display_fallback() -> None:
+    sid = settlement_id_for_cell(50088)
+    assert sid == "civ/settlement/050088"
+    assert is_settlement_id(sid)
+    assert not is_settlement_id("settlement_c050088")
+    assert entity_url_key(sid) == "050088"
+    assert entity_url_key("planet_earth") == "planet_earth"
+    assert settlement_display_name(sid, None, "city") == "城市050088"
+    assert settlement_display_name(sid, "", "town") == "镇050088"
+    assert settlement_display_name(sid, "海港城", "city") == "海港城"
+    assert settlement_display_name(sid, None, None) == "050088"

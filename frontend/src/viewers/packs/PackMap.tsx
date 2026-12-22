@@ -30,6 +30,7 @@ import { minTerrainSpanKm } from './terrainTiles'
 import type { RiverData } from './types'
 import type { RegionContext } from './useRegionContext'
 import type { SettlementDocument, SettlementFunction, SettlementTier } from '../../api/settlements'
+import { settlementDisplayName } from '../../api/settlements'
 import {
   settlementMarkerColor, settlementMarkerRadius, settlementMarkerSvgPoints, settlementMatchesFunction,
   settlementRankForTier,
@@ -623,7 +624,7 @@ export default function PackMap({
       if (Math.abs(km.x) > halfX || Math.abs(km.y) > halfY) continue
       const title = document.createElement('div')
       title.className = 'text-[11px] font-medium text-gray-100'
-      title.textContent = record.name || record.id
+      title.textContent = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
       const meta = document.createElement('div')
       meta.className = 'text-[10px] text-gray-400'
       meta.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
@@ -633,7 +634,7 @@ export default function PackMap({
       popup.className = 'space-y-1 text-xs'
       const heading = document.createElement('div')
       heading.className = 'font-semibold text-gray-900'
-      heading.textContent = record.name || record.id
+      heading.textContent = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
       const detail = document.createElement('div')
       detail.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
       const water = document.createElement('div')
@@ -659,7 +660,7 @@ export default function PackMap({
         + `<polygon points="${settlementMarkerSvgPoints(record.tier, half, half, markerRadius)}" fill="${color}" stroke="rgba(7,11,18,0.9)" stroke-width="0.7" stroke-linejoin="round"/>`
         + '</svg>'
       const label = settlementLabels
-        ? `<span style="position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:2px;font:10px/1.2 system-ui,sans-serif;color:#f3f4f6;text-shadow:0 1px 2px rgba(0,0,0,0.95),0 0 3px rgba(0,0,0,0.9);white-space:nowrap;pointer-events:none">${escapeHtml(record.name || record.id)}</span>`
+        ? `<span style="position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:2px;font:10px/1.2 system-ui,sans-serif;color:#f3f4f6;text-shadow:0 1px 2px rgba(0,0,0,0.95),0 0 3px rgba(0,0,0,0.9);white-space:nowrap;pointer-events:none">${escapeHtml(settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`)))}</span>`
         : ''
       const marker = L.marker([km.y, km.x], {
         pane: 'region-settlements',

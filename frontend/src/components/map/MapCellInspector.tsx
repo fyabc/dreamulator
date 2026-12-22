@@ -29,6 +29,7 @@ import { trialTerrainCell, type InspectedCell } from '../../viewers/map/trialIns
 import { displayKoppenClass, koppenClassColor } from '../../viewers/map/koppenDownscale'
 import { isOceanCell, windDirection } from '../../viewers/map/scalarLayers'
 import type { SettlementRecord } from '../../api/settlements'
+import { settlementDisplayName } from '../../api/settlements'
 import { formalSeasonalSource, isSeasonalClimateLayer } from '../../viewers/map/seasonalClimate'
 import AtlasIcon from '../AtlasIcon'
 import { ClimateClassCode, ColdMonthsRow, CoordinateFields, FieldGroup, FieldValue, HottestColdestRow, KoppenField,
@@ -922,8 +923,11 @@ function CellDetails({
             {settlement && (
               <>
                 <FieldValue label={t('inspector.settlement')} hint={settlement.id}>
-                  <span className="block max-w-[120px] truncate text-neon-cyan" title={settlement.name || settlement.id}>
-                    {settlement.name || settlement.id}
+                  <span
+                    className="block max-w-[120px] truncate text-neon-cyan"
+                    title={settlementDisplayName(settlement, tier => t(`settlement.tierLabel.${tier}`))}
+                  >
+                    {settlementDisplayName(settlement, tier => t(`settlement.tierLabel.${tier}`))}
                   </span>
                 </FieldValue>
                 <FieldValue label={t('settlement.tier')}>{t(`settlement.tierLabel.${settlement.tier}`)}</FieldValue>

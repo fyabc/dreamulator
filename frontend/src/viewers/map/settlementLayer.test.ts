@@ -43,7 +43,7 @@ function record(id: string, tier: SettlementTier, lon: number, population = 1000
 
 function doc(records: SettlementRecord[]): SettlementDocument {
   return {
-    schema: 'settlements-v1',
+    schema: 'settlements-v2',
     planet: { id: 'p', name: 'P' },
     algorithm: { name: 'test', version: 1 },
     config: {},

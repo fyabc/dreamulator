@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
+import { settlementDisplayName } from '../../api/settlements'
 import type { PointProjector } from '../../viewers/map/types'
 import {
   nearestSettlementMarker,
@@ -265,7 +266,7 @@ export default function GlobeSettlementOverlay({
       ctx.textBaseline = 'middle'
       ctx.lineJoin = 'round'
       for (const marker of labelMarkers) {
-        const text = marker.record.name || marker.record.id
+        const text = settlementDisplayName(marker.record, tier => t(`settlement.tierLabel.${tier}`))
         const widthPx = ctx.measureText(text).width
         const rightX = marker.x + marker.radius + 4
         const onLeft = rightX + widthPx > width - 2
@@ -281,7 +282,7 @@ export default function GlobeSettlementOverlay({
       ctx.textAlign = 'left'
     }
     ctx.globalAlpha = 1
-  }, [bindSource, clearHover, projectRef])
+  }, [bindSource, clearHover, projectRef, t])
 
   useEffect(() => {
     let raf = 0
@@ -319,7 +320,7 @@ export default function GlobeSettlementOverlay({
           style={{ position: 'fixed', zIndex: 40, left: tooltipX, top: tooltipY }}
         >
           <div className="truncate font-medium text-gray-100">
-            {hover.record.name || hover.record.id}
+            {settlementDisplayName(hover.record, tier => t(`settlement.tierLabel.${tier}`))}
           </div>
           <div className="truncate text-gray-400">
             {t(`settlement.tierLabel.${hover.record.tier}`)}

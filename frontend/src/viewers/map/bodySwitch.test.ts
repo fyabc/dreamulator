@@ -8,7 +8,7 @@ describe('bodySwitchQuery', () => {
     params.set(REGION_WINDOW_PARAM, '1.16,-12.59,1070')
     params.set('draft', '1')
     params.set('climateResult', 'result-7')
-    params.set('settlement', 'settlement_c015335')
+    params.set('settlement', '015335')
     expect(bodySwitchQuery(params)).toBe('?layer=koppen&month=3&sun=90&branch=pangea')
   })
 
