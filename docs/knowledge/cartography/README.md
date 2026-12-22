@@ -16,6 +16,11 @@
   群系图（Olson/WWF 标杆：平色填充、海洋留白、图例只列现出类）与
   卫星遥感风（Blue Marble/Sentinel-2：色相族+长势明暗+地表纹理）
   （2026-10）
+- `city_generation.md` — 程序化城市生成方法：路网（L-system、张量场、智能体）、
+  街块与地块细分（Voronoi、OBB/直骨架、模板放置）、学习式方法与竞品做法
+- `city_map_styles.md` — 城市地图图式与风格：中国城市规划制图标准（CJJ/T 97-2003）、
+  地形图图式（GB/T 20257.1-2017）、用地分类配色，以及 OSM Carto、Mapbox Streets 与
+  中国电子地图浅色风格
 
 ## 关键参考
 
