@@ -1,0 +1,6 @@
+kind: city-map
+version: 1
+style: zh_plan
+dpi: 200
+svg: false
+hillshade: false

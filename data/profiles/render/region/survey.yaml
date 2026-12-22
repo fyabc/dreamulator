@@ -1,0 +1,8 @@
+kind: region-sheet
+version: 1
+style: survey
+res: 2048
+dpi: 300
+contours: false
+contour_labels: false
+svg: false

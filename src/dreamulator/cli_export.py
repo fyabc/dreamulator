@@ -847,56 +847,27 @@ def _canvas_sheet_home(pack: Path, kind: str) -> Path:
     return export_root / "canvas" / slug / kind
 
 
-def export_render(
-    pack: Path = typer.Argument(
-        help="Region pack ROOT dir (with input/ subdir), e.g. "
-        "data/worlds/demo/packs/demo-15_-100_550km"
-    ),
-    style: str = typer.Option(
-        "satellite",
-        "--style",
-        help="satellite | survey | hand | medieval | biome | relief | all "
-        "(all = the three user-facing HD sheets: survey topo + relief + biome)",
-    ),
-    gaea: Path | None = typer.Option(
-        None, "--gaea", "-g", help="Build dir (default: <pack>/gaea-out; also refined-out)"
-    ),
-    output: Path | None = typer.Option(
-        None, "--output", "-o", help="Output dir (default: <pack>/color or <pack>/carto)"
-    ),
-    texture: bool = typer.Option(
-        True,
-        "--texture/--no-texture",
-        help="satellite only: per-biome vegetation/surface grain",
-    ),
-    title: str | None = typer.Option(None, "--title", help="Sheet title override (sheets)"),
-    res: int = typer.Option(2048, "--res", help="Sheet grid resolution"),
-    dpi: int = typer.Option(300, "--dpi", help="PNG output DPI"),
-    data_dir: Path | None = typer.Option(
-        None, "--data-dir", help="Worlds data dir (catalog body name in sheet titles)"
-    ),
-    contour_labels: bool = typer.Option(
-        False, "--contour-labels", help="Inline elevation labels on index contours"
-    ),
-    contours: bool = typer.Option(
-        False, "--contours/--no-contours", help="Draw contour lines (sheets)"
-    ),
-    biome_legend: bool = typer.Option(
-        False, "--biome-legend/--no-biome-legend", help="relief only: append biome swatches"
-    ),
-    vegetation_palette: Path | None = typer.Option(
-        None,
-        "--vegetation-palette",
-        help="relief only: JSON biome-name→colour overrides (#rrggbb or [r,g,b]); "
-        "e.g. a world whose photosynthetic pigments are not green",
-    ),
-    svg: bool = typer.Option(False, "--svg/--no-svg", help="Also write the vector SVG sheet"),
+def _run_region_render(
+    pack: Path,
+    *,
+    style: str,
+    gaea: Path | None,
+    output: Path | None,
+    texture: bool,
+    title: str | None,
+    res: int,
+    dpi: int,
+    data_dir: Path | None,
+    contour_labels: bool,
+    contours: bool,
+    biome_legend: bool,
+    vegetation_palette: Path | None,
+    svg: bool,
 ) -> None:
-    """Render a region pack: satellite true colour or a cartographic sheet."""
     if style == "all":
         for each in ("survey", "relief", "biome"):
-            export_render(
-                pack=pack,
+            _run_region_render(
+                pack,
                 style=each,
                 gaea=gaea,
                 output=output,
@@ -1004,6 +975,118 @@ def export_render(
         "biome | relief | all[/red]"
     )
     raise typer.Exit(code=2) from None
+
+
+def export_render(
+    ctx: typer.Context,
+    pack: Path = typer.Argument(
+        help="Region pack ROOT dir (with input/ subdir), e.g. "
+        "data/worlds/demo/packs/demo-15_-100_550km"
+    ),
+    profile: str | None = typer.Option(
+        None,
+        "--profile",
+        help="渲染 profile：内置名（satellite / survey / hand / medieval / biome / relief）"
+        "或 YAML 文件路径；未指定时若 <pack>/render.yaml 存在则自动读取",
+    ),
+    style: str = typer.Option(
+        "satellite",
+        "--style",
+        help="satellite | survey | hand | medieval | biome | relief | all "
+        "(all = the three user-facing HD sheets: survey topo + relief + biome)",
+    ),
+    gaea: Path | None = typer.Option(
+        None, "--gaea", "-g", help="Build dir (default: <pack>/gaea-out; also refined-out)"
+    ),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Output dir (default: <pack>/color or <pack>/carto)"
+    ),
+    texture: bool = typer.Option(
+        True,
+        "--texture/--no-texture",
+        help="satellite only: per-biome vegetation/surface grain",
+    ),
+    title: str | None = typer.Option(None, "--title", help="Sheet title override (sheets)"),
+    res: int = typer.Option(2048, "--res", help="Sheet grid resolution"),
+    dpi: int = typer.Option(300, "--dpi", help="PNG output DPI"),
+    data_dir: Path | None = typer.Option(
+        None, "--data-dir", help="Worlds data dir (catalog body name in sheet titles)"
+    ),
+    contour_labels: bool = typer.Option(
+        False, "--contour-labels", help="Inline elevation labels on index contours"
+    ),
+    contours: bool = typer.Option(
+        False, "--contours/--no-contours", help="Draw contour lines (sheets)"
+    ),
+    biome_legend: bool = typer.Option(
+        False, "--biome-legend/--no-biome-legend", help="relief only: append biome swatches"
+    ),
+    vegetation_palette: Path | None = typer.Option(
+        None,
+        "--vegetation-palette",
+        help="relief only: JSON biome-name→colour overrides (#rrggbb or [r,g,b]); "
+        "e.g. a world whose photosynthetic pigments are not green",
+    ),
+    svg: bool = typer.Option(False, "--svg/--no-svg", help="Also write the vector SVG sheet"),
+) -> None:
+    """Render a region pack: satellite true colour or a cartographic sheet."""
+    from dreamulator.render_profile import (
+        RegionRenderProfile,
+        describe_profile,
+        load_region_profile,
+        resolve_profile_path,
+    )
+
+    T = TypeVar("T")
+
+    def _provided(name: str) -> bool:
+        source = ctx.get_parameter_source(name)
+        return source is not None and source.name == "COMMANDLINE"
+
+    def _pick(name: str, cli_value: T, profile_value: T) -> T:
+        return cli_value if _provided(name) else profile_value
+
+    try:
+        loaded = load_region_profile(profile, pack_dir=pack)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    cfg = loaded.profile if loaded is not None else RegionRenderProfile()
+    eff_style = _pick("style", style, cfg.style)
+    eff_texture = _pick("texture", texture, cfg.texture)
+    eff_title = _pick("title", title, cfg.title)
+    eff_res = _pick("res", res, cfg.res)
+    eff_dpi = _pick("dpi", dpi, cfg.dpi)
+    eff_contour_labels = _pick("contour_labels", contour_labels, cfg.contour_labels)
+    eff_contours = _pick("contours", contours, cfg.contours)
+    eff_biome_legend = _pick("biome_legend", biome_legend, cfg.biome_legend)
+    eff_svg = _pick("svg", svg, cfg.svg)
+    eff_gaea = gaea if _provided("gaea") else resolve_profile_path(cfg.gaea, loaded)
+    eff_output = output if _provided("output") else resolve_profile_path(cfg.output, loaded)
+    eff_data_dir = data_dir if _provided("data_dir") else resolve_profile_path(cfg.data_dir, loaded)
+    eff_palette = (
+        vegetation_palette
+        if _provided("vegetation_palette")
+        else resolve_profile_path(cfg.vegetation_palette, loaded)
+    )
+    if loaded is not None:
+        console.print(f"[dim]Render profile: {describe_profile(loaded)}[/dim]")
+    _run_region_render(
+        pack,
+        style=eff_style,
+        gaea=eff_gaea,
+        output=eff_output,
+        texture=eff_texture,
+        title=eff_title,
+        res=eff_res,
+        dpi=eff_dpi,
+        data_dir=eff_data_dir,
+        contour_labels=eff_contour_labels,
+        contours=eff_contours,
+        biome_legend=eff_biome_legend,
+        vegetation_palette=eff_palette,
+        svg=eff_svg,
+    )
 
 
 def _host_star_temperature(

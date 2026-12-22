@@ -1,0 +1,6 @@
+kind: region-sheet
+version: 1
+style: medieval
+res: 2048
+dpi: 300
+svg: false

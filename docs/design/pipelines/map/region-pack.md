@@ -28,7 +28,9 @@
 
 ## 3. 包内文件
 
-包根目录下 `input/` 存放引擎导出通道，`gaea-out/`、`color/`、`refined-out/` 等由下游阶段写入。所有通道共用同一输出网格，
+包根目录下 `input/` 存放引擎导出通道，`gaea-out/`、`color/`、`refined-out/` 等由下游阶段写入；
+可选的 `render.yaml`（或 `render.yml`）是 `region render` 的任务级渲染 profile，格式见
+`data/profiles/render/README.md`。所有通道共用同一输出网格，
 套准由构造保证。每个场单独保存为一个文件，不合并成 `.npz`：zip 头的时间戳会破坏逐字节复现，合并容器也牺牲逐层懒加载。
 
 | 文件 | 内容 |

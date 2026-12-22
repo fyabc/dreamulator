@@ -1,0 +1,7 @@
+kind: region-sheet
+version: 1
+style: relief
+res: 2048
+dpi: 300
+biome_legend: false
+svg: false
