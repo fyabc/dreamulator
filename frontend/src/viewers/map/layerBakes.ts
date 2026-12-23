@@ -25,7 +25,7 @@ import type { TerrainSource } from './elevationSource'
 import * as THREE from 'three'
 import { withGlobalAnisotropy } from './textureQuality'
 import { mark } from '../../utils/perf'
-import type { CVTMesh, BoundaryType } from './types'
+import type { CVTMesh, VoronoiCell, BoundaryType } from './types'
 import type { CellIdMap } from './useCellIdMap'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { YearlyClimateData } from '../../api/yearlyClimate'
@@ -173,7 +173,8 @@ const CATEGORICAL: ReadonlySet<OverlayName> = new Set<OverlayName>(['koppen', 'p
 
 const ALL_OVERLAYS: ReadonlySet<OverlayName> = new Set(OVERLAYS)
 
-type CellPalettes = ReturnType<typeof buildCellPalettes>
+type RGB = [number, number, number]
+type CellColors = Map<number, RGB>
 
 interface BaseTextures {
   terrainThematic: THREE.DataTexture
@@ -186,32 +187,23 @@ interface BakeCache {
   inputs: BakeInputs
   raster: boolean
   textures: BaseTextures
-  palettes: CellPalettes | null
 }
 
 let bakeCache: BakeCache | null = null
-const overlayCache = new Map<OverlayName, THREE.DataTexture>()
+const overlayCache = new Map<OverlayName, THREE.DataTexture | null>()
 let placeholderTexture: THREE.DataTexture | null = null
 
-function sameBakeInputs(a: BakeInputs, b: BakeInputs): boolean {
-  // cellIdMap is intentionally NOT part of the key: it is derived
-  // deterministically from (cvtMesh, width, height), and each mounted map
-  // viewer builds its own array — comparing identity would thrash the cache.
-  return (
-    a.elevation === b.elevation &&
-    a.width === b.width &&
-    a.height === b.height &&
-    a.terrainSource === b.terrainSource &&
-    a.meshWidth === b.meshWidth &&
-    a.meshHeight === b.meshHeight &&
-    a.seaLevel === b.seaLevel &&
-    a.elevMinM === b.elevMinM &&
-    a.elevMaxM === b.elevMaxM &&
-    a.waterDepthFactor === b.waterDepthFactor &&
-    a.flipHorizontal === b.flipHorizontal &&
-    a.cvtMesh === b.cvtMesh &&
-    Boolean(a.lowMemory) === Boolean(b.lowMemory)
-  )
+function sameRasterInputs(a: BakeInputs, b: BakeInputs): boolean {
+  return a.elevation === b.elevation && a.width === b.width && a.height === b.height &&
+    a.seaLevel === b.seaLevel && a.elevMinM === b.elevMinM && a.elevMaxM === b.elevMaxM &&
+    a.waterDepthFactor === b.waterDepthFactor && a.flipHorizontal === b.flipHorizontal
+}
+
+// The ID raster is deterministic for a given mesh and resolution. Viewers
+// can share textures even if they hold separate copies of the ID raster.
+function sameMeshInputs(a: BakeInputs, b: BakeInputs): boolean {
+  return a.meshWidth === b.meshWidth && a.meshHeight === b.meshHeight &&
+    a.cvtMesh === b.cvtMesh && Boolean(a.lowMemory) === Boolean(b.lowMemory)
 }
 
 function rasterTerrain(inp: BakeInputs): boolean {
@@ -230,26 +222,24 @@ function disposeBase(textures: BaseTextures): void {
   textures.coastlines.dispose()
 }
 
-/** Bake base textures and keep per-cell palettes for later on-demand layers. */
+/** Cache finished textures. Only compute colours for layers actually requested. */
 export function getLayerTextures(inputs: BakeInputs, needed: ReadonlySet<OverlayName> = ALL_OVERLAYS): LayerTextures {
   const raster = rasterTerrain(inputs)
-  if (!bakeCache || !sameBakeInputs(bakeCache.inputs, inputs) || bakeCache.raster !== raster) {
-    mark('layer-bake-start')
-    if (bakeCache) {
-      disposeBase(bakeCache.textures)
-      for (const texture of overlayCache.values()) texture.dispose()
-      overlayCache.clear()
-    }
-    const { textures, palettes } = bakeBase(inputs, raster)
-    bakeCache = { inputs, raster, textures, palettes }
-    mark('layer-bake-end')
+  // A mesh can arrive seconds before its ID raster. Both interim views
+  // sample the same elevation image, so keep that base until the real switch.
+  const sameRaster = bakeCache && sameRasterInputs(bakeCache.inputs, inputs)
+  const sameMesh = bakeCache && sameMeshInputs(bakeCache.inputs, inputs)
+  if (!sameRaster || !sameMesh) {
+    for (const texture of overlayCache.values()) texture?.dispose()
+    overlayCache.clear()
   }
-  let palette = bakeCache.palettes
-  if (!palette && inputs.cvtMesh && inputs.cvtMesh.cells.length &&
-    OVERLAYS.some((name) => needed.has(name))) {
-    palette = buildCellPalettes(inputs.cvtMesh, inputs.elevMinM, inputs.elevMaxM,
-      inputs.seaLevel, inputs.waterDepthFactor)
-    bakeCache.palettes = palette
+  if (!bakeCache || !sameRaster || bakeCache.raster !== raster || (!raster && !sameMesh)) {
+    mark('layer-bake-start')
+    if (bakeCache) disposeBase(bakeCache.textures)
+    bakeCache = { inputs, raster, textures: bakeBase(inputs, raster) }
+    mark('layer-bake-end')
+  } else {
+    bakeCache.inputs = inputs
   }
   const width = inputs.meshWidth ?? inputs.width
   const height = inputs.meshHeight ?? inputs.height
@@ -258,19 +248,22 @@ export function getLayerTextures(inputs: BakeInputs, needed: ReadonlySet<Overlay
     // Empty palettes mean "this world has no data for the layer" (e.g. the
     // observed-Köppen earth root).  Keep the 1×1 placeholder so the renderer
     // falls back to the terrain instead of compositing a transparent sheet.
-    if (!needed.has(name) || !palette || !inputs.cellIdMap || palette[name].size === 0) {
+    if (!needed.has(name) || !inputs.cvtMesh?.cells.length || !inputs.cellIdMap) {
       overlays[name] = transparentPlaceholder()
       continue
     }
     let texture = overlayCache.get(name)
-    if (!texture) {
+    if (texture === undefined) {
       mark(`layer-bake-${name}-start`)
-      const buf = bakeCellLayer(palette[name], width, height, inputs.cellIdMap, inputs.flipHorizontal)
-      texture = makeTexture(buf, width, height, CATEGORICAL.has(name) ? { nearestMag: true } : undefined)
+      const colors = overlayColors(name, inputs.cvtMesh, inputs.seaLevel)
+      texture = colors.size ? makeTexture(
+        bakeCellLayer(colors, width, height, inputs.cellIdMap, inputs.flipHorizontal),
+        width, height, CATEGORICAL.has(name) ? { nearestMag: true } : undefined,
+      ) : null
       mark(`layer-bake-${name}-end`)
       overlayCache.set(name, texture)
     }
-    overlays[name] = texture
+    overlays[name] = texture ?? transparentPlaceholder()
   }
   return {
     ...bakeCache.textures,
@@ -285,16 +278,15 @@ export function getLayerTextures(inputs: BakeInputs, needed: ReadonlySet<Overlay
 /** Row-flip (always; texture flipY=false convention) + optional column flip. */
 function flipBuffer(buf: Uint8Array, width: number, height: number, flipHorizontal: boolean): Uint8Array {
   const out = new Uint8Array(buf.length)
-  for (let y = 0; y < height; y++) {
-    const srcRow = (height - 1 - y) * width * 4
-    const dstRow = y * width * 4
-    for (let x = 0; x < width; x++) {
-      const srcX = flipHorizontal ? (width - 1 - x) * 4 : x * 4
-      const dstX = x * 4
-      out[dstRow + dstX] = buf[srcRow + srcX]
-      out[dstRow + dstX + 1] = buf[srcRow + srcX + 1]
-      out[dstRow + dstX + 2] = buf[srcRow + srcX + 2]
-      out[dstRow + dstX + 3] = buf[srcRow + srcX + 3]
+  if (flipHorizontal) {
+    // Flipping both axes reverses the sequence of whole RGBA pixels.
+    const src = new Uint32Array(buf.buffer, buf.byteOffset, width * height)
+    const dst = new Uint32Array(out.buffer)
+    for (let i = 0; i < src.length; i++) dst[src.length - 1 - i] = src[i]
+  } else {
+    const stride = width * 4
+    for (let y = 0; y < height; y++) {
+      out.set(buf.subarray(y * stride, (y + 1) * stride), (height - 1 - y) * stride)
     }
   }
   return out
@@ -337,178 +329,95 @@ export function makeTexture(
   return tex
 }
 
-function buildCellPalettes(
-  cvtMesh: CVTMesh,
-  elevMinM: number,
-  elevMaxM: number,
-  seaLevel: number,
-  waterDepthFactor: number,
-): {
-  terrainThematic: Map<number, [number, number, number]>
-  landseaThematic: Map<number, [number, number, number]>
-  koppen: Map<number, [number, number, number]>
-  plates: Map<number, [number, number, number]>
-  boundaries: Map<number, [number, number, number]>
-  coastlines: Map<number, [number, number, number]>
-  biomes: Map<number, [number, number, number]>
-  npp: Map<number, [number, number, number]>
-  domesticable: Map<number, [number, number, number]>
-  habitable: Map<number, [number, number, number]>
-  agriculture: Map<number, [number, number, number]>
-  soil: Map<number, [number, number, number]>
-  provinces: Map<number, [number, number, number]>
-  temperature: Map<number, [number, number, number]>
-  precipitation: Map<number, [number, number, number]>
-  temperatureError: Map<number, [number, number, number]>
-  precipitationError: Map<number, [number, number, number]>
-  pressure: Map<number, [number, number, number]>
-  slp: Map<number, [number, number, number]>
-} {
-  const terrainThematic = new Map<number, [number, number, number]>()
-  const landseaThematic = new Map<number, [number, number, number]>()
-  const koppen = new Map<number, [number, number, number]>()
-  const plates = new Map<number, [number, number, number]>()
-  const boundaries = new Map<number, [number, number, number]>()
-  const coastlines = new Map<number, [number, number, number]>()
-  const biomes = new Map<number, [number, number, number]>()
-  const npp = new Map<number, [number, number, number]>()
-  const domesticable = new Map<number, [number, number, number]>()
-  const habitable = new Map<number, [number, number, number]>()
-  const agriculture = new Map<number, [number, number, number]>()
-  const soil = new Map<number, [number, number, number]>()
-  const provinces = new Map<number, [number, number, number]>()
-  const temperature = new Map<number, [number, number, number]>()
-  const precipitation = new Map<number, [number, number, number]>()
-  const temperatureError = new Map<number, [number, number, number]>()
-  const precipitationError = new Map<number, [number, number, number]>()
-  const pressure = new Map<number, [number, number, number]>()
-  const slp = new Map<number, [number, number, number]>()
+function oceanCell(cell: VoronoiCell, seaLevel: number): boolean {
+  return cell.water_class != null ? cell.water_class === 'ocean' : cell.elevation < seaLevel
+}
 
-  const scalarPalettes = { npp, habitable, agriculture, temperature, precipitation, temperatureError, precipitationError, pressure, slp }
-  const scalarColors = (Object.keys(scalarPalettes) as (keyof typeof scalarPalettes)[]).map(layer => ({
-    layer, colors: scalarPalettes[layer], scale: scalarScale(layer, false, cvtMesh.cells, seaLevel),
-  }))
-
-  const terrainColor = makeTerrainColor(elevMinM, elevMaxM, seaLevel, waterDepthFactor)
-
-  const plateIds = [...new Set(cvtMesh.cells.map((c) => c.plate_id).filter(Boolean))]
-  const palette = new Map<string, [number, number, number]>()
-  plateIds.forEach((pid, idx) => {
-    palette.set(pid!, hexRgb(PLATE_COLORS[idx % PLATE_COLORS.length]))
-  })
-
-  const provinceIds = [...new Set(cvtMesh.cells.map((c) => c.biogeographic_province).filter(Boolean))]
-  const provincePalette = new Map<string, [number, number, number]>()
-  provinceIds.forEach((pid, idx) => {
-    provincePalette.set(pid!, hexRgb(PLATE_COLORS[idx % PLATE_COLORS.length]))
-  })
-
-  for (const cell of cvtMesh.cells) {
-    // Authoritative ocean split: prefer imported water_class (GSHHG), fall back
-    // to the elevation sign for generated worlds that predate the field.
-    const isOcean = cell.water_class != null
-      ? cell.water_class === 'ocean'
-      : cell.elevation < seaLevel
-    // Land-class lake surface: rendered as water on the terrain and landsea
-    // bases, so it no longer tints as green/brown land. Large closed seas are
-    // promoted to water_class "ocean" by the terrain pipeline; they keep the
-    // ocean colour rather than the lake cyan, matching display and minimap.
-    // Frozen lakes (mean annual temperature < 0 °C, the engine's seasonal-lake
-    // criterion) get a pale ice tint instead of the liquid-lake cyan.
-    if (cell.is_lake && !isOcean) {
-      const frozen = cell.temperature_C != null && cell.temperature_C < 0
-      terrainThematic.set(cell.id, frozen ? FROZEN_LAKE_COLOR : LAKE_COLOR)
-      landseaThematic.set(cell.id, frozen ? FROZEN_LAKE_COLOR : LAKE_COLOR)
+function terrainColors(mesh: CVTMesh, inp: BakeInputs) {
+  const terrainThematic: CellColors = new Map()
+  const landseaThematic: CellColors = new Map()
+  const color = makeTerrainColor(inp.elevMinM, inp.elevMaxM, inp.seaLevel, inp.waterDepthFactor)
+  for (const cell of mesh.cells) {
+    const ocean = oceanCell(cell, inp.seaLevel)
+    // Closed seas promoted to ocean retain the ocean colour. Only inland
+    // lakes use the liquid/frozen tint on both bases.
+    if (cell.is_lake && !ocean) {
+      const tint = cell.temperature_C != null && cell.temperature_C < 0 ? FROZEN_LAKE_COLOR : LAKE_COLOR
+      terrainThematic.set(cell.id, tint)
+      landseaThematic.set(cell.id, tint)
     } else {
-      // Terrain thematic — hypsometric tint per cell
-      terrainThematic.set(cell.id, terrainColor(cell.elevation, isOcean))
-      // Landsea thematic — binary
-      landseaThematic.set(cell.id, isOcean ? [21, 101, 192] : [76, 175, 80])
+      terrainThematic.set(cell.id, color(cell.elevation, ocean))
+      landseaThematic.set(cell.id, ocean ? [21, 101, 192] : [76, 175, 80])
     }
-
-    // Köppen thematic
-    const kc = displayKoppenClass(cell, seaLevel)
-    const climateColor = kc && koppenClassColor(kc)
-    if (climateColor) {
-      koppen.set(cell.id, hexRgb(climateColor))
-    } else if (isOcean) {
-      koppen.set(cell.id, hexRgb(KOPPEN_COLORS['Ocean']))
-    }
-    // Plate fill
-    if (cell.plate_id) {
-      const c = palette.get(cell.plate_id)
-      if (c) plates.set(cell.id, c)
-    }
-    // Boundary/crust feature.  boundary_type is propagated several cells
-    // inland for terrain forcing; only the plate-edge cells (distance 0) are
-    // the visible boundary.  Older meshes without the distance field fall
-    // back to the propagated type.
-    const bType = cell.boundary_type as BoundaryType | null
-    const atPlateEdge =
-      bType != null &&
-      (cell.distance_to_boundary_km == null || cell.distance_to_boundary_km <= 1e-6)
-    if (atPlateEdge) {
-      boundaries.set(cell.id, BOUNDARY_COLORS[bType])
-    } else if (cell.hotspot_id) {
-      boundaries.set(cell.id, HOTSPOT_COLOR)
-    } else if (cell.landform) {
-      const lc = LANDFORM_COLORS[cell.landform]
-      if (lc) boundaries.set(cell.id, lc)
-    } else {
-      const crust = cell.crust_type || 'oceanic'
-      boundaries.set(cell.id, CRUST_INTERIOR_COLORS[crust] ?? CRUST_INTERIOR_COLORS.oceanic)
-    }
-    // Whittaker biome — categorical
-    const bm: string | null = cell.biome ?? null
-    if (bm && WHITTAKER_COLORS[bm]) {
-      biomes.set(cell.id, hexRgb(WHITTAKER_COLORS[bm]))
-    }
-
-    for (const { layer, colors, scale } of scalarColors) {
-      const value = scalarValue(layer, cell, seaLevel)
-      if (Number.isFinite(value)) colors.set(cell.id, scalarColor(scale, value))
-    }
-
-    // Civilization cradle — all land gets a neutral dark fill so the
-    // base terrain doesn't bleed through where highlight is absent.
-    if (!isOcean) {
-      const tags: string[] | undefined = cell.domesticable_tags
-      if (tags && tags.length > 0) {
-        const hasHerb = tags.includes('large_herbivores_high')
-        const hasCrop = tags.includes('staple_crops_high')
-        if (hasHerb && hasCrop) {
-          domesticable.set(cell.id, [255, 215, 0])       // gold: both
-        } else if (hasHerb) {
-          domesticable.set(cell.id, [255, 138, 101])      // orange: pastoral
-        } else if (hasCrop) {
-          domesticable.set(cell.id, [129, 199, 132])      // green: agricultural
-        } else {
-          domesticable.set(cell.id, [45, 48, 55])         // neutral dark: low potential
-        }
-      } else {
-        domesticable.set(cell.id, [45, 48, 55])           // neutral dark: no tags
-      }
-    }
-
-    // USDA soil order — categorical
-    const soilType: string | null = cell.soil_type ?? null
-    if (soilType && SOIL_COLORS[soilType]) {
-      soil.set(cell.id, hexRgb(SOIL_COLORS[soilType]))
-    }
-
-    // Biogeographic province — categorical (realm.province id)
-    const provinceId: string | null = cell.biogeographic_province ?? null
-    if (provinceId) {
-      const c = provincePalette.get(provinceId)
-      if (c) provinces.set(cell.id, c)
-    }
-
   }
+  return { terrainThematic, landseaThematic }
+}
 
-  return { terrainThematic, landseaThematic, koppen, plates, boundaries,
-           coastlines, biomes, npp, domesticable, habitable, agriculture,
-           soil, provinces, temperature, precipitation, temperatureError,
-           precipitationError, pressure, slp }
+function boundaryColor(cell: VoronoiCell): RGB | undefined {
+  // The terrain model propagates boundary types inland. Paint the plate
+  // edge only, unless the older mesh lacks a distance field.
+  const type = cell.boundary_type as BoundaryType | null
+  if (type && (cell.distance_to_boundary_km == null || cell.distance_to_boundary_km <= 1e-6)) {
+    return BOUNDARY_COLORS[type]
+  }
+  if (cell.hotspot_id) return HOTSPOT_COLOR
+  if (cell.landform) return LANDFORM_COLORS[cell.landform]
+  return CRUST_INTERIOR_COLORS[cell.crust_type || 'oceanic'] ?? CRUST_INTERIOR_COLORS.oceanic
+}
+
+function domesticableColor(cell: VoronoiCell, seaLevel: number): RGB | undefined {
+  if (oceanCell(cell, seaLevel)) return
+  const herb = cell.domesticable_tags?.includes('large_herbivores_high')
+  const crop = cell.domesticable_tags?.includes('staple_crops_high')
+  if (herb && crop) return [255, 215, 0]
+  if (herb) return [255, 138, 101]
+  return crop ? [129, 199, 132] : [45, 48, 55]
+}
+
+function overlayColors(name: OverlayName, mesh: CVTMesh, seaLevel: number): CellColors {
+  const colors: CellColors = new Map()
+  const paint = (color: (cell: VoronoiCell) => RGB | undefined) => {
+    for (const cell of mesh.cells) {
+      const rgb = color(cell)
+      if (rgb) colors.set(cell.id, rgb)
+    }
+    return colors
+  }
+  switch (name) {
+    case 'plates':
+    case 'provinces': {
+      // Assign colours in order of first appearance, independently per layer.
+      const palette = new Map<string, RGB>()
+      return paint(cell => {
+        const id = name === 'plates' ? cell.plate_id : cell.biogeographic_province
+        if (!id) return
+        if (!palette.has(id)) palette.set(id, hexRgb(PLATE_COLORS[palette.size % PLATE_COLORS.length]))
+        return palette.get(id)
+      })
+    }
+    case 'boundaries': return paint(boundaryColor)
+    case 'domesticable': return paint(cell => domesticableColor(cell, seaLevel))
+    case 'biomes': return paint(cell => {
+      const hex = cell.biome && WHITTAKER_COLORS[cell.biome]
+      return hex ? hexRgb(hex) : undefined
+    })
+    case 'soil': return paint(cell => {
+      const hex = cell.soil_type && SOIL_COLORS[cell.soil_type]
+      return hex ? hexRgb(hex) : undefined
+    })
+    case 'koppen': return paint(cell => {
+      const kc = displayKoppenClass(cell, seaLevel)
+      const hex = (kc && koppenClassColor(kc)) || (oceanCell(cell, seaLevel) && KOPPEN_COLORS.Ocean)
+      return hex ? hexRgb(hex) : undefined
+    })
+    default: {
+      const scale = scalarScale(name, false, mesh.cells, seaLevel)
+      return paint(cell => {
+        const value = scalarValue(name, cell, seaLevel)
+        return Number.isFinite(value) ? scalarColor(scale, value) : undefined
+      })
+    }
+  }
 }
 
 /**
@@ -685,19 +594,30 @@ function bakeCellLayer(
   cellIdMap: CellIdMap,
   flipHorizontal: boolean,
 ): Uint8Array {
-  const buf = new Uint8Array(width * height * 4)
+  // Write one native RGBA word per output pixel. A dense lookup handles
+  // canonical cell IDs. Sparse external IDs must not size the allocation.
+  const lookup = new Uint32Array(colors.size)
+  const sparse = new Map<number, number>()
+  const rgba = new Uint8Array(4)
+  const word = new Uint32Array(rgba.buffer)
+  rgba[3] = 255
+  for (const [id, color] of colors) {
+    rgba[0] = color[0]
+    rgba[1] = color[1]
+    rgba[2] = color[2]
+    if (id < lookup.length) lookup[id] = word[0]
+    else sparse.set(id, word[0])
+  }
+  const out = new Uint32Array(width * height)
+  const step = flipHorizontal ? -1 : 1
   for (let y = 0; y < height; y++) {
-    const srcRow = y * width
-    for (let x = 0; x < width; x++) {
-      const cid = cellIdMap[srcRow + x]
-      if (cid == null) continue
-      const c = colors.get(cid)
-      if (!c) continue
-      const pi = (y * width + x) * 4
-      buf[pi] = c[0]; buf[pi + 1] = c[1]; buf[pi + 2] = c[2]; buf[pi + 3] = 255
+    let dest = (height - 1 - y) * width + (flipHorizontal ? width - 1 : 0)
+    for (let i = y * width; i < (y + 1) * width; i++, dest += step) {
+      const id = cellIdMap[i]
+      out[dest] = id < lookup.length ? lookup[id] : (sparse.get(id) ?? 0)
     }
   }
-  return flipBuffer(buf, width, height, flipHorizontal)
+  return new Uint8Array(out.buffer)
 }
 
 /**
@@ -807,12 +727,11 @@ export function bakeUccLayer(
   return makeTexture(buf, width, height, { nearestMag: true })
 }
 
-function bakeBase(inp: BakeInputs, raster: boolean): { textures: BaseTextures; palettes: CellPalettes | null } {
+function bakeBase(inp: BakeInputs, raster: boolean): BaseTextures {
   const { meshWidth: meshWidthRaw = inp.width, meshHeight: meshHeightRaw = inp.height,
     cvtMesh, cellIdMap, flipHorizontal } = inp
   const meshWidth = meshWidthRaw
   const meshHeight = meshHeightRaw
-  let palettes: CellPalettes | null = null
   let terrainBuf: Uint8Array
   let landseaBuf: Uint8Array
   let coastBuf: Uint8Array
@@ -823,7 +742,7 @@ function bakeBase(inp: BakeInputs, raster: boolean): { textures: BaseTextures; p
   let coastHeight = 1
 
   if (!raster && cvtMesh && cellIdMap) {
-    palettes = buildCellPalettes(cvtMesh, inp.elevMinM, inp.elevMaxM, inp.seaLevel, inp.waterDepthFactor)
+    const palettes = terrainColors(cvtMesh, inp)
     terrainBuf = bakeCellLayer(palettes.terrainThematic, meshWidth, meshHeight, cellIdMap, flipHorizontal)
     landseaBuf = bakeCellLayer(palettes.landseaThematic, meshWidth, meshHeight, cellIdMap, flipHorizontal)
     coastBuf = bakeCoastlineMask(meshWidth, meshHeight, cvtMesh, cellIdMap, inp.seaLevel, flipHorizontal)
@@ -858,13 +777,10 @@ function bakeBase(inp: BakeInputs, raster: boolean): { textures: BaseTextures; p
   const coastlines = makeTexture(coastBuf, coastWidth, coastHeight, { mipmaps: true, nearestMag: true })
   coastlines.wrapS = THREE.RepeatWrapping
   return {
-    textures: {
-      terrainThematic: makeTexture(terrainBuf, terrainWidth, terrainHeight),
-      terrainWithCoastlines: makeTexture(terrainWithCoastBuf, terrainWidth, terrainHeight, { mipmaps: true }),
-      landseaThematic: makeTexture(landseaBuf, terrainWidth, terrainHeight, { nearestMag: true }),
-      coastlines,
-    },
-    palettes,
+    terrainThematic: makeTexture(terrainBuf, terrainWidth, terrainHeight),
+    terrainWithCoastlines: makeTexture(terrainWithCoastBuf, terrainWidth, terrainHeight, { mipmaps: true }),
+    landseaThematic: makeTexture(landseaBuf, terrainWidth, terrainHeight, { nearestMag: true }),
+    coastlines,
   }
 }
 

@@ -379,7 +379,8 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       ) : undefined}>
       <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} sources={sources}
-        meta={waitingForStreet || inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
+        waitingForStreet={Boolean(waitingForStreet)}
+        meta={inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
         walk={entering && walk} debug={debug && !cleanMode} cleanMode={cleanMode}
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
         skyBodyStyles={skyBodyStyles}

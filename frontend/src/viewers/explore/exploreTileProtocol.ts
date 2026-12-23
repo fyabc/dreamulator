@@ -33,9 +33,6 @@ export interface ExploreInitMessage {
   /** Exchange PNG scale (map elevation range). */
   elevMinM: number
   elevMaxM: number
-  /** Truth PNG scale (its own uint16 offset/scale, not the map range). */
-  truthMinM: number
-  truthMaxM: number
   seaLevelM: number
   radiusKm: number
   cellIdMap: Uint32Array
@@ -65,7 +62,7 @@ export interface ExploreTileMessage {
   width: number
   height: number
   /** Coarse-only probe (skip refinement-repository windows); used for the
-   *  startup warm-up ground-height lookup without triggering repo fetches. */
+   *  overhead warm-up, where no landing surface is required). */
   noRefine?: boolean
   /** Wait for refinement windows (camera landing sampling) instead of
    *  returning cached/coarse data immediately while windows stream in. */
@@ -79,7 +76,7 @@ export type ExploreWorkerRequest =
   | ExploreTileMessage
   /** City foundation samples (interleaved lon, lat in degrees) inside a radian rectangle. */
   | ({ type: 'cityHeights'; id: number; points: Float64Array } & ExploreRectangle)
-  | { type: 'truth'; blob: Blob }
+  | { type: 'truth'; blob: Blob; minM: number; maxM: number }
   | { type: 'prefetch'; lat: number; lon: number; spanKm: number }
   | { type: 'tables'; tables: PaletteTables }
   | { type: 'stats'; id: number }

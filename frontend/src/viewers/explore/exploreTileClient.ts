@@ -49,7 +49,10 @@ export class ExploreTileClient {
   private readyReject: ((error: Error) => void) | null = null
   private disposed = false
 
-  constructor(init: Omit<ExploreInitMessage, 'type'>) {
+  private truthSent = false
+  private tables?: PaletteTables
+
+  constructor() {
     this.worker = new Worker(new URL('../../workers/exploreTiles.worker.ts', import.meta.url), { type: 'module' })
     this.ready = new Promise<void>((resolve, reject) => {
       this.readyResolve = resolve
@@ -84,6 +87,17 @@ export class ExploreTileClient {
       this.readyReject?.(new Error(message))
       this.onError?.(message)
     }
+    // A worker can start decoding truth before the viewer has subscribed.
+    // Keep startup failures on the original promise for the viewer to report.
+    void this.ready.catch(() => {})
+  }
+
+  /** The same worker can already have a height field or a complete mesh
+   * when we return to this world. Only pack the cell channels once. */
+  initialize(makeInit: () => Omit<ExploreInitMessage, 'type'>): void {
+    if (this.tables || this.disposed) return
+    const init = makeInit()
+    this.tables = init.tables
     this.worker.postMessage({ type: 'init', ...init })
   }
 
@@ -160,8 +174,10 @@ export class ExploreTileClient {
 
   /** Hand the full-resolution truth over once it downloads; the worker keeps
    *  serving exchange-raster heights until then. */
-  sendTruth(blob: Blob): void {
-    if (!this.disposed) this.worker.postMessage({ type: 'truth', blob })
+  sendTruth(blob: Blob, minM: number, maxM: number): void {
+    if (this.disposed || this.truthSent) return
+    this.truthSent = true
+    this.worker.postMessage({ type: 'truth', blob, minM, maxM })
   }
 
   /** Warm the repository windows covering a jump target while the camera flies. */
@@ -169,8 +185,11 @@ export class ExploreTileClient {
     if (!this.disposed) this.worker.postMessage({ type: 'prefetch', lat, lon, spanKm })
   }
 
-  setTables(tables: PaletteTables): void {
-    if (!this.disposed) this.worker.postMessage({ type: 'tables', tables })
+  setTables(tables: PaletteTables): boolean {
+    if (this.disposed || !this.tables || tables === this.tables) return false
+    this.tables = tables
+    this.worker.postMessage({ type: 'tables', tables })
+    return true
   }
 
   dispose(): void {
@@ -186,10 +205,10 @@ export class ExploreTileClient {
 let shared: { key: string; client: ExploreTileClient } | null = null
 let pagehideHooked = false
 
-export function sharedExploreClient(key: string, create: () => ExploreTileClient): ExploreTileClient {
+export function sharedExploreClient(key: string): ExploreTileClient {
   if (shared && shared.key === key) return shared.client
   shared?.client.dispose()
-  const client = create()
+  const client = new ExploreTileClient()
   shared = { key, client }
   if (!pagehideHooked) {
     pagehideHooked = true

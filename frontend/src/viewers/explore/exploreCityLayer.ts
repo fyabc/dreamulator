@@ -57,13 +57,17 @@ export function createExploreCityLayer(
   const [west, south] = localMetersToLonLat(anchor, bounds.minX, bounds.minY, radiusKm)
   const [east, north] = localMetersToLonLat(anchor, bounds.maxX, bounds.maxY, radiusKm)
   const rectangle = Rectangle.fromDegrees(west, south, east, north)
+  // The provider requires a URL even for a local tile. Return the original
+  // canvas on every request (including imagery rebuilds) to skip PNG encoding
+  // and decoding and keep the same north-up orientation.
   const provider = new SingleTileImageryProvider({
-    url: textureCanvas.toDataURL('image/png'),
+    url: 'about:blank',
     rectangle,
     tileWidth: textureCanvas.width,
     tileHeight: textureCanvas.height,
     ellipsoid,
   })
+  provider.requestImage = () => Promise.resolve(textureCanvas)
   let imageryLayer: ImageryLayer | null = viewer.imageryLayers.addImageryProvider(provider)
   let reAddTimer: number | null = null
   const onLayerRemoved = (removed: ImageryLayer) => {

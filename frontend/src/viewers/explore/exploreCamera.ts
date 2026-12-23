@@ -300,10 +300,14 @@ export class ExploreCameraController {
     return this.flight !== null
   }
 
-  /** A landing can have a valid terrain sample while the eye is still
-   *  interpolating from its previous position below that surface. */
-  get blending(): boolean {
-    return this.blendFrom !== null
+  /** While the street is hidden, start at the local ground probe and let
+   * the normal walk sampler place the eye. Blending from sea level here
+   * renders underground tiles and shader variants the user will never see. */
+  startStreet(surfaceM: number): void {
+    const camera = this.viewer.camera
+    const { longitude, latitude } = camera.positionCartographic
+    this.commitGround(longitude, latitude, surfaceM, camera.heading, camera.pitch)
+    this.updateGround(0)
   }
 
   /** Resolve the deep link once, after any shader warm-up has restored the camera. */
@@ -663,7 +667,6 @@ export class ExploreCameraController {
     this.hasObserver = true
     this.resetOrbitTerrainSample()
     this.setNativeEnabled(false)
-    this.resetOrbitTerrainSample()
     this.resetGroundLook(lon, lat, heading, pitch)
     this.obs.surfaceM = surfaceM
     this.obs.elevM = surfaceM + EYE_M
@@ -841,6 +844,9 @@ export class ExploreCameraController {
 
   private setNativeEnabled(on: boolean): void {
     const controller = this.viewer.scene.screenSpaceCameraController
+    // Cesium still enforces terrain clearance before rendering with native
+    // input disabled. Its space zoom limit would lift a walking eye to 20 m.
+    controller.minimumZoomDistance = on ? 20 : EYE_M
     controller.enableRotate = on
     controller.enableTranslate = on
     controller.enableZoom = on

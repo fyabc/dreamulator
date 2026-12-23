@@ -219,6 +219,22 @@ export class ExploreSkyRenderer {
     this.savedBackgroundColor = Color.clone(scene.backgroundColor)
   }
 
+  /** Use the lit terrain programs on hidden frames while the ephemeris
+   * loads. If it fails or is still pending at reveal, keep the normal
+   * unlit fallback. A real sky that arrived meanwhile owns the lighting. */
+  warmTerrainLighting(): (() => void) | undefined {
+    if (this.active) return
+    this.captureDefaults()
+    const scene = this.viewer.scene
+    scene.globe.enableLighting = true
+    scene.shadowMap.enabled = true
+    return () => {
+      if (this.active) return
+      scene.globe.enableLighting = this.savedEnableLighting
+      scene.shadowMap.enabled = this.savedShadowMapEnabled
+    }
+  }
+
   private clearSky(): void {
     this.stars?.removeAll()
     this.bodies?.removeAll()

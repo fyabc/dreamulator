@@ -70,7 +70,40 @@ export function isColumnarMesh(value: unknown): value is Record<string, unknown>
   return !!value && typeof value === 'object' && (value as Record<string, unknown>).format === 'mesh-columns-v1'
 }
 
+/** Materialize a short index list without a typed-array view and iterator per cell. */
+function indexList({ off, idx }: FlatIndex, i: number): number[] {
+  const start = off[i]
+  const end = off[i + 1]
+  if (end < start || end > idx.length) throw new Error('Invalid mesh index range')
+  const out = new Array<number>(end - start)
+  for (let j = 0; j < out.length; j++) out[j] = idx[start + j]
+  return out
+}
+
+/** Workers and synchronous callers drain the same batches without scheduling. */
 export function composeColumnarMesh(value: unknown): CVTMesh | null {
+  const batches = meshBatches(value)
+  let step = batches.next()
+  while (!step.done) step = batches.next()
+  return step.value
+}
+
+/** Let the browser handle input and paint while a large mesh is being unpacked. */
+export async function composeColumnarMeshAsync(value: unknown): Promise<CVTMesh | null> {
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler
+  const batches = meshBatches(value)
+  let start = performance.now()
+  for (;;) {
+    const step = batches.next()
+    if (step.done) return step.value
+    if (performance.now() - start < 12) continue
+    if (scheduler?.yield) await scheduler.yield()
+    else await new Promise<void>(resolve => setTimeout(resolve, 0))
+    start = performance.now()
+  }
+}
+
+function* meshBatches(value: unknown): Generator<void, CVTMesh | null> {
   if (!isColumnarMesh(value)) return null
   const geo = value
   const n = (geo.num_cells as number) ?? 0
@@ -90,6 +123,7 @@ export function composeColumnarMesh(value: unknown): CVTMesh | null {
   const vflat = new Float64Array(vbytes.buffer, vbytes.byteOffset, vbytes.byteLength / 8)
   const vertices: CVTVertex[] = new Array(vflat.length / 3)
   for (let i = 0; i < vertices.length; i++) {
+    if (i && i % 16384 === 0) yield
     const x = vflat[i * 3]
     const y = vflat[i * 3 + 1]
     const z = vflat[i * 3 + 2]
@@ -103,26 +137,23 @@ export function composeColumnarMesh(value: unknown): CVTMesh | null {
 
   const regionsFlat = flatIndex(geo.regions as Record<string, Uint8Array>)
 
+  // Clone a stable row shape instead of adding dozens of keys to each cell.
+  const template = Object.fromEntries([...columns.map(([name]) => [name, null]), ['neighbors', null]])
   const cells: VoronoiCell[] = new Array(n)
   for (let i = 0; i < n; i++) {
-    const c: Record<string, unknown> = {}
+    if (i % 2048 === 0) yield
+    const c: Record<string, unknown> = { ...template }
     for (const [name, v] of columns) c[name] = readAt(v, i)
-    const o0 = neighborsFlat.off[i]
-    const o1 = neighborsFlat.off[i + 1]
-    c.neighbors =
-      o1 > o0
-        ? Array.from(neighborsFlat.idx.subarray(o0, o1))
-        : []
+    c.neighbors = indexList(neighborsFlat, i)
     cells[i] = c as unknown as VoronoiCell
   }
 
   const regions: CVTMesh['regions'] = new Array(regionsFlat.off.length - 1)
   for (let i = 0; i < regions.length; i++) {
+    if (i % 16384 === 0) yield
     regions[i] = {
       id: i,
-      vertex_ids: Array.from(
-        regionsFlat.idx.subarray(regionsFlat.off[i], regionsFlat.off[i + 1]),
-      ),
+      vertex_ids: indexList(regionsFlat, i),
       plate_id: (cells[i] as VoronoiCell | undefined)?.plate_id ?? null,
       boundaries: null,
     }

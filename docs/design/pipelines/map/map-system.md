@@ -84,8 +84,8 @@ dreamulator 的地图系统为每颗有固体表面的行星提供 2D/3D 交互�
   （`FlowParticles`）使用独立的 Canvas 2D 实时叠加层
 - **槽位分离**：slot-based 架构确保互斥层不会同时激活
 
-> **预烘焙与 GPU 合成的技术动机**：交互性能——图层切换 = uniform 更新 + 一次便宜的 GPU
-> 合成 pass，零重烘。山体阴影是可选的 GPU 实时 pass（`?relief=1` 或显示设置），由
+> 查看器在图层首次显示或空闲预热时计算该图层的颜色，并缓存生成的纹理。
+> 再次选择已缓存的图层或拖动透明度滑块时，GPU 只需更新参数并重新合成。山体阴影是可选的 GPU 实时 pass（`?relief=1` 或显示设置），由
 > `useGPUTerrain` 在合成时读取高程纹理或真值 relief 栅格计算，不烘焙进图层纹理。AMD 集显 +
 > ANGLE/D3D11 顶点属性插值 bug（大视口 mesh 上 `uv`/`position` 不插值，2026-06
 > 记录）已于 2026-10 探针复核确认**不复现**：同一 GPU 上三种 shader 变体大视口
@@ -184,7 +184,9 @@ Python 通过 `save_cvt_mesh` 写入档案，通过 `load_cvt_mesh` 读取记录
 `load_cvt_mesh_model` 获取校验后的模型。首次构建的层间网格交接沿用既定的坐标与高程精度。
 后续写入保存模型已有的浮点精度。若输入要求保留上一代档案，可使用 `backup_existing`。
 API 二进制端点返回磁盘档案并支持 ETag，静态导出使用同一文件。浏览器在 Worker 中
-解压并传递分列的二进制缓冲区。[编码器](../../../../src/dreamulator/map/mesh_columns.py)
+解压并传递分列的二进制缓冲区。地图和探索器通过同一个[前端适配器](../../../../frontend/src/api/meshColumns.ts)
+分批装配顶点、单元和区域，在批次间让浏览器处理输入和绘制。同步调用方使用相同的装配逻辑。
+网格的写入格式见[编码器](../../../../src/dreamulator/map/mesh_columns.py)。
 
 ## 高程语义与导入契约
 
@@ -338,8 +340,8 @@ API 和静态导出共用 `MapManager.list_planets_with_maps` 的完整行星列
   叠加层仍按 4096×2048（低内存 2048×1024）合成，不按底图尺寸分配帧缓冲。配色是单一客户端
   源，设置侧栏改色即时生效；表面合成公式不包含山体阴影，查看器在 `useGPUTerrain` 中按需叠加；
   合成公式与服务端参考由 parity 测试钉住（详见[地表核心](display-raster.md)）
-- **地形渲染**：`layerBakes.ts` CPU 预烘焙各图层纹理（全分辨率 cell 贴图）→
-  `useGPUTerrain` GPU 槽位合成（底图/专题/填充/特征，opacity 为 uniform）
+- **地形渲染**由 `layerBakes.ts` 按需生成全分辨率图层纹理，再由 `useGPUTerrain` 在 GPU 上合成。
+  网格已到达而逐像素单元编号仍在计算时，查看器复用同一份高程栅格底图。
   - 海拔→颜色映射（hypsometric tint，参考 GIS 标准色表）
   - 水面深度暗化
   - 可选实时山体阴影（`?relief=1` 或显示设置开启；合成 shader 从高程纹理或真值 relief

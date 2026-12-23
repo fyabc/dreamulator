@@ -69,8 +69,6 @@ let seaLevelM = 0
 let radiusKm = 6371
 let elevMinM = -1
 let elevMaxM = 1
-let truthMinM = -1
-let truthMaxM = 1
 let cellIdMap: Uint32Array | null = null
 let colorField: Float32Array | null = null
 /** Per-cell forest density (0..1) on the same grid as the color field; drives
@@ -334,11 +332,17 @@ function buildColorField(): void {
   precipField = precip
 }
 
+function cellMapX(lon: number): number {
+  return ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
+}
+
+function cellMapY(lat: number): number {
+  return Math.max(0, Math.min(cellMapHeight - 1, (90 - lat) / 180 * (cellMapHeight - 1)))
+}
+
 /** Bilinear sample of a cell-map scalar field; NaN corners are skipped and the
  *  finite weights renormalised so missing climate cells do not punch holes. */
-function sampleCellScalar(field: Float32Array, lon: number, lat: number): number {
-  const mx = ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
-  const my = Math.max(0, Math.min(cellMapHeight - 1, (90 - lat) / 180 * (cellMapHeight - 1)))
+function sampleCellScalar(field: Float32Array, mx: number, my: number): number {
   const x0 = Math.floor(mx)
   const x1 = Math.min(cellMapWidth - 1, x0 + 1)
   const y0 = Math.floor(my)
@@ -372,11 +376,22 @@ function fallbackTemperature(latRad: number, surfaceM: number): number {
  *  two world-space noise octaves on coarse tiles (trees use 1/1). */
 function snowCoverAt(
   lonDeg: number, latDeg: number, surfaceM: number, slopeTan: number,
-  broadFade = 1, fineFade = 1,
+  broadFade = 1, fineFade = 1, mx = cellMapX(lonDeg), my = cellMapY(latDeg),
 ): number {
   const slopeHold = 1 - smoothstepRange(0.55, 1.15, slopeTan)
   if (slopeHold <= 0.001) return 0
   const latRad = latDeg * Math.PI / 180
+  const tSea = tempSeaField ? sampleCellScalar(tempSeaField, mx, my) : NaN
+  const above = Math.max(0, surfaceM - seaLevelM)
+  const temp = Number.isFinite(tSea) ? tSea - 0.0065 * above : fallbackTemperature(latRad, above)
+  // Even the coldest noise sample (-1) cannot reach the snow transition.
+  const meltC = 1.8, noiseC = 2.2
+  if (temp > meltC + noiseC) return 0
+  let precipMod = 1
+  if (Number.isFinite(tSea) && precipField) {
+    const p = sampleCellScalar(precipField, mx, my)
+    if (Number.isFinite(p)) precipMod = 0.4 + 0.6 * smoothstepRange(40, 280, p)
+  }
   const cosLat = Math.max(0.05, Math.cos(latRad))
   const xKm = lonDeg * KM_PER_DEG_LON * cosLat
   const latKm = latDeg * KM_PER_DEG_LAT
@@ -384,19 +399,7 @@ function snowCoverAt(
     ? valueNoise(xKm / 2.4 + 13.1, latKm / 2.4 - 7.7) * 0.65 * broadFade : 0)
     + (fineFade > 0.01
       ? valueNoise(xKm / 0.42 - 3.3, latKm / 0.42 + 9.1) * 0.35 * fineFade : 0)
-  let temp: number
-  let precipMod = 1
-  const tSea = tempSeaField ? sampleCellScalar(tempSeaField, lonDeg, latDeg) : NaN
-  if (Number.isFinite(tSea)) {
-    temp = tSea - 0.0065 * Math.max(0, surfaceM - seaLevelM)
-    if (precipField) {
-      const p = sampleCellScalar(precipField, lonDeg, latDeg)
-      if (Number.isFinite(p)) precipMod = 0.4 + 0.6 * smoothstepRange(40, 280, p)
-    }
-  } else {
-    temp = fallbackTemperature(latRad, Math.max(0, surfaceM - seaLevelM))
-  }
-  const cold = 1 - smoothstepRange(-3.2, 1.8, temp + snowNoise * 2.2)
+  const cold = 1 - smoothstepRange(-3.2, meltC, temp + snowNoise * noiseC)
   return Math.max(0, Math.min(1, cold * precipMod * slopeHold))
 }
 
@@ -404,10 +407,8 @@ function snowCoverAt(
  *  and ground-cover biome/surface gates). */
 function cellIndexAtDeg(lonDeg: number, latDeg: number): number | undefined {
   if (!cells || !cellIdMap) return undefined
-  const mapCol = Math.max(0, Math.min(cellMapWidth - 1,
-    Math.round((((lonDeg + 180) % 360) + 360) % 360 / 360 * (cellMapWidth - 1))))
-  const mapRow = Math.max(0, Math.min(cellMapHeight - 1,
-    Math.round((90 - latDeg) / 180 * (cellMapHeight - 1))))
+  const mapCol = Math.round(cellMapX(lonDeg))
+  const mapRow = Math.round(cellMapY(latDeg))
   return byId.get(cellIdMap[mapRow * cellMapWidth + mapCol])
 }
 
@@ -418,10 +419,8 @@ function isLakeAtDeg(lonDeg: number, latDeg: number): boolean {
   return ci !== undefined && cells!.lake[ci] > 0 && cells!.elevation[ci] > seaLevelM
 }
 
-function landColorAt(lon: number, lat: number): [number, number, number] {
+function landColorAt(mx: number, my: number): [number, number, number] {
   const field = colorField!
-  const mx = ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
-  const my = Math.max(0, Math.min(cellMapHeight - 1, (90 - lat) / 180 * (cellMapHeight - 1)))
   const x0 = Math.floor(mx)
   const x1 = Math.min(cellMapWidth - 1, x0 + 1)
   const y0 = Math.floor(my)
@@ -494,11 +493,9 @@ function forestPatchKm(lonKm: number, latKm: number): number {
   return 0.32 + 0.68 * smoothstepRange(-0.35, 0.35, v)
 }
 
-function forestBaseAt(lon: number, lat: number): number {
+function forestBaseAt(mx: number, my: number): number {
   const field = forestField
   if (!field) return 0
-  const mx = ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
-  const my = Math.max(0, Math.min(cellMapHeight - 1, (90 - lat) / 180 * (cellMapHeight - 1)))
   const x0 = Math.floor(mx)
   const x1 = Math.min(cellMapWidth - 1, x0 + 1)
   const y0 = Math.floor(my)
@@ -511,7 +508,7 @@ function forestBaseAt(lon: number, lat: number): number {
 }
 
 function forestCoverAt(lon: number, lat: number): number {
-  const base = forestBaseAt(lon, lat)
+  const base = forestBaseAt(cellMapX(lon), cellMapY(lat))
   if (base <= 0.005) return 0
   const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180))
   const patch = forestPatchKm(lon * KM_PER_DEG_LON * cosLat, lat * KM_PER_DEG_LAT)
@@ -526,8 +523,8 @@ function forestCoverAt(lon: number, lat: number): number {
  *  along coarse biome-pixel boundaries. */
 function forestSpecAt(lon: number, lat: number): TreeSpecies | null {
   if (!cells || !cellIdMap || !forestField) return null
-  const mx = ((((lon + 180) % 360) + 360) % 360) / 360 * (cellMapWidth - 1)
-  const my = Math.max(0, Math.min(cellMapHeight - 1, (90 - lat) / 180 * (cellMapHeight - 1)))
+  const mx = cellMapX(lon)
+  const my = cellMapY(lat)
   const rx = Math.max(0, Math.min(cellMapWidth - 1, Math.round(mx)))
   const ry = Math.max(0, Math.min(cellMapHeight - 1, Math.round(my)))
   const x0 = Math.floor(mx), x1 = Math.min(cellMapWidth - 1, x0 + 1)
@@ -732,7 +729,6 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   const result = await task
   repoTileInflight.delete(box.id)
   repoTileCache.set(box.id, result)
-  if (result) scheduleRepoReload()
   if (repoTileCache.size > REPO_TILE_CACHE_LIMIT) {
     const oldest = repoTileCache.keys().next().value
     if (oldest !== undefined) repoTileCache.delete(oldest)
@@ -776,7 +772,12 @@ async function refinedWindows(job: HeightRectangle, waitRefine = false): Promise
   for (const box of hits) {
     const cached = repoTileCache.get(box.id)
     if (cached === undefined) {
-      void repoTileWindow(box)
+      // Only the non-blocking path has handed out a coarse result. A
+      // prefetch or a landing that waited for the window has nothing to
+      // replace, unless a tile also missed the same in-flight request.
+      void repoTileWindow(box).then(result => {
+        if (result) scheduleRepoReload()
+      })
     } else if (cached) {
       windows.push(cached)
     }
@@ -1072,6 +1073,7 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const grainFade = Math.min(1, grainWaveKm / (footprint * 4))
   const lonCol = new Float64Array(w)
   for (let i = 0; i < w; i++) lonCol[i] = (job.west + (i + 0.5) * dLon) * 180 / Math.PI
+  const cellX = lonCol.map(cellMapX)
   const grad = new Float64Array(3)
   const box = Math.max(footprint, sourcePixelKm)
   const dLatBox = box / 4 / KM_PER_DEG_LAT
@@ -1118,7 +1120,8 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
     const cosLat = Math.max(0.05, Math.cos(latRad))
     const latKm = lat * KM_PER_DEG_LAT
     const lonKmScale = KM_PER_DEG_LON * cosLat
-    const mapRow = Math.max(0, Math.min(cellMapHeight - 1, Math.round((90 - lat) / 180 * (cellMapHeight - 1))))
+    const my = cellMapY(lat)
+    const mapRow = Math.round(my)
     const fv = fieldSurf
       ? Math.max(0, Math.min(AO_N - 1, (northDeg - lat) / (northDeg - southDeg) * (AO_N - 1)))
       : 0
@@ -1156,41 +1159,45 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       grain[k] = grainFade > 0.01
         ? fbm2(lon * lonKmScale / grainWaveKm, latKm / grainWaveKm)
         : 0
-      debris[k] = debrisFade > 0.01
-        ? fbm2(lon * lonKmScale / 0.42 + 7.3, latKm / 0.42 - 11.7) * debrisFade
-        : 0
       // One surface for geometry and colour: truth, or the refinement window where
       // it covers, so the painted coastline is exactly the rendered coastline.
       const land = surface > seaLevelM
       input.finalM[k] = surface
       input.baseM[k] = surface
       input.landMask[k] = land ? 1 : 0
-      const rgb = landColorAt(lon, lat)
-      input.biomeRgb[k * 3] = rgb[0]
-      input.biomeRgb[k * 3 + 1] = rgb[1]
-      input.biomeRgb[k * 3 + 2] = rgb[2]
+      // The composer tests the Float32 height, while detail shading uses
+      // the original sample. Respect both tests along the shoreline.
+      const mx = cellX[i]
+      if (input.baseM[k] > seaLevelM) {
+        const rgb = landColorAt(mx, my)
+        input.biomeRgb[k * 3] = rgb[0]
+        input.biomeRgb[k * 3 + 1] = rgb[1]
+        input.biomeRgb[k * 3 + 2] = rgb[2]
+      }
+      if (!land) continue
+      debris[k] = debrisFade > 0.01
+        ? fbm2(lon * lonKmScale / 0.42 + 7.3, latKm / 0.42 - 11.7) * debrisFade
+        : 0
       let cover = 0
       let crownN = 0
       let crownCoarseN = 0
-      if (land) {
-        const baseDensity = forestBaseAt(lon, lat)
-        if (baseDensity > 0.005) {
-          cover = Math.max(0, Math.min(1, baseDensity * forestPatchKm(lon * lonKmScale, latKm)))
-          if (cover > 0.01) {
-            if (crownFade > 0.01) {
-              crownN = fbm2(lon * lonKmScale / 0.016 + 3.1, latKm / 0.016 - 8.4)
-            }
-            if (crownCoarseFade > 0.01) {
-              crownCoarseN = valueNoise(lon * lonKmScale / 0.055 + 41.3, latKm / 0.055 - 27.7)
-            }
+      const baseDensity = forestBaseAt(mx, my)
+      if (baseDensity > 0.005) {
+        cover = Math.max(0, Math.min(1, baseDensity * forestPatchKm(lon * lonKmScale, latKm)))
+        if (cover > 0.01) {
+          if (crownFade > 0.01) {
+            crownN = fbm2(lon * lonKmScale / 0.016 + 3.1, latKm / 0.016 - 8.4)
+          }
+          if (crownCoarseFade > 0.01) {
+            crownCoarseN = valueNoise(lon * lonKmScale / 0.055 + 41.3, latKm / 0.055 - 27.7)
           }
         }
-        const mapCol = Math.max(0, Math.min(cellMapWidth - 1, Math.round((((lon + 180) % 360) + 360) % 360 / 360 * (cellMapWidth - 1))))
-        const ci = byId.get(cellIdMap![mapRow * cellMapWidth + mapCol])
-        if (ci !== undefined && channel.elevation[ci] > seaLevelM) {
-          input.lake[k] = channel.lake[ci]
-          input.iceM[k] = channel.ice[ci]
-        }
+      }
+      const mapCol = Math.round(mx)
+      const ci = byId.get(cellIdMap![mapRow * cellMapWidth + mapCol])
+      if (ci !== undefined && channel.elevation[ci] > seaLevelM) {
+        input.lake[k] = channel.lake[ci]
+        input.iceM[k] = channel.ice[ci]
       }
       canopy[k] = cover
       crown[k] = crownN
@@ -1198,9 +1205,7 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       // Snowline from climate (temperature at sea level minus the lapse rate to
       // the pixel's actual/refined elevation, plus world-space noise), gated by
       // precipitation and suppressed on steep slopes that shed snow.
-      if (land) {
-        snow[k] = snowCoverAt(lon, lat, surface, slope[k], snowBroadFade, snowFineFade)
-      }
+      snow[k] = snowCoverAt(lon, lat, surface, slope[k], snowBroadFade, snowFineFade, mx, my)
     }
   }
   const rgba = composeSurface(input)
@@ -1949,15 +1954,12 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
   const message = event.data
   try {
     if (message.type === 'init') {
-      const started = performance.now()
       if (repoReloadTimer !== null) { clearTimeout(repoReloadTimer); repoReloadTimer = null }
       clearTileCaches('all')
       seaLevelM = message.seaLevelM
       radiusKm = message.radiusKm
       elevMinM = message.elevMinM
       elevMaxM = message.elevMaxM
-      truthMinM = message.truthMinM
-      truthMaxM = message.truthMaxM
       cellIdMap = message.cellIdMap
       cellMapWidth = message.cellMapWidth
       cellMapHeight = message.cellMapHeight
@@ -1968,10 +1970,17 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       byId = new Map()
       for (let i = 0; i < message.cells.ids.length; i++) byId.set(message.cells.ids[i], i)
       buildColorField()
-      const raster = await readElevationPng(message.exchangeBlob, elevMinM, elevMaxM)
-      exchange = floatField(raster)
-      sourcePixelKm = 360 / raster.width * KM_PER_DEG_LON
-      stats.exchangeDecodeMs = performance.now() - started
+      // The full-resolution field may have finished while the cell index
+      // was being built. Never replace its pixel scale with the coarser one.
+      if (!truth) {
+        const decodeStart = performance.now()
+        const raster = await readElevationPng(message.exchangeBlob, elevMinM, elevMaxM)
+        stats.exchangeDecodeMs = performance.now() - decodeStart
+        if (!truth) {
+          exchange = floatField(raster)
+          sourcePixelKm = 360 / raster.width * KM_PER_DEG_LON
+        }
+      }
       if (message.statusUrl) {
         try {
           const response = await fetch(message.statusUrl)
@@ -1989,13 +1998,15 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
         }
       }
       coverage = exploreCoverage(message.sources, coverage, tier, radiusKm)
-      self.postMessage({ type: 'ready', stats: { ...stats, repoAvailable: coverage.length > 0, truthReady: false } })
+      self.postMessage({ type: 'ready', stats: { ...stats, repoAvailable: coverage.length > 0, truthReady: truth !== null } })
       return
     }
     if (message.type === 'truth') {
       const started = performance.now()
-      const raster = await readElevationPng(message.blob, truthMinM, truthMaxM)
-      truth = quantizedField(raster, raster.depth, truthMinM, truthMaxM)
+      const { minM, maxM } = message
+      const raster = await readElevationPng(message.blob, minM, maxM)
+      truth = quantizedField(raster, raster.depth, minM, maxM)
+      exchange = null
       sourcePixelKm = 360 / raster.width * KM_PER_DEG_LON
       clearTileCaches('all')
       stats.truthDecodeMs = performance.now() - started

@@ -55,7 +55,7 @@ export function packTopoUrl(pack: string, original = false): string {
 // ---------------------------------------------------------------------------
 
 import { decodeMsgpackUrl } from '../workers/msgpackClient'
-import { composeColumnarMesh, isColumnarMesh } from './meshColumns'
+import { composeColumnarMesh, composeColumnarMeshAsync, isColumnarMesh } from './meshColumns'
 import { mark } from '../utils/perf'
 
 /** Fetch CVT mesh as MessagePack, decoded in a Web Worker (non-blocking). */
@@ -156,10 +156,10 @@ function adaptCvtMesh(raw: any): CVTMesh | null {
 }
 
 /** adaptCvtMesh wrapped with perf marks (main-thread vertex conversion). */
-function timedAdaptCvtMesh(raw: any): CVTMesh | null {
+async function timedAdaptCvtMesh(raw: any): Promise<CVTMesh | null> {
   mark('mesh-adapt-start')
   try {
-    return isColumnarMesh(raw) ? composeColumnarMesh(raw) : adaptCvtMesh(raw)
+    return isColumnarMesh(raw) ? await composeColumnarMeshAsync(raw) : adaptCvtMesh(raw)
   } finally {
     mark('mesh-adapt-end')
   }

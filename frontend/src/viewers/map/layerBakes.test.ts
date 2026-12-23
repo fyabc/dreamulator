@@ -76,4 +76,45 @@ describe('model-grid ocean climate layers', () => {
     expect(koppen.temperature.image.width).toBe(1)
     expect(koppen.terrainThematic).toBe(base.terrainThematic)
   })
+
+  it('keeps the raster base while the mesh is waiting for pixel IDs', () => {
+    const base = { elevation: Float32Array.of(1, 0), width: 2, height: 1,
+      seaLevel: 0, elevMinM: -1, elevMaxM: 1, waterDepthFactor: 1, flipHorizontal: false }
+    const mesh: CVTMesh = { num_cells: 2, seed: 1, vertices: [], regions: [], cells: [
+      { id: 0, elevation: 1 }, { id: 1, elevation: -1 },
+    ] as VoronoiCell[] }
+    const empty = new Set<OverlayName>()
+    const initial = getLayerTextures({ ...base, terrainSource: 'raster', cvtMesh: null, cellIdMap: null }, empty)
+    const pending = getLayerTextures({ ...base, terrainSource: 'mesh', cvtMesh: mesh, cellIdMap: null }, empty)
+    expect(pending.terrainThematic).toBe(initial.terrainThematic)
+    const ready = getLayerTextures({ ...base, terrainSource: 'mesh', cvtMesh: mesh,
+      cellIdMap: Uint32Array.of(0, 1) }, empty)
+    expect(ready.terrainThematic).not.toBe(initial.terrainThematic)
+  })
+
+  it('skips unrelated palettes and preserves sparse IDs, transparent pixels and both flips', () => {
+    const cells = [
+      { id: 1, temperature_C: 10 },
+      { id: 4_000_000_000, temperature_C: 25 },
+    ] as VoronoiCell[]
+    Object.defineProperty(cells[0], 'biome', {
+      get() { throw new Error('temperature must not evaluate the biome palette') },
+    })
+    const inputs = {
+      cvtMesh: { num_cells: 2, seed: 1, vertices: [], regions: [], cells },
+      elevation: Float32Array.of(1, 0, 0, 1), width: 2, height: 2,
+      cellIdMap: Uint32Array.of(1, 4_000_000_000, 0xffffffff, 1),
+      terrainSource: 'raster' as const, seaLevel: 0, elevMinM: -1, elevMaxM: 1,
+      waterDepthFactor: 1, flipHorizontal: false,
+    }
+    const needed = new Set<OverlayName>(['temperature'])
+    const cool = [...temperatureColor(10), 255]
+    const hot = [...temperatureColor(25), 255]
+    const blank = [0, 0, 0, 0]
+    const first = getLayerTextures(inputs, needed).temperature
+    expect(Array.from(first.image.data)).toEqual([...blank, ...cool, ...cool, ...hot])
+    expect(getLayerTextures(inputs, needed).temperature).toBe(first)
+    const flipped = getLayerTextures({ ...inputs, flipHorizontal: true }, needed).temperature
+    expect(Array.from(flipped.image.data)).toEqual([...cool, ...blank, ...hot, ...cool])
+  })
 })

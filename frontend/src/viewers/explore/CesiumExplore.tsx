@@ -13,14 +13,14 @@
 
 import './cesiumBase'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
   BillboardCollection, BlendingState, BoundingSphere, Cartesian3, Color, ComponentDatatype, DistanceDisplayCondition,
   GeographicProjection, Geometry, GeometryAttribute, GeometryInstance, Globe, HorizontalOrigin,
   Material, MaterialAppearance, Math as CesiumMath, Matrix4, NearFarScalar, Primitive, PrimitiveType,
-  ShadowMode, SkyAtmosphere, SkyBox, Transforms, VerticalOrigin, Viewer,
+  ScreenSpaceEventType, ShadowMode, SkyAtmosphere, SkyBox, Transforms, VerticalOrigin, Viewer,
 } from 'cesium'
 import { api, API_BASE } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
@@ -123,7 +123,7 @@ function getTreeShadowAssets() {
     ctx.fillStyle = g
     ctx.fillRect(0, 0, 64, 64)
     const appearance = new MaterialAppearance({
-      material: Material.fromType('Image', { image: c.toDataURL() }),
+      material: Material.fromType('Image', { image: c }),
       materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
       flat: true,
       translucent: false,
@@ -159,6 +159,7 @@ export interface CesiumExploreProps {
   lon: number
   heightKm: number
   meta: MapMetadata | undefined
+  waitingForStreet: boolean
   pressureAtm: number | undefined
   walk: boolean
   debug: boolean
@@ -290,10 +291,26 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     enabled: !!meta, retry: false, staleTime: Infinity,
   })
 
+  // Decode the full height field in parallel with mesh assembly and the
+  // cell-ID worker. Slow downloads still upgrade an already visible globe.
+  const clientKey = useMemo(() => meta && JSON.stringify([
+    world, planet, branch, tier, radiusKm, meta.sea_level_m, meta.elevation_min_m, meta.elevation_max_m,
+    meta.truth?.hash, truthPalette(meta), sources.native?.revision, sources.preferBrowser,
+    sources.browserTiles.map(tile => [tile.id, tile.signature]),
+  ]), [world, planet, branch, tier, radiusKm, meta, sources])
+  const waitingForStreet = props.waitingForStreet
+  useEffect(() => {
+    if (!clientKey || !meta || !truth.data) return
+    // The truth PNG has its own uint16 scale, distinct from the exchange PNG.
+    const range = truthPalette(meta)
+    sharedExploreClient(clientKey).sendTruth(truth.data,
+      range?.min ?? meta.elevation_min_m ?? -1, range?.max ?? meta.elevation_max_m ?? 1)
+  }, [clientKey, meta, truth.data])
+
   useEffect(() => {
     const container = containerRef.current
     const entry = entryRef.current
-    if (!container || !meta || !exchange.data || !mesh.data || !cellIdMap) return
+    if (waitingForStreet || !clientKey || !container || !meta || !exchange.data || !mesh.data || !cellIdMap) return
     let cancelled = false
     let viewer: Viewer | null = null
     const cleanupExtras: Array<() => void> = []
@@ -301,18 +318,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     const cells = mesh.data.cells
     const hasLandClass = cells.some(cell => cell.water_class === 'land')
     const branchQuery = branch ? `?branch=${encodeURIComponent(branch)}` : ''
-    const clientKey = JSON.stringify([world, planet, branch, tier, radiusKm, meta.sea_level_m, meta.truth?.hash,
-      sources.native?.revision, sources.preferBrowser, sources.browserTiles.map(tile => [tile.id, tile.signature])])
-    const client = sharedExploreClient(clientKey, () => new ExploreTileClient({
+    const client = sharedExploreClient(clientKey)
+    const exchangeBlob = exchange.data
+    client.initialize(() => ({
       sources,
-      exchangeBlob: exchange.data,
+      exchangeBlob,
       elevMinM: meta.elevation_min_m ?? -1,
       elevMaxM: meta.elevation_max_m ?? 1,
-      // The truth PNG carries its own uint16 offset/scale; decoding it with the
-      // map elevation range shifts shallow sea above zero (land where the region
-      // map shows sea) and exaggerates relief.
-      truthMinM: truthPalette(meta)?.min ?? meta.elevation_min_m ?? -1,
-      truthMaxM: truthPalette(meta)?.max ?? meta.elevation_max_m ?? 1,
       seaLevelM: meta.sea_level_m ?? 0,
       radiusKm,
       cellIdMap: cellIdMap.slice(),
@@ -328,22 +340,24 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         temperature: Float32Array.from(cells, cell => cell.temperature_C ?? NaN),
         precipitation: Float32Array.from(cells, cell => cell.precipitation_mm ?? NaN),
       },
-      tables,
+      tables: usePaletteStore.getState().tables,
       repoUrl: isStaticMode() ? null
         : `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/window${branchQuery}`,
       statusUrl: isStaticMode() ? null
         : `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/refinement-repo/status${branchQuery ? `${branchQuery}&` : '?'}tier=${tier}`,
       tier,
     }))
+    client.setTables(usePaletteStore.getState().tables)
     client.onError = (message) => { if (!cancelled) { setFailure(message); setStatus('error') } }
     const started = performance.now()
     void client.ready.then(async () => {
       if (cancelled) return
       const ellipsoid = makeEllipsoid(radiusKm)
       const scheme = makeTilingScheme(ellipsoid)
-      // Cheap coarse-only ground probe so the low-altitude shader warm-up can
-      // sit safely above terrain (fixed 2 km altitude is underground on high
-      // mountain worlds); no refinement windows are fetched for this probe.
+      const street = entry.walk && entry.cityEntry && entry.cityPlan
+      // A street needs the local refinement window for the first footstep.
+      // Fetch it before Cesium queues coarse tiles that would need replacing.
+      // The overhead shader warm-up only needs a coarse height estimate.
       let warmupGroundM = 0
       try {
         const spanDeg = 0.6 / 111
@@ -355,7 +369,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         const rect = scheme.tileXYToRectangle(px, py, level)
         const probe = await client.heights({
           x: px, y: py, level, west: rect.west, south: rect.south, east: rect.east, north: rect.north,
-          width: 3, height: 3, noRefine: true,
+          width: 3, height: 3, noRefine: !street, waitRefine: Boolean(street),
         })
         for (const value of probe) {
           if (Number.isFinite(value) && value > warmupGroundM) warmupGroundM = value
@@ -384,14 +398,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         // No ion/base-layer credits are used; keep the credit display out of the view.
         creditContainer: document.createElement('div'),
       })
+      // Viewer installs entity selection/tracking even with both widgets off.
+      // Its first scene.pick synchronously compiles a separate picking pass.
+      // ExploreCameraController handles double-clicks with a terrain ray.
+      viewer.screenSpaceEventHandler.removeInputAction(ScreenSpaceEventType.LEFT_CLICK)
+      viewer.screenSpaceEventHandler.removeInputAction(ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
       viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, grid))
       appliedGridRef.current = grid
-      rebuildImageryRef.current = (nextGrid: boolean) => {
-        if (!viewer) return
-        viewer.imageryLayers.removeAll()
-        viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, nextGrid))
-        appliedGridRef.current = nextGrid
-      }
       const scene = viewer.scene
       scene.globe.enableLighting = false
       scene.globe.showGroundAtmosphere = true
@@ -436,7 +449,6 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       scene.fog.enabled = true
       scene.fog.renderable = true
       scene.fog.visualDensityScalar = 0.22
-      scene.screenSpaceCameraController.minimumZoomDistance = 20
       scene.screenSpaceCameraController.maximumZoomDistance = radiusKm * 1000 * 5
       // Near-ground CC0 detail overlay riding on the terrain material (fades
       // out beyond ~140 m; no decal geometry or z-fighting).
@@ -467,7 +479,6 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       if (skyPayloadRef.current) skyRenderer.setSky(skyPayloadRef.current)
       const entryHeightM = Math.max(20, entry.heightKm * 1000)
       const entryDestination = Cartesian3.fromDegrees(entry.lon, entry.lat, entryHeightM, ellipsoid)
-      const street = entry.walk && entry.cityEntry && entry.cityPlan
       const entryOrientation = {
         heading: street ? cityWalkHeading(street) : 0,
         pitch: CesiumMath.toRadians(street ? -8 : entryHeightM >= 2_000_000 ? -90 : -60),
@@ -478,7 +489,17 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // only compile once a fine terrain tile renders; precompile them at low
       // altitude behind the loading chip so the first landing does not hitch.
       const warmupAltM = Math.max(2000, warmupGroundM + 800)
-      if (street) viewer.canvas.style.opacity = '0'
+      const undergroundColor = Color.clone(globe.undergroundColor)
+      let finishLightingWarmup: (() => void) | undefined
+      if (street) {
+        viewer.canvas.style.opacity = '0'
+        // Coarse parent tiles can briefly enclose the eye. Skip the
+        // underground-only shader variant until the street is ready.
+        globe.undergroundColor = Color.TRANSPARENT
+        if (entryRef.current.skyCatalog?.bodies?.some(body => body.id === planet)) {
+          finishLightingWarmup = skyRenderer.warmTerrainLighting()
+        }
+      }
       if (entryHeightM > 5000 && !street) {
         // Hide the canvas during the low-altitude shader warm-up so the user
         // does not see a momentary ground flash before the entry view returns.
@@ -663,7 +684,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           streetSampled = true
         }
       })
-      if (entry.walk) cameraController.requestGroundEntry()
+      if (street) cameraController.startStreet(warmupGroundM)
+      else if (entry.walk) cameraController.requestGroundEntry()
       cameraControllerRef.current = cameraController
       viewerRef.current = viewer
       clientRef.current = client
@@ -1647,7 +1669,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let lastRegime: ExploreRegime = 'space'
       // Loading warm-up: render fine tiles at low altitude first to compile the
       // quantized globe shader variant, then restore the entry view and reveal.
-      let shaderWarmup: 'low' | 'hide' | 'restore' | 'street' | 'done' = street ? 'street' : 'low'
+      let shaderWarmup: 'low' | 'hide' | 'restore' | 'street' | 'horizon' | 'near' | 'done' = street ? 'street' : 'low'
+      let turnAngle = 0
       let warmupFrames = 0
       let lastEmit = 0
       let lastFrame = performance.now()
@@ -1668,10 +1691,36 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         if (!firstTileMs && client.stats.imageryTiles > 0) firstTileMs = now - started
         if (shaderWarmup !== 'done') {
           if (shaderWarmup === 'street') {
-            // A city anchor can be hundreds of metres above the deep link's
-            // nominal altitude. Let the controller place the eye before reveal.
-            cameraController.update(Math.min(0.1, delta / 1000))
-            if (streetSampled && !cameraController.blending && ++warmupFrames >= 2) shaderWarmup = 'restore'
+            // Let Cesium keep its temporary clearance above coarse terrain.
+            // Rewriting the sampled eye every frame can keep the camera
+            // underground until the finest tiles replace their parents.
+            if (warmupFrames < 2) {
+              cameraController.update(Math.min(0.1, delta / 1000))
+              if (streetSampled) warmupFrames++
+              return
+            }
+            if (!scene.globe.tilesLoaded) return
+            // The first look around brings in fogged horizon tiles and nearby
+            // fill tiles without imagery. Exercise both shader paths while the
+            // canvas is hidden, one frame each, without moving the observer.
+            const camera = viewer!.camera
+            const frustum = camera.frustum
+            turnAngle = 'fov' in frustum && typeof frustum.fov === 'number' ? frustum.fov / 2 : 0
+            if (turnAngle) {
+              camera.setView({ orientation: { heading: entryOrientation.heading - turnAngle, pitch: 0, roll: 0 } })
+            }
+            shaderWarmup = turnAngle ? 'horizon' : 'near'
+          } else if (shaderWarmup === 'horizon') {
+            viewer!.camera.setView({ orientation: {
+              heading: entryOrientation.heading + turnAngle, pitch: -turnAngle, roll: 0,
+            } })
+            shaderWarmup = 'near'
+          } else if (shaderWarmup === 'near') {
+            finishLightingWarmup?.()
+            globe.undergroundColor = undergroundColor
+            cameraController.update(0)
+            shaderWarmup = 'restore'
+            warmupFrames = 0
           } else if (shaderWarmup === 'low') {
             if (scene.globe.tilesLoaded) {
               const layer = viewer!.imageryLayers.get(0)
@@ -1954,16 +2003,19 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     })
     return () => {
       cancelled = true
+      client.onReload = null
+      client.onError = null
       if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current)
       for (const extra of cleanupExtras) extra()
       cameraControllerRef.current?.dispose()
       cameraControllerRef.current = null
       viewer?.destroy()
       viewerRef.current = null
+      rebuildImageryRef.current = null
       clientRef.current = null
       // The shared worker stays alive across route mounts (see sharedExploreClient).
     }
-  }, [meta, exchange.data, mesh.data, cellIdMap, tables, world, planet, branch, radiusKm, tier, sources])
+  }, [meta, exchange.data, mesh.data, cellIdMap, clientKey, waitingForStreet, world, planet, branch, radiusKm, tier, sources])
 
   // Repository tile jumps move the camera through the regime controller, which
   // re-anchors pivot/orientation for whichever regime owns the view afterwards.
@@ -2014,8 +2066,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   // Palette edits rebuild the worker colour field and recompose the imagery layer.
   useEffect(() => {
     if (status !== 'ready' || !clientRef.current) return
-    clientRef.current.setTables(tables)
-    rebuildImageryRef.current?.(appliedGridRef.current ?? grid)
+    if (clientRef.current.setTables(tables)) rebuildImageryRef.current?.(appliedGridRef.current ?? grid)
   }, [tables, status, grid])
 
   // Debug mode defaults the tile grid on; toggling recomposes the imagery layer.
@@ -2024,14 +2075,6 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     if (status !== 'ready' || appliedGridRef.current === grid) return
     rebuildImageryRef.current?.(grid)
   }, [grid, status])
-
-  // Full-resolution truth arrives after the first paint; the worker swaps its
-  // height source and keeps serving tiles without a rebuild.
-  useEffect(() => {
-    if (truth.data && clientRef.current && status === 'ready' && !clientRef.current.stats.truthReady) {
-      clientRef.current.sendTruth(truth.data)
-    }
-  }, [truth.data, status])
 
   useEffect(() => { setCityRef.current?.(props.cityPlan) }, [props.cityPlan])
 
