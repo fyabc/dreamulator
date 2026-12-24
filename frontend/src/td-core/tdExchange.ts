@@ -24,6 +24,7 @@ export function chartSpec(radiusKm: number, coarseKm: number) {
 }
 
 export { repositoryWindowTiles }
+export { planSelection } from './tdSelection.ts'
 
 export function planWindow(req: {
   window: WindowSpec

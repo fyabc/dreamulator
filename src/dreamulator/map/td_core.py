@@ -121,6 +121,11 @@ def reference_evaluate(op: str, points: list[dict[str, float]]) -> list[Any]:
     return cast("list[Any]", _node_call("referenceEvaluate", {"op": op, "points": points}))
 
 
+def plan_selection(req: dict[str, Any]) -> dict[str, Any]:
+    """Plan fixed repository jobs with the same core used for browser budgets."""
+    return cast("dict[str, Any]", _node_call("planSelection", req))
+
+
 def plan_window(req: dict[str, Any]) -> dict[str, Any]:
     """Window plan from the core; falls back to parity-pinned numpy without Node."""
     if node_ts_runtime() is not None:

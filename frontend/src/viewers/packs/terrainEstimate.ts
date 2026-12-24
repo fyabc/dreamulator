@@ -5,7 +5,8 @@
  * region-refinement plan (RTX 3060 Laptop, torch, compiled): 13.8 s at 120 km
  * and 37.3 s at 250 km, i.e. ~span^1.36. Device throughput scales that curve.
  */
-import { repositoryTileKey, repositoryTilePixels, repositoryWindowTiles,
+import { repositoryCoverage } from '../../td-core/tdSelection.ts'
+import { repositoryTilePixels,
   type RepositoryTile, type WindowSpec } from '../../td-core/tdWindow.ts'
 
 export type EstimateBackend = 'local' | 'webgpu'
@@ -66,11 +67,8 @@ const SECONDS_PER_MEGAPIXEL = 3.74
 const TILE_SETUP_SECONDS = 22.8
 
 export function repositoryBudget(window: WindowSpec, coarseKm: number, saved: readonly RepositoryTile[] | undefined) {
-  const tiles = repositoryWindowTiles(window, coarseKm)
-  if (!saved) return { covered: tiles.length, cached: null, missing: null }
-  const keys = new Set(saved.map(repositoryTileKey))
-  const cached = tiles.filter(tile => keys.has(repositoryTileKey(tile))).length
-  return { covered: tiles.length, cached, missing: tiles.length - cached }
+  const { tiles, jobs } = repositoryCoverage(window, coarseKm, saved)
+  return { covered: tiles.length, cached: jobs ? tiles.length - jobs.length : null, missing: jobs?.length ?? null }
 }
 
 export function estimateRepositorySeconds(

@@ -31,7 +31,8 @@ import { makeTerrainPlan, maxTerrainSpanKm, minTerrainSpanKm, supportsTerrainSpa
 import { repositoryBudget } from './terrainEstimate'
 import { makeGlobalGrid, selectChart, windowCellOrigin } from './refinementGrid'
 import { kmToLonLat, type PackWindow } from './packCoords'
-import { repositoryTilePlan, repositoryWindowSize, repositoryWindowTiles, type RepositoryTile } from '../../td-core/tdWindow'
+import { planSelection } from '../../td-core/tdSelection'
+import type { RepositoryTile } from '../../td-core/tdWindow'
 import { recipe as gridRecipe } from '../../td-core/tdRecipe.ts'
 import { refinementWindowSpec } from './browserRefinementTiles'
 import { type LocalRegionJobs } from './useLocalRegionJob'
@@ -151,18 +152,12 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
     if (!onBrowser || spanKm === undefined || !supportsTerrainSpan(spanKm, spanKmY)) return null
     if (!fixedSource) return { ...makeTerrainPlan(spanKm, browserCoarseKm, browserOrigin, spanKmY), coverageTiles: undefined }
     const spec = refinementWindowSpec(fixedSource.window)
-    const tiles = repositoryWindowTiles(spec, browserCoarseKm)
-    const { nX, nY } = repositoryWindowSize(spec, browserCoarseKm)
-    const totals = { coarse: 0, base: 0, decoder: 0 }
-    for (const tile of tiles) {
-      const plan = repositoryTilePlan(tile)
-      totals.coarse += plan.totals.coarse
-      totals.base += plan.totals.base
-      totals.decoder += plan.totals.decoder
-    }
+    const plan = planSelection({ window: spec, tier: tierChoice, runtime: { kind: 'browser' }, saved: [] })
+    if (!plan.tiles || !plan.stages) return null
+    const { nX, nY } = plan.output
     return { sizeX: nX, sizeY: nY, inputSizeX: gridRecipe.tileCells, inputSizeY: gridRecipe.tileCells,
-      totals, coverageTiles: tiles.length }
-  }, [onBrowser, spanKm, spanKmY, browserCoarseKm, browserOrigin, fixedSource])
+      totals: plan.stages, coverageTiles: plan.tiles.length }
+  }, [onBrowser, spanKm, spanKmY, browserCoarseKm, browserOrigin, fixedSource, tierChoice])
   const conditions = useQuery({ queryKey: ['world-terrain-conditions', worldSource, browserCoarseKm, browserOrigin],
     enabled: onBrowser && !!worldSource && !fixedSource && open && !!browserPlan, retry: false, staleTime: 60_000,
     queryFn: async ({ signal }) => {

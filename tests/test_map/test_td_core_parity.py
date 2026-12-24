@@ -67,6 +67,21 @@ def test_repository_tile_coverage_matches_api(
     }
 
 
+@pytest.mark.parametrize("tier", ["90m", "30m"])
+def test_selection_jobs_match_repository(tmp_path: Path, tier: str) -> None:
+    window = {"lat": -37.55, "lon": 16.875, "radiusKm": RADIUS_KM, "spanXKm": 55, "spanYKm": 58}
+    request = {"window": window, "tier": tier, "runtime": {"kind": "browser"}, "saved": []}
+    cold = td_core.plan_selection(request)
+    grid = make_global_grid(RADIUS_KM, coarse_km=cold["coarseKm"])
+    store = RefinementStore(tmp_path / "repository", grid, planet_id="planet_earth")
+    wanted = store.window_tiles(window["lat"], window["lon"], 55, span_km_y=58)
+    assert {(tile["chartId"], tile["row"], tile["col"]) for tile in cold["jobs"]} == {
+        (chart, row, col) for chart, pairs in wanted.items() for row, col in pairs
+    }
+    partial = td_core.plan_selection({**request, "saved": cold["tiles"][:1]})
+    assert partial["jobs"] == cold["tiles"][1:]
+
+
 def test_recipe_constants_match_json_single_source() -> None:
     constants = td_core.recipe_constants()
     json_path = td_core._recipe_path()

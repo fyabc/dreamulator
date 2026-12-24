@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import recipeJson from './tdRecipe.json'
 import { recipe } from './tdRecipe.ts'
+import { planSelection, repositoryStages } from './tdSelection.ts'
 import { aeqForward, aeqInverse, boundaryWeights, tangentGridPoint } from './tdGeometry.ts'
 import { conditionSide, makeStagePlan, validateWindow, windowPlan } from './tdWindow.ts'
 import { lapseRate, precipitationCv, seaLevelTemperature } from './tdConditioning.ts'
@@ -8,6 +9,30 @@ import { lapseRate, precipitationCv, seaLevelTemperature } from './tdConditionin
 describe('td recipe single source', () => {
   it('TS mirror deep-equals the canonical JSON', () => {
     expect(recipe).toEqual(recipeJson)
+  })
+})
+
+describe('fixed selection budget', () => {
+  const window = { lat: -19.72, lon: -139.52, radiusKm: 6816.97, spanXKm: 55, spanYKm: 58 }
+  const request = { window, tier: '30m', runtime: { kind: 'browser' } } as const
+
+  it('distinguishes unknown, cold, partial and complete coverage', () => {
+    expect(planSelection(request).jobs).toBeNull()
+    const cold = planSelection({ ...request, saved: [] })
+    expect(cold.tiles).toHaveLength(9)
+    expect(cold.jobs).toEqual(cold.tiles)
+    const partial = planSelection({ ...request, saved: cold.tiles!.slice(0, 4) })
+    expect(partial.jobs).toEqual(cold.tiles!.slice(4))
+    expect(partial.stages).toEqual(repositoryStages(cold.tiles!.slice(4)))
+    expect(planSelection({ ...request, saved: cold.tiles! }).stages).toEqual({ coarse: 0, base: 0, decoder: 0 })
+  })
+
+  it('checks both axes against the actual tier and runtime before listing jobs', () => {
+    const limited = { ...request, maxAxisPixels: 1800, saved: [] }
+    expect(planSelection(limited)).toMatchObject({ reason: 'above_pixel_limit', jobs: null })
+    expect(planSelection({ ...limited, tier: '90m' }).reason).toBeNull()
+    expect(planSelection({ ...request, runtime: { kind: 'server', maxSpanKm: 57 } }).reason).toBe('above_max_span')
+    expect(planSelection({ ...request, window: { ...window, spanXKm: 44 } }).reason).toBe('below_min_span')
   })
 })
 

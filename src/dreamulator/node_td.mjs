@@ -11,6 +11,9 @@ const { op, params } = JSON.parse(readFileSync(join(directory, 'request.json'), 
 
 let result
 switch (op) {
+  case 'planSelection':
+    result = mod.planSelection(params)
+    break
   case 'planWindow':
     result = mod.planWindow(params)
     break

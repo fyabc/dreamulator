@@ -1,6 +1,7 @@
 import type { HardwareGpu } from '../../compute/webGpuDevice'
 import { makeGlobalGrid } from '../../td-core/tdGeometry.ts'
-import { repositoryTilePlan, repositoryWindowSize, repositoryWindowTiles } from '../../td-core/tdWindow.ts'
+import { repositoryCoverage } from '../../td-core/tdSelection.ts'
+import { repositoryTilePlan, repositoryWindowSize, type RepositoryTile } from '../../td-core/tdWindow.ts'
 import { recipe as gridRecipe } from '../../td-core/tdRecipe.ts'
 import { browserTileBytes, browserTileId, browserTileScope, listBrowserRefinementTiles, putBrowserRefinementTile,
   refinementWindowSpec, sampleBrowserRefinementTiles, type BrowserRepositoryTile } from './browserRefinementTiles'
@@ -17,7 +18,6 @@ export async function runBrowserRepository(job: BrowserTerrainJob, gpu: Hardware
   const tier = job.tier ?? '90m'
   const { window } = selection
   const spec = refinementWindowSpec(window)
-  const coordinates = repositoryWindowTiles(spec, coarseKm)
   const input = await fetchWorldTerrainInput(selection, signal)
   if (!input) throw new Error('Missing world TD source for repository tiles')
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', input.bytes))
@@ -28,11 +28,12 @@ export async function runBrowserRepository(job: BrowserTerrainJob, gpu: Hardware
     byte => byte.toString(16).padStart(2, '0')).join('')
   const scope = browserTileScope(selection)
   const saved = new Map((await listBrowserRefinementTiles(selection)).map(tile => [tile.id, tile]))
-  const tiles = coordinates.map(tile => ({ tile, id: browserTileId(selection, tier, tile) }))
-  const missing = tiles.filter(({ id }) => {
-    const cached = saved.get(id)
-    return cached?.signature !== signature || cached.data.size !== browserTileBytes
-  })
+  const reusable = Array.from(saved.values()).filter(tile => tile.tier === tier && tile.signature === signature &&
+    tile.data.size === browserTileBytes && tile.id === browserTileId(selection, tier, tile))
+  const coverage = repositoryCoverage(spec, coarseKm, reusable)
+  const identify = (tile: RepositoryTile) => ({ tile, id: browserTileId(selection, tier, tile) })
+  const tiles = coverage.tiles.map(identify)
+  const missing = coverage.jobs!.map(identify)
   const charts = makeGlobalGrid(window.radiusKm, coarseKm)
   const profile = terrainBatchProfileKey(hash, gpu.adapter)
   const batch = profile ? chooseTerrainBatch(profile) : 1
