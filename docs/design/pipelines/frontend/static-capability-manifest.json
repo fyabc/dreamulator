@@ -470,6 +470,53 @@
         "frontend/src/api/parameterRegistry.test.ts"
       ],
       "static_client": []
+    },
+    {
+      "id": "city-blocks",
+      "name": "城市街区计划与网页 2D/3D 视图（G4 二期）",
+      "static": "发布世界读取预导出的 `cities.json` 与 `cities/<key>.json`。平面图和立体视图使用 WebGL 2。立体视图与探索器共用屋顶形状和门窗纹理，放大时逐渐显示立面细节。浏览器自建世界的城市页提示尚未生成计划。",
+      "api": "通过 `GET /worlds/{world}/cities` 和 `/cities/{key}` 读取已有计划。接口和静态导出均排除标记为本地预览的计划。",
+      "cli": "用 `city build --local-preview` 生成本地预览，再用 `city render` 出图。",
+      "notes": "本地预览需要 30 米细化瓦片。正式规划需要经过联合验收的 30 米地形和河网，目前无法生成。探索器按当前地形放置建筑，展示村庄、田埂与作物行，并按水面高程和用地过滤植被。城市地面入口允许起飞和切换环绕模式。相机移动时，城市图层与查看平面图的入口会跟随当前位置切换。",
+      "ui": [
+        "data",
+        "map2d",
+        "map3d",
+        "explorer"
+      ],
+      "files": [
+        "frontend/src/pages/CityViewerPage.tsx",
+        "frontend/src/viewers/city/CityPlan2D.tsx",
+        "frontend/src/viewers/city/cityScene.ts",
+        "frontend/src/viewers/city/cityViewport.ts",
+        "frontend/src/viewers/city/CityPlan3D.tsx",
+        "frontend/src/viewers/city/cityBuildings.ts",
+        "frontend/src/viewers/city/cityFacades.ts",
+        "frontend/src/viewers/explore/exploreBuildings.ts",
+        "frontend/src/viewers/city/cityMapRenderer.ts",
+        "frontend/src/viewers/explore/exploreCityLayer.ts",
+        "frontend/src/api/city.ts",
+        "src/dreamulator/city/catalog.py",
+        "src/dreamulator/api_routes/worlds.py"
+      ],
+      "static_evidence": [
+        "frontend/src/api/staticClient.ts",
+        "scripts/release/export_static.py",
+        "frontend/src/pages/CityViewerPage.tsx",
+        "frontend/src/viewers/explore/exploreCityLayer.ts"
+      ],
+      "tests": [
+        "tests/test_city/test_city_catalog.py",
+        "tests/test_api/test_cities.py",
+        "tests/test_export_static.py",
+        "frontend/src/api/city.test.ts",
+        "frontend/src/viewers/city/cityMapRenderer.test.ts",
+        "frontend/src/viewers/city/cityBuildings.test.ts"
+      ],
+      "static_client": [
+        "getCities",
+        "getCityPlan"
+      ]
     }
   ]
 }

@@ -1016,3 +1016,42 @@ def test_export_map_data_ships_climate_truth_and_td_source(
         "precipitation_total_mm",
         "precipitation_cv_pct",
     }
+
+
+def test_export_cities_writes_catalog_and_plans(export_static: Any, tmp_path: Path) -> None:
+    world = tmp_path / "world"
+    derived = world / "layers" / "civilization" / "derived"
+    cities = derived / "cities"
+    cities.mkdir(parents=True)
+    plan = {
+        "schema": "city-plan-v1",
+        "version": 1,
+        "settlement_id": "civ/settlement/050088",
+        "settlement": {"id": "civ/settlement/050088", "name": None, "tier": "metropolis"},
+        "recipe": {"style": "voronoi", "seed": 42},
+        "checks": {
+            "passed": True,
+            "violations": [],
+            "invariants": {},
+            "block_count": 10,
+            "parcel_count": 50,
+            "building_count": 40,
+            "street_count": 20,
+            "bridge_count": 1,
+        },
+        "content_sha256": "abc",
+    }
+    (cities / "050088.json").write_text(json.dumps(plan), encoding="utf-8")
+    preview = {**plan, "hydrology": {"source": "local-preview"}}
+    (cities / "050089.json").write_text(json.dumps(preview), encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "cities").mkdir()
+    (out / "cities" / "stale.json").write_text("{}", encoding="utf-8")
+    export_static._export_cities(world, out)
+    catalog = json.loads((out / "cities.json").read_text(encoding="utf-8"))
+    assert catalog["schema"] == "city-catalog-v1"
+    assert [entry["settlement_key"] for entry in catalog["cities"]] == ["050088"]
+    assert (out / "cities" / "050088.json").is_file()
+    assert not (out / "cities" / "050089.json").exists()
+    assert not (out / "cities" / "stale.json").exists()

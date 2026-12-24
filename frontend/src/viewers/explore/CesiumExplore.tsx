@@ -42,6 +42,9 @@ import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 import { useSkyTime } from '../sky/useSkyTime'
 import type { SkyCatalog } from '../sky/types'
 import type { MapMetadata } from '../map/types'
+import type { CityPlan } from '../../api/city'
+import { createExploreCityLayer, type ExploreCityLayerHandle } from './exploreCityLayer'
+import { cityWalkHeading, filterCityScatter } from './cityGround'
 import { truthPalette } from '../packs/useRegionElevationSource'
 import { useExploreLightingSettings } from '../../stores/exploreLightingSettings'
 import { dayClock } from '../sky/timeFormat'
@@ -52,7 +55,7 @@ import {
 import {
   GROUND_COVER_KIND_BASE, type ExplorePlaceProbe, type ExploreRefinementSources,
 } from './exploreTileProtocol'
-import { createGroundDetailMask, createGroundDetailMaterial, updateGroundDetailCamera } from './groundDetail'
+import { createGroundDetailMask, createGroundDetailMaterial, setCityGroundMask, updateGroundDetailCamera } from './groundDetail'
 import {
   GROUND_COVER_ASPECTS, GROUND_COVER_ATLAS_COLS, GROUND_COVER_ATLAS_ROWS,
   GROUND_COVER_ATLAS_URL, GROUND_COVER_FERN_MODEL, GROUND_COVER_GRASS_MODELS,
@@ -161,6 +164,9 @@ export interface CesiumExploreProps {
   debug: boolean
   /** Pure overlay mode for capture frames (no time bar / HUD). */
   cleanMode?: boolean
+  /** City plan overlays (ground land use, roads, water and 3D building massing). */
+  cityPlan?: CityPlan
+  cityEntry?: boolean
   /** Top-bar time button state: the time panel is hidden until opened. */
   timeOpen?: boolean
   /** Astronomy catalog: enables the real sky and time axis when present. */
@@ -189,10 +195,11 @@ export interface CesiumExploreProps {
 }
 
 export default function CesiumExplore(props: CesiumExploreProps) {
-  const { world, planet, branch, radiusKm, tier, meta, walk, debug, jump, sources } = props
+  const { world, planet, branch, radiusKm, tier, meta, debug, jump, sources } = props
   const { t } = useTranslation('map')
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
+  const setCityRef = useRef<((plan?: CityPlan) => void) | null>(null)
   const clientRef = useRef<ExploreTileClient | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [firstLoadDone, setFirstLoadDone] = useState(false)
@@ -403,7 +410,6 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // runs 4 cascades, which halves ground frame rate on integrated GPUs).
       // Enabled only while the real sky supplies the sun light (ExploreSkyRenderer).
       scene.shadowMap.softShadows = false
-      scene.shadowMap.size = 2048
       scene.shadowMap.maximumDistance = 3000
       {
         const sm = scene.shadowMap as unknown as {
@@ -420,6 +426,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         // hand-placed tree contact shadows (which are separate geometry).
         sm._terrainBias.depthBias = 0.0012
       }
+      // The size setter packs the current passes into the texture. Set it
+      // after reducing to one pass so its viewport covers the entire map.
+      scene.shadowMap.size = 2048
       scene.globe.shadows = ShadowMode.ENABLED
       // Near-ground fog doubles as atmospheric perspective: distant ridges fade
       // into the sky-lit haze. The FOG shader variant compiles during the hidden
@@ -436,10 +445,11 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       )
       const detailMaterial = createGroundDetailMaterial(detailMask)
       globe.material = detailMaterial
+      let city: ExploreCityLayerHandle | undefined
       const updateDetailCamera = () => {
         const carto = viewer?.camera.positionCartographic
         if (!carto) return
-        updateGroundDetailCamera(detailMaterial, carto.longitude, carto.latitude, ellipsoid.maximumRadius)
+        updateGroundDetailCamera(detailMaterial, carto, ellipsoid.maximumRadius, city?.ground.rectangle)
       }
       updateDetailCamera()
       scene.preRender.addEventListener(updateDetailCamera)
@@ -457,9 +467,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       if (skyPayloadRef.current) skyRenderer.setSky(skyPayloadRef.current)
       const entryHeightM = Math.max(20, entry.heightKm * 1000)
       const entryDestination = Cartesian3.fromDegrees(entry.lon, entry.lat, entryHeightM, ellipsoid)
+      const street = entry.walk && entry.cityEntry && entry.cityPlan
       const entryOrientation = {
-        heading: 0,
-        pitch: CesiumMath.toRadians(entryHeightM >= 2_000_000 ? -90 : -60),
+        heading: street ? cityWalkHeading(street) : 0,
+        pitch: CesiumMath.toRadians(street ? -8 : entryHeightM >= 2_000_000 ? -90 : -60),
         roll: 0,
       }
       viewer.camera.setView({ destination: entryDestination, orientation: entryOrientation })
@@ -467,7 +478,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // only compile once a fine terrain tile renders; precompile them at low
       // altitude behind the loading chip so the first landing does not hitch.
       const warmupAltM = Math.max(2000, warmupGroundM + 800)
-      if (entryHeightM > 5000) {
+      if (street) viewer.canvas.style.opacity = '0'
+      if (entryHeightM > 5000 && !street) {
         // Hide the canvas during the low-altitude shader warm-up so the user
         // does not see a momentary ground flash before the entry view returns.
         // Straight down keeps the visible footprint tiny: only a handful of
@@ -490,6 +502,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         viewer.terrainProvider = makeTerrainProvider(client, ellipsoid, scheme, counters)
         viewer.imageryLayers.removeAll()
         viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, appliedGridRef.current ?? grid))
+        city?.refreshHeights()
         lastReloadAtRef.current = performance.now()
       }
       const scheduleReload = () => {
@@ -532,7 +545,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         warmTreePrims.length = 0
       }
       cleanupExtras.push(clearWarmTreePrims)
-      if (entryHeightM > 5000) {
+      if (entryHeightM > 5000 && !street) {
         const aheadLat = entry.lat + 120 / 111320
         const warmPos = Cartesian3.fromDegrees(entry.lon, aheadLat, Math.max(0, warmupGroundM + 2), ellipsoid)
         const warmBills = new BillboardCollection({ scene })
@@ -623,6 +636,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         walkPending.set(spec.key, task)
         return task
       }
+      let streetSampled = false
       cameraController.setTerrainSampler(async (lon, lat) => {
         const spec = walkTileSpec(lon, lat)
         // Prefetch the tile(s) we are about to walk into when near an edge.
@@ -645,9 +659,11 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           return Number.isFinite(value) ? value : null
         } catch {
           return null
+        } finally {
+          streetSampled = true
         }
       })
-      cameraController.setForceGround(entry.walk)
+      if (entry.walk) cameraController.requestGroundEntry()
       cameraControllerRef.current = cameraController
       viewerRef.current = viewer
       clientRef.current = client
@@ -1027,7 +1043,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         billBuiltCamPos = camPos
         billBuiltMidKm = midKm
         billBuiltFarKm = farKm
-        const data = thinRecords(trees, TREE_MAX_INSTANCES, centerLat, centerLon, farKm)
+        const data = thinRecords(filterCityScatter(trees, city?.ground), TREE_MAX_INSTANCES, centerLat, centerLon, farKm)
         const total = Math.floor(data.length / TREE_STRIDE)
         if (!total) {
           if (billActive) {
@@ -1346,13 +1362,30 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         coverSeq++
       }
       cleanupExtras.push(clearCover)
+      // City queries can resolve after the first scatter or switch while
+      // walking. Cancel both old generations, including in-flight shadows.
+      let activePlan: CityPlan | undefined
+      setCityRef.current = plan => {
+        if (activePlan === plan || !viewer) return
+        activePlan = plan
+        city?.dispose()
+        city = plan ? createExploreCityLayer(viewer, plan, radiusKm, client) : undefined
+        setCityGroundMask(detailMaterial, city?.mask)
+        clearTrees()
+        clearCover()
+      }
+      setCityRef.current(entryRef.current.cityPlan)
+      cleanupExtras.push(() => {
+        setCityRef.current = null
+        city?.dispose()
+      })
       const rebuildCover = (
         records: Float32Array, camPos: Cartesian3, centerLat: number, centerLon: number,
         sunDir: Cartesian3 | null,
       ) => {
         clearPendingCover()
         coverBuiltCamPos = camPos
-        const data = thinRecords(records, COVER_MAX_INSTANCES, centerLat, centerLon, COVER_SCATTER_KM)
+        const data = thinRecords(filterCityScatter(records, city?.ground), COVER_MAX_INSTANCES, centerLat, centerLon, COVER_SCATTER_KM)
         const total = Math.floor(data.length / TREE_STRIDE)
         const ambient = useExploreLightingSettings.getState().ambientLight
         setCoverBrightness(computeTreeBrightness(sunDir, centerLat, centerLon, ambient))
@@ -1579,7 +1612,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const canvas = viewer.canvas
       const onWheel = (event: WheelEvent) => {
         const cb = entryRef.current
-        if (cb.walk || !cb.onZoomOutPastMin) return
+        if (cameraController.regime !== 'space' || !cb.onZoomOutPastMin) return
         const cap = scene.screenSpaceCameraController.maximumZoomDistance ?? Infinity
         if (event.deltaY > 0 && viewer!.camera.positionCartographic.height >= cap - 1) {
           const step = detector.push(event.deltaY)
@@ -1614,7 +1647,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let lastRegime: ExploreRegime = 'space'
       // Loading warm-up: render fine tiles at low altitude first to compile the
       // quantized globe shader variant, then restore the entry view and reveal.
-      let shaderWarmup: 'low' | 'hide' | 'restore' | 'await' | 'done' = 'low'
+      let shaderWarmup: 'low' | 'hide' | 'restore' | 'street' | 'done' = street ? 'street' : 'low'
       let warmupFrames = 0
       let lastEmit = 0
       let lastFrame = performance.now()
@@ -1634,7 +1667,12 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         fps = fps * 0.9 + (1000 / Math.max(delta, 1)) * 0.1
         if (!firstTileMs && client.stats.imageryTiles > 0) firstTileMs = now - started
         if (shaderWarmup !== 'done') {
-          if (shaderWarmup === 'low') {
+          if (shaderWarmup === 'street') {
+            // A city anchor can be hundreds of metres above the deep link's
+            // nominal altitude. Let the controller place the eye before reveal.
+            cameraController.update(Math.min(0.1, delta / 1000))
+            if (streetSampled && !cameraController.blending && ++warmupFrames >= 2) shaderWarmup = 'restore'
+          } else if (shaderWarmup === 'low') {
             if (scene.globe.tilesLoaded) {
               const layer = viewer!.imageryLayers.get(0)
               if (layer) {
@@ -1662,6 +1700,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             warmupFrames++
             if (warmupFrames >= 2 && scene.globe.tilesLoaded) {
               shaderWarmup = 'done'
+              if (street) viewer!.canvas.style.opacity = ''
               setFirstLoadDone(true)
             }
           }
@@ -1964,10 +2003,6 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     cameraControllerRef.current?.toggleFirstPerson()
   }, [props.firstPersonSeq, status])
 
-  useEffect(() => {
-    cameraControllerRef.current?.setForceGround(walk)
-  }, [walk, status])
-
   // Exposure is a display fallback separate from physical lighting: scale the
   // final canvas only (DOM overlays such as the HUD stay untouched).
   useEffect(() => {
@@ -1997,6 +2032,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       clientRef.current.sendTruth(truth.data)
     }
   }, [truth.data, status])
+
+  useEffect(() => { setCityRef.current?.(props.cityPlan) }, [props.cityPlan])
 
   return (
     <div className="relative h-full w-full">

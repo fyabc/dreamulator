@@ -1,0 +1,139 @@
+import { cityWalkHeading } from '../explore/cityGround'
+import { describe, expect, it } from 'vitest'
+import type { CityPlan, CityPoint } from '../../api/city'
+import {
+  cityBatches,
+  cityGroundBounds,
+  cityPlanBounds,
+  DEFAULT_CITY_LAYERS,
+  drawCityPlan,
+  fieldLayout,
+  fitCityViewport,
+  squareBounds,
+} from './cityMapRenderer'
+
+function plan(overrides: Partial<CityPlan> = {}): CityPlan {
+  return {
+    schema: 'city-plan-v1',
+    version: 1,
+    settlement_id: 'civ/settlement/050088',
+    settlement: { id: 'civ/settlement/050088', name: null, tier: 'city' },
+    planet: 'satellite_demo',
+    world: 'demo',
+    tile: {},
+    anchor: { lat: 0, lon: 0 },
+    hydrology: { rivers: [] },
+    surroundings: { cell_m: 60, extent_m: 500, green: [], farmland: [] },
+    recipe: { style: 'voronoi', seed: 42, city_radius_m: 400 },
+    streets: { lines: [] },
+    blocks: [{ id: 'block_0000', area_m2: 10000, polygon: [[-100, -50], [100, -50], [100, 50], [-100, 50]] }],
+    parcels: [],
+    buildings: [],
+    bridges: [],
+    villages: [],
+    port: null,
+    checks: {},
+    ...overrides,
+  }
+}
+
+describe('city map renderer geometry helpers', () => {
+  it('fits block bounds with padding and square bounds', () => {
+    const bounds = cityPlanBounds(plan())
+    expect(bounds.minX).toBeLessThan(-100)
+    expect(bounds.maxX).toBeGreaterThan(100)
+    expect(bounds.minY).toBeLessThan(-50)
+    expect(bounds.maxY).toBeGreaterThan(50)
+    const square = squareBounds(bounds)
+    expect(square.maxX - square.minX).toBeCloseTo(square.maxY - square.minY)
+    const viewport = fitCityViewport(bounds, 400, 300, 20)
+    expect(viewport.scale).toBeGreaterThan(0)
+    expect(viewport.centerX).toBeCloseTo((bounds.minX + bounds.maxX) / 2)
+  })
+
+  it('falls back to streets or the city radius when blocks are missing', () => {
+    const streetOnly = plan({
+      blocks: [],
+      streets: { lines: [{ class: 'main', width_m: 12, points: [[0, 0], [300, 0]] }] },
+    })
+    expect(cityPlanBounds(streetOnly).maxX).toBeGreaterThanOrEqual(300)
+    const empty = plan({ blocks: [], streets: { lines: [] } })
+    const fallback = cityPlanBounds(empty)
+    expect(fallback.maxX).toBeGreaterThan(400)
+  })
+})
+
+it('batches closed rings without losing the last feature or mixing layer styles', () => {
+  const polygons = Array.from({ length: 65 }, (_, i): CityPoint[] => [
+    [i, 0], [i + 1, 0], [i, 1],
+  ])
+  const city = plan({
+    blocks: polygons.map((polygon, i) => ({ id: String(i), polygon, area_m2: 0.5 })),
+    parcels: polygons.map((polygon, i) => ({
+      id: String(i), polygon, area_m2: 0.5, use: 'residential',
+    })),
+    buildings: polygons.map((footprint, i) => ({
+      id: String(i), footprint, height_m: 5, use: 'residential',
+    })),
+  })
+  const calls: string[] = []
+  let closed = 0
+  const noop = () => undefined
+  const ctx = {
+    save: noop, restore: noop, fillRect: noop, translate: noop, scale: noop,
+    moveTo: noop, lineTo: noop,
+    beginPath() { closed = 0 },
+    closePath() { closed++ },
+    fill(rule: string) { calls.push(`${rule}:${closed}`) },
+    stroke() { calls.push(`stroke:${closed}`) },
+  } as unknown as CanvasRenderingContext2D
+  drawCityPlan(ctx, city, { centerX: 0, centerY: 0, scale: 1 }, 100, 100, {
+    ...DEFAULT_CITY_LAYERS, blockOutlines: true,
+  })
+
+  const batches = [32, 32, 1]
+  const filledAndStroked = batches.flatMap(n => [`evenodd:${n}`, `stroke:${n}`])
+  expect(calls).toEqual([
+    ...batches.map(n => `evenodd:${n}`),
+    ...filledAndStroked,
+    ...filledAndStroked,
+    ...batches.map(n => `stroke:${n}`),
+  ])
+})
+
+it('covers the whole field apron without scaling to remote road exits and looks along the anchor street', () => {
+  const city = plan({ streets: { lines: [
+    { class: 'main', width_m: 14, points: [[0, 0], [0, 5], [0, 18000]] },
+    { class: 'main', width_m: 14, points: [[0, 0], [80, 0]] },
+    { class: 'main', width_m: 14, points: [[1, 0], [0, 120]] },
+  ] } })
+  expect(cityGroundBounds(city)).toEqual({ minX: -500, minY: -500, maxX: 500, maxY: 500 })
+  expect(cityWalkHeading(city)).toBeCloseTo(Math.PI / 2)
+  expect(cityWalkHeading(plan())).toBe(0)
+})
+
+it('reopens only park and ecological parcels before masking buildings, roads and water', () => {
+  const polygon: CityPoint[] = [[0, 0], [40, 0], [40, 40]]
+  const city = plan({
+    parcels: ['plaza', 'green', 'ecological', 'port'].map(use => ({
+      id: use, polygon, area_m2: 800, use,
+    })),
+    buildings: [{ id: 'house', footprint: polygon, use: 'public', height_m: 6 }],
+    streets: { lines: [{ class: 'street', width_m: 8, points: [[0, 0], [40, 0]] }] },
+    hydrology: { rivers: [], lakes: { polygons: [{ id: 'lake', area_m2: 800, exterior: polygon, holes: [] }] } },
+  })
+  const batches = cityBatches(city)
+  const parks = batches.filter(b => 'polygons' in b && b.natural)
+  expect(parks).toHaveLength(2)
+  for (const layer of ['buildings', 'roads', 'water']) {
+    expect(batches.findIndex(b => b.layer === layer)).toBeGreaterThan(batches.indexOf(parks[1]))
+  }
+})
+
+it('keeps field direction independent of ring order and interior holes', () => {
+  const exterior: CityPoint[] = [[-60, -20], [40, -20], [40, 0], [-60, 0]]
+  const layout = fieldLayout({ exterior, holes: [[[-5, -8], [1, -8], [0, -2]]] })
+  expect(layout).toEqual({ west: -60, east: 40, south: -20, north: 0, alongEast: true })
+  expect(fieldLayout({ exterior: [...exterior].reverse() })).toEqual(layout)
+  expect(fieldLayout({ exterior: exterior.map(([x, y]) => [y, x]) }).alongEast).toBe(false)
+})

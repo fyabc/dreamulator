@@ -72,9 +72,13 @@ export interface ExploreTileMessage {
   waitRefine?: boolean
 }
 
+export type ExploreRectangle = Pick<ExploreTileMessage, 'west' | 'east' | 'south' | 'north'>
+
 export type ExploreWorkerRequest =
   | ExploreInitMessage
   | ExploreTileMessage
+  /** City foundation samples (interleaved lon, lat in degrees) inside a radian rectangle. */
+  | ({ type: 'cityHeights'; id: number; points: Float64Array } & ExploreRectangle)
   | { type: 'truth'; blob: Blob }
   | { type: 'prefetch'; lat: number; lon: number; spanKm: number }
   | { type: 'tables'; tables: PaletteTables }
@@ -152,6 +156,6 @@ export type ExploreWorkerReply =
   | { type: 'truthReady'; stats: ExploreTileStats }
   | { type: 'repoWindow'; stats: ExploreTileStats }
   | { type: 'stats'; stats: ExploreTileStats }
-  | { type: 'result'; id: number; kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover' | 'probe'; buffer: ArrayBuffer }
+  | { type: 'result'; id: number; kind: 'cityHeights' | 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover' | 'probe'; buffer: ArrayBuffer }
   | { type: 'error'; id: number; message: string }
   | { type: 'fatal'; message: string }

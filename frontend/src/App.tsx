@@ -27,6 +27,7 @@ const ImportPage = lazy(() => import('./pages/ImportPage'))
 const NewWorldPage = lazy(() => import('./pages/NewWorldPage'))
 const MapWorkbenchRoute = lazy(() => import('./pages/MapWorkbenchRoute'))
 const TerrainDiagnosticsPage = lazy(() => import('./pages/TerrainDiagnosticsPage'))
+const CityViewerPage = lazy(() => import('./pages/CityViewerPage'))
 
 function TerrainDiagnosticsRoute() {
   const { enabled } = useDeveloperMode()
@@ -97,6 +98,8 @@ function App() {
               <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
               <Route path="packs" element={<PackViewerPage />} />
               <Route path="worlds/:worldName/explore/:planetId?" element={<ExplorePage />} />
+              <Route path="worlds/:worldName/city" element={<CityViewerPage />} />
+              <Route path="worlds/:worldName/city/:settlementKey" element={<CityViewerPage />} />
               <Route path="local3d" element={<LegacyLocal3DLink />} />
             </Route>
             <Route path="playground" element={<PlaygroundPage />} />

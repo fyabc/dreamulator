@@ -1,7 +1,7 @@
 # 城市生成 Profile
 
-`city build` 的城市生成配置。所有生成参数都写在 YAML profile 中，命令行只接受世界名、
-聚落 ID 与必填的 `--profile`。城市出图的样式配置另见 `data/profiles/render/city/`。
+`city build` 的城市生成配置。生成参数写在 YAML profile 中。命令行需要世界名、聚落 ID 和 `--profile`。
+正式规划需要联合验收的 30 米地形与河网。当前请用 `--local-preview` 在已有细化瓦片上试绘。城市出图的样式配置另见 `data/profiles/render/city/`。
 
 ## 目录与查找
 
@@ -34,5 +34,5 @@ river_min_q_m3s: 0.5      # 城市溪流门限（m³/s）
 planet: null              # 可选：目标行星 ID；空则取首个行星
 branch: null              # 可选：分支名
 data_dir: null            # 可选：世界数据目录（相对 profile 解析）
-output: null              # 可选：输出 JSON 路径；空则写到文明派生目录 cities/<ID 末段>.json
+output: null              # 可选：输出 JSON 路径；留空时预览写到文明派生目录 cities/local-preview/<ID 末段>.json
 ```

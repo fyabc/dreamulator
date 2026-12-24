@@ -383,6 +383,9 @@ export default function GlobeViewerPage() {
         document={settlementDoc}
         onClose={() => selectSettlement(null)}
         onSelectCell={(cellId) => selectCell(cellId, false)}
+        worldName={worldName}
+        planet={selectedPlanet}
+        branch={selectedBranch}
       />
     )}
     <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}

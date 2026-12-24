@@ -958,6 +958,30 @@ def _write_branch_defaults(branch_out_dir: Path, branch_data: dict) -> None:
             json.dump([], f)
 
 
+def _export_cities(world_dir: Path, out_dir: Path, branch: str | None = None) -> None:
+    """Export generated city plans and their compact catalog for static reads."""
+    from dreamulator.city.catalog import city_catalog_from_derived_dir
+
+    resolver = LayerResolver(world_dir, branch)
+    derived_dir = resolver.find_derived_dir("civilization")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    catalog = city_catalog_from_derived_dir(derived_dir)
+    with (out_dir / "cities.json").open("w", encoding="utf-8") as f:
+        json.dump(catalog, f, ensure_ascii=False, separators=(",", ":"))
+    cities_out = out_dir / "cities"
+    source_dir = derived_dir / "cities" if derived_dir is not None else None
+    if source_dir is None or not source_dir.is_dir():
+        shutil.rmtree(cities_out, ignore_errors=True)
+        return
+    cities_out.mkdir(parents=True, exist_ok=True)
+    keep = {f"{entry['settlement_key']}.json" for entry in catalog["cities"]}
+    for stale in cities_out.glob("*.json"):
+        if stale.name not in keep:
+            stale.unlink(missing_ok=True)
+    for name in sorted(keep):
+        shutil.copyfile(source_dir / name, cities_out / name)
+
+
 def _export_civmap_reference(
     world_dir: Path,
     world_out_dir: Path,
@@ -1175,6 +1199,7 @@ def main() -> None:
             # file, so publish an empty territory instead of a missing file.
             with (world_out_dir / "civ_territory.json").open("w", encoding="utf-8") as f:
                 json.dump(_civ_territory_default(), f, ensure_ascii=False)
+        _export_cities(world_dir, world_out_dir, branch=None)
 
         # Publish actual grid sizes in map metadata. The live build-grid preview
         # is not exported because a static site cannot start a build.
@@ -1206,6 +1231,7 @@ def main() -> None:
                         json.dump(value, f, ensure_ascii=False, separators=(",", ":"), default=str)
                 # Write empty defaults for missing data
                 _write_branch_defaults(branch_out_dir, branch_data)
+                _export_cities(world_dir, branch_out_dir, branch=branch_name)
                 # Export branch-specific map data
                 branch_maps_out = branch_out_dir / "maps"
                 branch_map_planets = _export_map_data(

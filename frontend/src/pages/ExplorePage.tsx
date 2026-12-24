@@ -13,6 +13,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
+import type { CityCatalogEntry } from '../api/city'
+import { selectExplorerCity } from '../viewers/explore/exploreCitySelection'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { useDeveloperMode } from '../stores/devModeStore'
 import { readRegionWindow, REGION_WINDOW_PARAM, windowSpanY } from '../viewers/map/regionWindow'
@@ -32,8 +34,19 @@ export default function ExplorePage() {
   const { t } = useTranslation('map')
   const [search] = useSearchParams()
   const route = useParams<{ worldName?: string; planetId?: string }>()
-  const { world, planet } = resolveExploreTarget(route, search)
+  const { world, planet: routePlanet } = resolveExploreTarget(route, search)
   const branch = search.get('branch') || null
+  const cityKey = search.get('city') || undefined
+  const citiesQuery = useQuery({
+    queryKey: ['cities', world, branch ?? ''],
+    queryFn: () => api.getCities(world, branch),
+    enabled: Boolean(world),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const cityEntry = cityKey ? citiesQuery.data?.cities.find(entry => entry.settlement_key === cityKey) : undefined
+  const compatibleEntry = !cityEntry?.planet || !routePlanet || cityEntry.planet === routePlanet
+  const planet = routePlanet || cityEntry?.planet || ''
   const climateResult = search.get('climateResult') || undefined
   const radiusKm = Number(search.get('radius')) || 6371
   const tier = search.get('tier') === '30m' ? '30m' : '90m'
@@ -43,9 +56,16 @@ export default function ExplorePage() {
   const debug = search.get('debug') === '1' || (devMode && search.get('debug') !== '0')
   // Continuous camera state; legacy ?window= deep links are converted on entry.
   const legacy = readRegionWindow(search.get(REGION_WINDOW_PARAM), radiusKm)
-  const lat = Number(search.get('lat')) || legacy?.lat || 0
-  const lon = Number(search.get('lon')) || legacy?.lon || 0
-  const heightKm = Number(search.get('height')) || (legacy ? spanToHeightKm(legacy.spanKm) : radiusKm * 4.0)
+  const anchor = compatibleEntry ? cityEntry?.anchor : undefined
+  const coordinate = (key: 'lat' | 'lon') => {
+    const raw = search.get(key)
+    return raw && Number.isFinite(Number(raw)) ? Number(raw) : undefined
+  }
+  const entryLat = coordinate('lat')
+  const entryLon = coordinate('lon')
+  const lat = entryLat ?? anchor?.lat ?? legacy?.lat ?? 0
+  const lon = entryLon ?? anchor?.lon ?? legacy?.lon ?? 0
+  const heightKm = Number(search.get('height')) || (cityKey && compatibleEntry ? 1.2 : legacy ? spanToHeightKm(legacy.spanKm) : radiusKm * 4.0)
   const spanKm = legacy?.spanKm ?? heightToSpanKm(heightKm)
   const spanKmY = legacy ? windowSpanY(legacy) : spanKm
 
@@ -62,6 +82,11 @@ export default function ExplorePage() {
     return `/packs?${params}`
   }, [world, planet, branch, climateResult, radiusKm, lat, lon, spanKm, tier])
 
+  // Short city links may need the catalog for their initial pose. A full
+  // link from the city page can start loading the plan in parallel.
+  if (cityKey && citiesQuery.isLoading && (!planet || entryLat === undefined || entryLon === undefined)) {
+    return <div role="status">{t('city.loading')}</div>
+  }
   if (!world || !planet) {
     return (
       <div className="space-y-3 p-4">
@@ -72,9 +97,11 @@ export default function ExplorePage() {
       </div>
     )
   }
-  return <ExploreInner world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
+  return <ExploreInner key={JSON.stringify([world, planet, branch, cityKey])}
+    world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
     lat={lat} lon={lon} heightKm={heightKm} spanKm={spanKm} spanKmY={spanKmY}
-    backTo={backTo} walk={walk} cleanMode={cleanMode} debug={debug} climateResult={climateResult} />
+    backTo={backTo} walk={walk} cleanMode={cleanMode} debug={debug} climateResult={climateResult}
+    cityKey={compatibleEntry ? cityKey : undefined} cityEntries={citiesQuery.data?.cities ?? (citiesQuery.isError ? [] : undefined)} />
 }
 
 interface InnerProps {
@@ -93,10 +120,12 @@ interface InnerProps {
   walk: boolean
   cleanMode: boolean
   debug: boolean
+  cityKey?: string
+  cityEntries?: CityCatalogEntry[]
 }
 
 function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightKm, spanKm, spanKmY,
-  backTo, walk, cleanMode, debug, climateResult }: InnerProps) {
+  backTo, walk, cleanMode, debug, climateResult, cityKey, cityEntries }: InnerProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
@@ -174,16 +203,33 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     staleTime: Infinity,
   })
   const placeCellIdMap = useCellIdMap({ cvtMesh: placeMesh.data ?? null, width: 2048, height: 1024 })
-  const skyPossible = Boolean(catalog?.bodies?.some(body => body.id === planet))
-  const [landSeq, setLandSeq] = useState(0)
-  const [firstPersonSeq, setFirstPersonSeq] = useState(0)
   // Live camera readout for the top bar (lon/lat/altitude/AGL/heading/pitch), ~4 Hz.
   const [cam, setCam] = useState<{
     lat: number; lon: number; altKm: number; aglM: number; hdg: number; pitch: number
   } | null>(null)
+  const [trackedCity, setTrackedCity] = useState(cityKey ?? '')
   const onCamera = useCallback((lat: number, lon: number, altKm: number, aglM: number, hdg: number, pitch: number) => {
     setCam({ lat, lon, altKm, aglM, hdg, pitch })
-  }, [])
+    if (cityEntries) {
+      setTrackedCity(current => selectExplorerCity(cityEntries, planet, effectiveRadiusKm, { lat, lon, altKm }, current))
+    }
+  }, [cityEntries, planet, effectiveRadiusKm])
+  // Camera reports start after warm-up and street placement. Only this
+  // initial placement can wait for a plan or consume the URL's walk flag.
+  const entering = cam === null
+  const activeCityKey = !entering && regime === 'space' ? '' : trackedCity
+  const cityPlanQuery = useQuery({
+    queryKey: ['cityPlan', world, activeCityKey, branch ?? ''],
+    queryFn: () => api.getCityPlan(world, activeCityKey, branch),
+    enabled: Boolean(world && planet && activeCityKey),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const cityPlan = activeCityKey && cityPlanQuery.data?.planet === planet ? cityPlanQuery.data : undefined
+  const waitingForStreet = entering && walk && cityKey && cityPlanQuery.isPending
+  const skyPossible = Boolean(catalog?.bodies?.some(body => body.id === planet))
+  const [landSeq, setLandSeq] = useState(0)
+  const [firstPersonSeq, setFirstPersonSeq] = useState(0)
   // The repository panel re-queries on its window; feeding it the live 4 Hz camera
   // made it flicker on every zoom/pan. Feed a trailing-debounced window instead.
   const [repoWindow, setRepoWindow] = useState({ lat, lon, spanKm, spanKmY })
@@ -220,6 +266,15 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       title={t('packs.entry.explore')} canRefine={false} inlineTools
       tools={
         <div data-tutorial-anchor="exploreTools" className="flex items-center gap-2">
+        {cityPlan && (
+          <Link
+            to={`/worlds/${encodeURIComponent(world)}/city/${encodeURIComponent(activeCityKey)}${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`}
+            className="rounded border border-neon-cyan/50 px-2 py-1 text-xs text-neon-cyan hover:bg-neon-cyan/10"
+            data-testid="explore-city-link"
+          >
+            {t('city.cityLayerActive')}
+          </Link>
+        )}
         <span data-tutorial-anchor="exploreRegime" className="rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400"
           title={t(`explore.regimeHelp.${regime}`)}>
           {t(`explore.regime.${regime}`)}
@@ -324,8 +379,8 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       ) : undefined}>
       <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} sources={sources}
-        meta={inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
-        walk={walk} debug={debug && !cleanMode} cleanMode={cleanMode}
+        meta={waitingForStreet || inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
+        walk={entering && walk} debug={debug && !cleanMode} cleanMode={cleanMode}
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
         skyBodyStyles={skyBodyStyles}
         observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}
@@ -333,7 +388,8 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
         onCameraChange={onCamera} onSkyInfo={onSkyInfo}
         infoOpen={placeActive} onPlaceProbe={setPlaceProbe}
-        onZoomOutPastMin={zoomOutToStellar} onRegimeChange={setRegime} />
+        onZoomOutPastMin={zoomOutToStellar} onRegimeChange={setRegime}
+        cityPlan={cityPlan} cityEntry={entering && Boolean(cityKey)} />
     </RegionMapWorkspace>
   )
 }

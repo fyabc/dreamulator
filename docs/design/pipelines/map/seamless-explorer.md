@@ -42,12 +42,14 @@ ECEF 八面体编码顶点法线；行 0 为北、边含端点），影像 provi
 相应减弱），近景再叠 16 m 波长树冠斑驳、中远景叠 55 m 波长冠层起伏（各自随瓦片足迹淡出），陡坡岩石对林冠混色的压制减半（岩石权重系数 0.45），使森林覆盖在远处山坡上仍保持绿色连续。同一密度场也是树木散布的接受
 概率，因此远处地表林冠色斑与近处实际种下的树在空间上一致，林冠纹理在单棵树小于像素的
 距离接替树木实例，把森林延续到地平线。
-河流与水文暂不在探索器渲染范围内。
+散布请求按最远树群的范围读取细化窗口。单树、树群和地被都检查落点的实际高程，排除湖泊和
+高出海平面不超过 0.3 米的区域。树根、树影和地被的绘制高度与地形一样以海平面为零点。
+城市计划另有水域遮罩，用于排除街区内的河道和湖泊。
 
 **真实太阳方向地形光照**：worker 由高程梯度求每顶点局部法线（ENU 的 `(-dh/dE, -dh/dN, 1)`
 旋到 ECEF 并八面体编码），Cesium 因此走 `ENABLE_VERTEX_LIGHTING` 路径，山体明暗随
 `DirectionalLight`（真实天空的太阳方向，逐帧更新）变化；albedo 中不再烘焙固定方向的坡向
-晕渲。未细化区域（仅有 truth 或 coarse）在近景用世界坐标确定性的多尺度噪声给**法线**增加微起伏（1.8 km、0.55 km、0.16 km 三个八度，海拔不移动，仅改光照法线），振幅随顶点间距增大用 smoothstep 平滑淡出，粗两个八度在细化窗边界向内 1.5 km 的羽化带内与真实地形法线交叉淡出（最细八度低于细化分辨率，保留在所有陆地），使平地在地面与低空也有可信的明暗层次，细化到达后由真实高程接替。地形自阴影复用 Cesium 的阴影贴图：`globe.shadows = ShadowMode.ENABLED`，阴影相机为 2048² 单级联、最大距离 3000 m（引擎默认 4 级联在集显上会让地面帧率掉到 45–50 fps，单级联保持约 61–66 fps），地形深度偏置设为 `depthBias = 0.0012`（默认 0.0001 在单级联粗纹素下会让近地面平缓地形被自身阴影误判为大片暗块）；阴影贴图仅在真实天空提供太阳方向时启用，随太阳方向/高度逐帧更新，地形同时投射与接收阴影。Cesium 近地面雾同时作为大气透视（`scene.fog.renderable = true`、`visualDensityScalar = 0.22`），颜色取自地面大气散射并按太阳方向调暗，远景山脊和天际逐渐融入天空；FOG 着色器变体在隐藏的低空预热渲染阶段编译，后续落地不额外停顿。
+晕渲。未细化区域（仅有 truth 或 coarse）在近景用世界坐标确定性的多尺度噪声给**法线**增加微起伏（1.8 km、0.55 km、0.16 km 三个八度，海拔不移动，仅改光照法线），振幅随顶点间距增大用 smoothstep 平滑淡出，粗两个八度在细化窗边界向内 1.5 km 的羽化带内与真实地形法线交叉淡出（最细八度低于细化分辨率，保留在所有陆地），使平地在地面与低空也有可信的明暗层次，细化到达后由真实高程接替。地形自阴影复用 Cesium 的阴影贴图。先设定单级联，再设置贴图尺寸，使唯一的绘制视口覆盖整张贴图。`globe.shadows = ShadowMode.ENABLED`，阴影相机为 2048² 单级联、最大距离 3000 m（引擎默认 4 级联在集显上会让地面帧率掉到 45–50 fps，单级联保持约 61–66 fps），地形深度偏置设为 `depthBias = 0.0012`（默认 0.0001 在单级联粗纹素下会让近地面平缓地形被自身阴影误判为大片暗块）；阴影贴图仅在真实天空提供太阳方向时启用，随太阳方向/高度逐帧更新，地形同时投射与接收阴影。Cesium 近地面雾同时作为大气透视（`scene.fog.renderable = true`、`visualDensityScalar = 0.22`），颜色取自地面大气散射并按太阳方向调暗，远景山脊和天际逐渐融入天空；FOG 着色器变体在隐藏的低空预热渲染阶段编译，后续落地不额外停顿。
 顶点光照的直射与环境光分开控制：`globe.lambertDiffuseMultiplier` 每帧设为 `1.1 × smoothstep(-0.05, 0.12, 太阳方向在相机星下点的上分量)`，太阳落到地平线附近及以下时直射平滑衰减到 0（不再整夜保持满强度）；`globe.vertexShadowDarkness` 用作可配置环境光项（占直射光比例，默认 8%，可在设置页「探索器光照」中调为 0–30%），不再沿用 Cesium 固定的 0.3。树木 billboard 的烘焙颜色按同一纬度/太阳高度曲线乘昼夜亮度系数（夜间底光随环境光设置在 3%–70% 间变化），太阳方向或环境光改变后在每帧 4 ms 预算内分批更新色彩。设置页另提供独立的「画面曝光」系数（60%–180%，默认 100%），仅对 Cesium 画布应用 CSS brightness，作为不改动物理光照的可读性兜底；两项设置保存在浏览器本地存储。
 
 细化以**仓库瓦片为缓存单元**加载：初始化时读一次仓库 status 的覆盖盒清单（每块已落盘
@@ -247,7 +249,19 @@ CDP 帧间隔实测降落全程最大约 16–20 ms。
 
 ### 5.3 近景地表细节覆盖层
 
-**近景地面细节覆盖层（globe.material）**：为补齐草丛卡片之间的地表并覆盖所有群系，探索器在地形材质上叠加一层 CC0 细节贴图，通过 Cesium `globe.material`（`APPLY_MATERIAL`，在影像颜色之后、顶点光照/阴影之前做 `alphaBlend`）实现，不新增几何或贴片、无 z-fighting 与硬边。共 6 张无缝 CC0 贴图：ambientCG `Grass001`（草皮）与 Poly Haven `grass_ground`（干草/土壤）、`forest_ground_04`（森林地表）、`coast_sand_01`（沙地）、`aerial_ground_rock`（岩石/碎石）、`snow_02`（雪面），离线压成 `assets/cover/detail_lush.webp`、`detail_dry.webp`、`detail_forest.webp`、`detail_sand.webp`、`detail_rock.webp`、`detail_snow.webp` 六张 512² WebP（合计约 0.30 MB；原始下载件不入版本库，来源与许可见 `assets/cover/LICENSE-ground-textures.txt`）。主线程初始化时由现有 `cellIdMap + cells` 生成两张 2048×1024 RGB 遮罩画布：maskA = [草皮, 干草, 森林地表]、maskB = [沙地, 岩石, 雪]；按 `groundDetail.ts` 的群系权重表覆盖全部 15 个群系（雨林/季雨林/温带雨林/森林、草原、稀树草原、北方针叶林/泰加、苔原、寒带灌丛、高山、热带/温带荒漠、极地冰原/冰），水体与湖泊清零，冷湿细胞按温度/降水估算的雪权重混入雪层并压低其他层；权重按细胞归一化使总和约为 1。着色器由 `positionToEyeEC` 经 `czm_inverseView` 还原世界方向取经纬度采样两张遮罩；细节贴图的局部 UV 使用世界锚定的相机相对坐标：主线程每帧在 `scene.preRender` 用双精度把相机经纬度换算成墨卡托平面坐标并对所有贴图层周期的公倍数 19152 m 取模，连同相机经纬度作为 uniform 传入；片元用精确的相机相对向量在相机当地东/北方向投影并除以 `cos(lat)` 后加上该锚点，再做 `fract` 重复，使贴图随地形固定在世界上而不随相机平移滑屏，同时避免行星尺度坐标的 float32 精度条带。粗细胞被标为水体但细化地形升到海平面以上时，材质给未覆盖的陆地格补一组中性干草/岩石细节权重，避免出现无细节粗色块。材质 Fabric 模板的遮罩 uniform 只保存字符串占位，创建实例后再把每张视图的遮罩 canvas 赋给 `material.uniforms`，避免 Cesium 的类型缓存深拷贝 canvas 时抛 `HTMLCanvasElement` Illegal constructor；按通道权重分支采样对应层（各自 2.4–4.0 m 物理尺度与偏移，避免层间同相），经 `czm_gammaCorrect` 转到线性空间后加权平均，再叠 9.5 m 粗尺度亮度扰动打破平铺重复；距离约 55–140 m 平滑淡出、150 m 外直接返回透明，按 `materialInput.slope` 抑制近垂直崖面，`waterMask` 直接跳过。与草卡片融合方面：草/蕨记录的第 10 个浮点改为群系干湿度（0 lush–1 straw），主线程据此把草卡片色调向干草/绿色地表调色板偏转并在片元着色器中降饱和 38% 与压暗 7%，同时把树/草/覆盖层的昼夜亮度改为不超过地形水平光照强度（`ambient + 1.1 × daylight × max(0, sunUp)`），消除低太阳角下草卡片亮于地表的突兀感。CDP 实测：草地 midday 地面眼高 62 fps、稀树草原 63 fps、荒漠 62 fps、冰原 65 fps；截图 `exports/cover15-grass-midday.png`、`exports/cover15-user.png`、`exports/cover15-desert.png`、`exports/cover15-ice.png`、`exports/cover-ref-compare.png`。静态站同样走浏览器端材质与贴图，不需要新 API。
+**近景地面细节覆盖层（globe.material）**：为补齐草丛卡片之间的地表并覆盖所有群系，探索器在地形材质上叠加一层 CC0 细节贴图，通过 Cesium `globe.material`（`APPLY_MATERIAL`，在影像颜色之后、顶点光照/阴影之前做 `alphaBlend`）实现，不新增几何或贴片、无 z-fighting 与硬边。共 6 张无缝 CC0 贴图：ambientCG `Grass001`（草皮）与 Poly Haven `grass_ground`（干草/土壤）、`forest_ground_04`（森林地表）、`coast_sand_01`（沙地）、`aerial_ground_rock`（岩石/碎石）、`snow_02`（雪面），离线压成 `assets/cover/detail_lush.webp`、`detail_dry.webp`、`detail_forest.webp`、`detail_sand.webp`、`detail_rock.webp`、`detail_snow.webp` 六张 512² WebP（合计约 0.30 MB；原始下载件不入版本库，来源与许可见 `assets/cover/LICENSE-ground-textures.txt`）。主线程初始化时由现有 `cellIdMap + cells` 生成两张 2048×1024 RGB 遮罩画布：maskA = [草皮, 干草, 森林地表]、maskB = [沙地, 岩石, 雪]；按 `groundDetail.ts` 的群系权重表覆盖全部 15 个群系（雨林/季雨林/温带雨林/森林、草原、稀树草原、北方针叶林/泰加、苔原、寒带灌丛、高山、热带/温带荒漠、极地冰原/冰），水体与湖泊清零，冷湿细胞按温度/降水估算的雪权重混入雪层并压低其他层；权重按细胞归一化使总和约为 1。
+
+城市用地与两张群系遮罩共用相机附近的局部坐标。主线程每帧在 `scene.preRender` 中用双精度
+计算相机在城市遮罩中的相对位置。经度差按最短方向折回，与植被散布使用同一个经度基准。
+着色器将相机到片元的向量投影到当地的正东和正北方向，再按相机所在半径和纬度换算成经纬度增量。
+城市遮罩只需将增量换算成纹理偏移，群系遮罩则将增量加到相机经纬度上。
+这个局部近似只用于距离相机 150 米以内的地表细节。
+
+细节贴图也使用这组东向和北向距离。主线程把相机经纬度换算成墨卡托平面坐标，
+按各层贴图周期的公倍数 19152 米取模。片元将局部距离除以纬度余弦再加上这个锚点，
+使地表图案在相机移动时保持稳定。浅水遮罩的正值表示水面反射强度，浅水与深水都跳过陆地纹理。
+
+粗细胞被标为水体但细化地形升到海平面以上时，材质给未覆盖的陆地格补一组中性干草/岩石细节权重，避免出现无细节粗色块。材质 Fabric 模板的遮罩 uniform 只保存字符串占位，创建实例后再把每张视图的遮罩 canvas 赋给 `material.uniforms`，避免 Cesium 的类型缓存深拷贝 canvas 时抛 `HTMLCanvasElement` Illegal constructor；按通道权重分支采样对应层（各自 2.4–4.0 m 物理尺度与偏移，避免层间同相），经 `czm_gammaCorrect` 转到线性空间后加权平均，再叠 9.5 m 粗尺度亮度扰动打破平铺重复；距离约 55–140 m 平滑淡出、150 m 外直接返回透明，按 `materialInput.slope` 抑制近垂直崖面。与草卡片融合方面：草/蕨记录的第 10 个浮点改为群系干湿度（0 lush–1 straw），主线程据此把草卡片色调向干草/绿色地表调色板偏转并在片元着色器中降饱和 38% 与压暗 7%，同时把树/草/覆盖层的昼夜亮度改为不超过地形水平光照强度（`ambient + 1.1 × daylight × max(0, sunUp)`），消除低太阳角下草卡片亮于地表的突兀感。CDP 实测：草地 midday 地面眼高 62 fps、稀树草原 63 fps、荒漠 62 fps、冰原 65 fps；截图 `exports/cover15-grass-midday.png`、`exports/cover15-user.png`、`exports/cover15-desert.png`、`exports/cover15-ice.png`、`exports/cover-ref-compare.png`。静态站同样走浏览器端材质与贴图，不需要新 API。
 
 ## 6. 位置信息栏
 

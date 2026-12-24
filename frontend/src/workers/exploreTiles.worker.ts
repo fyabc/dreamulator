@@ -25,7 +25,7 @@ import { lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
 import { recipe } from '../td-core/tdRecipe'
 import {
   GROUND_COVER_KIND_BASE,
-  type ExploreCellChannels, type ExploreTileMessage, type ExploreWorkerRequest,
+  type ExploreCellChannels, type ExploreRectangle, type ExploreTileMessage, type ExploreWorkerRequest,
 } from '../viewers/explore/exploreTileProtocol'
 
 const KM_PER_DEG_LAT = 110.57
@@ -58,6 +58,7 @@ interface RefinedWindow extends PackWindow {
 }
 
 type CellChannels = ExploreCellChannels
+type HeightRectangle = ExploreRectangle & { waitRefine?: boolean }
 type TileMessage = ExploreTileMessage
 type InMessage = ExploreWorkerRequest
 
@@ -556,7 +557,7 @@ function forestSpecAt(lon: number, lat: number): TreeSpecies | null {
 }
 
 /** Tile ground span (km) from its radian rectangle, for footprint sizing. */
-function tileSpanKm(job: TileMessage): number {
+function tileSpanKm(job: HeightRectangle): number {
   const centerLat = (job.north + job.south) / 2
   return Math.max((job.east - job.west) * Math.cos(centerLat), job.north - job.south) * radiusKm
 }
@@ -741,7 +742,7 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
 
 /** Repository windows intersecting a Cesium tile; empty outside coverage, so
  *  unrefined ground never touches the network. */
-async function refinedWindows(job: TileMessage, waitRefine = false): Promise<RefinedWindow[]> {
+async function refinedWindows(job: HeightRectangle, waitRefine = false): Promise<RefinedWindow[]> {
   if (!coverage.length) return []
   const west = job.west * 180 / Math.PI
   const east = job.east * 180 / Math.PI
@@ -922,6 +923,13 @@ function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprint
   return remaining === 1 ? NaN : total + remaining * smoothHeight(lon, lat, footprintKm)
 }
 
+// The same sea-level datum and cubic refinement apply to mesh vertices,
+// walking and building bases, including static worlds without repository tiles.
+function surfaceHeight(raw: number, lon: number, lat: number, footprintKm: number) {
+  const h = Number.isFinite(raw) ? raw : smoothHeight(lon, lat, footprintKm)
+  return Number.isFinite(h) ? Math.max(0, h - seaLevelM) : 0
+}
+
 /** Terrain heights: row 0 = north, col 0 = west, edges inclusive (Cesium's
  *  heightmap convention). Ocean is clamped to sea level so the sea reads flat. */
 async function heights(job: TileMessage): Promise<Float32Array> {
@@ -937,6 +945,7 @@ async function heights(job: TileMessage): Promise<Float32Array> {
   const out = new Float32Array(job.width * job.height)
   const dLat = (job.north - job.south) / (job.height - 1)
   const dLon = (job.east - job.west) / (job.width - 1)
+  const footprintKm = tileSpanKm(job) / Math.max(1, job.width - 1)
   let refinedSamples = 0
   for (let j = 0; j < job.height; j++) {
     const lat = (job.north - j * dLat) * 180 / Math.PI
@@ -944,11 +953,9 @@ async function heights(job: TileMessage): Promise<Float32Array> {
       const lon = (job.west + i * dLon) * 180 / Math.PI
       // Cubic sampling keeps the derived vertex normals C1-smooth instead of
       // showing the DEM cell grid as flat facets at close range.
-      let h = refined.length ? refinedAt(refined, lon, lat, tileSpanKm(job) / Math.max(1, job.width - 1), true) : NaN
-      if (Number.isFinite(h)) refinedSamples++
-      else h = smoothHeight(lon, lat, tileSpanKm(job) / (job.width - 1))
-      const value = Math.max(h, seaLevelM) - seaLevelM
-      out[j * job.width + i] = Number.isFinite(value) ? value : 0
+      const raw = refined.length ? refinedAt(refined, lon, lat, footprintKm, true) : NaN
+      if (Number.isFinite(raw)) refinedSamples++
+      out[j * job.width + i] = surfaceHeight(raw, lon, lat, footprintKm)
     }
   }
   cachePut(heightTileCache, cacheKey, out.slice(), HEIGHT_TILE_CACHE_MAX)
@@ -1584,7 +1591,8 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   let allWater = true
   for (let k = 0; k < n; k++) {
     if (waterMask[k] > 0) anyWater = true
-    else allWater = false
+    // Only fully reflective water can use Cesium's single-byte shortcut.
+    if (waterMask[k] !== 255) allWater = false
   }
   const maskBytes = !anyWater ? new Uint8Array([0])
     : allWater ? new Uint8Array([1]) : waterMask
@@ -1667,6 +1675,12 @@ function treeGroundAt(
   return { h, slope: Math.hypot(gE, gN), gE, gN }
 }
 
+// Test the actual root, not the buried sprite base or the biome that
+// supplied the species. Keep the same 30 cm shoreline margin for all scales.
+function dryScatterPoint(h: number, lon: number, lat: number) {
+  return h > seaLevelM + 0.3 && !isLakeAtDeg(lon, lat)
+}
+
 /** Deterministic tree scatter on world-anchored cell grids.
  *  - Main disk: every cell inside `fullRadiusKm` at full density; beyond it the
  *    acceptance thins as (fullRadius/d)^1.0 up to `midRadiusKm`.
@@ -1722,18 +1736,19 @@ function vegetationScatter(
       const spec = forestSpecAt(pLon, pLat)
       if (!spec || !spec.models.length) continue
       const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
+      if (!dryScatterPoint(ground.h, pLon, pLat)) continue
       const snowy = snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.28 ? 1 : 0
       let size = spec.height * (0.68 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.64)
       // Embed the base into hillsides so the vertical card meets the slope;
       // grow `size` by the same depth so the crown keeps its height.
       const embed = Math.min(size * 0.32, 0.16 + size * 0.24 * Math.min(2.2, ground.slope))
       size += embed
-      const height = ground.h - embed
+      const height = ground.h - seaLevelM - embed
       const form = hash2(gi * 29 + 11, gj * 31 + 19) * 0.5 + 0.5
       const pick = Math.min(spec.models.length - 1, Math.floor(form * spec.models.length))
       const kind = spec.models[pick]
       const tint = hash2(gi * 23 + 13, gj * 29 + 17)
-      all.push(pLon, pLat, height, size, kind, tint, ground.gE, ground.gN, ground.h, snowy)
+      all.push(pLon, pLat, height, size, kind, tint, ground.gE, ground.gN, ground.h - seaLevelM, snowy)
     }
   }
   if (farRadiusKm > midRadiusKm) {
@@ -1774,13 +1789,14 @@ function vegetationScatter(
         const spec = forestSpecAt(pLon, pLat)
         if (!spec || !spec.models.length) continue
         const ground = treeGroundAt(refined, pLon, pLat, false, cosLat)
+        if (!dryScatterPoint(ground.h, pLon, pLat)) continue
         const snowy = snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.28 ? 1 : 0
         let size = spec.height * (0.8 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.5)
         const embed = Math.min(size * 0.3, 0.2 + size * 0.22 * Math.min(2.2, ground.slope))
         size += embed
-        const height = ground.h - embed
+        const height = ground.h - seaLevelM - embed
         const tint = hash2(gi * 23 + 13, gj * 29 + 17)
-        all.push(pLon, pLat, height, size, spec.conifer ? 11 : 10, tint, ground.gE, ground.gN, ground.h, snowy)
+        all.push(pLon, pLat, height, size, spec.conifer ? 11 : 10, tint, ground.gE, ground.gN, ground.h - seaLevelM, snowy)
       }
     }
   }
@@ -1827,8 +1843,8 @@ function groundCoverScatter(
     // instead of the trees' snowy flag; grass/fern geometry uses it to tint
     // the cards toward the local ground-detail palette.
     all.push(
-      pLon, pLat, ground.h - embed, size + embed, GROUND_COVER_KIND_BASE + model,
-      tint, ground.gE, ground.gN, ground.h, dry,
+      pLon, pLat, ground.h - seaLevelM - embed, size + embed, GROUND_COVER_KIND_BASE + model,
+      tint, ground.gE, ground.gN, ground.h - seaLevelM, dry,
     )
   }
   const pass = (
@@ -1872,7 +1888,7 @@ function groundCoverScatter(
     const rule = GROUND_COVER_RULES[biome] ?? GROUND_COVER_FALLBACK
     if (rule.grass <= 0 || !rule.grassModels.length || h1 > rule.grass) return
     const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
-    if (!(ground.h > seaLevelM + 0.3)) return
+    if (!dryScatterPoint(ground.h, pLon, pLat)) return
     if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.12) return
     const slopeMul = 1 - smoothstepRange(0.35, 0.8, ground.slope)
     const forestMul = 1 - 0.35 * forestCoverAt(pLon, pLat)
@@ -1896,7 +1912,7 @@ function groundCoverScatter(
     const rule = GROUND_COVER_RULES[biome] ?? GROUND_COVER_FALLBACK
     if (rule.shrub <= 0 || !rule.shrubModels.length || h1 > rule.shrub) return
     const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
-    if (!(ground.h > seaLevelM + 0.3)) return
+    if (!dryScatterPoint(ground.h, pLon, pLat)) return
     if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.12) return
     if (h2 > 1 - smoothstepRange(0.7, 1.35, ground.slope)) return
     const rand = hash01(gi * 61 + 13, gj * 67 + 17)
@@ -1917,7 +1933,7 @@ function groundCoverScatter(
     const rule = GROUND_COVER_RULES[channel.biome[ci] ?? ''] ?? GROUND_COVER_FALLBACK
     if (rule.rock <= 0 || h1 > rule.rock) return
     const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
-    if (!(ground.h > seaLevelM + 0.3)) return
+    if (!dryScatterPoint(ground.h, pLon, pLat)) return
     if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.35) return
     if (h2 > 0.55 + 0.45 * smoothstepRange(0.15, 0.8, ground.slope)) return
     const rand = hash01(gi * 79 + 29, gj * 83 + 31)
@@ -2015,6 +2031,19 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       postStats()
       return
     }
+    if (message.type === 'cityHeights') {
+      const windows = await refinedWindows(message, true)
+      const points = message.points
+      const samples = new Float32Array(points.length / 2)
+      for (let i = 0; i < samples.length; i++) {
+        const lon = points[2 * i], lat = points[2 * i + 1]
+        const raw = windows.length ? refinedAt(windows, lon, lat, 0, true) : NaN
+        samples[i] = surfaceHeight(raw, lon, lat, 0)
+      }
+      const buffer = samples.buffer
+      postWithTransfer({ type: 'result', id: message.id, kind: 'cityHeights', buffer }, [buffer])
+      return
+    }
     if (message.type === 'probe') {
       const lat = message.lat
       const lon = message.lon
@@ -2043,8 +2072,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       return
     }
     if (message.type === 'vegetation') {
-      const scatterKm = Math.max(0.1, message.midRadiusKm ?? 2)
-      const rAng = scatterKm / radiusKm
+      // Match the entire scatter grid, including the far cluster ring. Its
+      // geographic spacing is defined by KM_PER_DEG_* above.
+      const scatterKm = Math.max(0.1, message.midRadiusKm ?? 2, message.farRadiusKm ?? 6)
+      const rAng = scatterKm / Math.min(KM_PER_DEG_LAT, KM_PER_DEG_LON) * Math.PI / 180
       const cosL = Math.max(0.05, Math.cos(message.lat * Math.PI / 180))
       const rect = {
         x: 0, y: 0, level: 0, width: 256, height: 256,

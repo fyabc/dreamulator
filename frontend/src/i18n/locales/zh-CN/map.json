@@ -1499,5 +1499,46 @@
       "mesh_shore": "网格岸线邻接",
       "mesh_water_balance_proxy": "湿润气候水平衡代理"
     }
+  },
+  "city": {
+    "cityLayerActive": "城市街区 · 查看平面图",
+    "title": "城市街区",
+    "subtitle": "城市计划 city-plan-v1",
+    "view2d": "平面图",
+    "webglRequired": "城市平面图需要 WebGL 2。请使用支持 WebGL 2 的浏览器并启用硬件加速。",
+    "contextLost": "图形连接已中断，正在等待浏览器恢复。",
+    "view3d": "立体体块",
+    "viewCity": "查看城市街区",
+    "cityList": "城市计划",
+    "chooseCity": "选择要查看的城市",
+    "loading": "正在加载城市计划…",
+    "invalid": "未找到城市计划",
+    "missingTitle": "尚未生成城市街区计划",
+    "missingHint": "该聚落没有可供网页读取的城市计划。正式规划需要通过联合验收的 30 米地形和河网。命令行的 --local-preview 仅供本地试绘，网页不会加载预览。",
+    "catalogError": "无法读取城市计划目录",
+    "resetView": "重置视角",
+    "layers": "显示图层",
+    "layer": {
+      "surroundings": "周边农田与自然绿地",
+      "landUse": "用地与地块",
+      "buildings": "建筑",
+      "roads": "道路",
+      "water": "河流与湖泊",
+      "blockOutlines": "街块轮廓"
+    },
+    "openExplorer": "在探索器查看",
+    "explorerGround": "探索器地面视角",
+    "info": {
+      "population": "人口",
+      "area": "面积",
+      "blocks": "街块",
+      "buildings": "建筑",
+      "parcels": "地块",
+      "streets": "街道",
+      "bridges": "桥梁",
+      "lakes": "湖泊面",
+      "checksPassed": "几何不变量检查通过",
+      "checksFailed": "几何不变量检查未通过"
+    }
   }
 }

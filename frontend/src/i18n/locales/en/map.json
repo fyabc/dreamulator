@@ -1501,5 +1501,46 @@
       "mesh_shore": "Mesh shore adjacency",
       "mesh_water_balance_proxy": "Humid climate water-balance proxy"
     }
+  },
+  "city": {
+    "cityLayerActive": "City blocks · view plan",
+    "title": "City blocks",
+    "subtitle": "City plan city-plan-v1",
+    "view2d": "Plan",
+    "webglRequired": "The city plan requires WebGL 2. Use a browser with WebGL 2 and enable hardware acceleration.",
+    "contextLost": "The graphics context was lost. Waiting for the browser to restore it.",
+    "view3d": "Massing",
+    "viewCity": "View city blocks",
+    "cityList": "City plans",
+    "chooseCity": "Choose a city",
+    "loading": "Loading city plan…",
+    "invalid": "City plan not found",
+    "missingTitle": "No city block plan generated yet",
+    "missingHint": "No city plan is available for this settlement on the web. Planning requires 30 m terrain and drainage validated together. The --local-preview option creates a local draft that the web viewer skips.",
+    "catalogError": "Could not load the city plan catalog",
+    "resetView": "Reset view",
+    "layers": "Layers",
+    "layer": {
+      "surroundings": "Farmland and natural green",
+      "landUse": "Land use and parcels",
+      "buildings": "Buildings",
+      "roads": "Roads",
+      "water": "Rivers and lakes",
+      "blockOutlines": "Block outlines"
+    },
+    "openExplorer": "View in explorer",
+    "explorerGround": "Ground view",
+    "info": {
+      "population": "Population",
+      "area": "Area",
+      "blocks": "Blocks",
+      "buildings": "Buildings",
+      "parcels": "Parcels",
+      "streets": "Streets",
+      "bridges": "Bridges",
+      "lakes": "Lake polygons",
+      "checksPassed": "Geometry invariants passed",
+      "checksFailed": "Geometry invariants failed"
+    }
   }
 }

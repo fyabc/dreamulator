@@ -23,6 +23,7 @@ import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRe
   RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
 import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
+import type { CityCatalog, CityPlan } from './city'
 import type { StarterSettings } from '../projects/starterWorld'
 
 const base = import.meta.env.BASE_URL
@@ -991,6 +992,10 @@ const readApi = {
   getSkyCulture,
 
   getSettlements,
+
+  getCities,
+
+  getCityPlan,
 }
 
 /** Build the sky endpoint query string (exported for the fast-path fetch). */
@@ -1036,6 +1041,41 @@ async function getSkyCulture(name: string, branch?: string | null): Promise<SkyC
     throw new Error(error.detail || `HTTP ${response.status}`)
   }
   return (await response.json()) as SkyCulture | null
+}
+
+/** Generated city plan catalog for a world+branch (city-plan-v1). */
+async function getCities(
+  name: string,
+  branch?: string | null,
+): Promise<CityCatalog> {
+  if (isStaticMode()) return staticApi.getCities(name, branch)
+  const qs = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+  const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/cities${qs}`)
+  if (response.status === 404) return { schema: 'city-catalog-v1', cities: [] }
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
+    throw new Error(error.detail || `HTTP ${response.status}`)
+  }
+  return (await response.json()) as CityCatalog
+}
+
+/** One city plan by settlement URL key; null when it has not been generated. */
+async function getCityPlan(
+  name: string,
+  settlementKey: string,
+  branch?: string | null,
+): Promise<CityPlan | null> {
+  if (isStaticMode()) return staticApi.getCityPlan(name, settlementKey, branch)
+  const qs = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+  const response = await fetch(
+    `${API_BASE}/worlds/${encodeURIComponent(name)}/cities/${encodeURIComponent(settlementKey)}${qs}`,
+  )
+  if (response.status === 404) return null
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
+    throw new Error(error.detail || `HTTP ${response.status}`)
+  }
+  return (await response.json()) as CityPlan
 }
 
 /** Derived settlement document (G4 phase 1A); 404 means this world/branch

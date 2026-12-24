@@ -30,6 +30,8 @@ from dreamulator.city.city_hydrology import (
     lake_summary,
     ocean_water_mask,
     smooth_river_centerline,
+    vectorize_lakes,
+    vectorize_ocean,
     vectorize_rivers,
 )
 from dreamulator.city.frame import (
@@ -1192,6 +1194,7 @@ def generate_city_plan(
     *,
     style: PlannedGridStyle,
     seed: int = 42,
+    local_preview: bool = False,
     temp_c: float | None = None,
     precip_mm: float | None = None,
     planet_id: str | None = None,
@@ -1892,6 +1895,22 @@ def generate_city_plan(
             entry.update(meta)
             streets_out.append(entry)
 
+    if buildings_out:
+        bx = np.asarray(
+            [sum(float(x) for x, _ in b["footprint"]) / len(b["footprint"]) for b in buildings_out],
+            dtype=np.float64,
+        )
+        by = np.asarray(
+            [sum(float(y) for _, y in b["footprint"]) / len(b["footprint"]) for b in buildings_out],
+            dtype=np.float64,
+        )
+        base_elevations = np.asarray(
+            surface.elevation(bx + float(anchor.x_m), by + float(anchor.y_m)),
+            dtype=np.float64,
+        )
+        for building, elevation in zip(buildings_out, base_elevations.tolist(), strict=True):
+            building["base_elevation_m"] = _round_num(float(elevation), 2)
+
     rivers_raw = vectorize_rivers(frame, chyd)
     rivers_out: list[dict[str, Any]] = []
     for river in rivers_raw:
@@ -1933,16 +1952,61 @@ def generate_city_plan(
         "dx_m": _round_num(frame.dx_m, 4),
         "shape": [frame.height, frame.width],
     }
-    hydrology_section = {
+    lakes_out: list[dict[str, Any]] = []
+    for lake in vectorize_lakes(frame, chyd):
+        exterior = [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in lake["exterior"]]
+        holes = [
+            [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ring]
+            for ring in lake["holes"]
+        ]
+        lakes_out.append(
+            {
+                "id": lake["id"],
+                "area_m2": lake["area_m2"],
+                "area_km2": _round_num(float(lake["area_m2"]) / 1e6, 4),
+                "exterior": _round_ring(np.asarray(exterior, dtype=np.float64)),
+                "holes": [_round_ring(np.asarray(ring, dtype=np.float64)) for ring in holes],
+            }
+        )
+    lake_info = lake_summary(chyd, frame.dx_m)
+    lake_info["polygon_count"] = len(lakes_out)
+    lake_info["polygons"] = lakes_out
+    ocean_out: list[dict[str, Any]] = []
+    ocean_extent_px = float(surroundings.extent_m) * 1.05 / frame.dx_m
+    clip_box = (
+        float(anchor.px_col) - ocean_extent_px,
+        float(anchor.px_row) - ocean_extent_px,
+        float(anchor.px_col) + ocean_extent_px,
+        float(anchor.px_row) + ocean_extent_px,
+    )
+    for ocean in vectorize_ocean(frame, chyd, clip_box_px=clip_box):
+        exterior = [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ocean["exterior"]]
+        holes = [
+            [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ring]
+            for ring in ocean["holes"]
+        ]
+        ocean_out.append(
+            {
+                "id": ocean["id"],
+                "area_m2": ocean["area_m2"],
+                "area_km2": _round_num(float(ocean["area_m2"]) / 1e6, 4),
+                "exterior": _round_ring(np.asarray(exterior, dtype=np.float64)),
+                "holes": [_round_ring(np.asarray(ring, dtype=np.float64)) for ring in holes],
+            }
+        )
+    hydrology_section: dict[str, Any] = {
         "river_min_q_m3s": river_min_q_m3s,
         "climate": {
             "temperature_c": None if temp_c is None else _round_num(temp_c, 2),
             "precipitation_mm": None if precip_mm is None else _round_num(precip_mm, 2),
         },
         "channels_px": int(chyd.region.channels.sum()),
-        "lakes": lake_summary(chyd, frame.dx_m),
+        "lakes": lake_info,
+        "ocean": {"polygon_count": len(ocean_out), "polygons": ocean_out},
         "rivers": rivers_out,
     }
+    if local_preview:
+        hydrology_section["source"] = "local-preview"
     land_use_area: dict[str, float] = defaultdict(float)
     for parcel in parcels_out:
         land_use_area[str(parcel["use"])] += float(parcel["area_m2"])
@@ -2069,6 +2133,8 @@ def generate_city_plan(
         "parcel_count": len(parcels_out),
         "building_count": len(buildings_out),
         "river_count": len(rivers_out),
+        "lake_polygon_count": len(lakes_out),
+        "ocean_polygon_count": len(ocean_out),
         "street_count": len(streets_out),
         "landmark_count": len(landmarks),
         "bridge_count": len(bridges),
@@ -2195,13 +2261,14 @@ def build_city_plan(
         clearance_margin_m=style.river_clearance_margin_m,
     )
     surface = SmoothElevation(frame)
-    plan = generate_city_plan(
+    return generate_city_plan(
         frame,
         chyd,
         surface,
         settlement,
         style=style,
         seed=seed,
+        local_preview=local_preview,
         temp_c=temp_c,
         precip_mm=precip_mm,
         planet_id=planet_id,
@@ -2218,8 +2285,6 @@ def build_city_plan(
         plaza_share=plaza_share,
         municipal_share=municipal_share,
     )
-    plan["hydrology"]["source"] = "local-preview"
-    return plan
 
 
 def write_city_plan(path: Path, plan: dict[str, Any]) -> Path:

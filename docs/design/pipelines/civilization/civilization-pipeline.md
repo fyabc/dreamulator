@@ -268,7 +268,8 @@ API 提供 `GET /api/worlds/{world}/settlements?branch=`（stat 校验缓存）�
 调用、流量-河宽与矢量河道）、`site.py`（锚点细化）、`styles.py`（风格预设）、
 `growth.py`（区域道路选线与可达性生长）、`plan.py`（街区计划组装与产物写出）、
 `render.py`（正式城市图导出）；CLI 是 `dreamulator city build` 与 `dreamulator city render`。
-`city build` 必须传入 `--profile`（内置名 `voronoi` / `planned_grid` 或 YAML 文件路径），
+正式规划需要经过联合验收的 30 米地形与河网。全球根层无法确定街道尺度的河岸与桥梁净空。
+当前仅支持本地预览，调用 `city build` 时必须传入 `--local-preview` 和 `--profile`（内置名 `voronoi` / `planned_grid` 或 YAML 文件路径），
 所有生成参数由 `src/dreamulator/city_profile.py` 的 `CityBuildProfile` 校验并从
 `data/profiles/city/` 或 `$DREAMULATOR_CITY_PROFILE_DIR` 读取（字段与默认值见该目录
 README）；输出 JSON 的 `recipe.rural_transition` 记录实际使用值。
@@ -288,7 +289,11 @@ README）；输出 JSON 的 `recipe.rural_transition` 记录实际使用值。
   `river_min_q_m3s=0.5`（城市层使用的溪流门限，标准制图门限约 2.1 m³/s）；流量由
   汇流累积换算，河宽由本库 USGS 断面表 33 个标定断面拟合的 Leopold–Maddock 关系
   $W = a Q^{0.5}$ 给出（$a \approx 9.30$，年均流量口径），河道沿 D8 接收者追踪为
-  带逐点流量与宽度的矢量折线；湖泊只输出格数与面积摘要。
+  带逐点流量与宽度的矢量折线。湖泊按连通分量把湖格方块并集、按 0.75 像元容差简化
+  并转换为锚点相对的局部米制多边形（记录外环、孔洞与面积），写入
+  `hydrology.lakes.polygons`；湖泊栅格掩膜继续用于岸线距离与滨水用地计算。海洋面由
+  `ocean_water_mask()` 的连通海面按行合成长条后求并集，裁剪到城市周边范围并简化为
+  `hydrology.ocean.polygons`，供无 30m 瓦片上下文时的网页与探索器绘制使用。
 - 锚点细化在瓦片内搜索干地候选（非湖、坡度不超过 5°），内陆聚落要求距河道
   100–1000 m、高于水面至少 3 m 且最近河道流量不低于预设门限（默认 1.0 m³/s），
   并按「离原格心移动距离 + 1.25 × 离河距离」排序，使核心落在靠河的阶地上而不是
@@ -406,23 +411,25 @@ README）；输出 JSON 的 `recipe.rural_transition` 记录实际使用值。
 
 ### 8.3 产物与限制
 
-产物 JSON 的 schema 为 `city-plan-v1`，写出到文明层派生目录的
-`cities/<settlement_url_key>.json`（即 `settlement_id` 的最后一段，例如
-`civ/settlement/050088` 写为 `cities/050088.json`；`--output` 可覆盖）。文档包含
+城市计划采用 `city-plan-v1` 格式。局部预览默认写入文明层派生目录的
+`cities/local-preview/<聚落 ID 最后一段>.json`，也可以在配置文件中指定 `output`。
+生成器先将 `hydrology.source` 标为 `local-preview`，再计算内容摘要。
+网页从 `cities/<聚落 ID 最后一段>.json` 读取已有计划。即使预览写入该目录，
+API 与静态导出也会跳过带有预览标记的文件。文档包含
 `settlement_id` 与 `settlement`（完整 ID、作者 `name` 与 `tier`）、`tile`（瓦片档位、图表、
 行列、sha256）、`anchor`（经纬度、瓦片像素、移动距离、水源距离与类型）、`hydrology`
-（门限、气候、湖泊摘要、矢量河道）、`surroundings`（周边背景：采样像元 60 米、范围、
+（门限、气候、湖泊摘要与多边形 `polygons`、海洋多边形 `ocean.polygons`、矢量河道）、`surroundings`（周边背景：采样像元 60 米、范围、
 自然绿地与农田多边形（含外环、内环与农田色调 `tone`））、`recipe`（风格预设参数、取样密度/街宽/次干路宽/
 主干路宽、人口、面积、目标半径、近邻聚落列表、区域道路摘要、路网生长与面片细分参数
 （包络面积、目标/选中像元数、最大面片面积、面片数、切分数、城市道路总长、完成标记）、
 种子、`rural_transition`、`water_influence` 与生成器版本）、`streets`（三级道路 `main` / `collector` / `street`，主干路带
 `regional_source`、`gate_bearing_deg`、去向 `destination` 与 `destination_id`）、`blocks`、`parcels`、
-`buildings`、`landmarks`、`bridges`、`villages`（周边村庄的 id、中心、块/地块/建筑数与
+`buildings`（每栋含轮廓、层数、高度、用途与由样条曲面求得的 `base_elevation_m` 底面高程）、`landmarks`、`bridges`、`villages`（周边村庄的 id、中心、块/地块/建筑数与
 面积；村庄几何同时并入 `blocks` / `parcels` / `buildings` 并带 `village_id`）、`port`
 （港口聚落为岸线长度、港口/仓储用地面积与突堤多边形，否则为 null）、`checks` 与
 `content_sha256`（`checks` 另含 `surroundings_green_count`、`surroundings_farmland_count`、
 `village_count`、`village_building_count`、`green_parcel_count`、
-`ecological_parcel_count`，以及 `invariants` 各项计数：地块不可建、地块超坡、建筑位于
+`ecological_parcel_count`、`lake_polygon_count`、`ocean_polygon_count`，以及 `invariants` 各项计数：地块不可建、地块超坡、建筑位于
 地块外、建筑落在不可建地、桥梁偏离河道、桥梁偏离街道、主干路未从核心出发；任一非零
 即写入 `violations` 并将 `passed` 置为 false）；地块带 `use`，建筑带 `use`
 （residential / public / commercial / industrial / warehouse / port / municipal），
@@ -464,12 +471,63 @@ Chaikin 切角插值（宽度同步线性插值）消除 D8 像元折线，再�
 米数），图例中的山峰使用同样的三角形色块。图式与标准依据见
 [城市地图图式与风格](../../../knowledge/cartography/city_map_styles.md)。
 
-已知限制：只有 `voronoi` 与 `planned_grid` 两种几何预设，均属于通用现代混合风格
-（`urban_style = "modern_mixed"`），尚未实现中世纪/中国古代/近代等其他时代文化风格
-的用地与建筑规则；路网加密为按面积优先的自上而下切分，尚未采用开顶点道路生长与环路
-吸附；尚无风格参数覆盖输入与自定义模板。城市计划 API 与静态导出、网页 2D 城市平面图
-与 3D 体块、`?city=` 深链、湖泊面矢量与渲染以及 Minecraft 导出明确列为后续分期
-（见[城市街区生成提案](../../proposals/civilization/city-blocks.md)）；当前城市水文
-对湖泊只输出格数与面积摘要，城市图面水体只绘制海洋与河道，湖泊面在下一期补齐。
-区域道路按单瓦片内最低代价选线，近邻聚落知识仅用于决定城门方位，不跨瓦片联合规划；
-河道来自单瓦片窗口水文，窗口边界截断上游汇水，统一水文到位后由同一适配层替换。
+### 8.4 城市计划 API、静态导出与网页视图
+
+城市计划的消费面与聚落一期 A 保持一致：
+
+- **读取 API**：`GET /api/worlds/{world}/cities` 返回 `city-catalog-v1` 紧凑目录
+  （逐城市列 settlement、风格、种子、锚点、瓦片、计数、用地占比、校验摘要与内容哈希）；
+  `GET /api/worlds/{world}/cities/{settlement_key}` 返回该聚落的完整 `city-plan-v1`
+  文档（`settlement_key` 为聚落 ID 最后一段，校验为安全文件名）。两个端点都支持
+  `?branch=` 并缓存到文件时间戳变化为止；没有城市的目录返回空列表而不是 404。
+- **静态导出**：`scripts/release/export_static.py` 对根世界与分支写出 `cities.json`
+  与 `cities/<key>.json`，清理过期城市文件；静态客户端 `getCities` 与 `getCityPlan`
+  读取同一路径，统一客户端在静态模式下委托给静态客户端。浏览器自建世界暂无城市计划，
+  目录为空、城市页显示尚未生成提示。
+- **网页城市页**：`/worlds/:world/city/:settlement_key`（以及
+  `/worlds/:world/city?city=<key>` 深链）使用 Three.js 和 WebGL 2 展示平面图与立体体块。
+  平面图用正交相机俯视局部米制坐标，东向右，北向上。加载计划时，`cityScene.ts`
+  将带孔多边形分解为三角形，把线段的端点与宽度写入可复用的图形缓冲区。道路和河流的
+  描边与填色共用线段数据。缩放时，着色器根据每米对应的屏幕像素数计算线宽。
+  拖动和缩放只更新相机与比例尺，切换图层只改变对应批次的可见性和背景色。
+  视图在状态变化后按帧绘制，离开页面或切换城市时释放图形资源。
+  `cityMapRenderer.ts` 统一提供平面图、立体地面与探索器贴图的图层顺序、配色和河道平滑规则。
+  Canvas 仅用于离屏生成贴图。立体视图按用途给墙面和屋顶着色，按屋顶类型和空间分组绘制实例。
+  两种视图共用统计摘要、不变量状态与探索器入口。城市与都会的聚落检查面板提供「查看城市街区」入口。
+- **建筑外观**。城市页和探索器共用 `cityBuildings.ts` 的局部坐标、旋转包围盒与屋顶网格。
+  建筑编号和计划种子决定外观变化，改变视角或排序不会重新抽样。规划高度对应顶层檐口，
+  平屋顶与檐口等高。双坡屋顶与厂房缓坡屋顶在檐口以上分别增加建筑高度的 32% 与 16%。
+  这些比例只用于显示，不改变计划中的高度或层数。渲染器根据附近道路的方向选择一个入口立面。
+
+  `cityFacades.ts` 在浏览器生成一张 768 × 512 像素的纹理图集。住宅、商业、公共和工业建筑
+  各有一套窗格和入口，窗户不单独建立几何。开间是立面上重复的水平单元。着色器按开间与楼层
+  投影的较小尺寸选择图集分辨率。小于 1.6 像素时只保留轮廓与底色，到 6 像素时完全显示纹理。
+  城市页按 1024 米网格分组，按屋顶类型实例化，固定光源的阴影贴图只生成一次。
+- **探索器城市叠加**：网址中的 `city` 和 `walk` 只决定入口城市与首次落地。
+  地面入口沿锚点处首段最长的主干路取景。相机就位后，探索器按当前行星的半径计算相机
+  星下点与城市锚点的大圆距离。相机海拔不超过 80 km 时，探索器在 25 km 内选择最近的城市，
+  在 30 km 外卸载当前城市。两座城市的范围重叠时，新城市必须位于 25 km 内且距离小于当前城市
+  距离的六分之五才会替换当前城市。相机海拔超过 80 km 或进入太空时卸载城市。
+  切换城市只替换叠加层，顶栏入口随已加载的城市计划更新。调试网格重建影像后，城市图层会自动恢复。
+  `cityMapRenderer.ts` 用相同的图形批次生成透明底图和 2048 × 2048 像素的占用遮罩。
+  图框覆盖街块、港口、村庄及计划指定的农田范围。图框外围的道路、水面和自然底色逐渐淡出，街区内保持原有颜色。
+  街块内的公园与生态地块允许自然植被生长，建筑、硬化地面、道路、桥梁、水体和农田阻挡自然散布。
+  `cityGround.ts` 在抽稀和生成阴影之前按落点过滤树木、树丛与地被。近景材质同步读取遮罩。
+  城市立体视图和探索器在农田轮廓内沿较长的坐标轴绘制耕作带与田埂。探索器在地面遮罩的
+  红色通道保留占用标记，用绿色通道区分农田与硬化地表，用蓝色通道记录耕作方向。
+  近景材质按该方向混合草皮与干草纹理，作物行接近像素尺度时渐隐。纹理分区不改变城市计划。
+  城市切换或卸载时，探索器清理旧批次并重新请求散布。
+
+  `exploreCityLayer.ts` 由 `exploreBuildings.ts` 按 768 米网格组织 Cesium 索引网格，
+  以便剔除视野外的批次。探索器采用建材配色，部分窗户在夜间变亮。
+  地形工作线程按行走采样所用的高程基准，批量采样建筑中心和包围盒四角。
+  檐口相对中心地面的高度由城市计划给出，地基延伸至五个采样点的最低点。入口按墙角高程调整。
+  地形细化后重新采样，只有高度变化达到 5 厘米时才重建体块。初次采样请求失败时使用
+  计划中的 `base_elevation_m`。这项显示调整不改写城市计划或地形网格。
+- **已知限制**：只有 `voronoi` 与 `planned_grid` 两种几何预设，均属于通用现代混合风格
+  （`urban_style = "modern_mixed"`），尚未实现中世纪/中国古代/近代等其他时代文化风格
+  的用地与建筑规则；路网加密为按面积优先的自上而下切分，尚未采用开顶点道路生长与环路
+  吸附；尚无风格参数覆盖输入与自定义模板。城市历史演化、城市级 Minecraft 导出与
+  统一水文适配层列为后续分期（见[城市街区生成提案](../../proposals/civilization/city-blocks.md)）。
+  区域道路按单瓦片内最低代价选线，近邻聚落知识仅用于决定城门方位，不跨瓦片联合规划；
+  河道来自单瓦片窗口水文，窗口边界截断上游汇水，统一水文到位后由同一适配层替换。

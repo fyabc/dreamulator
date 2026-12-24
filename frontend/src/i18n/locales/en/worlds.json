@@ -634,5 +634,12 @@
     "explore": "Explore example worlds",
     "exploreDesc": "Browse the maps, climate and seasons of existing worlds.",
     "continueLabel": "Continue with your last world"
+  },
+  "cityEntry": {
+    "title": "City blocks",
+    "subtitle": "Open generated 2D city plans and 3D building massing",
+    "all": "All cities",
+    "open": "View city plan",
+    "empty": "No city block plan generated yet."
   }
 }

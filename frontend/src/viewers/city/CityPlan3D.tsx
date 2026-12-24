@@ -1,0 +1,207 @@
+/** Three.js building viewer for one city-plan-v1 city. */
+
+import { useEffect, useRef } from 'react'
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import type { CityPlan } from '../../api/city'
+import {
+  DEFAULT_CITY_LAYERS,
+  cityPlanBounds,
+  renderCityPlanToCanvas,
+  squareBounds,
+} from './cityMapRenderer'
+import { BUILDING_SHELLS, buildingBatches, describeBuildings, type CityBuildingPose } from './cityBuildings'
+import { CITY_SURFACE_GLSL, createCityAtlas } from './cityFacades'
+
+function buildingMaterial(atlas: THREE.CanvasTexture) {
+  const material = new THREE.MeshLambertMaterial()
+  material.onBeforeCompile = shader => {
+    shader.uniforms.cityAtlas = { value: atlas }
+    shader.vertexShader = `
+      attribute vec3 aCityFace;
+      attribute vec3 aWall;
+      attribute vec3 aRoof;
+      attribute vec4 aCityDims;
+      varying vec3 vCityFace;
+      varying vec3 vCityTint;
+      varying vec4 vCityDims;
+    ` + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vCityFace = aCityFace;
+      vCityTint = aCityFace.z > 3.5 ? aRoof : aWall;
+      vCityDims = aCityDims;
+    `)
+    shader.fragmentShader = `
+      uniform sampler2D cityAtlas;
+      varying vec3 vCityFace;
+      varying vec3 vCityTint;
+      varying vec4 vCityDims;
+      ${CITY_SURFACE_GLSL}
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `
+      vec3 facade = citySurface(cityAtlas, vCityFace, vCityDims, vCityTint, 0., 0.);
+      diffuseColor.rgb = mix(pow((facade + .055) / 1.055, vec3(2.4)), facade / 12.92,
+        lessThanEqual(facade, vec3(.04045)));
+    `)
+  }
+  return material
+}
+
+function instances(poses: CityBuildingPose[], material: THREE.Material, centerX: number, centerY: number) {
+  const shell = BUILDING_SHELLS[poses[0].roof]
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(shell.positions.flat(), 3))
+  geometry.setAttribute('aCityFace', new THREE.Float32BufferAttribute(shell.faces.flat(), 3))
+  geometry.setIndex(shell.indices)
+  geometry.computeVertexNormals()
+  const wall = new Uint8Array(poses.length * 3)
+  const roof = new Uint8Array(poses.length * 3)
+  const dims = new Float32Array(poses.length * 4)
+  geometry.setAttribute('aWall', new THREE.InstancedBufferAttribute(wall, 3, true))
+  geometry.setAttribute('aRoof', new THREE.InstancedBufferAttribute(roof, 3, true))
+  geometry.setAttribute('aCityDims', new THREE.InstancedBufferAttribute(dims, 4))
+  const mesh = new THREE.InstancedMesh(geometry, material, poses.length)
+  mesh.castShadow = mesh.receiveShadow = true
+  // Plan east/north/up to Three.js east/up/south.
+  mesh.rotation.x = -Math.PI / 2
+  const dummy = new THREE.Object3D()
+  poses.forEach((pose, i) => {
+    dummy.position.set(pose.cx - centerX, pose.cy - centerY, 0)
+    dummy.rotation.z = pose.angle
+    dummy.scale.set(pose.length, pose.width, pose.height)
+    dummy.updateMatrix()
+    mesh.setMatrixAt(i, dummy.matrix)
+    wall.set(pose.wallColor, i * 3)
+    roof.set(pose.roofColor, i * 3)
+    dims.set(pose.layout, i * 4)
+  })
+  return mesh
+}
+
+export default function CityPlan3D({ plan, className }: { plan: CityPlan; className?: string }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const scene = new THREE.Scene()
+    scene.background = new THREE.Color('#dfe8ef')
+    const bounds = squareBounds(cityPlanBounds(plan))
+    const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, 100)
+    const centerX = (bounds.minX + bounds.maxX) / 2
+    const centerY = (bounds.minY + bounds.maxY) / 2
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.shadowMap.enabled = true
+    // Light and buildings stay fixed while orbiting.
+    renderer.shadowMap.autoUpdate = false
+    renderer.shadowMap.needsUpdate = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    container.appendChild(renderer.domElement)
+    renderer.domElement.style.display = 'block'
+    renderer.domElement.style.width = '100%'
+    renderer.domElement.style.height = '100%'
+
+    const camera = new THREE.PerspectiveCamera(45, 1, Math.max(span / 5000, 1), span * 8)
+    camera.position.set(span * 0.48, span * 0.42, span * 0.52)
+
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.target.set(0, 0, 0)
+    controls.enableDamping = true
+    controls.dampingFactor = 0.08
+    controls.maxPolarAngle = Math.PI * 0.48
+    controls.minDistance = Math.max(15, Math.min(span * 0.04, 50))
+    controls.maxDistance = span * 3.5
+    controls.update()
+
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.1)
+    scene.add(hemi)
+    const sun = new THREE.DirectionalLight(0xfff5df, 1.9)
+    sun.position.set(span * 0.55, span * 0.9, span * 0.35)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(2048, 2048)
+    sun.shadow.camera.left = -span * 0.65
+    sun.shadow.camera.right = span * 0.65
+    sun.shadow.camera.top = span * 0.65
+    sun.shadow.camera.bottom = -span * 0.65
+    sun.shadow.camera.near = 1
+    sun.shadow.camera.far = span * 3
+    sun.shadow.normalBias = 0.25
+    scene.add(sun)
+
+    const mapCanvas = renderCityPlanToCanvas(plan, { ...DEFAULT_CITY_LAYERS, buildings: false }, 2048)
+    const mapTexture = new THREE.CanvasTexture(mapCanvas)
+    mapTexture.colorSpace = THREE.SRGBColorSpace
+    mapTexture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8)
+    const groundGeometry = new THREE.PlaneGeometry(span, span)
+    const groundMaterial = new THREE.MeshLambertMaterial({ map: mapTexture })
+    const ground = new THREE.Mesh(groundGeometry, groundMaterial)
+    ground.rotation.x = -Math.PI / 2
+    ground.position.set(0, 0, 0)
+    ground.receiveShadow = true
+    scene.add(ground)
+    const backdropGeometry = new THREE.PlaneGeometry(span * 8, span * 8)
+    const backdropMaterial = new THREE.MeshLambertMaterial({ color: 0xceddb8 })
+    const backdrop = new THREE.Mesh(backdropGeometry, backdropMaterial)
+    backdrop.rotation.x = -Math.PI / 2
+    backdrop.position.y = -Math.max(span * 0.012, 2)
+    backdrop.receiveShadow = true
+    scene.add(backdrop)
+
+    const buildings = describeBuildings(plan, 'plan')
+    const atlas = new THREE.CanvasTexture(createCityAtlas())
+    atlas.generateMipmaps = false
+    atlas.minFilter = THREE.LinearFilter
+    const material = buildingMaterial(atlas)
+    for (const batch of buildingBatches(buildings, 1024)) {
+      const groups = new Map<CityBuildingPose['roof'], CityBuildingPose[]>()
+      for (const index of batch) {
+        const pose = buildings[index]
+        const group = groups.get(pose.roof)
+        if (group) group.push(pose)
+        else groups.set(pose.roof, [pose])
+      }
+      for (const group of groups.values()) scene.add(instances(group, material, centerX, centerY))
+    }
+
+    const resize = () => {
+      const width = Math.max(container.clientWidth, 1)
+      const height = Math.max(container.clientHeight, 1)
+      renderer.setSize(width, height, false)
+      camera.aspect = width / height
+      camera.updateProjectionMatrix()
+    }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(container)
+
+    let frame = 0
+    const animate = () => {
+      controls.update()
+      renderer.render(scene, camera)
+      frame = requestAnimationFrame(animate)
+    }
+    animate()
+
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      controls.dispose()
+      atlas.dispose()
+      material.dispose()
+      mapTexture.dispose()
+      groundMaterial.dispose()
+      backdropMaterial.dispose()
+      scene.traverse(object => {
+        if (object instanceof THREE.InstancedMesh) object.dispose()
+        if (object instanceof THREE.Mesh) object.geometry.dispose()
+      })
+      renderer.dispose()
+      if (renderer.domElement.parentElement === container) {
+        container.removeChild(renderer.domElement)
+      }
+    }
+  }, [plan])
+
+  return <div ref={containerRef} className={className ?? 'h-full w-full'} data-testid="city-plan-3d" />
+}

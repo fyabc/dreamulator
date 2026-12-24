@@ -10,7 +10,9 @@
  * overlay out beyond ~140 m so it costs nothing in the distance and never
  * fights the terrain mesh (no decal quads, no z-fighting, no patch edges).
  */
-import { Cartesian2, Material } from 'cesium'
+import type { ExploreRectangle } from './exploreTileProtocol'
+import { localLongitude } from './cityGround'
+import { Cartesian2, Cartesian4, Material, type Cartographic } from 'cesium'
 import detailLush from '../../assets/cover/detail_lush.webp'
 import detailDry from '../../assets/cover/detail_dry.webp'
 import detailForest from '../../assets/cover/detail_forest.webp'
@@ -158,12 +160,15 @@ uniform sampler2D detailRock;
 uniform sampler2D detailSnow;
 uniform sampler2D coverMaskA;
 uniform sampler2D coverMaskB;
+uniform sampler2D cityMask;
+uniform vec4 cityUV;
 // Camera map position modulo DETAIL_WRAP_M (Mercator x/y, metres) and the
 // camera geodetic lon/lat in radians. The detail layer adds the camera-relative
 // ground offset to this world-fixed anchor so the texture stays on the terrain
 // while keeping float precision at <= ~20 km instead of planetary scale.
 uniform vec2 u_anchorMeters;
-uniform vec2 u_camLatLon;
+// xy = camera lon/lat, zw = radians per metre east/north.
+uniform vec4 u_cameraGeo;
 
 czm_material czm_getMaterial(czm_materialInput materialInput)
 {
@@ -172,16 +177,53 @@ czm_material czm_getMaterial(czm_materialInput materialInput)
     material.alpha = 0.0;
 
     float dist = length(materialInput.positionToEyeEC);
-    if (dist > 150.0 || materialInput.waterMask > 0.5) {
-        return material;
-    }
+    if (dist > 150.0) return material;
+#ifdef HAS_WATER_MASK
+    // The mask encodes reflection strength. Even a low value is shallow
+    // water, and dry tiles may have no mask texture at all.
+    if (materialInput.waterMask > 0.0) return material;
+#endif
 
     vec3 rel = mat3(czm_inverseView) * (-materialInput.positionToEyeEC);
-    vec3 worldPos = (czm_inverseView * vec4(-materialInput.positionToEyeEC, 1.0)).xyz;
-    vec3 n = normalize(worldPos);
-    float lon = atan(n.y, n.x);
-    float lat = asin(clamp(n.z, -1.0, 1.0));
-    vec2 maskUV = vec2((lon + czm_pi) / czm_twoPi, (lat + czm_pi * 0.5) / czm_pi);
+    // Project short camera-relative vectors. Inverse trig on absolute
+    // planet coordinates can move a fragment hundreds of metres on ANGLE.
+    float camLon = u_cameraGeo.x;
+    float camLat = u_cameraGeo.y;
+    vec3 east = vec3(-sin(camLon), cos(camLon), 0.0);
+    vec3 north = vec3(-sin(camLat) * cos(camLon), -sin(camLat) * sin(camLon), cos(camLat));
+    vec2 metres = vec2(dot(rel, east), dot(rel, north));
+    vec2 deltaRad = metres * u_cameraGeo.zw;
+    vec2 local = u_anchorMeters + metres / max(0.1, cos(camLat));
+
+    if (cityUV.z > 0.0) {
+        // Cesium flips the canvas on upload. UV increases east and north.
+        vec2 uv = cityUV.xy + deltaRad * cityUV.zw;
+        if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
+            vec4 mask = texture(cityMask, uv);
+            if (mask.r * mask.a >= 0.5) {
+                // Field texels retain occupancy but have zero green. Rows
+                // stay world anchored and fade before they alias at grazing angles.
+                if (mask.g < 0.5) {
+                    float across = mask.b > 0.5 ? local.y : local.x;
+                    float row = across / 0.8;
+                    float contrast = 1.0 - smoothstep(0.18, 0.48, fwidth(row));
+                    vec3 leaf = texture(detailLush, fract(local / 2.4)).rgb;
+                    vec3 straw = texture(detailDry, fract(local / 2.8)).rgb;
+                    float grain = texture(detailDry, fract(local / 9.5)).g;
+                    float edge = abs(fract(row) - 0.5) + (leaf.g - 0.5) * 0.32 + (grain - 0.5) * 0.2;
+                    float furrow = smoothstep(0.21, 0.43, edge);
+                    float soil = mix(0.32, furrow, contrast);
+                    material.diffuse = czm_gammaCorrect(mix(leaf * vec3(1.24, 1.19, 0.88),
+                        straw * vec3(0.83, 0.72, 0.56), soil));
+                    material.diffuse *= 0.64 + 0.72 * grain;
+                    material.alpha = 0.74 * (1.0 - smoothstep(32.0, 125.0, dist));
+                }
+                return material;
+            }
+        }
+    }
+    vec2 geo = u_cameraGeo.xy + deltaRad;
+    vec2 maskUV = vec2(fract(geo.x / czm_twoPi + 0.5), clamp(geo.y / czm_pi + 0.5, 0.0, 1.0));
 
     vec3 wa = texture(coverMaskA, maskUV).rgb;
     vec3 wb = texture(coverMaskB, maskUV).rgb;
@@ -201,18 +243,6 @@ czm_material czm_getMaterial(czm_materialInput materialInput)
     if (alpha < 0.01) {
         return material;
     }
-
-    // World-anchored camera-relative tangent coordinates: rel is the fragment
-    // minus camera in world axes; projecting it onto the camera's local east /
-    // north directions and adding the camera's own map anchor yields a stable
-    // world-fixed position. Mercator scales both local axes by 1/cos(lat), so
-    // the detail pattern remains isotropic (and wraps seamlessly at the
-    // common texture period because u_anchorMeters is reduced modulo it).
-    float camLat = u_camLatLon.y;
-    float camLon = u_camLatLon.x;
-    vec3 east = vec3(-sin(camLon), cos(camLon), 0.0);
-    vec3 north = vec3(-sin(camLat) * cos(camLon), -sin(camLat) * sin(camLon), cos(camLat));
-    vec2 local = u_anchorMeters + vec2(dot(rel, east), dot(rel, north)) / max(0.1, cos(camLat));
 
     vec3 color = vec3(0.0);
     if (wa.r > 0.01) {
@@ -259,10 +289,11 @@ const MAX_MERCATOR_LAT_RAD = 1.478 // ~84.7 deg; keeps the Mercator anchor finit
  *  float32 resolution at ground level. */
 export function updateGroundDetailCamera(
   material: Material,
-  lonRad: number,
-  latRad: number,
+  camera: Pick<Cartographic, 'longitude' | 'latitude' | 'height'>,
   radiusMeters: number,
+  rect?: ExploreRectangle,
 ): void {
+  const { longitude: lonRad, latitude: latRad, height } = camera
   const lonM = lonRad * radiusMeters
   const clampedLat = Math.max(-MAX_MERCATOR_LAT_RAD, Math.min(MAX_MERCATOR_LAT_RAD, latRad))
   const mercY = radiusMeters * Math.log(Math.tan(Math.PI / 4 + clampedLat / 2))
@@ -270,9 +301,24 @@ export function updateGroundDetailCamera(
   const anchor = material.uniforms.u_anchorMeters as Cartesian2
   anchor.x = wrap(lonM)
   anchor.y = wrap(mercY)
-  const cam = material.uniforms.u_camLatLon as Cartesian2
+  const cam = material.uniforms.u_cameraGeo as Cartesian4
+  const inverseRadius = 1 / Math.max(1, radiusMeters + height)
   cam.x = lonRad
   cam.y = latRad
+  cam.z = inverseRadius / Math.max(1e-8, Math.cos(latRad))
+  cam.w = inverseRadius
+
+  // Subtract the mask origin before rounding to float32. The camera may
+  // be outside the city while visible fragments are still inside.
+  const uv = material.uniforms.cityUV as Cartesian4
+  if (!rect) {
+    uv.x = uv.y = uv.z = uv.w = 0
+    return
+  }
+  uv.z = 1 / localLongitude(rect.east, rect.west)
+  uv.w = 1 / (rect.north - rect.south)
+  uv.x = localLongitude(lonRad, rect.west) * uv.z
+  uv.y = (latRad - rect.south) * uv.w
 }
 
 /** Creates the Cesium globe material overlay (caller assigns to globe.material
@@ -295,8 +341,10 @@ export function createGroundDetailMaterial(masks: GroundDetailMasks): Material {
         detailSnow: detailSnow as string,
         coverMaskA: Material.DefaultImageId,
         coverMaskB: Material.DefaultImageId,
+        cityMask: Material.DefaultImageId,
+        cityUV: new Cartesian4(),
         u_anchorMeters: new Cartesian2(0, 0),
-        u_camLatLon: new Cartesian2(0, 0),
+        u_cameraGeo: new Cartesian4(),
       },
       source: GROUND_DETAIL_GLSL,
     },
@@ -304,4 +352,8 @@ export function createGroundDetailMaterial(masks: GroundDetailMasks): Material {
   material.uniforms.coverMaskA = masks.maskA as unknown as string
   material.uniforms.coverMaskB = masks.maskB as unknown as string
   return material
+}
+
+export function setCityGroundMask(material: Material, mask?: HTMLCanvasElement) {
+  material.uniforms.cityMask = (mask ?? Material.DefaultImageId) as string
 }

@@ -9,6 +9,7 @@ import { formatRadius, formatMass } from '../viewers/utils/scale'
 import NarratorPanel from '../components/NarratorPanel'
 import LayerDocuments from '../components/LayerDocuments'
 import CivMapEntry from '../components/civmap/CivMapEntry'
+import WorldCityEntry from '../components/world/WorldCityEntry'
 import LayerTabSection from '../components/world/LayerTabSection'
 import TemperatureTrialEntry from '../components/world/TemperatureTrialEntry'
 import WorldBuildPanel from '../components/world/WorldBuildPanel'
@@ -373,6 +374,8 @@ export default function WorldDetail() {
                     </div>
                   </dl>
                 </section>
+
+                {worldName && !localWorld && <WorldCityEntry world={worldName} branch={selectedBranch} />}
 
                 {localWorld && <section className="glass-panel p-4 sm:p-6" aria-labelledby="world-layer-status">
                   <h2 id="world-layer-status" className="mb-3 text-xl font-semibold text-neon-cyan">{t('browserOverview.layers')}</h2>

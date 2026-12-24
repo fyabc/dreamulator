@@ -24,6 +24,7 @@ import { browserBuildClimateSource, browserTrialSource, type BrowserTrialManifes
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
+import type { CityCatalog, CityPlan } from './city'
 import type { GalaxyNeighborhood } from './client'
 import { readTerrainWaterIndex, readTerrainWaterWindow } from './terrainWater'
 
@@ -711,6 +712,24 @@ export const staticApi = {
       return file ? JSON.parse(await file.text()) as SettlementDocument : null
     }
     return fetchBranchAwareJson<SettlementDocument>(name, branch, '/settlements.json', '/settlements.json')
+  },
+  getCities: async (name: string, branch?: string | null): Promise<CityCatalog> => {
+    const project = await browserProject(name)
+    if (project) return { schema: 'city-catalog-v1', cities: [] }
+    const data = await fetchBranchAwareJson<CityCatalog>(
+      name, branch, '/cities.json', '/cities.json',
+    )
+    return data ?? { schema: 'city-catalog-v1', cities: [] }
+  },
+  getCityPlan: async (
+    name: string,
+    settlementKey: string,
+    branch?: string | null,
+  ): Promise<CityPlan | null> => {
+    const project = await browserProject(name)
+    if (project) return null
+    const path = `/cities/${encodeURIComponent(settlementKey)}.json`
+    return fetchBranchAwareJson<CityPlan>(name, branch, path, path)
   },
 
   // Branches

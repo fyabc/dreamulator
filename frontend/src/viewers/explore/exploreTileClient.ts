@@ -6,7 +6,7 @@
 
 import type { PaletteTables } from '../map/surfaceComposer'
 import type {
-  ExploreInitMessage, ExplorePlaceProbe, ExplorePlaceProbeJob, ExploreTileMessage, ExploreTileStats,
+  ExploreInitMessage, ExploreRectangle, ExplorePlaceProbe, ExplorePlaceProbeJob, ExploreTileMessage, ExploreTileStats,
   ExploreWorkerReply, VegetationScatterJob,
 } from './exploreTileProtocol'
 
@@ -87,13 +87,17 @@ export class ExploreTileClient {
     this.worker.postMessage({ type: 'init', ...init })
   }
 
-  private request(kind: 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover' | 'probe', job: object): Promise<ArrayBuffer> {
+  private request(kind: 'cityHeights' | 'heights' | 'imagery' | 'terrainMesh' | 'vegetation' | 'cover' | 'probe', job: object): Promise<ArrayBuffer> {
     if (this.disposed) return Promise.reject(new Error('explore tile client disposed'))
     const id = this.nextId++
     return new Promise<ArrayBuffer>((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
       this.worker.postMessage({ type: kind, id, ...job })
     })
+  }
+
+  async cityHeights({ west, east, north, south }: ExploreRectangle, points: Float64Array): Promise<Float32Array> {
+    return new Float32Array(await this.request('cityHeights', { west, east, north, south, points }))
   }
 
   async heights(job: TileJob): Promise<Float32Array> {

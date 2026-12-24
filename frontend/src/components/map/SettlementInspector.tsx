@@ -1,6 +1,7 @@
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
-import { settlementDisplayName } from '../../api/settlements'
+import { settlementDisplayName, settlementUrlKey } from '../../api/settlements'
 import { CoordinateFields, FieldGroup, FieldValue } from './MapInspectorFields'
 
 function formatNumber(value: number | null | undefined, digits = 0): string {
@@ -20,11 +21,17 @@ export default function SettlementInspector({
   document,
   onClose,
   onSelectCell,
+  worldName,
+  planet,
+  branch,
 }: {
   record: SettlementRecord
   document: SettlementDocument
   onClose?: () => void
   onSelectCell?: (cellId: number) => void
+  worldName?: string
+  planet?: string
+  branch?: string | null
 }) {
   const { t } = useTranslation('map')
   const name = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
@@ -56,6 +63,23 @@ export default function SettlementInspector({
           </button>
         )}
       </div>
+
+      {worldName && (record.tier === 'city' || record.tier === 'metropolis') && (() => {
+        const params = new URLSearchParams()
+        if (planet) params.set('planet', planet)
+        if (branch) params.set('branch', branch)
+        const query = params.toString()
+        const to = `/worlds/${encodeURIComponent(worldName)}/city/${encodeURIComponent(settlementUrlKey(record.id))}${query ? `?${query}` : ''}`
+        return (
+          <Link
+            to={to}
+            className="block rounded border border-neon-cyan/50 px-2 py-1 text-center text-xs text-neon-cyan hover:bg-neon-cyan/10"
+            data-testid="settlement-city-link"
+          >
+            {t('city.viewCity')}
+          </Link>
+        )
+      })()}
 
       <FieldGroup icon="worlds" label={t('settlement.overview')} alwaysOpen>
         <FieldValue label={t('settlement.tier')}>{t(`settlement.tierLabel.${record.tier}`)}</FieldValue>

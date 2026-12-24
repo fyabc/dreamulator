@@ -758,10 +758,20 @@ def render_city_map(
     port_facilities = port_section.get("facilities", []) if isinstance(port_section, dict) else []
     all_river_segments, all_river_widths = _river_segments(plan)
 
+    lake_records = hydrology.get("lakes", {}).get("polygons", [])
+    if not isinstance(lake_records, list):
+        lake_records = []
+    ocean_records = hydrology.get("ocean", {}).get("polygons", [])
+    if not isinstance(ocean_records, list):
+        ocean_records = []
+    water_polygon_records = [*ocean_records, *lake_records]
     all_xy: list[np.ndarray] = []
     for ring in block_polys:
         if ring:
             all_xy.append(np.asarray(ring, dtype=np.float64))
+    for water in water_polygon_records:
+        if isinstance(water, dict) and water.get("exterior"):
+            all_xy.append(np.asarray(water["exterior"], dtype=np.float64))
     for facility in port_facilities:
         ring = facility.get("polygon", []) if isinstance(facility, dict) else []
         if ring:
@@ -1093,6 +1103,33 @@ def render_city_map(
                 zorder=z_base + 0.1,
             )
         )
+
+    if water_polygon_records:
+        from matplotlib.patches import PathPatch
+
+        for lake in water_polygon_records:
+            if not isinstance(lake, dict):
+                continue
+            exterior = lake.get("exterior")
+            if not isinstance(exterior, list) or len(exterior) < 3:
+                continue
+            holes = lake.get("holes", [])
+            if not isinstance(holes, list):
+                holes = []
+            path = _context_path(exterior, holes)
+            ax.add_patch(
+                PathPatch(
+                    path,
+                    facecolor=map_style.river_fill,
+                    edgecolor=(
+                        map_style.river_edge
+                        if map_style.river_edge is not None
+                        else map_style.river_fill
+                    ),
+                    linewidth=0.45,
+                    zorder=4.2,
+                )
+            )
 
     if len(river_segments):
         river_lw = [max(w * pts_per_m, 0.35) for w in river_widths]

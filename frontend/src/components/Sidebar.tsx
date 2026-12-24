@@ -29,6 +29,7 @@ interface NavigationItem {
   label: string
   icon: AtlasIconName
   matchMap?: boolean
+  matchPrefix?: boolean
   tab?: string
   iconOnly?: boolean
   onClick?: () => void
@@ -157,6 +158,10 @@ export default function Sidebar({
       path: `/packs?${regionParams.toString()}`,
       label: t('nav.regionMap'), icon: 'layers' as const,
     }] : []),
+    ...(scope && !scope.browserWorld ? [{
+      path: `${worldPath}/city${branchQuery}`,
+      label: t('nav.city'), icon: 'city' as const, matchPrefix: true,
+    }] : []),
     // The explore view (successor of local 3D) is a step of the zoom chain; it
     // needs a planet and carries the current continuous camera state.
     ...((!scope.browserWorld || browserHasMap) && explorePlanet ? [{
@@ -197,6 +202,7 @@ export default function Sidebar({
     const path = item.path.split('?')[0]
     const isActive = (location.pathname === path && (!item.tab || item.tab === detailTab)) || (item.matchMap
       && /\/worlds\/[^/]+\/(?:globe|map)(?:\/|$)/.test(location.pathname))
+      || (item.matchPrefix && (location.pathname === path || location.pathname.startsWith(`${path}/`)))
     return (
       <Link
         key={item.path}

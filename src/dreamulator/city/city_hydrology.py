@@ -244,8 +244,200 @@ def smooth_river_centerline(
     return pts, w
 
 
+def _chaikin_closed(points: Any, iterations: int = 2) -> Any:
+    """Closed Chaikin corner cutting for polygon rings (removes grid stair-steps)."""
+    pts = np.asarray(points, dtype=np.float64)
+    if len(pts) > 1 and np.allclose(pts[0], pts[-1]):
+        pts = pts[:-1]
+    for _ in range(iterations):
+        if len(pts) < 3:
+            break
+        nxt = np.empty((len(pts) * 2, 2), dtype=np.float64)
+        rolled = np.roll(pts, -1, axis=0)
+        nxt[0::2] = pts * 0.75 + rolled * 0.25
+        nxt[1::2] = pts * 0.25 + rolled * 0.75
+        pts = nxt
+    return pts
+
+
+def vectorize_lakes(
+    frame: TileFrame,
+    chyd: CityHydrology,
+    *,
+    simplify_tolerance_m: float | None = None,
+) -> list[dict[str, Any]]:
+    """Vectorize each connected lake component into smoothed local-metre polygons.
+
+    Cell squares are unioned per connected component (so holes and multi-part
+    lakes survive), simplified in pixel space and converted to the tile-centre
+    metre frame used by the rest of the city plan.  Coordinates are returned in
+    tile-local metres; callers subtract the city anchor for plan-relative rings.
+    """
+    lakes = chyd.region.lakes.astype(bool)
+    if not lakes.any():
+        return []
+    from shapely.geometry import Polygon, box  # type: ignore[import-untyped]
+    from shapely.ops import unary_union  # type: ignore[import-untyped]
+
+    labels, count = label(lakes)
+    tolerance_m = (
+        frame.dx_m * 0.75 if simplify_tolerance_m is None else max(simplify_tolerance_m, 0.0)
+    )
+    tolerance_px = tolerance_m / frame.dx_m
+    records: list[dict[str, Any]] = []
+    for component in range(1, count + 1):
+        rows, cols = np.nonzero(labels == component)
+        if rows.size == 0:
+            continue
+        cells = [
+            box(float(col) - 0.5, float(row) - 0.5, float(col) + 0.5, float(row) + 0.5)
+            for row, col in zip(rows.tolist(), cols.tolist(), strict=True)
+        ]
+        geometry = unary_union(cells)
+        if tolerance_px > 0.0:
+            geometry = geometry.simplify(tolerance_px, preserve_topology=True)
+        polygons = [geometry] if geometry.geom_type == "Polygon" else list(geometry.geoms)
+        for polygon in polygons:
+            if not isinstance(polygon, Polygon) or polygon.is_empty or polygon.area <= 0.0:
+                continue
+
+            def ring_m(coords: Any) -> list[list[float]]:
+                arr = np.asarray(coords, dtype=np.float64)
+                xs, ys = frame.px_to_local(arr[:, 0], arr[:, 1])
+                x_arr = np.asarray(xs, dtype=np.float64)
+                y_arr = np.asarray(ys, dtype=np.float64)
+                raw = [
+                    [float(x), float(y)]
+                    for x, y in zip(x_arr.tolist(), y_arr.tolist(), strict=True)
+                ]
+                smoothed = _chaikin_closed(raw, iterations=2)
+                return [[float(x), float(y)] for x, y in smoothed.tolist()]
+
+            exterior = ring_m(polygon.exterior.coords)
+            if len(exterior) < 3:
+                continue
+            holes = []
+            for interior in polygon.interiors:
+                ring = ring_m(interior.coords)
+                if len(ring) >= 3:
+                    holes.append(ring)
+            area_m2 = float(polygon.area) * frame.dx_m * frame.dx_m
+            records.append(
+                {
+                    "area_m2": area_m2,
+                    "exterior": exterior,
+                    "holes": holes,
+                }
+            )
+    records.sort(key=lambda item: float(item["area_m2"]), reverse=True)
+    out: list[dict[str, Any]] = []
+    for index, record in enumerate(records):
+        out.append(
+            {
+                "id": f"lake_{index:02d}",
+                "area_m2": round(float(record["area_m2"]), 1),
+                "exterior": record["exterior"],
+                "holes": record["holes"],
+            }
+        )
+    return out
+
+
+def vectorize_ocean(
+    frame: TileFrame,
+    chyd: CityHydrology,
+    *,
+    clip_box_px: tuple[float, float, float, float] | None = None,
+    simplify_tolerance_m: float | None = None,
+) -> list[dict[str, Any]]:
+    """Vectorize the connected ocean mask into simplified local-metre polygons.
+
+    Runs of ocean cells are merged per row before unioning, so a coastal tile
+    (hundreds of thousands of sea cells) stays fast.  ``clip_box_px`` limits
+    the result to a pixel-space box (``min_col, min_row, max_col, max_row``);
+    the returned rings use tile-local metres like :func:`vectorize_lakes`.
+    """
+    ocean = ocean_water_mask(np.asarray(frame.elevation_m, dtype=np.float64))
+    if not ocean.any():
+        return []
+    from shapely.geometry import Polygon, box
+    from shapely.ops import unary_union
+
+    if clip_box_px is not None:
+        min_c, min_r, max_c, max_r = clip_box_px
+        rows = np.arange(frame.height, dtype=np.float64)
+        cols = np.arange(frame.width, dtype=np.float64)
+        ocean = ocean & ((rows[:, None] >= min_r) & (rows[:, None] <= max_r))
+        ocean = ocean & ((cols[None, :] >= min_c) & (cols[None, :] <= max_c))
+        if not ocean.any():
+            return []
+    runs: list[Any] = []
+    for row in range(frame.height):
+        row_mask = ocean[row]
+        if not row_mask.any():
+            continue
+        padded = np.concatenate(([False], row_mask, [False]))
+        changes = np.flatnonzero(padded[1:] != padded[:-1])
+        for start, stop in zip(changes[0::2].tolist(), changes[1::2].tolist(), strict=True):
+            runs.append(
+                box(float(start) - 0.5, float(row) - 0.5, float(stop) - 0.5, float(row) + 0.5)
+            )
+    if not runs:
+        return []
+    geometry = unary_union(runs)
+    if clip_box_px is not None:
+        min_c, min_r, max_c, max_r = clip_box_px
+        geometry = geometry.intersection(
+            box(float(min_c) - 0.5, float(min_r) - 0.5, float(max_c) + 0.5, float(max_r) + 0.5)
+        )
+    tolerance_m = (
+        frame.dx_m * 0.75 if simplify_tolerance_m is None else max(simplify_tolerance_m, 0.0)
+    )
+    tolerance_px = tolerance_m / frame.dx_m
+    if tolerance_px > 0.0 and not geometry.is_empty:
+        geometry = geometry.simplify(tolerance_px, preserve_topology=True)
+    polygons = (
+        [geometry] if geometry.geom_type == "Polygon" else list(getattr(geometry, "geoms", []))
+    )
+    records: list[tuple[float, list[list[float]], list[list[list[float]]]]] = []
+    for polygon in polygons:
+        if not isinstance(polygon, Polygon) or polygon.is_empty or polygon.area <= 0.0:
+            continue
+
+        def ring_m(coords: Any) -> list[list[float]]:
+            arr = np.asarray(coords, dtype=np.float64)
+            xs, ys = frame.px_to_local(arr[:, 0], arr[:, 1])
+            x_arr = np.asarray(xs, dtype=np.float64)
+            y_arr = np.asarray(ys, dtype=np.float64)
+            raw = [
+                [float(x), float(y)] for x, y in zip(x_arr.tolist(), y_arr.tolist(), strict=True)
+            ]
+            smoothed = _chaikin_closed(raw, iterations=2)
+            return [[float(x), float(y)] for x, y in smoothed.tolist()]
+
+        exterior = ring_m(polygon.exterior.coords)
+        if len(exterior) < 3:
+            continue
+        holes = []
+        for interior in polygon.interiors:
+            ring = ring_m(interior.coords)
+            if len(ring) >= 3:
+                holes.append(ring)
+        records.append((float(polygon.area) * frame.dx_m * frame.dx_m, exterior, holes))
+    records.sort(key=lambda item: item[0], reverse=True)
+    return [
+        {
+            "id": f"ocean_{index:02d}",
+            "area_m2": round(area_m2, 1),
+            "exterior": exterior,
+            "holes": holes,
+        }
+        for index, (area_m2, exterior, holes) in enumerate(records)
+    ]
+
+
 def lake_summary(chyd: CityHydrology, dx_m: float) -> dict[str, Any]:
-    """Compact summary of lake coverage in the tile (polygons come later)."""
+    """Compact summary of lake coverage in the tile (polygons merged separately)."""
     lakes = chyd.region.lakes.astype(bool)
     cells = int(lakes.sum())
     area_km2 = cells * (dx_m / 1000.0) ** 2

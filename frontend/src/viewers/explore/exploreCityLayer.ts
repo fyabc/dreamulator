@@ -1,0 +1,149 @@
+/** City plan overlay for the seamless explorer: draped plan imagery plus 3D buildings. */
+
+import {
+  Primitive, Rectangle, SingleTileImageryProvider,
+  type ImageryLayer, type Viewer,
+} from 'cesium'
+import type { CityPlan } from '../../api/city'
+import { buildingBatches, describeBuildings } from '../city/cityBuildings'
+import { renderCityGround } from '../city/cityMapRenderer'
+import { createBuildingAppearance, makeBuildingChunk } from './exploreBuildings'
+import type { CityOccupancy } from './cityGround'
+import type { ExploreTileClient } from './exploreTileClient'
+
+export interface CityGeoAnchor {
+  lat: number
+  lon: number
+}
+
+/** Convert plan-local metres (x east, y north) around the city anchor to lon/lat. */
+export function localMetersToLonLat(
+  anchor: CityGeoAnchor,
+  x_m: number,
+  y_m: number,
+  radiusKm: number,
+): [number, number] {
+  const radiusM = Math.max(radiusKm, 1) * 1000
+  const lat = anchor.lat + (y_m / radiusM) * (180 / Math.PI)
+  const latRad = ((anchor.lat + lat) / 2) * (Math.PI / 180)
+  const metersPerDegLon = Math.max((Math.PI / 180) * radiusM * Math.cos(latRad), 1e-3)
+  const lon = anchor.lon + x_m / metersPerDegLon
+  return [lon, lat]
+}
+
+export interface ExploreCityLayerHandle {
+  dispose: () => void
+  refreshHeights: () => void
+  ground: CityOccupancy
+  mask: HTMLCanvasElement
+}
+
+export function createExploreCityLayer(
+  viewer: Viewer,
+  plan: CityPlan,
+  radiusKm: number,
+  client: ExploreTileClient,
+): ExploreCityLayerHandle {
+  const scene = viewer.scene
+  const ellipsoid = scene.globe.ellipsoid
+  const anchor: CityGeoAnchor = {
+    lat: Number(plan.anchor?.lat) || 0,
+    lon: Number(plan.anchor?.lon) || 0,
+  }
+  const primitives: Primitive[] = []
+  let disposed = false
+
+  const { bounds, image: textureCanvas, mask, occupancy } = renderCityGround(plan)
+  const [west, south] = localMetersToLonLat(anchor, bounds.minX, bounds.minY, radiusKm)
+  const [east, north] = localMetersToLonLat(anchor, bounds.maxX, bounds.maxY, radiusKm)
+  const rectangle = Rectangle.fromDegrees(west, south, east, north)
+  const provider = new SingleTileImageryProvider({
+    url: textureCanvas.toDataURL('image/png'),
+    rectangle,
+    tileWidth: textureCanvas.width,
+    tileHeight: textureCanvas.height,
+    ellipsoid,
+  })
+  let imageryLayer: ImageryLayer | null = viewer.imageryLayers.addImageryProvider(provider)
+  let reAddTimer: number | null = null
+  const onLayerRemoved = (removed: ImageryLayer) => {
+    if (disposed || removed !== imageryLayer) return
+    if (reAddTimer !== null) window.clearTimeout(reAddTimer)
+    reAddTimer = window.setTimeout(() => {
+      reAddTimer = null
+      if (disposed || viewer.isDestroyed()) return
+      imageryLayer = viewer.imageryLayers.addImageryProvider(provider)
+    }, 0)
+  }
+  // The viewer may already be destroyed when the city overlay unmounts.
+  const unsubscribe = viewer.imageryLayers.layerRemoved.addEventListener(onLayerRemoved)
+
+  const poses = describeBuildings(plan, 'explorer')
+  const batches = Array.from(buildingBatches(poses, 768))
+  const appearance = createBuildingAppearance()
+  // One worker round trip for all centres and corners. Keep the current
+  // primitive until a changed terrain field actually requires replacement.
+  const points = new Float64Array(poses.length * 10)
+  poses.forEach(({ cx, cy, angle, length, width }, index) => {
+    const ca = Math.cos(angle), sa = Math.sin(angle)
+    const offset = index * 10
+    points.set(localMetersToLonLat(anchor, cx, cy, radiusKm), offset)
+    for (let i = 0; i < 4; i++) {
+      const x = i & 1 ? length / 2 : -length / 2
+      const y = i & 2 ? width / 2 : -width / 2
+      points.set(localMetersToLonLat(anchor, cx + ca * x - sa * y, cy + sa * x + ca * y, radiusKm), offset + 2 + i * 2)
+    }
+  })
+  let previous: Float32Array | undefined
+  let revision = 0
+  const placeBuildings = (samples?: Float32Array) => {
+    if (disposed || scene.isDestroyed()) return
+    const last = previous
+    if (last && samples?.every((h, i) => Math.abs(h - last[i]) < 0.05)) return
+    previous = samples
+    for (const primitive of primitives) scene.primitives.remove(primitive)
+    primitives.length = 0
+    for (const batch of batches) {
+      const geometry = makeBuildingChunk(batch, poses, points, samples, ellipsoid)
+      const primitive = new Primitive({
+        geometryInstances: geometry,
+        appearance,
+        asynchronous: false,
+        allowPicking: false,
+        compressVertices: false,
+      })
+      scene.primitives.add(primitive)
+      primitives.push(primitive)
+    }
+  }
+  const refreshHeights = () => {
+    if (!poses.length || disposed) return
+    const request = ++revision
+    void client.cityHeights(rectangle, points).then(samples => {
+      if (request === revision) placeBuildings(samples)
+    }, () => {
+      if (request === revision && !primitives.length) placeBuildings()
+    })
+  }
+  refreshHeights()
+
+  return {
+    refreshHeights,
+    ground: { rectangle, size: mask.width, occupancy },
+    mask,
+    dispose: () => {
+      if (disposed) return
+      disposed = true
+      if (reAddTimer !== null) window.clearTimeout(reAddTimer)
+      unsubscribe()
+      if (imageryLayer && !viewer.isDestroyed() && viewer.imageryLayers.contains(imageryLayer)) {
+        viewer.imageryLayers.remove(imageryLayer, true)
+      }
+      imageryLayer = null
+      if (!scene.isDestroyed()) {
+        for (const primitive of primitives) scene.primitives.remove(primitive)
+      }
+      appearance.material.destroy()
+    },
+  }
+}

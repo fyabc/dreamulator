@@ -186,7 +186,7 @@ export class ExploreCameraController {
   private baseFov = CesiumMath.toRadians(60)
   private keys = new Set<string>()
   private drag: { button: number; pan: boolean; lx: number; ly: number } | null = null
-  private forceGround = false
+  private groundEntryPending = false
   /** Whether obs holds a real observer anchor (set by ground/fly/orbit, cleared
    *  by a space jump); lets orbit and space keep the same observer. */
   private hasObserver = false
@@ -300,8 +300,15 @@ export class ExploreCameraController {
     return this.flight !== null
   }
 
-  setForceGround(on: boolean): void {
-    this.forceGround = on
+  /** A landing can have a valid terrain sample while the eye is still
+   *  interpolating from its previous position below that surface. */
+  get blending(): boolean {
+    return this.blendFrom !== null
+  }
+
+  /** Resolve the deep link once, after any shader warm-up has restored the camera. */
+  requestGroundEntry(): void {
+    this.groundEntryPending = true
   }
 
   /** The planet's custom ellipsoid. Every fromDegrees/fromRadians must use it. */
@@ -805,7 +812,8 @@ export class ExploreCameraController {
     const height = camera.positionCartographic.height
     const flyAgl = this.obs.elevM - this.obs.surfaceM
     const orbitAgl = this.orbit ? this.orbit.radius * Math.sin(this.orbit.elevation) : 0
-    if (this.forceGround) {
+    if (this.groundEntryPending) {
+      this.groundEntryPending = false
       if (this.regime !== 'ground') this.enterGround(this.regime)
     } else if (locked) { /* keep commanded regime while a placement/flight settles */ }
     else if (this.regime === 'space') {

@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
 import pytest
 from shapely.geometry import LineString
 
+from dreamulator.city import plan as city_plan
 from dreamulator.city.city_hydrology import (
     CityHydrology,
     hydraulic_width_m,
     smooth_river_centerline,
+    vectorize_lakes,
+    vectorize_ocean,
     vectorize_rivers,
 )
 from dreamulator.city.frame import SmoothElevation, TileFrame, TileRef
@@ -102,6 +107,27 @@ def _fake_hydrology(frame: TileFrame) -> CityHydrology:
         shore_is_lake=lakes,
         km_per_px=frame.dx_m / 1000.0,
     )
+
+
+def test_preview_digest_includes_hydrology_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    frame = _frame()
+    lat, lon = frame.px_to_latlon(70.0, 64.0)
+    settlement = {
+        "id": "civ/settlement/000070",
+        "tier": "city",
+        "population": 6000,
+        "functions": ["farm"],
+        "site": {"lat": lat, "lon": lon},
+    }
+    monkeypatch.setattr(city_plan, "tile_ref_for_site", lambda *a, **kw: frame.ref)
+    monkeypatch.setattr(TileFrame, "load", lambda ref: frame)
+    monkeypatch.setattr(city_plan, "sample_tile_climate", lambda *a: (None, None))
+    monkeypatch.setattr(city_plan, "compute_city_hydrology", lambda f, **kw: _fake_hydrology(f))
+    plan = build_city_plan(tmp_path, settlement, local_preview=True, style_name="planned_grid")
+    assert plan["hydrology"]["source"] == "local-preview"
+    digest = plan.pop("content_sha256")
+    payload = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    assert digest == hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def test_frame_coordinate_roundtrips() -> None:
@@ -512,3 +538,39 @@ def test_rural_transition_parameter_validation() -> None:
         rural_transition=0.8,
     )
     assert plan["recipe"]["rural_transition"] == 0.8
+
+
+def test_vectorize_lakes_builds_local_metre_rings() -> None:
+    frame = _frame((64, 64))
+    chyd = _fake_hydrology(frame)
+    chyd.region.lakes[10:14, 10:14] = True
+    lakes = vectorize_lakes(frame, chyd)
+    assert len(lakes) == 1
+    lake = lakes[0]
+    assert lake["id"] == "lake_00"
+    assert lake["area_m2"] == pytest.approx(16 * DX_M * DX_M, rel=0.02)
+    ring = np.asarray(lake["exterior"], dtype=np.float64)
+    assert len(ring) >= 4
+    assert ring[:, 0].min() < frame.px_to_local(10.0, 10.0)[0]
+    assert ring[:, 0].max() > frame.px_to_local(13.0, 13.0)[0]
+    assert lake["holes"] == []
+
+
+def test_vectorize_lakes_empty_mask() -> None:
+    frame = _frame((64, 64))
+    chyd = _fake_hydrology(frame)
+    assert vectorize_lakes(frame, chyd) == []
+
+
+def test_vectorize_ocean_merges_runs_and_clips() -> None:
+    elevation = np.full((64, 64), 100.0, dtype=np.float64)
+    elevation[0:10, 0:20] = -5.0
+    frame = _frame((64, 64), elevation=elevation)
+    chyd = _fake_hydrology(frame)
+    ocean = vectorize_ocean(frame, chyd)
+    assert len(ocean) == 1
+    assert ocean[0]["id"] == "ocean_00"
+    assert ocean[0]["area_m2"] == pytest.approx(200 * DX_M * DX_M, rel=0.03)
+    clipped = vectorize_ocean(frame, chyd, clip_box_px=(0.0, 0.0, 9.0, 4.0))
+    assert len(clipped) == 1
+    assert clipped[0]["area_m2"] == pytest.approx(50 * DX_M * DX_M, rel=0.05)

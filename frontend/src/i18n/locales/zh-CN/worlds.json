@@ -634,5 +634,12 @@
     "explore": "探索示例世界",
     "exploreDesc": "浏览已有世界的地图、气候与季节变化。",
     "continueLabel": "继续上次的世界"
+  },
+  "cityEntry": {
+    "title": "城市街区",
+    "subtitle": "查看已生成的 2D 城市平面图与 3D 建筑体块",
+    "all": "全部城市",
+    "open": "查看城市图",
+    "empty": "尚未生成城市街区计划。"
   }
 }

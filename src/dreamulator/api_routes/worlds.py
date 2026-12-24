@@ -678,6 +678,101 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
     return data
 
 
+_CITY_CACHE_CAP = 8
+_CITY_CATALOGS: OrderedDict[
+    tuple[str, str | None], tuple[tuple[tuple[str, int, int], ...], dict[str, Any]]
+] = OrderedDict()
+_CITIES: OrderedDict[tuple[str, str | None, str], tuple[int, int, dict[str, Any]]] = OrderedDict()
+_CITY_KEY_RE = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+
+
+def _civilization_derived(world_name: str, branch: str | None) -> tuple[Path, Path | None]:
+    try:
+        world_dir = _manager.world_dir(world_name)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    from dreamulator.resolver import LayerResolver
+
+    return world_dir, LayerResolver(world_dir, branch).find_derived_dir("civilization")
+
+
+def _city_catalog_signature(derived_dir: Path | None) -> tuple[tuple[str, int, int], ...]:
+    if derived_dir is None:
+        return ()
+    cities_dir = derived_dir / "cities"
+    if not cities_dir.is_dir():
+        return ()
+    signature: list[tuple[str, int, int]] = []
+    for path in sorted(cities_dir.glob("*.json")):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        signature.append((path.name, stat.st_mtime_ns, stat.st_size))
+    return tuple(signature)
+
+
+@router.get("/{world_name}/cities")
+def get_cities(world_name: str, branch: str | None = None) -> dict[str, Any]:
+    """Generated city plans (city-plan-v1) catalog for a world or branch.
+
+    The catalog is compact metadata only; plan geometry is served per city by
+    ``GET /api/worlds/{world}/cities/{settlement_key}``.  Worlds without any
+    generated city plan return an empty catalog.
+    """
+    _, derived_dir = _civilization_derived(world_name, branch)
+    signature = _city_catalog_signature(derived_dir)
+    key = (world_name, branch)
+    cached = _CITY_CATALOGS.get(key)
+    if cached is not None and cached[0] == signature:
+        _CITY_CATALOGS.move_to_end(key)
+        return cached[1]
+    from dreamulator.city.catalog import city_catalog_from_derived_dir
+
+    catalog = city_catalog_from_derived_dir(derived_dir)
+    _CITY_CATALOGS[key] = (signature, catalog)
+    _CITY_CATALOGS.move_to_end(key)
+    while len(_CITY_CATALOGS) > _SKY_CACHE_CAP:
+        _CITY_CATALOGS.popitem(last=False)
+    return catalog
+
+
+@router.get("/{world_name}/cities/{settlement_key}")
+def get_city_plan(
+    world_name: str, settlement_key: str, branch: str | None = None
+) -> dict[str, Any]:
+    """One city-plan-v1 JSON by settlement URL key (final ID segment)."""
+    if not fullmatch(_CITY_KEY_RE, settlement_key):
+        raise HTTPException(status_code=404, detail="City plan not found")
+    _, derived_dir = _civilization_derived(world_name, branch)
+    path = derived_dir / "cities" / f"{settlement_key}.json" if derived_dir is not None else None
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="City plan not found")
+    stat = path.stat()
+    key = (world_name, branch, settlement_key)
+    cached = _CITIES.get(key)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        _CITIES.move_to_end(key)
+        return cached[2]
+    try:
+        import json
+
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise HTTPException(status_code=404, detail="City plan is unreadable") from e
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=404, detail="City plan is unreadable")
+    from dreamulator.city.catalog import is_local_preview
+
+    if is_local_preview(data):
+        raise HTTPException(status_code=404, detail="City plan not found")
+    _CITIES[key] = (stat.st_mtime_ns, stat.st_size, data)
+    _CITIES.move_to_end(key)
+    while len(_CITIES) > _CITY_CACHE_CAP:
+        _CITIES.popitem(last=False)
+    return data
+
+
 _SKY_CULTURE: OrderedDict[tuple[str, str | None], tuple[int, int, dict[str, Any]]] = OrderedDict()
 
 
