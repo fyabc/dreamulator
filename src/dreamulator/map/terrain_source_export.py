@@ -11,8 +11,59 @@ import numpy as np
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from .models import CVTMesh
+    from .ridge_surface import SeafloorInputs
+    from .terrain_cache import TerrainCache
+
+
+class TerrainSourceTrace(dict[str, np.ndarray]):
+    """Opt in to upstream provenance and sparse, non-cell-aligned diagnostic tables.
+
+    The ordinary mapping remains a v1 cell archive. Callers own ``tables`` separately:
+    a profile row describes a (segment, receiving cell) pair, not a whole mesh field.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tables: dict[str, np.ndarray] = {}
+
+    def restore_stage(self, cache: TerrainCache, stage: str, fingerprint: str) -> bool:
+        key = f"{stage}_trace_v1"
+        if not cache.has_valid(key, fingerprint):
+            return False
+        data = cache.load(key)
+        if data is None:
+            return False
+        fields, tables = data
+        for name, values in fields.items():
+            capture_source_field(self, name, values)
+        for name, values in tables.items():
+            capture_source_field(self.tables, name, values)
+        return True
+
+    def save_stage(self, cache: TerrainCache, stage: str, fingerprint: str) -> None:
+        prefix = stage + "."
+        fields = {key: value for key, value in self.items() if key.startswith(prefix)}
+        tables = {key: value for key, value in self.tables.items() if key.startswith(prefix)}
+        cache.save(f"{stage}_trace_v1", (fields, tables), fingerprint)
+
 
 _FIELD_BASIS = {
+    "terrane_id": (
+        "explicit continental material source in mesh order; empty on oceanic crust, "
+        "independent of emergence, craton classification and plate membership"
+    ),
+    "terrane_core_origin_mask": (
+        "original core membership of the entire source terrane before reworking; "
+        "false for peripheral terranes and oceanic crust, not a crustal age"
+    ),
+    "terrane_reworked_mask": (
+        "reworked part of an existing continental terrane, independent of its original "
+        "core membership; implies neither new crust nor uplift"
+    ),
+    "craton_core_mask": (
+        "effective core classification used by terrain synthesis, not material provenance"
+    ),
     "land_crust_mask": (
         "effective orogen source eligibility after terrain-stage crust preparation: "
         "crust_type differs from oceanic; source-stage crust and surface land are distinct"
@@ -70,6 +121,41 @@ _FIELD_BASIS = {
 }
 
 
+def validate_terrane_provenance(
+    cell_count: int,
+    terrane_id: np.ndarray | None,
+    core_origin: np.ndarray | None,
+    reworked: np.ndarray | None,
+) -> None:
+    """Check the paired material attributes without imposing a terrain classification."""
+    if core_origin is None and reworked is None:
+        return
+    if terrane_id is None or core_origin is None or reworked is None:
+        raise ValueError("Terrane provenance requires terrane_id and both material masks")
+    if terrane_id.shape != (cell_count,) or terrane_id.dtype.kind != "U":
+        raise ValueError("terrane_id must have one string per mesh cell")
+    if any(mask.shape != (cell_count,) or mask.dtype != bool for mask in (core_origin, reworked)):
+        raise ValueError("Terrane provenance masks must have one boolean per mesh cell")
+    continental = terrane_id != ""
+    if np.any((core_origin | reworked) & ~continental):
+        raise ValueError("Terrane provenance cannot mark oceanic crust")
+    core_ids = np.unique(terrane_id[core_origin])
+    peripheral_ids = np.unique(terrane_id[continental & ~core_origin])
+    if not all(source.strip() for source in (*core_ids, *peripheral_ids)):
+        raise ValueError("Terrane provenance requires nonblank terrane_id values")
+    if np.intersect1d(core_ids, peripheral_ids, assume_unique=True).size:
+        raise ValueError("A terrane_id cannot have conflicting core origins")
+
+
+def _check_source_provenance(fields: dict[str, np.ndarray], cell_count: int) -> None:
+    validate_terrane_provenance(
+        cell_count,
+        fields.get("terrane_id"),
+        fields.get("terrane_core_origin_mask"),
+        fields.get("terrane_reworked_mask"),
+    )
+
+
 def capture_source_field(
     fields: dict[str, np.ndarray] | None, name: str, value: np.ndarray
 ) -> None:
@@ -78,6 +164,25 @@ def capture_source_field(
         stored = np.array(value, copy=True)
         stored.setflags(write=False)
         fields[name] = stored
+
+
+def material_source_fields(mesh: CVTMesh, surface: SeafloorInputs) -> TerrainSourceTrace:
+    """Keep the same compact native sources on a fresh synthesis and on a cache hit."""
+    fields = TerrainSourceTrace()
+    capture_source_field(fields, "xyz", mesh.cell_xyz)
+    capture_source_field(fields, "cell_area_km2", np.array([cell.area_km2 for cell in mesh.cells]))
+    capture_source_field(fields, "crust_base_m", surface.base_m)
+    capture_source_field(fields, "before_shelf_m", surface.floor_m)
+    capture_source_field(fields, "shelf_platform_mask", surface.platform)
+    if surface.native_orogen_m is not None:
+        capture_source_field(fields, "active_orogen_m", surface.native_orogen_m)
+    if surface.faults is not None:
+        capture_source_field(fields, "native_fault_m", surface.faults.native_m)
+    if surface.subduction is not None:
+        capture_source_field(fields, "native_subduction_m", surface.subduction.native_m)
+        capture_source_field(fields, "trench_axis_offset_m", surface.subduction.axis_offset_m)
+        capture_source_field(fields, "arc_edifice_m", surface.subduction.edifice_m)
+    return fields
 
 
 def save_terrain_source_fields(
@@ -99,6 +204,7 @@ def save_terrain_source_fields(
         raise ValueError("source mesh must contain coordinates")
     if not np.allclose(np.linalg.norm(fields["xyz"], axis=1), 1, rtol=0, atol=1e-7):
         raise ValueError("source coordinates must be unit vectors")
+    _check_source_provenance(fields, n)
     descriptions = {}
     for name, value in fields.items():
         if (
@@ -117,11 +223,19 @@ def save_terrain_source_fields(
             units = "km²"
         elif name.endswith("_mask"):
             units = "boolean"
-        elif name == "plate_id":
+        elif name.endswith("plate_id"):
             units = "stable plate id"
+        elif name.endswith("_km"):
+            units = "km"
+        elif name.endswith("_myr"):
+            units = "Myr"
+        elif name.endswith("_cm_yr"):
+            units = "cm/yr"
+        elif name.endswith(("_id", "_type")) and not name.endswith("_cell_id"):
+            units = "identifier"
         elif name.endswith("_cell_id"):
             units = "source cell index; -1 is unavailable"
-        elif name.endswith("_fraction"):
+        elif name.endswith(("_fraction", "_score", "_factor")):
             units = "dimensionless"
         descriptions[name] = {
             "shape": list(value.shape),
@@ -175,4 +289,7 @@ def load_terrain_source_fields(
         if list(value.shape) != desc["shape"] or str(value.dtype) != desc["dtype"]:
             raise ValueError("terrain source archive field shape or dtype mismatch")
         value.setflags(write=False)
+    if "xyz" not in fields or fields["xyz"].shape != (meta.get("cell_count"), 3):
+        raise ValueError("terrain source archive coordinate count mismatch")
+    _check_source_provenance(fields, len(fields["xyz"]))
     return fields, meta

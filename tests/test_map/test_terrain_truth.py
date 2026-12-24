@@ -62,6 +62,7 @@ def _config() -> TerrainPipelineConfig:
 
 
 def test_materialize_is_deterministic_and_single_band(tmp_path: Path, mesh) -> None:
+    coordinates = mesh.cell_xyz.copy()
     first = materialize_truth(
         mesh,
         tmp_path / "terrain",
@@ -87,7 +88,11 @@ def test_materialize_is_deterministic_and_single_band(tmp_path: Path, mesh) -> N
         workers=1,
     )
     assert first["sha256"] == second["sha256"]
+    np.testing.assert_array_equal(mesh.cell_xyz, coordinates)
+    assert first["provisional"]["mesh_fingerprint"] == second["provisional"]["mesh_fingerprint"]
     assert first["encoding"]["dtype"] == "uint16"
+    assert first["provisional"]["detail_strength"] == 0.45
+    assert first["provisional"]["ridge_share"] == 0.0
     with tifffile.TiffFile(tmp_path / "terrain" / "truth.tif") as tif:
         assert len(tif.pages) == 1
         assert tif.pages[0].shape == (64, 128)
@@ -95,6 +100,87 @@ def test_materialize_is_deterministic_and_single_band(tmp_path: Path, mesh) -> N
     truth = read_truth(tmp_path)
     assert truth is not None and truth.width == 128 and truth.height == 64
     assert np.isfinite(truth.metres()).all()
+
+
+def test_default_detail_is_linear_across_noise_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dreamulator.map import display_raster
+
+    noise = np.array([-0.5, 0.0, 0.5, 0.5, 0.5])
+    monkeypatch.setattr(display_raster, "fbm_on_points", lambda *args, **kwargs: noise)
+    degrees = np.zeros_like(noise)
+    direction = np.zeros((4, 8))
+    detail = display_raster._detail(
+        xyz=display_raster._lonlat_to_xyz(degrees, degrees),
+        relief=np.full_like(noise, 200),
+        continental=np.ones_like(noise),
+        coast_km=np.array([100.0, 100.0, 100.0, 0.0, 100.0]),
+        base_m=np.array([800.0, 800.0, 800.0, 800.0, -100.0]),
+        sea_level_m=0,
+        radius_km=6371,
+        config=display_raster.DisplayConfig(),
+        seed=7,
+        normalizer=1.0,
+        ridge_offset=0.0,
+        strike_cos2=direction,
+        strike_sin2=direction,
+        coherence=direction,
+        lon_deg=degrees,
+        lat_deg=degrees,
+    )
+    np.testing.assert_allclose(detail, [-45.0, 0.0, 45.0, 0.0, 0.0])
+
+
+def test_encoding_covers_extrema_missed_by_coarse_grid(mesh) -> None:
+    from dreamulator.map import display_raster
+
+    xyz, values, climate = display_raster.collect_channels(mesh)
+    _, _, coarse = display_raster._coarse_grid(8, 4)
+    farthest = (xyz @ coarse.T).max(axis=1).argsort()[:2]
+    values[farthest, 0] = [-9900.0, 8200.0]
+    values[farthest[1], 1] = 500.0
+    fields = display_raster.build_display_fields(
+        mesh,
+        sea_level_m=0.0,
+        radius_km=6371.0,
+        config=display_raster.DisplayConfig(coarse_width=8, coarse_height=4),
+        channels=(xyz, values, climate),
+    )
+    assert fields.elevation_min_m < -9900.0
+    assert fields.elevation_max_m > 8200.0
+    extrema = display_raster._encode_dem(values[farthest, 0], fields)
+    assert 0 < extrema[0] < extrema[1] < 65535
+
+
+def test_truth_rebuilds_once_across_detail_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator.map import terrain_cache
+
+    config = _config()
+    folder = tmp_path / "maps" / "p"
+    blocks: list[int] = []
+
+    def build() -> np.ndarray:
+        blocks.clear()
+        run_terrain_pipeline(
+            config,
+            folder,
+            stages=["mesh", "plates", "boundaries", "terrain", "ice", "export"],
+            cache=terrain_cache.CacheConfig(),
+            on_truth_block=lambda done, total: blocks.append(done),
+        )
+        truth = read_truth(folder)
+        assert truth is not None
+        return truth.values
+
+    with monkeypatch.context() as legacy:
+        legacy.setitem(terrain_cache._STAGE_SCHEMA_VERSIONS, "truth", 2)
+        build()
+        assert blocks
+    fresh = build()
+    assert blocks
+    np.testing.assert_array_equal(build(), fresh)
+    assert not blocks
 
 
 def test_materialize_reports_block_progress(tmp_path: Path, mesh) -> None:
@@ -210,7 +296,7 @@ def test_pipeline_writes_truth_and_resamples_the_mesh(tmp_path: Path) -> None:
     assert meta["truth"]["hash"]
     truth = read_truth(tmp_path / "maps" / "p")
     assert truth is not None
-    assert exchange_metres(truth, 64, 32).shape == (32, 64)
+    np.testing.assert_array_equal(result.elevation_grid, exchange_metres(truth, 64, 32))
     # The exported mesh elevation now comes from the truth's cell means.
     from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
 

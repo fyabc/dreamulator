@@ -1067,6 +1067,8 @@ class TerrainPipelineConfig:
     # 75 brings plateau interiors to Tibet/Altiplano levels (240–304 m); range 50–100.
     # 0 disables (legacy, for worlds whose accepted terrain predates the stage).
     orogen_mesoscale_relief_m_per_km: float = 75.0
+    orogen_relief_strength: float = 1.0
+    orogen_relief_localization: float = 1.0
     # Additional band-passed relief on high plateaus that are not orogen cells.
     # Their smooth Airy/thickness cap otherwise reads as a flat tableland.
     plateau_mesoscale_threshold_m: float = 2500.0

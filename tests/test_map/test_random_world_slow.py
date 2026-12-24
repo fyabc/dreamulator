@@ -33,11 +33,10 @@ _TEMPLATE = (
 
 def test_earthlike_template_p1_contract_at_50k():
     base = TerrainPipelineConfig.from_yaml(_TEMPLATE)
-    # The public earthlike template keeps the nucleated field off until P1 is
-    # stable; this acceptance test enables it explicitly.
     cfg = TerrainPipelineConfig(
         **{
             **base.__dict__,
+            "plate_algorithm": "cortial2019",
             "num_nodes": 50_000,
             "crust_thickness_field_enabled": True,
             "crust_connected_per_plate": False,

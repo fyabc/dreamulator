@@ -229,6 +229,7 @@ def build_island_catalog(
     config: TerrainPipelineConfig,
     *,
     orogen_contract: OrogenContract | None = None,
+    continuous_arcs: bool = False,
 ) -> IslandCatalog:
     """Hotspot-chain, arc, heat-pipe volcanoes and seamounts of the present map.
 
@@ -236,7 +237,9 @@ def build_island_catalog(
     only the fixed-hotspot chains are returned; the procedural arc pass remains
     responsible for arcs.
     """
-    return _build_island_catalog(mesh, plates, config, orogen_contract=orogen_contract)
+    return _build_island_catalog(
+        mesh, plates, config, orogen_contract=orogen_contract, continuous_arcs=continuous_arcs
+    )
 
 
 def remember_synthesis_catalog(cat: IslandCatalog) -> None:
@@ -264,6 +267,7 @@ def _build_island_catalog(
     config: TerrainPipelineConfig,
     *,
     orogen_contract: OrogenContract | None = None,
+    continuous_arcs: bool = False,
 ) -> IslandCatalog:
     cat = IslandCatalog()
     build_hotspots = bool(config.island_catalog_enabled or config.island_hotspot_chains_enabled)
@@ -386,15 +390,17 @@ def _build_island_catalog(
         return cat
 
     # ---- island arcs: volcanoes along the arc axis of ocean–ocean margins ----
-    dist, _age, _ = _arc_geometry(
-        mesh,
-        plates,
-        radius_km,
-        orogen_contract=orogen_contract,
-        subduction_polarities=getattr(config, "subduction_polarities", []),
-    )
     dx = float(np.sqrt(4.0 * np.pi * radius_km**2 / len(cells)))
-    axis_cells = np.flatnonzero(np.isfinite(dist) & (np.abs(dist - _ARC_TRENCH_KM) < 0.5 * dx))
+    axis_cells = np.empty(0, dtype=int)
+    if not continuous_arcs:
+        dist, _age, _ = _arc_geometry(
+            mesh,
+            plates,
+            radius_km,
+            orogen_contract=orogen_contract,
+            subduction_polarities=getattr(config, "subduction_polarities", []),
+        )
+        axis_cells = np.flatnonzero(np.isfinite(dist) & (np.abs(dist - _ARC_TRENCH_KM) < 0.5 * dx))
     arc_volume = _ARC_GROWTH_KM3_KM_MY * _ARC_EXTRUSIVE_SHARE * _ARC_SPACING_KM * _ARC_EDIFICE_MY
     m = 0
     for ci in axis_cells:
@@ -691,6 +697,8 @@ def volcano_cell_mean(mesh: CVTMesh, cat: IslandCatalog, radius_km: float) -> np
     is no taller than its volcanoes, whose relief the lithosphere's strength limits.  Hotspot and
     arc volcanoes enter; seamounts are catalogue-only.
     """
+    from .pipeline_types import lonlat_to_xyz
+
     cells = mesh.cells
     n = len(cells)
     out = np.zeros(n, dtype=np.float64)
@@ -701,10 +709,16 @@ def volcano_cell_mean(mesh: CVTMesh, cat: IslandCatalog, radius_km: float) -> np
     for v in cat.volcanoes:
         if v.kind == "seamount":
             continue
-        nb = np.array(tree.query_ball_point(xyz[v.cell], v.base_radius_km / radius_km), dtype=int)
+        directed = v.kind == "arc" and v.source.startswith("contact:")
+        centre = np.array(lonlat_to_xyz(v.lon, v.lat)) if directed else xyz[v.cell]
+        nb = np.array(tree.query_ball_point(centre, v.base_radius_km / radius_km), dtype=int)
         if nb.size == 0:
             nb = np.array([v.cell])
-        d = np.arccos(np.clip(xyz[nb] @ xyz[v.cell], -1.0, 1.0)) * radius_km
+        if directed:
+            chord = np.linalg.norm(xyz[nb] - centre, axis=1)
+            d = 2 * radius_km * np.arcsin(np.minimum(chord / 2, 1))
+        else:
+            d = np.arccos(np.clip(xyz[nb] @ centre, -1.0, 1.0)) * radius_km
         w = np.maximum(1.0 - d / max(v.base_radius_km, 1e-9), 0.0)
         if w.sum() <= 0.0:
             nb, w = np.array([v.cell]), np.array([1.0])

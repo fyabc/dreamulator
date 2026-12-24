@@ -22,8 +22,22 @@ terrain:
   plate_force_ocean_divergent_m: 300
   plate_force_influence_km: 300
   plate_force_influence_variation: 0.8
+  # A larger flank scale moves the high shoulder farther from the rift and broadens it.
   divergent_width_km: 100.0
+  # This is the initial valley width scale. A smaller value confines the depression to the axis.
+  rift_valley_base_km: 40.0
+  # Each kilometre of opening widens the valley by this many kilometres, up to the limit below.
+  rift_valley_rate: 0.06
+  # A lower limit keeps mature rifts narrower without affecting young rifts below the limit.
+  rift_valley_max_km: 150.0
+  # A wider initial shoulder shares extension across more crust and reduces subsidence.
+  rift_thinning_width_km: 200.0
+  # Larger widths spread the effects of strike-slip motion farther from the fault.
   transform_width_km: 60.0
+  # Raising this slip fraction lets more obliquely opening faults develop pull-apart basins.
+  transform_leaky_threshold: 0.9
+  # Larger values deepen those basins. Zero leaves the roughness effect without a depression.
+  transform_leaky_basin_depth_m: 400.0
   boundary_ridge_sigma_km: 80.0
   boundary_shoulder_strength: 0.3
   boundary_noise: 0.1
@@ -49,6 +63,10 @@ terrain:
   interior_lowland_floor_m: 0.0
   interior_lowland_origin: boundary
   orogen_mesoscale_relief_m_per_km: 75.0
+  # At zero the broad mountain body remains. Raising this to one moves more uplift from valleys to ridges.
+  orogen_relief_strength: 1.0
+  # At zero weaker belts also show folds. Raising this to one concentrates relief in strongly loaded zones.
+  orogen_relief_localization: 1.0
   orogen_mesoscale_anisotropy: 1.0
   plateau_mesoscale_threshold_m: 2500
   plateau_mesoscale_relief_m_per_km: 75.0
@@ -60,21 +78,25 @@ terrain:
   island_hotspot_spacing_km: 200
   island_hotspot_chain_probability: 0.55
   island_hotspot_age_variation: 0.6
+  # More vents share the same magma supply at higher density; lower values give fewer, larger edifices.
+  island_arc_density: 1.6
+  # Raising this closing-speed threshold shortens volcanic fronts; lowering it admits slower margins.
+  island_arc_min_rate_cm_yr: 1.0
+  # Increasing this distance moves the arc farther onto the upper plate. Narrow plates may lose their arc.
+  island_arc_center_offset_km: 250
+  # The following procedural arc settings only apply to the legacy plate paths.
   island_arc_height_m: 3000
   island_arc_include_subducting: true
   island_arc_post_height_m: 1800
   island_arc_width_km: 220
-  island_arc_density: 1.6
   island_arc_gap_fraction: 0.72
   island_arc_chain_scale_km: 1500
   island_arc_spacing_km: 220
-  island_arc_min_rate_cm_yr: 1.0
   island_arc_rate_weight: 1.5
   island_arc_province_spacing_km: 2200
   island_arc_province_length_km: 900
   island_arc_province_centres_min: 2
   island_arc_province_centres_max: 5
-  island_arc_center_offset_km: 250
   island_arc_base_depth_m: -2000
   island_arc_base_weight: 0.8
   deposition_enabled: true
@@ -147,11 +169,15 @@ plates:
   plate_min_area: 2.0e-05
   plate_weight_exponent: 0.4
   internal_heating_fraction: 0.37
-  plate_algorithm: cortial2019
+  # In quick mode, material fits curved plates and assembles continental fragments
+  # before sampling the grid. Select cortial2019 for the original grid-based shapes.
+  # Authored geography and evolving mode use the grid-based solver.
+  plate_algorithm: material
   plate_cut_warp: 0.1
   plate_cut_warp_scale_km: 2500
   tectonic_mode: quick
   tectonic_algorithm: cortial2019
+  # Longer assumed activity increases inherited shortening and opening; zero removes that history.
   initial_boundary_age_my: 20.0
   tectonic_duration_my: 81.0
   tectonic_dt_my: 0.0

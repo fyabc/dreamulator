@@ -1,10 +1,9 @@
 """Authoritative high-resolution elevation raster ("terrain truth").
 
 The truth is a single-band, 2:1 equirectangular elevation raster at the
-highest resolution the world declares (16384x8192 for generated worlds).  It
-is materialized from the finished geological mesh: the same C1 channels, strike
-frame and deterministic detail as the surface core, but elevation only.  The
-4K exchange raster, the CVT mesh cell means and the satellite surface colour all
+highest resolution the world declares (8192x4096 by default). It combines the
+geological mesh, the surface core's deterministic detail and any continuous
+plate contact profiles. The exchange raster, CVT cell means and satellite colour all
 derive from it; the engine never writes it back except through an explicit rebuild.
 
 Encoding is uint16 with a linear scale/offset recorded in ``truth.json``.  The
@@ -31,6 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from .models import CVTMesh
+    from .ridge_surface import RidgeSurface
 
 TRUTH_VERSION = 1
 GENERATOR = "dreamulator.map.terrain_truth"
@@ -192,6 +192,8 @@ def materialize_truth(
     workers: int | None = None,
     on_progress: Any | None = None,
     on_stage: Any | None = None,
+    ridge_surface: RidgeSurface | None = None,
+    fold_fields: dict[str, np.ndarray] | None = None,
 ) -> dict[str, Any]:
     """Materialize a generated world's elevation truth and its manifest."""
     # Browser consumers read truth metadata without importing the native generator.
@@ -228,6 +230,8 @@ def materialize_truth(
     full_channels = collect_channels(mesh, coast_km=coast)
     full_fingerprint = mesh_fingerprint(*full_channels)
     xyz, values, has_climate = full_channels
+    if ridge_surface is not None and ridge_surface.seafloor.subduction is not None:
+        values[:, CHANNEL_ORDER.index("elevation_m")] -= ridge_surface.seafloor.subduction.edifice_m
     channel_index = [CHANNEL_ORDER.index(name) for name in TRUTH_CHANNELS]
     channels = (xyz, values[:, channel_index], has_climate)
     _stage("fields")
@@ -241,6 +245,10 @@ def materialize_truth(
         channel_names=TRUTH_CHANNELS,
         mesh_fingerprint_value=full_fingerprint,
     )
+    if ridge_surface is not None and ridge_surface.seafloor.subduction is not None:
+        from .trench_flexure import AXIS_DEFLECTION_M
+
+        fields.elevation_min_m -= AXIS_DEFLECTION_M
     out_dir.mkdir(parents=True, exist_ok=True)
     cols = width // block_px
     rows = height // block_px
@@ -278,6 +286,22 @@ def materialize_truth(
         arrays_path.unlink(missing_ok=True)
         meta_path.unlink(missing_ok=True)
 
+    contact_stats = None
+    fault_stats = None
+    subduction_stats = None
+    mountain_stats = None
+    if ridge_surface is not None:
+        _stage("contacts")
+        if ridge_surface.config.ocean_age_depth_enabled:
+            contact_stats = ridge_surface.apply(mesh, full, fields)
+        if ridge_surface.seafloor.faults is not None:
+            fault_stats = ridge_surface.seafloor.faults.apply(ridge_surface, full, fields)
+        if ridge_surface.seafloor.subduction is not None:
+            subduction_stats = ridge_surface.seafloor.subduction.apply(ridge_surface, full, fields)
+        if ridge_surface.seafloor.mountains is not None:
+            from .mountain_raster import apply_mountains
+
+            mountain_stats = apply_mountains(ridge_surface, full, fields, fold_fields)
     _stage("write")
     truth_path = out_dir / "truth.tif"
     import tifffile
@@ -312,10 +336,20 @@ def materialize_truth(
         "provisional": {
             "mesh_fingerprint": fields.mesh_fingerprint,
             "seed": int(seed),
+            "detail_strength": config.detail_strength,
+            "ridge_share": config.ridge_share,
             "detail_wavelength_km": list(config.detail_wavelength_km),
         },
         "derived": {},
     }
+    if contact_stats is not None:
+        meta["ridge_surface"] = contact_stats
+    if fault_stats is not None:
+        meta["fault_surface"] = fault_stats
+    if subduction_stats is not None:
+        meta["subduction_surface"] = subduction_stats
+    if mountain_stats is not None:
+        meta["mountain_surface"] = mountain_stats
     (out_dir / "truth.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return meta
 

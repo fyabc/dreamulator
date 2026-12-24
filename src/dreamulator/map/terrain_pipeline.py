@@ -35,11 +35,17 @@ from .boundary_detector import detect_boundaries
 from .cvt_mesh import generate_cvt_mesh
 from .export import export_equirectangular, save_outputs
 from .geography import sample_raster_at_cells
-from .plate_generator import generate_plates
+from .plate_generator import generate_plate_state
 from .terrain_cache import (
     CacheConfig,
     TerrainCache,
     build_stage_fingerprint,
+)
+from .terrain_source_export import (
+    TerrainSourceTrace,
+    capture_source_field,
+    material_source_fields,
+    validate_terrane_provenance,
 )
 from .terrain_synthesizer import synthesize_terrain
 
@@ -52,6 +58,10 @@ if TYPE_CHECKING:
     from .models import CVTMesh, TectonicPlate
     from .orogen_contract import OrogenContract
     from .pipeline_types import TerrainPipelineConfig
+    from .ridge_relays import RidgeRelays
+    from .ridge_surface import SeafloorInputs
+    from .tectonic_contacts import ContactRegister
+    from .tectonic_initialization import InitialTectonics
 
 logger = logging.getLogger(__name__)
 _console = Console(highlight=False)
@@ -118,6 +128,29 @@ class TerrainPipelineResult:
     orogen_contract: OrogenContract | None = None
     island_catalog: IslandCatalog | None = None
     continent_framework: ContinentFramework | None = None
+    terrane_id: np.ndarray | None = None
+    terrane_core_origin_mask: np.ndarray | None = None
+    terrane_reworked_mask: np.ndarray | None = None
+    initial_tectonics: InitialTectonics | None = None
+    contacts: ContactRegister | None = None
+    ridges: RidgeRelays | None = None
+    seafloor: SeafloorInputs | None = None
+
+    def __getstate__(self) -> dict[str, object]:
+        """Keep frozen fingerprints of snapshots without material attributes unchanged."""
+        state = vars(self).copy()
+        if self.initial_tectonics is None:
+            state.pop("initial_tectonics", None)
+        if self.contacts is None:
+            state.pop("contacts", None)
+        if self.ridges is None:
+            state.pop("ridges", None)
+        if self.seafloor is None:
+            state.pop("seafloor", None)
+        if self.terrane_core_origin_mask is None and self.terrane_reworked_mask is None:
+            state.pop("terrane_core_origin_mask", None)
+            state.pop("terrane_reworked_mask", None)
+        return state
 
 
 def resolve_terrain_stages(requested: list[str] | None) -> list[str]:
@@ -221,7 +254,9 @@ def run_terrain_pipeline(
         source_fields: Optional output mapping for frozen source-stage arrays.
             Capture reruns only terrain, while retaining valid upstream caches.
         tectonic_state: Explicit pre-terrain mesh, plates, boundaries and optional
-            history contract. A private copy is consumed by the requested downstream
+            history contract. Explicit terrane IDs may carry paired core-origin and
+            reworking masks. Neither mask overrides the continent framework used for
+            synthesis. A private copy is consumed by the requested downstream
             stages. Callers retain and verify the source artifact's provenance.
             Requires an explicit downstream stage list and disabled stage caching.
         on_progress: Observe the start of each computed stage, excluding cache hits.
@@ -233,6 +268,10 @@ def run_terrain_pipeline(
     """
     t_start = time.time()
     result = TerrainPipelineResult()
+    trace = source_fields if isinstance(source_fields, TerrainSourceTrace) else None
+    if trace is not None:
+        trace.clear()
+        trace.tables.clear()
 
     ordered = resolve_terrain_stages(stages)
     frozen_fingerprint = ""
@@ -254,6 +293,12 @@ def run_terrain_pipeline(
         area = sum(c.area_km2 for c in mesh.cells)
         if not np.isclose(area, 4 * np.pi * config.radius_km**2, rtol=1e-3):
             raise ValueError("tectonic_state radius differs from the requested terrain")
+        validate_terrane_provenance(
+            len(mesh.cells),
+            tectonic_state.terrane_id,
+            tectonic_state.terrane_core_origin_mask,
+            tectonic_state.terrane_reworked_mask,
+        )
         frozen_fingerprint = hashlib.sha256(pickle.dumps(tectonic_state, protocol=5)).hexdigest()
         result = deepcopy(tectonic_state)
         result.stages_completed = []
@@ -334,12 +379,16 @@ def run_terrain_pipeline(
             upstream_fingerprints=upstream_fps,
         )
         upstream_fps["plates"] = plates_fp
-        if tc is not None and tc.has_valid("plates", plates_fp):
+        if (
+            tc is not None
+            and tc.has_valid("plates", plates_fp)
+            and (trace is None or trace.restore_stage(tc, "plates", plates_fp))
+        ):
             _console.print("  [dim]plates: cache hit, loading…[/dim]")
             t = time.time()
             cached = tc.load("plates")
             if cached is not None:
-                result.plates, cell_plate_map, plate_cell_fields = cached
+                result.plates, cell_plate_map, plate_cell_fields, result.initial_tectonics = cached
                 _replay_cell_fields(result.mesh, plate_cell_fields)
                 result.stages_completed.append("plates")
                 result.stage_timings["plates"] = time.time() - t
@@ -347,8 +396,8 @@ def run_terrain_pipeline(
         if not result.plates:
             _stage_begin("plates", on_progress)
             t = time.time()
-            result.plates, cell_plate_map = generate_plates(
-                result.mesh, _config_plates, raster_bias=raster_bias
+            result.plates, cell_plate_map, result.initial_tectonics = generate_plate_state(
+                result.mesh, _config_plates, raster_bias=raster_bias, fields=trace
             )
             result.stages_completed.append("plates")
             result.stage_timings["plates"] = time.time() - t
@@ -360,9 +409,16 @@ def run_terrain_pipeline(
                         result.plates,
                         cell_plate_map,
                         _cell_field_arrays(result.mesh, _PLATES_CELL_FIELDS),
+                        result.initial_tectonics,
                     ),
                     plates_fp,
                 )
+                if trace is not None:
+                    trace.save_stage(tc, "plates", plates_fp)
+        if result.initial_tectonics is not None:
+            result.terrane_id = result.initial_tectonics.terrane_id
+            result.terrane_core_origin_mask = result.initial_tectonics.core
+            result.terrane_reworked_mask = result.initial_tectonics.reworked
     else:
         # Reconstruct cell_plate_map from existing plate data
         cell_plate_map = {}
@@ -477,12 +533,16 @@ def run_terrain_pipeline(
             upstream_fingerprints=upstream_fps,
         )
         upstream_fps["boundaries"] = boundaries_fp
-        if tc is not None and tc.has_valid("boundaries", boundaries_fp):
+        if (
+            tc is not None
+            and tc.has_valid("boundaries", boundaries_fp)
+            and (trace is None or trace.restore_stage(tc, "boundaries", boundaries_fp))
+        ):
             _console.print("  [dim]boundaries: cache hit, loading…[/dim]")
             t = time.time()
             cached = tc.load("boundaries")
             if cached is not None:
-                result.boundary_cell_ids, boundary_fields = cached
+                result.boundary_cell_ids, boundary_fields, result.contacts, result.ridges = cached
                 _replay_cell_fields(result.mesh, boundary_fields)
                 result.stages_completed.append("boundaries")
                 result.stage_timings["boundaries"] = time.time() - t
@@ -491,8 +551,30 @@ def run_terrain_pipeline(
             _stage_begin("boundaries", on_progress)
             t = time.time()
             result.boundary_cell_ids = detect_boundaries(
-                result.mesh, result.plates, cell_plate_map, config
+                result.mesh,
+                result.plates,
+                cell_plate_map,
+                config,
+                fields=trace,
+                tables=trace.tables if trace is not None else None,
             )
+            if result.initial_tectonics is not None:
+                from .ridge_relays import ridge_relays
+                from .tectonic_contacts import register_contacts
+
+                result.contacts = register_contacts(
+                    result.initial_tectonics,
+                    shape=(config.truth_height, config.truth_width),
+                    radius_km=config.radius_km,
+                    arc_offset_km=config.island_arc_center_offset_km,
+                    polarities=config.subduction_polarities,
+                )
+                result.ridges = ridge_relays(
+                    result.initial_tectonics,
+                    result.contacts,
+                    seed=config.seed,
+                    radius_km=config.radius_km,
+                )
             result.stages_completed.append("boundaries")
             result.stage_timings["boundaries"] = time.time() - t
             _stage_end(result.stage_timings["boundaries"])
@@ -502,9 +584,13 @@ def run_terrain_pipeline(
                     (
                         result.boundary_cell_ids,
                         _cell_field_arrays(result.mesh, _BOUNDARIES_CELL_FIELDS),
+                        result.contacts,
+                        result.ridges,
                     ),
                     boundaries_fp,
                 )
+                if trace is not None:
+                    trace.save_stage(tc, "boundaries", boundaries_fp)
 
     # ---- Stage 5: Terrain Synthesis ----
     if "terrain" in ordered:
@@ -529,6 +615,15 @@ def run_terrain_pipeline(
             logger.warning("  Collision history: %s", _w)
         for _w in result.orogen_contract.notes:
             logger.info("  Collision history: %s", _w)
+        if result.initial_tectonics is not None and result.continent_framework is None:
+            from .continent_framework import build_continent_framework
+
+            material = result.initial_tectonics
+            result.continent_framework = build_continent_framework(
+                result.mesh,
+                radius_km=config.radius_km,
+                craton_mask=material.core,
+            )
         terrain_fp = build_stage_fingerprint(
             "terrain",
             config,
@@ -541,7 +636,7 @@ def run_terrain_pipeline(
             t = time.time()
             cached_arrays = tc.load("terrain")
             if cached_arrays is not None:
-                _el, _cr, _bt, _lf, _hs, _lk, _sd, _cat = cached_arrays
+                _el, _cr, _bt, _lf, _hs, _lk, _sd, _cat, result.seafloor = cached_arrays
                 from .island_catalog import remember_synthesis_catalog
 
                 remember_synthesis_catalog(_cat)
@@ -575,15 +670,42 @@ def run_terrain_pipeline(
             _stage_begin("terrain", on_progress)
             t = time.time()
             _pre_framework = result.continent_framework
-            synthesize_terrain(
+            upstream_sources = dict(trace) if trace is not None else None
+            synthesis_fields = source_fields
+            if result.ridges is not None and synthesis_fields is None:
+                synthesis_fields = TerrainSourceTrace()
+            mountains = synthesize_terrain(
                 result.mesh,
                 result.plates,
                 config,
                 raster_bias=raster_bias,
                 orogen_contract=result.orogen_contract,
-                source_fields=source_fields,
+                source_fields=synthesis_fields,
                 craton_core=_pre_framework.craton_code.astype(bool),
+                terrane_id=result.terrane_id,
+                contacts=result.contacts,
             )
+            if (
+                result.ridges is not None
+                and synthesis_fields is not None
+                and "crust_base_m" in synthesis_fields
+            ):
+                from .ridge_surface import SeafloorInputs
+
+                result.seafloor = SeafloorInputs.capture(synthesis_fields, config, mountains)
+            del synthesis_fields
+            if trace is not None and upstream_sources is not None:
+                trace.update(upstream_sources)
+            if (
+                result.terrane_core_origin_mask is not None
+                and result.terrane_reworked_mask is not None
+            ):
+                capture_source_field(
+                    source_fields, "terrane_core_origin_mask", result.terrane_core_origin_mask
+                )
+                capture_source_field(
+                    source_fields, "terrane_reworked_mask", result.terrane_reworked_mask
+                )
             result.stages_completed.append("terrain")
             result.stage_timings["terrain"] = time.time() - t
             _stage_end(result.stage_timings["terrain"])
@@ -614,6 +736,7 @@ def run_terrain_pipeline(
                         _lake,
                         _sediment,
                         peek_synthesis_catalog(),
+                        result.seafloor,
                     ),
                     terrain_fp,
                 )
@@ -647,13 +770,16 @@ def run_terrain_pipeline(
         ):
             from .trench_flexure import trench_relief
 
-            _, _axis, _ = trench_relief(
-                result.mesh,
-                result.plates,
-                result.orogen_contract,
-                config.radius_km,
-                config.gravity_m_s2,
-            )
+            if result.seafloor is not None and result.seafloor.subduction is not None:
+                _axis = result.seafloor.subduction.axis_offset_m
+            else:
+                _, _axis, _ = trench_relief(
+                    result.mesh,
+                    result.plates,
+                    result.orogen_contract,
+                    config.radius_km,
+                    config.gravity_m_s2,
+                )
             for _i, _c in enumerate(result.mesh.cells):
                 _ok = not np.isnan(_axis[_i]) and _c.elevation <= config.sea_level_offset_m
                 _c.trench_axis_elevation_m = _c.elevation + float(_axis[_i]) if _ok else None
@@ -707,13 +833,45 @@ def run_terrain_pipeline(
         t = time.time()
         from .ice_sheets import apply_polar_ice_sheets
 
+        if (
+            source_fields is None
+            and result.seafloor is not None
+            and output_dir is not None
+            and "export" in ordered
+        ):
+            trace = material_source_fields(result.mesh, result.seafloor)
+            source_fields = trace
+        if trace is not None:
+            capture_source_field(
+                trace, "before_ice_m", np.array([cell.elevation for cell in result.mesh.cells])
+            )
+            capture_source_field(
+                trace,
+                "sediment_m",
+                np.array([cell.sediment_thickness_m for cell in result.mesh.cells]),
+            )
         apply_polar_ice_sheets(result.mesh, config)
+        if trace is not None:
+            capture_source_field(
+                trace, "provisional_m", np.array([cell.elevation for cell in result.mesh.cells])
+            )
+            capture_source_field(
+                trace,
+                "ice_m",
+                np.array([cell.ice_thickness_m for cell in result.mesh.cells], dtype=float),
+            )
+            capture_source_field(
+                trace,
+                "provisional_relief_m",
+                np.array([cell.relief_std_m for cell in result.mesh.cells], dtype=float),
+            )
         result.stages_completed.append("ice")
         result.stage_timings["ice"] = time.time() - t
         _stage_end(result.stage_timings["ice"])
 
     # ---- Pre-export truth: High-resolution elevation truth (generated worlds) ----
     truth_meta: dict[str, object] | None = None
+    fold_fields: dict[str, np.ndarray] = {}
     if (
         "export" in ordered
         and output_dir is not None
@@ -743,7 +901,7 @@ def run_terrain_pipeline(
             _console.print("  [dim]truth: cache hit, loading…[/dim]")
             cached = tc.load("truth")
             if cached is not None:
-                meta, elev, relief, peak, water_fraction, report = cached
+                meta, elev, relief, peak, water_fraction, report, cached_folds = cached
                 truth_path = layout.read_path("truth_tif")
                 if truth_path is not None:
                     truth = read_truth(output_dir)
@@ -757,6 +915,7 @@ def run_terrain_pipeline(
                         )
                         apply_truth_stats(result.mesh, stats, sea_level_m=config.sea_level_offset_m)
                         truth_meta = meta
+                        fold_fields = cached_folds
                         truth_meta["coast"] = report
                         result.elevation_grid = exchange_metres(
                             truth, config.export_width, config.export_height
@@ -776,6 +935,7 @@ def run_terrain_pipeline(
                 "coast": "distance to coast",
                 "fields": "C1 channels and detail",
                 "blocks": "rendering blocks",
+                "contacts": "resolving plate contacts",
                 "write": "writing truth",
             }
 
@@ -792,6 +952,23 @@ def run_terrain_pipeline(
                     total=total,
                 )
 
+            relief = None
+            if (
+                result.initial_tectonics is not None
+                and result.contacts is not None
+                and result.ridges is not None
+                and result.seafloor is not None
+            ):
+                from .ridge_surface import RidgeSurface
+
+                relief = RidgeSurface(
+                    config,
+                    result.initial_tectonics,
+                    result.contacts,
+                    result.ridges,
+                    result.seafloor,
+                    result.island_catalog,
+                )
             progress.start()
             try:
                 meta = materialize_truth(
@@ -806,6 +983,8 @@ def run_terrain_pipeline(
                     block_px=config.truth_block_px,
                     on_progress=_truth_progress,
                     on_stage=_truth_stage,
+                    ridge_surface=relief,
+                    fold_fields=fold_fields,
                 )
                 progress.update(task_id, description="  Truth: complete", completed=truth_blocks)
             finally:
@@ -848,9 +1027,13 @@ def run_terrain_pipeline(
                         stats.peak,
                         stats.water_fraction,
                         report,
+                        fold_fields,
                     ),
                     truth_fp,
                 )
+        if trace is not None:
+            capture_source_field(trace, "writeback_m", stats.elevation)
+            capture_source_field(trace, "writeback_water_fraction", stats.water_fraction)
         result.stages_completed.append("truth")
         result.stage_timings["truth"] = time.time() - t
         _stage_end(result.stage_timings["truth"])
@@ -860,12 +1043,16 @@ def run_terrain_pipeline(
     # partition can reach the export with different plate_XXX labels.  Name
     # each region by area (largest first, ties by smallest cell id) so the
     # final labels are a pure function of the geometry.
-    if result.mesh is not None and result.plates:
+    plate_renames: dict[str, str] = {}
+    if result.mesh is not None and result.plates and result.initial_tectonics is None:
         groups: dict[str, list[int]] = {}
         for cell in result.mesh.cells:
             if cell.plate_id:
                 groups.setdefault(cell.plate_id, []).append(cell.id)
         if groups:
+            from .tectonic_simulator import occupied_plates
+
+            result.plates = occupied_plates(result.plates, set(groups))
             areas = {
                 pid: sum(result.mesh.cells[cid].area_km2 for cid in cids)
                 for pid, cids in groups.items()
@@ -874,19 +1061,25 @@ def run_terrain_pipeline(
             order = sorted(groups, key=lambda pid: (-areas[pid], first_cell[pid]))
             rename = {old: f"plate_{i:03d}" for i, old in enumerate(order)}
             if any(old != new for old, new in rename.items()):
+                plate_renames = {old: new for old, new in rename.items() if old != new}
+                if result.orogen_contract is not None:
+                    from .orogen_contract import relabel_orogen_contract
+
+                    result.orogen_contract = relabel_orogen_contract(result.orogen_contract, rename)
                 for cell in result.mesh.cells:
                     if cell.plate_id in rename:
                         cell.plate_id = rename[cell.plate_id]
+                if source_fields is not None and "plate_id" in source_fields:
+                    capture_source_field(
+                        source_fields,
+                        "plate_id",
+                        np.array([c.plate_id or "" for c in result.mesh.cells]),
+                    )
                 for plate in result.plates:
                     old_id = plate.id
-                    plate.id = rename.get(old_id, old_id)
-                    if old_id in groups:
-                        plate.cell_ids = groups[old_id]
-                present = set(rename.values())
-                result.plates = sorted(
-                    (plate for plate in result.plates if plate.id in present),
-                    key=lambda plate: plate.id,
-                )
+                    plate.id = rename[old_id]
+                    plate.cell_ids = groups[old_id]
+                result.plates.sort(key=lambda plate: plate.id)
 
     # ---- Stage 7: Export ----
     if "export" in ordered:
@@ -904,12 +1097,13 @@ def run_terrain_pipeline(
         if _n_upgraded:
             _console.print(f"  [dim]large endorheic lakes → ocean-like: {_n_upgraded} cells[/dim]")
 
-        result.elevation_grid = export_equirectangular(
-            result.mesh,
-            config.export_width,
-            config.export_height,
-            field="elevation",
-        )
+        if result.elevation_grid is None:
+            result.elevation_grid = export_equirectangular(
+                result.mesh,
+                config.export_width,
+                config.export_height,
+                field="elevation",
+            )
 
         if output_dir is not None:
             import json as _json
@@ -941,6 +1135,28 @@ def run_terrain_pipeline(
                 planet_id=layout.planet_id,
                 truth_meta=truth_meta,
             )
+            truth_hash = str(truth_meta["sha256"]) if truth_meta is not None else None
+            tectonics_hash = None
+            if (
+                result.initial_tectonics is not None
+                and result.contacts is not None
+                and result.ridges is not None
+            ):
+                from .tectonic_archive import save_tectonics
+
+                tectonics_hash = save_tectonics(
+                    layout,
+                    config,
+                    result.initial_tectonics,
+                    result.contacts,
+                    result.ridges,
+                    result.seafloor.mountains if result.seafloor is not None else None,
+                    fold_fields,
+                    truth_hash,
+                )
+            else:
+                layout.path("tectonics_npz").unlink(missing_ok=True)
+                layout.path("tectonics_json").unlink(missing_ok=True)
             if result.orogen_contract is not None:
                 from .orogen_contract import save_orogen_contract
 
@@ -971,6 +1187,9 @@ def run_terrain_pipeline(
                     radius_km=config.radius_km,
                     source={
                         "terrain_fingerprint": upstream_fps.get("terrain"),
+                        "tectonics_sha256": tectonics_hash,
+                        "truth_sha256": truth_hash,
+                        "plate_renames": plate_renames,
                         "seed": config.seed,
                         "sea_level_m": config.sea_level_offset_m,
                         "island_geometry": (
@@ -992,8 +1211,10 @@ def run_terrain_pipeline(
 
                 source_path = layout.path("terrain_sources_json")
                 previous = _source_json.loads(source_path.read_text(encoding="utf-8"))
-                if previous.get("source", {}).get("terrain_fingerprint") != upstream_fps.get(
-                    "terrain"
+                source = previous.get("source", {})
+                if (
+                    source.get("terrain_fingerprint") != upstream_fps.get("terrain")
+                    or source.get("plate_renames", {}) != plate_renames
                 ):
                     layout.path("terrain_sources_npz").unlink(missing_ok=True)
                     source_path.unlink()

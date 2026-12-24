@@ -20,7 +20,7 @@ Andean cell ``φ·L``.  Pure functions apart from
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -153,6 +153,45 @@ class OrogenContract:
     polarity_sources: dict[int, dict[str, Any]] = field(default_factory=dict)
     subduction_polarities: list[SubductionPolarity] = field(default_factory=list)
     polarity_stage: str = "boundaries"
+
+
+def relabel_orogen_contract(contract: OrogenContract, names: dict[str, str]) -> OrogenContract:
+    """Bind present contacts to exported plates without aliasing extinct source plates."""
+    historical = names.copy()
+    declared = {plate for source in contract.subduction_polarities for plate in source.plates}
+    reserved = set(names.values()) | declared
+    for plate in sorted(declared - names.keys()):
+        label = plate
+        if label in names.values():
+            while label in reserved:
+                label = f"historical:{label}"
+        historical[plate] = label
+        reserved.add(label)
+
+    def relabel(source: SubductionPolarity) -> SubductionPolarity:
+        first, second = source.plates
+        return replace(
+            source,
+            plates=(historical[first], historical[second]),
+            down_going=historical[source.down_going],
+        )
+
+    return replace(
+        contract,
+        segments=[
+            replace(seg, pro_plate=names[seg.pro_plate], retro_plate=names[seg.retro_plate])
+            for seg in contract.segments
+        ],
+        contact_polarities={
+            cid: (kind, names[down], names[over])
+            for cid, (kind, down, over) in contract.contact_polarities.items()
+        },
+        subduction_polarities=[relabel(source) for source in contract.subduction_polarities],
+        polarity_sources={
+            cid: asdict(relabel(SubductionPolarity(**record))) if "plates" in record else record
+            for cid, record in contract.polarity_sources.items()
+        },
+    )
 
 
 def load_collision_overrides(path: Path) -> list[CollisionOverride]:
@@ -580,14 +619,23 @@ def escape_ratios(
     return out
 
 
-def _geometry_signature(mesh: CVTMesh) -> str:
+def _geometry_signature(mesh: CVTMesh, *, legacy_round: bool = False) -> str:
     """Identify ordered cells at the persisted mesh's coordinate precision."""
     import hashlib
 
     digest = hashlib.sha256()
     digest.update(np.asarray([c.id for c in mesh.cells], dtype="<i8").tobytes())
-    positions = np.round([(c.lat, c.lon) for c in mesh.cells], 4).astype("<f8")
-    digest.update(positions.tobytes())
+    positions = [(cell.lat, cell.lon) for cell in mesh.cells]
+    if legacy_round:
+        digest.update(np.round(positions, 4).astype("<f8").tobytes())
+    else:
+        from pydantic import TypeAdapter
+
+        from .export import _truncate_float_precision
+
+        adapter = TypeAdapter(list[tuple[float, float]])
+        normalized = adapter.validate_json(_truncate_float_precision(adapter.dump_json(positions)))
+        digest.update(np.asarray(normalized, dtype="<f8").tobytes())
     return digest.hexdigest()
 
 
@@ -721,6 +769,7 @@ def save_orogen_contract(
             raise ValueError("contract cell indices do not match the source mesh")
         payload["geometry"] = {
             "signature": _geometry_signature(mesh),
+            "signature_quantization": "build-mesh-v1",
             "signature_precision_degrees": 1e-4,
             "num_cells": len(mesh.cells),
             "coordinate_frame": "unit sphere, y north",
@@ -766,7 +815,12 @@ def load_orogen_contract(path: Path, *, mesh: CVTMesh | None = None) -> OrogenCo
         raise ValueError("a v2 contract with per-contact detail is required")
     if mesh is not None:
         geometry = payload.get("geometry", {})
-        if geometry.get("signature") != _geometry_signature(mesh):
+        quantization = geometry.get("signature_quantization", "round-v1")
+        if quantization not in ("round-v1", "build-mesh-v1"):
+            raise ValueError("unknown contract geometry quantization")
+        if geometry.get("signature") != _geometry_signature(
+            mesh, legacy_round=quantization == "round-v1"
+        ):
             raise ValueError("contract geometry does not match the mesh")
     detail = payload["detail"]
     polarity = payload.get("subduction_polarity", {})

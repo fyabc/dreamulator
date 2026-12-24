@@ -38,6 +38,8 @@ _GRADS = np.array(
     dtype=np.float64,
 )
 
+PERLIN_ABS_BOUND = float(np.abs(_GRADS).sum(axis=1).max())
+
 _perm_cache: dict[int, np.ndarray] = {}
 
 

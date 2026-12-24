@@ -12,6 +12,7 @@ from dreamulator.map.trench_flexure import (
     AXIS_DEFLECTION_M,
     cell_mean_factor,
     flexural_parameter_km,
+    point_deflection_m,
     trench_relief,
     trench_sources,
 )
@@ -23,6 +24,36 @@ def test_flexural_parameter_earth_and_gravity_scaling() -> None:
     # Te = 25 km, E = 70 GPa, ν = 0.25, ρm − ρw = 2270 kg/m³ → α ≈ 65 km on Earth
     assert flexural_parameter_km(9.81) == pytest.approx(64.6, abs=0.3)
     assert flexural_parameter_km(2 * 9.81) == pytest.approx(64.6 * 2**-0.25, abs=0.3)
+
+
+def test_point_profile_and_outer_rise() -> None:
+    alpha = flexural_parameter_km(9.81)
+    phase = np.array([0, 0.5, 0.74, 0.75, 0.76, 1, 1.5, 2]) * np.pi
+    profile = point_deflection_m(phase * alpha, alpha)
+    assert profile[0] == -AXIS_DEFLECTION_M
+    assert profile[1] == pytest.approx(0.0, abs=1e-10)
+    assert profile.argmax() == 3
+    assert profile[3] == pytest.approx(AXIS_DEFLECTION_M * np.exp(-0.75 * np.pi) / np.sqrt(2))
+    np.testing.assert_array_equal(profile[-2:], 0.0)
+
+
+def test_point_profile_recovers_native_means() -> None:
+    alpha = flexural_parameter_km(10.0)
+    width = 54.0
+    end = 1.5 * np.pi * alpha
+    start = np.array([0.0, width, 2 * width, end - 10, end + 10])
+    nodes, weights = np.polynomial.legendre.leggauss(12)
+    active = np.clip(end - start, 0.0, width)
+    samples = start[:, None] + active[:, None] * (nodes + 1) / 2
+    mean = (point_deflection_m(samples, alpha) @ weights) * active / (2 * width)
+    expected = -AXIS_DEFLECTION_M * cell_mean_factor(start, width, alpha)
+    np.testing.assert_allclose(mean, expected, rtol=0, atol=1e-10)
+
+
+@pytest.mark.parametrize("distance, alpha", [(-1, 65), (np.nan, 65), (0, 0), (1, np.inf)])
+def test_point_profile_rejects_invalid_geometry(distance: float, alpha: float) -> None:
+    with pytest.raises(ValueError):
+        point_deflection_m(np.array([distance]), alpha)
 
 
 def test_cell_mean_factor() -> None:
@@ -109,3 +140,57 @@ def test_forearc_wedge(built) -> None:
         for k in seg.cell_ids:
             if cells[k].plate_id == seg.pro_plate and cells[k].crust_type == "oceanic":
                 assert not cap[k]
+
+
+def test_continuous_forearc_and_mountain_toe_share_one_axis() -> None:
+    from dreamulator.map.trench_flexure import FOREARC_SLOPE_DEG, forearc_coordinates
+
+    slope = np.tan(np.radians(FOREARC_SLOPE_DEG)) * 1000
+    bottom = np.array([-150 * slope] * 3 + [100.0])
+    distance = np.array([120.0, 150.0, 180.0, 5.0])
+    surface, toe = forearc_coordinates(bottom, distance)
+    np.testing.assert_allclose(toe, [-30, 0, 30, 5], atol=1e-10)
+    np.testing.assert_allclose(surface, slope * toe + np.maximum(bottom, 0), atol=1e-10)
+    with pytest.raises(ValueError, match="nonnegative"):
+        forearc_coordinates(bottom, -distance)
+
+
+def test_forearc_trace_distinguishes_width_and_surface() -> None:
+    from types import SimpleNamespace
+
+    from dreamulator.map.orogen_contract import OrogenContract, OrogenSegment
+    from dreamulator.map.trench_flexure import FOREARC_SLOPE_DEG, forearc
+
+    angles = np.arange(5) * 0.01
+    xyz = np.column_stack([np.cos(angles), np.zeros(5), np.sin(angles)])
+    cells = [
+        SimpleNamespace(
+            plate_id=plate,
+            crust_type="continental" if plate == "upper" else "oceanic",
+            neighbors=[other for other in range(5) if abs(other - index) == 1],
+        )
+        for index, plate in enumerate(["west", "upper", "upper", "upper", "east"])
+    ]
+    mesh = SimpleNamespace(cells=cells, cell_xyz=xyz)
+    segments = [
+        OrogenSegment(plate, "andean", plate, "upper", ids, 1, 1, 1, 1, 0.026)
+        for plate, ids in [("west", [0, 1]), ("east", [3, 4])]
+    ]
+    contract = OrogenContract(segments, {}, {}, [])
+    axis = np.array([-1000.0, 0.0, 0.0, 0.0, -6000.0])
+    slope = np.tan(np.radians(FOREARC_SLOPE_DEG)) * 1000
+    trace: dict[str, np.ndarray] = {}
+    surface, widths = forearc(mesh, contract, axis, 6000, trace=trace)
+    plain, original = forearc(mesh, contract, axis, 6000)
+    np.testing.assert_array_equal(surface, plain)
+    assert widths == original
+    assert widths[1] == pytest.approx(1000 / slope)
+    assert trace["forearc_width_axis_id"][1] == 0
+    assert trace["forearc_width_axis_id"][2] == -1
+    assert trace["forearc_surface_axis_id"][1] == 4
+    assert trace["forearc_surface_distance_km"][1] == pytest.approx(180)
+    assert surface[1] == pytest.approx(-6000 + slope * 180)
+    forearc(mesh, OrogenContract([], {}, {}, []), axis, 6000, trace=trace)
+    assert np.isnan(trace["forearc_surface_distance_km"]).all()
+    assert np.all(trace["forearc_surface_axis_id"] == -1)
+    assert np.all(trace["forearc_width_axis_id"] == -1)

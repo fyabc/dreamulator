@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
+import json
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 
+from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
 from dreamulator.map.island_catalog import _arc_geometry
 from dreamulator.map.models import CVTMesh, EulerPole, TectonicPlate, VoronoiCell
 from dreamulator.map.orogen_contract import (
+    OrogenContract,
     build_orogen_contract,
     contact_polarity,
     contract_contact_polarity,
     load_orogen_contract,
+    relabel_orogen_contract,
     resolve_contract_polarities,
     save_orogen_contract,
 )
@@ -28,6 +32,7 @@ from dreamulator.map.subduction_polarity import (
 from dreamulator.map.tectonic_simulator import _relax_segment
 from dreamulator.map.terrain_cache import build_stage_fingerprint
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
+from dreamulator.map.terrain_source_export import TerrainSourceTrace, load_terrain_source_fields
 from dreamulator.map.trench_flexure import trench_sources
 
 if TYPE_CHECKING:
@@ -43,6 +48,33 @@ def test_time_scopes_distinguish_present_data_and_polarity_reversal() -> None:
     assert polarity_at_age([old, recent], 15)[("a", "b")].down_going == "a"
     assert polarity_at_age([old, recent], 10)[("a", "b")].down_going == "b"
     assert polarity_at_age([old, recent], 0)[("a", "b")].down_going == "b"
+
+
+def test_relabel_preserves_direction_and_history_when_names_are_reused() -> None:
+    source = SubductionPolarity("obs", ("a", "b"), "a", "observation", "survey", 20)
+    extinct = SubductionPolarity(
+        "old", ("c", "b"), "c", valid_from_age_myr=50, valid_until_age_myr=20
+    )
+    contract = OrogenContract(
+        [],
+        {},
+        {},
+        [],
+        contact_polarities={7: ("ocean", "a", "b")},
+        polarity_sources={7: asdict(source)},
+        subduction_polarities=[source, extinct],
+    )
+    updated = relabel_orogen_contract(contract, {"a": "b", "b": "a", "other": "c"})
+    assert updated.contact_polarities[7] == ("ocean", "b", "a")
+    assert updated.polarity_sources[7] == asdict(replace(source, down_going="b"))
+    assert updated.subduction_polarities == [
+        replace(source, down_going="b"),
+        replace(extinct, plates=("historical:c", "a"), down_going="historical:c"),
+    ]
+    assert contract.contact_polarities[7] == ("ocean", "a", "b")
+    assert contract.polarity_sources[7] == asdict(source)
+    with pytest.raises(KeyError, match="b"):
+        relabel_orogen_contract(contract, {"a": "b"})
 
 
 def test_loader_rejects_conflicting_historical_sources(tmp_path: Path) -> None:
@@ -72,6 +104,39 @@ def built():
     )
     result = run_terrain_pipeline(cfg, stages=["mesh", "plates", "tectonics", "boundaries"])
     return cfg, result
+
+
+def test_export_binds_contacts_to_final_plate_names(built, tmp_path: Path) -> None:
+    cfg, original = built
+    state = copy.deepcopy(original)
+    names = {plate.id: str(index) for index, plate in enumerate(state.plates)}
+    for cell in state.mesh.cells:
+        cell.plate_id = names[cell.plate_id]
+    for plate in state.plates:
+        plate.id = names[plate.id]
+    config = replace(cfg, export_width=64, export_height=32)
+    trace = TerrainSourceTrace()
+    result = run_terrain_pipeline(
+        config, tmp_path, stages=["terrain", "export"], tectonic_state=state, source_fields=trace
+    )
+    path = tmp_path / "geology" / "orogen_contract.json"
+    restored = load_orogen_contract(path, mesh=result.mesh)
+    persisted = load_cvt_mesh_model(find_mesh_file(tmp_path))
+    assert load_orogen_contract(path, mesh=persisted) == restored
+    interfaces = json.loads(path.read_text(encoding="utf-8"))["geometry"]["interfaces"]
+    expected = {(seg.id, cid) for seg in restored.segments for cid in seg.cell_ids}
+    assert expected and expected == {
+        (edge["segment_id"], cid) for edge in interfaces for cid in edge["contact_cell_ids"]
+    }
+    fields, meta = load_terrain_source_fields(path.with_name("terrain_sources.npz"))
+    final = [cell.plate_id for cell in result.mesh.cells]
+    np.testing.assert_array_equal(fields["plate_id"], final)
+    np.testing.assert_array_equal(trace["plate_id"], final)
+    assert not trace["plate_id"].flags.writeable
+    assert meta["source"]["plate_renames"] == {value: key for key, value in names.items()}
+    assert [cell.plate_id for cell in state.mesh.cells] == [
+        names[c.plate_id] for c in original.mesh.cells
+    ]
 
 
 def test_contract_keeps_declared_sides_and_shares_them_with_trench_and_arc(

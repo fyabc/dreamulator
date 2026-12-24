@@ -8,6 +8,7 @@ separate DAG engine and is not a terrain stage.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -259,9 +260,24 @@ class GeologicalEngine(BaseEngine):
             f"maps/{planet_id}/terrain/exchange.png",
             f"maps/{planet_id}/mesh/cvt_mesh.msgpack.gz",
             f"maps/{planet_id}/geology/plates.json",
+            f"maps/{planet_id}/geology/continents.json",
             f"maps/{planet_id}/map.yaml",
         ]
 
+        if result.orogen_contract is not None:
+            output_files.append(f"maps/{planet_id}/geology/orogen_contract.json")
+        if result.island_catalog is not None:
+            output_files.append(f"maps/{planet_id}/geology/island_catalog.json")
+        if result.output_dir and result.contacts is not None:
+            output_files.extend(
+                f"maps/{planet_id}/geology/tectonics.{ext}" for ext in ("json", "npz")
+            )
+            if result.seafloor is not None and "ice" in result.stages_completed:
+                output_files.extend(
+                    f"maps/{planet_id}/geology/terrain_sources.{ext}" for ext in ("json", "npz")
+                )
+        if result.output_dir and "truth" in result.stages_completed:
+            output_files.extend(f"maps/{planet_id}/terrain/truth.{ext}" for ext in ("json", "tif"))
         return EngineResult(
             engine_name=self.name,
             success=True,
@@ -281,6 +297,11 @@ class GeologicalEngine(BaseEngine):
     def outputs_exist(self) -> bool:
         """Check if geological outputs already exist in maps/ directory."""
         from dreamulator.map.elevation_input import SOURCE_MANIFEST, load_elevation_sources
+        from dreamulator.map.export import find_mesh_file
+        from dreamulator.map.geography import load_geography_spec
+        from dreamulator.map.layout import PlanetLayout
+        from dreamulator.map.plate_generator import uses_material_plates
+        from dreamulator.map.tectonic_archive import ARCHIVE_VERSION
 
         try:
             sources = load_elevation_sources(self.find_input(SOURCE_MANIFEST))
@@ -288,7 +309,43 @@ class GeologicalEngine(BaseEngine):
             return False
         if any(self.find_input(source.relative_path) is None for source in sources.values()):
             return False
-        return bool(self.output_paths())
+        if not self.output_paths():
+            return False
+        if self.find_input("terrain_config.yaml") is None:
+            return True
+        config, _ = self._load_terrain_config()
+        config.geography = load_geography_spec(self.find_input("geography.yaml"))
+        if not uses_material_plates(config) or config.elevation_source == "imported":
+            return True
+        planet = self._detect_planet_id()
+        if planet in sources:
+            return True
+        root = self.maps_output_dir / planet
+        layout = PlanetLayout.for_planet(root)
+        manifest = layout.read_path("tectonics_json")
+        if manifest is None:
+            return False
+        try:
+            metadata = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(metadata, dict) or metadata.get("version") != ARCHIVE_VERSION:
+            return False
+        required = [
+            "tectonics_npz",
+            "exchange_png",
+            "map_yaml",
+            "plates_json",
+            "continents_json",
+            "orogen_contract_json",
+        ]
+        if config.terrain_algorithm == "cortial2019_asymmetric":
+            required.extend(["island_catalog_json", "terrain_sources_json", "terrain_sources_npz"])
+        if config.truth_enabled and config.num_nodes >= config.truth_min_nodes:
+            required.extend(["truth_json", "truth_tif"])
+        return find_mesh_file(root) is not None and all(
+            layout.read_path(key) is not None for key in required
+        )
 
     def _build_elevation_import(
         self,

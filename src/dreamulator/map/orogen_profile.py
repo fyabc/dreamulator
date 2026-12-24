@@ -59,6 +59,15 @@ _RETRO_SLOPE_DEG = 0.6
 # Contact-cell shortening is averaged along strike over this radius (km) before
 # building profiles (cells of one boundary are not independent orogens).
 _ALONG_STRIKE_KM = 300.0
+_PROFILE_DTYPE = np.dtype(
+    [
+        ("cell_id", "<i4"),
+        ("source_cell_id", "<i4"),
+        ("distance_km", "<f8"),
+        ("shortening_km", "<f8"),
+        ("before_root_m", "<f8"),
+    ]
+)
 
 
 def _buoyancy_force(h_m: float, gravity_m_s2: float) -> float:
@@ -113,6 +122,33 @@ def _profile_extent_km(
     return plateau + cap_km / min(sp, sr) + 1.0
 
 
+def _smooth_retained(
+    xyz: np.ndarray,
+    sources: np.ndarray,
+    kinds: np.ndarray,
+    retained: np.ndarray,
+    radius_km: float,
+    trace: dict[str, np.ndarray] | None,
+) -> np.ndarray:
+    """Average same-kind contacts in the original spatial neighbourhood."""
+    smooth = np.empty_like(retained)
+    neighbours: list[tuple[int, int]] = []
+    for kind in ("collision", "andean"):
+        selected = np.flatnonzero(kinds == kind)
+        if selected.size == 0:
+            continue
+        points = xyz[sources[selected]]
+        groups = cKDTree(points).query_ball_point(points, _ALONG_STRIKE_KM / radius_km)
+        for index, group in zip(selected, groups, strict=True):
+            adjacent = selected[group]
+            smooth[index] = retained[adjacent].mean()
+            if trace is not None:
+                neighbours.extend((int(sources[index]), int(other)) for other in sources[adjacent])
+    if trace is not None:
+        trace["smoothing_pairs"] = np.asarray(neighbours, dtype=np.int32).reshape(-1, 2)
+    return smooth
+
+
 def orogen_relief(
     mesh: CVTMesh,
     contract: OrogenContract,
@@ -122,6 +158,7 @@ def orogen_relief(
     forearc_km: dict[int, float] | None = None,
     *,
     segment_contributions: dict[str, np.ndarray] | None = None,
+    trace: dict[str, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Cell-mean orogen relief (m above the continental base) and the cap that bounds it.
 
@@ -148,6 +185,13 @@ def orogen_relief(
     if segment_contributions is not None:
         segment_contributions.clear()
     if not sources:
+        if trace is not None:
+            trace["contact_cell_id"] = np.empty(0, dtype=np.int64)
+            trace["segment_id"] = np.empty(0, dtype=str)
+            trace["retained_km"] = np.empty(0)
+            trace["smoothed_km"] = np.empty(0)
+            trace["smoothing_pairs"] = np.empty((0, 2), dtype=np.int32)
+            trace["profiles"] = np.empty(0, dtype=_PROFILE_DTYPE)
         return relief, cap_of
     seg_of = {k: s for s in contract.segments for k in s.cell_ids}
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
@@ -156,16 +200,13 @@ def orogen_relief(
     src = np.array(sorted(sources))
     kinds = np.array([seg_of[int(k)].kind for k in src])
     ret = np.array([contract.retained_km[int(k)] for k in src])
-    smooth = np.empty_like(ret)
-    for kind in ("collision", "andean"):
-        sel = np.flatnonzero(kinds == kind)
-        if sel.size == 0:
-            continue
-        tree = cKDTree(xyz[src[sel]])
-        for j, nb in zip(
-            sel, tree.query_ball_point(xyz[src[sel]], _ALONG_STRIKE_KM / radius_km), strict=True
-        ):
-            smooth[j] = ret[sel[nb]].mean()
+    smooth = _smooth_retained(xyz, src, kinds, ret, radius_km, trace)
+    profiles: list[tuple[int, int, float, float, float]] = []
+    if trace is not None:
+        trace["contact_cell_id"] = src
+        trace["segment_id"] = np.array([seg_of[int(cid)].id for cid in src])
+        trace["retained_km"] = ret
+        trace["smoothed_km"] = smooth
     smooth_of = dict(zip(src.tolist(), smooth.tolist(), strict=True))
 
     rows = np.repeat(np.arange(n), [len(c.neighbors) for c in cells])
@@ -243,12 +284,16 @@ def orogen_relief(
                         v = cap_km - sp * d
                 if segment_out is not None:
                     segment_out[i] = max(1000.0 * v, 0.0)
+                if trace is not None and v > 0.0:
+                    profiles.append((int(i), int(b), float(d0), shortening, 1000.0 * v))
                 if v > 0.0 and 1000.0 * v > relief[i]:
                     relief[i] = 1000.0 * v
                     cap_of[i] = caps_m[seg.kind]
         if segment_contributions is not None and segment_out is not None:
             segment_out.setflags(write=False)
             segment_contributions[sid] = segment_out
+    if trace is not None:
+        trace["profiles"] = np.array(profiles, dtype=_PROFILE_DTYPE)
     return relief, cap_of
 
 

@@ -12,6 +12,7 @@ from dreamulator.map.orogen_contract import (
     MAX_POST_COLLISION_CONVERGENCE_KM,
     CollisionOverride,
     _contact_histories,
+    _geometry_signature,
     build_orogen_contract,
     load_collision_overrides,
     load_orogen_contract,
@@ -152,6 +153,12 @@ def test_export_preserves_exact_contract_and_binds_mesh(built, tmp_path: Path) -
     assert payload["geometry"]["contacts"][0]["xyz"]
     other = res.mesh.model_copy(deep=True)
     other.cells[0].lat += 0.001
+    with pytest.raises(ValueError, match="geometry"):
+        load_orogen_contract(path, mesh=other)
+    del payload["geometry"]["signature_quantization"]
+    payload["geometry"]["signature"] = _geometry_signature(res.mesh, legacy_round=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert load_orogen_contract(path, mesh=res.mesh) == restored
     with pytest.raises(ValueError, match="geometry"):
         load_orogen_contract(path, mesh=other)
     path.write_text(json.dumps({"segments": payload["segments"]}))

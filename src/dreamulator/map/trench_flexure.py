@@ -7,7 +7,7 @@ the deflection at distance x from the axis on the subducting plate is
 
     w(x) = −W0 · e^(−x/α) · cos(x/α),     α = [4D / ((ρm − ρw)·g)]^¼,  D = E·Te³ / (12(1 − ν²)),
 
-which gives the outer rise (≈ 0.04 W0 at π·α) without a separate term.  It is added to the
+which gives the outer rise (peak ≈ 0.067 W0 at 3π·α/4) without a separate term.  It is added to the
 age–depth seafloor of the subducting plate's oceanic cells only; the overriding plate gets
 no trench.  Cell values are the mean of w over the cell's span [d, d + Δx] measured from
 the axis (the cell-mean semantics of §1.1); the axis point depth is a sub-grid quantity.
@@ -65,6 +65,19 @@ def flexural_parameter_km(gravity_m_s2: float) -> float:
     te = _ELASTIC_THICKNESS_KM * 1000.0
     d = _YOUNG_MODULUS_PA * te**3 / (12.0 * (1.0 - _POISSON**2))
     return float((4.0 * d / ((_RHO_MANTLE - _RHO_WATER) * gravity_m_s2)) ** 0.25 / 1000.0)
+
+
+def point_deflection_m(distance_km: np.ndarray, alpha_km: float) -> np.ndarray:
+    """Evaluate the down-going plate's truncated point profile, not a cell-mean correction."""
+    distances = np.asarray(distance_km, dtype=np.float64)
+    if not np.isfinite(alpha_km) or alpha_km <= 0:
+        raise ValueError("alpha_km must be finite and positive")
+    if not np.isfinite(distances).all() or np.any(distances < 0):
+        raise ValueError("distance_km must be finite and nonnegative")
+    end = 1.5 * np.pi * alpha_km
+    phase = np.minimum(distances, end) / alpha_km
+    profile = -AXIS_DEFLECTION_M * np.exp(-phase) * np.cos(phase)
+    return np.where(distances < end, profile, 0.0)
 
 
 def _primitive(x: np.ndarray, alpha: float) -> np.ndarray:
@@ -161,11 +174,33 @@ def trench_relief(
     return relief, axis_offset, subducting
 
 
+def forearc_coordinates(
+    axis_mean_m: np.ndarray, distance_km: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Wedge surface and signed distance inland of its toe, from one assigned axis.
+
+    The datum is the axis cell mean used by the wedge model, not the sub-grid
+    trench minimum. The toe is at the axis if the axis is already emergent.
+    """
+    bottom = np.asarray(axis_mean_m, dtype=float)
+    distance = np.asarray(distance_km, dtype=float)
+    if bottom.shape != distance.shape or not np.isfinite(bottom).all():
+        raise ValueError("Expected a finite axis mean per distance")
+    if not np.isfinite(distance).all() or np.any(distance < 0):
+        raise ValueError("Axis distances must be finite and nonnegative")
+    slope = float(np.tan(np.radians(FOREARC_SLOPE_DEG))) * 1000.0
+    surface = bottom + slope * distance
+    toe = distance - np.maximum(-bottom, 0) / slope
+    return surface, toe
+
+
 def forearc(
     mesh: CVTMesh,
     contract: OrogenContract,
     axis_mean_m: np.ndarray,
     radius_km: float,
+    *,
+    trace: dict[str, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, dict[int, float]]:
     """Forearc wedge surface of ocean–continent margins and the forearc width per contact cell.
 
@@ -177,11 +212,20 @@ def forearc(
     collision plateau included) from standing as a cliff over the forearc; ``width`` maps
     every Andean contact cell to the forearc width (km) of its nearest axis cell, the
     distance at which the wedge reaches sea level and the Andean flank starts.
+
+    Optional tracing distinguishes the axis imposing the lowest wedge surface
+    (graph distance) from the one supplying a contact's width (nearest in space).
+    Missing axis ids are -1, with NaN distance outside the wedge. Equal surface
+    bounds retain the first plate in the sorted traversal.
     """
     cells = mesh.cells
     n = len(cells)
     surface = np.full(n, np.inf)
     width: dict[int, float] = {}
+    if trace is not None:
+        trace["forearc_surface_axis_id"] = np.full(n, -1, dtype=np.int64)
+        trace["forearc_surface_distance_km"] = np.full(n, np.nan)
+        trace["forearc_width_axis_id"] = np.full(n, -1, dtype=np.int64)
     slope = float(np.tan(np.radians(FOREARC_SLOPE_DEG))) * 1000.0  # m per km
     andean = [s for s in contract.segments if s.kind == "andean"]
     axis_of: dict[str, list[int]] = {}
@@ -207,13 +251,20 @@ def forearc(
         )
         ok = np.isfinite(d) & (plate_arr[nodes] != pid)
         cid = nodes[ok]
-        s_m = axis_mean_m[nodes[near[ok]]] + slope * d[ok]
+        axes = nodes[near[ok]]
+        s_m, _ = forearc_coordinates(axis_mean_m[axes], d[ok])
+        if trace is not None:
+            lower = s_m < surface[cid]
+            trace["forearc_surface_axis_id"][cid[lower]] = axes[lower]
+            trace["forearc_surface_distance_km"][cid[lower]] = d[ok][lower]
         surface[cid] = np.minimum(surface[cid], s_m)
     all_ax = np.array(sorted({k for v in axis_of.values() for k in v}), dtype=np.int64)
     w_ax = np.maximum(-axis_mean_m[all_ax], 0.0) / slope
     tree = cKDTree(xyz[all_ax])
     for seg in andean:
         _, j = tree.query(xyz[np.array(seg.cell_ids)])
+        if trace is not None:
+            trace["forearc_width_axis_id"][seg.cell_ids] = all_ax[j]
         for k, jj in zip(seg.cell_ids, np.atleast_1d(j), strict=True):
             width[int(k)] = float(w_ax[int(jj)])
     return surface, width

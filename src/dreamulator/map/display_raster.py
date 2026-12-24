@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
-from dreamulator.map.noise_kernels import fbm_on_points
+from dreamulator.map.noise_kernels import PERLIN_ABS_BOUND, fbm_on_points
 from dreamulator.map.palettes import (
     build_adaptive_terrain_lut,
     satellite_reflectance,
@@ -77,10 +77,10 @@ class DisplayConfig:
     seed: int = 0
     style: str = "satellite"
     palette: str = "adaptive_terrain"
-    detail_strength: float = 1.0
+    detail_strength: float = 0.45
     detail_wavelength_km: tuple[float, float] = (25.0, 150.0)
     detail_octaves: int = 3
-    ridge_share: float = 0.55
+    ridge_share: float = 0.0
     coast_taper_km: float = 40.0
     hillshade_azimuth_deg: float = 315.0
     hillshade_altitude_deg: float = 45.0
@@ -296,7 +296,7 @@ def collect_channels(
         raise ValueError("cannot build a display raster from an empty mesh")
     # On-disk meshes truncate coordinates to four decimals, so re-normalise
     # before the spherical hull (which requires exact unit vectors).
-    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = np.array(mesh.cell_xyz, dtype=np.float64, copy=True)
     xyz /= np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
     elevation = _channel([cell.elevation for cell in cells])
     relief = np.clip(_channel([cell.relief_std_m for cell in cells]), 0.0, None)
@@ -353,6 +353,17 @@ def mesh_fingerprint(xyz: np.ndarray, values: np.ndarray, has_climate: bool) -> 
     return digest.hexdigest()
 
 
+def _detail_amplitude(
+    relief: np.ndarray, continental: np.ndarray, coast_km: np.ndarray, config: DisplayConfig
+) -> np.ndarray:
+    return np.asarray(
+        config.detail_strength
+        * np.clip(relief, 0.0, 500.0)
+        * np.clip(continental, 0.0, 1.0)
+        * _smoothstep(coast_km / config.coast_taper_km)
+    )
+
+
 def build_display_fields(
     mesh: CVTMesh,
     *,
@@ -388,7 +399,7 @@ def build_display_fields(
     face_max = face_values.max(axis=1).astype(np.float32)
 
     col = {name: i for i, name in enumerate(names)}
-    lon_grid, lat_grid, coarse_xyz = _coarse_grid(config.coarse_width, config.coarse_height)
+    _, _, coarse_xyz = _coarse_grid(config.coarse_width, config.coarse_height)
     coarse = bounded_c1(c1, coarse_xyz, face_min, face_max)
     coarse_relief = coarse[:, col["relief_std_m"]].reshape(
         config.coarse_height, config.coarse_width
@@ -405,35 +416,31 @@ def build_display_fields(
         base_freq=radius_km / config.detail_wavelength_km[1],
     )
     normalizer = float(np.std(sample)) or 1.0
-    ridge = (1.0 - np.abs(sample / normalizer)) ** 2
-    ridge_offset = float(np.mean(ridge))
+    ridge_offset = 0.0
+    if config.ridge_share:
+        ridge_offset = float(np.mean((1.0 - np.abs(sample / normalizer)) ** 2))
 
-    coarse_base = coarse[:, col["elevation_m"]].reshape(config.coarse_height, config.coarse_width)
-    coarse_detail = _detail(
-        coarse_xyz,
-        coarse[:, col["relief_std_m"]],
-        coarse[:, col["continental"]],
-        coarse[:, col["coast_km"]],
-        coarse_base,
-        sea_level_m,
-        radius_km,
-        config,
-        seed if seed is not None else config.seed,
-        normalizer,
-        ridge_offset,
-        cos2,
-        sin2,
-        coherence,
-        lon_grid,
-        lat_grid,
-    )
-    final = np.where(coarse_base > sea_level_m, coarse_base + coarse_detail, coarse_base)
     if truth is not None:
         elevation_min = float(truth.meta["elevation_min_m"])
         elevation_max = float(truth.meta["elevation_max_m"])
     else:
-        elevation_min = float(np.floor((final.min() - 50.0) / 10.0) * 10.0)
-        elevation_max = float(np.ceil((final.max() + 50.0) / 10.0) * 10.0)
+        upper = face_max[:, col["elevation_m"]].astype(np.float64)
+        amplitude = _detail_amplitude(
+            face_max[:, col["relief_std_m"]].astype(np.float64),
+            face_max[:, col["continental"]].astype(np.float64),
+            face_max[:, col["coast_km"]].astype(np.float64),
+            config,
+        )
+        noise_bound = PERLIN_ABS_BOUND / normalizer
+        if config.ridge_share:
+            ridge_bound = max(1.0, (1.0 - noise_bound) ** 2) - ridge_offset
+            noise_bound += config.ridge_share * (ridge_bound - noise_bound)
+        upper = np.where(
+            upper > sea_level_m, np.maximum(upper + amplitude * noise_bound, sea_level_m + 1), upper
+        )
+        lower = min(float(face_min[:, col["elevation_m"]].min()), sea_level_m)
+        elevation_min = float(np.floor((lower - 50.0) / 10.0) * 10.0)
+        elevation_max = float(np.ceil((upper.max() + 50.0) / 10.0) * 10.0)
     lut = build_adaptive_terrain_lut(elevation_min, elevation_max, sea_level_m, config.palette)
 
     return DisplayFields(
@@ -458,6 +465,53 @@ def build_display_fields(
     )
 
 
+def axial_displacement_xyz(
+    xyz: np.ndarray,
+    vectors: np.ndarray,
+    cos2: np.ndarray,
+    sin2: np.ndarray,
+) -> np.ndarray:
+    """Project vectors onto unoriented raster strikes on the Y-north unit sphere.
+
+    The double angle is measured from increasing column to increasing row
+    (east to south). Its magnitude attenuates the projection when interpolated
+    axes cancel. The pole itself has no raster east and receives no displacement.
+    """
+    east = np.cross(xyz, [0.0, 1.0, 0.0])
+    length = np.linalg.norm(east, axis=1, keepdims=True)
+    np.divide(east, length, out=east, where=length > 0)
+    south = np.cross(xyz, east)
+    right = np.sum(vectors * east, axis=1)
+    down = np.sum(vectors * south, axis=1)
+    strength = np.hypot(cos2, sin2)
+    along_east = (strength + cos2) * right + sin2 * down
+    along_south = sin2 * right + (strength - cos2) * down
+    return np.asarray(0.5 * (along_east[:, None] * east + along_south[:, None] * south))
+
+
+def _detail_warp(
+    xyz: np.ndarray,
+    cos2: np.ndarray,
+    sin2: np.ndarray,
+    coh: np.ndarray,
+    radius_km: float,
+    seed: int,
+) -> np.ndarray:
+    theta = 0.5 * np.arctan2(sin2, cos2)
+    east = np.cross(np.array([0.0, 0.0, 1.0]), xyz)
+    norm = np.linalg.norm(east, axis=1, keepdims=True)
+    east = np.divide(east, norm, out=np.zeros_like(east), where=norm > 1e-9)
+    north = np.cross(xyz, east)
+    strike = np.cos(theta)[:, None] * east + np.sin(theta)[:, None] * north
+    warp = 0.5 * fbm_on_points(
+        xyz[:, 0], xyz[:, 1], xyz[:, 2], seed + 1, 1, base_freq=radius_km / 400.0
+    )
+    warp_km = 35.0
+    warped = xyz + strike * (coh * warp * (warp_km / radius_km))[:, None]
+    warped /= np.maximum(np.linalg.norm(warped, axis=1, keepdims=True), 1e-9)
+    return np.asarray(warped)
+
+
 def _detail(
     xyz: np.ndarray,
     relief: np.ndarray,
@@ -476,30 +530,14 @@ def _detail(
     lon_deg: np.ndarray,
     lat_deg: np.ndarray,
 ) -> np.ndarray:
-    """Physically-modulated ridge detail; zero on water and at the shoreline."""
-    amplitude = (
-        config.detail_strength
-        * np.clip(relief, 0.0, 500.0)
-        * np.clip(continental, 0.0, 1.0)
-        * _smoothstep(coast_km / config.coast_taper_km)
-    )
+    """Relief-modulated terrain detail; zero on water and at the shoreline."""
+    amplitude = _detail_amplitude(relief, continental, coast_km, config)
     lon_flat = np.ravel(lon_deg)
     lat_flat = np.ravel(lat_deg)
     cos2 = _bilinear(strike_cos2, lon_flat, lat_flat)
     sin2 = _bilinear(strike_sin2, lon_flat, lat_flat)
     coh = _bilinear(coherence, lon_flat, lat_flat)
-    theta = 0.5 * np.arctan2(sin2, cos2)
-    east = np.cross(np.array([0.0, 0.0, 1.0]), xyz)
-    norm = np.linalg.norm(east, axis=1, keepdims=True)
-    east = np.divide(east, norm, out=np.zeros_like(east), where=norm > 1e-9)
-    north = np.cross(xyz, east)
-    strike = np.cos(theta)[:, None] * east + np.sin(theta)[:, None] * north
-    warp = 0.5 * fbm_on_points(
-        xyz[:, 0], xyz[:, 1], xyz[:, 2], seed + 1, 1, base_freq=radius_km / 400.0
-    )
-    warp_km = 35.0
-    warped = xyz + strike * (coh * warp * (warp_km / radius_km))[:, None]
-    warped /= np.maximum(np.linalg.norm(warped, axis=1, keepdims=True), 1e-9)
+    warped = _detail_warp(xyz, cos2, sin2, coh, radius_km, seed)
     raw = fbm_on_points(
         warped[:, 0],
         warped[:, 1],
@@ -509,9 +547,10 @@ def _detail(
         base_freq=radius_km / config.detail_wavelength_km[1],
     )
     n = raw / normalizer
-    ridge = (1.0 - np.abs(n)) ** 2 - ridge_offset
-    detail = config.ridge_share * ridge + (1.0 - config.ridge_share) * n
-    detail = amplitude * detail
+    if config.ridge_share:
+        ridge = (1.0 - np.abs(n)) ** 2 - ridge_offset
+        n = config.ridge_share * ridge + (1.0 - config.ridge_share) * n
+    detail = amplitude * n
     shape = np.shape(base_m)
     land = np.ravel(base_m) > sea_level_m
     detail = np.where(land, detail, 0.0)

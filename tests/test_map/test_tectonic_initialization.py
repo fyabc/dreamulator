@@ -1,0 +1,547 @@
+"""Exercise the continuous template path through normal stages and their persistent products."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from dreamulator.engine.geological import GeologicalEngine
+from dreamulator.map.fault_surface import fault_bands, shear_response
+from dreamulator.map.fold_fronts import fold_exchange, joined_ends
+from dreamulator.map.layout import PlanetLayout
+from dreamulator.map.mountain_raster import _front_endpoints, _receipts
+from dreamulator.map.orogen_surface import mountain_sources
+from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from dreamulator.map.plate_generator import uses_material_plates
+from dreamulator.map.ridge_relays import _relay
+from dreamulator.map.ridge_surface import (
+    SeafloorInputs,
+    _exchange,
+    _pixel_clock,
+    _positions,
+    _ridge_runs,
+    _spread,
+    join_gradients,
+)
+from dreamulator.map.subduction_polarity import SubductionPolarity
+from dreamulator.map.subduction_surface import arc_edifices, subduction_bands
+from dreamulator.map.tectonic_archive import ARCHIVE_VERSION
+from dreamulator.map.tectonic_contacts import (
+    ContactKind,
+    PolarityBasis,
+    _arc_sources,
+    _classify,
+    _polarity,
+)
+from dreamulator.map.terrain_cache import CacheConfig, build_stage_fingerprint
+from dreamulator.map.terrain_pipeline import run_terrain_pipeline
+from dreamulator.map.terrain_source_export import load_terrain_source_fields
+from dreamulator.map.terrain_truth import read_truth
+from dreamulator.map.terrane import triangle_area_sr
+
+
+def test_earthlike_selects_material_plates_independent_of_grid_and_truth():
+    template = Path("data/templates/earthlike/layers/geological/input/terrain_config.yaml")
+    config = TerrainPipelineConfig.from_yaml(template, world_seed=0)
+    assert config.seed == 0 and uses_material_plates(config)
+    assert uses_material_plates(replace(config, num_nodes=1000, truth_enabled=False))
+    assert not uses_material_plates(replace(config, tectonic_mode="evolving"))
+    assert not uses_material_plates(replace(config, plate_algorithm="cortial2019"))
+    for field in ("orogen_relief_strength", "orogen_relief_localization"):
+        edited = replace(config, **{field: 0.0})
+        assert build_stage_fingerprint("boundaries", edited) == build_stage_fingerprint(
+            "boundaries", config
+        )
+        assert build_stage_fingerprint("terrain", edited) != build_stage_fingerprint(
+            "terrain", config
+        )
+    for field, value in (("tectonic_mode", "evolving"), ("radius_km", 6000), ("seed", 1)):
+        edited = replace(config, **{field: value})
+        assert build_stage_fingerprint("plates", edited) != build_stage_fingerprint(
+            "plates", config
+        )
+    for field in ("truth_width", "truth_height", "island_arc_center_offset_km"):
+        edited = replace(config, **{field: getattr(config, field) * 2})
+        assert build_stage_fingerprint("plates", edited) == build_stage_fingerprint(
+            "plates", config
+        )
+        assert build_stage_fingerprint("boundaries", edited) != build_stage_fingerprint(
+            "boundaries", config
+        )
+
+
+def test_material_cache_and_export_preserve_independent_ownership(tmp_path, monkeypatch):
+    config = TerrainPipelineConfig(
+        seed=7,
+        radius_km=1100,
+        num_nodes=300,
+        lloyd_iterations=1,
+        num_plates=9,
+        plate_algorithm="material",
+        tectonic_mode="quick",
+        continent_count=2,
+        crust_nucleus_satellite_min=1,
+        crust_nucleus_satellite_max=1,
+        truth_enabled=False,
+        truth_width=256,
+        truth_height=128,
+        export_width=128,
+        export_height=64,
+    )
+    cache = CacheConfig(enabled=True)
+    first = run_terrain_pipeline(config, tmp_path, cache=cache)
+    material = first.initial_tectonics
+    assert material is not None and first.contacts is not None
+    assert len(first.plates) == config.num_plates
+    assert np.array_equal(material.codes, material.atlas.plates_at(first.mesh.cell_xyz))
+    assert np.array_equal(material.owner, material.atlas.sources_at(first.mesh.cell_xyz))
+    assert np.array_equal(first.terrane_id != "", material.owner != 0)
+    assert not ((material.core | material.reworked) & (material.owner == 0)).any()
+    assert np.allclose(material.atlas.rotation.T @ material.atlas.rotation, np.eye(3))
+    path = tmp_path / "geology" / "tectonics.npz"
+    manifest = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert manifest["version"] == ARCHIVE_VERSION
+    assert manifest["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    with np.load(path, allow_pickle=False) as data:
+        areas = triangle_area_sr(data["material_vertices_xyz"][data["material_triangles"]])
+        shares = np.bincount(data["material_source"], weights=areas) / (4 * np.pi)
+        np.testing.assert_allclose(shares, data["source_area_fraction"], rtol=0, atol=1e-9)
+        np.testing.assert_array_equal(data["source_id"][data["cell_source"]], first.terrane_id)
+        np.testing.assert_array_equal(
+            data["plate_id"][data["cell_plate"]], [cell.plate_id for cell in first.mesh.cells]
+        )
+        np.testing.assert_array_equal(data["contact_kind"], first.contacts.kind)
+        covered = np.zeros(len(first.contacts.kind), dtype=int)
+        for start, stop in zip(data["mountain_first"], data["mountain_stop"], strict=True):
+            covered[start:stop] += 1
+        np.testing.assert_array_equal(covered, first.contacts.kind <= ContactKind.CONTINENTAL_ARC)
+        assert not data["mountain_peak_m"].any()
+        upper = data["contact_upper_side"]
+        np.testing.assert_array_equal(upper >= 0, first.contacts.kind <= ContactKind.ISLAND_ARC)
+        valid = data["contact_arc_reachable"]
+        centres = data["contact_arc_xyz"][valid]
+        np.testing.assert_allclose(np.linalg.norm(centres, axis=1), 1)
+        np.testing.assert_array_equal(
+            material.atlas.plates_at(centres), first.contacts.sides[valid, upper[valid]]
+        )
+        assert not data["contact_arc_xyz"][~valid].any()
+        edge = data["plate_vertices_xyz"][data["contact_edge_vertices"]]
+        length = (
+            2 * config.radius_km * np.arcsin(np.linalg.norm(edge[:, 0] - edge[:, 1], axis=1) / 2)
+        )
+        total = np.bincount(data["contact_parent_edge"], weights=data["contact_length_km"])
+        np.testing.assert_allclose(total, length, atol=1e-8)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Cached initialization or contact registration was not restored")
+
+    monkeypatch.setattr("dreamulator.map.terrain_pipeline.generate_plate_state", unexpected)
+    monkeypatch.setattr("dreamulator.map.tectonic_contacts.register_contacts", unexpected)
+    second = run_terrain_pipeline(config, tmp_path, cache=cache)
+    assert manifest["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    np.testing.assert_array_equal(second.terrane_id, first.terrane_id)
+    np.testing.assert_array_equal(second.contacts.kind, first.contacts.kind)
+    np.testing.assert_array_equal(second.elevation_grid, first.elevation_grid)
+
+
+def test_material_truth_keeps_fold_geometry_and_native_sources_across_replay(tmp_path):
+    config = TerrainPipelineConfig(
+        seed=7,
+        radius_km=1100,
+        num_nodes=300,
+        lloyd_iterations=1,
+        num_plates=9,
+        plate_algorithm="material",
+        tectonic_mode="quick",
+        initial_boundary_age_my=20,
+        continent_count=2,
+        truth_min_nodes=0,
+        truth_width=256,
+        truth_height=128,
+        truth_block_px=128,
+        export_width=128,
+        export_height=64,
+    )
+    cache = CacheConfig(enabled=True)
+    run_terrain_pipeline(config, tmp_path, cache=cache)
+    truth = read_truth(tmp_path)
+    geology = tmp_path / "geology"
+    sources, manifest = load_terrain_source_fields(geology / "terrain_sources.npz")
+    geometry = json.loads((geology / "tectonics.json").read_text(encoding="utf-8"))
+    assert manifest["source"]["truth_sha256"] == truth.meta["sha256"] == geometry["truth_sha256"]
+    assert manifest["source"]["tectonics_sha256"] == geometry["sha256"]
+    for name in (
+        "before_ice_m",
+        "ice_m",
+        "provisional_m",
+        "writeback_m",
+        "writeback_water_fraction",
+    ):
+        assert sources[name].shape == (config.num_nodes,)
+    with np.load(geology / "tectonics.npz", allow_pickle=False) as archive:
+        count = truth.meta["mountain_surface"]["fold_fronts"]
+        assert archive["fold_xyz"].shape == (count, 2, 3)
+        assert archive["fold_plates"].shape == (count, 2)
+        assert archive["fold_collision"].shape == (count,)
+        np.testing.assert_allclose(np.linalg.norm(archive["fold_xyz"], axis=-1), 1)
+    expected = {path: path.read_bytes() for path in geology.iterdir()}
+    for path in expected:
+        path.unlink()
+    run_terrain_pipeline(config, tmp_path, cache=cache)
+    for path, contents in expected.items():
+        assert path.read_bytes() == contents, path.name
+
+
+def test_fold_endpoints_invert_equal_area_frame_across_dateline():
+    radius = 6371
+    pole = np.array([-1, 0, 0])
+    basis = np.array([[0, 0, 1], [0, 1, 0]])
+    points = _positions(np.array([512 * 235, 512 * 235 - 1]), (256, 512))
+    projected = (points @ basis.T) * (radius * np.sqrt(2 / (1 + points @ pole)))[:, None]
+    restored = _front_endpoints(projected[None], pole, basis, radius)
+    np.testing.assert_allclose(restored[0], points, atol=1e-14)
+
+
+def test_material_build_does_not_skip_missing_geometry_or_truth(tmp_path, monkeypatch):
+    template = Path("data/templates/earthlike/layers/geological/input")
+    engine = GeologicalEngine(tmp_path, 1, layer_input_dirs={"geological": template})
+    layout = PlanetLayout.for_planet(engine.maps_output_dir / engine._detect_planet_id())
+    required = (
+        "mesh_combined",
+        "map_yaml",
+        "plates_json",
+        "continents_json",
+        "orogen_contract_json",
+        "island_catalog_json",
+        "terrain_sources_json",
+        "terrain_sources_npz",
+        "exchange_png",
+        "truth_json",
+        "truth_tif",
+        "tectonics_npz",
+    )
+    for name in required:
+        layout.path(name, for_write=True).touch()
+    assert not engine.outputs_exist()
+    manifest = layout.path("tectonics_json", for_write=True)
+    for invalid in ("{", json.dumps({"version": ARCHIVE_VERSION - 1})):
+        manifest.write_text(invalid, encoding="utf-8")
+        assert not engine.outputs_exist()
+    manifest.write_text(json.dumps({"version": ARCHIVE_VERSION}), encoding="utf-8")
+    assert engine.outputs_exist()
+    for name in required:
+        layout.path(name).unlink()
+        assert not engine.outputs_exist(), name
+        layout.path(name).touch()
+    layout.path("truth_json").unlink()
+    config, authored = engine._load_terrain_config()
+    config.num_nodes = config.truth_min_nodes - 1
+    monkeypatch.setattr(engine, "_load_terrain_config", lambda: (config, authored))
+    assert engine.outputs_exist()
+
+
+def test_mountain_sections_stop_at_kind_changes_and_wrap_longitude():
+    config = TerrainPipelineConfig(radius_km=6371, initial_boundary_age_my=20)
+    shape = (512, 1024)
+    endpoints = _positions(np.arange(240, 273, 8) * shape[1], shape)
+    normal = np.cross(endpoints[0], endpoints[-1])
+    contacts = SimpleNamespace(
+        kind=np.array([0, 0, 1, 2]),
+        parent_edge=np.zeros(4, int),
+        upper_side=np.ones(4, int),
+        sides=np.tile([0, 1], (4, 1)),
+        arcs_xyz=np.stack([endpoints[:-1], endpoints[1:]], axis=1),
+        toward_second_xyz=np.tile(normal / np.linalg.norm(normal), (4, 1)),
+        length_km=np.full(4, config.radius_km * 8 * np.pi / shape[0]),
+        closing_cm_yr=np.full(4, 5.0),
+    )
+    continent = SimpleNamespace(crust_type="continental", plate_id="plate_001")
+    mesh = SimpleNamespace(cells=[continent], cell_xyz=endpoints[:1])
+    contract = SimpleNamespace(segments=[])
+
+    def solve():
+        return mountain_sources(mesh, contacts, contract, config, np.zeros(1))
+
+    sources = solve()
+    np.testing.assert_array_equal(sources.first, [0, 2])
+    np.testing.assert_array_equal(sources.stop, [2, 3])
+    assert sources.toe_km[0] < 0 < sources.toe_km[1]
+    assert np.all(sources.retained_km > 0)
+    receipts = _receipts(sources, config.radius_km, shape)
+    columns = receipts.pixel[receipts.section == 0] % shape[1]
+    assert 0 in columns and shape[1] - 1 in columns and shape[1] // 2 not in columns
+    config.initial_boundary_age_my = 0
+    assert not len(_receipts(solve(), config.radius_km, shape).pixel)
+    contacts.kind[:] = ContactKind.RIDGE
+    assert not len(solve().first)
+    for field in ("orogen_relief_strength", "orogen_relief_localization"):
+        for invalid in (True, -0.01, 1.01, float("nan")):
+            setattr(config, field, invalid)
+            with pytest.raises(ValueError, match="Orogen"):
+                solve()
+        setattr(config, field, 1.0)
+
+
+def test_fold_exchange_is_bounded_and_joins_only_mutual_continuations():
+    volume = np.array([2.0, 5.0, 4.0, 9.0])
+    available = np.array([0.0, 0.7, 0.3, 1.0])
+    score = np.arange(4.0)
+    change = fold_exchange(volume, available, score, score[::-1])
+    assert change.min() < 0 < change.max()
+    assert np.all(abs(change) <= volume * available)
+    assert change.sum() == pytest.approx(0.0, abs=1e-12)
+    assert not fold_exchange(volume, available, score * 0, score).any()
+    edges = np.array([[0, 1], [1, 2], [1, 3]])
+    directions = np.array([[1, 0], [1, 0], [0.6, 0.8]])
+    inputs = (edges, directions, np.ones(3, bool), np.ones(3))
+    joined = joined_ends(*inputs, np.zeros(4))
+    np.testing.assert_array_equal(joined, [[0, 1], [1, 0], [0, 0]])
+    assert not joined_ends(*inputs, np.ones(4)).any()
+
+
+def test_shear_only_opens_basins_in_transtension():
+    config = TerrainPipelineConfig()
+    assert shear_response(0, 0, config) == (0, 0)
+    assert shear_response(0, 6, config) == (0, 0.5)
+    assert shear_response(3, 5, config)[0] == 0
+    assert shear_response(-3, 5, config)[0] < 0
+    assert shear_response(-3, 5, config) == shear_response(-3, -5, config)
+
+
+def test_continuous_faults_match_point_samples_across_the_dateline():
+    config = TerrainPipelineConfig(radius_km=1500, initial_boundary_age_my=2)
+    shape = (128, 256)
+    endpoints = _positions(np.array([52, 64, 76]) * 256, shape)
+    arcs = endpoints[[[0, 1], [1, 2]]]
+    normal = np.cross(endpoints[0], endpoints[-1])
+    contacts = SimpleNamespace(
+        parent_edge=np.array([0, 1]),
+        edge_plates=np.array([[0, 1], [0, 1]]),
+        kind=np.array([ContactKind.RIFT, ContactKind.TRANSFORM]),
+        length_km=np.full(2, config.radius_km * 12 * np.pi / shape[0]),
+        arcs_xyz=arcs,
+        toward_second_xyz=np.tile(normal / np.linalg.norm(normal), (2, 1)),
+        closing_cm_yr=np.array([-3, -2]),
+        sliding_cm_yr=np.array([1, 3.5]),
+        probe_labels=np.ones((2, 4, 2), dtype=int),
+    )
+    raster = fault_bands(contacts, config, shape=shape)
+    pixel = np.arange(48, 83)[:, None] * 256 + np.array([0, 1, 255, 128])
+    sites = _positions(pixel.ravel(), shape)
+    sampled = fault_bands(contacts, config, sites=sites)
+    for name in ("thinning", "shoulder_m", "basin_m", "shear"):
+        values = getattr(raster, name)[pixel]
+        np.testing.assert_allclose(values.ravel(), getattr(sampled, name), atol=1e-5, rtol=1e-6)
+        assert np.any(values[:, 0]) and np.any(values[:, 2]) and not np.any(values[:, 3])
+    config.initial_boundary_age_my = 0
+    young = fault_bands(contacts, config, sites=sites)
+    assert not young.thinning.any() and not young.shoulder_m.any()
+    config.initial_boundary_age_my = 20
+    contacts.kind[:] = ContactKind.RIFT
+    contacts.arcs_xyz[1] = contacts.arcs_xyz[0]
+    contacts.closing_cm_yr[:] = -3
+    combined = fault_bands(contacts, config, sites=np.array([sites[40]]))
+    opening = 3 * 10 * config.initial_boundary_age_my
+    loss = opening / (2 * config.rift_thinning_width_km + opening)
+    np.testing.assert_allclose(combined.thinning, loss)
+
+
+def test_six_mechanisms_include_oblique_transform():
+    speed = np.array([3, 3, 3, -3, -3, 2])
+    slip = np.array([0, 0, 0, 0, 0, 10])
+    land = np.array([[1, 1], [1, 0], [0, 0], [0, 0], [1, 1], [1, 0]], dtype=bool)
+    np.testing.assert_array_equal(_classify(speed, slip, land), list(ContactKind))
+
+
+def test_arc_reach_stops_at_a_strait_or_intervening_plate():
+    class Transects:
+        def plates_at(self, points):
+            return np.where((points[:, 2] > 0.1) & (points[:, 2] < 0.2), 2, points[:, 2] > 0)
+
+        def sources_at(self, points):
+            distance = np.abs(points[:, 2])
+            return np.where((distance < 0.1) | (distance > 0.2), 3, 0)
+
+    reachable = np.zeros((1, 2), dtype=bool)
+    result = _arc_sources(
+        Transects(),
+        np.array([[1, 0, 0]]),
+        np.array([[0, 0, 1]]),
+        np.array([[0, 1]]),
+        np.array([True]),
+        distance_rad=0.3,
+        step_rad=0.025,
+        reachable=reachable,
+    )
+    np.testing.assert_array_equal(result, [[0, 0]])
+    assert not reachable.any()
+
+
+def test_polarity_follows_plate_identity_and_respects_explicit_slab():
+    inputs = dict(
+        kind=np.array([2, 2, 1, 1, 0, 3]),
+        sides=np.tile([[0, 1], [1, 0]], (3, 1)),
+        land=np.array([[0, 0], [0, 0], [1, 0], [0, 0], [1, 1], [0, 0]], dtype=bool),
+        arc_source=np.array([[0, 0], [0, 0], [0, 1], [0, 3], [0, 0], [0, 0]]),
+        centres=np.tile([1, 0, 0], (6, 1)),
+        length=np.ones(6),
+        area=np.array([3, 4]),
+        omega=np.array([[0, 0, 2], [0, 0, 1]]),
+    )
+    upper, basis = _polarity(**inputs, declarations=[])
+    np.testing.assert_array_equal(upper, [1, 0, 0, 1, 1, -1])
+    assert basis[2] == PolarityBasis.CRUST and basis[3] == PolarityBasis.ARC_HOST
+    source = SubductionPolarity("slab", ("plate_001", "plate_000"), "plate_001")
+    upper, basis = _polarity(**inputs, declarations=[source])
+    np.testing.assert_array_equal(upper, [0, 1, 0, 1, 1, -1])
+    np.testing.assert_array_equal(basis[:4], PolarityBasis.AUTHOR)
+    config = TerrainPipelineConfig(plate_algorithm="material")
+    changed = replace(config, subduction_polarities=[source])
+    assert build_stage_fingerprint("boundaries", changed) != build_stage_fingerprint(
+        "boundaries", config
+    )
+
+
+def test_oceanic_front_is_directed_finite_and_has_one_magma_budget():
+    config = TerrainPipelineConfig(radius_km=6371, initial_boundary_age_my=20, seed=12)
+    radius = config.radius_km
+    angles = np.linspace(-0.1, 0.1, 251)
+    points = np.column_stack((np.cos(angles), np.sin(angles), np.zeros_like(angles)))
+    normal = np.tile([0, 0, 1], (250, 1))
+    offset = config.island_arc_center_offset_km / radius
+    axis = points[:-1] * np.cos(offset) + normal * np.sin(offset)
+    contacts = SimpleNamespace(
+        kind=np.full(250, ContactKind.ISLAND_ARC),
+        parent_edge=np.zeros(250, dtype=int),
+        sides=np.tile([0, 1], (250, 1)),
+        upper_side=np.ones(250, dtype=int),
+        toward_second_xyz=normal,
+        arc_reachable=np.ones(250, dtype=bool),
+        arc_xyz=axis,
+        closing_cm_yr=np.full(250, 4.0),
+        length_km=np.diff(angles) * radius,
+        arcs_xyz=np.stack([points[:-1], points[1:]], axis=1),
+    )
+    sites = np.array(
+        [[1, 0, 0], [np.cos(offset), 0, np.sin(offset)], [np.cos(offset), 0, -np.sin(offset)]]
+    )
+    bands = subduction_bands(contacts, config, sites=sites)
+    np.testing.assert_allclose(bands.trench_m[0], -2000, atol=0.1)
+    assert bands.platform_m[1] > 1000 and bands.platform_m[2] == 0
+    mesh = SimpleNamespace(
+        cells=[SimpleNamespace(plate_id="plate_001", crust_type="oceanic")], cell_xyz=sites[1:2]
+    )
+    sparse = arc_edifices(mesh, contacts, config).volcanoes
+    dense = arc_edifices(mesh, contacts, replace(config, island_arc_density=3)).volcanoes
+    assert len(dense) > len(sparse) > 0
+    np.testing.assert_allclose(
+        sum(vent.volume_km3 for vent in sparse), sum(vent.volume_km3 for vent in dense)
+    )
+    shape = (256, 512)
+    pixels = np.arange(63 * 512, 66 * 512)
+    sampled = subduction_bands(contacts, config, sites=_positions(pixels, shape))
+    raster = subduction_bands(contacts, config, shape=shape)
+    np.testing.assert_allclose(raster.trench_m[pixels], sampled.trench_m, atol=0.001)
+    np.testing.assert_allclose(raster.platform_m[pixels], sampled.platform_m, atol=0.001)
+    contacts.arc_reachable[:] = False
+    assert not arc_edifices(mesh, contacts, config).volcanoes
+    blocked = subduction_bands(contacts, config, sites=sites)
+    assert not blocked.platform_m.any()
+    np.testing.assert_allclose(blocked.trench_m, bands.trench_m)
+
+
+def test_ridge_relay_preserves_the_opening_and_slides_along_the_transform():
+    from dreamulator.map.circle_contact import circle_contact
+    from dreamulator.map.opening_strip import opening_strip
+
+    longitude = np.array([0.0, 0.08, 0.10])
+    latitude = np.array([-0.12, 0.0, 0.13])
+    points = np.column_stack(
+        (
+            np.cos(longitude) * np.cos(latitude),
+            np.sin(longitude) * np.cos(latitude),
+            np.sin(latitude),
+        )
+    )
+    pole = np.array([0.0, 0.0, 1.0])
+    arcs, axes = _relay(points, pole, 6371, 10)
+    omega = pole * 1e-8
+    reference = np.stack((points[:-1], points[1:]), axis=1)
+    patch = opening_strip(reference, arcs[[0, 2]], omega, years=1, radius_km=6371)
+    assert abs(patch.signed_shift_km2) < 1e-6
+    contact = circle_contact(arcs, axes, np.tile(omega, (3, 1)), radius_km=6371)
+    assert contact.flux.opening_km2_myr[1] < 1e-6
+    assert abs(contact.flux.sliding_cm_yr[1]) > 0
+    assert np.all(contact.flux.opening_km2_myr[[0, 2]] > 0)
+
+
+def test_spreading_age_uses_half_rate_and_wraps_at_the_dateline():
+    shape = (180, 360)
+    age = np.full(shape, np.inf)
+    chain = np.full(shape, -1)
+    arc = np.array([[-np.cos(0.15), sign * np.sin(0.15), 0] for sign in (-1, 1)])
+    _spread(arc, np.array([0, 1e-8, 0]), 7, 6371, 200, age, chain)
+    np.testing.assert_allclose(age[90, [0, -1]], np.radians(0.5) * 2e2)
+    assert (chain[90, [0, -1]] == 7).all()
+    assert np.isinf(age[30]).all()
+
+
+def test_spreading_does_not_extend_across_coasts_or_reversals_on_one_edge():
+    parents = np.array([0, 0, 0, 0, 0, 1, 1, 1])
+    kind = np.full(len(parents), ContactKind.RIDGE)
+    kind[[0, 3, 7]] = [ContactKind.RIFT, ContactKind.ISLAND_ARC, ContactKind.TRANSFORM]
+    np.testing.assert_array_equal(_ridge_runs(parents, kind), [[1, 2], [4, 4], [5, 6]])
+    assert _ridge_runs(parents, np.zeros_like(kind)).shape == (0, 2)
+
+
+def test_ridge_clock_integrates_young_and_saturated_pixels_under_subdivision():
+    center, east, north = np.random.default_rng(7).uniform(-5, 5, size=(3, 1000))
+    parts = [
+        _pixel_clock(center + first * east / 2 + second * north / 2, east / 2, north / 2, 3)
+        for first in (-1, 1)
+        for second in (-1, 1)
+    ]
+    np.testing.assert_allclose(
+        _pixel_clock(center, east, north, 3), np.mean(parts, axis=0), atol=1e-12
+    )
+
+
+def test_lateral_cooling_conserves_area_across_dateline_and_respects_gaps():
+    shape = (180, 360)
+    pixel = np.array([0, 1, 15, 359, 360])
+    age = np.array([2.0, 0, 12, 5, 7])
+    floor = np.array([-3200.0, -2600, -4100, -3600, -3900])
+    area = np.sin((pixel // shape[1] + 0.5) * np.pi / shape[0])
+    cooled = _exchange(pixel, shape, 6371, age, floor)
+    assert cooled[0] < floor[0] and cooled[3] > floor[3]
+    np.testing.assert_allclose(cooled[1:3], floor[1:3])
+    np.testing.assert_allclose(area @ cooled, area @ floor, rtol=1e-12)
+
+
+def test_gradient_join_has_no_chain_steps_or_longitude_seam():
+    shape = (136, 272)
+    chain = np.zeros(shape, dtype=int)
+    chain[:, 60:130] = 1
+    source = np.where(chain == 1, 800, -500).astype(float)
+    np.testing.assert_array_equal(join_gradients(source, chain, 6371, 50), 0)
+    source[120:132, -4:] += 350
+    change = join_gradients(source, chain, 6371, 50)
+    shifted = join_gradients(np.roll(source, 30, axis=1), np.roll(chain, 30, axis=1), 6371, 50)
+    np.testing.assert_allclose(shifted, np.roll(change, 30, axis=1), atol=1e-10)
+    area = np.sin((np.arange(shape[0]) + 0.5) * np.pi / shape[0])
+    assert abs(area @ change.sum(axis=1)) < 1e-8
+    assert change[126, -1] > 0 > change[126, 0]
+
+
+def test_shelf_response_respects_platform_slope_and_free_seafloor():
+    floor = np.full(3, -4000.0)
+    limit = np.array([-100.0, -4100.0, -np.inf])
+    model = SeafloorInputs(floor, floor, limit, np.array([True, False, False]))
+    nodes = np.tile(np.arange(3), (3, 1))
+    np.testing.assert_allclose(model.response(nodes, np.eye(3), np.full(3, -400)), [0, -100, -400])

@@ -234,6 +234,16 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
         ],
     }
 
+    if config.plate_algorithm == "material":
+        plate_fields = stage_fields["plates"]
+        assert plate_fields is not None
+        plate_fields.extend(("radius_km", "tectonic_mode"))
+        boundary_fields = stage_fields["boundaries"]
+        assert boundary_fields is not None
+        boundary_fields.extend(
+            ("truth_width", "truth_height", "island_arc_center_offset_km", "subduction_polarities")
+        )
+
     # sort keys for deterministic serialisation
     cfg_dict = asdict(config)
     relevant: dict[str, Any] = {}
@@ -473,13 +483,13 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # in the crust partition; v5: + crust_thickness_km / crust_density_kg_m3
     # (nucleated thickness field, random-world tectonics P1); v6: constrained random
     # continent sampling with field-level supercontinent rejection.
-    "plates": 6,
+    "plates": 8,
     # v3: + elevation / crust_type; v4: full-distance rotation (debt 33);
     # v5: continental slowdown re-evaluated and rates renormalised every
     # re-partition (debt 46); v6: + convergent_duration_my / convergent_run_km
     # (history contract §3.3).
-    "tectonics": 9,  # v9: one-sided path + merged main bow for convergent arcs
-    "boundaries": 6,  # v6: scalable quick-history ocean ages
+    "tectonics": 11,
+    "boundaries": 10,
     # v3 (2026-09-30): deep-ocean floor clamp — continental-crust / coast-ring
     # Earth envelopes (_clamp_deep_ocean_floors in terrain_synthesizer).
     # v4 (2026-10-20): continental shelf on submerged continental crust with a
@@ -506,8 +516,8 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v49: large-scale hillslope diffusion before the basin fill.
     # v50: hillslope/export sediment deposited on the shelf, with the
     # sediment thickness in the stage payload.
-    "terrain": 50,  # v50: shelf sediment supply and thickness
-    "truth": 2,  # v2: closed-basin land mask from connectivity, not truth pixel majority
+    "terrain": 58,
+    "truth": 6,
 }
 
 

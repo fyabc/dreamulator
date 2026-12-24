@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 
+from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.island_source import VolcanicCone, catalogue_geometry
+from dreamulator.map.orogen_contract import OrogenContract
+from dreamulator.map.orogen_profile import orogen_relief
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_cache import CacheConfig
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 from dreamulator.map.terrain_source_export import (
+    TerrainSourceTrace,
     capture_source_field,
     load_terrain_source_fields,
     save_terrain_source_fields,
@@ -20,6 +25,84 @@ from dreamulator.map.terrain_source_export import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def test_zero_shortening_has_empty_typed_profile_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DREAMULATOR_MESH_CACHE", "")
+    config = TerrainPipelineConfig(num_nodes=100, lloyd_iterations=1)
+    mesh = generate_cvt_mesh(config)
+    contract = OrogenContract(segments=[], escape={}, retained_km={0: 0.0}, warnings=[])
+    tables = TerrainSourceTrace().tables
+    relief, caps = orogen_relief(mesh, contract, config.radius_km, 9.81, 0.0, trace=tables)
+    assert not np.any(relief) and np.isposinf(caps).all()
+    assert tables["smoothing_pairs"].shape == (0, 2)
+    for name in ("contact_cell_id", "segment_id", "retained_km", "smoothed_km", "profiles"):
+        assert tables[name].shape == (0,)
+    assert tables["profiles"]["before_root_m"].dtype == np.float64
+    assert tables["profiles"]["source_cell_id"].dtype == np.int32
+
+
+def test_sparse_trace_restores_plate_and_contact_history_without_changing_terrain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DREAMULATOR_MESH_CACHE", "")
+    config = TerrainPipelineConfig(
+        num_nodes=2000,
+        num_plates=8,
+        lloyd_iterations=1,
+        seed=7,
+        crust_thickness_field_enabled=True,
+        tectonic_duration_my=30,
+        crust_rift_margins=True,
+        tectonic_thickness_field_enabled=True,
+    )
+    stages = ["mesh", "plates", "tectonics", "boundaries", "terrain", "ice"]
+    cache = CacheConfig(enabled=True)
+    plain = run_terrain_pipeline(config, tmp_path, stages=stages, cache=cache)
+    cold = TerrainSourceTrace()
+    warm = TerrainSourceTrace()
+    for trace in (cold, warm):
+        result = run_terrain_pipeline(
+            config, tmp_path, stages=stages, cache=cache, source_fields=trace
+        )
+        np.testing.assert_array_equal(
+            trace["provisional_m"], [cell.elevation for cell in plain.mesh.cells]
+        )
+        np.testing.assert_array_equal(
+            trace["provisional_m"], [cell.elevation for cell in result.mesh.cells]
+        )
+        np.testing.assert_array_equal(
+            trace["plates.threshold_mask"], trace["plates.threshold_margin_score"] >= 0
+        )
+        np.testing.assert_array_equal(
+            trace["plates.after_rift_mask"], trace["boundaries.continental_mask"]
+        )
+        edges = trace.tables["boundaries.edges"]
+        contacts = np.flatnonzero(trace["boundaries.contact_type"] != "")
+        np.testing.assert_array_equal(contacts, np.unique(edges))
+        np.testing.assert_array_equal(trace["boundaries.origin_cell_id"][contacts], contacts)
+        assert np.all(edges[:, 0] < edges[:, 1])
+        assert not any(key.startswith("orogen.segment.") for key in trace)
+        rows = trace.tables["profiles"]
+        assert len(rows) > 0
+        for values, name in (
+            (rows["before_root_m"], "orogen_before_root_m"),
+            (trace.tables["profile_after_root_m"], "active_orogen_m"),
+        ):
+            envelope = np.zeros(config.num_nodes)
+            np.maximum.at(envelope, rows["cell_id"], values)
+            np.testing.assert_array_equal(envelope, trace[name])
+        parents, neighbours = trace.tables["smoothing_pairs"].T
+        retained = np.full(config.num_nodes, np.nan)
+        retained[trace.tables["contact_cell_id"]] = trace.tables["retained_km"]
+        means = [
+            retained[neighbours[parents == cell]].mean() for cell in trace.tables["contact_cell_id"]
+        ]
+        np.testing.assert_array_equal(means, trace.tables["smoothed_km"])
+    for original, restored in ((cold, warm), (cold.tables, warm.tables)):
+        assert original.keys() == restored.keys()
+        for key, values in original.items():
+            assert values.tobytes() == restored[key].tobytes(), key
 
 
 def test_capture_replays_cached_inputs_and_preserves_surface_and_source_envelope(
@@ -148,3 +231,25 @@ def test_source_capture_freezes_arrays_and_archive_rejects_corruption(tmp_path: 
     with pytest.raises(ValueError, match="checksum"):
         load_terrain_source_fields(path)
     assert meta["fields"]["final_elevation_m"]["units"] == "m"
+
+
+def test_material_archive_rejects_partial_and_inconsistent_sources(tmp_path: Path) -> None:
+    path = tmp_path / "sources.npz"
+    fields = {
+        "xyz": np.eye(3),
+        "terrane_id": np.array(["fragment", "fragment", ""]),
+        "terrane_core_origin_mask": np.array([True, True, False]),
+    }
+    with pytest.raises(ValueError, match="both material masks"):
+        save_terrain_source_fields(path, fields, radius_km=6371, source={})
+    assert not path.exists()
+    fields["terrane_reworked_mask"] = np.array([False, True, False])
+    save_terrain_source_fields(path, fields, radius_km=6371, source={})
+    fields["terrane_core_origin_mask"][0] = False
+    np.savez_compressed(path, **fields)
+    sidecar = path.with_suffix(".json")
+    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    meta["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    sidecar.write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(ValueError, match="conflicting core origins"):
+        load_terrain_source_fields(path)

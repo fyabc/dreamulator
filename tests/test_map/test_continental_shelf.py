@@ -9,10 +9,58 @@ import pytest
 
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
-from dreamulator.map.terrain_synthesizer import _apply_continental_shelf, _shelf_coast_distance
+from dreamulator.map.terrain_synthesizer import (
+    _apply_continental_shelf,
+    _coastal_generators,
+    _sample_shelf_widths,
+    _shelf_coast_distance,
+    _shelf_receiver_elevation,
+    _shelf_wedge_thickness,
+)
 
 if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh
+
+
+def test_width_sampling_respects_zero_variance_and_coast_identity() -> None:
+    rng = np.random.default_rng(3)
+    coast = np.array([1, 3, 7])
+    means = np.array([31.0, 88.0, 88.0])
+    np.testing.assert_array_equal(_sample_shelf_widths(means, coast, 9, 0.0, rng), means)
+    widths = _sample_shelf_widths(means, coast, 9, 0.5, rng)
+    selected = np.array([2, 0])
+    repeated = _sample_shelf_widths(
+        means[selected], coast[selected], 9, 0.5, np.random.default_rng(3)
+    )
+    np.testing.assert_array_equal(widths[selected], repeated)
+
+
+def test_wedge_balances_each_source_without_borrowing_supply() -> None:
+    deposited = _shelf_wedge_thickness(
+        np.full(5, 100.0),
+        distance_km=np.array([0.0, 50.0, 100.0, 0.0, 0.0]),
+        width_km=np.full(5, 100.0),
+        source=np.array([2, 2, 2, 3, 4]),
+        area_km2=np.ones(5),
+        supply_m3=np.array([30e6, -20e6, 0.0, 200e6, 0.0]),
+        cell_count=5,
+    )
+    np.testing.assert_allclose(deposited, [20.0, 10.0, 0.0, 80.0, 0.0])
+
+
+def test_shelf_receivers_distinguish_platform_slope_and_shallow_floor() -> None:
+    elevation, platform = _shelf_receiver_elevation(
+        np.array([-10.0, -6000.0, -10.0, -6000.0]),
+        distance_km=np.array([50.0, 50.0, 200.0, 200.0]),
+        width_km=np.array([100.0, 100.0, 100.0, 100.0]),
+        footprint_radius_km=np.array([2.0, 20.0, 5.0, 5.0]),
+        noise_fraction=np.zeros(4),
+        sea_level_m=0.0,
+        shore_depth_m=2.0,
+        break_depth_m=130.0,
+    )
+    np.testing.assert_array_equal(platform, [True, True, False, False])
+    np.testing.assert_allclose(elevation, [-66.0, -66.0, -10.0, -6000.0], atol=1e-10, rtol=0)
 
 
 @pytest.fixture(scope="module")
@@ -90,6 +138,37 @@ def test_disabled_by_nonpositive_width(base) -> None:
     off = TerrainPipelineConfig(**{**cfg.__dict__, "shelf_width_km": 0.0})
     out = _apply_continental_shelf(mesh, z.copy(), off, np.random.default_rng(0))
     assert np.array_equal(out, z)
+
+
+def test_shared_coast_draws_do_not_shift_when_a_lake_is_added(base) -> None:
+    config, mesh, bed, latitude = _world(base, 0.0)
+    lake = bed.copy()
+    lake[np.argmax(latitude)] = -100.0
+    shore = []
+    for surface in (bed, lake):
+        fields = {}
+        shelf, _, _ = _coastal_generators(config.seed)
+        _apply_continental_shelf(mesh, surface, config, shelf, source_fields=fields)
+        shore.append(fields)
+    first, second = shore
+    sources = [item["shelf_coast_cell_id"] == np.arange(len(bed)) for item in shore]
+    common = sources[0] & sources[1]
+    assert common.sum() > 10
+    assert np.flatnonzero(sources[1] & ~sources[0])[0] < np.flatnonzero(common)[0]
+    for field in ("shelf_coast_drowned_width_m", "shelf_coast_type_width_m", "shelf_coast_width_m"):
+        np.testing.assert_array_equal(first[field][common], second[field][common])
+
+
+def test_lowland_draws_are_independent_of_skipped_coastal_stages():
+    shelf, plain, final = _coastal_generators(75)
+    _, skipped_plain, skipped_final = _coastal_generators(75)
+    shelf.random(101)
+    initial = plain.random(35)
+    np.testing.assert_array_equal(initial, skipped_plain.random(35))
+    plain.random(244)
+    after = final.random(35)
+    np.testing.assert_array_equal(after, skipped_final.random(35))
+    assert not np.array_equal(initial, after)
 
 
 def test_stage_crust_capture_distinguishes_drowned_crust_land_and_unknown_labels(base) -> None:
