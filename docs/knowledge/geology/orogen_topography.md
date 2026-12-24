@@ -136,8 +136,12 @@ $V_{\mathrm{covered}}=\int c(x)h(x)\,\mathrm{d}S$。
 
   w(x) = −W0·e^(−x/α)·cos(x/α)，α = [4D/((ρm − ρw)·g)]^¼，D = E·Te³/(12(1 − ν²))
 
-（Caldwell et al. 1976；Turcotte & Schubert 式 3.159）。外隆起高约 0.04·W0，在 π·α 处；地球格子平均的外隆起约
-0.2 km，带弯矩的完整剖面 Wb/W0 约 0.1–0.25，端部荷载模型偏低。
+（Caldwell et al. 1976；Turcotte & Schubert 第三章；Jones《GEOL5690 Class notes: Flexure》式 30）。
+令 u = x/α，按高程向上为正的约定，剖面的导数为 W0·e^(−u)·(cos u + sin u)/α。
+因此模型的沟外隆起在 x = 3π·α/4 处达到峰值，高度为 W0·e^(−3π/4)/√2，约为轴挠度的 6.7%。
+这是单独挠曲项的点值。`src/dreamulator/map/trench_flexure.py` 中的 `point_deflection_m`
+计算这一剖面，`cell_mean_factor` 对格宽积分，两者都在 x = 3π·α/2 处截断。
+地球格子平均的外隆起约为 0.2 km，带弯矩的完整剖面 Wb/W0 约为 0.1 至 0.25，端部荷载模型偏低。
 
 - Te 与板龄几乎无关（15–40 km），因为弯曲断层与屈服削弱了板块（Craig & Copley 2014；Contreras-Reyes & Osses
   2010）；取 25 km，地球 α ≈ 65 km，随 g 按 g^(−¼) 变化。
@@ -267,6 +271,7 @@ GPlates 同样将俯冲极性作为有方向的边界来源属性；本接口以
 - Syracuse, E. M., & Abers, G. A. (2006). Global compilation of variations in slab depth beneath arc
   volcanoes and implications. *Geochemistry, Geophysics, Geosystems*, 7, Q05017.
 - Tapponnier, P., Peltzer, G., Le Dain, A. Y., Armijo, R., & Cobbold, P. (1982). Propagating extrusion tectonics in Asia: New insights from simple experiments with plasticine. *Geology*, 10, 611–616.
+- Jones, C. H. [GEOL5690 Class notes: Flexure](https://cires1.colorado.edu/people/jones.craig/Teaching/GEOL5690/FlexureNotes.pdf). University of Colorado Boulder, p. 7, eq. 30.
 - Turcotte, D. L., & Schubert, G. (2014). *Geodynamics* (3rd ed.). Cambridge University Press.
 - Wallace, J. M., Tibaldi, S., & Simmons, A. J. (1983). Reduction of systematic forecast errors in the
   ECMWF model through the introduction of an envelope orography. *Quarterly Journal of the Royal

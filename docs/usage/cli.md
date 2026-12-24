@@ -1033,8 +1033,23 @@ dreamulator serve --data-dir data/worlds  # 自定义数据目录
 
 地形管线配置通过 YAML 文件管理，路径：`layers/geological/input/terrain_config.yaml`
 
-「类地行星」模板采用演示世界的地形生成配置，并用世界种子生成海陆分布。地形配置中的
-`planet.use_world_seed: true` 表示沿用世界种子，也可用 `planet.seed` 单独指定。导入高度图的世界沿用原图的地形与海平面定义。
+「类地行星」模板 `earthlike` 默认在快速模式下生成连续板块和大陆地体。`planet.use_world_seed: true`
+表示沿用世界种子，也可用 `planet.seed` 单独指定。导入高度图的世界沿用原图的地形与海平面定义。
+
+```bash
+dreamulator init myworld --template earthlike --seed 20261220
+dreamulator build myworld --only geological
+```
+
+完整构建可直接用 `dreamulator build myworld`。在默认模板下，`maps/planet_gaia/terrain/truth.tif`
+是 8192 × 4096 像元的全球高程。用同目录 `truth.json` 中的 `encoding` 解码：高程（米）等于
+`offset_m + scale_m × 像元值`。`exchange.png` 是缩小的交换图，不是这张 8K 高程。
+`geology/tectonics.npz` 保存板块、地体、边界和短脊线位，`geology/terrain_sources.npz`
+保存冰前地面、冰厚和高程回采等原生网格数据。各自的同名 JSON 文件说明字段及校验信息。
+
+在 `terrain:` 下，`orogen_relief_strength` 控制山体内部的峰谷起伏，降低后山脊趋缓，设为 0
+时只保留宽山体。`orogen_relief_localization` 越高，起伏越集中在挤压强的地段，调低则弱山段
+也能看到短脊。两项的范围都是 0 到 1，默认均为 1。已有世界沿用自身的配置，不跟随模板切换。
 
 **关键配置项**（小节 `planet:` / `terrain:` / `plates:` / `noise:` / `climate:` / `export:`
 与扁平顶层键都支持，加载时自动展平；真实完整示例见
@@ -1095,7 +1110,7 @@ truth_block_px: 2048
 
 | 配置项 | 可选值 |
 |--------|--------|
-| `plate_algorithm` | `cortial2019` |
+| `plate_algorithm` | `material` 在无地理锚定、至少四块板块的快速模式下生成连续几何。`cortial2019` 使用网格剖分，地理锚定和正向演化也使用网格方案。 |
 | `terrain_algorithm` | `cortial2019_gaussian`, `cortial2019_asymmetric` |
 | `tectonic_mode` | `quick`（现状快照 t=0）, `evolving`（正向演化到时长或快照时刻） |
 | `tectonic_algorithm` | `cortial2019`（正向模拟）, `""`（跳过构造阶段） |

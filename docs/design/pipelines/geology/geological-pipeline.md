@@ -3,9 +3,9 @@
 > 本文档描述 dreamulator 地质层生成管线的当前实现：模块与调用方（§1）、执行顺序
 > （§2）、各阶段细节（§3-§10）、数据模型与性能（§11-§12）、已知限制与未实现设计
 > 余量（§13）。对应源码：`src/dreamulator/map/` 与 `src/dreamulator/engine/geological.py`。
-> **球面质心 Voronoi 镶嵌（CVT Mesh）是一等公民数据，等距圆柱投影高度图是派生导出产物**：
-> 全部模拟（构造、地形、湖泊标记、气候）在 CVT 不规则网格上完成，仅在最终导出阶段投影为栅格。
-> 使用向操作指南见 [map-workflow.md](../../../usage/map-workflow.md)；气候层细节见
+> 球面质心 Voronoi 网格（CVT）承载各格的物理状态。连续板界和大陆地体有自己的球面几何。
+> 生成世界启用高分辨率高程后，`terrain/truth.tif` 是地表高程依据，网格格均值和交换图由它派生。
+> 操作指南见 [map-workflow.md](../../../usage/map-workflow.md)；气候层细节见
 > [climate-pipeline.md](../climate/climate-pipeline.md)；引擎总目录见
 > [world-generation-pipeline.md](../world-generation-pipeline.md)。
 
@@ -52,19 +52,23 @@
 
 | 调用方 | 入口 | 场景 |
 |--------|------|------|
-| 地质引擎 | `GeologicalEngine` 调 `run_terrain_pipeline`（`terrain_pipeline.py:193`） | `dreamulator build` DAG 主路径 |
+| 地质引擎 | `GeologicalEngine` 调 `run_terrain_pipeline`（`terrain_pipeline.py:226`） | `dreamulator build` DAG 主路径 |
 | 气候引擎 | `ClimateEngine` 独立构建，地形阶段不再内嵌气候；选择 `stages=["climate"]` 会抛错 | [climate-pipeline.md](../climate/climate-pipeline.md) |
 | 生态 / 文明引擎 | 读 mesh 上的气候/生态字段 | [world-generation-pipeline.md](../world-generation-pipeline.md) |
 | 地图 API / 前端 | `api_routes/maps.py` 与前端查看器消费导出产物 | [map-system.md](../map/map-system.md) |
 
 ### 核心理念
 
-**CVT 网格 = 行星表面的离散表示**。所有物理模拟、属性存储、空间查询都在这个不规则图上进行。
-等距圆柱投影（equirectangular）高度图仅在以下场景生成：
+`earthlike` 模板使用 `plate_algorithm: material` 和 `tectonic_mode: quick`。没有地理锚定且至少有四块板块时，
+`tectonic_initialization` 先在球面上生成板块轮廓和大陆地体，再把两种归属分别采样到 CVT 网格。
+`tectonic_contacts` 根据相对运动、界线两侧的地壳和上盘可达性登记连续接触段。接触段不沿网格边存储。
+地理锚定、正向演化和 `cortial2019` 板块算法使用第 4 节的网格路径。导入高程不调用连续地形生成器。
 
-- 前端 2D 地图可视化（Three.js / Canvas 渲染）
-- 导出给 Gaea 进行局部精细化
-- 与外部 GIS 工具互操作
+生成器在原生网格上计算地表过程，在高分辨率栅格上解析有限长度的构造剖面。
+`ridge_surface` 处理洋中脊和错列转换段，`fault_surface` 处理大陆张裂和其他走滑，
+`subduction_surface` 处理俯冲海沟和洋洋岛弧。`orogen_surface` 计算陆陆碰撞和洋陆俯冲上盘的山体，
+`mountain_raster` 按局部挤压方向选取短脊，并在同一来源的可用量内重分配峰谷。
+快速模式的活动时长和错列几何是生成先验，不是演化记录。登记但没有保留缩短量的段不强制造山。
 
 ### 关键架构决策
 
@@ -84,27 +88,24 @@
 
 ## 2. 执行顺序
 
-`run_terrain_pipeline(config, output_dir, stages, ...)`（`terrain_pipeline.py:193`）按固定
-顺序执行所选阶段。默认构建包含七个地质阶段，气候由独立的气候层构建。`stages` 参数可选子集，
-`resolve_terrain_stages` 校验阶段名称（选择 `climate` 会抛错提示改用 `--only climate`），
-并按管线顺序列出选定阶段，供执行器与构建时间线使用。调用方提供选定阶段所需的前置状态。
-行号锚为 `terrain_pipeline.py` 当前值，
-细节章节在 §3-§10 展开。
+`run_terrain_pipeline` 默认执行 `TERRAIN_STAGES` 定义的七个地质阶段。指定 `stages` 时，
+`resolve_terrain_stages` 校验名称并按同一顺序返回所选阶段，供执行器和构建时间线使用。
+调用方提供所需的前置状态。气候由独立的气候层构建，选择 `climate` 会报错并提示改用 `--only climate`。
 
-| 阶段 | 名称 | 行号 | 调用 | 产出 → 下游 |
-|------|------|------|------|------------|
-| 1/7 | mesh | `:296` | `generate_cvt_mesh`；geography 栅格偏置采样 | `CVTMesh` → 全部后续阶段 |
-| 2/7 | plates | `:348` | `generate_plates`（种子 / 剖分 / 地壳 / 欧拉极 / 地理锚定，§4） | `plate_id` / `crust_type` → 3、4 |
-| 3/7 | tectonics | `:397` | `run_tectonic_evolution`（§5）+ `apply_geography_crust` 重锚定 | 演化后 plates 与累积构造量 → 4、5 |
-| 4/7 | boundaries | `:491` | `detect_boundaries`（§6） | `boundary_type` → 5 |
-| 5/7 | terrain | `:575` | `synthesize_terrain`（§7）；`compute_land_mask` → `water_class` 写入 | `elevation` / 海陆掩膜 → 6-7 |
-| 6/7 | ice | `:706` | `apply_polar_ice_sheets`（§8 极地冰盖：日照门 + 海陆分域 + 完美塑性穹丘） | `ice_thickness_m` / 冰面 `elevation` → 7 |
-| 7/7 | export | `:893` | `upgrade_large_endorheic_lakes` → `export_equirectangular` + `save_outputs`（§10） | 栅格 PNG + plates.json + cvt_mesh.msgpack.gz |
+| 阶段 | 计算和产物 |
+|---|---|
+| 1/7 `mesh` | `generate_cvt_mesh` 建立网格，地理锚定路径还会采样栅格偏置。 |
+| 2/7 `plates` | `generate_plate_state` 生成板块、地壳和运动参数。连续路径还保留独立的地体来源。 |
+| 3/7 `tectonics` | 管线按构造模式取得当前快照和可用的构造历史。 |
+| 4/7 `boundaries` | `detect_boundaries` 计算网格边界属性。连续路径另行登记接触段和扩张轴错列。 |
+| 5/7 `terrain` | `synthesize_terrain` 合成原生地形，随后管线计算海陆分类。 |
+| 6/7 `ice` | `apply_polar_ice_sheets` 计算冰厚和含冰地面。 |
+| 7/7 `export` | 管线升级大内流湖的分类，并导出网格、板块、构造档案、交换图和地图元数据。 |
 
-海陆分类在 5/7 末尾写入。地形阶段之后、冰盖之前，管线调用 `mark_closed_basin_lakes`
-把与全球海洋不连通的低于海平面盆地标记为湖泊（§9）。极地冰盖在 6/7 追加到陆地上，
-大内流湖升级在 7/7 开头执行；冰盖之后、导出之前还有 truth 阶段（`:715`）物化高程
-truth 并重采样网格。因此「海平面与水系统」（§8）横跨多个阶段，该章开头有说明。
+选中冰盖或导出时，管线在冰盖计算前调用 `mark_closed_basin_lakes`，把与全球海洋不连通的低于海平面盆地标为湖泊（§9）。
+对于完成地形和冰盖计算且指定输出目录的生成世界，若 `truth_enabled` 开启且格数达到 `truth_min_nodes`，
+管线在导出前运行 `truth` 子阶段。它生成高程 TIFF，按面积回采网格并生成交换图。导入高程不走这条生成路径。
+未生成高分辨率地面的世界直接从网格生成交换图。第 8 节的海平面与水系统横跨这些阶段。
 
 **增量缓存**（`terrain_cache.py`）：每个阶段的输入做内容指纹（config 字段 + 阶段
 schema 版本 + 上游阶段指纹 + geography 哈希，`build_stage_fingerprint`），指纹命中则
@@ -1357,6 +1358,17 @@ age = max_age · d_div / (d_div + d_conv)
 
 ### 7.6 参数表
 
+连续板界的默认非对称地形路径在 `geology/tectonics.npz` 中保存板块、地体和边界几何。
+`contact_kind` 按 `tectonics.json` 的 `contact_kinds` 解码，`mountain_first` 和 `mountain_stop`
+指定左闭右开的接触段范围。`ridge_edge_relay` 非负时，对应的三段圆弧替代原扩张轴。
+生成高分辨率山带后，`fold_xyz` 保存短脊骨架的两个球面端点，`fold_plates` 依次列出下盘和上盘。
+这些线是算法选中的缩短前缘，不是从最终高程提取的分水岭。
+
+完整导出还在 `geology/terrain_sources.npz` 保存精简的原生格数据。文件包括冰前地面、冰厚、含冰地面、
+沉积厚度及各类构造在格内的贡献。运行 `truth` 后，`writeback_m` 和 `writeback_water_fraction` 分别给出
+回采高程与水面比例。`terrain_sources.json` 的 `source` 分别记录高程像元和构造文件的 SHA-256。
+这两份档案按网格序号关联；原生格数据不是独立的 8K 冰厚图或水文图。
+
 常规管线可通过 `run_terrain_pipeline(..., source_fields=...)` 按需导出原地质阶段的数值来源。
 该选项保留有效的网格、板块、构造与边界缓存，重新计算地形以记录实际阶段值。
 `terrain_sources.npz` 保存源网格坐标、各活动山带贡献、古山带包络、基底、边界地形、海沟及弧前表面，
@@ -1657,7 +1669,7 @@ def check_polar_configuration(
 ### 9.2 低于海平面的闭合盆地
 
 地形阶段之后、冰盖阶段之前，管线调用 `mark_closed_basin_lakes(mesh, sea_level_m)`
-（`hydrology.py:118`，调用点 `terrain_pipeline.py:701`）。它委托 `detect_closed_basins`
+（`hydrology.py:118`，调用点 `terrain_pipeline.py:827`）。它委托 `detect_closed_basins`
 （`hydrology.py:66`）对低于海平面的 cell 做连通分量划分：最大的分量视为全球海洋，
 其余低于海平面的分量是没有出海口的内陆海或盐湖，这些 cell 被标记为 `is_lake`。
 沉积填充已经标记的湖泊保持不变。这一判据假设世界有一个占主导的全球海洋；在陆地
