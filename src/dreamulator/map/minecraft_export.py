@@ -18,7 +18,7 @@ import struct
 import time
 import zlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from PIL import Image
@@ -231,6 +231,52 @@ class _NbtWriter:
 
 
 @dataclass(frozen=True)
+class PyramidWater:
+    ocean: np.ndarray
+    channels: np.ndarray
+    perennial: np.ndarray
+    lakes: np.ndarray
+    lake_level_m: np.ndarray
+    discharge_m3s: np.ndarray
+    revision: str
+    requested_tier: str
+    source_spacing_m: float
+
+
+def minecraft_window(
+    data: dict[str, Any], width: int, height: int
+) -> tuple[np.ndarray, PyramidWater]:
+    """Rasterize registered river edges, not entire kilometre-wide source cells, as streams."""
+    from PIL import ImageDraw
+
+    from .pyramid_view import project_view, river_segments
+
+    raster = project_view(data, width, height)
+    segments, flow, regimes = river_segments(data)
+    view = data["view"]
+    segments[:, :, 0] *= width / view["span_km"]
+    segments[:, :, 1] = height * (1 - segments[:, :, 1] / view["span_km_y"])
+    labels = Image.new("I", (width, height))
+    draw = ImageDraw.Draw(labels)
+    for index in np.argsort(flow, kind="stable"):
+        draw.line(segments[index].ravel().tolist(), fill=int(index) + 1)
+    ids = np.asarray(labels)
+    channels = (ids > 0) & ~raster["ocean"] & ~raster["lakes"]
+    sea = data["sea_level_m"]
+    return raster["elevation_m"] - sea, PyramidWater(
+        ocean=raster["ocean"],
+        channels=channels,
+        perennial=channels & np.r_[False, regimes == 0][ids],
+        lakes=raster["lakes"],
+        lake_level_m=np.where(raster["lakes"], raster["lake_level_m"] - sea, 0),
+        discharge_m3s=np.r_[0.0, flow][ids],
+        revision=data["parent"],
+        requested_tier=data["requested_tier"],
+        source_spacing_m=math.radians(data["grid"]["step_deg"]) * data["grid"]["radius_km"] * 1000,
+    )
+
+
+@dataclass(frozen=True)
 class MinecraftExportSummary:
     """Summary of an exported Minecraft Java world."""
 
@@ -264,6 +310,9 @@ class MinecraftExportSummary:
     climate_driven_biomes: bool = False
     rivers_cells: int = 0
     lake_cells: int = 0
+    terrain_water_revision: str | None = None
+    requested_tier: str | None = None
+    source_spacing_m: float | None = None
 
 
 def _pack_palette_indices(
@@ -925,13 +974,13 @@ def export_elevation_to_minecraft(
     tier: str | None = None,
     profile: str | None = None,
     conditioning_sha256: str | None = None,
-    hydrology: RegionHydrology | None = None,
+    hydrology: RegionHydrology | PyramidWater | None = None,
 ) -> MinecraftExportSummary:
     """Export a 2D elevation raster ``(H, W)`` in meters to a playable MC Java save.
 
     When ``temp_c``/``precip_mm`` (engine conditioning, same shape as the raster)
     are given, biomes and snowline follow the climate instead of elevation bands;
-    window hydrology (D8 + priority-flood) always supplies inland rivers/lakes.
+    the supplied water product controls the inland rivers and lakes.
     """
     if mc_version not in MC_VERSION_SPECS:
         supported = ", ".join(sorted(MC_VERSION_SPECS))
@@ -971,7 +1020,9 @@ def export_elevation_to_minecraft(
     # Vertical quantization must not dry out shallow sea: at coarse v_scale a
     # -20 m shelf rounds to sea level and would lose its water column, moving
     # the visible coastline to the -v_scale/2 isobath.
-    surf_y = np.where(elev < 0, np.minimum(surf_y, SEA_LEVEL_Y - 1), surf_y)
+    joint = hydrology if isinstance(hydrology, PyramidWater) else None
+    ocean = joint.ocean if joint is not None else elev < 0
+    surf_y = np.where(ocean, np.minimum(surf_y, SEA_LEVEL_Y - 1), surf_y)
 
     # Dynamic snowline & conifer belt relative to land elevation range
     peak_y = int(surf_y.max())
@@ -1017,14 +1068,19 @@ def export_elevation_to_minecraft(
     # Repository hydrology channel: lakes and perennial rivers carry water above
     # sea level; seasonal channels in wet climates too; arid ephemeral channels
     # stay dry beds (gravel). Bed carve scales with upstream accumulation.
-    water_top = np.full((blocks_z, blocks_x), SEA_LEVEL_Y, dtype=np.int32)
+    water_top = np.where(ocean, SEA_LEVEL_Y, surf_y).astype(np.int32)
     if hydrology is not None:
         lake_y = np.rint(SEA_LEVEL_Y + hydrology.lake_level_m / v_scale).astype(np.int32)
         water_top[hydrology.lakes] = np.maximum(water_top[hydrology.lakes], lake_y[hydrology.lakes])
-        from dreamulator.map.prog_erosion import river_threshold_cells
+        if isinstance(hydrology, PyramidWater):
+            from .world_hydrology import CHANNEL_Q_M3S
 
-        onset = float(river_threshold_cells(hydrology.km_per_px))
-        ratio = np.clip(hydrology.accumulation / onset, 1.0, 64.0)
+            ratio = np.clip(hydrology.discharge_m3s / CHANNEL_Q_M3S, 1.0, 64.0)
+        else:
+            from .prog_erosion import river_threshold_cells
+
+            onset = float(river_threshold_cells(hydrology.km_per_px))
+            ratio = np.clip(hydrology.accumulation / onset, 1.0, 64.0)
         carve = np.rint(np.clip(1.0 + 0.6 * np.log2(ratio), 1.0, 4.0)).astype(np.int32)
         wet_seasonal = hydrology.channels & ~hydrology.perennial
         if precip_mm is not None:
@@ -1184,6 +1240,9 @@ def export_elevation_to_minecraft(
         climate_driven_biomes=climate_driven,
         rivers_cells=int(hydrology.channels.sum()) if hydrology is not None else 0,
         lake_cells=int(hydrology.lakes.sum()) if hydrology is not None else 0,
+        terrain_water_revision=joint.revision if joint else None,
+        requested_tier=joint.requested_tier if joint else None,
+        source_spacing_m=joint.source_spacing_m if joint else None,
     )
     (save_dir / "dreamulator_mc.json").write_text(
         json.dumps(summary.__dict__, indent=2), encoding="utf-8"

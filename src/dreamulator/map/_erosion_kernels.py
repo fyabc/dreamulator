@@ -54,13 +54,13 @@ def _pop(heap: np.ndarray, heap_len: int) -> tuple[int, float, float]:
 
 @numba.njit(cache=True)
 def _priority_flood_numba(
-    dem: np.ndarray, land: np.ndarray, eps: float, breach: bool = False
+    dem: np.ndarray, land: np.ndarray, eps: float, breach: bool = False, globe: bool = False
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     n = dem.size
     filled = np.empty_like(dem)
     order = np.empty(n, dtype=np.int64)
     receiver = np.full(n, -1, dtype=np.int64)
-    _pf_core(dem, land, eps, filled, order, receiver, breach)
+    _pf_core(dem, land, eps, filled, order, receiver, breach, globe)
     return filled, order, receiver
 
 
@@ -78,6 +78,34 @@ def _priority_flood_into(
 
 
 @numba.njit(cache=True)
+def _neighbour(row: int, col: int, height: int, width: int, globe: bool) -> tuple[int, int]:
+    if not globe:
+        return row, col
+    if row < 0 or row >= height:
+        row = 0 if row < 0 else height - 1
+        col += width // 2
+    return row, col % width
+
+
+@numba.njit(cache=True)
+def _angular_steps(height: int) -> np.ndarray:
+    """Great-circle distances in row pitches for both receiver rings."""
+    step = np.pi / height
+    cosine = np.sin((np.arange(height) + 0.5) * step)
+    result = np.ones((height, 5, 3))
+    for row in range(height):
+        for offset in range(-2, 3):
+            other = row + offset
+            if not 0 <= other < height:
+                continue
+            for delta in range(3):
+                chord = np.sin(step * offset / 2) ** 2
+                chord += cosine[row] * cosine[other] * np.sin(step * delta / 2) ** 2
+                result[row, 2 + offset, delta] = 2 * np.arcsin(np.sqrt(min(1.0, chord))) / step
+    return result
+
+
+@numba.njit(cache=True)
 def _pf_core(
     dem: np.ndarray,
     land: np.ndarray,
@@ -86,16 +114,18 @@ def _pf_core(
     order: np.ndarray,
     receiver: np.ndarray,
     breach: bool,
+    globe: bool = False,
 ) -> None:
     h, w = dem.shape
     # Boundary cells act as outlets (the window edge truncates the world;
     # rivers may leave the frame, same semantics as the Gaea build) — a
     # fully landlocked window still drains.
-    land = land.copy()
-    land[0, :] = 0
-    land[-1, :] = 0
-    land[:, 0] = 0
-    land[:, -1] = 0
+    if not globe:
+        land = land.copy()
+        land[0, :] = 0
+        land[-1, :] = 0
+        land[:, 0] = 0
+        land[:, -1] = 0
     # State: 0 unseen, 1 in heap, 2 popped.
     state = np.zeros((h, w), dtype=np.uint8)
     heap = np.empty((2, h * w), dtype=np.float64)
@@ -113,6 +143,15 @@ def _pf_core(
             if not land[y, x]:
                 state[y, x] = 1
                 filled[y, x] = dem[y, x]
+                if globe:
+                    coastal = False
+                    for dy in range(-1, 2):
+                        for dx in range(-1, 2):
+                            ny, nx = _neighbour(y + dy, x + dx, h, w, globe)
+                            if land[ny, nx]:
+                                coastal = True
+                    if not coastal:
+                        continue
                 heap_len = _push(heap, heap_len, filled[y, x], y * w + x)
 
     while heap_len > 0:
@@ -130,7 +169,7 @@ def _pf_core(
             for dx in range(-1, 2):
                 if dx == 0 and dy == 0:
                     continue
-                ny, nx = y0 + dy, x0 + dx
+                ny, nx = _neighbour(y0 + dy, x0 + dx, h, w, globe)
                 if 0 <= ny < h and 0 <= nx < w and land[ny, nx] and state[ny, nx] == 0:
                     state[ny, nx] = 1
                     # shore cells next to an outlet may breach just below it
@@ -161,6 +200,7 @@ def _pf_core(
     # <= filled[cell] - eps keeps it acyclic.
     dist_card = 1.0
     dist_diag = np.sqrt(2.0)
+    steps = _angular_steps(h) if globe else np.empty((0, 0, 0))
     for a in range(order_len):
         cell = order[a]
         y0, x0 = cell // w, cell % w
@@ -171,17 +211,22 @@ def _pf_core(
             for dx in range(-1, 2):
                 if dx == 0 and dy == 0:
                     continue
-                ny, nx = y0 + dy, x0 + dx
+                ny, nx = _neighbour(y0 + dy, x0 + dx, h, w, globe)
                 if 0 <= ny < h and 0 <= nx < w:
                     fj = filled[ny, nx]
                     if land[ny, nx] and fj >= f0:
                         continue
                     dist = dist_diag if (dx != 0 and dy != 0) else dist_card
+                    if globe:
+                        dist = steps[y0, dy + 2, abs(dx)]
                     slope = (f0 - fj) / dist
                     if slope > best_slope:
                         best_slope = slope
                         best = ny * w + nx
         pred = receiver[cell]
+        if globe:
+            receiver[cell] = best if best >= 0 else pred
+            continue
         if pred >= 0:
             py, px = pred // w, pred % w
             fp = filled[py, px]

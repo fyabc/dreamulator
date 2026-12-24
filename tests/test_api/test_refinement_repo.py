@@ -92,8 +92,12 @@ def test_hydrology_reads_prepared_90m_climate_and_reports_absence(
     client = TestClient(app)
     url = "/api/worlds/coast/maps/planet_test/refinement-repo/hydrology-window"
     params = {"lat": 0, "lon": 0, "span_km": 92, "span_km_y": 46, "size": 128, "size_y": 64}
+    missing = client.get(url, params=params)
+    assert missing.status_code == 409 and "hydrology-build" in missing.json()["detail"]
+    params["local_preview"] = 1
     absent = client.get(url, params=params)
     assert absent.status_code == 200
+    assert absent.headers["X-Hydrology-Source"] == "local-preview"
     assert absent.headers["X-Hydrology-Weighting"] == "uniform"
 
     cdir = planet / "refinement/conditioning/truth"

@@ -139,6 +139,8 @@ def _plan(
         raise HTTPException(422, "Native spacing and wavelength are only used by the blend mode")
     if source.mode != RefinementMode.REDRAW and source.residual_gain is not None:
         raise HTTPException(422, "Residual gain is only used by the redraw mode")
+    if source.mode != RefinementMode.HYDROLOGY and source.river_threshold is not None:
+        raise HTTPException(422, "River threshold requires an explicit local hydrology preview")
     # Another job holds the memory and the compute slot. Saying so is more
     # accurate than reporting a shortage of memory for a run that cannot start.
     if starting and local_compute_slot.locked():

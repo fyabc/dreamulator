@@ -1,8 +1,7 @@
 """Build a region from redrawn terrain, source detail blend or source hydrology.
 
-TD inference uses its own environment. All modes write one adopted height
-and the shared drainage/render vocabulary; intermediate fields are retained
-with hashes so terrain edits and cache reuse can be inspected.
+TD inference uses its own environment. A pack is a preview, never a pyramid
+adoption. Only an explicit local hydrology request runs the drainage stage.
 """
 
 from __future__ import annotations
@@ -627,11 +626,29 @@ def _td_revision(td_repo: Path) -> str:
     return revision if not changes else revision + ":" + hashlib.sha256(changes).hexdigest()
 
 
+def _install_preview(out: Path, previous: Path, metadata: dict[str, object]) -> None:
+    (out / "meta.json").write_text(
+        json.dumps(metadata, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    backup = out.parent / "previous"
+    shutil.rmtree(backup, ignore_errors=True)
+    if previous.exists():
+        os.replace(previous, backup)
+    try:
+        os.replace(out, previous)
+    except OSError:
+        if backup.exists():
+            os.replace(backup, previous)
+        raise
+    shutil.rmtree(out.parent, ignore_errors=True)
+
+
 def refine_region_pack(
     pack_dir: Path,
     td_repo: Path | None,
     *,
     river_threshold: int | None = None,
+    local_preview: bool = False,
     coast_warp: bool = False,
     reuse_height: bool = False,
     debug: bool = False,
@@ -803,8 +820,6 @@ def refine_region_pack(
             donor = np.load(tmp / "refined.npy").astype(np.float32)
         if donor.shape != (res, res) or not np.isfinite(donor).all():
             raise ValueError("donor height must be finite and match the refined grid")
-    if on_stage is not None:
-        on_stage("hydrology")
     # Assemble a complete product separately; a rejected build leaves the
     # previous adopted height and cache intact.
     out = tmp / "product"
@@ -848,6 +863,32 @@ def refine_region_pack(
             h = donor
     h = h.astype(np.float64)
     geographic_land = h > sea_level
+    common: dict[str, object] = {
+        "state": "preview",
+        "sea_level_m": meta["sea_level_m"],
+        "mode": mode.value,
+        "cache_contract": contract,
+        "td_revision": td_revision,
+        "td_conditions": {"version": TD_CONDITION_VERSION, "sha256": condition_hashes}
+        if condition_hashes
+        else None,
+        "adopted_height": "height.meters.npy",
+        "geographic_land": "land.png",
+        "td_snr": TD_SNR if donor is not None else None,
+        "td_seed": seed if donor is not None else None,
+        "td_residual_gain": residual_gain if donor is not None else None,
+    }
+    if mode != RefinementMode.HYDROLOGY and not local_preview:
+        np.save(out / "height.meters.npy", h.astype(np.float32))
+        Image.fromarray((geographic_land * 255).astype(np.uint8)).save(out / "land.png")
+        common["hydrology"] = "not_requested"
+        common["stage_sha256"] = {
+            path.name: file_sha256(path) for path in sorted(out.glob("height.*.npy"))
+        }
+        _install_preview(out, previous, common)
+        return {"res": res, "mode": mode.value, "hydrology": "not_requested"}
+    if on_stage is not None:
+        on_stage("hydrology")
     land = geographic_land.copy()
     if mode == RefinementMode.REDRAW:
         h, land, inland_big = heal_inland_water(
@@ -992,21 +1033,14 @@ def refine_region_pack(
             out / "flow-accum.png"
         )
     sheet_meta: dict[str, object] = {
-        "sea_level_m": meta["sea_level_m"],
+        **common,
+        "hydrology": "local-preview",
         "source": {
             RefinementMode.REDRAW: "terrain-diffusion redrawn terrain",
             RefinementMode.BLEND: "source terrain with terrain-diffusion detail",
             RefinementMode.HYDROLOGY: "source terrain with hydrology",
         }[mode],
-        "mode": mode.value,
-        "cache_contract": contract,
-        "td_revision": td_revision,
-        "td_conditions": {"version": TD_CONDITION_VERSION, "sha256": condition_hashes}
-        if condition_hashes
-        else None,
-        "adopted_height": "height.meters.npy",
         "routing_height": "height.pre-equilibrium.npy",
-        "geographic_land": "land.png",
         "height_encoding": "float32 metres; land.png preserves classification under quantisation",
         "stage_sha256": {p.name: file_sha256(p) for p in sorted(out.glob("height.*.npy"))},
         "seam_scope": "crop a fixed parent grid; independent DCT windows are not equivalent",
@@ -1016,9 +1050,6 @@ def refine_region_pack(
             "terminal_floor_rewrite": mode == RefinementMode.REDRAW,
             "max_adopted_change_from_source_m": float(np.max(np.abs(h - source))),
         },
-        "td_snr": TD_SNR if donor is not None else None,
-        "td_seed": seed if donor is not None else None,
-        "td_residual_gain": residual_gain if donor is not None else None,
         "river_threshold": thr,
         "hydrology_routing": {
             "scheme": "two-ring-constrained-v1",
@@ -1057,22 +1088,7 @@ def refine_region_pack(
             "active_discharge_m3s": REGIME_ACTIVE_DISCHARGE_M3S,
             "active_cells": regime_active_cells(km_pp),
         }
-    (out / "meta.json").write_text(
-        json.dumps(sheet_meta, ensure_ascii=False, indent=1) + "\n",
-        encoding="utf-8",
-    )
-    # Install only after the product and manifest are complete.
-    backup = tmp / "previous"
-    shutil.rmtree(backup, ignore_errors=True)
-    if previous.exists():
-        os.replace(previous, backup)
-    try:
-        os.replace(out, previous)
-    except OSError:
-        if backup.exists():
-            os.replace(backup, previous)
-        raise
-    shutil.rmtree(tmp, ignore_errors=True)
+    _install_preview(out, previous, sheet_meta)
     result: dict[str, object] = {
         "res": res,
         "mode": mode.value,

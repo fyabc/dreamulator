@@ -1,4 +1,4 @@
-"""Regional hydrology channel of the refinement repository.
+"""Non-authoritative local hydrology for explicit previews.
 
 Window-scale drainage computed with the **same S2 family as the canvas chain**
 (``prog_erosion``): priority-flood depression fill with eps grading, D8 receivers,
@@ -8,12 +8,7 @@ conditioning (precipitation + Hamon PET from mean temperature), normalised by th
 fixed ``RUNOFF_REFERENCE_MM`` so the channel onset reads as an absolute minimum
 discharge in every window, arid interiors included.
 
-Products are stored per (tier, window, elevation fingerprint) under
-``refinement/hydrology/<tier>/`` so repeated queries and the Minecraft exporter
-reuse one computation; a changed elevation or climate fingerprint invalidates.
-
-This replaces the retired window-level D8 heuristic: one routing family, one
-water balance, shared with the canvas chain and (later) the global hydrology step.
+Preview caches are isolated from the native terrain pyramid.
 """
 
 from __future__ import annotations
@@ -145,7 +140,7 @@ def compute_region_hydrology(
 
 
 def hydrology_dir_for(planet_dir: Path, tier_id: str) -> Path:
-    return planet_dir / "refinement" / "hydrology" / tier_id
+    return planet_dir / "refinement" / "local-preview" / tier_id
 
 
 def conditioning_climate_sha(cond_dir: Path) -> str:
@@ -260,7 +255,10 @@ def store_hydrology(
         receiver=hyd.receiver,
     )
     (out_dir / f"{key}.json").write_text(
-        json.dumps({"schema": HYDROLOGY_SCHEMA, "km_per_px": hyd.km_per_px, **meta}, indent=2),
+        json.dumps(
+            {"schema": HYDROLOGY_SCHEMA, "km_per_px": hyd.km_per_px, **meta, "state": "preview"},
+            indent=2,
+        ),
         encoding="utf-8",
     )
     return path

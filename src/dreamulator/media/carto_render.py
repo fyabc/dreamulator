@@ -1,4 +1,4 @@
-"""carto_render — survey-style topographic sheet from a region pack.
+"""Survey-style topographic sheets from joint pyramid snapshots or legacy region packs.
 
 Fourth leg of the video-material chain, sharing steps ①② with the satellite
 chain (``dreamulator region pack`` → Gaea build) and swapping the Blender
@@ -11,7 +11,7 @@ hillshade, two-weight contours with inline elevation labels, water in flat
 inks, legend/scale bar/north arrow.  All colours and intervals are module
 constants (cartographic choices, not physics).
 
-The height source is the same colour-authority chain the Blender leg uses:
+The legacy pack height source is the same colour-authority chain the Blender leg uses:
 ``gaea-out/rivers-h.exr`` (Gaea-eroded, 8K) through
 :func:`dreamulator.media.satellite_color.load_inputs`.
 """
@@ -26,6 +26,8 @@ import numpy as np
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.collections import LineCollection
+
+    from dreamulator.map.water_snapshot import WaterSnapshot
 
 from dreamulator.map.palettes import build_adaptive_terrain_lut
 
@@ -908,6 +910,8 @@ def render_carto(
         fig.suptitle(title, fontsize=TITLE_SIZE, color="#4a3620")
 
     outputs = ["hand.png"] if hand else (["png"] + (["svg"] if svg else []))
+    receipt = out_dir / ("topo.hand.source.json" if hand else "topo.source.json")
+    receipt.unlink(missing_ok=True)
     for ext in outputs:
         fig.savefig(out_dir / f"topo.{ext}", dpi=dpi, facecolor="#f8f4e9")
     plt.close(fig)
@@ -1443,6 +1447,80 @@ def planet_display_name(data_dir: Path, world: str, planet_id: str) -> str:
             parts = name.split(" · ")
             return parts[1].strip() if len(parts) > 1 else parts[0].strip()
     return world
+
+
+def carto_snapshot(
+    snapshot: WaterSnapshot,
+    out_dir: Path,
+    *,
+    res: int,
+    dpi: int,
+    title: str | None = None,
+    contours: bool = False,
+    contour_labels: bool = False,
+    hand: bool = False,
+    svg: bool = False,
+) -> None:
+    """Draw an offline survey sheet from the native river graph and its own terrain."""
+    import json
+
+    from dreamulator.map.pyramid_view import project_view, river_segments
+
+    data = snapshot.registered_view()
+    view = data["view"]
+    if view["span_km"] != view["span_km_y"]:
+        raise ValueError("Survey sheets require a square display window")
+    raster = project_view(data, res, res)
+    segments, flows, regimes = river_segments(data)
+    height = raster["elevation_m"] - data["sea_level_m"]
+    empty = np.zeros_like(height)
+    inputs = ColorizeInputs(
+        height_m=height,
+        km_per_px=view["span_km"] / res,
+        biome_codes=np.zeros_like(height, dtype=np.uint8),
+        biome_legend={},
+        sea_water=raster["ocean"],
+        sea_depth_m=np.maximum(0, -height),
+        rivers=raster["channels"],
+        river_depth_m=empty,
+        flow=raster["discharge_m3s"],
+        wear=empty,
+        deposits=empty,
+        ice_m=empty,
+        npp_gc_m2_yr=np.full_like(height, np.nan),
+        river_segments=segments,
+        river_segment_flows=flows,
+        river_segment_regimes=regimes,
+        lake=raster["lakes"],
+        km_per_deg=float(np.deg2rad(1) * data["grid"]["radius_km"]),
+        projection="azimuthal_equidistant",
+    )
+    metadata = render_carto(
+        inputs,
+        out_dir,
+        (-9000.0, 9000.0),
+        res=res,
+        dpi=dpi,
+        title=title if title is not None else f"{data['planet']} · {snapshot.spacing_m:.0f} m",
+        contour_labels=contour_labels,
+        contours=contours,
+        hand=hand,
+        svg=svg,
+        center_lat=view["lat"],
+        center_lon=view["lon"],
+    )
+    for key in ("parent", "view", "tier", "requested_tier", "fallback", "tiles"):
+        metadata[key] = data[key]
+    metadata.update(
+        snapshot_sha256=snapshot.revision,
+        source_spacing_m=snapshot.spacing_m,
+        display_spacing_m=inputs.km_per_px * 1000,
+        projection=inputs.projection,
+        resampling="bilinear_elevation_nearest_water_native_river_edges",
+        river_segments=len(flows),
+    )
+    receipt = out_dir / ("topo.hand.source.json" if hand else "topo.source.json")
+    receipt.write_text(json.dumps(metadata, indent=2, allow_nan=False), encoding="utf-8")
 
 
 def carto_region(

@@ -826,12 +826,9 @@ def get_refinement_hydrology_window(
     span_km_y: float | None = None,
     size_y: int | None = None,
     branch: str | None = None,
+    local_preview: bool = False,
 ) -> Response:
-    """Regional hydrology of a window (.npz): channels/perennial/lakes/accumulation.
-
-    Computed with the canvas S2 routing family and a Turc–Pike runoff weight from
-    the repository conditioning; cached per (tier, window, elevation fingerprint).
-    """
+    """Read joint terrain and water; only an explicit preview may route locally."""
     from dreamulator.map.refinement_tiers import make_truth_tile_provider
     from dreamulator.map.region_hydrology import (
         compute_region_hydrology,
@@ -848,6 +845,37 @@ def get_refinement_hydrology_window(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     pdir = _planet_dir(world_name, planet_id, branch)
+    if not local_preview:
+        from dreamulator.map.pyramid_view import project_view
+        from dreamulator.map.terrain_pyramid import TerrainPyramid
+
+        try:
+            pyramid = TerrainPyramid(pdir)
+        except (OSError, KeyError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        width = max(64, min(1024, size))
+        height = max(64, min(1024, size_y if size_y is not None else width))
+        extent_y = span_km_y if span_km_y is not None else span_km * height / width
+        try:
+            data = pyramid.around(lat, lon, span_km, tier=tier, span_km_y=extent_y)
+            raster = project_view(data, width, height)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        buffer = io.BytesIO()
+        np.savez_compressed(buffer, allow_pickle=False, **raster, global_width=data["global_width"])
+        return Response(
+            content=buffer.getvalue(),
+            media_type="application/octet-stream",
+            headers={
+                "X-Hydrology-Source": "terrain-pyramid",
+                "X-Terrain-Revision": pyramid.revision,
+                "X-Terrain-Tier": data["tier"],
+                "X-Terrain-Fallback": data["fallback"] or "none",
+                "X-Terrain-Spacing-M": str(
+                    math.radians(pyramid.step) * data["grid"]["radius_km"] * 1000
+                ),
+            },
+        )
     repo_dir = store_dir_for(pdir, tier_spec.tier_id, tier_spec.coarse_km)
     current_fp = _current_fingerprint(pdir, tier_spec.coarse_km)
     store = (
@@ -930,5 +958,5 @@ def get_refinement_hydrology_window(
     return Response(
         content=buf.getvalue(),
         media_type="application/octet-stream",
-        headers={"X-Hydrology-Weighting": weighting},
+        headers={"X-Hydrology-Weighting": weighting, "X-Hydrology-Source": "local-preview"},
     )

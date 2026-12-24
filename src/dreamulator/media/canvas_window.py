@@ -574,6 +574,8 @@ def crop_canvas_window(
         json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     refined_meta = {
+        "state": "preview",
+        "hydrology": "canvas-preview",
         "sea_level_m": 0.0,
         "source": meta["source"],
         "projection": "azimuthal_equidistant",

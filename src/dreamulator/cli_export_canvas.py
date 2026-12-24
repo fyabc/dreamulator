@@ -11,9 +11,8 @@ directory or a layout root (every canvas, or those ``--canvas`` names):
 * ``status``    per-canvas progress and checksums
 * ``erode``     erosion and deposition, written as ``surface_process/`` increments
 * ``hydrology`` S2 out-of-core fill, lakes and river segments on the installed surface
-* ``run``       erode (optional) then hydrology, skipping finished steps
-* ``window``    S3 region window pack for ``dreamulator region render``
-             (runs hydrology first if needed)
+* ``run``       erode and optionally compute local preview hydrology
+* ``window``    crop an existing S2 preview without recomputing it
 * ``mosaic``    full-resolution overview image
 
 Library code lives in ``map/td_canvas*.py`` (S1) and ``media/canvas_*.py`` (S2, S3); this module
@@ -42,7 +41,7 @@ if TYPE_CHECKING:
 
 canvas_app = typer.Typer(
     help="Global canvas chain: plan → generate → erode → hydrology → window, "
-    "plus status, run (erode + hydrology) and mosaic.",
+    "plus status, run (erosion with optional local water) and mosaic.",
     no_args_is_help=True,
 )
 console = Console()
@@ -521,6 +520,24 @@ def canvas_status_cmd(
     console.print(table)
 
 
+def _current_canvas_water(canvas: Path, surface: str, threshold_cells: int) -> bool:
+    from dreamulator.media.canvas_pipeline import FILL_FORMAT
+    from dreamulator.media.canvas_surface_process import read_surface_tag
+
+    hydro = canvas / "hydro"
+    try:
+        meta = json.loads((hydro / "rivers.meta.json").read_text(encoding="utf-8"))
+        return (
+            meta.get("routing") == "constrained-two-ring-v1"
+            and meta.get("threshold_cells") == threshold_cells
+            and meta.get("fill_format") == FILL_FORMAT
+            and read_surface_tag(hydro) == surface
+            and (hydro / "rivers.line.npy").is_file()
+        )
+    except (ValueError, OSError, AttributeError):
+        return False
+
+
 @_memory_errors()
 def _run_hydrology(
     canvas: Path,
@@ -562,25 +579,7 @@ def _run_hydrology(
         console.print(f"  {int(stats['watersheds'])} watersheds · {stats['stages_seconds']:.1f} s")
     else:
         console.print(f"Hydrology already complete under {store.work}")
-    hydro = canvas / "hydro"
-    routing_current = False
-    meta_path = hydro / "rivers.meta.json"
-    if meta_path.exists():
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            routing_current = (
-                meta.get("routing") == "constrained-two-ring-v1"
-                and meta.get("threshold_cells") == threshold_cells
-                and meta.get("fill_format") == FILL_FORMAT
-            )
-        except (ValueError, OSError):
-            pass
-    if (
-        force
-        or not routing_current
-        or not (hydro / "rivers.line.npy").exists()
-        or read_surface_tag(hydro) != store.surface
-    ):
+    if force or not _current_canvas_water(canvas, store.surface, threshold_cells):
         ooc = prefer_out_of_core(store) if out_of_core is None else out_of_core
         console.print(f"  rivers: {'out-of-core' if ooc else 'in-memory'} solver")
         if ooc:
@@ -859,19 +858,20 @@ def canvas_window(
     ),
     surface: str = typer.Option("auto", "--surface", help=_SURFACE_HELP),
 ) -> None:
-    """S3 window: crop a region pack for `dreamulator region render`.
-
-    Runs S2 first if it is unfinished.
-    """
+    """Crop an existing canvas preview without running hydrology."""
+    from dreamulator.media.canvas_surface_process import surface_tag
     from dreamulator.media.canvas_window import CanvasSource, crop_canvas_window
 
     _require_canvas_dir(canvas)
-    _run_hydrology(
-        canvas, resume=True, force=False, threshold_cells=river_threshold, surface=surface
-    )
+    source = CanvasSource.load(canvas, surface=surface)
+    if not _current_canvas_water(canvas, surface_tag(canvas, source.increments), river_threshold):
+        raise typer.BadParameter(
+            "Missing or stale canvas preview. Run canvas hydrology with the same surface "
+            "and threshold, or use region hydrology-export for a global pyramid snapshot."
+        )
     out_dir = output or (canvas / "windows" / f"{canvas.name}-{lat:g}_{lon:g}_{span_km:g}km")
     meta = crop_canvas_window(
-        CanvasSource.load(canvas, surface=surface),
+        source,
         center_lat=lat,
         center_lon=lon,
         span_km=span_km,
@@ -1076,14 +1076,17 @@ def canvas_run(
         help="Coarse level basin by basin (default): each drainage basin its own time step, in "
         "parallel, divides fixed for the run; --single-grid takes one step for the whole canvas",
     ),
-    river_threshold: int = typer.Option(27000, "--river-threshold", help=_THRESHOLD_HELP),
+    local_preview: bool = typer.Option(False, "--local-preview", help="Run canvas hydrology."),
+    river_threshold: int | None = typer.Option(None, "--river-threshold", help=_THRESHOLD_HELP),
     workers: int | None = typer.Option(None, "--workers", help="Processes per stage"),
     force: bool = typer.Option(False, "--force", help="Redo every step, finished or not"),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
-    """Post-generation chain of each canvas: erode (optional) then S2; finished steps skip."""
+    """Erode each canvas. Only --local-preview also computes non-authoritative water."""
     from dreamulator.media.canvas_surface_process import surface_process_complete
 
+    if not local_preview and (not erode or river_threshold is not None):
+        raise typer.BadParameter("--no-erode and --river-threshold require --local-preview")
     for path in _targets(target, canvas):
         console.print(f"[bold]{path.name}[/bold]")
         if erode and (force or not surface_process_complete(path)):
@@ -1092,11 +1095,13 @@ def canvas_run(
             )
         elif erode:
             console.print("  erosion already complete")
+        if not local_preview:
+            continue
         _run_hydrology(
             path,
             resume=not force,
             force=force,
-            threshold_cells=river_threshold,
+            threshold_cells=river_threshold if river_threshold is not None else 27000,
             workers=workers,
             surface="surface-process" if erode else "td",
         )

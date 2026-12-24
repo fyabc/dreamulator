@@ -15,7 +15,7 @@ from dreamulator.world_manager import WorldManager
 
 from ..map.koppen_product import resolve_koppen_product
 from ..map.manager import MapManager
-from ..map.published_terrain import published_terrain
+from ..map.published_terrain import published_terrain, published_windows
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -142,7 +142,15 @@ def get_published_terrain(
     world_name: str, planet_id: str, asset: str, branch: str | None = None
 ) -> Response:
     """Serve the same manifest and immutable elevation bytes as the static export."""
-    terrain = published_terrain(_get_map_manager(world_name, branch), planet_id)
+    manager = _get_map_manager(world_name, branch)
+    if asset.startswith("windows/"):
+        payload = published_windows(manager, planet_id, asset=asset).get(asset)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="No current published terrain/water window")
+        return Response(
+            payload, media_type="application/json", headers={"Cache-Control": "no-cache"}
+        )
+    terrain = published_terrain(manager, planet_id)
     if terrain is None:
         raise HTTPException(status_code=404, detail="No published terrain pyramid")
     if asset == "native.json":

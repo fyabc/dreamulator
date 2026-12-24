@@ -2158,6 +2158,7 @@ def build_city_plan(
     planet_dir: Path,
     settlement: dict[str, Any],
     *,
+    local_preview: bool = False,
     style_name: str = "voronoi",
     seed: int = 42,
     tier_id: str = "30m",
@@ -2175,9 +2176,14 @@ def build_city_plan(
     plaza_share: float = 0.012,
     municipal_share: float = 0.02,
 ) -> dict[str, Any]:
-    """Load the 30 m tile + climate, run hydrology and generate one city plan."""
+    """A coarse parent cannot establish street-scale shoreline or bridge clearances."""
     style = get_style(style_name)
     site = settlement.get("site") or {}
+    if not local_preview:
+        raise ValueError(
+            "City planning requires jointly accepted 30m terrain and water; "
+            "the root is too coarse. Use --local-preview for a non-authoritative study."
+        )
     ref = tile_ref_for_site(planet_dir, float(site["lat"]), float(site["lon"]), tier_id=tier_id)
     frame = TileFrame.load(ref)
     temp_c, precip_mm = sample_tile_climate(planet_dir, ref)
@@ -2189,7 +2195,7 @@ def build_city_plan(
         clearance_margin_m=style.river_clearance_margin_m,
     )
     surface = SmoothElevation(frame)
-    return generate_city_plan(
+    plan = generate_city_plan(
         frame,
         chyd,
         surface,
@@ -2212,6 +2218,8 @@ def build_city_plan(
         plaza_share=plaza_share,
         municipal_share=municipal_share,
     )
+    plan["hydrology"]["source"] = "local-preview"
+    return plan
 
 
 def write_city_plan(path: Path, plan: dict[str, Any]) -> Path:

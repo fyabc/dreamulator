@@ -15,7 +15,7 @@ from dreamulator.city.city_hydrology import (
     vectorize_rivers,
 )
 from dreamulator.city.frame import SmoothElevation, TileFrame, TileRef
-from dreamulator.city.plan import CITY_PLAN_SCHEMA, generate_city_plan
+from dreamulator.city.plan import CITY_PLAN_SCHEMA, build_city_plan, generate_city_plan
 from dreamulator.city.render import MAP_STYLES, get_map_style, road_classes_for_level
 from dreamulator.city.site import refine_anchor
 from dreamulator.city.styles import get_style
@@ -25,6 +25,11 @@ from dreamulator.map.region_hydrology import RegionHydrology
 PX_PER_CELL = 256
 TILE_CELLS = 4
 DX_M = 10.0
+
+
+def test_city_does_not_route_local_water_by_default(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="jointly accepted 30m terrain and water"):
+        build_city_plan(tmp_path, {"site": {"lat": 0.0, "lon": 0.0}})
 
 
 def _chart():

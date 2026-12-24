@@ -1091,7 +1091,7 @@
       "backend": {
         "title": "Where to compute",
         "local": "Local",
-        "localHint": "Runs in this machine’s Terrain Diffusion environment, on the GPU when CUDA is available. The result is saved as a region map with rivers and lakes.",
+        "localHint": "Generates regional terrain in this machine’s Terrain Diffusion environment, using CUDA when available. Local hydrology is off by default.",
         "webgpu": "Browser",
         "webgpuHint": "Runs in this page on the browser’s GPU; the model is downloaded first. The result is a temporary elevation picture that can be saved to a world."
       },
@@ -1187,13 +1187,13 @@
         "redraw": "Redraw",
         "enhanced": "Redraw with stronger details",
         "blend": "Blend in details",
-        "hydrology": "Hydrology only",
+        "hydrology": "Local hydrology preview",
         "help": {
           "choose": "Choose a method for the result you want. A method marked “local only” or “browser only” cannot run where this form currently runs.",
           "redraw": "Generate new terrain from the broad shapes in your map. Valleys and coastlines can change.",
           "enhanced": "Generate new terrain as in Redraw, with adjustable strength for fine detail.",
           "blend": "Add small features on land while keeping the shapes and coastline of the source.",
-          "hydrology": "Compute rivers and lakes from the original terrain without loading the model."
+          "hydrology": "Estimate rivers and lakes from this window alone, without upstream inflows from outside it. This does not update the global pyramid."
         },
         "blendNeedsSpacing": "Enter a native spacing larger than the output pixel spacing to blend in details.",
         "reason": {

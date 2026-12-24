@@ -343,21 +343,31 @@
     {
       "id": "hydrology",
       "name": "水文/河流图层",
-      "static": "不可",
+      "static": "已发布窗口只读",
       "api": "可",
       "cli": "可",
-      "notes": "numba 路由只有 Python，无 TS/WASM 实现",
+      "notes": "静态客户端读取同版地形和水文快照，缺失时不重算。全球路由由 Python 构建，区域地图尚未接入快照图层。",
       "ui": ["region"],
       "files": [
         "src/dreamulator/map/region_hydrology.py",
+        "src/dreamulator/map/terrain_pyramid.py",
+        "src/dreamulator/map/world_hydrology.py",
+        "src/dreamulator/map/water_snapshot.py",
+        "src/dreamulator/map/pyramid_view.py",
+        "src/dreamulator/map/world_runoff.py",
+        "src/dreamulator/map/published_terrain.py",
+        "src/dreamulator/api_routes/refinement_repo.py",
         "frontend/src/viewers/packs/RegionLayerPanel.tsx"
       ],
-      "static_evidence": [],
+      "static_evidence": ["frontend/src/api/terrainWater.ts", "scripts/release/export_static.py"],
       "tests": [
+        "tests/test_map/test_world_hydrology.py",
+        "tests/test_map/test_water_snapshot.py",
+        "frontend/src/api/terrainWater.test.ts",
         "tests/test_map/test_region_hydrology.py",
         "tests/test_map/test_hydrology.py"
       ],
-      "static_client": []
+      "static_client": ["getTerrainWaterIndex", "getTerrainWaterWindow"]
     },
     {
       "id": "civmap",

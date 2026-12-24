@@ -25,6 +25,7 @@ import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
 import type { GalaxyNeighborhood } from './client'
+import { readTerrainWaterIndex, readTerrainWaterWindow } from './terrainWater'
 
 interface DocumentMeta {
   filename: string
@@ -837,6 +838,17 @@ export const staticApi = {
     )
     if (result === null) throw new Error(`No static map metadata for ${planetId}`)
     return result
+  },
+
+  getTerrainWaterIndex: async (world: string, planet: string, branch?: string | null) => {
+    if (await browserProject(world)) return null
+    return readTerrainWaterIndex(staticApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
+  },
+
+  getTerrainWaterWindow: async (world: string, planet: string, parent: string, digest: string, branch?: string | null) => {
+    if (await browserProject(world)) return null
+    const url = staticApi.nativeTerrainUrl(world, planet, `windows/${digest}.json`, branch)
+    return readTerrainWaterWindow(url, planet, parent, digest)
   },
 
   nativeTerrainUrl: (world: string, planet: string, asset: string, branch?: string | null) => {

@@ -183,11 +183,11 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const localInference = localMethod !== 'hydrology'
   const request = localSource ? localRequest(localSource, { method: localMethod, inputPx: requestedGrid,
     tier: repoMode ? tierChoice : null, nativeKm, wavelengthKm,
-    riverThreshold: !repoMode && riverThreshold && !invalidThreshold ? threshold : null,
+    riverThreshold: !localInference && riverThreshold && !invalidThreshold ? threshold : null,
     gain: gain.trim() !== '' ? enhancedTerrainGain(gain) : null,
     seed: seed.trim() !== '' ? terrainSeed(seed) : null }) : null
   const invalidLocalOptions = (localMethod === 'blend' && invalidNative) ||
-    (localMethod === 'blend' && wavelength !== '' && wavelengthKm === null) || invalidThreshold ||
+    (localMethod === 'blend' && wavelength !== '' && wavelengthKm === null) || (!localInference && invalidThreshold) ||
     (localMethod === 'enhanced' && enhancedTerrainGain(gain) === null) || (localInference && terrainSeed(seed) === null)
   // A selection wider than the local limit is answered here, in the reader's language, before it reaches the server.
   const tooLarge = isLocal && localSource?.kind === 'world' && localSource.span_km > MAX_REGION_SPAN_KM
@@ -369,14 +369,14 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
             </p>
           </div>}
           <details className="group/advanced border-t border-space-border pt-1"
-            open={advancedOpen || (isLocal && !repoMode && riverThreshold !== '') || (method !== null && method !== 'hydrology' && terrainSeed(seed) === null)}
+            open={advancedOpen || (isLocal && !localInference && riverThreshold !== '') || (method !== null && method !== 'hydrology' && terrainSeed(seed) === null)}
             onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
             <summary className="atlas-parameter-heading flex min-h-6 cursor-pointer list-none items-center gap-1.5 text-gray-100 hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
               <AtlasIcon name="chevronDown" className="size-3 shrink-0 -rotate-90 group-open/advanced:rotate-0" />
               {t('parameters.advanced')}
             </summary>
             <div className="atlas-parameter-fields mt-1 space-y-1">
-              {isLocal && !repoMode && <TerrainParameter label={map('packs.refinement.riverThreshold')} value={riverThreshold} onChange={setRiverThreshold}
+              {isLocal && !localInference && <TerrainParameter label={map('packs.refinement.riverThreshold')} value={riverThreshold} onChange={setRiverThreshold}
                 min={1} max={maxRiverThreshold} step={1} placeholder={t('parameters.auto')}
                 invalid={invalidThreshold} help={map(invalidThreshold ? 'packs.refinement.riverThresholdInvalid' : 'packs.refinement.riverThresholdHelp',
                   { max: maxRiverThreshold })} />}

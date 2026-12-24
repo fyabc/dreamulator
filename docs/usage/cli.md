@@ -357,13 +357,16 @@ dreamulator guard archive demo --limit 20
 | `region prepare` | 全球细化仓库 | 从权威真值高程与月度气候生成五图块全球条件场。 |
 | `region refine` | 全球细化仓库 | 在固定全球格网上按指定档位（`90m` / `30m`）细化窗口并落盘缓存瓦片。 |
 | `region status` | 全球细化仓库 | 查看条件场状态及各图块在指定档位下已落盘的瓦片数量。 |
-| `region export` | 全球细化仓库 | 从仓库按任意经纬度与宽度裁切导出区域高程栅格与元数据。 |
-| `region hydrology` | 全球细化仓库 | 计算窗口的水文通道（河道/常年河/湖泊）并按指纹落盘复用。 |
+| `region export` | 全球细化仓库 | 导出单独的高程预览。正式地形与水文请使用 `region hydrology-export`。 |
+| `region hydrology-build` | 全球细化仓库 | 从完整地形和月度气候生成同版地形与水文根层。 |
+| `region hydrology` | 全球细化仓库 | 读取窗口统计。仅在指定 `--local-preview` 时计算局部水文。 |
+| `region hydrology-export` | 全球细化仓库 | 导出只读窗口。指定 `--publish` 后，API 和静态导出也可以读取它。 |
+| `region hydrology-query` | 只读窗口 | 查询指定半径内最近的水体，精度不足时不返回距离。 |
 | `region minecraft` | 全球细化仓库 | 把仓库窗口导出为 Minecraft Java 存档（气候群系 + 水文 + 溯源护照）。 |
 | `region pack` | 单个区域 | 从世界高程与气候取样一个方形区域数据包。 |
-| `region build` | 单个区域 | 数据包的高清地形：terrain-diffusion 细化加水文（SPL 程序化侵蚀已于 2026-11-08 退役） |
+| `region build` | 单个区域 | 生成区域包的地形预览。局部水文需要显式开启。 |
 | `canvas …` | 全球画布 | 整块大陆的 90 m 画布链：规划、生成、侵蚀、水文、裁窗和总览图 |
-| `region render` | 数据包 | 区域包与画布裁窗通用的出图：卫星真彩或制图风格 |
+| `region render` | 只读窗口或兼容包 | 从同版快照绘制测绘图或手绘图，也可读取已有区域包和画布裁窗。 |
 
 `region minecraft` 只在命令行提供；静态站与本机 API 没有 Minecraft 存档下载入口，需要存档时使用本命令。
 
@@ -372,11 +375,45 @@ dreamulator guard archive demo --limit 20
 设南北像素/方块数。像素间距保持各向同性（宽度/列数 == 高度/行数），y 跨度吸附到整像素。
 不传 `--span-km-y` 时为方形。`region pack` / `build` 与画布裁窗仍是方形产品。
 
-两条出图路线的区别：
-- **区域路线**先用 `region pack` 准备窗口，再用 `region build` 细化并通过 `region render` 出图。
-  这条路线不经过全球画布，适合单张图和快速试验。
-- **画布路线**（`canvas plan` → `canvas generate` → `canvas run` → `canvas window` → `region render`）先把整块
-  大陆生成为 90 m 画布并做完水文，裁出的窗口在画布之间连续，适合正式产品。
+### 从全球金字塔制图
+
+全球地形和河网只需生成一次。下面的 PowerShell 示例在空数据目录中创建一个类地世界。
+请安装 Python 3.12 或更高版本、uv 和 Node.js 22.18 或更高版本，在软件仓根目录运行。
+地形和水文计算使用项目自带的引擎，制图需要 `terrain` 依赖组，
+不需要下载细化模型。已有世界请跳过初始化，并确认地质和气候构建成功。
+
+```powershell
+uv sync --locked --extra terrain
+$env:UV_NO_SYNC = "1"
+$env:DREAMULATOR_DATA_DIR = "$PWD/exports/water-example/worlds"
+uv run dreamulator init terra17 --template earthlike --seed 20261220
+uv run dreamulator build terra17 --force
+$rev = uv run dreamulator region hydrology-build terra17
+$file = "exports/water-example/west.json"
+$sha = uv run dreamulator region hydrology-export terra17 --revision $rev --lat -37.55 --lon 16.875 --span-km 560 --publish -o $file
+uv run dreamulator region render $file --revision $rev --sha256 $sha --style survey -o exports/water-example/sheet
+uv run dreamulator region hydrology-query $file --revision $rev --sha256 $sha --lat -37.55 --lon 16.875 --radius-km 12 --max-spacing-m 5000
+```
+
+`$rev` 固定全球版本，`$sha` 固定窗口文件的内容。最后两条命令只读该文件，在离线环境中也可执行。
+测绘图写到 `sheet/topo.png`，`sheet/topo.source.json` 记录实际档位、格距、投影和瓦片来源。
+`--style hand` 生成手绘图。增加 `--res` 只增加展示像素，不会生成新的地形或河流。
+`--publish` 只登记本机可供 API 和静态导出读取的窗口，不会上传文件。
+
+`hydrology-query` 找到水体时，`pixel` 标识命中的全球原生格，`body` 给出水体信息。
+河流的 `pixel_q_m3s` 是命中格的年均流量，`receiver_pixel` 指向下一格。`body.q_m3s` 是整段河的
+下游端流量，`body.downstream` 为 `ocean` 时，该值就是这条河的入海流量。湖泊的 `body.q_m3s`
+是溢流量，`body.level_m` 是湖面高程。海洋的 `ocean_pixel_inflow_m3s` 是流入该海格的总量，
+可能包含多条水路，不能当作某一条河的流量。流量单位均为立方米每秒，高程单位为米。
+
+水文根层的原生行距在半径 6371 千米、宽 8192 像元的星球上约为 4.89 千米。
+请求 `--tier 30m` 或 `--tier 90m` 时，未经联合验收的细档不会与粗河网拼用，
+窗口会明确说明回退到 `truth`。查询半径为 1 千米时，根层返回 `insufficient_precision`，
+不代表附近没有水。`--seasonal` 允许查询季节河，默认只考虑常年河、已确认的湖泊和海洋。
+窗口未覆盖整个搜索圆时返回 `missing`，应导出更大窗口。全球输入变化后请重建根层并重新导出。
+算法、覆盖上限和接口见[区域水文通道](../design/pipelines/map/region-hydrology.md)。
+
+已有区域包和画布仍可用于独立预览。它们不会覆盖金字塔中的正式地形或河网。
 
 `dreamulator terrain info|export|validate|open`、顶层 `render` 与 `dreamulator export …` 是旧路径，仍可用一个版本：运行时会提示新名字，帮助里不再列出。
 
@@ -563,8 +600,8 @@ dreamulator canvas generate data/worlds/<world>/canvases/<画布名> --td <terra
 dreamulator canvas status data/worlds/<world>/canvases/<画布名> --verify
 
 # 生成之后：侵蚀加水文，一条命令跑完整个布局
-dreamulator canvas run data/worlds/<world>/canvases/<画布名>
-dreamulator canvas run data/worlds/<world>/canvases/<画布名> --canvas <画布名> --block 16
+dreamulator canvas run data/worlds/<world>/canvases/<画布名> --local-preview
+dreamulator canvas run data/worlds/<world>/canvases/<画布名> --canvas <画布名> --block 16 --local-preview
 
 # S3 与出图
 dreamulator canvas window <画布目录> --lat 15 --lon -100 --span-km 550
@@ -591,8 +628,8 @@ dreamulator canvas mosaic data/worlds/<world>/canvases/<画布名> --step 2
   强制用 TD 块。结果在 `hydro-work/`（每个分块带校验和，可续算）与 `hydro/`，两处都记录所用地表；地表变了会
   自动整体重算。河网起始阈值 `--river-threshold` 缺省 27000，对应约 2.1 m³/s 的平均流量；要更密的小溪网时调低。
   S2 的并行进程数用 `--workers`（缺省取可用核数与 16 的较小者），在 8 核、32 GB 的机器上取 8 是安全的。
-- `run` 等于对每张画布先 `erode`（侵蚀产品已完成时跳过，`--no-erode` 不做侵蚀）再 `hydrology`，`--force` 全部重做。
-- `window` 在水文没做完、或水文所用地表与 `--surface` 不一致时先补跑 S2，然后从同一地表裁窗。
+- `run` 默认只做侵蚀。加 `--local-preview` 才计算画布水文，同时指定 `--no-erode` 可跳过侵蚀。
+- `window` 只裁切已有画布预览。水文缺失、地表或河道阈值不匹配时，命令会提示先显式运行 `canvas hydrology`。
 - `mosaic` 缺省 `--step 4`（约 360 m 一像素），写 JPEG 到 `exports/mosaic/<布局根名>/`；JPEG 每边不超过 65535 像素，
   原生分辨率（`--step 1`）请输出 `.png` 或 `.tif`。`--style relief|carto` 选画法（缺省 `relief`），`--palette` 选陆地
   色表（`adaptive`、`pastel`、`gmt-etopo1`、`gmt-globe`、`gmt-relief`、`wikipedia`、`cross-blended`），`--sea` 选海洋颜色，
@@ -648,7 +685,8 @@ dreamulator region build <pack> --mode redraw --residual-gain 2 --seed 7
 `--preserve-wavelength-km` 声明可信长波边界，默认是四个原生像素长度。
 `--cap-depression-depth` 显式限制新增洼地深度，修整结果单独保存。
 `--reuse-height` 校验模式、输入与尺度后复用 TD 供体，改变这些条件时需要重新构建。
-`--river-threshold` 调整河道起点，`--debug` 增加汇流诊断图。
+`redraw` 和 `blend` 默认只生成地形。加 `--local-preview` 可在生成后计算独立的局部水文；
+`--mode hydrology` 明确选择在原图上计算局部水文。仅在这些预览中，`--river-threshold` 调整河道起点，`--debug` 增加汇流诊断图。
 `--seed` 设置重绘和混合的随机种子（默认 42）。`--residual-gain` 把重绘中模型细小起伏的强度放大多倍（1 到 3），
 只对 `--mode redraw` 有效；网页表单的「重绘并增强细节」就是默认 2 倍的这一项。
 
@@ -906,19 +944,20 @@ dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 ge
 `dreamulator region refine --tier 30m` 细化）。
 
 ```bash
-dreamulator city build demo --settlement civ/settlement/050088 --profile data/profiles/city/voronoi.yaml
-dreamulator city build demo --settlement civ/settlement/050088 --profile planned_grid
+dreamulator city build demo --settlement civ/settlement/050088 --profile data/profiles/city/voronoi.yaml --local-preview
+dreamulator city build demo --settlement civ/settlement/050088 --profile planned_grid --local-preview
 ```
 
 | 选项 | 说明 | 默认 |
 |------|------|------|
 | `--settlement` | `settlements.json` 中的聚落完整 ID（如 `civ/settlement/050088`） | 必填 |
+| `--local-preview` | 允许在城市瓦片上计算非权威水文。正式规划需要同版 30 米河岸，目前只有根层，省略此选项会说明精度不足。 | 关闭 |
 | `--profile` | 城市生成 profile（必填）：内置名（`voronoi`、`planned_grid`）或 YAML 文件路径；字段见 `data/profiles/city/README.md` | 必填 |
 
 城市生成参数全部保存在 YAML profile 中，profile 字段包括
 `style`、`seed`、`rural_transition`（相对城市半径归一化的城乡过渡强度 0–1，默认 `0.85`）、`tier_id`、
 `river_min_q_m3s` 以及可选的 `planet`、`branch`、`data_dir`、`output`（相对 profile
-文件目录解析；`output` 为空时写到文明层派生目录 `cities/<ID 最后一段>.json`）。
+文件目录解析；局部预览在 `output` 为空时写到文明层派生目录 `cities/local-preview/<ID 最后一段>.json`）。
 
 生成内容包含：细化 30m 瓦片的连续样条高程底图、区域水文（溪流门限 0.5 m³/s）与带流量和
 宽度的矢量河道、聚落锚点细化、按地形与近邻聚落方位选线的区域主干路、以可达性分数场

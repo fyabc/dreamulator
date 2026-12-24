@@ -643,7 +643,11 @@ def _export_map_data(
     Returns:
         List of planet IDs that have map data.
     """
-    from dreamulator.map.published_terrain import PYRAMID_DIRECTORY, published_terrain
+    from dreamulator.map.published_terrain import (
+        PYRAMID_DIRECTORY,
+        published_terrain,
+        published_windows,
+    )
     from dreamulator.map.td_world_source import native_terrain_key, write_native_terrain
 
     manager = MapManager(world_dir, branch)
@@ -815,6 +819,9 @@ def _export_map_data(
                     meta["native_refinement"] = terrain.metadata
                 else:
                     shutil.rmtree(terrain_dir, ignore_errors=True)
+                shutil.rmtree(terrain_dir / "windows", ignore_errors=True)
+                for asset, payload in published_windows(manager, planet_id).items():
+                    _write_map_bytes(payload, terrain_dir / asset, None)
                 if _write_map_bytes(
                     json.dumps(meta, ensure_ascii=False, separators=(",", ":"), default=str).encode(
                         "utf-8"

@@ -1,6 +1,7 @@
 import { isStaticMode } from './mode'
 import type { MapResultMetadata } from './resultContract'
 import { staticApi } from './staticClient'
+import { readTerrainWaterIndex, readTerrainWaterWindow } from './terrainWater'
 import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
 import type { ParameterLabState } from './parameterLab'
@@ -656,6 +657,17 @@ const readApi = {
       : fetchJson<MapResultMetadata>(
           `/worlds/${name}/maps/${planetId}/meta${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),
+
+  getTerrainWaterIndex: (world: string, planet: string, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.getTerrainWaterIndex(world, planet, branch)
+    return readTerrainWaterIndex(readApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
+  },
+
+  getTerrainWaterWindow: (world: string, planet: string, parent: string, digest: string, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.getTerrainWaterWindow(world, planet, parent, digest, branch)
+    const url = readApi.nativeTerrainUrl(world, planet, `windows/${digest}.json`, branch)
+    return readTerrainWaterWindow(url, planet, parent, digest)
+  },
 
   nativeTerrainUrl: (world: string, planet: string, asset: string, branch?: string | null) => {
     if (isStaticMode()) return staticApi.nativeTerrainUrl(world, planet, asset, branch)

@@ -756,6 +756,9 @@ def export_build(
         "--river-threshold",
         help="Channel onset in upstream cells (default scales with grid)",
     ),
+    local_preview: bool = typer.Option(
+        False, "--local-preview", help="Run non-authoritative local drainage after TD."
+    ),
     coast_warp: bool = typer.Option(
         False, "--coast-warp", help="Warp conditioning sea-land edges before TD inference"
     ),
@@ -785,12 +788,15 @@ def export_build(
     """Build the high-resolution terrain of a region pack.
 
     Select redraw, source-preserving detail blend or original-terrain hydrology.
-    Each writes the adopted height and drainage products to refined-out/.
+    Only --mode hydrology or --local-preview runs local drainage.
     """
     if not (pack / "input" / "meta.json").exists():
         console.print(f"[red]No input/meta.json in {pack} — is this a pack root?[/red]")
         raise typer.Exit(code=2) from None
     from dreamulator.media.terrain_refine import find_td_checkout, refine_region_pack
+
+    if not local_preview and mode != RefinementMode.HYDROLOGY and (river_threshold or debug):
+        raise typer.BadParameter("River controls require --local-preview or --mode hydrology")
 
     if td is None and not reuse_height and mode != RefinementMode.HYDROLOGY:
         # The web refinement uses the same lookup; see the terrain-chain manual.
@@ -808,6 +814,7 @@ def export_build(
         td_info = refine_region_pack(
             pack,
             td,
+            local_preview=local_preview,
             river_threshold=river_threshold,
             coast_warp=coast_warp,
             reuse_height=reuse_height,
@@ -822,8 +829,11 @@ def export_build(
     except (ValueError, FileNotFoundError) as exc:
         console.print(f"[red]Region build rejected: {exc}[/red]")
         raise typer.Exit(code=2) from None
+    if td_info.get("hydrology") == "not_requested":
+        console.print(f"  refined-out/: res {td_info['res']}² · terrain preview only")
+        return
     console.print(
-        f"  refined-out/: res {td_info['res']}² · lakes {td_info['lakes_pct']}% of land · "
+        f"  Local preview {td_info['res']}² · lakes {td_info['lakes_pct']}% of land · "
         f"{td_info['river_segments']} river segments"
     )
 
@@ -980,9 +990,10 @@ def _run_region_render(
 def export_render(
     ctx: typer.Context,
     pack: Path = typer.Argument(
-        help="Region pack ROOT dir (with input/ subdir), e.g. "
-        "data/worlds/demo/packs/demo-15_-100_550km"
+        help="Joint terrain/water snapshot JSON, or a legacy region pack directory."
     ),
+    revision: str | None = typer.Option(None, "--revision", help="Pinned pyramid revision."),
+    sha256: str | None = typer.Option(None, "--sha256", help="Pinned snapshot SHA-256."),
     profile: str | None = typer.Option(
         None,
         "--profile",
@@ -1029,7 +1040,7 @@ def export_render(
     ),
     svg: bool = typer.Option(False, "--svg/--no-svg", help="Also write the vector SVG sheet"),
 ) -> None:
-    """Render a region pack: satellite true colour or a cartographic sheet."""
+    """Render a joint pyramid snapshot or a legacy region pack."""
     from dreamulator.render_profile import (
         RegionRenderProfile,
         describe_profile,
@@ -1071,6 +1082,35 @@ def export_render(
     )
     if loaded is not None:
         console.print(f"[dim]Render profile: {describe_profile(loaded)}[/dim]")
+    if pack.is_file() or revision is not None or sha256 is not None:
+        from dreamulator.map.water_snapshot import WaterSnapshot
+        from dreamulator.media.carto_render import carto_snapshot
+
+        if not revision or not sha256 or not pack.is_file():
+            raise typer.BadParameter("A snapshot file, --revision and --sha256 are required")
+        if not _provided("style") and loaded is None:
+            eff_style = "survey"
+        if eff_style not in {"survey", "hand"} or eff_gaea is not None:
+            raise typer.BadParameter("Snapshots support survey or hand without --gaea")
+        snapshot = WaterSnapshot(pack, revision=sha256, parent=revision)
+        destination = eff_output or _canvas_sheet_home(pack, "carto")
+        try:
+            carto_snapshot(
+                snapshot,
+                destination,
+                res=eff_res,
+                dpi=eff_dpi,
+                title=eff_title,
+                contours=eff_contours,
+                contour_labels=eff_contour_labels,
+                hand=eff_style == "hand",
+                svg=eff_svg,
+            )
+        except (KeyError, ValueError, OSError) as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        typer.echo(f"Source: {snapshot.spacing_m:.1f} m; display resampling only. {destination}")
+        return
+    typer.echo("Legacy pack preview. Use a pyramid snapshot for authoritative terrain and water.")
     _run_region_render(
         pack,
         style=eff_style,
@@ -1668,6 +1708,9 @@ map_app.command("migrate-layout")(export_migrate_layout)
 from dreamulator.cli_region_grid import (  # noqa: E402
     region_export,
     region_hydrology,
+    region_hydrology_build,
+    region_hydrology_export,
+    region_hydrology_query,
     region_minecraft,
     region_prepare,
     region_refine,
@@ -1682,6 +1725,9 @@ region_app.command("status")(region_status)
 region_app.command("export")(region_export)
 region_app.command("minecraft")(region_minecraft)
 region_app.command("hydrology")(region_hydrology)
+region_app.command("hydrology-build")(region_hydrology_build)
+region_app.command("hydrology-export")(region_hydrology_export)
+region_app.command("hydrology-query")(region_hydrology_query)
 
 
 def _deprecated(fn: Callable[..., Any], new: str) -> Callable[..., Any]:

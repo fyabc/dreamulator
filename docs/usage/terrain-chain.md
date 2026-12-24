@@ -1,5 +1,8 @@
 # 地形视频链（terrain-chain）
 
+要让不同画幅使用同一地形与河网，请按[全球金字塔制图示例](cli.md#从全球金字塔制图)导出只读快照。
+本文的独立区域包用于局部预览，不会写回全球金字塔。下文涉及的包内水文产物都需要显式请求。
+
 从世界数据到高清地图/视频素材的主链。地形细节由 terrain-diffusion
 模型生成（90 m 地貌），水系由本库的排水算法提取（树状河网 + 内流湖），
 渲染支持输出制图与 Blender 素材。**Gaea 2 手动 GUI 构建是本链第②步的
@@ -87,7 +90,7 @@ refine**（不能 `--reuse-height`）——TD 推理以温度/降水为条件场
 
 ```bash
 dreamulator region build data/worlds/demo/packs/demo-15_-100_550km \
-    --td <terrain-diffusion-repo>
+    --td <terrain-diffusion-repo> --local-preview
 ```
 
 地形由 terrain-diffusion 模型从引擎粗条件场**重新生成**——90 m 地貌
@@ -95,7 +98,7 @@ dreamulator region build data/worlds/demo/packs/demo-15_-100_550km \
 模型的工作机制、能力边界（确定性、海岸线漂移、不管水文）见
 [knowledge/cartography/terrain_diffusion.md](../knowledge/cartography/terrain_diffusion.md)。
 
-命令先读取条件场，再由 TD 独立环境完成条件 GeoTIFF 转换与扩散推理，最后在主库提取水文。
+命令先读取条件场，再由 TD 独立环境完成条件 GeoTIFF 转换与扩散推理。只有加上 `--local-preview` 才会在生成的地形上提取局部水文。
 带输入清单的新包读取自身的条件场与月径流，旧世界包才读取源网格与月度气候。
 条件场的温度是地表温度，转换为 TD GeoTIFF 时还原为海平面温度。
 `--coast-warp` 可以对全部条件通道做海岸域扭曲，缺省关闭（复用渲染链的 boundary warp）：
@@ -135,7 +138,7 @@ dreamulator region build <pack> --mode hydrology
 会抬高谷底并影响长波，因此只作为显式地形编辑。混合结果、修整结果和最终采用高程分别保存。
 混合与原图水文模式不隐式抬高内陆湖床；湖面范围由水量平衡决定，湖面掩膜与地形海陆分类具有不同含义。
 
-**快速重提水文。** 对 `redraw` 或 `blend` 使用 `--reuse-height` 时，命令核查包内高程与气候哈希、模式、
+**快速重提水文。** 对 `redraw` 或 `blend` 使用 `--reuse-height --local-preview` 时，命令核查包内高程与气候哈希、模式、
 尺度、供体参数和缓存文件，再从保存的 TD 供体重建，无需提供 `--td`。复用时须重复原构建的模式与尺度选项。
 输入、模式、尺度或修整选项改变时，命令要求重新构建。旧缓存缺少身份记录时同样需要重新构建一次。
 河道阈值与诊断输出选项可以单独调整。被拒绝的构建保留上次完整产物。

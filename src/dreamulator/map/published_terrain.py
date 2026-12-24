@@ -18,6 +18,70 @@ SCHEMA = "dreamulator-terrain-native-authority-v1"
 ASSET_NAME = re.compile(r"assets/([a-f0-9]{64})\.(?:f32|json)")
 
 
+def pyramid_root(planet_dir: Path) -> Path:
+    return planet_dir / "refinement" / PYRAMID_DIRECTORY / "root"
+
+
+def published_windows(
+    manager: MapManager, planet: str, *, asset: str | None = None
+) -> dict[str, bytes]:
+    """Expose only complete, explicitly published windows in the current map scope."""
+    scope = manager.world_dir
+    if manager.branch:
+        if manager.branch in {".", ".."} or "/" in manager.branch or "\\" in manager.branch:
+            return {}
+        scope = scope / "branches" / manager.branch
+    directory = scope / "maps" / planet
+    root = pyramid_root(directory)
+    index_only = asset == "windows/index.json"
+    if asset and not index_only and not re.fullmatch(r"windows/[a-f0-9]{64}\.json", asset):
+        return {}
+    if not (root / "current").is_file():
+        return {}
+    from .terrain_pyramid import TerrainPyramid
+    from .water_snapshot import SCHEMA
+
+    try:
+        store = TerrainPyramid(directory)
+    except (OSError, ValueError, KeyError):
+        return {}
+    result = {}
+    records = {}
+    paths = (
+        [store.directory / asset]
+        if asset and not index_only
+        else sorted((store.directory / "windows").glob("*.json"))
+    )
+    for path in paths:
+        try:
+            payload = path.read_bytes()
+            digest = hashlib.sha256(payload).hexdigest()
+            if path.stem != digest:
+                continue
+            data = json.loads(payload)
+            if (
+                data["schema"] != SCHEMA
+                or data["parent"] != store.revision
+                or data["planet"] != planet
+                or data["state"] != "accepted"
+                or not isinstance(data["river_sections"], list)
+                or not data["tiles"]
+                or any(store.meta["tiles"][key] != value for key, value in data["tiles"].items())
+            ):
+                continue
+            records[digest] = {
+                key: data[key] for key in ("view", "tier", "requested_tier", "fallback")
+            }
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+        if not index_only:
+            result[f"windows/{path.name}"] = payload
+    if records and (not asset or index_only):
+        index = {"parent": store.revision, "planet": planet, "windows": records}
+        result["windows/index.json"] = json.dumps(index, sort_keys=True).encode("utf-8")
+    return result
+
+
 @dataclass(frozen=True)
 class PublishedTerrain:
     root: Path

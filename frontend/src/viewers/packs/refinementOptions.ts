@@ -38,7 +38,7 @@ export function resolveMethod(
   choice: RefinementMethod | null,
   recommended: RefinementMethod | null,
 ): { method: RefinementMethod | null; follow: RefinementMethod | null } {
-  const follow = recommended && methodSupported(backend, recommended) ? recommended
+  const follow = recommended && recommended !== 'hydrology' && methodSupported(backend, recommended) ? recommended
     : backend === 'local' ? 'redraw' : null
   return { method: choice && methodSupported(backend, choice) ? choice : follow, follow }
 }
@@ -73,7 +73,7 @@ export function localRequest(source: RegionRefinementSource, form: LocalRefineme
     mode,
     native_resolution_km: blend ? form.nativeKm ?? undefined : undefined,
     preserve_wavelength_km: blend ? form.wavelengthKm ?? undefined : undefined,
-    river_threshold: form.riverThreshold ?? undefined,
+    river_threshold: mode === 'hydrology' ? form.riverThreshold ?? undefined : undefined,
     residual_gain: enhanced ? form.gain ?? defaultEnhancedGain : undefined,
     seed: inference ? form.seed ?? undefined : undefined,
   }

@@ -61,6 +61,9 @@ def test_group_contents() -> None:
         "export",
         "minecraft",
         "hydrology",
+        "hydrology-build",
+        "hydrology-export",
+        "hydrology-query",
         "render",
     ]
     assert _commands("canvas") == [

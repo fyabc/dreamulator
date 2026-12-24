@@ -205,6 +205,7 @@ def test_preflight_applies_only_valid_settings(setup):
         {**PACK_SOURCE, "river_threshold": 0},
         {**PACK_SOURCE, "river_threshold": 1.5},
         {**PACK_SOURCE, "river_threshold": 2**31},
+        {**blend, "river_threshold": 9000},
         # The seed and the residual gain take the ranges of the browser pipeline.
         {**PACK_SOURCE, "seed": -1},
         {**PACK_SOURCE, "seed": 2**31},
@@ -214,12 +215,10 @@ def test_preflight_applies_only_valid_settings(setup):
         {**blend, "residual_gain": 2},
     ):
         assert client.post(f"{PREFIX}/plan", json=source).status_code == 422
-    response = client.post(
-        f"{PREFIX}/plan", json={**blend, "preserve_wavelength_km": 1.6, "river_threshold": 9000}
-    )
+    response = client.post(f"{PREFIX}/plan", json={**blend, "preserve_wavelength_km": 1.6})
     assert response.status_code == 200
     assert response.json()["preserve_wavelength_km"] == 1.6
-    assert response.json()["river_threshold"] == 9000
+    assert response.json()["river_threshold"] is None
     response = client.post(
         f"{PREFIX}/plan", json={**PACK_SOURCE, "seed": 2**31 - 1, "residual_gain": 2}
     )

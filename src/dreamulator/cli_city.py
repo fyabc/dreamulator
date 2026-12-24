@@ -53,8 +53,9 @@ def city_build(
             help="城市生成 profile（必填）：内置名（voronoi / planned_grid）或 YAML 文件路径。",
         ),
     ],
+    local_preview: Annotated[bool, typer.Option("--local-preview")] = False,
 ) -> None:
-    """Generate one city plan JSON for a city/metropolis with a refined 30m tile."""
+    """Generate a city plan with matching fine water, or explicitly request a local preview."""
     from pathlib import Path
 
     from dreamulator.city.plan import build_city_plan, write_city_plan
@@ -96,6 +97,7 @@ def city_build(
         plan = build_city_plan(
             Path(str(planet_dir)),
             record,
+            local_preview=local_preview,
             style_name=cfg.style,
             seed=cfg.seed,
             tier_id=cfg.tier_id,
@@ -114,7 +116,11 @@ def city_build(
             municipal_share=cfg.municipal_share,
         )
         profile_output = resolve_city_profile_path(cfg.output, loaded)
-        out_path = profile_output or derived_dir / "cities" / f"{entity_url_key(settlement)}.json"
+        destination = derived_dir / "cities"
+        if local_preview:
+            destination = destination / "local-preview"
+            console.print("[yellow]Local hydrology preview; not authoritative.[/yellow]")
+        out_path = profile_output or destination / f"{entity_url_key(settlement)}.json"
         write_city_plan(out_path, plan)
     except (FileNotFoundError, ValueError) as exc:
         console.print(f"[red]Error:[/red] {exc}")

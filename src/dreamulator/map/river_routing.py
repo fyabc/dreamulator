@@ -12,6 +12,8 @@ from __future__ import annotations
 import numpy as np
 from numba import njit
 
+from ._erosion_kernels import _angular_steps
+
 HEIGHT_TOL_M = 1e-9
 KNIGHT_OFFSETS = np.array(
     [(r, c) for r in range(-2, 3) for c in range(-2, 3) if abs(r) + abs(c) == 3],
@@ -24,6 +26,9 @@ def two_ring_receivers(
     land: np.ndarray,
     receiver: np.ndarray,
     protected_water: np.ndarray | None = None,
+    *,
+    globe: bool = False,
+    flood_order: np.ndarray | None = None,
 ) -> tuple[np.ndarray, dict[str, int]]:
     """Extend a resolved D8 graph, preserving flats and all protected lake links.
 
@@ -41,10 +46,19 @@ def two_ring_receivers(
     stop = ~np.asarray(land, dtype=bool)
     if protected_water is not None:
         stop |= protected_water
-    stop[0, :] = stop[-1, :] = stop[:, 0] = stop[:, -1] = True
-    proposed = candidates(height, stop, receiver)
-    order = np.argsort(-height.ravel(), kind="stable")
-    result, rejected = prune_crossings(receiver, proposed, order, height.shape[1])
+    stop[0, :] = stop[-1, :] = True
+    if globe:
+        if height.shape[1] != 2 * height.shape[0]:
+            raise ValueError("Spherical routing requires a 2:1 grid")
+        padding = ((0, 0), (2, 2))
+        proposed = candidates(
+            np.pad(height, padding, mode="wrap"), np.pad(stop, padding, mode="wrap"), receiver, True
+        )
+    else:
+        stop[:, 0] = stop[:, -1] = True
+        proposed = candidates(height, stop, receiver)
+    order = np.argsort(-height.ravel(), kind="stable") if flood_order is None else flood_order[::-1]
+    result, rejected = prune_crossings(receiver, proposed, order, height.shape[1], globe)
     changed = int(np.count_nonzero(proposed != receiver.ravel()))
     return result, {
         "proposed_extensions": changed,
@@ -90,17 +104,28 @@ def clear_descent(height: np.ndarray, stop: np.ndarray, r: int, c: int, dr: int,
 
 
 @njit(cache=True)
-def candidates(height: np.ndarray, stop: np.ndarray, base: np.ndarray) -> np.ndarray:
+def candidates(
+    height: np.ndarray, stop: np.ndarray, base: np.ndarray, globe: bool = False
+) -> np.ndarray:
     """Keep the steepest eligible extension; baseline D8 supplies every fallback."""
     nr, nc = height.shape
+    halo = 2 if globe else 0
+    width = nc - 2 * halo
+    steps = _angular_steps(nr) if globe else np.empty((0, 0, 0))
     result = base.ravel().copy()
-    for cell in range(height.size):
-        r, c = divmod(cell, nc)
+    for cell in range(base.size):
+        r, c = divmod(cell, width)
+        c += halo
         target = result[cell]
         if stop[r, c] or target < 0:
             continue
-        tr, tc = divmod(target, nc)
-        best = (height[r, c] - height[tr, tc]) / np.hypot(r - tr, c - tc)
+        tr, tc = divmod(target, width)
+        tc += halo
+        delta = abs(c - tc)
+        distance = (
+            steps[r, tr - r + 2, min(delta, width - delta)] if globe else np.hypot(r - tr, delta)
+        )
+        best = (height[r, c] - height[tr, tc]) / distance
         # Equal-height cells keep the prepared D8 flat graph exactly.
         if best <= 0:
             continue
@@ -108,20 +133,26 @@ def candidates(height: np.ndarray, stop: np.ndarray, base: np.ndarray) -> np.nda
             dr, dc = KNIGHT_OFFSETS[k]
             if not (0 <= r + dr < nr and 0 <= c + dc < nc):
                 continue
-            slope = (height[r, c] - height[r + dr, c + dc]) / np.sqrt(5.0)
+            distance = steps[r, dr + 2, abs(dc)] if globe else np.sqrt(5.0)
+            slope = (height[r, c] - height[r + dr, c + dc]) / distance
             if slope > best and clear_descent(height, stop, r, c, dr, dc):
                 best = slope
-                result[cell] = (r + dr) * nc + c + dc
+                result[cell] = (r + dr) * width + (c + dc - halo) % width
     return result
 
 
 @njit(cache=True)
-def crosses(a: int, b: int, c: int, d: int, columns: int) -> bool:
+def crosses(a: int, b: int, c: int, d: int, columns: int, globe: bool = False) -> bool:
     """Proper interior intersection; a shared grid-center endpoint is a junction."""
     ar, ac = divmod(a, columns)
     br, bc = divmod(b, columns)
     cr, cc = divmod(c, columns)
     dr, dc = divmod(d, columns)
+    if globe:
+        half = columns // 2
+        bc = ac + (bc - ac + half) % columns - half
+        cc = ac + (cc - ac + half) % columns - half
+        dc = cc + (dc - cc + half) % columns - half
     vr, vc, wr, wc = br - ar, bc - ac, dr - cr, dc - cc
     denominator = vr * wc - vc * wr
     if denominator == 0:
@@ -133,7 +164,7 @@ def crosses(a: int, b: int, c: int, d: int, columns: int) -> bool:
 
 @njit(cache=True)
 def prune_crossings(
-    base: np.ndarray, proposed: np.ndarray, order: np.ndarray, columns: int
+    base: np.ndarray, proposed: np.ndarray, order: np.ndarray, columns: int, globe: bool = False
 ) -> tuple[np.ndarray, int]:
     """Accept extensions in stable elevation order against the current entire graph."""
     result = base.ravel().copy()
@@ -147,10 +178,16 @@ def prune_crossings(
         conflict = False
         # Both edges have coordinate extent <= 2, so all intersections are local.
         for rr in range(max(0, r - 4), min(rows, r + 5)):
-            for cc in range(max(0, c - 4), min(columns, c + 5)):
-                other = rr * columns + cc
+            for cc in range(c - 4, c + 5):
+                if not globe and not 0 <= cc < columns:
+                    continue
+                other = rr * columns + cc % columns
                 down = result[other]
-                if other != cell and down >= 0 and crosses(cell, target, other, down, columns):
+                if (
+                    other != cell
+                    and down >= 0
+                    and crosses(cell, target, other, down, columns, globe)
+                ):
                     conflict = True
                     break
             if conflict:

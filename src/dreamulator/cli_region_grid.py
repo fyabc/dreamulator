@@ -277,7 +277,7 @@ def region_export(
         ),
     ] = False,
 ) -> None:
-    """Export an arbitrary tangent-plane window from the refinement repository."""
+    """Export a terrain preview. Use hydrology-export for joint terrain and water."""
     import json
 
     import numpy as np
@@ -337,6 +337,8 @@ def region_export(
     output.mkdir(parents=True, exist_ok=True)
     np.save(output / "elevation.npy", res.elevation_m)
     meta = {
+        "state": "preview",
+        "hydrology": "not_requested",
         "world": world,
         "planet_id": planet_dir.name,
         "tier": tier_spec.tier_id,
@@ -434,7 +436,7 @@ def region_minecraft(
     ] = None,
 ) -> None:
     """Export a region window from the refinement repository as a playable MC Java world."""
-    from dreamulator.map.minecraft_export import export_elevation_to_minecraft
+    from dreamulator.map.minecraft_export import export_elevation_to_minecraft, minecraft_window
     from dreamulator.map.refinement_grid import (
         build_global_conditioning,
         conditioning_fingerprint,
@@ -444,10 +446,15 @@ def region_minecraft(
         store_dir_for,
     )
     from dreamulator.map.refinement_store import RefinementStore
-    from dreamulator.map.refinement_tiers import get_tier, make_truth_tile_provider
+    from dreamulator.map.refinement_tiers import get_tier
+    from dreamulator.map.terrain_pyramid import TerrainPyramid
 
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    try:
+        pyramid = TerrainPyramid(planet_dir)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
     cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
     fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
     if not (cond_dir / "conditioning.json").is_file():
@@ -485,22 +492,14 @@ def region_minecraft(
         eff_span_km = eff_size * default_m_per_block / 1000.0
     # Isotropic pitch: the y extent follows the x pixel size unless given explicitly.
     eff_span_km_y = span_km_y if span_km_y is not None else eff_span_km * eff_size_y / eff_size
-    if real_scale:
-        console.print(
-            f"[dim]Real-scale 1:1 mode ({eff_span_km:.3f} km span, 1 block = 1 m); "
-            f"input tier '{tier_spec.tier_id}' is smoothly interpolated.[/dim]"
-        )
-    provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
-    res = store.query_window(
-        lat,
-        lon,
-        eff_span_km,
-        tier_id=tier_spec.tier_id,
-        profile_id=profile,
-        provider=provider,
-        output_px=eff_size,
-        output_px_y=eff_size_y,
-        span_km_y=eff_span_km_y,
+    try:
+        data = pyramid.around(lat, lon, eff_span_km, tier=tier, span_km_y=eff_span_km_y)
+        elevation, hyd = minecraft_window(data, eff_size, eff_size_y)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(
+        f"Requested {tier}; joint source {data['tier']} at {hyd.source_spacing_m:.1f} m. "
+        "Block spacing is display resampling only."
     )
     # Climate channels from the same repository window drive biomes/snowline, so
     # the save is a projection of the engine climate, not an elevation heuristic.
@@ -528,44 +527,10 @@ def region_minecraft(
             cache_tiles=False,
         )
         channel_rasters[channel] = chan_res.elevation_m
-    from dreamulator.map.region_hydrology import (
-        compute_region_hydrology,
-        hydrology_dir_for,
-        store_hydrology,
-        window_fingerprint,
-    )
-
-    hyd = compute_region_hydrology(
-        res.elevation_m,
-        km_per_px=eff_span_km / eff_size,
-        temp_c=channel_rasters["temperature_sea_level_c"],
-        precip_mm=channel_rasters["precipitation_mm"],
-    )
-    store_hydrology(
-        hydrology_dir_for(planet_dir, tier_spec.tier_id),
-        window_fingerprint(
-            res.elevation_m,
-            lat,
-            lon,
-            eff_span_km,
-            str(manifest.get("truth_sha256", "")),
-            span_km_y=eff_span_km_y,
-        ),
-        hyd,
-        meta={
-            "lat": lat,
-            "lon": lon,
-            "span_km": eff_span_km,
-            "span_km_y": eff_span_km_y,
-            "tier": tier_spec.tier_id,
-            "size": eff_size,
-            "size_y": eff_size_y,
-        },
-    )
     summary = export_elevation_to_minecraft(
-        res.elevation_m,
+        elevation,
         output,
-        world_name=f"{world}-{tier_spec.tier_id} ({lat:.1f}, {lon:.1f})",
+        world_name=f"{world}-{data['tier']} ({lat:.1f}, {lon:.1f})",
         vertical_scale_m_per_block=vert_scale,
         max_exaggeration=max_exaggeration,
         real_scale=real_scale,
@@ -582,7 +547,7 @@ def region_minecraft(
         lon=lon,
         span_km=eff_span_km,
         span_km_y=eff_span_km_y,
-        tier=tier_spec.tier_id,
+        tier=data["tier"],
         profile=profile,
         conditioning_sha256=str(manifest.get("truth_sha256", "")),
         hydrology=hyd,
@@ -599,6 +564,80 @@ def region_minecraft(
         f"trees={summary.trees_placed}, spawn={summary.spawn_xyz}) "
         f"to [bold]{output}[/bold]"
     )
+
+
+def region_hydrology_build(
+    world: Annotated[str, typer.Argument(help="World name.")],
+    planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
+    data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
+) -> None:
+    """Build a versioned global river network from terrain truth and monthly climate."""
+    from dreamulator.map.terrain_pyramid import build_world_hydrology
+
+    directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    try:
+        revision = build_world_hydrology(directory)
+    except (OSError, ValueError, MemoryError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(revision)
+
+
+def region_hydrology_export(
+    world: str,
+    revision: Annotated[str, typer.Option("--revision", help="Full hydrology revision.")],
+    lat: Annotated[float, typer.Option("--lat")],
+    lon: Annotated[float, typer.Option("--lon")],
+    output: Annotated[Path, typer.Option("--output", "-o")],
+    span_km: Annotated[float, typer.Option("--span-km")] = 120.0,
+    tier: Annotated[str, typer.Option("--tier")] = "truth",
+    publish: Annotated[
+        bool, typer.Option("--publish", help="Include in API and static export.")
+    ] = False,
+    planet: Annotated[str | None, typer.Option("--planet")] = None,
+    branch: Annotated[str | None, typer.Option("--branch")] = None,
+    data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
+) -> None:
+    """Export registered terrain, reach links and discharge without rerouting a window."""
+    from dreamulator.map.terrain_pyramid import TerrainPyramid
+
+    directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    try:
+        store = TerrainPyramid(directory, revision)
+        digest = store.export_view(lat, lon, span_km, tier=tier, output=output, publish=publish)
+        if tier != "truth":
+            typer.echo(f"Requested {tier}; using truth for both elevation and water.", err=True)
+        typer.echo(digest)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
+def region_hydrology_query(
+    snapshot: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    revision: Annotated[str, typer.Option("--revision")],
+    sha256: Annotated[str, typer.Option("--sha256")],
+    lat: Annotated[float, typer.Option("--lat")],
+    lon: Annotated[float, typer.Option("--lon")],
+    radius_km: Annotated[float, typer.Option("--radius-km")],
+    max_spacing_m: Annotated[float, typer.Option("--max-spacing-m")],
+    seasonal: Annotated[bool, typer.Option("--seasonal")] = False,
+) -> None:
+    """Find a water footprint in a pinned offline snapshot, never a local reroute."""
+    import json
+
+    from dreamulator.map.water_snapshot import WaterSnapshot
+
+    patch = WaterSnapshot(snapshot, revision=sha256, parent=revision)
+    kinds = ["perennial_river", "lake", "ocean"]
+    if seasonal:
+        kinds.append("seasonal_river")
+    try:
+        result = patch.nearest(
+            lat=lat, lon=lon, radius_km=radius_km, max_spacing_m=max_spacing_m, kinds=kinds
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(json.dumps(result, allow_nan=False))
 
 
 def region_hydrology(
@@ -628,8 +667,9 @@ def region_hydrology(
     planet: Annotated[str | None, typer.Option("--planet")] = None,
     branch: Annotated[str | None, typer.Option("--branch")] = None,
     data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
+    local_preview: Annotated[bool, typer.Option("--local-preview")] = False,
 ) -> None:
-    """Compute and store the regional hydrology channel of a window (canvas S2 family)."""
+    """Inspect a joint window; --local-preview explicitly runs non-authoritative local routing."""
     from dreamulator.map.refinement_grid import (
         conditioning_fingerprint_fast,
         make_global_grid_for,
@@ -652,6 +692,28 @@ def region_hydrology(
 
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    if not local_preview:
+        from dreamulator.map.pyramid_view import project_view
+        from dreamulator.map.terrain_pyramid import TerrainPyramid
+
+        if river_min_q is not None:
+            raise typer.BadParameter("Custom routing thresholds require --local-preview")
+        height = size if size_y is None else size_y
+        if size < 1 or height < 1:
+            raise typer.BadParameter("Invalid display dimensions")
+        extent_y = span_km_y if span_km_y is not None else span_km * height / size
+        try:
+            pyramid = TerrainPyramid(planet_dir)
+            data = pyramid.around(lat, lon, span_km, tier=tier, span_km_y=extent_y)
+            projected = project_view(data, size, height)
+        except (ValueError, OSError) as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        typer.echo(
+            f"Pyramid {pyramid.revision}: requested={tier}, source={data['tier']}, "
+            f"fallback={data['fallback']}, display={size}x{height} px, "
+            f"river pixels={projected['channels'].sum()}, lake pixels={projected['lakes'].sum()}"
+        )
+        return
     try:
         current_fp: dict[str, object] | None = conditioning_fingerprint_fast(
             planet_dir, coarse_km=tier_spec.coarse_km
@@ -734,7 +796,7 @@ def region_hydrology(
         meta=meta,
     )
     console.print(
-        f"Hydrology {eff_size_y}x{eff_size} @ {hyd.km_per_px * 1000:.1f} m/px ({weighting}): "
+        f"Local preview {eff_size_y}x{eff_size} @ {hyd.km_per_px * 1000:.1f} m/px ({weighting}): "
         f"channels={int(hyd.channels.sum())}, perennial={int(hyd.perennial.sum())}, "
         f"lakes={int(hyd.lakes.sum())} cells -> [bold]{path}[/bold]"
     )

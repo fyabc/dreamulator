@@ -19,6 +19,43 @@ from dreamulator.map import td_canvas_build as tb
 from dreamulator.world_manager import WorldManager
 
 
+def test_canvas_preview_requires_explicit_water(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator.media.canvas_pipeline import FILL_FORMAT
+    from dreamulator.media.canvas_window import CanvasSource
+
+    calls = []
+    (tmp_path / "canvas.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cli, "_erode_one", lambda *args: calls.append("erosion"))
+    monkeypatch.setattr(cli, "_run_hydrology", lambda *args, **kwargs: calls.append("water"))
+    runner = CliRunner()
+    assert runner.invoke(cli.canvas_app, ["run", str(tmp_path)]).exit_code == 0
+    assert calls == ["erosion"]
+    run = ["run", str(tmp_path), "--local-preview", "--no-erode"]
+    assert runner.invoke(cli.canvas_app, run).exit_code == 0
+    assert calls == ["erosion", "water"]
+    source = SimpleNamespace(increments=None)
+    monkeypatch.setattr(CanvasSource, "load", lambda *args, **kwargs: source)
+    window = ["window", str(tmp_path), "--lat", "1", "--lon", "2"]
+    missing = runner.invoke(cli.canvas_app, window)
+    assert missing.exit_code == 2 and "canvas hydrology" in missing.output
+    hydro = tmp_path / "hydro"
+    hydro.mkdir()
+    meta = {
+        "routing": "constrained-two-ring-v1",
+        "threshold_cells": 27000,
+        "fill_format": FILL_FORMAT,
+    }
+    (hydro / "rivers.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    (hydro / "surface.json").write_text('{"surface":"td"}', encoding="utf-8")
+    (hydro / "rivers.line.npy").touch()
+    assert cli._current_canvas_water(tmp_path, "td", 27000)
+    assert not cli._current_canvas_water(tmp_path, "surface-process", 27000)
+    assert runner.invoke(cli.canvas_app, [*window, "--river-threshold", "5"]).exit_code == 2
+    assert calls == ["erosion", "water"]
+
+
 def test_canvas_reports_memory_failure_as_a_command_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

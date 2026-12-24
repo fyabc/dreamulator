@@ -153,7 +153,9 @@ def test_modes_cache_and_routing_use_adopted_bed(
         return original_flood(height, land, **kwargs)
 
     monkeypatch.setattr(erosion, "priority_flood", capture)
-    result = tr.refine_region_pack(pack, tmp_path, mode=RefinementMode.BLEND)
+    plain = tr.refine_region_pack(pack, tmp_path, mode=RefinementMode.BLEND)
+    assert not routed and plain["hydrology"] == "not_requested"
+    result = tr.refine_region_pack(pack, tmp_path, mode=RefinementMode.BLEND, local_preview=True)
     assert result["mode"] == "blend"
     out = pack / "refined-out"
     adopted = np.load(out / "height.meters.npy")
@@ -166,6 +168,7 @@ def test_modes_cache_and_routing_use_adopted_bed(
     assert manifest["hydrology_routing"]["scheme"] == "two-ring-constrained-v1"
     tr.refine_region_pack(pack, None, mode=RefinementMode.BLEND, reuse_height=True)
     np.testing.assert_array_equal(adopted, np.load(out / "height.meters.npy"))
+    assert not (out / "rivers.line.npy").exists()
     for kwargs in (
         {"mode": RefinementMode.REDRAW},
         {"mode": RefinementMode.BLEND, "native_resolution_km": 4},
@@ -256,7 +259,9 @@ def test_depth_cap_adoption_and_failed_build_keep_previous_product(
 ) -> None:
     pack, _ = make_local(tmp_path, input_files)
     fake_donor(monkeypatch)
-    tr.refine_region_pack(pack, tmp_path, mode=RefinementMode.BLEND, depth_cap=True)
+    tr.refine_region_pack(
+        pack, tmp_path, mode=RefinementMode.BLEND, depth_cap=True, local_preview=True
+    )
     out = pack / "refined-out"
     adopted = np.load(out / "height.meters.npy")
     np.testing.assert_array_equal(adopted, np.load(out / "height.depth-capped.npy"))
@@ -268,7 +273,7 @@ def test_depth_cap_adoption_and_failed_build_keep_previous_product(
 
     monkeypatch.setattr(erosion, "terminal_equilibrium_routing", fail)
     with pytest.raises(ValueError, match="forcing failed"):
-        tr.refine_region_pack(pack, tmp_path, mode=RefinementMode.REDRAW)
+        tr.refine_region_pack(pack, tmp_path, mode=RefinementMode.REDRAW, local_preview=True)
     np.testing.assert_array_equal(adopted, np.load(out / "height.meters.npy"))
     manifest = json.loads((out / "meta.json").read_text(encoding="utf-8"))
     assert manifest["mode"] == "blend"

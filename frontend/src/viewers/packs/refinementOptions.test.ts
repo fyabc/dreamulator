@@ -22,13 +22,15 @@ describe('refinement form', () => {
     // "Hydrology" is local only: the browser form falls back to the default and restores it on return.
     expect(resolveMethod('webgpu', 'hydrology', 'redraw')).toEqual({ method: 'redraw', follow: 'redraw' })
     expect(resolveMethod('local', 'hydrology', null)).toEqual({ method: 'hydrology', follow: 'redraw' })
+    expect(resolveMethod('local', null, 'hydrology')).toEqual({ method: 'redraw', follow: 'redraw' })
     // Every other method runs on both backends; the local form always has a default.
     expect(resolveMethod('local', 'enhanced', null)).toEqual({ method: 'enhanced', follow: 'redraw' })
   })
 
   it('leaves blank settings to the server and sends blend settings only for a blend', () => {
     const redraw = localRequest({ ...WORLD }, form({ inputPx: null, nativeKm: 30, wavelengthKm: 120, riverThreshold: 9000 }))
-    expect(redraw).toMatchObject({ kind: 'world', input_px: 512, mode: 'redraw', river_threshold: 9000 })
+    expect(redraw).toMatchObject({ kind: 'world', input_px: 512, mode: 'redraw' })
+    expect(redraw.river_threshold).toBeUndefined()
     expect(redraw.native_resolution_km).toBeUndefined()
     expect(redraw.preserve_wavelength_km).toBeUndefined()
     expect(redraw.residual_gain).toBeUndefined()

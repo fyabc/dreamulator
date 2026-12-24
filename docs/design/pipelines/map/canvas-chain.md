@@ -23,9 +23,9 @@ dreamulator canvas status data/worlds/<world>/canvases/<画布名> --verify
 
 # 生成之后：二次侵蚀与沉积（写 surface_process/ 增量）再做 S2 外存水文，已完成的步骤跳过；
 # 单步命令是 canvas erode 与 canvas hydrology
-dreamulator canvas run data/worlds/<world>/canvases/<画布名>
+dreamulator canvas run data/worlds/<world>/canvases/<画布名> --local-preview
 
-# S3：裁出区域窗口包（水文没做完或所用地表不一致时先补跑 S2）
+# S3 只裁切已有的画布预览，不触发水文计算。
 dreamulator canvas window <canvas_dir> --lat 15 --lon -100 --span-km 550
 dreamulator region render <窗口包> --style all
 
@@ -605,8 +605,8 @@ from a process already using GNU OpenMP"）。进程数由 `utils/resources.py` 
 `td` 强制原生块；`surface-process` 要求产品完整。S2 的 `CanvasStore`、S3 裁窗的 `CanvasSource`、跨画布接缝检查与
 总览图都调用它，所以河湖与出图始终来自同一地表。S2 的工作目录 `hydro-work/` 与产品目录 `hydro/` 名称不变，各自
 在 `surface.json` 记录所用地表（`td`，或 `surface-process` 加侵蚀清单的校验和，重跑侵蚀会使旧结果失效）；续跑时
-发现地表不一致，`run_canvas_fill` 拒绝混用缓存，命令行入口则自动整体重算，S3 裁窗在 `hydro/` 的地表与自己不一致时
-先补跑 S2。
+发现地表不一致，`run_canvas_fill` 拒绝混用缓存。只有 `canvas hydrology` 和 `canvas run --local-preview`
+会计算画布水文。S3 裁窗遇到水文缺失、地表或河道阈值不符时会停止并提示用户，不会补算。
 
 #### 可选泥沙出口诊断
 

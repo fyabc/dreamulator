@@ -108,7 +108,7 @@ uv run dreamulator narrate myworld --branch pangea
 uv run dreamulator narrate myworld -m claude-opus-4-6   # 指定模型
 
 # 地图与画布（详见 docs/usage/cli.md）：map layers|globe、region pack|build、render
-uv run dreamulator canvas run data/worlds/demo/canvases/<画布名>   # 生成后：侵蚀 + S2 水文
+uv run dreamulator canvas run data/worlds/demo/canvases/<画布名> --local-preview   # 生成后运行侵蚀和画布水文预览
 uv run dreamulator canvas window <画布> --lat 15 --lon -100 --span-km 550
 
 # 启动服务器（API + 前端，一条命令）

@@ -131,6 +131,7 @@ def priority_flood(
     breach: bool = False,
     *,
     parallel: bool = False,
+    globe: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Fill depressions from the sea inward; return (filled, order, receiver).
 
@@ -142,7 +143,16 @@ def priority_flood(
     (:mod:`dreamulator.map._parallel_flood`): the same fill and a valid
     drainage tree, with exactly tied slopes and flats resolved by scan order
     instead of the serial discovery chain.  It does not breach.
+    ``globe`` uses a complete 2:1 pixel-centred sphere. Only the supplied
+    ocean drains it. Flats follow the discovery tree without an elevation bias.
     """
+    if globe:
+        if parallel or breach or eps != 0:
+            raise ValueError("Global routing requires serial zero-epsilon fill without breaching")
+        if dem.ndim != 2 or dem.shape[1] != 2 * dem.shape[0] or dem.shape[0] < 3:
+            raise ValueError("Expected a complete 2:1 global elevation grid")
+        if land.shape != dem.shape or land.all() or not np.isfinite(dem).all():
+            raise ValueError("Global routing requires finite elevations and an ocean outlet")
     if parallel:
         if breach:
             raise ValueError("the parallel Priority-Flood does not breach")
@@ -156,6 +166,7 @@ def priority_flood(
         np.ascontiguousarray(land, dtype=np.uint8),
         eps,
         breach,
+        globe,
     )
 
 
