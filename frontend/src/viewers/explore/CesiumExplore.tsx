@@ -41,6 +41,7 @@ import SkyTimeControl from '../sky/SkyTimeControl'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 import { useSkyTime } from '../sky/useSkyTime'
 import type { SkyCatalog } from '../sky/types'
+import ExploreLoading from './ExploreLoading'
 import type { MapMetadata } from '../map/types'
 import type { CityPlan } from '../../api/city'
 import { createExploreCityLayer, type ExploreCityLayerHandle } from './exploreCityLayer'
@@ -487,7 +488,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       viewer.camera.setView({ destination: entryDestination, orientation: entryOrientation })
       // Some shader variants (e.g. the quantized-height, textured globe program)
       // only compile once a fine terrain tile renders; precompile them at low
-      // altitude behind the loading chip so the first landing does not hitch.
+      // altitude behind the entry preview so the first landing does not hitch.
       const warmupAltM = Math.max(2000, warmupGroundM + 800)
       const undergroundColor = Color.clone(globe.undergroundColor)
       let finishLightingWarmup: (() => void) | undefined
@@ -2082,10 +2083,14 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
       <CrossScaleZoomHint label={t('viewer.transitionToStellar')} progress={zoomOutProgress} />
-      {(status !== 'ready' || !firstLoadDone) && (
-        <p role="status" className="pointer-events-none absolute left-3 top-3 z-[460] w-fit rounded border border-space-border bg-space-panel/90 px-2 py-1 text-xs text-gray-300">
-          {status === 'error' ? `${t('explore.loadFailed')}: ${failure}` : t('explore.loading')}
+      {status === 'error' || mesh.isError || exchange.isError ? (
+        <p role="alert" className="absolute left-3 top-3 z-[460] rounded border border-space-border bg-space-panel/90 px-2 py-1 text-xs text-gray-300">
+          {t('explore.loadFailed')}: {failure || mesh.error?.message || exchange.error?.message}
         </p>
+      ) : !firstLoadDone && (
+        <ExploreLoading elevation={exchange.data} meta={meta} lat={props.lat} lon={props.lon}
+          city={props.cityEntry ? props.cityPlan : undefined}
+          phase={status === 'ready' ? 'preparingView' : cellIdMap ? 'preparingScene' : 'loading'} />
       )}
       {debug && hud && <ExploreDebugHud data={hud} grid={grid} onToggleGrid={() => setGrid(!grid)} />}
       {!props.cleanMode && props.timeOpen && skyEnabled && skyResult && (

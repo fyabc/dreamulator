@@ -1334,6 +1334,8 @@
   },
   "explore": {
     "loading": "正在加载地形…",
+    "preparingScene": "正在准备三维场景…",
+    "preparingView": "正在绘制初始视野…",
     "loadFailed": "地形加载失败",
     "debug": {
       "title": "探索器调试",

@@ -2,9 +2,8 @@
  * useCellIdMap — pre-computes a cell-ID texture for fast palette-based rendering.
  *
  * For each pixel of the equirectangular grid, stores the ID of the nearest CVT
- * cell. This is an O(W × H × log N) computation done ONCE (via KD-tree) and is
- * offloaded to a worker: at 4096 × 2048 it used to block the main thread for
- * seconds during the first map load.
+ * cell. A worker rasterizes nearby candidates by latitude
+ * band and resolves gaps and ties with a KD-tree.
  *
  * Cell-based color modes (plates, boundaries, climate overlays) then use this
  * map for O(1) per-pixel palette lookup.  It is built only when a consumer
@@ -14,7 +13,7 @@
 
 import { useEffect, useState } from 'react'
 import { mark } from '../../utils/perf'
-import { KDTree3D } from '../../components/map/utils/kdtree'
+import { fillCellIdMap, type CellArrays } from './cellIdRaster'
 import type { CVTMesh } from './types'
 
 /**
@@ -31,22 +30,15 @@ interface UseCellIdMapOptions {
 }
 
 /**
- * Module-level single-entry cache.  The build is an O(W × H × log N) pass
- * (~seconds at 4096×2048); mobile+desktop map viewers are mounted
+ * Module-level single-entry cache.  Mobile and desktop map viewers are mounted
  * simultaneously and would otherwise each rebuild the identical map.  The
  * result is deterministic for a given (mesh, width, height), so sharing one
  * array across consumers is safe.
  */
 let cellIdCache: { mesh: CVTMesh; width: number; height: number; map: CellIdMap } | null = null
-let cellIdPending: { mesh: CVTMesh; width: number; height: number; promise: Promise<CellIdMap> } | null =
-  null
-
-interface CellArrays {
-  ids: Uint32Array
-  x: Float64Array
-  y: Float64Array
-  z: Float64Array
-}
+// The satellite preview and full-size map start together. A single pending
+// slot would let the preview evict the full build before MapViewer subscribes.
+const pending = new WeakMap<CVTMesh, Map<string, Promise<CellIdMap>>>()
 
 function cellArrays(cvtMesh: CVTMesh): CellArrays {
   const cells = cvtMesh.cells
@@ -71,32 +63,6 @@ function cellArrays(cvtMesh: CVTMesh): CellArrays {
     }
   }
   return { ids, x, y, z }
-}
-
-const DEG2RAD = Math.PI / 180
-
-function fillCellIdMap({ ids, x, y, z }: CellArrays, width: number, height: number): CellIdMap {
-  const points: Array<[number, number, number, number]> = new Array(ids.length)
-  for (let i = 0; i < ids.length; i++) points[i] = [x[i], y[i], z[i], ids[i]]
-  const tree = new KDTree3D(points, true)
-  const map = new Uint32Array(width * height)
-  const cosLon = new Float64Array(width)
-  const sinLon = new Float64Array(width)
-  for (let px = 0; px < width; px++) {
-    const lonRad = ((px / (width - 1)) * 360 - 180) * DEG2RAD
-    cosLon[px] = Math.cos(lonRad)
-    sinLon[px] = Math.sin(lonRad)
-  }
-  for (let py = 0; py < height; py++) {
-    const latRad = (90 - (py / (height - 1)) * 180) * DEG2RAD
-    const cosLat = Math.cos(latRad)
-    const sinLat = Math.sin(latRad)
-    const rowOff = py * width
-    for (let px = 0; px < width; px++) {
-      map[rowOff + px] = tree.nearest(cosLat * cosLon[px], sinLat, cosLat * sinLon[px])
-    }
-  }
-  return map
 }
 
 /** Derive a coarser map from an already-built larger map of the same mesh so
@@ -128,10 +94,11 @@ function loadCellIdMap(cvtMesh: CVTMesh, width: number, height: number): Promise
     cellIdCache.height === height) {
     return Promise.resolve(cellIdCache.map)
   }
-  if (cellIdPending && cellIdPending.mesh === cvtMesh && cellIdPending.width === width &&
-    cellIdPending.height === height) {
-    return cellIdPending.promise
-  }
+  const sizes = pending.get(cvtMesh) ?? new Map<string, Promise<CellIdMap>>()
+  const key = `${width}x${height}`
+  const existing = sizes.get(key)
+  if (existing) return existing
+  pending.set(cvtMesh, sizes)
   const arrays = cellArrays(cvtMesh)
   let promise: Promise<CellIdMap>
   if (typeof Worker === 'undefined') {
@@ -165,13 +132,13 @@ function loadCellIdMap(cvtMesh: CVTMesh, width: number, height: number): Promise
         [arrays.ids.buffer, arrays.x.buffer, arrays.y.buffer, arrays.z.buffer])
     })
   }
-  cellIdPending = { mesh: cvtMesh, width, height, promise }
+  sizes.set(key, promise)
   void promise.then((map) => {
-    cellIdCache = { mesh: cvtMesh, width, height, map }
-    if (cellIdPending?.promise === promise) cellIdPending = null
-  }, () => {
-    if (cellIdPending?.promise === promise) cellIdPending = null
-  })
+    sizes.delete(key)
+    if (cellIdCache?.mesh !== cvtMesh || width >= cellIdCache.width || height >= cellIdCache.height) {
+      cellIdCache = { mesh: cvtMesh, width, height, map }
+    }
+  }, () => sizes.delete(key))
   return promise
 }
 
@@ -199,10 +166,10 @@ export default function useCellIdMap({
       return
     }
     let cancelled = false
-    mark('kd-tree-start')
+    mark('cell-id-map-start')
     void loadCellIdMap(cvtMesh, width, height).then((result) => {
       if (cancelled) return
-      mark('kd-tree-end')
+      mark('cell-id-map-end')
       setMap(result)
     }, () => {
       if (!cancelled) setMap(null)

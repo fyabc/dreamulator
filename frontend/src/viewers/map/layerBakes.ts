@@ -7,18 +7,8 @@
  * Opacity is applied later on the GPU (useGPUTerrain's composite pass), so
  * slider drags cost a uniform update instead of a re-bake.
  *
- * Textures baked:
- *  - terrain   (full res, opaque base canvas: hypsometric LUT + water-depth
- *               darkening + coastline)
- *  - landsea   (full res, opaque base canvas: binary land/sea + coastline)
- *  - koppen    (half res, per-cell thematic colour, alpha=0 where no data)
- *  - plates    (half res, per-cell fill colour)
- *  - boundaries(half res, per-cell feature colour)
- *
- * Cell layers bake at FULL resolution: cells are ~76 km across (~8 px at
- * 4096-wide full res).  Previously half-res (~4 px/cell) was visually
- * lossless at normal zoom but produced visible pixel blocks at high zoom;
- * full-res doubles the pixel density per cell at ~4× GPU memory / bake time.
+ * Terrain pixels and common climate previews are produced in a worker.
+ * Explicit layer selections share the same rasterizer and texture cache.
  */
 
 import type { TerrainSource } from './elevationSource'
@@ -38,7 +28,7 @@ import {
   WHITTAKER_COLORS,
   SOIL_COLORS,
 } from './utils/colorScales'
-import { makeTerrainColor } from './utils/terrainColor'
+import { bakeCellLayer, bakeTerrainBuffers, type TerrainJob, type TerrainBuffers } from './terrainBuffers'
 
 export { DEFAULT_WATER_DEPTH_FACTOR, makeTerrainColor } from './utils/terrainColor'
 
@@ -79,14 +69,6 @@ const LANDFORM_COLORS: Record<string, [number, number, number]> = {
   transform: hexRgb('#d4a017'),  // gold (strike-slip fault)
   basin:   hexRgb('#8b5a2b'),  // saddle brown (intermontane basin)
 }
-
-/** Closed inland-lake colour — light cyan, distinct from the deep ocean blue. */
-const LAKE_COLOR: [number, number, number] = hexRgb('#67e6dc')
-
-/** Frozen-lake colour — pale grey-blue for lakes whose mean annual land
- *  temperature is below 0 °C (same criterion as the engine's seasonal-lake
- *  freeze clamp), visually distinct from liquid lakes. */
-const FROZEN_LAKE_COLOR: [number, number, number] = [200, 225, 235]
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -222,25 +204,73 @@ function disposeBase(textures: BaseTextures): void {
   textures.coastlines.dispose()
 }
 
-/** Cache finished textures. Only compute colours for layers actually requested. */
+function baseReady(inputs: BakeInputs): boolean {
+  return !!bakeCache && sameRasterInputs(bakeCache.inputs, inputs) &&
+    bakeCache.raster === rasterTerrain(inputs) && (bakeCache.raster || sameMeshInputs(bakeCache.inputs, inputs))
+}
+
+function installBase(inputs: BakeInputs, buffers: TerrainBuffers): void {
+  if (bakeCache) disposeBase(bakeCache.textures)
+  bakeCache = { inputs, raster: rasterTerrain(inputs), textures: baseTextures(buffers) }
+  mark('layer-bake-end')
+}
+
+function createBakeWorker() {
+  return new Worker(new URL('./terrainBake.worker.ts', import.meta.url), { type: 'module' })
+}
+
+export function prepareBase(inputs: BakeInputs, ready: () => void) {
+  if (baseReady(inputs)) return
+  mark('layer-bake-start')
+  let worker: Worker | undefined
+  let cancelled = false
+  function finish(buffers: TerrainBuffers) {
+    if (cancelled) return
+    cancelled = true
+    worker?.terminate()
+    worker = undefined
+    if (!baseReady(inputs)) installBase(inputs, buffers)
+    ready()
+  }
+  function fallback() {
+    if (!cancelled) finish(bakeTerrainBuffers(terrainJob(inputs)))
+  }
+  try {
+    worker = createBakeWorker()
+    worker.onmessage = (event: MessageEvent<TerrainBuffers>) => finish(event.data)
+    worker.onerror = fallback
+    worker.onmessageerror = fallback
+    // The caller still uses elevation and cell IDs for picking and relief.
+    worker.postMessage(terrainJob(inputs))
+  } catch {
+    fallback()
+  }
+  return () => {
+    cancelled = true
+    worker?.terminate()
+    worker = undefined
+  }
+}
+
+/** Synchronous entry for callers that need immediate results. */
 export function getLayerTextures(inputs: BakeInputs, needed: ReadonlySet<OverlayName> = ALL_OVERLAYS): LayerTextures {
-  const raster = rasterTerrain(inputs)
-  // A mesh can arrive seconds before its ID raster. Both interim views
-  // sample the same elevation image, so keep that base until the real switch.
-  const sameRaster = bakeCache && sameRasterInputs(bakeCache.inputs, inputs)
-  const sameMesh = bakeCache && sameMeshInputs(bakeCache.inputs, inputs)
-  if (!sameRaster || !sameMesh) {
+  if (!baseReady(inputs)) {
+    mark('layer-bake-start')
+    installBase(inputs, bakeTerrainBuffers(terrainJob(inputs)))
+  }
+  return cachedLayers(inputs, needed)!
+}
+
+let overlayInputs: BakeInputs | undefined
+
+/** Keep the current world's raster visible while the mesh is being baked. */
+export function cachedLayers(inputs: BakeInputs, needed: ReadonlySet<OverlayName>): LayerTextures | null {
+  if (!bakeCache || !sameRasterInputs(bakeCache.inputs, inputs)) return null
+  if (!overlayInputs || !sameRasterInputs(overlayInputs, inputs) || !sameMeshInputs(overlayInputs, inputs)) {
     for (const texture of overlayCache.values()) texture?.dispose()
     overlayCache.clear()
   }
-  if (!bakeCache || !sameRaster || bakeCache.raster !== raster || (!raster && !sameMesh)) {
-    mark('layer-bake-start')
-    if (bakeCache) disposeBase(bakeCache.textures)
-    bakeCache = { inputs, raster, textures: bakeBase(inputs, raster) }
-    mark('layer-bake-end')
-  } else {
-    bakeCache.inputs = inputs
-  }
+  overlayInputs = inputs
   const width = inputs.meshWidth ?? inputs.width
   const height = inputs.meshHeight ?? inputs.height
   const overlays = {} as Record<OverlayName, THREE.DataTexture>
@@ -274,23 +304,6 @@ export function getLayerTextures(inputs: BakeInputs, needed: ReadonlySet<Overlay
 // ---------------------------------------------------------------------------
 // Bake implementation
 // ---------------------------------------------------------------------------
-
-/** Row-flip (always; texture flipY=false convention) + optional column flip. */
-function flipBuffer(buf: Uint8Array, width: number, height: number, flipHorizontal: boolean): Uint8Array {
-  const out = new Uint8Array(buf.length)
-  if (flipHorizontal) {
-    // Flipping both axes reverses the sequence of whole RGBA pixels.
-    const src = new Uint32Array(buf.buffer, buf.byteOffset, width * height)
-    const dst = new Uint32Array(out.buffer)
-    for (let i = 0; i < src.length; i++) dst[src.length - 1 - i] = src[i]
-  } else {
-    const stride = width * 4
-    for (let y = 0; y < height; y++) {
-      out.set(buf.subarray(y * stride, (y + 1) * stride), (height - 1 - y) * stride)
-    }
-  }
-  return out
-}
 
 interface MakeTextureOpts {
   /** Minification filter. Default NearestFilter — no mipmaps, crisp when zoomed out. */
@@ -331,26 +344,6 @@ export function makeTexture(
 
 function oceanCell(cell: VoronoiCell, seaLevel: number): boolean {
   return cell.water_class != null ? cell.water_class === 'ocean' : cell.elevation < seaLevel
-}
-
-function terrainColors(mesh: CVTMesh, inp: BakeInputs) {
-  const terrainThematic: CellColors = new Map()
-  const landseaThematic: CellColors = new Map()
-  const color = makeTerrainColor(inp.elevMinM, inp.elevMaxM, inp.seaLevel, inp.waterDepthFactor)
-  for (const cell of mesh.cells) {
-    const ocean = oceanCell(cell, inp.seaLevel)
-    // Closed seas promoted to ocean retain the ocean colour. Only inland
-    // lakes use the liquid/frozen tint on both bases.
-    if (cell.is_lake && !ocean) {
-      const tint = cell.temperature_C != null && cell.temperature_C < 0 ? FROZEN_LAKE_COLOR : LAKE_COLOR
-      terrainThematic.set(cell.id, tint)
-      landseaThematic.set(cell.id, tint)
-    } else {
-      terrainThematic.set(cell.id, color(cell.elevation, ocean))
-      landseaThematic.set(cell.id, ocean ? [21, 101, 192] : [76, 175, 80])
-    }
-  }
-  return { terrainThematic, landseaThematic }
 }
 
 function boundaryColor(cell: VoronoiCell): RGB | undefined {
@@ -418,206 +411,6 @@ function overlayColors(name: OverlayName, mesh: CVTMesh, seaLevel: number): Cell
       })
     }
   }
-}
-
-/**
- * Coastline mask at FULL resolution — pixel-level detection (same algorithm
- * as the original computeCoastMask).  Two adjacent pixels that belong to
- * DIFFERENT cells where one is land and the other ocean → both pixels are
- * coastline.
- */
-function bakeCoastlineMask(
-  width: number,
-  height: number,
-  cvtMesh: CVTMesh,
-  cellIdMap: CellIdMap,
-  seaLevel: number,
-  flipHorizontal: boolean,
-): Uint8Array {
-  const buf = new Uint8Array(width * height * 4)
-
-  const cellLand = new Map<number, boolean>()
-  for (const cell of cvtMesh.cells) {
-    cellLand.set(cell.id, cell.water_class != null ? cell.water_class === 'land' : cell.elevation >= seaLevel)
-  }
-
-  for (let y = 0; y < height; y++) {
-    const srcRow = y * width
-    for (let x = 0; x < width; x++) {
-      const cid = cellIdMap[srcRow + x]
-      if (cid == null) continue
-      const isLand = cellLand.get(cid)
-      if (isLand == null) continue
-
-      // Right neighbour
-      if (x + 1 < width) {
-        const nCid = cellIdMap[srcRow + (x + 1)]
-        if (nCid != null && nCid !== cid) {
-          const nLand = cellLand.get(nCid)
-          if (nLand != null && isLand !== nLand) {
-            const pi = (y * width + x) * 4
-            buf[pi] = 20; buf[pi + 1] = 20; buf[pi + 2] = 20; buf[pi + 3] = 255
-            const ni = (y * width + x + 1) * 4
-            buf[ni] = 20; buf[ni + 1] = 20; buf[ni + 2] = 20; buf[ni + 3] = 255
-          }
-        }
-      }
-      // Bottom neighbour
-      if (y + 1 < height) {
-        const nextRow = (y + 1) * width
-        const nCid = cellIdMap[nextRow + x]
-        if (nCid != null && nCid !== cid) {
-          const nLand = cellLand.get(nCid)
-          if (nLand != null && isLand !== nLand) {
-            const pi = (y * width + x) * 4
-            buf[pi] = 20; buf[pi + 1] = 20; buf[pi + 2] = 20; buf[pi + 3] = 255
-            const ni = ((y + 1) * width + x) * 4
-            buf[ni] = 20; buf[ni + 1] = 20; buf[ni + 2] = 20; buf[ni + 3] = 255
-          }
-        }
-      }
-    }
-  }
-
-  return flipBuffer(buf, width, height, flipHorizontal)
-}
-
-/**
- * Bake a per-cell layer at FULL resolution (alpha=0 where no cell colour).
- * Samples every pixel of the full-res cell-id map.
- */
-/**
- * Terrain, land/sea and coastline layers straight from the elevation raster.
- * Land follows the import contract: height above the sea level.
- */
-function bakeRasterTerrain(inp: BakeInputs): { terrain: Uint8Array; landsea: Uint8Array; coast: Uint8Array } {
-  const { elevation, width, height, elevMinM, elevMaxM, seaLevel, waterDepthFactor, flipHorizontal } = inp
-  const n = width * height
-  const terrain = new Uint8Array(n * 4)
-  const landsea = new Uint8Array(n * 4)
-  const coast = new Uint8Array(n * 4)
-  const land = new Uint8Array(n)
-  const span = elevMaxM - elevMinM
-  const color = makeTerrainColor(elevMinM, elevMaxM, seaLevel, waterDepthFactor)
-  for (let i = 0; i < n; i++) {
-    const m = elevMinM + elevation[i] * span
-    const isLand = m > seaLevel
-    land[i] = isLand ? 1 : 0
-    const c = color(m, !isLand)
-    terrain[i * 4] = c[0]; terrain[i * 4 + 1] = c[1]; terrain[i * 4 + 2] = c[2]; terrain[i * 4 + 3] = 255
-    const ls = isLand ? [76, 175, 80] : [21, 101, 192]
-    landsea[i * 4] = ls[0]; landsea[i * 4 + 1] = ls[1]; landsea[i * 4 + 2] = ls[2]; landsea[i * 4 + 3] = 255
-  }
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x
-      if (!land[i]) continue
-      const left = y * width + ((x - 1 + width) % width)
-      const right = y * width + ((x + 1) % width)
-      const edge = !land[left] || !land[right] || (y > 0 && !land[i - width]) || (y < height - 1 && !land[i + width])
-      if (edge) {
-        coast[i * 4] = 20; coast[i * 4 + 1] = 20; coast[i * 4 + 2] = 20; coast[i * 4 + 3] = 255
-      }
-    }
-  }
-  return {
-    terrain: flipBuffer(terrain, width, height, flipHorizontal),
-    landsea: flipBuffer(landsea, width, height, flipHorizontal),
-    coast: flipBuffer(coast, width, height, flipHorizontal),
-  }
-}
-
-/** Land mask straight from the elevation raster (height above sea level). */
-function rasterLandMask(inp: BakeInputs): Uint8Array {
-  const { elevation, width, height, elevMinM, elevMaxM, seaLevel } = inp
-  const span = elevMaxM - elevMinM
-  const land = new Uint8Array(width * height)
-  for (let i = 0; i < land.length; i++) land[i] = elevMinM + elevation[i] * span > seaLevel ? 1 : 0
-  return land
-}
-
-/** Full-resolution coastline from the elevation raster: land pixels with an
- *  ocean neighbour (longitude wraps). Finer and continuous where a mesh's
- *  cell-boundary mask is only one cell wide. */
-function bakeRasterCoastMask(inp: BakeInputs): Uint8Array {
-  const { width, height, flipHorizontal } = inp
-  const land = rasterLandMask(inp)
-  const coast = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x
-      if (!land[i]) continue
-      const left = y * width + ((x - 1 + width) % width)
-      const right = y * width + ((x + 1) % width)
-      const edge = !land[left] || !land[right] || (y > 0 && !land[i - width]) ||
-        (y < height - 1 && !land[i + width])
-      if (edge) {
-        coast[i * 4] = 20; coast[i * 4 + 1] = 20; coast[i * 4 + 2] = 20; coast[i * 4 + 3] = 255
-      }
-    }
-  }
-  return flipBuffer(coast, width, height, flipHorizontal)
-}
-
-/** Any-hit downsample of a coastline mask (keeps the line continuous when a
- *  high-resolution raster is merged into a coarser mesh texture). */
-function downsampleCoast(mask: Uint8Array, width: number, height: number,
-  targetWidth: number, targetHeight: number): Uint8Array {
-  const out = new Uint8Array(targetWidth * targetHeight * 4)
-  const stepX = width / targetWidth
-  const stepY = height / targetHeight
-  for (let y = 0; y < targetHeight; y++) {
-    const y0 = Math.floor(y * stepY)
-    const y1 = Math.min(height - 1, Math.ceil((y + 1) * stepY) - 1)
-    for (let x = 0; x < targetWidth; x++) {
-      const x0 = Math.floor(x * stepX)
-      const x1 = Math.min(width - 1, Math.ceil((x + 1) * stepX) - 1)
-      let hit = false
-      for (let sy = y0; sy <= y1 && !hit; sy++) {
-        for (let sx = x0; sx <= x1; sx++) {
-          if (mask[(sy * width + sx) * 4 + 3]) { hit = true; break }
-        }
-      }
-      if (hit) {
-        const i = (y * targetWidth + x) * 4
-        out[i] = 20; out[i + 1] = 20; out[i + 2] = 20; out[i + 3] = 255
-      }
-    }
-  }
-  return out
-}
-
-function bakeCellLayer(
-  colors: Map<number, [number, number, number]>,
-  width: number,
-  height: number,
-  cellIdMap: CellIdMap,
-  flipHorizontal: boolean,
-): Uint8Array {
-  // Write one native RGBA word per output pixel. A dense lookup handles
-  // canonical cell IDs. Sparse external IDs must not size the allocation.
-  const lookup = new Uint32Array(colors.size)
-  const sparse = new Map<number, number>()
-  const rgba = new Uint8Array(4)
-  const word = new Uint32Array(rgba.buffer)
-  rgba[3] = 255
-  for (const [id, color] of colors) {
-    rgba[0] = color[0]
-    rgba[1] = color[1]
-    rgba[2] = color[2]
-    if (id < lookup.length) lookup[id] = word[0]
-    else sparse.set(id, word[0])
-  }
-  const out = new Uint32Array(width * height)
-  const step = flipHorizontal ? -1 : 1
-  for (let y = 0; y < height; y++) {
-    let dest = (height - 1 - y) * width + (flipHorizontal ? width - 1 : 0)
-    for (let i = y * width; i < (y + 1) * width; i++, dest += step) {
-      const id = cellIdMap[i]
-      out[dest] = id < lookup.length ? lookup[id] : (sparse.get(id) ?? 0)
-    }
-  }
-  return new Uint8Array(out.buffer)
 }
 
 /**
@@ -727,51 +520,36 @@ export function bakeUccLayer(
   return makeTexture(buf, width, height, { nearestMag: true })
 }
 
-function bakeBase(inp: BakeInputs, raster: boolean): BaseTextures {
-  const { meshWidth: meshWidthRaw = inp.width, meshHeight: meshHeightRaw = inp.height,
-    cvtMesh, cellIdMap, flipHorizontal } = inp
-  const meshWidth = meshWidthRaw
-  const meshHeight = meshHeightRaw
-  let terrainBuf: Uint8Array
-  let landseaBuf: Uint8Array
-  let coastBuf: Uint8Array
-  let mergeCoast: Uint8Array
-  let terrainWidth = 1
-  let terrainHeight = 1
-  let coastWidth = 1
-  let coastHeight = 1
-
-  if (!raster && cvtMesh && cellIdMap) {
-    const palettes = terrainColors(cvtMesh, inp)
-    terrainBuf = bakeCellLayer(palettes.terrainThematic, meshWidth, meshHeight, cellIdMap, flipHorizontal)
-    landseaBuf = bakeCellLayer(palettes.landseaThematic, meshWidth, meshHeight, cellIdMap, flipHorizontal)
-    coastBuf = bakeCoastlineMask(meshWidth, meshHeight, cvtMesh, cellIdMap, inp.seaLevel, flipHorizontal)
-    terrainWidth = meshWidth
-    terrainHeight = meshHeight
-    coastWidth = meshWidth
-    coastHeight = meshHeight
-    mergeCoast = coastBuf
-    if (!inp.lowMemory && inp.elevation.length === inp.width * inp.height && inp.width > meshWidth) {
-      // Mesh colours stay per-cell, but the coastline reads the elevation
-      // raster: a cell-boundary mask is one cell wide and reads as dashes.
-      coastBuf = bakeRasterCoastMask(inp)
-      coastWidth = inp.width
-      coastHeight = inp.height
-      mergeCoast = downsampleCoast(coastBuf, inp.width, inp.height, meshWidth, meshHeight)
-    }
-  } else {
-    const rasterTerrain = bakeRasterTerrain(inp)
-    terrainBuf = rasterTerrain.terrain
-    landseaBuf = rasterTerrain.landsea
-    coastBuf = rasterTerrain.coast
-    mergeCoast = rasterTerrain.coast
-    terrainWidth = inp.width
-    terrainHeight = inp.height
-    coastWidth = inp.width
-    coastHeight = inp.height
+/** Pack only terrain fields. Sending the object mesh would clone every
+ * polygon and climate record on the rendering thread. */
+function terrainJob(inp: BakeInputs): TerrainJob {
+  const { width, height, elevMinM, elevMaxM, seaLevel, flipHorizontal, waterDepthFactor } = inp
+  const common = { width, height, elevMinM, elevMaxM, seaLevel, flipHorizontal, waterDepthFactor }
+  if (rasterTerrain(inp)) return { ...common, elevation: inp.elevation }
+  const cells = inp.cvtMesh!.cells
+  const ids = new Uint32Array(cells.length)
+  const heights = new Float64Array(cells.length)
+  const ocean = new Uint8Array(cells.length)
+  const land = new Uint8Array(cells.length)
+  const lakes = new Uint8Array(cells.length)
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i]
+    ids[i] = c.id
+    heights[i] = c.elevation
+    ocean[i] = Number(oceanCell(c, seaLevel))
+    land[i] = Number(c.water_class != null ? c.water_class === 'land' : c.elevation >= seaLevel)
+    if (c.is_lake && !ocean[i]) lakes[i] = c.temperature_C != null && c.temperature_C < 0 ? 2 : 1
   }
+  const meshWidth = inp.meshWidth ?? width
+  const highRes = !inp.lowMemory && inp.elevation.length === width * height && width > meshWidth
+  return {
+    ...common, elevation: highRes ? inp.elevation : new Float32Array(0),
+    mesh: { ids, heights, ocean, land, lakes, width: meshWidth, height: inp.meshHeight ?? height, cellIdMap: inp.cellIdMap! },
+  }
+}
 
-  const terrainWithCoastBuf = mergeFeature(terrainBuf, mergeCoast, 1.0)
+function baseTextures(buffers: TerrainBuffers): BaseTextures {
+  const { terrainBuf, terrainWithCoastBuf, landseaBuf, coastBuf, terrainWidth, terrainHeight, coastWidth, coastHeight } = buffers
   // The 2K EPS composite can be smaller than the coastline mask. Filter the
   // mask before compositing so narrow edges contribute to each covered pixel.
   const coastlines = makeTexture(coastBuf, coastWidth, coastHeight, { mipmaps: true, nearestMag: true })
@@ -784,20 +562,63 @@ function bakeBase(inp: BakeInputs, raster: boolean): BaseTextures {
   }
 }
 
-function mergeFeature(base: Uint8Array, feature: Uint8Array, opacity: number): Uint8Array {
-  const out = new Uint8Array(base.length)
-  for (let i = 0; i < base.length; i += 4) {
-    const fa = (feature[i + 3] / 255) * opacity
-    if (fa > 0.001) {
-      out[i] = Math.round(base[i] * (1 - fa) + feature[i] * fa)
-      out[i + 1] = Math.round(base[i + 1] * (1 - fa) + feature[i + 1] * fa)
-      out[i + 2] = Math.round(base[i + 2] * (1 - fa) + feature[i + 2] * fa)
-    } else {
-      out[i] = base[i]
-      out[i + 1] = base[i + 1]
-      out[i + 2] = base[i + 2]
-    }
-    out[i + 3] = 255
+/** Precompute the two common overlays one at a time. A user selection takes
+ * precedence over an unfinished preview and retains its texture identity. */
+export function warmClimate(inputs: BakeInputs, renderer: THREE.WebGLRenderer) {
+  const { cvtMesh, cellIdMap, flipHorizontal, seaLevel } = inputs
+  if (inputs.lowMemory || !cvtMesh?.cells.length || !cellIdMap || !baseReady(inputs)) return
+  const width = inputs.meshWidth ?? inputs.width
+  const height = inputs.meshHeight ?? inputs.height
+  const queue: ('temperature' | 'precipitation')[] = ['temperature', 'precipitation']
+  let worker: Worker | undefined
+  let cancelled = false
+  const idle = typeof window.requestIdleCallback === 'function'
+  let timer: number
+  function schedule() {
+    timer = idle ? window.requestIdleCallback(run, { timeout: 4000 }) : window.setTimeout(run, 1000)
   }
-  return out
+  function run() {
+    const name = queue.shift()
+    if (!name || cancelled || !baseReady(inputs)) {
+      worker?.terminate()
+      return
+    }
+    function upload(texture: THREE.DataTexture | null) {
+      if (texture) renderer.initTexture(texture)
+      if (queue.length) schedule()
+      else worker?.terminate()
+    }
+    const cached = overlayCache.get(name)
+    if (cached !== undefined) return upload(cached)
+    const cells = cvtMesh!.cells
+    const ids = new Uint32Array(cells.length)
+    const values = new Float64Array(cells.length)
+    const scale = scalarScale(name, false, cells, seaLevel)
+    for (let i = 0; i < cells.length; i++) {
+      ids[i] = cells[i].id
+      values[i] = scalarValue(name, cells[i], seaLevel)
+    }
+    try {
+      worker ??= createBakeWorker()
+      worker.onerror = () => worker?.terminate()
+      worker.onmessage = (event: MessageEvent<Uint8Array | null>) => {
+        if (cancelled || !baseReady(inputs)) return worker?.terminate()
+        if (!overlayCache.has(name)) {
+          overlayCache.set(name, event.data ? makeTexture(event.data, width, height) : null)
+        }
+        upload(overlayCache.get(name)!)
+      }
+      worker.postMessage({ ids, values, scale, width, height, cellIdMap, flipHorizontal }, [ids.buffer, values.buffer])
+    } catch {
+      // Optional warm-up. The interactive path can still bake on demand.
+      worker?.terminate()
+    }
+  }
+  schedule()
+  return () => {
+    cancelled = true
+    worker?.terminate()
+    if (idle) window.cancelIdleCallback(timer)
+    else window.clearTimeout(timer)
+  }
 }

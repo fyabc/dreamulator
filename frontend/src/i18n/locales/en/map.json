@@ -1336,6 +1336,8 @@
   },
   "explore": {
     "loading": "Loading terrain…",
+    "preparingScene": "Preparing the 3D scene…",
+    "preparingView": "Rendering the first view…",
     "loadFailed": "Terrain load failed",
     "debug": {
       "title": "Explore debug",

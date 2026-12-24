@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { LinearMipmapLinearFilter, RepeatWrapping } from 'three'
-import { bakeAnnualWindSpeed, bakeMonthlyLayer, getLayerTextures, type OverlayName } from './layerBakes'
+import { bakeTerrainBuffers, type TerrainJob } from './terrainBuffers'
+import { cachedLayers, prepareBase, bakeAnnualWindSpeed, bakeMonthlyLayer, getLayerTextures, type OverlayName } from './layerBakes'
 import type { CVTMesh, VoronoiCell } from './types'
 import { temperatureColor } from './utils/colorScales'
 import { scalarColor, windSpeedScale } from './scalarLayers'
@@ -117,4 +118,42 @@ describe('model-grid ocean climate layers', () => {
     const flipped = getLayerTextures({ ...inputs, flipHorizontal: true }, needed).temperature
     expect(Array.from(flipped.image.data)).toEqual([...cool, ...blank, ...hot, ...cool])
   })
+})
+
+it('ignores stale worker results and keeps the active raster until mesh pixels arrive', () => {
+  const replies: (() => void)[] = []
+  const terminate = vi.fn()
+  class FakeWorker {
+    terminate = terminate
+    onmessage?: (event: { data: ReturnType<typeof bakeTerrainBuffers> }) => void
+    postMessage(job: TerrainJob) {
+      replies.push(() => this.onmessage?.({ data: bakeTerrainBuffers(job) }))
+    }
+  }
+  vi.stubGlobal('Worker', FakeWorker)
+  try {
+    const ready = vi.fn()
+    const empty = new Set<OverlayName>()
+    const inputs = { elevation: Float32Array.of(0, 1), width: 2, height: 1, cellIdMap: null, cvtMesh: null,
+      seaLevel: 0, elevMinM: -1, elevMaxM: 1, waterDepthFactor: 1, flipHorizontal: true }
+    const stale = { ...inputs, elevation: Float32Array.of(1, 0) }
+    const stop = prepareBase(stale, ready)
+    stop?.()
+    expect(terminate).toHaveBeenCalledOnce()
+    const base = getLayerTextures(inputs, empty)
+    const mesh = { ...inputs, cellIdMap: Uint32Array.of(8, 7), cvtMesh: {
+      cells: [{ id: 8, elevation: 1, is_lake: true, temperature_C: -2 },
+        { id: 7, elevation: -1, is_lake: true, water_class: 'ocean' }],
+    } as CVTMesh }
+    prepareBase(mesh, ready)
+    expect(cachedLayers(mesh, empty)?.terrainThematic).toBe(base.terrainThematic)
+    replies[1]()
+    replies[0]()
+    expect(ready).toHaveBeenCalledOnce()
+    expect(cachedLayers(stale, empty)).toBeNull()
+    expect(Array.from(cachedLayers(mesh, empty)!.landseaThematic.image.data))
+      .toEqual([21, 101, 192, 255, 200, 225, 235, 255])
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

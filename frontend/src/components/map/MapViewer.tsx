@@ -399,39 +399,15 @@ export default function MapViewer({
 
   // Ref so the (stable) rAF render loop always sees the current callback.
   const gpuCompositeRef = useRef(gpuRenderComposite)
-  const gpuWarmRef = useRef(gpuWarmOverlays)
   gpuCompositeRef.current = gpuRenderComposite
-  gpuWarmRef.current = gpuWarmOverlays
   const scalarFrameRef = useRef({ scalarThematic, onScalarFrameRendered })
   useEffect(() => {
     scalarFrameRef.current = { scalarThematic, onScalarFrameRendered }
   }, [scalarThematic, onScalarFrameRendered])
 
-  // Pre-bake and upload the common overlays while the page is idle: the first
-  // temperature/precipitation selection then costs only one composite pass.
-  const warmedRef = useRef(false)
   useEffect(() => {
-    if (lowMemory || warmedRef.current || !cvtMesh || !cellIdMap) return
-    const run = () => {
-      if (warmedRef.current) return
-      const renderer = rendererRef.current
-      if (!renderer) return
-      warmedRef.current = true
-      // Two callbacks: one overlay bakes + uploads in ~300 ms, and running both
-      // in a single idle slice made a 600 ms long task.
-      gpuWarmRef.current(renderer, ['temperature'])
-      const finish = () => gpuWarmRef.current(renderer, ['precipitation'])
-      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(finish, { timeout: 8000 })
-      else window.setTimeout(finish, 4000)
-    }
-    const idle = typeof window.requestIdleCallback === 'function'
-      ? window.requestIdleCallback(run, { timeout: 4000 }) : undefined
-    const timer = idle === undefined ? window.setTimeout(run, 2000) : undefined
-    return () => {
-      if (idle !== undefined) window.cancelIdleCallback(idle)
-      if (timer !== undefined) window.clearTimeout(timer)
-    }
-  }, [cvtMesh, cellIdMap, lowMemory])
+    if (rendererReady && rendererRef.current) return gpuWarmOverlays(rendererRef.current)
+  }, [rendererReady, gpuWarmOverlays])
 
   const useGPU = gpuMaterial !== null
 

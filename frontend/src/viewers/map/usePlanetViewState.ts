@@ -564,6 +564,10 @@ export function usePlanetViewState(
     }, { replace: true })
   }, [officialMainLayer, defaultMainLayer, setSearchParams])
   const paletteOverrideActive = usePaletteStore(st => Object.keys(st.overrides).length > 0)
+  // Keep the preview job alive across unrelated renders while its worker runs.
+  const coarseElevation = useMemo(() => elevation
+    ? { values: elevation, width: elevationDims.w, height: elevationDims.h }
+    : null, [elevation, elevationDims.w, elevationDims.h])
   const surfaceTexture = useSurfacePicture({
     world: worldName ?? '',
     planet: selectedPlanet ?? '',
@@ -577,7 +581,7 @@ export function usePlanetViewState(
     elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
     elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
     enabled: loadOfficialMap && (activeMainLayer === 'satellite' || satelliteAvailable),
-    coarseElevation: elevation ? { values: elevation, width: elevationDims.w, height: elevationDims.h } : null,
+    coarseElevation,
   })
   // Coarse hypsometric relief from the exchange raster: the first painted stage
   // while a palette override awaits the composer, so loading never shows grey.

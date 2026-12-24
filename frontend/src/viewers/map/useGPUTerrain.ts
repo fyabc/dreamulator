@@ -3,7 +3,7 @@
  * docs/design/pipelines/map/map-system.md).
  *
  * Bake/display separation:
- *  - `layerBakes.getLayerTextures()` bakes one DataTexture PER LAYER, keyed
+ *  - `The terrain worker` bakes one DataTexture PER LAYER, keyed
  *    only by DATA dependencies (elevation / mesh / cell-id map / sizing) —
  *    cached at module level so route navigation never re-bakes.
  *  - A tiny full-screen-quad pass composites the layers
@@ -25,7 +25,7 @@
  * their own framebuffer without racing.
  */
 
-import { useMemo, useEffect, useCallback, useRef } from 'react'
+import { useMemo, useReducer, useEffect, useCallback, useRef } from 'react'
 import type { TerrainSource } from './elevationSource'
 import * as THREE from 'three'
 import { withGlobalAnisotropy } from './textureQuality'
@@ -34,7 +34,7 @@ import type { ScalarTexture } from './useMonthlyClimate'
 import type { OverlayName } from './layerBakes'
 import type { CVTMesh } from './types'
 import type { CellIdMap } from './useCellIdMap'
-import { DEFAULT_WATER_DEPTH_FACTOR, getLayerTextures, type LayerTextures } from './layerBakes'
+import { DEFAULT_WATER_DEPTH_FACTOR, prepareBase, cachedLayers, warmClimate, type LayerTextures } from './layerBakes'
 import { epsSmoothWidth, epsSmoothHeight } from './epsElevation'
 import { epsOnlyLayers } from './epsScalarLayers'
 import { seasonalClimateLayers } from './seasonalClimate'
@@ -260,7 +260,7 @@ export interface GPUTerrainResult {
    *  no overlay layer is active; safe to call from multiple canvases. */
   renderComposite: (renderer: THREE.WebGLRenderer) => void
   /** Idle-time pre-bake + GPU upload of the common overlays. */
-  warmOverlays: (renderer: THREE.WebGLRenderer, overlays?: readonly OverlayName[]) => void
+  warmOverlays: (renderer: THREE.WebGLRenderer) => (() => void) | undefined
 }
 
 /** Overlay textures needed for the currently visible layers. */
@@ -318,15 +318,18 @@ export default function useGPUTerrain({
 }: UseGPUTerrainOptions): GPUTerrainResult {
   // --- Bake per-layer textures (DATA-driven only; opacity-independent) ---
   const needed = useMemo(() => neededOverlays(layers), [layers])
-  const baked: LayerTextures | null = useMemo(() => {
+  const inputs = useMemo(() => {
     if (!elevation || width <= 0 || height <= 0) return null
-    return getLayerTextures({
+    return {
       elevation, width, height, seaLevel, elevMinM, elevMaxM,
       waterDepthFactor, flipHorizontal, cvtMesh, cellIdMap, terrainSource, meshWidth, meshHeight,
       lowMemory,
-    }, needed)
+    }
   }, [elevation, width, height, seaLevel, elevMinM, elevMaxM, waterDepthFactor, flipHorizontal,
-      cvtMesh, cellIdMap, terrainSource, meshWidth, meshHeight, needed, lowMemory])
+      cvtMesh, cellIdMap, terrainSource, meshWidth, meshHeight, lowMemory])
+  const [revision, refresh] = useReducer(n => n + 1, 0)
+  useEffect(() => inputs ? prepareBase(inputs, refresh) : undefined, [inputs])
+  const baked = useMemo(() => inputs ? cachedLayers(inputs, needed) : null, [inputs, needed, revision])
 
   // Pack elevation into a 16-bit RGBA8 DataTexture (R=hi, G=lo, B=land) only
   // while real-time GPU hillshade is enabled; disposed immediately when off.
@@ -637,24 +640,8 @@ export default function useGPUTerrain({
     [composite, overlayActive, baked, layers, scalarThematic, koppenTexture, uccTexture],
   )
 
-  /** Pre-bake and upload the home-row overlays during idle so their first
-   *  selection costs only a composite, not a cell scan plus a 32 MB texture
-   *  upload.  Call from a requestIdleCallback with the page's renderer. */
-  const warmOverlays = useCallback((renderer: THREE.WebGLRenderer,
-    overlays: readonly OverlayName[] = ['temperature', 'precipitation']) => {
-    if (!elevation || width <= 0 || height <= 0) return
-    const names = new Set<OverlayName>(overlays)
-    const textures = getLayerTextures({
-      elevation, width, height, seaLevel, elevMinM, elevMaxM,
-      waterDepthFactor, flipHorizontal, cvtMesh, cellIdMap, terrainSource, meshWidth, meshHeight,
-      lowMemory,
-    }, names)
-    for (const name of overlays) {
-      const texture = textures[name]
-      if (((texture.image as { width?: number } | undefined)?.width ?? 0) > 1) renderer.initTexture(texture)
-    }
-  }, [elevation, width, height, seaLevel, elevMinM, elevMaxM, waterDepthFactor, flipHorizontal,
-      cvtMesh, cellIdMap, terrainSource, meshWidth, meshHeight, lowMemory])
+  const warmOverlays = useCallback((renderer: THREE.WebGLRenderer) =>
+    inputs ? warmClimate(inputs, renderer) : undefined, [inputs, revision])
 
   /** The texture consumers (3D globe) should sample: the FBO
    *  composite while substantive overlays (Köppen, plates, biomes, etc.) are
