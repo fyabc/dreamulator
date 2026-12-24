@@ -239,7 +239,11 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   }, [lat, lon, spanKm, spanKmY])
   // Explicit camera commands (repo tile jumps); URL echoes from the camera must
   // not re-trigger them, so they carry their own sequence number.
-  const [jump, setJump] = useState<{ lat: number; lon: number; heightKm: number; seq: number } | null>(null)
+  const [jump, setJump] = useState<{ lat: number; lon: number; heightKm: number; seq: number; overhead?: boolean } | null>(null)
+
+  const flyTo = useCallback((lat: number, lon: number, heightKm: number) => {
+    setJump(prev => ({ lat, lon, heightKm, seq: (prev?.seq ?? 0) + 1, overhead: true }))
+  }, [])
 
   const zoomOutToStellar = useCallback((info?: { planetDiameterPx?: number; atDays?: number }) => {
     if (!exploreToStellar) return
@@ -386,6 +390,8 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         skyBodyStyles={skyBodyStyles}
         observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}
         timeOpen={timeOpen}
+        cityEntries={cityEntries}
+        onFlyTo={flyTo}
         jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
         onCameraChange={onCamera} onSkyInfo={onSkyInfo}
         infoOpen={placeActive} onPlaceProbe={setPlaceProbe}

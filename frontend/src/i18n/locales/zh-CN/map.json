@@ -1333,6 +1333,22 @@
     "transitionToExplore": "继续放大进入探索器"
   },
   "explore": {
+    "nav": {
+      "places": "聚落",
+      "placesHint": "点击聚落飞往上空。金色菱形表示有城市街区。",
+      "blocks": "有城市街区",
+      "choose": "设为目标",
+      "cancel": "取消选点",
+      "hint": "点击聚落或地表设置目标，按 Esc 取消。",
+      "miss": "没有选中地表，请点击星球上的位置。",
+      "failed": "聚落数据加载失败，仍可选择地表目标。",
+      "direction": "相对当前航向的方向",
+      "distance": "相机正下方到目标的地表距离和正北顺时针方位角",
+      "above": "已到达",
+      "antipode": "对跖点",
+      "fly": "飞往",
+      "clear": "清除"
+    },
     "loading": "正在加载地形…",
     "preparingScene": "正在准备三维场景…",
     "preparingView": "正在绘制初始视野…",

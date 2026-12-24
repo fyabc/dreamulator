@@ -299,21 +299,26 @@
       "static": "浏览器需要 WebGL2，能读取本地保存的固定瓦片。",
       "api": "浏览器还能按固定瓦片读取服务器仓库。",
       "cli": "命令行不提供交互视图。",
-      "notes": "两端共用地表合成器。没有细化覆盖时，探索器使用原始高程，原始高程缺失时使用交换图。",
+      "notes": "两端共用地表合成器，支持聚落标记、飞往目标和测量地表距离。没有聚落数据时仍可选择地表点。没有细化覆盖时，探索器使用原始高程，原始高程缺失时使用交换图。",
       "ui": ["explorer"],
       "files": [
         "frontend/src/pages/ExplorePage.tsx",
         "frontend/src/viewers/explore/CesiumExplore.tsx",
+        "frontend/src/viewers/explore/ExploreNavigation.tsx",
+        "frontend/src/viewers/explore/navigationModel.ts",
         "frontend/src/viewers/explore/exploreRefinement.ts",
         "frontend/src/viewers/explore/exploreTileClient.ts",
         "src/dreamulator/api_routes/refinement_repo.py"
       ],
       "static_evidence": [
         "frontend/src/viewers/explore/CesiumExplore.tsx",
+        "frontend/src/viewers/explore/ExploreNavigation.tsx",
+        "frontend/src/viewers/explore/navigationModel.ts",
         "frontend/src/viewers/explore/exploreRefinement.ts",
         "frontend/src/viewers/explore/exploreTileClient.ts"
       ],
       "tests": [
+        "frontend/src/viewers/explore/navigationModel.test.ts",
         "frontend/src/viewers/explore/exploreRefinement.test.ts",
         "frontend/src/viewers/explore/exploreAtmosphere.test.ts",
         "tests/test_api/test_refinement_repo.py"

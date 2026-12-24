@@ -1,0 +1,58 @@
+import { expect, it } from 'vitest'
+import type { CityCatalogEntry } from '../../api/city'
+import type { SettlementDocument, SettlementRecord, SettlementTier } from '../../api/settlements'
+import { guidance, markerAt, navigationPlaces, visibleMarkers } from './navigationModel'
+
+const origin = { lat: 0, lon: 0 }
+const city = {
+  planet: 'moon', anchor: { ...origin, elevation_m: 800 }, city_radius_m: 750,
+  settlement: { id: 'city', tier: 'town' },
+} as CityCatalogEntry
+
+function record(id: string, lon: number, tier: SettlementTier = 'metropolis') {
+  return { id, lat: 0, lon, tier, population: 100, site: { elevation_m: 20 } } as SettlementRecord
+}
+
+function settlements(...rows: SettlementRecord[]) {
+  return { planet: { id: 'moon' }, settlements: rows } as SettlementDocument
+}
+
+it('shows catalog anchors before loading the table, deduplicates by id and respects planet scope', () => {
+  const data = settlements(record('city', 25), record('plain', 10))
+  expect(navigationPlaces('moon', [city])).toMatchObject([{ ...origin, city: true, heightM: 800 }])
+  expect(navigationPlaces('moon', [city], data)).toMatchObject([
+    { id: 'city', city: true, lon: 0 }, { id: 'plain', city: false, lon: 10 },
+  ])
+  expect(navigationPlaces('other', [city], data)).toEqual([])
+})
+
+it('keeps planned cities first, hides the far side and adds villages when zooming in', () => {
+  const places = navigationPlaces('moon', [city], settlements(
+    record('near', 1), record('far', 180), record('small', 5, 'village'),
+  ))
+  const draw = (x: number) => visibleMarkers(places, { x, y: 0, z: 0 }, 1, 400, 200,
+    place => ({ x: place.id === 'small' ? 380 : place.id === 'far' ? 215 : 80, y: 100 }), () => 90)
+  expect(draw(4).map(m => m.place.id)).toEqual(['city'])
+  const close = draw(1.2)
+  expect(close.map(m => m.place.id)).toEqual(['city', 'small'])
+  expect(markerAt(close, 80, 100)?.id).toBe('city')
+  expect(markerAt(close, 320, 100)?.id).toBe('small')
+  expect(markerAt(close, 200, 100)).toBeUndefined()
+})
+
+it('measures on the current sphere and points across the date line relative to heading', () => {
+  const result = guidance({ lat: 0, lon: 179 }, { lat: 0, lon: -179 }, 1000, 120)
+  expect(result.km).toBeCloseTo(Math.PI * 1000 / 90)
+  expect(result.bearing).toBeCloseTo(90)
+  expect(result.relative).toBeCloseTo(330)
+})
+
+it('keeps a polar bearing and avoids arbitrary arrows directly above or opposite the target', () => {
+  const polar = guidance({ lat: 89.99, lon: 0 }, { lat: 89.99, lon: 180 }, 6000, 0)
+  expect(polar.km).toBeCloseTo(Math.PI * 6000 / 9000)
+  expect(polar.bearing).toBeCloseTo(0)
+  expect(guidance(origin, origin, 6000, 0)).toEqual({ km: 0, bearing: null, relative: null })
+  const opposite = guidance(origin, { lat: 0, lon: 180 }, 6000, 100)
+  expect(opposite.km).toBeCloseTo(Math.PI * 6000)
+  expect(opposite.relative).toBeNull()
+})

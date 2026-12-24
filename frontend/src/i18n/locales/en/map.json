@@ -1335,6 +1335,22 @@
     "transitionToExplore": "Keep zooming in to enter the explorer"
   },
   "explore": {
+    "nav": {
+      "places": "Places",
+      "placesHint": "Click to fly above a settlement. Gold diamonds mark places with city blocks.",
+      "blocks": "City blocks available",
+      "choose": "Set target",
+      "cancel": "Cancel selection",
+      "hint": "Select a settlement or the surface. Press Esc to cancel.",
+      "miss": "No surface here. Select a point on the planet.",
+      "failed": "Settlement data unavailable. You can still select a surface target.",
+      "direction": "Direction relative to heading",
+      "distance": "Surface distance from directly below the camera and bearing clockwise from north",
+      "above": "Arrived",
+      "antipode": "Antipode",
+      "fly": "Fly to",
+      "clear": "Clear"
+    },
     "loading": "Loading terrain…",
     "preparingScene": "Preparing the 3D scene…",
     "preparingView": "Rendering the first view…",

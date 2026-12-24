@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
-  BillboardCollection, BlendingState, BoundingSphere, Cartesian3, Color, ComponentDatatype, DistanceDisplayCondition,
+  BillboardCollection, BlendingState, BoundingSphere, Cartesian3, Color, ComponentDatatype, DistanceDisplayCondition, Ellipsoid,
   GeographicProjection, Geometry, GeometryAttribute, GeometryInstance, Globe, HorizontalOrigin,
   Material, MaterialAppearance, Math as CesiumMath, Matrix4, NearFarScalar, Primitive, PrimitiveType,
   ScreenSpaceEventType, ShadowMode, SkyAtmosphere, SkyBox, Transforms, VerticalOrigin, Viewer,
@@ -32,6 +32,8 @@ import { ExploreTileClient, sharedExploreClient } from './exploreTileClient'
 import {
   makeEllipsoid, makeImageryProvider, makeTerrainProvider, makeTilingScheme, type ProviderCounters,
 } from './cesiumProviders'
+import ExploreNavigation, { type NavigationView } from './ExploreNavigation'
+import type { CityCatalogEntry } from '../../api/city'
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
 import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
 import { ExploreSkyRenderer, type ExploreSkyBodyStyle, type ExploreSkyPayload } from './exploreSky'
@@ -169,6 +171,8 @@ export interface CesiumExploreProps {
   /** City plan overlays (ground land use, roads, water and 3D building massing). */
   cityPlan?: CityPlan
   cityEntry?: boolean
+  cityEntries?: CityCatalogEntry[]
+  onFlyTo: (lat: number, lon: number, heightKm: number) => void
   /** Top-bar time button state: the time panel is hidden until opened. */
   timeOpen?: boolean
   /** Astronomy catalog: enables the real sky and time axis when present. */
@@ -180,7 +184,7 @@ export interface CesiumExploreProps {
   observerLon?: number
   /** Explicit camera command (repository tile jump), sequenced so URL echoes
    *  from the live camera never re-trigger it. */
-  jump: { lat: number; lon: number; heightKm: number; seq: number } | null
+  jump: { lat: number; lon: number; heightKm: number; seq: number; overhead?: boolean } | null
   /** Sequenced land command (top-bar button) from fly/orbit back to ground. */
   landSeq?: number
   /** Sequenced first-person toggle (top-bar button, same as V). */
@@ -204,7 +208,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   const setCityRef = useRef<((plan?: CityPlan) => void) | null>(null)
   const clientRef = useRef<ExploreTileClient | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [firstLoadDone, setFirstLoadDone] = useState(false)
+  const [navigationView, setNavigationView] = useState<NavigationView | null>(null)
   const [failure, setFailure] = useState('')
   const [hud, setHud] = useState<ExploreHudData | null>(null)
   const [grid, setGrid] = useState(debug)
@@ -409,6 +413,14 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         scene3DOnly: true, shouldAnimate: false, requestRenderMode: false, targetFrameRate: 60,
         // No ion/base-layer credits are used; keep the credit display out of the view.
         creditContainer: document.createElement('div'),
+      })
+      // TerrainMesh builds its ray-pick transform with Ellipsoid.default, even
+      // when the viewer has an explicit planet. Keep it aligned for the whole
+      // lifetime of the explorer's cached meshes, then release the global.
+      const previousEllipsoid = Ellipsoid.default
+      Ellipsoid.default = ellipsoid
+      cleanupExtras.push(() => {
+        if (Ellipsoid.default === ellipsoid) Ellipsoid.default = previousEllipsoid
       })
       // Viewer installs entity selection/tracking even with both widgets off.
       // Its first scene.pick synchronously compiles a separate picking pass.
@@ -1763,7 +1775,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
               shaderWarmup = 'done'
               globe.loadingDescendantLimit = defaultLimit
               if (street) viewer!.canvas.style.opacity = ''
-              setFirstLoadDone(true)
+              setNavigationView({ viewer: viewer!, controller: cameraController })
             }
           }
           return
@@ -2022,6 +2034,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       client.onError = null
       if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current)
       for (const extra of cleanupExtras) extra()
+      setNavigationView(null)
       cameraControllerRef.current?.dispose()
       cameraControllerRef.current = null
       viewer?.destroy()
@@ -2039,7 +2052,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     if (!controller || !jump || jump.seq === appliedJumpRef.current || status !== 'ready') return
     appliedJumpRef.current = jump.seq
     clientRef.current?.prefetch(jump.lat, jump.lon, heightToSpanKm(jump.heightKm))
-    controller.jumpTo(jump.lat, jump.lon, jump.heightKm)
+    controller.jumpTo(jump.lat, jump.lon, jump.heightKm, jump.overhead)
   }, [jump, status])
 
   const appliedLandRef = useRef(0)
@@ -2096,12 +2109,14 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
+      <ExploreNavigation view={props.cleanMode ? null : navigationView} world={world} branch={branch}
+        planet={planet} radiusKm={radiusKm} cities={props.cityEntries} onFlyTo={props.onFlyTo} />
       <CrossScaleZoomHint label={t('viewer.transitionToStellar')} progress={zoomOutProgress} />
       {status === 'error' || mesh.isError || exchange.isError ? (
         <p role="alert" className="absolute left-3 top-3 z-[460] rounded border border-space-border bg-space-panel/90 px-2 py-1 text-xs text-gray-300">
           {t('explore.loadFailed')}: {failure || mesh.error?.message || exchange.error?.message}
         </p>
-      ) : !firstLoadDone && (
+      ) : !navigationView && (
         <ExploreLoading elevation={exchange.data} meta={meta} lat={props.lat} lon={props.lon}
           city={props.cityEntry ? props.cityPlan : undefined}
           phase={status === 'ready' ? 'preparingView' : cellIdMap ? 'preparingScene' : 'loading'} />

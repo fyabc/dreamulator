@@ -722,7 +722,7 @@ export class ExploreCameraController {
 
   /** Repository tile jump / entry command: fly to the place at a scale-matched
    *  altitude using whichever regime owns the view afterwards. */
-  jumpTo(lat: number, lon: number, heightKm: number): void {
+  jumpTo(lat: number, lon: number, heightKm: number, overhead = false): void {
     const height = Math.max(EYE_M, heightKm * 1000)
     const lonRad = lon * Math.PI / 180
     const latRad = lat * Math.PI / 180
@@ -771,7 +771,7 @@ export class ExploreCameraController {
       })
       return
     }
-    const elev = CesiumMath.toRadians(55)
+    const elev = CesiumMath.toRadians(overhead ? 90 : 55)
     const azimuth = Math.PI
     const radius = Math.max(MIN_ORBIT_RADIUS_M, height / Math.sin(elev))
     const target = this.orbitTargetSpec(lonRad, latRad, fallback, radius, azimuth, elev)
@@ -932,6 +932,16 @@ export class ExploreCameraController {
   private pickGround(windowX: number, windowY: number): Cartesian3 | undefined {
     const ray = this.viewer.camera.getPickRay(new Cartesian2(windowX, windowY))
     return ray ? this.viewer.scene.globe.pick(ray, this.viewer.scene) : undefined
+  }
+
+  pickLocation(x: number, y: number) {
+    const hit = this.pickGround(x, y)
+    const point = hit && this.ellipsoid.cartesianToCartographic(hit)
+    return point && {
+      lat: CesiumMath.toDegrees(point.latitude),
+      lon: CesiumMath.toDegrees(point.longitude),
+      heightM: point.height,
+    }
   }
 
   private pickGroundAtScreenCentre(): Cartesian3 | undefined {

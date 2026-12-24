@@ -9,7 +9,7 @@ type CityLocation = Pick<CityCatalogEntry, 'settlement_key' | 'planet' | 'anchor
 type CameraPosition = { lat: number; lon: number; altKm: number }
 
 /** Great-circle distance. The squared half-angle sine wraps across ±180°. */
-function distanceKm(camera: CameraPosition, lat: number, lon: number, radiusKm: number) {
+export function surfaceDistanceKm(camera: Pick<CameraPosition, 'lat' | 'lon'>, lat: number, lon: number, radiusKm: number) {
   const a = Math.sin((lat - camera.lat) * RAD / 2) ** 2
     + Math.cos(camera.lat * RAD) * Math.cos(lat * RAD) * Math.sin((lon - camera.lon) * RAD / 2) ** 2
   return 2 * radiusKm * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))))
@@ -28,7 +28,7 @@ export function selectExplorerCity(
   for (const { settlement_key: key, planet: body, anchor } of entries) {
     if (body && body !== planet) continue
     if (!anchor || !Number.isFinite(anchor.lat) || !Number.isFinite(anchor.lon)) continue
-    const km = distanceKm(camera, anchor.lat, anchor.lon, radiusKm)
+    const km = surfaceDistanceKm(camera, anchor.lat, anchor.lon, radiusKm)
     if (key === current) currentKm = km
     if (km <= ENTER_KM && km < nearestKm) {
       nearestKm = km
