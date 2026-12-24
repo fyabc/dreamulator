@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797983818968,
+  "lastUpdate": 1798117371192,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -1956,6 +1956,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0024465357720052715",
             "extra": "mean: 76.25706959999548 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "ac3edcea07efd70bfda1827d93ddcb8f7cb40641",
+          "message": "perf(map): reduce map interaction stalls and explorer startup time\n\nReuse mesh and layer data, skip unused picking and decode elevation alongside mesh assembly. Avoid redundant terrain and palette work and share imagery samples.\n\nMatch collision clearance to eye height, wait for local street refinement and warm terrain shaders before the first turn. Reload only when coarse terrain was served.",
+          "timestamp": "2026-12-24T20:58:43+08:00",
+          "tree_id": "67e8b894f2db4eb206be38c9057b7c23637383e2",
+          "url": "https://github.com/fyabc/dreamulator/commit/ac3edcea07efd70bfda1827d93ddcb8f7cb40641"
+        },
+        "date": 1798117370563,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 2.973601367674661,
+            "unit": "iter/sec",
+            "range": "stddev: 0.24965303854641976",
+            "extra": "mean: 336.2925544999982 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.5965203833986548,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9955273940067358",
+            "extra": "mean: 626.3621876666624 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 46.84842888874846,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0024261938771623025",
+            "extra": "mean: 21.345432999999048 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 8.316880395383887,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0011593659192567498",
+            "extra": "mean: 120.23739099999915 msec\nrounds: 5"
           }
         ]
       }
