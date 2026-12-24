@@ -1,0 +1,277 @@
+"""Generate a shared, solver-grid-independent plate and continental material proposal."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from .cvt_mesh import fibonacci_sphere
+from .models import CVTMesh, EulerPole, TectonicPlate
+from .pipeline_types import TerrainPipelineConfig, lonlat_to_xyz
+from .plate_drift import fit_plate_drift
+from .plate_fan import independent_directions, solve_plate_fan
+from .plate_generator import (
+    _compound_nucleus_field,
+    _convection_harmonics,
+    _nucleus_frame,
+    _plate_type_from_cells,
+    coherent_poloidal_axis,
+    coherent_velocity_field,
+    continent_seed_indices,
+    plate_area_targets,
+)
+from .plate_outlines import curved_plates
+from .terrane import TerranePartition
+from .terrane_assembly import TerraneSeeds, assemble_terranes, attach_terranes
+from .terrane_atlas import TerraneAtlas, locate_faces, place_crust
+
+if TYPE_CHECKING:
+    from .terrane import MaterialMesh
+
+_CRUST_STREAM = 0x43525553
+CONTACT_SPACING_KM = 225.0
+
+
+@dataclass(frozen=True)
+class ContinentalCores:
+    """Initial equal-area caps set the group budgets, not the final coastline."""
+
+    centres: np.ndarray
+    shares: np.ndarray
+    target: float
+
+
+@dataclass(frozen=True)
+class CrustSources:
+    """A source keeps its parent identity even where later contacts rework the material."""
+
+    seeds: TerraneSeeds
+    groups: np.ndarray
+    is_core: np.ndarray
+    names: tuple[str, ...]
+
+
+def continental_cores(config: TerrainPipelineConfig) -> ContinentalCores:
+    if config.geography is not None:
+        raise ValueError("Automatic continental cores cannot replace authored geography")
+    budget, locations, weights = (
+        np.random.default_rng([config.seed, _CRUST_STREAM, index]) for index in range(3)
+    )
+    fraction = budget.uniform(config.continental_fraction_min, config.continental_fraction_max)
+    target = min(0.75, fraction + max(0.0, config.crust_shelf_budget_fraction))
+    if not target > 0:
+        raise ValueError("Continental assembly requires a positive crust budget")
+    probes = fibonacci_sphere(16384)
+    policy = config.continent_sampling or {}
+    indices = continent_seed_indices(
+        probes,
+        locations,
+        config.continent_count,
+        strategy=policy.get("strategy", "random"),
+        farthest_jitter=config.continent_seed_jitter,
+        sampling=policy,
+    )
+    spread = max(0.0, config.continent_size_variety)
+    sizes = np.exp(weights.uniform(-spread, spread, len(indices)))
+    return ContinentalCores(probes[indices], target * sizes / sizes.sum(), target)
+
+
+def propose_plates(config: TerrainPipelineConfig) -> MaterialMesh:
+    """Recenter exterior sites once before bending the shared arcs at fixed area."""
+    rng = np.random.default_rng(config.seed + 1)
+    shares = plate_area_targets(config, config.num_plates, rng)
+    initial = solve_plate_fan(independent_directions(len(shares), rng), shares)
+    fan = solve_plate_fan(initial.interior_directions(), shares)
+    return curved_plates(fan, config.radius_km, config.seed)
+
+
+def _body_draw(config: TerrainPipelineConfig, group: int) -> tuple[np.random.Generator, int]:
+    rng = np.random.default_rng([config.seed, _CRUST_STREAM, 3, group])
+    count = rng.integers(config.crust_nucleus_satellite_min, config.crust_nucleus_satellite_max + 1)
+    return rng, int(count)
+
+
+def core_budgets(config: TerrainPipelineConfig, cores: ContinentalCores) -> np.ndarray:
+    """Measure exclusive group areas on equal-area probes; discard the trial outlines."""
+    height = 768
+    latitude = np.rad2deg(np.arcsin(1 - (np.arange(height) + 0.5) * 2 / height))
+    longitude = (np.arange(2 * height) + 0.5) * 180 / height - 180
+    xyz = np.stack(lonlat_to_xyz(*np.meshgrid(longitude, latitude)), axis=-1).reshape(-1, 3)
+    scores = np.full(len(xyz), -np.inf)
+    owner = np.zeros(len(xyz), dtype=np.int32)
+    radius = config.crust_nucleus_satellite_radius
+    offset = config.crust_nucleus_satellite_offset
+    for group, centre in enumerate(cores.centres):
+        rng, count = _body_draw(config, group)
+        field, _ = _compound_nucleus_field(
+            config.radius_km,
+            xyz,
+            rng,
+            centre,
+            2 * np.sqrt(cores.shares[group]),
+            other_centers=np.empty((0, 3)),
+            harmonics=config.crust_nucleus_harmonics,
+            mid_gain=config.crust_nucleus_mid_harmonic_gain,
+            harmonic_floor=config.crust_nucleus_harmonic_floor,
+            clip_bay_strength=config.crust_nucleus_clip_bay_strength,
+            local_warp_amplitude=config.crust_nucleus_local_warp_amplitude,
+            local_warp_scale_factor=config.crust_nucleus_local_warp_scale_factor,
+            aspect_min=config.crust_nucleus_aspect_min,
+            aspect_max=config.crust_nucleus_aspect_max,
+            elongation=config.crust_nucleus_elongation,
+            warp_angle=config.crust_nucleus_warp_angle,
+            warp_radial=config.crust_nucleus_warp_radial,
+            lobe_count=count,
+            lobe_radius_min=radius * 0.85,
+            lobe_radius_max=radius * 1.15,
+            lobe_offset_min=offset * 0.85,
+            lobe_offset_max=offset * 1.25,
+            lobe_strength_min=config.crust_nucleus_satellite_strength_min,
+            lobe_strength_max=config.crust_nucleus_satellite_strength_max,
+            subcore_count=config.crust_nucleus_subcore_count,
+            subcore_radius=config.crust_nucleus_subcore_radius,
+        )
+        owner[field > scores] = group
+        np.maximum(scores, field, out=scores)
+    land = scores >= np.quantile(scores, 1 - cores.target)
+    counts = np.bincount(owner[land], minlength=len(cores.centres))
+    return np.asarray(counts / land.sum() * cores.target)
+
+
+def crust_sources(
+    config: TerrainPipelineConfig, cores: ContinentalCores, budgets: np.ndarray
+) -> CrustSources:
+    """Split primary material into peers while retaining each satellite's own area."""
+    if (
+        budgets.shape != cores.shares.shape
+        or np.any(budgets < 0)
+        or not np.isclose(budgets.sum(), cores.target, rtol=0, atol=1e-12)
+    ):
+        raise ValueError("Source budgets must partition the continental area")
+    lower, upper = config.crust_nucleus_aspect_min, config.crust_nucleus_aspect_max
+    groups, frames, shares, aspects, positions, names, primary = [], [], [], [], [], [], []
+    active = np.flatnonzero(budgets > 0)
+    for slot, group in enumerate(map(int, active)):
+        rng, count = _body_draw(config, group)
+        axis, _, aspect = _nucleus_frame(cores.centres[group], rng, lower, upper)
+        frames.append(axis)
+        relative_area = config.crust_nucleus_satellite_radius**2
+        if count and relative_area and relative_area < 1 / 128:
+            raise ValueError("Satellite radius requires more than 128 primary pieces per core")
+        weights = np.r_[1, np.full(count if relative_area else 0, relative_area)]
+        amounts = budgets[group] * weights / weights.sum()
+        pieces = max(1, round(amounts[0] / amounts[1])) if len(amounts) > 1 else 1
+        for member, amount in enumerate(amounts):
+            parts = pieces if not member else 1
+            for index in range(parts):
+                key = f"core-{group:02d}-body-{member:02d}"
+                names.append(f"{key}-part-{index:02d}" if parts > 1 else key)
+                draw = np.random.default_rng(
+                    [config.seed, _CRUST_STREAM, 5 if index else 4, group, index or member]
+                )
+                positions.append(draw.random())
+                elongated = (
+                    aspect
+                    if not (index or member)
+                    else np.exp(draw.uniform(np.log(lower), np.log(upper)))
+                )
+                aspects.append(elongated)
+                groups.append(slot)
+                shares.append(amount / parts)
+                primary.append(not member)
+    seeds = attach_terranes(
+        cores.centres[active],
+        np.array(frames),
+        np.array(groups),
+        np.array(shares),
+        np.array(aspects),
+        np.array(positions),
+        samples=512,
+    )
+    return CrustSources(seeds, active[groups], np.array(primary), tuple(names))
+
+
+@dataclass(frozen=True)
+class InitialTectonics:
+    """Continuous plate outlines, fitted rotations and material provenance at solver sites."""
+
+    outlines: MaterialMesh
+    atlas: TerraneAtlas
+    omega_rad_yr: np.ndarray
+    codes: np.ndarray
+    owner: np.ndarray
+    core: np.ndarray
+    reworked: np.ndarray
+
+    @property
+    def terrane_id(self) -> np.ndarray:
+        return np.take(np.asarray(("", *self.atlas.sources.names)), self.owner)
+
+    def assign(self, mesh: CVTMesh) -> tuple[list[TectonicPlate], dict[int, str]]:
+        """Retain subcell plates in the continuous model even when no site samples them."""
+        for cell, source in zip(mesh.cells, self.owner, strict=True):
+            cell.crust_type = "continental" if source else "oceanic"
+        plates = []
+        mapping = {}
+        for index, pole in enumerate(self.omega_rad_yr):
+            magnitude = float(np.linalg.norm(pole))
+            axis = pole / magnitude if magnitude else np.array([0.0, 0.0, 1.0])
+            members = np.flatnonzero(self.codes == index).tolist()
+            key = f"plate_{index:03d}"
+            plates.append(
+                TectonicPlate(
+                    id=key,
+                    name=key,
+                    type=_plate_type_from_cells(mesh, members),
+                    cell_ids=members,
+                    euler_pole=EulerPole(x=axis[0], y=axis[1], z=axis[2], omega_rad_yr=magnitude),
+                )
+            )
+            for cell_id in members:
+                mapping[cell_id] = key
+                mesh.cells[cell_id].plate_id = key
+        return plates, mapping
+
+
+def _fit_motion(
+    config: TerrainPipelineConfig, fine: MaterialMesh, atlas: TerraneAtlas
+) -> np.ndarray:
+    geometry = fine.partition()
+    original = atlas.origin(geometry.centres, before_margin=True)
+    land = atlas.source[locate_faces(atlas.geometry, original)] > 0
+    body = TerranePartition(fine, geometry, np.arange(len(land)), land, land.astype(int))
+    axis = coherent_poloidal_axis(config)
+    amplitude = 2 * config.plate_speed_mean_cm_yr
+    harmonics = _convection_harmonics(
+        np.random.default_rng([config.seed, 0x44524946]),
+        amplitude,
+        config.convection_harmonics,
+        config.convection_harmonic_amp,
+    )
+
+    def flow(points: np.ndarray) -> np.ndarray:
+        return coherent_velocity_field(points, axis, amplitude, harmonics)
+
+    return fit_plate_drift(
+        body,
+        flow,
+        radius_km=config.radius_km,
+        mean_speed_cm_yr=config.plate_speed_mean_cm_yr,
+        continental_factor=config.continental_plate_speed_factor,
+    ).omega_rad_yr
+
+
+def initialize_tectonics(config: TerrainPipelineConfig, xyz: np.ndarray) -> InitialTectonics:
+    """Fit the continuous world before sampling plate and crust ownership independently."""
+    outlines = propose_plates(config)
+    cores = continental_cores(config)
+    sources = crust_sources(config, cores, core_budgets(config, cores))
+    fine = outlines.refine(CONTACT_SPACING_KM / config.radius_km)
+    envelope = assemble_terranes(fine, sources.seeds).envelope
+    atlas = place_crust(envelope, sources, config.radius_km)
+    omega = _fit_motion(config, fine, atlas)
+    codes = atlas.plates_at(xyz)
+    owner, core, reworked = atlas.sample(xyz)
+    return InitialTectonics(outlines, atlas, omega, codes, owner, core, reworked)

@@ -9,6 +9,7 @@ from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_generator import (
     _select_continent_seeds,
     assign_crust_types,
+    continent_seed_indices,
     generate_plates,
 )
 from dreamulator.map.tectonics_metrics import measure_crust
@@ -128,6 +129,14 @@ def test_random_sampling_enforces_spacing_and_cluster_caps():
         sampling=sampling,
     )
     assert len(seeds) == 6
+    assert seeds == continent_seed_indices(
+        xyz,
+        np.random.default_rng(11),
+        6,
+        strategy="random",
+        farthest_jitter=0.0,
+        sampling=sampling,
+    )
     min_dot = np.cos(np.radians(50.0))
     cluster_dot = np.cos(np.radians(60.0))
     for i, a in enumerate(seeds):

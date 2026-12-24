@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from dreamulator.map.continent_framework import (
     MARGIN_ACTIVE,
@@ -49,3 +50,33 @@ def test_framework_is_independent_of_plate_ids():
     assert len(ids) == 7
     # Continent entities are defined by crust connectivity, not by plate id.
     assert len(fw.continents) == 1
+
+
+def test_material_cores_are_independent_of_emergence_and_distance():
+    mesh = _mesh()
+    for cell in mesh.cells:
+        cell.crust_type = "continental" if cell.lat > 0 else "oceanic"
+    latitude = np.array([cell.lat for cell in mesh.cells])
+    land = latitude > 12
+    inherited = (latitude > 0) & (latitude <= 25)
+    proxy = build_continent_framework(mesh, radius_km=6371, land_mask=land)
+    result = build_continent_framework(mesh, radius_km=6371, land_mask=land, craton_mask=inherited)
+    assert np.any(inherited & ~land)
+    assert np.any(proxy.craton_code != inherited)
+    np.testing.assert_array_equal(result.continent_id, proxy.continent_id)
+    np.testing.assert_array_equal(result.margin_code, proxy.margin_code)
+    np.testing.assert_array_equal(result.craton_code, inherited)
+    assert result.continents[0].craton_cells == np.count_nonzero(inherited & land)
+    inherited[:] = False
+    assert result.craton_code.any()
+    empty = build_continent_framework(mesh, radius_km=6371, craton_mask=inherited)
+    assert not empty.craton_code.any()
+
+
+def test_material_cores_require_valid_cell_flags():
+    mesh = _mesh()
+    for invalid in (np.zeros(mesh.num_cells), np.zeros((mesh.num_cells, 1), dtype=bool)):
+        with pytest.raises(ValueError, match="one boolean"):
+            build_continent_framework(mesh, radius_km=6371, craton_mask=invalid)
+    with pytest.raises(ValueError, match="continental crust"):
+        build_continent_framework(mesh, radius_km=6371, craton_mask=np.ones(mesh.num_cells, bool))

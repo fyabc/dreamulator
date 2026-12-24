@@ -145,3 +145,59 @@ def test_c1_field_reproduces_vertices_and_joins_faces_smoothly() -> None:
         near, far = (p / np.linalg.norm(p) for p in (near, far))
         lin.append((field.linear(far[None])[0, 0] - field.linear(near[None])[0, 0]) / h * sign)
     assert jump_c1 < 1e-3 * max(abs(lin[0] - lin[1]), 1.0) + 1e-2
+
+
+def test_limited_cubic_has_one_bounded_value_on_each_shared_edge() -> None:
+    from dreamulator.map.spherical_terrain import SphericalC1Field
+
+    points = globe_points(160)
+    height = np.random.default_rng(42).normal(size=len(points)) * 2000
+    field = SphericalC1Field(points, np.column_stack((height, np.full(len(points), 37))))
+    single = SphericalC1Field(points, height)
+    faces = field.linear.faces
+    edges = np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+    order = np.lexsort(edges.T[::-1]).reshape(-1, 2)
+    vertices = edges[order[:, 0]]
+    values = height[vertices]
+    escaped = False
+    for pos in (0.0, 0.15, 0.5, 0.81, 1.0):
+        results = []
+        for ids in (order // 3).T:
+            weights = (faces[ids] == vertices[:, 0, None]) * (1 - pos)
+            weights += (faces[ids] == vertices[:, 1, None]) * pos
+            actual = field.evaluate_located(ids, weights, ids.shape, bound_edge_values=True)
+            scalar = single.evaluate_located(ids, weights, ids.shape, bound_edge_values=True)
+            np.testing.assert_allclose(actual[:, 0], scalar, atol=1e-9)
+            np.testing.assert_allclose(actual[:, 1], 37, atol=1e-12)
+            raw = single.evaluate_located(ids, weights, ids.shape)
+            expected = np.clip(raw, values.min(axis=1), values.max(axis=1))
+            escaped |= bool(np.any(abs(raw - expected) > 1))
+            np.testing.assert_allclose(scalar, expected, atol=1e-9)
+            if pos in (0.0, 1.0):
+                np.testing.assert_allclose(scalar, values[:, int(pos)], atol=1e-9)
+            results.append(actual)
+        np.testing.assert_allclose(*results, atol=1e-9)
+    assert escaped
+
+
+def test_edge_limiter_keeps_subtriangle_joins_and_batch_order() -> None:
+    from dreamulator.map.spherical_terrain import SphericalC1Field
+
+    points = globe_points(100)
+    field = SphericalC1Field(points, np.random.default_rng(3).normal(size=len(points)))
+    ids = np.arange(len(field.linear.faces))
+    for axis in range(3):
+        centre = np.roll([0.6, 0.2, 0.2], axis)
+        delta = np.roll([0, 1e-10, -1e-10], axis)
+        values = []
+        for shift in (delta, -delta, np.zeros(3)):
+            weights = np.tile(centre + shift, (len(ids), 1))
+            result = field.evaluate_located(ids, weights, ids.shape, bound_edge_values=True)
+            pieces = [
+                field.evaluate_located(batch, weights[batch], batch.shape, bound_edge_values=True)
+                for batch in np.array_split(ids[::-1], 7)
+            ]
+            np.testing.assert_array_equal(result, np.concatenate(pieces)[::-1])
+            values.append(result)
+        np.testing.assert_allclose(values[0], values[1], atol=1e-8, rtol=0)
+        np.testing.assert_allclose(values[0], values[2], atol=1e-8, rtol=0)

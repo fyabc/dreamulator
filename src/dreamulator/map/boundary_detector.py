@@ -526,6 +526,7 @@ def _propagate_boundary_type(
     mesh: CVTMesh,
     boundary_cell_ids: set[int],
     config: TerrainPipelineConfig,
+    fields: dict[str, np.ndarray] | None = None,
 ) -> None:
     """Propagate boundary_type and convergence_rate from boundary cells outward.
 
@@ -544,6 +545,13 @@ def _propagate_boundary_type(
     source_boundary = geodesic_bfs_with_source(
         mesh, boundary_cell_ids, config.radius_km, max_dist_km=max_dist
     )
+    if fields is not None:
+        from .terrain_source_export import capture_source_field
+
+        sources = np.full(mesh.num_cells, -1, dtype=np.int32)
+        for receiver, (origin, _) in source_boundary.items():
+            sources[receiver] = origin
+        capture_source_field(fields, "boundaries.origin_cell_id", sources)
 
     propagated = 0
     for cid, (src_id, _d) in source_boundary.items():
@@ -573,7 +581,23 @@ def _propagate_boundary_type(
 # ---------------------------------------------------------------------------
 
 
-def _assign_quick_history(mesh: CVTMesh, config: TerrainPipelineConfig) -> None:
+def ridge_source_ids(mesh: CVTMesh, config: TerrainPipelineConfig) -> list[int]:
+    """The influence zone of a continuous spreading axis is not itself newborn crust."""
+    from .plate_generator import uses_material_plates
+
+    axis_only = uses_material_plates(config)
+    return [
+        cell.id
+        for cell in mesh.cells
+        if cell.crust_type == "oceanic"
+        and cell.boundary_type == "divergent"
+        and (not axis_only or cell.distance_to_boundary_km == 0.0)
+    ]
+
+
+def _assign_quick_history(
+    mesh: CVTMesh, config: TerrainPipelineConfig, fields: dict[str, np.ndarray] | None = None
+) -> None:
     """Fill the P3 quick-history fields from present ridges and boundary rates.
 
     Oceanic crust age is geodesic distance from the nearest divergent boundary
@@ -585,8 +609,9 @@ def _assign_quick_history(mesh: CVTMesh, config: TerrainPipelineConfig) -> None:
 
     n = mesh.num_cells
     oceanic = np.array([c.crust_type == "oceanic" for c in mesh.cells], dtype=np.bool_)
-    ridges = [i for i, c in enumerate(mesh.cells) if c.boundary_type == "divergent" and oceanic[i]]
+    ridges = ridge_source_ids(mesh, config)
     ages = np.full(n, np.nan, dtype=np.float64)
+    age_sources = np.full(n, -1, dtype=np.int32) if fields is not None else None
     if ridges:
         reached = geodesic_bfs_with_source(
             mesh,
@@ -599,11 +624,18 @@ def _assign_quick_history(mesh: CVTMesh, config: TerrainPipelineConfig) -> None:
             if not oceanic[cid]:
                 continue
             rate_cm_yr = abs(float(mesh.cells[src].convergence_rate_cm_yr or 0.0))
+            if age_sources is not None:
+                age_sources[cid] = src
             half_rate_km_myr = max(0.05, 0.5 * rate_cm_yr) * 10.0
             ages[cid] = min(
                 max_age,
                 distance_km / half_rate_km_myr * max(0.1, float(config.ocean_crust_age_scale)),
             )
+    if age_sources is not None:
+        from .terrain_source_export import capture_source_field
+
+        capture_source_field(fields, "boundaries.age_source_cell_id", age_sources)
+        capture_source_field(fields, "boundaries.age_myr", ages)
     for cid, age in enumerate(ages):
         if np.isfinite(age):
             mesh.cells[cid].crust_age_myr = float(age)
@@ -648,6 +680,9 @@ def detect_boundaries(
     plates: list[TectonicPlate],
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,
+    *,
+    fields: dict[str, np.ndarray] | None = None,
+    tables: dict[str, np.ndarray] | None = None,
 ) -> list[int]:
     """Detect plate boundaries and compute boundary properties.
 
@@ -714,9 +749,38 @@ def detect_boundaries(
     #    a boundary cell gets full uplift and its immediate neighbour gets
     #    none.
     logger.info("  Step 5/5: Propagating boundary types to nearby cells")
-    _propagate_boundary_type(mesh, boundary_cell_ids, config)
+    if fields is not None:
+        from .terrain_source_export import capture_source_field
 
-    _assign_quick_history(mesh, config)
+        capture_source_field(
+            tables,
+            "boundaries.edges",
+            np.asarray(
+                [(left, right) for left, right, _, _ in boundary_edges if left < right],
+                dtype=np.int32,
+            ).reshape(-1, 2),
+        )
+        capture_source_field(
+            fields,
+            "boundaries.contact_type",
+            np.array([cell.boundary_type or "" for cell in mesh.cells]),
+        )
+        capture_source_field(
+            fields,
+            "boundaries.rate_cm_yr",
+            np.array([cell.convergence_rate_cm_yr for cell in mesh.cells], dtype=float),
+        )
+        capture_source_field(
+            fields,
+            "boundaries.continental_mask",
+            np.array([cell.crust_type == "continental" for cell in mesh.cells]),
+        )
+        capture_source_field(
+            fields, "boundaries.plate_id", np.array([cell.plate_id or "" for cell in mesh.cells])
+        )
+    _propagate_boundary_type(mesh, boundary_cell_ids, config, fields)
+
+    _assign_quick_history(mesh, config, fields)
     # Summary
     n_convergent = sum(1 for c in boundary_cell_ids if mesh.cells[c].boundary_type == "convergent")
     n_divergent = sum(1 for c in boundary_cell_ids if mesh.cells[c].boundary_type == "divergent")

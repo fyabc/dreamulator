@@ -17,7 +17,92 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from .models import CVTMesh
+
+
+@dataclass(frozen=True)
+class BoundaryPath:
+    """Ordered Voronoi edges; cell pairs follow plate ID order, not traversal direction."""
+
+    plates: tuple[str, str]
+    vertices: tuple[int, ...]
+    cells: tuple[tuple[int, int], ...]
+    lengths_km: tuple[float, ...]
+
+
+def trace_boundary_paths(
+    mesh: CVTMesh, cell_map: Mapping[int, str], *, radius_km: float
+) -> list[BoundaryPath]:
+    """Trace actual contacts without crossing junctions or joining nearby parallel arms."""
+    if not math.isfinite(radius_km) or radius_km <= 0:
+        raise ValueError("radius_km must be finite and positive")
+    if cell_map and (len(mesh.regions) != mesh.num_cells or not mesh.vertices):
+        raise ValueError("Boundary paths require Voronoi regions and vertices")
+    contacts: dict[tuple[int, int], tuple[int, int]] = {}
+    links: dict[int, list[int]] = {}
+    for cid, plate in cell_map.items():
+        for neighbor in mesh.cells[cid].neighbors:
+            if neighbor <= cid or neighbor not in cell_map or cell_map[neighbor] == plate:
+                continue
+            shared = set(mesh.regions[cid]).intersection(mesh.regions[neighbor])
+            if len(shared) != 2:
+                raise ValueError(f"Cells {cid} and {neighbor} do not share a unique edge")
+            start, end = sorted(shared)
+            if start < 0 or end >= len(mesh.vertices):
+                raise ValueError(f"Missing contact vertices {start}, {end}")
+            if (start, end) in contacts:
+                raise ValueError(f"Duplicate contact on edge {start}, {end}")
+            contacts[start, end] = (
+                (cid, neighbor) if plate < cell_map[neighbor] else (neighbor, cid)
+            )
+            links.setdefault(start, []).append(end)
+            links.setdefault(end, []).append(start)
+
+    def edge(first: int, second: int) -> tuple[int, int]:
+        return (first, second) if first < second else (second, first)
+
+    def pair(first: int, second: int) -> tuple[str, str]:
+        left, right = contacts[edge(first, second)]
+        return cell_map[left], cell_map[right]
+
+    stops = {
+        vertex
+        for vertex, others in links.items()
+        if len(others) != 2 or pair(vertex, others[0]) != pair(vertex, others[1])
+    }
+    paths = []
+    used: set[tuple[int, int]] = set()
+    for start in sorted(links, key=lambda vertex: (vertex not in stops, vertex)):
+        for following in sorted(links[start]):
+            if edge(start, following) in used:
+                continue
+            vertices = [start]
+            cells = []
+            previous, current = start, following
+            while edge(previous, current) not in used:
+                key = edge(previous, current)
+                used.add(key)
+                cells.append(contacts[key])
+                vertices.append(current)
+                if current in stops:
+                    break
+                first, second = links[current]
+                previous, current = current, second if previous == first else first
+            points = np.array([mesh.vertices[vertex] for vertex in vertices], dtype=np.float64)
+            norms = np.linalg.norm(points, axis=1, keepdims=True)
+            if not np.isfinite(norms).all() or np.any(norms == 0):
+                raise ValueError("Invalid contact vertex coordinates")
+            points /= norms
+            chord = np.linalg.norm(np.diff(points, axis=0), axis=1)
+            lengths = 2 * radius_km * np.arcsin(np.minimum(chord / 2, 1))
+            paths.append(
+                BoundaryPath(
+                    pair(start, following), tuple(vertices), tuple(cells), tuple(lengths.tolist())
+                )
+            )
+    return paths
 
 
 @dataclass(frozen=True)

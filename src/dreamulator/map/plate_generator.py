@@ -46,9 +46,11 @@ from .models import (
     TectonicPlate,
 )
 from .pipeline_types import lonlat_to_xyz
+from .terrain_source_export import capture_source_field
 
 if TYPE_CHECKING:
     from .pipeline_types import TerrainPipelineConfig
+    from .tectonic_initialization import InitialTectonics
 
 logger = logging.getLogger(__name__)
 
@@ -1086,6 +1088,26 @@ def _restore_ocean_microplates(
     return cell_map, added
 
 
+def plate_area_targets(
+    config: TerrainPipelineConfig, count: int, rng: np.random.Generator
+) -> np.ndarray:
+    """Return ranked area fractions before discretization or microplate carving."""
+    empirical = config.plate_area_target_shares
+    if empirical:
+        weights = _resample_area_targets(list(empirical), count)
+    else:
+        ranks = np.arange(1, count + 1, dtype=np.float64)
+        weights = ranks ** (-max(0.0, float(config.plate_area_power_law)))
+    scatter = max(0.0, float(config.plate_area_scatter))
+    if scatter > 0.0 and not empirical:
+        # The empirical table already carries the observed scatter; perturbing
+        # it would defeat matching the reference distribution.
+        weights = weights * rng.lognormal(0.0, scatter, size=count)
+    targets = weights / weights.sum()
+    order = np.argsort(-targets)
+    return np.asarray(targets[order])
+
+
 def generate_plate_roster(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
@@ -1120,20 +1142,7 @@ def generate_plate_roster(
     xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
     xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
 
-    empirical = config.plate_area_target_shares
-    if empirical:
-        weights = _resample_area_targets(list(empirical), count)
-    else:
-        ranks = np.arange(1, count + 1, dtype=np.float64)
-        weights = ranks ** (-max(0.0, float(config.plate_area_power_law)))
-    scatter = max(0.0, float(config.plate_area_scatter))
-    if scatter > 0.0 and not empirical:
-        # The empirical table already carries the observed scatter; perturbing
-        # it would defeat matching the reference distribution.
-        weights = weights * rng.lognormal(0.0, scatter, size=count)
-    targets = weights / weights.sum()
-    order = np.argsort(-targets)
-    targets = targets[order]
+    targets = plate_area_targets(config, count, rng)
 
     owner = np.full(n, -1, dtype=np.int64)
 
@@ -1360,8 +1369,20 @@ def select_geography_seeds(
                 interior[i] = False
                 break
 
-    min_size = max(1, int(n * 0.005))
     comps = _connected_components(mesh, mask) + _connected_components(mesh, ~mask)
+    return geography_seed_indices(xyz, field, interior, comps, num_plates)
+
+
+def geography_seed_indices(
+    xyz: np.ndarray,
+    field: np.ndarray,
+    interior: np.ndarray,
+    comps: list[list[int]],
+    num_plates: int,
+) -> list[int]:
+    """Choose interior anchors from connected regions on equal-area probes."""
+    n = len(xyz)
+    min_size = max(1, int(n * 0.005))
     comps = [c for c in comps if len(c) >= min_size]
     comps.sort(key=len, reverse=True)
 
@@ -1779,6 +1800,7 @@ def _star_nucleus_field(
     amplitudes: np.ndarray,
     phases: np.ndarray,
     radius_cap: float,
+    clipped: np.ndarray | None = None,
 ) -> np.ndarray:
     """One hemisphere-local Fourier-star field for a compound nucleus."""
     active = xyz @ center > 1e-9
@@ -1790,6 +1812,8 @@ def _star_nucleus_field(
     log_radius = _fourier_log_radius(angle, amplitudes, phases)
     raw = radius0 * np.exp(np.clip(log_radius, -0.9, 0.9))
     group = np.minimum(raw, radius_cap)
+    if clipped is not None:
+        clipped[active] = raw > radius_cap
     field = np.full(len(xyz), -np.inf)
     field[active] = 1.0 - radius / np.maximum(group, 1e-9)
     return field
@@ -1805,21 +1829,52 @@ def _select_continent_seeds(
     sampling: dict[str, object] | None,
 ) -> list[int]:
     """Select continent nuclei according to the configured sampling policy."""
-    n = mesh.num_cells
-    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    return continent_seed_indices(
+        mesh.cell_xyz,
+        rng,
+        count,
+        strategy=strategy,
+        farthest_jitter=farthest_jitter,
+        sampling=sampling,
+    )
+
+
+def continent_seed_spacing(sampling: dict[str, object] | None) -> tuple[float, float, int]:
+    """Return angular separation and cluster limits for the random nucleus policy."""
+    options = (sampling or {}).get("random")
+    config = options if isinstance(options, dict) else {}
+    return (
+        max(0.0, float(config.get("min_separation_deg", 50.0))),
+        max(0.0, float(config.get("cluster_radius_deg", 60.0))),
+        max(1, int(config.get("max_cluster_seeds", 2))),
+    )
+
+
+def continent_seed_indices(
+    points_xyz: np.ndarray,
+    rng: np.random.Generator,
+    count: int,
+    *,
+    strategy: str,
+    farthest_jitter: float,
+    sampling: dict[str, object] | None,
+) -> list[int]:
+    """Select nuclei from either solver centres or independent spherical probes."""
+    xyz = np.asarray(points_xyz, dtype=np.float64)
+    if xyz.ndim != 2 or xyz.shape[1] != 3 or not 1 <= count <= len(xyz):
+        raise ValueError("Expected enough three-dimensional candidates for the nuclei")
+    if not np.all(np.isfinite(xyz)) or np.any(np.linalg.norm(xyz, axis=1) < 1e-12):
+        raise ValueError("Expected finite nonzero directions")
+    n = len(xyz)
     xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
     policy = sampling or {}
     if strategy == "random":
-        cfg = policy.get("random")
-        cfg = cfg if isinstance(cfg, dict) else {}
         # Constrained by default: the unconstrained draw lets several nuclei
         # share one hemisphere and produces a supercontinent.  An explicit
         # zero disables either guard.
-        min_sep_deg = max(0.0, float(cfg.get("min_separation_deg", 50.0)))
+        min_sep_deg, cluster_radius_deg, max_cluster_seeds = continent_seed_spacing(policy)
         min_dot = math.cos(math.radians(min_sep_deg))
-        cluster_radius_deg = max(0.0, float(cfg.get("cluster_radius_deg", 60.0)))
         cluster_dot = math.cos(math.radians(cluster_radius_deg))
-        max_cluster_seeds = max(1, int(cfg.get("max_cluster_seeds", 2)))
         max_attempts = max(1000, count * 1000)
         chosen: list[int] = []
         for _ in range(max_attempts):
@@ -1884,6 +1939,28 @@ def _select_continent_seeds(
     return seeds
 
 
+def _nucleus_frame(
+    centre: np.ndarray, rng: np.random.Generator, aspect_min: float, aspect_max: float
+) -> tuple[np.ndarray, np.ndarray, float]:
+    helper = np.array([0.0, 1.0, 0.0]) if abs(centre[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    axis_u = np.cross(centre, helper)
+    axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
+    axis_v = np.cross(centre, axis_u)
+    rot = float(rng.uniform(0.0, 2.0 * math.pi))
+    cos_r, sin_r = math.cos(rot), math.sin(rot)
+    axis_u, axis_v = (
+        axis_u * cos_r + axis_v * sin_r,
+        -axis_u * sin_r + axis_v * cos_r,
+    )
+    aspect = math.exp(
+        rng.uniform(
+            math.log(max(1.0, float(aspect_min))),
+            math.log(max(1.0, float(aspect_max))),
+        )
+    )
+    return axis_u, axis_v, aspect
+
+
 def _compound_nucleus_field(
     radius_km: float,
     xyz: np.ndarray,
@@ -1912,6 +1989,8 @@ def _compound_nucleus_field(
     lobe_strength_max: float,
     subcore_count: int,
     subcore_radius: float,
+    fields: dict[str, np.ndarray] | None = None,
+    name: str = "",
 ) -> tuple[np.ndarray, list[tuple[np.ndarray, float]]]:
     """Build one compound land nucleus (primary star + outer lobes + subcores).
 
@@ -1921,22 +2000,7 @@ def _compound_nucleus_field(
     """
     from .noise_kernels import fbm_on_points
 
-    helper = np.array([0.0, 1.0, 0.0]) if abs(centre[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
-    axis_u = np.cross(centre, helper)
-    axis_u /= max(float(np.linalg.norm(axis_u)), 1e-12)
-    axis_v = np.cross(centre, axis_u)
-    rot = float(rng.uniform(0.0, 2.0 * math.pi))
-    cos_r, sin_r = math.cos(rot), math.sin(rot)
-    axis_u, axis_v = (
-        axis_u * cos_r + axis_v * sin_r,
-        -axis_u * sin_r + axis_v * cos_r,
-    )
-    aspect = math.exp(
-        rng.uniform(
-            math.log(max(1.0, float(aspect_min))),
-            math.log(max(1.0, float(aspect_max))),
-        )
-    )
+    axis_u, axis_v, aspect = _nucleus_frame(centre, rng, aspect_min, aspect_max)
     amplitudes = np.empty(harmonics, dtype=np.float64)
     amplitudes[0] = rng.normal(0.0, 0.08 + 0.08 * elongation)
     if harmonics > 1:
@@ -1994,6 +2058,11 @@ def _compound_nucleus_field(
     out = out + _local_nucleus_warp(
         radius_km, xyz, radius0, rng, local_warp_amplitude, local_warp_scale_factor
     )
+    if fields is not None:
+        capture_source_field(fields, f"{name}_score", out)
+        capture_source_field(
+            fields, f"{name}_clip_mask", (raw_radius > radius_cap) & np.isfinite(out)
+        )
 
     subs: list[tuple[np.ndarray, float]] = []
     for _ in range(max(0, subcore_count)):
@@ -2003,7 +2072,7 @@ def _compound_nucleus_field(
         sub_center /= max(float(np.linalg.norm(sub_center)), 1e-12)
         subs.append((sub_center, max(0.02, subcore_radius * radius0)))
 
-    for _ in range(max(0, lobe_count)):
+    for lobe_index in range(max(0, lobe_count)):
         theta = float(rng.uniform(0.0, 2.0 * math.pi))
         offset = radius0 * float(rng.uniform(lobe_offset_min, lobe_offset_max))
         lobe_center = centre + (axis_u * math.cos(theta) + axis_v * math.sin(theta)) * offset
@@ -2033,6 +2102,7 @@ def _compound_nucleus_field(
         )
         lobe_nearest = float(np.arccos(lobe_dots).min()) if lobe_dots.size else math.pi
         lobe_cap = 0.45 * lobe_nearest / lobe_aspect
+        clipped = np.zeros(len(xyz), dtype=bool) if fields is not None else None
         lobe_field = _star_nucleus_field(
             xyz,
             lobe_center,
@@ -2043,6 +2113,7 @@ def _compound_nucleus_field(
             lobe_amps,
             lobe_phases,
             lobe_cap,
+            clipped,
         )
         strength = float(rng.uniform(lobe_strength_min, lobe_strength_max))
         lobe_field = strength * lobe_field + _local_nucleus_warp(
@@ -2053,6 +2124,9 @@ def _compound_nucleus_field(
             local_warp_amplitude * 1.5,
             local_warp_scale_factor,
         )
+        if clipped is not None:
+            capture_source_field(fields, f"{name}.lobe_{lobe_index}_score", lobe_field)
+            capture_source_field(fields, f"{name}.lobe_{lobe_index}_clip_mask", clipped)
         out = np.maximum(out, lobe_field)
     return out, subs
 
@@ -2109,6 +2183,7 @@ def _assign_nucleus_thickness_crust(
     edge_warp_scale_km: float,
     coast_meander: float = 0.0,
     coast_meander_scale_km: float = 1500.0,
+    fields: dict[str, np.ndarray] | None = None,
 ) -> None:
     """Assign crust from one continuous, nucleated thickness field.
 
@@ -2201,6 +2276,8 @@ def _assign_nucleus_thickness_crust(
             lobe_strength_max=float(nucleus_satellite_strength_max),
             subcore_count=max(0, int(nucleus_subcore_count)),
             subcore_radius=float(nucleus_subcore_radius),
+            fields=fields,
+            name=f"plates.nucleus_{ci}",
         )
         subcore_centers.extend(subs)
         field = np.maximum(field, nucleus_field)
@@ -2221,7 +2298,7 @@ def _assign_nucleus_thickness_crust(
     micro_max = max(micro_min, int(microcontinent_max))
     micro_count = int(rng.integers(micro_min, micro_max + 1)) if micro_max > 0 else 0
     micro_centers: list[np.ndarray] = []
-    for _ in range(micro_count):
+    for micro_index in range(micro_count):
         area_fraction = float(
             rng.uniform(
                 max(1e-5, float(microcontinent_area_min)),
@@ -2276,11 +2353,14 @@ def _assign_nucleus_thickness_crust(
             lobe_strength_max=float(nucleus_satellite_strength_max),
             subcore_count=max(0, int(nucleus_subcore_count)),
             subcore_radius=float(nucleus_subcore_radius),
+            fields=fields,
+            name=f"plates.micro_{micro_index}",
         )
         subcore_centers.extend(subs)
         field = np.maximum(field, micro_field)
         micro_centers.append(micro_center)
 
+    capture_source_field(fields, "plates.union_score", field)
     # Low-frequency warp and 300 km detail roughen the union contour.
     if edge_warp > 0.0:
         warp = fbm_on_points(
@@ -2350,6 +2430,9 @@ def _assign_nucleus_thickness_crust(
     continental = field >= threshold
     if not bool(continental.any()):
         continental[order[0]] = True
+    capture_source_field(fields, "plates.threshold_mask", continental)
+    if fields is not None:
+        capture_source_field(fields, "plates.threshold_margin_score", field - threshold)
 
     high = float(field[continental].max())
     span = max(high - threshold, 1e-9)
@@ -3335,6 +3418,7 @@ def assign_crust_types(
     nucleus_edge_warp_scale_km: float = 600.0,
     nucleus_coast_meander: float = 0.0,
     nucleus_coast_meander_scale_km: float = 1500.0,
+    fields: dict[str, np.ndarray] | None = None,
 ) -> None:
     """Assign crust types to cells based on their plate.
 
@@ -3443,7 +3527,10 @@ def assign_crust_types(
             max(1, int(random_cfg.get("resample_attempts", 6))) if max_largest_share > 0.0 else 1
         )
         for attempt in range(resample_attempts):
-            _assign_nucleus_thickness_crust(mesh, rng, fraction, **nucleus_kwargs)
+            attempt_fields: dict[str, np.ndarray] | None = {} if fields is not None else None
+            _assign_nucleus_thickness_crust(
+                mesh, rng, fraction, fields=attempt_fields, **nucleus_kwargs
+            )
             if max_largest_share <= 0.0:
                 break
             continental_mask = np.array(
@@ -3464,6 +3551,8 @@ def assign_crust_types(
                 100.0 * largest_share,
                 100.0 * max_largest_share,
             )
+        if fields is not None and attempt_fields is not None:
+            fields.update(attempt_fields)
         return
 
     if continent_seeding_enabled:
@@ -3988,7 +4077,18 @@ def assign_euler_poles(
 
 _PLATE_ALGORITHMS: dict[str, str] = {
     "cortial2019": "cortial2019",
+    "material": "material",
 }
+
+
+def uses_material_plates(config: TerrainPipelineConfig) -> bool:
+    """Authored coasts and time evolution still use their native moving-cell solver."""
+    return (
+        config.plate_algorithm == "material"
+        and config.geography is None
+        and config.tectonic_mode == "quick"
+        and config.num_plates >= 4
+    )
 
 
 def _generate_cortial2019(
@@ -3996,9 +4096,10 @@ def _generate_cortial2019(
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,
+    fields: dict[str, np.ndarray] | None = None,
 ) -> tuple[list[TectonicPlate], dict[int, str]]:
     """Cortial et al. (2019) §3 — Poisson-disc + spherical Voronoi."""
-    return _generate_plates_impl(mesh, config, raster_bias=raster_bias)
+    return _generate_plates_impl(mesh, config, raster_bias=raster_bias, fields=fields)
 
 
 def generate_plates(
@@ -4006,6 +4107,7 @@ def generate_plates(
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,
+    fields: dict[str, np.ndarray] | None = None,
 ) -> tuple[list[TectonicPlate], dict[int, str]]:
     """Generate tectonic plates on the spherical CVT mesh.
 
@@ -4024,14 +4126,31 @@ def generate_plates(
     Returns:
         Tuple of (list of TectonicPlate, cell_id → plate_id mapping).
     """
+    plates, mapping, _ = generate_plate_state(mesh, config, raster_bias=raster_bias, fields=fields)
+    return plates, mapping
+
+
+def generate_plate_state(
+    mesh: CVTMesh,
+    config: TerrainPipelineConfig,
+    *,
+    raster_bias: np.ndarray | None = None,
+    fields: dict[str, np.ndarray] | None = None,
+) -> tuple[list[TectonicPlate], dict[int, str], InitialTectonics | None]:
+    """Preserve the surface model alongside its solver-grid projection when available."""
     algo = config.plate_algorithm
     if algo not in _PLATE_ALGORITHMS:
         raise ValueError(
             f"Unknown plate algorithm '{algo}'. Available: {sorted(_PLATE_ALGORITHMS.keys())}"
         )
-    if algo == "cortial2019":
-        return _generate_cortial2019(mesh, config, raster_bias=raster_bias)
-    raise ValueError(f"Plate algorithm '{algo}' not implemented")  # unreachable
+    if uses_material_plates(config):
+        from .tectonic_initialization import initialize_tectonics
+
+        state = initialize_tectonics(config, mesh.cell_xyz)
+        plates, mapping = state.assign(mesh)
+        return plates, mapping, state
+    plates, mapping = _generate_cortial2019(mesh, config, raster_bias=raster_bias, fields=fields)
+    return plates, mapping, None
 
 
 def _expand_plate_seeds(
@@ -4379,11 +4498,31 @@ def _carve_rift_margins(
     return changed
 
 
+def _capture_crust(
+    mesh: CVTMesh, mapping: dict[int, str], fields: dict[str, np.ndarray], stage: str
+) -> None:
+    prefix = f"plates.{stage}"
+    capture_source_field(
+        fields,
+        f"{prefix}_mask",
+        np.array([cell.crust_type == "continental" for cell in mesh.cells]),
+    )
+    capture_source_field(
+        fields, f"{prefix}_plate_id", np.array([mapping.get(cell.id, "") for cell in mesh.cells])
+    )
+    capture_source_field(
+        fields,
+        f"{prefix}_thickness_km",
+        np.array([cell.crust_thickness_km for cell in mesh.cells], dtype=float),
+    )
+
+
 def _generate_plates_impl(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,
+    fields: dict[str, np.ndarray] | None = None,
 ) -> tuple[list[TectonicPlate], dict[int, str]]:
     """Internal implementation — Cortial 2019 Voronoi partition."""
     rng = np.random.default_rng(config.seed + 1)
@@ -4539,7 +4678,10 @@ def _generate_plates_impl(
             nucleus_edge_warp_scale_km=config.crust_nucleus_edge_warp_scale_km,
             nucleus_coast_meander=config.crust_nucleus_coast_meander,
             nucleus_coast_meander_scale_km=config.crust_nucleus_coast_meander_scale_km,
+            fields=fields,
         )
+        if fields is not None:
+            _capture_crust(mesh, cell_plate_map, fields, "assigned")
         if config.plate_passive_margin_width_km > 0.0:
             cell_plate_map, _mar = _create_passive_margin_buffers(
                 mesh,
@@ -4612,6 +4754,8 @@ def _generate_plates_impl(
             cell_plate_map,
             float(config.plate_micro_min_aspect),
         )
+    if fields is not None:
+        _capture_crust(mesh, cell_plate_map, fields, "before_cleanup")
     if coast is None and config.continent_min_area_fraction > 0.0:
         removed_fragments = _cleanup_small_continental_fragments(
             mesh, float(config.continent_min_area_fraction)
@@ -4638,8 +4782,12 @@ def _generate_plates_impl(
         toroidal_amp=toroidal_amp,
         omega_fit=kinematics.omega_fit if kinematics is not None else None,
     )
+    if fields is not None:
+        _capture_crust(mesh, cell_plate_map, fields, "before_rift")
     if config.crust_rift_margins:
         _carve_rift_margins(mesh, cell_plate_map, plates, config)
+    if fields is not None:
+        _capture_crust(mesh, cell_plate_map, fields, "after_rift")
 
     for plate in plates:
         n_cont = sum(1 for c in plate.cell_ids if mesh.cells[c].crust_type == "continental")

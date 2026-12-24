@@ -7,7 +7,7 @@ their margins independent of the current plate partition.  It records what the
 terrain and history layers need without moving crust:
 
 * connected continental blocks with stable ids (major blocks only);
-* craton cores (continental cells far from their own coast);
+* craton cores (inherited material if supplied, otherwise a distance proxy);
 * passive vs active margins (active = a coast cell within a few hundred km of a
   convergent/transform plate boundary).
 
@@ -114,6 +114,7 @@ def build_continent_framework(
     craton_core_km: float = 300.0,
     min_area_km2: float = 1.0e6,
     land_mask: np.ndarray | None = None,
+    craton_mask: np.ndarray | None = None,
 ) -> ContinentFramework:
     """Build continent blocks, cratons and margin classes for *mesh*.
 
@@ -121,6 +122,8 @@ def build_continent_framework(
     ``boundary_type`` (the geological boundary stage).  Margin classification
     only distinguishes passive coasts from active ones (convergent/transform
     boundary nearby); ages and rift provenance belong to the history layer.
+    An explicit boolean craton mask describes continental material, not land
+    above sea level. It replaces the distance proxy even for submerged cores.
     """
     n = mesh.num_cells
     continental = np.array([c.crust_type == "continental" for c in mesh.cells])
@@ -142,14 +145,22 @@ def build_continent_framework(
     active_dist = _bfs_distance(
         mesh, active_boundary, np.ones(n, dtype=bool), step_km, active_margin_km
     )
-    craton_dist = _bfs_distance(mesh, coast, continental, step_km, craton_core_km)
+    if craton_mask is None:
+        craton_dist = _bfs_distance(mesh, coast, continental, step_km, craton_core_km)
+        core = continental & (craton_dist > craton_core_km)
+    else:
+        core = np.asarray(craton_mask)
+        if core.shape != (n,) or core.dtype != np.bool_:
+            raise ValueError("craton_mask must have one boolean per mesh cell")
+        if np.any(core & ~continental):
+            raise ValueError("craton_mask must be confined to continental crust")
 
     margin = np.full(n, MARGIN_NONE, dtype=np.int8)
     margin[coast & (active_dist <= active_margin_km)] = MARGIN_ACTIVE
     margin[coast & (active_dist > active_margin_km)] = MARGIN_PASSIVE
 
     continent_id = np.full(n, -1, dtype=np.int32)
-    craton_code = (continental & (craton_dist > craton_core_km)).astype(np.int8)
+    craton_code = core.astype(np.int8)
     continents: list[Continent] = []
     next_id = 0
     for comp in _components(mesh, land):

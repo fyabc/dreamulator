@@ -289,6 +289,14 @@ def _resolve_tectonic_mode(config: TerrainPipelineConfig) -> str:
     return mode
 
 
+def occupied_plates(plates: list[TectonicPlate], active_ids: set[str]) -> list[TectonicPlate]:
+    """Discard dissolved bodies before their identifiers can be reused."""
+    active = [plate for plate in plates if plate.id in active_ids]
+    if len(active) != len(active_ids) or {plate.id for plate in active} != active_ids:
+        raise ValueError("Each occupied plate must have exactly one motion record")
+    return active
+
+
 def run_tectonic_evolution(
     mesh: CVTMesh,
     plates: list[TectonicPlate],
@@ -355,6 +363,14 @@ def run_tectonic_evolution(
             f"Unknown tectonic algorithm '{algo}'. Available: {sorted(_TECTONIC_ALGORITHMS.keys())}"
         )
     mode = _resolve_tectonic_mode(config)
+    from .plate_generator import uses_material_plates
+
+    if uses_material_plates(config):
+        cell_map = {cell_id: plate.id for plate in plates for cell_id in plate.cell_ids}
+        _seed_initial_boundary_state(
+            mesh, cell_map, plates, config.initial_boundary_age_my, config.radius_km
+        )
+        return plates, cell_map
     plates_out, cell_map, plate_weight, arc_state = _evolve_cortial2019(
         mesh,
         plates,
@@ -543,8 +559,9 @@ def run_tectonic_evolution(
     # plates.  Restore them on the final map, after all geometry changes, and
     # create their plate records from the donor's Euler pole.  Doing this in
     # the plate stage alone loses them to later shaping and cleanup.
+    active_ids = set(cell_map.values())
+    plates_out = occupied_plates(plates_out, active_ids)
     if getattr(config, "plate_micro_restore", False) and len(plates_out) < int(config.num_plates):
-        old_ids = set(cell_map.values())
         cell_map, _restored = _restore_ocean_microplates(
             mesh,
             cell_map,
@@ -556,7 +573,7 @@ def run_tectonic_evolution(
             target_aspect=float(config.plate_micro_restore_aspect),
         )
         by_id = {plate.id: plate for plate in plates_out}
-        for new_id in sorted(set(cell_map.values()) - old_ids):
+        for new_id in sorted(set(cell_map.values()) - active_ids):
             votes: Counter[str] = Counter()
             for cid, pid in cell_map.items():
                 if pid != new_id:
@@ -604,16 +621,13 @@ def run_tectonic_evolution(
         first_cell[pid] = min(first_cell.get(pid, cid), cid)
     order = sorted(areas, key=lambda pid: (-areas[pid], first_cell[pid]))
     rename = {pid: f"plate_{i:03d}" for i, pid in enumerate(order)}
+    plates_out = occupied_plates(plates_out, set(rename))
     if any(old != new for old, new in rename.items()):
         cell_map = {cid: rename[pid] for cid, pid in cell_map.items()}
         for plate in plates_out:
-            plate.id = rename.get(plate.id, plate.id)
+            plate.id = rename[plate.id]
         plates_out.sort(key=lambda plate: plate.id)
     _rebuild_plate_cells(mesh, cell_map, plates_out)
-    # Continental repair can dissolve a plate that lived entirely inside one
-    # continent.  Drop empty entries so the boundary stage and export never
-    # see a plate with no cells.
-    plates_out = [plate for plate in plates_out if plate.cell_ids]
     return plates_out, cell_map
 
 
@@ -2404,6 +2418,7 @@ def _shape_boundary_segments(
                 )
                 d2 = ((pts[:, None, :] - pts[None, :, :]) ** 2).sum(-1)
                 i, j = np.unravel_index(int(np.argmax(d2)), d2.shape)
+                start_id, end_id = sub_seg[i], sub_seg[j]
                 e0, e1 = pts[i], pts[j]
                 chord = float(np.sqrt(d2[i, j]))
                 if chord < 0.1:
@@ -2550,10 +2565,14 @@ def _shape_boundary_segments(
                 for cid in band:
                     if cell_map.get(cid) not in (pa, pb):
                         continue
-                    p = np.array([mesh.cells[cid].x, mesh.cells[cid].y, mesh.cells[cid].z])
-                    rel = p - e0
-                    t = float(np.clip((rel @ t3) / chord, 0.0, 1.0))
-                    h = float(rel @ n)  # perpendicular offset, + toward pb
+                    if cid in (start_id, end_id):
+                        t = 0.0 if cid == start_id else 1.0
+                        h = 0.0
+                    else:
+                        cell = mesh.cells[cid]
+                        rel = np.array([cell.x, cell.y, cell.z]) - e0
+                        t = float(np.clip((rel @ t3) / chord, 0.0, 1.0))
+                        h = float(rel @ n)
                     wobble = wobble_amp * (
                         0.65 * np.sin(2.0 * np.pi * cycles_lo * t + phase_lo)
                         + 0.35 * np.sin(2.0 * np.pi * cycles_hi * t + phase_hi)

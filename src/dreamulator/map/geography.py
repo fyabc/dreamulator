@@ -413,6 +413,22 @@ def build_land_bias_field(
     px = np.fromiter((c.x for c in mesh.cells), dtype=np.float64, count=n)
     py = np.fromiter((c.y for c in mesh.cells), dtype=np.float64, count=n)
     pz = np.fromiter((c.z for c in mesh.cells), dtype=np.float64, count=n)
+    north = py
+    if spec.hemisphere_land_bias != 0.0:
+        north = np.sin(np.fromiter((np.radians(c.lat) for c in mesh.cells), dtype=float, count=n))
+    return _land_bias(px, py, pz, north, spec, raster_bias, noise_seed)
+
+
+def _land_bias(
+    px: np.ndarray,
+    py: np.ndarray,
+    pz: np.ndarray,
+    north: np.ndarray,
+    spec: GeographySpec,
+    raster_bias: np.ndarray | None,
+    noise_seed: int | None,
+) -> np.ndarray:
+    n = len(px)
 
     # Feature-roughening noise (computed once, shared across features) — only
     # when a seed is given and at least one feature declares noise_amplitude.
@@ -436,8 +452,7 @@ def build_land_bias_field(
         field += _feature_contribution(px, py, pz, feature, noise)
 
     if spec.hemisphere_land_bias != 0.0:
-        lat_rad = np.fromiter((np.radians(c.lat) for c in mesh.cells), dtype=np.float64, count=n)
-        field += spec.hemisphere_land_bias * np.sin(lat_rad)
+        field += spec.hemisphere_land_bias * north
 
     if raster_bias is not None and spec.raster_weight != 0.0:
         field += spec.raster_weight * raster_bias
@@ -541,6 +556,58 @@ def build_elevation_pins_at_xyz(
 # ---------------------------------------------------------------------------
 
 
+def _land_score(
+    px: np.ndarray,
+    py: np.ndarray,
+    pz: np.ndarray,
+    field: np.ndarray,
+    seed: int,
+    weight: float,
+) -> np.ndarray:
+    from .noise_kernels import fbm_on_points
+
+    noise = fbm_on_points(
+        px,
+        py,
+        pz,
+        int(seed) + _GEOGRAPHY_NOISE_SEED_OFFSET,
+        octaves=5,
+        lacunarity=2.5,
+        persistence=0.5,
+        base_freq=2.0,
+    )
+    return np.asarray(weight * field + (1.0 - weight) * noise)
+
+
+def plate_geography_at_xyz(
+    xyz: np.ndarray, config: TerrainPipelineConfig, *, raster_bias: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return plate-only author bias and unthresholded crust score at arbitrary unit vectors."""
+    points = np.asarray(xyz, dtype=float)
+    if (
+        points.ndim != 2
+        or points.shape[1] != 3
+        or not np.allclose(np.linalg.norm(points, axis=1), 1, rtol=0, atol=1e-7)
+    ):
+        raise ValueError("Expected unit vectors in three dimensions")
+    if config.geography is None:
+        raise ValueError("Plate geography requires an authored spec")
+    if raster_bias is not None and raster_bias.shape != (len(points),):
+        raise ValueError("Expected one raster bias per point")
+    px, py, pz = np.ascontiguousarray(points.T)
+    field = _land_bias(
+        px,
+        py,
+        pz,
+        py,
+        config.geography.plate_view(),
+        raster_bias,
+        feature_noise_seed(int(config.seed)),
+    )
+    weight = float(np.clip(config.anchor_weight, 0.0, 1.0))
+    return field, _land_score(px, py, pz, field, config.seed, weight)
+
+
 def compute_geography_land_mask(
     mesh: CVTMesh,
     config: TerrainPipelineConfig,
@@ -561,8 +628,6 @@ def compute_geography_land_mask(
     The caller must guarantee a geography spec is present (``config.geography``
     is not None and has features or a raster).
     """
-    from .noise_kernels import fbm_on_points
-
     spec = config.geography
     assert spec is not None, "compute_geography_land_mask requires config.geography"
 
@@ -579,19 +644,7 @@ def compute_geography_land_mask(
     px = np.fromiter((c.x for c in mesh.cells), dtype=np.float64, count=n)
     py = np.fromiter((c.y for c in mesh.cells), dtype=np.float64, count=n)
     pz = np.fromiter((c.z for c in mesh.cells), dtype=np.float64, count=n)
-    noise_seed = int(config.seed) + _GEOGRAPHY_NOISE_SEED_OFFSET
-    fbm = fbm_on_points(
-        px,
-        py,
-        pz,
-        noise_seed,
-        octaves=5,
-        lacunarity=2.5,
-        persistence=0.5,
-        base_freq=2.0,
-    )
-
-    score = weight * field + (1.0 - weight) * fbm
+    score = _land_score(px, py, pz, field, config.seed, weight)
 
     n_land = int(round(target_fraction * n))
     n_land = min(max(n_land, 0), n)

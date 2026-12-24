@@ -344,12 +344,20 @@ class SphericalC1Field:
         return self.evaluate_located(ids, b, ids.shape)
 
     def evaluate_located(
-        self, ids: np.ndarray, b: np.ndarray, shape: tuple[int, ...]
+        self,
+        ids: np.ndarray,
+        b: np.ndarray,
+        shape: tuple[int, ...],
+        *,
+        bound_edge_values: bool = False,
     ) -> np.ndarray:
         """Evaluate at points already located by ``self.linear.locate``.
 
         Callers that need the face ids (e.g. per-face clipping) would otherwise
-        pay for a second spherical locate over every pixel.
+        pay for a second spherical locate over every pixel. The optional edge
+        limiter restricts the outer cubic of each subtriangle to its endpoint
+        range before per-face clipping. It preserves values across shared edges,
+        not the unbounded interpolant's derivative continuity.
         """
         ids, b = np.asarray(ids).reshape(-1), np.asarray(b).reshape(-1, 3)
         points, faces = self.linear.points, self.linear.faces[ids]
@@ -413,6 +421,26 @@ class SphericalC1Field:
             + 3 * b3 * b4**2 * c0012
             + b4**3 * c0003
         )
+        if bound_edge_values:
+            edge_value = (
+                b1**3 * c3000
+                + 3 * b1**2 * b2 * c2100
+                + 3 * b1**2 * b3 * c2010
+                + 3 * b1 * b2**2 * c1200
+                + 3 * b1 * b3**2 * c1020
+                + b2**3 * c0300
+                + 3 * b2**2 * b3 * c0210
+                + 3 * b2 * b3**2 * c0120
+                + b3**3 * c0030
+            )
+            opposite = np.argmin(b, axis=1)
+            index = np.arange(len(b))
+            left = f[index, (opposite + 1) % 3]
+            right = f[index, (opposite + 2) % 3]
+            weight = (b1 + b2 + b3) ** 3
+            lower = weight * np.minimum(left, right)
+            upper = weight * np.maximum(left, right)
+            value += np.clip(edge_value, lower, upper) - edge_value
         return np.asarray(value).reshape((*shape, *self.linear.values.shape[1:]))
 
 
@@ -433,6 +461,68 @@ class SphericalCoastGeometry:
         centres /= np.linalg.norm(centres, axis=1, keepdims=True)
         self._tree = cKDTree(centres)
         self._half_max = float(self._angles.max() / 2)
+
+    def nearest_feet(
+        self, xyz: np.ndarray, *, tolerance_rad: float, maximum_km: float | None = None
+    ) -> tuple[np.ndarray, SphericalProjection]:
+        """Return all nearest finite arcs per flattened query, including shared endpoints.
+
+        A missing row has no foot within range. A nonunique foot on a single arc
+        has an undefined fraction. Endpoint distances use chords even at tiny angles.
+        """
+        points = np.asarray(xyz, dtype=np.float64)
+        if points.ndim < 1 or points.shape[-1] != 3 or not np.isfinite(points).all():
+            raise ValueError("query points must be finite unit vectors")
+        points = points.reshape(-1, 3)
+        lengths = np.linalg.norm(points, axis=1, keepdims=True)
+        if not np.allclose(lengths, 1, rtol=0, atol=1e-7):
+            raise ValueError("query points must be unit vectors")
+        if not np.isfinite(tolerance_rad) or tolerance_rad < 0:
+            raise ValueError("angular tolerance must be finite and nonnegative")
+        if maximum_km is not None and (not np.isfinite(maximum_km) or maximum_km < 0):
+            raise ValueError("maximum distance must be finite and nonnegative")
+        limit = np.pi if maximum_km is None else maximum_km / self.radius_km
+        points = points / lengths
+        pieces: list[tuple[np.ndarray, ...]] = []
+        for start in range(0, len(points), 2048):
+            queries = points[start : start + 2048]
+            chord = self._tree.query(queries)[0]
+            bound = np.minimum(2 * np.arcsin(np.minimum(1, chord / 2)), limit)
+            reach = np.minimum(np.pi, bound + self._half_max + tolerance_rad)
+            groups = self._tree.query_ball_point(queries, 2 * np.sin(reach / 2) + 1e-14)
+            rows = np.repeat(np.arange(len(queries)), [len(group) for group in groups])
+            if not len(rows):
+                continue
+            ids = np.concatenate(groups).astype(np.int64)
+            query = queries[rows]
+            arcs = self.geometry.segments[ids]
+            cosine = np.einsum("ij,ij->i", query, arcs[:, 0])
+            sine = np.einsum("ij,ij->i", query, self._tangent[ids])
+            side = np.einsum("ij,ij->i", query, self._normal[ids])
+            along = np.arctan2(sine, cosine)
+            interior = (along > tolerance_rad) & (along < self._angles[ids] - tolerance_rad)
+            ends = 2 * np.arcsin(np.minimum(1, np.linalg.norm(query[:, None] - arcs, axis=2) / 2))
+            distance = np.where(
+                interior, np.arctan2(abs(side), np.hypot(cosine, sine)), ends.min(axis=1)
+            )
+            fraction = np.where(interior, along / self._angles[ids], ends.argmin(axis=1))
+            ambiguous = (~interior & (abs(ends[:, 0] - ends[:, 1]) <= tolerance_rad)) | (
+                np.hypot(cosine, sine) <= tolerance_rad
+            )
+            fraction[ambiguous] = np.nan
+            best = np.full(len(queries), np.inf)
+            np.minimum.at(best, rows, distance)
+            keep = (best[rows] <= limit) & (distance <= best[rows] + tolerance_rad)
+            pieces.append(
+                (rows[keep] + start, ids[keep], fraction[keep], distance[keep], side[keep])
+            )
+        if not pieces:
+            empty = np.empty(0, dtype=np.int64)
+            return empty, SphericalProjection(empty, np.empty(0), np.empty(0), np.empty(0))
+        row, index, fraction, distance, side = (
+            np.concatenate(group) for group in zip(*pieces, strict=True)
+        )
+        return row, SphericalProjection(index, fraction, distance, np.sign(side))
 
     def _pair_distances(self, q: np.ndarray, indices: np.ndarray) -> np.ndarray:
         arcs = self.geometry.segments[indices]
