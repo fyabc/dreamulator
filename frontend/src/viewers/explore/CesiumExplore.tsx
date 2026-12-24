@@ -322,6 +322,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     const client = sharedExploreClient(clientKey)
     const exchangeBlob = exchange.data
     client.initialize(() => ({
+      cacheScope: clientKey,
       sources,
       exchangeBlob,
       elevMinM: meta.elevation_min_m ?? -1,
@@ -382,6 +383,16 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // Retain more terrain/imagery tiles across camera moves so short
       // excursions and LOD revisits do not re-request the whole view.
       globe.tileCacheSize = 800
+      // A hidden street view can go straight to the visible detail level.
+      // Keep normal parent loading on coasts: mixed land/water parents warm
+      // reflective ocean programs that would otherwise link on the first turn.
+      const directStreet = street && street.hydrology.ocean?.polygon_count === 0
+      const defaultLimit = globe.loadingDescendantLimit
+      const defaultPreload = globe.preloadAncestors
+      if (directStreet) {
+        globe.loadingDescendantLimit = globe.tileCacheSize
+        globe.preloadAncestors = false
+      }
       // Unloaded imagery tiles show the deep-ocean tone, not Cesium's default blue.
       globe.baseColor = Color.fromCssColorString('#091836')
       viewer = new Viewer(container, {
@@ -1750,6 +1761,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             warmupFrames++
             if (warmupFrames >= 2 && scene.globe.tilesLoaded) {
               shaderWarmup = 'done'
+              globe.loadingDescendantLimit = defaultLimit
               if (street) viewer!.canvas.style.opacity = ''
               setFirstLoadDone(true)
             }
@@ -1954,6 +1966,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
         if (cameraController.regime !== lastRegime) {
           lastRegime = cameraController.regime
+          // Walking only changes the lens. Re-enable zoom-out prefetch for flight and orbit.
+          if (directStreet && lastRegime !== 'ground') globe.preloadAncestors = defaultPreload
           entryRef.current.onRegimeChange?.(lastRegime)
         }
         if (now - lastEmit < 250) return

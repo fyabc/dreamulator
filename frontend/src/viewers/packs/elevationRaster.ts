@@ -118,8 +118,21 @@ async function grayscalePng8(width: number, height: number, samples: Uint8Array)
     pngChunk(0x49454e44, new Uint8Array(0))], { type: 'image/png' })
 }
 
-export async function readElevationPng(blob: Blob, min: number, max: number, strict = false,
-  truth?: { width: number; height: number; sha256: string }): Promise<ElevationRaster & { depth: 8 | 16 }> {
+type TruthMetadata = { width: number; height: number; sha256: string }
+
+export function readElevationPng(blob: Blob, min: number, max: number, strict = false,
+  truth?: TruthMetadata): Promise<ElevationRaster & { depth: 8 | 16 }> {
+  return decodeElevationPng(blob, min, max, size => new Float32Array(size), strict, truth)
+}
+
+/** Keep the original unsigned samples for viewers that decode on demand. */
+export function readElevationCodes(blob: Blob, min: number, max: number) {
+  return decodeElevationPng(blob, min, max, size => new Uint16Array(size), false)
+}
+
+async function decodeElevationPng<T extends Float32Array | Uint16Array>(
+  blob: Blob, min: number, max: number, allocate: (size: number) => T, strict: boolean, truth?: TruthMetadata,
+): Promise<{ width: number; height: number; values: T; depth: 8 | 16 }> {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   const header = new DataView(bytes.buffer)
   if (bytes.length < 33 || !PNG_SIGNATURE.every((value, index) => bytes[index] === value) ||
@@ -167,7 +180,8 @@ export async function readElevationPng(blob: Blob, min: number, max: number, str
     await reader.cancel()
   }
   if (received !== scanlines.length) throw new Error('Incomplete heightmap')
-  const values = new Float32Array(width * height)
+  const values = allocate(width * height)
+  const raw = values instanceof Uint16Array
   const codes = truth ? new DataView(new ArrayBuffer(width * height * 2)) : undefined
   const channels = depth / 8
   const scale = (max - min) / (depth === 16 ? 65535 : 255)
@@ -185,7 +199,7 @@ export async function readElevationPng(blob: Blob, min: number, max: number, str
     for (let col = 0; col < width; col++) {
       const offset = start + 1 + col * channels
       const sample = depth === 16 ? scanlines[offset] * 256 + scanlines[offset + 1] : scanlines[offset]
-      values[row * width + col] = min + sample * scale
+      values[row * width + col] = raw ? sample : min + sample * scale
       codes?.setUint16((row * width + col) * 2, sample, true)
     }
   }

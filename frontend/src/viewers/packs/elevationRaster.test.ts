@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { elevationPng, elevationTiff, isJpegBytes, jpegToGrayscalePng, readElevationNpy, readElevationPng,
+import { elevationPng, elevationTiff, isJpegBytes, jpegToGrayscalePng, readElevationNpy, readElevationPng, readElevationCodes,
   resizeElevation, sampleGlobalElevation } from './elevationRaster'
-import { kmToLonLat, lonLatToKm, type PackWindow } from './packCoords'
+import { gridToKm, kmToLonLat, lonLatToKm, type PackWindow } from './packCoords'
 
 const window: PackWindow = { centerLat: 30, centerLon: -180, extentKmX: 550, extentKmY: 550,
   radiusKm: 6371, projection: 'azimuthal_equidistant' }
@@ -16,6 +16,17 @@ function chunk(kind: string, body: Uint8Array) {
 }
 
 describe('region elevation', () => {
+  it('matches scalar projections across the date line, at the centre and at the poles', () => {
+    const lons = Float64Array.of(-180, -179.9, 179.9, 180, 0, 45.12)
+    const lats = Float64Array.of(-90, -52.1, 30, 89.99, 90)
+    for (const frame of [window, { ...window, projection: undefined }]) {
+      const at = gridToKm(lons, lats, frame)
+      lats.forEach((lat, row) => lons.forEach((lon, col) => {
+        expect(at(col, row)).toEqual(lonLatToKm({ lat, lon }, frame))
+      }))
+    }
+  })
+
   it('aligns an imported global raster to pixel centres and wraps longitude', () => {
     const source = { width: 4, height: 2, values: Float32Array.from([0, 1, 2, 3, 4, 5, 6, 7]) }
     const atPixel = { ...window, centerLon: 45, centerLat: -45 }
@@ -38,6 +49,8 @@ describe('region elevation', () => {
       chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', new Uint8Array())])
     const codes = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 9, 10, 12].flatMap(value => [value, 0]))
     const truth = { width: 2, height: 5, sha256: createHash('sha256').update(codes).digest('hex') }
+    const raw = await readElevationCodes(png, -5, 65530)
+    expect(raw.values).toEqual(Uint16Array.of(1, 2, 3, 4, 5, 6, 7, 9, 10, 12))
     const raster = await readElevationPng(png, -5, 65530, false, truth)
     expect([raster.width, raster.height]).toEqual([2, 5])
     expect(Array.from(raster.values)).toEqual([-4, -3, -2, -1, 0, 1, 2, 4, 5, 7])
@@ -64,6 +77,9 @@ describe('region elevation', () => {
       const raw = new Uint8Array(await png.arrayBuffer())
       expect([raw[24], raw[25]]).toEqual([8, 0]) // bit depth 8, grayscale colour type
       const { values } = await readElevationPng(png, 0, 255)
+      const samples = await readElevationCodes(png, -200, 300)
+      expect(samples.depth).toBe(8)
+      expect(samples.values).toEqual(Uint16Array.from(values))
       // Pillow's RGB→L weights: 0.299 R + 0.587 G + 0.114 B, rounded per sample.
       expect(Array.from(values)).toEqual([76, 150, 29, 10, 0, 255, 36, 0])
     } finally {

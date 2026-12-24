@@ -7,6 +7,20 @@ import type { PaletteTables } from '../map/surfaceComposer'
 import type { NativeManifest } from '../../td-core/nativeSurface'
 import type { BrowserRepositoryTile } from '../packs/browserRefinementTiles'
 
+export const TERRAIN_TILE_SAMPLES = 65
+export const IMAGERY_TILE_PX = 256
+
+// Nine little-endian Float64 values (heights, bounding sphere and horizon)
+// and a Uint32 vertex count. The remaining bytes after normals are the mask.
+export const MESH_HEADER_BYTES = 9 * Float64Array.BYTES_PER_ELEMENT + Uint32Array.BYTES_PER_ELEMENT
+
+export function meshArrays(buffer: ArrayBuffer, vertexCount: number) {
+  const quantizedVertices = new Uint16Array(buffer, MESH_HEADER_BYTES, vertexCount * 3)
+  const encodedNormals = new Uint8Array(buffer, MESH_HEADER_BYTES + quantizedVertices.byteLength, vertexCount * 2)
+  const waterMask = new Uint8Array(buffer, encodedNormals.byteOffset + encodedNormals.byteLength)
+  return { quantizedVertices, encodedNormals, waterMask }
+}
+
 export interface ExploreRefinementSources {
   browserTiles: BrowserRepositoryTile[]
   preferBrowser: boolean
@@ -29,6 +43,8 @@ export interface ExploreCellChannels {
 
 export interface ExploreInitMessage {
   type: 'init'
+  /** World, branch and active refinement source revisions. */
+  cacheScope?: string
   exchangeBlob: Blob
   /** Exchange PNG scale (map elevation range). */
   elevMinM: number

@@ -84,9 +84,31 @@ export function aeqForward(
   const lat = ll.lat * RAD
   const center = centerLat * RAD
   const delta = wrapLon(ll.lon - centerLon) * RAD
-  const east = Math.cos(lat) * Math.sin(delta)
-  const north = Math.cos(center) * Math.sin(lat) - Math.sin(center) * Math.cos(lat) * Math.cos(delta)
-  const dot = Math.sin(center) * Math.sin(lat) + Math.cos(center) * Math.cos(lat) * Math.cos(delta)
+  return aeqOffset(Math.sin(lat), Math.cos(lat), Math.sin(center), Math.cos(center),
+    Math.sin(delta), Math.cos(delta), radiusKm)
+}
+
+/** Reuse the latitude and longitude terms of the exact projection on a grid.
+ *  Coordinates are in degrees, in the caller's sampling order. */
+export function aeqForwardGrid(
+  longitudes: Float64Array, latitudes: Float64Array, centerLat: number, centerLon: number, radiusKm: number,
+) {
+  const sinCenter = Math.sin(centerLat * RAD), cosCenter = Math.cos(centerLat * RAD)
+  const delta = longitudes.map(lon => wrapLon(lon - centerLon) * RAD)
+  const sinDelta = delta.map(Math.sin), cosDelta = delta.map(Math.cos)
+  const sinLat = latitudes.map(lat => Math.sin(lat * RAD))
+  const cosLat = latitudes.map(lat => Math.cos(lat * RAD))
+  return (col: number, row: number) => aeqOffset(sinLat[row], cosLat[row], sinCenter, cosCenter,
+    sinDelta[col], cosDelta[col], radiusKm)
+}
+
+function aeqOffset(
+  sinLat: number, cosLat: number, sinCenter: number, cosCenter: number,
+  sinDelta: number, cosDelta: number, radiusKm: number,
+) {
+  const east = cosLat * sinDelta
+  const north = cosCenter * sinLat - sinCenter * cosLat * cosDelta
+  const dot = sinCenter * sinLat + cosCenter * cosLat * cosDelta
   const sinAngle = Math.hypot(east, north)
   const scale = (radiusKm * Math.atan2(sinAngle, dot)) / (sinAngle || 1)
   return { x: east * scale, y: north * scale }

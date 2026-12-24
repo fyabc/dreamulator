@@ -18,7 +18,7 @@
  */
 
 import type { LonLat } from '../map/utils/mapCoords'
-import { aeqForward, aeqInverse } from '../../td-core/tdGeometry.ts'
+import { aeqForward, aeqForwardGrid, aeqInverse } from '../../td-core/tdGeometry.ts'
 
 /** The part of a pack's input/meta.json that fixes the window geometry. */
 export interface PackWindow {
@@ -98,6 +98,11 @@ export function lonLatToKm(ll: LonLat, w: PackWindow): { x: number; y: number } 
     x: (dx * cosLat) / degPerKm(w),
     y: (ll.lat - w.centerLat) / degPerKm(w),
   }
+}
+
+export function gridToKm(lons: Float64Array, lats: Float64Array, w: PackWindow) {
+  if (w.projection) return aeqForwardGrid(lons, lats, w.centerLat, w.centerLon, w.radiusKm)
+  return (col: number, row: number) => lonLatToKm({ lon: lons[col], lat: lats[row] }, w)
 }
 
 /**

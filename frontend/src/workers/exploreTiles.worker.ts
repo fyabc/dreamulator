@@ -18,18 +18,22 @@
  * thread stays free, and a remount never duplicates the raster.
  */
 
-import { interpolate, readElevationPng, readNpyFloat32, type ElevationRaster } from '../viewers/packs/elevationRaster'
-import { composeSurface, type PaletteTables } from '../viewers/map/surfaceComposer'
-import { exploreCoverage, explorePixel, exploreWindow, intersects, type CoverageBox } from '../viewers/explore/exploreRefinement'
-import { lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
+import { interpolate, readElevationCodes, readElevationPng, readNpyFloat32, type ElevationRaster } from '../viewers/packs/elevationRaster'
+import type { PaletteTables } from '../viewers/map/surfaceComposer'
+import { exploreCoverage, explorePixelAtOffset, exploreWindow, intersects, type CoverageBox } from '../viewers/explore/exploreRefinement'
+import { gridToKm, lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
 import { recipe } from '../td-core/tdRecipe'
+import { fbm2, forestPatchKm, hash2, KM_PER_DEG_LAT, KM_PER_DEG_LON, smoothstepRange, valueNoise } from './exploreNoise'
+import { AO_N } from './exploreShade'
+import { shadeImagery } from './exploreShadeClient'
+import { ExploreTileStore } from './exploreTileStore'
+import { paletteStamp, persistentKey, sourceStamp, truthStamp, windowStamp } from './exploreTileIdentity'
+import { TerrainMeshCache } from './terrainMeshCache'
 import {
-  GROUND_COVER_KIND_BASE,
+  GROUND_COVER_KIND_BASE, MESH_HEADER_BYTES, meshArrays,
   type ExploreCellChannels, type ExploreRectangle, type ExploreTileMessage, type ExploreWorkerRequest,
 } from '../viewers/explore/exploreTileProtocol'
 
-const KM_PER_DEG_LAT = 110.57
-const KM_PER_DEG_LON = 111.32
 const REPO_FETCH_CONCURRENCY = 6
 const REPO_TILE_CACHE_LIMIT = 512
 
@@ -48,6 +52,7 @@ interface RefinedMip {
 }
 
 interface RefinedWindow extends PackWindow {
+  stamp: Promise<string | null>
   nativeWeight?: CoverageBox['nativeWeight']
   /** Area-averaged pyramid for coarse LOD sampling (mip 0 = native window). */
   mips: RefinedMip[]
@@ -113,12 +118,21 @@ function scheduleRepoReload(): void {
 // returns) instead of recomposing from the rasters every request.
 const heightTileCache = new Map<string, Float32Array>()
 const imageryTileCache = new Map<string, Uint8Array>()
-const meshTileCache = new Map<string, ArrayBuffer>()
+const meshTileCache = new TerrainMeshCache()
+const tileStore = typeof indexedDB !== 'undefined' && globalThis.crypto?.subtle ? new ExploreTileStore() : null
+let cellStamp: Promise<string | null> | undefined
+let elevationStamp: Promise<string | null> | undefined
+let colorStamp: Promise<string | null> | undefined
+
+function diskKey(job: TileMessage, selection: SelectedWindows) {
+  if (!tileStore || !truth || !cellStamp || !elevationStamp || !colorStamp || !selection.complete) return
+  return persistentKey(job, cellStamp, elevationStamp, colorStamp, selection.windows.map(w => w.stamp))
+}
+
 let heightTileVersion = 0
 let imageryTileVersion = 0
 const HEIGHT_TILE_CACHE_MAX = 600
 const IMAGERY_TILE_CACHE_MAX = 480
-const MESH_TILE_CACHE_MAX = 320
 function cacheGet<T>(cache: Map<string, T>, key: string): T | undefined {
   const value = cache.get(key)
   if (value !== undefined) { cache.delete(key); cache.set(key, value) }
@@ -163,33 +177,37 @@ function floatField(raster: ElevationRaster): Field {
   }
 }
 
-/** Quantized raster field: the 8K truth is kept as 16-bit samples (half the
- *  memory of Float32) and decoded per sample, which is exact for the PNG scale. */
-function quantizedField(raster: ElevationRaster, depth: 8 | 16, min: number, max: number): Field {
-  const scale = (max - min) / (depth === 16 ? 65535 : 255)
-  const samples = new Uint16Array(raster.values.length)
-  for (let i = 0; i < samples.length; i++) {
-    samples[i] = Math.max(0, Math.min(65535, Math.round((raster.values[i] - min) / scale)))
+/** Keep only the PNG codes. Reproduce the Float32 height and its nearest
+ *  quantized sample once per possible code, including narrow elevation ranges. */
+function quantizedField(raster: Awaited<ReturnType<typeof readElevationCodes>>, min: number, max: number): Field {
+  const { width: w, height: h, depth, values: samples } = raster
+  const levels = 2 ** depth
+  const scale = (max - min) / (levels - 1)
+  const metres = new Float64Array(levels)
+  for (let code = 0; code < levels; code++) {
+    const height = Math.fround(min + code * scale)
+    const nearest = scale === 0 ? 0 : Math.max(0, Math.min(65535, Math.round((height - min) / scale)))
+    metres[code] = min + nearest * scale
   }
-  const w = raster.width
-  const h = raster.height
-  const value = (col: number, row: number) => min + samples[row * w + col] * scale
   return {
     width: w,
     height: h,
     at(lon, lat) {
       const x = (lon + 180) / 360 * w - 0.5
       const y = (90 - lat) / 180 * h - 0.5
-      const cx = ((x % w) + w) % w
+      // Avoid two floating-point remainders inside the raster. Keep the
+      // add/subtract pair to match the rounding of the wrapped coordinate.
+      const cx = x >= 0 && x < w - 1 ? (x + w) - w : ((x % w) + w) % w
       const cy = Math.max(0, Math.min(h - 1, y))
       const x0 = Math.floor(cx)
-      const x1 = (x0 + 1) % w
+      const x1 = x0 + 1 === w ? 0 : x0 + 1
       const y0 = Math.floor(cy)
       const y1 = Math.min(h - 1, y0 + 1)
       const tx = cx - x0
       const ty = cy - y0
-      const top = value(x0, y0) * (1 - tx) + value(x1, y0) * tx
-      const bottom = value(x0, y1) * (1 - tx) + value(x1, y1) * tx
+      const row0 = y0 * w, row1 = y1 * w
+      const top = metres[samples[row0 + x0]] * (1 - tx) + metres[samples[row0 + x1]] * tx
+      const bottom = metres[samples[row1 + x0]] * (1 - tx) + metres[samples[row1 + x1]] * tx
       return top * (1 - ty) + bottom * ty
     },
   }
@@ -450,49 +468,6 @@ function smoothHeight(lon: number, lat: number, footprintKm: number): number {
     + field.at(lon - dLon, lat + dLat) + field.at(lon + dLon, lat + dLat)) / 4
 }
 
-/** Deterministic world-space value noise in [-1, 1] for surface material grain.
- *  Sampled from absolute lon/lat (converted to km) so neighbouring tiles join
- *  without seams; the hash is a fixed integer mix, independent of session. */
-function hash2(ix: number, iy: number): number {
-  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263)
-  n = Math.imul(n ^ (n >>> 13), 1274126177)
-  n ^= n >>> 16
-  return (n >>> 0) / 2147483647 - 1
-}
-function valueNoise(xKm: number, yKm: number): number {
-  const ix = Math.floor(xKm)
-  const iy = Math.floor(yKm)
-  const fx = xKm - ix
-  const fy = yKm - iy
-  const ux = fx * fx * (3 - 2 * fx)
-  const uy = fy * fy * (3 - 2 * fy)
-  const a = hash2(ix, iy)
-  const b = hash2(ix + 1, iy)
-  const c = hash2(ix, iy + 1)
-  const d = hash2(ix + 1, iy + 1)
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
-}
-function fbm2(xKm: number, yKm: number): number {
-  return (valueNoise(xKm, yKm) * 0.57 + valueNoise(xKm * 2.13 + 17.3, yKm * 2.13 - 9.1) * 0.29
-    + valueNoise(xKm * 4.37 - 5.7, yKm * 4.37 + 3.9) * 0.14)
-}
-
-function smoothstepRange(e0: number, e1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))
-  return t * t * (3 - 2 * t)
-}
-
-/** Forest density at a geographic point: bilinear biome tree density times a
- *  world-space patchiness field (3.4 km clearings plus 1.15 km gaps). Scatter
- *  acceptance and imagery canopy shading both read this same field, so the
- *  visible canopy patches and the actually planted trees agree. */
-function forestPatchKm(lonKm: number, latKm: number): number {
-  const n1 = valueNoise(lonKm / 3.4 + 31.7, latKm / 3.4 - 12.9)
-  const n2 = valueNoise(lonKm / 1.15 - 7.3, latKm / 1.15 + 22.1)
-  const v = 0.68 * n1 + 0.32 * n2
-  return 0.32 + 0.68 * smoothstepRange(-0.35, 0.35, v)
-}
-
 function forestBaseAt(mx: number, my: number): number {
   const field = forestField
   if (!field) return 0
@@ -597,7 +572,9 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
  *  Bilinear by default; `cubic` uses Catmull-Rom so slopes stay continuous
  *  across DEM cell boundaries (a piecewise-linear surface makes normals jump
  *  at every grid line, visible as a net/facet pattern at close range). */
-function windowAt(window: RefinedWindow, lon: number, lat: number, footprintKm = 0, cubic = false): number {
+function windowAt(
+  window: RefinedWindow, offset: { x: number; y: number }, footprintKm: number, cubic: boolean,
+): number {
   let mip = window.lastMip
   if (footprintKm !== window.lastFootprintKm) {
     mip = window.mips[0]
@@ -611,7 +588,7 @@ function windowAt(window: RefinedWindow, lon: number, lat: number, footprintKm =
     window.lastFootprintKm = footprintKm
     window.lastMip = mip
   }
-  const pixel = explorePixel(window, lon, lat, mip.width, mip.height)
+  const pixel = explorePixelAtOffset(window, offset, mip.width, mip.height)
   if (!pixel) return NaN
   const { col, row } = pixel
   const x0 = Math.floor(col)
@@ -715,6 +692,7 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
       const mips = buildMips(values, width, height, cellKm)
       return {
         ...usedFrame, nativeWeight: box.nativeWeight,
+        stamp: tileStore ? windowStamp(box.id, usedFrame, width, height, values) : Promise.resolve(null),
         mips,
         lastFootprintKm: -1,
         lastMip: mips[0],
@@ -736,16 +714,21 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   return result
 }
 
+interface SelectedWindows {
+  windows: RefinedWindow[]
+  complete: boolean
+}
+
 /** Repository windows intersecting a Cesium tile; empty outside coverage, so
  *  unrefined ground never touches the network. */
-async function refinedWindows(job: HeightRectangle, waitRefine = false): Promise<RefinedWindow[]> {
-  if (!coverage.length) return []
+async function refinedWindows(job: HeightRectangle, waitRefine = false): Promise<SelectedWindows> {
+  if (!coverage.length) return { windows: [], complete: true }
   const west = job.west * 180 / Math.PI
   const east = job.east * 180 / Math.PI
   const south = job.south * 180 / Math.PI
   const north = job.north * 180 / Math.PI
   const hits = coverage.filter(box => intersects(box, west, east, south, north))
-  if (!hits.length) return []
+  if (!hits.length) return { windows: [], complete: true }
   // Tiles down to the immediate parent of refined content (≈600 km, level 6)
   // always sample refinement, so zooming out one level does not drop the detail
   // that the child tiles just showed. Coarser continent-scale tiles only sample
@@ -757,11 +740,11 @@ async function refinedWindows(job: HeightRectangle, waitRefine = false): Promise
       covered += Math.max(0, Math.min(east, box.lonMax) - Math.max(west, box.lonMin))
         * Math.max(0, Math.min(north, box.latMax) - Math.max(south, box.latMin))
     }
-    if (covered / tileArea < 0.25) return []
+    if (covered / tileArea < 0.25) return { windows: [], complete: true }
   }
   if (waitRefine || job.waitRefine) {
     const windows = await Promise.all(hits.map(box => repoTileWindow(box)))
-    return windows.filter((w): w is RefinedWindow => w !== null)
+    return { windows: windows.filter((w): w is RefinedWindow => w !== null), complete: !windows.includes(null) }
   }
   // Non-blocking path for globe tiles: use cached windows immediately and
   // start any missing fetches in the background. When a window lands the
@@ -782,7 +765,7 @@ async function refinedWindows(job: HeightRectangle, waitRefine = false): Promise
       windows.push(cached)
     }
   }
-  return windows
+  return { windows, complete: windows.length === hits.length }
 }
 
 /** Derivative of the Catmull-Rom cubic with respect to t (unit sample spacing). */
@@ -799,7 +782,7 @@ function catmullRomDeriv(p0: number, p1: number, p2: number, p3: number, t: numb
  *  grid as flat facets. Used by imagery and terrain normals so refined pixels
  *  get their slope from the refined surface directly. */
 function windowAtGradient(
-  window: RefinedWindow, lon: number, lat: number, footprintKm: number, cosLat: number, out: Float64Array,
+  window: RefinedWindow, offset: { x: number; y: number }, footprintKm: number, cosLat: number, out: Float64Array,
 ): boolean {
   let mip = window.lastMip
   if (footprintKm !== window.lastFootprintKm) {
@@ -814,8 +797,8 @@ function windowAtGradient(
     window.lastFootprintKm = footprintKm
     window.lastMip = mip
   }
-  const pixel = explorePixel(window, lon, lat, mip.width, mip.height)
-  if (!pixel) return false
+  const pixel = explorePixelAtOffset(window, offset, mip.width, mip.height)
+  if (!pixel) { out[0] = NaN; return false }
   const { col, row } = pixel
   const x0 = Math.floor(col)
   const y0 = Math.floor(row)
@@ -831,11 +814,12 @@ function windowAtGradient(
   const y1 = y0
   const y2 = y0 + 1 < mh ? y0 + 1 : mh - 1
   const y3 = y2 + 1 < mh ? y2 + 1 : mh - 1
-  const at = (x: number, y: number) => mip.values[y * mw + x]
-  const a0 = at(xm1, ym1), a1 = at(x1, ym1), a2 = at(x2, ym1), a3 = at(x3, ym1)
-  const b0 = at(xm1, y1), b1 = at(x1, y1), b2 = at(x2, y1), b3 = at(x3, y1)
-  const c0 = at(xm1, y2), c1 = at(x1, y2), c2 = at(x2, y2), c3 = at(x3, y2)
-  const d0 = at(xm1, y3), d1 = at(x1, y3), d2 = at(x2, y3), d3 = at(x3, y3)
+  const data = mip.values
+  const a = ym1 * mw, b = y1 * mw, c = y2 * mw, d = y3 * mw
+  const a0 = data[a + xm1], a1 = data[a + x1], a2 = data[a + x2], a3 = data[a + x3]
+  const b0 = data[b + xm1], b1 = data[b + x1], b2 = data[b + x2], b3 = data[b + x3]
+  const c0 = data[c + xm1], c1 = data[c + x1], c2 = data[c + x2], c3 = data[c + x3]
+  const d0 = data[d + xm1], d1 = data[d + x1], d2 = data[d + x2], d3 = data[d + x3]
   const r0 = catmullRom(a0, a1, a2, a3, tx)
   const r1 = catmullRom(b0, b1, b2, b3, tx)
   const r2 = catmullRom(c0, c1, c2, c3, tx)
@@ -852,47 +836,62 @@ function windowAtGradient(
   return Number.isFinite(out[1]) && Number.isFinite(out[2])
 }
 
-/** Continuous weight of refinement coverage at a point, feathered inward from
- *  window edges so the procedural coarse-detail fill crossfades instead of
- *  switching off abruptly at the refined-window boundary. */
-function refinedDetailBlend(windows: RefinedWindow[], lon: number, lat: number): number {
-  const FEATHER_KM = 1.5
-  let best = 0
-  for (const window of windows) {
-    const offset = lonLatToKm({ lon, lat }, window)
-    const edgeKm = Math.min(window.extentKmX / 2 - Math.abs(offset.x), window.extentKmY / 2 - Math.abs(offset.y))
-    if (edgeKm < 0) continue
-    const w = window.nativeWeight?.(lat, lon) ?? smoothstepRange(0, FEATHER_KM, edgeKm)
-    if (w > best) best = w
-    if (best >= 1) break
+function refinementGrid(windows: RefinedWindow[], lons: Float64Array, lats: Float64Array) {
+  return {
+    windows, lons, lats,
+    native: windows.some(window => window.nativeWeight),
+    offsets: windows.map(window => gridToKm(lons, lats, window)),
   }
-  return best
 }
 
-const terrainGradScratch = new Float64Array(3)
+interface TerrainSample {
+  raw: number
+  height: number
+  refined: boolean
+  east: number
+  north: number
+  blend: number
+}
 
-/** Terrain slope (dimensionless dh/dEast, dh/dNorth) at a point from the
- *  refined window (or the truth field at source-pixel scale), crossfaded over
- *  the refinement feather band. The cubic sample matches the vertex heights
- *  and the mip follows the vertex footprint, so normals are smooth across DEM
- *  cells and do not alias on coarse terrain tiles. */
-function terrainGradientAt(
-  windows: RefinedWindow[], lonDeg: number, latDeg: number, cosLat: number,
-  footprintKm: number, out: Float64Array,
+/** A cubic gradient sample already gives the height. Keep its unrounded value
+ *  for shoreline depth, independently of the edge feather used for normals.
+ *  Native layers retain their ordered, weighted height sampling. */
+function terrainSampleAt(
+  tile: ReturnType<typeof refinementGrid>, col: number, row: number, cosLat: number,
+  footprintKm: number, grad: Float64Array, sample: TerrainSample,
 ): void {
-  const blend = windows.length ? refinedDetailBlend(windows, lonDeg, latDeg) : 0
+  const { windows, native } = tile
+  const lonDeg = tile.lons[col], latDeg = tile.lats[row]
+  sample.raw = native ? refinedAt(windows, lonDeg, latDeg, footprintKm, true) : NaN
+  const FEATHER_KM = 1.5
+  let blend = 0
   let rE = 0, rN = 0, hasRefined = false
-  if (blend > 0.001) {
-    for (const window of windows) {
-      if (windowAtGradient(window, lonDeg, latDeg, footprintKm, cosLat, terrainGradScratch)) {
-        rE = terrainGradScratch[1] / 1000
-        rN = terrainGradScratch[2] / 1000
-        hasRefined = true
-        break
+  for (let index = 0; index < windows.length; index++) {
+    const window = windows[index]
+    const offset = tile.offsets[index](col, row)
+    const edgeKm = Math.min(window.extentKmX / 2 - Math.abs(offset.x), window.extentKmY / 2 - Math.abs(offset.y))
+    if (edgeKm >= 0) {
+      const weight = window.nativeWeight?.(latDeg, lonDeg) ?? smoothstepRange(0, FEATHER_KM, edgeKm)
+      if (weight > blend) blend = weight
+    }
+    if (!hasRefined) {
+      hasRefined = windowAtGradient(window, offset, footprintKm, cosLat, grad)
+      if (!native && !Number.isFinite(sample.raw)) sample.raw = grad[0]
+      if (hasRefined) {
+        rE = grad[1] / 1000
+        rN = grad[2] / 1000
       }
     }
+    if (blend >= 1 && hasRefined) break
   }
-  const rb = hasRefined ? blend : 0
+  sample.blend = blend
+  sample.east = 0
+  sample.north = 0
+  sample.refined = Number.isFinite(sample.raw)
+  if (!sample.refined) sample.raw = smoothHeight(lonDeg, latDeg, footprintKm)
+  sample.height = Math.fround(surfaceHeight(sample.raw, lonDeg, latDeg, footprintKm))
+  if (sample.height <= 0.001) return
+  const rb = hasRefined && blend > 0.001 ? blend : 0
   let cE = 0, cN = 0
   if (rb < 0.999) {
     const dKm = Math.max(sourcePixelKm, 0.1)
@@ -906,15 +905,15 @@ function terrainGradientAt(
     cE = (hE - hW) / twoDm
     cN = (hN - hS) / twoDm
   }
-  out[0] = cE * (1 - rb) + rE * rb
-  out[1] = cN * (1 - rb) + rN * rb
+  sample.east = cE * (1 - rb) + rE * rb
+  sample.north = cN * (1 - rb) + rN * rb
 }
 
 function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprintKm = 0, cubic = false): number {
   let total = 0
   let remaining = 1
   for (const window of windows) {
-    const h = windowAt(window, lon, lat, footprintKm, cubic)
+    const h = windowAt(window, lonLatToKm({ lon, lat }, window), footprintKm, cubic)
     if (!Number.isFinite(h)) continue
     const weight = window.nativeWeight?.(lat, lon) ?? 1
     if (weight === 1) return total + remaining * h
@@ -935,14 +934,16 @@ function surfaceHeight(raw: number, lon: number, lat: number, footprintKm: numbe
  *  heightmap convention). Ocean is clamped to sea level so the sea reads flat. */
 async function heights(job: TileMessage): Promise<Float32Array> {
   const started = performance.now()
-  const cacheKey = `${heightTileVersion}|${job.x},${job.y},${job.level},${job.width}x${job.height}|${job.noRefine ? 'c' : 'r'}`
+  const version = heightTileVersion
+  const cacheKey = `${version}|${job.x},${job.y},${job.level},${job.width}x${job.height}|${job.noRefine ? 'c' : 'r'}`
   const cached = cacheGet(heightTileCache, cacheKey)
   if (cached) {
     stats.terrainTiles++
     stats.terrainMs += performance.now() - started
     return cached.slice()
   }
-  const refined = job.noRefine ? [] : await refinedWindows(job, job.waitRefine === true)
+  const selection = job.noRefine ? undefined : await refinedWindows(job, job.waitRefine === true)
+  const refined = selection?.windows ?? []
   const out = new Float32Array(job.width * job.height)
   const dLat = (job.north - job.south) / (job.height - 1)
   const dLon = (job.east - job.west) / (job.width - 1)
@@ -959,35 +960,45 @@ async function heights(job: TileMessage): Promise<Float32Array> {
       out[j * job.width + i] = surfaceHeight(raw, lon, lat, footprintKm)
     }
   }
-  cachePut(heightTileCache, cacheKey, out.slice(), HEIGHT_TILE_CACHE_MAX)
+  if (selection?.complete !== false && version === heightTileVersion) {
+    cachePut(heightTileCache, cacheKey, out.slice(), HEIGHT_TILE_CACHE_MAX)
+  }
   stats.terrainTiles++
   stats.terrainMs += performance.now() - started
   if (refinedSamples > 0) stats.refinedTiles++
   return out
 }
 
-/** Imagery tile: one composer pass per pixel, with the refined surface (where the
- *  repository covers it) driving both land/sea and relief colour, so a carved sea
- *  never keeps the truth's land colour and vice versa. A viewer-side hillshade
- *  (the composer core deliberately excludes relief shading) gives the land form
- *  under the engine's always-daylight lighting. */
+/** Sample geometry and cell fields here, keeping the global rasters and
+ *  refinement windows local. Only tile-sized arrays go to the shading worker. */
 async function imagery(job: TileMessage): Promise<Uint8Array> {
   const started = performance.now()
-  const cacheKey = `${imageryTileVersion}|${job.x},${job.y},${job.level},${job.width}x${job.height}`
+  const version = imageryTileVersion
+  const cacheKey = `${version}|${job.x},${job.y},${job.level},${job.width}x${job.height}`
   const cached = cacheGet(imageryTileCache, cacheKey)
   if (cached) {
     stats.imageryTiles++
     stats.imageryMs += performance.now() - started
     return cached.slice()
   }
-  const refined = await refinedWindows(job, job.waitRefine === true)
+  const selection = await refinedWindows(job, job.waitRefine === true)
+  const refined = selection.windows
+  const key = await diskKey(job, selection)
+  const saved = key && tileStore ? await tileStore.read('imagery', key) : undefined
+  if (version !== imageryTileVersion) return imagery(job)
+  if (saved) {
+    const rgba = new Uint8Array(saved)
+    cachePut(imageryTileCache, cacheKey, rgba.slice(), IMAGERY_TILE_CACHE_MAX)
+    stats.imageryTiles++
+    stats.imageryMs += performance.now() - started
+    return rgba
+  }
   const w = job.width
   const h = job.height
   const n = w * h
   const input = {
     width: w, height: h,
     finalM: new Float32Array(n),
-    baseM: new Float32Array(n),
     landMask: new Uint8Array(n),
     lake: new Uint8Array(n),
     iceM: new Float32Array(n),
@@ -999,33 +1010,24 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const dLon = (job.east - job.west) / w
   const channel = cells!
   const slope = new Float32Array(n)
-  const grain = new Float32Array(n)
-  const canopy = new Float32Array(n)
-  const crown = new Float32Array(n)
-  const crownCoarse = new Float32Array(n)
+  const density = new Float64Array(n)
   const snow = new Float32Array(n)
-  const debris = new Float32Array(n)
   const footprint = tileSpanKm(job) / job.width
-  const crownFade = Math.min(1, 0.016 / Math.max(1e-6, footprint * 4))
-  const crownCoarseFade = Math.min(1, 0.055 / Math.max(1e-6, footprint * 4))
   const snowBroadFade = Math.min(1, 2.4 / Math.max(1e-6, footprint * 4))
   const snowFineFade = Math.min(1, 0.42 / Math.max(1e-6, footprint * 4))
-  const debrisFade = Math.min(1, 0.42 / Math.max(1e-6, footprint * 4))
   const field = truth ?? exchange
   // Terrain ambient occlusion: concavity of the surface at two world-space
   // radii, sampled on a coarse tile grid and bilinearly lifted per pixel. It
   // darkens valleys and cliff feet independently of the sun direction; the
   // directional term now comes from the terrain mesh's vertex normals lit by
   // real sky light, so no fixed-direction hillshade is baked into albedo.
-  const AO_N = 33
+  const westDeg = job.west * 180 / Math.PI
+  const eastDeg = job.east * 180 / Math.PI
+  const northDeg = job.north * 180 / Math.PI
+  const southDeg = job.south * 180 / Math.PI
   const aoFade = Math.max(0, Math.min(1, (1.6 - footprint) / 1.0))
   let aoGrid: Float32Array | null = null
-  let aoWestDeg = 0, aoEastDeg = 0, aoSouthDeg = 0, aoNorthDeg = 0
   if (aoFade > 0.01 && field) {
-    aoWestDeg = job.west * 180 / Math.PI
-    aoEastDeg = job.east * 180 / Math.PI
-    aoSouthDeg = job.south * 180 / Math.PI
-    aoNorthDeg = job.north * 180 / Math.PI
     const sampleSurface = (lonDeg: number, latDeg: number): number => {
       if (refined.length) {
         const rh = refinedAt(refined, lonDeg, latDeg, footprint)
@@ -1040,10 +1042,10 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
     }
     aoGrid = new Float32Array(AO_N * AO_N)
     for (let gy = 0; gy < AO_N; gy++) {
-      const lat = aoNorthDeg + (aoSouthDeg - aoNorthDeg) * (gy / (AO_N - 1))
+      const lat = northDeg + (southDeg - northDeg) * (gy / (AO_N - 1))
       const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180))
       for (let gx = 0; gx < AO_N; gx++) {
-        const lon = aoWestDeg + (aoEastDeg - aoWestDeg) * (gx / (AO_N - 1))
+        const lon = westDeg + (eastDeg - westDeg) * (gx / (AO_N - 1))
         const h0 = sampleSurface(lon, lat)
         if (h0 <= 0.5) { aoGrid[gy * AO_N + gx] = 1; continue }
         let occ = 0
@@ -1064,24 +1066,16 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       }
     }
   }
-  // Fine material grain wavelength scales with tile footprint so it is visible
-  // but not sub-pixel at every zoom (multi-octave in fbm2).
-  // Fixed world-space grain wavelength keeps adjacent tiles continuous; the
-  // amplitude fades on coarse tiles (footprint approaching the wavelength) so
-  // sub-pixel noise does not alias, instead of scaling wavelength per tile.
-  const grainWaveKm = 0.8
-  const grainFade = Math.min(1, grainWaveKm / (footprint * 4))
   const lonCol = new Float64Array(w)
   for (let i = 0; i < w; i++) lonCol[i] = (job.west + (i + 0.5) * dLon) * 180 / Math.PI
   const cellX = lonCol.map(cellMapX)
+  const aoV = new Float64Array(h)
+  const latKm = new Float64Array(h)
+  const lonKmScale = new Float64Array(h)
   const grad = new Float64Array(3)
   const box = Math.max(footprint, sourcePixelKm)
   const dLatBox = box / 4 / KM_PER_DEG_LAT
   const dLonScale = box / 4 / KM_PER_DEG_LON
-  const westDeg = job.west * 180 / Math.PI
-  const eastDeg = job.east * 180 / Math.PI
-  const northDeg = job.north * 180 / Math.PI
-  const southDeg = job.south * 180 / Math.PI
   // Coarse per-tile surface/slope grid for pixels outside refinement coverage:
   // four truth-field samples per pixel made unrefined imagery expensive; one
   // 33x33 grid (area-mean heights + gradient) bilinearly lifted is enough for
@@ -1114,24 +1108,29 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
       fieldU[i] = Math.max(0, Math.min(AO_N - 1, (lonCol[i] - westDeg) / (eastDeg - westDeg) * (AO_N - 1)))
     }
   }
+  const latRow = new Float64Array(h)
+  for (let j = 0; j < h; j++) latRow[j] = (job.north - (j + 0.5) * dLat) * 180 / Math.PI
+  const tile = refinementGrid(refined, lonCol, latRow)
   for (let j = 0; j < h; j++) {
-    const lat = (job.north - (j + 0.5) * dLat) * 180 / Math.PI
+    const lat = latRow[j]
     const latRad = lat * Math.PI / 180
     const cosLat = Math.max(0.05, Math.cos(latRad))
-    const latKm = lat * KM_PER_DEG_LAT
-    const lonKmScale = KM_PER_DEG_LON * cosLat
+    latKm[j] = lat * KM_PER_DEG_LAT
+    lonKmScale[j] = KM_PER_DEG_LON * cosLat
     const my = cellMapY(lat)
     const mapRow = Math.round(my)
     const fv = fieldSurf
       ? Math.max(0, Math.min(AO_N - 1, (northDeg - lat) / (northDeg - southDeg) * (AO_N - 1)))
       : 0
+    aoV[j] = fv
     for (let i = 0; i < w; i++) {
       const lon = lonCol[i]
       const k = j * w + i
       let refinedH = NaN
       if (refined.length) {
-        for (const window of refined) {
-          if (windowAtGradient(window, lon, lat, footprint, cosLat, grad)) {
+        for (let index = 0; index < refined.length; index++) {
+          const window = refined[index]
+          if (windowAtGradient(window, tile.offsets[index](i, j), footprint, cosLat, grad)) {
             refinedH = window.nativeWeight ? refinedAt(refined, lon, lat, footprint, true) : grad[0]
             slope[k] = Math.hypot(grad[1], grad[2]) / 1000
             break
@@ -1156,234 +1155,87 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
           slope[k] = 0
         }
       }
-      grain[k] = grainFade > 0.01
-        ? fbm2(lon * lonKmScale / grainWaveKm, latKm / grainWaveKm)
-        : 0
       // One surface for geometry and colour: truth, or the refinement window where
       // it covers, so the painted coastline is exactly the rendered coastline.
       const land = surface > seaLevelM
       input.finalM[k] = surface
-      input.baseM[k] = surface
       input.landMask[k] = land ? 1 : 0
       // The composer tests the Float32 height, while detail shading uses
       // the original sample. Respect both tests along the shoreline.
       const mx = cellX[i]
-      if (input.baseM[k] > seaLevelM) {
+      if (input.finalM[k] > seaLevelM) {
         const rgb = landColorAt(mx, my)
         input.biomeRgb[k * 3] = rgb[0]
         input.biomeRgb[k * 3 + 1] = rgb[1]
         input.biomeRgb[k * 3 + 2] = rgb[2]
       }
       if (!land) continue
-      debris[k] = debrisFade > 0.01
-        ? fbm2(lon * lonKmScale / 0.42 + 7.3, latKm / 0.42 - 11.7) * debrisFade
-        : 0
-      let cover = 0
-      let crownN = 0
-      let crownCoarseN = 0
-      const baseDensity = forestBaseAt(mx, my)
-      if (baseDensity > 0.005) {
-        cover = Math.max(0, Math.min(1, baseDensity * forestPatchKm(lon * lonKmScale, latKm)))
-        if (cover > 0.01) {
-          if (crownFade > 0.01) {
-            crownN = fbm2(lon * lonKmScale / 0.016 + 3.1, latKm / 0.016 - 8.4)
-          }
-          if (crownCoarseFade > 0.01) {
-            crownCoarseN = valueNoise(lon * lonKmScale / 0.055 + 41.3, latKm / 0.055 - 27.7)
-          }
-        }
-      }
+      density[k] = forestBaseAt(mx, my)
       const mapCol = Math.round(mx)
       const ci = byId.get(cellIdMap![mapRow * cellMapWidth + mapCol])
       if (ci !== undefined && channel.elevation[ci] > seaLevelM) {
         input.lake[k] = channel.lake[ci]
         input.iceM[k] = channel.ice[ci]
       }
-      canopy[k] = cover
-      crown[k] = crownN
-      crownCoarse[k] = crownCoarseN
       // Snowline from climate (temperature at sea level minus the lapse rate to
       // the pixel's actual/refined elevation, plus world-space noise), gated by
       // precipitation and suppressed on steep slopes that shed snow.
       snow[k] = snowCoverAt(lon, lat, surface, slope[k], snowBroadFade, snowFineFade, mx, my)
     }
   }
-  const rgba = composeSurface(input)
-  const smooth = (u: number): number => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 - 2 * v) }
-  const ROCK_R = 0.45, ROCK_G = 0.42, ROCK_B = 0.38
-  const SAND_R = 0.78, SAND_G = 0.72, SAND_B = 0.55
-  const SOIL_R = 0.36, SOIL_G = 0.30, SOIL_B = 0.23
-  const STONE_R = 0.40, STONE_G = 0.38, STONE_B = 0.35
-  for (let k = 0; k < n; k++) {
-    const o = k * 4
-    let r = rgba[o] / 255
-    let g = rgba[o + 1] / 255
-    let b = rgba[o + 2] / 255
-    const grainV = grain[k] * grainFade
-    if (input.landMask[k]) {
-      // Grain: subtle albedo mottling so large flat fields are not pure colour.
-      const mott = 1 + grainV * 0.06
-      r *= mott; g *= mott; b *= mott
-      // Rock on steep slopes, with grain variation in its tone.
-      const sl = slope[k]
-      const rockMix = 0.75 * smooth((sl - 0.42) / 0.40)
-      if (rockMix > 0.001) {
-        const tone = 1 + grainV * 0.12
-        r = r * (1 - rockMix) + Math.max(0, Math.min(1, ROCK_R * tone)) * rockMix
-        g = g * (1 - rockMix) + Math.max(0, Math.min(1, ROCK_G * tone)) * rockMix
-        b = b * (1 - rockMix) + Math.max(0, Math.min(1, ROCK_B * tone)) * rockMix
-      }
-      // Coastal band: sandy low shore and a wet darker line at the waterline.
-      const above = input.finalM[k] - seaLevelM
-      let sandMix = 0
-      if (above < 8 && sl < 0.45) {
-        sandMix = 0.5 * (1 - above / 8) * (1 - rockMix)
-        r = r * (1 - sandMix) + SAND_R * (1 + grainV * 0.05) * sandMix
-        g = g * (1 - sandMix) + SAND_G * (1 + grainV * 0.05) * sandMix
-        b = b * (1 - sandMix) + SAND_B * (1 + grainV * 0.05) * sandMix
-      }
-      // Soil and debris layer: bare-soil patches on gentle low-canopy ground
-      // plus talus/scree on moderate slopes below the rock threshold. Driven by
-      // a 0.42 km world-space patch noise so it joins across tiles and fades on
-      // coarse tiles where the wavelength is sub-pixel.
-      {
-        const debrisN = debris[k]
-        const patch = 0.55 + 0.45 * smooth((debrisN + 0.35) / 0.7)
-        const talus = smooth((sl - 0.16) / 0.34)
-        const soilMix = Math.max(0, Math.min(0.45,
-          (0.10 * patch + 0.32 * talus * patch)
-          * (1 - rockMix * 0.9) * (1 - sandMix * 0.8) * (1 - canopy[k] * 0.75)))
-        if (soilMix > 0.003) {
-          const stone = smooth((sl - 0.28) / 0.30)
-          const tone = 1 + grainV * 0.12 + debrisN * 0.08
-          const sr = Math.min(1, (SOIL_R * (1 - stone) + STONE_R * stone) * tone)
-          const sg = Math.min(1, (SOIL_G * (1 - stone) + STONE_G * stone) * tone)
-          const sb = Math.min(1, (SOIL_B * (1 - stone) + STONE_B * stone) * tone)
-          r = r * (1 - soilMix) + sr * soilMix
-          g = g * (1 - soilMix) + sg * soilMix
-          b = b * (1 - soilMix) + sb * soilMix
-        }
-      }
-      // Wet shore: a darker, slightly cooler band up to ~2.2 m above the
-      // waterline with grain breakup so the coast is not a uniform stripe.
-      if (above < 2.2) {
-        const wetT = 1 - above / 2.2
-        const wet = 1 - 0.22 * wetT * (0.85 + 0.15 * grainV)
-        r *= wet * (1 - 0.02 * wetT)
-        g *= wet * (1 - 0.01 * wetT)
-        b *= wet
-      }
-      // Far forest canopy: the same forest density field that plants trees
-      // darkens and greens the ground beneath them, with a crown mottling that
-      // fades out as the tile footprint outgrows the 16 m crowns. This carries
-      // forest continuity to the horizon where individual trees are sub-pixel.
-      const cover = canopy[k]
-      if (cover > 0.01) {
-        const mix = cover * (1 - rockMix * 0.45) * (1 - sandMix * 0.5)
-        if (mix > 0.005) {
-          const cr = crown[k] * crownFade
-          const cc = crownCoarse[k] * crownCoarseFade
-          const shade = 1 - 0.24 * mix + (cr * 0.12 + cc * 0.10) * mix
-          r *= shade; g *= shade; b *= shade
-          const blend = 0.38 * mix
-          r = r * (1 - blend) + 0.13 * blend
-          g = g * (1 - blend) + 0.24 * blend
-          b = b * (1 - blend) + 0.09 * blend
-        }
-      }
-      // Snow cover over rock, sand and far canopy; AO below still shades it.
-      const snowMix = snow[k]
-      if (snowMix > 0.004) {
-        const tone = 1 + grainV * 0.03
-        const sr = Math.min(1, 0.92 * tone)
-        const sg = Math.min(1, 0.94 * tone)
-        const sb = Math.min(1, 0.97 * tone)
-        r = r * (1 - snowMix) + sr * snowMix
-        g = g * (1 - snowMix) + sg * snowMix
-        b = b * (1 - snowMix) + sb * snowMix
-      }
-      if (aoGrid) {
-        const pi = k % w
-        const pj = (k / w) | 0
-        const lonDeg = (job.west + (pi + 0.5) * dLon) * 180 / Math.PI
-        const latDeg = (job.north - (pj + 0.5) * dLat) * 180 / Math.PI
-        const au = Math.max(0, Math.min(AO_N - 1, (lonDeg - aoWestDeg) / (aoEastDeg - aoWestDeg) * (AO_N - 1)))
-        const av = Math.max(0, Math.min(AO_N - 1, (aoNorthDeg - latDeg) / (aoNorthDeg - aoSouthDeg) * (AO_N - 1)))
-        const u0 = Math.floor(au), v0 = Math.floor(av)
-        const u1 = Math.min(AO_N - 1, u0 + 1), v1 = Math.min(AO_N - 1, v0 + 1)
-        const tu = au - u0, tv = av - v0
-        const a00 = aoGrid[v0 * AO_N + u0], a10 = aoGrid[v0 * AO_N + u1]
-        const a01 = aoGrid[v1 * AO_N + u0], a11 = aoGrid[v1 * AO_N + u1]
-        const ao = (a00 * (1 - tu) + a10 * tu) * (1 - tv) + (a01 * (1 - tu) + a11 * tu) * tv
-        r *= ao; g *= ao; b *= ao
-      }
-    } else {
-      // Water: gentle surface grain plus a pale turquoise shoal and thin foam at the
-      // shoreline. Lakes are left to the composer's lake colour.
-      const depth = Math.max(seaLevelM - input.finalM[k], 0)
-      const wave = 1 + grainV * 0.045
-      r *= wave; g *= wave; b *= wave
-      if (!input.lake[k]) {
-        if (depth < 10) {
-          const shoal = 0.35 * (1 - depth / 10)
-          r = r * (1 - shoal) + 0.30 * shoal
-          g = g * (1 - shoal) + 0.62 * shoal
-          b = b * (1 - shoal) + 0.66 * shoal
-        }
-        if (depth < 1.1) {
-          const foam = 0.55 * (1 - depth / 1.1)
-          r = r * (1 - foam) + 0.84 * foam
-          g = g * (1 - foam) + 0.89 * foam
-          b = b * (1 - foam) + 0.91 * foam
-        }
-      }
-    }
-    rgba[o] = Math.max(0, Math.min(255, Math.round(r * 255)))
-    rgba[o + 1] = Math.max(0, Math.min(255, Math.round(g * 255)))
-    rgba[o + 2] = Math.max(0, Math.min(255, Math.round(b * 255)))
+  const sampleMs = performance.now() - started
+  const result = await shadeImagery({
+    ...input, slope, snow, density, footprint, lonCol, lonKmScale, latKm,
+    aoGrid, aoU: fieldU, aoV,
+  })
+  if (!result) return imagery(job)
+  const { rgba, shadeMs } = result
+  // Truth, palette or refinement can change while a tile is being shaded.
+  if (version === imageryTileVersion) {
+    cachePut(imageryTileCache, cacheKey, rgba.slice(), IMAGERY_TILE_CACHE_MAX)
+    if (key) tileStore?.write('imagery', key, rgba.buffer as ArrayBuffer)
   }
-  cachePut(imageryTileCache, cacheKey, rgba.slice(), IMAGERY_TILE_CACHE_MAX)
   stats.imageryTiles++
-  stats.imageryMs += performance.now() - started
+  // Exclude time queued behind other tiles on either worker.
+  stats.imageryMs += sampleMs + shadeMs
   return rgba
 }
 
-/** Terrain mesh payload for Cesium's QuantizedMeshTerrainData. The height
- *  grid is encoded as quantized vertices (u, v, height in 16-bit), a regular
- *  triangulation, and ECEF oct-encoded per-vertex normals computed from the
- *  height gradient (plus procedural micro-relief in unrefined near ground).
- *  Cesium's vertex-lighting path then shades the terrain with the real sun
- *  direction instead of a fixed baked hillshade. Packed layout (little-endian):
- *  80-byte header (minH f64, maxH f64, bs center xyz f64, bs radius f64,
- *  horizon xyz f64, vertexCount u32, indexCount u32), then Uint16 xyz of
- *  quantized vertices, Uint16 indices, Uint8 normal pairs. */
 function detailField(xKm: number, yKm: number, wlKm: number, ampM: number, ox: number, oy: number): number {
   return fbm2(xKm / wlKm + ox, yKm / wlKm + oy) * ampM
 }
 
+// Only per-tile data crosses the worker boundary. The provider supplies
+// the same regular-grid triangulation for every tile.
 async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   const started = performance.now()
   const cacheKey = `${heightTileVersion}|${job.x},${job.y},${job.level},${job.width}x${job.height}`
-  const cached = cacheGet(meshTileCache, cacheKey)
+  const cached = meshTileCache.get(cacheKey)
   if (cached) {
     stats.terrainMs += performance.now() - started
-    return cached.slice(0)
+    return cached
   }
-  const grid = await heights(job)
-  const refined = await refinedWindows(job)
-  const field = truth ?? exchange
+  const version = heightTileVersion
+  const selection = await refinedWindows(job)
+  const refined = selection.windows
+  const key = await diskKey(job, selection)
+  const saved = key && tileStore ? await tileStore.read('terrainMesh', key) : undefined
+  if (version !== heightTileVersion) return terrainMesh(job)
+  if (saved) {
+    meshTileCache.put(cacheKey, saved)
+    stats.terrainTiles++
+    stats.terrainMs += performance.now() - started
+    return saved
+  }
   const cols = job.width
   const rows = job.height
   const n = cols * rows
+  const grid = new Float32Array(n)
+  const grad = new Float64Array(3)
+  const sample: TerrainSample = { raw: NaN, height: 0, refined: false, east: 0, north: 0, blend: 0 }
   let minH = Infinity
   let maxH = -Infinity
-  for (let k = 0; k < n; k++) {
-    const h = grid[k]
-    if (h < minH) minH = h
-    if (h > maxH) maxH = h
-  }
-  if (!(maxH >= minH)) { minH = 0; maxH = 0 }
-  const range = maxH - minH
+  let usedRefinement = false
   const R = radiusKm * 1000
   const dLonStep = (job.east - job.west) / (cols - 1)
   const dLatStep = (job.north - job.south) / (rows - 1)
@@ -1410,6 +1262,7 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
     colCosLon[i] = Math.cos(lonRad)
   }
 
+  const tile = refinementGrid(refined, colLonDeg, rowLatDeg)
   const qv = new Uint16Array(3 * n)
   const normals = new Uint8Array(2 * n)
   const positions = new Float64Array(3 * n)
@@ -1446,36 +1299,27 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
       const k = j * cols + i
       const idx = k * 3
       const u = Math.round(i / (cols - 1) * 32767)
-      const h = grid[k]
+      const lonDeg = colLonDeg[i]
+      terrainSampleAt(tile, i, j, cosMetric, footprintKm, grad, sample)
+      if (sample.refined) usedRefinement = true
+      const h = sample.height
+      grid[k] = h
+      if (h < minH) minH = h
+      if (h > maxH) maxH = h
       qv[k] = u
       qv[n + k] = v
-      qv[2 * n + k] = range > 0 ? Math.round((h - minH) / range * 32767) : 0
-      // Water mask for Cesium's reflective water: ocean vertices are clamped to
-      // sea level in `grid`, so re-evaluate only those candidates for their real
-      // depth and feather the mask over the first 2.5 m of shallow water; lake
-      // cells above sea level are marked at full strength for lake highlights.
       if (h <= 0.001) {
-        let raw = NaN
-        if (refined.length) raw = refinedAt(refined, colLonDeg[i], latDeg, footprintKm, true)
-        if (!Number.isFinite(raw) && field) raw = smoothHeight(colLonDeg[i], latDeg, footprintKm)
-        const depth = seaLevelM - raw
+        const depth = seaLevelM - sample.raw
         if (Number.isFinite(depth) && depth > 0) {
           waterMask[k] = Math.round(255 * Math.min(1, depth / 2.5))
         }
-      } else if (h > 2 && isLakeAtDeg(colLonDeg[i], latDeg)) {
+      } else if (h > 2 && isLakeAtDeg(lonDeg, latDeg)) {
         waterMask[k] = 255
       }
 
-      const lonDeg = colLonDeg[i]
-      const refineBlend = refined.length
-        ? refinedDetailBlend(refined, lonDeg, latDeg) : 0
-      let dE = 0
-      let dN = 0
-      if (h > 0.001) {
-        terrainGradientAt(refined, lonDeg, latDeg, cosMetric, footprintKm, terrainGradScratch)
-        dE = terrainGradScratch[0]
-        dN = terrainGradScratch[1]
-      }
+      const refineBlend = sample.blend
+      let dE = sample.east
+      let dN = sample.north
       if (h > 2 && detailActive) {
         const xKm = lonDeg * KM_PER_DEG_LON * cosMetric
         const yKm = latKm
@@ -1536,30 +1380,13 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
     }
   }
 
-  // Triangles counter-clockwise in u/v (row 0 = north, v = 1 - row/(rows-1)).
-  const indexCount = (cols - 1) * (rows - 1) * 6
-  const indices = new Uint16Array(indexCount)
-  let ip = 0
-  for (let j = 0; j < rows - 1; j++) {
-    for (let i = 0; i < cols - 1; i++) {
-      const nw = j * cols + i
-      const ne = nw + 1
-      const sw = nw + cols
-      const se = sw + 1
-      indices[ip++] = sw
-      indices[ip++] = se
-      indices[ip++] = ne
-      indices[ip++] = sw
-      indices[ip++] = ne
-      indices[ip++] = nw
-    }
-  }
-
   const cx = (minX + maxX) / 2
   const cy = (minY + maxY) / 2
   const cz = (minZ + maxZ) / 2
   let radiusSq = 0
+  const range = maxH - minH
   for (let k = 0; k < n; k++) {
+    qv[2 * n + k] = range > 0 ? Math.round((grid[k] - minH) / range * 32767) : 0
     const dx = positions[k * 3] - cx
     const dy = positions[k * 3 + 1] - cy
     const dz = positions[k * 3 + 2] - cz
@@ -1601,7 +1428,7 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   }
   const maskBytes = !anyWater ? new Uint8Array([0])
     : allWater ? new Uint8Array([1]) : waterMask
-  const totalBytes = 80 + n * 6 + indexCount * 2 + n * 2 + maskBytes.length
+  const totalBytes = MESH_HEADER_BYTES + qv.byteLength + normals.byteLength + maskBytes.length
   const buffer = new ArrayBuffer(totalBytes)
   const view = new DataView(buffer)
   view.setFloat64(0, minH, true)
@@ -1614,13 +1441,19 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
   view.setFloat64(56, cdy * horizonMag, true)
   view.setFloat64(64, cdz * horizonMag, true)
   view.setUint32(72, n, true)
-  view.setUint32(76, indexCount, true)
-  new Uint8Array(buffer, 80, n * 6).set(new Uint8Array(qv.buffer, qv.byteOffset, qv.byteLength))
-  new Uint8Array(buffer, 80 + n * 6, indexCount * 2)
-    .set(new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength))
-  new Uint8Array(buffer, 80 + n * 6 + indexCount * 2, n * 2).set(normals)
-  new Uint8Array(buffer, 80 + n * 6 + indexCount * 2 + n * 2, maskBytes.length).set(maskBytes)
-  cachePut(meshTileCache, cacheKey, buffer.slice(0), MESH_TILE_CACHE_MAX)
+  const arrays = meshArrays(buffer, n)
+  arrays.quantizedVertices.set(qv)
+  arrays.encodedNormals.set(normals)
+  arrays.waterMask.set(maskBytes)
+  if (version === heightTileVersion) {
+    if (selection.complete && !job.noRefine) {
+      cachePut(heightTileCache, `${cacheKey}|r`, grid, HEIGHT_TILE_CACHE_MAX)
+    }
+    meshTileCache.put(cacheKey, buffer)
+    if (key) tileStore?.write('terrainMesh', key, buffer)
+  }
+  stats.terrainTiles++
+  if (usedRefinement) stats.refinedTiles++
   stats.terrainMs += performance.now() - started
   return buffer
 }
@@ -1652,10 +1485,11 @@ function treeGroundAt(
 ): { h: number; slope: number; gE: number; gN: number } {
   if (refined.length) {
     for (const window of refined) {
-      const h = windowAt(window, lon, lat, 0, cubic)
+      const offset = lonLatToKm({ lon, lat }, window)
+      const h = windowAt(window, offset, 0, cubic)
       if (!Number.isFinite(h)) continue
       let gE = 0, gN = 0
-      if (windowAtGradient(window, lon, lat, 0, cosLat, treeGradScratch)) {
+      if (windowAtGradient(window, offset, 0, cosLat, treeGradScratch)) {
         gE = treeGradScratch[1] / 1000
         gN = treeGradScratch[2] / 1000
       }
@@ -1964,7 +1798,9 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       cellMapWidth = message.cellMapWidth
       cellMapHeight = message.cellMapHeight
       cells = message.cells
+      cellStamp = tileStore && message.cacheScope ? sourceStamp(message) : undefined
       tables = message.tables
+      if (tileStore) colorStamp = paletteStamp(message.tables)
       repoUrl = message.repoUrl
       tier = message.tier
       byId = new Map()
@@ -2004,8 +1840,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
     if (message.type === 'truth') {
       const started = performance.now()
       const { minM, maxM } = message
-      const raster = await readElevationPng(message.blob, minM, maxM)
-      truth = quantizedField(raster, raster.depth, minM, maxM)
+      const stamp = tileStore ? truthStamp(message.blob, minM, maxM) : undefined
+      const raster = await readElevationCodes(message.blob, minM, maxM)
+      elevationStamp = stamp
+      truth = quantizedField(raster, minM, maxM)
       exchange = null
       sourcePixelKm = 360 / raster.width * KM_PER_DEG_LON
       clearTileCaches('all')
@@ -2034,6 +1872,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
     }
     if (message.type === 'tables') {
       tables = message.tables
+      if (tileStore) colorStamp = paletteStamp(message.tables)
       buildColorField()
       clearTileCaches('imagery')
       return
@@ -2043,7 +1882,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       return
     }
     if (message.type === 'cityHeights') {
-      const windows = await refinedWindows(message, true)
+      const { windows } = await refinedWindows(message, true)
       const points = message.points
       const samples = new Float32Array(points.length / 2)
       for (let i = 0; i < samples.length; i++) {
@@ -2068,7 +1907,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
         south: latRad - halfAng, north: latRad + halfAng,
         id: message.id, type: 'heights' as const,
       }
-      const refined = await refinedWindows(rect, message.waitRefine === true)
+      const { windows: refined } = await refinedWindows(rect, message.waitRefine === true)
       let raw = refined.length ? refinedAt(refined, lon, lat, 0, true) : NaN
       const usedRefined = Number.isFinite(raw)
       if (!Number.isFinite(raw)) {
@@ -2094,7 +1933,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
         south: message.lat * Math.PI / 180 - rAng, north: message.lat * Math.PI / 180 + rAng,
         id: message.id, type: 'heights' as const,
       }
-      const refined = await refinedWindows(rect)
+      const { windows: refined } = await refinedWindows(rect)
       const trees = vegetationScatter(message, refined)
       const buffer = trees.buffer as ArrayBuffer
       postWithTransfer({ type: 'result', id: message.id, kind: 'vegetation', buffer }, [buffer])
@@ -2110,7 +1949,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
         south: message.lat * Math.PI / 180 - rAng, north: message.lat * Math.PI / 180 + rAng,
         id: message.id, type: 'heights' as const,
       }
-      const refined = await refinedWindows(rect)
+      const { windows: refined } = await refinedWindows(rect)
       const cover = groundCoverScatter(message, refined)
       const buffer = cover.buffer as ArrayBuffer
       postWithTransfer({ type: 'result', id: message.id, kind: 'cover', buffer }, [buffer])

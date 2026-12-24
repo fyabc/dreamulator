@@ -14,12 +14,15 @@ import {
   type Credit, type ImageryLayerFeatureInfo, type Request, type TilingScheme,
 } from 'cesium'
 import type { ExploreTerrainMesh, ExploreTileClient } from './exploreTileClient'
+import { IMAGERY_TILE_PX, TERRAIN_TILE_SAMPLES } from './exploreTileProtocol'
 
-export const TERRAIN_TILE_SAMPLES = 65
-export const IMAGERY_TILE_PX = 256
 /** Imagery colour comes from mesh cells plus truth, so tiles finer than this add
  *  requests without adding colour detail; terrain keeps refining past it. */
 export const IMAGERY_MAX_LEVEL = 13
+
+// Rendering budget for a ground-level camera, measured along a meridian.
+// Avoid subdividing a 65 × 65 grid into centimetre-scale samples.
+const MIN_TERRAIN_SPACING_M = 0.1
 
 export interface ProviderCounters {
   terrainErrors: number
@@ -66,10 +69,11 @@ export function makeTilingScheme(ellipsoid: Ellipsoid): GeographicTilingScheme {
   return new GeographicTilingScheme({ ellipsoid, numberOfLevelZeroTilesX: 2, numberOfLevelZeroTilesY: 1 })
 }
 
-/** Edge vertex indices of a regular-grid quantized mesh (sorted as Cesium's
+/** Shared triangles and edge vertex indices (edges sorted as Cesium's
  *  QuantizedMeshTerrainData expects: west/east by v ascending, north/south by u
  *  ascending). Vertex ids follow the worker layout: row 0 = north, col 0 = west. */
-function regularGridEdges(n: number): {
+function regularGridTopology(n: number): {
+  indices: Uint16Array
   west: number[]; south: number[]; east: number[]; north: number[]
 } {
   const west: number[] = []
@@ -82,10 +86,28 @@ function regularGridEdges(n: number): {
     north.push(k)
     south.push((n - 1) * n + k)
   }
-  return { west, south, east, north }
+  // Triangles counter-clockwise in u/v (row 0 = north, v = 1 - row/(n-1)).
+  const indexCount = (n - 1) * (n - 1) * 6
+  const indices = new Uint16Array(indexCount)
+  let ip = 0
+  for (let j = 0; j < n - 1; j++) {
+    for (let i = 0; i < n - 1; i++) {
+      const nw = j * n + i
+      const ne = nw + 1
+      const sw = nw + n
+      const se = sw + 1
+      indices[ip++] = sw
+      indices[ip++] = se
+      indices[ip++] = ne
+      indices[ip++] = sw
+      indices[ip++] = ne
+      indices[ip++] = nw
+    }
+  }
+  return { indices, west, south, east, north }
 }
 
-const REGULAR_EDGES = regularGridEdges(TERRAIN_TILE_SAMPLES)
+const REGULAR_GRID = regularGridTopology(TERRAIN_TILE_SAMPLES)
 
 function octEncodeByte(x: number, y: number, z: number, out: Uint8Array, offset: number): void {
   const inv = 1 / Math.max(1e-9, Math.hypot(x, y, z))
@@ -115,6 +137,8 @@ class ExploreTerrainProvider {
   readonly ready = true
 
   private readonly levelZeroMaximumGeometricError: number
+  private readonly levelZeroWidthM: number
+  private readonly detailLevel: number
   private readonly pacer = new TilePacer(4)
 
   constructor(
@@ -123,9 +147,13 @@ class ExploreTerrainProvider {
     private readonly scheme: TilingScheme,
     private readonly counters: ProviderCounters,
   ) {
+    this.levelZeroWidthM = 2 * Math.PI * ellipsoid.maximumRadius / scheme.getNumberOfXTilesAtLevel(0)
+    const spacingM = this.levelZeroWidthM / (TERRAIN_TILE_SAMPLES - 1)
+    // Keep normal imagery selection through the coarse levels on small worlds.
+    this.detailLevel = Math.max(IMAGERY_MAX_LEVEL, Math.floor(Math.log2(spacingM / MIN_TERRAIN_SPACING_M)))
     this.levelZeroMaximumGeometricError = TerrainProvider.getEstimatedLevelZeroGeometricErrorForAHeightmap(
       ellipsoid,
-      Math.max(TERRAIN_TILE_SAMPLES, TERRAIN_TILE_SAMPLES),
+      TERRAIN_TILE_SAMPLES,
       scheme.getNumberOfXTilesAtLevel(0),
     )
   }
@@ -135,7 +163,11 @@ class ExploreTerrainProvider {
   }
 
   getLevelMaximumGeometricError(level: number): number {
-    return this.levelZeroMaximumGeometricError / (1 << level)
+    // At the target spacing use one quantized vertex step as the residual
+    // error. Cesium also divides by this value to select imagery, so it must
+    // stay positive. A camera inside a tile's bounds can still refine it.
+    if (level >= this.detailLevel) return this.levelZeroWidthM / 2 ** level / 32767
+    return this.levelZeroMaximumGeometricError / 2 ** level
   }
 
   getTileDataAvailable(): undefined {
@@ -165,7 +197,8 @@ class ExploreTerrainProvider {
   }
 
   private skirtHeight(level: number): number {
-    return this.getLevelMaximumGeometricError(level) * 5.0
+    // Seams still need the full skirt even when we limit refinement.
+    return this.levelZeroMaximumGeometricError / 2 ** level * 5.0
   }
 
   private toData(mesh: ExploreTerrainMesh, rect: Rectangle, level: number): QuantizedMeshTerrainData {
@@ -177,11 +210,12 @@ class ExploreTerrainProvider {
       maximumHeight: mesh.maxHeight,
       quantizedVertices: mesh.quantizedVertices,
       encodedNormals: mesh.encodedNormals,
-      indices: mesh.indices,
-      westIndices: REGULAR_EDGES.west,
-      southIndices: REGULAR_EDGES.south,
-      eastIndices: REGULAR_EDGES.east,
-      northIndices: REGULAR_EDGES.north,
+      // Cesium reads these arrays and clones them for its mesh worker.
+      indices: REGULAR_GRID.indices,
+      westIndices: REGULAR_GRID.west,
+      southIndices: REGULAR_GRID.south,
+      eastIndices: REGULAR_GRID.east,
+      northIndices: REGULAR_GRID.north,
       westSkirtHeight: skirt,
       southSkirtHeight: skirt,
       eastSkirtHeight: skirt,

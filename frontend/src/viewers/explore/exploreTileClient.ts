@@ -4,6 +4,7 @@
  * and the live counters the debug HUD reads.
  */
 
+import { meshArrays } from './exploreTileProtocol'
 import type { PaletteTables } from '../map/surfaceComposer'
 import type {
   ExploreInitMessage, ExploreRectangle, ExplorePlaceProbe, ExplorePlaceProbeJob, ExploreTileMessage, ExploreTileStats,
@@ -18,16 +19,12 @@ export const EMPTY_STATS: ExploreTileStats = {
 
 type TileJob = Omit<ExploreTileMessage, 'type' | 'id'>
 
-/** Bytes before the transferred mesh arrays (see exploreTiles.worker.ts). */
-export const MESH_HEADER_BYTES = 80
-
 export interface ExploreTerrainMesh {
   minHeight: number
   maxHeight: number
   boundingSphere: { center: [number, number, number]; radius: number }
   horizonOcclusionPoint: [number, number, number]
   quantizedVertices: Uint16Array
-  indices: Uint16Array
   encodedNormals: Uint8Array
   /** Water mask for Cesium's reflective water (ocean and lakes): one byte
    *  per mesh vertex (0 land, 255 water), or a single 0/1 byte for
@@ -122,9 +119,6 @@ export class ExploreTileClient {
     return new Uint8Array(await this.request('imagery', job))
   }
 
-  /** Terrain mesh payload for Cesium's QuantizedMeshTerrainData: quantized
-   *  vertices, triangle indices and ECEF oct-encoded vertex normals, plus
-   *  bounding/horizon volumes. Layout matches the worker's packMesh(). */
   async terrainMesh(job: TileJob): Promise<ExploreTerrainMesh> {
     const buffer = await this.request('terrainMesh', job)
     const view = new DataView(buffer)
@@ -134,20 +128,12 @@ export class ExploreTileClient {
     const radius = view.getFloat64(40, true)
     const horizon: [number, number, number] = [view.getFloat64(48, true), view.getFloat64(56, true), view.getFloat64(64, true)]
     const vertexCount = view.getUint32(72, true)
-    const indexCount = view.getUint32(76, true)
-    const qvOffset = MESH_HEADER_BYTES
-    const idxOffset = qvOffset + vertexCount * 6
-    const nrmOffset = idxOffset + indexCount * 2
-    const maskOffset = nrmOffset + vertexCount * 2
     return {
       minHeight,
       maxHeight,
       boundingSphere: { center, radius },
       horizonOcclusionPoint: horizon,
-      quantizedVertices: new Uint16Array(buffer, qvOffset, vertexCount * 3),
-      indices: new Uint16Array(buffer, idxOffset, indexCount),
-      encodedNormals: new Uint8Array(buffer, nrmOffset, vertexCount * 2),
-      waterMask: new Uint8Array(buffer, maskOffset),
+      ...meshArrays(buffer, vertexCount),
     }
   }
 

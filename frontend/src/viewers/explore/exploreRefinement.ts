@@ -63,7 +63,12 @@ export function exploreWindow(box: CoverageBox, radiusKm: number): PackWindow {
 }
 
 export function explorePixel(window: PackWindow, lon: number, lat: number, width: number, height: number) {
-  const offset = lonLatToKm({ lon, lat }, window)
+  return explorePixelAtOffset(window, lonLatToKm({ lon, lat }, window), width, height)
+}
+
+export function explorePixelAtOffset(
+  window: PackWindow, offset: { x: number; y: number }, width: number, height: number,
+) {
   const east = offset.x / window.extentKmX + 0.5
   const south = 0.5 - offset.y / window.extentKmY
   if (east < 0 || east >= 1 || south < 0 || south >= 1) return null
