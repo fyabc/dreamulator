@@ -4,6 +4,7 @@ import type { CityPlan, CityPoint } from '../../api/city'
 import {
   cityBatches,
   cityGroundBounds,
+  cityGroundLayers,
   cityPlanBounds,
   DEFAULT_CITY_LAYERS,
   drawCityPlan,
@@ -136,4 +137,31 @@ it('keeps field direction independent of ring order and interior holes', () => {
   expect(layout).toEqual({ west: -60, east: 40, south: -20, north: 0, alongEast: true })
   expect(fieldLayout({ exterior: [...exterior].reverse() })).toEqual(layout)
   expect(fieldLayout({ exterior: exterior.map(([x, y]) => [y, x]) }).alongEast).toBe(false)
+})
+
+it('covers channel banks in lakes but leaves the channel open at shore crossings', () => {
+  const lake = {
+    id: 'basin', area_m2: 96,
+    exterior: [[0, 0], [10, 0], [10, 10], [0, 10]] as CityPoint[],
+    holes: [[[1, 1], [1, 3], [3, 3], [3, 1]]] as CityPoint[][],
+  }
+  const city = plan({
+    hydrology: {
+      rivers: [{ points_m: [[-10, 5], [20, 5]], width_m: [4, 4], discharge_m3s: [1, 1], perennial: true }],
+      lakes: { polygons: [lake] },
+    },
+    bridges: [{ center: [-5, 5], width_m: 2, length_m: 6, angle_deg: 90 }],
+  })
+  const water = cityBatches(city).filter(b => b.layer === 'water')
+  expect(water).toMatchObject([
+    { extraPx: 1.4 }, { polygons: [lake] }, { extraPx: 0 },
+  ])
+  const [banks, basin, channel] = water
+  if (!('lines' in banks && 'polygons' in basin && 'lines' in channel)) throw Error('Unexpected water passes')
+  expect(banks.lines).toBe(channel.lines)
+  expect(channel.color).toBe(basin.fill)
+  const { base, detail } = cityGroundLayers(city)
+  expect(base.map(b => b.layer)).toEqual(['landUse'])
+  expect(detail.map(b => b.layer)).toEqual(['water', 'water', 'water', 'bridges'])
+  expect(cityBatches(city, { ...DEFAULT_CITY_LAYERS, water: false }).some(b => b.layer === 'water')).toBe(false)
 })

@@ -34,7 +34,7 @@ export function polygonGeometry(polygons: CityPolygon[]) {
 
 // One instanced quad per segment. The vertex shader expands both ends in local
 // metres. The fragment shader rounds the caps and covers subpixel strokes.
-const strokeVertex = `
+export const strokeExpansion = `
   attribute vec4 endpoints;
   attribute float metres;
   uniform float scale;
@@ -42,7 +42,7 @@ const strokeVertex = `
   uniform float minPx;
   uniform float pixelRatio;
   varying vec4 stroke;
-  void main() {
+  vec2 expandStroke() {
     vec2 delta = endpoints.zw - endpoints.xy;
     float len = length(delta);
     vec2 axis = delta / max(len, 1e-8);
@@ -52,7 +52,13 @@ const strokeVertex = `
     vec2 xy = (endpoints.xy + endpoints.zw) * 0.5
       + (local.x * axis + local.y * vec2(-axis.y, axis.x)) / scale;
     stroke = vec4(local, len * scale * 0.5, radius);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(xy, 0.0, 1.0);
+    return xy;
+  }
+`
+const strokeVertex = `
+  ${strokeExpansion}
+  void main() {
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(expandStroke(), 0.0, 1.0);
   }
 `
 const strokeFragment = `
@@ -95,7 +101,7 @@ function segmentGeometry() {
   return { add, finish }
 }
 
-function strokes(batch: CityBatch) {
+export function strokes(batch: CityBatch) {
   const segments = segmentGeometry()
   if ('lines' in batch) {
     for (const line of batch.lines) segments.add(line.points, line.widthM, false)

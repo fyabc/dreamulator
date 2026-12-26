@@ -7,9 +7,11 @@ import type { CityPlan } from '../../api/city'
 import {
   DEFAULT_CITY_LAYERS,
   cityPlanBounds,
-  renderCityPlanToCanvas,
+  cityGroundLayers,
+  drawCityPlan,
   squareBounds,
 } from './cityMapRenderer'
+import { createGroundDetail } from './cityGroundDetail'
 import { BUILDING_SHELLS, buildingBatches, describeBuildings, type CityBuildingPose } from './cityBuildings'
 import { CANOPY_GLSL, nearbyCanopies, packCanopies, type Canopy } from './cityCanopies'
 import { CITY_SURFACE_GLSL, createCityAtlas } from './cityFacades'
@@ -173,7 +175,11 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
     sun.shadow.normalBias = 0.25
     scene.add(sun)
 
-    const mapCanvas = renderCityPlanToCanvas(plan, { ...DEFAULT_CITY_LAYERS, buildings: false }, 2048)
+    const { base, detail } = cityGroundLayers(plan)
+    const mapCanvas = document.createElement('canvas')
+    mapCanvas.width = mapCanvas.height = 2048
+    drawCityPlan(mapCanvas.getContext('2d')!, plan, { centerX, centerY, scale: mapCanvas.width / span },
+      mapCanvas.width, mapCanvas.height, DEFAULT_CITY_LAYERS, base)
     const mapTexture = new THREE.CanvasTexture(mapCanvas)
     mapTexture.colorSpace = THREE.SRGBColorSpace
     mapTexture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8)
@@ -183,7 +189,10 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
     ground.rotation.x = -Math.PI / 2
     ground.position.set(0, 0, 0)
     ground.receiveShadow = true
-    scene.add(ground)
+    const gl = renderer.getContext()
+    const surface = createGroundDetail(detail, centerX, centerY, span, gl.getParameter(gl.SAMPLES) > 1)
+    surface.group.add(ground)
+    scene.add(surface.group)
     const backdropGeometry = new THREE.PlaneGeometry(span * 8, span * 8)
     const backdropMaterial = new THREE.MeshLambertMaterial({ color: 0xceddb8 })
     const backdrop = new THREE.Mesh(backdropGeometry, backdropMaterial)
@@ -264,13 +273,16 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
       awning.dispose()
       atlas.dispose()
       material.dispose()
+      surface.dispose()
       mapTexture.dispose()
       groundMaterial.dispose()
       backdropMaterial.dispose()
+      const geometries = new Set<THREE.BufferGeometry>()
       scene.traverse(object => {
         if (object instanceof THREE.InstancedMesh) object.dispose()
-        if (object instanceof THREE.Mesh) object.geometry.dispose()
+        if (object instanceof THREE.Mesh) geometries.add(object.geometry)
       })
+      for (const geometry of geometries) geometry.dispose()
       renderer.dispose()
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement)

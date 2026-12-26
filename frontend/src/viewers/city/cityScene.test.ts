@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
+import { createGroundDetail } from './cityGroundDetail'
 import { createCityScene, polygonGeometry } from './cityScene'
 import { moveCityViewport } from './cityViewport'
 import { DEFAULT_CITY_LAYERS } from './cityMapRenderer'
@@ -66,4 +67,24 @@ it('reuses buffers during pan, zoom and layer changes and disposes shared stroke
   map.dispose()
   expect(dispose).toHaveBeenCalledTimes(1)
   expect(scene.children).toHaveLength(0)
+})
+
+it('draws roads at plan scale above the ground and below buildings, sharing their buffers', () => {
+  const lines = [{ points: [[5, 0], [5, 20]] as CityPoint[], widthM: 8 }]
+  const ground = createGroundDetail([
+    { layer: 'roads', lines, color: '#999999', extraPx: 1.6, minPx: 0 },
+    { layer: 'roads', lines, color: '#ffffff', extraPx: 0, minPx: 1.2 },
+  ], 5, 10, 100)
+  const [casing, fill] = ground.group.children as THREE.Mesh[]
+  expect(ground.group.renderOrder).toBeLessThan(0)
+  expect(casing.renderOrder).toBeGreaterThan(0)
+  expect(fill.renderOrder).toBeGreaterThan(casing.renderOrder)
+  expect(fill.geometry).toBe(casing.geometry)
+  expect(fill.geometry.getAttribute('metres').getX(0)).toBe(8)
+  expect(fill.receiveShadow).toBe(true)
+  expect(fill.material).toMatchObject({ depthWrite: false, depthTest: false })
+  const release = vi.spyOn(fill.material as THREE.Material, 'dispose')
+  ground.dispose()
+  expect(release).toHaveBeenCalledOnce()
+  fill.geometry.dispose()
 })

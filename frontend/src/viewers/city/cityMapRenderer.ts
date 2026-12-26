@@ -222,7 +222,14 @@ export function cityBackground(plan: CityPlan, layers: CityLayerVisibility): str
 
 /** Keep geometry, painter's order and cartographic rules identical for both backends. */
 export function cityBatches(plan: CityPlan, layers?: CityLayerVisibility): CityBatch[] {
-  const batches: CityBatch[] = []
+  const { base, detail } = cityBatchGroups(plan, layers)
+  return base.concat(detail)
+}
+
+function cityBatchGroups(plan: CityPlan, layers?: CityLayerVisibility) {
+  const base: CityBatch[] = []
+  const detail: CityBatch[] = []
+  let batches = base
   const enabled = (key: keyof CityLayerVisibility) => !layers || layers[key]
   const polygons = (
     layer: CityBatch['layer'], shapes: CityPolygon[], fill?: string, edge?: string, edgePx = 0, natural = false,
@@ -265,6 +272,9 @@ export function cityBatches(plan: CityPlan, layers?: CityLayerVisibility): CityB
   }
   if (enabled('blockOutlines')) polygons('blockOutlines', blocks, undefined, BLOCK_EDGE, 0.9)
 
+  // The 3D view bakes only the background. Keep the road-to-bridge
+  // stack in its original order when drawing it directly on the ground.
+  batches = detail
   if (enabled('roads')) {
     const recipe = plan.recipe
     const defaults = {
@@ -286,14 +296,16 @@ export function cityBatches(plan: CityPlan, layers?: CityLayerVisibility): CityB
       CITY_COLORS.port.fill, CITY_COLORS.port.edge, 0.8)
   }
   if (enabled('water')) {
-    polygons('water', plan.hydrology?.lakes?.polygons ?? [], RIVER_FILL, RIVER_EDGE, 0.5)
     const rivers: CityLine[] = []
     for (const river of plan.hydrology?.rivers ?? []) {
       if (!river.points_m || river.points_m.length < 2) continue
       const { points, widths } = smoothRiver(river.points_m, river.width_m ?? [])
       rivers.push({ points, widthM: widths.map(w => Math.max(w, 2)) })
     }
+    // The channel centreline can continue across a lake. Cover the river
+    // casing with the lake, then connect the fills across the shoreline.
     lines('water', rivers, RIVER_EDGE, 1.4)
+    polygons('water', plan.hydrology?.lakes?.polygons ?? [], RIVER_FILL, RIVER_EDGE, 0.5)
     lines('water', rivers, RIVER_FILL)
   }
   const bridges = (plan.bridges ?? []).map(bridge => {
@@ -307,7 +319,7 @@ export function cityBatches(plan: CityPlan, layers?: CityLayerVisibility): CityB
     return { exterior: [corner(hl, hw), corner(hl, -hw), corner(-hl, -hw), corner(-hl, hw)] }
   })
   polygons('bridges', bridges, BRIDGE_FILL, BRIDGE_EDGE, 0.8)
-  return batches
+  return { base, detail }
 }
 
 function groupPolygons<T extends { use: string }>(items: T[], ringOf: (item: T) => CityPoint[]) {
@@ -441,6 +453,7 @@ export function drawCityPlan(
   width: number,
   height: number,
   layers: CityLayerVisibility,
+  batches = cityBatches(plan, layers),
 ): void {
   ctx.save()
   ctx.fillStyle = cityBackground(plan, layers)
@@ -449,7 +462,7 @@ export function drawCityPlan(
   ctx.scale(viewport.scale, -viewport.scale)
   ctx.translate(-viewport.centerX, -viewport.centerY)
   const px = 1 / viewport.scale
-  for (const batch of cityBatches(plan, layers)) {
+  for (const batch of batches) {
     if (batch.layer === 'surroundings' && 'polygons' in batch) drawFields(ctx, batch.polygons, px)
     else if ('polygons' in batch) drawPolygons(ctx, batch, px)
     else drawLines(ctx, batch, px)
@@ -457,25 +470,8 @@ export function drawCityPlan(
   ctx.restore()
 }
 
-/** Render a square plan overview to an offscreen canvas for the 3D ground plane. */
-export function renderCityPlanToCanvas(
-  plan: CityPlan,
-  layers: CityLayerVisibility = DEFAULT_CITY_LAYERS,
-  size = 2048,
-): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return canvas
-  const bounds = squareBounds(cityPlanBounds(plan))
-  const viewport: CityViewport = {
-    centerX: (bounds.minX + bounds.maxX) / 2,
-    centerY: (bounds.minY + bounds.maxY) / 2,
-    scale: size / Math.max(bounds.maxX - bounds.minX, 1e-6),
-  }
-  drawCityPlan(ctx, plan, viewport, size, size, layers)
-  return canvas
+export function cityGroundLayers(plan: CityPlan) {
+  return cityBatchGroups(plan, { ...DEFAULT_CITY_LAYERS, buildings: false })
 }
 
 /** The local plan's apron ends at the generated field extent. Regional exit
