@@ -6,21 +6,21 @@
  * which is physically correct — Space Engine behaves the same way.
  *
  * Visibility is handled by:
- * 1. A glow shell at MIN_VISUAL_RADIUS (always seeable/clickable).
+ * 1. A shared glow sprite behind the photosphere.
  * 2. A PointLight that illuminates nearby planets at any zoom.
  * 3. The Label component (dot + leader line + name) via <Html>.
  */
 
-import { useRef } from 'react'
+import { useRef, useMemo, useEffect } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { CursorStack } from './utils/cursorStack'
 import { temperatureToColor, luminosityToGlowIntensity } from './utils/starColor'
-import {
-  solarRadiiToAU,
-  effectiveVisualRadius,
-} from './utils/scale'
+import { solarRadiiToAU } from './utils/scale'
+import { skyGlow } from './celestial/glow'
 import Label from './Label'
+import BodyMaterial from './celestial/BodyMaterial'
+import { Surface } from './celestial/surface'
 
 interface StarData {
   id: string
@@ -48,7 +48,9 @@ interface StarMeshProps {
 }
 
 export default function StarMesh({ star, onSelect, onFocus, isSelected }: StarMeshProps) {
-  const glowRef = useRef<THREE.Mesh>(null)
+  const glowRef = useRef<THREE.Sprite>(null)
+  const glow = useMemo(() => new THREE.CanvasTexture(skyGlow()), [])
+  useEffect(() => () => glow.dispose(), [glow])
 
   // Resolve from input or derived
   const temperature = star.derived?.computed_temperature ?? star.temperature ?? 5772
@@ -57,7 +59,6 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected }: StarMe
 
   const color = temperatureToColor(temperature)
   const realRadiusAU = solarRadiiToAU(radiusSun)
-  const visualRadiusAU = effectiveVisualRadius(realRadiusAU)
   const glowIntensity = luminosityToGlowIntensity(luminosity)
 
   // Position in AU
@@ -65,11 +66,14 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected }: StarMe
     ? [star.position.x, star.position.y, star.position.z]
     : [0, 0, 0]
 
-  // Subtle rotation for the glow shell
-  useFrame((_, delta) => {
-    if (glowRef.current) {
-      glowRef.current.rotation.y += delta * 0.05
-    }
+  // A flat halo at the centre depth leaves the opaque photosphere intact.
+  const world = useMemo(() => new THREE.Vector3(), [])
+  useFrame(({ camera, size }) => {
+    const sprite = glowRef.current
+    if (!sprite) return
+    sprite.getWorldPosition(world).applyMatrix4(camera.matrixWorldInverse)
+    const pixelAU = -2 * world.z / (size.height * camera.projectionMatrix.elements[5])
+    sprite.scale.setScalar(Math.max(4 * pixelAU, 5.2 * realRadiusAU))
   })
 
   const typeLabel = `${star.spectral_class ?? ''}${star.luminosity_class ?? ''} · ${Math.round(temperature)} K`
@@ -102,41 +106,19 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected }: StarMe
           CursorStack.leave()
         }}
       >
-        <sphereGeometry args={[realRadiusAU, 32, 32]} />
-        <meshStandardMaterial
-          color={color}
-          emissive={color}
-          emissiveIntensity={glowIntensity * 1.5}
-          roughness={1}
-          metalness={0}
-        />
+        <sphereGeometry args={[realRadiusAU, 96, 64]} />
+        <BodyMaterial kind={Surface.star} tint={color} />
       </mesh>
 
-      {/* Minimum-size glow shell — ensures star is visible at system scale.
-          Uses additive blending for a soft corona look. */}
-      <mesh ref={glowRef}>
-        <sphereGeometry args={[visualRadiusAU, 16, 16]} />
-        <meshBasicMaterial
+      <sprite ref={glowRef}>
+        <spriteMaterial
+          map={glow}
           color={color}
           transparent
-          opacity={0.25}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
         />
-      </mesh>
-
-      {/* Outer soft glow */}
-      <mesh>
-        <sphereGeometry args={[visualRadiusAU * 2.5, 12, 12]} />
-        <meshBasicMaterial
-          color={color}
-          transparent
-          opacity={0.06}
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-          side={THREE.BackSide}
-        />
-      </mesh>
+      </sprite>
 
       {/* Label with leader line */}
       <Label

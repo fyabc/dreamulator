@@ -92,6 +92,7 @@ ATMOSPHERE_TOP_SCALE_HEIGHTS = 12.0
 
 #: Default shell altitude of the L2 cloud deck; L1 cloud-top height replaces it.
 CLOUD_ALTITUDE_KM = 4.0
+CIRRUS_ALTITUDE_KM = 9.0
 
 #: sRGB primaries for the XYZ→linear-RGB conversion (IEC 61966-2-1).
 _XYZ_TO_RGB = np.array(
@@ -742,7 +743,7 @@ def render_globe_atmosphere(
     model: AtmosphereModel | None = None,
     cloud_rgb: tuple[int, int, int] = (252, 250, 245),
     cloud_altitude_km: float = CLOUD_ALTITUDE_KM,
-    cirrus_altitude_km: float = 9.0,
+    cirrus_altitude_km: float = CIRRUS_ALTITUDE_KM,
     cirrus_shadow_strength: float = 0.6,
     eclipse_shadow: EclipseShadow | None = None,
     eclipse_field: np.ndarray | None = None,

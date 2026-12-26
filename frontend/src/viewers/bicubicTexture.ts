@@ -51,16 +51,3 @@ vec4 bicubicMapSample(sampler2D tex, vec2 uv) {
   return mix(linear, bicubicSample(tex, uv), magnify);
 }
 `
-
-/** Replace the basic material's map lookup with the magnify-aware bicubic sample. */
-export function applyBicubicMapSampling(shader: { fragmentShader: string }): void {
-  shader.fragmentShader = BICUBIC_TEXTURE_FUNCTIONS + shader.fragmentShader.replace(
-    '#include <map_fragment>',
-    /* glsl */ `
-#ifdef USE_MAP
-  vec4 sampledDiffuseColor = bicubicMapSample(map, vMapUv);
-  diffuseColor *= sampledDiffuseColor;
-#endif
-`,
-  )
-}

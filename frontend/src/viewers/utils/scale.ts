@@ -23,7 +23,7 @@
 
 const KM_PER_AU = 149_597_870.7
 const SOLAR_RADIUS_KM = 696_340
-const EARTH_RADIUS_KM = 6_371
+export const EARTH_RADIUS_KM = 6_371
 
 /** Convert solar radii (R☉) to AU. */
 export function solarRadiiToAU(rSun: number): number {

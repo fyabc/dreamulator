@@ -11,6 +11,7 @@
  * separately, matching the server block renderer's ordering.
  */
 
+import { landTint, softenLand } from '../celestial/land.ts'
 import { interpolate, readElevationPng } from '../packs/elevationRaster.ts'
 
 /** Palette tables read from palettes.json by the caller (app via the vite alias,
@@ -107,6 +108,7 @@ export interface SurfaceJob {
   /** Coarse-stage elevation override (exchange raster sampled to job dims);
    *  skips the truth decode so a coarse satellite picture lands early. */
   coarseFinal?: Float32Array
+  orbital?: { tempC: Float32Array; rainMm: Float32Array }
 }
 
 /** Decode + rasterize + compose + flip to the south-first base-picture
@@ -130,6 +132,9 @@ export async function processSurfaceJob(job: SurfaceJob): Promise<Uint8Array> {
     seaLevelM: job.seaLevelM,
     iceBlend: 0.9,
   }
+  const orbit = job.orbital
+  const tints = orbit && job.biome.map((name, i) =>
+    landTint(name, job.tables, orbit.tempC[i], orbit.rainMm[i]))
   const fx = truth.width / width
   const fy = truth.height / height
   for (let py = 0; py < height; py++) {
@@ -141,12 +146,17 @@ export async function processSurfaceJob(job: SurfaceJob): Promise<Uint8Array> {
       input.landMask[i] = job.land[ci]
       input.lake[i] = job.lake[ci]
       input.iceM[i] = job.ice[ci]
-      const rgb = satelliteBiomeRgb(job.biome[ci], job.tables)
+      const rgb = tints?.[ci] ?? satelliteBiomeRgb(job.biome[ci], job.tables)
       input.biomeRgb![i * 3] = rgb[0]
       input.biomeRgb![i * 3 + 1] = rgb[1]
       input.biomeRgb![i * 3 + 2] = rgb[2]
-      input.finalM[i] = interpolate(truth, px * fx - 0.5, py * fy - 0.5, true)
+      input.finalM[i] = orbit && job.coarseFinal ? job.coarseFinal[i]
+        : interpolate(truth, px * fx - 0.5, py * fy - 0.5, true)
     }
+  }
+  if (orbit) {
+    softenLand(input.biomeRgb!, width, height, input.landMask)
+    input.baseM = input.finalM
   }
   const north = composeSurface(input)
   // Base pictures are stored south-first (truth-bake convention).

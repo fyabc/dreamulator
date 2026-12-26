@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
+import { FOG_TOP_M, SCATTER_FULL_M, nearHaze, sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
 
 describe('explorer twilight atmosphere', () => {
   it('keeps daytime scattering unchanged and fades through twilight', () => {
@@ -45,4 +45,13 @@ describe('explorer twilight atmosphere', () => {
     expect(Math.hypot(x, y, z)).toBeCloseTo(1, 9)
     expect(sunDirectionAtElevation([1, 0, 0], 0, 0, -1)).toBeNull()
   })
+})
+
+it('ends visual fog before orbital scattering can split neighbouring tiles', () => {
+  expect(nearHaze(2)).toBe(0.22)
+  expect(nearHaze(FOG_TOP_M * 0.75)).toBeCloseTo(0.11)
+  expect(FOG_TOP_M).toBeLessThan(SCATTER_FULL_M)
+  for (const h of [FOG_TOP_M, SCATTER_FULL_M, 110_000, 1_000_000]) {
+    expect(nearHaze(h)).toBe(0)
+  }
 })

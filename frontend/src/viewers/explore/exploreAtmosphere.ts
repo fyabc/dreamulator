@@ -93,3 +93,14 @@ export function sunDirectionAtElevation(
   const wlen = Math.hypot(wx, wy, wz) || 1
   return [wx / wlen, wy / wlen, wz / wlen]
 }
+
+// Visual transition bands for Cesium's near haze and orbital scattering.
+// GlobeFS chooses one of them per tile, based on tile distance. Fading
+// haze to zero before admitting scattering avoids two different transfer
+// functions on adjacent tiles. Keep fog culling independent of the effect.
+export const FOG_TOP_M = 24_000
+export const SCATTER_FULL_M = 100_000
+
+export function nearHaze(heightM: number): number {
+  return 0.22 * (1 - smoothStep(FOG_TOP_M / 2, FOG_TOP_M, heightM))
+}

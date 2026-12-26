@@ -31,7 +31,7 @@ export function truthStamp(blob: Blob, min: number, max: number): Stamp {
 }
 
 export function paletteStamp(tables: PaletteTables): Stamp {
-  return digest(JSON.stringify(tables))
+  return digest(JSON.stringify(['land-v2', tables]))
 }
 
 export function windowStamp(id: string, frame: PackWindow, width: number, height: number, data: Float32Array): Stamp {

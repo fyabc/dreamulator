@@ -58,7 +58,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from dreamulator.map.noise_kernels import fbm_on_points, worley_on_points
-from dreamulator.media.atmosphere_render import atmosphere_summary
+from dreamulator.media.atmosphere_render import (
+    CIRRUS_ALTITUDE_KM,
+    CLOUD_ALTITUDE_KM,
+    atmosphere_summary,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -1595,6 +1599,54 @@ def cloud_erosion_field(alpha: np.ndarray, radius: int = 3) -> np.ndarray:
     return np.clip(0.5 + detail / (2.0 * scale), 0.0, 1.0)
 
 
+@dataclass(frozen=True)
+class AmbientCloudLayers:
+    low: np.ndarray
+    cirrus: np.ndarray
+    cover: np.ndarray
+    ocean: np.ndarray
+    model_split: bool
+
+
+def ambient_cloud_layers(
+    mesh: CVTMesh,
+    indices: np.ndarray,
+    *,
+    radius_km: float,
+    seed: int,
+    cover_scale: float = 1.0,
+    weather: WeatherFrame | None = None,
+) -> AmbientCloudLayers:
+    """Build the shared opacity shells before compositing cyclone tracks."""
+    vertical_weights = cloud_vertical_weights(mesh, indices)
+    if weather is not None:
+        # A live weather-pack frame replaces the annual conditioning: the
+        # cover and the two-shell split (classified by the visible cloud top)
+        # come from the model's weather at this instant.
+        vertical_weights = (weather.low_weight, weather.high_weight)
+    cover, u, v, oce, dp = conditioning_grids(mesh, indices)
+    if weather is not None:
+        # The pack frame's own cloud field supersedes the annual cover.
+        cover = weather.cover
+    cover = np.clip(cover * cover_scale, 0.0, 1.0)
+    products = cloud_texture_equirect(cover, u, v, oce, dp, radius_km=radius_km, seed=seed)
+    # Low/mid cloud (including the thin haze floor) and high cirrus are
+    # kept apart so the L5 renderer can put them on two shells.
+    alpha_low = 1.0 - (1.0 - products.alpha_low) * (1.0 - products.alpha_haze)
+    alpha_cirrus = products.alpha_cirrus_high
+    # GCM vertical cloud split: shift opacity between the two shells where
+    # the model puts cloud high or low.  This is applied to the ambient
+    # texture only, before the L3 cyclone composite, so storm intensity is
+    # not scaled down by the ambient low-cloud weight.
+    if vertical_weights is not None:
+        low_weight, high_weight = vertical_weights
+        alpha_low = np.clip(alpha_low * low_weight, 0.0, 1.0)
+        alpha_cirrus = np.clip(alpha_cirrus * high_weight, 0.0, 1.0)
+    return AmbientCloudLayers(
+        alpha_low, alpha_cirrus, products.cover, oce, vertical_weights is not None
+    )
+
+
 def clouds_globe(
     mesh: CVTMesh,
     out_dir: Path,
@@ -1615,8 +1667,8 @@ def clouds_globe(
     cyclone_source: str | None = None,
     weather: WeatherFrame | None = None,
     atmosphere: AtmosphereModel | None = None,
-    cloud_altitude_km: float = 4.0,
-    cirrus_altitude_km: float = 9.0,
+    cloud_altitude_km: float = CLOUD_ALTITUDE_KM,
+    cirrus_altitude_km: float = CIRRUS_ALTITUDE_KM,
     cirrus_shadow_strength: float = 0.6,
     eclipse_shadow: EclipseShadow | None = None,
     cloud_shadows: bool = True,
@@ -1666,12 +1718,6 @@ def clouds_globe(
     tree = build_export_tree(mesh)
     indices = export_cell_index_grid(mesh, width, height, tree=tree)
     uses_gcm_cover = has_gcm_cloud_fields(mesh)
-    vertical_weights = cloud_vertical_weights(mesh, indices)
-    if weather is not None:
-        # A live weather-pack frame replaces the annual conditioning: the
-        # cover and the two-shell split (classified by the visible cloud top)
-        # come from the model's weather at this instant.
-        vertical_weights = (weather.low_weight, weather.high_weight)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     surface = surface_base_rgb(mesh, indices, sea_level_m, radius_km=radius_km)
@@ -1679,25 +1725,12 @@ def clouds_globe(
     Image.fromarray(surf8, "RGB").save(str(out_dir / "surface.png"))
 
     paths: dict[str, Path] = {"surface": out_dir / "surface.png"}
+    ambient = None
     if cover_scale > 0.0:
-        cover, u, v, oce, dp = conditioning_grids(mesh, indices)
-        if weather is not None:
-            # The pack frame's own cloud field supersedes the annual cover.
-            cover = weather.cover
-        cover = np.clip(cover * cover_scale, 0.0, 1.0)
-        products = cloud_texture_equirect(cover, u, v, oce, dp, radius_km=radius_km, seed=seed)
-        # Low/mid cloud (including the thin haze floor) and high cirrus are
-        # kept apart so the L5 renderer can put them on two shells.
-        alpha_low = 1.0 - (1.0 - products.alpha_low) * (1.0 - products.alpha_haze)
-        alpha_cirrus = products.alpha_cirrus_high
-        # GCM vertical cloud split: shift opacity between the two shells where
-        # the model puts cloud high or low.  This is applied to the ambient
-        # texture only, before the L3 cyclone composite, so storm intensity is
-        # not scaled down by the ambient low-cloud weight.
-        if vertical_weights is not None:
-            low_weight, high_weight = vertical_weights
-            alpha_low = np.clip(alpha_low * low_weight, 0.0, 1.0)
-            alpha_cirrus = np.clip(alpha_cirrus * high_weight, 0.0, 1.0)
+        ambient = ambient_cloud_layers(
+            mesh, indices, radius_km=radius_km, seed=seed, cover_scale=cover_scale, weather=weather
+        )
+        alpha_low, alpha_cirrus = ambient.low, ambient.cirrus
         alpha = alpha_low
         if cyclones:
             from dreamulator.media.cyclone_render import (
@@ -1718,7 +1751,7 @@ def clouds_globe(
             cyclones = [
                 c
                 for c, r, q in zip(cyclones, rows, cols, strict=True)
-                if c.kind != "tropical" or oce[r, q] > 0.5
+                if c.kind != "tropical" or ambient.ocean[r, q] > 0.5
             ]
         if cyclones:
             alpha = warp_cyclone_texture(alpha, list(cyclones), radius_km=radius_km)
@@ -1812,7 +1845,7 @@ def clouds_globe(
         paths["clouds_low"] = out_dir / "clouds_low.png"
         paths["clouds_cirrus"] = out_dir / "clouds_cirrus.png"
         if debug:
-            Image.fromarray((products.cover * 255.0).astype(np.uint8), "L").save(
+            Image.fromarray((ambient.cover * 255.0).astype(np.uint8), "L").save(
                 str(out_dir / "cloud_cover.png")
             )
             paths["cover"] = out_dir / "cloud_cover.png"
@@ -1894,7 +1927,9 @@ def clouds_globe(
         "vertical_cloud_weights": (
             "weather pack low/mid vs high cloud fractions (per-frame)"
             if weather is not None
-            else ("GCM low/mid vs high cloud fractions" if vertical_weights is not None else None)
+            else (
+                "GCM low/mid vs high cloud fractions" if ambient and ambient.model_split else None
+            )
         ),
         "weather_pack": weather.meta if weather is not None else None,
         "cover_scale": cover_scale,

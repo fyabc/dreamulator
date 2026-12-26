@@ -120,6 +120,30 @@ def list_map_planets(
     return MapListResponse(data=mgr.list_planets_with_maps())
 
 
+def _cloud_atlas(manager: MapManager, planet_id: str, meta: dict[str, Any]) -> Path | None:
+    from dreamulator.map.export import find_mesh_file
+    from dreamulator.media.cloud_atlas import atlas_path
+
+    for directory in manager.map_overlay_dirs(planet_id):
+        if mesh := find_mesh_file(directory):
+            path = atlas_path(mesh, float(meta.get("radius_km") or 6371))
+            return path if path.is_file() else None
+    return None
+
+
+@router.get("/{world_name}/maps/{planet_id}/cloud-atlas.png")
+def get_cloud_atlas(
+    world_name: str, planet_id: str, request: Request, branch: str | None = None
+) -> Response:
+    """Stream the optional baked opacity shells without generating weather on request."""
+    mgr = _get_map_manager(world_name, branch)
+    meta = mgr.get_map_metadata_result(planet_id)
+    atlas = _cloud_atlas(mgr, planet_id, meta) if meta else None
+    if atlas is None:
+        raise HTTPException(status_code=404, detail="No cloud atlas for this mesh")
+    return _file_response(request, atlas, "image/png")
+
+
 @router.get("/{world_name}/maps/{planet_id}/meta")
 def get_map_meta(
     world_name: str,
@@ -131,6 +155,10 @@ def get_map_meta(
     meta = mgr.get_map_metadata_result(planet_id)
     if meta is None:
         raise HTTPException(status_code=404, detail=f"No map metadata for '{planet_id}'")
+    if _cloud_atlas(mgr, planet_id, meta):
+        from dreamulator.media.cloud_atlas import atlas_metadata
+
+        meta["cloud_atlas"] = atlas_metadata()
     meta["koppen"], _ = resolve_koppen_product(mgr.map_overlay_dirs(planet_id))
     if terrain := published_terrain(mgr, planet_id):
         meta["native_refinement"] = terrain.metadata

@@ -870,6 +870,11 @@ export const staticApi = {
     return readTerrainWaterWindow(url, planet, parent, digest)
   },
 
+  cloudAtlasUrl: (world: string, planet: string, branch?: string | null) => {
+    const scope = branch ? `/branches/${encodeURIComponent(branch)}` : ''
+    return `${DATA_BASE}/worlds/${encodeURIComponent(world)}${scope}/maps/${encodeURIComponent(planet)}/cloud-atlas.png`
+  },
+
   nativeTerrainUrl: (world: string, planet: string, asset: string, branch?: string | null) => {
     const scope = branch ? `/branches/${encodeURIComponent(branch)}` : ''
     return `${DATA_BASE}/worlds/${encodeURIComponent(world)}${scope}/maps/${encodeURIComponent(planet)}/terrain-pyramid/${asset}`
@@ -1099,4 +1104,3 @@ export const staticApi = {
   deleteCivSnapshot: () => notAvailable('deleteCivSnapshot'),
   patchCivAssignments: () => notAvailable('patchCivAssignments'),
 }
-

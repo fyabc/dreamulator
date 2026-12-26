@@ -72,7 +72,7 @@ export interface SurfacePictureOptions {
   enabled: boolean
   /** Exchange raster for the coarse satellite stage before truth arrives. */
   coarseElevation?: ElevationRaster | null
-  /** Stop at the coarse 512×256 exchange-raster stage: no truth download, no
+  /** Stop at the orbital 1024×512 exchange-raster stage: no truth download, no
    *  full-resolution compose. Used by the stellar system view, where a low
    *  precision satellite picture is enough and must be cheap. The coarse result
    *  shares the OPFS cache key scheme with the full picture. */
@@ -81,7 +81,9 @@ export interface SurfacePictureOptions {
 
 export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTexture | null {
   const { world, planet, branch, mesh, cellIdMap, width, height, seaLevelM, elevMinM, elevMaxM, enabled, coarseElevation, coarseOnly } = opts
-  const coarseIds = useCellIdMap({ cvtMesh: mesh ?? null, width: 512, height: 256 })
+  const cw = coarseOnly ? 1024 : 512
+  const ch = cw / 2
+  const coarseIds = useCellIdMap({ cvtMesh: mesh ?? null, width: cw, height: ch })
   const tables = usePaletteStore(s => s.tables)
   const baseTables = usePaletteStore(s => s.baseTables)
   const overrideActive = usePaletteStore(s => Object.keys(s.overrides).length > 0)
@@ -103,11 +105,9 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
     let cancelled = false
     let worker: Worker | null = null
     const cells = mesh.cells
-    const cw = 512
-    const ch = 256
     const geoKey = [world, planet, branch ?? '', `${cw}x${ch}`, seaLevelM, elevMinM, elevMaxM,
       meshFingerprint(cells)].join('_').replace(/[^A-Za-z0-9_.-]/g, '_')
-    const opfsKey = `${CACHE_SCHEMA}_${geoKey}_${paletteTag}`
+    const opfsKey = `${coarseOnly ? "orbit1" : CACHE_SCHEMA}_${geoKey}_${paletteTag}`
     const hasLandClass = cells.some(cell => cell.water_class === 'land')
     const buildJob = (): SurfaceJob => {
       if (!coarseElevation || !coarseIds) throw new Error('coarse inputs unavailable')
@@ -129,6 +129,10 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
         ice: Float32Array.from(cells, cell => cell.ice_thickness_m ?? 0),
         biome: cells.map(cell => cell.biome ?? ''),
         tables, coarseFinal,
+        orbital: coarseOnly ? {
+          tempC: Float32Array.from(cells, cell => cell.temperature_C ?? NaN),
+          rainMm: Float32Array.from(cells, cell => cell.precipitation_mm ?? NaN),
+        } : undefined,
       }
     }
     void (async () => {
@@ -159,7 +163,7 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
       worker.postMessage(job)
     })()
     return () => { cancelled = true; worker?.terminate() }
-  }, [enabled, mesh, coarseIds, texture, coarseElevation, seaLevelM, elevMinM, elevMaxM, tables, world, planet, branch, paletteTag])
+  }, [enabled, coarseOnly, cw, ch, mesh, coarseIds, texture, coarseElevation, seaLevelM, elevMinM, elevMaxM, tables, world, planet, branch, paletteTag])
   useEffect(() => {
     if (!enabled || coarseOnly || !overrideActive || !mesh || texture || width < 2 || height < 2) return
     let cancelled = false

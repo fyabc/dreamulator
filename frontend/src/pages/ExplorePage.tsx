@@ -26,6 +26,7 @@ import type { ExplorePlaceProbe } from '../viewers/explore/exploreTileProtocol'
 import RefinementRepoPanel from '../viewers/packs/RefinementRepoPanel'
 import { useRefinementSources } from '../viewers/packs/useRefinementWindow'
 import useCellIdMap from '../viewers/map/useCellIdMap'
+import { usePlanetStyles } from '../components/world/usePlanetStyles'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 import type { SkyCatalog } from '../viewers/sky/types'
 import { resolveExploreTarget } from './exploreTarget'
@@ -130,29 +131,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   const navigate = useNavigate()
   const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
   const { catalog } = useWorldSystemCatalog(world, branch)
-  const planetCatalog = useQuery({
-    queryKey: ['planets', world, branch],
-    queryFn: () => api.getPlanets(world, branch),
-    enabled: !!world,
-    retry: false,
-  })
-  const skyBodyStyles = useMemo(() => {
-    const types = new Map((catalog?.bodies ?? []).map(body => [body.id, body.body_type ?? null]))
-    return (planetCatalog.data ?? []).map((row: {
-      id?: string
-      planet_type?: string | null
-      body_type?: string | null
-      hydrosphere?: { water_coverage?: number | null } | null
-    }) => {
-      const id = String(row.id ?? '')
-      return {
-        id,
-        body_type: types.get(id) ?? row.body_type ?? null,
-        planet_type: row.planet_type ?? null,
-        hydrosphere: row.hydrosphere ?? null,
-      }
-    }).filter(row => row.id)
-  }, [planetCatalog.data, catalog])
+  const skyBodyStyles = usePlanetStyles(world, branch, catalog?.bodies)
   const pressure = catalog?.bodies?.find(b => b.id === planet)?.atmosphere?.surface_pressure_atm
   const meta = useQuery({
     queryKey: ['mapMeta', world, planet, branch],

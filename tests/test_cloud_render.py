@@ -14,6 +14,8 @@ from dreamulator.media import cloud_render as cr
 if TYPE_CHECKING:
     from pathlib import Path
 
+    import pytest
+
 
 def test_fbm3_deterministic_and_seed_sensitive() -> None:
     from dreamulator.map.noise_kernels import fbm_on_points
@@ -203,6 +205,28 @@ def test_clouds_globe_records_gcm_cover_source(tmp_path: Path) -> None:
     meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
     assert meta["cover_field"].startswith("GCM cloud_total_frac")
     assert meta["vertical_cloud_weights"].startswith("GCM")
+
+
+def test_atlas_matches_both_video_shells(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from PIL import Image
+
+    from dreamulator.map.export import save_cvt_mesh
+    from dreamulator.media.cloud_atlas import atlas_path, bake_atlas
+
+    monkeypatch.chdir(tmp_path)
+    mesh = _toy_mesh(gcm_clouds=True)
+    source = tmp_path / "cvt_mesh.msgpack.gz"
+    save_cvt_mesh(source, mesh.model_dump())
+    result = bake_atlas(source, 6800, width=64)
+    with Image.open(result) as image:
+        atlas = np.asarray(image)
+    cr.clouds_globe(mesh, tmp_path, radius_km=6800, width=64, height=32, globe_res=32)
+    for channel, name in enumerate(("low", "cirrus")):
+        with Image.open(tmp_path / f"clouds_{name}.png") as image:
+            np.testing.assert_array_equal(atlas[..., channel], np.asarray(image)[..., 3])
+    assert not atlas_path(source, 7200).exists()
+    source.write_bytes(b"changed")
+    assert not atlas_path(source, 6800).exists()
 
 
 def test_globe_preview_day_night() -> None:

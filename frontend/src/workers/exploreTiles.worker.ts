@@ -19,6 +19,7 @@
  */
 
 import { interpolate, readElevationCodes, readElevationPng, readNpyFloat32, type ElevationRaster } from '../viewers/packs/elevationRaster'
+import { landTint, softenLand } from '../viewers/celestial/land'
 import type { PaletteTables } from '../viewers/map/surfaceComposer'
 import { exploreCoverage, explorePixelAtOffset, exploreWindow, intersects, type CoverageBox } from '../viewers/explore/exploreRefinement'
 import { gridToKm, lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
@@ -301,7 +302,10 @@ function buildColorField(): void {
   const n = cellMapWidth * cellMapHeight
   const field = new Float32Array(n * 3)
   const forest = new Float32Array(n)
-  const fallback = tables.reflectance.grassland ?? [0.42, 0.4, 0.3]
+  const land = new Uint8Array(n)
+  const tints = cells.biome.map((name, i) =>
+    landTint(name, tables!, cells!.temperature[i], cells!.precipitation?.[i] ?? NaN))
+  const fallback = landTint('', tables, NaN, NaN)
   const temperature = cells.temperature
   const precipitation = cells.precipitation
   let hasTemp = false
@@ -316,15 +320,8 @@ function buildColorField(): void {
     let density = 0
     if (ci !== undefined && cells.elevation[ci] > seaLevelM) {
       const name = cells.biome[ci]
-      const hit = tables.reflectance[name]
-      if (hit) rgb = hit
-      else {
-        const hex = tables.whittaker[name]
-        if (hex) {
-          const v = parseInt(hex.slice(1), 16)
-          rgb = [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]
-        }
-      }
+      rgb = tints[ci]
+      land[i] = 1
       if (!cells.lake[ci] && cells.ice[ci] <= 1) density = TREE_SPECIES[name]?.density ?? 0
     }
     if (ci !== undefined) {
@@ -344,6 +341,7 @@ function buildColorField(): void {
     field[i * 3 + 2] = rgb[2]
     forest[i] = density
   }
+  softenLand(field, cellMapWidth, cellMapHeight, land)
   colorField = field
   forestField = forest
   tempSeaField = tempSea

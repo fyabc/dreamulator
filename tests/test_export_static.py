@@ -644,6 +644,47 @@ def _refuse_encode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dreamulator.map.export.load_cvt_mesh", refuse)
 
 
+def test_cloud_atlas_matches_mesh_in_api_and_static_export(
+    export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from dreamulator.api_routes import maps
+    from dreamulator.map.manager import MapManager
+    from dreamulator.media.cloud_atlas import atlas_path
+
+    monkeypatch.chdir(tmp_path)
+    world = tmp_path / "test-world"
+    _build_world(world)
+    planet = world / "maps" / "planet_x"
+    _write_yaml(planet / "map.yaml", {"planet_id": "planet_x", "radius_km": 6500})
+    (planet / "elevation.png").write_bytes(b"png")
+    mesh = planet / MESH_FILENAME
+    save_cvt_mesh(mesh, _tiny_mesh(7))
+    out = tmp_path / "out" / "maps"
+    app = FastAPI()
+    app.include_router(maps.router)
+    monkeypatch.setattr(maps, "_get_map_manager", lambda *_: MapManager(world))
+    client = TestClient(app)
+    route = "/api/worlds/test-world/maps/planet_x"
+    assert client.get(f"{route}/cloud-atlas.png").status_code == 404
+    atlas = atlas_path(mesh, 6500)
+    atlas.parent.mkdir(parents=True)
+    atlas.write_bytes(b"two shells")
+    export_static._export_map_data(world, out)
+    meta = json.loads((out / "planet_x/meta.json").read_text(encoding="utf-8"))
+    assert meta["cloud_atlas"] == client.get(f"{route}/meta").json()["cloud_atlas"]
+    assert (
+        client.get(f"{route}/cloud-atlas.png").content
+        == (out / "planet_x/cloud-atlas.png").read_bytes()
+    )
+    save_cvt_mesh(mesh, _tiny_mesh(9))
+    export_static._export_map_data(world, out)
+    assert "cloud_atlas" not in client.get(f"{route}/meta").json()
+    assert "cloud_atlas" not in json.loads((out / "planet_x/meta.json").read_text(encoding="utf-8"))
+
+
 def test_export_map_data_reuses_an_unchanged_mesh_export(
     export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

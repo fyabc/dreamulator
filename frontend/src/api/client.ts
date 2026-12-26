@@ -670,6 +670,12 @@ const readApi = {
     return readTerrainWaterWindow(url, planet, parent, digest)
   },
 
+  cloudAtlasUrl: (world: string, planet: string, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.cloudAtlasUrl(world, planet, branch)
+    const query = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+    return `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/cloud-atlas.png${query}`
+  },
+
   nativeTerrainUrl: (world: string, planet: string, asset: string, branch?: string | null) => {
     if (isStaticMode()) return staticApi.nativeTerrainUrl(world, planet, asset, branch)
     const query = branch ? `?branch=${encodeURIComponent(branch)}` : ''
@@ -1385,5 +1391,3 @@ export const api = {
       ? Promise.reject(new Error('Not available in static mode'))
       : liveOnlyApi.saveParameterLabBranch(...args),
 }
-
-

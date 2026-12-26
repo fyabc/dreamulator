@@ -20,6 +20,8 @@ import { OrbitControls, Stars } from '@react-three/drei'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import StarMesh from './StarMesh'
+import { hostStar } from './celestial/surface'
+import type { PlanetMaps } from './celestial/clouds'
 import PlanetMesh from './PlanetMesh'
 import OrbitLine from './OrbitLine'
 import HabitableZoneRing from './HabitableZoneRing'
@@ -95,7 +97,7 @@ interface StellarSystemViewerProps {
   planets: PlanetData[] | null | undefined
   habitableZones: HabitableZoneData | null | undefined
   /** Planet ID → terrain texture (equirectangular).  Populated by the page. */
-  planetTextures?: Map<string, THREE.Texture>
+  planetTextures?: Map<string, PlanetMaps>
   focusBodyId?: string
   focusRequest?: { id: string; mode: StellarFocusMode; nonce: number } | null
   /** Arrive already framed close-up on the focus body (no system-view fly-in). */
@@ -258,6 +260,7 @@ function Scene({
   stellar,
   allBodies,
   positionMap,
+  atDays,
   satelliteCountMap,
   orbitMap,
   habitableZones,
@@ -275,10 +278,11 @@ function Scene({
   stellar: StellarSystemData | null | undefined
   allBodies: PlanetData[]
   positionMap: Map<string, Vec3>
+  atDays: number
   satelliteCountMap: Map<string, number>
   orbitMap: Map<string, OrbitalElementsData>
   habitableZones: HabitableZoneData | null | undefined
-  planetTextures?: Map<string, THREE.Texture>
+  planetTextures?: Map<string, PlanetMaps>
   selected: SelectedBody
   selectedRadius: number
   onSelect: (body: SelectedBody) => void
@@ -513,8 +517,11 @@ function Scene({
         <PlanetMesh
           key={body.id}
           planet={body}
+          atDays={atDays}
+          starPosition={positionMap.get(hostStar(body.orbits, orbitMap) ?? '')}
           position={positionMap.get(body.id) ?? [1, 0, 0]}
-          terrainTexture={planetTextures?.get(body.id)}
+          terrainTexture={planetTextures?.get(body.id)?.terrain}
+          cloudTexture={planetTextures?.get(body.id)?.clouds}
           labelVisible={activeScale === 'system' && (labelVisibility[body.id] ?? true)}
           satelliteCount={satelliteCountMap.get(body.id) ?? 0}
           onSelect={(p) => onSelect({ type: 'planet', data: p })}
@@ -770,6 +777,7 @@ export default function StellarSystemViewer({
                 stellar={stellar}
                 allBodies={allBodies}
                 positionMap={positionMap}
+                atDays={atDays}
                 satelliteCountMap={satelliteCountMap}
                 orbitMap={orbitMap}
                 habitableZones={habitableZones}

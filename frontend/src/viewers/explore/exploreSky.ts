@@ -4,12 +4,12 @@
  * The sky-page chart is a 2D planetarium; here the same ephemeris result and
  * ecliptic-frame background are turned into Cesium primitives: background
  * stars as one rotated PointPrimitiveCollection (ecliptic frame), solar-system
- * bodies as screen-aligned billboards sized from their angular diameters, and
+ * bodies as projected discs sized from their angular diameters, and
  * the star direction becomes the scene's directional light so the globe
  * atmosphere day/night terminator follows the engine's own astronomy instead
  * of Cesium's Earth-only sun.
  *
- * Resolved non-star bodies use phase-disc sprites: the illuminated fraction
+ * Small unresolved bodies use phase-disc sprites: the illuminated fraction
  * shapes the lit limb and the billboard is rotated each frame so that the lit
  * side faces the parent star on screen.  Ephemeris results arrive at the
  * polling rate (~10 Hz); between results both the planet's rotation and each
@@ -26,6 +26,9 @@ import {
   type Viewer,
 } from 'cesium'
 import { starColorCss } from '../sky/bodyColor'
+import { createCelestialDisc } from './celestialDisc'
+import { skyGlow } from '../celestial/glow'
+import { resolveDisc, type BodyStyle } from '../celestial/surface'
 import { starDotAlpha, starDotRadius } from '../sky/backgroundStars'
 import { eclipticDir } from '../sky/frameFit'
 import type { Vec3 } from '../sky/panProjector'
@@ -35,46 +38,22 @@ import {
   bodyMagnitudeAlpha, bodyStyleColor, extrapolateDirection, extrapolationFactor,
   PHASE_DISC_FILL, PHASE_DISC_MAX_PX, PHASE_DISC_MIN_PX, PHASE_DISC_SIZE,
   phaseDiscRGBA, predictQuaternion, quantizeIlluminated, SKY_BACKGROUND_DEPTH_M,
-  skyBodyDepthM, starBodyColor, type SkyBodyStyle, type SkyQuat,
+  skyBodyDepthM, starBodyColor, type SkyQuat,
 } from './skyBodies'
 import {
   buildGalacticBandRibbon, galacticBandColorAt, GALACTIC_BAND_RADIUS_FACTOR,
 } from './exploreGalacticBand'
 
-export interface ExploreSkyBodyStyle extends SkyBodyStyle {
+export interface ExploreSkyBodyStyle extends BodyStyle {
   id: string
 }
 
 export interface ExploreSkyPayload {
   result: SkyEphemerisResult
   background: SkyBackground | null
-  /** Catalog star ids, to tell the parent star from planets/moons. */
-  starIds: readonly string[]
-  starTemperatureK?: number | null
+  stars: readonly { id: string; temperature_k?: number | null }[]
   /** Authored planet rows (planets.yaml) joined by id for body colors/types. */
   bodyStyles?: readonly ExploreSkyBodyStyle[] | null
-}
-
-let glowCanvas: HTMLCanvasElement | null = null
-function skyGlow(): HTMLCanvasElement {
-  if (glowCanvas) return glowCanvas
-  const size = 64
-  const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
-  const ctx = canvas.getContext('2d')!
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-  // A compact bright core (the visible disk) with a faint halo; billboard
-  // dimensions are enlarged so the core matches the angular diameter.
-  g.addColorStop(0, 'rgba(255,255,255,1)')
-  g.addColorStop(0.34, 'rgba(255,255,255,0.98)')
-  g.addColorStop(0.42, 'rgba(255,255,255,0.45)')
-  g.addColorStop(0.7, 'rgba(255,255,255,0.08)')
-  g.addColorStop(1, 'rgba(255,255,255,0)')
-  ctx.fillStyle = g
-  ctx.fillRect(0, 0, size, size)
-  glowCanvas = canvas
-  return canvas
 }
 
 /** Ecliptic inertial frame → planet-fixed world frame at the result's time.
@@ -128,6 +107,9 @@ function opaqueBodyColor(base: Color, brightness: number): Color {
 }
 
 interface BodyItem {
+  disc?: ReturnType<typeof createCelestialDisc>
+  surfaceStyle?: BodyStyle
+  illuminated?: number
   billboard: Billboard
   bodyId: string
   isStar: boolean
@@ -172,8 +154,6 @@ export class ExploreSkyRenderer {
   private savedEnableLighting = false
   private savedDynamicAtmosphereLighting = true
   private savedDynamicAtmosphereLightingFromSun = false
-  private savedLightingFadeOut = 0
-  private savedLightingFadeIn = 0
   private savedShadowMapEnabled = false
   private savedLight: Viewer['scene']['light'] | undefined
   private savedBackgroundColor = Color.BLACK.clone()
@@ -212,8 +192,6 @@ export class ExploreSkyRenderer {
     this.savedEnableLighting = scene.globe.enableLighting
     this.savedDynamicAtmosphereLighting = scene.globe.dynamicAtmosphereLighting
     this.savedDynamicAtmosphereLightingFromSun = scene.globe.dynamicAtmosphereLightingFromSun
-    this.savedLightingFadeOut = scene.globe.lightingFadeOutDistance
-    this.savedLightingFadeIn = scene.globe.lightingFadeInDistance
     this.savedShadowMapEnabled = scene.shadowMap.enabled
     this.savedLight = scene.light
     this.savedBackgroundColor = Color.clone(scene.backgroundColor)
@@ -238,6 +216,7 @@ export class ExploreSkyRenderer {
   private clearSky(): void {
     this.stars?.removeAll()
     this.bodies?.removeAll()
+    for (const item of this.bodyItems) item.disc?.dispose()
     this.removeGalacticBand()
     this.bodyItems = []
     this.bodyById.clear()
@@ -256,8 +235,6 @@ export class ExploreSkyRenderer {
     scene.globe.enableLighting = this.savedEnableLighting
     scene.globe.dynamicAtmosphereLighting = this.savedDynamicAtmosphereLighting
     scene.globe.dynamicAtmosphereLightingFromSun = this.savedDynamicAtmosphereLightingFromSun
-    scene.globe.lightingFadeOutDistance = this.savedLightingFadeOut
-    scene.globe.lightingFadeInDistance = this.savedLightingFadeIn
     scene.shadowMap.enabled = this.savedShadowMapEnabled
     if (this.savedLight) scene.light = this.savedLight
     scene.backgroundColor = Color.clone(this.savedBackgroundColor)
@@ -424,7 +401,7 @@ export class ExploreSkyRenderer {
       this.clearSky()
       return
     }
-    const { result, background, starIds, starTemperatureK, bodyStyles } = payload
+    const { result, background, stars, bodyStyles } = payload
     const frame = eclipticToFixed(result, this.ellipsoid)
     if (!frame) {
       this.clearSky()
@@ -440,12 +417,6 @@ export class ExploreSkyRenderer {
       scene.globe.enableLighting = true
       scene.globe.dynamicAtmosphereLighting = true
       scene.globe.dynamicAtmosphereLightingFromSun = false
-      // Cesium fades its day/night shading out near the surface (by default
-      // below ~π/2 planet radii from the centre, i.e. almost all orbit, flight
-      // and ground views) so local scenes stay evenly lit. Real sky lighting
-      // must hold at every altitude, so keep the lighting fade fully applied.
-      scene.globe.lightingFadeOutDistance = 0
-      scene.globe.lightingFadeInDistance = 1
       // Terrain self-shadowing is only meaningful with the real sun light.
       scene.shadowMap.enabled = true
     }
@@ -479,7 +450,8 @@ export class ExploreSkyRenderer {
       }
       this.rebuildGalacticBand(background)
     }
-    const starTarget = result.targets.find(t => starIds.includes(t.body_id))
+    const starColors = new Map(stars.map(star => [star.id, starBodyColor(star.temperature_k)]))
+    const starTarget = result.targets.find(t => starColors.has(t.body_id))
       ?? [...result.targets].sort((a, b) => b.illuminance_w_m2 - a.illuminance_w_m2)[0]
     const backgroundVisible = !starTarget || starTarget.altitude_deg < -3
     if (this.stars) {
@@ -513,7 +485,6 @@ export class ExploreSkyRenderer {
         coarseDepthTestDistance: Number.POSITIVE_INFINITY,
       }))
     }
-    const starIdSet = new Set(starIds)
     const stylesById = new Map((bodyStyles ?? []).map(style => [style.id, style]))
     const image = skyGlow()
     const seen = new Set<string>()
@@ -523,9 +494,9 @@ export class ExploreSkyRenderer {
       if (!Number.isFinite(target.ecliptic_lon_deg) || !Number.isFinite(target.ecliptic_lat_deg)) continue
       if (seen.has(target.body_id)) continue
       seen.add(target.body_id)
-      const isStar = starIdSet.has(target.body_id)
+      const isStar = starColors.has(target.body_id)
       const baseColor = Color.fromCssColorString(
-        isStar ? starBodyColor(starTemperatureK) : bodyStyleColor(stylesById.get(target.body_id)),
+        starColors.get(target.body_id) ?? bodyStyleColor(stylesById.get(target.body_id)),
       )
       const curDir = eclipticDir(target.ecliptic_lon_deg, target.ecliptic_lat_deg)
       const usePhaseDisc = !isStar
@@ -573,6 +544,9 @@ export class ExploreSkyRenderer {
         }
         this.bodyById.set(target.body_id, item)
       }
+      const style = stylesById.get(target.body_id)
+      item.surfaceStyle = isStar ? { body_type: 'star' } : usePhaseDisc ? style : undefined
+      item.illuminated = target.illuminated_fraction ?? 1
       if (item.usePhaseDisc) {
         const step = quantizeIlluminated(target.illuminated_fraction)
         const imageKey = `phase:${step}`
@@ -582,11 +556,6 @@ export class ExploreSkyRenderer {
         }
         item.billboard.color = opaqueBodyColor(baseColor, bodyMagnitudeAlpha(item.apparentMagnitude))
       } else {
-        const imageKey = 'glow'
-        if (item.imageKey !== imageKey) {
-          item.imageKey = imageKey
-          item.billboard.setImage(imageKey, image)
-        }
         const brightness = bodyGlowBrightness(target.apparent_magnitude, target.illuminated_fraction, isStar)
         item.billboard.color = baseColor.withAlpha(brightness)
       }
@@ -595,6 +564,7 @@ export class ExploreSkyRenderer {
     // Remove billboards for targets that left the result.
     for (const [id, item] of this.bodyById) {
       if (!seen.has(id)) {
+        item.disc?.dispose()
         this.bodies.remove(item.billboard)
         this.bodyById.delete(id)
       }
@@ -618,7 +588,7 @@ export class ExploreSkyRenderer {
       : 0
     const q = predictQuaternion(this.samplePrev?.quat ?? null, this.sampleCur.quat, factor)
     this.updateExtrapolated(q, factor)
-    this.updateBodySizing()
+    this.updateBodySizing(result.at_days)
   }
 
   /** Unit direction from the planet toward the parent star in ECEF, or null
@@ -652,10 +622,10 @@ export class ExploreSkyRenderer {
     )
     const q = predictQuaternion(this.samplePrev?.quat ?? null, this.sampleCur.quat, factor)
     this.updateExtrapolated(q, factor)
-    this.updateBodySizing()
+    this.updateBodySizing(live ?? this.sampleCur.atDays)
   }
 
-  private updateBodySizing(): void {
+  private updateBodySizing(time: number): void {
     if (!this.bodyItems.length) return
     const camera = this.viewer.camera
     const frustum = camera.frustum
@@ -680,6 +650,23 @@ export class ExploreSkyRenderer {
     for (const item of this.bodyItems) {
       const angle = Math.max(0, item.angularDiameterDeg) * Math.PI / 180
       const diskPx = 2 * Math.tan(angle / 2) * focalPx
+      // Keep sub-pixel bodies on the cheap point/phase path. Hysteresis
+      // avoids rebuilding the draw command when zooming near the cutoff.
+      if (item.surfaceStyle && this.lightItem && resolveDisc(diskPx, !!item.disc)) {
+        item.disc ??= createCelestialDisc(this.viewer)
+        item.billboard.show = item.isStar
+        item.disc.update({
+          direction: new Cartesian3(item.dirE, item.dirN, item.dirU),
+          sun: new Cartesian3(this.lightItem.dirE, this.lightItem.dirN, this.lightItem.dirU),
+          fixed: this.rotM3, depth: item.depthM, diameter: 2 * item.depthM * Math.tan(angle / 2),
+          time, style: item.surfaceStyle, tint: item.baseColor, illuminated: item.illuminated ?? 1,
+        })
+        if (!item.isStar) continue
+      } else if (item.disc) {
+        item.disc.dispose()
+        item.disc = undefined
+        item.billboard.show = true
+      }
       if (item.usePhaseDisc) {
         const size = Math.max(
           PHASE_DISC_MIN_PX,
@@ -709,10 +696,14 @@ export class ExploreSkyRenderer {
           item.billboard.rotation = 0
         }
       } else {
-        // Canvas core occupies ~34% of its radius; enlarge so the visible disc
-        // matches the real angular diameter, but keep small bodies at least a
-        // couple of pixels and clamp extreme near passes.
-        const size = Math.max(item.isStar ? 4 : 2.5, Math.min(420, diskPx * 2.6))
+        // Keep the halo clear of the photosphere even when the disc
+        // crosses the resolution threshold between ephemeris updates.
+        const key = item.disc ? 'halo' : 'glow'
+        if (item.imageKey !== key) {
+          item.imageKey = key
+          item.billboard.setImage(key, skyGlow(!!item.disc))
+        }
+        const size = Math.max(item.isStar ? 4 : 2.5, diskPx * 2.6)
         item.billboard.width = size
         item.billboard.height = size
         item.billboard.rotation = 0

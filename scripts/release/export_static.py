@@ -810,6 +810,13 @@ def _export_map_data(
             if meta:
                 meta = map_metadata_result(meta)
                 meta["koppen"] = koppen
+                from dreamulator.media.cloud_atlas import atlas_metadata, atlas_path
+
+                if cloud_mesh := _inherit("mesh_combined"):
+                    atlas = atlas_path(cloud_mesh, float(meta.get("radius_km") or 6371))
+                    if atlas.is_file():
+                        _write_map_bytes(atlas.read_bytes(), planet_out / "cloud-atlas.png", None)
+                        meta["cloud_atlas"] = atlas_metadata()
                 terrain_dir = planet_out / PYRAMID_DIRECTORY
                 terrain = published_terrain(manager, planet_id)
                 if terrain is not None:

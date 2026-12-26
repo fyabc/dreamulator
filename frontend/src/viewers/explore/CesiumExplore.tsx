@@ -36,8 +36,9 @@ import ExploreNavigation, { type NavigationView } from './ExploreNavigation'
 import type { CityCatalogEntry } from '../../api/city'
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
 import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
+import { installClouds } from './exploreClouds'
 import { ExploreSkyRenderer, type ExploreSkyBodyStyle, type ExploreSkyPayload } from './exploreSky'
-import { sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
+import { FOG_TOP_M, SCATTER_FULL_M, nearHaze, sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
 import { useExploreSky } from './useExploreSky'
 import SkyTimeControl from '../sky/SkyTimeControl'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
@@ -265,8 +266,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       ? {
           result: skyResult,
           background: skyBackground.data ?? null,
-          starIds: skyCatalog?.stars?.map(star => star.id) ?? [],
-          starTemperatureK: skyCatalog?.stars?.[0]?.temperature_k ?? null,
+          stars: skyCatalog?.stars ?? [],
           bodyStyles: props.skyBodyStyles ?? null,
         }
       : null
@@ -431,7 +431,15 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       appliedGridRef.current = grid
       const scene = viewer.scene
       scene.globe.enableLighting = false
-      scene.globe.showGroundAtmosphere = true
+      const hasAir = scatteringMix(entry.pressureAtm) > 0.02
+      globe.showGroundAtmosphere = hasAir
+      if (hasAir && meta.cloud_atlas) {
+        cleanupExtras.push(installClouds(scene, api.cloudAtlasUrl(world, planet, branch), radiusKm, meta.cloud_atlas))
+      }
+      // GlobeFS uses geocentric distance here. Our provider always supplies
+      // vertex normals, so direct terrain lighting is independent of this fade.
+      globe.lightingFadeOutDistance = ellipsoid.maximumRadius + FOG_TOP_M
+      globe.lightingFadeInDistance = ellipsoid.maximumRadius + SCATTER_FULL_M
       scene.globe.depthTestAgainstTerrain = true
       // Replace Cesium's fixed 0.3 vertex-lighting floor with the configurable
       // ambient term; the direct multiplier is updated per frame from the sun
@@ -440,7 +448,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       scene.globe.lambertDiffuseMultiplier = 0
       // Cesium enables logarithmic depth by default; the atmosphere is the
       // engine's own scattering, shown only when the planet has one.
-      if (scene.skyAtmosphere) scene.skyAtmosphere.show = scatteringMix(entry.pressureAtm) > 0.02
+      if (scene.skyAtmosphere) scene.skyAtmosphere.show = hasAir
       if (scene.sun) scene.sun.show = false
       if (scene.moon) scene.moon.show = false
       // Terrain self-shadowing with a single 2048² cascade (the engine default
@@ -451,7 +459,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       {
         const sm = scene.shadowMap as unknown as {
           _numberOfCascades: number; _passes: unknown[]; _debugCascadeFrustums: unknown[]
-          _terrainBias: { depthBias: number; normalOffsetScale: number }
+          _terrainBias: { depthBias: number; normalOffsetScale: number; normalShading: boolean }
         }
         sm._numberOfCascades = 1
         sm._passes = [sm._passes[0]]
@@ -462,17 +470,26 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         // when walking. A larger bias clears the acne without moving the
         // hand-placed tree contact shadows (which are separate geometry).
         sm._terrainBias.depthBias = 0.0012
+        // GlobeFS already applies the normal to direct light. Cesium's
+        // receiver otherwise multiplies even the ambient term by N·L again.
+        sm._terrainBias.normalShading = false
+        // Set size after the pass count so the one cascade uses the full
+        // texture. Offset grazing receivers by one texel across its span.
+        scene.shadowMap.size = 2048
+        sm._terrainBias.normalOffsetScale = 2 * scene.shadowMap.maximumDistance / scene.shadowMap.size
       }
-      // The size setter packs the current passes into the texture. Set it
-      // after reducing to one pass so its viewport covers the entire map.
-      scene.shadowMap.size = 2048
       scene.globe.shadows = ShadowMode.ENABLED
       // Near-ground fog doubles as atmospheric perspective: distant ridges fade
       // into the sky-lit haze. The FOG shader variant compiles during the hidden
       // low-altitude warm-up render, so later landing/detail tiles reuse it.
-      scene.fog.enabled = true
-      scene.fog.renderable = true
-      scene.fog.visualDensityScalar = 0.22
+      scene.fog.enabled = hasAir
+      const updateHaze = () => {
+        const density = hasAir ? nearHaze(scene.camera.positionCartographic.height) : 0
+        scene.fog.visualDensityScalar = density
+        scene.fog.renderable = density > 0
+      }
+      updateHaze()
+      cleanupExtras.push(scene.preUpdate.addEventListener(updateHaze))
       scene.screenSpaceCameraController.maximumZoomDistance = radiusKm * 1000 * 5
       // Near-ground CC0 detail overlay riding on the terrain material (fades
       // out beyond ~140 m; no decal geometry or z-fighting).

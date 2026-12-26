@@ -4,7 +4,7 @@
  * of Cesium/DOM types so the math and appearance rules are unit-testable.
  */
 
-import { starColorCss } from '../sky/bodyColor'
+export { bodyStyleColor, starBodyColor } from '../celestial/surface'
 import type { Vec3 } from '../sky/panProjector'
 
 export interface SkyQuat {
@@ -12,13 +12,6 @@ export interface SkyQuat {
   y: number
   z: number
   w: number
-}
-
-/** Authored body fields used for sky colors (joined from planets.yaml). */
-export interface SkyBodyStyle {
-  body_type?: string | null
-  planet_type?: string | null
-  hydrosphere?: { water_coverage?: number | null } | null
 }
 
 export const PHASE_DISC_STEPS = 64
@@ -216,39 +209,4 @@ export function bodyMagnitudeAlpha(magnitude: number): number {
   if (!Number.isFinite(magnitude)) return 1
   if (magnitude < -2) return 1
   return Math.max(0.18, Math.min(1, (6 - magnitude) / 8))
-}
-
-function rgbHex(r: number, g: number, b: number): string {
-  const hex = (value: number) => Math.round(clamp01(value) * 255).toString(16).padStart(2, '0')
-  return `#${hex(r)}${hex(g)}${hex(b)}`
-}
-
-/** Base tint for a non-star sky body: authored planet type where available,
- *  neutral tones for satellites and unknown bodies. */
-export function bodyStyleColor(style: SkyBodyStyle | null | undefined): string {
-  if (!style) return '#c6d2e6'
-  if (style.body_type === 'natural_satellite') return '#c2cbd8'
-  if (style.body_type === 'dwarf_planet' || style.body_type === 'dwarf') return '#b9b2a4'
-  switch (style.planet_type?.toLowerCase()) {
-    case 'gas_giant':
-      return '#c49a63'
-    case 'ice_giant':
-      return '#5fa8d3'
-    case 'ocean_world':
-      return '#2a5db0'
-    case 'terrestrial': {
-      const water = style.hydrosphere?.water_coverage
-      if (typeof water === 'number' && Number.isFinite(water)) {
-        const w = clamp01(water)
-        return rgbHex(0.25 + (1 - w) * 0.35, 0.3 + w * 0.15, 0.15 + w * 0.55)
-      }
-      return '#b6ad9c'
-    }
-    default:
-      return '#c6d2e6'
-  }
-}
-
-export function starBodyColor(temperatureK: number | null | undefined): string {
-  return starColorCss(temperatureK)
 }

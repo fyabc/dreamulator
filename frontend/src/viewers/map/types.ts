@@ -27,6 +27,7 @@ export interface MapMetadata {
   voronoi_seed: number | null
   voronoi_num_cells: number
   pipeline_version?: string | null
+  cloud_atlas?: { low_km: number; cirrus_km: number }
   koppen?: KoppenProduct
   browser_heightmap?: true
   native_refinement?: { revision: string; tiles: { '90m': number; '30m': number } }
