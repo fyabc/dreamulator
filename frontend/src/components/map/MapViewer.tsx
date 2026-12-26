@@ -10,6 +10,8 @@
  *
  * mapCenter.lon wraps modulo 360° so it never overflows.
  */
+import MigrationOverlay from './MigrationOverlay'
+import { migrationUniforms, type MigrationScene } from '../../viewers/map/migrationDisplay'
 
 import MapWindArrows, { type WindArrowProjector } from './MapWindArrows'
 import { meshTextureDimensions, type ElevationRaster, type TerrainSource } from '../../viewers/map/elevationSource'
@@ -54,6 +56,7 @@ import type {
 // ---------------------------------------------------------------------------
 
 interface MapViewerProps {
+  migration?: MigrationScene
   platePoles?: PlatePoles
   metadata: MapMetadata | null
   elevation: Float32Array | null
@@ -170,6 +173,7 @@ export default function MapViewer({
   elevation,
   terrainSource = 'mesh',
   voronoiCells,
+  migration,
   platePoles,
   cvtMesh,
   layers,
@@ -413,6 +417,9 @@ export default function MapViewer({
   }, [rendererReady, gpuWarmOverlays])
 
   const useGPU = gpuMaterial !== null
+  useEffect(() => {
+    if (gpuMaterial) Object.assign(gpuMaterial.uniforms, migrationUniforms(migration))
+  }, [gpuMaterial, migration])
 
   // --- WebGL init ---
   useEffect(() => {
@@ -538,7 +545,7 @@ export default function MapViewer({
   // Particle projector: screen positions are CSS pixels relative to the view
   // container.  The epoch changes with the view, letting the trail canvas clear
   // on pan/zoom instead of smearing old screen-space segments.
-  if (particleMode || platePoles) {
+  if (particleMode || platePoles || migration) {
     const projector = ((lon, lat, out, direction) => {
       const p = project(lon, lat)
       out.x = p.x
@@ -1062,6 +1069,7 @@ export default function MapViewer({
         />
       )}
 
+      {migration && <MigrationOverlay scene={migration} projectRef={mapPointProjectRef} />}
       {platePoles && <PlateMotionArrows cells={voronoiCells} poles={platePoles} projectRef={mapPointProjectRef} />}
       {windCells && !particleMode && !trialTemperature && <MapWindArrows
         projectRef={windArrowProjectRef} flatViewport={containerSize}

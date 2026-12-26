@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { MigrationSession, useMigrationSettings } from '../components/map/useMigration'
 import { Navigate, Outlet, useMatch, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
@@ -62,6 +63,8 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const labOpen = climateLab.open && !clean
   const [search, setSearch] = useSearchParams()
   const { enabled: developerMode } = useDeveloperMode()
+  // Only inputs and the clock survive projection changes in this keyed workbench.
+  const migration = useMigrationSettings()
   const staticMode = isStaticMode()
   const [epsSource, setEpsSource] = useState<EpsMapSource | null>(null)
   const [fastBusy, setFastBusy] = useState(false)
@@ -213,6 +216,8 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     },
   }
   const climateTrial = <MapTemperatureTrial key={scope} search={input}
+    civilizationHost={migration.setHost}
+    startOnCivilization={search.get('trial') === 'civilization' || (migration.enabled && !search.has('trial'))}
     labOpen={labOpen} labHost={climateLab.host} labTabsHost={climateLab.tabsHost} closeLab={climateLab.close}
     fastBusy={fastBusy} onFastBusyChange={setFastBusy} parametersLocked={parametersLocked}
     onResult={reportEbmResult} onTrialStart={() => setEbmRun(run => run ? { ...run, saveAvailable: false } : run)}
@@ -242,7 +247,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     }} />
   return <>
     <Suspense fallback={<p role="status" className="p-6 text-sm text-gray-300">{t('action.loadingInput')}</p>}>
-      <Outlet context={session} />
+      <MigrationSession.Provider value={migration}><Outlet context={session} /></MigrationSession.Provider>
     </Suspense>
     {scope && (labOpen || visited || eps.active) && climateLab.host && climateTrial}
   </>

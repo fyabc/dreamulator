@@ -9,6 +9,8 @@
  * wind/current arrow overlays.  Layout mirrors MapViewerPage:
  *   left panel (layers) · centre (globe) · right panel (inspector)
  */
+import { useMigration } from '../components/map/useMigration'
+import MigrationOverlay from '../components/map/MigrationOverlay'
 
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { useState, useMemo, useCallback, useRef } from 'react'
@@ -359,6 +361,7 @@ export default function GlobeViewerPage() {
   }
 
   // --- Render ---
+  const migration = useMigration(vs, settlementDoc, regionPicking, trial)
   if (!worldName) {
     return <div className="flex items-center justify-center h-full text-gray-500">{t('status.noWorldOrPlanet')}</div>
   }
@@ -424,6 +427,7 @@ export default function GlobeViewerPage() {
     <div className={cleanMode
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col'}>
+      {migration.panel}
       <WorldContextSlot>
         {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
           planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)} browserOwned={vs.browserWorld}
@@ -529,7 +533,7 @@ export default function GlobeViewerPage() {
                 planetRadiusKm={planetRadiusM / 1000}
                 onCellHover={handleCellHoverLonLat}
                 onCellClick={handleCellClickLonLat}
-                onPickPoint={regionPicking ? pickRegionPoint : undefined}
+                migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
                 viewResetRevision={viewResetRevision}
                 onHoverOut={() => { handleCellHover(null); setCursor(null) }}
                 onDistanceChange={setGlobeZoom}
@@ -555,6 +559,7 @@ export default function GlobeViewerPage() {
                 globePointProjectRef={globePointProjectRef}
               />
             )}
+            {!desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
             {!desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
             <>{renderParticles ? (
               <>
@@ -614,7 +619,7 @@ export default function GlobeViewerPage() {
               <GlobeSettlementOverlay
                 projectRef={globePointProjectRef}
                 document={settlementDoc}
-                opacity={display.state.layers.settlements ?? 0}
+                opacity={migration.point ? 0 : display.state.layers.settlements ?? 0}
                 distance={globeZoom}
                 selectedId={selectedSettlement?.id ?? null}
                 minTierRank={settlementMinTierRank}
@@ -693,7 +698,7 @@ export default function GlobeViewerPage() {
               planetRadiusKm={planetRadiusM / 1000}
               onCellHover={handleCellHoverLonLat}
               onCellClick={handleCellClickLonLat}
-              onPickPoint={regionPicking ? pickRegionPoint : undefined}
+              migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
               viewResetRevision={viewResetRevision}
               onHoverOut={() => { handleCellHover(null); setCursor(null) }}
               onDistanceChange={setGlobeZoom}
@@ -719,6 +724,7 @@ export default function GlobeViewerPage() {
               globePointProjectRef={globePointProjectRef}
             />
           )}
+          {desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
           {desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
           <>{renderParticles ? (
             <>
@@ -778,7 +784,7 @@ export default function GlobeViewerPage() {
             <GlobeSettlementOverlay
               projectRef={globePointProjectRef}
               document={settlementDoc}
-              opacity={display.state.layers.settlements ?? 0}
+              opacity={migration.point ? 0 : display.state.layers.settlements ?? 0}
               distance={globeZoom}
               selectedId={selectedSettlement?.id ?? null}
               minTierRank={settlementMinTierRank}

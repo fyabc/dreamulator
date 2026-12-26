@@ -7,6 +7,7 @@
  * selection) lives in usePlanetViewState — this page adds the 2D renderer
  * (Three.js plane + SVG overlay), the minimap, and the map-specific panels.
  */
+import { useMigration } from '../components/map/useMigration'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import useIsDesktop from '../hooks/useIsDesktop'
@@ -267,6 +268,7 @@ export default function MapViewerPage() {
   )
   const visiblePoles = display.state.layers.plates > 0 && vs.showPlateMotion && vs.platePoles.size
     ? vs.platePoles : undefined
+  const migration = useMigration(vs, settlementDoc, regionPicking, trial)
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
     epsPreview={Boolean(epsDemo)}
@@ -294,6 +296,7 @@ export default function MapViewerPage() {
     <div className={cleanMode
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col'}>
+      {migration.panel}
       <WorldContextSlot>
         {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
           planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)} browserOwned={vs.browserWorld}
@@ -404,7 +407,9 @@ export default function MapViewerPage() {
                     onScalarFrameRendered={epsMap.countRenderedFrame}
                     onCellHover={handleCellHover}
                     onCellClick={selectCell}
-                    onPickPoint={regionPicking ? setRegionPickedPoint : undefined}
+                    migration={migration.scene}
+                    onPickPoint={regionPicking ? setRegionPickedPoint : migration.point
+                      ? ({ lon, lat }) => migration.point?.(lon, lat) : undefined}
                     onClearSelection={clearSelection}
                     onReady={() => setMapPainted(true)}
                     hoveredCell={cleanMode ? null : hoveredCell}
@@ -535,7 +540,9 @@ export default function MapViewerPage() {
                     onScalarFrameRendered={epsMap.countRenderedFrame}
                     onCellHover={handleCellHover}
                     onCellClick={selectCell}
-                    onPickPoint={regionPicking ? setRegionPickedPoint : undefined}
+                    migration={migration.scene}
+                    onPickPoint={regionPicking ? setRegionPickedPoint : migration.point
+                      ? ({ lon, lat }) => migration.point?.(lon, lat) : undefined}
                     onClearSelection={clearSelection}
                     onReady={() => setMapPainted(true)}
                     hoveredCell={cleanMode ? null : hoveredCell}

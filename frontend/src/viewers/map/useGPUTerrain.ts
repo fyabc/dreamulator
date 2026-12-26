@@ -38,6 +38,7 @@ import type { CellIdMap } from './useCellIdMap'
 import { DEFAULT_WATER_DEPTH_FACTOR, prepareBase, cachedLayers, warmClimate, type LayerTextures } from './layerBakes'
 import { epsSmoothWidth, epsSmoothHeight } from './epsElevation'
 import { epsOnlyLayers } from './epsScalarLayers'
+import { migrationGLSL, migrationUniforms } from './migrationDisplay'
 import { seasonalClimateLayers } from './seasonalClimate'
 
 // ---------------------------------------------------------------------------
@@ -166,6 +167,7 @@ void main() {
 const displayFragmentShader = /* glsl */ `
 precision highp float;
 uniform sampler2D u_colorMap;    // FBO-composited texture (overlays active)
+${migrationGLSL}
 uniform sampler2D u_directBase;  // baked base texture (no overlays)
 uniform float u_useComposite;
 uniform float u_sunLonRad;  // subsolar longitude (radians)
@@ -176,6 +178,7 @@ void main() {
   vec4 color = u_useComposite > 0.5
     ? texture2D(u_colorMap, vUv)
     : texture2D(u_directBase, vUv);
+  if (uYear >= 0.) color.rgb = migrationTint(vUv, color.rgb);
   if (u_dayNight > 0.5) {
     // vUv -> geographic (PlaneGeometry + compositing target flipY=false):
     //   lon = vUv.x*360 - 180, lat = vUv.y*180 - 90
@@ -468,6 +471,7 @@ export default function useGPUTerrain({
       fragmentShader: displayFragmentShader,
       uniforms: {
         u_colorMap: { value: target.texture },
+        ...migrationUniforms(),
         u_directBase: { value: baseImage ?? b.terrainWithCoastlines },
         u_useComposite: { value: 0 },
         u_sunLonRad: { value: sunLonRad },

@@ -222,6 +222,29 @@
       ]
     },
     {
+      "id": "migration",
+      "name": "文明迁徙情景与首达路线",
+      "static": "可。发布世界和浏览器构建的世界均使用已有球面网格。",
+      "api": "可。浏览器读取同一套网格字段并在本地计算。",
+      "cli": "无独立命令。",
+      "notes": "实验台的文明层在平面和球面之间共享起源地、环境阻力与分期渡海设置。缺失的环境项跳过并提示。情景仅在内存中保留，不写入世界。",
+      "ui": ["map2d", "map3d"],
+      "files": [
+        "frontend/src/viewers/map/migration.ts",
+        "frontend/src/viewers/map/migration.worker.ts",
+        "frontend/src/viewers/map/migrationDisplay.ts",
+        "frontend/src/components/map/MapTemperatureTrial.tsx",
+        "frontend/src/components/map/useMigration.tsx",
+        "frontend/src/components/map/MigrationOverlay.tsx"
+      ],
+      "static_evidence": [
+        "frontend/src/components/map/useMigration.tsx",
+        "frontend/src/viewers/map/migration.worker.ts"
+      ],
+      "tests": ["frontend/src/viewers/map/migration.test.ts"],
+      "static_client": ["getCvtMesh", "getSettlements"]
+    },
+    {
       "id": "settlements",
       "name": "聚落叠层与检查（G4 一期 A，2D/3D 球面与区域地图）",
       "static": "可（发布世界读预导出 `settlements.json`，浏览器自建世界读本地构建产物中的 `settlements.json`）",

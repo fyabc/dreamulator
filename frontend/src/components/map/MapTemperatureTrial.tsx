@@ -29,15 +29,17 @@ import { useWorldParameterWorkspace } from '../world/worldParameterWorkspace'
 
 const EbmClimateLab = lazy(() => import('../../playground/EbmClimateLab'))
 const SavedClimateLab = lazy(() => import('../../playground/SavedClimateLab'))
-const labLayers = ['geology', 'climate'] as const
+const labLayers = ['geology', 'climate', 'civilization'] as const
 
 type LabLayer = typeof labLayers[number]
-export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, search, onResult, onTrialStart, onDiscard, onShow, onSavedError, trialSave, epsDemo, epsSource,
+export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizationHost, startOnCivilization, closeLab, search, onResult, onTrialStart, onDiscard, onShow, onSavedError, trialSave, epsDemo, epsSource,
   fastBusy, onFastBusyChange, parametersLocked,
   viewingEps, viewingEbm, onRunEps, onUploadEps, onEpsSelected, onShowEps, onClearEps, onAdopted, referenceOnly }: {
   labOpen: boolean
   labHost: HTMLElement | null
   labTabsHost: HTMLElement | null
+  civilizationHost: (host: HTMLDivElement | null) => void
+  startOnCivilization: boolean
   closeLab: () => void
   search: URLSearchParams
   onResult: (result: ClimateTrialResult, jobId?: string) => void
@@ -66,7 +68,7 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
   const browser = isStaticMode()
   const tabsId = useId()
   const layerTabsId = tabsId + '-layers'
-  const [layer, setLayer] = useState<LabLayer>('climate')
+  const [layer, setLayer] = useState<LabLayer>(startOnCivilization ? 'civilization' : 'climate')
   const [model, setModel] = useState<ClimateModel>('ebm')
   const saved = search.has('climateResult')
   const world = search.get('world') ?? ''
@@ -212,6 +214,8 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, closeLab, s
     epsPlus: <LabRunSection><LabStartButton disabled /></LabRunSection>,
   }
   const layerPanels: Record<LabLayer, ReactNode> = {
+    // The active map owns the mesh, point picking and short-lived scenario.
+    civilization: layer === 'civilization' && <div ref={civilizationHost} />,
     geology: <p className="text-xs text-gray-400">{t('workspace.geologyInDevelopment')}</p>,
     climate: <>
       <p className="text-xs text-gray-300">{t('workspace.labHelp')}</p>

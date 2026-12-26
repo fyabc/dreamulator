@@ -26,9 +26,9 @@ export function WorldWorkspacePane({ id, title, open, close, closeLabel, side = 
       event.stopPropagation()
       close()
     }}>
-    <header className={`flex shrink-0 items-center justify-between gap-2 border-b border-space-border px-3 ${compact ? 'py-1' : 'py-1.5'}`}>
+    <header className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-space-border px-3 ${compact ? 'py-1' : 'py-1.5'}`}>
       <h2 id={`${id}-title`} className="shrink-0 text-sm font-semibold">{title}</h2>
-      {navigation && <div className="min-w-0 flex-1">{navigation}</div>}
+      {navigation && <div className="order-last min-w-0 basis-full">{navigation}</div>}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {actions}
         <button ref={closeButton} type="button" onClick={close} className={`atlas-tool-button shrink-0 text-xs ${compact ? 'atlas-lab-button' : ''}`}>
