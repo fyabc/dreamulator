@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798117371192,
+  "lastUpdate": 1798299959997,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2008,6 +2008,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0011593659192567498",
             "extra": "mean: 120.23739099999915 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "441bd56eb9fb45e33b2f5daf60aef36b1132beab",
+          "message": "feat(map): simulate multi-origin migration and staged sea crossings in the experiment lab",
+          "timestamp": "2026-12-26T23:45:03+08:00",
+          "tree_id": "d899a4d9ed4de9d29646e52dbccbab7b51f42db7",
+          "url": "https://github.com/fyabc/dreamulator/commit/441bd56eb9fb45e33b2f5daf60aef36b1132beab"
+        },
+        "date": 1798299959408,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 4.739304350973896,
+            "unit": "iter/sec",
+            "range": "stddev: 0.15236778498886344",
+            "extra": "mean: 211.00143099999613 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.645680531356076,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6054524209027647",
+            "extra": "mean: 377.9745846666671 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 79.48180280816351,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00011860215380900485",
+            "extra": "mean: 12.581496199999265 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 13.391524650283957,
+            "unit": "iter/sec",
+            "range": "stddev: 0.001986550698088677",
+            "extra": "mean: 74.67409620000183 msec\nrounds: 5"
           }
         ]
       }
