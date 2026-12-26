@@ -177,7 +177,11 @@
 | P2 | **分辨率独立性验证**（geography.yaml 锚定特征在 100k/200k/500k 一致性；sub-cell 特征如北方陆间海连通性对分辨率敏感，需文档化边界） | 0.5 周 | ★★★ |
 | P3 | **外部编辑往返协议**（mesh ↔ 高分辨率栅格 ↔ 外部工具 ↔ 回贴 cell；P1 局部地形精细化管线为其 MVP 先行版）。**前置使能 = 地形 bake（2026-09-30 立项，设计草案待整理入库）**：精调后的全球地形冻结为直读基座（`baked_base` + manifest，类似 earth root 导入态），外部编辑不再被构建冲掉 | 远期 | ★★ |
 | P3 | **构造-地表全双向耦合**（侵蚀卸载/沉积载荷反作用于板块动力学；Underworld2+Badlands ALE 方案；需先解决地理锚定与动态板块协调） | 远期 | ★★ |
-| P3 | AI 顾问模式 / 实时协作 / 世界导出包 | 见 vision.md §9 | ★★ |
+| 候选 | 在迁徙首达图上研究分期航海与多次迁徙，分开建模人口、贸易、作物和文化传播。见[文明层设计](proposals/civilization/civilization-layer.md)。 | 待评估 | 待评估 |
+| 候选 | 网页参数编辑应与配置文件共用定义，保留界面未覆盖的输入。见[创作流程](proposals/methodology/vision.md#9-创作者怎样使用-dreamulator)。 | 待评估 | 待评估 |
+| 候选 | 从当地可见天象生成历法，比较置闰方案与累积误差。见[从天象到历法](proposals/methodology/vision.md#从天象到历法)。 | 待评估 | 待评估 |
+| 远期 | 分别研究[生命树](proposals/ecology/ecology-layer.md)与[语言谱系](proposals/content/language-phylogeny.md)，让作者能沿世界历史追踪分化和交流。 | 待评估 | 待评估 |
+| P3 | [智能助手](proposals/methodology/vision.md#可选的智能助手)在浏览器中按授权调用世界工具。协作与作品交付见[分享、协作与回放](proposals/methodology/vision.md#分享协作与回放)。 | 待评估 | ★★ |
 | P3 | Moltke Engine — 独立实体引擎（ECS + 差分数据流 + 增量分支计算）→ [moltke-engine.md](proposals/methodology/moltke-engine.md) | 远期 | ★★ |
 | P3 | SDE 文明建模（Euler-Maruyama / Milstein / 泊松跳跃冲击） | 远期，依赖 Entity ID | ★★ |
 | P3 | **harness environment 统一底层**（ai 命令组统一跑在「事实上下文 + 原语/verifier 注册表 + 证据三分类」上）→ [harness.md](proposals/methodology/harness.md) §9.4 | 内核 0.5 周 | ★★ |
