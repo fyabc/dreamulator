@@ -648,7 +648,7 @@ function GlobeScene({
       const cz = camPos.z
       const r = SPHERE_RADIUS
       const epoch = pointEpochRef.current
-      const projector = ((lon: number, lat: number, out: { x: number; y: number; edgeFade: number }) => {
+      const projector = ((lon, lat, out, direction) => {
         const theta = ((lon + 180) / 360) * 2 * Math.PI
         const phi = ((90 - lat) / 180) * Math.PI
         const sinPhi = Math.sin(phi)
@@ -669,6 +669,17 @@ function GlobeScene({
         if (clipW <= 1e-6) return false
         const clipX = e[0] * x + e[4] * y + e[8] * z + e[12]
         const clipY = e[1] * x + e[5] * y + e[9] * z + e[13]
+        if (direction) {
+          // Three.js mirrors geographic Z. Differentiate the perspective divide
+          // along the unit tangent, preserving foreshortening towards the limb.
+          const { east, north } = direction
+          const tx = east * sinTheta + north * cosTheta * cosPhi
+          const ty = north * sinPhi
+          const tz = east * cosTheta - north * sinTheta * cosPhi
+          const dw = e[3] * tx + e[7] * ty + e[11] * tz
+          direction.dx = w * (e[0] * tx + e[4] * ty + e[8] * tz - clipX / clipW * dw)
+          direction.dy = -h * (e[1] * tx + e[5] * ty + e[9] * tz - clipY / clipW * dw)
+        }
         out.x = ((clipX / clipW) * 0.5 + 0.5) * w
         out.y = (-(clipY / clipW) * 0.5 + 0.5) * h
         return true

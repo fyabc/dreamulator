@@ -51,6 +51,7 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
   epsKoppenAvailable?: boolean
   windSpeedMonthlyOnly?: boolean
   windParticles?: boolean
+  plateMotion?: { enabled: boolean; onChange: (enabled: boolean) => void }
   /** Monthly-climate mode (driven by TimeControl). When on, monthly-capable
    *  layers show a month badge, and monthly-only layers (pressure) are live. */
   monthlyMode?: boolean
@@ -177,7 +178,7 @@ export default function MapLayerPanel(props: MapLayerPanelProps) {
 }
 
 export function MapLayerTree<Id extends string>({ state, onChange, available, temperaturePeriodLabel, monthlyMode = false,
-  monthlyData = null, monthIndex = null, onMonthlyModeChange, isEarth, toggleControls,
+  monthlyData = null, monthIndex = null, onMonthlyModeChange, isEarth, toggleControls, plateMotion,
   catalog, layerControls, mainControls, groupCatalog = LAYER_GROUPS, expandGroups = false, rowDecor, unavailable }: MapLayerPanelProps<Id> & {
   catalog: readonly PanelLayer<Id>[]; groupCatalog?: readonly { id: string; label: string }[]
   /** Extra controls under the active radio row. */
@@ -436,6 +437,13 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                           }`}>{pct}%</span>
                         </>}
                       </div>
+                      {visible && l.id === 'plates' && plateMotion && (
+                        <label className="ml-5 mt-1 flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                          <input type="checkbox" className="accent-neon-cyan" disabled={missing}
+                            checked={plateMotion.enabled} onChange={e => plateMotion.onChange(e.target.checked)} />
+                          {t('layer.plateMotion')}
+                        </label>
+                      )}
                       {customControl && <div className="mt-1 ml-5">{customControl}</div>}
                     </div>
                   )

@@ -265,6 +265,8 @@ export default function MapViewerPage() {
     () => ({ ...display.state.layers, coastlines: showCoastlines ? 1 : 0 }),
     [display.state.layers, showCoastlines],
   )
+  const visiblePoles = display.state.layers.plates > 0 && vs.showPlateMotion && vs.platePoles.size
+    ? vs.platePoles : undefined
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
     epsPreview={Boolean(epsDemo)}
@@ -272,6 +274,7 @@ export default function MapViewerPage() {
     windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
     temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
+    plateMotion={vs.platePoles.size ? { enabled: vs.showPlateMotion, onChange: vs.setShowPlateMotion } : undefined}
     toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls disabled={disabled} /> : null} />
   const legend = (inline = false) => !cleanMode && <>
     <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
@@ -391,6 +394,7 @@ export default function MapViewerPage() {
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={effectiveLayers}
+                    platePoles={visiblePoles}
 
                     onCursorMove={setCursor}
                     inspectTerrainOnTap={Boolean(epsDemo)}
@@ -521,6 +525,7 @@ export default function MapViewerPage() {
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
                     layers={effectiveLayers}
+                    platePoles={visiblePoles}
 
                     onCursorMove={setCursor}
                     inspectTerrainOnTap={Boolean(epsDemo)}

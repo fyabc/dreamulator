@@ -197,6 +197,7 @@
   "layer": {
     "terrain": "Terrain",
     "landsea": "Land/Sea",
+    "plateMotion": "Motion arrows",
     "plates": "Plates",
     "boundaries": "Crust & Boundaries",
     "koppen": "Köppen Climate",

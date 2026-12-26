@@ -22,6 +22,7 @@ import useIsDesktop from '../../hooks/useIsDesktop'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { movingPlates } from './plateMotion'
 import { api, ApiError } from '../../api/client'
 import { buildPlanKey } from '../../api/buildJobs'
 import { isStaticMode } from '../../api/mode'
@@ -139,6 +140,9 @@ export interface PlanetViewState {
   planetRadiusM: number
   currentPlanetName: string | null
   axialTiltDeg: number
+  platePoles: ReturnType<typeof movingPlates>
+  showPlateMotion: boolean
+  setShowPlateMotion: (enabled: boolean) => void
   platesError: boolean
   mapLoadError: boolean
   emptyMap: EmptyMapState | null
@@ -481,12 +485,15 @@ export function usePlanetViewState(
   const cvtMeshError = !ebm && loadOfficialMap && !!officialMeshFailure && !meshNotBuilt &&
     !checkingMapBuild
   const cvtMesh = ebm?.result.mesh ?? (loadOfficialMap ? officialMesh : undefined)
-  const { isError: officialPlatesError } = useQuery({
+  const { data: plates, isError: officialPlatesError } = useQuery({
     queryKey: ['plates', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getPlates(worldName!, selectedPlanet, selectedBranch),
     enabled: loadOfficialMap && Boolean(officialMesh),
     retry: false,
   })
+  const [showPlateMotion, setShowPlateMotion] = useState(true)
+  const platePoles = useMemo(() => movingPlates(loadOfficialMap && !ebm ? plates ?? [] : []),
+    [loadOfficialMap, ebm, plates])
   const platesError = loadOfficialMap && Boolean(officialMesh) && officialPlatesError
   const mapLoadError = !noOfficialMap && !mapAssetsUnbuilt && (mapCatalogError || worldPlanetsError || cvtMeshError ||
     (loadOfficialMap && baseAssetFailures.some(error => error &&
@@ -854,7 +861,7 @@ export function usePlanetViewState(
     meshLoading: (loadOfficialMesh && meshPending) || (loadLegacyVoronoi && voronoiPending),
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
-    platesError,
+    platesError, platePoles, showPlateMotion, setShowPlateMotion,
     elevation, elevationDims, elevationBlob, satelliteAvailable,
     terrainSource, baseSource, baseSourceOptions, setBaseSource,
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,

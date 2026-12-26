@@ -196,6 +196,7 @@
   "layer": {
     "terrain": "地形",
     "landsea": "海陆",
+    "plateMotion": "运动箭头",
     "plates": "板块",
     "boundaries": "地壳与边界",
     "koppen": "Köppen 气候",

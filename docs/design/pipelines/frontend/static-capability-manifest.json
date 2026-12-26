@@ -159,7 +159,7 @@
       "static": "可",
       "api": "可",
       "cli": "可",
-      "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。",
+      "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图都可在板块图层显示运动箭头，静态站从 plates.json 读取旋转数据。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
         "frontend/src/pages/MapViewerPage.tsx",
@@ -168,6 +168,8 @@
         "frontend/src/viewers/map/layerSource.ts",
         "frontend/src/api/meshColumns.ts",
         "frontend/src/viewers/map/layerBakes.ts",
+        "frontend/src/viewers/map/plateMotion.ts",
+        "frontend/src/components/map/PlateMotionArrows.tsx",
         "src/dreamulator/api_routes/maps.py"
       ],
       "static_evidence": [
@@ -176,12 +178,15 @@
         "frontend/src/viewers/map/layerSource.ts",
         "frontend/src/api/meshColumns.ts",
         "frontend/src/viewers/map/layerBakes.ts",
+        "frontend/src/viewers/map/plateMotion.ts",
+        "frontend/src/components/map/PlateMotionArrows.tsx",
         "frontend/src/api/staticClient.ts"
       ],
       "tests": [
         "frontend/src/viewers/map/layerSource.test.ts",
         "frontend/src/api/meshColumns.test.ts",
         "frontend/src/viewers/map/layerBakes.test.ts",
+        "frontend/src/viewers/map/plateMotion.test.ts",
         "frontend/src/viewers/map/regionWindow.test.ts",
         "tests/test_api/test_maps_branch_overlay.py"
       ],

@@ -1,4 +1,5 @@
 import { isStaticMode } from './mode'
+import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { MapResultMetadata } from './resultContract'
 import { staticApi } from './staticClient'
 import { readTerrainWaterIndex, readTerrainWaterWindow } from './terrainWater'
@@ -723,7 +724,7 @@ const readApi = {
   getPlates: (name: string, planetId: string, branch?: string | null) =>
     isStaticMode()
       ? staticApi.getPlates(name, planetId, branch)
-      : fetchJson<any[]>(
+      : fetchJson<PlateRotation[]>(
           `/worlds/${name}/maps/${planetId}/plates${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),
 

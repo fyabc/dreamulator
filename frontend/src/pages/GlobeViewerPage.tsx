@@ -61,6 +61,7 @@ import ImportElevationButton from '../components/map/ImportElevationButton'
 import LayerSourceSelect from '../components/map/LayerSourceSelect'
 import { useLayerSource } from '../hooks/useLayerSource'
 import GeographyRasterButton from '../components/map/GeographyRasterButton'
+import PlateMotionArrows from '../components/map/PlateMotionArrows'
 import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
 import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
 import { bodySwitchQuery } from '../viewers/map/bodySwitch'
@@ -398,6 +399,8 @@ export default function GlobeViewerPage() {
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m}
     settlement={panelSettlement} />
   </div>
+  const visiblePoles = display.state.layers.plates > 0 && vs.showPlateMotion && vs.platePoles.size
+    ? vs.platePoles : undefined
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
     epsPreview={Boolean(epsDemo)}
@@ -405,6 +408,7 @@ export default function GlobeViewerPage() {
     windSpeedMonthlyOnly={display.windSpeedMonthlyOnly} windParticles={renderParticles}
     temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
+    plateMotion={vs.platePoles.size ? { enabled: vs.showPlateMotion, onChange: vs.setShowPlateMotion } : undefined}
     toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls disabled={disabled} /> : null} />
   const legend = (inline = false) => !cleanMode && displayTexture && <>
     <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
@@ -551,6 +555,7 @@ export default function GlobeViewerPage() {
                 globePointProjectRef={globePointProjectRef}
               />
             )}
+            {!desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
             <>{renderParticles ? (
               <>
                 <FlowParticles
@@ -714,6 +719,7 @@ export default function GlobeViewerPage() {
               globePointProjectRef={globePointProjectRef}
             />
           )}
+          {desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
           <>{renderParticles ? (
             <>
               <FlowParticles

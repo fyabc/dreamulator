@@ -5,6 +5,7 @@
  * Only supports read operations; write operations throw.
  */
 
+import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { BuildGrid, BuildJob, BuildPlan } from './buildJobs'
 import type { SystemCatalog } from './catalogAdapter'
 import type { CivTerritory, GeoBoundaryCollection } from '../components/civmap/types'
@@ -1054,15 +1055,15 @@ export const staticApi = {
     const project = await browserProject(name)
     if (project) {
       const file = !branch && project.build?.files.get(`maps/${planetId}/geology/plates.json`)
-      return file ? JSON.parse(await file.text()) : []
+      return file ? JSON.parse(await file.text()) as PlateRotation[] : []
     }
-    const result = await fetchBranchAwareJson<{ plates?: any[] }>(
+    const result = await fetchBranchAwareJson<PlateRotation[] | { plates?: PlateRotation[] }>(
       name,
       branch,
       `/maps/${planetId}/plates.json`,
       `/maps/${planetId}/plates.json`,
     )
-    return result?.plates ?? []
+    return Array.isArray(result) ? result : result?.plates ?? []
   },
 
   // ---- CivMap read operations ----

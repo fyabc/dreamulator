@@ -142,13 +142,21 @@ export interface ScreenPoint {
   edgeFade: number
 }
 
+/** Optional unit tangent in the local geographic frame and its screen projection. */
+export interface ProjectedDirection {
+  east: number
+  north: number
+  dx: number
+  dy: number
+}
+
 /**
  * Allocation-free dot projector for the particle overlay.  `epoch` increments
  * whenever the camera / viewport changed, letting the overlay clear its
  * screen-space trails instead of smearing them across a moved globe.
  */
 export interface PointProjector {
-  (lon: number, lat: number, out: ScreenPoint): boolean
+  (lon: number, lat: number, out: ScreenPoint, direction?: ProjectedDirection): boolean
   epoch: number
 }
 

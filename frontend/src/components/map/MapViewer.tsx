@@ -27,6 +27,7 @@ import { encodeRegionWindow, readRegionBoundary } from '../../viewers/map/region
 import CrossScaleZoomHint from './CrossScaleZoomHint'
 import MapSvgOverlay from './MapSvgOverlay'
 import SettlementOverlay from './SettlementOverlay'
+import PlateMotionArrows, { type PlatePoles } from './PlateMotionArrows'
 import FlowParticles from './FlowParticles'
 import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
 import { settlementDisplayName } from '../../api/settlements'
@@ -53,6 +54,7 @@ import type {
 // ---------------------------------------------------------------------------
 
 interface MapViewerProps {
+  platePoles?: PlatePoles
   metadata: MapMetadata | null
   elevation: Float32Array | null
   terrainSource?: TerrainSource
@@ -168,6 +170,7 @@ export default function MapViewer({
   elevation,
   terrainSource = 'mesh',
   voronoiCells,
+  platePoles,
   cvtMesh,
   layers,
   windCells,
@@ -535,12 +538,17 @@ export default function MapViewer({
   // Particle projector: screen positions are CSS pixels relative to the view
   // container.  The epoch changes with the view, letting the trail canvas clear
   // on pan/zoom instead of smearing old screen-space segments.
-  if (particleMode) {
-    const projector = ((lon: number, lat: number, out: { x: number; y: number; edgeFade: number }) => {
+  if (particleMode || platePoles) {
+    const projector = ((lon, lat, out, direction) => {
       const p = project(lon, lat)
       out.x = p.x
       out.y = p.y
       out.edgeFade = 1
+      if (direction) {
+        // Equirectangular longitude stretches east-west distances by sec(latitude).
+        direction.dx = direction.east * vp.width
+        direction.dy = -direction.north * 2 * vp.height * Math.cos(lat * Math.PI / 180)
+      }
       return true
     }) as PointProjector
     projector.epoch = hashViewKey(
@@ -1054,6 +1062,7 @@ export default function MapViewer({
         />
       )}
 
+      {platePoles && <PlateMotionArrows cells={voronoiCells} poles={platePoles} projectRef={mapPointProjectRef} />}
       {windCells && !particleMode && !trialTemperature && <MapWindArrows
         projectRef={windArrowProjectRef} flatViewport={containerSize}
         voronoiCells={windCells} windOpacity={layers?.winds ?? 0} modelGridColumns={windGridColumns}
