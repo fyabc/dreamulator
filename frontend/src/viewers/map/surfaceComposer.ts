@@ -5,13 +5,14 @@
  * satellite_surface_colour`; parity is pinned by
  * `tests/test_map/test_surface_composer_parity.py` through the Node bridge.
  *
- * Inputs are per-pixel arrays rasterized from the mesh (cell mean elevation,
+ * Inputs are per-pixel arrays rasterized from the exchange heightmap and mesh (
  * land/lake masks, ice thickness, biome reflectance) plus the truth elevation.
  * Hillshade is intentionally not part of this core: the viewer applies relief
  * separately, matching the server block renderer's ordering.
  */
 
-import { landTint, softenLand } from '../celestial/land.ts'
+import { aboveSea, coastalSource, extendLakes, rasterHeightAboveSea, type ClimateRasterTerrain } from './rasterDomain.ts'
+import { biomeTint, landTint, softenLand } from '../celestial/land.ts'
 import { interpolate, readElevationPng } from '../packs/elevationRaster.ts'
 
 /** Palette tables read from palettes.json by the caller (app via the vite alias,
@@ -22,23 +23,26 @@ export interface PaletteTables {
   whittaker: Record<string, string>
 }
 
-export interface SurfaceComposerInput {
+interface SurfaceRaster {
   width: number
   height: number
   /** Truth elevation per pixel, metres. */
   finalM: Float32Array
-  /** Mesh cell mean elevation per pixel, metres (land/sea and ocean depth). */
+  /** Elevation used for coastlines and depth, in metres. */
   baseM: Float32Array
   /** 1 where the pixel's cell is land-class (land_fraction > 0.5). */
   landMask: Uint8Array
   /** 1 where the pixel's cell carries a lake (lake_fraction > 0.5). */
   lake: Uint8Array
-  /** Ice thickness per pixel, metres. */
-  iceM: Float32Array
   /** Per-pixel biome reflectance RGB in 0..1, or null without climate. */
   biomeRgb: Float32Array | null
   seaLevelM: number
   iceBlend: number
+}
+
+export interface SurfaceComposerInput extends SurfaceRaster {
+  /** Ice thickness per pixel, metres. */
+  iceM: Float32Array
 }
 
 const clamp01 = (u: number): number => (u < 0 ? 0 : u > 1 ? 1 : u)
@@ -46,6 +50,8 @@ const smoothstep = (u: number): number => {
   const v = clamp01(u)
   return v * v * (3 - 2 * v)
 }
+
+const iceCoverage = (metres: number) => smoothstep(metres / 50)
 
 const DEEP = [0.035, 0.095, 0.21]
 const MID = [0.06, 0.17, 0.34]
@@ -69,20 +75,11 @@ const ROCK = [0.46, 0.43, 0.39]
 const SNOW = [0.89, 0.92, 0.95]
 const LAKE = [28 / 255, 68 / 255, 108 / 255]
 const ICE = [0.90, 0.94, 0.97]
-const BIOME_FALLBACK = [0.44, 0.40, 0.32]
-
-function hexRgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1), 16)
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
-}
+const BIOME_FALLBACK: [number, number, number] = [0.44, 0.40, 0.32]
 
 /** Biome name → satellite reflectance triple, single source with the server. */
 export function satelliteBiomeRgb(name: string, tables: PaletteTables): [number, number, number] {
-  const hit = tables.reflectance[name]
-  if (hit) return [hit[0], hit[1], hit[2]]
-  const hex = tables.whittaker[name]
-  if (hex) return hexRgb(hex)
-  return [BIOME_FALLBACK[0], BIOME_FALLBACK[1], BIOME_FALLBACK[2]]
+  return [...(biomeTint(name, tables) ?? BIOME_FALLBACK)]
 }
 
 /** Everything the worker needs to compose one surface picture off the main
@@ -97,7 +94,7 @@ export interface SurfaceJob {
   elevMaxM: number
   cellIdMap: Uint32Array
   ids: Uint32Array
-  elevation: Float32Array
+  exchange?: ClimateRasterTerrain | null
   land: Uint8Array
   lake: Uint8Array
   ice: Float32Array
@@ -108,7 +105,7 @@ export interface SurfaceJob {
   /** Coarse-stage elevation override (exchange raster sampled to job dims);
    *  skips the truth decode so a coarse satellite picture lands early. */
   coarseFinal?: Float32Array
-  orbital?: { tempC: Float32Array; rainMm: Float32Array }
+  climate?: { tempC: Float32Array; rainMm: Float32Array }
 }
 
 /** Decode + rasterize + compose + flip to the south-first base-picture
@@ -121,20 +118,28 @@ export async function processSurfaceJob(job: SurfaceJob): Promise<Uint8Array> {
   const byId = new Map<number, number>()
   for (let i = 0; i < job.ids.length; i++) byId.set(job.ids[i], i)
   const n = width * height
-  const input: SurfaceComposerInput = {
+  const dry = new Uint8Array(n)
+  const iceCover = new Float32Array(n)
+  const biomeRgb = new Float32Array(n * 3)
+  const input: SurfaceRaster = {
     width, height,
     finalM: new Float32Array(n),
     baseM: new Float32Array(n),
     landMask: new Uint8Array(n),
     lake: new Uint8Array(n),
-    iceM: new Float32Array(n),
-    biomeRgb: new Float32Array(n * 3),
+    biomeRgb,
     seaLevelM: job.seaLevelM,
     iceBlend: 0.9,
   }
-  const orbit = job.orbital
-  const tints = orbit && job.biome.map((name, i) =>
-    landTint(name, job.tables, orbit.tempC[i], orbit.rainMm[i]))
+  const climate = job.climate
+  const tints = job.biome.map((name, i) => climate
+    ? landTint(name, job.tables, climate.tempC[i], climate.rainMm[i])
+    : satelliteBiomeRgb(name, job.tables))
+  // Convert before filtering. A kilometre of ice and 50 m are both opaque.
+  const coverage = job.ice.map(iceCoverage)
+  const heightAt = job.exchange && rasterHeightAboveSea(job.exchange, width, height)
+  const nearby = coastalSource(width, height, job.ids.length,
+    (x, y) => byId.get(job.cellIdMap[y * width + x]) ?? -1, i => !!job.land[i] && !job.lake[i])
   const fx = truth.width / width
   const fy = truth.height / height
   for (let py = 0; py < height; py++) {
@@ -142,23 +147,26 @@ export async function processSurfaceJob(job: SurfaceJob): Promise<Uint8Array> {
       const i = py * width + px
       const ci = byId.get(job.cellIdMap[i])
       if (ci === undefined) continue
-      input.baseM[i] = job.elevation[ci]
+      const final = job.coarseFinal ? job.coarseFinal[i]
+        : interpolate(truth, (px + 0.5) * fx - 0.5, (py + 0.5) * fy - 0.5, true)
+      const relative = heightAt ? heightAt(px, py) : final - job.seaLevelM
+      input.finalM[i] = final
+      input.baseM[i] = relative + job.seaLevelM
       input.landMask[i] = job.land[ci]
       input.lake[i] = job.lake[ci]
-      input.iceM[i] = job.ice[ci]
-      const rgb = tints?.[ci] ?? satelliteBiomeRgb(job.biome[ci], job.tables)
-      input.biomeRgb![i * 3] = rgb[0]
-      input.biomeRgb![i * 3 + 1] = rgb[1]
-      input.biomeRgb![i * 3 + 2] = rgb[2]
-      input.finalM[i] = orbit && job.coarseFinal ? job.coarseFinal[i]
-        : interpolate(truth, px * fx - 0.5, py * fy - 0.5, true)
+      if (!aboveSea(relative)) continue
+      const source = job.land[ci] ? ci : nearby(px, py)
+      dry[i] = Number(source >= 0 && !job.lake[ci])
+      iceCover[i] = coverage[source] ?? 0
+      const rgb = tints[source] ?? BIOME_FALLBACK
+      biomeRgb[i * 3] = rgb[0]
+      biomeRgb[i * 3 + 1] = rgb[1]
+      biomeRgb[i * 3 + 2] = rgb[2]
     }
   }
-  if (orbit) {
-    softenLand(input.biomeRgb!, width, height, input.landMask)
-    input.baseM = input.finalM
-  }
-  const north = composeSurface(input)
+  softenLand(biomeRgb, width, height, dry, { iceCover, cellCount: job.ids.length })
+  extendLakes(input.lake, width, i => !!input.landMask[i] && input.baseM[i] <= job.seaLevelM)
+  const north = renderSurface({ ...input, iceCover })
   // Base pictures are stored south-first (truth-bake convention).
   const stride = width * 4
   const rgba = new Uint8Array(north.length)
@@ -170,7 +178,11 @@ export async function processSurfaceJob(job: SurfaceJob): Promise<Uint8Array> {
 
 /** RGBA bytes of the satellite surface picture, row 0 = north (as the truth). */
 export function composeSurface(input: SurfaceComposerInput): Uint8Array {
-  const { width, height, finalM, baseM, landMask, lake, iceM, biomeRgb, seaLevelM, iceBlend } = input
+  return renderSurface(input)
+}
+
+function renderSurface(input: SurfaceComposerInput | (SurfaceRaster & { iceCover: Float32Array })): Uint8Array {
+  const { width, height, finalM, baseM, landMask, lake, biomeRgb, seaLevelM, iceBlend } = input
   const out = new Uint8Array(width * height * 4)
   for (let i = 0; i < width * height; i++) {
     const base = baseM[i]
@@ -210,7 +222,8 @@ export function composeSurface(input: SurfaceComposerInput): Uint8Array {
       g = g * 0.2 + LAKE[1] * 0.8
       b = b * 0.2 + LAKE[2] * 0.8
     }
-    const iceMix = smoothstep(iceM[i] / 50) * iceBlend * land
+    const fraction = 'iceCover' in input ? input.iceCover[i] : iceCoverage(input.iceM[i])
+    const iceMix = fraction * iceBlend * land
     r = r * (1 - iceMix) + ICE[0] * iceMix
     g = g * (1 - iceMix) + ICE[1] * iceMix
     b = b * (1 - iceMix) + ICE[2] * iceMix

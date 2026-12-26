@@ -1,3 +1,4 @@
+import { aboveSea, coastalSource, inlandLake } from './rasterDomain'
 import { climateRasterSurface, climateSourceDimensions, isOceanCell, type ClimateRasterTerrain } from './climateDownscale'
 import type { VoronoiCell } from './types'
 
@@ -5,7 +6,7 @@ export const CLIMATE_CLASS_MONTHS = 12
 const MONTHS = CLIMATE_CLASS_MONTHS
 
 export interface ClimateClassRasterInput {
-  cells: Pick<VoronoiCell, 'id' | 'elevation' | 'water_class'>[]
+  cells: Pick<VoronoiCell, 'id' | 'elevation' | 'water_class' | 'is_lake'>[]
   cellIds: Uint32Array
   meshWidth: number
   meshHeight: number
@@ -28,7 +29,7 @@ export function climateClassRasterPixels({
   cells, cellIds, meshWidth, meshHeight, width, height, seaLevelM, native, tMonthly, pMonthly,
 }: ClimateClassRasterInput, { landLapseCPerM, classify, fallback }: ClimateClassColors) {
   const byId = new Map(cells.map((cell, index) => [cell.id, index]))
-  const isLand = cells.map(cell => !isOceanCell(cell, seaLevelM))
+  const isLand = cells.map(cell => inlandLake(cell) || !isOceanCell(cell, seaLevelM))
   const hasTemperature = cells.map((_, index) => {
     const start = index * MONTHS
     for (let month = 0; month < MONTHS; month++) {
@@ -48,6 +49,10 @@ export function climateClassRasterPixels({
   if (!lapse.some(Number.isFinite) && !hasTemperature.some((valid, index) => valid && !isLand[index])) return null
 
   const sourceCell = (x: number, y: number) => byId.get(cellIds[y * meshWidth + x]) ?? -1
+  const nearestLand = coastalSource(meshWidth, meshHeight, cells.length, sourceCell,
+    i => isLand[i] && Number.isFinite(lapse[i]))
+  const nearestSea = coastalSource(meshWidth, meshHeight, cells.length, sourceCell,
+    i => !isLand[i] && hasTemperature[i])
   const { gridWidth, gridHeight } = climateSourceDimensions(cells.length, meshWidth, meshHeight)
   const grid = new Int32Array(gridWidth * gridHeight)
   for (let row = 0; row < gridHeight; row++) {
@@ -90,7 +95,7 @@ export function climateClassRasterPixels({
       weights[3] = eastWeight * fraction
       let land: boolean
       if (fineHeight != null) {
-        land = fineHeight >= 0
+        land = aboveSea(fineHeight) || (index >= 0 && inlandLake(cells[index]))
       } else {
         // Bilinearly interpolate signed elevation so the smoothed
         // coastline is smooth instead of jagged 200K cell blocks.
@@ -120,6 +125,18 @@ export function climateClassRasterPixels({
         for (let month = 0; month < MONTHS; month++) {
           temperature[month] += weight * tMonthly[start + month]
           if (land) rain[month] += weight * Math.max(0, pMonthly[start + month])
+        }
+      }
+      if (!weightSum && surface && index >= 0 && isLand[index] !== land) {
+        const i = (land ? nearestLand : nearestSea)(meshX, meshY)
+        if (i >= 0) {
+          weightSum = 1
+          heightSum = modelHeight[i]
+          lapseSum = lapse[i]
+          for (let month = 0; month < MONTHS; month++) {
+            temperature[month] = tMonthly[i * MONTHS + month]
+            if (land) rain[month] = Math.max(0, pMonthly[i * MONTHS + month])
+          }
         }
       }
       let color: number | undefined

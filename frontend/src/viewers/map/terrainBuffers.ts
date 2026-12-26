@@ -1,4 +1,5 @@
 /** CPU-only terrain and overlay rasterization shared by the worker and synchronous callers. */
+import { aboveSea, extendLakes, rasterHeightAboveSea } from './rasterDomain'
 import type { BakeInputs } from './layerBakes'
 import type { CellIdMap } from './useCellIdMap'
 import { makeTerrainColor } from './utils/terrainColor'
@@ -18,12 +19,12 @@ export type TerrainJob = Pick<BakeInputs, 'width' | 'height' | 'elevation' | 'fl
   'elevMinM' | 'elevMaxM' | 'seaLevel' | 'waterDepthFactor'> & { mesh?: MeshColumns }
 
 /** Closed inland-lake colour — light cyan, distinct from the deep ocean blue. */
-const LAKE_COLOR: [number, number, number] = [103, 230, 220]
+export const LAKE_COLOR: [number, number, number] = [103, 230, 220]
 
 /** Frozen-lake colour — pale grey-blue for lakes whose mean annual land
  *  temperature is below 0 °C (same criterion as the engine's seasonal-lake
  *  freeze clamp), visually distinct from liquid lakes. */
-const FROZEN_LAKE_COLOR: [number, number, number] = [200, 225, 235]
+export const FROZEN_LAKE_COLOR: [number, number, number] = [200, 225, 235]
 
 /** Row-flip (always; texture flipY=false convention) + optional column flip. */
 function flipBuffer(buf: Uint8Array, width: number, height: number, flipHorizontal: boolean): Uint8Array {
@@ -116,25 +117,14 @@ function bakeRasterTerrain(inp: TerrainJob): { terrain: Uint8Array; landsea: Uin
   const color = makeTerrainColor(elevMinM, elevMaxM, seaLevel, waterDepthFactor)
   for (let i = 0; i < n; i++) {
     const m = elevMinM + elevation[i] * span
-    const isLand = m > seaLevel
+    const isLand = aboveSea(m - seaLevel)
     land[i] = isLand ? 1 : 0
     const c = color(m, !isLand)
     terrain[i * 4] = c[0]; terrain[i * 4 + 1] = c[1]; terrain[i * 4 + 2] = c[2]; terrain[i * 4 + 3] = 255
     const ls = isLand ? [76, 175, 80] : [21, 101, 192]
     landsea[i * 4] = ls[0]; landsea[i * 4 + 1] = ls[1]; landsea[i * 4 + 2] = ls[2]; landsea[i * 4 + 3] = 255
   }
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x
-      if (!land[i]) continue
-      const left = y * width + ((x - 1 + width) % width)
-      const right = y * width + ((x + 1) % width)
-      const edge = !land[left] || !land[right] || (y > 0 && !land[i - width]) || (y < height - 1 && !land[i + width])
-      if (edge) {
-        coast[i * 4] = 20; coast[i * 4 + 1] = 20; coast[i * 4 + 2] = 20; coast[i * 4 + 3] = 255
-      }
-    }
-  }
+  traceShore(land, width, height, coast, 3)
   return {
     terrain: flipBuffer(terrain, width, height, flipHorizontal),
     landsea: flipBuffer(landsea, width, height, flipHorizontal),
@@ -142,36 +132,62 @@ function bakeRasterTerrain(inp: TerrainJob): { terrain: Uint8Array; landsea: Uin
   }
 }
 
-/** Land mask straight from the elevation raster (height above sea level). */
-function rasterLandMask(inp: TerrainJob): Uint8Array {
-  const { elevation, width, height, elevMinM, elevMaxM, seaLevel } = inp
-  const span = elevMaxM - elevMinM
-  const land = new Uint8Array(width * height)
-  for (let i = 0; i < land.length; i++) land[i] = elevMinM + elevation[i] * span > seaLevel ? 1 : 0
-  return land
-}
-
-/** Full-resolution coastline from the elevation raster: land pixels with an
- *  ocean neighbour (longitude wraps). Finer and continuous where a mesh's
- *  cell-boundary mask is only one cell wide. */
-function bakeRasterCoastMask(inp: TerrainJob): Uint8Array {
-  const { width, height, flipHorizontal } = inp
-  const land = rasterLandMask(inp)
-  const coast = new Uint8Array(width * height * 4)
+/** Trace the dry side of the shore. Longitude wraps, latitude stops at the poles. */
+function traceShore(land: Uint8Array, width: number, height: number, coast: Uint8Array, channel: 0 | 3) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x
       if (!land[i]) continue
-      const left = y * width + ((x - 1 + width) % width)
-      const right = y * width + ((x + 1) % width)
-      const edge = !land[left] || !land[right] || (y > 0 && !land[i - width]) ||
-        (y < height - 1 && !land[i + width])
-      if (edge) {
-        coast[i * 4] = 20; coast[i * 4 + 1] = 20; coast[i * 4 + 2] = 20; coast[i * 4 + 3] = 255
-      }
+      const left = x ? i - 1 : i + width - 1
+      const right = x + 1 < width ? i + 1 : i - width + 1
+      if (land[left] && land[right] && (!y || land[i - width]) && (y + 1 === height || land[i + width])) continue
+      if (channel === 3) coast.fill(20, i * 4, i * 4 + 3)
+      coast[i * 4 + channel] = 255
     }
   }
-  return flipBuffer(coast, width, height, flipHorizontal)
+}
+
+function rasterLandMask(inp: TerrainJob, mesh: MeshColumns, width: number, height: number,
+  coast?: Uint8Array) {
+  const heightAt = rasterHeightAboveSea({
+    elevation: inp.elevation, width: inp.width, height: inp.height,
+    minM: inp.elevMinM, maxM: inp.elevMaxM, seaLevelM: inp.seaLevel,
+  }, width, height)
+  const land = new Uint8Array(width * height)
+  const seeds = new Map<number, number>()
+  for (let i = 0; i < mesh.ids.length; i++) if (mesh.lakes[i]) seeds.set(mesh.ids[i], mesh.lakes[i])
+  const lakes = new Uint8Array(land.length)
+  for (let y = 0; y < height; y++) {
+    const row = Math.floor((y + 0.5) * mesh.height / height) * mesh.width
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x
+      lakes[i] = seeds.get(mesh.cellIdMap[row + Math.floor((x + 0.5) * mesh.width / width)]) ?? 0
+      land[i] = Number(aboveSea(heightAt(x, y)))
+    }
+  }
+  if (coast && seeds.size) {
+    const continental = new Set<number>()
+    for (let i = 0; i < mesh.ids.length; i++) if (mesh.land[i]) continental.add(mesh.ids[i])
+    extendLakes(lakes, width, i => !land[i] && continental.has(mesh.cellIdMap[i]))
+  }
+  for (let i = 0; i < land.length; i++) if (lakes[i]) land[i] = 0
+  if (coast) {
+    // Packed mesh textures are already oriented for the GPU.
+    const oriented = new Uint8Array(land.length)
+    for (let y = 0; y < height; y++) {
+      const offset = y * width
+      for (let x = 0; x < width; x++) {
+        const i = (height - 1 - y) * width + (inp.flipHorizontal ? width - 1 - x : x)
+        oriented[i] = land[offset + x]
+        const lake = lakes[offset + x]
+        coast[i * 4] = 0
+        coast[i * 4 + 1] = lake === 1 ? 255 : 0
+        coast[i * 4 + 2] = lake === 2 ? 255 : 0
+      }
+    }
+    return oriented
+  }
+  return land
 }
 
 /** Any-hit downsample of a coastline mask (keeps the line continuous when a
@@ -262,10 +278,12 @@ export function bakeTerrainBuffers(inp: TerrainJob) {
     terrainHeight = meshHeight
     coastWidth = meshWidth
     coastHeight = meshHeight
-    if (inp.elevation.length) {
+    if (inp.elevation.length && inp.width > meshWidth) {
       // Mesh colours stay per-cell, but the coastline reads the elevation
       // raster: a cell-boundary mask is one cell wide and reads as dashes.
-      coastBuf = bakeRasterCoastMask(inp)
+      const coast = new Uint8Array(inp.width * inp.height * 4)
+      traceShore(rasterLandMask(inp, mesh, inp.width, inp.height), inp.width, inp.height, coast, 3)
+      coastBuf = flipBuffer(coast, inp.width, inp.height, flipHorizontal)
       coastWidth = inp.width
       coastHeight = inp.height
       mergeCoast = downsampleCoast(coastBuf, inp.width, inp.height, meshWidth, meshHeight)
@@ -286,7 +304,14 @@ export function bakeTerrainBuffers(inp: TerrainJob) {
   }
 
   const terrainWithCoastBuf = mergeFeature(terrainBuf, mergeCoast, 1.0)
-  return { terrainBuf, terrainWithCoastBuf, landseaBuf, coastBuf, terrainWidth, terrainHeight, coastWidth, coastHeight }
+  // Reuse one texture and mip chain. R holds fine shores, G and B liquid
+  // and frozen lakes, A the original grid stroke. Merge the raw base first.
+  const dualCoast = !!mesh && inp.elevation.length > 0 && inp.width <= mesh.width
+  if (dualCoast) {
+    const land = rasterLandMask(inp, mesh, mesh.width, mesh.height, coastBuf)
+    traceShore(land, mesh.width, mesh.height, coastBuf, 0)
+  }
+  return { dualCoast, terrainBuf, terrainWithCoastBuf, landseaBuf, coastBuf, terrainWidth, terrainHeight, coastWidth, coastHeight }
 }
 
 export type TerrainBuffers = ReturnType<typeof bakeTerrainBuffers>

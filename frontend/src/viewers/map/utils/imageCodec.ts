@@ -1,52 +1,48 @@
-/**
- * Image codec utilities — decode PNG blobs to typed arrays for GPU upload.
- *
- * In the browser, we use an offscreen Canvas to decode the PNG, then
- * extract the pixel data.  For 16-bit elevation data we use the
- * single-channel red channel from the decoded RGBA image.
- */
-
+import { readElevationPng } from '../../packs/elevationRaster'
 import * as THREE from 'three'
 import { withGlobalAnisotropy } from '../textureQuality'
 import { generateAdaptiveTerrainScale } from './colorScales'
 import { mark } from '../../../utils/perf'
 
-/**
- * Decode a 16-bit grayscale PNG Blob to Float32Array with normalised [0, 1] values.
- *
- * Uses Canvas 2D + ImageBitmap for decoding.  The browser converts 16-bit
- * grayscale values to RGBA by storing the high byte in R and the low byte
- * in G (B mirrors G).  We reconstruct: val = R*256 + G, then normalise.
- *
- * This gives the full 16-bit range (65535 levels) rather than the 8-bit
- * (256 levels) that reading only the R channel would provide.
- *
- * @param blob PNG file blob.
- * @returns Promise of { data, width, height }.
- */
-export async function decodePngToFloat32(
-  blob: Blob,
-): Promise<{ data: Float32Array; width: number; height: number }> {
+interface DecodedElevation {
+  data: Float32Array
+  width: number
+  height: number
+}
+
+// A blob can be requested concurrently by multiple views. Share the read-only
+// buffer without pinning a world's raster after its source blob is released.
+const decoded = new WeakMap<Blob, Promise<DecodedElevation>>()
+
+export function decodePngToFloat32(blob: Blob): Promise<DecodedElevation> {
+  const hit = decoded.get(blob)
+  if (hit) return hit
   mark('elev-decode-start')
+  const request = decodeElevation(blob).catch(error => {
+    decoded.delete(blob)
+    throw error
+  }).finally(() => mark('elev-decode-end'))
+  decoded.set(blob, request)
+  return request
+}
+
+/** Canvas converts grayscale PNGs to 8-bit RGBA. Decode the original codes
+ * in the truth worker and transfer the buffer without an RGBA readback. */
+async function decodeElevation(blob: Blob): Promise<DecodedElevation> {
+  if (typeof Worker === 'undefined') {
+    const { values: data, width, height } = await readElevationPng(blob, 0, 1)
+    return { data, width, height }
+  }
+  const worker = new Worker(new URL('../truthBase.worker.ts', import.meta.url), { type: 'module' })
   try {
-    const bitmap = await createImageBitmap(blob)
-    const { width, height } = bitmap
-
-    const canvas = new OffscreenCanvas(width, height)
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-    ctx.drawImage(bitmap, 0, 0)
-    const imageData = ctx.getImageData(0, 0, width, height)
-    bitmap.close()
-
-    // Reconstruct 16-bit from R (high byte) and G (low byte)
-    const rgba = imageData.data
-    const floats = new Float32Array(width * height)
-    for (let i = 0; i < width * height; i++) {
-      floats[i] = (rgba[i * 4] * 256 + rgba[i * 4 + 1]) / 65535
-    }
-    return { data: floats, width, height }
+    return await new Promise<DecodedElevation>((resolve, reject) => {
+      worker.onmessage = ({ data }: MessageEvent<DecodedElevation | { error: string }>) =>
+        'error' in data ? reject(new Error(data.error)) : resolve(data)
+      worker.onerror = event => reject(new Error(event.message))
+      worker.postMessage({ blob })
+    })
   } finally {
-    mark('elev-decode-end')
+    worker.terminate()
   }
 }
 

@@ -73,7 +73,10 @@ function PlanetSatelliteTexture({ world, planet, branch, meta, elevation, onText
     elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
     elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
     enabled: !!mesh && !!elevation,
-    coarseElevation: elevation,
+    coarseElevation: elevation && meta ? {
+      elevation: elevation.values, width: elevation.width, height: elevation.height,
+      minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM: meta.sea_level_m,
+    } : null,
     coarseOnly: true,
   })
   const url = meta?.cloud_atlas ? api.cloudAtlasUrl(world, planet, branch) : undefined

@@ -28,6 +28,7 @@
 import { useMemo, useReducer, useEffect, useCallback, useRef } from 'react'
 import type { TerrainSource } from './elevationSource'
 import * as THREE from 'three'
+import { LAKE_COLOR, FROZEN_LAKE_COLOR } from './terrainBuffers'
 import { withGlobalAnisotropy } from './textureQuality'
 import type { ColorMode } from './types'
 import type { ScalarTexture } from './useMonthlyClimate'
@@ -71,6 +72,11 @@ uniform vec3 u_epsGrid;        // columns, rows and first longitude in turns
 uniform float u_fillOp;
 uniform float u_featureOp;
 uniform float u_coastlinesOp;
+uniform bool u_rasterCoast;
+uniform bool u_showLakes;
+uniform vec3 u_lakeColor;
+uniform vec3 u_frozenLakeColor;
+uniform vec3 u_strokeColor;
 uniform sampler2D u_elevMap;    // 16-bit packed elevation (R=hi, G=lo, B=land)
 uniform vec2 u_elevSize;        // elevation texture dimensions (w, h)
 uniform float u_hillshade;      // 1 = apply real-time GPU hillshade relief
@@ -116,7 +122,15 @@ void main() {
     // u_thematicOp = 0 in that case.
     color = mix(color, texture2D(u_base, vUv).rgb, u_baseOp);
   }
-  color = blendLayer(color, sampleThematic(vUv), u_thematicOp);
+  vec4 coast = texture2D(u_coastlines, vUv);
+  vec4 thematic = sampleThematic(vUv);
+  if (u_showLakes) {
+    // Substitute the lake before applying opacity so the climate class
+    // underneath cannot show through a partially transparent lake.
+    thematic = mix(thematic, vec4(u_lakeColor, 1.0), coast.g);
+    thematic = mix(thematic, vec4(u_frozenLakeColor, 1.0), coast.b);
+  }
+  color = blendLayer(color, thematic, u_thematicOp);
   if (u_hillshade > 0.5) {
     vec2 texel = 1.0 / max(u_elevSize, vec2(1.0));
     float eL = unpackElev(vec2(fract(vUv.x - texel.x), vUv.y));
@@ -137,7 +151,7 @@ void main() {
   }
   color = blendLayer(color, texture2D(u_fill, vUv), u_fillOp);
   color = blendLayer(color, texture2D(u_feature, vUv), u_featureOp);
-  color = blendLayer(color, texture2D(u_coastlines, vUv), u_coastlinesOp);
+  color = mix(color, u_strokeColor, (u_rasterCoast ? coast.r : coast.a) * u_coastlinesOp);
   gl_FragColor = vec4(color, 1.0);
 }
 `
@@ -430,6 +444,11 @@ export default function useGPUTerrain({
         u_thematicOp: { value: baseImage ? 0 : (layers.terrain ?? 1) },
         u_fillOp: { value: layers.plates ?? 0 },
         u_featureOp: { value: layers.boundaries ?? 0 },
+        u_rasterCoast: { value: false },
+        u_showLakes: { value: false },
+        u_strokeColor: { value: new THREE.Color(0x141414) },
+        u_lakeColor: { value: new THREE.Color().setRGB(...LAKE_COLOR).multiplyScalar(1 / 255).convertSRGBToLinear() },
+        u_frozenLakeColor: { value: new THREE.Color().setRGB(...FROZEN_LAKE_COLOR).multiplyScalar(1 / 255).convertSRGBToLinear() },
         u_coastlinesOp: { value: layers.coastlines ?? 1 },
         u_elevMap: { value: b.terrainThematic },
         u_elevSize: { value: new THREE.Vector2(1, 1) },
@@ -567,6 +586,8 @@ export default function useGPUTerrain({
     u.u_fill.value = baked.plates
     u.u_feature.value = baked.boundaries
     u.u_coastlines.value = baked.coastlines
+    u.u_rasterCoast.value = Boolean(baked.coastlines.userData.dualCoast && activeThematic.userData.rasterCoast)
+    u.u_showLakes.value = u.u_rasterCoast.value && !!activeThematic.userData.showLakes
     u.u_fillOp.value = layers.plates ?? 0
     u.u_featureOp.value = layers.boundaries ?? 0
     const isBasePicture = Boolean(baseImage) && activeThematic === baked.terrainThematic

@@ -1,29 +1,15 @@
+import { aboveSea, coastalSource, inlandLake, rasterHeightAboveSea as climateRasterSurface, type ClimateRasterTerrain } from './rasterDomain'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { VoronoiCell } from './types'
 import { isLandOnlyScalar, isOceanCell, scalarColor, scalarMonthValues, scalarScale, scalarValue, type ScalarLayer } from './scalarLayers'
+import { sphericalClimateGrid, type ClimateGrid } from './sphericalClimateGrid'
 
+export { climateRasterSurface, type ClimateRasterTerrain }
 export { isOceanCell, isScalarLayer as canDownscale } from './scalarLayers'
 
 export function climateSourceDimensions(cellCount: number, meshWidth: number, meshHeight: number) {
   const gridHeight = Math.min(meshHeight, Math.max(16, Math.ceil(Math.sqrt(cellCount * 2))))
   return { gridWidth: Math.min(meshWidth, gridHeight * 2), gridHeight }
-}
-
-export interface ClimateRasterTerrain {
-  elevation: Float32Array
-  width: number
-  height: number
-  minM: number
-  maxM: number
-  seaLevelM: number
-}
-
-interface ClimateGrid {
-  width: number
-  height: number
-  values: Float32Array
-  modelHeight?: Float32Array
-  lapse?: Float32Array
 }
 
 export function temperatureLapseCPerM(annualPrecipitationMm: number) {
@@ -49,7 +35,7 @@ function sample(grid: Float32Array, nw: number, ne: number, sw: number, se: numb
 
 export function climateRasterPixels(grid: ClimateGrid, width: number, height: number,
   color: (value: number) => readonly number[], surface?: (column: number, row: number) => number,
-  fallback?: (column: number, row: number) => number) {
+  fallback?: (column: number, row: number, height: number) => number) {
   const pixels = new Uint8Array(width * height * 4)
   const columns = Array.from({ length: width }, (_, column) => {
     const position = (column + 0.5) * grid.width / width - 0.5
@@ -67,112 +53,111 @@ export function climateRasterPixels(grid: ClimateGrid, width: number, height: nu
       const nw = north * grid.width + west, ne = north * grid.width + east
       const sw = south * grid.width + west, se = south * grid.width + east
       let value = sample(grid.values, nw, ne, sw, se, fraction, position - north)
-      if (!Number.isFinite(value) && fallback) value = fallback(column, row)
-      if (!Number.isFinite(value)) continue
-      if (fineHeight >= 0 && grid.modelHeight && grid.lapse) {
+      if (!Number.isFinite(value)) {
+        value = fallback?.(column, row, fineHeight) ?? NaN
+        if (!Number.isFinite(value)) continue
+      } else if (fineHeight > 0 && grid.modelHeight && grid.lapse) {
         const modelHeight = sample(grid.modelHeight, nw, ne, sw, se, fraction, position - north)
         const lapse = sample(grid.lapse, nw, ne, sw, se, fraction, position - north)
         if (Number.isFinite(lapse) && Number.isFinite(modelHeight)) value += lapse * (fineHeight - modelHeight)
       }
       const offset = ((height - 1 - row) * width + column) * 4
-      pixels.set(color(value), offset)
+      const rgb = color(value)
+      pixels[offset] = rgb[0]
+      pixels[offset + 1] = rgb[1]
+      pixels[offset + 2] = rgb[2]
       pixels[offset + 3] = 255
     }
   }
   return pixels
 }
 
-export function climateRasterSurface(terrain: ClimateRasterTerrain, width: number, height: number) {
-  const span = terrain.maxM - terrain.minM
-  return (column: number, row: number) => {
-    // Bilinear sample of the fine terrain raster: nearest sampling would turn
-    // the lapse correction into repeated source-pixel blocks at 4K output.
-    const x = ((column + 0.5) * terrain.width / width) - 0.5
-    const y = Math.max(0, Math.min(terrain.height - 1, ((row + 0.5) * terrain.height / height) - 0.5))
-    const x0 = Math.floor(x)
-    const x1 = (x0 + 1) % terrain.width
-    const wx0 = ((x0 % terrain.width) + terrain.width) % terrain.width
-    const tx = x - x0
-    const y0 = Math.floor(y)
-    const y1 = Math.min(terrain.height - 1, y0 + 1)
-    const ty = y - y0
-    const a = terrain.elevation[y0 * terrain.width + wx0]
-    const b = terrain.elevation[y0 * terrain.width + x1]
-    const c = terrain.elevation[y1 * terrain.width + wx0]
-    const d = terrain.elevation[y1 * terrain.width + x1]
-    const value = (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
-    return terrain.minM + value * span - terrain.seaLevelM
-  }
-}
-
-export function downscaledClimatePixels(
+// Pack just the selected field and positions. The worker never receives the
+// polygon mesh, unrelated climate columns or a full monthly time series.
+export function prepareClimateRaster(
   field: ScalarLayer, cells: readonly VoronoiCell[], cellIds: Uint32Array, meshWidth: number, meshHeight: number,
   width: number, height: number, seaLevelM: number, native: ClimateRasterTerrain | null,
   data: MonthlyClimateData | null, month: number | null, seasonalValues?: Float32Array,
 ) {
   const monthly = month != null ? scalarMonthValues(field, data) : undefined
   const landOnly = isLandOnlyScalar(field)
-  const nativeHeight = (field === 'temperature' || landOnly) && native ? climateRasterSurface(native, width, height) : null
-  const byId = new Map(cells.map((cell, index) => [cell.id, index]))
-  const values = seasonalValues ?? cells.map((cell, index) => scalarValue(field, cell, seaLevelM, monthly,
-    index * (data?.months ?? 0) + (month ?? 0), month ?? 0))
-  if (!values.some(Number.isFinite)) return null
-
-  const { gridWidth, gridHeight } = climateSourceDimensions(cells.length, meshWidth, meshHeight)
-  const count = gridWidth * gridHeight
-  const grid: ClimateGrid = { width: gridWidth, height: gridHeight, values: new Float32Array(count).fill(NaN) }
-  if (nativeHeight && field === 'temperature') {
-    grid.modelHeight = new Float32Array(count).fill(NaN)
-    grid.lapse = new Float32Array(count).fill(NaN)
-  }
-  const lapse = grid.lapse ? cells.map((cell, index) => {
+  const terrain = field === 'temperature' || landOnly ? native : null
+  const domain = landOnly && terrain ? new Uint8Array(cells.length) : null
+  const correction = field === 'temperature' && terrain
+    ? { heightM: new Float32Array(cells.length), lapse: new Float32Array(cells.length) } : null
+  const values = new Float64Array(cells.length)
+  const ids = new Uint32Array(cells.length)
+  const lon = new Float64Array(cells.length), lat = new Float64Array(cells.length)
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i]
+    ids[i] = cell.id
+    lon[i] = cell.lon
+    lat[i] = cell.lat
+    if (domain) domain[i] = inlandLake(cell) ? LAKE : isOceanCell(cell, seaLevelM) ? SEA : LAND
+    values[i] = domain && domain[i] !== LAND ? NaN : seasonalValues ? seasonalValues[i]
+      : scalarValue(field, cell, seaLevelM, monthly, i * (data?.months ?? 0) + (month ?? 0), month ?? 0)
+    if (!correction) continue
+    correction.heightM[i] = isOceanCell(cell, seaLevelM) ? 0 : Math.max(0, cell.elevation - seaLevelM)
     let precipitation = cell.precipitation_mm ?? NaN
     if (data && data.pMonthly.length === cells.length * data.months) {
       let sum = 0
-      for (let period = 0; period < data.months; period++) sum += data.pMonthly[index * data.months + period]
+      for (let period = 0; period < data.months; period++) sum += data.pMonthly[i * data.months + period]
       if (Number.isFinite(sum)) precipitation = sum
     }
-    return Number.isFinite(precipitation) ? temperatureLapseCPerM(precipitation) : NaN
-  }) : null
-  for (let row = 0; row < gridHeight; row++) {
-    for (let column = 0; column < gridWidth; column++) {
-      const x = Math.round((column + 0.5) * (meshWidth - 1) / gridWidth)
-      const y = Math.round((row + 0.5) * (meshHeight - 1) / gridHeight)
-      const cell = byId.get(cellIds[y * meshWidth + x])
-      if (cell == null) continue
-      const point = row * gridWidth + column
-      grid.values[point] = values[cell]
-      if (Number.isFinite(values[cell]) && grid.modelHeight && grid.lapse && lapse) {
-        grid.modelHeight[point] = isOceanCell(cells[cell], seaLevelM) ? 0 : Math.max(0, cells[cell].elevation - seaLevelM)
-        grid.lapse[point] = lapse[cell]
-      }
-    }
+    correction.lapse[i] = Number.isFinite(precipitation) ? temperatureLapseCPerM(precipitation) : NaN
   }
-  // Per-output-pixel cell index, resolved once.  The old per-pixel `byId.get`
-  // (two map lookups per pixel plus one in the fallback) dominated this bake.
-  const maxId = cells.reduce((highest, cell) => cell.id > highest ? cell.id : highest, 0)
-  const idIndex = maxId <= cells.length * 4 ? new Int32Array(maxId + 1).fill(-1) : null
-  if (idIndex) for (let index = 0; index < cells.length; index++) idIndex[cells[index].id] = index
-  const cellAt = new Int32Array(width * height).fill(-1)
-  const columnAt = new Int32Array(width)
-  const rowAt = new Int32Array(height)
-  for (let column = 0; column < width; column++) columnAt[column] = Math.floor((column + 0.5) * meshWidth / width)
-  for (let row = 0; row < height; row++) rowAt[row] = Math.floor((row + 0.5) * meshHeight / height)
-  for (let row = 0; row < height; row++) {
-    const sourceRow = rowAt[row]
-    for (let column = 0; column < width; column++) {
-      const id = cellIds[sourceRow * meshWidth + columnAt[column]]
-      cellAt[row * width + column] = idIndex ? idIndex[id] : (byId.get(id) ?? -1)
-    }
-  }
-  const elevation = cells.map(cell => cell.elevation)
+  if (!values.some(Number.isFinite)) return null
   const scale = scalarScale(field, Boolean(monthly), cells, seaLevelM)
+  return { samples: { lon, lat, values, correction }, domain, terrain, scale, ids, cellIds, meshWidth, meshHeight, width, height }
+}
+
+const SEA = 0, LAND = 1, LAKE = 2
+export type ClimateRasterJob = NonNullable<ReturnType<typeof prepareClimateRaster>>
+
+export function downscaledClimatePixels(...args: Parameters<typeof prepareClimateRaster>) {
+  const job = prepareClimateRaster(...args)
+  return job ? renderClimateRaster(job) : null
+}
+
+export function renderClimateRaster(job: ClimateRasterJob) {
+  const { samples, domain, terrain, scale, ids, cellIds, meshWidth, meshHeight, width, height } = job
+  const { values, correction } = samples
+  const { gridWidth, gridHeight } = climateSourceDimensions(ids.length, meshWidth, meshHeight)
+  const grid = sphericalClimateGrid(samples, gridWidth, gridHeight)
+  const nativeHeight = terrain && climateRasterSurface(terrain, width, height)
+  // Resolve the model mask on demand, without another 4K index buffer.
+  const maxId = ids.reduce((highest, id) => Math.max(highest, id), 0)
+  const dense = maxId <= ids.length * 4 ? new Int32Array(maxId + 1).fill(-1) : null
+  const sparse = new Map<number, number>()
+  for (let i = 0; i < ids.length; i++) {
+    if (dense) dense[ids[i]] = i
+    else sparse.set(ids[i], i)
+  }
+  const columns = Int32Array.from({ length: width }, (_, x) => Math.floor((x + 0.5) * meshWidth / width))
+  const rows = Int32Array.from({ length: height }, (_, y) => Math.floor((y + 0.5) * meshHeight / height) * meshWidth)
+  const cellAt = (x: number, y: number) => {
+    const id = cellIds[rows[y] + columns[x]]
+    return (dense ? dense[id] : sparse.get(id)) ?? -1
+  }
+  const nearby = domain && coastalSource(width, height, ids.length, cellAt,
+    i => domain[i] === LAND && Number.isFinite(values[i]))
   const surface = (column: number, row: number) => {
-    const index = cellAt[row * width + column]
-    if (index < 0 || !Number.isFinite(values[index])) return NaN
+    const index = cellAt(column, row)
+    if (index < 0) return NaN
     const heightAboveSea = nativeHeight?.(column, row) ?? 0
-    return landOnly && heightAboveSea < 0 && elevation[index] >= seaLevelM ? NaN : heightAboveSea
+    if (domain) {
+      if (!aboveSea(heightAboveSea) || domain[index] === LAKE) return NaN
+      if (domain[index] === SEA) return heightAboveSea
+    }
+    return Number.isFinite(values[index]) ? heightAboveSea : NaN
   }
   return climateRasterPixels(grid, width, height, value => scalarColor(scale, value), surface,
-    (column, row) => values[cellAt[row * width + column]] ?? NaN)
+    (column, row, fineHeight) => {
+      const index = cellAt(column, row)
+      if (nearby && domain?.[index] === SEA) return values[nearby(column, row)]
+      if (fineHeight > 0 && correction && Number.isFinite(correction.lapse[index])) {
+        return values[index] + correction.lapse[index] * (fineHeight - correction.heightM[index])
+      }
+      return values[index]
+    })
 }

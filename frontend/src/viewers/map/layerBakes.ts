@@ -11,6 +11,7 @@
  * Explicit layer selections share the same rasterizer and texture cache.
  */
 
+import { inlandLake } from './rasterDomain'
 import type { TerrainSource } from './elevationSource'
 import * as THREE from 'three'
 import { withGlobalAnisotropy } from './textureQuality'
@@ -306,6 +307,8 @@ export function cachedLayers(inputs: BakeInputs, needed: ReadonlySet<OverlayName
 // ---------------------------------------------------------------------------
 
 interface MakeTextureOpts {
+  rasterCoast?: boolean
+  showLakes?: boolean
   /** Minification filter. Default NearestFilter — no mipmaps, crisp when zoomed out. */
   nearestMin?: boolean
   /** Build mipmaps for thin overlays (coastlines): without them a one-pixel
@@ -327,6 +330,8 @@ export function makeTexture(
     height = 1
   }
   const tex = new THREE.DataTexture(buf as unknown as BufferSource, width, height, THREE.RGBAFormat)
+  tex.userData.rasterCoast = opts?.rasterCoast
+  tex.userData.showLakes = opts?.showLakes
   tex.wrapS = THREE.ClampToEdgeWrapping
   tex.wrapT = THREE.ClampToEdgeWrapping
   tex.minFilter = opts?.mipmaps ? THREE.LinearMipmapLinearFilter
@@ -538,12 +543,12 @@ function terrainJob(inp: BakeInputs): TerrainJob {
     heights[i] = c.elevation
     ocean[i] = Number(oceanCell(c, seaLevel))
     land[i] = Number(c.water_class != null ? c.water_class === 'land' : c.elevation >= seaLevel)
-    if (c.is_lake && !ocean[i]) lakes[i] = c.temperature_C != null && c.temperature_C < 0 ? 2 : 1
+    if (inlandLake(c) && !ocean[i]) lakes[i] = c.temperature_C != null && c.temperature_C < 0 ? 2 : 1
   }
   const meshWidth = inp.meshWidth ?? width
-  const highRes = !inp.lowMemory && inp.elevation.length === width * height && width > meshWidth
+  const useRaster = inp.elevation.length === width * height && (!inp.lowMemory || width <= meshWidth)
   return {
-    ...common, elevation: highRes ? inp.elevation : new Float32Array(0),
+    ...common, elevation: useRaster ? inp.elevation : new Float32Array(0),
     mesh: { ids, heights, ocean, land, lakes, width: meshWidth, height: inp.meshHeight ?? height, cellIdMap: inp.cellIdMap! },
   }
 }
@@ -553,6 +558,7 @@ function baseTextures(buffers: TerrainBuffers): BaseTextures {
   // The 2K EPS composite can be smaller than the coastline mask. Filter the
   // mask before compositing so narrow edges contribute to each covered pixel.
   const coastlines = makeTexture(coastBuf, coastWidth, coastHeight, { mipmaps: true, nearestMag: true })
+  coastlines.userData.dualCoast = buffers.dualCoast
   coastlines.wrapS = THREE.RepeatWrapping
   return {
     terrainThematic: makeTexture(terrainBuf, terrainWidth, terrainHeight),

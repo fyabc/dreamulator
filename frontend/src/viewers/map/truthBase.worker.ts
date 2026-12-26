@@ -18,10 +18,14 @@ interface Request {
   seaLevel: number
 }
 
-self.onmessage = async ({ data }: MessageEvent<Request>) => {
+self.onmessage = async ({ data }: MessageEvent<Request | { blob: Blob }>) => {
   const scope = self as unknown as Worker
   try {
     const { values, width, height } = await readElevationPng(data.blob, 0, 1)
+    if (!('tier' in data)) {
+      scope.postMessage({ data: values, width, height }, [values.buffer])
+      return
+    }
     let raster: ElevationRaster = { data: values, width, height, minM: data.minM, maxM: data.maxM }
     const factor = Math.round(width / data.tier)
     if (factor > 1) raster = downsampleRaster(raster, factor)

@@ -28,4 +28,17 @@ describe('mapped terrestrial bodies', () => {
   it('uses the atlas heights and actual planet radius', () => {
     expect(shellHeights({ low_km: 3, cirrus_km: 12 }, 6000)).toEqual({ x: .0005, y: .002 })
   })
+
+  it('uses the projected footprint at high latitudes and never wraps north to south', () => {
+    const width = 16, height = 8, n = width * height
+    const field = new Float32Array(3 * n)
+    for (let i = 0; i < n; i += width) field[3 * i] = 1
+    const iceCover = new Float32Array(n)
+    iceCover.fill(1, 0, width)
+    softenLand(field, width, height, new Uint8Array(n).fill(1), { iceCover, cellCount: 100 })
+    expect(field[6]).toBeGreaterThan(0)
+    expect(field[3 * (width * 4 + 2)]).toBe(0)
+    expect(iceCover[width]).toBeCloseTo(0.25)
+    expect(iceCover[n - 1]).toBe(0)
+  })
 })

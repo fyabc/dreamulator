@@ -60,6 +60,16 @@ describe('Köppen display downscaling', () => {
     expect(displayKoppenClass({ ...land, temperature_coldest_month_C: 18.5 }, 0)).toBe('EF')
   })
 
+  it('uses monthly fields on the correct side even when the four corners miss a narrow coast', () => {
+    const native = { elevation: Float32Array.of(0.5, 1, 0, 1), width: 4, height: 1, minM: -100, maxM: 100, seaLevelM: 0 }
+    const pixels = koppenRasterPixels({ ...input, native, meshWidth: 4,
+      cells: [{ id: 37, elevation: 100, water_class: 'land' }, { id: 96, elevation: -100, water_class: 'ocean' }],
+      cellIds: Uint32Array.of(37, 37, 96, 96),
+      tMonthly: new Float32Array([...months(-10), ...months(25)]), pMonthly: new Float32Array([...months(80), ...months(NaN)]),
+    })
+    expect(Array.from(pixels!)).toEqual([...rgba('SeaTrop'), ...rgba('EF'), ...rgba('SeaTrop'), ...rgba('EF')])
+  })
+
   it('requires paired twelve-month inputs and leaves an incomplete world on the model grid', () => {
     const data = { ...input, numCells: 1, months: 12,
       temperatureRangeC: [21, 21] as [number, number], precipitationRangeMm: [100, 100] as [number, number] }

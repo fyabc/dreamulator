@@ -34,9 +34,8 @@ import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import { initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import { decodePngToFloat32 } from './utils/imageCodec'
-import { readElevationPng } from '../packs/elevationRaster'
 import {
-  climateTextureDimensions, hasOriginalTerrain, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
+  climateTextureDimensions, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
   type BaseSource, type ElevationRaster, type TerrainSource,
 } from './elevationSource'
 import { maxTextureSize } from './gpuCaps'
@@ -428,26 +427,22 @@ export function usePlanetViewState(
 
   // Decode the elevation PNG once per blob — both pages render from the same
   // Float32Array; the 3D texture bake also needs the decoded dimensions.
-  const originalTerrain = hasOriginalTerrain(meta)
-  const [decoded, setDecoded] = useState<{ blob: Blob; original: boolean; data: Float32Array | null; w: number; h: number } | null>(null)
-  const currentElevation = decoded?.blob === elevationBlob && decoded?.original === originalTerrain ? decoded : null
+  const [decoded, setDecoded] = useState<{ blob: Blob; data: Float32Array | null; w: number; h: number } | null>(null)
+  const currentElevation = decoded?.blob === elevationBlob ? decoded : null
   const elevation = currentElevation?.data ?? null
   const elevationDims = currentElevation ?? EMPTY_ELEVATION_DIMENSIONS
   useEffect(() => {
     if (!elevationBlob) return
     let cancelled = false
-    const decode = originalTerrain
-      ? readElevationPng(elevationBlob, 0, 1).then(({ values, width, height }) => ({ data: values, width, height }))
-      : decodePngToFloat32(elevationBlob)
-    decode.then(({ data, width, height }) => {
+    decodePngToFloat32(elevationBlob).then(({ data, width, height }) => {
       if (!cancelled) {
-        setDecoded({ blob: elevationBlob, original: originalTerrain, data, w: width, h: height })
+        setDecoded({ blob: elevationBlob, data, w: width, h: height })
       }
     }).catch(() => {
-      if (!cancelled) setDecoded({ blob: elevationBlob, original: originalTerrain, data: null, w: 0, h: 0 })
+      if (!cancelled) setDecoded({ blob: elevationBlob, data: null, w: 0, h: 0 })
     })
     return () => { cancelled = true }
-  }, [elevationBlob, originalTerrain])
+  }, [elevationBlob])
 
   // CVT mesh data for polygon rendering + cell lookups
   const noGridDeclared = formalMeta?.voronoi_num_cells === 0
@@ -571,10 +566,12 @@ export function usePlanetViewState(
     }, { replace: true })
   }, [officialMainLayer, defaultMainLayer, setSearchParams])
   const paletteOverrideActive = usePaletteStore(st => Object.keys(st.overrides).length > 0)
-  // Keep the preview job alive across unrelated renders while its worker runs.
-  const coarseElevation = useMemo(() => elevation
-    ? { values: elevation, width: elevationDims.w, height: elevationDims.h }
-    : null, [elevation, elevationDims.w, elevationDims.h])
+  const seaLevelM = meta?.sea_level_m ?? 0
+  // Fine terrain for climate lapse correction: any decoded elevation raster
+  // (imported heightmap or the generated exchange raster), not only imports.
+  const native = useMemo(() => elevation && meta && elevation.length === elevationDims.w * elevationDims.h ? {
+    elevation, width: elevationDims.w, height: elevationDims.h, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM,
+  } : null, [elevation, meta, elevationDims, seaLevelM])
   const surfaceTexture = useSurfacePicture({
     world: worldName ?? '',
     planet: selectedPlanet ?? '',
@@ -588,7 +585,7 @@ export function usePlanetViewState(
     elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
     elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
     enabled: loadOfficialMap && (activeMainLayer === 'satellite' || satelliteAvailable),
-    coarseElevation,
+    coarseElevation: native,
   })
   // Coarse hypsometric relief from the exchange raster: the first painted stage
   // while a palette override awaits the composer, so loading never shows grey.
@@ -666,12 +663,6 @@ export function usePlanetViewState(
   const [dayNightEnabled, setDayNightEnabled] = useState(() => searchParams.get('night') === '1')
 
   // --- Monthly/UCC climate products ---
-  const seaLevelM = meta?.sea_level_m ?? 0
-  // Fine terrain for climate lapse correction: any decoded elevation raster
-  // (imported heightmap or the generated exchange raster), not only imports.
-  const native = useMemo(() => elevation && meta && elevation.length === elevationDims.w * elevationDims.h ? {
-    elevation, width: elevationDims.w, height: elevationDims.h, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM,
-  } : null, [elevation, meta, elevationDims, seaLevelM])
   const koppenActive = activeMainLayer === 'koppen'
   const experimental = useExperimentalStore((state) => state.experimental)
   const uccActive = experimental && activeMainLayer === 'ucc'
@@ -681,7 +672,7 @@ export function usePlanetViewState(
   const observedRaster = koppenActive && koppenProduct.source === 'observed' && koppenProduct.raster
   const observedKoppen = useObservedKoppen(worldName, selectedPlanet, selectedBranch, observedRaster && observedDetail,
     desktopLayout ? undefined : 2048)
-  const { texture: scalarThematic, data: monthlyData, loading: monthlyLoading, displayingMonthly } = useMonthlyClimate({
+  const { texture: scalarThematic, pending: scalarPending, data: monthlyData, loading: monthlyLoading, displayingMonthly } = useMonthlyClimate({
     worldName: loadOfficialMap && officialMesh ? worldName : undefined,
     planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
     trialData: ebm?.result.monthly,
@@ -851,7 +842,7 @@ export function usePlanetViewState(
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer, activeColorMode, surfaceTexture, surfaceBase,
     monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
-    downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: climateClass.pending,
+    downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: climateClass.pending || scalarPending,
     observedPending: observedKoppen.pending, observedFailed: observedKoppen.failed,
     koppenObserved: koppenActive && koppenProduct.source === 'observed', koppenObservedRaster: observedRaster,
     particleMode, setParticleMode, hillshade, setHillshade, showCoastlines,

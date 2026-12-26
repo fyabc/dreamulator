@@ -20,7 +20,7 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
     if (kind === 'ucc' && !ucc) return null
     if (kind === 'koppen' && !mesh.cells.some(cell => cell.koppen_class || Number.isFinite(cell.temperature_coldest_month_C))) return null
     const common = {
-      cells: mesh.cells.map(({ id, elevation, water_class, koppen_class }) => ({ id, elevation, water_class, koppen_class })),
+      cells: mesh.cells.map(({ id, elevation, water_class, is_lake, koppen_class }) => ({ id, elevation, water_class, is_lake, koppen_class })),
       cellIds, meshWidth, meshHeight, width: Math.min(outputWidth, 4096), height: Math.min(outputHeight, 2048),
       seaLevelM, native, tMonthly: monthly.tMonthly, pMonthly: monthly.pMonthly,
     }
@@ -43,7 +43,7 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
   }, [input, enabled, result])
 
   const texture = useMemo(() => result?.pixels
-    ? makeTexture(result.pixels, result.input.width, result.input.height, { nearestMag: true }) : null, [result])
+    ? makeTexture(result.pixels, result.input.width, result.input.height, { nearestMag: true, rasterCoast: !!result.input.native, showLakes: true }) : null, [result])
   useEffect(() => () => texture?.dispose(), [texture])
 
   return { texture: enabled ? texture : null, available: Boolean(input && (!result || result.pixels)),

@@ -6,15 +6,15 @@
  * downscaled textures.
  */
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import type { CVTMesh } from './types'
 import type { CellIdMap } from './useCellIdMap'
 import { bakeAnnualWindSpeed, bakeMonthlyLayer, bakeSeasonalLayer, makeTexture } from './layerBakes'
-import { downscaledClimatePixels, type ClimateRasterTerrain } from './climateDownscale'
+import { prepareClimateRaster, renderClimateRaster, type ClimateRasterTerrain } from './climateDownscale'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
-import { scalarMonthValues, type MonthlyScalarLayer, type ScalarLayer } from './scalarLayers'
+import { isLandOnlyScalar, scalarMonthValues, type MonthlyScalarLayer, type ScalarLayer } from './scalarLayers'
 import type { EpsSmoothGrid } from './epsPreviewGrid'
 import type { EpsOnlyLayer } from './epsScalarLayers'
 import { formalSeasonalSource, isSeasonalClimateLayer } from './seasonalClimate'
@@ -49,11 +49,8 @@ interface UseMonthlyClimateArgs {
   flipHorizontal: boolean
 }
 
-/** Downscaled pixel buffers are deterministic per (layer, month, data, mesh,
- * terrain) and cost ~0.5 s to recompute on a 2M-pixel grid.  Toggling the
- * detail switch off/on used to recompute every time; keep the last few
- * results so repeated toggles are instant. */
-interface DownscaleCacheEntry {
+/** Keep the last few completed bakes for repeat visits and detail toggles. */
+interface DownscaleRequest {
   field: ScalarLayer
   monthly: MonthlyClimateData | null
   month: number
@@ -66,9 +63,68 @@ interface DownscaleCacheEntry {
   height: number
   outputWidth: number
   outputHeight: number
-  pixels: Uint8Array
 }
-const downscaleCache: DownscaleCacheEntry[] = []
+interface DownscaleResult {
+  request: DownscaleRequest
+  pixels: Uint8Array | null
+}
+const downscaleCache: DownscaleResult[] = []
+
+function cachedRaster(input: DownscaleRequest) {
+  return downscaleCache.find(({ request: r }) => r.field === input.field && r.monthly === input.monthly &&
+    r.month === input.month && r.monthlyValues === input.monthlyValues && r.native === input.native &&
+    r.cvtMesh === input.cvtMesh && r.cellIdMap === input.cellIdMap && r.seaLevelM === input.seaLevelM &&
+    r.width === input.width && r.height === input.height && r.outputWidth === input.outputWidth &&
+    r.outputHeight === input.outputHeight)
+}
+
+function useSmoothPixels(request: DownscaleRequest | null, seasonValues: Float32Array | null) {
+  const [last, setLast] = useState<DownscaleResult | null>(null)
+  const result = request && (last?.request === request ? last : cachedRaster(request))
+  useEffect(() => {
+    if (!request || result) return
+    const job = prepareClimateRaster(request.field, request.cvtMesh.cells, request.cellIdMap,
+      request.width, request.height, request.outputWidth, request.outputHeight, request.seaLevelM,
+      request.native, request.monthly, request.monthlyValues ? request.month : null, seasonValues ?? undefined)
+    if (!job) {
+      setLast({ request, pixels: null })
+      return
+    }
+    const finish = (pixels: Uint8Array) => {
+      const done = { request, pixels }
+      downscaleCache.unshift(done)
+      if (downscaleCache.length > 3) downscaleCache.pop()
+      setLast(done)
+    }
+    if (typeof Worker === 'undefined') {
+      finish(renderClimateRaster(job))
+      return
+    }
+    let worker: Worker
+    try {
+      worker = new Worker(new URL('./climateRaster.worker.ts', import.meta.url), { type: 'module' })
+    } catch {
+      finish(renderClimateRaster(job))
+      return
+    }
+    worker.onmessage = ({ data }: MessageEvent<Uint8Array>) => {
+      worker.terminate()
+      finish(data)
+    }
+    worker.onerror = () => {
+      worker.terminate()
+      finish(renderClimateRaster(job))
+    }
+    // The map still needs the source arrays for picking and other layers.
+    worker.postMessage(job)
+    return () => {
+      worker.onmessage = null
+      worker.onerror = null
+      worker.terminate()
+    }
+  }, [request, result, seasonValues])
+  return { pixels: result?.pixels, pending: Boolean(request && !result) }
+}
 
 export interface MonthlyClimateResult {
   /** Baked colour texture for `field`, or null. */
@@ -76,6 +132,7 @@ export interface MonthlyClimateResult {
   /** Raw decoded monthly arrays (for wind arrows etc.), or null. */
   data: MonthlyClimateData | null
   loading: boolean
+  pending: boolean
   displayingMonthly: boolean
 }
 
@@ -113,34 +170,24 @@ export function useMonthlyClimate({
   const monthValues = field && monthlyMode ? scalarMonthValues(field, monthly) : undefined
   const displayingMonthly = Boolean(monthValues?.length && monthly && monthValues.length === monthly.numCells * monthly.months && month < monthly.months)
   const seasonal = isSeasonalClimateLayer(field)
-  const bakeMonth = seasonal ? 0 : month
+  const bakeMonth = displayingMonthly ? month : 0
   const seasonValues = useMemo(() => {
     const season = isSeasonalClimateLayer(field) && formalSeasonalSource(field, monthly)
     return season ? Float32Array.from({ length: season.cells }, (_, cell) => season.valueAt(cell)) : null
   }, [field, monthly])
+  const request = useMemo<DownscaleRequest | null>(() => {
+    if (!downscale || !cvtMesh || !cellIdMap || !field || (seasonal && !seasonValues)) return null
+    return { field, monthly, month: bakeMonth, monthlyValues: displayingMonthly, native, cvtMesh,
+      cellIdMap, seaLevelM, width, height, outputWidth: Math.min(outputWidth, 4096), outputHeight: Math.min(outputHeight, 2048) }
+  }, [downscale, cvtMesh, cellIdMap, field, seasonal, seasonValues, monthly, bakeMonth, displayingMonthly,
+    native, seaLevelM, width, height, outputWidth, outputHeight])
+  const { pixels, pending } = useSmoothPixels(request, seasonValues)
   const texture = useMemo<ScalarTexture | null>(() => {
     if (!cvtMesh || !cellIdMap || field === null) return null
     if (seasonal && !seasonValues) return null
-    if (downscale) {
-      const outW = Math.min(outputWidth, 4096)
-      const outH = Math.min(outputHeight, 2048)
-      const hit = downscaleCache.find(entry => entry.field === field && entry.monthly === monthly &&
-        entry.month === bakeMonth && entry.monthlyValues === displayingMonthly &&
-        entry.native === native && entry.cvtMesh === cvtMesh &&
-        entry.cellIdMap === cellIdMap && entry.seaLevelM === seaLevelM &&
-        entry.width === width && entry.height === height &&
-        entry.outputWidth === outW && entry.outputHeight === outH)
-      let pixels = hit?.pixels
-      if (!pixels) {
-        const computed = downscaledClimatePixels(field, cvtMesh.cells, cellIdMap, width, height, outW, outH,
-          seaLevelM, native, monthly, displayingMonthly ? bakeMonth : null, seasonValues ?? undefined)
-        if (!computed) return null
-        pixels = computed
-        downscaleCache.unshift({ field, monthly, month: bakeMonth, monthlyValues: displayingMonthly,
-          native, cvtMesh, cellIdMap, seaLevelM, width, height, outputWidth: outW, outputHeight: outH, pixels })
-        if (downscaleCache.length > 3) downscaleCache.pop()
-      }
-      return { layer: field, texture: makeTexture(pixels, outW, outH) }
+    if (request && pixels) {
+      return { layer: field, texture: makeTexture(pixels, request.outputWidth, request.outputHeight,
+        { rasterCoast: !!request.native, showLakes: isLandOnlyScalar(field) }) }
     }
     if (seasonValues) return { layer: field, texture: bakeSeasonalLayer(seasonValues, field, cvtMesh, cellIdMap,
       width, height, flipHorizontal) }
@@ -148,8 +195,8 @@ export function useMonthlyClimate({
       return { layer: field, texture: bakeMonthlyLayer(monthly, bakeMonth, field, cvtMesh, cellIdMap, width, height, flipHorizontal) }
     }
     return field === 'windSpeed' ? { layer: field, texture: bakeAnnualWindSpeed(cvtMesh, cellIdMap, width, height, flipHorizontal) } : null
-  }, [monthly, bakeMonth, field, displayingMonthly, seasonal, seasonValues, downscale, native, seaLevelM, cvtMesh, cellIdMap, width, height, outputWidth, outputHeight, flipHorizontal])
+  }, [monthly, bakeMonth, field, displayingMonthly, seasonal, seasonValues, request, pixels, cvtMesh, cellIdMap, width, height, flipHorizontal])
   useEffect(() => () => texture?.texture.dispose(), [texture])
 
-  return { texture, data: monthly, loading: !trialData && isFetching, displayingMonthly }
+  return { texture, pending, data: monthly, loading: !trialData && isFetching, displayingMonthly }
 }
