@@ -101,7 +101,7 @@ export default function ExplorePage() {
   return <ExploreInner key={JSON.stringify([world, planet, branch, cityKey])}
     world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
     lat={lat} lon={lon} heightKm={heightKm} spanKm={spanKm} spanKmY={spanKmY}
-    backTo={backTo} walk={walk} cleanMode={cleanMode} debug={debug} climateResult={climateResult}
+    backTo={backTo} walk={walk} cleanMode={cleanMode} showTime={search.get('showTime') === '1'} debug={debug} climateResult={climateResult}
     cityKey={compatibleEntry ? cityKey : undefined} cityEntries={citiesQuery.data?.cities ?? (citiesQuery.isError ? [] : undefined)} />
 }
 
@@ -120,13 +120,14 @@ interface InnerProps {
   backTo: string
   walk: boolean
   cleanMode: boolean
+  showTime: boolean
   debug: boolean
   cityKey?: string
   cityEntries?: CityCatalogEntry[]
 }
 
 function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightKm, spanKm, spanKmY,
-  backTo, walk, cleanMode, debug, climateResult, cityKey, cityEntries }: InnerProps) {
+  backTo, walk, cleanMode, showTime, debug, climateResult, cityKey, cityEntries }: InnerProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
@@ -239,8 +240,9 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       params.set('at', String(info.atDays))
     }
     if (cleanMode) params.set('clean', '1')
+    if (cleanMode && showTime) params.set('showTime', '1')
     navigate(`/worlds/${encodeURIComponent(world)}/viewer3d?${params.toString()}`)
-  }, [exploreToStellar, navigate, world, planet, branch, cleanMode])
+  }, [exploreToStellar, navigate, world, planet, branch, cleanMode, showTime])
 
   const summary = t('regionWindow.summary', { lat, lon, spanKm, spanKmY })
 
@@ -368,7 +370,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
         skyBodyStyles={skyBodyStyles}
         observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}
-        timeOpen={timeOpen}
+        timeOpen={cleanMode ? showTime : timeOpen}
         cityEntries={cityEntries}
         onFlyTo={flyTo}
         jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}

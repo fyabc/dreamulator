@@ -98,7 +98,7 @@ export default function PlanetMesh({
   const kind = surfaceKind(planet)
   const typeKey = PLANET_TYPE_LABELS[planet.planet_type ?? '']
   const typeLabel = typeKey ? t(typeKey) : (planet.planet_type ?? '')
-  const satLabel = satelliteCount > 0 ? ` · ${satelliteCount} satellite${satelliteCount > 1 ? 's' : ''}` : ''
+  const satLabel = satelliteCount > 0 ? ` · ${t('viewer.satelliteCount', { count: satelliteCount })}` : ''
   const subtitle = `${typeLabel} · ${formatRadius(planet.radius)} · ${formatMass(planet.mass)}${satLabel}`
 
   return (
@@ -132,6 +132,7 @@ export default function PlanetMesh({
 
       {/* Label with leader line */}
       <Label
+        radiusAU={realRadiusAU}
         name={planet.name}
         color={`#${color.getHexString()}`}
         subtitle={subtitle}

@@ -489,7 +489,7 @@ export default function SkyViewerPage() {
             )}
           </div>
 
-          <div id="sky-time-controls" data-tutorial-anchor="skyTime" className={`${chromeClass} ${chromeHit} mx-auto w-full max-w-3xl rounded-xl border border-space-border bg-space-panel/95 px-3 py-2 sm:px-4`} {...chromeEvents}>
+          <div id="sky-time-controls" data-tutorial-anchor="skyTime" className={`${chromeClass} ${chromeHit} mx-auto w-full max-w-[880px] rounded-xl border border-space-border bg-space-panel/95 px-3 py-2 sm:px-4`} {...chromeEvents}>
             {mode === 'pan' && <div className="mb-1.5 flex flex-wrap justify-between gap-x-4 border-b border-space-border pb-1.5 text-xs text-slate-400">
               <span className="tabular-nums">
                 {t('chart.azimuth')} {safeLook.azDeg.toFixed(0)}° · {t('chart.altitude')}{' '}

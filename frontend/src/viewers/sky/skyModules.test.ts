@@ -17,7 +17,7 @@ import {
   panProjector,
   wrapAzimuth,
 } from './panProjector'
-import { phasePathD, brightAngleRad, markerRadius } from './phaseGeometry'
+import { phasePathD, discLightAngle, markerRadius } from './phaseGeometry'
 import { ALTITUDE_RING_DEGREES, skyProjector } from './projector'
 import { buildAsterismGeometry, buildCultureLookup, greatCircleSamples, toVec3 } from './skyCulture'
 import type { SkyBackground } from './types'
@@ -141,9 +141,24 @@ describe('phaseGeometry', () => {
     )
   })
 
-  it('brightAngle points from the marker to the star', () => {
-    expect(brightAngleRad(0, 0, 10, 0)).toBeCloseTo(0, 9)
-    expect(brightAngleRad(0, 0, 0, 10)).toBeCloseTo(Math.PI / 2, 9)
+  it('points the lit limb toward the star even behind the camera', () => {
+    const pan = panProjector(1280, 720, { azDeg: 236, altDeg: 43, fovDeg: 62 })
+    const body = enuFromAltAz(47.43, 230.73), sun = enuFromAltAz(13.95, 87.34)
+    expect(pan.projectDir(sun)).toBeNull()
+    const angle = pan.lightAngle(body, sun)
+    expect(Math.cos(angle)).toBeLessThan(0)
+    expect(Math.sin(angle)).toBeLessThan(0)
+    const north = panProjector(800, 600, { azDeg: 0, altDeg: 0, fovDeg: 60 })
+    for (const az of [45, 89, 90, 91, 130]) {
+      expect(north.lightAngle(enuFromAltAz(0, 0), enuFromAltAz(0, az))).toBeCloseTo(0)
+    }
+  })
+
+  it('keeps east on the left on the all-sky disc, including at the zenith', () => {
+    for (const alt of [90, 45, 0]) {
+      const angle = discLightAngle(enuFromAltAz(alt, 0), enuFromAltAz(0, 90))
+      expect(Math.cos(angle)).toBeCloseTo(-1)
+    }
   })
 })
 
@@ -348,6 +363,7 @@ describe('markers', () => {
     undefined,
     (alt, az) => (alt <= 0 ? null : { x: 100 + az, y: 200 - alt }),
     () => 40,
+    discLightAngle,
   )
 
   it('paintes far-to-near (occultation z-order) and splits the below-horizon row', () => {

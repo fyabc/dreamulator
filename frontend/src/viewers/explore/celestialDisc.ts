@@ -1,24 +1,38 @@
 import {
-  Cartesian3, GeometryInstance, Material, MaterialAppearance, Matrix3, Matrix4,
+  BlendingState, Cartesian3, GeometryInstance, Material, MaterialAppearance, Matrix3, Matrix4,
   PlaneGeometry, Primitive, type Color, type Viewer,
 } from 'cesium'
 import shader from '../celestial/surface.glsl?raw'
-import { bodyAtmosphere, bodySpin, surfaceKind, Surface, type BodyStyle } from '../celestial/surface'
+import { bodyAtmosphere, bodySpin, stellarConvection, surfaceKind, Surface, type BodyStyle } from '../celestial/surface'
 
 /** A tangent plane in the same depth order as the other sky bodies. Its basis
  * follows ecliptic north, independently of the projected sun and camera roll. */
 const source = `
   ${shader}
   czm_material czm_getMaterial(czm_materialInput inputData) {
-    vec2 uv = 2. * inputData.st - 1.;
+    vec2 uv = (2. * inputData.st - 1.) * planeScale;
     float r2 = dot(uv,uv);
-    vec3 n = vec3(uv, sqrt(max(0., 1. - r2)));
+    // Intersect the viewing ray with a unit sphere. Express the normal
+    // relative to closest approach to avoid subtracting large distances.
+    float k = raySlope;
+    float d = 1. + k*k*r2;
+    vec3 ray = vec3(k*uv, -1.) * inversesqrt(d);
+    float chord = sqrt(max(0., (1. - r2) / d));
+    vec3 n = vec3(uv, k*r2) * (sqrt(1. + k*k) / d) - chord * ray;
     vec3 body = mapX * n.x + mapY * n.y + mapZ * n.z;
-    vec3 rgb = bodySurface(body, n.z, dot(n, sourceDir), bodyKind, baseTint, rimStrength);
-    if (r2 > 1.) discard;
+    vec3 rgb = bodySurface(body, chord, dot(n, sourceDir), bodyKind, baseTint, rimStrength, convection);
+    // Convert the implicit limb to signed pixel distance before discard.
+    // Only the silhouette blends. Keep the core in the opaque depth pass.
+    float pixel = max(length(vec2(dFdx(r2), dFdy(r2))), 1.e-8);
+    float coverage = smoothstep(-.65, .65, (1. - r2) / pixel);
+    if (coverage <= 0.) discard;
     czm_material m = czm_getDefaultMaterial(inputData);
     m.diffuse = mix(rgb, vec3(.36,.58,.83), airMix * (1. - .45 * rgb.r));
-    m.alpha = 1.;
+    if (bodyKind == 3.) {
+      m.diffuse = mix(baseTint * rimStrength, rgb, coverage);
+      coverage = 1.;
+    }
+    m.alpha = coverage;
     return m;
   }
 `
@@ -29,8 +43,10 @@ export interface DiscFrame {
   fixed: Matrix3
   depth: number
   diameter: number
+  diameterPx: number
+  glow: number
+  elapsed: number
   time: number
-  illuminated: number
   style: BodyStyle
   tint: Color
 }
@@ -49,8 +65,8 @@ export function createCelestialDisc(viewer: Viewer) {
       type: 'ExploreCelestialDisc',
       uniforms: {
         mapX: new Cartesian3(), mapY: new Cartesian3(), mapZ: new Cartesian3(),
-        bodyKind: 0, rimStrength: 0, baseTint: new Cartesian3(),
-        sourceDir: new Cartesian3(), airMix: 0,
+        planeScale: 1, raySlope: 0, bodyKind: 0, rimStrength: 0, baseTint: new Cartesian3(),
+        sourceDir: new Cartesian3(), airMix: 0, convection: new Cartesian3(),
       },
       source,
     },
@@ -60,7 +76,10 @@ export function createCelestialDisc(viewer: Viewer) {
     geometryInstances: new GeometryInstance({
       geometry: new PlaneGeometry({ vertexFormat: support.vertexFormat }),
     }),
-    appearance: new MaterialAppearance({ materialSupport: support, material, flat: true, translucent: false }),
+    appearance: new MaterialAppearance({
+      materialSupport: support, material, flat: true, translucent: false,
+      renderState: { blending: BlendingState.ALPHA_BLEND },
+    }),
     asynchronous: false, allowPicking: false, compressVertices: false,
   })
   viewer.scene.primitives.add(primitive)
@@ -72,9 +91,16 @@ export function createCelestialDisc(viewer: Viewer) {
   const uniforms = material.uniforms
   return {
     dispose() { viewer.scene.primitives.remove(primitive) },
-    update({ direction, sun, fixed, depth, diameter, time, illuminated, style, tint }: DiscFrame) {
+    update({ direction, sun, fixed, depth, diameter, diameterPx, glow, elapsed, time, style, tint }: DiscFrame) {
+      // Extend the square by one pixel per side so the four tangencies
+      // have room for the outer half of the filter. Keep the physical radius.
+      uniforms.planeScale = 1 + 2 / Math.max(1, diameterPx)
+      uniforms.raySlope = diameter / (2 * depth)
       uniforms.bodyKind = surfaceKind(style)
-      uniforms.rimStrength = bodyAtmosphere(style)
+      if (uniforms.bodyKind === Surface.star) {
+        Cartesian3.fromElements(...stellarConvection(elapsed), uniforms.convection)
+      }
+      uniforms.rimStrength = glow || bodyAtmosphere(style)
       Cartesian3.fromElements(tint.red, tint.green, tint.blue, uniforms.baseTint)
       const tilt = (style.axial_tilt_deg ?? 0) * Math.PI / 180
       const c = Math.cos(tilt), s = Math.sin(tilt)
@@ -97,13 +123,12 @@ export function createCelestialDisc(viewer: Viewer) {
       Cartesian3.multiplyByScalar(center, depth, center)
       Cartesian3.add(center, viewer.camera.positionWC, center)
       Matrix4.fromRotationTranslation(basis, center, model)
-      Matrix4.multiplyByUniformScale(model, diameter, primitive.modelMatrix)
+      Matrix4.multiplyByUniformScale(model, diameter * uniforms.planeScale, primitive.modelMatrix)
 
-      // Project the light onto the disc, preserving the ephemeris phase.
-      const a = Cartesian3.dot(sun, x), b = Cartesian3.dot(sun, y)
-      const phase = Math.max(-1, Math.min(1, 2 * illuminated - 1))
-      const scale = Math.sqrt(1 - phase * phase) / Math.max(1e-9, Math.hypot(a, b))
-      Cartesian3.fromElements(a * scale, b * scale, phase, uniforms.sourceDir)
+      // The surface observer's illuminated fraction no longer describes a fly-by.
+      Cartesian3.fromElements(
+        Cartesian3.dot(sun, x), Cartesian3.dot(sun, y), Cartesian3.dot(sun, z), uniforms.sourceDir,
+      )
       // Same X, north, in-plane convention and X-tilt as PlanetMesh.
       const spin = bodySpin(time, style.rotation_period_days)
       const cs = Math.cos(spin), sn = Math.sin(spin)

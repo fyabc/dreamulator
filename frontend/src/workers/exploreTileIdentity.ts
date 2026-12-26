@@ -44,5 +44,5 @@ export async function persistentKey(job: ExploreTileMessage, cells: Stamp, truth
   const inputs = await Promise.all([cells, truth, ...(job.type === 'imagery' ? [palette] : []), ...windows])
   if (inputs.some(stamp => !stamp)) return
   return JSON.stringify([FORMAT, inputs, job.level, job.x, job.y,
-    job.west, job.east, job.north, job.south, job.width, job.height])
+    job.west, job.east, job.north, job.south, job.width, job.height, ...(job.filmCoast ? ['film-coast-v1'] : [])])
 }

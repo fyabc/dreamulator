@@ -693,6 +693,8 @@
     "years": "years"
   },
   "viewer": {
+    "satelliteCount_one": "{{count}} satellite",
+    "satelliteCount_other": "{{count}} satellites",
     "noData": "No stellar system data for 3D visualization",
     "renderError": "3D scene rendering failed, try refreshing the page.",
     "loading": "Loading 3D scene...",

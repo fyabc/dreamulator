@@ -96,6 +96,8 @@ export interface PanProjector {
   width: number
   height: number
   look: LookDirection
+  /** Direction of the bright limb, even if the light is behind the camera. */
+  lightAngle(body: Vec3, light: Vec3): number
   /** Project a direction; null when behind or grazing the view plane. */
   projectDir(v: Vec3): ScreenPoint | null
   projectAltAz(altDeg: number, azDeg: number): ScreenPoint | null
@@ -120,6 +122,15 @@ export function panProjector(width: number, height: number, look: LookDirection)
     width,
     height,
     look,
+    lightAngle(body, light) {
+      // Homogeneous derivative of perspective division along the great circle
+      // toward the star. Its depth may be negative or zero, so never divide by it.
+      const z = dot(body, basis.forward)
+      const w = dot(light, basis.forward)
+      const x = dot(light, basis.right) * z - dot(body, basis.right) * w
+      const y = dot(body, basis.up) * w - dot(light, basis.up) * z
+      return Math.atan2(y, x)
+    },
     projectDir(v: Vec3): ScreenPoint | null {
       const cz = dot(v, basis.forward)
       return cz > NEAR_Z ? toScreen(v, cz) : null

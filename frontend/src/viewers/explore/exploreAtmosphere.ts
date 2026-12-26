@@ -1,3 +1,26 @@
+import type { Globe } from 'cesium'
+
+/** Cesium's ground scattering changes step counts per ray as the entry
+ * distance crosses one atmosphere thickness. On descent this draws a ring
+ * around nadir. Keep the shader's own outer-space quadrature for the whole
+ * globe. Cesium exposes no sampling option; isolate the version-dependent
+ * hook here and leave unrelated shader versions unchanged. */
+export function stableGroundScattering(globe: Globe) {
+  type Source = { sources: string[] }
+  const shaders = (globe as unknown as { _surfaceShaderSet?: {
+    baseVertexShaderSource: Source
+    baseFragmentShaderSource: Source
+  } })._surfaceShaderSet
+  if (!shaders) return
+  for (const shader of [shaders.baseVertexShaderSource, shaders.baseFragmentShaderSource]) {
+    if (!shader?.sources) continue
+    shader.sources = shader.sources.map(source => source.replace(
+      'float w_inside_atmosphere = 1.0 - 0.5 * (1.0 + czm_approximateTanh(x_o_a));',
+      'float w_inside_atmosphere = 0.0;',
+    ))
+  }
+}
+
 /**
  * Twilight atmosphere model for the explorer.  Cesium's physical sky
  * scattering already produces sunset colours while the sun is above the

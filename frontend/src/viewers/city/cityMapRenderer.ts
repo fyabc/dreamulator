@@ -488,6 +488,25 @@ export function cityGroundBounds(plan: CityPlan): CityBounds {
   return { minX: -half, maxX: half, minY: -half, maxY: half }
 }
 
+/** The fields stop at their own sampling window, even when the padded
+ * town bounds extend beyond it. Only soften the colour, so a fading
+ * cultivated parcel still excludes wild trees. */
+function fadeFields(ctx: CanvasRenderingContext2D, extent: number) {
+  ctx.save()
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'destination-in'
+  for (const [x, y] of [[extent, 0], [0, extent]]) {
+    const fade = ctx.createLinearGradient(-x, -y, x, y)
+    fade.addColorStop(0, 'transparent')
+    fade.addColorStop(0.15, 'white')
+    fade.addColorStop(0.85, 'white')
+    fade.addColorStop(1, 'transparent')
+    ctx.fillStyle = fade
+    ctx.fillRect(-extent, -extent, 2 * extent, 2 * extent)
+  }
+  ctx.restore()
+}
+
 /** Paint colour and occupancy with identical geometry. Black parks reopen
  *  block interiors before buildings, roads, port structures and water. */
 export function renderCityGround(plan: CityPlan, size = 2048) {
@@ -506,13 +525,16 @@ export function renderCityGround(plan: CityPlan, size = 2048) {
     image.globalAlpha = 0.1
     drawPolygons(image, { polygons: plan.surroundings.green, fill: NATURE_FILL, edgePx: 0 }, px)
   }
-  for (const batch of cityBatches(plan, DEFAULT_CITY_LAYERS)) {
-    image.globalAlpha = batch.layer === 'surroundings' ? 0.78 : 1
+  const batches = cityBatches(plan, DEFAULT_CITY_LAYERS)
+  image.globalAlpha = 0.78
+  for (const batch of batches) {
+    if (batch.layer === 'surroundings' && 'polygons' in batch) drawFields(image, batch.polygons, px, mask)
+  }
+  if (plan.surroundings?.extent_m) fadeFields(image, plan.surroundings.extent_m)
+  image.globalAlpha = 1
+  for (const batch of batches) {
+    if (batch.layer === 'surroundings') continue
     if ('polygons' in batch) {
-      if (batch.layer === 'surroundings') {
-        drawFields(image, batch.polygons, px, mask)
-        continue
-      }
       if (batch.layer !== 'buildings') drawPolygons(image, batch, px)
       drawPolygons(mask, { polygons: batch.polygons, fill: batch.natural ? 'black' : 'white', edgePx: 0 }, px)
     } else {

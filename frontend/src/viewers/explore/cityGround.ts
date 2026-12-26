@@ -58,3 +58,11 @@ export function cityWalkHeading(plan: CityPlan): number {
   }
   return heading
 }
+
+/** Local apparent solar time as a fraction of a day, from the body-fixed sun.
+ * With a polar sun the hour angle is undefined, so use noon. */
+export function solarDayFraction(longitudeDeg: number, sunX: number, sunY: number): number {
+  if (Math.hypot(sunX, sunY) < 1e-10) return 0.5
+  const day = 0.5 + longitudeDeg / 360 - Math.atan2(sunY, sunX) / (2 * Math.PI)
+  return day - Math.floor(day)
+}

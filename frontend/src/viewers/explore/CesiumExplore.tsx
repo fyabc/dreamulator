@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
-  BillboardCollection, BlendingState, BoundingSphere, Cartesian3, Color, ComponentDatatype, DistanceDisplayCondition, Ellipsoid,
+  type Billboard, BillboardCollection, BlendingState, BoundingSphere, Cartesian3, Color, ComponentDatatype, DistanceDisplayCondition, Ellipsoid,
   GeographicProjection, Geometry, GeometryAttribute, GeometryInstance, Globe, HorizontalOrigin,
   Material, MaterialAppearance, Math as CesiumMath, Matrix4, NearFarScalar, Primitive, PrimitiveType,
   ScreenSpaceEventType, ShadowMode, SkyAtmosphere, SkyBox, Transforms, VerticalOrigin, Viewer,
@@ -36,11 +36,12 @@ import ExploreNavigation, { type NavigationView } from './ExploreNavigation'
 import type { CityCatalogEntry } from '../../api/city'
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
 import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
+import { createFilmCamera } from './exploreFilm'
 import { installClouds } from './exploreClouds'
 import { ExploreSkyRenderer, type ExploreSkyBodyStyle, type ExploreSkyPayload } from './exploreSky'
-import { FOG_TOP_M, SCATTER_FULL_M, nearHaze, sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
+import { FOG_TOP_M, SCATTER_FULL_M, nearHaze, stableGroundScattering, sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
 import { useExploreSky } from './useExploreSky'
-import SkyTimeControl from '../sky/SkyTimeControl'
+import { SkyTimePanel } from '../sky/SkyTimePanel'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 import { useSkyTime } from '../sky/useSkyTime'
 import type { SkyCatalog } from '../sky/types'
@@ -427,14 +428,19 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // ExploreCameraController handles double-clicks with a terrain ray.
       viewer.screenSpaceEventHandler.removeInputAction(ScreenSpaceEventType.LEFT_CLICK)
       viewer.screenSpaceEventHandler.removeInputAction(ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
-      viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, grid))
+      const filming = import.meta.env.DEV && entry.cleanMode && new URLSearchParams(location.search).get('film') === '1'
+      viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, grid, filming))
       appliedGridRef.current = grid
       const scene = viewer.scene
       scene.globe.enableLighting = false
       const hasAir = scatteringMix(entry.pressureAtm) > 0.02
       globe.showGroundAtmosphere = hasAir
+      let filmSampleScale = 1
       if (hasAir && meta.cloud_atlas) {
-        cleanupExtras.push(installClouds(scene, api.cloudAtlasUrl(world, planet, branch), radiusKm, meta.cloud_atlas))
+        cleanupExtras.push(installClouds(
+          scene, api.cloudAtlasUrl(world, planet, branch), radiusKm, meta.cloud_atlas,
+          () => skyRendererRef.current?.foreground, () => filmSampleScale,
+        ))
       }
       // GlobeFS uses geocentric distance here. Our provider always supplies
       // vertex normals, so direct terrain lighting is independent of this fade.
@@ -498,6 +504,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       )
       const detailMaterial = createGroundDetailMaterial(detailMask)
       globe.material = detailMaterial
+      stableGroundScattering(globe)
       let city: ExploreCityLayerHandle | undefined
       const updateDetailCamera = () => {
         const carto = viewer?.camera.positionCartographic
@@ -562,8 +569,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const doReload = () => {
         if (cancelled || !viewer) return
         viewer.terrainProvider = makeTerrainProvider(client, ellipsoid, scheme, counters)
+        stableGroundScattering(globe)
         viewer.imageryLayers.removeAll()
-        viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, appliedGridRef.current ?? grid))
+        viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, appliedGridRef.current ?? grid, filming))
         city?.refreshHeights()
         lastReloadAtRef.current = performance.now()
       }
@@ -594,7 +602,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       rebuildImageryRef.current = (nextGrid: boolean) => {
         if (!viewer) return
         viewer.imageryLayers.removeAll()
-        viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, nextGrid))
+        viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, nextGrid, filming))
         appliedGridRef.current = nextGrid
       }
       const treeImageUrls = TREE_SPRITE_URLS
@@ -1061,6 +1069,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         shadowRecords: number[]
         treeBrightness: number
         treeColors: number[]
+        sprites: Map<number, Billboard>
+        attachedAt?: number
       } | null = null
       let billBuiltCamPos: Cartesian3 | null = null
       let billBuiltMidKm = 0
@@ -1127,7 +1137,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           data, next: 0, total, target, midKm, farKm, centerLat, centerLon, sunDir,
           shadowChunks: newShadowChunks(), shadowRecords: [],
           treeBrightness: computeTreeBrightness(sunDir, centerLat, centerLon, ambient),
-          treeColors: [],
+          treeColors: [], sprites: new Map(),
         }
       }
       const flushShadow = (chunks: ShadowChunks) => {
@@ -1208,10 +1218,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         const job = billBuild
         if (!job) return
         const startedAt = performance.now()
-        const treeFadeStartM = Math.max(500, job.midKm * 0.80 * 1000)
         const treeFadeEndM = Math.max(800, job.midKm * 1000)
         const treeRange = new DistanceDisplayCondition(0, job.midKm * 1.02 * 1000)
-        const treeFade = new NearFarScalar(treeFadeStartM, 1.0, treeFadeEndM, 0.0)
+        // Cesium's distance scalar uses a fifth root. Stagger the steep
+        // near end across world-anchored trees, independent of rebuild order.
+        const fades = Array.from({ length: 16 }, (_, i) => new NearFarScalar(
+          TREE_FULL_KM * 1000 * (0.65 + i / 15), 1, treeFadeEndM, 0,
+        ))
         const clusterStartM = Math.max(350, job.midKm * 0.78 * 1000)
         const clusterFadeEndM = Math.max(clusterStartM + 250, job.midKm * 1.12 * 1000)
         const clusterRange = new DistanceDisplayCondition(clusterStartM, job.farKm * 1.02 * 1000)
@@ -1293,9 +1306,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
               verticalOrigin: VerticalOrigin.BOTTOM, horizontalOrigin: HorizontalOrigin.CENTER,
               color, alignedAxis, rotation: (s2 - 0.5) * 0.10,
               distanceDisplayCondition: treeRange,
-              translucencyByDistance: treeFade,
+              translucencyByDistance: fades[Math.floor(s1 * fades.length)],
             })
           }
+          if (!job.sprites.has(imgIndex)) job.sprites.set(imgIndex, job.target.get(i))
           if (Number.isFinite(groundH)) {
             const dx = (lat - job.centerLat) * 111320
             const dy = (lon - job.centerLon) * 111320 * cosCenter
@@ -1312,10 +1326,20 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           }
         }
         if (job.next >= job.total) {
-          flushShadow(job.shadowChunks)
           const finished = job.target
-          scene.primitives.add(finished)
-          finished.show = true
+          if (job.attachedAt === undefined) {
+            flushShadow(job.shadowChunks)
+            scene.primitives.add(finished)
+            finished.show = true
+            job.attachedAt = performance.now()
+            return
+          }
+          // A new collection has a fresh texture atlas. Keep the previous
+          // canopy and its shadows until each sprite has rendered, with a
+          // bounded wait in case an image fails to load.
+          if (performance.now() - job.attachedAt < 2000) {
+            for (const card of job.sprites.values()) if (!card.ready) return
+          }
           if (billActive) scene.primitives.remove(billActive)
           billActive = finished
           if (billPending === finished) billPending = null
@@ -1721,6 +1745,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let fps = 60
       let firstTileMs = 0
       let lastTreeAt = 0
+      // A dedicated development capture tab owns the camera until unmount.
+      // Do not feed orbital poses back into the URL or change the shot's observer.
+      let filmReady = false
+      let filmSeconds = 0
       let lastSkyInfoAt = 0
       let lastPlaceProbeAt = 0
       let placeProbeSeq = 0
@@ -1797,8 +1825,27 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           }
           return
         }
-        cameraController.update(Math.min(0.1, delta / 1000))
-        skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current)
+        if (filming && !filmReady) {
+          filmReady = true
+          const setPose = createFilmCamera(viewer!)
+          window.dispatchEvent(new CustomEvent('dreamulator:film-ready', {
+            detail: {
+              viewer,
+              ready: () => ({
+                city: !!city, sky: !!skyPayloadRef.current, at: skyTimeRef.current.atLive,
+                treesPending: billRequesting || !!billBuild,
+              }),
+              setPose: (values: readonly number[], seconds = 0, sampleScale = 1) => {
+                filmSampleScale = sampleScale
+                filmSeconds = seconds
+                setPose(values)
+                skyRenderer.updateFrame(skyTimeRef.current.liveAtRef.current, filmSeconds)
+              },
+            },
+          }))
+        }
+        if (!filming) cameraController.update(Math.min(0.1, delta / 1000))
+        skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current, filming ? filmSeconds : undefined)
         if (entryRef.current.infoOpen && entryRef.current.onPlaceProbe
           && (cameraController.regime === 'ground' || cameraController.regime === 'fly')
           && now - lastPlaceProbeAt >= 500) {
@@ -1841,6 +1888,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           let daylight = 0
           const atmo = scene.skyAtmosphere
           if (getSkySun(sunProbe)) {
+            city?.setSun(sunProbe)
             const cartoLight = viewer!.camera.positionCartographic
             const latDeg = CesiumMath.toDegrees(cartoLight.latitude)
             const lonDeg = CesiumMath.toDegrees(cartoLight.longitude)
@@ -1930,7 +1978,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         }
         // Refresh the forest when the camera leaves the hysteresis window or
         // changes the mid/far radius bands with altitude.
-        if (now - lastTreeAt > 400) {
+        if (filming || now - lastTreeAt > 400) {
           lastTreeAt = now
           if (treeHeightsDirty) {
             treeHeightsDirty = false
@@ -1938,7 +1986,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             coverBuiltCamPos = null
           }
           const carto0 = viewer!.camera.positionCartographic
-          const agl = cameraController.aglM
+          const agl = filming
+            ? Math.max(0, carto0.height - (globe.getHeight(carto0) ?? 0))
+            : cameraController.aglM
           const clat = CesiumMath.toDegrees(carto0.latitude)
           const clon = CesiumMath.toDegrees(carto0.longitude)
           const camPos = viewer!.camera.positionWC
@@ -1993,6 +2043,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             clearCover()
           }
         }
+        if (filming) return
         if (cameraController.regime !== lastRegime) {
           lastRegime = cameraController.regime
           // Walking only changes the lens. Re-enable zoom-out prefetch for flight and orbit.
@@ -2139,14 +2190,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           phase={status === 'ready' ? 'preparingView' : cellIdMap ? 'preparingScene' : 'loading'} />
       )}
       {debug && hud && <ExploreDebugHud data={hud} grid={grid} onToggleGrid={() => setGrid(!grid)} />}
-      {!props.cleanMode && props.timeOpen && skyEnabled && skyResult && (
-        <div className="pointer-events-auto absolute right-3 top-2 z-[465] w-[min(780px,calc(100%-1.5rem))] rounded-lg border border-space-border bg-space-panel/90 px-3 py-1.5 shadow-lg backdrop-blur">
-          <SkyTimeControl
-            time={skyTime}
-            solarDayDays={skyResult.solar_day_days}
-            referenceEpoch={skyCatalog?.reference_epoch}
-          />
-        </div>
+      {props.timeOpen && skyEnabled && skyResult && (
+        <SkyTimePanel
+          cleanMode={props.cleanMode}
+          time={skyTime}
+          solarDayDays={skyResult.solar_day_days}
+          referenceEpoch={skyCatalog?.reference_epoch}
+        />
       )}
       {!props.cleanMode && skyEnabled && !skyResult && skyError && (
         <div className="pointer-events-auto absolute right-3 top-2 z-[465] max-w-[min(34rem,calc(100%-1.5rem))] rounded-lg border border-amber-400/40 bg-space-panel/95 px-3 py-2 text-xs text-amber-200"

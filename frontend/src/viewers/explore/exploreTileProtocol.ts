@@ -64,6 +64,9 @@ export interface ExploreInitMessage {
   tier: string
 }
 
+// Film imagery matches the land sampling lattice of this level across parents.
+export const FILM_COAST_LEVEL = 6
+
 export interface ExploreTileMessage {
   type: 'heights' | 'imagery' | 'terrainMesh'
   id: number
@@ -80,6 +83,8 @@ export interface ExploreTileMessage {
   /** Coarse-only probe (skip refinement-repository windows); used for the
    *  overhead warm-up, where no landing surface is required). */
   noRefine?: boolean
+  /** Match the orbital land mask to the finer imagery grid during recording. */
+  filmCoast?: boolean
   /** Wait for refinement windows (camera landing sampling) instead of
    *  returning cached/coarse data immediately while windows stream in. */
   waitRefine?: boolean

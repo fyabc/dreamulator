@@ -133,3 +133,40 @@ describe('shared building appearance', () => {
     expect(aCityFace.values[3]).toBeCloseTo(-1 / 3.2)
   })
 })
+
+it('keeps a civic landmark inside its podium and reuses the same elevation in both views', () => {
+  const footprint: CityBuilding['footprint'] = [[-9,-6],[9,-6],[9,6],[-9,6]]
+  const hall = { ...house, id: 'hall', footprint, use: 'public' }
+  const buildings = Array.from({ length: 200 }, (_, i) => ({ ...house, id: String(i) }))
+  const input = plan(hall, ...buildings)
+  const a = describeBuildings(input, 'explorer')
+  const b = describeBuildings(plan(...buildings, hall), 'plan')
+  const parts = a.filter(p => p.above)
+  expect(parts.length).toBeGreaterThan(3)
+  expect(a[0].landmark).toBe('clock')
+  expect(parts.map(p => p.corners)).toEqual(b.filter(p => p.above).map(p => p.corners))
+  expect(parts.some(p => p.roof === 'spire')).toBe(true)
+  const dial = parts.find(p => Math.floor(p.layout[3] / 4096) === 2)!
+  expect(dial.layout[0] / dial.layout[2]).toBeCloseTo(dial.length / dial.height)
+  expect(dial.layout[1] / dial.layout[2]).toBeCloseTo(dial.width / dial.height)
+  let z = hall.height_m
+  for (const part of parts) {
+    expect(part.above?.podium).toBe(0)
+    expect(part.above?.offset).toBeCloseTo(z)
+    for (const [x,y] of part.corners) {
+      expect(Math.abs(x)).toBeLessThan(9)
+      expect(Math.abs(y)).toBeLessThan(6)
+    }
+    z += part.height
+  }
+  const heights = new Float32Array(a.length * 5)
+  heights.set([75, 72, 74, 75, 76])
+  const tower = makeBuildingChunk([201], a, new Float64Array(a.length * 10), heights, Ellipsoid.WGS84)
+  const { position } = tower.geometry.attributes as unknown as Record<string, { values: Float64Array }>
+  expect(position.values[0] - Ellipsoid.WGS84.radii.x).toBeCloseTo(75 + hall.height_m)
+  expect(hall.height_m).toBe(house.height_m)
+  expect(describeBuildings(plan(hall), 'plan')).toHaveLength(1)
+  const office = describeBuildings(plan({ ...hall, use: 'commercial' }, ...buildings), 'plan')
+  expect(office[0].landmark).toBe('office')
+  expect(office.some(p => p.roof === 'spire')).toBe(false)
+})

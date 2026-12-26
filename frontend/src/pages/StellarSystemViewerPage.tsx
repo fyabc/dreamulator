@@ -40,7 +40,7 @@ import { WorldViewNotice } from '../components/world/WorldViewNotice'
 import { usePlanetStyles } from '../components/world/usePlanetStyles'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 import { useSkyTime } from '../viewers/sky/useSkyTime'
-import SkyTimeControl from '../viewers/sky/SkyTimeControl'
+import { SkyTimePanel } from '../viewers/sky/SkyTimePanel'
 
 const actionClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border border-space-border px-2.5 text-sm font-medium text-gray-200 hover:bg-space-surface'
 const combineQueryData = <Data,>(results: { data?: Data }[]) => results.map(({ data }) => data)
@@ -82,6 +82,7 @@ function PlanetSatelliteTexture({ world, planet, branch, meta, elevation, onText
     if (!url) return
     let active = true
     const image = new THREE.TextureLoader().load(url, loaded => {
+      loaded.wrapS = THREE.RepeatWrapping
       if (active) setAtlas({ url, texture: loaded })
     })
     return () => { active = false; image.dispose() }
@@ -124,6 +125,7 @@ export default function StellarSystemViewerPage() {
     retry: false,
   })
   const cleanMode = searchParams.get('clean') === '1'
+  const showTime = searchParams.get('showTime') === '1'
   const setCleanMode = useCallback((v: boolean) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
@@ -390,8 +392,9 @@ export default function StellarSystemViewerPage() {
     // stellar close-up apparent size as closely as the two cameras allow.
     params.set('height', (radiusKm * 4.8).toFixed(1))
     if (cleanMode) params.set('clean', '1')
+    if (cleanMode && showTime) params.set('showTime', '1')
     navigate(`/worlds/${encodeURIComponent(worldName)}/explore/${encodeURIComponent(selectedPlanetId)}?${params.toString()}`)
-  }, [worldName, selectedPlanetId, selectedBranch, selectedPlanet, cleanMode, navigate, skyTime.atLive])
+  }, [worldName, selectedPlanetId, selectedBranch, selectedPlanet, cleanMode, showTime, navigate, skyTime.atLive])
 
   const openInGlobe = useCallback(() => {
     if (!worldName || !mapPath) return
@@ -615,14 +618,13 @@ export default function StellarSystemViewerPage() {
             starCatalog={starCatalog}
             onSelectionChange={handleSelectionChange}
           />
-          {!cleanMode && viewScale === 'system' && timeOpen && (
-            <div className="pointer-events-auto absolute right-3 top-2 z-30 w-[min(780px,calc(100%-1.5rem))] rounded-lg border border-space-border bg-space-panel/90 px-3 py-1.5 shadow-lg backdrop-blur">
-              <SkyTimeControl
-                time={skyTime}
-                solarDayDays={null}
-                referenceEpoch={catalog?.reference_epoch}
-              />
-            </div>
+          {viewScale === 'system' && (cleanMode ? showTime : timeOpen) && (
+            <SkyTimePanel
+              cleanMode={cleanMode}
+              time={skyTime}
+              solarDayDays={null}
+              referenceEpoch={catalog?.reference_epoch}
+            />
           )}
           </>
         )}

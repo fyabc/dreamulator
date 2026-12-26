@@ -217,9 +217,17 @@ def test_atlas_matches_both_video_shells(tmp_path: Path, monkeypatch: pytest.Mon
     mesh = _toy_mesh(gcm_clouds=True)
     source = tmp_path / "cvt_mesh.msgpack.gz"
     save_cvt_mesh(source, mesh.model_dump())
+    target = atlas_path(source, 6800, for_write=True)
+    legacy = target.with_name(target.name.replace("v2-", "v1-"))
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_bytes(b"legacy")
+    assert atlas_path(source, 6800) == legacy
     result = bake_atlas(source, 6800, width=64)
+    assert result == target == atlas_path(source, 6800)
+    assert legacy.read_bytes() == b"legacy"
     with Image.open(result) as image:
         atlas = np.asarray(image)
+    assert np.min(atlas[..., 2]) >= 1
     cr.clouds_globe(mesh, tmp_path, radius_km=6800, width=64, height=32, globe_res=32)
     for channel, name in enumerate(("low", "cirrus")):
         with Image.open(tmp_path / f"clouds_{name}.png") as image:
@@ -249,3 +257,12 @@ def test_globe_preview_day_night() -> None:
     corner = img[5, 5].astype(float).mean()
     assert centre > 80.0
     assert corner == 0.0
+
+
+def test_cirrus_shear_changes_only_the_high_deck() -> None:
+    cover = np.full((48, 96), 0.55)
+    u, v = np.full_like(cover, 6.0), np.zeros_like(cover)
+    static = cr.cloud_texture_equirect(cover, u, v, radius_km=6800, seed=11)
+    shear = cr.cloud_texture_equirect(cover, u, v, radius_km=6800, seed=11, high_wind=(v, 3 * u))
+    np.testing.assert_array_equal(static.alpha_low, shear.alpha_low)
+    assert not np.allclose(static.alpha_cirrus_high, shear.alpha_cirrus_high)

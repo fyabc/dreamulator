@@ -50,7 +50,8 @@ export function temperatureToColor(temperatureK: number): THREE.Color {
   g = Math.max(0, Math.min(255, g)) / 255
   b = Math.max(0, Math.min(255, b)) / 255
 
-  return new THREE.Color(r, g, b)
+  // The fit yields display RGB bytes. Three stores colours in linear space.
+  return new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace)
 }
 
 /**

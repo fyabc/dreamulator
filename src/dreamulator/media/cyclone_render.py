@@ -613,7 +613,11 @@ def _extratropical_template(
     # around the low instead of an ellipse in the unwarped plane.
     head_rho = np.sqrt(((at - 0.10) / 1.10) ** 2 + ((ct - 0.38) / 0.55) ** 2)
     head_rho = head_rho / (1.0 + 0.075 * noise + 0.040 * fine)
-    head = 1.0 - _smoothstep(0.86, 1.01, head_rho)
+    # Break the outer comma into ragged groups of cloud. Leave the core,
+    # cold front and dry slot in the same storm-relative coordinates.
+    fringe = _smoothstep(0.55, 0.95, head_rho)
+    head_rho = head_rho + fringe * (0.16 * mid + 0.09 * texture)
+    head = 1.0 - _smoothstep(0.78, 1.06, head_rho)
 
     # Dry slot in the *unwarped* angular coordinate: a sharp wedge south-east
     # of the low, the cloud-free notch that makes the comma read.

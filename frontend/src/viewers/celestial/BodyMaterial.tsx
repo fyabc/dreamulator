@@ -1,4 +1,6 @@
 import { useMemo } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { stellarConvection, Surface } from './surface'
 import * as THREE from 'three'
 import { BICUBIC_TEXTURE_FUNCTIONS } from '../bicubicTexture'
 import cloudShader from './clouds.glsl?raw'
@@ -41,7 +43,7 @@ export const fragmentShader = `
     uniform sampler2D terrain;
     ${BICUBIC_TEXTURE_FUNCTIONS}
   #endif
-  uniform vec3 tint;
+  uniform vec3 tint, convection;
   ${shader}
   #ifdef CLOUD_MAP
     uniform float bodyRadius;
@@ -57,11 +59,11 @@ export const fragmentShader = `
       vec3 albedo = linearToOutputTexel(bicubicMapSample(terrain, mapCoord)).rgb;
       vec3 rgb = bodyLighting(albedo, mu, sun, kind, atmosphere);
     #else
-      vec3 rgb = bodySurface(normalize(localNormal), mu, sun, kind, tint, atmosphere);
+      vec3 rgb = bodySurface(normalize(localNormal), mu, sun, kind, tint, atmosphere, convection);
     #endif
     #ifdef CLOUD_MAP
       vec3 eye = localEye / bodyRadius;
-      rgb = cloudView(rgb, normalize(localNormal) + eye, -normalize(eye), length(eye), normalize(localSun));
+      rgb = cloudView(rgb, normalize(localNormal) + eye, -normalize(eye), length(eye), normalize(localSun), 1.);
     #endif
     gl_FragColor = vec4(rgb, 1.);
   }
@@ -84,6 +86,7 @@ interface Props {
 export default function BodyMaterial({ kind, tint, position, starPosition, terrain, clouds, radiusKm = 6371, radiusAU, atmosphere = 0 }: Props) {
   const uniforms = useMemo(() => ({
     kind: { value: kind },
+    convection: { value: new THREE.Vector3() },
     terrain: { value: terrain },
     cloudAtlas: { value: clouds?.texture },
     bodyRadius: { value: radiusAU },
@@ -93,6 +96,9 @@ export default function BodyMaterial({ kind, tint, position, starPosition, terra
     toStar: { value: new THREE.Vector3(...(starPosition ?? [0, 0, 0]))
       .sub(new THREE.Vector3(...(position ?? [0, 0, 0]))).normalize() },
   }), [kind, tint, position, starPosition, terrain, atmosphere, clouds, radiusKm, radiusAU])
+  useFrame(({ clock }) => {
+    if (kind === Surface.star) uniforms.convection.value.set(...stellarConvection(clock.elapsedTime))
+  })
   return (
     <shaderMaterial
       key={clouds ? 'cloudy' : terrain ? 'mapped' : 'procedural'}

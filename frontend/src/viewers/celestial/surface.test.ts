@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { bodySpin, hostStar, resolveDisc, Surface, surfaceKind } from './surface'
+import { stellarGlowSize, stellarRadiance } from './glow'
+import { bodySpin, hostStar, resolveDisc, stellarConvection, Surface, surfaceKind } from './surface'
 
 describe('shared celestial surfaces', () => {
+  it('keeps the stellar halo outside the photosphere and fades to zero at its edge', () => {
+    expect(stellarGlowSize(0)).toBe(4)
+    for (const diameter of [4, 6, 12, 32, 560]) {
+      expect(stellarGlowSize(diameter)).toBeGreaterThan(diameter)
+    }
+    expect(stellarRadiance(0)).toBe(1)
+    expect(stellarRadiance(.1)).toBeGreaterThan(stellarRadiance(.5))
+    expect(stellarRadiance(1)).toBe(0)
+  })
+
+  it('replays stellar convection by shot time with bounded frame-to-frame motion', () => {
+    const initial = stellarConvection(0)
+    expect(initial).toEqual([0, 0, 0])
+    for (let i = 1; i <= 240; i++) {
+      const t = i / 24
+      const previous = stellarConvection(t - 1 / 24)
+      const current = stellarConvection(t)
+      expect(Math.max(...current.map((x, j) => Math.abs(x - previous[j])))).toBeLessThan(.025)
+    }
+    expect(stellarConvection(1)).not.toEqual(initial)
+    expect(stellarConvection(0)).toEqual(initial)
+  })
+
   it('selects explicit surfaces and leaves unknown moons rocky', () => {
     expect(surfaceKind({ body_type: 'star' })).toBe(Surface.star)
     expect(surfaceKind({ planet_type: 'gas_giant' })).toBe(Surface.gas)

@@ -44,7 +44,7 @@ vec3 giantAlbedo(vec3 p, float footprint) {
 
 // Body-fixed reflectance or photosphere emission. The offline baker calls
 // this same function without observer lighting or any atmosphere in the way.
-vec3 bodyAlbedo(vec3 p, float kind, vec3 tint, float footprint) {
+vec3 bodyAlbedo(vec3 p, float kind, vec3 tint, float footprint, vec3 convection) {
   if (kind == 1.) return giantAlbedo(p, footprint);
   if (kind == 2.) {
     vec3 bands = giantAlbedo(p, footprint);
@@ -54,10 +54,11 @@ vec3 bodyAlbedo(vec3 p, float kind, vec3 tint, float footprint) {
   float fine = 1. - smoothstep(.008,.06,footprint);
   if (kind == 3.) {
     // Multiscale photospheric granulation and sparse darker active regions.
-    float granules = fine * bodyNoise(p * 42. + broad);
-    if (footprint < .016) granules += .72 * bodyNoise(p * 155.) * (1. - smoothstep(.003,.016,footprint));
+    // Advect only fine granulation. Large active regions stay fixed to the star.
+    float granules = fine * bodyNoise(p * 42. + broad + convection);
+    if (footprint < .016) granules += .72 * bodyNoise(p * 155. - 1.7 * convection) * (1. - smoothstep(.003,.016,footprint));
     float spot = smoothstep(.31,.48,broad + .26 * granules);
-    return tint * (1. + .18 * broad + .53 * granules - .43 * spot);
+    return tint * (1. + .12 * broad + .34 * granules - .41 * spot);
   }
   // No terrain data: subtle mineral variation only, no invented coastlines.
   return tint * (1. + .29 * broad + .15 * fine * bodyNoise(p * 36.));
@@ -68,7 +69,11 @@ float bodyFootprint(vec3 p) {
 }
 
 vec3 bodyLighting(vec3 albedo, float mu, float sun, float kind, float atmosphere) {
-  if (kind == 3.) return albedo * (.40 + .54 * sqrt(max(mu,0.)));
+  if (kind == 3.) {
+    // A warm limb and a brighter core retain the stellar tint at high exposure.
+    float limb = sqrt(max(mu, 0.));
+    return albedo * mix(vec3(.73, .49, .35), vec3(1.14), limb);
+  }
   // Broad terminator penumbra and forward-lit limb. Keep the night side
   // dark in space. Foreground air is applied separately by the observer.
   float daylight = smoothstep(-.065, .095, sun);
@@ -78,7 +83,13 @@ vec3 bodyLighting(vec3 albedo, float mu, float sun, float kind, float atmosphere
   return clamp(shaded + rim * vec3(.46,.53,.65) * smoothstep(-.10,.28,sun), 0., 1.);
 }
 
-vec3 bodySurface(vec3 p, float mu, float sun, float kind, vec3 tint, float atmosphere) {
-  vec3 albedo = bodyAlbedo(p, kind, tint, bodyFootprint(p));
+vec3 bodySurface(vec3 p, float mu, float sun, float kind, vec3 tint, float atmosphere, vec3 convection) {
+  float footprint = bodyFootprint(p);
+  vec3 albedo = bodyAlbedo(p, kind, tint, footprint, convection);
+  // Small stellar disks overexpose before photospheric detail is resolved.
+  if (kind == 3.) {
+    float glare = smoothstep(.008, .042, footprint * max(mu, .12));
+    albedo = mix(albedo, mix(tint, vec3(1.), .82) * 1.28, glare);
+  }
   return bodyLighting(albedo, mu, sun, kind, atmosphere);
 }

@@ -25,6 +25,7 @@ import type { PlanetMaps } from './celestial/clouds'
 import PlanetMesh from './PlanetMesh'
 import OrbitLine from './OrbitLine'
 import HabitableZoneRing from './HabitableZoneRing'
+import { KPC_TO_UNITS, LY_TO_UNITS, overviewUnitsPerKpc } from './cosmicGeometry'
 import CosmicScaleGroups, { type CosmicScale } from './CosmicScaleGroups'
 import type { GalaxyNeighborhood } from '../api/client'
 import InfoPanel from './InfoPanel'
@@ -491,6 +492,7 @@ function Scene({
         <StarMesh
           key={star.id}
           star={star}
+          labelVisible={activeScale === 'system'}
           onSelect={(s) => onSelect({ type: 'star', data: s })}
           onFocus={handleFocus}
           isSelected={selected?.type === 'star' && selected.data.id === star.id}
@@ -645,17 +647,18 @@ export default function StellarSystemViewer({
   positionMapRef.current = positionMap
   const initialDist = useMemo(() => computeInitialCameraDistance(orbits), [orbits])
 
+  const unitsPerKpc = galaxyData ? overviewUnitsPerKpc(galaxyData) : KPC_TO_UNITS
   const handleViewDistance = useCallback((distance: number) => {
     const label = distance >= 1150
-      ? `${(distance / 140).toFixed(2)} kpc`
+      ? `${(distance / unitsPerKpc).toFixed(2)} kpc`
       : distance >= 170
-        ? `${(distance / 25).toFixed(1)} ly`
+        ? `${(distance / LY_TO_UNITS).toFixed(1)} ly`
         : formatCameraDistance(distance)
     if (label !== lastDistanceLabel.current) {
       lastDistanceLabel.current = label
       setCameraDistanceLabel(label)
     }
-  }, [])
+  }, [unitsPerKpc])
 
   const bodyRadiusAU = useCallback((id: string) => {
     const body = allBodies.find((candidate) => candidate.id === id)

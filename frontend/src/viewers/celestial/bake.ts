@@ -27,7 +27,7 @@ export function bake(style: BodyStyle & { temperature?: number }, width: number)
       void main() {
         vec2 angle = coord * vec2(6.28318530718, 3.14159265359);
         vec3 p = vec3(-cos(angle.x) * sin(angle.y), -cos(angle.y), sin(angle.x) * sin(angle.y));
-        gl_FragColor = vec4(bodyAlbedo(p, kind, tint, bodyFootprint(p)), 1.);
+        gl_FragColor = vec4(bodyAlbedo(p, kind, tint, bodyFootprint(p), vec3(0.)), 1.);
       }`,
   })
   const quad = new THREE.PlaneGeometry(2, 2)

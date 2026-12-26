@@ -14,7 +14,7 @@ import {
   type SkyProjector,
 } from './projector'
 import { estimateTextWidth, layoutLabels, type Box, type LabelItem } from './labelLayout'
-import { markerRadius } from './phaseGeometry'
+import { discLightAngle, markerRadius } from './phaseGeometry'
 import { buildMarkers, glareRadiusPx, isOccultedMarker, labeledIds, type Marker } from './markers'
 import { buildGridLayers, eclipticRotation, gridLabels, type GridToggles } from './skyGrids'
 import SkyBackgroundLayer from './SkyBackground'
@@ -72,7 +72,7 @@ export default function SkyChart({
     return buildMarkers(result, catalog, (alt, az) => {
       const point = projector.projectUnclipped(alt, az)
       return point
-    }, (d) => markerRadius(d, maxDeg))
+    }, (d) => markerRadius(d, maxDeg), discLightAngle)
   }, [result, catalog, projector])
 
   const gridLayers = useMemo(

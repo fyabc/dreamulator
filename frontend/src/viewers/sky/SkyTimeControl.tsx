@@ -24,7 +24,7 @@ const LOG_MIN = -2
 const LOG_MAX = 1
 const SPEED_TICKS = [0.01, 0.1, 1, 10]
 
-export default function SkyTimeControl({ time, solarDayDays, referenceEpoch }: SkyTimeControlProps) {
+export default function SkyTimeControl({ time, solarDayDays, referenceEpoch, detailsBelow }: SkyTimeControlProps & { detailsBelow?: boolean }) {
   const { t } = useTranslation('sky')
   const hasSolar = solarDayDays !== null
   const [unit, setUnit] = useState<'solar' | 'earth'>('solar')
@@ -48,7 +48,7 @@ export default function SkyTimeControl({ time, solarDayDays, referenceEpoch }: S
   const speedSlider = Math.log10(Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed)))
 
   return (
-    <div className="relative flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-gray-400">
+    <div className="relative flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-slate-200">
       {/* Left: instant readout + clock + typed input + unit toggle */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono tabular-nums" title={t('time.epochHint')}>
         <span className="whitespace-nowrap">
@@ -65,7 +65,7 @@ export default function SkyTimeControl({ time, solarDayDays, referenceEpoch }: S
           onKeyDown={(e) => {
             if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
           }}
-          className="min-h-8 w-20 rounded border border-space-border bg-space-surface px-1.5 text-right text-xs text-slate-200"
+          className="min-h-8 w-20 rounded border border-space-border bg-space-surface px-1.5 text-right text-sm text-slate-100"
           aria-label={t('time.epochDays')}
           title={t('time.inputHint')}
         />
@@ -73,18 +73,18 @@ export default function SkyTimeControl({ time, solarDayDays, referenceEpoch }: S
           <button
             type="button"
             onClick={() => setUnit(activeUnit === 'solar' ? 'earth' : 'solar')}
-            className="min-h-8 whitespace-nowrap rounded border border-space-border bg-space-surface px-2 text-xs text-slate-300 hover:text-white"
+            className="min-h-8 whitespace-nowrap rounded border border-space-border bg-space-surface px-2 text-sm text-slate-200 hover:text-white"
             title={t('time.unitHint')}
           >
             {t(activeUnit === 'solar' ? 'time.unitSolar' : 'time.unitEarth')}
           </button>
         )}
         {referenceEpoch && (
-          <details className="font-sans text-xs text-slate-300" title="">
+          <details className="font-sans text-sm text-slate-200" title="">
             <summary className="cursor-pointer whitespace-nowrap rounded px-1.5 py-2 hover:text-white focus-visible:outline focus-visible:outline-neon-cyan">
               {t('time.epochDetails')}
             </summary>
-            <div className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-lg border border-space-border bg-space-panel p-3 sm:right-auto sm:w-80">
+            <div className={`absolute inset-x-0 z-20 rounded-lg border border-space-border bg-space-panel p-3 sm:right-auto sm:w-80 ${detailsBelow ? 'top-full mt-2' : 'bottom-full mb-2'}`}>
               <p className="font-medium text-slate-100">{t('time.referenceEpoch', { epoch: referenceEpoch.label })}</p>
               {epochDate && (
                 <p className="mt-1 tabular-nums">
@@ -107,13 +107,13 @@ export default function SkyTimeControl({ time, solarDayDays, referenceEpoch }: S
           onClick={() => time.setPlaying(!time.playing)}
           aria-label={time.playing ? t('time.pause') : t('time.play')}
           title={time.playing ? t('time.pause') : t('time.play')}
-          className={`flex size-9 shrink-0 items-center justify-center rounded-md border transition-colors ${
+          className={`flex size-11 shrink-0 items-center justify-center rounded-md border transition-colors ${
             time.playing
               ? 'bg-amber-400/20 text-amber-200 border-amber-400/40'
-              : 'bg-space-surface text-gray-400 border-space-border hover:text-amber-200 hover:border-amber-400/30'
+              : 'bg-neon-cyan/10 text-neon-cyan border-neon-cyan/50 hover:bg-neon-cyan/20'
           }`}
         >
-          <AtlasIcon name={time.playing ? 'pause' : 'play'} className="size-4" />
+          <AtlasIcon name={time.playing ? 'pause' : 'play'} className="size-5" />
         </button>
         <div className="flex-1 max-w-[16rem]" title={t('time.speed')}>
           <input
@@ -126,7 +126,7 @@ export default function SkyTimeControl({ time, solarDayDays, referenceEpoch }: S
             className="w-full accent-amber-400"
             aria-label={t('time.speed')}
           />
-          <div className="relative -mt-1 h-3 select-none text-[9px] text-slate-400">
+          <div className="relative -mt-1 h-4 select-none text-xs text-slate-300">
             {SPEED_TICKS.map((tick) => (
               <span
                 key={tick}
@@ -140,7 +140,7 @@ export default function SkyTimeControl({ time, solarDayDays, referenceEpoch }: S
           </div>
         </div>
         <span
-          className="w-20 whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-slate-300"
+          className="min-w-24 whitespace-nowrap text-right font-mono text-sm tabular-nums text-slate-200"
           title={t('time.speedHint')}
         >
           {speed.toFixed(2)} {t(hasSolar ? 'time.speedUnitSolar' : 'time.speedUnitEarth')}

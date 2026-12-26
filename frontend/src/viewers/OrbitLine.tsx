@@ -46,10 +46,11 @@ export default function OrbitLine({
   return (
     <Line
       points={linePoints}
-      color={highlighted ? '#9fe5d7' : '#5a5ab8'}
-      lineWidth={highlighted ? 2 : 1}
+      color={highlighted ? '#9fe5d7' : '#779cce'}
+      lineWidth={highlighted ? 1.8 : 1.25}
       transparent
-      opacity={highlighted ? 1 : 0.55}
+      opacity={highlighted ? 0.84 : 0.74}
+      depthWrite={false}
       renderOrder={highlighted ? 1 : 0}
     />
   )

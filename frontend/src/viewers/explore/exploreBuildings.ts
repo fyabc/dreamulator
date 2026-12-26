@@ -22,12 +22,13 @@ export function createBuildingAppearance() {
     translucent: false,
     fabric: {
       type: 'CityFacades',
-      uniforms: { citySheet: Material.DefaultImageId },
+      uniforms: { citySheet: Material.DefaultImageId, citySolarDay: 0.5 },
       source: `
         uniform sampler2D citySheet;
+        uniform float citySolarDay;
         ${CITY_SURFACE_GLSL}
         vec3 buildingColor(vec4 face, vec4 dims, vec3 tint, float night, vec3 eye) {
-          return citySurface(citySheet, face.xyz, dims, tint, night, face.w, eye);
+          return citySurface(citySheet, face.xyz, dims, tint, night, face.w, eye, citySolarDay);
         }
       `,
     },
@@ -96,7 +97,10 @@ export function makeBuildingChunk(
   for (const i of group) {
     const pose = poses[i]
     const shell = BUILDING_SHELLS[pose.roof]
-    const { base, height } = samples ? buildingFoundation(samples, i, pose.height)
+    const podium = pose.above?.podium ?? i
+    const { base, height } = pose.above
+      ? { base: (samples?.[podium * 5] ?? pose.baseElevation) + pose.above.offset, height: pose.height }
+      : samples ? buildingFoundation(samples, i, pose.height)
       : { base: pose.baseElevation, height: pose.height }
     Cartesian3.fromDegrees(points[i * 10], points[i * 10 + 1], base, ellipsoid, centre)
     Transforms.eastNorthUpToFixedFrame(centre, ellipsoid, enu)
@@ -105,8 +109,8 @@ export function makeBuildingChunk(
     for (let j = 0; j < shell.positions.length; j++, v++) {
       const [u, w, z] = shell.positions[j]
       const lo = pose.corners[u > 0 ? 1 : 0], hi = pose.corners[u > 0 ? 2 : 3]
-      local.x = lo[0] + (w + .5) * (hi[0] - lo[0]) - pose.cx
-      local.y = lo[1] + (w + .5) * (hi[1] - lo[1]) - pose.cy
+      local.x = u === 0 ? 0 : lo[0] + (w + .5) * (hi[0] - lo[0]) - pose.cx
+      local.y = u === 0 ? 0 : lo[1] + (w + .5) * (hi[1] - lo[1]) - pose.cy
       local.z = z === 0 ? 0 : drop + z * pose.height
       Matrix4.multiplyByPoint(enu, local, world)
       positions[3 * v] = world.x
@@ -117,7 +121,7 @@ export function makeBuildingChunk(
       // A sloping foundation extends below floor zero. Do not stretch the
       // first row of windows to fill it or lower the roof on the uphill side.
       if (z === 0) faces[v * 4 + 1] = -drop / pose.height
-      if (samples && face[2] < 4) {
+      if (samples && !pose.above && face[2] < 4) {
         const corner = w > 0 ? (u > 0 ? 2 : 3) : (u > 0 ? 1 : 0)
         const grade = samples[i * 5 + 1 + corner] - samples[i * 5]
         faces[v * 4 + 3] = grade * pose.layout[2] / pose.height

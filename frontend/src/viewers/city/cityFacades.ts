@@ -142,7 +142,7 @@ vec3 cityRoom(vec3 glass, vec2 uv, vec3 eye, vec3 dx, vec3 dy, vec2 sx, vec2 sy,
     return mix(glass * 1.16, room, smoothstep(.12, .65, facing));
 }
 
-vec3 citySurface(sampler2D atlas, vec3 face, vec4 dims, vec3 tone, float night, float ground, vec3 eye) {
+vec3 citySurface(sampler2D atlas, vec3 face, vec4 dims, vec3 tone, float night, float ground, vec3 eye, float solarDay) {
     float side = floor(face.z + .5);
     bool roof = side > 3.5;
     bool flatRoof = side == 4.;
@@ -158,10 +158,12 @@ vec3 citySurface(sampler2D atlas, vec3 face, vec4 dims, vec3 tone, float night, 
     vec2 cell = floor(coord);
     vec2 uv = fract(coord);
     float code = floor(dims.w + .5);
+    float part = floor(code / 4096.);
+    code = mod(code, 4096.);
     float seed = floor(code / 16.);
     float col = mod(code, 4.);
     float row = cell.y > .5 ? 0.0 : 1.0;
-    bool door = row > .5 && side == mod(floor(code / 4.), 4.) && cell.x == floor(count.x * .5);
+    bool door = part == 0. && row > .5 && side == mod(floor(code / 4.), 4.) && cell.x == floor(count.x * .5);
     if (door) {
         row = 2.0;
         uv.y = clamp((coord.y - ground) / max(.45, 1. - ground), 0., 1.);
@@ -172,6 +174,34 @@ vec3 citySurface(sampler2D atlas, vec3 face, vec4 dims, vec3 tone, float night, 
         vec2 vent = floor(count * (.25 + .5 * fract(seed * vec2(.23, .47))));
         if (flatRoof && seed > 64. && all(equal(cell, vent))) col = 3.0;
     }
+    // The clock face is upright in facade space. Angles advance clockwise from noon.
+    if (part == 2. && !roof) {
+        vec2 p = (face.xy - .5) * vec2(count.x / count.y, 1.);
+        float r = length(p);
+        float aa = max(.003, fwidth(r));
+        vec3 trim = vec3(.21,.29,.28);
+        vec3 dial = mix(vec3(.99,.89,.63), trim, smoothstep(.32-aa,.32+aa,r));
+        float marks = cos(12. * atan(p.y, p.x));
+        vec2 angle = 6.28318530718 * solarDay * vec2(2., 24.);
+        vec2 hour = vec2(sin(angle.x), cos(angle.x));
+        vec2 minute = vec2(sin(angle.y), cos(angle.y));
+        float hands = min(length(p - hour * clamp(dot(p, hour), 0., .17)),
+                          length(p - minute * clamp(dot(p, minute), 0., .235)));
+        if (r > .25 && marks > .9 && px > 18.) dial = trim;
+        dial = mix(trim, dial, smoothstep(.01-aa,.01+aa,hands));
+        return mix(dial, tone, smoothstep(.39-aa,.39+aa,r));
+    }
+    if (part == 3.) {
+        float trim = smoothstep(.025,.08,face.y) * (1. - smoothstep(.8,.94,face.y));
+        if (side == 5.) trim = .5 + .3 * cos(face.x * 44.);
+        return tone * (.76 + .34 * trim);
+    }
+    if (part == 4. && !roof) {
+        float pane = smoothstep(.02,.09,min(uv.x,1.-uv.x)) * smoothstep(.04,.15,uv.y);
+        vec3 glass = mix(vec3(.12,.25,.32),vec3(.46,.68,.73),face.y);
+        return mix(tone, mix(glass, vec3(.96,.79,.45), night*.55), pane);
+    }
+    if (part == 1. && !roof) row = 0.;
     vec2 tile = vec2(col, row);
     vec3 mask;
     if (px <= 8.) mask = cityTile(atlas, tile, uv, 8., 640.);
@@ -190,6 +220,10 @@ vec3 citySurface(sampler2D atlas, vec3 face, vec4 dims, vec3 tone, float night, 
         glass = mix(glass, room, smoothstep(42., 85., px));
     }
     painted += glass * mask.g * (1. + 3. * night * lit);
+    if (part == 1. && !roof) {
+        float pier = min(uv.x, 1. - uv.x);
+        painted = mix(tone * (pier < .06 ? 1.11 : .81), painted, smoothstep(.085,.115,pier));
+    }
     if (roof) {
         vec2 edge = min(coord, count - coord);
         float rim = flatRoof ? min(edge.x, edge.y) : edge.y;

@@ -31,7 +31,7 @@ import { ExploreTileStore } from './exploreTileStore'
 import { paletteStamp, persistentKey, sourceStamp, truthStamp, windowStamp } from './exploreTileIdentity'
 import { TerrainMeshCache } from './terrainMeshCache'
 import {
-  GROUND_COVER_KIND_BASE, MESH_HEADER_BYTES, meshArrays,
+  FILM_COAST_LEVEL, GROUND_COVER_KIND_BASE, MESH_HEADER_BYTES, meshArrays,
   type ExploreCellChannels, type ExploreRectangle, type ExploreTileMessage, type ExploreWorkerRequest,
 } from '../viewers/explore/exploreTileProtocol'
 
@@ -972,7 +972,7 @@ async function heights(job: TileMessage): Promise<Float32Array> {
 async function imagery(job: TileMessage): Promise<Uint8Array> {
   const started = performance.now()
   const version = imageryTileVersion
-  const cacheKey = `${version}|${job.x},${job.y},${job.level},${job.width}x${job.height}`
+  const cacheKey = `${version}|${job.x},${job.y},${job.level},${job.width}x${job.height}${job.filmCoast ? '|film' : ''}`
   const cached = cacheGet(imageryTileCache, cacheKey)
   if (cached) {
     stats.imageryTiles++
@@ -1071,30 +1071,30 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const latKm = new Float64Array(h)
   const lonKmScale = new Float64Array(h)
   const grad = new Float64Array(3)
-  const box = Math.max(footprint, sourcePixelKm)
+  // Align parent and child land masks to the same level-six lattice.
+  // A pixel-wide cap bounds work on the coarsest, subpixel views.
+  const scale = job.filmCoast ? 2 ** Math.max(0, FILM_COAST_LEVEL - job.level) : 1
+  const fieldN = scale > 1 ? Math.min(w, (AO_N - 1) * scale) + 1 : AO_N
+  const box = Math.max(footprint / scale, sourcePixelKm)
   const dLatBox = box / 4 / KM_PER_DEG_LAT
   const dLonScale = box / 4 / KM_PER_DEG_LON
-  // Coarse per-tile surface/slope grid for pixels outside refinement coverage:
-  // four truth-field samples per pixel made unrefined imagery expensive; one
-  // 33x33 grid (area-mean heights + gradient) bilinearly lifted is enough for
-  // the coarse fallback and matches the AO grid scale.
   let fieldSurf: Float32Array | null = null
   let fieldSlope: Float32Array | null = null
   let fieldU: Float64Array | null = null
   if (field) {
-    fieldSurf = new Float32Array(AO_N * AO_N)
-    fieldSlope = new Float32Array(AO_N * AO_N)
-    for (let gy = 0; gy < AO_N; gy++) {
-      const lat = northDeg + (southDeg - northDeg) * (gy / (AO_N - 1))
+    fieldSurf = new Float32Array(fieldN * fieldN)
+    fieldSlope = new Float32Array(fieldN * fieldN)
+    for (let gy = 0; gy < fieldN; gy++) {
+      const lat = northDeg + (southDeg - northDeg) * (gy / (fieldN - 1))
       const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180))
       const dLonBoxG = dLonScale / cosLat
-      for (let gx = 0; gx < AO_N; gx++) {
-        const lon = westDeg + (eastDeg - westDeg) * (gx / (AO_N - 1))
+      for (let gx = 0; gx < fieldN; gx++) {
+        const lon = westDeg + (eastDeg - westDeg) * (gx / (fieldN - 1))
         const s00 = field.at(lon - dLonBoxG, lat - dLatBox)
         const s10 = field.at(lon + dLonBoxG, lat - dLatBox)
         const s01 = field.at(lon - dLonBoxG, lat + dLatBox)
         const s11 = field.at(lon + dLonBoxG, lat + dLatBox)
-        const idx = gy * AO_N + gx
+        const idx = gy * fieldN + gx
         fieldSurf[idx] = (s00 + s10 + s01 + s11) / 4
         const gxM = ((s10 + s11) - (s00 + s01)) / (2 * box)
         const gyM = ((s01 + s11) - (s00 + s10)) / (2 * box)
@@ -1103,9 +1103,11 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
     }
     fieldU = new Float64Array(w)
     for (let i = 0; i < w; i++) {
-      fieldU[i] = Math.max(0, Math.min(AO_N - 1, (lonCol[i] - westDeg) / (eastDeg - westDeg) * (AO_N - 1)))
+      fieldU[i] = Math.max(0, Math.min(fieldN - 1, (lonCol[i] - westDeg) / (eastDeg - westDeg) * (fieldN - 1)))
     }
   }
+  const aoScale = (AO_N - 1) / (fieldN - 1)
+  const aoU = aoGrid && aoScale !== 1 && fieldU ? fieldU.map(u => u * aoScale) : fieldU
   const latRow = new Float64Array(h)
   for (let j = 0; j < h; j++) latRow[j] = (job.north - (j + 0.5) * dLat) * 180 / Math.PI
   const tile = refinementGrid(refined, lonCol, latRow)
@@ -1118,9 +1120,9 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
     const my = cellMapY(lat)
     const mapRow = Math.round(my)
     const fv = fieldSurf
-      ? Math.max(0, Math.min(AO_N - 1, (northDeg - lat) / (northDeg - southDeg) * (AO_N - 1)))
+      ? Math.max(0, Math.min(fieldN - 1, (northDeg - lat) / (northDeg - southDeg) * (fieldN - 1)))
       : 0
-    aoV[j] = fv
+    aoV[j] = fv * aoScale
     for (let i = 0; i < w; i++) {
       const lon = lonCol[i]
       const k = j * w + i
@@ -1140,13 +1142,13 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
         if (fieldSurf && fieldSlope && fieldU) {
           const fu = fieldU[i]
           const u0 = Math.floor(fu), v0 = Math.floor(fv)
-          const u1 = Math.min(AO_N - 1, u0 + 1), v1 = Math.min(AO_N - 1, v0 + 1)
+          const u1 = Math.min(fieldN - 1, u0 + 1), v1 = Math.min(fieldN - 1, v0 + 1)
           const tu = fu - u0, tv = fv - v0
-          const s00 = fieldSurf[v0 * AO_N + u0], s10 = fieldSurf[v0 * AO_N + u1]
-          const s01 = fieldSurf[v1 * AO_N + u0], s11 = fieldSurf[v1 * AO_N + u1]
+          const s00 = fieldSurf[v0 * fieldN + u0], s10 = fieldSurf[v0 * fieldN + u1]
+          const s01 = fieldSurf[v1 * fieldN + u0], s11 = fieldSurf[v1 * fieldN + u1]
           surface = (s00 * (1 - tu) + s10 * tu) * (1 - tv) + (s01 * (1 - tu) + s11 * tu) * tv
-          const sl00 = fieldSlope[v0 * AO_N + u0], sl10 = fieldSlope[v0 * AO_N + u1]
-          const sl01 = fieldSlope[v1 * AO_N + u0], sl11 = fieldSlope[v1 * AO_N + u1]
+          const sl00 = fieldSlope[v0 * fieldN + u0], sl10 = fieldSlope[v0 * fieldN + u1]
+          const sl01 = fieldSlope[v1 * fieldN + u0], sl11 = fieldSlope[v1 * fieldN + u1]
           slope[k] = (sl00 * (1 - tu) + sl10 * tu) * (1 - tv) + (sl01 * (1 - tu) + sl11 * tu) * tv
         } else {
           surface = 0
@@ -1184,7 +1186,7 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   const sampleMs = performance.now() - started
   const result = await shadeImagery({
     ...input, slope, snow, density, footprint, lonCol, lonKmScale, latKm,
-    aoGrid, aoU: fieldU, aoV,
+    aoGrid, aoU, aoV,
   })
   if (!result) return imagery(job)
   const { rgba, shadeMs } = result

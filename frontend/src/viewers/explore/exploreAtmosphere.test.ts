@@ -1,5 +1,7 @@
+import type { Globe } from 'cesium'
+import scattering from '@cesium/engine/Source/Shaders/AtmosphereCommon.js?raw'
 import { describe, expect, it } from 'vitest'
-import { FOG_TOP_M, SCATTER_FULL_M, nearHaze, sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
+import { FOG_TOP_M, SCATTER_FULL_M, nearHaze, stableGroundScattering, sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
 
 describe('explorer twilight atmosphere', () => {
   it('keeps daytime scattering unchanged and fades through twilight', () => {
@@ -53,5 +55,18 @@ it('ends visual fog before orbital scattering can split neighbouring tiles', () 
   expect(FOG_TOP_M).toBeLessThan(SCATTER_FULL_M)
   for (const h of [FOG_TOP_M, SCATTER_FULL_M, 110_000, 1_000_000]) {
     expect(nearHaze(h)).toBe(0)
+  }
+})
+
+it('keeps the installed Cesium ground quadrature uniform on both shader paths', () => {
+  const pair = () => ({ sources: [scattering, 'unrelated material'] })
+  const shaders = { baseVertexShaderSource: pair(), baseFragmentShaderSource: pair() }
+  const globe = { _surfaceShaderSet: shaders } as unknown as Globe
+  stableGroundScattering(globe)
+  stableGroundScattering(globe)
+  for (const { sources } of Object.values(shaders)) {
+    expect(sources[0]).toContain('float w_inside_atmosphere = 0.0;')
+    expect(sources[0]).not.toContain('czm_approximateTanh(x_o_a)')
+    expect(sources[1]).toBe('unrelated material')
   }
 })

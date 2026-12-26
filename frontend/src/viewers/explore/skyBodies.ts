@@ -27,14 +27,25 @@ const PHASE_UNLIT_INTENSITY = 0.1
  *  their real observer distance so opaque phase discs keep the true occlusion
  *  order; the background starfield sits farther than every body. */
 export const SKY_BODY_DEPTH_NEAR_M = 2.0e7
-export const SKY_BODY_DEPTH_FAR_M = 6.5e7
-export const SKY_BACKGROUND_DEPTH_M = 9.0e7
+export const SKY_BODY_DEPTH_FAR_M = 1.26e9
+export const SKY_BACKGROUND_DEPTH_M = 1.38e9
 
 export function skyBodyDepthM(distanceKm: number): number {
   if (!Number.isFinite(distanceKm) || distanceKm <= 0) return SKY_BODY_DEPTH_NEAR_M
-  const logDistance = Math.log10(distanceKm)
-  const t = Math.max(0, Math.min(1, (logDistance - 3) / 7))
-  return SKY_BODY_DEPTH_NEAR_M + t * (SKY_BODY_DEPTH_FAR_M - SKY_BODY_DEPTH_NEAR_M)
+  // Keep local moons and planets at their geometric depth on orbital passes.
+  // Compress only the distant system into the remaining sky dome.
+  const meters = distanceKm * 1000
+  const linear = 1e9
+  const span = SKY_BODY_DEPTH_FAR_M - linear
+  return meters <= linear ? meters : linear + span * (1 - span / (meters - linear + span))
+}
+
+/** Ephemeris.angular_size encodes a flat disc with atan(R / distance).
+ * Recover its physical radius before projecting the sphere's tangent cone. */
+export function apparentSphere(rawDiameterDeg: number, observerKm: number, cameraKm: number) {
+  const radiusKm = Math.tan(Math.max(0, rawDiameterDeg) * Math.PI / 360) * observerKm
+  const halfAngle = Math.asin(Math.min(.999999, radiusKm / cameraKm))
+  return { radiusKm, halfAngle }
 }
 
 function clamp01(value: number): number {

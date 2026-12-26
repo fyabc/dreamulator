@@ -211,6 +211,39 @@ function mockShader() {
   return { child, samples }
 }
 
+it('keeps a narrow island at the same longitude across orbital film tiles and isolates the overview cache', async () => {
+  const { child, samples } = mockShader()
+  const { send } = await startWorker()
+  // A strip midway between two coarse samples, inside the western child.
+  const width = 32768
+  const values = new Float32Array(width * 2).fill(-80)
+  for (const row of [0, 1]) {
+    const center = row * width + width / 2 + 34 * 8
+    values.fill(80, center - 5, center + 5)
+  }
+  vi.mocked(readElevationPng).mockResolvedValueOnce({ width, height: 2, depth: 16, values })
+  await send(init)
+  async function mask(level: number, filmCoast: boolean) {
+    const id = samples.length + 1
+    const span = Math.PI / 2 ** level
+    const job = send({ ...imageJob, id, level, filmCoast, width: 256, height: 32,
+      west: 0, east: span, north: 0, south: -span })
+    await vi.waitFor(() => expect(samples).toHaveLength(id))
+    const sample = samples[id - 1]
+    const row = sample.landMask.slice(0, 256)
+    child.onmessage({ data: shadeTile(sample) })
+    await job
+    return row
+  }
+  const overview = await mask(4, false)
+  const parent = await mask(4, true)
+  const childMask = await mask(5, true)
+  expect(overview[68]).toBe(0)
+  expect(parent[68]).toBe(1)
+  expect(childMask[136]).toBe(1)
+  expect(parent.indexOf(1) * 2).toBe(childMask.indexOf(1))
+})
+
 it('keeps delayed shade replies paired with their requests across a palette change', async () => {
   const { child, samples } = mockShader()
   const { send, postMessage } = await startWorker()
@@ -260,6 +293,7 @@ it('keys tiles by actual source content and only applies palette changes to imag
   const window = (value: number) => windowStamp('0/1/2', frame, 1, 1, Float32Array.of(value))
   const key = await persistentKey(job, cells, elevation, colors, [window(0)])
   expect(key).toBeTruthy()
+  expect(await persistentKey({ ...job, filmCoast: true }, cells, elevation, colors, [window(0)])).not.toBe(key)
   expect(await persistentKey({ ...job, id: 22 }, cells, elevation, colors, [window(0)])).toBe(key)
   expect(await persistentKey(job, cells, elevation, colors, [window(1)])).not.toBe(key)
   expect(await persistentKey(job, cells, elevation, other, [window(0)])).not.toBe(key)

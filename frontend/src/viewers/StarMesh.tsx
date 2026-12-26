@@ -17,7 +17,7 @@ import * as THREE from 'three'
 import { CursorStack } from './utils/cursorStack'
 import { temperatureToColor, luminosityToGlowIntensity } from './utils/starColor'
 import { solarRadiiToAU } from './utils/scale'
-import { skyGlow } from './celestial/glow'
+import { skyGlow, stellarGlowSize } from './celestial/glow'
 import Label from './Label'
 import BodyMaterial from './celestial/BodyMaterial'
 import { Surface } from './celestial/surface'
@@ -45,11 +45,12 @@ interface StarMeshProps {
   /** Double-click: fly camera to this body (radius in AU for zoom-limit) */
   onFocus?: (position: [number, number, number], radiusAU: number) => void
   isSelected?: boolean
+  labelVisible?: boolean
 }
 
-export default function StarMesh({ star, onSelect, onFocus, isSelected }: StarMeshProps) {
+export default function StarMesh({ star, onSelect, onFocus, isSelected, labelVisible = true }: StarMeshProps) {
   const glowRef = useRef<THREE.Sprite>(null)
-  const glow = useMemo(() => new THREE.CanvasTexture(skyGlow()), [])
+  const glow = useMemo(() => new THREE.CanvasTexture(skyGlow(true)), [])
   useEffect(() => () => glow.dispose(), [glow])
 
   // Resolve from input or derived
@@ -73,7 +74,7 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected }: StarMe
     if (!sprite) return
     sprite.getWorldPosition(world).applyMatrix4(camera.matrixWorldInverse)
     const pixelAU = -2 * world.z / (size.height * camera.projectionMatrix.elements[5])
-    sprite.scale.setScalar(Math.max(4 * pixelAU, 5.2 * realRadiusAU))
+    if (pixelAU > 0) sprite.scale.setScalar(pixelAU * stellarGlowSize(2 * realRadiusAU / pixelAU))
   })
 
   const typeLabel = `${star.spectral_class ?? ''}${star.luminosity_class ?? ''} · ${Math.round(temperature)} K`
@@ -121,7 +122,8 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected }: StarMe
       </sprite>
 
       {/* Label with leader line */}
-      <Label
+      {labelVisible && <Label
+        radiusAU={realRadiusAU}
         name={star.name}
         color={`#${color.getHexString()}`}
         glowColor={`#${color.getHexString()}`}
@@ -129,7 +131,7 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected }: StarMe
         selected={isSelected}
         onClick={() => onSelect?.(star)}
         onDoubleClick={() => onFocus?.(pos, realRadiusAU)}
-      />
+      />}
     </group>
   )
 }

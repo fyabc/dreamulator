@@ -6,15 +6,19 @@
  * - A thin leader line extends upward to a text label.
  * - The label stays visible even when the body is sub-pixel at system scale.
  * - When zoomed in close enough that the body geometry is visible, the
- *   leader line shrinks and the label sits near the body surface.
+ *   label and its leader move above the limb and the crosshair disappears.
  *
  * Rendered via @react-three/drei <Html> which projects a 3D world-space
  * anchor to a screen-space HTML element.
  */
 
+import { useFrame } from '@react-three/fiber'
+import { useMemo, useRef } from 'react'
+import { Vector3, type Group } from 'three'
 import { Html } from '@react-three/drei'
 
 interface LabelProps {
+  radiusAU: number
   /** Display name */
   name: string
   /** Dot/line color (CSS) */
@@ -36,6 +40,7 @@ interface LabelProps {
 }
 
 export default function Label({
+  radiusAU,
   name,
   color,
   glowColor,
@@ -47,14 +52,37 @@ export default function Label({
   onHover,
 }: LabelProps) {
   const glow = glowColor ?? color
-  const lineH = 48
+  const anchor = useRef<Group>(null)
+  const overlay = useRef<HTMLDivElement>(null)
+  const eye = useMemo(() => new Vector3(), [])
+  useFrame(({ camera, size }) => {
+    const node = overlay.current
+    if (!node || !anchor.current) return
+    anchor.current.getWorldPosition(eye).applyMatrix4(camera.matrixWorldInverse)
+    const depth = -eye.z
+    if (depth <= radiusAU) {
+      node.hidden = true
+      return
+    }
+    // Project the upper tangent of the sphere, not a fixed offset from its centre.
+    const focal = size.height * camera.projectionMatrix.elements[5] / 2
+    const tangent = Math.sqrt(depth * depth + eye.y * eye.y - radiusAU * radiusAU)
+    const upper = (eye.y * depth + radiusAU * tangent) / (depth * depth - radiusAU * radiusAU)
+    const radius = Math.ceil(focal * (upper - eye.y / depth))
+    const gap = Math.max(0, radius - 4)
+    node.hidden = size.height / 2 - focal * upper < 85 && radius > 18
+    const offset = gap + 'px'
+    if (node.style.bottom !== offset) node.style.bottom = offset
+    const cross = radius > 7 ? 'none' : 'block'
+    if (node.style.getPropertyValue('--cross') !== cross) node.style.setProperty('--cross', cross)
+  })
 
   if (!visible && !selected) return null
 
   const crossSize = selected ? 14 : 10
   const crossColor = selected ? '#9fe5d7' : 'rgba(255,255,255,0.5)'
 
-  return (
+  const label = (
     <Html
       zIndexRange={selected ? [101, 101] : [100, 0]}
       style={{ pointerEvents: 'none', overflow: 'visible' }}
@@ -63,7 +91,7 @@ export default function Label({
        * Layout: crosshair center = body position (anchor point).
        * Text + leader line are absolutely positioned above the crosshair.
        */}
-      <div style={{ position: 'relative', userSelect: 'none' }}>
+      <div ref={overlay} style={{ position: 'relative', userSelect: 'none' }}>
         {/* Text + leader line — anchored to crosshair center, grows upward */}
         <div
           style={{
@@ -98,7 +126,7 @@ export default function Label({
             <div
               style={{
                 color: '#fff',
-                fontSize: 11,
+                fontSize: 13,
                 fontWeight: 600,
                 fontFamily: 'Inter, system-ui, sans-serif',
                 textShadow: `0 0 4px ${glow}, 0 0 8px rgba(0,0,0,0.9)`,
@@ -111,8 +139,8 @@ export default function Label({
             {subtitle && (
               <div
                 style={{
-                  color: 'rgba(255,255,255,0.45)',
-                  fontSize: 9,
+                  color: 'rgba(255,255,255,0.78)',
+                  fontSize: 11,
                   fontFamily: 'Inter, system-ui, sans-serif',
                   textShadow: '0 0 4px rgba(0,0,0,0.9)',
                   whiteSpace: 'nowrap',
@@ -128,8 +156,8 @@ export default function Label({
           <div
             style={{
               width: 1,
-              height: lineH,
-              background: `linear-gradient(to bottom, ${color}55, ${color}08)`,
+              height: 42,
+              background: `linear-gradient(to bottom, ${color}a0, ${color}44)`,
             }}
           />
         </div>
@@ -153,6 +181,7 @@ export default function Label({
             pointerEvents: 'auto',
             cursor: onClick ? 'pointer' : 'default',
             position: 'relative',
+            display: 'var(--cross, block)',
             width: crossSize,
             height: crossSize,
             transform: 'translate(-50%, -50%)',
@@ -186,4 +215,5 @@ export default function Label({
       </div>
     </Html>
   )
+  return <group ref={anchor}>{label}</group>
 }

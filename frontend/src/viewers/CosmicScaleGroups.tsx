@@ -15,6 +15,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
+import { buildNeighborhood, KPC_TO_UNITS, LY_TO_UNITS, overviewUnitsPerKpc } from './cosmicGeometry'
+import { createGalaxy } from './galaxy/galaxy'
 import type { GalaxyNeighborhood, NeighborStar } from '../api/client'
 
 export type CosmicScale = 'galaxy' | 'neighborhood' | 'system'
@@ -24,9 +26,6 @@ const SCALE_DISTANCES: Record<CosmicScale, number> = {
   neighborhood: 480,
   galaxy: 2600,
 }
-
-const LY_TO_UNITS = 25
-const KPC_TO_UNITS = 140
 
 function createStarGlowTexture(): THREE.CanvasTexture {
   const size = 64
@@ -45,14 +44,6 @@ function createStarGlowTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas)
   tex.needsUpdate = true
   return tex
-}
-
-function seededRand(seed: number) {
-  let s = (seed >>> 0) || 1
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0
-    return s / 4294967296
-  }
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -83,8 +74,8 @@ export default function CosmicScaleGroups({
 }: Props) {
   const { camera } = useThree()
   const nbMatRef = useRef<THREE.PointsMaterial | null>(null)
-  const nbRingMatRef = useRef<THREE.MeshBasicMaterial | null>(null)
-  const galMatRef = useRef<THREE.PointsMaterial | null>(null)
+  const nbRingMatRef = useRef<(THREE.MeshBasicMaterial | null)[]>([])
+  const [showGalaxy, setShowGalaxy] = useState(activeScale === 'galaxy')
   const galBeaconMatRef = useRef<THREE.MeshBasicMaterial | null>(null)
   const nbGroupRef = useRef<THREE.Group | null>(null)
   const galGroupRef = useRef<THREE.Group | null>(null)
@@ -94,12 +85,16 @@ export default function CosmicScaleGroups({
   const targetFocusPosRef = useRef<THREE.Vector3 | null>(null)
 
   const lastReportedScale = useRef<CosmicScale>(activeScale)
+  const lastRequest = useRef(-1)
   const onScaleChangeRef = useRef(onScaleChange)
   onScaleChangeRef.current = onScaleChange
 
   // Fly camera smoothly when user clicks a scale button or opens with ?scale=
   const targetDistRef = useRef<number | null>(null)
   useEffect(() => {
+    // A scale reported by the wheel must not start another automatic flight.
+    if (lastRequest.current === scaleRequestNonce && lastReportedScale.current === activeScale) return
+    lastRequest.current = scaleRequestNonce
     if (scaleRequestNonce === 0 && activeScale === 'system') return
     targetDistRef.current = SCALE_DISTANCES[activeScale]
     targetFocusPosRef.current = new THREE.Vector3(0, 0, 0)
@@ -126,87 +121,10 @@ export default function CosmicScaleGroups({
   const starTex = useMemo(() => createStarGlowTexture(), [])
   useEffect(() => () => { starTex.dispose() }, [starTex])
 
-  // Build Neighborhood geometry (host star at origin, 1 ly = 25 units)
-  const { nbGeo, nbLabelStars } = useMemo(() => {
-    const pos = new Float32Array(data.neighbors.length * 3)
-    const col = new Float32Array(data.neighbors.length * 3)
-    const labels: Array<{ id: string; text: string; pos: [number, number, number]; color: string }> = []
-    data.neighbors.forEach((star, idx) => {
-      const x = star.x_ly * LY_TO_UNITS
-      const y = star.z_ly * LY_TO_UNITS
-      const z = star.y_ly * LY_TO_UNITS
-      pos[idx * 3] = x
-      pos[idx * 3 + 1] = y
-      pos[idx * 3 + 2] = z
-      const c = new THREE.Color(star.color_hex)
-      col[idx * 3] = c.r
-      col[idx * 3 + 1] = c.g
-      col[idx * 3 + 2] = c.b
-      if (idx < 10 || star.apparent_magnitude < 2.5) {
-        labels.push({
-          id: star.id,
-          text: `${star.name} · ${star.distance_ly} ly`,
-          pos: [x, y + 14, z],
-          color: star.color_hex,
-        })
-      }
-    })
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
-    return { nbGeo: geo, nbLabelStars: labels.slice(0, 12) }
-  }, [data])
-
-  // Build Galaxy geometry shifted so the host star sits at (0, 0, 0)
-  const { galGeo, galCenterOffset } = useMemo(() => {
-    const { galaxy } = data
-    const rand = seededRand(data.seed + 101)
-    const count = 12000
-    const pos = new Float32Array(count * 3)
-    const col = new Float32Array(count * 3)
-    const coreColor = new THREE.Color('#ffdfa0')
-    const armColor = new THREE.Color('#7cc4ff')
-    const outerColor = new THREE.Color('#b8d4ff')
-    const pitch = Math.tan((galaxy.arm_pitch_deg * Math.PI) / 180)
-    const azRad = (galaxy.host_azimuth_deg * Math.PI) / 180
-    const hx = Math.cos(azRad) * galaxy.host_galactocentric_kpc * KPC_TO_UNITS
-    const hy = galaxy.host_z_kpc * KPC_TO_UNITS
-    const hz = Math.sin(azRad) * galaxy.host_galactocentric_kpc * KPC_TO_UNITS
-
-    for (let i = 0; i < count; i++) {
-      const isBulge = i < count * 0.22
-      let r: number
-      let angle: number
-      let y: number
-      if (isBulge) {
-        r = galaxy.bulge_radius_kpc * Math.pow(rand(), 1.6)
-        angle = rand() * Math.PI * 2
-        y = (rand() - 0.5) * galaxy.bulge_radius_kpc * 0.45 * (1 - r / (galaxy.bulge_radius_kpc + 0.1))
-      } else {
-        r = galaxy.bulge_radius_kpc * 0.5 + Math.pow(rand(), 0.85) * (galaxy.disk_radius_kpc - galaxy.bulge_radius_kpc * 0.5)
-        const arm = i % galaxy.arm_count
-        const armBase = (arm / galaxy.arm_count) * Math.PI * 2
-        const spiral = Math.log(1 + r / Math.max(0.5, galaxy.bulge_radius_kpc)) / Math.max(0.1, pitch)
-        const scatter = (rand() - 0.5) * (0.45 + 0.35 * (r / galaxy.disk_radius_kpc))
-        angle = armBase + spiral + scatter
-        y = (rand() - 0.5) * 0.45 * Math.exp(-r / (galaxy.disk_radius_kpc * 0.6))
-      }
-      pos[i * 3] = Math.cos(angle) * r * KPC_TO_UNITS - hx
-      pos[i * 3 + 1] = y * KPC_TO_UNITS - hy
-      pos[i * 3 + 2] = Math.sin(angle) * r * KPC_TO_UNITS - hz
-
-      const t = Math.min(1, r / galaxy.disk_radius_kpc)
-      const c = isBulge ? coreColor.clone() : armColor.clone().lerp(outerColor, t)
-      const bright = 0.55 + 0.45 * rand()
-      col[i * 3] = c.r * bright
-      col[i * 3 + 1] = c.g * bright
-      col[i * 3 + 2] = c.b * bright
-    }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
-    return { galGeo: geo, galCenterOffset: [-hx, -hy, -hz] as [number, number, number] }
-  }, [data])
+  const { nbGeo, nbLabelStars } = useMemo(() => buildNeighborhood(data), [data])
+  // Avoid constructing density maps for users who stay at system scale.
+  const galaxy = useMemo(() => showGalaxy ? createGalaxy(data, 'interactive') : null, [data, showGalaxy])
+  useEffect(() => () => galaxy?.dispose(), [galaxy])
 
   useFrame((_, delta) => {
     const controls = controlsRef.current
@@ -221,6 +139,12 @@ export default function CosmicScaleGroups({
         offset.set(0.6, 0.5, 0.8).normalize().multiplyScalar(goal)
         dist = goal
       } else {
+        if (goal === SCALE_DISTANCES.galaxy) {
+          // Give the overview a clear view of the disk even from the orbital plane.
+          const spherical = new THREE.Spherical().setFromVector3(offset)
+          spherical.phi = THREE.MathUtils.lerp(spherical.phi, .70, Math.min(1, delta * 6))
+          offset.setFromSpherical(spherical)
+        }
         const nextDist = THREE.MathUtils.lerp(dist, goal, Math.min(1, delta * 6))
         offset.setLength(nextDist)
         dist = nextDist
@@ -251,10 +175,11 @@ export default function CosmicScaleGroups({
       nbGroupRef.current.scale.setScalar(1 - 0.96 * nbCollapse)
     }
     if (nbMatRef.current) nbMatRef.current.opacity = 0.95 * nbOpacity
-    if (nbRingMatRef.current) nbRingMatRef.current.opacity = 0.4 * nbOpacity
+    for (const ring of nbRingMatRef.current) if (ring) ring.opacity = 0.4 * nbOpacity
 
     if (galGroupRef.current) galGroupRef.current.visible = galOpacity > 0.01
-    if (galMatRef.current) galMatRef.current.opacity = 0.88 * galOpacity
+    if (!showGalaxy && dist > 800) setShowGalaxy(true)
+    galaxy?.setOpacity(galOpacity, .48 * galOpacity, 1.34 * galOpacity)
     if (galBeaconMatRef.current) galBeaconMatRef.current.opacity = 0.9 * galOpacity
 
     const nextNbLabel = nbOpacity > 0.4
@@ -298,11 +223,27 @@ export default function CosmicScaleGroups({
             depthWrite={false}
           />
         </points>
-        {[10, 20, 30].map((ly) => (
+        <mesh>
+          <sphereGeometry args={[2.5, 16, 12]} />
+          <meshBasicMaterial color="#ffd79a" toneMapped={false} />
+        </mesh>
+        {showNbLabels && (
+          <Html position={[0, 0, 0]} center>
+            <button
+              type="button"
+              onClick={returnToHost}
+              className="cursor-pointer whitespace-nowrap rounded border border-amber-200/40 bg-black/80 px-2 py-0.5 font-mono text-[11px] text-amber-200"
+              style={{ transform: 'translateY(-22px)' }}
+            >
+              {data.host_star_name}
+            </button>
+          </Html>
+        )}
+        {[10, 20, 30].map((ly, i) => (
           <mesh key={ly} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry args={[ly * LY_TO_UNITS - 1.2, ly * LY_TO_UNITS + 1.2, 72]} />
             <meshBasicMaterial
-              ref={ly === 10 ? nbRingMatRef : undefined}
+              ref={ring => { nbRingMatRef.current[i] = ring }}
               color="#334155"
               side={THREE.DoubleSide}
               transparent
@@ -369,35 +310,28 @@ export default function CosmicScaleGroups({
 
       {/* Host Galaxy LOD Group */}
       <group ref={galGroupRef} visible={false}>
-        <points geometry={galGeo}>
-          <pointsMaterial
-            ref={galMatRef}
-            map={starTex}
-            size={42}
-            vertexColors
-            transparent
-            opacity={0}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-          />
-        </points>
+        {galaxy && (
+          <group scale={overviewUnitsPerKpc(data) / KPC_TO_UNITS}>
+            <primitive object={galaxy.group} />
+            {showGalLabel && (
+              <Html position={galaxy.center} center style={{ pointerEvents: 'none' }}>
+                <div className="whitespace-nowrap rounded bg-black/65 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                  {data.galaxy.name} 银心
+                </div>
+              </Html>
+            )}
+          </group>
+        )}
         <mesh position={[0, 0, 0]}>
-          <sphereGeometry args={[32, 16, 16]} />
+          <sphereGeometry args={[15, 16, 16]} />
           <meshBasicMaterial ref={galBeaconMatRef} color="#22d3ee" transparent opacity={0} />
         </mesh>
         {showGalLabel && (
-          <>
-            <Html position={[0, 55, 0]} center style={{ pointerEvents: 'none' }}>
-              <div className="whitespace-nowrap rounded bg-black/65 px-2 py-0.5 font-mono text-[11px] text-neon-cyan">
-                {data.host_star_name} ({data.galaxy.host_galactocentric_kpc} kpc)
-              </div>
-            </Html>
-            <Html position={galCenterOffset} center style={{ pointerEvents: 'none' }}>
-              <div className="whitespace-nowrap rounded bg-black/65 px-2 py-0.5 font-mono text-[11px] text-amber-200">
-                {data.galaxy.name} 银心
-              </div>
-            </Html>
-          </>
+          <Html position={[0, 55, 0]} center style={{ pointerEvents: 'none' }}>
+            <div className="whitespace-nowrap rounded bg-black/65 px-2 py-0.5 font-mono text-[11px] text-neon-cyan">
+              {data.host_star_name} ({data.galaxy.host_galactocentric_kpc} kpc)
+            </div>
+          </Html>
         )}
       </group>
     </>

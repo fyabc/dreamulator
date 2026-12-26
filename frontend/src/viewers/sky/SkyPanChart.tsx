@@ -126,6 +126,7 @@ export default function SkyPanChart({
         // above-horizon part, which a centre-altitude filter would botch.
         (alt, az) => projector.projectAltAz(alt, az),
         (d) => Math.min(140, Math.max(2.5, (d / projector.look.fovDeg) * (height / 2))),
+        projector.lightAngle,
       ),
     [result, catalog, projector, height],
   )

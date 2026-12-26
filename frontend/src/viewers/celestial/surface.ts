@@ -81,3 +81,8 @@ export function hostStar(parent: string, orbits: ReadonlyMap<string, { parent_id
   }
   return undefined
 }
+
+/** A bounded visual animation, independent of the orbit clock. */
+export function stellarConvection(seconds: number): [number, number, number] {
+  return [.55 * Math.sin(seconds * .85), .48 * Math.sin(seconds * 1.07), .36 * Math.sin(seconds * 1.31)]
+}

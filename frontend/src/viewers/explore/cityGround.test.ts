@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { buildingFoundation, filterCityScatter, type CityOccupancy } from './cityGround'
+import { solarDayFraction, buildingFoundation, filterCityScatter, type CityOccupancy } from './cityGround'
 import { VEGETATION_STRIDE } from './exploreTileProtocol'
 
 const deg = Math.PI / 180
@@ -44,4 +44,13 @@ it('extends only the downhill foundation and retains roof height relative to the
   const heights = new Float32Array([25, 25, 25, 25, 25, 920, 918, 922, 919, 921])
   expect(buildingFoundation(heights, 0, 6)).toEqual({ base: 25, height: 6 })
   expect(buildingFoundation(heights, 1, 10)).toEqual({ base: 918, height: 12 })
+})
+
+it('keeps the tower clock on the local solar meridian across the date line', () => {
+  expect(solarDayFraction(0, 1, 0)).toBe(0.5)
+  expect(solarDayFraction(0, 0, 1)).toBe(0.25)
+  expect(solarDayFraction(90, 1, 0)).toBe(0.75)
+  expect(solarDayFraction(-180, 1, 0)).toBe(0)
+  expect(solarDayFraction(180, 1, 0)).toBe(0)
+  expect(solarDayFraction(42, 0, 0)).toBe(0.5)
 })

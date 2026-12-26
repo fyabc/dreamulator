@@ -692,6 +692,7 @@
     "years": "地球年"
   },
   "viewer": {
+    "satelliteCount": "{{count}} 颗卫星",
     "noData": "无恒星系数据可用于 3D 可视化",
     "renderError": "3D 场景渲染失败，请尝试刷新页面。",
     "loading": "加载 3D 场景...",

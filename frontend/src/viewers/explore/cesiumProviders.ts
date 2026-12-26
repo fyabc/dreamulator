@@ -14,7 +14,7 @@ import {
   type Credit, type ImageryLayerFeatureInfo, type Request, type TilingScheme,
 } from 'cesium'
 import type { ExploreTerrainMesh, ExploreTileClient } from './exploreTileClient'
-import { IMAGERY_TILE_PX, TERRAIN_TILE_SAMPLES } from './exploreTileProtocol'
+import { FILM_COAST_LEVEL, IMAGERY_TILE_PX, TERRAIN_TILE_SAMPLES } from './exploreTileProtocol'
 
 /** Imagery colour comes from mesh cells plus truth, so tiles finer than this add
  *  requests without adding colour detail; terrain keeps refining past it. */
@@ -311,6 +311,7 @@ class ComposerImageryProvider {
     private scheme: TilingScheme,
     private counters: ProviderCounters,
     private grid: boolean,
+    private filming: boolean,
   ) {}
 
   get tilingScheme(): TilingScheme {
@@ -333,7 +334,10 @@ class ComposerImageryProvider {
     const rect = this.scheme.tileXYToRectangle(x, y, level)
     const size = IMAGERY_TILE_PX
     return this.client
-      .imagery({ x, y, level, west: rect.west, south: rect.south, east: rect.east, north: rect.north, width: size, height: size })
+      .imagery({
+        x, y, level, filmCoast: this.filming && level < FILM_COAST_LEVEL,
+        west: rect.west, south: rect.south, east: rect.east, north: rect.north, width: size, height: size,
+      })
       .then(rgba => this.pacer.push(rgba))
       .then(async (rgba) => {
         const data = new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer), size, size)
@@ -370,6 +374,7 @@ export function makeImageryProvider(
   tilingScheme: TilingScheme,
   counters: ProviderCounters,
   grid = false,
+  filming = false,
 ): ImageryProvider {
-  return new ComposerImageryProvider(client, tilingScheme, counters, grid) as unknown as ImageryProvider
+  return new ComposerImageryProvider(client, tilingScheme, counters, grid, filming) as unknown as ImageryProvider
 }

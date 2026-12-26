@@ -520,6 +520,7 @@ def cloud_texture_equirect(
     *,
     radius_km: float,
     seed: int,
+    high_wind: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> CloudProducts:
     """Synthesise the procedural cloud opacity on an equirectangular grid.
 
@@ -959,26 +960,32 @@ def cloud_texture_equirect(
         grain_amp = GRAIN_AMP * (0.6 + 0.8 * np.clip(a_low / 0.5, 0.0, 1.0))
         a_low = np.clip(a_low * (1.0 + grain_amp * detail), 0.0, ALPHA_MAX_CAP)
 
-        # MCC cellular organisation in marine low-cloud regimes.
-        n_mcc = fbm_on_points(
-            (x + 0.5 * disp_x) * f_mcc,
-            (y + 0.5 * disp_y) * f_mcc,
-            (z + 0.5 * disp_z) * f_mcc,
-            seed=seed_mcc,
-            octaves=MCC_OCTAVES,
-            persistence=FBM_GAIN,
-        )
-        walls = np.exp(-((n_mcc / 0.18) ** 2))  # ridged: cell walls near n=0
-        mix_field = 0.5 + 0.5 * fbm_on_points(
+        # Marine cells share the displaced cloud coordinates. Blend two
+        # spacings by region rather than scaling absolute positions (which
+        # would tear the field). Cloudier decks favour filled centres.
+        cell_x = (x + 0.5 * disp_x) * f_mcc
+        cell_y = (y + 0.5 * disp_y) * f_mcc
+        cell_z = (z + 0.5 * disp_z) * f_mcc
+        mix_field = fbm_on_points(
             x * f_mcc / 6.0,
             y * f_mcc / 6.0,
             z * f_mcc / 6.0,
             seed=seed_mcc + 1,
-            octaves=2,
+            octaves=MCC_OCTAVES,
             persistence=FBM_GAIN,
         )
-        # closed cells: bright centres (1-walls); open cells: bright walls.
-        cell = (1.0 - 2.0 * walls) * (1.0 - 2.0 * mix_field)
+        coarse = worley_on_points(cell_x, cell_y, cell_z, seed=seed_mcc, jitter=0.85)
+        small = worley_on_points(
+            1.8 * cell_x,
+            1.8 * cell_y,
+            1.8 * cell_z,
+            seed=seed_mcc + 2,
+            jitter=0.9,
+        )
+        spacing = _smoothstep(-0.18, 0.18, mix_field)
+        rim = _smoothstep(0.37, 0.68, coarse + spacing * (small - coarse))
+        closed = _smoothstep(MCC_GATE_LO, MCC_GATE_HI, cov_local + 0.25 * mix_field)
+        cell = (1.0 - 2.0 * rim) * (2.0 * closed - 1.0)
         gate = (
             _smoothstep(MCC_GATE_LO, MCC_GATE_LO + 0.10, cov_local)
             * _smoothstep(MCC_GATE_HI, MCC_GATE_HI - 0.15, cov_local)
@@ -1069,32 +1076,32 @@ def cloud_texture_equirect(
         m_core = np.clip((density_s - q_lo_c) / max(q_hi_c - q_lo_c, 1e-6), 0.0, 1.0) * gate_core
         a_low = np.maximum(a_low, CORE_ALPHA * m_core)
 
-        # Cirrus layer: two taps ±streak along the wind direction, averaged —
-        # elongates the texture along the flow.  Concentrated in/around cloudy
-        # systems (strong cover gating; proto11 showed an ungated veil reads
-        # as full-disk marbling), stronger where wind is fast, never occludes.
-        scale = np.clip(wmag / CIRRUS_REF_WIND_M_S, 0.0, 2.0)
-        streak = (CIRRUS_STREAK_KM / radius_km) * scale * (1.0 + 1.0 * b["jet"]) * f_cirrus
+        # Integrate wisps along the upper-level flow, with more stretch
+        # where the two decks move differently. Annual maps supply one wind.
+        shear = np.zeros_like(wmag)
+        if high_wind is not None:
+            high_u, high_v = high_wind
+            u, v = high_u[row0:row1], high_v[row0:row1]
+            shear = np.hypot(u - wind_east_grid[row0:row1], v - wind_north_grid[row0:row1]).ravel()
+            wx, wy, wz = _tangent_wind3(width, b["lat"], u, v)
+            wmag = np.sqrt(wx * wx + wy * wy + wz * wz)
+            safe = np.maximum(wmag, 1e-6)
+            dirx, diry, dirz = wx / safe, wy / safe, wz / safe
+        scale = np.clip((wmag + 0.5 * shear) / CIRRUS_REF_WIND_M_S, 0.0, 2.0)
+        streak = (CIRRUS_STREAK_KM / radius_km) * scale * (1.0 + b["jet"]) * f_cirrus
         cx = (x + disp_x) * f_cirrus
         cy = (y + disp_y) * f_cirrus
         cz = (z + disp_z) * f_cirrus
-        c1 = fbm_on_points(
-            cx + dirx * streak,
-            cy + diry * streak,
-            cz + dirz * streak,
-            seed=seed_cirrus,
-            octaves=CIRRUS_OCTAVES,
-            persistence=DENSITY_GAIN,
-        )
-        c2 = fbm_on_points(
-            cx - dirx * streak,
-            cy - diry * streak,
-            cz - dirz * streak,
-            seed=seed_cirrus,
-            octaves=CIRRUS_OCTAVES,
-            persistence=DENSITY_GAIN,
-        )
-        density_c = 0.5 + 0.25 * (c1 + c2)
+        density_c = np.full_like(cx, 0.5)
+        for tap in (-1.0, -0.5, 0.0, 0.5, 1.0):
+            density_c += 0.1 * fbm_on_points(
+                cx + dirx * streak * tap,
+                cy + diry * streak * tap,
+                cz + dirz * streak * tap,
+                seed=seed_cirrus,
+                octaves=CIRRUS_OCTAVES,
+                persistence=DENSITY_GAIN,
+            )
         a_cir = (
             _smoothstep(CIRRUS_THRESHOLD_LO, CIRRUS_THRESHOLD_HI, density_c)
             * (CIRRUS_BASE_ALPHA + CIRRUS_WIND_ALPHA * np.clip(wmag / CIRRUS_REF_WIND_M_S, 0, 1))
@@ -1606,6 +1613,7 @@ class AmbientCloudLayers:
     cover: np.ndarray
     ocean: np.ndarray
     model_split: bool
+    wind_angle: np.ndarray
 
 
 def ambient_cloud_layers(
@@ -1628,8 +1636,21 @@ def ambient_cloud_layers(
     if weather is not None:
         # The pack frame's own cloud field supersedes the annual cover.
         cover = weather.cover
+        u, v = weather.wind_east, weather.wind_north
     cover = np.clip(cover * cover_scale, 0.0, 1.0)
-    products = cloud_texture_equirect(cover, u, v, oce, dp, radius_km=radius_km, seed=seed)
+    high = (weather.wind_east_high, weather.wind_north_high) if weather is not None else None
+    products = cloud_texture_equirect(
+        cover,
+        u,
+        v,
+        oce,
+        dp,
+        radius_km=radius_km,
+        seed=seed,
+        high_wind=high,
+    )
+    east, north = high if high is not None else (u, v)
+    angle = np.arctan2(north, east).astype(np.float32)
     # Low/mid cloud (including the thin haze floor) and high cirrus are
     # kept apart so the L5 renderer can put them on two shells.
     alpha_low = 1.0 - (1.0 - products.alpha_low) * (1.0 - products.alpha_haze)
@@ -1643,7 +1664,7 @@ def ambient_cloud_layers(
         alpha_low = np.clip(alpha_low * low_weight, 0.0, 1.0)
         alpha_cirrus = np.clip(alpha_cirrus * high_weight, 0.0, 1.0)
     return AmbientCloudLayers(
-        alpha_low, alpha_cirrus, products.cover, oce, vertical_weights is not None
+        alpha_low, alpha_cirrus, products.cover, oce, vertical_weights is not None, angle
     )
 
 

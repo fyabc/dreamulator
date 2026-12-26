@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { eclipticDir } from '../sky/frameFit'
 import type { Vec3 } from '../sky/panProjector'
 import {
-  bodyMagnitudeAlpha, bodyStyleColor, extrapolateDirection, extrapolationFactor,
+  apparentSphere, bodyMagnitudeAlpha, bodyStyleColor, extrapolateDirection, extrapolationFactor,
   PHASE_DISC_STEPS, phaseDiscRGBA, predictQuaternion, quantizeIlluminated,
   SKY_BACKGROUND_DEPTH_M, SKY_BODY_DEPTH_FAR_M, SKY_BODY_DEPTH_NEAR_M, skyBodyDepthM,
   type SkyQuat,
@@ -102,6 +102,15 @@ describe('explorer phase disc sprites', () => {
     expect(bodyMagnitudeAlpha(10)).toBe(0.18)
     expect(bodyMagnitudeAlpha(Number.NaN)).toBe(1)
   })
+})
+
+it('projects the same physical sphere from the observer and from a close fly-by', () => {
+  const diameter = Math.atan(1 / 10) * 360 / Math.PI
+  const sphere = apparentSphere(diameter, 1000, 200)
+  expect(sphere.radiusKm).toBeCloseTo(100)
+  expect(sphere.halfAngle).toBeCloseTo(Math.PI / 6)
+  expect(skyBodyDepthM(200)).toBe(200000)
+  expect(Number.isFinite(apparentSphere(diameter, 1000, 99).halfAngle)).toBe(true)
 })
 
 describe('explorer sky dome depths', () => {

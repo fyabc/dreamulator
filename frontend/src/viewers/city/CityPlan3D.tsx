@@ -53,7 +53,7 @@ function buildingMaterial(atlas: THREE.CanvasTexture) {
       varying vec4 vCityDims;
       ${CITY_SURFACE_GLSL}
     ` + shader.fragmentShader.replace('#include <color_fragment>', `
-      vec3 facade = citySurface(cityAtlas, vCityFace, vCityDims, vCityTint, 0., 0., -vViewPosition);
+      vec3 facade = citySurface(cityAtlas, vCityFace, vCityDims, vCityTint, 0., 0., -vViewPosition, 10.1 / 24.);
       diffuseColor.rgb = mix(pow((facade + .055) / 1.055, vec3(2.4)), facade / 12.92,
         lessThanEqual(facade, vec3(.04045)));
     `)
@@ -84,7 +84,7 @@ function instances(poses: CityBuildingPose[], material: THREE.Material, centerX:
   mesh.rotation.x = -Math.PI / 2
   const dummy = new THREE.Object3D()
   poses.forEach((pose, i) => {
-    dummy.position.set(pose.cx - centerX, pose.cy - centerY, 0)
+    dummy.position.set(pose.cx - centerX, pose.cy - centerY, pose.above?.offset ?? 0)
     // Normalize to the instance box so Three's frustum bounds stay valid.
     const [a, b, c, d] = pose.corners
     const size = 2 * Math.max(...pose.corners.map(([x, y]) => Math.max(Math.abs(x - pose.cx), Math.abs(y - pose.cy))))

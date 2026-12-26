@@ -4,22 +4,29 @@
  * semicircle through the bright pole plus the terminator ellipse (semi-axis
  * r perpendicular to the star direction, r·|2k−1| along it).  k is the
  * illuminated fraction (1 full, 0.5 half, 0 new); the bright pole points at
- * the star on the sky, so the caller passes the screen-space angle from the
- * marker toward the star marker.  Orientation verified by unit tests via
+ * the star on the sky, so the caller passes the projected local direction toward
+ * the star, even when it lies outside the viewport.  Orientation verified by unit tests via
  * bounding boxes (crescent hugs the star side, gibbous crosses the middle).
  */
+
+import type { Vec3 } from './panProjector'
 
 export function markerRadius(angularDiameterDeg: number, maxDeg: number): number {
   const ratio = maxDeg > 0 ? Math.min(1.0, Math.max(0.0, angularDiameterDeg / maxDeg)) : 0
   return 2.5 + 11.5 * Math.sqrt(ratio)
 }
 
-/** Screen-space angle (SVG y-down math convention) from (cx, cy) toward the star. */
-export function brightAngleRad(cx: number, cy: number, starX: number, starY: number): number {
-  return Math.atan2(starY - cy, starX - cx)
+// Azimuthal-equidistant disc: radial distances are true, while the
+// azimuth tangent stretches by zenith distance / sine(zenith distance).
+export function discLightAngle(body: Vec3, light: Vec3): number {
+  const h = Math.hypot(body.e, body.n)
+  if (h < 1e-10) return Math.atan2(-light.n, -light.e)
+  const sin = body.e / h, cos = body.n / h
+  const up = h * light.u - body.u * (sin * light.e + cos * light.n)
+  const right = (cos * light.e - sin * light.n) * Math.atan2(h, body.u) / h
+  return Math.atan2(up * cos + right * sin, up * sin - right * cos)
 }
 
-/** SVG path of the illuminated region inside the circle (cx, cy, r). */
 export function phasePathD(
   cx: number,
   cy: number,

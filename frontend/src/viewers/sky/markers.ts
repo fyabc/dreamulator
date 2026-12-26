@@ -1,13 +1,12 @@
 /** markers — the shared body-marker pipeline for both sky views: project each
- *  target, size and colour the disc, aim the phase crescent's bright limb at
- *  the star's screen position, and split off the below-horizon rows.  The two
+ *  target, size and colour the disc, project the direction of illumination
+ *  at each body, and split off the below-horizon rows.  The two
  *  charts differ only in projection and radius policy; this module is the
  *  common part (pure).
  */
 
-import { brightAngleRad } from './phaseGeometry'
+import { enuFromAltAz, type ScreenPoint, type Vec3 } from './panProjector'
 import { BODY_FILL, starColorCss } from './bodyColor'
-import type { ScreenPoint } from './panProjector'
 import type { SkyCatalog, SkyEphemerisResult, TargetPosition } from './types'
 
 export interface Marker {
@@ -33,11 +32,12 @@ export function buildMarkers(
   catalog: SkyCatalog | undefined,
   project: ProjectFn,
   radiusOf: (angularDiameterDeg: number) => number,
+  lightAngle: (body: Vec3, light: Vec3) => number,
 ): MarkerBuild {
   const starTemps = new Map<string, number | null | undefined>()
   for (const star of catalog?.stars ?? []) starTemps.set(star.id, star.temperature_k)
   const starRow = result.targets.find((r) => starTemps.has(r.body_id))
-  const starPoint = starRow ? project(starRow.altitude_deg, starRow.azimuth_deg) : null
+  const light = starRow ? enuFromAltAz(starRow.altitude_deg, starRow.azimuth_deg) : null
 
   const placed: Marker[] = []
   const below: TargetPosition[] = []
@@ -54,7 +54,7 @@ export function buildMarkers(
       y: point.y,
       radius: radiusOf(row.angular_diameter_deg),
       fill: isStar ? starColorCss(starTemps.get(row.body_id)) : BODY_FILL,
-      brightAngle: starPoint ? brightAngleRad(point.x, point.y, starPoint.x, starPoint.y) : 0,
+      brightAngle: light && !isStar ? lightAngle(enuFromAltAz(row.altitude_deg, row.azimuth_deg), light) : 0,
       isStar,
     })
   }

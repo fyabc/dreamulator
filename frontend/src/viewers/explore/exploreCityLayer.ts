@@ -9,6 +9,7 @@ import { buildingBatches, describeBuildings } from '../city/cityBuildings'
 import { nearbyCanopies } from '../city/cityCanopies'
 import { renderCityGround } from '../city/cityMapRenderer'
 import { createBuildingAppearance, makeBuildingChunk, makeCanopies } from './exploreBuildings'
+import { solarDayFraction } from './cityGround'
 import type { CityOccupancy } from './cityGround'
 import type { ExploreTileClient } from './exploreTileClient'
 
@@ -33,6 +34,7 @@ export function localMetersToLonLat(
 }
 
 export interface ExploreCityLayerHandle {
+  setSun: (sun: { x: number; y: number }) => void
   dispose: () => void
   refreshHeights: () => void
   ground: CityOccupancy
@@ -147,6 +149,10 @@ export function createExploreCityLayer(
   refreshHeights()
 
   return {
+    setSun(sun) {
+      // Noon when the city's meridian passes through the substellar point.
+      appearance.material.uniforms.citySolarDay = solarDayFraction(anchor.lon, sun.x, sun.y)
+    },
     refreshHeights,
     ground: { rectangle, size: mask.width, occupancy },
     mask,
