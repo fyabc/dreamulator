@@ -118,7 +118,8 @@
 | **P0** | **全球卫星地表 L1**：✅ 观看图由浏览器表面合成器就地出图（解码高程 truth、按群系反射色着色、OPFS 缓存），服务端不渲染彩色图，构建不预渲染预览，三端同路径（恒星系行星纹理走同一合成器粗档），见[地表核心](pipelines/map/display-raster.md)。观看图是按需逐步细化金字塔的全球粗档，不单独做 display 产品；剩余为格内粗糙度与类别边界软过渡（下条 P2），细档随连续尺度无缝放大（P2 瓦片）与区域/局地细化接入；分辨率阶梯见[竞争定位与展示渲染](proposals/methodology/competitive-strategy.md) | 剩余随 P2 | ★★★★★ |
 | **P0** | **演示世界地形修复批次与重新生成**：✅ 修复与重新生成已完成并入 main（2026-10-23，见 CHANGELOG）；剩余为冻结板块与构造实现（技术债 49）与经 release 分发新数据 | 剩余 1 周 | ★★★★★ |
 | **P2** | **L1 合成地表粗糙度**：当前细节带为 25–150 km，幅度由格内起伏标准差决定，低地与缓丘的格内纹理偏平、方差集中在格边界；计划补 5–25 km 细节带、按峰值的幅度、可选的坡面沟谷纹理与类别边界软过渡，并收敛浅海白边。只改合成地表的细节与配色，不改引擎高程 | 1–2 周 | ★★★★ |
-| **P1** | **高精度地形 truth 与数据模型重构**：🚧 第一版已落地（2026-11-30）：`maps/` 分为 terrain/mesh/geology/climate，生成世界在地质导出前物化默认 8K truth（16K 可选），CVT 网格从 truth 面积加权重采样，4K 交换图、卫星合成与区域包读取 truth；旧世界保留平铺路径回退。剩余：导入世界的细化升格、truth 编辑、目录迁移的兼容清理与生成提速。见[高精度地形 truth](proposals/map/terrain-truth-model.md) | 剩余 2–4 周 | ★★★★★ |
+| **P1** | [全球高程](proposals/map/terrain-truth-model.md)需要补齐作者编辑、导入数据的显式升格与失效检验。 | 2–4 周 | ★★★★★ |
+| **P1** | [逐级地形与水文](proposals/map/multiscale-terrain.md)需要扩大可验收范围，让各端共用正式窗口，并验证父面条件与更细档的收益。 | 分档验证 | ★★★★★ |
 | **P1** | **草稿档与一键生成**：5 万网格的快速构建档，首页一键「生成世界」，去掉面向开发者的工程词汇；目标 1–2 分钟得到一个可看的世界，见[竞争定位与展示渲染](proposals/methodology/competitive-strategy.md) | 1 周 | ★★★★★ |
 | **P2** | **瓦片金字塔与无缝放大（连续尺度探索器）**：以成熟虚拟地球引擎（CesiumJS）加自定义高程与影像 provider 承载真值金字塔与 TD/程序化增强双平面；探索器把球面与局地浏览收敛为单一连续相机，2D 工作台保持分析权威并只增加瓦片化与相机交接。已实现骨架、双 provider、四域相机、地面内容、真实天空、位置信息栏与跨尺度交接（[技术参考](pipelines/map/seamless-explorer.md)）；剩余为合成器瓦片化、静态细层托管与瓦片级缓存，见[探索器瓦片化与静态经济性](proposals/map/explorer-tiling.md)提案 | 2–4 周 | ★★★★★ |
 | **P1** | **参数实验台改版（演示级）**：按归属组编辑参数、显示影响层、保存后衔接构建；统一浏览器世界气候的呈现，收尾旧试算入口；完整级与按层开发台排在其后。见[参数归属提案](proposals/frontend/parameter-ownership.md)、[开发工作台](proposals/frontend/development-workbench.md) | 1–2 周 | ★★★★ |
@@ -136,7 +137,8 @@
 | P1 | **画布条件场的构造结构**（金字塔、同质山地与高原无镶边源于条件场只带格子平均；结构场、TD 细节配方、气候守恒重采样，以及黎明侧大陆、南部大陆与中央大陆东南的连续山带来源已进入生产；剩余为有来源的主谷、山前与高原坡折几何和沿岸平原宽度。向星点岛的例证见提案 §2 读法 5）→ [canvas-conditioning-structure.md](proposals/map/canvas-conditioning-structure.md) | 对照 2–3 天 + 实现 1 周 | ★★★★ |
 | P1 | **TD 粗图直写（路 A）**：细来源的局部对照显示布局与起伏收益；粗输入的低分位来源和后续细化漂移仍待解决，正式接入须分列验收。方案见[画布条件场提案](proposals/map/canvas-conditioning-structure.md)。 | 来源验证与接入约 1 周 | ★★★★ |
 | P2 | **原图驱动的 TD 地形细化（路 B）**：现有混合的地貌效果不足；后续比较潜空间 SDEdit 与逐步低频约束，粗统计直写单独验收。见[画布条件场提案](proposals/map/canvas-conditioning-structure.md)。 | 局部候选验证约 1 周 | ★★★★ |
-| P1 | **山系形态与地球的差距**（窄长山带、高原内部结构与镶边、老造山带宽度继承与分段、25–150 km 顺走向山脊；引擎部分随下一次全层重建，画布部分随同次画布重生成；[terrain-morphology-gap.md](proposals/geology/terrain-morphology-gap.md)） | 2–4 周 | ★★★★ |
+| P1 | [全球地貌](proposals/geology/terrain-morphology-gap.md)分别改进陆块、岸线、岛弧、内陆与深海，按构造背景复查山系。 | 分项验证 | ★★★★ |
+| P1 | [地形生成与模拟网格解耦](proposals/geology/terrain-grid-independence.md)以无网格构建和换网格复算作为独立验收项。 | 分阶段实施 | ★★★★ |
 | P3 | ~~构造-侵蚀 Δt 耦合~~——随流水侵蚀关闭搁置，重启再评估 | — | ★★ |
 | **P0** | 展示世界（见 §五）：演示世界的天文、地质、气候与五层构建已就绪并随静态站发布；Blender 区域静帧链 MVP 已落地（`region pack` + bpy 静帧），后续相机动画与整球渲染见 [blender-render-pipeline.md](proposals/media/blender-render-pipeline.md) 路线节 | — | ★★★★★ |
 | P1 | **月度矢量场展示** ✅ 2026-10-23：月度风场箭头与粒子流、洋流粒子流（洋流为年均场）；操作见 `usage/map-workflow.md` §4 | — | ★★★★ |

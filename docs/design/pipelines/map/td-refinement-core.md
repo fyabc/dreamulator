@@ -4,6 +4,13 @@
 > 现行实现：`frontend/src/td-core/`、`src/dreamulator/map/td_core.py`、`src/dreamulator/node_td.mjs`。
 > 原则正文在根 `AGENTS.md`「多端一致性」节；本文是 TD 细化几何与条件装配的单核心参考。
 
+## 与原生金字塔的关系
+
+模型格网为推理提供局部近似等距的采样位置，不定义正式地形的父子关系。`nativeScale.ts` 负责
+[原生档位的整分倍率](terrain-pyramid.md#原生坐标和档位)。`native_td.py` 按模型纬带取得固定位置的起伏，
+将其采样到原生格上，由[细化算法](terrain-refinement.md)限制细节强度并恢复父格均高。
+推理块数、根瓦片数和细化选区覆盖的父格数是三种计数，不能据此互相推算。
+
 ## 为什么需要单核心
 
 地形细化（Terrain Diffusion，简称 TD）的窗口几何与条件装配曾在三处各写一份：全球画布链

@@ -43,29 +43,12 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 | `EcologyEngine` | ecology | climate, geological | 群系/NPP/可驯化/土纲/生物地理省图层 | [ecology-pipeline.md](ecology/ecology-pipeline.md)；设计动机见 [ecology-layer.md](../proposals/ecology/ecology-layer.md) |
 | `CivilizationEngine` | civilization | ecology, climate, geological | 文明层 derived（消费 mesh 上的气候/生态字段） | [civilization-pipeline.md](civilization/civilization-pipeline.md)；Phase 3C 半结构化设计见 [civilization-layer.md](../proposals/civilization/civilization-layer.md) |
 
-**地形管线七个阶段**（`GeologicalEngine` 内部，`map/terrain_pipeline.py:193`，
-配置 = `terrain_config.yaml`；每阶段有内容指纹缓存，详见 geological-pipeline）：
+`GeologicalEngine` 调用[地质管线](geology/geological-pipeline.md#2-执行顺序)的七个阶段。满足生成条件时，
+管线在冰盖计算后和导出前物化全球高程，再按面积回采模拟格。气候由独立的[气候引擎](climate/climate-pipeline.md)构建。
 
-| 阶段 | 名称 | 行号 | 细节 |
-|------|------|------|------|
-| 1/7 | CVT 网格 | `:296` | geological-pipeline §CVT |
-| 2/7 | 板块剖分 | `:348` | 同 §板块（欧拉极分配在此阶段的字段分配里，不单列） |
-| 3/7 | 构造时间演化 | `:397` | 同 §时间演化（Cortial 2019） |
-| 4/7 | 边界检测 | `:491` | 同 §边界 |
-| 5/7 | 地形合成 | `:575` | 同 §地形（海陆分类 water_class 在本阶段末尾写入） |
-| 6/7 | 极地冰盖 | `:706` | 同 §8 极地冰盖（阶段开始前先标记封闭盆地湖泊，见 §9） |
-| 7/7 | 导出 | `:893` | 同 §导出（大内流湖升级在本阶段开头） |
-
-气候已由独立 `ClimateEngine` 构建，`stages` 选择 `climate` 会报错，不再属于地形阶段；
-见 [climate-pipeline.md](climate/climate-pipeline.md)。冰盖之后、导出之前还有 truth 阶段
-（`:715`）：物化 8K 高程 truth 并用它重采样网格，详见
-[地质管线](geology/geological-pipeline.md) §10.1.1。
-
-全球网格上不做河网汇流；渲染用的汇流、河流与湖泊在高分辨率画布链上计算，见
-[canvas-chain.md](map/canvas-chain.md)。
-
-区域后处理（管线之外）：**Gaea 局部精细化**——跑完全管线拿到地形/气候/土壤/植被后
-选固定区域高分辨率细化，未实现，见 [gaea-refinement.md](../proposals/map/gaea-refinement.md)。
+[原生金字塔](map/terrain-pyramid.md)在世界构建之外按命令生成。它使用全球地面和气候建立根层排水，
+再逐级生成与验收细档。运行普通世界构建并不自动生成全部河网和细档。
+[独立画布](map/canvas-chain.md)的水文计算与[局部预览](map/region-hydrology.md#4-局部预览)不能代替正式联合版本。
 
 ## 数据流
 
@@ -74,8 +57,8 @@ stellar/planets 参数（astronomy）
       │  luminosity / orbit / tilt / rotation / greenhouse
       ▼
 GeologicalEngine ── terrain_pipeline 七阶段
-      │  冰盖之后、导出之前物化 8K truth，并重采样 200k 网格
-      │  maps/{planet}/terrain/truth.tif + mesh/ + geology/ + display/
+      │  启用全球高程的生成世界物化地面并回采模拟格
+      │  maps/{planet}/terrain/truth.tif + mesh/ + geology/
       ▼
 ClimateEngine ── 写回 mesh 气候字段，并导出 maps/{planet}/climate/
       ▼

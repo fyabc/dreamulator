@@ -26,7 +26,7 @@ design/
 ### 根目录
 
 - `architecture.md` — 项目架构：目录结构、模块职责、核心设计概念（层级架构、分支系统、input/derived 分离、可复现性）
-- `data-model.md` — 世界数据模型入口：四层目录、`world.yaml`/`layers/`/`maps/` 三种职责、地图产物、L0–L3 分辨率阶梯、权威与派生、过期判断、分支与发布
+- `data-model.md` 世界数据模型区分输入、派生、显示精度、原生档位与分支发布。
 - `frontend-3d-viewer.md` — 3D 恒星系可视化器架构（真实比例设计、层级轨道解算、标签去重叠）
 - `roadmap.md` — 开发路线图（Phase 状态、优先级、技术债务）
 - `competitor-analysis.md` — 竞品分析（护城河定位与参考链接）
@@ -47,7 +47,9 @@ design/
 
 `geology/`：
 
-- `geological-pipeline.md` — 地质层生成管线（CVT 网格、板块构造、地形合成、裂谷、封闭盆地湖泊、极地冰盖、truth 与导出）。
+- `geological-pipeline.md` 说明地质构建、地形合成、海平面、湖盆、冰盖和全球高程的导出。
+- `grid-tectonics.md` 说明网格板块、地理锚定、构造演化和边界分类。
+- `tectonic-landforms.md` 说明球面板块与地体、接触段、地貌合成和来源档案。
 - `earth-real-data.md` — 真实地球数据导入（ETOPO1/PB2002/GSHHG/NCEP-GPCP-Beck-SODA 的来源、流程与字段）。
 
 `climate/`：
@@ -66,7 +68,10 @@ design/
 - `display-raster.md` — 地表核心：连续通道场与块状高程求值（truth 物化消费）、卫星配色参考公式与浏览器合成器 parity。
 - `plate-inference.md` — 全球高程图 → 板块边界概率场与分区；模型、特征与输出契约。
 - `region-pack.md` — 区域数据包、局部高度图与 Blender 静帧。
-- `region-hydrology.md` — 区域水文通道：画布 S2 族 + Turc–Pike 径流权重的窗口排水、河湖掩膜与指纹缓存。
+- `region-hydrology.md` 说明逐级验水、联合复算、窗口消费与显式局部预览。
+- `terrain-pyramid.md` 说明原生格、覆盖范围、根版、联合版本和只读窗口。
+- `terrain-refinement.md` 说明保均值样条、谷网侵蚀和模型细节的逐级采用。
+- `terrain-validation.md` 说明全球形态、细化增益、异常和接缝的对照方法。
 - `td-refinement-core.md` — TD 细化几何与条件装配单核心：td-core 权属、Node 桥与 parity numpy、矩形各向同性不变量、标定决定与 manifest 单源。
 - `seamless-explorer.md` — 无缝探索器（CesiumJS 连续尺度渲染）：自定义高程与影像 provider、探索器瓦片 worker 与细化窗、四域相机与命令飞行、地面内容与真实天空、位置信息栏、跨尺度交接与静态限制。
 - `voxel-contract.md` — 体素化契约：共享配方、voxel-core 与 numpy 对偶、VXC1 格式，以及命令行 Minecraft 导出的多端边界。
@@ -105,7 +110,8 @@ design/
 - `history-contract.md` — 历史契约：地形合成读取的板块历史量与一致性校验。
 - `island-catalog.md` — 亚格子岛屿目录：热点链、热管火山省、岛弧与海山；环礁与画布盖印未实施。
 - `orogen-topography.md` — 造山带格子平均语义：设计理由、移交项与已否证方向。
-- `terrain-morphology-gap.md` — 山系形态与地球的差距及地质/画布的分工。
+- `terrain-morphology-gap.md` 区分大陆、陆缘、岛弧、内陆、深海与山系的形态问题。
+- `terrain-grid-independence.md` 定义不依赖模拟网格生成地面的边界和验收。
 - `evolution-mode.md` — 演化模式：以 geography 为演化目标反向规划历史，再正向模拟出当前状态。
 - `plate-evolution-stability.md` — 76 Myr 板块演化稳定性：面积账本、边界网络、裂解/合并与微板块寿命的改造方案（草案）。
 
@@ -122,7 +128,8 @@ design/
 
 `map/`：
 
-- `terrain-truth-model.md` — 高程 truth 与派生数据模型：truth 契约、兼容行为与未完成的升格流程。
+- `terrain-truth-model.md` 区分全球根高程、区域采用和显式编辑。
+- `multiscale-terrain.md` 说明逐级地形、水体约束和多端共用版本的设计。
 - `explorer-astronomy-link.md` — 探索器与天文层联动：真实天空、时间流逝、方案 B1/B2 交接与共享时间等未实现设计。
 - `explorer-ground-content.md` — 探索器地面自然地形内容：生境规则、风摆、多方位贴图等剩余设计与已否证方向。
 - `explorer-tiling.md` — 探索器瓦片化与静态经济性：瓦片级缓存、静态细层托管、TD 瓦片对接与剩余分期。

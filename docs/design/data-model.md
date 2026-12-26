@@ -63,13 +63,14 @@ civilization`。每一层声明自己的输入与输出，构建系统按拓扑�
 maps/<planet>/
 ├── map.yaml
 ├── terrain/
-│   ├── truth.tif                # 有权高程（默认生成世界 8192×4096）
+│   ├── truth.tif                # 全球根高程（默认生成世界 8192×4096）
 │   ├── truth.json               # 来源、编码、哈希与派生清单
-│   └── exchange.png             # 4K 交换高程（原 elevation.png）
+│   └── exchange.png             # 4K 交换高程
 ├── mesh/                        # 仿真网格
 │   └── cvt_mesh.msgpack.gz         # 完整的双精度分列网格档案
 ├── geology/                     # 地质派生
 │   ├── plates.json
+│   ├── tectonics.npz            # 连续构造来源存在时，另有同名 JSON 清单
 │   ├── orogen_contract.json
 │   ├── island_catalog.json
 │   └── terrain_sources.npz
@@ -84,8 +85,9 @@ maps/<planet>/
 ├── refinement/                  # 区域细化仓库
 │   ├── store/                   # 90m / 30m 瓦片仓库
 │   ├── conditioning/            # 各档条件场与 truth 条件
-│   ├── hydrology/               # 区域水文产物
-│   └── terrain-pyramid/         # 原生高程金字塔与清单
+│   ├── local-preview/           # 显式请求的局部水文缓存
+│   └── terrain-pyramid/root/    # current 指向全球根版
+│       └── <根版本>/            # 各根版分别管理候选、联合版本和 windows/ 快照
 └── display/                     # 可选的本机高分辨率展示导出（不发布）
 ```
 
@@ -94,15 +96,16 @@ maps/<planet>/
 | 文件 | 内容 | 权威性 |
 |------|------|--------|
 | `map.yaml` | 行星身份、投影、分辨率、海平面、高程刻度与导入溯源 | 元数据 |
-| `terrain/truth.tif` | 最高可用分辨率的 elevation truth | 生成世界与导入世界的**高程权威** |
+| `terrain/truth.tif` | 生成世界物化的全球高程 | 它是全球根高程，不覆盖已验区域子层。 |
 | `terrain/exchange.png` | 4096×2048 16 位交换高程图 | 由 truth 派生 |
 | `mesh/cvt_mesh.msgpack.gz` | 200k 级 CVT 网格，含逐格高程与气候字段 | 由 truth 采样的模拟载体 |
 | `plates.json` | 板块分组与欧拉极 | 地质层派生 |
 | `climate_monthly.msgpack` | 逐月气候场 | 气候层派生 |
 | `koppen.json`、温度与降水图层 | 气候分类与专题栅格 | 气候层派生 |
-| `terrain_sources.npz` | 区域细化与画布的条件来源 | 地质层派生 |
+| `tectonics.npz` | 连续构造的球面几何、运动与接触段 | 它是地质层的构造档案。 |
+| `terrain_sources.npz` | 可选的地表阶段来源 | 它供诊断和画布条件装配使用。 |
 
-`refinement/` 保存区域细化仓库的瓦片、条件场、区域水文与原生高程金字塔，目录按档位组织；
+`refinement/` 下的模型条件场和推理瓦片按档位使用，原生地形与水文金字塔按根版本管理。
 `display/` 是可选的本地高分辨率展示导出（如 DEM 与彩色图），不参与发布与静态导出。地图与
 球面的卫星观看图由浏览器从 truth 与网格就地合成。
 
@@ -115,7 +118,11 @@ maps/<planet>/
 
 ## 3 分辨率阶梯
 
-不同用途使用不同的分辨率，层与层之间用明确的采样契约连接：
+正式地形与水文使用[原生金字塔](pipelines/map/terrain-pyramid.md)。全球高程 `truth` 与对应的气候生成根版。
+`720m`、`90m` 和 `30m` 逐级整分父格，按需覆盖，不要求整颗星球都细化。只有已验联合版本能提供该范围的正式细档水文。
+模型预览可以单独显示，但不能与另一版河网拼成正式结果。导出窗口只重采样已有内容，不改变原生精度。
+
+下表的 L0 至 L3 是按用途划分的数据产品，不是原生金字塔的档位。尤其不需要先生成整块大陆画布才能请求局部细档。
 
 | 阶梯 | 典型分辨率 | 来源 | 用途 |
 |------|------------|------|------|
@@ -124,9 +131,8 @@ maps/<planet>/
 | L2 画布 | 约 90 m/像素 | 整块大陆的 TD 生成、侵蚀与水文 | 区域查看、高清放大与区域包 |
 | L3 区域细化 | 约 30 m/像素 | Terrain Diffusion 局部细化 | 单区域高清出图与外部工具交换 |
 
-阶梯之间的关系不是简单地「放大」，而是各自的采样契约：L1 从 L0 派生，L2 读取 L0 与
-L1 的条件场并独立生成，L3 读取区域包与 L2 窗口。高精度 truth 让这些派生统一指向同一份
-权威高程，而不是各自选择起点。
+在生成世界中，网格参与地表计算。高程真值写出后，发布网格的高程从真值回采。导入世界保留原图来源。
+画布、独立区域包和浏览器细化成果不能仅凭名义格距成为联合版本，也不直接修改全球真值。
 
 ## 4 权威、来源与过期
 
@@ -195,6 +201,8 @@ API 与静态站共用同一套结果契约：
 | 地图、网格与气候文件的路径、权威与派生 | 本文件 |
 | 投影、高程导入契约、网格序列化与地图 API | [地图系统](pipelines/map/map-system.md) |
 | 地形各阶段、湖盆、冰盖与导出算法 | [地质管线](pipelines/geology/geological-pipeline.md) |
+| 原生坐标、版本、局部覆盖与裁窗 | [原生地形与水文金字塔](pipelines/map/terrain-pyramid.md) |
+| 地面生成和排水核验 | [逐级细化](pipelines/map/terrain-refinement.md)与[区域水文](pipelines/map/region-hydrology.md) |
 | 引擎 DAG、构建反馈与新鲜度 | [世界生成管线](pipelines/world-generation-pipeline.md) |
 | 区域包、区域条件场与 TD 细化的文件格式 | [区域数据包](pipelines/map/region-pack.md) |
 | L1 地表核心、truth 物化与卫星合成 | [地表核心](pipelines/map/display-raster.md) |

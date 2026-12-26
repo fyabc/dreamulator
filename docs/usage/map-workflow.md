@@ -5,6 +5,9 @@
 [geological-pipeline.md](../design/pipelines/geology/geological-pipeline.md)（管线）与
 [map-system.md](../design/pipelines/map/map-system.md)（系统架构）；本文不复述。
 
+**需要在多张地图上复用同一条河时**，请按[全球金字塔制图](cli.md#从全球金字塔制图)先构建并核验地形和水文，再导出各个窗口。
+区域地图中的模型细化用于查看局部地貌，保存到浏览器不等于发布联合版本。增加导出像素数也不会生成更细的水路。
+
 > **相关文档**：[地图系统架构](../design/pipelines/map/map-system.md) ·
 > [文明地图使用指南](civmap-guide.md) · [地形微调诊断](../worldbuilding/terrain_tuning_guide.md)
 

@@ -118,6 +118,9 @@ float32 月径流数组。源场分别为米值高程、地表年均温、月温
 
 ## 7. 区域构建模式
 
+本节只说明独立区域包。需要跨画幅一致的地形和水路时，应读取[已验的金字塔窗口](terrain-pyramid.md)，
+不在包内重新汇流。以下路由与水面文件仅在 `hydrology` 模式或显式启用 `--local-preview` 时生成。
+
 `media/terrain_refine.py` 编排 `redraw`、`blend` 与 `hydrology` 三个模式。
 `media/terrain_blend.py` 定义模式枚举、可信频带替换、海岸衰减和显式洼地深度上限。
 输出网格为输入包网格的两倍。原图使用导入器的按海陆类别重采样，避免海底参与陆地平均。
@@ -153,9 +156,9 @@ float32 月径流数组。源场分别为米值高程、地表年均温、月温
 输出清单的 `hydrology_routing` 记录方案 `two-ring-constrained-v1`、平地准备方式、
 原接收边几何，以及候选长边、交叉拒绝与采用长边的数量。高程生成与供体缓存身份沿用第 7 节的契约。
 
-该接入只用于最终区域水文。长边跳过的格子仍各自贡献本地产水，但过境水不计作该格的
+该接入只用于包内水文。长边跳过的格子仍各自贡献本地产水，但过境水不计作该格的
 汇水面积；逐格侵蚀与画布外存接入各自验收。完整区域对照入口为
-`scripts/media/compare_region_river_routing.py`，它复用已保存的供体并重建正式水文链。
+`scripts/media/compare_region_river_routing.py`，它复用已保存的供体并重建包内水文。
 
 ## 8. Blender 静帧
 

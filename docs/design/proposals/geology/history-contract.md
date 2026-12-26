@@ -141,7 +141,7 @@ subduction_polarities:
 构造演化按所处年代查询，地形、海沟和岛弧按当代查询；板块旋转保留稳定编号，裂解后的父子关系由后续历史来源提供。
 同一板块对在重叠年代声明相反下插方向时，读取即报冲突；声明与已有造山侧别覆盖冲突时同样报错。
 当代声明未命中有效俯冲接触时提示来源适用范围。缺省近似的来源类别与明确声明分别导出，
-接口及地壳准备时点见 [地质管线 6.1](../../pipelines/geology/geological-pipeline.md#61-历史契约汇聚边界段orogen_contractpy)。
+接口及地壳准备时点见 [地质管线 6.1](../../pipelines/geology/grid-tectonics.md#61-历史契约汇聚边界段orogen_contractpy)。
 
 ### 3.5 一致性校验
 

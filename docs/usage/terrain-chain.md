@@ -3,12 +3,8 @@
 要让不同画幅使用同一地形与河网，请按[全球金字塔制图示例](cli.md#从全球金字塔制图)导出只读快照。
 本文的独立区域包用于局部预览，不会写回全球金字塔。下文涉及的包内水文产物都需要显式请求。
 
-从世界数据到高清地图/视频素材的主链。地形细节由 terrain-diffusion
-模型生成（90 m 地貌），水系由本库的排水算法提取（树状河网 + 内流湖），
-渲染支持输出制图与 Blender 素材。**Gaea 2 手动 GUI 构建是本链第②步的
-手动替代**（见 [gaea-video-chain.md](gaea-video-chain.md)）；引擎 DEM
-的 SPL 程序化侵蚀替代路径已退役（2026-11-08：平滑网格上 D8 接收器退化为平行梳齿河网、且无 90 m 地貌细节）；TD 为唯一构建方法，见 cli.md 与
-[knowledge/cartography/](../knowledge/cartography/README.md)。
+独立区域包可以用 Terrain Diffusion 生成局部地貌，并为制图和 Blender 提供输入。
+若需要在外部工具中手动处理地面，见 [Gaea 工作流](gaea-video-chain.md)。外部结果不会自动成为全局高程或已验水路。
 
 ## 准备
 
