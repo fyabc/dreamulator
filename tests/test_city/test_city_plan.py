@@ -8,7 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from shapely.geometry import LineString
+from shapely import STRtree
+from shapely.geometry import LineString, Polygon
 
 from dreamulator.city import plan as city_plan
 from dreamulator.city.city_hydrology import (
@@ -241,6 +242,7 @@ def test_generate_city_plan_synthetic_is_deterministic() -> None:
     assert plan_a["checks"]["passed"] is True
     assert plan_a["checks"]["violations"] == []
     assert all(count == 0 for count in plan_a["checks"]["invariants"].values())
+    assert plan_a["checks"]["invariants"]["building_on_street"] == 0
     assert plan_a["checks"]["block_count"] > 0
     assert 0 < plan_a["checks"]["building_count"] <= plan_a["checks"]["parcel_count"]
     assert plan_a["checks"]["landmark_count"] >= 1
@@ -306,6 +308,85 @@ def test_generate_city_plan_synthetic_is_deterministic() -> None:
         plan_more_commercial["recipe"]["land_use"]["share"]["commercial"]
         > plan_a["recipe"]["land_use"]["share"]["commercial"]
     )
+
+
+def test_rural_connector_uses_a_clear_lane_end_and_preserves_buildings() -> None:
+    # The direct route from the centre cuts through a house. The left
+    # exit misses a second house with its centreline but not its roadbed.
+    streets = [
+        {"class": "main", "points": [[-40, 0], [40, 0]], "width_m": 8},
+        {
+            "class": "street",
+            "points": [[-20, 30], [20, 30]],
+            "width_m": 6,
+            "village": True,
+            "village_id": "hamlet",
+        },
+    ]
+    buildings = [
+        {"footprint": [[-6, 12], [6, 12], [6, 24], [-6, 24]]},
+        {"footprint": [[-18, 10], [-10, 10], [-10, 21], [-18, 21]]},
+    ]
+    original = json.dumps(buildings)
+    city_plan._clear_streets(buildings, streets, 6)
+    assert json.dumps(buildings) == original
+    assert len(streets) == 3
+    assert streets[-1]["rural_connector"]
+    assert streets[-1]["points"] == [[20, 30], [20, 0]]
+
+
+def test_unreachable_lane_does_not_force_a_road_through_a_house() -> None:
+    streets = [
+        {"class": "main", "points": [[-40, 0], [40, 0]], "width_m": 8},
+        {
+            "class": "street",
+            "points": [[-10, 30], [10, 30]],
+            "width_m": 6,
+            "village": True,
+            "village_id": "hamlet",
+        },
+    ]
+    buildings = [{"footprint": [[-20, 8], [20, 8], [20, 20], [-20, 20]]}]
+    city_plan._clear_streets(buildings, streets, 6)
+    assert len(streets) == 2
+    assert len(buildings) == 1
+
+
+def test_fixed_street_reserves_round_end_and_joins_after_coordinate_rounding() -> None:
+    streets = [{"class": "collector", "width_m": 10, "points": [[0, 0], [20, 0], [20, 20]]}]
+    buildings = [
+        {"id": "end", "footprint": [[-12, 1], [-3, 1], [-3, 10], [-12, 10]]},
+        {"id": "bend", "footprint": [[22, -2], [31, -2], [31, -10], [22, -10]]},
+        {"id": "covered", "footprint": [[4, -2], [10, -2], [10, 2], [4, 2]]},
+        {"id": "touch", "footprint": [[4, 5], [9, 5], [9, 9], [4, 9]]},
+    ]
+    before = STRtree([Polygon(b["footprint"]) for b in buildings])
+    conflicts = city_plan._street_conflicts(before, streets)
+    assert set(conflicts) == {0, 1, 2}
+    city_plan._clear_streets(buildings, streets, 10)
+    assert [b["id"] for b in buildings] == ["end", "bend", "touch"]
+    assert Polygon(buildings[-1]["footprint"]).area == 20
+    for building in buildings:
+        outline = Polygon(building["footprint"])
+        assert outline.is_valid and outline.area > 1
+        assert outline.distance(LineString(streets[0]["points"])) >= 5
+
+
+def test_cut_building_keeps_largest_component_and_counts_once_per_building() -> None:
+    streets = [
+        {"class": "street", "width_m": 4, "points": [[4, -10], [4, 20]]},
+        {"class": "street", "width_m": 4, "points": [[-5, 2], [25, 2]]},
+    ]
+    buildings = [{"id": "shop", "footprint": [[0, 0], [20, 0], [20, 10], [0, 10]]}]
+    index = STRtree([Polygon(buildings[0]["footprint"])])
+    conflicts = city_plan._street_conflicts(index, streets)
+    assert len(conflicts) == 1
+    assert len(conflicts[0]) == 2
+    city_plan._clear_streets(buildings, streets, 4)
+    assert buildings[0]["id"] == "shop"
+    poly = Polygon(buildings[0]["footprint"])
+    assert poly.bounds[0] > 6 and poly.bounds[1] > 4
+    assert poly.area > 80
 
 
 def test_city_streets_stop_at_river_banks() -> None:

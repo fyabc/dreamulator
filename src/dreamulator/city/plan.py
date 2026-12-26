@@ -426,24 +426,23 @@ def _plan_villages(
     street_width_m: float,
     seed: int,
     rural_transition: float = 0.85,
-) -> tuple[list[VillageCluster], list[LineString]]:
+) -> list[VillageCluster]:
     """Place small villages along radial roads and in farmland (peri-urban ribbon).
 
     Peri-urban research describes ribbon development along radial transport
     axes plus scattered farming villages.  Each radial arterial gets at most
-    one village offset to one side inside farmland, connected by a short
-    perpendicular access lane; remaining villages are interior farmland
-    hamlets with short lanes where a nearby arterial is available.
+    one village offset to one side inside farmland. Route access lanes only
+    once all village and city footprints are available.
     """
     farm_polys = [poly for _, poly in surroundings.farmland]
     if not farm_polys:
-        return [], []
+        return []
     farm_union = unary_union(farm_polys)
     inset = farm_union.buffer(-32.0)
     if inset.is_empty:
         inset = farm_union.buffer(-12.0)
     if inset.is_empty:
-        return [], []
+        return []
     road_lines = [
         LineString(road.points) for road in roads if len(getattr(road, "points", [])) >= 2
     ]
@@ -456,7 +455,6 @@ def _plan_villages(
     offset_m = max(58.0, street_width_m * 5.5)
     chosen: list[tuple[float, float]] = []
     clusters: list[VillageCluster] = []
-    connectors: list[LineString] = []
     target = max(
         0,
         min(
@@ -472,7 +470,7 @@ def _plan_villages(
             continue
         step = 60.0
         positions = np.arange(step * 0.5, length, step)
-        candidates: list[tuple[float, float, float, float, float]] = []
+        candidates: list[tuple[float, float, float]] = []
         for position in positions.tolist():
             road_pt = line.interpolate(position)
             env_d = float(envelope.distance(road_pt))
@@ -492,20 +490,17 @@ def _plan_villages(
                     continue
                 if any(math.hypot(cx - px, cy - py) < min_sep for px, py in chosen):
                     continue
-                candidates.append((cx, cy, tangent, float(road_pt.x), float(road_pt.y)))
+                candidates.append((cx, cy, tangent))
         if not candidates:
             continue
         pick = candidates[int(rng.integers(0, len(candidates)))]
-        cx, cy, angle, road_x, road_y = pick
+        cx, cy, angle = pick
         vid = f"village_{len(clusters):02d}"
         cluster = _make_village_cluster(
             vid, cx, cy, angle, rng, street_width_m=street_width_m, size_bias=0.12
         )
         chosen.append((cx, cy))
         clusters.append(cluster)
-        if math.hypot(cx - road_x, cy - road_y) > 6.0:
-            connectors.append(LineString([(cx, cy), (road_x, road_y)]))
-
     # Fill the remainder with interior farmland hamlets not tied to an arterial.
     if len(clusters) < target:
         sample_count = 220
@@ -533,14 +528,96 @@ def _plan_villages(
             )
             chosen.append((cx, cy))
             clusters.append(cluster)
-            if road_lines:
-                nearest = min(road_lines, key=lambda line: float(line.distance(point)))
-                road_dist = float(nearest.distance(point))
-                if road_dist <= 360.0:
-                    t = float(nearest.project(point))
-                    road_pt = nearest.interpolate(t)
-                    connectors.append(LineString([(cx, cy), (float(road_pt.x), float(road_pt.y))]))
-    return clusters, connectors
+    return clusters
+
+
+def _connect_villages(
+    streets: list[dict[str, Any]], footprints: shapely.STRtree, width_m: float
+) -> None:
+    """Connect lane ends to the nearest clear street within the rural access radius."""
+    roads = [LineString(s["points"]) for s in streets if not s.get("village")]
+    arterials = [LineString(s["points"]) for s in streets if s["class"] == "main"]
+    if not arterials:
+        return
+    access_radius_m = 360.0
+    network = shapely.STRtree(roads)
+    lanes = [s for s in streets if s.get("village_id")]
+    for lane in lanes:
+        centerline = LineString(lane["points"])
+        center = centerline.interpolate(0.5, normalized=True)
+        if all(road.distance(center) > access_radius_m for road in arterials):
+            continue
+        if network.query(centerline, predicate="intersects").size:
+            continue
+        candidates = []
+        for xy in lane["points"][0], lane["points"][-1]:
+            start = Point(xy)
+            for index in network.query(start, predicate="dwithin", distance=access_radius_m):
+                road = roads[index]
+                end = road.interpolate(road.project(start))
+                points = _round_ring([tuple(xy), (end.x, end.y)])
+                candidates.append((start.distance(end), points))
+        for _, points in sorted(candidates):
+            if footprints.query(LineString(points), predicate="dwithin", distance=width_m / 2).size:
+                continue
+            streets.append(
+                {
+                    "class": "street",
+                    "width_m": width_m,
+                    "points": points,
+                    "village": True,
+                    "rural_connector": True,
+                }
+            )
+            break
+
+
+def _street_conflicts(
+    footprints: shapely.STRtree, streets: list[dict[str, Any]]
+) -> dict[int, list[tuple[LineString, float]]]:
+    """Test complete footprints against the round ends and joins of exported streets."""
+    conflicts: dict[int, list[tuple[LineString, float]]] = defaultdict(list)
+    for street in streets:
+        line = LineString(street["points"])
+        radius = float(street["width_m"]) / 2
+        # Boundary contact alone is allowed. The tolerance is in metres.
+        for index in footprints.query(line, predicate="dwithin", distance=radius - 1e-8):
+            conflicts[int(index)].append((line, radius))
+    return conflicts
+
+
+def _clear_streets(
+    buildings: list[dict[str, Any]], streets: list[dict[str, Any]], width_m: float
+) -> None:
+    """Route optional links first, then reserve the fixed roadbeds before sampling heights."""
+    footprints = shapely.STRtree([Polygon(b["footprint"]) for b in buildings])
+    _connect_villages(streets, footprints, width_m)
+    conflicts = _street_conflicts(footprints, streets)
+    skipped = set()
+    for index, hits in conflicts.items():
+        # Compensate for the inward chord error of a polygonal buffer and
+        # the maximum displacement when rounding vertices to the 0.1 m grid.
+        quad_segs = 16
+        clearance = math.sqrt(2) * 0.05
+        corridors = [
+            line.buffer(
+                (radius + clearance) / math.cos(math.pi / (4 * quad_segs)), quad_segs=quad_segs
+            )
+            for line, radius in hits
+        ]
+        remaining = shapely.make_valid(footprints.geometries[index]).difference(
+            unary_union(corridors)
+        )
+        parts = _polys(shapely.set_precision(remaining, 0.1))
+        # The city format stores one exterior per building and cannot encode a hole.
+        viable = [p for p in parts if p.area > 1.0 and not p.interiors]
+        if viable:
+            largest = max(viable, key=lambda p: p.area)
+            buildings[index]["footprint"] = _round_ring(_polygon_ring(largest))
+        else:
+            skipped.add(index)
+    if skipped:
+        buildings[:] = [b for i, b in enumerate(buildings) if i not in skipped]
 
 
 def _pixel_is_water(
@@ -956,6 +1033,7 @@ def _plan_invariant_counts(
         rp = poly.representative_point()
         parcel_reps.append((parcel, float(rp.x), float(rp.y)))
     building_reps: list[tuple[dict[str, Any], float, float]] = []
+    footprints: list[Polygon] = []
     for building in buildings:
         parcel_poly = parcel_polys.get(str(building.get("parcel_id")))
         try:
@@ -965,11 +1043,13 @@ def _plan_invariant_counts(
         if parcel_poly is None or foot.is_empty:
             counts["building_outside_parcel"] += 1
             continue
+        footprints.append(foot)
         rp = foot.representative_point()
         if not parcel_poly.covers(rp) or foot.area > parcel_poly.area + 1.0:
             counts["building_outside_parcel"] += 1
         building_reps.append((building, float(rp.x), float(rp.y)))
 
+    counts["building_on_street"] = len(_street_conflicts(shapely.STRtree(footprints), streets))
     if parcel_reps:
         px = np.asarray([x + anchor_x for _, x, _ in parcel_reps], dtype=np.float64)
         py = np.asarray([y + anchor_y for _, _, y in parcel_reps], dtype=np.float64)
@@ -1835,7 +1915,7 @@ def generate_city_plan(
                     }
                 )
 
-    village_clusters, village_connectors = _plan_villages(
+    village_clusters = _plan_villages(
         surroundings,
         growth.envelope,
         roads,
@@ -1869,15 +1949,6 @@ def generate_city_plan(
                 "area_m2": _round_num(cluster.area_m2, 1),
             }
         )
-    for connector in village_connectors:
-        street_pairs.append(
-            (
-                connector,
-                "street",
-                {"village": True, "rural_connector": True},
-            )
-        )
-
     class_widths = {
         "main": _round_num(main_street_width_m, 1),
         "collector": _round_num(collector_street_width_m, 1),
@@ -1894,6 +1965,25 @@ def generate_city_plan(
             }
             entry.update(meta)
             streets_out.append(entry)
+
+    _clear_streets(buildings_out, streets_out, class_widths["street"])
+    # A clipped building keeps its ID and parcel. Sync dependent records
+    # even when no viable footprint remains.
+    village_counts: dict[str, int] = defaultdict(int)
+    for building in buildings_out:
+        if "village_id" in building:
+            village_counts[building["village_id"]] += 1
+    for village in villages_out:
+        village["building_count"] = village_counts[village["id"]]
+    if public_parcel_id is not None:
+        public = next((b for b in buildings_out if b["parcel_id"] == public_parcel_id), None)
+        if public is None:
+            landmarks = [lm for lm in landmarks if lm["parcel_id"] != public_parcel_id]
+            public_parcel_id = None
+        else:
+            for landmark in landmarks:
+                if landmark["parcel_id"] == public_parcel_id:
+                    landmark["polygon"] = public["footprint"]
 
     if buildings_out:
         bx = np.asarray(

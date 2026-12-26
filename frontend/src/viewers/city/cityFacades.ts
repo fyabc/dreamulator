@@ -116,14 +116,42 @@ vec3 cityTile(sampler2D atlas, vec2 tile, vec2 uv, float size, float offset) {
     return textureLod(atlas, vec2(texel.x / 768., 1. - texel.y / 512.), 0.).rgb;
 }
 
-vec3 citySurface(sampler2D atlas, vec3 face, vec4 dims, vec3 tone, float night, float ground) {
+// One virtual room per bay. Reconstruct the local axes from the gradients
+// of the continuous facade coordinates, including the bay aspect ratio.
+vec3 cityRoom(vec3 glass, vec2 uv, vec3 eye, vec3 dx, vec3 dy, vec2 sx, vec2 sy, float variant) {
+    vec3 u = dx * sy.y - dy * sx.y;
+    vec3 v = dy * sx.x - dx * sy.x;
+    vec3 ray = normalize(eye);
+    float facing = abs(dot(ray, normalize(cross(dx, dy))));
+    vec2 slope = vec2(dot(ray, u) * dot(v,v) / max(dot(u,u), 1.e-20), dot(ray, v))
+               / (max(facing, .16) * max(length(v), 1.e-10));
+    vec2 edge = mix(uv, 1. - uv, step(vec2(0.), slope)) / max(abs(slope), vec2(.0001));
+    float back = .48 + .28 * variant;
+    float depth = min(back, min(edge.x, edge.y));
+    vec2 hit = clamp(uv + slope * depth, 0., 1.);
+    float side = step(edge.x, edge.y);
+    float panel = mix(.60, .95, hit.y);
+    float wall = mix(mix(.58, 1.12, hit.y), panel, side);
+    float rear = smoothstep(back - .025, back, depth);
+    float trim = 1. - .36 * smoothstep(.31, .33, abs(hit.x - .5));
+    float light = mix(wall, (.96 + .32 * hit.y) * trim, rear);
+    light *= 1. - .34 * depth / back;
+    // A grazing view sees primarily reflected sky. Keep the original
+    // illumination mask and cap the contribution of luminous rooms.
+    vec3 room = glass * light * mix(vec3(.87,.97,1.), vec3(1.15,1.,.84), variant);
+    return mix(glass * 1.16, room, smoothstep(.12, .65, facing));
+}
+
+vec3 citySurface(sampler2D atlas, vec3 face, vec4 dims, vec3 tone, float night, float ground, vec3 eye) {
     float side = floor(face.z + .5);
     bool roof = side > 3.5;
     bool flatRoof = side == 4.;
     vec2 count = roof ? vec2(dims.x, flatRoof ? dims.y : ceil(dims.y * .5))
                       : vec2(mod(side, 2.) < .5 ? dims.x : dims.y, dims.z);
     vec2 coord = face.xy * count;
-    vec2 footprint = fwidth(coord);
+    vec2 sx = dFdx(coord), sy = dFdy(coord);
+    vec3 dx = dFdx(eye), dy = dFdy(eye);
+    vec2 footprint = abs(sx) + abs(sy);
     float px = 1.0 / max(0.0001, max(footprint.x, footprint.y));
     // The far view uses only material colour and the geometric silhouette.
     if (px < 1.6) return tone * (roof ? .92 : .81);
@@ -156,6 +184,11 @@ vec3 citySurface(sampler2D atlas, vec3 face, vec4 dims, vec3 tone, float night, 
     vec3 painted = mix(tone, vec3(.93,.91,.85), mask.b) * mask.r;
     float lit = step(.72, fract(dot(cell, vec2(.71,.37)) + seed * .17 + side * .43));
     vec3 glass = mix(vec3(.32,.46,.56), vec3(1.,.74,.38), night * lit);
+    if (!roof && !door && px > 42. && mask.g > 0.) {
+        float variant = fract(seed * .73 + dot(cell, vec2(.39, .51)));
+        vec3 room = cityRoom(glass, uv, eye, dx, dy, sx, sy, variant);
+        glass = mix(glass, room, smoothstep(42., 85., px));
+    }
     painted += glass * mask.g * (1. + 3. * night * lit);
     if (roof) {
         vec2 edge = min(coord, count - coord);

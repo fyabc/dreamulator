@@ -965,6 +965,8 @@ dreamulator city build demo --settlement civ/settlement/050088 --profile planned
 由道路围合面片自然得到的街块、地块与建筑占地（每栋建筑记录由样条曲面求得的底面高程），
 城市包络外按坡度与水系生成的自然绿地与农田背景、外圈低密度城乡过渡带与农田间的小型低层
 村庄，以及配方、瓦片和水文引用与内容哈希。可用 `city render` 读取预览文件出图。
+检查结果中的 `checks.invariants.building_on_street` 表示建筑轮廓侵入道路的楼数。
+同一栋楼占用多条道路只计一次。此项大于零时，城市计划无法通过几何检查。
 网页城市视图和探索器读取已有城市计划，API 与静态导出均跳过标记为本地预览的文件。接口与限制见
 [文明层管线第 8 节](../design/pipelines/civilization/civilization-pipeline.md#8-城市街区计划city-plan-v1)。
 

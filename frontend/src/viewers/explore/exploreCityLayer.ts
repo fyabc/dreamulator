@@ -6,8 +6,9 @@ import {
 } from 'cesium'
 import type { CityPlan } from '../../api/city'
 import { buildingBatches, describeBuildings } from '../city/cityBuildings'
+import { nearbyCanopies } from '../city/cityCanopies'
 import { renderCityGround } from '../city/cityMapRenderer'
-import { createBuildingAppearance, makeBuildingChunk } from './exploreBuildings'
+import { createBuildingAppearance, makeBuildingChunk, makeCanopies } from './exploreBuildings'
 import type { CityOccupancy } from './cityGround'
 import type { ExploreTileClient } from './exploreTileClient'
 
@@ -88,17 +89,31 @@ export function createExploreCityLayer(
   // One worker round trip for all centres and corners. Keep the current
   // primitive until a changed terrain field actually requires replacement.
   const points = new Float64Array(poses.length * 10)
-  poses.forEach(({ cx, cy, angle, length, width }, index) => {
-    const ca = Math.cos(angle), sa = Math.sin(angle)
+  poses.forEach(({ cx, cy, corners }, index) => {
     const offset = index * 10
     points.set(localMetersToLonLat(anchor, cx, cy, radiusKm), offset)
     for (let i = 0; i < 4; i++) {
-      const x = i & 1 ? length / 2 : -length / 2
-      const y = i & 2 ? width / 2 : -width / 2
-      points.set(localMetersToLonLat(anchor, cx + ca * x - sa * y, cy + sa * x + ca * y, radiusKm), offset + 2 + i * 2)
+      points.set(localMetersToLonLat(anchor, ...corners[i], radiusKm), offset + 2 + i * 2)
     }
   })
   let previous: Float32Array | undefined
+  const query = nearbyCanopies(poses)
+  let canopies: Primitive | undefined
+  const stopCanopies = scene.preUpdate.addEventListener(() => {
+    if (!previous || disposed) return
+    const { longitude, latitude, height } = scene.camera.positionCartographic
+    const delta = longitude - anchor.lon * Math.PI / 180
+    const meanLat = (latitude + anchor.lat * Math.PI / 180) / 2
+    const x = Math.atan2(Math.sin(delta), Math.cos(delta)) * Math.cos(meanLat) * radiusKm * 1000
+    const y = (latitude - anchor.lat * Math.PI / 180) * radiusKm * 1000
+    const batch = query(x, y, height, previous)
+    if (!batch) return
+    if (canopies) scene.primitives.remove(canopies)
+    canopies = batch.length ? scene.primitives.add(new Primitive({
+      ...makeCanopies(batch, points, previous, ellipsoid),
+      asynchronous: false, allowPicking: false, compressVertices: false,
+    })) : undefined
+  })
   let revision = 0
   const placeBuildings = (samples?: Float32Array) => {
     if (disposed || scene.isDestroyed()) return
@@ -140,11 +155,13 @@ export function createExploreCityLayer(
       disposed = true
       if (reAddTimer !== null) window.clearTimeout(reAddTimer)
       unsubscribe()
+      stopCanopies()
       if (imageryLayer && !viewer.isDestroyed() && viewer.imageryLayers.contains(imageryLayer)) {
         viewer.imageryLayers.remove(imageryLayer, true)
       }
       imageryLayer = null
       if (!scene.isDestroyed()) {
+        if (canopies) scene.primitives.remove(canopies)
         for (const primitive of primitives) scene.primitives.remove(primitive)
       }
       appearance.material.destroy()

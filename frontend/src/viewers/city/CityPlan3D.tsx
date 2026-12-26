@@ -11,10 +11,24 @@ import {
   squareBounds,
 } from './cityMapRenderer'
 import { BUILDING_SHELLS, buildingBatches, describeBuildings, type CityBuildingPose } from './cityBuildings'
+import { CANOPY_GLSL, nearbyCanopies, packCanopies, type Canopy } from './cityCanopies'
 import { CITY_SURFACE_GLSL, createCityAtlas } from './cityFacades'
 
+// The colour and shadow passes use exactly the same footprint. The
+// ridge lies halfway along each end wall, just as on the globe.
+function fitFootprint(vertex: string) {
+  return `
+    attribute vec4 aLower;
+    attribute vec4 aUpper;
+  ` + vertex.replace('#include <begin_vertex>', `
+    vec2 lower = mix(aLower.xy, aLower.zw, position.x + .5);
+    vec2 upper = mix(aUpper.xy, aUpper.zw, position.x + .5);
+    vec3 transformed = vec3(mix(lower, upper, position.y + .5), position.z);
+  `)
+}
+
 function buildingMaterial(atlas: THREE.CanvasTexture) {
-  const material = new THREE.MeshLambertMaterial()
+  const material = new THREE.MeshLambertMaterial({ flatShading: true })
   material.onBeforeCompile = shader => {
     shader.uniforms.cityAtlas = { value: atlas }
     shader.vertexShader = `
@@ -31,6 +45,7 @@ function buildingMaterial(atlas: THREE.CanvasTexture) {
       vCityTint = aCityFace.z > 3.5 ? aRoof : aWall;
       vCityDims = aCityDims;
     `)
+    shader.vertexShader = fitFootprint(shader.vertexShader)
     shader.fragmentShader = `
       uniform sampler2D cityAtlas;
       varying vec3 vCityFace;
@@ -38,7 +53,7 @@ function buildingMaterial(atlas: THREE.CanvasTexture) {
       varying vec4 vCityDims;
       ${CITY_SURFACE_GLSL}
     ` + shader.fragmentShader.replace('#include <color_fragment>', `
-      vec3 facade = citySurface(cityAtlas, vCityFace, vCityDims, vCityTint, 0., 0.);
+      vec3 facade = citySurface(cityAtlas, vCityFace, vCityDims, vCityTint, 0., 0., -vViewPosition);
       diffuseColor.rgb = mix(pow((facade + .055) / 1.055, vec3(2.4)), facade / 12.92,
         lessThanEqual(facade, vec3(.04045)));
     `)
@@ -53,6 +68,10 @@ function instances(poses: CityBuildingPose[], material: THREE.Material, centerX:
   geometry.setAttribute('aCityFace', new THREE.Float32BufferAttribute(shell.faces.flat(), 3))
   geometry.setIndex(shell.indices)
   geometry.computeVertexNormals()
+  const lower = new Float32Array(poses.length * 4)
+  const upper = new Float32Array(poses.length * 4)
+  geometry.setAttribute('aLower', new THREE.InstancedBufferAttribute(lower, 4))
+  geometry.setAttribute('aUpper', new THREE.InstancedBufferAttribute(upper, 4))
   const wall = new Uint8Array(poses.length * 3)
   const roof = new Uint8Array(poses.length * 3)
   const dims = new Float32Array(poses.length * 4)
@@ -66,8 +85,14 @@ function instances(poses: CityBuildingPose[], material: THREE.Material, centerX:
   const dummy = new THREE.Object3D()
   poses.forEach((pose, i) => {
     dummy.position.set(pose.cx - centerX, pose.cy - centerY, 0)
-    dummy.rotation.z = pose.angle
-    dummy.scale.set(pose.length, pose.width, pose.height)
+    // Normalize to the instance box so Three's frustum bounds stay valid.
+    const [a, b, c, d] = pose.corners
+    const size = 2 * Math.max(...pose.corners.map(([x, y]) => Math.max(Math.abs(x - pose.cx), Math.abs(y - pose.cy))))
+    const x = (p: typeof a) => (p[0] - pose.cx) / size
+    const y = (p: typeof a) => (p[1] - pose.cy) / size
+    lower.set([x(a), y(a), x(b), y(b)], 4 * i)
+    upper.set([x(d), y(d), x(c), y(c)], 4 * i)
+    dummy.scale.set(size, size, pose.height)
     dummy.updateMatrix()
     mesh.setMatrixAt(i, dummy.matrix)
     wall.set(pose.wallColor, i * 3)
@@ -75,6 +100,25 @@ function instances(poses: CityBuildingPose[], material: THREE.Material, centerX:
     dims.set(pose.layout, i * 4)
   })
   return mesh
+}
+
+function canopyGeometry(batch: Canopy[], poses: CityBuildingPose[], centerX: number, centerY: number) {
+  const { positions, offsets, colors, indices } = packCanopies(batch, ({ index }) => {
+    const { cx, cy } = poses[index]
+    return (e, n, z) => [cx - centerX + e, z, centerY - cy - n]
+  })
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('offset', new THREE.BufferAttribute(offsets, 3))
+  const tint = new THREE.Color()
+  const linear = new Float32Array(colors.length)
+  for (let i = 0; i < colors.length; i += 24) {
+    tint.setRGB(colors[i] / 255, colors[i + 1] / 255, colors[i + 2] / 255, THREE.SRGBColorSpace)
+    for (let j = i; j < i + 24; j += 3) tint.toArray(linear, j)
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(linear, 3))
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1))
+  return geometry
 }
 
 export default function CityPlan3D({ plan, className }: { plan: CityPlan; className?: string }) {
@@ -153,6 +197,8 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
     atlas.generateMipmaps = false
     atlas.minFilter = THREE.LinearFilter
     const material = buildingMaterial(atlas)
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
+    depth.onBeforeCompile = shader => { shader.vertexShader = fitFootprint(shader.vertexShader) }
     for (const batch of buildingBatches(buildings, 1024)) {
       const groups = new Map<CityBuildingPose['roof'], CityBuildingPose[]>()
       for (const index of batch) {
@@ -161,8 +207,26 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
         if (group) group.push(pose)
         else groups.set(pose.roof, [pose])
       }
-      for (const group of groups.values()) scene.add(instances(group, material, centerX, centerY))
+      for (const group of groups.values()) {
+        const mesh = instances(group, material, centerX, centerY)
+        mesh.customDepthMaterial = depth
+        scene.add(mesh)
+      }
     }
+
+    const query = nearbyCanopies(buildings)
+    const awning = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+    awning.onBeforeCompile = shader => {
+      shader.vertexShader = `attribute vec3 offset; ${CANOPY_GLSL}
+` + shader.vertexShader.replace(
+        '#include <begin_vertex>', `
+          vec3 anchor = (modelViewMatrix * vec4(position - offset, 1.)).xyz;
+          vec3 transformed = position - offset * canopyRetraction(anchor);
+        `)
+    }
+    const canopies = new THREE.Mesh(new THREE.BufferGeometry(), awning)
+    canopies.receiveShadow = true
+    scene.add(canopies)
 
     const resize = () => {
       const width = Math.max(container.clientWidth, 1)
@@ -178,6 +242,15 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
     let frame = 0
     const animate = () => {
       controls.update()
+      const { x, y, z } = camera.position
+      const batch = query(centerX + x, centerY - z, y)
+      if (batch) {
+        canopies.visible = batch.length > 0
+        if (canopies.visible) {
+          canopies.geometry.dispose()
+          canopies.geometry = canopyGeometry(batch, buildings, centerX, centerY)
+        }
+      }
       renderer.render(scene, camera)
       frame = requestAnimationFrame(animate)
     }
@@ -187,6 +260,8 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
       cancelAnimationFrame(frame)
       observer.disconnect()
       controls.dispose()
+      depth.dispose()
+      awning.dispose()
       atlas.dispose()
       material.dispose()
       mapTexture.dispose()

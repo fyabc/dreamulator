@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Ellipsoid } from 'cesium'
 import type { CityBuilding, CityPlan } from '../../api/city'
 import { makeBuildingChunk } from '../explore/exploreBuildings'
+import { nearbyCanopies, packCanopies } from './cityCanopies'
 import { BUILDING_SHELLS, buildingBatches, describeBuildings } from './cityBuildings'
 
 const house: CityBuilding = {
@@ -33,6 +34,65 @@ describe('shared building appearance', () => {
     expect(c.layout[3] % 4).toBe(3)
     expect(b.roof).toBe('shed')
     expect(b.baseElevation).toBe(33)
+  })
+
+  it('keeps the original street corners of a skewed, almost square footprint in both renderers', () => {
+    const footprint: CityBuilding['footprint'] = [[8, 0], [-2, .5], [-.2, 11.8], [9.6, 10.2]]
+    const input = plan({ ...house, footprint })
+    const [pose] = describeBuildings(input, 'plan')
+    expect(pose.corners).toEqual(expect.arrayContaining(footprint))
+    const globe = describeBuildings(input, 'explorer')
+    const instance = makeBuildingChunk([0], globe, new Float64Array(10), undefined, Ellipsoid.WGS84)
+    const positions = instance.geometry.attributes.position!.values
+    const shell = BUILDING_SHELLS[pose.roof]
+    for (let i = 0; i < 4; i++) {
+      const offset = 3 * shell.faces.findIndex(face => face[2] === i)
+      expect(positions[offset + 1] + pose.cx).toBeCloseTo(pose.corners[i][0])
+      expect(positions[offset + 2] + pose.cy).toBeCloseTo(pose.corners[i][1])
+    }
+  })
+
+  it('retains triangular lots and clips small ears without expanding the footprint', () => {
+    const [tri, clipped] = describeBuildings(plan(
+      { ...house, footprint: [[0, 0], [6, 0], [0, 8], [0, 0]] },
+      { ...house, footprint: [[0, 0], [10, 0], [10, 10], [0, 10], [-.1, 5]] },
+    ), 'plan')
+    expect(tri.corners).toEqual([[3, 4], [0, 8], [0, 0], [6, 0]])
+    expect(tri.roof).toBe('flat')
+    expect(clipped.corners).toEqual([[0, 0], [10, 0], [10, 10], [0, 10]])
+  })
+
+  it('only projects over the available setback and aligns with the north door, including even bay counts', () => {
+    const input = plan({ ...house, footprint: [[-6, -4], [6, -4], [6, 4], [-6, 4]] })
+    expect(nearbyCanopies(describeBuildings(input, 'plan'))(0, 0, 0)).toEqual([])
+    input.streets.lines[0].width_m = 10.4
+    const poses = describeBuildings(input, 'plan')
+    const batch = nearbyCanopies(poses)(0, 0, 0)!
+    expect(batch).toHaveLength(1)
+    const item = batch[0]
+    expect(item.east).toBeCloseTo(-1.5)
+    expect(item.north).toBeCloseTo(3.96)
+    expect(item.z).toBeCloseTo(.9 * 3.2)
+    const { positions, indices } = packCanopies(batch, () => (e, n, z) => [e, n, z])
+    expect(indices.length).toBe(30)
+    const ys = positions.filter((_, i) => i % 3 === 1)
+    expect(Math.min(...ys)).toBeLessThan(4)
+    expect(Math.max(...ys)).toBeCloseTo(4.66)
+    input.streets.lines = []
+    expect(nearbyCanopies(describeBuildings(input, 'plan'))(0, 0, 0)).toEqual([])
+  })
+
+  it('reuses the nearby batch until movement or new terrain and omits steep uphill entrances', () => {
+    const input = plan(house)
+    input.streets.lines[0].width_m = 6
+    const query = nearbyCanopies(describeBuildings(input, 'explorer'))
+    const flat = new Float32Array(5).fill(900)
+    expect(query(0, 0, 0, flat)).toEqual([])
+    expect(query(0, 0, 900, flat)).toHaveLength(1)
+    expect(query(15, 0, 900, flat)).toBeUndefined()
+    expect(query(15, 0, 900, new Float32Array([900, 900, 900, 902, 902]))).toEqual([])
+    expect(query(15, 0, 900, flat)).toHaveLength(1)
+    expect(query(1000, 0, 900, flat)).toEqual([])
   })
 
   it('skips broken footprints and keeps each valid index in exactly one neighbourhood', () => {
