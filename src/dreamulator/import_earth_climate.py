@@ -46,13 +46,12 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
-import os
 from pathlib import Path
-from tempfile import gettempdir
 from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .earth_cache import BECK_TIF, SODA_CURRENTS_NC, beck_raster, work_dir
 from .map.koppen_product import OBSERVED_KOPPEN_FILE, has_observed_koppen
 
 if TYPE_CHECKING:
@@ -150,7 +149,7 @@ def _native_delta_slp_sampled(
     import xarray as xr
 
     nlat, nlon = slp_arr.shape[1], slp_arr.shape[2]
-    soda_path = data_dir / _SODA_CURRENTS_NC
+    soda_path = data_dir / SODA_CURRENTS_NC
     if soda_path.exists():
         ds = xr.open_dataset(soda_path, decode_times=False)
         u0 = np.asarray(ds["u"].isel(month=0).values)
@@ -211,11 +210,6 @@ _DAYS_PER_MONTH = np.array([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dty
 # The engine orders months from the March vernal equinox (month 0 = March); the
 # frontend hardcodes this.  Observation files are January-first, so reorder.
 _MARCH_FIRST = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1]
-
-# Local observation data under $DREAMULATOR_WORK_DIR/climatology (default
-# work/climatology, gitignored).
-_WORK_DIR = Path(os.environ.get("DREAMULATOR_WORK_DIR", "work"))
-_SODA_CURRENTS_NC = "soda_currents_mon_clim.nc"
 
 
 # ---------------------------------------------------------------------------
@@ -324,10 +318,6 @@ def _load_beck_koppen(path: Path) -> np.ndarray:
     import tifffile
 
     return np.asarray(tifffile.imread(str(path)))
-
-
-def _beck_path() -> Path:
-    return Path(gettempdir()) / "dreamulator_koppen" / "Beck_KG_V1_present_0p083.tif"
 
 
 def _write_beck_raster(output_dir: Path, beck: np.ndarray) -> None:
@@ -555,9 +545,8 @@ def import_earth_climate(
     """Sample real climate onto the mesh and write the climate files."""
     from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model, save_cvt_mesh
 
-    project_root = _find_project_root()
-    data_dir = data_dir or (project_root / _WORK_DIR / "climatology")
-    beck_path = beck_path or _beck_path()
+    data_dir = data_dir or work_dir() / "climatology"
+    beck_path = beck_path or beck_raster()
 
     mesh_path = find_mesh_file(output_dir)
     if mesh_path is None:
@@ -658,7 +647,7 @@ def import_earth_climate(
     #    file is absent: the engine's Stommel gyre solver driven by the
     #    observed NCEP wind above (modelled).  Either way the observed T/P
     #    fields stay untouched (no SST advection onto ground truth).
-    soda_path = data_dir / _SODA_CURRENTS_NC
+    soda_path = data_dir / SODA_CURRENTS_NC
     if soda_path.exists():
         u_clim, v_clim, cur_lat, cur_lon, cur_attrs = _load_soda_climatology(soda_path)
         n_cur = _apply_observed_currents(mesh.cells, lats, lons, u_clim, v_clim, cur_lat, cur_lon)
@@ -692,7 +681,7 @@ def import_earth_climate(
     _write_monthly_msgpack(mesh, output_dir)
 
     # Secondary exports the frontend ignores but keep for consistency.
-    _write_secondary_exports(mesh, output_dir, project_root, currents_source)
+    _write_secondary_exports(mesh, output_dir, currents_source)
     _write_beck_raster(output_dir, beck)
 
 
@@ -745,9 +734,7 @@ def _write_monthly_msgpack(mesh: CVTMesh, output_dir: Path) -> None:
     print(f"  Wrote climate_monthly.msgpack: {layout.path('climate_monthly_msgpack')}")
 
 
-def _write_secondary_exports(
-    mesh: CVTMesh, output_dir: Path, project_root: Path, currents_source: str
-) -> None:
+def _write_secondary_exports(mesh: CVTMesh, output_dir: Path, currents_source: str) -> None:
     from collections import Counter
 
     from dreamulator.map.export import export_equirectangular, export_layer_png
@@ -824,9 +811,9 @@ def main() -> None:
     )
     args = parser.parse_args()
     output_dir = _find_project_root() / args.output_dir
-    beck_path = args.beck_tif or _beck_path()
-    if beck_path.name != _beck_path().name:
-        parser.error(f"Expected {_beck_path().name}")
+    beck_path = args.beck_tif or beck_raster()
+    if beck_path.name != BECK_TIF:
+        parser.error(f"Expected {BECK_TIF}")
     if args.koppen_raster_only:
         if not has_observed_koppen(output_dir):
             parser.error("Raster-only import requires an existing Beck observation map")

@@ -303,25 +303,15 @@ def climate_import_elevation(
     )
 
     # Call the import logic
-    import tempfile
-
     from dreamulator.import_earth_elevation import (
         build_cvt_mesh_from_grid,
-        download_etopo1,
         extract_etopo1_to_raster,
+        prepare_etopo1,
         save_elevation_png,
         save_yaml_map,
     )
 
-    # Download
-    tmp_dir = Path(tempfile.gettempdir()) / "dreamulator_etopo1"
-    tmp_dir.mkdir(exist_ok=True)
-    etopo1_gz = tmp_dir / "ETOPO1_Ice_g_gmt4.grd.gz"
-
-    if skip_download and etopo1_gz.exists():
-        console.print(f"  Using cached: {etopo1_gz}")
-    else:
-        download_etopo1(etopo1_gz)
+    etopo1_gz = prepare_etopo1(skip_download=skip_download)
 
     # Extract and resample
     elevation, provenance = extract_etopo1_to_raster(etopo1_gz, res_w, res_h)

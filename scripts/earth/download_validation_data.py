@@ -2,7 +2,7 @@
 """Pre-download all climate validation reference data.
 
 Downloads ETOPO1 elevation (~400 MB) and Beck et al. (2018) Koppen map
-(~68 MB) to the system temp directory, where they are cached and reused
+(~68 MB) under <workdir>/earth/, where they are cached and reused
 by ``import_earth_elevation.py`` and ``convert_koppen_map.py``, plus a
 SODA v3.15.2 surface-current monthly climatology (~690 MB streamed via
 OPeNDAP, folded to a ~19 MB netCDF under ``<workdir>/climatology/``)
@@ -29,9 +29,13 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
-from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.request import Request, urlopen
+
+from dreamulator.earth_cache import SODA_CURRENTS_NC, beck_archive, etopo1_archive, work_dir
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # ── ETOPO1 ────────────────────────────────────────────────────────────
 
@@ -90,11 +94,6 @@ _SODA_DAP_URL = "http://apdrc.soest.hawaii.edu/dods/public_data/SODA/soda_3.15.2
 _SODA_START_YEAR = 1980  # dataset time axis: Jan 1980 onward, monthly (516 months)
 _SODA_CLIM_YEARS = (1993, 2022)  # altimetry era used for the climatology
 _SODA_SURFACE_LEVEL = 0  # lev[0] ≈ 5 m — the near-surface level
-_SODA_DEST_RELPATH = str(
-    Path(os.environ.get("DREAMULATOR_WORK_DIR", "work"))
-    / "climatology"
-    / "soda_currents_mon_clim.nc"
-)
 _SODA_SIZE_MB = 690  # approx. DAP transfer for surface u+v over 30 years
 
 
@@ -191,23 +190,19 @@ def main() -> None:
     dry_run = "--dry-run" in sys.argv
     skip_soda = "--skip-soda" in sys.argv
 
-    tmp = Path(tempfile.gettempdir())
-
     # 1. ETOPO1 elevation
-    etopo_dir = tmp / "dreamulator_etopo1"
-    etopo_gz = etopo_dir / "ETOPO1_Ice_g_gmt4.grd.gz"
+    etopo_gz = etopo1_archive()
     if etopo_gz.exists() and etopo_gz.stat().st_size > 1_000_000:
         print(f"[OK] ETOPO1 cached: {etopo_gz}")
     elif dry_run:
         print(f"→ ETOPO1 (will download ~{_ETOPO1_SIZE_MB} MB): {_ETOPO1_URL}")
     else:
-        etopo_dir.mkdir(exist_ok=True)
+        etopo_gz.parent.mkdir(parents=True, exist_ok=True)
         _download(_ETOPO1_URL, etopo_gz, "ETOPO1", _ETOPO1_SIZE_MB)
         print(f"[OK] ETOPO1 saved: {etopo_gz}")
 
     # 2. Beck et al. (2018) Koppen map (figshare ZIP)
-    beck_dir = tmp / "dreamulator_koppen"
-    beck_zip = beck_dir / "Beck_KG_V1.zip"
+    beck_zip = beck_archive()
     beck_url = "https://ndownloader.figshare.com/files/12407516"
     beck_size = 68
     if beck_zip.exists() and beck_zip.stat().st_size > 1_000_000:
@@ -215,14 +210,14 @@ def main() -> None:
     elif dry_run:
         print(f"→ Beck Koppen (will download ~{beck_size} MB): {beck_url}")
     else:
-        beck_dir.mkdir(exist_ok=True)
+        beck_zip.parent.mkdir(parents=True, exist_ok=True)
         _download(beck_url, beck_zip, "Beck Koppen", beck_size)
         print(f"[OK] Beck Koppen saved: {beck_zip}")
 
     # 3. SODA surface-current monthly climatology (import_earth_climate reads
     #    it for the observed ocean currents; falls back to the Stommel solver
     #    when absent).
-    soda_nc = Path(__file__).resolve().parents[2] / _SODA_DEST_RELPATH
+    soda_nc = work_dir() / "climatology" / SODA_CURRENTS_NC
     if skip_soda:
         print("[--] SODA currents skipped (--skip-soda)")
     elif soda_nc.exists() and soda_nc.stat().st_size > 1_000_000:

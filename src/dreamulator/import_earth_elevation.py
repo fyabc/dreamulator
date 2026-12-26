@@ -25,7 +25,6 @@ import argparse
 import gzip
 import os
 import shutil
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
@@ -35,6 +34,8 @@ if TYPE_CHECKING:
 
 import numpy as np
 from PIL import Image
+
+from dreamulator.earth_cache import etopo1_archive
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -70,6 +71,17 @@ _DEFAULT_OUTPUT_DIR = "data/worlds/earth/layers/geological/input/maps/earth"
 # ---------------------------------------------------------------------------
 # Download
 # ---------------------------------------------------------------------------
+
+
+def prepare_etopo1(*, skip_download: bool) -> Path:
+    """Resolve the same cached source for the CLI and the standalone importer."""
+    archive = etopo1_archive()
+    if skip_download and archive.is_file():
+        print(f"Using cached ETOPO1: {archive}")
+    else:
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        download_etopo1(archive)
+    return archive
 
 
 def download_etopo1(target_path: Path, chunk_size: int = 1024 * 1024) -> None:
@@ -437,15 +449,7 @@ def main() -> None:
     output_dir = project_root / args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # --- Download ---
-    tmp_dir = Path(tempfile.gettempdir()) / "dreamulator_etopo1"
-    tmp_dir.mkdir(exist_ok=True)
-    etopo1_gz = tmp_dir / "ETOPO1_Ice_g_gmt4.grd.gz"
-
-    if args.skip_download and etopo1_gz.exists():
-        print(f"Using cached ETOPO1: {etopo1_gz}")
-    else:
-        download_etopo1(etopo1_gz)
+    etopo1_gz = prepare_etopo1(skip_download=args.skip_download)
 
     # --- Extract → raster ---
     elevation, provenance = extract_etopo1_to_raster(etopo1_gz, res_w, res_h)

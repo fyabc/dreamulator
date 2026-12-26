@@ -24,8 +24,7 @@ Usage mirrors the elevation importer::
     uv run python scripts/earth/import_earth_tectonics.py \
         --output-dir data/worlds/earth/maps/planet_earth
 
-Inputs (downloaded on first run, cached under ``tempfile.gettempdir()/
-dreamulator_pb2002``):
+Inputs (downloaded on first run, cached under ``work/earth/pb2002``):
 - ``PB2002_plates.json`` — plate outlines (GeoJSON, fraxen/tectonicplates on
   GitHub, ODC-BY licence; plate names and polygons only).
 - ``PB2002_poles.dat.txt`` — Euler poles (pyrocko mirror of peterbird.name).
@@ -40,12 +39,13 @@ import argparse
 import json
 import math
 import os
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
 
 import numpy as np
+
+from dreamulator.earth_cache import earth_cache
 
 if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh
@@ -76,8 +76,6 @@ _PB2002_STEPS_URL = "https://mirror.pyrocko.org/peterbird.name/oldFTP/PB2002/PB2
 # CRUST1.0 crustal-type add-on (Laske et al. 2013) — the real crust classification.
 _CRUST1_URL = "https://igppweb.ucsd.edu/~gabi/crust1/crust1.0-addon.tar.gz"
 
-_CACHE_DIR_NAME = "dreamulator_pb2002"
-
 # Ocean–continent boundary (OCB).  PB2002's own criterion: a plate-boundary step
 # is "oceanic" when sea floor age < 180 Ma *or* water depth > 2000 m, so 2000 m
 # is the physical continental/oceanic crust divide on passive margins.
@@ -102,7 +100,7 @@ _USER_AGENT = "dreamulator/0.34"
 
 
 def _cache_dir() -> Path:
-    return Path(tempfile.gettempdir()) / _CACHE_DIR_NAME
+    return earth_cache("pb2002")
 
 
 def _download(url: str, target: Path) -> None:

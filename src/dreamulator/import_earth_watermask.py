@@ -32,13 +32,13 @@ from __future__ import annotations
 
 import argparse
 import os
-import tempfile
 import zipfile
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 import numpy as np
 
+from dreamulator.earth_cache import earth_cache
 from dreamulator.map.water_bodies import (
     _MIN_OCEAN_LIKE_LAKE_KM2,
     classify_ocean_land,
@@ -51,13 +51,12 @@ from dreamulator.map.water_bodies import (
 # (shoreline) and L2 (lakes) — a good accuracy/size balance for a ~1° mesh.
 _GSHHG_URL = "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip"
 _GSHHG_RESOLUTION = "i"  # c/ l/ i/ h/ f (coarse → full)
-_CACHE_DIR_NAME = "dreamulator_gshhg"
 
 _USER_AGENT = "dreamulator/0.34"
 
 
 def _cache_dir() -> Path:
-    return Path(tempfile.gettempdir()) / _CACHE_DIR_NAME
+    return earth_cache("gshhg")
 
 
 def _download(url: str, target: Path) -> None:

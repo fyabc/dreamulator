@@ -13,7 +13,9 @@
 
 ## 预下载验证数据
 
-首次运行时，ETOPO1（~400 MB）和 Beck Köppen（~68 MB）会自动下载到系统临时目录。
+预下载脚本将 ETOPO1 高程（约 400 MB）放在 `work/earth/etopo1/`，将 Beck 柯本分类（约 68 MB）放在 `work/earth/koppen/`。气候导入会在缺少栅格时从该目录的压缩包中提取。气象和洋流数据位于 `work/climatology/`。
+
+设置 `DREAMULATOR_WORK_DIR` 可以替换 `work/` 根目录。源码环境中的相对路径以仓库根目录为基准。用 `--dry-run` 可检查缓存，跳过洋流下载可用 `--skip-soda`。
 如需**离线运行**或**预下载**，执行：
 
 ```bash

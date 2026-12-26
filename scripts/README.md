@@ -198,7 +198,7 @@ Blender/Gaea/DaVinci 等外部工具链的胶水脚本组（资产约定见
   新增脚本下移层级时记得同步。
 - **组内兄弟导入**：climate/ 内诊断脚本经 `sys.path.insert(0, 本目录)` 复用
   `station_diagnostics` 的站点表——跨组复用请改走 `dreamulator` 包。
-- **数据文件位置**：观测数据缓存在系统 temp（ETOPO1/Beck）与 `<workdir>/climatology/`（可用 `DREAMULATOR_WORK_DIR` 指定根目录）
+- 地球高程、板块、海岸线和柯本分类缓存位于 `work/earth/`，气象与洋流观测位于 `work/climatology/`。设置 `DREAMULATOR_WORK_DIR` 可统一指定缓存根目录。
   （NCEP/GPCP/SODA，gitignored）。
 
 `dev/accept_elevation_import.py` 提供 API 导入与地质、气候构建的可复现验收，并可只读地球高程完成量化损失对照；产物统一写入 `exports/`。

@@ -21,8 +21,7 @@ ETOPO1（高程）──► PB2002（板块+地壳）──► GSHHG（水掩膜
 | 3 | **GSHHG** 水掩膜 | Wessel & Smith 1996 | LGPL-3 | `import_earth_watermask.py` | `water_class` |
 | 4 | **NCEP/GPCP/Beck/SODA** 气候 | NOAA PSL / figshare / APDRC | 见下 | `import_earth_climate.py` | `koppen_class`、`temperature_C`、`precipitation_mm`、`ocean_current_east/north_m_s`、月均 msgpack |
 
-前三个缓存到系统临时目录（`tempfile.gettempdir()` 下的 `dreamulator_*`），气候观测数据
-放在本地缓存目录 `<climatology-cache>/`（不入 git），均可重下载。
+地球原始数据缓存位于 `work/earth/`。其中 `etopo1/` 保存高程，`pb2002/` 保存板块与地壳数据，`gshhg/` 保存海岸线和湖岸线，`koppen/` 保存 Beck 压缩包与观测栅格。NCEP、GPCP 与 SODA 数据位于 `work/climatology/`。这些缓存均不纳入 Git。下载与导入共用 `DREAMULATOR_WORK_DIR` 指定的工作根目录，详见[气候验证工作流](../../../usage/climate-validation-workflow.md)。
 
 ### 1.1 版本化基础地形包
 

@@ -17,11 +17,13 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 import zipfile
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
+
+from dreamulator.earth_cache import beck_archive
 
 # Beck class code → Köppen string (from legend.txt)
 BECK_LEGEND: dict[int, str] = {
@@ -72,10 +74,8 @@ def load_beck_array(tif_path: Path) -> np.ndarray:
     """
     import tifffile
 
+    source: Path | BytesIO = tif_path
     if tif_path.suffix == ".zip" or _is_zip(tif_path):
-        # Extract from ZIP
-        tmp_dir = Path(tempfile.gettempdir()) / "dreamulator_koppen"
-        tmp_dir.mkdir(exist_ok=True)
         with zipfile.ZipFile(tif_path) as zf:
             # Find the present-day 0p083 file
             target = None
@@ -85,11 +85,10 @@ def load_beck_array(tif_path: Path) -> np.ndarray:
                     break
             if target is None:
                 raise FileNotFoundError("No present_0p083.tif found in ZIP")
-            zf.extract(target, tmp_dir)
-            tif_path = tmp_dir / target
+            source = BytesIO(zf.read(target))
 
     try:
-        arr = tifffile.imread(str(tif_path))
+        arr = tifffile.imread(source)
     except ValueError as exc:
         # The 2023 maps are LZW-compressed, which tifffile only decodes with the
         # optional imagecodecs package; Pillow reads them as a palette image.
@@ -98,7 +97,7 @@ def load_beck_array(tif_path: Path) -> np.ndarray:
         from PIL import Image
 
         Image.MAX_IMAGE_PIXELS = None
-        with Image.open(tif_path) as image:
+        with Image.open(source) as image:
             arr = np.asarray(image)
     print(f"  Loaded Beck map: {arr.shape[1]}x{arr.shape[0]} ({_grid_label(arr)})")
     return arr
@@ -247,14 +246,13 @@ def main() -> None:
 
 def _auto_download_beck() -> Path:
     """Download Beck et al. 2018 from figshare if not cached."""
-    cache_dir = Path(tempfile.gettempdir()) / "dreamulator_koppen"
-    zip_path = cache_dir / "Beck_KG_V1.zip"
+    zip_path = beck_archive()
 
     if zip_path.exists() and zip_path.stat().st_size > 1_000_000:
         print(f"  Using cached: {zip_path}")
         return zip_path
 
-    cache_dir.mkdir(exist_ok=True)
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
     url = "https://ndownloader.figshare.com/files/12407516"
     print(f"  Downloading from {url} ...")
 
