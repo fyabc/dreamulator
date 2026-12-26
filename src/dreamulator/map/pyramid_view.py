@@ -31,7 +31,7 @@ def _native_channels(data: dict[str, Any]) -> dict[str, np.ndarray]:
         "unresolved_basin": (kinds == "unresolved_basin")[ids],
         "lake_level_m": np.where(kinds == "lake", levels, np.nan)[ids],
         "discharge_m3s": np.asarray(data["discharge_m3s"]),
-        "receiver_pixel": np.asarray(data["receiver_pixel"], dtype=np.int32),
+        "receiver_pixel": np.asarray(data["receiver_pixel"], dtype=np.int64),
     }
 
 
@@ -49,7 +49,7 @@ def project_view(data: dict[str, Any], width: int, height: int) -> dict[str, np.
         rows = slice(start, start + 128)
         lat, lon = window.xy_to_latlon(*np.meshgrid(east, north[rows]))
         row = (grid["north_deg"] - lat) / grid["step_deg"] - 0.5
-        col = (lon - grid["west_deg"]) / grid["step_deg"] - 0.5
+        col = (lon - grid["west_deg"]) % 360 / grid["step_deg"] - 0.5
         size_y, size_x = native["elevation_m"].shape
         if not (
             0 <= row.min() <= row.max() <= size_y - 1 and 0 <= col.min() <= col.max() <= size_x - 1

@@ -38,11 +38,12 @@ def published_windows(
         return {}
     if not (root / "current").is_file():
         return {}
-    from .terrain_pyramid import TerrainPyramid
+    from .terrain_pyramid import TerrainPyramid, _encode
     from .water_snapshot import SCHEMA
 
     try:
-        store = TerrainPyramid(directory)
+        revision = (root / "current").read_text(encoding="utf-8").strip()
+        store = TerrainPyramid.for_preview(directory, revision)
     except (OSError, ValueError, KeyError):
         return {}
     result = {}
@@ -66,13 +67,26 @@ def published_windows(
                 or data["state"] != "accepted"
                 or not isinstance(data["river_sections"], list)
                 or not data["tiles"]
-                or any(store.meta["tiles"][key] != value for key, value in data["tiles"].items())
+                or _encode(
+                    store.around(
+                        **data["view"],
+                        tier=data["requested_tier"],
+                        review=data.get("rejection", {}).get("revision"),
+                        pair=data.get("pair"),
+                        allow_fallback=bool(data.get("fallback")),
+                    )
+                )
+                != payload
             ):
                 continue
             records[digest] = {
                 key: data[key] for key in ("view", "tier", "requested_tier", "fallback")
             }
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            if "rejection" in data:
+                records[digest]["rejection"] = data["rejection"]
+            if "pair" in data:
+                records[digest]["pair"] = data["pair"]
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         if not index_only:
             result[f"windows/{path.name}"] = payload

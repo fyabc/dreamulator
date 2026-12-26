@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 from numba import njit
 
-from ._erosion_kernels import _angular_steps
+from ._erosion_kernels import _angular_steps, routing_rows
 
 HEIGHT_TOL_M = 1e-9
 KNIGHT_OFFSETS = np.array(
@@ -29,6 +29,7 @@ def two_ring_receivers(
     *,
     globe: bool = False,
     flood_order: np.ndarray | None = None,
+    native_rows: tuple[int, int] | None = None,
 ) -> tuple[np.ndarray, dict[str, int]]:
     """Extend a resolved D8 graph, preserving flats and all protected lake links.
 
@@ -43,6 +44,7 @@ def two_ring_receivers(
         raise ValueError("land and receivers must match the routing grid")
     if protected_water is not None and protected_water.shape != height.shape:
         raise ValueError("protected water must match the routing grid")
+    top, total = routing_rows(height.shape, globe, native_rows)
     stop = ~np.asarray(land, dtype=bool)
     if protected_water is not None:
         stop |= protected_water
@@ -56,7 +58,7 @@ def two_ring_receivers(
         )
     else:
         stop[:, 0] = stop[:, -1] = True
-        proposed = candidates(height, stop, receiver)
+        proposed = candidates(height, stop, receiver, False, top, total)
     order = np.argsort(-height.ravel(), kind="stable") if flood_order is None else flood_order[::-1]
     result, rejected = prune_crossings(receiver, proposed, order, height.shape[1], globe)
     changed = int(np.count_nonzero(proposed != receiver.ravel()))
@@ -105,13 +107,19 @@ def clear_descent(height: np.ndarray, stop: np.ndarray, r: int, c: int, dr: int,
 
 @njit(cache=True)
 def candidates(
-    height: np.ndarray, stop: np.ndarray, base: np.ndarray, globe: bool = False
+    height: np.ndarray,
+    stop: np.ndarray,
+    base: np.ndarray,
+    globe: bool = False,
+    top: int = 0,
+    global_rows: int = 0,
 ) -> np.ndarray:
     """Keep the steepest eligible extension; baseline D8 supplies every fallback."""
     nr, nc = height.shape
     halo = 2 if globe else 0
     width = nc - 2 * halo
-    steps = _angular_steps(nr) if globe else np.empty((0, 0, 0))
+    spherical = globe or global_rows > 0
+    steps = _angular_steps(nr, top, global_rows) if spherical else np.empty((0, 0, 0))
     result = base.ravel().copy()
     for cell in range(base.size):
         r, c = divmod(cell, width)
@@ -123,7 +131,9 @@ def candidates(
         tc += halo
         delta = abs(c - tc)
         distance = (
-            steps[r, tr - r + 2, min(delta, width - delta)] if globe else np.hypot(r - tr, delta)
+            steps[r, tr - r + 2, min(delta, width - delta)]
+            if spherical
+            else np.hypot(r - tr, delta)
         )
         best = (height[r, c] - height[tr, tc]) / distance
         # Equal-height cells keep the prepared D8 flat graph exactly.
@@ -133,7 +143,7 @@ def candidates(
             dr, dc = KNIGHT_OFFSETS[k]
             if not (0 <= r + dr < nr and 0 <= c + dc < nc):
                 continue
-            distance = steps[r, dr + 2, abs(dc)] if globe else np.sqrt(5.0)
+            distance = steps[r, dr + 2, abs(dc)] if spherical else np.sqrt(5.0)
             slope = (height[r, c] - height[r + dr, c + dc]) / distance
             if slope > best and clear_descent(height, stop, r, c, dr, dc):
                 best = slope

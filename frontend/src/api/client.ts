@@ -2,7 +2,8 @@ import { isStaticMode } from './mode'
 import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { MapResultMetadata } from './resultContract'
 import { staticApi } from './staticClient'
-import { readTerrainWaterIndex, readTerrainWaterWindow } from './terrainWater'
+import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite } from './terrainWater'
+import { readTerrainPreview } from './terrainPreview'
 import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
 import type { ParameterLabState } from './parameterLab'
@@ -660,15 +661,29 @@ const readApi = {
           `/worlds/${name}/maps/${planetId}/meta${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),
 
-  getTerrainWaterIndex: (world: string, planet: string, branch?: string | null) => {
+  getTerrainPreview: (world: string, planet: string, parent: string, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.getTerrainPreview(world, planet, parent, branch)
+    return readTerrainPreview(file => readApi.nativeTerrainUrl(world, planet, `preview/${file}`, branch), planet, parent)
+  },
+
+  getTerrainWaterIndex: (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
     if (isStaticMode()) return staticApi.getTerrainWaterIndex(world, planet, branch)
     return readTerrainWaterIndex(readApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
   },
 
-  getTerrainWaterWindow: (world: string, planet: string, parent: string, digest: string, branch?: string | null) => {
-    if (isStaticMode()) return staticApi.getTerrainWaterWindow(world, planet, parent, digest, branch)
+  getTerrainWaterWindow: (world: string, planet: string, parent: string, digest: string, branch?: string | null, pair?: string, allowFallback = false) => {
+    if (isStaticMode()) return staticApi.getTerrainWaterWindow(world, planet, parent, digest, branch, pair, allowFallback)
     const url = readApi.nativeTerrainUrl(world, planet, `windows/${digest}.json`, branch)
-    return readTerrainWaterWindow(url, planet, parent, digest)
+    return readTerrainWaterWindow(url, planet, parent, digest, pair, allowFallback)
+  },
+
+  queryTerrainWaterSite: (world: string, planet: string, query: TerrainWaterQuery, branch?: string | null) => {
+    if (isStaticMode()) return staticApi.queryTerrainWaterSite(world, planet, query, branch)
+    const suffix = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+    return fetchJson<TerrainWaterSite>(
+      `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/terrain-pyramid/site${suffix}`,
+      { method: 'POST', body: JSON.stringify(query) },
+    )
   },
 
   cloudAtlasUrl: (world: string, planet: string, branch?: string | null) => {

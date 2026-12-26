@@ -108,6 +108,14 @@ def _node_call(op: str, params: dict[str, Any]) -> Any:
         return json.loads(proc.stdout)
 
 
+def native_subdivision_plan(radius_km: float, source_rows: int) -> dict[str, Any]:
+    """Use the browser's native grid, not the nominal model or display spacing."""
+    return cast(
+        "dict[str, Any]",
+        _node_call("nativeSubdivisionPlan", {"radiusKm": radius_km, "sourceRows": source_rows}),
+    )
+
+
 def chart_spec(radius_km: float, coarse_km: float) -> list[dict[str, Any]]:
     """Five-chart grid spec from the core (Node bridge)."""
     return cast(

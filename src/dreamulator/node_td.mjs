@@ -11,6 +11,11 @@ const { op, params } = JSON.parse(readFileSync(join(directory, 'request.json'), 
 
 let result
 switch (op) {
+  case 'nativeSubdivisionPlan': {
+    const { nativeSubdivisionPlan } = await import(new URL('./nativeScale.ts', entry).href)
+    result = nativeSubdivisionPlan(params.radiusKm, params.sourceRows)
+    break
+  }
   case 'planSelection':
     result = mod.planSelection(params)
     break

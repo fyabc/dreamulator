@@ -57,6 +57,34 @@ def test_bank_and_cross_window_lookup(tmp_path: Path) -> None:
     assert patch.nearest(**{**QUERY, "max_spacing_m": 30})["status"] == "insufficient_precision"
 
 
+def test_meridian_corner_has_one_deterministic_river_pixel(tmp_path: Path) -> None:
+    width = 8192
+    step = 360 / width
+    latitude = 90 - 1834 * step
+    cells = [[None] * 10 for _row in range(10)]
+    cells[4][4] = cells[5][5] = "main"
+    patch = snapshot(
+        tmp_path / "water.json",
+        grid={
+            "north_deg": latitude + 5 * step,
+            "west_deg": 180 - 5 * step,
+            "step_deg": step,
+            "radius_km": 6371,
+        },
+        water=cells,
+        global_width=width,
+        discharge_m3s=[[12.0] * 10 for _row in range(10)],
+        receiver_pixel=[[-1] * 10 for _row in range(10)],
+    )
+    for lon in (-180, 180):
+        result = patch.nearest(
+            lat=latitude, lon=lon, radius_km=6, kinds=["perennial_river"], max_spacing_m=5000
+        )
+        assert result["pixel"] == 1834 * width - 1
+        assert result["distance_km"] == 0
+        assert result["nearest"] == {"lat": latitude, "lon": -180}
+
+
 def test_snapshot_is_fail_closed(tmp_path: Path) -> None:
     path = tmp_path / "water.json"
     for state in ("preview", "simulated"):

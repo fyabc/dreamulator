@@ -38,6 +38,19 @@ def _inputs(n: int = N) -> ColorizeInputs:
     )
 
 
+@pytest.mark.parametrize(("width_km", "label"), [(0.6, "50 m"), (6, "500 m"), (560, "50 km")])
+def test_scale_bar_fits_the_native_window(width_km: float, label: str) -> None:
+    from matplotlib.figure import Figure
+
+    axes = Figure().subplots()
+    length = cr._scale_bar(axes, width_km)
+    assert width_km / 12 <= length <= width_km / 4
+    assert axes.texts[-1].get_text() == label
+    assert axes.texts[-1].get_position()[0] - axes.texts[0].get_position()[0] == pytest.approx(
+        length
+    )
+
+
 def test_contour_levels_land_only_and_excludes_major() -> None:
     minor, major = cr.contour_levels(-200.0, 3000.0)
     # Land only: nothing at or below sea level.

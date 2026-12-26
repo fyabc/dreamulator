@@ -372,39 +372,57 @@
     {
       "id": "native-terrain",
       "name": "原生高程格",
-      "static": "静态开发预览从导出目录读取已采纳的高程。",
-      "api": "开发者模式按世界、分支和天体读取已采纳的高程。",
-      "cli": "静态导出会核对原始高程指纹、尺寸和行星半径。",
-      "notes": "区域图和探索器共用覆盖清单与边缘过渡。区域图的探针读取原值，探索器为连续表面做插值。",
+      "static": "静态开发预览从导出目录读取已采纳高程。客户端可单独读取已发布的候选组。",
+      "api": "开发者模式按世界、分支和天体读取已采纳高程。候选预览需要指定联合根版本。",
+      "cli": "静态导出核对原始高程指纹、尺寸和行星半径，另行导出有效的候选组。",
+      "notes": "区域图和探索器共用覆盖清单与边缘过渡。区域图探针读取原值，探索器做插值。候选缺块、损坏或版本不符时整组不可用，正式查询仍使用联合验收的地形与水文。",
       "ui": ["region", "explorer"],
       "files": [
         "frontend/src/td-core/nativeSurface.ts",
+        "src/dreamulator/map/terrain_preview.py",
+        "frontend/src/api/terrainPreview.ts",
         "frontend/src/viewers/packs/nativeRefinementWindow.ts",
         "scripts/release/export_static.py",
         "src/dreamulator/map/terrain_truth.py"
       ],
       "static_evidence": [
         "frontend/src/td-core/nativeSurface.ts",
+        "frontend/src/api/terrainPreview.ts",
         "frontend/src/viewers/packs/nativeRefinementWindow.ts",
         "scripts/release/export_static.py"
       ],
       "tests": [
         "tests/test_export_static.py",
         "tests/test_api/test_refinement_repo.py",
+        "tests/test_map/test_world_hydrology.py",
+        "frontend/src/api/terrainPreview.test.ts",
         "frontend/src/viewers/explore/exploreRefinement.test.ts"
       ],
-      "static_client": []
+      "static_client": ["getTerrainPreview"]
     },
     {
       "id": "hydrology",
       "name": "水文/河流图层",
-      "static": "已发布窗口只读",
+      "static": "可读取已发布窗口，并在浏览器中查询站点。",
       "api": "可",
       "cli": "可",
-      "notes": "静态客户端读取同版地形和水文快照，缺失时不重算。全球路由由 Python 构建，区域地图尚未接入快照图层。",
+      "notes": "命令行用 `region hydrology-refine` 按全球瓦片边界核验内陆矩形及过渡带，或在同一沿海或湖岸矩形内逐档细化。新建 720 米层默认使用谷网侵蚀，可用 `--terrain-720m spline` 选择保均值样条。固定父版或预览时沿用已有地面。内陆新建细档默认使用样条，可用 `--terrain-90m td` 和 `--terrain-30m td` 分档添加模型细节。模型只支持单个非极区纬带且不能跨日界线。纯陆地选区和过渡带可沿用外围湖海的根层水位。内陆区和沿海区可跨日界线，已发布的跨线窗口可在两端查询。湖岸只支持单个溢口在区外的溢流湖。`region hydrology-join` 合并同一父版的已验内陆核心，或拼成完整矩形的同湖同档湖岸区，湖岸各块须使用相同的 720 米生成器。未通过的候选只保留地形。静态端只读已发布窗口，支持整组内陆版本和显式双块版本，用 Pyodide 执行与 API 相同的站点查询。窗口及外围必须由同档地形和水文完整覆盖，仅在显式允许时整窗降档。站点查询默认拒绝降档快照。距离以像元边缘为准，不代表实测河岸。区域地图尚未接入快照图层。",
       "ui": ["region"],
       "files": [
         "src/dreamulator/map/region_hydrology.py",
+        "src/dreamulator/map/inland_review.py",
+        "src/dreamulator/map/coastal_review.py",
+        "src/dreamulator/map/inland_pair.py",
+        "src/dreamulator/map/models.py",
+        "src/dreamulator/map/native_landscape.py",
+        "src/dreamulator/map/native_valleys.py",
+        "src/dreamulator/map/native_td.py",
+        "src/dreamulator/map/refinement_tiers.py",
+        "src/dreamulator/map/inland_view.py",
+        "src/dreamulator/map/native_repair.py",
+        "src/dreamulator/cli_region_grid.py",
+        "src/dreamulator/map/native_water.py",
+        "src/dreamulator/map/native_water_audit.py",
         "src/dreamulator/map/terrain_pyramid.py",
         "src/dreamulator/map/world_hydrology.py",
         "src/dreamulator/map/water_snapshot.py",
@@ -414,15 +432,17 @@
         "src/dreamulator/api_routes/refinement_repo.py",
         "frontend/src/viewers/packs/RegionLayerPanel.tsx"
       ],
-      "static_evidence": ["frontend/src/api/terrainWater.ts", "scripts/release/export_static.py"],
+      "static_evidence": ["frontend/src/api/terrainWater.ts", "frontend/src/api/terrainWaterSite.ts", "frontend/src/api/terrainWater.worker.ts", "scripts/release/export_static.py"],
       "tests": [
         "tests/test_map/test_world_hydrology.py",
+        "tests/test_map/test_native_td.py",
+        "tests/test_map/test_native_water.py",
         "tests/test_map/test_water_snapshot.py",
         "frontend/src/api/terrainWater.test.ts",
         "tests/test_map/test_region_hydrology.py",
         "tests/test_map/test_hydrology.py"
       ],
-      "static_client": ["getTerrainWaterIndex", "getTerrainWaterWindow"]
+      "static_client": ["getTerrainWaterIndex", "getTerrainWaterWindow", "queryTerrainWaterSite"]
     },
     {
       "id": "civmap",

@@ -132,6 +132,7 @@ def priority_flood(
     *,
     parallel: bool = False,
     globe: bool = False,
+    native_rows: tuple[int, int] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Fill depressions from the sea inward; return (filled, order, receiver).
 
@@ -145,6 +146,8 @@ def priority_flood(
     instead of the serial discovery chain.  It does not breach.
     ``globe`` uses a complete 2:1 pixel-centred sphere. Only the supplied
     ocean drains it. Flats follow the discovery tree without an elevation bias.
+    ``native_rows=(top, global_height)`` uses the same spherical slopes for
+    an open regional crop, without connecting opposite sides of the crop.
     """
     if globe:
         if parallel or breach or eps != 0:
@@ -153,13 +156,15 @@ def priority_flood(
             raise ValueError("Expected a complete 2:1 global elevation grid")
         if land.shape != dem.shape or land.all() or not np.isfinite(dem).all():
             raise ValueError("Global routing requires finite elevations and an ocean outlet")
+    if native_rows is not None and (parallel or breach or eps != 0):
+        raise ValueError("Native routing requires serial zero-epsilon fill without breaching")
     if parallel:
         if breach:
             raise ValueError("the parallel Priority-Flood does not breach")
         from ._parallel_flood import priority_flood_tiled
 
         return priority_flood_tiled(dem, land, eps)
-    from ._erosion_kernels import _priority_flood_numba
+    from ._erosion_kernels import _priority_flood_numba, routing_rows
 
     return _priority_flood_numba(
         np.ascontiguousarray(dem, dtype=np.float64),
@@ -167,6 +172,7 @@ def priority_flood(
         eps,
         breach,
         globe,
+        *routing_rows(dem.shape, globe, native_rows),
     )
 
 

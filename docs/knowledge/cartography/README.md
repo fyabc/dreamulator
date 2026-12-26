@@ -10,8 +10,7 @@
   strokeweig 惯例 0.1–0.7 mm）、单双线判据、水力几何分级，以及常流
   实线与非常流点划虚线的情相符号（2026-10）
 - [drainage_cartography.md](drainage_cartography.md) 说明制图用途的水文后处理，包括洼地语义、河链、湖泊判定与水量收支。区域采用带约束的两圈接收图并保留原顶点；小范围平滑章节作为研究参照，解释弧长采样、半像素位置约束、水体首触和独立交叉检查。
-- [terrain_diffusion.md](terrain_diffusion.md) 介绍学习式地形细化器的条件扩散机制、训练口径的高程统计、
-  粗输入的分布假设、原图分频混合与排水修整的验收边界，以及它与地表过程链的分工。
+- [terrain_diffusion.md](terrain_diffusion.md) 区分两档地形模型的独立权重和共享解码器，说明粗条件、潜变量与米制高程的关系，以及怎样检验细节是否沿父层地貌生成。
 - `vegetation_cartography.md` — 植被/群系可视化两路线的惯例：分类
   群系图（Olson/WWF 标杆：平色填充、海洋留白、图例只列现出类）与
   卫星遥感风（Blue Marble/Sentinel-2：色相族+长势明暗+地表纹理）

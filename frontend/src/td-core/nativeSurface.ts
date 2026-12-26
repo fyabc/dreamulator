@@ -14,6 +14,8 @@ type RecordData = Asset & {
   parent_sha256: string | null
 }
 export type NativeManifest = {
+  planet?: string
+  root_revision?: string
   schema: string
   grid_version: string
   native_shape_yx: [number, number]

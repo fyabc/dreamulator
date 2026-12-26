@@ -28,11 +28,11 @@ def _distance_km(lat: float, lon: float, north: float, east: float, radius: floa
 class WaterSnapshot:
     """One complete rectangular patch. Display cuts never limit the water search."""
 
-    def __init__(self, path: Path, *, revision: str, parent: str) -> None:
+    def __init__(self, path: Path | bytes, *, revision: str, parent: str) -> None:
         self.revision = revision
         self.status = "corrupt"
         try:
-            payload = path.read_bytes()
+            payload = path if isinstance(path, bytes) else path.read_bytes()
             if hashlib.sha256(payload).hexdigest() != revision:
                 return
             data = json.loads(payload)
@@ -57,6 +57,43 @@ class WaterSnapshot:
         self._data = data
         self._grid = data["grid"]
         self._bodies = data["bodies"]
+        tiers = ("truth", "720m", "90m", "30m")
+        if "pair" in data:
+            pair = data["pair"]
+            if not (
+                isinstance(pair, str)
+                and len(pair) == 64
+                and not set(pair) - set("0123456789abcdef")
+                and data["state"] == "accepted"
+                and 0 < tiers.index(data["tier"]) <= tiers.index(data["requested_tier"])
+                and (
+                    data["tiles"] == {f"{data['tier']}/{side}": pair for side in ("west", "east")}
+                    or data["tiles"] == {f"{data['tier']}/inland": pair}
+                    or data["tiles"] == {f"{data['tier']}/coast": pair}
+                    or data["tiles"] == {f"{data['tier']}/lake": pair}
+                    or (
+                        data["tier"] in {"90m", "30m"}
+                        and data["tiles"] == {f"{data['tier']}/core": pair}
+                    )
+                )
+            ):
+                raise ValueError("Invalid native pair")
+        if "rejection" in data or data.get("fallback") == "joint_water_rejected":
+            rejection = data["rejection"]
+            if not (
+                data.get("fallback") == "joint_water_rejected"
+                and (data["tier"] == "truth" or "pair" in data)
+                and data["requested_tier"] in {"90m", "30m"}
+                and rejection["tier"] in {"720m", "90m", data["requested_tier"]}
+                and tiers.index(data["tier"]) < tiers.index(rejection["tier"])
+                and isinstance(rejection["revision"], str)
+                and len(rejection["revision"]) == 64
+                and not set(rejection["revision"]) - set("0123456789abcdef")
+                and isinstance(rejection["failures"], list)
+                and rejection["failures"]
+                and all(isinstance(item, str) and item for item in rejection["failures"])
+            ):
+                raise ValueError("Invalid terrain and water rejection")
         if not isinstance(self._bodies, dict):
             raise ValueError("Expected a water body registry")
         self._height = len(data["elevation_m"])
@@ -68,9 +105,10 @@ class WaterSnapshot:
         if not (
             0 < self._radius < math.inf
             and -90 < self._south < self._north < 90
-            and -180 <= self._west < self._east <= 180
-            and self._east - self._west < 180
-            and data["tier"] in {"truth", "90m", "30m"}
+            and -180 <= self._west < 180
+            and 0 < self._east - self._west < 180
+            and (self._east <= 180 or "global_width" in data)
+            and data["tier"] in tiers
             and data["state"] in {"preview", "simulated", "accepted"}
         ):
             raise ValueError("Invalid snapshot registration")
@@ -112,11 +150,20 @@ class WaterSnapshot:
         self.status = data["state"]
 
     def _header(self) -> dict[str, Any]:
-        result = {"revision": self.revision, "state": self.status}
+        result: dict[str, Any] = {"revision": self.revision, "state": self.status}
         if self.status in {"preview", "simulated", "accepted"}:
             result.update(
-                tier=self._data["tier"], spacing_m=self.spacing_m, parent=self._data["parent"]
+                tier=self._data["tier"],
+                spacing_m=self.spacing_m,
+                parent=self._data["parent"],
+                requested_tier=self._data.get("requested_tier", self._data["tier"]),
+                fallback=self._data.get("fallback"),
+                geometry="native_pixel_footprint",
             )
+            if "rejection" in self._data:
+                result["rejection"] = deepcopy(self._data["rejection"])
+            if "pair" in self._data:
+                result["pair"] = self._data["pair"]
         return result
 
     def window(
@@ -130,10 +177,11 @@ class WaterSnapshot:
             return {**result, "state": "missing"}
         if not 0 <= min_q_m3s < math.inf:
             raise ValueError("Invalid discharge threshold")
+        west = self._west + left * self._step
         result["grid"] = {
             **self._grid,
             "north_deg": self._north - top * self._step,
-            "west_deg": self._west + left * self._step,
+            "west_deg": west - 360 if west >= 180 else west,
         }
         for field in ("elevation_m", "water", "discharge_m3s", "receiver_pixel"):
             if field in self._data:
@@ -178,6 +226,7 @@ class WaterSnapshot:
         kinds: list[str],
         max_spacing_m: float,
         allow_simulation: bool = False,
+        allow_fallback: bool = False,
     ) -> dict[str, Any]:
         """Search the water footprint, not its centreline. A negative needs full coverage."""
         if not (
@@ -199,6 +248,8 @@ class WaterSnapshot:
         }
         if self.status != "accepted" and not (self.status == "simulated" and allow_simulation):
             return result
+        if self._data.get("fallback") and not allow_fallback:
+            return {**result, "status": "insufficient_precision"}
         if self.spacing_m > max_spacing_m or (
             self._data["tier"] == "truth" and self.spacing_m > radius_km * 1000
         ):
@@ -208,6 +259,8 @@ class WaterSnapshot:
         if lat - delta_lat < self._south or lat + delta_lat > self._north:
             return {**result, "status": "missing"}
         delta_lon = math.degrees(math.asin(math.sin(angle) / math.cos(math.radians(lat))))
+        if lon < self._west and self._east > 180:
+            lon += 360
         if lon - delta_lon < self._west or lon + delta_lon > self._east:
             return {**result, "status": "missing"}
         best = None
@@ -225,11 +278,14 @@ class WaterSnapshot:
                     continue
                 west = self._west + col * self._step
                 east = min(max(lon, west), west + self._step)
-                meridian = math.atan2(
-                    math.sin(math.radians(lat)),
-                    math.cos(math.radians(lat)) * math.cos(math.radians(lon - east)),
-                )
-                point_lat = min(max(math.degrees(meridian), north - self._step), north)
+                closest = lat
+                if east != lon:
+                    meridian = math.atan2(
+                        math.sin(math.radians(lat)),
+                        math.cos(math.radians(lat)) * math.cos(math.radians(lon - east)),
+                    )
+                    closest = math.degrees(meridian)
+                point_lat = min(max(closest, north - self._step), north)
                 distance = _distance_km(lat, lon, point_lat, east, self._radius)
                 if unresolved:
                     uncertain = min(uncertain, distance)
@@ -246,7 +302,8 @@ class WaterSnapshot:
             body = self._bodies[code]
             global_row = round((90 - self._north) / self._step) + row
             global_col = round((self._west + 180) / self._step) + col
-            result["pixel"] = global_row * self._data["global_width"] + global_col
+            width = self._data["global_width"]
+            result["pixel"] = global_row * width + global_col % width
             result["body"] = deepcopy(body)
             if body["kind"] in {"perennial_river", "seasonal_river"}:
                 result["pixel_q_m3s"] = self._data["discharge_m3s"][row][col]
@@ -259,5 +316,34 @@ class WaterSnapshot:
             "distance_km": distance,
             "kind": self._bodies[code]["kind"],
             "ref": code,
-            "nearest": {"lat": point_lat, "lon": point_lon},
+            "nearest": {
+                "lat": point_lat,
+                "lon": point_lon - 360 if point_lon >= 180 else point_lon,
+            },
         }
+
+
+def query_published_site(
+    payload: bytes | None, planet: str, revision: str, parent: str, query: dict[str, Any]
+) -> dict[str, Any]:
+    """One offline and API query path. Never accept a simulation override from a client."""
+    if set(query) - {"allow_fallback"} != {
+        "lat",
+        "lon",
+        "radius_km",
+        "kinds",
+        "max_spacing_m",
+    } or not isinstance(query.get("allow_fallback", False), bool):
+        raise ValueError("Invalid water query fields")
+    if payload is None:
+        return {"status": "missing", "revision": revision, "distance_km": None}
+    snapshot = WaterSnapshot(payload, revision=revision, parent=parent)
+    if snapshot.status != "accepted":
+        return {"status": snapshot.status, "revision": revision, "distance_km": None}
+    if snapshot._data.get("planet") != planet:
+        return {"status": "stale", "revision": revision, "distance_km": None}
+    if snapshot._data["tier"] != "truth" and "pair" not in snapshot._data:
+        return {"status": "corrupt", "revision": revision, "distance_km": None}
+    if not {"global_width", "tiles", "view", "sea_level_m"} <= snapshot._data.keys():
+        return {"status": "corrupt", "revision": revision, "distance_km": None}
+    return snapshot.nearest(**query)

@@ -51,6 +51,21 @@ class MapProjection(StrEnum):
     EQUIRECTANGULAR = "equirectangular"
 
 
+class Terrain720m(StrEnum):
+    """Generator used only when creating a new native intermediate surface."""
+
+    VALLEYS = "valleys"
+    SPLINE = "spline"
+
+
+DEFAULT_TERRAIN_720M = Terrain720m.VALLEYS
+
+
+class FineTerrain(StrEnum):
+    SPLINE = "spline"
+    TD = "td"
+
+
 class ElevationMapping(BaseModel):
     """How an imported image's values become metres: the import contract.
 

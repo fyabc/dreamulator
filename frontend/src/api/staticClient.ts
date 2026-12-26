@@ -27,7 +27,9 @@ import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { GalaxyNeighborhood } from './client'
-import { readTerrainWaterIndex, readTerrainWaterWindow } from './terrainWater'
+import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite } from './terrainWater'
+import { readTerrainWaterSite } from './terrainWaterSite'
+import { readTerrainPreview } from './terrainPreview'
 
 interface DocumentMeta {
   filename: string
@@ -860,15 +862,26 @@ export const staticApi = {
     return result
   },
 
-  getTerrainWaterIndex: async (world: string, planet: string, branch?: string | null) => {
+  getTerrainPreview: async (world: string, planet: string, parent: string, branch?: string | null) => {
+    if (await browserProject(world)) return null
+    return readTerrainPreview(file => staticApi.nativeTerrainUrl(world, planet, `preview/${file}`, branch), planet, parent)
+  },
+
+  getTerrainWaterIndex: async (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
     if (await browserProject(world)) return null
     return readTerrainWaterIndex(staticApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
   },
 
-  getTerrainWaterWindow: async (world: string, planet: string, parent: string, digest: string, branch?: string | null) => {
+  getTerrainWaterWindow: async (world: string, planet: string, parent: string, digest: string, branch?: string | null, pair?: string, allowFallback = false) => {
     if (await browserProject(world)) return null
     const url = staticApi.nativeTerrainUrl(world, planet, `windows/${digest}.json`, branch)
-    return readTerrainWaterWindow(url, planet, parent, digest)
+    return readTerrainWaterWindow(url, planet, parent, digest, pair, allowFallback)
+  },
+
+  queryTerrainWaterSite: async (world: string, planet: string, query: TerrainWaterQuery, branch?: string | null): Promise<TerrainWaterSite> => {
+    if (await browserProject(world)) return { revision: query.revision, status: 'missing', distance_km: null }
+    const url = staticApi.nativeTerrainUrl(world, planet, `windows/${query.revision}.json`, branch)
+    return readTerrainWaterSite(url, planet, query)
   },
 
   cloudAtlasUrl: (world: string, planet: string, branch?: string | null) => {

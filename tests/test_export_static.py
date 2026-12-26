@@ -43,6 +43,71 @@ def export_static() -> Any:
     return module
 
 
+def test_interrupted_water_export_preserves_previous_pair(
+    export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "windows"
+    before = {"windows/index.json": b'{"windows":{"old":{}}}', "windows/old.json": b"first pair"}
+    after = {"windows/index.json": b'{"windows":{"new":{}}}', "windows/new.json": b"second pair"}
+    export_static._export_water_windows(directory, before)
+
+    def fail(*args: object) -> None:
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(export_static, "_write_map_bytes", fail)
+        with pytest.raises(OSError, match="interrupted"):
+            export_static._export_water_windows(directory, after)
+    assert (directory / "index.json").read_bytes() == before["windows/index.json"]
+    assert (directory / "old.json").read_bytes() == b"first pair"
+    export_static._export_water_windows(directory, after)
+    assert (directory / "index.json").read_bytes() == after["windows/index.json"]
+    assert not (directory / "old.json").exists()
+    export_static._export_water_windows(directory, {})
+    assert not list(directory.iterdir())
+
+
+def test_static_water_export_rejects_mixed_review_versions(
+    export_static: Any, tmp_path: Path
+) -> None:
+    index = {"windows": {"cut": {"rejection": {"revision": "a"}}}}
+    payload = {"fallback": "joint_water_rejected", "rejection": {"revision": "b"}}
+    files = {
+        "windows/index.json": json.dumps(index).encode(),
+        "windows/cut.json": json.dumps(payload).encode(),
+    }
+    with pytest.raises(ValueError, match="Mismatched"):
+        export_static._export_water_windows(tmp_path, files)
+    assert not (tmp_path / "index.json").exists()
+
+
+def test_static_water_export_rejects_undisclosed_fallback(
+    export_static: Any, tmp_path: Path
+) -> None:
+    record = {"tier": "truth", "requested_tier": "30m", "fallback": None}
+    files = {
+        "windows/index.json": json.dumps({"windows": {"cut": record}}).encode(),
+        "windows/cut.json": json.dumps({**record, "fallback": "no_joint_fine_coverage"}).encode(),
+    }
+    with pytest.raises(ValueError, match="Mismatched terrain and water fallback"):
+        export_static._export_water_windows(tmp_path, files)
+    assert not (tmp_path / "index.json").exists()
+
+
+def test_static_water_export_rejects_mixed_pair_versions(
+    export_static: Any, tmp_path: Path
+) -> None:
+    index = {"windows": {"cut": {"tier": "90m", "pair": "a" * 64}}}
+    payload = {"tier": "90m", "pair": "b" * 64}
+    files = {
+        "windows/index.json": json.dumps(index).encode(),
+        "windows/cut.json": json.dumps(payload).encode(),
+    }
+    with pytest.raises(ValueError, match="Mismatched terrain and water pair"):
+        export_static._export_water_windows(tmp_path, files)
+    assert not (tmp_path / "index.json").exists()
+
+
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as f:

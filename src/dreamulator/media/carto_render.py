@@ -901,7 +901,7 @@ def render_carto(
         ice_lakes=_has_perennial_ice(inputs),
         intertidal=_has_intertidal(inputs),
     )
-    _scale_bar(ax, km)
+    bar_km = _scale_bar(ax, km)
     _north_arrow(ax, km)
     _graticule(ax, km, center_lat, center_lon, inputs.km_per_deg, inputs.projection)
     if title:
@@ -918,6 +918,7 @@ def render_carto(
     return {
         "res": res,
         "extent_km": round(km, 1),
+        "scale_bar_km": bar_km,
         "minor_levels": len(minor),
         "major_levels": len(major),
         "hand": hand,
@@ -1346,13 +1347,14 @@ def _elevation_legend(ax: Axes, km: float, rng_m: tuple[float, float]) -> None:
     )
 
 
-def _scale_bar(ax: Axes, km: float) -> None:
+def _scale_bar(ax: Axes, km: float) -> float:
     """Two-segment alternating bar, bottom-right, short (survey convention:
     a sixth of the sheet width reads as a glance, not a ruler)."""
     from matplotlib.patches import Rectangle
 
     seg_km = _nice_segment(km / 24)
     n_seg = 2
+    length_km = n_seg * seg_km
     x0, y0, h = km * 0.90 - n_seg * seg_km, km * 0.05, km * 0.007
     for i in range(n_seg):
         ax.add_patch(
@@ -1372,19 +1374,22 @@ def _scale_bar(ax: Axes, km: float) -> None:
     ax.text(
         x0 + n_seg * seg_km,
         y0 - km * 0.024,
-        f"{n_seg * seg_km:.0f} km",
+        f"{length_km:g} km" if length_km >= 1 else f"{length_km * 1000:g} m",
         fontsize=SCALEBAR_SIZE,
         ha="center",
         color="#1a1a1a",
         zorder=8,
     )
+    return length_km
 
 
-def _nice_segment(v: float) -> float:
-    for step in (10, 25, 50, 100, 250, 500, 1000):
-        if v <= step:
-            return float(step)
-    return 1000.0
+def _nice_segment(target_km: float) -> float:
+    magnitude = float(10.0 ** np.floor(np.log10(target_km)))
+    return next(
+        multiplier * magnitude
+        for multiplier in (1, 2.5, 5, 10)
+        if multiplier * magnitude >= target_km
+    )
 
 
 def _north_arrow(ax: Axes, km: float) -> None:

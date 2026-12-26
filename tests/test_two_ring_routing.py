@@ -1,6 +1,7 @@
 """Production contracts for zero-epsilon drainage and exact river geometry."""
 
 import numpy as np
+import pytest
 
 from dreamulator.map.prog_erosion import (
     flow_accumulation,
@@ -8,6 +9,32 @@ from dreamulator.map.prog_erosion import (
     river_segments,
 )
 from dreamulator.map.river_routing import two_ring_receivers
+
+
+def test_native_crop_matches_global_slopes_for_both_receiver_rings() -> None:
+    rows, cols = np.indices((120, 240))
+    mask = (rows >= 4) & (rows < 30) & (cols >= 50) & (cols < 90)
+    world = np.where(mask, 500.0 - 2 * rows - cols, 0.0)
+    crop = np.s_[4:30, 50:90]
+    native = (4, len(world))
+    tile = world[crop]
+    filled, _, base = priority_flood(world, mask, eps=0, globe=True)
+    extended, _ = two_ring_receivers(filled, mask, base, globe=True)
+    ground, _, local = priority_flood(tile, mask[crop], eps=0, native_rows=native)
+    routed, _ = two_ring_receivers(ground, mask[crop], local, native_rows=native)
+    core = np.s_[4:-4, 4:-4]
+    for full, part in ((base, local), (extended, routed)):
+        north, east = np.divmod(full.reshape(world.shape)[crop][core], world.shape[1])
+        expected = (north - 4) * tile.shape[1] + east - 50
+        np.testing.assert_array_equal(part.reshape(tile.shape)[core], expected)
+        assert (part.reshape(tile.shape)[:, [0, -1]] == -1).all()
+    _, _, planar = priority_flood(tile, mask[crop], eps=0)
+    assert np.any(planar != local)
+    assert np.any(routed != local)
+    with pytest.raises(ValueError, match="regional window"):
+        priority_flood(tile, mask[crop], eps=0, native_rows=(110, len(world)))
+    with pytest.raises(ValueError, match="regional window"):
+        two_ring_receivers(ground, mask[crop], local, globe=True, native_rows=native)
 
 
 def test_zero_epsilon_flat_retains_a_complete_downstream_first_graph() -> None:

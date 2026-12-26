@@ -821,12 +821,14 @@ def get_refinement_hydrology_window(
     lat: float,
     lon: float,
     span_km: float = 120.0,
-    tier: str = "90m",
+    tier: str | None = None,
     size: int = 512,
     span_km_y: float | None = None,
     size_y: int | None = None,
     branch: str | None = None,
     local_preview: bool = False,
+    pair: str | None = None,
+    allow_fallback: bool = False,
 ) -> Response:
     """Read joint terrain and water; only an explicit preview may route locally."""
     from dreamulator.map.refinement_tiers import make_truth_tile_provider
@@ -840,10 +842,10 @@ def get_refinement_hydrology_window(
         window_fingerprint,
     )
 
-    try:
-        tier_spec = get_tier(tier)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if local_preview and (pair is not None or allow_fallback):
+        raise HTTPException(status_code=422, detail="Joint options do not apply to local previews")
+    if tier is None:
+        tier = "90m" if local_preview else "truth"
     pdir = _planet_dir(world_name, planet_id, branch)
     if not local_preview:
         from dreamulator.map.pyramid_view import project_view
@@ -857,8 +859,18 @@ def get_refinement_hydrology_window(
         height = max(64, min(1024, size_y if size_y is not None else width))
         extent_y = span_km_y if span_km_y is not None else span_km * height / width
         try:
-            data = pyramid.around(lat, lon, span_km, tier=tier, span_km_y=extent_y)
+            data = pyramid.around(
+                lat,
+                lon,
+                span_km,
+                tier=tier,
+                span_km_y=extent_y,
+                pair=pair,
+                allow_fallback=allow_fallback,
+            )
             raster = project_view(data, width, height)
+        except OSError as exc:
+            raise HTTPException(status_code=409, detail="Joint pair unavailable") from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         buffer = io.BytesIO()
@@ -872,10 +884,14 @@ def get_refinement_hydrology_window(
                 "X-Terrain-Tier": data["tier"],
                 "X-Terrain-Fallback": data["fallback"] or "none",
                 "X-Terrain-Spacing-M": str(
-                    math.radians(pyramid.step) * data["grid"]["radius_km"] * 1000
+                    math.radians(data["grid"]["step_deg"]) * data["grid"]["radius_km"] * 1000
                 ),
             },
         )
+    try:
+        tier_spec = get_tier(tier)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     repo_dir = store_dir_for(pdir, tier_spec.tier_id, tier_spec.coarse_km)
     current_fp = _current_fingerprint(pdir, tier_spec.coarse_km)
     store = (

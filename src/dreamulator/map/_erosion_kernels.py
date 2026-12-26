@@ -54,13 +54,19 @@ def _pop(heap: np.ndarray, heap_len: int) -> tuple[int, float, float]:
 
 @numba.njit(cache=True)
 def _priority_flood_numba(
-    dem: np.ndarray, land: np.ndarray, eps: float, breach: bool = False, globe: bool = False
+    dem: np.ndarray,
+    land: np.ndarray,
+    eps: float,
+    breach: bool = False,
+    globe: bool = False,
+    top: int = 0,
+    global_rows: int = 0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     n = dem.size
     filled = np.empty_like(dem)
     order = np.empty(n, dtype=np.int64)
     receiver = np.full(n, -1, dtype=np.int64)
-    _pf_core(dem, land, eps, filled, order, receiver, breach, globe)
+    _pf_core(dem, land, eps, filled, order, receiver, breach, globe, top, global_rows)
     return filled, order, receiver
 
 
@@ -87,11 +93,22 @@ def _neighbour(row: int, col: int, height: int, width: int, globe: bool) -> tupl
     return row, col % width
 
 
+def routing_rows(
+    shape: tuple[int, ...], globe: bool, native_rows: tuple[int, int] | None
+) -> tuple[int, int]:
+    if native_rows is None:
+        return 0, shape[0] if globe else 0
+    top, total = native_rows
+    if globe or top < 0 or top + shape[0] > total or shape[1] > 2 * total:
+        raise ValueError("Expected a regional window within the native global grid")
+    return top, total
+
+
 @numba.njit(cache=True)
-def _angular_steps(height: int) -> np.ndarray:
+def _angular_steps(height: int, top: int = 0, global_rows: int = 0) -> np.ndarray:
     """Great-circle distances in row pitches for both receiver rings."""
-    step = np.pi / height
-    cosine = np.sin((np.arange(height) + 0.5) * step)
+    step = np.pi / (global_rows or height)
+    cosine = np.sin((top + np.arange(height) + 0.5) * step)
     result = np.ones((height, 5, 3))
     for row in range(height):
         for offset in range(-2, 3):
@@ -115,12 +132,15 @@ def _pf_core(
     receiver: np.ndarray,
     breach: bool,
     globe: bool = False,
+    top: int = 0,
+    global_rows: int = 0,
+    seam: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None,
 ) -> None:
     h, w = dem.shape
     # Boundary cells act as outlets (the window edge truncates the world;
     # rivers may leave the frame, same semantics as the Gaea build) — a
     # fully landlocked window still drains.
-    if not globe:
+    if not globe and seam is None:
         land = land.copy()
         land[0, :] = 0
         land[-1, :] = 0
@@ -140,6 +160,10 @@ def _pf_core(
     # before a lower outlet could reach it (HANDOFF 2026-10-21).
     for y in range(h):
         for x in range(w):
+            if seam is not None and land[y, x] == 2:
+                state[y, x] = 2
+                filled[y, x] = np.inf
+                continue
             if not land[y, x]:
                 state[y, x] = 1
                 filled[y, x] = dem[y, x]
@@ -177,6 +201,15 @@ def _pf_core(
                     filled[ny, nx] = max(dem[ny, nx], base)
                     receiver[ny * w + nx] = cell
                     heap_len = _push(heap, heap_len, filled[ny, nx], ny * w + nx)
+        if seam is not None:
+            for edge in range(seam[0][cell], seam[0][cell + 1]):
+                neighbour = seam[1][edge]
+                if state.flat[neighbour] == 0:
+                    state.flat[neighbour] = 1
+                    level = max(dem.flat[neighbour], filled[y0, x0])
+                    filled.flat[neighbour] = level
+                    receiver[neighbour] = cell
+                    heap_len = _push(heap, heap_len, level, neighbour)
 
     # Unused tail slots would hold garbage int64s - downstream consumers
     # index receiver[order[a]]; -1 marks 'no cell' and is skipped there.
@@ -200,7 +233,11 @@ def _pf_core(
     # <= filled[cell] - eps keeps it acyclic.
     dist_card = 1.0
     dist_diag = np.sqrt(2.0)
-    steps = _angular_steps(h) if globe else np.empty((0, 0, 0))
+    spherical = globe or global_rows > 0 or seam is not None
+    if seam is not None:
+        steps = seam[3]
+    else:
+        steps = _angular_steps(h, top, global_rows) if spherical else np.empty((0, 0, 0))
     for a in range(order_len):
         cell = order[a]
         y0, x0 = cell // w, cell % w
@@ -217,14 +254,21 @@ def _pf_core(
                     if land[ny, nx] and fj >= f0:
                         continue
                     dist = dist_diag if (dx != 0 and dy != 0) else dist_card
-                    if globe:
+                    if spherical:
                         dist = steps[y0, dy + 2, abs(dx)]
                     slope = (f0 - fj) / dist
                     if slope > best_slope:
                         best_slope = slope
                         best = ny * w + nx
+        if seam is not None:
+            for edge in range(seam[0][cell], seam[0][cell + 1]):
+                neighbour = seam[1][edge]
+                slope = (f0 - filled.flat[neighbour]) / seam[2][edge]
+                if slope > best_slope:
+                    best_slope = slope
+                    best = neighbour
         pred = receiver[cell]
-        if globe:
+        if spherical:
             receiver[cell] = best if best >= 0 else pred
             continue
         if pred >= 0:

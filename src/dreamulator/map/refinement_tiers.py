@@ -177,8 +177,17 @@ channels = {
 block_origin = req.get("block_origin")
 device = "cuda" if torch.cuda.is_available() else "cpu"
 report("load", 0)
+model = req["model_id"]
+if req.get("model_revision"):
+    from huggingface_hub import hf_hub_download
+    revision = req["model_revision"]
+    config = hf_hub_download(model, "config.json", revision=revision)
+    for component in ("coarse_model", "base_model", "decoder_model"):
+        for asset in ("config.json", "diffusion_pytorch_model.safetensors"):
+            hf_hub_download(model, f"{component}/{asset}", revision=revision)
+    model = str(Path(config).parent)
 world = WorldPipeline.from_pretrained(
-    req["model_id"],
+    model,
     seed=int(req["seed"]),
     latents_batch_size=[1, 2, 4, 8, 16],
     torch_compile=False,
@@ -306,6 +315,7 @@ def make_td_tile_provider(
     mode: RefinementMode = "blend",
     preserve_wavelength_km: float = 10.0,
     td_repo: Path | None = None,
+    model_revision: str | None = None,
     on_sub: Callable[[dict[str, Any]], None] | None = None,
     conditioning_fingerprint: dict[str, Any] | None = None,
 ) -> TileProvider:
@@ -387,6 +397,7 @@ def make_td_tile_provider(
                 json.dumps(
                     {
                         "model_id": tier.model_id,
+                        "model_revision": model_revision,
                         "seed": seed,
                         "cond_snr": list(DEFAULT_GENERATION["cond_snr"]),
                         "edge_padding_cells": int(DEFAULT_GENERATION["edge_padding_cells"]),
@@ -409,6 +420,7 @@ def make_td_tile_provider(
             with subprocess.Popen(
                 [str(py_exe), "-c", _TD_TILE_WORKER, str(req_path)],
                 cwd=env_py,
+                stdout=sys.stderr if model_revision else None,
             ) as process:
                 while process.poll() is None:
                     if on_sub is not None and sub_path.is_file():
@@ -441,6 +453,8 @@ def make_td_tile_provider(
         }
         if conditioning_fingerprint is not None:
             provenance["conditioning_fingerprint"] = dict(conditioning_fingerprint)
+        if model_revision:
+            provenance["model_revision"] = model_revision
         return final_arr, provenance
 
     return provider

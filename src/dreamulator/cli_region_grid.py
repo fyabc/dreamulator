@@ -9,6 +9,8 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from dreamulator.map.models import DEFAULT_TERRAIN_720M, FineTerrain, Terrain720m
+
 if TYPE_CHECKING:
     import numpy as np
 
@@ -376,7 +378,11 @@ def region_minecraft(
             ),
         ),
     ] = None,
-    tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "90m",
+    tier: Annotated[str, typer.Option("--tier", help="Fixed tier: truth, 90m, or 30m.")] = "truth",
+    pair: Annotated[
+        str | None, typer.Option("--pair", help="Verified terrain and water pair.")
+    ] = None,
+    allow_fallback: Annotated[bool, typer.Option("--allow-fallback")] = False,
     profile: Annotated[str, typer.Option("--profile", help="Refinement profile name.")] = "default",
     size: Annotated[
         int, typer.Option("--size", help="World side length in blocks (multiple of 16).")
@@ -493,9 +499,17 @@ def region_minecraft(
     # Isotropic pitch: the y extent follows the x pixel size unless given explicitly.
     eff_span_km_y = span_km_y if span_km_y is not None else eff_span_km * eff_size_y / eff_size
     try:
-        data = pyramid.around(lat, lon, eff_span_km, tier=tier, span_km_y=eff_span_km_y)
+        data = pyramid.around(
+            lat,
+            lon,
+            eff_span_km,
+            tier=tier,
+            span_km_y=eff_span_km_y,
+            pair=pair,
+            allow_fallback=allow_fallback,
+        )
         elevation, hyd = minecraft_window(data, eff_size, eff_size_y)
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(
         f"Requested {tier}; joint source {data['tier']} at {hyd.source_spacing_m:.1f} m. "
@@ -583,6 +597,121 @@ def region_hydrology_build(
     typer.echo(revision)
 
 
+def region_hydrology_refine(
+    world: str,
+    revision: Annotated[str, typer.Option("--revision", help="Full hydrology root revision.")],
+    box: Annotated[
+        tuple[int, int, int, int],
+        typer.Option(
+            "--box",
+            help="Half-open root pixels: top left bottom right. "
+            "Extend right past the width to cross the date line.",
+        ),
+    ],
+    tier: Annotated[str, typer.Option("--tier", help="Target: 720m, 90m or 30m.")],
+    parent: Annotated[
+        str | None, typer.Option("--parent", help="Verified coarser pair to extend.")
+    ] = None,
+    preview: Annotated[
+        str | None, typer.Option("--preview", help="Pinned native 720m preview.")
+    ] = None,
+    terrain_720m: Annotated[
+        Terrain720m | None,
+        typer.Option(
+            "--terrain-720m",
+            help=f"Generator for new 720m terrain (default: {DEFAULT_TERRAIN_720M}). "
+            "Omit with --parent or --preview.",
+        ),
+    ] = None,
+    terrain_90m: Annotated[
+        FineTerrain, typer.Option("--terrain-90m", help="New inland 90m detail generator.")
+    ] = FineTerrain.SPLINE,
+    terrain_30m: Annotated[
+        FineTerrain, typer.Option("--terrain-30m", help="New inland 30m detail generator.")
+    ] = FineTerrain.SPLINE,
+    td_repo: Annotated[
+        Path | None, typer.Option("--td", help="Terrain Diffusion checkout with its own .venv.")
+    ] = None,
+    planet: Annotated[str | None, typer.Option("--planet")] = None,
+    branch: Annotated[str | None, typer.Option("--branch")] = None,
+    data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
+) -> None:
+    """Build a verified terrain and water pair inland, on a coast or along one spilling lake."""
+    import json
+
+    from dreamulator.map.inland_pair import InlandRejectionError, refine_inland
+    from dreamulator.map.native_td import NativeTD
+    from dreamulator.map.terrain_pyramid import TerrainPyramid
+
+    directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    try:
+        store = TerrainPyramid(directory, revision)
+        levels = tuple(
+            name
+            for name, method in (("90m", terrain_90m), ("30m", terrain_30m))
+            if method == FineTerrain.TD
+        )
+        if td_repo and not levels:
+            raise ValueError("--td requires --terrain-90m td or --terrain-30m td")
+        joint = refine_inland(
+            store,
+            box,
+            tier,
+            parent=parent,
+            preview=preview,
+            terrain_720m=terrain_720m,
+            td=NativeTD(levels, td_repo) if levels else None,
+        )
+    except InlandRejectionError as exc:
+        report = exc.report
+        typer.echo(
+            json.dumps(
+                {
+                    "state": "unverified",
+                    "water": None,
+                    "root": revision,
+                    "requested_tier": tier,
+                    "candidate": report["requested_candidate"],
+                    "accepted_parent": report["accepted_parent"],
+                    "failed_tier": exc.tier,
+                    "failures": report["tiers"][exc.tier]["failures"],
+                    "reason": report["attempts"][-1].get("reason"),
+                }
+            ),
+            err=True,
+        )
+        raise typer.Exit(code=1) from exc
+    except (OSError, ValueError, MemoryError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(joint.revision)
+
+
+def region_hydrology_join(
+    world: str,
+    revision: Annotated[str, typer.Option("--revision", help="Full hydrology root revision.")],
+    pair: Annotated[
+        list[str], typer.Option("--pair", help="Repeat for each verified core, lake or join.")
+    ],
+    planet: Annotated[str | None, typer.Option("--planet")] = None,
+    branch: Annotated[str | None, typer.Option("--branch")] = None,
+    data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
+) -> None:
+    """Recompute water for sibling 30m cores or same-tier rectangles on one lake."""
+    from dreamulator.map.inland_pair import InlandPair, InlandRejectionError
+    from dreamulator.map.terrain_pyramid import TerrainPyramid
+
+    directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    try:
+        store = TerrainPyramid(directory, revision)
+        joint = InlandPair.join_cores(store, tuple(pair))
+    except InlandRejectionError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, ValueError, MemoryError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(joint.revision)
+
+
 def region_hydrology_export(
     world: str,
     revision: Annotated[str, typer.Option("--revision", help="Full hydrology revision.")],
@@ -591,6 +720,14 @@ def region_hydrology_export(
     output: Annotated[Path, typer.Option("--output", "-o")],
     span_km: Annotated[float, typer.Option("--span-km")] = 120.0,
     tier: Annotated[str, typer.Option("--tier")] = "truth",
+    pair: Annotated[
+        str | None, typer.Option("--pair", help="Verified inland or coastal pair revision.")
+    ] = None,
+    review: Annotated[str | None, typer.Option("--review", help="Rejected child review.")] = None,
+    allow_fallback: Annotated[
+        bool,
+        typer.Option("--allow-fallback", help="Allow a coarser verified joint window if needed."),
+    ] = False,
     publish: Annotated[
         bool, typer.Option("--publish", help="Include in API and static export.")
     ] = False,
@@ -604,9 +741,22 @@ def region_hydrology_export(
     directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
     try:
         store = TerrainPyramid(directory, revision)
-        digest = store.export_view(lat, lon, span_km, tier=tier, output=output, publish=publish)
+        digest = store.export_view(
+            lat,
+            lon,
+            span_km,
+            tier=tier,
+            output=output,
+            publish=publish,
+            pair=pair,
+            review=review,
+            allow_fallback=allow_fallback,
+        )
         if tier != "truth":
-            typer.echo(f"Requested {tier}; using truth for both elevation and water.", err=True)
+            import json
+
+            actual = json.loads(output.read_bytes())["tier"]
+            typer.echo(f"Requested {tier}; using {actual} for both elevation and water.", err=True)
         typer.echo(digest)
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -621,6 +771,7 @@ def region_hydrology_query(
     radius_km: Annotated[float, typer.Option("--radius-km")],
     max_spacing_m: Annotated[float, typer.Option("--max-spacing-m")],
     seasonal: Annotated[bool, typer.Option("--seasonal")] = False,
+    allow_fallback: Annotated[bool, typer.Option("--allow-fallback")] = False,
 ) -> None:
     """Find a water footprint in a pinned offline snapshot, never a local reroute."""
     import json
@@ -633,7 +784,12 @@ def region_hydrology_query(
         kinds.append("seasonal_river")
     try:
         result = patch.nearest(
-            lat=lat, lon=lon, radius_km=radius_km, max_spacing_m=max_spacing_m, kinds=kinds
+            lat=lat,
+            lon=lon,
+            radius_km=radius_km,
+            max_spacing_m=max_spacing_m,
+            kinds=kinds,
+            allow_fallback=allow_fallback,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -645,7 +801,11 @@ def region_hydrology(
     lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
     lon: Annotated[float, typer.Option("--lon", help="Window center longitude (deg).")],
     span_km: Annotated[float, typer.Option("--span-km", help="Window edge length (km).")] = 120.0,
-    tier: Annotated[str, typer.Option("--tier", help="truth | 90m | 30m.")] = "90m",
+    tier: Annotated[str | None, typer.Option("--tier", help="truth | 720m | 90m | 30m.")] = None,
+    pair: Annotated[
+        str | None, typer.Option("--pair", help="Verified terrain and water pair.")
+    ] = None,
+    allow_fallback: Annotated[bool, typer.Option("--allow-fallback")] = False,
     size: Annotated[int, typer.Option("--size", help="Output raster edge (px).")] = 512,
     span_km_y: Annotated[
         float | None,
@@ -690,7 +850,10 @@ def region_hydrology(
         window_fingerprint,
     )
 
-    tier_spec = get_tier(tier)
+    if local_preview and (pair is not None or allow_fallback):
+        raise typer.BadParameter("Joint options cannot be used with --local-preview")
+    if tier is None:
+        tier = "90m" if local_preview else "truth"
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
     if not local_preview:
         from dreamulator.map.pyramid_view import project_view
@@ -704,7 +867,15 @@ def region_hydrology(
         extent_y = span_km_y if span_km_y is not None else span_km * height / size
         try:
             pyramid = TerrainPyramid(planet_dir)
-            data = pyramid.around(lat, lon, span_km, tier=tier, span_km_y=extent_y)
+            data = pyramid.around(
+                lat,
+                lon,
+                span_km,
+                tier=tier,
+                span_km_y=extent_y,
+                pair=pair,
+                allow_fallback=allow_fallback,
+            )
             projected = project_view(data, size, height)
         except (ValueError, OSError) as exc:
             raise typer.BadParameter(str(exc)) from exc
@@ -714,6 +885,10 @@ def region_hydrology(
             f"river pixels={projected['channels'].sum()}, lake pixels={projected['lakes'].sum()}"
         )
         return
+    try:
+        tier_spec = get_tier(tier)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     try:
         current_fp: dict[str, object] | None = conditioning_fingerprint_fast(
             planet_dir, coarse_km=tier_spec.coarse_km

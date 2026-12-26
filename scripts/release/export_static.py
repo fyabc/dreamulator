@@ -479,6 +479,45 @@ def _write_map_bytes(data: bytes, dest: Path, root_dest: Path | None) -> bool:
     return False
 
 
+def _export_water_windows(directory: Path, windows: dict[str, bytes]) -> None:
+    """Keep the last index readable until every replacement cut has been written."""
+    from tempfile import TemporaryDirectory
+
+    index = directory / "index.json"
+    if not windows:
+        index.unlink(missing_ok=True)
+    else:
+        payload = windows["windows/index.json"]
+        for revision, record in json.loads(payload).get("windows", {}).items():
+            if "rejection" in record or "pair" in record or "requested_tier" in record:
+                snapshot = json.loads(windows[f"windows/{revision}.json"])
+                if snapshot.get("pair") != record.get("pair") or snapshot.get("tier") != record.get(
+                    "tier"
+                ):
+                    raise ValueError("Mismatched terrain and water pair")
+                if "rejection" in record and (
+                    snapshot.get("rejection") != record["rejection"]
+                    or snapshot.get("fallback") != "joint_water_rejected"
+                ):
+                    raise ValueError("Mismatched terrain and water rejection")
+                if any(
+                    snapshot.get(key) != record.get(key) for key in ("fallback", "requested_tier")
+                ):
+                    raise ValueError("Mismatched terrain and water fallback")
+        directory.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=directory) as temporary:
+            for asset, data in windows.items():
+                if asset != "windows/index.json":
+                    _write_map_bytes(data, directory / Path(asset).name, None)
+            if not index.is_file() or index.read_bytes() != payload:
+                staged = Path(temporary) / index.name
+                staged.write_bytes(payload)
+                staged.replace(index)
+    for old in directory.glob("*.json"):
+        if f"windows/{old.name}" not in windows:
+            old.unlink()
+
+
 def _drop_duplicate(dest: Path, root_dest: Path | None) -> bool:
     """Remove *dest* when it equals the root world's file; return whether it did."""
     if root_dest is not None and _same_bytes(dest, root_dest):
@@ -649,6 +688,7 @@ def _export_map_data(
         published_windows,
     )
     from dreamulator.map.td_world_source import native_terrain_key, write_native_terrain
+    from dreamulator.map.terrain_preview import published_preview
 
     manager = MapManager(world_dir, branch)
     planets_with_maps = manager.list_planets_with_maps()
@@ -825,10 +865,17 @@ def _export_map_data(
                     _write_map_bytes(terrain.manifest, terrain_dir / "native.json", None)
                     meta["native_refinement"] = terrain.metadata
                 else:
-                    shutil.rmtree(terrain_dir, ignore_errors=True)
-                shutil.rmtree(terrain_dir / "windows", ignore_errors=True)
-                for asset, payload in published_windows(manager, planet_id).items():
-                    _write_map_bytes(payload, terrain_dir / asset, None)
+                    (terrain_dir / "native.json").unlink(missing_ok=True)
+                    shutil.rmtree(terrain_dir / "assets", ignore_errors=True)
+                _export_water_windows(
+                    terrain_dir / "windows", published_windows(manager, planet_id)
+                )
+                shutil.rmtree(terrain_dir / "preview", ignore_errors=True)
+                for asset, path in published_preview(manager, planet_id).items():
+                    _write_map_copy(path, terrain_dir / asset, None)
+                for empty in (terrain_dir / "windows", terrain_dir):
+                    if empty.is_dir() and not any(empty.iterdir()):
+                        empty.rmdir()
                 if _write_map_bytes(
                     json.dumps(meta, ensure_ascii=False, separators=(",", ":"), default=str).encode(
                         "utf-8"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -37,6 +38,7 @@ CHANNEL_Q_M3S = (
     / (12 * MONTH_SECONDS)
 )
 OCEAN = np.iinfo(np.int32).min
+RIVER_Q_M3S = {"truth": 50.0, "720m": CHANNEL_Q_M3S, "90m": 0.1, "30m": 0.01}
 
 
 @dataclass(frozen=True)
@@ -103,11 +105,16 @@ def ocean_mask(dem: np.ndarray, sea_level_m: float, areas: np.ndarray) -> np.nda
 def _lake_labels(depth: np.ndarray, areas: np.ndarray) -> np.ndarray:
     labels = _components(depth > 0, diagonal=True)
     sizes = _areas(labels, areas)
+    return np.asarray(classify_lakes(sizes, labels[depth > LAKE_MIN_FILL_M])[labels])
+
+
+def classify_lakes(sizes: np.ndarray, deep_labels: np.ndarray) -> np.ndarray:
+    """Map connected fill regions to lake identifiers after area and depth filtering."""
     keep = np.zeros(len(sizes), dtype=bool)
-    keep[labels[depth > LAKE_MIN_FILL_M]] = True
+    keep[deep_labels] = True
     keep &= sizes >= LAKE_MMU_KM2
     keep[0] = False
-    return np.asarray((np.cumsum(keep, dtype=np.int32) * keep)[labels])
+    return np.asarray(np.cumsum(keep, dtype=np.int32) * keep)
 
 
 @njit(cache=True)
@@ -144,14 +151,15 @@ def _river_ids(
     bodies: np.ndarray,
     flow: np.ndarray,
     active: np.ndarray,
+    minimum_m3s: float,
 ) -> None:
     """Name a reach by its global downstream pixel; split at confluences or regime changes."""
     donors = np.zeros(len(receiver), dtype=np.uint8)
     for cell in order:
-        if bodies[cell] == 0 and flow[cell] >= CHANNEL_Q_M3S:
+        if bodies[cell] == 0 and flow[cell] >= minimum_m3s:
             donors[receiver[cell]] += 1
     for cell in order:
-        if bodies[cell] != 0 or flow[cell] < CHANNEL_Q_M3S:
+        if bodies[cell] != 0 or flow[cell] < minimum_m3s:
             continue
         target = receiver[cell]
         same_regime = (active[cell] == 12) == (active[target] == 12)
@@ -166,6 +174,227 @@ def _monthly_volumes(
 ) -> np.ndarray:
     values = climate.sample(cells, width, lake=lake)
     return np.asarray(values * (1000 * areas[cells // width])[:, None])
+
+
+@njit(cache=True)
+def _first_station(receiver: np.ndarray, bodies: np.ndarray, stations: np.ndarray) -> np.ndarray:
+    """Resolve each land source to its first lake, requested station or unobserved sea."""
+    first = np.full(len(receiver), -2, np.int32)
+    for index, body in enumerate(bodies):
+        if body == OCEAN:
+            first[index] = -1
+        elif body < 0:
+            first[index] = len(stations) - body - 1
+    for index, pixel in enumerate(stations):
+        first[pixel] = index
+    for start in range(len(receiver)):
+        pixel = start
+        while first[pixel] == -2:
+            first[pixel] = -3
+            pixel = receiver[pixel]
+            if pixel < 0 or pixel >= len(receiver):
+                raise ValueError("Broken dry receiver")
+        node = first[pixel]
+        if node == -3:
+            raise ValueError("Cycle in dry receivers")
+        pixel = start
+        while first[pixel] == -3:
+            first[pixel] = node
+            pixel = receiver[pixel]
+    return first
+
+
+@dataclass(frozen=True)
+class LakeBudget:
+    """Monthly volumes by root lake, including upstream spills exactly once."""
+
+    supply_m3: np.ndarray
+    demand_m3: np.ndarray
+    spill_m3: np.ndarray
+    annual_loss_m3: np.ndarray
+
+    def storage_change_m3(self, lake: int) -> np.ndarray | None:
+        """A terminal basin has no resolved water level or monthly actual evaporation."""
+        if not self.spill_m3[lake].any():
+            return None
+        return np.asarray(self.supply_m3[lake] - self.demand_m3[lake] - self.spill_m3[lake])
+
+
+def _lake_budget(
+    order: np.ndarray, downstream: np.ndarray, local: np.ndarray, demand: np.ndarray
+) -> LakeBudget:
+    """Keep root fingerprints stable by summing each contributor before the annual merge."""
+    spill, _ = monthly_outflow_cascade(order, downstream, len(order), local, demand)
+    supply = local.copy()
+    linked = downstream >= 0
+    np.add.at(supply, downstream[linked], spill[linked])
+    annual_supply = local.sum(axis=1)
+    annual_spill = spill.sum(axis=1)
+    np.add.at(annual_supply, downstream[linked], annual_spill[linked])
+    expected = np.maximum(0, annual_supply - demand.sum(axis=1))
+    if not np.allclose(annual_spill, expected, atol=1e-5):
+        raise ValueError("Lake outflow does not close against annual supply")
+    return LakeBudget(supply, demand, spill, annual_supply - annual_spill)
+
+
+@dataclass(frozen=True)
+class _MonthlyBasins:
+    first: np.ndarray
+    order: np.ndarray
+    downstream: np.ndarray
+    local_m3: np.ndarray
+    demand_m3: np.ndarray
+
+
+def _monthly_basins(
+    water: WorldWater, climate: ClimateRunoff, areas: np.ndarray, stations: np.ndarray
+) -> _MonthlyBasins:
+    """Without station cuts, collect the complete catchment of every lake."""
+    width = water.receiver.shape[1]
+    bodies = water.bodies.ravel()
+    receiver = water.receiver.ravel()
+    first = _first_station(receiver, bodies, stations)
+    targets = np.r_[receiver[stations], water.lake_outlets]
+    downstream = np.full(len(targets), -1, np.int32)
+    valid = targets >= 0
+    downstream[valid] = first[targets[valid]]
+    graph: TopologicalSorter[int] = TopologicalSorter()
+    for node, target in enumerate(downstream):
+        graph.add(node)
+        if target >= 0:
+            graph.add(int(target), node)
+    order = np.array(list(graph.static_order()), dtype=np.int32)
+    if len(stations):
+        needed = np.arange(len(order)) < len(stations)
+        for node in reversed(order):
+            target = downstream[node]
+            if target >= 0:
+                needed[node] |= needed[target]
+        selected = np.flatnonzero((first >= 0) & needed[first])
+    else:
+        selected = np.flatnonzero(first >= 0)
+    volume = np.zeros((len(order), 12))
+    demand = np.zeros_like(volume)
+    for cells, table, lake in (
+        (selected[bodies[selected] >= 0], volume, False),
+        (selected[(bodies[selected] < 0) & (bodies[selected] != OCEAN)], demand, True),
+    ):
+        for start in range(0, len(cells), 262_144):
+            chunk = cells[start : start + 262_144]
+            monthly = _monthly_volumes(climate, chunk, width, areas, lake=lake)
+            np.add.at(table, first[chunk], monthly)
+    return _MonthlyBasins(first, order, downstream, volume, demand)
+
+
+class LakeReplay:
+    """Keep the root climate and lake area fixed while rerouting dry sources."""
+
+    def __init__(self, water: WorldWater, climate: ClimateRunoff, radius_km: float) -> None:
+        if not 0 < radius_km < math.inf:
+            raise ValueError("Invalid lake replay radius")
+        self.water = water
+        self.climate = climate
+        self.areas = pixel_areas_km2(water.receiver.shape[0], radius_km)
+        table = _monthly_basins(water, climate, self.areas, np.empty(0, np.int32))
+        self.basins = table
+        self.root = _lake_budget(table.order, table.downstream, table.local_m3, table.demand_m3)
+        if not np.allclose(
+            self.root.spill_m3.mean(axis=1) / MONTH_SECONDS,
+            water.lake_outflow_m3s,
+            rtol=1e-9,
+            atol=1e-10,
+        ):
+            raise ValueError("Monthly replay does not match the registered lake outflow")
+
+    def replace_sources(
+        self, pixels: np.ndarray, destinations: np.ndarray, shares: np.ndarray
+    ) -> LakeBudget:
+        """Replace complete root source partitions, never the throughflow of a tile.
+
+        Each share names the first receiving root body (negative lake code or OCEAN).
+        Submit the union of active patches on every trial, not incremental edits.
+        """
+        table = self.basins
+        if (
+            pixels.ndim != 1
+            or pixels.shape != destinations.shape
+            or pixels.shape != shares.shape
+            or pixels.dtype.kind not in "iu"
+            or destinations.dtype.kind != "i"
+            or shares.dtype.kind not in "iuf"
+            or np.any((pixels < 0) | (pixels >= table.first.size))
+            or np.any(self.water.bodies.ravel()[pixels] < 0)
+            or np.any(
+                (destinations != OCEAN) & ((destinations >= 0) | (destinations < -len(table.order)))
+            )
+            or not np.isfinite(shares).all()
+            or (shares <= 0).any()
+        ):
+            raise ValueError("Invalid lake source replacement")
+        order = np.lexsort((shares, destinations, pixels))
+        cells, inverse = np.unique(pixels[order], return_inverse=True)
+        weights = shares[order].astype(np.float64)
+        totals = np.bincount(inverse, weights)
+        if not np.allclose(totals, 1, atol=1e-12, rtol=0):
+            raise ValueError("Overlapping or incomplete lake source partitions")
+        old = table.first[cells][inverse]
+        codes = destinations[order].astype(np.int64)
+        new = np.where(codes == OCEAN, -1, -codes - 1)
+        changed = np.flatnonzero(old != new)
+        if not changed.size:
+            return self.root
+        local = table.local_m3.copy()
+        width = self.water.receiver.shape[1]
+        for start in range(0, len(changed), 262_144):
+            chunk = changed[start : start + 262_144]
+            sources = cells[inverse[chunk]]
+            monthly = _monthly_volumes(self.climate, sources, width, self.areas, lake=False)
+            moved = monthly * weights[chunk, None]
+            for targets, sign in ((old[chunk], -1), (new[chunk], 1)):
+                send = targets >= 0
+                np.add.at(local, targets[send], sign * moved[send])
+        if np.any(local < -1e-10 * np.maximum(1, table.local_m3)):
+            raise ValueError("Lake replacement overdraws its catchment")
+        return _lake_budget(table.order, table.downstream, np.maximum(local, 0), table.demand_m3)
+
+
+def monthly_discharge_m3s(
+    water: WorldWater, climate: ClimateRunoff, radius_km: float, pixels: np.ndarray
+) -> np.ndarray:
+    """Replay only the monthly basins needed by land gauges and sea contacts.
+
+    A gauge is a zero-demand pass-through node in the existing lake cascade.
+    Its local catchment excludes upstream gauges, so nested observations do not
+    double count. No monthly hydrograph is inferred from an annual mean.
+    """
+    height = water.receiver.shape[0]
+    bodies = water.bodies.ravel()
+    receiver = water.receiver.ravel()
+    if (
+        pixels.ndim != 1
+        or not np.issubdtype(pixels.dtype, np.integer)
+        or (pixels < 0).any()
+        or (pixels >= receiver.size).any()
+        or not math.isfinite(radius_km)
+        or radius_km <= 0
+    ):
+        raise ValueError("Invalid monthly station registration")
+    stations, inverse = np.unique(pixels, return_inverse=True)
+    if not len(stations):
+        return np.empty((0, 12))
+    if ((bodies[stations] < 0) & (bodies[stations] != OCEAN)).any():
+        raise ValueError("Use a lake outlet, not a submerged gauge")
+    areas = pixel_areas_km2(height, radius_km)
+    table = _monthly_basins(water, climate, areas, stations)
+    outflow, _ = monthly_outflow_cascade(
+        table.order, table.downstream, len(table.order), table.local_m3, table.demand_m3
+    )
+    result = outflow[: len(stations)] / MONTH_SECONDS
+    if not np.allclose(
+        result.mean(axis=1), water.discharge_m3s.ravel()[stations], rtol=1e-9, atol=1e-10
+    ):
+        raise ValueError("Monthly replay does not match the registered discharge")
+    return np.asarray(result[inverse])
 
 
 def solve_world_water(
@@ -209,14 +438,10 @@ def solve_world_water(
         inflow[:, month] = np.bincount(destination, volumes[:, month], minlength=count + 1)[1:]
     downstream = first[exits]
     del first, destination
-    outflow, _ = monthly_outflow_cascade(topo, downstream, count, inflow, demand)
-    available = inflow.sum(axis=1)
+    lakes_monthly = _lake_budget(topo, downstream, inflow, demand)
+    outflow = lakes_monthly.spill_m3
     spill = outflow.sum(axis=1)
-    linked = downstream >= 0
-    np.add.at(available, downstream[linked], spill[linked])
-    lake_loss = available - spill
-    if not np.allclose(spill, np.maximum(0, available - demand.sum(axis=1)), atol=1e-5):
-        raise ValueError("Lake outflow does not close against annual supply")
+    lake_loss = lakes_monthly.annual_loss_m3
     receiver[submerged] = -1
     flow = np.zeros(dem.size)
     active = np.zeros(dem.size, dtype=np.uint8)
@@ -238,7 +463,7 @@ def solve_world_water(
     flow /= seconds
     bodies = -lakes
     bodies[ocean.ravel()] = OCEAN
-    _river_ids(order, receiver, bodies, flow, active)
+    _river_ids(order, receiver, bodies, flow, active, RIVER_Q_M3S["truth"])
     budget = {
         "land_runoff_m3s": source / seconds,
         "net_lake_loss_m3s": loss / seconds,

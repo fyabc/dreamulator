@@ -359,6 +359,8 @@ dreamulator guard archive demo --limit 20
 | `region status` | 全球细化仓库 | 查看条件场状态及各图块在指定档位下已落盘的瓦片数量。 |
 | `region export` | 全球细化仓库 | 导出单独的高程预览。正式地形与水文请使用 `region hydrology-export`。 |
 | `region hydrology-build` | 全球细化仓库 | 从完整地形和月度气候生成同版地形与水文根层。 |
+| `region hydrology-refine` | 全球细化仓库 | 在指定根版上细化内陆、沿海或单个溢流湖的局部矩形。通过验收才输出联合版本。 |
+| `region hydrology-join` | 全球细化仓库 | 合并同一 90 米父版下的 30 米内陆核心，或同一座湖的同档矩形。命令复核水路，不改变各块高程。 |
 | `region hydrology` | 全球细化仓库 | 读取窗口统计。仅在指定 `--local-preview` 时计算局部水文。 |
 | `region hydrology-export` | 全球细化仓库 | 导出只读窗口。指定 `--publish` 后，API 和静态导出也可以读取它。 |
 | `region hydrology-query` | 只读窗口 | 查询指定半径内最近的水体，精度不足时不返回距离。 |
@@ -407,8 +409,149 @@ uv run dreamulator region hydrology-query $file --revision $rev --sha256 $sha --
 可能包含多条水路，不能当作某一条河的流量。流量单位均为立方米每秒，高程单位为米。
 
 水文根层的原生行距在半径 6371 千米、宽 8192 像元的星球上约为 4.89 千米。
-请求 `--tier 30m` 或 `--tier 90m` 时，未经联合验收的细档不会与粗河网拼用，
-窗口会明确说明回退到 `truth`。查询半径为 1 千米时，根层返回 `insufficient_precision`，
+`region hydrology-refine` 按根层像元选取矩形。`--box` 依次给出上、左、下、右边界，
+从左上角的零开始计数，不包含下边和右边。以下命令接续前面的示例，需要 Node.js 运行共享格网代码。
+这个 30 米示例显式选择保均值样条作为 720 米起始地面，以便复现该窗口的水文结果。
+
+```powershell
+$pair = uv run dreamulator region hydrology-refine terra17 --revision $rev --box 1219 302 1223 310 --tier 30m --terrain-720m spline
+if ($LASTEXITCODE -ne 0) { throw "The requested joint window was not accepted." }
+$fine = "exports/water-example/core.json"
+$pin = uv run dreamulator region hydrology-export terra17 --revision $rev --pair $pair --tier 30m --lat 36.3427734375 --lon -166.552734375 --span-km 6 --publish -o $fine
+```
+
+**只构建 720 米地形和水文。** 命令默认用 `valleys` 生成地形。
+它根据根层地面和来水生成谷网，再模拟侵蚀和沉积，不下载模型，也不需要先算 90 米。
+下例使用根图第 1790 至 1793 行和第 672 至 677 列。请按自己的世界选择范围，不能假定每个选区都能通过水文核验。
+
+```powershell
+$middle = uv run dreamulator region hydrology-refine terra17 --revision $rev --tier 720m --box 1790 672 1794 678
+if ($LASTEXITCODE -ne 0) { throw "No verified 720m pair was produced." }
+```
+
+需要更快的插值地面时，可选 `--terrain-720m spline`。谷网比样条计算更慢，在大河附近更容易被拒绝。
+谷网要求根图宽高比为 2:1、宽度能被 16 整除、
+每个根格沿单轴细分为 3 至 12 格，且求解范围和外围不越过极点。程序不会在失败时改用样条。
+内陆地面会根据细化范围外的出口高度重新塑形，局部可能改动数百米。要保留已验地形，请固定其联合版本，
+不要换一个更大的选框重新生成。从根层请求 90 米或 30 米时，这个选项只决定起始的 720 米地面，
+更细两档默认用保均值样条。指定 `--parent` 或 `--preview` 时沿用已有地面，不可再传 `--terrain-720m`。
+
+**给内陆细档添加模型细节。** 用 `--terrain-90m td` 和 `--terrain-30m td` 分别选择 Terrain Diffusion（TD）。
+两档可以单独选择，未指定的档位仍用 `spline`。从已验 90 米版本续建时，只能给新建的 30 米档选择 TD。
+模型根据全球高程和气候生成细节，程序把细节叠加到父层决定的坡面上，再从新地形核算水路。
+选区及相应过渡带要在同一非极区纬带内，不能跨日界线。湖岸和海岸不支持 TD。
+模型缺失、计算失败或水文未通过时，命令不会自动改用样条。
+
+以下独立示例使用已构建地质和气候的 `demo`。请在指向该世界所在数据目录的终端运行，
+将 `$td` 换成已安装[独立虚拟环境的模型仓库](../knowledge/cartography/terrain_diffusion.md)的绝对路径。
+也可以设置 `DREAMULATOR_TD_DIR` 并省略 `--td`。首次运行需要下载所选档位的固定版本权重，离线运行须提前缓存。
+Windows 下模型仓的解释器是 `.venv\Scripts\python.exe`。以下命令从包含 `demo` 的软件仓根目录运行，
+假设已安装本节开头列出的依赖。若切换过 `DREAMULATOR_DATA_DIR`，请先确认该目录中有 `demo`。
+
+```powershell
+$td = "D:\models\terrain-diffusion"
+if (!(Test-Path "$td\.venv\Scripts\python.exe")) { throw "Missing TD environment." }
+uv run dreamulator build demo --force
+if ($LASTEXITCODE -ne 0) { throw "World build failed." }
+$rev = uv run dreamulator region hydrology-build demo --planet satellite_demo
+if ($LASTEXITCODE -ne 0) { throw "Root build failed." }
+$pair = uv run dreamulator region hydrology-refine demo --planet satellite_demo --revision $rev --tier 30m --box 1740 1029 1742 1031 --terrain-90m td --terrain-30m td --td $td
+if ($LASTEXITCODE -ne 0) { throw "No verified 30m pair was produced." }
+$file = "exports/water-example/td-30m.json"
+$pin = uv run dreamulator region hydrology-export demo --planet satellite_demo --revision $rev --pair $pair --tier 30m --lat 13.4912109375 --lon -134.736328125 --span-km 6.5 --publish -o $file
+if ($LASTEXITCODE -ne 0) { throw "Window export failed." }
+uv run dreamulator region hydrology-query $file --revision $rev --sha256 $pin --lat 13.4912109375 --lon -134.736328125 --max-spacing-m 32 --radius-km 3 --seasonal
+if ($LASTEXITCODE -ne 0) { throw "Window query failed." }
+uv run dreamulator region render $file --revision $rev --sha256 $pin --style survey -o exports/water-example/td-sheet
+```
+
+要比较同一窗口的各档，导出时保留 `$pair`，分别指定 `--tier 720m` 和 `--tier 90m`，并更换输出文件名。
+导出全球根图时使用 `--tier truth` 并省略 `--pair`。每个文件都有自己的 `$pin`。
+在 `td-sheet/topo.source.json` 中核对 `tier` 为 `30m`、`fallback` 为 `null`，且 `tiles` 指向本次的 `$pair`。
+`source_spacing_m` 是原生格距，`display_spacing_m` 只反映输出图片的尺寸。
+
+以下可选步骤按同一中心逐级缩小窗口，分别从全球根版和刚才的联合版本生成四张测绘图。
+要固定范围对比细节，请把四个宽度都设为 6.5 千米。
+
+```powershell
+$widths = [ordered]@{truth=800; '720m'=17; '90m'=12; '30m'=6.5}
+foreach ($tier in $widths.Keys) {
+    $span = $widths[$tier]
+    $selection = @()
+    if ($tier -ne 'truth') { $selection = @('--pair', $pair) }
+    $file = "exports/water-example/zoom/$tier.json"
+    $pin = uv run dreamulator region hydrology-export demo --planet satellite_demo --revision $rev --tier $tier @selection --lat 13.4912109375 --lon -134.736328125 --span-km $span --publish -o $file
+    if ($LASTEXITCODE -ne 0) { throw "Export failed: $tier" }
+    uv run dreamulator region render $file --revision $rev --sha256 $pin --style survey -o "exports/water-example/zoom/$tier"
+    if ($LASTEXITCODE -ne 0) { throw "Render failed: $tier" }
+}
+```
+
+在内陆从根层请求 30 米时，命令依次生成 720 米外围、90 米过渡区和 30 米核心，每级外扩一圈根格。
+也可只请求 `720m` 或 `90m`。`--preview` 可指定覆盖外围的
+720 米原生候选版本，`--parent` 可指定已验的较粗联合版本，二者不能同时使用。已有父版必须包住新选区及过渡带。
+指定 `--parent` 时，程序不会改写已有地形或水路。程序记录经过过渡框的水量，
+但不会为了让水路经过框角而调整坡面。各档仍须满足它与各祖先之间的水量限额。
+如果选区和过渡区都是陆地，外围核算用到的湖泊和海洋可以沿用根层水位，不要求用户扩大选区。
+如果过渡区本身覆盖湖海、细化会替换湖泊溢口，或水流直接进入水体而无法核对原入水位置，命令仍会拒绝联合版本。
+目标矩形本身含海格时，不传 `--preview`，命令将直接在同一矩形内生成各档沿海地形，不外扩过渡带。
+用 `--parent` 从已验沿海版本继续时，必须保持原矩形。瓦片内的水路可以重排，跨界来水和区外河口仍须接续。
+沿海选区须为核算留出十二格外围，核算框内暂不支持湖泊。若原地形未通过验收，命令会尝试调整粗细格交界的下坡接收点，
+必要时微调陆地主河和支沟附近的坡面，再从保存的高程重新计算水路。程序不移动海岸线，也不改写已验父版。
+
+选区只涉及一座有溢流的湖泊时，不传 `--preview`，各档使用同一矩形，续建时也不能改变范围。
+请把原溢口和部分湖面留在选区外。全湖及选区的外围须留出十二格，紧邻的核算框中不能出现其他湖泊或海洋。
+程序核对共享湖岸、湖面连通、来水和逐月收支。暂不支持整湖替换或闭流盆地。
+
+新建的全球根层、720 米、90 米和 30 米河网分别从年均流量每秒 50、约 2.06、0.1 和 0.01 立方米起登记河段。
+较小的水流仍参与汇流，但不要求细化后保留它们的路径。细层新出现的河流在下一次细化时才受保护。
+内陆细化按全球根层每 256 行和每 256 列的瓦片边界验收。选区完全位于一块内时，不在正中另划接缝。
+主河可以沿同一条瓦片边移动，但必须核对过缝方向、共同来水和下游去向。
+过渡区和核心区各自的外缘仍需与周围地形接续。续建时沿用父版已有的边界。
+细化不要求复刻块内的分水线、汇合顺序或河口位置。例如，同一瓦片内的坡面可以改流到相邻入海口。
+若改变跨块去向、区外登记断面或接收水体，仍须核账。不同的湖泊不能相互替代，湖泊溢口和逐月收支也必须保持。
+相邻两档各自允许 0.5% 的水源去向差异。30 米档还要分别对 720 米档和根层满足 1% 和 1.5% 的限额。
+小河的年均和逐月流量另按[断面流量限额](../design/pipelines/map/region-hydrology.md)核对。
+例如，每秒 5 立方米的小河在相邻两档间允许相差约每秒 0.206 立方米。多股小水流不能代替一条受保护的主河。
+
+水文未通过时命令以状态码 1 退出，
+标准错误中的 JSON 给出失败档位、原因和 `candidate`。请求精度的地形保存在星球地图目录下的
+`refinement/terrain-pyramid/root/<根版本>/candidates/<candidate>/elevation_m.npy`，单位为米。
+同目录的 `manifest.json` 标明 `unverified`，该候选没有水文，不能用作 `--pair`。
+
+谷网和样条生成的内陆矩形、过渡区和沿海矩形都可以跨日界线。左列要在根图内，右边界沿经度向东继续计数。
+例如根图宽 8192 格时，`--box 118 8189 122 8195` 取最后三列和最前三列，共四行六列。
+导出时 `--lon 180` 和 `--lon -180` 指向同一条经线。是否通过水文验收取决于实际地形和水路。
+选区不能越出南北行界或超过一周。跨线细化要求根图宽度是 256 格的整数倍。指定 `--preview` 时，选区和过渡区不能跨线。
+地形已生成但水文核算框越过极点、重复覆盖同一经度、湖岸跨线或外围不足时，命令会报告 `unsupported_footprint`，
+仍保留请求档位的地形。若谷网求解块本身缺少非极区外围，地形生成会直接失败，不会产生候选。
+
+如果 `$west` 和 `$east` 是同一已验 90 米父版下两个 30 米核心的完整版本摘要，可以合并后导出：
+
+```powershell
+$joined = uv run dreamulator region hydrology-join terra17 --revision $rev --pair $west --pair $east
+```
+
+每个输入都要单独指定 `--pair`，也可把上一次的合并结果作为输入。相接的核心必须拼成完整矩形，
+不能重叠。分离核心之间仍使用原来的 90 米地形和水文，跨过空隙的窗口不能按 30 米导出。
+合并后使用新输出的摘要指定 `--pair`。合并失败时，原版本仍可用。
+
+同一全球根版上，同一座湖的相邻矩形也能用这条命令合并。各矩形可以独立构建，但最高档和 720 米生成器必须相同，
+且合起来必须恰好填满一个矩形。比如将四个角分别建到 30 米后，可一次传入四个 `--pair`，
+也可先合并北侧两角和南侧两角，再合并这两个结果。合并时各档高程保持不变，程序重新计算整片水路。
+即使各角都通过了检查，合并后若湖面接触范围、跨块来水或逐月收支不再满足要求，程序也会拒绝合并。
+
+如果已有通过联合验收的内陆、沿海或湖岸地形和水文，可以给 `region hydrology-export` 加上
+`--tier 90m --pair <联合版本的完整摘要>`。可请求的细档为 `720m`、`90m` 和 `30m`。
+`--revision` 仍指定全球水文根版本。导出不会生成细档，也不会自动选择最近的联合版本。
+不指定 `--pair` 时，默认只能读取 `truth`。已指定的版本若缺失或不匹配，导出会报错。
+
+窗口连同外围每边至多 512 个原生像元。细档覆盖不足或窗口过大时，默认拒绝导出，不改写目标文件。
+只有显式指定 `--allow-fallback`，才逐档尝试更粗的同版地形与水文，并记录实际档位和原因。
+`region hydrology` 和 `region minecraft` 同样默认读取 `truth`，指定细档时也遵守这个约定。
+对于已经降档的快照，`region hydrology-query` 必须另加 `--allow-fallback` 才会返回查询结果，
+且仍然检查最大格距。请求 90 米或 30 米时，可用 `--review <拒绝报告的完整摘要>` 附上对应的验收失败原因。
+查询距离量到水体所在的原生像元边缘，不能代替实际河岸测量。查询半径为 1 千米时，根层返回 `insufficient_precision`，
 不代表附近没有水。`--seasonal` 允许查询季节河，默认只考虑常年河、已确认的湖泊和海洋。
 窗口未覆盖整个搜索圆时返回 `missing`，应导出更大窗口。全球输入变化后请重建根层并重新导出。
 算法、覆盖上限和接口见[区域水文通道](../design/pipelines/map/region-hydrology.md)。

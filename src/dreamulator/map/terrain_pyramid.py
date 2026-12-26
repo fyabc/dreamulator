@@ -7,6 +7,7 @@ import json
 import math
 import re
 from dataclasses import fields
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -20,7 +21,7 @@ from .published_terrain import pyramid_root
 from .region_inputs import file_sha256
 from .terrain_truth import TruthRaster, read_truth, truth_pixel_sha256
 from .water_snapshot import SCHEMA
-from .world_hydrology import CHANNEL_Q_M3S, OCEAN, WorldWater, solve_world_water
+from .world_hydrology import OCEAN, RIVER_Q_M3S, WorldWater, solve_world_water
 from .world_runoff import ClimateRunoff
 
 WORLD_SCHEMA = "terrain-pyramid-root-v1"
@@ -148,7 +149,8 @@ def build_world_hydrology(planet: Path) -> str:
             "height": truth.height,
             "tile_px": TILE_PX,
             "tiles": _tile_index(truth, water),
-            "channel_q_m3s": CHANNEL_Q_M3S,
+            "channel_q_m3s": RIVER_Q_M3S["truth"],
+            "river_q_m3s": RIVER_Q_M3S,
             "budget": water.budget,
             "river_reaches": int(np.count_nonzero(links[:, 1] > 0)),
             "files": hashes,
@@ -175,8 +177,33 @@ def _ref(code: int) -> str | None:
     return f"river/{code - 1}" if code else None
 
 
+@lru_cache(maxsize=1)
+def _open_checked(
+    planet: Path, revision: str, stamps: tuple[tuple[Path, int, int, int, int], ...]
+) -> TerrainPyramid:
+    return TerrainPyramid(planet, revision)
+
+
 class TerrainPyramid:
     """Open a specific checked version; subsequent requests reuse its read-only mappings."""
+
+    @staticmethod
+    def for_preview(planet: Path, revision: str) -> TerrainPyramid:
+        """Reuse one checked root across asset requests until any of its files changes."""
+        if not re.fullmatch("[0-9a-f]{64}", revision):
+            raise ValueError("Expected a full hydrology revision")
+        directory = pyramid_root(planet) / revision
+        layout = PlanetLayout.for_planet(planet)
+        paths = [
+            directory / "manifest.json",
+            *(directory / f"{key}.npy" for key in (*_FIELDS, "links")),
+        ]
+        paths.extend(path for key in (*_INPUTS, "truth_tif") if (path := layout.read_path(key)))
+        stamps = []
+        for path in paths:
+            info = path.stat()
+            stamps.append((path, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+        return _open_checked(planet, revision, tuple(stamps))
 
     def __init__(self, planet: Path, revision: str | None = None) -> None:
         root = pyramid_root(planet)
@@ -216,12 +243,96 @@ class TerrainPyramid:
             raise ValueError("Corrupt terrain and water tile index")
         self.step = 360 / self.truth.width
         self.directory = directory
+        self.planet = planet
+
+    def review_inland(
+        self,
+        box: tuple[int, int, int, int],
+        split: int,
+        intermediate: np.ndarray,
+        surface: np.ndarray,
+        *,
+        fine: tuple[tuple[int, int, int, int], np.ndarray] | None = None,
+    ) -> str:
+        """Pin the recomputed water audit, without promoting any candidate to a water source."""
+        from .inland_review import review_inland
+
+        report = review_inland(self, box, split, intermediate, surface, fine=fine)
+        payload = _encode(report)
+        revision = hashlib.sha256(payload).hexdigest()
+        directory = self.directory / "reviews"
+        directory.mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=directory) as temporary:
+            staged = Path(temporary) / "review.json"
+            staged.write_bytes(payload)
+            current = (self.directory.parent / "current").read_text(encoding="utf-8").strip()
+            if current != self.revision or _sources(self.planet) != self.meta["inputs"]:
+                raise ValueError("Stale review parent")
+            staged.replace(directory / f"{revision}.json")
+        return revision
+
+    def _rejection(
+        self, revision: str, tier: str, lat: float, lon: float, pair: str | None
+    ) -> dict[str, Any]:
+        if not re.fullmatch("[a-f0-9]{64}", revision) or tier not in {"90m", "30m"}:
+            raise ValueError("Expected a pinned fine review")
+        payload = (self.directory / "reviews" / f"{revision}.json").read_bytes()
+        if hashlib.sha256(payload).hexdigest() != revision:
+            raise ValueError("Corrupt terrain and water review")
+        report = json.loads(payload)
+        if report["root"] != self.revision or report["schema"] != "inland-water-review-v1":
+            raise ValueError("Stale terrain and water review")
+        if pair is not None:
+            from .inland_pair import InlandPair
+
+            accepted = InlandPair.open(self, pair)
+            if accepted.report["schema"] != report["schema"] or any(
+                report[key] != accepted.report[key] for key in ("box", "split")
+            ):
+                raise ValueError("Rejected trial uses a different footprint or split")
+            for level in accepted.tiers:
+                expected = accepted.report["tiers"][level]
+                actual = report["tiers"].get(level, {})
+                if actual.get("failures") or any(
+                    actual.get(key) != expected[key]
+                    for key in ("ground", "receiver", "discharge_m3s", "season")
+                ):
+                    raise ValueError("Rejected trial does not descend from the selected pair")
+        row, col = (90 - lat) / self.step, (lon + 180) / self.step
+        for level in ("720m", "90m", "30m"):
+            record = report["tiers"].get(level)
+            if not record:
+                break
+            top, left, bottom, right = report["fine_box"] if level == "30m" else report["box"]
+            if not (top <= row < bottom and (col - left) % self.truth.width < right - left):
+                raise ValueError("View centre outside the reviewed footprint")
+            if record["failures"]:
+                return {"revision": revision, "tier": level, "failures": record["failures"]}
+            if level == tier:
+                break
+        raise ValueError("No rejected ancestor in this review")
 
     def export_view(
-        self, lat: float, lon: float, span_km: float, *, tier: str, output: Path, publish: bool
+        self,
+        lat: float,
+        lon: float,
+        span_km: float,
+        *,
+        tier: str,
+        output: Path,
+        publish: bool,
+        review: str | None = None,
+        pair: str | None = None,
+        allow_fallback: bool = False,
     ) -> str:
         """Pin a joint native cut; only explicitly published cuts are visible to other clients."""
-        data = self.around(lat, lon, span_km, tier=tier)
+        data = self.around(
+            lat, lon, span_km, tier=tier, review=review, pair=pair, allow_fallback=allow_fallback
+        )
+        data["view"] = {
+            key: int(value) if float(value).is_integer() else float(value)
+            for key, value in data["view"].items()
+        }
         payload = _encode(data)
         digest = hashlib.sha256(payload).hexdigest()
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -277,7 +388,7 @@ class TerrainPyramid:
 
         def inside(pixels: np.ndarray) -> np.ndarray:
             row, col = np.divmod(pixels, width)
-            return np.asarray((top <= row) & (row < bottom) & (left <= col) & (col < right))
+            return np.asarray((top <= row) & (row < bottom) & ((col - left) % width < right - left))
 
         local = inside(source)
         return [
@@ -299,6 +410,9 @@ class TerrainPyramid:
         *,
         tier: str = "truth",
         span_km_y: float | None = None,
+        review: str | None = None,
+        pair: str | None = None,
+        allow_fallback: bool = False,
     ) -> dict[str, Any]:
         """Cover the display rectangle's circumcircle plus an interpolation and river halo."""
         height = span_km if span_km_y is None else span_km_y
@@ -314,35 +428,85 @@ class TerrainPyramid:
         if abs(lat) + dy >= 90:
             raise ValueError("Polar snapshot export is not supported")
         dx = math.degrees(math.asin(math.sin(angle) / math.cos(math.radians(lat))))
-        result = self.window(
-            top=math.floor((90 - lat - dy) / self.step) - 2,
-            left=math.floor((180 + lon - dx) / self.step) - 2,
-            bottom=math.ceil((90 - lat + dy) / self.step) + 2,
-            right=math.ceil((180 + lon + dx) / self.step) + 2,
-            tier=tier,
+        extent = (
+            (90 - lat - dy) / self.step,
+            (180 + lon - dx) / self.step,
+            (90 - lat + dy) / self.step,
+            (180 + lon + dx) / self.step,
         )
+        result = self._native_window(extent, tier, pair, halo=2, allow_fallback=allow_fallback)
         result["view"] = {"lat": lat, "lon": lon, "span_km": span_km, "span_km_y": height}
+        if review is not None:
+            result["rejection"] = self._rejection(review, tier, lat, lon, pair)
+            result["fallback"] = "joint_water_rejected"
         return result
 
     def window(
-        self, *, top: int, left: int, bottom: int, right: int, tier: str = "truth"
+        self,
+        *,
+        top: int,
+        left: int,
+        bottom: int,
+        right: int,
+        tier: str = "truth",
+        pair: str | None = None,
+        allow_fallback: bool = False,
     ) -> dict[str, Any]:
         """Export a half-open native rectangle with global reach identities and flows."""
+        return self._native_window(
+            (top, left, bottom, right), tier, pair, halo=0, allow_fallback=allow_fallback
+        )
+
+    def _native_window(
+        self,
+        extent: tuple[float, float, float, float],
+        tier: str,
+        pair: str | None,
+        *,
+        halo: int,
+        allow_fallback: bool,
+    ) -> dict[str, Any]:
         truth = self.truth
-        if tier not in {"truth", "90m", "30m"}:
+        if tier not in {"truth", "720m", "90m", "30m"}:
             raise ValueError("Unknown requested tier")
-        if not (0 < top < bottom < truth.height and 0 <= left < right <= truth.width):
-            raise ValueError("Choose a rectangle away from the poles and longitude seam")
+        if pair is not None:
+            from .inland_pair import InlandPair
+            from .inland_view import inland_window
+
+            if tier == "truth":
+                raise ValueError("A pinned native pair requires a fine tier")
+            fine = inland_window(
+                self,
+                InlandPair.open(self, pair),
+                tier,
+                extent,
+                halo=halo,
+                allow_fallback=allow_fallback,
+            )
+            if fine is not None:
+                return fine
+        if tier != "truth" and not allow_fallback:
+            raise ValueError(
+                f"No verified {tier} coverage for the entire window and halo. "
+                "Pin a covering pair, reduce the window or explicitly allow fallback."
+            )
+        top, left = (math.floor(value) - halo for value in extent[:2])
+        bottom, right = (math.ceil(value) + halo for value in extent[2:])
+        if not (
+            0 < top < bottom < truth.height and left < right and left < truth.width and right > 0
+        ):
+            raise ValueError("Choose a rectangle away from the poles intersecting the root grid")
         if max(bottom - top, right - left) > 512 or 2 * (right - left) >= truth.width:
             raise ValueError("Snapshot limit is 512 pixels per side and less than half a globe")
-        selection = np.s_[top:bottom, left:right]
+        columns = np.arange(left, right) % truth.width
+        selection = np.s_[top:bottom, columns]
         codes = self.water.bodies[selection]
         unique = np.unique(codes)
         refs = {int(code): _ref(int(code)) for code in unique}
         tiles = [
             f"truth/{row}/{col}"
             for row in range(top // TILE_PX, (bottom - 1) // TILE_PX + 1)
-            for col in range(left // TILE_PX, (right - 1) // TILE_PX + 1)
+            for col in np.unique(columns // TILE_PX)
         ]
         return {
             "schema": SCHEMA,
@@ -359,7 +523,7 @@ class TerrainPyramid:
             "river_sections": self._sections(top, left, bottom, right),
             "grid": {
                 "north_deg": 90 - top * self.step,
-                "west_deg": left * self.step - 180,
+                "west_deg": left % truth.width * self.step - 180,
                 "step_deg": self.step,
                 "radius_km": self.meta["radius_km"],
             },

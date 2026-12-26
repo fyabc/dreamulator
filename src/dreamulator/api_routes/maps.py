@@ -59,6 +59,17 @@ class MapListResponse(BaseModel):
     data: list[str]
 
 
+class TerrainWaterQuery(BaseModel, extra="forbid", allow_inf_nan=False):
+    parent: str = Field(pattern=r"^[0-9a-f]{64}$")
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    lat: float
+    lon: float
+    radius_km: float
+    max_spacing_m: float
+    kinds: list[str]
+    allow_fallback: bool = Field(default=False, strict=True)
+
+
 # ---------------------------------------------------------------------------
 # Helper
 # ---------------------------------------------------------------------------
@@ -165,12 +176,45 @@ def get_map_meta(
     return meta
 
 
+@router.post("/{world_name}/maps/{planet_id}/terrain-pyramid/site")
+def query_terrain_water_site(
+    world_name: str, planet_id: str, body: TerrainWaterQuery, branch: str | None = None
+) -> dict[str, Any]:
+    """Query the pinned published coverage, including neighbours outside the display crop."""
+    from ..map.water_snapshot import query_published_site
+
+    manager = _get_map_manager(world_name, branch)
+    asset = f"windows/{body.revision}.json"
+    payload = published_windows(manager, planet_id, asset=asset).get(asset)
+    try:
+        return query_published_site(
+            payload,
+            planet_id,
+            body.revision,
+            body.parent,
+            body.model_dump(exclude={"parent", "revision"}),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.get("/{world_name}/maps/{planet_id}/terrain-pyramid/{asset:path}")
 def get_published_terrain(
     world_name: str, planet_id: str, asset: str, branch: str | None = None
 ) -> Response:
     """Serve the same manifest and immutable elevation bytes as the static export."""
     manager = _get_map_manager(world_name, branch)
+    if asset.startswith("preview/"):
+        from ..map.terrain_preview import published_preview
+
+        path = published_preview(manager, planet_id).get(asset)
+        if path is None:
+            raise HTTPException(status_code=404, detail="No complete current terrain preview")
+        return FileResponse(
+            path,
+            media_type="application/octet-stream" if asset.endswith(".f32") else "application/json",
+            headers={"Cache-Control": "no-cache"},
+        )
     if asset.startswith("windows/"):
         payload = published_windows(manager, planet_id, asset=asset).get(asset)
         if payload is None:

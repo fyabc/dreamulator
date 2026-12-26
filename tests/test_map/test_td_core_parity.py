@@ -30,6 +30,18 @@ RADIUS_KM = 6371.0
 COARSE_KM = 23.0
 
 
+@pytest.mark.parametrize(("radius_km", "middle"), [(6371.0, 7), (3389.5, 4), (1737.4, 2)])
+def test_native_subdivision_plan(radius_km: float, middle: int) -> None:
+    plan = td_core.native_subdivision_plan(radius_km, 4096)
+    assert plan["meridional_source_sample_m"] == pytest.approx(np.pi * radius_km * 1000 / 4096)
+    assert plan["subdivisions_per_native_pixel"] == {
+        "overview": 1,
+        "intermediate": middle,
+        "90m": 8 * middle,
+        "30m": 24 * middle,
+    }
+
+
 @pytest.mark.parametrize(
     ("lat", "lon", "span_x", "span_y", "coarse"),
     [
