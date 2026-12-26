@@ -1780,9 +1780,12 @@ def test_joint_pair_requires_every_ancestor_and_reopens_without_the_preview(
     assert InlandPair.open(store, accepted.revision).preview == revision
     assert TerrainPyramid(planet).revision == store.revision
     target = directory / "720m-active_months.npy"
-    damaged = bytearray(target.read_bytes())
-    damaged[-1] ^= 1
-    target.write_bytes(damaged)
+    # Windows prevents truncating a file while the accepted pair has it memory-mapped.
+    with target.open("r+b") as stream:
+        stream.seek(-1, 2)
+        damaged = stream.read(1)[0] ^ 1
+        stream.seek(-1, 2)
+        stream.write(bytes([damaged]))
     with pytest.raises(ValueError, match="Corrupt joint"):
         InlandPair.open(store, accepted.revision)
 
