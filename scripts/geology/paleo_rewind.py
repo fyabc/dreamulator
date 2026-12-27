@@ -58,6 +58,7 @@ import numpy as np
 import yaml
 
 from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+from dreamulator.map.layout import PlanetLayout
 from dreamulator.map.paleo_history import (
     HistoryConfig,
     OceanDepth,
@@ -82,6 +83,7 @@ from dreamulator.map.paleo_kinematics import (
     synthesize_seafloor_age,
 )
 from dreamulator.map.pipeline_types import TerrainPipelineConfig, lonlat_to_xyz
+from dreamulator.map.plate_io import read_plate_records
 
 DEFAULT_EPOCHS = (0.0, 10.0, 20.0, 40.0, 60.0, 80.0, 100.0)
 
@@ -94,9 +96,10 @@ class World:
         if path is None:
             raise SystemExit(f"no mesh file in {map_dir}")
         cells = load_cvt_mesh_model(path).cells
-        plates = json.loads((map_dir / "plates.json").read_text(encoding="utf-8"))
-        if isinstance(plates, dict):
-            plates = plates["plates"]
+        catalog = PlanetLayout.for_planet(map_dir).read_path("plates_json")
+        plates = read_plate_records(catalog) if catalog else []
+        if not plates:
+            raise SystemExit(f"no tectonic plates in {map_dir}")
         self.plate_ids: list[str] = [p["id"] for p in plates]
         index = {pid: k for k, pid in enumerate(self.plate_ids)}
         omega = np.array(

@@ -63,21 +63,24 @@ def _result() -> PlateInferenceResult:
 
 def test_write_artifacts(tmp_path: Path) -> None:
     result = _result()
+    catalog = tmp_path / "plates.json"
+    catalog.write_text("[]", encoding="utf-8")
     written = write_artifacts(result, tmp_path, geojson=True)
+    assert catalog.read_text(encoding="utf-8") == "[]"
     names = {p.name for p in written}
     assert {
         "plates.png",
         "plate-ids.png",
         "plate-boundaries.png",
         "boundary-field.png",
-        "plates.json",
+        "plate-candidates.json",
         "run.json",
         "plate-boundaries.geojson",
     } <= names
     assert Image.open(tmp_path / "plates.png").size == (32, 16)
     assert Image.open(tmp_path / "plate-ids.png").mode == "I;16"
     assert Image.open(tmp_path / "boundary-field.png").mode == "I;16"
-    plates = json.loads((tmp_path / "plates.json").read_text(encoding="utf-8"))
+    plates = json.loads((tmp_path / "plate-candidates.json").read_text(encoding="utf-8"))
     assert plates["schema"] == "dreamulator.plates.v1"
     assert len(plates["plates"]) == 2
     run = json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))

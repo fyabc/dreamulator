@@ -23,6 +23,7 @@ from dreamulator.io.loader import load_world
 from dreamulator.map.export import MESH_FILENAME
 from dreamulator.map.layout import PlanetLayout, planet_root_for
 from dreamulator.map.models import MapMetadata
+from dreamulator.map.plate_io import read_plate_records, write_plates
 from dreamulator.models.branch import ClimateSource
 from dreamulator.models.layers import Layer, get_layer_index
 from dreamulator.parameter_lab import _climate_forcing_path, _write_climate_forcing
@@ -149,7 +150,7 @@ def adopt_fast_climate(
                 "plates_json"
             )
             if plates is not None:
-                shutil.copyfile(plates, layout.path("plates_json", for_write=True))
+                write_plates(layout.path("plates_json", for_write=True), read_plate_records(plates))
 
         derived = climate / "derived"
         derived.mkdir(parents=True, exist_ok=True)

@@ -27,6 +27,8 @@ import yaml
 from dreamulator.branch_manager import BranchManager
 from dreamulator.engine import get_all_engines
 from dreamulator.engine.pipeline import run_pipeline
+from dreamulator.map.layout import PlanetLayout
+from dreamulator.map.plate_io import read_plate_records, write_plates
 
 # Earth → Demo year: P = a^(3/2)/sqrt(M).  For M=1.0, P=99.98 d → a ≈ 0.4218 AU.
 # Keep flux L/a^2 = 1.0 → L = a^2 ≈ 0.1779.
@@ -152,19 +154,24 @@ def build_branches(axes: list[str]) -> None:
 def _copy_base_terrain(branch: str) -> None:
     """Copy the parent's base-terrain siblings into the branch's maps dir.
 
-    The climate engine materializes only the mesh file into a branch that
-    forked before geological (``_materialize_writable_mesh``); the frontend's
-    ``meta``/``elevation``/``plates`` endpoints also need ``elevation.png`` /
-    ``map.yaml`` / ``plates.json``, which are read-only here, so copy them once
-    (idempotent).
+    Keep standalone copies of exchange elevation, metadata and the plate
+    catalog for consumers that cannot follow branch inheritance. Leave any
+    existing branch overrides in place.
     """
     src = _earth_dir() / "maps" / "planet_earth"
     dst = _earth_dir() / "branches" / branch / "maps" / "planet_earth"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("elevation.png", "map.yaml", "plates.json"):
-        s, d = src / name, dst / name
-        if s.exists() and not d.exists():
-            shutil.copyfile(s, d)
+    source = PlanetLayout.for_planet(src)
+    target = PlanetLayout.for_planet(dst)
+    for key in ("exchange_png", "map_yaml", "plates_json"):
+        path = source.read_path(key)
+        if path is None or target.exists(key):
+            continue
+        destination = target.path(key, for_write=True)
+        if key == "plates_json":
+            write_plates(destination, read_plate_records(path))
+        else:
+            shutil.copyfile(path, destination)
 
 
 def main() -> None:

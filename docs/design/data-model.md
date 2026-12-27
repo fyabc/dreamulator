@@ -99,11 +99,13 @@ maps/<planet>/
 | `terrain/truth.tif` | 生成世界物化的全球高程 | 它是全球根高程，不覆盖已验区域子层。 |
 | `terrain/exchange.png` | 4096×2048 16 位交换高程图 | 由 truth 派生 |
 | `mesh/cvt_mesh.msgpack.gz` | 200k 级 CVT 网格，含逐格高程与气候字段 | 由 truth 采样的模拟载体 |
-| `plates.json` | 板块分组与欧拉极 | 地质层派生 |
-| `climate_monthly.msgpack` | 逐月气候场 | 气候层派生 |
-| `koppen.json`、温度与降水图层 | 气候分类与专题栅格 | 气候层派生 |
+| `geology/plates.json` | 文件以 JSON 数组保存板块分组与欧拉极。没有板块时写入 `[]`。 | 地质层派生。 |
+| `climate/climate_monthly.msgpack` | 地图显示逐月气候场。 | 同目录的 `climate_monthly.npz` 保存计算精度的月值，并用校验和绑定显示文件。 |
+| `climate/koppen.json`、温度与降水图层 | 气候分类与专题栅格 | 气候层派生 |
 | `tectonics.npz` | 连续构造的球面几何、运动与接触段 | 它是地质层的构造档案。 |
 | `terrain_sources.npz` | 可选的地表阶段来源 | 它供诊断和画布条件装配使用。 |
+
+地形生成、地球板块导入、高度图构建和接口保存共用[板块读写模块](../../src/dreamulator/map/plate_io.py)。接口和静态导出也返回数组。读取时优先查找行星目录下的 `geology/plates.json`，兼容旧路径 `plates.json` 和旧封装 `{"plates": [...]}`。分支缺少文件时继承上级，显式空数组表示本分支没有板块。读取旧世界不会改写文件。[反推工具](pipelines/map/plate-inference.md)输出的 `plate-candidates.json` 只描述候选分区，不能作为正式板块文件使用。
 
 `refinement/` 下的模型条件场和推理瓦片按档位使用，原生地形与水文金字塔按根版本管理。
 `display/` 是可选的本地高分辨率展示导出（如 DEM 与彩色图），不参与发布与静态导出。地图与

@@ -803,7 +803,7 @@ def save_outputs(
         output_dir: Output directory.
         config: Pipeline configuration.
     """
-    import json
+    from .plate_io import write_plates
 
     output_dir.mkdir(parents=True, exist_ok=True)
     layout = PlanetLayout.for_planet(output_dir, planet_id)
@@ -827,12 +827,8 @@ def save_outputs(
     logger.info("  Saved CVT mesh: %s", mesh_path)
 
     # 3. Plates JSON
-    from .models import sanitize_nonfinite
-
-    plates_data = sanitize_nonfinite([p.model_dump() for p in plates])
     plates_path = layout.path("plates_json", for_write=True)
-    with open(plates_path, "w", encoding="utf-8") as f:
-        json.dump(plates_data, f, indent=2, default=str)
+    write_plates(plates_path, plates)
     logger.info("  Saved plates: %s", plates_path)
 
     # 4. Write map.yaml with full generation metadata (replaces metadata.json).

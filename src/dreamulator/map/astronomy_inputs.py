@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .layout import PlanetLayout
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -24,8 +26,8 @@ def load_astronomy(map_dir: Path) -> dict[str, Any] | None:
     season phase then defaults to perihelion at the vernal equinox, which moves
     monthly insolation on eccentric orbits but barely the annual sums.
     """
-    path = map_dir / "climate_metadata.json"
-    if not path.exists():
+    path = PlanetLayout.for_planet(map_dir).read_path("climate_metadata_json")
+    if path is None:
         return None
     meta = json.loads(path.read_text(encoding="utf-8"))
     keys = (

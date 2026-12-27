@@ -95,11 +95,11 @@ AUC 0.783/AP 0.107，海洋 AUC 0.589/AP 0.094。
 | `plate-ids.png` | 16 位灰度，值 = 板块序号 + 1 |
 | `plate-boundaries.png` | 透明背景边界叠图 |
 | `boundary-field.png` | 16 位边界概率 |
-| `plates.json` | `dreamulator.plates.v1`：板块面积、质心、颜色、边界长度 |
+| `plate-candidates.json` | `dreamulator.plates.v1` 记录各候选板块的面积、质心、颜色和边界长度。 |
 | `run.json` | `plate-inference-run/v1`：输入 SHA、mapping、模型、网格、参数、耗时、警告 |
 | `plate-boundaries.geojson` | 可选，按板块对分组的 MultiLineString |
 
-`plates.json` 与 `run.json` 是浏览器/API 后续接入的稳定契约；PNG 供直接查看和叠图。
+`plate-candidates.json` 与 `run.json` 供后续接入浏览器和 API。候选分区不含欧拉极，不写入世界的 `geology/plates.json`。PNG 供直接查看和叠图。
 
 ## 7 网格与性能
 

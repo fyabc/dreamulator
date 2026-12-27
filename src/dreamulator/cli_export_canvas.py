@@ -133,6 +133,7 @@ def _plan_world(
     from dreamulator.gcm.fields import mesh_fingerprint
     from dreamulator.map import td_canvas_build as tb
     from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.layout import PlanetLayout
     from dreamulator.map.manager import MapManager
     from dreamulator.map.region_export import read_radius_km
     from dreamulator.world_manager import WorldManager
@@ -163,14 +164,14 @@ def _plan_world(
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from None
-    clim = map_dir / "climate_monthly.msgpack"
+    clim = PlanetLayout.for_planet(map_dir, planet_id).read_path("climate_monthly_msgpack")
     source = {
         "world": world,
         "branch": branch,
         "planet": planet_id,
         "mesh_fingerprint": mesh_fingerprint(mesh)[:12],
         "mesh_sha256": tb.sha256_file(mesh_file)[:12],
-        "climate_monthly_sha256": tb.sha256_file(clim)[:12] if clim.exists() else None,
+        "climate_monthly_sha256": tb.sha256_file(clim)[:12] if clim is not None else None,
         "repo_commit": _repo_commit(),
     }
     return mesh, layout, radius, map_dir, world_dir, source

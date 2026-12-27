@@ -1570,10 +1570,6 @@ def _write_branch_readme(
     branch: str | None,
 ) -> None:
     """Auto-generate a README in the branch root explaining the layout."""
-    # Walk up to find the branch root
-    # output_dir = .../layers/geological/input/maps/earth
-    # branch_root = output_dir.parents[4]  (= layers -> geological -> input -> maps -> earth)
-    # Actually: .../branches/terrain-dev/layers/geological/input/maps/earth
     p = output_dir
     # Walk up to the branch directory (contains branch.yaml)
     branch_root = None
@@ -1605,11 +1601,11 @@ Terrain generation output for **{world}** · planet `{planet_id}` · branch `{br
 
 ```
 {branch_root.name}/
-└── layers/geological/input/maps/{planet_id}/
-    ├── elevation.png      ← heightmap (16-bit PNG)
-    ├── cvt_mesh.msgpack.gz ← spherical Voronoi mesh (gzip msgpack)
-    ├── plates.json        ← tectonic plate definitions
-    ├── metadata.json      ← pipeline parameters
+└── maps/{planet_id}/
+    ├── terrain/exchange.png     ← heightmap (16-bit PNG)
+    ├── mesh/cvt_mesh.msgpack.gz ← spherical Voronoi mesh (gzip msgpack)
+    ├── geology/plates.json      ← tectonic plate definitions
+    ├── map.yaml                 ← pipeline parameters
     └── timeline/          ← time-evolution snapshots (when enabled)
 ```
 

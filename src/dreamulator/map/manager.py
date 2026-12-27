@@ -28,6 +28,7 @@ from .models import (
     VoronoiNetwork,
     map_metadata_result,
 )
+from .plate_io import read_plate_records, write_plates
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -162,11 +163,8 @@ class MapManager:
 
     def get_map_metadata(self, planet_id: str) -> MapMetadata | None:
         """Load map metadata for a planet."""
-        map_dir = self._map_input_dir(planet_id)
-        if map_dir is None:
-            return None
-        yaml_path = map_dir / "map.yaml"
-        if not yaml_path.exists():
+        yaml_path = self.find_map_artifact(planet_id, "map_yaml")
+        if yaml_path is None:
             return None
         with yaml_path.open("r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
@@ -355,27 +353,14 @@ class MapManager:
         json_path = self.find_map_artifact(planet_id, "plates_json")
         if json_path is None:
             return []
-        with json_path.open("r", encoding="utf-8") as f:
-            data = json.load(f)
-        if data is None:
-            return []
-        # Support both formats: plain list and {"plates": [...]}
-        if isinstance(data, list):
-            plates_data = data
-        elif isinstance(data, dict):
-            plates_data = data.get("plates", [])
-        else:
-            return []
-        return [TectonicPlate.model_validate(p) for p in plates_data]
+        return [TectonicPlate.model_validate(p) for p in read_plate_records(json_path)]
 
     def save_plates(self, planet_id: str, plates: list[TectonicPlate]) -> None:
         """Save tectonic plate definitions for a planet."""
         map_dir = self._ensure_input_dir(planet_id)
         layout = PlanetLayout.for_planet(map_dir, planet_id)
         json_path = layout.path("plates_json", for_write=True)
-        data = {"plates": [p.model_dump(mode="json") for p in plates]}
-        with json_path.open("w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False)
+        write_plates(json_path, plates)
         layout.remove_legacy("plates_json")
 
     # -------------------------------------------------------------------

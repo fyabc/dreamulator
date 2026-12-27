@@ -124,7 +124,7 @@ def write_artifacts(
             for p in result.plates
         ],
     }
-    plates_path = out_dir / "plates.json"
+    plates_path = out_dir / "plate-candidates.json"
     plates_path.write_text(json.dumps(plates_json, ensure_ascii=False, indent=2), encoding="utf-8")
     written.append(plates_path)
 

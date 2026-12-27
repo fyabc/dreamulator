@@ -83,6 +83,7 @@ from dreamulator.map.manager import MapManager  # noqa: E402
 from dreamulator.map.mesh_columns import MESH_FORMAT  # noqa: E402
 from dreamulator.map.models import map_metadata_result, sanitize_nonfinite  # noqa: E402
 from dreamulator.map.pipeline_types import TerrainPipelineConfig  # noqa: E402
+from dreamulator.map.plate_io import encode_plates, read_plate_records  # noqa: E402
 from dreamulator.map.td_world_source import (  # noqa: E402
     TerrainInputs,
     terrain_inputs,
@@ -930,43 +931,34 @@ def _export_map_data(
         _export_browser_trial(world_dir, planet_id, branch, planet_out, mesh_src, displayed_cells)
         _write_export_record(planet_out, record)
 
-        for filename, key in (("voronoi.json", "voronoi"), ("plates.json", "plates_json")):
-            if key == "voronoi":
-                src_path = None
-                for directory in sources:
-                    if (directory / "voronoi.json").is_file():
-                        src_path = directory / "voronoi.json"
-                        break
-            else:
-                src_path = _inherit(key)
-            if src_path is None:
+        # Only the root supplies an empty default. A branch may inherit a real
+        # catalog, or explicitly override it with an empty heightmap catalog.
+        plates = _inherit("plates_json")
+        if plates is not None or branch is None:
+            payload = encode_plates(read_plate_records(plates) if plates is not None else [])
+            if _write_map_bytes(
+                payload,
+                planet_out / "plates.json",
+                root_planet_out / "plates.json" if root_planet_out is not None else None,
+            ):
+                shared_files.append(f"{planet_id}/plates.json")
+
+        for directory in sources:
+            src_path = directory / "voronoi.json"
+            if not src_path.is_file():
                 continue
             try:
                 data = sanitize_nonfinite(json.loads(src_path.read_text(encoding="utf-8")))
             except (json.JSONDecodeError, UnicodeDecodeError):
-                print(
-                    f"\n  WARNING: {src_path} is not valid JSON (possible LFS pointer) — skipping",
-                )
-                continue
+                print(f"\n  WARNING: {src_path} is not valid JSON (possible LFS pointer) — skipping")
+                break
             if _write_map_bytes(
                 json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
-                planet_out / filename,
-                root_planet_out / filename if root_planet_out is not None else None,
+                planet_out / "voronoi.json",
+                root_planet_out / "voronoi.json" if root_planet_out is not None else None,
             ):
-                shared_files.append(f"{planet_id}/{filename}")
-
-        # Write placeholders for optional files the frontend may request
-        # (avoids 404 console noise — same philosophy as _write_branch_defaults).
-        # Root only: on a branch a placeholder would answer 200-empty and
-        # shadow the root world's real file — the frontend's branch→root
-        # fallback only fires on 404.
-        for placeholder_name, placeholder in (("plates.json", {"plates": []}),):
-            if branch is not None:
-                break
-            placeholder_path = planet_out / placeholder_name
-            if not placeholder_path.exists():
-                with placeholder_path.open("w", encoding="utf-8") as f:
-                    json.dump(placeholder, f)
+                shared_files.append(f"{planet_id}/voronoi.json")
+            break
 
     # Write maps index (always, even when empty — the frontend's branch→root
     # fallback requests this path and a missing file is pure 404 noise)

@@ -7,6 +7,8 @@ fields such as ``planet_id`` were silently missing and
 ValidationError.  The export must write a self-contained map.yaml.
 """
 
+import json
+
 import numpy as np
 import pytest
 import yaml
@@ -101,6 +103,10 @@ def test_save_outputs_writes_self_contained_map_yaml(tmp_path):
 
     save_outputs(_tiny_mesh(), _one_plate(), grid, output_dir, config)
 
+    catalog = output_dir / "geology/plates.json"
+    assert json.loads(catalog.read_text(encoding="utf-8")) == [
+        plate.model_dump(mode="json") for plate in _one_plate()
+    ]
     map_yaml = output_dir / "map.yaml"
     assert map_yaml.exists()
     data = yaml.safe_load(map_yaml.read_text(encoding="utf-8"))

@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import numpy as np
 import typer
 import yaml
-from pydantic import TypeAdapter
 from rich.console import Console
 from rich.table import Table
 
@@ -31,6 +30,7 @@ if TYPE_CHECKING:
 
     import numpy as np
 
+    from dreamulator.map.models import CVTMesh
     from dreamulator.media.atmosphere_render import AtmosphereModel
     from dreamulator.media.cloud_config import AtmosphereSettings
 
@@ -45,7 +45,6 @@ from dreamulator.map.export import (
     save_rgba_png,
 )
 from dreamulator.map.manager import MapManager
-from dreamulator.map.models import CVTMesh, TectonicPlate
 from dreamulator.map.palettes import (
     build_adaptive_terrain_lut,
     continuous_scale,
@@ -355,11 +354,8 @@ def export_layers(
             raise typer.Exit(code=1) from None
         planet_id = planets[0]
 
-    from dreamulator.map.export import find_mesh_file
-
-    map_dir = mm._maps_dir(planet_id)
-    mesh_file = find_mesh_file(map_dir) if map_dir is not None else None
-    if map_dir is None or mesh_file is None:
+    mesh_file = mm.find_map_artifact(planet_id, "mesh_combined")
+    if mesh_file is None:
         console.print(f"[red]No mesh file found for planet '{planet_id}'.[/red]")
         raise typer.Exit(code=1) from None
 
@@ -402,16 +398,18 @@ def export_layers(
     indices = export_cell_index_grid(mesh, width, height)
     output.mkdir(parents=True, exist_ok=True)
 
-    radius_km = float(getattr(meta, "radius_km", 6371.0) or 6371.0)
+    radius_km = 6371.0
     omega_by_plate: dict[str, tuple[np.ndarray, float]] | None = None
     if "plate_motion" in requested:
-        plates_path = map_dir / "plates.json"
-        if not plates_path.exists():
-            console.print("[red]plate_motion layer needs plates.json — build first.[/red]")
+        metadata = mm.find_map_artifact(planet_id, "map_yaml")
+        if metadata is not None:
+            radius_km = read_radius_km(metadata.parent)
+        plates = mm.get_plates(planet_id)
+        if not plates:
+            console.print("[red]plate_motion requires a map with tectonic plates.[/red]")
             raise typer.Exit(code=1) from None
         import numpy as np
 
-        plates = TypeAdapter(list[TectonicPlate]).validate_json(plates_path.read_bytes())
         omega_by_plate = {
             p.id: (
                 np.asarray([p.euler_pole.x, p.euler_pole.y, p.euler_pole.z], dtype=float),
@@ -664,11 +662,14 @@ def export_region(
                 "sampling": "pixel_center_bilinear",
             }
         if climate_monthly is not None:
+            monthly_path = PlanetLayout.for_planet(map_dir, planet_id).read_path(
+                "climate_monthly_msgpack"
+            )
+            if monthly_path is None:
+                raise FileNotFoundError(f"monthly climate series missing under {map_dir}")
             source["climate_monthly"] = {
                 "kind": "world_mesh",
-                "sha256": file_sha256(
-                    PlanetLayout.for_planet(map_dir, planet_id).path("climate_monthly_msgpack")
-                ),
+                "sha256": file_sha256(monthly_path),
                 "td_temperature_reference": (
                     "source_surface_lapse" if (retained or truth) else "mesh_surface"
                 ),

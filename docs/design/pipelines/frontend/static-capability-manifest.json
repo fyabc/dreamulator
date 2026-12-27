@@ -303,10 +303,10 @@
     {
       "id": "map-layers",
       "name": "2D 地图/图层/区域裁切",
-      "static": "可查看发布世界。自建世界若以对象封装空板块，平面图和球面图均可能无法打开。",
+      "static": "自建世界和发布世界共用板块读取逻辑。两种视图都可显示没有板块的高度图世界。",
       "api": "可",
       "cli": "可制图和裁切，不提供交互视图。",
-      "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，静态站从 plates.json 读取旋转数据。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
+      "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，各端以 JSON 数组交换板块，读取时兼容旧封装。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
         "frontend/src/pages/MapViewerPage.tsx",
@@ -328,6 +328,7 @@
         "frontend/src/viewers/celestial/land.ts",
         "frontend/src/viewers/map/plateMotion.ts",
         "frontend/src/components/map/PlateMotionArrows.tsx",
+        "src/dreamulator/map/plate_io.py",
         "src/dreamulator/api_routes/maps.py"
       ],
       "static_evidence": [
@@ -358,6 +359,9 @@
         "frontend/src/viewers/celestial/land.test.ts",
         "tests/test_map/test_surface_composer_parity.py",
         "frontend/src/viewers/map/plateMotion.test.ts",
+        "frontend/src/api/staticClientPlates.test.ts",
+        "tests/test_map/test_elevation_import_build.py",
+        "tests/test_export_static.py",
         "frontend/src/viewers/map/regionWindow.test.ts",
         "tests/test_api/test_maps_branch_overlay.py"
       ],
@@ -728,11 +732,11 @@
       "static": "地图实验台的地质层暂不能运行。",
       "api": "没有网页推断入口。",
       "cli": "可手动运行 map plates。",
-      "notes": "推断得到候选分区。地图中显示已有板块的运动箭头与从高度图反演运动是不同操作。",
+      "notes": "推断把候选分区写入 plate-candidates.json，不改写世界的正式板块。地图中显示已有板块的运动箭头与从高度图反演运动是不同操作。",
       "ui": ["lab", "cli"],
       "files": ["src/dreamulator/cli_plate.py", "frontend/src/components/map/MapTemperatureTrial.tsx"],
       "static_evidence": ["frontend/src/components/map/MapTemperatureTrial.tsx"],
-      "tests": ["tests/test_map/test_plate_inference_slow.py"]
+      "tests": ["tests/test_map/test_plate_inference_slow.py", "tests/test_map/test_plate_artifacts.py"]
     },
     {
       "id": "city-blocks",

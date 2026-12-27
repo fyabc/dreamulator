@@ -655,7 +655,7 @@ dreamulator map plates data/worlds/earth/maps/planet_earth/terrain/exchange.png 
 
 输入必须是 2:1、宽度不超过 4096；`--mapping-file` 可读入 `ElevationMapping` YAML。若高程图旁边有 `map.yaml` 且没有显式改高程映射，CLI 会自动采用其中的 `elevation_min_m`/`elevation_max_m`/`sea_level_m`。
 默认输出 `exports/plates/<stem>/`，包含 `plates.png`、`plate-ids.png`、
-`plate-boundaries.png`、`boundary-field.png`、`plates.json` 和 `run.json`；
+`plate-boundaries.png`、`boundary-field.png`、`plate-candidates.json` 和 `run.json`。候选板块没有运动参数，不能直接替代世界的 `geology/plates.json`。
 `--geojson` 额外写出 `plate-boundaries.geojson`。首次运行若没有网格缓存，会先生成并缓存
 200k 基础 CVT 网格；之后单次推断通常在 1–2 分钟内。详细算法和模型卡见
 [板块边界推断](../design/pipelines/map/plate-inference.md)。

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import json
 import math
 import os
 import shutil
@@ -81,6 +82,40 @@ def _geo_build(world: Path, branch: str | None = None):
     return results[0]
 
 
+def test_plate_api_reads_legacy_and_writes_only_arrays(imported_world) -> None:
+    world, client = imported_world
+    root = world / "maps/planet_gaia"
+    url = "/api/worlds/import-test/maps/planet_gaia/plates"
+    plate = {
+        "id": "p1",
+        "name": "高原",
+        "euler_pole": {"x": 1, "y": 0, "z": 0, "omega_rad_yr": 1e-8},
+    }
+    legacy = root / "plates.json"
+    legacy.write_text(json.dumps({"plates": [plate]}), encoding="utf-8")
+    rows = client.get(url).json()
+    assert rows[0]["euler_pole"] == plate["euler_pole"]
+    assert json.loads(legacy.read_text(encoding="utf-8")) == {"plates": [plate]}
+    assert client.post(url, json=rows).status_code == 200
+    catalog = root / "geology/plates.json"
+    assert json.loads(catalog.read_text(encoding="utf-8")) == rows
+    assert client.get(url).json() == rows
+    assert client.post(url, json=[]).status_code == 200
+    assert json.loads(catalog.read_text(encoding="utf-8")) == []
+    assert client.get(url).json() == []
+
+
+@pytest.mark.parametrize(
+    "bad", [{"plates": {}}, [None], {"schema": "dreamulator.plates.v1", "plates": []}]
+)
+def test_invalid_catalog_is_not_an_empty_world(imported_world, bad) -> None:
+    world, _ = imported_world
+    catalog = world / "maps/planet_gaia/plates.json"
+    catalog.write_text(json.dumps(bad), encoding="utf-8")
+    with pytest.raises(ValueError, match="plates.json"):
+        MapManager(world).get_plates("planet_gaia")
+
+
 def test_import_build_and_deleted_products_reconstruct_from_input(imported_world) -> None:
     world, client = imported_world
     _upload(client)
@@ -105,6 +140,8 @@ def test_import_build_and_deleted_products_reconstruct_from_input(imported_world
     )
     assert not (mesh_path.parent / "voronoi.json").exists()
     assert MapManager(world).get_plates("planet_gaia") == []
+    catalog = world / "maps/planet_gaia/geology/plates.json"
+    assert json.loads(catalog.read_text(encoding="utf-8")) == []
     original = gzip.decompress(mesh_path.read_bytes())
     assert (
         run_pipeline([AstronomyEngine, GeologicalEngine], world, seed=42, start_layer="geological")

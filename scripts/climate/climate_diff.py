@@ -18,25 +18,26 @@ visualisation is too coarse to see the difference.
 import argparse
 import json
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 
 
 def load(path: str) -> tuple[list[dict], dict]:
     from dreamulator.map.export import find_mesh_file, load_cvt_mesh
+    from dreamulator.map.layout import PlanetLayout
 
-    mesh_file = find_mesh_file(__import__("pathlib").Path(path))
+    mesh_file = find_mesh_file(Path(path))
     if mesh_file is None:
         raise FileNotFoundError(f"no mesh file under {path}")
     mesh = load_cvt_mesh(mesh_file)
     cells = mesh["cells"]
     # Köppen counts
-    try:
-        with open(f"{path}/koppen.json") as f:
-            koppen = json.load(f)
-        kc = Counter(koppen.get("cells", {}).values())
-    except FileNotFoundError:
-        kc = Counter()
+    koppen_file = PlanetLayout.for_planet(Path(path)).read_path("koppen_json")
+    kc = Counter()
+    if koppen_file is not None:
+        koppen = json.loads(koppen_file.read_text(encoding="utf-8"))
+        kc.update(koppen.get("cells", {}).values())
     return cells, kc
 
 

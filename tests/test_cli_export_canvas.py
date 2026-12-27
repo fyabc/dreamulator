@@ -19,6 +19,23 @@ from dreamulator.map import td_canvas_build as tb
 from dreamulator.world_manager import WorldManager
 
 
+def test_canvas_orbit_prefers_current_climate_directory(tmp_path: Path) -> None:
+    orbit = {
+        "stellar_luminosity_sol": 1.0,
+        "orbital_distance_au": 1.0,
+        "orbital_period_days": 365.25,
+        "axial_tilt_deg": 23.5,
+    }
+    assert tb.load_astronomy(tmp_path) is None
+    legacy = tmp_path / "climate_metadata.json"
+    legacy.write_text(json.dumps(orbit), encoding="utf-8")
+    assert tb.load_astronomy(tmp_path)["axial_tilt_deg"] == 23.5
+    current = tmp_path / "climate" / legacy.name
+    current.parent.mkdir()
+    current.write_text(json.dumps({**orbit, "axial_tilt_deg": 19.9}), encoding="utf-8")
+    assert tb.load_astronomy(tmp_path)["axial_tilt_deg"] == 19.9
+
+
 def test_canvas_preview_requires_explicit_water(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -131,9 +131,7 @@ def main() -> None:
     lon, lat = to_lonlat(x0)
     pid, pub = published(args.rotations, args.static_polygons, lon, lat, EPOCHS)
     ok = pid >= 0
-    plate_codes = [
-        p["id"] for p in json.loads((args.map_dir / "plates.json").read_text(encoding="utf-8"))
-    ]
+    plate_codes = w.plate_ids
     code = np.array([plate_codes[i] for i in w.kin.plate[pick]])
 
     t_max = stage * stage_omega.shape[0]

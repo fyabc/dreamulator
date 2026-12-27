@@ -64,6 +64,19 @@ async function browserProject(id: string) {
   return typeof indexedDB === 'undefined' ? null : getProject(id).then(project => project?.published ? null : project)
 }
 
+// Older heightmap backups and static exports may wrap the array in { plates: [...] }.
+function plateRotations(data: unknown): PlateRotation[] {
+  if (data == null) return []
+  if (typeof data === 'object' && 'schema' in data && data.schema === 'dreamulator.plates.v1') {
+    throw new Error('Expected a planet catalog, received inferred plate candidates')
+  }
+  const rows = typeof data === 'object' && 'plates' in data ? data.plates : data
+  if (!Array.isArray(rows) || rows.some(row => typeof row?.id !== 'string')) {
+    throw new Error('Invalid plate catalog')
+  }
+  return rows
+}
+
 function browserHeightmap(id: string) {
   const pending = pendingHeightmaps.get(id)
   if (pending) return pending
@@ -1116,16 +1129,18 @@ export const staticApi = {
   getPlates: async (name: string, planetId: string, branch?: string | null) => {
     const project = await browserProject(name)
     if (project) {
-      const file = !branch && project.build?.files.get(`maps/${planetId}/geology/plates.json`)
-      return file ? JSON.parse(await file.text()) as PlateRotation[] : []
+      if (branch) return []
+      const files = project.build?.files
+      const file = files?.get(`maps/${planetId}/geology/plates.json`) ?? files?.get(`maps/${planetId}/plates.json`)
+      return file ? plateRotations(JSON.parse(await file.text())) : []
     }
-    const result = await fetchBranchAwareJson<PlateRotation[] | { plates?: PlateRotation[] }>(
+    const result = await fetchBranchAwareJson<unknown>(
       name,
       branch,
       `/maps/${planetId}/plates.json`,
       `/maps/${planetId}/plates.json`,
     )
-    return Array.isArray(result) ? result : result?.plates ?? []
+    return plateRotations(result)
   },
 
   // ---- CivMap read operations ----

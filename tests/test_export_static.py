@@ -791,6 +791,8 @@ def test_export_map_data_branch_omits_files_identical_to_root(
     planet_out = branch_out / "planet_x"
     # The branch's own climate wins and is written.
     assert (planet_out / "climate_monthly.msgpack").read_bytes() == b"gcm-monthly"
+    catalog = root_out / "planet_x" / "plates.json"
+    assert json.loads(catalog.read_text(encoding="utf-8")) == [{"id": "root-plate"}]
     # Identical-to-root files are omitted in favour of the client's fallback.
     for name in (
         "elevation.png",
@@ -815,6 +817,15 @@ def test_export_map_data_branch_omits_files_identical_to_root(
     assert "planet_x/climate_monthly.msgpack" not in shared
     assert "planet_x/cvt_mesh.msgpack.gz" not in shared
     assert "planet_x/climate_trial.json" not in shared
+    assert "planet_x/plates.json" in shared
+
+    # An explicit empty branch catalog must override the inherited plates.
+    _write(branch_maps / "geology/plates.json", '{"plates":[]}')
+    export_static._export_map_data(world, branch_out, branch="gcm", root_maps_out=root_out)
+    assert json.loads((planet_out / "plates.json").read_text(encoding="utf-8")) == []
+    assert "planet_x/plates.json" not in json.loads(
+        (branch_out / "shared.json").read_text(encoding="utf-8")
+    )
 
 
 def _tiny_mesh(cells: int) -> dict:
@@ -1110,9 +1121,7 @@ def test_export_map_data_root_writes_placeholders(export_static: Any, tmp_path: 
     assert planets == ["planet_x"]
     import json as _json
 
-    assert _json.loads((out / "planet_x" / "plates.json").read_text(encoding="utf-8")) == {
-        "plates": []
-    }
+    assert _json.loads((out / "planet_x" / "plates.json").read_text(encoding="utf-8")) == []
 
 
 def test_export_map_data_drops_stale_display(export_static: Any, tmp_path: Path) -> None:

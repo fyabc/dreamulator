@@ -568,12 +568,12 @@ def import_earth_tectonics(output_dir: Path, *, cache: Path | None = None) -> No
 
     # 4. Write outputs
     from dreamulator.map.layout import PlanetLayout
-    from dreamulator.map.models import sanitize_nonfinite
+    from dreamulator.map.plate_io import write_plates
 
     plates_path = PlanetLayout.for_planet(output_dir, output_dir.name).path(
         "plates_json", for_write=True
     )
-    plates_path.write_text(json.dumps(sanitize_nonfinite(plate_dicts), indent=2), encoding="utf-8")
+    write_plates(plates_path, plate_dicts)
     print(f"  Saved plates.json: {plates_path} ({len(plate_dicts)} plates)")
 
     _save_mesh(mesh, mesh_path)

@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from dreamulator.api_routes import maps as maps_module
 from dreamulator.map.export import MESH_FILENAME
 from dreamulator.map.koppen_product import OBSERVED_KOPPEN_FILE
+from dreamulator.map.manager import MapManager
 from dreamulator.world_manager import WorldManager
 from tests.test_api.test_world_documents import _write, _write_yaml
 
@@ -205,6 +206,17 @@ def test_branch_climate_missing_everywhere_still_404(client: TestClient) -> None
     """Fallback does not mask genuinely missing data (no such planet anywhere)."""
     r = client.get("/api/worlds/test-world/maps/planet_y/climate-yearly" + BRANCH_Q)
     assert r.status_code == 404
+
+
+def test_layer_export_inherits_metadata_mesh_and_plate_catalog(tmp_path: Path) -> None:
+    world = tmp_path / "example"
+    _build_world(world)
+    mesh = world / "maps" / PLANET / "mesh" / MESH_FILENAME
+    _write_bin(mesh, b"root-mesh")
+    manager = MapManager(world, "gcm-branch")
+    assert manager.get_map_metadata(PLANET).width == 8
+    assert manager.find_map_artifact(PLANET, "mesh_combined") == mesh
+    assert [plate.id for plate in manager.get_plates(PLANET)] == ["p1"]
 
 
 def test_branch_plates_falls_back_to_root(client: TestClient) -> None:
