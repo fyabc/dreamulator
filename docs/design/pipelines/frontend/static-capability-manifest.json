@@ -42,11 +42,11 @@
     },
     {
       "id": "world-creation",
-      "name": "世界创建（高度图导入/模板/恢复备份）",
-      "static": "可（IndexedDB 快照）",
-      "api": "可",
-      "cli": "可",
-      "notes": "三端共用模板、预设和参数定义。两端网页都支持搜索世界、继续查看最近的地图和新建世界。概览中的恒星系卡片可打开当前分支的天文学页签。静态站可在世界管理和新建世界页面导入数据包。已有世界的高程可在本机弹窗中导入。",
+      "name": "从模板或全球高度图新建世界",
+      "static": "可新建浏览器世界，发布世界保持只读。",
+      "api": "可创建本机世界，也可为符合条件的已有世界导入高程。",
+      "cli": "可用 init 指定模板或高度图。",
+      "notes": "两端网页都支持模板、种子、网格和常用天体参数。新建页接受 2∶1 的非交错灰度 PNG，JPG 先转为灰度。用 RGB 模式保存的黑白 PNG 不能直接读取。保存后需要另行构建。",
       "ui": ["world", "data"],
       "files": [
         "frontend/src/pages/NewWorldPage.tsx",
@@ -105,9 +105,22 @@
       ]
     },
     {
+      "id": "world-parameters",
+      "name": "修改基础参数与检查设定",
+      "static": "自建世界可调整网格及适用的自转、反照率等参数，并检查创建文件。发布世界只读。",
+      "api": "可按权限修改和校验。",
+      "cli": "可修改输入文件并运行 validate。",
+      "notes": "保存参数后要重新构建才能更新结果。检查创建文件不覆盖本机的完整世界校验。",
+      "ui": ["world", "data"],
+      "files": ["frontend/src/components/world/WorldParameterEditor.tsx", "frontend/src/projects/worldParameters.ts", "frontend/src/components/world/BrowserWorldBuildPanel.tsx", "src/dreamulator/cli.py"],
+      "static_evidence": ["frontend/src/components/world/WorldParameterEditor.tsx", "frontend/src/projects/worldParameters.ts", "frontend/src/components/world/BrowserWorldBuildPanel.tsx"],
+      "tests": ["tests/test_api/test_world_parameters.py", "frontend/src/projects/starterWorld.test.ts"],
+      "static_client": ["getWorldParameters", "saveWorldParameters"]
+    },
+    {
       "id": "world-upgrade",
       "name": "已有世界的模板对照与试算副本",
-      "static": "可检查，浏览器自建世界可创建副本",
+      "static": "可对照模板。只有自建模板世界在有可选项时能创建试算副本。",
       "api": "可",
       "cli": "可",
       "notes": "用户选择参照模板。检查只读，试算只写新副本。已发布世界与地球参照世界只供对照。",
@@ -126,6 +139,18 @@
       ],
       "tests": ["tests/test_world_upgrade.py", "frontend/src/projects/worldUpgrade.test.ts"],
       "static_client": ["checkUpgrade", "createUpgradeCopy"]
+    },
+    {
+      "id": "world-backup",
+      "name": "备份、恢复与清理世界",
+      "static": "自建世界可导出和恢复数据包，也可在本地删除。发布世界仅备份或清理浏览器附加资料。",
+      "api": "可下载本机世界快照。世界数据页可合并同一世界的浏览器附加资料。",
+      "cli": "snapshot export 和 snapshot restore 可在独立目录往返。",
+      "notes": "浏览器 .tar 可包含创建文件、最近构建、已保存的快速试算及区域图层。本机可单独恢复包内的 creation.tar.gz。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
+      "ui": ["world", "data"],
+      "files": ["frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx", "src/dreamulator/world_snapshot.py"],
+      "static_evidence": ["frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx"],
+      "tests": ["tests/test_world_snapshot.py", "frontend/src/projects/heightmapWorld.test.ts"]
     },
     {
       "id": "full-build",
@@ -166,10 +191,10 @@
     {
       "id": "climate-lab",
       "name": "气候实验台",
-      "static": "可（发布世界与浏览器自建的模板和高度图世界 ≤20 万格；已构建世界读取构建网格与解析输入，未构建的高度图世界可由原始高程生成试算网格）",
-      "api": "可",
-      "cli": "可",
-      "notes": "快速气候使用 TypeScript 核心和 Pyodide 网格。浏览器构建清单与 API 共用 resolve_trial_source。本机 API 在试算排队前检查网格的内存预算。只有 API 支持保存分支和采纳。单开实验台时，导航外可用宽度达到 640 像素即与地图并排。本机版与静态版默认包含实验性 EPS，无需开发者模式。浏览器在启动或恢复试算时按需加载求解器，运行需要硬件 WebGPU。平面图和球面图的顶栏均可按可用宽度切换为紧凑时间菜单。",
+      "static": "有可用试算输入的发布世界和自建世界可试算，浏览器网格上限为 20 万格。未构建的高度图可从原始高程生成试算网格。",
+      "api": "可在本机网页试算。",
+      "cli": "可构建气候层，或用 climate adopt-eps 采纳年度档案。没有网页实验台的交互流程。",
+      "notes": "快速气候使用共享的 TypeScript 核心。地球和其他参照世界的基础分支禁止直接试算。两端网页默认提供实验性 EPS，按需加载，运行需要硬件 WebGPU。EPS++ 和地质层只有界面占位。实验台与地图可用宽度达到 640 像素时可并排。",
       "ui": ["map2d", "map3d", "lab", "data"],
       "files": [
         "frontend/src/components/Layout.tsx",
@@ -216,6 +241,18 @@
         "deleteSavedClimateTrial",
         "getMapClimateInputs"
       ]
+    },
+    {
+      "id": "trial-results",
+      "name": "保存试算、采纳与分支",
+      "static": "可保存快速气候结果并随本地数据包恢复。可切换已发布分支，不能写入正式层。",
+      "api": "可采纳快速气候或 EPS 结果，按权限新建和管理分支。",
+      "cli": "branch 管理分支，climate adopt-eps 读取年度档案。",
+      "notes": "EPS 可单独导出断点和年度数据。浏览器保存快速试算不产生正式分支。文明迁徙情景只留在当前会话。",
+      "ui": ["lab", "data"],
+      "files": ["frontend/src/playground/EbmClimateLab.tsx", "frontend/src/playground/useOurEpsDemo.ts", "frontend/src/api/staticClient.ts", "frontend/src/components/map/ClimateAdoption.tsx", "src/dreamulator/cli_climate.py"],
+      "static_evidence": ["frontend/src/playground/EbmClimateLab.tsx", "frontend/src/playground/useOurEpsDemo.ts", "frontend/src/api/staticClient.ts", "frontend/src/components/map/ClimateAdoption.tsx"],
+      "tests": ["frontend/src/api/staticClientBrowserTrial.test.ts", "tests/test_api/test_climate_trials.py", "tests/test_api/test_world_branches.py"]
     },
     {
       "id": "stellar-sky",
@@ -266,9 +303,9 @@
     {
       "id": "map-layers",
       "name": "2D 地图/图层/区域裁切",
-      "static": "可",
+      "static": "可查看发布世界。自建世界若以对象封装空板块，平面图和球面图均可能无法打开。",
       "api": "可",
-      "cli": "可",
+      "cli": "可制图和裁切，不提供交互视图。",
       "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，静态站从 plates.json 读取旋转数据。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
@@ -338,6 +375,18 @@
         "listMapPlanets",
         "getObservedKoppen"
       ]
+    },
+    {
+      "id": "map-image-export",
+      "name": "带走全球彩色图与区域高程",
+      "static": "可下载有数据的区域高程。全球彩色图没有同等的网页导出入口。",
+      "api": "区域高程可下载。全球彩色图需用命令行。",
+      "cli": "map layers 可批量导出同尺寸全球彩色 PNG。",
+      "notes": "区域高程 PNG 或 TIFF 存储海拔。全球图命令按模型网格和共用色标制图，不包含网页平滑重采样、地图控件和当前叠图。",
+      "ui": ["map2d", "map3d", "region", "cli"],
+      "files": ["src/dreamulator/cli_export.py", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts"],
+      "static_evidence": ["frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts"],
+      "tests": ["frontend/src/viewers/packs/elevationRaster.test.ts", "frontend/src/viewers/map/climateDownscale.test.ts"]
     },
     {
       "id": "migration",
@@ -435,7 +484,7 @@
     {
       "id": "terrain-diagnostics",
       "name": "地形细化诊断",
-      "static": "静态开发预览（`dev:static` / `static-local` 模式）默认开启开发者模式后可用；生产静态站隐藏",
+      "static": "本地静态预览开启开发者模式后可用。生产静态站隐藏。",
       "api": "开启开发者模式后可用",
       "cli": "无",
       "notes": "两端使用同一浏览器推理和固定样例，无需世界数据",
@@ -573,10 +622,10 @@
     {
       "id": "civmap",
       "name": "文明地图",
-      "static": "只读",
-      "api": "全功能",
-      "cli": "全功能",
-      "notes": "写操作静态抛错",
+      "static": "发布世界有领土数据时只读，自建世界不提供编辑入口。",
+      "api": "有行政区数据时可解锁编辑。",
+      "cli": "没有对应的领土编辑命令。",
+      "notes": "国家、时期快照和区划归属由本机接口写入。聚落分布和文明迁徙使用独立数据。",
       "ui": ["civmap"],
       "files": [
         "frontend/src/pages/CivMapEditorPage.tsx",
@@ -633,18 +682,19 @@
     },
     {
       "id": "map-exports",
-      "name": "画布/区域包（含包 QA）",
-      "static": "无前端 UI",
-      "api": "包 QA 只读",
-      "cli": "可",
-      "notes": "Python 实现，前端无对应页面",
+      "name": "制作画布、构建区域包与检查成品",
+      "static": "无本机包检查入口。可从全球图选区或查看已保存的浏览器区域。",
+      "api": "区域地图可只读检查本机包及探针。",
+      "cli": "可制作画布和区域包。",
+      "notes": "两端网页的区域选区与本机目录中的区域包有不同的数据来源。浏览器不运行画布管线。",
       "ui": ["cli", "data"],
       "files": [
         "src/dreamulator/map/region_export.py",
         "src/dreamulator/cli_region_grid.py",
-        "src/dreamulator/cli_export.py"
+        "src/dreamulator/cli_export.py",
+        "frontend/src/pages/PackViewerPage.tsx"
       ],
-      "static_evidence": [],
+      "static_evidence": ["frontend/src/pages/PackViewerPage.tsx"],
       "tests": [
         "tests/test_region_export.py"
       ],
@@ -654,9 +704,9 @@
       "id": "parameter-lab",
       "name": "参数实验台",
       "static": "不可",
-      "api": "可",
-      "cli": "部分",
-      "notes": "无静态委托；静态浏览器世界由世界参数面板提供有限编辑",
+      "api": "本机网页的修改参数面板按权限提供参数实验台。",
+      "cli": "可编辑输入文件，没有对应的交互实验台。",
+      "notes": "静态站没有参数实验台接口。自建世界可单独修改部分基础参数。",
       "ui": ["lab", "api"],
       "files": [
         "frontend/src/components/map/ParameterLab.tsx",
@@ -671,6 +721,18 @@
         "frontend/src/api/parameterRegistry.test.ts"
       ],
       "static_client": []
+    },
+    {
+      "id": "plate-inference",
+      "name": "根据高程推断候选板块",
+      "static": "地图实验台的地质层暂不能运行。",
+      "api": "没有网页推断入口。",
+      "cli": "可手动运行 map plates。",
+      "notes": "推断得到候选分区。地图中显示已有板块的运动箭头与从高度图反演运动是不同操作。",
+      "ui": ["lab", "cli"],
+      "files": ["src/dreamulator/cli_plate.py", "frontend/src/components/map/MapTemperatureTrial.tsx"],
+      "static_evidence": ["frontend/src/components/map/MapTemperatureTrial.tsx"],
+      "tests": ["tests/test_map/test_plate_inference_slow.py"]
     },
     {
       "id": "city-blocks",

@@ -384,7 +384,7 @@ dreamulator guard archive demo --limit 20
 
 | 命令 | 对象 | 用途 |
 |---|---|---|
-| `map layers` | 整颗星球 | 地图图层烘焙为彩色 PNG，与前端逐字节同色 |
+| `map layers` | 整颗星球 | 按模型网格和共用色标导出彩色 PNG |
 | `map globe` | 整颗星球 | 太空俯瞰镜头：地表与云纹理、双层云、大气和圆盘静帧 |
 | `map plates` | 整颗星球 | 从全球 2:1 高程图推断板块边界与板块分区 |
 | `region prepare` | 全球细化仓库 | 从权威真值高程与月度气候生成五图块全球条件场。 |
@@ -595,14 +595,13 @@ $joined = uv run dreamulator region hydrology-join terra17 --revision $rev --pai
 
 ### 整球图层（map layers）
 
-headless 烘焙地图图层为彩色 PNG，颜色与前端渲染逐字节一致（配色单源 `palettes.json`，
-前后端共读）。支撑 `/read-map` skill、`ai civ`、CI 审计——守护轴的取证腿。
+命令行把模型网格中的图层按同一经纬度范围导出为彩色 PNG。多张图使用相同的输出尺寸时，可以在绘图软件中叠放。命令和网页共用 `palettes.json` 色标。网页平滑图还会按地表高程和周围网格重新采样，因此不能保证与导出图逐像素相同。
 
 ```bash
 dreamulator map layers demo                                # 全部 5 层，分辨率取 map.yaml
 dreamulator map layers demo --layers terrain,koppen        # 指定图层（逗号分隔）
 dreamulator map layers demo --grid 4096x2048               # 指定输出分辨率 WxH
-dreamulator map layers demo -l terrain --graticule 30      # 叠加经纬网（每 30°，带标注；默认不叠加，与前端逐字节一致）
+dreamulator map layers demo -l terrain --graticule 30      # 叠加经纬网（每 30° 标注，默认不叠加）
 dreamulator map layers demo --output out/ --data-dir data/worlds
 dreamulator map layers demo -l temperature,precipitation,pressure,slp  # 气候图层
 dreamulator map layers demo -l koppen,temperature --mesh <其他网格>    # 渲染另一份网格（如 GCM 投影）
