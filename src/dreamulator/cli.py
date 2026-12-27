@@ -19,6 +19,7 @@ from dreamulator.world_creation import (
     MAX_BUILD_CELLS,
     MIN_BUILD_CELLS,
     GridPreset,
+    PlateAlgorithm,
     WorldCreateRequest,
 )
 from dreamulator.world_manager import WorldManager
@@ -340,6 +341,7 @@ def templates() -> None:
         typer.echo(
             f"{item.id}{default}    {item.title.en}    "
             f"{item.plate_algorithm}    {item.num_nodes} cells"
+            + ("    optional: material" if item.material_section is not None else "")
             + (f"    presets: {', '.join(item.presets)}" if item.presets else "")
         )
 
@@ -350,7 +352,7 @@ def check_world_upgrade(
     template: str = typer.Option(..., help="Reference template, see dreamulator templates"),
     branch: str | None = typer.Option(None, help="Compare effective inputs on this branch"),
     copy_to: str | None = typer.Option(None, help="New, unbuilt world for the selected changes"),
-    plates: bool = typer.Option(False, help="Try the template plate algorithm in the copy"),
+    plates: bool = typer.Option(False, help="Try material plates in the copy"),
     orientation: bool = typer.Option(False, help="Fill missing observer angles in the copy"),
     data_dir: Path | None = typer.Option(None, help="Worlds data directory"),
 ) -> None:
@@ -395,6 +397,9 @@ def init(
     title: str | None = typer.Option(None, help="Display title (defaults to the world ID)"),
     preset: str | None = typer.Option(None, help="Starting scenario from dreamulator templates"),
     parameters: str = typer.Option("{}", help="JSON object of planet parameter IDs and values"),
+    plate_algorithm: PlateAlgorithm | None = typer.Option(
+        None, help="Plate generator for compatible templates"
+    ),
     quality: GridPreset | None = typer.Option(None, help="Grid preset instead of --cells"),
     cells: int | None = typer.Option(
         None,
@@ -422,6 +427,7 @@ def init(
             title=title,
             num_cells=cells,
             quality=quality,
+            plate_algorithm=plate_algorithm,
             preset=preset,
             parameters=json.loads(parameters),
         )

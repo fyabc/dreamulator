@@ -22,6 +22,7 @@ GRID_PRESETS: dict[str, int] = _rules["grid"]["presets"]
 HEIGHTMAP_CELLS = GRID_PRESETS[_rules["grid"]["heightmapDefault"]]
 GridCells = Annotated[int, Field(ge=MIN_BUILD_CELLS, le=MAX_BUILD_CELLS, strict=True)]
 GridPreset = Literal["draft", "standard"]
+PlateAlgorithm = Literal["cortial2019", "material"]
 
 
 def validate_creation_id(name: str) -> str:
@@ -44,6 +45,7 @@ class WorldCreateRequest(BaseModel):
     seed: int | None = Field(default=None, ge=SEED_MIN, le=SEED_MAX)
     num_cells: GridCells | None = None
     quality: GridPreset | None = None
+    plate_algorithm: PlateAlgorithm | None = None
     preset: str | None = Field(default=None, min_length=1)
     parameters: dict[str, Annotated[float, Field(allow_inf_nan=False)]] = Field(
         default_factory=dict

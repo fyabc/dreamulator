@@ -56,6 +56,30 @@ def _locations(data: dict[str, Any]) -> list[str]:
     return keys
 
 
+def material_section(config: TerrainPipelineConfig, path: Path) -> str | None:
+    """Expose an opt-in only for an explicit, editable grid solver in quick mode."""
+    from dataclasses import replace
+
+    if config.plate_algorithm != "cortial2019" or not path.is_file():
+        return None
+    if not uses_material_plates(replace(config, plate_algorithm="material")):
+        return None
+    locations = _locations(_read(path))
+    return locations[-1] if locations else None
+
+
+def write_material_plates(staged: Path, section: str) -> None:
+    from ruamel.yaml import YAML
+
+    editor = YAML()
+    editor.preserve_quotes = True
+    path = staged / "layers/geological/input/terrain_config.yaml"
+    data = editor.load(path.read_text(encoding="utf-8"))
+    (data[section] if section else data)["plate_algorithm"] = "material"
+    with path.open("w", encoding="utf-8") as stream:
+        editor.dump(data, stream)
+
+
 def _profile(resolver: LayerResolver) -> dict[str, Any]:
     # Resolve each file separately so that a partial override inherits the other inputs.
     world = resolver.world_dir
@@ -140,14 +164,13 @@ def inspect_inputs(world: Path, reference: Path, branch: str | None = None) -> d
         missing = {}
     if missing and not protected:
         options.append("orientation")
+    offers_material = target["explicit"] and target["material"] and not target["imported"]
     if current["imported"]:
         plate_state = "imported"
     elif current["algorithm"] == "material" and not current["material"]:
         plate_state = "inactive"
-    elif current["algorithm"] == target["algorithm"]:
-        plate_state = "same"
-    elif target["algorithm"] != "material" or current["algorithm"] != "cortial2019":
-        plate_state = "custom"
+    elif current["algorithm"] != "cortial2019" or not offers_material:
+        plate_state = "same" if current["algorithm"] == target["algorithm"] else "custom"
     elif not current["planet"] or not current["terrain"] or not current["material"]:
         plate_state = "unsupported"
     else:
@@ -230,12 +253,7 @@ def _apply(staged: Path, request: UpgradeCopy, report: dict[str, Any]) -> None:
             editor.dump(data, stream)
         load_yaml_model(path, StellarSystem)
     if "plates" in request.options:
-        path = staged / "layers/geological/input/terrain_config.yaml"
-        data = editor.load(path.read_text(encoding="utf-8"))
-        section = report["current"]["section"]
-        (data[section] if section else data)["plate_algorithm"] = report["target"]["algorithm"]
-        with path.open("w", encoding="utf-8") as stream:
-            editor.dump(data, stream)
+        write_material_plates(staged, report["current"]["section"])
 
 
 def create_upgrade_copy(world: Path, request: UpgradeCopy, branch: str | None = None) -> Path:

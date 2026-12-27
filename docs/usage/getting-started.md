@@ -52,6 +52,8 @@ uv run dreamulator version
 
 从默认的 `earthlike` 模板创建世界。示例用 `myworld` 作为目录名，用「我的世界」作为显示名。
 
+第一次创建时，可以保留「快速 · Cortial 2019」和标准的 20 万格。若希望同时推演板块与陆壳，在「板块生成方式」选择 `material`。计算时间较长，相同种子也会生成不同的海陆布局。已有世界可以通过「检查升级选项」在独立副本中试用。
+
 ```bash
 uv run dreamulator init myworld --title "我的世界"
 ```

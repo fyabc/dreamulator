@@ -82,7 +82,8 @@ export default function NewWorldPage() {
     if (!changes) throw new Error(t('creation.planet.invalid'))
     if (starter) {
       if (!templates.selected) throw new Error(t('creation.starter.unavailable'))
-      return api.saveStarterWorld({ id, title, template: templates.selected.id, seed, num_cells: cells, parameters: changes })
+      return api.saveStarterWorld({ id, title, template: templates.selected.id, seed, num_cells: cells,
+        ...(templates.material && { plate_algorithm: 'material' }), parameters: changes })
     }
     if (!input) throw new Error('No heightmap selected')
     const archive = await exportHeightmapWorld({ id, title, created: new Date().toISOString(),

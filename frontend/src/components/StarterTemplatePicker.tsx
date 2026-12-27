@@ -24,9 +24,19 @@ export default function StarterTemplatePicker({ templates }: { templates: Return
     <div id="template-details" aria-live="polite" className="space-y-1 text-gray-400">
       {selected && <>
         <p>{selected.description[lang]}</p>
-        <p className="text-xs">{t('creation.starter.defaults', {
+        {selected.material_section != null ? <div className="space-y-1 pt-2">
+          <label className="flex flex-col gap-1 text-gray-200">
+            {t('creation.starter.plateMethod')}
+            <select className="atlas-field" value={templates.material ? 'material' : selected.plate_algorithm}
+              onChange={event => templates.setMaterial(event.target.value === 'material')}>
+              <option value={selected.plate_algorithm}>{t('creation.starter.fastPlates')}</option>
+              <option value="material">{t('creation.starter.materialPlates')}</option>
+            </select>
+          </label>
+          <p className="text-xs leading-5">{t(templates.material ? 'creation.starter.materialHint' : 'creation.starter.fastHint')}</p>
+        </div> : <p className="text-xs">{t('creation.starter.defaults', {
           cells: selected.num_nodes.toLocaleString(i18n.language), algorithm: selected.plate_algorithm,
-        })}</p>
+        })}</p>}
       </>}
     </div>
   </div>

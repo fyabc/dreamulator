@@ -68,7 +68,8 @@ export async function copyBrowserWorld(archive: Blob, report: UpgradeReport, req
     if (doc.errors.length) throw doc.errors[0]
     if (option === 'plates') {
       const section = report.current.section
-      doc.setIn(section ? [section, 'plate_algorithm'] : ['plate_algorithm'], report.target.algorithm)
+      // The optional trial is independent of the template's default generator.
+      doc.setIn(section ? [section, 'plate_algorithm'] : ['plate_algorithm'], 'material')
     } else {
       const index = doc.toJS().bodies.findIndex((body: { id: string }) => body.id === report.current.planet)
       for (const [field, angle] of Object.entries(report.missing)) {

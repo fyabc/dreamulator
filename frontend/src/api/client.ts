@@ -341,10 +341,10 @@ async function fetchForm<T>(
 
 /** Write operations that are only available in API mode. */
 const liveOnlyApi = {
-  createWorld: (name: string, template?: string, seed?: number, title?: string, num_cells?: number, parameters?: Record<string, number>) =>
+  createWorld: (name: string, template?: string, seed?: number, title?: string, num_cells?: number, parameters?: Record<string, number>, plate_algorithm?: StarterInput['plate_algorithm']) =>
     fetchJson<any>('/worlds', {
       method: 'POST',
-      body: JSON.stringify({ name, template, seed, title, num_cells, parameters }),
+      body: JSON.stringify({ name, template, seed, title, num_cells, parameters, plate_algorithm }),
     }),
 
   deleteWorld: (name: string) =>
@@ -1303,7 +1303,7 @@ export const api = {
   async saveStarterWorld(input: StarterInput) {
     const settings = resolveStarter(input)
     if (isStaticMode()) return staticApi.saveStarterWorld(settings)
-    await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title, settings.num_cells, settings.parameters)
+    await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title, settings.num_cells, settings.parameters, settings.plate_algorithm)
     return { id: settings.id }
   },
 

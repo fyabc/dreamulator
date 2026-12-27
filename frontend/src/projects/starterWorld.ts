@@ -8,6 +8,7 @@ type TemplateText = { zh: string; en: string }
 export type TemplateInfo = {
   id: string; title: TemplateText; description: TemplateText
   plate_algorithm: string; num_nodes: number
+  material_section?: string | null
   precision: TerrainPrecision
   parameter_defaults: Record<string, number>
   presets: Record<string, { title: TemplateText; values: Record<string, number> }>
@@ -58,6 +59,21 @@ export async function exportStarterWorld(settings: StarterSettings, template: St
   for (const [path, yaml] of Object.entries(template.inputs)) {
     if (!inputPath.test(path) || typeof yaml !== 'string') throw new Error('Invalid template input')
     files.set(path, new Blob([yaml], { type: 'application/yaml' }))
+  }
+  if (settings.plate_algorithm && settings.plate_algorithm !== template.info?.plate_algorithm) {
+    const section = template.info?.material_section
+    if (section == null || settings.plate_algorithm !== 'material') throw new Error('Unsupported plate algorithm')
+    const path = 'layers/geological/input/terrain_config.yaml'
+    const original = template.inputs[path]
+    const { isScalar, parseDocument } = await import('yaml')
+    const doc = parseDocument(original)
+    const key = section ? [section, 'plate_algorithm'] : ['plate_algorithm']
+    const node = doc.getIn(key, true)
+    if (doc.errors.length || !isScalar(node) || !node.range || node.value !== 'cortial2019') {
+      throw new Error('Template inputs do not match the catalog')
+    }
+    files.set(path, new Blob([original.slice(0, node.range[0]), settings.plate_algorithm, original.slice(node.range[1])],
+      { type: 'application/yaml' }))
   }
   if (settings.parameters && Object.keys(settings.parameters).length) {
     await applyPlanetValues(files, template.info, settings.parameters)

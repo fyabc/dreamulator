@@ -15,7 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from dreamulator import __version__
 from dreamulator.build_precision import TerrainPrecision, terrain_precision
 from dreamulator.io.loader import load_world
-from dreamulator.world_creation import DEFAULT_TEMPLATE, STARTER_TAG, WorldCreateRequest
+from dreamulator.world_creation import (
+    DEFAULT_TEMPLATE,
+    STARTER_TAG,
+    PlateAlgorithm,
+    WorldCreateRequest,
+)
 from dreamulator.world_snapshot import publish_staged_world
 
 if TYPE_CHECKING:
@@ -51,6 +56,7 @@ class TemplateSpec(BaseModel):
 class TemplateInfo(TemplateSpec):
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,47}$")
     plate_algorithm: str
+    material_section: str | None = None
     num_nodes: int
     precision: TerrainPrecision
     parameter_defaults: dict[str, float]
@@ -104,6 +110,7 @@ class WorldManager:
             starter_defaults,
             validate_starter_values,
         )
+        from dreamulator.world_upgrade import material_section
 
         root = _templates_dir().resolve()
         templates = []
@@ -124,6 +131,9 @@ class WorldManager:
                     **spec.model_dump(),
                     id=folder.name,
                     plate_algorithm=config.plate_algorithm,
+                    material_section=material_section(
+                        config, folder / "layers/geological/input/terrain_config.yaml"
+                    ),
                     num_nodes=config.num_nodes,
                     precision=terrain_precision(config),
                     parameter_defaults=defaults,
@@ -146,11 +156,17 @@ class WorldManager:
         template: str = DEFAULT_TEMPLATE,
         title: str | None = None,
         num_cells: int | None = None,
+        plate_algorithm: PlateAlgorithm | None = None,
     ) -> Path:
         """Validate caller-supplied settings before staging any files."""
         return self.create_from_request(
             WorldCreateRequest(
-                name=name, seed=seed, template=template, title=title, num_cells=num_cells
+                name=name,
+                seed=seed,
+                template=template,
+                title=title,
+                num_cells=num_cells,
+                plate_algorithm=plate_algorithm,
             )
         )
 
@@ -174,6 +190,8 @@ class WorldManager:
         from dreamulator.map.heightmap_import import install_heightmap
         from dreamulator.map.manager import MapManager
 
+        if request.plate_algorithm is not None:
+            raise ValueError("Heightmaps cannot use a plate generator")
         if request.preset or "planet.water_coverage" in request.parameters:
             raise ValueError("Heightmaps determine the coastline and cannot use a terrain preset")
         with self.stage_creation(request, starter_only=starter_only) as staged:
@@ -207,6 +225,12 @@ class WorldManager:
             staged = Path(temporary) / "world"
             shutil.copytree(template_dir, staged, ignore=shutil.ignore_patterns("template.yaml"))
             self._configure_template(staged / "world.yaml", request)
+            if request.plate_algorithm and request.plate_algorithm != info.plate_algorithm:
+                from dreamulator.world_upgrade import write_material_plates
+
+                if request.plate_algorithm != "material" or info.material_section is None:
+                    raise ValueError("Template does not support the requested plate generator")
+                write_material_plates(staged, info.material_section)
             config = load_world(staged)
             if request.preset and request.preset not in info.presets:
                 raise ValueError("Unknown template preset")

@@ -25,7 +25,7 @@ it('respects the heightmap calculation limits and leaves its coastline alone', (
   expect(creationChanges(subset, heightmapDefaults, { [tilt]: '90' })).toEqual({ [tilt]: 90 })
 })
 
-it('edits only the chosen scalars of the first planet and preserves template comments', async () => {
+function planetTemplate() {
   const path = 'layers/geological/input/planets.yaml'
   const source = 'planets:\n  - id: gaia\n    custom: 42\n    hydrosphere: {water_coverage: 0.708} # land\n' +
     '    atmosphere: {surface_pressure_atm: 1, composition: {O2: 0.21}}\n  - id: moon\n    mass: 0.02\n'
@@ -39,6 +39,31 @@ it('edits only the chosen scalars of the first planet and preserves template com
   }
   const template = { root: { metadata: { tags: [] }, layers: {}, planet_ids: ['gaia', 'moon'] },
     info, inputs: { [path]: source } }
+  return { path, source, template } as const
+}
+
+it('uses fast plates unless an available material variant is explicitly selected', async () => {
+  const { template } = planetTemplate()
+  const { info } = template
+  const terrain = 'layers/geological/input/terrain_config.yaml'
+  const config = 'plates:\n  plate_algorithm: cortial2019 # quick\n  num_plates: 80\n'
+  const earthlike = { ...template,
+    info: { ...info, plate_algorithm: 'cortial2019', material_section: 'plates' },
+    inputs: { ...template.inputs, [terrain]: config } }
+  const base = { id: 'coast', template: 'example', title: 'Coast', seed: 42 }
+  const stamp = new Date().toISOString()
+  const fast = await readCreationSnapshot(await exportStarterWorld(base, earthlike, stamp))
+  expect(await fast.files.get(terrain)?.text()).toBe(config)
+  const trial = await readCreationSnapshot(await exportStarterWorld(
+    { ...base, plate_algorithm: 'material' }, earthlike, stamp))
+  expect(await trial.files.get(terrain)?.text()).toBe(config.replace('cortial2019', 'material'))
+  expect(earthlike.inputs[terrain]).toBe(config)
+  await expect(exportStarterWorld({ ...base, plate_algorithm: 'material' },
+    { ...earthlike, info: { ...earthlike.info, material_section: undefined } }, stamp)).rejects.toThrow('Unsupported')
+})
+
+it('edits only the chosen scalars of the first planet and preserves template comments', async () => {
+  const { path, source, template } = planetTemplate()
   const save = (parameters: Record<string, number>) => exportStarterWorld(
     { id: 'mars', template: 'example', title: 'Example', seed: 42, parameters }, template, new Date().toISOString())
   const snapshot = await readCreationSnapshot(await save({ [pressure]: 1.25, [water]: 0.5 }))

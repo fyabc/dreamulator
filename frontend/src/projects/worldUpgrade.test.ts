@@ -21,7 +21,7 @@ it('copies only reviewed inputs, preserves other bodies, and rejects stale or fo
     cells: 2048, values: {}, orientation: { [axis]: 167, [phase]: null }, observer: 'planet',
   }
   const report: UpgradeReport = {
-    revision, current, target: { ...current, algorithm: 'material' }, plates: 'optional',
+    revision, current, target: { ...current, algorithm: 'cortial2019' }, plates: 'optional',
     protected: false, options: ['orientation', 'plates'], missing: { [phase]: 0 },
   }
   const request: UpgradeRequest = { name: 'trial', template: 'earthlike', revision, options: report.options }

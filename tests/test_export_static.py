@@ -159,10 +159,11 @@ def test_template_discovery_across_cli_api_and_static(
     data = json.loads((tmp_path / "starter-templates.json").read_text(encoding="utf-8"))
     assert [v["info"] for v in data.values()] == registry
     assert "local" not in data
-    assert data["earthlike"]["info"]["plate_algorithm"] == "material"
+    assert data["earthlike"]["info"]["plate_algorithm"] == "cortial2019"
+    assert data["earthlike"]["info"]["material_section"] is not None
     assert data["earthlike"]["info"]["parameter_defaults"]["planet.water_coverage"] == 0.708
     assert data["earthlike"]["info"]["presets"]["land"]["values"]["planet.water_coverage"] == 0.5
-    assert "plate_algorithm: material" in data["earthlike"]["inputs"][terrain]
+    assert "plate_algorithm: cortial2019" in data["earthlike"]["inputs"][terrain]
     for name in ("api-test", "cli-test"):
         world = manager.world_dir(name)
         assert not (world / "template.yaml").exists()
