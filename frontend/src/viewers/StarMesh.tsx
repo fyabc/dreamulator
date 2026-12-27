@@ -124,6 +124,7 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected, labelVis
       {/* Label with leader line */}
       {labelVisible && <Label
         radiusAU={realRadiusAU}
+        star
         name={star.name}
         color={`#${color.getHexString()}`}
         glowColor={`#${color.getHexString()}`}

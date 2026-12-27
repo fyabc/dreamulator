@@ -131,16 +131,15 @@ export default function PlanetMesh({
       </mesh>
 
       {/* Label with leader line */}
-      <Label
+      {labelVisible && <Label
         radiusAU={realRadiusAU}
         name={planet.name}
         color={`#${color.getHexString()}`}
         subtitle={subtitle}
         selected={isSelected}
-        visible={labelVisible}
         onClick={() => onSelect?.(planet)}
         onDoubleClick={() => onFocus?.(position, realRadiusAU)}
-      />
+      />}
     </group>
   )
 }

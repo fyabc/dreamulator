@@ -24,7 +24,7 @@ import i18n from '../i18n'
 import type { CVTMesh, CVTVertex, CVTRegion, VoronoiCell } from '../viewers/map/types'
 import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRepoStatus, RegionDevice, RegionRefinementJob,
   RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
-import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyQuery } from '../viewers/sky/types'
+import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyProgress, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { TemplateInfo } from '../projects/starterWorld'
@@ -1004,8 +1004,8 @@ const readApi = {
     return fetchJson<GalaxyNeighborhood>(`/worlds/${encodeURIComponent(world)}/galaxy-neighborhood?${query}`)
   },
 
-  getSky: (name: string, params: SkyQuery, signal?: AbortSignal) => isStaticMode()
-    ? staticApi.getSky(name, params, signal)
+  getSky: (name: string, params: SkyQuery, signal?: AbortSignal, onProgress?: (update: SkyProgress) => void) => isStaticMode()
+    ? staticApi.getSky(name, params, signal, onProgress)
     : fetchJson<SkyEphemerisResult>(
       `/worlds/${encodeURIComponent(name)}/sky?${skyQueryString(params)}`,
       { signal },

@@ -60,7 +60,7 @@
     "azimuth": "Azimuth",
     "zenith": "Zenith",
     "belowHorizon": "Below horizon",
-    "noRiseInfo": "Release the slider to load rise/set"
+    "noRiseInfo": "Rise and set times appear when the full ephemeris is ready"
   },
   "rise": {
     "rises_sets": "rises & sets",
@@ -126,7 +126,15 @@
     "dim": "Dimmed = below naked eye (mag ≥ 6)"
   },
   "status": {
-    "loading": "Computing the sky…",
+    "catalog": "Reading the star system…",
+    "runtime": "Starting the browser runtime…",
+    "packages": "Loading data validation tools…",
+    "solver": "Preparing the ephemeris engine…",
+    "positions": "Calculating positions…",
+    "events": "Calculating rise and set times…",
+    "guide": "Latitude {{latitude}}° · Celestial equator highlighted",
+    "retry": "Retry",
+    "noObserver": "Choose a body in Observation settings.",
     "error": "Failed to load sky data"
   },
   "dialog": {

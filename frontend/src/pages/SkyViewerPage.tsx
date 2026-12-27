@@ -13,10 +13,9 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import AtlasIcon from '../components/AtlasIcon'
 import { CleanModeButton, CleanModeExitButton } from '../components/map/CleanModeControls'
-import WorldContext from '../components/world/WorldContext'
+import SkyLoading from '../viewers/sky/SkyLoading'
 import { WorldViewNotice } from '../components/world/WorldViewNotice'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
-import { useWorldScope } from '../components/world/useWorldScope'
 import { useCelestialName } from '../i18n/celestialNames'
 import SkyChart from '../viewers/sky/SkyChart'
 import SkyInspector from '../viewers/sky/SkyInspector'
@@ -63,16 +62,15 @@ function csvParam(params: URLSearchParams, key: string): Set<string> {
 }
 
 export default function SkyViewerPage() {
-  const { worldName, bodyId } = useParams()
+  const { worldName, bodyId: targetId } = useParams()
   const { t } = useTranslation('sky')
   const celestialName = useCelestialName(worldName)
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const scope = useWorldScope()
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   /** Selected universe-setting object (authored star / DSO) — a namespace
    *  disjoint from body ids; the two selections are mutually exclusive. */
-  const bgId = searchParams.get('bg')
+  const bgId = searchParams.get('bg') === '0' ? null : searchParams.get('bg')
   const [dialog, setDialog] = useState<'none' | 'observer' | 'display'>('none')
   const [controlsHidden, setControlsHidden] = useState(false)
   const [controlsHovered, setControlsHovered] = useState(false)
@@ -146,6 +144,8 @@ export default function SkyViewerPage() {
     return typeof target === 'string' ? target : null
   }, [searchParams, catalog, hasAstronomy])
 
+  // Some links point at the observer itself. It has no position in its own sky.
+  const bodyId = observerId && targetId !== observerId ? targetId : undefined
   const time = useSkyTime()
   const data = useSkyData({
     worldName: worldName ?? '',
@@ -230,9 +230,6 @@ export default function SkyViewerPage() {
     next.set('bg', id)
     navigate({ pathname: `/worlds/${encodeURIComponent(worldName ?? '')}/sky`, search: next.toString() }, { replace: true })
   }
-  const clearSelection = () => {
-    deselectBody()
-  }
 
   const commitLook = () => {
     setSearchParams(
@@ -299,7 +296,7 @@ export default function SkyViewerPage() {
   }
 
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-slate-300">{t('status.loading')}</div>}>
+    <Suspense fallback={<SkyLoading phase="catalog" latitude={lat} />}>
       <main
         className={`${
           controlsHidden ? 'fixed inset-0 z-50' : 'relative h-full w-full'
@@ -327,15 +324,18 @@ export default function SkyViewerPage() {
             </div>
           ) : error ? (
             <div className="flex h-full items-center justify-center px-8">
-              <div className="max-w-md text-center text-sm text-red-200" role="alert">
+              <div className="max-h-[50%] min-w-0 max-w-md overflow-auto text-center text-sm text-red-200" role="alert">
                 <p className="font-semibold">{t('status.error')}</p>
                 <p className="mt-1 break-words">{error.message}</p>
+                <button type="button" onClick={system.error ? system.retry : data.retry} className="atlas-tool-button mt-3">
+                  {t('status.retry')}
+                </button>
               </div>
             </div>
+          ) : hasAstronomy && !observerId ? (
+            <p className="grid h-full place-content-center px-6 text-center text-sm" role="status">{t('status.noObserver')}</p>
           ) : !display || (mode === 'pan' && !size) ? (
-            <div className="w-full h-full flex items-center justify-center">
-              <div className="text-sm text-slate-300" role="status">{t('status.loading')}</div>
-            </div>
+            <SkyLoading phase={system.loading ? 'catalog' : data.phase} latitude={lat} />
           ) : mode === 'pan' ? (
             <SkyPanChart
               result={display}
@@ -354,7 +354,7 @@ export default function SkyViewerPage() {
               hoveredId={hoveredId}
               onHover={setHoveredId}
               onSelect={selectBody}
-              onBackgroundSelect={clearSelection}
+              onBackgroundSelect={deselectBody}
               selectedBgId={bgId}
               onBgSelect={selectBgObject}
             />
@@ -379,17 +379,16 @@ export default function SkyViewerPage() {
         </div>
 
         <div className="pointer-events-none absolute inset-0 grid grid-rows-[auto_minmax(0,1fr)_auto] gap-2 p-3 sm:p-4">
-          <header className="flex items-start justify-between gap-2">
+          <header className="flex items-start justify-between gap-2 pr-12 xl:pr-20">
             <div className={`${chromeClass} flex min-w-0 items-center gap-2 rounded-xl border border-space-border bg-space-panel/95 pr-3`} {...chromeEvents}>
               <Link to={{ pathname: `/worlds/${worldName}`, search: branch ? new URLSearchParams({ branch }).toString() : '' }}
                 className={`${iconButton} ${chromeHit} size-11 self-start`} aria-label={t('ui.back')} title={t('ui.back')}>
                 <AtlasIcon name="back" />
               </Link>
               <div className="min-w-0 py-2 text-xs leading-relaxed">
-                <h1 className="truncate font-semibold text-slate-100" title={observerName ?? undefined}>
+                <h1 className="truncate text-sm font-semibold text-neon-cyan" title={observerName ?? undefined}>
                   {observerName ? t('ui.observingFrom', { observer: observerName }) : t('title.sky')}
                 </h1>
-                {scope && <WorldContext scope={scope} className="pointer-events-auto" />}
                 <div className="flex flex-wrap items-baseline gap-x-3 text-slate-300">
                   <span className="whitespace-nowrap tabular-nums" title={`${t('observer.lat')}, ${t('observer.lon')}`}>
                     {lat.toFixed(2)}°, {lon.toFixed(2)}°
@@ -399,6 +398,7 @@ export default function SkyViewerPage() {
                       ? t('ui.instantFromEpoch', { epoch: referenceEpoch.label, offset: epochOffset(data.display.at_days) })
                       : t('ui.instant', { days: data.display.at_days.toFixed(2) })}
                   </span>}
+                  {data.phase === 'events' && <span role="status" className="text-neon-cyan">{t('status.events')}</span>}
                   {targetName && <span className="min-w-0 truncate text-neon-cyan" title={targetName}>
                     {t('ui.target', { name: targetName })}
                   </span>}
@@ -408,26 +408,26 @@ export default function SkyViewerPage() {
           </header>
 
           <div className="relative flex min-h-0 items-start gap-2">
-            <div id="sky-controls" data-tutorial-anchor="skyControls" className={`${chromeClass} flex max-h-full min-w-0 max-w-full flex-col gap-2`} {...chromeEvents}>
-              <div className={`${chromeHit} flex w-fit shrink-0 items-stretch rounded-lg border border-space-border bg-space-panel/95`}>
+            <div id="sky-controls" data-tutorial-anchor="skyControls" className={`${chromeClass} flex max-h-full min-w-0 max-w-full items-start gap-2 sm:flex-col sm:items-stretch`} {...chromeEvents}>
+              <div className={`${chromeHit} flex w-fit shrink-0 flex-col items-stretch rounded-lg sm:flex-row border border-space-border bg-space-panel/95`}>
                 {([
                   ['observer', 'globe', t('dialog.observer.title')],
                   ['display', 'layers', t('dialog.display.title')],
                 ] as const).map(([key, icon, label]) => (
-                  <button key={key} type="button" aria-expanded={dialog === key} aria-controls={`sky-${key}-settings`}
+                  <button key={key} type="button" aria-label={label} title={label} aria-expanded={dialog === key} aria-controls={`sky-${key}-settings`}
                     onClick={(event) => {
                       dialogTrigger.current = event.currentTarget
                       setDialog(dialog === key ? 'none' : key)
                     }}
-                    className={`${iconButton} min-h-11 gap-1.5 px-2.5 text-xs aria-expanded:bg-neon-cyan/10 aria-expanded:text-neon-cyan`}>
-                    <AtlasIcon name={icon} className="size-4" /> {label}
+                    className={`${iconButton} min-h-11 min-w-11 gap-1.5 px-2.5 text-xs aria-expanded:bg-neon-cyan/10 aria-expanded:text-neon-cyan`}>
+                    <AtlasIcon name={icon} className="size-4" /> <span className="hidden sm:inline">{label}</span>
                   </button>
                 ))}
                 <Link to={helpTarget} target="_blank" rel="noreferrer" className={`${iconButton} size-11`} aria-label={t('ui.help')} title={t('ui.help')}>
                   <AtlasIcon name="help" className="size-4" />
                 </Link>
               </div>
-              <div className={`${chromeHit} flex min-h-0 w-72 max-w-full flex-col empty:hidden`}>
+              <div className={`${chromeHit} flex min-h-0 w-72 min-w-0 max-w-full flex-col self-stretch empty:hidden`}>
                 {dialog === 'observer' && <SkyObserverDialog
                   observerOptions={observerOptions}
                   observerId={observerId}
@@ -462,7 +462,7 @@ export default function SkyViewerPage() {
               <aside data-tutorial-anchor="skyPanels" className={`${dialog === 'none' ? 'flex' : 'hidden md:flex'} absolute bottom-0 right-0 max-h-[min(65%,calc(100%-3.5rem))] min-h-0 w-full flex-col items-end gap-2 md:static md:max-h-full md:min-w-0 md:w-auto md:flex-1`} aria-label={t('dialog.display.panels')}>
                 {(bodyId || bgId) && (
                   <div className={`${panelShell} ${activePanel ? 'hidden md:block' : ''} pointer-events-auto relative w-64 max-w-full`}>
-                    <button type="button" onClick={clearSelection} className={`${iconButton} absolute right-1 top-1 size-9`}
+                    <button type="button" onClick={deselectBody} className={`${iconButton} absolute right-1 top-1 size-9`}
                       aria-label={t('ui.closeTarget')} title={t('ui.closeTarget')}>
                       <AtlasIcon name="close" className="size-4" />
                     </button>
@@ -489,7 +489,7 @@ export default function SkyViewerPage() {
             )}
           </div>
 
-          <div id="sky-time-controls" data-tutorial-anchor="skyTime" className={`${chromeClass} ${chromeHit} mx-auto w-full max-w-[880px] rounded-xl border border-space-border bg-space-panel/95 px-3 py-2 sm:px-4`} {...chromeEvents}>
+          <div hidden={!display} id="sky-time-controls" data-tutorial-anchor="skyTime" className={`${chromeClass} ${chromeHit} mx-auto w-full max-w-[880px] rounded-xl border border-space-border bg-space-panel/95 px-3 py-2 sm:px-4`} {...chromeEvents}>
             {mode === 'pan' && <div className="mb-1.5 flex flex-wrap justify-between gap-x-4 border-b border-space-border pb-1.5 text-xs text-slate-400">
               <span className="tabular-nums">
                 {t('chart.azimuth')} {safeLook.azDeg.toFixed(0)}° · {t('chart.altitude')}{' '}
@@ -502,7 +502,7 @@ export default function SkyViewerPage() {
         </div>
 
         {!controlsHidden ? (
-          <div className="pointer-events-auto absolute bottom-3 right-3 z-20 sm:bottom-4 sm:right-4">
+          <div className="pointer-events-auto absolute right-3 top-3 z-20 sm:right-4 sm:top-4 max-sm:[&>button]:size-11 max-sm:[&>button]:justify-center">
             <CleanModeButton
               onEnter={() => {
                 setControlsHidden(true)

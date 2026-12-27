@@ -75,13 +75,7 @@ StellarSystemViewer
 
 #### Label
 
-屏幕空间标注组件（参考 Space Engine / Celestia 的做法）：
-- 使用 drei `<Html>` 将 3D 世界坐标投影到屏幕
-- 结构：文字标签 → 引线 → 十字准星
-- 引线长度固定 48px（不随选中状态变化，避免标签跳动影响双击定位）
-- 十字准星为白色细线（Space Engine 风格），选中时略大且更亮
-- 支持 subtitle 行（显示光谱类型/温度/行星类型等）
-- 单击触发 `onClick`（选中天体），双击触发 `onDoubleClick`（聚焦镜头）
+`Label` 通过 drei 的 `Html` 将天体投影到屏幕上，准星保持在天体中心，引线从边缘指向名称。天体足够大时隐藏准星。宽视图同时显示副标题，窄视图只为选中天体显示副标题。单击选择，双击聚焦。标注的排布规则见下文。
 
 #### InfoPanel
 
@@ -210,9 +204,9 @@ if (parentPosition) {
 
 ### 方案
 
-采用 **角大小阈值** 方案（参考 Space Engine / Universe Sandbox）：
+第一步按轨道角大小筛选候选天体，第二步在屏幕上为候选名称分配位置。
 
-每帧计算每个子天体（卫星）相对于父天体的角大小。当角大小低于阈值时，隐藏子天体标签，在父天体 subtitle 中显示卫星计数。
+每帧按子天体轨道半长轴和相机到母体的距离估计视角。小于阈值时隐藏未选中的子天体标注。选中的天体仍参与屏幕排布。
 
 ```
 angularSize = orbit.semi_major_axis_au / cameraDistanceToParent
@@ -229,7 +223,9 @@ angularSize = orbit.semi_major_axis_au / cameraDistanceToParent
 - **阈值**：`DECLUTTER_THRESHOLD = 0.04` rad（约 2.3°，50° FOV 的 ~4.6%）
 - **位置**：Scene 组件内的 `useFrame` 钩子，每帧计算
 - **性能**：使用 ref 比较（`prevVisRef`），仅在可见性状态实际变化时调用 `setState`，避免不必要的重渲染
-- **聚合标签**：父天体 subtitle 动态显示 `N satellite(s)` 计数，无论子标签是否可见
+- 父天体副标题汇总卫星数，不受子标签可见性影响。
+- `StellarLabels` 收集各标注投影，`ResizeObserver` 记录文字尺寸。`stellarLabelLayout.ts` 优先放置选中天体和恒星，先尝试短引线，再尝试横向错开与上下分层。放不下的文字暂时隐藏，小天体仍保留准星。
+- 画布宽度小于 560 像素时，未选中的天体只显示名称。
 
 ### 各引擎对比
 
@@ -238,7 +234,7 @@ angularSize = orbit.semi_major_axis_au / cameraDistanceToParent
 | Space Engine | 层级 LOD + 信息面板卫星列表 |
 | Universe Sandbox | 像素距离裁剪 |
 | Celestia | 视星等过滤 |
-| dreamulator | 角大小阈值 + 聚合 subtitle |
+| Dreamulator | 按轨道视角筛选候选项，再按文字尺寸避让。 |
 
 ## 天体表面纹理（Route C）
 

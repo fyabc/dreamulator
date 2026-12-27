@@ -25,7 +25,7 @@ import { secondsPerClimateDay } from '../climate-core/climateInput'
 import type { HeightmapWorld } from '../projects/heightmapWorld'
 import { browserBuildClimateSource, browserTrialSource, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
 import { hasProjectHeightmap } from '../projects/elevationProject'
-import type { SkyBackground, SkyCulture, SkyQuery } from '../viewers/sky/types'
+import type { SkyBackground, SkyCulture, SkyProgress, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { GalaxyNeighborhood } from './client'
@@ -713,7 +713,7 @@ export const staticApi = {
     return readBrowserHeightmapCatalog(project.creationSnapshot)
   },
 
-  getSky: async (name: string, query: SkyQuery, signal?: AbortSignal) => {
+  getSky: async (name: string, query: SkyQuery, signal?: AbortSignal, onProgress?: (update: SkyProgress) => void) => {
     const { runBrowserSky } = await import('../viewers/sky/browserSky')
     const project = await browserProject(name)
     let catalog: string
@@ -731,9 +731,9 @@ export const staticApi = {
     }
     return runBrowserSky({ query,
       runtime: new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
-      solver: new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href,
+      solver: new URL(`${DATA_BASE}/sky_solver.zip`, document.baseURI).href,
       catalog, catalogText,
-    }, signal)
+    }, signal, onProgress)
   },
   getSkyBackground: async (name: string, branch?: string | null) => {
     const project = await browserProject(name)

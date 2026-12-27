@@ -36,6 +36,7 @@ export function useWorldSystemCatalog(world: string | undefined, branch: string 
   return {
     catalog: catalog.data,
     error: catalog.error,
+    retry: () => { void catalog.refetch() },
     loading: catalog.isLoading || (missing && plan.isPending) || (staticMode && project.isPending),
     unbuilt: browserUnbuilt || Boolean(planUnbuilt),
     browserWorld,

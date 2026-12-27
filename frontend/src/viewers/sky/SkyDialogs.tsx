@@ -49,7 +49,7 @@ export function SkyObserverDialog({
         <select
           value={observerId ?? ''}
           onChange={(e) => onSelectObserver(e.target.value)}
-          className="w-full px-2 py-1 rounded bg-space-surface text-xs text-gray-300 border border-space-border"
+          className="min-h-11 w-full px-2 py-1 sm:min-h-8 rounded bg-space-surface text-xs text-gray-300 border border-space-border"
         >
           {observerOptions.map((o) => (
             <option key={o.id} value={o.id}>
@@ -59,7 +59,7 @@ export function SkyObserverDialog({
         </select>
       </label>
       <div className="flex gap-2">
-        <label className="flex-1 space-y-1">
+        <label className="min-w-0 flex-1 space-y-1">
           <span className="text-[11px] text-gray-500">{t('observer.lat')}</span>
           <input
             type="number"
@@ -68,17 +68,17 @@ export function SkyObserverDialog({
             step={0.1}
             value={lat}
             onChange={(e) => onLat(Number(e.target.value))}
-            className="w-full px-2 py-1 rounded bg-space-surface text-xs text-gray-300 border border-space-border"
+            className="min-h-11 w-full px-2 py-1 sm:min-h-8 rounded bg-space-surface text-xs text-gray-300 border border-space-border"
           />
         </label>
-        <label className="flex-1 space-y-1">
+        <label className="min-w-0 flex-1 space-y-1">
           <span className="text-[11px] text-gray-500">{t('observer.lon')}</span>
           <input
             type="number"
             step={0.1}
             value={lon}
             onChange={(e) => onLon(Number(e.target.value))}
-            className="w-full px-2 py-1 rounded bg-space-surface text-xs text-gray-300 border border-space-border"
+            className="min-h-11 w-full px-2 py-1 sm:min-h-8 rounded bg-space-surface text-xs text-gray-300 border border-space-border"
           />
         </label>
       </div>
@@ -153,7 +153,8 @@ export function SkyDisplayDialog({
             key={m}
             type="button"
             onClick={() => onMode(m)}
-            className={`flex-1 px-2 py-1 transition-colors ${
+            aria-pressed={mode === m}
+            className={`min-h-11 flex-1 px-2 py-1 transition-colors sm:min-h-8 ${
               mode === m ? 'bg-neon-cyan/15 text-neon-cyan' : 'bg-space-surface text-gray-500 hover:text-gray-300'
             }`}
           >

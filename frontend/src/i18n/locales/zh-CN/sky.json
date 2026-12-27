@@ -60,7 +60,7 @@
     "azimuth": "方位",
     "zenith": "天顶",
     "belowHorizon": "地平线下",
-    "noRiseInfo": "拖动停止后显示升落"
+    "noRiseInfo": "完整星历就绪后显示升落时间"
   },
   "rise": {
     "rises_sets": "有升有落",
@@ -126,7 +126,15 @@
     "dim": "暗淡 = 肉眼不可见（≥6 等）"
   },
   "status": {
-    "loading": "正在计算天空…",
+    "catalog": "正在读取恒星系…",
+    "runtime": "正在启动浏览器计算环境…",
+    "packages": "正在加载数据校验库…",
+    "solver": "正在准备星历引擎…",
+    "positions": "正在计算天体位置…",
+    "events": "正在计算升落时间…",
+    "guide": "观测纬度 {{latitude}}° · 亮线为天赤道",
+    "retry": "重试",
+    "noObserver": "请在观测设置中选择观测天体。",
     "error": "天球数据加载失败"
   },
   "dialog": {

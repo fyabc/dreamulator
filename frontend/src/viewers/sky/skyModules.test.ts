@@ -5,6 +5,7 @@ import { graticulePaths, greatCirclePaths } from './graticule'
 import { backgroundLimit, starDotAlpha, starDotRadius } from './backgroundStars'
 import { estimateTextWidth, layoutLabels, type LabelItem } from './labelLayout'
 import { buildMarkers, glareRadiusPx, isOccultedMarker } from './markers'
+import { declinationGuide } from './skyGuide'
 import { gridLabels } from './skyGrids'
 import type { Vec3 } from './panProjector'
 import {
@@ -23,6 +24,25 @@ import { buildAsterismGeometry, buildCultureLookup, greatCircleSamples, toVec3 }
 import type { SkyBackground } from './types'
 import { dayClock, dayReadout, epochOffset, julianEpochReadout, sliderStep, sliderYearDays } from './timeFormat'
 import { formatIrradiance } from './units'
+
+describe('latitude guide while the sky solver starts', () => {
+  const projection = skyProjector(180, 180, 135)
+  const equator = (latitude: number) => declinationGuide(latitude, projection)
+    .find(line => line.declination === 0)!.path
+
+  it('puts the meridian crossing south of the zenith at 36° north and north at 36° south', () => {
+    expect(equator(0)).toContain('180.0 180.0')
+    expect(equator(36)).toContain('180.0 234.0')
+    expect(equator(-36)).toContain('180.0 126.0')
+  })
+
+  it.each([-90, 90])('keeps the entire horizon at latitude %i', latitude => {
+    const line = equator(latitude)
+    for (const point of ['180.0 45.0', '180.0 315.0', '45.0 180.0', '315.0 180.0']) {
+      expect(line).toContain(point)
+    }
+  })
+})
 
 describe('skyProjector', () => {
   const p = skyProjector(320, 320, 300)

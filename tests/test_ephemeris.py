@@ -19,6 +19,7 @@ import yaml
 from dreamulator.engine.astronomy import AstronomyEngine
 from dreamulator.engine.ephemeris import (
     ObserverFrame,
+    _crossings,
     _elements_from_entity,
     body_state_km,
     observer_frame_km,
@@ -413,6 +414,84 @@ def test_star_rises_and_sets_from_central_continent() -> None:
         targets=["star_demo"],
     )
     assert result.targets[0].altitude_deg == pytest.approx(0.0, abs=0.005)
+
+
+def test_year_long_window_returns_first_jupiter_crossings() -> None:
+    # Earth catalog epoch. Two consecutive half-day samples can both be
+    # below the horizon despite nearly eleven hours of visibility in between.
+    bodies = {
+        "sun": {**ENTITIES["star_demo"], "id": "sun"},
+        "earth": _body(
+            "earth",
+            "sun",
+            1.0,
+            0.0167,
+            0,
+            348.74,
+            114.21,
+            357.52,
+            365.2495,
+            6371,
+            rotation_period_days=0.9973,
+            solar_day_days=1.0,
+            axial_tilt_deg=23.44,
+            spin_axis_ecliptic_longitude_deg=90.00362816,
+            prime_meridian_phase_at_epoch_deg=100.190609,
+        ),
+        "jupiter": _body(
+            "jupiter",
+            "sun",
+            5.2026,
+            0.04839,
+            1.303,
+            100.464,
+            273.867,
+            20.02,
+            4332.252,
+            69911,
+            albedo=0.538,
+        ),
+    }
+    row = sky_ephemeris(bodies, "earth", -28, 121, 91, targets=["jupiter"]).targets[0]
+    # Independent minute scan, then bisection of the first two crossings.
+    assert row.next_rise_days == pytest.approx(12.2985014546 / 24, abs=0.02 / 86400)
+    assert row.next_set_days == pytest.approx(23.2753990394 / 24, abs=0.02 / 86400)
+
+
+def test_short_graze_with_both_endpoints_below_horizon() -> None:
+    # A high-latitude cosine track peaking 30 seconds after midnight,
+    # visible for just ten seconds. The hour-angle seed is unavailable.
+    def height(day: float) -> float:
+        return math.cos(math.tau * (day - 30 / 86400)) - math.cos(math.tau * 5 / 86400)
+
+    state, rise, setting = _crossings(height, 1.0, 0.25, math.tau**2, lambda *_: None)
+    assert state == "rises_sets"
+    assert rise == pytest.approx(25 / 86400, abs=0.011 / 86400)
+    assert setting == pytest.approx(35 / 86400, abs=0.011 / 86400)
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_fast_track_multiple_crossings_in_single_interval(sign: int) -> None:
+    # Even a prediction that selects a later revolution cannot change the order.
+    speed = math.tau * 13
+    _, rise, setting = _crossings(
+        lambda t: sign * math.cos(speed * t), 1, 0.25, speed**2, lambda *_: 0.2
+    )
+    assert rise == pytest.approx((2 + sign) / 52, abs=0.011 / 86400)
+    assert setting == pytest.approx((2 - sign) / 52, abs=0.011 / 86400)
+
+
+def test_locked_parent_crosses_horizon_due_to_varying_parallax() -> None:
+    # At this longitude the parent's centre is exactly on the local
+    # horizon when the orbital distance equals the semimajor axis.
+    moon = ENTITIES["satellite_demo"]
+    lon = math.degrees(math.acos(moon["radius_km"] / (moon["semi_major_axis_au"] * AU_KM)))
+    row = _row("planet_giant", lat=0, lon=lon, t=0)
+    epoch = math.radians(moon["mean_anomaly_epoch_deg"])
+    for angle, event in [(math.pi / 2, row.next_rise_days), (3 * math.pi / 2, row.next_set_days)]:
+        mean = angle - moon["eccentricity"] * math.sin(angle)
+        expected = ((mean - epoch) % math.tau) * moon["period_days"] / math.tau
+        assert event == pytest.approx(expected, abs=0.02 / 86400)
 
 
 def test_locked_parent_never_sets() -> None:

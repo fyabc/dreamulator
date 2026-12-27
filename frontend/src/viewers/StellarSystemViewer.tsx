@@ -20,6 +20,7 @@ import { OrbitControls, Stars } from '@react-three/drei'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import StarMesh from './StarMesh'
+import { StellarLabels } from './Label'
 import { hostStar } from './celestial/surface'
 import type { PlanetMaps } from './celestial/clouds'
 import PlanetMesh from './PlanetMesh'
@@ -487,6 +488,7 @@ function Scene({
       />
 
       <group ref={systemGroupRef}>
+      <StellarLabels>
       {/* Stars */}
       {stellar?.stars?.map((star) => (
         <StarMesh
@@ -524,7 +526,7 @@ function Scene({
           position={positionMap.get(body.id) ?? [1, 0, 0]}
           terrainTexture={planetTextures?.get(body.id)?.terrain}
           cloudTexture={planetTextures?.get(body.id)?.clouds}
-          labelVisible={activeScale === 'system' && (labelVisibility[body.id] ?? true)}
+          labelVisible={activeScale === 'system' && (selectedId === body.id || (labelVisibility[body.id] ?? true))}
           satelliteCount={satelliteCountMap.get(body.id) ?? 0}
           onSelect={(p) => onSelect({ type: 'planet', data: p })}
           onFocus={handleFocus}
@@ -534,6 +536,7 @@ function Scene({
 
       {/* Habitable zone */}
       {hzData && <HabitableZoneRing data={hzData} />}
+      </StellarLabels>
       </group>
 
       {/* Camera controls — extreme zoom range for real scale */}

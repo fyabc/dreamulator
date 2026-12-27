@@ -167,3 +167,8 @@ export interface SkyQuery {
   includeEvents?: boolean
   branch?: string | null
 }
+
+/** Intermediate browser results stay out of the completed ephemeris cache. */
+export type SkyProgress =
+  | { phase: 'runtime' | 'packages' | 'solver' | 'positions' }
+  | { phase: 'events'; preview: SkyEphemerisResult }

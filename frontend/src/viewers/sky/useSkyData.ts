@@ -6,8 +6,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
+import { isStaticMode } from '../../api/mode'
 import { api, fetchSkyFast } from '../../api/client'
-import type { SkyEphemerisResult } from './types'
+import type { SkyEphemerisResult, SkyProgress } from './types'
 
 export interface SkyDataParams {
   worldName: string
@@ -26,12 +27,15 @@ export interface SkyDataState {
   /** True while the fast path has a newer instant than the full query. */
   fastActive: boolean
   error: Error | null
-  isLoading: boolean
+  phase: 'catalog' | SkyProgress['phase']
+  retry: () => void
 }
 
 export function useSkyData(params: SkyDataParams): SkyDataState {
   const { worldName, observerId, branch, lat, lon, atCommitted, atLive, interacting } = params
 
+  const scope = JSON.stringify([worldName, observerId, branch, lat, lon])
+  const [progress, setProgress] = useState<{ scope: string; at: number; update: SkyProgress }>()
   const query = useQuery({
     queryKey: ['sky', worldName, observerId, branch, lat, lon, atCommitted],
     queryFn: ({ signal }) =>
@@ -41,14 +45,15 @@ export function useSkyData(params: SkyDataParams): SkyDataState {
         lon,
         at: atCommitted,
         branch,
-      }, signal),
+      }, signal, update => setProgress({ scope, at: atCommitted, update })),
     enabled: !!worldName && !!observerId,
     retry: false,
     staleTime: 5 * 60_000,
   })
 
   // Fast path — one in flight, latest wins (probeSeq precedent).
-  const [fast, setFast] = useState<SkyEphemerisResult | undefined>(undefined)
+  const [sample, setSample] = useState<{ scope: string; result: SkyEphemerisResult }>()
+  const fast = sample?.scope === scope ? sample.result : undefined
   const seqRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -63,21 +68,22 @@ export function useSkyData(params: SkyDataParams): SkyDataState {
     abortRef.current = controller
     fetchSkyFast(worldName, { from: observerId, lat, lon, at: atLive, branch }, controller.signal)
       .then((result) => {
-        if (seq === seqRef.current) setFast(result)
+        if (seq === seqRef.current) setSample({ scope, result })
       })
       .catch(() => {
         /* aborted or superseded — the next drag tick supersedes anyway */
       })
     return () => controller.abort()
     // atLive changes fast during interaction; the seq guard keeps this safe.
-  }, [worldName, observerId, branch, lat, lon, atLive, interacting])
+  }, [worldName, observerId, branch, lat, lon, atLive, interacting, scope])
 
-  // The fast result belongs to one observation scope; drop it when the scope
-  // (not the instant) changes so a stale sky can never linger.
-  const scopeKey = `${worldName}|${observerId}|${branch}|${lat}|${lon}`
   useEffect(() => {
-    setFast(undefined)
-  }, [scopeKey])
+    if (!query.isFetching) setProgress(undefined)
+  }, [query.isFetching])
+
+  const update = query.isFetching && progress?.scope === scope && progress.at === atCommitted
+    ? progress.update : undefined
+  const preview = update?.phase === 'events' ? update.preview : undefined
 
   // Display: the full query is authoritative — but while interacting (the
   // committed instant deliberately lags the live one) and while the full
@@ -88,12 +94,18 @@ export function useSkyData(params: SkyDataParams): SkyDataState {
     !interacting &&
     query.data !== undefined &&
     Math.abs(query.data.at_days - atCommitted) < 1e-9
-  const display = fullIsCurrent ? query.data : (fast ?? query.data)
+  // Keep the last live frame until the committed result arrives, including
+  // the small gap between the final animation tick and the pause gesture.
+  useEffect(() => {
+    if (fullIsCurrent) setSample(undefined)
+  }, [fullIsCurrent])
+  const display = fullIsCurrent ? query.data : (fast ?? preview ?? query.data)
 
   return {
     display,
     fastActive: !fullIsCurrent && fast !== undefined,
     error: query.error ?? null,
-    isLoading: query.isLoading,
+    phase: update?.phase ?? (isStaticMode() && !display ? 'catalog' : 'positions'),
+    retry: () => { void query.refetch() },
   }
 }

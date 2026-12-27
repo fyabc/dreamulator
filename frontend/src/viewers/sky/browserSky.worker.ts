@@ -1,4 +1,4 @@
-import type { SkyEphemerisResult, SkyQuery } from './types'
+import type { SkyEphemerisResult, SkyProgress, SkyQuery } from './types'
 
 export interface BrowserSkyRequest {
   runtime: string
@@ -11,12 +11,18 @@ export interface BrowserSkyRequest {
 
 export type BrowserSkyReply = { result: SkyEphemerisResult } | { error: string }
 
+function progress(update: SkyProgress) {
+  self.postMessage(update)
+}
+
 async function initialize(runtime: string, solver: string) {
+  progress({ phase: 'runtime' })
   const { loadPyodide } = await import(/* @vite-ignore */ `${runtime}pyodide.mjs`) as typeof import('pyodide')
-  const python = await loadPyodide({ indexURL: runtime })
-  const source = await fetch(solver)
+  const [python, source] = await Promise.all([loadPyodide({ indexURL: runtime }), fetch(solver)])
   if (!source.ok) throw new Error(`HTTP ${source.status}: ${solver}`)
-  await python.loadPackage(['numpy', 'pydantic', 'astropy'])
+  progress({ phase: 'packages' })
+  await python.loadPackage(['pydantic'])
+  progress({ phase: 'solver' })
   python.unpackArchive(new Uint8Array(await source.arrayBuffer()), 'zip', { extractDir: '/solver' })
   python.runPython(`
 import json, sys
@@ -56,6 +62,7 @@ self.onmessage = async ({ data }: MessageEvent<BrowserSkyRequest>) => {
       throw error
     })
     const python = await runtime
+    progress({ phase: 'positions' })
     const catalogChanged = currentCatalog !== data.catalog ||
       (data.catalogText !== undefined && currentCatalogText !== data.catalogText)
     if (catalogChanged) {
@@ -70,8 +77,16 @@ self.onmessage = async ({ data }: MessageEvent<BrowserSkyRequest>) => {
       currentCatalog = data.catalog
       currentCatalogText = data.catalogText
     }
-    python.globals.set('query_json', JSON.stringify(data.query))
-    reply = { result: JSON.parse(python.runPython('observe_sky(query_json)') as string) as SkyEphemerisResult }
+    const observe = (query: SkyQuery) => {
+      python.globals.set('query_json', JSON.stringify(query))
+      return JSON.parse(python.runPython('observe_sky(query_json)') as string) as SkyEphemerisResult
+    }
+    // The same solver can place bodies before it searches for rise/set times.
+    // Don't add a second pass to slider ticks or subsequent time changes.
+    if (catalogChanged && data.query.includeEvents !== false) {
+      progress({ phase: 'events', preview: observe({ ...data.query, includeEvents: false }) })
+    }
+    reply = { result: observe(data.query) }
   } catch (error) {
     const message = error instanceof Error ? error.message.trim() : String(error)
     const detail = message.split('\n').find(line => /^[\w.]+(?:Error|Exception):/.test(line))

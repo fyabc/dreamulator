@@ -426,6 +426,26 @@ def _export_browser_solver(root: Path, output: Path) -> None:
             archive.write(path, path.relative_to(source))
 
 
+def _export_sky_solver(root: Path, output: Path) -> None:
+    """Package the Python sky query without importing the world-building pipeline.
+
+    Pyodide unpacks these modules as namespace packages. The regular package
+    initializers also import engine discovery, all world models, and the RNG,
+    which would pull NumPy and Astropy into a scalar ephemeris query.
+    """
+    source = root / "src" / "dreamulator"
+    modules = (
+        "engine/ephemeris.py",
+        "engine/sky_geometry.py",
+        "engine/stellar_physics.py",
+        "models/catalog.py",
+        "query_registry.py",
+    )
+    with ZipFile(output / "sky_solver.zip", "w", ZIP_DEFLATED) as archive:
+        for module in modules:
+            archive.write(source / module, f"dreamulator/{module}")
+
+
 def _same_bytes(path_a: Path, path_b: Path) -> bool:
     """True when both files exist and hold identical bytes."""
     try:
@@ -1200,6 +1220,7 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     _export_starter_templates(output_dir)
     _export_browser_solver(root, output_dir)
+    _export_sky_solver(root, output_dir)
 
     # Discover worlds
     all_worlds = sorted(

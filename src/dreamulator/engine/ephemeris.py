@@ -69,12 +69,11 @@ uses the stellar flux *at the target*, not at the observer — identical at the
 demo-world anchor where the two distances coincide, and the first-principles choice
 for cross-planet targets.
 
-Rise/set samples the altitude over a window ``W = min(observer year,
-max(solar-day term, sibling synodic term))`` (a star-locked observer without
-either rotation field takes its orbital period), classifies rises_sets /
-never_sets / never_rises from sign changes, and refines the first crossings by
-bisection.  The parent seen from a locked observer has constant altitude and
-falls out as never_sets.  Multi-year classifications (polar-night onset on slow
+Rise/set searches a window ``W = min(observer year,
+max(solar-day term, sibling synodic term))`` for geometric horizon crossings.
+Motion bounds isolate the earliest events. A frozen-direction hour angle
+predicts each crossing, then the moving target's position refines it.
+Multi-year classifications (polar-night onset on slow
 worlds) are deferred with M4's event search.
 
 M1 defers: eclipse/transit events and their times (M4), analytic velocities
@@ -98,7 +97,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
@@ -114,6 +114,9 @@ from dreamulator.engine.sky_geometry import (
 )
 from dreamulator.engine.stellar_physics import instellation
 from dreamulator.query_registry import query
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __all__ = [
     "ObserverFrame",
@@ -132,12 +135,9 @@ __all__ = [
 _KEPLER_TOL_RAD = 1e-12
 #: Iteration cap for the Newton solver (divergence is a hard error).
 _KEPLER_MAX_ITER = 50
-#: Altitude samples over the rise/set window.
-_RISE_SET_SAMPLES = 720
-#: Bisection steps when refining a horizon crossing (~1e-12 of the window).
-_RISE_SET_REFINE_STEPS = 40
+#: Independent central-difference step for the displayed altitude rate.
+_RATE_STEPS_PER_DAY = 720
 
-#: Spin-axis provenance values, reported by ``ObserverFrame`` and the result:
 #: "locked_to_parent" | "spin_axis_ecliptic_longitude" | "orbit_normal_fallback".
 
 Vec3 = tuple[float, float, float]
@@ -642,20 +642,7 @@ def _target_altitude_deg(
     return math.degrees(math.asin(cosine))
 
 
-def _rise_set(
-    entities: dict[str, dict[str, Any]],
-    observer_id: str,
-    target_id: str,
-    at_days: float,
-    lat_deg: float,
-    lon_deg: float,
-) -> tuple[str, float | None, float | None]:
-    """Classify rise/set and return (state, next_rise, next_set).
-
-    The sampling window is ``min(observer year, max(solar-day term, sibling
-    synodic term))`` — see the module docstring.  The altitude rate lives in
-    ``sky_ephemeris`` (shared-frames central difference over all targets).
-    """
+def _event_window(entities: dict[str, dict[str, Any]], observer_id: str, target_id: str) -> float:
     observer = entities[observer_id]
     target = entities[target_id]
     parent_id = observer.get("parent_id")
@@ -669,7 +656,7 @@ def _rise_set(
     day_term: float | None = None
     for key in ("solar_day_days", "rotation_period_days"):
         if key in observer:
-            day_term = float(observer[key])
+            day_term = abs(float(observer[key]))
             break
     synodic_term: float | None = None
     if (
@@ -687,51 +674,194 @@ def _rise_set(
     else:
         window = inner if inner is not None else float(observer["period_days"])
 
-    frame_cache: dict[float, ObserverFrame] = {}
+    # Preserve the existing end grace (0.5 degrees of phase) for a dawn
+    # just past one nominal solar day, independently of the search resolution.
+    return window * (1 + 0.5 / 360)
 
-    def altitude(t: float) -> float:
-        frame = frame_cache.get(t)
-        if frame is None:
-            frame = observer_frame_km(entities, observer_id, t, lat_deg, lon_deg)
-            frame_cache[t] = frame
-        return _target_altitude_deg(entities, frame, target_id, t)
 
-    step = window / _RISE_SET_SAMPLES
-    # One step beyond the window: a crossing of each kind recurs within every
-    # full period ≤ window, and the extra step catches the one that starts the
-    # window just past an event.
-    samples = [altitude(at_days + i * step) for i in range(_RISE_SET_SAMPLES + 2)]
-    signs = [s >= 0.0 for s in samples]
-    if all(signs):
-        state, rise, setting = "never_sets", None, None
-    elif not any(signs):
-        state, rise, setting = "never_rises", None, None
-    else:
-        state = "rises_sets"
+def _relative_motion_bounds(
+    entities: dict[str, dict[str, Any]], observer_id: str, target_id: str
+) -> tuple[float, float, float]:
+    """Bounds on relative distance, speed and acceleration in km and days.
 
-        def refine(t_lo: float, t_hi: float) -> float:
-            a_lo = altitude(t_lo)
-            for _ in range(_RISE_SET_REFINE_STEPS):
-                t_mid = 0.5 * (t_lo + t_hi)
-                a_mid = altitude(t_mid)
-                if (a_mid >= 0.0) == (a_lo >= 0.0):
-                    t_lo, a_lo = t_mid, a_mid
-                else:
-                    t_hi = t_mid
-            return 0.5 * (t_lo + t_hi)
+    Common orbital translations cancel (notably when looking at a close moon).
+    The two-body speed and acceleration attain their maxima at periapsis.
+    """
 
-        rise = setting = None
-        for i in range(len(samples) - 1):
-            if signs[i] != signs[i + 1]:
-                crossing = refine(at_days + i * step, at_days + (i + 1) * step)
-                if samples[i] >= 0.0:  # above → below: a setting
-                    if setting is None:
-                        setting = crossing - at_days
-                elif rise is None:  # below → above: a rising
-                    rise = crossing - at_days
-                if rise is not None and setting is not None:
-                    break
-    return state, rise, setting
+    def chain(key: str) -> set[str]:
+        ids: set[str] = set()
+        while key not in ids:
+            ids.add(key)
+            if _is_star_entity(entities[key]):
+                break
+            key = str(entities[key]["parent_id"])
+        return ids
+
+    distance = speed = acceleration = 0.0
+    for key in sorted(chain(observer_id) ^ chain(target_id)):
+        body = entities[key]
+        if _is_star_entity(body):
+            distance += _norm(_star_position_km(body))
+            continue
+        orbit = _elements_from_entity(body)
+        n = math.tau / orbit.period_days
+        distance += orbit.a_km * (1 + orbit.e)
+        speed += orbit.a_km * abs(n) * math.sqrt((1 + orbit.e) / (1 - orbit.e))
+        acceleration += orbit.a_km * n**2 / (1 - orbit.e) ** 2
+    return distance, speed, acceleration
+
+
+# Numerical resolution, independent of the length of a day or of the event window.
+_EVENT_TOL_DAYS = 0.01 / 86400
+
+
+def _refine_crossing(
+    height: Callable[[float], float],
+    a: float,
+    fa: float,
+    b: float,
+    fb: float,
+    guess: float | None,
+    curvature: float,
+) -> float:
+    """Correct the predicted time against the actual moving target."""
+    iterations = 0
+    while b - a > _EVENT_TOL_DAYS:
+        t = guess if guess is not None and a < guess < b else (a + b) / 2
+        if not a < t < b:
+            break
+        ft = height(t)
+        # On a certified monotone interval the slope lower bound converts
+        # height residual to a time error, even for shallow crossings.
+        slope = abs(fb - fa) / (b - a) - curvature * (b - a) / 2
+        if abs(ft) <= slope * _EVENT_TOL_DAYS:
+            return t
+        if (ft >= 0) == (fa >= 0):
+            a, fa = t, ft
+        else:
+            b, fb = t, ft
+        iterations += 1
+        # Keep a bracket and force a bisection if secant updates stagnate.
+        guess = a - fa * (b - a) / (fb - fa) if iterations % 4 else None
+    return (a + b) / 2
+
+
+def _crossings(
+    height: Callable[[float], float],
+    window: float,
+    step: float,
+    curvature: float,
+    predict: Callable[[float, bool], float | None],
+) -> tuple[str, float | None, float | None]:
+    """Find the first crossing of each kind, in order, including short grazes."""
+    rise = setting = None
+    left = 0.0
+    start = low = height(left)
+    while left < window:
+        right = min(window, left + step)
+        high = height(right)
+        pending = [(left, low, right, high)]
+        while pending:
+            a, fa, b, fb = pending.pop()
+            span = b - a
+            changing = (fa >= 0) != (fb >= 0)
+            # With |f''| <= M the chord error is <= M span²/8 and the
+            # derivative differs from the chord slope by <= M span/2.
+            # Thus we can exclude same-sign intervals or certify a single
+            # root without assuming that opposite signs imply only one event.
+            bend = curvature * span**2
+            if not changing and min(abs(fa), abs(fb)) > bend / 8:
+                continue
+            mid = (a + b) / 2
+            if span > _EVENT_TOL_DAYS and abs(fb - fa) <= bend / 2 and a < mid < b:
+                fm = height(mid)
+                pending.append((mid, fm, b, fb))
+                pending.append((a, fa, mid, fm))
+                continue
+            if not changing:
+                continue
+            rising = fa < 0
+            if (rise if rising else setting) is not None:
+                continue
+            crossing = _refine_crossing(height, a, fa, b, fb, predict(a, rising), curvature)
+            if rising:
+                rise = crossing
+            else:
+                setting = crossing
+            if rise is not None and setting is not None:
+                return "rises_sets", rise, setting
+        left, low = right, high
+    if rise is not None or setting is not None:
+        return "rises_sets", rise, setting
+    return ("never_sets" if start >= 0 else "never_rises"), None, None
+
+
+def _rise_set(
+    entities: dict[str, dict[str, Any]],
+    observer_id: str,
+    target_id: str,
+    at_days: float,
+    frame_at: Callable[[float], ObserverFrame],
+    axis: Vec3,
+) -> tuple[str, float | None, float | None]:
+    """Search the physical window in offsets from the query time."""
+    observer = entities[observer_id]
+    window = _event_window(entities, observer_id, target_id)
+    radius = float(observer["radius_km"])
+    up = frame_at(0.0).up
+    locked = observer.get("tidally_locked")
+    period = float(observer["period_days"] if locked else observer["rotation_period_days"])
+    omega = math.tau / period
+    max_rate = abs(omega)
+    max_spin_accel = 0.0
+    if locked:
+        # The prime meridian follows true anomaly. Angular momentum is
+        # conserved, so |nu''| = 2 |r'/r| |nu'| <= 2 (v_max/r_min)^2.
+        orbit = _elements_from_entity(observer)
+        max_rate *= math.sqrt(1 + orbit.e) / (1 - orbit.e) ** 1.5
+        max_spin_accel = 2 * max_rate**2
+        if target_id == observer["parent_id"]:
+            # The direction is fixed in the body frame, but surface parallax
+            # can still move a grazing parent across the horizon.
+            projected = _dot(
+                up, _prime_meridian(entities, observer, axis, "locked_to_parent", at_days)
+            )
+            if projected * orbit.a_km * (1 - orbit.e) >= radius:
+                return "never_sets", None, None
+            if projected * orbit.a_km * (1 + orbit.e) <= radius:
+                return "never_rises", None, None
+
+    # f = D · up - radius is the signed height in km above the tangent
+    # plane. Bound its second derivative by the product rule. No angular
+    # singularities at the zenith or for fast nearby satellites.
+    distance, speed, acceleration = _relative_motion_bounds(entities, observer_id, target_id)
+    cos_lat = _norm(_cross(axis, up))
+    curvature = acceleration + cos_lat * (
+        2 * speed * max_rate + distance * (max_rate**2 + max_spin_accel)
+    )
+
+    def height(offset: float) -> float:
+        frame = frame_at(offset)
+        delta = _sub(body_state_km(entities, target_id, at_days + offset), frame.observer_km)
+        return _dot(delta, frame.up)
+
+    def predict(offset: float, rising: bool) -> float | None:
+        # Freeze the target and solve x cos(H) + y sin(H) + pole = radius
+        # for the appropriate hour angle, including surface parallax.
+        frame = frame_at(offset)
+        target = body_state_km(entities, target_id, at_days + offset)
+        direction = _add(_sub(target, frame.observer_km), _scale(frame.up, radius))
+        pole = _dot(axis, direction) * _dot(axis, frame.up)
+        x = _dot(direction, frame.up) - pole
+        y = _dot(direction, _cross(axis, frame.up))
+        amplitude = math.hypot(x, y)
+        if amplitude <= abs(radius - pole):
+            return None
+        angle = math.acos((radius - pole) / amplitude)
+        phase = math.atan2(y, x) + (-angle if rising == (omega > 0) else angle)
+        return offset + (phase / omega) % abs(period)
+
+    return _crossings(height, window, abs(period) / 4, curvature, predict)
 
 
 @query(
@@ -767,8 +897,7 @@ def sky_ephemeris(
         at_days: days since the catalog epoch.
         targets: stable ids to report; ``None`` for every entity except the
             observer, in catalog order.
-        include_events: keep the rise/set search (the O(period) part, ~50 ms
-            per target).  ``False`` is the slider fast path — positions,
+        include_events: search for rise/set events. With False, positions,
             photometry and altitude rate stay, rise_state and the next
             rise/set offsets become ``None``.
 
@@ -785,13 +914,11 @@ def sky_ephemeris(
     observer_entity = entities[observer_id]
 
     # Altitude rate: one central difference shared by every target — two
-    # observer frames at ±h and one body state per target per side.  The step
-    # matches the rise/set sampling density; like the per-target difference it
-    # replaced, it is an O(h²) approximation of the same derivative.
+    # observer frames at ±h and one body state per target per side.
     rate_step: float | None = None
     for key in ("solar_day_days", "rotation_period_days"):
         if key in observer_entity:
-            rate_step = float(observer_entity[key]) / _RISE_SET_SAMPLES
+            rate_step = abs(float(observer_entity[key])) / _RATE_STEPS_PER_DAY
             break
     frames_pm: tuple[ObserverFrame, ObserverFrame] | None = None
     if rate_step is not None and rate_step > 0.0:
@@ -814,6 +941,13 @@ def sky_ephemeris(
         target_ids = list(targets)
 
     parent_id = observer_entity.get("parent_id")
+
+    @lru_cache(maxsize=128)
+    def frame_at(offset: float) -> ObserverFrame:
+        if offset == 0.0:
+            return frame
+        return observer_frame_km(entities, observer_id, at_days + offset, lat_deg, lon_deg)
+
     rows: list[TargetPosition] = []
     for target_id in target_ids:
         entity = entities[target_id]
@@ -894,7 +1028,7 @@ def sky_ephemeris(
         next_set: float | None
         if include_events:
             state, next_rise, next_set = _rise_set(
-                entities, observer_id, target_id, at_days, lat_deg, lon_deg
+                entities, observer_id, target_id, at_days, frame_at, axis
             )
         else:
             state = next_rise = next_set = None

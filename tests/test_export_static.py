@@ -13,10 +13,14 @@ import hashlib
 import importlib.util
 import json
 import shutil
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
+from zipfile import ZipFile
 
 import msgpack
 import numpy as np
+import pydantic
 import pytest
 import yaml
 
@@ -41,6 +45,69 @@ def export_static() -> Any:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_sky_solver_is_standalone(export_static: Any, tmp_path: Path) -> None:
+    """The browser runs original query sources with Pydantic but no pipeline dependencies."""
+    from pathlib import Path
+
+    from dreamulator.engine.ephemeris import sky_ephemeris
+    from dreamulator.models.catalog import load_entities
+
+    export_static._export_sky_solver(_ROOT, tmp_path)
+    with ZipFile(tmp_path / "sky_solver.zip") as archive:
+        for name in archive.namelist():
+            assert archive.read(name) == (_ROOT / "src" / name).read_bytes()
+        archive.extractall(tmp_path)
+
+    catalog = {
+        "stars": [
+            {
+                "id": "sun",
+                "luminosity_sol": 1,
+                "radius_sol": 1,
+                "position": {"x": 0, "y": 0, "z": 0},
+            }
+        ],
+        "bodies": [
+            {
+                "id": "planet",
+                "body_type": "planet",
+                "parent_id": "sun",
+                "physical": {"radius_km": 6400, "rotation_period_days": 1},
+                "derived": {"spin_axis_ecliptic_longitude_deg": 0},
+                "orbit": {
+                    "semi_major_axis_au": 1,
+                    "eccentricity": 0,
+                    "inclination_deg": 0,
+                    "mean_anomaly_epoch_deg": 0,
+                    "argument_of_periapsis_deg": 0,
+                    "longitude_ascending_node_deg": 0,
+                    "period_days": 365,
+                },
+            }
+        ],
+    }
+    # Ignore site initialization and the editable checkout so missing files cannot
+    # silently resolve against the development environment.
+    script = """
+import json, sys
+sys.path.extend(sys.argv[1:])
+sys.modules.update(numpy=None, astropy=None)
+from dreamulator.engine.ephemeris import sky_ephemeris
+from dreamulator.models.catalog import load_entities
+print(sky_ephemeris(load_entities(json.load(sys.stdin)), "planet", 36, 15, 0).model_dump_json())
+"""
+    packages = Path(pydantic.__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", script, str(tmp_path), str(packages)],
+        input=json.dumps(catalog),
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+        check=True,
+    )
+    expected = sky_ephemeris(load_entities(catalog), "planet", 36, 15, 0)
+    assert json.loads(result.stdout) == expected.model_dump(mode="json")
 
 
 def test_template_discovery_across_cli_api_and_static(
