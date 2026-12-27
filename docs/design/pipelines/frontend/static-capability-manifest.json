@@ -427,13 +427,19 @@
     },
     {
       "id": "settlements",
-      "name": "聚落叠层与检查（G4 一期 A，2D/3D 球面与区域地图）",
-      "static": "可（发布世界读预导出 `settlements.json`，浏览器自建世界读本地构建产物中的 `settlements.json`）",
-      "api": "可",
-      "cli": "可（`build --only civilization` 生成）",
-      "notes": "当前水源仅网格岸线邻接与湿润气候代理；区域地图含临时选区与已保存区域视图；真实地表水距离与站点细化待服务器统一水文产物",
+      "name": "聚落命名、地图标注与检索",
+      "static": "发布世界读取预导出的聚落。浏览器自建世界默认按地域命名，也可统一选择地貌式或架空音节式。",
+      "api": "创建世界时可选命名风格。聚落接口和城市目录提供名称。",
+      "cli": "`init --naming` 选择风格，`build --only civilization` 生成聚落。",
+      "notes": "作者名称优先。平面与球面地图可切换地方命名圈、起点分区与传播特质，查看近岸联系、传播权重、可达海港数量和取名依据，并按名称或编号定位。区域地图和探索器使用同一批名称。地貌式根据网格岸线或水文证据选取通名，湿润气候本身不代表有河流。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
+        "src/dreamulator/engine/settlement_names.py",
+        "src/dreamulator/engine/naming_regions.py",
+        "src/dreamulator/engine/naming_centers.py",
+        "src/dreamulator/engine/naming_diffusion.py",
+        "frontend/src/viewers/map/namingRegions.ts",
+        "frontend/src/api/settlements.ts",
         "frontend/src/viewers/map/useSettlements.ts",
         "frontend/src/components/map/SettlementLayerControls.tsx",
         "frontend/src/components/map/SettlementInspector.tsx",
@@ -447,6 +453,8 @@
       "tests": [
         "tests/test_api/test_settlements.py",
         "tests/test_settlement_allocation.py",
+        "frontend/src/viewers/map/namingRegions.test.ts",
+        "frontend/src/api/settlements.test.ts",
         "frontend/src/viewers/map/useSettlementDeepLink.test.ts"
       ],
       "static_client": ["getSettlements"]

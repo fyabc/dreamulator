@@ -197,6 +197,216 @@ def test_document_invariants_and_determinism() -> None:
     assert first == rebuilt.model_dump_json(by_alias=True)
 
 
+def test_naming_presets_are_local_deterministic_and_keep_authored_names() -> None:
+    from dreamulator.engine.settlement_names import assign_names
+
+    mesh = _mesh(_chain(20))
+    cfg = _fast_config()
+    cfg.naming = "geographic"
+    doc = build_settlement_document(mesh, "p", "Test", cfg, seed=42)
+    assert doc.naming and doc.naming.seed == 42
+    names = {r.id: r.name for r in doc.settlements}
+    assert len(names) > 2 and len(set(names.values())) == len(names)
+    assert all(r.name and r.name_source == "geographic" for r in doc.settlements)
+    doc.settlements.reverse()
+    assign_names(doc, 42, "geographic")
+    assert {r.id: r.name for r in doc.settlements} == names
+    # A supplied name reserves its spelling even if its site is processed last.
+    first, other = doc.settlements[:2]
+    first.name, first.name_source = other.name, None
+    assign_names(doc, 42, "geographic")
+    assert first.name == names[other.id] and other.name != first.name
+    assert first.name_source == "provided"
+    assert all(r.name == names[r.id] for r in doc.settlements[2:])
+    other.locked = True
+    locked_name = other.name
+    assign_names(doc, 42, "syllabic")
+    assert other.name == locked_name and first.name == names[other.id]
+    generated = doc.settlements[2:]
+    assert all(r.name and r.name.isascii() and r.name_source == "syllabic" for r in generated)
+    before = [r.name for r in generated]
+    assign_names(doc, 43, "syllabic")
+    assert [r.name for r in generated] != before
+    assert validate_settlement_document(doc, mesh, _fast_config()) == []
+    with pytest.raises(ValidationError):
+        SettlementConfig.model_validate({"naming": "unknown"})
+
+
+def test_regional_names_respect_islands_lakes_and_supplied_names() -> None:
+    from dreamulator.engine.settlement_names import assign_names
+
+    cells = _chain(20)
+    cells[7].is_lake = True
+    cells[14].water_class = "ocean"
+    mesh = _mesh(cells)
+    overrides = SettlementOverridesDocument.model_validate(
+        {"overrides": [{"cell_id": 2, "name": "月城"}]}
+    )
+    doc = build_settlement_document(
+        mesh, "p", "Test", _fast_config(), overrides, seed=71, cradle_regions=[[1], [8], [15]]
+    )
+    assert doc.naming and doc.naming.style == "regional"
+    regions = doc.naming.regions
+    assert len({r.tradition for r in regions}) == 3
+    assert sorted(r.cell_ids for r in regions) == [list(range(i, i + 6)) for i in (1, 8, 15)]
+    assert all(r.origin_id == r.center_id for r in regions)
+    covered = {i: r.center_id for r in regions for i in r.cell_ids}
+    assert all(s.naming_center_id == covered[s.cell_id] for s in doc.settlements)
+    assert any(
+        s.name == "月城" and s.name_source == "provided" and s.name_basis is None
+        for s in doc.settlements
+    )
+    assign_names(doc, 71, "geographic")
+    assert all(s.naming_center_id is None for s in doc.settlements)
+    assert doc.naming and not doc.naming.regions
+
+
+def test_coastal_contact_preserves_local_centers_and_cannot_relay() -> None:
+    from dreamulator.engine.settlement_allocation import naming_graph_for_document
+    from dreamulator.engine.settlement_names import assign_names
+
+    # Three islands in a chain. Only the first is a cradle. The middle
+    # island can borrow a tradition but cannot carry it to the third.
+    cells = _chain(5)
+    for i in (2, 4):
+        cells[i] = _cell(
+            i, lon=cells[i].lon, water_class="ocean", agri=None, neighbors=[i - 1, i + 1]
+        )
+    mesh = _mesh(cells)
+    doc = build_settlement_document(
+        mesh, "p", "Test", _fast_config(), seed=13, cradle_regions=[[1]]
+    )
+    assert doc.naming and doc.naming.version == 3
+    regions = {r.cell_ids[0]: r for r in doc.naming.regions}
+    assert set(regions) == {1, 3, 5}
+    first, middle, last = regions[1], regions[3], regions[5]
+    assert middle.cell_ids == [3] and middle.center_id == settlement_id_for_cell(3)
+    assert middle.coastal_contact_id == middle.origin_id == first.center_id
+    assert middle.tradition == first.tradition and middle.endings[:2] == first.endings[:2]
+    # One voyage stops at the intervening port. Both legs remain available
+    # for indirect contact, including at the independently anchored far end.
+    assert {s.cell_id: s.naming_port_count for s in doc.settlements} == {1: 1, 3: 2, 5: 1}
+    assert first.relative_influence and last.relative_influence
+    assert first.relative_influence / last.relative_influence == pytest.approx(2**0.5, rel=1e-3)
+    assert last.coastal_contact_id is None and last.origin_id == last.center_id
+    before = doc.naming.model_dump()
+    doc.settlements.reverse()
+    assign_names(doc, 13, "regional", mesh=mesh, land=naming_graph_for_document(mesh, doc))
+    assert doc.naming.model_dump() == before
+
+
+@pytest.mark.parametrize("lake,limit", [(True, 200.0), (False, 1.0)])
+def test_coastal_contact_excludes_lakes_and_out_of_range_sites(lake: bool, limit: float) -> None:
+    cells = _chain(3)
+    cells[2] = _cell(
+        2,
+        lon=cells[2].lon,
+        water_class="land" if lake else "ocean",
+        is_lake=lake,
+        agri=None,
+        neighbors=[1, 3],
+    )
+    config = _fast_config()
+    config.center_place.orders[-1].service_range_km = limit
+    doc = build_settlement_document(
+        _mesh(cells), "p", "Test", config, seed=13, cradle_regions=[[1]]
+    )
+    assert doc.naming and len(doc.naming.regions) == 2
+    assert all(
+        r.coastal_contact_id is None and r.origin_id == r.center_id for r in doc.naming.regions
+    )
+
+
+def test_naming_diffusion_uses_parallel_paths_and_fixed_power() -> None:
+    import numpy as np
+    from scipy.sparse import csr_matrix
+
+    from dreamulator.engine.naming_diffusion import _compete
+
+    # From cell 1, a direct edge to 0 has conductance 0.8. Two independent
+    # two-edge paths to 4 each contribute 0.5. The shorter route loses at
+    # equal power but wins if its origin has four times the population.
+    edges = csr_matrix(([0.8, 1, 1, 1, 1], ([0, 1, 1, 2, 3], [1, 2, 3, 4, 4])), shape=(5, 5))
+    graph = {0: edges + edges.T}
+    seeds = np.array([0, 4])
+    kind = np.zeros(5, int)
+    equal = _compete(graph, seeds, kind, np.ones(5), {})
+    weighted = _compete(graph, seeds, kind, np.sqrt([4, 1, 1, 1, 1]), {})
+    assert equal.tolist() == [0, 4, 4, 4, 4]
+    assert weighted.tolist() == [0, 0, 4, 4, 4]
+    # A local center may never claim a different origin's territory.
+    child = _compete(graph, seeds, kind, np.ones(5), {}, weighted)
+    assert np.array_equal(child, weighted)
+
+
+def test_naming_profiles_use_relative_exposure_and_local_support() -> None:
+    import numpy as np
+
+    from dreamulator.engine.naming_diffusion import _traits
+
+    exposure = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], float)
+    sites = np.arange(4)
+    assert _traits(sites, sites, np.ones(4), exposure).tolist() == [1, 2, 3, 0]
+    parent = np.zeros(4, int)
+    assert _traits(parent, sites, np.ones(4), exposure)[0] == 0
+    assert _traits(parent, sites, np.array([1, 1, 5, 1]), exposure)[0] == 3
+    assert not _traits(sites, sites, np.ones(4), np.zeros_like(exposure)).any()
+
+
+def test_regional_dialects_share_roots_and_survive_reordering() -> None:
+    from dreamulator.engine.settlement_allocation import naming_graph_for_document
+    from dreamulator.engine.settlement_names import assign_names
+
+    cells = [
+        _cell(i, lon=-145 + i, neighbors=[n for n in (i - 1, i + 1) if 0 <= n < 280])
+        for i in range(280)
+    ]
+    mesh = _mesh(cells)
+    doc = build_settlement_document(mesh, "p", "Test", _fast_config(), seed=13, cradle_regions=[])
+    assert doc.naming and len(doc.naming.regions) > 1
+    centers = {r.center_id: r for r in doc.naming.regions}
+    origins = {r.origin_id for r in centers.values()}
+    assert 1 < len(origins) < len(centers)
+    assert sum(centers[k].origin_population or 0 for k in origins) == sum(
+        s.population for s in doc.settlements
+    )
+    assert sorted(i for r in centers.values() for i in r.cell_ids) == list(range(280))
+    for region in centers.values():
+        root = centers[region.origin_id]
+        assert root.origin_id == root.center_id
+        assert region.endings[:2] == root.endings[:2]
+        assert region.origin_trait == root.origin_trait
+        assert region.relative_influence == root.relative_influence
+    assert len(set(s.name for s in doc.settlements)) == len(doc.settlements)
+    before = {s.id: (s.name, s.naming_center_id) for s in doc.settlements}
+    doc.settlements.reverse()
+    assign_names(doc, 13, "regional", mesh=mesh, land=naming_graph_for_document(mesh, doc))
+    assert before == {s.id: (s.name, s.naming_center_id) for s in doc.settlements}
+
+
+def test_chinese_names_require_evidence_for_generics() -> None:
+    from dreamulator.engine.settlement_names import assign_names
+
+    mesh = _mesh(_chain(24))
+    doc = build_settlement_document(mesh, "p", "Test", _fast_config(), seed=3)
+    coast = next(s for s in doc.settlements if s.water_source.kind == "ocean")
+    others = [s for s in doc.settlements if s.water_source.kind == "humid_rainfed"]
+    assert others
+    others[0].tier = SettlementType.VILLAGE
+    seen = set()
+    for seed in range(40):
+        assign_names(doc, seed, "geographic")
+        seen.add(coast.name_basis)
+        seen.add(others[0].name_basis)
+        for s in doc.settlements:
+            assert s.name and s.name[-1] not in "台城市陵驿镇"
+            if s.name_basis == "port":
+                assert s is coast and SettlementFunction.PORT in s.functions
+            if s in others:
+                assert s.name_basis in ("stem", "village")
+    assert {"stem", "port", "ocean", "village"} <= seen
+
+
 def test_admin_is_unique_per_connected_cradle() -> None:
     mesh = _mesh(_chain(21))
     doc = build_settlement_document(mesh, "p_test", "Test", _fast_config())

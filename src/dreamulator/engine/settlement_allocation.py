@@ -19,6 +19,7 @@ import numpy as np
 from dreamulator.engine.seed_discovery import (
     discover_seed_candidates_with_regions,
 )
+from dreamulator.engine.settlement_names import assign_names
 from dreamulator.engine.water_evidence import WaterEvidence, mesh_water_evidence
 from dreamulator.entity_ids import settlement_id_for_cell
 from dreamulator.map.coast_distance import mesh_radius_km
@@ -133,6 +134,23 @@ def _land_graph(
     return land_adj, land_edge, mean_edge_km
 
 
+def naming_graph_for_document(
+    mesh: CVTMesh, document: SettlementDocument
+) -> tuple[list[list[int]], list[list[float]]] | None:
+    """Only project missing names when the saved sites still match this land mesh."""
+    indices = {cell.id: i for i, cell in enumerate(mesh.cells)}
+    passable = resolve_land_mask(mesh.cells) & ~np.asarray([bool(c.is_lake) for c in mesh.cells])
+    for site in document.settlements:
+        i = indices.get(site.cell_id)
+        if i is None or not passable[i]:
+            return None
+        cell = mesh.cells[i]
+        if abs(cell.lon - site.cell_lon) > 1e-5 or abs(cell.lat - site.cell_lat) > 1e-5:
+            return None
+    adj, edges, _ = _land_graph(mesh, passable, _cell_vectors(mesh), mesh_radius_km(mesh))
+    return adj, edges
+
+
 def mesh_inputs_sha256(mesh: CVTMesh) -> str:
     """Deterministic digest of the settlement-relevant mesh inputs."""
     digest = hashlib.sha256()
@@ -147,6 +165,7 @@ def mesh_inputs_sha256(mesh: CVTMesh) -> str:
         "lat",
         "area_km2",
         "elevation",
+        "relief_std_m",
         "agriculture_score",
         "habitability_score",
         "temperature_C",
@@ -561,6 +580,7 @@ def build_settlement_document(
     config: SettlementConfig | None = None,
     overrides: SettlementOverridesDocument | None = None,
     *,
+    seed: int = 0,
     config_source: str = "default",
     config_sha256: str | None = None,
     overrides_source: str | None = None,
@@ -660,7 +680,7 @@ def build_settlement_document(
         rank_size_slope=_rank_size_slope(records),
         violations=0,
     )
-    return SettlementDocument(
+    document = SettlementDocument(
         planet=SettlementPlanet(id=planet_id, name=planet_name),
         algorithm=SettlementAlgorithm(name=ALGORITHM_NAME, version=ALGORITHM_VERSION),
         config=cfg.effective_dict(),
@@ -675,6 +695,8 @@ def build_settlement_document(
         summary=summary,
         settlements=records,
     )
+    assign_names(document, seed, cfg.naming, mesh=mesh, land=(land_adj, land_edge))
+    return document
 
 
 # ---------------------------------------------------------------------------

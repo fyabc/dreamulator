@@ -46,7 +46,12 @@ export function navigationPlaces(
   }
   if (document?.planet.id === planet) {
     for (const { id, name, tier, population, lat, lon, site } of document.settlements) {
-      if (places.has(id) || !Number.isFinite(lat) || !Number.isFinite(lon)) continue
+      const city = places.get(id)
+      if (city) {
+        if (name?.trim()) city.name = name
+        continue
+      }
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
       places.set(id, {
         id, name, tier, population, lat, lon, heightM: site?.elevation_m ?? undefined,
         ...normal(lat, lon), city: false, rank: settlementTierRank(tier),

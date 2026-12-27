@@ -24,9 +24,10 @@ function hasAnnualWind(mesh: CVTMesh | null) {
   return Boolean(mesh?.cells.some(cell => Number.isFinite(windMagnitude(cell.wind_east_m_s, cell.wind_north_m_s))))
 }
 
-export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex) {
+export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false) {
   const available = new Set<ColorMode>(hasDisplay ? ['satellite', 'terrain', 'landsea', 'coastlines'] : ['terrain', 'landsea', 'coastlines'])
   if (hasSettlements || index?.settlements) available.add('settlements')
+  if (hasRegions || index?.naming_regions) available.add('namingRegions')
   const fields = !monthly ? index?.monthly_fields : null
   for (const [id, field] of Object.entries(annualFields)) {
     if (mesh?.cells.some(cell => cell[field] != null)) available.add(id as ColorMode)
@@ -53,9 +54,9 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
 
 export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official: LayerState,
   setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null,
-  hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex) {
-  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay, hasSettlements, index),
-    [mesh, monthly, hasUcc, hasDisplay, hasSettlements, index])
+  hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false) {
+  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions),
+    [mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions])
   const windSpeedMonthlyOnly = useMemo(() => !hasAnnualWind(mesh), [mesh])
   const changeOfficial = useCallback((next: LayerState) => setOfficial(withWindSpeedArrows(official, next)), [official, setOfficial])
   const koppenAvailable = Boolean(trial.epsDemo?.koppenYear)

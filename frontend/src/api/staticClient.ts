@@ -773,6 +773,7 @@ export const staticApi = {
   getSettlements: async (name: string, branch?: string | null) => {
     const project = await browserProject(name)
     if (project) {
+      // The shared browser solver stores names and their provenance in the same v2 document.
       const file = !branch ? project.build?.files.get('layers/civilization/derived/settlements.json') : undefined
       return file ? JSON.parse(await file.text()) as SettlementDocument : null
     }

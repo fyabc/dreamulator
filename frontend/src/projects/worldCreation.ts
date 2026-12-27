@@ -57,9 +57,13 @@ export function randomSeed() {
   return rules.seedMin + sample[0] % range
 }
 
+export const namingStyles = ['regional', 'geographic', 'syllabic'] as const
+export type NamingStyle = typeof namingStyles[number]
+export const namingPath = 'layers/civilization/input/settlement_config.yaml'
+
 export type PlateAlgorithm = 'cortial2019' | 'material'
-export type StarterSettings = { plate_algorithm?: PlateAlgorithm; id: string; title: string; template: string; seed: number; num_cells?: number; parameters?: Record<string, number> }
-export type StarterInput = { plate_algorithm?: PlateAlgorithm; id: string; title?: string | null; template?: string; seed?: number | null
+export type StarterSettings = { naming?: NamingStyle; plate_algorithm?: PlateAlgorithm; id: string; title: string; template: string; seed: number; num_cells?: number; parameters?: Record<string, number> }
+export type StarterInput = { naming?: NamingStyle; plate_algorithm?: PlateAlgorithm; id: string; title?: string | null; template?: string; seed?: number | null
   num_cells?: number; parameters?: Record<string, number>; quality?: keyof typeof gridRules.presets }
 
 export function resolveStarter(input: StarterInput): StarterSettings {
@@ -67,6 +71,7 @@ export function resolveStarter(input: StarterInput): StarterSettings {
   const title = input.title ?? id
   const seed = input.seed ?? randomSeed()
   if (input.quality !== undefined && input.num_cells !== undefined) throw new Error('Conflicting grid settings')
+  if (input.naming !== undefined && !namingStyles.includes(input.naming)) throw new Error('Invalid naming style')
   if (input.plate_algorithm !== undefined && !['material', 'cortial2019'].includes(input.plate_algorithm)) {
     throw new Error('Invalid plate algorithm')
   }
@@ -75,6 +80,7 @@ export function resolveStarter(input: StarterInput): StarterSettings {
   if (!isCreationWorldId(id) || !isCreationTitle(title) || !isCreationSeed(seed) ||
       typeof template !== 'string' || !template) throw new Error('Invalid starter settings')
   return { id, title: trimTitle(title), seed, template, ...(cells !== undefined && { num_cells: cells }),
+    ...(input.naming && { naming: input.naming }),
     ...(input.plate_algorithm && { plate_algorithm: input.plate_algorithm }),
     ...(input.parameters && { parameters: input.parameters }) }
 }

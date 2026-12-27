@@ -340,6 +340,15 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     group: 'civilization',
   },
   {
+    id: 'namingRegions',
+    label: 'help:layer.namingRegions.label',
+    desc: 'help:layer.namingRegions.desc',
+    detail: 'help:layer.namingRegions.detail',
+    defaultOpacity: 0.84,
+    kind: 'thematic',
+    group: 'civilization',
+  },
+  {
     id: 'settlements',
     label: 'help:layer.settlements.label',
     desc: 'help:layer.settlements.desc',

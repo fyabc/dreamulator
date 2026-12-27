@@ -106,6 +106,36 @@ def test_root_settlements(client: TestClient) -> None:
     assert response.json()["settlements"][0]["name"] == "Root"
 
 
+def test_legacy_names_are_read_only_and_joined_by_planet(
+    client: TestClient, tmp_path: Path
+) -> None:
+    from dreamulator.city.catalog import apply_settlement_names
+
+    root = tmp_path / "worlds" / "test-world"
+    (root / "world.yaml").write_text(
+        "metadata:\n  name: test-world\n  created: '2026-01-01'\n"
+        "  modified: '2026-01-01'\nseed:\n  seed: 42\n",
+        encoding="utf-8",
+    )
+    path = root / "layers/civilization/derived/settlements.json"
+    _write(path, _document(12))
+    original = path.read_bytes()
+    data = client.get("/api/worlds/test-world/settlements").json()
+    assert data["naming"] == {"seed": 42, "version": 1, "style": "geographic"}
+    name = data["settlements"][0]["name"]
+    assert name and data["settlements"][0]["name_source"] == "geographic"
+    assert path.read_bytes() == original
+    catalog = {
+        "cities": [
+            {"planet": planet, "settlement_id": "civ/settlement/000012", "settlement": {}}
+            for planet in ("planet_x", "elsewhere")
+        ]
+    }
+    apply_settlement_names(catalog, data)
+    assert catalog["cities"][0]["settlement"] == {"name": name}
+    assert catalog["cities"][1]["settlement"] == {}
+
+
 def test_branch_settlements(client: TestClient) -> None:
     response = client.get("/api/worlds/test-world/settlements?branch=fork")
     assert response.status_code == 200

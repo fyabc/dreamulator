@@ -188,7 +188,7 @@ export default function CityViewerPage() {
     )
   }
 
-  const title = cityDisplayName(plan.settlement, tier => t(`settlement.tierLabel.${tier}`))
+  const title = cityDisplayName(entries.find(entry => entry.settlement_key === selectedKey)?.settlement ?? plan.settlement, tier => t(`settlement.tierLabel.${tier}`))
   const details = view === '2d' ? t('city.planTools') : t('city.cityTools')
   const recipeLabel = t('city.recipe', {
     id: plan.settlement.id, style: plan.recipe.style ?? '—', seed: String(plan.recipe.seed ?? '—'),

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementFunction } from '../../api/settlements'
 import { settlementDisplayName } from '../../api/settlements'
 import {
+  placeSettlementLabels,
   projectSettlementMarkers,
   settlementLabelLimitForZoom,
   settlementLabelMarkers,
@@ -83,18 +84,17 @@ export default function SettlementOverlay({
           </g>
         )
       })}
-      {labelMarkers.map((marker) => {
-        const { record, x, y, radius } = marker
-        const text = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
-        const estimatedWidth = text.length * 6.2
-        const onLeft = x + radius + 5 + estimatedWidth > viewWidth - 2
+      {placeSettlementLabels(labelMarkers, viewWidth, viewHeight, selectedId,
+        row => settlementDisplayName(row, tier => t(`settlement.tierLabel.${tier}`)),
+        text => Array.from(text).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 255 ? 11 : 7), 0),
+      ).map(({ marker: { record, y }, text, left }) => {
         const selected = record.id === selectedId
         return (
           <text
             key={`label-${record.id}`}
-            x={onLeft ? x - radius - 4 : x + radius + 4}
+            x={left}
             y={y + 3.5}
-            textAnchor={onLeft ? 'end' : 'start'}
+            textAnchor="start"
             fontSize={10}
             fontWeight={selected ? 600 : 400}
             fill={selected ? '#ffffff' : '#e5e7eb'}

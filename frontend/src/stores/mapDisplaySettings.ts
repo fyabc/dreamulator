@@ -24,7 +24,11 @@ interface MapDisplayPreferences {
   settlementLabels: boolean
 }
 
+export type NamingView = 'local' | 'origin' | 'trait'
+
 export interface MapDisplaySettingsState extends MapDisplayPreferences {
+  namingView: NamingView
+  setNamingView: (view: NamingView) => void
   setHillshade: (enabled: boolean) => void
   setParticleMode: (enabled: boolean) => void
   setShowCoastlines: (enabled: boolean) => void
@@ -41,7 +45,7 @@ const defaults: MapDisplayPreferences = {
   inspectorDetails: {},
   settlementMinTier: 'town',
   settlementFunctions: [...SETTLEMENT_FUNCTION_ORDER],
-  settlementLabels: false,
+  settlementLabels: true,
 }
 
 function loadInitial(): MapDisplayPreferences {
@@ -83,6 +87,8 @@ function save({
 
 export const useMapDisplaySettings = create<MapDisplaySettingsState>((set, get) => ({
   ...loadInitial(),
+  namingView: 'local',
+  setNamingView: namingView => set({ namingView }),
   setHillshade: (hillshade) => {
     set({ hillshade })
     save(get())

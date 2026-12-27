@@ -16,6 +16,12 @@
     "overviewHint": "在概览中查看世界设定和构建进度。"
   },
   "creation": {
+    "naming": {
+      "label": "聚落命名",
+      "regional": "按地域自动命名 · 多种风格共存",
+      "geographic": "地貌式 · 青松港、长宁",
+      "syllabic": "架空音节式 · Varen、Lunira"
+    },
     "basics": "世界设定",
     "pickTemplate": "选择模板",
     "pickHeightmap": "选择高度图",

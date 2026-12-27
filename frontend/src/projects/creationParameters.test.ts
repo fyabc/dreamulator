@@ -52,6 +52,8 @@ it('uses fast plates unless an available material variant is explicitly selected
     inputs: { ...template.inputs, [terrain]: config } }
   const base = { id: 'coast', template: 'example', title: 'Coast', seed: 42 }
   const stamp = new Date().toISOString()
+  const named = await readCreationSnapshot(await exportStarterWorld({ ...base, naming: 'syllabic' }, earthlike, stamp))
+  expect(await named.parse('layers/civilization/input/settlement_config.yaml')).toEqual({ naming: 'syllabic' })
   const fast = await readCreationSnapshot(await exportStarterWorld(base, earthlike, stamp))
   expect(await fast.files.get(terrain)?.text()).toBe(config)
   const trial = await readCreationSnapshot(await exportStarterWorld(

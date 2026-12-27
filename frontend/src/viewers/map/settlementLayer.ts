@@ -201,6 +201,46 @@ export function settlementLabelMarkers(
   return selected ? [selected, ...rest] : rest
 }
 
+/** Reserve the selected name first and try both sides of each marker. */
+export function placeSettlementLabels(
+  markers: ProjectedSettlementMarker[], width: number, height: number, selectedId: string | null,
+  label: (row: SettlementRecord) => string, measure: (text: string) => number,
+) {
+  const placed: { marker: ProjectedSettlementMarker; text: string; left: number; right: number }[] = []
+  const selected = markers.find(m => m.record.id === selectedId)
+  const order = selected ? [selected, ...markers.filter(m => m !== selected)] : markers
+  for (const marker of order) {
+    const { x, y, radius } = marker
+    if (y < 8 || y > height - 8) continue
+    const text = label(marker.record)
+    const size = measure(text)
+    for (const left of [x + radius + 4, x - radius - 4 - size]) {
+      const right = left + size
+      if (left < 2 || right > width - 2) continue
+      if (placed.some(box => Math.abs(box.marker.y - y) < 16 && left < box.right + 5 && right > box.left - 5)) continue
+      if (selected && marker !== selected && Math.abs(selected.y - y) < selected.radius + 10 &&
+        left < selected.x + selected.radius + 4 && right > selected.x - selected.radius - 4) continue
+      placed.push({ marker, text, left, right })
+      break
+    }
+  }
+  return placed
+}
+
+function prioritizeMarkers(markers: ProjectedSettlementMarker[], selectedId: string | null) {
+  markers.sort((a, b) => (
+    settlementTierRank(b.record.tier) - settlementTierRank(a.record.tier)
+    || b.record.population - a.record.population
+    || a.record.id.localeCompare(b.record.id)
+  ))
+  if (markers.length > SETTLEMENT_MARKER_LIMIT) {
+    const selected = selectedId && markers.find(m => m.record.id === selectedId)
+    markers.length = SETTLEMENT_MARKER_LIMIT
+    if (selected && !markers.includes(selected)) markers[markers.length - 1] = selected
+  }
+  return markers
+}
+
 export interface GlobeProjectionOut {
   x: number
   y: number
@@ -237,13 +277,7 @@ export function projectGlobeSettlementMarkers(
       color: settlementMarkerColor(record),
     })
   }
-  markers.sort((a, b) => (
-    settlementTierRank(b.record.tier) - settlementTierRank(a.record.tier)
-    || b.record.population - a.record.population
-    || a.record.id.localeCompare(b.record.id)
-  ))
-  if (markers.length > SETTLEMENT_MARKER_LIMIT) markers.length = SETTLEMENT_MARKER_LIMIT
-  return markers
+  return prioritizeMarkers(markers, selectedId)
 }
 
 export function projectSettlementMarkers(
@@ -273,13 +307,7 @@ export function projectSettlementMarkers(
       color: settlementMarkerColor(record),
     })
   }
-  markers.sort((a, b) => (
-    settlementTierRank(b.record.tier) - settlementTierRank(a.record.tier)
-    || b.record.population - a.record.population
-    || a.record.id.localeCompare(b.record.id)
-  ))
-  if (markers.length > SETTLEMENT_MARKER_LIMIT) markers.length = SETTLEMENT_MARKER_LIMIT
-  return markers
+  return prioritizeMarkers(markers, selectedId)
 }
 
 export function nearestSettlementMarker(

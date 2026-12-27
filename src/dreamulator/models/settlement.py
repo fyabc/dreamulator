@@ -215,6 +215,38 @@ class SettlementSiteConfig(BaseModel):
     max_slope_deg: float = Field(default=15.0, ge=5.0, le=30.0)
 
 
+NamingStyle = Literal["regional", "geographic", "syllabic"]
+
+
+NameBasis = Literal["stem", "village", "ocean", "lake", "river", "port", "syllables"]
+NamingTradition = Literal["fjord", "valley", "reef", "steppe", "grove", "han"]
+
+
+NamingTrait = Literal["land", "mountain", "dry", "maritime"]
+
+
+class NamingRegion(BaseModel):
+    """A creative naming convention, not a historical or political claim."""
+
+    center_id: str
+    origin_id: str
+    coastal_contact_id: str | None = None
+    origin_trait: NamingTrait | None = None
+    local_trait: NamingTrait | None = None
+    origin_population: int | None = None
+    relative_influence: float | None = None
+    tradition: NamingTradition
+    endings: list[str]
+    cell_ids: list[int]
+
+
+class SettlementNaming(BaseModel):
+    style: NamingStyle
+    regions: list[NamingRegion] = Field(default_factory=list)
+    version: int
+    seed: int
+
+
 class SettlementConfig(BaseModel):
     """Optional world/branch input ``settlement_config.yaml``.
 
@@ -227,6 +259,7 @@ class SettlementConfig(BaseModel):
     schema_version: Literal["settlement-config-v1"] = Field(
         default="settlement-config-v1", alias="schema"
     )
+    naming: NamingStyle = "regional"
     calibration: SettlementCalibration = Field(default_factory=SettlementCalibration)
     tiers: SettlementTiersConfig = Field(default_factory=SettlementTiersConfig)
     center_place: SettlementCenterPlaceConfig = Field(default_factory=SettlementCenterPlaceConfig)
@@ -366,6 +399,10 @@ class SettlementRecord(BaseModel):
     site: SettlementSite
     name: str | None = None
     note: str | None = None
+    name_source: Literal["provided", "geographic", "syllabic", "regional"] | None = None
+    name_basis: NameBasis | None = None
+    naming_center_id: str | None = None
+    naming_port_count: int | None = None
     locked: bool = False
     tier: SettlementType
     population: int = Field(ge=0)
@@ -417,6 +454,7 @@ class SettlementDocument(BaseModel):
     planet: SettlementPlanet
     algorithm: SettlementAlgorithm = Field(default_factory=SettlementAlgorithm)
     config: dict[str, object] = Field(default_factory=dict)
+    naming: SettlementNaming | None = None
     inputs: SettlementInputs
     summary: SettlementSummary = Field(default_factory=SettlementSummary)
     settlements: list[SettlementRecord] = Field(default_factory=list)

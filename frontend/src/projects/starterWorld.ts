@@ -1,6 +1,6 @@
 import { creationParameters, inParameterRange } from '../api/parameterRegistry'
 import { jsonBlob, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
-import { creationMetadata, creationRules, isCreationSeed, isCreationTitle, precisionError, resolveStarter, type StarterSettings } from './worldCreation'
+import { creationMetadata, creationRules, namingPath, isCreationSeed, isCreationTitle, precisionError, resolveStarter, type StarterSettings } from './worldCreation'
 import type { TerrainPrecision } from '../api/worldParameters'
 export type { StarterSettings } from './worldCreation'
 
@@ -59,6 +59,16 @@ export async function exportStarterWorld(settings: StarterSettings, template: St
   for (const [path, yaml] of Object.entries(template.inputs)) {
     if (!inputPath.test(path) || typeof yaml !== 'string') throw new Error('Invalid template input')
     files.set(path, new Blob([yaml], { type: 'application/yaml' }))
+  }
+  if (settings.naming) {
+    const original = files.get(namingPath)
+    if (original) {
+      const { parseDocument } = await import('yaml')
+      const doc = parseDocument(await original.text())
+      if (doc.errors.length) throw doc.errors[0]
+      doc.set('naming', settings.naming)
+      files.set(namingPath, new Blob([doc.toString()]))
+    } else files.set(namingPath, jsonBlob({ naming: settings.naming }))
   }
   if (settings.plate_algorithm && settings.plate_algorithm !== template.info?.plate_algorithm) {
     const section = template.info?.material_section

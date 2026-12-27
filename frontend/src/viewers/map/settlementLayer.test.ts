@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SettlementDocument, SettlementRecord, SettlementTier } from '../../api/settlements'
 import {
+  placeSettlementLabels,
   nearestSettlementMarker,
   projectGlobeSettlementMarkers,
   projectSettlementMarkers,
@@ -203,6 +204,17 @@ describe('settlementLayer', () => {
     expect(globeAdmin.map((m) => m.record.id)).toEqual(['c3'])
     expect(settlementMatchesFunction(farmDoc.settlements[0], null)).toBe(true)
     expect(settlementMatchesFunction(farmDoc.settlements[0], [])).toBe(false)
+  })
+
+  it('reserves space for the selection and avoids overlapping names on both projections', () => {
+    const markers = ['a', 'b', 'c'].map(id => ({
+      record: record(id, 'city', 0), x: 100, y: 50, radius: 7, color: 'red',
+    }))
+    const placed = placeSettlementLabels(markers, 200, 100, 'c', row => row.id, () => 44)
+    expect(placed.map(item => item.text)).toEqual(['c', 'a'])
+    expect(placed[0].left).toBeGreaterThan(placed[1].right)
+    expect(placeSettlementLabels(markers, 120, 100, 'c', row => row.id, () => 44)
+      .map(item => item.text)).toEqual(['c'])
   })
 
   it('sparsifies labels by zoom, always labels the selection and caps the count', () => {

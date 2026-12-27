@@ -95,6 +95,9 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
         f"maps/{PLANET}/map.yaml",
         original_path,
     }
+    naming_path = "layers/civilization/input/settlement_config.yaml"
+    if "naming" in manifest:
+        expected.add(naming_path)
     derived_file = derived_path if (staged / derived_path).is_file() else legacy_derived_path
     if threshold:
         expected.add(derived_file)
@@ -130,9 +133,14 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
             title=manifest["title"],
             seed=manifest["seed"],
             num_cells=manifest["meshCells"],
+            naming=manifest.get("naming"),
         )
         if request.title is None or request.seed is None or request.num_cells is None:
             raise ValueError("Incomplete heightmap settings")
+        if "naming" in manifest:
+            settings = json.loads((staged / naming_path).read_text(encoding="utf-8"))
+            if not request.naming or settings != {"naming": request.naming}:
+                raise ValueError("Settlement naming does not match its manifest")
         terrain = TerrainPipelineConfig.from_yaml(
             staged / GEO_INPUT / "terrain_config.yaml", world_seed=request.seed
         )

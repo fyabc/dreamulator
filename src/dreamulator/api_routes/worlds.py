@@ -730,6 +730,9 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
         raise HTTPException(status_code=404, detail="settlements.json is unreadable") from e
     if not isinstance(data, dict):
         raise HTTPException(status_code=404, detail="settlements.json is unreadable")
+    from dreamulator.engine.settlement_names import name_legacy_document
+
+    name_legacy_document(data, world_dir, branch)
     _SETTLEMENTS[key] = (stat.st_mtime_ns, stat.st_size, data)
     _SETTLEMENTS.move_to_end(key)
     while len(_SETTLEMENTS) > _SKY_CACHE_CAP:
@@ -762,7 +765,7 @@ def _city_catalog_signature(derived_dir: Path | None) -> tuple[tuple[str, int, i
     if not cities_dir.is_dir():
         return ()
     signature: list[tuple[str, int, int]] = []
-    for path in sorted(cities_dir.glob("*.json")):
+    for path in [*sorted(cities_dir.glob("*.json")), derived_dir / "settlements.json"]:
         try:
             stat = path.stat()
         except OSError:
@@ -786,9 +789,11 @@ def get_cities(world_name: str, branch: str | None = None) -> dict[str, Any]:
     if cached is not None and cached[0] == signature:
         _CITY_CATALOGS.move_to_end(key)
         return cached[1]
-    from dreamulator.city.catalog import city_catalog_from_derived_dir
+    from dreamulator.city.catalog import apply_settlement_names, city_catalog_from_derived_dir
 
     catalog = city_catalog_from_derived_dir(derived_dir)
+    if catalog["cities"]:
+        apply_settlement_names(catalog, get_settlements(world_name, branch))
     _CITY_CATALOGS[key] = (signature, catalog)
     _CITY_CATALOGS.move_to_end(key)
     while len(_CITY_CATALOGS) > _SKY_CACHE_CAP:

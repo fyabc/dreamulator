@@ -18,10 +18,10 @@ function settlements(...rows: SettlementRecord[]) {
 }
 
 it('shows catalog anchors before loading the table, deduplicates by id and respects planet scope', () => {
-  const data = settlements(record('city', 25), record('plain', 10))
+  const data = settlements({ ...record('city', 25), name: 'Varen' }, record('plain', 10))
   expect(navigationPlaces('moon', [city])).toMatchObject([{ ...origin, city: true, heightM: 800 }])
   expect(navigationPlaces('moon', [city], data)).toMatchObject([
-    { id: 'city', city: true, lon: 0 }, { id: 'plain', city: false, lon: 10 },
+    { id: 'city', city: true, lon: 0, name: 'Varen' }, { id: 'plain', city: false, lon: 10 },
   ])
   expect(navigationPlaces('other', [city], data)).toEqual([])
 })

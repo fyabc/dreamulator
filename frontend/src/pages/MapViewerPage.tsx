@@ -24,6 +24,7 @@ import MapLayerPanel from '../components/map/MapLayerPanel'
 import { activeMainLayerId } from '../components/map/layerStateInit'
 import MapCellInspector, { MobileCellCard } from '../components/map/MapCellInspector'
 import SettlementInspector from '../components/map/SettlementInspector'
+import NamingLegend from '../components/map/NamingLegend'
 import SettlementLegend from '../components/map/SettlementLegend'
 import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
@@ -106,7 +107,8 @@ export default function MapViewerPage() {
     return map
   }, [settlementDoc])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
-    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers)
+    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
+    Boolean(settlementDoc?.naming?.regions?.length))
   const { state: displayState, onChange: changeDisplayLayers } = display
   const enableSettlementLayer = useCallback(() => {
     if ((displayState.layers.settlements ?? 0) > 0) return
@@ -280,12 +282,14 @@ export default function MapViewerPage() {
     temperaturePeriodLabel={epsDemo ? t(`playground:epsPreview.${epsDemo.period}`) : undefined}
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
     plateMotion={vs.platePoles.size ? { enabled: vs.showPlateMotion, onChange: vs.setShowPlateMotion } : undefined}
-    toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls disabled={disabled} /> : null} />
+    toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls
+      disabled={disabled} records={settlementDoc?.settlements} onLocate={record => selectSettlement(record, true)} /> : null} />
   const legend = (inline = false) => !cleanMode && <>
     <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
       eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
         seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
       monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
+    {display.state.layers.namingRegions > 0 && <NamingLegend regions={settlementDoc?.naming?.regions} inline={inline} />}
     {(display.state.layers.settlements ?? 0) > 0 && (
       <SettlementLegend inline={inline} functions={settlementLegendFunctions} />
     )}

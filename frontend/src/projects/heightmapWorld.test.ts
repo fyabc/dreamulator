@@ -29,6 +29,11 @@ async function fixture(real?: string): Promise<HeightmapWorld> {
     meshCells: 256, heightmap, params, mapping, temperature }
 }
 
+it('preserves the settlement naming preset in a heightmap snapshot', async () => {
+  const archive = await exportHeightmapWorld({ ...await fixture(), naming: 'syllabic' })
+  expect((await importHeightmapWorld(archive)).naming).toBe('syllabic')
+})
+
 describe('hand-drawn global maps', () => {
   const png = (data: string) => new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))])
   const drawing = png('iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEklEQVR4nGNgYGD4//8/nERwAImQC/UzkUEHAAAAAElFTkSuQmCC')
@@ -286,6 +291,7 @@ describe('heightmap world snapshots', () => {
     const root = await mkdtemp(join(tmpdir(), 'dreamulator-creation-'))
     try {
       const world = await fixture(process.env.DREAMULATOR_TEST_CREATION_PNG)
+      world.naming = 'syllabic'
       const snapshot = await exportHeightmapWorld(world)
       const file = join(root, 'world.tar.gz')
       const dataDir = join(root, 'worlds')
@@ -304,6 +310,8 @@ describe('heightmap world snapshots', () => {
       expect(JSON.parse(result).fingerprint).toBe(world.temperature?.fingerprint)
       const built = cli('build', world.id)
       expect(built.status, built.stderr + built.stdout).toBe(0)
+      const settlements = await readFile(join(worldDir, 'layers/civilization/derived/settlements.json'), 'utf8')
+      expect(JSON.parse(settlements).naming).toMatchObject({ style: 'syllabic', seed: world.seed })
       const mesh = await readFile(join(worldDir, 'maps/planet_terra/mesh/cvt_mesh.msgpack.gz'))
       expect(mesh.length).toBeGreaterThan(0)
       expect(await readFile(resultPath, 'utf8')).toBe(result)

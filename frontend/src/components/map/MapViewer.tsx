@@ -384,6 +384,7 @@ export default function MapViewer({
     terrainSource, meshWidth: meshSize.width, meshHeight: meshSize.height,
     elevMinM: elevMin, elevMaxM: elevMax,
     layers: renderLayers, cvtMesh, cellIdMap,
+    namingRegions: settlements?.naming?.regions,
     scalarThematic, koppenTexture,
     uccTexture,
     flipHorizontal: false,  // PlaneGeometry, not SphereGeometry

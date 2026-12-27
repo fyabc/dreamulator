@@ -686,7 +686,7 @@ export function usePlanetViewState(
   const inspectCell = !cleanMode && (selectedCells.size > 0 || (inspectorPinned && lastCell !== null))
   const demand = climateDownloads(layerIndex, activeMainLayer, activeColorMode, monthlyMode, inspectCell, experimental)
   const loadSettlements = !staticMode || browserWorld || !!saved || searchParams.has('settlement') ||
-    layerState.layers.settlements > 0 || (formalMeta != null && (!layerIndex || (layerIndex.settlements && inspectCell)))
+    layerState.layers.namingRegions > 0 || layerState.layers.settlements > 0 || (formalMeta != null && (!layerIndex || (layerIndex.settlements && inspectCell)))
   const { texture: scalarThematic, pending: scalarPending, data: monthlyData, loading: monthlyLoading, displayingMonthly } = useMonthlyClimate({
     worldName: loadOfficialMap && officialMesh ? worldName : undefined,
     planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,

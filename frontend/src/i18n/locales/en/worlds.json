@@ -16,6 +16,12 @@
     "overviewHint": "Open the overview to review settings and build progress."
   },
   "creation": {
+    "naming": {
+      "label": "Settlement names",
+      "regional": "Regional · mixed naming traditions",
+      "geographic": "Chinese place names · 青松港, 长宁",
+      "syllabic": "Invented syllables · Varen, Lunira"
+    },
     "basics": "World settings",
     "pickTemplate": "Choose a template",
     "pickHeightmap": "Choose a heightmap",

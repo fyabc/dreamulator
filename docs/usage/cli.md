@@ -178,8 +178,9 @@ dreamulator build demo --layer climate     # 从气候层开始（跳过已完�
 dreamulator build demo --only civilization --force   # 重跑文明层并生成 settlements.json
 ```
 
-`--only civilization` 写出 `layers/civilization/derived/settlements.json`。聚落算法
-不使用随机数，`--seed` 不会直接重排聚落。可选输入
+`--only civilization` 写出 `layers/civilization/derived/settlements.json`。聚落选址和人口分配不使用命名时的随机序列。`dreamulator init myworld --naming syllabic` 选择架空音节式名称，默认的 `regional` 按地域分配命名风格，`geographic` 统一使用中文地貌式名称。已有世界可以在文明层的 `settlement_config.yaml` 中设置 `naming: regional`、`naming: syllabic` 或 `naming: geographic`，再运行 `dreamulator build myworld --only civilization --force`。相同种子、行星、聚落标识、命名规则版本和聚落输入会生成相同名称。更换命名风格时，作者指定的名称优先保留。
+
+可选输入
 `layers/civilization/input/settlement_config.yaml` 用于覆盖承载力标定、层级阈值、
 中心地间距/服务范围、水源策略与站点坡度约束；
 `settlement_overrides.yaml` 按稳定 ID 或格号改名、加注、锁定、排除或替换职能。

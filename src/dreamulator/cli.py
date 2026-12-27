@@ -19,6 +19,7 @@ from dreamulator.world_creation import (
     MAX_BUILD_CELLS,
     MIN_BUILD_CELLS,
     GridPreset,
+    NamingStyle,
     PlateAlgorithm,
     WorldCreateRequest,
 )
@@ -397,6 +398,9 @@ def init(
     title: str | None = typer.Option(None, help="Display title (defaults to the world ID)"),
     preset: str | None = typer.Option(None, help="Starting scenario from dreamulator templates"),
     parameters: str = typer.Option("{}", help="JSON object of planet parameter IDs and values"),
+    naming: NamingStyle | None = typer.Option(
+        None, help="Settlement names: regional (default), geographic or syllabic"
+    ),
     plate_algorithm: PlateAlgorithm | None = typer.Option(
         None, help="Plate generator for compatible templates"
     ),
@@ -427,6 +431,7 @@ def init(
             title=title,
             num_cells=cells,
             quality=quality,
+            naming=naming,
             plate_algorithm=plate_algorithm,
             preset=preset,
             parameters=json.loads(parameters),

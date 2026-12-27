@@ -35,9 +35,13 @@ import type { ScalarTexture } from './useMonthlyClimate'
 import type { OverlayName } from './layerBakes'
 import type { CVTMesh } from './types'
 import type { CellIdMap } from './useCellIdMap'
-import { DEFAULT_WATER_DEPTH_FACTOR, prepareBase, cachedLayers, warmClimate, type LayerTextures } from './layerBakes'
+import { DEFAULT_WATER_DEPTH_FACTOR, prepareBase, makeTexture, cachedLayers, warmClimate, type LayerTextures } from './layerBakes'
 import { epsSmoothWidth, epsSmoothHeight } from './epsElevation'
 import { epsOnlyLayers } from './epsScalarLayers'
+import type { NamingRegion } from '../../api/settlements'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
+import { namingColors } from './namingRegions'
+import { bakeCellLayer } from './terrainBuffers'
 import { migrationGLSL, migrationUniforms } from './migrationDisplay'
 import { seasonalClimateLayers } from './seasonalClimate'
 
@@ -229,6 +233,7 @@ interface UseGPUTerrainOptions {
   cvtMesh?: CVTMesh | null
   cellIdMap?: CellIdMap | null
   scalarThematic?: ScalarTexture | null
+  namingRegions?: NamingRegion[]
   koppenTexture?: THREE.DataTexture | null
   /** UCC classification thematic texture (UCC-01 step 4a), baked by the caller
    *  from `bakeUccLayer`.  Null while the yearly file is missing or predates
@@ -316,12 +321,13 @@ export default function useGPUTerrain({
   seaLevel,
   elevMinM = -11000,
   elevMaxM = 9000,
-  layers = { satellite: 0, terrain: 1, landsea: 0, plates: 0, boundaries: 0, coastlines: 1, koppen: 0, ucc: 0, currents: 0, winds: 0, windSpeed: 0, biomes: 0, npp: 0, domesticable: 0, soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0, precipitationError: 0, pressureError: 0, windError: 0, currentError: 0, pressure: 0, slp: 0, habitable: 0, agriculture: 0, settlements: 0,
+  layers = { satellite: 0, terrain: 1, landsea: 0, plates: 0, boundaries: 0, coastlines: 1, koppen: 0, ucc: 0, currents: 0, winds: 0, windSpeed: 0, biomes: 0, npp: 0, domesticable: 0, soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0, precipitationError: 0, pressureError: 0, windError: 0, currentError: 0, pressure: 0, slp: 0, habitable: 0, agriculture: 0, namingRegions: 0, settlements: 0,
     temperatureRange: 0, driestMonthPrecipitation: 0, epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0 },
   waterDepthFactor = DEFAULT_WATER_DEPTH_FACTOR,
   cvtMesh,
   cellIdMap,
   scalarThematic = null,
+  namingRegions,
   koppenTexture = null,
   uccTexture = null,
   flipHorizontal = false,
@@ -347,6 +353,18 @@ export default function useGPUTerrain({
   const [revision, refresh] = useReducer(n => n + 1, 0)
   useEffect(() => inputs ? prepareBase(inputs, refresh) : undefined, [inputs])
   const baked = useMemo(() => inputs ? cachedLayers(inputs, needed) : null, [inputs, needed, revision])
+
+  const namingView = useMapDisplaySettings(s => s.namingView)
+  const visibleRegions = layers.namingRegions > 0 ? namingRegions : undefined
+  const namingTexture = useMemo(() => {
+    if (!visibleRegions?.length || !cellIdMap) return null
+    const w = meshWidth ?? width
+    const h = meshHeight ?? height
+    if (!w || !h || cellIdMap.length !== w * h) return null
+    const pixels = bakeCellLayer(namingColors(visibleRegions, namingView), w, h, cellIdMap, flipHorizontal)
+    return makeTexture(pixels, w, h, { nearestMag: true })
+  }, [visibleRegions, namingView, cellIdMap, meshWidth, meshHeight, width, height, flipHorizontal])
+  useEffect(() => () => namingTexture?.dispose(), [namingTexture])
 
   // Pack elevation into a 16-bit RGBA8 DataTexture (R=hi, G=lo, B=land) only
   // while real-time GPU hillshade is enabled; disposed immediately when off.
@@ -495,7 +513,7 @@ export default function useGPUTerrain({
   const hillshadeActive = Boolean(hillshade && elevTexture && isReliefLayer)
   const needsFboForGlobe =
     hillshadeActive ||
-    (layers.koppen ?? 0) > 0 || (layers.ucc ?? 0) > 0 || (layers.landsea ?? 0) > 0 ||
+    layers.namingRegions > 0 || (layers.koppen ?? 0) > 0 || (layers.ucc ?? 0) > 0 || (layers.landsea ?? 0) > 0 ||
     (layers.plates ?? 0) > 0 || (layers.boundaries ?? 0) > 0 ||
     (layers.biomes ?? 0) > 0 || (layers.npp ?? 0) > 0 ||
     (layers.domesticable ?? 0) > 0 ||
@@ -535,6 +553,7 @@ export default function useGPUTerrain({
     const thematicLayers: [ColorMode, THREE.DataTexture][] = [
       // These overlays have no baked counterpart. Keep them above the active terrain base.
       ...seasonalClimateLayers.map<[ColorMode, THREE.DataTexture]>(layer => [layer, emptyTexture()]),
+      ['namingRegions', namingTexture ?? emptyTexture()],
       ['koppen', koppenTexture ?? baked.koppen],
       ['ucc', uccTexture ?? emptyTexture()],
       ['biomes', baked.biomes],
@@ -611,7 +630,7 @@ export default function useGPUTerrain({
     composite.target.texture.magFilter = activeThematic === koppenTexture ? THREE.NearestFilter : THREE.LinearFilter
     uniformVersion.current++
   }, [composite, baked, layers, overlayActive, coastOpacity, terrainOpacity, scalarThematic,
-      koppenTexture, uccTexture, baseImage, elevTexture, hillshadeActive])
+      namingTexture, koppenTexture, uccTexture, baseImage, elevTexture, hillshadeActive])
 
   // --- Sun uniforms on the display material (smooth slider, no re-composite) ---
   useEffect(() => {
@@ -630,7 +649,7 @@ export default function useGPUTerrain({
   // framebuffer stale.
   const lastComposite = useRef<{
     target: THREE.WebGLRenderTarget; baked: typeof baked; layers: typeof layers
-    scalar: typeof scalarThematic; koppen: typeof koppenTexture; ucc: typeof uccTexture
+    scalar: typeof scalarThematic; naming: typeof namingTexture; koppen: typeof koppenTexture; ucc: typeof uccTexture
     version: number
   } | null>(null)
   const renderComposite = useCallback(
@@ -643,12 +662,12 @@ export default function useGPUTerrain({
       const previous = lastComposite.current
       if (previous && previous.target === composite.target && previous.baked === baked &&
         previous.layers === layers && previous.scalar === scalarThematic &&
-        previous.koppen === koppenTexture && previous.ucc === uccTexture &&
+        previous.naming === namingTexture && previous.koppen === koppenTexture && previous.ucc === uccTexture &&
         previous.version === uniformVersion.current) {
         return
       }
       lastComposite.current = { target: composite.target, baked, layers, scalar: scalarThematic,
-        koppen: koppenTexture, ucc: uccTexture, version: uniformVersion.current }
+        naming: namingTexture, koppen: koppenTexture, ucc: uccTexture, version: uniformVersion.current }
       // The composite pass is just layer blending, not a final render.  Disable
       // tone mapping so the composite blends the raw layer colours unchanged;
       // colour space is handled symmetrically by the sRGB target + sRGB sources.
@@ -662,7 +681,7 @@ export default function useGPUTerrain({
       renderer.toneMapping = prevTM
       renderer.toneMappingExposure = prevExp
     },
-    [composite, overlayActive, baked, layers, scalarThematic, koppenTexture, uccTexture],
+    [composite, overlayActive, baked, layers, scalarThematic, namingTexture, koppenTexture, uccTexture],
   )
 
   const warmOverlays = useCallback((renderer: THREE.WebGLRenderer) =>

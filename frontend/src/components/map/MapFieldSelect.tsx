@@ -3,6 +3,7 @@ import type { ColorMode } from '../../viewers/map/types'
 import { isSeasonalClimateLayer, seasonalClimateGroup, seasonalLayerByGroup } from '../../viewers/map/seasonalClimate'
 import type { LayerState } from './MapLayerPanel'
 import { activeMainLayerId, withClimateVariable } from './layerStateInit'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import TimeModeToggle from './TimeModeToggle'
 
 interface FieldOption<Id extends string> {
@@ -30,6 +31,15 @@ export function MapFieldSelect<Id extends string>({ value, options, onChange, ar
   </select>
 }
 
+function NamingViewSelect() {
+  const { t } = useTranslation('map')
+  const view = useMapDisplaySettings(s => s.namingView)
+  const setView = useMapDisplaySettings(s => s.setNamingView)
+  const options = (['local', 'origin', 'trait'] as const)
+    .map(value => ({ value, label: t(`settlement.views.${value}`) }))
+  return <MapFieldSelect value={view} options={options} onChange={setView} ariaLabel={t('settlement.view')} />
+}
+
 /** Use the full-orbit variable in place of the monthly display controls while it is active. */
 export function FormalMapViewControls({ state, onLayerChange, available, monthlyMode, onMonthlyModeChange }: {
   state: LayerState; onLayerChange: (state: LayerState) => void; available: ReadonlySet<ColorMode>
@@ -37,6 +47,7 @@ export function FormalMapViewControls({ state, onLayerChange, available, monthly
 }) {
   const { t } = useTranslation('help')
   const layer = activeMainLayerId(state)
+  if (layer === 'namingRegions') return <NamingViewSelect />
   const group = seasonalClimateGroup(layer)
   const time = <TimeModeToggle monthlyMode={monthlyMode} onChange={onMonthlyModeChange} />
   if (!group) return time

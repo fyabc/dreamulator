@@ -5,6 +5,7 @@ import { settlementDisplayName } from '../../api/settlements'
 import type { PointProjector } from '../../viewers/map/types'
 import {
   nearestSettlementMarker,
+  placeSettlementLabels,
   projectGlobeSettlementMarkers,
   settlementLabelLimitForGlobeDistance,
   settlementLabelMarkers,
@@ -265,21 +266,18 @@ export default function GlobeSettlementOverlay({
       ctx.font = '11px system-ui, -apple-system, Segoe UI, sans-serif'
       ctx.textBaseline = 'middle'
       ctx.lineJoin = 'round'
-      for (const marker of labelMarkers) {
-        const text = settlementDisplayName(marker.record, tier => t(`settlement.tierLabel.${tier}`))
-        const widthPx = ctx.measureText(text).width
-        const rightX = marker.x + marker.radius + 4
-        const onLeft = rightX + widthPx > width - 2
-        const x = onLeft ? marker.x - marker.radius - 4 : rightX
+      const names = placeSettlementLabels(labelMarkers, width, height, selectedIdRef.current,
+        row => settlementDisplayName(row, tier => t(`settlement.tierLabel.${tier}`)),
+        text => ctx.measureText(text).width)
+      ctx.textAlign = 'left'
+      for (const { marker, text, left: x } of names) {
         const selected = marker.record.id === selectedIdRef.current
-        ctx.textAlign = onLeft ? 'right' : 'left'
         ctx.strokeStyle = 'rgba(7,11,18,0.85)'
         ctx.lineWidth = 3
         ctx.strokeText(text, x, marker.y)
         ctx.fillStyle = selected ? '#ffffff' : '#e5e7eb'
         ctx.fillText(text, x, marker.y)
       }
-      ctx.textAlign = 'left'
     }
     ctx.globalAlpha = 1
   }, [bindSource, clearHover, projectRef, t])

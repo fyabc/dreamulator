@@ -1644,6 +1644,54 @@
   },
   "settlement": {
     "close": "Close",
+    "search": "Search by name or ID",
+    "noMatches": "No settlements found",
+    "view": "Naming area display",
+    "views": {
+      "local": "Local names",
+      "origin": "Origins",
+      "trait": "Adaptation"
+    },
+    "traits": {
+      "land": "General",
+      "mountain": "Mountain",
+      "dry": "Dryland",
+      "maritime": "Seafaring"
+    },
+    "originCount": "{{origins}} origins · {{local}} local areas",
+    "adaptation": "Origin · {{origin}}　Local · {{local}}",
+    "weight": "Base population {{people}} · Weight ×{{factor}}",
+    "weightHint": "Square root of the initial urban population relative to the median origin. Local centers have equal weight.",
+    "harbors": "Estimated direct port connections · {{ports}}",
+    "regionName": "{{name}} area · {{style}}",
+    "related": "Related to the {{name}} area",
+    "roots": "Local forms  {{words}}",
+    "regionHint": "Terrain, freshwater and harbors affect diffusion.",
+    "contact": "Coastal contact · {{name}}",
+    "coastHint": "Local forms blend a nearby coastal tradition with distinctive characters or endings.",
+    "traditions": {
+      "fjord": "Northern",
+      "valley": "Southern",
+      "reef": "Islander",
+      "steppe": "Steppe",
+      "grove": "Sylvan",
+      "han": "Chinese"
+    },
+    "bases": {
+      "stem": "Formed from local roots.",
+      "ocean": "Uses a coastal form by the sea.",
+      "lake": "Uses a lakeside form near a lake.",
+      "river": "Named for a nearby perennial river.",
+      "port": "A waterside port can take the character 港.",
+      "village": "This small settlement takes a local village form.",
+      "syllables": "Composed of invented syllables."
+    },
+    "naming": {
+      "regional": "Generated · regional",
+      "geographic": "Generated · Chinese place name",
+      "syllabic": "Generated · Invented syllables",
+      "provided": "Supplied name"
+    },
     "minTier": "Minimum shown tier",
     "minTierHint": "Choose the smallest settlement tier the layer shows; zooming out still hides smaller settlements automatically.",
     "functionFilterHint": "Filter primary function: {{label}}",

@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { entityUrlKey } from './entityId'
-import { settlementDisplayName, settlementUrlKey } from './settlements'
+import { findSettlements, settlementDisplayName, settlementUrlKey, type SettlementRecord } from './settlements'
 
 describe('entity URL keys and settlement display names', () => {
+  it('locates supplied and generated names or stable ID keys without hiding duplicates', () => {
+    const rows = ['Varenia', 'Varen', 'Varen', '青松湾'].map((name, i) =>
+      ({ name, id: 'civ/settlement/05008' + i, population: 5 - i }) as SettlementRecord)
+    expect(findSettlements(rows, ' varen ')).toEqual([rows[1], rows[2], rows[0]])
+    expect(findSettlements(rows, '050083')).toEqual([rows[3]])
+    expect(findSettlements(rows, '松')).toEqual([rows[3]])
+    expect(findSettlements(rows, rows[0].id)).toEqual([rows[0]])
+    expect(findSettlements(rows, '   ')).toEqual([])
+  })
+
   it('uses the final slash-delimited segment as URL key', () => {
     expect(entityUrlKey('civ/settlement/050088')).toBe('050088')
     expect(entityUrlKey('planet_earth')).toBe('planet_earth')

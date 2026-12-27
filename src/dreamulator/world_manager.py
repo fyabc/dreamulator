@@ -225,6 +225,13 @@ class WorldManager:
             staged = Path(temporary) / "world"
             shutil.copytree(template_dir, staged, ignore=shutil.ignore_patterns("template.yaml"))
             self._configure_template(staged / "world.yaml", request)
+            if request.naming:
+                path = staged / "layers/civilization/input/settlement_config.yaml"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                options = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+                path.write_text(
+                    yaml.safe_dump({**(options or {}), "naming": request.naming}), encoding="utf-8"
+                )
             if request.plate_algorithm and request.plate_algorithm != info.plate_algorithm:
                 from dreamulator.world_upgrade import write_material_plates
 

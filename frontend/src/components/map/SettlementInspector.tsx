@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
 import { settlementDisplayName, settlementUrlKey } from '../../api/settlements'
+import { regionColor } from '../../viewers/map/namingRegions'
 import { CoordinateFields, FieldGroup, FieldValue } from './MapInspectorFields'
 
 function formatNumber(value: number | null | undefined, digits = 0): string {
@@ -40,6 +41,8 @@ export default function SettlementInspector({
   const hasPlan = catalog.data?.cities.some(entry =>
     entry.settlement_key === key && (!planet || !entry.planet || entry.planet === planet))
   const name = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
+  const region = document.naming?.regions?.find(r => r.center_id === record.naming_center_id)
+  const centerName = (id: string) => document.settlements.find(s => s.id === id)?.name || settlementUrlKey(id)
   const calibration = {
     fArable: nestedNumber(document.config, 'calibration', 'f_arable'),
     arablePerPerson: nestedNumber(document.config, 'calibration', 'arable_per_person_ha'),
@@ -57,6 +60,9 @@ export default function SettlementInspector({
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold text-neon-cyan" title={name}>{name}</h3>
           <p className="truncate font-mono text-[10px] text-gray-500">{record.id}</p>
+          {record.name_source && <p className="text-[11px] text-space-muted">
+            {t(`settlement.naming.${record.name_source}`)}
+          </p>}
         </div>
         {onClose && (
           <button
@@ -86,6 +92,28 @@ export default function SettlementInspector({
         )
       })()}
 
+      {(region || record.name_basis) && <div data-testid="name-origin" className="space-y-1 rounded bg-space-bg/60 px-2 py-1.5 text-[11px] leading-relaxed text-space-muted">
+        {region && <>
+          <p className="break-words text-gray-200">
+            <span className="mr-1 inline-block size-2 rounded-sm" style={{ backgroundColor: 'rgb(' + regionColor(region).join(',') + ')' }} />
+            {t('settlement.regionName', { name: centerName(region.center_id), style: t(`settlement.traditions.${region.tradition}`) })}
+          </p>
+          {region.origin_id !== region.center_id && <p>{t('settlement.related', { name: centerName(region.origin_id) })}</p>}
+          {region.coastal_contact_id && <p data-testid="coastal-contact">{t('settlement.contact', { name: centerName(region.coastal_contact_id) })}</p>}
+          {region.origin_trait && region.local_trait && <div data-testid="naming-influence" className="space-y-0.5 border-y border-space-border/60 py-1">
+            <p>{t('settlement.adaptation', {
+              origin: t(`settlement.traits.${region.origin_trait}`), local: t(`settlement.traits.${region.local_trait}`),
+            })}</p>
+            <p title={t('settlement.weightHint')}>{t('settlement.weight', {
+              people: formatNumber(region.origin_population), factor: formatNumber(region.relative_influence, 2),
+            })}</p>
+            {record.naming_port_count != null && <p className="text-neon-cyan">{t('settlement.harbors', { ports: record.naming_port_count })}</p>}
+          </div>}
+          <p>{t('settlement.roots', { words: region.endings.join(' · ') })}</p>
+        </>}
+        {record.name_basis && <p>{t(`settlement.bases.${record.name_basis}`)}</p>}
+        {region && <p>{t(region.coastal_contact_id ? 'settlement.coastHint' : 'settlement.regionHint')}</p>}
+      </div>}
       <FieldGroup icon="worlds" label={t('settlement.overview')} alwaysOpen>
         <FieldValue label={t('settlement.tier')}>{t(`settlement.tierLabel.${record.tier}`)}</FieldValue>
         <FieldValue label={t('settlement.population')}>{formatNumber(record.population)}</FieldValue>

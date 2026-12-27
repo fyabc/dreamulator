@@ -341,7 +341,12 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     if settlements_path is not None and settlements_path.is_file():
         try:
             with settlements_path.open("r", encoding="utf-8") as handle:
-                result["settlements"] = json.load(handle)
+                from dreamulator.engine.settlement_names import name_legacy_document
+
+                settlements = json.load(handle)
+                if isinstance(settlements, dict):
+                    name_legacy_document(settlements, world_dir, branch)
+                result["settlements"] = settlements
         except (OSError, ValueError):
             pass
 
@@ -686,6 +691,7 @@ def _export_map_data(
     branch: str | None = None,
     root_maps_out: Path | None = None,
     has_settlements: bool = False,
+    has_naming_regions: bool = False,
 ) -> list[str]:
     """Export map data for a world or branch.
 
@@ -710,6 +716,7 @@ def _export_map_data(
         branch: Branch name (None for root world).
         root_maps_out: Root world's export directory, used to detect
             duplicates.  None disables deduplication.
+        has_naming_regions: Whether settlement naming has regional coverage.
         has_settlements: Whether this world or branch exports any settlement records.
 
     Returns:
@@ -888,6 +895,7 @@ def _export_map_data(
                     "monthly_fields": _monthly_fields(monthly_msgpack),
                     "yearly": yearly_msgpack is not None,
                     "settlements": has_settlements,
+                    "naming_regions": has_naming_regions,
                 }
                 from dreamulator.media.cloud_atlas import atlas_metadata, atlas_path
 
@@ -1037,14 +1045,17 @@ def _write_branch_defaults(branch_out_dir: Path, branch_data: dict) -> None:
             json.dump([], f)
 
 
-def _export_cities(world_dir: Path, out_dir: Path, branch: str | None = None) -> None:
+def _export_cities(
+    world_dir: Path, out_dir: Path, branch: str | None = None, settlements: dict | None = None
+) -> None:
     """Export generated city plans and their compact catalog for static reads."""
-    from dreamulator.city.catalog import city_catalog_from_derived_dir
+    from dreamulator.city.catalog import apply_settlement_names, city_catalog_from_derived_dir
 
     resolver = LayerResolver(world_dir, branch)
     derived_dir = resolver.find_derived_dir("civilization")
     out_dir.mkdir(parents=True, exist_ok=True)
     catalog = city_catalog_from_derived_dir(derived_dir)
+    apply_settlement_names(catalog, settlements)
     with (out_dir / "cities.json").open("w", encoding="utf-8") as f:
         json.dump(catalog, f, ensure_ascii=False, separators=(",", ":"))
     cities_out = out_dir / "cities"
@@ -1292,7 +1303,7 @@ def main() -> None:
             # file, so publish an empty territory instead of a missing file.
             with (world_out_dir / "civ_territory.json").open("w", encoding="utf-8") as f:
                 json.dump(_civ_territory_default(), f, ensure_ascii=False)
-        _export_cities(world_dir, world_out_dir, branch=None)
+        _export_cities(world_dir, world_out_dir, branch=None, settlements=data.get("settlements"))
 
         # Publish actual grid sizes in map metadata. The live build-grid preview
         # is not exported because a static site cannot start a build.
@@ -1301,6 +1312,9 @@ def main() -> None:
         map_planets = _export_map_data(
             world_dir,
             maps_out_dir,
+            has_naming_regions=bool(
+                ((data.get("settlements") or {}).get("naming") or {}).get("regions")
+            ),
             has_settlements=bool((data.get("settlements") or {}).get("settlements")),
         )
 
@@ -1329,7 +1343,12 @@ def main() -> None:
                         json.dump(value, f, ensure_ascii=False, separators=(",", ":"), default=str)
                 # Write empty defaults for missing data
                 _write_branch_defaults(branch_out_dir, branch_data)
-                _export_cities(world_dir, branch_out_dir, branch=branch_name)
+                _export_cities(
+                    world_dir,
+                    branch_out_dir,
+                    branch=branch_name,
+                    settlements=branch_data.get("settlements"),
+                )
                 # Export branch-specific map data
                 branch_maps_out = branch_out_dir / "maps"
                 branch_map_planets = _export_map_data(
@@ -1337,6 +1356,9 @@ def main() -> None:
                     branch_maps_out,
                     branch=branch_name,
                     root_maps_out=maps_out_dir,
+                    has_naming_regions=bool(
+                        ((branch_data.get("settlements") or {}).get("naming") or {}).get("regions")
+                    ),
                     has_settlements=bool((branch_data.get("settlements") or {}).get("settlements")),
                 )
                 if branch_data or branch_map_planets:

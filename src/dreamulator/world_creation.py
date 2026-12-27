@@ -10,6 +10,8 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from dreamulator.models.settlement import NamingStyle as NamingStyle  # noqa: TC001
+
 _rules: dict[str, Any] = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
 DEFAULT_TEMPLATE: str = _rules["defaultTemplate"]
 STARTER_TAG: str = _rules["starterTag"]
@@ -45,6 +47,7 @@ class WorldCreateRequest(BaseModel):
     seed: int | None = Field(default=None, ge=SEED_MIN, le=SEED_MAX)
     num_cells: GridCells | None = None
     quality: GridPreset | None = None
+    naming: NamingStyle | None = None
     plate_algorithm: PlateAlgorithm | None = None
     preset: str | None = Field(default=None, min_length=1)
     parameters: dict[str, Annotated[float, Field(allow_inf_nan=False)]] = Field(

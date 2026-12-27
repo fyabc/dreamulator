@@ -8,7 +8,7 @@ import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climate
 import type { MappingDiagnostic } from '../api/elevationImport'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
-import { creationMetadata, creationRules, isCreationSeed, isCreationTitle, isCreationWorldId,
+import { creationMetadata, creationRules, namingPath, namingStyles, type NamingStyle, isCreationSeed, isCreationTitle, isCreationWorldId,
   trimTitle, validCells } from './worldCreation'
 import { maxSnapshotBytes, jsonBlob as json, readCreationSnapshot, sha256, writeCreationSnapshot,
   type CreationSnapshot } from './creationSnapshot'
@@ -46,6 +46,7 @@ export type HeightmapMapping =
   | { mode: 'threshold'; sea_level: number; max_m: number; seafloor_m: number
       curve: 'linear' | 'gamma'; gamma: number }
 export type HeightmapWorld = {
+  naming?: NamingStyle
   id: string
   title: string
   created: string
@@ -409,8 +410,8 @@ function readTemperature(value: unknown): SavedTemperature {
   return { fingerprint: data.fingerprint, version: data.version, annual: data.annual, monthly: data.monthly }
 }
 
-function validateCreation({ id, title, created, seed, meshCells, params, mapping }: HeightmapWorld) {
-  if (!isCreationWorldId(id) || !isCreationTitle(title) ||
+function validateCreation({ naming, id, title, created, seed, meshCells, params, mapping }: HeightmapWorld) {
+  if ((naming !== undefined && !namingStyles.includes(naming)) || !isCreationWorldId(id) || !isCreationTitle(title) ||
     typeof created !== 'string' || !Number.isFinite(Date.parse(created)) ||
     !isCreationSeed(seed) ||
     !validCells(meshCells) || !isHeightmapParams(params) ||
@@ -451,6 +452,7 @@ async function worldFiles(world: HeightmapWorld) {
   const files = new Map<string, Blob>()
   const put = (path: string, value: unknown) => files.set(path, json(value))
   const dimensions = [heightmap.raster.width, heightmap.raster.height]
+  if (world.naming) put(namingPath, { naming: world.naming })
   put('world.yaml', {
     metadata: creationMetadata(id, title, created, [], creationRules.heightmapTag),
     seed: { seed }, planet_ids: [heightmapPlanet],
@@ -482,7 +484,7 @@ async function worldFiles(world: HeightmapWorld) {
     files.set(`maps/${heightmapPlanet}/terrain/exchange.png`, await thresholdElevationPng(heightmap, mapping))
   }
   if (heightmap.artwork) files.set(artworkPath, heightmap.artwork)
-  put(heightmapCreationPath, { converted: heightmap.converted, outline: heightmap.outline,
+  put(heightmapCreationPath, { naming: world.naming, converted: heightmap.converted, outline: heightmap.outline,
     artworkSha256: heightmap.artwork && await sha256(heightmap.artwork), version: 1, id, title, created, seed, meshCells, filename: heightmap.filename,
     sha256: heightmap.sha256, params, mapping, temperature: Boolean(temperature) })
   if (temperature) {
@@ -517,6 +519,12 @@ export async function readHeightmapSnapshot({ id, files, parse }: CreationSnapsh
     async () =>
       files.get(`maps/${heightmapPlanet}/terrain/exchange.png`) ??
       files.get(`maps/${heightmapPlanet}/elevation.png`))
+  if (data.naming !== undefined || files.has(namingPath)) {
+    const settings = await parse(namingPath)
+    if (!world.naming || settings?.naming !== world.naming || Object.keys(settings).length !== 1) {
+      throw new Error('Settlement naming does not match the snapshot')
+    }
+  }
   if (data.artworkSha256 !== undefined) {
     const artwork = files.get(artworkPath)
     if (!artwork || artwork.size > maxSourceBytes || await sha256(artwork) !== data.artworkSha256) {
@@ -542,7 +550,7 @@ export async function readHeightmapWorldParts(id: string, value: unknown,
     readElevation && mapping.mode === 'threshold' ? readElevation() : undefined,
   ])
   if (mapping.mode === 'threshold' && readElevation && !elevation) throw new Error('Derived elevation raster is missing')
-  const world: HeightmapWorld = { id, title: data.title, created: data.created, seed: data.seed, meshCells: data.meshCells,
+  const world: HeightmapWorld = { id, naming: data.naming, title: data.title, created: data.created, seed: data.seed, meshCells: data.meshCells,
     params: data.params, mapping, heightmap: await readHeightmapInput(original, data.filename), elevation, temperature }
   if (data.outline === 'dark' || data.outline === 'light') world.heightmap.outline = data.outline
   if (data.converted === 'jpeg' || data.converted === 'rgb') world.heightmap.converted = data.converted

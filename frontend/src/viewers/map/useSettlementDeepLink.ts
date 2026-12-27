@@ -100,12 +100,16 @@ export default function useSettlementDeepLink({
     }
   }, [settlementDoc, settlementsReady, settlementParam, scopeKey, setSearchParams])
 
-  const selectSettlement = useCallback((record: SettlementRecord | null) => {
+  const selectSettlement = useCallback((record: SettlementRecord | null, locate = false) => {
     setSelectedSettlement(record)
     const nextKey = record ? settlementUrlKey(record.id) : null
+    if (record && locate) {
+      enableSettlementLayerRef.current()
+      setFocusPoint({ id: record.id, lon: record.lon, lat: record.lat })
+    }
     if (nextKey === settlementParam) return
-    if (record) skipFocusRef.current = true
-    else setFocusPoint(null)
+    skipFocusRef.current = Boolean(record)
+    if (!record) setFocusPoint(null)
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous)
       if (nextKey) next.set('settlement', nextKey)

@@ -19,7 +19,7 @@ import { MapImageError } from '../viewers/packs/elevationRaster'
 import { isBinaryOutline, outlineRaster, prepareOutline, exportHeightmapWorld, heightmapDiagnostics, isHeightmapMapping, isHeightmapParams,
   rangeMapping, readHeightmapInput, thresholdSeaLevel, type HeightmapInput,
   type HeightmapMapping } from '../projects/heightmapWorld'
-import { creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, randomSeed,
+import { namingStyles, type NamingStyle, creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, randomSeed,
   defaultHeightmapCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
 import { projectsKey, worldOverviewPath } from '../projects/projectStore'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
@@ -40,6 +40,7 @@ export default function NewWorldPage() {
   const [fallbackId] = useState(() => `world-${crypto.randomUUID().slice(0, 8)}`)
   const [idOverride, setIdOverride] = useState<string>()
   const id = idOverride ?? suggestCreationId(name, fallbackId)
+  const [naming, setNaming] = useState<NamingStyle>('regional')
   const [seed, setSeed] = useState(randomSeed)
   const [gridEdits, setGridEdits] = useState<Record<string, string>>({})
   const gridKey = starter ? 'template/' + templates.selected?.id : 'heightmap'
@@ -90,11 +91,11 @@ export default function NewWorldPage() {
     if (!changes) throw new Error(t('creation.planet.invalid'))
     if (starter) {
       if (!templates.selected) throw new Error(t('creation.starter.unavailable'))
-      return api.saveStarterWorld({ id, title, template: templates.selected.id, seed, num_cells: cells,
+      return api.saveStarterWorld({ id, title, naming, template: templates.selected.id, seed, num_cells: cells,
         ...(templates.material && { plate_algorithm: 'material' }), parameters: changes })
     }
     if (!input) throw new Error('No heightmap selected')
-    const archive = await exportHeightmapWorld({ id, title, created: new Date().toISOString(),
+    const archive = await exportHeightmapWorld({ id, title, naming, created: new Date().toISOString(),
       seed, meshCells: cells, params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? params.tiltDeg,
         rotationDays: changes[rotation] ?? params.rotationDays }, mapping,
       heightmap: mask ? await prepareOutline(input, mask, darkLand) : input })
@@ -144,6 +145,13 @@ export default function NewWorldPage() {
       <p className="mt-1">{t('creation.idHelp', { max: creationRules.idMaxLength })}</p>
     </details>
     {!isCreationWorldId(id) && <p role="alert" className="text-sm text-red-300">{t('creation.idError')}</p>}
+    <label className="flex min-w-0 flex-col gap-1 text-sm text-gray-200">
+      {t('creation.naming.label')}
+      <select className={field} value={naming} data-testid="settlement-naming"
+        onChange={event => setNaming(event.currentTarget.value as NamingStyle)}>
+        {namingStyles.map(style => <option key={style} value={style}>{t(`creation.naming.${style}`)}</option>)}
+      </select>
+    </label>
     {defaultCells !== undefined && <CreationGridFields value={grid} className={field}
       onChange={value => setGridEdits(previous => ({ ...previous, [gridKey]: value }))}
       seed={seed} setSeed={setSeed} profile={precision} imported={!starter} />}

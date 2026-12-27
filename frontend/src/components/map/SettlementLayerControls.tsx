@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import type { SettlementTier } from '../../api/settlements'
+import { useMemo, useState } from 'react'
+import { findSettlements, settlementDisplayName, settlementUrlKey, type SettlementRecord, type SettlementTier } from '../../api/settlements'
 import {
   SETTLEMENT_FUNCTION_COLORS,
   SETTLEMENT_FUNCTION_ORDER,
@@ -8,7 +9,17 @@ import {
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 
 /** Layer-panel controls for the settlements feature row. */
-export default function SettlementLayerControls({ disabled = false }: { disabled?: boolean }) {
+export default function SettlementLayerControls({ disabled = false, records, onLocate }: {
+  disabled?: boolean
+  records?: SettlementRecord[]
+  onLocate?: (record: SettlementRecord) => void
+}) {
+  const [query, setQuery] = useState('')
+  const results = useMemo(() => findSettlements(records ?? [], query), [records, query])
+  function locate(record: SettlementRecord) {
+    onLocate?.(record)
+    setQuery('')
+  }
   const { t } = useTranslation('map')
   const minTier = useMapDisplaySettings((state) => state.settlementMinTier)
   const setMinTier = useMapDisplaySettings((state) => state.setSettlementMinTier)
@@ -18,6 +29,31 @@ export default function SettlementLayerControls({ disabled = false }: { disabled
   const setLabels = useMapDisplaySettings((state) => state.setSettlementLabels)
   return (
     <div className="space-y-1.5" data-testid="settlement-layer-controls" data-tutorial-anchor="settlementControls">
+      {onLocate && records && records.length > 0 && <div className="space-y-1">
+        <input type="search" disabled={disabled} value={query} data-testid="settlement-search"
+          className="w-full min-w-0 rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-gray-200 focus:border-neon-cyan"
+          placeholder={t('settlement.search')} aria-label={t('settlement.search')}
+          onChange={e => setQuery(e.target.value)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return
+            if (event.key === 'Escape') setQuery('')
+            if (event.key === 'Enter' && results.length) {
+              event.preventDefault()
+              locate(results[0])
+            }
+          }} />
+        {query.trim() && <div className="max-h-48 overflow-auto text-xs" data-testid="settlement-matches">
+          {!results.length && <p role="status" className="text-space-muted">{t('settlement.noMatches')}</p>}
+          {results.map(record => <button key={record.id} type="button" disabled={disabled}
+            onClick={() => locate(record)}
+            className="flex min-h-9 w-full items-center gap-1 rounded px-1 text-left text-gray-200 hover:bg-space-surface hover:text-neon-cyan lg:min-h-7">
+            <span className="min-w-0 flex-1 truncate">
+              {settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))}
+            </span>
+            <span className="text-space-muted">{t(`settlement.tierLabel.${record.tier}`)} · {settlementUrlKey(record.id)}</span>
+          </button>)}
+        </div>}
+      </div>}
       <select
         value={minTier}
         disabled={disabled}

@@ -32,6 +32,18 @@ def creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClien
     return TestClient(api), tmp_path
 
 
+def test_naming_option(creation: tuple[TestClient, Path]) -> None:
+    client, root = creation
+    assert client.post("/api/worlds", json={"name": "a", "naming": "bad"}).status_code == 422
+    created = client.post("/api/worlds", json={"name": "named", "naming": "syllabic"})
+    assert created.is_success, created.text
+    result = CliRunner().invoke(app, ["init", "named", "--naming", "syllabic"])
+    assert result.exit_code == 0, result.stdout
+    for source in ("cli", "api"):
+        path = root / source / "named/layers/civilization/input/settlement_config.yaml"
+        assert yaml.safe_load(path.read_text(encoding="utf-8"))["naming"] == "syllabic"
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_creation_contract(case: dict[str, Any], creation: tuple[TestClient, Path]) -> None:
     client, root = creation

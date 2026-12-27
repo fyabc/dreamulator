@@ -1286,6 +1286,7 @@ def test_export_map_data_ships_climate_truth_and_td_source(
         "monthly_fields": ["p_monthly", "t_monthly"],
         "yearly": False,
         "settlements": True,
+        "naming_regions": False,
     }
     assert (planet_out / "climate_monthly.msgpack").is_file()
     assert (planet_out / "truth.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"

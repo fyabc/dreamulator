@@ -1,5 +1,6 @@
 /** Derived settlement document (G4 phase 1A, settlements-v2). */
 
+import type { NamingStyle } from '../projects/worldCreation'
 import { entityUrlKey } from './entityId'
 
 export type SettlementTier = 'hamlet' | 'village' | 'town' | 'city' | 'metropolis'
@@ -50,6 +51,10 @@ export interface SettlementRecord {
   cell_lat: number
   site: SettlementSite
   name?: string | null
+  naming_center_id?: string | null
+  naming_port_count?: number | null
+  name_basis?: 'stem' | 'village' | 'ocean' | 'lake' | 'river' | 'port' | 'syllables' | null
+  name_source?: NamingStyle | 'provided' | null
   note?: string | null
   locked?: boolean
   tier: SettlementTier
@@ -76,8 +81,24 @@ export interface SettlementSummary {
   violations: number
 }
 
+export type NamingTrait = 'land' | 'mountain' | 'dry' | 'maritime'
+
+export interface NamingRegion {
+  origin_trait?: NamingTrait | null
+  local_trait?: NamingTrait | null
+  origin_population?: number | null
+  relative_influence?: number | null
+  center_id: string
+  origin_id: string
+  coastal_contact_id?: string | null
+  tradition: 'fjord' | 'valley' | 'reef' | 'steppe' | 'grove' | 'han'
+  endings: string[]
+  cell_ids: number[]
+}
+
 export interface SettlementDocument {
   schema: 'settlements-v2'
+  naming?: { style: NamingStyle; version: number; seed: number; regions?: NamingRegion[] } | null
   planet: { id: string; name: string }
   algorithm: { name: string; version: number }
   config: Record<string, unknown>
@@ -91,7 +112,24 @@ export function settlementUrlKey(id: string): string {
   return entityUrlKey(id)
 }
 
-/** Display label: author name when set, otherwise tier label + URL key. */
+/** Search the whole document, including sites hidden at the current zoom. */
+export function findSettlements(records: SettlementRecord[], input: string, limit = 6) {
+  const query = input.trim().toLowerCase()
+  if (!query) return []
+  const hits = []
+  for (const record of records) {
+    const name = record.name?.toLowerCase() ?? ''
+    const key = settlementUrlKey(record.id)
+    const rank = name === query || key === query || record.id === query ? 0
+      : name.startsWith(query) || key.startsWith(query) ? 1
+        : name.includes(query) || key.includes(query) ? 2 : -1
+    if (rank >= 0) hits.push({ record, rank })
+  }
+  return hits.sort((a, b) => a.rank - b.rank || b.record.population - a.record.population ||
+    a.record.id.localeCompare(b.record.id)).slice(0, limit).map(hit => hit.record)
+}
+
+/** Display label: supplied or generated name when set, otherwise tier label + URL key. */
 export function settlementDisplayName(
   record: Pick<SettlementRecord, 'id' | 'name' | 'tier'>,
   tierLabel: (tier: SettlementTier) => string,

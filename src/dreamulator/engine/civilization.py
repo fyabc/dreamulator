@@ -415,6 +415,7 @@ class CivilizationEngine(BaseEngine):
                 mesh,
                 planet_id or "unknown",
                 planet_name or "unknown",
+                seed=self.seed,
                 config=settlement_config,
                 overrides=settlement_overrides,
                 config_source=config_source,
