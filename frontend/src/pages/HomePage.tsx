@@ -7,13 +7,16 @@ import { isStaticMode } from '../api/mode'
 import { api } from '../api/client'
 import AtlasIcon from '../components/AtlasIcon'
 import HomeEarth from '../components/HomeEarth'
+import { worldMapPath } from '../projects/worldRoutes'
 import { loadLastWorld } from '../utils/lastWorld'
 
 export default function HomePage() {
   const { t } = useTranslation('common')
   const staticMode = isStaticMode()
   const lastWorld = staticMode ? null : loadLastWorld()
-  const { data: worlds } = useQuery({ queryKey: ['worlds'], queryFn: api.listWorlds, enabled: !!lastWorld })
+  const { data: worlds } = useQuery({ queryKey: ['worlds'], queryFn: api.listWorlds, retry: false })
+
+  const example = worlds?.includes('demo') ? worldMapPath('demo') : '/worlds'
 
   return (
     <div className="atlas-home flex min-h-[calc(100svh-3.5rem)] flex-col bg-space-bg md:min-h-screen">
@@ -25,12 +28,17 @@ export default function HomePage() {
           </h1>
           <p>{t(staticMode ? 'home.atlas.staticIntro' : 'home.atlas.localIntro')}</p>
           <div className="atlas-hero-actions">
-            <Link to="/new-world" className="atlas-primary" data-testid="start-create">
-              {t('worlds:action.newWorld')} <AtlasIcon name="arrow" />
+            <Link to={example} className="atlas-primary" data-testid="start-explore">
+              {t(example === '/worlds' ? 'worlds:title.list' : 'worlds:start.explore')} <AtlasIcon name="arrow" />
             </Link>
-            <Link to="/worlds" className="atlas-text-action" data-testid="start-explore">
-              {t('worlds:start.explore')} <AtlasIcon name="arrow" />
+            <Link to="/new-world?start=template" className="atlas-text-action" data-testid="start-create">
+              {t('worlds:start.generate')} <AtlasIcon name="arrow" />
             </Link>
+            <Link to="/new-world?start=heightmap" className="atlas-text-action">
+              {t('worlds:start.drawing')} <AtlasIcon name="arrow" />
+            </Link>
+          </div>
+          <div className="mt-2">
             <TutorialEntry />
           </div>
         </div>

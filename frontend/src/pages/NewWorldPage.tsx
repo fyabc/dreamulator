@@ -15,7 +15,8 @@ import ElevationAdvice from '../components/import/ElevationAdvice'
 import CreationRaster from '../components/map/CreationRaster'
 import { EARTH_PARAMS } from '../playground/temperatureDraft'
 import { CreationGridFields } from '../components/world/WorldGridFields'
-import { exportHeightmapWorld, heightmapDiagnostics, isHeightmapMapping, isHeightmapParams,
+import { MapImageError } from '../viewers/packs/elevationRaster'
+import { isBinaryOutline, outlineRaster, prepareOutline, exportHeightmapWorld, heightmapDiagnostics, isHeightmapMapping, isHeightmapParams,
   rangeMapping, readHeightmapInput, thresholdSeaLevel, type HeightmapInput,
   type HeightmapMapping } from '../projects/heightmapWorld'
 import { creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, randomSeed,
@@ -56,7 +57,9 @@ export default function NewWorldPage() {
     change={next => setPlanetEdits(previous => ({ ...previous, [gridKey]: next }))} />
   const [params, setParams] = useState(EARTH_PARAMS)
   const [input, setInput] = useState<HeightmapInput>()
-  const [mappingMode, setMappingMode] = useState<'range' | 'threshold'>('range')
+  const [mappingMode, setMappingMode] = useState<'range' | 'threshold' | 'outline'>('range')
+  const [darkLand, setDarkLand] = useState(false)
+  const [landM, setLandM] = useState(100)
   const [threshold, setThreshold] = useState<Extract<HeightmapMapping, { mode: 'threshold' }>>(() => ({
     mode: 'threshold', sea_level: 0, max_m: EARTH_PARAMS.elevMaxM, seafloor_m: -3800, curve: 'linear', gamma: 1 }))
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -72,10 +75,15 @@ export default function NewWorldPage() {
       ![meta.sea_level_m, meta.elevation_min_m, meta.elevation_max_m].every(Number.isFinite) ||
       !(meta.elevation_min_m < meta.elevation_max_m)) throw new Error('Invalid sample heightmap metadata')
     return { loaded, mapping: { elevMinM: meta.elevation_min_m, elevMaxM: meta.elevation_max_m, seaLevelM: meta.sea_level_m } }
+  }, onMutate: () => {
+    setInput(undefined)
+    save.reset()
   }, onSuccess: ({ loaded, mapping }) => {
+    setMappingMode(!mapping && isBinaryOutline(loaded) ? 'outline' : 'range')
+    setDarkLand(false)
+    setParams({ ...EARTH_PARAMS, ...mapping })
     setInput(loaded)
     setThreshold(previous => ({ ...previous, sea_level: thresholdSeaLevel(loaded) }))
-    if (mapping) setParams(previous => ({ ...previous, ...mapping }))
   } })
   const save = useMutation({ mutationFn: async () => {
     const title = trimTitle(name)
@@ -87,8 +95,9 @@ export default function NewWorldPage() {
     }
     if (!input) throw new Error('No heightmap selected')
     const archive = await exportHeightmapWorld({ id, title, created: new Date().toISOString(),
-      seed, meshCells: cells, params: { ...params, tiltDeg: changes[tilt] ?? params.tiltDeg,
-        rotationDays: changes[rotation] ?? params.rotationDays }, mapping, heightmap: input })
+      seed, meshCells: cells, params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? params.tiltDeg,
+        rotationDays: changes[rotation] ?? params.rotationDays }, mapping,
+      heightmap: mask ? await prepareOutline(input, mask, darkLand) : input })
     return api.saveHeightmapWorld(id, title, archive)
   }, onSuccess: async ({ id: savedId }) => {
     await Promise.all([query.invalidateQueries({ queryKey: projectsKey }), query.invalidateQueries({ queryKey: ['worlds'] })])
@@ -98,16 +107,25 @@ export default function NewWorldPage() {
   const busy = select.isPending || save.isPending
   const paramsValid = isHeightmapParams(params)
   const rangeMap = useMemo(() => rangeMapping(params), [params.elevMinM, params.elevMaxM, params.seaLevelM])
-  const mapping: HeightmapMapping = mappingMode === 'range' ? rangeMap : threshold
-  const mappingValid = isHeightmapMapping(mapping)
-  const mappingAdvice = useMemo(() => (input && mappingValid ? heightmapDiagnostics(input, mapping) : []),
-    [input, mapping, mappingValid])
+  const outline = mappingMode === 'outline'
+  const mask = useMemo(() => outline && input ? outlineRaster(input, darkLand) : undefined, [outline, input, darkLand])
+  const preview = useMemo(() => input && mask ? { ...input, raster: mask } : input, [input, mask])
+  const mapping = useMemo<HeightmapMapping>(() => {
+    if (outline) return { mode: 'range', min_m: threshold.seafloor_m, max_m: landM, sea_level_m: 0 }
+    return mappingMode === 'range' ? rangeMap : threshold
+  }, [outline, landM, threshold, mappingMode, rangeMap])
+  const mappingValid = isHeightmapMapping(mapping) && (!outline || (landM > 0 && threshold.seafloor_m < 0))
+  const mappingAdvice = useMemo(() => {
+    if (!preview || !mappingValid) return []
+    const advice = heightmapDiagnostics(preview, mapping)
+    return outline ? advice.filter(item => item.code === 'range_all_sea' || item.code === 'range_all_land') : advice
+  }, [preview, mapping, mappingValid, outline])
   const canSave = !!(isCreationTitle(name) && isCreationWorldId(id) &&
     changes && isCreationSeed(seed) && validCells(cells) && !precisionError(precision, cells, isStaticMode()) &&
-    (starter ? templates.selected : input && paramsValid && mappingValid)) && !busy
+    (starter ? templates.selected : input && (outline ? !mappingAdvice.length : paramsValid) && mappingValid)) && !busy
   const thresholdLevels = input ? (input.raster.depth === 8 ? 255 : 65535) : 255
-  const changeMode = (next: 'range' | 'threshold') => {
-    if (next === 'threshold') setThreshold(previous => ({ ...previous, max_m: params.elevMaxM }))
+  const changeMode = (next: typeof mappingMode) => {
+    if (next === 'threshold' && params.elevMaxM > 0) setThreshold(previous => ({ ...previous, max_m: params.elevMaxM }))
     setMappingMode(next)
   }
   const conflict = (save.error instanceof ApiError && save.error.status === 409) ||
@@ -140,7 +158,7 @@ export default function NewWorldPage() {
       {t(save.isPending ? 'worldData.saving' : 'creation.save')}
     </button>
     {save.isError && <p role="alert" className="break-words text-sm text-red-300">
-      {conflict ? t('creation.idConflict') : `${t(starter ? 'creation.starter.saveError' : 'creation.saveError')} ${save.error.message}`}
+      {save.error instanceof MapImageError ? t(`creation.issue.${save.error.reason}`) : conflict ? t('creation.idConflict') : `${t(starter ? 'creation.starter.saveError' : 'creation.saveError')} ${save.error.message}`}
     </p>}
   </>
 
@@ -188,70 +206,97 @@ export default function NewWorldPage() {
           <p className="text-sm text-gray-400">{t('creation.fileHelp')}</p>
           {select.isPending && <p role="status" className="text-sm">{t('creation.reading')}</p>}
           {select.isError && <p role="alert" className="text-sm text-red-300">{select.variables === 'earth'
-            ? t('creation.earthSampleError') : `${t('creation.fileError')} ${select.error.message}`}</p>}
+            ? t('creation.earthSampleError') : select.error instanceof MapImageError ? t(`creation.issue.${select.error.reason}`) : t('creation.fileError')}</p>}
           {input && <p className="break-all text-sm text-neon-cyan">{input.filename}</p>}
-          {input?.converted && <p role="status" className="text-sm text-amber-300">{t('creation.convertedFromJpeg')}</p>}
-          <fieldset className="space-y-1 text-sm text-gray-200">
-            <legend className="mb-1">{t('creation.mapping')}</legend>
-            <label className="flex items-start gap-2">
-              <input type="radio" name="mapping-mode" className="mt-1 accent-neon-cyan" checked={mappingMode === 'range'}
-                onChange={() => changeMode('range')} />
-              <span><span className="block">{t('creation.mappingRange')}</span>
-                <span className="block text-xs text-space-muted">{t('creation.mappingRangeHelp')}</span></span>
-            </label>
-            <label className="flex items-start gap-2">
-              <input type="radio" name="mapping-mode" className="mt-1 accent-neon-cyan" checked={mappingMode === 'threshold'}
-                onChange={() => changeMode('threshold')} />
-              <span><span className="block">{t('creation.mappingThreshold')}</span>
-                <span className="block text-xs text-space-muted">{t('creation.mappingThresholdHelp')}</span></span>
-            </label>
-          </fieldset>
-          {input && mappingValid && <ElevationAdvice diagnostics={mappingAdvice} />}
-          {mappingMode === 'range' ? importFields.map(key => <label key={key} className="flex min-w-0 flex-col gap-1 text-sm text-gray-200">{t(`creation.${key}`)}
-            <input className={field} type="number" step="any" value={Number.isFinite(params[key]) ? params[key] : ''}
-              onChange={event => {
-                const value = event.currentTarget.valueAsNumber
-                setParams(previous => ({ ...previous, [key]: value }))
-              }} />
-          </label>) : <>
-            <MappingField label={t('creation.seaThreshold')} note={t('creation.seaThresholdGrey', { levels: thresholdLevels })}
-              help={t('creation.seaThresholdHelp')} step={1} min={0} max={thresholdLevels - 1}
-              value={Math.round(threshold.sea_level * thresholdLevels)}
-              onChange={grey => setThreshold(previous => ({ ...previous, sea_level: Number.isFinite(grey)
-                ? Math.min(thresholdLevels - 1, Math.max(0, Math.round(grey))) / thresholdLevels : Number.NaN }))} />
-            <MappingField label={t('creation.elevMaxM')} help={t('creation.thresholdMaxHelp')} value={threshold.max_m}
-              onChange={value => setThreshold(previous => ({ ...previous, max_m: value }))} />
-            <MappingField label={t('creation.seafloorM')} help={t('creation.seafloorHelp')} value={threshold.seafloor_m}
-              onChange={value => setThreshold(previous => ({ ...previous, seafloor_m: value }))} />
-            <button type="button" aria-expanded={showAdvanced}
-              className="inline-flex min-h-10 items-center gap-2 self-start rounded border border-space-border bg-space-panel px-3 py-1.5 text-sm text-gray-200 hover:border-neon-cyan hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan"
-              onClick={() => setShowAdvanced(shown => !shown)}>
-              {t('creation.advancedMapping')}
-              <span aria-hidden className="text-xs">{showAdvanced ? '▴' : '▾'}</span>
-            </button>
-            {showAdvanced && <div className="space-y-2 border-l border-space-border pl-3">
-              <label className="block text-sm text-gray-300" title={t('creation.curveHelp')}>{t('creation.curve')}
-                <select className="ml-2 rounded border border-space-border bg-space-surface px-2 py-0.5 text-sm" value={threshold.curve}
-                  title={t('creation.curveHelp')}
-                  onChange={event => {
-                    // Read the value before the updater runs: React may invoke it after
-                    // the synthetic event has been reset (currentTarget becomes null).
-                    const curve = event.currentTarget.value === 'gamma' ? 'gamma' : 'linear'
-                    setThreshold(previous => ({ ...previous, curve }))
-                  }}>
-                  <option value="linear">{t('creation.curveLinear')}</option>
-                  <option value="gamma">{t('creation.curveGamma')}</option>
-                </select>
+          {input?.converted === 'rgb' && <p role="status" className="text-sm text-space-muted">{t('creation.equalRGB')}</p>}
+          {input?.converted === 'jpeg' && <p role="status" className="text-sm text-amber-300">{t('creation.convertedFromJpeg')}</p>}
+          {input && <>
+            <fieldset className="space-y-1 text-sm text-gray-200">
+              <legend className="mb-1">{t('creation.mapping')}</legend>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="mapping-mode" className="mt-1 accent-neon-cyan" checked={outline}
+                  onChange={() => changeMode('outline')} />
+                <span>{t('creation.outline')}<span className="block text-xs text-space-muted">{t('creation.outlineHelp')}</span></span>
               </label>
-              {threshold.curve === 'gamma' && (
-                <MappingField label={t('creation.gamma')} help={t('creation.gammaHelp')} value={threshold.gamma}
-                  onChange={value => setThreshold(previous => ({ ...previous, gamma: value }))} />
-              )}
-            </div>}
+              <label className="flex items-start gap-2">
+                <input type="radio" name="mapping-mode" className="mt-1 accent-neon-cyan" checked={mappingMode === 'range'}
+                  onChange={() => changeMode('range')} />
+                <span><span className="block">{t('creation.mappingRange')}</span>
+                  <span className="block text-xs text-space-muted">{t('creation.mappingRangeHelp')}</span></span>
+              </label>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="mapping-mode" className="mt-1 accent-neon-cyan" checked={mappingMode === 'threshold'}
+                  onChange={() => changeMode('threshold')} />
+                <span><span className="block">{t('creation.mappingThreshold')}</span>
+                  <span className="block text-xs text-space-muted">{t('creation.mappingThresholdHelp')}</span></span>
+              </label>
+            </fieldset>
+            {mappingValid && (outline && mappingAdvice.length
+              ? <p role="alert" className="text-sm text-amber-300">{t('creation.noCoast')}</p>
+              : <ElevationAdvice diagnostics={mappingAdvice} />)}
+            {outline ? <>
+              <label className="flex items-center gap-2 text-sm text-neon-cyan">
+                <input type="checkbox" className="accent-neon-cyan" checked={darkLand}
+                  onChange={event => setDarkLand(event.currentTarget.checked)} />
+                {t('creation.invert')}
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <MappingField label={t('creation.landM')} value={landM} onChange={setLandM} />
+                <MappingField label={t('creation.seafloorM')} value={threshold.seafloor_m}
+                  onChange={value => setThreshold(previous => ({ ...previous, seafloor_m: value }))} />
+              </div>
+            </> : mappingMode === 'range' ? importFields.map(key => <label key={key} className="flex min-w-0 flex-col gap-1 text-sm text-gray-200">{t(`creation.${key}`)}
+              <input className={field} type="number" step="any" value={Number.isFinite(params[key]) ? params[key] : ''}
+                onChange={event => {
+                  const value = event.currentTarget.valueAsNumber
+                  setParams(previous => ({ ...previous, [key]: value }))
+                }} />
+            </label>) : <>
+              <MappingField label={t('creation.seaThreshold')} note={t('creation.seaThresholdGrey', { levels: thresholdLevels })}
+                help={t('creation.seaThresholdHelp')} step={1} min={0} max={thresholdLevels - 1}
+                value={Math.round(threshold.sea_level * thresholdLevels)}
+                onChange={grey => setThreshold(previous => ({ ...previous, sea_level: Number.isFinite(grey)
+                  ? Math.min(thresholdLevels - 1, Math.max(0, Math.round(grey))) / thresholdLevels : Number.NaN }))} />
+              <MappingField label={t('creation.elevMaxM')} help={t('creation.thresholdMaxHelp')} value={threshold.max_m}
+                onChange={value => setThreshold(previous => ({ ...previous, max_m: value }))} />
+              <MappingField label={t('creation.seafloorM')} help={t('creation.seafloorHelp')} value={threshold.seafloor_m}
+                onChange={value => setThreshold(previous => ({ ...previous, seafloor_m: value }))} />
+              <button type="button" aria-expanded={showAdvanced}
+                className="inline-flex min-h-10 items-center gap-2 self-start rounded border border-space-border bg-space-panel px-3 py-1.5 text-sm text-gray-200 hover:border-neon-cyan hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan"
+                onClick={() => setShowAdvanced(shown => !shown)}>
+                {t('creation.advancedMapping')}
+                <span aria-hidden className="text-xs">{showAdvanced ? '▴' : '▾'}</span>
+              </button>
+              {showAdvanced && <div className="space-y-2 border-l border-space-border pl-3">
+                <label className="block text-sm text-gray-300" title={t('creation.curveHelp')}>{t('creation.curve')}
+                  <select className="ml-2 rounded border border-space-border bg-space-surface px-2 py-0.5 text-sm" value={threshold.curve}
+                    title={t('creation.curveHelp')}
+                    onChange={event => {
+                      // Read the value before the updater runs: React may invoke it after
+                      // the synthetic event has been reset (currentTarget becomes null).
+                      const curve = event.currentTarget.value === 'gamma' ? 'gamma' : 'linear'
+                      setThreshold(previous => ({ ...previous, curve }))
+                    }}>
+                    <option value="linear">{t('creation.curveLinear')}</option>
+                    <option value="gamma">{t('creation.curveGamma')}</option>
+                  </select>
+                </label>
+                {threshold.curve === 'gamma' && (
+                  <MappingField label={t('creation.gamma')} help={t('creation.gammaHelp')} value={threshold.gamma}
+                    onChange={value => setThreshold(previous => ({ ...previous, gamma: value }))} />
+                )}
+              </div>}
+            </>}
+            {!mappingValid && <p role="alert" className="text-sm text-red-300">{t(outline ? 'creation.outlineError' : 'creation.mappingError')}</p>}
           </>}
-          {!mappingValid && <p role="alert" className="text-sm text-red-300">{t('creation.mappingError')}</p>}
         </div>
-        {input && mappingValid ? <CreationRaster input={input} mapping={mapping} />
+        {preview && mappingValid ? <div className="min-w-0 space-y-3">
+          <CreationRaster input={preview} mapping={mapping} />
+          {outline && <div className="space-y-1 rounded-lg border border-space-border bg-space-panel px-4 py-3 text-sm leading-6">
+            <p className="font-medium text-neon-cyan">{t(darkLand ? 'creation.darkLand' : 'creation.lightLand')}</p>
+            <p className="text-space-muted">{t('creation.flatWarning')}</p>
+          </div>}
+        </div>
           : <div className="world-empty-raster">
             <AtlasIcon name="terrainRefinement" className="size-10 text-neon-cyan" />
             <p>{t('creation.previewEmpty')}</p>
@@ -264,7 +309,7 @@ export default function NewWorldPage() {
             {identityFields}
           </div>
           {planetFields}
-          {!paramsValid && <p role="alert" className="text-sm text-red-300">{t('playground:error.params')}</p>}
+          {!outline && !paramsValid && <p role="alert" className="text-sm text-red-300">{t('playground:error.params')}</p>}
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-space-border pt-4">{saveFooter}</div>
       </fieldset>

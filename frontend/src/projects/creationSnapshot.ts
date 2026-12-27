@@ -3,7 +3,7 @@ import { isCreationWorldId } from './worldCreation'
 import { readTar, writeTar } from './worldDataArchive'
 
 const manifestPath = 'dreamulator-snapshot.json'
-const maxSnapshotBytes = maxSourceBytes + 6 * 2 ** 20
+export const maxSnapshotBytes = maxSourceBytes + 6 * 2 ** 20
 
 export const jsonBlob = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'application/json' })
 export const sha256 = async (blob: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',

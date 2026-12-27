@@ -46,6 +46,22 @@ def browser_creation_files(world: Path) -> dict[str, Path]:
     }
 
 
+def _validate_artwork(staged: Path, digest: object, dimensions: list[int]) -> str:
+    """The optional original drawing is kept separate from the single-channel engine input."""
+    name = f"{GEO_INPUT}/source-artwork.bin"
+    path = staged / name
+    if not path.is_file() or path.stat().st_size > 32 * 1024**2:
+        raise ValueError("Missing or oversized source artwork")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise ValueError("Source artwork checksum mismatch")
+    with Image.open(path, formats=["PNG", "JPEG"]) as image:
+        if list(image.size) != dimensions:
+            raise ValueError("Incorrect source artwork dimensions")
+        image.verify()
+    return name
+
+
 def validate_browser_creation(staged: Path, world_id: str) -> None:
     validate_creation_id(world_id)
     artifacts = browser_creation_files(staged)
@@ -84,12 +100,19 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
         expected.add(derived_file)
     if has_temperature:
         expected.update({f"{EXPERIMENT}/metadata.json", f"{EXPERIMENT}/temperature.json"})
+    artwork = None
+    if "artworkSha256" in manifest and source is not None:
+        artwork = _validate_artwork(
+            staged, manifest["artworkSha256"], source.provenance.source_resolution
+        )
+        expected.add(artwork)
     actual = {path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()}
     if actual != expected:
         raise ValueError("Unexpected content in new-world snapshot")
     for path in expected - {
         f"{EXPERIMENT}/temperature.json",
         original_path,
+        artwork,
         derived_path,
         legacy_derived_path,
     }:

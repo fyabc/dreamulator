@@ -30,8 +30,8 @@
     "backup": "The refined result is saved in the world. Return to World data to download a backup."
   },
   "hint": {
-    "source": "Upload your own global heightmap or load the Earth sample.",
-    "upload": "Choose a global heightmap, or select Use the Earth sample.",
+    "source": "Choose a land mask or heightmap, or start with the Earth sample.",
+    "upload": "Upload a global map or use the Earth sample. For a mask, check which color represents land.",
     "configure": "Check the elevations for pure black and white and the sea level. Name and save your world.",
     "configureBrowser": "Check the elevation range, name the world, and save it in this browser. The full pipeline build (astronomy, terrain, climate, ecology, and civilization) and terrain refinement run in this browser; climate branches and official branch management need the local app.",
     "parameters": "Open Edit parameters in the world's sidebar, then check the grid size under Terrain.",

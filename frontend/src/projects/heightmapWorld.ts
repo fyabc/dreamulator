@@ -1,6 +1,6 @@
 import { worldMapPath } from './worldRoutes'
 import { GRID_H, GRID_W, EARTH_PARAMS, isTemperatureParams, type PlanetParams } from '../playground/temperatureDraft'
-import { elevationPng, isJpegBytes, jpegToGrayscalePng, readElevationPng, type ElevationRaster } from '../viewers/packs/elevationRaster'
+import { elevationPng, isJpegBytes, jpegToGrayscalePng, readCreationPng, grayscalePng8, MapImageError, type ElevationRaster } from '../viewers/packs/elevationRaster'
 import { hasProjectHeightmap, maxSourceBytes, type LocalProject } from './elevationProject'
 import type { SavedClimateTrial } from '../api/climateTrials'
 import type { CatalogBody } from '../api/catalogAdapter'
@@ -10,13 +10,14 @@ import type { MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
 import { creationMetadata, creationRules, isCreationSeed, isCreationTitle, isCreationWorldId,
   trimTitle, validCells } from './worldCreation'
-import { jsonBlob as json, readCreationSnapshot, sha256, writeCreationSnapshot,
+import { maxSnapshotBytes, jsonBlob as json, readCreationSnapshot, sha256, writeCreationSnapshot,
   type CreationSnapshot } from './creationSnapshot'
 import { worldLayers } from './worldLayers'
 
 export const heightmapCreationPath = 'browser-creation.json'
 const experimentDir = 'layers/climate/derived/browser-temperature'
 const geologicalInput = 'layers/geological/input'
+const artworkPath = geologicalInput + '/source-artwork.bin'
 export const heightmapPlanet = 'planet_terra'
 const star = 'star_primary'
 
@@ -25,8 +26,10 @@ export type HeightmapInput = {
   filename: string
   sha256: string
   raster: ElevationRaster & { depth: 8 | 16 }
-  /** Set when the picked file was a JPEG and the retained original is its PNG conversion. */
-  converted?: 'jpeg'
+  converted?: 'jpeg' | 'rgb'
+  /** Unmodified upload, only if the simulation PNG differs from the file that was picked. */
+  artwork?: Blob
+  outline?: 'dark' | 'light'
 }
 export type SavedTemperature = {
   fingerprint: string
@@ -134,22 +137,44 @@ export function heightmapEbmSource(
 }
 
 export async function readHeightmapInput(blob: Blob, name: string): Promise<HeightmapInput> {
-  if (!blob.size || blob.size > maxSourceBytes) throw new Error('Unsupported heightmap file size')
+  if (!blob.size || blob.size > maxSourceBytes) throw new MapImageError('size')
   const filename = name.trim().slice(0, 200)
   if (!filename) throw new Error('Heightmap name is missing')
   const source = await normalizeHeightmapSource(blob, filename)
-  const raster = await readElevationPng(source.blob, 0, 65535, true)
-  if (raster.width !== 2 * raster.height || raster.width > 8192) throw new Error('Expected a 2:1 global heightmap')
-  return { original: source.blob, filename: source.filename, sha256: await sha256(source.blob), raster,
-    ...(source.convertedFromJpeg ? { converted: 'jpeg' as const } : {}) }
+  const { raster, png } = await readCreationPng(source.blob)
+  if (png.size > maxSourceBytes) throw new MapImageError('size')
+  const converted = source.convertedFromJpeg ? 'jpeg' : png !== blob ? 'rgb' : undefined
+  return { original: png, filename: source.filename, sha256: await sha256(png), raster,
+    ...(converted && { converted, artwork: blob }) }
 }
 
-/**
- * The browser heightmap pipeline consumes grayscale PNG bytes everywhere (archive,
- * rebuild, climate worker), so a JPEG from a chat app is decoded and re-encoded as an
- * 8-bit grayscale PNG.  The retained original is that PNG: it keeps every sample the
- * JPEG carried, and the provenance records that the source was a JPEG.
- */
+export function isBinaryOutline({ raster }: HeightmapInput) {
+  let black = false
+  let white = false
+  for (const value of raster.values) {
+    if (value === 0) black = true
+    else if (value === 65535) white = true
+    else return false
+  }
+  return black && white
+}
+
+/** Mid-grey splits antialiased ink from paper. Never infer relief from edge pixels. */
+export function outlineRaster(input: HeightmapInput, darkLand: boolean): HeightmapInput['raster'] {
+  const { width, height, values } = input.raster
+  const mask = new Float32Array(values.length)
+  for (let i = 0; i < mask.length; i++) mask[i] = (values[i] < 32768) === darkLand ? 65535 : 0
+  return { width, height, values: mask, depth: 8 }
+}
+
+export async function prepareOutline(input: HeightmapInput, raster: HeightmapInput['raster'], darkLand: boolean): Promise<HeightmapInput> {
+  const samples = new Uint8Array(raster.values.length)
+  for (let i = 0; i < samples.length; i++) samples[i] = raster.values[i] ? 255 : 0
+  const original = await grayscalePng8(raster.width, raster.height, samples)
+  return { ...input, raster, original, sha256: await sha256(original),
+    artwork: input.artwork ?? input.original, outline: darkLand ? 'dark' : 'light' }
+}
+
 async function normalizeHeightmapSource(blob: Blob, filename: string) {
   if (!isJpegBytes(new Uint8Array(await blob.slice(0, 3).arrayBuffer()))) {
     return { blob, filename, convertedFromJpeg: false }
@@ -446,7 +471,8 @@ async function worldFiles(world: HeightmapWorld) {
   put(`${geologicalInput}/elevation_imports.yaml`, { [heightmapPlanet]: { sha256: heightmap.sha256, provenance: {
     source_format: `png-${heightmap.raster.depth}bit`, source_filename: heightmap.filename, source_resolution: dimensions,
     output_resolution: dimensions, mapping, imported_at: created,
-    ...(heightmap.converted ? { notes: 'source JPEG converted to an 8-bit grayscale PNG on import' } : {}),
+    ...(heightmap.outline ? { notes: 'Hand-drawn outline with assumed uniform land and sea heights' }
+      : heightmap.converted ? { notes: 'Converted ' + heightmap.converted + ' to grayscale PNG' } : {}),
   } } })
   files.set(`${geologicalInput}/elevation_sources/${heightmap.sha256}.bin`, heightmap.original)
   put(`maps/${heightmapPlanet}/map.yaml`, { planet_id: heightmapPlanet, projection: 'equirectangular',
@@ -455,7 +481,9 @@ async function worldFiles(world: HeightmapWorld) {
   if (mapping.mode === 'threshold') {
     files.set(`maps/${heightmapPlanet}/terrain/exchange.png`, await thresholdElevationPng(heightmap, mapping))
   }
-  put(heightmapCreationPath, { version: 1, id, title, created, seed, meshCells, filename: heightmap.filename,
+  if (heightmap.artwork) files.set(artworkPath, heightmap.artwork)
+  put(heightmapCreationPath, { converted: heightmap.converted, outline: heightmap.outline,
+    artworkSha256: heightmap.artwork && await sha256(heightmap.artwork), version: 1, id, title, created, seed, meshCells, filename: heightmap.filename,
     sha256: heightmap.sha256, params, mapping, temperature: Boolean(temperature) })
   if (temperature) {
     put(`${experimentDir}/metadata.json`, { model: 'browser-temperature', version: temperature.version,
@@ -467,7 +495,11 @@ async function worldFiles(world: HeightmapWorld) {
 }
 
 export async function exportHeightmapWorld(world: HeightmapWorld): Promise<Blob> {
-  return writeCreationSnapshot(world.id, await worldFiles(world))
+  const files = await worldFiles(world)
+  // The local importer and browser both bound the uncompressed creation archive at 38 MiB.
+  const bytes = [...files.values()].reduce((sum, file) => sum + file.size, 0)
+  if (bytes + 32 * 1024 > maxSnapshotBytes) throw new MapImageError('archive')
+  return writeCreationSnapshot(world.id, files)
 }
 
 export async function importHeightmapWorld(blob: Blob): Promise<HeightmapWorld> {
@@ -476,7 +508,7 @@ export async function importHeightmapWorld(blob: Blob): Promise<HeightmapWorld> 
 
 export async function readHeightmapSnapshot({ id, files, parse }: CreationSnapshot): Promise<HeightmapWorld> {
   const data = await parse(heightmapCreationPath)
-  return readHeightmapWorldParts(id, data,
+  const world = await readHeightmapWorldParts(id, data,
     async () => {
       const original = files.get(`${geologicalInput}/elevation_sources/${data?.sha256}.bin`)
       if (!original) throw new Error('Original heightmap is missing')
@@ -485,13 +517,21 @@ export async function readHeightmapSnapshot({ id, files, parse }: CreationSnapsh
     async () =>
       files.get(`maps/${heightmapPlanet}/terrain/exchange.png`) ??
       files.get(`maps/${heightmapPlanet}/elevation.png`))
+  if (data.artworkSha256 !== undefined) {
+    const artwork = files.get(artworkPath)
+    if (!artwork || artwork.size > maxSourceBytes || await sha256(artwork) !== data.artworkSha256) {
+      throw new Error('Original artwork does not match the snapshot')
+    }
+    world.heightmap.artwork = artwork
+  }
+  return world
 }
 
 export async function readHeightmapWorldParts(id: string, value: unknown,
   readOriginal: () => Promise<Blob>, readResult: () => Promise<unknown>,
   readElevation?: () => Promise<Blob | undefined>) {
   const data = value as (Omit<HeightmapWorld, 'heightmap' | 'temperature' | 'mapping' | 'elevation'> & {
-    version: number; filename: string; sha256: string; temperature: boolean; mapping?: unknown
+    version: number; filename: string; sha256: string; temperature: boolean; mapping?: unknown; outline?: unknown; converted?: unknown
   }) | null
   if (data?.id !== id || data.version !== 1 || typeof data.filename !== 'string' || typeof data.temperature !== 'boolean' ||
     typeof data.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(data.sha256)) throw new Error('Unsupported heightmap world snapshot')
@@ -504,6 +544,8 @@ export async function readHeightmapWorldParts(id: string, value: unknown,
   if (mapping.mode === 'threshold' && readElevation && !elevation) throw new Error('Derived elevation raster is missing')
   const world: HeightmapWorld = { id, title: data.title, created: data.created, seed: data.seed, meshCells: data.meshCells,
     params: data.params, mapping, heightmap: await readHeightmapInput(original, data.filename), elevation, temperature }
+  if (data.outline === 'dark' || data.outline === 'light') world.heightmap.outline = data.outline
+  if (data.converted === 'jpeg' || data.converted === 'rgb') world.heightmap.converted = data.converted
   validateCreation(world)
   if (world.heightmap.sha256 !== data.sha256 || (world.temperature &&
     world.temperature.fingerprint !== await temperatureInputFingerprint(world.heightmap, world.params, world.mapping))) {

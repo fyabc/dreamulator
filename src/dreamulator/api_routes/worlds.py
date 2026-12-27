@@ -235,7 +235,8 @@ def create_world_from_heightmap(
                 archive,
                 _manager.worlds_dir,
                 max_bytes=MAX_CREATION_BYTES,
-                max_files=10,
+                # Eight core files, optional drawing, threshold raster and two trial files.
+                max_files=12,
                 validate=validate_browser_creation,
             )
         except FileExistsError as error:

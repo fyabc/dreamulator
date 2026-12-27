@@ -63,7 +63,7 @@ export default function CreationRaster({ input, mapping, temperature, width = 72
         : <><span>{t('creation.imageSize', { width: input.raster.width, height: input.raster.height, depth: input.raster.depth })}</span>
           <span>{stats
             ? t('creation.terrainStats', { min: number(stats.minM), max: number(stats.maxM),
-              land: Math.round(stats.landShare * 100), sea: number(seaLevelM) })
+              land: Math.round(stats.landShare * 100), water: 100 - Math.round(stats.landShare * 100), sea: number(seaLevelM) })
             : t('creation.seaDatum', { value: seaLevelM })}</span></>}
     </figcaption>
   </figure>

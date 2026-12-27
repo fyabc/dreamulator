@@ -21,9 +21,9 @@
     "pickHeightmap": "Choose a heightmap",
     "haveBackup": "Already have a backup?",
     "choose": "Choose a starting point. Both options support climate, ecology and civilization.",
-    "steps": "Choose a heightmap, check its elevations and coastlines, then save your world.",
+    "steps": "Upload a north-up world map, check the coast and elevations, then save and build from the overview.",
     "hasHeightmap": "Start with a global heightmap",
-    "hasHeightmapHelp": "Keep your coastlines. Upload a global heightmap or start with the Earth sample.",
+    "hasHeightmapHelp": "Import a black-and-white land mask or a grayscale heightmap, or try the Earth sample.",
     "fromScratch": "I want to start from scratch",
     "fromScratchHelp": "Choose a template and seed, then adjust planetary settings to generate continents and oceans.",
     "changeStart": "Choose a different starting point",
@@ -52,15 +52,15 @@
       "savedLocalHelp": "Import a global heightmap, or use World Build above to generate a map.",
       "importHeightmap": "Import a global heightmap for this world"
     },
-    "selectFile": "Global heightmap",
+    "selectFile": "Land mask or heightmap",
     "chooseFile": "Choose a file",
     "replaceFile": "Replace image",
     "earthSample": "Use the Earth sample",
     "earthSampleError": "Could not load the Earth sample. Try again or upload your own global heightmap.",
-    "fileHelp": "Use a non-interlaced 8- or 16-bit grayscale PNG (preferred) or a JPG. A JPG is converted to an 8-bit grayscale PNG before import; JPEG compression is lossy, so coastlines come out softer. The image must be 2:1, north-up and equirectangular. TIFF and other formats are still available in the local map importer.",
+    "fileHelp": "Use a 2:1 equirectangular world map up to 8192 × 4096 and 32 MiB. Use a non-interlaced 8- or 16-bit grayscale or monochrome RGB PNG. JPG conversion may blur the coast.",
     "convertedFromJpeg": "Converted the JPG to an 8-bit grayscale PNG (JPEG is lossy, so precision is below PNG).",
     "reading": "Reading the original elevation…",
-    "fileError": "Could not read the file. Check the format and dimensions.",
+    "fileError": "Cannot read this file. Try exporting a non-interlaced grayscale PNG.",
     "elevMinM": "Elevation at pure black (m)",
     "elevMaxM": "Elevation at pure white (m)",
     "seaLevelM": "Sea level (m)",
@@ -83,10 +83,10 @@
     "gamma": "Gamma exponent",
     "gammaHelp": "Above 1 the low land rises gently and the high land steeply; 1 is the same as linear.",
     "mappingError": "Enter valid mapping values: the threshold between 0 and full scale, the white height above 0, and the sea floor below 0.",
-    "previewEmpty": "Choose a heightmap to check its coastlines here.",
+    "previewEmpty": "Choose a file to check the coast and islands.",
     "imageSize": "Original {{width}} × {{height}} · {{depth}}-bit",
     "seaDatum": "Sea level {{value}} m",
-    "terrainStats": "Elevation {{min}} – {{max}} m · land {{land}}% · sea level {{sea}} m",
+    "terrainStats": "{{min}} to {{max}} m · Land {{land}}% · Water {{water}}% by pixel · Sea level {{sea}} m",
     "id": "World ID",
     "titleError": "Use 1 to {{max}} characters for the world name.",
     "idHelp": "Used in the URL and folder name. Up to {{max}} characters. Start with a lowercase letter or digit. Hyphens and underscores are also allowed.",
@@ -120,6 +120,25 @@
       "hours": "About {{value}} hours",
       "invalid": "Check the highlighted planet settings.",
       "scope": "Saving writes world inputs. Astronomy and terrain influence climate, ecology and civilization when you build. After creation, edit the saved parameters or run a temporary trial in the lab."
+    },
+    "equalRGB": "The RGB channels match. Your backup will retain the original.",
+    "outline": "Land and water only",
+    "outlineHelp": "Use a filled silhouette. White is land by default. Mid-gray separates light and dark pixels.",
+    "invert": "Invert mask (black land)",
+    "landM": "Land height (m)",
+    "darkLand": "Dark land, light water",
+    "lightLand": "Light land, dark water",
+    "flatWarning": "Land and seafloor are each flat. Climate is illustrative. This mask cannot reconstruct rivers or plates. Grid sampling may miss small islands.",
+    "noCoast": "No coastline found. Fill land and sea with contrasting tones, or select an elevation mapping.",
+    "outlineError": "Land must be above 0 m and the seafloor below 0 m.",
+    "issue": {
+      "colour": "Color detected. Hide labels, borders and regions, then export only the mask or heightmap.",
+      "alpha": "Fill transparent areas with the sea color and flatten before exporting.",
+      "format": "Use 8- or 16-bit grayscale or monochrome RGB PNG. Disable interlacing and indexed color.",
+      "size": "Choose a nonempty image up to 32 MiB. Reduce the resolution if needed.",
+      "ratio": "Only 2:1 global maps fit here. Position regional artwork on a world canvas without stretching it.",
+      "resolution": "Scale the image down proportionally to at most 8192 × 4096.",
+      "archive": "The original and simulation files exceed 38 MiB. Reduce the image dimensions and retry."
     }
   },
   "temperatureTrial": {
@@ -285,7 +304,8 @@
     "error": {
       "browser_grid_limit": "This grid exceeds the browser build limit. Choose a smaller grid in World Parameters."
     },
-    "saveFailed": "The build finished, but the result could not be saved. Check your browser's available storage."
+    "saveFailed": "The build finished, but the result could not be saved. Check your browser's available storage.",
+    "firstSteps": "Your settings are saved. Build to generate climate, ecology and civilization layers, then open the globe. Download a backup before switching devices."
   },
   "parameters": {
     "edit": "Edit parameters",
@@ -690,8 +710,10 @@
     "deleteWorld": "Delete world \"{{name}}\"?"
   },
   "start": {
-    "explore": "Explore example worlds",
-    "continueLabel": "Continue with your last world"
+    "explore": "Explore demo",
+    "continueLabel": "Continue with your last world",
+    "generate": "Generate a world",
+    "drawing": "Import my map"
   },
   "cityEntry": {
     "title": "City blocks",

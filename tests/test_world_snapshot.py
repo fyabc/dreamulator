@@ -495,6 +495,27 @@ def test_threshold_browser_snapshot_requires_its_derived_raster(tmp_path: Path) 
         validate_browser_creation(staged, "browser-world")
 
 
+def test_browser_creation_keeps_verified_artwork(tmp_path: Path) -> None:
+    import hashlib
+    import json
+
+    from PIL import Image
+
+    from dreamulator.browser_creation import CREATION, GEO_INPUT, validate_browser_creation
+
+    staged = _browser_creation_snapshot(tmp_path / "browser-world", threshold=False)
+    drawing = staged / GEO_INPUT / "source-artwork.bin"
+    Image.new("RGB", (4, 2)).save(drawing, format="PNG")
+    manifest = staged / CREATION
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["artworkSha256"] = hashlib.sha256(drawing.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    validate_browser_creation(staged, "browser-world")
+    drawing.write_bytes(b"wrong")
+    with pytest.raises(ValueError, match="artwork checksum"):
+        validate_browser_creation(staged, "browser-world")
+
+
 def test_browser_creation_grid_matches_manifest(tmp_path: Path) -> None:
     import json
 

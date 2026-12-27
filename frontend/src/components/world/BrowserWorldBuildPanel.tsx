@@ -88,6 +88,7 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
         className={buildPrimaryAction} data-tutorial-anchor="browserBuild" title={t('browserBuild.scope')}
         onClick={build}>{t(task?.error != null ? 'build.retry' : 'action.buildWorld')}</button>
     </>}>
+    {archive && !project.build && !pending && <p className="text-sm text-space-muted">{t('browserBuild.firstSteps')}</p>}
     {!archive && <p className="text-sm text-gray-400">{t('browserBuild.noSettings')}</p>}
     {beyondLimit && <p role="status" className="text-sm text-amber-200">{t('browserBuild.error.browser_grid_limit')}</p>}
     {grid.isError && <p role="alert" className="text-sm text-red-300">{grid.error.message}</p>}

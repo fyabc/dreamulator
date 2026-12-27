@@ -11,7 +11,7 @@ import { readBrowserParameters, writeBrowserParameters } from './worldParameters
 import { exportWorldData, importWorldData } from './worldDataArchive'
 import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, exportHeightmapWorld, heightmapDiagnostics,
   heightmapDisplayScale, heightmapEbmSource, heightmapGrid, heightmapMapMetadata, heightmapPlanet, heightmapStats, importHeightmapWorld,
-  rangeMapping, readHeightmapInput, temperatureInputFingerprint, thresholdSeaLevel,
+  isBinaryOutline, outlineRaster, prepareOutline, rangeMapping, readHeightmapInput, temperatureInputFingerprint, thresholdSeaLevel,
   type HeightmapInput, type HeightmapMapping, type HeightmapWorld } from './heightmapWorld'
 import { readBrowserHeightmapCatalog, readBrowserWorldOverview } from './browserWorldOverview'
 
@@ -28,6 +28,41 @@ async function fixture(real?: string): Promise<HeightmapWorld> {
   return { id: 'fixture-imported-world', title: '测试世界', created: '2026-11-21T00:00:00Z', seed: 42,
     meshCells: 256, heightmap, params, mapping, temperature }
 }
+
+describe('hand-drawn global maps', () => {
+  const png = (data: string) => new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))])
+  const drawing = png('iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEklEQVR4nGNgYGD4//8/nERwAImQC/UzkUEHAAAAAElFTkSuQmCC')
+  it('preserves the RGB upload, including through inversion, save and reopen', async () => {
+    const input = await readHeightmapInput(drawing, 'coast.png')
+    expect(input.converted).toBe('rgb')
+    expect(isBinaryOutline(input)).toBe(true)
+    const world = await fixture()
+    const mapping: HeightmapMapping = { mode: 'range', min_m: -3800, max_m: 100, sea_level_m: 0 }
+    for (const dark of [false, true]) {
+      const heightmap = await prepareOutline(input, outlineRaster(input, dark), dark)
+      const archive = await exportHeightmapWorld({ ...world, temperature: undefined, heightmap, mapping })
+      const saved = await importHeightmapWorld(archive)
+      expect(await saved.heightmap.artwork?.arrayBuffer()).toEqual(await drawing.arrayBuffer())
+      expect(saved.heightmap.outline).toBe(dark ? 'dark' : 'light')
+      expect(Array.from(heightmapGrid(saved.heightmap, saved.mapping, 4, 2).land))
+        .toEqual(Array.from({ length: 8 }, (_, i) => Number((i % 2 === 0) === dark)))
+    }
+  })
+  it('keeps both bytes of 16-bit RGB samples and thresholds gray edges only on request', async () => {
+    const input = await readHeightmapInput(png('iVBORw0KGgoAAAANSUhEUgAAAAQAAAACEAIAAACgWjZ3AAAAFUlEQVR4nGOo/w+CDQwgiMxmwCUBAHmwF+mqOj8GAAAAAElFTkSuQmCC'), 'ink.png')
+    expect(isBinaryOutline(input)).toBe(false)
+    expect(input.raster.values.slice(0, 2)).toEqual(Float32Array.of(32767, 32768))
+    expect((await readElevationPng(input.original, 0, 65535)).values).toEqual(input.raster.values)
+    expect(outlineRaster(input, false).values.slice(0, 2)).toEqual(Float32Array.of(0, 65535))
+  })
+  it.each([
+    ['colour', 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAE0lEQVR4nGNgYGAQFBSEk3COAAAJQwDM4JvchAAAAABJRU5ErkJggg=='],
+    ['alpha', 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAAC0lEQVR4nGNgIAQAACIAAV64IdsAAAAASUVORK5CYII='],
+    ['ratio', 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAC0lEQVR4nGNgQAYAAA4AAamRc7EAAAAASUVORK5CYII='],
+  ])('identifies %s without stretching or ignoring pixels', async (reason, bytes) => {
+    await expect(readHeightmapInput(png(bytes), 'map.png')).rejects.toMatchObject({ reason })
+  })
+})
 
 describe('heightmap mapping diagnostics', () => {
   const raster = (values: number[]): HeightmapInput => ({ original: new Blob(), filename: 'map.png',

@@ -99,7 +99,7 @@ export async function jpegToGrayscalePng(blob: Blob): Promise<Blob> {
 }
 
 /** Encode 8-bit grayscale samples as a single-channel, non-interlaced PNG. */
-async function grayscalePng8(width: number, height: number, samples: Uint8Array): Promise<Blob> {
+export async function grayscalePng8(width: number, height: number, samples: Uint8Array): Promise<Blob> {
   checkDimensions(width, height)
   if (samples.length !== width * height) throw new Error('Incomplete elevation raster')
   const stride = width + 1
@@ -130,8 +130,29 @@ export function readElevationCodes(blob: Blob, min: number, max: number) {
   return decodeElevationPng(blob, min, max, size => new Uint16Array(size), false)
 }
 
+export class MapImageError extends Error {
+  constructor(readonly reason: 'colour' | 'alpha' | 'format' | 'size' | 'ratio' | 'resolution' | 'archive') {
+    super(reason)
+  }
+}
+
+/** Only the creation form accepts equal-channel PNGs. Map assets stay single-channel. */
+export async function readCreationPng(blob: Blob) {
+  const header = new Uint8Array(await blob.slice(0, 29).arrayBuffer())
+  if (!PNG_SIGNATURE.every((v, i) => header[i] === v) || header.length < 29) throw new MapImageError('format')
+  const view = new DataView(header.buffer)
+  if (view.getUint32(16) !== 2 * view.getUint32(20)) throw new MapImageError('ratio')
+  if (view.getUint32(16) > 8192) throw new MapImageError('resolution')
+  const raster = await decodeElevationPng(blob, 0, 65535, size => new Float32Array(size), true, undefined, true)
+  if (header[25] === 0) return { raster, png: blob }
+  if (raster.depth === 16) return { raster, png: await elevationPng(raster, {}, { min: 0, max: 65535 }) }
+  const samples = new Uint8Array(raster.values.length)
+  for (let i = 0; i < samples.length; i++) samples[i] = raster.values[i] / 257
+  return { raster, png: await grayscalePng8(raster.width, raster.height, samples) }
+}
+
 async function decodeElevationPng<T extends Float32Array | Uint16Array>(
-  blob: Blob, min: number, max: number, allocate: (size: number) => T, strict: boolean, truth?: TruthMetadata,
+  blob: Blob, min: number, max: number, allocate: (size: number) => T, strict: boolean, truth?: TruthMetadata, creation = false,
 ): Promise<{ width: number; height: number; values: T; depth: 8 | 16 }> {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   const header = new DataView(bytes.buffer)
@@ -142,7 +163,10 @@ async function decodeElevationPng<T extends Float32Array | Uint16Array>(
   const height = header.getUint32(20)
   checkDimensions(width, height)
   const depth = bytes[24]
-  if ((depth !== 8 && depth !== 16) || bytes[25] || bytes[26] || bytes[27] || bytes[28]) {
+  const colour = bytes[25]
+  const planes = creation ? ({ 0: 1, 2: 3, 4: 2, 6: 4 } as Record<number, number>)[colour] : colour === 0 ? 1 : 0
+  if ((depth !== 8 && depth !== 16) || !planes || bytes[26] || bytes[27] || bytes[28]) {
+    if (creation) throw new MapImageError('format')
     throw new Error('Expected a non-interlaced grayscale heightmap')
   }
   if (truth && (depth !== 16 || width !== truth.width || height !== truth.height)) {
@@ -157,6 +181,7 @@ async function decodeElevationPng<T extends Float32Array | Uint16Array>(
     const last = offset + 8 + length
     if (last + 4 > bytes.length) throw new Error('Truncated heightmap')
     if (strict && pngCrc(bytes, offset + 4, last) !== header.getUint32(last)) throw new Error('Invalid PNG checksum')
+    if (creation && kind === 0x74524e53) throw new MapImageError('alpha') // tRNS
     if (kind === 0x49444154) chunks.push(bytes.subarray(offset + 8, offset + 8 + length))
     if (kind === 0x49454e44) {
       ended = length === 0 && last + 4 === bytes.length
@@ -165,7 +190,8 @@ async function decodeElevationPng<T extends Float32Array | Uint16Array>(
     offset += 12 + length
   }
   if (strict && (!ended || !chunks.length)) throw new Error('Incomplete heightmap')
-  const stride = width * (depth / 8) + 1
+  const channels = planes * (depth / 8)
+  const stride = width * channels + 1
   const scanlines = new Uint8Array(height * stride)
   const reader = new Blob(chunks).stream().pipeThrough(new DecompressionStream('deflate')).getReader()
   let received = 0
@@ -183,7 +209,6 @@ async function decodeElevationPng<T extends Float32Array | Uint16Array>(
   const values = allocate(width * height)
   const raw = values instanceof Uint16Array
   const codes = truth ? new DataView(new ArrayBuffer(width * height * 2)) : undefined
-  const channels = depth / 8
   const scale = (max - min) / (depth === 16 ? 65535 : 255)
   for (let row = 0; row < height; row++) {
     const start = row * stride
@@ -198,6 +223,7 @@ async function decodeElevationPng<T extends Float32Array | Uint16Array>(
     }
     for (let col = 0; col < width; col++) {
       const offset = start + 1 + col * channels
+      if (planes > 1) checkMonochrome(scanlines, offset, planes, depth / 8)
       const sample = depth === 16 ? scanlines[offset] * 256 + scanlines[offset + 1] : scanlines[offset]
       values[row * width + col] = raw ? sample : min + sample * scale
       codes?.setUint16((row * width + col) * 2, sample, true)
@@ -209,6 +235,13 @@ async function decodeElevationPng<T extends Float32Array | Uint16Array>(
     if (actual !== truth.sha256) throw new Error('TD truth raster checksum mismatch')
   }
   return { width, height, values, depth }
+}
+
+function checkMonochrome(row: Uint8Array, offset: number, planes: number, bytes: number) {
+  for (let i = offset; i < offset + bytes; i++) {
+    if (planes % 2 === 0 && row[i + (planes - 1) * bytes] !== 255) throw new MapImageError('alpha')
+    if (planes >= 3 && (row[i] !== row[i + bytes] || row[i] !== row[i + 2 * bytes])) throw new MapImageError('colour')
+  }
 }
 
 export function readElevationNpy(buffer: ArrayBuffer): ElevationRaster {
