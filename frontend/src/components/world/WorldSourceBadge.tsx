@@ -10,7 +10,7 @@ const labels = { browser: 'localBadge', published: 'publishedBadge', offline: 'b
 
 export default function WorldSourceBadge({ source }: { source: keyof typeof styles }) {
   const { t } = useTranslation('worlds')
-  return <span className={`inline-flex rounded border px-2 py-0.5 text-xs font-medium ${styles[source]}`}>
+  return <span className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${styles[source]}`}>
     {t(`worldData.${labels[source]}`)}
   </span>
 }

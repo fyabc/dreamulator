@@ -1,11 +1,28 @@
 {
+  "library": {
+    "all": "All worlds",
+    "search": "Search by name or ID",
+    "noMatch": "No matching worlds.",
+    "recent": "Recently opened",
+    "featured": "Explore a world",
+    "resume": "Continue exploring",
+    "explore": "Open map",
+    "radius": "Radius {{radius}} km",
+    "cells": "{{cells}} cells",
+    "seed": "Seed {{seed}}",
+    "overviewHint": "Open the overview to review settings and build progress."
+  },
   "creation": {
-    "choose": "Start with the material you have.",
+    "basics": "World settings",
+    "pickTemplate": "Choose a template",
+    "pickHeightmap": "Choose a heightmap",
+    "haveBackup": "Already have a backup?",
+    "choose": "Choose a starting point. Both options support climate, ecology and civilization.",
     "steps": "Choose a heightmap, check its elevations and coastlines, then save your world.",
     "hasHeightmap": "Start with a global heightmap",
-    "hasHeightmapHelp": "Upload your own heightmap or use the Earth sample.",
+    "hasHeightmapHelp": "Keep your coastlines. Upload a global heightmap or start with the Earth sample.",
     "fromScratch": "I want to start from scratch",
-    "fromScratchHelp": "Choose a template and seed to generate continents and oceans when you build.",
+    "fromScratchHelp": "Choose a template and seed, then adjust planetary settings to generate continents and oceans.",
     "changeStart": "Choose a different starting point",
     "idConflict": "This world ID is already in use. Change the world name or enter a different ID.",
     "starter": {
@@ -262,14 +279,13 @@
       "climate": "Climate"
     },
     "title": "World parameters",
-    "intro": "Manage this world's parameters here. After saving changes, rebuild the world to apply them.",
-    "introReadOnly": "View this world's parameters here.",
+    "intro": "Rebuild the world after saving to apply your changes.",
     "groups": {
       "planet": "Celestial body",
       "terrain": "Terrain and grid"
     },
-    "details": "Details",
-    "detailsFor": "Details: {{group}}",
+    "details": "Parameter source",
+    "detailsFor": "Parameter source for {{group}}",
     "helpFor": "Help: {{label}}",
     "readOnlyLabel": "Read-only",
     "inheritedLabel": "Inherited settings",
@@ -532,7 +548,7 @@
     "forkedAt": " (forked at {{layer}})"
   },
   "detail": {
-    "metadata": "Metadata",
+    "metadata": "World information",
     "created": "Created",
     "version": "Version",
     "seed": "Seed",
@@ -561,7 +577,7 @@
     "name": "Name: ",
     "systemName": "System name: ",
     "stars": "Stars: ",
-    "orbit": "Orbit: ",
+    "orbit": "Orbits: ",
     "luminosity": "Luminosity: ",
     "mass": "Mass: ",
     "radius": "Radius: ",

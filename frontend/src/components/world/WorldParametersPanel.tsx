@@ -9,15 +9,14 @@ import { isStaticMode } from '../../api/mode'
 import { validPlanetValues, worldParametersKey, type PlanetValues, type WorldParameters, type WorldParameterUpdate, type WorldPlanet } from '../../api/worldParameters'
 import { resolveParameterText } from '../../api/parameterRegistry'
 import { projectKey } from '../../projects/projectStore'
-import AtlasIcon from '../AtlasIcon'
+import { ParameterNote, ParameterRow } from './ParameterFields'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import { WorkspaceSaveButton } from './WorldWorkspacePane'
 import { useReportParameterDraft } from './worldParameterWorkspace'
 
 type Scope = { world: string; branch: string | null }
 type WorkspaceScope = Scope & { workspaceKey: string; reportDraft: (key: string, count: number) => void; locked: boolean; saveHost?: HTMLElement | null }
-const inputClass = 'atlas-workspace-control atlas-parameter-value w-full rounded-md border border-space-border bg-space-bg px-2 text-gray-100 aria-[invalid=true]:border-amber-200/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan disabled:text-gray-400'
-const rowsClass = 'divide-y divide-space-border border-y border-space-border'
+const inputClass = 'atlas-field w-full text-right font-mono'
 
 function groupStatus(readOnly: WorldParameters['read_only']) {
   if (readOnly === 'reference' || readOnly === 'published') return undefined
@@ -67,9 +66,9 @@ function EditorActions({ editor, locked, details }: {
 }) {
   const { t } = useTranslation('worlds')
   return <>
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 empty:hidden">
       {(editor.draft || editor.save.isError) && <button type="button" disabled={locked || editor.save.isPending}
-        className="atlas-workspace-control rounded px-1 text-gray-200 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan disabled:text-gray-400"
+        className="atlas-tool-button atlas-lab-button"
         onClick={editor.reload}>
         {t('parameters.reload')}
       </button>}
@@ -86,7 +85,7 @@ function ParameterDetails({ group, source }: { group: string; source: string | n
   if (!source) return null
   return <details className="min-w-0 max-w-full text-sm open:basis-full">
     <summary aria-label={t('parameters.detailsFor', { group })}
-      className="w-fit cursor-pointer rounded py-1.5 text-xs text-gray-300 marker:text-gray-400 hover:text-neon-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan">
+      className="w-fit cursor-pointer rounded py-2 text-[13px] text-neon-cyan">
       {t('parameters.details')}
     </summary>
     <p className="max-w-prose pb-1 leading-relaxed text-gray-300">
@@ -96,44 +95,10 @@ function ParameterDetails({ group, source }: { group: string; source: string | n
 }
 
 function ParameterHeading({ id, title, context, status }: { id: string; title: string; context?: string; status?: string }) {
-  return <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-    <h3 id={id} className="atlas-parameter-heading text-gray-100">{title}</h3>
-    {context && <span className="min-w-0 break-words text-gray-300">{context}</span>}
-    {status && <span className="text-gray-400">{status}</span>}
-  </div>
-}
-
-function ParameterLabel({ id, label, help, restriction, editable, modified }: {
-  id: string; label: string; help: string; restriction?: string; editable: boolean; modified?: boolean
-}) {
-  const { t } = useTranslation('worlds')
-  const [open, setOpen] = useState(false)
-  return <div className="relative col-span-2 flex items-center gap-1 sm:col-span-1"
-    onPointerLeave={event => { if (event.pointerType === 'mouse') setOpen(false) }}>
-    {editable ? <label htmlFor={id} data-parameter-label-modified={modified || undefined} className="font-medium text-gray-100">{label}</label>
-      : <span className="font-medium text-gray-100">{label}</span>}
-    <button type="button" aria-label={t('parameters.helpFor', { label })} aria-describedby={`${id}-help`}
-      className="inline-grid size-6 shrink-0 place-items-center rounded text-gray-400 hover:text-neon-cyan focus-visible:text-neon-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan"
-      onPointerEnter={event => { if (event.pointerType === 'mouse') setOpen(true) }}
-      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setOpen(true) }}
-      onBlur={() => setOpen(false)} onClick={() => setOpen(true)}
-      onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }}>
-      <AtlasIcon name="help" className="size-4" />
-    </button>
-    <div id={`${id}-help`} role="tooltip" className={`${open ? 'visible' : 'invisible'} absolute left-0 top-full z-20 w-72 max-w-[calc(100vw-4.5rem)] space-y-1 rounded-md border border-space-border bg-space-surface px-3 py-2 text-sm leading-relaxed text-gray-200`}>
-      <p>{help}</p>
-      {restriction && <p>{restriction}</p>}
-    </div>
-  </div>
-}
-
-function ParameterRow({ id, label, help, restriction, value, hint, modified, children }: {
-  id: string; label: string; help: string; restriction?: string; value?: string; hint?: string; modified?: boolean; children?: ReactNode
-}) {
-  return <div className="grid min-w-0 grid-cols-[minmax(0,6rem)_minmax(0,1fr)] items-center gap-x-2 gap-y-1 py-[3px] sm:grid-cols-[minmax(0,1.2fr)_6rem_minmax(0,1fr)]">
-    <ParameterLabel id={id} label={label} help={help} restriction={restriction} editable={Boolean(children)} modified={modified} />
-    {children ?? <span className="atlas-parameter-value break-words text-gray-100">{value}</span>}
-    {hint && <span id={`${id}-hint`} className="text-gray-300">{hint}</span>}
+  return <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <h3 id={id} className="text-sm font-semibold">{title}</h3>
+    {context && <span className="min-w-0 break-words text-neon-cyan">{context}</span>}
+    {status && <span className="rounded-md bg-space-surface px-2 py-0.5 text-xs text-space-muted">{status}</span>}
   </div>
 }
 
@@ -170,9 +135,9 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
       <ParameterHeading id="world-grid-title" title={title} status={status && t(status)} />
       {settings.num_cells === null
         ? <p className="text-sm text-gray-300">{restriction ?? t('parameters.noGridValue')}</p>
-        : <div className={rowsClass}>
+        : <div className="atlas-parameter-group">
           <ParameterRow id={id} label={label} help={help} restriction={restriction}
-            value={format(settings.num_cells)} hint={t('parameters.cellsUnit')} />
+            value={format(settings.num_cells)} unit={t('parameters.cellsUnit')} />
         </div>}
       {details}
     </section>
@@ -187,11 +152,11 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
     }}>
       <WorkspaceSaveButton host={saveHost} form={formId} busy={editor.save.isPending} enabled={canSave} />
       <ParameterHeading id="world-grid-title" title={title} />
-      <div className={rowsClass}>
-        <label className="flex items-center justify-between gap-2 py-1 text-gray-100">
+      <div className="atlas-parameter-group atlas-grid-settings">
+        <label className="atlas-parameter-row">
           <span className="shrink-0">{t('parameters.quality')}</span>
           <GridPresetSelect value={value} disabled={locked || editor.save.isPending}
-            onChange={next => editor.change('cells', next)} className={inputClass + ' min-w-0 max-w-52'} />
+            onChange={next => editor.change('cells', next)} className="atlas-field w-full" />
         </label>
         <ParameterRow id={id} label={label} help={help} modified={changed}
           hint={t('parameters.range', { min: format(settings.min_cells), max: format(settings.max_cells) })}>
@@ -201,8 +166,8 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
             data-parameter-modified={changed || undefined}
             onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
         </ParameterRow>
+        <PrecisionHint cells={cells} profile={settings.precision} imported={settings.imported} />
       </div>
-      <PrecisionHint cells={cells} profile={settings.precision} imported={settings.imported} />
       {editor.draft !== null && value.trim() === '' && <p role="alert" className="text-sm text-amber-200">
         {t('parameters.emptyValue')}
       </p>}
@@ -242,11 +207,11 @@ function PlanetEditor({ world, branch, settings, workspaceKey, reportDraft, lock
   if (settings.read_only || !settings.revision) return (
     <section aria-labelledby="world-planet-title" className="space-y-2">
       <ParameterHeading id="world-planet-title" title={title} context={context} status={status && t(status)} />
-      <div className={rowsClass}>
+      <div className="atlas-parameter-group">
         {fields.map(field => <ParameterRow key={field} id={`world-planet-${field}`} label={parameterText(field, 'label')}
           help={parameterText(field, 'help')} restriction={restriction}
           value={settings[field].toLocaleString(i18n.resolvedLanguage, { maximumSignificantDigits: 10 })}
-          hint={field === 'rotation_period_days' ? t('parameters.planet.rotation_period_days.unit') : undefined} />)}
+          unit={field === 'rotation_period_days' ? t('parameters.planet.rotation_period_days.unit') : undefined} />)}
       </div>
       {details}
     </section>
@@ -260,7 +225,7 @@ function PlanetEditor({ world, branch, settings, workspaceKey, reportDraft, lock
       }}>
       <WorkspaceSaveButton host={saveHost} form={formId} busy={editor.save.isPending} enabled={canSave} />
       <ParameterHeading id="world-planet-title" title={title} context={context} />
-      <div className={rowsClass}>
+      <div className="atlas-parameter-group">
         {fields.map(field => <ParameterRow key={field} id={`world-planet-${field}`} label={parameterText(field, 'label')}
           help={parameterText(field, 'help')} hint={t(`parameters.planet.${field}.constraint`)} modified={changedFields.includes(field)}>
           <input id={`world-planet-${field}`} type="number" required step="any" min={0}
@@ -285,16 +250,12 @@ export default function WorldParametersPanel({ world, branch, section, workspace
   const { t } = useTranslation('worlds')
   const query = useQuery({ queryKey: worldParametersKey(world, branch),
     queryFn: () => api.getWorldParameters(world, branch), retry: false })
-  const editable = Boolean(query.data?.revision || query.data?.planet?.revision)
-  const readOnly = query.data?.read_only
+  const settings = section === 'terrain' ? query.data : query.data?.planet
+  const readOnly = settings?.read_only
   return (
-    <section data-tutorial-anchor="parameterFields" className="atlas-parameter-text space-y-3">
-      <header className="space-y-1">
-        {query.data && <p className="max-w-prose text-gray-300">
-          {t(editable ? (isStaticMode() ? 'parameters.browser' : 'parameters.intro') :
-            readOnly === 'reference' || readOnly === 'published' ? `parameters.readOnly.${readOnly}` : 'parameters.introReadOnly')}
-        </p>}
-      </header>
+    <section data-tutorial-anchor="parameterFields" className="space-y-3 text-sm">
+      {(readOnly === 'reference' || readOnly === 'published') &&
+        <ParameterNote icon="lock">{t(`parameters.readOnly.${readOnly}`)}</ParameterNote>}
       {query.isPending ? <p role="status" className="text-sm text-gray-300">{t('status.loading')}</p> :
         query.isError ? <p role="alert" className="text-sm text-amber-200">{t('parameters.loadError')}</p> :
           <div className="max-w-2xl space-y-3">
@@ -302,6 +263,10 @@ export default function WorldParametersPanel({ world, branch, section, workspace
               <PlanetEditor world={world} branch={branch} settings={query.data.planet} workspaceKey={workspaceKey} reportDraft={reportDraft} locked={locked} saveHost={saveHost} />}
             {section === 'terrain' &&
               <GridEditor world={world} branch={branch} settings={query.data} workspaceKey={workspaceKey} reportDraft={reportDraft} locked={locked} saveHost={saveHost} />}
+            {section === 'astronomy' && !query.data.planet && <p>{t('parameters.noPlanet')}</p>}
+            {settings?.revision && !readOnly && <ParameterNote icon="layers">
+              {t(isStaticMode() ? 'parameters.browser' : 'parameters.intro')}
+            </ParameterNote>}
           </div>}
     </section>
   )

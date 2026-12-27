@@ -9,7 +9,11 @@ import { decodeWorldTerrainSource } from './worldTerrainSource'
 export type WorldTerrainSelection = { world: string; planet: string; branch: string | null; window: PackWindow;
   browserWorld?: true; climateResult?: string }
 
-export async function fetchWorldTerrainInput(selection: WorldTerrainSelection, signal: AbortSignal): Promise<WorldTerrainInput | null> {
+// The region viewer can supply the already fetched truth for this selection.
+// Never substitute its lower-resolution display fallback for TD input.
+type TerrainInputSelection = WorldTerrainSelection & { truthBlob?: Blob }
+
+export async function fetchWorldTerrainInput(selection: TerrainInputSelection, signal: AbortSignal): Promise<WorldTerrainInput | null> {
   const { world, planet, branch, browserWorld, climateResult } = selection
   if (isStaticMode() && !branch) {
     const { getProject } = await import('../../projects/projectStore')
@@ -40,7 +44,7 @@ export async function fetchWorldTerrainInput(selection: WorldTerrainSelection, s
   const bytes = await packet.arrayBuffer()
   const source = decodeWorldTerrainSource(bytes)
   if (!source) return null
-  const truth = source.truth && await api.getTruthPngBlob(world, planet, branch, signal)
+  const truth = source.truth && (selection.truthBlob ?? await api.getTruthPngBlob(world, planet, branch, signal))
   if (source.truth && !truth) throw new Error('Missing authoritative TD elevation')
   const native = !truth && !png && source.native ? await api.getTerrainNativeElevation(world, planet, branch, source.native, signal) : null
   signal.throwIfAborted()
@@ -68,7 +72,7 @@ export async function sampleWorldTerrain<T>(input: WorldTerrainInput, sample: Wo
   }
 }
 
-export async function loadWorldTerrainConditions(selection: WorldTerrainSelection, signal: AbortSignal, coarse = 23,
+export async function loadWorldTerrainConditions(selection: TerrainInputSelection, signal: AbortSignal, coarse = 23,
   origin?: { row: number; col: number }, gridKm?: number) {
   const input = await fetchWorldTerrainInput(selection, signal)
   return input && sampleWorldTerrain<TerrainConditionGrid>(input,

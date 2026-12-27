@@ -41,7 +41,7 @@ function GettingStarted() {
 
   return (
     <header id={startId} className="scroll-mt-16 lg:scroll-mt-6">
-      <h1 id={`help-heading-${startId}`} tabIndex={-1} className="text-3xl font-semibold tracking-tight text-gray-100">{t('start.title')}</h1>
+      <h1 id={`help-heading-${startId}`} tabIndex={-1} className="atlas-page-title">{t('start.title')}</h1>
       <p className="mt-3 leading-relaxed text-gray-300">{t(`start.${mode}.intro`)}</p>
       <TutorialEntry restart />
       <div className="mt-5 space-y-3 border-t border-space-border pt-4">

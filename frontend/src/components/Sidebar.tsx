@@ -42,6 +42,13 @@ interface SidebarHint {
   top: number
 }
 
+export function AppBrand({ collapsed = false }: { collapsed?: boolean }) {
+  return <>
+    <AtlasIcon name="orbit" className="size-6 shrink-0 text-neon-cyan" />
+    <span className={collapsed ? 'md:hidden' : ''}>Dream<span className="text-neon-cyan">ulator</span></span>
+  </>
+}
+
 export default function Sidebar({
   open,
   collapsed,
@@ -82,7 +89,7 @@ export default function Sidebar({
   // The brand mark at the top is the home entry; the list starts at worlds.
   const navItems: NavigationItem[] = [
     { path: '/worlds', label: t('nav.worlds'), icon: 'worlds' },
-    { path: '/new-world', label: t('worlds:action.newWorld'), icon: 'import' },
+    { path: '/new-world', label: t('worlds:action.newWorld'), icon: 'plus' },
   ]
 
   // World-specific nav items (shown when viewing a world)
@@ -198,6 +205,12 @@ export default function Sidebar({
     onBlur: () => setHint(null),
   })
 
+  const itemClass = (selected: boolean, iconOnly = false) => [
+    'atlas-nav-item',
+    selected ? 'bg-space-active font-semibold text-neon-cyan' : 'text-space-muted hover:bg-space-surface hover:text-space-text',
+    iconOnly ? 'max-w-11 justify-center px-0' : collapsed ? 'md:justify-center md:px-0' : '',
+  ].join(' ')
+
   const renderNavLinks = (items: NavigationItem[]) => items.map((item) => {
     const path = item.path.split('?')[0]
     const isActive = (location.pathname === path && (!item.tab || item.tab === detailTab)) || (item.matchMap
@@ -214,17 +227,10 @@ export default function Sidebar({
         aria-label={collapsed || item.iconOnly ? item.label : undefined}
         {...hintHandlers(item.label, item.iconOnly)}
         aria-current={isActive ? 'page' : undefined}
-        className={[
-          'flex items-center rounded-lg transition-all duration-200',
-          item.iconOnly ? 'min-h-11 w-full max-w-11 justify-center focus-visible:outline focus-visible:outline-neon-cyan'
-            : `gap-2.5 px-3 py-2 ${collapsed ? 'md:justify-center md:px-0 md:py-2.5' : ''}`,
-          isActive
-            ? 'bg-space-surface text-neon-cyan border border-space-border'
-            : 'text-gray-400 hover:bg-space-surface hover:text-gray-200 border border-transparent',
-        ].join(' ')}
+        className={itemClass(Boolean(isActive), item.iconOnly)}
       >
         <AtlasIcon name={item.icon} className="size-[18px] shrink-0" />
-        {!item.iconOnly && <span className={['font-medium text-sm', collapsed ? 'md:hidden' : ''].join(' ')}>
+        {!item.iconOnly && <span className={['min-w-0 break-words', collapsed ? 'md:hidden' : ''].join(' ')}>
           {item.label}
         </span>}
       </Link>
@@ -235,28 +241,27 @@ export default function Sidebar({
     <aside
       id="site-sidebar"
       className={[
-        'bg-space-panel flex flex-col flex-shrink-0',
+        'bg-space-bar flex flex-col flex-shrink-0',
         'border-r border-space-border',
-        'transition-[width,transform] duration-200 ease-in-out',
+        'motion-safe:transition-transform motion-safe:duration-200',
         // Mobile: fixed overlay, slide in/out
-        'fixed inset-y-0 left-0 z-40 w-56',
+        'fixed inset-y-0 left-0 z-40 w-64 max-w-full',
         open ? 'translate-x-0' : 'invisible -translate-x-full md:visible',
         // Desktop: sticky so the footer (collapse toggle + version) is always at
         // the viewport bottom regardless of page height.
-        'md:sticky md:top-0 md:h-screen md:translate-x-0 md:z-auto',
-        collapsed ? 'md:w-16' : 'md:w-56',
+        'md:sticky md:top-0 md:h-dvh md:translate-x-0 md:z-auto',
+        collapsed ? 'md:w-16' : 'md:w-48',
       ].join(' ')}
     >
       {/* Logo + close button (mobile) */}
-      <div className={`flex min-h-16 items-center justify-between border-b border-space-border ${collapsed ? 'px-4 md:justify-center md:px-1' : 'px-4'}`}>
+      <div className={`flex min-h-16 items-center justify-between px-4 ${collapsed ? 'md:justify-center md:px-1' : ''}`}>
         <Link to="/" onClick={onClose} aria-label={t('nav.home')} {...hintHandlers(t('nav.home'))}
           className={[
-            'inline-flex min-h-11 items-center gap-2 rounded-lg px-2 -ml-2 text-lg font-semibold tracking-tight transition-colors',
+            'inline-flex min-h-11 items-center gap-2 rounded-lg text-lg font-semibold tracking-tight transition-colors',
             'hover:bg-space-surface hover:text-neon-cyan',
             location.pathname === '/' ? 'text-neon-cyan' : 'text-gray-100',
           ].join(' ')}>
-          <AtlasIcon name="orbit" className="size-6 text-neon-cyan" />
-          <span className={collapsed ? 'md:hidden' : ''}>Dreamulator</span>
+          <AppBrand collapsed={collapsed} />
         </Link>
         {/* Close button — mobile only */}
         <button
@@ -270,13 +275,13 @@ export default function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 p-2.5 space-y-0.5 overflow-y-auto" onScroll={() => setHint(null)}>
+      <nav className="min-h-0 flex-1 px-2.5 py-1 space-y-0.5 overflow-y-auto" onScroll={() => setHint(null)}>
         {renderNavLinks(navItems)}
         {/* World-specific nav items */}
         {scope && (
           <div role="group" aria-label={t('context.navigation', { world: scope.name })}
-            className="mt-2 space-y-0.5 border-t border-space-border pt-2">
-            <div className={`px-2 pb-1 text-xs font-semibold text-slate-300 ${collapsed ? 'md:hidden' : ''}`}>
+            className="mt-3 space-y-0.5 border-t border-space-border pt-3">
+            <div className={`px-3 pb-1 text-xs font-medium tracking-wide text-space-muted ${collapsed ? 'md:hidden' : ''}`}>
               <p className="truncate" title={scope.name}>{scope.name}</p>
             </div>
             {overviewItem && renderNavLinks([overviewItem])}
@@ -284,10 +289,7 @@ export default function Sidebar({
               data-tutorial-anchor="parameters" aria-label={t('worlds:parameters.edit')}
               aria-controls={worldParametersPanelId} aria-expanded={editorOpen}
               onClick={onOpenEditor} {...hintHandlers(t('worlds:parameters.edit'))}
-              className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium focus-visible:outline focus-visible:outline-neon-cyan ${
-                collapsed ? 'md:justify-center md:px-0 md:py-2.5' : ''} ${
-                editorOpen ? 'border-space-border bg-space-surface text-neon-cyan'
-                  : 'border-transparent text-gray-400 hover:bg-space-surface hover:text-gray-200'}`}>
+              className={itemClass(Boolean(editorOpen))}>
               <AtlasIcon name="sliders" className="size-[18px] shrink-0" />
               <span className={collapsed ? 'md:hidden' : ''}>{t('worlds:parameters.edit')}</span>
             </button>}
@@ -296,8 +298,8 @@ export default function Sidebar({
         )}
         {toolNavItems.length > 0 && (
           <div role="group" aria-label={t('nav.tools')}
-            className="mt-2 space-y-0.5 border-t border-space-border pt-2">
-            <div className={`px-2 pb-1 text-xs font-semibold text-slate-300 ${collapsed ? 'md:hidden' : ''}`}>
+            className="mt-3 space-y-0.5 border-t border-space-border pt-3">
+            <div className={`px-3 pb-1 text-xs font-medium tracking-wide text-space-muted ${collapsed ? 'md:hidden' : ''}`}>
               {t('nav.tools')}
             </div>
             {renderNavLinks(toolNavItems)}
@@ -318,7 +320,7 @@ export default function Sidebar({
       )}
 
       {/* Footer with developer tools, help and settings */}
-      <div className="p-3 border-t border-space-border space-y-0.5">
+      <div className="atlas-nav-footer space-y-0.5 border-t border-space-border p-2.5">
         {developerMode && renderNavLinks([{
           path: '/dev/terrain', label: t('devMode.terrainDiagnostics'), icon: 'terrainRefinement',
           iconOnly: true, onClick: closeSettings,
@@ -329,34 +331,24 @@ export default function Sidebar({
           onClick={onClose}
           aria-label={collapsed ? t('nav.help') : undefined}
           {...hintHandlers(t('nav.help'))}
-          className={[
-            'flex items-center gap-2 rounded-lg px-2 py-2 text-xs transition-colors',
-            collapsed ? 'justify-center' : '',
-            location.pathname === '/help'
-              ? 'bg-space-surface text-neon-cyan'
-              : 'text-gray-300 hover:bg-space-surface hover:text-gray-100',
-          ].join(' ')}
+          aria-current={location.pathname === '/help' ? 'page' : undefined}
+          className={itemClass(location.pathname === '/help')}
         >
-          <AtlasIcon name="help" className="h-5 w-5 shrink-0" />
+          <AtlasIcon name="help" className="size-[18px] shrink-0" />
           <span className={collapsed ? 'md:hidden' : ''}>{t('nav.help')}</span>
         </Link>
         {/* Settings slide-over drawer trigger */}
-        <button data-testid="settings-open"           type="button"
+        <button data-testid="settings-open" type="button"
           onClick={() => {
             onClose()
             useSettingsDrawerStore.getState().toggleDrawer()
           }}
           aria-label={collapsed ? t('settings.nav') : undefined}
           {...hintHandlers(t('settings.nav'))}
-          className={[
-            'flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs transition-colors',
-            collapsed ? 'justify-center' : '',
-            settingsOpen || location.pathname === '/settings'
-              ? 'bg-space-surface text-neon-cyan'
-              : 'text-gray-300 hover:bg-space-surface hover:text-gray-100',
-          ].join(' ')}
+          aria-expanded={settingsOpen}
+          className={itemClass(settingsOpen || location.pathname === '/settings')}
         >
-          <svg className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="size-[18px] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
@@ -365,12 +357,14 @@ export default function Sidebar({
         {/* Desktop collapse toggle */}
         <button
           onClick={onToggleCollapse}
-          className="hidden md:flex items-center w-full px-2 py-2 rounded-lg text-gray-400 hover:text-gray-200 hover:bg-space-surface transition-colors justify-center"
+          className={`${itemClass(false)} hidden md:flex`}
+          aria-expanded={!collapsed}
+          aria-controls="site-sidebar"
           aria-label={collapsed ? t('action.expandSidebar') : t('action.collapseSidebar')}
           {...hintHandlers(collapsed ? t('action.expandSidebar') : t('action.collapseSidebar'))}
         >
           <svg
-            className={`w-5 h-5 transition-transform duration-200 ${collapsed ? 'rotate-180' : ''}`}
+            className={`size-[18px] shrink-0 motion-safe:transition-transform ${collapsed ? 'rotate-180' : ''}`}
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -378,12 +372,12 @@ export default function Sidebar({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 19l-7-7 7-7" />
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 19l-7-7 7-7" />
           </svg>
-          <span className={['ml-2 text-xs', collapsed ? 'md:hidden' : ''].join(' ')}>
+          <span className={['text-sm', collapsed ? 'md:hidden' : ''].join(' ')}>
             {t('action.collapseSidebar')}
           </span>
         </button>
         {/* Version — auto-injected from package.json at build time */}
-        <p className={['text-xs text-gray-400 mt-2 text-center', collapsed ? 'md:hidden' : ''].join(' ')}>
+        <p className={['text-xs text-space-muted mt-2 text-center', collapsed ? 'md:hidden' : ''].join(' ')}>
           <VersionStamp />
         </p>
       </div>

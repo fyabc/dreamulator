@@ -1,11 +1,12 @@
 import { useId, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import AtlasIcon from '../AtlasIcon'
 import { PrecisionHint } from './WorldGridFields'
 import type { WorldParameters } from '../../api/worldParameters'
 
-export const buildPrimaryAction = 'min-h-11 rounded-lg border border-neon-cyan/30 bg-neon-cyan/15 px-4 py-2 font-medium text-neon-cyan hover:bg-neon-cyan/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan disabled:opacity-50'
-export const buildSecondaryAction = 'inline-flex min-h-11 items-center rounded text-sm font-medium text-gray-200 underline decoration-gray-500 underline-offset-4 hover:text-neon-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan'
+export const buildPrimaryAction = 'atlas-tool-button border-neon-cyan/40 bg-space-active px-5 text-neon-cyan'
+export const buildSecondaryAction = 'atlas-tool-button'
 
 export default function WorldBuildCard({ branch, summary, backup, checkSettings, checkHelp, actions, savedMap,
   visible = true, buildingAnchor, children }: {
@@ -24,14 +25,13 @@ export default function WorldBuildCard({ branch, summary, backup, checkSettings,
   const title = useId()
   const validation = useMutation({ mutationFn: checkSettings })
   return <section id="build" hidden={!visible} data-tutorial-anchor={buildingAnchor ? 'building' : undefined}
-    className="glass-panel mb-4 space-y-3 p-4" aria-labelledby={title}>
+    className="overview-panel space-y-3" aria-labelledby={title}>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0">
-        <h2 id={title} className="font-semibold text-neon-cyan">{t('build.title')}</h2>
-        <p className="text-sm text-gray-400">{t('build.target', { branch: branch ?? t('label.baseWorld') })}</p>
-        {summary}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <h2 id={title} className="overview-heading"><AtlasIcon name="layers" />{t('build.title')}</h2>
+        <p className="text-sm text-space-muted">{t('build.target', { branch: branch ?? t('label.baseWorld') })}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center gap-2">
         {backup}
         <button type="button" className={`${buildSecondaryAction} disabled:text-gray-400 disabled:no-underline`}
           title={checkHelp ?? t('build.validateSettingsHelp')} onClick={() => validation.mutate()} disabled={validation.isPending}>
@@ -40,6 +40,7 @@ export default function WorldBuildCard({ branch, summary, backup, checkSettings,
         {actions}
       </div>
     </div>
+    {summary && <div className="space-y-1">{summary}</div>}
     {validation.isError ? <p role="alert" className="break-words text-sm text-red-300">
       {t('build.validationError', { error: validation.error.message })}
     </p> : validation.data && !validation.isPending && <div role="status" className={`text-sm ${validation.data.ok ? 'text-green-300' : 'text-red-300'}`}>
@@ -49,7 +50,7 @@ export default function WorldBuildCard({ branch, summary, backup, checkSettings,
       </ul>}
     </div>}
     {children}
-    {savedMap && <p className="text-sm text-gray-400">
+    {savedMap && <p className="border-t border-space-border pt-3 text-sm text-space-muted">
       {t('build.savedMap')}
       {savedMap.cells != null && <> · {t('build.savedGrid', { cells: savedMap.cells.toLocaleString(i18n.resolvedLanguage) })}</>}
       {savedMap.savedAt && <> · <time dateTime={savedMap.savedAt}>

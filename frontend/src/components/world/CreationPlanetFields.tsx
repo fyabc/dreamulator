@@ -44,7 +44,7 @@ export default function CreationPlanetFields({ fields, defaults, presets = {}, d
         <label htmlFor={id} className={changed ? 'font-medium text-neon-cyan' : 'font-medium text-gray-100'}>{label(id)}</label>
         <div className="flex items-center gap-2">
           <input id={id} type="number" required step="any" min={minimum} max={range?.maximum}
-            className="min-h-10 w-28 rounded border border-space-border bg-space-bg px-2 text-end tabular-nums text-gray-100 focus-visible:outline-neon-cyan aria-[invalid=true]:border-red-400"
+            className="atlas-field w-28 px-2 text-end tabular-nums"
             aria-invalid={bad} aria-describedby={hintId} value={draft[id] ?? String(defaults[id])}
             onChange={event => change({ ...draft, [id]: event.currentTarget.value })} />
           <span className="w-9 text-xs text-gray-300">{unit(spec)}</span>
@@ -70,7 +70,7 @@ export default function CreationPlanetFields({ fields, defaults, presets = {}, d
     {presetsList.length > 0 && <>
       <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t('creation.planet.presets')}>
         {presetsList.map(([key, preset]) => <button type="button" key={key}
-          className="min-h-10 rounded border border-space-border px-3 text-gray-200 hover:border-neon-cyan aria-pressed:border-neon-cyan aria-pressed:bg-neon-cyan/10 aria-pressed:text-neon-cyan"
+          className="atlas-tool-button aria-pressed:border-neon-cyan/60 aria-pressed:bg-space-active aria-pressed:text-neon-cyan"
           aria-pressed={match(preset.values)} onClick={() => change({ ...draft, ...Object.fromEntries(
             Object.entries(preset.values).map(([id, value]) => [id, String(value)])) })}>
           {preset.title[lang]}

@@ -7,10 +7,17 @@
       "static": "可（IndexedDB 快照）",
       "api": "可",
       "cli": "可",
-      "notes": "三端共用模板、预设和参数定义。两端网页均从新建世界创建。已有世界的高程可在本机弹窗中导入。",
+      "notes": "三端共用模板、预设和参数定义。两端网页都支持搜索世界、继续查看最近的地图和新建世界。概览中的恒星系卡片可打开当前分支的天文学页签。静态站可在世界管理和新建世界页面导入数据包。已有世界的高程可在本机弹窗中导入。",
       "ui": ["world", "data"],
       "files": [
         "frontend/src/pages/NewWorldPage.tsx",
+        "frontend/src/pages/WorldList.tsx",
+        "frontend/src/pages/WorldDetail.tsx",
+        "frontend/src/components/world/WorldSummary.tsx",
+        "frontend/src/components/world/FeaturedWorld.tsx",
+        "frontend/src/components/world/CreationChoices.tsx",
+        "frontend/src/components/world/WorldArchiveImport.tsx",
+        "frontend/src/components/world/useWorldImport.ts",
         "frontend/src/components/StarterTemplatePicker.tsx",
         "frontend/src/components/world/WorldGridFields.tsx",
         "frontend/src/components/world/WorldHeightmapImport.tsx",
@@ -29,6 +36,13 @@
       ],
       "static_evidence": [
         "frontend/src/pages/NewWorldPage.tsx",
+        "frontend/src/pages/WorldList.tsx",
+        "frontend/src/pages/WorldDetail.tsx",
+        "frontend/src/components/world/WorldSummary.tsx",
+        "frontend/src/components/world/FeaturedWorld.tsx",
+        "frontend/src/components/world/CreationChoices.tsx",
+        "frontend/src/components/world/WorldArchiveImport.tsx",
+        "frontend/src/components/world/useWorldImport.ts",
         "frontend/src/projects/starterWorld.ts",
         "frontend/src/projects/heightmapWorld.ts"
       ],
@@ -116,9 +130,10 @@
       "static": "可（发布世界与浏览器自建的模板和高度图世界 ≤20 万格；已构建世界读取构建网格与解析输入，未构建的高度图世界可由原始高程生成试算网格）",
       "api": "可",
       "cli": "可",
-      "notes": "TS 快速气候核心 + Pyodide 网格；浏览器构建清单与 API 共用 resolve_trial_source；存分支/采纳仅 API",
+      "notes": "快速气候使用 TypeScript 核心和 Pyodide 网格。浏览器构建清单与 API 共用 resolve_trial_source。只有 API 支持保存分支和采纳。单开实验台时，导航外可用宽度达到 640 像素即与地图并排。",
       "ui": ["map2d", "map3d", "lab", "data"],
       "files": [
+        "frontend/src/components/Layout.tsx",
         "frontend/src/playground/EbmClimateLab.tsx",
         "frontend/src/playground/ebm.worker.ts",
         "frontend/src/api/climateTrials.ts",
@@ -127,6 +142,7 @@
         "src/dreamulator/browser_build.py"
       ],
       "static_evidence": [
+        "frontend/src/components/Layout.tsx",
         "frontend/src/playground/EbmClimateLab.tsx",
         "frontend/src/playground/ebm.worker.ts",
         "frontend/src/projects/browserTrialSource.ts",
@@ -204,7 +220,7 @@
       "static": "可",
       "api": "可",
       "cli": "可",
-      "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，静态站从 plates.json 读取旋转数据。",
+      "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，静态站从 plates.json 读取旋转数据。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
         "frontend/src/pages/MapViewerPage.tsx",

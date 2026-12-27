@@ -13,7 +13,7 @@ export default function StarterTemplatePicker({ templates }: { templates: Return
   </div>
   return <div className="min-w-0 space-y-1 text-sm">
     <label className="flex flex-col gap-1 text-gray-200">{t('creation.starter.template')}
-      <select className="min-h-10 rounded border border-space-border bg-space-bg px-3 text-gray-100 focus-visible:outline-neon-cyan"
+      <select className="atlas-field truncate"
         value={selected?.id ?? ''} onChange={event => select(event.target.value)} aria-describedby="template-details">
         {!selected && <option disabled value="">{t('creation.starter.select')}</option>}
         {options.map(info => <option key={info.id} value={info.id}>

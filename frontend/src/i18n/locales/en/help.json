@@ -345,6 +345,18 @@
           "content": "Choose New World and start from scratch. Compare plate algorithms and grid sizes, pick a template, then enter a name and seed. Saved worlds keep their own settings."
         },
         {
+          "title": "Find and open a world",
+          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site you can import a world archive from either Worlds or New World."
+        },
+        {
+          "title": "World overview",
+          "content": "Overview shows world settings, the seed and the creation date. Select the star system card to open Astronomy for the current branch. The illustration shows direct orbits around the primary, while the total includes satellite orbits. Open the star system viewer from the sidebar to inspect positions."
+        },
+        {
+          "title": "Sidebar navigation",
+          "content": "Management pages start with the sidebar open. Maps, star systems, the sky and the explorer start with icons. Hover or focus an icon to read its label. Use the bottom button to expand or collapse the sidebar. The browser remembers each group separately. On narrow screens, use the top-left menu."
+        },
+        {
           "title": "World structure",
           "content": "Each world organizes data by discipline:\n\n```\nphysics → chemistry → astronomy → geological → climate → ecology → civilization\n```\n\nEach layer has `input/` (YAML, human-authored) and `derived/` (JSON, engine-computed). Engines read only from input and write only to derived — the LLM cannot \"hallucinate\" physics."
         },

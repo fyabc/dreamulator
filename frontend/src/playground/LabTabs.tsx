@@ -37,8 +37,8 @@ export function LabTabs<Value extends string>({ id, label, options, value, onCha
     requestAnimationFrame(() => document.getElementById(`${id}-tab-${next}`)?.focus())
   }
   const tabStyle = layerTabs
-    ? 'min-h-7 border-b-2 border-transparent px-3 text-xs font-semibold hover:text-gray-100 aria-selected:border-neon-cyan aria-selected:text-neon-cyan max-md:min-h-8'
-    : 'min-h-8 rounded border border-space-border bg-space-bg px-1.5 text-xs font-medium hover:border-neon-cyan/50 aria-selected:border-neon-cyan/55 aria-selected:bg-neon-cyan/10 aria-selected:text-neon-cyan'
+    ? 'min-h-9 border-b-2 border-transparent px-3 text-xs font-semibold hover:text-gray-100 aria-selected:border-neon-cyan aria-selected:text-neon-cyan max-md:min-h-11'
+    : 'min-h-9 max-md:min-h-11 rounded-lg border border-space-border bg-space-bg px-1.5 text-xs font-medium hover:border-neon-cyan/50 aria-selected:border-neon-cyan/55 aria-selected:bg-neon-cyan/10 aria-selected:text-neon-cyan'
   const listStyle = layerTabs ? 'flex justify-center' : 'grid auto-cols-fr grid-flow-col'
 
   return <div ref={row} className="flex items-center gap-1.5">
@@ -63,7 +63,7 @@ export function LabTabs<Value extends string>({ id, label, options, value, onCha
     {more && overflow.length > 0 && <select aria-label={more.title} disabled={disabled} value="" onChange={event => {
       const next = overflow.find(option => option.value === event.target.value)
       if (next) selectTab(next.value)
-    }} className="min-h-8 w-16 shrink-0 rounded border border-space-border bg-space-surface px-1 text-xs text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan">
+    }} className="min-h-9 max-md:min-h-11 w-16 shrink-0 rounded border border-space-border bg-space-surface px-1 text-xs text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan">
       <option value="" disabled>{more.label}</option>
       {overflow.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </select>}

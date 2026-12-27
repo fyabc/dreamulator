@@ -4,7 +4,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../api/client'
 import { isStaticMode } from '../api/mode'
+import '../components/world/worldPages.css'
 import AtlasIcon from '../components/AtlasIcon'
+import CreationChoices from '../components/world/CreationChoices'
 import CreationPlanetFields from '../components/world/CreationPlanetFields'
 import { creationChanges, creationFields, heightmapDefaults, rotation, tilt, type ParameterDraft } from '../projects/creationParameters'
 import StarterTemplatePicker from '../components/StarterTemplatePicker'
@@ -21,9 +23,9 @@ import { creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, rand
 import { projectsKey, worldOverviewPath } from '../projects/projectStore'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 
-const field = 'w-full min-h-10 rounded border border-space-border bg-space-bg px-3 text-gray-100 focus-visible:outline focus-visible:outline-neon-cyan'
-const action = 'inline-flex min-h-11 items-center justify-center gap-2 rounded border border-space-border px-4 py-2 text-gray-100 hover:border-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-50'
-const saveAction = `${action} border-neon-cyan/50 bg-neon-cyan/10 text-neon-cyan`
+const field = 'atlas-field w-full'
+const action = 'atlas-tool-button'
+const saveAction = 'atlas-primary'
 const importFields = ['elevMinM', 'elevMaxM', 'seaLevelM'] as const
 
 export default function NewWorldPage() {
@@ -111,7 +113,7 @@ export default function NewWorldPage() {
     (save.error instanceof DOMException && save.error.name === 'ConstraintError')
 
   const identityFields = <>
-    <label className="flex max-w-sm flex-col gap-1 text-sm text-gray-200">{t('label.worldName')}
+    <label className="flex min-w-0 flex-col gap-1 text-sm text-gray-200">{t('label.worldName')}
       <input className={field} type="text" required value={name} onChange={event => setName(event.currentTarget.value)} />
     </label>
     {name && !isCreationTitle(name) && <p role="alert" className="text-sm text-red-300">
@@ -141,35 +143,27 @@ export default function NewWorldPage() {
     </p>}
   </>
 
-  return <section aria-labelledby="new-world-heading" className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-8">
+  return <section aria-labelledby="new-world-heading" className={`world-page space-y-6 ${!selected && !starter ? 'world-entry' : ''}`}>
     <header className="space-y-2">
       {!busy && <Link to={selected || starter ? '/new-world' : '/worlds'} onClick={() => save.reset()}
         className="inline-flex min-h-10 items-center gap-2 text-sm text-gray-300 hover:text-neon-cyan">
         <AtlasIcon name="back" />{t(selected || starter ? 'creation.changeStart' : 'title.list')}
       </Link>}
-      <h1 id="new-world-heading" className="text-3xl font-semibold text-gray-100">{t('action.newWorld')}</h1>
-      <p className="max-w-2xl text-gray-400">{t(starter ? 'creation.starter.steps' : selected ? 'creation.steps' : 'creation.choose')}</p>
+      <h1 id="new-world-heading" className="atlas-page-title">{t('action.newWorld')}</h1>
+      <p className="max-w-2xl text-sm leading-6 text-space-muted">{t(starter ? 'creation.starter.steps' : selected ? 'creation.steps' : 'creation.choose')}</p>
     </header>
-    {!selected && !starter ? <div className="max-w-2xl divide-y divide-space-border border-y border-space-border">
-      <button type="button" onClick={() => navigate('?start=heightmap')} className="flex min-h-24 w-full items-center justify-between gap-4 py-3 text-start hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-        <span><span className="block text-lg font-medium">{t('creation.hasHeightmap')}</span>
-          <span className="mt-1 block text-sm text-gray-400">{t('creation.hasHeightmapHelp')}</span></span><AtlasIcon name="arrow" />
-      </button>
-      <Link to="?start=template" className="flex min-h-24 items-center justify-between gap-4 py-3 hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-        <span><span className="block text-lg font-medium">{t('creation.fromScratch')}</span>
-          <span className="mt-1 block text-sm text-gray-400">{t('creation.fromScratchHelp')}</span></span><AtlasIcon name="arrow" />
-      </Link>
-    </div> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="space-y-5">
+    {!selected && !starter ? <CreationChoices /> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="world-form space-y-5">
       <fieldset disabled={busy} className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)] lg:gap-10">
         <legend className="sr-only">{t('creation.fromScratch')}</legend>
         <div className="min-w-0 space-y-4">
+          <h2 className="flex min-h-10 items-center text-lg font-semibold">{t('creation.basics')}</h2>
           <StarterTemplatePicker templates={templates} />
           {identityFields}
         </div>
         <div className="min-w-0 border-t border-space-border pt-3 lg:border-s lg:border-t-0 lg:ps-8 lg:pt-0">{planetFields}</div>
       </fieldset>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-space-border pt-4">{saveFooter}</div>
-    </form> : <form key="heightmap" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="space-y-6">
+    </form> : <form key="heightmap" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="world-form space-y-6">
       <fieldset disabled={busy} className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
         <div className="min-w-0 space-y-4">
           <h2 className="text-lg font-semibold">{t('creation.hasHeightmap')}</h2>
@@ -202,13 +196,13 @@ export default function NewWorldPage() {
               <input type="radio" name="mapping-mode" className="mt-1 accent-neon-cyan" checked={mappingMode === 'range'}
                 onChange={() => changeMode('range')} />
               <span><span className="block">{t('creation.mappingRange')}</span>
-                <span className="block text-xs text-gray-500">{t('creation.mappingRangeHelp')}</span></span>
+                <span className="block text-xs text-space-muted">{t('creation.mappingRangeHelp')}</span></span>
             </label>
             <label className="flex items-start gap-2">
               <input type="radio" name="mapping-mode" className="mt-1 accent-neon-cyan" checked={mappingMode === 'threshold'}
                 onChange={() => changeMode('threshold')} />
               <span><span className="block">{t('creation.mappingThreshold')}</span>
-                <span className="block text-xs text-gray-500">{t('creation.mappingThresholdHelp')}</span></span>
+                <span className="block text-xs text-space-muted">{t('creation.mappingThresholdHelp')}</span></span>
             </label>
           </fieldset>
           {input && mappingValid && <ElevationAdvice diagnostics={mappingAdvice} />}
@@ -257,11 +251,17 @@ export default function NewWorldPage() {
           {!mappingValid && <p role="alert" className="text-sm text-red-300">{t('creation.mappingError')}</p>}
         </div>
         {input && mappingValid ? <CreationRaster input={input} mapping={mapping} />
-          : <div className="grid min-h-32 place-items-center rounded border border-space-border bg-space-panel p-5 text-center text-gray-400">{t('creation.previewEmpty')}</div>}
+          : <div className="world-empty-raster">
+            <AtlasIcon name="terrainRefinement" className="size-10 text-neon-cyan" />
+            <p>{t('creation.previewEmpty')}</p>
+          </div>}
       </fieldset>
       <fieldset disabled={busy} className="min-w-0 border-t border-space-border pt-5">
         <div data-tutorial-anchor={input ? 'configure' : undefined} className="grid min-w-0 gap-6 lg:grid-cols-2">
-          <div className="min-w-0 space-y-4">{identityFields}</div>
+          <div className="min-w-0 space-y-4">
+            <h2 className="flex min-h-10 items-center text-lg font-semibold">{t('creation.basics')}</h2>
+            {identityFields}
+          </div>
           {planetFields}
           {!paramsValid && <p role="alert" className="text-sm text-red-300">{t('playground:error.params')}</p>}
         </div>
@@ -281,8 +281,8 @@ function MappingField({ label, value, help, note, step, min, max, onChange }: {
       <input className={field} type="number" step={step ?? 'any'} min={min} max={max}
         value={Number.isFinite(value) ? value : ''}
         onChange={event => onChange(event.currentTarget.valueAsNumber)} />
-      {note && <span className="text-xs text-gray-500">{note}</span>}
-      {help && <span className="text-xs text-gray-500">{help}</span>}
+      {note && <span className="text-xs text-space-muted">{note}</span>}
+      {help && <span className="text-xs text-space-muted">{help}</span>}
     </label>
   )
 }

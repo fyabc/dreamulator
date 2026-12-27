@@ -159,7 +159,7 @@
     "climateTab": "Climate trial",
     "title": "Parameter lab",
     "browserTitle": "Parameter lab · browser trial",
-    "description": "Edit parameters and save them as world inputs. Open Build status in the top bar to start a build.",
+    "description": "After saving, open Build status in the top bar to rebuild the world.",
     "formalClimateUnavailable": "This body has no separately editable formal climate settings.",
     "formalClimateLocked": "Formal climate settings are read-only on this branch.",
     "reading": "Reading parameters…",
@@ -761,8 +761,7 @@
     "transitionToRegion": "Switch to regional map",
     "transitionToGlobal": "Switch to global map",
     "transitionToGlobe": "Switch to 3D globe",
-    "transitionToExplorer": "Switch to explorer",
-    "loadingGlobe": "Loading 3D globe..."
+    "transitionToExplorer": "Switch to explorer"
   },
   "legend": {
     "ocean": "Ocean",
@@ -826,11 +825,13 @@
   "label": {
     "planetSelect": "Select planet...",
     "noMap": "no map",
-    "mapDataLoading": "Loading map data...",
+    "mapDataLoading": "Reading map data…",
+    "preparingGlobe": "Terrain preview · Preparing the globe",
+    "preparingMap": "Terrain preview · Preparing the flat map",
+    "terrainPreview": "Terrain preview",
     "noMapData": "No map data for this planet",
     "noPreviewData": "No map data",
     "decodingHeightmap": "Decoding heightmap...",
-    "generatingTexture": "Generating texture...",
     "dataLoadFailed": "Some data failed to load. Check your connection or switch branches.",
     "layerSettings": "Layer Settings",
     "switchTo2D": "Switch to 2D map view",
@@ -1012,6 +1013,15 @@
     },
     "staticModeHint": "To view a region, open a published global map, choose Move to selection, then choose View region. Existing local regional maps are not published here.",
     "hoverPrompt": "Move the cursor for lon/lat",
+    "loading": {
+      "locating": "Locating the region…",
+      "elevation": "Reading global elevation…",
+      "sampling": "Sampling regional terrain…",
+      "drawing": "Drawing the region…",
+      "saved": "Reading the saved region…",
+      "failed": "Could not display the regional map.",
+      "fallback": "Full-resolution elevation is unavailable. Showing the exchange raster."
+    },
     "loadingBase": "Loading base map…",
     "lockPoint": "Double-click to lock the point",
     "pickPrompt": "Regional map",

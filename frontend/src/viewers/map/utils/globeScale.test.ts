@@ -2,7 +2,8 @@ import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import {
   globeCameraPath, globeNearPlane, GLOBE_OVERVIEW_DISTANCE, GLOBE_PREVIEW_MIN_DISTANCE,
-  GLOBE_REGION_ENTRY_DISTANCE, overviewCameraDistance, overviewProjectionZoom, regionCameraDistance,
+  GLOBE_REGION_ENTRY_DISTANCE, POLE_LABEL_HEIGHT, POLE_LABEL_SIZE,
+  overviewCameraDistance, overviewProjectionZoom, regionCameraDistance,
 } from './globeScale'
 
 describe('globe region scale preview', () => {
@@ -28,13 +29,22 @@ describe('globe region scale preview', () => {
     expect(Math.asin(1 / distance)).toBeLessThan(Math.atan(Math.tan(Math.PI / 9) * 0.6))
   })
 
-  it('fits the ordinary overview horizontally without moving the camera into the stellar transition', () => {
-    expect(overviewProjectionZoom(40, 1.5)).toBe(1)
-    const aspect = 390 / 595
-    const zoom = overviewProjectionZoom(40, aspect)
-    const horizontal = Math.tan(Math.PI / 9) * aspect / zoom
-    const angularRadius = Math.asin(1 / GLOBE_OVERVIEW_DISTANCE)
-    expect(horizontal).toBeGreaterThan(Math.tan(angularRadius))
+  it.each([16 / 9, 844 / 761, 1, 390 / 595, 336 / 600])(
+    'keeps the overview and both polar labels in frame at aspect %f',
+    (aspect) => {
+      const zoom = overviewProjectionZoom(40, aspect)
+      const vertical = Math.tan(Math.PI / 9) / zoom
+      const silhouette = Math.tan(Math.asin(1 / GLOBE_OVERVIEW_DISTANCE))
+      const label = (POLE_LABEL_HEIGHT + POLE_LABEL_SIZE / 2) / GLOBE_OVERVIEW_DISTANCE
+      expect(silhouette).toBeLessThan(vertical * Math.min(1, aspect))
+      expect(label / vertical).toBeLessThanOrEqual(0.961)
+      expect(silhouette / (vertical * Math.min(1, aspect))).toBeGreaterThan(0.8)
+    },
+  )
+
+  it('preserves recording and width-limited portrait framing', () => {
+    expect(overviewProjectionZoom(40, 1.5, false)).toBe(1)
+    expect(overviewProjectionZoom(40, 0.6)).toBe(overviewProjectionZoom(40, 0.6, false))
   })
 
   it('approaches the other side of the globe without crossing the surface', () => {

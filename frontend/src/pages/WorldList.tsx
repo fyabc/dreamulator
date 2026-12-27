@@ -1,17 +1,22 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import { worldBranchesKey } from '../api/worldBranches'
-import { deleteProject, listProjects, projectKey, projectsKey, restoreWorld, worldDataPath, worldOverviewPath } from '../projects/projectStore'
+import { deleteProject, listProjects, projectKey, projectsKey, worldDataPath, worldOverviewPath } from '../projects/projectStore'
 import { heightmapMapPath } from '../projects/heightmapWorld'
+import '../components/world/worldPages.css'
 import AtlasIcon from '../components/AtlasIcon'
+import { useWorldImport } from '../components/world/useWorldImport'
+import { WorldImportButton, WorldImportStatus } from '../components/world/WorldArchiveImport'
+import FeaturedWorld from '../components/world/FeaturedWorld'
+import { loadLastWorld } from '../utils/lastWorld'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
 
-const linkClass = 'atlas-tool-button min-h-11 text-sm focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-50'
-const deleteClass = 'min-h-11 rounded px-3 text-sm text-red-300 hover:underline focus-visible:outline focus-visible:outline-red-300 disabled:opacity-50'
+const linkClass = 'atlas-tool-button'
+const deleteClass = 'min-h-11 rounded-lg px-3 text-sm text-space-error md:min-h-[38px] hover:underline focus-visible:outline focus-visible:outline-red-300 disabled:opacity-50'
 
 function WorldDescription({ id }: { id: string }) {
   const { data: description } = useQuery({
@@ -60,7 +65,7 @@ function WorldBranches({ world, panelId, readOnly, busy, remove }: {
             })}</p>}
             {branch.description && <p title={branch.description} className="truncate text-sm text-gray-400">{branch.description}</p>}
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:w-80 sm:shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:max-w-[50%] sm:justify-end">
             <Link to={`${overview}/map?${search}`} className={linkClass}>{t('action.openWorldMap')}</Link>
             <Link to={`${overview}?${search}`} className={linkClass}>{t('action.worldOverview')}</Link>
             {!readOnly && (hasChildren
@@ -77,27 +82,14 @@ function WorldBranches({ world, panelId, readOnly, busy, remove }: {
 export default function WorldList() {
   const { t, i18n } = useTranslation('worlds')
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [expandedWorld, setExpandedWorld] = useState<string | null>(null)
-  const importInput = useRef<HTMLInputElement>(null)
+  const [search, setSearch] = useState('')
   const staticMode = isStaticMode()
 
   const catalog = useQuery({ queryKey: ['worlds'], queryFn: api.listWorlds })
   const projects = useQuery({ queryKey: projectsKey, queryFn: listProjects, enabled: staticMode, retry: false })
-  const restore = useMutation({ mutationFn: async (file: File) => {
-    const magic = new Uint8Array(await file.slice(0, 2).arrayBuffer())
-    if (magic[0] === 31 && magic[1] === 139) return (await api.restoreBrowserCreation(file)).id
-    const { readWorldBackup } = await import('../projects/worldDataArchive')
-    const backup = await readWorldBackup(file)
-    if (!backup.published && (catalog.data ?? await api.listWorlds()).some(id => id.toLowerCase() === backup.id.toLowerCase())) {
-      throw new Error(t('worldData.collision'))
-    }
-    return restoreWorld(backup)
-  }, onSuccess: async id => {
-    await queryClient.invalidateQueries({ queryKey: projectsKey })
-    navigate(worldOverviewPath(id))
-  } })
+  const restore = useWorldImport()
   const erase = useMutation({ mutationFn: ({ id, browser }: { id: string; browser: boolean }) =>
     browser ? deleteProject(id) : api.deleteWorld(id),
   onSuccess: async (_, { id, browser }) => {
@@ -133,32 +125,29 @@ export default function WorldList() {
   const size = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }).format((bytes ?? 0) / 1e6)
   const loading = catalog.isLoading || projects.isLoading
 
-  return <div className="mx-auto min-h-screen max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-    <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-3xl font-bold text-neon-cyan">{t('title.list')}</h1>
+  const last = loadLastWorld()
+  const recent = entries.find(entry => entry.id === last?.world && entry.map)
+  const featured = recent ?? entries.find(entry => entry.map)
+  const term = search.trim().toLowerCase()
+  const visible = entries.filter(({ id, name }) => [id, name].some(value => value.toLowerCase().includes(term)))
+
+  return <div className="world-page">
+    <header className="world-actions mb-6 flex flex-wrap items-center justify-between gap-3">
+      <h1 className="atlas-page-title">{t('title.list')}</h1>
       <div className="flex flex-wrap items-center gap-2">
-        {staticMode && <>
-          <button type="button" className={linkClass} disabled={busy} onClick={() => importInput.current?.click()}>
-            {t('worldData.import')}
-          </button>
-          <input ref={importInput} type="file" hidden accept=".tar,.gz,.dreamulator" onChange={event => {
-            const file = event.currentTarget.files?.[0]
-            event.currentTarget.value = ''
-            if (file && !busy) restore.mutate(file)
-          }} />
-        </>}
-        <Link to="/new-world" className="atlas-primary text-sm">
+        {staticMode && <WorldImportButton restore={restore} disabled={busy} />}
+        <Link to="/new-world" className="atlas-primary">
+          <AtlasIcon name="plus" className="size-[18px]" />
           {t('action.newWorld')}
         </Link>
       </div>
     </header>
     {loading && <p role="status" className="mb-3 text-sm text-gray-300">{t('status.loading')}</p>}
-    {restore.isPending && <p role="status">{t('worldData.saving')}</p>}
+    <WorldImportStatus restore={restore} />
     {erase.isPending && <p role="status">{t('worldData.deleting')}</p>}
     {eraseBranch.isPending && <p role="status">{t('branches.deleting')}</p>}
     {catalog.error && <p role="alert" className="mb-3 text-sm text-red-300">{t('status.loadError')}: {catalog.error.message}</p>}
     {projects.isError && <p role="alert" className="mb-3 text-sm text-red-300">{t('worldData.unreadable')}</p>}
-    {restore.error && <p role="alert" className="mb-3 text-sm text-red-300">{t('worldData.importFailed')} {restore.error.message}</p>}
     {erase.isError && <p role="alert" className="mb-3 text-sm text-red-300">{t('worldData.deleteFailed')}</p>}
     {eraseBranch.error && <p role="alert" className="mb-3 text-sm text-red-300">
       {eraseBranch.error instanceof ApiError
@@ -166,32 +155,49 @@ export default function WorldList() {
         : t('branches.deleteFailed')}
     </p>}
 
+    {!loading && featured && <FeaturedWorld key={featured.id} world={featured.id} name={featured.name}
+      browser={featured.source === 'browser'} last={recent ? last : null} />}
+    {entries.length > 0 && <div className="world-list-head">
+      <h2 className="text-lg font-semibold">{t('library.all')}
+        <span className="ms-2 text-sm font-normal tabular-nums text-space-muted" aria-live="polite">{visible.length}</span>
+      </h2>
+      <label className="relative flex items-center">
+        <AtlasIcon name="search" className="pointer-events-none absolute start-3 size-4 text-space-muted" />
+        <input type="search" className="atlas-field w-full bg-space-bar ps-9" value={search}
+          aria-label={t('library.search')} placeholder={t('library.search')} onChange={event => setSearch(event.target.value)} />
+      </label>
+    </div>}
+    {entries.length > 0 && !visible.length && <p role="status" className="py-6 text-space-muted">{t('library.noMatch')}</p>}
     {entries.length > 0 ? <ul className="divide-y divide-space-border border-y border-space-border">
-      {entries.map(({ id, name, source, map }) => {
+      {visible.map(({ id, name, source, map }) => {
         const overview = worldOverviewPath(id)
         const target = source === 'offline' ? worldDataPath(id) : overview
         const showBranches = source === 'catalog' && expandedWorld === id
         const panelId = `world-branches-${id}`
-        return <li key={id} className="py-3">
-          <div className="flex flex-col gap-x-5 gap-y-2 sm:flex-row sm:items-center">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Link to={target} className="break-words font-semibold text-gray-100 hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-                  {name}
-                </Link>
-                {source === 'catalog' && <button type="button" aria-expanded={showBranches}
-                  aria-controls={showBranches ? panelId : undefined} aria-label={t('branches.forWorld', { world: name })}
-                  onClick={() => setExpandedWorld(showBranches ? null : id)}
-                  className="atlas-tool-button min-h-8 gap-1.5 px-2 text-sm focus-visible:outline focus-visible:outline-neon-cyan aria-expanded:!border-neon-cyan/60 aria-expanded:!text-neon-cyan">
-                  {t('branches.toggle')}
-                  <AtlasIcon name="chevronDown" className={`size-4 ${showBranches ? 'rotate-180' : ''}`} />
-                </button>}
+        return <li key={id} className="py-5">
+          <div className="flex flex-col gap-x-5 gap-y-3 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
+              <span className="world-mark" data-source={source}>
+                <AtlasIcon name={source === 'offline' ? 'folder' : source === 'browser' ? 'orbit' : 'globe'} className="size-6" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <Link to={target} className="break-words text-base font-semibold hover:text-neon-cyan">{name}</Link>
+                  {staticMode && <WorldSourceBadge source={source === 'catalog' ? 'published' : source} />}
+                  {source === 'catalog' && <button type="button" aria-expanded={showBranches}
+                    aria-controls={showBranches ? panelId : undefined} aria-label={t('branches.forWorld', { world: name })}
+                    onClick={() => setExpandedWorld(showBranches ? null : id)}
+                    className="atlas-tool-button min-h-8 border-transparent bg-transparent px-1.5 text-[13px] text-space-muted">
+                    {t('branches.toggle')}
+                    <AtlasIcon name="chevronDown" className={`size-4 ${showBranches ? 'rotate-180' : ''}`} />
+                  </button>}
+                </div>
+                {source === 'catalog' && <WorldDescription id={id} />}
+                {name !== id && <p className="truncate text-sm text-space-muted">{id}</p>}
               </div>
-              {staticMode && <WorldSourceBadge source={source === 'catalog' ? 'published' : source} />}
-              {source === 'catalog' && <WorldDescription id={id} />}
             </div>
-            <div className="flex flex-wrap items-center gap-2 sm:w-80 sm:shrink-0">
-              {map && <Link className={linkClass} to={map}>{t('action.openWorldMap')}</Link>}
+            <div className="flex flex-wrap items-center gap-2 sm:max-w-[50%] sm:justify-end">
+              {map && <Link className={linkClass} to={map}><AtlasIcon name="globe" className="size-4" />{t('action.openWorldMap')}</Link>}
               {source !== 'offline' && <Link className={linkClass} to={overview}>{t('action.worldOverview')}</Link>}
               {source !== 'catalog' && <Link className={linkClass} to={worldDataPath(id)}>{t('worldData.title')}</Link>}
               {(!staticMode || source === 'browser') && <button type="button" className={deleteClass} disabled={busy}

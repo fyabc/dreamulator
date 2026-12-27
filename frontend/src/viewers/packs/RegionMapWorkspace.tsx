@@ -82,7 +82,7 @@ export default function RegionMapWorkspace({ children, layers, tools, repository
   return (
     <div className={cleanMode
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
-      : 'atlas-workbench flex flex-col'}>
+      : 'atlas-workbench flex flex-col [&_[data-layer-source]]:max-w-full [&_[data-layer-source]]:flex-wrap'}>
       {!cleanMode && (
       <MapWorkbenchToolbar view="region" title={title ?? t('packs.pickPrompt')}
         layersOpen={layersOpen}

@@ -1,6 +1,10 @@
 import { Quaternion, Vector3 } from 'three'
 
 export const GLOBE_OVERVIEW_DISTANCE = 2.8
+// Polar decorations are in planet radii, in the plane through the globe centre.
+export const AXIS_RADIUS = 1.08
+export const POLE_LABEL_HEIGHT = AXIS_RADIUS + 0.1
+export const POLE_LABEL_SIZE = 0.16
 export const GLOBE_PREVIEW_MIN_DISTANCE = 1.03
 /** Camera distance (planet radii) whose surface scale matches the 2D map's 50× entry zoom. */
 export const GLOBE_REGION_ENTRY_DISTANCE = 1.08
@@ -22,10 +26,17 @@ export function overviewCameraDistance(fovDeg: number, aspect: number): number {
   return Math.min(GLOBE_MAX_DISTANCE, Math.max(GLOBE_OVERVIEW_DISTANCE, Math.hypot(1, tangent) / tangent))
 }
 
-export function overviewProjectionZoom(fovDeg: number, aspect: number): number {
+export function overviewProjectionZoom(fovDeg: number, aspect: number, showPoles = true): number {
+  const halfFovTangent = Math.tan(fovDeg * Math.PI / 360)
   const globeTangent = 1 / Math.sqrt(GLOBE_OVERVIEW_DISTANCE ** 2 - 1)
-  const horizontalTangent = Math.tan(fovDeg * Math.PI / 360) * aspect
-  return Math.min(1, horizontalTangent * 0.92 / globeTangent)
+  const fitWidth = halfFovTangent * aspect * 0.92 / globeTangent
+  // Clean recordings keep their original horizontal framing.
+  if (!showPoles) return Math.min(1, fitWidth)
+
+  // Reserve 2% at each end of the axis, including the entire label quad.
+  const poleTangent = (POLE_LABEL_HEIGHT + POLE_LABEL_SIZE / 2) / GLOBE_OVERVIEW_DISTANCE
+  const fitHeight = halfFovTangent * 0.96 / Math.max(globeTangent, poleTangent)
+  return Math.min(1, fitWidth, fitHeight)
 }
 
 export function regionCameraDistance(spanKm: number, radiusKm: number, fovDeg: number, aspect: number, spanKmY = spanKm): number {

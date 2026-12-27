@@ -14,10 +14,11 @@
  * click pin use divIcons and a circleMarker instead.
  */
 
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import RegionLoading from './RegionLoading'
 import AtlasIcon from '../../components/AtlasIcon'
 import type { LonLat } from '../map/utils/mapCoords'
 import type { RepositoryTile } from '../../td-core/tdWindow'
@@ -52,6 +53,7 @@ interface PackMapProps {
   onFrameAction?: (action: FrameAction | null) => void
   controlRef?: MutableRefObject<PackMapControl | null>
   loading?: boolean
+  initialLoading?: ReactNode
   rivers: RiverData | null
   riverOpacity?: number
   graticuleOpacity: number
@@ -150,6 +152,7 @@ export default function PackMap({
   onFrameAction,
   controlRef,
   loading,
+  initialLoading,
   rivers,
   riverOpacity = 1,
   graticuleOpacity,
@@ -177,7 +180,7 @@ export default function PackMap({
   const settlementsRef = useRef<L.LayerGroup | null>(null)
   const graticuleRef = useRef<L.LayerGroup | null>(null)
   const pinRef = useRef<L.CircleMarker | null>(null)
-  const baseLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
+  const baseLayerRef = useRef<{ overlay: L.ImageOverlay; key: string; frame: PackWindow } | null>(null)
   const contextLayerRef = useRef<{ overlay: L.ImageOverlay; key: string } | null>(null)
   const framingRef = useRef<{ window: PackWindow; mode: 'default' | 'fit' | 'custom' } | null>(null)
   /** Where the map stood before the selection changed, in that selection's frame. */
@@ -253,9 +256,15 @@ export default function PackMap({
       if (zoomInDecayTimerRef.current) globalThis.clearTimeout(zoomInDecayTimerRef.current)
     }
   }, [])
-  // Base raster load state (the topo composite is ~10 MB and the first render
-  // of a pack can take tens of seconds server-side) — a debug-grade badge.
-  const [baseLoading, setBaseLoading] = useState(false)
+  // Only a successfully loaded Leaflet image counts as a visible base.
+  const [painted, setPainted] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
+  const url = base?.url
+  const registered = base?.window ?? window
+  const opacity = base?.opacity ?? 1
+  const pixelated = base?.pixelated
+  const pending = loading || (!!url && painted !== url)
   const [fullArea, setFullArea] = useState(false)
 
   // Init once (survives StrictMode double-mount via the cleanup).
@@ -523,47 +532,55 @@ export default function PackMap({
     return () => frame.remove()
   }, [window, context, onSelectionChange, selectionLocked, t])
 
-  // Base layer. A picture kept from the previous selection stays on the map,
-  // registered where it was cut, and fades out once the new one has loaded.
+  // Keep the last good image at its geographic position until the replacement
+  // has decoded. A superseded request must never remove a more recent layer.
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
+    const bounds = (frame: PackWindow) => sameWindow(frame, window) ? boundsOf(frame) : keptBounds(frame, window)
     const shown = baseLayerRef.current
-    if (!base) {
+    if (!url && !loading) {
       shown?.overlay.remove()
       baseLayerRef.current = null
-      setBaseLoading(false)
+      setPainted(null)
+      setFailed(null)
       return
     }
-    const registered = base.window ?? window
-    const bounds = registered === window || sameWindow(registered, window) ? boundsOf(registered) : keptBounds(registered, window)
-    if (shown?.key === base.url) {
-      shown.overlay.setBounds(bounds)
+    if (shown) shown.overlay.setBounds(bounds(shown.frame))
+    if (!url) return
+    if (shown?.key === url) {
+      shown.overlay.setOpacity(opacity)
       return
     }
-    if (!shown) setBaseLoading(true)
-    const overlay = L.imageOverlay(base.url, bounds, {
+    setFailed(null)
+    const overlay = L.imageOverlay(url, bounds(registered), {
       opacity: 0,
-      className: base.pixelated ? 'atlas-region-field' : undefined,
+      className: pixelated ? 'atlas-region-field' : undefined,
     })
     overlay.setZIndex(-1)
-    overlay.on('load', () => {
-      overlay.setOpacity(base.opacity ?? 1)
-      setBaseLoading(false)
-      globalThis.setTimeout(() => {
-        overlay.getElement()?.style.removeProperty('transition')
-        if (shown) shown.overlay.remove()
-      }, CROSSFADE_MS + 80)
-    })
-    overlay.on('error', () => {
+    const onLoad = () => {
+      const element = overlay.getElement()
+      if (shown && !reducedMotion && element) element.style.transition = `opacity ${CROSSFADE_MS}ms ease`
+      overlay.setOpacity(opacity)
+      baseLayerRef.current = { overlay, key: url, frame: registered }
+      setPainted(url)
+      if (shown && !reducedMotion) {
+        globalThis.setTimeout(() => {
+          element?.style.removeProperty('transition')
+          shown.overlay.remove()
+        }, CROSSFADE_MS + 80)
+      } else shown?.overlay.remove()
+    }
+    const onError = () => {
       overlay.remove()
-      if (baseLayerRef.current?.overlay === overlay) baseLayerRef.current = null
-      setBaseLoading(false)
-    })
-    baseLayerRef.current = { overlay, key: base.url }
-    overlay.addTo(map)
-    overlay.getElement()!.style.transition = `opacity ${CROSSFADE_MS}ms ease`
-  }, [base, window])
+      setFailed(url)
+    }
+    overlay.on('load', onLoad).on('error', onError).addTo(map)
+    return () => {
+      overlay.off('load', onLoad).off('error', onError)
+      if (baseLayerRef.current?.overlay !== overlay) overlay.remove()
+    }
+  }, [url, registered, window, loading, opacity, pixelated, reducedMotion, retry])
 
   // Vector rivers — one multipolyline per (width class × regime).
   useEffect(() => {
@@ -970,13 +987,16 @@ function clipSegmentToRect(
         {t(selectionLocked ? 'packs.frame.locked' : onSelectionChange ? 'packs.frame.editable'
           : context.currentReference ? 'packs.frame.currentReference' : 'packs.frame.contextReference')}
       </div>}
-      {(baseLoading || loading) && (
-        <div className="absolute top-3 left-3 z-[500] pointer-events-none">
-          <span className="inline-block animate-pulse bg-space-panel/90 border border-space-border rounded px-2 py-1 text-xs text-neon-cyan font-mono">
-            {t('packs.loadingBase')}
-          </span>
+      {failed && failed === url ? (
+        <div role="alert" className="absolute inset-x-3 top-3 z-[510] mx-auto flex w-fit flex-wrap items-center justify-center gap-2 rounded-lg border border-space-border bg-space-bar/95 px-3 py-2 text-sm text-space-warning">
+          {t('packs.loading.failed')}
+          <button type="button" className="atlas-tool-button" onClick={() => setRetry(n => n + 1)}>{t('packs.export.retry')}</button>
         </div>
-      )}
+      ) : pending && !painted ? initialLoading ?? <RegionLoading window={window} phase="drawing" />
+        : pending && <div role="status" className="pointer-events-none absolute left-3 top-3 z-[500] inline-flex items-center gap-2 rounded-lg border border-space-border bg-space-bar/95 px-3 py-2 text-xs text-neon-cyan">
+          <span aria-hidden="true" className="size-3 rounded-full border border-neon-cyan/25 border-t-neon-cyan motion-safe:animate-spin" />
+          {t('packs.loadingBase')}
+        </div>}
     </>
   )
 }

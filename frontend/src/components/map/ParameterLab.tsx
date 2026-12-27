@@ -9,6 +9,7 @@ import { worldParametersKey } from '../../api/worldParameters'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import { useCelestialName } from '../../i18n/celestialNames'
 import { planetParameterDraftKey, useReportParameterDraft } from '../world/worldParameterWorkspace'
+import { ParameterNote, ParameterRow } from '../world/ParameterFields'
 import { WorkspaceSaveButton } from '../world/WorldWorkspacePane'
 import {
   changedParametersOf,
@@ -158,76 +159,73 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
 
   return (
     <div className="atlas-parameter-text space-y-3">
-      {!state?.read_only && <p className="leading-relaxed text-gray-300">{t('parameterLab.description')}</p>}
-      {state?.planet && <p className="truncate font-medium text-gray-200">{celestialName(state.planet)}</p>}
       {query.isPending && <p role="status" className="text-gray-300">{t('parameterLab.reading')}</p>}
       {query.isError && <p role="alert" className="text-red-200">
         {t('parameterLab.unavailable')}
       </p>}
-      {state?.read_only && <p className="text-amber-200">
+      {state?.read_only && <ParameterNote icon="lock">
         {t(state.read_only_reason === 'reference' ? 'parameterLab.readOnlyReference' : 'parameterLab.readOnly')}
-      </p>}
+      </ParameterNote>}
       {state?.fork_layer && forkFields.length > 0 && !state.read_only && <p className="text-amber-200">
         {t('parameterLab.forkNotice', {
           fork: t(`worlds:layer.${state.fork_layer}`),
           badge: t('parameterLab.forkBadge'),
         })}
       </p>}
-      <WorkspaceSaveButton host={saveHost} form={formId} busy={save.isPending} enabled={canWrite && !busy} />
+      {state && !state.read_only && <WorkspaceSaveButton host={saveHost} form={formId} busy={save.isPending} enabled={canWrite && !busy} />}
       {state && <form id={formId} className="space-y-2.5" onSubmit={event => {
         event.preventDefault()
         saveChanged()
       }}>
-        <fieldset data-tutorial-anchor="parameterFields" className="atlas-parameter-fields" disabled={busy}>
-          <legend className="atlas-parameter-heading mb-1 text-gray-200">
-            {t(`worlds:layer.${section}`)}
+        <fieldset data-tutorial-anchor="parameterFields" disabled={busy}>
+          <legend className="mb-2 w-full">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span className="text-sm font-semibold">{t(`worlds:layer.${section}`)}</span>
+              {state.planet && <span className="min-w-0 break-words text-neon-cyan">{celestialName(state.planet)}</span>}
+            </span>
           </legend>
-          {fields.map(parameter => {
-            const status = parameterStatus(parameter)
-            const value = parameterDraftValue(parameter, draft)
-            const modified = isParameterModified(parameter, draft)
-            const blocked = !isParameterDraftable(parameter)
-            const error = modified ? parameterDraftError(parameter, value) : null
-            const label = parameterText(parameter.id, 'label')
-            const help = parameterText(parameter.id, 'help')
-            const badge = status === 'fork' ? t('parameterLab.forkBadge')
-              : status === 'inherited' ? t('parameterLab.inheritedBadge')
-                : status === 'missing' ? t('parameterLab.notSet') : null
-            const badgeClass = status === 'fork' ? 'text-amber-200'
-              : status === 'inherited' ? 'text-sky-200' : 'text-gray-400'
-            const title = [
-              help,
-              status === 'inherited' ? t('parameterLab.inheritedHelp') : null,
-              status === 'missing' ? t('parameterLab.missingHelp') : null,
-            ].filter(Boolean).join(' ')
-            return <label key={parameter.id} data-parameter-id={parameter.id} data-parameter-status={status}
-              className="flex items-center justify-between gap-2 text-gray-300" title={title || undefined}>
-              <span data-parameter-label-modified={modified || undefined} className="min-w-0 font-medium">
-                {label}
-                {badge && <span className={`ml-1 text-[10px] ${badgeClass}`}>{badge}</span>}
-              </span>
-              <span className="flex shrink-0 items-center gap-1">
-                <input type="number" step="any" disabled={blocked}
-                  aria-label={label}
-                  aria-invalid={(modified && error !== null) || undefined}
-                  data-parameter-modified={modified || undefined}
-                  placeholder={status === 'missing' ? '—' : undefined}
-                  value={value === null || !Number.isFinite(value) ? '' : value}
-                  onChange={event => change(parameter, event.target.value)}
-                  className="atlas-workspace-control atlas-parameter-value w-24 rounded border border-space-border bg-space-surface px-2 text-right text-gray-200 focus-visible:outline focus-visible:outline-neon-cyan disabled:bg-space-bg disabled:text-gray-400" />
-                {parameter.unit && <span className="w-6 text-[10px] text-gray-500">
-                  {parameter.unit === 'deg' ? '°' : parameter.unit === 'day' ? t('parameterLab.dayUnit', { defaultValue: 'd' }) : parameter.unit}
-                </span>}
-              </span>
-            </label>
-          })}
+          {!fields.length && <p className="text-space-muted">{t('parameterLab.unavailable')}</p>}
+          <div className="atlas-parameter-group empty:hidden">
+            {fields.map(parameter => {
+              const status = parameterStatus(parameter)
+              const value = parameterDraftValue(parameter, draft)
+              const modified = isParameterModified(parameter, draft)
+              const blocked = !isParameterDraftable(parameter)
+              const error = modified ? parameterDraftError(parameter, value) : null
+              const label = parameterText(parameter.id, 'label')
+              const help = parameterText(parameter.id, 'help')
+              const badge = status === 'fork' ? t('parameterLab.forkBadge')
+                : status === 'inherited' ? t('parameterLab.inheritedBadge')
+                  : status === 'missing' ? t('parameterLab.notSet') : null
+              const badgeClass = status === 'fork' ? 'text-amber-200'
+                : status === 'inherited' ? 'text-sky-200' : 'text-gray-400'
+              const restriction = status === 'inherited' ? t('parameterLab.inheritedHelp')
+                : status === 'missing' ? t('parameterLab.missingHelp') : undefined
+              const id = `${formId}-${parameter.id}`
+              const unit = parameter.unit === 'deg' ? '°' : parameter.unit === 'day' ? t('parameterLab.dayUnit') : parameter.unit
+              return <div key={parameter.id} data-parameter-id={parameter.id} data-parameter-status={status}>
+                <ParameterRow id={id} label={label} help={help} restriction={restriction} modified={modified}
+                  badge={badge && <span className={`block text-xs ${badgeClass}`}>{badge}</span>}
+                  unit={unit || undefined}>
+                  <input id={id} type="number" step="any" disabled={blocked}
+                    aria-describedby={`${id}-help`}
+                    aria-invalid={(modified && error !== null) || undefined}
+                    data-parameter-modified={modified || undefined}
+                    placeholder={status === 'missing' ? '—' : undefined}
+                    value={value === null || !Number.isFinite(value) ? '' : value}
+                    onChange={event => change(parameter, event.target.value)}
+                    className="atlas-field w-24 max-w-full text-right font-mono" />
+                </ParameterRow>
+              </div>
+            })}
+          </div>
         </fieldset>
         {emptyHere && <p role="alert" className="text-amber-200">{t('parameterLab.emptyValue')}</p>}
         {rangeHere && <p role="alert" className="text-amber-200">{t('parameterLab.invalid')}</p>}
         {affected.length > 0 && <p className="text-gray-400">
           {t('parameterLab.impact', { layers: affected.map(layer => t(`worlds:layer.${layer}`)).join(t('buildPlan.listSeparator')) })}
         </p>}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 empty:hidden">
           {message && <span role="status" className="text-green-300">{message}</span>}
           {conflict && <p role="alert" className="text-amber-200">{t('parameterLab.conflict')}</p>}
           {conflict && <button type="button" disabled={locked || query.isFetching} onClick={reload}
@@ -242,6 +240,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
         </div>}
         {requiresFork && <p className="text-amber-200">{t('parameterLab.createBranchInToolbar')}</p>}
       </form>}
+      {state && !state.read_only && <ParameterNote icon="layers">{t('parameterLab.description')}</ParameterNote>}
     </div>
   )
 }

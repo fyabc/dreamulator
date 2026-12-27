@@ -28,16 +28,17 @@ export interface RegionElevationSource {
 /**
  * The finest elevation a region view can sample: the elevation truth (8K) when
  * the world has one, else the 4K exchange raster (which is also the imported
- * heightmap of import worlds).  Returns null while loading; `error` marks a
+ * heightmap of import worlds).  Returns null while loading; `fallback` marks a
  * truth that failed to load, in which case the exchange raster is used.
  */
 export function useRegionElevationSource(meta: MapMetadata | undefined, world: string, planet: string, branch: string | null) {
   const palette = useMemo(() => truthPalette(meta), [meta])
   const truth = useQuery({ queryKey: ['truthBlob', world, planet, branch], enabled: Boolean(palette),
     queryFn: () => api.getTruthPngBlob(world, planet, branch), retry: false, staleTime: Infinity })
+  const fallback = Boolean(palette) && !truth.isPending && !truth.data
   const exchange = useQuery({ queryKey: ['elevationBlob', world, planet, branch],
     queryFn: () => api.getElevationBlob(world, planet, branch), retry: false,
-    enabled: !palette || truth.isError })
+    enabled: !!meta && (!palette || fallback) })
   // The source object must keep a stable identity across renders: consumers
   // memoise their worker input on it and would otherwise restart the worker
   // on every render.
@@ -50,8 +51,14 @@ export function useRegionElevationSource(meta: MapMetadata | undefined, world: s
     : null, [meta, exchange.data, exchange.isError])
   // While either raster is still in flight the caller must show a loader, not
   // the "missing elevation" error: the truth PNG can be tens of megabytes.
-  const pending = (Boolean(palette) && truth.isPending) || (exchange.isEnabled && exchange.isPending)
-  if (truthSource) return { source: truthSource, truth: true, pending }
-  if (palette && !exchange.isError) return { source: null, truth: false, pending }
-  return { source: exchangeSource, truth: false, pending }
+  const pending = (Boolean(palette) && (truth.isPending || truth.isFetching)) ||
+    (exchange.isEnabled && (exchange.isPending || exchange.isFetching))
+  const source = palette && !fallback ? truthSource : exchangeSource
+  // An exchange raster cached on the global map can locate the selection
+  // while truth is in flight. Never use this shortcut for numeric sampling.
+  return { source, locator: exchangeSource ?? source, truth: !!truthSource, pending, fallback,
+    retry: async () => {
+      if (palette && (await truth.refetch()).data) return
+      await exchange.refetch({ cancelRefetch: false })
+    } }
 }

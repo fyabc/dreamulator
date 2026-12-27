@@ -3,6 +3,7 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import AtlasIcon from '../AtlasIcon'
 import { api } from '../../api/client'
 import { cityDisplayName } from '../../api/city'
 
@@ -24,20 +25,18 @@ export default function WorldCityEntry({ world, branch }: { world: string; branc
   if (query.isPending || cities.length === 0) return null
   const branchQuery = branch ? `?branch=${encodeURIComponent(branch)}` : ''
   return (
-    <section className="glass-panel p-4 sm:p-6" data-testid="world-city-entry">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-neon-cyan neon-glow-subtle">{t('cityEntry.title')}</h2>
-          <p className="mt-1 text-xs text-gray-500">{t('cityEntry.subtitle')}</p>
-        </div>
+    <section className="overview-panel" data-testid="world-city-entry">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h2 className="overview-heading"><AtlasIcon name="city" />{t('cityEntry.title')}</h2>
         <Link
           to={`/worlds/${encodeURIComponent(world)}/city${branchQuery}`}
-          className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 hover:border-neon-cyan hover:text-neon-cyan"
+          className="atlas-text-action"
         >
-          {t('cityEntry.all')}
+          {t('cityEntry.all')}<AtlasIcon name="arrow" className="size-4" />
         </Link>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <p className="mb-4 text-sm text-space-muted">{t('cityEntry.subtitle')}</p>
+      <div className="overview-cities">
         {cities.map(entry => {
           const name = cityDisplayName(entry.settlement, tier => tm(`settlement.tierLabel.${tier}`))
           const params = new URLSearchParams()
@@ -48,17 +47,20 @@ export default function WorldCityEntry({ world, branch }: { world: string; branc
             <Link
               key={entry.settlement_key}
               to={`/worlds/${encodeURIComponent(world)}/city/${encodeURIComponent(entry.settlement_key)}${suffix ? `?${suffix}` : ''}`}
-              className="group rounded-lg border border-space-border bg-space-surface/50 p-3 transition-colors hover:border-neon-cyan/60"
+              className="overview-city group"
               data-testid={`world-city-card-${entry.settlement_key}`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-gray-100 group-hover:text-neon-cyan">{name}</span>
-                <span className="shrink-0 text-[10px] text-gray-500">{t('cityEntry.open')}</span>
-              </div>
-              <p className="mt-1 text-xs text-gray-400">
-                {formatNumber(entry.population)} {tm('city.info.population')} · {formatNumber(entry.area_km2, 2)} km² · {formatNumber(entry.counts?.buildings)} {tm('city.info.buildings')}
-              </p>
-              <p className="mt-1 text-[10px] text-gray-600">{entry.settlement.id}</p>
+              <span className="flex min-w-0 items-center justify-between gap-3">
+                <span className="font-semibold group-hover:text-neon-cyan" title={entry.settlement.id}>{name}</span>
+                <span className="flex shrink-0 items-center gap-2 text-xs text-neon-cyan">
+                  {t('cityEntry.open')}<AtlasIcon name="arrow" className="size-4" />
+                </span>
+              </span>
+              <dl className="overview-facts">
+                <div><dt>{tm('city.info.population')}</dt><dd>{formatNumber(entry.population)}</dd></div>
+                <div><dt>{tm('city.info.area')}</dt><dd>{formatNumber(entry.area_km2, 2)} km²</dd></div>
+                <div><dt>{tm('city.info.buildings')}</dt><dd>{formatNumber(entry.counts?.buildings)}</dd></div>
+              </dl>
             </Link>
           )
         })}

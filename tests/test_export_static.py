@@ -363,6 +363,13 @@ def test_legacy_trial_exports_projection_heights_without_replacing_displayed_mes
     assert source.read_bytes() == before
 
 
+def test_civmap_index_without_boundaries(export_static: Any, tmp_path: Path) -> None:
+    output = tmp_path / "out"
+    export_static._export_civmap_reference(tmp_path / "demo", output)
+    index = output / "civmap" / "metadata.json"
+    assert json.loads(index.read_text(encoding="utf-8")) == {"levels": {}}
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_export_civmap_reference_matches_api(
     export_static: Any, tmp_path: Path, legacy: bool
@@ -454,6 +461,16 @@ def _build_world(world: Path) -> None:
     _write(world / "layers" / "astronomy" / "input" / "sample.md", TEMPLATE_DOC)
     _write_yaml(world / "layers" / "astronomy" / "derived" / "system_catalog.yaml", SAMPLE_CATALOG)
     _write(world / "design-notes" / "note.md", TEMPLATE_DOC)
+
+
+def test_empty_overview_tab_exports(export_static: Any, tmp_path: Path) -> None:
+    world = tmp_path / "test-world"
+    _write(world / "world.yaml", "name: test-world\n")
+    result = export_static._export_layer_data(world)
+    for layer in ("astronomy", "geological", "climate", "ecology", "civilization", "design-notes"):
+        assert result[f"{layer}_documents"] == []
+    assert result["climate"] is None
+    assert result["ecology"] is None
 
 
 def test_export_layer_data_renders_documents(export_static: Any, tmp_path: Path) -> None:

@@ -321,15 +321,10 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     if planets:
         result["planets"] = planets
 
-    # 4. Climate
-    climate_data = resolver.load_layer_yaml("climate", "climate.yaml")
-    if climate_data:
-        result["climate"] = climate_data
-
-    # 5. Ecology
-    ecology_data = resolver.load_layer_yaml("ecology", "ecology.yaml")
-    if ecology_data:
-        result["ecology"] = ecology_data
+    # Match the API's null response when a layer has no authored settings.
+    for layer in ("climate", "ecology"):
+        layer_input = resolver.load_layer_yaml(layer, f"{layer}.yaml")
+        result[layer] = layer_input if isinstance(layer_input, dict) else None
 
     # 6. CivMap territory data (countries, snapshots, assignments)
     civ_territory = resolver.load_layer_yaml("civilization", "civ_territory.yaml")
@@ -349,11 +344,10 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         except (OSError, ValueError):
             pass
 
-    # 8. Layer documents (.md files) — export for all layers
+    # The overview tabs request each index even when the world has no documents.
     for layer in ("astronomy", "geological", "climate", "ecology", "civilization"):
-        layer_docs = _export_layer_documents(resolver, layer, render_context)
-        if layer_docs:
-            result[f"{layer}_documents"] = layer_docs
+        documents = _export_layer_documents(resolver, layer, render_context)
+        result[f"{layer}_documents"] = documents or []
 
     # 9. Design notes (non-layer, from design-notes/ directory)
     dn_dir = world_dir / "design-notes"
@@ -361,10 +355,7 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         branch_dn = world_dir / "branches" / branch / "design-notes"
         if branch_dn.exists():
             dn_dir = branch_dn
-    if dn_dir.exists():
-        dn_docs = _export_dir_documents(dn_dir, render_context)
-        if dn_docs:
-            result["design-notes_documents"] = dn_docs
+    result["design-notes_documents"] = _export_dir_documents(dn_dir, render_context) or []
 
     return result
 
@@ -984,16 +975,10 @@ def _write_branch_defaults(branch_out_dir: Path, branch_data: dict) -> None:
     """Write empty placeholder JSON files for data a branch doesn't have.
 
     Prevents 404 console noise when the frontend queries for optional data
-    (civ_territory, civ_documents, maps) on branches that don't have it.
+    (civ_territory, settlements, maps) on branches that don't have it.
     """
     defaults = {
         "civ_territory": _civ_territory_default(),
-        "astronomy_documents": [],
-        "geological_documents": [],
-        "climate_documents": [],
-        "ecology_documents": [],
-        "civilization_documents": [],
-        "design-notes_documents": [],
         "settlements": None,
         "galaxy_neighborhood": None,
     }
@@ -1044,21 +1029,18 @@ def _export_civmap_reference(
     manager = CivMapManager(world_dir)
     ref_dir = manager.reference_dir()
     levels = manager.list_available_levels()
-    if ref_dir is None or not levels:
-        return
-
     civmap_out = world_out_dir / "civmap"
     civmap_out.mkdir(parents=True, exist_ok=True)
 
-    for level in levels:
-        shutil.copyfile(ref_dir / f"{level}.geojson", civmap_out / f"{level}.geojson")
-
-    # Copy metadata
-    meta_src = ref_dir / "metadata.json"
+    # The civilization tab also checks the level index for worlds without boundaries.
     meta: dict = {}
-    if meta_src.exists():
-        with meta_src.open("r", encoding="utf-8") as f:
-            meta = json.load(f)
+    if ref_dir is not None and levels:
+        for level in levels:
+            shutil.copyfile(ref_dir / f"{level}.geojson", civmap_out / f"{level}.geojson")
+        meta_src = ref_dir / "metadata.json"
+        if meta_src.exists():
+            with meta_src.open("r", encoding="utf-8") as f:
+                meta = json.load(f)
     level_metadata = meta.get("levels", {})
     meta["levels"] = {level: level_metadata.get(level, {}) for level in levels}
     with civmap_out.joinpath("metadata.json").open("w", encoding="utf-8") as f:

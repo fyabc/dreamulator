@@ -2,7 +2,8 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Outlet, useMatch, useSearchParams } from 'react-router-dom'
 import AtlasIcon from './AtlasIcon'
-import Sidebar from './Sidebar'
+import Sidebar, { AppBrand } from './Sidebar'
+import { useSidebarPreference } from './useSidebarPreference'
 import SettingsDrawer from './SettingsDrawer'
 import WorkflowTutorial from '../tutorial/WorkflowTutorial'
 import WorldContext from './world/WorldContext'
@@ -153,22 +154,25 @@ export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const menu = useRef<HTMLButtonElement>(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(
-    () => localStorage.getItem('sidebar-collapsed') === 'true',
-  )
+  const visualView = globalMap || region || stellar || map?.view === 'sky' || map?.view === 'city'
+  const [sidebarCollapsed, toggleCollapse] = useSidebarPreference(visualView ? 'viewer' : 'workspace')
+
+  useEffect(() => {
+    if (!sidebarOpen) return
+    const desktop = window.matchMedia('(min-width: 768px)')
+    const dismiss = () => { if (desktop.matches) setSidebarOpen(false) }
+    desktop.addEventListener('change', dismiss)
+    return () => desktop.removeEventListener('change', dismiss)
+  }, [sidebarOpen])
 
   const openSidebar = useCallback(() => setSidebarOpen(true), [])
   const closeSidebar = useCallback(() => {
     setSidebarOpen(false)
     if (sidebarOpen) menu.current?.focus()
   }, [sidebarOpen])
-  const toggleCollapse = useCallback(() => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev
-      localStorage.setItem('sidebar-collapsed', String(next))
-      return next
-    })
-  }, [])
+  const workspaceLayout = climateLabOpen
+    ? editorOpen ? 'atlas-workspaces-both' : 'atlas-lab-only'
+    : 'flex-col md:flex-row'
 
   const handleToggle = useCallback(() => {
     if (sidebarOpen) closeSidebar()
@@ -176,7 +180,7 @@ export default function Layout() {
   }, [sidebarOpen, openSidebar, closeSidebar])
 
   return (
-    <div className="atlas-shell flex min-h-screen bg-space-bg text-gray-100" onKeyDown={(event) => {
+    <div className="atlas-shell flex min-h-screen bg-space-bg text-space-text" onKeyDown={(event) => {
       if (event.key === 'Escape' && sidebarOpen && !event.defaultPrevented) {
         closeSidebar()
       }
@@ -197,7 +201,7 @@ export default function Layout() {
 
       <Sidebar
         open={sidebarOpen}
-        collapsed={sidebarCollapsed}
+        collapsed={sidebarCollapsed && !sidebarOpen}
         scope={scope}
         onClose={closeSidebar}
         onToggleCollapse={toggleCollapse}
@@ -211,7 +215,7 @@ export default function Layout() {
 
       <div className={`${scope ? 'atlas-world-shell' : ''} flex flex-col flex-1 min-w-0`}>
         {/* Top bar — mobile only. Desktop: sidebar collapse is self-contained. */}
-        <header className="md:hidden flex h-14 shrink-0 items-center gap-2 px-3 bg-space-panel border-b border-space-border sticky top-0 z-20">
+        <header className="md:hidden flex h-14 shrink-0 items-center gap-2 px-3 bg-space-bar border-b border-space-border sticky top-0 z-20">
           <button
             ref={menu}
             type="button"
@@ -225,11 +229,11 @@ export default function Layout() {
             <AtlasIcon name="menu" />
           </button>
           <Link to="/" className="inline-flex min-h-11 items-center gap-2 text-base font-semibold tracking-tight">
-            <AtlasIcon name="orbit" className="size-5 text-neon-cyan" /> Dreamulator
+            <AppBrand />
           </Link>
         </header>
 
-        {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-panel px-3 py-1 sm:px-5 md:top-0">
+        {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-bar px-3 py-1.5 sm:px-5 md:top-0">
           <WorldContext scope={scope} draftCount={dirty} activeTrials={activeTrials} drafts={drafts}
             planet={planet}
             onBranchDraftSaved={draft => {
@@ -246,7 +250,7 @@ export default function Layout() {
           climateLab: { host: climateLabHost, tabsHost: climateLabTabsHost, open: climateLabOpen,
             show: openClimateLab, close: closeClimateLab, reportTrials },
           openEditor, closeEditor, reportDraft, drafts, reportParameterDraft }}>
-          <div className={`flex min-w-0 flex-1 flex-col md:flex-row ${editorOpen || climateLabOpen ? 'atlas-parameter-split' : ''} ${editorOpen && climateLabOpen ? 'atlas-workspaces-both' : ''}`}>
+          <div className={`flex min-w-0 flex-1 ${workspaceLayout} ${editorOpen || climateLabOpen ? 'atlas-parameter-split' : ''}`}>
             {scope && scopeKey && <WorldParameterEditor key={scopeKey} world={scope.id} branch={scope.branch}
               scopeKey={scopeKey} planet={planet} open={editorOpen} section={section} locked={trialLocked} hasDrafts={dirty > 0}
               selectSection={next => setEditorPanel({ key: scopeKey, section: next })}

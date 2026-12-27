@@ -1,11 +1,28 @@
 {
+  "library": {
+    "all": "全部世界",
+    "search": "搜索名称或 ID",
+    "noMatch": "没有找到匹配的世界。",
+    "recent": "最近打开",
+    "featured": "探索世界",
+    "resume": "继续探索",
+    "explore": "打开地图",
+    "radius": "半径 {{radius}} km",
+    "cells": "{{cells}} 个网格单元",
+    "seed": "种子 {{seed}}",
+    "overviewHint": "在概览中查看世界设定和构建进度。"
+  },
   "creation": {
-    "choose": "从已有的材料开始。",
+    "basics": "世界设定",
+    "pickTemplate": "选择模板",
+    "pickHeightmap": "选择高度图",
+    "haveBackup": "已有世界数据包？",
+    "choose": "选择一个起点。两种方式都可以继续推演气候、生态与文明。",
     "steps": "选择高度图，核对高程和海岸线，然后保存世界。",
     "hasHeightmap": "从全球高度图开始",
-    "hasHeightmapHelp": "上传自己的高度图，或使用地球示例。",
+    "hasHeightmapHelp": "保留已有海陆轮廓。上传自己的全球高度图，或从地球示例开始。",
     "fromScratch": "我想从头创建",
-    "fromScratchHelp": "选择起步模板和种子，在构建时生成海陆分布。",
+    "fromScratchHelp": "选择模板和种子，设定天体参数，由引擎生成海陆分布。",
     "changeStart": "返回选择创建方式",
     "idConflict": "这个世界 ID 已被使用。请修改世界名称或另填一个 ID。",
     "starter": {
@@ -262,14 +279,13 @@
       "climate": "气候"
     },
     "title": "世界参数",
-    "intro": "在这里管理本世界的各项参数。保存修改后，需重新构建世界才能应用新设定。",
-    "introReadOnly": "在这里查看本世界的各项参数。",
+    "intro": "保存后需重新构建世界，才能应用新参数。",
     "groups": {
       "planet": "天体",
       "terrain": "地形与网格"
     },
-    "details": "详情",
-    "detailsFor": "{{group}}详情",
+    "details": "参数来源",
+    "detailsFor": "{{group}}的参数来源",
     "helpFor": "{{label}}帮助",
     "readOnlyLabel": "只读",
     "inheritedLabel": "继承上游设定",
@@ -532,7 +548,7 @@
     "forkedAt": "（{{layer}} 分叉）"
   },
   "detail": {
-    "metadata": "元数据",
+    "metadata": "世界信息",
     "created": "创建时间",
     "version": "版本",
     "seed": "种子",

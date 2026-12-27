@@ -8,6 +8,7 @@ import { elevationSource, openProjectRaster, type ElevationSource, type ProjectL
 import { getProject, projectKey, worldDataPath } from '../../projects/projectStore'
 import { downloadBlob } from '../../utils/downloadBlob'
 import type { LonLat } from '../map/utils/mapCoords'
+import RegionLoading from './RegionLoading'
 import PackMap from './PackMap'
 import PackStatusBar from './PackStatusBar'
 import ProbePanel from './ProbePanel'
@@ -46,7 +47,7 @@ export default function SavedRegionView({ projectId, layerId, branch }: {
     backTo={backTo} backLabel={backLabel} />
 
   return <RegionMapWorkspace backTo={backTo} backLabel={backLabel} backRef={focusReturn}>
-    {projectId && layerId && project.isPending ? <p role="status" className="p-4 text-sm text-gray-300">{t('loading')}</p>
+    {projectId && layerId && project.isPending ? <RegionLoading phase="saved" />
       : <p role="alert" className="p-4 text-sm text-gray-300">{t(project.isError ? 'unreadable' : 'layerUnavailable')}</p>}
   </RegionMapWorkspace>
 }
@@ -171,16 +172,17 @@ function SavedElevationMap({ projectId, layer, source, branch, browserWorld, bac
       worldSource: browserWorld && source.location ? { world: projectId, window, browserWorld, ...source.location } : undefined,
       sourceRowSpacingKm: sourceStepKm, onResult: (result) => setTemporary(result) }} />}
   </>}>
-    {selected ? <PackMap window={window} base={conditions.layer ? conditions.preview : preview}
-      loading={!!conditions.layer && !conditions.preview} context={context} rivers={null} graticuleOpacity={graticule}
+    {selected || !unreadable ? <PackMap window={window} base={conditions.layer ? conditions.preview : preview}
+      loading={!selected || !(conditions.layer ? conditions.preview : preview)}
+      initialLoading={<RegionLoading window={window} phase={selected ? 'drawing' : 'saved'} />} context={context} rivers={null} graticuleOpacity={graticule}
       settlements={settlementDoc} settlementOpacity={showSettlements ? 1 : 0}
       settlementMinTier={settlementMinTier}
       settlementFunctions={settlementFunctions}
       settlementLabels={settlementLabels}
       pin={pin} onHover={setHover} onLockPoint={setPin}
       onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
-      : <p role={unreadable ? 'alert' : 'status'} className="absolute inset-0 grid place-content-center p-4 text-center text-sm text-gray-400">
-        {unreadable ? t('unreadable') : map('packs.loadingBase')}
+      : <p role="alert" className="absolute inset-0 grid place-content-center p-4 text-center text-sm text-gray-400">
+        {t('unreadable')}
       </p>}
   </RegionMapWorkspace>
 }

@@ -2,13 +2,16 @@ import { useParams, Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import useIsDesktop from '../hooks/useIsDesktop'
 import { useTranslation } from 'react-i18next'
 import { formatRadius, formatMass } from '../viewers/utils/scale'
 import NarratorPanel from '../components/NarratorPanel'
 import LayerDocuments from '../components/LayerDocuments'
 import CivMapEntry from '../components/civmap/CivMapEntry'
+import AtlasIcon, { type AtlasIconName } from '../components/AtlasIcon'
+import WorldSummary from '../components/world/WorldSummary'
+import '../components/world/worldOverview.css'
 import WorldCityEntry from '../components/world/WorldCityEntry'
 import LayerTabSection from '../components/world/LayerTabSection'
 import WorldUpgrade from '../components/world/WorldUpgrade'
@@ -91,6 +94,14 @@ function renderNarrative(text: string) {
   )
 }
 
+const WORLD_TABS = ['overview', 'data', 'astronomy', 'planets', 'climate', 'ecology', 'civilization', 'design-notes'] as const
+const NATIVE_TABS = [...WORLD_TABS, 'narrate'] as const
+type TabType = typeof NATIVE_TABS[number]
+const tabIcons: Record<TabType, AtlasIconName> = {
+  overview: 'overview', data: 'folder', astronomy: 'orbit', planets: 'geology', climate: 'climate',
+  ecology: 'leaf', civilization: 'temple', 'design-notes': 'layers', narrate: 'stars',
+}
+
 export default function WorldDetail() {
   const { worldName } = useParams<{ worldName: string }>()
   const { t, i18n } = useTranslation('worlds')
@@ -100,29 +111,7 @@ export default function WorldDetail() {
     enabled: staticMode && !!worldName, retry: false })
   const localWorld = staticMode && browserWorld.data && !browserWorld.data.published ? browserWorld.data : null
 
-  type TabType =
-    | 'overview'
-    | 'astronomy'
-    | 'planets'
-    | 'climate'
-    | 'ecology'
-    | 'civilization'
-    | 'design-notes'
-    | 'narrate'
-    | 'data'
-  const availableTabs: TabType[] = staticMode
-    ? ['overview', 'data', 'astronomy', 'planets', 'climate', 'ecology', 'civilization', 'design-notes']
-    : [
-        'overview',
-        'data',
-        'astronomy',
-        'planets',
-        'climate',
-        'ecology',
-        'civilization',
-        'design-notes',
-        'narrate',
-      ]
+  const availableTabs: readonly TabType[] = staticMode ? WORLD_TABS : NATIVE_TABS
 
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab') as TabType
@@ -167,10 +156,11 @@ export default function WorldDetail() {
   })
   const guideMap = useWorkflowTutorial(state => state.progress?.step === 'map' && state.progress.world === worldName && !selectedBranch)
 
-  const { data: publishedStellarSystem } = useQuery({
+  const { data: publishedStellarSystem, isLoading: loadingSystem } = useQuery({
     queryKey: ['astronomy', worldName, selectedBranch],
     queryFn: () => api.getStellarSystem(worldName!, selectedBranch),
-    enabled: !!worldName && !localWorld && (!staticMode || browserWorld.isSuccess) && activeTab === 'astronomy',
+    enabled: !!worldName && !localWorld && (!staticMode || browserWorld.isSuccess) &&
+      (activeTab === 'astronomy' || (activeTab === 'overview' && !!world && !world.stellar_system)),
     retry: false,
   })
 
@@ -224,8 +214,9 @@ export default function WorldDetail() {
     : selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}` : null)
   const showBuild = activeTab === 'overview'
   const snapshot = localOverview.data
+  const title = localWorld?.name ?? (nativeStarter ? world.metadata.description : worldName) ?? ''
   const overviewWorld = localWorld ? snapshot?.world : world
-  const overviewSystem = localWorld ? snapshot?.stellarSystem : world?.stellar_system
+  const overviewSystem = localWorld ? snapshot?.stellarSystem : world?.stellar_system ?? publishedStellarSystem
   const stellarSystem = localWorld ? snapshot?.stellarSystem : publishedStellarSystem
   const planets = localWorld ? snapshot?.planets : publishedPlanets
   const stars = localWorld ? snapshot?.stellarSystem?.stars ?? [] : systemCatalog?.stars ?? []
@@ -245,14 +236,28 @@ export default function WorldDetail() {
     <p className="text-sm text-gray-300">{t(`browserOverview.status.${layerStatus(layer)}`)}</p>
   ) : <LayerDocuments worldName={worldName!} layer={layer} branch={selectedBranch} />
 
+  const selectedTab = offlineData ? 'data' : activeTab
+  const tabs = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const bar = tabs.current
+    const button = bar?.querySelector<HTMLElement>('[aria-current]')
+    if (!bar || !button) return
+    const observer = new ResizeObserver(() => {
+      if (bar.scrollWidth > bar.clientWidth) {
+        bar.scrollLeft = button.offsetLeft - (bar.clientWidth - button.offsetWidth) / 2
+      }
+    })
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [selectedTab, waiting, i18n.language])
+
   if (worldName && legacyLayer !== null) {
     return <Navigate to={projectRegionPath(worldName, legacyLayer, selectedBranch)} replace />
   }
 
   return (
-    <div className="relative min-h-screen">
-
-      <div className="relative z-10 px-3 sm:px-6 py-4 sm:py-8">
+    <div className="world-detail">
+      <div className="world-detail-content">
         {!worldName && (
           <div className="text-center py-12 text-gray-400">{t('status.noWorld')}</div>
         )}
@@ -269,61 +274,36 @@ export default function WorldDetail() {
 
         {worldName && !waiting && (!error || offlineData) && (
           <>
-            <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <Link
-                to="/worlds"
-                className="text-gray-400 hover:text-neon-cyan transition-colors"
-              >
-                {t('action.back')}
+            <header>
+              <Link to="/worlds" className="atlas-text-action text-space-muted hover:text-neon-cyan">
+                <AtlasIcon name="back" className="size-4" />{t('title.list')}
               </Link>
-              <h1 className="min-w-0 break-words text-2xl font-bold text-neon-cyan neon-glow-subtle sm:text-3xl">
-                {localWorld?.name ?? (nativeStarter ? world.metadata.description : worldName)}
-              </h1>
-              {staticMode && <WorldSourceBadge source={localWorld ? 'browser' : offlineData ? 'offline' : 'published'} />}
-              {map && <Link to={map} data-tutorial-anchor={localMap ? 'browserMap' : 'map'}
-                className="atlas-tool-button text-sm">{t('action.openWorldMap')}</Link>}
-              {!offlineData && (!localWorld || localWorld.creationSnapshot) && <WorldUpgrade
-                key={JSON.stringify([worldName, selectedBranch])} world={worldName}
-                branch={selectedBranch} published={staticMode && !localWorld} />}
-              {!staticMode && world && overviewMaps.data?.length === 0 &&
-                (selectedBranch || !(worldName === 'earth' || world.reference_anchor)) &&
-                <WorldHeightmapImport key={JSON.stringify([worldName, selectedBranch, "import"])} world={worldName}
-                  branch={selectedBranch} planets={world.planet_ids ?? []} />}
-            </div>
-
-            {!desktopLayout ? (showBuild && <p role="status" className="mb-4 rounded border border-space-border p-3 text-sm text-gray-400">
-              {t('browserBuild.mobileUnavailable')}
-            </p>) : <>
-              {!staticMode && world && (
-                <WorldBuildPanel
-                  key={JSON.stringify([worldName, selectedBranch])}
-                  world={worldName}
-                  branch={selectedBranch}
-                  readOnly={!selectedBranch && (worldName === 'earth' || world.reference_anchor === true)}
-                  visible={showBuild}
-                  hasMap={!!firstMappedPlanet}
-                />
-              )}
-
-              {localWorld && <Suspense fallback={null}>
-                <BrowserWorldBuildPanel key={localWorld.id} project={localWorld} visible={showBuild} />
-              </Suspense>}
-            </>}
-
-            {/* Tabs — horizontally scrollable on mobile */}
-            <div className="flex gap-1 sm:gap-2 mb-4 sm:mb-6 border-b border-space-border overflow-x-auto">
-              {(offlineData ? ['data'] as const : availableTabs).map((tab) => (
-                <button
-                  key={tab}
-                  aria-current={activeTab === tab ? 'page' : undefined}
-                  onClick={() => setActiveTabAndPersist(tab)}
-                  className={`px-3 sm:px-4 py-2 font-medium transition-colors border-b-2 whitespace-nowrap shrink-0 ${
-                    (offlineData ? 'data' : activeTab) === tab
-                      ? 'border-neon-cyan text-neon-cyan neon-glow-subtle'
-                      : 'border-transparent text-gray-500 hover:text-gray-300'
-                  }`}
-                >
-                  {TAB_LABELS[tab]}
+              <div className="overview-title">
+                <div className="flex min-w-0 flex-wrap items-center gap-3">
+                  <h1 className="atlas-page-title">
+                    {title}
+                  </h1>
+                  {staticMode && <WorldSourceBadge source={localWorld ? 'browser' : offlineData ? 'offline' : 'published'} />}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!offlineData && (!localWorld || localWorld.creationSnapshot) && <WorldUpgrade
+                    key={JSON.stringify([worldName, selectedBranch])} world={worldName}
+                    branch={selectedBranch} published={staticMode && !localWorld} />}
+                  {!staticMode && world && overviewMaps.data?.length === 0 &&
+                    (selectedBranch || !(worldName === 'earth' || world.reference_anchor)) &&
+                    <WorldHeightmapImport key={JSON.stringify([worldName, selectedBranch, "import"])} world={worldName}
+                      branch={selectedBranch} planets={world.planet_ids ?? []} />}
+                  {map && <Link to={map} data-tutorial-anchor={localMap ? 'browserMap' : 'map'} className="atlas-primary">
+                    <AtlasIcon name="globe" className="size-4" />{t('library.explore')}
+                  </Link>}
+                </div>
+              </div>
+            </header>
+            <div ref={tabs} className="overview-tabs">
+              {(offlineData ? ['data'] as const : availableTabs).map(tab => (
+                <button key={tab} type="button" aria-current={selectedTab === tab ? 'page' : undefined}
+                  onClick={() => setActiveTabAndPersist(tab)}>
+                  <AtlasIcon name={tabIcons[tab]} className="size-4" />{TAB_LABELS[tab]}
                 </button>
               ))}
             </div>
@@ -332,95 +312,52 @@ export default function WorldDetail() {
               <WorldDataPanel key={worldName} id={worldName} published={!localWorld} publishedAvailable={!!world} />
             </Suspense>}
 
-            {activeTab === 'overview' && (overviewWorld || localWorld) && (
-              <div className="space-y-6">
-                <section className="glass-panel p-4 sm:p-6">
-                  <h2 className="text-xl font-semibold mb-4 text-neon-cyan neon-glow-subtle">
-                    {t('detail.metadata')}
-                  </h2>
-                  {overviewWorld?.metadata?.description && (
-                    <p className="text-gray-300 text-sm leading-relaxed mb-4">
-                      {overviewWorld.metadata.description}
-                    </p>
-                  )}
-                  {overviewWorld?.metadata?.tags?.length > 0 && (
-                    <div className="flex flex-wrap gap-2 mb-4">
-                      {overviewWorld.metadata.tags.map((tag: string) => (
-                        <span
-                          key={tag}
-                          className="text-xs px-2 py-1 rounded bg-space-surface/60 text-gray-300 border border-space-border"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <dl className="grid grid-cols-2 gap-4">
-                    <div>
-                      <dt className="text-gray-500 text-sm">{t('detail.created')}</dt>
-                      <dd className="font-medium mt-0.5">
-                        {overviewWorld?.metadata?.created || '—'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-gray-500 text-sm">{t('detail.version')}</dt>
-                      <dd className="font-medium mt-0.5">
-                        {overviewWorld?.metadata?.version || '—'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-gray-500 text-sm">{t('detail.seed')}</dt>
-                      <dd className="font-medium mt-0.5 font-mono">
-                        {overviewWorld?.seed?.seed ?? '—'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-gray-500 text-sm">{t('detail.dreamulatorVersion')}</dt>
-                      <dd className="font-medium mt-0.5">
-                        {overviewWorld?.metadata?.dreamulator_version || '—'}
-                      </dd>
-                    </div>
-                  </dl>
-                </section>
+            <div className="overview-sections" hidden={!showBuild || offlineData}>
+              {showBuild && (overviewWorld || localWorld) && <WorldSummary
+                title={title}
+                metadata={overviewWorld?.metadata}
+                seed={overviewWorld?.seed?.seed}
+                system={overviewSystem}
+                loading={loadingSystem || localOverview.isLoading}
+                openAstronomy={() => setActiveTabAndPersist('astronomy')}
+              />}
 
-                {worldName && !localWorld && <WorldCityEntry world={worldName} branch={selectedBranch} />}
-
-                {localWorld && <section className="glass-panel p-4 sm:p-6" aria-labelledby="world-layer-status">
-                  <h2 id="world-layer-status" className="mb-3 text-xl font-semibold text-neon-cyan">{t('browserOverview.layers')}</h2>
-                  <dl className="divide-y divide-space-border text-sm">
-                    {worldLayers.map(layer => {
-                      const tab = layer === 'geological' ? 'planets' : layer
-                      return <div key={layer} className="grid grid-cols-[minmax(6rem,1fr)_2fr] items-baseline gap-2 py-2">
-                        <dt>{tab === 'physics' || tab === 'chemistry' ? t(`layer.${layer}`) :
-                          <button type="button" className="text-neon-cyan underline-offset-4 hover:underline"
-                            onClick={() => setActiveTabAndPersist(tab)}>{t(`layer.${layer}`)}</button>}</dt>
-                        <dd className="text-gray-300">{t(`browserOverview.status.${layerStatus(layer)}`)}</dd>
-                      </div>
-                    })}
-                  </dl>
-                </section>}
-
-                {overviewSystem && (
-                  <section className="glass-panel p-4 sm:p-6">
-                    <h2 className="text-xl font-semibold mb-4 text-neon-cyan neon-glow-subtle">
-                      {t('detail.starSystem')}
-                    </h2>
-                    <p className="mb-2">
-                      <span className="text-gray-500">{t('field.name')}</span>
-                      {overviewSystem.name}
-                    </p>
-                    <p className="mb-2">
-                      <span className="text-gray-500">{t('field.stars')}</span>
-                      {overviewSystem.stars?.length || 0}
-                    </p>
-                    <p>
-                      <span className="text-gray-500">{t('field.orbit')}</span>
-                      {overviewSystem.orbits?.length || 0}
-                    </p>
-                  </section>
+              {!desktopLayout ? (showBuild && <p role="status" className="flex items-start gap-2 text-sm leading-relaxed text-space-muted">
+                <AtlasIcon name="help" className="mt-0.5 size-4" />{t('browserBuild.mobileUnavailable')}
+              </p>) : <>
+                {!staticMode && world && (
+                  <WorldBuildPanel
+                    key={JSON.stringify([worldName, selectedBranch])}
+                    world={worldName}
+                    branch={selectedBranch}
+                    readOnly={!selectedBranch && (worldName === 'earth' || world.reference_anchor === true)}
+                    visible={showBuild}
+                    hasMap={!!firstMappedPlanet}
+                  />
                 )}
-              </div>
-            )}
+
+                {localWorld && <Suspense fallback={null}>
+                  <BrowserWorldBuildPanel key={localWorld.id} project={localWorld} visible={showBuild} />
+                </Suspense>}
+              </>}
+
+              {showBuild && !localWorld && !offlineData && <WorldCityEntry world={worldName} branch={selectedBranch} />}
+
+              {showBuild && localWorld && <section className="overview-panel" aria-labelledby="world-layer-status">
+                <h2 id="world-layer-status" className="overview-heading mb-3"><AtlasIcon name="layers" />{t('browserOverview.layers')}</h2>
+                <dl className="divide-y divide-space-border text-sm">
+                  {worldLayers.map(layer => {
+                    const tab = layer === 'geological' ? 'planets' : layer
+                    return <div key={layer} className="grid grid-cols-[minmax(6rem,1fr)_2fr] items-baseline gap-2 py-2">
+                      <dt>{tab === 'physics' || tab === 'chemistry' ? t(`layer.${layer}`) :
+                        <button type="button" className="inline-flex min-h-9 items-center gap-1 text-neon-cyan hover:underline"
+                          onClick={() => setActiveTabAndPersist(tab)}>{t(`layer.${layer}`)}<AtlasIcon name="arrow" className="size-4" /></button>}</dt>
+                      <dd className="text-gray-300">{t(`browserOverview.status.${layerStatus(layer)}`)}</dd>
+                    </div>
+                  })}
+                </dl>
+              </section>}
+            </div>
 
             {activeTab === 'astronomy' && (
               <LayerTabSection

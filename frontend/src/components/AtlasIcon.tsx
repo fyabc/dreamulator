@@ -1,4 +1,7 @@
 const paths = {
+  search: 'M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0m12 5 6 6',
+  clock: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M12 6v6l4 2',
+  plus: 'M12 4v16M4 12h16',
   arrow: 'M4 12h15m-6-6 6 6-6 6',
   back: 'M20 12H5m6 6-6-6 6-6',
   chevronDown: 'm6 9 6 6 6-6',

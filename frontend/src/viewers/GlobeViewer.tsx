@@ -34,7 +34,7 @@ import { lonLatToGlobePosition } from './map/utils/globeCoords'
 import GlobeRegionMaterial, { type GlobeRegionDetail } from './GlobeRegionMaterial'
 import {
   globeCameraPath, globeNearPlane, GLOBE_MAX_DISTANCE, GLOBE_OVERVIEW_DISTANCE, GLOBE_PREVIEW_MIN_DISTANCE,
-  GLOBE_REGION_ENTRY_DISTANCE,
+  AXIS_RADIUS, GLOBE_REGION_ENTRY_DISTANCE, POLE_LABEL_HEIGHT, POLE_LABEL_SIZE,
   overviewCameraDistance, overviewProjectionZoom, regionCameraDistance, type GlobeScale,
 } from './map/utils/globeScale'
 
@@ -61,6 +61,7 @@ export interface GlobeRegionFlight { window: RegionWindow; radiusKm: number; sca
 
 interface GlobeViewerProps {
   texture: THREE.Texture | null
+  onReady?: () => void
   /** Layer-composite pass (useGPUTerrain) — called once per frame before the
    *  scene renders; refreshes the shared composited texture when dirty. */
   renderComposite?: (renderer: THREE.WebGLRenderer) => void
@@ -209,8 +210,6 @@ function Graticule() {
 // Polar axis
 // ---------------------------------------------------------------------------
 
-const AXIS_R = SPHERE_RADIUS * 1.08
-
 function PoleLabel({ label, height, color }: { label: 'N' | 'S'; height: number; color: string }) {
   const canvas = useMemo(() => {
     const image = document.createElement('canvas')
@@ -228,7 +227,7 @@ function PoleLabel({ label, height, color }: { label: 'N' | 'S'; height: number;
   if (!canvas) return null
   return (
     <mesh position={[0, height, 0]}>
-      <planeGeometry args={[0.16, 0.16]} />
+      <planeGeometry args={[POLE_LABEL_SIZE, POLE_LABEL_SIZE]} />
       <meshBasicMaterial color={color} side={THREE.DoubleSide} transparent depthWrite={false}>
         <canvasTexture attach="map" args={[canvas]} />
       </meshBasicMaterial>
@@ -237,7 +236,7 @@ function PoleLabel({ label, height, color }: { label: 'N' | 'S'; height: number;
 }
 
 function PolarAxis() {
-  const axisPoints = useMemo(() => new Float32Array([0, -AXIS_R, 0, 0, AXIS_R, 0]), [])
+  const axisPoints = useMemo(() => new Float32Array([0, -AXIS_RADIUS, 0, 0, AXIS_RADIUS, 0]), [])
   return (
     <group>
       <line>
@@ -246,16 +245,16 @@ function PolarAxis() {
         </bufferGeometry>
         <lineBasicMaterial color="#444466" transparent opacity={0.5} />
       </line>
-      <mesh position={[0, AXIS_R, 0]}>
+      <mesh position={[0, AXIS_RADIUS, 0]}>
         <coneGeometry args={[0.025, 0.08, 8, 4]} />
         <meshBasicMaterial color="#e53935" />
       </mesh>
-      <PoleLabel label="N" height={AXIS_R + 0.1} color="#e53935" />
-      <mesh position={[0, -AXIS_R, 0]} rotation={[Math.PI, 0, 0]}>
+      <PoleLabel label="N" height={POLE_LABEL_HEIGHT} color="#e53935" />
+      <mesh position={[0, -AXIS_RADIUS, 0]} rotation={[Math.PI, 0, 0]}>
         <coneGeometry args={[0.025, 0.08, 8, 4]} />
         <meshBasicMaterial color="#42a5f5" />
       </mesh>
-      <PoleLabel label="S" height={-AXIS_R - 0.1} color="#42a5f5" />
+      <PoleLabel label="S" height={-POLE_LABEL_HEIGHT} color="#42a5f5" />
     </group>
   )
 }
@@ -350,6 +349,7 @@ function RegionOutline({ boundary }: { boundary: readonly LonLat[] }) {
 
 interface GlobeSceneProps {
   texture: THREE.Texture | null
+  onReady?: () => void
   renderComposite?: (renderer: THREE.WebGLRenderer) => void
   distanceRef: React.MutableRefObject<number>
   cameraLonLatRef: React.MutableRefObject<LonLat>
@@ -396,7 +396,7 @@ interface NorthAnimState {
 }
 
 function GlobeScene({
-  texture, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, migration, viewResetRevision = 0, onHoverOut,
+  texture, onReady, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, migration, viewResetRevision = 0, onHoverOut,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
@@ -411,7 +411,7 @@ function GlobeScene({
   const userDraggingRef = useRef(false)
   // Pointer-down position, so a click after rotating the globe does not pick a point.
   const pickStartRef = useRef<{ x: number; y: number } | null>(null)
-  // First useFrame tick = first rendered frame — the interactive-ready point.
+  // The sphere must have drawn, not just entered its first useFrame tick.
   const firstFrameRef = useRef(true)
   // Particle-projector state: the epoch bumps whenever the camera or viewport
   // changed, so the screen-space trail canvas can clear instead of smearing.
@@ -423,9 +423,9 @@ function GlobeScene({
 
   useLayoutEffect(() => {
     if (!(camera instanceof THREE.PerspectiveCamera) || width <= 0 || height <= 0) return
-    camera.zoom = scalePreview ? 1 : overviewProjectionZoom(camera.fov, width / height)
+    camera.zoom = scalePreview ? 1 : overviewProjectionZoom(camera.fov, width / height, chrome)
     camera.updateProjectionMatrix()
-  }, [camera, height, scalePreview, width])
+  }, [camera, chrome, height, scalePreview, width])
 
   useEffect(() => {
     const controls = controlsRef.current
@@ -512,10 +512,6 @@ function GlobeScene({
   // (negative priority → runs ahead of the default useFrame subscribers).
   useFrame(({ gl }) => {
     renderComposite?.(gl)
-    if (firstFrameRef.current) {
-      firstFrameRef.current = false
-      measureFromStart('first-frame')
-    }
   }, -1)
 
   useFrame(({ camera }) => {
@@ -785,6 +781,12 @@ function GlobeScene({
       {/* Planet sphere with pointer events (disabled in clean mode so mouse
           movement over the recorded globe draws no highlight polygons) */}
       <mesh
+        onAfterRender={() => {
+          if (!firstFrameRef.current) return
+          firstFrameRef.current = false
+          measureFromStart('first-frame')
+          onReady?.()
+        }}
         onPointerMove={interactive ? (e: any) => {
           // Skip hit-testing while a button is held: this is an OrbitControls
           // rotation/zoom, and updating the hovered cell per pointermove would
@@ -891,7 +893,7 @@ function GlobeScene({
 // ---------------------------------------------------------------------------
 
 export default function GlobeViewer({
-  texture, renderComposite, onTransition, transitionLabel, onZoomInPastMin, planetRadiusKm = 6371,
+  texture, onReady, renderComposite, onTransition, transitionLabel, onZoomInPastMin, planetRadiusKm = 6371,
   onCellHover, onCellClick, onPickPoint, migration, viewResetRevision, onHoverOut, onDistanceChange,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
@@ -975,14 +977,14 @@ export default function GlobeViewer({
     <div ref={viewerRef} className="w-full h-full relative">
       {onTransition && <CrossScaleZoomHint progress={progress} label={resolvedLabel} />}
       {onZoomInPastMin && <CrossScaleZoomHint progress={zoomInProgress} label={t('viewer.transitionToRegion')} />}
-      <Suspense fallback={<div className="flex items-center justify-center h-full text-gray-500">{t('viewer.loadingGlobe')}</div>}>
+      <Suspense fallback={null}>
         <Canvas
           camera={{ position: [0, 0, GLOBE_OVERVIEW_DISTANCE], fov: 40 }}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.0 }}
           style={{ background: '#030308', borderRadius: frameless ? 0 : '0.75rem' }}
         >
           <GlobeScene
-            texture={texture} renderComposite={renderComposite} distanceRef={distanceRef}
+            texture={texture} onReady={onReady} renderComposite={renderComposite} distanceRef={distanceRef}
             cameraLonLatRef={cameraLonLatRef}
             onCellHover={onCellHover} onCellClick={onCellClick} onPickPoint={onPickPoint} migration={migration}
             viewResetRevision={viewResetRevision}

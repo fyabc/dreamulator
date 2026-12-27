@@ -13,7 +13,7 @@ import { useMigration } from '../components/map/useMigration'
 import MigrationOverlay from '../components/map/MigrationOverlay'
 
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
-import { useState, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import useIsDesktop from '../hooks/useIsDesktop'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -265,6 +265,13 @@ export default function GlobeViewerPage() {
     }
     return terrainTexture
   }, [terrainTexture])
+
+  // Crossing the mobile breakpoint mounts a different WebGL canvas.
+  const [paintedDesktop, setPaintedDesktop] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!displayTexture) setPaintedDesktop(null)
+  }, [displayTexture])
+  const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && !!displayTexture} globe clean={cleanMode} />
 
   // --- KD-tree ---
 
@@ -520,13 +527,10 @@ export default function GlobeViewerPage() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:hidden">
           <div className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
-              {!displayTexture ? (
-                <div className="absolute inset-0 z-20 flex">
-                  <MapDataLoading message={t(elevation ? 'label.generatingTexture' : 'label.mapDataLoading')} />
-                </div>
-            ) : (
-              !desktopLayout && <GlobeViewer
+              {!desktopLayout && loading}
+              {!desktopLayout && displayTexture && <GlobeViewer
                 texture={displayTexture}
+                onReady={() => setPaintedDesktop(desktopLayout)}
                 renderComposite={renderGlobe}
                 onTransition={globeToStellar && !meta?.browser_heightmap ? handleTransition : undefined}
                 onZoomInPastMin={globeToRegion ? handleZoomInPastMin : undefined}
@@ -543,7 +547,7 @@ export default function GlobeViewerPage() {
                 selectedCellIds={cleanMode ? emptySelection : selectedCells}
                 regionBoundary={cleanMode ? null : regionBoundary}
                 regionFocus={regionFocus}
-              focusPoint={focusPoint}
+                focusPoint={focusPoint}
                 regionMoveRevision={regionMoveRevision}
                 scalePreview={scalePreview}
                 regionFlight={scalePreview && regionFlight?.window === regionFocus ? regionFlight : null}
@@ -557,8 +561,7 @@ export default function GlobeViewerPage() {
                 frameless={cleanMode}
                 globeProjectRef={globeProjectRef}
                 globePointProjectRef={globePointProjectRef}
-              />
-            )}
+              />}
             {!desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
             {!desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
             <>{renderParticles ? (
@@ -685,45 +688,41 @@ export default function GlobeViewerPage() {
       {/* Centre: globe */}
       <div className="flex-1 flex flex-col min-w-0">
         <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
-          {!displayTexture ? (
-            <div className="absolute inset-0 z-20 flex">
-              <MapDataLoading message={t(elevation ? 'label.generatingTexture' : 'label.mapDataLoading')} />
-            </div>
-          ) : (
-            desktopLayout && <GlobeViewer
-              texture={displayTexture}
-              renderComposite={renderGlobe}
-              onTransition={globeToStellar ? handleTransition : undefined}
-              onZoomInPastMin={globeToRegion ? handleZoomInPastMin : undefined}
-              planetRadiusKm={planetRadiusM / 1000}
-              onCellHover={handleCellHoverLonLat}
-              onCellClick={handleCellClickLonLat}
-              migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
-              viewResetRevision={viewResetRevision}
-              onHoverOut={() => { handleCellHover(null); setCursor(null) }}
-              onDistanceChange={setGlobeZoom}
-              vertices={globeVertices}
-              regions={globeRegions}
-              hoveredCellId={cleanMode ? null : hoveredCell}
-              selectedCellIds={cleanMode ? emptySelection : selectedCells}
-              regionBoundary={cleanMode ? null : regionBoundary}
-              regionFocus={regionFocus}
-              focusPoint={focusPoint}
-              regionMoveRevision={regionMoveRevision}
-              scalePreview={scalePreview}
-              regionFlight={scalePreview && regionFlight?.window === regionFocus ? regionFlight : null}
-              regionDetail={regionDetail}
-              sunLongitudeDeg={sunLongitudeDeg}
-              solarDeclinationDeg={solarDeclination}
-              dayNight={dayNightEnabled}
-              autoSpin={autoSpin}
-              chrome={!cleanMode}
-              interactive={!cleanMode}
-              frameless={cleanMode}
-              globeProjectRef={globeProjectRef}
-              globePointProjectRef={globePointProjectRef}
-            />
-          )}
+          {desktopLayout && loading}
+          {desktopLayout && displayTexture && <GlobeViewer
+            texture={displayTexture}
+            onReady={() => setPaintedDesktop(desktopLayout)}
+            renderComposite={renderGlobe}
+            onTransition={globeToStellar ? handleTransition : undefined}
+            onZoomInPastMin={globeToRegion ? handleZoomInPastMin : undefined}
+            planetRadiusKm={planetRadiusM / 1000}
+            onCellHover={handleCellHoverLonLat}
+            onCellClick={handleCellClickLonLat}
+            migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
+            viewResetRevision={viewResetRevision}
+            onHoverOut={() => { handleCellHover(null); setCursor(null) }}
+            onDistanceChange={setGlobeZoom}
+            vertices={globeVertices}
+            regions={globeRegions}
+            hoveredCellId={cleanMode ? null : hoveredCell}
+            selectedCellIds={cleanMode ? emptySelection : selectedCells}
+            regionBoundary={cleanMode ? null : regionBoundary}
+            regionFocus={regionFocus}
+            focusPoint={focusPoint}
+            regionMoveRevision={regionMoveRevision}
+            scalePreview={scalePreview}
+            regionFlight={scalePreview && regionFlight?.window === regionFocus ? regionFlight : null}
+            regionDetail={regionDetail}
+            sunLongitudeDeg={sunLongitudeDeg}
+            solarDeclinationDeg={solarDeclination}
+            dayNight={dayNightEnabled}
+            autoSpin={autoSpin}
+            chrome={!cleanMode}
+            interactive={!cleanMode}
+            frameless={cleanMode}
+            globeProjectRef={globeProjectRef}
+            globePointProjectRef={globePointProjectRef}
+          />}
           {desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
           {desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
           <>{renderParticles ? (

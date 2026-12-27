@@ -158,7 +158,7 @@
     "climateTab": "气候试算",
     "title": "参数实验台",
     "browserTitle": "参数实验台 · 浏览器试算",
-    "description": "修改参数并保存为世界输入。保存后可从顶栏的「构建状态」发起构建。",
+    "description": "保存后，从顶栏的「构建状态」重新构建世界。",
     "formalClimateUnavailable": "此天体没有可单独编辑的正式气候参数。",
     "formalClimateLocked": "当前分支的正式气候参数为只读。",
     "reading": "正在读取参数…",
@@ -759,8 +759,7 @@
     "transitionToRegion": "转入区域地图",
     "transitionToGlobal": "转入全球地图",
     "transitionToGlobe": "转入球面地图",
-    "transitionToExplorer": "转入探索器",
-    "loadingGlobe": "加载 3D 地球..."
+    "transitionToExplorer": "转入探索器"
   },
   "legend": {
     "ocean": "海洋",
@@ -824,11 +823,13 @@
   "label": {
     "planetSelect": "选择行星...",
     "noMap": "无地图",
-    "mapDataLoading": "加载地图数据...",
+    "mapDataLoading": "正在读取地图数据…",
+    "preparingGlobe": "地形预览 · 正在准备球面视图",
+    "preparingMap": "地形预览 · 正在准备平面视图",
+    "terrainPreview": "地形预览",
     "noMapData": "该行星暂无地图数据",
     "noPreviewData": "无地图数据",
     "decodingHeightmap": "解码高度图中...",
-    "generatingTexture": "生成纹理中...",
     "dataLoadFailed": "部分数据加载失败，请检查网络连接或切换分支重试。",
     "layerSettings": "图层设置",
     "switchTo2D": "切换到 2D 地图视图（等距圆柱投影）",
@@ -1010,6 +1011,15 @@
     },
     "staticModeHint": "请打开已发布的全球地图，点击「移动到选区」，再点击「查看区域」。本地已有的区域地图不随静态站发布。",
     "hoverPrompt": "移动鼠标查看经纬度",
+    "loading": {
+      "locating": "正在定位选区…",
+      "elevation": "正在读取全球高程…",
+      "sampling": "正在提取选区地形…",
+      "drawing": "正在绘制区域地图…",
+      "saved": "正在读取已保存的区域…",
+      "failed": "无法显示区域底图。",
+      "fallback": "全球高程真值不可用，当前使用交换栅格。"
+    },
     "loadingBase": "底图加载中…",
     "lockPoint": "双击锁定点位",
     "pickPrompt": "区域地图",

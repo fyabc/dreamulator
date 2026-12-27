@@ -327,15 +327,7 @@ export default function MapViewer({
     return -1
   }, [cellIdMap, meshSize.width, meshSize.height])
 
-  // Loading indicator (useEffect avoids rAF in render body, enables cleanup)
   const { t } = useTranslation('map')
-  const [isRendering, setIsRendering] = useState(false)
-  useEffect(() => {
-    setIsRendering(true)
-    const rafId = requestAnimationFrame(() => setIsRendering(false))
-    return () => cancelAnimationFrame(rafId)
-  }, [cellIdMap])
-
   // First-frame signal for the page's loading gate.  Re-armed whenever the
   // elevation data changes (planet / branch / terrain source switch).
   const onReadyRef = useRef(onReady)
@@ -1048,12 +1040,6 @@ export default function MapViewer({
             positioning="absolute"
           />
         </>
-      )}
-
-      {isRendering && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0a0a1a]/70">
-          <div className="text-gray-400 text-sm animate-pulse">{t('label.generatingTexture')}</div>
-        </div>
       )}
 
       {onZoomInPastMax && (

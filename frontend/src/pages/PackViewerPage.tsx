@@ -12,6 +12,7 @@ import { isStaticMode } from '../api/mode'
 import MapHelpLink from '../components/map/MapHelpLink'
 import { encodeRegionWindow, REGION_WINDOW_PARAM, readRegionWindow, regionRadiusKm, type RegionWindow } from '../viewers/map/regionWindow'
 import type { LonLat } from '../viewers/map/utils/mapCoords'
+import RegionLoading from '../viewers/packs/RegionLoading'
 import PackMap from '../viewers/packs/PackMap'
 import PackStatusBar from '../viewers/packs/PackStatusBar'
 import ProbePanel, { type RegionInspectorFields } from '../viewers/packs/ProbePanel'
@@ -95,7 +96,7 @@ function DefaultWorldRegionEntry({ world, branch }: { world: string; branch: str
     setSearchParams(next, { replace: true })
   }, [maps.data, world, branch, search, setSearchParams])
 
-  if (maps.isError) {
+  if (maps.isError || (maps.isSuccess && !maps.data.length)) {
     return (
       <div className="space-y-3 p-4">
         <p role="alert" className="text-sm text-red-300">{t('packs.export.invalidSelection')}</p>
@@ -105,7 +106,7 @@ function DefaultWorldRegionEntry({ world, branch }: { world: string; branch: str
       </div>
     )
   }
-  return <div className="p-6 text-sm text-gray-400">{t('status.loading', { defaultValue: 'Loading…' })}</div>
+  return <RegionLoading phase="locating" />
 }
 
 export default function PackViewerPage() {
@@ -131,7 +132,7 @@ export default function PackViewerPage() {
   if (project !== null) {
     return <SavedRegionView key={search.toString()} projectId={project} layerId={layer} branch={branch} />
   }
-  if (extract && meta.isPending) return <div className="p-6 text-sm text-gray-400">{t('status.loading')}</div>
+  if (extract && meta.isPending) return <RegionLoading phase="locating" />
   const radiusKm = extract ? regionRadiusKm(meta.data?.radius_km, search.get('radius')) : Number(search.get('radius'))
   const selection = readRegionWindow(rawWindow, radiusKm)
   if (world && planet && selection) {

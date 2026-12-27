@@ -18,22 +18,6 @@ import { experimentalFeaturesAvailable } from '../../api/mode'
 type TFunc = (key: string, options?: Record<string, unknown>) => string
 
 // ---------------------------------------------------------------------------
-// Random loading tip — shown during the ~10 s globe loading to surface
-// shortcuts and features users might not know about.
-// ---------------------------------------------------------------------------
-
-function buildTips(t: TFunc): string[] {
-  return CONTROL_HELP.map((c) => `💡 ${t(c.action)}：${t(c.description)}`)
-}
-
-/** Return a random tip from the help system.  Stable across re-renders
- *  (the caller should memoize / pick once). */
-export function getRandomTip(t: TFunc): string {
-  const tips = buildTips(t)
-  return tips[Math.floor(Math.random() * tips.length)]
-}
-
-// ---------------------------------------------------------------------------
 // Layers
 // ---------------------------------------------------------------------------
 

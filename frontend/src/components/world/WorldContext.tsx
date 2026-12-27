@@ -10,7 +10,7 @@ import type { WorldScope } from './useWorldScope'
 import { WorldBranchDialog } from './WorldBranchDialog'
 import type { WorkspaceDraft } from './worldParameterWorkspace'
 
-const controlClass = 'min-w-0 w-full truncate rounded border border-space-border bg-space-surface px-1.5 py-0.5 text-slate-100 hover:border-neon-cyan/50 focus-visible:outline focus-visible:outline-neon-cyan'
+const controlClass = 'atlas-field w-full truncate bg-space-panel px-2 text-[13px] md:min-h-8'
 
 /** Target for map-level controls portalled into the global world/branch bar. */
 export const WORLD_CONTEXT_CONTROLS_ID = 'world-context-controls'
@@ -71,7 +71,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
   }
 
   return <div role="group" aria-label={t('context.label')} data-world-context
-    className={`flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs ${className}`}>
+    className={`flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] ${className}`}>
     <div className="flex min-w-0 max-w-full items-center gap-2">
       <label className="flex min-w-0 items-center gap-1.5" title={scope.name}>
         <span className="hidden shrink-0 text-slate-400 sm:inline">{t('context.world')}</span>

@@ -44,21 +44,22 @@ function ScaleBar({ kmPerPx }: { kmPerPx: number }) {
 
 export default function PackStatusBar({ hover, window, legend, regionSummary, leading, kmPerPx, onResetView }: PackStatusBarProps) {
   const { t } = useTranslation('map')
-  const trailing = <span className="ml-auto flex items-center gap-3">
+  const trailing = <span className="ml-auto flex max-w-full items-center gap-1.5 sm:gap-3">
     {leading}
-    {regionSummary && <span className="whitespace-nowrap font-sans text-gray-300">{regionSummary}</span>}
-    {kmPerPx != null && kmPerPx > 0 && <ScaleBar kmPerPx={kmPerPx} />}
+    {regionSummary && <span className="min-w-0 font-sans text-gray-300">{regionSummary}</span>}
+    {kmPerPx != null && kmPerPx > 0 && <span className="hidden shrink-0 md:inline"><ScaleBar kmPerPx={kmPerPx} /></span>}
     {onResetView && <button type="button" onClick={onResetView}
       title={t('field.resetView')} aria-label={t('field.resetView')}
-      className="inline-flex size-5 items-center justify-center rounded text-gray-500 hover:bg-space-surface hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
+      className="inline-flex size-8 shrink-0 items-center md:size-5 justify-center rounded text-gray-500 hover:bg-space-surface hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
       <AtlasIcon name="undo" className="size-3" />
     </button>}
   </span>
 
   const km = hover ? lonLatToKm(hover, window) : null
   return (
-    <div className="flex min-h-6 items-center gap-2 px-2 py-1 font-mono text-xs text-gray-400 sm:gap-3 sm:px-3">
+    <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5 px-2 py-1 font-mono text-xs text-gray-400 sm:gap-x-3 sm:px-3">
       {legend}
+      {kmPerPx != null && kmPerPx > 0 && <span className="ml-auto md:hidden"><ScaleBar kmPerPx={kmPerPx} /></span>}
       {hover && km && <>
         <span className="text-neon-cyan">
           {hover.lon.toFixed(4)}°, {hover.lat.toFixed(4)}°

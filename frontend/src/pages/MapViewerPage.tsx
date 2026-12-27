@@ -129,10 +129,12 @@ export default function MapViewerPage() {
   const desktopLayout = useIsDesktop()
   const { baseImage, readout, terrainRange } = terrainPicture(vs, vs.surfaceBase)
   const layerSource = useLayerSource(vs, display, epsDemo, epsMap)
-  const [mapPainted, setMapPainted] = useState(false)
+  // Crossing the mobile breakpoint mounts a different WebGL canvas.
+  const [paintedDesktop, setPaintedDesktop] = useState<boolean | null>(null)
   useEffect(() => {
-    if (!elevationReady) setMapPainted(false)
-  }, [elevationReady, selectedPlanet, selectedBranch, terrainSource])
+    if (!elevationReady) setPaintedDesktop(null)
+  }, [elevationReady])
+  const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && elevationReady} clean={cleanMode} />
   const {
     leftPanelCollapsed,
     setLeftPanelCollapsed,
@@ -383,8 +385,9 @@ export default function MapViewerPage() {
         {/* === Mobile layout (default, hidden ≥ md) === */}
         <div className="flex flex-col flex-1 min-h-0 min-w-0 lg:hidden">
           {/* Map area — full width */}
-          <div className="flex-1 flex flex-col min-h-0">
-            {elevationReady ? (
+          <div className="relative flex-1 flex flex-col min-h-0">
+            {!desktopLayout && loading}
+            {elevationReady && (
               <>
                 <div className="relative flex-1 min-h-0">
                   {!desktopLayout && <MapViewer
@@ -411,7 +414,7 @@ export default function MapViewerPage() {
                     onPickPoint={regionPicking ? setRegionPickedPoint : migration.point
                       ? ({ lon, lat }) => migration.point?.(lon, lat) : undefined}
                     onClearSelection={clearSelection}
-                    onReady={() => setMapPainted(true)}
+                    onReady={() => setPaintedDesktop(desktopLayout)}
                     hoveredCell={cleanMode ? null : hoveredCell}
                     selectedCells={cleanMode ? emptySelection : selectedCells}
                     regionBoundary={cleanMode ? null : regionBoundary}
@@ -445,11 +448,6 @@ export default function MapViewerPage() {
                     lowMemory
                   />}
                   {legend()}
-                  {!mapPainted && (
-                    <div className="absolute inset-0 z-20 flex bg-[#0a0a1a]">
-                      <MapDataLoading message={t('label.generatingTexture')} />
-                    </div>
-                  )}
                 </div>
                 {!cleanMode && (
                   <MobileCellCard
@@ -463,8 +461,6 @@ export default function MapViewerPage() {
                   />
                 )}
               </>
-            ) : (
-              <MapDataLoading message={t('label.mapDataLoading')} />
             )}
           </div>
 
@@ -516,8 +512,9 @@ export default function MapViewerPage() {
           )}
 
           {/* Center: map viewer */}
-          <div className="flex-1 flex flex-col min-w-0">
-            {elevationReady ? (
+          <div className="relative flex-1 flex flex-col min-w-0">
+            {desktopLayout && loading}
+            {elevationReady && (
               <>
                 <div className="flex-1 min-h-0 relative">
                   {desktopLayout && <MapViewer
@@ -544,7 +541,7 @@ export default function MapViewerPage() {
                     onPickPoint={regionPicking ? setRegionPickedPoint : migration.point
                       ? ({ lon, lat }) => migration.point?.(lon, lat) : undefined}
                     onClearSelection={clearSelection}
-                    onReady={() => setMapPainted(true)}
+                    onReady={() => setPaintedDesktop(desktopLayout)}
                     hoveredCell={cleanMode ? null : hoveredCell}
                     selectedCells={cleanMode ? emptySelection : selectedCells}
                     regionBoundary={cleanMode ? null : regionBoundary}
@@ -600,19 +597,12 @@ export default function MapViewerPage() {
                   {!cleanMode && (
                     <MapLegend visible={(epsDemo ? activeMainLayerId(display.state) : activeMainLayer) === 'landsea'} />
                   )}
-                  {!mapPainted && (
-                    <div className="absolute inset-0 z-20 flex bg-[#0a0a1a]">
-                      <MapDataLoading message={t('label.generatingTexture')} />
-                    </div>
-                  )}
                 </div>
                 {!cleanMode && (
                   <MapStatusBar cursor={cursor} zoom={displayZoom} hoveredCell={hoveredCellData}
                     legend={legend(true)} onResetView={() => setViewResetRevision(revision => revision + 1)} />
                 )}
               </>
-            ) : (
-              <MapDataLoading message={t('label.mapDataLoading')} />
             )}
           </div>
 

@@ -21,6 +21,7 @@ import { overlayPictureInWindow, snapshotTerrainConditions } from './terrainCond
 import { browser30mPublished, coarseKmForTier } from './terrainModelSource'
 import type { RepositoryTile } from '../../td-core/tdWindow'
 import type { LonLat } from '../map/utils/mapCoords'
+import RegionLoading from './RegionLoading'
 import PackMap, { type FrameAction, type PackMapControl } from './PackMap'
 import PackStatusBar from './PackStatusBar'
 import ProbePanel from './ProbePanel'
@@ -189,12 +190,15 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   }), [world, planet, branch, conditionQueryWindow, meta.data?.browser_heightmap, climateResult])
   const inputConditions = useQuery({
     queryKey: ['world-terrain-conditions', inputConditionSelection, conditioningCoarseKm],
-    enabled: !result?.conditioning && !!meta.data,
+    // Let the base raster decode first. The condition worker also decodes
+    // the full PNG and can otherwise compete with the first map paint.
+    enabled: !result?.conditioning && !!meta.data && Boolean(preview || saved || height.failed),
     retry: false,
     staleTime: 60_000,
     queryFn: async () => {
       const { loadWorldTerrainConditions } = await import('./loadWorldTerrainConditions')
-      return loadWorldTerrainConditions(inputConditionSelection, new AbortController().signal,
+      const truthBlob = elevationSource.truth ? elevation?.blob : undefined
+      return loadWorldTerrainConditions({ ...inputConditionSelection, truthBlob }, new AbortController().signal,
         conditioningCoarseKm, undefined, conditioningCoarseKm)
     },
   })
@@ -362,7 +366,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   // Same control, colours and vocabulary as the global map's toolbar: the
   // region is cut from the elevation truth (8K) or, without one, the 4K
   // exchange raster.
-  const truthWidth = elevationSource.truth ? meta.data?.truth?.width ?? 0 : shown?.sourceWidth ?? 0
+  const truthWidth = elevationSource.truth ? meta.data?.truth?.width ?? 0 : shown?.sourceWidth ?? meta.data?.width ?? 0
   // Equatorial ground spacing of the truth raster at this planet's radius.
   const truthResLabel = (() => {
     const km = truthWidth > 0 && radiusKm > 0 ? (2 * Math.PI * radiusKm) / truthWidth : 5
@@ -387,7 +391,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const layerSource = useMemo<LayerSourceModel | null>(() => {
     if (!elevation) return null
     const truth = elevationSource.truth
-    const sourceWidth = truth ? meta.data?.truth?.width ?? 0 : shown?.sourceWidth ?? 0
+    const sourceWidth = truth ? meta.data?.truth?.width ?? 0 : shown?.sourceWidth ?? meta.data?.width ?? 0
     // One vocabulary in both modes: truth, then each tier's conditioning input
     // followed by the tier's refinement products. In the static site the 90 m
     // products are the browser-saved results.
@@ -435,11 +439,11 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
       options: [
         {
           id: 'truth',
-          label: t('packs.repo.tier.truth', { res: truthResLabel }),
+          label: truth ? t('packs.repo.tier.truth', { res: truthResLabel }) : t('source.raster', { tier: truthResLabel }),
           disabled: Boolean(fieldLayer),
           hint: fieldLayer ? t('packs.repo.tierCondOnlyHint')
             : truth ? t('source.hintTruth')
-              : t('source.hintRaster', { width: sourceWidth, height: shown?.sourceHeight ?? 0 }),
+              : t('source.hintRaster', { width: sourceWidth, height: shown?.sourceHeight ?? meta.data?.height ?? 0 }),
         },
         condOption('90m'),
         tierOption('90m'),
@@ -653,7 +657,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
         status={<PackStatusBar hover={hover} window={window} leading={frameAction && (
           <button type="button" onClick={() => packControl.current?.reframe()}
             title={t(`packs.frame.${frameAction}Hint`)} aria-label={t(`packs.frame.${frameAction}`)}
-            className="inline-flex size-5 items-center justify-center rounded text-gray-400 hover:bg-space-surface hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded text-gray-400 md:size-5 hover:bg-space-surface hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
             <AtlasIcon name="compass" className="size-3.5" />
           </button>
         )} regionSummary={t('regionWindow.summary', { lat: selection.lat, lon: selection.lon, spanKm: selection.spanKm, spanKmY: spanY })} kmPerPx={kmPerPx} onResetView={() => setViewResetRevision(revision => revision + 1)}
@@ -748,7 +752,10 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
                 : <p role="status">{t('packs.compute.autoSaving')}</p>)}
           </div>}
         </>}>
-        {shown || saved ? <><PackMap window={window} base={fieldLayer
+        {shown || saved || (!missing && !height.failed) ? <><PackMap window={window}
+          initialLoading={<RegionLoading window={window} source={elevationSource.locator}
+            phase={!elevation ? 'elevation' : !shown && !saved ? 'sampling' : 'drawing'} />}
+          base={fieldLayer
           ? conditions.preview && { ...conditions.preview, window: conditionWindow }
           : savedRasters.isError ? null : base}
           loading={fieldLayer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
@@ -762,12 +769,20 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           onSelectionChange={onSelectionChange} selectionLocked={refining}
           onFrameAction={setFrameAction} controlRef={packControl}
           onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
+          {elevationSource.fallback && !saved && shown && !fieldLayer && !showingResult && !tierRaster &&
+            <p role="status" className="pointer-events-none absolute inset-x-3 top-3 z-[470] mx-auto w-fit max-w-[82%] rounded-lg border border-space-border bg-space-bar/95 px-3 py-2 text-xs text-space-warning">
+              {t('packs.loading.fallback')}
+            </p>}
           {savedRasters.isError && <p role="alert" className="absolute left-3 top-3 z-[500] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-red-300">
             {t('packs.results.unreadable')}
           </p>}</> : (
           <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-sm text-gray-400">
-            <p role={missing || height.failed ? 'alert' : 'status'}>{t(missing ? 'packs.export.missing' : height.failed ? 'packs.export.previewFailed' : 'status.loading')}</p>
-            {height.failed && <button type="button" className="min-h-11 text-neon-cyan hover:underline" onClick={height.retry}>{t('packs.export.retry')}</button>}
+            <p role="alert">{t(missing ? 'packs.export.missing' : 'packs.export.previewFailed')}</p>
+            <button type="button" className="atlas-tool-button justify-self-center" onClick={() => {
+              if (meta.isError) void meta.refetch()
+              else if (missing) void elevationSource.retry()
+              else height.retry()
+            }}>{t('packs.export.retry')}</button>
           </div>
         )}
       </RegionMapWorkspace>
