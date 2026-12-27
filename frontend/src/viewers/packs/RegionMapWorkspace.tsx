@@ -28,13 +28,12 @@ interface Props {
   onClearPoint?: () => void
   /** Repository inspector floating over the map, toggled from the toolbar. */
   repoOverlay?: ReactNode
-  /** Show the toolbar controls directly in the bar instead of the dropdown. */
-  inlineTools?: boolean
+  view?: 'region' | 'explore'
 }
 
 const toolPanelId = 'region-work-panel'
 
-export default function RegionMapWorkspace({ children, layers, tools, repositoryControls, layerSource, regionTools, canRefine = true, status, inspector, onClearPoint, repoOverlay, inlineTools, title }: Props) {
+export default function RegionMapWorkspace({ children, layers, tools, repositoryControls, layerSource, regionTools, canRefine = true, status, inspector, onClearPoint, repoOverlay, view = 'region', title }: Props) {
   const { t } = useTranslation('map')
   const [searchParams, setSearchParams] = useSearchParams()
   const cleanMode = searchParams.get('clean') === '1'
@@ -84,9 +83,8 @@ export default function RegionMapWorkspace({ children, layers, tools, repository
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col [&_[data-layer-source]]:max-w-full [&_[data-layer-source]]:flex-wrap'}>
       {!cleanMode && (
-      <MapWorkbenchToolbar view="region" title={title ?? t('packs.pickPrompt')}
+      <MapWorkbenchToolbar view={view} title={title ?? t('packs.pickPrompt')}
         layersOpen={layersOpen}
-        inlineTools={inlineTools}
         regionControls={repositoryControls} layerSource={layerSource}
         panelControls={regionTools && (
           <button ref={toolsButton} type="button" aria-controls={toolPanelId} aria-expanded={toolsOpen}
@@ -123,13 +121,13 @@ export default function RegionMapWorkspace({ children, layers, tools, repository
                   onExpandLeft={() => setLeftPanelCollapsed(false)} onExpandRight={() => setRightPanelCollapsed(false)} />
               </div>
             )}
-            {!cleanMode && repoOverlay && (
+            {!cleanMode && repoOverlay && (view === 'explore' ? repoOverlay : (
               <div className="absolute right-3 top-3 z-[460] max-h-[calc(100%-1.5rem)] w-80 max-w-[92%] overflow-y-auto rounded-lg border border-space-border bg-space-panel/95 p-2.5 shadow-xl">
                 {repoOverlay}
               </div>
-            )}
+            ))}
             {!cleanMode && (
-              <div className="absolute bottom-3 right-3 z-[450]">
+              <div className="absolute bottom-3 right-3 z-[450]" data-explore-obstacle={view === 'explore' || undefined}>
                 <CleanModeButton onEnter={() => setCleanMode(true)} />
               </div>
             )}

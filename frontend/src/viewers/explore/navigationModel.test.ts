@@ -40,6 +40,29 @@ it('keeps planned cities first, hides the far side and adds villages when zoomin
   expect(markerAt(close, 200, 100)).toBeUndefined()
 })
 
+it('flips labels away from controls and omits them when the anchor is covered', () => {
+  const places = navigationPlaces('moon', [city])
+  const controls = [{ left: 200, right: 350, top: 10, bottom: 70 }]
+  const draw = (x: number) => visibleMarkers(places, { x: 2, y: 0, z: 0 }, 1, 400, 200,
+    () => ({ x, y: 50 }), () => 90, controls)
+  const flipped = draw(175)
+  expect(flipped[0].left).toBe(95)
+  expect(markerAt(flipped, 105, 50)?.id).toBe('city')
+  expect(draw(235)).toEqual([])
+})
+
+it('reserves separate touch targets without enlarging mouse hit boxes', () => {
+  const places = navigationPlaces('moon', [city], settlements(record('near', 1)))
+  const draw = (touch: boolean) => visibleMarkers(places, { x: 2, y: 0, z: 0 }, 1, 400, 200,
+    place => ({ x: 60, y: place.city ? 60 : 96 }), () => 90, [], touch)
+  expect(draw(false)).toHaveLength(2)
+  const markers = draw(true)
+  expect(markers).toHaveLength(1)
+  expect(markerAt(markers, 60, 80)).toBeUndefined()
+  expect(markerAt(markers, 60, 80, true)?.id).toBe('city')
+  expect(markerAt(markers, 60, 85, true)).toBeUndefined()
+})
+
 it('measures on the current sphere and points across the date line relative to heading', () => {
   const result = guidance({ lat: 0, lon: 179 }, { lat: 0, lon: -179 }, 1000, 120)
   expect(result.km).toBeCloseTo(Math.PI * 1000 / 90)

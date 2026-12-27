@@ -35,7 +35,9 @@ export function dayReadout(atDays: number, solarDayDays: number | null): DayRead
   if (solarDayDays === null || solarDayDays <= 0) {
     return { day: atDays, fraction: 0.0 }
   }
-  return { day: Math.floor(atDays / solarDayDays), fraction: atDays / solarDayDays % 1.0 }
+  const days = atDays / solarDayDays
+  const day = Math.floor(days)
+  return { day, fraction: days - day }
 }
 
 /** Cosmetic epoch-relative dial HH:MM from the solar-day fraction. */

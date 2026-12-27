@@ -1,0 +1,49 @@
+.explore-shortcuts {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  width: max-content;
+  max-width: calc(100% - 192px);
+  padding: 10px 14px;
+  background: #0b1b25ec;
+  border: 1px solid #bad9e636;
+  border-radius: 12px;
+  box-shadow: 0 3px 14px #0004;
+  color: #e2eef4;
+  font-size: 13px;
+  line-height: 20px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 220ms ease, visibility 220ms;
+}
+.explore-shortcuts[data-visible=true] { opacity: 1; visibility: visible; }
+.explore-shortcuts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.explore-shortcuts kbd {
+  padding: 0 6px;
+  min-width: 22px;
+  text-align: center;
+  background: #e1f5ff12;
+  border: 1px solid #b2d1df54;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font: 600 12px/19px theme('fontFamily.mono');
+}
+.explore-shortcuts span:last-child { color: theme('colors.neon.cyan'); }
+@container explorer (width < 850px) {
+  .explore-shortcuts { max-width: calc(100% - 120px); gap: 6px 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .explore-shortcuts { transition: none; }
+}

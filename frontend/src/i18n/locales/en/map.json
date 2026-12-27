@@ -910,6 +910,11 @@
   },
   "packs": {
     "repo": {
+      "loadingTiles": "Loading refinement tiles…",
+      "loadFailed": "Could not load the refinement repository.",
+      "retryLoad": "Retry",
+      "emptyTier": "No tiles at this resolution yet. Select an area on the regional map to refine its terrain.",
+      "openRegion": "Open regional map",
       "title": "Global refinement repo",
       "conditioningReady": "Conditioning ready",
       "conditioningMissing": "No conditioning",
@@ -1406,13 +1411,39 @@
     "transitionToExplore": "Keep zooming in to enter the explorer"
   },
   "explore": {
+    "timeLoading": "Loading time data…",
+    "compact": {"info": "Place", "time": "Time", "repo": "Tiles", "city": "City"},
+    "touchOrbit": "Drag to orbit. Use two fingers to pan or zoom.",
+    "takeOffHint": "Lift off and hover about 5 m above ground. You can also double-tap Space.",
+    "shortcuts": {
+      "title": "Explorer shortcuts",
+      "space": "Space",
+      "wheel": "Wheel",
+      "zoom": "Zoom",
+      "drag": "Drag",
+      "rotate": "Rotate",
+      "doubleClick": "Double-click",
+      "pan": "Pan",
+      "move": "Move",
+      "sprint": "Sprint",
+      "replay": "Show again"
+    },
+    "takeOff": "Lift off",
+    "jump": "Jump",
+    "rise": "Up",
+    "descend": "Down",
+    "touchLens": "Move with the stick. Drag the scene to look around and pinch to zoom.",
+    "waitForCamera": "Locating camera…",
+    "cameraMenu": "Camera and position · {{mode}}",
+    "help": "Explorer help (opens in a new tab)",
     "nav": {
       "places": "Places",
       "placesHint": "Click to fly above a settlement. Gold diamonds mark places with city blocks.",
       "blocks": "City blocks available",
+      "replace": "Change target",
       "choose": "Set target",
       "cancel": "Cancel selection",
-      "hint": "Select a settlement or the surface. Press Esc to cancel.",
+      "hint": "Select a place or a point on the surface.",
       "miss": "No surface here. Select a point on the planet.",
       "failed": "Settlement data unavailable. You can still select a surface target.",
       "direction": "Direction relative to heading",
@@ -1448,7 +1479,7 @@
     "regimeHelp": {
       "space": "Space (camera free around the planet): left-drag spins the planet, wheel zooms toward the cursor, double-click ground to fly there and set it as the observer; wheeling outward past the farthest distance (~5 planet radii) switches to the stellar system viewer focused on the current planet (can be disabled in Settings). Zooming below ~1500 km enters orbit around the retained observer point (or the screen-centre ground point when there is no observer yet or the camera has moved far away).",
       "orbit": "Orbit (observer at a ground point, third-person): left-drag orbits the ground point, wheel zooms toward the cursor, middle / Ctrl+left / right drag or WASD / arrows pan the target (Shift boosts), double-click sets the target and closes in. V or the top-bar First-person button returns to hover in place; below ~140 m AGL it automatically becomes hover; wheeling out past ~2000 km radius enters space and keeps the observer point; L or the top-bar Land button flies down to the ground and tilts up above the slope ahead so the sky stays visible.",
-      "ground": "Ground (observer standing on the surface, first-person): left-drag looks around in place, WASD / arrows walk, Shift sprints; the wheel only zooms the view (20–100°), never height; V enters orbit around the current observer; Space taps to jump, double-taps switch to hover (raised to ~5 m), holds past 5 m switch to hover. Eye height ~1.7 m.",
+      "ground": "Ground (observer standing on the surface, first-person): left-drag looks around in place, WASD / arrows walk, Shift sprints; the wheel only zooms the view (20–100°), never height; V enters orbit around the current observer; Tap Space to jump. Double-tap Space or choose Lift off to hover at about 5 m. Holding Space past 5 m also starts hovering. Eye height ~1.7 m.",
       "fly": "Hover (observer hovering above the ground, first-person): left-drag looks, WASD moves (speed grows with height above ground, capped ~2000 m/s), hold Space to ascend, hold Shift to descend; V or the top-bar Orbit button enters orbit around the observer; L, double-tap Space or the top-bar Land button flies down to the ground and tilts up above the slope ahead so the sky stays visible; descending within 2 m lands automatically; the wheel only zooms the view and never changes height, and climbing never switches to orbit automatically."
     },
     "land": "Land",
@@ -1501,8 +1532,12 @@
       "openMap": "Open in map viewer",
       "openRegion": "Open regional map",
       "openSky": "Open in sky viewer",
+      "map": "Map",
+      "region": "Region",
+      "sky": "Sky",
+      "copyManual": "Automatic copying is unavailable. Copy these coordinates manually.",
       "copyCoords": "Copy coordinates",
-      "copied": "Coordinates copied"
+      "copied": "Copied"
     }
   },
   "settlement": {

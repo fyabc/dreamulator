@@ -18,10 +18,10 @@ export interface MapBodyMenu {
   onSelect: (id: string) => void
 }
 
-export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, climateLab, layersOpen, onToggleLayers, layerSource, inlineTools, children }: {
+export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, backLabel, backRef, contextControls, switchTo, timeControls, regionControls, panelControls, climateLab, layersOpen, onToggleLayers, layerSource, children }: {
   title: string
   subtitle?: string
-  view: 'map' | 'globe' | 'region'
+  view: 'map' | 'globe' | 'region' | 'explore'
   bodies?: MapBodyMenu
   backTo?: string
   backLabel?: string
@@ -35,11 +35,11 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   layersOpen: boolean
   onToggleLayers?: () => void
   layerSource?: ReactNode
-  /** Render the tool controls directly in the bar instead of the dropdown. */
-  inlineTools?: boolean
   children?: ReactNode
 }) {
   const { t } = useTranslation('map')
+  const inlineTools = view === 'explore'
+  const globalMap = view === 'map' || view === 'globe'
   const tools = useRef<HTMLDetailsElement>(null)
   const toolsButton = useRef<HTMLElement>(null)
   const backText = backLabel ?? t('action.back')
@@ -113,8 +113,8 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
           {children}
         </div>
       </details>}
-      <MapHelpLink section={view === 'region' ? 'packs' : view === 'map' ? 'map-controls' : 'globe-viewer'}
-        label={t(view === 'region' ? 'packs.help' : 'control.helpButton')} />
+      <MapHelpLink section={{ region: 'packs', explore: 'explore-controls', map: 'map-controls', globe: 'globe-viewer' }[view]}
+        label={t(view === 'region' ? 'packs.help' : view === 'explore' ? 'explore.help' : 'control.helpButton')} />
     </div>
   )
 
@@ -130,7 +130,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
           {bodies
             ? <h1 className="hidden min-w-0 sm:block" aria-label={title}><MapTitleSelect {...bodies} /></h1>
             : <h1 className="hidden truncate text-lg font-semibold text-gray-100 sm:block" title={title}>{title}</h1>}
-          {(subtitle || view !== 'region') && <p className="hidden truncate text-xs text-gray-400 lg:block">
+          {(subtitle || globalMap) && <p className="hidden truncate text-xs text-gray-400 lg:block">
             {subtitle ?? t(view === 'map' ? 'title.viewer' : 'title.globe')}
           </p>}
         </div>
@@ -161,7 +161,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
           </button>}
         </div>
       )}
-      {view === 'region' ? toolGroup : <div ref={inlineSlot} className="contents">
+      {!globalMap ? toolGroup : <div ref={inlineSlot} className="contents">
         {createPortal(toolGroup, toolRoot)}
       </div>}
     </header>

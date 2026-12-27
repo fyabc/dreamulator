@@ -6,6 +6,7 @@
  */
 
 import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
@@ -39,6 +40,7 @@ interface Props {
   /** Host flavour: the region map shows conditioning state and tile delete; the
    *  explorer is a read/jump-only inspector without conditioning. */
   mode?: 'region' | 'explore'
+  regionLink?: string
   onClose?: () => void
   /** Browser-side conditioning preparation; omitted falls back to the server endpoint. */
   onPrepare?: () => Promise<unknown>
@@ -63,6 +65,7 @@ export default function RefinementRepoPanel({
   onJumpGround,
   jumpHint,
   mode = 'region',
+  regionLink,
   onClose,
   onPrepare,
   tab,
@@ -72,7 +75,7 @@ export default function RefinementRepoPanel({
   const explore = mode === 'explore'
   const queryClient = useQueryClient()
   const spanY = spanKmY ?? spanKm
-  const { data: repository } = useQuery({
+  const { data: repository, isError, refetch } = useQuery({
     queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm, spanY],
     queryFn: () => api.getRefinementRepoStatus(world, planet, tier, 'default', branch,
       { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }),
@@ -132,7 +135,7 @@ export default function RefinementRepoPanel({
   // Approximate covered share of the selection: sample its lat/lon rectangle and
   // count samples inside any persisted tile box.
   const coverage = useMemo(() => {
-    const boxes = (data?.charts ?? []).flatMap((chart) => chart.tile_boxes)
+    const boxes = (data?.charts ?? []).flatMap((chart) => chart.tile_boxes.filter(box => !box.stale))
     if (boxes.length === 0) return 0
     const halfLat = spanY / 2 / 111.32
     const halfLon = spanKm / 2 / (111.32 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)))
@@ -147,7 +150,12 @@ export default function RefinementRepoPanel({
     return hit / (COVERAGE_SAMPLES * COVERAGE_SAMPLES)
   }, [data, lat, lon, spanKm, spanY])
 
-  if (!data) return null
+  if (!data) return isError ? (
+    <div role="alert" className="space-y-2 pb-3 text-sm text-amber-200">
+      <p>{t('loadFailed')}</p>
+      <button type="button" className="atlas-tool-button" onClick={() => void refetch()}>{t('retryLoad')}</button>
+    </div>
+  ) : <p role="status" className="pb-3 text-sm text-space-muted">{t('loadingTiles')}</p>
 
   const coverageLabel = coverage >= 0.995
     ? t('selectionCovered')
@@ -160,23 +168,22 @@ export default function RefinementRepoPanel({
     if (reason === 'inputs_unavailable') return t('tileStaleInputsUnavailable')
     return t('tileStaleConditioning')
   }
+  const tileCharts = explore ? data.charts.filter(chart => chart.tiles_count > 0) : data.charts
   const staleTotal = data.stale_tiles ?? 0
   const requestedConditioning = (data.conditioning ?? []).find(item => item.tier_id === tier)
   const conditionStale = requestedConditioning?.stale ?? false
 
   return (
     <div data-tutorial-anchor="repoPanel" className="space-y-2 text-xs text-gray-300">
-      <div className="flex items-center justify-between gap-2">
+      {!explore && <div className="flex items-center justify-between gap-2">
         <span className="atlas-parameter-heading font-medium text-gray-100">{t('title')}</span>
         <span className="flex items-center gap-2">
-          {!explore && (
-            <span
-              className={data.conditioning_ready ? 'text-emerald-400' : 'text-amber-400'}
-              title={requestedConditioning?.stale_reason ?? undefined}
-            >
-              {t(data.conditioning_ready ? 'conditioningReady' : conditionStale ? 'conditioningStale' : 'conditioningMissing')}
-            </span>
-          )}
+          <span
+            className={data.conditioning_ready ? 'text-emerald-400' : 'text-amber-400'}
+            title={requestedConditioning?.stale_reason ?? undefined}
+          >
+            {t(data.conditioning_ready ? 'conditioningReady' : conditionStale ? 'conditioningStale' : 'conditioningMissing')}
+          </span>
           {onClose && (
             <button type="button" onClick={onClose} aria-label={t('close')} title={t('close')}
               className="rounded p-0.5 text-gray-400 hover:text-neon-cyan">
@@ -184,7 +191,7 @@ export default function RefinementRepoPanel({
             </button>
           )}
         </span>
-      </div>
+      </div>}
 
       {!explore && !data.conditioning_ready && (
         <button
@@ -220,6 +227,7 @@ export default function RefinementRepoPanel({
           return (
             <button
               key={item.tier_id}
+              aria-pressed={active}
               type="button"
               onClick={() => { onTabChange('tiles'); onTierChange(item.tier_id) }}
               className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
@@ -235,7 +243,7 @@ export default function RefinementRepoPanel({
         })}
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-[11px] text-gray-400">
+      <div className="repo-coverage flex items-center justify-between gap-2 text-[11px] text-gray-400">
         <span>{t('tilesTotal', { count: data.total_tiles })}</span>
         {staleTotal > 0 && (
           <span className="text-amber-300" title={t('tileStaleHint')}>
@@ -246,6 +254,13 @@ export default function RefinementRepoPanel({
           {coverageLabel}
         </span>
       </div>
+
+      {explore && <>
+        {data.total_tiles === 0 && <p className="repo-empty">{t('emptyTier')}</p>}
+        {regionLink && <Link to={regionLink} className="atlas-tool-button w-full">
+          <AtlasIcon name="layers" className="size-4" />{t('openRegion')}
+        </Link>}
+      </>}
 
       {!explore && tab === 'conditioning' && (data.conditioning ?? []).length > 0 && (
         <div className="space-y-1 border-t border-space-border pt-2">
@@ -377,9 +392,9 @@ export default function RefinementRepoPanel({
         </div>
       )}
 
-      {tab === 'tiles' && data.charts.length > 0 && (
+      {tab === 'tiles' && tileCharts.length > 0 && (
         <div className="space-y-1">
-          {data.charts.map((chart) => (
+          {tileCharts.map((chart) => (
             <details key={`${chart.kind}/${chart.chart_id}`} className="group/chart rounded border border-space-border/70">
               <summary title={t(`chartHelp.${chart.chart_id}`, { defaultValue: '' })}
                 className="flex min-h-6 cursor-pointer list-none items-center gap-1.5 px-1.5 text-[11px] text-gray-300 hover:text-neon-cyan">

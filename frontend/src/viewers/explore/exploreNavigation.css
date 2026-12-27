@@ -1,4 +1,52 @@
+.explore-nav-viewport {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  container: navigation / size;
+  pointer-events: none;
+}
+.explore-navigation {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  color: theme('colors.space.text');
+  font-size: 13px;
+  line-height: 18px;
+}
+.explore-route {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px;
+  gap: 8px;
+}
+.explore-route-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding-left: 4px;
+  border-left: 1px solid theme('colors.space.border');
+}
+@container navigation (height < 340px) and (width >= 520px) {
+  .explore-navigation { flex-direction: row; }
+}
+@container navigation (width < 360px) {
+  .explore-route { gap: 4px; font-size: 12px; }
+  .explore-navigation .explore-route-actions button { padding-inline: 5px; }
+}
+@container navigation (height < 200px) {
+  .explore-navigation .explore-nav { padding: 2px; }
+  .explore-navigation { left: 6px; top: 6px; max-width: calc(100% - 12px); gap: 4px; }
+}
 .explore-nav {
+  pointer-events: auto;
   background: rgba(13, 26, 34, .92);
   border: 1px solid rgba(181, 218, 231, .24);
   border-radius: 10px;
@@ -9,9 +57,13 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: 36px;
   padding: 6px 9px;
   border-radius: 6px;
   white-space: nowrap;
+}
+@media (any-pointer: coarse) {
+  .explore-nav button { min-width: 44px; min-height: 44px; }
 }
 .explore-nav button:hover { background: #ffffff1c; }
 .explore-nav button[aria-pressed=true], .explore-nav .explore-nav-fly {

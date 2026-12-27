@@ -20,6 +20,9 @@ import { useDeveloperMode } from '../stores/devModeStore'
 import { readRegionWindow, REGION_WINDOW_PARAM, windowSpanY } from '../viewers/map/regionWindow'
 import { heightToSpanKm, spanToHeightKm } from '../viewers/map/crossScaleZoom'
 import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
+import ExplorePanelFrame from '../viewers/explore/ExplorePanel'
+import ExploreToolbar, { type ExploreCameraReadout, type ExplorePanel } from '../viewers/explore/ExploreToolbar'
+import type { ExploreCameraCommand, ExploreRegime } from '../viewers/explore/exploreCamera'
 import CesiumExplore from '../viewers/explore/CesiumExplore'
 import ExplorePlaceInfoPanel, { type ExploreSkyInfo } from '../viewers/explore/ExplorePlaceInfoPanel'
 import type { ExplorePlaceProbe } from '../viewers/explore/exploreTileProtocol'
@@ -71,18 +74,6 @@ export default function ExplorePage() {
   const spanKmY = legacy ? windowSpanY(legacy) : spanKm
 
 
-  const backTo = useMemo(() => {
-    const params = new URLSearchParams()
-    params.set('world', world)
-    params.set('planet', planet)
-    if (branch) params.set('branch', branch)
-    if (climateResult) params.set('climateResult', climateResult)
-    params.set('radius', String(radiusKm))
-    params.set(REGION_WINDOW_PARAM, `${lat},${lon},${Math.min(550, Math.max(10, spanKm))}`)
-    params.set('tier', tier)
-    return `/packs?${params}`
-  }, [world, planet, branch, climateResult, radiusKm, lat, lon, spanKm, tier])
-
   // Short city links may need the catalog for their initial pose. A full
   // link from the city page can start loading the plan in parallel.
   if (cityKey && citiesQuery.isLoading && (!planet || entryLat === undefined || entryLon === undefined)) {
@@ -101,7 +92,7 @@ export default function ExplorePage() {
   return <ExploreInner key={JSON.stringify([world, planet, branch, cityKey])}
     world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
     lat={lat} lon={lon} heightKm={heightKm} spanKm={spanKm} spanKmY={spanKmY}
-    backTo={backTo} walk={walk} cleanMode={cleanMode} showTime={search.get('showTime') === '1'} debug={debug} climateResult={climateResult}
+    walk={walk} cleanMode={cleanMode} showTime={search.get('showTime') === '1'} debug={debug} climateResult={climateResult}
     cityKey={compatibleEntry ? cityKey : undefined} cityEntries={citiesQuery.data?.cities ?? (citiesQuery.isError ? [] : undefined)} />
 }
 
@@ -117,7 +108,6 @@ interface InnerProps {
   heightKm: number
   spanKm: number
   spanKmY: number
-  backTo: string
   walk: boolean
   cleanMode: boolean
   showTime: boolean
@@ -127,7 +117,7 @@ interface InnerProps {
 }
 
 function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightKm, spanKm, spanKmY,
-  backTo, walk, cleanMode, showTime, debug, climateResult, cityKey, cityEntries }: InnerProps) {
+  walk, cleanMode, showTime, debug, climateResult, cityKey, cityEntries }: InnerProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
@@ -154,11 +144,15 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   // Explorer flavour of the repository inspector: read/jump only (no conditioning,
   // no tile delete); jump flies the camera to the tile centre, jump-ground lands
   // right on the tile centre in ground mode.
-  const [repoOpen, setRepoOpen] = useState(false)
-  const [timeOpen, setTimeOpen] = useState(false)
+  const [panel, setPanel] = useState<ExplorePanel | null>(null)
+  const activeButton = useRef<HTMLButtonElement>(null)
+  const closePanel = useCallback(() => {
+    activeButton.current?.focus({ preventScroll: true })
+    setPanel(null)
+  }, [])
+  const infoOpen = panel === 'info'
   const [, setSearch] = useSearchParams()
-  const [infoOpen, setInfoOpen] = useState(false)
-  const [regime, setRegime] = useState<'space' | 'orbit' | 'ground' | 'fly'>('space')
+  const [regime, setRegime] = useState<ExploreRegime>('space')
   const [skyInfo, setSkyInfo] = useState<ExploreSkyInfo | null>(null)
   const [placeProbe, setPlaceProbe] = useState<ExplorePlaceProbe | null>(null)
   const infoOpenRef = useRef(false)
@@ -170,8 +164,8 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   // loads while the panel is open in ground/fly mode).
   const placeActive = infoOpen && (regime === 'ground' || regime === 'fly')
   useEffect(() => {
-    if (regime !== 'ground' && regime !== 'fly') setInfoOpen(false)
-  }, [regime])
+    if (infoOpen && regime !== 'ground' && regime !== 'fly') setPanel(null)
+  }, [regime, infoOpen])
   useEffect(() => {
     if (!placeActive) setPlaceProbe(null)
   }, [placeActive])
@@ -184,9 +178,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   })
   const placeCellIdMap = useCellIdMap({ cvtMesh: placeMesh.data ?? null, width: 2048, height: 1024 })
   // Live camera readout for the top bar (lon/lat/altitude/AGL/heading/pitch), ~4 Hz.
-  const [cam, setCam] = useState<{
-    lat: number; lon: number; altKm: number; aglM: number; hdg: number; pitch: number
-  } | null>(null)
+  const [cam, setCam] = useState<ExploreCameraReadout | null>(null)
   const [trackedCity, setTrackedCity] = useState(cityKey ?? '')
   const onCamera = useCallback((lat: number, lon: number, altKm: number, aglM: number, hdg: number, pitch: number) => {
     setCam({ lat, lon, altKm, aglM, hdg, pitch })
@@ -208,15 +200,34 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   const cityPlan = activeCityKey && cityPlanQuery.data?.planet === planet ? cityPlanQuery.data : undefined
   const waitingForStreet = entering && walk && cityKey && cityPlanQuery.isPending
   const skyPossible = Boolean(catalog?.bodies?.some(body => body.id === planet))
-  const [landSeq, setLandSeq] = useState(0)
-  const [firstPersonSeq, setFirstPersonSeq] = useState(0)
-  // The repository panel re-queries on its window; feeding it the live 4 Hz camera
-  // made it flicker on every zoom/pan. Feed a trailing-debounced window instead.
+  const [cameraCommand, setCameraCommand] = useState<ExploreCameraCommand | null>(null)
+  // The URL describes the entry pose. After navigation, centre the repository
+  // and regional link on the live camera, not on the original deep link.
+  const viewLat = cam?.lat ?? lat
+  const viewLon = cam?.lon ?? lon
+  const viewSpan = cam ? heightToSpanKm(cam.altKm) : spanKm
+  const viewSpanY = viewSpan * (spanKmY / spanKm)
   const [repoWindow, setRepoWindow] = useState({ lat, lon, spanKm, spanKmY })
   useEffect(() => {
-    const timer = setTimeout(() => setRepoWindow({ lat, lon, spanKm, spanKmY }), 700)
+    if (panel !== 'repo') return
+    const timer = setTimeout(() => setRepoWindow({
+      lat: viewLat, lon: viewLon, spanKm: viewSpan, spanKmY: viewSpanY,
+    }), 700)
     return () => clearTimeout(timer)
-  }, [lat, lon, spanKm, spanKmY])
+  }, [panel, viewLat, viewLon, viewSpan, viewSpanY])
+  const backTo = useMemo(() => {
+    const { lat, lon, spanKm } = repoWindow
+    const params = new URLSearchParams()
+    params.set('world', world)
+    params.set('planet', planet)
+    if (branch) params.set('branch', branch)
+    if (climateResult) params.set('climateResult', climateResult)
+    params.set('radius', String(effectiveRadiusKm))
+    params.set(REGION_WINDOW_PARAM, `${lat},${lon},${Math.min(550, Math.max(10, spanKm))}`)
+    params.set('tier', tier)
+    return `/packs?${params}`
+  }, [world, planet, branch, climateResult, effectiveRadiusKm, repoWindow, tier])
+
   // Explicit camera commands (repo tile jumps); URL echoes from the camera must
   // not re-trigger them, so they carry their own sequence number.
   const [jump, setJump] = useState<{ lat: number; lon: number; heightKm: number; seq: number; overhead?: boolean } | null>(null)
@@ -248,119 +259,48 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
 
   return (
     <RegionMapWorkspace backTo={backTo} backLabel={t('regionWindow.back')} subtitle={summary}
-      title={t('packs.entry.explore')} canRefine={false} inlineTools
-      tools={
-        <div data-tutorial-anchor="exploreTools" className="flex items-center gap-2">
-        {cityPlan && (
-          <Link
-            to={`/worlds/${encodeURIComponent(world)}/city/${encodeURIComponent(activeCityKey)}${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`}
-            className="rounded border border-neon-cyan/50 px-2 py-1 text-xs text-neon-cyan hover:bg-neon-cyan/10"
-            data-testid="explore-city-link"
-          >
-            {t('city.cityLayerActive')}
-          </Link>
-        )}
-        <span data-tutorial-anchor="exploreRegime" className="rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400"
-          title={t(`explore.regimeHelp.${regime}`)}>
-          {t(`explore.regime.${regime}`)}
-        </span>
-        {cam && (
-          <span className="hidden rounded border border-space-border px-2 py-1 font-mono text-[11px] text-gray-400 sm:inline"
-            title={t('explore.posHint')}>
-            {t('explore.pos.lon')} {cam.lon.toFixed(2)}° · {t('explore.pos.lat')} {cam.lat.toFixed(2)}° · {t('explore.pos.altitude')} {cam.altKm >= 1 ? `${cam.altKm.toFixed(2)} km` : `${(cam.altKm * 1000).toFixed(0)} m`}
-            {regime !== 'space' && (
-              <> · {t('explore.pos.agl')} {cam.aglM >= 1000 ? `${(cam.aglM / 1000).toFixed(2)} km` : `${cam.aglM.toFixed(0)} m`}</>
-            )}
-            <span className="hidden lg:inline"> · {t('explore.pos.hdg')} {cam.hdg.toFixed(0)}° · {t('explore.pos.pitch')} {cam.pitch.toFixed(0)}°</span>
-          </span>
-        )}
-        {regime === 'orbit' && (
-          <button type="button" onClick={() => setFirstPersonSeq(seq => seq + 1)}
-            title={t('explore.firstPersonHint')}
-            className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100">
-            {t('explore.firstPerson')}
-          </button>
-        )}
-        {regime === 'fly' && (
-          <button type="button" onClick={() => setFirstPersonSeq(seq => seq + 1)}
-            title={t('explore.orbitHint')}
-            className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100">
-            {t('explore.orbit')}
-          </button>
-        )}
-        {(regime === 'fly' || regime === 'orbit') && (
-          <button type="button" onClick={() => setLandSeq(seq => seq + 1)}
-            title={t('explore.landHint')}
-            className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100">
-            {t('explore.land')}
-          </button>
-        )}
-        {(regime === 'ground' || regime === 'fly') && (
-          <button type="button" data-tutorial-anchor="explorePlaceInfo" aria-expanded={infoOpen}
-            onClick={() => { setInfoOpen(open => !open); setRepoOpen(false); setTimeOpen(false) }}
-            title={t('explore.placeInfo.toggleHint')}
-            className={`rounded border px-2 py-1 text-xs transition-colors ${
-              infoOpen
-                ? 'border-neon-cyan/60 bg-neon-cyan/15 text-neon-cyan'
-                : 'border-space-border text-gray-300 hover:border-gray-500 hover:text-gray-100'
-            }`}>
-            {t('explore.placeInfo.toggle')}
-          </button>
-        )}
-        {skyPossible && (
-          <button type="button" data-tutorial-anchor="exploreTime" aria-expanded={timeOpen}
-            onClick={() => { setTimeOpen(open => !open); setRepoOpen(false); setInfoOpen(false) }}
-            title={t('explore.timeHint')}
-            className={`rounded border px-2 py-1 text-xs transition-colors ${
-              timeOpen
-                ? 'border-neon-cyan/60 bg-neon-cyan/15 text-neon-cyan'
-                : 'border-space-border text-gray-300 hover:border-gray-500 hover:text-gray-100'
-            }`}>
-            {t('explore.time')}
-          </button>
-        )}
-        <button type="button" data-tutorial-anchor="exploreRepo" aria-expanded={repoOpen}
-          onClick={() => { setRepoOpen(open => !open); setTimeOpen(false); setInfoOpen(false) }}
-          title={t('packs.repo.openHint')}
-          className={`rounded border px-2 py-1 text-xs transition-colors ${
-            repoOpen
-              ? 'border-neon-cyan/60 bg-neon-cyan/15 text-neon-cyan'
-              : 'border-space-border text-gray-300 hover:border-gray-500 hover:text-gray-100'
-          }`}>
-          {t('packs.repo.title')}
-        </button>
-        </div>
-      }
+      title={t('packs.entry.explore')} canRefine={false} view="explore"
+      tools={<ExploreToolbar regime={regime} cam={cam} skyPossible={skyPossible}
+        cityPath={cityPlan
+          ? `/worlds/${encodeURIComponent(world)}/city/${encodeURIComponent(activeCityKey)}${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`
+          : undefined}
+        panel={panel} activeButton={activeButton} onPanel={next => {
+          if (next === 'repo') setRepoWindow({ lat: viewLat, lon: viewLon, spanKm: viewSpan, spanKmY: viewSpanY })
+          setPanel(next)
+        }}
+        onCommand={action => setCameraCommand(prev => ({ action, seq: (prev?.seq ?? 0) + 1 }))} />}
       repoOverlay={infoOpen && regime !== 'space' && cam ? (
         <ExplorePlaceInfoPanel
           world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
           cam={cam} meta={meta.data}
           cvtMesh={placeMesh.data ?? null} cellIdMap={placeCellIdMap}
           skyInfo={skyInfo} probe={placeProbe}
-          onClose={() => setInfoOpen(false)} />
-      ) : repoOpen ? (
-        <RefinementRepoPanel world={world} planet={planet} branch={branch}
-          lat={repoWindow.lat} lon={repoWindow.lon} spanKm={repoWindow.spanKm} spanKmY={repoWindow.spanKmY}
-          tier={tier} onTierChange={next => setSearch(previous => {
-            const params = new URLSearchParams(previous)
-            params.set('tier', next)
-            return params
-          }, { replace: true })}
-          browserTiles={browserTiles} nativeManifest={sources.native?.manifest}
-          mode="explore"
-          tab="tiles" onTabChange={() => {}}
-          onClose={() => setRepoOpen(false)}
-          jumpHint={t('explore.jumpHint')}
-          onJump={(jumpLat, jumpLon, jumpSpan) => {
-            const heightKm = spanToHeightKm(jumpSpan)
-            setJump(prev => ({ lat: jumpLat, lon: jumpLon, heightKm, seq: (prev?.seq ?? 0) + 1 }))
-            setRepoOpen(false)
-          }}
-          onJumpGround={(jumpLat, jumpLon) => {
-            // heightKm 0 → jumpTo's ground path (eye above the tile-centre terrain)
-            setJump(prev => ({ lat: jumpLat, lon: jumpLon, heightKm: 0, seq: (prev?.seq ?? 0) + 1 }))
-            setRepoOpen(false)
-          }} />
+          onClose={closePanel} />
+      ) : panel === 'repo' ? (
+        <ExplorePanelFrame className="explore-repository" title={t('packs.repo.title')} onClose={closePanel}>
+          <RefinementRepoPanel world={world} planet={planet} branch={branch}
+            lat={repoWindow.lat} lon={repoWindow.lon} spanKm={repoWindow.spanKm} spanKmY={repoWindow.spanKmY}
+            tier={tier} onTierChange={next => setSearch(previous => {
+              const params = new URLSearchParams(previous)
+              params.set('tier', next)
+              return params
+            }, { replace: true })}
+            browserTiles={browserTiles} nativeManifest={sources.native?.manifest}
+            mode="explore"
+            tab="tiles" onTabChange={() => {}}
+            regionLink={backTo}
+            jumpHint={t('explore.jumpHint')}
+            onJump={(jumpLat, jumpLon, jumpSpan) => {
+              const heightKm = spanToHeightKm(jumpSpan)
+              setJump(prev => ({ lat: jumpLat, lon: jumpLon, heightKm, seq: (prev?.seq ?? 0) + 1 }))
+              setPanel(null)
+            }}
+            onJumpGround={(jumpLat, jumpLon) => {
+              // heightKm 0 → jumpTo's ground path (eye above the tile-centre terrain)
+              setJump(prev => ({ lat: jumpLat, lon: jumpLon, heightKm: 0, seq: (prev?.seq ?? 0) + 1 }))
+              setPanel(null)
+            }} />
+        </ExplorePanelFrame>
       ) : undefined}>
       <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} sources={sources}
@@ -370,10 +310,12 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
         skyBodyStyles={skyBodyStyles}
         observerLat={cam?.lat ?? lat} observerLon={cam?.lon ?? lon}
-        timeOpen={cleanMode ? showTime : timeOpen}
+        inputMode={!panel && cam ? regime : undefined}
+        onCloseTime={closePanel}
+        timeOpen={cleanMode ? showTime : panel === 'time'}
         cityEntries={cityEntries}
         onFlyTo={flyTo}
-        jump={jump} landSeq={landSeq} firstPersonSeq={firstPersonSeq}
+        jump={jump} cameraCommand={cameraCommand}
         onCameraChange={onCamera} onSkyInfo={onSkyInfo}
         infoOpen={placeActive} onPlaceProbe={setPlaceProbe}
         onZoomOutPastMin={zoomOutToStellar} onRegimeChange={setRegime}

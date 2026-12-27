@@ -103,6 +103,7 @@ describe('timeFormat', () => {
     const r = dayReadout(61.979, 3.2352)
     expect(r.day).toBe(19)
     expect(r.fraction).toBeCloseTo(0.1577, 3)
+    expect(dayReadout(-0.25, 1)).toEqual({ day: -1, fraction: 0.75 })
     expect(dayReadout(61.979, null)).toEqual({ day: 61.979, fraction: 0 })
   })
 

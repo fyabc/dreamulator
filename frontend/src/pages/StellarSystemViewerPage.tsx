@@ -444,11 +444,11 @@ export default function StellarSystemViewerPage() {
           </Link>
           <h1 className="truncate text-lg font-semibold tracking-tight text-gray-100">{t('stellar.title')}</h1>
         </div>
-        <div role="group" aria-label="Scale" className="inline-flex shrink-0 items-center gap-0.5 rounded border border-space-border bg-space-panel p-0.5 text-xs">
+        <div role="group" aria-label={t('stellar.scale')} className="inline-flex shrink-0 items-center gap-0.5 rounded border border-space-border bg-space-panel p-0.5 text-xs">
           {([
-            ['galaxy', '星系'],
-            ['neighborhood', '近邻恒星'],
-            ['system', '恒星系'],
+            ['galaxy', t('stellar.galaxy')],
+            ['neighborhood', t('stellar.neighborhood')],
+            ['system', t('stellar.system')],
           ] as const).map(([id, label]) => {
             const active = viewScale === id
             return (
@@ -521,7 +521,7 @@ export default function StellarSystemViewerPage() {
       )}
 
       {/* Viewer */}
-      <div className="relative min-h-[min(24rem,65dvh)] flex-1">
+      <div className="relative min-h-[min(18rem,55dvh)] flex-1 sm:min-h-[min(24rem,65dvh)]">
         {unbuilt ? (
           <div className="absolute inset-0 flex">
             <WorldViewNotice world={worldName} branch={selectedBranch} title={t('stellar.unbuilt')}

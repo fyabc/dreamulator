@@ -83,6 +83,10 @@
     "fallbackMessage": "此组件在渲染时发生了错误。请尝试刷新页面。"
   },
   "stellar": {
+    "scale": "观测尺度",
+    "galaxy": "星系",
+    "neighborhood": "近邻恒星",
+    "system": "恒星系",
     "title": "恒星系",
     "focusedBody": "聚焦天体",
     "noFocus": "未选中天体",

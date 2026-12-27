@@ -34,13 +34,17 @@ import {
 } from './cesiumProviders'
 import ExploreNavigation, { type NavigationView } from './ExploreNavigation'
 import type { CityCatalogEntry } from '../../api/city'
+import ExploreShortcuts from './ExploreShortcuts'
+import ExploreTouchControls from './ExploreTouchControls'
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
-import { ExploreCameraController, type ExploreRegime } from './exploreCamera'
+import { ExploreCameraController, type ExploreCameraCommand, type ExploreRegime } from './exploreCamera'
 import { createFilmCamera } from './exploreFilm'
 import { installClouds } from './exploreClouds'
 import { ExploreSkyRenderer, type ExploreSkyBodyStyle, type ExploreSkyPayload } from './exploreSky'
 import { FOG_TOP_M, SCATTER_FULL_M, nearHaze, stableGroundScattering, sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
 import { useExploreSky } from './useExploreSky'
+import ExplorePanel from './ExplorePanel'
+import SkyTimeControl from '../sky/SkyTimeControl'
 import { SkyTimePanel } from '../sky/SkyTimePanel'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 import { useSkyTime } from '../sky/useSkyTime'
@@ -177,6 +181,8 @@ export interface CesiumExploreProps {
   onFlyTo: (lat: number, lon: number, heightKm: number) => void
   /** Top-bar time button state: the time panel is hidden until opened. */
   timeOpen?: boolean
+  onCloseTime: () => void
+  inputMode?: ExploreRegime
   /** Astronomy catalog: enables the real sky and time axis when present. */
   skyCatalog?: SkyCatalog | null
   /** Authored planet rows (planets.yaml) joined for sky body colors. */
@@ -187,10 +193,7 @@ export interface CesiumExploreProps {
   /** Explicit camera command (repository tile jump), sequenced so URL echoes
    *  from the live camera never re-trigger it. */
   jump: { lat: number; lon: number; heightKm: number; seq: number; overhead?: boolean } | null
-  /** Sequenced land command (top-bar button) from fly/orbit back to ground. */
-  landSeq?: number
-  /** Sequenced first-person toggle (top-bar button, same as V). */
-  firstPersonSeq?: number
+  cameraCommand?: ExploreCameraCommand | null
   onCameraChange?: (lat: number, lon: number, heightKm: number, aglM: number, headingDeg: number, pitchDeg: number) => void
   /** Throttled local sky/time snapshot for the place-info panel. */
   onSkyInfo?: (info: ExploreSkyInfo) => void
@@ -2117,20 +2120,23 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   // re-anchors pivot/orientation for whichever regime owns the view afterwards.
   useEffect(() => {
     const controller = cameraControllerRef.current
-    if (!controller || !jump || jump.seq === appliedJumpRef.current || status !== 'ready') return
+    // Switching tiers replaces the viewer. Its warm-up restores the entry
+    // pose, so queue jumps until the replacement accepts navigation.
+    if (!controller || controller !== navigationView?.controller || !jump || jump.seq === appliedJumpRef.current || status !== 'ready') return
     appliedJumpRef.current = jump.seq
     clientRef.current?.prefetch(jump.lat, jump.lon, heightToSpanKm(jump.heightKm))
     controller.jumpTo(jump.lat, jump.lon, jump.heightKm, jump.overhead)
-  }, [jump, status])
+  }, [jump, status, navigationView])
 
-  const appliedLandRef = useRef(0)
+  const appliedCommand = useRef(0)
   useEffect(() => {
-    const seq = props.landSeq ?? 0
-    if (!seq || seq === appliedLandRef.current || status !== 'ready') return
-    appliedLandRef.current = seq
+    const command = props.cameraCommand
     const controller = cameraControllerRef.current
     const viewer = viewerRef.current
-    if (!controller || !viewer) return
+    if (!command || command.seq === appliedCommand.current || status !== 'ready' || !controller || !viewer) return
+    appliedCommand.current = command.seq
+    if (command.action === 'switchView') return controller.toggleFirstPerson()
+    if (command.action === 'takeOff') return controller.takeOff()
     // Landing commits to a concrete ground point (the orbit pivot, or the hover
     // observer under the camera): start the repository-window prefetch for that
     // point in the same click tick as the descent.
@@ -2141,15 +2147,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       clientRef.current?.prefetch(CesiumMath.toDegrees(carto.latitude), CesiumMath.toDegrees(carto.longitude), 120)
     }
     controller.landToGround()
-  }, [props.landSeq, status])
-
-  const appliedFirstPersonRef = useRef(0)
-  useEffect(() => {
-    const seq = props.firstPersonSeq ?? 0
-    if (!seq || seq === appliedFirstPersonRef.current || status !== 'ready') return
-    appliedFirstPersonRef.current = seq
-    cameraControllerRef.current?.toggleFirstPerson()
-  }, [props.firstPersonSeq, status])
+  }, [props.cameraCommand, status])
 
   // Exposure is a display fallback separate from physical lighting: scale the
   // final canvas only (DOM overlays such as the HUD stay untouched).
@@ -2179,6 +2177,11 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       <div ref={containerRef} className="h-full w-full" />
       <ExploreNavigation view={props.cleanMode ? null : navigationView} world={world} branch={branch}
         planet={planet} radiusKm={radiusKm} cities={props.cityEntries} onFlyTo={props.onFlyTo} />
+      {!props.cleanMode && navigationView && props.inputMode && <>
+        <ExploreShortcuts key={props.inputMode} regime={props.inputMode} />
+        {(props.inputMode === 'ground' || props.inputMode === 'fly') &&
+          <ExploreTouchControls controller={navigationView.controller} mode={props.inputMode} />}
+      </>}
       <CrossScaleZoomHint label={t('viewer.transitionToStellar')} progress={zoomOutProgress} />
       {status === 'error' || mesh.isError || exchange.isError ? (
         <p role="alert" className="absolute left-3 top-3 z-[460] rounded border border-space-border bg-space-panel/90 px-2 py-1 text-xs text-gray-300">
@@ -2190,15 +2193,19 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           phase={status === 'ready' ? 'preparingView' : cellIdMap ? 'preparingScene' : 'loading'} />
       )}
       {debug && hud && <ExploreDebugHud data={hud} grid={grid} onToggleGrid={() => setGrid(!grid)} />}
-      {props.timeOpen && skyEnabled && skyResult && (
-        <SkyTimePanel
-          cleanMode={props.cleanMode}
-          time={skyTime}
-          solarDayDays={skyResult.solar_day_days}
-          referenceEpoch={skyCatalog?.reference_epoch}
-        />
+      {props.timeOpen && props.cleanMode && skyEnabled && skyResult && (
+        <SkyTimePanel cleanMode time={skyTime} solarDayDays={solarDayDays} referenceEpoch={skyCatalog?.reference_epoch} />
       )}
-      {!props.cleanMode && skyEnabled && !skyResult && skyError && (
+      {props.timeOpen && !props.cleanMode && (
+        <ExplorePanel className="explore-clock" title={t('explore.time')} onClose={props.onCloseTime}>
+          {skyEnabled && skyResult
+            ? <SkyTimeControl panel time={skyTime} solarDayDays={solarDayDays} referenceEpoch={skyCatalog?.reference_epoch} />
+            : <p role="status" className="pb-3 text-space-muted">
+              {!skyEnabled || skyError ? t('explore.skyUnavailable') : t('explore.timeLoading')}
+            </p>}
+        </ExplorePanel>
+      )}
+      {!props.cleanMode && !props.timeOpen && skyEnabled && !skyResult && skyError && (
         <div className="pointer-events-auto absolute right-3 top-2 z-[465] max-w-[min(34rem,calc(100%-1.5rem))] rounded-lg border border-amber-400/40 bg-space-panel/95 px-3 py-2 text-xs text-amber-200"
           title={skyError}>
           {skyError.includes('spin_axis_ecliptic_longitude_deg')

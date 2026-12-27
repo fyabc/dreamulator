@@ -83,6 +83,10 @@
     "fallbackMessage": "This component failed to render. Please try refreshing the page."
   },
   "stellar": {
+    "scale": "Viewing scale",
+    "galaxy": "Galaxy",
+    "neighborhood": "Nearby stars",
+    "system": "System",
     "title": "Stellar system",
     "focusedBody": "Focus",
     "noFocus": "No body selected",

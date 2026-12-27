@@ -2,7 +2,7 @@
  * Ground/fly-mode place information panel for the explorer.
  *
  * Reuses the global map inspector's field components and visual language
- * (FieldGroup / FieldValue / CoordinateFields / KoppenField), showing the
+ * (FieldGroup / FieldValue / KoppenField), showing the
  * current observer position, nearest CVT cell, climate, ecology, geology,
  * local sky/time, and deep links into the map, region-pack and sky viewers.
  * Hidden by default; mounted only while the top-bar toggle is open.
@@ -11,12 +11,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../../components/AtlasIcon'
-import { FieldGroup, FieldValue, CoordinateFields, KoppenField } from '../../components/map/MapInspectorFields'
+import { FieldGroup, FieldValue, KoppenField } from '../../components/map/MapInspectorFields'
 import type { CVTMesh, VoronoiCell } from '../../viewers/map/types'
 import type { MapMetadata } from '../map/types'
 import { displayKoppenClass } from '../map/koppenDownscale'
 import { windDirection, windMagnitude } from '../map/scalarLayers'
 import { encodeRegionWindow, REGION_WINDOW_PARAM } from '../map/regionWindow'
+import ExplorePanel from './ExplorePanel'
+import './explorePlace.css'
 import type { ExplorePlaceProbe } from './exploreTileProtocol'
 
 export interface ExplorePlaceCam {
@@ -66,21 +68,6 @@ function formatDistance(km: number | null | undefined): string {
   return km >= 10 ? `${km.toFixed(1)} km` : `${(km * 1000).toFixed(0)} m`
 }
 
-const SOIL_KEYS: Record<string, string> = {
-  alfisol: 'soil.alfisol',
-  andisol: 'soil.andisol',
-  aridisol: 'soil.aridisol',
-  entisol: 'soil.entisol',
-  gelisol: 'soil.gelisol',
-  histosol: 'soil.histosol',
-  inceptisol: 'soil.inceptisol',
-  mollisol: 'soil.mollisol',
-  oxisol: 'soil.oxisol',
-  spodosol: 'soil.spodosol',
-  ultisol: 'soil.ultisol',
-  vertisol: 'soil.vertisol',
-}
-
 function biomeKey(biome: string): string {
   return `biome.${biome}`
 }
@@ -91,6 +78,11 @@ export default function ExplorePlaceInfoPanel({
 }: ExplorePlaceInfoPanelProps) {
   const { t } = useTranslation('map')
   const [copied, setCopied] = useState(false)
+  const [manualCopy, setManualCopy] = useState('')
+  const manualField = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (manualCopy) manualField.current?.select()
+  }, [manualCopy])
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
 
@@ -171,31 +163,61 @@ export default function ExplorePlaceInfoPanel({
   if (branch) skySearch.set('branch', branch)
   const skyLink = `/worlds/${encodeURIComponent(world)}/sky/${encodeURIComponent(planet)}?${skySearch.toString()}`
 
+  const lat = cam.lat.toFixed(5)
+  const lon = cam.lon.toFixed(5)
   const copyCoords = async () => {
+    const coords = `${lat}, ${lon}`
     try {
-      await navigator.clipboard.writeText(`${cam.lat.toFixed(5)}, ${cam.lon.toFixed(5)}`)
+      await navigator.clipboard.writeText(coords)
+      setManualCopy('')
       setCopied(true)
       if (copyTimer.current) clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => setCopied(false), 1500)
     } catch {
-      // clipboard unavailable
+      setCopied(false)
+      if (manualCopy === coords) manualField.current?.select()
+      else setManualCopy(coords)
     }
   }
 
-  const linkClass = 'flex min-h-8 items-center justify-between rounded border border-space-border px-2 py-1 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100'
-
   return (
-    <div className="space-y-2 text-xs">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-medium text-neon-cyan">{t('explore.placeInfo.title')}</h2>
-        <button type="button" onClick={onClose} aria-label={t('inspector.close')} title={t('inspector.close')}
-          className="flex size-7 items-center justify-center rounded text-gray-400 hover:bg-space-surface hover:text-white">
-          <AtlasIcon name="close" className="size-4" />
-        </button>
-      </div>
+    <ExplorePanel className="explore-location" title={t('explore.placeInfo.title')} onClose={onClose}
+      action={<button type="button" className="explore-location-copy" onClick={() => { void copyCoords() }}>
+        <span role="status">{t(copied ? 'explore.placeInfo.copied' : 'explore.placeInfo.copyCoords')}</span>
+      </button>}>
+      <section className="explore-location-summary">
+        <p className="explore-location-coords">
+          <span>{t('explore.pos.lat')} <b>{lat}°</b></span>
+          <span>{t('explore.pos.lon')} <b>{lon}°</b></span>
+        </p>
+        {manualCopy && <label className="explore-location-manual">
+          {t('explore.placeInfo.copyManual')}
+          <input ref={manualField} value={manualCopy} readOnly onFocus={event => event.currentTarget.select()} />
+        </label>}
+        <nav aria-label={t('explore.placeInfo.links')}>
+          <Link to={mapLink} className="atlas-tool-button" title={t('explore.placeInfo.openMap')}>
+            <AtlasIcon name="globe" className="size-4" />{t('explore.placeInfo.map')}
+          </Link>
+          <Link to={packLink} className="atlas-tool-button" title={t('explore.placeInfo.openRegion')}>
+            <AtlasIcon name="layers" className="size-4" />{t('explore.placeInfo.region')}
+          </Link>
+          <Link to={skyLink} className="atlas-tool-button" title={t('explore.placeInfo.openSky')}>
+            <AtlasIcon name="stars" className="size-4" />{t('explore.placeInfo.sky')}
+          </Link>
+        </nav>
+        {(probe || skyInfo?.localClock) && <dl className="explore-location-highlights">
+          {probe && <div>
+            <dt>{t('explore.placeInfo.groundElevation')}</dt>
+            <dd>{fmtNumber(probe.heightM, 1, ' m')}</dd>
+          </div>}
+          {skyInfo?.localClock && <div>
+            <dt>{t('explore.placeInfo.localTime')}</dt>
+            <dd>{skyInfo.localClock}</dd>
+          </div>}
+        </dl>}
+      </section>
 
       <FieldGroup icon="compass" label={t('explore.placeInfo.position')} defaultOpen>
-        <CoordinateFields point={{ lon: cam.lon, lat: cam.lat }} digits={4} />
         <FieldValue label={t('explore.placeInfo.altitude')}>
           {cam.altKm >= 1 ? `${cam.altKm.toFixed(3)} km` : `${(cam.altKm * 1000).toFixed(0)} m`}
         </FieldValue>
@@ -209,11 +231,6 @@ export default function ExplorePlaceInfoPanel({
             {surface ? t(`explore.placeInfo.surfaceType.${surface}`) : '—'}
           </FieldValue>
           <FieldValue label={t('explore.placeInfo.cellElevation')}>{fmtNumber(cell.elevation, 1, ' m')}</FieldValue>
-          {probe && (
-            <FieldValue label={t('explore.placeInfo.groundElevation')}>
-              {fmtNumber(probe.heightM, 1, ' m')}
-            </FieldValue>
-          )}
           <FieldValue label={t('explore.placeInfo.cell')}>#{cell.id}</FieldValue>
         </>}
       </FieldGroup>
@@ -242,9 +259,6 @@ export default function ExplorePlaceInfoPanel({
           </FieldValue>
         )}
         {skyInfo && <>
-          {skyInfo.localClock && (
-            <FieldValue label={t('explore.placeInfo.localTime')}>{skyInfo.localClock}</FieldValue>
-          )}
           {skyInfo.sunAltitudeDeg != null && (
             <FieldValue label={t('explore.placeInfo.sunAltitude')}>{fmtNumber(skyInfo.sunAltitudeDeg, 1, '°')}</FieldValue>
           )}
@@ -270,11 +284,13 @@ export default function ExplorePlaceInfoPanel({
           )}
           {showTerrestrialEcology && cell.soil_type && (
             <FieldValue label={t('inspector.soilType')}>
-              {t(SOIL_KEYS[cell.soil_type] ?? cell.soil_type, { defaultValue: cell.soil_type })}
+              {t(`soil.${cell.soil_type}`, { defaultValue: cell.soil_type })}
             </FieldValue>
           )}
           {showTerrestrialEcology && cell.soil_fertility && (
-            <FieldValue label={t('inspector.soilFertility')}>{cell.soil_fertility}</FieldValue>
+            <FieldValue label={t('inspector.soilFertility')}>
+              {t(`fertility.${cell.soil_fertility}`, { defaultValue: cell.soil_fertility })}
+            </FieldValue>
           )}
           {showTerrestrialEcology && cell.biogeographic_province && (
             <FieldValue label={t('inspector.biogeographicProvince')}>{cell.biogeographic_province}</FieldValue>
@@ -293,9 +309,9 @@ export default function ExplorePlaceInfoPanel({
 
       {cell && (cell.crust_type || cell.plate_id || cell.boundary_type || cell.relief_std_m != null) && (
         <FieldGroup icon="geology" label={t('inspector.geology')} defaultOpen={false}>
-          {cell.crust_type && <FieldValue label={t('inspector.crustType')}>{cell.crust_type}</FieldValue>}
+          {cell.crust_type && <FieldValue label={t('inspector.crustType')}>{t(`crust.${cell.crust_type}`, { defaultValue: cell.crust_type })}</FieldValue>}
           {cell.plate_id && <FieldValue label={t('inspector.plate')}>{cell.plate_id}</FieldValue>}
-          {cell.boundary_type && <FieldValue label={t('inspector.boundaryType')}>{cell.boundary_type}</FieldValue>}
+          {cell.boundary_type && <FieldValue label={t('inspector.boundaryType')}>{t(`boundary.${cell.boundary_type}`, { defaultValue: cell.boundary_type })}</FieldValue>}
           {cell.convergence_rate_cm_yr != null && (
             <FieldValue label={t('inspector.convergenceRate')}>{fmtNumber(cell.convergence_rate_cm_yr, 1, ' cm/yr')}</FieldValue>
           )}
@@ -307,25 +323,6 @@ export default function ExplorePlaceInfoPanel({
           )}
         </FieldGroup>
       )}
-
-      <FieldGroup icon="globe" label={t('explore.placeInfo.links')} defaultOpen>
-        <Link to={mapLink} className={linkClass}>
-          <span>{t('explore.placeInfo.openMap')}</span>
-          <AtlasIcon name="worlds" className="size-3.5" />
-        </Link>
-        <Link to={packLink} className={linkClass}>
-          <span>{t('explore.placeInfo.openRegion')}</span>
-          <AtlasIcon name="layers" className="size-3.5" />
-        </Link>
-        <Link to={skyLink} className={linkClass}>
-          <span>{t('explore.placeInfo.openSky')}</span>
-          <AtlasIcon name="stars" className="size-3.5" />
-        </Link>
-        <button type="button" onClick={() => { void copyCoords() }} className={linkClass}>
-          <span>{copied ? t('explore.placeInfo.copied') : t('explore.placeInfo.copyCoords')}</span>
-          <AtlasIcon name="overview" className="size-3.5" />
-        </button>
-      </FieldGroup>
-    </div>
+    </ExplorePanel>
   )
 }

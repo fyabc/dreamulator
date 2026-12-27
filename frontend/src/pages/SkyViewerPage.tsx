@@ -378,7 +378,7 @@ export default function SkyViewerPage() {
           )}
         </div>
 
-        <div className="pointer-events-none absolute inset-0 grid grid-rows-[auto_minmax(0,1fr)_auto] gap-2 p-3 sm:p-4">
+        <div className="pointer-events-none absolute inset-0 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-2 p-3 sm:p-4">
           <header className="flex items-start justify-between gap-2 pr-12 xl:pr-20">
             <div className={`${chromeClass} flex min-w-0 items-center gap-2 rounded-xl border border-space-border bg-space-panel/95 pr-3`} {...chromeEvents}>
               <Link to={{ pathname: `/worlds/${worldName}`, search: branch ? new URLSearchParams({ branch }).toString() : '' }}

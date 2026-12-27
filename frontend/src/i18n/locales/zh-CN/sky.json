@@ -22,6 +22,8 @@
     "solarDay": "太阳日"
   },
   "time": {
+    "epochClock": "历元时钟",
+    "switchUnit": "当前单位为{{unit}}，点击切换",
     "epochDays": "自历元",
     "solarDays": "太阳日",
     "play": "播放",

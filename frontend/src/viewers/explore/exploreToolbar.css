@@ -1,0 +1,98 @@
+/* The workbench can be narrower than the window when navigation is expanded. */
+.atlas-workbench:has(.explore-tools) {
+  container: explorer / inline-size;
+  min-height: 0;
+}
+
+.atlas-map-toolbar:has(.explore-tools) {
+  display: flex;
+  gap: 12px;
+  padding-block: 5px;
+}
+
+.atlas-map-tools:has(.explore-tools), .explore-tools, .explore-camera, .explore-camera-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.atlas-map-tools:has(.explore-tools), .explore-tools, .explore-camera { flex: 1; min-width: 0; }
+.explore-camera-controls { flex: 1; }
+.explore-tools .atlas-tool-button { padding-inline: 9px; font-size: 13px; }
+.explore-mode { color: theme('colors.neon.cyan'); font-size: 14px; white-space: nowrap; }
+.explore-tools .explore-camera-toggle, .explore-action .explore-short, .explore-touch-hint { display: none; }
+.explore-readout {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  column-gap: 14px;
+  margin-inline: 6px;
+  font: 12px/18px theme('fontFamily.mono');
+  color: theme('colors.space.muted');
+}
+.explore-readout span { white-space: nowrap; }
+.atlas-map-tools:has(.explore-tools) > a { width: 38px; height: 38px; }
+
+@container explorer (width < 1140px) {
+  .explore-mode { display: none; }
+  .explore-tools .explore-camera-toggle { display: inline-flex; min-height: 44px; }
+  .explore-camera-controls {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 8px;
+    width: min(20rem, calc(100% - 16px));
+    max-height: min(60dvh, calc(100dvh - 180px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+    background: theme('colors.space.panel');
+    border: 1px solid theme('colors.space.border');
+    border-radius: 12px;
+    box-shadow: 0 10px 28px #0006;
+  }
+  .explore-camera-toggle[aria-expanded="true"] + .explore-camera-controls {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .explore-camera-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .explore-readout { flex: 1 0 100%; flex-direction: column; align-content: start; margin: 0; font: 13px/22px theme('fontFamily.mono'); color: theme('colors.space.text'); }
+  .explore-camera-controls button { flex: 1; }
+  @media (any-pointer: coarse) {
+    .explore-touch-hint {
+      display: block;
+      flex: 1 0 100%;
+      font-size: 12px;
+      color: theme('colors.space.muted');
+    }
+  }
+  .explore-tools .atlas-tool-button, .atlas-map-tools:has(.explore-tools) > a { min-width: 44px; min-height: 44px; }
+}
+
+@container explorer (width < 860px) {
+  .atlas-map-toolbar:has(.explore-tools) { padding-inline: 8px; gap: 0; }
+  .atlas-map-toolbar:has(.explore-tools) .atlas-map-heading { display: none; }
+  .explore-tools .explore-action {
+    flex-direction: column;
+    gap: 2px;
+    width: 44px;
+    padding: 0;
+    font-size: 12px;
+  }
+  .explore-tools .explore-action .explore-short { display: block; }
+  .explore-action > span { display: none; }
+}
+@container explorer (width < 640px) {
+  .atlas-workbench:has(.explore-tools [aria-expanded="true"]) .explore-navigation {
+    visibility: hidden;
+  }
+}
+@container explorer (width < 360px) {
+  .atlas-map-toolbar:has(.explore-tools) { padding-inline: 4px; }
+  .atlas-map-tools:has(.explore-tools), .explore-tools { gap: 2px; }
+  .explore-tools .explore-camera-toggle { padding-inline: 5px; gap: 2px; }
+}
+@media (pointer: coarse) {
+  .explore-tools .explore-takeoff { display: none; }
+  .explore-tools .atlas-tool-button, .atlas-map-tools:has(.explore-tools) > a { min-width: 44px; min-height: 44px; }
+}

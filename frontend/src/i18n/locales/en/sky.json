@@ -22,6 +22,8 @@
     "solarDay": "Solar day"
   },
   "time": {
+    "epochClock": "Epoch clock",
+    "switchUnit": "Switch time units. Current unit: {{unit}}",
     "epochDays": "since epoch",
     "solarDays": "solar days",
     "play": "Play",

@@ -64,29 +64,49 @@ export interface Marker {
   width: number
 }
 
-export function markerAt(markers: Marker[], x: number, y: number) {
-  return markers.find(m => Math.abs(m.y - y) <= 12 && x >= m.left && x <= m.left + m.width)?.place
+export interface MarkerBounds {
+  left: number
+  right: number
+  top: number
+  bottom: number
 }
 
-/** Work in CSS pixels. Keep the marker on its anchor and flip its label near the right edge. */
+const LABEL_HALF_HEIGHT = 12
+const TOUCH_HALF_HEIGHT = 22
+
+export function markerAt(markers: Marker[], x: number, y: number, touch = false) {
+  const half = touch ? TOUCH_HALF_HEIGHT : LABEL_HALF_HEIGHT
+  return markers.find(m => Math.abs(m.y - y) <= half && x >= m.left && x <= m.left + m.width)?.place
+}
+
+/** Keep the dot anchored and try the opposite side before dropping a label. */
 export function visibleMarkers(
   places: Place[], eye: { x: number; y: number; z: number }, radiusM: number,
   width: number, height: number, project: (place: Place) => { x: number; y: number } | undefined,
   labelWidth: (place: Place) => number,
+  obstacles: readonly MarkerBounds[] = [], touch = false,
 ): Marker[] {
   const distance = Math.hypot(eye.x, eye.y, eye.z) / radiusM
   const minRank = settlementMinRankForGlobeDistance(distance)
   const limit = settlementLabelLimitForGlobeDistance(distance)
   const markers: Marker[] = []
+  const half = touch ? TOUCH_HALF_HEIGHT : LABEL_HALF_HEIGHT
   for (const place of places) {
     if (place.rank < minRank || markers.length >= limit) break
     if (eye.x * place.x + eye.y * place.y + eye.z * place.z <= radiusM) continue
     const p = project(place)
-    if (!p || !(p.x >= 12 && p.x <= width - 12 && p.y >= 16 && p.y <= height - 16)) continue
+    if (!p || !(p.x >= 12 && p.x <= width - 12 && p.y >= half + 4 && p.y <= height - half - 4)) continue
     const w = labelWidth(place)
-    const left = p.x + w - 10 > width - 4 ? p.x + 10 - w : p.x - 10
-    if (left < 0 || markers.some(m =>
-      Math.abs(p.y - m.y) < 29 && left < m.left + m.width + 8 && m.left < left + w + 8)) continue
+    const fits = (left: number) => left >= 0 && left + w <= width
+      && !obstacles.some(r => left < r.right + 4 && left + w > r.left - 4
+        && p.y - half < r.bottom + 4 && p.y + half > r.top - 4)
+      && !markers.some(m => Math.abs(p.y - m.y) < 2 * half + 5
+        && left < m.left + m.width + 8 && m.left < left + w + 8)
+    let left = p.x - 10
+    if (left + w > width - 4 || !fits(left)) {
+      left = p.x + 10 - w
+      if (!fits(left)) continue
+    }
     markers.push({ place, x: p.x, y: p.y, left, width: w })
   }
   return markers

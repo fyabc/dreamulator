@@ -24,6 +24,11 @@ import {
  *  ground-like controls but faster. */
 export type ExploreRegime = 'space' | 'orbit' | 'ground' | 'fly'
 
+export interface ExploreCameraCommand {
+  action: 'land' | 'takeOff' | 'switchView'
+  seq: number
+}
+
 const SPACE_ENTER_M = 2_000_000
 const SPACE_EXIT_M = 1_500_000
 /** Orbit→space: wheeling out past this orbit radius (camera-to-target distance)
@@ -185,7 +190,12 @@ export class ExploreCameraController {
   private jumpTimer: ReturnType<typeof setTimeout> | null = null
   private baseFov = CesiumMath.toRadians(60)
   private keys = new Set<string>()
-  private drag: { button: number; pan: boolean; lx: number; ly: number } | null = null
+  private stickForward = 0
+  private stickRight = 0
+  private touchLift = 0
+  private pointers = new Map<number, { x: number; y: number; pan: boolean; touch: boolean }>()
+  private pinch: { x: number; y: number; span: number } | null = null
+  private pinchMoved = false
   private groundEntryPending = false
   /** Whether obs holds a real observer anchor (set by ground/fly/orbit, cleared
    *  by a space jump); lets orbit and space keep the same observer. */
@@ -234,7 +244,13 @@ export class ExploreCameraController {
     const onWheel = (event: WheelEvent) => this.onWheel(event)
     const onDown = (event: PointerEvent) => this.onDown(event)
     const onMove = (event: PointerEvent) => this.onMove(event)
-    const onUp = () => { this.drag = null }
+    const onUp = (event: PointerEvent) => {
+      if (!this.pointers.has(event.pointerId)) return
+      if (event.type === 'pointerup') this.applyPinch()
+      this.pointers.delete(event.pointerId)
+      this.pinch = this.pointerPair()
+      this.pinchMoved = false
+    }
     const onDbl = (event: MouseEvent) => this.onDoubleClick(event)
     const isTypingTarget = (target: EventTarget | null): boolean => {
       const el = target as HTMLElement | null
@@ -269,6 +285,7 @@ export class ExploreCameraController {
       this.keys.delete(event.code)
     }
     const onBlur = () => {
+      this.resetPointers()
       this.keys.clear()
       this.spaceHeld = false
       this.spaceDownAt = 0
@@ -279,6 +296,8 @@ export class ExploreCameraController {
     this.canvas.addEventListener('pointerdown', onDown)
     this.canvas.addEventListener('pointermove', onMove)
     this.canvas.addEventListener('pointerup', onUp)
+    this.canvas.addEventListener('pointercancel', onUp)
+    this.canvas.addEventListener('lostpointercapture', onUp)
     this.canvas.addEventListener('dblclick', onDbl)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -288,6 +307,8 @@ export class ExploreCameraController {
       this.canvas.removeEventListener('pointerdown', onDown)
       this.canvas.removeEventListener('pointermove', onMove)
       this.canvas.removeEventListener('pointerup', onUp)
+      this.canvas.removeEventListener('pointercancel', onUp)
+      this.canvas.removeEventListener('lostpointercapture', onUp)
       this.canvas.removeEventListener('dblclick', onDbl)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
@@ -349,7 +370,7 @@ export class ExploreCameraController {
     if (this.flight) this.flight = null
     this.viewer.camera.cancelFlight()
     if (this.jumpTimer) { clearTimeout(this.jumpTimer); this.jumpTimer = null }
-    this.drag = null
+    this.resetPointers()
     this.commandLockUntil = performance.now() + 4000
     return ++this.commandSeq
   }
@@ -787,6 +808,7 @@ export class ExploreCameraController {
 
   update(delta: number): void {
     if (this.disposed) return
+    this.applyPinch()
     if (this.blendFrom) {
       this.blendT += delta
       if (this.blendT >= BLEND_S) {
@@ -843,6 +865,7 @@ export class ExploreCameraController {
   }
 
   private setNativeEnabled(on: boolean): void {
+    this.resetPointers()
     const controller = this.viewer.scene.screenSpaceCameraController
     // Cesium still enforces terrain clearance before rendering with native
     // input disabled. Its space zoom limit would lift a walking eye to 20 m.
@@ -1191,26 +1214,30 @@ export class ExploreCameraController {
     if (this.animating) { event.preventDefault(); return }
     if (this.regime === 'space') return
     event.preventDefault()
+    this.zoom(Math.exp(event.deltaY * 0.0012), event.offsetX, event.offsetY)
+  }
+
+  private zoom(factor: number, x: number, y: number): void {
     if (this.regime === 'fly' || this.regime === 'ground') {
       const frustum = this.viewer.camera.frustum
       if (!('fov' in frustum)) return
       const persp = frustum as { fov: number }
-      persp.fov = CesiumMath.clamp(persp.fov * Math.exp(event.deltaY * 0.0012), GROUND_MIN_FOV, GROUND_MAX_FOV)
+      persp.fov = CesiumMath.clamp(persp.fov * factor, GROUND_MIN_FOV, GROUND_MAX_FOV)
       return
     }
     const orbit = this.orbit
     if (!orbit) return
     const oldRadius = orbit.targetRadius ?? orbit.radius
-    const nextRadius = CesiumMath.clamp(oldRadius * Math.exp(event.deltaY * 0.0012), MIN_ORBIT_RADIUS_M, MAX_ORBIT_RADIUS_M)
+    const nextRadius = CesiumMath.clamp(oldRadius * factor, MIN_ORBIT_RADIUS_M, MAX_ORBIT_RADIUS_M)
     // Wheel out past ORBIT_TO_SPACE_M hands over to space at the same observer
     // regardless of elevation; there is no automatic orbit→space height check.
-    if (event.deltaY > 0 && nextRadius >= ORBIT_TO_SPACE_M) {
+    if (factor > 1 && nextRadius >= ORBIT_TO_SPACE_M) {
       this.enterSpace()
       return
     }
     orbit.targetRadius = nextRadius
     if (nextRadius < oldRadius) {
-      const pick = this.pickGround(event.offsetX, event.offsetY)
+      const pick = this.pickGround(x, y)
       if (pick) {
         const p = this.ellipsoid.cartesianToCartographic(pick, this.scratchCarto)
         if (p) {
@@ -1224,15 +1251,49 @@ export class ExploreCameraController {
     this.orbitDirty = true
   }
 
-  private onDown(event: PointerEvent): void {
-    if (this.animating) return
-    if (this.regime !== 'orbit' && this.regime !== 'ground' && this.regime !== 'fly') return
-    this.drag = {
-      button: event.button,
-      pan: this.regime === 'orbit' && (event.button === 1 || (event.button === 0 && (event.ctrlKey || event.metaKey)) || event.button === 2),
-      lx: event.clientX,
-      ly: event.clientY,
+  private resetPointers(): void {
+    this.setMoveStick(0, 0)
+    this.setTouchLift(0)
+    this.pointers.clear()
+    this.pinch = null
+    this.pinchMoved = false
+  }
+
+  private pointerPair() {
+    if (this.pointers.size !== 2) return null
+    const [a, b] = this.pointers.values()
+    return {
+      x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
+      span: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
     }
+  }
+
+  // Pointer moves arrive separately for each finger. Consume the pair together
+  // once per camera frame so a parallel drag cannot briefly zoom in and out.
+  private applyPinch(): void {
+    if (!this.pinchMoved || !this.pinch) return
+    this.pinchMoved = false
+    const last = this.pinch
+    const next = this.pointerPair()
+    this.pinch = next
+    if (!next || this.animating || this.regime === 'space') return
+    if (this.regime === 'orbit' && (next.x !== last.x || next.y !== last.y)) {
+      this.panOrbit(next.x - last.x, next.y - last.y)
+    }
+    if (next.span !== last.span) this.zoom(last.span / next.span, next.x, next.y)
+  }
+
+  private onDown(event: PointerEvent): void {
+    if (this.animating || this.regime === 'space') return
+    const touch = event.pointerType === 'touch'
+    const [first] = this.pointers.values()
+    if (first && !(first.touch && touch)) return
+    this.pointers.set(event.pointerId, {
+      x: event.offsetX, y: event.offsetY, touch,
+      pan: this.regime === 'orbit' && (event.button === 1 || (event.button === 0 && (event.ctrlKey || event.metaKey)) || event.button === 2),
+    })
+    this.pinch = this.pointerPair()
+    this.pinchMoved = false
     try {
       this.canvas.setPointerCapture(event.pointerId)
     } catch {
@@ -1241,12 +1302,16 @@ export class ExploreCameraController {
   }
 
   private onMove(event: PointerEvent): void {
-    const drag = this.drag
+    const drag = this.pointers.get(event.pointerId)
     if (!drag) return
-    const dx = event.clientX - drag.lx
-    const dy = event.clientY - drag.ly
-    drag.lx = event.clientX
-    drag.ly = event.clientY
+    const dx = event.offsetX - drag.x
+    const dy = event.offsetY - drag.y
+    drag.x = event.offsetX
+    drag.y = event.offsetY
+    if (this.pointers.size !== 1) {
+      this.pinchMoved = this.pointers.size === 2
+      return
+    }
     if (this.regime === 'ground' || this.regime === 'fly') {
       // Grab-style in-place look (world follows cursor).
       this.obs.heading -= dx * 0.003
@@ -1255,21 +1320,24 @@ export class ExploreCameraController {
     }
     if (this.regime !== 'orbit' || !this.orbit) return
     const orbit = this.orbit
-    if (drag.pan) {
-      // Pan along the camera's current ground-plane right/forward axes.
-      const h = orbit.azimuth + Math.PI
-      const scale = orbit.radius * 0.0016
-      const east = (-dx * Math.cos(h) + dy * Math.sin(h)) * scale
-      const north = (dx * Math.sin(h) + dy * Math.cos(h)) * scale
-      this.moveObserver(east, north)
-      orbit.targetObs = null
-      this.orbitDirty = true
-      this.requestOrbitPivotSurface()
-      return
-    }
+    if (drag.pan) return this.panOrbit(dx, dy)
     orbit.azimuth -= dx * 0.005
     orbit.elevation = CesiumMath.clamp(orbit.elevation + dy * 0.004, CesiumMath.toRadians(2), CesiumMath.toRadians(89))
     this.orbitDirty = true
+  }
+
+  private panOrbit(dx: number, dy: number): void {
+    const orbit = this.orbit
+    if (!orbit) return
+    // Pan along the camera's current ground-plane right/forward axes.
+    const h = orbit.azimuth + Math.PI
+    const scale = orbit.radius * 0.0016
+    const east = (-dx * Math.cos(h) + dy * Math.sin(h)) * scale
+    const north = (dx * Math.sin(h) + dy * Math.cos(h)) * scale
+    this.moveObserver(east, north)
+    orbit.targetObs = null
+    this.orbitDirty = true
+    this.requestOrbitPivotSurface()
   }
 
   private onDoubleClick(event: MouseEvent): void {
@@ -1343,10 +1411,38 @@ export class ExploreCameraController {
     if (this.jumpTimer) clearTimeout(this.jumpTimer)
     this.jumpTimer = setTimeout(() => {
       this.jumpTimer = null
-      if (this.regime !== 'ground') return
-      this.jumping = true
-      this.groundVel = JUMP_MPS
+      this.jump()
     }, SPACE_DOUBLE_MS)
+  }
+
+  jump(): void {
+    if (this.animating || this.regime !== 'ground') return
+    this.jumping = true
+    this.groundVel = JUMP_MPS
+  }
+
+  takeOff(): void {
+    if (!this.animating && this.regime === 'ground') this.enterFly()
+  }
+
+  // The stick feeds the same movement axes as WASD. Keep input sources
+  // separate so releasing a finger never releases a physical key.
+  setMoveStick(forward: number, right: number): void {
+    const scale = Math.max(1, Math.hypot(forward, right))
+    const active = !this.animating && (this.regime === 'ground' || this.regime === 'fly')
+    this.stickForward = active ? forward / scale : 0
+    this.stickRight = active ? right / scale : 0
+  }
+
+  setTouchLift(direction: -1 | 0 | 1): void {
+    this.touchLift = !this.animating && this.regime === 'fly' ? direction : 0
+  }
+
+  private movementAxes() {
+    const keys = this.keys
+    const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'))
+    const right = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'))
+    return { forward: forward || this.stickForward, right: right || this.stickRight }
   }
 
   /** ground→fly: hover jets on, raising the eye to at least FLY_HOVER_M. */
@@ -1381,8 +1477,7 @@ export class ExploreCameraController {
     }
     const keys = this.keys
     const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3 : 1
-    const forward = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)
-    const right = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0)
+    const { forward, right } = this.movementAxes()
     const step = WALK_MPS * sprint * delta
     this.lastStepM = step
     if (forward || right) {
@@ -1433,11 +1528,8 @@ export class ExploreCameraController {
 
   private updateFly(delta: number): void {
     const keys = this.keys
-    let vertical = 0
-    if (this.spaceHeld) vertical += 1
-    if (keys.has('ShiftLeft') || keys.has('ShiftRight')) vertical -= 1
-    const forward = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)
-    const right = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0)
+    const vertical = Number(this.spaceHeld) - Number(keys.has('ShiftLeft') || keys.has('ShiftRight')) || this.touchLift
+    const { forward, right } = this.movementAxes()
     const surface = this.surfaceAtObserver() ?? this.terrainCacheM ?? this.obs.surfaceM
     this.obs.surfaceM = surface
     const agl = Math.max(this.obs.elevM - this.obs.surfaceM, 0)

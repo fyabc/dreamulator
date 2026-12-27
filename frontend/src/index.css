@@ -20,7 +20,6 @@
 
 body {
   margin: 0;
-  min-width: 320px;
   min-height: 100vh;
   background-color: theme('colors.space.bg');
 }
@@ -299,7 +298,25 @@ body {
 @container eps-heading (width < 18rem) {
   .atlas-map-heading .map-title-select { --title-size: .875rem; }
 }
-.atlas-map-source { flex-shrink: 0; }
+.atlas-map-source { flex-shrink: 0; max-width: 100%; }
+/* Pair each conditioning source with its output, keeping the base visible. */
+@media (max-width: 480px) {
+  .atlas-map-view-controls:has([data-tutorial-anchor="repoOpen"]) .atlas-map-source {
+    width: 100%;
+  }
+  .atlas-map-view-controls:has([data-tutorial-anchor="repoOpen"]) [data-layer-source]:has(> :nth-child(5)) {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+  }
+  .atlas-map-view-controls:has([data-tutorial-anchor="repoOpen"]) [data-layer-source] button {
+    justify-content: center;
+    min-height: 44px;
+  }
+  .atlas-map-view-controls:has([data-tutorial-anchor="repoOpen"]) [data-layer-source] > :first-child {
+    grid-row: span 2;
+    height: 100%;
+  }
+}
 .atlas-map-toolbar:has(.atlas-eps-controls) .atlas-map-heading { max-width: 18rem; }
 .atlas-eps-period { display: none; }
 /* A docked lab can leave a phone-sized map even on a desktop. */

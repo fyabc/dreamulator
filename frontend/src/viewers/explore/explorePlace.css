@@ -1,0 +1,36 @@
+.explore-location-copy { color: theme('colors.neon.cyan'); }
+.explore-location-summary { padding-bottom: 12px; }
+.explore-location-coords { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.explore-location-coords, .explore-location dt { color: theme('colors.space.muted'); }
+.explore-location-coords b { font: 500 13px theme('fontFamily.mono'); color: theme('colors.space.text'); }
+.explore-location-manual { display: block; margin-top: 8px; }
+.explore-location-manual input { width: 100%; margin-top: 6px; padding: 8px;
+  background: theme('colors.space.surface'); border-radius: 6px; font-family: theme('fontFamily.mono'); }
+.explore-location-summary nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-block: 12px;
+}
+.explore-location-summary nav a {
+  padding-inline: 2px;
+  font-size: 13px;
+  background: theme('colors.space.surface');
+}
+.explore-location-highlights { display: flex; }
+.explore-location-highlights > div { flex: 1; }
+.explore-location-highlights > div + div { padding-left: 14px; border-left: 1px solid theme('colors.space.border'); }
+.explore-location-highlights dt { font-size: 12px; }
+.explore-location-highlights dd { margin-top: 2px; font: 600 16px/1.35 theme('fontFamily.mono'); }
+.explore-location > div { border-top: 1px solid theme('colors.space.border'); }
+.explore-location > div > button { min-height: 40px; font-size: 14px; color: theme('colors.space.text'); }
+.explore-location > div > button > svg:nth-child(2) { color: theme('colors.neon.cyan'); }
+.explore-location > div dl { margin: 0; padding-bottom: 12px; font-size: 13px; line-height: 1.55; }
+.explore-location > div dt { flex-shrink: 0; max-width: 52%; }
+.explore-location > div dd { min-width: 0; overflow-wrap: anywhere; }
+@container explorer (width < 860px) {
+  .explore-location > div > button { min-height: 44px; }
+}
+@container explorer (width < 360px) {
+  .explore-location-summary nav a { gap: 4px; font-size: 12px; }
+}

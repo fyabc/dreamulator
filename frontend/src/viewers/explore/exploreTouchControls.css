@@ -1,0 +1,78 @@
+.explore-motion {
+  display: none;
+  position: absolute;
+  inset: 0;
+  container: motion / size;
+  pointer-events: none;
+  color: #f0f9ff;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+@media (pointer: coarse) {
+  .explore-motion { display: block; }
+}
+.explore-motion svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.explore-stick, .explore-lift button {
+  pointer-events: auto;
+  touch-action: none;
+  border: 1px solid #cae9ff70;
+  border-radius: 50%;
+  box-shadow: 0 2px 10px #0004, inset 0 0 0 1px #07192335;
+}
+.explore-stick {
+  position: absolute;
+  left: max(20px, env(safe-area-inset-left));
+  bottom: max(26px, env(safe-area-inset-bottom));
+  width: clamp(104px, 29cqw, 128px);
+  aspect-ratio: 1;
+  background: #081b2c80;
+  display: grid;
+  place-items: center;
+}
+.explore-stick svg { position: absolute; width: 100%; }
+.explore-stick span {
+  width: 36%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #b7e7eae0;
+  border: 1px solid #e6fffc;
+  box-shadow: 0 2px 6px #0006;
+}
+.explore-lift {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: calc(62px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.explore-lift button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 58px;
+  height: 58px;
+  font-size: 12px;
+  line-height: 14px;
+  background: #0a2236ce;
+}
+.explore-lift svg { width: 19px; height: 19px; color: #a5efe5; }
+.explore-lift button:active, .explore-stick:active {
+  border-color: #8ffaea;
+  background-color: #0a4a55cf;
+}
+@container motion (height < 340px) {
+  .explore-lift {
+    flex-direction: row;
+    bottom: 12px;
+    right: calc(64px + env(safe-area-inset-right));
+  }
+  .explore-stick { width: clamp(76px, 54cqh, 116px); bottom: 8px; }
+}

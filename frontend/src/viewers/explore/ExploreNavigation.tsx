@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { cityDisplayName, type CityCatalogEntry } from '../../api/city'
 import { useSettlements } from '../map/useSettlements'
 import type { ExploreCameraController } from './exploreCamera'
-import { guidance, markerAt, navigationPlaces, visibleMarkers, type Location, type Marker, type Place } from './navigationModel'
+import { guidance, markerAt, navigationPlaces, visibleMarkers, type Location, type Marker, type MarkerBounds, type Place } from './navigationModel'
 import './exploreNavigation.css'
 
 export interface NavigationView {
@@ -126,13 +126,32 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
     const current = new Matrix4()
     let w = 0
     let h = 0
+    // The navigation card can change size without a camera move. Measure only
+    // on resize, never on the per-frame projection path.
+    const controls = host.closest('.atlas-workbench')?.querySelectorAll('[data-explore-obstacle]')
+    let obstacles: MarkerBounds[] = []
+    const coarse = window.matchMedia('(any-pointer: coarse)')
+    const measureControls = () => {
+      const origin = host.getBoundingClientRect()
+      obstacles = Array.from(controls ?? [], element => {
+        const r = element.getBoundingClientRect()
+        return { left: r.left - origin.left, right: r.right - origin.left,
+          top: r.top - origin.top, bottom: r.bottom - origin.top }
+      })
+      w = 0
+      scene.requestRender()
+    }
+    const observer = new ResizeObserver(measureControls)
+    observer.observe(host)
+    controls?.forEach(element => observer.observe(element))
+    coarse.addEventListener('change', measureControls)
     const draw = () => {
       Matrix4.multiply(camera.frustum.projectionMatrix, camera.viewMatrix, current)
       if (w === canvas.clientWidth && h === canvas.clientHeight && Matrix4.equals(last, current)) return
       Matrix4.clone(current, last)
       w = canvas.clientWidth
       h = canvas.clientHeight
-      const layout = visibleMarkers(places, camera.positionWC, radiusM, w, h, project, widthFor)
+      const layout = visibleMarkers(places, camera.positionWC, radiusM, w, h, project, widthFor, obstacles, coarse.matches)
       for (let i = 0; i < layout.length; i++) {
         const { place, left, width, x, y } = layout[i]
         if (!pool[i]) {
@@ -162,6 +181,8 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
     const remove = scene.postRender.addEventListener(draw)
     return () => {
       remove()
+      observer.disconnect()
+      coarse.removeEventListener('change', measureControls)
       host.replaceChildren()
       markers.current = []
     }
@@ -170,7 +191,7 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
   useEffect(() => {
     if (!view) return
     const { canvas } = view.viewer
-    let down: { x: number; y: number } | null = null
+    let down: { x: number; y: number; touch: boolean } | null = null
     let timer: number | undefined
     let hovered: Element | undefined
     const cancel = () => {
@@ -179,7 +200,9 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
     }
     const start = (e: PointerEvent) => {
       cancel()
-      if (e.button === 0 && e.isPrimary && !e.ctrlKey && !e.metaKey && !e.shiftKey) down = { x: e.clientX, y: e.clientY }
+      if (e.button === 0 && e.isPrimary && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        down = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }
+      }
     }
     const move = (e: PointerEvent) => {
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) down = null
@@ -197,8 +220,8 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
     }
     const click = (e: MouseEvent) => {
       if (!down || e.detail > 1 || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return
+      const place = markerAt(markers.current, e.offsetX, e.offsetY, down.touch)
       down = null
-      const place = markerAt(markers.current, e.offsetX, e.offsetY)
       if (!place && !choosing) return
       const selected = place ?? view.controller.pickLocation(e.offsetX, e.offsetY)
       // The second pointerdown cancels this action before the native double-click.
@@ -237,47 +260,49 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
   return <>
     <div className="pointer-events-none absolute inset-0 overflow-hidden" ref={layer} />
     {target && <div ref={pin} className="explore-target" data-testid="explore-target-pin" />}
-    <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2 text-xs text-gray-100">
-      <div className="explore-nav flex items-center gap-1 p-1">
-        {overview && <button aria-pressed={enabled} data-testid="explore-markers" type="button"
-          title={t('explore.nav.placesHint')} onClick={() => setEnabled(v => !v)}>
-          <span className="text-amber-300">◆</span> {t('explore.nav.places')}
-        </button>}
-        <button type="button" data-testid="explore-choose-target" aria-pressed={choosing}
-          onClick={() => { setMiss(false); setChoosing(v => !v) }}>
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-            <circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/><circle cx="10" cy="10" r="1"/>
-          </svg>
-          {t(choosing ? 'explore.nav.cancel' : 'explore.nav.choose')}
-        </button>
-      </div>
-      {choosing && <div role="status" className="explore-nav px-3 py-2">
-        {t(miss ? 'explore.nav.miss' : 'explore.nav.hint')}
-      </div>}
-      {visible && settlements.isError && <div role="status" className="explore-nav px-3 py-2">{t('explore.nav.failed')}</div>}
-      {target && course && <div className="explore-nav max-w-full p-2" data-testid="explore-route">
-        <div className="flex items-center gap-2 px-1 pb-2">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-amber-200/40 bg-amber-300/10 text-amber-300">
-            {course.relative == null ? '◎' :
-              <svg viewBox="0 0 24 24" width="22" height="22" style={{ transform: `rotate(${course.relative}deg)` }}
-                aria-label={t('explore.nav.direction')} role="img">
-                <path fill="currentColor" d="M12 2 20 22 12 17 4 22Z"/>
-              </svg>}
-          </div>
-          <div className="min-w-0">
-            <div className="max-w-52 truncate font-medium" title={title ?? undefined}>{title}</div>
-            <div className="mt-0.5 font-mono text-amber-200" title={t('explore.nav.distance')}>
-              {course.km < 1 ? Math.round(course.km * 1000) + ' m' : course.km.toFixed(2) + ' km'}
-              {' · '}{course.bearing !== null ? Math.round(course.bearing) % 360 + '°'
-                : t(course.km < 0.001 ? 'explore.nav.above' : 'explore.nav.antipode')}
+    <div className="explore-nav-viewport">
+      <div data-explore-obstacle className="explore-navigation">
+        <div className="explore-nav flex shrink-0 items-center gap-1 p-1">
+          {overview && <button aria-pressed={enabled} data-testid="explore-markers" type="button"
+            title={t('explore.nav.placesHint')} onClick={() => setEnabled(v => !v)}>
+            <span className="text-amber-300">◆</span> {t('explore.nav.places')}
+          </button>}
+          <button type="button" data-testid="explore-choose-target" aria-pressed={choosing}
+            onClick={() => { setMiss(false); setChoosing(v => !v) }}>
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/><circle cx="10" cy="10" r="1"/>
+            </svg>
+            {t(choosing ? 'explore.nav.cancel' : target ? 'explore.nav.replace' : 'explore.nav.choose')}
+          </button>
+        </div>
+        {choosing && <div role="status" className="explore-nav px-3 py-2">
+          {t(miss ? 'explore.nav.miss' : visible && settlements.isError ? 'explore.nav.failed' : 'explore.nav.hint')}
+        </div>}
+        {!choosing && !target && visible && settlements.isError && <div role="status" className="explore-nav px-3 py-2">{t('explore.nav.failed')}</div>}
+        {!choosing && target && course && <div className="explore-nav explore-route" data-testid="explore-route">
+          <div className="flex min-w-0 items-center gap-2 px-1">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-amber-200/40 bg-amber-300/10 text-amber-300">
+              {course.relative == null ? '◎' :
+                <svg viewBox="0 0 24 24" width="22" height="22" style={{ transform: `rotate(${course.relative}deg)` }}
+                  aria-label={t('explore.nav.direction')} role="img">
+                  <path fill="currentColor" d="M12 2 20 22 12 17 4 22Z"/>
+                </svg>}
+            </div>
+            <div className="min-w-0">
+              <div className="max-w-52 truncate font-medium" title={title ?? undefined}>{title}</div>
+              <div className="mt-0.5 font-mono text-amber-200" title={t('explore.nav.distance')}>
+                {course.km < 1 ? Math.round(course.km * 1000) + ' m' : course.km.toFixed(2) + ' km'}
+                {' · '}{course.bearing !== null ? Math.round(course.bearing) % 360 + '°'
+                  : t(course.km < 0.001 ? 'explore.nav.above' : 'explore.nav.antipode')}
+              </div>
             </div>
           </div>
-        </div>
-        <div className="flex gap-1 border-t border-white/10 pt-1.5">
-          <button type="button" className="flex-1 explore-nav-fly" data-testid="explore-fly" onClick={() => fly(target)}>{t('explore.nav.fly')}</button>
-          <button type="button" className="flex-1" data-testid="explore-clear" onClick={() => { setTarget(null); setChoosing(false) }}>{t('explore.nav.clear')}</button>
-        </div>
-      </div>}
+          <div className="explore-route-actions">
+            <button type="button" className="flex-1 explore-nav-fly" data-testid="explore-fly" onClick={() => fly(target)}>{t('explore.nav.fly')}</button>
+            <button type="button" className="flex-1" data-testid="explore-clear" onClick={() => { setTarget(null); setChoosing(false) }}>{t('explore.nav.clear')}</button>
+          </div>
+        </div>}
+      </div>
     </div>
   </>
 }
