@@ -5,15 +5,21 @@
     "hasHeightmap": "Start with a global heightmap",
     "hasHeightmapHelp": "Upload your own heightmap or use the Earth sample.",
     "fromScratch": "I want to start from scratch",
-    "fromScratchHelp": "Start with Earth's orbital and atmospheric settings and generate new continents and oceans.",
+    "fromScratchHelp": "Choose a template and seed to generate continents and oceans when you build.",
     "changeStart": "Choose a different starting point",
     "idConflict": "This world ID is already in use. Change the world name or enter a different ID.",
     "starter": {
-      "steps": "Name your world. The map and climate are generated when you build it.",
-      "earthlike": "Earth-like planet",
+      "steps": "Choose a template and adjust its planet settings. Build from the world overview after saving.",
+      "template": "Starting template",
+      "default": " · Default",
+      "loading": "Loading templates…",
+      "unavailable": "Templates unavailable. Check the server or export the static data again.",
+      "retry": "Retry",
+      "select": "Choose a template",
+      "defaults": "Plate algorithm {{algorithm}} · Default grid of {{cells}} cells",
       "seed": "Random seed",
       "seedHelp": "This number lets you reproduce results with the same settings. You can keep the default.",
-      "seedError": "Enter a whole number from 0 to 2,147,483,647.",
+      "seedError": "Enter a whole number from {{min}} to {{max}}.",
       "browserSave": "Saves the settings to this browser without uploading them or generating a map.",
       "saveError": "Could not save. Your settings are still on this page.",
       "savedHeading": "World settings saved. No map has been generated.",
@@ -57,8 +63,9 @@
     "seaDatum": "Sea level {{value}} m",
     "terrainStats": "Elevation {{min}} – {{max}} m · land {{land}}% · sea level {{sea}} m",
     "id": "World ID",
-    "idHelp": "Used in the address and local directory. Use lowercase letters, digits, hyphens, and underscores.",
-    "idError": "This world ID is unavailable. Change the name or enter a different ID.",
+    "titleError": "Use 1 to {{max}} characters for the world name.",
+    "idHelp": "Used in the URL and folder name. Up to {{max}} characters. Start with a lowercase letter or digit. Hyphens and underscores are also allowed.",
+    "idError": "Invalid or reserved ID. Choose a different ID using lowercase letters and digits.",
     "save": "Save world",
     "browserSave": "Saves to this browser without uploading the image or starting a formal build.",
     "localSave": "Saves to the local world directory without starting a formal build.",
@@ -75,7 +82,20 @@
     "formalMap": "Open the formal map workbench",
     "noSavedMap": "No saved creation data was found for this world.",
     "notFormal": "These temperatures are from the experiment saved at creation, not the formal climate build.",
-    "notGenerated": "Only world inputs have been saved. Climate and later layers have not been generated."
+    "notGenerated": "Only world inputs have been saved. Climate and later layers have not been generated.",
+    "planet": {
+      "heading": "Planet settings",
+      "days": "days",
+      "presets": "Starting presets",
+      "reset": "Reset to defaults",
+      "advanced": "Advanced",
+      "presetHelp": "Each preset updates only its own values. Combine a land or ocean preset with strong seasons, or enter your own values.",
+      "bounds": "Range {{bounds}} · Default {{value}}",
+      "land": "Land target {{value}}%",
+      "hours": "About {{value}} hours",
+      "invalid": "Check the highlighted planet settings.",
+      "scope": "Saving writes world inputs. Astronomy and terrain influence climate, ecology and civilization when you build. After creation, edit the saved parameters or run a temporary trial in the lab."
+    }
   },
   "temperatureTrial": {
     "title": "Climate experiments",
@@ -87,8 +107,7 @@
     "error": "Could not list elevation maps.",
     "noElevation": "This branch has no global elevation map.",
     "retry": "Retry",
-    "samples": "Open the climate samples",
-    "import": "Import a global heightmap"
+    "samples": "Open the climate samples"
   },
   "worldData": {
     "serverData": "Server world data",
@@ -255,9 +274,17 @@
     "readOnlyLabel": "Read-only",
     "inheritedLabel": "Inherited settings",
     "grid": "Terrain grid cells",
+    "quality": "Grid preset",
+    "precision": {
+      "invalid": "Check terrain settings before building. {{error}}",
+      "browser": "Browser builds support up to {{max}} cells and skip global 8K elevation. Restore a backup locally for high-resolution terrain.",
+      "imported": "The heightmap retains its pixel dimensions. Grid size affects terrain sampling and downstream simulations.",
+      "truth": "Local builds generate a {{width}} × {{height}} global elevation raster and require more time and memory.",
+      "exchange": "Local builds produce a {{width}} × {{height}} exchange raster and skip the separate high-resolution elevation raster."
+    },
     "gridPresets": {
-      "draft50k": "Draft 50k",
-      "standard200k": "Standard 200k",
+      "draft": "Draft · {{cells}} cells",
+      "standard": "Standard · {{cells}} cells",
       "custom": "Custom"
     },
     "help": "This is how many cells cover the planet in a full build. Finer grids generally take more time and memory.",
@@ -627,12 +654,7 @@
     "deleteWorld": "Delete world \"{{name}}\"?"
   },
   "start": {
-    "import": "Import my map",
-    "importDesc": "You already have a heightmap: choose it, state its units, check the coast, then open the world.",
-    "template": "Create from a template",
-    "templateDesc": "Start from an Earth-like or minimal template, then edit the star, planet and land layout.",
     "explore": "Explore example worlds",
-    "exploreDesc": "Browse the maps, climate and seasons of existing worlds.",
     "continueLabel": "Continue with your last world"
   },
   "cityEntry": {
@@ -641,5 +663,54 @@
     "all": "All cities",
     "open": "View city plan",
     "empty": "No city block plan generated yet."
+  },
+  "upgrade": {
+    "open": "Check upgrade options",
+    "intro": "Choose a template to compare against the saved inputs. Differences may be intentional. Checking does not change or build this world.",
+    "template": "Reference template",
+    "pick": "Choose a template",
+    "loading": "Comparing saved inputs…",
+    "field": "Setting",
+    "current": "Current world",
+    "target": "Template",
+    "planet": "Target body",
+    "algorithm": "Plate algorithm",
+    "cells": "Grid cells",
+    "spin_axis_ecliptic_longitude_deg": "Spin pole longitude (°)",
+    "prime_meridian_phase_at_epoch_deg": "Prime meridian phase at epoch (°)",
+    "absent": "Not set",
+    "default": "This world uses the default plate algorithm shown above.",
+    "fromImage": "Imported relief",
+    "plates": {
+      "same": "The plate algorithm matches this template.",
+      "optional": "Trying material requires rebuilding from geology onward. Coastlines, climate, ecosystems and cities may move. Saved camera positions may no longer frame the same scene.",
+      "imported": "This terrain uses imported elevation. Changing the plate algorithm would not replace it.",
+      "unsupported": "Changing the algorithm alone would not work. This trial needs a terrain configuration, quick mode, at least four plates and no geographic anchors.",
+      "inactive": "Material is specified but inactive because of the mode, plate count or geographic anchors.",
+      "custom": "Keep the current algorithm. This template offers no applicable plate upgrade."
+    },
+    "observer": {
+      "locked": "The target rotates synchronously. Its orbit determines sky orientation, so template angles are unnecessary.",
+      "satellite": "Review the satellite’s orientation together with its parent and orbit.",
+      "noBody": "There is no matching body in the stellar input for an orientation update.",
+      "missing": "You can fill missing angles from the template. Existing values stay intact. Rebuild from astronomy onward to update the sky and dependent results.",
+      "set": "The existing sky orientation will be kept. No missing angles need filling."
+    },
+    "readOnly": "This world is read-only. Use a separate editable world in the local app for trials.",
+    "trial": "Choose changes for a trial copy",
+    "actions": {
+      "plates": "Switch the plate algorithm to material",
+      "orientation": "Fill missing sky orientation angles"
+    },
+    "name": "Copy ID",
+    "invalid": "Use a new ID of up to 48 characters. Start with a lowercase letter or digit. Hyphens and underscores are allowed.",
+    "copyHint": "Only effective inputs and the seed are copied. Results and other branches stay behind. Start the build from the copy.",
+    "close": "Close",
+    "create": "Create trial copy",
+    "busy": "The local app is busy. Try again later.",
+    "stale": "Inputs changed. Close this dialog and compare again.",
+    "exists": "This ID is taken. Choose another.",
+    "failed": "Could not compare inputs or create the copy. Check that inputs and templates are available and try again.",
+    "caption": "The copy keeps all {{total}} other planet settings that differ from this template"
   }
 }

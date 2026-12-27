@@ -38,12 +38,23 @@ export interface ParameterSpec {
 interface RegistryDocument {
   schema: number
   parameters: ParameterSpec[]
+  creation_only: ParameterSpec[]
 }
 
 const document = registry as unknown as RegistryDocument
 
 /** The shared registry, in document order. */
 export const parameterRegistry: readonly ParameterSpec[] = document.parameters
+
+/** Extra creation inputs are deliberately kept out of the branch editor. */
+export const creationParameters = [...document.creation_only, ...parameterRegistry]
+
+export function inParameterRange(value: number, range: ParameterRange = {}) {
+  return Number.isFinite(value) &&
+    (range.minimum === undefined || value >= range.minimum) &&
+    (range.maximum === undefined || value <= range.maximum) &&
+    (range.exclusiveMinimum === undefined || value > range.exclusiveMinimum)
+}
 
 /** Parameters grouped under one UI layer, in document order. */
 export function parametersForGroup(group: ParameterGroup): ParameterSpec[] {

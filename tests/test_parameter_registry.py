@@ -66,7 +66,7 @@ def test_storage_paths_resolve_in_templates() -> None:
     registry = load_registry()
     for template in ("minimal", "earthlike"):
         world = _TEMPLATES / template
-        for parameter in registry.parameters:
+        for parameter in registry.parameters + registry.creation_only:
             data = yaml.safe_load((world / parameter.storage.file).read_text(encoding="utf-8"))
             values = storage_values(data, parameter.storage.path)
             assert values, f"{template} is missing {parameter.id}"
@@ -101,7 +101,7 @@ def test_registry_parameters_have_bilingual_labels_and_help() -> None:
     registry = load_registry()
     for locale in ("zh-CN", "en"):
         document = json.loads((locales / locale / "map.json").read_text(encoding="utf-8"))
-        for parameter in registry.parameters:
+        for parameter in registry.parameters + registry.creation_only:
             for field in ("label", "help"):
                 value = _lookup(document, f"parameterLab.params.{parameter.id}.{field}")
                 assert isinstance(value, str), f"{locale} {parameter.id}.{field}"

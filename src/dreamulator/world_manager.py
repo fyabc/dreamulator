@@ -3,20 +3,57 @@
 from __future__ import annotations
 
 import shutil
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 import yaml
+from pydantic import BaseModel, ConfigDict, Field
 
 from dreamulator import __version__
+from dreamulator.build_precision import TerrainPrecision, terrain_precision
 from dreamulator.io.loader import load_world
-
-STARTER_TEMPLATES = ("minimal", "earthlike")
+from dreamulator.world_creation import DEFAULT_TEMPLATE, STARTER_TAG, WorldCreateRequest
+from dreamulator.world_snapshot import publish_staged_world
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from dreamulator.map.models import ElevationMapping
     from dreamulator.models.world import WorldConfig
+
+
+class TemplateText(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_min_length=1)
+    zh: str
+    en: str
+
+
+class TemplatePreset(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: TemplateText
+    values: dict[str, float] = Field(min_length=1)
+
+
+class TemplateSpec(BaseModel):
+    """Author-facing metadata. The directory name is the stable template ID."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: TemplateText
+    description: TemplateText
+    order: int = 100
+    starter: bool = True
+    presets: dict[str, TemplatePreset] = Field(default_factory=dict)
+
+
+class TemplateInfo(TemplateSpec):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,47}$")
+    plate_algorithm: str
+    num_nodes: int
+    precision: TerrainPrecision
+    parameter_defaults: dict[str, float]
 
 
 def _data_dir() -> Path:
@@ -58,60 +95,133 @@ class WorldManager:
         self.worlds_dir = worlds_dir or _data_dir()
         self.worlds_dir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def list_templates(*, starters_only: bool = False) -> list[TemplateInfo]:
+        """Read declarations and terrain defaults from the same inputs used at creation."""
+        from dreamulator.resolver import LayerResolver
+        from dreamulator.world_parameters import (
+            grid_engine,
+            starter_defaults,
+            validate_starter_values,
+        )
+
+        root = _templates_dir().resolve()
+        templates = []
+        for manifest in root.glob("*/template.yaml"):
+            folder = manifest.parent
+            if folder.resolve() != folder or manifest.is_symlink():
+                raise ValueError(f"Invalid template directory: {folder.name}")
+            spec = TemplateSpec.model_validate(yaml.safe_load(manifest.read_text(encoding="utf-8")))
+            if starters_only and not spec.starter:
+                continue
+            engine = grid_engine(LayerResolver(folder), 0)
+            config, land_override = engine._load_terrain_config()
+            defaults = starter_defaults(engine, land_override=land_override)
+            for preset in spec.presets.values():
+                validate_starter_values(defaults, preset.values)
+            templates.append(
+                TemplateInfo(
+                    **spec.model_dump(),
+                    id=folder.name,
+                    plate_algorithm=config.plate_algorithm,
+                    num_nodes=config.num_nodes,
+                    precision=terrain_precision(config),
+                    parameter_defaults=defaults,
+                )
+            )
+        return sorted(templates, key=lambda item: (item.order, item.id))
+
+    @classmethod
+    def get_template(cls, name: str) -> TemplateInfo:
+        for item in cls.list_templates():
+            if item.id == name:
+                return item
+        raise FileNotFoundError(f"Template '{name}' is not registered")
+
     def create_world(
         self,
         name: str,
         *,
         seed: int | None = None,
-        template: str = "minimal",
+        template: str = DEFAULT_TEMPLATE,
         title: str | None = None,
+        num_cells: int | None = None,
     ) -> Path:
-        """Create a new world directory from a template.
+        """Validate caller-supplied settings before staging any files."""
+        return self.create_from_request(
+            WorldCreateRequest(
+                name=name, seed=seed, template=template, title=title, num_cells=num_cells
+            )
+        )
 
-        Args:
-            name: World name (used as directory name).
-            seed: RNG seed. Random if not provided.
-            template: Template name to use (e.g. 'minimal', 'earthlike').
-            title: Optional display name for a world created in the workbench.
+    def create_from_request(
+        self, request: WorldCreateRequest, *, starter_only: bool = False
+    ) -> Path:
+        with self.stage_creation(request, starter_only=starter_only):
+            pass
+        return self.worlds_dir / request.name
 
-        Returns:
-            Path to the created world directory.
+    def create_with_heightmap(
+        self,
+        request: WorldCreateRequest,
+        data: bytes,
+        filename: str,
+        mapping: ElevationMapping,
+        *,
+        notes: str | None = None,
+        starter_only: bool = False,
+    ) -> dict[str, Any]:
+        from dreamulator.map.heightmap_import import install_heightmap
+        from dreamulator.map.manager import MapManager
 
-        Raises:
-            FileExistsError: If a world with this name already exists.
-            FileNotFoundError: If the template does not exist.
-        """
+        if request.preset or "planet.water_coverage" in request.parameters:
+            raise ValueError("Heightmaps determine the coastline and cannot use a terrain preset")
+        with self.stage_creation(request, starter_only=starter_only) as staged:
+            planets = load_world(staged).planet_ids
+            if not planets:
+                raise ValueError("Template has no planet for a heightmap")
+            result = install_heightmap(
+                MapManager(staged), planets[0], data, filename, mapping, notes
+            )
+        return {"id": request.name, "planet_id": planets[0], **result}
+
+    @contextmanager
+    def stage_creation(
+        self, request: WorldCreateRequest, *, starter_only: bool = False
+    ) -> Iterator[Path]:
+        """Prepare inputs privately, including an optional heightmap, then publish once."""
+        from dreamulator.resolver import LayerResolver
+        from dreamulator.world_parameters import configure_creation_grid, write_starter_values
+
+        name = request.name
         world_dir = self.worlds_dir / name
         if world_dir.exists():
             raise FileExistsError(f"World '{name}' already exists at {world_dir}")
 
-        template_dir = _templates_dir() / template
-        if not template_dir.exists():
-            raise FileNotFoundError(f"Template '{template}' not found at {template_dir}")
-
-        if seed is None:
-            import time
-
-            seed = int(time.time_ns() % (2**31))
+        info = self.get_template(request.template)
+        if starter_only and not info.starter:
+            raise ValueError("Template is unavailable for starter worlds")
+        template_dir = _templates_dir() / info.id
 
         with TemporaryDirectory(prefix=".create-", dir=self.worlds_dir) as temporary:
             staged = Path(temporary) / "world"
-            shutil.copytree(template_dir, staged)
-            self._configure_template(staged / "world.yaml", name, seed, title)
-            load_world(staged)
-            world_dir.mkdir()
-            try:
-                for path in staged.iterdir():
-                    if path.name != "world.yaml":
-                        path.rename(world_dir / path.name)
-                (staged / "world.yaml").rename(world_dir / "world.yaml")
-            except BaseException:
-                shutil.rmtree(world_dir)
-                raise
-        return world_dir
+            shutil.copytree(template_dir, staged, ignore=shutil.ignore_patterns("template.yaml"))
+            self._configure_template(staged / "world.yaml", request)
+            config = load_world(staged)
+            if request.preset and request.preset not in info.presets:
+                raise ValueError("Unknown template preset")
+            values = info.presets[request.preset].values if request.preset else {}
+            write_starter_values(
+                LayerResolver(staged), info.parameter_defaults, values | request.parameters
+            )
+            yield staged
+            configure_creation_grid(
+                LayerResolver(staged), config.seed.seed, request, info.num_nodes
+            )
+            publish_staged_world(staged, world_dir)
 
     @staticmethod
-    def _configure_template(world_yaml: Path, name: str, seed: int, title: str | None) -> None:
+    def _configure_template(world_yaml: Path, request: WorldCreateRequest) -> None:
         now = datetime.now(UTC).isoformat()
         data: dict[str, Any] = {}
         if world_yaml.exists():
@@ -119,14 +229,15 @@ class WorldManager:
                 data = yaml.safe_load(f) or {}
 
         data.setdefault("metadata", {})
-        data["metadata"]["name"] = name
+        data["metadata"]["name"] = request.name
         data["metadata"]["dreamulator_version"] = __version__
         data["metadata"]["created"] = now
         data["metadata"]["modified"] = now
-        if title is not None:
-            data["metadata"]["description"] = title
-            data["metadata"]["tags"] = [*data["metadata"].get("tags", []), "browser-starter"]
-        data["seed"] = {"seed": seed}
+        data["metadata"]["description"] = request.title or request.name
+        tags = data["metadata"].setdefault("tags", [])
+        if STARTER_TAG not in tags:
+            tags.append(STARTER_TAG)
+        data["seed"] = {"seed": request.resolve_seed()}
 
         with world_yaml.open("w", encoding="utf-8") as f:
             yaml.dump(data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)

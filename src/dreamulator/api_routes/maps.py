@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
-from PIL import Image
 from pydantic import BaseModel, Field
 
 from dreamulator.world_manager import WorldManager
 
+from ..map.heightmap_import import GLOBAL_HEIGHTMAP_MAX_MIB, install_heightmap, validate_heightmap
 from ..map.koppen_product import resolve_koppen_product
 from ..map.manager import MapManager
 from ..map.published_terrain import published_terrain, published_windows
@@ -24,17 +24,12 @@ if TYPE_CHECKING:
     from dreamulator.map.models import (
         ElevationMapping,
         MapMetadata,
-        RasterLayerMeta,
-        VectorLayerMeta,
     )
 
 router = APIRouter(prefix="/api/worlds", tags=["maps"])
 #: Routes that do not belong to one world (the import preview runs before a world exists).
 preview_router = APIRouter(prefix="/api", tags=["maps"])
 _manager = WorldManager()
-GLOBAL_HEIGHTMAP_MAX_WIDTH = 4096
-GLOBAL_HEIGHTMAP_MAX_HEIGHT = GLOBAL_HEIGHTMAP_MAX_WIDTH // 2
-GLOBAL_HEIGHTMAP_MAX_MIB = 64
 
 
 # ---------------------------------------------------------------------------
@@ -564,10 +559,6 @@ async def import_elevation(
     is an assumption and any warnings about the image. The original image and contract are
     retained in geological input; the next build samples them onto a CVT mesh for climate.
     """
-    from ..map.elevation_input import save_elevation_source
-    from ..map.importer import land_area_fraction
-    from ..map.models import ElevationImportProvenance
-
     mgr = _get_map_manager(world_name, branch)
     _, mapping, _ = _import_target_and_mapping(
         mgr, branch, planet_id, _mapping_fields(
@@ -575,60 +566,10 @@ async def import_elevation(
         )
     )  # fmt: skip
     data = await _read_global_heightmap(file)
-    filename = file.filename or ""
-    result = _run_metric_import(data, filename, mapping)
-
-    provenance = ElevationImportProvenance(
-        source_format=result.source_format,
-        source_filename=filename,
-        source_resolution=[result.source_width, result.source_height],
-        output_resolution=list(result.metres.shape[::-1]),
-        was_resampled=result.was_resampled,
-        mapping=mapping,
-        range_m=[float(result.metres.min()), float(result.metres.max())],
-        land_fraction=result.land_fraction,
-        seafloor_assumed=result.seafloor_assumed,
-        level_step_m=result.level_step_m,
-        notes=notes,
-    )
     try:
-        save_elevation_source(mgr.world_dir, branch, planet_id, data, provenance)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    lo, hi = mgr.save_elevation_metres(planet_id, result.metres)
-    # The declared sea level is part of the display contract as well as the water mask.
-    updated_meta = mgr.get_map_metadata(planet_id)
-    assert updated_meta is not None
-    updated_meta.width, updated_meta.height = result.metres.shape[::-1]
-    updated_meta.sea_level_m = 0.0 if mapping.mode == "threshold" else mapping.sea_level_m
-    updated_meta.elevation_import = provenance
-    mgr.save_map_metadata(planet_id, updated_meta)
-
-    # Update layer registry and mark downstream layers as stale
-    registry = mgr.update_registry_on_elevation_change(planet_id)
-    metas: dict[str, RasterLayerMeta | VectorLayerMeta] = {
-        **registry.raster_layers,
-        **registry.vector_layers,
-    }
-    stale_layers = [name for name, meta in metas.items() if meta.stale]
-
-    return {
-        "ok": True,
-        "source_format": result.source_format,
-        "source_resolution": [result.source_width, result.source_height],
-        "output_resolution": list(result.metres.shape[::-1]),
-        "was_resampled": result.was_resampled,
-        "mapping": mapping.model_dump(),
-        "range_m": [float(result.metres.min()), float(result.metres.max())],
-        "stored_scale_m": [lo, hi],
-        "land_fraction": result.land_fraction,
-        "land_area_fraction": land_area_fraction(result.land),
-        "seafloor_assumed": result.seafloor_assumed,
-        "level_step_m": result.level_step_m,
-        "warnings": result.warnings,
-        "diagnostics": result.diagnostics,
-        "stale_layers": stale_layers,
-    }
+        return install_heightmap(mgr, planet_id, data, file.filename or "", mapping, notes)
+    except (OSError, ValueError, SyntaxError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 # ---------------------------------------------------------------------------
@@ -707,25 +648,6 @@ async def _read_global_heightmap(file: UploadFile) -> bytes:
     data = await file.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise HTTPException(status_code=413, detail=too_large)
-    dimension_limit = (
-        f"Global heightmap dimensions exceed "
-        f"{GLOBAL_HEIGHTMAP_MAX_WIDTH}x{GLOBAL_HEIGHTMAP_MAX_HEIGHT}"
-    )
-    try:
-        with Image.open(BytesIO(data), formats=["PNG", "TIFF", "JPEG"]) as image:
-            width, height = image.size
-    except Image.DecompressionBombError as e:
-        raise HTTPException(status_code=400, detail=dimension_limit) from e
-    except (OSError, ValueError, SyntaxError) as e:
-        raise HTTPException(
-            status_code=400, detail="Cannot read a PNG, TIFF or JPEG heightmap"
-        ) from e
-    if width > GLOBAL_HEIGHTMAP_MAX_WIDTH or height > GLOBAL_HEIGHTMAP_MAX_HEIGHT:
-        raise HTTPException(status_code=400, detail=dimension_limit)
-    if width != 2 * height:
-        raise HTTPException(
-            status_code=400, detail=f"Global heightmap must be 2:1 (received {width}x{height})"
-        )
     return data
 
 
@@ -781,6 +703,10 @@ async def preview_elevation_import(
         )
     )  # fmt: skip
     data = await _read_global_heightmap(file)
+    try:
+        validate_heightmap(data)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     result = _run_metric_import(data, file.filename or "", mapping)
     grid, grid_land = preview_grid(result.metres, result.land, PREVIEW_MAX_WIDTH)
     metres_f32 = np.ascontiguousarray(grid, "<f4").tobytes()

@@ -1,5 +1,31 @@
 {
   "schema": 1,
+  "creation_only": [
+    {
+      "id": "planet.water_coverage",
+      "group": "geological",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "hydrosphere", "water_coverage"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["geological"],
+      "note": "Sea-level calibration for generated terrain without an explicit land target."
+    },
+    {
+      "id": "planet.surface_pressure_atm",
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "surface_pressure_atm"]
+      },
+      "type": "number",
+      "unit": "atm",
+      "range": { "exclusiveMinimum": 0 },
+      "consumers": ["climate"]
+    }
+  ],
   "parameters": [
     {
       "id": "planet.axial_tilt_deg",

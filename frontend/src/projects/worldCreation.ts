@@ -1,0 +1,75 @@
+import type { TerrainPrecision } from '../api/worldParameters'
+import rules from '../../../src/dreamulator/world_creation.json'
+
+export const creationRules = rules
+export const gridRules = rules.grid
+export const defaultHeightmapCells = gridRules.presets[gridRules.heightmapDefault as keyof typeof gridRules.presets]
+
+export function validCells(cells: number) {
+  return Number.isSafeInteger(cells) && cells >= gridRules.min && cells <= gridRules.max
+}
+
+export function precisionError(profile: TerrainPrecision | null | undefined,
+  cells: number, browser: boolean) {
+  if (profile?.mode !== 'generated') return null
+  if (profile.exchange_error) return profile.exchange_error
+  return !browser && profile.truth_min_cells !== null && cells >= profile.truth_min_cells ? profile.truth_error : null
+}
+
+export function creationMetadata(id: string, title: string, created: string, tags: string[], tag: string) {
+  return { name: id, description: trimTitle(title), created, modified: created,
+    dreamulator_version: __APP_VERSION__, tags: Array.from(new Set([...tags, tag])) }
+}
+const idPattern = new RegExp(rules.idPattern)
+
+export function isCreationWorldId(id: string) {
+  return typeof id === 'string' && id.length <= rules.idMaxLength &&
+    idPattern.test(id) && !rules.reservedIds.includes(id)
+}
+
+export function suggestCreationId(title: string, fallback: string) {
+  const slug = title.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, rules.idMaxLength)
+  return slug || fallback
+}
+
+// Match Python str.strip(), including its four extra ASCII separators.
+export function trimTitle(title: string) {
+  // eslint-disable-next-line no-control-regex -- U+001C through U+001F are whitespace in Python.
+  return title.replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu, '')
+}
+
+export function isCreationTitle(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const length = Array.from(trimTitle(value)).length
+  return length > 0 && length <= rules.titleMaxLength
+}
+
+export function isCreationSeed(seed: number) {
+  return Number.isInteger(seed) && seed >= rules.seedMin && seed <= rules.seedMax
+}
+
+export function randomSeed() {
+  const range = rules.seedMax - rules.seedMin + 1
+  const limit = Math.floor(2 ** 32 / range) * range
+  const sample = new Uint32Array(1)
+  do { crypto.getRandomValues(sample) } while (sample[0] >= limit)
+  return rules.seedMin + sample[0] % range
+}
+
+export type StarterSettings = { id: string; title: string; template: string; seed: number; num_cells?: number; parameters?: Record<string, number> }
+export type StarterInput = { id: string; title?: string | null; template?: string; seed?: number | null
+  num_cells?: number; parameters?: Record<string, number>; quality?: keyof typeof gridRules.presets }
+
+export function resolveStarter(input: StarterInput): StarterSettings {
+  const { id, template = rules.defaultTemplate } = input
+  const title = input.title ?? id
+  const seed = input.seed ?? randomSeed()
+  if (input.quality !== undefined && input.num_cells !== undefined) throw new Error('Conflicting grid settings')
+  const cells = input.quality === undefined ? input.num_cells : gridRules.presets[input.quality]
+  if ((input.quality !== undefined && cells === undefined) || (cells !== undefined && !validCells(cells))) throw new Error('Invalid grid size')
+  if (!isCreationWorldId(id) || !isCreationTitle(title) || !isCreationSeed(seed) ||
+      typeof template !== 'string' || !template) throw new Error('Invalid starter settings')
+  return { id, title: trimTitle(title), seed, template, ...(cells !== undefined && { num_cells: cells }),
+    ...(input.parameters && { parameters: input.parameters }) }
+}

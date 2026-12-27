@@ -20,10 +20,11 @@ interface Props {
   worldName: string
   planetId: string
   branch: string | null
+  label?: string
   onImported: (result: ImportElevationResult) => void
 }
 
-export default function ImportElevationButton({ worldName, planetId, branch, onImported }: Props) {
+export default function ImportElevationButton({ worldName, planetId, branch, label, onImported }: Props) {
   const { t } = useTranslation('map')
   const { t: ti } = useTranslation('importer')
   const [open, setOpen] = useState(false)
@@ -56,7 +57,7 @@ export default function ImportElevationButton({ worldName, planetId, branch, onI
         title={staticMode ? t('hint.staticReadonly') : t('hint.importHeightmapTitle')}
         className="px-3 py-1 text-sm rounded-lg bg-space-surface text-gray-300 hover:text-neon-cyan border border-space-border hover:border-neon-cyan/30 transition-colors disabled:opacity-40"
       >
-        {t('action.importHeightmap')}
+        {label ?? t('action.importHeightmap')}
       </button>
       {open && createPortal(
         <div className="atlas-shell fixed inset-0 z-50 overflow-y-auto bg-black/70 text-gray-100" role="dialog"

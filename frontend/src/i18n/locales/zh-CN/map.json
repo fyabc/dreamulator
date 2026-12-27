@@ -182,7 +182,7 @@
       "planet": {
         "axial_tilt_deg": {
           "label": "轴倾角",
-          "help": "天体自转轴相对轨道面的倾角。影响季节、极地冰盖与天文目录。"
+          "help": "自转轴与轨道面法线的夹角。影响季节日照和极地冰盖。"
         },
         "substellar_longitude_at_epoch_deg": {
           "label": "历元恒星直射经度",
@@ -199,6 +199,14 @@
         "greenhouse_warming_k": {
           "label": "等效温室增温",
           "help": "以 K 为单位的等效温室增温。快速气候根据大气 CO₂ 计算长波强迫。"
+        },
+        "water_coverage": {
+          "label": "水面覆盖率",
+          "help": "地形生成时以剩余比例作为陆地目标。海岸形状还取决于构造和种子。"
+        },
+        "surface_pressure_atm": {
+          "label": "地表气压",
+          "help": "以标准大气压为单位。气候推演使用这一气压和大气成分。"
         }
       }
     },

@@ -30,6 +30,16 @@ describe('starter world snapshots', () => {
     expect(await readBrowserParameters(updated, defaults, 'third')).toMatchObject({ num_cells: 256, planet })
   })
 
+  it('overrides the active grid alias without reformatting the template', async () => {
+    const path = 'layers/geological/input/terrain_config.yaml'
+    const text = '# Template\nterrain:\n  num_cells: 100000 # grid\n  lat_bias: 0.33\n'
+    const files = { ...template, inputs: { ...template.inputs, [path]: text } }
+    const archive = await exportStarterWorld({ ...settings, num_cells: 50000 }, files, created)
+    const snapshot = await readCreationSnapshot(archive)
+    expect(await snapshot.files.get(path)?.text()).toBe(text.replace('100000', '50000'))
+    expect(files.inputs[path]).toBe(text)
+  })
+
   it('keeps the template inputs and seed but creates no derived files', async () => {
     const snapshot = await readCreationSnapshot(await exportStarterWorld(settings, template, created))
     expect(await readStarterSnapshot(snapshot)).toEqual({ id: settings.id, title: settings.title })

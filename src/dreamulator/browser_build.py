@@ -23,7 +23,8 @@ from dreamulator.io.loader import load_world
 from dreamulator.map.export import defer_cvt_mesh_packing
 from dreamulator.map.manager import MapManager
 from dreamulator.resolver import LayerResolver
-from dreamulator.world_parameters import grid_engine
+from dreamulator.world_creation import MIN_BUILD_CELLS
+from dreamulator.world_parameters import grid_engine, validate_build_grid
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -74,10 +75,12 @@ def build_world(
     """Build in a worker's isolated filesystem and return the map metadata for display."""
     config = load_world(world)
     cells, reuses_mesh = grid_engine(LayerResolver(world), config.seed.seed).preview_mesh_cells()
-    if cells is None or not 1 <= cells <= max_cells or reuses_mesh:
+    if cells is None or not MIN_BUILD_CELLS <= cells <= max_cells or reuses_mesh:
         raise ValueError(
             f"Browser builds require a reproducible grid of at most {max_cells:,} cells"
         )
+
+    validate_build_grid(LayerResolver(world), config.seed.seed, browser=True)
 
     class BrowserClimate(ClimateEngine):
         fast_grid_solver = staticmethod(solve_grid)

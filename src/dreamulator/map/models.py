@@ -201,7 +201,7 @@ class MapMetadata(BaseModel):
     elevation_import: ElevationImportProvenance | None = None
 
 
-def map_metadata_result(data: dict[str, Any]) -> dict[str, Any]:
+def map_metadata_result(data: dict[str, Any], *, has_mesh: bool | None = None) -> dict[str, Any]:
     """Serialize the shared API/static metadata result without dropping provenance.
 
     Known map fields use model validation and defaults. Additional generation
@@ -211,6 +211,10 @@ def map_metadata_result(data: dict[str, Any]) -> dict[str, Any]:
     metadata = MapMetadata.model_validate(data)
     extra = TypeAdapter(dict[str, Any]).dump_python(data, mode="json")
     result = {**extra, **metadata.model_dump(mode="json"), **result_metadata()}
+    # An imported raster can be viewed before the first build. The on-disk
+    # count is a target, while viewers use zero to skip fetching a missing mesh.
+    if metadata.elevation_import is not None and has_mesh is False:
+        result["voronoi_num_cells"] = 0
     return {key: sanitize_nonfinite(value) for key, value in result.items()}
 
 

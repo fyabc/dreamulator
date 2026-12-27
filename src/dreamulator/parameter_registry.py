@@ -11,15 +11,14 @@ per-layer input projections described in
 ``docs/design/proposals/frontend/parameter-ownership.md``.  It is a checked-in JSON file
 so the frontend can import the same data without a second copy.
 
-This first slice registers five planet parameters: axial tilt, substellar
-longitude at epoch, rotation period, Bond albedo and equivalent greenhouse
-warming.  Grid size and water coverage need a storage resolver for their
-alternative files; they join in a later slice.
+Creation-only entries expose authored values without changing how existing
+worlds are projected or which fields the parameter lab can edit.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -106,6 +105,20 @@ class ParameterSpec(BaseModel):
         return value
 
 
+def validate_parameter_value(spec: ParameterSpec, value: float) -> None:
+    if not isinstance(value, int | float) or isinstance(value, bool) or not math.isfinite(value):
+        raise ValueError(f"{spec.id} must be a number")
+    bounds = spec.range
+    if bounds is None:
+        return
+    if bounds.minimum is not None and value < bounds.minimum:
+        raise ValueError(f"{spec.id} must be >= {bounds.minimum}")
+    if bounds.maximum is not None and value > bounds.maximum:
+        raise ValueError(f"{spec.id} must be <= {bounds.maximum}")
+    if bounds.exclusive_minimum is not None and value <= bounds.exclusive_minimum:
+        raise ValueError(f"{spec.id} must be > {bounds.exclusive_minimum}")
+
+
 class ParameterRegistry(BaseModel):
     """The whole registry document."""
 
@@ -113,10 +126,11 @@ class ParameterRegistry(BaseModel):
 
     schema_version: int = Field(alias="schema", ge=1)
     parameters: list[ParameterSpec]
+    creation_only: list[ParameterSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_unique_ids(self) -> ParameterRegistry:
-        ids = [parameter.id for parameter in self.parameters]
+        ids = [parameter.id for parameter in self.parameters + self.creation_only]
         if len(ids) != len(set(ids)):
             raise ValueError("parameter ids must be unique")
         return self

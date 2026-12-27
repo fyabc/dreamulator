@@ -32,7 +32,7 @@ function GettingStarted() {
   const { t } = useTranslation('help')
   const { t: tutorialT } = useTranslation('tutorial')
   const mode = isStaticMode() ? 'static' : 'local'
-  const entry = mode === 'static' ? '/worlds' : '/import'
+  const entry = mode === 'static' ? '/worlds' : '/new-world?start=heightmap'
   const steps = [
     { key: 'first', to: entry },
     { key: 'second', to: mode === 'static' ? '#region-selection' : '/worlds' },

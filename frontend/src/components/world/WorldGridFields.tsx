@@ -1,0 +1,79 @@
+import { useId } from 'react'
+import { useTranslation } from 'react-i18next'
+import { isStaticMode } from '../../api/mode'
+import type { TerrainPrecision } from '../../api/worldParameters'
+import { creationRules, gridRules, isCreationSeed, precisionError, validCells } from '../../projects/worldCreation'
+
+type GridProps = {
+  value: string
+  onChange: (value: string) => void
+  disabled?: boolean
+  className: string
+}
+
+export function GridPresetSelect({ value, onChange, disabled, className }: GridProps) {
+  const { t, i18n } = useTranslation('worlds')
+  const { standard, draft } = gridRules.presets
+  const selected = Number(value) === draft || Number(value) === standard ? String(Number(value)) : 'custom'
+  return <select className={className} aria-label={t('parameters.quality')} disabled={disabled}
+    value={selected} onChange={event => onChange(event.target.value === 'custom' ? '' : event.target.value)}>
+    <option value={standard}>{t('parameters.gridPresets.standard', { cells: standard.toLocaleString(i18n.language) })}</option>
+    <option value={draft}>{t('parameters.gridPresets.draft', { cells: draft.toLocaleString(i18n.language) })}</option>
+    <option value="custom">{t('parameters.gridPresets.custom')}</option>
+  </select>
+}
+
+export function PrecisionHint({ cells, profile, imported }: {
+  cells: number; profile?: TerrainPrecision | null; imported?: boolean
+}) {
+  const { t, i18n } = useTranslation('worlds')
+  if (!validCells(cells) || profile?.mode === 'fixed') return null
+  const browser = isStaticMode()
+  const error = precisionError(profile, cells, browser)
+  if (error) return <p role="alert" className="text-sm text-amber-200">{t('parameters.precision.invalid', { error })}</p>
+  let message
+  if (imported || profile?.mode === 'imported') message = t('parameters.precision.imported')
+  else if (browser) message = t('parameters.precision.browser', { max: gridRules.max.toLocaleString(i18n.language) })
+  else if (!profile) return null
+  else if (profile.truth_min_cells !== null && cells >= profile.truth_min_cells) {
+    message = t('parameters.precision.truth', { width: profile.truth_width, height: profile.truth_height })
+  } else {
+    message = t('parameters.precision.exchange', { width: profile.exchange_width, height: profile.exchange_height })
+  }
+  return <p className="text-sm text-gray-400" aria-live="polite">{message}</p>
+}
+
+export function CreationGridFields({ value, onChange, className, seed, setSeed, profile, imported }: GridProps & {
+  seed: number; setSeed: (value: number) => void; profile?: TerrainPrecision; imported: boolean
+}) {
+  const { t, i18n } = useTranslation('worlds')
+  const id = useId()
+  const cells = Number(value)
+  const bounds = { min: gridRules.min.toLocaleString(i18n.language), max: gridRules.max.toLocaleString(i18n.language) }
+  return <div className="min-w-0 space-y-2 text-sm">
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="min-w-0 space-y-1">
+        <label className="flex flex-col gap-1 text-gray-200">{t('creation.starter.seed')}
+          <input className={className} type="number" min={creationRules.seedMin} max={creationRules.seedMax} step={1}
+            required aria-describedby={id} value={Number.isFinite(seed) ? seed : ''}
+            onChange={event => setSeed(event.currentTarget.valueAsNumber)} />
+        </label>
+        <p id={id} className="text-xs text-gray-400">{t('creation.starter.seedHelp')}</p>
+        {!isCreationSeed(seed) && <p role="alert" className="text-red-300">
+          {t('creation.starter.seedError', { min: creationRules.seedMin, max: creationRules.seedMax })}
+        </p>}
+      </div>
+      <label className="flex min-w-0 flex-col gap-1 text-gray-200">{t('parameters.quality')}
+        <GridPresetSelect className={className} value={value} onChange={onChange} />
+      </label>
+    </div>
+    <label className="flex min-w-0 flex-col gap-1 text-gray-200">{t('parameters.grid')}
+      <input type="number" className={className} required min={gridRules.min} max={gridRules.max} step={1}
+        aria-invalid={!validCells(cells)} value={value} onChange={event => onChange(event.target.value)} />
+    </label>
+    <p role={validCells(cells) ? undefined : 'alert'} className={validCells(cells) ? 'text-xs text-gray-400' : 'text-red-300'}>
+      {t('parameters.range', bounds)}
+    </p>
+    <PrecisionHint profile={profile} cells={cells} imported={imported} />
+  </div>
+}

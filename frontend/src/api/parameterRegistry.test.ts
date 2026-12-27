@@ -3,6 +3,7 @@ import enMap from '../i18n/locales/en/map.json'
 import zhMap from '../i18n/locales/zh-CN/map.json'
 import {
   consumersOf,
+  creationParameters,
   parameterRegistry,
   parametersForGroup,
   parameterFallbackLabel,
@@ -65,7 +66,7 @@ describe('parameterRegistry', () => {
 
   it('provides zh-CN and en labels and help for every registered parameter', () => {
     for (const locale of [zhMap, enMap]) {
-      for (const parameter of parameterRegistry) {
+      for (const parameter of creationParameters) {
         for (const field of ['label', 'help'] as const) {
           const value = lookup(locale, parameterTextKey(parameter.id, field).split('.'))
           expect(typeof value, `${parameter.id}.${field}`).toBe('string')

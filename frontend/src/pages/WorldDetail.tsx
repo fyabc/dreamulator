@@ -11,10 +11,13 @@ import LayerDocuments from '../components/LayerDocuments'
 import CivMapEntry from '../components/civmap/CivMapEntry'
 import WorldCityEntry from '../components/world/WorldCityEntry'
 import LayerTabSection from '../components/world/LayerTabSection'
+import WorldUpgrade from '../components/world/WorldUpgrade'
+import WorldHeightmapImport from '../components/world/WorldHeightmapImport'
 import TemperatureTrialEntry from '../components/world/TemperatureTrialEntry'
 import WorldBuildPanel from '../components/world/WorldBuildPanel'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
 import { getProject, projectKey, projectRegionPath, worldOverviewPath } from '../projects/projectStore'
+import { creationRules } from '../projects/worldCreation'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import { heightmapMapPath, latestHeightmapClimate } from '../projects/heightmapWorld'
 import { worldLayers, type WorldLayer } from '../projects/worldLayers'
@@ -152,7 +155,7 @@ export default function WorldDetail() {
     queryFn: () => api.getWorld(worldName!),
     enabled: !!worldName && !localWorld && legacyLayer === null && (!staticMode || !browserWorld.isPending),
   })
-  const nativeStarter = !staticMode && world?.metadata?.tags?.includes('browser-starter')
+  const nativeStarter = !staticMode && world?.metadata?.tags?.includes(creationRules.starterTag)
   const archive = localWorld?.creationSnapshot
   const localOverview = useQuery({ queryKey: ['browser-world-overview', worldName, localWorld?.updatedAt],
     queryFn: async () => (await import('../projects/browserWorldOverview')).readBrowserWorldOverview(archive!),
@@ -279,8 +282,13 @@ export default function WorldDetail() {
               {staticMode && <WorldSourceBadge source={localWorld ? 'browser' : offlineData ? 'offline' : 'published'} />}
               {map && <Link to={map} data-tutorial-anchor={localMap ? 'browserMap' : 'map'}
                 className="atlas-tool-button text-sm">{t('action.openWorldMap')}</Link>}
-              {nativeStarter && overviewMaps.data?.length === 0 && <Link to={`/import?${new URLSearchParams({ world: worldName })}`}
-                className="atlas-tool-button text-sm">{t('creation.starter.importHeightmap')}</Link>}
+              {!offlineData && (!localWorld || localWorld.creationSnapshot) && <WorldUpgrade
+                key={JSON.stringify([worldName, selectedBranch])} world={worldName}
+                branch={selectedBranch} published={staticMode && !localWorld} />}
+              {!staticMode && world && overviewMaps.data?.length === 0 &&
+                (selectedBranch || !(worldName === 'earth' || world.reference_anchor)) &&
+                <WorldHeightmapImport key={JSON.stringify([worldName, selectedBranch, "import"])} world={worldName}
+                  branch={selectedBranch} planets={world.planet_ids ?? []} />}
             </div>
 
             {!desktopLayout ? (showBuild && <p role="status" className="mb-4 rounded border border-space-border p-3 text-sm text-gray-400">

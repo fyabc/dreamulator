@@ -23,7 +23,6 @@ const ExplorePage = lazy(() => import('./pages/ExplorePage'))
 const HelpPage = lazy(() => import('./pages/HelpPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const PlaygroundPage = lazy(() => import('./pages/PlaygroundPage'))
-const ImportPage = lazy(() => import('./pages/ImportPage'))
 const NewWorldPage = lazy(() => import('./pages/NewWorldPage'))
 const MapWorkbenchRoute = lazy(() => import('./pages/MapWorkbenchRoute'))
 const TerrainDiagnosticsPage = lazy(() => import('./pages/TerrainDiagnosticsPage'))
@@ -82,7 +81,6 @@ function App() {
           <Route path="/" element={<Layout />}>
             <Route index element={<HomePage />} />
             <Route path="world-info" element={<Navigate to="/worlds" replace />} />
-            <Route path="import" element={<ImportPage />} />
             <Route path="new-world" element={<NewWorldPage />} />
             <Route path="worlds" element={<WorldList />} />
             {staticMode && <>

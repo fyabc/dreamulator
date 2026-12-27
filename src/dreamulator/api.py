@@ -20,6 +20,7 @@ from dreamulator.api_routes.packs import router as packs_router
 from dreamulator.api_routes.refinement_repo import router as refinement_repo_router
 from dreamulator.api_routes.region_refinement import router as region_refinement_router
 from dreamulator.api_routes.worlds import router as worlds_router
+from dreamulator.api_routes.worlds import templates_router
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ app.add_middleware(
 
 # Register API routers
 app.include_router(worlds_router)
+app.include_router(templates_router)
 app.include_router(narrate_router)
 app.include_router(maps_router)
 app.include_router(climate_trials_router)

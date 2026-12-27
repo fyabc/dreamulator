@@ -1,0 +1,22 @@
+[
+  { "input": { "id": "solo" }, "ok": true },
+  { "input": { "id": "3-stars_2", "seed": 0, "title": "  星海　" }, "ok": true, "title": "星海" },
+  { "input": { "id": "islands", "template": "minimal", "seed": 2147483647 }, "ok": true },
+  { "input": { "id": "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijkl" }, "ok": true },
+  { "input": { "id": "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklm" }, "ok": false },
+  { "input": { "id": "Earth" }, "ok": false },
+  { "input": { "id": "earth" }, "ok": false },
+  { "input": { "id": "com1" }, "ok": false },
+  { "input": { "id": "nul" }, "ok": false },
+  { "input": { "id": "-test" }, "ok": false },
+  { "input": { "id": "My_World" }, "ok": false },
+  { "input": { "id": "test\n" }, "ok": false },
+  { "input": { "id": "../hidden" }, "ok": false },
+  { "input": { "id": "test", "title": " 　\t" }, "ok": false },
+  { "input": { "id": "test", "title": "" }, "ok": false },
+  { "input": { "id": "test", "seed": 2147483648 }, "ok": false },
+  { "input": { "id": "test", "seed": -1 }, "ok": false },
+  { "input": { "id": "test", "seed": 0.5 }, "ok": false },
+  { "input": { "id": "test", "seed": true }, "ok": false },
+  { "input": { "id": "test", "seed": "42" }, "ok": false }
+]

@@ -7,13 +7,13 @@ import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climate
 import type { MappingDiagnostic } from '../api/elevationImport'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
-import { maxWorldGridCells } from '../api/worldParameters'
-import { isCreationWorldId, jsonBlob as json, readCreationSnapshot, sha256, writeCreationSnapshot,
+import { creationMetadata, creationRules, isCreationSeed, isCreationTitle, isCreationWorldId,
+  trimTitle, validCells } from './worldCreation'
+import { jsonBlob as json, readCreationSnapshot, sha256, writeCreationSnapshot,
   type CreationSnapshot } from './creationSnapshot'
 import { worldLayers } from './worldLayers'
 
 export const heightmapCreationPath = 'browser-creation.json'
-export const defaultHeightmapCells = maxWorldGridCells
 const experimentDir = 'layers/climate/derived/browser-temperature'
 const geologicalInput = 'layers/geological/input'
 export const heightmapPlanet = 'planet_terra'
@@ -384,10 +384,10 @@ function readTemperature(value: unknown): SavedTemperature {
 }
 
 function validateCreation({ id, title, created, seed, meshCells, params, mapping }: HeightmapWorld) {
-  if (typeof id !== 'string' || !isCreationWorldId(id) || typeof title !== 'string' || !title.trim() || title.length > 120 ||
+  if (!isCreationWorldId(id) || !isCreationTitle(title) ||
     typeof created !== 'string' || !Number.isFinite(Date.parse(created)) ||
-    !Number.isSafeInteger(seed) || seed < 0 || seed > 0x7fffffff ||
-    !Number.isSafeInteger(meshCells) || meshCells < 100 || meshCells > maxWorldGridCells || !isHeightmapParams(params) ||
+    !isCreationSeed(seed) ||
+    !validCells(meshCells) || !isHeightmapParams(params) ||
     !isHeightmapMapping(mapping)) {
     throw new Error('Invalid heightmap world settings')
   }
@@ -415,7 +415,8 @@ async function thresholdElevationPng(input: HeightmapInput, mapping: Extract<Hei
 
 async function worldFiles(world: HeightmapWorld) {
   validateCreation(world)
-  const { id, title, created, seed, meshCells, heightmap, mapping, temperature } = world
+  const { id, created, seed, meshCells, heightmap, mapping, temperature } = world
+  const title = trimTitle(world.title)
   const params = canonicalParams(world.params)
   if (temperature && (readTemperature(temperature).fingerprint !== await temperatureInputFingerprint(heightmap, params, mapping))) {
     throw new Error('Temperature result does not match the current world inputs')
@@ -425,7 +426,7 @@ async function worldFiles(world: HeightmapWorld) {
   const put = (path: string, value: unknown) => files.set(path, json(value))
   const dimensions = [heightmap.raster.width, heightmap.raster.height]
   put('world.yaml', {
-    metadata: { name: id, description: title, created, modified: created, dreamulator_version: __APP_VERSION__, tags: ['browser-heightmap'] },
+    metadata: creationMetadata(id, title, created, [], creationRules.heightmapTag),
     seed: { seed }, planet_ids: [heightmapPlanet],
     layers: Object.fromEntries(worldLayers
       .map(layer => [layer, { engine: layer, configured: ['astronomy', 'geological'].includes(layer) }])),

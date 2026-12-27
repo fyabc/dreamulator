@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
 import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
+import { GridPresetSelect, PrecisionHint } from './WorldGridFields'
+import { precisionError } from '../../projects/worldCreation'
 import { isStaticMode } from '../../api/mode'
 import { validPlanetValues, worldParametersKey, type PlanetValues, type WorldParameters, type WorldParameterUpdate, type WorldPlanet } from '../../api/worldParameters'
 import { resolveParameterText } from '../../api/parameterRegistry'
@@ -144,7 +146,8 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
   useEffect(() => { reportDraft('grid', value !== String(settings.num_cells ?? '') ? 1 : 0) },
     [reportDraft, settings.num_cells, value])
   const cells = Number(value)
-  const valid = value.trim() !== '' && Number.isSafeInteger(cells) && cells >= settings.min_cells && cells <= settings.max_cells
+  const valid = value.trim() !== '' && Number.isSafeInteger(cells) && cells >= settings.min_cells && cells <= settings.max_cells &&
+    !precisionError(settings.precision, cells, isStaticMode())
   const changed = value !== String(settings.num_cells ?? '') && (value.trim() === '' || cells !== settings.num_cells)
   const canSave = !locked && valid && !editor.changedElsewhere && changed && !editor.save.isPending
   useReportParameterDraft('terrain', changed && editor.revision ? {
@@ -185,32 +188,21 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
       <WorkspaceSaveButton host={saveHost} form={formId} busy={editor.save.isPending} enabled={canSave} />
       <ParameterHeading id="world-grid-title" title={title} />
       <div className={rowsClass}>
+        <label className="flex items-center justify-between gap-2 py-1 text-gray-100">
+          <span className="shrink-0">{t('parameters.quality')}</span>
+          <GridPresetSelect value={value} disabled={locked || editor.save.isPending}
+            onChange={next => editor.change('cells', next)} className={inputClass + ' min-w-0 max-w-52'} />
+        </label>
         <ParameterRow id={id} label={label} help={help} modified={changed}
           hint={t('parameters.range', { min: format(settings.min_cells), max: format(settings.max_cells) })}>
-          <div className="grid min-w-0 gap-1">
-            <input id={id} type="number" required step={1} min={settings.min_cells} max={settings.max_cells}
-              value={value} disabled={locked || editor.save.isPending} aria-describedby={`${id}-hint ${id}-help`}
-              aria-invalid={editor.draft !== null && !valid}
-              data-parameter-modified={changed || undefined}
-              onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
-            <select
-              aria-label={label}
-              disabled={locked || editor.save.isPending}
-              value={cells === 50_000 ? '50000' : cells === 200_000 ? '200000' : value === '' ? '200000' : 'custom'}
-              onChange={event => {
-                if (event.target.value !== 'custom') editor.change('cells', event.target.value)
-              }}
-              className={inputClass}
-            >
-              <option value="200000">{t('parameters.gridPresets.standard200k')}</option>
-              <option value="50000">{t('parameters.gridPresets.draft50k')}</option>
-              {cells !== 50_000 && cells !== 200_000 && value !== '' && (
-                <option value="custom">{t('parameters.gridPresets.custom')}</option>
-              )}
-            </select>
-          </div>
+          <input id={id} type="number" required step={1} min={settings.min_cells} max={settings.max_cells}
+            value={value} disabled={locked || editor.save.isPending} aria-describedby={`${id}-hint ${id}-help`}
+            aria-invalid={editor.draft !== null && !valid}
+            data-parameter-modified={changed || undefined}
+            onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
         </ParameterRow>
       </div>
+      <PrecisionHint cells={cells} profile={settings.precision} imported={settings.imported} />
       {editor.draft !== null && value.trim() === '' && <p role="alert" className="text-sm text-amber-200">
         {t('parameters.emptyValue')}
       </p>}

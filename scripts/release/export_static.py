@@ -92,7 +92,7 @@ from dreamulator.models.planet import Planet  # noqa: E402
 from dreamulator.planet_catalog import geological_planets  # noqa: E402
 from dreamulator.resolver import LayerResolver  # noqa: E402
 from dreamulator.world_layer_status import compute_build_plan  # noqa: E402
-from dreamulator.world_manager import STARTER_TEMPLATES, _templates_dir  # noqa: E402
+from dreamulator.world_manager import WorldManager, _templates_dir  # noqa: E402
 from dreamulator.world_parameters import (  # noqa: E402
     MAX_BUILD_CELLS,
     MIN_BUILD_CELLS,
@@ -844,16 +844,17 @@ def _export_map_data(
 
         # Export map metadata (map.yaml → meta.json) + result-contract metadata
         # (format_version + time convention, CONTRACT-01).
+        mesh_src = _inherit("mesh_combined")
         map_yaml = _inherit("map_yaml")
         if map_yaml is not None:
             meta = load_yaml(map_yaml)
             if meta:
-                meta = map_metadata_result(meta)
+                meta = map_metadata_result(meta, has_mesh=mesh_src is not None)
                 meta["koppen"] = koppen
                 from dreamulator.media.cloud_atlas import atlas_metadata, atlas_path
 
-                if cloud_mesh := _inherit("mesh_combined"):
-                    atlas = atlas_path(cloud_mesh, float(meta.get("radius_km") or 6371))
+                if mesh_src is not None:
+                    atlas = atlas_path(mesh_src, float(meta.get("radius_km") or 6371))
                     if atlas.is_file():
                         _write_map_bytes(atlas.read_bytes(), planet_out / "cloud-atlas.png", None)
                         meta["cloud_atlas"] = atlas_metadata()
@@ -889,7 +890,6 @@ def _export_map_data(
         # is read through the engine's decoder and written in the current format.
         from dreamulator.map.export import save_cvt_mesh
 
-        mesh_src = _inherit("mesh_combined")
         displayed_cells = None
         for filename in (GEOMETRY_FILENAME, FIELDS_FILENAME):
             (planet_out / filename).unlink(missing_ok=True)
@@ -1120,16 +1120,31 @@ def export_world(world_dir: Path, skip_branches: set[str] | None = None) -> dict
     return result
 
 
+def _upgrade_reports(world: Path, branch: str | None = None) -> dict:
+    """Publish comparisons without exporting private input files or allowing writes."""
+    from dreamulator.world_manager import WorldManager, _templates_dir
+    from dreamulator.world_upgrade import inspect_inputs
+
+    reports = {}
+    for info in WorldManager.list_templates(starters_only=True):
+        report = inspect_inputs(world, _templates_dir() / info.id, branch)
+        reports[info.id] = {**report, "options": []}
+    return reports
+
+
 def _export_starter_templates(output_dir: Path) -> None:
     templates = {}
-    for name in STARTER_TEMPLATES:
-        source = _templates_dir() / name
+    for info in WorldManager.list_templates(starters_only=True):
+        info.precision.validate_grid(info.num_nodes, allow_truth=False)
+        source = _templates_dir() / info.id
         root = yaml.safe_load((source / "world.yaml").read_text(encoding="utf-8"))
         inputs = {
             path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")
             for path in sorted(source.glob("layers/*/input/*.yaml"))
         }
-        templates[name] = {"root": root, "inputs": inputs}
+        if info.parameter_defaults and "layers/geological/input/planets.yaml" not in inputs:
+            raise ValueError(f"Missing starter planet inputs for {info.id}")
+        templates[info.id] = {"info": info.model_dump(), "root": root, "inputs": inputs}
     (output_dir / "starter-templates.json").write_text(
         json.dumps(templates, ensure_ascii=False), encoding="utf-8"
     )
@@ -1239,6 +1254,7 @@ def main() -> None:
         world_out_dir = output_dir / "worlds" / world_name
         world_out_dir.mkdir(parents=True, exist_ok=True)
 
+        data["upgrade"] = _upgrade_reports(world_dir)
         for key, value in data.items():
             out_file = world_out_dir / f"{key}.json"
             with out_file.open("w", encoding="utf-8") as f:
@@ -1275,6 +1291,7 @@ def main() -> None:
                 if branch_name in local_only:
                     continue
                 branch_data = _export_layer_data(world_dir, branch=branch_name)
+                branch_data["upgrade"] = _upgrade_reports(world_dir, branch_name)
                 branch_out_dir = world_out_dir / "branches" / branch_name
                 # Always create branch dir with empty placeholders
                 # to avoid 404 console noise in static mode

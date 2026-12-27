@@ -1,3 +1,4 @@
+import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
 /**
  * Static data client — reads pre-exported JSON from /data/.
  *
@@ -13,7 +14,8 @@ import type { RefinementRepoStatus, RegionRefinementSource } from '../viewers/pa
 import type { MapResultMetadata } from './resultContract'
 import { decodeMonthlyClimate, type MonthlyClimateData } from './monthlyClimate'
 import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
-import type { StarterFiles, StarterSettings, StarterTemplate } from '../projects/starterWorld'
+import { validCells } from '../projects/worldCreation'
+import type { StarterFiles, StarterSettings, TemplateInfo } from '../projects/starterWorld'
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
 import type { WorldBranch } from './worldBranches'
 import type { ParameterDefaults } from '../projects/worldParameters'
@@ -310,7 +312,50 @@ async function worldLayerSummary(world: string, branch: string | null | undefine
   return fetchStaticJson(`${astronomyScope(world, branch)}/${layer}.json`)
 }
 
+type StarterCatalog = Record<string, StarterFiles & { info: TemplateInfo }>
+let catalogRequest: Promise<StarterCatalog> | undefined
+
+// Keep the displayed defaults and the saved inputs from the same export.
+function starterCatalog() {
+  catalogRequest ??= fetchStaticJson<StarterCatalog>('/starter-templates.json').then(catalog => {
+    for (const [id, entry] of Object.entries(catalog)) {
+      if (entry.info?.id !== id || !entry.info.precision || !entry.info.parameter_defaults ||
+          !entry.info.presets || !validCells(entry.info.num_nodes) ||
+          !entry.root || !entry.inputs) throw new Error('Invalid starter template export')
+    }
+    return catalog
+  }).catch(error => {
+    catalogRequest = undefined
+    throw error
+  })
+  return catalogRequest
+}
+
 export const staticApi = {
+  async listTemplates() {
+    return Object.values(await starterCatalog()).map(entry => entry.info)
+  },
+  async checkUpgrade(world: string, branch: string | null, template: string, signal?: AbortSignal): Promise<UpgradeReport> {
+    const local = await browserProject(world)
+    if (!local) {
+      const reports = await fetchStaticJson<Record<string, UpgradeReport>>(`${astronomyScope(world, branch)}/upgrade.json`)
+      if (!Object.prototype.hasOwnProperty.call(reports, template)) throw new Error('missing')
+      return reports[template]
+    }
+    const catalog = await starterCatalog()
+    if (branch || !local.creationSnapshot || !Object.prototype.hasOwnProperty.call(catalog, template)) throw new Error('missing')
+    const { inspectBrowserWorld } = await import('../projects/worldUpgrade')
+    return inspectBrowserWorld(local.creationSnapshot, catalog, template,
+      new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
+      new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href, signal)
+  },
+  async createUpgradeCopy(world: string, branch: string | null, request: UpgradeRequest, report: UpgradeReport) {
+    const local = await browserProject(world)
+    if (branch || !local?.creationSnapshot || local.creationKind !== 'starter') throw new Error('invalid')
+    const { copyBrowserWorld } = await import('../projects/worldUpgrade')
+    const archive = await copyBrowserWorld(local.creationSnapshot, report, request)
+    return saveCreationWorld(request.name, request.name, archive, 'starter')
+  },
   async getWorldParameters(id: string, branch: string | null): Promise<WorldParameters> {
     const { getProject } = await import('../projects/projectStore')
     const project = await getProject(id)
@@ -348,8 +393,8 @@ export const staticApi = {
   },
   saveHeightmapWorld: saveCreationWorld,
   async saveStarterWorld(settings: StarterSettings) {
-    const [{ exportStarterWorld }, templates] = await Promise.all([import('../projects/starterWorld'),
-      fetchStaticJson<Record<StarterTemplate, StarterFiles>>('/starter-templates.json')])
+    const [{ exportStarterWorld }, templates] = await Promise.all([import('../projects/starterWorld'), starterCatalog()])
+    if (!Object.prototype.hasOwnProperty.call(templates, settings.template)) throw new Error('Unknown starter template')
     const archive = await exportStarterWorld(settings, templates[settings.template], new Date().toISOString())
     return saveCreationWorld(settings.id, settings.title, archive, 'starter')
   },

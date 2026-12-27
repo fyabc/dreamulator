@@ -141,6 +141,10 @@ def parameter_registry_issues(root: Path = ROOT) -> list[str]:
     parameters = registry.get("parameters", [])
     if not isinstance(parameters, list) or not parameters:
         return ["parameter_registry.json 没有 parameters"]
+    creation = registry.get("creation_only", [])
+    if not isinstance(creation, list):
+        return ["parameter_registry.json 的 creation_only 应为数组"]
+    parameters = [*parameters, *creation]
     for locale in ("zh-CN", "en"):
         map_path = root / LOCALES / locale / "map.json"
         try:

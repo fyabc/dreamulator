@@ -14,6 +14,13 @@ from rich.console import Console
 from rich.table import Table
 
 from dreamulator import __version__
+from dreamulator.world_creation import (
+    DEFAULT_TEMPLATE,
+    MAX_BUILD_CELLS,
+    MIN_BUILD_CELLS,
+    GridPreset,
+    WorldCreateRequest,
+)
 from dreamulator.world_manager import WorldManager
 
 if TYPE_CHECKING:
@@ -326,45 +333,131 @@ def version() -> None:
 
 
 @app.command()
+def templates() -> None:
+    """List world templates in display order and show their terrain defaults."""
+    for item in WorldManager.list_templates():
+        default = " (default)" if item.id == DEFAULT_TEMPLATE else ""
+        typer.echo(
+            f"{item.id}{default}    {item.title.en}    "
+            f"{item.plate_algorithm}    {item.num_nodes} cells"
+            + (f"    presets: {', '.join(item.presets)}" if item.presets else "")
+        )
+
+
+@app.command("check-upgrade")
+def check_world_upgrade(
+    world: str,
+    template: str = typer.Option(..., help="Reference template, see dreamulator templates"),
+    branch: str | None = typer.Option(None, help="Compare effective inputs on this branch"),
+    copy_to: str | None = typer.Option(None, help="New, unbuilt world for the selected changes"),
+    plates: bool = typer.Option(False, help="Try the template plate algorithm in the copy"),
+    orientation: bool = typer.Option(False, help="Fill missing observer angles in the copy"),
+    data_dir: Path | None = typer.Option(None, help="Worlds data directory"),
+) -> None:
+    """Report upgrade options. The source world always stays unchanged."""
+    import json
+
+    import yaml
+
+    from dreamulator.world_snapshot import snapshot_world_id
+    from dreamulator.world_upgrade import Option, UpgradeCopy, check_upgrade, create_upgrade_copy
+
+    _set_data_dir(data_dir)
+    try:
+        source = WorldManager().world_dir(snapshot_world_id(world))
+        report = check_upgrade(source, template, branch)
+        if bool(copy_to) != (plates or orientation):
+            raise ValueError(
+                "Specify --copy-to and at least one of --plates or --orientation together"
+            )
+        if copy_to:
+            options: list[Option] = []
+            if plates:
+                options.append("plates")
+            if orientation:
+                options.append("orientation")
+            request = UpgradeCopy(
+                name=copy_to, template=template, revision=report["revision"], options=options
+            )
+            report["copy"] = create_upgrade_copy(source, request, branch).name
+        typer.echo(json.dumps(report, ensure_ascii=False, indent=2))
+    except (ValueError, OSError, yaml.YAMLError) as error:
+        raise typer.BadParameter(str(error)) from error
+
+
+@app.command()
 def init(
-    name: str = typer.Argument(help="World name (used as directory name)"),
+    name: str = typer.Argument(help="World ID (lowercase letters, digits, - and _)"),
     seed: int | None = typer.Option(None, help="RNG seed (random if omitted)"),
-    template: str = typer.Option("minimal", help="Starting template: minimal, earthlike"),
+    template: str = typer.Option(
+        DEFAULT_TEMPLATE, help="Starting template (see dreamulator templates)"
+    ),
+    title: str | None = typer.Option(None, help="Display title (defaults to the world ID)"),
+    preset: str | None = typer.Option(None, help="Starting scenario from dreamulator templates"),
+    parameters: str = typer.Option("{}", help="JSON object of planet parameter IDs and values"),
+    quality: GridPreset | None = typer.Option(None, help="Grid preset instead of --cells"),
     cells: int | None = typer.Option(
         None,
         "--cells",
-        min=1000,
-        help="Override terrain grid cell count (e.g. 50000 for draft, 200000 for standard)",
+        min=MIN_BUILD_CELLS,
+        max=MAX_BUILD_CELLS,
+        help="Custom grid size instead of --quality",
     ),
+    heightmap: Path | None = typer.Option(
+        None, exists=True, dir_okay=False, help="Global 2:1 elevation image"
+    ),
+    mapping: str | None = typer.Option(None, help="ElevationMapping JSON for --heightmap"),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
     """Create a new world with template configuration files."""
     _set_data_dir(data_dir)
     mgr = WorldManager()
     try:
-        world_dir = mgr.create_world(name, seed=seed, template=template)
-        if cells is not None:
-            import yaml
+        import json
 
-            tc_path = world_dir / "layers" / "geological" / "input" / "terrain_config.yaml"
-            tc_data = (
-                yaml.safe_load(tc_path.read_text(encoding="utf-8")) if tc_path.is_file() else {}
+        request = WorldCreateRequest(
+            name=name,
+            seed=seed,
+            template=template,
+            title=title,
+            num_cells=cells,
+            quality=quality,
+            preset=preset,
+            parameters=json.loads(parameters),
+        )
+        if heightmap is not None:
+            from dreamulator.map.heightmap_import import GLOBAL_HEIGHTMAP_MAX_MIB
+            from dreamulator.map.models import ElevationMapping
+
+            scale = (
+                ElevationMapping.model_validate_json(mapping)
+                if mapping is not None
+                else ElevationMapping()
             )
-            if not isinstance(tc_data, dict):
-                tc_data = {}
-            terrain_sec = tc_data.setdefault("terrain", {})
-            if isinstance(terrain_sec, dict):
-                terrain_sec["num_nodes"] = cells
-                terrain_sec.pop("num_cells", None)
-            tc_path.parent.mkdir(parents=True, exist_ok=True)
-            tc_path.write_text(yaml.safe_dump(tc_data, sort_keys=False), encoding="utf-8")
-        cells_note = f" ({cells:,}-cell grid)" if cells is not None else ""
-        console.print(f"[green]Created world '{name}'{cells_note} at {world_dir}[/green]")
-    except FileExistsError as e:
-        console.print(f"[red]Error: {e}[/red]", style="bold")
+            with heightmap.open("rb") as image:
+                data = image.read(GLOBAL_HEIGHTMAP_MAX_MIB * 1024**2 + 1)
+            mgr.create_with_heightmap(request, data, heightmap.name, scale)
+            world_dir = mgr.world_dir(name)
+        elif mapping is not None:
+            raise ValueError("--mapping requires --heightmap")
+        else:
+            world_dir = mgr.create_from_request(request)
+        from dreamulator.resolver import LayerResolver
+        from dreamulator.world_parameters import grid_engine, grid_precision
+
+        engine = grid_engine(LayerResolver(world_dir), mgr.load_world(name).seed.seed)
+        cells, _ = engine.preview_mesh_cells()
+        console.print(f"[green]Created world '{name}' at {world_dir}[/green]")
+        if cells is not None:
+            output = grid_precision(engine).local_output(cells)
+            console.print(f"Local build: {cells:,}-cell grid, {output}")
+    except ValidationError as e:
+        for issue in e.errors(include_url=False):
+            field = ".".join(map(str, issue["loc"]))
+            typer.echo(f"Invalid {field}: {issue['msg']}", err=True)
         raise typer.Exit(code=1) from None
-    except FileNotFoundError as e:
-        console.print(f"[red]Error: {e}[/red]", style="bold")
+    except (OSError, SyntaxError, ValueError) as e:
+        typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1) from None
 
 
@@ -543,6 +636,21 @@ def build(
             valid = [L.value for L in Layer]
             console.print(f"[red]Unknown layer '{layer}'. Valid layers: {valid}[/red]")
             raise typer.Exit(code=1) from None
+
+    from dreamulator.resolver import LayerResolver
+    from dreamulator.world_parameters import check_requested_build
+
+    try:
+        check_requested_build(
+            LayerResolver(world_dir, branch),
+            effective_seed,
+            only=only,
+            start=Layer(layer) if layer else None,
+            allow_truth=not no_truth,
+        )
+    except ValueError as error:
+        typer.echo(f"Invalid terrain settings: {error}", err=True)
+        raise typer.Exit(code=1) from None
 
     console.print(
         f"[cyan]Building '{world}'"

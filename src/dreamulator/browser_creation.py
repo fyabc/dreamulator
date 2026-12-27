@@ -13,6 +13,7 @@ from dreamulator.map.elevation_input import load_elevation_sources
 from dreamulator.map.models import MapMetadata
 from dreamulator.models.planet import Planet
 from dreamulator.models.stellar import StellarSystem
+from dreamulator.world_creation import WorldCreateRequest, validate_creation_id
 
 MAX_CREATION_BYTES = 38 * 1024**2
 PLANET = "planet_terra"
@@ -46,8 +47,7 @@ def browser_creation_files(world: Path) -> dict[str, Path]:
 
 
 def validate_browser_creation(staged: Path, world_id: str) -> None:
-    if world_id.casefold() == "earth" or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", world_id):
-        raise ValueError("Invalid new world ID")
+    validate_creation_id(world_id)
     artifacts = browser_creation_files(staged)
     if not set(ARTIFACTS[:2]).issubset(artifacts):
         raise ValueError("Missing world creation manifest or original image")
@@ -100,10 +100,27 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
     try:
         if manifest.get("id") != world_id or manifest.get("temperature") is not has_temperature:
             raise ValueError("Incorrect world creation manifest")
+        from dreamulator.map.pipeline_types import TerrainPipelineConfig
+
+        request = WorldCreateRequest(
+            name=world_id,
+            title=manifest["title"],
+            seed=manifest["seed"],
+            num_cells=manifest["meshCells"],
+        )
+        if request.title is None or request.seed is None or request.num_cells is None:
+            raise ValueError("Incomplete heightmap settings")
+        terrain = TerrainPipelineConfig.from_yaml(
+            staged / GEO_INPUT / "terrain_config.yaml", world_seed=request.seed
+        )
+        if terrain.num_nodes != request.num_cells:
+            raise ValueError("Heightmap grid does not match its manifest")
         config = load_world(staged)
         if (
             config.reference_anchor
             or config.metadata.name != world_id
+            or config.metadata.description != request.title
+            or config.seed.seed != request.seed
             or config.planet_ids != [PLANET]
         ):
             raise ValueError("Invalid world configuration")
@@ -140,5 +157,11 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
         if Planet.model_validate(planets[0]).id != PLANET:
             raise ValueError("Invalid planet ID")
         load_yaml_model(staged / "maps" / PLANET / "map.yaml", MapMetadata)
-    except (ValidationError, Image.DecompressionBombError, SyntaxError) as error:
+    except (
+        KeyError,
+        TypeError,
+        ValidationError,
+        Image.DecompressionBombError,
+        SyntaxError,
+    ) as error:
         raise ValueError("Invalid new-world inputs") from error

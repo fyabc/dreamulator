@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory, mkdtemp
 from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from ruamel.yaml.error import YAMLError as RoundTripYAMLError
@@ -35,12 +35,14 @@ from dreamulator.engine.ephemeris import sky_ephemeris
 from dreamulator.models.catalog import load_entities
 from dreamulator.models.layers import Layer  # noqa: TC001 — Pydantic model field.
 from dreamulator.planet_catalog import geological_planets
+from dreamulator.world_creation import WorldCreateRequest  # noqa: TC001 — FastAPI request model.
 from dreamulator.world_layer_status import BuildPlan, compute_build_plan
-from dreamulator.world_manager import STARTER_TEMPLATES, WorldManager
+from dreamulator.world_manager import TemplateInfo, WorldManager
 from dreamulator.world_parameters import (
     WorldGridUpdate,
     WorldParameters,
     WorldPlanetUpdate,
+    check_requested_build,
     grid_engine,
     grid_inherited,
     read_world_parameters,
@@ -48,6 +50,7 @@ from dreamulator.world_parameters import (
     write_world_planet,
 )
 from dreamulator.world_snapshot import export_snapshot, restore_snapshot, snapshot_world_id
+from dreamulator.world_upgrade import UpgradeCopy, check_upgrade, create_upgrade_copy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -58,9 +61,51 @@ if TYPE_CHECKING:
     from dreamulator.resolver import LayerResolver
 
 router = APIRouter(prefix="/api/worlds", tags=["worlds"])
+templates_router = APIRouter(prefix="/api", tags=["worlds"])
 
 # Shared world manager instance
 _manager = WorldManager()
+
+
+@templates_router.get("/templates")
+def list_templates() -> list[TemplateInfo]:
+    return _manager.list_templates(starters_only=True)
+
+
+@router.get("/{world_name}/upgrade")
+def compare_upgrade(world_name: str, template: str, branch: str | None = None) -> dict[str, Any]:
+    """Compare the selected world's formal inputs without loading build products."""
+    try:
+        world = _manager.world_dir(snapshot_world_id(world_name))
+        return check_upgrade(world, template, branch)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "missing") from exc
+    except (ValueError, yaml.YAMLError) as exc:
+        raise HTTPException(422, "invalid") from exc
+
+
+@router.post("/{world_name}/upgrade", status_code=201)
+def trial_upgrade(
+    world_name: str, request: UpgradeCopy, branch: str | None = None
+) -> dict[str, str]:
+    """Apply the reviewed fields to an independent, unbuilt world."""
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(409, "busy")
+    try:
+        with parameter_lab_writes:
+            world = _manager.world_dir(snapshot_world_id(world_name))
+            trial = create_upgrade_copy(world, request, branch)
+            return {"id": trial.name}
+    except FileExistsError as exc:
+        raise HTTPException(409, "exists") from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "missing") from exc
+    except (ValueError, yaml.YAMLError, RoundTripYAMLError) as exc:
+        if str(exc) == "stale":
+            raise HTTPException(409, "stale") from exc
+        raise HTTPException(422, "invalid") from exc
+    finally:
+        local_compute_slot.release()
 
 
 def _load_yaml(path: Path) -> Any:
@@ -69,15 +114,6 @@ def _load_yaml(path: Path) -> Any:
         return None
     with path.open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
-
-
-class WorldCreateRequest(BaseModel):
-    """Request body for creating a world."""
-
-    name: str = Field(description="World name (used as directory name)")
-    seed: int | None = Field(default=None, description="RNG seed (random if omitted)")
-    template: str = Field(default="minimal", description="Template to use")
-    title: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class WorldListResponse(BaseModel):
@@ -113,18 +149,7 @@ def list_worlds() -> WorldListResponse:
 def create_world(req: WorldCreateRequest) -> WorldInfoResponse:
     """Create a new world from a template."""
     try:
-        snapshot_world_id(req.name)
-        snapshot_world_id(req.template)
-        title = req.title.strip() if req.title is not None else None
-        if title is not None and (
-            not title
-            or not fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", req.name)
-            or req.name == "earth"
-            or req.template not in STARTER_TEMPLATES
-            or (req.seed is not None and not 0 <= req.seed <= 0x7FFFFFFF)
-        ):
-            raise ValueError("Invalid starter world settings")
-        _manager.create_world(req.name, seed=req.seed, template=req.template, title=title)
+        _manager.create_from_request(req, starter_only=True)
         config = _manager.load_world(req.name)
         return WorldInfoResponse(data=config.model_dump(mode="json"))
     except FileExistsError as e:
@@ -159,8 +184,41 @@ def get_world(world_name: str) -> WorldInfoResponse:
 
 
 @router.post("/from-heightmap", status_code=201)
-def create_world_from_heightmap(file: UploadFile = File(...)) -> dict[str, str]:
-    """Restore the browser's initial world without running a build."""
+def create_world_from_heightmap(
+    file: UploadFile = File(...),
+    settings: str | None = Form(None),
+    mapping: str | None = Form(None),
+    notes: str | None = Form(None),
+) -> dict[str, Any]:
+    """Stage either a template with a mapped image or a browser creation snapshot."""
+    if settings is not None:
+        from dreamulator.map.heightmap_import import GLOBAL_HEIGHTMAP_MAX_MIB
+        from dreamulator.map.models import ElevationMapping
+
+        limit = GLOBAL_HEIGHTMAP_MAX_MIB * 1024**2
+        if file.size is not None and file.size > limit:
+            raise HTTPException(413, "Heightmap is too large")
+        try:
+            request = WorldCreateRequest.model_validate_json(settings)
+            scale = (
+                ElevationMapping.model_validate_json(mapping)
+                if mapping is not None
+                else ElevationMapping()
+            )
+            return _manager.create_with_heightmap(
+                request,
+                file.file.read(limit + 1),
+                file.filename or "",
+                scale,
+                notes=notes,
+                starter_only=True,
+            )
+        except FileExistsError as error:
+            raise HTTPException(409, str(error)) from error
+        except (ValueError, OSError, SyntaxError, yaml.YAMLError) as error:
+            raise HTTPException(422, str(error)) from error
+    if mapping is not None or notes is not None:
+        raise HTTPException(422, "Missing template settings")
     if file.size is None or file.size > MAX_CREATION_BYTES:
         raise HTTPException(413, "World creation archive is too large")
     with TemporaryDirectory(prefix="dreamulator-creation-") as temporary:
@@ -1410,6 +1468,12 @@ def _prepare_build(
                 raise HTTPException(
                     status_code=422, detail="Engine is before the requested start layer"
                 )
+
+    if any(engine.layer == Layer.GEOLOGICAL for engine in buildable):
+        try:
+            check_requested_build(resolver, config.seed.seed, only=req.engine, start=start_layer)
+        except (ValueError, yaml.YAMLError) as error:
+            raise HTTPException(422, f"Invalid terrain settings: {error}") from error
 
     use_subprocess = bool(engines) and all(
         engine.__module__.startswith("dreamulator.engine.") for engine in engines

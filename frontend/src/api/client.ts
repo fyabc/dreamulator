@@ -1,3 +1,4 @@
+import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
 import { isStaticMode } from './mode'
 import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { MapResultMetadata } from './resultContract'
@@ -26,7 +27,8 @@ import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRe
 import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
-import type { StarterSettings } from '../projects/starterWorld'
+import type { TemplateInfo } from '../projects/starterWorld'
+import { resolveStarter, type StarterInput } from '../projects/worldCreation'
 
 const base = import.meta.env.BASE_URL
 export const API_BASE = `${base.startsWith('/') ? base.replace(/\/$/, '') : ''}/api`
@@ -339,10 +341,10 @@ async function fetchForm<T>(
 
 /** Write operations that are only available in API mode. */
 const liveOnlyApi = {
-  createWorld: (name: string, template: string = 'minimal', seed?: number, title?: string) =>
+  createWorld: (name: string, template?: string, seed?: number, title?: string, num_cells?: number, parameters?: Record<string, number>) =>
     fetchJson<any>('/worlds', {
       method: 'POST',
-      body: JSON.stringify({ name, template, seed, title }),
+      body: JSON.stringify({ name, template, seed, title, num_cells, parameters }),
     }),
 
   deleteWorld: (name: string) =>
@@ -1281,9 +1283,26 @@ export const api = {
     : fetchJson<void>(savedClimatePath(world, id), { method: 'DELETE' }),
   ...readApi,
 
-  async saveStarterWorld(settings: StarterSettings) {
+  listTemplates: () => isStaticMode() ? staticApi.listTemplates() : fetchJson<TemplateInfo[]>('/templates'),
+
+  checkUpgrade(world: string, branch: string | null, template: string, signal?: AbortSignal): Promise<UpgradeReport> {
+    if (isStaticMode()) return staticApi.checkUpgrade(world, branch, template, signal)
+    const query = new URLSearchParams({ template })
+    if (branch) query.set('branch', branch)
+    return fetchJson<UpgradeReport>(`/worlds/${encodeURIComponent(world)}/upgrade?${query}`, { cache: 'no-store', signal })
+  },
+
+  createUpgradeCopy(world: string, branch: string | null, request: UpgradeRequest, report: UpgradeReport) {
+    if (isStaticMode()) return staticApi.createUpgradeCopy(world, branch, request, report)
+    const query = branch ? '?' + new URLSearchParams({ branch }) : ''
+    return fetchJson<{ id: string }>(`/worlds/${encodeURIComponent(world)}/upgrade${query}`,
+      { method: 'POST', body: JSON.stringify(request) })
+  },
+
+  async saveStarterWorld(input: StarterInput) {
+    const settings = resolveStarter(input)
     if (isStaticMode()) return staticApi.saveStarterWorld(settings)
-    await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title)
+    await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title, settings.num_cells, settings.parameters)
     return { id: settings.id }
   },
 

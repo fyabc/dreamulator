@@ -95,7 +95,7 @@ def test_audit_reports_missing_physicals_outside_planets(tmp_path: Path) -> None
 
 def test_validate_world_reports_duplicate_parameters(tmp_path: Path) -> None:
     manager = WorldManager(tmp_path / "worlds")
-    manager.create_world("sample", seed=42)
+    manager.create_world("sample", seed=42, template="minimal")
     world = manager.world_dir("sample")
     stellar_path = world / "layers/astronomy/input/stellar.yaml"
     stellar = yaml.safe_load(stellar_path.read_text(encoding="utf-8")) or {}

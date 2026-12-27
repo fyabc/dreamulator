@@ -1,3 +1,4 @@
+import { inParameterRange } from '../../api/parameterRegistry'
 import type { LabParameter, ParameterLabState } from '../../api/parameterLab'
 
 /** Draft values; null is an explicitly cleared input, undefined is untouched. */
@@ -29,11 +30,7 @@ export function isParameterDraftable(parameter: LabParameter): boolean {
 
 export function parameterDraftError(parameter: LabParameter, value: number | null): ParameterDraftError {
   if (value === null || !Number.isFinite(value)) return 'empty'
-  const range = parameter.range ?? {}
-  if (range.minimum !== undefined && value < range.minimum) return 'range'
-  if (range.maximum !== undefined && value > range.maximum) return 'range'
-  if (range.exclusiveMinimum !== undefined && value <= range.exclusiveMinimum) return 'range'
-  return null
+  return inParameterRange(value, parameter.range ?? {}) ? null : 'range'
 }
 
 export function parseParameterInput(raw: string): number | null {

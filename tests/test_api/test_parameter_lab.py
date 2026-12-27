@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 @pytest.fixture
 def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     manager = WorldManager(tmp_path / "worlds")
-    manager.create_world("sample", seed=42)
+    manager.create_world("sample", seed=42, template="minimal")
     monkeypatch.setattr(worlds_module, "_manager", manager)
     app = FastAPI()
     app.include_router(worlds_module.router)

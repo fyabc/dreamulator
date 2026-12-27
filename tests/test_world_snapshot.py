@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import tarfile
 from io import BytesIO
 from pathlib import Path
@@ -178,13 +179,13 @@ def test_invalid_starter_template_does_not_leave_a_world(
 ) -> None:
     templates = tmp_path / "templates"
     template = templates / "minimal"
-    template.mkdir(parents=True)
+    shutil.copytree(world_manager._templates_dir() / "minimal", template)
     (template / "world.yaml").write_text("layers: broken\n", encoding="utf-8")
     monkeypatch.setattr(world_manager, "_templates_dir", lambda: templates)
     manager = WorldManager(tmp_path / "worlds")
 
     with pytest.raises(ValueError, match="layers"):
-        manager.create_world("starter", seed=0, title="Starter")
+        manager.create_world("starter", seed=0, title="Starter", template="minimal")
 
     assert not list(manager.worlds_dir.iterdir())
 
@@ -491,4 +492,18 @@ def test_threshold_browser_snapshot_requires_its_derived_raster(tmp_path: Path) 
     staged = _browser_creation_snapshot(tmp_path / "browser-world", threshold=True)
     (staged / "maps/planet_terra/elevation.png").unlink()
     with pytest.raises(ValueError, match="Unexpected content"):
+        validate_browser_creation(staged, "browser-world")
+
+
+def test_browser_creation_grid_matches_manifest(tmp_path: Path) -> None:
+    import json
+
+    from dreamulator.browser_creation import CREATION, validate_browser_creation
+
+    staged = _browser_creation_snapshot(tmp_path / "browser-world", threshold=False)
+    path = staged / CREATION
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["meshCells"] = 512
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="grid does not match"):
         validate_browser_creation(staged, "browser-world")

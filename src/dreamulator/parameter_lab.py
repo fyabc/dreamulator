@@ -27,7 +27,7 @@ from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateFor
 from dreamulator.gcm.fields import local_gcm_pin
 from dreamulator.models.branch import ClimateSource
 from dreamulator.models.layers import Layer, get_layer_index
-from dreamulator.parameter_registry import ParameterSpec, load_registry
+from dreamulator.parameter_registry import ParameterSpec, load_registry, validate_parameter_value
 from dreamulator.resolver import LayerResolver
 from dreamulator.world_parameters import WorldGridUpdate, read_world_parameters, write_world_grid
 
@@ -137,20 +137,6 @@ def _write_value(entry: MutableMapping[str, Any], tail: list[str | int], value: 
     if not isinstance(leaf, str):
         raise ValueError("Parameter storage path must end in a mapping key")
     node[leaf] = value
-
-
-def _validate_value(spec: ParameterSpec, value: float) -> None:
-    if not isinstance(value, int | float) or isinstance(value, bool):
-        raise ValueError(f"{spec.id} must be a number")
-    bounds = spec.range
-    if bounds is None:
-        return
-    if bounds.minimum is not None and value < bounds.minimum:
-        raise ValueError(f"{spec.id} must be >= {bounds.minimum}")
-    if bounds.maximum is not None and value > bounds.maximum:
-        raise ValueError(f"{spec.id} must be <= {bounds.maximum}")
-    if bounds.exclusive_minimum is not None and value <= bounds.exclusive_minimum:
-        raise ValueError(f"{spec.id} must be > {bounds.exclusive_minimum}")
 
 
 def _first_planet_id(resolver: LayerResolver) -> str | None:
@@ -320,7 +306,7 @@ def save_lab(
         spec = specs.get(parameter_id)
         if spec is None:
             raise ValueError(f"Unknown parameter id: {parameter_id}")
-        _validate_value(spec, float(value))
+        validate_parameter_value(spec, float(value))
         editable = next(
             (parameter for parameter in state["parameters"] if parameter["id"] == parameter_id),
             None,

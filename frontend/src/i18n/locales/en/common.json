@@ -117,7 +117,7 @@
     "featuresTitle": "Key Capabilities",
     "quickStartTitle": "Quick Start",
     "step1Title": "Create a world",
-    "step1Desc": "Pick a template (minimal / earthlike) and set a random seed",
+    "step1Desc": "Choose a template and set a random seed",
     "step2Title": "Run the simulation",
     "step2Desc": "Generate terrain, climate and ecology data",
     "step3Title": "Explore visually",

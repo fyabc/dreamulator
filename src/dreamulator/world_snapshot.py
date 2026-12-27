@@ -170,17 +170,21 @@ def restore_snapshot(
             raise ValueError("Invalid or truncated world snapshot") from error
         if validate is not None:
             validate(staged, world_id)
-        load_world(staged)
-        destination = worlds / world_id
-        destination.mkdir()
-        try:
-            for path in staged.iterdir():
-                if path.name != "world.yaml":
-                    path.rename(destination / path.name)
-            (staged / "world.yaml").rename(destination / "world.yaml")
-        except BaseException:
-            shutil.rmtree(destination)
-            raise
+        return publish_staged_world(staged, worlds / world_id)
+
+
+def publish_staged_world(staged: Path, destination: Path) -> Path:
+    """Publish a validated directory with world.yaml last and never replace a world."""
+    load_world(staged)
+    destination.mkdir()
+    try:
+        for path in staged.iterdir():
+            if path.name != "world.yaml":
+                path.rename(destination / path.name)
+        (staged / "world.yaml").rename(destination / "world.yaml")
+    except BaseException:
+        shutil.rmtree(destination)
+        raise
     return destination
 
 

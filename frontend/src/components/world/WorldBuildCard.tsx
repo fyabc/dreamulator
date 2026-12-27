@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { PrecisionHint } from './WorldGridFields'
 import type { WorldParameters } from '../../api/worldParameters'
 
 export const buildPrimaryAction = 'min-h-11 rounded-lg border border-neon-cyan/30 bg-neon-cyan/15 px-4 py-2 font-medium text-neon-cyan hover:bg-neon-cyan/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan disabled:opacity-50'
@@ -72,6 +73,7 @@ export function WorldBuildGridStatus({ grid, loading, builtCells = grid?.built_c
     : t(grid?.reuses_mesh ? 'build.gridReusedUnknown' : 'build.gridUnknown')
   return <>
     <p className="text-sm text-gray-400" role="status">{label}</p>
+    {grid?.num_cells && !grid.reuses_mesh && !grid.read_only && <PrecisionHint cells={grid.num_cells} profile={grid.precision} imported={grid.imported} />}
     {needsRebuild && <p role="status" className="text-sm text-amber-200">{t('parameters.rebuild')}</p>}
   </>
 }

@@ -7,10 +7,21 @@
       "static": "可（IndexedDB 快照）",
       "api": "可",
       "cli": "可",
-      "notes": "浏览器解码即可；模板来自 starter-templates.json",
+      "notes": "三端共用模板、预设和参数定义。两端网页均从新建世界创建。已有世界的高程可在本机弹窗中导入。",
       "ui": ["world", "data"],
       "files": [
         "frontend/src/pages/NewWorldPage.tsx",
+        "frontend/src/components/StarterTemplatePicker.tsx",
+        "frontend/src/components/world/WorldGridFields.tsx",
+        "frontend/src/components/world/WorldHeightmapImport.tsx",
+        "frontend/src/components/world/CreationPlanetFields.tsx",
+        "frontend/src/projects/creationParameters.ts",
+        "src/dreamulator/parameter_registry.json",
+        "src/dreamulator/map/heightmap_import.py",
+        "src/dreamulator/world_manager.py",
+        "src/dreamulator/world_creation.py",
+        "src/dreamulator/world_creation.json",
+        "frontend/src/projects/worldCreation.ts",
         "frontend/src/projects/starterWorld.ts",
         "frontend/src/projects/heightmapWorld.ts",
         "src/dreamulator/browser_creation.py",
@@ -24,10 +35,16 @@
       "tests": [
         "frontend/src/projects/starterWorld.test.ts",
         "frontend/src/projects/heightmapWorld.test.ts",
-        "tests/test_world_snapshot.py"
+        "tests/test_world_snapshot.py",
+        "tests/test_world_creation.py",
+        "frontend/src/projects/worldCreation.test.ts",
+        "tests/test_export_static.py",
+        "frontend/src/api/starterTemplates.test.ts",
+        "frontend/src/projects/creationParameters.test.ts"
       ],
       "static_client": [
         "listWorlds",
+        "listTemplates",
         "saveStarterWorld",
         "saveHeightmapWorld",
         "restoreCreationWorld",
@@ -35,17 +52,43 @@
       ]
     },
     {
+      "id": "world-upgrade",
+      "name": "已有世界的模板对照与试算副本",
+      "static": "可检查，浏览器自建世界可创建副本",
+      "api": "可",
+      "cli": "可",
+      "notes": "用户选择参照模板。检查只读，试算只写新副本。已发布世界与地球参照世界只供对照。",
+      "ui": ["world"],
+      "files": [
+        "src/dreamulator/world_upgrade.py",
+        "src/dreamulator/api_routes/worlds.py",
+        "src/dreamulator/cli.py",
+        "frontend/src/components/world/WorldUpgrade.tsx",
+        "frontend/src/projects/worldUpgrade.ts",
+        "frontend/src/projects/worldUpgrade.worker.ts"
+      ],
+      "static_evidence": [
+        "scripts/release/export_static.py",
+        "frontend/src/projects/worldUpgrade.worker.ts"
+      ],
+      "tests": ["tests/test_world_upgrade.py", "frontend/src/projects/worldUpgrade.test.ts"],
+      "static_client": ["checkUpgrade", "createUpgradeCopy"]
+    },
+    {
       "id": "full-build",
       "name": "引擎全量 build（天文/地质/气候/生态/文明）",
       "static": "可（浏览器自建的模板与高度图世界运行完整五层管线，≤20 万格，地质不导出 truth；已发布世界只读）",
       "api": "可",
       "cli": "可",
-      "notes": "浏览器经 Pyodide 运行同一 Python 管线，气候步调用共享 TS 快速核心；发布日期世界构建任务不可用",
+      "notes": "浏览器经 Pyodide 运行同一 Python 管线，气候计算调用共享的 TypeScript 核心。构建前按实际输出检查栅格尺寸。",
       "ui": ["world", "map2d", "map3d"],
       "files": [
         "src/dreamulator/browser_build.py",
         "frontend/src/projects/worldBuild.worker.ts",
         "frontend/src/projects/runBrowserWorldBuild.ts",
+        "src/dreamulator/build_precision.py",
+        "src/dreamulator/world_parameters.py",
+        "frontend/src/components/world/WorldBuildCard.tsx",
         "frontend/src/api/staticClient.ts"
       ],
       "static_evidence": [
@@ -55,6 +98,8 @@
       ],
       "tests": [
         "tests/test_world_snapshot.py",
+        "tests/test_world_creation.py",
+        "frontend/src/projects/worldCreation.test.ts",
         "tests/test_api/test_build_jobs.py"
       ],
       "static_client": [

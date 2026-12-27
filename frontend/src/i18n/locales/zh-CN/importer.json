@@ -1,39 +1,14 @@
 {
-  "title": "导入我的地图",
-  "intro": "选择一张全球等距圆柱高度图，说明图中的灰度或数值怎样换算成米，检查海岸和高程预览，确认后才会保存。确认之前不会创建世界，也不会改动任何文件。",
   "modalTitle": "导入高度图",
   "modalTarget": "目标：世界 {{world}}，行星 {{planet}}，分支 {{branch}}",
   "step": {
-    "target": "1. 地图放到哪里",
-    "file": "2. 选择高度图",
-    "mapping": "3. 说明数值的含义",
-    "preview": "4. 检查预览",
-    "confirm": "5. 确认导入"
+    "file": "1. 选择高度图",
+    "mapping": "2. 说明数值的含义",
+    "preview": "3. 检查预览",
+    "confirm": "4. 确认导入"
   },
   "target": {
-    "new": "新建一个世界",
-    "existing": "导入到已有世界",
-    "newHelp": "确认时按所选模板创建世界，再把高度图写入它的地质输入。导入失败时，刚创建的世界会被删除。",
-    "existingHelp": "高度图写入所选世界或分支的地质输入，替换原有高程。真实地球等参照世界的根目录是只读的，需要选择一个从地质层或更早分叉的分支。",
-    "world": "世界",
-    "planet": "行星",
-    "branch": "分支",
-    "rootBranch": "主线（根目录）",
-    "pickWorldOption": "请选择…",
-    "pickWorld": "请先选择要导入的世界。",
-    "noPlanet": "这个世界没有可导入的行星。",
-    "name": "世界名称",
-    "nameHelp": "只用英文字母、数字、短横线和下划线，最长 64 个字符；它也是数据目录名。",
-    "nameRequired": "请填写新世界的名称。",
-    "nameInvalid": "名称只能包含英文字母、数字、短横线和下划线，并以字母或数字开头。",
-    "nameTaken": "已经有名为 {{name}} 的世界，请换一个名称。",
-    "template": "模板"
-  },
-  "template": {
-    "earthlike": "类地行星（earthlike）",
-    "earthlikeHelp": "G 型恒星宜居带中的岩石行星，大气和自转与地球相近，适合直接计算气候。",
-    "minimal": "最简世界（minimal）",
-    "minimalHelp": "只含必要设定的空白起点，恒星和行星参数需要自行补充。"
+    "rootBranch": "主线（根目录）"
   },
   "help": {
     "file": "请选择覆盖整个行星的 2:1 高度图，最大为 4096 × 2048 像素，文件不超过 64 MiB。图像使用等距圆柱投影，左右边缘对应经度 −180° 和 +180°，上下边缘对应北极和南极。支持 8 位或 16 位 PNG、16 位 TIFF、32 位浮点 TIFF，以及 JPG；JPG 是 8 位有损格式，导入报告会写明它带来的精度损失。",
@@ -157,8 +132,7 @@
     "showAdvanced": "高级设置：高度曲线",
     "hideAdvanced": "收起高级设置",
     "confirm": "确认导入",
-    "cancel": "取消",
-    "backHome": "← 返回首页"
+    "cancel": "取消"
   },
   "error": {
     "notNumber": "请填写一个数字。",
@@ -171,14 +145,9 @@
     "previewFailed": "无法生成预览。",
     "previewKeepsValues": "已填写的内容都保留着。修改数值或换一个文件后会自动重试。",
     "importFailed": "导入没有完成，世界没有被修改。",
-    "templateNoPlanet": "模板 {{template}} 没有行星，无法导入高度图。",
     "aspect": "这张图是 {{w}} × {{h}} 像素。请选择覆盖整个行星且宽度恰好是高度两倍的地图。",
     "dimensions": "这张图超过 {{w}} × {{h}} 像素。请在保持 2:1 的前提下缩小全球地图。",
     "fileSize": "文件超过 {{mib}} MiB。请缩小图像或使用压缩格式重新导出。",
     "unreadable": "无法读取高度图。请重新导出有效的 PNG、TIFF 或 JPG 文件后重试。"
-  },
-  "static": {
-    "unavailable": "静态站不支持在已有世界的地图页导入高度图；请在本机运行 dreamulator serve，或从「新建世界」创建浏览器高度图世界。",
-    "browse": "打开世界列表"
   }
 }

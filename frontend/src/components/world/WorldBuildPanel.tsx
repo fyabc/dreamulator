@@ -87,7 +87,7 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
           type="button"
           data-tutorial-anchor="build"
           onClick={() => start.mutate()}
-          disabled={start.isPending || active || grid.isPending || Boolean(plannedClimate?.blocked)}
+          disabled={start.isPending || active || grid.isPending || Boolean(plannedClimate?.blocked || plan.data?.terrain_error)}
           className={buildPrimaryAction}
           title={t('build.fullScope')}
         >
@@ -96,6 +96,9 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
       )}>
       {readOnly ? <p className="text-sm text-gray-400">{t('build.referenceRoot')}</p> : (
         <>
+          {plan.data?.terrain_error && !grid.data?.precision && <p role="alert" className="text-amber-200">
+            {t('parameters.precision.invalid', { error: plan.data.terrain_error })}
+          </p>}
           {choice && <div className="space-y-1 text-sm">
             <p>{t(sameClimate ? 'build.climateUsed' : choice.blocked ? 'build.climateBlocked' : 'build.climatePlanned', {
               model: t(`build.climateSolver.${choice.solver}`),

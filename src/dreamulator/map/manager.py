@@ -183,7 +183,9 @@ class MapManager:
             data = yaml.safe_load(stream)
         if data is None:
             return None
-        return map_metadata_result(data)
+        return map_metadata_result(
+            data, has_mesh=self.find_map_artifact(planet_id, "mesh_combined") is not None
+        )
 
     def save_map_metadata(self, planet_id: str, metadata: MapMetadata) -> None:
         """Save map metadata for a planet."""

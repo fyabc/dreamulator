@@ -1,12 +1,9 @@
 import { maxSourceBytes } from './elevationProject'
+import { isCreationWorldId } from './worldCreation'
 import { readTar, writeTar } from './worldDataArchive'
 
 const manifestPath = 'dreamulator-snapshot.json'
 const maxSnapshotBytes = maxSourceBytes + 6 * 2 ** 20
-
-export function isCreationWorldId(id: string) {
-  return /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !/^(earth|con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id)
-}
 
 export const jsonBlob = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'application/json' })
 export const sha256 = async (blob: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',

@@ -73,7 +73,7 @@ export interface ElevationImportResponse extends ElevationImportSummary {
 
 /** Router state handed to the map page after a successful import journey. */
 export interface ImportedState {
-  imported: { world: string; created: boolean; result: ElevationImportResponse }
+  imported: { world: string; result: ElevationImportResponse }
 }
 
 export interface ElevationPreviewGrid {
@@ -150,20 +150,4 @@ export function previewScale(grid: ElevationPreviewGrid): {
 /** Latitude and longitude of a pixel centre on a global equirectangular grid. */
 export function pixelLatLon(x: number, y: number, width: number, height: number): [number, number] {
   return [90 - ((y + 0.5) * 180) / height, ((x + 0.5) * 360) / width - 180]
-}
-
-/** A world directory name the backend can create safely. */
-export const WORLD_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
-
-/** Suggest a world name from an uploaded file name, avoiding names already taken. */
-export function suggestWorldName(fileName: string, taken: readonly string[] = []): string {
-  const stem = fileName.replace(/\.[^.]*$/, '')
-  const slug = stem
-    .replace(/[^A-Za-z0-9_-]+/g, '-')
-    .replace(/^[-_]+|[-_]+$/g, '')
-    .slice(0, 48)
-  const base = slug && WORLD_NAME_PATTERN.test(slug) ? slug : 'my-world'
-  let name = base
-  for (let i = 2; taken.includes(name); i++) name = `${base}-${i}`
-  return name
 }

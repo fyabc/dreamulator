@@ -5,21 +5,25 @@ import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import AtlasIcon from '../components/AtlasIcon'
+import CreationPlanetFields from '../components/world/CreationPlanetFields'
+import { creationChanges, creationFields, heightmapDefaults, rotation, tilt, type ParameterDraft } from '../projects/creationParameters'
+import StarterTemplatePicker from '../components/StarterTemplatePicker'
+import { useStarterTemplates } from '../projects/useStarterTemplates'
 import ElevationAdvice from '../components/import/ElevationAdvice'
 import CreationRaster from '../components/map/CreationRaster'
 import { EARTH_PARAMS } from '../playground/temperatureDraft'
-import { defaultHeightmapCells, exportHeightmapWorld, heightmapDiagnostics, isHeightmapMapping, isHeightmapParams,
+import { CreationGridFields } from '../components/world/WorldGridFields'
+import { exportHeightmapWorld, heightmapDiagnostics, isHeightmapMapping, isHeightmapParams,
   rangeMapping, readHeightmapInput, thresholdSeaLevel, type HeightmapInput,
   type HeightmapMapping } from '../projects/heightmapWorld'
-import { isCreationWorldId } from '../projects/creationSnapshot'
-import { isStarterSeed } from '../projects/starterWorld'
+import { creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, randomSeed,
+  defaultHeightmapCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
 import { projectsKey, worldOverviewPath } from '../projects/projectStore'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 
 const field = 'w-full min-h-10 rounded border border-space-border bg-space-bg px-3 text-gray-100 focus-visible:outline focus-visible:outline-neon-cyan'
 const action = 'inline-flex min-h-11 items-center justify-center gap-2 rounded border border-space-border px-4 py-2 text-gray-100 hover:border-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-50'
 const saveAction = `${action} border-neon-cyan/50 bg-neon-cyan/10 text-neon-cyan`
-const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1
 const importFields = ['elevMinM', 'elevMaxM', 'seaLevelM'] as const
 
 export default function NewWorldPage() {
@@ -28,11 +32,26 @@ export default function NewWorldPage() {
   const start = search.get('start')
   const selected = start === 'heightmap'
   const starter = start === 'template'
+  const templates = useStarterTemplates(starter)
   const [name, setName] = useState('')
   const [fallbackId] = useState(() => `world-${crypto.randomUUID().slice(0, 8)}`)
   const [idOverride, setIdOverride] = useState<string>()
-  const id = idOverride ?? (name.toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 48) || fallbackId)
+  const id = idOverride ?? suggestCreationId(name, fallbackId)
   const [seed, setSeed] = useState(randomSeed)
+  const [gridEdits, setGridEdits] = useState<Record<string, string>>({})
+  const gridKey = starter ? 'template/' + templates.selected?.id : 'heightmap'
+  const defaultCells = starter ? templates.selected?.num_nodes : defaultHeightmapCells
+  const grid = gridEdits[gridKey] ?? String(defaultCells ?? '')
+  const cells = Number(grid)
+  const precision = starter ? templates.selected?.precision : undefined
+  const [planetEdits, setPlanetEdits] = useState<Record<string, ParameterDraft>>({})
+  const defaults = starter ? templates.selected?.parameter_defaults ?? {} : heightmapDefaults
+  const fields = creationFields(defaults, !starter)
+  const draft = planetEdits[gridKey] ?? {}
+  const changes = creationChanges(fields, defaults, draft)
+  const planetFields = <CreationPlanetFields fields={fields} draft={draft} defaults={defaults}
+    presets={starter ? templates.selected?.presets : undefined}
+    change={next => setPlanetEdits(previous => ({ ...previous, [gridKey]: next }))} />
   const [params, setParams] = useState(EARTH_PARAMS)
   const [input, setInput] = useState<HeightmapInput>()
   const [mappingMode, setMappingMode] = useState<'range' | 'threshold'>('range')
@@ -57,11 +76,16 @@ export default function NewWorldPage() {
     if (mapping) setParams(previous => ({ ...previous, ...mapping }))
   } })
   const save = useMutation({ mutationFn: async () => {
-    const title = name.trim()
-    if (starter) return api.saveStarterWorld({ id, title, template: 'earthlike', seed })
+    const title = trimTitle(name)
+    if (!changes) throw new Error(t('creation.planet.invalid'))
+    if (starter) {
+      if (!templates.selected) throw new Error(t('creation.starter.unavailable'))
+      return api.saveStarterWorld({ id, title, template: templates.selected.id, seed, num_cells: cells, parameters: changes })
+    }
     if (!input) throw new Error('No heightmap selected')
     const archive = await exportHeightmapWorld({ id, title, created: new Date().toISOString(),
-      seed: randomSeed(), meshCells: defaultHeightmapCells, params, mapping, heightmap: input })
+      seed, meshCells: cells, params: { ...params, tiltDeg: changes[tilt] ?? params.tiltDeg,
+        rotationDays: changes[rotation] ?? params.rotationDays }, mapping, heightmap: input })
     return api.saveHeightmapWorld(id, title, archive)
   }, onSuccess: async ({ id: savedId }) => {
     await Promise.all([query.invalidateQueries({ queryKey: projectsKey }), query.invalidateQueries({ queryKey: ['worlds'] })])
@@ -75,8 +99,9 @@ export default function NewWorldPage() {
   const mappingValid = isHeightmapMapping(mapping)
   const mappingAdvice = useMemo(() => (input && mappingValid ? heightmapDiagnostics(input, mapping) : []),
     [input, mapping, mappingValid])
-  const canSave = !!(name.trim() && isCreationWorldId(id) &&
-    (starter ? isStarterSeed(seed) : input && paramsValid && mappingValid)) && !busy
+  const canSave = !!(isCreationTitle(name) && isCreationWorldId(id) &&
+    changes && isCreationSeed(seed) && validCells(cells) && !precisionError(precision, cells, isStaticMode()) &&
+    (starter ? templates.selected : input && paramsValid && mappingValid)) && !busy
   const thresholdLevels = input ? (input.raster.depth === 8 ? 255 : 65535) : 255
   const changeMode = (next: 'range' | 'threshold') => {
     if (next === 'threshold') setThreshold(previous => ({ ...previous, max_m: params.elevMaxM }))
@@ -87,17 +112,24 @@ export default function NewWorldPage() {
 
   const identityFields = <>
     <label className="flex max-w-sm flex-col gap-1 text-sm text-gray-200">{t('label.worldName')}
-      <input className={field} type="text" required value={name} maxLength={120} onChange={event => setName(event.currentTarget.value)} />
+      <input className={field} type="text" required value={name} onChange={event => setName(event.currentTarget.value)} />
     </label>
+    {name && !isCreationTitle(name) && <p role="alert" className="text-sm text-red-300">
+      {t('creation.titleError', { max: creationRules.titleMaxLength })}
+    </p>}
     <details className="max-w-sm text-sm text-gray-400">
-      <summary className="min-h-10 cursor-pointer content-center">{t('creation.id')}</summary>
-      <input className={field} aria-label={t('creation.id')} value={id} maxLength={48} onChange={event => setIdOverride(event.currentTarget.value)} />
-      <p className="mt-1">{t('creation.idHelp')}</p>
+      <summary className="min-h-10 cursor-pointer content-center break-all">{t('creation.id')} · {id}</summary>
+      <input className={field} aria-label={t('creation.id')} value={id} onChange={event => setIdOverride(event.currentTarget.value)} />
+      <p className="mt-1">{t('creation.idHelp', { max: creationRules.idMaxLength })}</p>
     </details>
     {!isCreationWorldId(id) && <p role="alert" className="text-sm text-red-300">{t('creation.idError')}</p>}
+    {defaultCells !== undefined && <CreationGridFields value={grid} className={field}
+      onChange={value => setGridEdits(previous => ({ ...previous, [gridKey]: value }))}
+      seed={seed} setSeed={setSeed} profile={precision} imported={!starter} />}
   </>
 
   const saveFooter = <>
+    {!changes && <p role="alert" className="text-sm text-red-300">{t('creation.planet.invalid')}</p>}
     <p className="max-w-prose text-sm text-gray-400">
       {t(isStaticMode() ? starter ? 'creation.starter.browserSave' : 'creation.browserSave' : 'creation.localSave')}
     </p>
@@ -127,20 +159,16 @@ export default function NewWorldPage() {
         <span><span className="block text-lg font-medium">{t('creation.fromScratch')}</span>
           <span className="mt-1 block text-sm text-gray-400">{t('creation.fromScratchHelp')}</span></span><AtlasIcon name="arrow" />
       </Link>
-    </div> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="max-w-2xl space-y-5">
-      <fieldset disabled={busy} className="min-w-0 space-y-3">
-        <legend className="mb-3 text-lg font-semibold">{t('creation.starter.earthlike')}</legend>
-        {identityFields}
-        <div className="max-w-sm space-y-1 text-sm">
-          <label className="flex flex-col gap-1 text-gray-200">{t('creation.starter.seed')}
-            <input className={field} type="number" min={0} max={2147483647} step={1} required aria-describedby="starter-seed-help"
-              value={Number.isFinite(seed) ? seed : ''} onChange={event => setSeed(event.currentTarget.valueAsNumber)} />
-          </label>
-          <p id="starter-seed-help" className="text-gray-400">{t('creation.starter.seedHelp')}</p>
+    </div> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="space-y-5">
+      <fieldset disabled={busy} className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)] lg:gap-10">
+        <legend className="sr-only">{t('creation.fromScratch')}</legend>
+        <div className="min-w-0 space-y-4">
+          <StarterTemplatePicker templates={templates} />
+          {identityFields}
         </div>
-        {!isStarterSeed(seed) && <p role="alert" className="text-sm text-red-300">{t('creation.starter.seedError')}</p>}
-        {saveFooter}
+        <div className="min-w-0 border-t border-space-border pt-3 lg:border-s lg:border-t-0 lg:ps-8 lg:pt-0">{planetFields}</div>
       </fieldset>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-space-border pt-4">{saveFooter}</div>
     </form> : <form key="heightmap" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="space-y-6">
       <fieldset disabled={busy} className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
         <div className="min-w-0 space-y-4">
@@ -232,11 +260,12 @@ export default function NewWorldPage() {
           : <div className="grid min-h-32 place-items-center rounded border border-space-border bg-space-panel p-5 text-center text-gray-400">{t('creation.previewEmpty')}</div>}
       </fieldset>
       <fieldset disabled={busy} className="min-w-0 border-t border-space-border pt-5">
-        <div data-tutorial-anchor={input ? 'configure' : undefined} className="max-w-prose space-y-4">
-          {identityFields}
+        <div data-tutorial-anchor={input ? 'configure' : undefined} className="grid min-w-0 gap-6 lg:grid-cols-2">
+          <div className="min-w-0 space-y-4">{identityFields}</div>
+          {planetFields}
           {!paramsValid && <p role="alert" className="text-sm text-red-300">{t('playground:error.params')}</p>}
-          {saveFooter}
         </div>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-space-border pt-4">{saveFooter}</div>
       </fieldset>
     </form>}
   </section>

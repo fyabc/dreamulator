@@ -1,39 +1,14 @@
 {
-  "title": "Import my map",
-  "intro": "Choose a global equirectangular heightmap, say how its grey values or numbers become metres, check the coast and height preview, and confirm. Nothing is created or changed before you confirm.",
   "modalTitle": "Import a heightmap",
   "modalTarget": "Target: world {{world}}, planet {{planet}}, branch {{branch}}",
   "step": {
-    "target": "1. Where the map goes",
-    "file": "2. Choose a heightmap",
-    "mapping": "3. Say what the values mean",
-    "preview": "4. Check the preview",
-    "confirm": "5. Confirm the import"
+    "file": "1. Choose a heightmap",
+    "mapping": "2. Say what the values mean",
+    "preview": "3. Check the preview",
+    "confirm": "4. Confirm the import"
   },
   "target": {
-    "new": "Create a new world",
-    "existing": "Import into an existing world",
-    "newHelp": "On confirm a world is created from the chosen template and the heightmap is written into its geological input. If the import fails, the new world is removed again.",
-    "existingHelp": "The heightmap is written into the geological input of the chosen world or branch and replaces its elevation. Reference worlds such as Earth have a read-only root; pick a branch that forks at the geological layer or earlier.",
-    "world": "World",
-    "planet": "Planet",
-    "branch": "Branch",
-    "rootBranch": "main line (root)",
-    "pickWorldOption": "Choose…",
-    "pickWorld": "Choose the world to import into first.",
-    "noPlanet": "This world has no planet to import into.",
-    "name": "World name",
-    "nameHelp": "Letters, digits, hyphens and underscores only, up to 64 characters; it is also the data folder name.",
-    "nameRequired": "Enter a name for the new world.",
-    "nameInvalid": "Use letters, digits, hyphens and underscores, starting with a letter or digit.",
-    "nameTaken": "A world named {{name}} already exists; choose another name.",
-    "template": "Template"
-  },
-  "template": {
-    "earthlike": "Earth-like planet (earthlike)",
-    "earthlikeHelp": "A rocky planet in the habitable zone of a G-type star, with an Earth-like atmosphere and rotation, ready for a climate run.",
-    "minimal": "Minimal world (minimal)",
-    "minimalHelp": "A bare starting point; you fill in the star and planet parameters yourself."
+    "rootBranch": "main line (root)"
   },
   "help": {
     "file": "Choose a 2:1 heightmap covering the whole planet, up to 4096 × 2048 pixels and 64 MiB. Use an equirectangular projection: the left and right edges are longitude −180° and +180°, and the top and bottom edges are the poles. Supported formats include 8-bit or 16-bit PNG, 16-bit TIFF, 32-bit float TIFF, and JPG (8-bit and lossy; the import report names the precision it costs).",
@@ -157,8 +132,7 @@
     "showAdvanced": "Advanced: height curve",
     "hideAdvanced": "Hide advanced settings",
     "confirm": "Confirm import",
-    "cancel": "Cancel",
-    "backHome": "← Back to home"
+    "cancel": "Cancel"
   },
   "error": {
     "notNumber": "Enter a number.",
@@ -171,14 +145,9 @@
     "previewFailed": "The preview could not be made.",
     "previewKeepsValues": "Everything you entered is kept. The preview retries when you change a value or choose another file.",
     "importFailed": "The import did not finish; the world was not changed.",
-    "templateNoPlanet": "Template {{template}} has no planet to import into.",
     "aspect": "This image is {{w}} × {{h}} pixels. Choose a whole-planet map exactly twice as wide as it is tall.",
     "dimensions": "This image exceeds {{w}} × {{h}} pixels. Downscale the global map while keeping its 2:1 aspect ratio.",
     "fileSize": "This file exceeds {{mib}} MiB. Downscale the image or export it with compression.",
     "unreadable": "The heightmap could not be read. Export a valid PNG, TIFF or JPG file and try again."
-  },
-  "static": {
-    "unavailable": "The static site does not import heightmaps into an existing world's map page; run dreamulator serve locally, or create a browser heightmap world from New World.",
-    "browse": "Open worlds"
   }
 }

@@ -200,6 +200,14 @@
         "greenhouse_warming_k": {
           "label": "Equivalent greenhouse warming",
           "help": "Equivalent greenhouse warming in kelvin. Fast climate calculates longwave forcing from atmospheric CO₂."
+        },
+        "water_coverage": {
+          "label": "Water coverage",
+          "help": "The remaining fraction sets the land target. Tectonics and the seed shape the coast."
+        },
+        "surface_pressure_atm": {
+          "label": "Surface pressure",
+          "help": "Climate calculations use this pressure in standard atmospheres together with the gas composition."
         }
       }
     },

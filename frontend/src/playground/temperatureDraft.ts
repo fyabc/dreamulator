@@ -25,6 +25,8 @@ export type TemperatureDraft = Omit<TemperatureOrigin, 'world'> & {
   grid: Blob
 }
 
+export const temperatureBounds = { tiltDeg: { minimum: 0, maximum: 90 }, rotationDays: { minimum: 0.01 } }
+
 export function isTemperatureParams(value: unknown): value is PlanetParams {
   if (!value || typeof value !== 'object') return false
   const params = value as PlanetParams
@@ -32,8 +34,8 @@ export function isTemperatureParams(value: unknown): value is PlanetParams {
     ? typeof params.variableLapse === 'boolean' : Number.isFinite(params[key as keyof PlanetParams]))
     && params.luminosity >= 0 && params.distanceAu >= 0.001
     && params.albedo >= 0 && params.albedo <= 1 && params.greenhouseK >= 0
-    && params.tiltDeg >= 0 && params.tiltDeg <= 90 && params.yearDays >= 0.1
-    && params.rotationDays >= 0.01 && params.elevMinM < params.elevMaxM
+    && params.tiltDeg >= temperatureBounds.tiltDeg.minimum && params.tiltDeg <= temperatureBounds.tiltDeg.maximum && params.yearDays >= 0.1
+    && params.rotationDays >= temperatureBounds.rotationDays.minimum && params.elevMinM < params.elevMaxM
 }
 
 type TrialMapView = { kind: 'map' | 'globe'; search: URLSearchParams }

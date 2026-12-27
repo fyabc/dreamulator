@@ -117,7 +117,7 @@
     "featuresTitle": "核心能力",
     "quickStartTitle": "快速开始",
     "step1Title": "创建世界",
-    "step1Desc": "选择模板（minimal / earthlike），设置随机种子",
+    "step1Desc": "选择模板并设置随机种子",
     "step2Title": "运行推演",
     "step2Desc": "生成地形/气候/生态数据",
     "step3Title": "可视化探索",

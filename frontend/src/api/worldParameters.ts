@@ -1,6 +1,19 @@
+import { gridRules } from '../projects/worldCreation'
+
 type ReadOnly = 'reference' | 'inherited' | 'fixed' | 'published' | 'unavailable'
 
-export const maxWorldGridCells = 200_000
+export const maxWorldGridCells = gridRules.max
+
+export interface TerrainPrecision {
+  mode: 'generated' | 'imported' | 'fixed'
+  exchange_width: number
+  exchange_height: number
+  truth_width: number
+  truth_height: number
+  truth_min_cells: number | null
+  exchange_error: string | null
+  truth_error: string | null
+}
 
 export interface PlanetValues {
   rotation_period_days: number
@@ -25,6 +38,8 @@ export interface WorldParameters {
   revision: string | null
   min_cells: number
   max_cells: number
+  precision?: TerrainPrecision | null
+  imported?: boolean
   planet: WorldPlanet | null
 }
 

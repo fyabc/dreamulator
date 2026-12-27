@@ -8,7 +8,7 @@
  * produce.  A failed preview or import keeps the file and every typed value.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import {
@@ -122,26 +122,16 @@ function sameMapping(a: ElevationMapping, b: ElevationMapping): boolean {
 }
 
 interface Props {
-  /** Existing map to import into; null for a world that does not exist yet. */
-  target: ElevationImportTarget | null
+  target: ElevationImportTarget
   /** Performs the write.  Throwing keeps the panel state and shows the message. */
   onConfirm: (file: File, mapping: ElevationMapping, notes: string) => Promise<ElevationImportResponse>
   onCancel: () => void
-  /** Extra inputs shown above the confirm button (e.g. the new world's name). */
-  confirmExtras?: ReactNode
-  /** When set, confirming is disabled and this reason is shown. */
-  confirmBlockedReason?: string | null
-  /** Called with the file name when the author picks a file. */
-  onFileChosen?: (fileName: string) => void
 }
 
 export default function ElevationImportPanel({
   target,
   onConfirm,
   onCancel,
-  confirmExtras,
-  confirmBlockedReason,
-  onFileChosen,
 }: Props) {
   const { t } = useTranslation('importer')
   const fileInput = useRef<HTMLInputElement>(null)
@@ -167,7 +157,7 @@ export default function ElevationImportPanel({
   if (preview) lastLevels.current = GREY_LEVELS[preview.source_format]
   const levels = preview ? GREY_LEVELS[preview.source_format] : lastLevels.current
   const parsed = useMemo(() => (draft ? parseDraft(draft, levels) : null), [draft, levels])
-  const targetKey = target ? `${target.world}/${target.planetId}/${target.branch ?? ''}` : ''
+  const targetKey = `${target.world}/${target.planetId}/${target.branch ?? ''}`
 
   // Object URL for showing the original image (browsers display PNG, not TIFF).
   useEffect(() => {
@@ -213,7 +203,6 @@ export default function ElevationImportPanel({
 
   const chooseFile = (f: File) => {
     setFile(f)
-    onFileChosen?.(f.name)
     previewFor.current = null
     setPreview(null)
     setGrid(null)
@@ -234,7 +223,7 @@ export default function ElevationImportPanel({
     previewFor.current.targetKey === targetKey &&
     sameMapping(preview.mapping, parsed.mapping)
   )
-  const canConfirm = !!file && previewMatchesDraft && !previewing && !previewError && !confirming && !confirmBlockedReason
+  const canConfirm = !!file && previewMatchesDraft && !previewing && !previewError && !confirming
 
   const confirm = async () => {
     if (!file || !parsed?.mapping) return
@@ -434,7 +423,6 @@ export default function ElevationImportPanel({
       {/* Step 4: confirm */}
       <section className="glass-panel p-4 space-y-3">
         <h2 className="text-sm font-semibold text-gray-200">{t('step.confirm')}</h2>
-        {confirmExtras}
         <label className="block text-sm text-gray-300">
           {t('field.notes')}
           <textarea
@@ -446,7 +434,6 @@ export default function ElevationImportPanel({
           />
         </label>
         <p className="text-xs text-gray-400">{t('help.confirm')}</p>
-        {confirmBlockedReason && <p className="text-xs text-amber-300" data-testid="confirm-blocked">{confirmBlockedReason}</p>}
         {file && !previewMatchesDraft && !previewError && <p className="text-xs text-gray-500">{t('status.waitPreview')}</p>}
         {confirmError && (
           <div className="rounded border border-red-700/40 bg-red-900/20 p-3 text-sm text-red-300" data-testid="confirm-error">

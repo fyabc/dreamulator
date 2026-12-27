@@ -37,7 +37,7 @@ export default function TemperatureTrialEntry({ world, branch, preferred }: {
       : <div className="text-sm">
         <p className="text-gray-400">{t(maps.isError ? 'error' : 'noElevation')}</p>
         {maps.isError ? <button type="button" className="min-h-11 text-neon-cyan hover:underline" onClick={() => void maps.refetch()}>{t('retry')}</button>
-          : <Link to={staticMode ? temperatureSamplesHelpPath : '/import'} className="inline-flex min-h-11 items-center text-neon-cyan hover:underline">{t(staticMode ? 'samples' : 'import')}</Link>}
+          : staticMode && <Link to={temperatureSamplesHelpPath} className="inline-flex min-h-11 items-center text-neon-cyan hover:underline">{t('samples')}</Link>}
       </div>}
   </section>
 }

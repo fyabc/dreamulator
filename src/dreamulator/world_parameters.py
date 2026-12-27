@@ -12,18 +12,25 @@ from typing import TYPE_CHECKING, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from dreamulator.build_precision import TerrainPrecision, terrain_precision
 from dreamulator.engine.geological import GeologicalEngine
 from dreamulator.engine.physical_inputs import load_planets
 from dreamulator.map.export import find_mesh_file
 from dreamulator.models.layers import Layer, get_layer_index
+from dreamulator.parameter_registry import (
+    ParameterSpec,
+    load_registry,
+    storage_values,
+    validate_parameter_value,
+)
+from dreamulator.world_creation import MAX_BUILD_CELLS, MIN_BUILD_CELLS, GridCells
 
 if TYPE_CHECKING:
     from ruamel.yaml import YAML
 
     from dreamulator.resolver import LayerResolver
+    from dreamulator.world_creation import WorldCreateRequest
 
-MIN_BUILD_CELLS = 100
-MAX_BUILD_CELLS = 200_000
 _FLAT_SECTIONS = ("planet", "terrain", "plates", "noise", "climate", "export")
 ReadOnlyReason = Literal["reference", "inherited", "fixed", "published", "unavailable"]
 
@@ -55,6 +62,7 @@ class WorldGrid(BaseModel):
     revision: str | None = None
     min_cells: int = MIN_BUILD_CELLS
     max_cells: int = MAX_BUILD_CELLS
+    precision: TerrainPrecision | None = None
 
 
 class WorldParameters(WorldGrid):
@@ -64,7 +72,7 @@ class WorldParameters(WorldGrid):
 class WorldGridUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    num_cells: int = Field(ge=MIN_BUILD_CELLS, le=MAX_BUILD_CELLS, strict=True)
+    num_cells: GridCells
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
@@ -127,6 +135,129 @@ def _authored_source(engine: GeologicalEngine) -> Path | None:
     return path
 
 
+def grid_precision(engine: GeologicalEngine, *, browser: bool = False) -> TerrainPrecision:
+    from dreamulator.map.elevation_input import SOURCE_MANIFEST, load_elevation_sources
+
+    config, _ = engine._load_terrain_config()
+    sources = load_elevation_sources(engine.find_input(SOURCE_MANIFEST))
+    return terrain_precision(
+        config, imported=engine._detect_planet_id() in sources, browser=browser
+    )
+
+
+def validate_build_grid(
+    resolver: LayerResolver, seed: int, *, browser: bool = False, allow_truth: bool = True
+) -> None:
+    if grid_inherited(resolver):
+        return
+    engine = grid_engine(resolver, seed)
+    cells, fixed = engine.preview_mesh_cells()
+    if not fixed and cells is not None:
+        grid_precision(engine, browser=browser).validate_grid(cells, allow_truth=allow_truth)
+
+
+def _starter_specs() -> dict[str, ParameterSpec]:
+    registry = load_registry()
+    return {
+        spec.id: spec
+        for spec in registry.parameters + registry.creation_only
+        if spec.type == "number"
+        and spec.storage.file == "layers/geological/input/planets.yaml"
+        and spec.storage.path[:2] == ["planets", "*"]
+    }
+
+
+def starter_defaults(engine: GeologicalEngine, *, land_override: bool) -> dict[str, float]:
+    """Only offer authored scalars of the first planet, as used by the terrain engine."""
+    source = engine.find_input("planets.yaml")
+    if source is None:
+        return {}
+    data = yaml.safe_load(source.read_text(encoding="utf-8"))
+    planets = data.get("planets") if isinstance(data, dict) else None
+    if not isinstance(planets, list) or not planets:
+        return {}
+    result: dict[str, float] = {}
+    for key, spec in _starter_specs().items():
+        if key == "planet.water_coverage" and land_override:
+            continue
+        matches = storage_values(planets[0], spec.storage.path[2:])
+        if matches and type(matches[0]) in (int, float):
+            validate_parameter_value(spec, matches[0])
+            result[key] = matches[0]
+    return result
+
+
+def validate_starter_values(defaults: dict[str, float], values: dict[str, float]) -> None:
+    specs = _starter_specs()
+    for key, value in values.items():
+        if key not in defaults or key not in specs:
+            raise ValueError(f"Parameter unavailable for this template: {key}")
+        validate_parameter_value(specs[key], value)
+
+
+def write_starter_values(
+    resolver: LayerResolver, defaults: dict[str, float], values: dict[str, float]
+) -> None:
+    validate_starter_values(defaults, values)
+    changes = {key: value for key, value in values.items() if value != defaults[key]}
+    if not changes:
+        return
+    specs = _starter_specs()
+    source, path, editor = _input_editor(resolver, specs[next(iter(changes))].storage.file)
+    data = editor.load(source.read_text(encoding="utf-8"))
+    for key, value in changes.items():
+        node = data["planets"][0]
+        *parents, leaf = specs[key].storage.path[2:]
+        for parent in parents:
+            node = node[parent]
+        if node[leaf] != defaults[key]:
+            raise ValueError(f"Template input changed for {key}")
+        node[leaf] = value
+    _save_input(source, path, editor, data)
+
+
+def configure_creation_grid(
+    resolver: LayerResolver, seed: int, request: WorldCreateRequest, default_cells: int
+) -> None:
+    """Use the same source selection and YAML editor as later parameter edits."""
+    from dreamulator.world_creation import HEIGHTMAP_CELLS
+
+    engine = grid_engine(resolver, seed)
+    settings = _read_world_grid(engine, inherited=False, reference=False, published=False)
+    precision = settings.precision
+    if precision is None or settings.num_cells is None:
+        raise ValueError("A new world needs a reproducible grid")
+    cells = request.resolve_cells(
+        HEIGHTMAP_CELLS if precision.mode == "imported" else default_cells
+    )
+    if type(cells) is not int or not MIN_BUILD_CELLS <= cells <= MAX_BUILD_CELLS:
+        raise ValueError("Template grid is outside the supported range")
+    precision.validate_grid(cells)
+    if cells != settings.num_cells:
+        write_world_grid(resolver, settings, cells)
+        if engine.preview_mesh_cells()[0] != cells:
+            raise ValueError("Grid override did not reach the active terrain configuration")
+
+
+def check_requested_build(
+    resolver: LayerResolver,
+    seed: int,
+    *,
+    only: str | None,
+    start: Layer | None,
+    allow_truth: bool = True,
+) -> None:
+    if start and get_layer_index(start) > get_layer_index(Layer.GEOLOGICAL):
+        return
+    if only is not None:
+        from dreamulator.engine import get_all_engines
+
+        target = next((engine for engine in get_all_engines() if engine.name == only), None)
+        if target is None or get_layer_index(target.layer) < get_layer_index(Layer.GEOLOGICAL):
+            return
+    validate_build_grid(resolver, seed, allow_truth=allow_truth)
+
+
 def _read_world_grid(
     engine: GeologicalEngine, *, inherited: bool, reference: bool, published: bool
 ) -> WorldGrid:
@@ -157,6 +288,7 @@ def _read_world_grid(
         source=source,
         read_only=reason,
         revision=revision,
+        precision=None if reuses_mesh or reference else grid_precision(engine),
     )
 
 
@@ -235,6 +367,10 @@ def _input_editor(resolver: LayerResolver, relative: str) -> tuple[Path, Path, Y
 
 
 def write_world_grid(resolver: LayerResolver, settings: WorldGrid, cells: int) -> None:
+    if type(cells) is not int or not MIN_BUILD_CELLS <= cells <= MAX_BUILD_CELLS:
+        raise ValueError("Invalid grid size")
+    if settings.precision:
+        settings.precision.validate_grid(cells)
     if settings.source is None or settings.read_only is not None:
         raise ValueError("The grid is read-only")
     source, path, editor = _input_editor(resolver, settings.source)

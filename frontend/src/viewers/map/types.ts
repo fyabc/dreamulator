@@ -25,6 +25,7 @@ export interface MapMetadata {
   /** Planet radius the map was built on, km (legacy maps may omit it). */
   radius_km?: number | null
   voronoi_seed: number | null
+  /** An imported heightmap has zero cells until its first mesh is built. */
   voronoi_num_cells: number
   pipeline_version?: string | null
   cloud_atlas?: { low_km: number; cirrus_km: number }

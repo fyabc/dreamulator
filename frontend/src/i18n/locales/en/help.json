@@ -272,7 +272,7 @@
       "intro": "Import your own heightmap, build a world, then choose a place to inspect or refine.",
       "first": {
         "action": "Import a global heightmap",
-        "description": "Choose a heightmap, check the elevation range, sea level, and preview, then save it to a world. If you do not have a heightmap, create a world from a template in the worlds list."
+        "description": "Choose a heightmap in New World, check the sea level and preview, then save the world. For an existing world without a map, import from its overview."
       },
       "second": {
         "action": "Open and build a world",
@@ -309,7 +309,7 @@
       "entries": [
         {
           "title": "Create a world",
-          "content": "`dreamulator init <name> --template earthlike`\n\nCreate a new world from a template. Available templates: `minimal` (minimal config), `earthlike` (Earth-like planet)."
+          "content": "Use `dreamulator templates` to see the available templates, plate algorithms and default grid sizes.\n\n`dreamulator init <name> --template earthlike`"
         },
         {
           "title": "Run the simulation",
@@ -342,7 +342,7 @@
       "entries": [
         {
           "title": "Create a world",
-          "content": "Click \"New World\" on the \"Worlds\" page. Pick a template (`minimal` or `earthlike`), set a name and a random seed. The seed determines every procedural result — same seed + same input = an identical world."
+          "content": "Choose New World and start from scratch. Compare plate algorithms and grid sizes, pick a template, then enter a name and seed. Saved worlds keep their own settings."
         },
         {
           "title": "World structure",
@@ -354,7 +354,7 @@
         },
         {
           "title": "Build & validate",
-          "content": "Select Build on a browser world's or local app's world page to run the simulation. Browser worlds run the astronomy, terrain, climate, ecology, and civilization pipeline in the browser (up to 200,000 grid cells) and save results in the current browser; the local app writes map products to `maps/<planet>/` and layer results to `layers/<layer>/derived/` in the world directory. When it finishes, open the map to view the generated terrain, climate, and other layers.\n\nCheck base settings checks the YAML input files. It does not run the simulation or verify the scientific accuracy of existing results."
+          "content": "The Earth-like template offers ocean, land and seasonal presets. Adjust individual values after choosing a preset. Advanced settings include pressure, substellar longitude at epoch, albedo and greenhouse warming.\n\nWhen creating a world, choose Draft (50,000 cells), Standard (200,000 cells), or a custom grid. Grid size controls simulation sampling. Browser builds skip global 8K elevation. Local builds follow the terrain settings. Imported heightmaps keep their pixel dimensions.\n\nSelect Build on a browser world's or local app's world page to run the simulation. Browser worlds run the astronomy, terrain, climate, ecology, and civilization pipeline in the browser (up to 200,000 grid cells) and save results in the current browser; the local app writes map products to `maps/<planet>/` and layer results to `layers/<layer>/derived/` in the world directory. When it finishes, open the map to view the generated terrain, climate, and other layers.\n\nCheck base settings checks the YAML input files. It does not run the simulation or verify the scientific accuracy of existing results."
         }
       ]
     },

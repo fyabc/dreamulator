@@ -43,6 +43,70 @@ def export_static() -> Any:
     return module
 
 
+def test_template_discovery_across_cli_api_and_static(
+    export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+    from typer.testing import CliRunner
+
+    from dreamulator import world_manager
+    from dreamulator.api import app as api
+    from dreamulator.api_routes import worlds
+    from dreamulator.cli import app
+
+    source = world_manager._templates_dir()
+    templates = tmp_path / "templates"
+    for name in ("earthlike", "minimal"):
+        shutil.copytree(source / name, templates / name)
+    third = templates / "island"
+    shutil.copytree(source / "minimal", third)
+    terrain = "layers/geological/input/terrain_config.yaml"
+    (third / terrain).write_text("terrain:\n  num_nodes: 45678\n", encoding="utf-8")
+    local = templates / "local"
+    shutil.copytree(source / "minimal", local)
+    with (local / "template.yaml").open("a", encoding="utf-8") as file:
+        file.write("\nstarter: false\n")
+    monkeypatch.setattr(world_manager, "_templates_dir", lambda: templates)
+    monkeypatch.setattr(export_static, "_templates_dir", lambda: templates)
+    manager = world_manager.WorldManager(tmp_path / "worlds")
+    monkeypatch.setattr(worlds, "_manager", manager)
+    monkeypatch.setenv("DREAMULATOR_DATA_DIR", str(manager.worlds_dir))
+    runner = CliRunner()
+    listing = runner.invoke(app, ["templates"])
+    assert listing.exit_code == 0
+    assert "island" in listing.output and "local" in listing.output
+    result = runner.invoke(app, ["init", "cli-test", "--template", "island", "--seed", "42"])
+    assert result.exit_code == 0, result.output
+
+    client = TestClient(api)
+    registry = client.get("/api/templates").json()
+    assert [item["id"] for item in registry] == ["earthlike", "island", "minimal"]
+    assert registry[1]["num_nodes"] == 45678
+    settings = {"name": "api-test", "title": "Island", "template": "island", "seed": 42}
+    for invalid in ("../minimal", "local", "unknown"):
+        response = client.post("/api/worlds", json={**settings, "template": invalid})
+        assert response.status_code in (404, 422)
+        assert not (manager.worlds_dir / "api-test").exists()
+    assert client.post("/api/worlds", json=settings).status_code == 201
+    export_static._export_starter_templates(tmp_path)
+    data = json.loads((tmp_path / "starter-templates.json").read_text(encoding="utf-8"))
+    assert [v["info"] for v in data.values()] == registry
+    assert "local" not in data
+    assert data["earthlike"]["info"]["plate_algorithm"] == "material"
+    assert data["earthlike"]["info"]["parameter_defaults"]["planet.water_coverage"] == 0.708
+    assert data["earthlike"]["info"]["presets"]["land"]["values"]["planet.water_coverage"] == 0.5
+    assert "plate_algorithm: material" in data["earthlike"]["inputs"][terrain]
+    for name in ("api-test", "cli-test"):
+        world = manager.world_dir(name)
+        assert not (world / "template.yaml").exists()
+        for path, contents in data["island"]["inputs"].items():
+            assert (world / path).read_text(encoding="utf-8") == contents
+
+    (third / "template.yaml").write_text("order: invalid\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="order"):
+        manager.list_templates()
+
+
 def test_interrupted_water_export_preserves_previous_pair(
     export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

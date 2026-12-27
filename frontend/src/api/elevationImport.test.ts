@@ -7,7 +7,6 @@ import {
   decodePreviewGrid,
   mappingFormFields,
   pixelLatLon,
-  suggestWorldName,
   type ElevationMapping,
 } from './elevationImport'
 
@@ -61,11 +60,6 @@ describe('elevation import helpers', () => {
     expect(pixelLatLon(3, 1, 4, 2)).toEqual([-45, 135])
   })
 
-  it('suggests a safe world name that is not taken', () => {
-    expect(suggestWorldName('My Map (v2).png')).toBe('My-Map-v2')
-    expect(suggestWorldName('地图.tif')).toBe('my-world')
-    expect(suggestWorldName('sample.png', ['sample', 'sample-2'])).toBe('sample-3')
-  })
 })
 
 describe('elevation import client', () => {

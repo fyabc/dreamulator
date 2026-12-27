@@ -84,7 +84,10 @@ def _geo_build(world: Path, branch: str | None = None):
 def test_import_build_and_deleted_products_reconstruct_from_input(imported_world) -> None:
     world, client = imported_world
     _upload(client)
+    meta_url = "/api/worlds/import-test/maps/planet_gaia/meta"
+    assert client.get(meta_url).json()["voronoi_num_cells"] == 0
     result = _geo_build(world)
+    assert client.get(meta_url).json()["voronoi_num_cells"] == 256
     assert result.metadata["elevation_source"] == "imported"
     assert result.metadata["radius_km"] == pytest.approx(6371 * 0.5)
     mesh_path = find_mesh_file(world / "maps" / "planet_gaia")

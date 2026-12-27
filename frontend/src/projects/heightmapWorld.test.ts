@@ -269,7 +269,8 @@ describe('heightmap world snapshots', () => {
       expect(JSON.parse(result).fingerprint).toBe(world.temperature?.fingerprint)
       const built = cli('build', world.id)
       expect(built.status, built.stderr + built.stdout).toBe(0)
-      expect((await readFile(join(worldDir, 'maps/planet_terra/cvt_mesh.msgpack.gz'))).length).toBeGreaterThan(0)
+      const mesh = await readFile(join(worldDir, 'maps/planet_terra/mesh/cvt_mesh.msgpack.gz'))
+      expect(mesh.length).toBeGreaterThan(0)
       expect(await readFile(resultPath, 'utf8')).toBe(result)
     } finally { await rm(root, { recursive: true, force: true }) }
   }, 120_000)

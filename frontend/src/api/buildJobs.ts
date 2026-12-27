@@ -26,6 +26,7 @@ export interface BuildPlan {
   start_layer: string | null
   recompute: string[]
   climate_build?: ClimateBuildChoice | null
+  terrain_error?: string | null
 }
 
 export interface ClimateBuildChoice {

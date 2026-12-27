@@ -1,0 +1,17 @@
+order: 10
+title:
+  zh: 类地行星
+  en: Earth-like planet
+description:
+  zh: 从与地球相近的轨道、自转和大气开始。构建时，种子决定大陆和海洋的分布。
+  en: Start with an Earth-like orbit, rotation and atmosphere. Your seed shapes the continents and oceans when you build.
+presets:
+  ocean:
+    title: {zh: 多海, en: More ocean}
+    values: {planet.water_coverage: 0.85}
+  land:
+    title: {zh: 多陆, en: More land}
+    values: {planet.water_coverage: 0.5}
+  seasons:
+    title: {zh: 强季节, en: Strong seasons}
+    values: {planet.axial_tilt_deg: 40.0}

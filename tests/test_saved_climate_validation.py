@@ -64,7 +64,13 @@ def test_validation_scores_saved_model_without_rebuilding(tmp_path, monkeypatch,
 
 
 def test_unbuilt_climate_branch_and_earth_reference_require_a_saved_model(tmp_path) -> None:
-    world = WorldManager(tmp_path).create_world("earth", seed=42, template="earthlike")
+    # A pre-existing reference world can be read even though new worlds cannot claim its ID.
+    fixture = WorldManager(tmp_path).create_world("reference", seed=42)
+    world = fixture.rename(tmp_path / "earth")
+    root = world / "world.yaml"
+    root.write_text(
+        root.read_text(encoding="utf-8").replace("name: reference", "name: earth"), encoding="utf-8"
+    )
     _model_map(world, 15)
     _branch(world, "unbuilt", "climate")
     reference = run_validation("earth", "planet_gaia", data_dir=str(tmp_path))

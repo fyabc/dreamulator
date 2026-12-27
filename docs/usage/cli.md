@@ -9,10 +9,43 @@
 ### 创建世界
 
 ```bash
-dreamulator init <name> --template earthlike
+dreamulator templates
+dreamulator init myworld --title "群星之间" --seed 42
+dreamulator init another-world --template minimal
+dreamulator init sketch --quality draft
+dreamulator init archipelago --preset ocean --parameters '{"planet.axial_tilt_deg":40}' --seed 42
+dreamulator init custom --cells 75000
+dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 ```
 
-从模板创建新世界。可选模板：`minimal`（最小）、`earthlike`（类地）。
+用 `dreamulator templates` 查看模板标识、默认选项、板块算法和网格数。命令行、API 和网页默认使用 `earthlike`（类地行星）。需要最简世界时请显式指定 `--template minimal`。重新构建沿用已有世界的输入。
+
+- 第一个参数是世界 ID，也用作目录名。新 ID 最多 48 个字符，以小写英文字母或数字开头，后续还可包含短横线和下划线。`earth` 和 Windows 设备名（如 `con`、`nul`、`com1`）保留。
+- `--title` 指定显示名，可使用中文。省略时采用 ID。去掉首尾空白后须有 1 到 120 个 Unicode 码点。
+- `--seed` 接受 0 到 2147483647 的整数，省略时随机生成。指定 0 会保留该值。复现世界还需要使用相同的模板输入和引擎版本。
+- `--preset` 选择模板提供的预设。类地行星的 `ocean` 将水面覆盖率设为 0.85，`land` 设为 0.5，`seasons` 将轴倾角设为 40°。海陆比例是生成目标，海岸形状由地形推演决定。
+- `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）和 `planet.greenhouse_warming_k`（K）。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
+- `--quality draft` 选择 5 万格，`--quality standard` 选择 20 万格。也可以单独用 `--cells` 指定 100 到 200000 之间的整数。两项互斥。省略时使用模板的默认网格，类地行星为 20 万格，最简世界为 10 万格。
+- `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 20 万格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。
+
+网格单元数控制推演采样密度。两个内置模板在本机生成地形时，达到 10 万格便会额外生成 8192 × 4096 像素的全球高程。使用 `dreamulator build myworld --no-truth` 可单次跳过这一步。浏览器构建也跳过这一步。导入的高度图保留原始像素尺寸。
+
+### 检查已有世界的升级选项
+
+`check-upgrade` 读取指定世界的输入。用 `--template` 选择参照，不根据世界名称或种子猜测来源。加 `--branch` 可以检查分支继承后的输入。报告中的 `current` 和 `target` 分别列出当前值与模板值，`missing` 列出可补的角度，`options` 列出可在副本中试算的项目，`impact` 说明重建影响。
+
+```bash
+dreamulator check-upgrade demo --template earthlike
+dreamulator check-upgrade demo --template earthlike --plates --copy-to demo-trial
+dreamulator build demo-trial
+```
+
+第一条命令只读。第二条用新 ID 创建副本，保留种子和当前生效的各层输入，不复制分支树或构建结果。副本 ID 已存在时命令会停止。第三条才开始构建。
+
+- `--plates` 在适用时将 `cortial2019` 换成 `material`，保留网格和其余地质输入。从地质层开始的结果需要重算，海岸、气候、生态、城市位置以及已有镜头看到的景观都可能改变。导入高程、地理锚点、演化模式或少于四块板块的配置不提供这个选项。
+- `--orientation` 从模板补齐未填的自转轴黄经和纪元本初子午线相位，保留已有角度。需要从天文层重建。同步自转天体的天空朝向由轨道决定，不套用类地行星的角度。
+
+两个选项可以同时使用，都必须指定 `--copy-to`。本机网页调用 `GET /api/worlds/{world_name}/upgrade?template=earthlike` 检查。创建副本时向同一路径发送 POST，正文包含新 ID `name`、参照 `template`、检查结果中的 `revision` 和勾选的 `options`。分支名通过查询参数 `branch` 传入。检查后相关输入变化时，需重新核对。
 
 ### 查看世界
 
