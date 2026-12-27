@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { Link, useLocation, useMatch } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
+import { routePlanetId, worldMapPath } from '../projects/worldRoutes'
+import { useCityCatalog } from '../api/useCityCatalog'
 import { api } from '../api/client'
 import AtlasIcon, { type AtlasIconName } from './AtlasIcon'
 import VersionStamp from './VersionStamp'
@@ -109,9 +111,7 @@ export default function Sidebar({
   const browserHasMap = Boolean(browserMapPlanet)
   const browserHasAstronomy = Boolean(browserWorld &&
     (browserWorld.build || hasProjectHeightmap(browserWorld)))
-  const browserMapPath = browserMapPlanet
-    ? `${worldPath}/map/${encodeURIComponent(browserMapPlanet)}`
-    : null
+  const cities = useCityCatalog(browserWorld ? undefined : scope?.id, scope?.branch)
   const regionParams = new URLSearchParams()
   if (scope) {
     regionParams.set('world', scope.id)
@@ -126,8 +126,10 @@ export default function Sidebar({
   // The local 3D entry stays in the sidebar on every world page, not only on
   // the region map: the planet comes from the address, the open map route, or
   // the world's first planet when neither carries one.
-  const routePlanet = useMatch('/worlds/:worldName/:view/:planetId?')?.params.planetId
-  const addressPlanet = search.get('planet') ?? routePlanet ?? null
+  const route = useMatch('/worlds/:worldName/:view/:key?')?.params
+  const cityKey = route?.view === 'city' ? route.key ?? search.get('city') : null
+  const cityPlanet = cityKey ? cities.data?.cities.find(item => item.settlement_key === cityKey)?.planet : null
+  const addressPlanet = routePlanetId(route?.view, route?.key) || cityPlanet || search.get('planet')
   const fallbackPlanets = useQuery({
     queryKey: ['planets', scope?.id, scope?.branch],
     queryFn: () => api.getPlanets(scope!.id, scope!.branch),
@@ -154,18 +156,18 @@ export default function Sidebar({
       path: `${worldPath}/viewer3d${branchQuery}`, label: t('nav.viewer3d'), icon: 'system' as const,
     }] : []),
     ...(scope.browserWorld
-      ? browserHasMap && browserMapPath ? [{
-        path: browserMapPath, label: t('nav.map'), icon: 'globe' as const, matchMap: true,
+      ? browserHasMap ? [{
+        path: worldMapPath(scope.id, browserMapPlanet), label: t('nav.map'), icon: 'globe' as const, matchMap: true,
       }] : []
       : [{
-        path: `${worldPath}/globe${mapQuery}`,
+        path: worldMapPath(scope.id) + mapQuery,
         label: t('nav.map'), icon: 'globe' as const, matchMap: true,
       }]),
     ...(!scope.browserWorld || browserHasMap ? [{
       path: `/packs?${regionParams.toString()}`,
       label: t('nav.regionMap'), icon: 'layers' as const,
     }] : []),
-    ...(scope && !scope.browserWorld ? [{
+    ...(!scope.browserWorld && (cities.isError || cities.data?.cities.length) ? [{
       path: `${worldPath}/city${branchQuery}`,
       label: t('nav.city'), icon: 'city' as const, matchPrefix: true,
     }] : []),

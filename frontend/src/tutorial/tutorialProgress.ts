@@ -151,7 +151,7 @@ function topicGuideForRoute(
   const index = found >= 0 ? found : 0
   const target = definition.steps[index]
   // Keep the chosen projection when following the map tutorial.
-  const step = tour === 'layers' && pathname === target.path.replace('/map/', '/globe/')
+  const step = target.path.includes('/globe/') && pathname === target.path.replace('/globe/', '/map/')
     ? { ...target, path: pathname } : target
   return {
     tour,
@@ -172,7 +172,8 @@ export function guideForRoute(progress: TutorialProgress, pathname: string, sear
   const route = scope(progress, pathname, search)
   const browser = progress.flow === 'browser'
   const world = `/worlds/${encodeURIComponent(progress.world ?? '')}`
-  const map = `${world}/map/${progress.planet ?? 'planet_terra'}`
+  const projection = route.map && pathname.startsWith(world + '/map/') ? 'map' : 'globe'
+  const map = `${world}/${projection}/${progress.planet ?? 'planet_terra'}`
   const mapParams = new URLSearchParams({ layer: 'temperature' })
   if (progress.branch) mapParams.set('branch', progress.branch)
   if (progress.step === 'climate') mapParams.set('trial', 'climate')

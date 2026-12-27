@@ -1,3 +1,4 @@
+import { worldMapPath } from '../projects/worldRoutes'
 import type { CVTMesh, MapMetadata } from '../viewers/map/types'
 import type { MonthlyClimateData } from './monthlyClimate'
 import type { YearlyClimateData } from './yearlyClimate'
@@ -94,5 +95,5 @@ export const climateInputKey = (world: string) => ['climate-input', world] as co
 export function savedClimateMapPath(world: string, result: SavedClimateTrial) {
   const search = new URLSearchParams({ climateResult: result.id })
   if (result.branch) search.set('branch', result.branch)
-  return `/worlds/${encodeURIComponent(world)}/map/${encodeURIComponent(result.planet)}?${search}`
+  return `${worldMapPath(world, result.planet)}?${search}`
 }

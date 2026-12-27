@@ -1,11 +1,10 @@
 /** World overview entry cards for generated city plans. */
 
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import './worldOverview.css'
 import AtlasIcon from '../AtlasIcon'
-import { api } from '../../api/client'
+import { useCityCatalog } from '../../api/useCityCatalog'
 import { cityDisplayName, type CityCatalogEntry } from '../../api/city'
 
 function formatNumber(value: number | null | undefined, digits = 0): string {
@@ -15,12 +14,7 @@ function formatNumber(value: number | null | undefined, digits = 0): string {
 
 export default function WorldCityEntry({ world, branch }: { world: string; branch: string | null }) {
   const { t } = useTranslation('worlds')
-  const query = useQuery({
-    queryKey: ['cities', world, branch ?? ''],
-    queryFn: () => api.getCities(world, branch),
-    retry: false,
-    staleTime: 60_000,
-  })
+  const query = useCityCatalog(world, branch)
   const cities = query.data?.cities ?? []
   if (query.isPending || cities.length === 0) return null
   const branchQuery = branch ? `?branch=${encodeURIComponent(branch)}` : ''

@@ -7,6 +7,7 @@
  * local sky/time, and deep links into the map, region-pack and sky viewers.
  * Hidden by default; mounted only while the top-bar toggle is open.
  */
+import { worldMapPath } from '../../projects/worldRoutes'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -143,7 +144,7 @@ export default function ExplorePlaceInfoPanel({
   const mapSearch = new URLSearchParams()
   mapSearch.set(REGION_WINDOW_PARAM, regionWindow)
   if (branch) mapSearch.set('branch', branch)
-  const mapLink = `/worlds/${encodeURIComponent(world)}/map/${encodeURIComponent(planet)}?${mapSearch.toString()}`
+  const mapLink = `${worldMapPath(world, planet)}?${mapSearch.toString()}`
 
   const packSearch = new URLSearchParams()
   packSearch.set('world', world)

@@ -13,6 +13,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
+import { useCityCatalog } from '../api/useCityCatalog'
 import type { CityCatalogEntry } from '../api/city'
 import { selectExplorerCity } from '../viewers/explore/exploreCitySelection'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
@@ -41,15 +42,9 @@ export default function ExplorePage() {
   const { world, planet: routePlanet } = resolveExploreTarget(route, search)
   const branch = search.get('branch') || null
   const cityKey = search.get('city') || undefined
-  const citiesQuery = useQuery({
-    queryKey: ['cities', world, branch ?? ''],
-    queryFn: () => api.getCities(world, branch),
-    enabled: Boolean(world),
-    retry: false,
-    staleTime: 60_000,
-  })
+  const citiesQuery = useCityCatalog(world, branch)
   const cityEntry = cityKey ? citiesQuery.data?.cities.find(entry => entry.settlement_key === cityKey) : undefined
-  const compatibleEntry = !cityEntry?.planet || !routePlanet || cityEntry.planet === routePlanet
+  const compatibleEntry = !!cityEntry && (!cityEntry.planet || !routePlanet || cityEntry.planet === routePlanet)
   const planet = routePlanet || cityEntry?.planet || ''
   const climateResult = search.get('climateResult') || undefined
   const radiusKm = Number(search.get('radius')) || 6371
@@ -74,9 +69,8 @@ export default function ExplorePage() {
   const spanKmY = legacy ? windowSpanY(legacy) : spanKm
 
 
-  // Short city links may need the catalog for their initial pose. A full
-  // link from the city page can start loading the plan in parallel.
-  if (cityKey && citiesQuery.isLoading && (!planet || entryLat === undefined || entryLon === undefined)) {
+  // Validate old street links before requesting a plan or choosing a street-level pose.
+  if (cityKey && citiesQuery.isPending && world) {
     return <div role="status">{t('city.loading')}</div>
   }
   if (!world || !planet) {

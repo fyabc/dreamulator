@@ -1,3 +1,4 @@
+import { worldOverviewPath } from './worldRoutes'
 import { heightmapPlanet } from './heightmapWorld'
 import { assertProjectCapacity, elevationSource as elevationSourceOf, hasProjectHeightmap, makeElevationResult,
   makeElevationSource, projectBytes, type ElevationFrame, type LocalProject,
@@ -10,7 +11,7 @@ import type { ElevationRaster } from '../viewers/packs/elevationRaster'
 const storeName = 'projects'
 export const projectsKey = ['browser-projects'] as const
 export const projectKey = (id: string) => [...projectsKey, id]
-export const worldOverviewPath = (id: string) => `/worlds/${encodeURIComponent(id)}`
+export { worldOverviewPath }
 export const worldDataPath = (id: string, branch?: string | null) =>
   `${worldOverviewPath(id)}?tab=data${branch ? `&branch=${encodeURIComponent(branch)}` : ''}`
 

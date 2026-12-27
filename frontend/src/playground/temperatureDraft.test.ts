@@ -5,13 +5,13 @@ const origin = { ...temperatureSampleOrigins.earth, branch: 'climate-dev' }
 
 describe('climate experiment navigation', () => {
   it('opens the Earth and demo samples on their respective main-world maps', () => {
-    expect(temperatureTrialMapPath(temperatureSampleOrigins.earth)).toBe('/worlds/earth/map/planet_earth?trial=climate')
-    expect(temperatureTrialMapPath(temperatureSampleOrigins.demo)).toBe('/worlds/demo/map/satellite_demo?trial=climate')
+    expect(temperatureTrialMapPath(temperatureSampleOrigins.earth)).toBe('/worlds/earth/globe/planet_earth?trial=climate')
+    expect(temperatureTrialMapPath(temperatureSampleOrigins.demo)).toBe('/worlds/demo/globe/satellite_demo?trial=climate')
   })
 
-  it('opens the 2D map with the lab expanded on the originating branch', () => {
-    expect(temperatureTrialMapPath(origin)).toBe('/worlds/earth/map/planet_earth?trial=climate&branch=climate-dev')
-    expect(temperatureTrialMapPath(origin, 'saved-id')).toBe('/worlds/earth/map/planet_earth?trial=climate&branch=climate-dev&draft=saved-id')
+  it('opens the globe with the lab expanded on the originating branch', () => {
+    expect(temperatureTrialMapPath(origin)).toBe('/worlds/earth/globe/planet_earth?trial=climate&branch=climate-dev')
+    expect(temperatureTrialMapPath(origin, 'saved-id')).toBe('/worlds/earth/globe/planet_earth?trial=climate&branch=climate-dev&draft=saved-id')
   })
 
   it.each(['map', 'globe'] as const)('redirects an old draft link to the same %s view and selection', kind => {

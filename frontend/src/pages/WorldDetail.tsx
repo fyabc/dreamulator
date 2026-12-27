@@ -1,3 +1,4 @@
+import { worldMapPath } from '../projects/worldRoutes'
 import { useParams, Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
@@ -20,7 +21,7 @@ import WorldHeightmapImport from '../components/world/WorldHeightmapImport'
 import TemperatureTrialEntry from '../components/world/TemperatureTrialEntry'
 import WorldBuildPanel from '../components/world/WorldBuildPanel'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
-import { getProject, projectKey, projectRegionPath, worldOverviewPath } from '../projects/projectStore'
+import { getProject, projectKey, projectRegionPath } from '../projects/projectStore'
 import { creationRules } from '../projects/worldCreation'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import { heightmapMapPath, latestHeightmapClimate } from '../projects/heightmapWorld'
@@ -211,12 +212,11 @@ export default function WorldDetail() {
   const waiting = isLoading || (staticMode && !!worldName && browserWorld.isPending)
   const offlineData = staticMode && !!error && browserWorld.data?.published === true
   const builtPlanet = Object.keys(localWorld?.build?.maps ?? {})[0]
-  const localMap = localWorld && builtPlanet ? `${worldOverviewPath(localWorld.id)}/map/${encodeURIComponent(builtPlanet)}`
+  const localMap = localWorld && builtPlanet ? worldMapPath(localWorld.id, builtPlanet)
     : localWorld && hasProjectHeightmap(localWorld) ? heightmapMapPath(localWorld.id) : null
   const firstMappedPlanet = overviewMaps.data?.[0]
-  const map = localMap ?? (worldName && firstMappedPlanet ? `${worldOverviewPath(worldName)}/map${guideMap
-    ? `/${encodeURIComponent(firstMappedPlanet)}`
-    : selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}` : null)
+  const map = localMap ?? (worldName && firstMappedPlanet ? worldMapPath(worldName, guideMap ? firstMappedPlanet : null)
+    + (selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : '') : null)
   const showBuild = activeTab === 'overview'
   const snapshot = localOverview.data
   const title = localWorld?.name ?? (nativeStarter ? world.metadata.description : worldName) ?? ''

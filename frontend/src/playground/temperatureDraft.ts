@@ -56,7 +56,7 @@ export function temperatureTrialMapPath({ world, planet, branch }: TemperatureOr
   search.set('trial', 'climate')
   if (branch) search.set('branch', branch)
   if (draft) search.set('draft', draft)
-  return `/worlds/${encodeURIComponent(world)}/${view?.kind ?? 'map'}/${encodeURIComponent(planet)}?${search}`
+  return `/worlds/${encodeURIComponent(world)}/${view?.kind ?? 'globe'}/${encodeURIComponent(planet)}?${search}`
 }
 
 export function legacyTemperatureTrialDestination(search: URLSearchParams) {

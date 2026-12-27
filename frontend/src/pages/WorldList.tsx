@@ -1,3 +1,4 @@
+import { worldMapPath } from '../projects/worldRoutes'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
@@ -68,7 +69,7 @@ function WorldBranches({ world, panelId, readOnly, busy, remove }: {
             {branch.description && <p title={branch.description} className="truncate text-sm text-gray-400">{branch.description}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:max-w-[50%] sm:justify-end">
-            <Link to={`${overview}/map?${search}`} className={linkClass}>{t('action.openWorldMap')}</Link>
+            <Link to={`${worldMapPath(world)}?${search}`} className={linkClass}>{t('action.openWorldMap')}</Link>
             <Link to={`${overview}?${search}`} className={linkClass}>{t('action.worldOverview')}</Link>
             {!readOnly && (hasChildren
               ? <span className="px-3 text-xs text-gray-400">{t('branches.hasChildren')}</span>
@@ -116,9 +117,9 @@ export default function WorldList() {
   const offline = projects.data?.filter(project => project.published && !publishedIds.has(project.id.toLowerCase())) ?? []
   const entries = [
     ...local.map(project => ({ id: project.id, name: project.name, source: 'browser' as const,
-      map: project.mapPlanet ? `${worldOverviewPath(project.id)}/map/${encodeURIComponent(project.mapPlanet)}`
+      map: project.mapPlanet ? worldMapPath(project.id, project.mapPlanet)
         : project.hasMap ? heightmapMapPath(project.id) : null })),
-    ...published.map(id => ({ id, name: id, source: 'catalog' as const, map: `${worldOverviewPath(id)}/map` })),
+    ...published.map(id => ({ id, name: id, source: 'catalog' as const, map: worldMapPath(id) })),
     ...(!catalog.isPending ? offline.map(project => ({ id: project.id, name: project.name,
       source: 'offline' as const, map: null })) : []),
   ]

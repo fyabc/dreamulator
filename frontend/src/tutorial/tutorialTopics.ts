@@ -23,7 +23,7 @@ export interface TopicTourDef {
   steps: readonly TopicStepDef[]
 }
 
-const demoMap = '/worlds/demo/map/satellite_demo'
+const demoMap = '/worlds/demo/globe/satellite_demo'
 const demoSettlement = '124018'
 const demoRegionQuery = { world: 'demo', planet: 'satellite_demo', window: '0,0,60' } as const
 

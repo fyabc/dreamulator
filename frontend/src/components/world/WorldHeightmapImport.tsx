@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { ImportedState } from '../../api/elevationImport'
-import { worldOverviewPath } from '../../projects/projectStore'
+import { worldMapPath } from '../../projects/worldRoutes'
 import ImportElevationButton from '../map/ImportElevationButton'
 
 const geologicalOwners = new Set(['physics', 'chemistry', 'astronomy', 'geological'])
@@ -33,7 +33,7 @@ export default function WorldHeightmapImport({ world, branch, planets }: {
         }
         const query = branch ? '?' + new URLSearchParams({ branch }) : ''
         const state: ImportedState = { imported: { world, result } }
-        navigate(`${worldOverviewPath(world)}/map/${encodeURIComponent(planet)}${query}`, { state })
+        navigate(`${worldMapPath(world, planet)}${query}`, { state })
       }} />
   </>
 }

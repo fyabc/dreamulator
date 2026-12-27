@@ -5,8 +5,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
+import { useCityCatalog } from '../api/useCityCatalog'
 import { CityPlanCards } from '../components/world/WorldCityEntry'
-import { worldOverviewPath } from '../projects/projectStore'
+import { worldMapPath, worldOverviewPath } from '../projects/worldRoutes'
 import { isStaticMode } from '../api/mode'
 import AtlasIcon from '../components/AtlasIcon'
 import WebGLView from '../components/WebGLView'
@@ -81,24 +82,25 @@ export default function CityViewerPage() {
   const world = route.worldName ?? search.get('world') ?? ''
   const branch = search.get('branch') || null
   const selectedKey = route.settlementKey || search.get('city') || ''
-  const catalog = useQuery({
-    queryKey: ['cities', world, branch ?? ''],
-    queryFn: () => api.getCities(world, branch),
-    enabled: Boolean(world),
-    networkMode: 'always',
-    retry: false,
-    staleTime: 60_000,
-  })
+  const catalog = useCityCatalog(world, branch)
   const entries = catalog.data?.cities ?? []
+  const listed = entries.some(entry => entry.settlement_key === selectedKey)
   const planQuery = useQuery({
     queryKey: ['cityPlan', world, selectedKey, branch ?? ''],
     queryFn: () => api.getCityPlan(world, selectedKey, branch),
-    enabled: Boolean(world && selectedKey),
+    enabled: Boolean(world && selectedKey && listed),
     networkMode: 'always',
     retry: false,
     staleTime: 60_000,
   })
-  const plan = planQuery.data ?? null
+  const plan = listed ? planQuery.data : null
+  const maps = useQuery({
+    queryKey: ['mapPlanets', world, branch],
+    queryFn: () => api.listMapPlanets(world, branch),
+    enabled: Boolean(world && !catalog.isPending && !listed && !entries.length),
+    retry: false,
+    staleTime: 60_000,
+  })
   const [view, setView] = useState<'2d' | '3d'>('2d')
   const [layers, setLayers] = useState<CityLayerVisibility>(DEFAULT_CITY_LAYERS)
   const [resetToken, setResetToken] = useState(0)
@@ -122,17 +124,22 @@ export default function CityViewerPage() {
 
   const retryCatalog = () => { void catalog.refetch() }
   if (!plan) {
-    const loading = catalog.isPending || planQuery.isFetching || (!selectedKey && catalog.isFetching)
+    const loading = catalog.isPending || (listed && planQuery.isFetching) || (!selectedKey && catalog.isFetching)
     const choices = entries.filter(entry => entry.settlement_key !== selectedKey)
-    const listed = choices.length < entries.length
-    const failed = planQuery.isError || catalog.isError
+    const failed = (listed && planQuery.isError) || catalog.isError
     const hint = failed ? 'city.retryHint' : listed ? 'city.listedHint'
       : choices.length ? 'city.otherHint' : isStaticMode() ? 'city.staticHint' : 'city.missingHint'
     const retry = () => {
       if (catalog.isError || listed) retryCatalog()
-      if (selectedKey) void planQuery.refetch()
+      if (listed) void planQuery.refetch()
     }
-    const overview = worldOverviewPath(world) + (branch ? `?${new URLSearchParams({ branch })}` : '')
+    const suffix = branch ? `?${new URLSearchParams({ branch })}` : ''
+    const overview = worldOverviewPath(world) + suffix
+    const mapSearch = new URLSearchParams(suffix)
+    mapSearch.set('layer', 'settlements')
+    if (selectedKey) mapSearch.set('settlement', selectedKey)
+    const planets = maps.data ?? []
+    const planet = planets.find(id => id === search.get('planet')) ?? planets[0]
     return (
       <div className="world-detail" data-testid="city-viewer-page">
         <div className="world-detail-content">
@@ -149,13 +156,20 @@ export default function CityViewerPage() {
               {(selectedKey || failed || !entries.length) && (
                 <section className="overview-panel space-y-2 [overflow-wrap:anywhere]" role={failed ? 'alert' : 'status'}>
                   <h2 className="text-lg font-semibold">
-                    {selectedKey ? t(planQuery.isError ? 'city.planError' : 'city.missingTitle', { key: selectedKey })
+                    {selectedKey ? t(failed ? 'city.planError' : 'city.missingTitle', { key: selectedKey })
                       : t(failed ? 'city.catalogError' : 'city.emptyTitle')}
                   </h2>
                   {selectedKey && catalog.isError && <p>{t('city.catalogError')}</p>}
                   <p className="max-w-2xl text-sm leading-relaxed text-space-muted">
                     {t(hint)}
                   </p>
+                  {!entries.length && planet && (
+                    <div className="pt-3">
+                      <Link to={worldMapPath(world, planet) + '?' + mapSearch} className="atlas-primary min-h-11">
+                        <AtlasIcon name="globe" className="size-4" />{t('city.openGlobe')}
+                      </Link>
+                    </div>
+                  )}
                   {(failed || listed) && (
                     <button className="atlas-primary min-h-11" onClick={retry}>{t('common:action.retry')}</button>
                   )}

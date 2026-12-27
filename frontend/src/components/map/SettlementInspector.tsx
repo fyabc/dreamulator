@@ -1,3 +1,4 @@
+import { useCityCatalog } from '../../api/useCityCatalog'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
@@ -34,6 +35,10 @@ export default function SettlementInspector({
   branch?: string | null
 }) {
   const { t } = useTranslation('map')
+  const catalog = useCityCatalog(worldName, branch)
+  const key = settlementUrlKey(record.id)
+  const hasPlan = catalog.data?.cities.some(entry =>
+    entry.settlement_key === key && (!planet || !entry.planet || entry.planet === planet))
   const name = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
   const calibration = {
     fArable: nestedNumber(document.config, 'calibration', 'f_arable'),
@@ -64,12 +69,12 @@ export default function SettlementInspector({
         )}
       </div>
 
-      {worldName && (record.tier === 'city' || record.tier === 'metropolis') && (() => {
+      {worldName && hasPlan && (() => {
         const params = new URLSearchParams()
         if (planet) params.set('planet', planet)
         if (branch) params.set('branch', branch)
         const query = params.toString()
-        const to = `/worlds/${encodeURIComponent(worldName)}/city/${encodeURIComponent(settlementUrlKey(record.id))}${query ? `?${query}` : ''}`
+        const to = `/worlds/${encodeURIComponent(worldName)}/city/${encodeURIComponent(key)}${query ? `?${query}` : ''}`
         return (
           <Link
             to={to}

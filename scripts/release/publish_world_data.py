@@ -299,6 +299,22 @@ def _is_local_cache(path: Path) -> bool:
     return "refinement" in path.parts
 
 
+def _derived_files(derived_dir: Path) -> list[Path]:
+    """Release only city plans listed by the same catalog as the API and static site."""
+    from dreamulator.city.catalog import city_catalog_from_derived_dir
+
+    files = [p for p in derived_dir.rglob("*") if p.is_file()]
+    cities = derived_dir / "cities"
+    if derived_dir.parent.name != "civilization" or not cities.is_dir():
+        return files
+    # A custom profile can put a local preview alongside official plans.
+    public_plans = {
+        cities / f"{entry['settlement_key']}.json"
+        for entry in city_catalog_from_derived_dir(derived_dir)["cities"]
+    }
+    return [p for p in files if not p.is_relative_to(cities) or p in public_plans]
+
+
 def collect_generated(worlds_dir: Path) -> list[Path]:
     """Collect generated files: ``maps/**`` and ``layers/*/derived/**``, including
     branch subtrees (``branches/<b>/maps/...``, ``branches/<b>/layers/*/derived/...``).
@@ -332,7 +348,7 @@ def collect_generated(worlds_dir: Path) -> list[Path]:
                 files.extend(p for p in maps_dir.rglob("*") if p.is_file() and _keep(p))
         for derived_dir in world.rglob("derived"):
             if derived_dir.is_dir() and _is_derived_dir(derived_dir):
-                files.extend(p for p in derived_dir.rglob("*") if p.is_file() and _keep(p))
+                files.extend(p for p in _derived_files(derived_dir) if _keep(p))
     return files
 
 

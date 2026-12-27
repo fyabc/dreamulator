@@ -18,7 +18,7 @@ const planet = 'planet_terra'
 const branch = 'tilt'
 const overviewPath = `/worlds/${world}`
 const dataSearch = '?tab=data'
-const mapPath = `${overviewPath}/map/${planet}`
+const mapPath = `${overviewPath}/globe/${planet}`
 const regionSearch = `?world=${world}&planet=${planet}&branch=${branch}&window=24.1%2C121.45%2C150`
 
 describe('workflow tutorial', () => {
@@ -156,6 +156,8 @@ describe('topic tutorials', () => {
     expect(guideForRoute(panel, globe, '?layer=terrain')).toMatchObject({
       active: true, anchors: ['openLayers', 'layerPanel'],
     })
+    const flat = '/worlds/demo/map/satellite_demo'
+    expect(guideForRoute(panel, flat, '?layer=terrain').active).toBe(true)
     const change = stepTopicTour(panel, 1)
     expect(guideForRoute(change, globe, '?layer=terrain').to).toBe(`${globe}?layer=koppen`)
     const inspect = stepTopicTour(change, 1)

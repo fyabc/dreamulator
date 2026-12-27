@@ -1,3 +1,4 @@
+import { worldMapPath } from './worldRoutes'
 import { GRID_H, GRID_W, EARTH_PARAMS, isTemperatureParams, type PlanetParams } from '../playground/temperatureDraft'
 import { elevationPng, isJpegBytes, jpegToGrayscalePng, readElevationPng, type ElevationRaster } from '../viewers/packs/elevationRaster'
 import { hasProjectHeightmap, maxSourceBytes, type LocalProject } from './elevationProject'
@@ -54,7 +55,7 @@ export type HeightmapWorld = {
   elevation?: Blob
   temperature?: SavedTemperature
 }
-export const heightmapMapPath = (id: string) => `/worlds/${encodeURIComponent(id)}/map/${heightmapPlanet}`
+export const heightmapMapPath = (id: string) => worldMapPath(id, heightmapPlanet)
 
 export function latestHeightmapClimate(project: LocalProject): SavedClimateTrial | undefined {
   let latest: SavedClimateTrial | undefined
