@@ -904,7 +904,7 @@ export const staticApi = {
     return result ?? []
   },
 
-  getMapMeta: async (name: string, planetId: string, branch?: string | null) => {
+  getMapMeta: async (name: string, planetId: string, branch?: string | null): Promise<MapResultMetadata> => {
     const project = await browserProject(name)
     if (project) {
       const map = !branch && project.build?.maps[planetId]

@@ -46,7 +46,7 @@ import WorldContextSlot from '../components/map/WorldContextSlot'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
 import { CleanModeButton, CleanModeExitButton } from '../components/map/CleanModeControls'
-import { useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
+import { useInspectorPreference, useMapPanelCollapse } from '../hooks/useMapPanelCollapse'
 import { encodeRegionWindow, readRegionBoundary, readRegionWindow, REGION_WINDOW_PARAM } from '../viewers/map/regionWindow'
 import { bodySwitchQuery } from '../viewers/map/bodySwitch'
 import { terrainPicture } from '../viewers/map/layerSource'
@@ -71,7 +71,8 @@ export default function MapViewerPage() {
 
   const trial = useMapTemperatureTrial()
   const { epsDemo } = trial
-  const vs = usePlanetViewState(worldName, routePlanetId, 'map', trial.ebm)
+  const preference = useInspectorPreference()
+  const vs = usePlanetViewState(worldName, routePlanetId, 'map', trial.ebm, preference.preference === 'pinned')
   const {
     selectedBranch,
     cleanMode, setCleanMode,
@@ -91,7 +92,7 @@ export default function MapViewerPage() {
   } = vs
   const epsMap = useEpsDemoMap(epsDemo)
   useEpsMapSource(trial.registerEpsSource, vs, worldName)
-  const settlementsQuery = useSettlements(worldName, selectedBranch)
+  const settlementsQuery = useSettlements(worldName, selectedBranch, vs.loadSettlements || trial.climateLabOpen)
   const settlementDoc = settlementsQuery.data ?? null
   const settlementCount = settlementDoc?.settlements.length ?? 0
   const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
@@ -104,7 +105,7 @@ export default function MapViewerPage() {
     return map
   }, [settlementDoc])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
-    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0)
+    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers)
   const { state: displayState, onChange: changeDisplayLayers } = display
   const enableSettlementLayer = useCallback(() => {
     if ((displayState.layers.settlements ?? 0) > 0) return
@@ -225,7 +226,7 @@ export default function MapViewerPage() {
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
   const { leftPanelCollapsed, setLeftPanelCollapsed, inspector, placeInspector } = useMapPanelCollapse(
-    selectedCells.size > 0 || Boolean(selectedSettlement), showTimeControl || Boolean(epsDemo || trial.ebm),
+    selectedCells.size > 0 || Boolean(selectedSettlement), showTimeControl || Boolean(epsDemo || trial.ebm), preference,
   )
   const showLayerButton = leftPanelCollapsed && !trial.parametersOpen
   const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && elevationReady}

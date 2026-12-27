@@ -28,6 +28,7 @@ export interface ScalarTexture {
 }
 
 interface UseMonthlyClimateArgs {
+  enabled: boolean
   worldName?: string
   planetId?: string
   branch?: string | null
@@ -140,6 +141,7 @@ export function useMonthlyClimate({
   worldName,
   planetId,
   branch,
+  enabled,
   trialData,
   month,
   field,
@@ -158,10 +160,7 @@ export function useMonthlyClimate({
   const { data, isFetching } = useQuery({
     queryKey: ['monthlyClimate', worldName, planetId, branch],
     queryFn: () => api.getMonthlyClimate(worldName!, planetId!, branch),
-    // Availability of the annual climate layers depends on this query even in
-    // annual view, so it must not be gated on `active` (2026-12-16 regression:
-    // gating hid the whole climate group until a monthly/koppen mode was picked).
-    enabled: !trialData && !!worldName && !!planetId,
+    enabled: enabled && !trialData && !!worldName && !!planetId,
     retry: false,
   })
 

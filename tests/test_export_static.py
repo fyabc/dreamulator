@@ -726,6 +726,19 @@ def test_export_layer_data_keeps_the_resolved_catalog_epoch(
     assert resolved["sky_background"] is None
 
 
+def test_monthly_field_index(export_static: Any, tmp_path: Path) -> None:
+    path = tmp_path / "climate_monthly.msgpack"
+    assert export_static._monthly_fields(None) == []
+    path.write_bytes(b"unreadable")
+    assert export_static._monthly_fields(path) is None
+    path.write_bytes(
+        msgpack.packb(
+            {"months": 12, "t_monthly": bytes(200_000), "t_scale": 1.0, "p_monthly": b"abc"}
+        )
+    )
+    assert export_static._monthly_fields(path) == ["p_monthly", "t_monthly"]
+
+
 def test_export_map_data_branch_overlay_without_elevation(
     export_static: Any, tmp_path: Path
 ) -> None:
@@ -1267,7 +1280,12 @@ def test_export_map_data_ships_climate_truth_and_td_source(
 
     out = tmp_path / "out" / "maps"
     planet_out = out / "planet_x"
-    export_static._export_map_data(world, out, branch=None)
+    export_static._export_map_data(world, out, branch=None, has_settlements=True)
+    assert json.loads((planet_out / "meta.json").read_text(encoding="utf-8"))["static_layers"] == {
+        "monthly_fields": ["p_monthly", "t_monthly"],
+        "yearly": False,
+        "settlements": True,
+    }
     assert (planet_out / "climate_monthly.msgpack").is_file()
     assert (planet_out / "truth.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     packet = msgpack.unpackb((planet_out / "td-source.msgpack").read_bytes(), raw=False)

@@ -47,6 +47,7 @@ import { solarDeclinationDeg } from '../utils/solar'
 import useCellIdMap from './useCellIdMap'
 import { useSurfacePicture } from './useSurfacePicture'
 import { usePaletteStore } from '../../stores/paletteStore'
+import { climateDownloads } from './mapDownloads'
 import { useMonthlyClimate } from './useMonthlyClimate'
 import { isScalarLayer } from './scalarLayers'
 import { useClimateClassDownscale } from './useClimateClassDownscale'
@@ -181,6 +182,7 @@ export interface PlanetViewState {
   koppenTexture: ReturnType<typeof useClimateClassDownscale>['texture']
   monthlyData: ReturnType<typeof useMonthlyClimate>['data']
   monthlyLoading: boolean
+  loadSettlements: boolean
   monthlyMonth: number
   yearlyData: ReturnType<typeof useYearlyClimate>
   uccTexture: ReturnType<typeof useUccLayer>
@@ -213,6 +215,7 @@ export function usePlanetViewState(
   routePlanetId: string | undefined,
   viewKind: PlanetViewKind,
   ebm?: EbmMapView | null,
+  inspectorPinned = false,
 ): PlanetViewState {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
@@ -450,10 +453,14 @@ export function usePlanetViewState(
   // CVT mesh data for polygon rendering + cell lookups
   const noGridDeclared = formalMeta?.voronoi_num_cells === 0
   const loadOfficialMesh = loadOfficialMap && !!formalMeta && !noGridDeclared
+  // On static hosts the large mesh competes with the exchange raster. Start
+  // it during PNG decoding, so the first terrain preview has the line to itself.
+  const layerIndex = formalMeta?.static_layers
+  const terrainFetched = !layerIndex || !!formalElevation || !!formalElevationFailure
   const { data: officialMesh, error: officialMeshFailure, isPending: meshPending } = useQuery({
     queryKey: ['cvtMesh', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getCvtMesh(worldName!, selectedPlanet, selectedBranch),
-    enabled: loadOfficialMesh,
+    enabled: loadOfficialMesh && terrainFetched,
     retry: false,
   })
   // Imports can write metadata with a planned cell count before the map files
@@ -486,7 +493,7 @@ export function usePlanetViewState(
   const { data: plates, isError: officialPlatesError } = useQuery({
     queryKey: ['plates', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getPlates(worldName!, selectedPlanet, selectedBranch),
-    enabled: loadOfficialMap && Boolean(officialMesh),
+    enabled: loadOfficialMap && Boolean(officialMesh) && (!layerIndex || layerState.layers.plates > 0),
     retry: false,
   })
   const [showPlateMotion, setShowPlateMotion] = useState(true)
@@ -587,7 +594,7 @@ export function usePlanetViewState(
     // truth.png codes encode the truth's own range, not the mesh elevation range.
     elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
     elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
-    enabled: loadOfficialMap && (activeMainLayer === 'satellite' || satelliteAvailable),
+    enabled: loadOfficialMap && (layerState.layers.satellite > 0 || (!layerIndex && satelliteAvailable)),
     coarseElevation: native,
   })
   // Coarse hypsometric relief from the exchange raster: the first painted stage
@@ -675,10 +682,14 @@ export function usePlanetViewState(
   const observedRaster = koppenActive && koppenProduct.source === 'observed' && koppenProduct.raster
   const observedKoppen = useObservedKoppen(worldName, selectedPlanet, selectedBranch, observedRaster && observedDetail,
     desktopLayout ? undefined : 2048)
+  const inspectCell = !cleanMode && (selectedCells.size > 0 || (inspectorPinned && lastCell !== null))
+  const demand = climateDownloads(layerIndex, activeMainLayer, activeColorMode, monthlyMode, inspectCell, experimental)
+  const loadSettlements = !staticMode || browserWorld || !!saved || searchParams.has('settlement') ||
+    layerState.layers.settlements > 0 || (formalMeta != null && (!layerIndex || (layerIndex.settlements && inspectCell)))
   const { texture: scalarThematic, pending: scalarPending, data: monthlyData, loading: monthlyLoading, displayingMonthly } = useMonthlyClimate({
     worldName: loadOfficialMap && officialMesh ? worldName : undefined,
     planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
-    trialData: ebm?.result.monthly,
+    trialData: ebm?.result.monthly, enabled: demand.monthly,
     field: isScalarLayer(activeMainLayer) ? activeMainLayer : null,
     monthlyMode, downscale, native, seaLevelM,
     cvtMesh: cvtMesh ?? null, cellIdMap,
@@ -687,7 +698,7 @@ export function usePlanetViewState(
     flipHorizontal: false,
   })
   const officialYearly = useYearlyClimate(!ebm && loadOfficialMap && officialMesh ? worldName : undefined,
-    selectedPlanet, selectedBranch)
+    selectedPlanet, selectedBranch, demand.yearly)
   const yearlyProduct = ebm ? ebm.result.yearly : officialYearly
   const yearlyData = yearlyProduct && cvtMesh && yearlyProduct.numCells === cvtMesh.cells.length ? yearlyProduct : null
   const classification = uccActive ? 'ucc'
@@ -862,7 +873,7 @@ export function usePlanetViewState(
     truthPending: truthWanted && truthLoading, truthFailed: truthWanted && truthError,
     meshTextureSize, climateTextureSize,
     cvtMesh: cvtMesh ?? null, voronoiCells, cellIdMap,
-    scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture,
+    scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture, loadSettlements,
     cursor, setCursor, hoveredCell, handleCellHover, lastCell, selectedCells,
     selectCell, clearSelection,
     selectedCellData, hoveredCellData, inspectorCell, selectedCellObjects,

@@ -656,6 +656,7 @@ const readApi = {
           `/worlds/${name}/maps${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),
 
+  // Static exports may also include a layer index for on-demand loading.
   getMapMeta: (name: string, planetId: string, branch?: string | null) =>
     isStaticMode()
       ? staticApi.getMapMeta(name, planetId, branch)

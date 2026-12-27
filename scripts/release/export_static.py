@@ -661,11 +661,31 @@ def _reusable_td_packet(
     return "shared" if _still_shared(section.get("root_shared"), root_copy) else None
 
 
+def _monthly_fields(path: Path | None) -> list[str] | None:
+    """Read field names without allocating the per-cell climate arrays."""
+    if path is None:
+        return []
+    fields: list[str] = []
+    try:
+        with path.open("rb") as stream:
+            reader = msgpack.Unpacker(stream, raw=False)
+            for _ in range(reader.read_map_header()):
+                key = reader.unpack()
+                if isinstance(key, str) and key.endswith("_monthly"):
+                    fields.append(key)
+                reader.skip()
+    except (ValueError, msgpack.UnpackException):
+        # If we cannot index a legacy payload, let its normal decoder decide.
+        return None
+    return sorted(fields)
+
+
 def _export_map_data(
     world_dir: Path,
     maps_out_dir: Path,
     branch: str | None = None,
     root_maps_out: Path | None = None,
+    has_settlements: bool = False,
 ) -> list[str]:
     """Export map data for a world or branch.
 
@@ -690,6 +710,7 @@ def _export_map_data(
         branch: Branch name (None for root world).
         root_maps_out: Root world's export directory, used to detect
             duplicates.  None disables deduplication.
+        has_settlements: Whether this world or branch exports any settlement records.
 
     Returns:
         List of planet IDs that have map data.
@@ -863,6 +884,11 @@ def _export_map_data(
             if meta:
                 meta = map_metadata_result(meta, has_mesh=mesh_src is not None)
                 meta["koppen"] = koppen
+                meta["static_layers"] = {
+                    "monthly_fields": _monthly_fields(monthly_msgpack),
+                    "yearly": yearly_msgpack is not None,
+                    "settlements": has_settlements,
+                }
                 from dreamulator.media.cloud_atlas import atlas_metadata, atlas_path
 
                 if mesh_src is not None:
@@ -950,7 +976,9 @@ def _export_map_data(
             try:
                 data = sanitize_nonfinite(json.loads(src_path.read_text(encoding="utf-8")))
             except (json.JSONDecodeError, UnicodeDecodeError):
-                print(f"\n  WARNING: {src_path} is not valid JSON (possible LFS pointer) — skipping")
+                print(
+                    f"\n  WARNING: {src_path} is not valid JSON (possible LFS pointer) — skipping"
+                )
                 break
             if _write_map_bytes(
                 json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
@@ -1270,7 +1298,11 @@ def main() -> None:
         # is not exported because a static site cannot start a build.
         maps_out_dir = world_out_dir / "maps"
         # Climate adopted in the API app is part of the normal map products.
-        map_planets = _export_map_data(world_dir, maps_out_dir, branch=None)
+        map_planets = _export_map_data(
+            world_dir,
+            maps_out_dir,
+            has_settlements=bool((data.get("settlements") or {}).get("settlements")),
+        )
 
         # Export CivMap reference data (GeoJSON + mapping)
         _export_civmap_reference(world_dir, world_out_dir)
@@ -1301,7 +1333,11 @@ def main() -> None:
                 # Export branch-specific map data
                 branch_maps_out = branch_out_dir / "maps"
                 branch_map_planets = _export_map_data(
-                    world_dir, branch_maps_out, branch=branch_name, root_maps_out=maps_out_dir
+                    world_dir,
+                    branch_maps_out,
+                    branch=branch_name,
+                    root_maps_out=maps_out_dir,
+                    has_settlements=bool((branch_data.get("settlements") or {}).get("settlements")),
                 )
                 if branch_data or branch_map_planets:
                     branch_count += 1

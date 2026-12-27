@@ -14,7 +14,15 @@ export type MapProjection = 'equirectangular'
 
 export type KoppenProduct = { source: 'observed'; raster: boolean } | { source: 'model'; same_grid_monthly: boolean }
 
+// Published by the static exporter. Legacy snapshots discover availability from the data.
+export interface StaticLayerIndex {
+  monthly_fields: string[] | null
+  yearly: boolean
+  settlements: boolean
+}
+
 export interface MapMetadata {
+  static_layers?: StaticLayerIndex
   planet_id: string
   projection: MapProjection
   width: number
