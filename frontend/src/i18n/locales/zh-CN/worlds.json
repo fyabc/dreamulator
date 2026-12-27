@@ -421,6 +421,7 @@
       "climate_fast_orbit_approximation": "快速气候用日均近似构建了这组自转和轨道，结果可能不准确。建议在支持该配置的情况下用 EPS 模拟。",
       "climate_fast_radiation_approximation": "显式昼夜求解未经这类大气验证。本次使用日均近似，结果可能不准确。建议在支持该配置的情况下用 EPS 模拟。",
       "climate_fast_epoch_approximation": "缺少历元恒星直射经度，本次暂按 0° 计算。气候在地图上的位置可能有偏差。建议补全参数，并在可用时用 EPS 模拟。",
+      "climate_fast_water_approximation": "部分季节的水汽收支未收敛，降水结果仅供参考。建议在支持该配置的情况下用 EPS 模拟。",
       "climate_fast_convergence_approximation": "显式昼夜求解未收敛，本次使用日均近似，结果可能不准确。建议在支持该配置的情况下用 EPS 模拟。",
       "climate_fast_radiation_range": "显式昼夜计算需要类地参照大气。",
       "climate_fast_epoch_longitude": "请设置历元的恒星直射经度。",

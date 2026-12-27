@@ -116,7 +116,7 @@ function meridionalStormDiffusivity(grid: RainGeometry, growth: Float64Array): F
 }
 
 /** Carry the regional thermal stability and subsidence downwind. */
-function stabilityField(grid: RainGeometry, fields: RainWeatherFields, land: Float64Array, belt: TemperatureBelts) {
+export function stabilityField(grid: RainGeometry, fields: RainWeatherFields, land: Float64Array, belt: TemperatureBelts) {
   const { rows, columns, latitude, planet } = grid
   const thermal = smoothTemperatureField(fields.seaLevelC, rows, columns, 1500, planet.radiusM)
   const local = new Float64Array(land.length)
@@ -134,9 +134,20 @@ function stabilityField(grid: RainGeometry, fields: RainWeatherFields, land: Flo
     }
   }
   const result = local.slice()
-  solveSphericalHeat({ real: result, imag: zero }, rows, columns, zero, 1, 0, 0, 0,
-    { initial: { real: local, imag: zero }, relativeTolerance: 1e-3, cycleBudget: 4,
-      advection: { eastMs: fields.eastMs, northMs: fields.northMs, velocityScale: 86400, radiusM: planet.radiusM } })
+  function transport(lineRelaxationAfter: number) {
+    solveSphericalHeat({ real: result, imag: zero }, rows, columns, zero, 1, 0, 0, 0,
+      { initial: { real: local, imag: zero }, relativeTolerance: 1e-3, lineRelaxationAfter,
+        advection: { eastMs: fields.eastMs, northMs: fields.northMs, velocityScale: 86400, radiusM: planet.radiusM } })
+  }
+  transport(4)
+  // With unit damping and upwind transport the solution lies in the source
+  // interval. An L2 stopping test alone can miss a local coarse-grid overshoot.
+  const minimum = local.reduce((a, b) => Math.min(a, b))
+  const maximum = local.reduce((a, b) => Math.max(a, b))
+  if (result.some(value => value < minimum - 1e-12 || value > maximum + 1e-12)) {
+    result.set(local)
+    transport(0)
+  }
   return result
 }
 

@@ -381,7 +381,8 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
         encoding="utf-8",
     )
     plates_path = mesh_path.with_name("plates.json")
-    plates_path.write_text('{"plates": []}\n', encoding="utf-8")
+    plates = [{"id": "p1", "name": "Mainland", "extra": {"source": "legacy"}}]
+    plates_path.write_text(json.dumps({"plates": plates}), encoding="utf-8")
     branch_maps = world / "branches/pinned/maps/planet_gaia"
     branch_maps.mkdir(parents=True)
     (branch_maps / "climate_monthly.msgpack").write_bytes(b"ignored inherited result")
@@ -518,7 +519,8 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     assert fork_layout.path("exchange_png").read_bytes() == before[source_raster]
     fork_metadata = yaml.safe_load((fork_map / "map.yaml").read_text(encoding="utf-8"))
     assert fork_metadata["pipeline_version"] == "etopo1-import"
-    assert fork_layout.path("plates_json").read_bytes() == before[plates_path]
+    assert plates_path.read_bytes() == before[plates_path]
+    assert json.loads(fork_layout.path("plates_json").read_text(encoding="utf-8")) == plates
     assert fork_layout.path("climate_monthly_msgpack").read_bytes() == rerun_monthly
     assert (
         client.get(f"{ENDPOINT}/inputs", params={"branch": "tilted"}).json()["axial_tilt_deg"]

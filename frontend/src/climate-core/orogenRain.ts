@@ -114,8 +114,8 @@ export function solveOrogenRain(input: OrogenRainInput) {
   // Keep the original two reference months per rain anchor for the default orbit.
   const storageYearS = planet.orbitalPeriodS === earthOrogenPlanet.orbitalPeriodS
     ? 12 * rainMonthSeconds : planet.orbitalPeriodS
-  const result = solveRainBudget(inputs.map(input => input.anchor), land, grid.rows, grid.columns, grid.area,
-    storageYearS, planet.radiusM)
+  const { second: result, convergence } = solveRainBudget(inputs.map(input => input.anchor),
+    land, grid.rows, grid.columns, grid.area, storageYearS, planet.radiusM)
   const annualBeforeTerrain = new Float64Array(points)
   const anchorRainMm = new Float64Array(points * seasonMonths.length)
   const anchorWater = new Float64Array(anchorRainMm.length)
@@ -136,7 +136,7 @@ export function solveOrogenRain(input: OrogenRainInput) {
       planet.radiusM)
   }
   const orographicFactor = frontalRain(anchorRainMm, annualBeforeTerrain, columns, latitude, landFraction, pressureHpa, belts)
-  return { anchorRainMm, anchorWater, anchorEvaporationMm, orographicFactor,
+  return { anchorRainMm, anchorWater, anchorEvaporationMm, orographicFactor, convergence,
     monthlyRainMm: interpolateClimateMonths(anchorRainMm, true), waterBalance: result.map(value => value.balance),
     stormGrowthPerDay: inputs.map(input => input.growth) }
 }

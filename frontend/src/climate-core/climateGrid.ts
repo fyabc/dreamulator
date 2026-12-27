@@ -11,7 +11,12 @@ export function averageClimateGrid(field: Float64Array, columns: number, ratio: 
   const mean = new Float64Array(coarseRows * coarseColumns)
   for (let row = 0; row < coarseRows; row++) {
     let totalWeight = 0
-    for (let localRow = 0; localRow < ratio; localRow++) totalWeight += weights[row * ratio + localRow]
+    // Match the numerator's addition order so all-land cells average to exactly 1.
+    // Even a one-ulp overshoot makes the sea share negative in the pressure model.
+    for (let localRow = 0; localRow < ratio; localRow++) {
+      const weight = weights[row * ratio + localRow]
+      for (let localColumn = 0; localColumn < ratio; localColumn++) totalWeight += weight
+    }
     for (let column = 0; column < coarseColumns; column++) {
       let total = 0
       for (let localRow = 0; localRow < ratio; localRow++) {
@@ -21,7 +26,7 @@ export function averageClimateGrid(field: Float64Array, columns: number, ratio: 
           total += weights[fineRow] * field[start + localColumn]
         }
       }
-      mean[row * coarseColumns + column] = total / (totalWeight * ratio)
+      mean[row * coarseColumns + column] = total / totalWeight
     }
   }
   return mean

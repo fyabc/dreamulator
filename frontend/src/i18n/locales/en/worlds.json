@@ -421,6 +421,7 @@
       "climate_fast_orbit_approximation": "Fast climate used a daily average for this spin and orbit. Results may be inaccurate. Use EPS if it supports this configuration.",
       "climate_fast_radiation_approximation": "The explicit day–night solver is unvalidated for this atmosphere. The build used a daily average and may be inaccurate. Use EPS if it supports this configuration.",
       "climate_fast_epoch_approximation": "The stellar longitude at the epoch was missing, so the build assumed 0°. Climate patterns may be shifted. Set the longitude and use EPS where available.",
+      "climate_fast_water_approximation": "Some seasonal water budgets did not converge. Treat precipitation as approximate. Use EPS if it supports this configuration.",
       "climate_fast_convergence_approximation": "The explicit day–night solver did not converge. The build used a daily average and may be inaccurate. Use EPS if it supports this configuration.",
       "climate_fast_radiation_range": "Explicit daylight requires reference atmospheric conditions.",
       "climate_fast_epoch_longitude": "Set the stellar longitude at the epoch to use explicit daylight.",

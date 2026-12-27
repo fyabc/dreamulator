@@ -90,7 +90,7 @@ export function advectNearSurfaceTemperature(
   const end = start + size
   // Scale both reaction and transport by one day; this leaves the steady solution unchanged.
   solveSphericalHeat({ real: source, imag: zero }, rows, columns, zero, exchange, 0, 0, 0, {
-    initial: { real: potential, imag: zero }, relativeTolerance: 1e-4, referenceRelaxation: true, cycleBudget: 6,
+    initial: { real: potential, imag: zero }, relativeTolerance: 1e-4, referenceRelaxation: true, lineRelaxationAfter: 6,
     advection: {
       eastMs: wind.eastMs.subarray(start, end), northMs: wind.northMs.subarray(start, end),
       velocityScale: secondsPerDay, radiusM: planet.radiusM,

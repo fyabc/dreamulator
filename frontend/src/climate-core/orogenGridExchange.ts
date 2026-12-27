@@ -86,7 +86,7 @@ export function solveOrogenGrid(
   return { packed, diagnostics: { seasonalWaterBalance: climate.precipitation.waterBalance,
     seasonalHeatLedger: climate.temperature.state.cycle.heatLedger, annualHeatLedger: climate.temperature.annualHeatLedger,
     annualEnergy: climate.temperature.annualEnergy, annualMoisture },
-    metadata: { seconds, orogenEquinoxMonth, rainMonthSeconds,
+    metadata: { seconds, orogenEquinoxMonth, rainMonthSeconds, rainConvergence: climate.precipitation.convergence,
     ...(coupling?.absorbedShortwaveAdjustmentWm2 && {
       appliedShortwaveAdjustmentMeanWm2: climate.temperature.appliedShortwaveAdjustmentMeanWm2,
       waterBalance: climate.precipitation.waterBalance,

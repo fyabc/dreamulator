@@ -235,6 +235,12 @@ def test_full_climate_build_reads_imported_water_mask_and_sea_datum(imported_wor
         assert np.isfinite(cell["temperature_C"])
         assert np.isfinite(cell["precipitation_mm"])
     assert MapManager(world).get_map_metadata("planet_gaia").sea_level_m == 2000
+    # Finite annual means alone do not detect divergence of polar heat transport.
+    from dreamulator.map.export import load_climate_monthly
+
+    monthly_c, _ = load_climate_monthly(world / "maps/planet_gaia")
+    assert np.all(np.isfinite(monthly_c))
+    assert np.all(monthly_c > -273.15)
 
 
 def test_geological_branch_import_and_inheritance_leave_parent_unchanged(imported_world):

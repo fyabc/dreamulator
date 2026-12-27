@@ -68,6 +68,7 @@ _SOLVER_NOTICES = {
     "climate_invalid_forcing": "the climate forcing file is invalid",
 }
 _APPROXIMATION_NOTICES = {
+    "climate_fast_water_approximation": "did not close every seasonal water budget",
     "climate_fast_orbit_approximation": "used daily-mean climate for an unvalidated spin and orbit",
     "climate_fast_radiation_approximation": "used daily-mean climate for this atmosphere",
     "climate_fast_epoch_approximation": "assumed a substellar longitude of 0° at the epoch",

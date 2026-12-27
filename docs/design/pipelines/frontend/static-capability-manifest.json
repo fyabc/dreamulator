@@ -162,6 +162,9 @@
       "ui": ["world", "map2d", "map3d"],
       "files": [
         "src/dreamulator/browser_build.py",
+        "frontend/src/climate-core/climateGrid.ts",
+        "frontend/src/climate-core/orogenWind.ts",
+        "frontend/src/climate-core/sphericalHeat.ts",
         "frontend/src/projects/worldBuild.worker.ts",
         "frontend/src/projects/runBrowserWorldBuild.ts",
         "src/dreamulator/build_precision.py",
@@ -177,6 +180,8 @@
       "tests": [
         "tests/test_world_snapshot.py",
         "tests/test_world_creation.py",
+        "frontend/src/climate-core/climateGrid.test.ts",
+        "tests/test_map/test_elevation_import_build.py",
         "frontend/src/projects/worldCreation.test.ts",
         "tests/test_api/test_build_jobs.py"
       ],

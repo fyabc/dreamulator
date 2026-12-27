@@ -2,6 +2,13 @@ import { solveSphericalHeat } from './sphericalHeat.ts'
 
 export const rainMonthSeconds = 30.44 * 86_400
 
+// Numerical resolution for a near-empty column and its daily flux, in mm and mm/day.
+// An L2 residual sums over cells, whereas the nonlinear budget uses area means.
+const waterResolutionMm = 1e-6
+const fluxResolutionPerS = waterResolutionMm / 86_400
+const maxWaterIterations = 60
+type RainStatus = 'converged' | 'dry' | 'stalled' | 'limit'
+
 export interface RainAnchor {
   rotationalEastMs: Float64Array
   rotationalNorthMs: Float64Array
@@ -62,16 +69,33 @@ function solveRainAnchor(
   rowWeights: Float64Array, radiusM: number, supply?: LandSupply,
 ) {
   const size = land.length
-  const rain = water.map((value, point) => precipitation(anchor, value, point))
   const evaporation = new Float64Array(size)
+  // Rain recycling cannot sustain a steady column without any independent supply.
+  // Avoid evaluating the exponential rain law at the empty-column boundary.
+  const supplied = anchor.oceanEvaporation.some((ocean, i) => {
+    const stored = supply ? limitedEvaporation(supply.soil[i] + supply.melt[i], anchor.potentialLandEvaporation[i]) : 0
+    return ocean + land[i] * stored > fluxResolutionPerS
+  })
+  if (!supplied) {
+    water.fill(0)
+    return { rain: new Float64Array(size), evaporation, water, balance: 1,
+      status: 'dry' as const, iterations: 0, changeMm: 0, imbalanceMmDay: 0 }
+  }
+  const rain = water.map((value, point) => precipitation(anchor, value, point))
   const reaction = new Float64Array(size)
   const source = new Float64Array(size)
   const zero = new Float64Array(size)
   const guess = new Float64Array(size)
   const east = new Float64Array(size)
   const north = new Float64Array(size)
+  const area = columns * rowWeights.reduce((sum, weight) => sum + weight, 0)
+  const absoluteTolerance = Math.sqrt(size) * fluxResolutionPerS
   let balance = 1
-  for (let iteration = 0; iteration < 30; iteration++) {
+  let status: RainStatus = 'limit'
+  let iterations = 0
+  let changeMm = 0
+  let imbalanceMmDay = 0
+  for (let iteration = 0; iteration < maxWaterIterations; iteration++) {
     for (let point = 0; point < size; point++) {
       const available = supply
         ? rain[point] * (1 - anchor.snowShare[point]) + supply.melt[point] + supply.soil[point]
@@ -88,7 +112,7 @@ function solveRainAnchor(
     rainCarrierWind(anchor, water, east, north)
     solveSphericalHeat({ real: source, imag: zero }, rows, columns, zero, reaction,
       anchor.rowMeridionalDiffusivity, anchor.rowDiffusivity, 0, {
-        relativeTolerance: 1e-4, cycleBudget: 4, initial: { real: guess, imag: zero },
+        relativeTolerance: 1e-4, absoluteTolerance, cycleBudget: 4, initial: { real: guess, imag: zero },
         conservative: true, openFaces: anchor.openFaces,
         advection: { eastMs: east, northMs: north, velocityScale: 1, radiusM },
       })
@@ -107,10 +131,22 @@ function solveRainAnchor(
       precipitated += weight * rain[point]
       evaporated += weight * evaporation[point]
     }
-    balance = evaporated > 0 ? precipitated / evaporated : precipitated
-    if (change < 0.002 * waterSum && Math.abs(balance - 1) < 0.02) break
+    iterations = iteration + 1
+    changeMm = change / area
+    const gap = precipitated - evaporated
+    imbalanceMmDay = gap * 86_400 / area
+    balance = evaporated > 0 ? precipitated / evaporated : 1 + gap / (area * fluxResolutionPerS)
+    if (changeMm <= Math.max(waterResolutionMm, 0.002 * waterSum / area)
+      && Math.abs(gap) <= Math.max(area * fluxResolutionPerS, 0.02 * evaporated)) {
+      status = 'converged'
+      break
+    }
+    if (change === 0) {
+      status = 'stalled'
+      break
+    }
   }
-  return { rain, evaporation, water, balance }
+  return { rain, evaporation, water, balance, status, iterations, changeMm, imbalanceMmDay }
 }
 
 /** Advance the seasonal snowpack and shallow water store through two years of the first rain pass. */
@@ -154,6 +190,9 @@ export function solveRainBudget(
     return solveRainAnchor(anchor, water, land, rows, columns, area, radiusM)
   })
   const supply = seasonalLandSupply(land, anchors, first, orbitalPeriodS)
-  return anchors.map((anchor, index) =>
+  const second = anchors.map((anchor, index) =>
     solveRainAnchor(anchor, first[index].water, land, rows, columns, area, radiusM, supply[index]))
+  const convergence = [first, second].map(pass =>
+    pass.map(({ status, iterations, changeMm, imbalanceMmDay }) => ({ status, iterations, changeMm, imbalanceMmDay })))
+  return { second, convergence }
 }

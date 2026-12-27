@@ -26,7 +26,10 @@ export function solveFastClimateGrid(request: FastClimateGridRequest, surface: F
     const daily = route.mode === 'daily-with-daylight' ? solveOrogenDaylightPrototypeGrid(request, surface, onStage)
       : route.warning ? approximateDailyGrid(request, surface, onStage)
       : solveOrogenGrid(fastGridForcing(request), surface, onStage)
-    return { packed: daily.packed, metadata: { ...daily.metadata, ...routeMetadata } }
+    const incomplete = daily.metadata.rainConvergence.some(pass =>
+      pass.some(month => month.status === 'stalled' || month.status === 'limit'))
+    const warning = route.warning ?? (incomplete ? 'climate_fast_water_approximation' : undefined)
+    return { packed: daily.packed, metadata: { ...daily.metadata, ...routeMetadata, warning } }
   }
   const start = performance.now()
   onStage('initialTemperature')

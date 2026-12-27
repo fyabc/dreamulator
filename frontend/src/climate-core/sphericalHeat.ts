@@ -40,6 +40,8 @@ const heatToleranceWm2 = 2e-6
 export interface HeatSolveOptions {
   initial?: ComplexField
   relativeTolerance?: number
+  /** Absolute residual floor in the same units and norm as the equation's right-hand side. */
+  absoluteTolerance?: number
   advection?: SphericalAdvection
   faceTransport?: SphericalFaceTransport
   /** Use shared face fluxes for a conserved substance. Each fraction belongs to the cell's east or north face. */
@@ -49,6 +51,8 @@ export interface HeatSolveOptions {
   cycleBudget?: number
   /** Allow extra iterations while retaining the original residual check. */
   cycleLimit?: number
+  /** Switch to fine-grid line solves after this many cycles, or sooner if the residual grows. */
+  lineRelaxationAfter?: number
   /** Match the reference circulation hierarchy and residual norm at sensitive feedback boundaries. */
   referenceRelaxation?: boolean
   /** Read the original operator's last residual before discarding the level. */
@@ -479,19 +483,35 @@ export function solveSphericalHeat(
     level.solution.imag.set(options.initial.imag)
   }
   const useNorm = options?.relativeTolerance !== undefined
-  let threshold = heatToleranceWm2
+  let threshold = options?.absoluteTolerance ?? heatToleranceWm2
+  if (!Number.isFinite(threshold) || threshold < 0) throw new RangeError('Invalid absolute residual tolerance')
   if (options?.relativeTolerance !== undefined) {
     let energy = 0
     for (let index = 0; index < forcing.real.length; index++) {
       energy += forcing.real[index] ** 2 + forcing.imag[index] ** 2
     }
-    threshold = Math.max(Math.sqrt(energy) * options.relativeTolerance, heatToleranceWm2)
+    threshold = Math.max(Math.sqrt(energy) * options.relativeTolerance, threshold)
   }
   let error = residual(level, useNorm)
   const cycleLimit = options?.cycleBudget ?? options?.cycleLimit ?? 80
+  let lineAfter = options?.lineRelaxationAfter ?? Infinity
   for (let iteration = 0; iteration < cycleLimit && error > threshold; iteration++) {
-    cycle(level)
+    if (iteration < lineAfter) {
+      cycle(level)
+    } else {
+      relax(level, 0)
+      relax(level, 1)
+    }
+    const previous = error
     error = residual(level, useNorm)
+    if (options?.lineRelaxationAfter !== undefined && iteration < lineAfter && !(error < previous)) {
+      // The coarse correction can amplify polar transport errors. Restart from the
+      // original estimate on the fine grid, with the same operator and tolerance.
+      lineAfter = iteration + 1
+      level.solution.real.set(options.initial?.real ?? new Float64Array(rows * columns))
+      level.solution.imag.set(options.initial?.imag ?? new Float64Array(rows * columns))
+      error = residual(level, useNorm)
+    }
   }
   if (!Number.isFinite(error) || (options?.cycleBudget === undefined && error > threshold)) {
     throw new Error(`Spherical heat solve did not converge (residual ${error} W/m²)`)
