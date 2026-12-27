@@ -52,6 +52,15 @@ async function prepareRuntime(publicDir: string, fullEbm: boolean): Promise<void
     wheel.depends.forEach(addWheel)
   }
   for (const name of fullEbm ? ebmPackages : ['numpy']) addWheel(name)
+  // Carto runs on demand in either build. Keep these out of the EBM start-up list.
+  for (const name of ['scipy', 'matplotlib']) addWheel(name)
+  const simplex = 'opensimplex-0.4.5.1-py3-none-any.whl'
+  const lockfile = await readFile(join(publicDir, '../../uv.lock'), 'utf8')
+  const entry = lockfile.split('\n').find(line => line.includes('/' + simplex + '"'))
+  const url = entry?.match(/url = "([^"]+)"/)?.[1]
+  const sha = entry?.match(/sha256:([a-f0-9]{64})/)?.[1]
+  if (!url?.startsWith('https://files.pythonhosted.org/') || !sha) throw new Error('Missing opensimplex wheel in uv.lock')
+  wheels.set(simplex, sha)
   const target = join(publicDir, playgroundRuntimePath)
   const files = [...runtimeFiles, ...wheels.keys()]
   const missing = files.filter(file => !existsSync(join(target, file)))
@@ -63,7 +72,12 @@ async function prepareRuntime(publicDir: string, fullEbm: boolean): Promise<void
     for (const file of missing) {
       const checksum = wheels.get(file)
       const staged = join(staging, file)
-      if (checksum) await writeFile(staged, await getWheel(file, checksum))
+      if (file === simplex) {
+        const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+        const bytes = Buffer.from(await response.arrayBuffer())
+        if (!response.ok || sha256(bytes) !== sha) throw new Error('Invalid opensimplex wheel')
+        await writeFile(staged, bytes)
+      } else if (checksum) await writeFile(staged, await getWheel(file, checksum))
       else await copyFile(join(distribution, file), staged)
       await rename(staged, join(target, file))
     }

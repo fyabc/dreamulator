@@ -105,6 +105,13 @@ export function useRegionElevation(input: ElevationInput | null) {
 
   return {
     ready, context, failed, exporting, previous: previous.current,
+    sampleWindow: (size: number) => {
+      if (!workerRef.current || latest.current?.input !== input || input?.kind !== 'global' ||
+          input.cacheKey === undefined || !ready) throw new Error('Region source unavailable')
+      const { port1, port2 } = new MessageChannel()
+      workerRef.current.postMessage({ kind: 'sample', size, window: input.window, cacheKey: input.cacheKey, port: port1 }, [port1])
+      return port2
+    },
     retry: () => setAttempt((count) => count + 1),
     download: (name: string, size: number | null, format: ElevationFormat, metadata: Record<string, unknown>, raster?: ElevationRaster) => {
       if (!workerRef.current || !ready || exporting) return

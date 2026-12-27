@@ -5,6 +5,15 @@
   "registration": "pixel-center",
   "bounds_deg": {"west": -180, "east": 180, "north": 90, "south": -90},
   "web_widths": [1024, 2048, 4096],
+  "region": {
+    "long_edges": [512, 1024, 2048],
+    "layers": {
+      "survey": "survey", "terrain": "elevation-raster", "hillshade": "two-scale-shade",
+      "contours": "contour-lines", "landsea": "land-mask", "coast": "land-edge",
+      "water": "region-hydrology", "graticule": "projected-grid", "legend": "survey-key",
+      "settlements": "settlement-markers"
+    }
+  },
   "cli_default": ["terrain", "koppen", "biome", "agriculture", "habitability"],
   "layers": {
     "terrain": {

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { api, ApiError, packTopoUrl } from '../api/client'
+import { api, ApiError, packImageUrl, packTopoUrl } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import MapHelpLink from '../components/map/MapHelpLink'
 import { encodeRegionWindow, REGION_WINDOW_PARAM, readRegionWindow, regionRadiusKm, type RegionWindow } from '../viewers/map/regionWindow'
@@ -20,6 +20,7 @@ import RegionalExtractView from '../viewers/packs/RegionalExtractView'
 import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
 import RegionLayerPanel, { RegionFieldLegend } from '../viewers/packs/RegionLayerPanel'
 import SavedRegionView from '../viewers/packs/SavedRegionView'
+import RegionExportButton from '../viewers/packs/RegionExportButton'
 import PackElevationDownload from '../viewers/packs/PackElevationDownload'
 import TerrainCompute, { type RefinementElevation } from '../viewers/packs/TerrainCompute'
 import type { PackHeightSource, PackInputMeta, PackMeta } from '../viewers/packs/types'
@@ -70,7 +71,7 @@ function usePackHeight(pack: string | null, source: PackHeightSource | null | un
   const input = useMemo<ElevationInput | null>(() => numeric.data ? { kind: 'pack', blob: numeric.data, previewSide: 2048 } : null,
     [numeric.data])
   const height = useRegionElevation(input)
-  return { raster: height.ready?.kind === 'preview' ? height.ready.raster : undefined, failed: height.failed || numeric.isError }
+  return { blob: numeric.data, raster: height.ready?.kind === 'preview' ? height.ready.raster : undefined, failed: height.failed || numeric.isError }
 }
 
 function DefaultWorldRegionEntry({ world, branch }: { world: string; branch: string | null }) {
@@ -300,7 +301,16 @@ function ExistingPackViewer({ globalReturn }: { globalReturn?: string }) {
   return (
     <RegionMapWorkspace backTo={regionReturn ?? '/worlds'} backLabel={t(regionReturn ? 'regionWindow.back' : 'packs.entry.openWorlds')}
       subtitle={win ? t('regionWindow.summary', { lat: win.centerLat, lon: win.centerLon, spanKm: summary?.span_km ?? win.extentKmX, spanKmY: win.extentKmY }) : undefined}
-      tools={win ? packChooser : undefined}
+      tools={win && pack ? <>
+        <RegionExportButton frame={win} palette={palette} elevation={terrainHeight.blob}
+          origin={{ world: summary?.world ?? null, planet: summary?.planet ?? null, branch: summary?.branch ?? null,
+            source: 'api', pack, elevation_source: heightSource ?? 'none' }}
+          rivers={rivers.data} masks={heightSource === 'refined-out' &&
+            (meta?.refined?.hydrology === 'local-preview' || meta?.refined?.hydrology === 'canvas-preview')
+            ? { lake: packImageUrl(pack, 'refined-out/lake.png'), sea: packImageUrl(pack, 'refined-out/sea-water.png') }
+            : undefined} />
+        {packChooser}
+      </> : undefined}
       status={win && <PackStatusBar hover={hover} window={win} kmPerPx={kmPerPx}
         onResetView={() => setViewResetRevision(revision => revision + 1)}
         legend={conditionLayer

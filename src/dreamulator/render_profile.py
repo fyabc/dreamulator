@@ -64,6 +64,7 @@ class RegionRenderProfile(BaseModel):
     data_dir: str | None = None
     contour_labels: bool = False
     contours: bool = False
+    hillshade_exaggeration: int = Field(1, ge=1, le=20)
     biome_legend: bool = False
     vegetation_palette: str | None = None
     svg: bool = False

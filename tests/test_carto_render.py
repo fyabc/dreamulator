@@ -210,3 +210,70 @@ def test_graticule_uses_planet_km_per_deg() -> None:
     ys_e = {round(r.get_ydata()[0], 3) for r in ax_e.lines if r.get_ydata()[0] == r.get_ydata()[-1]}
     assert ys != ys_e  # default (Earth) is a different planet than 6817 km
     plt.close("all")
+
+
+def test_region_window_uses_survey_compositor(tmp_path: Path) -> None:
+    from PIL import Image
+
+    from dreamulator.media.carto_window import render_window
+
+    h = _inputs(128).height_m[:96]
+    sea = h <= 0
+    frame = dict(extentKmX=1280, extentKmY=960, centerLat=15, centerLon=179, radiusKm=6371)
+    names = ("terrain", "hillshade", "contours", "legend", "graticule")
+    render_window(
+        h, sea, None, frame, None, ("survey", "heightkey", *names), tmp_path, title="Test"
+    )
+    for name in names:
+        with Image.open(tmp_path / f"{name}.png") as layer:
+            assert layer.size == (128, 96)
+            assert layer.mode == "RGBA"
+            assert layer.getbbox() is not None
+    with Image.open(tmp_path / "heightkey.png") as key:
+        assert 0 < key.width < key.height < 96
+        assert key.getbbox() == (0, 0, key.width, key.height)
+    with Image.open(tmp_path / "legend.png") as legend:
+        assert legend.getpixel((64, 48))[3] == 0
+    # Requesting layers must leave the normal command-line sheet unchanged.
+    inputs = _inputs(128)
+    inputs.height_m = h
+    inputs.sea_water = sea
+    inputs.rivers = inputs.rivers[:96]
+    inputs.sea_depth_m = np.maximum(-h, 0)
+    inputs.km_per_deg = np.deg2rad(1) * 6371
+    inputs.km_per_px = 10
+    cr.render_carto(
+        inputs,
+        tmp_path / "direct",
+        cr.SURVEY_RANGE_M,
+        res=96,
+        dpi=128,
+        title="Test",
+        center_lat=15,
+        center_lon=179,
+    )
+    with Image.open(tmp_path / "topo.png") as a, Image.open(tmp_path / "direct/topo.png") as b:
+        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+
+    original = h.copy()
+    render_window(
+        h,
+        sea,
+        None,
+        frame,
+        None,
+        ("survey", "heightkey", *names),
+        tmp_path / "strong",
+        title="Test",
+        hillshade_exaggeration=10,
+    )
+    np.testing.assert_array_equal(h, original)
+    for name in ("topo", "heightkey", *names):
+        with (
+            Image.open(tmp_path / f"{name}.png") as a,
+            Image.open(tmp_path / "strong" / f"{name}.png") as b,
+        ):
+            if name in ("hillshade", "topo"):
+                assert not np.array_equal(np.asarray(a), np.asarray(b))
+            else:
+                np.testing.assert_array_equal(np.asarray(a), np.asarray(b))

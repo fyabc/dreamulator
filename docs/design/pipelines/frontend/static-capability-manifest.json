@@ -392,15 +392,15 @@
     },
     {
       "id": "map-image-export",
-      "name": "带走全球彩色图与区域高程",
-      "static": "平面与球面地图可在浏览器内导出全球 PNG 或多图 ZIP，可保存和载入图层设置。高程文件可单独下载。",
-      "api": "本机网页使用同一套导出工具，也能下载有数据的区域高程。",
-      "cli": "map layer-catalog 列出图层能力。map layers 可读写设置和清单，导出独立 PNG 或 ZIP。",
-      "notes": "地形、年均温、年降水量和农业适宜度可跨端复用设置。网页最高支持 4096 像素宽。网页与命令行按不同方式绘制，切换前需确认。区域高程 PNG 或 TIFF 存储海拔。",
+      "name": "导出全球图层、区域测绘图和数值高程",
+      "static": "全球图层和区域测绘图可导出 PNG 或多图 ZIP，并可复用各自的设置。高程可单独下载。立体地形图提供深色和测绘两种图式，可另存为带注记或无字的横版 PNG。",
+      "api": "本机网页共用浏览器导出工具。区域包有配套河湖数据时可导出水系。",
+      "cli": "map layer-catalog 和 map layers 提供全球图层目录与导出。render --style survey 与网页区域测绘图共用制图程序。",
+      "notes": "全球图宽度最高 4096 像素。地形、年均温、年降水量和农业适宜度可跨端复用设置。区域制图网格长边最高 2048 像素，气候只供查看。测绘图可以调整晕渲夸张倍数，默认不叠加等高线。区域高程 PNG 或 TIFF 存储海拔。立体图需要 WebGL 2，输出为 1920 × 1080 像素。",
       "ui": ["map2d", "map3d", "region", "cli"],
-      "files": ["src/dreamulator/cli_export.py", "src/dreamulator/map/layer_export.json", "src/dreamulator/map/layer_contract.py", "src/dreamulator/map/export.py", "frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/viewers/map/mapExport.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts"],
-      "static_evidence": ["frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts"],
-      "tests": ["tests/test_map/test_layer_export.py", "frontend/src/viewers/map/mapExport.test.ts", "frontend/src/viewers/packs/elevationRaster.test.ts", "frontend/src/viewers/map/climateDownscale.test.ts"]
+      "files": ["src/dreamulator/cli_export.py", "src/dreamulator/map/layer_export.json", "src/dreamulator/map/layer_contract.py", "src/dreamulator/map/export.py", "frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/viewers/map/mapExport.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts", "frontend/src/viewers/packs/RegionExportButton.tsx", "frontend/src/viewers/packs/regionExport.worker.ts", "frontend/src/viewers/packs/cartoRuntime.ts", "frontend/src/viewers/packs/regionExport.ts", "src/dreamulator/media/carto_render.py", "src/dreamulator/media/carto_window.py", "frontend/src/viewers/map/layerArchive.ts", "frontend/playgroundRuntime.ts", "frontend/src/viewers/packs/TerrainPoster.tsx", "frontend/src/viewers/packs/regionSurface.ts", "frontend/src/viewers/packs/posterTerrain.ts", "frontend/src/viewers/packs/posterCarto.worker.ts", "frontend/src/viewers/packs/posterView.ts", "frontend/src/viewers/packs/posterLayout.ts", "frontend/src/viewers/packs/posterTerrain.glsl"],
+      "static_evidence": ["frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts", "frontend/src/viewers/packs/RegionExportButton.tsx", "frontend/src/viewers/packs/regionExport.worker.ts", "frontend/src/viewers/packs/cartoRuntime.ts", "frontend/src/viewers/packs/regionExport.ts", "frontend/src/viewers/packs/TerrainPoster.tsx", "frontend/src/viewers/packs/regionSurface.ts", "frontend/src/viewers/packs/posterTerrain.ts", "frontend/src/viewers/packs/posterCarto.worker.ts"],
+      "tests": ["tests/test_map/test_layer_export.py", "frontend/src/viewers/map/mapExport.test.ts", "frontend/src/viewers/packs/elevationRaster.test.ts", "frontend/src/viewers/map/climateDownscale.test.ts", "frontend/src/viewers/packs/regionExport.test.ts", "tests/test_carto_render.py", "frontend/src/viewers/packs/posterView.test.ts"]
     },
     {
       "id": "migration",

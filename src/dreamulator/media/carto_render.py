@@ -19,7 +19,7 @@ The legacy pack height source is the same colour-authority chain the Blender leg
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -34,6 +34,7 @@ from dreamulator.map.palettes import build_adaptive_terrain_lut
 from .satellite_color import EARTH_KM_PER_DEG, ColorizeInputs, hillshade, load_inputs
 
 # --- paper & inks -----------------------------------------------------------
+SURVEY_RANGE_M = (-9000.0, 9000.0)
 PAPER_RGB = (248, 244, 233)
 
 #: Contour interval.  The sheet covers ~2400 km (≈1:10 M small scale) —
@@ -93,7 +94,10 @@ SHALLOWEST_BLUE_DEPTH_M = 10.0
 
 #: Sheet furniture type sizes (pt) — the "readable at arm's length" tier;
 #: a hand-drawn sheet keeps its furniture this large relative to contours.
-TITLE_SIZE = 22.0
+TITLE_SIZE = 20.0
+INK = "#193d40"
+BRASS = "#b48141"
+VELLUM = "#fffaf0"
 LEGEND_SIZE = 14.0
 SCALEBAR_SIZE = 13.0
 #: Legend annotation tier (2026-10-17 review): elevation numbers/titles and
@@ -326,14 +330,14 @@ def contour_levels(h_min: float, h_max: float) -> tuple[np.ndarray, np.ndarray]:
     return minor, major
 
 
-def _paper_texture(n: int, seed: int = 7) -> np.ndarray:
+def _paper_texture(n: int, seed: int = 7, *, width: int | None = None) -> np.ndarray:
     """Multiplicative paper grain in [1−s, 1]: low-frequency fibres plus
     fine speckle, both normalised to unit peak before mixing."""
     from scipy.ndimage import gaussian_filter
 
     rng = np.random.default_rng(seed)
-    fibre = gaussian_filter(rng.normal(0.0, 1.0, (n, n)), sigma=n / 50.0)
-    speckle = rng.normal(0.0, 1.0, (n, n))
+    fibre = gaussian_filter(rng.normal(0.0, 1.0, (n, width or n)), sigma=n / 50.0)
+    speckle = rng.normal(0.0, 1.0, (n, width or n))
     grain = 0.6 * fibre / np.abs(fibre).max() + 0.4 * speckle / np.abs(speckle).max()
     shaded = 1.0 - PAPER_TEXTURE_STRENGTH * np.clip(grain, 0.0, None) * 2.0
     return np.asarray(shaded, dtype=np.float64)
@@ -413,6 +417,13 @@ def two_scale_relief(
     return HILLSHADE_STRUCT_WEIGHT * hs_struct + (1.0 - HILLSHADE_STRUCT_WEIGHT) * hs
 
 
+def _block_mean(values: np.ndarray, factor: int) -> np.ndarray:
+    h, w = values.shape
+    if factor == 1:
+        return values
+    return np.asarray(values.reshape(h // factor, factor, w // factor, factor).mean(axis=(1, 3)))
+
+
 def compose_rgb(
     inputs: ColorizeInputs,
     rng_m: tuple[float, float],
@@ -420,6 +431,8 @@ def compose_rgb(
     res: int = 2048,
     hand: bool = False,
     sea_level_m: float = 0.0,
+    components: dict[str, np.ndarray] | None = None,
+    hillshade_exaggeration: int = 1,
 ) -> np.ndarray:
     """The raster underlay as an (h, w, 3) float 0..1 image.
 
@@ -433,31 +446,37 @@ def compose_rgb(
     f = inputs.height_m.shape[0] // res
     if inputs.height_m.shape[0] % res != 0:
         raise ValueError(f"grid {inputs.height_m.shape[0]} not divisible by res {res}")
-    height = inputs.height_m.reshape(res, f, res, f).mean(axis=(1, 3))
-    sea = inputs.sea_water.reshape(res, f, res, f).mean(axis=(1, 3)) > 0.5
-    sea_depth = inputs.sea_depth_m.reshape(res, f, res, f).mean(axis=(1, 3))
+    height = _block_mean(inputs.height_m, f)
+    sea = _block_mean(inputs.sea_water, f) > 0.5
+    sea_depth = _block_mean(inputs.sea_depth_m, f)
     lake = (
         # 0.25 (any-of-4 at the 2x downsample): branched lakes end in narrow
         # arms a cell or two wide, and a 0.5 mean erodes those tips whole —
         # the river line then touched the mask edge over water that never
         # rendered, reading as a gap (2026-10-16 red-box report).
-        inputs.lake.reshape(res, f, res, f).mean(axis=(1, 3)) > 0.25
-        if inputs.lake is not None
-        else None
+        _block_mean(inputs.lake, f) > 0.25 if inputs.lake is not None else None
     )
 
     rgb = _lut_rgb(height, sea, sea_depth, rng_m, sea_level_m)
     # Multiply the two-scale relief into the land only (paper LDR pipeline —
     # same doctrine as the Blender leg's Standard view: the tint table is the
     # colour authority; survey convention keeps water flat ink).
-    relief = two_scale_relief(height, inputs.km_per_px * f)
+    if not 1 <= hillshade_exaggeration <= 20:
+        raise ValueError("Hillshade exaggeration must be between 1 and 20")
+    # Shortening only the gradient baseline multiplies both relief slopes without
+    # touching DEM values, tint bands, smoothing radii, water or contour geometry.
+    relief = two_scale_relief(height, inputs.km_per_px * f / hillshade_exaggeration)
     shade = (1.0 - HILLSHADE_STRENGTH) + HILLSHADE_STRENGTH * relief[..., None]
+    if components is not None:
+        plain = rgb.mean(axis=2, keepdims=True)
+        components["terrain"] = np.clip(plain + (rgb - plain) * COLOR_SATURATION, 0, 1)
+        components["hillshade"] = np.where(sea, 0.0, 1.0 - shade[..., 0])
     rgb[~sea] = rgb[~sea] * np.broadcast_to(shade, rgb.shape)[~sea]
     # Saturation lift around the pixel's own luminance (keeps the palette's
     # hue ordering, counters the wash from stacking shade + grain).
     lum = rgb.mean(axis=2, keepdims=True)
     rgb = np.clip(lum + (rgb - lum) * COLOR_SATURATION, 0.0, 1.0)
-    rgb *= _paper_texture(res)[..., None]
+    rgb *= _paper_texture(res, width=height.shape[1])[..., None]
     if hand:
         rgb = _hand_tint_pass(rgb, res)
     if lake is not None and lake.any():
@@ -474,9 +493,11 @@ def compose_rgb(
         if inputs.lake_ice_months is not None:
             # Class channel: a block is frozen when any subpixel is (max,
             # not mean — averaging would dissolve the 12-month class).
-            months = inputs.lake_ice_months.reshape(res, f, res, f).max(axis=(1, 3))
+            months = inputs.lake_ice_months.reshape(res, f, height.shape[1], f).max(axis=(1, 3))
             rgb[lake & (months >= 12)] = np.asarray(LAKE_ICE_COLOR) / 255.0
         rgb[shore] = np.asarray(LAKE_SHORE_COLOR) / 255.0
+    if components is not None and lake is not None:
+        components["lake"] = lake
     # Intertidal (drying-foreshore) band: the shared mosaic helper paints
     # the S-52 DEPIT strip around sea level — sea-adjacent land only (the
     # tidal working range), lakes excluded — flat after every multiply like
@@ -757,20 +778,85 @@ def _ink_restroke(ax: Axes, cs: object, rgb: tuple[int, int, int], px_km: float,
     cs.set_alpha(0.0)  # type: ignore[attr-defined]
 
 
+def _save_layers(
+    ax: Axes,
+    groups: dict[str, list[Any]],
+    components: dict[str, np.ndarray],
+    rgb: np.ndarray,
+    height: np.ndarray,
+    layers: tuple[str, ...],
+    out_dir: Path,
+) -> None:
+    """Export clean overlays from the very same artists used for the printed sheet."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    fig = ax.get_figure(root=True)
+    h, w = height.shape
+    valid = np.isfinite(height)
+    if "terrain" in layers:
+        rgba = np.dstack([components["terrain"], valid])
+        Image.fromarray(np.rint(255 * rgba).astype("uint8")).save(out_dir / "terrain.png")
+    if "hillshade" in layers:
+        shade = np.zeros((h, w, 4), dtype="uint8")
+        alpha = np.where(
+            valid & ~components.get("lake", np.zeros_like(valid)), components["hillshade"], 0
+        )
+        shade[..., 3] = np.rint(255 * alpha).astype("uint8")
+        Image.fromarray(shade).save(out_dir / "hillshade.png")
+    # Blank the page furniture and the background image. Restore one group per pass.
+    if fig is None:
+        raise ValueError("Missing survey figure")
+    for text in fig.texts:
+        text.set_visible(False)
+    ax.set_axis_off()
+    ax.apply_aspect()
+    bbox = ax.get_window_extent().transformed(fig.dpi_scale_trans.inverted())
+    for name in ("contours", "water", "graticule", "legend", "heightkey"):
+        if name not in layers:
+            continue
+        for group, artists in groups.items():
+            for artist in artists:
+                if artist is not ax.patch:
+                    artist.set_visible(group == name or (name == "legend" and group == "heightkey"))
+        stream = BytesIO()
+        fig.savefig(stream, format="png", transparent=True, bbox_inches=bbox, dpi=w / bbox.width)
+        stream.seek(0)
+        with Image.open(stream) as source:
+            overlay = source.convert("RGBA")
+            if overlay.size != (w, h):
+                overlay = overlay.resize((w, h), Image.Resampling.BILINEAR)
+            if name == "water" and "lake" in components:
+                lake = components["lake"]
+                pixels = np.asarray(overlay).copy()
+                pixels[lake, :3] = np.rint(255 * rgb[lake]).astype("uint8")
+                pixels[lake, 3] = 255
+                overlay = Image.fromarray(pixels)
+            if name == "heightkey":
+                # Oblique maps place the same elevation key upright outside the projected surface.
+                overlay = overlay.crop(overlay.getbbox())
+            overlay.save(out_dir / f"{name}.png")
+
+
 def render_carto(
     inputs: ColorizeInputs,
     out_dir: Path,
     rng_m: tuple[float, float],
     *,
     res: int = 2048,
-    dpi: int = 300,
+    dpi: int | None = 300,
     title: str = "",
     contour_labels: bool = False,
     contours: bool = False,
+    hillshade_exaggeration: int = 1,
     hand: bool = False,
     svg: bool = False,
     center_lat: float = 0.0,
     center_lon: float = 0.0,
+    layers: tuple[str, ...] | None = None,
+    width_km: float | None = None,
+    font_path: Path | None = None,
 ) -> dict[str, object]:
     """Write ``carto/topo.png`` (+ ``topo.svg`` when ``svg``); returns metadata.
 
@@ -795,21 +881,37 @@ def render_carto(
             "DejaVu Sans",
         ]
     )
+    if font_path is not None:
+        from matplotlib import font_manager
+
+        font_manager.fontManager.addfont(font_path)
+        stack = ["DejaVu Sans", font_manager.FontProperties(fname=font_path).get_name()]
+        matplotlib.rcParams["font.family"] = stack
+    else:
+        matplotlib.rcParams["font.family"] = ["sans-serif"]
     matplotlib.rcParams["font.sans-serif"] = stack
     matplotlib.rcParams["axes.unicode_minus"] = False
     import matplotlib.pyplot as plt
 
     out_dir.mkdir(parents=True, exist_ok=True)
     f = inputs.height_m.shape[0] // res
-    height = inputs.height_m.reshape(res, f, res, f).mean(axis=(1, 3))
-    sea = inputs.sea_water.reshape(res, f, res, f).mean(axis=(1, 3)) > 0.5
+    height = _block_mean(inputs.height_m, f)
+    sea = _block_mean(inputs.sea_water, f) > 0.5
     # Rivers only on land: Gaea's mask bleeds into the sea near mouths, and
     # survey sheets never ink submerged channels.
-    rivers = inputs.rivers.reshape(res, f, res, f).mean(axis=(1, 3))
+    rivers = _block_mean(inputs.rivers, f).copy()
     rivers[sea] = 0.0
-    km = res * inputs.km_per_px * f
-
-    rgb = compose_rgb(inputs, rng_m, res=res, hand=hand)
+    km_y = res * inputs.km_per_px * f
+    km = width_km or height.shape[1] * inputs.km_per_px * f
+    components: dict[str, np.ndarray] | None = {} if layers and set(layers) - {"survey"} else None
+    rgb = compose_rgb(
+        inputs,
+        rng_m,
+        res=res,
+        hand=hand,
+        components=components,
+        hillshade_exaggeration=hillshade_exaggeration,
+    )
     # Missing chunks are NaN; contour levels derive from the covered cells
     # only (a window near a canvas edge may hold a third no-data pixels).
     covered = np.isfinite(height)
@@ -820,16 +922,31 @@ def render_carto(
     else:
         minor, major = np.zeros(0), np.zeros(0)
 
-    fig, ax = plt.subplots(figsize=(12, 12), dpi=dpi)
-    # Leave a head band for the suptitle; the map itself stays square.
+    # Keep the CLI sheet layout for squares. Scale rectangular frames uniformly.
+    aspect = km_y / km
+    inches = 12 * max(1.0, 0.65 / aspect)
+    fig_height = inches * (0.14 + 0.86 * aspect)
+    if dpi is None:
+        # Keep labels legible and bound the output even for tall or very wide frames.
+        dpi = max(1, round(max(1536, *height.shape) / max(inches, fig_height)))
+    fig, ax = plt.subplots(figsize=(inches, fig_height), dpi=dpi)
+    groups: dict[str, list[Any]] = {}
+
+    def mark(name: str) -> None:
+        if components is not None:
+            previous = {a for group in groups.values() for a in group}
+            groups[name] = [a for a in ax.get_children() if a not in previous]
+
+    # Leave a head band for the suptitle and preserve the map aspect ratio.
     # Margins host the graticule degree labels (drawn just outside the axes):
     # 5% right + 6% bottom beats the label extents at the default DPI sizes.
-    ax.set_position((0.04, 0.06, 0.90, 0.86))
-    ax.imshow(rgb, extent=(0, km, 0, km), interpolation="bilinear", zorder=1)
+    ax.set_position((0.04, 0.06 * inches / fig_height, 0.90, 0.86 * aspect * inches / fig_height))
+    ax.imshow(rgb, extent=(0, km, 0, km_y), interpolation="bilinear", zorder=1)
 
-    extent = (0, km, 0, km)
+    mark("base")
+    extent = (0, km, 0, km_y)
     px_km = inputs.km_per_px * f
-    if contours:
+    if contours or (layers and "contours" in layers):
         cs_minor = ax.contour(
             height,
             extent=extent,
@@ -862,8 +979,13 @@ def render_carto(
                 cs_major, fmt=lambda m: f"{m:.0f}", fontsize=CONTOUR_LABEL_SIZE, colors="#6c4a28"
             )
 
+    mark("contours")
+    if not contours:
+        # _save_layers restores the contour group for its own transparent PNG.
+        for artist in groups.get("contours", []):
+            artist.set_visible(False)
     ax.set_xlim(0, km)
-    ax.set_ylim(0, km)
+    ax.set_ylim(0, km_y)
     ax.set_aspect("equal")
     if inputs.river_segments is not None and inputs.river_segment_flows is not None:
         # Vector channels: mask-contour rendering of the 1-cell channel band
@@ -887,38 +1009,67 @@ def render_carto(
             zorder=5,
         )
 
+    mark("water")
     ax.set_xticks([])
     ax.set_yticks([])
     for spine in ax.spines.values():
-        spine.set_edgecolor("#5a4632")
-        spine.set_linewidth(1.2)
+        spine.set_edgecolor(INK)
+        spine.set_linewidth(1.0)
 
-    _elevation_legend(ax, km, rng_m)
+    unit = min(km, km_y / 0.65)
+    visible = (
+        (float(height[covered].min()), float(height[covered].max())) if covered.any() else rng_m
+    )
+    _elevation_legend(ax, unit, rng_m, visible)
+    mark("heightkey")
     _river_regime_legend(
         ax,
         inputs.river_segment_regimes,
-        y_base_km=km * 0.003,
+        y_base_km=unit * 0.019,
+        x_frac=unit * 0.128 / km,
         ice_lakes=_has_perennial_ice(inputs),
         intertidal=_has_intertidal(inputs),
     )
     bar_km = _scale_bar(ax, km)
-    _north_arrow(ax, km)
-    _graticule(ax, km, center_lat, center_lon, inputs.km_per_deg, inputs.projection)
+    _north_arrow(ax, km, km_y)
+    mark("legend")
+    _graticule(ax, km, center_lat, center_lon, inputs.km_per_deg, inputs.projection, km_y=km_y)
+    mark("graticule")
     if title:
-        # Figure-level title: an axes title gets clipped by the axes box at
-        # this size, suptitle sits above it regardless of layout.
-        fig.suptitle(title, fontsize=TITLE_SIZE, color="#4a3620")
+        ax.apply_aspect()
+        box = ax.get_position()
+        mid = box.y1 + 0.037 * inches / fig_height
+        size = min(TITLE_SIZE, 470 / max(1, len(title)))
+        fig.text(box.x0, mid, title, fontsize=size, color=INK, va="center")
+        fig.text(
+            box.x1,
+            mid,
+            "D R E A M U L A T O R    /    S U R V E Y",
+            fontsize=9,
+            color=BRASS,
+            ha="right",
+            va="center",
+            fontweight="bold",
+        )
 
     outputs = ["hand.png"] if hand else (["png"] + (["svg"] if svg else []))
     receipt = out_dir / ("topo.hand.source.json" if hand else "topo.source.json")
-    receipt.unlink(missing_ok=True)
-    for ext in outputs:
-        fig.savefig(out_dir / f"topo.{ext}", dpi=dpi, facecolor="#f8f4e9")
-    plt.close(fig)
+    if layers is None:
+        receipt.unlink(missing_ok=True)
+    try:
+        if layers is None or "survey" in layers:
+            for ext in outputs:
+                fig.savefig(out_dir / f"topo.{ext}", dpi=dpi, facecolor="#f8f4e9")
+        if layers and components is not None:
+            _save_layers(ax, groups, components, rgb, height, layers, out_dir)
+    finally:
+        plt.close(fig)
     return {
         "res": res,
         "extent_km": round(km, 1),
         "scale_bar_km": bar_km,
+        "hillshade_exaggeration": hillshade_exaggeration,
+        "contours": contours,
         "minor_levels": len(minor),
         "major_levels": len(major),
         "hand": hand,
@@ -947,6 +1098,8 @@ def _graticule(
     center_lon: float,
     km_per_deg: float = EARTH_KM_PER_DEG,
     projection: str = "equirect",
+    *,
+    km_y: float | None = None,
 ) -> tuple[float, float]:
     """Dashed lon/lat grid + edge degree labels; returns the (lat, lon) steps.
 
@@ -960,6 +1113,8 @@ def _graticule(
     Legacy equirect windows keep the straight-line approximation.
     """
     import math
+
+    km_y = km_y or km
 
     def deg_fmt(v: float, is_lat: bool) -> str:
         hemi = ("N", "S") if is_lat else ("E", "W")
@@ -975,27 +1130,34 @@ def _graticule(
         # most longitudes; the pole itself may sit outside the frame).
         t = np.linspace(-half, half, 65)
         px = np.concatenate([t, t, np.full_like(t, -half), np.full_like(t, half)])
-        py = np.concatenate([np.full_like(t, -half), np.full_like(t, half), t, t])
+        py = np.concatenate([np.full_like(t, -half), np.full_like(t, half), t, t]) * (km_y / km)
         plat, plon = geom.xy_to_latlon(px, py)
         dlon = (np.asarray(plon) - center_lon + 180.0) % 360.0 - 180.0
         lat_lo, lat_hi = float(np.min(plat)), float(np.max(plat))
         lon_lo, lon_hi = float(np.min(dlon)), float(np.max(dlon))
+        # The perimeter misses extrema when a pole is inside the frame.
+        if (90 - abs(center_lat)) * km_per_deg <= km_y / 2:
+            if center_lat > 0:
+                lat_hi = 90.0
+            else:
+                lat_lo = -90.0
+            lon_lo, lon_hi = -180.0, 180.0
         lat_step = _pick_step(lat_hi - lat_lo)
         lon_step = _pick_step(lon_hi - lon_lo)
         pad = km * 0.012
         lons_probe = center_lon + np.linspace(lon_lo - lon_step, lon_hi + lon_step, 241)
-        lats_probe = np.linspace(lat_lo - lat_step, lat_hi + lat_step, 241)
+        lats_probe = np.linspace(max(-90, lat_lo - lat_step), min(90, lat_hi + lat_step), 241)
         lat_lines = np.arange(math.ceil(lat_lo / lat_step) * lat_step, lat_hi + 1e-9, lat_step)
         lon_lines = np.arange(
             math.ceil((center_lon + lon_lo) / lon_step) * lon_step,
-            center_lon + lon_hi + 1e-9,
+            center_lon + min(lon_hi + 1e-9, 180.0),
             lon_step,
         )
         for lat in lat_lines:
             xs, ys = geom.latlon_to_xy(np.full_like(lons_probe, lat), lons_probe)
-            xs, ys = np.asarray(xs) + half, np.asarray(ys) + half
+            xs, ys = np.asarray(xs) + half, np.asarray(ys) + km_y / 2
             ax.plot(xs, ys, ls=(0, (6, 4)), color=GRATICULE_COLOR, lw=GRATICULE_LW, zorder=7)
-            edge = _edge_crossing(xs, ys, km, vertical=True)
+            edge = _edge_crossing(xs, ys, km, km_y=km_y, vertical=True)
             if edge is not None:
                 side, x_edge, y_edge = edge
                 ax.text(
@@ -1010,9 +1172,9 @@ def _graticule(
                 )
         for lon in lon_lines:
             xs, ys = geom.latlon_to_xy(lats_probe, np.full_like(lats_probe, lon))
-            xs, ys = np.asarray(xs) + half, np.asarray(ys) + half
+            xs, ys = np.asarray(xs) + half, np.asarray(ys) + km_y / 2
             ax.plot(xs, ys, ls=(0, (6, 4)), color=GRATICULE_COLOR, lw=GRATICULE_LW, zorder=7)
-            edge = _edge_crossing(xs, ys, km, vertical=False)
+            edge = _edge_crossing(xs, ys, km, km_y=km_y, vertical=False)
             if edge is not None:
                 side, x_edge, y_edge = edge
                 ax.text(
@@ -1027,7 +1189,7 @@ def _graticule(
                 )
         return lat_step, lon_step
 
-    lat_span = km / km_per_deg
+    lat_span = km_y / km_per_deg
     lon_span = km / (km_per_deg * math.cos(math.radians(center_lat)))
     lat_step = _pick_step(lat_span)
     lon_step = _pick_step(lon_span)
@@ -1045,7 +1207,7 @@ def _graticule(
     )
     pad = km * 0.012
     for lat in lats:
-        y = (lat - center_lat) * km_per_deg + km / 2
+        y = (lat - center_lat) * km_per_deg + km_y / 2
         ax.plot([0, km], [y, y], ls=(0, (6, 4)), color=GRATICULE_COLOR, lw=GRATICULE_LW, zorder=7)
         ax.text(
             km + pad * 0.3,
@@ -1059,11 +1221,11 @@ def _graticule(
         )
     for lon in lons:
         x = (lon - center_lon) * km_per_deg * math.cos(math.radians(center_lat)) + km / 2
-        ax.plot([x, x], [0, km], ls=(0, (6, 4)), color=GRATICULE_COLOR, lw=GRATICULE_LW, zorder=7)
+        ax.plot([x, x], [0, km_y], ls=(0, (6, 4)), color=GRATICULE_COLOR, lw=GRATICULE_LW, zorder=7)
         ax.text(
             x,
             -pad,
-            deg_fmt(lon, False),
+            deg_fmt((lon + 180.0) % 360.0 - 180.0, False),
             fontsize=SCALEBAR_SIZE * 0.85,
             ha="center",
             va="top",
@@ -1074,7 +1236,7 @@ def _graticule(
 
 
 def _edge_crossing(
-    xs: np.ndarray, ys: np.ndarray, km: float, *, vertical: bool
+    xs: np.ndarray, ys: np.ndarray, km: float, *, vertical: bool, km_y: float | None = None
 ) -> tuple[str, float, float] | None:
     """First crossing of a projected polyline with the sheet frame.
 
@@ -1085,7 +1247,7 @@ def _edge_crossing(
     order = (
         (("right", km, 0.0), ("left", 0.0, 0.0))
         if vertical
-        else (("bottom", 0.0, 0.0), ("top", km, 0.0))
+        else (("bottom", 0.0, 0.0), ("top", km_y or km, 0.0))
     )
     for side, edge_val, _ in order:
         for i in range(len(xs) - 1):
@@ -1096,7 +1258,7 @@ def _edge_crossing(
                 other = ys[i] if vertical else xs[i]
                 other_next = ys[i + 1] if vertical else xs[i + 1]
                 pos = other + f * (other_next - other)
-                if 0.0 <= pos <= km:
+                if 0.0 <= pos <= ((km_y or km) if vertical else km):
                     return (side, edge_val, pos) if vertical else (side, pos, edge_val)
     return None
 
@@ -1139,8 +1301,7 @@ def _river_regime_legend(
 
     The samples are generated by the same continuous-stroke cutter as the
     map itself, so the legend cannot drift away from the sheet's dash
-    rhythm.  The box is white with a water-blue border and titled「图例」
-    generically so later legends can join the same panel.  Line pitch is
+    rhythm. Line pitch is
     ~1.4x the glyph height — rows at the font's own size read as touching
     (2026-10-17 review).  ``x_frac`` places the box clear of the elevation
     numbers on the survey sheet (whose bar sits in the bottom-left corner);
@@ -1160,37 +1321,19 @@ def _river_regime_legend(
             return
     x0 = ax.get_xlim()[0] + (ax.get_xlim()[1] - ax.get_xlim()[0]) * x_frac
     km = ax.get_xlim()[1] - ax.get_xlim()[0]
+    km = min(km, (ax.get_ylim()[1] - ax.get_ylim()[0]) / 0.65)
     points_per_unit = _points_per_data_unit(ax)
 
     pad_x, pad_y = km * 0.009, km * 0.006
     sample_len = km * 0.026
     text_gap = km * 0.007
-    row_h = title_h = km * 0.0195
+    row_h = km * 0.022
+    title_h = km * 0.026
     text_w = 5 * LEGEND_SMALL_SIZE * 0.95 / 72 / (12 * 0.90) * km
     box_w = pad_x + sample_len + text_gap + text_w + pad_x
     n_rows = len(present) + int(ice_lakes) + int(intertidal)
     box_h = pad_y + title_h + row_h * n_rows + pad_y
-    ax.add_patch(
-        Rectangle(
-            (x0 - pad_x, y_base_km),
-            box_w,
-            box_h,
-            facecolor="#ffffff",
-            edgecolor=_hex(RIVER_COLOR),
-            linewidth=0.9,
-            zorder=8,
-        )
-    )
-    ax.text(
-        x0 - pad_x + box_w / 2,
-        y_base_km + box_h - pad_y - title_h / 2,
-        "图例",
-        fontsize=LEGEND_SMALL_SIZE + 1,
-        ha="center",
-        va="center",
-        color="#1a1a1a",
-        zorder=9,
-    )
+    _legend_panel(ax, x0 - pad_x, y_base_km, box_w, box_h, title_h, "图例")
     sample = np.array([[[x0, 0.0], [x0 + sample_len, 0.0]]])
     y_top = y_base_km + box_h - pad_y - title_h
     for i, regime in enumerate(present):
@@ -1224,7 +1367,7 @@ def _river_regime_legend(
             fontsize=LEGEND_SMALL_SIZE,
             ha="left",
             va="center",
-            color="#1a1a1a",
+            color=INK,
             zorder=9,
         )
 
@@ -1249,7 +1392,7 @@ def _river_regime_legend(
             fontsize=LEGEND_SMALL_SIZE,
             ha="left",
             va="center",
-            color="#1a1a1a",
+            color=INK,
             zorder=9,
         )
 
@@ -1278,12 +1421,36 @@ def _river_regime_legend(
             fontsize=LEGEND_SMALL_SIZE,
             ha="left",
             va="center",
-            color="#1a1a1a",
+            color=INK,
             zorder=9,
         )
 
 
-def _elevation_legend(ax: Axes, km: float, rng_m: tuple[float, float]) -> None:
+def _legend_panel(ax: Axes, x: float, y: float, w: float, h: float, cap: float, label: str) -> None:
+    from matplotlib.patches import Rectangle
+
+    ax.add_patch(
+        Rectangle(
+            (x, y), w, h, facecolor=VELLUM, edgecolor=INK, linewidth=0.65, alpha=0.96, zorder=8
+        )
+    )
+    ax.add_patch(Rectangle((x, y + h - cap), w, cap, color=INK, lw=0, zorder=8))
+    ax.add_patch(Rectangle((x, y + h - cap), w * 0.043, cap, color=BRASS, lw=0, zorder=8))
+    ax.text(
+        x + w / 2,
+        y + h - cap / 2,
+        label,
+        ha="center",
+        va="center",
+        fontsize=LEGEND_SMALL_SIZE,
+        color=VELLUM,
+        zorder=9,
+    )
+
+
+def _elevation_legend(
+    ax: Axes, km: float, rng_m: tuple[float, float], visible: tuple[float, float]
+) -> None:
     """Hypsometric legend sampled from the shared adaptive-terrain palette.
 
     Round chart-conventional bands (LEGEND_LADDER_M) clipped to the
@@ -1297,7 +1464,12 @@ def _elevation_legend(ax: Axes, km: float, rng_m: tuple[float, float]) -> None:
 
     lo, hi = rng_m
     edges = [b for b in LEGEND_LADDER_M if lo < b < hi]
-    edges = [lo] + edges + [hi] if edges else [lo, hi]
+    # Retain enclosing chart intervals, without remapping the planet-wide palette.
+    edges = [lo, *edges, hi]
+    first = max(0, int(np.searchsorted(edges, visible[0], side="right")) - 1)
+    first = min(first, len(edges) - 2)
+    last = max(first + 1, int(np.searchsorted(edges, visible[1])))
+    edges = edges[first : last + 1]
     lut = build_adaptive_terrain_lut(lo, hi, sea_level=0.0)
 
     def lut_at(elev: float) -> tuple[int, int, int]:
@@ -1309,42 +1481,40 @@ def _elevation_legend(ax: Axes, km: float, rng_m: tuple[float, float]) -> None:
         c = lut[idx]
         return (int(c[0]), int(c[1]), int(c[2]))
 
-    x0, y0 = km * 0.035, km * 0.006
-    w, h = km * 0.013 * 0.9, km * 0.020 * 0.9
-    for i in range(len(edges) - 1):
-        ax.add_patch(
-            Rectangle(
-                (x0, y0 + i * h),
-                w,
-                h,
-                facecolor=_hex(lut_at(edges[i])),
-                edgecolor="#5a4632",
-                linewidth=0.6,
-                zorder=8,
+    x, y, w, h = km * 0.030, km * 0.039, km * 0.013, km * 0.019
+    _legend_panel(
+        ax,
+        km * 0.018,
+        km * 0.019,
+        km * 0.091,
+        h * (len(edges) - 1) + km * 0.066,
+        km * 0.026,
+        "高程 / m",
+    )
+    for i, elev in enumerate(edges):
+        if i < len(edges) - 1:
+            ax.add_patch(
+                Rectangle(
+                    (x, y + i * h),
+                    w,
+                    h,
+                    facecolor=_hex(lut_at(elev)),
+                    edgecolor=VELLUM,
+                    linewidth=0.35,
+                    zorder=9,
+                )
             )
-        )
-    for i, elev in enumerate(edges[1:-1]):
         ax.text(
-            x0 + w + km * 0.005,
-            y0 + (i + 1) * h,
+            x + km * 0.067,
+            y + i * h,
             f"{elev:.0f}",
             fontsize=LEGEND_SMALL_SIZE,
-            ha="left",
+            ha="right",
             va="center",
-            color="#1a1a1a",
-            zorder=8,
+            color=INK,
+            zorder=9,
+            fontweight="bold" if elev == 0 else "normal",
         )
-    n_bands = len(edges) - 1
-    ax.text(
-        x0 + w / 2,
-        y0 + n_bands * h + km * 0.006,
-        "高程 / m",
-        fontsize=LEGEND_SMALL_SIZE + 1,
-        ha="center",
-        va="bottom",
-        color="#1a1a1a",
-        zorder=8,
-    )
 
 
 def _scale_bar(ax: Axes, km: float) -> float:
@@ -1355,31 +1525,38 @@ def _scale_bar(ax: Axes, km: float) -> float:
     seg_km = _nice_segment(km / 24)
     n_seg = 2
     length_km = n_seg * seg_km
-    x0, y0, h = km * 0.90 - n_seg * seg_km, km * 0.05, km * 0.007
-    for i in range(n_seg):
+    unit = min(km, (ax.get_ylim()[1] - ax.get_ylim()[0]) / 0.65) if ax.has_data() else km
+    x0, y0, h = km - unit * 0.057 - length_km, unit * 0.048, unit * 0.006
+    ax.add_patch(
+        Rectangle(
+            (x0 - unit * 0.022, unit * 0.019),
+            length_km + unit * 0.061,
+            unit * 0.048,
+            facecolor=VELLUM,
+            edgecolor=INK,
+            alpha=0.96,
+            lw=0.65,
+            zorder=8,
+        )
+    )
+    for i, color in enumerate((INK, BRASS)):
         ax.add_patch(
             Rectangle(
-                (x0 + i * seg_km, y0),
-                seg_km,
-                h,
-                facecolor="#1a1a1a" if i % 2 == 0 else "#f8f4e9",
-                edgecolor="#1a1a1a",
-                linewidth=0.7,
-                zorder=8,
+                (x0 + i * seg_km, y0), seg_km, h, facecolor=color, edgecolor=INK, lw=0.5, zorder=9
             )
         )
-    ax.text(
-        x0, y0 - km * 0.024, "0", fontsize=SCALEBAR_SIZE, ha="center", color="#1a1a1a", zorder=8
-    )
-    ax.text(
-        x0 + n_seg * seg_km,
-        y0 - km * 0.024,
-        f"{length_km:g} km" if length_km >= 1 else f"{length_km * 1000:g} m",
-        fontsize=SCALEBAR_SIZE,
-        ha="center",
-        color="#1a1a1a",
-        zorder=8,
-    )
+    label = f"{length_km:g} km" if length_km >= 1 else f"{length_km * 1000:g} m"
+    for x, text in ((x0, "0"), (x0 + length_km, label)):
+        ax.text(
+            x,
+            y0 - unit * 0.014,
+            text,
+            fontsize=LEGEND_SMALL_SIZE,
+            ha="center",
+            va="center",
+            color=INK,
+            zorder=9,
+        )
     return length_km
 
 
@@ -1392,34 +1569,36 @@ def _nice_segment(target_km: float) -> float:
     )
 
 
-def _north_arrow(ax: Axes, km: float) -> None:
-    """North mark: the letter plus a half-dark diamond head, nothing more."""
-    from matplotlib.patches import Polygon
+def _north_arrow(ax: Axes, km: float, km_y: float | None = None) -> None:
+    """North at the centre of the frame, in a two-tone compass rose."""
+    from matplotlib.patches import Circle, Polygon
 
-    cx, tip = km * 0.945, km * 0.945
-    w, dh = km * 0.009, km * 0.030
-    ax.add_patch(
-        Polygon(
-            [(cx, tip), (cx - w, tip - dh), (cx, tip - dh * 0.55)],
-            closed=True,
-            facecolor="#1a1a1a",
-            edgecolor="#1a1a1a",
-            lw=0.6,
-            zorder=9,
+    unit = min(km, (km_y or km) / 0.65)
+    x, y, r = km - unit * 0.057, (km_y or km) - unit * 0.057, unit * 0.038
+    for radius, color in ((r, INK), (0.89 * r, BRASS)):
+        ax.add_patch(
+            Circle((x, y), radius, facecolor=VELLUM, edgecolor=color, lw=0.65, alpha=0.96, zorder=8)
         )
-    )
-    ax.add_patch(
-        Polygon(
-            [(cx, tip), (cx + w, tip - dh), (cx, tip - dh * 0.55)],
-            closed=True,
-            facecolor="#f8f4e9",
-            edgecolor="#1a1a1a",
-            lw=0.6,
-            zorder=9,
+    for side, color in ((-1, INK), (1, BRASS)):
+        ax.add_patch(
+            Polygon(
+                [(x, y + 0.39 * r), (x + side * 0.34 * r, y - 0.59 * r), (x, y - 0.33 * r)],
+                facecolor=color,
+                edgecolor=color,
+                lw=0.4,
+                zorder=9,
+            )
         )
-    )
     ax.text(
-        cx, tip + km * 0.008, "N", fontsize=16, color="#1a1a1a", ha="center", va="bottom", zorder=9
+        x,
+        y + 0.57 * r,
+        "N",
+        fontsize=11,
+        fontweight="bold",
+        color=INK,
+        ha="center",
+        va="center",
+        zorder=9,
     )
 
 
@@ -1462,6 +1641,7 @@ def carto_snapshot(
     dpi: int,
     title: str | None = None,
     contours: bool = False,
+    hillshade_exaggeration: int = 1,
     contour_labels: bool = False,
     hand: bool = False,
     svg: bool = False,
@@ -1509,6 +1689,7 @@ def carto_snapshot(
         title=title if title is not None else f"{data['planet']} · {snapshot.spacing_m:.0f} m",
         contour_labels=contour_labels,
         contours=contours,
+        hillshade_exaggeration=hillshade_exaggeration,
         hand=hand,
         svg=svg,
         center_lat=view["lat"],
@@ -1528,6 +1709,14 @@ def carto_snapshot(
     receipt.write_text(json.dumps(metadata, indent=2, allow_nan=False), encoding="utf-8")
 
 
+def survey_title(lat: float, lon: float, name: str = "") -> str:
+    """Default title for a named pack or an unnamed region selection."""
+    return (
+        f"{name} 地形图 —— {fmt_deg(abs(lat))}°{'N' if lat >= 0 else 'S'} "
+        f"{fmt_deg(abs(lon))}°{'E' if lon >= 0 else 'W'} 附近"
+    ).lstrip()
+
+
 def carto_region(
     pack_dir: Path,
     out_dir: Path | None = None,
@@ -1538,6 +1727,7 @@ def carto_region(
     data_dir: Path | None = None,
     contour_labels: bool = False,
     contours: bool = False,
+    hillshade_exaggeration: int = 1,
     hand: bool = False,
     svg: bool = False,
     title: str | None = None,
@@ -1552,18 +1742,13 @@ def carto_region(
     name = planet_display_name(data_dir or Path("data"), world, planet_id) if planet_id else world
     center_lat, center_lon = float(meta["center_lat"]), float(meta["center_lon"])
     if title is None:
-        lat_ns = "N" if center_lat >= 0 else "S"
-        lon_ew = "E" if center_lon >= 0 else "W"
-        title = (
-            f"{name} 地形图 —— {fmt_deg(abs(center_lat))}°{lat_ns} "
-            f"{fmt_deg(abs(center_lon))}°{lon_ew} 附近"
-        )
+        title = survey_title(center_lat, center_lon, name)
     # Fixed ±9000 m planet-wide palette anchor (same as the mosaic adaptive
     # LUT): one shared elevation axis across every sheet, window and canvas —
     # the same elevation always maps to the same colour, and no window's own
     # range renormalises the bands (a low island canvas must not spend its
     # white end at 3 km).  The meta range fields stay as record-keeping.
-    rng_m = (-9000.0, 9000.0)
+    rng_m = SURVEY_RANGE_M
     return render_carto(
         inputs,
         out_dir or pack_dir / "carto",
@@ -1573,6 +1758,7 @@ def carto_region(
         title=title,
         contour_labels=contour_labels,
         contours=contours,
+        hillshade_exaggeration=hillshade_exaggeration,
         hand=hand,
         svg=svg,
         center_lat=center_lat,

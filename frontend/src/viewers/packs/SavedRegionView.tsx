@@ -13,6 +13,7 @@ import PackMap from './PackMap'
 import PackStatusBar from './PackStatusBar'
 import ProbePanel from './ProbePanel'
 import RegionMapWorkspace from './RegionMapWorkspace'
+import RegionExportButton from './RegionExportButton'
 import RegionLayerPanel, { RegionFieldLegend } from './RegionLayerPanel'
 import { useRegionContext } from './useRegionContext'
 import RegionElevationLegend from './RegionElevationLegend'
@@ -113,6 +114,10 @@ function SavedElevationMap({ projectId, layer, source, branch, browserWorld, bac
   const unreadable = sourceRaster.isError || result.isError
   const canRefine = layer.kind === 'elevation-source'
   return <RegionMapWorkspace backTo={backTo} backLabel={backLabel} backRef={focusReturn} subtitle={layer.name}
+    tools={<RegionExportButton frame={window} palette={{ min, max, sea }} elevation={selected}
+      origin={{ world: projectId, planet: source.location?.planet ?? null, branch: source.location?.branch ?? branch,
+        elevation_source: activeTemporary ? 'temporary' : layer.id, source: 'browser' }}
+      settlements={settlementDoc?.settlements} />}
     status={<PackStatusBar hover={hover} window={window} kmPerPx={kmPerPx}
       onResetView={() => setViewResetRevision(revision => revision + 1)}
       legend={conditions.layer

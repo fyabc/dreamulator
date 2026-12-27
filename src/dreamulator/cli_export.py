@@ -982,6 +982,7 @@ def _run_region_render(
     data_dir: Path | None,
     contour_labels: bool,
     contours: bool,
+    hillshade_exaggeration: int,
     biome_legend: bool,
     vegetation_palette: Path | None,
     svg: bool,
@@ -1000,6 +1001,7 @@ def _run_region_render(
                 data_dir=data_dir,
                 contour_labels=contour_labels,
                 contours=contours,
+                hillshade_exaggeration=hillshade_exaggeration,
                 biome_legend=biome_legend,
                 vegetation_palette=vegetation_palette,
                 svg=svg,
@@ -1081,6 +1083,7 @@ def _run_region_render(
                 data_dir=data_dir,
                 contour_labels=contour_labels,
                 contours=contours,
+                hillshade_exaggeration=hillshade_exaggeration,
                 hand=style == "hand",
                 svg=svg,
                 title=title,
@@ -1138,6 +1141,13 @@ def export_render(
     contour_labels: bool = typer.Option(
         False, "--contour-labels", help="Inline elevation labels on index contours"
     ),
+    hillshade_exaggeration: int = typer.Option(
+        1,
+        "--hillshade-exaggeration",
+        min=1,
+        max=20,
+        help="Multiply slopes for survey and hand shading only (1–20).",
+    ),
     contours: bool = typer.Option(
         False, "--contours/--no-contours", help="Draw contour lines (sheets)"
     ),
@@ -1182,6 +1192,9 @@ def export_render(
     eff_dpi = _pick("dpi", dpi, cfg.dpi)
     eff_contour_labels = _pick("contour_labels", contour_labels, cfg.contour_labels)
     eff_contours = _pick("contours", contours, cfg.contours)
+    exaggeration = _pick(
+        "hillshade_exaggeration", hillshade_exaggeration, cfg.hillshade_exaggeration
+    )
     eff_biome_legend = _pick("biome_legend", biome_legend, cfg.biome_legend)
     eff_svg = _pick("svg", svg, cfg.svg)
     eff_gaea = gaea if _provided("gaea") else resolve_profile_path(cfg.gaea, loaded)
@@ -1214,6 +1227,7 @@ def export_render(
                 dpi=eff_dpi,
                 title=eff_title,
                 contours=eff_contours,
+                hillshade_exaggeration=exaggeration,
                 contour_labels=eff_contour_labels,
                 hand=eff_style == "hand",
                 svg=eff_svg,
@@ -1222,6 +1236,8 @@ def export_render(
             raise typer.BadParameter(str(exc)) from exc
         typer.echo(f"Source: {snapshot.spacing_m:.1f} m; display resampling only. {destination}")
         return
+    if exaggeration != 1 and eff_style not in {"survey", "hand", "all"}:
+        raise typer.BadParameter("--hillshade-exaggeration requires survey, hand or all")
     typer.echo("Legacy pack preview. Use a pyramid snapshot for authoritative terrain and water.")
     _run_region_render(
         pack,
@@ -1235,6 +1251,7 @@ def export_render(
         data_dir=eff_data_dir,
         contour_labels=eff_contour_labels,
         contours=eff_contours,
+        hillshade_exaggeration=exaggeration,
         biome_legend=eff_biome_legend,
         vegetation_palette=eff_palette,
         svg=eff_svg,

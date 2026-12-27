@@ -4,5 +4,6 @@ style: survey
 res: 2048
 dpi: 300
 contours: false
+hillshade_exaggeration: 1
 contour_labels: false
 svg: false

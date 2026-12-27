@@ -26,6 +26,7 @@ import PackMap, { type FrameAction, type PackMapControl } from './PackMap'
 import PackStatusBar from './PackStatusBar'
 import ProbePanel from './ProbePanel'
 import RegionMapWorkspace from './RegionMapWorkspace'
+import RegionExportButton from './RegionExportButton'
 import RegionLayerPanel, { RegionFieldLegend } from './RegionLayerPanel'
 import { browserRegionResults, browserResultTier, currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { browserTileCorners } from './browserRefinementTiles'
@@ -592,17 +593,31 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   if (climateResult) exploreParams.set('climateResult', climateResult)
   const explorePath = `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${exploreParams}`
 
+  // Never export a retained picture from a previous selection or a TD conditioning grid.
+  const exportRaster = showingResult ? result?.pack ? localNumeric.data : refined
+    : !condTier && selectedTier !== 'truth' ? tierRaster
+    : savedRasters.data?.original ?? (preview ? height.sampleWindow : undefined)
+  const exportSource = showingResult ? result?.pack ?? current
+    : !condTier && selectedTier !== 'truth' ? selectedTier
+    : savedRasters.data ? saved!.source.id : elevationSource.truth ? 'truth' : 'exchange'
+
   return (
       <RegionMapWorkspace backTo={globalReturn} backLabel={t('regionWindow.back')}
         subtitle={t('regionWindow.summary', { lat, lon, spanKm, spanKmY: spanY })}
-        tools={
+        tools={<>
+          <RegionExportButton frame={window} palette={palette} elevation={exportRaster}
+            origin={{ world, planet, branch, elevation_source: exportSource,
+              source: meta.data?.browser_heightmap || saved || temporary ? 'browser' : staticMode ? 'static' : 'api',
+              ...(climateResult && { climate_result: climateResult }) }}
+            nativeSize={preview && exportRaster === height.sampleWindow ? [preview.sourceWidth, preview.sourceHeight] : undefined}
+            settlements={settlementDoc?.planet.id === planet ? settlementDoc.settlements : undefined} />
           <Link to={explorePath}
             title={t('packs.entry.exploreHint')}
             className="atlas-tool-button min-h-11 gap-1.5 px-2.5 text-xs focus-visible:outline focus-visible:outline-neon-cyan lg:min-h-9">
             <AtlasIcon name="terrain" className="size-4" />
             <span className="hidden sm:inline">{t('packs.entry.explore')}</span>
           </Link>
-        }
+        </>}
         layerSource={<LayerSourceSelect model={layerSource} />}
         repositoryControls={
           <div className="flex items-center gap-2 text-xs text-gray-300">

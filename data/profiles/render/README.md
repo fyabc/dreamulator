@@ -67,3 +67,5 @@ gaea: null              # 可选：build 目录
 data_dir: null
 output: null
 ```
+
+测绘和手绘图式可用 `hillshade_exaggeration` 指定 1 至 20 的整数倍晕渲夸张，默认为 1。该参数只影响光照。要叠加等高线，需另设 `contours: true`。

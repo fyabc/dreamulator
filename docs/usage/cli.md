@@ -921,6 +921,10 @@ refined-out → gaea-out → input/）。操作细节见
 [usage/gaea-video-chain.md](gaea-video-chain.md) 第③'步；色表与等高距
 在 `src/dreamulator/media/carto_render.py` 顶部常量。
 
+[网页区域地图](map-workflow.md#导出区域地图)和 `render --style survey` 调用同一份 `render_carto`。网页按选区提供高程和已有水系，使用经纬度标题，输出 PNG。两端默认使用原比例晕渲，不叠加等高线。命令行可加 `--hillshade-exaggeration 10` 增强山体明暗，也可加 `--contours` 叠加等高线。命令行可指定标题、输出分辨率和其他制图风格。比较两端时需使用相同的数据、网格、等高线选项、字体和输出尺寸。
+
+测绘图采用浅色图例底板，色阶仅列覆盖选区的分段，色标仍以全球统一范围取色。命令行的 `relief` 是平面晕渲。需要斜视角时请使用网页的[立体地形图](map-workflow.md#导出立体地形图)。
+
 ### 太空俯瞰镜头（map globe）
 
 这条链从已构建的世界地图生成三类产物，全部以同一份 `map globe` 输出目录为输入：

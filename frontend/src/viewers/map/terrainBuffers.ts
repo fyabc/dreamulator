@@ -132,14 +132,14 @@ function bakeRasterTerrain(inp: TerrainJob): { terrain: Uint8Array; landsea: Uin
   }
 }
 
-/** Trace the dry side of the shore. Longitude wraps, latitude stops at the poles. */
-export function traceShore(land: Uint8Array, width: number, height: number, coast: Uint8Array, channel: 0 | 3) {
+/** Trace the dry side of the shore. Only global rasters wrap at the antimeridian. */
+export function traceShore(land: Uint8Array, width: number, height: number, coast: Uint8Array, channel: 0 | 3, wrap = true) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x
       if (!land[i]) continue
-      const left = x ? i - 1 : i + width - 1
-      const right = x + 1 < width ? i + 1 : i - width + 1
+      const left = x ? i - 1 : wrap ? i + width - 1 : i
+      const right = x + 1 < width ? i + 1 : wrap ? i - width + 1 : i
       if (land[left] && land[right] && (!y || land[i - width]) && (y + 1 === height || land[i + width])) continue
       if (channel === 3) coast.fill(20, i * 4, i * 4 + 3)
       coast[i * 4 + channel] = 255
