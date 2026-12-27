@@ -39,7 +39,7 @@ export async function runBrowserWorldBuild(world: string, runtime: string, solve
   // to prevent a second tab from publishing results for an edited or replaced world.
   await updateProject(world, current => {
     if (current.updatedAt !== project.updatedAt || current.published) {
-      throw new DOMException('World changed during the build', 'InvalidStateError')
+      throw new DOMException('World changed during the build', 'WorldChangedError')
     }
     return { ...current, build }
   })

@@ -113,6 +113,12 @@ export function isBuildActive(job: BuildJob | null | undefined): boolean {
 }
 
 export const buildJobKey = (world: string, id: string | null) => ['buildJob', world, id] as const
+// Rebuilding a browser world can finish while an older map is open in this tab.
+export const mapBuildOutputs = [
+  'mapMeta', 'elevationBlob', 'displayColor', 'truthBase', 'plates', 'cvtMesh', 'voronoi',
+  'monthlyClimate', 'yearlyClimate',
+] as const
+
 export const buildPlanKey = (world: string, branch: string | null) =>
   ['buildPlan', world, branch] as const
 /** Shared by the map bar and the world page so a job started in one is found by the other. */

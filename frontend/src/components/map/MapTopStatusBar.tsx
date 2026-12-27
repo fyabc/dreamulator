@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
-import { buildPlanKey, type BuildPlan } from '../../api/buildJobs'
+import { buildPlanKey, mapBuildOutputs, type BuildPlan } from '../../api/buildJobs'
 import { isStaticMode } from '../../api/mode'
 import { climateTrialOptionsKey } from '../../api/climateTrials'
 import { worldParametersKey } from '../../api/worldParameters'
@@ -70,10 +70,7 @@ export default function MapTopStatusBar({
     enabled: !staticMode,
     onFinished: (job, { startedHere }) => {
       if (job?.state === 'succeeded' && startedHere) {
-        for (const key of [
-          'mapMeta', 'elevationBlob', 'displayColor', 'truthBase', 'plates', 'cvtMesh', 'voronoi',
-          'monthlyClimate', 'yearlyClimate',
-        ]) {
+        for (const key of mapBuildOutputs) {
           queryClient.invalidateQueries({ queryKey: [key, world, planet, branch] })
         }
         queryClient.invalidateQueries({ queryKey: buildPlanKey(world, branch) })

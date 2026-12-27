@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import { lazy, Suspense, useEffect, useRef } from 'react'
+import { busy, useBrowserBuild } from '../projects/browserBuildTask'
 import useIsDesktop from '../hooks/useIsDesktop'
 import { useTranslation } from 'react-i18next'
 import { formatRadius, formatMass } from '../viewers/utils/scale'
@@ -108,6 +109,7 @@ export default function WorldDetail() {
   const { worldName } = useParams<{ worldName: string }>()
   const { t, i18n } = useTranslation('worlds')
   const desktopLayout = useIsDesktop()
+  const buildingHere = useBrowserBuild(({ task }) => task?.job.world === worldName && busy(task))
   const staticMode = isStaticMode()
   const browserWorld = useQuery({ queryKey: projectKey(worldName ?? ''), queryFn: () => getProject(worldName!),
     enabled: staticMode && !!worldName, retry: false })
@@ -339,7 +341,7 @@ export default function WorldDetail() {
                 openAstronomy={() => setActiveTabAndPersist('astronomy')}
               />}
 
-              {!desktopLayout ? (showBuild && <p role="status" className="flex items-start gap-2 text-sm leading-relaxed text-space-muted">
+              {!desktopLayout ? (showBuild && !buildingHere && <p role="status" className="flex items-start gap-2 text-sm leading-relaxed text-space-muted">
                 <AtlasIcon name="help" className="mt-0.5 size-4" />{t('browserBuild.mobileUnavailable')}
               </p>) : <>
                 {!staticMode && world && (

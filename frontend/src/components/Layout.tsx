@@ -6,6 +6,7 @@ import Sidebar, { AppBrand } from './Sidebar'
 import { useSidebarPreference } from './useSidebarPreference'
 import SettingsDrawer from './SettingsDrawer'
 import WorkflowTutorial from '../tutorial/WorkflowTutorial'
+import BrowserBuildNotice from './world/BrowserBuildNotice'
 import WorldContext from './world/WorldContext'
 import { useWorldScope } from './world/useWorldScope'
 import { WorldParameterEditor } from './world/WorldParameterEditor'
@@ -233,6 +234,7 @@ export default function Layout() {
           </Link>
           {globalMap && <div id="mobile-map-tools" className="ml-auto empty:hidden" />}
         </header>
+        {isStaticMode() && <BrowserBuildNotice />}
 
         {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-bar px-3 py-1.5 sm:px-5 md:top-0 md:py-1">
           <WorldContext scope={scope} draftCount={dirty} activeTrials={activeTrials} drafts={drafts}

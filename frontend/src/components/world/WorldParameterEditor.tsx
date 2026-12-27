@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isStaticMode } from '../../api/mode'
+import { busy, useBrowserBuild } from '../../projects/browserBuildTask'
 import AtlasIcon from '../AtlasIcon'
 import ParameterLab from '../map/ParameterLab'
 import { ParameterNote } from './ParameterFields'
@@ -29,7 +30,10 @@ export function WorldParameterEditor({ world, branch, planet, scopeKey, open, se
   useEffect(() => { if (open) setVisited(true) }, [open])
   const loaded = open || visited || hasDrafts
   const browser = isStaticMode()
-  const lockNotice = locked && <ParameterNote icon="lock" warning>{t('parameters.trialLocked')}</ParameterNote>
+  const building = useBrowserBuild(({ task }) => task?.job.world === world && busy(task))
+  const lockNotice = (building || locked) && <ParameterNote icon="lock" warning>
+    {t(building ? 'browserBuild.locked' : 'parameters.trialLocked')}
+  </ParameterNote>
   return <WorldWorkspacePane id={worldParametersPanelId} title={<>
     <AtlasIcon name="sliders" className="size-5 text-neon-cyan" />{t('parameters.edit')}
   </>} open={open} close={close}
@@ -45,18 +49,18 @@ export function WorldParameterEditor({ world, branch, planet, scopeKey, open, se
     <div hidden={section === 'terrain' || (browser && section === 'climate')} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
       {lockNotice}
       {loaded && (browser
-        ? <WorldParametersPanel world={world} branch={branch} section="astronomy" workspaceKey={scopeKey} reportDraft={reportDraft} locked={locked}
+        ? <WorldParametersPanel world={world} branch={branch} section="astronomy" workspaceKey={scopeKey} reportDraft={reportDraft} locked={locked || building}
             saveHost={section === 'astronomy' ? saveHost : null} />
         : planet ? <ParameterLab key={planet} world={world} branch={branch} planet={planet}
             section={section === 'climate' ? 'climate' : 'astronomy'}
-            workspaceKey={scopeKey} locked={locked} onDraftCount={(id, count) => reportDraft(`planet:${id}`, count)}
+            workspaceKey={scopeKey} locked={locked || building} onDraftCount={(id, count) => reportDraft(`planet:${id}`, count)}
             saveHost={section !== 'terrain' ? saveHost : null} />
           : <p role="status" className="text-sm text-gray-300">{t('parameters.noPlanet')}</p>)}
     </div>
     <div hidden={section !== 'terrain'} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
       {lockNotice}
       {loaded && <WorldParametersPanel world={world} branch={branch} section="terrain" workspaceKey={scopeKey} reportDraft={reportDraft}
-        locked={locked} saveHost={section === 'terrain' ? saveHost : null} />}
+        locked={locked || building} saveHost={section === 'terrain' ? saveHost : null} />}
     </div>
     {browser && section === 'climate' && <div className="min-h-0 space-y-3 overflow-auto p-3">
       {lockNotice}
