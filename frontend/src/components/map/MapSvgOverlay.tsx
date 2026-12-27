@@ -7,7 +7,7 @@
 
 import { useMemo } from 'react'
 import { projectRegionOutline } from '../../viewers/map/regionWindow'
-import type { LonLat } from '../../viewers/map/utils/mapCoords'
+import { mapFrame, type LonLat } from '../../viewers/map/utils/mapCoords'
 import type {
   VoronoiCell,
   CVTMesh,
@@ -69,9 +69,10 @@ export default function MapSvgOverlay({
   month = 0,
   showGraticule = true,
 }: MapSvgOverlayProps) {
+  const { width: worldWidth, insetX } = mapFrame({ width: viewWidth, height: viewHeight }, zoom)
   const regionOutline = useMemo(() => regionBoundary
-    ? projectRegionOutline(regionBoundary, project, viewWidth, zoom)
-    : null, [regionBoundary, project, viewWidth, zoom])
+    ? projectRegionOutline(regionBoundary, project, viewWidth, worldWidth)
+    : null, [regionBoundary, project, viewWidth, worldWidth])
 
   // Build vertex lookup from CVT mesh: vertex idx → {lon, lat}
   const vertexLookup = useMemo(() => {
@@ -93,41 +94,21 @@ export default function MapSvgOverlay({
     return map
   }, [cvtMesh])
 
-  // Graticule: lat/lon grid lines drawn as polylines via project() (this
-  // replaces the old texture-baked grid).  Rendered under
-  // the cell highlights.  Recomputes only when `project` changes (pan/zoom/resize).
+  // Equirectangular parallels and meridians are straight, including at the seam.
   const graticuleElements = useMemo(() => {
-    const STEP = 30   // degrees between grid lines
-    const SAMPLE = 5  // degrees between samples (visual difference ≤2° is imperceptible)
     const lines: JSX.Element[] = []
-    // Latitude lines (constant lat, sample lon)
-    for (let lat = -90 + STEP; lat < 90; lat += STEP) {
-      const pts: string[] = []
-      for (let lon = -180; lon <= 180; lon += SAMPLE) {
-        const p = project(lon, lat)
-        pts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-      }
-      lines.push(
-        <polyline key={`lat${lat}`} points={pts.join(' ')} fill="none"
-          stroke="rgba(255,255,255,0.16)" strokeWidth={1} />,
-      )
+    for (let lat = -60; lat <= 60; lat += 30) {
+      const { y } = project(0, lat)
+      lines.push(<line key={`lat${lat}`} x1={insetX} x2={viewWidth - insetX} y1={y} y2={y} />)
     }
-    // Longitude lines (constant lon, sample lat).  Both ±180° are included:
-    // the map wraps horizontally, so the antimeridian falls inside the
-    // viewport whenever the user pans past it and must read as a grid line.
-    for (let lon = -180; lon <= 180; lon += STEP) {
-      const pts: string[] = []
-      for (let lat = -90; lat <= 90; lat += SAMPLE) {
-        const p = project(lon, lat)
-        pts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-      }
-      lines.push(
-        <polyline key={`lon${lon}`} points={pts.join(' ')} fill="none"
-          stroke="rgba(255,255,255,0.16)" strokeWidth={1} />,
-      )
+    const top = project(0, 90).y
+    const bottom = project(0, -90).y
+    for (let lon = -180; lon < 180; lon += 30) {
+      const { x } = project(lon, 0)
+      lines.push(<line key={`lon${lon}`} x1={x} x2={x} y1={top} y2={bottom} />)
     }
-    return lines
-  }, [project])
+    return <g stroke="rgba(255,255,255,0.16)" strokeWidth={1}>{lines}</g>
+  }, [project, viewWidth, insetX])
 
   // Stroke width scales inversely with zoom
   const strokeWidth = Math.max(0.5, 1.5 / zoom)
@@ -168,7 +149,7 @@ export default function MapSvgOverlay({
         const minY = Math.min(...projectedPoints.map((p: { x: number; y: number }) => p.y))
         const maxY = Math.max(...projectedPoints.map((p: { x: number; y: number }) => p.y))
         if (maxX < -20 || minX > viewWidth + 20 || maxY < -20 || minY > viewHeight + 20) return []
-        if (maxX - minX > viewWidth * 0.8) return []
+        if (maxX - minX > worldWidth / 2) return []
 
         const pointsStr = projectedPoints.map((p) => `${p.x},${p.y}`).join(' ')
 
@@ -209,7 +190,7 @@ export default function MapSvgOverlay({
       )
     })
   }, [
-    voronoiCells, project, zoom, viewWidth, viewHeight, wrapOffset,
+    voronoiCells, project, zoom, viewWidth, viewHeight, worldWidth, wrapOffset,
     hoveredCell, selectedCells, strokeWidth, vertexLookup, regionByCell,
   ])
 

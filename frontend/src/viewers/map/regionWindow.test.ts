@@ -93,7 +93,7 @@ describe('regional window outline', () => {
     const boundary = [{ lon: 178, lat: 10 }, { lon: -178, lat: 10 }]
     const viewport = { width: 360, height: 180 }
     const outline = (centre: number, zoom: number) => projectRegionOutline(boundary, (lon, lat) =>
-      lonLatToScreen({ lon, lat }, { mapCenter: { lon: centre, lat: 0 }, zoom }, viewport), viewport.width, zoom)
+      lonLatToScreen({ lon, lat }, { mapCenter: { lon: centre, lat: 0 }, zoom }, viewport), viewport.width, viewport.width * zoom)
 
     expect(outline(0, 1)).toEqual({ path: 'M358,80 L362,80', offsets: [-360, 0] })
     expect(outline(180, 2)).toEqual({ path: 'M176,70 L184,70', offsets: [0] })

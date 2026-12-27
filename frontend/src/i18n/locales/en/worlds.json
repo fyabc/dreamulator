@@ -1,5 +1,8 @@
 {
   "library": {
+    "loadingList": "Loading worlds…",
+    "loadingMap": "Finding maps…",
+    "loadingOverview": "Loading world information…",
     "all": "All worlds",
     "search": "Search by name or ID",
     "noMatch": "No matching worlds.",

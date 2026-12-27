@@ -34,7 +34,7 @@ const labLayers = ['geology', 'climate', 'civilization'] as const
 type LabLayer = typeof labLayers[number]
 export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizationHost, startOnCivilization, closeLab, search, onResult, onTrialStart, onDiscard, onShow, onSavedError, trialSave, epsDemo, epsSource,
   fastBusy, onFastBusyChange, parametersLocked,
-  viewingEps, viewingEbm, onRunEps, onUploadEps, onEpsSelected, onShowEps, onClearEps, onAdopted, referenceOnly }: {
+  viewingEps, viewingEbm, onRunEps, onUploadEps, onEpsSelected, onShowEps, onClearEps, onAdopted, referenceOnly, epsPreparing }: {
   labOpen: boolean
   labHost: HTMLElement | null
   labTabsHost: HTMLElement | null
@@ -62,6 +62,7 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
   onClearEps: () => void
   onAdopted: () => void
   referenceOnly: boolean
+  epsPreparing: boolean
 }) {
   const { t } = useTranslation('playground')
   const location = useLocation()
@@ -209,7 +210,7 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
       onUpload={onUploadEps} onClear={onClearEps} />
       : <LabRunSection>
         <LabStartButton disabled />
-        <p role="status" className="text-xs text-gray-400">{t('workspace.epsUnavailable')}</p>
+        <p role="status" className="text-xs text-gray-400">{t(epsPreparing ? 'ebm.readingInputs' : 'epsPreview.world.inputUnavailable')}</p>
       </LabRunSection>,
     epsPlus: <LabRunSection><LabStartButton disabled /></LabRunSection>,
   }
@@ -226,6 +227,7 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
       <div className="grid min-h-8 text-xs leading-4 text-gray-300">
         {climateModels.map(option => <p key={option} id={`${tabsId}-intro-${option}`}
           aria-hidden={model !== option} className={`col-start-1 row-start-1 ${model !== option ? 'invisible' : ''}`}>
+          {option === 'eps' && <span className="mr-1.5 font-medium text-amber-200">{t('workspace.epsExperimental')}</span>}
           {t(`workspace.algorithmIntro.${option}`)}
         </p>)}
       </div>

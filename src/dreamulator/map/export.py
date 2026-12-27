@@ -707,14 +707,60 @@ def load_cvt_mesh(path: Path) -> dict[str, Any]:
     return decode_mesh_bytes(path.read_bytes())
 
 
-def load_cvt_mesh_model(path: Path) -> CVTMesh:
-    """Load a complete mesh validated against the engine's CVT model."""
+def read_cvt_mesh_cell_count(path: Path) -> int | None:
+    """Read only the columnar mesh prefix for admission checks, never the cell arrays."""
+    import gzip
+
+    import msgpack
+
+    meshes = _BUILD_MESHES.get()
+    if meshes is not None and path in meshes:
+        return meshes[path].num_cells
+    # A legacy JSON file or reordered payload may not expose a count here.
+    # The worker always checks the loaded model too.
+    limit = 4096
+    try:
+        with path.open("rb") as stream:
+            if stream.peek(2)[:2] == b"\x1f\x8b":
+                with gzip.GzipFile(fileobj=stream) as compressed:
+                    prefix = compressed.read(limit)
+            else:
+                prefix = stream.read(limit)
+        reader = msgpack.Unpacker(raw=False, max_buffer_size=limit)
+        reader.feed(prefix)
+        for _ in range(reader.read_map_header()):
+            key = reader.unpack()
+            if key == "num_cells":
+                count = reader.unpack()
+                return count if type(count) is int and count > 0 else None
+            reader.skip()
+    except (EOFError, OSError, ValueError, msgpack.UnpackException):
+        return None
+    return None
+
+
+def load_cvt_mesh_model(path: Path, *, reset_dynamic: bool = False) -> CVTMesh:
+    """Load a validated mesh. Trials start with model defaults for derived fields."""
     from .models import CVTMesh
 
     meshes = _BUILD_MESHES.get()
     if meshes is not None and path in meshes:
-        return meshes[path]
-    return CVTMesh.model_validate(decode_mesh_bytes(path.read_bytes()))
+        if not reset_dynamic:
+            return meshes[path]
+        payload = meshes[path].model_dump()
+    else:
+        payload = decode_mesh_payload(path.read_bytes())
+    if payload.get("format") == MESH_FORMAT:
+        if reset_dynamic:
+            # Drop whole columns before expanding rows. Pydantic supplies fresh defaults.
+            for name in DYNAMIC_CELL_FIELDS:
+                payload["columns"].pop(name, None)
+        payload = unpack_mesh(payload)
+    elif reset_dynamic:
+        for cell in payload.get("cells", []):
+            for name in DYNAMIC_CELL_FIELDS:
+                cell.pop(name, None)
+    return CVTMesh.model_validate(payload)
 
 
 def find_mesh_file(directory: Path) -> Path | None:

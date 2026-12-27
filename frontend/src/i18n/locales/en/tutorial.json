@@ -4,7 +4,6 @@
   "resume": "Resume tutorial",
   "restart": "Restart tutorial",
   "exit": "Exit tutorial",
-  "skipHint": "Skip this hint",
   "locate": "Find control",
   "openStep": "Return to this step",
   "openOverview": "Open world overview",
@@ -41,7 +40,7 @@
     "building": "Wait for the layers to finish building before opening the map. You can leave this page in the meantime.",
     "browserBuild": "Select Build. The browser runs the pipeline and saves every layer's results; keep the page open while it runs.",
     "map": "Your world is built. Open the global map to inspect its layers.",
-    "monthly": "Switch to Monthly in the top bar or the right time control and click a bar to see that month.",
+    "monthly": "Choose Monthly, then select a bar to view that month. On phones, expand Cells and statistics at the bottom first.",
     "climate": "Open the Lab from the map toolbar. Edit settings in their groups if needed, then click Start. Open Region refinement when ready.",
     "region": "Open Region refinement in the top bar and pick a place to inspect in greater detail.",
     "regionForm": "Set a centre and side length, then choose Move to selection. With the Earth sample, choose Use sample to fill 24.1° N, 121.45° E and a 60 km side automatically.",
@@ -59,7 +58,7 @@
     "browserMap": "Open the global map to inspect the imported elevation and the built layers.",
     "browserBackup": "Download the world backup. You can import it from the world list in another browser.",
     "done": "The download has started. Your work stays where you saved it. Keep exploring, or restart the tutorial from Help.",
-    "temperature": "Expand the Climate group in the left layer panel, then choose Temperature to view the official climate layer.",
+    "temperature": "Open Layers, expand Climate and choose Temperature.",
     "climateBrowser": "Open the Lab from the map toolbar to run and save a quick climate trial. A built browser world can refine directly; an unbuilt world needs a saved trial opened before region refinement."
   },
   "previous": "Previous",
@@ -73,19 +72,19 @@
       "title": "Settlements and deep links",
       "summary": "Open the settlement layer, learn the tiers, function filters and labels, then jump straight to one settlement with a link.",
       "steps": {
-        "layer": "Open the Settlements layer in the Civilization group of the layer panel. Marker shapes and sizes show the tier; the slider beside the layer controls overlay opacity.",
+        "layer": "Open Layers and find Settlements under Civilization. Marker size and shape show the tier. Adjust opacity with the slider.",
         "filters": "Under the settlement layer, choose the minimum shown tier, filter by administration, port, agriculture and mining, and turn on Labels. These settings are shared by the 2D map, globe and region map.",
         "deepLink": "A settlement parameter in the link selects and centres that settlement. Clicking a marker also updates the address bar, and the right panel shows population, water source, hinterland and supported population."
       }
     },
     "layers": {
       "title": "Layered map and inspector",
-      "summary": "Learn the layer groups and main layer, switch between 2D and 3D, and read cell and monthly values from the inspector.",
+      "summary": "Switch between flat and globe views and inspect cells and monthly changes.",
       "steps": {
-        "panel": "The left layer panel groups layers by discipline. Only one thematic main layer is shown at a time; overlay layers marked with an eye icon can be toggled and faded independently.",
-        "switch": "Expand the Climate group in the left layer panel and choose another thematic layer, such as Köppen climate classes. The Flat / Globe switch in the top bar changes between 2D and 3D while sharing layers, time and inspector state.",
-        "inspector": "Hover over the map or click a cell to read its coordinates, elevation, climate and civilization fields in the right inspector. Clicking a cell locks the selection.",
-        "time": "Switch to Monthly in the top bar or the right time control. On a monthly-capable layer such as Temperature, click a month bar or a cell to compare months, then switch back to Annual."
+        "panel": "Open Layers to see the groups. Select one thematic map at a time. Use the eye icons to toggle overlays.",
+        "switch": "The map shows Köppen climate classes. Open Climate in Layers to see more maps, or switch between Flat and Globe above.",
+        "inspector": "Double-click to pin a temperature reading. Press Esc to clear it. On phones, tap the map and expand Cells and statistics below.",
+        "time": "Choose Monthly and select a bar to compare temperatures. On phones, expand Cells and statistics at the bottom first."
       }
     },
     "branches": {

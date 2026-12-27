@@ -81,9 +81,8 @@ export function projectRegionOutline(
   boundary: readonly LonLat[],
   project: (lon: number, lat: number) => { x: number; y: number },
   viewWidth: number,
-  zoom: number,
+  worldWidth: number,
 ): { path: string; offsets: number[] } {
-  const worldWidth = viewWidth * zoom
   if (worldWidth <= 0 || !boundary.length) return { path: '', offsets: [] }
 
   let previousX: number | undefined

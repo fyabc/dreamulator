@@ -1,6 +1,8 @@
 import { useState, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon, { type AtlasIconName } from '../AtlasIcon'
+import { MapPanelHeader } from './MapPanelCollapse'
+import type { useMapPanelCollapse } from '../../hooks/useMapPanelCollapse'
 import { koppenClassColor } from '../../viewers/map/koppenDownscale'
 import { windDirection } from '../../viewers/map/scalarLayers'
 
@@ -17,6 +19,28 @@ export function MapInspectorPane({ children, header, footer, panelRef, labelledB
 
 const desktopPaneWidth = 'w-52'
 export const inspectorDesktopPane = `${desktopPaneWidth} shrink-0 border-l border-space-border bg-space-panel/50`
+/** Selecting a cell must not resize the canvas or move the target under the pointer. */
+export function GlobalMapInspector({ inspector, children, footer, covered }: {
+  inspector: ReturnType<typeof useMapPanelCollapse>['inspector']
+  children: ReactNode
+  footer?: ReactNode
+  covered: boolean
+}) {
+  const { t } = useTranslation('map')
+  if (inspector.layout === 'hidden') return null
+  const floating = inspector.layout === 'floating'
+  const shape = floating
+    ? `absolute z-30 w-56 max-h-[calc(100%-9rem)] rounded-xl border border-space-border bg-space-panel shadow-xl
+       ${inspector.floatLeft ? 'left-3 top-12' : 'right-3 top-3'}`
+    : inspectorDesktopPane
+  return <MapInspectorPane labelledBy={t('workbench.inspectorPanel')}
+    className={`${covered ? 'hidden' : 'flex'} ${shape}`}
+    header={<MapPanelHeader side="right" pin={inspector} onCollapse={inspector.collapse} />}
+    footer={!floating && footer}>
+    {children}
+  </MapInspectorPane>
+}
+
 export function MapInspectorBody({ details, stats, detailsLabel, onClose }: {
   details: ReactNode; stats?: ReactNode; detailsLabel?: string; onClose?: () => void
 }) {

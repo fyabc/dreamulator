@@ -8,7 +8,6 @@ import { isStaticMode } from '../api/mode'
 import type { ClimateTrialResult } from '../api/climateTrials'
 import { savedClimateKey } from '../api/climateTrials'
 import { MapTemperatureTrial } from '../components/map/MapTemperatureTrial'
-import { useDeveloperMode } from '../stores/devModeStore'
 import { useOurEpsDemo } from '../playground/useOurEpsDemo'
 import type { EpsMapSource } from '../viewers/map/useEpsMapSource'
 import { useWorldParameterWorkspace } from '../components/world/worldParameterWorkspace'
@@ -62,7 +61,6 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const { reportTrials } = climateLab
   const labOpen = climateLab.open && !clean
   const [search, setSearch] = useSearchParams()
-  const { enabled: developerMode } = useDeveloperMode()
   // Only inputs and the clock survive projection changes in this keyed workbench.
   const migration = useMigrationSettings()
   const staticMode = isStaticMode()
@@ -78,7 +76,14 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const ebmResult = ebmRun?.result
   const [trialTime, setTrialTime] = useState<ClimateTrialTime>({ monthly: false, month: 0 })
   const scope = world && planet ? JSON.stringify([world, planet, branch, revision]) : null
-  const epsRequested = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1' && Boolean(developerMode && scope && !clean && (inMap || epsSource?.read))
+  // A normal map visit needs neither EPS inputs nor a checkpoint lookup. Keep
+  // the session alive when the lab closes or another result is displayed.
+  const requestedMode = resolveMapMode(search.get(RESULT_MODE_PARAM), saved)
+  const resumeEps = !saved && requestedMode === 'trial' && !ebmResult && search.get('trialEngine') !== 'ebm'
+  const wantsEps = (labOpen && epsSelected) || resumeEps
+  const [epsVisited, setEpsVisited] = useState(false)
+  useEffect(() => { if (wantsEps) setEpsVisited(true) }, [wantsEps])
+  const epsRequested = Boolean((wantsEps || epsVisited) && scope && !clean && (inMap || epsSource?.read))
   const needsWorldMetadata = Boolean(world && world !== 'earth' && !branch && (visited || epsRequested))
   const localProject = useQuery({
     queryKey: projectKey(world ?? ''),
@@ -87,7 +92,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     retry: false,
   })
   const browserWorld = staticMode && localProject.data && !localProject.data.published ? localProject.data : null
-  const { data: worldMeta } = useQuery({
+  const { data: worldMeta, isFetching: loadingWorld } = useQuery({
     queryKey: ['world', world],
     queryFn: () => api.getWorld(world!),
     enabled: needsWorldMetadata && (!staticMode || localProject.isSuccess && !browserWorld),
@@ -95,9 +100,8 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   })
   const referenceOnly = !branch && (world === 'earth' || worldMeta?.reference_anchor === true)
   // The result source lives in the URL so refresh, share and back/forward keep it.
-  const mode: MapMode = referenceOnly ? 'official' : resolveMapMode(search.get(RESULT_MODE_PARAM), saved)
-  const restoreEps = inMap && !saved && !fastBusy && ((labOpen && epsSelected) ||
-    (mode === 'trial' && !ebmResult && search.get('trialEngine') !== 'ebm'))
+  const mode: MapMode = referenceOnly ? 'official' : requestedMode
+  const restoreEps = inMap && !saved && !fastBusy && wantsEps
   const eps = useOurEpsDemo(epsRequested && !referenceOnly && Boolean(branch || worldMeta ||
     (browserWorld && (Boolean(browserWorld.build) || hasProjectHeightmap(browserWorld)))),
     world && planet ? JSON.stringify([world, planet, branch]) : null,
@@ -226,7 +230,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
       if (mode === 'trial' && !(trialEngine === 'eps' && eps.active)) writeResultMode('official')
     }}
     onShow={showEbm} onSavedError={climateLab.show} trialSave={trialSave} epsSource={epsSource}
-    referenceOnly={referenceOnly}
+    referenceOnly={referenceOnly} epsPreparing={loadingWorld || localProject.isFetching}
     epsDemo={inMap && eps.enabled ? eps : undefined}
     viewingEps={viewingEps} viewingEbm={mode === 'trial' && !viewingEps && Boolean(ebmResult)}
     onShowEps={showEps} onEpsSelected={setEpsSelected}

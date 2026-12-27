@@ -379,6 +379,7 @@ export interface ControlHelpEntry {
 }
 
 export const CONTROL_HELP: ControlHelpEntry[] = [
+  { action: 'help:control.layerSearch.action', description: 'help:control.layerSearch.description' },
   { action: 'help:control.drag.action', description: 'help:control.drag.description' },
   { action: 'help:control.rightDrag.action', description: 'help:control.rightDrag.description' },
   { action: 'help:control.scroll.action', description: 'help:control.scroll.description' },
@@ -416,24 +417,14 @@ export const CONCEPT_HELP: ConceptHelpEntry[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// Help page sections — navigation tree consumed by HelpPage.tsx.
-// Each section has an `id` used as the URL hash fragment (`/help#map-layers`).
-// `title` is an i18n key; `render(t)` returns fully-localized entries.
-// ---------------------------------------------------------------------------
-
-export interface HelpSection {
+// A chapter and each of its entries have language-independent link targets.
+export interface HelpTopic {
   id: string
   title: string
-  icon: string
-  render: (t: TFunc) => { title: string; content: string }[]
 }
 
-/** Generate the i18n key references for a section's static entries. */
-function entryKeys(sectionId: string, count: number): { title: string; content: string }[] {
-  return Array.from({ length: count }, (_, i) => ({
-    title: `help:section.${sectionId}.entries.${i}.title`,
-    content: `help:section.${sectionId}.entries.${i}.content`,
-  }))
+export interface HelpChapter extends HelpTopic {
+  entries: (HelpTopic & { content: string })[]
 }
 
 function kindKey(kind: LayerKind): string {
@@ -445,93 +436,56 @@ function kindKey(kind: LayerKind): string {
   }
 }
 
-/** All help sections in sidebar order. */
-export const HELP_SECTIONS: HelpSection[] = [
-  {
-    id: 'worlds',
-    title: 'help:section.worlds.title',
-    icon: '🌍',
-    render: (t) => entryKeys('worlds', 4).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  ...LAYER_GROUPS.map((g) => ({
-    id: `map-${g.id}`,
-    title: g.label,
-    icon: g.icon,
-    render: (t: TFunc) => LAYER_HELP.filter(l => l.group === g.id && (!l.experimentalOnly || experimentalFeaturesAvailable)).map((l) => ({
-      title: t(l.label),
-      content: `${t(l.detail)}\n\n${t('help:layerEntrySuffix', { opacity: Math.round(l.defaultOpacity * 100), kind: t(kindKey(l.kind)) })}`,
-    })),
-  })),
-  {
-    id: 'map-controls',
-    title: 'help:section.mapControls.title',
-    icon: '🖱️',
-    render: (t) => CONTROL_HELP.map((c) => ({ title: t(c.action), content: t(c.description) })),
-  },
-  {
-    id: 'map-time',
-    title: 'help:section.mapTime.title',
-    icon: '🕒',
-    render: (t) => entryKeys('mapTime', 3).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'region-selection',
-    title: 'help:section.regionSelection.title',
-    icon: '📍',
-    render: (t) => entryKeys('regionSelection', 3).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'stellar-viewer',
-    title: 'help:section.stellarViewer.title',
-    icon: '🔭',
-    render: (t) => entryKeys('stellarViewer', 4).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'globe-viewer',
-    title: 'help:section.globeViewer.title',
-    icon: '🌐',
-    render: (t) => entryKeys('globeViewer', 3).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'explore-controls',
-    title: 'help:section.exploreControls.title',
-    icon: '🎮',
-    render: (t) => entryKeys('exploreControls', 4).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'sky-viewer',
-    title: 'help:section.skyViewer.title',
-    icon: '✨',
-    render: (t) => entryKeys('skyViewer', 5).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'civmap',
-    title: 'help:section.civmap.title',
-    icon: '🏛️',
-    render: (t) => entryKeys('civmap', 2).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'packs',
-    title: 'help:section.packs.title',
-    icon: '🧭',
-    render: (t) => entryKeys('packs', 6).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'concepts',
-    title: 'help:section.concepts.title',
-    icon: '💡',
-    render: (t) => CONCEPT_HELP.map((c) => ({ title: t(c.title), content: t(c.summary) })),
-  },
-  {
-    id: 'cli',
-    title: 'help:section.cli.title',
-    icon: '💻',
-    render: (t) => entryKeys('cli', 7).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-  {
-    id: 'docs',
-    title: 'help:section.docs.title',
-    icon: '📚',
-    render: (t) => entryKeys('docs', 4).map(({ title, content }) => ({ title: t(title), content: t(content) })),
-  },
-]
+export function helpChapters(t: TFunc): HelpChapter[] {
+  // Slugs follow the order of entries in both locales. Moving a topic must
+  // move its slug too, so links never depend on translated text or position.
+  function chapter(id: string, key: string, slugs: string[]): HelpChapter {
+    const prefix = `help:section.${key}`
+    return {
+      id, title: t(`${prefix}.title`),
+      entries: slugs.map((slug, index) => ({
+        id: `${id}-${slug}`,
+        title: t(`${prefix}.entries.${index}.title`),
+        content: t(`${prefix}.entries.${index}.content`),
+      })),
+    }
+  }
+
+  return [
+    chapter('worlds', 'worlds', ['create', 'open', 'overview', 'navigation', 'structure', 'branches', 'build']),
+    ...LAYER_GROUPS.map(group => ({
+      id: `map-${group.id}`,
+      title: t(group.label),
+      entries: LAYER_HELP.filter(layer => layer.group === group.id && (!layer.experimentalOnly || experimentalFeaturesAvailable))
+        .map(layer => ({
+          id: `map-${group.id}-${layer.id}`,
+          title: t(layer.label),
+          content: `${t(layer.detail)}\n\n${t('help:layerEntrySuffix', {
+            opacity: Math.round(layer.defaultOpacity * 100), kind: t(kindKey(layer.kind)),
+          })}`,
+        })),
+    })).filter(group => group.entries.length),
+    {
+      id: 'map-controls', title: t('help:section.mapControls.title'),
+      entries: CONTROL_HELP.map(c => ({
+        id: `map-controls-${c.action.split('.')[1]}`, title: t(c.action), content: t(c.description),
+      })),
+    },
+    chapter('map-time', 'mapTime', ['months', 'lighting', 'resolution']),
+    chapter('region-selection', 'regionSelection', ['extent', 'move', 'inspect']),
+    chapter('stellar-viewer', 'stellarViewer', ['controls', 'textures', 'habitable-zone', 'details']),
+    chapter('globe-viewer', 'globeViewer', ['controls', 'layers', 'metrics']),
+    chapter('explore-controls', 'exploreControls', ['camera', 'settlements', 'entry', 'shortcuts', 'debug']),
+    chapter('sky-viewer', 'skyViewer', ['overview', 'orientation', 'time', 'events', 'culture']),
+    chapter('civmap', 'civmap', ['overview', 'controls']),
+    chapter('packs', 'packs', ['open', 'layers', 'inspect', 'download', 'local', 'compute', 'browser']),
+    {
+      id: 'concepts', title: t('help:section.concepts.title'),
+      entries: CONCEPT_HELP.map(c => ({
+        id: `concepts-${c.title.split('.')[1]}`, title: t(c.title), content: t(c.summary),
+      })),
+    },
+    chapter('cli', 'cli', ['create', 'build', 'terrain', 'serve', 'branches', 'climate', 'narration']),
+    chapter('docs', 'docs', ['design', 'usage', 'knowledge', 'worldbuilding']),
+  ]
+}

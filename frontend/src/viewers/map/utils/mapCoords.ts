@@ -46,15 +46,36 @@ export interface Viewport {
 // Core transforms
 // ---------------------------------------------------------------------------
 
-/**
- * Forward projection: geographic → screen pixels.
- *
- * For equirectangular:
- *   screenX = (lon - centerLon) / 360 * vpWidth * zoom + vpWidth/2
- *   screenY = (centerLat - lat) / 180 * vpHeight * zoom + vpHeight/2
- *
- * Map wraps horizontally: a point at lon+360 maps to the same screenX as lon.
- */
+// One scale for both axes. At 1× one complete 360° by 180° map fits the viewport.
+function pixelsPerDegree(vp: Viewport, zoom: number): number {
+  return Math.min(vp.width / 360, vp.height / 180) * zoom
+}
+
+/** Fit pole to pole on open and reset. Zooming out to 1× reveals all longitudes. */
+export function defaultMapZoom(vp: Viewport): number {
+  return vp.width > 0 ? Math.max(1, 2 * vp.height / vp.width) : 1
+}
+
+/** Full plane size, letterboxing and visible half-spans in degrees. */
+export function mapFrame(vp: Viewport, zoom = 1) {
+  const scale = pixelsPerDegree(vp, zoom)
+  const width = 360 * scale
+  const height = 180 * scale
+  return {
+    width, height,
+    insetX: Math.max(0, (vp.width - width) / 2),
+    insetY: Math.max(0, (vp.height - height) / 2),
+    halfLon: scale > 0 ? Math.min(180, vp.width / (2 * scale)) : 180,
+    halfLat: scale > 0 ? Math.min(90, vp.height / (2 * scale)) : 90,
+  }
+}
+
+export function constrainCenter(center: LonLat, vp: Viewport, zoom: number): LonLat {
+  const limit = 90 - mapFrame(vp, zoom).halfLat
+  return { lon: center.lon, lat: Math.max(-limit, Math.min(limit, center.lat)) }
+}
+
+/** Project the copy nearest to the centre of the map. */
 export function lonLatToScreen(
   ll: LonLat,
   state: MapViewState,
@@ -62,8 +83,9 @@ export function lonLatToScreen(
 ): { x: number; y: number } {
   const dx = (((ll.lon - state.mapCenter.lon) % 360) + 540) % 360 - 180 // shortest delta in [-180, 180]
   const dy = state.mapCenter.lat - ll.lat
-  const x = (dx / 360) * vp.width * state.zoom + vp.width / 2
-  const y = (dy / 180) * vp.height * state.zoom + vp.height / 2
+  const scale = pixelsPerDegree(vp, state.zoom)
+  const x = dx * scale + vp.width / 2
+  const y = dy * scale + vp.height / 2
   return { x, y }
 }
 
@@ -78,10 +100,9 @@ export function screenToLonLat(
   state: MapViewState,
   vp: Viewport,
 ): LonLat {
-  const dx = (px - vp.width / 2) / (vp.width * state.zoom)
-  const dy = (py - vp.height / 2) / (vp.height * state.zoom)
-  let lon = state.mapCenter.lon + dx * 360
-  let lat = state.mapCenter.lat - dy * 180
+  const scale = pixelsPerDegree(vp, state.zoom)
+  let lon = state.mapCenter.lon + (px - vp.width / 2) / scale
+  let lat = state.mapCenter.lat - (py - vp.height / 2) / scale
 
   // Wrap lon to [-180, 180]
   lon = ((lon + 180) % 360 + 360) % 360 - 180
@@ -89,6 +110,14 @@ export function screenToLonLat(
   lat = Math.max(-90, Math.min(90, lat))
 
   return { lon, lat }
+}
+
+/** The background outside the single visible world has no geographic coordinates. */
+export function pickMapPoint(px: number, py: number, state: MapViewState, vp: Viewport): LonLat | null {
+  const { insetX, insetY } = mapFrame(vp, state.zoom)
+  if (vp.width <= 0 || vp.height <= 0 || px < insetX || py < insetY ||
+    px > vp.width - insetX || py > vp.height - insetY) return null
+  return screenToLonLat(px, py, state, vp)
 }
 
 // ---------------------------------------------------------------------------
@@ -106,8 +135,9 @@ export function applyDrag(
 ): MapViewState {
   // dx>0 (drag right) → content moves right → centre moves toward -lon
   // dy>0 (drag down)  → content moves down  → centre moves toward +lat
-  const dLon = -(deltaPx.dx / vp.width) * (360 / state.zoom)
-  const dLat = (deltaPx.dy / vp.height) * (180 / state.zoom)
+  const scale = pixelsPerDegree(vp, state.zoom)
+  const dLon = -deltaPx.dx / scale
+  const dLat = deltaPx.dy / scale
   let newLon = state.mapCenter.lon + dLon
   const newLat = state.mapCenter.lat + dLat
 
@@ -133,14 +163,14 @@ export function applyZoom(
   const newZoom = state.zoom * factor
 
   // The anchor geographic point in the old state
-  const anchorLL = screenToLonLat(anchorScreen.x, anchorScreen.y, state, vp)
+  const anchorLL = pickMapPoint(anchorScreen.x, anchorScreen.y, state, vp)
+  if (!anchorLL) return { ...state, zoom: newZoom }
 
   // In the new state (with newZoom), we want the same lon/lat at the anchor screen position.
   // Work backwards: the centre lon/lat that achieves this.
-  const dx = (anchorScreen.x - vp.width / 2) / (vp.width * newZoom)
-  const dy = (anchorScreen.y - vp.height / 2) / (vp.height * newZoom)
-  let newLon = anchorLL.lon - dx * 360
-  let newLat = anchorLL.lat + dy * 180
+  const scale = pixelsPerDegree(vp, newZoom)
+  let newLon = anchorLL.lon - (anchorScreen.x - vp.width / 2) / scale
+  let newLat = anchorLL.lat + (anchorScreen.y - vp.height / 2) / scale
 
   newLon = ((newLon + 180) % 360 + 360) % 360 - 180
   newLat = Math.max(-90, Math.min(90, newLat))

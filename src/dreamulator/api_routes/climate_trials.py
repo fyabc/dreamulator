@@ -35,13 +35,16 @@ from dreamulator.climate_support import fast_climate_blocker
 from dreamulator.climate_trial import (
     TrialForcing,
     TrialInputs,
+    TrialMemoryShortfall,
     TrialOptions,
     TrialProgress,
     TrialRequest,
     TrialSource,
     TrialUnavailableError,
     resolve_trial_source,
+    trial_mesh_bytes,
 )
+from dreamulator.map.export import read_cvt_mesh_cell_count
 from dreamulator.map.models import MapMetadata
 from dreamulator.utils.resources import available_memory_bytes
 from dreamulator.world_manager import WorldManager
@@ -246,6 +249,21 @@ def _read_saved(entry: Path) -> SavedTrial:
     return result
 
 
+def _trial_memory(source: TrialSource) -> tuple[int, TrialMemoryShortfall | None]:
+    """Return the worker budget and an optional warning for the current host."""
+    available = available_memory_bytes()
+    budget = min(_limit, available // 2) if available is not None else _limit
+    cells = read_cvt_mesh_cell_count(source.mesh_path)
+    required = max(512 * 1024**2, trial_mesh_bytes(cells or 0))
+    if budget >= required:
+        return budget, None
+    if cells is None or available is None or required > _limit:
+        return 0, None
+    return 0, TrialMemoryShortfall(
+        cells=cells, available_bytes=available, required_available_bytes=2 * required
+    )
+
+
 @router.get(f"{_route}/inputs")
 def get_trial_inputs(world_name: str, planet_id: str, branch: str | None = None) -> TrialOptions:
     _, source = _source(world_name, planet_id, branch)
@@ -256,6 +274,7 @@ def get_trial_inputs(world_name: str, planet_id: str, branch: str | None = None)
         co2_mole_fraction=physical.co2_mole_fraction,
         climate_input=physical,
         world_parameters=source.world_parameters(),
+        memory_shortfall=_trial_memory(source)[1],
     )
 
 
@@ -349,9 +368,8 @@ def start_trial(
     )
     if blocker:
         raise HTTPException(409, blocker)
-    available = available_memory_bytes()
-    memory = min(_limit, available // 2) if available is not None else _limit
-    if memory < 512 * 1024**2:
+    memory, _ = _trial_memory(source)
+    if not memory:
         raise HTTPException(409, "memory_budget")
     with _lock:
         if any(run.finished is None for run in _runs.values()):

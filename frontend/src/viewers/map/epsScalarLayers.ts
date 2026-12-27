@@ -1,6 +1,6 @@
 import { epsTemperatureField, type EpsKoppenYear, type EpsLiveFrame, type EpsMeanFrame, type EpsTemperatureKind } from '../../playground/epsLiveClimate'
 import { scalarScale, windSpeedScale, type ScalarScale } from './scalarLayers'
-import { isEpsMapDiagnostic, type EpsMapDiagnostic } from '../../eps/mapDiagnostics'
+import { epsLayerDiagnostics, isEpsMapDiagnostic, type EpsMapDiagnostic } from '../../eps/mapDiagnostics'
 import { PRECIP_SCALE, TEMPERATURE_SCALE } from './utils/colorScales'
 import { climateMonths, seasonalValueAt, type SeasonalClimateLayer } from './seasonalClimate'
 
@@ -68,6 +68,9 @@ export function hasEpsMapField(frame: EpsLiveFrame | EpsMeanFrame | undefined, f
 
 /** Name the selected quantity consistently in the dropdown, legend and chart. */
 export function epsMapFieldLabel(field: EpsMapField, short = false): string {
+  if (short && epsLayerDiagnostics.some(layer => layer === field)) {
+    return `playground:epsPreview.diagnostics.shortFields.${field}`
+  }
   if (isEpsMapDiagnostic(field)) return `playground:epsPreview.diagnostics.fields.${field}`
   if (isEpsTemperatureField(field)) return `playground:epsPreview.world.${short ? 'temperatureFieldsShort' : 'temperatureFields'}.${field}`
   if (field === 'slp') return 'map:inspector.slpAbsolute'

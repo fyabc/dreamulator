@@ -12,6 +12,7 @@
     "run": "运行",
     "runStatus": "状态",
     "runState": {
+      "memory": "可用内存不足",
       "ready": "就绪",
       "reading": "正在读取输入",
       "running": "正在计算",
@@ -22,10 +23,10 @@
     "trialResults": "试算成果",
     "algorithmIntro": {
       "ebm": "基于能量平衡模型（EBM），快速生成全球气温、降水和风场的年均与月度图层。",
-      "eps": "复刻 ExoPlaSim 的全球大气环流模型（GCM），逐时间步模拟气候，运行耗时较长。",
+      "eps": "基于 ExoPlaSim 的大气环流模型，逐步模拟气候。需要硬件 WebGPU 支持，运行时间较长。",
       "epsPlus": "在 EPS 基础上加入动态洋流和海气耦合，目前仍在开发。"
     },
-    "epsUnavailable": "当前页面没有可用的 EPS 预览。",
+    "epsExperimental": "实验性",
     "savedTrialInputHint": "在实验台点击「开始新试算」，即可编辑下一次试算的参数。",
     "trialSettings": "试算参数",
     "trialParametersHelp": "物理参数默认沿用当前分支。",
@@ -128,6 +129,12 @@
         "epsIce": "冰雪",
         "epsRadiation": "辐射",
         "epsSurfaceEnergy": "地表能量"
+      },
+      "shortFields": {
+        "layerTemperature": "分层气温",
+        "layerWind": "分层风速",
+        "layerHumidity": "分层比湿",
+        "layerCloud": "分层云量"
       },
       "fields": {
         "surfacePressure": "地表气压",
@@ -325,6 +332,7 @@
     }
   },
   "ebm": {
+    "memoryShortfall": "{{cells}} 格试算按安全预算需要至少 {{required}} GB 可用内存，上次检查时有 {{available}} GB。请释放内存后再试，启动时会重新检查。",
     "title": "实验台",
     "browser": {
       "cancel": "取消试算",

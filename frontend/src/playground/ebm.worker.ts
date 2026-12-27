@@ -102,7 +102,7 @@ Path('/elevation.png').unlink()
     await installBrowserGridSolver(py, stage => send({ progress: { stage: `fast.${stage}` } }))
     py.globals.set('trial_cells', request.cells)
     await py.runPythonAsync(`
-from dreamulator.climate_trial import TrialForcing, TrialSource, compute_trial
+from dreamulator.climate_trial import TrialForcing, TrialSource, compute_trial, trial_mesh_bytes
 from dreamulator.climate_input import ClimateInput
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 request = json.loads(trial_request)
@@ -112,7 +112,7 @@ compute_trial(
                 co2_mole_fraction=request.get('co2MoleFraction'),
                 climate_input=ClimateInput.model_validate(request['climateInput']) if request.get('climateInput') else None),
     TrialForcing.model_validate(request['forcing']), Path('/result'),
-    trial_cells * 32 * 1024,
+    trial_mesh_bytes(trial_cells),
     diagnostic_pngs=False, on_progress=lambda progress: report_progress(progress.model_dump_json()),
     fast_grid_solver=solve_grid,
 )

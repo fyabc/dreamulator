@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import { MODEL_JANUARY_INDEX } from '../../playground/temperatureDraft'
 import type { CVTMesh, VoronoiCell } from '../../viewers/map/types'
@@ -26,18 +27,18 @@ function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMon
     <div className="space-y-2">
       <div className="flex items-center gap-1.5">
         <span className="text-xs text-gray-400" title={t('time.titleHint')}>{t('time.title')}</span>
-        <a href="/help#map-time" target="_blank" rel="noreferrer" className="p-0.5 text-gray-500 hover:text-neon-cyan"
-          aria-label={t('control.helpButton')} title={t('control.helpButton')}><AtlasIcon name="help" className="size-3.5" /></a>
+        <Link to="/help#map-time" target="_blank" rel="noreferrer" className="p-0.5 text-gray-500 hover:text-neon-cyan"
+          aria-label={t('control.helpButton')} title={t('control.helpButton')}><AtlasIcon name="help" className="size-3.5" /></Link>
       </div>
       <div className={`${hideModeToggleOnDesktop ? 'flex lg:hidden' : 'flex'} rounded-md border border-gray-700 text-[11px]`}>
         <button type="button" onClick={() => onMonthlyModeChange(false)} aria-pressed={!monthlyMode}
-          title={t('time.annualHint')} className={`flex-1 rounded-l-md px-2 py-1 transition-colors ${
+          title={t('time.annualHint')} className={`min-h-11 flex-1 rounded-l-md px-2 py-1 transition-colors ${
             !monthlyMode ? 'bg-neon-cyan/20 text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}>
           {t('time.annual')}
         </button>
         <button type="button" onClick={() => onMonthlyModeChange(true)} aria-pressed={monthlyMode} disabled={!climateAvailable}
           data-tutorial-anchor="monthly"
-          title={t('time.monthlyHint')} className={`flex-1 rounded-r-md border-l border-gray-700 px-2 py-1 transition-colors disabled:opacity-50 ${
+          title={t('time.monthlyHint')} className={`min-h-11 flex-1 rounded-r-md border-l border-gray-700 px-2 py-1 transition-colors disabled:opacity-50 ${
             monthlyMode ? 'bg-neon-cyan/20 text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}>
           {t('time.monthly')}
         </button>

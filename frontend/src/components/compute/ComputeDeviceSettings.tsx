@@ -5,29 +5,17 @@
  * explanations live here because every compute job shares the same devices.
  */
 
-import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isStaticMode } from '../../api/mode'
 import HelpText from '../HelpText'
 import { ComputeDeviceList } from './ComputeBackendSelect'
-import { useSettingsDrawerStore } from '../../stores/settingsDrawerStore'
 import { useTerrainDevices } from '../../viewers/packs/useTerrainDevices'
 
 export default function ComputeDeviceSettings({ card }: { card: string }) {
   const { t } = useTranslation('common')
   const devices = useTerrainDevices({ local: !isStaticMode(), browser: true })
-  const section = useSettingsDrawerStore((state) => state.section)
-  const clearSection = useSettingsDrawerStore((state) => state.clearSection)
-  const ref = useRef<HTMLElement>(null)
-  // The refinement panel's help button opens the drawer on this section.
-  useEffect(() => {
-    if (section !== 'compute') return
-    ref.current?.scrollIntoView({ block: 'start' })
-    clearSection()
-  }, [section, clearSection])
-
   return (
-    <section ref={ref} className={card}>
+    <section tabIndex={-1} data-drawer-section="compute" className={card}>
       <div>
         <h2 className="text-base font-medium text-gray-100">{t('settings.compute.title')}</h2>
         <p className="text-xs text-gray-400 mt-0.5">{t('settings.compute.desc')}</p>

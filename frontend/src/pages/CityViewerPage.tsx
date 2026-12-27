@@ -1,10 +1,15 @@
 /** City plan 2D/3D viewer (city-plan-v1), reachable through ?city=<key> or the path form. */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
+import { CityPlanCards } from '../components/world/WorldCityEntry'
+import { worldOverviewPath } from '../projects/projectStore'
+import { isStaticMode } from '../api/mode'
+import AtlasIcon from '../components/AtlasIcon'
+import WebGLView from '../components/WebGLView'
 import { cityDisplayName, type CityCatalogEntry, type CityPlan } from '../api/city'
 import CityPlan2D from '../viewers/city/CityPlan2D'
 import CityPlan3D from '../viewers/city/CityPlan3D'
@@ -33,10 +38,10 @@ function ExplorerLinks({ world, plan, branch }: { world: string; plan: CityPlan;
   const encode = (params: URLSearchParams) => `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${params.toString()}`
   return (
     <div className="flex flex-wrap gap-2">
-      <Link to={encode(orbit)} className="rounded border border-space-border px-2 py-1 text-xs text-gray-200 hover:border-neon-cyan hover:text-neon-cyan">
+      <Link to={encode(orbit)} className="city-action">
         {t('city.openExplorer')}
       </Link>
-      <Link to={encode(ground)} className="rounded border border-space-border px-2 py-1 text-xs text-gray-200 hover:border-neon-cyan hover:text-neon-cyan">
+      <Link to={encode(ground)} className="city-action">
         {t('city.explorerGround')}
       </Link>
     </div>
@@ -49,20 +54,20 @@ function CityStats({ plan }: { plan: CityPlan }) {
   const recipe = plan.recipe ?? {}
   const passed = checks.passed !== false
   return (
-    <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4" data-testid="city-stats">
-      <div><div className="text-gray-500">{t('city.info.population')}</div><div>{formatNumber(recipe.population)}</div></div>
-      <div><div className="text-gray-500">{t('city.info.area')}</div><div>{formatNumber(recipe.area_km2, 2)} km²</div></div>
-      <div><div className="text-gray-500">{t('city.info.blocks')}</div><div>{formatNumber(checks.block_count ?? plan.blocks?.length)}</div></div>
-      <div><div className="text-gray-500">{t('city.info.buildings')}</div><div>{formatNumber(checks.building_count ?? plan.buildings?.length)}</div></div>
-      <div><div className="text-gray-500">{t('city.info.parcels')}</div><div>{formatNumber(checks.parcel_count ?? plan.parcels?.length)}</div></div>
-      <div><div className="text-gray-500">{t('city.info.streets')}</div><div>{formatNumber(checks.street_count ?? plan.streets?.lines?.length)}</div></div>
-      <div><div className="text-gray-500">{t('city.info.bridges')}</div><div>{formatNumber(checks.bridge_count ?? plan.bridges?.length)}</div></div>
-      <div><div className="text-gray-500">{t('city.info.lakes')}</div><div>{formatNumber(checks.lake_polygon_count ?? plan.hydrology?.lakes?.polygons?.length)}</div></div>
-      <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-4">
+    <div className="grid grid-cols-2 gap-3 border-t border-space-border pt-4 text-sm tabular-nums [&_.stat-label]:text-xs [&_.stat-label]:text-space-muted" data-testid="city-stats">
+      <div><div className="stat-label">{t('city.info.population')}</div><div>{formatNumber(recipe.population)}</div></div>
+      <div><div className="stat-label">{t('city.info.area')}</div><div>{formatNumber(recipe.area_km2, 2)} km²</div></div>
+      <div><div className="stat-label">{t('city.info.blocks')}</div><div>{formatNumber(checks.block_count ?? plan.blocks?.length)}</div></div>
+      <div><div className="stat-label">{t('city.info.buildings')}</div><div>{formatNumber(checks.building_count ?? plan.buildings?.length)}</div></div>
+      <div><div className="stat-label">{t('city.info.parcels')}</div><div>{formatNumber(checks.parcel_count ?? plan.parcels?.length)}</div></div>
+      <div><div className="stat-label">{t('city.info.streets')}</div><div>{formatNumber(checks.street_count ?? plan.streets?.lines?.length)}</div></div>
+      <div><div className="stat-label">{t('city.info.bridges')}</div><div>{formatNumber(checks.bridge_count ?? plan.bridges?.length)}</div></div>
+      <div><div className="stat-label">{t('city.info.lakes')}</div><div>{formatNumber(checks.lake_polygon_count ?? plan.hydrology?.lakes?.polygons?.length)}</div></div>
+      <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs">
         <span className={passed ? 'text-emerald-300' : 'text-red-300'}>
           {passed ? t('city.info.checksPassed') : t('city.info.checksFailed')}
         </span>
-        <span className="font-mono text-[10px] text-gray-500">{plan.content_sha256?.slice(0, 12)}</span>
+        <span className="font-mono text-xs text-space-muted">{plan.content_sha256?.slice(0, 12)}</span>
       </div>
     </div>
   )
@@ -80,18 +85,16 @@ export default function CityViewerPage() {
     queryKey: ['cities', world, branch ?? ''],
     queryFn: () => api.getCities(world, branch),
     enabled: Boolean(world),
+    networkMode: 'always',
     retry: false,
     staleTime: 60_000,
   })
   const entries = catalog.data?.cities ?? []
-  const selectedEntry = useMemo(
-    () => entries.find(entry => entry.settlement_key === selectedKey) ?? null,
-    [entries, selectedKey],
-  )
   const planQuery = useQuery({
     queryKey: ['cityPlan', world, selectedKey, branch ?? ''],
     queryFn: () => api.getCityPlan(world, selectedKey, branch),
     enabled: Boolean(world && selectedKey),
+    networkMode: 'always',
     retry: false,
     staleTime: 60_000,
   })
@@ -100,9 +103,7 @@ export default function CityViewerPage() {
   const [layers, setLayers] = useState<CityLayerVisibility>(DEFAULT_CITY_LAYERS)
   const [resetToken, setResetToken] = useState(0)
 
-  useEffect(() => {
-    setResetToken(value => value + 1)
-  }, [plan?.content_sha256, view])
+  const sheet = useRef<HTMLDialogElement>(null)
 
   const selectCity = (entry: CityCatalogEntry) => {
     const next = new URLSearchParams(search)
@@ -119,78 +120,161 @@ export default function CityViewerPage() {
     return <div className="p-6 text-sm text-gray-300">{t('city.invalid')}</div>
   }
 
-  const title = plan
-    ? cityDisplayName(plan.settlement, tier => t(`settlement.tierLabel.${tier}`))
-    : selectedEntry
-      ? cityDisplayName(selectedEntry.settlement, tier => t(`settlement.tierLabel.${tier}`))
-      : t('city.title')
+  const retryCatalog = () => { void catalog.refetch() }
+  if (!plan) {
+    const loading = catalog.isPending || planQuery.isFetching || (!selectedKey && catalog.isFetching)
+    const choices = entries.filter(entry => entry.settlement_key !== selectedKey)
+    const listed = choices.length < entries.length
+    const failed = planQuery.isError || catalog.isError
+    const hint = failed ? 'city.retryHint' : listed ? 'city.listedHint'
+      : choices.length ? 'city.otherHint' : isStaticMode() ? 'city.staticHint' : 'city.missingHint'
+    const retry = () => {
+      if (catalog.isError || listed) retryCatalog()
+      if (selectedKey) void planQuery.refetch()
+    }
+    const overview = worldOverviewPath(world) + (branch ? `?${new URLSearchParams({ branch })}` : '')
+    return (
+      <div className="world-detail" data-testid="city-viewer-page">
+        <div className="world-detail-content">
+          <Link to={overview} className="atlas-text-action min-h-11 text-sm">
+            <AtlasIcon name="back" className="size-4" />{t('city.backToWorld')}
+          </Link>
+          <h1 className="mb-6 mt-3 flex items-center gap-3 text-2xl font-semibold sm:text-3xl">
+            <AtlasIcon name="city" className="size-7 text-neon-cyan" />{t('city.title')}
+          </h1>
+          {loading ? (
+            <p role="status" className="text-sm text-space-muted">{t(selectedKey ? 'city.loading' : 'city.loadingCatalog')}</p>
+          ) : (
+            <div className="space-y-6" data-testid={selectedKey ? 'city-missing' : 'city-catalog'}>
+              {(selectedKey || failed || !entries.length) && (
+                <section className="overview-panel space-y-2 [overflow-wrap:anywhere]" role={failed ? 'alert' : 'status'}>
+                  <h2 className="text-lg font-semibold">
+                    {selectedKey ? t(planQuery.isError ? 'city.planError' : 'city.missingTitle', { key: selectedKey })
+                      : t(failed ? 'city.catalogError' : 'city.emptyTitle')}
+                  </h2>
+                  {selectedKey && catalog.isError && <p>{t('city.catalogError')}</p>}
+                  <p className="max-w-2xl text-sm leading-relaxed text-space-muted">
+                    {t(hint)}
+                  </p>
+                  {(failed || listed) && (
+                    <button className="atlas-primary min-h-11" onClick={retry}>{t('common:action.retry')}</button>
+                  )}
+                </section>
+              )}
+              {choices.length > 0 && (
+                <section>
+                  <h2 className="mb-4 text-base font-semibold">{t('city.chooseCity')}</h2>
+                  <CityPlanCards world={world} branch={branch} cities={choices} />
+                </section>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  const title = cityDisplayName(plan.settlement, tier => t(`settlement.tierLabel.${tier}`))
+  const details = view === '2d' ? t('city.planTools') : t('city.cityTools')
+  const recipeLabel = t('city.recipe', {
+    id: plan.settlement.id, style: plan.recipe.style ?? '—', seed: String(plan.recipe.seed ?? '—'),
+  })
+  const layersPanel = view === '2d' && (
+    <fieldset>
+      <legend className="mb-1 text-xs font-semibold text-space-muted">{t('city.layers')}</legend>
+      <div className="city-layers">
+        {(Object.keys(DEFAULT_CITY_LAYERS) as (keyof CityLayerVisibility)[]).map(key => (
+          <label key={key} className="city-option flex cursor-pointer items-center gap-3 rounded-lg px-2 text-sm hover:bg-space-surface">
+            <input type="checkbox" className="size-4 shrink-0 accent-neon-cyan" checked={layers[key]} onChange={() => toggle(key)} />
+            {t(`city.layer.${key}`)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
 
   return (
-    <div className="flex h-[calc(100vh-var(--atlas-context-height,0px))] min-h-[520px] flex-col bg-space-bg text-gray-100" data-testid="city-viewer-page">
-      <header className="flex flex-wrap items-center gap-3 border-b border-space-border px-4 py-2">
+    <div className="atlas-workbench city-workspace flex !min-h-0 flex-col bg-space-bg text-gray-100" data-testid="city-viewer-page">
+      <header className="flex shrink-0 items-center gap-1.5 border-b border-space-border px-2 py-1.5">
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-semibold text-neon-cyan">{title}</h1>
-          <p className="truncate text-[11px] text-gray-500">
-            {plan ? `${plan.settlement.id} · ${plan.recipe.style ?? 'style'} · seed ${plan.recipe.seed ?? '?'}` : t('city.subtitle')}
+          <h1 className={`truncate text-base font-semibold text-neon-cyan ${entries.length > 1 ? 'city-wide' : ''}`}>{title}</h1>
+          {entries.length > 1 && (
+            <select
+              aria-label={t('city.cityList')}
+              title={title}
+              value={selectedKey}
+              onChange={event => {
+                const entry = entries.find(item => item.settlement_key === event.target.value)
+                if (entry) selectCity(entry)
+              }}
+              className="city-compact atlas-field w-full truncate px-1.5 text-sm font-medium"
+            >
+              {!entries.some(entry => entry.settlement_key === selectedKey) && <option value={selectedKey} disabled>{title}</option>}
+              {entries.map(entry => (
+                <option key={entry.settlement_key} value={entry.settlement_key}>
+                  {entry.settlement.name?.trim() || entry.settlement_key}
+                </option>
+              ))}
+            </select>
+          )}
+          <p className="city-wide truncate text-xs text-space-muted">
+            {recipeLabel}
           </p>
         </div>
-        {entries.length > 1 && (
-          <select
-            aria-label={t('city.cityList')}
-            value={selectedKey}
-            onChange={(event) => {
-              const entry = entries.find(item => item.settlement_key === event.target.value)
-              if (entry) selectCity(entry)
-            }}
-            className="max-w-[9rem] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-gray-200 md:hidden"
-          >
-            {entries.map(entry => (
-              <option key={entry.settlement_key} value={entry.settlement_key}>
-                {cityDisplayName(entry.settlement, tier => t(`settlement.tierLabel.${tier}`))}
-              </option>
-            ))}
-          </select>
-        )}
-        <div className="flex items-center gap-1 rounded border border-space-border p-0.5 text-xs">
-          {(['2d', '3d'] as const).map(mode => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setView(mode)}
-              className={`rounded px-2 py-1 ${view === mode ? 'bg-neon-cyan/20 text-neon-cyan' : 'text-gray-400 hover:text-gray-200'}`}
-            >
-              {mode === '2d' ? t('city.view2d') : t('city.view3d')}
-            </button>
-          ))}
+        <div className="atlas-segmented">
+          {(['2d', '3d'] as const).map(mode => {
+            const label = mode === '2d' ? t('city.view2d') : t('city.view3d')
+            return (
+              <button key={mode} type="button" onClick={() => setView(mode)} aria-label={label}
+                title={label} aria-pressed={view === mode}
+                className="atlas-segment min-w-11 justify-center hover:text-white aria-pressed:bg-space-active aria-pressed:font-semibold aria-pressed:text-neon-cyan">
+                <span className="city-compact">{mode.toUpperCase()}</span>
+                <span className="city-wide">{label}</span>
+              </button>
+            )
+          })}
         </div>
-        {plan && (
-          <>
-            <button type="button" onClick={() => setResetToken(value => value + 1)} className="rounded border border-space-border px-2 py-1 text-xs text-gray-300 hover:border-neon-cyan">
-              {t('city.resetView')}
-            </button>
+        <button type="button" onClick={() => setResetToken(value => value + 1)}
+          aria-label={t('city.resetView')} title={t('city.resetView')} className="city-action">
+          <AtlasIcon name="frame" className="size-[18px]" />
+          <span className="city-wide">{t('city.resetView')}</span>
+        </button>
+        <div className="city-wide"><ExplorerLinks world={world} plan={plan} branch={branch} /></div>
+        <button type="button" onClick={() => sheet.current?.showModal()} aria-haspopup="dialog"
+          className="city-compact city-action" aria-label={details} title={details}>
+          <AtlasIcon name={view === '2d' ? 'layers' : 'more'} />
+          <span className="city-tools-text">{t('city.tools')}</span>
+        </button>
+        <dialog ref={sheet} key={selectedKey} aria-labelledby="city-details-title"
+          className="city-sheet m-auto mb-0 w-full max-w-md rounded-t-2xl border border-space-border bg-space-bg text-gray-100 backdrop:bg-black/45"
+          onClick={event => { if (event.target === event.currentTarget) sheet.current?.close() }}>
+          <div className="space-y-4 px-4 pb-5">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-space-border bg-space-bg py-2">
+              <div className="min-w-0">
+                <h2 id="city-details-title" className="truncate font-semibold">{title}</h2>
+                <p className="truncate text-xs text-space-muted">{recipeLabel}</p>
+              </div>
+              <button type="button" onClick={() => sheet.current?.close()} aria-label={t('common:action.close')} className="city-action">
+                <AtlasIcon name="close" />
+              </button>
+            </div>
+            {layersPanel}
             <ExplorerLinks world={world} plan={plan} branch={branch} />
-          </>
-        )}
+            {view === '2d' ? (
+              <details>
+                <summary className="min-h-11 cursor-pointer border-t border-space-border py-3 text-sm text-neon-cyan">
+                  {t('city.statistics')}
+                </summary>
+                <CityStats plan={plan} />
+              </details>
+            ) : <CityStats plan={plan} />}
+          </div>
+        </dialog>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-56 shrink-0 space-y-3 overflow-y-auto border-r border-space-border p-3 md:block">
-          <div>
-            <div className="mb-1 text-xs font-semibold text-gray-400">{t('city.layers')}</div>
-            {([
-              ['surroundings', 'surroundings'],
-              ['landUse', 'landUse'],
-              ['buildings', 'buildings'],
-              ['roads', 'roads'],
-              ['water', 'water'],
-              ['blockOutlines', 'blockOutlines'],
-            ] as Array<[keyof CityLayerVisibility, string]>).map(([key, label]) => (
-              <label key={key} className="flex cursor-pointer items-center gap-2 py-0.5 text-xs text-gray-300">
-                <input type="checkbox" checked={layers[key]} onChange={() => toggle(key)} />
-                {t(`city.layer.${label}`)}
-              </label>
-            ))}
-          </div>
+        <aside className="city-wide w-60 shrink-0 space-y-4 overflow-y-auto border-r border-space-border p-3">
+          {layersPanel}
           {entries.length > 0 && (
             <div>
               <div className="mb-1 text-xs font-semibold text-gray-400">{t('city.cityList')}</div>
@@ -200,62 +284,33 @@ export default function CityViewerPage() {
                     key={entry.settlement_key}
                     type="button"
                     onClick={() => selectCity(entry)}
-                    className={`w-full rounded px-2 py-1 text-left text-xs ${entry.settlement_key === selectedKey ? 'bg-neon-cyan/15 text-neon-cyan' : 'text-gray-300 hover:bg-space-surface'}`}
+                    className={`city-option w-full rounded-lg px-2 text-left text-sm ${entry.settlement_key === selectedKey ? 'bg-neon-cyan/15 text-neon-cyan' : 'text-gray-300 hover:bg-space-surface'}`}
                   >
                     {cityDisplayName(entry.settlement, tier => t(`settlement.tierLabel.${tier}`))}
-                    <span className="ml-1 text-[10px] text-gray-500">{entry.counts?.buildings ?? 0}</span>
+                    <span className="ml-1 text-xs text-space-muted">{entry.counts?.buildings ?? 0}</span>
                   </button>
                 ))}
               </div>
             </div>
           )}
-          {plan && <CityStats plan={plan} />}
+          <CityStats plan={plan} />
         </aside>
 
-        <main className="relative min-w-0 flex-1">
-          {catalog.isError && (
-            <div className="p-6 text-sm text-red-300">{t('city.catalogError')}</div>
-          )}
-          {catalog.isSuccess && !selectedKey && (
-            <div className="space-y-3 p-6" data-testid="city-catalog">
-              <h2 className="text-sm font-semibold">{t('city.chooseCity')}</h2>
-              {entries.length === 0 ? (
-                <p className="text-sm text-gray-400">{t('city.missingHint')}</p>
-              ) : (
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {entries.map(entry => (
-                    <button
-                      key={entry.settlement_key}
-                      type="button"
-                      onClick={() => selectCity(entry)}
-                      className="rounded border border-space-border p-3 text-left hover:border-neon-cyan"
-                    >
-                      <div className="text-sm text-neon-cyan">{cityDisplayName(entry.settlement, tier => t(`settlement.tierLabel.${tier}`))}</div>
-                      <div className="mt-1 text-xs text-gray-400">
-                        {formatNumber(entry.population)} · {formatNumber(entry.area_km2, 2)} km² · {entry.counts?.buildings ?? 0} {t('city.info.buildings')}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          {selectedKey && planQuery.isLoading && (
-            <div className="p-6 text-sm text-gray-300" role="status">{t('city.loading')}</div>
-          )}
-          {selectedKey && planQuery.isSuccess && !plan && (
-            <div className="space-y-2 p-6" data-testid="city-missing">
-              <h2 className="text-sm font-semibold">{t('city.missingTitle')}</h2>
-              <p className="max-w-2xl text-sm text-gray-400">{t('city.missingHint')}</p>
-            </div>
-          )}
-          {plan && view === '2d' && (
-            <CityPlan2D plan={plan} layers={layers} resetToken={resetToken} className="h-full w-full" />
-          )}
-          {plan && view === '3d' && (
-            <CityPlan3D plan={plan} className="h-full w-full" />
-          )}
-        </main>
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {catalog.isError && <div role="alert" className="flex flex-wrap items-center gap-3 px-4 text-sm">
+            {t('city.catalogError')}
+            <button className="atlas-text-action min-h-11" disabled={catalog.isFetching} onClick={retryCatalog}>
+              {t('common:action.retry')}
+            </button>
+          </div>}
+          <div className="relative min-h-0 flex-1">
+            <WebGLView view="city">
+              {view === '2d'
+                ? <CityPlan2D plan={plan} layers={layers} resetToken={resetToken} className="h-full w-full" />
+                : <CityPlan3D plan={plan} resetToken={resetToken} className="h-full w-full" />}
+            </WebGLView>
+          </div>
+        </div>
       </div>
     </div>
   )

@@ -20,8 +20,6 @@ import type { GcmInitialization } from '../eps/mapInitialization'
 import { useGcmInitializationSettings } from '../stores/gcmInitializationSettings'
 import { climateMonths, isSeasonalClimateLayer, seasonalClimateGroup, seasonalClimateLayers } from '../viewers/map/seasonalClimate'
 
-const loadOurEpsDemo = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
-  ? () => import('./ourEpsPreview') : null
 type CheckpointInfo = { step: number; year?: number }
 type CheckpointError = 'readError' | 'writeError' | 'uploadError' | 'downloadError' | 'clearError' | 'surfaceUnavailable' | 'surfaceChanged'
 type EpsPeriodSelection = 'current' | 'annual' | number
@@ -38,8 +36,7 @@ function initialDemoLayers(): LayerState {
 }
 
 /** Own the independent run for as long as its world and branch stay open. */
-export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, source: EpsMapSource | null, autoRestore: boolean) {
-  const enabled = allowed && loadOurEpsDemo !== null
+export function useOurEpsDemo(enabled: boolean, checkpointScope: string | null, source: EpsMapSource | null, autoRestore: boolean) {
   const [resolution, setResolution] = useState<StockSpectralResolution>(defaultStockSpectralResolution)
   const [timestepMinutes, setTimestepMinutes] = useState<StockMapTimestepMinutes>(defaultStockMapTimestepMinutes)
   const [runTimestepMinutes, setRunTimestepMinutes] = useState<StockMapTimestepMinutes | null>(null)
@@ -220,7 +217,7 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
 
   const countRenderedFrame = useCallback(() => { counters.current.frames++ }, [])
   const start = useCallback((readInput: EpsInputReader, restart?: StockMapCheckpoint, persistRestart = false) => {
-    if (!enabled || !loadOurEpsDemo || !checkpointScope) return
+    if (!enabled || !checkpointScope) return
     const selectedResolution = restart?.resolution ?? resolution
     const selectedTimestep = restart ? stockMapCheckpointTimestep(restart) : timestepMinutes
     const initializationStrategy = useGcmInitializationSettings.getState().strategy
@@ -251,7 +248,8 @@ export function useOurEpsDemo(allowed: boolean, checkpointScope: string | null, 
     setExportStatus(null)
     setStatus('loading')
     setVisible(true)
-    void loadOurEpsDemo().then(async ({ startOurEpsPreview }) => {
+    // Fetch the worker launcher only when starting or resuming a run.
+    void import('./ourEpsPreview').then(async ({ startOurEpsPreview }) => {
       if (request.signal.aborted) return
       const source = await readInput()
       if (request.signal.aborted) return

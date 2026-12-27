@@ -5,8 +5,8 @@
  */
 import { useEffect, useRef, useCallback } from 'react'
 import type { VoronoiCell } from '../../viewers/map/types'
-import { observedWindAt } from '../../viewers/map/spatialReference'
-import { windSpeedScale } from '../../viewers/map/scalarLayers'
+import { earthReference } from '../../viewers/map/earthReference'
+import { HEAD_DEPTH, HEAD_HALF_WIDTH, WindArrowSpacing, windArrowLength } from './windArrowLayout'
 
 export type WindArrowProjector = (lon: number, lat: number) => ({
   x: number; y: number; edgeFade: number; zoomScale: number
@@ -37,7 +37,6 @@ interface Props {
 const GRID_STEP = 4.5
 const ARROW_SCALE = 0.6
 const MODEL_WIND_COLUMNS = 32
-const MODEL_WIND_FILL = 0.9
 
 function tempColor(tC: number): string {
   const clamped = Math.min(Math.max(tC, -10), 25)
@@ -58,9 +57,10 @@ export default function MapWindArrows({
   const rafRef = useRef<number>(0)
   const arrowsRef = useRef<{ lon: number; lat: number; u: number; v: number; color: string }[]>([])
   const maxSpdRef = useRef(0)
+  const enabled = windOpacity > 0 && voronoiCells.length > 0
 
   useEffect(() => {
-    if (windOpacity <= 0 || voronoiCells.length === 0) { arrowsRef.current = []; return }
+    if (!enabled) { arrowsRef.current = []; return }
     type E = { lon: number; lat: number; u: number; v: number; tC: number }
     const all: E[] = []
     let mx = 0
@@ -81,7 +81,7 @@ export default function MapWindArrows({
         u = c.wind_east_m_s as number
         v = c.wind_north_m_s as number
         if (deviation) {
-          const [owE, owN] = observedWindAt(c.lat ?? 0, c.lon ?? 0)
+          const [owE, owN] = earthReference().observedWindAt(c.lat ?? 0, c.lon ?? 0)
           u -= owE
           v -= owN
         }
@@ -125,29 +125,34 @@ export default function MapWindArrows({
         out.push({ lon: e.lon, lat: e.lat, u: e.u, v: e.v, color: deviation ? devColor(e.tC) : tempColor(e.tC) })
       }
     arrowsRef.current = out
-  }, [voronoiCells, windOpacity, monthlyWindEast, monthlyWindNorth, month, months, deviation, modelGridColumns, fixedScale])
+  }, [voronoiCells, enabled, monthlyWindEast, monthlyWindNorth, month, months, deviation, modelGridColumns, fixedScale])
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current
     const project = projectRef.current
     if (!canvas || !project) { rafRef.current = requestAnimationFrame(draw); return }
-    const r3f = flatViewport ? null : document.querySelector('canvas[data-engine]')
-    if (r3f) {
-      const r = r3f.getBoundingClientRect()
-      if (canvas.width !== r.width || canvas.height !== r.height) {
-        canvas.width = r.width; canvas.height = r.height
-      }
-      canvas.style.left = r.left + 'px'; canvas.style.top = r.top + 'px'
-      canvas.style.width = r.width + 'px'; canvas.style.height = r.height + 'px'
+    const globe = flatViewport ? null : document.querySelector('canvas[data-engine]')?.getBoundingClientRect()
+    const viewport = flatViewport ?? globe
+    if (!viewport || viewport.width < 1 || viewport.height < 1) {
+      rafRef.current = requestAnimationFrame(draw)
+      return
+    }
+    const { width, height } = viewport
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    const w = Math.round(width * dpr), h = Math.round(height * dpr)
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+    }
+    if (globe) {
+      canvas.style.left = globe.left + 'px'; canvas.style.top = globe.top + 'px'
+      canvas.style.width = width + 'px'; canvas.style.height = height + 'px'
     }
     const ctx = canvas.getContext('2d')
     if (!ctx) { rafRef.current = requestAnimationFrame(draw); return }
-    const width = flatViewport?.width ?? canvas.width
-    const height = flatViewport?.height ?? canvas.height
-    // Size EPS arrows against the spacing of the sampled columns on screen.
-    const modelArrowLength = (flatViewport ? width : Math.min(width, height)) * MODEL_WIND_FILL / MODEL_WIND_COLUMNS
-    if (flatViewport) ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
+    ctx.setTransform(w / width, 0, 0, h / height, 0, 0)
     ctx.clearRect(0, 0, width, height)
+    const spacing = fixedScale ? new WindArrowSpacing() : null
     const margin = flatViewport ? 80 : 50
 
     for (const a of arrowsRef.current) {
@@ -165,29 +170,31 @@ export default function MapWindArrows({
       const sx = dx / dm; const sy = dy / dm
 
       const alpha = windOpacity * p.edgeFade
-      ctx.globalAlpha = flatViewport ? alpha * 0.8 : alpha
-      if (fixedScale) {
-        const reach = modelArrowLength * Math.min(1, spd / windSpeedScale.max) * Math.min(1, p.zoomScale)
+      if (spacing) {
+        const reach = windArrowLength(spd)
         const half = reach * 0.5
-        const x = p.x + sx * half
-        const y = p.y + sy * half
-        const angle = Math.atan2(sy, sx)
+        if (p.x < half || p.x > width - half || p.y < half || p.y > height - half) continue
+        if (!reach || !spacing.accept(p.x, p.y, reach)) continue
+        const x = p.x + sx * half, y = p.y + sy * half
+        const baseX = x - sx * HEAD_DEPTH, baseY = y - sy * HEAD_DEPTH
+        ctx.globalAlpha = alpha
         ctx.beginPath()
         ctx.moveTo(p.x - sx * half, p.y - sy * half)
         ctx.lineTo(x, y)
-        ctx.lineTo(x - Math.cos(angle - 0.5) * reach * 0.35, y - Math.sin(angle - 0.5) * reach * 0.35)
+        ctx.lineTo(baseX - sy * HEAD_HALF_WIDTH, baseY + sx * HEAD_HALF_WIDTH)
         ctx.moveTo(x, y)
-        ctx.lineTo(x - Math.cos(angle + 0.5) * reach * 0.35, y - Math.sin(angle + 0.5) * reach * 0.35)
+        ctx.lineTo(baseX + sy * HEAD_HALF_WIDTH, baseY - sx * HEAD_HALF_WIDTH)
         ctx.lineCap = 'round'
         ctx.lineJoin = 'round'
         ctx.strokeStyle = '#16202b'
-        ctx.lineWidth = 2.8
+        ctx.lineWidth = 3.8
         ctx.stroke()
         ctx.strokeStyle = a.color
-        ctx.lineWidth = 1.2
+        ctx.lineWidth = 1.8
         ctx.stroke()
         continue
       }
+      ctx.globalAlpha = flatViewport ? alpha * 0.8 : alpha
       const relativeSpeed = Math.sqrt(Math.min(spd / (maxSpdRef.current || 1), 1))
       const len = flatViewport
         ? Math.min((1 + 8 * relativeSpeed) * p.zoomScale, 40)
@@ -212,14 +219,15 @@ export default function MapWindArrows({
     rafRef.current = requestAnimationFrame(draw)
   }, [windOpacity, projectRef, flatViewport, fixedScale])
 
-  useEffect(() => { rafRef.current = requestAnimationFrame(draw); return () => cancelAnimationFrame(rafRef.current) }, [draw])
-  if (windOpacity <= 0) return null
+  useEffect(() => {
+    if (!enabled) return
+    rafRef.current = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(rafRef.current)
+  }, [draw, enabled])
+  if (!enabled) return null
   if (flatViewport) {
     if (flatViewport.width < 1 || flatViewport.height < 1) return null
-    const dpr = window.devicePixelRatio || 1
     return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[9]"
-      width={Math.max(1, Math.round(flatViewport.width * dpr))}
-      height={Math.max(1, Math.round(flatViewport.height * dpr))}
       style={{ width: flatViewport.width, height: flatViewport.height }} />
   }
   return <canvas ref={canvasRef} className="pointer-events-none" style={{ position: 'fixed', zIndex: 10, left: 0, top: 0 }} />

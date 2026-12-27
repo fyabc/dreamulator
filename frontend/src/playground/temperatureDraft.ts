@@ -11,7 +11,7 @@ export const EARTH_PARAMS = {
 
 export type PlanetParams = typeof EARTH_PARAMS
 export type TemperatureOrigin = { world: string; planet: string; branch: string | null }
-export const temperatureSamplesHelpPath = '/help#start'
+export const temperatureSamplesHelpPath = '/help#start-samples'
 export const temperatureSampleOrigins = {
   earth: { world: 'earth', planet: 'planet_earth', branch: null },
   demo: { world: 'demo', planet: 'satellite_demo', branch: null },

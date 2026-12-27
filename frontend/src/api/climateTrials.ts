@@ -22,6 +22,8 @@ export type ClimateTrialOptions = ClimateTrialForcing & {
   co2_mole_fraction?: number | null
   climate_input?: ClimateInput
   world_parameters?: ClimateTrialParameters
+  /** API host only. Browser trials use the published grid limit. */
+  memory_shortfall?: { cells: number; available_bytes: number; required_available_bytes: number } | null
 }
 
 export type MapClimateInputs = {

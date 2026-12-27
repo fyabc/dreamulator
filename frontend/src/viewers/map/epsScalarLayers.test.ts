@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { EpsLiveFrame, EpsMeanFrame } from '../../playground/epsLiveClimate'
-import { epsMapDiagnosticPlanes } from '../../eps/mapDiagnostics'
-import { epsHydrologyValues, epsLayerFields, epsMapFieldScale, epsScalarScale, hasEpsMapField } from './epsScalarLayers'
+import { epsLayerDiagnostics, epsMapDiagnosticPlanes } from '../../eps/mapDiagnostics'
+import { epsMapFieldLabel, epsHydrologyValues, epsLayerFields, epsMapFieldScale, epsScalarScale, hasEpsMapField } from './epsScalarLayers'
 import { scalarScale } from './scalarLayers'
 
 const rainRate = Float32Array.of(1.5)
 const monthlyRain = Float32Array.of(75)
 const seaLevelPressure = Float32Array.of(1013)
+
+describe('EPS toolbar labels', () => {
+  it.each(epsLayerDiagnostics)('keeps a full description for the compact %s control', field => {
+    expect(epsMapFieldLabel(field, true)).toBe(`playground:epsPreview.diagnostics.shortFields.${field}`)
+    expect(epsMapFieldLabel(field)).toBe(`playground:epsPreview.diagnostics.fields.${field}`)
+  })
+})
 
 describe('EPS precipitation and pressure map fields', () => {
   it('reads live rates and period totals from their own snapshots', () => {

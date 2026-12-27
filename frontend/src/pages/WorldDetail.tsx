@@ -10,6 +10,7 @@ import NarratorPanel from '../components/NarratorPanel'
 import LayerDocuments from '../components/LayerDocuments'
 import CivMapEntry from '../components/civmap/CivMapEntry'
 import AtlasIcon, { type AtlasIconName } from '../components/AtlasIcon'
+import { WorldLoadingLabel, WorldPlaceholder } from '../components/world/WorldLoading'
 import WorldSummary from '../components/world/WorldSummary'
 import '../components/world/worldOverview.css'
 import WorldCityEntry from '../components/world/WorldCityEntry'
@@ -135,14 +136,16 @@ export default function WorldDetail() {
     }, { replace: true })
   }
 
+  const loadPublished = !!worldName && !localWorld && legacyLayer === null && (!staticMode || !browserWorld.isPending)
   const {
     data: world,
+    refetch: reloadWorld,
     isLoading,
     error,
   } = useQuery({
     queryKey: ['world', worldName],
     queryFn: () => api.getWorld(worldName!),
-    enabled: !!worldName && !localWorld && legacyLayer === null && (!staticMode || !browserWorld.isPending),
+    enabled: loadPublished,
   })
   const nativeStarter = !staticMode && world?.metadata?.tags?.includes(creationRules.starterTag)
   const archive = localWorld?.creationSnapshot
@@ -151,7 +154,9 @@ export default function WorldDetail() {
     enabled: !!archive && activeTab !== 'data', retry: false, staleTime: Infinity })
   const overviewMaps = useQuery({ queryKey: ['mapPlanets', worldName, selectedBranch],
     queryFn: () => api.listMapPlanets(worldName!, selectedBranch),
-    enabled: !!world && !localWorld,
+    // The map index only depends on the selected world and branch. Wait for the
+    // local/project distinction, but not the independent world description.
+    enabled: loadPublished && !error,
     retry: false,
   })
   const guideMap = useWorkflowTutorial(state => state.progress?.step === 'map' && state.progress.world === worldName && !selectedBranch)
@@ -262,30 +267,33 @@ export default function WorldDetail() {
           <div className="text-center py-12 text-gray-400">{t('status.noWorld')}</div>
         )}
 
-        {waiting && (
-          <div className="text-center py-12 text-gray-400">{t('status.loading')}</div>
-        )}
-
+        {worldName && <Link to="/worlds" className="atlas-text-action text-space-muted hover:text-neon-cyan">
+          <AtlasIcon name="back" className="size-4" />{t('title.list')}
+        </Link>}
         {error && !offlineData && (
-          <div className="text-center py-12 text-red-400">
-            {t('status.loadError')}: {error.message}
+          <div role="alert" className="flex flex-wrap items-center gap-3 py-8 text-red-300">
+            <span>{t('status.loadError')}: {error.message}</span>
+            <button type="button" className="atlas-tool-button" onClick={() => void reloadWorld()}>
+              {t('common:action.retry')}
+            </button>
           </div>
         )}
 
-        {worldName && !waiting && (!error || offlineData) && (
+        {worldName && (!error || offlineData) && (
           <>
             <header>
-              <Link to="/worlds" className="atlas-text-action text-space-muted hover:text-neon-cyan">
-                <AtlasIcon name="back" className="size-4" />{t('title.list')}
-              </Link>
               <div className="overview-title">
                 <div className="flex min-w-0 flex-wrap items-center gap-3">
                   <h1 className="atlas-page-title">
                     {title}
                   </h1>
-                  {staticMode && <WorldSourceBadge source={localWorld ? 'browser' : offlineData ? 'offline' : 'published'} />}
+                  {staticMode && (waiting ? <WorldPlaceholder className="h-5 w-20" />
+                    : <WorldSourceBadge source={localWorld ? 'browser' : offlineData ? 'offline' : 'published'} />)}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                {waiting ? <div className="flex max-w-full items-center gap-2">
+                  <WorldPlaceholder className="h-11 w-28 md:h-[38px]" />
+                  <WorldPlaceholder className="h-11 w-24 md:h-[38px]" />
+                </div> : <div className="flex flex-wrap items-center gap-2">
                   {!offlineData && (!localWorld || localWorld.creationSnapshot) && <WorldUpgrade
                     key={JSON.stringify([worldName, selectedBranch])} world={worldName}
                     branch={selectedBranch} published={staticMode && !localWorld} />}
@@ -296,7 +304,9 @@ export default function WorldDetail() {
                   {map && <Link to={map} data-tutorial-anchor={localMap ? 'browserMap' : 'map'} className="atlas-primary">
                     <AtlasIcon name="globe" className="size-4" />{t('library.explore')}
                   </Link>}
-                </div>
+                  {!map && !localWorld && !offlineData && overviewMaps.isLoading &&
+                    <WorldLoadingLabel>{t('library.loadingMap')}</WorldLoadingLabel>}
+                </div>}
               </div>
             </header>
             <div ref={tabs} className="overview-tabs">
@@ -308,6 +318,13 @@ export default function WorldDetail() {
               ))}
             </div>
 
+            {waiting && (showBuild
+              ? <WorldSummary title={title} loading openAstronomy={() => setActiveTabAndPersist('astronomy')} />
+              : <WorldLoadingLabel>{t('library.loadingOverview')}</WorldLoadingLabel>)}
+          </>
+        )}
+        {worldName && !waiting && (!error || offlineData) && (
+          <>
             {(activeTab === 'data' || offlineData) && <Suspense fallback={<p>{t('worldData.loading')}</p>}>
               <WorldDataPanel key={worldName} id={worldName} published={!localWorld} publishedAvailable={!!world} />
             </Suspense>}

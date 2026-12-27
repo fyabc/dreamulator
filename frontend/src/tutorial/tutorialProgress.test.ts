@@ -41,10 +41,10 @@ describe('workflow tutorial', () => {
     expect(observeTutorialRoute(map, mapPath, '?creation=1')).toBe(map)
     const temperature = observeTutorialRoute(map, mapPath, '?layer=temperature')
     expect(temperature).toMatchObject({ planet, step: 'temperature' })
-    expect(guideForRoute(temperature, mapPath, '').anchors).toEqual(['layer-temperature', 'layer-group-climate'])
+    expect(guideForRoute(temperature, mapPath, '').anchors).toEqual(['layer-temperature', 'layer-group-climate', 'openLayers'])
     const monthly = observeTutorialRoute(temperature, mapPath, '?layer=temperature')
     expect(monthly).toMatchObject({ planet, step: 'monthly' })
-    expect(guideForRoute(monthly, mapPath, '').anchors).toEqual(['monthly'])
+    expect(guideForRoute(monthly, mapPath, '').anchors).toEqual(['monthly', 'cellDetails'])
     const climate = observeTutorialRoute(monthly, mapPath, '?layer=temperature&monthly=1')
     expect(climate.step).toBe('climate')
     expect(guideForRoute(climate, mapPath, '').anchors).toEqual(['climate'])
@@ -130,7 +130,7 @@ describe('topic tutorials', () => {
     let progress = startTopicTour('settlements', 'local')
     const definition = topicTourDef('settlements')
     expect(guideForRoute(progress, definition.steps[0].path, '?layer=settlements')).toMatchObject({
-      active: true, anchors: ['layer-settlements', 'layerPanel'], hintKey: 'topics.settlements.steps.layer',
+      active: true, anchors: ['layer-settlements', 'layerPanel', 'openLayers'], hintKey: 'topics.settlements.steps.layer',
     })
     const first = progress
     progress = stepTopicTour(progress, 1)
@@ -148,6 +148,21 @@ describe('topic tutorials', () => {
     })
     expect(markMilestone(deepLink, { type: 'built', world: 'demo' })).toBe(deepLink)
     expect(observeTutorialRoute(deepLink, '/worlds/demo/map/satellite_demo', '?layer=settlements')).toBe(deepLink)
+  })
+
+  it('keeps layer steps on the chosen globe and points to collapsed mobile controls', () => {
+    const globe = '/worlds/demo/globe/satellite_demo'
+    const panel = startTopicTour('layers', 'browser')
+    expect(guideForRoute(panel, globe, '?layer=terrain')).toMatchObject({
+      active: true, anchors: ['openLayers', 'layerPanel'],
+    })
+    const change = stepTopicTour(panel, 1)
+    expect(guideForRoute(change, globe, '?layer=terrain').to).toBe(`${globe}?layer=koppen`)
+    const inspect = stepTopicTour(change, 1)
+    const time = stepTopicTour(inspect, 1)
+    expect(guideForRoute(inspect, globe, '?layer=temperature').anchors).toContain('cellDetails')
+    expect(guideForRoute(time, globe, '?layer=temperature').anchors).toEqual(['monthly', 'cellDetails'])
+    expect(guideForRoute(time, '/worlds/earth/globe/planet_terra', '?layer=temperature').active).toBe(false)
   })
 
   it('matches routes with extra query parameters and rejects other targets', () => {

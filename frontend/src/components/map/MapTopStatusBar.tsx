@@ -39,7 +39,7 @@ export interface MapTopStatusBarProps {
 }
 
 const chipClass =
-  'inline-flex min-h-7 items-center gap-1 whitespace-nowrap rounded border border-space-border bg-space-surface px-2 text-xs text-slate-200 hover:border-neon-cyan/60 focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-60'
+  'inline-flex min-h-11 items-center gap-1 whitespace-nowrap md:min-h-7 rounded border border-space-border bg-space-surface px-2 text-xs text-slate-200 hover:border-neon-cyan/60 focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-60'
 const popoverClass =
   'absolute right-0 top-full z-40 mt-1 max-h-[calc(100vh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] space-y-2 overflow-y-auto rounded border border-space-border bg-space-panel p-3 text-xs shadow-xl'
 
@@ -157,6 +157,7 @@ export default function MapTopStatusBar({
   const fastSave = browserWorld && source === 'fastTrial' ? results?.save : undefined
   const detailLabel = savedClimate || kind === 'reference' ? t('workbench.details')
     : data ? buildLabel : null
+  const hasBuildDetails = localBuild || kind === 'server' || kind === 'static-published'
   const detailTitle = savedClimate ? t('workbench.climateDetails') : t('buildPlan.title')
 
   return (
@@ -164,7 +165,7 @@ export default function MapTopStatusBar({
       {result && results && <div role="group" aria-label={t('workbench.mapDisplay')} className="inline-flex min-w-0 items-center gap-1.5">
         {result.options.length > 1 ? <select aria-label={t('workbench.mapDisplay')} title={sourceHelp} value={result.selected.value}
           onChange={event => { setOpen(false); results.select(event.currentTarget.value as MapResultChoice) }}
-          className={`${chipClass} min-w-0 max-w-full truncate`}>
+          className={`${chipClass} atlas-result-picker min-w-0 max-w-full truncate`}>
           {result.options.map(option => <option key={option.value} value={option.value}>{t(`workbench.${option.label}`)}</option>)}
         </select> : <span title={sourceHelp} className="whitespace-nowrap font-medium text-slate-200">
           {t(`workbench.${result.selected.label}`)}
@@ -181,9 +182,10 @@ export default function MapTopStatusBar({
       {detailLabel && <div ref={wrapper} className="relative flex shrink-0 items-center">
         <button type="button" aria-expanded={open} aria-label={savedClimate || kind === 'reference'
           ? detailTitle : `${detailTitle} · ${detailLabel}`} title={detailTitle}
-          onClick={() => setOpen(value => !value)} className={chipClass}>
-          {(localBuild || kind === 'server' || kind === 'static-published') && <AtlasIcon name="wrench" className="size-3.5 text-slate-300" />}
-          {detailLabel}
+          onClick={() => setOpen(value => !value)} className={chipClass}
+          data-compact-status={hasBuildDetails && summary === 'fresh' && !savedClimate ? '' : undefined}>
+          {hasBuildDetails && <AtlasIcon name="wrench" className="size-3.5 text-slate-300" />}
+          <span>{detailLabel}</span>
           <AtlasIcon name="chevronDown" className={`size-3.5 text-slate-400 ${open ? 'rotate-180' : ''}`} />
         </button>
         {open && kind === 'reference' && data && (
@@ -203,7 +205,7 @@ export default function MapTopStatusBar({
               : forcing && gridCells != null && <p className="text-gray-300">{t('workbench.savedInputsMatch')}</p>}
           </div>
         )}
-        {open && !savedClimate && (localBuild || kind === 'server' || kind === 'static-published') && data && (
+        {open && !savedClimate && hasBuildDetails && data && (
           <div className={popoverClass}>
             <p className="font-medium text-gray-200">{t('buildPlan.title')}</p>
             {awaitingBuild && <p className="text-gray-300">{t('buildPlan.leadUnbuilt')}</p>}

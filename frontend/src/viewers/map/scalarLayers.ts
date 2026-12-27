@@ -1,5 +1,5 @@
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
-import { observedPrecipAt, observedSlpAnomAt, observedTempAt } from './spatialReference'
+import { earthReference } from './earthReference'
 import type { VoronoiCell } from './types'
 import {
   AGRICULTURE_SCALE, HABITABILITY_SCALE, NPP_SCALE, PRECIP_SCALE, PRECIP_TOTAL_LIMIT_MM,
@@ -90,10 +90,10 @@ export function scalarValue(layer: ScalarLayer, cell: VoronoiCell, seaLevelM: nu
   if ((landOnly && isOceanCell(cell, seaLevelM)) || (maskPressure && cell.slp_reduction_unreliable)) return NaN
   const value = monthValues instanceof Float32Array ? monthValues[offset] : annual ? cell[annual] : undefined
   if (typeof value !== 'number' || !Number.isFinite(value)) return NaN
-  if (layer === 'temperatureError') return value - observedTempAt(cell.lat, cell.lon)
-  if (layer === 'precipitationError') return value - observedPrecipAt(cell.lat, cell.lon)
+  if (layer === 'temperatureError') return value - earthReference().observedTempAt(cell.lat, cell.lon)
+  if (layer === 'precipitationError') return value - earthReference().observedPrecipAt(cell.lat, cell.lon)
   if (layer === 'pressureError') {
-    const observed = observedSlpAnomAt(cell.lat, cell.lon, (month + 2) % 12)
+    const observed = earthReference().observedSlpAnomAt(cell.lat, cell.lon, (month + 2) % 12)
     return observed < -50 ? NaN : value - observed
   }
   return value

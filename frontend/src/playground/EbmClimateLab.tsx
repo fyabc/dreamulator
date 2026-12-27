@@ -70,6 +70,9 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   }, [onBusyChange])
   const browser = isStaticMode()
   const start = useMutation({
+    onError: error => {
+      if (errorCode(error) === 'memory_budget') void inputs.refetch()
+    },
     mutationFn: async ({ forcing, signal }: { forcing: ClimateTrialForcing; signal: AbortSignal }) => ({
       job: await api.startClimateTrial(world, planet, branch, {
         axial_tilt_deg: forcing.axial_tilt_deg,
@@ -123,6 +126,9 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   const regionWindow = new URLSearchParams(location.search).get('window')
   const ready = Boolean(id && phase === 'done' && !error && lastResult)
   const button = 'atlas-tool-button atlas-lab-button'
+  const shortfall = !browser && !busy && !ready && !blocker && valid && (!reason || reason === 'memory_budget')
+    ? inputs.data?.memory_shortfall : null
+  const gb = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 })
   const startButton = <LabStartButton type="submit" data-tutorial-anchor={busy ? 'trialWait' : 'trialRun'}
     disabled={!valid || Boolean(blocker) || busy || saving} />
   const clearButton = <button type="button" className={button} disabled={!lastResult || busy || saving || Boolean(saved)}
@@ -174,15 +180,22 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
           return api.adoptFastClimate(world, planet, id, newBranch, saveParameters)
         }} />}
       <dl>
-        <LabReadoutRow label={t('workspace.runStatus')} status>{t('workspace.runState.' + state)}</LabReadoutRow>
+        <LabReadoutRow label={t('workspace.runStatus')} status>{t('workspace.runState.' + (shortfall ? 'memory' : state))}</LabReadoutRow>
       </dl>
       {inputs.data && inputs.data.co2_mole_fraction == null && !blocker &&
         <p className="text-xs text-amber-200">{t('ebm.model.fast.missingCo2')}</p>}
       {current && !valid && <p className="text-xs text-amber-200">{t('ebm.error.params')}</p>}
       {valid && blocker && <p role="status" className="text-xs text-amber-200">{t(`ebm.error.${blocker}`)}</p>}
+      {shortfall && <p role={reason ? 'alert' : 'status'} className="text-xs leading-relaxed text-amber-200">
+        {t('ebm.memoryShortfall', {
+          cells: format.format(shortfall.cells),
+          required: gb.format(Math.ceil(shortfall.required_available_bytes / 1e7) / 100),
+          available: gb.format(Math.floor(shortfall.available_bytes / 1e7) / 100),
+        })}
+      </p>}
       {cancelled && <p role="status" className="text-xs text-gray-300">{t('ebm.browser.cancelled')}</p>}
       {phase && <EbmTrialProgress phase={phase} job={job} interrupted={Boolean(error)} open={open} starting={start.isPending} browser={browser} format={format} />}
-      {reason && <div className="space-y-1 text-xs text-red-200">
+      {reason && !shortfall && <div className="space-y-1 text-xs text-red-200">
         <p role="alert">{t(i18n.exists(errorKey, { ns: 'playground' }) ? errorKey : 'ebm.error.generic')}</p>
         {(reason === 'build_mesh' || reason === 'build_inputs') && <Link to={buildPath} className="inline-flex min-h-8 items-center text-neon-cyan underline">{t('ebm.openWorld')}</Link>}
         {retry && <button type="button" className="atlas-tool-button atlas-lab-button" onClick={() => void retry()}>{t('trial.retry')}</button>}

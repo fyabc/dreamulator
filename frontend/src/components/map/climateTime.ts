@@ -4,7 +4,7 @@ import type { VoronoiCell } from '../../viewers/map/types'
 import type { TrialTerrain } from '../../playground/temperaturePreview'
 import { GRID_H, GRID_W } from '../../playground/temperatureDraft'
 import type { MonthlyField } from '../../viewers/map/useMonthlyClimate'
-import { observedSlpAnomAt } from '../../viewers/map/spatialReference'
+import { earthReference } from '../../viewers/map/earthReference'
 import { monthlyWindVectors, scalarColor, windMagnitude, windSpeedScale } from '../../viewers/map/scalarLayers'
 import {
   PRECIP_SCALE, PRECIP_WINDOW_LIMIT_MM, TEMPERATURE_SCALE, sequentialColor, temperatureColor,
@@ -81,7 +81,7 @@ export function officialMonthlyMeans(layer: MonthlyLayer, data: MonthlyClimateDa
       let value = values[offset]
       if (vectors) value = windMagnitude(value, vectors.north[offset])
       if (layer === 'pressureError') {
-        const observed = observedSlpAnomAt(cell.lat, cell.lon, (month + 2) % 12)
+        const observed = earthReference().observedSlpAnomAt(cell.lat, cell.lon, (month + 2) % 12)
         if (observed < -50) continue
         value -= observed
       }
@@ -114,7 +114,7 @@ export function cellMonthlySeries(
     const offset = index * months + month
     let value = values[offset]
     if (vectors) value = windMagnitude(value, vectors.north[offset])
-    if (layer === 'pressureError') value -= observedSlpAnomAt(cell.lat, cell.lon, (month + 2) % 12)
+    if (layer === 'pressureError') value -= earthReference().observedSlpAnomAt(cell.lat, cell.lon, (month + 2) % 12)
     return value
   })
   return series.some(Number.isFinite) ? series : undefined

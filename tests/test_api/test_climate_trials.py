@@ -73,6 +73,32 @@ def test_trial_requires_correct_body_mesh_and_ignores_reference_root(trial_world
     assert client.post(ENDPOINT, json={}).json() == {"detail": "reference_anchor"}
 
 
+def test_trial_rechecks_grid_budget_before_queueing(trial_world, monkeypatch) -> None:
+    client, _, mesh_path = trial_world
+    # Only the prefix should be read, independent of the configured world size.
+    header = {"format": "mesh-columns-v1", "seed": 42, "num_cells": 200_000}
+    mesh_path.parent.mkdir(parents=True, exist_ok=True)
+    mesh_path.write_bytes(msgpack.packb(header) + b"not a mesh")
+    required = 2 * 200_000 * 32 * 1024
+    available = required - 1
+    monkeypatch.setattr(climate_trials, "available_memory_bytes", lambda: available)
+    calls = []
+    monkeypatch.setattr(climate_trials, "_execute", lambda *args: calls.append(args[-1]))
+    warning = client.get(f"{ENDPOINT}/inputs").json()["memory_shortfall"]
+    assert warning == {
+        "cells": 200_000,
+        "required_available_bytes": required,
+        "available_bytes": available,
+    }
+    response = client.post(ENDPOINT, json={})
+    assert response.status_code == 409 and response.json()["detail"] == "memory_budget"
+    assert not calls and not climate_trials._runs
+    available = required
+    assert client.get(f"{ENDPOINT}/inputs").json()["memory_shortfall"] is None
+    assert client.post(ENDPOINT, json={}).status_code == 202
+    assert calls == [required // 2]
+
+
 def test_unfinished_trial_cannot_be_saved(trial_world, tmp_path) -> None:
     client, world, _ = trial_world
     output = tmp_path / ("a" * 32)

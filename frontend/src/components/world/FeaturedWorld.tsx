@@ -5,6 +5,7 @@ import { api } from '../../api/client'
 import { worldBranchesKey } from '../../api/worldBranches'
 import { worldOverviewPath } from '../../projects/projectStore'
 import type { LastWorld } from '../../utils/lastWorld'
+import { WorldLoadingLabel, WorldStatsPlaceholder } from './WorldLoading'
 import AtlasIcon from '../AtlasIcon'
 
 interface Props {
@@ -24,23 +25,24 @@ export default function FeaturedWorld({ world, name, browser, last }: Props) {
   })
   const branch = !browser && last?.branch && branches.data?.some(item => item.name === last.branch)
     ? last.branch : null
-  const { data: available } = useQuery({
+  const { data: available, isPending: findingMaps } = useQuery({
     queryKey: ['mapPlanets', world, branch],
     queryFn: () => api.listMapPlanets(world, branch),
     enabled: !branches.isLoading,
     retry: false,
   })
   const planet = last?.planetId && available?.includes(last.planetId) ? last.planetId : available?.[0]
-  const { data: meta } = useQuery({
+  const { data: meta, isLoading: loadingMeta } = useQuery({
     queryKey: ['mapMeta', world, planet, branch],
     queryFn: () => api.getMapMeta(world, planet!, branch),
     enabled: !!planet, retry: false,
   })
-  const { data: bodies } = useQuery({
+  const { data: bodies, isLoading: loadingBodies } = useQuery({
     queryKey: ['worldPlanets', world, branch],
     queryFn: () => api.getPlanets(world, branch),
     enabled: !!planet && !browser, retry: false,
   })
+  const resolving = branches.isLoading || findingMaps
   const body = bodies?.find(item => item.id === planet)
   const bodyName = body?.name
   const host = bodies?.find(item => item.id === body?.orbits)
@@ -61,7 +63,7 @@ export default function FeaturedWorld({ world, name, browser, last }: Props) {
   ].filter(Boolean)
 
   return <section className="featured-world world-space" aria-labelledby="featured-title">
-    <div aria-hidden="true" className="world-cover" data-giant={showGiant} />
+    {!resolving && !loadingBodies && <div aria-hidden="true" className="world-cover" data-giant={showGiant} />}
     <div className="world-intro">
       <p className="flex items-center gap-2 text-[13px] font-medium text-neon-cyan">
         <AtlasIcon name={resume ? 'clock' : 'compass'} className="size-4 shrink-0" />
@@ -70,8 +72,12 @@ export default function FeaturedWorld({ world, name, browser, last }: Props) {
         <span className="truncate" title={name}>{name}{branch && ' · ' + branch}</span>
       </p>
       <h2 id="featured-title" title={title}>{heading}</h2>
-      <p className="world-stats">{details.length ? details.join('　·　') : t('library.overviewHint')}</p>
-      <div className="mt-6 flex flex-wrap items-center gap-2">
+      {resolving || loadingMeta
+        ? <WorldStatsPlaceholder />
+        : <p className="world-stats">{details.length ? details.join('　·　') : t('library.overviewHint')}</p>}
+      {resolving ? <div className="mt-6 flex min-h-11 items-center md:min-h-[38px]">
+        <WorldLoadingLabel>{t('library.loadingMap')}</WorldLoadingLabel>
+      </div> : <div className="mt-6 flex flex-wrap items-center gap-2">
         <Link to={target} className="atlas-primary">
           {t(!planet ? 'action.worldOverview' : resume ? 'library.resume' : 'library.explore')}
           <AtlasIcon name="arrow" className="size-4" />
@@ -79,7 +85,7 @@ export default function FeaturedWorld({ world, name, browser, last }: Props) {
         {planet && <Link to={overview + suffix} className="atlas-text-action px-3 text-space-text hover:underline">
           {t('action.worldOverview')}
         </Link>}
-      </div>
+      </div>}
     </div>
   </section>
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import AtlasIcon from '../AtlasIcon'
@@ -44,8 +45,81 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
   const backText = backLabel ?? t('action.back')
   const labLabel = t('workbench.lab')
 
+  const inlineSlot = useRef<HTMLDivElement>(null)
+  const [mobileTools, setMobileTools] = useState(false)
+  // Keep the portal target stable across rotation so open imports retain their
+  // file and preview. Only the container moves between the two empty slots.
+  const [toolRoot] = useState(() => {
+    const root = document.createElement('div')
+    root.className = 'contents'
+    return root
+  })
+  useLayoutEffect(() => {
+    const slot = inlineSlot.current
+    if (!slot) return
+    const phone = document.getElementById('mobile-map-tools')
+    const narrow = window.matchMedia('(width < 640px)')
+    const sync = () => {
+      const target = narrow.matches && phone ? phone : slot
+      target.appendChild(toolRoot)
+      setMobileTools(target === phone)
+    }
+    sync()
+    narrow.addEventListener('change', sync)
+    return () => {
+      narrow.removeEventListener('change', sync)
+      toolRoot.remove()
+    }
+  }, [view, toolRoot])
+
+  useEffect(() => {
+    if (!mobileTools) return
+    const dismiss = (event: PointerEvent) => {
+      const menu = tools.current
+      const target = event.target
+      if (!menu?.open || !(target instanceof Element) || target.closest('[role="dialog"]')) return
+      if (!menu.contains(target)) menu.open = false
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [mobileTools])
+
+  const toolGroup = (
+    <div className="atlas-map-tools col-start-2 row-start-1 flex items-center justify-end gap-1.5 xl:col-start-3 lg:gap-2">
+      {panelControls}
+      {onToggleLayers && <button data-tutorial-anchor="openLayers" id={layerButtonId} type="button" aria-expanded={layersOpen} aria-controls={layersOpen ? layerPanelId : undefined}
+        className="atlas-tool-button text-sm lg:hidden" onClick={onToggleLayers}>
+        <AtlasIcon name="layers" className="size-4" /> <span>{t('workbench.layers')}</span>
+      </button>}
+      {inlineTools && children}
+      {((children && !inlineTools) || bodies) && <details ref={tools} className={`group relative${children && !inlineTools ? '' : ' sm:hidden'}`} onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !tools.current?.open || !event.currentTarget.contains(event.target as Node)) return
+        event.preventDefault()
+        tools.current.open = false
+        toolsButton.current?.focus()
+      }}>
+        <summary ref={toolsButton} className="atlas-tool-button cursor-pointer list-none text-sm"
+          aria-label={t('workbench.tools')} title={t('workbench.tools')}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round" className="size-4 group-open:rotate-180">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+          <span className="hidden 2xl:inline">{t('workbench.tools')}</span>
+        </summary>
+        <div className="absolute right-0 top-full mt-2 flex max-h-[55dvh] w-64 max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-space-border bg-space-panel p-3 shadow-lg">
+          {/* The title switch is hidden below sm, so narrow screens switch
+              bodies from here instead. */}
+          {bodies && <div className="sm:hidden"><MapBodySelector {...bodies} /></div>}
+          {children}
+        </div>
+      </details>}
+      <MapHelpLink section={view === 'region' ? 'packs' : view === 'map' ? 'map-controls' : 'globe-viewer'}
+        label={t(view === 'region' ? 'packs.help' : 'control.helpButton')} />
+    </div>
+  )
+
   return (
-    <header data-climate-lab-open={climateLab?.open ? '' : undefined}
+    <header data-mobile-tools={mobileTools ? '' : undefined} data-climate-lab-open={climateLab?.open ? '' : undefined}
       className="atlas-map-toolbar relative z-30 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-space-border bg-space-bar px-2 py-1.5 lg:gap-3 lg:px-4 lg:py-2 xl:grid-cols-[auto_minmax(0,1fr)_auto]">
       <div className="atlas-map-heading flex min-w-0 items-center gap-2 xl:max-w-64">
         {backTo && (
@@ -87,37 +161,9 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
           </button>}
         </div>
       )}
-      <div className="atlas-map-tools col-start-2 row-start-1 flex items-center justify-end gap-1.5 xl:col-start-3 lg:gap-2">
-        {panelControls}
-        {onToggleLayers && <button id={layerButtonId} type="button" aria-expanded={layersOpen} aria-controls={layersOpen ? layerPanelId : undefined}
-          className="atlas-tool-button text-sm lg:hidden" onClick={onToggleLayers}>
-          <AtlasIcon name="layers" className="size-4" /> {t('workbench.layers')}
-        </button>}
-        {inlineTools && children}
-        {((children && !inlineTools) || bodies) && <details ref={tools} className={`group relative${children && !inlineTools ? '' : ' sm:hidden'}`} onKeyDown={(event) => {
-          if (event.key !== 'Escape' || !tools.current?.open || !event.currentTarget.contains(event.target as Node)) return
-          event.preventDefault()
-          tools.current.open = false
-          toolsButton.current?.focus()
-        }}>
-          <summary ref={toolsButton} className="atlas-tool-button cursor-pointer list-none text-sm"
-            aria-label={t('workbench.tools')} title={t('workbench.tools')}>
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-              strokeLinecap="round" strokeLinejoin="round" className="size-4 group-open:rotate-180">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-            <span className="hidden 2xl:inline">{t('workbench.tools')}</span>
-          </summary>
-          <div className="absolute right-0 top-full mt-2 flex max-h-[55dvh] w-64 max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-space-border bg-space-panel p-3 shadow-lg">
-            {/* The title switch is hidden below sm, so narrow screens switch
-                bodies from here instead. */}
-            {bodies && <div className="sm:hidden"><MapBodySelector {...bodies} /></div>}
-            {children}
-          </div>
-        </details>}
-        <MapHelpLink section={view === 'region' ? 'packs' : view === 'map' ? 'map-controls' : 'globe-viewer'}
-          label={t(view === 'region' ? 'packs.help' : 'control.helpButton')} />
-      </div>
+      {view === 'region' ? toolGroup : <div ref={inlineSlot} className="contents">
+        {createPortal(toolGroup, toolRoot)}
+      </div>}
     </header>
   )
 }
@@ -130,7 +176,7 @@ function MapTitleSelect({ planets, selected, nameOf, onSelect }: MapBodyMenu) {
   return (
     <label className="group -mx-1 hidden min-w-0 items-center gap-1 sm:flex">
       <select value={selected} onChange={(event) => onSelect(event.target.value)} aria-label={t('workbench.switchBody')}
-        title={t('workbench.switchBodyHint')}
+        title={`${nameOf(selected)} · ${t('workbench.switchBodyHint')}`}
         className="map-title-select min-w-0 max-w-full cursor-pointer truncate rounded border-0 bg-transparent px-1 text-gray-100 hover:bg-space-surface hover:text-white focus-visible:outline focus-visible:outline-neon-cyan">
         {planets.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
       </select>

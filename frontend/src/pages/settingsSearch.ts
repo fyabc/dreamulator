@@ -82,7 +82,7 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
     titleKey: 'settings.groups.display.title',
     descKey: 'settings.groups.display.desc',
     keywordsKey: 'settings.groups.display.keywords',
-    defaultOpen: true,
+    defaultOpen: false,
     items: [
       { id: 'coastlines', keys: ['settings.mapDisplay.coastlines', 'settings.mapDisplay.coastlinesHint'] },
       { id: 'hillshade', keys: ['settings.mapDisplay.hillshade', 'settings.mapDisplay.hillshadeHint'] },
@@ -114,6 +114,10 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
         keys: ['settings.compute.title', 'settings.compute.desc', 'settings.compute.help', 'settings.compute.lookup'],
       },
       {
+        id: 'gcmInitialization',
+        keys: ['settings.gcmInitialization.label', 'settings.gcmInitialization.help'],
+      },
+      {
         id: 'modelCache',
         keys: ['settings.models.title', 'settings.models.desc', 'settings.models.tier.90m', 'settings.models.tier.30m'],
       },
@@ -126,10 +130,6 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
     keywordsKey: 'settings.groups.developer.keywords',
     defaultOpen: false,
     items: [
-      {
-        id: 'gcmInitialization',
-        keys: ['settings.gcmInitialization.label', 'settings.gcmInitialization.help'],
-      },
       {
         id: 'developerMode',
         keys: ['settings.developer.title', 'settings.developer.desc', 'devMode.toggle', 'devMode.forced', 'experimental.toggle'],
@@ -159,6 +159,9 @@ export function filterSettings(
   extras: Record<string, string> = {},
 ): SettingsSearchResult {
   const needle = query.trim().toLocaleLowerCase()
+  // Match model acronyms as words so e.g. "keeps" cannot bury EPS in unrelated results.
+  const acronym = needle === 'eps' || needle === 'gcm' ? new RegExp('\\b' + needle + '\\b') : null
+  const matches = (text: string) => acronym ? acronym.test(text) : text.includes(needle)
   const visibleGroups = new Set<SettingsGroupId>()
   const visibleItems = new Set<string>()
   const groupMatched = new Set<SettingsGroupId>()
@@ -168,7 +171,7 @@ export function filterSettings(
     const groupText = [translate(group.titleKey), translate(group.descKey), translate(group.keywordsKey)]
       .join(' ')
       .toLocaleLowerCase()
-    const groupMatches = !needle || groupText.includes(needle)
+    const groupMatches = matches(groupText)
     if (!needle) {
       groupMatched.add(group.id)
       visibleGroups.add(group.id)
@@ -180,7 +183,7 @@ export function filterSettings(
       const text = [...item.keys.map(translate), item.keywords ?? '', extras[item.id] ?? '']
         .join(' ')
         .toLocaleLowerCase()
-      if (text.includes(needle)) {
+      if (matches(text)) {
         visibleItems.add(item.id)
         itemMatched = true
       }

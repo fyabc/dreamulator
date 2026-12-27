@@ -40,7 +40,7 @@
   padding: 2rem 4%;
 }
 .world-intro { width: 52%; }
-.world-intro h2 {
+.world-intro :is(h2, .world-loading-title) {
   margin: 1rem 0 .65rem;
   font-size: clamp(1.7rem, 3.65cqw, 2.65rem);
   font-weight: 650;
@@ -154,7 +154,7 @@
 @container world-page (max-width: 680px) {
   .featured-world { align-items: start; min-height: auto; padding: 1.35rem 1.35rem clamp(10rem, 48cqw, 14rem); }
   .world-intro { width: 100%; }
-  .world-intro h2 { font-size: 1.7rem; margin: .65rem 0 .4rem; }
+  .world-intro :is(h2, .world-loading-title) { font-size: 1.7rem; margin: .65rem 0 .4rem; }
   .world-stats { font-size: .8125rem; }
   .world-cover {
     inset: auto 0 0 auto;

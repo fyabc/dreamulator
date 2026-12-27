@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { LANGUAGE_STORAGE_KEY, SUPPORTED_LANGUAGES } from '../i18n'
 
 export default function LanguageSwitcher() {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation('common')
 
   const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const lng = e.target.value
@@ -25,8 +25,8 @@ export default function LanguageSwitcher() {
     <select
       value={i18n.language}
       onChange={handleChange}
-      aria-label="Language"
-      className="w-full mt-2 px-2 py-1 rounded bg-space-surface text-xs text-gray-400 border border-space-border hover:text-gray-200 focus:outline-none focus:border-neon-cyan"
+      aria-label={t('settings.general.title')}
+      className="atlas-field w-full max-w-[55%]"
     >
       {SUPPORTED_LANGUAGES.map((l) => (
         <option key={l.code} value={l.code}>

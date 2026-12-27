@@ -31,9 +31,10 @@ import type { ImportedState } from '../../api/elevationImport'
 import type { TemperatureOrigin } from '../../playground/temperatureDraft'
 import { saveLastWorld } from '../../utils/lastWorld'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
-import { initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
+import { applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
 import type { LayerState } from '../../components/map/MapLayerPanel'
-import { decodePngToFloat32 } from './utils/imageCodec'
+import { catalogQuery, elevationQuery, mapMetaQuery } from './mapStartup'
+import { decodePngToFloat32 } from './utils/elevationDecode'
 import {
   climateTextureDimensions, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
   type BaseSource, type ElevationRaster, type TerrainSource,
@@ -238,8 +239,16 @@ export function usePlanetViewState(
   const layerParamPresent = useRef(searchParams.has('layer'))
   layerParamPresent.current = searchParams.has('layer')
   const satelliteDefaultApplied = useRef<string | null>(null)
+  const requestedLayer = searchParams.get('layer')
+  const [lastLayerParam, setLastLayerParam] = useState(requestedLayer)
   const [officialLayers, setOfficialLayers] = useState<LayerState>(() =>
-    initialLayerState(searchParams.get('layer'), worldName === 'earth'))
+    initialLayerState(requestedLayer, worldName === 'earth'))
+  // Same-page links keep this component mounted. Resolve them before the URL
+  // sync effect can publish the previous layer over the new destination.
+  if (requestedLayer !== lastLayerParam) {
+    setLastLayerParam(requestedLayer)
+    if (!ebm) setOfficialLayers(applyLayerLink(officialLayers, requestedLayer, worldName === 'earth'))
+  }
   const layerState = ebm?.layers ?? officialLayers
   // Panel picks are explicit choices: they earn a ?layer= deep link even when
   // they equal the default, and they block the satellite default flip.
@@ -355,10 +364,8 @@ export function usePlanetViewState(
   // --- Planet catalogs ---
   const staticMode = isStaticMode()
   const { data: mapPlanets, isPending: mapCatalogPending, isError: mapCatalogError } = useQuery({
-    queryKey: ['mapPlanets', worldName, selectedBranch],
-    queryFn: () => api.listMapPlanets(worldName!, selectedBranch),
+    ...catalogQuery(worldName!, selectedBranch),
     enabled: !!worldName,
-    retry: false,
   })
   const project = useQuery({
     queryKey: projectKey(worldName ?? ''), queryFn: () => getProject(worldName!),
@@ -410,17 +417,13 @@ export function usePlanetViewState(
   const loadOfficialMap = useOfficialMap && !noOfficialMap && !mapCatalogPending &&
     (!staticMode || mapPlanets?.length !== 0 || !project.isPending) && !!worldName && !!selectedPlanet
   const { data: formalMeta, error: formalMetaFailure } = useQuery({
-    queryKey: ['mapMeta', worldName, selectedPlanet, selectedBranch],
-    queryFn: () => api.getMapMeta(worldName!, selectedPlanet, selectedBranch),
+    ...mapMetaQuery(worldName!, selectedPlanet, selectedBranch),
     enabled: loadOfficialMap,
-    retry: false,
   })
 
   const { data: formalElevation, error: formalElevationFailure } = useQuery({
-    queryKey: ['elevationBlob', worldName, selectedPlanet, selectedBranch],
-    queryFn: () => api.getElevationBlob(worldName!, selectedPlanet, selectedBranch),
+    ...elevationQuery(worldName!, selectedPlanet, selectedBranch),
     enabled: loadOfficialMap,
-    retry: false,
   })
   const meta = saved?.metadata.surface ?? (loadOfficialMap ? formalMeta : undefined)
   const elevationBlob = saved?.elevation ?? (loadOfficialMap ? formalElevation : undefined)

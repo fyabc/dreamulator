@@ -50,4 +50,4 @@ EPS_PLAYWRIGHT_ROOT=/path/to/playwright-project \
 
 固定参照为 [ExoPlaSim `5f8dff4`](https://github.com/alphaparrot/ExoPlaSim/tree/5f8dff4aaa8d6cd8813e6e0cf21c49883cbfb7ff) 和 [WebEPS `170ed28`](https://github.com/ryoung48/web-exoplasim/tree/170ed28611ed56ef994626be3ada1c843ba26405)。两份对照源码随附 GNU GPL 第 2 版许可文本。原版双精度用于独立数值参照，原版单精度重放用于估计算术精度影响。WebEPS 的 WebGPU 与 WASM 路径单独记录。源码对读用于核对离散、分支条件、有效参数与调用顺序。
 
-独立入口由仓内 TypeScript 与 WGSL 实现。暖启动可以使用离线实验明确转换并提供的参照状态。科学与实现来源登记在[逐文件清单](../../../../frontend/eps-runtime-origins.json)，[Worker 打包检查](../../../../frontend/eps-worker-bundle-audit.mjs)分析三个独立验证入口的实际产物，[来源覆盖检查](../../../../frontend/eps-runtime-origins-audit.mjs)确认各可达模块已登记。实际发布成品还需核验地图入口的代码、许可与随站资产。[发布验收条件](../../proposals/frontend/browser-playground.md#开发者预览与正式开放)
+独立入口由仓内 TypeScript 与 WGSL 实现。暖启动可以使用离线实验明确转换并提供的参照状态。科学与实现来源登记在[逐文件清单](../../../../frontend/eps-runtime-origins.json)，[Worker 打包检查](../../../../frontend/eps-worker-bundle-audit.mjs)分析三个独立验证入口的实际产物，[来源覆盖检查](../../../../frontend/eps-runtime-origins-audit.mjs)确认各可达模块已登记。实际发布成品还需核验地图入口的代码、许可与随站资产。[发布验收条件](../../proposals/frontend/browser-playground.md#实验性试算与稳定版验收)

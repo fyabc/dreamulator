@@ -2,6 +2,45 @@
   "schema": "static-capability-matrix-v1",
   "rows": [
     {
+      "id": "webgl-view-check",
+      "name": "图形环境检查与重试",
+      "static": "可",
+      "api": "可",
+      "cli": "不适用",
+      "notes": "全球地图、恒星系、城市街区绘图和探索器启动前检查 WebGL 2。不可用时显示处理建议，用户可在原页面重新检测或打开世界概览。",
+      "ui": ["map2d", "map3d", "stellar", "explorer"],
+      "files": [
+        "frontend/src/components/WebGLView.tsx",
+        "frontend/src/viewers/map/gpuCaps.ts",
+        "frontend/src/pages/CityViewerPage.tsx"
+      ],
+      "static_evidence": [
+        "frontend/src/App.tsx",
+        "frontend/src/components/WebGLView.tsx"
+      ],
+      "tests": ["frontend/src/viewers/map/gpuCaps.test.ts"]
+    },
+    {
+      "id": "help-navigation",
+      "name": "帮助目录与章节定位",
+      "static": "可",
+      "api": "可",
+      "cli": "不适用",
+      "notes": "帮助页按正文生成可折叠目录，可查找标题并直达小节。地图里的帮助链接沿用当前站点的路由。分层地图教程按步骤切换图层，支持平面和球面视图，并在窄屏上指向折叠入口。",
+      "ui": ["world", "map2d", "map3d"],
+      "files": [
+        "frontend/src/pages/HelpPage.tsx",
+        "frontend/src/components/HelpContents.tsx",
+        "frontend/src/tutorial/WorkflowTutorial.tsx",
+        "frontend/src/components/map/helpContent.ts"
+      ],
+      "static_evidence": [
+        "frontend/src/pages/HelpPage.tsx",
+        "frontend/src/components/map/MapLayerPanel.tsx"
+      ],
+      "tests": ["frontend/src/components/map/helpContent.test.ts", "frontend/src/tutorial/tutorialProgress.test.ts", "frontend/src/components/map/layerStateInit.test.ts"]
+    },
+    {
       "id": "world-creation",
       "name": "世界创建（高度图导入/模板/恢复备份）",
       "static": "可（IndexedDB 快照）",
@@ -130,11 +169,14 @@
       "static": "可（发布世界与浏览器自建的模板和高度图世界 ≤20 万格；已构建世界读取构建网格与解析输入，未构建的高度图世界可由原始高程生成试算网格）",
       "api": "可",
       "cli": "可",
-      "notes": "快速气候使用 TypeScript 核心和 Pyodide 网格。浏览器构建清单与 API 共用 resolve_trial_source。只有 API 支持保存分支和采纳。单开实验台时，导航外可用宽度达到 640 像素即与地图并排。",
+      "notes": "快速气候使用 TypeScript 核心和 Pyodide 网格。浏览器构建清单与 API 共用 resolve_trial_source。本机 API 在试算排队前检查网格的内存预算。只有 API 支持保存分支和采纳。单开实验台时，导航外可用宽度达到 640 像素即与地图并排。本机版与静态版默认包含实验性 EPS，无需开发者模式。浏览器在启动或恢复试算时按需加载求解器，运行需要硬件 WebGPU。平面图和球面图的顶栏均可按可用宽度切换为紧凑时间菜单。",
       "ui": ["map2d", "map3d", "lab", "data"],
       "files": [
         "frontend/src/components/Layout.tsx",
         "frontend/src/playground/EbmClimateLab.tsx",
+        "frontend/src/pages/MapWorkbenchRoute.tsx",
+        "frontend/src/playground/useOurEpsDemo.ts",
+        "frontend/src/components/map/OurEpsDemo.tsx",
         "frontend/src/playground/ebm.worker.ts",
         "frontend/src/api/climateTrials.ts",
         "frontend/src/projects/browserTrialSource.ts",
@@ -144,6 +186,9 @@
       "static_evidence": [
         "frontend/src/components/Layout.tsx",
         "frontend/src/playground/EbmClimateLab.tsx",
+        "frontend/src/pages/MapWorkbenchRoute.tsx",
+        "frontend/src/playground/useOurEpsDemo.ts",
+        "frontend/src/components/map/OurEpsDemo.tsx",
         "frontend/src/playground/ebm.worker.ts",
         "frontend/src/projects/browserTrialSource.ts",
         "frontend/src/api/staticClient.ts",
@@ -224,12 +269,17 @@
       "static": "可",
       "api": "可",
       "cli": "可",
-      "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，静态站从 plates.json 读取旋转数据。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。",
+      "notes": "静态站读取预导出的 MessagePack 网格和 PNG 栅格。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，静态站从 plates.json 读取旋转数据。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
         "frontend/src/pages/MapViewerPage.tsx",
         "frontend/src/pages/GlobeViewerPage.tsx",
         "frontend/src/components/map/MapLayerPanel.tsx",
+        "frontend/src/components/map/layerSearch.ts",
+        "frontend/src/components/map/MapInspectorFields.tsx",
+        "frontend/src/hooks/useMapPanelCollapse.ts",
+        "frontend/src/hooks/inspectorLayout.ts",
+        "frontend/src/components/map/MapWindArrows.tsx",
         "frontend/src/viewers/map/layerSource.ts",
         "frontend/src/api/meshColumns.ts",
         "frontend/src/viewers/map/layerBakes.ts",
@@ -246,6 +296,7 @@
       "static_evidence": [
         "frontend/src/pages/MapViewerPage.tsx",
         "frontend/src/pages/GlobeViewerPage.tsx",
+        "frontend/src/components/map/MapWindArrows.tsx",
         "frontend/src/viewers/map/layerSource.ts",
         "frontend/src/api/meshColumns.ts",
         "frontend/src/viewers/map/layerBakes.ts",
@@ -260,6 +311,8 @@
         "frontend/src/api/staticClient.ts"
       ],
       "tests": [
+        "frontend/src/components/map/layerSearch.test.ts",
+        "frontend/src/hooks/inspectorLayout.test.ts",
         "frontend/src/viewers/map/layerSource.test.ts",
         "frontend/src/api/meshColumns.test.ts",
         "frontend/src/viewers/map/layerBakes.test.ts",
@@ -614,10 +667,10 @@
     {
       "id": "city-blocks",
       "name": "城市街区计划与网页 2D/3D 视图（G4 二期）",
-      "static": "发布世界读取预导出的 `cities.json` 与 `cities/<key>.json`。平面图和立体视图使用 WebGL 2，按矢量绘制道路、河湖和桥面。立体视图与探索器共用墙角位置、屋顶形状和门窗纹理。近处可见入口雨棚和窗内视差。浏览器自建世界的城市页提示尚未生成计划。",
+      "static": "发布世界读取预导出的 `cities.json` 与 `cities/<key>.json`。平面图和立体视图使用 WebGL 2，按矢量绘制道路、河湖和桥面。立体视图与探索器共用墙角位置、屋顶形状和门窗纹理。近处可见入口雨棚和窗内视差。浏览器自建世界暂不生成街区计划。分支文件缺失时可以继承基础世界的计划，下载错误则提示重试。",
       "api": "通过 `GET /worlds/{world}/cities` 和 `/cities/{key}` 读取已有计划。接口和静态导出均排除标记为本地预览的计划。",
       "cli": "用 `city build --local-preview` 生成本地预览并检查建筑轮廓是否侵入道路，再用 `city render` 出图。",
-      "notes": "本地预览需要 30 米细化瓦片。正式规划需要经过联合验收的 30 米地形和河网，目前无法生成。探索器按当前地形放置建筑，展示村庄、田埂与作物行，并按水面高程和用地过滤植被。城市地面入口允许起飞和切换环绕模式。相机移动时，城市图层与查看平面图的入口会跟随当前位置切换。",
+      "notes": "本地预览需要 30 米细化瓦片。正式规划需要经过联合验收的 30 米地形和河网，目前无法生成。探索器按当前地形放置建筑，展示村庄、田埂与作物行，并按水面高程和用地过滤植被。城市目录与世界概览共用城市卡片。链接指向的计划不存在时，可以查看其他可用计划或返回当前分支的概览。读取失败时可原地重试。窄屏工具面板提供平面图图层、统计和探索器入口。平面图与立体视图均支持触控和重置视角。城市地面入口允许起飞和切换环绕模式。相机移动时，城市图层与查看平面图的入口会跟随当前位置切换。",
       "ui": [
         "data",
         "map2d",
@@ -626,6 +679,7 @@
       ],
       "files": [
         "frontend/src/pages/CityViewerPage.tsx",
+        "frontend/src/components/world/WorldCityEntry.tsx",
         "frontend/src/viewers/city/CityPlan2D.tsx",
         "frontend/src/viewers/city/cityScene.ts",
         "frontend/src/viewers/city/cityViewport.ts",
@@ -651,6 +705,7 @@
         "tests/test_api/test_cities.py",
         "tests/test_export_static.py",
         "frontend/src/api/city.test.ts",
+        "frontend/src/api/staticClientCities.test.ts",
         "frontend/src/viewers/city/cityMapRenderer.test.ts",
         "frontend/src/viewers/city/cityBuildings.test.ts"
       ],

@@ -12,6 +12,7 @@
     "run": "Run",
     "runStatus": "Status",
     "runState": {
+      "memory": "Low memory",
       "ready": "Ready",
       "reading": "Reading inputs",
       "running": "Running",
@@ -22,10 +23,10 @@
     "trialResults": "Trial results",
     "algorithmIntro": {
       "ebm": "Uses an energy balance model (EBM) to quickly map annual and monthly temperature, rainfall, and wind.",
-      "eps": "Reimplements ExoPlaSim’s general circulation model (GCM) and simulates climate step by step. Runs take longer.",
+      "eps": "Simulates atmospheric circulation step by step using a model based on ExoPlaSim. Requires hardware WebGPU and takes longer to run.",
       "epsPlus": "Adds dynamic ocean currents and ocean–atmosphere coupling to EPS. In development."
     },
-    "epsUnavailable": "EPS preview is unavailable on this page.",
+    "epsExperimental": "Experimental",
     "savedTrialInputHint": "Choose Start a new trial in the Lab to edit the inputs for your next run.",
     "trialSettings": "Trial parameters",
     "trialParametersHelp": "Physical settings start from the current branch.",
@@ -128,6 +129,12 @@
         "epsIce": "Ice and snow",
         "epsRadiation": "Radiation",
         "epsSurfaceEnergy": "Surface energy"
+      },
+      "shortFields": {
+        "layerTemperature": "Temp. (σ)",
+        "layerWind": "Wind (σ)",
+        "layerHumidity": "Humidity (σ)",
+        "layerCloud": "Cloud (σ)"
       },
       "fields": {
         "surfacePressure": "Surface pressure",
@@ -329,6 +336,7 @@
     }
   },
   "ebm": {
+    "memoryShortfall": "For {{cells}} cells, the safety budget requires {{required}} GB of free memory. The last check found {{available}} GB. Free some memory and try again. Starting a trial checks again.",
     "title": "Lab",
     "browser": {
       "cancel": "Cancel trial",

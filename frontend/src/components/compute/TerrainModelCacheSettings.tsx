@@ -1,7 +1,5 @@
-import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useSettingsDrawerStore } from '../../stores/settingsDrawerStore'
 import {
   clearTerrainModelCacheTier,
   readTerrainModelCacheTiers,
@@ -30,17 +28,8 @@ export default function TerrainModelCacheSettings({ card }: { card: string }) {
     },
   })
   const total = (tiers.data ?? []).reduce((sum, item) => sum + item.bytes, 0)
-  const section = useSettingsDrawerStore((state) => state.section)
-  const clearSection = useSettingsDrawerStore((state) => state.clearSection)
-  const ref = useRef<HTMLElement>(null)
-  // The refinement panel's manage button opens the drawer on this section.
-  useEffect(() => {
-    if (section !== 'models') return
-    ref.current?.scrollIntoView({ block: 'start' })
-    clearSection()
-  }, [section, clearSection])
   return (
-    <section ref={ref} id="models" className={card}>
+    <section tabIndex={-1} data-drawer-section="models" id="models" className={card}>
       <div>
         <h2 className="text-base font-medium text-gray-100">{t('settings.models.title')}</h2>
         <p className="mt-0.5 text-xs text-gray-400">{t('settings.models.desc')}</p>

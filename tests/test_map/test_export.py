@@ -51,6 +51,39 @@ def _one_plate() -> list[TectonicPlate]:
     ]
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_trial_mesh_load_resets_only_dynamic_fields(tmp_path, legacy):
+    from dreamulator.map.export import (
+        DYNAMIC_CELL_FIELDS,
+        MESH_FILENAME,
+        load_cvt_mesh_model,
+        read_cvt_mesh_cell_count,
+        save_cvt_mesh,
+    )
+
+    mesh = _tiny_mesh()
+    cell = mesh.cells[0]
+    cell.temperature_C = 29.0
+    cell.wind_north_m_s = 3.0
+    cell.biome = "desert"
+    cell.habitability_score = 0.7
+    path = tmp_path / MESH_FILENAME
+    if legacy:
+        path.write_text(mesh.model_dump_json(), encoding="utf-8")
+    else:
+        save_cvt_mesh(path, mesh)
+    assert read_cvt_mesh_cell_count(path) == (None if legacy else mesh.num_cells)
+    original = load_cvt_mesh_model(path)
+    reset = load_cvt_mesh_model(path, reset_dynamic=True)
+    assert original.cells[0].temperature_C == 29.0
+    for item in original.cells:
+        for name in DYNAMIC_CELL_FIELDS:
+            field = VoronoiCell.model_fields[name]
+            setattr(item, name, field.get_default(call_default_factory=True))
+    assert reset == original
+    assert load_cvt_mesh_model(path).cells[0].temperature_C == 29.0
+
+
 def test_float_truncation_preserves_the_existing_mesh_encoding():
     assert _truncate_float_precision(b"[-135.123456,1.234567e-06,3,0.1234,-0.000055]") == (
         b"[-135.1234,1.2345e-06,3,0.1234,-0.0000]"

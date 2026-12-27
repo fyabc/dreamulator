@@ -8,8 +8,8 @@ type LoadingState = Pick<PlanetViewState, 'meta' | 'elevation' | 'elevationDims'
 
 /** Keep the same preview while the renderer mounts. Texture allocation alone
  * does not guarantee that the browser has a visible frame. */
-export default function MapDataLoading({ view, painted, globe, clean }: {
-  view: LoadingState; painted: boolean; globe?: boolean; clean: boolean
+export default function MapDataLoading({ view, painted, globe, clean, layerButton }: {
+  view: LoadingState; painted: boolean; globe?: boolean; clean: boolean; layerButton: boolean
 }) {
   const { t } = useTranslation('map')
   const { elevation, elevationDims: { w, h }, meta } = view
@@ -29,7 +29,8 @@ export default function MapDataLoading({ view, painted, globe, clean }: {
     // The renderer can show interactive relief before the satellite composer
     // returns. Identify that fallback without obscuring the controls.
     if (clean || view.activeMainLayer !== 'satellite' || !view.satelliteAvailable || view.surfaceTexture || view.mapLoadError) return null
-    return <div role="status" className="pointer-events-none absolute right-3 top-3 z-10 w-fit max-w-[90%] rounded-full border border-space-border bg-space-bar/95 px-3 py-1 text-xs text-space-text">
+    return <div role="status" className={`pointer-events-none absolute top-3 z-10 w-fit rounded-full border border-space-border bg-space-bar/95 px-3 py-1 text-xs text-space-text
+      ${layerButton ? 'left-12' : 'left-3'}`}>
       {t('label.terrainPreview')}
     </div>
   }

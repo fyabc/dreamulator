@@ -31,6 +31,11 @@ BROWSER_TRIAL_MAX_CELLS = 200_000
 CLIMATE_FORCING_FILENAME = "climate_forcing.yaml"
 
 
+def trial_mesh_bytes(cells: int) -> int:
+    """Conservative grid allowance, independent of the host's minimum job budget."""
+    return cells * 32 * 1024
+
+
 class TrialUnavailableError(ValueError):
     """The selected map cannot be used as a local trial source."""
 
@@ -73,6 +78,12 @@ class TrialWorldParameters(BaseModel):
     rotation_period_days: float
 
 
+class TrialMemoryShortfall(BaseModel):
+    cells: int
+    available_bytes: int
+    required_available_bytes: int
+
+
 class TrialOptions(TrialForcing):
     """Effective defaults and the inputs needed to check model availability."""
 
@@ -80,6 +91,7 @@ class TrialOptions(TrialForcing):
     co2_mole_fraction: float | None = None
     climate_input: ClimateInput
     world_parameters: TrialWorldParameters
+    memory_shortfall: TrialMemoryShortfall | None = None
 
 
 class TrialRequest(BaseModel):
@@ -256,13 +268,11 @@ def compute_trial(
 ) -> None:
     """Run the production solver and exporter without touching the input files."""
     from dreamulator.map.export import (
-        DYNAMIC_CELL_FIELDS,
         MESH_FILENAME,
         export_climate_layers,
         load_cvt_mesh_model,
         save_cvt_mesh,
     )
-    from dreamulator.map.models import VoronoiCell
 
     progress = TrialProgress(stage="reading", started_at=monotonic())
 
@@ -293,15 +303,11 @@ def compute_trial(
     publish()
     with source.mesh_path.open("rb") as stream:
         mesh_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
-    mesh = load_cvt_mesh_model(source.mesh_path)
+    mesh = load_cvt_mesh_model(source.mesh_path, reset_dynamic=True)
     progress.cells = mesh.num_cells
-    if mesh.num_cells * 32 * 1024 > budget:
+    if trial_mesh_bytes(max(mesh.num_cells, len(mesh.cells))) > budget:
         raise TrialUnavailableError("memory_budget")
 
-    defaults = [(name, VoronoiCell.model_fields[name]) for name in DYNAMIC_CELL_FIELDS]
-    for cell in mesh.cells:
-        for name, field in defaults:
-            setattr(cell, name, field.get_default(call_default_factory=True))
     config_json = trial_config_json(source.config, co2_mole_fraction=co2)
     trial_inputs = TrialInputs(
         solver="orogen",

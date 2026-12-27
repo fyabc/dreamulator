@@ -156,7 +156,7 @@ async function fetchStaticJson<T>(path: string, onMissing?: () => T): Promise<T>
   const contentType = response.headers.get('content-type') ?? ''
   // Vite's dev/preview SPA fallback answers missing /data files with index.html
   // and HTTP 200; treat that the same as a 404 so optional files degrade cleanly.
-  if ((response.status === 404 || contentType.includes('text/html')) && onMissing) {
+  if ((response.status === 404 || (response.ok && contentType.includes('text/html'))) && onMissing) {
     return onMissing()
   }
   if (!response.ok) {
@@ -224,19 +224,23 @@ async function fetchBranchAwareJson<T>(
   branch: string | null | undefined,
   branchPath: string,
   rootPath: string,
+  onError: 'fallback' | 'throw' = 'fallback',
 ): Promise<T | null> {
-  if (branch && !(await branchFileIsShared(name, branch, branchPath))) {
+  // A missing file can be inherited. Callers that support retry must be able
+  // to distinguish a failed download from an absent branch or world file.
+  const read = async (path: string) => {
     try {
-      return await fetchStaticJson<T>(`/worlds/${name}/branches/${branch}${branchPath}`)
-    } catch {
-      // Fall through to root
+      return await fetchStaticJson<T | null>(path, () => null)
+    } catch (error) {
+      if (onError === 'throw') throw error
+      return null
     }
   }
-  try {
-    return await fetchStaticJson<T>(`/worlds/${name}${rootPath}`)
-  } catch {
-    return null
+  if (branch && !(await branchFileIsShared(name, branch, branchPath))) {
+    const data = await read(`/worlds/${name}/branches/${branch}${branchPath}`)
+    if (data !== null) return data
   }
+  return read(`/worlds/${name}${rootPath}`)
 }
 
 async function fetchBranchAwareBlob(
@@ -765,7 +769,7 @@ export const staticApi = {
     const project = await browserProject(name)
     if (project) return { schema: 'city-catalog-v1', cities: [] }
     const data = await fetchBranchAwareJson<CityCatalog>(
-      name, branch, '/cities.json', '/cities.json',
+      name, branch, '/cities.json', '/cities.json', 'throw',
     )
     return data ?? { schema: 'city-catalog-v1', cities: [] }
   },
@@ -777,7 +781,7 @@ export const staticApi = {
     const project = await browserProject(name)
     if (project) return null
     const path = `/cities/${encodeURIComponent(settlementKey)}.json`
-    return fetchBranchAwareJson<CityPlan>(name, branch, path, path)
+    return fetchBranchAwareJson<CityPlan>(name, branch, path, path, 'throw')
   },
 
   // Branches

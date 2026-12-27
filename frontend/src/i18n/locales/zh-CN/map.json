@@ -1,4 +1,5 @@
 {
+  "earthReferenceFailed": "地球观测数据加载失败，暂时无法查看偏差。",
   "migration": {
     "begin": "起始",
     "near": "近海",
@@ -83,6 +84,9 @@
     "tools": "地图工具",
     "layers": "图层",
     "layerPanel": "图层面板",
+    "metrics": "指标",
+    "pinInspector": "固定指标面板",
+    "autoInspector": "恢复自动显示",
     "inspectorPanel": "指标面板",
     "closeLayers": "关闭图层",
     "body": "天体",
@@ -275,7 +279,7 @@
     "loading": "加载中...",
     "noWorldOrPlanet": "未选择世界或行星",
     "noWorld": "未选择世界",
-    "hoverPrompt": "移动鼠标查看单元格信息"
+    "hoverPrompt": "悬停查看坐标，双击查看详情"
   },
   "field": {
     "longitude": "经度:",
@@ -777,7 +781,9 @@
   "panel": {
     "mapField": "图层变量",
     "layerUnavailable": "当前数据不包含此图层。",
-    "none": "无",
+    "search": "查找图层",
+    "clearSearch": "清空图层搜索",
+    "noMatches": "没有匹配的图层。",
     "collapse": "折叠",
     "expand": "展开",
     "layerHelp": "{{label}}图层说明",
@@ -1583,9 +1589,9 @@
     }
   },
   "city": {
+    "recipe": "{{id}} · {{style}} · 种子 {{seed}}",
     "cityLayerActive": "城市街区 · 查看平面图",
     "title": "城市街区",
-    "subtitle": "城市计划 city-plan-v1",
     "view2d": "平面图",
     "webglRequired": "城市平面图需要 WebGL 2。请使用支持 WebGL 2 的浏览器并启用硬件加速。",
     "contextLost": "图形连接已中断，正在等待浏览器恢复。",
@@ -1595,9 +1601,21 @@
     "chooseCity": "选择要查看的城市",
     "loading": "正在加载城市计划…",
     "invalid": "未找到城市计划",
-    "missingTitle": "尚未生成城市街区计划",
-    "missingHint": "该聚落没有可供网页读取的城市计划。正式规划需要通过联合验收的 30 米地形和河网。命令行的 --local-preview 仅供本地试绘，网页不会加载预览。",
+    "backToWorld": "回到世界概览",
+    "loadingCatalog": "正在读取城市目录…",
+    "emptyTitle": "当前世界还没有城市街区计划",
+    "missingTitle": "找不到聚落 {{key}} 的街区计划",
+    "missingHint": "正式规划需要通过联合验收的 30 米地形和河网。本机试绘的计划不会出现在网页中。",
+    "staticHint": "这里仅显示随世界发布的街区计划。浏览器中创建的世界暂不生成街区计划。",
+    "otherHint": "可以从下方选择其他已有街区计划的城市。",
+    "listedHint": "目录中有这座城市，但暂时找不到计划文件。请重新读取目录和计划。",
+    "planError": "无法读取聚落 {{key}} 的街区计划",
+    "retryHint": "请检查网络连接后重试。",
     "catalogError": "无法读取城市计划目录",
+    "tools": "工具",
+    "statistics": "城市统计",
+    "planTools": "图层与城市信息",
+    "cityTools": "城市信息与探索器",
     "resetView": "重置视角",
     "layers": "显示图层",
     "layer": {

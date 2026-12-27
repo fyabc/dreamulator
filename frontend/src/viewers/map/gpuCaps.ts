@@ -1,16 +1,34 @@
-/** GPU capability probe shared by the map viewers. */
-
+/**
+ * Share a successful probe between the viewer entry point and texture sizing.
+ * Failed attempts remain retryable, including when a browser blocks getContext.
+ */
 let cachedMaxTextureSize: number | null = null
 
-/** GPU maximum texture side; 4096 when no context is available (tests, SSR). */
-export function maxTextureSize(): number {
-  if (cachedMaxTextureSize !== null) return cachedMaxTextureSize
+export type WebGLIssue = 'unsupported' | 'unavailable'
+
+export function checkWebGL2(): WebGLIssue | null {
+  if (cachedMaxTextureSize !== null) return null
+  if (typeof WebGL2RenderingContext === 'undefined') return 'unsupported'
+
   try {
-    const canvas = document.createElement('canvas')
-    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
-    cachedMaxTextureSize = gl ? Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) : 4096
+    const gl = document.createElement('canvas').getContext('webgl2')
+    if (!gl) return 'unavailable'
+    try {
+      const size = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE))
+      if (!Number.isFinite(size) || size <= 0 || gl.isContextLost()) return 'unavailable'
+      cachedMaxTextureSize = size
+      return null
+    } finally {
+      // The viewer creates its own canvas. Don't hold a second context open.
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+    }
   } catch {
-    cachedMaxTextureSize = 4096
+    return 'unavailable'
   }
-  return cachedMaxTextureSize
+}
+
+/** Conservative sizing for callers outside the viewer, including tests. */
+export function maxTextureSize(): number {
+  checkWebGL2()
+  return cachedMaxTextureSize ?? 4096
 }

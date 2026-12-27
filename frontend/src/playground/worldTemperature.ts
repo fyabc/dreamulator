@@ -1,3 +1,4 @@
+import { decodePngToFloat32 } from '../viewers/map/utils/elevationDecode'
 import type { CatalogBody, CatalogStar, SystemCatalog } from '../api/catalogAdapter'
 import type { MapMetadata } from '../viewers/map/types'
 import { EARTH_PARAMS, GRID_W, GRID_H } from './temperatureDraft'
@@ -64,7 +65,7 @@ export async function loadTemperatureElevation(blob: Blob, meta: MapMetadata) {
   if (meta.projection !== 'equirectangular' || ![min, max, meta.sea_level_m].every(Number.isFinite) || max < min) {
     throw new Error('Incompatible global elevation metadata')
   }
-  const raster = await import('../viewers/map/utils/imageCodec').then(({ decodePngToFloat32 }) => decodePngToFloat32(blob))
+  const raster = await decodePngToFloat32(blob)
   if (raster.width !== meta.width || raster.height !== meta.height) throw new Error('Elevation dimensions do not match the map')
 
   const gray = new Float32Array(GRID_W * GRID_H)

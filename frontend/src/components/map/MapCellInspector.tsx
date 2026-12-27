@@ -18,7 +18,7 @@ import type { ColorMode } from '../../viewers/map/types'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { YearlyClimateData } from '../../api/yearlyClimate'
 import { precipitationBasisKey, uccClassAt } from '../../api/yearlyClimate'
-import { observedTempAt, observedPrecipAt, observedWindAt, observedCurrentAt, observedSlpAnomAt } from '../../viewers/map/spatialReference'
+import { useEarthReference } from '../../viewers/map/useEarthReference'
 import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
@@ -411,6 +411,8 @@ function CellDetails({
   const [displayMode, setDisplayMode] = useState<'default' | 'full'>('default')
   const [showDecl, setShowDecl] = useState(false)
   const { enabled: devMode } = useDeveloperMode()
+  const reference = useEarthReference(devMode && isEarth)
+  const obs = devMode && isEarth ? reference.data : undefined
   const experimental = useExperimentalStore((s) => s.experimental)
   const details = useMapDisplaySettings((s) => s.inspectorDetails)
   const highlightGroup = activeColorMode ? COLOR_MODE_TO_GROUP[activeColorMode] ?? null : null
@@ -499,17 +501,17 @@ function CellDetails({
   // mode only — like those diagnostic layers themselves — so the author can read
   // the absolute deviation, not just the relative colour.  Red = model too warm/
   // wet/strong, blue = model too cold/dry/weak (diverging palette).
-  const devT = cell.temperature_C != null ? cell.temperature_C - observedTempAt(cell.lat, cell.lon) : null
-  const devP = cell.precipitation_mm != null ? cell.precipitation_mm - observedPrecipAt(cell.lat, cell.lon) : null
-  const devWind = (cell.wind_east_m_s != null && cell.wind_north_m_s != null)
+  const devT = obs && cell.temperature_C != null ? cell.temperature_C - obs.observedTempAt(cell.lat, cell.lon) : null
+  const devP = obs && cell.precipitation_mm != null ? cell.precipitation_mm - obs.observedPrecipAt(cell.lat, cell.lon) : null
+  const devWind = obs && (cell.wind_east_m_s != null && cell.wind_north_m_s != null)
     ? (() => {
-        const [owE, owN] = observedWindAt(cell.lat, cell.lon)
+        const [owE, owN] = obs.observedWindAt(cell.lat, cell.lon)
         return { u: cell.wind_east_m_s - owE, v: cell.wind_north_m_s - owN }
       })()
     : null
-  const devCurrent = devMode && isEarth && hasCurrent
+  const devCurrent = obs && hasCurrent
     ? (() => {
-        const [ocE, ocN] = observedCurrentAt(cell.lat, cell.lon)
+        const [ocE, ocN] = obs.observedCurrentAt(cell.lat, cell.lon)
         return { u: currentEast - ocE, v: currentNorth - ocN }
       })()
     : null
@@ -518,8 +520,8 @@ function CellDetails({
   // NCEP month 0 = Jan, so map (modelMonth + 2) % 12 onto the observed grid.
   // Obs < −50 hPa = the ice-cap sentinel (hypothetical SLP reduction over high
   // ice caps — no trustworthy reference, so no deviation is shown).
-  const slpRef = hasMonthly && mPressure !== undefined
-    ? observedSlpAnomAt(cell.lat, cell.lon, (monthIndex + 2) % 12)
+  const slpRef = obs && hasMonthly && mPressure !== undefined
+    ? obs.observedSlpAnomAt(cell.lat, cell.lon, (monthIndex + 2) % 12)
     : null
   const devSlp = hasMonthly && mPressure !== undefined && slpRef !== null && slpRef >= -50
     ? mPressure - slpRef
@@ -807,7 +809,7 @@ function CellDetails({
           />
         ) : hasClimate && <p className="ml-4 text-[10px] italic text-gray-600">{t('inspector.yearlyMissing')}</p>)}
 
-        {devMode && isEarth && (
+        {obs && (
           <FieldGroup
             icon="flask"
             label={t('inspector.dev')}
@@ -1361,7 +1363,7 @@ export function MobileCellCard({
     <div hidden={covered}
       className="shrink-0 border-t border-space-border bg-space-panel">
     <details className="text-xs">
-      <summary className="min-h-10 cursor-pointer px-3 py-3 text-gray-300 hover:text-neon-cyan">
+      <summary data-tutorial-anchor="cellDetails" className="min-h-11 cursor-pointer px-3 py-3 text-gray-300 hover:text-neon-cyan">
         {t('inspector.openInspection')}
       </summary>
       <div className="max-h-[30dvh] overflow-y-auto overscroll-contain px-3 pb-3">{inspection}</div>

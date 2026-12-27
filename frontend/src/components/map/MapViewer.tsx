@@ -34,14 +34,17 @@ import FlowParticles from './FlowParticles'
 import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
 import { settlementDisplayName } from '../../api/settlements'
 import { nearestSettlementMarker, projectSettlementMarkers } from '../../viewers/map/settlementLayer'
-import { normalisedToMeters } from '../../viewers/map/utils/mapCoords'
 import {
+  normalisedToMeters,
   lonLatToScreen,
-  screenToLonLat,
+  pickMapPoint,
+  mapFrame,
+  constrainCenter,
+  defaultMapZoom,
+  applyZoom,
   applyDrag,
   type MapViewState,
   type LonLat,
-  type Viewport,
 } from '../../viewers/map/utils/mapCoords'
 import type {
   ColorMode,
@@ -254,15 +257,18 @@ export default function MapViewer({
   // --- Refs for render loop (updated synchronously with state) ---
   const mapCenterRef = useRef(mapCenter)
   const zoomRef = useRef(1)
-  const containerRef2 = useRef({ width: 800, height: 400 })
+  const viewportRef = useRef(containerSize)
+  const autoFit = useRef(true)
   /** Allocation-free projector handed to the particle overlay. */
   const mapPointProjectRef = useRef<PointProjector | null>(null)
   const windArrowProjectRef = useRef<WindArrowProjector | null>(null)
 
   // Sync helpers: update BOTH state and ref immediately
   const syncMapCenter = useCallback((mc: LonLat) => {
-    mapCenterRef.current = mc
-    setMapCenter(mc)
+    const next = constrainCenter(mc, viewportRef.current, zoomRef.current)
+    if (next.lon === mapCenterRef.current.lon && next.lat === mapCenterRef.current.lat) return
+    mapCenterRef.current = next
+    setMapCenter(next)
   }, [])
   const syncZoom = useCallback((z: number) => {
     zoomRef.current = z
@@ -273,19 +279,16 @@ export default function MapViewer({
   }, [regionFocus, regionMoveRevision, syncMapCenter])
   useEffect(() => {
     if (!settlementFocus) return
-    const vMargin = 90 / Math.max(1, zoomRef.current)
-    syncMapCenter({
-      lon: settlementFocus.lon,
-      lat: Math.max(-90 + vMargin, Math.min(90 - vMargin, settlementFocus.lat)),
-    })
+    syncMapCenter(settlementFocus)
   }, [settlementFocus?.id, syncMapCenter])
   // Reset button: return to the initial centre and zoom, like a fresh load.
   const resetRevisionRef = useRef(0)
   useEffect(() => {
     if (resetRevisionRef.current === viewResetRevision) return
     resetRevisionRef.current = viewResetRevision
+    autoFit.current = true
+    syncZoom(Math.min(MAX_ZOOM, defaultMapZoom(viewportRef.current)))
     syncMapCenter(regionFocus ?? { lon: 0, lat: 0 })
-    syncZoom(1)
   }, [viewResetRevision, regionFocus, syncMapCenter, syncZoom])
 
   // Map dimensions
@@ -346,22 +349,22 @@ export default function MapViewer({
   const rafRef = useRef<number>(0)
   const lastMousePos = useRef<{ px: number; py: number } | null>(null)
 
-  // --- Sync container ref (mapCenter/zoom are synced directly via sync helpers) ---
-  useEffect(() => {
-    containerRef2.current = containerSize
-  }, [containerSize])
-
   // --- Container resize observer ---
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
     const observer = new ResizeObserver((entries) => {
       const { width, height } = entries[0].contentRect
-      if (width > 0 && height > 0) setContainerSize({ width, height })
+      if (width <= 0 || height <= 0) return
+      const size = { width, height }
+      viewportRef.current = size
+      if (autoFit.current) syncZoom(Math.min(MAX_ZOOM, defaultMapZoom(size)))
+      syncMapCenter(mapCenterRef.current)
+      setContainerSize(size)
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [syncMapCenter, syncZoom])
 
   // --- Day/night sun params (radians for the shaders / CPU pass) ---
   const sunLonRad = (sunLongitudeDeg * Math.PI) / 180
@@ -423,9 +426,10 @@ export default function MapViewer({
     renderer.outputColorSpace = THREE.SRGBColorSpace
     rendererRef.current = renderer
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color('#0a0a1a')
+    scene.background = new THREE.Color('#0b141a')
     sceneRef.current = scene
     const camera = new THREE.PerspectiveCamera(50, 2, 0.01, 100)
+    camera.up.set(0, 0, -1)
     camera.position.set(0, 5, 0)
     camera.lookAt(0, 0, 0)
     cameraRef.current = camera
@@ -461,8 +465,9 @@ export default function MapViewer({
     }
     if (!mat) return
 
-    const visW = BASE_VIS_H * (containerSize.width / containerSize.height)
-    const geo = new THREE.PlaneGeometry(visW, BASE_VIS_H)
+    const plane = mapFrame(containerSize)
+    const unitsPerPixel = BASE_VIS_H / containerSize.height
+    const geo = new THREE.PlaneGeometry(plane.width * unitsPerPixel, plane.height * unitsPerPixel)
     const mesh = new THREE.Mesh(geo, mat)
     mesh.rotation.x = -Math.PI / 2
     scene.add(mesh)
@@ -497,13 +502,8 @@ export default function MapViewer({
     }
   }, [rendererReady, useGPU, gpuMaterial, mapW, mapH, containerSize])
 
-  // --- Viewport (used by mapCoords functions) ---
-  // Memoised so `project` (and the SVG graticule that depends on it) only
-  // recompute on pan/zoom/resize, not on every hover re-render.
-  const vp: Viewport = useMemo(
-    () => ({ width: containerSize.width, height: containerSize.height }),
-    [containerSize],
-  )
+  const vp = containerSize
+  const { insetX, insetY } = mapFrame(vp, zoom)
 
   // --- Forward projection (for SVG overlay) ---
   const project = useCallback(
@@ -513,7 +513,7 @@ export default function MapViewer({
     },
     // Refs used inside for accuracy (no 1-frame lag), but mapCenter/zoom
     // in deps to trigger SVG re-render on pan.
-    [vp, mapCenter, zoom, containerSize],
+    [vp, mapCenter, zoom],
   )
 
   const settlementOpacity = layers?.settlements ?? 0
@@ -529,9 +529,9 @@ export default function MapViewer({
   // --- Reverse projection (screen → geographic) ---
   const unproject = useCallback(
     (px: number, py: number) => {
-      return screenToLonLat(px, py, { mapCenter: mapCenterRef.current, zoom: zoomRef.current }, vp)
+      return pickMapPoint(px, py, { mapCenter: mapCenterRef.current, zoom: zoomRef.current }, vp)
     },
-    [vp, mapCenter, zoom, containerSize],
+    [vp, mapCenter, zoom],
   )
 
   // Particle projector: screen positions are CSS pixels relative to the view
@@ -545,8 +545,8 @@ export default function MapViewer({
       out.edgeFade = 1
       if (direction) {
         // Equirectangular longitude stretches east-west distances by sec(latitude).
-        direction.dx = direction.east * vp.width
-        direction.dy = -direction.north * 2 * vp.height * Math.cos(lat * Math.PI / 180)
+        direction.dx = direction.east
+        direction.dy = -direction.north * Math.cos(lat * Math.PI / 180)
       }
       return true
     }) as PointProjector
@@ -571,21 +571,17 @@ export default function MapViewer({
       const camera = cameraRef.current
       const mesh = meshRef.current
       if (renderer && scene && camera && mesh) {
-        const cs = containerRef2.current
         const mc = mapCenterRef.current
         const z = Math.max(1, Math.min(MAX_ZOOM, zoomRef.current))
-        const visW = BASE_VIS_H * (cs.width / cs.height)
 
         camera.position.y = 5 / z
         camera.lookAt(0, 0, 0)
 
-        // Mesh displacement: mapCentre lon/lat → world X/Z.
-        // Rotation -π/2 around X: world = (lx+meshX, 0, ly+meshZ).
-        // meshX = -(nx - 0.5) * visW, meshZ = -(ny - 0.5) * BASE_VIS_H
-        mesh.position.x = -(mc.lon / 360) * visW
-        mesh.position.z = (mc.lat / 180) * BASE_VIS_H
+        // Use the actual plane dimensions for both panning and seam copies.
+        const { width: worldW, height: worldH } = (mesh.geometry as THREE.PlaneGeometry).parameters
+        mesh.position.x = -(mc.lon / 360) * worldW
+        mesh.position.z = (mc.lat / 180) * worldH
 
-        const worldW = (mesh.geometry as THREE.PlaneGeometry).parameters.width
         if (ghostLeftRef.current)
           ghostLeftRef.current.position.set(mesh.position.x - worldW, 0, mesh.position.z)
         if (ghostRightRef.current)
@@ -647,10 +643,7 @@ export default function MapViewer({
           zoom,
         }
         const next = applyDrag(startState, { dx, dy }, vp)
-        // Clamp lat so the map never shows blank space above/below
-        const vMargin = 90 / zoom
-        const clampedLat = Math.max(-90 + vMargin, Math.min(90 - vMargin, next.mapCenter.lat))
-        syncMapCenter({ lon: next.mapCenter.lon, lat: clampedLat })
+        syncMapCenter(next.mapCenter)
         return
       }
 
@@ -661,6 +654,13 @@ export default function MapViewer({
         rafRef.current = 0
         const pos = lastMousePos.current
         if (!pos) return
+        const ll = unproject(pos.px, pos.py)
+        if (!ll) {
+          setSettlementHover(null)
+          onCursorMove?.(null)
+          onCellHover?.(null)
+          return
+        }
         if (settlementMarkers.length) {
           const hit = nearestSettlementMarker(settlementMarkers, pos.px, pos.py)
           if (hit) {
@@ -673,14 +673,6 @@ export default function MapViewer({
           setSettlementHover(null)
         }
         if (!readoutData) return
-
-        const ll = unproject(pos.px, pos.py)
-        // Out of lat range
-        if (isNaN(ll.lon) || isNaN(ll.lat) || ll.lat < -90 || ll.lat > 90) {
-          onCursorMove?.(null)
-          onCellHover?.(null)
-          return
-        }
 
         // Elevation lookup
         const ep = lonLatToArrayPixel(ll, readW, readH)
@@ -729,7 +721,9 @@ export default function MapViewer({
     if (e.touches.length >= 2) {
       const [a, b] = [e.touches[0], e.touches[1]]
       touchRef.current = {
-        mode: 'pinch', startX: 0, startY: 0,
+        mode: 'pinch',
+        startX: (a.clientX + b.clientX) / 2 - rect.left,
+        startY: (a.clientY + b.clientY) / 2 - rect.top,
         startCenter: { ...mapCenterRef.current }, startZoom: zoomRef.current,
         startDistance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
         moved: true,
@@ -754,12 +748,14 @@ export default function MapViewer({
       const [a, b] = [e.touches[0], e.touches[1]]
       const distance = Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
       const nextZoom = Math.max(1, Math.min(MAX_ZOOM, touch.startZoom * distance / touch.startDistance))
+      const next = applyZoom({ mapCenter: touch.startCenter, zoom: touch.startZoom },
+        nextZoom / touch.startZoom, { x: touch.startX, y: touch.startY }, vp)
+      const dx = (a.clientX + b.clientX) / 2 - rect.left - touch.startX
+      const dy = (a.clientY + b.clientY) / 2 - rect.top - touch.startY
+      autoFit.current = false
+      suppressClickRef.current = true
       syncZoom(nextZoom)
-      const margin = 90 / nextZoom
-      syncMapCenter({
-        lon: mapCenterRef.current.lon,
-        lat: Math.max(-90 + margin, Math.min(90 - margin, mapCenterRef.current.lat)),
-      })
+      syncMapCenter(applyDrag(next, { dx, dy }, vp).mapCenter)
       return
     }
     if (e.touches.length !== 1) return
@@ -771,11 +767,7 @@ export default function MapViewer({
       suppressClickRef.current = true
     }
     const next = applyDrag({ mapCenter: touch.startCenter, zoom: touch.startZoom }, { dx, dy }, vp)
-    const margin = 90 / touch.startZoom
-    syncMapCenter({
-      lon: next.mapCenter.lon,
-      lat: Math.max(-90 + margin, Math.min(90 - margin, next.mapCenter.lat)),
-    })
+    syncMapCenter(next.mapCenter)
   }, [syncMapCenter, syncZoom, vp])
 
   const handleTouchEnd = useCallback((e: React.TouchEvent) => {
@@ -848,14 +840,21 @@ export default function MapViewer({
       setZoomInProgress(0)
       setZoomOutProgress(0)
       const factor = event.deltaY > 0 ? 0.9 : 1.1
-      syncZoom(Math.max(1, Math.min(MAX_ZOOM, zoomRef.current * factor)))
+      const current = zoomRef.current
+      const nextZoom = Math.max(1, Math.min(MAX_ZOOM, current * factor))
+      const rect = element.getBoundingClientRect()
+      const next = applyZoom({ mapCenter: mapCenterRef.current, zoom: current }, nextZoom / current,
+        { x: event.clientX - rect.left, y: event.clientY - rect.top }, viewportRef.current)
+      autoFit.current = false
+      syncZoom(nextZoom)
+      syncMapCenter(next.mapCenter)
     }
     element.addEventListener('wheel', onWheel, { passive: false })
     return () => {
       element.removeEventListener('wheel', onWheel)
       if (zoomDecayTimerRef.current) window.clearTimeout(zoomDecayTimerRef.current)
     }
-  }, [syncZoom])
+  }, [syncMapCenter, syncZoom])
 
   const previewRegionBoundary = useMemo(() => {
     if (zoomInProgress <= 0) return null
@@ -878,6 +877,8 @@ export default function MapViewer({
       if (!rect) return
       const px = e.clientX - rect.left
       const py = e.clientY - rect.top
+      const ll = unproject(px, py)
+      if (!ll) return
       const settlementHit = settlementMarkers.length
         ? nearestSettlementMarker(settlementMarkers, px, py)
         : null
@@ -888,8 +889,6 @@ export default function MapViewer({
       if (onSettlementClick && !onPickPoint && !e.ctrlKey && !e.metaKey) {
         onSettlementClick(null)
       }
-      const ll = unproject(px, py)
-      if (isNaN(ll.lon) || isNaN(ll.lat) || ll.lat < -90 || ll.lat > 90) return
       const ctrl = e.ctrlKey || e.metaKey
       // Ctrl/Cmd+click keeps its cell-selection meaning, so the "Use selected
       // point" workflow still works while the region form is open.
@@ -934,8 +933,7 @@ export default function MapViewer({
         e.clientX - rect.left,
         e.clientY - rect.top,
       )
-      // Out of lat range — ignore
-      if (isNaN(ll.lon) || isNaN(ll.lat) || ll.lat < -90 || ll.lat > 90) return
+      if (!ll) return
       const cellId = cellAtLonLat(ll.lon, ll.lat)
       if (cellId >= 0) onCellClick(cellId, e.ctrlKey || e.metaKey)
     },
@@ -999,7 +997,7 @@ export default function MapViewer({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full overflow-hidden bg-[#0a0a1a] rounded-lg select-none touch-none"
+      className="relative w-full h-full overflow-hidden bg-[#0b141a] rounded-lg select-none touch-none"
       style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
@@ -1013,93 +1011,96 @@ export default function MapViewer({
       onContextMenu={handleContextMenu}
       onMouseLeave={handleMouseLeave}
     >
-      <canvas ref={canvasRef} className="absolute inset-0" style={{ background: '#0a0a1a' }} />
+      <div className="absolute inset-0"
+        style={{ clipPath: insetX || insetY ? `inset(${insetY}px ${insetX}px)` : undefined }}>
+        <canvas ref={canvasRef} className="absolute inset-0" />
 
-      {particleMode && !trialTemperature && (
-        <>
-          <FlowParticles
-            projectRef={mapPointProjectRef}
-            kind="current"
-            cells={voronoiCells}
-            opacity={layers?.currents ?? 0}
-            planetRadiusM={planetRadiusM}
-            cellIdMap={cellIdMap}
-            meshWidth={meshSize.width}
-            meshHeight={meshSize.height}
-            positioning="absolute"
+        {particleMode && !trialTemperature && (
+          <>
+            <FlowParticles
+              projectRef={mapPointProjectRef}
+              kind="current"
+              cells={voronoiCells}
+              opacity={layers?.currents ?? 0}
+              planetRadiusM={planetRadiusM}
+              cellIdMap={cellIdMap}
+              meshWidth={meshSize.width}
+              meshHeight={meshSize.height}
+              positioning="absolute"
+            />
+            <FlowParticles
+              projectRef={mapPointProjectRef}
+              kind="wind"
+              cells={windCells ?? voronoiCells}
+              opacity={layers?.winds ?? 0}
+              monthlyWindEast={monthlyWindEast}
+              monthlyWindNorth={monthlyWindNorth}
+              month={month}
+              planetRadiusM={planetRadiusM}
+              positioning="absolute"
+            />
+          </>
+        )}
+
+        {onZoomInPastMax && (
+          <CrossScaleZoomHint
+            label={t('viewer.transitionToRegion')}
+            progress={zoomInProgress}
           />
-          <FlowParticles
-            projectRef={mapPointProjectRef}
-            kind="wind"
-            cells={windCells ?? voronoiCells}
-            opacity={layers?.winds ?? 0}
-            monthlyWindEast={monthlyWindEast}
-            monthlyWindNorth={monthlyWindNorth}
-            month={month}
-            planetRadiusM={planetRadiusM}
-            positioning="absolute"
+        )}
+        {onZoomOutPastMin && (
+          <CrossScaleZoomHint
+            label={t('viewer.transitionToStellar')}
+            progress={zoomOutProgress}
           />
-        </>
-      )}
+        )}
 
-      {onZoomInPastMax && (
-        <CrossScaleZoomHint
-          label={t('viewer.transitionToRegion')}
-          progress={zoomInProgress}
-        />
-      )}
-      {onZoomOutPastMin && (
-        <CrossScaleZoomHint
-          label={t('viewer.transitionToStellar')}
-          progress={zoomOutProgress}
-        />
-      )}
+        {migration && <MigrationOverlay scene={migration} projectRef={mapPointProjectRef} />}
+        {platePoles && <PlateMotionArrows cells={voronoiCells} poles={platePoles} projectRef={mapPointProjectRef} />}
+        {windCells && !particleMode && !trialTemperature && <MapWindArrows
+          projectRef={windArrowProjectRef} flatViewport={containerSize}
+          voronoiCells={windCells} windOpacity={layers?.winds ?? 0} modelGridColumns={windGridColumns}
+          fixedScale={fixedWindScale} monthlyWindEast={monthlyWindEast} monthlyWindNorth={monthlyWindNorth}
+          month={month} months={windMonths} />}
 
-      {migration && <MigrationOverlay scene={migration} projectRef={mapPointProjectRef} />}
-      {platePoles && <PlateMotionArrows cells={voronoiCells} poles={platePoles} projectRef={mapPointProjectRef} />}
-      {windCells && !particleMode && !trialTemperature && <MapWindArrows
-        projectRef={windArrowProjectRef} flatViewport={containerSize}
-        voronoiCells={windCells} windOpacity={layers?.winds ?? 0} modelGridColumns={windGridColumns}
-        fixedScale={fixedWindScale} monthlyWindEast={monthlyWindEast} monthlyWindNorth={monthlyWindNorth}
-        month={month} months={windMonths} />}
-
-      {/* Cell hover/selection highlights — SVG overlay (never baked into the texture,
-          (Equirectangular previously baked these into the GPU texture; the SVG
-          overlay avoids a full texture re-bake on every hover.) */}
-      <MapSvgOverlay
-        viewWidth={containerSize.width}
-        viewHeight={containerSize.height}
-        project={project}
-        zoom={zoom}
-        panWrapOffset={0}
-        voronoiCells={voronoiCells}
-        cvtMesh={cvtMesh}
-        hoveredCell={hoveredCell}
-        selectedCells={selectedCells}
-        regionBoundary={previewRegionBoundary ?? regionBoundary}
-        currentOpacity={particleMode || trialTemperature ? 0 : layers?.currents ?? 0}
-        windOpacity={windCells || particleMode || trialTemperature ? 0 : layers?.winds ?? 0}
-        monthlyWindEast={monthlyWindEast}
-        monthlyWindNorth={monthlyWindNorth}
-        month={month}
-        showGraticule={showGraticule}
-      />
-
-      {settlementOpacity > 0 && settlements && (
-        <SettlementOverlay
-          document={settlements}
-          opacity={settlementOpacity}
-          zoom={zoom}
+        {/* Cell hover/selection highlights — SVG overlay (never baked into the texture,
+            (Equirectangular previously baked these into the GPU texture; the SVG
+            overlay avoids a full texture re-bake on every hover.) */}
+        <MapSvgOverlay
           viewWidth={containerSize.width}
           viewHeight={containerSize.height}
           project={project}
-          selectedId={selectedSettlementId}
-          hoveredId={settlementHover?.record.id ?? null}
-          minTierRank={settlementMinTierRank}
-          functions={settlementFunctions}
-          labels={settlementLabels}
+          zoom={zoom}
+          panWrapOffset={0}
+          voronoiCells={voronoiCells}
+          cvtMesh={cvtMesh}
+          hoveredCell={hoveredCell}
+          selectedCells={selectedCells}
+          regionBoundary={previewRegionBoundary ?? regionBoundary}
+          currentOpacity={particleMode || trialTemperature ? 0 : layers?.currents ?? 0}
+          windOpacity={windCells || particleMode || trialTemperature ? 0 : layers?.winds ?? 0}
+          monthlyWindEast={monthlyWindEast}
+          monthlyWindNorth={monthlyWindNorth}
+          month={month}
+          showGraticule={showGraticule}
         />
-      )}
+
+        {settlementOpacity > 0 && settlements && (
+          <SettlementOverlay
+            document={settlements}
+            opacity={settlementOpacity}
+            zoom={zoom}
+            viewWidth={containerSize.width}
+            viewHeight={containerSize.height}
+            project={project}
+            selectedId={selectedSettlementId}
+            hoveredId={settlementHover?.record.id ?? null}
+            minTierRank={settlementMinTierRank}
+            functions={settlementFunctions}
+            labels={settlementLabels}
+          />
+        )}
+      </div>
 
       {settlementOpacity > 0 && settlementHover && (
         <div

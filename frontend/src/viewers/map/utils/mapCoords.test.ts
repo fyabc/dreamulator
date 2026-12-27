@@ -4,6 +4,10 @@ import {
   screenToLonLat,
   applyDrag,
   applyZoom,
+  constrainCenter,
+  defaultMapZoom,
+  mapFrame,
+  pickMapPoint,
   lonLatToPixel,
   clampViewState,
   type MapViewState,
@@ -203,5 +207,71 @@ describe('clampViewState', () => {
     const state: MapViewState = { mapCenter: { lon: 720, lat: 0 }, zoom: 1 }
     const clamped = clampViewState(state, 1, 20)
     expect(clamped.mapCenter.lon).toBe(0)
+  })
+})
+
+describe('flat map framing', () => {
+  const origin = { lon: 0, lat: 0 }
+  const phone = { width: 390, height: 546 }
+  const desktop = { width: 1184, height: 769 }
+  const wide = { width: 1664, height: 589 }
+
+  it.each([phone, desktop, wide])('keeps angular scales equal at $width × $height', vp => {
+    const state = { mapCenter: origin, zoom: defaultMapZoom(vp) }
+    const { x, y } = lonLatToScreen({ lon: 30, lat: 30 }, state, vp)
+    expect(x - vp.width / 2).toBeCloseTo(vp.height / 2 - y)
+    expectRoundTrip({ lon: 30, lat: 30 }, state, vp)
+    const next = applyDrag(state, { dx: vp.width / 2 - x, dy: vp.height / 2 - y }, vp)
+    expect(next.mapCenter.lon).toBeCloseTo(30)
+    expect(next.mapCenter.lat).toBeCloseTo(30)
+    expect(constrainCenter(next.mapCenter, vp, state.zoom).lat).toBeCloseTo(0)
+  })
+
+  it.each([phone, desktop, VP, wide])('fills the height on open and reset at $width × $height', vp => {
+    const zoom = defaultMapZoom(vp)
+    const frame = mapFrame(vp, zoom)
+    expect(zoom).toBeGreaterThanOrEqual(1)
+    expect(frame.height).toBeCloseTo(vp.height)
+    expect(frame.width).toBeCloseTo(2 * vp.height)
+    expect(frame.insetY).toBeCloseTo(0)
+    expect(frame.halfLat).toBeCloseTo(90)
+  })
+
+  it('keeps the full-world view reachable below the desktop default', () => {
+    const frame = mapFrame(desktop, defaultMapZoom(desktop))
+    expect(frame.halfLon).toBeCloseTo(1184 * 90 / 769)
+    expect(mapFrame(desktop).halfLon).toBe(180)
+    expect(mapFrame(desktop).insetY).toBeCloseTo(88.5)
+    expect(defaultMapZoom(wide)).toBe(1)
+    expect(mapFrame(wide, defaultMapZoom(wide)).insetX).toBe(243)
+  })
+
+  it('opens portrait pole to pole and allows a full-world overview', () => {
+    const frame = mapFrame(phone, defaultMapZoom(phone))
+    expect(frame.height).toBeCloseTo(phone.height)
+    expect(frame.halfLon).toBeCloseTo(64.286, 2)
+    expect(mapFrame(phone).halfLon).toBe(180)
+    expect(mapFrame(phone).insetY).toBeCloseTo(175.5)
+    expect(constrainCenter({ lon: 25, lat: 85 }, phone, 5.6).lat).toBeCloseTo(45)
+  })
+
+  it('does not pick a pole or a second copy of the world in the margins', () => {
+    const state = { mapCenter: origin, zoom: 1 }
+    expect(pickMapPoint(500, 88, state, desktop)).toBeNull()
+    expect(pickMapPoint(500, 89, state, desktop)?.lat).toBeLessThan(90)
+    expect(pickMapPoint(242, 300, state, wide)).toBeNull()
+    expect(pickMapPoint(243, 300, state, wide)?.lon).toBeCloseTo(-180)
+  })
+
+  it('anchors zoom across the antimeridian and respects vertical limits', () => {
+    const state = { mapCenter: { lon: 175, lat: 0 }, zoom: defaultMapZoom(phone) }
+    const anchor = { x: 270, y: 182 }
+    const ll = screenToLonLat(anchor.x, anchor.y, state, phone)
+    expect(ll.lon).toBeLessThan(-150)
+    const next = applyZoom(state, 2, anchor, phone)
+    const mapCenter = constrainCenter(next.mapCenter, phone, next.zoom)
+    const p = lonLatToScreen(ll, { ...next, mapCenter }, phone)
+    expect(p.x).toBeCloseTo(anchor.x)
+    expect(p.y).toBeCloseTo(anchor.y)
   })
 })

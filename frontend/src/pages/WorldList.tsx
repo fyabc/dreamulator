@@ -11,6 +11,7 @@ import '../components/world/worldPages.css'
 import AtlasIcon from '../components/AtlasIcon'
 import { useWorldImport } from '../components/world/useWorldImport'
 import { WorldImportButton, WorldImportStatus } from '../components/world/WorldArchiveImport'
+import { LibraryLoading, WorldPlaceholder } from '../components/world/WorldLoading'
 import FeaturedWorld from '../components/world/FeaturedWorld'
 import { loadLastWorld } from '../utils/lastWorld'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
@@ -19,12 +20,13 @@ const linkClass = 'atlas-tool-button'
 const deleteClass = 'min-h-11 rounded-lg px-3 text-sm text-space-error md:min-h-[38px] hover:underline focus-visible:outline focus-visible:outline-red-300 disabled:opacity-50'
 
 function WorldDescription({ id }: { id: string }) {
-  const { data: description } = useQuery({
+  const { data: description, isLoading } = useQuery({
     queryKey: ['world', id],
     queryFn: () => api.getWorld(id),
     select: world => typeof world?.metadata?.description === 'string' ? world.metadata.description.trim() : '',
     retry: false,
   })
+  if (isLoading) return <WorldPlaceholder className="mt-1 h-5 w-4/5 max-w-md" />
   if (!description || description === id) return null
   return <p title={description} className="mt-1 truncate text-sm text-gray-400">{description}</p>
 }
@@ -142,12 +144,19 @@ export default function WorldList() {
         </Link>
       </div>
     </header>
-    {loading && <p role="status" className="mb-3 text-sm text-gray-300">{t('status.loading')}</p>}
     <WorldImportStatus restore={restore} />
     {erase.isPending && <p role="status">{t('worldData.deleting')}</p>}
     {eraseBranch.isPending && <p role="status">{t('branches.deleting')}</p>}
-    {catalog.error && <p role="alert" className="mb-3 text-sm text-red-300">{t('status.loadError')}: {catalog.error.message}</p>}
-    {projects.isError && <p role="alert" className="mb-3 text-sm text-red-300">{t('worldData.unreadable')}</p>}
+    {catalog.error && <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
+      <span>{t('status.loadError')}: {catalog.error.message}</span>
+      <button type="button" className={linkClass} disabled={catalog.isFetching}
+        onClick={() => void catalog.refetch()}>{t('common:action.retry')}</button>
+    </div>}
+    {projects.isError && <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
+      <span>{t('worldData.unreadable')}</span>
+      <button type="button" className={linkClass} disabled={projects.isFetching}
+        onClick={() => void projects.refetch()}>{t('common:action.retry')}</button>
+    </div>}
     {erase.isError && <p role="alert" className="mb-3 text-sm text-red-300">{t('worldData.deleteFailed')}</p>}
     {eraseBranch.error && <p role="alert" className="mb-3 text-sm text-red-300">
       {eraseBranch.error instanceof ApiError
@@ -155,6 +164,7 @@ export default function WorldList() {
         : t('branches.deleteFailed')}
     </p>}
 
+    {loading && <LibraryLoading showRows={entries.length === 0} />}
     {!loading && featured && <FeaturedWorld key={featured.id} world={featured.id} name={featured.name}
       browser={featured.source === 'browser'} last={recent ? last : null} />}
     {entries.length > 0 && <div className="world-list-head">

@@ -145,7 +145,7 @@
     },
     "windDirection": {
       "label": "Wind arrows",
-      "desc": "Overlay the selected period's wind vectors on the current map at a fixed scale."
+      "desc": "Arrows point downwind. The head stays the same size, and the exposed shaft grows with speed up to 20 m/s. Calm locations have no arrow."
     },
     "compositeWindSpeed": {
       "label": "Resultant wind speed",
@@ -165,10 +165,14 @@
     "settlements": {
       "label": "Settlements",
       "desc": "Generated settlement markers coloured by tier and function",
-      "detail": "Settlements are generated deterministically from agriculture capacity, water evidence and central-place hierarchy. The five tiers use a circle, diamond, triangle, square and five-point star with clearly increasing sizes. The global zoom shows larger centres first and reveals towns and villages as you zoom in; the layer panel's minimum-tier dropdown defaults to Town and can be relaxed to Village or Hamlet without changing the zoom-out LOD; primary-function chips hide or restore Admin, Port, Farm and Mine, and the Labels switch shows names sparsely by zoom. Without an author name a settlement is shown as its tier label plus the ID's final segment (for example `City050088`; full stable ID `civ/settlement/050088`). A `?settlement=<url-key>` link (for example `?settlement=050088`) opens and focuses a settlement, and clicking a marker writes that parameter. Click a marker for population, water evidence, hinterland and parent cradle; hovering also shows the settlement's tier, population and primary function in the Civilization section of the right inspector. This layer is not an administrative or political region. The 3D globe view provides the same layer with camera-distance LOD and back-face culling. For city and metropolis settlements, the inspector also offers a View city blocks button that opens a dedicated city page: the 2D plan requires WebGL 2. Drag to pan and use the wheel or pinch to zoom. Toggle surroundings, land use, buildings, roads, water and block outlines, switch to the 3D massing view, and read population, area, blocks, parcels, buildings, streets, bridges, lake polygons and geometry-invariant status. `/worlds/<world>/city?city=<url-key>` or `/worlds/<world>/city/<url-key>` opens the city page directly, and the header opens the explorer above the city and its surrounding villages and fields or at street level. The explorer switches city layers as you travel. Select “City blocks · view plan” to open the current city. The 3D city view and explorer share roof shapes and facades. Zoom in to see floors, windows and canopies over some street entrances. Move past a window to see the room behind it shift with your viewpoint. The city view keeps land-use tints, while the explorer shows material colors and lights some windows at night. Buildings follow the active terrain. Parks and ecological parcels retain natural vegetation. Open the lab on the global map and choose Civilization, then Start trial. Compare how climate suitability, vegetation productivity and sailing technology affect first arrivals. Choose Trace route and tap land for an arrival year. Migration stays in the current map session and does not change your world."
+      "detail": "Settlements are generated deterministically from agriculture capacity, water evidence and central-place hierarchy. The five tiers use a circle, diamond, triangle, square and five-point star with clearly increasing sizes. The global zoom shows larger centres first and reveals towns and villages as you zoom in; the layer panel's minimum-tier dropdown defaults to Town and can be relaxed to Village or Hamlet without changing the zoom-out LOD; primary-function chips hide or restore Admin, Port, Farm and Mine, and the Labels switch shows names sparsely by zoom. Without an author name a settlement is shown as its tier label plus the ID's final segment (for example `City050088`; full stable ID `civ/settlement/050088`). A `?settlement=<url-key>` link (for example `?settlement=050088`) opens and focuses a settlement, and clicking a marker writes that parameter. Click a marker for population, water evidence, hinterland and parent cradle; with the panel pinned, hovering shows the settlement's tier, population and primary function in the Civilization section. This layer is not an administrative or political region. The 3D globe view provides the same layer with camera-distance LOD and back-face culling. For city and metropolis settlements, the inspector also offers a View city blocks button that opens a dedicated city page: both the 2D plan and the 3D view require WebGL 2. Drag to pan and use the wheel or pinch to zoom. In 3D, drag with one finger to rotate and use two to pan or zoom. On smaller screens, open Tools at the top right for plan layers, city statistics and explorer links. Toggle surroundings, land use, buildings, roads, water and block outlines, switch to the 3D massing view, and read population, area, blocks, parcels, buildings, streets, bridges, lake polygons and geometry-invariant status. `/worlds/<world>/city?city=<url-key>` or `/worlds/<world>/city/<url-key>` opens the city page directly. If the plan is missing, choose another available city or return to the world overview. If loading fails, select Retry. On wider screens the header opens the explorer above the city and its surrounding villages and fields or at street level. The explorer switches city layers as you travel. Select “City blocks · view plan” to open the current city. The 3D city view and explorer share roof shapes and facades. Zoom in to see floors, windows and canopies over some street entrances. Move past a window to see the room behind it shift with your viewpoint. The city view keeps land-use tints, while the explorer shows material colors and lights some windows at night. Buildings follow the active terrain. Parks and ecological parcels retain natural vegetation. Open the lab on the global map and choose Civilization, then Start trial. Compare how climate suitability, vegetation productivity and sailing technology affect first arrivals. Choose Trace route and tap land for an arrival year. Migration stays in the current map session and does not change your world."
     }
   },
   "control": {
+    "layerSearch": {
+      "action": "Find layers",
+      "description": "Search the global or regional layer panel by layer or group name in English or Chinese. Try “climate wind” to find wind layers in Climate, or type NPP or Koppen. Searching only filters the list. Clear the search to see all layers again. Your layer choices and opacity settings stay in effect."
+    },
     "drag": {
       "action": "Drag",
       "description": "Pan the map (2D) / rotate the globe (3D)"
@@ -203,11 +207,11 @@
     },
     "hoverCell": {
       "action": "Hover a cell",
-      "description": "The right panel shows cell properties; selected cells take priority if any."
+      "description": "The desktop status bar shows coordinates and elevation. Choose Metrics at the top right to pin the panel and follow the pointer. Selected cells take priority."
     },
     "hoverLeave": {
       "action": "Hover away",
-      "description": "Restores the planet summary when no cell is selected; the panel locks (no jump back) when a cell is selected."
+      "description": "The pinned panel keeps the last cell in view. Choose the statistics tab for a planet summary."
     },
     "ctrlClick": {
       "action": "Ctrl+click cell",
@@ -239,7 +243,7 @@
     },
     "switchBody": {
       "action": "Switch body",
-      "description": "On the flat map and globe, the body name in the top bar is a dropdown (hover for a hint). Choose another planet or moon to switch; layer, time and lighting settings are kept. On narrow screens it is under Map tools."
+      "description": "On the flat map and globe, the body name in the top bar is a dropdown (hover for a hint). Choose another planet or moon to switch; layer, time and lighting settings are kept. On phones, tap the down arrow next to Layers at the top to open Map tools and select a body."
     }
   },
   "concept": {
@@ -261,6 +265,12 @@
     }
   },
   "start": {
+    "search": "Find a chapter or topic",
+    "noResults": "No matching headings",
+    "expand": "Expand {{title}}",
+    "collapse": "Collapse {{title}}",
+    "stepsTitle": "First steps",
+    "samplesTitle": "Climate trial examples",
     "temperatureSamples": "Try a climate experiment on the global map.",
     "temperatureSample": {
       "earth": "Earth climate sample",
@@ -301,7 +311,7 @@
       "backup": "Before switching devices, export a browser data archive from World data and import it from the worlds list on the other device. The archive does not include published maps or cached models."
     },
     "topicsTitle": "Learn by topic",
-    "topicsIntro": "Short tutorials point to real controls in the current interface and keep progress in this tab; exit at any time and reopen them from Help."
+    "topicsIntro": "Choose Next to follow the guide. Drag the title to move it or minimize and resume it later. Exiting clears tutorial progress in this tab."
   },
   "section": {
     "cli": {
@@ -424,7 +434,7 @@
         },
         {
           "title": "Cell readings",
-          "content": "The metrics panel switches by selection:\n\n**0 selected** — shows the hovered cell (coords, elevation, crust, plate, climate); leaving → planet summary\n**1 selected** — locks that cell (no jump back on mouse leave)\n**>1 selected** — multi-select stats (count, area, elevation range/mean, mean temp/precip, dominant Köppen)\n\nSelected cells highlight yellow; hovered cells highlight blue."
+          "content": "On desktop, hover to read coordinates and elevation in the status bar. Double-click a cell or select a settlement for floating details. Ctrl-click to add or remove cells and see combined statistics. Press Esc to clear the cell selection.\n\nChoose Metrics or the pin on the floating panel to keep the panel open for hover details or statistics. The flat map also shows a minimap in the docked panel. Select the pin again for automatic display. Monthly charts and climate trials use the side panel. If you collapse it, choose Metrics to reopen it.\n\nOn a touchscreen, tap a cell and expand its details at the bottom."
         }
       ]
     },

@@ -41,6 +41,7 @@ export default function CityPlan2D({ plan, layers, resetToken = 0, className }: 
     let width = canvas.clientWidth
     let height = canvas.clientHeight
     let view = fitCityViewport(bounds, width, height)
+    let fitted = true
     let scene: ReturnType<typeof createCityScene> | undefined
     let frame = 0
 
@@ -54,6 +55,7 @@ export default function CityPlan2D({ plan, layers, resetToken = 0, className }: 
       })
     }
     function reset() {
+      fitted = true
       view = fitCityViewport(bounds, width, height)
       refresh()
     }
@@ -62,7 +64,8 @@ export default function CityPlan2D({ plan, layers, resetToken = 0, className }: 
       height = canvas.clientHeight
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
       renderer.setSize(width, height, false)
-      reset()
+      if (fitted) reset()
+      else refresh()
     }
     controls.current = { refresh, reset }
     const observer = new ResizeObserver(resize)
@@ -80,6 +83,7 @@ export default function CityPlan2D({ plan, layers, resetToken = 0, className }: 
       const previous = pointers.get(event.pointerId)
       if (!previous) return
       pointers.set(event.pointerId, event)
+      fitted = false
       const dx = event.clientX - previous.clientX
       const dy = event.clientY - previous.clientY
       if (pointers.size === 1) {
@@ -99,6 +103,7 @@ export default function CityPlan2D({ plan, layers, resetToken = 0, className }: 
     }
     function wheel(event: WheelEvent) {
       event.preventDefault()
+      fitted = false
       const rect = canvas.getBoundingClientRect()
       const factor = Math.max(0.25, Math.min(8, Math.exp(-event.deltaY * 0.0012)))
       view = moveCityViewport(view, 0, 0, factor,

@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef } from 'react'
+import { mapFrame } from '../../viewers/map/utils/mapCoords'
 
 /** Same flat land/sea tones as the map's `landsea` thematic layer. */
 const LAND_RGB: [number, number, number] = [76, 175, 80]
@@ -36,8 +37,8 @@ export default function MapMinimap({
   surfaceRgba,
   mapCenter,
   zoom,
-  containerWidth: _cw,
-  containerHeight: _ch,
+  containerWidth,
+  containerHeight,
 }: MapMinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const thumbW = 180
@@ -99,8 +100,7 @@ export default function MapMinimap({
   const getViewportRects = () => {
     if (zoom <= 0) return []
 
-    const halfW = 180 / zoom  // half the viewport width in degrees
-    const halfH = 90 / zoom   // half the viewport height in degrees
+    const { halfLon: halfW, halfLat: halfH } = mapFrame({ width: containerWidth, height: containerHeight }, zoom)
 
     const lonL = mapCenter.lon - halfW
     const lonR = mapCenter.lon + halfW

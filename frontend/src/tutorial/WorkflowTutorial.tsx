@@ -52,7 +52,12 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   const drag = useRef<{ startX: number; startY: number; left: number; top: number; pointerId: number } | null>(null)
   const anchorKeys = guide.active && !progress.muted ? guide.anchors.join(' ') : ''
 
-  useEffect(() => { setDragPosition(null) }, [progress.step, pathname])
+  useEffect(() => {
+    const reset = () => setDragPosition(null)
+    reset()
+    window.addEventListener('resize', reset)
+    return () => window.removeEventListener('resize', reset)
+  }, [progress.step, pathname, progress.muted])
 
   useEffect(() => {
     update(current => current && observeTutorialRoute(current, pathname, search))
@@ -81,7 +86,10 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
       }
       const visible = found && rect ? inView(found, rect) : false
       found?.toggleAttribute('data-tutorial-highlight', visible)
-      const position = rect && visible ? positionGuide(rect, card.offsetWidth, card.offsetHeight) : { top: undefined, left: undefined }
+      // A nested monthly button is only useful if the chart beside it stays visible.
+      const toolbar = found?.dataset.tutorialAnchor === 'openLayers' ? shell.querySelector('.atlas-map-toolbar') : null
+      const bounds = (toolbar ?? found?.closest('details[open]'))?.getBoundingClientRect() ?? rect
+      const position = bounds && visible ? positionGuide(bounds, card.offsetWidth, card.offsetHeight) : { top: undefined, left: undefined }
       const next = { name: found?.dataset.tutorialAnchor, visible, offscreen: !!found && !visible, ...position }
       setLayout(previous => previous.name === next.name && previous.visible === next.visible &&
         previous.offscreen === next.offscreen && previous.top === next.top && previous.left === next.left ? previous : next)
@@ -110,7 +118,6 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   }, [anchorKeys, pathname])
 
   const toggle = () => update(current => current && { ...current, muted: !current.muted })
-  const minimize = () => update(current => current && { ...current, muted: true })
   const exit = () => update(() => null)
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
@@ -155,7 +162,7 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   </aside>, document.body)
 
   const name = anchorKeys && guide.anchors.find(anchor => anchor === layout.name) || progress.step
-  const message = progress.step === 'temperature' ? 'temperature'
+  const message = progress.step === 'temperature' || progress.step === 'monthly' ? progress.step
     : progress.flow === 'browser' && name === 'configure' ? 'configureBrowser'
       : progress.flow === 'browser' && name === 'build' ? 'browserBuild'
         : progress.flow === 'browser' && name === 'backup' ? 'browserBackup'
@@ -175,13 +182,25 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   return createPortal(<aside ref={panel} aria-label={t('label')} className="workflow-guide"
     style={placed ? { left: placed.left, top: placed.top, right: 'auto', bottom: 'auto' }
       : anchored ? { left: layout.left, top: layout.top, right: 'auto', bottom: 'auto' } : undefined}>
-    <div className="workflow-guide-heading" title={t('dragHint')}
-      onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
-      <span aria-hidden="true" className="workflow-guide-grip">⋮⋮</span>
-      <strong>{t(done ? 'complete' : isTopic && guide.titleKey ? guide.titleKey : `chapters.${progress.flow}.${guide.chapter}`)}</strong>
-      {!done && <span>{isTopic
-        ? t('stepCount', { current: topicStepIndex + 1, total: topicStepCount })
-        : t('chapterCount', { chapter: guide.chapter, total: 4 })}</span>}
+    <div className="workflow-guide-header">
+      <div className="workflow-guide-heading" title={t('dragHint')}
+        onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+        <span aria-hidden="true" className="workflow-guide-grip" />
+        <div>
+          {!done && <span className="workflow-guide-count">{isTopic
+            ? t('stepCount', { current: topicStepIndex + 1, total: topicStepCount })
+            : t('chapterCount', { chapter: guide.chapter, total: 4 })}</span>}
+          <strong>{t(done ? 'complete' : isTopic && guide.titleKey ? guide.titleKey : `chapters.${progress.flow}.${guide.chapter}`)}</strong>
+        </div>
+      </div>
+      {!done && <>
+        <button type="button" aria-label={t('minimize')} title={t('minimize')} onClick={toggle}>
+          <AtlasIcon name="chevronDown" />
+        </button>
+        <button type="button" aria-label={t('exit')} title={t('exit')} onClick={exit}>
+          <AtlasIcon name="close" />
+        </button>
+      </>}
     </div>
     <p aria-live="polite" aria-atomic="true">{hint}</p>
     <div className="workflow-guide-actions">
@@ -191,13 +210,11 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
         onClick={() => locateTarget(target.current)}>{t('locate')}</button>}
       {isTopic && !done && <>
         {topicStepIndex > 0 && <button type="button" onClick={() => moveTopic(-1)}>{t('previous')}</button>}
-        <button type="button" onClick={() => moveTopic(1)}>
+        <button type="button" className="workflow-guide-next" onClick={() => moveTopic(1)}>
           {t(topicStepIndex < topicStepCount - 1 ? 'next' : 'finish')}
         </button>
       </>}
-      {!done && <button type="button" onClick={toggle}>{t('skipHint')}</button>}
-      {!done && <button type="button" onClick={minimize}>{t('minimize')}</button>}
-      <button type="button" onClick={exit}>{t(done ? 'close' : 'exit')}</button>
+      {done && <button type="button" className="workflow-guide-next" onClick={exit}>{t('close')}</button>}
     </div>
   </aside>, document.body)
 }
@@ -246,6 +263,8 @@ function positionGuide(rect: DOMRect, width: number, height: number) {
   }
   const roomBelow = window.innerHeight - rect.bottom - edge
   const roomAbove = rect.top - edge
-  const top = roomBelow >= height + gap || roomBelow > roomAbove ? rect.bottom + gap : rect.top - gap - height
-  return { left: bounded(rect.left, viewport - width), top: bounded(top, window.innerHeight - height) }
+  const below = roomBelow > roomAbove || (viewport >= 768 && roomBelow >= height + gap)
+  const top = below ? rect.bottom + gap : rect.top - gap - height
+  const left = viewport < 768 ? (viewport - width) / 2 : rect.left
+  return { left: bounded(left, viewport - width), top: bounded(top, window.innerHeight - height) }
 }

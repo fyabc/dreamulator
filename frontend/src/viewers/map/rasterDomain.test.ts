@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { elevationPng } from '../packs/elevationRaster'
-import { decodePngToFloat32 } from './utils/imageCodec'
+import { decodePngToFloat32 } from './utils/elevationDecode'
 import { coastalSource, extendLakes, inlandLake } from './rasterDomain'
 import { downscaledClimatePixels } from './climateDownscale'
 import { processSurfaceJob, oceanReflectance } from './surfaceComposer'

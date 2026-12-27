@@ -60,7 +60,7 @@ export default function Layout() {
   const previousLayer = search.get('layer')
   const preferred: WorldParameterSection = stellar ? 'astronomy'
     : previousLayer && climateLayers.has(previousLayer) ? 'climate' : 'terrain'
-  const epsPreview = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1' && search.get('ourEpsPreview') === '1'
+  const epsPreview = search.get('ourEpsPreview') === '1'
   const requestedLab = globalMap && (search.get('trial') === 'climate' || search.get('trial') === 'civilization' || epsPreview)
   const requestedEditor = !requestedLab && search.get('tab') === 'parameters' ? 'terrain' : null
   const scopeKey = scope ? JSON.stringify([isStaticMode() ? window.location.pathname : import.meta.env.BASE_URL,
@@ -213,9 +213,9 @@ export default function Layout() {
         }}
       />
 
-      <div className={`${scope ? 'atlas-world-shell' : ''} flex flex-col flex-1 min-w-0`}>
+      <div data-global-map={globalMap ? '' : undefined} className={`${scope ? 'atlas-world-shell' : ''} flex flex-col flex-1 min-w-0`}>
         {/* Top bar — mobile only. Desktop: sidebar collapse is self-contained. */}
-        <header className="md:hidden flex h-14 shrink-0 items-center gap-2 px-3 bg-space-bar border-b border-space-border sticky top-0 z-20">
+        <header className="atlas-mobile-header md:hidden flex h-14 shrink-0 items-center gap-2 px-3 bg-space-bar border-b border-space-border sticky top-0 z-20">
           <button
             ref={menu}
             type="button"
@@ -231,9 +231,10 @@ export default function Layout() {
           <Link to="/" className="inline-flex min-h-11 items-center gap-2 text-base font-semibold tracking-tight">
             <AppBrand />
           </Link>
+          {globalMap && <div id="mobile-map-tools" className="ml-auto empty:hidden" />}
         </header>
 
-        {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-bar px-3 py-1.5 sm:px-5 md:top-0">
+        {scope && <div ref={contextBar} className="sticky top-14 z-20 flex min-h-9 shrink-0 items-center border-b border-space-border bg-space-bar px-3 py-1.5 sm:px-5 md:top-0 md:py-1">
           <WorldContext scope={scope} draftCount={dirty} activeTrials={activeTrials} drafts={drafts}
             planet={planet}
             onBranchDraftSaved={draft => {

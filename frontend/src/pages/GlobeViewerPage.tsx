@@ -31,7 +31,7 @@ import { settlementRankForTier } from '../viewers/map/settlementLayer'
 import { useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
 import type { SettlementFunction, SettlementRecord } from '../api/settlements'
-import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
+import { GlobalMapInspector } from '../components/map/MapInspectorFields'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
 import { FormalMapViewControls } from '../components/map/MapFieldSelect'
@@ -164,12 +164,6 @@ export default function GlobeViewerPage() {
   const [regionMoveRevision, setRegionMoveRevision] = useState(0)
   const [regionPicking, setRegionPicking] = useState(false)
   const [regionPickedPoint, setRegionPickedPoint] = useState<{ lon: number; lat: number } | null>(null)
-  const {
-    leftPanelCollapsed,
-    setLeftPanelCollapsed,
-    rightPanelCollapsed,
-    setRightPanelCollapsed,
-  } = useMapPanelCollapse()
   const globeToStellar = useCrossScaleZoomStore((s) => s.globeToStellar)
   const globeToRegion = useCrossScaleZoomStore((s) => s.globeToRegion)
   const pickRegionPoint = (lon: number, lat: number) =>
@@ -271,7 +265,6 @@ export default function GlobeViewerPage() {
   useEffect(() => {
     if (!displayTexture) setPaintedDesktop(null)
   }, [displayTexture])
-  const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && !!displayTexture} globe clean={cleanMode} />
 
   // --- KD-tree ---
 
@@ -369,13 +362,19 @@ export default function GlobeViewerPage() {
 
   // --- Render ---
   const migration = useMigration(vs, settlementDoc, regionPicking, trial)
+  const currentPlanet = selectedPlanet ? bodyByName.get(selectedPlanet) : undefined
+  const inspectionLayer = vs.activeColorMode
+  const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
+  const { leftPanelCollapsed, setLeftPanelCollapsed, inspector, placeInspector } = useMapPanelCollapse(
+    selectedCells.size > 0 || Boolean(selectedSettlement), showTimeControl || Boolean(epsDemo || trial.ebm),
+  )
+  const showLayerButton = leftPanelCollapsed && !trial.parametersOpen
+  const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && !!displayTexture} globe
+    clean={cleanMode} layerButton={desktopLayout && showLayerButton} />
   if (!worldName) {
     return <div className="flex items-center justify-center h-full text-gray-500">{t('status.noWorldOrPlanet')}</div>
   }
 
-  const currentPlanet = selectedPlanet ? bodyByName.get(selectedPlanet) : undefined
-  const inspectionLayer = vs.activeColorMode
-  const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
   const epsPoint = selectedCells.size === 1 ? selectedCellData : cursor
   const cellSettlement = inspectorCell ? settlementByCell.get(inspectorCell.id) ?? null : null
   const panelSettlement = selectedCells.size === 1 ? cellSettlement : hoveredSettlement ?? cellSettlement
@@ -429,6 +428,64 @@ export default function GlobeViewerPage() {
       <SettlementLegend inline={inline} functions={settlementLegendFunctions} />
     )}
   </>
+
+  const flowOverlays = (
+    <>
+      {renderParticles ? (
+        <>
+          <FlowParticles
+            projectRef={globePointProjectRef}
+            kind="current"
+            cells={voronoiCells}
+            opacity={display.state.layers.currents ?? 0}
+            planetRadiusM={planetRadiusM}
+            cellIdMap={cellIdMap}
+            meshWidth={meshTextureSize.width}
+            meshHeight={meshTextureSize.height}
+          />
+          <FlowParticles
+            projectRef={globePointProjectRef}
+            kind="wind"
+            cells={epsDemo ? epsMap.cells : voronoiCells}
+            opacity={display.state.layers.winds ?? 0}
+            monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
+            monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
+            month={monthlyMonth}
+            planetRadiusM={planetRadiusM}
+          />
+        </>
+      ) : (
+        <>
+          <GlobeCurrentArrows
+            projectRef={globeProjectRef}
+            voronoiCells={voronoiCells}
+            currentOpacity={display.state.layers.currents ?? 0}
+          />
+          <MapWindArrows
+            projectRef={globeProjectRef}
+            voronoiCells={epsDemo ? epsMap.cells : voronoiCells}
+            modelGridColumns={epsMap.windGridColumns} fixedScale
+            windOpacity={display.state.layers.winds ?? 0}
+            monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
+            monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
+            month={monthlyMonth} months={monthlyData?.months}
+          />
+        </>
+      )}
+      <GlobeCurrentArrows
+        projectRef={globeProjectRef}
+        voronoiCells={voronoiCells}
+        currentOpacity={display.state.layers.currentError ?? 0}
+        deviation
+      />
+      <MapWindArrows
+        projectRef={globeProjectRef}
+        voronoiCells={voronoiCells}
+        windOpacity={display.state.layers.windError ?? 0}
+        deviation
+      />
+    </>
+  )
 
   return (
     <div className={cleanMode
@@ -564,60 +621,7 @@ export default function GlobeViewerPage() {
               />}
             {!desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
             {!desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
-            <>{renderParticles ? (
-              <>
-                <FlowParticles
-                  projectRef={globePointProjectRef}
-                  kind="current"
-                  cells={voronoiCells}
-                  opacity={display.state.layers.currents ?? 0}
-                  planetRadiusM={planetRadiusM}
-                  cellIdMap={cellIdMap}
-                  meshWidth={meshTextureSize.width}
-                  meshHeight={meshTextureSize.height}
-                />
-                <FlowParticles
-                  projectRef={globePointProjectRef}
-                  kind="wind"
-                  cells={epsDemo ? epsMap.cells : voronoiCells}
-                  opacity={display.state.layers.winds ?? 0}
-                  monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
-                  monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
-                  month={monthlyMonth}
-                  planetRadiusM={planetRadiusM}
-                />
-              </>
-            ) : (
-              <>
-                <GlobeCurrentArrows
-                  projectRef={globeProjectRef}
-                  voronoiCells={voronoiCells}
-                  currentOpacity={display.state.layers.currents ?? 0}
-                />
-                <MapWindArrows
-                  projectRef={globeProjectRef}
-                  voronoiCells={epsDemo ? epsMap.cells : voronoiCells}
-                  modelGridColumns={epsMap.windGridColumns} fixedScale
-                  windOpacity={display.state.layers.winds ?? 0}
-                  monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
-                  monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
-                  month={monthlyMonth} months={monthlyData?.months}
-                />
-              </>
-            )}
-            <GlobeCurrentArrows
-              projectRef={globeProjectRef}
-              voronoiCells={voronoiCells}
-              currentOpacity={display.state.layers.currentError ?? 0}
-              deviation
-            />
-            <MapWindArrows
-              projectRef={globeProjectRef}
-              voronoiCells={voronoiCells}
-              windOpacity={display.state.layers.windError ?? 0}
-              deviation
-            />
-            </>
+            {!desktopLayout && flowOverlays}
             {!desktopLayout && (
               <GlobeSettlementOverlay
                 projectRef={globePointProjectRef}
@@ -686,8 +690,9 @@ export default function GlobeViewerPage() {
           )}
 
       {/* Centre: globe */}
+      <div className="relative flex min-w-0 flex-1">
       <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
+        <div onClickCapture={placeInspector} className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
           {desktopLayout && loading}
           {desktopLayout && displayTexture && <GlobeViewer
             texture={displayTexture}
@@ -725,60 +730,7 @@ export default function GlobeViewerPage() {
           />}
           {desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
           {desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
-          <>{renderParticles ? (
-            <>
-              <FlowParticles
-                projectRef={globePointProjectRef}
-                kind="current"
-                cells={voronoiCells}
-                opacity={display.state.layers.currents ?? 0}
-                planetRadiusM={planetRadiusM}
-                cellIdMap={cellIdMap}
-                meshWidth={meshTextureSize.width}
-                meshHeight={meshTextureSize.height}
-              />
-              <FlowParticles
-                projectRef={globePointProjectRef}
-                kind="wind"
-                cells={epsDemo ? epsMap.cells : voronoiCells}
-                opacity={display.state.layers.winds ?? 0}
-                monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
-                monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
-                month={monthlyMonth}
-                planetRadiusM={planetRadiusM}
-              />
-            </>
-          ) : (
-            <>
-              <GlobeCurrentArrows
-                projectRef={globeProjectRef}
-                voronoiCells={voronoiCells}
-                currentOpacity={display.state.layers.currents ?? 0}
-              />
-              <MapWindArrows
-                projectRef={globeProjectRef}
-                voronoiCells={epsDemo ? epsMap.cells : voronoiCells}
-                modelGridColumns={epsMap.windGridColumns} fixedScale
-                windOpacity={display.state.layers.winds ?? 0}
-                monthlyWindEast={!epsDemo && monthlyMode ? monthlyData?.windEastMonthly ?? null : null}
-                monthlyWindNorth={!epsDemo && monthlyMode ? monthlyData?.windNorthMonthly ?? null : null}
-                month={monthlyMonth} months={monthlyData?.months}
-              />
-            </>
-          )}
-          <GlobeCurrentArrows
-            projectRef={globeProjectRef}
-            voronoiCells={voronoiCells}
-            currentOpacity={display.state.layers.currentError ?? 0}
-            deviation
-          />
-          <MapWindArrows
-            projectRef={globeProjectRef}
-            voronoiCells={voronoiCells}
-            windOpacity={display.state.layers.windError ?? 0}
-            deviation
-          />
-          </>
+          {desktopLayout && flowOverlays}
           {desktopLayout && (
             <GlobeSettlementOverlay
               projectRef={globePointProjectRef}
@@ -797,10 +749,10 @@ export default function GlobeViewerPage() {
 
           {!cleanMode && (
             <MapPanelExpandButtons
-              leftCollapsed={leftPanelCollapsed && !trial.parametersOpen}
-              rightCollapsed={rightPanelCollapsed && !trial.climateLabOpen}
+              leftCollapsed={showLayerButton}
+              inspectorLabel rightCollapsed={inspector.layout === 'hidden' && !trial.climateLabOpen}
               onExpandLeft={() => setLeftPanelCollapsed(false)}
-              onExpandRight={() => setRightPanelCollapsed(false)}
+              onExpandRight={inspector.pin}
             />
           )}
 
@@ -832,13 +784,12 @@ export default function GlobeViewerPage() {
       </div>
 
       {/* Right panel: cell inspector */}
-      {!cleanMode && !rightPanelCollapsed && (
-      <MapInspectorPane
-        header={<MapPanelHeader side="right" onCollapse={() => setRightPanelCollapsed(true)} />}
-        className={`${trial.climateLabOpen ? 'hidden' : 'flex'} ${inspectorDesktopPane}`}>
+      {!cleanMode && desktopLayout && (
+      <GlobalMapInspector inspector={inspector} covered={trial.climateLabOpen}>
         {inspection}
-      </MapInspectorPane>
+      </GlobalMapInspector>
       )}
+      </div>
     </div>
 
 

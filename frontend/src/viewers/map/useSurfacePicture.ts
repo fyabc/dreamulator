@@ -18,6 +18,7 @@ import { usePaletteStore } from '../../stores/paletteStore'
 import useCellIdMap from './useCellIdMap'
 import type { CellIdMap } from './useCellIdMap'
 import { inlandLake, rasterHeightAboveSea, type ClimateRasterTerrain } from './rasterDomain'
+import { surfaceChannelReader, sendSurfaceJob } from './surfaceChannels'
 import { isOceanCell } from './scalarLayers'
 import type { CVTMesh } from './types'
 
@@ -43,20 +44,6 @@ function meshFingerprint(cells: CVTMesh['cells'], seaLevelM: number): string {
     mix(Math.round(cell.precipitation_mm ?? -1))
   }
   return `${cells.length}-${(hash >>> 0).toString(36)}`
-}
-
-function surfaceChannels(cells: CVTMesh['cells'], seaLevelM: number) {
-  return {
-    ids: Uint32Array.from(cells, cell => cell.id),
-    land: Uint8Array.from(cells, cell => Number(!isOceanCell(cell, seaLevelM))),
-    lake: Uint8Array.from(cells, cell => Number(inlandLake(cell))),
-    ice: Float32Array.from(cells, cell => cell.ice_thickness_m ?? 0),
-    biome: cells.map(cell => cell.biome ?? ''),
-    climate: {
-      tempC: Float32Array.from(cells, cell => cell.temperature_C ?? NaN),
-      rainMm: Float32Array.from(cells, cell => cell.precipitation_mm ?? NaN),
-    },
-  }
 }
 
 /** Bump to invalidate every cached surface picture (memory + OPFS) after a
@@ -103,6 +90,8 @@ export interface SurfacePictureOptions {
 export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTexture | null {
   const { world, planet, branch, mesh, cellIdMap, width, height, seaLevelM, elevMinM, elevMaxM, enabled, coarseElevation, coarseOnly } = opts
   const fingerprint = useMemo(() => enabled && mesh ? meshFingerprint(mesh.cells, seaLevelM) : '', [enabled, mesh, seaLevelM])
+  // OPFS hits need no channels. On a miss both stages read the same mesh.
+  const channels = useMemo(() => mesh && surfaceChannelReader(mesh.cells, seaLevelM), [mesh, seaLevelM])
   const cw = coarseOnly ? 1024 : 512
   const ch = cw / 2
   const coarseIds = useCellIdMap({ cvtMesh: mesh ?? null, width: cw, height: ch })
@@ -123,10 +112,9 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
   // satellite picture from the exchange raster (no truth decode, cheap KD) so
   // the user watches refinement instead of a placeholder.
   useEffect(() => {
-    if (!enabled || !mesh || texture) return
+    if (!enabled || !channels || texture) return
     let cancelled = false
     let worker: Worker | null = null
-    const cells = mesh.cells
     const geoKey = [world, planet, branch ?? '', `${cw}x${ch}`, seaLevelM, elevMinM, elevMaxM,
       fingerprint].join('_').replace(/[^A-Za-z0-9_.-]/g, '_')
     const opfsKey = `${CACHE_SCHEMA}_${geoKey}_${paletteTag}`
@@ -140,7 +128,7 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
       return {
         blob: new Blob([]), width: cw, height: ch, seaLevelM, elevMinM, elevMaxM,
         cellIdMap: coarseIds,
-        ...surfaceChannels(cells, seaLevelM), tables, coarseFinal,
+        ...channels(), tables, coarseFinal,
       }
     }
     void (async () => {
@@ -168,10 +156,10 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
           void opfsPut('surface', opfsKey, data.rgba)
         }
       }
-      worker.postMessage(job)
+      sendSurfaceJob(worker, job)
     })()
     return () => { cancelled = true; worker?.terminate() }
-  }, [fingerprint, enabled, coarseOnly, cw, ch, mesh, coarseIds, texture, coarseElevation, seaLevelM, elevMinM, elevMaxM, tables, world, planet, branch, paletteTag])
+  }, [fingerprint, enabled, coarseOnly, cw, ch, channels, coarseIds, texture, coarseElevation, seaLevelM, elevMinM, elevMaxM, tables, world, planet, branch, paletteTag])
   useEffect(() => {
     if (!enabled || coarseOnly || !overrideActive || !mesh || texture || width < 2 || height < 2) return
     let cancelled = false
@@ -202,7 +190,7 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
       lastKey.current = key
       setTexture(null)
     }
-    if (!enabled || coarseOnly || !mesh || !cellIdMap || !truth.data || width < 2 || height < 2) return
+    if (!enabled || coarseOnly || !channels || !cellIdMap || !truth.data || width < 2 || height < 2) return
     const blob = truth.data
     const hit = cache.get(key)
     if (hit) {
@@ -211,7 +199,6 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
     }
     let cancelled = false
     let worker: Worker | null = null
-    const cells = mesh.cells
     const geoKey = [world, planet, branch ?? '', `${width}x${height}`, seaLevelM, elevMinM, elevMaxM,
       fingerprint].join('_').replace(/[^A-Za-z0-9_.-]/g, '_')
     const opfsKey = `${CACHE_SCHEMA}_${coarseElevation ? "exchange" : "truth"}_${geoKey}_${paletteTag}`
@@ -240,9 +227,8 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
       const job: SurfaceJob = {
         blob, exchange: coarseElevation,
         width, height, seaLevelM, elevMinM, elevMaxM,
-        // postMessage clones this read-only map. Do not transfer its buffer.
         cellIdMap,
-        ...surfaceChannels(cells, seaLevelM),
+        ...channels(),
         tables,
         prevRgba: lastPicture.get(geoKey)?.rgba.slice(),
         prevTables: lastPicture.get(geoKey)?.tables,
@@ -262,13 +248,13 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
           publish(data.rgba)
           void opfsPut('surface', opfsKey, data.rgba)
         }
-        worker.postMessage(job)
+        sendSurfaceJob(worker, job)
       }
     })()
     return () => {
       cancelled = true
       worker?.terminate()
     }
-  }, [fingerprint, enabled, coarseOnly, mesh, cellIdMap, truth.data, coarseElevation, width, height, seaLevelM, elevMinM, elevMaxM, world, planet, branch, tables])
+  }, [fingerprint, enabled, coarseOnly, channels, cellIdMap, truth.data, coarseElevation, width, height, seaLevelM, elevMinM, elevMaxM, world, planet, branch, tables])
   return texture
 }

@@ -149,7 +149,10 @@ function topicGuideForRoute(
   }
   const found = definition.steps.findIndex(step => step.id === progress.step)
   const index = found >= 0 ? found : 0
-  const step = definition.steps[index]
+  const target = definition.steps[index]
+  // Keep the chosen projection when following the map tutorial.
+  const step = tour === 'layers' && pathname === target.path.replace('/map/', '/globe/')
+    ? { ...target, path: pathname } : target
   return {
     tour,
     active: topicStepMatches(step, pathname, search),
@@ -189,8 +192,8 @@ export function guideForRoute(progress: TutorialProgress, pathname: string, sear
       ? { active: route.detail && !route.branch, to: world, anchors: ['browserBuild'], chapter: 1 }
       : { active: buildVisible && !route.branch, to: world, anchors: ['building', 'build'], chapter: 1 }
     case 'map': return { active: route.detail && !route.branch, to: world, anchors: ['browserMap', 'map'], chapter: 2 }
-    case 'temperature': return { active: tutorialMap, to: stepMap, anchors: ['layer-temperature', 'layer-group-climate'], chapter: 2 }
-    case 'monthly': return { active: tutorialMap, to: stepMap, anchors: ['monthly'], chapter: 2 }
+    case 'temperature': return { active: tutorialMap, to: stepMap, anchors: ['layer-temperature', 'layer-group-climate', 'openLayers'], chapter: 2 }
+    case 'monthly': return { active: tutorialMap, to: stepMap, anchors: ['monthly', 'cellDetails'], chapter: 2 }
     case 'climate': return { active: tutorialMap, to: stepMap, anchors: ['climate'], chapter: 2 }
     case 'region': return { active: tutorialMap, to: stepMap, anchors: ['regionPreset', 'regionForm', 'regionOpen', 'region'], chapter: 3 }
     case 'refine': return { active: route.region && !route.query.has('pack'), to: `/packs${progress.region ?? ''}`,

@@ -24,11 +24,16 @@
 
 import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import MapLayerRadio from './MapLayerRadio'
+import AtlasIcon from '../AtlasIcon'
+import { SUPPORTED_LANGUAGES } from '../../i18n'
+import { filterLayerGroups, type LayerGroup } from './layerSearch'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { ColorMode } from '../../viewers/map/types'
 import { LAYER_HELP, LAYER_GROUPS, type LayerHelpEntry } from './helpContent'
 import { epsLayerFields } from '../../viewers/map/epsScalarLayers'
+import { useEarthReference } from '../../viewers/map/useEarthReference'
 import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
 import { climateWindowLabel } from './climateTime'
@@ -70,15 +75,6 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
 
 /** A group with its member layers, split by interaction style. */
 export type PanelLayer<Id extends string> = Omit<LayerHelpEntry, 'id' | 'detail'> & { id: Id; toggleOnly?: boolean }
-
-interface LayerGroup<Id extends string> {
-  id: string
-  label: string
-  /** base + thematic members (radio rows). */
-  radioMembers: PanelLayer<Id>[]
-  /** fill + feature members (eye toggle + slider rows). */
-  toggleMembers: PanelLayer<Id>[]
-}
 
 /** True when the layer kind participates in a single-slot (radio) UI. */
 function isRadioKind(l: Pick<LayerHelpEntry, 'kind'>): boolean {
@@ -220,14 +216,17 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
   }
 
   const { enabled: devMode } = useDeveloperMode()
+  const diagnostics = devMode && isEarth && catalog.some(layer => layer.devOnly && layer.earthOnly)
+  const reference = useEarthReference(diagnostics)
+  const ready = reference.isSuccess
   const experimental = useExperimentalStore((s) => s.experimental)
-  const groups = useMemo<LayerGroup<Id>[]>(
+  const groups = useMemo<LayerGroup<PanelLayer<Id>>[]>(
     () =>
       groupCatalog.map((g) => {
         const members = catalog.filter(
           (l) =>
             l.group === g.id &&
-            (!l.devOnly || devMode) &&
+            (!l.devOnly || (devMode && (!l.earthOnly || ready))) &&
             (!l.experimentalOnly || experimental) &&
             (!l.earthOnly || isEarth) &&
             (!available || available.has(l.id) || unavailable?.has(l.id)),
@@ -238,8 +237,14 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
           toggleMembers: members.filter((l) => !isRadioKind(l)),
         }
       }).filter((g) => g.radioMembers.length > 0 || g.toggleMembers.length > 0),
-    [catalog, groupCatalog, devMode, experimental, isEarth, available, unavailable],
+    [catalog, groupCatalog, devMode, ready, experimental, isEarth, available, unavailable],
   )
+
+  const searchInput = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const term = query.trim()
+  const results = useMemo(() => filterLayerGroups(groups, term,
+    key => SUPPORTED_LANGUAGES.map(({ code }) => t(key, { lng: code }))), [groups, term, t])
 
   const opacityOf = useCallback(
     (l: PanelLayer<Id>) => available && !available.has(l.id) ? 0 : state.layers[l.id] ?? l.defaultOpacity,
@@ -272,16 +277,17 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
     [catalog, state.layers, state.inspectedLayer, onChange],
   )
 
-  /** Groups the user has folded or unfolded by hand. */
+  // A search temporarily opens matching groups without overwriting manual folds.
   const [folded, setFolded] = useState<Record<string, boolean>>({})
-  /** Groups with nothing visible start collapsed; the rest start open.  The
-   *  start state follows visibility until the user toggles a group, because a
-   *  group only appears once its data loads and would otherwise miss the
-   *  initial pass. */
-  const isCollapsed = useCallback(
-    (g: LayerGroup<Id>) => folded[g.id] ?? (!expandGroups && ![...g.radioMembers, ...g.toggleMembers].some((l) => opacityOf(l) > 0)),
-    [folded, expandGroups, opacityOf],
-  )
+  const [searchFolded, setSearchFolded] = useState<Record<string, boolean>>({})
+  const updateQuery = (value: string) => {
+    setQuery(value)
+    setSearchFolded({})
+  }
+  const clearSearch = () => {
+    updateQuery('')
+    searchInput.current?.focus()
+  }
 
   /** Select a base/thematic layer into its slot. */
   const selectSlotLayer = useCallback(
@@ -314,63 +320,74 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
     [state.layers, setLayerOpacity],
   )
 
-  const toggleCollapse = useCallback(
-    (g: LayerGroup<Id>) => setFolded((f) => ({ ...f, [g.id]: !isCollapsed(g) })),
-    [isCollapsed],
-  )
-
-  /** One-line summary for group headers (active main layer or 无). */
-  const radioSummary = (g: LayerGroup<Id>): string => {
-    const active = g.radioMembers.find((l) => opacityOf(l) > 0)
-    return active ? t(active.label) : t('panel.none')
-  }
-
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {mainControls}
-      {groups.map((g) => {
-        const open = !isCollapsed(g)
+      {diagnostics && reference.isError && (
+        <p role="status" className="text-xs text-amber-300">
+          {t('earthReferenceFailed')}{' '}
+          <button type="button" className="underline" onClick={() => void reference.refetch()}>{t('common:action.retry')}</button>
+        </p>
+      )}
+      <div className="sticky top-0 z-10 bg-space-panel pb-1">
+        <AtlasIcon name="search" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-[60%] text-space-muted" />
+        <input type="search" ref={searchInput} value={query} autoComplete="off"
+          aria-label={t('panel.search')} placeholder={t('panel.search')}
+          className="atlas-field w-full !pl-8 !pr-8 text-base lg:!min-h-8 lg:text-xs [&::-webkit-search-cancel-button]:hidden"
+          onChange={event => updateQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || !query || event.nativeEvent.isComposing) return
+            event.stopPropagation()
+            event.preventDefault()
+            clearSearch()
+          }} />
+        {query && <button type="button" onClick={clearSearch} aria-label={t('panel.clearSearch')}
+          className="absolute inset-y-0 right-0 mb-1 grid w-9 place-items-center rounded text-gray-400 hover:text-neon-cyan lg:w-8">
+          <AtlasIcon name="close" className="size-4" />
+        </button>}
+      </div>
+
+      {term && !results.length && (
+        <p role="status" className="py-2 text-sm text-gray-400">{t('panel.noMatches')}</p>
+      )}
+      {results.map(g => {
+        const members = [...g.radioMembers, ...g.toggleMembers]
+        const active = members.find(l => opacityOf(l) > 0)
+        const open = term ? !searchFolded[g.id] : !(folded[g.id] ?? (!expandGroups && !active))
+        const setCollapsed = term ? setSearchFolded : setFolded
         return (
           <section key={g.id}>
             <div className="flex items-center gap-1 select-none">
               <button
                 type="button"
-                onClick={() => toggleCollapse(g)}
+                data-tutorial-anchor={`layer-group-${g.id}`}
                 aria-expanded={open}
-                className="p-0.5 text-gray-500 hover:text-gray-300"
                 title={open ? t('panel.collapse') : t('panel.expand')}
+                onClick={() => setCollapsed(prev => ({ ...prev, [g.id]: open }))}
+                className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded text-left text-sm font-medium text-gray-200 hover:text-neon-cyan lg:min-h-6"
               >
                 <Chevron open={open} />
+                <span className="min-w-0 flex-1">{t(g.label)}</span>
+                {!open && active
+                  ? <span className="max-w-[45%] truncate text-[11px] text-neon-cyan">{t(active.label)}</span>
+                  : <span className="text-[11px] tabular-nums text-space-muted" aria-hidden="true">{members.length}</span>}
               </button>
-              <button
-                type="button"
-                data-tutorial-anchor={`layer-group-${g.id}`}
-                onClick={() => toggleCollapse(g)}
-                className="flex-1 text-left text-sm text-gray-300 hover:text-white"
-              >
-                {t(g.label)}
-              </button>
-              {groupCatalog === LAYER_GROUPS && g.radioMembers.length > 0 && g.radioMembers.every((l) => l.kind === 'thematic') && (
-                <a
-                  href={`/help#map-${g.id}`}
+              {groupCatalog === LAYER_GROUPS && (
+                <Link
+                  to={`/help#map-${g.id}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="p-0.5 text-gray-500 hover:text-neon-cyan"
+                  className="grid size-9 place-items-center rounded text-space-muted hover:text-neon-cyan lg:size-5"
                   title={t('panel.layerHelp', { label: t(g.label) })}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <HelpIcon />
-                </a>
-              )}
-              {g.radioMembers.length > 0 && (
-                <span className="text-[10px] text-gray-600 truncate max-w-[72px]">
-                  {radioSummary(g)}
-                </span>
+                </Link>
               )}
             </div>
 
             {open && (
-              <div className="mt-1.5 ml-[7px] pl-2.5 border-l border-gray-800 space-y-1.5">
+              <div className="mt-1 ml-[5px] space-y-1 border-l border-space-border pl-2">
                 {/* Radio rows (thematic slots). */}
                 {g.radioMembers.map((l) => {
                   const active = opacityOf(l) > 0
@@ -408,17 +425,15 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                           title={missing ? t('panel.layerUnavailable') : t(l.desc)}
                           aria-label={visible ? t('panel.hideLayer', { label: t(l.label) }) : t('panel.showLayer', { label: t(l.label) })}
                           aria-pressed={visible}
-                          className={`shrink-0 p-0.5 rounded transition-colors ${
+                          className={`inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded text-left text-xs transition-colors lg:min-h-5 [&>svg]:shrink-0 ${
                             visible
                               ? 'text-neon-cyan hover:text-white hover:bg-neon-cyan/20'
-                              : 'text-gray-600 hover:text-gray-400 hover:bg-gray-700/50'
+                              : 'text-gray-400 hover:text-white hover:bg-gray-700/50'
                           }`}
                         >
                           {visible ? <EyeOpen /> : <EyeClosed />}
+                          <span>{t(l.label)}</span>
                         </button>
-                        <span className={`${l.toggleOnly ? 'min-w-0' : 'shrink-0 whitespace-nowrap'} text-xs ${visible ? 'text-gray-300' : 'text-gray-500'}`}>
-                          {t(l.label)}
-                        </span>
                         {monthBadge(l, !visible)}
                         {!customControl && !l.toggleOnly && <>
                           <input
@@ -428,12 +443,12 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
                             value={pct}
                             disabled={missing}
                             onChange={(e) => setLayerOpacity(l.id, parseInt(e.target.value) / 100)}
-                            className="flex-1 min-w-0 h-1 accent-neon-cyan cursor-pointer"
+                            className="min-w-9 flex-1 h-1 accent-neon-cyan cursor-pointer"
                             title={t(l.desc)}
                             aria-label={t('panel.opacity', { label: t(l.label) })}
                           />
                           <span className={`shrink-0 w-8 text-right text-[10px] font-mono tabular-nums ${
-                            visible ? 'text-neon-cyan' : 'text-gray-600'
+                            visible ? 'text-neon-cyan' : 'text-gray-400'
                           }`}>{pct}%</span>
                         </>}
                       </div>

@@ -19,6 +19,15 @@
     "tools": "Tools",
     "explore": "Explorer"
   },
+  "webgl": {
+    "title": "This view requires WebGL 2",
+    "unsupported": "WebGL 2 is not available in this browser. Update your browser or try a browser or device that supports WebGL 2.",
+    "unavailable": "The browser could not start WebGL 2. Try closing other graphics-intensive tabs. If hardware acceleration is off, enable it and restart the browser.",
+    "advice": "You can still open the world overview, browse regional maps or read Help.",
+    "retry": "Check again",
+    "overview": "World overview",
+    "stillUnavailable": "WebGL 2 is still unavailable. Try a different browser or device."
+  },
   "context": {
     "label": "Current world and branch",
     "world": "World",
@@ -141,23 +150,23 @@
   "settings": {
     "nav": "Settings",
     "title": "Settings",
-    "subtitle": "Adjust map rendering, cross-scale wheel navigation, language, compute device notes, and developer options live.",
+    "subtitle": "Browse by category or search for a setting.",
     "search": {
       "label": "Search settings",
-      "placeholder": "Search setting names, descriptions, or keywords…",
+      "placeholder": "Search settings…",
       "clear": "Clear search",
-      "matchCount": "{{count}} matching settings",
+      "matchCount": "Matching settings · {{count}}",
       "empty": "No settings match. Try keywords such as GPU, coastline, language, lighting, or model cache."
     },
     "groups": {
       "general": {
         "title": "General & Language",
-        "desc": "Interface language and basic options.",
+        "desc": "Language and runtime environment.",
         "keywords": "general language interface Chinese English locale"
       },
       "display": {
         "title": "Map & Globe Display",
-        "desc": "2D map and 3D globe rendering, overlays, inspector details, and colours.",
+        "desc": "Coastlines, relief, particles, inspector and colours.",
         "keywords": "map globe display rendering layers colours coastlines hillshade particles inspector satellite biomes"
       },
       "navigation": {
@@ -167,13 +176,13 @@
       },
       "compute": {
         "title": "Compute & Storage",
-        "desc": "Compute devices, runtime environment, and browser model cache.",
+        "desc": "Compute devices, EPS initialization and browser model cache.",
         "keywords": "compute storage GPU CUDA browser local environment model cache space download"
       },
       "developer": {
         "title": "Development & Experiments",
-        "desc": "Developer mode, experimental features, and experimental initialization options.",
-        "keywords": "developer development experimental diagnostics GCM initialization strategy"
+        "desc": "Developer mode and experimental features.",
+        "keywords": "developer development experimental diagnostics"
       }
     },
     "models": {
@@ -195,7 +204,7 @@
       "clearFailed": "Deleting the model cache failed; please retry later."
     },
     "gcmInitialization": {
-      "label": "GCM initialization strategy",
+      "label": "EPS general circulation model (GCM) initialization",
       "fast": "Fast climate estimate",
       "fixed288": "Fixed 288 K",
       "help": "Applies to new runs. A fast climate estimate uses the planet's inputs, while the fixed temperature is useful for comparisons. Resumed runs keep their saved initialization."
@@ -247,7 +256,7 @@
       "exposureHint": "Brightens or darkens the whole explorer image without changing the physical sun direction, shadows, or ambient light."
     },
     "general": {
-      "title": "General & Language",
+      "title": "Interface language",
       "desc": "Choose the interface display language."
     },
     "zoom": {
@@ -283,10 +292,10 @@
     "paletteReset": "Reset",
     "paletteSaved": "Saved",
     "runtime": {
-      "title": "Running on",
-      "desc": "Whether this page is the static site or the API frontend connected to a local server.",
-      "static": "Static site (read-only published data and browser-local worlds)",
-      "api": "API frontend (connected to the local FastAPI server)"
+      "title": "Runtime",
+      "desc": "The static site runs in the browser. The local app connects to an API server.",
+      "static": "Static site · Runs in your browser",
+      "api": "Local app · FastAPI server"
     }
   }
 }

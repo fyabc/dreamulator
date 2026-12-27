@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useCallback } from 'react'
 import type { VoronoiCell } from '../../viewers/map/types'
-import { observedCurrentAt } from '../../viewers/map/spatialReference'
+import { earthReference } from '../../viewers/map/earthReference'
 
 type ProjectFn = (lon: number, lat: number) => ({
   x: number; y: number; edgeFade: number; zoomScale: number
@@ -47,7 +47,7 @@ export default function GlobeCurrentArrows({ projectRef, voronoiCells, currentOp
       let u = c.ocean_current_east_m_s; let v = c.ocean_current_north_m_s
       if (u == null || v == null) continue
       if (deviation) {
-        const [ocE, ocN] = observedCurrentAt(c.lat ?? 0, c.lon ?? 0)
+        const [ocE, ocN] = earthReference().observedCurrentAt(c.lat ?? 0, c.lon ?? 0)
         u -= ocE
         v -= ocN
       }

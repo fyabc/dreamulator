@@ -46,7 +46,7 @@ export function ComputeDeviceList<Id extends string>({ backends, active }: {
   active?: Id | null
 }) {
   return (
-    <ul className="mt-1 grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-1.5 gap-y-0.5">
+    <ul className="mt-1 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-1.5 gap-y-0.5">
       {backends.map((backend) => {
         const running = active === backend.id
         const state = running ? 'text-gray-200' : backend.unavailable ? 'text-gray-500' : 'text-gray-400'

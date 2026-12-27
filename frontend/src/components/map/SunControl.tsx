@@ -8,6 +8,7 @@
 
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 
 interface SunControlProps {
   sunLongitudeDeg: number
@@ -82,15 +83,15 @@ export default function SunControl({
           <SunIcon />
         </span>
         <span className="text-xs text-gray-400" title={t('sun.titleHint')}>{t('sun.title')}</span>
-        <a
-          href="/help#map-time"
+        <Link
+          to="/help#map-time"
           target="_blank"
           rel="noreferrer"
           className="p-0.5 text-gray-500 hover:text-neon-cyan"
           title={t('control.helpButton')}
         >
           <HelpIcon />
-        </a>
+        </Link>
         {hasToggle && (
           <button
             type="button"

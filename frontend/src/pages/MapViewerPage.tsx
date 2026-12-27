@@ -30,7 +30,7 @@ import { settlementRankForTier } from '../viewers/map/settlementLayer'
 import { useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
 import type { SettlementFunction, SettlementRecord } from '../api/settlements'
-import { inspectorDesktopPane, MapInspectorPane } from '../components/map/MapInspectorFields'
+import { GlobalMapInspector } from '../components/map/MapInspectorFields'
 import MapLegend from '../components/map/MapLegend'
 import ClimateLegend from '../components/map/ClimateLegend'
 import MapStatusBar from '../components/map/MapStatusBar'
@@ -134,13 +134,6 @@ export default function MapViewerPage() {
   useEffect(() => {
     if (!elevationReady) setPaintedDesktop(null)
   }, [elevationReady])
-  const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && elevationReady} clean={cleanMode} />
-  const {
-    leftPanelCollapsed,
-    setLeftPanelCollapsed,
-    rightPanelCollapsed,
-    setRightPanelCollapsed,
-  } = useMapPanelCollapse()
   // Stable empty set — clean mode suppresses hover/selection highlights without
   // changing cell-picking state underneath.
   const emptySelection = useMemo(() => new Set<number>(), [])
@@ -231,6 +224,12 @@ export default function MapViewerPage() {
   }
   const inspectionLayer = vs.activeColorMode
   const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
+  const { leftPanelCollapsed, setLeftPanelCollapsed, inspector, placeInspector } = useMapPanelCollapse(
+    selectedCells.size > 0 || Boolean(selectedSettlement), showTimeControl || Boolean(epsDemo || trial.ebm),
+  )
+  const showLayerButton = leftPanelCollapsed && !trial.parametersOpen
+  const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && elevationReady}
+    clean={cleanMode} layerButton={desktopLayout && showLayerButton} />
   const epsPoint = selectedCells.size === 1 ? selectedCellData : cursor
   const cellSettlement = inspectorCell ? settlementByCell.get(inspectorCell.id) ?? null : null
   const panelSettlement = selectedCells.size === 1 ? cellSettlement : hoveredSettlement ?? cellSettlement
@@ -512,11 +511,12 @@ export default function MapViewerPage() {
           )}
 
           {/* Center: map viewer */}
+          <div className="relative flex min-w-0 flex-1">
           <div className="relative flex-1 flex flex-col min-w-0">
             {desktopLayout && loading}
             {elevationReady && (
               <>
-                <div className="flex-1 min-h-0 relative">
+                <div onClickCapture={placeInspector} className="flex-1 min-h-0 relative">
                   {desktopLayout && <MapViewer
                     metadata={meta ?? null}
                     elevation={elevation}
@@ -576,10 +576,10 @@ export default function MapViewerPage() {
 
                   {!cleanMode && (
                     <MapPanelExpandButtons
-                      leftCollapsed={leftPanelCollapsed && !trial.parametersOpen}
-                      rightCollapsed={rightPanelCollapsed && !trial.climateLabOpen}
+                      leftCollapsed={showLayerButton}
+                      inspectorLabel rightCollapsed={inspector.layout === 'hidden' && !trial.climateLabOpen}
                       onExpandLeft={() => setLeftPanelCollapsed(false)}
-                      onExpandRight={() => setRightPanelCollapsed(false)}
+                      onExpandRight={inspector.pin}
                     />
                   )}
 
@@ -607,10 +607,8 @@ export default function MapViewerPage() {
           </div>
 
           {/* Right panel: cell inspector + minimap */}
-          {!cleanMode && !rightPanelCollapsed && (
-          <MapInspectorPane
-            header={<MapPanelHeader side="right" onCollapse={() => setRightPanelCollapsed(true)} />}
-            className={`${trial.climateLabOpen ? 'hidden' : 'flex'} ${inspectorDesktopPane}`} footer={elevation && (
+          {!cleanMode && desktopLayout && (
+          <GlobalMapInspector inspector={inspector} covered={trial.climateLabOpen} footer={elevation && (
               <div className="shrink-0 border-t border-space-border">
                 <div className="flex items-center justify-between gap-2 px-2">
                   <h3 className="text-xs font-semibold uppercase leading-none tracking-wide text-gray-500">
@@ -647,8 +645,9 @@ export default function MapViewerPage() {
                 {t('msg.escClearSelection')}
               </p>
             )}
-          </MapInspectorPane>
+          </GlobalMapInspector>
           )}
+          </div>
         </div>
 
 

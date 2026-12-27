@@ -29,33 +29,27 @@ function isRadioKind(kind: string): boolean {
   return kind === 'base' || kind === 'thematic'
 }
 
-/**
- * Initial layer state from the `?layer=<id>` URL param (shareable deep link /
- * automated reproduction): the named layer is switched on at its default
- * opacity, honouring the same slot semantics as a click in the panel
- * (selecting a base/thematic layer switches the default terrain base off).
- * Dev-only / experimental / monthly-only layers and earth-only layers on
- * non-earth worlds are ignored (fall back to defaults) — the param is a
- * one-shot nudge, never written back to the URL.
- */
 export function initialLayerState(layerParam: string | null, isEarth: boolean): LayerState {
-  const layers: LayerOpacities = { ...DEFAULT_LAYER_OPACITIES }
-  const entry = layerParam
-    ? LAYER_HELP.find(
-        (l) => l.id === layerParam &&
-          !l.devOnly && !l.experimentalOnly && !l.monthlyOnly && !l.epsOnly &&
-          (!l.earthOnly || isEarth),
-      )
-    : undefined
-  if (entry) {
-    layers[entry.id] = entry.defaultOpacity > 0 ? entry.defaultOpacity : entry.kind === 'base' ? 1 : 0.85
-    if (isRadioKind(entry.kind)) {
-      for (const other of LAYER_HELP) {
-        if (other.kind === entry.kind && other.id !== entry.id) layers[other.id] = 0
-      }
+  return applyLayerLink({ layers: { ...DEFAULT_LAYER_OPACITIES } }, layerParam, isEarth)
+}
+
+/** Follow a new deep link without resetting independent overlays or the current camera. */
+export function applyLayerLink(previous: LayerState, layerParam: string | null, isEarth: boolean): LayerState {
+  if (!layerParam || layerParam === activeMainLayerId(previous)) return previous
+  const entry = LAYER_HELP.find(
+    (l) => l.id === layerParam &&
+      !l.devOnly && !l.experimentalOnly && !l.monthlyOnly && !l.epsOnly &&
+      (!l.earthOnly || isEarth),
+  )
+  if (!entry) return previous
+  const layers = { ...previous.layers }
+  if (isRadioKind(entry.kind)) {
+    for (const other of LAYER_HELP) {
+      if (other.kind === entry.kind || (entry.kind === 'base' && other.kind === 'thematic')) layers[other.id] = 0
     }
   }
-  return withWindSpeedArrows({ layers: DEFAULT_LAYER_OPACITIES }, { layers })
+  layers[entry.id] = entry.defaultOpacity > 0 ? entry.defaultOpacity : entry.kind === 'base' ? 1 : 0.85
+  return withWindSpeedArrows(previous, { layers })
 }
 
 /** Selecting the wind-speed layer opts into arrows. Later toggles are independent. */

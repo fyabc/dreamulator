@@ -1,4 +1,5 @@
 {
+  "earthReferenceFailed": "Earth observations could not be loaded. Deviation layers are unavailable.",
   "migration": {
     "begin": "Start",
     "near": "Short",
@@ -83,6 +84,9 @@
     "tools": "Map tools",
     "layers": "Layers",
     "layerPanel": "Layers panel",
+    "metrics": "Metrics",
+    "pinInspector": "Pin metrics panel",
+    "autoInspector": "Restore automatic display",
     "inspectorPanel": "Metrics panel",
     "closeLayers": "Close layers",
     "body": "Body",
@@ -276,7 +280,7 @@
     "loading": "Loading...",
     "noWorldOrPlanet": "No world or planet selected",
     "noWorld": "No world selected",
-    "hoverPrompt": "Move the mouse to inspect cell info"
+    "hoverPrompt": "Hover for coordinates, double-click for details"
   },
   "field": {
     "longitude": "Lon:",
@@ -779,7 +783,9 @@
   "panel": {
     "mapField": "Layer variable",
     "layerUnavailable": "This layer is not present in the current data.",
-    "none": "None",
+    "search": "Find layers",
+    "clearSearch": "Clear layer search",
+    "noMatches": "No matching layers.",
     "collapse": "Collapse",
     "expand": "Expand",
     "layerHelp": "{{label}} layer help",
@@ -1586,9 +1592,9 @@
     }
   },
   "city": {
+    "recipe": "{{id}} · {{style}} · seed {{seed}}",
     "cityLayerActive": "City blocks · view plan",
     "title": "City blocks",
-    "subtitle": "City plan city-plan-v1",
     "view2d": "Plan",
     "webglRequired": "The city plan requires WebGL 2. Use a browser with WebGL 2 and enable hardware acceleration.",
     "contextLost": "The graphics context was lost. Waiting for the browser to restore it.",
@@ -1598,9 +1604,21 @@
     "chooseCity": "Choose a city",
     "loading": "Loading city plan…",
     "invalid": "City plan not found",
-    "missingTitle": "No city block plan generated yet",
-    "missingHint": "No city plan is available for this settlement on the web. Planning requires 30 m terrain and drainage validated together. The --local-preview option creates a local draft that the web viewer skips.",
+    "backToWorld": "Back to world overview",
+    "loadingCatalog": "Loading city plans…",
+    "emptyTitle": "No city plans in this world yet",
+    "missingTitle": "No city plan found for settlement {{key}}",
+    "missingHint": "City plans require jointly validated 30 m terrain and drainage data. Local previews do not appear in the web viewer.",
+    "staticHint": "Only plans published with a world appear here. Worlds created in the browser do not yet generate city plans.",
+    "otherHint": "Choose another city with an available plan below.",
+    "listedHint": "This city is listed, but the plan file is missing. Retry to reload the list and the plan.",
+    "planError": "Could not load the plan for settlement {{key}}",
+    "retryHint": "Check your connection and try again.",
     "catalogError": "Could not load the city plan catalog",
+    "tools": "Tools",
+    "statistics": "City statistics",
+    "planTools": "Layers and city details",
+    "cityTools": "City details and explorer",
     "resetView": "Reset view",
     "layers": "Layers",
     "layer": {

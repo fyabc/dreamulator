@@ -7,6 +7,7 @@ import {
 } from '../../viewers/map/regionWindow'
 import type { LonLat } from '../../viewers/map/utils/mapCoords'
 import type { GlobeScale } from '../../viewers/map/utils/globeScale'
+import AtlasIcon from '../AtlasIcon'
 import MapHelpLink from './MapHelpLink'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 
@@ -80,7 +81,10 @@ export default function RegionWindowPanel({
           onClick={() => setExpanded((open) => {
             if (!open) tutorialMilestone({ type: 'regionOpened', world })
             return !open
-          })}>{t('regionWindow.title')}</button>
+          })}>
+          <AtlasIcon name="frame" className="atlas-region-icon hidden size-4" />
+          <span>{t('regionWindow.title')}</span>
+        </button>
         {expanded && <div id={formId} className="atlas-region-window absolute inset-x-0 top-full z-10 max-h-[55dvh] space-y-2 overflow-y-auto overscroll-contain border border-space-border bg-space-panel p-3 shadow-lg lg:left-auto lg:mt-2 lg:w-[28rem] lg:rounded-lg">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-gray-200">{window ? t('regionWindow.summary', { ...window, spanKmY: window.spanKmY ?? window.spanKm }) : t('regionWindow.title')}</span>

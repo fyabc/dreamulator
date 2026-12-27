@@ -35,6 +35,7 @@ const dictionary: Record<string, string> = {
   'settings.compute.desc': '地形细化显卡。',
   'settings.models.title': '地形模型缓存',
   'settings.models.desc': '浏览器模型缓存。',
+  'settings.gcmInitialization.label': 'EPS 大气环流模型（GCM）初始化策略',
   'settings.groups.developer.title': '开发与实验',
   'settings.groups.developer.desc': '开发者选项。',
   'settings.groups.developer.keywords': '开发 实验 developer',
@@ -68,7 +69,10 @@ describe('settings search', () => {
   })
 
   it('hides conditional settings and groups when they are unavailable', () => {
-    const available = new Set([...allItems].filter(id => id !== 'developerMode' && id !== 'gcmInitialization'))
+    const available = new Set([...allItems].filter(id => id !== 'developerMode'))
+    const eps = filterSettings('EPS', translate, available)
+    expect([...eps.visibleGroups]).toEqual(['compute'])
+    expect([...eps.visibleItems]).toEqual(['gcmInitialization'])
     const result = filterSettings('开发者模式', translate, available)
     expect(result.visibleGroups.size).toBe(0)
   })
@@ -77,6 +81,14 @@ describe('settings search', () => {
     const result = filterSettings('静态站点', translate, allItems)
     expect([...result.visibleGroups]).toEqual(['general'])
     expect([...result.visibleItems]).toEqual(['runtime'])
+  })
+
+  it('matches model acronyms without matching the end of English words', () => {
+    const en = (key: string) => key === 'settings.compute.help'
+      ? 'An outdated driver keeps the browser from offering that GPU.'
+      : translate(key)
+    expect([...filterSettings('eps', en, allItems).visibleItems]).toEqual(['gcmInitialization'])
+    expect(filterSettings('keeps', en, allItems).visibleItems.has('computeDevices')).toBe(true)
   })
 
   it('reports no matches with an empty result', () => {

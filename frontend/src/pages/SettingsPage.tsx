@@ -5,8 +5,8 @@
  *   1. 常规与语言 — interface language and basic options.
  *   2. 地图与球面显示 — 2D map / 3D globe rendering, overlays, inspector details, colours.
  *   3. 视图与导航 — cross-scale wheel transitions and explorer lighting.
- *   4. 计算与存储 — compute devices, runtime environment and browser model cache.
- *   5. 开发与实验 — developer mode, experimental features and experimental initialization.
+ *   4. 计算与存储 — compute devices, EPS initialization and browser model cache.
+ *   5. 开发与实验 — developer mode and experimental features.
  *
  * Every new setting belongs to exactly one of these groups; add it inside that
  * group here and register its search keys (and any extra keywords) in
@@ -16,16 +16,16 @@
  * compact map-side settings drawer.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePaletteStore, tripleToHex } from '../stores/paletteStore'
+import AtlasIcon, { type AtlasIconName } from '../components/AtlasIcon'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import ComputeDeviceSettings from '../components/compute/ComputeDeviceSettings'
 import TerrainModelCacheSettings from '../components/compute/TerrainModelCacheSettings'
 import { experimentalFeaturesAvailable, isStaticMode } from '../api/mode'
 import { developerModeAvailable, useDeveloperMode, useDevModeStore } from '../stores/devModeStore'
 import { useExperimentalStore } from '../stores/experimentalStore'
-import { useSettingsDrawerStore } from '../stores/settingsDrawerStore'
 import {
   isStellarZoomTarget,
   useCrossScaleZoomStore,
@@ -50,9 +50,13 @@ const ZOOM_ITEMS: { key: CrossScaleZoomKey; labelKey: string }[] = [
   { key: 'exploreToStellar', labelKey: 'settings.zoom.exploreToStellar' },
 ]
 
+const GROUP_ICONS: Record<SettingsGroupId, AtlasIconName> = {
+  general: 'globe', display: 'layers', navigation: 'compass', compute: 'cube', developer: 'sliders',
+}
+
 const INSPECTOR_IDS = inspectorDetailKeys.map((detail) => `inspector-${detail}`)
 
-export function SettingsContent({ compact = false }: { compact?: boolean }) {
+export function SettingsContent({ compact = false, showCompute = false }: { compact?: boolean; showCompute?: boolean }) {
   const paletteTables = usePaletteStore(st => st.tables)
   const setBiome = usePaletteStore(st => st.setBiome)
   const savePalette = usePaletteStore(st => st.save)
@@ -82,31 +86,29 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const setExposure = useExploreLightingSettings((s) => s.setExposure)
   const resetLighting = useExploreLightingSettings((s) => s.resetDefaults)
 
-  const gcmAvailable = import.meta.env.VITE_OUR_WEB_EPS_PREVIEW === '1'
   const [query, setQuery] = useState('')
+  const results = useRef<HTMLDivElement>(null)
+  const [foldedMatches, setFoldedMatches] = useState<SettingsGroupId[]>([])
+  const updateSearch = (value: string) => {
+    setQuery(value)
+    setFoldedMatches([])
+    results.current?.scrollTo(0, 0)
+  }
   const [openGroups, setOpenGroups] = useState<Record<SettingsGroupId, boolean>>(
-    () => Object.fromEntries(SETTINGS_GROUPS.map((group) => [group.id, group.defaultOpen])) as Record<SettingsGroupId, boolean>,
+    () => Object.fromEntries(SETTINGS_GROUPS.map(group => [
+      group.id, group.defaultOpen || (group.id === 'compute' && showCompute),
+    ])) as Record<SettingsGroupId, boolean>,
   )
-  const drawerSection = useSettingsDrawerStore((s) => s.section)
-  const drawerGroup: SettingsGroupId | null =
-    drawerSection === 'compute' || drawerSection === 'models' ? 'compute' : null
-  useEffect(() => {
-    if (!drawerGroup) return
-    setOpenGroups((prev) => (prev[drawerGroup] ? prev : { ...prev, [drawerGroup]: true }))
-    setQuery('')
-  }, [drawerSection, drawerGroup])
-
   const availableItems = useMemo(() => {
     const ids = new Set<string>()
     for (const group of SETTINGS_GROUPS) {
       for (const item of group.items) {
-        if (item.id === 'gcmInitialization' && !gcmAvailable) continue
         if (item.id === 'developerMode' && !developerModeAvailable) continue
         ids.add(item.id)
       }
     }
     return ids
-  }, [gcmAvailable])
+  }, [])
 
   const paletteNames = Object.keys(paletteTables.reflectance)
     .map((name) => t(`map:biome.${name}`, name))
@@ -118,72 +120,85 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
   const searching = query.trim().length > 0
   const itemHidden = (id: string) => searching && !search.visibleItems.has(id)
   const item = (id: string, content: ReactNode, className?: string) => (
-    <div key={id} data-settings-item={id} hidden={itemHidden(id)} className={className}>
+    itemHidden(id) ? null : <div key={id} data-settings-item={id} className={className}>
       {content}
     </div>
   )
   const clearSearch = () => {
-    setQuery('')
+    updateSearch('')
     searchRef.current?.focus()
   }
 
-  const card = compact
-    ? 'rounded-lg border border-space-border bg-space-bg/60 p-4 space-y-3'
-    : 'rounded-xl border border-space-border bg-space-panel p-5 space-y-4'
-
-  return (
-    <div className={compact ? 'space-y-4' : 'space-y-6'}>
-      <div className="space-y-2">
-        <label htmlFor={searchId} className="sr-only">{t('settings.search.label')}</label>
-        <div className="relative">
-          <input
-            ref={searchRef}
-            id={searchId}
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('settings.search.placeholder')}
-            aria-label={t('settings.search.label')}
-            data-testid="settings-search"
-            className="w-full rounded-lg border border-space-border bg-space-panel px-3 py-2 pr-9 text-sm text-gray-100
-              placeholder:text-gray-500 focus-visible:outline focus-visible:outline-neon-cyan"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={clearSearch}
-              aria-label={t('settings.search.clear')}
-              title={t('settings.search.clear')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:text-gray-100"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-        {searching && (
-          <p role="status" className="text-xs text-gray-400">
-            {search.visibleGroups.size === 0
-              ? t('settings.search.empty')
-              : t('settings.search.matchCount', { count: search.visibleItems.size })}
-          </p>
+  const searchBar = (
+    <div className={compact ? 'px-4 pb-3 pt-2' : 'px-1 pb-4'}>
+      <label htmlFor={searchId} className="sr-only">{t('settings.search.label')}</label>
+      <div className="relative">
+        <AtlasIcon name="search" className="pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 text-space-muted" />
+        <input
+          ref={searchRef}
+          id={searchId}
+          type="search"
+          value={query}
+          onChange={(event) => updateSearch(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              clearSearch()
+            }
+          }}
+          placeholder={t('settings.search.placeholder')}
+          aria-label={t('settings.search.label')}
+          data-testid="settings-search"
+          className="atlas-field min-h-11 w-full bg-space-panel pl-10 pr-11 text-base placeholder:text-space-muted md:min-h-11 md:text-sm [&::-webkit-search-cancel-button]:hidden"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={clearSearch}
+            aria-label={t('settings.search.clear')}
+            title={t('settings.search.clear')}
+            className="absolute inset-y-0 right-0 grid size-11 place-items-center rounded-lg text-space-muted hover:text-neon-cyan"
+          >
+            <AtlasIcon name="close" className="size-5" />
+          </button>
         )}
       </div>
+      {searching && (
+        <p role="status" className="mt-2 text-sm text-space-muted">
+          {search.visibleGroups.size === 0
+            ? t('settings.search.empty')
+            : t('settings.search.matchCount', { count: search.visibleItems.size })}
+        </p>
+      )}
+    </div>
+  )
 
+  const groups = (
+    <div ref={results} className={`space-y-3 overflow-y-auto overscroll-contain pb-6 ${compact ? 'px-4' : 'px-1'}`}>
       {SETTINGS_GROUPS.map((group) => {
         if (!search.visibleGroups.has(group.id)) return null
-        const open = searching || openGroups[group.id] || drawerGroup === group.id
+        const open = searching ? !foldedMatches.includes(group.id) : openGroups[group.id]
+        const toggle = () => {
+          if (searching) {
+            setFoldedMatches(prev => open ? [...prev, group.id] : prev.filter(id => id !== group.id))
+          } else {
+            setOpenGroups(prev => ({ ...prev, [group.id]: !open }))
+          }
+        }
         const groupContent = () => {
           if (group.id === 'general') {
             return (
               <>
                 {item('language', (
-                  <div className="max-w-xs"><LanguageSwitcher /></div>
+                  <label className="flex items-center justify-between gap-3 text-sm">
+                    {t('settings.general.title')}
+                    <LanguageSwitcher />
+                  </label>
                 ))}
                 {item('runtime', (
-                  <div className="space-y-1 text-sm text-gray-200">
-                    <p className="font-medium">{t('settings.runtime.title')}</p>
-                    <p className="text-gray-300">{t(isStaticMode() ? 'settings.runtime.static' : 'settings.runtime.api')}</p>
-                    <p className="text-xs text-gray-400">{t('settings.runtime.desc')}</p>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+                    <span>{t('settings.runtime.title')}</span>
+                    <span className="text-space-muted">{t(isStaticMode() ? 'settings.runtime.static' : 'settings.runtime.api')}</span>
                   </div>
                 ))}
               </>
@@ -260,20 +275,20 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
                   <div className="space-y-3 border-t border-space-border pt-4">
                     <h3 className="text-sm font-semibold text-gray-200">{t('settings.paletteTitle')}</h3>
                     <p className="text-xs text-gray-400">{t('settings.paletteHint')}</p>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2">
                       {Object.keys(paletteTables.reflectance).map(name => (
-                        <label key={name} className="flex items-center gap-2 text-xs text-gray-300">
+                        <label key={name} className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-gray-300">
                           <input
                             type="color"
                             value={tripleToHex(paletteTables.reflectance[name])}
                             onChange={(e) => setBiome(name, e.target.value)}
-                            className="h-6 w-8 cursor-pointer rounded border border-space-border bg-transparent"
+                            className="h-8 w-9 shrink-0 cursor-pointer rounded border border-space-border bg-transparent"
                           />
-                          <span className="truncate">{t(`map:biome.${name}`, name)}</span>
+                          <span className="break-words">{t(`map:biome.${name}`, name)}</span>
                         </label>
                       ))}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button type="button" onClick={savePalette}
                         className="rounded border border-neon-cyan/60 bg-neon-cyan/15 px-2.5 py-1 text-xs text-neon-cyan disabled:opacity-50">
                         {t('settings.paletteSave')}
@@ -315,8 +330,7 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
                           onChange={(e) => {
                             if (isStellarZoomTarget(e.target.value)) zoomStore.setStellarZoomTarget(e.target.value)
                           }}
-                          className="w-full rounded border border-space-border bg-space-bg px-2.5 py-1.5 text-sm text-gray-200
-                            focus-visible:outline focus-visible:outline-neon-cyan"
+                          className="atlas-field w-full"
                         >
                           <option value="explore">{t('settings.zoom.stellarTargetExplore')}</option>
                           <option value="globe">{t('settings.zoom.stellarTargetGlobe')}</option>
@@ -398,28 +412,27 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
             return (
               <>
                 {item('computeDevices', <ComputeDeviceSettings card="space-y-3" />)}
+                {item('gcmInitialization', (
+                  <div className="space-y-2">
+                    <label className="block max-w-sm space-y-2">
+                      <span className="block text-sm font-medium text-gray-100">{t('settings.gcmInitialization.label')}</span>
+                      <select value={gcmStrategy} aria-describedby={gcmStrategyHelp} onChange={(event) => {
+                        const strategy = event.target.value
+                        if (isGcmInitializationStrategy(strategy)) setGcmStrategy(strategy)
+                      }} className="atlas-field w-full">
+                        <option value="fast">{t('settings.gcmInitialization.fast')}</option>
+                        <option value="fixed288">{t('settings.gcmInitialization.fixed288')}</option>
+                      </select>
+                    </label>
+                    <p id={gcmStrategyHelp} className="text-xs text-gray-400">{t('settings.gcmInitialization.help')}</p>
+                  </div>
+                ))}
                 {item('modelCache', <TerrainModelCacheSettings card="space-y-3" />)}
               </>
             )
           }
           return (
             <>
-              {gcmAvailable && item('gcmInitialization', (
-                <div className="space-y-2">
-                  <label className="block max-w-sm space-y-2">
-                    <span className="block text-sm font-medium text-gray-100">{t('settings.gcmInitialization.label')}</span>
-                    <select value={gcmStrategy} aria-describedby={gcmStrategyHelp} onChange={(event) => {
-                      const strategy = event.target.value
-                      if (isGcmInitializationStrategy(strategy)) setGcmStrategy(strategy)
-                    }} className="w-full rounded border border-space-border bg-space-bg px-2.5 py-1.5 text-sm text-gray-200
-                      focus-visible:outline focus-visible:outline-neon-cyan">
-                      <option value="fast">{t('settings.gcmInitialization.fast')}</option>
-                      <option value="fixed288">{t('settings.gcmInitialization.fixed288')}</option>
-                    </select>
-                  </label>
-                  <p id={gcmStrategyHelp} className="text-xs text-gray-400">{t('settings.gcmInitialization.help')}</p>
-                </div>
-              ))}
               {developerModeAvailable && (
                 item('developerMode', (
                   <div className="space-y-3">
@@ -461,36 +474,40 @@ export function SettingsContent({ compact = false }: { compact?: boolean }) {
         }
 
         return (
-          <section key={group.id} data-settings-group={group.id} data-settings-keywords={t(group.keywordsKey)} className={card}>
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpenGroups(prev => ({ ...prev, [group.id]: !open }))}
-              className="flex w-full items-start justify-between gap-4 text-left"
-            >
-              <span className="min-w-0">
-                <span className="block text-base font-medium text-gray-100">{t(group.titleKey)}</span>
-                <span className="mt-0.5 block text-xs text-gray-400">{t(group.descKey)}</span>
+          <section key={group.id} data-settings-group={group.id} data-settings-keywords={t(group.keywordsKey)}
+            className={`rounded-xl border bg-space-panel ${open ? 'border-neon-cyan/30' : 'border-space-border'}`}>
+            <button type="button" aria-expanded={open} onClick={toggle}
+              className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-space-surface sm:p-4">
+              <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${open ? 'bg-space-active text-neon-cyan' : 'bg-space-surface text-space-muted'}`}>
+                <AtlasIcon name={GROUP_ICONS[group.id]} className="size-5" />
               </span>
-              <span aria-hidden className={`mt-0.5 shrink-0 text-xs text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{t(group.titleKey)}</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-space-muted">{t(group.descKey)}</span>
+              </span>
+              <AtlasIcon name="chevronDown" className={`size-4 text-space-muted motion-safe:transition-transform ${open ? 'rotate-180' : ''}`} />
             </button>
-            <div hidden={!open} data-settings-group-content={group.id}>
-              {groupContent()}
-            </div>
+            {open && (
+              <div data-settings-group-content={group.id} className="mx-3 space-y-4 border-t border-space-border py-4 sm:mx-4">
+                {groupContent()}
+              </div>
+            )}
           </section>
         )
       })}
     </div>
   )
+
+  return <div className="atlas-settings flex min-h-0 flex-1 flex-col">{searchBar}{groups}</div>
 }
 
 export default function SettingsPage() {
   const { t } = useTranslation('common')
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
-      <header className="border-b border-space-border pb-4">
-        <h1 className="text-2xl font-semibold text-gray-100">{t('settings.title')}</h1>
-        <p className="mt-1 text-sm text-gray-400">{t('settings.subtitle')}</p>
+    <div className="mx-auto flex h-full max-w-3xl flex-col px-3 pt-4 sm:px-6 sm:pt-7">
+      <header className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1">
+        <h1 className="atlas-page-title">{t('settings.title')}</h1>
+        <p className="text-sm text-space-muted">{t('settings.subtitle')}</p>
       </header>
       <SettingsContent />
     </div>

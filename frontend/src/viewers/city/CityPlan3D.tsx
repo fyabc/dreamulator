@@ -123,8 +123,23 @@ function canopyGeometry(batch: Canopy[], poses: CityBuildingPose[], centerX: num
   return geometry
 }
 
-export default function CityPlan3D({ plan, className }: { plan: CityPlan; className?: string }) {
+export default function CityPlan3D({ plan, className, resetToken = 0 }: {
+  plan: CityPlan
+  className?: string
+  resetToken?: number
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const orbitRef = useRef<OrbitControls | null>(null)
+
+  useEffect(() => {
+    const controls = orbitRef.current
+    if (!controls) return
+    // Discard residual pan/rotation before restoring the saved camera and target.
+    controls.enableDamping = false
+    controls.update()
+    controls.reset()
+    controls.enableDamping = true
+  }, [resetToken])
 
   useEffect(() => {
     const container = containerRef.current
@@ -159,6 +174,8 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
     controls.minDistance = Math.max(15, Math.min(span * 0.04, 50))
     controls.maxDistance = span * 3.5
     controls.update()
+    controls.saveState()
+    orbitRef.current = controls
 
     const hemi = new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.1)
     scene.add(hemi)
@@ -268,6 +285,7 @@ export default function CityPlan3D({ plan, className }: { plan: CityPlan; classN
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
+      orbitRef.current = null
       controls.dispose()
       depth.dispose()
       awning.dispose()

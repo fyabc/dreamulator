@@ -1,6 +1,9 @@
-import { lazy, Suspense } from 'react'
-import { HashRouter, BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom'
+import { lazy, Suspense, useEffect } from 'react'
+import { HashRouter, BrowserRouter, Routes, Route, Navigate, useMatch, useParams, useSearchParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { warmMapTerrain } from './viewers/map/mapStartup'
 import Layout from './components/Layout'
+import WebGLView from './components/WebGLView'
 import { isStaticMode } from './api/mode'
 import { developerModeAvailable, DeveloperModeOverride, useDeveloperMode } from './stores/devModeStore'
 import { readRegionWindow, REGION_WINDOW_PARAM } from './viewers/map/regionWindow'
@@ -13,9 +16,11 @@ const EpsPreviewPage = import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREV
 const HomePage = lazy(() => import('./pages/HomePage'))
 const WorldList = lazy(() => import('./pages/WorldList'))
 const WorldDetail = lazy(() => import('./pages/WorldDetail'))
-const MapViewerPage = lazy(() => import('./pages/MapViewerPage'))
+const loadMap = () => import('./pages/MapViewerPage')
+const MapViewerPage = lazy(loadMap)
 const StellarSystemViewerPage = lazy(() => import('./pages/StellarSystemViewerPage'))
-const GlobeViewerPage = lazy(() => import('./pages/GlobeViewerPage'))
+const loadGlobe = () => import('./pages/GlobeViewerPage')
+const GlobeViewerPage = lazy(loadGlobe)
 const SkyViewerPage = lazy(() => import('./pages/SkyViewerPage'))
 const CivMapEditorPage = lazy(() => import('./pages/CivMapEditorPage'))
 const PackViewerPage = lazy(() => import('./pages/PackViewerPage'))
@@ -33,11 +38,25 @@ function TerrainDiagnosticsRoute() {
   return enabled ? <TerrainDiagnosticsPage /> : <Navigate to="/settings" replace />
 }
 
-const PageFallback = () => (
-  <div className="flex items-center justify-center min-h-[60vh]">
-    <div className="animate-spin h-8 w-8 border-4 border-blue-400 border-t-transparent rounded-full" />
-  </div>
-)
+function PageFallback() {
+  const client = useQueryClient()
+  const { worldName, view, planetId } = useMatch('/worlds/:worldName/:view/:planetId?')?.params ?? {}
+  const [search] = useSearchParams()
+  useEffect(() => {
+    if (!worldName || (view !== 'map' && view !== 'globe') || typeof WebGL2RenderingContext === 'undefined') return
+    const controller = new AbortController()
+    // The viewer owns error reporting and retry once its module has loaded.
+    void (view === 'map' ? loadMap() : loadGlobe()).catch(() => {})
+    void warmMapTerrain(client, worldName, planetId, search, controller.signal).catch(() => {})
+    return () => controller.abort()
+  }, [client, worldName, view, planetId, search])
+
+  return (
+    <div className="flex items-center justify-center min-h-[60vh]">
+      <div className="animate-spin h-8 w-8 border-4 border-blue-400 border-t-transparent rounded-full" />
+    </div>
+  )
+}
 
 /** Old /local3d deep links convert to the continuous explore camera state. */
 function LegacyLocal3DLink() {
@@ -89,13 +108,13 @@ function App() {
             </>}
             <Route element={<MapWorkbenchRoute />}>
               <Route path="worlds/:worldName" element={<WorldDetail />} />
-              <Route path="worlds/:worldName/map" element={<MapViewerPage />} />
-              <Route path="worlds/:worldName/map/:planetId" element={<MapViewerPage />} />
-              <Route path="worlds/:worldName/globe/:planetId?" element={<GlobeViewerPage />} />
-              <Route path="worlds/:worldName/viewer3d" element={<StellarSystemViewerPage />} />
+              <Route path="worlds/:worldName/map" element={<WebGLView view="map"><MapViewerPage /></WebGLView>} />
+              <Route path="worlds/:worldName/map/:planetId" element={<WebGLView view="map"><MapViewerPage /></WebGLView>} />
+              <Route path="worlds/:worldName/globe/:planetId?" element={<WebGLView view="map"><GlobeViewerPage /></WebGLView>} />
+              <Route path="worlds/:worldName/viewer3d" element={<WebGLView view="viewer3d"><StellarSystemViewerPage /></WebGLView>} />
               <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
               <Route path="packs" element={<PackViewerPage />} />
-              <Route path="worlds/:worldName/explore/:planetId?" element={<ExplorePage />} />
+              <Route path="worlds/:worldName/explore/:planetId?" element={<WebGLView view="explore"><ExplorePage /></WebGLView>} />
               <Route path="worlds/:worldName/city" element={<CityViewerPage />} />
               <Route path="worlds/:worldName/city/:settlementKey" element={<CityViewerPage />} />
               <Route path="local3d" element={<LegacyLocal3DLink />} />
@@ -107,7 +126,7 @@ function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
           {EpsPreviewPage && !staticMode && <Route element={<DeveloperModeOverride.Provider value><Layout /></DeveloperModeOverride.Provider>}>
-            <Route path="/dev/eps" element={<EpsPreviewPage />} />
+            <Route path="/dev/eps" element={<WebGLView view="playground"><EpsPreviewPage /></WebGLView>} />
           </Route>}
           {/* Full-page workspaces (no Layout wrapper) */}
           <Route path="worlds/:worldName/civmap" element={<CivMapEditorPage />} />

@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { WorldLoadingLabel, WorldPlaceholder } from './WorldLoading'
 import AtlasIcon from '../AtlasIcon'
 import star from '../../assets/stellar.webp'
 
@@ -84,7 +85,14 @@ export default function WorldSummary({ metadata, title, seed, system, loading, o
           <dt>{t('detail.dreamulatorVersion')}</dt><dd>{metadata.dreamulator_version}</dd>
         </div>}
       </dl>}
-      {loading && !metadata && <p role="status" className="text-sm text-space-muted">{t('status.loading')}</p>}
+      {loading && !metadata && <>
+        <WorldLoadingLabel>{t('library.loadingOverview')}</WorldLoadingLabel>
+        <WorldPlaceholder className="h-4 w-5/6" />
+        <WorldPlaceholder className="h-4 w-3/5" />
+        <div aria-hidden="true" className="overview-facts">
+          {[0, 1, 2].map(index => <WorldPlaceholder key={index} className="h-10 w-1/5" />)}
+        </div>
+      </>}
     </section>
     {hasSystem ? <button type="button" onClick={openAstronomy} className="overview-system" title={t('tab.astronomy')}>
       <StellarArtwork system={system} />

@@ -229,7 +229,10 @@ export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
   const segment = 'min-h-9 rounded px-2 text-xs focus-visible:outline focus-visible:outline-neon-cyan lg:text-sm'
   const active = 'bg-space-surface font-semibold text-gray-100 ring-1 ring-inset ring-neon-cyan/30'
   const idle = 'text-gray-300 hover:bg-space-surface disabled:opacity-40 disabled:hover:bg-transparent'
-  return <div className="inline-flex min-w-0 shrink-0 flex-wrap items-center gap-1.5">
+  const monthOptions = modelMonths.map(month => (
+    <option key={month} value={month} disabled={!trial.hasDataAt(month)}>{t('epsPreview.calendarMonth', { month })}</option>
+  ))
+  return <div className="atlas-eps-controls inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
     <MapFieldSelect value={selected} options={options} ariaLabel={t('epsPreview.world.mapField')} onChange={value => {
       if (isSeasonalClimateLayer(value)) {
         trial.setLayers(withClimateVariable(trial.layers, value))
@@ -239,9 +242,18 @@ export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
       }
     }} />
     {levels > 1 && <select aria-label={t('epsPreview.diagnostics.level')}
-      className={`${segment} border border-space-border bg-space-bg text-gray-200`}
+      className={`atlas-eps-level ${segment} border border-space-border bg-space-bg text-gray-200`}
       value={trial.diagnosticLevel} onChange={event => trial.setDiagnosticLevel(Number(event.target.value))}>
       {SIGMA_CENTERS.map((sigma, index) => <option key={sigma} value={index + 1}>σ {sigma.toFixed(2)}</option>)}
+    </select>}
+    {!seasonal && <select className={`atlas-eps-period ${segment} border border-space-border bg-space-bg text-gray-200`}
+      aria-label={t('epsPreview.timeView')} value={trial.selection} onChange={event => {
+        const value = event.target.value
+        trial.selectPeriod(value === 'current' || value === 'annual' ? value : Number(value))
+      }}>
+      <option value="current" disabled={!currentAvailable}>{t('epsPreview.current')}</option>
+      <optgroup label={t('epsPreview.monthly')} disabled={!monthsAvailable}>{monthOptions}</optgroup>
+      <option value="annual" disabled={!annualAvailable}>{t('epsPreview.annual')}</option>
     </select>}
     {!seasonal && <div role="group" aria-label={t('epsPreview.timeView')}
       className="inline-flex shrink-0 items-center gap-0.5 rounded border border-space-border bg-space-bg p-0.5">
@@ -256,9 +268,7 @@ export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
         onChange={event => trial.selectPeriod(Number(event.target.value))}
         className={`${segment} min-w-0 max-w-36 ${showMonth ? active : `bg-space-bg ${idle}`}`}>
         <option value="" hidden disabled>{t('epsPreview.monthly')}</option>
-        {modelMonths.map(month => (
-          <option key={month} value={month} disabled={!trial.hasDataAt(month)}>{t('epsPreview.calendarMonth', { month })}</option>
-        ))}
+        {monthOptions}
       </select>
       <button type="button" aria-pressed={trial.period === 'annual'} disabled={!annualAvailable}
         title={t(annualAvailable ? 'epsPreview.annual' : 'epsPreview.firstAnnualMean')}

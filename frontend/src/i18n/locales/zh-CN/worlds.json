@@ -1,5 +1,8 @@
 {
   "library": {
+    "loadingList": "正在读取世界列表…",
+    "loadingMap": "正在查找地图…",
+    "loadingOverview": "正在读取世界信息…",
     "all": "全部世界",
     "search": "搜索名称或 ID",
     "noMatch": "没有找到匹配的世界。",
