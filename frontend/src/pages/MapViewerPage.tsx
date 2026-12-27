@@ -14,6 +14,7 @@ import useIsDesktop from '../hooks/useIsDesktop'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import ImportElevationButton from '../components/map/ImportElevationButton'
+import MapExportButton from '../components/map/MapExportButton'
 import LayerSourceSelect from '../components/map/LayerSourceSelect'
 import { useLayerSource } from '../hooks/useLayerSource'
 import GeographyRasterButton from '../components/map/GeographyRasterButton'
@@ -328,6 +329,9 @@ export default function MapViewerPage() {
           if (trialOpen) trial.closePanels()
           setLeftPanelOpen(open => !open)
         }}>
+        {selectedPlanet && worldName && !emptyMap &&
+          <MapExportButton key={JSON.stringify([worldName, selectedPlanet, selectedBranch])} world={worldName} vs={vs}
+            trial={Boolean(epsDemo || trial.ebm || searchParams.has('climateResult'))} />}
         {selectedPlanet && (
           <ImportElevationButton
             worldName={worldName!}

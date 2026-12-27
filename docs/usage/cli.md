@@ -386,6 +386,7 @@ dreamulator guard archive demo --limit 20
 | 命令 | 对象 | 用途 |
 |---|---|---|
 | `map layers` | 整颗星球 | 按模型网格和共用色标导出彩色 PNG |
+| `map layer-catalog` | 整颗星球 | 列出网页和命令行支持的图层、单位、绘制方式和海陆范围。 |
 | `map globe` | 整颗星球 | 太空俯瞰镜头：地表与云纹理、双层云、大气和圆盘静帧 |
 | `map plates` | 整颗星球 | 从全球 2:1 高程图推断板块边界与板块分区 |
 | `region prepare` | 全球细化仓库 | 从权威真值高程与月度气候生成五图块全球条件场。 |
@@ -599,7 +600,7 @@ $joined = uv run dreamulator region hydrology-join terra17 --revision $rev --pai
 命令行把模型网格中的图层按同一经纬度范围导出为彩色 PNG。多张图使用相同的输出尺寸时，可以在绘图软件中叠放。命令和网页共用 `palettes.json` 色标。网页平滑图还会按地表高程和周围网格重新采样，因此不能保证与导出图逐像素相同。
 
 ```bash
-dreamulator map layers demo                                # 全部 5 层，分辨率取 map.yaml
+dreamulator map layers demo                                # 默认 5 张图，分辨率取 map.yaml
 dreamulator map layers demo --layers terrain,koppen        # 指定图层（逗号分隔）
 dreamulator map layers demo --grid 4096x2048               # 指定输出分辨率 WxH
 dreamulator map layers demo -l terrain --graticule 30      # 叠加经纬网（每 30° 标注，默认不叠加）
@@ -609,6 +610,21 @@ dreamulator map layers demo -l koppen,temperature --mesh <其他网格>    # 渲
 dreamulator map layers demo -l temperature_diff,koppen_agreement \
     --mesh <网格A> --compare-mesh <网格B>                                  # 差值图层：A − B
 ```
+
+要在网页和命令行之间复用设置，先用 `map layer-catalog` 查看两端支持的图层。下面的例子导出地形和年均温。将 ZIP 解压后，在同一世界、分支和天体的[地图导出面板](map-workflow.md#把全球图层带到绘图软件)载入 `manifest.json`。反向操作时，把网页保存的设置文件作为 `--request` 的输入。
+
+```bash
+dreamulator map layer-catalog
+dreamulator map layers demo -l terrain,temperature --grid 1024x512 --zip -o exports/maps
+dreamulator map layers demo --request exports/maps/manifest.json -o exports/replay
+dreamulator map layers demo --request exports/web.json --use-local-render --zip -o exports/redraw
+```
+
+`--zip` 把 PNG 和清单打包为 `layers.zip`。`--manifest` 将清单与 PNG 分开写入目录。`--request` 接受设置 JSON 或解压后的清单，默认分开输出。输入文件提供图层、尺寸和经纬网间距，这三项不能再从命令行指定。分支须用 `--branch` 显式匹配。比较网格等本机文件仍要手动指定路径。
+
+这三个选项使用宽高比 2∶1、最高 8192 × 4096 像素的全球图幅，在像素中心采样。普通 PNG 命令沿用西经 180° 起列、首尾两行为两极的网格。需要与网页叠图时，请选择上述新选项并使用网页支持的尺寸。
+
+两端都能导出地形、年均温、年降水量和农业适宜度。命令行按模型网格绘制，温度与降水只覆盖陆地。网页读取高程栅格、平滑连续变量，并对陆地温度做高程订正。导入网页设置时需用 `--use-local-render` 确认这些差异。命令行遇到逐月设置或仅网页支持的图层会拒绝整个请求。
 
 | 图层 | 类型 | 字段 | 说明 |
 |------|------|------|------|

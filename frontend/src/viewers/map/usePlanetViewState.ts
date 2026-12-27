@@ -156,6 +156,7 @@ export interface PlanetViewState {
   elevationDims: { w: number; h: number }
   /** Original elevation PNG used for calculations that need its exact samples. */
   elevationBlob?: Blob
+  nativeTerrain: import('./rasterDomain').ClimateRasterTerrain | null
   /** The client surface composer can serve the satellite layer (mesh + truth). */
   satelliteAvailable: boolean
   /** Data behind the terrain and land/sea bakes (raster or mesh). */
@@ -867,7 +868,7 @@ export function usePlanetViewState(
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
     platesError, platePoles, showPlateMotion, setShowPlateMotion,
-    elevation, elevationDims, elevationBlob, satelliteAvailable,
+    elevation, elevationDims, elevationBlob, nativeTerrain: native, satelliteAvailable,
     terrainSource, baseSource, baseSourceOptions, setBaseSource,
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,
     truthPending: truthWanted && truthLoading, truthFailed: truthWanted && truthError,

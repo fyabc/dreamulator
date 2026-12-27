@@ -18,6 +18,7 @@
     "paths": {
       "@/*": ["./src/*"],
       "@dreamulator/palettes": ["../src/dreamulator/map/palettes.json"],
+      "@dreamulator/layer-export": ["../src/dreamulator/map/layer_export.json"],
       "@dreamulator/parameters": ["../src/dreamulator/parameter_registry.json"]
     }
   },

@@ -393,14 +393,14 @@
     {
       "id": "map-image-export",
       "name": "带走全球彩色图与区域高程",
-      "static": "可下载有数据的区域高程。全球彩色图没有同等的网页导出入口。",
-      "api": "区域高程可下载。全球彩色图需用命令行。",
-      "cli": "map layers 可批量导出同尺寸全球彩色 PNG。",
-      "notes": "区域高程 PNG 或 TIFF 存储海拔。全球图命令按模型网格和共用色标制图，不包含网页平滑重采样、地图控件和当前叠图。",
+      "static": "平面与球面地图可在浏览器内导出全球 PNG 或多图 ZIP，可保存和载入图层设置。高程文件可单独下载。",
+      "api": "本机网页使用同一套导出工具，也能下载有数据的区域高程。",
+      "cli": "map layer-catalog 列出图层能力。map layers 可读写设置和清单，导出独立 PNG 或 ZIP。",
+      "notes": "地形、年均温、年降水量和农业适宜度可跨端复用设置。网页最高支持 4096 像素宽。网页与命令行按不同方式绘制，切换前需确认。区域高程 PNG 或 TIFF 存储海拔。",
       "ui": ["map2d", "map3d", "region", "cli"],
-      "files": ["src/dreamulator/cli_export.py", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts"],
-      "static_evidence": ["frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts"],
-      "tests": ["frontend/src/viewers/packs/elevationRaster.test.ts", "frontend/src/viewers/map/climateDownscale.test.ts"]
+      "files": ["src/dreamulator/cli_export.py", "src/dreamulator/map/layer_export.json", "src/dreamulator/map/layer_contract.py", "src/dreamulator/map/export.py", "frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/viewers/map/mapExport.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts"],
+      "static_evidence": ["frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts"],
+      "tests": ["tests/test_map/test_layer_export.py", "frontend/src/viewers/map/mapExport.test.ts", "frontend/src/viewers/packs/elevationRaster.test.ts", "frontend/src/viewers/map/climateDownscale.test.ts"]
     },
     {
       "id": "migration",

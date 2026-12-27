@@ -61,6 +61,8 @@ def export_cell_index_grid(
     width: int = 4096,
     height: int = 2048,
     tree: cKDTree | None = None,
+    *,
+    pixel_centers: bool = False,
 ) -> np.ndarray:
     """Map each equirectangular pixel to the index of its nearest CVT cell.
 
@@ -72,8 +74,15 @@ def export_cell_index_grid(
         tree = build_export_tree(mesh)
 
     # Bound memory at high resolutions while retaining the same raster coordinates.
-    lat, _ = make_equirect_grid(1, height)
-    _, lon = make_equirect_grid(width, 1)
+    if pixel_centers:
+        from .layer_contract import grid_metadata
+
+        grid = grid_metadata(width, height)["pixel_center_deg"]
+        lat = np.radians(grid["y0"] + np.arange(height)[:, None] * grid["dy"])
+        lon = np.radians(grid["x0"] + np.arange(width)[None, :] * grid["dx"])
+    else:
+        lat, _ = make_equirect_grid(1, height)
+        _, lon = make_equirect_grid(width, 1)
     cos_lon, sin_lon = np.cos(lon), np.sin(lon)
     index_grid = np.empty((height, width), dtype=np.intp)
     rows_per_query = max(1, 262_144 // width)
@@ -279,7 +288,7 @@ def save_rgba_png(rgba: np.ndarray, path: Path) -> None:
     Image.fromarray(rgba, "RGBA").save(str(path))
 
 
-def draw_graticule(rgba: np.ndarray, step_deg: float) -> np.ndarray:
+def draw_graticule(rgba: np.ndarray, step_deg: float, *, pixel_centers: bool = False) -> np.ndarray:
     """Overlay a labelled longitude/latitude graticule on an equirectangular RGBA image.
 
     Lines every ``step_deg`` degrees in translucent white, the equator and prime meridian
@@ -314,7 +323,7 @@ def draw_graticule(rgba: np.ndarray, step_deg: float) -> np.ndarray:
         lat = k * step_deg
         if abs(lat) >= 90.0:
             continue
-        y = (90.0 - lat) / 180.0 * (h - 1)
+        y = (90.0 - lat) / 180.0 * (h if pixel_centers else h - 1)
         major = abs(lat) < 1e-9
         draw.line([(0, y), (w, y)], fill=bold if major else thin, width=2 if major else 1)
         hemi = "N" if lat > 0 else "S" if lat < 0 else ""
@@ -363,6 +372,7 @@ def render_plate_motion_layer(
     radius_km: float,
     *,
     step: int = 96,
+    pixel_centers: bool = False,
     max_arrow_px: float = 24.0,
     speed_max_cm_yr: float | None = None,
     background: tuple[int, int, int, int] = (0, 0, 0, 255),
@@ -389,8 +399,9 @@ def render_plate_motion_layer(
         speed_max_cm_yr = float(np.percentile(speed[speed > 0], 95)) if (speed > 0).any() else 1.0
     speed_max_cm_yr = max(speed_max_cm_yr, 1e-6)
 
-    # latitude per row (row 0 = +90°), for east compression + pole guard
-    lat_grid = np.radians(np.linspace(90.0, -90.0, height))
+    # Latitude per row for east compression and the pole guard.
+    offset = 90 / height if pixel_centers else 0.0
+    lat_grid = np.radians(np.linspace(90.0 - offset, -90.0 + offset, height))
     cos_lat = np.cos(lat_grid)
 
     img = Image.new("RGBA", (width, height), background)

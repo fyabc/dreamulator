@@ -1,15 +1,23 @@
 """Unit tests for the headless colour layer renderers (map/export.py)."""
 
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
 import numpy as np
+import pytest
 from PIL import Image
+from typer.testing import CliRunner
 
 from dreamulator.map.export import (
     export_cell_index_grid,
     render_categorical_layer,
     render_continuous_layer,
     render_terrain_layer,
+    save_cvt_mesh,
     save_rgba_png,
 )
+from dreamulator.map.layer_contract import CATALOG, grid_metadata, read_request
 from dreamulator.map.models import CVTMesh, VoronoiCell
 from dreamulator.map.palettes import (
     build_adaptive_terrain_lut,
@@ -47,6 +55,70 @@ def _mesh() -> CVTMesh:
 # A synthetic pixel→cell index map so colour mapping is tested deterministically
 # without depending on KD-tree geometry: pixel (r, c) → cell (r * 2 + c).
 _INDICES = np.array([[0, 1], [2, 3]])
+_SAMPLE = Path(__file__).with_name("layer_request.json")
+
+
+def test_pixel_center_grid():
+    grid = grid_metadata(360, 180)
+    assert grid["pixel_center_deg"] == {"x0": -179.5, "y0": 89.5, "dx": 1, "dy": -1}
+    indices = export_cell_index_grid(_mesh(), 4, 2, pixel_centers=True)
+    np.testing.assert_array_equal(indices, [[0, 1, 2, 3], [0, 1, 2, 3]])
+
+
+def test_web_request_round_trip(tmp_path, monkeypatch):
+    from dreamulator.cli_export import map_app
+
+    monkeypatch.setenv("DREAMULATOR_DATA_DIR", str(tmp_path))
+    mesh = tmp_path / "example/maps/planet1/mesh/cvt_mesh.msgpack.gz"
+    save_cvt_mesh(mesh, _mesh())
+    runner = CliRunner()
+    assert json.loads(runner.invoke(map_app, ["layer-catalog"]).stdout) == CATALOG
+    args = ["layers", "example", "-o", str(tmp_path)]
+    legacy = runner.invoke(map_app, [*args, "--planet", "planet1", "--grid", "12x5"])
+    assert legacy.exit_code == 0, legacy.output
+    assert not (tmp_path / "manifest.json").exists()
+    assert sorted(p.stem for p in tmp_path.glob("*.png")) == sorted(CATALOG["cli_default"])
+    with Image.open(tmp_path / "terrain.png") as image:
+        assert image.size == (12, 5)
+    web = [*args, "--request", str(_SAMPLE)]
+    assert runner.invoke(map_app, web).exit_code == 2
+    assert runner.invoke(map_app, [*web, "--grid", "2x1"]).exit_code == 2
+    assert runner.invoke(map_app, [*web, "-b", "other"]).exit_code == 2
+    result = runner.invoke(map_app, [*web, "--use-local-render", "--zip"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    manifest = tmp_path / "settings.json"
+    with ZipFile(tmp_path / "layers.zip") as archive:
+        manifest.write_bytes(archive.read("manifest.json"))
+        doc = json.loads(manifest.read_bytes())
+        assert doc["schema"] == "map-layers-v1"
+        assert doc["request"] == read_request(_SAMPLE).native().model_dump(by_alias=True)
+        assert [item["id"] for item in doc["layers"]] == ["temperature", "terrain"]
+        assert doc["layers"][0]["mask"] == "land"
+        assert read_request(manifest).native() == read_request(manifest)
+        result = runner.invoke(map_app, [*args, "--request", str(manifest)])
+        assert result.exit_code == 0, result.output
+        for item in doc["layers"]:
+            assert archive.read(item["file"]) == (tmp_path / item["file"]).read_bytes()
+        assert (tmp_path / "manifest.json").read_bytes() == manifest.read_bytes()
+
+
+def test_invalid_web_request(tmp_path):
+    target = tmp_path / "layers.json"
+    sample = json.loads(_SAMPLE.read_bytes())
+    first = sample["layers"][0]
+    for overrides in (
+        {"schema": "unknown"},
+        {"width": 4096},
+        {"path": "out"},
+        {"layers": [first, first]},
+        {"layers": [{**first, "render": "unknown"}]},
+        {"layers": [{**first, "month": 7}]},
+        {"layers": [{**first, "id": "npp"}]},
+        {"registration": "edge"},
+    ):
+        target.write_text(json.dumps({**sample, **overrides}), encoding="utf-8")
+        with pytest.raises(ValueError):
+            read_request(target)
 
 
 def test_render_categorical_koppen():

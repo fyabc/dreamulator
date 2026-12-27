@@ -133,7 +133,7 @@ function bakeRasterTerrain(inp: TerrainJob): { terrain: Uint8Array; landsea: Uin
 }
 
 /** Trace the dry side of the shore. Longitude wraps, latitude stops at the poles. */
-function traceShore(land: Uint8Array, width: number, height: number, coast: Uint8Array, channel: 0 | 3) {
+export function traceShore(land: Uint8Array, width: number, height: number, coast: Uint8Array, channel: 0 | 3) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x

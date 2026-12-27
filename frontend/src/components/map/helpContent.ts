@@ -379,6 +379,7 @@ export interface ControlHelpEntry {
 }
 
 export const CONTROL_HELP: ControlHelpEntry[] = [
+  { action: 'help:control.mapExport.action', description: 'help:control.mapExport.description' },
   { action: 'help:control.layerSearch.action', description: 'help:control.layerSearch.description' },
   { action: 'help:control.drag.action', description: 'help:control.drag.description' },
   { action: 'help:control.rightDrag.action', description: 'help:control.rightDrag.description' },

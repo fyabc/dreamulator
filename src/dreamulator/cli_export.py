@@ -13,11 +13,13 @@ Usage:
 from __future__ import annotations
 
 import functools
+import json
 import math
 import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
+from zipfile import ZipFile
 
 import numpy as np
 import typer
@@ -43,6 +45,18 @@ from dreamulator.map.export import (
     render_terrain_layer,
     render_value_layer,
     save_rgba_png,
+)
+from dreamulator.map.layer_contract import (
+    CATALOG,
+    CLI_LAYERS,
+    LAYERS,
+    LayerChoice,
+    LayerRequest,
+    cli_manifest,
+    read_request,
+)
+from dreamulator.map.layer_contract import (
+    DIFF_LAYERS as _DIFF_LAYERS,
 )
 from dreamulator.map.manager import MapManager
 from dreamulator.map.palettes import (
@@ -77,23 +91,6 @@ export_app = typer.Typer(
 )
 console = Console()
 
-_VALID_LAYERS = frozenset(
-    {
-        "terrain",
-        "koppen",
-        "biome",
-        "agriculture",
-        "habitability",
-        "plate_motion",
-        "temperature",
-        "precipitation",
-        "pressure",
-        "slp",
-    }
-)
-#: Layers comparing --mesh (or the world mesh) against --compare-mesh.
-_DIFF_LAYERS = frozenset({"temperature_diff", "precipitation_diff", "koppen_agreement", "slp_diff"})
-
 #: Köppen agreement colours: same class / same main group / different group.
 _KOPPEN_AGREEMENT_COLORS = {"same": (46, 160, 67), "group": (234, 179, 8), "differ": (220, 38, 38)}
 
@@ -114,6 +111,8 @@ def _render_layer(
     sea_level: float,
     omega_by_plate: dict[str, tuple[np.ndarray, float]] | None = None,
     radius_km: float = 6371.0,
+    *,
+    pixel_centers: bool = False,
 ) -> np.ndarray:
     if name == "terrain":
         lut = build_adaptive_terrain_lut(elev_min, elev_max, sea_level)
@@ -147,8 +146,10 @@ def _render_layer(
     if name == "plate_motion":
         if omega_by_plate is None:
             raise ValueError("plate_motion layer requires loaded plate Euler poles")
-        return render_plate_motion_layer(mesh, indices, omega_by_plate, radius_km)
-    # Climate layers: same ranges and land masks as frontend layerBakes.ts.
+        return render_plate_motion_layer(
+            mesh, indices, omega_by_plate, radius_km, pixel_centers=pixel_centers
+        )
+    # The CLI mesh renderer masks ocean for both annual fields.
     if name == "temperature":  # fixed −40…+40 °C, land only
         return render_continuous_layer(
             mesh,
@@ -282,15 +283,20 @@ def _render_diff_layer(
     raise ValueError(f"Unknown diff layer: {name}")
 
 
+@map_app.command("layer-catalog")
+def layer_catalog() -> None:
+    """List layer IDs, rendering modes and supported clients as JSON."""
+    typer.echo(json.dumps(CATALOG, ensure_ascii=False, indent=2))
+
+
 def export_layers(
     world: str = typer.Argument(help="World name"),
-    layers: str = typer.Option(
-        "terrain,koppen,biome,agriculture,habitability",
+    layers: str | None = typer.Option(
+        None,
         "--layers",
         "-l",
-        help="Comma-separated layer names: terrain,koppen,biome,agriculture,habitability,"
-        "plate_motion,temperature,precipitation,pressure; with --compare-mesh also "
-        "temperature_diff,precipitation_diff,koppen_agreement",
+        help="Comma-separated layer names (see map layer-catalog). Default: "
+        + ",".join(CATALOG["cli_default"]),
     ),
     mesh_path: Path | None = typer.Option(
         None,
@@ -314,24 +320,66 @@ def export_layers(
     branch: str | None = typer.Option(None, "--branch", "-b", help="Branch name"),
     output: Path = typer.Option(Path("export/"), "--output", "-o", help="Output directory"),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
-    graticule: float = typer.Option(
-        0.0,
+    graticule: float | None = typer.Option(
+        None,
         "--graticule",
-        help="Draw a labelled lon/lat graticule every N degrees (e.g. 30); 0 = none, which "
-        "keeps byte-parity with the frontend",
+        help="Draw a labelled graticule every N degrees (default: off).",
+    ),
+    manifest: bool = typer.Option(
+        False, "--manifest", help="Use pixel centers and write manifest.json alongside the PNGs."
+    ),
+    archive: bool = typer.Option(
+        False, "--zip", help="Write pixel-centered PNGs and manifest.json in layers.zip."
+    ),
+    request: Path | None = typer.Option(
+        None,
+        "--request",
+        help="Read a layer request or extracted manifest.json. Implies --manifest.",
+    ),
+    use_local_render: bool = typer.Option(
+        False, "--use-local-render", help="Allow the CLI renderer when importing browser settings."
     ),
 ) -> None:
-    """Headlessly bake map layers to colour PNGs (frontend palette, byte-parity)."""
+    """Render global map layers from the model mesh."""
     _set_data_dir(data_dir)
-
+    portable = manifest or archive or request is not None
+    if use_local_render and request is None:
+        raise typer.BadParameter("--use-local-render requires --request")
+    if request is not None:
+        if layers is not None or grid is not None or graticule is not None:
+            raise typer.BadParameter("--request supplies --layers, --grid and --graticule")
+        try:
+            recipe = read_request(request)
+        except (OSError, ValueError) as exc:
+            raise typer.BadParameter(str(exc), param_hint="--request") from exc
+        if recipe.world != world or recipe.branch != branch or (planet and recipe.planet != planet):
+            raise typer.BadParameter("Match the request's world, --planet and --branch")
+        local = recipe.native()
+        if local != recipe:
+            if not use_local_render:
+                raise typer.BadParameter(
+                    "Different renderer or mask. Use --use-local-render to allow mesh rendering."
+                )
+            console.print(
+                "[yellow]Using CLI mesh colours and masks for the imported selection.[/yellow]"
+            )
+        planet = recipe.planet
+        if not planet or planet in (".", "..") or any(c in planet for c in "/\\:\0"):
+            raise typer.BadParameter("Invalid planet ID")
+        layers = ",".join(item.id for item in local.layers)
+        grid = f"{local.width}x{local.height}"
+        graticule = local.graticule_deg
+    if layers is None:
+        layers = ",".join(CATALOG["cli_default"])
+    graticule = graticule or 0.0
     requested = [name.strip() for name in layers.split(",") if name.strip()]
     if not requested:
         console.print("[red]No layers requested.[/red]")
         raise typer.Exit(code=2) from None
-    invalid = [name for name in requested if name not in _VALID_LAYERS | _DIFF_LAYERS]
+    invalid = [name for name in requested if name not in CLI_LAYERS]
     if invalid:
         console.print(f"[red]Unknown layer(s): {', '.join(invalid)}[/red]")
-        console.print(f"  Valid layers: {', '.join(sorted(_VALID_LAYERS | _DIFF_LAYERS))}")
+        console.print(f"  Valid layers: {', '.join(sorted(CLI_LAYERS))}")
         raise typer.Exit(code=2) from None
     if any(name in _DIFF_LAYERS for name in requested) and compare_mesh is None:
         console.print("[red]*_diff / koppen_agreement layers need --compare-mesh.[/red]")
@@ -374,6 +422,29 @@ def export_layers(
             console.print(f"[red]Invalid --grid '{grid}' (expected WxH, e.g. 4096x2048)[/red]")
             raise typer.Exit(code=2) from None
 
+    if min(width, height) <= 0:
+        raise typer.BadParameter("Both grid dimensions must be positive")
+    if portable:
+        try:
+            recipe = LayerRequest(
+                schema=CATALOG["request_schema"],
+                world=world,
+                branch=branch,
+                planet=planet_id,
+                projection=CATALOG["projection"],
+                registration=CATALOG["registration"],
+                width=width,
+                height=height,
+                graticule_deg=graticule,
+                layers=[
+                    LayerChoice(id=name, render=LAYERS[name]["cli"]["render"], month=None)
+                    for name in requested
+                ],
+            )
+            recipe.check()
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+
     from dreamulator.map.export import load_cvt_mesh_model
 
     if mesh_path is not None:
@@ -395,15 +466,13 @@ def export_layers(
         f"Baking {len(requested)} layer(s) for {world}/{planet_id} "
         f"({width}×{height}, {mesh.num_cells:,} cells)…"
     )
-    indices = export_cell_index_grid(mesh, width, height)
+    indices = export_cell_index_grid(mesh, width, height, pixel_centers=portable)
     output.mkdir(parents=True, exist_ok=True)
 
-    radius_km = 6371.0
+    metadata = mm.find_map_artifact(planet_id, "map_yaml")
+    radius_km = read_radius_km(metadata.parent) if metadata else 6371.0
     omega_by_plate: dict[str, tuple[np.ndarray, float]] | None = None
     if "plate_motion" in requested:
-        metadata = mm.find_map_artifact(planet_id, "map_yaml")
-        if metadata is not None:
-            radius_km = read_radius_km(metadata.parent)
         plates = mm.get_plates(planet_id)
         if not plates:
             console.print("[red]plate_motion requires a map with tectonic plates.[/red]")
@@ -423,23 +492,65 @@ def export_layers(
     table.add_column("File", style="green")
     table.add_column("Size", style="dim")
 
-    for name in requested:
-        start = time.perf_counter()
+    def render(name: str) -> np.ndarray:
         if name in _DIFF_LAYERS:
             assert ref_mesh is not None
             rgba = _render_diff_layer(name, mesh, ref_mesh, indices, sea_level)
         else:
             rgba = _render_layer(
-                name, mesh, indices, elev_min, elev_max, sea_level, omega_by_plate, radius_km
+                name,
+                mesh,
+                indices,
+                elev_min,
+                elev_max,
+                sea_level,
+                omega_by_plate,
+                radius_km,
+                pixel_centers=portable,
             )
         if graticule > 0.0:
-            rgba = draw_graticule(rgba, graticule)
-        path = output / f"{name}.png"
-        save_rgba_png(rgba, path)
-        elapsed = time.perf_counter() - start
-        size_kb = path.stat().st_size / 1024
-        table.add_row(name, str(path), f"{size_kb:.0f} KB · {elapsed:.1f}s")
+            rgba = draw_graticule(rgba, graticule, pixel_centers=portable)
+        return rgba
 
+    if portable:
+        description = cli_manifest(
+            recipe,
+            radius_km=radius_km,
+            mesh=mesh_file,
+            compare=compare_mesh,
+            elevation=mm.find_map_artifact(planet_id, "exchange_png")
+            if mesh_path is None
+            else None,
+            cells=mesh.num_cells,
+            sea_level=sea_level,
+            elev_min=elev_min,
+            elev_max=elev_max,
+        )
+        document = json.dumps(description, ensure_ascii=False, indent=2, allow_nan=False)
+    if archive:
+        from PIL import Image
+
+        with ZipFile(output / "layers.zip", "w") as package:
+            for name in requested:
+                start = time.perf_counter()
+                filename = f"{name}.png"
+                with package.open(filename, "w") as stream:
+                    Image.fromarray(render(name)).save(stream, format="PNG")
+                size_kb = package.getinfo(filename).file_size / 1024
+                table.add_row(
+                    name, filename, f"{size_kb:.0f} KB · {time.perf_counter() - start:.1f}s"
+                )
+            package.writestr("manifest.json", document.encode("utf-8"))
+        console.print(f"Saved {output / 'layers.zip'}")
+    else:
+        for name in requested:
+            start = time.perf_counter()
+            path = output / f"{name}.png"
+            save_rgba_png(render(name), path)
+            size_kb = path.stat().st_size / 1024
+            table.add_row(name, str(path), f"{size_kb:.0f} KB · {time.perf_counter() - start:.1f}s")
+        if portable:
+            (output / "manifest.json").write_text(document, encoding="utf-8", newline="\n")
     console.print(table)
 
 

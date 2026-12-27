@@ -1,0 +1,46 @@
+{
+  "schema": "map-layers-v1",
+  "request_schema": "map-layer-request-v1",
+  "projection": "equirectangular",
+  "registration": "pixel-center",
+  "bounds_deg": {"west": -180, "east": 180, "north": 90, "south": -90},
+  "web_widths": [1024, 2048, 4096],
+  "cli_default": ["terrain", "koppen", "biome", "agriculture", "habitability"],
+  "layers": {
+    "terrain": {
+      "unit": "m", "palette": "adaptive-terrain",
+      "web": {"render": "elevation-raster", "mask": "global"},
+      "cli": {"render": "mesh", "mask": "global"}
+    },
+    "landsea": {"unit": null, "web": {"render": "elevation-raster", "mask": "above-sea"}},
+    "coast": {"unit": null, "web": {"render": "elevation-raster", "mask": "land-edge"}},
+    "satellite": {"unit": null, "web": {"render": "satellite-composite", "mask": "global"}},
+    "temperature": {
+      "unit": "°C", "palette": "temperature", "monthly": true,
+      "web": {"render": "smooth", "mask": "valid", "correction": "elevation-lapse"},
+      "cli": {"render": "mesh", "mask": "land", "correction": "none"}
+    },
+    "precipitation": {
+      "unit": "mm", "palette": "precip", "monthly": true,
+      "web": {"render": "smooth", "mask": "valid"},
+      "cli": {"render": "mesh", "mask": "land"}
+    },
+    "npp": {"unit": "gC/m²/yr", "web": {"render": "smooth", "mask": "land"}},
+    "agriculture": {
+      "unit": "score", "palette": "agriculture",
+      "web": {"render": "smooth", "mask": "land"},
+      "cli": {"render": "mesh", "mask": "land"}
+    },
+    "settlements": {"unit": null, "web": {"render": "settlement-markers", "mask": "points"}},
+    "koppen": {"unit": null, "palette": "koppen", "cli": {"render": "mesh", "mask": "valid"}},
+    "biome": {"unit": null, "palette": "whittaker", "cli": {"render": "mesh", "mask": "valid"}},
+    "habitability": {"unit": "score", "palette": "habitability", "cli": {"render": "mesh", "mask": "land"}},
+    "plate_motion": {"unit": "cm/yr", "cli": {"render": "plate-motion", "mask": "valid"}},
+    "pressure": {"unit": "hPa", "cli": {"render": "mesh", "mask": "reliable"}},
+    "slp": {"unit": "hPa", "cli": {"render": "zonal-departure", "mask": "reliable"}},
+    "temperature_diff": {"unit": "K", "cli": {"render": "compare-mesh", "mask": "valid"}},
+    "precipitation_diff": {"unit": "mm", "cli": {"render": "compare-mesh", "mask": "land"}},
+    "koppen_agreement": {"unit": null, "cli": {"render": "compare-mesh", "mask": "land"}},
+    "slp_diff": {"unit": "hPa", "cli": {"render": "compare-mesh", "mask": "reliable"}}
+  }
+}

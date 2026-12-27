@@ -1,0 +1,15 @@
+{
+  "schema": "map-layer-request-v1",
+  "world": "example",
+  "planet": "planet1",
+  "branch": null,
+  "projection": "equirectangular",
+  "registration": "pixel-center",
+  "width": 1024,
+  "height": 512,
+  "graticule_deg": 0,
+  "layers": [
+    {"id": "temperature", "render": "smooth", "month": null},
+    {"id": "terrain", "render": "elevation-raster", "month": null}
+  ]
+}

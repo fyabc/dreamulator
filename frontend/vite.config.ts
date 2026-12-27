@@ -152,6 +152,7 @@ export default defineConfig(({ mode, isPreview }) => {
         '@': path.resolve(__dirname, './src'),
         // Single-source colour palette shared with the Python backend.
         '@dreamulator/palettes': path.resolve(__dirname, '../src/dreamulator/map/palettes.json'),
+        '@dreamulator/layer-export': path.resolve(__dirname, '../src/dreamulator/map/layer_export.json'),
         // Single-source parameter registry (see parameter_registry.py).
         '@dreamulator/parameters': path.resolve(
           __dirname,
@@ -168,6 +169,9 @@ export default defineConfig(({ mode, isPreview }) => {
       outDir: env.VITE_STATIC_MODE === 'true' ? 'dist-static' : 'dist',
     },
     optimizeDeps: {
+      // The ZIP writer is imported only inside the export worker. Discovering
+      // it on first use would reload the dev page in the middle of a download.
+      include: ['fflate'],
       esbuildOptions: {
         target: 'es2022',
       },

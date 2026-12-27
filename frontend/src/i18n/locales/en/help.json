@@ -169,6 +169,10 @@
     }
   },
   "control": {
+    "mapExport": {
+      "action": "Export map",
+      "description": "Open Map tools at the top right of either global view and choose Export map. Select one layer for a global PNG or several for a ZIP with one aligned PNG per layer and a manifest.json file. Extract the archive and stack the images at their original positions. Save the settings or load settings or a manifest from the browser or CLI to redraw the layers using current map data. Download the elevation PNG separately at native size. For a world backup, use world management."
+    },
     "layerSearch": {
       "action": "Find layers",
       "description": "Search the global or regional layer panel by layer or group name in English or Chinese. Try “climate wind” to find wind layers in Climate, or type NPP or Koppen. Searching only filters the list. Clear the search to see all layers again. Your layer choices and opacity settings stay in effect."
