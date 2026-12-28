@@ -1,5 +1,8 @@
 {
   "desk": {
+    "flightEdge": "Terrain transition · no local water",
+    "flightFailed": "Region unavailable · View sources",
+    "widthEstimate": "Est. width {{width}} m",
     "title": "Regional map",
     "source": "Current map",
     "refine": "Refine",

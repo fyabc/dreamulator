@@ -43,6 +43,7 @@ export interface MapMetadata {
   koppen?: KoppenProduct
   browser_heightmap?: true
   region_sheets?: boolean
+  flight_sheets?: boolean
   native_refinement?: { revision: string; tiles: { '90m': number; '30m': number } }
   elevation_import?: {
     source_resolution: number[]

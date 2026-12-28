@@ -7,6 +7,7 @@ it('clips the crossing reach and discards outside flow and regime when cropping'
   const sheet: Sheet = {
     frame,
     spacing: 1000,
+    widths: [54, 9],
     sea: 0,
     mask: new Uint8Array(36),
     raster: { width: 6, height: 6, values: new Float32Array(36) },
@@ -27,6 +28,7 @@ it('clips the crossing reach and discards outside flow and regime when cropping'
     },
   }
   const crop = cropSheet(sheet, { ...frame, extentKmX: 2, extentKmY: 2 })
+  expect(crop?.widths).toEqual([9])
   expect(crop?.rivers).toEqual({
     segs: [
       [

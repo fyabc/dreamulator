@@ -1,5 +1,8 @@
 {
   "desk": {
+    "flightEdge": "地形过渡区 · 无局地水文",
+    "flightFailed": "区域成果不可用 · 查看图源",
+    "widthEstimate": "估算河宽 {{width}} 米",
     "title": "区域地图",
     "source": "当前地图",
     "refine": "细化",

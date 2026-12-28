@@ -12,13 +12,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
+import { useFlightSources } from '../viewers/explore/useFlightSources'
 import { api } from '../api/client'
 import { useCityCatalog } from '../api/useCityCatalog'
 import type { CityCatalogEntry } from '../api/city'
 import { selectExplorerCity } from '../viewers/explore/exploreCitySelection'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
 import { useDeveloperMode } from '../stores/devModeStore'
-import { readRegionWindow, REGION_WINDOW_PARAM, windowSpanY } from '../viewers/map/regionWindow'
+import { encodeRegionWindow, readRegionWindow, REGION_WINDOW_PARAM, windowSpanY } from '../viewers/map/regionWindow'
 import { heightToSpanKm, spanToHeightKm } from '../viewers/map/crossScaleZoom'
 import RegionMapWorkspace from '../viewers/packs/RegionMapWorkspace'
 import ExplorePanelFrame from '../viewers/explore/ExplorePanel'
@@ -130,11 +131,16 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   const { inventory, native, preferBrowser } = useRefinementSources({ world, planet, branch, climateResult }, revision)
   const browserTiles = useMemo(() => (inventory.data ?? []).filter(tile => tile.radiusKm === effectiveRadiusKm),
     [inventory.data, effectiveRadiusKm])
+  const [search, setSearch] = useSearchParams()
+  const [cam, setCam] = useState<ExploreCameraReadout | null>(null)
+  const flight=useFlightSources(world,planet,branch,effectiveRadiusKm,!!meta.data&&!climateResult&&!meta.data.browser_heightmap,
+    !!meta.data?.flight_sheets,search.get('water'),cam?.lat??lat,cam?.lon??lon)
   const sources = useMemo(() => ({
+    flights:flight.flights,
     browserTiles: browserTiles.filter(tile => tile.tier === tier), preferBrowser,
     native: native.data?.manifest.radius_km === effectiveRadiusKm && revision
       ? { manifest: native.data.manifest, url: native.data.url, revision } : undefined,
-  }), [browserTiles, tier, preferBrowser, native.data, effectiveRadiusKm, revision])
+  }), [flight.flights,browserTiles, tier, preferBrowser, native.data, effectiveRadiusKm, revision])
   // Explorer flavour of the repository inspector: read/jump only (no conditioning,
   // no tile delete); jump flies the camera to the tile centre, jump-ground lands
   // right on the tile centre in ground mode.
@@ -145,7 +151,6 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     setPanel(null)
   }, [])
   const infoOpen = panel === 'info'
-  const [, setSearch] = useSearchParams()
   const [regime, setRegime] = useState<ExploreRegime>('space')
   const [skyInfo, setSkyInfo] = useState<ExploreSkyInfo | null>(null)
   const [placeProbe, setPlaceProbe] = useState<ExplorePlaceProbe | null>(null)
@@ -172,7 +177,6 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
   })
   const placeCellIdMap = useCellIdMap({ cvtMesh: placeMesh.data ?? null, width: 2048, height: 1024 })
   // Live camera readout for the top bar (lon/lat/altitude/AGL/heading/pitch), ~4 Hz.
-  const [cam, setCam] = useState<ExploreCameraReadout | null>(null)
   const [trackedCity, setTrackedCity] = useState(cityKey ?? '')
   const onCamera = useCallback((lat: number, lon: number, altKm: number, aglM: number, hdg: number, pitch: number) => {
     setCam({ lat, lon, altKm, aglM, hdg, pitch })
@@ -209,7 +213,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     }), 700)
     return () => clearTimeout(timer)
   }, [panel, viewLat, viewLon, viewSpan, viewSpanY])
-  const backTo = useMemo(() => {
+  const fallbackRegion = useMemo(() => {
     const { lat, lon, spanKm } = repoWindow
     const params = new URLSearchParams()
     params.set('world', world)
@@ -249,6 +253,10 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
     navigate(`/worlds/${encodeURIComponent(world)}/viewer3d?${params.toString()}`)
   }, [exploreToStellar, navigate, world, planet, branch, cleanMode, showTime])
 
+  const pinned = search.get('water')
+  const entryRange = readRegionWindow(search.get('region'), effectiveRadiusKm)
+  const backTo = (pinned && flight.link(pinned, entryRange ? encodeRegionWindow(entryRange) : undefined)) ||
+    (flight.current && flight.link(flight.current.digest)) || fallbackRegion
   const summary = t('regionWindow.summary', { lat, lon, spanKm, spanKmY })
 
   return (
@@ -266,7 +274,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       repoOverlay={infoOpen && regime !== 'space' && cam ? (
         <ExplorePlaceInfoPanel
           world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
-          cam={cam} meta={meta.data}
+          regionalLink={flight.current && flight.link(flight.current.digest)} cam={cam} meta={meta.data}
           cvtMesh={placeMesh.data ?? null} cellIdMap={placeCellIdMap}
           skyInfo={skyInfo} probe={placeProbe}
           onClose={closePanel} />
@@ -276,6 +284,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
             lat={repoWindow.lat} lon={repoWindow.lon} spanKm={repoWindow.spanKm} spanKmY={repoWindow.spanKmY}
             tier={tier} onTierChange={next => setSearch(previous => {
               const params = new URLSearchParams(previous)
+              params.set('water', 'off')
               params.set('tier', next)
               return params
             }, { replace: true })}
@@ -296,10 +305,18 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
             }} />
         </ExplorePanelFrame>
       ) : undefined}>
-      <CesiumExplore world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
+      {!cleanMode && !panel && (flight.failed || flight.flights?.length) ? (
+        <Link to={backTo} data-testid="flight-source" data-explore-obstacle
+          className="absolute right-3 top-3 z-[440] max-w-[55%] rounded-lg border border-space-border bg-space-panel/90 px-3 py-2 text-xs text-neon-cyan">
+          {flight.failed ? t('desk.flightFailed') : flight.current ? flight.status ?
+            flight.current.tier.replace('m',' m')+' · '+t(flight.current.water_mode==='display'?'desk.display':'desk.verified')
+            : t('desk.loading') : flight.edge?t('desk.flightEdge'):t('desk.world')}
+        </Link>
+      ) : null}
+      <CesiumExplore onFlight={flight.onFlight} world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} sources={sources}
         waitingForStreet={Boolean(waitingForStreet)}
-        meta={inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
+        meta={flight.pending || inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
         walk={entering && walk} debug={debug && !cleanMode} cleanMode={cleanMode}
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
         skyBodyStyles={skyBodyStyles}

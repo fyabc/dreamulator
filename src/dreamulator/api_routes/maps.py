@@ -219,10 +219,10 @@ def get_published_terrain(
         if candidates is None:
             return Response(status_code=204)
         return JSONResponse(candidates, headers={"Cache-Control": "no-cache"})
-    if asset.startswith("sheets/") and asset.endswith(".msgpack"):
+    if asset.startswith(("sheets/", "flights/")) and asset.endswith(".msgpack"):
         from ..map.region_sheet import region_sheet
 
-        digest = asset[len("sheets/") : -len(".msgpack")]
+        digest = asset.split("/", 1)[1].removesuffix(".msgpack")
         if len(digest) != 64:
             raise HTTPException(status_code=404, detail="Invalid regional sheet key")
         key = f"windows/{digest}.json"
@@ -230,7 +230,7 @@ def get_published_terrain(
         if cut is None:
             raise HTTPException(status_code=404, detail="No current regional sheet")
         return Response(
-            region_sheet(cut, digest),
+            region_sheet(cut, digest, flight=manager if asset.startswith("flights/") else None),
             media_type="application/msgpack",
             headers={"Cache-Control": "no-cache"},
         )

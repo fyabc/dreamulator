@@ -344,3 +344,38 @@ it('keeps exchange and pending refinement out of the persistent cache', async ()
   expect(write).toHaveBeenCalledTimes(1)
   await vi.runAllTimersAsync()
 })
+
+it.each(['land','lake','river','depression','sea'] as const)('uses the joint %s for ground, point info and vegetation', async kind => {
+  const { flightField } = await import('../viewers/explore/flightSurface')
+  const refinement = await import('../viewers/explore/exploreRefinement')
+  const frame = {centerLat:0,centerLon:0,radiusKm:6371,extentKmX:6,extentKmY:6}
+  const field = flightField({
+    frame, sea:0, spacing:30, raster:raster(kind==='depression'||kind==='sea'?-1:75), mask:new Uint8Array(4).fill(kind==='lake'?2:kind==='sea'?1:0),
+    lakeLevels:new Float32Array(4).fill(96), widths:[600],
+    rivers:{segs:kind==='river'?[[[-2,0],[2,0]]]:[],regimes:[0],flows:[4000],flowMax:4000},
+  })
+  vi.spyOn(refinement,'exploreCoverage').mockReturnValueOnce([{
+    id:'flight/one',lonMin:-1,lonMax:1,latMin:-1,latMax:1,frame,flight:async()=>field,
+  }])
+  const {send,postMessage}=await startWorker()
+  vi.mocked(readElevationPng).mockResolvedValueOnce(raster(45))
+  await send({...init,cells:{...init.cells,biome:['temperate_deciduous_forest'],elevation:Float32Array.of(100),land:Uint8Array.of(1)}})
+  await send({type:'probe',id:1,lat:0,lon:0,waitRefine:true})
+  await send({type:'cover',id:2,lat:0,lon:0,radiusKm:0.12})
+  const results=postMessage.mock.calls.flatMap(([r])=>r.type==='result'?[new Float32Array(r.buffer)]:[])
+  expect(results[0][7]).toBe(Number(kind==='sea'))
+  if (kind === 'depression' || kind === 'sea') {
+    expect(results[0][0]).toBe(-1)
+    await send({ type:'terrainMesh', id:3, x:0, y:0, level:16, west:-0.00001, east:0.00001,
+      south:-0.00001, north:0.00001, width:3, height:3, waitRefine:true })
+    const reply = postMessage.mock.calls.map(([r]) => r).find(r => r.type === 'result' && r.id === 3)
+    if (reply?.type !== 'result') throw Error(JSON.stringify(reply))
+    expect(meshArrays(reply.buffer, 9).waterMask).toEqual(kind === 'sea' ? new Uint8Array(9).fill(102) : Uint8Array.of(0))
+    return
+  }
+  expect(results[0][0]).toBe(kind==='lake'?96:75)
+  expect(results[0][2]).toBe(Number(kind==='lake'))
+  expect(results[0][4]).toBe(kind==='river'?600:0)
+  if(kind==='land') expect(results[1].length).toBeGreaterThan(0)
+  else expect(results[1].length).toBe(0)
+})

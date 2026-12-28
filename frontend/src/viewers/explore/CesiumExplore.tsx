@@ -200,6 +200,7 @@ export interface CesiumExploreProps {
   /** Whether the place-info panel is open (drives refined point probes). */
   infoOpen?: boolean
   /** Refined surface probe at the current camera ground point. */
+  onFlight?: (digest:string,loaded:boolean)=>void
   onPlaceProbe?: (probe: ExplorePlaceProbe) => void
   onZoomOutPastMin?: (info?: { planetDiameterPx?: number; atDays?: number }) => void
   onRegimeChange?: (regime: ExploreRegime) => void
@@ -304,7 +305,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   // cell-ID worker. Slow downloads still upgrade an already visible globe.
   const clientKey = useMemo(() => meta && JSON.stringify([
     world, planet, branch, tier, radiusKm, meta.sea_level_m, meta.elevation_min_m, meta.elevation_max_m,
-    meta.truth?.hash, truthPalette(meta), sources.native?.revision, sources.preferBrowser,
+    sources.flights?.map(f => ['flight-v2', f.parent, f.entry.digest]), meta.truth?.hash, truthPalette(meta), sources.native?.revision, sources.preferBrowser,
     sources.browserTiles.map(tile => [tile.id, tile.signature]),
   ]), [world, planet, branch, tier, radiusKm, meta, sources])
   const waitingForStreet = props.waitingForStreet
@@ -358,6 +359,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       tier,
     }))
     client.setTables(usePaletteStore.getState().tables)
+    client.onFlight = (digest,loaded)=>entryRef.current.onFlight?.(digest,loaded)
+    client.flights.forEach((loaded,digest)=>client.onFlight?.(digest,loaded))
     client.onError = (message) => { if (!cancelled) { setFailure(message); setStatus('error') } }
     const started = performance.now()
     void client.ready.then(async () => {
@@ -2102,6 +2105,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     return () => {
       cancelled = true
       client.onReload = null
+      client.onFlight = null
       client.onError = null
       if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current)
       for (const extra of cleanupExtras) extra()

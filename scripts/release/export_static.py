@@ -937,11 +937,18 @@ def _export_map_data(
                             terrain_dir / "sheets" / f"{digest}.msgpack",
                             None,
                         )
+                        _write_map_bytes(
+                            region_sheet(windows[f"windows/{digest}.json"], digest, flight=manager),
+                            terrain_dir / "flights" / f"{digest}.msgpack",
+                            None,
+                        )
                     meta["region_sheets"] = True
+                    meta["flight_sheets"] = True
                 _export_water_windows(terrain_dir / "windows", windows)
-                for sheet in (terrain_dir / "sheets").glob("*.msgpack"):
-                    if f"windows/{sheet.stem}.json" not in windows:
-                        sheet.unlink()
+                for folder in ("sheets", "flights"):
+                    for sheet in (terrain_dir / folder).glob("*.msgpack"):
+                        if f"windows/{sheet.stem}.json" not in windows:
+                            sheet.unlink()
                 shutil.rmtree(terrain_dir / "preview", ignore_errors=True)
                 for asset, path in published_preview(manager, planet_id).items():
                     _write_map_copy(path, terrain_dir / asset, None)

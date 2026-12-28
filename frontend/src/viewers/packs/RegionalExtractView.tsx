@@ -611,6 +611,11 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const exploreParams = new URLSearchParams({ world, planet, radius: String(radiusKm),
     lat: String((pin??desk.view).lat), lon: String((pin??desk.view).lon), height: spanToHeightKm(desk.view.spanKm).toFixed(3),
     tier: selectedTier === '30m' || (cut && desk.current?.tier === '30m' && contains(window,pin??desk.view)) ? '30m' : '90m' })
+  if (cut && desk.current) {
+    exploreParams.set('water', desk.current.digest)
+    exploreParams.set('region', encodeRegionWindow(selection))
+  }
+  else if(searchParams.get('water')==='off') exploreParams.set('water','off')
   if (branch) exploreParams.set('branch', branch)
   if (climateResult) exploreParams.set('climateResult', climateResult)
   const explorePath = `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${exploreParams}`
@@ -787,7 +792,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           ? conditions.preview && { ...conditions.preview, window: conditionWindow }
           : savedRasters.isError ? null : deskBase}
           loading={fieldLayer ? !conditions.preview : !savedRasters.isError && (!displayed || !deskBase)}
-          rivers={desk.water&&desk.picture&&cut ? cut.rivers:null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover}
+          rivers={desk.water&&desk.picture ? desk.rivers:null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover}
           onLockPoint={p=>{setPin(p);desk.show('probe')}}
           browse={{min,max,sea,shade:desk.shade,sample:preview?height.sampleWindow:undefined,onView:desk.move,
             preview:desk.preview,footprints:desk.footprints,editing:desk.editing,onRiver:desk.mark,selected:desk.river}}

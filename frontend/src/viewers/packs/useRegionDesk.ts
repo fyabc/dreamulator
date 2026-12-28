@@ -6,6 +6,7 @@ import { WindowIndex, windowBounds, type WindowEntry } from '../../projects/wind
 import { encodeRegionWindow, regionPackWindow, type RegionWindow } from '../map/regionWindow'
 import { lonLatToKm, sameWindow, type PackWindow } from './packCoords'
 import { cropSheet, decodeSheet, sheetRegion } from './regionSheet'
+import { displayRelief, displayRivers } from './waterDisplay'
 import { useElevationPreview } from './useElevationPreview'
 import type { RiverHit } from './usePackBrowse'
 
@@ -92,8 +93,10 @@ export function useRegionDesk({ world, planet, branch, enabled, request, selecti
     () => (current && sheet.data ? cropSheet(sheet.data, frame) : null),
     [current, sheet.data, frame],
   )
-  const style = useMemo(() => ({ shade, contours, water: cut?.mask }), [shade, contours, cut])
-  const image = useElevationPreview(cut?.raster ?? null, -1, 1, cut?.sea ?? 0, false, cut, style)
+  const relief = useMemo(() => cut && displayRelief(cut), [cut])
+  const rivers = useMemo(() => cut && displayRivers(cut), [cut])
+  const style = useMemo(() => ({ shade, contours, water: relief?.mask }), [shade, contours, relief])
+  const image = useElevationPreview(relief?.raster ?? null, -1, 1, cut?.sea ?? 0, false, cut, style)
   const picture = cut && image?.tag === cut ? image : null
   const preview = useMemo(
     () => (panel === 'source' && pick ? regionPackWindow(sheetRegion(pick), radius) : undefined),
@@ -139,6 +142,8 @@ export function useRegionDesk({ world, planet, branch, enabled, request, selecti
     current,
     parent,
     cut,
+    relief,
+    rivers,
     picture,
     preview,
     footprints,

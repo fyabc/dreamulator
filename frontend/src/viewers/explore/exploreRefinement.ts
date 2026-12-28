@@ -1,3 +1,4 @@
+import { flightBoxes, type FlightField } from './flightSurface'
 import { bindNativeSurface, type NativeLevel } from '../../td-core/nativeSurface'
 import { nativeTransition } from '../../td-core/nativeTransition'
 import { lonLatToKm, type PackWindow } from '../packs/packCoords'
@@ -13,11 +14,14 @@ export interface CoverageBox {
   lonMin: number
   lonMax: number
   load?: (window: PackWindow, width: number) => Promise<ElevationRaster | null>
+  frame?: PackWindow
+  flight?: () => Promise<FlightField>
   nativeWeight?: (lat: number, lon: number) => number
 }
 
 export function exploreCoverage(sources: ExploreRefinementSources, repository: CoverageBox[],
   tier: string, radiusKm: number): CoverageBox[] {
+  if (sources.flights?.length) return sources.flights.flatMap(f=>flightBoxes(f,radiusKm))
   if (tier !== '90m' && tier !== '30m') return repository
   const { native, browserTiles, preferBrowser } = sources
   const adopted: CoverageBox[] = []

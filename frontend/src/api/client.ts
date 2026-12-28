@@ -674,6 +674,12 @@ const readApi = {
     return readTerrainWaterIndex(readApi.nativeTerrainUrl(world, planet, 'sheets/index.json', branch), planet)
   },
 
+  flightSheetUrl: (world: string, planet: string, digest: string, branch?: string | null): string => {
+    if (isStaticMode()) return staticApi.flightSheetUrl(world, planet, digest, branch)
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    return new URL(readApi.nativeTerrainUrl(world, planet, `flights/${digest}.msgpack`, branch),document.baseURI).href
+  },
+
   getRegionSheet: async (world: string, planet: string, digest: string, branch?: string | null): Promise<ArrayBuffer> => {
     if (isStaticMode()) return staticApi.getRegionSheet(world, planet, digest, branch)
     if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')

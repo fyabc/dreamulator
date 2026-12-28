@@ -997,6 +997,19 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     assert len(packet["mask"]) == packet["width"] * packet["height"]
     assert 1 in packet["mask"] and len(packet["elevation"]) == 4 * len(packet["mask"])
     assert len(packet["flow"]) == 4 * len(packet["regime"])
+    flight = msgpack.unpackb(region_sheet(payload, digest, flight=MapManager(tmp_path)), raw=False)
+    assert packet["width_m"] == flight["width_m"]
+    from dreamulator.map.channel_width import hydraulic_width_m
+
+    np.testing.assert_allclose(
+        np.frombuffer(flight["width_m"], "<f4"),
+        hydraulic_width_m(np.frombuffer(packet["flow"], "<f4")),
+        rtol=1e-6,
+    )
+    assert flight["mask"] == packet["mask"] and flight["segments"] == packet["segments"]
+    assert len(flight["lake_levels"]) == 4 * packet["mask"].count(2)
+    assert np.isfinite(np.frombuffer(flight["surround"], dtype="<f4")).all()
+    assert len(flight["surround"]) == 4 * len(packet["elevation"])
     with pytest.raises(ValueError, match="digest"):
         region_sheet(payload + b" ", digest)
     assert view["water_mode"] == "display" and not view["strict_verified"]
@@ -1082,7 +1095,10 @@ def test_cube_pair_pins_each_stage_and_rejects_modified_arrays(cube_store: Terra
 def test_cube_window_keeps_native_addresses_through_faces_and_poles(
     cube_store: TerrainPyramid, tmp_path: Path, lat: float, lon: float
 ) -> None:
+    import msgpack
+
     from dreamulator.map.manager import MapManager
+    from dreamulator.map.region_sheet import region_sheet
     from dreamulator.map.water_snapshot import query_published_site
 
     output = tmp_path / "window.json"
@@ -1090,6 +1106,10 @@ def test_cube_window_keeps_native_addresses_through_faces_and_poles(
     windows = published_windows(MapManager(tmp_path), "test")
     payload = windows[f"windows/{digest}.json"]
     assert payload == output.read_bytes()
+    flight = msgpack.unpackb(region_sheet(payload, digest, flight=MapManager(tmp_path)), raw=False)
+    assert np.isfinite(np.frombuffer(flight["elevation"], "<f4")).all()
+    assert flight["view"]["lat"] == lat
+    assert flight["digest"] == digest
     snap = WaterSnapshot(payload, revision=digest, parent=cube_store.revision)
     view = snap.registered_view()
     assert "global_width" not in view

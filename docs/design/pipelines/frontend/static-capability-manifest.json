@@ -539,14 +539,17 @@
     {
       "id": "seamless-explorer",
       "name": "无缝探索器（[技术参考](../map/seamless-explorer.md)）",
-      "static": "浏览器需要 WebGL2，能读取本地保存的固定瓦片。",
-      "api": "浏览器还能按固定瓦片读取服务器仓库。",
+      "static": "浏览器需要 WebGL2。可按需读取随静态世界发布的地形水文图件，也可使用本地保存的固定瓦片。",
+      "api": "浏览器按需打开校验后的地形水文窗口，也能按固定瓦片读取服务器仓库。",
       "cli": "命令行不提供交互视图。",
-      "notes": "两端共用地表合成器。世界可附带预烘焙的双层云图，缺少图集时仍可无云浏览。两端支持聚落标记、飞往目标和测量地表距离。聚落标签避开导航控件，取消重新选点可保留当前目标。窄屏可点当前视角查看相机读数、切换视角或降落。电脑端可从工具栏起飞，按问号键可重看当前视角的操作提示。位置信息面板提供坐标复制和全球地图、区域地图、天球视图的定位入口。时间面板支持切换单位和调整播放速度。仓库按档位显示可用覆盖情况，支持重试、瓦片跳转和打开区域地图。环绕支持双指平移和缩放，悬停与地面支持双指缩放视野。触屏可用摇杆移动，并可跳跃、起飞或升降。纯净模式可保留时间面板，钟楼显示城市中心的当地太阳时。没有聚落数据时仍可选择地表点。没有细化覆盖时，探索器使用原始高程，原始高程缺失时使用交换图。",
+      "notes": "两端共用地表合成器。局地河道按流量估算宽度，展示水文与严格验水分开标识。世界可附带预烘焙的双层云图，缺少图集时仍可无云浏览。两端支持聚落标记、飞往目标和测量地表距离。聚落标签避开导航控件，取消重新选点可保留当前目标。窄屏可点当前视角查看相机读数、切换视角或降落。电脑端可从工具栏起飞，按问号键可重看当前视角的操作提示。位置信息面板提供坐标复制和全球地图、区域地图、天球视图的定位入口。时间面板支持切换单位和调整播放速度。仓库按档位显示可用覆盖情况，支持重试、瓦片跳转和打开区域地图。环绕支持双指平移和缩放，悬停与地面支持双指缩放视野。触屏可用摇杆移动，并可跳跃、起飞或升降。纯净模式可保留时间面板，钟楼显示城市中心的当地太阳时。没有聚落数据时仍可选择地表点。没有细化覆盖时，探索器使用原始高程，原始高程缺失时使用交换图。",
       "ui": ["explorer"],
       "files": [
         "frontend/src/pages/ExplorePage.tsx",
         "frontend/src/viewers/explore/ExploreToolbar.tsx",
+        "frontend/src/viewers/explore/useFlightSources.ts",
+        "frontend/src/viewers/explore/flightSurface.ts",
+        "src/dreamulator/map/region_sheet.py",
         "frontend/src/viewers/explore/ExplorePanel.tsx",
         "frontend/src/viewers/sky/SkyTimeControl.tsx",
         "frontend/src/viewers/packs/RefinementRepoPanel.tsx",
@@ -570,11 +573,13 @@
       ],
       "tests": [
         "frontend/src/viewers/explore/navigationModel.test.ts",
+        "frontend/src/viewers/explore/flightSurface.test.ts",
+        "frontend/src/workers/exploreTiles.worker.test.ts",
         "frontend/src/viewers/explore/exploreRefinement.test.ts",
         "frontend/src/viewers/explore/exploreAtmosphere.test.ts",
         "tests/test_api/test_refinement_repo.py"
       ],
-      "static_client": ["getRefinementRepoStatus", "getRefinementConditioningWindow"]
+      "static_client": ["getRegionCandidates", "flightSheetUrl", "getRefinementRepoStatus", "getRefinementConditioningWindow"]
     },
     {
       "id": "native-terrain",

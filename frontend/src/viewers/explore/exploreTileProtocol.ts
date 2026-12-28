@@ -3,6 +3,7 @@
  * tile worker. Both sides import these types so the job shape has one source.
  */
 
+import type { FlightSource } from './flightSurface'
 import type { PaletteTables } from '../map/surfaceComposer'
 import type { NativeManifest } from '../../td-core/nativeSurface'
 import type { BrowserRepositoryTile } from '../packs/browserRefinementTiles'
@@ -22,6 +23,7 @@ export function meshArrays(buffer: ArrayBuffer, vertexCount: number) {
 }
 
 export interface ExploreRefinementSources {
+  flights?: FlightSource[]
   browserTiles: BrowserRepositoryTile[]
   preferBrowser: boolean
   native?: { manifest: NativeManifest; url: string; revision: string }
@@ -147,10 +149,12 @@ export interface ExplorePlaceProbeJob {
 }
 
 /** Result of the worker point probe (raw DEM height relative to the datum,
- *  whether a refinement window supplied it, and the coarse lake flag). */
+ *  whether a refinement window supplied it, and local water where available). */
 export interface ExplorePlaceProbe {
+  river?: {width:number; flow:number; seasonal:boolean}
   heightM: number
   refined: boolean
+  ocean?: boolean
   lake: boolean
   seaLevelM: number
 }
@@ -170,6 +174,7 @@ export interface ExploreTileStats {
 }
 
 export type ExploreWorkerReply =
+  | { type: 'flight'; digest:string; loaded:boolean }
   | { type: 'ready'; stats: ExploreTileStats }
   | { type: 'truthReady'; stats: ExploreTileStats }
   | { type: 'repoWindow'; stats: ExploreTileStats }

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.ndimage import distance_transform_edt, label
 
+from dreamulator.map.channel_width import hydraulic_width_m as hydraulic_width_m
 from dreamulator.map.prog_erosion import RUNOFF_REFERENCE_MM
 from dreamulator.map.region_hydrology import RegionHydrology, compute_region_hydrology
 
@@ -17,18 +18,8 @@ if TYPE_CHECKING:
 #: Interim channel-onset discharge used by the city layer until the unified
 #: hydrology step lands (see private plan city-blocks §3.3).
 DEFAULT_CITY_RIVER_MIN_Q_M3S = 0.5
-#: Width at 1 m³/s from the Leopold–Maddock width law W = a·Q^0.5 fitted to the
-#: 33 calibration sections of the USGS mean-discharge table in scripts/geology/data/
-#: (fit via scripts/geology/channel_geometry.py).
-WIDTH_AT_1_M3S_M = 9.303920653210266
 SECONDS_PER_EARTH_YEAR = 365.25 * 86400.0
 RIVER_CLEARANCE_MARGIN_M = 20.0
-
-
-def hydraulic_width_m(discharge_m3s: np.ndarray) -> np.ndarray:
-    """Mean-flow river width in metres from the calibrated square-root law."""
-    q = np.clip(np.asarray(discharge_m3s, dtype=np.float64), 0.0, None)
-    return WIDTH_AT_1_M3S_M * np.sqrt(q)
 
 
 @dataclass

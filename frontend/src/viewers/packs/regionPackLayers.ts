@@ -1,4 +1,5 @@
 import RBush from 'rbush'
+import { nearestOnReach, reachBox } from './waterDisplay'
 import type { LonLat } from '../map/utils/mapCoords'
 import { PRECIP_SCALE, PRECIP_TOTAL_LIMIT_MM, TEMPERATURE_LIMIT_C, TEMPERATURE_SCALE, TERRAIN_SCALE } from '../map/utils/colorScales'
 import type { ElevationRaster } from './elevationRaster'
@@ -76,8 +77,9 @@ export function regionFieldAt(point: LonLat, window: PackWindow, raster: Elevati
 export function riverHighlight(rivers: RiverData) {
   const nodes = new Map<string, number[]>()
   const key = ([y, x]: number[]) => y.toFixed(6) + ',' + x.toFixed(6)
+  const ends = (line: number[][]) => [line[0], line[line.length - 1]]
   rivers.segs.forEach((line, i) => {
-    for (const point of line) {
+    for (const point of ends(line)) {
       const k = key(point)
       const indices = nodes.get(k)
       if (indices) indices.push(i)
@@ -86,7 +88,7 @@ export function riverHighlight(rivers: RiverData) {
   })
   return (index: number) => {
     const seen = new Set([index])
-    for (const start of rivers.segs[index]) {
+    for (const start of ends(rivers.segs[index])) {
       let at = key(start)
       for (let i = 0; i < 5; i++) {
         const links = nodes.get(at)
@@ -94,7 +96,7 @@ export function riverHighlight(rivers: RiverData) {
         const next = links.find(id => !seen.has(id))
         if (next === undefined) break
         seen.add(next)
-        const [a, b] = rivers.segs[next]
+        const [a, b] = ends(rivers.segs[next])
         at = key(a) === at ? key(b) : key(a)
       }
     }
@@ -105,17 +107,13 @@ export function riverHighlight(rivers: RiverData) {
 // Keep hit testing independent of the source grid and of display zoom.
 export function riverSegments(rivers: RiverData) {
   const tree = new RBush<{ minX: number; minY: number; maxX: number; maxY: number; index: number }>()
-  tree.load(rivers.segs.flatMap(([[a,b],[c,d]], index) => Number.isFinite(rivers.flows[index])
-    ? [{ minX: Math.min(b,d), maxX: Math.max(b,d), minY: Math.min(a,c), maxY: Math.max(a,c), index }] : []))
+  tree.load(rivers.segs.flatMap((line, index) => Number.isFinite(rivers.flows[index])
+    ? [reachBox(line, index)] : []))
   return ({ x, y }: { x: number; y: number }, radius: number) => {
     let best = radius ** 2
     let hit: { x: number; y: number; index: number; flow: number; regime: number } | undefined
     for (const { index } of tree.search({ minX:x-radius, minY:y-radius, maxX:x+radius, maxY:y+radius })) {
-      const [[a,b],[c,d]] = rivers.segs[index]
-      const dx = d-b, dy = c-a
-      const t = Math.min(1, Math.max(0, ((x-b)*dx + (y-a)*dy) / (dx*dx + dy*dy || 1)))
-      const px = b+t*dx, py = a+t*dy
-      const distance = (x-px)**2 + (y-py)**2
+      const { px, py, distance } = nearestOnReach(rivers.segs[index], x, y)
       if (distance > best || (distance === best && hit && index >= hit.index)) continue
       best = distance
       hit = { x:px, y:py, index, flow:rivers.flows[index], regime:rivers.regimes[index] }

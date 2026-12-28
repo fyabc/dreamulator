@@ -18,6 +18,9 @@ export interface Sheet {
   spacing: number
   sea: number
   mask: Uint8Array
+  widths?: number[]
+  lakeLevels?: Float32Array
+  surround?: Float32Array
 }
 
 interface Packet {
@@ -38,6 +41,10 @@ interface Packet {
   segments: Uint8Array
   flow: Uint8Array
   regime: Uint8Array
+  width_m?: Uint8Array
+  lake_levels?: Uint8Array
+  surround?: Uint8Array
+  radius?: number
 }
 
 export function decodeSheet(
@@ -46,6 +53,7 @@ export function decodeSheet(
   parent: string,
   entry: WindowEntry,
   radius: number,
+  flight = false,
 ): Sheet {
   const p = decode(bytes) as Packet
   const { width, height, spacing, sea, mask } = p
@@ -76,26 +84,56 @@ export function decodeSheet(
   if (!line.every(Number.isFinite) || !flows.every(Number.isFinite) || !values.every(Number.isFinite)) {
     throw new Error('Invalid regional samples')
   }
+  const widths = p.width_m && new Float32Array(p.width_m.slice().buffer)
+  const lakeLevels = p.lake_levels && new Float32Array(p.lake_levels.slice().buffer)
+  const surround = p.surround && new Float32Array(p.surround.slice().buffer)
+  if (widths && (widths.length !== flows.length || !widths.every((v) => Number.isFinite(v) && v >= 0))) {
+    throw new Error('Invalid river widths')
+  }
+  if (
+    flight &&
+    (p.radius !== radius ||
+      !widths ||
+      !lakeLevels ||
+      !lakeLevels.every(Number.isFinite) ||
+      lakeLevels.length !== mask.reduce((n, m) => n + Number(m === 2), 0) ||
+      !mask.every((m) => m <= 2) ||
+      (surround && (surround.length !== 4 * values.length || !surround.every(Number.isFinite))))
+  ) {
+    throw new Error('Invalid flight terrain')
+  }
   const segs = flows.map((_, i) => [
     [line[4 * i], line[4 * i + 1]],
     [line[4 * i + 2], line[4 * i + 3]],
   ])
+  const kept: number[] = []
+  const rivers = clippedRivers(segs, flows, Array.from(p.regime), frame, kept)
   return {
     frame,
     spacing,
     sea,
     mask,
+    lakeLevels,
+    surround,
     raster: { width, height, values },
-    rivers: clippedRivers(segs, flows, Array.from(p.regime), frame),
+    rivers,
+    widths: widths && kept.map((i) => widths[i]),
   }
 }
 
 // Each line is stored northing first, unlike the x/y clipper. Keep all attributes aligned.
-function clippedRivers(lines: number[][][], flows: number[], regimes: number[], frame: PackWindow): RiverData {
+function clippedRivers(
+  lines: number[][][],
+  flows: number[],
+  regimes: number[],
+  frame: PackWindow,
+  kept?: number[],
+): RiverData {
   const result: RiverData = { segs: [], flows: [], regimes: [], flowMax: 0 }
   lines.forEach(([[y, x], [v, u]], i) => {
     const part = clipSegment([x, y], [u, v], frame.extentKmX / 2, frame.extentKmY / 2)
     if (!part) return
+    kept?.push(i)
     result.segs.push(part.map(([east, north]) => [north, east]))
     result.flows.push(flows[i])
     result.regimes.push(regimes[i])
@@ -143,11 +181,14 @@ export function cropSheet(source: Sheet, frame: PackWindow): Sheet | null {
       return [p.y, p.x]
     }),
   )
+  const kept: number[] = []
+  const clipped = clippedRivers(segs, rivers.flows, rivers.regimes, frame, kept)
   return {
     ...source,
     frame,
     mask,
     raster: { width, height, values },
-    rivers: clippedRivers(segs, rivers.flows, rivers.regimes, frame),
+    rivers: clipped,
+    widths: source.widths && kept.map((i) => source.widths![i]),
   }
 }

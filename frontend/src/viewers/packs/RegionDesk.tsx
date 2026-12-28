@@ -165,7 +165,8 @@ export default function RegionDesk({
     )
   const outside = d.cut && !contains(d.cut.frame, d.view)
   const probe = d.cut && point && regionFieldAt(point, d.cut.frame, d.cut.raster)
-  const body = probe && d.cut ? d.cut.mask[probe.row * d.cut.raster.width + probe.col] : 0
+  const spot = point && d.cut && d.relief && regionFieldAt(point, d.cut.frame, d.relief.raster)
+  const body = spot && d.relief ? d.relief.mask[spot.row * d.relief.raster.width + spot.col] : 0
   const quality = d.cut && !outside ? d.label + ' · ' + d.quality : t('desk.world')
   const scale = kmPerPx && scaleBar(kmPerPx)
   const max = Math.min(Math.PI * radius - 0.001, 6000)
