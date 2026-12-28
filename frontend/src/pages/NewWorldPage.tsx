@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import useIsDesktop from '../hooks/useIsDesktop'
+import { initialGrid, missingWorldFeatures } from '../projects/browserBuildSupport'
+import BuildCompatibility from '../components/world/BuildCompatibility'
 import { api, ApiError } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import '../components/world/worldPages.css'
@@ -35,12 +38,28 @@ const importFields = ['elevMinM', 'elevMaxM', 'seaLevelM'] as const
 export default function NewWorldPage() {
   const { t } = useTranslation('worlds')
   const [search] = useSearchParams()
+  const missing = missingWorldFeatures(false)
+  const needsBrowserStorage = isStaticMode() || search.get('start') !== 'template'
+  if (needsBrowserStorage && missing.length && search.has('start')) return <section className="world-page space-y-4">
+    <h1 className="atlas-page-title">{t('action.newWorld')}</h1>
+    <BuildCompatibility missing={missing} />
+    <Link className="atlas-tool-button" to="/worlds">{t('title.list')}</Link>
+  </section>
+  return <WorldForm />
+}
+
+function WorldForm() {
+  const { t } = useTranslation('worlds')
+  const [search] = useSearchParams()
   const start = search.get('start')
   const selected = start === 'heightmap'
   const starter = start === 'template'
   const templates = useStarterTemplates(starter)
   const [name, setName] = useState('')
-  const [fallbackId] = useState(() => `world-${crypto.randomUUID().slice(0, 8)}`)
+  const desktop = useIsDesktop()
+  // Rotating the device must not reset a draft or silently change its resolution.
+  const [mobileDefaults] = useState(() => isStaticMode() && !desktop)
+  const [fallbackId] = useState(() => `world-${randomSeed().toString(16).padStart(8, '0')}`)
   const [idOverride, setIdOverride] = useState<string>()
   const id = idOverride ?? suggestCreationId(name, fallbackId)
   const [level, setLevel] = useState<1 | 2>(1)
@@ -48,7 +67,7 @@ export default function NewWorldPage() {
   const [seed, setSeed] = useState(randomSeed)
   const [gridEdits, setGridEdits] = useState<Record<string, string>>({})
   const gridKey = starter ? 'template/' + templates.selected?.id : 'heightmap'
-  const defaultCells = starter ? templates.selected?.num_nodes : defaultHeightmapCells
+  const defaultCells = initialGrid(starter ? templates.selected?.num_nodes : defaultHeightmapCells, mobileDefaults)
   const grid = gridEdits[gridKey] ?? String(defaultCells ?? '')
   const cells = Number(grid)
   const precision = starter ? templates.selected?.precision : undefined

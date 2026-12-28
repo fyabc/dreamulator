@@ -1,3 +1,4 @@
+import { buildRecorder } from './buildCheckpoint'
 import { create } from 'zustand'
 import type { BuildJob, BuildStage } from '../api/buildJobs'
 import type { BuildEvent } from './worldBuild.worker'
@@ -47,22 +48,9 @@ function warnBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = true
 }
 
-const marker = 'dreamulator-running-build'
-function markBuild(id?: string) {
-  try {
-    if (id) sessionStorage.setItem(marker, id)
-    else sessionStorage.removeItem(marker)
-  } catch { /* Storage restrictions should not prevent the worker from running. */ }
-}
-
-export function interruptedBuild(world: string) {
-  try { return sessionStorage.getItem(marker) === world && !busy(useBrowserBuild.getState().task) }
-  catch { return false }
-}
-
 type Execute = (signal: AbortSignal, progress: (event: BuildEvent | 'saving') => void) => Promise<{ savedAt: string }>
 
-export async function startBrowserBuild(world: string, name: string, execute: Execute) {
+export async function startBrowserBuild(world: string, name: string, execute: Execute, revision = 0, cells?: number) {
   if (busy(useBrowserBuild.getState().task)) return false
   const run = new AbortController()
   const started = new Date().toISOString()
@@ -70,6 +58,7 @@ export async function startBrowserBuild(world: string, name: string, execute: Ex
   const initial: BuildJob = { id: crypto.randomUUID(), world, branch: null, engine: null, start_layer: null,
     force: true, state: 'running', created_at: started, started_at: started, updated_at: started,
     finished_at: null, elapsed_seconds: 0, current_engine: null, stages: [], result: null, error: null }
+  const recorder = buildRecorder(world, initial.id, revision, cells)
   const elapsed = () => (performance.now() - clockStart) / 1000
   function cancel() {
     if (task.phase === 'running' || task.phase === 'starting') run.abort()
@@ -81,10 +70,18 @@ export async function startBrowserBuild(world: string, name: string, execute: Ex
     task = { ...task, phase, job, error }
     if (phase === 'saving' || !busy(task)) task.cancel = undefined
     if (!busy(task)) job.finished_at = updated_at
+    if (phase === 'starting' || phase === 'running' || phase === 'saving') recorder.write(job, phase)
     useBrowserBuild.setState({ task })
   }
+  function flush() {
+    const { job, phase } = task
+    if (phase === 'starting' || phase === 'running' || phase === 'saving') {
+      recorder.write({ ...job, elapsed_seconds: elapsed() }, phase, true)
+    }
+  }
+  window.addEventListener('pagehide', flush)
+  window.document?.addEventListener('visibilitychange', flush)
   window.addEventListener('beforeunload', warnBeforeUnload)
-  markBuild(world)
   publish('starting')
   const timer = window.setInterval(() => publish(task.phase), 1000)
   try {
@@ -105,7 +102,9 @@ export async function startBrowserBuild(world: string, name: string, execute: Ex
     return false
   } finally {
     window.clearInterval(timer)
+    window.removeEventListener('pagehide', flush)
+    window.document?.removeEventListener('visibilitychange', flush)
     window.removeEventListener('beforeunload', warnBeforeUnload)
-    markBuild()
+    await recorder.clear()
   }
 }

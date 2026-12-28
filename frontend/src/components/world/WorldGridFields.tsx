@@ -1,3 +1,4 @@
+import useIsDesktop from '../../hooks/useIsDesktop'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isStaticMode } from '../../api/mode'
@@ -23,6 +24,17 @@ export function GridPresetSelect({ value, onChange, disabled, className }: GridP
   </select>
 }
 
+function MobileGridHint({ cells }: { cells: number }) {
+  const { t, i18n } = useTranslation('worlds')
+  const desktop = useIsDesktop()
+  if (desktop || !isStaticMode()) return null
+  const recommended = gridRules.presets.draft
+  return <p className={cells > recommended ? 'text-sm text-amber-200' : 'text-sm text-space-muted'}>
+    {t(cells > recommended ? 'browserBuild.mobileRisk' : 'browserBuild.mobileHelp',
+      { count: recommended, cells: recommended.toLocaleString(i18n.language) })}
+  </p>
+}
+
 export function PrecisionHint({ cells, profile, imported }: {
   cells: number; profile?: TerrainPrecision | null; imported?: boolean
 }) {
@@ -40,7 +52,7 @@ export function PrecisionHint({ cells, profile, imported }: {
   } else {
     message = t('parameters.precision.exchange', { width: profile.exchange_width, height: profile.exchange_height })
   }
-  return <p className="text-sm text-gray-400" aria-live="polite">{message}</p>
+  return <><p className="text-sm text-gray-400" aria-live="polite">{message}</p><MobileGridHint cells={cells} /></>
 }
 
 export function CreationGridFields({ value, onChange, className, seed, setSeed, profile, imported }: GridProps & {

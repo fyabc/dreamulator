@@ -3,6 +3,7 @@ import type { BuildPlan, LayerBuildState } from '../../api/buildJobs'
 import type { SavedClimateTrial } from '../../api/climateTrials'
 import {
   allLayersAbsent,
+  baseResultLabel,
   buildKind,
   buildSummaryKind,
   resultSegment,
@@ -56,6 +57,14 @@ describe('mtime basis note', () => {
 })
 
 describe('build kind', () => {
+  it('preserves the full result label after a browser build and when inputs change', () => {
+    expect(baseResultLabel('browser', plan([GEOLOGY]), false)).toBe('officialResult')
+    expect(baseResultLabel('browser', plan([ASTRONOMY], 'astronomy'), false)).toBe('officialResult')
+    expect(baseResultLabel('browser', plan([layer('geological', 'absent')]), false)).toBe('sourceRaster')
+    expect(baseResultLabel('browser', null, true)).toBe('sourceRaster')
+    expect(baseResultLabel('reference', null, false)).toBe('referenceResult')
+  })
+
   it('puts a browser world first: it has no engine plan at all', () => {
     expect(buildKind({ staticMode: true, browserWorld: true, plan: undefined })).toBe('browser')
   })

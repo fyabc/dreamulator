@@ -310,7 +310,7 @@
       },
       "second": {
         "action": "Open and build a world",
-        "description": "On the world page, confirm the branch and terrain grid size before selecting Build. When it finishes, open the map to see the available terrain and climate layers."
+        "description": "Check the terrain grid on the world overview and select Build. New browser worlds on phones default to 50,000 cells. Keep the tab in the foreground. If interrupted, check the last recorded stage on the overview and start again. Open the map after completion to see terrain and climate."
       },
       "third": {
         "action": "Inspect and refine a region",

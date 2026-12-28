@@ -4,8 +4,6 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { busy, useBrowserBuild } from '../projects/browserBuildTask'
-import useIsDesktop from '../hooks/useIsDesktop'
 import { useTranslation } from 'react-i18next'
 import { formatRadius, formatMass } from '../viewers/utils/scale'
 import NarratorPanel from '../components/NarratorPanel'
@@ -109,8 +107,6 @@ const tabIcons: Record<TabType, AtlasIconName> = {
 export default function WorldDetail() {
   const { worldName } = useParams<{ worldName: string }>()
   const { t, i18n } = useTranslation('worlds')
-  const desktopLayout = useIsDesktop()
-  const buildingHere = useBrowserBuild(({ task }) => task?.job.world === worldName && busy(task))
   const staticMode = isStaticMode()
   const browserWorld = useQuery({ queryKey: projectKey(worldName ?? ''), queryFn: () => getProject(worldName!),
     enabled: staticMode && !!worldName, retry: false })
@@ -360,25 +356,21 @@ export default function WorldDetail() {
                 openAstronomy={() => setActiveTabAndPersist('astronomy')}
               />}
 
-              {!desktopLayout && (staticMode || activeTab !== 'data') ? (showBuild && !buildingHere && <p role="status" className="flex items-start gap-2 text-sm leading-relaxed text-space-muted">
-                <AtlasIcon name="help" className="mt-0.5 size-4" />{t('browserBuild.mobileUnavailable')}
-              </p>) : <>
-                {!staticMode && world && (
-                  <WorldBuildPanel
-                    key={JSON.stringify([worldName, selectedBranch])}
-                    world={worldName}
-                    branch={selectedBranch}
-                    readOnly={!selectedBranch && (worldName === 'earth' || world.reference_anchor === true)}
-                    visible={showBuild}
-                    hasMap={!!firstMappedPlanet}
-                    snapshotHost={snapshotHost}
-                  />
-                )}
+              {!staticMode && world && (
+                <WorldBuildPanel
+                  key={JSON.stringify([worldName, selectedBranch])}
+                  world={worldName}
+                  branch={selectedBranch}
+                  readOnly={!selectedBranch && (worldName === 'earth' || world.reference_anchor === true)}
+                  visible={showBuild}
+                  hasMap={!!firstMappedPlanet}
+                  snapshotHost={snapshotHost}
+                />
+              )}
 
-                {localWorld && <Suspense fallback={null}>
-                  <BrowserWorldBuildPanel key={localWorld.id} project={localWorld} visible={showBuild} />
-                </Suspense>}
-              </>}
+              {localWorld && <Suspense fallback={null}>
+                <BrowserWorldBuildPanel key={localWorld.id} project={localWorld} visible={showBuild} />
+              </Suspense>}
 
               {showBuild && !localWorld && !offlineData && <WorldCityEntry world={worldName} branch={selectedBranch} />}
 
