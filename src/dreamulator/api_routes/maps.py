@@ -210,6 +210,30 @@ def get_published_terrain(
             media_type="application/octet-stream" if asset.endswith(".f32") else "application/json",
             headers={"Cache-Control": "no-cache"},
         )
+    if asset == "sheets/index.json":
+        from fastapi.responses import JSONResponse
+
+        from ..map.published_terrain import region_candidates
+
+        candidates = region_candidates(manager, planet_id)
+        if candidates is None:
+            return Response(status_code=204)
+        return JSONResponse(candidates, headers={"Cache-Control": "no-cache"})
+    if asset.startswith("sheets/") and asset.endswith(".msgpack"):
+        from ..map.region_sheet import region_sheet
+
+        digest = asset[len("sheets/") : -len(".msgpack")]
+        if len(digest) != 64:
+            raise HTTPException(status_code=404, detail="Invalid regional sheet key")
+        key = f"windows/{digest}.json"
+        cut = published_windows(manager, planet_id, asset=key).get(key)
+        if cut is None:
+            raise HTTPException(status_code=404, detail="No current regional sheet")
+        return Response(
+            region_sheet(cut, digest),
+            media_type="application/msgpack",
+            headers={"Cache-Control": "no-cache"},
+        )
     if asset.startswith("windows/"):
         payload = published_windows(manager, planet_id, asset=asset).get(asset)
         if payload is None:

@@ -41,18 +41,18 @@ export function draggedSelection(
   return { x: east * (sideX - spanKm) / 2, y: north * (sideY - spanKmY) / 2, spanKm: sideX, spanKmY: sideY }
 }
 
-/** The selection a finished drag stands for, as coordinates rounded for the address bar. */
+/** The selection a finished drag stands for, without rounding to displayed units. */
 export function editedWindow(edit: SelectionEdit, window: PackWindow): RegionWindow {
   const { lat, lon } = kmToLonLat(edit.x, edit.y, window)
-  const spanKm = Math.round(edit.spanKm)
-  const spanKmY = Math.round(edit.spanKmY)
-  return { lat: Math.round(lat * 100) / 100, lon: Math.round(wrapLon(lon) * 100) / 100, spanKm,
+  const spanKm = edit.spanKm
+  const spanKmY = edit.spanKmY
+  return { lat, lon: wrapLon(lon), spanKm,
     ...(spanKmY !== spanKm ? { spanKmY } : {}) }
 }
 
 export function describeSelection(edit: SelectionEdit, window: PackWindow): string {
   const { lat, lon } = kmToLonLat(edit.x, edit.y, window)
-  return `${lat.toFixed(2)}°, ${lon.toFixed(2)}° · ${Math.round(edit.spanKm)} × ${Math.round(edit.spanKmY)} km`
+  return `${lat.toFixed(2)}°, ${lon.toFixed(2)}° · ${+edit.spanKm.toFixed(3)} × ${+edit.spanKmY.toFixed(3)} km`
 }
 
 export interface FrameMetrics {

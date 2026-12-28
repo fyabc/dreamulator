@@ -42,6 +42,7 @@ export interface MapMetadata {
   cloud_atlas?: { low_km: number; cirrus_km: number }
   koppen?: KoppenProduct
   browser_heightmap?: true
+  region_sheets?: boolean
   native_refinement?: { revision: string; tiles: { '90m': number; '30m': number } }
   elevation_import?: {
     source_resolution: number[]

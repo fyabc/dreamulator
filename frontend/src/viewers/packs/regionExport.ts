@@ -15,6 +15,7 @@ export type RegionSource = {
   elevation_source: string
   pack?: string
   climate_result?: string
+  water_mode?: 'strict' | 'display'
 }
 
 export const defaultShading = { hillshade_exaggeration: 1, contours: false }
@@ -33,7 +34,7 @@ export type RegionJob = {
   nativeSize?: [number, number]
   markers: SettlementRecord[]
   rivers?: RiverData | null
-  masks?: { sea: string; lake: string }
+  masks?: { sea: string; lake: string } | { pixels: Uint8Array; width: number; height: number }
 }
 
 export type RegionReply = { status: 'preparing' } | { status: 'drawing' } | { status: 'progress'; index: number } | { status: 'done'; file: Blob } | { status: 'error' }

@@ -983,6 +983,22 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     payload = published[f"windows/{digest}.json"]
     assert payload == output.read_bytes()
     view = json.loads(payload)
+    import msgpack
+
+    from dreamulator.map.published_terrain import region_candidates
+    from dreamulator.map.region_sheet import region_sheet
+
+    assert region_candidates(MapManager(tmp_path), "test") == json.loads(
+        published["windows/index.json"]
+    )
+    packet = msgpack.unpackb(region_sheet(payload, digest), raw=False)
+    assert packet["digest"] == digest and packet["parent"] == cube_store.revision
+    assert packet["display"] and packet["pair"] == pair.revision
+    assert len(packet["mask"]) == packet["width"] * packet["height"]
+    assert 1 in packet["mask"] and len(packet["elevation"]) == 4 * len(packet["mask"])
+    assert len(packet["flow"]) == 4 * len(packet["regime"])
+    with pytest.raises(ValueError, match="digest"):
+        region_sheet(payload + b" ", digest)
     assert view["water_mode"] == "display" and not view["strict_verified"]
     assert view["fallback"] is None and view["tier"] == "30m"
     assert "ocean" in view["water"]

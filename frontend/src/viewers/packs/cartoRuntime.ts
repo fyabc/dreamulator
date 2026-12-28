@@ -17,7 +17,7 @@ async function bytes(url: string) {
 }
 
 type CartoLayer = RegionLayer | 'heightkey'
-type CartoJob = Pick<RegionJob, 'frame' | 'rivers' | 'runtime' | 'palette'> & { ids: CartoLayer[]; shading?: Shading }
+type CartoJob = Pick<RegionJob, 'frame' | 'rivers' | 'runtime' | 'palette'> & Partial<Pick<RegionJob,'origin'>> & { ids: CartoLayer[]; shading?: Shading }
 
 export async function runCarto(job: CartoJob, raster: ElevationRaster, land: Uint8Array, lake?: Uint8Array) {
   self.postMessage({ status: 'preparing' } satisfies RegionReply)
@@ -40,7 +40,7 @@ export async function runCarto(job: CartoJob, raster: ElevationRaster, land: Uin
   py.FS.writeFile('/land.bin', land)
   if (lake) py.FS.writeFile('/lake.bin', lake)
   py.globals.set('settings_json', JSON.stringify({ frame: job.frame, ids: job.ids, shading: job.shading, sea: job.palette.sea,
-    rivers: job.rivers, width: raster.width, height: raster.height }))
+    mode:job.origin?.water_mode, source:job.origin?.elevation_source, rivers: job.rivers, width: raster.width, height: raster.height }))
   self.postMessage({ status: 'drawing' } satisfies RegionReply)
   const receipt = py.runPython(`
 import sys, json
@@ -56,6 +56,16 @@ land = np.fromfile('/land.bin', dtype='u1').reshape(shape)
 lake = np.fromfile('/lake.bin', dtype=bool).reshape(shape) if Path('/lake.bin').exists() else None
 receipt = render_window(dem, land == 0, lake, cfg['frame'], cfg.get('rivers'), tuple(cfg['ids']),
                         Path('/out'), font_path=Path('/legend.ttf'), **cfg.get('shading', {}))
+if cfg.get('mode'):
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+    info = PngInfo()
+    info.add_text('water_mode', cfg['mode'])
+    info.add_text('elevation_source', cfg['source'])
+    for path in Path('/out').glob('*.png'):
+        with Image.open(path) as im:
+            im.load()
+            im.save(path, pnginfo=info)
 json.dumps(dict(receipt, scale_m=SURVEY_RANGE_M, minor_m=carto.CONTOUR_MINOR_M, major_m=carto.CONTOUR_MAJOR_M))
 `) as string
   return { receipt: JSON.parse(receipt), read: (id: CartoLayer): Uint8Array =>

@@ -96,7 +96,7 @@ export type TerrainWaterSnapshot = RegisteredWater & ({
 
 export async function readTerrainWaterIndex(url: string, planet: string): Promise<TerrainWaterIndex | null> {
   const response = await fetch(url, { cache: 'no-cache' })
-  if (response.status === 404) return null
+  if (response.status === 204 || response.status === 404) return null
   if (!response.ok) throw new Error(`terrain_water_index_${response.status}`)
   const index: TerrainWaterIndex = await response.json()
   if (index.planet !== planet || !/^[a-f0-9]{64}$/.test(index.parent) || !index.windows) {

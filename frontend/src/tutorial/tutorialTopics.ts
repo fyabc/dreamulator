@@ -160,7 +160,7 @@ export const TOPIC_TOUR_DEFS: Record<TopicTour, TopicTourDef> = {
         id: 'repo',
         path: '/packs',
         query: demoRegionQuery,
-        anchors: ['repoOpen', 'repoPanel'],
+        anchors: ['regionMore', 'repoOpen', 'repoPanel'],
         hintKey: 'topics.refinement.steps.repo',
       },
     ],

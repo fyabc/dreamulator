@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pxToLonLat, type PackWindow } from './packCoords'
-import { indexRegionRivers, regionConditionSources, regionFieldAt, regionFieldLabel, regionFieldSource } from './regionPackLayers'
+import { riverSegments, indexRegionRivers, regionConditionSources, regionFieldAt, regionFieldLabel, regionFieldSource } from './regionPackLayers'
 import type { PackMeta } from './types'
 
 describe('regional conditioning', () => {
@@ -27,7 +27,16 @@ describe('regional conditioning', () => {
     expect(regionConditionSources({ ...pack, condition_layers: { source: ['runoff'], grid: [] } })).toEqual([])
   })
 
-  it('samples only nearby river endpoints, including across index bucket boundaries', () => {
+  it('picks the nearest point on a reach with a screen-scaled tolerance', () => {
+    const nearest = riverSegments({segs: [[[0, -5],[0, 5]], [[.2,-5],[.2,5]]],
+      flows:[20,1],regimes:[0,1],flowMax:20})
+    expect(nearest({x:0,y:.13},.1)).toMatchObject({index:1,flow:1,y:.2})
+    expect(nearest({x:0,y:-.15},.1)).toBeUndefined()
+    expect(nearest({x:0,y:-.15},.2)).toMatchObject({index:0,x:0,y:0})
+    expect(nearest({x:0,y:.1},.2)?.index).toBe(0)
+  })
+
+  it('samples nearby river segments across index boundaries', () => {
     const lookup = indexRegionRivers({ segs: [[[0, 2.1], [0, 3]], [[-2, -1], [-2.2, -1]]],
       flows: [42, 14], regimes: [0, 1], flowMax: 42 })
     expect(lookup({ x: 1.9, y: 0 })).toEqual({ flow: 42, regime: 0 })

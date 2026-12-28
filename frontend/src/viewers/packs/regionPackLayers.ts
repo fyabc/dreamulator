@@ -1,3 +1,4 @@
+import RBush from 'rbush'
 import type { LonLat } from '../map/utils/mapCoords'
 import { PRECIP_SCALE, PRECIP_TOTAL_LIMIT_MM, TEMPERATURE_LIMIT_C, TEMPERATURE_SCALE, TERRAIN_SCALE } from '../map/utils/colorScales'
 import type { ElevationRaster } from './elevationRaster'
@@ -71,35 +72,62 @@ export function regionFieldAt(point: LonLat, window: PackWindow, raster: Elevati
   return Number.isFinite(value) ? { row, col, value } : undefined
 }
 
-const riverSnapKm = 2
-
-export function indexRegionRivers(rivers: RiverData) {
-  const buckets = new Map<string, { x: number; y: number; index: number }[]>()
-  rivers.segs.forEach((segment, index) => {
-    if (!Number.isFinite(rivers.flows[index])) return
-    for (const [y, x] of segment) {
-      const key = `${Math.floor(x / riverSnapKm)}:${Math.floor(y / riverSnapKm)}`
-      const bucket = buckets.get(key) ?? []
-      bucket.push({ x, y, index })
-      buckets.set(key, bucket)
+// Extend the hover stroke for readability, stopping at forks. Probe values still come from the hit segment.
+export function riverHighlight(rivers: RiverData) {
+  const nodes = new Map<string, number[]>()
+  const key = ([y, x]: number[]) => y.toFixed(6) + ',' + x.toFixed(6)
+  rivers.segs.forEach((line, i) => {
+    for (const point of line) {
+      const k = key(point)
+      const indices = nodes.get(k)
+      if (indices) indices.push(i)
+      else nodes.set(k, [i])
     }
   })
-  return ({ x, y }: { x: number; y: number }) => {
-    const column = Math.floor(x / riverSnapKm)
-    const row = Math.floor(y / riverSnapKm)
-    let closest = Infinity
-    let distance = riverSnapKm ** 2
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        for (const endpoint of buckets.get(`${column + dx}:${row + dy}`) ?? []) {
-          const squared = (x - endpoint.x) ** 2 + (y - endpoint.y) ** 2
-          if (squared < distance || (squared === distance && endpoint.index < closest)) {
-            closest = endpoint.index
-            distance = squared
-          }
-        }
+  return (index: number) => {
+    const seen = new Set([index])
+    for (const start of rivers.segs[index]) {
+      let at = key(start)
+      for (let i = 0; i < 5; i++) {
+        const links = nodes.get(at)
+        if (links?.length !== 2) break
+        const next = links.find(id => !seen.has(id))
+        if (next === undefined) break
+        seen.add(next)
+        const [a, b] = rivers.segs[next]
+        at = key(a) === at ? key(b) : key(a)
       }
     }
-    return Number.isFinite(closest) ? { flow: rivers.flows[closest], regime: rivers.regimes[closest] } : undefined
+    return Array.from(seen, id => rivers.segs[id])
+  }
+}
+
+// Keep hit testing independent of the source grid and of display zoom.
+export function riverSegments(rivers: RiverData) {
+  const tree = new RBush<{ minX: number; minY: number; maxX: number; maxY: number; index: number }>()
+  tree.load(rivers.segs.flatMap(([[a,b],[c,d]], index) => Number.isFinite(rivers.flows[index])
+    ? [{ minX: Math.min(b,d), maxX: Math.max(b,d), minY: Math.min(a,c), maxY: Math.max(a,c), index }] : []))
+  return ({ x, y }: { x: number; y: number }, radius: number) => {
+    let best = radius ** 2
+    let hit: { x: number; y: number; index: number; flow: number; regime: number } | undefined
+    for (const { index } of tree.search({ minX:x-radius, minY:y-radius, maxX:x+radius, maxY:y+radius })) {
+      const [[a,b],[c,d]] = rivers.segs[index]
+      const dx = d-b, dy = c-a
+      const t = Math.min(1, Math.max(0, ((x-b)*dx + (y-a)*dy) / (dx*dx + dy*dy || 1)))
+      const px = b+t*dx, py = a+t*dy
+      const distance = (x-px)**2 + (y-py)**2
+      if (distance > best || (distance === best && hit && index >= hit.index)) continue
+      best = distance
+      hit = { x:px, y:py, index, flow:rivers.flows[index], regime:rivers.regimes[index] }
+    }
+    return hit
+  }
+}
+
+export function indexRegionRivers(rivers: RiverData) {
+  const nearest = riverSegments(rivers)
+  return (point: { x: number; y: number }) => {
+    const hit = nearest(point, 2)
+    return hit && { flow: hit.flow, regime: hit.regime }
   }
 }

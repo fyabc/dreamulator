@@ -22,7 +22,7 @@ export type ElevationWorkerRequest =
   | { kind: 'export'; size: number | null; format: ElevationFormat; metadata: Record<string, unknown>; raster?: ElevationRaster }
 
 export type ElevationWorkerRequestEnvelope = ElevationWorkerRequest & { requestId?: number }
-type SampleRequest = { kind: 'sample'; size: number; window: PackWindow; cacheKey: number; port: MessagePort }
+type SampleRequest = { tile?: { x: number; y: number; span: number }; kind: 'sample'; size: number; window: PackWindow; cacheKey: number; port: MessagePort }
 
 export type ElevationWorkerResult =
   /** `coarse` marks a quick first picture of a selection, replaced by the full one that follows. */
@@ -45,7 +45,7 @@ self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequestEnvelope | 
     // Share the decoded world raster with the colour export without a second 8K decode.
     try {
       if (!source || !window || decodedKey !== data.cacheKey) throw new Error('Source changed')
-      const raster = sampleGlobalElevation(source, data.window, data.size, pixelCentres)
+      const raster = sampleGlobalElevation(source, data.window, data.size, pixelCentres, data.tile)
       data.port.postMessage(raster, [raster.values.buffer])
     } catch {
       data.port.postMessage(null)

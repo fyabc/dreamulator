@@ -47,7 +47,7 @@ async function run(job: RegionJob) {
     schema: catalog.schema, scope: 'region', ...origin, ...regionRegistration(frame, size), request,
     format: 'PNG RGBA8 sRGB', no_data: 'transparent', sea_level_m: palette.sea,
     elevation_range_m: [low, high], source_pixels: job.nativeSize, elevation_sampling: 'bilinear',
-    sea_mask: ocean ? 'pack' : 'sea-level', lake_mask: Boolean(lake), survey: carto?.receipt, layers,
+    sea_mask: origin.water_mode ? 'snapshot' : ocean ? 'pack' : 'sea-level', lake_mask: Boolean(lake), survey: carto?.receipt, layers,
   })
 }
 

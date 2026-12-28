@@ -1,0 +1,290 @@
+.rd {
+  display: flex;
+  flex-direction: column;
+  container: regiondesk / inline-size;
+  color: #e1edef;
+  background: var(--color-space-panel, #122029);
+  font-size: 13px;
+}
+.rd-head,
+.rd-foot,
+.rd-bar,
+.rd-scale,
+.rd-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rd-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid #324750;
+}
+.rd .atlas-tool-button {
+  gap: 7px;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 13px;
+  white-space: nowrap;
+  background: var(--color-space-panel, #13242d);
+}
+.rd .atlas-tool-button:hover,
+.rd .atlas-tool-button[aria-pressed='true'],
+.rd-result[aria-pressed='true'] {
+  color: #9ff0db;
+  background: #1e4345;
+  border-color: #47847e;
+}
+.rd-head [data-tutorial-anchor='regionTools'],
+.rd .rd-open {
+  background: #96e5cf;
+  color: #0b2a26;
+  font-weight: 600;
+}
+.rd-source {
+  min-width: 0;
+  max-width: 240px;
+}
+.rd-work,
+.rd-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.rd-main {
+  flex-direction: column;
+}
+.rd-foot {
+  padding: 6px 14px;
+  border-top: 1px solid #324750;
+  color: #afc3cb;
+  min-height: 34px;
+  font-size: 12px;
+}
+.rd-foot button,
+.rd-bar button,
+.rd-msg button {
+  cursor: pointer;
+  color: #93e6d6;
+}
+.rd-coords,
+.rd-scale,
+.rd-msg,
+.leaflet-tooltip.region-flow {
+  position: absolute;
+  z-index: 470;
+  bottom: 12px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: #0c202be8;
+  color: #ebffff;
+  font-size: 12px;
+  pointer-events: none;
+}
+.leaflet-tooltip.region-flow {
+  bottom: auto;
+  border: 1px solid #65dfef;
+  font-weight: 600;
+}
+.rd-scale {
+  left: 12px;
+}
+.rd-scale i {
+  height: 6px;
+  border: 1px solid #fff;
+  border-top: 0;
+}
+.rd-coords {
+  right: 12px;
+}
+.rd-msg {
+  bottom: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 94%;
+  pointer-events: auto;
+}
+.rd-msg button {
+  margin-left: 10px;
+}
+.rd-pane {
+  display: flex;
+  flex-direction: column;
+  width: 328px;
+  border-left: 1px solid #324750;
+  min-height: 0;
+}
+.rd-pane[hidden] {
+  display: none;
+}
+.rd-bar {
+  border-bottom: 1px solid #324750;
+  padding: 7px 13px;
+  font-size: 15px;
+}
+.rd-bar strong {
+  flex: 1;
+}
+.rd-bar button {
+  padding: 9px;
+}
+.rd-scroll {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.rd-scroll > * {
+  flex: none;
+}
+.rd-scroll p,
+.rd-scroll small {
+  color: #abc2ce;
+  line-height: 1.65;
+}
+.rd-scroll h4 {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.rd-scroll summary {
+  cursor: pointer;
+  color: #9ce4cd;
+}
+.rd-scroll [data-layer-source],
+.rd-scroll > div.flex {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.rd-open {
+  margin: 12px;
+}
+.rd-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.rd-fields label {
+  color: #a8c1c9;
+  font-size: 12px;
+}
+.rd-fields input[type='number'],
+.rd-result {
+  display: block;
+  width: 100%;
+  background: #0c1a22;
+  color: #edf9fd;
+  border: 1px solid #344b55;
+  border-radius: 7px;
+  padding: 8px;
+  margin-top: 5px;
+}
+.rd-result {
+  text-align: left;
+  cursor: pointer;
+  padding: 10px 12px;
+  margin-top: 8px;
+}
+.rd-result small {
+  display: block;
+}
+.rd-toggle {
+  justify-content: space-between;
+  min-height: 36px;
+  cursor: pointer;
+}
+.rd-toggle input {
+  accent-color: #94e3d0;
+  width: 17px;
+  height: 17px;
+}
+.rd-fold-btn {
+  display: none;
+}
+.rd .region-selection-frame .selection-handle-dot {
+  background: #aeffe6;
+  border: 2px solid #173632;
+}
+.rd .region-selection-frame[data-dragging] .selection-label {
+  opacity: 1;
+}
+.rd-touch-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 460;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid #ffffed;
+  box-shadow: 0 0 0 110vmax #06162265;
+}
+.rd .leaflet-container {
+  background: #182b32;
+}
+.rd .rd-main .leaflet-tile-pane {
+  filter: saturate(0.76);
+}
+.rd:has(.rd-pane:not([hidden]) .rd-fields) .rd-main .leaflet-tile-pane {
+  filter: saturate(0.65) brightness(0.67);
+}
+@container regiondesk (max-width:779px) {
+  .rd-desktop {
+    display: none;
+  }
+  .rd-head {
+    padding: 7px;
+    gap: 5px;
+  }
+  .rd .atlas-tool-button {
+    padding: 6px 9px;
+    min-height: 41px;
+  }
+  .rd-source {
+    max-width: none;
+    flex: 1;
+  }
+  .rd-work {
+    flex-direction: column;
+  }
+  .rd-pane {
+    width: 100%;
+    max-height: 46%;
+    border-left: 0;
+    border-top: 1px solid #344b55;
+  }
+  .rd-scroll {
+    flex: auto;
+    padding: 10px 14px;
+  }
+  .rd-fold .rd-scroll,
+  .rd-fold .rd-open {
+    display: none;
+  }
+  .rd-fold-btn {
+    display: block;
+  }
+  .rd-fold button.rd-fold-btn {
+    transform: rotate(180deg);
+  }
+  .rd-bar {
+    padding: 4px 10px;
+  }
+  .rd-foot {
+    padding: 5px 9px;
+  }
+  .rd-coords,
+  .rd-scale {
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+}
+@container regiondesk (max-width:355px) {
+  .rd-coords {
+    display: none;
+  }
+}

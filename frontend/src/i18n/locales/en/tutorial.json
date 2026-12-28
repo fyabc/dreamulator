@@ -44,8 +44,8 @@
     "climate": "Open the Lab from the map toolbar. Edit settings in their groups if needed, then click Start. Open Region refinement when ready.",
     "region": "Open Region refinement in the top bar and pick a place to inspect in greater detail.",
     "regionForm": "Set a centre and side length, then choose Move to selection. With the Earth sample, choose Use sample to fill 24.1° N, 121.45° E and a 60 km side automatically.",
-    "regionOpen": "Open the regional map. Use the source switch in its top bar for truth, conditioning or the 90m/30m refined tiers; refinement uses this source elevation and the current climate.",
-    "regionTools": "Choose Refine terrain at the upper right to see the device and refinement options.",
+    "regionOpen": "Click the current map name to preview hydrology or select global terrain, conditioning or existing tiles. Choose Refine to adjust the area.",
+    "regionTools": "Choose Refine at the upper right to see the device and refinement options.",
     "refine": "Expand Refinement settings and check the method, output tier and scale.",
     "browserRefine": "Expand Refinement settings and check the method, output tier and scale.",
     "refineRun": "Choose redraw from the input field or Blend, check the output tier, then start refinement. The first run may need to prepare the model.",
@@ -104,9 +104,9 @@
       "summary": "Select a region on the global map, learn the precision tiers on the region map, refine terrain and inspect the global refinement repository.",
       "steps": {
         "selection": "Choose Region refinement in the top bar of the global map, enter the centre latitude and longitude and the side length, or choose Use sample to fill a centre and 60 km side automatically, then choose Move to selection. Once the frame is placed, choose View region to open the region map.",
-        "open": "The source switch in the region map top bar selects the precision tier: truth, conditioning or saved 90m/30m refined tiles. Choose Refine terrain at the upper right to open the refinement panel.",
+        "open": "Click the current map name to preview hydrology or select global terrain, conditioning or existing tiles. Choose Refine to adjust the area.",
         "refine": "Expand Refinement settings, choose a method (redraw from the input field or blend) and an output tier, then start refinement. Switching the output tier to 90m is much faster for a larger selection; Start refinement stays disabled while the method is unset. The local app uses the local graphics card; the static site runs browser refinement, which needs WebGPU and downloads the model on first use.",
-        "repo": "Choose Global refinement repo in the top bar to inspect tile and conditioning status by tier. Stale tiles are marked on the Tiles tab and cannot be jumped to; clear stale tiles there or rebuild conditioning on the Conditioning tab."
+        "repo": "Open the global refinement repository under More. Inspect the tiles and conditioning for each tier. You can clear stale tiles and rebuild conditioning."
       }
     },
     "explorer": {

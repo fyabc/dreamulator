@@ -2,7 +2,7 @@ import { degPerKm, kmToLonLat, lonLatToKm, wrapLon, type PackWindow } from './pa
 
 type Position = [number, number]
 
-function clipSegment(from: Position, to: Position, halfWidth: number, halfHeight: number): [Position, Position] | null {
+export function clipSegment(from: Position, to: Position, halfWidth: number, halfHeight: number): [Position, Position] | null {
   const dx = to[0] - from[0]
   const dy = to[1] - from[1]
   let start = 0

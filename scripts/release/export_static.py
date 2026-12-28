@@ -927,9 +927,21 @@ def _export_map_data(
                 else:
                     (terrain_dir / "native.json").unlink(missing_ok=True)
                     shutil.rmtree(terrain_dir / "assets", ignore_errors=True)
-                _export_water_windows(
-                    terrain_dir / "windows", published_windows(manager, planet_id)
-                )
+                windows = published_windows(manager, planet_id)
+                if windows:
+                    from dreamulator.map.region_sheet import region_sheet
+
+                    for digest in json.loads(windows["windows/index.json"])["windows"]:
+                        _write_map_bytes(
+                            region_sheet(windows[f"windows/{digest}.json"], digest),
+                            terrain_dir / "sheets" / f"{digest}.msgpack",
+                            None,
+                        )
+                    meta["region_sheets"] = True
+                _export_water_windows(terrain_dir / "windows", windows)
+                for sheet in (terrain_dir / "sheets").glob("*.msgpack"):
+                    if f"windows/{sheet.stem}.json" not in windows:
+                        sheet.unlink()
                 shutil.rmtree(terrain_dir / "preview", ignore_errors=True)
                 for asset, path in published_preview(manager, planet_id).items():
                     _write_map_copy(path, terrain_dir / asset, None)

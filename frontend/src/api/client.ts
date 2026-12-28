@@ -669,6 +669,19 @@ const readApi = {
     return readTerrainPreview(file => readApi.nativeTerrainUrl(world, planet, `preview/${file}`, branch), planet, parent)
   },
 
+  getRegionCandidates: async (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
+    if (isStaticMode()) return staticApi.getRegionCandidates(world, planet, branch)
+    return readTerrainWaterIndex(readApi.nativeTerrainUrl(world, planet, 'sheets/index.json', branch), planet)
+  },
+
+  getRegionSheet: async (world: string, planet: string, digest: string, branch?: string | null): Promise<ArrayBuffer> => {
+    if (isStaticMode()) return staticApi.getRegionSheet(world, planet, digest, branch)
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(readApi.nativeTerrainUrl(world, planet, `sheets/${digest}.msgpack`, branch))
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
+  },
+
   getTerrainWaterIndex: (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
     if (isStaticMode()) return staticApi.getTerrainWaterIndex(world, planet, branch)
     return readTerrainWaterIndex(readApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
