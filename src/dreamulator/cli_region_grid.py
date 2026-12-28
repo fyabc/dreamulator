@@ -627,6 +627,13 @@ def region_hydrology_build(
     except (OSError, ValueError, MemoryError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(revision)
+    if not cube:
+        scope = f" --branch {branch}" if branch else ""
+        typer.echo(
+            f"To update settlement placement, run dreamulator build {world}{scope} "
+            "--layer civilization --force",
+            err=True,
+        )
 
 
 def region_hydrology_refine(

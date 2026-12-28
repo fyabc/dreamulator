@@ -245,6 +245,7 @@ export default function GlobeViewerPage() {
     cellIdMap,
     scalarThematic: epsDemo ? epsMap.thematic : scalarThematic,
     namingRegions: settlementDoc?.naming?.regions,
+    sitingWater: settlementDoc?.planet.id === selectedPlanet ? settlementDoc.sitingWater : undefined,
     koppenTexture: epsDemo ? epsMap.koppenTexture : koppenTexture,
     uccTexture,
     flipHorizontal: false,
@@ -439,7 +440,9 @@ export default function GlobeViewerPage() {
     monthIndex={monthlyMonth} onMonthlyModeChange={handleMonthlyModeChange}
     plateMotion={vs.platePoles.size ? { enabled: vs.showPlateMotion, onChange: vs.setShowPlateMotion } : undefined}
     toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls
-      disabled={disabled} records={settlementDoc?.settlements} onLocate={record => selectSettlement(record, true)} /> : null} />
+      disabled={disabled} records={settlementDoc?.settlements}
+      water={settlementDoc?.planet.id === selectedPlanet ? settlementDoc.sitingWater : undefined}
+      waterChanged={settlementDoc?.water_update_available} onLocate={record => selectSettlement(record, true)} /> : null} />
   const legend = (inline = false) => !cleanMode && displayTexture && <>
     <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
       eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,

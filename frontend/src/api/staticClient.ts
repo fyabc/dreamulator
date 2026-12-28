@@ -26,7 +26,7 @@ import type { HeightmapWorld } from '../projects/heightmapWorld'
 import { browserBuildClimateSource, browserTrialSource, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyProgress, SkyQuery } from '../viewers/sky/types'
-import type { SettlementDocument } from './settlements'
+import { settlementDocument, type SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { GalaxyNeighborhood } from './client'
 import { readRegionCandidates, readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
@@ -789,9 +789,9 @@ export const staticApi = {
     if (project) {
       // The shared browser solver stores names and their provenance in the same v3 document.
       const file = !branch ? project.build?.files.get('layers/civilization/derived/settlements.json') : undefined
-      return file ? JSON.parse(await file.text()) as SettlementDocument : null
+      return file ? settlementDocument(JSON.parse(await file.text())) : null
     }
-    return fetchBranchAwareJson<SettlementDocument>(name, branch, '/settlements.json', '/settlements.json')
+    return settlementDocument(await fetchBranchAwareJson<SettlementDocument | null>(name, branch, '/settlements.json', '/settlements.json'))
   },
   getCities: async (name: string, branch?: string | null): Promise<CityCatalog> => {
     const project = await browserProject(name)

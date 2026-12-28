@@ -421,6 +421,8 @@ dreamulator guard archive demo --limit 20
 新登记窗口会自动更新索引。旧工程可运行 `uv run dreamulator region index myworld --planet planet_gaia`，可用 `--branch` 指定分支，或用 `--data-dir` 指定世界目录的上级路径。该命令逐份读取快照并重新生成候选清单，不运行水文模拟，不更改原目录名。
 
 标准生成世界在构建地质时生成六面高程，每面为 2560 × 2560 像元。月气候就绪后，`region hydrology-build` 在同一网格计算全球水文并切换当前根版。
+
+切换全球水文版本不会移动已有聚落。要按当前湖海范围重新选址，在同一世界和分支运行 `uv run dreamulator build myworld --layer civilization --force`。该命令同时重算道路、航线和政区。若没有匹配的全球水文，文明层使用地形与模型湖泊，在地图上标明来源。
 若 `terrain/truth.json` 没有 `cube`，默认命令仍构建经纬度根版。显式加 `--cube` 可以从已有经纬度图另建六面版本，但不会切换当前根版，站点也不会自动读到该版的窗口。
 
 用 `--window` 依次给出纬度、经度和正方形窗宽（千米），程序按球面位置选取覆盖窗口和采样外围的完整瓦片。下例的坐标只是示例，请根据自己的世界选择内陆位置。

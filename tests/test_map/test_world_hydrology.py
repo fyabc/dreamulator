@@ -289,6 +289,30 @@ def planet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return directory
 
 
+@pytest.mark.parametrize("cube_size", [None, 64])
+def test_siting_water_tracks_only_current_matching_roots(
+    planet: Path, cube_size: int | None
+) -> None:
+    from dreamulator.engine.civilization_water import SEA, registered_water, with_water_status
+    from dreamulator.map.manager import MapManager
+
+    manager = MapManager(planet.parents[1])
+    assert registered_water(manager, "test") == (None, False)
+    revision = build_world_hydrology(planet, cube_size=cube_size)
+    water, stale = registered_water(manager, "test")
+    assert water and water.revision == revision and not stale
+    assert water.cube == (cube_size is not None)
+    sample = water.sample(np.radians([0, 90, -90, 180]), np.zeros(4))
+    assert sample[0] != SEA and np.all(sample[1:] == SEA)
+    doc = {"planet": {"id": "test"}, "inputs": {"hydrology": [water.document()]}}
+    assert with_water_status(doc, manager.world_dir, None) == doc
+    legacy = {"planet": {"id": "test"}}
+    assert with_water_status(legacy, manager.world_dir, None)["water_update_available"]
+    assert "water_update_available" not in legacy
+    (planet / "climate/climate_monthly.msgpack").write_bytes(b"new climate")
+    assert registered_water(manager, "test") == (None, True)
+
+
 def test_cube_registration_and_legacy_reopen(planet: Path) -> None:
     from dreamulator.map.cube_grid import solid_angle
 

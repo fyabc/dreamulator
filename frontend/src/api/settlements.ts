@@ -98,7 +98,29 @@ export interface NamingRegion {
   cell_ids: number[]
 }
 
+export interface SitingWater {
+  schema: 'siting-water-v1'
+  projection: 'eac-v1' | 'equirectangular'
+  width: number
+  height: number
+  frames: number[][][] | null
+  revision: string | null
+  sha256: string
+  stale: boolean
+  zlib_base64: string
+}
+
+/** Old projects may have no siting evidence. Never treat them as verified. */
+export function settlementDocument(doc: SettlementDocument | null) {
+  if (!doc) return null
+  const entries = doc.inputs?.hydrology
+  const water = Array.isArray(entries) ? entries.find(item => item?.schema === 'siting-water-v1') : undefined
+  return water ? { ...doc, sitingWater: water as SitingWater } : doc
+}
+
 export interface SettlementDocument {
+  sitingWater?: SitingWater
+  water_update_available?: boolean
   schema: 'settlements-v3'
   grid?: { level: 1 | 2; fingerprint: string; network_key?: string | null; shipping_routes?: number; cells: number; land: number;
     surface: string; capacity_persons: number; unplaced_persons: number; unserved_persons: number } | null

@@ -269,6 +269,10 @@ def _open_checked(
     return TerrainPyramid(planet, revision)
 
 
+class StaleHydrologyError(ValueError):
+    """A registered global solution no longer matches its source data."""
+
+
 class TerrainPyramid:
     """Open a specific checked version; subsequent requests reuse its read-only mappings."""
 
@@ -326,7 +330,9 @@ class TerrainPyramid:
             )
             or self.meta["inputs"] != _sources(planet)
         ):
-            raise ValueError("Stale hydrology: rebuild for the current terrain and climate")
+            raise StaleHydrologyError(
+                "Stale hydrology: rebuild for the current terrain and climate"
+            )
         truth = _checked_truth(planet)
         native = truth.meta.get("cube")
         if native is not None and (

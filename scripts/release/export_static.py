@@ -343,7 +343,9 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         try:
             with settlements_path.open("r", encoding="utf-8") as handle:
                 settlements = json.load(handle)
-                result["settlements"] = settlements
+                from dreamulator.engine.civilization_water import with_water_status
+
+                result["settlements"] = with_water_status(settlements, world_dir, branch)
         except (OSError, ValueError):
             pass
 

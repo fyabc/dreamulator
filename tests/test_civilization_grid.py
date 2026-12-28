@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pytest
 
 from dreamulator.engine.settlement_allocation import (
@@ -19,11 +20,13 @@ from dreamulator.models.settlement import SettlementConfig, SettlementOverridesD
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from dreamulator.map.models import CVTMesh
+    from dreamulator.models.settlement import SettlementDocument
+
 pytestmark = pytest.mark.skipif(not node_ts_runtime(), reason="Node runtime is required")
 
 
-@pytest.mark.parametrize("level", [1, 2])
-def test_closed_sphere(level: int, tmp_path: Path) -> None:
+def _dry_sphere() -> CVTMesh:
     mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=64, lloyd_iterations=1, seed=7))
     for c in mesh.cells:
         c.elevation = 100
@@ -33,6 +36,36 @@ def test_closed_sphere(level: int, tmp_path: Path) -> None:
         c.precipitation_mm = 1800
         c.temperature_hottest_month_C = 22
         c.area_km2 = 10000
+    return mesh
+
+
+def test_native_water_excludes_submerged_centres(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dreamulator.engine import civilization_grid
+    from dreamulator.engine.civilization_water import WaterGrid
+
+    mesh = _dry_sphere()
+    cfg = SettlementConfig()
+    original = build_settlement_document(mesh, "test", "Test", cfg, products={})
+    # Six 4 × 4 faces, independent of the uniformly dry environmental mesh.
+    packed = b"".join(bytes([code * 0x55]) * 4 for code in (0, 1, 2, 3, 0, 0))
+    water = WaterGrid(4, 4, packed, "a" * 64, cube=True)
+    monkeypatch.setattr(civilization_grid, "registered_water", lambda *_: (water, False))
+    updated = build_settlement_document(mesh, "test", "Test", cfg, products={})
+
+    def classes(doc: SettlementDocument) -> set[int]:
+        lon, lat = np.radians([(s.lon, s.lat) for s in doc.settlements]).T
+        return set(water.sample(lon, lat))
+
+    assert classes(original) == {0, 1, 2, 3}
+    assert classes(updated) == {0}
+    assert updated.inputs.hydrology == [water.document()]
+    assert updated.grid and original.grid and updated.grid.network_key != original.grid.network_key
+    assert updated.grid.unplaced_persons > 0
+
+
+@pytest.mark.parametrize("level", [1, 2])
+def test_closed_sphere(level: int, tmp_path: Path) -> None:
+    mesh = _dry_sphere()
     cfg = SettlementConfig.model_validate({"grid_level": level})
     products: dict[str, Any] = {}
     doc = build_settlement_document(mesh, "test", "Test", cfg, products=products)
@@ -40,6 +73,8 @@ def test_closed_sphere(level: int, tmp_path: Path) -> None:
     assert doc.grid and doc.grid.network_key and doc.grid.unplaced_persons == 0
     assert doc.grid.cells == sum(map(len, mesh.regions)) * (4 if level == 2 else 1)
     assert len(doc.settlements) > len(mesh.cells)
+    (water,) = doc.inputs.hydrology
+    assert water["schema"] == "siting-water-v1" and water["revision"] is None
     ids = {s.id for s in doc.settlements}
     assert len(ids) == len(doc.settlements)
     first = next(

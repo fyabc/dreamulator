@@ -390,6 +390,7 @@ export default function MapViewer({
     elevMinM: elevMin, elevMaxM: elevMax,
     layers: renderLayers, cvtMesh, cellIdMap,
     namingRegions: settlements?.naming?.regions,
+    sitingWater: settlements?.sitingWater,
     scalarThematic, koppenTexture,
     uccTexture,
     flipHorizontal: false,  // PlaneGeometry, not SphereGeometry

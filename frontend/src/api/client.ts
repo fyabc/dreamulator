@@ -25,7 +25,7 @@ import type { CVTMesh, CVTVertex, CVTRegion, VoronoiCell } from '../viewers/map/
 import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRepoStatus, RegionDevice, RegionRefinementJob,
   JointRequest, RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
 import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyProgress, SkyQuery } from '../viewers/sky/types'
-import type { SettlementDocument } from './settlements'
+import { settlementDocument, type SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { TemplateInfo } from '../projects/starterWorld'
 import { resolveStarter, type StarterInput } from '../projects/worldCreation'
@@ -1160,7 +1160,7 @@ async function getSettlements(
     const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
     throw new Error(error.detail || `HTTP ${response.status}`)
   }
-  return (await response.json()) as SettlementDocument
+  return settlementDocument(await response.json())
 }
 
 export async function fetchSkyFast(

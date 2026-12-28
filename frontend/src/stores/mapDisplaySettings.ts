@@ -27,6 +27,8 @@ interface MapDisplayPreferences {
 export type NamingView = 'local' | 'origin' | 'trait'
 
 export interface MapDisplaySettingsState extends MapDisplayPreferences {
+  showSitingWater: boolean
+  setShowSitingWater: (enabled: boolean) => void
   namingView: NamingView
   setNamingView: (view: NamingView) => void
   setHillshade: (enabled: boolean) => void
@@ -87,6 +89,8 @@ function save({
 
 export const useMapDisplaySettings = create<MapDisplaySettingsState>((set, get) => ({
   ...loadInitial(),
+  showSitingWater: false,
+  setShowSitingWater: showSitingWater => set({ showSitingWater }),
   namingView: 'local',
   setNamingView: namingView => set({ namingView }),
   setHillshade: (hillshade) => {

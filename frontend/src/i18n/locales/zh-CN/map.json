@@ -1758,6 +1758,14 @@
     }
   },
   "settlement": {
+    "waterMap": "选址水体",
+    "nativeWater": "全球水文 · {{faces}}{{width}}×{{height}}",
+    "modelWater": "地形与模型湖泊 · {{width}} × {{height}}",
+    "seaKey": "海洋",
+    "lakeKey": "湖泊",
+    "basinKey": "水位未定",
+    "changedWater": "水文版本已变化，需重新构建文明层。",
+    "staleWater": "水文与地形或气候不匹配，当前采用模型判定。请先更新水文，再重建文明层。",
     "sameParent": "同格聚落",
     "district": "{{name}}区 · {{count}} 处聚落 · {{area}} km²",
     "ferry": "经 {{name}} 跨海管辖",

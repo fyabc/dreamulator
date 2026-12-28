@@ -730,6 +730,7 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
         world_dir = _manager.world_dir(world_name)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    from dreamulator.engine.civilization_water import with_water_status
     from dreamulator.resolver import LayerResolver
 
     derived_dir = LayerResolver(world_dir, branch).find_derived_dir("civilization")
@@ -741,7 +742,7 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
     cached = _SETTLEMENTS.get(key)
     if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
         _SETTLEMENTS.move_to_end(key)
-        return cached[2]
+        return with_water_status(cached[2], world_dir, branch)
     try:
         import json
 
@@ -754,7 +755,7 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
     _SETTLEMENTS.move_to_end(key)
     while len(_SETTLEMENTS) > _SKY_CACHE_CAP:
         _SETTLEMENTS.popitem(last=False)
-    return data
+    return with_water_status(data, world_dir, branch)
 
 
 _CITY_CACHE_CAP = 8

@@ -1,7 +1,7 @@
 // Regression fixtures for visibility, relief cost and the multi-source field.
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { RAD, arc, traverse, workspace, route } from './grid.mjs'
+import { RAD, arc, traverse, workspace, route, sample, waterIndexAt } from './grid.mjs'
 
 test('crosses the seam, respects lakes and ridges, and turns freely on dry terrain', () => {
   const g = {
@@ -72,4 +72,17 @@ test('crosses the seam, respects lakes and ridges, and turns freely on dry terra
   w.solve(t, pts)
   assert.deepEqual([...w.owner], [0, 0, 1])
   assert.equal(travel().line.length, 2)
+})
+
+test('siting checks the native pixel even when the terrain pixel is dry', () => {
+  const native = { width: 4, height: 2 }
+  const g = {
+    meta: { width: 32, height: 16, native }, tile: new Int32Array(2),
+    heights: new Uint16Array([0, 1, 300]), pixels: new Uint8Array(256).fill(2),
+    native: new Uint8Array([0b11100100, 0]),
+  }
+  assert.deepEqual([-135, -45, 45, 135].map(x => sample(g, x * RAD, 0.5)), [300, 0, 1, 1])
+  assert.equal(waterIndexAt(native, Math.PI, -Math.PI / 2), 4)
+  g.pixels.fill(0)
+  assert.ok(sample(g, -135 * RAD, 0.5) < 2)
 })
