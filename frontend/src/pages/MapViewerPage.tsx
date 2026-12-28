@@ -29,7 +29,7 @@ import SettlementLegend from '../components/map/SettlementLegend'
 import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
 import { settlementRankForTier } from '../viewers/map/settlementLayer'
-import { useSettlements } from '../viewers/map/useSettlements'
+import { useNetwork, useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
 import type { SettlementFunction, SettlementRecord } from '../api/settlements'
 import { GlobalMapInspector } from '../components/map/MapInspectorFields'
@@ -102,13 +102,20 @@ export default function MapViewerPage() {
   const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
   const settlementLabels = useMapDisplaySettings((state) => state.settlementLabels)
   const settlementByCell = useMemo(() => {
-    const map = new Map<number, SettlementRecord>()
-    for (const record of settlementDoc?.settlements ?? []) map.set(record.cell_id, record)
+    const map = new Map<number, SettlementRecord[]>()
+    for (const record of settlementDoc?.settlements ?? []) {
+      const group = map.get(record.cell_id) ?? []
+      group.push(record)
+      map.set(record.cell_id, group)
+    }
     return map
   }, [settlementDoc])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
     Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
-    Boolean(settlementDoc?.naming?.regions?.length))
+    Boolean(settlementDoc?.naming?.regions?.length), Boolean(settlementDoc?.grid?.network_key && settlementDoc.planet.id === selectedPlanet),
+    Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet))
+  const network = useNetwork(worldName, selectedBranch, settlementDoc?.planet.id === selectedPlanet
+    ? settlementDoc?.grid?.network_key : null, display.state.layers)
   const { state: displayState, onChange: changeDisplayLayers } = display
   const enableSettlementLayer = useCallback(() => {
     if ((displayState.layers.settlements ?? 0) > 0) return
@@ -235,7 +242,8 @@ export default function MapViewerPage() {
   const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && elevationReady}
     clean={cleanMode} layerButton={desktopLayout && showLayerButton} />
   const epsPoint = selectedCells.size === 1 ? selectedCellData : cursor
-  const cellSettlement = inspectorCell ? settlementByCell.get(inspectorCell.id) ?? null : null
+  const group = inspectorCell ? settlementByCell.get(inspectorCell.id) : null
+  const cellSettlement = group?.find(r => r.id === selectedSettlement?.id) ?? group?.[0] ?? null
   const panelSettlement = selectedCells.size === 1 ? cellSettlement : hoveredSettlement ?? cellSettlement
   const inspection = <div className="space-y-3">
     {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
@@ -249,6 +257,9 @@ export default function MapViewerPage() {
     {selectedSettlement && settlementDoc && (
       <SettlementInspector
         record={selectedSettlement}
+        network={network}
+        neighbors={settlementByCell.get(selectedSettlement.cell_id)}
+        onLocate={record => selectSettlement(record, true)}
         document={settlementDoc}
         onClose={() => selectSettlement(null)}
         onSelectCell={(cellId) => selectCell(cellId, false)}
@@ -440,7 +451,7 @@ export default function MapViewerPage() {
                     particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
                     showGraticule={!cleanMode}
-                    settlements={settlementDoc}
+                    network={network} settlements={settlementDoc}
                     settlementMinTierRank={settlementMinTierRank}
                     settlementFunctions={settlementFunctions}
                     settlementLabels={settlementLabels}
@@ -568,7 +579,7 @@ export default function MapViewerPage() {
                     particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
                     showGraticule={!cleanMode}
-                    settlements={settlementDoc}
+                    network={network} settlements={settlementDoc}
                     settlementMinTierRank={settlementMinTierRank}
                     settlementFunctions={settlementFunctions}
                     settlementLabels={settlementLabels}

@@ -20,7 +20,7 @@ const DEFAULT_LAYER_OPACITIES: LayerOpacities = {
   soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0,
   temperatureRange: 0, driestMonthPrecipitation: 0,
   precipitationError: 0, pressureError: 0, windError: 0, currentError: 0,
-  pressure: 0, slp: 0, habitable: 0, agriculture: 0, namingRegions: 0, settlements: 0,
+  pressure: 0, slp: 0, habitable: 0, agriculture: 0, namingRegions: 0, settlements: 0, roads: 0, shipping: 0, districts: 0,
   epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0,
 }
 
@@ -29,8 +29,17 @@ function isRadioKind(kind: string): boolean {
   return kind === 'base' || kind === 'thematic'
 }
 
-export function initialLayerState(layerParam: string | null, isEarth: boolean): LayerState {
-  return applyLayerLink({ layers: { ...DEFAULT_LAYER_OPACITIES } }, layerParam, isEarth)
+const civilizationLayers = ['roads', 'shipping', 'districts', 'settlements'] as const
+
+export function civilizationOverlays(state: LayerState) {
+  return civilizationLayers.filter(layer => state.layers[layer] > 0).join(',')
+}
+
+export function initialLayerState(layerParam: string | null, isEarth: boolean, overlayParam?: string | null): LayerState {
+  const state = applyLayerLink({ layers: { ...DEFAULT_LAYER_OPACITIES } }, layerParam, isEarth)
+  const requested = overlayParam?.split(',')
+  for (const id of civilizationLayers) if (requested?.includes(id)) state.layers[id] = 1
+  return state
 }
 
 /** Follow a new deep link without resetting independent overlays or the current camera. */

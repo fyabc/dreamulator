@@ -19,6 +19,8 @@ export interface StaticLayerIndex {
   monthly_fields: string[] | null
   yearly: boolean
   settlements: boolean
+  network?: boolean
+  shipping?: boolean
   naming_regions?: boolean
 }
 
@@ -233,7 +235,7 @@ export type ColorMode =
   | 'ucc' | 'currents' | 'winds' | 'windSpeed' | 'biomes' | 'npp' | 'domesticable' | 'soil' | 'provinces'
   | 'temperature' | 'precipitation' | 'temperatureError' | 'precipitationError'
   | 'pressureError' | 'windError' | 'currentError' | 'pressure' | 'slp' | 'habitable'
-  | 'agriculture' | 'namingRegions' | 'settlements' | EpsOnlyLayer | SeasonalClimateLayer
+  | 'agriculture' | 'namingRegions' | 'settlements' | 'roads' | 'shipping' | 'districts' | EpsOnlyLayer | SeasonalClimateLayer
 
 // ---------------------------------------------------------------------------
 // Layer visibility state

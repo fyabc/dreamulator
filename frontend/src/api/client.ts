@@ -341,10 +341,10 @@ async function fetchForm<T>(
 
 /** Write operations that are only available in API mode. */
 const liveOnlyApi = {
-  createWorld: (name: string, template?: string, seed?: number, title?: string, num_cells?: number, parameters?: Record<string, number>, plate_algorithm?: StarterInput['plate_algorithm'], naming?: StarterInput['naming']) =>
+  createWorld: (name: string, template?: string, seed?: number, title?: string, num_cells?: number, parameters?: Record<string, number>, plate_algorithm?: StarterInput['plate_algorithm'], naming?: StarterInput['naming'], civilization_level?: 1 | 2) =>
     fetchJson<any>('/worlds', {
       method: 'POST',
-      body: JSON.stringify({ name, template, seed, title, num_cells, parameters, plate_algorithm, naming }),
+      body: JSON.stringify({ name, template, seed, title, num_cells, parameters, plate_algorithm, naming, civilization_level }),
     }),
 
   deleteWorld: (name: string) =>
@@ -1017,6 +1017,7 @@ const readApi = {
   getSkyCulture,
 
   getSettlements,
+  getCivilizationLayer,
 
   getCities,
 
@@ -1103,8 +1104,15 @@ async function getCityPlan(
   return (await response.json()) as CityPlan
 }
 
-/** Derived settlement document (G4 phase 1A); 404 means this world/branch
- * has not been built with settlements yet, not an error. */
+/** Optional graph data is loaded independently from the settlement catalog. */
+async function getCivilizationLayer(name: string, kind: 'roads' | 'shipping' | 'districts', branch?: string | null) {
+  if (isStaticMode()) return staticApi.getCivilizationLayer(name, kind, branch)
+  const qs = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+  const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/civilization/${kind}${qs}`)
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return await response.json() as import('./settlements').NetworkLayer | null
+}
+
 async function getSettlements(
   name: string,
   branch?: string | null,
@@ -1303,7 +1311,7 @@ export const api = {
   async saveStarterWorld(input: StarterInput) {
     const settings = resolveStarter(input)
     if (isStaticMode()) return staticApi.saveStarterWorld(settings)
-    await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title, settings.num_cells, settings.parameters, settings.plate_algorithm, settings.naming)
+    await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title, settings.num_cells, settings.parameters, settings.plate_algorithm, settings.naming, settings.civilization_level)
     return { id: settings.id }
   },
 

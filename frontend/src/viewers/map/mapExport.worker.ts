@@ -1,3 +1,4 @@
+import { paintNetwork } from './civilizationLines'
 import { layerArchive, paintMarkers } from './layerArchive'
 import { sha256 } from '../../projects/creationSnapshot'
 import { renderClimateRaster } from './climateDownscale'
@@ -11,7 +12,13 @@ async function render({ job, width }: ExportRequest) {
   const height = width / 2
   const canvas = new OffscreenCanvas(width, height)
   const ctx = canvas.getContext('2d')!
-  if (job.kind === 'settlements') {
+  if (job.kind === 'network') {
+    paintNetwork(ctx, job.layer, (lon, lat, out) => {
+      out.x = (lon + 180) * width / 360
+      out.y = (90 - lat) * height / 180
+      return true
+    }, width, height, width, 'local', Math.max(0.65, width / 4096))
+  } else if (job.kind === 'settlements') {
     paintMarkers(ctx, width, job.markers, (point, radius) => markerPositions(point.lon, point.lat, width, radius))
   } else if (job.kind === 'satellite') {
     const image = job.image

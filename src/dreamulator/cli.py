@@ -398,6 +398,9 @@ def init(
     title: str | None = typer.Option(None, help="Display title (defaults to the world ID)"),
     preset: str | None = typer.Option(None, help="Starting scenario from dreamulator templates"),
     parameters: str = typer.Option("{}", help="JSON object of planet parameter IDs and values"),
+    civilization_level: int | None = typer.Option(
+        None, min=1, max=2, help="Civilization grid subdivision level (1 or 2)"
+    ),
     naming: NamingStyle | None = typer.Option(
         None, help="Settlement names: regional (default), geographic or syllabic"
     ),
@@ -432,6 +435,11 @@ def init(
             num_cells=cells,
             quality=quality,
             naming=naming,
+            civilization_level=2
+            if civilization_level == 2
+            else 1
+            if civilization_level == 1
+            else None,
             plate_algorithm=plate_algorithm,
             preset=preset,
             parameters=json.loads(parameters),

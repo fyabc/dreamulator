@@ -86,6 +86,7 @@ export type MapRenderJob =
   | { kind: 'terrain' | 'landsea' | 'coast'; terrain: ClimateRasterTerrain }
   | { kind: 'scalar'; climate: ClimateRasterJob }
   | { kind: 'satellite'; image: MapPixels }
+  | { kind: 'network'; layer: import('../../api/settlements').NetworkLayer }
   | { kind: 'settlements'; markers: SettlementRecord[] }
 
 export interface ExportRequest {

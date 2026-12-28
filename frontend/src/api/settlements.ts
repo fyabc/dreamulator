@@ -1,4 +1,4 @@
-/** Derived settlement document (G4 phase 1A, settlements-v2). */
+/** Derived settlement document (G4 phase 1A, settlements-v3). */
 
 import type { NamingStyle } from '../projects/worldCreation'
 import { entityUrlKey } from './entityId'
@@ -14,7 +14,8 @@ export type SettlementWaterBasis = 'unified_hydrology' | 'mesh_shore' | 'mesh_wa
 export interface SettlementSite {
   lon: number
   lat: number
-  precision: 'cell_centroid' | 'unified_hydrology_window'
+  child_slot?: number | null
+  precision: 'civilization_cell' | 'cell_centroid' | 'unified_hydrology_window'
   elevation_m?: number | null
 }
 
@@ -27,6 +28,7 @@ export interface SettlementWaterSource {
 }
 
 export interface SettlementHinterland {
+  claims?: [number, number][]
   cell_count: number
   area_km2: number
   cell_ids: number[]
@@ -97,7 +99,9 @@ export interface NamingRegion {
 }
 
 export interface SettlementDocument {
-  schema: 'settlements-v2'
+  schema: 'settlements-v3'
+  grid?: { level: 1 | 2; fingerprint: string; network_key?: string | null; shipping_routes?: number; cells: number; land: number;
+    surface: string; capacity_persons: number; unplaced_persons: number; unserved_persons: number } | null
   naming?: { style: NamingStyle; version: number; seed: number; regions?: NamingRegion[] } | null
   planet: { id: string; name: string }
   algorithm: { name: string; version: number }
@@ -138,3 +142,41 @@ export function settlementDisplayName(
   if (name) return name
   return `${tierLabel(record.tier)}${entityUrlKey(record.id)}`
 }
+
+interface CivilizationGeometry {
+  key: string
+  planet: string
+  grid: string
+  level: number
+  nodes: [number, number][]
+}
+
+export type RoadRank = 0 | 1 | 2
+
+export interface Roads extends CivilizationGeometry {
+  schema: 'roads-v1'
+  segments: [number, number, RoadRank][]
+  routes: { from: string; to: string; rank?: RoadRank; length_km: number; corridor: number[]; segments: number[] }[]
+  isolated: string[]
+}
+
+export interface Districts extends CivilizationGeometry {
+  schema: 'districts-v1'
+  edges: [number, number, number, number][]
+  districts: { id: string; name: string; center: string; members: string[]; area_km2: number }[]
+  crossings?: { island: string; center: string; from: string; to: string }[]
+  unclaimed: number
+}
+
+export interface Shipping extends CivilizationGeometry {
+  schema: 'shipping-v1'
+  routes: {
+    from: string; to: string; rank: RoadRank; length_km: number; path: number[]
+    /** Chart vertex and safe inbound/outbound trims in thousandths of a leg. */
+    turns?: [number, number, number][]
+  }[]
+  ports: number
+  berths: number
+}
+
+export type NetworkLayer = Roads | Districts | Shipping

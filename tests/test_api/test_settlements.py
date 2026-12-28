@@ -19,7 +19,7 @@ import pytest
 
 def _settlement(cell_id: int, name: str | None = None) -> dict[str, object]:
     return {
-        "id": f"civ/settlement/{cell_id:06d}",
+        "id": f"civ/settlement/s{cell_id:016x}",
         "cell_id": cell_id,
         "lon": 10.0,
         "lat": 20.0,
@@ -54,7 +54,7 @@ def _settlement(cell_id: int, name: str | None = None) -> dict[str, object]:
 
 def _document(cell_id: int, name: str | None = None) -> dict[str, object]:
     return {
-        "schema": "settlements-v2",
+        "schema": "settlements-v3",
         "planet": {"id": "planet_x", "name": "Planet X"},
         "algorithm": {"name": "capacity_central_place_allocation", "version": 1},
         "config": {},
@@ -106,9 +106,7 @@ def test_root_settlements(client: TestClient) -> None:
     assert response.json()["settlements"][0]["name"] == "Root"
 
 
-def test_legacy_names_are_read_only_and_joined_by_planet(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_build_names_are_read_only_and_joined_by_planet(client: TestClient, tmp_path: Path) -> None:
     from dreamulator.city.catalog import apply_settlement_names
 
     root = tmp_path / "worlds" / "test-world"
@@ -118,16 +116,19 @@ def test_legacy_names_are_read_only_and_joined_by_planet(
         encoding="utf-8",
     )
     path = root / "layers/civilization/derived/settlements.json"
-    _write(path, _document(12))
+    _write(path, _document(12, "Riverport"))
     original = path.read_bytes()
     data = client.get("/api/worlds/test-world/settlements").json()
-    assert data["naming"] == {"seed": 42, "version": 1, "style": "geographic"}
     name = data["settlements"][0]["name"]
-    assert name and data["settlements"][0]["name_source"] == "geographic"
+    assert name == "Riverport"
     assert path.read_bytes() == original
     catalog = {
         "cities": [
-            {"planet": planet, "settlement_id": "civ/settlement/000012", "settlement": {}}
+            {
+                "planet": planet,
+                "settlement_id": "civ/settlement/s000000000000000c",
+                "settlement": {},
+            }
             for planet in ("planet_x", "elsewhere")
         ]
     }
@@ -149,3 +150,18 @@ def test_missing_settlements_returns_null(client: TestClient, tmp_path: Path) ->
     response = client.get("/api/worlds/empty-world/settlements")
     assert response.status_code == 200
     assert response.json() is None
+
+
+@pytest.mark.parametrize("kind", ["roads", "districts", "shipping"])
+def test_network_read_is_branch_scoped(client: TestClient, tmp_path: Path, kind: str) -> None:
+    root = tmp_path / "worlds" / "test-world"
+    endpoint = f"/api/worlds/test-world/civilization/{kind}"
+    assert client.get(endpoint).json() is None
+    for base, branch in ((root, "root"), (root / "branches/fork", "fork")):
+        _write(
+            base / f"layers/civilization/derived/{kind}.json",
+            {"key": branch, "schema": kind + "-v1"},
+        )
+    assert client.get(endpoint).json()["key"] == "root"
+    assert client.get(endpoint + "?branch=fork").json()["key"] == "fork"
+    assert client.get("/api/worlds/test-world/civilization/other").status_code == 422

@@ -40,6 +40,9 @@
       "web": {"render": "smooth", "mask": "land"},
       "cli": {"render": "mesh", "mask": "land"}
     },
+    "roads": {"unit": null, "web": {"render": "road-lines", "mask": "lines"}},
+    "shipping": {"unit": null, "web": {"render": "shipping-lines", "mask": "lines"}},
+    "districts": {"unit": null, "web": {"render": "district-lines", "mask": "lines"}},
     "settlements": {"unit": null, "web": {"render": "settlement-markers", "mask": "points"}},
     "koppen": {"unit": null, "palette": "koppen", "cli": {"render": "mesh", "mask": "valid"}},
     "biome": {"unit": null, "palette": "whittaker", "cli": {"render": "mesh", "mask": "valid"}},

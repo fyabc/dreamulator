@@ -94,6 +94,18 @@ def city_build(
         settlement_list = [
             item for item in document.get("settlements", []) if isinstance(item, dict)
         ]
+        # Gate bearings follow actual land connections when a network exists.
+        key = (document.get("grid") or {}).get("network_key")
+        if key:
+            roads = json.loads((derived_dir / "roads.json").read_bytes())
+            if not roads or roads.get("key") != key:
+                raise ValueError("Rebuild civilization before planning this city")
+            destinations = {
+                route["to"] if route["from"] == settlement else route["from"]
+                for route in roads["routes"]
+                if settlement in (route["from"], route["to"])
+            }
+            settlement_list = [r for r in settlement_list if r["id"] in destinations]
         plan = build_city_plan(
             Path(str(planet_dir)),
             record,

@@ -60,15 +60,16 @@ export async function exportStarterWorld(settings: StarterSettings, template: St
     if (!inputPath.test(path) || typeof yaml !== 'string') throw new Error('Invalid template input')
     files.set(path, new Blob([yaml], { type: 'application/yaml' }))
   }
-  if (settings.naming) {
+  if (settings.naming || settings.civilization_level) {
     const original = files.get(namingPath)
     if (original) {
       const { parseDocument } = await import('yaml')
       const doc = parseDocument(await original.text())
       if (doc.errors.length) throw doc.errors[0]
-      doc.set('naming', settings.naming)
+      if (settings.naming) doc.set('naming', settings.naming)
+      if (settings.civilization_level) doc.set('grid_level', settings.civilization_level)
       files.set(namingPath, new Blob([doc.toString()]))
-    } else files.set(namingPath, jsonBlob({ naming: settings.naming }))
+    } else files.set(namingPath, jsonBlob({ naming: settings.naming, grid_level: settings.civilization_level }))
   }
   if (settings.plate_algorithm && settings.plate_algorithm !== template.info?.plate_algorithm) {
     const section = template.info?.material_section

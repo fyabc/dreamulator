@@ -53,6 +53,7 @@ class SettlementWaterBasis(StrEnum):
 class SettlementSitePrecision(StrEnum):
     """How precisely the settlement site was located inside its CVT cell."""
 
+    CIVILIZATION_CELL = "civilization_cell"
     CELL_CENTROID = "cell_centroid"
     UNIFIED_HYDROLOGY_WINDOW = "unified_hydrology_window"
 
@@ -259,6 +260,7 @@ class SettlementConfig(BaseModel):
     schema_version: Literal["settlement-config-v1"] = Field(
         default="settlement-config-v1", alias="schema"
     )
+    grid_level: Literal[1, 2] = 1
     naming: NamingStyle = "regional"
     calibration: SettlementCalibration = Field(default_factory=SettlementCalibration)
     tiers: SettlementTiersConfig = Field(default_factory=SettlementTiersConfig)
@@ -313,7 +315,7 @@ class SettlementOverridesDocument(BaseModel):
             keys: list[tuple[str, object]] = []
             if item.id is not None:
                 keys.append(("id", item.id))
-            if item.cell_id is not None:
+            elif item.cell_id is not None:
                 keys.append(("cell", item.cell_id))
             for key in keys:
                 if key in seen:
@@ -346,6 +348,7 @@ class SettlementSite(BaseModel):
 
     lon: float
     lat: float
+    child_slot: int | None = Field(default=None, ge=0, lt=53)
     precision: SettlementSitePrecision = SettlementSitePrecision.CELL_CENTROID
     elevation_m: float | None = None
 
@@ -367,6 +370,8 @@ class SettlementHinterland(BaseModel):
     area_km2: float = Field(ge=0.0)
     cell_ids: list[int] = Field(default_factory=list)
     capacity_persons: int = Field(ge=0)
+    # Per parent in cell_ids order. Each pair is a child bit mask and its capacity.
+    claims: list[tuple[int, int]] = Field(default_factory=list)
 
 
 class SettlementScores(BaseModel):
@@ -434,6 +439,20 @@ class SettlementInputs(BaseModel):
     hydrology: list[dict[str, object]] = Field(default_factory=list)
 
 
+class CivilizationGrid(BaseModel):
+    level: Literal[1, 2]
+    fingerprint: str
+    surface: Literal["truth", "exchange", "mesh"]
+    cells: int
+    land: int
+    capacity_persons: int
+    unplaced_persons: int
+    lost_parents: int
+    unserved_persons: int
+    network_key: str | None = None
+    shipping_routes: int = Field(default=0, ge=0)
+
+
 class SettlementSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -450,8 +469,9 @@ class SettlementSummary(BaseModel):
 class SettlementDocument(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    schema_version: Literal["settlements-v2"] = Field(default="settlements-v2", alias="schema")
+    schema_version: Literal["settlements-v3"] = Field(default="settlements-v3", alias="schema")
     planet: SettlementPlanet
+    grid: CivilizationGrid | None = None
     algorithm: SettlementAlgorithm = Field(default_factory=SettlementAlgorithm)
     config: dict[str, object] = Field(default_factory=dict)
     naming: SettlementNaming | None = None

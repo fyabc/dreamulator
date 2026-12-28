@@ -175,10 +175,12 @@ Python 负责世界构建、网格转换和输出，Node 运行 TypeScript 气�
 dreamulator build demo --only geological   # 只跑地质层（地形生成）
 dreamulator build demo --only climate      # 只跑气候层
 dreamulator build demo --layer climate     # 从气候层开始（跳过已完成的层）
-dreamulator build demo --only civilization --force   # 重跑文明层并生成 settlements.json
+dreamulator build demo --only civilization --force   # 重跑文明层并生成聚落、道路和政区
 ```
 
-`--only civilization` 写出 `layers/civilization/derived/settlements.json`。聚落选址和人口分配不使用命名时的随机序列。`dreamulator init myworld --naming syllabic` 选择架空音节式名称，默认的 `regional` 按地域分配命名风格，`geographic` 统一使用中文地貌式名称。已有世界可以在文明层的 `settlement_config.yaml` 中设置 `naming: regional`、`naming: syllabic` 或 `naming: geographic`，再运行 `dreamulator build myworld --only civilization --force`。相同种子、行星、聚落标识、命名规则版本和聚落输入会生成相同名称。更换命名风格时，作者指定的名称优先保留。
+`dreamulator init myworld --civilization-level 2` 选择二阶文明网格，默认使用一阶。已有世界可在 `layers/civilization/input/settlement_config.yaml` 中设置 `grid_level: 2`。当子格数量超过 220 万时，改用一阶或降低环境网格数量。细分级别改变后应复核按聚落标识设置的覆盖和街区计划。
+
+`--only civilization` 在 `layers/civilization/derived/` 中写出聚落 `settlements.json`、城际路网 `roads.json`、海上航线 `shipping.json` 和政区 `districts.json`。同一环境格允许多个聚落。格号有歧义时，覆盖文件必须使用完整标识。聚落选址和人口分配不使用命名时的随机序列。`dreamulator init myworld --naming syllabic` 选择架空音节式名称，默认的 `regional` 按地域分配命名风格，`geographic` 统一使用中文地貌式名称。已有世界可以在文明层的 `settlement_config.yaml` 中设置 `naming: regional`、`naming: syllabic` 或 `naming: geographic`，再运行 `dreamulator build myworld --only civilization --force`。相同种子、行星、聚落标识、命名规则版本和聚落输入会生成相同名称。更换命名风格时，作者指定的名称优先保留。
 
 可选输入
 `layers/civilization/input/settlement_config.yaml` 用于覆盖承载力标定、层级阈值、
@@ -1141,13 +1143,13 @@ dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 ge
 `dreamulator region refine --tier 30m` 细化）。
 
 ```bash
-dreamulator city build demo --settlement civ/settlement/050088 --profile data/profiles/city/voronoi.yaml --local-preview
-dreamulator city build demo --settlement civ/settlement/050088 --profile planned_grid --local-preview
+dreamulator city build demo --settlement civ/settlement/sb9f805cd3c9cf89b --profile data/profiles/city/voronoi.yaml --local-preview
+dreamulator city build demo --settlement civ/settlement/sb9f805cd3c9cf89b --profile planned_grid --local-preview
 ```
 
 | 选项 | 说明 | 默认 |
 |------|------|------|
-| `--settlement` | `settlements.json` 中的聚落完整 ID（如 `civ/settlement/050088`） | 必填 |
+| `--settlement` | `settlements.json` 中的聚落完整 ID（如 `civ/settlement/sb9f805cd3c9cf89b`） | 必填 |
 | `--local-preview` | 允许在城市瓦片上计算非权威水文。正式规划需要同版 30 米河岸，目前只有根层，省略此选项会说明精度不足。 | 关闭 |
 | `--profile` | 城市生成 profile（必填）：内置名（`voronoi`、`planned_grid`）或 YAML 文件路径；字段见 `data/profiles/city/README.md` | 必填 |
 
@@ -1168,10 +1170,10 @@ dreamulator city build demo --settlement civ/settlement/050088 --profile planned
 [文明层管线第 8 节](../design/pipelines/civilization/civilization-pipeline.md#8-城市街区计划city-plan-v1)。
 
 ```bash
-dreamulator city render exports/city-demo/c050088.json -o exports/city-demo/c050088.png --svg
-dreamulator city render exports/city-demo/c050088.json --profile zh_topo --world demo
-dreamulator city render exports/city-demo/c050088.json -o exports/city-demo/c050088_first.png --world demo
-dreamulator city render exports/city-demo/c050088.json -o exports/city-demo/c050088_topo.png --style zh_topo --hillshade --world demo
+dreamulator city render exports/city-demo/sb9f805cd3c9cf89b.json -o exports/city-demo/sb9f805cd3c9cf89b.png --svg
+dreamulator city render exports/city-demo/sb9f805cd3c9cf89b.json --profile zh_topo --world demo
+dreamulator city render exports/city-demo/sb9f805cd3c9cf89b.json -o exports/city-demo/sb9f805cd3c9cf89b_first.png --world demo
+dreamulator city render exports/city-demo/sb9f805cd3c9cf89b.json -o exports/city-demo/sb9f805cd3c9cf89b_topo.png --style zh_topo --hillshade --world demo
 ```
 
 | 选项 | 说明 | 默认 |

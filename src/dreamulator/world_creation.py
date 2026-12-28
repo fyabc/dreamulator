@@ -48,11 +48,21 @@ class WorldCreateRequest(BaseModel):
     num_cells: GridCells | None = None
     quality: GridPreset | None = None
     naming: NamingStyle | None = None
+    civilization_level: Literal[1, 2] | None = None
+
     plate_algorithm: PlateAlgorithm | None = None
     preset: str | None = Field(default=None, min_length=1)
     parameters: dict[str, Annotated[float, Field(allow_inf_nan=False)]] = Field(
         default_factory=dict
     )
+
+    def settlement_options(self) -> dict[str, str | int]:
+        result: dict[str, str | int] = {}
+        if self.naming:
+            result["naming"] = self.naming
+        if self.civilization_level:
+            result["grid_level"] = self.civilization_level
+        return result
 
     @model_validator(mode="after")
     def check_grid(self) -> Self:

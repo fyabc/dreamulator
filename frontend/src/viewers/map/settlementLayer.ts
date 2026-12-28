@@ -227,12 +227,38 @@ export function placeSettlementLabels(
   return placed
 }
 
-function prioritizeMarkers(markers: ProjectedSettlementMarker[], selectedId: string | null) {
+function prioritizeMarkers(markers: ProjectedSettlementMarker[], selectedId: string | null, declutter: boolean) {
   markers.sort((a, b) => (
     settlementTierRank(b.record.tier) - settlementTierRank(a.record.tier)
     || b.record.population - a.record.population
     || a.record.id.localeCompare(b.record.id)
   ))
+  // Select in population order. Reserve the active place first, even if a
+  // bigger settlement in the same environmental cell would conceal it.
+  if (declutter) {
+    const selected = markers.find(m => m.record.id === selectedId)
+    const visible: ProjectedSettlementMarker[] = selected ? [selected] : []
+    const buckets = new Map<number, ProjectedSettlementMarker[]>()
+    const pitch = 2 * Math.max(...Object.values(TIER_RADIUS)) * 1.55 + 4
+    const key = (x: number, y: number) => x + y * 65536
+    const touches = (m: ProjectedSettlementMarker, other: ProjectedSettlementMarker) =>
+      (m.x - other.x) ** 2 + (m.y - other.y) ** 2 < (m.radius + other.radius + 4) ** 2
+    candidate: for (const m of markers) {
+      if (selected && touches(m, selected)) continue
+      const i = Math.floor(m.x / pitch), j = Math.floor(m.y / pitch)
+      for (let y = j - 1; y <= j + 1; y++) {
+        for (let x = i - 1; x <= i + 1; x++) {
+          if (buckets.get(key(x, y))?.some(other => touches(m, other))) continue candidate
+        }
+      }
+      const bucket = buckets.get(key(i, j)) ?? []
+      bucket.push(m)
+      buckets.set(key(i, j), bucket)
+      visible.push(m)
+      if (visible.length >= SETTLEMENT_MARKER_LIMIT) break
+    }
+    return visible
+  }
   if (markers.length > SETTLEMENT_MARKER_LIMIT) {
     const selected = selectedId && markers.find(m => m.record.id === selectedId)
     markers.length = SETTLEMENT_MARKER_LIMIT
@@ -277,7 +303,7 @@ export function projectGlobeSettlementMarkers(
       color: settlementMarkerColor(record),
     })
   }
-  return prioritizeMarkers(markers, selectedId)
+  return prioritizeMarkers(markers, selectedId, Boolean(document.grid))
 }
 
 export function projectSettlementMarkers(
@@ -307,7 +333,7 @@ export function projectSettlementMarkers(
       color: settlementMarkerColor(record),
     })
   }
-  return prioritizeMarkers(markers, selectedId)
+  return prioritizeMarkers(markers, selectedId, Boolean(document.grid))
 }
 
 export function nearestSettlementMarker(

@@ -16,6 +16,10 @@
     "overviewHint": "Open the overview to review settings and build progress."
   },
   "creation": {
+    "civilizationGrid": "Civilization grid",
+    "gridStandard": "Level 1 · Recommended",
+    "gridFine": "Level 2 · Finer roads and borders",
+    "gridBudget": "Level 2 uses four times as many subcells. The limit is 2.2 million. Choose level 1 on devices with limited memory.",
     "naming": {
       "label": "Settlement names",
       "regional": "Regional · mixed naming traditions",

@@ -13,6 +13,7 @@
 > 画布覆冰 v7、新天气包与热带气旋修复。详情见 CHANGELOG。
 > 长期愿景与设计哲学见 [vision.md](proposals/methodology/vision.md)；竞品分析见 [competitor-analysis.md](competitor-analysis.md)；
 > 地形和前端可参考 [Heightcraft](competitor-analysis.md#424-heightcraft-的高程图超分辨率)与 [web-exoplasim-qol](web-gcm-and-frontend.md#6-web-exoplasim-qol-的增强与边界)的调研，不改变现有优先级；
+> 当前的聚落、城际道路、海上航线和单级政区见[文明管线](pipelines/civilization/civilization-pipeline.md)。
 > 文明层详细设计见 [civilization-layer.md](proposals/civilization/civilization-layer.md)；
 > 生态层设计见 [ecology-layer.md](proposals/ecology/ecology-layer.md)；洋流系统见 [ocean_currents.md](../knowledge/climatology/ocean_currents.md)（物理）与 [climate-pipeline.md §6](pipelines/climate/climate-pipeline.md)（实现）。
 

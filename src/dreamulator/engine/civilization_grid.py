@@ -1,0 +1,273 @@
+"""Compact spatial inputs for the shared Node and browser civilization solver."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import struct
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from dreamulator.map.coast_distance import mesh_radius_km
+from dreamulator.map.node_runtime import node_ts_runtime
+from dreamulator.map.water_bodies import resolve_land_mask
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.models import CVTMesh
+
+_browser_solver: Callable[[str, bytes, bytes], str] | None = None
+
+
+def install_grid_solver(solver: Callable[[str, bytes, bytes], str]) -> None:
+    global _browser_solver
+    _browser_solver = solver
+
+
+@dataclass
+class SpatialInputs:
+    meta: dict[str, Any]
+    mesh: bytes
+    raster: bytes
+    keep: np.ndarray
+
+    def solve(self, **params: Any) -> dict[str, Any]:
+        request = json.dumps({**self.meta, **params}, allow_nan=False, separators=(",", ":"))
+        if _browser_solver:
+            return cast(
+                "dict[str, Any]", json.loads(_browser_solver(request, self.mesh, self.raster))
+            )
+        package = Path(__file__).resolve().parents[1]
+        entry = package / "_node_civ" / "exchange.mjs"
+        if not entry.is_file():
+            entry = package.parents[1] / "frontend" / "src" / "civ-core" / "exchange.mjs"
+        node = node_ts_runtime()
+        if not node or not entry.is_file():
+            raise ValueError("Civilization grid requires Node.js 22.18+ and the civilization core")
+        header = request.encode("utf8")
+        payload = struct.pack("<II", len(header), len(self.mesh)) + header + self.mesh + self.raster
+        result = subprocess.run(
+            [node, str(package / "node_civilization.mjs"), str(entry)],
+            input=payload,
+            capture_output=True,
+            timeout=360,
+            check=False,
+        )
+        if result.returncode:
+            raise ValueError("Civilization grid: " + result.stderr.decode("utf8", "replace")[:1500])
+        return cast("dict[str, Any]", json.loads(result.stdout))
+
+
+def _unit(x: np.ndarray) -> np.ndarray:
+    return np.asarray(x / np.linalg.norm(x, axis=1)[:, None])
+
+
+def _rings(
+    mesh: CVTMesh, centers: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    # Orient all rings consistently and rotate each to its lowest vertex.
+    # Do this on contiguous buffers rather than allocating per-polygon arrays.
+    v = _unit(np.asarray(mesh.vertices, dtype=np.float64))
+    sizes = np.fromiter(map(len, mesh.regions), dtype=np.int32)
+    if len(sizes) != mesh.num_cells or np.any(sizes < 3):
+        raise ValueError("Incomplete civilization mesh")
+    off = np.r_[0, sizes.cumsum()].astype(np.int32)
+    idx = np.fromiter(
+        (i for ring in mesh.regions for i in ring), dtype=np.int32, count=int(off[-1])
+    )
+    parent = np.repeat(np.arange(len(sizes), dtype=np.int32), sizes)
+    seq = np.arange(len(idx), dtype=np.int32)
+    nxt = np.roll(idx, -1)
+    nxt[off[1:] - 1] = idx[off[:-1]]
+    orient = np.add.reduceat(np.cross(v[idx], v[nxt]), off[:-1], axis=0)
+    sign = np.where((orient * centers).sum(axis=1) < 0, -1, 1).astype(np.int32)
+    loc = seq - off[parent]
+    low = loc[idx == np.minimum.reduceat(idx, off[:-1])[parent]]
+    idx = idx[off[parent] + (low[parent] + sign[parent] * loc) % sizes[parent]]
+    nxt = np.roll(idx, -1)
+    nxt[off[1:] - 1] = idx[off[:-1]]
+    keys = np.minimum(idx, nxt).astype(np.int64) * len(v) + np.maximum(idx, nxt)
+    order = keys.argsort()
+    a, b = order[::2], order[1::2]
+    if (
+        len(a) != len(b)
+        or np.any(idx[a] != nxt[b])
+        or np.any(idx[b] != nxt[a])
+        or np.any(np.diff(keys[a]) == 0)
+    ):
+        raise ValueError("Non-manifold civilization mesh")
+    twin = np.empty_like(idx)
+    twin[a] = b
+    twin[b] = a
+    # Quantized vertices can coincide or invert a very short edge. Contract
+    # the side in both rings, keeping the remaining neighbor slots aligned.
+    det = (np.cross(v[idx], v[nxt]) * centers[parent]).sum(axis=1)
+    bad = (det <= 1e-15) | (det[twin] <= 1e-15)
+    root = np.arange(len(v), dtype=np.int32)
+    for j in np.flatnonzero(bad & (idx < nxt)):
+        x, y = idx[j], nxt[j]
+        if root[x] != x or root[y] != y or np.linalg.norm(v[x] - v[y]) > 0.0003:
+            raise ValueError("Inconsistent spherical face")
+        root[y] = x
+        v[x] = _unit((v[x] + v[y])[None, :])[0]
+    remap = np.cumsum(~bad, dtype=np.int32) - 1
+    idx = root[idx[~bad]]
+    twin = remap[twin[~bad]]
+    parent = parent[~bad]
+    off = np.r_[0, np.bincount(parent, minlength=len(sizes)).cumsum()]
+    if np.any(np.diff(off) < 3):
+        raise ValueError("Collapsed civilization polygon")
+    return v, off, idx, twin, parent
+
+
+def _terrain(
+    manager: MapManager | None, planet: str
+) -> tuple[np.ndarray | None, float, float, str]:
+    """Read the authoritative raster or the imported world's exchange encoding."""
+    if manager:
+        from PIL import Image
+
+        manifest = manager.find_map_artifact(planet, "truth_json")
+        info = json.loads(manifest.read_bytes()) if manifest else {}
+        if info.get("source") == "generated":
+            path = manager.find_map_artifact(planet, "truth_tif")
+            if path:
+                import tifffile
+
+                enc = info["encoding"]
+                return (
+                    tifffile.imread(path),
+                    enc["scale_m"],
+                    enc["offset_m"] - info["sea_level_m"],
+                    "truth",
+                )
+        exchange = manager.find_map_artifact(planet, "exchange_png")
+        meta = manager.get_map_metadata(planet)
+        if exchange and meta:
+            with Image.open(exchange) as image:
+                raw = np.asarray(image)
+            if raw.ndim != 2:
+                raise ValueError("Expected monochrome elevation")
+            return (
+                raw,
+                (meta.elevation_max_m - meta.elevation_min_m)
+                / (255 if raw.dtype == np.uint8 else 65535),
+                meta.elevation_min_m - meta.sea_level_m,
+                "exchange",
+            )
+    return None, 1.0, 0.0, "mesh"
+
+
+def _evidence(
+    manager: MapManager | None,
+    planet: str,
+    centers: np.ndarray,
+    land: np.ndarray,
+    lake: np.ndarray,
+    height: np.ndarray,
+    use: np.ndarray,
+) -> tuple[bytes, dict[str, Any]]:
+    raw, scale, offset, source = _terrain(manager, planet)
+    # The mesh-only case rasterizes existing categories, never synthesizes relief.
+    width = raw.shape[1] if raw is not None else max(256, int(4 * math.sqrt(len(land))))
+    width = 32 * math.ceil(width / 32)
+    if width > 16384:
+        raise ValueError("Civilization evidence exceeds 16384 columns")
+    h = width // 2
+    z = np.zeros((h, width), np.uint8)
+    top = max(1.0, float(raw.max()) * scale + offset if raw is not None else float(height.max()))
+    tree = cKDTree(centers)
+    phi = ((np.arange(width) + 0.5) / width - 0.5) * 2 * np.pi
+    cos, sin = np.cos(phi), np.sin(phi)
+    for r in range(0, h, 32):
+        rows = np.arange(r, min(h, r + 32))
+        lat = (0.5 - (rows + 0.5) / h) * np.pi
+        xyz = np.empty((len(rows), width, 3))
+        xyz[:, :, 0] = np.cos(lat)[:, None] * cos
+        xyz[:, :, 1] = np.sin(lat)[:, None]
+        xyz[:, :, 2] = np.cos(lat)[:, None] * sin
+        nearest = tree.query(xyz, workers=1 if _browser_solver else 3)[1]
+        if raw is None:
+            values = height[nearest]
+            dry = land[nearest]
+        else:
+            ii = ((rows + 0.5) * raw.shape[0] / h).astype(int)
+            jj = ((np.arange(width) + 0.5) * raw.shape[1] / width).astype(int)
+            values = raw[np.ix_(ii, jj)] * scale + offset
+            dry = values > 0
+        encoded = np.rint(253 * np.sqrt(np.clip(values / top, 0, 1))).astype(np.uint8) + 2
+        encoded[~dry] = 0
+        encoded[lake[nearest]] = 1
+        use[nearest[encoded >= 2]] = True
+        z[r : r + len(rows)] = encoded
+    tiles = z.reshape(h // 16, 16, width // 16, 16).transpose(0, 2, 1, 3).reshape(-1, 256)
+    present = tiles.any(axis=1)
+    table = np.where(present, present.cumsum() - 1, -1).astype("<i4")
+    blob = table.tobytes() + tiles[present].tobytes()
+    return blob, dict(width=width, height=h, top=top, source=source, evidence=[len(blob)])
+
+
+def prepare(
+    mesh: CVTMesh, planet: str, manager: MapManager | None, capacity: np.ndarray, level: int
+) -> SpatialInputs:
+    if np.any(capacity >= 2**32):
+        raise ValueError("Per-cell population exceeds the civilization grid range")
+    cells = mesh.cells
+    ids = np.array([c.id for c in cells])
+    lon, lat = np.deg2rad([(c.lon, c.lat) for c in cells]).T
+    centers = np.column_stack([np.cos(lon) * np.cos(lat), np.sin(lat), np.cos(lat) * np.sin(lon)])
+    lake = np.array([bool(c.is_lake) for c in cells])
+    land = resolve_land_mask(cells) & ~lake
+    height = np.array([c.elevation for c in cells])
+    vert, off, idx, twin, parent = _rings(mesh, centers)
+    use = land | lake
+    use[parent[twin[land[parent]]]] = True
+    raster, meta = _evidence(manager, planet, centers, land, lake, height, use)
+    keep = np.flatnonzero(use)
+    ring = use[parent]
+    selected, vs = np.unique(idx[ring], return_inverse=True)
+    rev = np.full(len(idx), -1, np.int32)
+    rev[ring] = np.arange(ring.sum())
+    edges = rev[twin[ring]]
+    starts = np.r_[0, np.diff(off)[use].cumsum()]
+    classes = np.where(land, 2, np.where(lake, 1, 0))
+    # Preserve the parent area budget. Round to the output precision
+    # before converting to float32 so sub-resolution CVT noise cannot move
+    # a value across a binary rounding boundary on a different runtime.
+    area = np.array([c.area_km2 for c in cells])
+    fields = [
+        (ids[use], "u4"),
+        (centers[use], "f4"),
+        (height[use], "f4"),
+        (capacity[use], "u4"),
+        (np.round(area[use], 3), "f4"),
+        (starts, "u4"),
+        (vert[selected], "f4"),
+        (vs, "u4"),
+        (edges, "i4"),
+        (classes[use], "u1"),
+    ]
+    blob = b"".join(np.asarray(x, dtype="<" + kind).tobytes() for x, kind in fields)
+    # A millimetre is well below the solver's one-metre cost resolution.
+    # Stabilize the reduction of upstream cell areas across NumPy and WASM.
+    radius_km = round(mesh_radius_km(mesh), 6)
+    meta.update(
+        parents=len(keep),
+        vertices=len(selected),
+        sides=len(edges),
+        level=level,
+        radius=radius_km,
+        capacity=int(capacity.sum()),
+        fingerprint=hashlib.sha256(
+            struct.pack("<Idd", meta["width"], meta["top"], radius_km) + blob + raster
+        ).hexdigest(),
+    )
+    return SpatialInputs(meta, blob, raster, keep)

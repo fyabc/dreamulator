@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from hashlib import blake2b
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from dreamulator.engine.naming_regions import naming_regions, regional_name
 from dreamulator.models.settlement import (
@@ -13,8 +13,6 @@ from dreamulator.models.settlement import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from dreamulator.engine.naming_regions import LandGraph
     from dreamulator.map.models import CVTMesh
     from dreamulator.models.settlement import NameBasis, NamingRegion, NamingStyle, SettlementRecord
@@ -81,7 +79,9 @@ def _geographic(
         return (first if bits[4] % 2 else stem) + suffix, basis
     if record.tier.value in ("hamlet", "village") and bits[4] % 2:
         # Related villages tend to share a local generic.
-        choice = bits[3] if not region else int(region.center_id.rsplit("/", 1)[-1])
+        choice = (
+            bits[3] if not region else blake2b(region.center_id.encode(), digest_size=1).digest()[0]
+        )
         return stem + _VILLAGE[choice % len(_VILLAGE)], "village"
     return stem, "stem"
 
@@ -182,46 +182,3 @@ def assign_names(
         seed=seed,
         regions=regions,
     )
-
-
-def name_legacy_document(data: dict[str, Any], world_dir: Path, branch: str | None = None) -> None:
-    """Fill old v2 exports in memory only, preserving all non-name fields."""
-    if data.get("naming") or data.get("schema") != "settlements-v2":
-        return
-    rows = data.get("settlements")
-    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-        return
-    if not any(not str(row.get("name") or "").strip() for row in rows):
-        return
-    from dreamulator.io.loader import load_world
-
-    try:
-        doc = SettlementDocument.model_validate(data)
-        seed = load_world(world_dir).seed.seed
-    except (OSError, ValueError):
-        # An older or extended schema must remain readable even without automatic names.
-        return
-    from dreamulator.map.export import load_cvt_mesh_model
-    from dreamulator.map.manager import MapManager
-
-    planet = doc.planet.id
-    path = None
-    if planet and planet not in (".", "..") and not any(c in planet for c in "/\\:"):
-        path = MapManager(world_dir, branch).find_map_artifact(planet, "mesh_combined")
-    if path:
-        from dreamulator.engine.settlement_allocation import naming_graph_for_document
-
-        mesh = load_cvt_mesh_model(path)
-        graph = naming_graph_for_document(mesh, doc)
-        if graph is not None:
-            assign_names(doc, seed, "regional", mesh=mesh, land=graph)
-    if not doc.naming:
-        assign_names(doc, seed, "geographic")
-    assert doc.naming
-    data["naming"] = doc.naming.model_dump(exclude_defaults=True)
-    for row, site in zip(data["settlements"], doc.settlements, strict=True):
-        row.update(name=site.name, name_source=site.name_source, name_basis=site.name_basis)
-        if site.naming_center_id:
-            row["naming_center_id"] = site.naming_center_id
-        if site.naming_port_count is not None:
-            row["naming_port_count"] = site.naming_port_count

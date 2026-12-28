@@ -1,32 +1,28 @@
-"""G4 phase 1A — deterministic settlement allocation on the CVT mesh.
-
-The module is pure: no IO, no RNG, no hydrology routing.  It turns the existing
-civilisation inputs (agriculture/habitability scores, climate water balance and
-water-cell adjacency) into a traceable settlement document.  Phase 1A uses only
-the mesh fallback water evidence; the unified hydrology product will feed the
-same document contract in phase 1B.
-"""
+"""Deterministic settlement selection, shared-grid allocation and validation."""
 
 from __future__ import annotations
 
 import hashlib
 import heapq
+import json
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from dreamulator.engine.civilization_grid import prepare
 from dreamulator.engine.seed_discovery import (
     discover_seed_candidates_with_regions,
 )
 from dreamulator.engine.settlement_names import assign_names
 from dreamulator.engine.water_evidence import WaterEvidence, mesh_water_evidence
-from dreamulator.entity_ids import settlement_id_for_cell
+from dreamulator.entity_ids import settlement_id_for_site
 from dreamulator.map.coast_distance import mesh_radius_km
 from dreamulator.map.query import lonlat_to_xyz, mesh_adjacency
 from dreamulator.map.water_bodies import resolve_land_mask
 from dreamulator.models.civilization import SettlementType
 from dreamulator.models.settlement import (
+    CivilizationGrid,
     SettlementAlgorithm,
     SettlementConfig,
     SettlementDocument,
@@ -49,10 +45,13 @@ from dreamulator.models.settlement import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
+    from dreamulator.map.manager import MapManager
     from dreamulator.map.models import CVTMesh
 
 ALGORITHM_NAME = "capacity_central_place_allocation"
-ALGORITHM_VERSION = 1
+ALGORITHM_VERSION = 2
 
 _DIFFUSION_DECAY = 0.5
 _QUANTIZE_DISTANCE_DECIMALS = 6
@@ -431,6 +430,7 @@ def _functions_for(water: SettlementWaterSource) -> list[SettlementFunction]:
 
 def _record_from_center(
     mesh: CVTMesh,
+    planet_id: str,
     cell_index: int,
     hinterland: list[int],
     evidence: WaterEvidence,
@@ -451,7 +451,7 @@ def _record_from_center(
         cradle_id, rank = parents[cell_index]
         parent = SettlementParent(cradle_id=cradle_id, cradle_rank=rank)
     return SettlementRecord(
-        id=settlement_id_for_cell(cell.id),
+        id=settlement_id_for_site(planet_id, cell.lon, cell.lat),
         cell_id=cell.id,
         lon=cell.lon,
         lat=cell.lat,
@@ -494,42 +494,32 @@ def _apply_overrides(
     overrides: SettlementOverridesDocument | None,
 ) -> list[SettlementRecord]:
     by_id = {record.id: record for record in records}
-    by_cell = {record.cell_id: record for record in records}
-    matched: dict[int, list[SettlementOverride]] = {}
-    if overrides is None:
-        overrides = SettlementOverridesDocument()
-    for override in overrides.overrides:
-        target: SettlementRecord | None = None
-        if override.id is not None:
-            target = by_id.get(override.id)
-            if target is None:
-                raise ValueError(f"settlement override references unknown id: {override.id}")
+    by_cell: dict[int, list[SettlementRecord]] = {}
+    for record in records:
+        by_cell.setdefault(record.cell_id, []).append(record)
+    per_record: dict[str, SettlementOverride] = {}
+    for override in overrides.overrides if overrides else []:
+        target = by_id.get(override.id) if override.id else None
+        if override.id and target is None:
+            raise ValueError(f"settlement override references unknown id: {override.id}")
         if override.cell_id is not None:
-            from_cell = by_cell.get(override.cell_id)
-            if from_cell is None:
+            options = by_cell.get(override.cell_id, [])
+            if not options:
                 raise ValueError(
                     f"settlement override references unknown cell_id: {override.cell_id}"
                 )
-            if target is not None and target is not from_cell:
+            if target is None and len(options) > 1:
+                raise ValueError(f"Ambiguous settlement cell {override.cell_id}, specify id")
+            if target is not None and target.cell_id != override.cell_id:
                 raise ValueError(
                     "settlement override id and cell_id refer to different settlements"
                 )
-            target = from_cell
+            target = target or options[0]
         assert target is not None
-        matched.setdefault(target.cell_id, []).append(override)
-
-    excluded: set[int] = set()
-    per_record: dict[int, SettlementOverride] = {}
-    for cell_id, items in matched.items():
-        if len(items) > 1:
-            raise ValueError(f"multiple overrides target settlement cell {cell_id}")
-        override = items[0]
-        if override.exclude:
-            excluded.add(cell_id)
-        else:
-            per_record[cell_id] = override
-
-    kept = [record for record in records if record.cell_id not in excluded]
+        if target.id in per_record:
+            raise ValueError(f"multiple overrides target settlement {target.id}")
+        per_record[target.id] = override
+    kept = [r for r in records if r.id not in per_record or not per_record[r.id].exclude]
 
     # Auto-administrative centre per agricultural cradle, after exclusions and
     # before authored function overrides (an author function list is final).
@@ -544,7 +534,7 @@ def _apply_overrides(
             top.primary_function = _primary_function(top.functions)
 
     for record in kept:
-        record_override = per_record.get(record.cell_id)
+        record_override = per_record.get(record.id)
         if record_override is None:
             continue
         record.source = SettlementSource.AUTHOR
@@ -573,6 +563,30 @@ def _rank_size_slope(records: list[SettlementRecord]) -> float | None:
     return round(slope, 4)
 
 
+def _cached_geometry(directory: Path | None, key: str) -> dict[str, Any] | None:
+    """A name change can reuse all network geometry but never a single stale layer."""
+    if directory is None:
+        return None
+    result = {}
+    for kind in ("roads", "districts", "shipping"):
+        try:
+            data = json.loads((directory / f"{kind}.json").read_bytes())
+        except (OSError, ValueError):
+            return None
+        if (
+            not isinstance(data, dict)
+            or data.get("schema") != f"{kind}-v1"
+            or data.get("key") != key
+        ):
+            return None
+        if not isinstance(data.get("nodes"), list) or not isinstance(
+            data.get("routes" if kind != "districts" else "districts"), list
+        ):
+            return None
+        result[kind] = data
+    return result
+
+
 def build_settlement_document(
     mesh: CVTMesh,
     planet_id: str,
@@ -587,6 +601,9 @@ def build_settlement_document(
     overrides_sha256: str | None = None,
     sub_planet_longitude_deg: float = 0.0,
     cradle_regions: list[list[int]] | None = None,
+    maps: MapManager | None = None,
+    products: dict[str, Any] | None = None,
+    network_dir: Path | None = None,
 ) -> SettlementDocument:
     """Build the deterministic settlement document for one CVT mesh."""
     cfg = config or SettlementConfig()
@@ -609,54 +626,121 @@ def build_settlement_document(
     land_adj, land_edge, mean_edge_km = _land_graph(
         mesh, passable, vectors, radius_km, adjacency=adjacency
     )
-    selected, range_by_center = _select_centers(
-        mesh, cfg, capacity, evidence, passable, land_adj, land_edge, mean_edge_km
-    )
-    centers = list(selected)
-    dropped_below_min = 0
-    hinterlands: dict[int, list[int]] = {}
-    while centers:
-        hinterlands, _assigned_distance = _assign_hinterlands(
-            mesh, centers, range_by_center, capacity, passable, land_adj, land_edge
+    parents = _cradle_parents(mesh, sub_planet_longitude_deg, cradle_regions)
+    records: list[SettlementRecord] = []
+    grid = None
+    spatial = None
+    nodes: dict[str, int] = {}
+    if mesh.regions and mesh.vertices and np.any(passable):
+        spatial = prepare(mesh, planet_id, maps, capacity, cfg.grid_level)
+        orders = []
+        for order in cfg.center_place.orders:
+            steps = min(6, max(1, round(order.service_range_km / max(mean_edge_km, 1.0))))
+            potential = _diffuse_potential(capacity, passable, land_adj, steps)
+            orders.append(
+                dict(
+                    spacing=round(order.min_spacing_km * 1000),
+                    range=round(order.service_range_km * 1000),
+                    rank=np.round(potential[spatial.keep], 6).tolist(),
+                )
+            )
+        result = spatial.solve(
+            orders=orders,
+            water=[evidence[i] is not None for i in spatial.keep],
+            minSupport=math.ceil(
+                cfg.tiers.thresholds.hamlet / cfg.calibration.max_urban_share - 1e-9
+            ),
         )
-        surviving: list[int] = []
+        dropped_below_min = result["dropped"]
+        lookup = {c.id: i for i, c in enumerate(cells)}
+        for row in result["sites"]:
+            center = lookup[row["parent"]]
+            ev = evidence[center]
+            if ev is None:
+                raise ValueError("Missing water evidence")
+            rec = _record_from_center(mesh, planet_id, center, [], ev, parents)
+            rec.lon = rec.site.lon = row["lon"]
+            rec.lat = rec.site.lat = row["lat"]
+            rec.site.elevation_m = row["elevation"]
+            rec.site.precision = SettlementSitePrecision.CIVILIZATION_CELL
+            rec.site.child_slot = row["slot"]
+            rec.id = settlement_id_for_site(planet_id, rec.lon, rec.lat)
+            nodes[rec.id] = row["node"]
+            claims = sorted(row["claims"])
+            support = sum(x[2] for x in claims)
+            rec.population = _population_for_capacity(support, cfg)
+            rec.supported_population = support
+            rec.rural_population = support - rec.population
+            rec.tier = cfg.tiers.thresholds.tier_for(rec.population)
+            rec.hinterland = SettlementHinterland(
+                cell_count=len(claims),
+                area_km2=round(row["area"], 3),
+                cell_ids=[x[0] for x in claims],
+                claims=[(x[1], x[2]) for x in claims],
+                capacity_persons=support,
+            )
+            records.append(rec)
+        grid = CivilizationGrid(
+            level=cfg.grid_level,
+            fingerprint=spatial.meta["fingerprint"],
+            surface=spatial.meta["source"],
+            cells=result["cells"],
+            land=result["land"],
+            capacity_persons=int(capacity.sum()),
+            unplaced_persons=result["unplaced"],
+            lost_parents=result["lostParents"],
+            unserved_persons=0,
+        )
+    else:
+        # Topology-free environmental inputs have no polygons to subdivide.
+        selected, range_by_center = _select_centers(
+            mesh, cfg, capacity, evidence, passable, land_adj, land_edge, mean_edge_km
+        )
+        centers = list(selected)
+        dropped_below_min = 0
+        hinterlands: dict[int, list[int]] = {}
+        while centers:
+            hinterlands, _assigned_distance = _assign_hinterlands(
+                mesh, centers, range_by_center, capacity, passable, land_adj, land_edge
+            )
+            surviving: list[int] = []
+            for center in centers:
+                members = hinterlands.get(center, [])
+                support = int(sum(int(capacity[index]) for index in members))
+                if _population_for_capacity(support, cfg) < cfg.tiers.thresholds.hamlet:
+                    dropped_below_min += 1
+                    continue
+                surviving.append(center)
+            if len(surviving) == len(centers):
+                break
+            centers = surviving
+            range_by_center = {center: range_by_center[center] for center in centers}
+
         for center in centers:
             members = hinterlands.get(center, [])
             support = int(sum(int(capacity[index]) for index in members))
-            if _population_for_capacity(support, cfg) < cfg.tiers.thresholds.hamlet:
-                dropped_below_min += 1
+            population = _population_for_capacity(support, cfg)
+            if population <= 0:
                 continue
-            surviving.append(center)
-        if len(surviving) == len(centers):
-            break
-        centers = surviving
-        range_by_center = {center: range_by_center[center] for center in centers}
+            evidence_for_center = evidence[center]
+            if evidence_for_center is None:  # defensive; selected centres always have evidence
+                continue
+            record = _record_from_center(
+                mesh, planet_id, center, members, evidence_for_center, parents
+            )
+            record.tier = cfg.tiers.thresholds.tier_for(population)
+            record.population = population
+            record.supported_population = support
+            record.rural_population = support - population
+            record.hinterland = SettlementHinterland(
+                cell_count=len(members),
+                area_km2=round(sum(float(cells[index].area_km2) for index in members), 3),
+                cell_ids=sorted(cells[index].id for index in members),
+                capacity_persons=support,
+            )
+            records.append(record)
 
-    parents = _cradle_parents(mesh, sub_planet_longitude_deg, cradle_regions)
-    records: list[SettlementRecord] = []
-    for center in centers:
-        members = hinterlands.get(center, [])
-        support = int(sum(int(capacity[index]) for index in members))
-        population = _population_for_capacity(support, cfg)
-        if population <= 0:
-            continue
-        evidence_for_center = evidence[center]
-        if evidence_for_center is None:  # defensive; selected centres always have evidence
-            continue
-        record = _record_from_center(mesh, center, members, evidence_for_center, parents)
-        record.tier = cfg.tiers.thresholds.tier_for(population)
-        record.population = population
-        record.supported_population = support
-        record.rural_population = support - population
-        record.hinterland = SettlementHinterland(
-            cell_count=len(members),
-            area_km2=round(sum(float(cells[index].area_km2) for index in members), 3),
-            cell_ids=sorted(cells[index].id for index in members),
-            capacity_persons=support,
-        )
-        records.append(record)
-
-    records.sort(key=lambda record: record.cell_id)
+    records.sort(key=lambda record: (record.cell_id, record.id))
     records = _apply_overrides(records, overrides)
 
     by_tier: dict[str, int] = {}
@@ -682,6 +766,7 @@ def build_settlement_document(
     )
     document = SettlementDocument(
         planet=SettlementPlanet(id=planet_id, name=planet_name),
+        grid=grid,
         algorithm=SettlementAlgorithm(name=ALGORITHM_NAME, version=ALGORITHM_VERSION),
         config=cfg.effective_dict(),
         inputs=SettlementInputs(
@@ -696,6 +781,52 @@ def build_settlement_document(
         settlements=records,
     )
     assign_names(document, seed, cfg.naming, mesh=mesh, land=(land_adj, land_edge))
+    if grid and spatial:
+        grid.unserved_persons = (
+            grid.capacity_persons - grid.unplaced_persons - summary.total_supported_population
+        )
+        if products is not None:
+            sites = [
+                dict(
+                    id=r.id,
+                    node=nodes[r.id],
+                    population=r.population,
+                    admin=SettlementFunction.ADMIN in r.functions,
+                    major=r.tier == SettlementType.METROPOLIS,
+                    ocean=(
+                        "port" in r.functions
+                        and r.water_source.kind == "ocean"
+                        and r.water_source.basis == "mesh_shore"
+                    ),
+                    lon=r.lon,
+                    lat=r.lat,
+                )
+                for r in records
+            ]
+            radius = round(1000 * max(order.service_range_km for order in cfg.center_place.orders))
+            key = hashlib.sha256(
+                json.dumps(
+                    ["civilization-network-v8", grid.fingerprint, grid.level, radius, sites],
+                    separators=(",", ":"),
+                ).encode()
+            ).hexdigest()
+            network = _cached_geometry(network_dir, key)
+            if network is None:
+                network = spatial.solve(sites=sites, radiusM=radius)
+            names = {r.id: r.name for r in records}
+            for district in network["districts"]["districts"]:
+                district["name"] = names[district["center"]]
+            grid.network_key = key
+            grid.shipping_routes = len(network["shipping"]["routes"])
+            for kind, content in network.items():
+                products[kind] = dict(
+                    content,
+                    schema=f"{kind}-v1",
+                    key=key,
+                    planet=planet_id,
+                    grid=grid.fingerprint,
+                    level=grid.level,
+                )
     return document
 
 
@@ -734,7 +865,9 @@ def validate_settlement_document(
         errors.append("settlement document contains non-finite numbers")
 
     seen_ids: set[str] = set()
-    seen_cells: set[int] = set()
+    seen_cells: set[tuple[int, int | None]] = set()
+    claimed: dict[int, int] = {}
+    allocated: dict[int, int] = {}
     seen_hinterland: set[int] = set()
     admin_by_group: dict[str, int] = {}
 
@@ -743,11 +876,12 @@ def validate_settlement_document(
         if record.id in seen_ids:
             errors.append(prefix + "duplicate settlement id")
         seen_ids.add(record.id)
-        if record.cell_id in seen_cells:
-            errors.append(prefix + "duplicate settlement cell_id")
-        seen_cells.add(record.cell_id)
-        if record.id != settlement_id_for_cell(record.cell_id):
-            errors.append(prefix + "id is not anchored to its cell_id")
+        slot = (record.cell_id, record.site.child_slot)
+        if slot in seen_cells:
+            errors.append(prefix + "duplicate settlement slot")
+        seen_cells.add(slot)
+        if record.id != settlement_id_for_site(document.planet.id, record.lon, record.lat):
+            errors.append(prefix + "id is not anchored to its founding site")
         index = id_to_index.get(record.cell_id)
         if index is None:
             errors.append(prefix + "cell_id not present in mesh")
@@ -775,11 +909,17 @@ def validate_settlement_document(
             errors.append(prefix + "population exceeds carrying-capacity share")
 
         # Site and grid anchor fields
-        if abs(record.lon - cell.lon) > 1e-9 or abs(record.lat - cell.lat) > 1e-9:
-            errors.append(prefix + "top-level lon/lat must equal the cell centroid in 1A")
+        if record.lon != record.site.lon or record.lat != record.site.lat:
+            errors.append(prefix + "site coordinates disagree")
         if abs(record.cell_lon - cell.lon) > 1e-9 or abs(record.cell_lat - cell.lat) > 1e-9:
             errors.append(prefix + "cell_lon/cell_lat do not match the mesh cell")
-        if record.site.precision == SettlementSitePrecision.CELL_CENTROID:
+        if document.grid:
+            if (
+                record.site.precision != SettlementSitePrecision.CIVILIZATION_CELL
+                or record.site.child_slot is None
+            ):
+                errors.append(prefix + "missing child location")
+        elif record.site.precision == SettlementSitePrecision.CELL_CENTROID:
             if abs(record.site.lon - cell.lon) > 1e-9 or abs(record.site.lat - cell.lat) > 1e-9:
                 errors.append(prefix + "cell_centroid site does not match cell centroid")
         elif record.site.precision == SettlementSitePrecision.UNIFIED_HYDROLOGY_WINDOW:
@@ -787,6 +927,8 @@ def validate_settlement_document(
 
         # Hinterland partition and capacity conservation
         hinterland_ids = record.hinterland.cell_ids
+        if document.grid and record.cell_id not in hinterland_ids:
+            errors.append(prefix + "site missing from its own hinterland")
         if not hinterland_ids:
             errors.append(prefix + "hinterland is empty")
         if len(hinterland_ids) != len(set(hinterland_ids)):
@@ -795,8 +937,11 @@ def validate_settlement_document(
             errors.append(prefix + "hinterland cell_ids must be sorted")
         support_sum = 0
         area_sum = 0.0
-        for hinterland_id in hinterland_ids:
-            if hinterland_id in seen_hinterland:
+        claims = record.hinterland.claims
+        if document.grid and len(claims) != len(hinterland_ids):
+            errors.append(prefix + "hinterland claims missing")
+        for ordinal, hinterland_id in enumerate(hinterland_ids):
+            if not document.grid and hinterland_id in seen_hinterland:
                 errors.append(prefix + f"cell {hinterland_id} appears in multiple hinterlands")
             seen_hinterland.add(hinterland_id)
             h_index = id_to_index.get(hinterland_id)
@@ -805,7 +950,29 @@ def validate_settlement_document(
                 continue
             if not passable[h_index] or capacity[h_index] <= 0:
                 errors.append(prefix + f"hinterland cell {hinterland_id} is not arable land")
-            support_sum += int(capacity[h_index])
+            if document.grid:
+                if ordinal >= len(claims):
+                    continue
+                mask, amount = claims[ordinal]
+                slots = len(mesh.regions[h_index]) * (4 if document.grid.level == 2 else 1)
+                if (
+                    mask <= 0
+                    or mask.bit_length() > slots
+                    or mask & claimed.get(hinterland_id, 0)
+                    or amount <= 0
+                ):
+                    errors.append(prefix + "invalid or overlapping child claim")
+                if hinterland_id == record.cell_id:
+                    slot_id = record.site.child_slot
+                    if slot_id is None or not 0 <= slot_id < slots or not mask & (1 << slot_id):
+                        errors.append(prefix + "site outside its own child claim")
+                claimed[hinterland_id] = claimed.get(hinterland_id, 0) | mask
+                allocated[hinterland_id] = allocated.get(hinterland_id, 0) + amount
+                if allocated[hinterland_id] > capacity[h_index]:
+                    errors.append(prefix + "parent supply exceeded")
+                support_sum += amount
+            else:
+                support_sum += int(capacity[h_index])
             area_sum += float(cells[h_index].area_km2)
         if record.hinterland.cell_count != len(hinterland_ids):
             errors.append(prefix + "hinterland cell_count mismatch")
@@ -813,7 +980,10 @@ def validate_settlement_document(
             errors.append(prefix + "hinterland capacity does not match recomputed capacity")
         if record.supported_population != support_sum:
             errors.append(prefix + "supported_population does not match hinterland capacity")
-        if abs(record.hinterland.area_km2 - area_sum) > max(0.01, area_sum * 1e-4):
+        if record.hinterland.area_km2 > area_sum + 0.01 or (
+            not document.grid
+            and abs(record.hinterland.area_km2 - area_sum) > max(0.01, area_sum * 1e-4)
+        ):
             errors.append(prefix + "hinterland area mismatch")
 
         # Water evidence
@@ -900,6 +1070,16 @@ def validate_settlement_document(
         ):
             errors.append(prefix + "rain-fed proxy lacks water-balance evidence")
 
+    if document.grid:
+        grid = document.grid
+        if (
+            grid.capacity_persons != int(capacity.sum())
+            or grid.unserved_persons < 0
+            or grid.unplaced_persons < 0
+            or sum(allocated.values()) + grid.unserved_persons + grid.unplaced_persons
+            != grid.capacity_persons
+        ):
+            errors.append("civilization grid population budget mismatch")
     # Summary consistency
     if document.summary.n_settlements != len(document.settlements):
         errors.append("summary n_settlements mismatch")

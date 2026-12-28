@@ -90,6 +90,10 @@ def apply_settlement_names(catalog: dict[str, Any], document: dict[str, Any] | N
         return
     planet = document.get("planet", {}).get("id")
     names = {row["id"]: row.get("name") for row in document.get("settlements", [])}
+    if document.get("schema") == "settlements-v3":
+        catalog["cities"] = [
+            c for c in catalog["cities"] if c.get("planet") != planet or c["settlement_id"] in names
+        ]
     for city in catalog["cities"]:
         name = names.get(city["settlement_id"])
         if name and city.get("planet") == planet:

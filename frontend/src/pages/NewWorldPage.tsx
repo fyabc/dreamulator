@@ -40,6 +40,7 @@ export default function NewWorldPage() {
   const [fallbackId] = useState(() => `world-${crypto.randomUUID().slice(0, 8)}`)
   const [idOverride, setIdOverride] = useState<string>()
   const id = idOverride ?? suggestCreationId(name, fallbackId)
+  const [level, setLevel] = useState<1 | 2>(1)
   const [naming, setNaming] = useState<NamingStyle>('regional')
   const [seed, setSeed] = useState(randomSeed)
   const [gridEdits, setGridEdits] = useState<Record<string, string>>({})
@@ -91,11 +92,11 @@ export default function NewWorldPage() {
     if (!changes) throw new Error(t('creation.planet.invalid'))
     if (starter) {
       if (!templates.selected) throw new Error(t('creation.starter.unavailable'))
-      return api.saveStarterWorld({ id, title, naming, template: templates.selected.id, seed, num_cells: cells,
+      return api.saveStarterWorld({ id, title, naming, civilization_level: level, template: templates.selected.id, seed, num_cells: cells,
         ...(templates.material && { plate_algorithm: 'material' }), parameters: changes })
     }
     if (!input) throw new Error('No heightmap selected')
-    const archive = await exportHeightmapWorld({ id, title, naming, created: new Date().toISOString(),
+    const archive = await exportHeightmapWorld({ id, title, naming, civilization_level: level, created: new Date().toISOString(),
       seed, meshCells: cells, params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? params.tiltDeg,
         rotationDays: changes[rotation] ?? params.rotationDays }, mapping,
       heightmap: mask ? await prepareOutline(input, mask, darkLand) : input })
@@ -151,6 +152,15 @@ export default function NewWorldPage() {
         onChange={event => setNaming(event.currentTarget.value as NamingStyle)}>
         {namingStyles.map(style => <option key={style} value={style}>{t(`creation.naming.${style}`)}</option>)}
       </select>
+    </label>
+    <label className="flex min-w-0 flex-col gap-1 text-sm text-gray-200">
+      {t('creation.civilizationGrid')}
+      <select className={field} value={level} data-testid="civilization-level"
+        onChange={event => setLevel(event.currentTarget.value === '2' ? 2 : 1)}>
+        <option value="1">{t('creation.gridStandard')}</option>
+        <option value="2">{t('creation.gridFine')}</option>
+      </select>
+      {level === 2 && <span className="text-xs text-amber-200">{t('creation.gridBudget')}</span>}
     </label>
     {defaultCells !== undefined && <CreationGridFields value={grid} className={field}
       onChange={value => setGridEdits(previous => ({ ...previous, [gridKey]: value }))}

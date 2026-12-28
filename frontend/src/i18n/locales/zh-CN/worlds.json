@@ -16,6 +16,10 @@
     "overviewHint": "在概览中查看世界设定和构建进度。"
   },
   "creation": {
+    "civilizationGrid": "文明网格",
+    "gridStandard": "一阶 · 推荐",
+    "gridFine": "二阶 · 更细的道路与区界",
+    "gridBudget": "二阶的子格数量是一阶的四倍，最多支持 220 万个子格。内存有限时建议使用一阶。",
     "naming": {
       "label": "聚落命名",
       "regional": "按地域自动命名 · 多种风格共存",

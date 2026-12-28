@@ -698,6 +698,26 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
 _SETTLEMENTS: OrderedDict[tuple[str, str | None], tuple[int, int, dict[str, Any]]] = OrderedDict()
 
 
+@router.get("/{world_name}/civilization/{kind}")
+def get_civilization_layer(
+    world_name: str, kind: Literal["roads", "districts", "shipping"], branch: str | None = None
+) -> Any:
+    """Serve the graph separately so inspecting a settlement stays inexpensive."""
+    from fastapi.responses import FileResponse
+
+    from dreamulator.resolver import LayerResolver
+
+    try:
+        directory = LayerResolver(_manager.world_dir(world_name), branch).find_derived_dir(
+            "civilization"
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if directory is None or not (directory / f"{kind}.json").is_file():
+        return None
+    return FileResponse(directory / f"{kind}.json", media_type="application/json")
+
+
 @router.get("/{world_name}/settlements")
 def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any] | None:
     """Derived settlements (G4 phase 1A), stat-cached like the sky culture.
@@ -730,9 +750,6 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
         raise HTTPException(status_code=404, detail="settlements.json is unreadable") from e
     if not isinstance(data, dict):
         raise HTTPException(status_code=404, detail="settlements.json is unreadable")
-    from dreamulator.engine.settlement_names import name_legacy_document
-
-    name_legacy_document(data, world_dir, branch)
     _SETTLEMENTS[key] = (stat.st_mtime_ns, stat.st_size, data)
     _SETTLEMENTS.move_to_end(key)
     while len(_SETTLEMENTS) > _SKY_CACHE_CAP:
@@ -812,6 +829,10 @@ def get_city_plan(
     path = derived_dir / "cities" / f"{settlement_key}.json" if derived_dir is not None else None
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="City plan not found")
+    if not any(
+        row["settlement_key"] == settlement_key for row in get_cities(world_name, branch)["cities"]
+    ):
+        raise HTTPException(status_code=404, detail="City is not in the current settlement catalog")
     stat = path.stat()
     key = (world_name, branch, settlement_key)
     cached = _CITIES.get(key)

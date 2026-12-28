@@ -22,6 +22,7 @@ export default function SettlementInspector({
   record,
   document,
   onClose,
+  network, neighbors, onLocate,
   onSelectCell,
   worldName,
   planet,
@@ -30,6 +31,9 @@ export default function SettlementInspector({
   record: SettlementRecord
   document: SettlementDocument
   onClose?: () => void
+  network?: import('./NetworkOverlay').NetworkScene
+  neighbors?: SettlementRecord[]
+  onLocate?: (record: SettlementRecord) => void
   onSelectCell?: (cellId: number) => void
   worldName?: string
   planet?: string
@@ -47,6 +51,14 @@ export default function SettlementInspector({
     fArable: nestedNumber(document.config, 'calibration', 'f_arable'),
     arablePerPerson: nestedNumber(document.config, 'calibration', 'arable_per_person_ha'),
     maxUrbanShare: nestedNumber(document.config, 'calibration', 'max_urban_share'),
+  }
+  const district = network?.districts?.districts.find(d => d.members.includes(record.id))
+  const voyages = network?.shipping?.routes.filter(r => r.from === record.id || r.to === record.id)
+  const crossing = network?.districts?.crossings?.find(c => c.island === record.id || c.to === record.id)
+  const routes = network?.roads?.routes.filter(r => r.from === record.id || r.to === record.id)
+  const locate = (id: string) => {
+    const next = document.settlements.find(r => r.id === id)
+    if (next) onLocate?.(next)
   }
   const water = record.water_source
   const evidence = water.evidence
@@ -92,6 +104,34 @@ export default function SettlementInspector({
         )
       })()}
 
+      {neighbors && neighbors.length > 1 && <div className="flex gap-2 flex-wrap items-center text-xs">
+        {t('settlement.sameParent')}
+        {neighbors.filter(r => r !== record).map(r => <button key={r.id} className="text-neon-cyan hover:underline"
+          onClick={() => onLocate?.(r)}>{centerName(r.id)}</button>)}
+      </div>}
+      {district && <button className="text-xs text-left text-fuchsia-200 hover:underline" onClick={() => locate(district.center)}>
+        {t('settlement.district', { name: centerName(district.center), count: district.members.length, area: formatNumber(district.area_km2, 0) })}
+      </button>}
+      {crossing && <button className="text-xs text-left text-sky-200 hover:underline" onClick={() => locate(crossing.from)}>
+        {t('settlement.ferry', { name: centerName(crossing.from) })}
+      </button>}
+      {voyages && voyages.length > 0 && <div className="flex gap-x-3 gap-y-1 flex-wrap text-xs">
+        {voyages.map(r => {
+          const to = record.id === r.from ? r.to : r.from
+          return <button key={to} className="text-sky-300 hover:underline" onClick={() => locate(to)}>
+            {centerName(to)} · {t(`settlement.seaRank.${r.rank}`)} {r.length_km.toFixed(1)} km
+          </button>
+        })}
+      </div>}
+      {routes && <div className="flex gap-x-3 gap-y-1 flex-wrap text-xs">
+        {routes.length ? routes.map(r => {
+          const to = record.id === r.from ? r.to : r.from
+          const rank = r.rank ?? 0
+          return <button key={to} className={['text-amber-50', 'text-amber-200', 'text-orange-300'][rank] + ' hover:underline'} onClick={() => locate(to)}>
+            {centerName(to)} · {r.rank != null && t(`settlement.roadRank.${rank}`)} {r.length_km.toFixed(1)} km
+          </button>
+        }) : t('settlement.noRoad')}
+      </div>}
       {(region || record.name_basis) && <div data-testid="name-origin" className="space-y-1 rounded bg-space-bg/60 px-2 py-1.5 text-[11px] leading-relaxed text-space-muted">
         {region && <>
           <p className="break-words text-gray-200">

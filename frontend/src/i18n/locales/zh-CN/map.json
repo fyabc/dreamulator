@@ -158,6 +158,9 @@
     "precipitationMonth": "第 {{month}} 月降水",
     "npp": "净初级生产力",
     "agriculture": "农业适宜度",
+    "roads": "城际道路",
+    "shipping": "海上航线",
+    "districts": "政区边界",
     "settlements": "全部聚落点",
     "size": "输出尺寸",
     "sources": "地形和海岸按高程栅格绘制。气候与生态图层使用平滑设色。灰色项缺少数据，遥感图需先在地图上打开并等候合成。",
@@ -1640,6 +1643,14 @@
     }
   },
   "settlement": {
+    "sameParent": "同格聚落",
+    "district": "{{name}}区 · {{count}} 处聚落 · {{area}} km²",
+    "ferry": "经 {{name}} 跨海管辖",
+    "seaRank": {"0": "近岸", "1": "区域航线", "2": "远洋"},
+    "roadRank": {"0": "地方道路", "1": "区域道路", "2": "主干线"},
+    "noRoad": "没有通往其他聚落的陆路",
+    "networkLoading": "正在加载文明图层",
+    "networkMissing": "文明图层不可用，请重新构建文明层。",
     "close": "关闭",
     "search": "搜索地名或编号",
     "noMatches": "没有找到聚落",
@@ -1757,6 +1768,7 @@
       "author": "作者覆盖"
     },
     "precision": {
+      "civilization_cell": "文明子格",
       "cell_centroid": "格心",
       "unified_hydrology_window": "统一水文窗口（未启用）"
     },

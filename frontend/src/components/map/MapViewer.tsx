@@ -10,6 +10,7 @@
  *
  * mapCenter.lon wraps modulo 360° so it never overflows.
  */
+import NetworkOverlay, { type NetworkScene } from './NetworkOverlay'
 import MigrationOverlay from './MigrationOverlay'
 import { migrationUniforms, type MigrationScene } from '../../viewers/map/migrationDisplay'
 
@@ -137,6 +138,7 @@ interface MapViewerProps {
   /** Fired when the user deliberately scrolls out past zoom=1. */
   onZoomOutPastMin?: () => void
   /** Derived settlements for the active world+branch (G4 phase 1A). */
+  network?: NetworkScene
   settlements?: SettlementDocument | null
   /** Minimum tier rank selected by the layer filter (1 = hamlet … 5 = metropolis). */
   settlementMinTierRank?: number
@@ -220,6 +222,7 @@ export default function MapViewer({
   showGraticule = true,
   onZoomInPastMax,
   onZoomOutPastMin,
+  network,
   settlements = null,
   settlementMinTierRank = 1,
   settlementFunctions = null,
@@ -538,7 +541,7 @@ export default function MapViewer({
   // Particle projector: screen positions are CSS pixels relative to the view
   // container.  The epoch changes with the view, letting the trail canvas clear
   // on pan/zoom instead of smearing old screen-space segments.
-  if (particleMode || platePoles || migration) {
+  if (particleMode || platePoles || migration || network?.visible) {
     const projector = ((lon, lat, out, direction) => {
       const p = project(lon, lat)
       out.x = p.x
@@ -1056,6 +1059,8 @@ export default function MapViewer({
           />
         )}
 
+        {network?.visible && <NetworkOverlay scene={network} projectRef={mapPointProjectRef}
+          wrap={mapFrame(vp, zoom).width} detail={zoom < 2 ? 'overview' : zoom < 4 ? 'regional' : 'local'} />}
         {migration && <MigrationOverlay scene={migration} projectRef={mapPointProjectRef} />}
         {platePoles && <PlateMotionArrows cells={voronoiCells} poles={platePoles} projectRef={mapPointProjectRef} />}
         {windCells && !particleMode && !trialTemperature && <MapWindArrows

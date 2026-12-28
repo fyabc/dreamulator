@@ -30,8 +30,8 @@ async function fixture(real?: string): Promise<HeightmapWorld> {
 }
 
 it('preserves the settlement naming preset in a heightmap snapshot', async () => {
-  const archive = await exportHeightmapWorld({ ...await fixture(), naming: 'syllabic' })
-  expect((await importHeightmapWorld(archive)).naming).toBe('syllabic')
+  const archive = await exportHeightmapWorld({ ...await fixture(), naming: 'syllabic', civilization_level: 2 })
+  expect(await importHeightmapWorld(archive)).toMatchObject({ naming: 'syllabic', civilization_level: 2 })
 })
 
 describe('hand-drawn global maps', () => {

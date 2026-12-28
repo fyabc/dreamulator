@@ -206,7 +206,9 @@ def naming_regions(
 
     expand(list(centers.values()))
     groups: dict[int, list[int]] = defaultdict(list)
-    by_index = {index[s.cell_id]: s for s in ranked}
+    # Culture still spreads on the environmental graph. A shared
+    # parent uses the highest-ranked settlement as its contact hub.
+    by_index = {index[s.cell_id]: s for s in reversed(ranked)}
     for i in by_index:
         if owner[i] == -1:
             expand([i])
@@ -315,4 +317,9 @@ def naming_regions(
                 and site.water_source.basis == "mesh_shore"
                 else None
             )
+    for site in ranked:
+        hub = by_index[index[site.cell_id]]
+        if site is not hub:
+            site.naming_center_id = hub.naming_center_id
+            site.naming_port_count = hub.naming_port_count if "port" in site.functions else None
     return list(regions.values())

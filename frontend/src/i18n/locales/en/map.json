@@ -158,6 +158,9 @@
     "precipitationMonth": "Precipitation · month {{month}}",
     "npp": "Net primary production",
     "agriculture": "Farming suitability",
+    "roads": "Intercity roads",
+    "shipping": "Sea routes",
+    "districts": "District boundaries",
     "settlements": "All settlements",
     "size": "Image size",
     "sources": "Terrain and coasts use the elevation raster. Climate and ecology use smoothed colors. Dimmed layers lack data. For satellite, enable it on the map and wait for the composite.",
@@ -1643,6 +1646,14 @@
     }
   },
   "settlement": {
+    "sameParent": "Nearby places",
+    "district": "{{name}} District · {{count}} places · {{area}} km²",
+    "ferry": "Island service via {{name}}",
+    "seaRank": {"0": "Coastal", "1": "Regional sea route", "2": "Ocean"},
+    "roadRank": {"0": "Local", "1": "Regional", "2": "Trunk"},
+    "noRoad": "No land route to other settlements",
+    "networkLoading": "Loading civilization layers",
+    "networkMissing": "Layer unavailable. Rebuild civilization.",
     "close": "Close",
     "search": "Search by name or ID",
     "noMatches": "No settlements found",
@@ -1760,6 +1771,7 @@
       "author": "Author override"
     },
     "precision": {
+      "civilization_cell": "Civilization subcell",
       "cell_centroid": "Cell centroid",
       "unified_hydrology_window": "Unified hydrology window (disabled)"
     },

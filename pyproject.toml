@@ -112,6 +112,7 @@ dreamulator = "dreamulator.cli:app"
 packages = ["src/dreamulator"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"frontend/src/civ-core" = "dreamulator/_node_civ"
 "frontend/src/climate-core" = "dreamulator/_node_climate/climate-core"
 "frontend/src/eps/cloudLongwave.ts" = "dreamulator/_node_climate/eps/cloudLongwave.ts"
 "frontend/src/eps/cloudShortwave.ts" = "dreamulator/_node_climate/eps/cloudShortwave.ts"

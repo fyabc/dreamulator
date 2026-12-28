@@ -32,11 +32,22 @@ self.onmessage = async ({ data }: MessageEvent<WorldBuildRequest>) => {
       py.FS.writeFile(target, new Uint8Array(await blob.arrayBuffer()))
     }
     await installBrowserGridSolver(py, () => {})
+    const { solveCivilization } = await import('../civ-core/exchange.mjs')
+    py.globals.set('solve_civilization', (request: string) => {
+      const read = (path: string) => new Uint8Array(py.FS.readFile(path)).buffer
+      return solveCivilization(request, read('/civ-mesh'), read('/civ-raster'))
+    })
     py.globals.set('world_root', root)
     py.globals.set('max_cells', maxWorldGridCells)
     py.globals.set('report_build', (event: string) => send({ event: JSON.parse(event) as BuildEvent }))
     const maps = JSON.parse(await py.runPythonAsync(`
 from dreamulator.browser_build import build_world
+from dreamulator.engine.civilization_grid import install_grid_solver
+def solve_civ(request, mesh, raster):
+    Path('/civ-mesh').write_bytes(mesh)
+    Path('/civ-raster').write_bytes(raster)
+    return solve_civilization(request)
+install_grid_solver(solve_civ)
 build_world(Path(world_root), solve_grid, report_build, max_cells)
 `)) as Record<string, MapResultMetadata>
     if (!Object.keys(maps).length) throw new Error('The build did not produce a global map')

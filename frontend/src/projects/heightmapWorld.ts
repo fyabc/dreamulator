@@ -47,6 +47,7 @@ export type HeightmapMapping =
       curve: 'linear' | 'gamma'; gamma: number }
 export type HeightmapWorld = {
   naming?: NamingStyle
+  civilization_level?: 1 | 2
   id: string
   title: string
   created: string
@@ -410,7 +411,8 @@ function readTemperature(value: unknown): SavedTemperature {
   return { fingerprint: data.fingerprint, version: data.version, annual: data.annual, monthly: data.monthly }
 }
 
-function validateCreation({ naming, id, title, created, seed, meshCells, params, mapping }: HeightmapWorld) {
+function validateCreation({ civilization_level, naming, id, title, created, seed, meshCells, params, mapping }: HeightmapWorld) {
+  if (civilization_level !== undefined && ![1, 2].includes(civilization_level)) throw new Error('Invalid civilization grid')
   if ((naming !== undefined && !namingStyles.includes(naming)) || !isCreationWorldId(id) || !isCreationTitle(title) ||
     typeof created !== 'string' || !Number.isFinite(Date.parse(created)) ||
     !isCreationSeed(seed) ||
@@ -452,7 +454,7 @@ async function worldFiles(world: HeightmapWorld) {
   const files = new Map<string, Blob>()
   const put = (path: string, value: unknown) => files.set(path, json(value))
   const dimensions = [heightmap.raster.width, heightmap.raster.height]
-  if (world.naming) put(namingPath, { naming: world.naming })
+  if (world.naming || world.civilization_level) put(namingPath, { naming: world.naming, grid_level: world.civilization_level })
   put('world.yaml', {
     metadata: creationMetadata(id, title, created, [], creationRules.heightmapTag),
     seed: { seed }, planet_ids: [heightmapPlanet],
@@ -484,7 +486,7 @@ async function worldFiles(world: HeightmapWorld) {
     files.set(`maps/${heightmapPlanet}/terrain/exchange.png`, await thresholdElevationPng(heightmap, mapping))
   }
   if (heightmap.artwork) files.set(artworkPath, heightmap.artwork)
-  put(heightmapCreationPath, { naming: world.naming, converted: heightmap.converted, outline: heightmap.outline,
+  put(heightmapCreationPath, { civilization_level: world.civilization_level, naming: world.naming, converted: heightmap.converted, outline: heightmap.outline,
     artworkSha256: heightmap.artwork && await sha256(heightmap.artwork), version: 1, id, title, created, seed, meshCells, filename: heightmap.filename,
     sha256: heightmap.sha256, params, mapping, temperature: Boolean(temperature) })
   if (temperature) {
@@ -519,9 +521,10 @@ export async function readHeightmapSnapshot({ id, files, parse }: CreationSnapsh
     async () =>
       files.get(`maps/${heightmapPlanet}/terrain/exchange.png`) ??
       files.get(`maps/${heightmapPlanet}/elevation.png`))
-  if (data.naming !== undefined || files.has(namingPath)) {
+  if (data.naming !== undefined || data.civilization_level !== undefined || files.has(namingPath)) {
     const settings = await parse(namingPath)
-    if (!world.naming || settings?.naming !== world.naming || Object.keys(settings).length !== 1) {
+    if (!settings || settings.naming !== world.naming || settings.grid_level !== world.civilization_level ||
+        Object.keys(settings).length !== Number(!!world.naming) + Number(!!world.civilization_level) || !Object.keys(settings).length) {
       throw new Error('Settlement naming does not match the snapshot')
     }
   }
@@ -550,7 +553,7 @@ export async function readHeightmapWorldParts(id: string, value: unknown,
     readElevation && mapping.mode === 'threshold' ? readElevation() : undefined,
   ])
   if (mapping.mode === 'threshold' && readElevation && !elevation) throw new Error('Derived elevation raster is missing')
-  const world: HeightmapWorld = { id, naming: data.naming, title: data.title, created: data.created, seed: data.seed, meshCells: data.meshCells,
+  const world: HeightmapWorld = { id, civilization_level: data.civilization_level, naming: data.naming, title: data.title, created: data.created, seed: data.seed, meshCells: data.meshCells,
     params: data.params, mapping, heightmap: await readHeightmapInput(original, data.filename), elevation, temperature }
   if (data.outline === 'dark' || data.outline === 'light') world.heightmap.outline = data.outline
   if (data.converted === 'jpeg' || data.converted === 'rgb') world.heightmap.converted = data.converted

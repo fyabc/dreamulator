@@ -1,0 +1,100 @@
+"""End-to-end checks using the shared JavaScript solver on a closed sphere."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from dreamulator.engine.settlement_allocation import (
+    build_settlement_document,
+    validate_settlement_document,
+)
+from dreamulator.map.cvt_mesh import generate_cvt_mesh
+from dreamulator.map.node_runtime import node_ts_runtime
+from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from dreamulator.models.settlement import SettlementConfig, SettlementOverridesDocument
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+pytestmark = pytest.mark.skipif(not node_ts_runtime(), reason="Node runtime is required")
+
+
+@pytest.mark.parametrize("level", [1, 2])
+def test_closed_sphere(level: int, tmp_path: Path) -> None:
+    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=64, lloyd_iterations=1, seed=7))
+    for c in mesh.cells:
+        c.elevation = 100
+        c.water_class = "land"
+        c.agriculture_score = 80
+        c.temperature_C = 14
+        c.precipitation_mm = 1800
+        c.temperature_hottest_month_C = 22
+        c.area_km2 = 10000
+    cfg = SettlementConfig.model_validate({"grid_level": level})
+    products: dict[str, Any] = {}
+    doc = build_settlement_document(mesh, "test", "Test", cfg, products=products)
+    assert not validate_settlement_document(doc, mesh, cfg)
+    assert doc.grid and doc.grid.network_key and doc.grid.unplaced_persons == 0
+    assert doc.grid.cells == sum(map(len, mesh.regions)) * (4 if level == 2 else 1)
+    assert len(doc.settlements) > len(mesh.cells)
+    ids = {s.id for s in doc.settlements}
+    assert len(ids) == len(doc.settlements)
+    first = next(
+        s for s in doc.settlements if sum(r.cell_id == s.cell_id for r in doc.settlements) > 1
+    )
+    assert sum(s.cell_id == first.cell_id for s in doc.settlements) > 1
+    roads = products["roads"]
+    districts = products["districts"]
+    assert products["shipping"]["key"] == roads["key"] == districts["key"] == doc.grid.network_key
+    assert products["shipping"]["routes"] == []
+    assert districts["crossings"] == []
+    assert not roads["isolated"]
+    assert {v for r in roads["routes"] for v in (r["from"], r["to"])} == ids
+    assert all(r["segments"] and r["length_km"] > 0 for r in roads["routes"])
+    for route in roads["routes"]:
+        assert route["rank"] in (0, 1, 2)
+        assert all(roads["segments"][i][2] >= route["rank"] for i in route["segments"])
+    assert districts["unclaimed"] == 0
+    assert sum(d["area_km2"] for d in districts["districts"]) == pytest.approx(640000, abs=10)
+    assert {s for d in districts["districts"] for s in d["members"]} == ids
+    assert sum(len(d["members"]) for d in districts["districts"]) == len(ids)
+    assert all(d["center"] in d["members"] and d["name"] for d in districts["districts"])
+    edges = districts["edges"]
+    assert edges and all(a != b and i != j for a, b, i, j in edges)
+    assert len({tuple(sorted((a, b))) for a, b, _, _ in edges}) == len(edges)
+    if level == 2:
+        return
+    for kind, data in products.items():
+        (tmp_path / f"{kind}.json").write_text(json.dumps(data), encoding="utf8")
+    renamed: dict[str, Any] = {}
+    target = districts["districts"][0]["center"]
+    override = SettlementOverridesDocument.model_validate(
+        {"overrides": [{"id": target, "name": "Riverport"}]}
+    )
+    updated = build_settlement_document(
+        mesh, "test", "Test", cfg, override, products=renamed, network_dir=tmp_path
+    )
+    assert updated.grid == doc.grid
+    assert renamed["roads"] == roads
+    assert renamed["districts"]["districts"][0]["name"] == "Riverport"
+    assert renamed["districts"]["edges"] == edges
+    excluded: dict[str, Any] = {}
+    override = SettlementOverridesDocument.model_validate(
+        {"overrides": [{"id": target, "exclude": True}]}
+    )
+    filtered = build_settlement_document(
+        mesh, "test", "Test", cfg, override, products=excluded, network_dir=tmp_path
+    )
+    assert filtered.grid and filtered.grid.network_key != doc.grid.network_key
+    assert target not in json.dumps(excluded)
+    assert not validate_settlement_document(filtered, mesh, cfg)
+    override = SettlementOverridesDocument.model_validate(
+        {"overrides": [{"cell_id": first.cell_id, "name": "Ambiguous"}]}
+    )
+    with pytest.raises(ValueError, match="Ambiguous"):
+        build_settlement_document(mesh, "test", "Test", cfg, override)
+    first.site.child_slot = 9999
+    assert any("own child claim" in e for e in validate_settlement_document(doc, mesh, cfg))

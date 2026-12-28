@@ -4,7 +4,7 @@ import { resolveSettlementDeepLink } from './useSettlementDeepLink'
 
 const record = { id: 'civ/settlement/000001', lon: 10, lat: 20 } as SettlementRecord
 const document = {
-  schema: 'settlements-v2',
+  schema: 'settlements-v3',
   planet: { id: 'planet_terra', name: 'Terra' },
   algorithm: { name: 'test', version: 1 },
   config: {},

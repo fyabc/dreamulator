@@ -10,6 +10,7 @@
  *   left panel (layers) · centre (globe) · right panel (inspector)
  */
 import { useMigration } from '../components/map/useMigration'
+import NetworkOverlay from '../components/map/NetworkOverlay'
 import MigrationOverlay from '../components/map/MigrationOverlay'
 
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
@@ -29,7 +30,7 @@ import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import GlobeSettlementOverlay from '../components/map/GlobeSettlementOverlay'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
 import { settlementRankForTier } from '../viewers/map/settlementLayer'
-import { useSettlements } from '../viewers/map/useSettlements'
+import { useNetwork, useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
 import type { SettlementFunction, SettlementRecord } from '../api/settlements'
 import { GlobalMapInspector } from '../components/map/MapInspectorFields'
@@ -119,13 +120,20 @@ export default function GlobeViewerPage() {
   const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
   const settlementLabels = useMapDisplaySettings((state) => state.settlementLabels)
   const settlementByCell = useMemo(() => {
-    const map = new Map<number, SettlementRecord>()
-    for (const record of settlementDoc?.settlements ?? []) map.set(record.cell_id, record)
+    const map = new Map<number, SettlementRecord[]>()
+    for (const record of settlementDoc?.settlements ?? []) {
+      const group = map.get(record.cell_id) ?? []
+      group.push(record)
+      map.set(record.cell_id, group)
+    }
     return map
   }, [settlementDoc])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
     Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
-    Boolean(settlementDoc?.naming?.regions?.length))
+    Boolean(settlementDoc?.naming?.regions?.length), Boolean(settlementDoc?.grid?.network_key && settlementDoc.planet.id === selectedPlanet),
+    Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet))
+  const network = useNetwork(worldName, selectedBranch, settlementDoc?.planet.id === selectedPlanet
+    ? settlementDoc?.grid?.network_key : null, display.state.layers)
   const { state: displayState, onChange: changeDisplayLayers } = display
   const enableSettlementLayer = useCallback(() => {
     if ((displayState.layers.settlements ?? 0) > 0) return
@@ -208,6 +216,7 @@ export default function GlobeViewerPage() {
   const globeProjectRef = useRef<((lon: number, lat: number) => { x: number; y: number; edgeFade: number; zoomScale: number; ex: number; ey: number; nx: number; ny: number } | null) | null>(null)
   const globePointProjectRef = useRef<PointProjector | null>(null)
   const [globeZoom, setGlobeZoom] = useState(1)
+  const roadDetail = globeZoom > 2.25 ? 'overview' : globeZoom > 1.65 ? 'regional' : 'local'
   const [viewResetRevision, setViewResetRevision] = useState(0)
 
   const elevMin = meta?.elevation_min_m ?? -11000
@@ -381,7 +390,8 @@ export default function GlobeViewerPage() {
   }
 
   const epsPoint = selectedCells.size === 1 ? selectedCellData : cursor
-  const cellSettlement = inspectorCell ? settlementByCell.get(inspectorCell.id) ?? null : null
+  const group = inspectorCell ? settlementByCell.get(inspectorCell.id) : null
+  const cellSettlement = group?.find(r => r.id === selectedSettlement?.id) ?? group?.[0] ?? null
   const panelSettlement = selectedCells.size === 1 ? cellSettlement : hoveredSettlement ?? cellSettlement
   const inspection = <div className="space-y-3">
     {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
@@ -395,6 +405,9 @@ export default function GlobeViewerPage() {
     {selectedSettlement && settlementDoc && (
       <SettlementInspector
         record={selectedSettlement}
+        network={network}
+        neighbors={settlementByCell.get(selectedSettlement.cell_id)}
+        onLocate={record => selectSettlement(record, true)}
         document={settlementDoc}
         onClose={() => selectSettlement(null)}
         onSelectCell={(cellId) => selectCell(cellId, false)}
@@ -629,6 +642,7 @@ export default function GlobeViewerPage() {
                 globeProjectRef={globeProjectRef}
                 globePointProjectRef={globePointProjectRef}
               />}
+            {!desktopLayout && network.visible && displayTexture && <NetworkOverlay scene={network} projectRef={globePointProjectRef} detail={roadDetail} />}
             {!desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
             {!desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
             {!desktopLayout && flowOverlays}
@@ -738,6 +752,7 @@ export default function GlobeViewerPage() {
             globeProjectRef={globeProjectRef}
             globePointProjectRef={globePointProjectRef}
           />}
+          {desktopLayout && network.visible && displayTexture && <NetworkOverlay scene={network} projectRef={globePointProjectRef} detail={roadDetail} />}
           {desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
           {desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
           {desktopLayout && flowOverlays}

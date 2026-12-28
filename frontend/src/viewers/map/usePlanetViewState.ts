@@ -31,7 +31,7 @@ import type { ImportedState } from '../../api/elevationImport'
 import type { TemperatureOrigin } from '../../playground/temperatureDraft'
 import { saveLastWorld } from '../../utils/lastWorld'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
-import { applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
+import { civilizationOverlays, applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import { catalogQuery, elevationQuery, mapMetaQuery } from './mapStartup'
 import { decodePngToFloat32 } from './utils/elevationDecode'
@@ -246,7 +246,7 @@ export function usePlanetViewState(
   const requestedLayer = searchParams.get('layer')
   const [lastLayerParam, setLastLayerParam] = useState(requestedLayer)
   const [officialLayers, setOfficialLayers] = useState<LayerState>(() =>
-    initialLayerState(requestedLayer, worldName === 'earth'))
+    initialLayerState(requestedLayer, worldName === 'earth', searchParams.get('overlays')))
   // Same-page links keep this component mounted. Resolve them before the URL
   // sync effect can publish the previous layer over the new destination.
   if (requestedLayer !== lastLayerParam) {
@@ -264,6 +264,7 @@ export function usePlanetViewState(
   }, [applyLayers])
   const activeMainLayer = activeMainLayerId(layerState)
   const officialMainLayer = activeMainLayerId(officialLayers)
+  const overlays = civilizationOverlays(officialLayers)
 
   const [officialMonthlyMode, setOfficialMonthlyMode] = useState(
     () => searchParams.get('monthly') === '1' || searchParams.get('play') === '1',
@@ -573,9 +574,11 @@ export function usePlanetViewState(
       if (officialMainLayer && (prev.has('layer') || explicitLayerChoice.current)) {
         next.set('layer', officialMainLayer)
       } else next.delete('layer')
+      if (overlays) next.set('overlays', overlays)
+      else next.delete('overlays')
       return next
     }, { replace: true })
-  }, [officialMainLayer, defaultMainLayer, setSearchParams])
+  }, [officialMainLayer, defaultMainLayer, overlays, setSearchParams])
   const paletteOverrideActive = usePaletteStore(st => Object.keys(st.overrides).length > 0)
   const seaLevelM = meta?.sea_level_m ?? 0
   // Fine terrain for climate lapse correction: any decoded elevation raster
@@ -686,7 +689,7 @@ export function usePlanetViewState(
   const inspectCell = !cleanMode && (selectedCells.size > 0 || (inspectorPinned && lastCell !== null))
   const demand = climateDownloads(layerIndex, activeMainLayer, activeColorMode, monthlyMode, inspectCell, experimental)
   const loadSettlements = !staticMode || browserWorld || !!saved || searchParams.has('settlement') ||
-    layerState.layers.namingRegions > 0 || layerState.layers.settlements > 0 || (formalMeta != null && (!layerIndex || (layerIndex.settlements && inspectCell)))
+    layerState.layers.roads > 0 || layerState.layers.shipping > 0 || layerState.layers.districts > 0 || layerState.layers.namingRegions > 0 || layerState.layers.settlements > 0 || (formalMeta != null && (!layerIndex || (layerIndex.settlements && inspectCell)))
   const { texture: scalarThematic, pending: scalarPending, data: monthlyData, loading: monthlyLoading, displayingMonthly } = useMonthlyClimate({
     worldName: loadOfficialMap && officialMesh ? worldName : undefined,
     planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,

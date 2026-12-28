@@ -770,10 +770,19 @@ export const staticApi = {
     }
     return fetchStaticJson<SkyCulture | null>(`${astronomyScope(name, branch)}/sky_culture.json`, () => null)
   },
+  getCivilizationLayer: async (name: string, kind: 'roads' | 'shipping' | 'districts', branch?: string | null) => {
+    type Layer = import('./settlements').NetworkLayer
+    const project = await browserProject(name)
+    if (project) {
+      const file = !branch ? project.build?.files.get(`layers/civilization/derived/${kind}.json`) : undefined
+      return file ? JSON.parse(await file.text()) as Layer | null : null
+    }
+    return fetchBranchAwareJson<Layer>(name, branch, `/${kind}.json`, `/${kind}.json`)
+  },
   getSettlements: async (name: string, branch?: string | null) => {
     const project = await browserProject(name)
     if (project) {
-      // The shared browser solver stores names and their provenance in the same v2 document.
+      // The shared browser solver stores names and their provenance in the same v3 document.
       const file = !branch ? project.build?.files.get('layers/civilization/derived/settlements.json') : undefined
       return file ? JSON.parse(await file.text()) as SettlementDocument : null
     }

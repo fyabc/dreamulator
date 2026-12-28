@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
 import { downloadBlob } from '../../utils/downloadBlob'
 import { prepareClimateRaster } from '../../viewers/map/climateDownscale'
@@ -54,6 +55,8 @@ function ExportDialog({ world, vs, trial, close }: Props & { close: () => void }
     return result
   }, [nativeTerrain, cellIdMap, cvtMesh])
   const available = (id: ExportLayer) => {
+    if (id === 'shipping') return Boolean(query.data?.grid?.shipping_routes)
+    if (id === 'roads' || id === 'districts') return Boolean(settlements?.length && query.data?.grid?.network_key)
     if (id === 'settlements') return Boolean(settlements?.length)
     if (id === 'satellite') return Boolean(surface?.data instanceof Uint8Array && activeMainLayer === id)
     if (id === 'terrain' || id === 'landsea' || id === 'coast') return !!nativeTerrain
@@ -123,10 +126,23 @@ function ExportDialog({ world, vs, trial, close }: Props & { close: () => void }
     const fail = () => stop(t('mapExport.failed'))
     let index = 0
     function send() {
+      const active = task.current
+      void prepare(active).catch(() => { if (active === task.current) fail() })
+    }
+    async function prepare(active: Worker | null) {
       const id = ids[index]
       const metadata: ExportRequest['metadata'] = { ...webLayer(id, month), label: label(id) }
       let job: MapRenderJob
-      if (id === 'settlements') {
+      if (id === 'shipping' || id === 'roads' || id === 'districts') {
+        setProgress(index + 1)
+        const layer = await api.getCivilizationLayer(world!, id, selectedBranch)
+        if (task.current !== active) return
+        if (!layer || layer.key !== query.data?.grid?.network_key || layer.schema !== id + '-v1') return fail()
+        metadata.count = layer.schema === 'shipping-v1' ? layer.routes.length
+          : layer.schema === 'roads-v1' ? layer.segments.length : layer.edges.length
+        if (!metadata.count) return stop(t('mapExport.empty', { layer: label(id) }))
+        job = { kind: 'network', layer }
+      } else if (id === 'settlements') {
         job = { kind: id, markers: [...settlements!].sort((a, b) => settlementTierRank(a.tier) - settlementTierRank(b.tier)) }
         metadata.colors = SETTLEMENT_FUNCTION_COLORS
         metadata.count = settlements!.length

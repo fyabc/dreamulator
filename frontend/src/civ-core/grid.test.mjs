@@ -1,0 +1,75 @@
+// Regression fixtures for visibility, relief cost and the multi-source field.
+import assert from 'node:assert/strict'
+import { test } from 'vitest'
+import { RAD, arc, traverse, workspace, route } from './grid.mjs'
+
+test('crosses the seam, respects lakes and ridges, and turns freely on dry terrain', () => {
+  const g = {
+    meta: {
+      width: 128,
+      height: 64,
+      records: [
+        [0, 'A', 0, -10, 1],
+        [1, 'B', 0, 10, 1],
+      ],
+    },
+    tile: Int32Array.from({ length: 32 }, (_, i) => i),
+    pixels: new Uint8Array(128 * 64).fill(2),
+    heights: Uint16Array.from({ length: 256 }, (_, i) => (i === 3 ? 6002 : i)),
+    r: 1000000,
+  }
+  function set(x, y, z) {
+    const i = Math.floor(64 + (x * 64) / 180),
+      j = Math.floor(32 - (y * 64) / 180)
+    g.pixels[((j >> 4) * 8 + (i >> 4)) * 256 + (j & 15) * 16 + (i & 15)] = z
+  }
+  const scan = (...args) => traverse(g, ...args.map((x) => x * RAD), true)
+  set(-179, 1, 1)
+  assert.equal(scan(174, 1, -174, 1), -2)
+  assert.equal(scan(-174, 1, 174, 1), -2)
+  set(0, 1, 0)
+  assert.equal(scan(0, -5, 0, 8), -1)
+  assert.equal(scan(-10, 1, 10, 1), -1)
+  set(0, 79, 0)
+  assert.equal(scan(-60, 70, 60, 70), -1)
+  set(0, 79, 2)
+  assert.equal(scan(-60, 70, 60, 70), 0)
+  set(0, 1, 3)
+  assert.equal(scan(-10, 1, 10, 1), 12000)
+  assert.equal(scan(10, 1, -10, 1), 12000)
+
+  // A direct arc is valid on flat ground. A tall ridge on that arc must
+  // keep the alternative bend; removing a link must not create a shortcut.
+  const xy = Float32Array.from([-6, 4, 0, 5, 6, 4], (x) => x * RAD)
+  function distance(x, y, u, v) {
+    return Math.round(arc(x, y, u, v) * g.r)
+  }
+  const link = distance(...xy.slice(0, 4))
+  const t = {
+    l: 1,
+    g,
+    n: 3,
+    xy,
+    adj: new Int32Array([1, -1, -1, 0, 2, -1, 1, -1, -1]),
+    length: new Uint32Array([link, 0, 0, link, link, 0, link, 0, 0]),
+  }
+  const w = workspace(t.n, true)
+  const cost = distance(-10 * RAD, RAD, xy[0], xy[1])
+  const pts = [[[0, cost]], [[2, cost]]]
+  const travel = () => route(t, w, pts, 0, 1, { terrain: true })
+  const ridge = travel()
+  assert(ridge.line.length > 2 && ridge.climb === 0)
+  set(0, 1, 0)
+  const around = travel()
+  assert(around.water === 0 && around.line.length > 2)
+  set(0, 1, 2)
+  assert.equal(travel().line.length, 2)
+  assert.equal(route(t, w, pts, 0, 1, { free: false }).line.length, 5)
+  assert.equal(route(t, w, pts, 0, 1, { limit: 100 }), null)
+  t.length[4] = t.length[6] = 0
+  assert.equal(travel(), null)
+  t.length[4] = t.length[6] = link
+  w.solve(t, pts)
+  assert.deepEqual([...w.owner], [0, 0, 1])
+  assert.equal(travel().line.length, 2)
+})

@@ -9,10 +9,11 @@ references.  Display names never replace IDs: an author override lives in
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 SETTLEMENT_ID_PREFIX = "civ/settlement/"
-SETTLEMENT_ID_PATTERN = r"^civ/settlement/\d{6,}(?:-[a-z0-9]+)?$"
+SETTLEMENT_ID_PATTERN = r"^civ/settlement/s[0-9a-f]{16}$"
 
 SETTLEMENT_TIER_LABELS_ZH: dict[str, str] = {
     "hamlet": "小村",
@@ -31,11 +32,10 @@ def entity_url_key(entity_id: str) -> str:
     return key
 
 
-def settlement_id_for_cell(cell_id: int) -> str:
-    """Canonical settlement ID anchored to a CVT cell id."""
-    if cell_id < 0:
-        raise ValueError(f"Settlement cell_id must be non-negative, got {cell_id}")
-    return f"{SETTLEMENT_ID_PREFIX}{cell_id:06d}"
+def settlement_id_for_site(planet: str, lon: float, lat: float) -> str:
+    """Stable local identity from the founding position, independent of mesh indices."""
+    key = f"{planet}:{round(lon * 100000)}:{round(lat * 100000)}".encode()
+    return SETTLEMENT_ID_PREFIX + "s" + hashlib.blake2b(key, digest_size=8).hexdigest()
 
 
 def is_settlement_id(value: str) -> bool:
@@ -51,7 +51,7 @@ def settlement_display_name(
     """Resolve the display label for a settlement.
 
     An author-supplied ``name`` wins.  Otherwise the label is the Chinese
-    tier label plus the ID's URL key (for example ``城市050088``), falling
+    tier label plus the ID's URL key, falling
     back to the URL key alone when the tier is unknown.
     """
     if name is not None and name.strip():

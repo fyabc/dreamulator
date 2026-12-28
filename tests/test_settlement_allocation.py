@@ -17,7 +17,7 @@ from dreamulator.entity_ids import (
     entity_url_key,
     is_settlement_id,
     settlement_display_name,
-    settlement_id_for_cell,
+    settlement_id_for_site,
 )
 from dreamulator.map.models import CVTMesh, VoronoiCell
 from dreamulator.models.civilization import SettlementType
@@ -166,12 +166,13 @@ def test_document_invariants_and_determinism() -> None:
     mesh = _mesh(_chain(6))
     config = _fast_config()
     doc = build_settlement_document(mesh, "p_test", "Test", config)
-    assert doc.schema_version == "settlements-v2"
+    assert doc.schema_version == "settlements-v3"
     assert doc.summary.n_settlements > 0
     assert doc.summary.violations == 0
     assert validate_settlement_document(doc, mesh, config) == []
     assert all(
-        record.id == settlement_id_for_cell(record.cell_id) and is_settlement_id(record.id)
+        record.id == settlement_id_for_site("p_test", record.lon, record.lat)
+        and is_settlement_id(record.id)
         for record in doc.settlements
     )
 
@@ -280,7 +281,9 @@ def test_coastal_contact_preserves_local_centers_and_cannot_relay() -> None:
     regions = {r.cell_ids[0]: r for r in doc.naming.regions}
     assert set(regions) == {1, 3, 5}
     first, middle, last = regions[1], regions[3], regions[5]
-    assert middle.cell_ids == [3] and middle.center_id == settlement_id_for_cell(3)
+    assert middle.cell_ids == [3] and middle.center_id == next(
+        r.id for r in doc.settlements if r.cell_id == 3
+    )
     assert middle.coastal_contact_id == middle.origin_id == first.center_id
     assert middle.tradition == first.tradition and middle.endings[:2] == first.endings[:2]
     # One voyage stops at the intervening port. Both legs remain available
@@ -488,11 +491,9 @@ def test_validator_catches_tampering() -> None:
     assert any("exceeds carrying-capacity share" in error for error in errors)
 
     misanchored = doc.model_copy(deep=True)
-    misanchored.settlements[0].id = settlement_id_for_cell(
-        misanchored.settlements[0].cell_id + 1000
-    )
+    misanchored.settlements[0].id = settlement_id_for_site("foreign", 0, 0)
     errors = validate_settlement_document(misanchored, mesh, config)
-    assert any("id is not anchored to its cell_id" in error for error in errors)
+    assert any("id is not anchored to its founding site" in error for error in errors)
 
     duplicate = doc.model_copy(deep=True)
     if len(duplicate.settlements) > 1:
@@ -526,13 +527,16 @@ def test_config_and_overrides_validation() -> None:
 
 
 def test_entity_ids_url_key_and_display_fallback() -> None:
-    sid = settlement_id_for_cell(50088)
-    assert sid == "civ/settlement/050088"
+    sid = settlement_id_for_site("earth", -70, 40)
+    key = entity_url_key(sid)
+    assert sid == "civ/settlement/" + key
+    assert settlement_id_for_site("earth", -70, 40) == sid
+    assert settlement_id_for_site("earth", -70.01, 40) != sid
     assert is_settlement_id(sid)
     assert not is_settlement_id("settlement_c050088")
-    assert entity_url_key(sid) == "050088"
+    assert key.startswith("s") and len(key) == 17
     assert entity_url_key("planet_earth") == "planet_earth"
-    assert settlement_display_name(sid, None, "city") == "城市050088"
-    assert settlement_display_name(sid, "", "town") == "镇050088"
+    assert settlement_display_name(sid, None, "city") == "城市" + key
+    assert settlement_display_name(sid, "", "town") == "镇" + key
     assert settlement_display_name(sid, "海港城", "city") == "海港城"
-    assert settlement_display_name(sid, None, None) == "050088"
+    assert settlement_display_name(sid, None, None) == key

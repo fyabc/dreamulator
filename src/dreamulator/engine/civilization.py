@@ -23,16 +23,17 @@ Output files (written to ``layers/civilization/derived/``):
     - habitability_summary.yaml — per-cell habitable/agricultural counts + overlap
     - civilization_seed_candidates.yaml — derived seed-candidate regions (ranked
       by carrying capacity, features inherited from climate/ecology/geography)
-    - settlements.json — deterministic settlement allocation (G4 phase 1A)
+    - settlements.json, roads.json, shipping.json and districts.json — settlement and network layers
     - sky_culture.yaml — validated star lore (cultures → asterisms → id edges)
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import yaml
@@ -58,6 +59,7 @@ from dreamulator.engine.sky_culture import (
     validate_cultures,
 )
 from dreamulator.io.loader import load_yaml_model
+from dreamulator.map.manager import MapManager
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.water_bodies import resolve_land_mask
 from dreamulator.models.layers import Layer
@@ -124,6 +126,9 @@ class CivilizationEngine(BaseEngine):
         "habitability_summary.yaml",
         "civilization_seed_candidates.yaml",
         "settlements.json",
+        "roads.json",
+        "districts.json",
+        "shipping.json",
         "sky_culture.yaml",
     ]
 
@@ -393,7 +398,7 @@ class CivilizationEngine(BaseEngine):
             mesh, sub_planet_longitude_deg=sub_planet_longitude_deg
         )
 
-        # ---- 4.6 Settlements (G4 phase 1A; deterministic mesh fallback) ----
+        # ---- 4.6 Settlements and shared transport geography ----
         self.report_step("settlements")
         (
             settlement_config,
@@ -410,6 +415,9 @@ class CivilizationEngine(BaseEngine):
                 success=False,
                 warnings=warnings + settlement_input_errors,
             )
+        products: dict[str, Any] = {}
+        scope = self.maps_output_dir.parent
+        branch = scope.name if scope.parent == self.world_dir / "branches" else None
         try:
             settlement_doc = build_settlement_document(
                 mesh,
@@ -424,6 +432,9 @@ class CivilizationEngine(BaseEngine):
                 overrides_sha256=overrides_sha,
                 sub_planet_longitude_deg=sub_planet_longitude_deg,
                 cradle_regions=cradle_regions,
+                maps=MapManager(self.world_dir, branch),
+                products=products,
+                network_dir=self.output_path("settlements.json").parent,
             )
         except ValueError as exc:
             return EngineResult(
@@ -443,6 +454,13 @@ class CivilizationEngine(BaseEngine):
         settlement_payload = settlement_doc.model_dump_json(by_alias=True) + "\n"
         staging_path = settlement_path.with_name(f".{settlement_path.name}.tmp")
         staging_path.write_text(settlement_payload, encoding="utf-8")
+        # Publish the manifest last. Readers reject layers with another key.
+        for kind in ("roads", "districts", "shipping"):
+            path = self.output_path(f"{kind}.json")
+            stage = path.with_suffix(".json.tmp")
+            content = json.dumps(products.get(kind), separators=(",", ":"), allow_nan=False)
+            stage.write_text(content, encoding="utf8")
+            os.replace(stage, path)
         os.replace(staging_path, settlement_path)
 
         # ---- 5. Write habitability data back to the source mesh ----
@@ -490,6 +508,9 @@ class CivilizationEngine(BaseEngine):
                 str(yaml_path),
                 str(candidates_path),
                 str(settlement_path),
+                str(self.output_path("roads.json")),
+                str(self.output_path("districts.json")),
+                str(self.output_path("shipping.json")),
                 str(culture_path),
             ],
             metadata={

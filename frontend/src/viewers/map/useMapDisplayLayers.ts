@@ -24,8 +24,13 @@ function hasAnnualWind(mesh: CVTMesh | null) {
   return Boolean(mesh?.cells.some(cell => Number.isFinite(windMagnitude(cell.wind_east_m_s, cell.wind_north_m_s))))
 }
 
-export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false) {
+export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false, hasNetwork = false, hasShipping = false) {
   const available = new Set<ColorMode>(hasDisplay ? ['satellite', 'terrain', 'landsea', 'coastlines'] : ['terrain', 'landsea', 'coastlines'])
+  if (hasShipping || index?.shipping) available.add('shipping')
+  if (hasNetwork || index?.network) {
+    available.add('roads')
+    available.add('districts')
+  }
   if (hasSettlements || index?.settlements) available.add('settlements')
   if (hasRegions || index?.naming_regions) available.add('namingRegions')
   const fields = !monthly ? index?.monthly_fields : null
@@ -54,9 +59,9 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
 
 export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official: LayerState,
   setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null,
-  hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false) {
-  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions),
-    [mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions])
+  hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false, hasNetwork = false, hasShipping = false) {
+  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions, hasNetwork, hasShipping),
+    [mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions, hasNetwork, hasShipping])
   const windSpeedMonthlyOnly = useMemo(() => !hasAnnualWind(mesh), [mesh])
   const changeOfficial = useCallback((next: LayerState) => setOfficial(withWindSpeedArrows(official, next)), [official, setOfficial])
   const koppenAvailable = Boolean(trial.epsDemo?.koppenYear)

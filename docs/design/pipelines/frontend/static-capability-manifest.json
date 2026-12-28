@@ -396,11 +396,11 @@
       "static": "全球图层和区域测绘图可导出 PNG 或多图 ZIP，并可复用各自的设置。高程可单独下载。立体地形图提供深色和测绘两种图式，可另存为带注记或无字的横版 PNG。",
       "api": "本机网页共用浏览器导出工具。区域包有配套河湖数据时可导出水系。",
       "cli": "map layer-catalog 和 map layers 提供全球图层目录与导出。render --style survey 与网页区域测绘图共用制图程序。",
-      "notes": "全球图宽度最高 4096 像素。地形、年均温、年降水量和农业适宜度可跨端复用设置。区域制图网格长边最高 2048 像素，气候只供查看。测绘图可以调整晕渲夸张倍数，默认不叠加等高线。区域高程 PNG 或 TIFF 存储海拔。立体图需要 WebGL 2，输出为 1920 × 1080 像素。",
+      "notes": "全球图宽度最高 4096 像素。网页支持独立导出聚落、城际道路、海上航线与政区边界的透明图层。道路、航线与区界在平面、球面和 PNG 中共用圆角画法。航线根据岸线限制转弯幅度。地形、年均温、年降水量和农业适宜度可跨端复用设置。区域制图网格长边最高 2048 像素，气候只供查看。测绘图可以调整晕渲夸张倍数，默认不叠加等高线。区域高程 PNG 或 TIFF 存储海拔。立体图需要 WebGL 2，输出为 1920 × 1080 像素。",
       "ui": ["map2d", "map3d", "region", "cli"],
-      "files": ["src/dreamulator/cli_export.py", "src/dreamulator/map/layer_export.json", "src/dreamulator/map/layer_contract.py", "src/dreamulator/map/export.py", "frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/viewers/map/mapExport.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts", "frontend/src/viewers/packs/RegionExportButton.tsx", "frontend/src/viewers/packs/regionExport.worker.ts", "frontend/src/viewers/packs/cartoRuntime.ts", "frontend/src/viewers/packs/regionExport.ts", "src/dreamulator/media/carto_render.py", "src/dreamulator/media/carto_window.py", "frontend/src/viewers/map/layerArchive.ts", "frontend/playgroundRuntime.ts", "frontend/src/viewers/packs/TerrainPoster.tsx", "frontend/src/viewers/packs/regionSurface.ts", "frontend/src/viewers/packs/posterTerrain.ts", "frontend/src/viewers/packs/posterCarto.worker.ts", "frontend/src/viewers/packs/posterView.ts", "frontend/src/viewers/packs/posterLayout.ts", "frontend/src/viewers/packs/posterTerrain.glsl"],
+      "files": ["src/dreamulator/cli_export.py", "src/dreamulator/map/layer_export.json", "src/dreamulator/map/layer_contract.py", "src/dreamulator/map/export.py", "frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/viewers/map/civilizationLines.ts", "frontend/src/viewers/map/mapExport.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts", "frontend/src/viewers/packs/RegionExportButton.tsx", "frontend/src/viewers/packs/regionExport.worker.ts", "frontend/src/viewers/packs/cartoRuntime.ts", "frontend/src/viewers/packs/regionExport.ts", "src/dreamulator/media/carto_render.py", "src/dreamulator/media/carto_window.py", "frontend/src/viewers/map/layerArchive.ts", "frontend/playgroundRuntime.ts", "frontend/src/viewers/packs/TerrainPoster.tsx", "frontend/src/viewers/packs/regionSurface.ts", "frontend/src/viewers/packs/posterTerrain.ts", "frontend/src/viewers/packs/posterCarto.worker.ts", "frontend/src/viewers/packs/posterView.ts", "frontend/src/viewers/packs/posterLayout.ts", "frontend/src/viewers/packs/posterTerrain.glsl"],
       "static_evidence": ["frontend/src/components/map/MapExportButton.tsx", "frontend/src/viewers/map/mapExport.worker.ts", "frontend/src/components/map/RegionElevationDownload.tsx", "frontend/src/viewers/packs/SavedRegionView.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/map/climateDownscale.ts", "frontend/src/viewers/packs/RegionExportButton.tsx", "frontend/src/viewers/packs/regionExport.worker.ts", "frontend/src/viewers/packs/cartoRuntime.ts", "frontend/src/viewers/packs/regionExport.ts", "frontend/src/viewers/packs/TerrainPoster.tsx", "frontend/src/viewers/packs/regionSurface.ts", "frontend/src/viewers/packs/posterTerrain.ts", "frontend/src/viewers/packs/posterCarto.worker.ts"],
-      "tests": ["tests/test_map/test_layer_export.py", "frontend/src/viewers/map/mapExport.test.ts", "frontend/src/viewers/packs/elevationRaster.test.ts", "frontend/src/viewers/map/climateDownscale.test.ts", "frontend/src/viewers/packs/regionExport.test.ts", "tests/test_carto_render.py", "frontend/src/viewers/packs/posterView.test.ts"]
+      "tests": ["tests/test_map/test_layer_export.py", "frontend/src/viewers/map/mapExport.test.ts", "frontend/src/viewers/map/civilizationLines.test.ts", "frontend/src/viewers/packs/elevationRaster.test.ts", "frontend/src/viewers/map/climateDownscale.test.ts", "frontend/src/viewers/packs/regionExport.test.ts", "tests/test_carto_render.py", "frontend/src/viewers/packs/posterView.test.ts"]
     },
     {
       "id": "migration",
@@ -427,13 +427,19 @@
     },
     {
       "id": "settlements",
-      "name": "聚落命名、地图标注与检索",
-      "static": "发布世界读取预导出的聚落。浏览器自建世界默认按地域命名，也可统一选择地貌式或架空音节式。",
-      "api": "创建世界时可选命名风格。聚落接口和城市目录提供名称。",
-      "cli": "`init --naming` 选择风格，`build --only civilization` 生成聚落。",
-      "notes": "作者名称优先。平面与球面地图可切换地方命名圈、起点分区与传播特质，查看近岸联系、传播权重、可达海港数量和取名依据，并按名称或编号定位。区域地图和探索器使用同一批名称。地貌式根据网格岸线或水文证据选取通名，湿润气候本身不代表有河流。",
+      "name": "文明网格、聚落命名、城际道路、海上航线与政区边界",
+      "static": "发布世界按需读取聚落、道路、航线和区界。浏览器自建世界可选择一阶或二阶细分，最多计算 220 万个子格。浏览器自建世界默认按地域命名，也可统一选择地貌式或架空音节式。",
+      "api": "创建世界时可选命名风格与细分级别。聚落、道路、航线和政区接口按分支读取同批数据。",
+      "cli": "`init` 支持 `--naming` 和 `--civilization-level`，`build --only civilization` 生成聚落、道路、航线与政区。",
+      "notes": "同格聚落使用独立标识。全球地图可按缩放查看三级道路，检查直连目的地、道路等级、里程和治所。陆海交通需求影响道路等级。政区考虑道路等级和相邻治所人口，允许经一次短途航行管辖近岸岛屿。作者名称优先。平面与球面地图可切换地方命名圈、起点分区与传播特质，查看近岸联系、传播权重、可达海港数量和取名依据，并按名称或编号定位。区域地图和探索器使用同一批名称。地貌式根据网格岸线或水文证据选取通名，湿润气候本身不代表有河流。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
+        "src/dreamulator/engine/civilization_grid.py",
+        "frontend/src/civ-core/network.mjs",
+        "frontend/src/civ-core/traffic.mjs",
+        "frontend/src/civ-core/shipping.mjs",
+        "frontend/src/components/map/NetworkOverlay.tsx",
+        "frontend/src/viewers/map/civilizationLines.ts",
         "src/dreamulator/engine/settlement_names.py",
         "src/dreamulator/engine/naming_regions.py",
         "src/dreamulator/engine/naming_centers.py",
@@ -451,6 +457,10 @@
         "frontend/src/components/map/SettlementInspector.tsx"
       ],
       "tests": [
+        "tests/test_civilization_grid.py",
+        "frontend/src/civ-core/traffic.test.mjs",
+        "frontend/src/civ-core/shipping.test.mjs",
+        "frontend/src/viewers/map/civilizationLines.test.ts",
         "tests/test_api/test_settlements.py",
         "tests/test_settlement_allocation.py",
         "frontend/src/viewers/map/namingRegions.test.ts",

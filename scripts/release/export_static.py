@@ -341,14 +341,19 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     if settlements_path is not None and settlements_path.is_file():
         try:
             with settlements_path.open("r", encoding="utf-8") as handle:
-                from dreamulator.engine.settlement_names import name_legacy_document
-
                 settlements = json.load(handle)
-                if isinstance(settlements, dict):
-                    name_legacy_document(settlements, world_dir, branch)
                 result["settlements"] = settlements
         except (OSError, ValueError):
             pass
+
+    for kind in ("roads", "districts", "shipping"):
+        result[kind] = None
+        path = civilization / f"{kind}.json" if civilization else None
+        key = ((result.get("settlements") or {}).get("grid") or {}).get("network_key")
+        if key and path and path.is_file():
+            product = json.loads(path.read_text(encoding="utf-8"))
+            if product and product.get("key") == key:
+                result[kind] = product
 
     # The overview tabs request each index even when the world has no documents.
     for layer in ("astronomy", "geological", "climate", "ecology", "civilization"):
@@ -691,6 +696,8 @@ def _export_map_data(
     branch: str | None = None,
     root_maps_out: Path | None = None,
     has_settlements: bool = False,
+    has_network: bool = False,
+    has_shipping: bool = False,
     has_naming_regions: bool = False,
 ) -> list[str]:
     """Export map data for a world or branch.
@@ -895,6 +902,8 @@ def _export_map_data(
                     "monthly_fields": _monthly_fields(monthly_msgpack),
                     "yearly": yearly_msgpack is not None,
                     "settlements": has_settlements,
+                    "network": has_network,
+                    "shipping": has_shipping,
                     "naming_regions": has_naming_regions,
                 }
                 from dreamulator.media.cloud_atlas import atlas_metadata, atlas_path
@@ -1312,6 +1321,8 @@ def main() -> None:
         map_planets = _export_map_data(
             world_dir,
             maps_out_dir,
+            has_shipping=bool((data.get("shipping") or {}).get("routes")),
+            has_network=bool(data.get("roads") and data.get("districts")),
             has_naming_regions=bool(
                 ((data.get("settlements") or {}).get("naming") or {}).get("regions")
             ),
@@ -1356,6 +1367,8 @@ def main() -> None:
                     branch_maps_out,
                     branch=branch_name,
                     root_maps_out=maps_out_dir,
+                    has_shipping=bool((branch_data.get("shipping") or {}).get("routes")),
+                    has_network=bool(branch_data.get("roads") and branch_data.get("districts")),
                     has_naming_regions=bool(
                         ((branch_data.get("settlements") or {}).get("naming") or {}).get("regions")
                     ),

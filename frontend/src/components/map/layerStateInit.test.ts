@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeMainLayerId, applyLayerLink, initialLayerState } from './layerStateInit'
+import { civilizationOverlays, activeMainLayerId, applyLayerLink, initialLayerState } from './layerStateInit'
 
 describe('global map layer links', () => {
   it('follows a tutorial on an already mounted map, including backwards', () => {
@@ -19,4 +19,10 @@ describe('global map layer links', () => {
       expect(applyLayerLink(state, layer, false)).toBe(state)
     }
   })
+})
+
+it('preserves independent civilization overlays across projections without selecting unavailable layers', () => {
+  const state = initialLayerState('terrain', false, 'roads,temperature,settlements,districts')
+  expect(civilizationOverlays(state)).toBe('roads,districts,settlements')
+  expect(state.layers.temperature).toBe(0)
 })
