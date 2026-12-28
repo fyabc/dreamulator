@@ -9,6 +9,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.spatial import Delaunay, cKDTree
 
+from .cube_grid import solid_angle
 from .display_raster import _encode_dem
 from .fold_fronts import fold_exchange, rank_exchange, shortening_fronts
 from .orogen_profile import _PRO_SLOPE_DEG, _REFERENCE_CRUST_KM
@@ -31,7 +32,7 @@ class Receipts:
     side: np.ndarray
 
 
-def _receipts(sources: MountainSources, radius: float, shape: tuple[int, int]) -> Receipts:
+def _receipts(sources: MountainSources, radius: float, shape: tuple[int, ...]) -> Receipts:
     """Enumerate only the pixels in finite strips, including strips crossing the date line."""
     pixels, owners, loads, directions = [], [], [], []
     for row in np.flatnonzero(sources.peak_m > 0).tolist():
@@ -61,19 +62,10 @@ def _receipts(sources: MountainSources, radius: float, shape: tuple[int, int]) -
 def _material_limit(surface: RidgeSurface, points: np.ndarray, pitch: float) -> np.ndarray:
     """Limit recoverable load by the flank slope times distance to the continuous crust edge."""
     atlas = surface.state.atlas
-    geometry = atlas.geometry
-    land = atlas.source[geometry.neighbours] > 0
-    edge = geometry.endpoints[land[:, 0] != land[:, 1]]
-    if not len(edge):
-        return np.full(len(points), np.inf if land.any() else 0.0)
-    first, last = atlas.mesh.vertices[edge].transpose(1, 0, 2)
     radius = surface.config.radius_km
-    length = np.linalg.norm(last - first, axis=1) * radius
-    count = np.maximum(1, np.ceil(length / pitch).astype(int))
-    row = np.repeat(np.arange(len(edge)), count)
-    part = (np.arange(len(row)) - np.repeat(count.cumsum() - count, count)) / count[row]
-    samples = _unit(first[row] + (last[row] - first[row]) * part[:, None])
-    coast = atlas.margin.apply(atlas.joints.apply(samples)) @ atlas.rotation.T
+    coast = atlas.margin_samples(pitch / radius)
+    if not len(coast):
+        return np.full(len(points), np.inf if atlas.source.any() else 0.0)
     distance = cKDTree(coast).query(points)[0] * radius
     return np.asarray(
         np.where(
@@ -230,7 +222,11 @@ def apply_mountains(
     assert sources is not None and native is not None
     config = surface.config
     radius = config.radius_km
-    pitch = np.pi * radius / codes.shape[0]
+    pitch = (
+        np.sqrt(2 * np.pi / 3) * radius / codes.shape[1]
+        if codes.ndim == 3
+        else np.pi * radius / codes.shape[0]
+    )
     if fold_fields is not None:
         fold_fields.update(
             fold_xyz=np.empty((0, 2, 3)),
@@ -242,7 +238,11 @@ def apply_mountains(
         return {"pixels": 0, "sections": len(sources.first), "fold_fronts": 0}
     pixel, index = np.unique(receipts.pixel, return_inverse=True)
     points = _positions(pixel, codes.shape)
-    area = pitch**2 * np.sqrt(np.maximum(0, 1 - points[:, 1] ** 2))
+    if codes.ndim == 3:
+        size = codes.shape[1]
+        area = solid_angle(pixel % size, pixel // size % size, size) * radius**2
+    else:
+        area = pitch**2 * np.sqrt(np.maximum(0, 1 - points[:, 1] ** 2))
     limit = _material_limit(surface, points, pitch)
     rows = receipts.section
     ocean = ~sources.collision[rows]

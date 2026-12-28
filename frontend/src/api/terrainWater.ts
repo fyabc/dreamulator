@@ -4,7 +4,12 @@ export interface TerrainWaterRejection {
   failures: string[]
 }
 
-export interface TerrainWaterRecord {
+interface WaterQuality {
+  water_mode?: 'display'
+  strict_verified?: false
+}
+
+export interface TerrainWaterRecord extends WaterQuality {
   pair?: string
   view: { lat: number; lon: number; span_km: number; span_km_y: number }
   tier: string
@@ -30,7 +35,7 @@ export interface TerrainWaterQuery {
   kinds: ('perennial_river' | 'seasonal_river' | 'lake' | 'ocean')[]
 }
 
-export interface TerrainWaterSite {
+export interface TerrainWaterSite extends WaterQuality {
   revision: string
   pair?: string
   parent?: string
@@ -52,21 +57,14 @@ export interface TerrainWaterSite {
   body?: TerrainWaterSnapshot['bodies'][string]
 }
 
-export interface TerrainWaterSnapshot extends TerrainWaterRecord {
-  schema: 'terrain-water-snapshot-v1'
+interface RegisteredWater extends TerrainWaterRecord {
   parent: string
   planet: string
-  state: 'accepted'
+  state: 'accepted' | 'display'
   tiles: Record<string, string>
-  grid: { north_deg: number; west_deg: number; step_deg: number; radius_km: number }
-  global_width: number
-  elevation_m: number[][]
-  discharge_m3s: number[][]
-  receiver_pixel: number[][]
   river_sections: {
     from_pixel: number; to_pixel: number; direction: 'in' | 'out'; ref: string; q_m3s: number
   }[]
-  water: (string | null)[][]
   bodies: Record<string, {
     kind: 'ocean' | 'lake' | 'unresolved_basin' | 'perennial_river' | 'seasonal_river'
     level_m?: number | null
@@ -77,6 +75,24 @@ export interface TerrainWaterSnapshot extends TerrainWaterRecord {
     downstream?: string | null
   }>
 }
+
+export type TerrainWaterSnapshot = RegisteredWater & ({
+  schema: 'terrain-water-snapshot-v1'
+  grid: { north_deg: number; west_deg: number; step_deg: number; radius_km: number }
+  global_width: number
+  elevation_m: number[][]
+  discharge_m3s: number[][]
+  receiver_pixel: number[][]
+  water: (string | null)[][]
+} | {
+  schema: 'terrain-water-cube-v1'
+  grid: { projection: 'eac-v1'; grid_id: string; face_pixels: number; radius_km: number }
+  pixels: number[]
+  elevation_m: number[]
+  discharge_m3s: number[]
+  receiver_pixel: number[]
+  water: (string | null)[]
+})
 
 export async function readTerrainWaterIndex(url: string, planet: string): Promise<TerrainWaterIndex | null> {
   const response = await fetch(url, { cache: 'no-cache' })
@@ -90,7 +106,7 @@ export async function readTerrainWaterIndex(url: string, planet: string): Promis
 }
 
 export async function readTerrainWaterWindow(
-  url: string, planet: string, parent: string, digest: string, pair?: string, allowFallback = false,
+  url: string, planet: string, parent: string, digest: string, pair?: string, allowFallback = false, requireStrict = false,
 ): Promise<TerrainWaterSnapshot | null> {
   if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
   const response = await fetch(url, { cache: 'no-cache' })
@@ -100,10 +116,24 @@ export async function readTerrainWaterWindow(
   const { sha256 } = await import('../projects/creationSnapshot')
   if (await sha256(payload) !== digest) throw new Error('terrain_water_corrupt')
   const data: TerrainWaterSnapshot = JSON.parse(await payload.text())
-  if (data.schema !== 'terrain-water-snapshot-v1' || data.planet !== planet
-      || data.parent !== parent || data.state !== 'accepted'
+  if (!['terrain-water-snapshot-v1', 'terrain-water-cube-v1'].includes(data.schema) || data.planet !== planet
+      || data.parent !== parent || !['accepted', 'display'].includes(data.state)
       || (pair !== undefined && data.pair !== pair)) throw new Error('terrain_water_stale')
-  if (data.tier !== 'truth') {
+  if (data.state === 'display' || data.water_mode !== undefined || data.strict_verified !== undefined) {
+    if (data.schema !== 'terrain-water-cube-v1' || data.tier === 'truth' || data.state !== 'display'
+        || data.water_mode !== 'display' || data.strict_verified !== false) throw new Error('terrain_water_corrupt')
+    if (requireStrict) throw new Error('terrain_water_strict_required')
+  }
+  if (data.schema === 'terrain-water-cube-v1') {
+    const depth = ['truth', '720m', '90m', '30m'].indexOf(data.tier) + 1
+    const tiles = Object.entries(data.tiles ?? {})
+    if (!depth || !tiles.length || data.grid?.projection !== 'eac-v1' || !data.pixels?.length
+        || (depth === 1 ? data.pair !== undefined : !data.pair)
+        || tiles.some(([key, hash]) => !/^\d+\/\d+\/\d+$/.test(key) || !key.startsWith(`${depth}/`)
+          || !/^[a-f0-9]{64}$/.test(hash) || (depth > 1 && hash !== data.pair))
+        || [data.elevation_m, data.discharge_m3s, data.receiver_pixel, data.water]
+          .some(values => values?.length !== data.pixels.length)) throw new Error('terrain_water_corrupt')
+  } else if (data.tier !== 'truth') {
     const count = Object.keys(data.tiles ?? {}).length
     const paired = count === 2 && data.tiles[`${data.tier}/west`] === data.pair && data.tiles[`${data.tier}/east`] === data.pair
     const inland = count === 1 && data.tiles[`${data.tier}/inland`] === data.pair

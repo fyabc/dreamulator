@@ -19,8 +19,8 @@
 
 - `elevation.png` 仍是 4096×2048、16 位的交换高程图，`map.yaml` 的 `width` 与 `height` 仍是
   4096×2048。交换栅格是数据交换预算，不是观看预算。
-- 高程 truth（`terrain/truth.tif`，生成世界默认 8192×4096）是地形权威。交换栅格、网格格均
-  值与卫星配色都从它派生；引擎只通过显式重建写回它。
+- 标准生成世界以 `terrain/truth.cube.npy` 的六面高程为准。`terrain/truth.tif` 是按球面相交面积
+  投影的 8192×4096 经纬度图，供交换栅格、网格格均值与卫星配色使用。只有经纬度的版本直接以 TIFF 为准。
 - 导入高程的世界以那张导入图为权威地形，不物化生成式 truth，也不合成会与原图冲突的细节。
 - 配色是单一客户端源：默认表来自 bundled `palettes.json`，用户改动存浏览器 localStorage，
   所有视图读同一份。服务端参考公式按调用读取 `palettes.json` 的 `satellite_reflectance`，
@@ -120,8 +120,8 @@ Clough–Tocher 三次插值。它在三角形边界上值连续、斜率也连�
 ## 6 消费方
 
 - **高程 truth**：`terrain_truth.materialize_truth` 用 `build_display_fields` 建场、
-  `elevation_block` 按块求值，写 `terrain/truth.tif` 与 uint16 线性编码清单，并派生
-  `truth.png` 供浏览器读取。
+  `elevation_block` 按块求值。标准生成世界在每面 2560×2560 个像元中心采样地质场，洋底冷却和梯度求解仍使用经纬度辅助网格。
+  六面地面与经纬度投影共用 uint16 线性编码，浏览器使用派生的 `truth.png`。
 - **浏览器卫星图**。平面图、球面图和恒星系的低分辨率预览共用 `useSurfacePicture`。
   后台线程先按群系查反射色，缺色时复用探索器的气温和降水色带。它把冰厚换算为可见覆盖率，
   再用三角核对陆地颜色和覆盖率加权。核半径按平均单元间距的一半取整，最小为一个像素，

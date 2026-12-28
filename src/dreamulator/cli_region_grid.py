@@ -9,7 +9,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from dreamulator.map.models import DEFAULT_TERRAIN_720M, FineTerrain, Terrain720m
+from dreamulator.map.models import DEFAULT_TERRAIN_720M, FineTerrain, Terrain720m, WaterMode
 
 if TYPE_CHECKING:
     import numpy as np
@@ -582,16 +582,22 @@ def region_minecraft(
 
 def region_hydrology_build(
     world: Annotated[str, typer.Argument(help="World name.")],
+    cube: Annotated[
+        bool, typer.Option("--cube", help="Register six cube faces without switching current.")
+    ] = False,
     planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,
     branch: Annotated[str | None, typer.Option("--branch", help="Branch name.")] = None,
     data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
 ) -> None:
     """Build a versioned global river network from terrain truth and monthly climate."""
+    from dreamulator.map.cube_grid import DEFAULT_FACE_PIXELS
     from dreamulator.map.terrain_pyramid import build_world_hydrology
 
     directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
     try:
-        revision = build_world_hydrology(directory)
+        revision = build_world_hydrology(
+            directory, cube_size=DEFAULT_FACE_PIXELS if cube else None, activate=not cube
+        )
     except (OSError, ValueError, MemoryError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(revision)
@@ -600,17 +606,43 @@ def region_hydrology_build(
 def region_hydrology_refine(
     world: str,
     revision: Annotated[str, typer.Option("--revision", help="Full hydrology root revision.")],
+    tier: Annotated[str, typer.Option("--tier", help="Target: 720m, 90m or 30m.")],
     box: Annotated[
-        tuple[int, int, int, int],
+        tuple[int, int, int, int] | None,
         typer.Option(
             "--box",
             help="Half-open root pixels: top left bottom right. "
             "Extend right past the width to cross the date line.",
         ),
-    ],
-    tier: Annotated[str, typer.Option("--tier", help="Target: 720m, 90m or 30m.")],
+    ] = None,
+    tile: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--tile", help="Repeat core depth,x,y. Cube tiers add a one-tile transition band."
+        ),
+    ] = None,
+    window: Annotated[
+        tuple[float, float, float] | None,
+        typer.Option(
+            "--window", help="Cube core: latitude, longitude and width in km, plus transition."
+        ),
+    ] = None,
+    trial_output: Annotated[
+        Path | None,
+        typer.Option(
+            "--trial-output", help="Save a monthly cube trial instead of publishing a pair."
+        ),
+    ] = None,
+    water_mode: Annotated[
+        WaterMode | None,
+        typer.Option(
+            "--water-mode",
+            help="Cube water: strict (default), or display without strict flow certification. "
+            "Inherited with --parent.",
+        ),
+    ] = None,
     parent: Annotated[
-        str | None, typer.Option("--parent", help="Verified coarser pair to extend.")
+        str | None, typer.Option("--parent", help="Verified pair to extend on the same root.")
     ] = None,
     preview: Annotated[
         str | None, typer.Option("--preview", help="Pinned native 720m preview.")
@@ -624,11 +656,19 @@ def region_hydrology_refine(
         ),
     ] = None,
     terrain_90m: Annotated[
-        FineTerrain, typer.Option("--terrain-90m", help="New inland 90m detail generator.")
-    ] = FineTerrain.SPLINE,
+        FineTerrain | None,
+        typer.Option(
+            "--terrain-90m",
+            help="New inland 90m detail generator (default: spline; inherit existing cube tiers).",
+        ),
+    ] = None,
     terrain_30m: Annotated[
-        FineTerrain, typer.Option("--terrain-30m", help="New inland 30m detail generator.")
-    ] = FineTerrain.SPLINE,
+        FineTerrain | None,
+        typer.Option(
+            "--terrain-30m",
+            help="New inland 30m detail generator (default: spline; inherit existing cube tiers).",
+        ),
+    ] = None,
     td_repo: Annotated[
         Path | None, typer.Option("--td", help="Terrain Diffusion checkout with its own .venv.")
     ] = None,
@@ -651,8 +691,71 @@ def region_hydrology_refine(
             for name, method in (("90m", terrain_90m), ("30m", terrain_30m))
             if method == FineTerrain.TD
         )
+        if store.grid is not None:
+            from tempfile import TemporaryDirectory
+
+            from dreamulator.map.cube_drainage import export_trial
+            from dreamulator.map.cube_grid import Tile
+            from dreamulator.map.cube_pair import CubePair
+            from dreamulator.map.cube_refinement import CubeTerrain
+            from dreamulator.map.cube_view import window_tiles
+            from dreamulator.map.native_td import TDField
+
+            if bool(tile) == (window is not None) or box is not None:
+                raise ValueError("Cube roots require either --tile or --window instead of --box")
+            if preview:
+                raise ValueError("Cube refinement does not accept previews")
+            if parent and terrain_720m is not None:
+                raise ValueError("Omit --terrain-720m when extending --parent")
+            base = CubePair.open(store, parent) if parent else None
+            mode = water_mode or (base.water_mode if base else WaterMode.STRICT)
+            if base and mode != base.water_mode:
+                raise ValueError("Cannot change --water-mode when extending --parent")
+            parts = window_tiles(store.grid, tier, *window) if window is not None else []
+            for address in tile or []:
+                components = address.split(",")
+                if len(components) != 3:
+                    raise ValueError("Expected --tile depth,x,y")
+                depth, horizontal, vertical = map(int, components)
+                if depth != {"720m": 2, "90m": 3, "30m": 4}.get(tier):
+                    raise ValueError("Tile depth does not match --tier")
+                parts.append(Tile(depth, horizontal, vertical))
+            method = base.manifest["terrain_720m"] if base else terrain_720m or DEFAULT_TERRAIN_720M
+            existing = (
+                {level["depth"]: "td" in level for level in base.manifest["levels"]} if base else {}
+            )
+            with TemporaryDirectory() as temporary:
+                fields = {}
+                for depth, name, choice in ((3, "90m", terrain_90m), (4, "30m", terrain_30m)):
+                    enabled = (
+                        existing.get(depth, False) if choice is None else choice == FineTerrain.TD
+                    )
+                    if depth in existing and enabled != existing[depth]:
+                        raise ValueError("Cannot change an existing cube terrain generator")
+                    if enabled:
+                        if depth > max(max(existing, default=1), parts[0].depth):
+                            raise ValueError("TD selection exceeds the requested tier")
+                        fields[depth] = TDField(store, name, td_repo, Path(temporary))
+                if td_repo and not fields:
+                    raise ValueError("--td requires a TD tier")
+                terrain = CubeTerrain(
+                    store,
+                    method,
+                    fields=fields,
+                    water_mode=mode,
+                    headward=bool(base.manifest.get("valley_recipe")) if base else True,
+                )
+                if trial_output is None:
+                    typer.echo(CubePair.build(terrain, parts, base=base).revision)
+                else:
+                    typer.echo(json.dumps(export_trial(terrain, parts, trial_output, base=base)))
+            return
+        if water_mode is not None:
+            raise ValueError("--water-mode requires a cube root")
         if td_repo and not levels:
             raise ValueError("--td requires --terrain-90m td or --terrain-30m td")
+        if tile or window is not None or trial_output is not None or box is None:
+            raise ValueError("Longitude-latitude roots require --box, not cube trial options")
         joint = refine_inland(
             store,
             box,
@@ -755,7 +858,10 @@ def region_hydrology_export(
         if tier != "truth":
             import json
 
-            actual = json.loads(output.read_bytes())["tier"]
+            snapshot = json.loads(output.read_bytes())
+            actual = snapshot["tier"]
+            if snapshot.get("water_mode") == "display":
+                typer.echo("Display water only; strict flow verification not performed.", err=True)
             typer.echo(f"Requested {tier}; using {actual} for both elevation and water.", err=True)
         typer.echo(digest)
     except (OSError, ValueError) as exc:

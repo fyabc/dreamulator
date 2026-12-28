@@ -77,7 +77,7 @@ from scipy.spatial import cKDTree
 from dreamulator.map.trench_flexure import flexural_parameter_km
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh, TectonicPlate
+    from dreamulator.map.models import SurfaceGrid, TectonicPlate
     from dreamulator.map.orogen_contract import OrogenContract
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
     from dreamulator.map.subduction_polarity import SubductionPolarity
@@ -224,7 +224,7 @@ _SYNTHESIS_CATALOG: IslandCatalog | None = None
 
 
 def build_island_catalog(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -262,7 +262,7 @@ def take_synthesis_catalog() -> IslandCatalog | None:
 
 
 def _build_island_catalog(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -465,7 +465,7 @@ def _cone_relief_m(volume_km3: np.ndarray, g: float, flank_deg: float) -> np.nda
 
 
 def _heat_pipe_volcanoes(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     xyz: np.ndarray,
@@ -594,7 +594,7 @@ def _heat_pipe_volcanoes(
 
 
 def _arc_geometry(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     radius_km: float,
     *,
@@ -655,7 +655,7 @@ def _arc_geometry(
 
 
 def arc_platform(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -687,7 +687,7 @@ def arc_platform(
     return out
 
 
-def volcano_cell_mean(mesh: CVTMesh, cat: IslandCatalog, radius_km: float) -> np.ndarray:
+def volcano_cell_mean(mesh: SurfaceGrid, cat: IslandCatalog, radius_km: float) -> np.ndarray:
     """Cell-mean elevation added by the catalogue's hotspot volcanoes (m).
 
     Each cone's volume is spread over the cells under it in proportion to the cone height at
@@ -735,7 +735,7 @@ def volcano_cell_mean(mesh: CVTMesh, cat: IslandCatalog, radius_km: float) -> np
 
 
 def summarise_islands(
-    mesh: CVTMesh, cat: IslandCatalog, contribution: np.ndarray, sea_level_m: float
+    mesh: SurfaceGrid, cat: IslandCatalog, contribution: np.ndarray, sea_level_m: float
 ) -> dict[str, np.ndarray]:
     """Fill summits, emergent areas and statuses on the final surface; per-cell summaries.
 

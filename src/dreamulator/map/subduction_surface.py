@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from .display_raster import DisplayFields
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .pipeline_types import TerrainPipelineConfig
     from .ridge_surface import RidgeSurface
 
@@ -47,7 +47,7 @@ def _front(contacts: ContactRegister, config: TerrainPipelineConfig) -> np.ndarr
 
 
 def arc_edifices(
-    mesh: CVTMesh, contacts: ContactRegister, config: TerrainPipelineConfig
+    mesh: SurfaceGrid, contacts: ContactRegister, config: TerrainPipelineConfig
 ) -> IslandCatalog:
     """Assign each interval's extrusive budget to a vent of the same upper/lower pair.
 
@@ -128,7 +128,7 @@ def subduction_bands(
     config: TerrainPipelineConfig,
     *,
     sites: np.ndarray | None = None,
-    shape: tuple[int, int] | None = None,
+    shape: tuple[int, ...] | None = None,
 ) -> SubductionBands:
     """Integrate finite contact lengths instead of switching nearest trench at junctions.
 

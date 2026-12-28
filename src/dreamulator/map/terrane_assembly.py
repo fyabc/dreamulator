@@ -152,9 +152,15 @@ def _coverage(mesh: MaterialMesh, scores: np.ndarray, areas: np.ndarray) -> np.n
     return np.asarray(total[1:] / (4 * np.pi))
 
 
-def assemble_terranes(mesh: MaterialMesh, seeds: TerraneSeeds) -> TerraneAssembly:
+def assemble_terranes(
+    mesh: MaterialMesh, seeds: TerraneSeeds, *, preference: np.ndarray | None = None
+) -> TerraneAssembly:
     """Balance exclusive areas by a damped inverse secant iteration with fixed ocean level."""
     costs = seeds.costs(mesh.vertices)
+    if preference is not None:
+        if preference.shape != costs.shape or not np.isfinite(preference).all():
+            raise ValueError("Expected one finite preference per vertex and terrane")
+        costs -= preference
     areas = triangle_area_sr(mesh.vertices[mesh.triangles])
     if not np.isclose(areas.sum(), 4 * np.pi, atol=1e-10, rtol=0):
         raise ValueError("Expected a full sphere for global terrane budgets")

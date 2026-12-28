@@ -208,6 +208,20 @@ class TerraneAtlas:
     def plates_at(self, points: np.ndarray) -> np.ndarray:
         return np.take(self.mesh.plate, locate_faces(self.geometry, points))
 
+    def margin_samples(self, spacing_rad: float) -> np.ndarray:
+        """Sample continental margins in their present-day positions."""
+        land = self.source[self.geometry.neighbours] > 0
+        edge = self.geometry.endpoints[land[:, 0] != land[:, 1]]
+        if not len(edge):
+            return np.empty((0, 3))
+        first, last = self.mesh.vertices[edge].transpose(1, 0, 2)
+        length = np.linalg.norm(last - first, axis=1)
+        count = np.maximum(1, np.ceil(length / spacing_rad).astype(int))
+        row = np.repeat(np.arange(len(edge)), count)
+        part = (np.arange(len(row)) - np.repeat(count.cumsum() - count, count)) / count[row]
+        samples = _unit(first[row] + (last[row] - first[row]) * part[:, None])
+        return np.asarray(self.margin.apply(self.joints.apply(samples)) @ self.rotation.T)
+
     def sources_at(self, points: np.ndarray) -> np.ndarray:
         return np.take(self.source, locate_faces(self.geometry, self.origin(points)))
 

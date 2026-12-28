@@ -30,6 +30,8 @@ def save_tectonics(
     mountains: MountainSources | None = None,
     fold_fields: dict[str, np.ndarray] | None = None,
     truth_sha256: str | None = None,
+    *,
+    cell_grid: str = "simulation-cvt",
 ) -> str:
     """Preserve the native plate and material surfaces independently of CVT resolution."""
     atlas = state.atlas
@@ -70,6 +72,7 @@ def save_tectonics(
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     metadata = {
         "version": ARCHIVE_VERSION,
+        "cell_grid": cell_grid,
         "planet_id": layout.planet_id,
         "seed": config.seed,
         "radius_km": config.radius_km,

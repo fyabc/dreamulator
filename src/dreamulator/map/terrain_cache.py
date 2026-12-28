@@ -483,7 +483,7 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # in the crust partition; v5: + crust_thickness_km / crust_density_kg_m3
     # (nucleated thickness field, random-world tectonics P1); v6: constrained random
     # continent sampling with field-level supercontinent rejection.
-    "plates": 8,
+    "plates": 9,
     # v3: + elevation / crust_type; v4: full-distance rotation (debt 33);
     # v5: continental slowdown re-evaluated and rates renormalised every
     # re-partition (debt 46); v6: + convergent_duration_my / convergent_run_km
@@ -517,7 +517,7 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v50: hillslope/export sediment deposited on the shelf, with the
     # sediment thickness in the stage payload.
     "terrain": 58,
-    "truth": 6,
+    "truth": 8,
 }
 
 

@@ -62,7 +62,7 @@ def fault_bands(
     config: TerrainPipelineConfig,
     *,
     sites: np.ndarray | None = None,
-    shape: tuple[int, int] | None = None,
+    shape: tuple[int, ...] | None = None,
 ) -> FaultBands:
     """Convolve signed normal profiles with the exact along-strike Gaussian interval mass.
 

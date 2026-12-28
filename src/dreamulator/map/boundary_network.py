@@ -19,7 +19,7 @@ import numpy as np
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,7 @@ class BoundaryPath:
 
 
 def trace_boundary_paths(
-    mesh: CVTMesh, cell_map: Mapping[int, str], *, radius_km: float
+    mesh: SurfaceGrid, cell_map: Mapping[int, str], *, radius_km: float
 ) -> list[BoundaryPath]:
     """Trace actual contacts without crossing junctions or joining nearby parallel arms."""
     if not math.isfinite(radius_km) or radius_km <= 0:
@@ -132,7 +132,7 @@ class BoundaryNetwork:
         return asdict(self)
 
 
-def extract_boundary_network(mesh: CVTMesh, cell_map: dict[int, str]) -> BoundaryNetwork:
+def extract_boundary_network(mesh: SurfaceGrid, cell_map: dict[int, str]) -> BoundaryNetwork:
     """Extract connected plate-pair boundary segments and triple junctions.
 
     Boundary cells are the cells with at least one neighbour on another plate.

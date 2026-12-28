@@ -98,6 +98,14 @@ def test_invalid_attachment_inputs_fail_before_solving(changes):
         attach_terranes(**{**frames(), **changes})
 
 
+def test_terrane_preferences_reject_broadcasting_and_nonfinite_values():
+    mesh = solve_plate_fan(fibonacci_sphere(11)).material_mesh()
+    seeds = attach_terranes(**frames())
+    for values in (np.ones((len(mesh.vertices), 1)), np.full((len(mesh.vertices), 4), np.nan)):
+        with pytest.raises(ValueError, match="finite preference"):
+            assemble_terranes(mesh, seeds, preference=values)
+
+
 def test_partial_cover_cannot_be_used_as_a_global_budget():
     mesh = MaterialMesh(np.eye(3), np.array([[0, 1, 2]]), np.array([0]))
     with pytest.raises(ValueError, match="full sphere"):

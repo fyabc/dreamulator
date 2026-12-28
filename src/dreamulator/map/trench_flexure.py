@@ -46,7 +46,7 @@ from scipy.spatial import cKDTree
 from dreamulator.map.orogen_contract import contract_contact_polarity
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh, TectonicPlate
+    from dreamulator.map.models import SurfaceGrid, TectonicPlate
     from dreamulator.map.orogen_contract import OrogenContract
 
 _YOUNG_MODULUS_PA = 70.0e9
@@ -94,7 +94,7 @@ def cell_mean_factor(d_km: np.ndarray, dx_km: float, alpha_km: float) -> np.ndar
     return out
 
 
-def _graph(mesh: CVTMesh, radius_km: float) -> csr_matrix:
+def _graph(mesh: SurfaceGrid, radius_km: float) -> csr_matrix:
     cells = mesh.cells
     n = len(cells)
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
@@ -105,7 +105,7 @@ def _graph(mesh: CVTMesh, radius_km: float) -> csr_matrix:
 
 
 def trench_sources(
-    mesh: CVTMesh, plates: list[TectonicPlate], contract: OrogenContract, radius_km: float
+    mesh: SurfaceGrid, plates: list[TectonicPlate], contract: OrogenContract, radius_km: float
 ) -> dict[int, str]:
     """Axis cells: convergent contact cells on the down-going plate, ``cell -> plate``.
 
@@ -129,7 +129,7 @@ def trench_sources(
 
 
 def trench_relief(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     contract: OrogenContract,
     radius_km: float,
@@ -195,7 +195,7 @@ def forearc_coordinates(
 
 
 def forearc(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     contract: OrogenContract,
     axis_mean_m: np.ndarray,
     radius_km: float,

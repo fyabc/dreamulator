@@ -74,7 +74,8 @@ def forest(
     target = downhill(points, ground, submerged, np.sqrt(pitch.prod()))
     land = np.column_stack(np.nonzero(~sea))
     owners = cKDTree(points).query(land * pitch)[1]
-    source = np.bincount(owners, areas[land[:, 0]], minlength=len(points))
+    area = areas[land[:, 0]] if areas.ndim == 1 else areas[tuple(land.T)]
+    source = np.bincount(owners, area, minlength=len(points))
     support = river_routing.accumulate(target, source)
     if not np.isclose(support[target < 0].sum(), source.sum()):
         raise ValueError("Valley graph dropped contributing area")
@@ -119,6 +120,65 @@ def envelopes(
     return surface
 
 
+def _perturb(
+    base: np.ndarray, sea: np.ndarray, areas: np.ndarray, factor: int, waves: np.ndarray
+) -> None:
+    """Perturb the slope before routing, without changing parent means or the sea floor."""
+    from .cube_refinement import aggregate
+
+    drop = np.sqrt(
+        ndimage.gaussian_filter(np.square(np.gradient(base.astype(float))).sum(axis=0), factor / 2)
+    )
+    mask = np.ones_like(base, dtype=float)
+    if sea.any():
+        distance = ndimage.distance_transform_edt(~sea)
+        mask = np.sin(np.minimum(distance / factor, 1) * np.pi / 2) ** 2
+    raw = drop * waves * mask
+    weights = np.full((len(base) // factor, factor), 1 / factor)
+    means = aggregate(raw, areas, factor)
+    smooth = NativeSpline.fit(means, weights).render(0, 0, *means.shape)
+    result = raw - smooth * mask
+    total = aggregate(mask, areas, factor)
+    residual = aggregate(result, areas, factor)
+    offset = np.divide(residual, total, out=np.zeros_like(total), where=total > 0)
+    result -= mask * offset.repeat(factor, axis=0).repeat(factor, axis=1)
+    base += 0.5 * result
+
+
+def _headward(
+    base: np.ndarray,
+    points: np.ndarray,
+    pitch: np.ndarray,
+    first: np.ndarray,
+    support: np.ndarray,
+    factor: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Grow tributaries uphill from outlets and established trunks by first arrival."""
+    from .surface_process import SurfaceProcessParams
+
+    spacing = np.sqrt(pitch.prod())
+    cells = support / spacing**2
+    fixed = (first < 0) | (cells >= 16 * factor**2)
+    if fixed.all():
+        return first, support
+    height = ndimage.map_coordinates(base, (points / pitch).T, order=1, mode="nearest")
+    offsets, lower = Delaunay(points).vertex_neighbor_vertices
+    upper = np.repeat(np.arange(len(points)), np.diff(offsets))
+    length = np.linalg.norm(points[upper] - points[lower], axis=1)
+    uphill = ~fixed[upper] & (height[upper] > height[lower]) & (length < 4 * spacing)
+    cost = length[uphill] / np.maximum(9, cells[upper[uphill]]) ** SurfaceProcessParams().m_exp
+    graph = sparse.csr_matrix(
+        (cost, (lower[uphill], upper[uphill])), shape=(len(points), len(points))
+    )
+    _, previous, _ = sparse.csgraph.dijkstra(
+        graph, indices=np.flatnonzero(fixed), min_only=True, return_predecessors=True
+    )
+    target = np.where(fixed | (previous < 0), first, previous)
+    draining = first >= 0
+    local = support - np.bincount(first[draining], weights=support[draining], minlength=len(points))
+    return target, river_routing.accumulate(target, np.maximum(local, 0))
+
+
 def geometry(
     parent: np.ndarray,
     weights: np.ndarray,
@@ -128,17 +188,27 @@ def geometry(
     radius: float,
     coastal: bool,
     seed: int,
+    cell_areas_km2: np.ndarray | None = None,
+    waves: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     factor = weights.shape[1]
     base = NativeSpline.fit(parent, weights).render(0, 0, *parent.shape)
     step = np.sqrt(pitch.prod())
     origin = np.asarray(top_left) * factor
-    areas = (
-        world_hydrology.pixel_areas_km2(rows * factor, radius)[origin[0] : origin[0] + len(base)]
-        * 1e6
-    )
+    if cell_areas_km2 is None:
+        areas = world_hydrology.pixel_areas_km2(rows * factor, radius)[
+            origin[0] : origin[0] + len(base)
+        ]
+        period: int | None = 2 * rows * factor
+    else:
+        areas = cell_areas_km2
+        period = None
     sea = ocean_mask(base, coastal)
-    points, target, support = forest(base, sea, pitch, areas, origin, seed, 2 * rows * factor)
+    if waves is not None:
+        _perturb(base, sea, areas * 1e6, factor, waves)
+    points, target, support = forest(base, sea, pitch, areas * 1e6, origin, seed, period)
+    if waves is not None:
+        target, support = _headward(base, points, pitch, target, support, factor)
     gradients = np.gradient(base, *pitch)
     roughness = np.sqrt(
         ndimage.gaussian_filter(np.square(gradients).sum(axis=0), step * factor / (2 * pitch))
@@ -183,7 +253,7 @@ def bridges(
     base: np.ndarray,
     sea: np.ndarray,
     protected: np.ndarray,
-    native: tuple[int, int],
+    native: tuple[int, int] | None,
     pitch: np.ndarray,
     points: np.ndarray,
     target: np.ndarray,
@@ -403,8 +473,10 @@ def retreat(
     reach: float,
     head_cells: int,
     sea: np.ndarray,
+    *,
+    local_metric: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    native = (top * factor, rows * factor)
+    native = None if local_metric else (top * factor, rows * factor)
     filled, _, links = prog_erosion.priority_flood(raw, ~sea, eps=0, native_rows=native)
     blocked = sea | (filled > raw)
     blocked[[0, -1], :] = True
@@ -435,10 +507,12 @@ def shape_valleys(
     radius: float,
     coastal: bool,
     seed: int,
+    cell_areas_km2: np.ndarray | None = None,
+    waves: np.ndarray | None = None,
 ) -> np.ndarray:
     """Use area to select tributaries, then fit banks on the parent-conserving surface."""
     base, sea, _, points, target, support, slope = geometry(
-        parent, weights, top_left, pitch, rows, radius, coastal, seed
+        parent, weights, top_left, pitch, rows, radius, coastal, seed, cell_areas_km2, waves
     )
     factor = weights.shape[1]
     step = np.sqrt(pitch.prod())
@@ -448,12 +522,16 @@ def shape_valleys(
     keep = thin(points, target, cells, width, factor)
     main = keep & (cells >= factor**2)
     top = top_left[0]
+    native = (top, rows) if cell_areas_km2 is None else None
     filled, _, _ = prog_erosion.priority_flood(
-        parent, ~ocean_mask(parent, coastal), eps=0, native_rows=(top, rows)
+        parent, ~ocean_mask(parent, coastal), eps=0, native_rows=native
     )
     depth_m = filled.reshape(parent.shape) - parent
     labels, count = ndimage.label(depth_m > 0, np.ones((3, 3)))
-    areas = world_hydrology.pixel_areas_km2(rows, radius)[top : top + len(parent), None]
+    if cell_areas_km2 is None:
+        areas = world_hydrology.pixel_areas_km2(rows, radius)[top : top + len(parent), None]
+    else:
+        areas = cell_areas_km2.reshape(len(parent), factor, -1, factor).sum(axis=(1, 3))
     sizes = np.bincount(
         labels.ravel(), np.broadcast_to(areas, parent.shape).ravel(), minlength=count + 1
     )
@@ -461,7 +539,15 @@ def shape_valleys(
     lakes = world_hydrology.classify_lakes(sizes, deep)[labels] > 0
     protected = lakes.repeat(factor, 0).repeat(factor, 1)
     paths = bridges(
-        base, sea, protected, (top * factor, rows * factor), pitch, points, target, main, factor
+        base,
+        sea,
+        protected,
+        (top * factor, rows * factor) if native else None,
+        pitch,
+        points,
+        target,
+        main,
+        factor,
     )
     locations, edges, sizes, depths = extend(points, target, width, depth, paths)
     extra = np.arange(len(edges)) >= len(target)

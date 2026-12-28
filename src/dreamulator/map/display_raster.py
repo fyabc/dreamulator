@@ -39,7 +39,7 @@ from dreamulator.map.spherical_terrain import SphericalC1Field
 from dreamulator.utils.resources import MEMORY_FRACTION, available_memory_bytes, cpu_quota
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 DEFAULT_WIDTH = 16_384
 DEFAULT_HEIGHT = 8_192
@@ -284,7 +284,7 @@ def _strike_from_relief(
 
 
 def collect_channels(
-    mesh: CVTMesh, *, coast_km: np.ndarray | None = None
+    mesh: SurfaceGrid, *, coast_km: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray, bool]:
     """Cell unit vectors, the nine display channels and the climate flag.
 
@@ -365,7 +365,7 @@ def _detail_amplitude(
 
 
 def build_display_fields(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     *,
     sea_level_m: float,
     radius_km: float,
@@ -620,7 +620,15 @@ def _encode_dem(values: np.ndarray, fields: DisplayFields) -> np.ndarray:
     return scaled.astype(np.uint16)
 
 
-def elevation_block(fields: DisplayFields, row: int, col: int, block_px: int) -> np.ndarray:
+def elevation_block(
+    fields: DisplayFields,
+    row: int,
+    col: int,
+    block_px: int,
+    *,
+    face: int = 0,
+    cube_size: int | None = None,
+) -> np.ndarray:
     """Quantized elevation of one truth block, without colour or shading.
 
     The terrain truth materializer and the surface composer sample one identical
@@ -628,7 +636,7 @@ def elevation_block(fields: DisplayFields, row: int, col: int, block_px: int) ->
     composed picture cannot drift apart.  Called in worker processes.
     """
     config = fields.config
-    width, height = config.width, config.height
+    width, height = (cube_size, cube_size) if cube_size else (config.width, config.height)
     channel_names = fields.channel_names
     idx = {name: i for i, name in enumerate(channel_names)}
     n_channels = len(channel_names)
@@ -649,7 +657,17 @@ def elevation_block(fields: DisplayFields, row: int, col: int, block_px: int) ->
         height_px = rows + 2 * HALO_PX
         lon_grid = np.broadcast_to(lon, (height_px, padded_cols)).copy()
         lat_grid = np.broadcast_to(lat, (height_px, padded_cols)).copy()
-        xyz = _lonlat_to_xyz(lon_grid, lat_grid)
+        if cube_size:
+            from .cube_grid import direction, to_engine_xyz
+
+            vectors = direction(
+                face, (xs[None, :] + 0.5) / cube_size, (ys[:, None] + 0.5) / cube_size
+            )
+            xyz = to_engine_xyz(vectors).reshape(-1, 3)
+            lon_grid = np.degrees(np.arctan2(vectors[..., 1], vectors[..., 0]))
+            lat_grid = np.degrees(np.arcsin(vectors[..., 2]))
+        else:
+            xyz = _lonlat_to_xyz(lon_grid, lat_grid)
         channels = bounded_c1(fields.c1, xyz, fields.face_min, fields.face_max).reshape(
             height_px, padded_cols, n_channels
         )

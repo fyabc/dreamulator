@@ -1697,6 +1697,8 @@ def carto_snapshot(
     )
     for key in ("parent", "view", "tier", "requested_tier", "fallback", "tiles"):
         metadata[key] = data[key]
+    if data.get("water_mode") == "display":
+        metadata.update(water_mode="display", strict_verified=False)
     metadata.update(
         snapshot_sha256=snapshot.revision,
         source_spacing_m=snapshot.spacing_m,

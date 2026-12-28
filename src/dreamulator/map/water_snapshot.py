@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 SCHEMA = "terrain-water-snapshot-v1"
+CUBE_SCHEMA = "terrain-water-cube-v1"
 WATER_KINDS = frozenset({"perennial_river", "seasonal_river", "lake", "ocean"})
 
 
@@ -36,7 +37,7 @@ class WaterSnapshot:
             if hashlib.sha256(payload).hexdigest() != revision:
                 return
             data = json.loads(payload)
-            if data["schema"] != SCHEMA or data["parent"] != parent:
+            if data["schema"] not in {SCHEMA, CUBE_SCHEMA} or data["parent"] != parent:
                 self.status = "stale"
                 return
             self._load(data)
@@ -57,6 +58,12 @@ class WaterSnapshot:
         self._data = data
         self._grid = data["grid"]
         self._bodies = data["bodies"]
+        if data["schema"] == CUBE_SCHEMA:
+            from dreamulator.map.cube_snapshot import validate
+
+            self.spacing_m = validate(data, WATER_KINDS)
+            self.status = data["state"]
+            return
         tiers = ("truth", "720m", "90m", "30m")
         if "pair" in data:
             pair = data["pair"]
@@ -151,7 +158,7 @@ class WaterSnapshot:
 
     def _header(self) -> dict[str, Any]:
         result: dict[str, Any] = {"revision": self.revision, "state": self.status}
-        if self.status in {"preview", "simulated", "accepted"}:
+        if self.status in {"preview", "simulated", "accepted", "display"}:
             result.update(
                 tier=self._data["tier"],
                 spacing_m=self.spacing_m,
@@ -164,6 +171,8 @@ class WaterSnapshot:
                 result["rejection"] = deepcopy(self._data["rejection"])
             if "pair" in self._data:
                 result["pair"] = self._data["pair"]
+            if self._data.get("water_mode") == "display":
+                result.update(water_mode="display", strict_verified=False)
         return result
 
     def window(
@@ -171,8 +180,10 @@ class WaterSnapshot:
     ) -> dict[str, Any]:
         """Read a half-open native pixel rectangle. Thresholds only affect visible IDs."""
         result = self._header()
-        if self.status not in {"preview", "simulated", "accepted"}:
+        if self.status not in {"preview", "simulated", "accepted", "display"}:
             return result
+        if self._data["schema"] == CUBE_SCHEMA:
+            raise ValueError("Use the registered spherical view, not a row-column cut")
         if not (0 <= top < bottom <= self._height and 0 <= left < right <= self._width):
             return {**result, "state": "missing"}
         if not 0 <= min_q_m3s < math.inf:
@@ -211,8 +222,14 @@ class WaterSnapshot:
 
     def registered_view(self) -> dict[str, Any]:
         """Return the full native cut, including the display halo, only for joint products."""
-        if self.status != "accepted" or not all(
-            key in self._data for key in ("global_width", "view", "tiles", "sea_level_m")
+        if self.status not in {"accepted", "display"} or not all(
+            key in self._data
+            for key in (
+                "pixels" if self._data["schema"] == CUBE_SCHEMA else "global_width",
+                "view",
+                "tiles",
+                "sea_level_m",
+            )
         ):
             raise ValueError(f"A registered terrain and water view is required ({self.status})")
         return deepcopy(self._data)
@@ -246,7 +263,9 @@ class WaterSnapshot:
             "ref": None,
             "nearest": None,
         }
-        if self.status != "accepted" and not (self.status == "simulated" and allow_simulation):
+        if self.status not in {"accepted", "display"} and not (
+            self.status == "simulated" and allow_simulation
+        ):
             return result
         if self._data.get("fallback") and not allow_fallback:
             return {**result, "status": "insufficient_precision"}
@@ -254,6 +273,10 @@ class WaterSnapshot:
             self._data["tier"] == "truth" and self.spacing_m > radius_km * 1000
         ):
             return {**result, "status": "insufficient_precision"}
+        if self._data["schema"] == CUBE_SCHEMA:
+            from dreamulator.map.cube_snapshot import nearest
+
+            return nearest(self._data, result, lat, lon, radius_km, kinds)
         angle = radius_km / self._radius
         delta_lat = math.degrees(angle)
         if lat - delta_lat < self._south or lat + delta_lat > self._north:
@@ -338,12 +361,13 @@ def query_published_site(
     if payload is None:
         return {"status": "missing", "revision": revision, "distance_km": None}
     snapshot = WaterSnapshot(payload, revision=revision, parent=parent)
-    if snapshot.status != "accepted":
+    if snapshot.status not in {"accepted", "display"}:
         return {"status": snapshot.status, "revision": revision, "distance_km": None}
     if snapshot._data.get("planet") != planet:
         return {"status": "stale", "revision": revision, "distance_km": None}
     if snapshot._data["tier"] != "truth" and "pair" not in snapshot._data:
         return {"status": "corrupt", "revision": revision, "distance_km": None}
-    if not {"global_width", "tiles", "view", "sea_level_m"} <= snapshot._data.keys():
+    address = "pixels" if snapshot._data["schema"] == CUBE_SCHEMA else "global_width"
+    if not {address, "tiles", "view", "sea_level_m"} <= snapshot._data.keys():
         return {"status": "corrupt", "revision": revision, "distance_km": None}
     return snapshot.nearest(**query)

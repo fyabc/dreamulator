@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 
 def priority_flood_fill(
@@ -115,7 +115,7 @@ def detect_closed_basins(
     return is_lake
 
 
-def mark_closed_basin_lakes(mesh: CVTMesh, sea_level_m: float) -> int:
+def mark_closed_basin_lakes(mesh: SurfaceGrid, sea_level_m: float) -> int:
     """Set ``is_lake`` on closed below-sea-level basins (keeps lakes already marked).
 
     Returns the number of cells marked by this call.

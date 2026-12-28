@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from scipy.spatial import cKDTree
 
-    from .models import CVTMesh, TectonicPlate
+    from .models import CVTMesh, SurfaceGrid, TectonicPlate
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ CVTMeshLike = Union["CVTMesh", dict[str, Any]]
 # ---------------------------------------------------------------------------
 
 
-def build_export_tree(mesh: CVTMesh) -> cKDTree:
+def build_export_tree(mesh: SurfaceGrid) -> cKDTree:
     """Build the unit-sphere KD-tree for equirectangular export.
 
     Callers exporting multiple fields for the same mesh should build this
@@ -57,7 +57,7 @@ def build_export_tree(mesh: CVTMesh) -> cKDTree:
 
 
 def export_cell_index_grid(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     width: int = 4096,
     height: int = 2048,
     tree: cKDTree | None = None,
@@ -251,7 +251,7 @@ def render_value_layer(
 
 
 def render_terrain_layer(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     lut: np.ndarray,
     min_elev: float,

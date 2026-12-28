@@ -39,7 +39,7 @@ def published_windows(
     if not (root / "current").is_file():
         return {}
     from .terrain_pyramid import TerrainPyramid, _encode
-    from .water_snapshot import SCHEMA
+    from .water_snapshot import CUBE_SCHEMA, SCHEMA
 
     try:
         revision = (root / "current").read_text(encoding="utf-8").strip()
@@ -61,10 +61,10 @@ def published_windows(
                 continue
             data = json.loads(payload)
             if (
-                data["schema"] != SCHEMA
+                data["schema"] not in {SCHEMA, CUBE_SCHEMA}
                 or data["parent"] != store.revision
                 or data["planet"] != planet
-                or data["state"] != "accepted"
+                or data["state"] not in {"accepted", "display"}
                 or not isinstance(data["river_sections"], list)
                 or not data["tiles"]
                 or _encode(
@@ -86,6 +86,8 @@ def published_windows(
                 records[digest]["rejection"] = data["rejection"]
             if "pair" in data:
                 records[digest]["pair"] = data["pair"]
+            if data.get("water_mode") == "display":
+                records[digest].update(water_mode="display", strict_verified=False)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         if not index_only:

@@ -504,6 +504,19 @@ def _export_water_windows(directory: Path, windows: dict[str, bytes]) -> None:
         for revision, record in json.loads(payload).get("windows", {}).items():
             if "rejection" in record or "pair" in record or "requested_tier" in record:
                 snapshot = json.loads(windows[f"windows/{revision}.json"])
+                if snapshot.get("schema") == "terrain-water-cube-v1":
+                    from dreamulator.map.water_snapshot import WaterSnapshot
+
+                    WaterSnapshot(
+                        windows[f"windows/{revision}.json"],
+                        revision=revision,
+                        parent=json.loads(payload)["parent"],
+                    ).registered_view()
+                    if any(
+                        snapshot.get(key) != record.get(key)
+                        for key in ("water_mode", "strict_verified")
+                    ):
+                        raise ValueError("Mismatched terrain water mode")
                 if snapshot.get("pair") != record.get("pair") or snapshot.get("tier") != record.get(
                     "tier"
                 ):

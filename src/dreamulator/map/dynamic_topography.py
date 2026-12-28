@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 AMPLITUDE_WATER_M = 800.0
 _RHO_MANTLE = 3300.0
@@ -38,7 +38,7 @@ _RHO_WATER = 1030.0
 AMPLITUDE_AIR_M = AMPLITUDE_WATER_M * (_RHO_MANTLE - _RHO_WATER) / _RHO_MANTLE
 
 
-def dynamic_topography(mesh: CVTMesh, poloidal_axis: np.ndarray) -> np.ndarray:
+def dynamic_topography(mesh: SurfaceGrid, poloidal_axis: np.ndarray) -> np.ndarray:
     """Dynamic topography (m) of every cell: A · P₂ about the poloidal axis."""
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
     axis = np.asarray(poloidal_axis, dtype=np.float64)

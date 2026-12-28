@@ -39,20 +39,39 @@ from dreamulator.map.tectonic_contacts import (
     _classify,
     _polarity,
 )
+from dreamulator.map.tectonic_initialization import (
+    _CRUST_STREAM,
+    _margin_preference,
+    continental_cores,
+    crust_sources,
+    initialize_tectonics,
+)
 from dreamulator.map.terrain_cache import CacheConfig, build_stage_fingerprint
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 from dreamulator.map.terrain_source_export import load_terrain_source_fields
 from dreamulator.map.terrain_truth import read_truth
 from dreamulator.map.terrane import triangle_area_sr
+from dreamulator.world_manager import WorldManager
 
 
-def test_earthlike_defaults_to_fast_plates_and_material_is_independent_of_grid_and_truth():
+def test_earthlike_defaults_to_fast_plates():
     template = Path("data/templates/earthlike/layers/geological/input/terrain_config.yaml")
     config = TerrainPipelineConfig.from_yaml(template, world_seed=0)
     assert config.seed == 0 and config.plate_algorithm == "cortial2019"
     assert not uses_material_plates(config)
-    config = replace(config, plate_algorithm="material")
-    assert uses_material_plates(config)
+
+
+@pytest.fixture
+def material_input(tmp_path):
+    world = WorldManager(tmp_path).create_world(
+        "material-test", seed=0, template="earthlike", plate_algorithm="material"
+    )
+    return world / "layers/geological/input"
+
+
+def test_earthlike_material_plates_independent_of_grid_and_truth(material_input):
+    config = TerrainPipelineConfig.from_yaml(material_input / "terrain_config.yaml", world_seed=0)
+    assert config.seed == 0 and uses_material_plates(config)
     assert uses_material_plates(replace(config, num_nodes=1000, truth_enabled=False))
     assert not uses_material_plates(replace(config, tectonic_mode="evolving"))
     assert not uses_material_plates(replace(config, plate_algorithm="cortial2019"))
@@ -77,6 +96,52 @@ def test_earthlike_defaults_to_fast_plates_and_material_is_independent_of_grid_a
         assert build_stage_fingerprint("boundaries", edited) != build_stage_fingerprint(
             "boundaries", config
         )
+
+
+def test_continental_budget_samples_radius_and_preserves_total_area():
+    config = TerrainPipelineConfig(seed=73, continent_count=4, continent_size_variety=0.3)
+    ordinary = continental_cores(config)
+    rng = np.random.default_rng([config.seed, _CRUST_STREAM, 2])
+    radii = np.exp(rng.uniform(-0.3, 0.3, 4))
+    np.testing.assert_allclose(ordinary.shares / ordinary.shares[0], (radii / radii[0]) ** 2)
+    assert ordinary.shares.sum() == pytest.approx(ordinary.target)
+
+
+def test_material_margins_precede_sampling_and_conserve_each_source():
+    config = TerrainPipelineConfig(
+        seed=7,
+        radius_km=1100,
+        num_plates=9,
+        continent_count=2,
+        crust_nucleus_satellite_min=1,
+        crust_nucleus_satellite_max=1,
+        crust_nucleus_edge_warp=0.14,
+        crust_nucleus_coast_meander=0.18,
+    )
+    sample = np.eye(3)
+    first = initialize_tectonics(config, sample)
+    other = initialize_tectonics(replace(config, num_nodes=999), np.vstack((sample, -sample)))
+    np.testing.assert_array_equal(first.owner, other.owner[:3])
+    np.testing.assert_array_equal(first.atlas.mesh.vertices, other.atlas.mesh.vertices)
+    atlas = first.atlas
+    areas = triangle_area_sr(atlas.mesh.vertices[atlas.mesh.triangles])
+    np.testing.assert_allclose(
+        np.bincount(atlas.source, weights=areas)[1:] / (4 * np.pi),
+        atlas.sources.seeds.shares,
+        atol=1e-9,
+        rtol=0,
+    )
+    cores = continental_cores(config)
+    sources = crust_sources(config, cores, cores.shares)
+    vertices = first.outlines.vertices
+    quiet = replace(config, crust_nucleus_edge_warp=0, crust_nucleus_coast_meander=0)
+    assert _margin_preference(quiet, vertices, sources, cores.shares) is None
+    unwarped = initialize_tectonics(quiet, sample)
+    np.testing.assert_array_equal(first.outlines.vertices, unwarped.outlines.vertices)
+    assert not np.array_equal(atlas.mesh.vertices, unwarped.atlas.mesh.vertices)
+    preference = _margin_preference(config, vertices, sources, cores.shares)
+    assert preference is not None and np.ptp(preference) > 0
+    assert build_stage_fingerprint("plates", quiet) != build_stage_fingerprint("plates", config)
 
 
 def test_material_cache_and_export_preserve_independent_ownership(tmp_path, monkeypatch):
@@ -211,12 +276,10 @@ def test_fold_endpoints_invert_equal_area_frame_across_dateline():
     np.testing.assert_allclose(restored[0], points, atol=1e-14)
 
 
-def test_material_build_does_not_skip_missing_geometry_or_truth(tmp_path, monkeypatch):
-    template = Path("data/templates/earthlike/layers/geological/input")
-    engine = GeologicalEngine(tmp_path, 1, layer_input_dirs={"geological": template})
-    config, authored = engine._load_terrain_config()
-    config.plate_algorithm = "material"
-    monkeypatch.setattr(engine, "_load_terrain_config", lambda: (config, authored))
+def test_material_build_does_not_skip_missing_geometry_or_truth(
+    tmp_path, monkeypatch, material_input
+):
+    engine = GeologicalEngine(tmp_path, 1, layer_input_dirs={"geological": material_input})
     layout = PlanetLayout.for_planet(engine.maps_output_dir / engine._detect_planet_id())
     required = (
         "mesh_combined",
@@ -230,10 +293,12 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(tmp_path, monkey
         "exchange_png",
         "truth_json",
         "truth_tif",
+        "truth_cube",
         "tectonics_npz",
     )
     for name in required:
         layout.path(name, for_write=True).touch()
+    layout.path("truth_json").write_text(json.dumps({"cube": {}}), encoding="utf-8")
     assert not engine.outputs_exist()
     manifest = layout.path("tectonics_json", for_write=True)
     for invalid in ("{", json.dumps({"version": ARCHIVE_VERSION - 1})):
@@ -242,11 +307,15 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(tmp_path, monkey
     manifest.write_text(json.dumps({"version": ARCHIVE_VERSION}), encoding="utf-8")
     assert engine.outputs_exist()
     for name in required:
-        layout.path(name).unlink()
+        path = layout.path(name)
+        contents = path.read_bytes()
+        path.unlink()
         assert not engine.outputs_exist(), name
-        layout.path(name).touch()
+        path.write_bytes(contents)
     layout.path("truth_json").unlink()
+    config, authored = engine._load_terrain_config()
     config.num_nodes = config.truth_min_nodes - 1
+    monkeypatch.setattr(engine, "_load_terrain_config", lambda: (config, authored))
     assert engine.outputs_exist()
 
 

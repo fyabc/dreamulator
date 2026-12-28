@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 _RELIEF_COEFF = 0.97
 _RELIEF_SATURATION_M = 2900.0
@@ -35,7 +35,7 @@ _PEAK_STD_RATIO = 3.5
 
 
 def subgrid_relief(
-    mesh: CVTMesh, radius_km: float, sea_level_m: float = 0.0
+    mesh: SurfaceGrid, radius_km: float, sea_level_m: float = 0.0
 ) -> tuple[np.ndarray, np.ndarray]:
     """(relief_std_m, peak_elevation_m) per cell; NaN on cells at or below sea level."""
     cells = mesh.cells

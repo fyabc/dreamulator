@@ -35,6 +35,7 @@ from .native_water_audit import (
     _project,
     _propagate,
     confluences,
+    discharge_allowance_m3s,
     missed_contacts,
     missed_inlets,
     register_sections,
@@ -55,7 +56,6 @@ if TYPE_CHECKING:
 
 Box = tuple[int, int, int, int]
 TIERS = ("truth", "720m", "90m", "30m")
-SMALL_RIVER_LIMIT = 0.10
 CHANNEL_FAILURES = frozenset(
     {"channel_count", "section_discharge", "reverse_flow", "active_months", "seasonal_discharge"}
 )
@@ -230,45 +230,72 @@ def _match_crossings(
     current: list[_Crossing],
     minimum: float,
     failures: set[str],
+    *,
+    floor: float = 0.0,
 ) -> list[dict[str, Any]]:
-    """Match inherited rivers by common source water, not a fixed interval on the seam."""
-    protected = [item for item in previous if parent.flow[item.pixel] >= minimum]
+    """Audit the full directed tile edge once for each protected destination."""
+    protected = {item.edge for item in previous if parent.flow[item.pixel] >= minimum}
     if not protected:
         return []
     mapping = _project(trace.grids, parent.grids)
     matches = []
-    used: set[int] = set()
-    for river in sorted(protected, key=lambda item: -parent.flow[item.pixel]):
-        expected = float(parent.flow[river.pixel])
-        allowed = _discharge_allowance_m3s(expected, SOURCE_LIMIT)
-        choices = [
-            item
-            for item in current
-            if item.edge == river.edge
-            and item.pixel not in used
-            and trace.flow[item.pixel] >= expected - allowed
-        ]
-        record = {"edge": river.edge, "before": river.position, "reference_m3s": expected}
+    for edge in sorted(protected):
+        before = [item for item in previous if item.edge == edge]
+        after = [item for item in current if item.edge == edge]
+        origins = [item.pixel for item in before]
+        targets = [item.pixel for item in after]
+        expected = float(parent.flow[origins].sum())
+        allowed = max(floor, discharge_allowance_m3s(expected, SOURCE_LIMIT))
+        record: dict[str, Any] = {
+            "edge": edge,
+            "before": max(before, key=lambda item: parent.flow[item.pixel]).position,
+            "reference_m3s": expected,
+            "allowance_m3s": allowed,
+        }
         matches.append(record)
-        if not choices:
+        if not after:
             failures.add("channel_count")
             continue
         upstream = np.zeros(len(parent_links), bool)
-        upstream[river.pixel] = True
-        upstream = _propagate(parent_links, upstream)
-        shared = accumulate(links, np.where((mapping >= 0) & upstream[mapping], trace.runoff, 0.0))
-        best = max(
-            choices, key=lambda item: (shared[item.pixel], -abs(item.position - river.position))
+        upstream[origins] = True
+        inherited = (mapping >= 0) & _propagate(parent_links, upstream)[mapping]
+        crossed = np.zeros(len(links), bool)
+        crossed[targets] = True
+        contributors = _propagate(links, crossed)
+        actual = float(trace.flow[targets].sum())
+        common = float(trace.runoff[inherited & contributors].sum())
+        lost = float(trace.runoff[inherited & ~contributors].sum())
+        gained = float(trace.runoff[contributors & ~inherited].sum())
+        monthly = np.sum([item.monthly for item in after], axis=0) - np.sum(
+            [item.monthly for item in before], axis=0
         )
-        used.add(best.pixel)
-        actual = float(trace.flow[best.pixel])
-        common = float(shared[best.pixel])
-        record.update(after=best.position, candidate_m3s=actual, shared_m3s=common)
-        if max(actual, expected) - common > allowed + 1e-10:
+        monthly_error = float(np.mean(abs(monthly)))
+        record.update(
+            after=max(after, key=lambda item: trace.flow[item.pixel]).position,
+            candidate_m3s=actual,
+            shared_m3s=common,
+            lost_m3s=lost,
+            gained_m3s=gained,
+            monthly_mae_m3s=monthly_error,
+        )
+        if max(abs(actual - expected), lost, gained) > allowed + 1e-10:
             failures.add("section_discharge")
-        if np.mean(abs(best.monthly - river.monthly)) > allowed + 1e-10:
+        if monthly_error > allowed + 1e-10:
             failures.add("seasonal_discharge")
     return matches
+
+
+def _missed_tile_inlets(
+    frame: _Frame, parent: WaterTrace, trace: WaterTrace, minimum: float, count: int
+) -> list[int]:
+    """A protected donor must still reach its receiving tile and registered outlet."""
+    if parent.outlets is None or trace.outlets is None:
+        raise ValueError("Missing inlet destinations")
+    donors = frame.inlets
+    receiving = parent.local[frame.links[donors]] & ((1 << count) - 1)
+    missing = (trace.routes[donors] & receiving) == 0
+    diverted = trace.outlets[donors] != parent.outlets[donors]
+    return np.flatnonzero((parent.flow[donors] >= minimum) & (missing | diverted)).tolist()
 
 
 @dataclass(frozen=True)
@@ -579,12 +606,6 @@ def _monthly_trace(
     }, active
 
 
-def _discharge_allowance_m3s(reference_m3s: float, limit: float) -> float:
-    """Allow a bounded absolute difference for small rivers, never for source budgets."""
-    per_step = SMALL_RIVER_LIMIT * min(reference_m3s, CHANNEL_Q_M3S)
-    return max(limit * reference_m3s, per_step * (limit / SOURCE_LIMIT))
-
-
 def _seasonal_changes(
     actual: dict[str, Any],
     reference: dict[str, Any],
@@ -592,6 +613,7 @@ def _seasonal_changes(
     limit: float = SOURCE_LIMIT,
     *,
     floor: float = 0.0,
+    aggregate_lakes: bool = False,
 ) -> dict[str, Any]:
     changes: dict[str, Any] = {}
     for name, values in reference["monthly_m3s"].items():
@@ -605,8 +627,10 @@ def _seasonal_changes(
             failures.add("active_months")
             if name.startswith("reverse/"):
                 failures.add("reverse_flow")
-        if name.startswith("outlet/-") and not np.allclose(
-            after, before, atol=floor + 1e-10, rtol=1e-10
+        if (
+            not aggregate_lakes
+            and name.startswith("outlet/-")
+            and not np.allclose(after, before, atol=floor + 1e-10, rtol=1e-10)
         ):
             failures.add("lake_monthly_inflow")
         changes[name] = {"absolute_sum_m3s": delta, "changed_months": (changed + 1).tolist()}
@@ -621,23 +645,51 @@ def _seasonal_changes(
         allowed = (
             limit * reference_m3s
             if name.startswith("outlet/-")
-            else _discharge_allowance_m3s(reference_m3s, limit)
+            else discharge_allowance_m3s(reference_m3s, limit)
         )
         if difference > len(values) * max(allowed, floor) + 1e-10:
             failures.add("seasonal_discharge")
+            if aggregate_lakes and name.startswith("outlet/-"):
+                failures.add("lake_monthly_inflow")
     return changes
+
+
+def _ring_distances(shape: tuple[int, int], margin: int) -> np.ndarray:
+    rows, cols = np.indices(shape)
+    distance = np.minimum.reduce((rows, cols, shape[0] - rows - 1, shape[1] - cols - 1))
+    radius: np.ndarray = margin - distance.ravel()
+    return radius
 
 
 def _join_radius(
     changed: np.ndarray, shape: tuple[int, int], margin: int
 ) -> tuple[int, np.ndarray]:
-    rows, cols = np.indices(shape)
-    distance = np.minimum.reduce((rows, cols, shape[0] - rows - 1, shape[1] - cols - 1))
-    radius = margin - distance.ravel()
+    radius = _ring_distances(shape, margin)
     for ring in range(2, margin):
         if not changed[(radius == ring) | (radius == ring - 1)].any():
             return ring, radius
     raise UnsupportedFootprintError("No two stable drainage rings; expand the frame")
+
+
+def _join_local_control(
+    frame: _Frame, root: np.ndarray, fine: np.ndarray, altered: np.ndarray, shifted: np.ndarray
+) -> tuple[np.ndarray, int]:
+    """Keep the global exterior wherever the same-frame control proves it unaffected."""
+    margin = -frame.grid.top
+    radius = _ring_distances(frame.grid.shape, margin)
+    last = int(radius[altered].max(initial=2 if fine.size else 0))
+    for ring in range(last + 2, margin + 1):
+        retain = radius < ring - 1
+        if shifted[retain].any():
+            break
+        joined = np.concatenate((np.where(retain, root, frame.links), fine))
+        joined[list(frame.returns)] = frame.links[list(frame.returns)]
+        try:
+            _propagate(joined, np.zeros(joined.size, bool))
+        except ValueError:
+            continue
+        return joined, ring
+    raise UnsupportedFootprintError("No safe join beyond local drainage changes; expand the frame")
 
 
 def _reconnect(
@@ -652,6 +704,7 @@ def _reconnect(
     levels: np.ndarray | None = None,
     contacts: dict[str, int] | None = None,
     fixed_water: np.ndarray | None = None,
+    local_control: bool = False,
 ) -> np.ndarray:
     size = frame.links.size
     offset = shape[0] * shape[1]
@@ -684,19 +737,26 @@ def _reconnect(
                 "Drainage differs at the two-ring perimeter; expand the frame"
             )
         changed = (root != physical) | (levels[keep] != terrain.ravel()[keep]) | shifted
-        ring, radius = _join_radius(changed, shape=frame.grid.shape, margin=margin)
-        outside = radius > ring
         land = np.ones(shape, bool) if fixed_water is None else ~fixed_water
         filled, order, base = priority_flood(terrain, land, eps=0, native_rows=native)
         control, _ = two_ring_receivers(
             filled, land, base, native_rows=native, flood_order=order[order >= 0]
         )
-        check = keep[radius >= ring - 1]
-        if (
-            shifted[~outside].any()
-            or not np.array_equal(receiver[check], control[check])
-            or not np.array_equal(levels[check], filled.ravel()[check])
-        ):
+        altered = (receiver[keep] != control[keep]) | (levels[keep] != filled.ravel()[keep])
+        try:
+            ring, radius = _join_radius(changed, frame.grid.shape, margin)
+            outside = radius > ring
+        except UnsupportedFootprintError:
+            if not local_control:
+                raise
+            joined, ring = _join_local_control(
+                frame, root, mapping[receiver[offset:]], altered, shifted
+            )
+            if contacts is not None:
+                contacts["local_control"] = 1
+                contacts["join_ring"] = ring
+            return joined
+        if shifted[~outside].any() or altered[radius >= ring - 1].any():
             raise UnsupportedFootprintError("Refinement changes drainage beyond the stable rings")
         root[outside] = frame.links[outside]
         if contacts is not None:
@@ -735,7 +795,7 @@ def _compare(
         difference = abs(actual.forward_m3s - expected.forward_m3s) + abs(
             actual.reverse_m3s - expected.reverse_m3s
         )
-        if difference > _discharge_allowance_m3s(expected.forward_m3s, limit):
+        if difference > discharge_allowance_m3s(expected.forward_m3s, limit):
             failures.add("section_discharge")
     return result
 
@@ -813,7 +873,6 @@ def review_inland(
     boundary_count = len(tiles)
     thresholds = store.meta.get("river_q_m3s", {})
     graded = split is None and bool(thresholds)
-    floor = REGIME_ACTIVE_DISCHARGE_M3S if graded else 0.0
 
     def register(crop: Box) -> None:
         for tile in _interior_tiles(box, split, crop):
@@ -953,9 +1012,7 @@ def review_inland(
     if not np.allclose(root.flow, frame.flow, atol=1e-10, rtol=1e-10):
         raise ValueError("Cannot reconstruct dry source runoff")
     trace_by_tier = {"truth": root}
-    prior_crossings = (
-        _river_crossings(root, frame.links, seams, box, thresholds["truth"]) if graded else []
-    )
+    prior_crossings = _river_crossings(root, frame.links, seams, box, 0.0) if graded else []
     prior_links = frame.links
     reference, _ = _monthly_trace(
         frame, root, frame.links, monthly, external, north, height, crossings=tuple(prior_crossings)
@@ -967,6 +1024,8 @@ def review_inland(
     cover = (border, border, border + rows, border + cols)
     for index, candidate in enumerate(candidates, 1):
         tier = TIERS[index]
+        parent_name = TIERS[index - 1]
+        floor = float(thresholds[tier]) if graded else 0.0
         limits = _source_limits(tier)
         factor = factors[index]
         ratio = factor // factors[index - 1]
@@ -1023,6 +1082,7 @@ def review_inland(
             levels=solution.filled_m,
             contacts=contacts,
             fixed_water=fixed_water,
+            local_control=graded,
         )
         grids: tuple[NativeGrid, ...] = (frame.grid, NativeGrid(0, 0, grid.shape, scale))
         if transition and index >= 2:
@@ -1052,23 +1112,18 @@ def review_inland(
             failures.add("ancestor_rejected")
         if solution.lakes.any():
             failures.add("new_lake")
-        check_inlets = missed_contacts if split is None else missed_inlets
-        missed = check_inlets(links, grids, frame.inlets, frame.links[frame.inlets])
         if graded:
-            missed = [
-                slot for slot in missed if frame.flow[frame.inlets[slot]] >= thresholds["truth"]
-            ]
+            missed = _missed_tile_inlets(frame, root, trace, thresholds["truth"], boundary_count)
+        else:
+            check_inlets = missed_contacts if split is None else missed_inlets
+            missed = check_inlets(links, grids, frame.inlets, frame.links[frame.inlets])
         if missed:
             failures.add("missed_inlet")
         matched = []
         if not solution.lakes.any() and len(seasons) == index:
-            parent_name = TIERS[index - 1]
             crossings = []
             if graded:
-                minimum = thresholds[parent_name] * (1 - SMALL_RIVER_LIMIT)
-                if index < len(candidates):
-                    minimum = min(minimum, thresholds[tier])
-                crossings = _river_crossings(trace, links, seams, box, minimum)
+                crossings = _river_crossings(trace, links, seams, box, 0.0)
             season, active = _monthly_trace(
                 frame, trace, links, monthly, external, north, height, crossings=tuple(crossings)
             )
@@ -1082,11 +1137,17 @@ def review_inland(
                     crossings,
                     thresholds[parent_name],
                     failures,
+                    floor=floor,
                 )
                 prior_links, prior_crossings = links, crossings
             season["comparisons"] = {
                 name: _seasonal_changes(
-                    season, prior, failures, limits[name], floor=floor * (index - TIERS.index(name))
+                    season,
+                    prior,
+                    failures if not graded or name == parent_name else set(),
+                    limits[name],
+                    floor=floor,
+                    aggregate_lakes=graded,
                 )
                 for name, prior in seasons.items()
             }
@@ -1099,19 +1160,25 @@ def review_inland(
             total = float(trace.flow[exits].sum())
             expected = float(root.flow[exits].sum())
             discharge[key] = {"reference_m3s": expected, "candidate_m3s": total}
-            if int(key) < 0 and not np.isclose(
-                total, expected, atol=index * floor + 1e-10, rtol=1e-10
+            if (
+                not graded
+                and int(key) < 0
+                and not np.isclose(total, expected, atol=1e-10, rtol=1e-10)
             ):
                 failures.add("lake_inflow_changed")
             for name, prior in trace_by_tier.items():
+                if graded and name != parent_name:
+                    continue
                 reference_flow = float(prior.flow[exits].sum())
                 allowed = (
                     limits[name] * reference_flow
                     if int(key) < 0
-                    else _discharge_allowance_m3s(reference_flow, limits[name])
+                    else discharge_allowance_m3s(reference_flow, limits[name])
                 )
-                if abs(total - reference_flow) > max(allowed, floor * (index - TIERS.index(name))):
+                if abs(total - reference_flow) > max(allowed, floor):
                     failures.add("outlet_discharge")
+                    if graded and int(key) < 0:
+                        failures.add("lake_inflow_changed")
         if contacts["blocked_entries"] and not graded:
             failures.add("blocked_entry")
         tree = confluences(links, frame.inlets, frame.flow[frame.inlets])
@@ -1132,10 +1199,10 @@ def review_inland(
             name: _compare(
                 trace,
                 prior,
-                failures,
+                failures if not graded or name == parent_name else set(),
                 limits[name],
                 active_count=checked_count,
-                floor=floor * (index - TIERS.index(name)),
+                floor=floor,
             )
             for name, prior in trace_by_tier.items()
         }
@@ -1146,11 +1213,12 @@ def review_inland(
             sum(
                 1 << (len(trace.gauges) + tile)
                 for tile, item in enumerate(group)
+                if not graded or name == parent_name
                 if tile < checked_count
                 or (not graded and (not planning or reserve_banks) and tiles[tile] in _prepare)
                 if item["inherited"]["changed_m3s"]
                 > max(
-                    floor * (index - TIERS.index(name)),
+                    floor,
                     limits[name] * item["inherited"]["original_m3s"],
                 )
             )

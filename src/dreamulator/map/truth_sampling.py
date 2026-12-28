@@ -18,7 +18,7 @@ import numpy as np
 from .models import sanitize_nonfinite
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .terrain_truth import TruthRaster
 
 RESAMPLER_VERSION = "voronoi-area-weight-v1"
@@ -79,13 +79,13 @@ class CoastReport:
         }
 
 
-def _cell_xyz(mesh: CVTMesh) -> np.ndarray:
+def _cell_xyz(mesh: SurfaceGrid) -> np.ndarray:
     xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
     return np.asarray(xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12))
 
 
 def sample_truth_to_mesh(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     truth: TruthRaster,
     *,
     sea_level_m: float,
@@ -141,7 +141,7 @@ def sample_truth_to_mesh(
     )
 
 
-def truth_mesh_sha256(mesh: CVTMesh) -> str:
+def truth_mesh_sha256(mesh: SurfaceGrid) -> str:
     """Hash the elevation/relief/peak columns the truth derivation changed."""
     digest = hashlib.sha256()
     for values in (
@@ -157,7 +157,7 @@ def truth_mesh_sha256(mesh: CVTMesh) -> str:
 
 
 def apply_truth_stats(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     stats: TruthMeshStats,
     *,
     sea_level_m: float = 0.0,
@@ -188,7 +188,7 @@ def apply_truth_stats(
 
 
 def coast_report(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     stats: TruthMeshStats,
     *,
     previous_land: np.ndarray,

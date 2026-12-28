@@ -1,0 +1,125 @@
+"""Independent cubed-sphere solver sites for rapid material tectonics."""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from .cube_grid import FRAMES, direction, to_engine_xyz
+from .cube_hydrology import components, geometry, halo
+from .models import CubeWorkGrid, VoronoiCell
+from .pipeline_types import TerrainPipelineConfig, xyz_to_lonlat
+
+WORK_FACE_SIZE = 192
+
+
+def _corners(size: int) -> tuple[list[list[float]], list[list[int]]]:
+    col, row = np.meshgrid(np.arange(size + 1), np.arange(size + 1))
+    keys = np.concatenate(
+        [
+            (
+                size * normal
+                + (2 * col[..., None] - size) * right
+                + (2 * row[..., None] - size) * down
+            ).reshape(-1, 3)
+            for normal, right, down in FRAMES
+        ]
+    )
+    _, indices, inverse = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+    ids = inverse.reshape(6, size + 1, size + 1)
+    regions = np.stack(
+        [ids[:, :-1, :-1], ids[:, :-1, 1:], ids[:, 1:, 1:], ids[:, 1:, :-1]], axis=-1
+    )
+    vertices = np.concatenate(
+        [direction(face, col / size, row / size).reshape(-1, 3) for face in range(6)]
+    )
+    return to_engine_xyz(vertices[indices]).tolist(), regions.reshape(-1, 4).tolist()
+
+
+def material_grid(config: TerrainPipelineConfig, size: int = WORK_FACE_SIZE) -> CubeWorkGrid:
+    """Share physical cell state with other solvers, not their site placement or topology."""
+    if size < 2:
+        raise ValueError("Material grid needs at least two cells per face edge")
+    areas, points = geometry(size, config.radius_km)
+    points = to_engine_xyz(points)
+    lon, lat = xyz_to_lonlat(*points.T)
+    padded = halo(size)
+    neighbours = np.stack(
+        [padded[:, 1:-1, :-2], padded[:, 1:-1, 2:], padded[:, :-2, 1:-1], padded[:, 2:, 1:-1]],
+        axis=-1,
+    ).reshape(-1, 4)
+    vertices, regions = _corners(size)
+    records = zip(
+        points.tolist(),
+        np.asarray(lon).tolist(),
+        np.asarray(lat).tolist(),
+        np.tile(areas.ravel(), 6).tolist(),
+        neighbours.tolist(),
+        strict=True,
+    )
+    cells = [
+        VoronoiCell(
+            id=index, lon=lng, lat=phi, x=first, y=north, z=last, area_km2=area, neighbors=adjacent
+        )
+        for index, ((first, north, last), lng, phi, area, adjacent) in enumerate(records)
+    ]
+    return CubeWorkGrid(
+        seed=config.seed,
+        num_cells=len(cells),
+        face_size=size,
+        cells=cells,
+        vertices=vertices,
+        regions=regions,
+    )
+
+
+def coast_distance(
+    mesh: CubeWorkGrid, ocean: np.ndarray, radius_km: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Measure from shared coastal edge midpoints, not four-connected grid paths."""
+    neighbours = np.asarray([cell.neighbors for cell in mesh.cells])
+    land, column = np.nonzero(~ocean[:, None] & ocean[neighbours])
+    sea = neighbours[land, column]
+    distance = np.full(len(ocean), np.inf)
+    source = np.full(len(ocean), -1, dtype=np.int64)
+    if len(land):
+        middle = mesh.cell_xyz[land] + mesh.cell_xyz[sea]
+        middle /= np.linalg.norm(middle, axis=1, keepdims=True)
+        chord, nearest = cKDTree(middle).query(mesh.cell_xyz[ocean])
+        distance[ocean] = 2 * radius_km * np.arcsin(np.minimum(1, chord / 2))
+        source[ocean] = land[nearest]
+    return distance, source, np.unique(sea)
+
+
+def shelf_widths(
+    mesh: CubeWorkGrid,
+    config: TerrainPipelineConfig,
+    ocean: np.ndarray,
+    distance: np.ndarray,
+    source: np.ndarray,
+    area: np.ndarray,
+    margin: np.ndarray,
+    coast: np.ndarray,
+    sampled: np.ndarray,
+) -> np.ndarray:
+    """Limit the sediment apron by island size, keeping connected drowned crust local."""
+    size = mesh.face_size
+    labels, sizes = components(
+        (~ocean).reshape(6, size, size), area[: size**2].reshape(size, size), True
+    )
+    radius = np.sqrt(sizes[labels.ravel()[coast]] / np.pi)
+    length = config.shelf_width_km / config.radius_km
+    if length > 0:
+        kernel = cKDTree(mesh.cell_xyz[coast])
+        spread = kernel.sparse_distance_matrix(kernel, 2 * length, output_type="coo_matrix").tocsr()
+        spread.data = np.exp(-2 * (spread.data / length) ** 2)
+        sampled = (spread @ sampled) / spread.sum(axis=1).A1
+    width = np.zeros_like(distance)
+    width[coast] = np.minimum(sampled, radius)
+    width[ocean] = width[source[ocean]]
+    if margin.any():
+        width[margin] = np.maximum(width[margin], distance[margin] + np.sqrt(area[margin] / np.pi))
+        exterior = ocean & ~margin
+        to_margin, _, _ = coast_distance(mesh, exterior, config.radius_km)
+        width[exterior] = np.maximum(width[exterior], distance[exterior] - to_margin[exterior])
+    return width

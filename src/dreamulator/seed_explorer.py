@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 
-def _count_continents(mesh: CVTMesh, sea_level: float) -> int:
+def _count_continents(mesh: SurfaceGrid, sea_level: float) -> int:
     """Number of connected components of land cells over the cell adjacency.
 
     Mirrors the index-based adjacency built in ``seed_discovery._adjacency``;
@@ -54,7 +54,7 @@ def _count_continents(mesh: CVTMesh, sea_level: float) -> int:
     return components
 
 
-def compute_seed_stats(mesh: CVTMesh, sea_level: float = 0.0) -> dict[str, Any]:
+def compute_seed_stats(mesh: SurfaceGrid, sea_level: float = 0.0) -> dict[str, Any]:
     """Compute a compact terrain-comparison stat block for a generated mesh.
 
     The land/ocean definition follows the climate engine's convention
@@ -83,7 +83,7 @@ def compute_seed_stats(mesh: CVTMesh, sea_level: float = 0.0) -> dict[str, Any]:
 
 
 def render_seed_thumbnail(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     width: int,
     height: int,
     sea_level: float = 0.0,

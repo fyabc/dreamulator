@@ -27,7 +27,7 @@ import numpy as np
 from .distance import geodesic_bfs_with_source
 
 if TYPE_CHECKING:
-    from .models import CVTMesh, TectonicPlate
+    from .models import SurfaceGrid, TectonicPlate
     from .pipeline_types import TerrainPipelineConfig
 
 logger = logging.getLogger(__name__)
@@ -119,7 +119,7 @@ def compute_boundary_normal(
 
 
 def find_boundary_cells(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
 ) -> list[tuple[int, int, str, str]]:
     """Find all cell pairs that straddle a plate boundary.
@@ -187,7 +187,7 @@ def classify_boundary(
 # ---------------------------------------------------------------------------
 
 
-def _cluster_cells(mesh: CVTMesh, cell_set: set[int]) -> list[list[int]]:
+def _cluster_cells(mesh: SurfaceGrid, cell_set: set[int]) -> list[list[int]]:
     """Cluster a set of cells into connected components via mesh adjacency."""
     segments: list[list[int]] = []
     unvisited = set(cell_set)
@@ -207,7 +207,7 @@ def _cluster_cells(mesh: CVTMesh, cell_set: set[int]) -> list[list[int]]:
 
 
 def _segment_normal_and_centroid(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     segment: list[int],
     pb: str,
     cell_plate_map: dict[int, str],
@@ -237,7 +237,7 @@ def _segment_normal_and_centroid(
 
 
 def _assign_segment_type(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     segment: list[int],
     plate_a: TectonicPlate,
     plate_b: TectonicPlate,
@@ -280,7 +280,7 @@ _MIN_SUBSEGMENT_CELLS = 8
 
 
 def _classify_boundary_segments(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     boundary_edges: list[tuple[int, int, str, str]],
     plate_map: dict[str, TectonicPlate],
     cell_plate_map: dict[int, str],
@@ -398,7 +398,7 @@ def _classify_boundary_segments(
     return boundary_cell_ids, cell_result
 
 
-def _ordered_boundary_cells(mesh: CVTMesh, cells: set[int]) -> list[int]:
+def _ordered_boundary_cells(mesh: SurfaceGrid, cells: set[int]) -> list[int]:
     """Order a one-cell-wide boundary row into a path (best effort)."""
     if not cells:
         return []
@@ -424,7 +424,7 @@ def _ordered_boundary_cells(mesh: CVTMesh, cells: set[int]) -> list[int]:
 
 
 def _split_convergent_into_arcs(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cells: set[int],
     cell_result: dict[int, tuple[str, float, float]],
     *,
@@ -471,7 +471,7 @@ def _split_convergent_into_arcs(
 
 
 def compute_boundary_distance(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     boundary_cell_ids: set[int],
     radius_km: float,
 ) -> None:
@@ -523,7 +523,7 @@ def compute_boundary_distance(
 
 
 def _propagate_boundary_type(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     boundary_cell_ids: set[int],
     config: TerrainPipelineConfig,
     fields: dict[str, np.ndarray] | None = None,
@@ -581,7 +581,7 @@ def _propagate_boundary_type(
 # ---------------------------------------------------------------------------
 
 
-def ridge_source_ids(mesh: CVTMesh, config: TerrainPipelineConfig) -> list[int]:
+def ridge_source_ids(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> list[int]:
     """The influence zone of a continuous spreading axis is not itself newborn crust."""
     from .plate_generator import uses_material_plates
 
@@ -596,7 +596,7 @@ def ridge_source_ids(mesh: CVTMesh, config: TerrainPipelineConfig) -> list[int]:
 
 
 def _assign_quick_history(
-    mesh: CVTMesh, config: TerrainPipelineConfig, fields: dict[str, np.ndarray] | None = None
+    mesh: SurfaceGrid, config: TerrainPipelineConfig, fields: dict[str, np.ndarray] | None = None
 ) -> None:
     """Fill the P3 quick-history fields from present ridges and boundary rates.
 
@@ -676,7 +676,7 @@ def _assign_quick_history(
 
 
 def detect_boundaries(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,

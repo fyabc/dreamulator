@@ -26,6 +26,7 @@ def _spl(
     k: float,
     m: float,
     px_m: float,
+    receiver_distance_m: np.ndarray | None = None,
 ) -> int:
     w = hf.shape[1]
     f = hf.reshape(-1)
@@ -40,9 +41,12 @@ def _spl(
         hr = f[r]
         if hr >= f[i]:
             continue
-        dy = i // w - r // w
-        dx = i % w - r % w
-        dist = px_m * np.sqrt(float(dy * dy + dx * dx))
+        if receiver_distance_m is None:
+            dy = i // w - r // w
+            dx = i % w - r % w
+            dist = px_m * np.sqrt(float(dy * dy + dx * dx))
+        else:
+            dist = receiver_distance_m[i]
         c = k * dt * q[i] ** m / dist
         f[i] = (f[i] + c * hr) / (1.0 + c)
         n += 1

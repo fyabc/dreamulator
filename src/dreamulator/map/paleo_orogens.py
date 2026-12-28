@@ -42,7 +42,7 @@ from dreamulator.map.orogen_profile import _PRO_SLOPE_DEG
 from dreamulator.map.paleo_sutures import polyline_geometry
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.map.paleo_sutures import AuthorSuture
 
 DECAY_MYR = 70.0
@@ -68,7 +68,7 @@ def collision_age_from_crest(
 
 
 def paleo_orogen_relief(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     sutures: list[AuthorSuture],
     active_crest_m: float,
     radius_km: float,

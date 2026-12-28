@@ -11,7 +11,7 @@ import numpy as np
 from .inland_review import TIERS, Box
 from .lake_review import LAKE_REVIEW
 from .water_snapshot import SCHEMA
-from .world_hydrology import CHANNEL_Q_M3S, OCEAN, _river_ids
+from .world_hydrology import OCEAN, _river_ids
 
 if TYPE_CHECKING:
     from .inland_pair import InlandPair
@@ -19,20 +19,20 @@ if TYPE_CHECKING:
 
 
 def _reaches(
-    links: np.ndarray, flow: np.ndarray, active: np.ndarray, minimum_m3s: float = CHANNEL_Q_M3S
+    links: np.ndarray,
+    mask: np.ndarray,
+    active: np.ndarray,
 ) -> tuple[np.ndarray, dict[int, list[int]]]:
-    channels = np.flatnonzero(flow >= minimum_m3s)
+    channels = np.flatnonzero(mask)
     downstream: TopologicalSorter[int] = TopologicalSorter()
     for source in channels:
         downstream.add(int(source))
         target = links[source]
-        if target >= 0 and flow[target] >= minimum_m3s:
+        if target >= 0 and mask[target]:
             downstream.add(int(source), int(target))
     order = np.fromiter(downstream.static_order(), dtype=np.int64)
     codes = np.zeros(len(links) + 1, dtype=np.int32)
-    _river_ids(
-        order, np.append(links, -1), codes, np.append(flow, 0.0), np.append(active, 0), minimum_m3s
-    )
+    _river_ids(order, np.append(links, -1), codes, np.append(mask, False), np.append(active, 0))
     upstream: dict[int, list[int]] = {}
     for source in channels:
         code, target_code = codes[source], codes[links[source]]
@@ -71,7 +71,7 @@ def _cut(
     lake = report["schema"] == LAKE_REVIEW
     wet = (product.receiver[area] < 0) & (coastal or lake)
     threshold = store.meta.get("river_q_m3s", {}).get(tier, store.meta["channel_q_m3s"])
-    codes, upstream = _reaches(links, np.where(wet, 0.0, flow), active, threshold)
+    codes, upstream = _reaches(links, ~wet & (flow >= threshold), active)
     codes[wet] = report["lake"]["code"] if lake else OCEAN
     selection = np.s_[start:stop, begin:end]
     local = codes.reshape(rows, cols)[selection]

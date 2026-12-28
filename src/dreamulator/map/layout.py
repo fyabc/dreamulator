@@ -25,6 +25,7 @@ LAYOUT_VERSION = 1
 ARTIFACTS: dict[str, str] = {
     "map_yaml": "map.yaml",
     "truth_tif": "terrain/truth.tif",
+    "truth_cube": "terrain/truth.cube.npy",
     "truth_json": "terrain/truth.json",
     "truth_png": "terrain/truth.png",
     "exchange_png": "terrain/exchange.png",
@@ -53,6 +54,7 @@ ARTIFACTS: dict[str, str] = {
 #: legacy gzip-JSON ``cvt_mesh.json``.
 LEGACY_ARTIFACTS: dict[str, tuple[str, ...]] = {
     "truth_tif": (),
+    "truth_cube": (),
     "truth_json": (),
     "exchange_png": ("elevation.png",),
     "mesh_combined": ("cvt_mesh.msgpack.gz", "cvt_mesh.json"),

@@ -8,6 +8,29 @@ from dreamulator.map.native_spline import parent_means, row_weights
 from dreamulator.map.native_valleys import candidates
 
 
+def test_cube_relief_repeats_on_overlap_and_preserves_parent_land_means() -> None:
+    from dreamulator.map.cube_refinement import aggregate, relief_waves
+    from dreamulator.map.native_landscape import _remove_checkerboard
+    from dreamulator.map.native_valleys import _perturb
+
+    pixels = np.arange(30 * 30).reshape(30, 30)
+    waves = relief_waves(71, 64, 5, pixels)
+    np.testing.assert_array_equal(waves[4:20], relief_waves(71, 64, 5, pixels[4:20]))
+    areas = 1 + pixels / 1000
+    sea = pixels < 130
+    base = pixels.astype(float)
+    _perturb(base, sea, areas, 5, waves)
+    assert not np.array_equal(base, pixels)
+    np.testing.assert_array_equal(base[sea], pixels[sea])
+    np.testing.assert_allclose(aggregate(base - pixels, areas, 5), 0, atol=1e-10)
+    pattern = (-1.0) ** np.indices(base.shape).sum(axis=0)
+    correction = _remove_checkerboard(pattern, ~sea)
+    assert not correction[sea].any()
+    for axis in (0, 1):
+        np.testing.assert_allclose(correction.sum(axis=axis), 0)
+    np.testing.assert_array_equal((pattern + correction)[8:-2, 2:-2], 0)
+
+
 def test_valley_samples_wrap_and_match_an_independent_crop() -> None:
     crossing = candidates((9, 14), np.array([11, -5]), 27, 64)
     np.testing.assert_array_equal(crossing, candidates((9, 14), np.array([11, 59]), 27, 64))

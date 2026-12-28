@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 
-def coast_distance_km(mesh: CVTMesh, sea_level_m: float = 0.0) -> np.ndarray:
+def coast_distance_km(mesh: SurfaceGrid, sea_level_m: float = 0.0) -> np.ndarray:
     """Shortest graph-path distance to an ocean cell, in kilometres.
 
     Ocean cells are ``water_class == "ocean"`` (or, for meshes without the
@@ -56,7 +56,7 @@ def coast_distance_km(mesh: CVTMesh, sea_level_m: float = 0.0) -> np.ndarray:
     return dist
 
 
-def mesh_radius_km(mesh: CVTMesh) -> float:
+def mesh_radius_km(mesh: SurfaceGrid) -> float:
     """Estimate the sphere radius from cell areas (fallback 6371 km)."""
     areas = np.asarray([cell.area_km2 for cell in mesh.cells], dtype=np.float64)
     total = float(np.nansum(areas))

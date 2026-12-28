@@ -415,6 +415,49 @@ dreamulator guard archive demo --limit 20
 设南北像素/方块数。像素间距保持各向同性（宽度/列数 == 高度/行数），y 跨度吸附到整像素。
 不传 `--span-km-y` 时为方形。`region pack` / `build` 与画布裁窗仍是方形产品。
 
+### 六面瓦片细化
+
+标准生成世界在构建地质时生成六面高程，每面为 2560 × 2560 像元。月气候就绪后，`region hydrology-build` 在同一网格计算全球水文并切换当前根版。
+若 `terrain/truth.json` 没有 `cube`，默认命令仍构建经纬度根版。显式加 `--cube` 可以从已有经纬度图另建六面版本，但不会切换当前根版，站点也不会自动读到该版的窗口。
+
+用 `--window` 依次给出纬度、经度和正方形窗宽（千米），程序按球面位置选取覆盖窗口和采样外围的完整瓦片。下例的坐标只是示例，请根据自己的世界选择内陆位置。
+
+```powershell
+$root = uv run dreamulator region hydrology-build myworld
+$pair = uv run dreamulator region hydrology-refine myworld --revision $root --tier 30m --window -1.77671448 -45 1.4
+if ($LASTEXITCODE -ne 0) { throw "No verified pair was produced." }
+uv run dreamulator region hydrology-export myworld --revision $root --pair $pair --tier 30m --lat -1.77671448 --lon -45 --span-km 1.4 --publish -o exports/river.json
+```
+
+已知地址时，可把 `--window` 换成 `--tile 4,8319,1097 --tile 4,0,1097`。三个整数依次表示深度、横坐标和纵坐标。深度 2、3、4 分别对应 720 米、90 米和 30 米档。可重复指定同档瓦片，地址取决于星球半径。程序自动补齐所需父块，不需要先算所有兄弟瓦片。
+
+默认在 720 米档使用谷网，也可选 `--terrain-720m spline`。90 米和 30 米档默认使用样条。安装 Terrain Diffusion 并准备好对应模型后，可以分档选择 `td`，在同一父面上增加细节。以下示例先验收 720 米档，再续建两档。请将 `--td` 的值替换为带独立 `.venv` 的模型仓库路径。
+
+```powershell
+$base = uv run dreamulator region hydrology-refine myworld --revision $root --tier 720m --window -1.77671448 -45 1.4
+if ($LASTEXITCODE -ne 0) { throw "No verified 720m pair was produced." }
+$fine = uv run dreamulator region hydrology-refine myworld --revision $root --parent $base --tier 30m --window -1.77671448 -45 1.4 --terrain-90m td --terrain-30m td --td C:\models\terrain-diffusion
+if ($LASTEXITCODE -ne 0) { throw "No verified fine pair was produced." }
+```
+
+`--tile` 和 `--window` 指定的是核心范围。程序在每档核心外自动补一圈共边或共角的过渡瓦片，让细节逐渐减弱，不把完整细化的地面直接接到粗格。例如，面内单块请求实际计算 1 块核心和 8 块过渡。父档先覆盖这 9 块，再补它自己的过渡带。地形和水文使用同一片过渡后的地面。清单中 `cores` 是核心，`tiles` 包含过渡带。
+
+用 `--parent` 追加瓦片或继续细化时，省略 `--terrain-720m` 和已有档的生成器选项。程序保留已有核心的地面，按新范围重算过渡带和水路，不允许中途更换同一档的生成器或水文模式。需要新算模型块时仍需模型环境。TD 可跨立方体面缝，但每个瓦片连同计算外围必须在同一个非极区模型纬带内，不能跨日界线。不满足条件时命令报错，不会改用样条。失败不改写原版。单档含过渡带最多处理 1,048,576 个子像元，导出窗口连同插值外围最多包含 262,144 个像元。
+
+**选择水文模式。** 默认的 `--water-mode strict` 核验父子河网与下游湖泊收支，核心或过渡带覆盖登记湖海或湖泊溢流入口时不发布。只为看地形或制图时，可以显式使用 `--water-mode display`。该模式沿用父层水体和水位，核对选区逐月进出水量，但不保证每条河流的去向、各湖收支或真实河床处处下坡。湖海边缘可能沿父格截断。快照的 `state` 为 `display`，查询和制图回执都标明 `strict_verified: false`。严格模式失败不会自动切换到展示模式。
+
+以下命令从已构建的六面世界直接生成两档 TD 细节并制图。请把模型路径和选区替换为本机实际值。若只想验通文件流程，省略两个 `td` 选项和 `--td` 路径即可使用样条。
+
+```powershell
+$pair = uv run dreamulator region hydrology-refine myworld --revision $root --tier 30m --window 27.0629 -43.7096 6 --water-mode display --terrain-90m td --terrain-30m td --td C:\models\terrain-diffusion
+if ($LASTEXITCODE -ne 0) { throw "No display pair was produced." }
+$sha = uv run dreamulator region hydrology-export myworld --revision $root --pair $pair --tier 30m --lat 27.0629 --lon -43.7096 --span-km 6 --publish -o exports/display.json
+if ($LASTEXITCODE -ne 0) { throw "No display window was produced." }
+uv run dreamulator region render exports/display.json --revision $root --sha256 $sha --style survey -o exports/display-sheet
+```
+
+排查验收失败时，给细化命令加 `--trial-output exports/cube-trial`，目录必须尚不存在。`trial.json` 记录覆盖范围、逐月水账残差和所选模式的检查结果。各档的 `depth-*.npz` 保存高程、填洼水位、流量和水路。`pixels` 是本档的全局像元编号，`receiver` 是同一文件内的下游数组下标。值为 −1 时，`outside_parent` 指向父级的外部像元；若两者都是 −1，展示版用 `receiving_body` 标识本地接收水体。试算不会发布联合版本，不能作为 `--pair` 制图、发布或查询。
+
 ### 从全球金字塔制图
 
 全球地形和河网只需生成一次。下面的 PowerShell 示例在空数据目录中创建一个类地世界。
@@ -446,9 +489,10 @@ uv run dreamulator region hydrology-query $file --revision $rev --sha256 $sha --
 是溢流量，`body.level_m` 是湖面高程。海洋的 `ocean_pixel_inflow_m3s` 是流入该海格的总量，
 可能包含多条水路，不能当作某一条河的流量。流量单位均为立方米每秒，高程单位为米。
 
-水文根层的原生行距在半径 6371 千米、宽 8192 像元的星球上约为 4.89 千米。
+**经纬度根版的局部细化。** 以下 `--box` 示例只适用于已有经纬度根版，不接续新建六面世界。请换成对应的世界名和根版号。新建世界请用[六面瓦片细化](#六面瓦片细化)。
+经纬度水文根层的原生行距在半径 6371 千米、宽 8192 像元的星球上约为 4.89 千米。
 `region hydrology-refine` 按根层像元选取矩形。`--box` 依次给出上、左、下、右边界，
-从左上角的零开始计数，不包含下边和右边。以下命令接续前面的示例，需要 Node.js 运行共享格网代码。
+从左上角的零开始计数，不包含下边和右边。以下命令需要 Node.js 运行共享格网代码。
 这个 30 米示例显式选择保均值样条作为 720 米起始地面，以便复现该窗口的水文结果。
 
 ```powershell
@@ -1283,8 +1327,9 @@ dreamulator init myworld --template earthlike --seed 20261220
 dreamulator build myworld --only geological
 ```
 
-完整构建可直接用 `dreamulator build myworld`。在默认模板下，`maps/planet_gaia/terrain/truth.tif`
-是 8192 × 4096 像元的全球高程。用同目录 `truth.json` 中的 `encoding` 解码：高程（米）等于
+完整构建可直接用 `dreamulator build myworld`。标准类地模板在 `maps/planet_gaia/terrain/truth.cube.npy`
+中保存六面高程，每面有 2560 × 2560 个像元。`truth.tif` 是 8192 × 4096 像元的经纬度投影。
+两者均用同目录 `truth.json` 中的 `encoding` 解码：高程（米）等于
 `offset_m + scale_m × 像元值`。`exchange.png` 是缩小的交换图，不是这张 8K 高程。
 `geology/tectonics.npz` 保存板块、地体、边界和短脊线位，`geology/terrain_sources.npz`
 保存冰前地面、冰厚和高程回采等原生网格数据。各自的同名 JSON 文件说明字段及校验信息。

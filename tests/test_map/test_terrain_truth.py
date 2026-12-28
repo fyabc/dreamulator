@@ -22,6 +22,7 @@ from dreamulator.map.terrain_truth import (
     ensure_truth_png,
     exchange_metres,
     materialize_truth,
+    read_cube_codes,
     read_truth,
 )
 from dreamulator.map.truth_sampling import apply_truth_stats, sample_truth_to_mesh
@@ -212,7 +213,10 @@ def test_pixel_vectors_use_the_engine_north_y_convention() -> None:
     assert np.allclose(_lonlat_to_xyz(lon, lat), expected)
 
 
-def test_materialized_truth_follows_geographic_latitude(tmp_path: Path) -> None:
+@pytest.mark.parametrize("cube_size", [None, 40])
+def test_materialized_truth_follows_geographic_latitude(
+    tmp_path: Path, cube_size: int | None
+) -> None:
     """A latitude ramp must stay north-up; a z-north frame would rotate it away."""
     cfg = TerrainPipelineConfig(num_nodes=400, seed=7)
     ramp = generate_cvt_mesh(cfg)
@@ -222,6 +226,7 @@ def test_materialized_truth_follows_geographic_latitude(tmp_path: Path) -> None:
     materialize_truth(
         ramp,
         tmp_path / "terrain",
+        cube_size=cube_size,
         planet_id="p",
         sea_level_m=0.0,
         radius_km=6371.0,
@@ -236,6 +241,14 @@ def test_materialized_truth_follows_geographic_latitude(tmp_path: Path) -> None:
     metres = truth.metres()
     assert metres[:8].mean() > 800.0
     assert metres[-8:].mean() < -800.0
+    if cube_size:
+        from dreamulator.map.cube_remap import back_project
+
+        codes = read_cube_codes(tmp_path, truth.meta)
+        assert codes.shape == (6, cube_size, cube_size) and not codes.flags.writeable
+        assert truth.metres(codes[4]).mean() > 800
+        assert truth.metres(codes[5]).mean() < -800
+        np.testing.assert_array_equal(truth.values, np.rint(back_project(codes, truth.height)))
 
 
 def test_area_mean_downsample_preserves_a_constant_field() -> None:

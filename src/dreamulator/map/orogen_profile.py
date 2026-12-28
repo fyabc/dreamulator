@@ -23,7 +23,7 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.map.orogen_contract import OrogenContract
 
 # Airy: km of crustal thickening per km of elevation, ρm / (ρm − ρc) with
@@ -150,7 +150,7 @@ def _smooth_retained(
 
 
 def orogen_relief(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     contract: OrogenContract,
     radius_km: float,
     gravity_m_s2: float,

@@ -277,7 +277,11 @@ class GeologicalEngine(BaseEngine):
                     f"maps/{planet_id}/geology/terrain_sources.{ext}" for ext in ("json", "npz")
                 )
         if result.output_dir and "truth" in result.stages_completed:
+            from dreamulator.map.terrain_truth import native_face_pixels
+
             output_files.extend(f"maps/{planet_id}/terrain/truth.{ext}" for ext in ("json", "tif"))
+            if native_face_pixels(config.truth_width, config.truth_height):
+                output_files.append(f"maps/{planet_id}/terrain/truth.cube.npy")
         return EngineResult(
             engine_name=self.name,
             success=True,
@@ -343,6 +347,13 @@ class GeologicalEngine(BaseEngine):
             required.extend(["island_catalog_json", "terrain_sources_json", "terrain_sources_npz"])
         if config.truth_enabled and config.num_nodes >= config.truth_min_nodes:
             required.extend(["truth_json", "truth_tif"])
+            truth_meta = layout.read_path("truth_json")
+            if truth_meta is not None:
+                try:
+                    if "cube" in json.loads(truth_meta.read_bytes()):
+                        required.append("truth_cube")
+                except (OSError, ValueError, TypeError):
+                    return False
         return find_mesh_file(root) is not None and all(
             layout.read_path(key) is not None for key in required
         )

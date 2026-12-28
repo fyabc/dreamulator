@@ -17,11 +17,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 
 def geodesic_bfs(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     seeds: Iterable[int],
     radius_km: float,
     *,
@@ -70,7 +70,7 @@ def geodesic_bfs(
 
 
 def geodesic_bfs_with_source(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     seeds: Iterable[int],
     radius_km: float,
     *,

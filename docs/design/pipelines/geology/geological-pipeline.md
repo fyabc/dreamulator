@@ -1,7 +1,8 @@
 # 行星地形生成管线技术参考
 
-地质引擎根据世界输入建立模拟网格、板块、地表和冰盖。启用全球高程真值的生成世界以
-`terrain/truth.tif` 为发布高程依据；它不是从前端颜色或显示瓦片反推的地面。操作见[地图工作流](../../../usage/map-workflow.md)。
+地质引擎根据世界输入建立模拟网格、板块、地表和冰盖。标准生成世界在等角立方球的六个面上直接采样地质场，
+以 `terrain/truth.cube.npy` 为全球地面。`terrain/truth.tif` 是供气候、网格回采和显示使用的经纬度投影。
+没有 `cube` 记录的经纬度版本仍以 TIFF 为准。操作见[地图工作流](../../../usage/map-workflow.md)。
 
 ## 1. 架构总览
 
@@ -9,12 +10,13 @@
 
 | 输入 | 构造来源 | 后续处理 |
 | --- | --- | --- |
-| 无地理锚定、至少四块板块的 `material` 快速世界 | [连续构造地貌](tectonic-landforms.md)分别求出板块与地体归属。 | 网格负责地表过程，高程栅格还能解析格内的有限构造剖面。 |
+| 无地理锚定、至少四块板块的 `material` 快速世界 | [连续构造地貌](tectonic-landforms.md)分别求出板块与地体归属。 | 标准自动构建先用独立六面工作网格求地表，再向气候模拟网格投影。 |
 | 地理锚定、正向演化或网格板块算法 | [网格构造](grid-tectonics.md)使用格邻接、相对运动和可用的历史记录。 | 第 7 节说明网格地形合成与参数。 |
 | 外部高程 | [地图导入](../map/map-system.md)保留高程来源。 | 导入不运行随机构造地貌生成器。由高程推断板块是[独立流程](../map/plate-inference.md)。 |
 
-`earthlike` 模板使用快速模式 `quick`，默认按 `cortial2019` 剖分 20 万格。创建时可显式选择 `material`，联合生成板块和陆壳分布。浏览器跳过最终的全球高程真值导出，但 `material` 仍按真值网格的像素尺度解析接触线。
-连续几何不沿 CVT 格边存储，但地表计算仍使用网格。具体依赖见[网格解耦提案](../../proposals/geology/terrain-grid-independence.md)。
+`earthlike` 模板使用快速模式 `quick`，默认按 `cortial2019` 剖分 20 万格。创建时可显式选择 `material`，联合生成板块和陆壳分布。
+`material` 的独立地表路径要求自动生成高程、使用 `cortial2019_asymmetric`、启用标准六面高程并完整执行地质阶段。
+非标准尺寸、部分阶段和指定构造快照不经过这条路径。其他模式的范围见[网格解耦提案](../../proposals/geology/terrain-grid-independence.md)。
 
 需要查找细节时，可直接阅读[执行顺序](#2-执行顺序)、[网格生成](#3-cvt-网格生成)、[地形合成](#7-地形合成)、
 [海平面与冰盖](#8-海平面与水系统)、[湖盆](#9-封闭盆地湖泊)和[导出](#10-导出与可视化)。
@@ -27,7 +29,7 @@
 
 | 阶段 | 计算和产物 |
 |---|---|
-| 1/7 `mesh` | `generate_cvt_mesh` 建立网格，地理锚定路径还会采样栅格偏置。 |
+| 1/7 `mesh` | 独立路径用 `material_grid` 建立六面工作网格。其他路径用 `generate_cvt_mesh` 建立模拟网格，地理锚定路径还会采样栅格偏置。 |
 | 2/7 `plates` | `generate_plate_state` 生成板块、地壳和运动参数。连续路径还保留独立的地体来源。 |
 | 3/7 `tectonics` | 管线按构造模式取得当前快照和可用的构造历史。 |
 | 4/7 `boundaries` | `detect_boundaries` 计算网格边界属性。连续路径另行登记接触段和扩张轴错列。 |
@@ -37,8 +39,14 @@
 
 选中冰盖或导出时，管线在冰盖计算前调用 `mark_closed_basin_lakes`，把与全球海洋不连通的低于海平面盆地标为湖泊（§9）。
 对于完成地形和冰盖计算且指定输出目录的生成世界，若 `truth_enabled` 开启且格数达到 `truth_min_nodes`，
-管线在导出前运行 `truth` 子阶段。它生成高程 TIFF，按面积回采网格并生成交换图。导入高程不走这条生成路径。
+管线在导出前运行 `truth` 子阶段。标准尺寸先生成六面地面，再投影为经纬度 TIFF，按面积回采并生成交换图。
+在独立路径中，`simulation_grid` 这一步才建立球面质心沃罗诺伊网格（CVT）。改动其格数、扰动或松弛次数不改变地面，
+但会改变供下游使用的采样。导入高程不走这条生成路径。
 未生成高分辨率地面的世界直接从网格生成交换图。第 8 节的海平面与水系统横跨这些阶段。
+
+从 Python 调用 `run_terrain_pipeline(config, output_dir, root_only=True)` 可以在独立目录生成地面和来源档案，
+不受模拟格数门槛限制。此模式不生成或读取 CVT，也不写 `map.yaml`，不能直接当作已完成气候和水文的世界。
+若输出目录已有世界地图清单或配置不符合独立路径，调用会报错。
 
 **增量缓存**（`terrain_cache.py`）：每个阶段的输入做内容指纹（config 字段 + 阶段
 schema 版本 + 上游阶段指纹 + geography 哈希，`build_stage_fingerprint`），指纹命中则
@@ -407,9 +415,9 @@ depth_m = min(ocean_max_age_depth_m, ocean_ridge_depth_m + ocean_subsidence_coef
    1 − 水覆盖率，保证设定文档与生成地形不脱节）。
 2. **内部低地** `_apply_interior_lowlands`（见 §7.3）：按所选隆起区计算测地距离，
    大陆内部按 `depth × smoothstep(d/scale)` 下压。
-3. **坡面扩散** `_apply_hillslope_diffusion`（`mesh_surface_process.py`）：在 CVT 网格上做
-   一次隐式有限体积线性扩散，松弛网格尺度的尖峰。相邻格通过共享 Voronoi 边交换体积，
-   隐式 backward-Euler 一次稀疏求解（200k 网格约 6 秒），海域固定在海平面作为基准面。
+3. **坡面扩散** `_apply_hillslope_diffusion`（`mesh_surface_process.py`）在地质工作网格上做
+   一次隐式有限体积线性扩散，松弛网格尺度的尖峰。相邻格通过共享边交换体积，
+   后向欧拉法通过一次稀疏求解更新高程，海域固定在海平面作为基准面。
    有效扩散系数在网格尺度上标定：地球重力、20 Myr 历史窗口下取 50 m²/yr，衰减 200 km 以下
    的粗糙度而保留 300 km 以上的山带；系数随地表重力缩放。时间取世界声明的构造历史
    （quick 用 `initial_boundary_age_my`，evolving 用模拟时长）；未声明历史的世界不改变地形。
@@ -421,11 +429,10 @@ depth_m = min(ocean_max_age_depth_m, ocean_ridge_depth_m + ocean_subsidence_coef
    留作湖。这样宽阔构造低地不会变成一个巨型内流海。填充量计入 `sediment_thickness_m`。
 5. **岛弧** `_apply_island_arcs`：只在 `island_catalog_enabled` 关闭时运行（岛弧高度加隆起调制）；缺省由岛屿目录
    给出岛弧（见地形合成第 3 步）。
-6. **大陆架** `_apply_continental_shelf`：陆架铺在与海岸相连的淹没大陆地壳上，宽度是海岸线到陆洋边界的
-   距离（`_shelf_profile`）；地壳划分没有拉薄陆缘这一档，所以每段海岸另按陆缘类型补一条淹没陆缘带（被动 88 km、
-   主动 31 km，Harris et al. 2014；离汇聚或转换边界不足 `boundary_influence_km` 的海岸为主动），陆架取两者中
-   较远的一个；平台从岸边线性降到坡折深度 `shelf_break_depth_m`，坡折以外按约 4° 的陆坡降到
-   原有海底；距离从海陆 Voronoi 边量起，每格取剖面在本格范围内的平均。`shelf_width_km <= 0` 关闭此步。
+6. **大陆架** `_apply_continental_shelf` 根据连岸的淹没陆壳和陆缘类型确定宽度。活动陆缘的平均宽度取
+   `shelf_width_km` 的 45%，其他陆缘取全宽。六面工作网格采用[局部陆架宽度](tectonic-landforms.md#区域地貌)，
+   其他网格按海岸来源取淹没范围和采样宽度中的较大值。平台从岸边线性降到坡折深度 `shelf_break_depth_m`，
+   坡折以外沿约 4° 的陆坡降到原有海底。每格取剖面在本格范围内的平均。`shelf_width_km <= 0` 关闭此步。
    坡面扩散跨境输出的体积按岸段聚合，作为沉积供给抬升陆架平台：沉积楔在岸边最厚、到坡折减为零，
    因此坡折不产生台阶；每段陆架最多填到 80% 的容纳空间，其余按深海越层处理，计入
    `sediment_thickness_m`。物理依据见
@@ -477,7 +484,8 @@ depth_m = min(ocean_max_age_depth_m, ocean_ridge_depth_m + ocean_subsidence_coef
 完整导出还在 `geology/terrain_sources.npz` 保存精简的原生格数据。文件包括冰前地面、冰厚、含冰地面、
 沉积厚度及各类构造在格内的贡献。运行 `truth` 后，`writeback_m` 和 `writeback_water_fraction` 分别给出
 回采高程与水面比例。`terrain_sources.json` 的 `source` 分别记录高程像元和构造文件的 SHA-256。
-这两份档案按网格序号关联；原生格数据不是独立的 8K 冰厚图或水文图。
+地表来源以 `source.grid` 标识工作网格，构造档案以 `cell_grid` 标识格点样本。两者不同时不能按格号关联。
+原生格数据不是独立的 8K 冰厚图或水文图。
 
 常规管线可通过 `run_terrain_pipeline(..., source_fields=...)` 按需导出原地质阶段的数值来源。
 该选项保留有效的网格、板块、构造与边界缓存，重新计算地形以记录实际阶段值。
@@ -487,7 +495,7 @@ depth_m = min(ocean_max_age_depth_m, ocean_ridge_depth_m + ocean_subsidence_coef
 `shelf_coast_drowned_width_m` 保存与岸相连的淹没陆壳所给出的几何范围，
 `shelf_coast_type_width_m` 保存当前陆缘类型采用的观测平均宽度，
 `shelf_coast_type_active_mask` 保存该岸格的活动陆缘分类。
-三者沿用 `shelf_coast_cell_id` 的来源对应，实际宽度取几何范围与类型平均值中较大的一个。
+三者沿用 `shelf_coast_cell_id` 的来源对应。复算剖面应读取每个接收格的 `shelf_coast_width_m`，不能用类型均值代替。
 侧记文件的 `basis` 说明各项依据；类型平均值描述全球观测尺度，局部宽度由相应地质或作者来源补充。
 `coastal_plain_blend_fraction` 保存原平原算子的实际混合系数，未参与混合的格子为 1。
 这些字段由该次合成的原参数和随机实现取得，来源捕获保持正常数值路径和随机数消耗。
@@ -496,7 +504,7 @@ depth_m = min(ocean_max_age_depth_m, ocean_ridge_depth_m + ocean_subsidence_coef
 来源数组在捕获时复制并冻结，消费时校验文件哈希及所用地形指纹。
 匹配指纹的缓存重放保留来源档案，地形来源改变后使旧档案失效。
 这些数组保存现有计算的信息，解析几何精度仍由原网格及地物来源决定。
-主体构造演化和地形合成使用同一原生 CVT 网格；200k 格对应约 50 km 的信息尺度。
+独立路径的地表来源按六面工作格排列。网格构造路径使用模拟格，地球半径下 20 万格的典型间距约为 50 千米。
 山带解析剖面、挠曲曲线和岛屿目录可在亚格子位置求值，来源捕获保存这些已有信息。
 连续查询的取样间距与构造几何的原始精度分别记录。
 
@@ -522,7 +530,7 @@ depth_m = min(ocean_max_age_depth_m, ocean_ridge_depth_m + ocean_subsidence_coef
 `shelf_source.ShelfEnvelopeDifferenceSource` 按前陆架地表的海面交线计算连续岸距，
 查询原宽度与调制场，将陆架—陆坡剖面与实际背景组成较浅表面包络。
 它返回冻结陆架端点差，后续平原、前弧、海底限深、海面与作者约束由消费入口另行组合。
-当前连续陆架采用显式研究入口，常规 200k 地形继续沿用已接受路径。
+该连续查询用于单独研究，常规地形使用第 7 节的陆架剖面。
 
 | 参数 | 默认值 | 范围 | 物理含义 |
 |------|--------|------|----------|
@@ -667,11 +675,9 @@ depth_m = min(ocean_max_age_depth_m, ocean_ridge_depth_m + ocean_subsidence_coef
 
 ## 9. 封闭盆地湖泊
 
-> 全球 200k 网格上不做汇流与河网：平均 cell 约 51 km，真实河谷（5–50 km 宽）全部是
-> 亚网格尺度，在这个分辨率上计算的流向与河道只是网格伪迹。渲染用的汇流、河流与湖泊
-> 在高分辨率画布链上计算，见 [canvas-chain.md](../map/canvas-chain.md)；画布链不读取
-> 网格上的任何水文字段。全球网格只保留下面两类湖泊标记，它们写入 `VoronoiCell.is_lake`，
-> 供气候、生态、文明与海陆划分读取。
+模拟网格上的 `VoronoiCell.is_lake` 保存供气候、生态、文明与海陆划分读取的湖泊标记。
+它不登记正式河道。全球制图读取[原生金字塔](../map/terrain-pyramid.md)的水文版本，
+独立画布的局部水文见[画布链](../map/canvas-chain.md)。
 
 ### 9.1 沉积填充留下的湖
 
@@ -703,13 +709,13 @@ cell 组成的封闭水体升级为 `water_class` 为 "ocean" 的类海水体（
 
 ## 10. 导出与可视化
 
-高程真值默认宽 8,192 列、高 4,096 行，`truth_min_nodes` 默认是 10 万格。计算网格和高程图的分辨率分别配置。
+标准六面地面每面为 2,560 × 2,560 个像元，经纬度投影为 8,192 列、4,096 行。`truth_min_nodes` 默认是 10 万格。
 生成真值时，管线把高程像元分给最近的网格站点，以像元纬度余弦加权统计均高、起伏和峰值。发布网格保存回采的高程，
 交换图按块聚合。真值只存高程；不能仅根据含冰地面推断冰厚，也不能把低于海平面的封闭盆地一律视为外海。
 
 | 需要的数据 | 读取位置与含义 |
 | --- | --- |
-| 高程和编码 | `terrain/truth.json` 解释高程文件的来源及编码。`terrain/exchange.png` 是交换图，不是细化成果。 |
+| 高程和编码 | `terrain/truth.json` 的 `cube` 记录六面投影、面宽和像元摘要。六面数组与经纬度 TIFF 共用线性编码，摘要分别核验。`terrain/exchange.png` 是交换图。 |
 | 构造来源 | 连续路径的 `geology/tectonics.npz` 和对应清单保存球面几何与接触来源，字段见[构造档案](tectonic-landforms.md#如何读取来源)。 |
 | 地表来源 | 捕获阶段来源时，`geology/terrain_sources.npz` 与清单记录地表阶段的贡献，供诊断与下游条件装配使用。 |
 | 网格和图层 | `mesh/cvt_mesh.msgpack.gz` 存储模拟网格；[地图系统](../map/map-system.md)负责图层、分支与兼容读取。 |
@@ -719,7 +725,8 @@ cell 组成的封闭水体升级为 `water_class` 为 "ocean" 的类海水体（
 
 ## 11. 数据模型
 
-`models.py` 中的 `VoronoiCell` 记录格子位置、面积、地壳与运动属性，`CVTMesh` 组织邻接与球面区域。
+`models.py` 中的 `VoronoiCell` 记录格子位置、面积、地壳与运动属性。`SurfaceGrid` 统一组织邻接与球面区域，
+`CubeWorkGrid` 和 `CVTMesh` 分别表示六面工作网格和模拟网格。
 `TectonicPlate` 和 `EulerPole` 记录板块与旋转，`MapMetadata` 描述地图。采样后的格号不是独立地体标识。
 文件职责与过期条件见[数据模型](../../data-model.md)，气候与后续层见[世界生成管线](../world-generation-pipeline.md)。
 

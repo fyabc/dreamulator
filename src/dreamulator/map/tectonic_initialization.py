@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .cvt_mesh import fibonacci_sphere
-from .models import CVTMesh, EulerPole, TectonicPlate
+from .models import EulerPole, SurfaceGrid, TectonicPlate
 from .pipeline_types import TerrainPipelineConfig, lonlat_to_xyz
 from .plate_drift import fit_plate_drift
 from .plate_fan import independent_directions, solve_plate_fan
 from .plate_generator import (
     _compound_nucleus_field,
     _convection_harmonics,
+    _local_nucleus_warp,
     _nucleus_frame,
     _plate_type_from_cells,
     coherent_poloidal_axis,
@@ -73,7 +74,7 @@ def continental_cores(config: TerrainPipelineConfig) -> ContinentalCores:
         farthest_jitter=config.continent_seed_jitter,
         sampling=policy,
     )
-    spread = max(0.0, config.continent_size_variety)
+    spread = 2 * max(0.0, config.continent_size_variety)
     sizes = np.exp(weights.uniform(-spread, spread, len(indices)))
     return ContinentalCores(probes[indices], target * sizes / sizes.sum(), target)
 
@@ -209,7 +210,7 @@ class InitialTectonics:
     def terrane_id(self) -> np.ndarray:
         return np.take(np.asarray(("", *self.atlas.sources.names)), self.owner)
 
-    def assign(self, mesh: CVTMesh) -> tuple[list[TectonicPlate], dict[int, str]]:
+    def assign(self, mesh: SurfaceGrid) -> tuple[list[TectonicPlate], dict[int, str]]:
         """Retain subcell plates in the continuous model even when no site samples them."""
         for cell, source in zip(mesh.cells, self.owner, strict=True):
             cell.crust_type = "continental" if source else "oceanic"
@@ -263,13 +264,34 @@ def _fit_motion(
     ).omega_rad_yr
 
 
+def _margin_preference(
+    config: TerrainPipelineConfig, vertices: np.ndarray, sources: CrustSources, budgets: np.ndarray
+) -> np.ndarray | None:
+    """Linearize squared-radius cost for a displacement relative to each parent radius."""
+    bands = (
+        (config.crust_nucleus_coast_meander, config.crust_nucleus_coast_meander_scale_km),
+        (config.crust_nucleus_edge_warp, config.crust_nucleus_edge_warp_scale_km),
+    )
+    if not any(strength > 0 for strength, _ in bands):
+        return None
+    rng = np.random.default_rng([config.seed, _CRUST_STREAM, 6])
+    shift = np.zeros(len(vertices))
+    for strength, length_km in bands:
+        shift += _local_nucleus_warp(
+            config.radius_km, vertices, 1.0, rng, strength, length_km / config.radius_km
+        )
+    return np.asarray(2 * shift[:, None] * np.sqrt(sources.seeds.shares * budgets[sources.groups]))
+
+
 def initialize_tectonics(config: TerrainPipelineConfig, xyz: np.ndarray) -> InitialTectonics:
     """Fit the continuous world before sampling plate and crust ownership independently."""
     outlines = propose_plates(config)
     cores = continental_cores(config)
-    sources = crust_sources(config, cores, core_budgets(config, cores))
+    budgets = core_budgets(config, cores)
+    sources = crust_sources(config, cores, budgets)
     fine = outlines.refine(CONTACT_SPACING_KM / config.radius_km)
-    envelope = assemble_terranes(fine, sources.seeds).envelope
+    preference = _margin_preference(config, fine.vertices, sources, budgets)
+    envelope = assemble_terranes(fine, sources.seeds, preference=preference).envelope
     atlas = place_crust(envelope, sources, config.radius_km)
     omega = _fit_motion(config, fine, atlas)
     codes = atlas.plates_at(xyz)

@@ -29,7 +29,7 @@ import type { SkyBackground, SkyCulture, SkyProgress, SkyQuery } from '../viewer
 import type { SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { GalaxyNeighborhood } from './client'
-import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite } from './terrainWater'
+import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
 import { readTerrainWaterSite } from './terrainWaterSite'
 import { readTerrainPreview } from './terrainPreview'
 
@@ -945,10 +945,10 @@ export const staticApi = {
     return readTerrainWaterIndex(staticApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
   },
 
-  getTerrainWaterWindow: async (world: string, planet: string, parent: string, digest: string, branch?: string | null, pair?: string, allowFallback = false) => {
+  getTerrainWaterWindow: async (world: string, planet: string, parent: string, digest: string, branch?: string | null, pair?: string, allowFallback = false, requireStrict = false): Promise<TerrainWaterSnapshot | null> => {
     if (await browserProject(world)) return null
     const url = staticApi.nativeTerrainUrl(world, planet, `windows/${digest}.json`, branch)
-    return readTerrainWaterWindow(url, planet, parent, digest, pair, allowFallback)
+    return readTerrainWaterWindow(url, planet, parent, digest, pair, allowFallback, requireStrict)
   },
 
   queryTerrainWaterSite: async (world: string, planet: string, query: TerrainWaterQuery, branch?: string | null): Promise<TerrainWaterSite> => {

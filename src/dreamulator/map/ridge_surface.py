@@ -12,7 +12,15 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 
 from .circle_contact import sample_circle
-from .display_raster import _encode_dem, _smoothstep
+from .cube_grid import (
+    cap_candidates,
+    from_engine_xyz,
+    interpolate,
+    inverse,
+    pixel_directions,
+    to_engine_xyz,
+)
+from .display_raster import _bilinear, _encode_dem, _smoothstep
 from .fault_surface import FaultInputs
 from .opening_strip import _profile
 from .pipeline_types import lonlat_to_xyz, xyz_to_lonlat
@@ -26,7 +34,7 @@ from .terrain_synthesizer import _shelf_receiver_elevation, ocean_floor_m
 if TYPE_CHECKING:
     from .display_raster import DisplayFields
     from .island_catalog import IslandCatalog
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .orogen_surface import MountainSources
     from .pipeline_types import TerrainPipelineConfig
     from .ridge_relays import RidgeRelays
@@ -96,7 +104,10 @@ class SeafloorInputs:
         return np.asarray(np.sum(delta * bary, axis=1))
 
 
-def _window(centre: np.ndarray, reach: float, shape: tuple[int, int]) -> np.ndarray:
+def _window(centre: np.ndarray, reach: float, shape: tuple[int, ...]) -> np.ndarray:
+    if len(shape) == 3:
+        parts = list(cap_candidates(from_engine_xyz(centre), reach, shape[1]))
+        return np.concatenate(parts) if parts else np.empty(0, np.int64)
     height, width = shape
     latitude = np.arcsin(np.clip(centre[1], -1, 1))
     longitude = np.arctan2(centre[2], centre[0])
@@ -112,7 +123,9 @@ def _window(centre: np.ndarray, reach: float, shape: tuple[int, int]) -> np.ndar
     return np.asarray((np.arange(top, end)[:, None] * width + columns).ravel())
 
 
-def _positions(pixel: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+def _positions(pixel: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
+    if len(shape) == 3:
+        return to_engine_xyz(pixel_directions(pixel, shape[1]))
     row, column = np.divmod(pixel, shape[1])
     longitude = (column + 0.5) * (360 / shape[1]) - 180
     latitude = 90 - (row + 0.5) * (180 / shape[0])
@@ -304,15 +317,25 @@ def _troughs(
     offsets = np.arange(4) * PROFILE_STEP_KM
     phase = np.arange(-3, 4)[:, None] * PROFILE_STEP_KM / radius_km
     sites = centre[:, None] * np.cos(phase) + normal[:, None] * np.sin(phase)
-    lon, lat = xyz_to_lonlat(*np.moveaxis(sites, -1, 0))
-    position = [
-        (90 - np.asarray(lat)) * codes.shape[0] / 180 - 0.5,
-        (np.asarray(lon) + 180) * codes.shape[1] / 360 - 0.5,
-    ]
-    section = (
-        map_coordinates(codes, position, output=float, order=1, mode="grid-wrap") * step + offset
-    )
-    section += map_coordinates(change, position, order=1, mode="grid-wrap")
+    if codes.ndim == 3:
+        faces, uv = inverse(from_engine_xyz(sites))
+        section = interpolate(
+            faces,
+            uv,
+            codes.shape[1],
+            lambda ids: codes.flat[ids] * step + offset + change.flat[ids],
+        )
+    else:
+        lon, lat = xyz_to_lonlat(*np.moveaxis(sites, -1, 0))
+        position = [
+            (90 - np.asarray(lat)) * codes.shape[0] / 180 - 0.5,
+            (np.asarray(lon) + 180) * codes.shape[1] / 360 - 0.5,
+        ]
+        section = (
+            map_coordinates(codes, position, output=float, order=1, mode="grid-wrap") * step
+            + offset
+        )
+        section += map_coordinates(change, position, order=1, mode="grid-wrap")
     means = (section[:, 3:] + section[:, 3::-1]) / 2
     duration = ridges.length_km[:, 1] / (10 * abs(ridges.sliding_cm_yr[:, 1]))
     profiles = np.asarray(TRANSFORM_DEFICIT_M)[np.searchsorted(TRANSFORM_DURATION_MYR, duration)]
@@ -411,9 +434,10 @@ class RidgeSurface:
                 )
         return clock, chain, pairs
 
-    def apply(self, mesh: CVTMesh, codes: np.ndarray, fields: DisplayFields) -> dict[str, int]:
+    def apply(self, mesh: SurfaceGrid, codes: np.ndarray, fields: DisplayFields) -> dict[str, int]:
         config = self.config
-        age, chain, pairs = self._arrival(codes.shape)
+        shape = (fields.config.height, fields.config.width) if codes.ndim == 3 else codes.shape
+        age, chain, pairs = self._arrival(shape)
         active = np.flatnonzero(chain >= 0)
         if not len(active):
             return {"pixels": 0}
@@ -421,10 +445,10 @@ class RidgeSurface:
         faces = base.linear.faces
         marine = np.isfinite(np.array([cell.crust_age_myr for cell in mesh.cells], dtype=float))
         valid = marine[faces].all(axis=1)
-        source = np.zeros(codes.shape, dtype=float)
+        source = np.zeros(shape, dtype=float)
         for start in range(0, len(active), 65536):
             pixel = active[start : start + 65536]
-            local, bary = base.linear.locate(_positions(pixel, codes.shape))
+            local, bary = base.linear.locate(_positions(pixel, shape))
             keep = valid[local]
             hosts = self.state.codes[faces[local]]
             sides = pairs[chain.flat[pixel]]
@@ -442,6 +466,18 @@ class RidgeSurface:
         del age
         change = join_gradients(source, chain, config.radius_km, self.contacts.probe_km[-1])
         del source
+        if codes.ndim == 3:
+            projected = np.empty(codes.shape, dtype=float)
+            groups = np.empty(codes.shape, dtype=chain.dtype)
+            for start in range(0, codes.size, 65536):
+                pixel = np.arange(start, min(start + 65536, codes.size))
+                points = _positions(pixel, codes.shape)
+                lon, lat = xyz_to_lonlat(*points.T)
+                projected.flat[pixel] = _bilinear(change, np.asarray(lon), np.asarray(lat))
+                rows = ((90 - np.asarray(lat)) * shape[0] / 180).astype(int).clip(0, shape[0] - 1)
+                cols = ((np.asarray(lon) + 180) * shape[1] / 360).astype(int) % shape[1]
+                groups.flat[pixel] = chain[rows, cols]
+            change, chain = projected, groups
         offset = fields.elevation_min_m
         step = (fields.elevation_max_m - offset) / 65535
         trough = _troughs(self.ridges, change, codes, offset, step, config.radius_km, chain, pairs)

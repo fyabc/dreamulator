@@ -29,7 +29,7 @@ from .tectonic_contacts import ContactKind
 from .trench_flexure import forearc_coordinates
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .orogen_contract import OrogenContract
     from .pipeline_types import TerrainPipelineConfig
     from .tectonic_contacts import ContactRegister
@@ -91,7 +91,7 @@ def _angular_spread(
 
 
 def _histories(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     contract: OrogenContract,
     config: TerrainPipelineConfig,
     centres: np.ndarray,
@@ -146,7 +146,7 @@ def _histories(
 
 
 def mountain_sources(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     contacts: ContactRegister,
     contract: OrogenContract,
     config: TerrainPipelineConfig,
@@ -245,7 +245,7 @@ def section_load(
 
 
 def native_mountains(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     sources: MountainSources,
     radius_km: float,
 ) -> tuple[np.ndarray, np.ndarray]:

@@ -16,6 +16,23 @@ if TYPE_CHECKING:
 PX_M = 720.0
 
 
+def test_incision_uses_physical_receiver_distance_across_faces() -> None:
+    from dreamulator.map._surface_process_kernels import _spl
+
+    original = np.array([[0.0, 40.0], [0.0, 120.0]])
+    receivers = np.array([-1, 0, -1, 1])
+    order = np.array([1, 3])
+    active = receivers >= 0
+    args = (~active, active, order, receivers, np.ones(4), 1.0, PX_M, 0.5, PX_M)
+    planar = original.copy()
+    measured = original.copy()
+    assert _spl(planar, *args) == _spl(measured, *args, np.full(4, PX_M)) == 2
+    np.testing.assert_array_equal(measured, planar)
+    across = original.copy()
+    _spl(across, *args, np.array([0.0, PX_M, 0.0, PX_M / 2]))
+    np.testing.assert_allclose(across, [[0, 20], [0, 160 / 3]])
+
+
 @pytest.mark.parametrize("workers", [None, 1, 4])
 def test_basin_memory_failure_leaves_the_input_unchanged(
     monkeypatch: pytest.MonkeyPatch, workers: int | None

@@ -11,7 +11,7 @@ import numpy as np
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .ridge_surface import SeafloorInputs
     from .terrain_cache import TerrainCache
 
@@ -166,7 +166,7 @@ def capture_source_field(
         fields[name] = stored
 
 
-def material_source_fields(mesh: CVTMesh, surface: SeafloorInputs) -> TerrainSourceTrace:
+def material_source_fields(mesh: SurfaceGrid, surface: SeafloorInputs) -> TerrainSourceTrace:
     """Keep the same compact native sources on a fresh synthesis and on a cache hit."""
     fields = TerrainSourceTrace()
     capture_source_field(fields, "xyz", mesh.cell_xyz)

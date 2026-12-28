@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, cast
@@ -16,6 +17,7 @@ from dreamulator.utils.resources import worker_budget
 from .native_adoption import adopt_detail, detail_band
 from .native_spline import parent_means, row_weights
 from .refinement_grid import (
+    RefinementChartSpec,
     _array_sha256,
     _chart_channels,
     _load_climate_cells,
@@ -29,6 +31,7 @@ from .td_core import recipe_constants
 
 if TYPE_CHECKING:
     from .inland_review import Box
+    from .refinement_store import TileProvider
     from .terrain_pyramid import TerrainPyramid
 
 GENERATOR = "native-td-detail-v1"
@@ -70,6 +73,114 @@ def transfer(
     return adopt_detail(parent, spline, inherited, local, weights)
 
 
+def model_identity(tier: str) -> dict[str, Any]:
+    from .td_canvas_build import DEFAULT_GENERATION
+
+    if tier not in ("90m", "30m"):
+        raise ValueError("TD detail requires the 90m or 30m tier")
+    return {
+        "generator": GENERATOR,
+        "model": get_tier(tier).model_id,
+        "model_revision": DEFAULT_GENERATION["model_revision"]
+        if tier == "90m"
+        else "9ef8030cb805b433b98ec25c5dddefbac07a9e26",
+        "seed": recipe_constants()["seed"]["default"],
+    }
+
+
+class TDField:
+    """One immutable model recipe and a private inference cache for one build and tier."""
+
+    def __init__(
+        self, store: TerrainPyramid, tier: str, checkout: Path | None, directory: Path
+    ) -> None:
+        self.store = store
+        self.tier = tier
+        self.directory = directory / tier
+        self.identity = model_identity(tier)
+        spec = get_tier(tier)
+        self.grid = make_global_grid(store.meta["radius_km"], coarse_km=spec.coarse_km)
+        self.tiles = RefinementStore(
+            self.directory / "tiles",
+            self.grid,
+            planet_id=store.planet.name,
+            pixels_per_cell=spec.pixels_per_cell,
+        )
+        self.checkout = checkout
+        self.conditioning: dict[str, dict[str, str]] = {}
+
+    @cached_property
+    def provider(self) -> TileProvider:
+        return make_td_tile_provider(
+            self.store.planet,
+            self.directory,
+            self.directory / "cache",
+            tier_id=self.tier,
+            seed=self.identity["seed"],
+            td_repo=self.checkout,
+            mode="redraw",
+            model_revision=self.identity["model_revision"],
+        )
+
+    def _prepare(self, chart: RefinementChartSpec) -> dict[str, str]:
+        elevation = self.store.elevation_m
+        if elevation is None:
+            elevation, _, truth_hash = _load_truth_elevation(self.store.planet)
+            if truth_hash != self.store.meta["pixels_sha256"]:
+                raise ValueError("TD conditioning belongs to a different root surface")
+        channels = _chart_channels(
+            chart,
+            elevation,
+            elevation.shape[-2],
+            elevation.shape[-1],
+            *_load_climate_cells(self.store.planet)[:-1],
+            0,
+            chart.height,
+            0,
+            chart.width,
+        )
+        cast("Any", np.savez)(self.directory / f"{chart.chart_id}.npz", **channels)
+        return {key: _array_sha256(field) for key, field in channels.items()}
+
+    def sample(self, lat: np.ndarray, lon: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+        chart = self.grid.chart(self.grid.select_chart(float(lat.min())))
+        if (
+            chart.kind != "belt"
+            or self.grid.select_chart(float(lat.max())) != chart.chart_id
+            or np.ptp(lon) > 180
+        ):
+            raise ValueError("Native TD requires one nonpolar latitude belt without date-line wrap")
+        worker_budget(
+            256 * (chart.width * chart.height + np.broadcast(lat, lon).size) + 2**30,
+            cap=1,
+            memory_fraction=0.5,
+        )
+        provider = self.provider
+        if chart.chart_id not in self.conditioning:
+            self.conditioning[chart.chart_id] = self._prepare(chart)
+        try:
+            donor, hits, jobs = self.tiles._sample_chart_window(
+                chart,
+                lat,
+                lon,
+                tier_id=self.tier,
+                profile_id="native",
+                provider=provider,
+                cache_tiles=self.store.grid is not None,
+            )
+        except subprocess.CalledProcessError as error:
+            raise ValueError(
+                f"TD {self.tier} worker failed; check the checkout, model and device"
+            ) from error
+        return donor, {
+            **self.identity,
+            "chart": chart.chart_id,
+            "tiles": hits + jobs,
+            "donor": _array_sha256(donor),
+            "conditioning": self.conditioning[chart.chart_id],
+        }
+
+
 @dataclass(frozen=True)
 class NativeTD:
     levels: tuple[str, ...]
@@ -85,82 +196,15 @@ class NativeTD:
         spline: np.ndarray,
         ratio: int,
     ) -> tuple[np.ndarray, dict[str, Any]]:
-        from .td_canvas_build import DEFAULT_GENERATION
-
-        spec = get_tier(tier)
-        revision = (
-            DEFAULT_GENERATION["model_revision"]
-            if tier == "90m"
-            else "9ef8030cb805b433b98ec25c5dddefbac07a9e26"
-        )
-        seed = recipe_constants()["seed"]["default"]
         top, left, bottom, right = crop
         step = store.step / factor
         lat = 90 - (np.arange(top * factor, bottom * factor) + 0.5) * step
         lon = (np.arange(left * factor, right * factor) + 0.5) * step - 180
-        grid = make_global_grid(store.meta["radius_km"], coarse_km=spec.coarse_km)
-        chart = grid.chart(grid.select_chart(float(lat[0])))
-        if (
-            chart.kind != "belt"
-            or grid.select_chart(float(lat[-1])) != chart.chart_id
-            or (left < 0 or right > store.truth.width)
-        ):
+        if left < 0 or right > store.truth.width:
             raise ValueError("Native TD requires one nonpolar latitude belt without date-line wrap")
-        worker_budget(
-            256 * (chart.width * chart.height + spline.size) + 2**30, cap=1, memory_fraction=0.5
-        )
         with TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            tiles = RefinementStore(directory / "tiles", grid, planet_id=store.planet.name)
-            provider = make_td_tile_provider(
-                store.planet,
-                directory,
-                directory / "cache",
-                tier_id=tier,
-                seed=seed,
-                td_repo=self.checkout,
-                mode="redraw",
-                model_revision=revision,
-            )
-            elevation, _, truth_hash = _load_truth_elevation(store.planet)
-            if truth_hash != store.meta["pixels_sha256"]:
-                raise ValueError("TD conditioning belongs to a different root surface")
-            channels = _chart_channels(
-                chart,
-                elevation,
-                store.truth.height,
-                store.truth.width,
-                *_load_climate_cells(store.planet)[:-1],
-                0,
-                chart.height,
-                0,
-                chart.width,
-            )
-            cast("Any", np.savez)(directory / f"{chart.chart_id}.npz", **channels)
-            try:
-                donor, _, jobs = tiles._sample_chart_window(
-                    chart,
-                    lat[:, None],
-                    lon[None, :],
-                    tier_id=tier,
-                    profile_id="native",
-                    provider=provider,
-                    cache_tiles=False,
-                )
-            except subprocess.CalledProcessError as error:
-                raise ValueError(
-                    f"TD {tier} worker failed; check the checkout, model and device"
-                ) from error
+            field = TDField(store, tier, self.checkout, Path(temporary))
+            donor, record = field.sample(lat[:, None], lon[None, :])
         scale = factor // ratio
         weights = row_weights(top * scale, len(parent), store.truth.height * scale, ratio)
-        ground = transfer(parent, spline, donor, weights)
-        return ground, {
-            "generator": GENERATOR,
-            "model": spec.model_id,
-            "model_revision": revision,
-            "seed": seed,
-            "chart": chart.chart_id,
-            "tiles": jobs,
-            "donor": _array_sha256(donor),
-            "conditioning": {key: _array_sha256(field) for key, field in channels.items()},
-        }
+        return transfer(parent, spline, donor, weights), record

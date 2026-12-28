@@ -163,7 +163,7 @@ def test_inland_join_keeps_only_verified_exterior_differences() -> None:
     )
     contacts: dict[str, int] = {}
 
-    def join() -> np.ndarray:
+    def join(*, local_control: bool = False) -> np.ndarray:
         return _reconnect(
             frame,
             receiver,
@@ -174,13 +174,23 @@ def test_inland_join_keeps_only_verified_exterior_differences() -> None:
             native=native,
             levels=levels.ravel(),
             contacts=contacts,
+            local_control=local_control,
         )
 
     np.testing.assert_array_equal(join(), links)
     assert contacts["join_ring"] == 2
+    links[[18, 35, 52, 69, 85]] -= 1
+    with pytest.raises(UnsupportedFootprintError, match="No two stable"):
+        join()
+    np.testing.assert_array_equal(join(local_control=True), links)
+    assert contacts["local_control"] == 1
+    links[18] = 15
+    with pytest.raises(UnsupportedFootprintError, match="No safe join"):
+        join(local_control=True)
+    links[18] = 16
     receiver[keep[10]] = keep[26]
     with pytest.raises(UnsupportedFootprintError, match="beyond"):
-        join()
+        join(local_control=True)
 
 
 def test_shared_routes_reach_a_valid_exit_without_crossing_a_disputed_divide() -> None:
@@ -1076,18 +1086,18 @@ def test_section_charges_diffuse_return_without_cancelling_forward_change() -> N
 
 
 def test_river_allowance_is_bounded_and_depends_only_on_the_reference() -> None:
-    from dreamulator.map.inland_review import _discharge_allowance_m3s
+    from dreamulator.map.native_water_audit import discharge_allowance_m3s
     from dreamulator.map.world_hydrology import CHANNEL_Q_M3S
 
     for steps in (1, 2, 3):
         limit = 0.005 * steps
-        assert _discharge_allowance_m3s(0, limit) == 0
-        assert _discharge_allowance_m3s(0.1, limit) == pytest.approx(0.01 * steps)
+        assert discharge_allowance_m3s(0, limit) == 0
+        assert discharge_allowance_m3s(0.1, limit) == pytest.approx(0.01 * steps)
         for reference in (CHANNEL_Q_M3S, 5.0, 10.0, 20 * CHANNEL_Q_M3S):
-            assert _discharge_allowance_m3s(reference, limit) == pytest.approx(
+            assert discharge_allowance_m3s(reference, limit) == pytest.approx(
                 0.1 * CHANNEL_Q_M3S * steps
             )
-        assert _discharge_allowance_m3s(100, limit) == pytest.approx(0.5 * steps)
+        assert discharge_allowance_m3s(100, limit) == pytest.approx(0.5 * steps)
 
 
 def test_small_river_relaxation_never_excuses_changed_sources_or_a_missing_river() -> None:
@@ -1124,7 +1134,32 @@ def test_small_river_relaxation_never_excuses_changed_sources_or_a_missing_river
     assert failures == {"local_runoff", "channel_count"}
 
 
-def test_graded_river_can_move_but_must_keep_its_source_and_outlet() -> None:
+def test_graded_donor_can_move_within_the_receiving_tile_but_not_bypass_it() -> None:
+    from dreamulator.map.inland_review import _Frame, _missed_tile_inlets
+
+    grid = NativeGrid(0, 0, (2, 3), 1)
+    links = np.array([1, 2, -1, 4, 5, -1])
+    source = np.array([60.0, 0, 0, 1, 0, 0])
+    terminals = np.array([0, 0, -1, 0, 0, -1])
+    tiles = ((0, 1, 2, 2),)
+    frame = _Frame(grid, links, np.empty((0, 2)), source, source, np.array([0, 3]), terminals, {})
+    parent = trace_water(links, (grid,), source, None, (), tiles, terminals=terminals)
+
+    def missed(first: int, destination: int) -> list[int]:
+        moved = links.copy()
+        moved[[0, 3]] = [first, -1]
+        ends = terminals.copy()
+        ends[3] = -1
+        ends[5] = destination
+        child = trace_water(moved, (grid,), source, None, (), tiles, terminals=ends)
+        return _missed_tile_inlets(frame, parent, child, 50, 1)
+
+    assert missed(4, -1) == []
+    assert missed(4, -2) == [0]
+    assert missed(3, -1) == [0]
+
+
+def test_graded_river_can_move_or_merge_but_must_keep_its_source_and_outlet() -> None:
     from dreamulator.map.inland_review import _match_crossings, _river_crossings
 
     grids = (NativeGrid(0, 0, (2, 4), 1),)
@@ -1147,19 +1182,27 @@ def test_graded_river_can_move_but_must_keep_its_source_and_outlet() -> None:
     failures: set[str] = set()
     matches = _match_crossings(root, parent, previous, child, moved, current, 50, failures)
     assert not failures and len(matches) == 1
-    assert matches[0]["shared_m3s"] == 60 and matches[0]["before"] != matches[0]["after"]
+    assert matches[0]["shared_m3s"] == 63 and matches[0]["before"] != matches[0]["after"]
     altered = terminals.copy()
     altered[4] = -2
     child, current = audit(moved, altered)
     _match_crossings(root, parent, previous, child, moved, current, 50, failures)
-    assert "channel_count" in failures
+    assert "section_discharge" in failures
     failures.clear()
     source[7] = 60
     root, previous = audit(parent, terminals)
     moved[7] = 6
     child, current = audit(moved, terminals)
+    matches = _match_crossings(root, parent, previous, child, moved, current, 50, failures)
+    assert not failures and len(matches) == 1
+    assert matches[0]["reference_m3s"] == matches[0]["candidate_m3s"] == 120
+    assert matches[0]["shared_m3s"] == 120
+    current[-1].monthly[:] = [100, 140] * 6
     _match_crossings(root, parent, previous, child, moved, current, 50, failures)
-    assert "channel_count" in failures
+    assert failures == {"seasonal_discharge"}
+    failures.clear()
+    _match_crossings(root, parent, previous, child, moved, [], 50, failures)
+    assert failures == {"channel_count"}
     failures.clear()
     source[7] = 0
     source[3] = 0
@@ -1209,6 +1252,21 @@ def test_tiny_inflow_floor_does_not_excuse_a_large_monthly_lake_transfer() -> No
     trial["monthly_m3s"]["outlet/-1"][7] = 0.002
     _seasonal_changes(trial, reference, failures, floor=0.001)
     assert "lake_monthly_inflow" in failures
+
+
+def test_external_lake_uses_one_annual_allowance_not_one_for_each_stream() -> None:
+    from dreamulator.map.inland_review import _seasonal_changes
+    from dreamulator.map.world_hydrology import RIVER_Q_M3S
+
+    reference = {"monthly_m3s": {"outlet/-1": [100.0] * 12}}
+    trial = {"monthly_m3s": {"outlet/-1": [100.0] * 9 + [104.0] * 3}}
+    failures: set[str] = set()
+    for tier in ("720m", "90m"):
+        _seasonal_changes(trial, reference, failures, floor=RIVER_Q_M3S[tier], aggregate_lakes=True)
+        if tier == "720m":
+            assert not failures
+        else:
+            assert failures == {"seasonal_discharge", "lake_monthly_inflow"}
 
 
 def test_internal_mouth_changes_are_distinct_from_crossing_a_tile_boundary() -> None:

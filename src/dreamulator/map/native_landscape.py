@@ -111,16 +111,75 @@ def solve_domain(
     weights = row_weights(origin[0], len(parent), rows, factor)
     incoming = incoming_water(store.water, (*origin, bottom + halo, right + halo))
     bodies = globe_support(store.water.bodies, box, halo)
-    coastal = bool((bodies == world_hydrology.OCEAN).any())
     north_m = np.pi * radius * 1000 / (rows * factor)
     pitch = np.array([north_m, north_m * np.sin(np.pi * (top + bottom) / (2 * rows))])
-    terrain = shape_valleys(parent, weights, origin, pitch, rows, radius, coastal, seed)
+    if diagnostics is not None:
+        diagnostics.update(halo=halo, box=list(box))
+    grid = (
+        erode_domain(
+            parent,
+            weights,
+            origin,
+            pitch,
+            rows,
+            radius,
+            bodies,
+            incoming,
+            seed,
+            diagnostics=diagnostics,
+        )
+        + sea_level
+    )
+    margin = halo * factor - rim
+    return grid[margin:-margin, margin:-margin].astype("<f4")
+
+
+def _remove_checkerboard(change: np.ndarray, land: np.ndarray) -> np.ndarray:
+    """Project the alternating erosion component off overlapping interior 2x2 patches."""
+    interior = land.copy()
+    interior[[0, -1], :] = False
+    interior[:, [0, -1]] = False
+    valid = interior[:-1, :-1] & interior[1:, :-1] & interior[:-1, 1:] & interior[1:, 1:]
+    mixed = np.diff(np.diff(change, axis=0), axis=1)
+    amount = np.where(valid, mixed / 16, 0)
+    correction = np.zeros_like(change)
+    correction[:-1, :-1] -= amount
+    correction[1:, 1:] -= amount
+    correction[1:, :-1] += amount
+    correction[:-1, 1:] += amount
+    return correction
+
+
+def erode_domain(
+    parent: np.ndarray,
+    weights: np.ndarray,
+    origin: tuple[int, int],
+    pitch: np.ndarray,
+    rows: int,
+    radius: float,
+    bodies: np.ndarray,
+    incoming: np.ndarray,
+    seed: int,
+    *,
+    cell_areas_km2: np.ndarray | None = None,
+    waves: np.ndarray | None = None,
+    diagnostics: dict[str, Any] | None = None,
+) -> np.ndarray:
+    """Erode a supported domain in a local metric or on registered geographic rows."""
+    factor = weights.shape[1]
+    coastal = bool((bodies == world_hydrology.OCEAN).any())
+    args = parent, weights, origin, pitch, rows, radius, coastal, seed, cell_areas_km2
+    terrain = shape_valleys(*args) if waves is None else shape_valleys(*args, waves=waves)
     land = ~ocean_mask(terrain, coastal)
     inlets = valley_inlets(terrain, land, incoming, factor)
     area = float(np.prod(pitch))
     runoff_mm = prog_erosion.RUNOFF_REFERENCE_MM
     start = origin[0] * factor
-    areas = world_hydrology.pixel_areas_km2(rows * factor, radius)[start : start + len(land), None]
+    areas = cell_areas_km2
+    if areas is None:
+        areas = world_hydrology.pixel_areas_km2(rows * factor, radius)[
+            start : start + len(land), None
+        ]
     annual = areas * runoff_mm * 1000 * land + inlets * (12 * world_hydrology.MONTH_SECONDS)
     runoff = annual * 1000 / area
     neutral = np.zeros_like(runoff)
@@ -149,10 +208,10 @@ def solve_domain(
             pitch_m=float(np.sqrt(area)),
             external_m3s=float(inlets.sum()),
             mouth_export_m3s=float(incoming.sum() - inlets.sum()),
-            halo=halo,
-            box=list(box),
             water_cells=int((bodies < 0).sum()),
         )
+    if waves is not None:
+        result.h += _remove_checkerboard(result.h - terrain, land)
     reach = YEARS * params.k * (area * runoff_mm * 1e-3) ** params.m_exp
     _, cut, _ = retreat(
         result.h,
@@ -164,10 +223,9 @@ def solve_domain(
         reach,
         9,
         ocean_mask(result.h, coastal),
+        local_metric=cell_areas_km2 is not None,
     )
-    grid = inherit_detail(parent, result.h - cut, weights) + sea_level
-    margin = halo * factor - rim
-    return grid[margin:-margin, margin:-margin].astype("<f4")
+    return inherit_detail(parent, result.h - cut, weights)
 
 
 def response(weights: np.ndarray) -> np.ndarray:

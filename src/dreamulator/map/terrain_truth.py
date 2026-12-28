@@ -1,14 +1,11 @@
 """Authoritative high-resolution elevation raster ("terrain truth").
 
-The truth is a single-band, 2:1 equirectangular elevation raster at the
-highest resolution the world declares (8192x4096 by default). It combines the
-geological mesh, the surface core's deterministic detail and any continuous
-plate contact profiles. The exchange raster, CVT cell means and satellite colour all
-derive from it; the engine never writes it back except through an explicit rebuild.
+Standard generated worlds sample the geological field on six equiangular cube faces.
+The equirectangular TIFF is a conservative projection for raster consumers. Imported
+and custom-size equirectangular worlds can use the TIFF directly.
 
 Encoding is uint16 with a linear scale/offset recorded in ``truth.json``.  The
-content hash is over the raw little-endian uint16 pixels, so recompressing the
-TIFF does not change the truth identity.
+content hashes are over raw little-endian uint16 pixels, independent of compression.
 """
 
 from __future__ import annotations
@@ -29,7 +26,7 @@ from .layout import PlanetLayout
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .ridge_surface import RidgeSurface
 
 TRUTH_VERSION = 1
@@ -40,6 +37,17 @@ DEFAULT_TRUTH_HEIGHT = 4_096
 #: only these (instead of all surface channels) roughly halves the truth cost;
 #: colour, ice, lake and biome channels are not needed for elevation.
 TRUTH_CHANNELS = ("elevation_m", "relief_std_m", "continental", "coast_km")
+
+
+def native_face_pixels(width: int, height: int) -> int | None:
+    """Use the product cube for standard generated worlds, not custom test rasters."""
+    from .cube_grid import DEFAULT_FACE_PIXELS
+
+    return (
+        DEFAULT_FACE_PIXELS
+        if (width, height) == (DEFAULT_TRUTH_WIDTH, DEFAULT_TRUTH_HEIGHT)
+        else None
+    )
 
 
 @dataclass(frozen=True)
@@ -168,18 +176,41 @@ def ensure_truth_png(planet_dir: Path, truth: TruthRaster | None = None) -> Path
     return png
 
 
-def _truth_worker(task: tuple[int, int, int]) -> tuple[int, int, np.ndarray]:
+def read_cube_codes(planet_dir: Path, meta: dict[str, Any]) -> np.ndarray:
+    """Open the authoritative face codes without ever reconstructing them from the TIFF."""
+    path = PlanetLayout.for_planet(planet_dir).read_path("truth_cube")
+    if path is None:
+        raise ValueError("Missing native cube terrain; rebuild geology")
+    spec = meta["cube"]
+    codes = np.load(path, mmap_mode="r", allow_pickle=False)
+    size = spec["face_pixels"]
+    if (
+        spec["projection"] != "eac-v1"
+        or codes.shape != (6, size, size)
+        or codes.dtype != np.dtype("<u2")
+        or truth_pixel_sha256(codes) != spec["sha256"]
+    ):
+        raise ValueError("Corrupt native cube terrain; rebuild geology")
+    return np.asarray(codes)
+
+
+def _truth_worker(task: tuple[int, int, int, int, int | None]) -> tuple[int, int, int, np.ndarray]:
     import dreamulator.map.display_raster as display_raster
 
-    row, col, block_px = task
+    face, row, col, block_px, cube_size = task
     fields = display_raster._WORKER_FIELDS
     if fields is None:  # pragma: no cover - initializer always runs
         raise RuntimeError("truth worker was not initialised")
-    return row, col, display_raster.elevation_block(fields, row, col, block_px)
+    return (
+        face,
+        row,
+        col,
+        display_raster.elevation_block(fields, row, col, block_px, face=face, cube_size=cube_size),
+    )
 
 
 def materialize_truth(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     out_dir: Path,
     *,
     planet_id: str,
@@ -190,6 +221,7 @@ def materialize_truth(
     height: int = DEFAULT_TRUTH_HEIGHT,
     block_px: int = 2048,
     workers: int | None = None,
+    cube_size: int | None = None,
     on_progress: Any | None = None,
     on_stage: Any | None = None,
     ridge_surface: RidgeSurface | None = None,
@@ -250,13 +282,27 @@ def materialize_truth(
 
         fields.elevation_min_m -= AXIS_DEFLECTION_M
     out_dir.mkdir(parents=True, exist_ok=True)
-    cols = width // block_px
-    rows = height // block_px
-    tasks = [(row, col, block_px) for row in range(rows) for col in range(cols)]
-    pool_size = _plan_pool(len(tasks), workers, config)
+    if cube_size is not None:
+        from .cube_grid import DEFAULT_FACE_PIXELS
+
+        if not 2 <= cube_size <= DEFAULT_FACE_PIXELS or cube_size % 2 or height % 4:
+            raise ValueError("Invalid native cube or exchange size")
+        block_px = math.gcd(cube_size, block_px)
+    planes = 6 if cube_size else 1
+    cols = (cube_size or width) // block_px
+    rows = (cube_size or height) // block_px
+    tasks = [
+        (face, row, col, block_px, cube_size)
+        for face in range(planes)
+        for row in range(rows)
+        for col in range(cols)
+    ]
+    pool_size = _plan_pool(
+        min(len(tasks), (width // config.block_px) * (height // config.block_px)), workers, config
+    )
 
     _stage("blocks")
-    full = np.empty((height, width), dtype=np.uint16)
+    buffer = np.empty((planes, cube_size or height, cube_size or width), dtype="<u2")
     arrays_path, meta_path = _write_worker_inputs(fields, out_dir)
     attempt = pool_size
     try:
@@ -270,10 +316,11 @@ def materialize_truth(
                 ) as pool:
                     futures = [pool.submit(_truth_worker, task) for task in tasks]
                     for completed, future in enumerate(as_completed(futures), start=1):
-                        row, col, block = future.result()
+                        face, row, col, block = future.result()
                         if on_progress is not None:
                             on_progress(completed, len(tasks))
-                        full[
+                        buffer[
+                            face,
                             row * block_px : (row + 1) * block_px,
                             col * block_px : (col + 1) * block_px,
                         ] = block
@@ -286,6 +333,7 @@ def materialize_truth(
         arrays_path.unlink(missing_ok=True)
         meta_path.unlink(missing_ok=True)
 
+    full = buffer if cube_size else buffer[0]
     contact_stats = None
     fault_stats = None
     subduction_stats = None
@@ -302,7 +350,26 @@ def materialize_truth(
             from .mountain_raster import apply_mountains
 
             mountain_stats = apply_mountains(ridge_surface, full, fields, fold_fields)
+    from .models import CubeWorkGrid
+
+    landscape = None
+    if isinstance(mesh, CubeWorkGrid) and cube_size and ridge_surface is not None:
+        from .material_landscape import apply_landscape
+
+        _stage("landscape")
+        landscape = apply_landscape(mesh, ridge_surface, full, fields)
     _stage("write")
+    cube_meta = None
+    if cube_size:
+        from .cube_remap import back_project
+
+        cube_meta = {
+            "projection": "eac-v1",
+            "face_pixels": cube_size,
+            "sha256": truth_pixel_sha256(full),
+        }
+        np.save(out_dir / "truth.cube.npy", full, allow_pickle=False)
+        full = np.rint(back_project(full, height)).astype(np.uint16)
     truth_path = out_dir / "truth.tif"
     import tifffile
 
@@ -342,6 +409,10 @@ def materialize_truth(
         },
         "derived": {},
     }
+    if cube_meta is not None:
+        meta["cube"] = cube_meta
+    if landscape is not None:
+        meta["material_landscape"] = landscape
     if contact_stats is not None:
         meta["ridge_surface"] = contact_stats
     if fault_stats is not None:

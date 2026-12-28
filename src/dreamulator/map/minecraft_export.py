@@ -249,7 +249,7 @@ def minecraft_window(
     """Rasterize registered river edges, not entire kilometre-wide source cells, as streams."""
     from PIL import ImageDraw
 
-    from .pyramid_view import project_view, river_segments
+    from .pyramid_view import project_view, river_segments, spacing_m
 
     raster = project_view(data, width, height)
     segments, flow, regimes = river_segments(data)
@@ -272,7 +272,7 @@ def minecraft_window(
         discharge_m3s=np.r_[0.0, flow][ids],
         revision=data["parent"],
         requested_tier=data["requested_tier"],
-        source_spacing_m=math.radians(data["grid"]["step_deg"]) * data["grid"]["radius_km"] * 1000,
+        source_spacing_m=spacing_m(data),
     )
 
 

@@ -848,7 +848,7 @@ def get_refinement_hydrology_window(
         tier = "90m" if local_preview else "truth"
     pdir = _planet_dir(world_name, planet_id, branch)
     if not local_preview:
-        from dreamulator.map.pyramid_view import project_view
+        from dreamulator.map.pyramid_view import project_view, spacing_m
         from dreamulator.map.terrain_pyramid import TerrainPyramid
 
         try:
@@ -874,7 +874,12 @@ def get_refinement_hydrology_window(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         buffer = io.BytesIO()
-        np.savez_compressed(buffer, allow_pickle=False, **raster, global_width=data["global_width"])
+        address = (
+            {"face_pixels": data["grid"]["face_pixels"]}
+            if "pixels" in data
+            else {"global_width": data["global_width"]}
+        )
+        np.savez_compressed(buffer, allow_pickle=False, **raster, **address)
         return Response(
             content=buffer.getvalue(),
             media_type="application/octet-stream",
@@ -883,9 +888,7 @@ def get_refinement_hydrology_window(
                 "X-Terrain-Revision": pyramid.revision,
                 "X-Terrain-Tier": data["tier"],
                 "X-Terrain-Fallback": data["fallback"] or "none",
-                "X-Terrain-Spacing-M": str(
-                    math.radians(data["grid"]["step_deg"]) * data["grid"]["radius_km"] * 1000
-                ),
+                "X-Terrain-Spacing-M": str(spacing_m(data)),
             },
         )
     try:

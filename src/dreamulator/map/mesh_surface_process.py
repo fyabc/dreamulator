@@ -44,7 +44,7 @@ from scipy import sparse
 from scipy.sparse import linalg as spla
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 #: Reference gravity of the calibrating planet (m/s²).
 EARTH_GRAVITY_M_S2 = 9.81
@@ -77,7 +77,7 @@ def gravity_scaled_diffusivity(base_diffusivity_m2_yr: float, gravity_m_s2: floa
 
 
 def _edge_conductances(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     areas_m2: np.ndarray,
     radius_m: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -139,7 +139,7 @@ def _edge_conductances(
 
 
 def hillslope_diffusion(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation_m: np.ndarray,
     *,
     radius_km: float,

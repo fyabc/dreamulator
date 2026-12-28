@@ -40,9 +40,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from .models import (
-    CVTMesh,
     EulerPole,
     PlateType,
+    SurfaceGrid,
     TectonicPlate,
 )
 from .pipeline_types import lonlat_to_xyz
@@ -61,7 +61,7 @@ logger = logging.getLogger(__name__)
 
 
 def select_plate_seeds(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     num_plates: int,
     rng: np.random.Generator,
     size_factor_min: float = -0.8,
@@ -141,7 +141,7 @@ def select_plate_seeds(
 
 
 def _merge_single_neighbour_plates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
 ) -> tuple[dict[int, str], set[str]]:
     """Absorb plates bordered by fewer than two neighbours.
@@ -185,7 +185,7 @@ def _merge_single_neighbour_plates(
 
 
 def _merge_disconnected_components(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
 ) -> tuple[dict[int, str], int]:
     """Keep each plate's largest connected component and merge the rest.
@@ -277,7 +277,7 @@ def _merge_disconnected_components(
 
 
 def _pair_boundary_segments(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
 ) -> list[tuple[tuple[str, str], list[int]]]:
     """Connected boundary-cell segments between each pair of plates.
@@ -320,7 +320,7 @@ def _pair_boundary_segments(
 class _PlateCarving:
     """Ownership and the reusable mesh graph for a sequence of band cuts."""
 
-    def __init__(self, mesh: CVTMesh, cell_map: dict[int, str]) -> None:
+    def __init__(self, mesh: SurfaceGrid, cell_map: dict[int, str]) -> None:
         from scipy.sparse import csr_matrix
 
         self.cell_map = cell_map
@@ -358,7 +358,7 @@ class _PlateCarving:
 
 
 def _carve_band_at(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     carving: _PlateCarving,
     plate_id: str,
     target_cells: int,
@@ -506,7 +506,7 @@ def _carve_band_at(
 
 
 def _carve_one_sliver(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     plate_id: str,
     target_cells: int,
@@ -555,7 +555,7 @@ def _carve_one_sliver(
 
 
 def _major_boundary_seats(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     major_ids: set[str],
     count: int,
@@ -625,7 +625,7 @@ def _major_boundary_seats(
 
 
 def _carve_small_plate_slivers(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     target_by_id: dict[str, float],
     max_area: float,
@@ -731,7 +731,7 @@ def _carve_small_plate_slivers(
 
 
 def _roughen_microplates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     plate_ids: set[str],
     noise: np.ndarray,
@@ -777,7 +777,7 @@ def _roughen_microplates(
                     break
 
 
-def _segment_path(mesh: CVTMesh, cells: list[int]) -> list[int]:
+def _segment_path(mesh: SurfaceGrid, cells: list[int]) -> list[int]:
     """Order a boundary segment's cells along its graph diameter.
 
     Returns cells from one end of the segment to the other, so a contiguous
@@ -813,7 +813,7 @@ def _segment_path(mesh: CVTMesh, cells: list[int]) -> list[int]:
 
 
 def _plate_is_connected(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     plate_id: str,
     exclude: set[int],
@@ -833,7 +833,7 @@ def _plate_is_connected(
 
 
 def _carve_boundary_wedges(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     *,
     radius_km: float,
@@ -900,7 +900,7 @@ def _carve_boundary_wedges(
 
 
 def _merge_small_plates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     min_area_fraction: float,
 ) -> tuple[dict[int, str], int]:
@@ -992,7 +992,7 @@ def _resample_area_targets(shares: list[float], count: int) -> np.ndarray:
 
 
 def _restore_ocean_microplates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     target_count: int,
     *,
@@ -1109,7 +1109,7 @@ def plate_area_targets(
 
 
 def generate_plate_roster(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     rng: np.random.Generator,
 ) -> dict[int, str]:
@@ -1301,7 +1301,7 @@ def generate_plate_roster(
     return cell_map
 
 
-def _connected_components(mesh: CVTMesh, labels: np.ndarray) -> list[list[int]]:
+def _connected_components(mesh: SurfaceGrid, labels: np.ndarray) -> list[list[int]]:
     """Connected components of the cells where ``labels[i]`` is True.
 
     Deterministic: cells are swept in index order and components are returned
@@ -1327,7 +1327,7 @@ def _connected_components(mesh: CVTMesh, labels: np.ndarray) -> list[list[int]]:
     return comps
 
 
-def _largest_component_share(mesh: CVTMesh, mask: np.ndarray) -> float:
+def _largest_component_share(mesh: SurfaceGrid, mask: np.ndarray) -> float:
     """Area share of the largest connected component of *mask* (0 if empty)."""
     total = float(sum(cell.area_km2 for cell, keep in zip(mesh.cells, mask, strict=True) if keep))
     if total <= 0.0:
@@ -1340,7 +1340,7 @@ def _largest_component_share(mesh: CVTMesh, mask: np.ndarray) -> float:
 
 
 def select_geography_seeds(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     mask: np.ndarray,
     field: np.ndarray,
     num_plates: int,
@@ -1437,7 +1437,7 @@ def geography_seed_indices(
 
 
 def _voronoi_partition(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     seeds: list[int],
     *,
     locked: dict[int, str] | None = None,
@@ -1526,7 +1526,7 @@ def _voronoi_partition(
 
 
 def build_cell_cost(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     rng_seed: int,
     amplitude: float,
     base_freq: float = 2.0,
@@ -1577,7 +1577,7 @@ def build_cell_cost(
     return np.maximum(cost, 0.05)
 
 
-def mesh_adjacency_csr(mesh: CVTMesh) -> tuple[np.ndarray, np.ndarray]:
+def mesh_adjacency_csr(mesh: SurfaceGrid) -> tuple[np.ndarray, np.ndarray]:
     """Neighbour lists as CSR arrays: ``nbrs[offsets[i]:offsets[i + 1]]`` are cell i's."""
     rows = [cell.neighbors for cell in mesh.cells]
     counts = np.fromiter(map(len, rows), dtype=np.int64, count=len(rows))
@@ -1588,7 +1588,7 @@ def mesh_adjacency_csr(mesh: CVTMesh) -> tuple[np.ndarray, np.ndarray]:
 
 
 def voronoi_partition_warped(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     seeds: list[int],
     plate_ids: list[str],
     cell_cost: np.ndarray,
@@ -1664,7 +1664,7 @@ def voronoi_partition_warped(
 
 
 def _relax_boundaries(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     strength: float,
     rng: np.random.Generator,
@@ -1820,7 +1820,7 @@ def _star_nucleus_field(
 
 
 def _select_continent_seeds(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     rng: np.random.Generator,
     count: int,
     *,
@@ -2132,7 +2132,7 @@ def _compound_nucleus_field(
 
 
 def _assign_nucleus_thickness_crust(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     rng: np.random.Generator,
     target_fraction: float,
     *,
@@ -2475,14 +2475,14 @@ def _assign_nucleus_thickness_crust(
     )
 
 
-def _mesh_radius_km(mesh: CVTMesh) -> float:
+def _mesh_radius_km(mesh: SurfaceGrid) -> float:
     """Planet radius implied by the mesh area (km)."""
     total_area = float(sum(c.area_km2 for c in mesh.cells))
     return math.sqrt(max(total_area, 1.0) / (4.0 * math.pi))
 
 
 def _assign_global_continent_crust(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     rng: np.random.Generator,
     continental_fraction_min: float,
@@ -2721,7 +2721,7 @@ class CrustKinematics:
 
 
 def _preliminary_omega_fit(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,
     rng: np.random.Generator,
@@ -2759,7 +2759,7 @@ def _preliminary_omega_fit(
 
 
 def _plate_boundary_mix(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     omega_fit: dict[str, np.ndarray],
 ) -> tuple[list[str], np.ndarray]:
@@ -2821,7 +2821,7 @@ def _plate_boundary_mix(
 
 
 def provisional_boundary_types(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     omega_fit: dict[str, np.ndarray],
 ) -> dict[int, str]:
@@ -2880,7 +2880,7 @@ def provisional_boundary_types(
 
 
 def _provisional_boundary_affinity(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     boundary_types: dict[int, str],
     *,
     divergent_avoid: float,
@@ -2927,7 +2927,7 @@ def _provisional_boundary_affinity(
 
 
 def infer_crust_kinematics(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,
     rng: np.random.Generator,
@@ -3005,7 +3005,7 @@ def infer_crust_kinematics(
 
 
 def _cleanup_small_continental_fragments(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     min_area_fraction: float,
 ) -> int:
     """Convert tiny continental crust components to oceanic.
@@ -3045,7 +3045,7 @@ def _cleanup_small_continental_fragments(
 
 
 def _create_passive_margin_buffers(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     boundary_types: dict[int, str],
     width_km: float,
@@ -3118,7 +3118,7 @@ def _create_passive_margin_buffers(
 
 
 def _merge_round_microplates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     min_aspect: float,
     max_area_fraction: float = 0.008,
@@ -3169,7 +3169,7 @@ def _merge_round_microplates(
 
 
 def _protect_thick_crust_cores(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     min_thickness_km: float,
 ) -> tuple[dict[int, str], int, int]:
@@ -3232,7 +3232,7 @@ def _protect_thick_crust_cores(
 
 
 def _cohere_plates_to_continents(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     min_area_fraction: float,
     *,
@@ -3357,7 +3357,7 @@ def _cohere_plates_to_continents(
 
 
 def assign_crust_types(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     rng: np.random.Generator,
     continental_fraction_min: float = 0.25,
@@ -3661,7 +3661,7 @@ def _cross_matrix(v: np.ndarray) -> np.ndarray:
 
 
 def continental_slowdown(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_ids: list[int],
     config: TerrainPipelineConfig,
     *,
@@ -3683,7 +3683,7 @@ def continental_slowdown(
 
 
 def mean_surface_speed_cm_yr(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     radius_km: float,
     *,
@@ -3710,7 +3710,7 @@ def mean_surface_speed_cm_yr(
 
 
 def normalise_plate_speeds(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -3739,7 +3739,7 @@ _EARTH_TOROIDAL_AMP = 0.3
 
 
 def semi_derived_convection_amp(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,
 ) -> float:
@@ -3854,7 +3854,7 @@ def _fit_rotation_vector(points: np.ndarray, velocities: np.ndarray) -> np.ndarr
     return np.asarray(omega, dtype=np.float64)
 
 
-def _plate_type_from_cells(mesh: CVTMesh, cell_ids: list[int]) -> PlateType:
+def _plate_type_from_cells(mesh: SurfaceGrid, cell_ids: list[int]) -> PlateType:
     """Plate type from majority crust (continental / oceanic / mixed)."""
     n_cont = sum(1 for c in cell_ids if mesh.cells[c].crust_type == "continental")
     n_ocean = len(cell_ids) - n_cont
@@ -3866,7 +3866,7 @@ def _plate_type_from_cells(mesh: CVTMesh, cell_ids: list[int]) -> PlateType:
 
 
 def _assign_coherent_euler_poles(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plate_cells: dict[str, list[int]],
     config: TerrainPipelineConfig,
     radius_cm: float,
@@ -3969,7 +3969,7 @@ def _assign_coherent_euler_poles(
 
 
 def assign_euler_poles(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,
     rng: np.random.Generator,
@@ -4092,7 +4092,7 @@ def uses_material_plates(config: TerrainPipelineConfig) -> bool:
 
 
 def _generate_cortial2019(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,
@@ -4103,7 +4103,7 @@ def _generate_cortial2019(
 
 
 def generate_plates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,
@@ -4131,7 +4131,7 @@ def generate_plates(
 
 
 def generate_plate_state(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,
@@ -4154,7 +4154,7 @@ def generate_plate_state(
 
 
 def _expand_plate_seeds(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     seeds: list[int],
     subseeds: int,
     *,
@@ -4210,7 +4210,7 @@ def _euler_velocity_cm_yr(plate: TectonicPlate, pos: np.ndarray, radius_km: floa
 
 
 def _carve_rift_margins(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
@@ -4499,7 +4499,7 @@ def _carve_rift_margins(
 
 
 def _capture_crust(
-    mesh: CVTMesh, mapping: dict[int, str], fields: dict[str, np.ndarray], stage: str
+    mesh: SurfaceGrid, mapping: dict[int, str], fields: dict[str, np.ndarray], stage: str
 ) -> None:
     prefix = f"plates.{stage}"
     capture_source_field(
@@ -4518,7 +4518,7 @@ def _capture_crust(
 
 
 def _generate_plates_impl(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,

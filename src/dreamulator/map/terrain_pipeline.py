@@ -1,8 +1,8 @@
 """Terrain generation pipeline orchestrator.
 
-Runs the complete CVT terrain generation pipeline:
-    1. CVT mesh generation (Fibonacci + Lloyd + SphericalVoronoi)
-    2. Plate tectonics (Poisson-disc + Voronoi partition)
+Runs the geological stages on an independent cube or the simulation grid:
+    1. Surface grid construction
+    2. Plate and material partition
     3. Tectonic time evolution (Cortial et al. 2019: centroid rotation +
        subduction + collision)
     4. Boundary detection (velocity decomposition + classification)
@@ -10,8 +10,8 @@ Runs the complete CVT terrain generation pipeline:
     6. Polar ice sheets (appended post-pass; coastline untouched)
     7. Export (equirectangular raster + PNG + JSON)
 
-Rivers are not routed on the global mesh; the canvas chain computes drainage at high
-resolution.  Closed below-sea-level basins are marked as lakes before the ice sheets.
+The global hydrology layer consumes the completed root and climate. The provisional
+drainage used for geological incision does not define the published river network.
 
 See ``docs/design/pipelines/geology/geological-pipeline.md`` for the algorithm
 reference of the seven terrain stages and ``climate-pipeline.md`` for the
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import pickle
 import time
 from copy import deepcopy
@@ -35,7 +36,7 @@ from .boundary_detector import detect_boundaries
 from .cvt_mesh import generate_cvt_mesh
 from .export import export_equirectangular, save_outputs
 from .geography import sample_raster_at_cells
-from .plate_generator import generate_plate_state
+from .plate_generator import generate_plate_state, uses_material_plates
 from .terrain_cache import (
     CacheConfig,
     TerrainCache,
@@ -55,7 +56,7 @@ if TYPE_CHECKING:
 
     from .continent_framework import ContinentFramework
     from .island_catalog import IslandCatalog
-    from .models import CVTMesh, TectonicPlate
+    from .models import SurfaceGrid, TectonicPlate
     from .orogen_contract import OrogenContract
     from .pipeline_types import TerrainPipelineConfig
     from .ridge_relays import RidgeRelays
@@ -78,7 +79,7 @@ TERRAIN_STAGES: tuple[str, ...] = (
 )
 VALID_STAGES = frozenset(TERRAIN_STAGES)
 _STAGE_LABELS: dict[str, str] = {
-    "mesh": "CVT Mesh",
+    "mesh": "Surface grid",
     "plates": "Plate Tectonics",
     "tectonics": "Tectonic Evolution",
     "boundaries": "Boundary Detection",
@@ -115,9 +116,13 @@ def _stage_end(elapsed: float) -> None:
 
 @dataclass
 class TerrainPipelineResult:
-    """Result of a terrain pipeline run."""
+    """Result of a terrain pipeline run.
 
-    mesh: CVTMesh | None = None
+    In a full material build, mesh and its plate assignments describe simulation
+    sites. Seafloor inputs retain the geological work grid used to form the root.
+    """
+
+    mesh: SurfaceGrid | None = None
     plates: list[TectonicPlate] = field(default_factory=list)
     boundary_cell_ids: list[int] = field(default_factory=list)
     elevation_grid: np.ndarray | None = None
@@ -211,12 +216,12 @@ _BOUNDARIES_CELL_FIELDS = (
 _PLATES_CELL_FIELDS = ("crust_type", "crust_thickness_km", "crust_density_kg_m3")
 
 
-def _cell_field_arrays(mesh: CVTMesh, fields: tuple[str, ...]) -> dict[str, np.ndarray]:
+def _cell_field_arrays(mesh: SurfaceGrid, fields: tuple[str, ...]) -> dict[str, np.ndarray]:
     """Snapshot per-cell field values for the stage cache (pickle-safe arrays)."""
     return {f: np.array([getattr(c, f) for c in mesh.cells]) for f in fields}
 
 
-def _replay_cell_fields(mesh: CVTMesh, arrays: dict[str, np.ndarray]) -> None:
+def _replay_cell_fields(mesh: SurfaceGrid, arrays: dict[str, np.ndarray]) -> None:
     """Re-apply cached per-cell field values onto the live mesh cells."""
     for f, arr in arrays.items():
         for cell, value in zip(mesh.cells, arr, strict=False):
@@ -236,6 +241,7 @@ def run_terrain_pipeline(
     on_progress: Callable[[str], None] | None = None,
     on_tectonic_step: Callable[[int, int], None] | None = None,
     on_truth_block: Callable[[int, int], None] | None = None,
+    root_only: bool = False,
 ) -> TerrainPipelineResult:
     """Run the terrain generation pipeline.
 
@@ -262,6 +268,7 @@ def run_terrain_pipeline(
         on_progress: Observe the start of each computed stage, excluding cache hits.
         on_tectonic_step: Observe completed tectonic iterations and their total.
         on_truth_block: Observe completed truth blocks and their total.
+        root_only: Generate a standalone material root without the downstream simulation grid.
 
     Returns:
         TerrainPipelineResult with generated data.
@@ -274,6 +281,30 @@ def run_terrain_pipeline(
         trace.tables.clear()
 
     ordered = resolve_terrain_stages(stages)
+    from .terrain_truth import native_face_pixels
+
+    independent = (
+        uses_material_plates(config)
+        and config.terrain_algorithm == "cortial2019_asymmetric"
+        and config.truth_enabled
+        and (root_only or config.num_nodes >= config.truth_min_nodes)
+        and config.elevation_source == "generated"
+        and output_dir is not None
+        and tuple(ordered) == TERRAIN_STAGES
+        and tectonic_state is None
+        and native_face_pixels(config.truth_width, config.truth_height) is not None
+    )
+    if root_only and not independent:
+        raise ValueError("Standalone roots require a complete automatic material cube build")
+    if root_only and output_dir is not None and (output_dir / "map.yaml").exists():
+        raise ValueError("Use a separate directory for a standalone root")
+    downstream = config
+    if independent:
+        from .material_grid import WORK_FACE_SIZE
+
+        config = replace(
+            config, num_nodes=6 * WORK_FACE_SIZE**2, jitter_sigma=0, lloyd_iterations=0
+        )
     frozen_fingerprint = ""
     if tectonic_state is not None:
         if stages is None or any(
@@ -325,9 +356,10 @@ def run_terrain_pipeline(
         tc = TerrainCache(output_dir)
         _console.print(f"  [dim]Cache: {tc.cache_dir}[/dim]")
 
-    # ---- Stage 1: CVT Mesh ----
     if "mesh" in ordered:
-        mesh_fp = build_stage_fingerprint("mesh", config)
+        mesh_fp = build_stage_fingerprint(
+            "mesh", config, geography_hash="material-eac-v1" if independent else ""
+        )
         upstream_fps["mesh"] = mesh_fp
         if tc is not None and tc.has_valid("mesh", mesh_fp):
             _console.print("  [dim]mesh: cache hit, loading…[/dim]")
@@ -340,7 +372,12 @@ def run_terrain_pipeline(
         if result.mesh is None:
             _stage_begin("mesh", on_progress)
             t = time.time()
-            result.mesh = generate_cvt_mesh(config)
+            if independent:
+                from .material_grid import material_grid
+
+                result.mesh = material_grid(config, WORK_FACE_SIZE)
+            else:
+                result.mesh = generate_cvt_mesh(config)
             result.stages_completed.append("mesh")
             result.stage_timings["mesh"] = time.time() - t
             _stage_end(result.stage_timings["mesh"])
@@ -348,7 +385,9 @@ def run_terrain_pipeline(
                 tc.save("mesh", result.mesh, mesh_fp)
 
     if result.mesh is None:
-        raise RuntimeError("CVT mesh is required for subsequent stages. Run 'mesh' stage first.")
+        raise RuntimeError(
+            "A surface grid is required for subsequent stages. Run 'mesh' stage first."
+        )
 
     # Dense authored raster bias (Gleba-style probability map), sampled once
     # per mesh and shared by crust anchoring, uplift suppression and pins.
@@ -877,13 +916,13 @@ def run_terrain_pipeline(
         and output_dir is not None
         and result.mesh is not None
         and config.truth_enabled
-        and config.num_nodes >= config.truth_min_nodes
+        and (independent or config.num_nodes >= config.truth_min_nodes)
         and config.elevation_source != "imported"
         and "terrain" in result.stages_completed
         and "ice" in result.stages_completed
     ):
         from .layout import PlanetLayout
-        from .terrain_truth import exchange_metres, read_truth
+        from .terrain_truth import exchange_metres, read_cube_codes, read_truth
         from .truth_sampling import (
             TruthMeshStats,
             apply_truth_stats,
@@ -896,6 +935,7 @@ def run_terrain_pipeline(
         layout = PlanetLayout.for_planet(output_dir)
         _stage_begin("truth", on_progress)
         t = time.time()
+        cube_size = native_face_pixels(config.truth_width, config.truth_height)
         truth_fp = build_stage_fingerprint("truth", config, upstream_fingerprints=upstream_fps)
         if tc is not None and tc.has_valid("truth", truth_fp):
             _console.print("  [dim]truth: cache hit, loading…[/dim]")
@@ -905,6 +945,13 @@ def run_terrain_pipeline(
                 truth_path = layout.read_path("truth_tif")
                 if truth_path is not None:
                     truth = read_truth(output_dir)
+                    if truth is not None and cube_size is not None:
+                        try:
+                            read_cube_codes(output_dir, truth.meta)
+                            if truth.meta["cube"] != meta.get("cube"):
+                                truth = None
+                        except (KeyError, ValueError, OSError):
+                            truth = None
                     if truth is not None and truth.meta.get("sha256") == meta.get("sha256"):
                         stats = TruthMeshStats(
                             elevation=elev,
@@ -929,6 +976,8 @@ def run_terrain_pipeline(
             truth_blocks = (config.truth_width // config.truth_block_px) * (
                 config.truth_height // config.truth_block_px
             )
+            if cube_size:
+                truth_blocks = 6 * (cube_size // math.gcd(config.truth_block_px, cube_size)) ** 2
             progress = make_progress()
             task_id = progress.add_task("  Truth: preparing", total=truth_blocks)
             stage_labels = {
@@ -936,6 +985,7 @@ def run_terrain_pipeline(
                 "fields": "C1 channels and detail",
                 "blocks": "rendering blocks",
                 "contacts": "resolving plate contacts",
+                "landscape": "shaping regional relief",
                 "write": "writing truth",
             }
 
@@ -981,6 +1031,7 @@ def run_terrain_pipeline(
                     width=config.truth_width,
                     height=config.truth_height,
                     block_px=config.truth_block_px,
+                    cube_size=cube_size,
                     on_progress=_truth_progress,
                     on_stage=_truth_stage,
                     ridge_surface=relief,
@@ -1038,6 +1089,16 @@ def run_terrain_pipeline(
         result.stage_timings["truth"] = time.time() - t
         _stage_end(result.stage_timings["truth"])
 
+    if independent and not root_only:
+        from .material_projection import project_to_simulation
+
+        if truth_meta is None or output_dir is None:
+            raise RuntimeError("Material root is incomplete")
+        t = time.time()
+        config = downstream
+        project_to_simulation(result, generate_cvt_mesh(config), config, output_dir, truth_meta)
+        result.stage_timings["simulation_grid"] = time.time() - t
+
     # Canonical plate ids, last chance: downstream stages (terrain/ice) may
     # rebuild plate membership in an internal order, so the same geometric
     # partition can reach the export with different plate_XXX labels.  Name
@@ -1083,6 +1144,10 @@ def run_terrain_pipeline(
 
     # ---- Stage 7: Export ----
     if "export" in ordered:
+        from .models import CVTMesh
+
+        if not root_only and not isinstance(result.mesh, CVTMesh):
+            raise RuntimeError("Map export requires the downstream simulation mesh")
         _stage_begin("export", on_progress)
         t = time.time()
 
@@ -1098,6 +1163,8 @@ def run_terrain_pipeline(
             _console.print(f"  [dim]large endorheic lakes → ocean-like: {_n_upgraded} cells[/dim]")
 
         if result.elevation_grid is None:
+            if not isinstance(result.mesh, CVTMesh):
+                raise RuntimeError("A standalone root requires an elevation product")
             result.elevation_grid = export_equirectangular(
                 result.mesh,
                 config.export_width,
@@ -1126,15 +1193,16 @@ def run_terrain_pipeline(
                 ),
                 encoding="utf-8",
             )
-            save_outputs(
-                result.mesh,
-                result.plates,
-                result.elevation_grid,
-                output_dir,
-                config,
-                planet_id=layout.planet_id,
-                truth_meta=truth_meta,
-            )
+            if isinstance(result.mesh, CVTMesh):
+                save_outputs(
+                    result.mesh,
+                    result.plates,
+                    result.elevation_grid,
+                    output_dir,
+                    config,
+                    planet_id=layout.planet_id,
+                    truth_meta=truth_meta,
+                )
             truth_hash = str(truth_meta["sha256"]) if truth_meta is not None else None
             tectonics_hash = None
             if (
@@ -1153,6 +1221,7 @@ def run_terrain_pipeline(
                     result.seafloor.mountains if result.seafloor is not None else None,
                     fold_fields,
                     truth_hash,
+                    cell_grid="material-eac-v1" if root_only else "simulation-cvt",
                 )
             else:
                 layout.path("tectonics_npz").unlink(missing_ok=True)
@@ -1187,6 +1256,7 @@ def run_terrain_pipeline(
                     radius_km=config.radius_km,
                     source={
                         "terrain_fingerprint": upstream_fps.get("terrain"),
+                        "grid": "material-eac-v1" if independent else "simulation-cvt",
                         "tectonics_sha256": tectonics_hash,
                         "truth_sha256": truth_hash,
                         "plate_renames": plate_renames,

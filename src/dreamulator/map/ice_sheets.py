@@ -75,7 +75,7 @@ from scipy.sparse import coo_matrix, csr_matrix
 from scipy.sparse.csgraph import connected_components, dijkstra
 
 if TYPE_CHECKING:
-    from .models import CVTMesh, VoronoiCell
+    from .models import SurfaceGrid, VoronoiCell
     from .pipeline_types import TerrainPipelineConfig
 
 logger = logging.getLogger(__name__)
@@ -111,7 +111,7 @@ def annual_mean_insolation(
     return total / samples
 
 
-def _edge_angles(mesh: CVTMesh, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
+def _edge_angles(mesh: SurfaceGrid, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
     """Central angles in radians, independent of stored vectors' radial lengths."""
     xyz = mesh.cell_xyz
     if not np.isfinite(xyz).all() or np.any(np.linalg.norm(xyz, axis=1) == 0):
@@ -121,7 +121,7 @@ def _edge_angles(mesh: CVTMesh, rows: np.ndarray, cols: np.ndarray) -> np.ndarra
     return angles
 
 
-def _adjacency_graph(mesh: CVTMesh) -> tuple[csr_matrix, np.ndarray]:
+def _adjacency_graph(mesh: SurfaceGrid) -> tuple[csr_matrix, np.ndarray]:
     """Symmetric adjacency CSR and per-cell mean neighbour angle in radians."""
     rows: list[int] = []
     cols: list[int] = []
@@ -146,7 +146,7 @@ def _adjacency_graph(mesh: CVTMesh) -> tuple[csr_matrix, np.ndarray]:
     return graph, mean_dist
 
 
-def _weighted_graph(mesh: CVTMesh, graph: csr_matrix) -> csr_matrix:
+def _weighted_graph(mesh: SurfaceGrid, graph: csr_matrix) -> csr_matrix:
     """Adjacency weighted by unit-sphere geodesic edge lengths (radians)."""
     coo = graph.tocoo()
     w = _edge_angles(mesh, coo.row, coo.col)
@@ -167,7 +167,7 @@ def _distance_to_sea(wgraph: csr_matrix, is_ocean: np.ndarray) -> np.ndarray:
     return np.asarray(dijkstra(wgraph, directed=False, indices=seeds, min_only=True))
 
 
-def apply_polar_ice_sheets(mesh: CVTMesh, config: TerrainPipelineConfig) -> dict[str, float]:
+def apply_polar_ice_sheets(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> dict[str, float]:
     """Add polar ice on top of the calibrated terrain (in-place).
 
     Idempotent: existing ``ice_thickness_m`` is stripped before the surface

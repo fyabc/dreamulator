@@ -199,7 +199,8 @@ plates:
   boundary_post_shape_smooth_rounds: 2
   boundary_warp: 0.6
   boundary_uplift_noise: 0.8
-  continental_fraction_min: 0.28
+  # Larger crust budgets leave more continental material submerged at fixed land area.
+  continental_fraction_min: 0.34
   continental_fraction_max: 0.36
   crust_shelf_budget_fraction: 0.025
   crust_boundary_divergent_avoid: 0.1
@@ -222,6 +223,7 @@ plates:
     clustered:
       group_count: 4
       group_spread_deg: 25
+  # Greater log-radius variation produces a wider range of continent sizes.
   continent_size_variety: 0.6
   continent_seed_jitter: 0.3
   continent_seed_weight: 0.6
@@ -267,8 +269,10 @@ plates:
   crust_nucleus_aspect_max: 2.2
   crust_nucleus_warp_angle: 0.4
   crust_nucleus_warp_radial: 0.0
+  # Larger amplitudes produce more irregular margins. Longer scales broaden the bends.
   crust_nucleus_edge_warp: 0.14
   crust_nucleus_edge_warp_scale_km: 600.0
+  # The longer band favours bays and peninsulas spanning several terranes.
   crust_nucleus_coast_meander: 0.18
   crust_nucleus_coast_meander_scale_km: 1500.0
   continent_min_area_fraction: 0.0005
@@ -309,7 +313,8 @@ noise:
   noise_amplitude_land_m: 600.0
   noise_amplitude_ocean_m: 300.0
   regional_noise_scale: 3.0
-  regional_noise_amplitude_land_m: 1200.0
+  # A stronger regional background raises broad swells and deepens enclosed basins.
+  regional_noise_amplitude_land_m: 600.0
   regional_noise_amplitude_ocean_m: 800.0
   interior_noise_floor: 0.35
   interior_noise_distance_scale_km: 1200

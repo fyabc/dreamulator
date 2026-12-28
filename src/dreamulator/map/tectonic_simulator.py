@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .models import CVTMesh, EulerPole, TectonicPlate
+from .models import EulerPole, SurfaceGrid, TectonicPlate
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -67,7 +67,7 @@ _RIFT_COOLDOWN_MY = 8.0
 
 
 def _bfs_distance(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     sources: set[int],
     max_dist_km: float,
     cell_spacing_km: float,
@@ -183,7 +183,7 @@ def _codes_from_map(
 
 
 def _accumulate_convergence(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     plates: list[TectonicPlate],
     radius_km: float,
@@ -298,7 +298,7 @@ def occupied_plates(plates: list[TectonicPlate], active_ids: set[str]) -> list[T
 
 
 def run_tectonic_evolution(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -645,7 +645,7 @@ def _rodrigues_rotate(
 
 
 def _auto_compute_dt(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     plates: list[TectonicPlate] | None = None,
 ) -> float:
@@ -670,7 +670,7 @@ def _auto_compute_dt(
 
 
 def _evolution_steps(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     plates: list[TectonicPlate],
     *,
@@ -727,7 +727,7 @@ def _plate_speeds(
 
 
 def _remove_plate_necks(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     *,
     max_radius: int = 8,
@@ -852,7 +852,7 @@ def _remove_plate_necks(
 
 
 def _seed_initial_boundary_state(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     plates: list[TectonicPlate],
     age_my: float,
@@ -949,7 +949,7 @@ def _seed_initial_boundary_state(
 
 
 def _evolve_cortial2019(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -1321,7 +1321,7 @@ def _evolve_cortial2019(
 
 
 def _refresh_plate_speeds(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     slowdown_applied: dict[str, float],
@@ -1368,7 +1368,7 @@ def _rift_probability_per_step(config: TerrainPipelineConfig, dt_my: float) -> f
 
 
 def _rift_plates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
@@ -1531,7 +1531,7 @@ def _rift_plates(
 
 
 def _partition_cells(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plate_cells: list[int],
     seeds: list[int],
     rng: np.random.Generator,
@@ -1627,7 +1627,7 @@ def _partition_cells(
 
 
 def _cleanup_empty(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     plates: list[TectonicPlate],
     *,
@@ -1685,7 +1685,7 @@ def _cleanup_empty(
 
 
 def _rebuild_plate_cells(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     plates: list[TectonicPlate],
     *,
@@ -1747,7 +1747,7 @@ def _assign_distinct_seeds(
 
 
 def _trench_arc_relaxation(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     plates: list[TectonicPlate],
     radius_km: float,
@@ -1946,7 +1946,7 @@ def _trench_arc_relaxation(
     return new_map
 
 
-def _ordered_boundary_cells(mesh: CVTMesh, seg: list[int]) -> list[int] | None:
+def _ordered_boundary_cells(mesh: SurfaceGrid, seg: list[int]) -> list[int] | None:
     """Return a simple contiguous ordering of a boundary cell set, if possible."""
     from collections import deque
 
@@ -1968,7 +1968,7 @@ def _ordered_boundary_cells(mesh: CVTMesh, seg: list[int]) -> list[int] | None:
 
 
 def _split_bent_segment(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     seg: list[int],
     depth: int,
 ) -> list[list[int]]:
@@ -2031,7 +2031,7 @@ def _split_bent_segment(
 
 
 def _relax_segment(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     seg: list[int],
     pla: TectonicPlate,
@@ -2218,7 +2218,7 @@ def _pairwise_sq(pts: np.ndarray) -> np.ndarray:
     return out
 
 
-def _seg_mid(mesh: CVTMesh, seg: list[int]) -> np.ndarray:
+def _seg_mid(mesh: SurfaceGrid, seg: list[int]) -> np.ndarray:
     v = np.mean(
         [[mesh.cells[c].x, mesh.cells[c].y, mesh.cells[c].z] for c in seg],
         axis=0,
@@ -2227,7 +2227,7 @@ def _seg_mid(mesh: CVTMesh, seg: list[int]) -> np.ndarray:
 
 
 def _small_plate_mask(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     limit_fraction: float = 0.005,
 ) -> np.ndarray:
@@ -2238,7 +2238,7 @@ def _small_plate_mask(
 
 
 def _smooth_partition(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     rounds: int = 4,
     *,
@@ -2301,7 +2301,7 @@ def _smooth_partition(
 
 
 def _shape_boundary_segments(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     plates: list[TectonicPlate],
     radius_km: float,
@@ -2619,7 +2619,7 @@ def _shape_boundary_segments(
     return new_map
 
 
-def _merge_plate_enclaves(mesh: CVTMesh, cell_map: dict[int, str]) -> dict[int, str]:
+def _merge_plate_enclaves(mesh: SurfaceGrid, cell_map: dict[int, str]) -> dict[int, str]:
     """Reassign disconnected plate enclaves to the surrounding plate.
 
     The final boundary warp re-partitions from centroids and can carve
@@ -2683,7 +2683,7 @@ def _merge_plate_enclaves(mesh: CVTMesh, cell_map: dict[int, str]) -> dict[int, 
 
 
 def _merge_enclosed_plates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     *,
     enclosure_deg: float = 240.0,
@@ -2777,7 +2777,7 @@ def _merge_enclosed_plates(
 
 
 def _boundary_edge_type(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     plate_dict: dict[str, TectonicPlate],
     centroids: dict[str, np.ndarray],
@@ -2832,7 +2832,7 @@ def _boundary_edge_type(
 
 
 def _roughen_boundaries(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_map: dict[int, str],
     config: TerrainPipelineConfig,
     plates: list[TectonicPlate] | None = None,
@@ -2921,7 +2921,7 @@ def _roughen_boundaries(
 
 
 def warp_boundaries(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     cell_plate_map: dict[int, str],
     config: TerrainPipelineConfig,
     plate_weights: dict[str, float] | None = None,

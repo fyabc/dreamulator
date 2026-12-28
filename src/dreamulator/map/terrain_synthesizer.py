@@ -43,7 +43,7 @@ from .plate_generator import mesh_adjacency_csr
 
 if TYPE_CHECKING:
     from .geography import GeographyFeature
-    from .models import CVTMesh, TectonicPlate
+    from .models import SurfaceGrid, TectonicPlate
     from .orogen_contract import OrogenContract
     from .orogen_surface import MountainSources
     from .tectonic_contacts import ContactRegister
@@ -108,7 +108,7 @@ _ANCHOR_SUPPRESS_FLOOR = 0.1
 
 
 def _compute_ocean_age_depth(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
 ) -> np.ndarray:
     """Depth (negative m) of each oceanic cell from plate-cooling subsidence.
@@ -193,7 +193,7 @@ def ocean_floor_m(age_myr: np.ndarray, config: TerrainPipelineConfig) -> np.ndar
     return np.asarray(-np.minimum(depth_m, config.ocean_max_age_depth_m))
 
 
-def _validate_terrane_ids(mesh: CVTMesh, terrane_id: np.ndarray) -> None:
+def _validate_terrane_ids(mesh: SurfaceGrid, terrane_id: np.ndarray) -> None:
     """Check complete material ownership, independently of elevation and plate IDs."""
     ids = np.asarray(terrane_id)
     if ids.shape != (mesh.num_cells,) or ids.dtype.kind != "U":
@@ -204,7 +204,7 @@ def _validate_terrane_ids(mesh: CVTMesh, terrane_id: np.ndarray) -> None:
             raise ValueError(f"terrane_id conflicts with crust at cell {cell.id}")
 
 
-def _relabel_leaked_crust(mesh: CVTMesh, geography_bias: np.ndarray | None = None) -> None:
+def _relabel_leaked_crust(mesh: SurfaceGrid, geography_bias: np.ndarray | None = None) -> None:
     """Relabel isolated top-N crust-leakage cells to oceanic.
 
     The global top-N crust threshold sprinkles a few continental cells into
@@ -232,7 +232,7 @@ def _relabel_leaked_crust(mesh: CVTMesh, geography_bias: np.ndarray | None = Non
         logger.info("  Crust leakage cleanup: %d isolated cells relabelled oceanic", n_relabeled)
 
 
-def _neighbor_continental_fraction(mesh: CVTMesh) -> np.ndarray:
+def _neighbor_continental_fraction(mesh: SurfaceGrid) -> np.ndarray:
     """Per-cell fraction of continental crust among self + neighbours.
 
     Used to distinguish true continental rifts (East-Africa style, embedded
@@ -249,7 +249,7 @@ def _neighbor_continental_fraction(mesh: CVTMesh) -> np.ndarray:
     return fraction
 
 
-def _continental_undulation(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.ndarray:
+def _continental_undulation(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> np.ndarray:
     """Multi-scale long-wavelength relief for continental interiors.
 
     Analog of dynamic topography (mantle convection ±500 m on Earth; Flament
@@ -270,7 +270,7 @@ def _continental_undulation(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.
 _MANTLE_DENSITY_KG_M3 = 3300.0
 
 
-def _tectonic_thickness_km(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.ndarray:
+def _tectonic_thickness_km(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> np.ndarray:
     """Isostatic crustal thickness: flat cratonic base, rifted margin taper.
 
     The nucleated thickness field defines continental *area*; its inward
@@ -308,7 +308,7 @@ def _tectonic_thickness_km(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.n
 
 
 def _convergence_thickening_km(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     contract: OrogenContract | None,
 ) -> np.ndarray:
@@ -359,7 +359,7 @@ def _convergence_thickening_km(
 
 
 def _rift_root_from_valley(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     boundary_delta: np.ndarray,
 ) -> np.ndarray:
@@ -409,7 +409,7 @@ def _rift_root_from_valley(
 
 
 def _airy_rift_subsidence(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     rift_thinning_km: np.ndarray,
     config: TerrainPipelineConfig,
 ) -> np.ndarray:
@@ -427,7 +427,7 @@ def _airy_rift_subsidence(
 
 
 def _airy_convergence_uplift(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     convergence_thickness_km: np.ndarray,
     config: TerrainPipelineConfig,
 ) -> np.ndarray:
@@ -445,7 +445,7 @@ def _airy_convergence_uplift(
 
 
 def _continental_airy_anomaly(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     craton_core: np.ndarray | None = None,
     *,
@@ -572,7 +572,7 @@ _OVERLAY_ISLAND_OCTAVES = 1
 
 
 def _patch_noise(
-    mesh: CVTMesh, f: GeographyFeature, seed: int, wavenumber: float, octaves: int = 4
+    mesh: SurfaceGrid, f: GeographyFeature, seed: int, wavenumber: float, octaves: int = 4
 ) -> np.ndarray:
     """fBm in [-1, 1] whose base wavelength scales with the overlay's radius."""
     from .noise_kernels import fbm_on_points
@@ -586,7 +586,7 @@ def _patch_noise(
 
 
 def _overlay_claims(
-    mesh: CVTMesh, config: TerrainPipelineConfig
+    mesh: SurfaceGrid, config: TerrainPipelineConfig
 ) -> list[tuple[GeographyFeature, np.ndarray]]:
     """Crustal-fragment footprint of every positive overlay: ``[(feature, mask)]``.
 
@@ -614,7 +614,7 @@ def _overlay_claims(
     return out
 
 
-def _restamp_overlay_microcontinents(mesh: CVTMesh, config: TerrainPipelineConfig) -> int:
+def _restamp_overlay_microcontinents(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> int:
     """Terrain-stage crust restamp for positive geography overlays (crust fragments).
 
     Overlays are invisible to the plate stage, so a positive overlay over oceanic crust
@@ -676,7 +676,7 @@ def _compute_noise_elementwise_xyz(
 
 
 def generate_fbm_on_cells(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
 ) -> np.ndarray:
     """Generate multi-octave fBm noise sampled at CVT cell positions.
@@ -744,7 +744,7 @@ def _dual_boundary_falloff(
 
 
 def apply_boundary_effects(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     geography_bias: np.ndarray | None = None,
@@ -839,7 +839,7 @@ def apply_boundary_effects(
 
 
 def plate_forced_relief(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     subducting: np.ndarray | None = None,
@@ -996,7 +996,7 @@ def apply_elevation_pin_values(
 
 
 def _apply_geography_pins(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
 ) -> np.ndarray:
@@ -1055,7 +1055,7 @@ _TERRAIN_ALGORITHMS: dict[str, str] = {
 
 
 def _initial_relief(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     craton_core: np.ndarray | None = None,
 ) -> np.ndarray:
@@ -1105,7 +1105,7 @@ def _initial_relief(
 
 
 def synthesize_terrain(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -1218,7 +1218,7 @@ def _coastal_generators(
 
 
 def _synthesize_gaussian(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -1425,7 +1425,7 @@ def _synthesize_gaussian(
 
 
 def _synthesize_asymmetric(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     config: TerrainPipelineConfig,
     *,
@@ -2021,7 +2021,7 @@ def _synthesize_asymmetric(
 
 
 def _smooth_land_discontinuities(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     *,
     iterations: int = 3,
@@ -2093,7 +2093,7 @@ def _diffusion_elapsed_myr(config: TerrainPipelineConfig) -> float:
 
 
 def _apply_hillslope_diffusion(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     sea_level_m: float,
@@ -2133,7 +2133,7 @@ def _apply_hillslope_diffusion(
     return relaxed, supply
 
 
-def _divergent_side_sign(mesh: CVTMesh) -> np.ndarray:
+def _divergent_side_sign(mesh: SurfaceGrid) -> np.ndarray:
     """Signed side (±1) of each cell relative to its nearest divergent boundary.
 
     A boundary separates two plates; a cell is +1 on the canonically-smaller
@@ -2181,7 +2181,7 @@ def _divergent_side_sign(mesh: CVTMesh) -> np.ndarray:
 
 
 def _asymmetric_boundary_effects(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     geography_bias: np.ndarray | None = None,
@@ -2694,7 +2694,7 @@ def _asymmetric_boundary_effects(
 
 
 def _anisotropic_fbm(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     boundary_strike: dict[int, tuple[float, float, float]] | None = None,
 ) -> np.ndarray:
@@ -2753,7 +2753,7 @@ def _anisotropic_fbm(
 
 
 def _compute_boundary_strike(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
 ) -> dict[int, tuple[float, float, float]]:
     """Estimate local boundary strike direction for cells near boundaries.
@@ -2811,7 +2811,7 @@ def _compute_boundary_strike(
 
 
 def _compute_quality_metrics(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     sea_level_m: float,
 ) -> None:
     """Log quantitative terrain quality metrics.
@@ -2898,7 +2898,7 @@ _FRAGMENT_BASIN_DEPTH_M = 1000.0
 
 
 def _apply_overlay_archipelago_texture(
-    mesh: CVTMesh, config: TerrainPipelineConfig, elevation: np.ndarray
+    mesh: SurfaceGrid, config: TerrainPipelineConfig, elevation: np.ndarray
 ) -> np.ndarray:
     """Cut the islands of positive overlays on the final surface — ``strength`` = land fraction.
 
@@ -2989,7 +2989,9 @@ def _apply_overlay_archipelago_texture(
 # =========================================================================
 
 
-def _overlay_calibration_mask(mesh: CVTMesh, config: TerrainPipelineConfig) -> np.ndarray | None:
+def _overlay_calibration_mask(
+    mesh: SurfaceGrid, config: TerrainPipelineConfig
+) -> np.ndarray | None:
     """Cells covered by terrain-only overlays (None when there are none).
 
     The water-budget calibration solves the global sea level blind to these
@@ -3007,7 +3009,7 @@ def _overlay_calibration_mask(mesh: CVTMesh, config: TerrainPipelineConfig) -> n
 
 
 def _apply_sea_level_calibration(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     overlay_mask: np.ndarray | None = None,
@@ -3093,7 +3095,7 @@ def _apply_sea_level_calibration(
 
 
 def _apply_interior_lowlands(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     orogen_support: np.ndarray | None = None,
@@ -3216,7 +3218,7 @@ def _apply_interior_lowlands(
 
 
 def _fill_closed_water_basins(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     sea_level: float,
     config: TerrainPipelineConfig,
@@ -3303,7 +3305,7 @@ def _fill_closed_water_basins(
 
 
 def _apply_deposition_fill(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     clamped: np.ndarray,
@@ -3410,7 +3412,7 @@ def _apply_deposition_fill(
 
 
 def _clamp_deep_ocean_floors(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
 ) -> np.ndarray:
@@ -3454,7 +3456,7 @@ def _clamp_deep_ocean_floors(
 
 
 def _apply_continental_shelf(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     rng: np.random.Generator,
@@ -3519,11 +3521,18 @@ def _apply_continental_shelf(
 
 
 def _shelf_coast_distance(
-    mesh: CVTMesh, ocean: np.ndarray, radius_km: float
+    mesh: SurfaceGrid, ocean: np.ndarray, radius_km: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Distances and source land cells along ocean paths from the Voronoi coast."""
+    """Use spherical distances on the cube, and ocean paths on irregular meshes."""
     from scipy.sparse import csr_matrix
     from scipy.sparse.csgraph import dijkstra
+
+    from .models import CubeWorkGrid
+
+    if isinstance(mesh, CubeWorkGrid):
+        from .material_grid import coast_distance
+
+        return coast_distance(mesh, ocean, radius_km)
 
     n = len(mesh.cells)
     offsets, neighbors = mesh_adjacency_csr(mesh)
@@ -3630,7 +3639,7 @@ def _shelf_wedge_thickness(
 
 
 def _shelf_profile(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     shore_depth: float,
@@ -3654,7 +3663,9 @@ def _shelf_profile(
     seas).  The crust partition has no thinned-margin class (continental crust
     ≈ land), so every coast also gets the drowned margin of its type — the
     global mean shelf width of passive (88 km) or active (31 km) margins — and
-    the shelf reaches the farther of the two.
+    the graph-based profile reaches the farther of the two. The material cube
+    limits the sampled apron by island radius and extends it locally where
+    connected submerged continental crust reaches farther offshore.
 
     Profile, with ``d`` the distance (km) from the coastline itself and ``W``
     the shelf width of the nearest coast:
@@ -3665,9 +3676,9 @@ def _shelf_profile(
       break (from the shore where ``W = 0``) until it meets the original
       seafloor, which is kept where it is shallower.
 
-    The coastline is the land–ocean Voronoi edge: a coast-adjacent ocean cell
-    sits half a centre spacing from it, and distances grow through the ocean
-    by geodesic Dijkstra.  Each cell takes the profile averaged over its own
+    The material cube measures spherical distance directly to the nearest
+    shore midpoint. Other grids use a half-spacing offset at the coast and
+    geodesic Dijkstra through the ocean. Each cell takes the profile averaged over its own
     footprint (a disc of the cell's area projected onto the coast normal), so
     the depth follows the coastline and crust geometry instead of the cell
     index.  Only ocean cells change, and every new value stays below sea
@@ -3739,16 +3750,28 @@ def _shelf_profile(
     type_width = np.zeros(n)
     type_width[coast] = target_mean
 
+    from .models import CubeWorkGrid
+
+    receiver_width = np.zeros(n)
+    if isinstance(mesh, CubeWorkGrid):
+        from .material_grid import shelf_widths
+
+        receiver_width = shelf_widths(
+            mesh, config, ocean, dist, source, area, margin, coast, sampled
+        )
+    else:
+        receiver_width[coast] = width[coast]
+        reachable = source >= 0
+        receiver_width[reachable] = width[source[reachable]]
+
     if source_fields is not None:
         from .terrain_source_export import capture_source_field
 
         coastal_source = source.copy()
         coastal_source[coast] = coast
-        width_field = np.zeros(n)
         reachable = coastal_source >= 0
-        width_field[reachable] = width[coastal_source[reachable]] * 1000
         capture_source_field(source_fields, "shelf_coast_cell_id", coastal_source)
-        capture_source_field(source_fields, "shelf_coast_width_m", width_field)
+        capture_source_field(source_fields, "shelf_coast_width_m", receiver_width * 1000)
         assert drowned_width is not None
         drowned_field = np.zeros(n)
         type_field = np.zeros(n)
@@ -3763,12 +3786,14 @@ def _shelf_profile(
 
     shelf_break = config.shelf_break_depth_m
     deepest = float(-(elevation[ocean].min() - sea_level))
-    reach = float(width.max()) + max(0.0, deepest - shore_depth) / _CONTINENTAL_SLOPE_M_PER_KM
+    reach = (
+        float(receiver_width.max()) + max(0.0, deepest - shore_depth) / _CONTINENTAL_SLOPE_M_PER_KM
+    )
     touched = np.nonzero(np.isfinite(dist) & (dist <= reach))[0]
     z_new, on_shelf = _shelf_receiver_elevation(
         elevation[touched],
         distance_km=dist[touched],
-        width_km=width[source[touched]],
+        width_km=receiver_width[touched],
         footprint_radius_km=footprint_r[touched],
         noise_fraction=shelf_noise[touched],
         sea_level_m=sea_level,
@@ -3810,7 +3835,7 @@ def _shelf_profile(
             deposited = _shelf_wedge_thickness(
                 platform_depth,
                 distance_km=dist[shelf_ids],
-                width_km=width[src],
+                width_km=receiver_width[shelf_ids],
                 source=src,
                 area_km2=area[shelf_ids],
                 supply_m3=supply_in[shelf_ids],
@@ -3829,24 +3854,23 @@ def _shelf_profile(
                     100.0 * placed / supplied,
                 )
 
-    coast_sources = np.unique(source[seeds])
+    coastal_widths = receiver_width[np.unique(source[seeds])]
+    positive_widths = coastal_widths[coastal_widths > 0]
     logger.info(
         "  Continental shelf: %d shelf + %d slope cells; %d of %d coast cells with a shelf "
         "(median width %.0f km), break=%.0f m",
         int(on_shelf.sum()),
         int((~on_shelf).sum()),
-        int((width[coast_sources] > 0).sum()),
-        coast_sources.size,
-        float(np.median(width[coast_sources][width[coast_sources] > 0]))
-        if (width[coast_sources] > 0).any()
-        else 0.0,
+        positive_widths.size,
+        coastal_widths.size,
+        float(np.median(positive_widths)) if positive_widths.size else 0.0,
         shelf_break,
     )
     return touched, z_new
 
 
 def _apply_coastal_plain(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     rng: np.random.Generator,
@@ -4001,7 +4025,7 @@ def _arc_candidate_order(
 
 
 def _apply_island_arcs(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     elevation: np.ndarray,
     config: TerrainPipelineConfig,
     *,

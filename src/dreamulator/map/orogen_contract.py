@@ -34,7 +34,7 @@ from dreamulator.map.subduction_polarity import SubductionPolarity, plate_pair, 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from dreamulator.map.models import CVTMesh, TectonicPlate
+    from dreamulator.map.models import SurfaceGrid, TectonicPlate
 
 # Contact cells slower than this are not treated as convergent (cm/yr; boundary
 # classifier threshold 0.5, numerical convention).
@@ -253,7 +253,7 @@ def _plate_velocity(plate: TectonicPlate, pos: np.ndarray, radius_cm: float) -> 
 
 
 def contact_polarity(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     radius_km: float,
     *,
@@ -316,7 +316,7 @@ def contact_polarity(
 
 
 def contract_contact_polarity(
-    mesh: CVTMesh, plates: list[TectonicPlate], contract: OrogenContract, radius_km: float
+    mesh: SurfaceGrid, plates: list[TectonicPlate], contract: OrogenContract, radius_km: float
 ) -> dict[int, tuple[str, str, str]]:
     """Use the frozen contract's sides, restoring older contracts from their inputs."""
     if contract.contact_polarities:
@@ -332,7 +332,7 @@ def contract_contact_polarity(
 
 
 def resolve_contract_polarities(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     contract: OrogenContract,
     radius_km: float,
@@ -382,7 +382,7 @@ def resolve_contract_polarities(
 
 
 def _contact_histories(
-    mesh: CVTMesh, ids: list[int], radius_km: float
+    mesh: SurfaceGrid, ids: list[int], radius_km: float
 ) -> dict[int, ContactConvergenceHistory]:
     """Replay the existing nearest evolution-cell transfer, including unmatched contacts."""
     cells = mesh.cells
@@ -411,7 +411,7 @@ def _contact_histories(
 
 
 def convergent_segments(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     radius_km: float,
     overrides: list[CollisionOverride] | None = None,
@@ -528,7 +528,7 @@ def _apply_override(ov: CollisionOverride, seg: OrogenSegment, warnings: list[st
 
 
 def escape_ratios(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     segments: list[OrogenSegment],
     radius_km: float,
@@ -619,7 +619,7 @@ def escape_ratios(
     return out
 
 
-def _geometry_signature(mesh: CVTMesh, *, legacy_round: bool = False) -> str:
+def _geometry_signature(mesh: SurfaceGrid, *, legacy_round: bool = False) -> str:
     """Identify ordered cells at the persisted mesh's coordinate precision."""
     import hashlib
 
@@ -639,7 +639,7 @@ def _geometry_signature(mesh: CVTMesh, *, legacy_round: bool = False) -> str:
     return digest.hexdigest()
 
 
-def _interface_geometry(mesh: CVTMesh, contract: OrogenContract) -> dict[str, Any]:
+def _interface_geometry(mesh: SurfaceGrid, contract: OrogenContract) -> dict[str, Any]:
     """Export each segment's full shared-cell interface, including zero-retained contacts."""
     vertices = np.asarray(mesh.vertices, dtype=float)
     interfaces = []
@@ -696,7 +696,7 @@ def save_orogen_contract(
     path: Path,
     contract: OrogenContract,
     *,
-    mesh: CVTMesh | None = None,
+    mesh: SurfaceGrid | None = None,
     radius_km: float | None = None,
 ) -> None:
     """Write summaries plus an exact, versioned contract for downstream terrain sources.
@@ -806,7 +806,7 @@ def save_orogen_contract(
     )
 
 
-def load_orogen_contract(path: Path, *, mesh: CVTMesh | None = None) -> OrogenContract:
+def load_orogen_contract(path: Path, *, mesh: SurfaceGrid | None = None) -> OrogenContract:
     """Restore exact contract quantities; optionally check their mesh-cell binding."""
     import json
 
@@ -868,7 +868,7 @@ def load_orogen_contract(path: Path, *, mesh: CVTMesh | None = None) -> OrogenCo
 
 
 def build_orogen_contract(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate],
     radius_km: float,
     overrides: list[CollisionOverride] | None = None,

@@ -9,9 +9,26 @@ import numpy as np
 from dreamulator.map.native_spline import NativeSpline, inherit_detail, parent_means
 
 if TYPE_CHECKING:
-    from collections.abc import Set
+    from collections.abc import Callable, Set
 
 NORMAL_PEAK = 0.75
+
+
+def corner_field(height: int, width: int, active: list[tuple[int, int]]) -> np.ndarray:
+    """Interpolate a tile's shared corner values at its actual pixel centres."""
+    if len(active) == 4:
+        return np.ones((height, width))
+
+    def smooth(count: int) -> np.ndarray:
+        phase = (np.arange(count) + 0.5) / count
+        return np.asarray(phase * phase * (3 - 2 * phase))
+
+    vertical = smooth(height)[:, None]
+    horizontal = smooth(width)[None, :]
+    field = np.zeros((height, width))
+    for down, across in active:
+        field += (vertical if down else 1 - vertical) * (horizontal if across else 1 - horizontal)
+    return field
 
 
 def adoption_field(
@@ -29,8 +46,6 @@ def adoption_field(
         raise ValueError("Expected positive tile and crop dimensions")
     corners = {(row + dy, col + dx) for row, col in core for dy in (0, 1) for dx in (0, 1)}
     tiles = {(row - dy, col - dx) for row, col in corners for dy in (0, 1) for dx in (0, 1)}
-    phase = (np.arange(tile_px) + 0.5) / tile_px
-    smooth = phase * phase * (3 - 2 * phase)
     field = np.zeros(shape)
     for row, col in tiles:
         top, left = origin[0] + row * tile_px, origin[1] + col * tile_px
@@ -43,10 +58,9 @@ def adoption_field(
         if len(active) == 4:
             part.fill(1)
             continue
-        vertical = smooth[north - top : south - top, None]
-        horizontal = smooth[None, west - left : east - left]
-        for dy, dx in active:
-            part += (vertical if dy else 1 - vertical) * (horizontal if dx else 1 - horizontal)
+        part[:] = corner_field(tile_px, tile_px, active)[
+            north - top : south - top, west - left : east - left
+        ]
     return field
 
 
@@ -56,6 +70,26 @@ def adopt_detail(
     candidate_m: np.ndarray,
     adoption: np.ndarray,
     weights: np.ndarray,
+) -> np.ndarray:
+    """Apply adoption on the native latitude grid, retaining its float32 contract."""
+    surface = blend_detail(
+        parent_m,
+        base_m,
+        candidate_m,
+        adoption,
+        weights.shape[1],
+        lambda values: parent_means(values, weights),
+    )
+    return np.asarray(surface, dtype="<f4")
+
+
+def blend_detail(
+    parent_m: np.ndarray,
+    base_m: np.ndarray,
+    candidate_m: np.ndarray,
+    adoption: np.ndarray,
+    factor: int,
+    means: Callable[[np.ndarray], np.ndarray],
 ) -> np.ndarray:
     """Blend two mean-preserving surfaces, correcting only partially adopted pixels.
 
@@ -67,17 +101,16 @@ def adopt_detail(
     if not ((adoption >= 0) & (adoption <= 1)).all():
         raise ValueError("Expected adoption in [0, 1]")
     freedom = adoption * (1 - adoption)
-    capacity = parent_means(freedom, weights)
+    capacity = means(freedom)
     if capacity.shape != parent_m.shape:
         raise ValueError("Adoption does not cover the parent grid")
     if not all(np.isfinite(grid).all() for grid in (parent_m, base_m, candidate_m)):
         raise ValueError("Expected finite terrain grids")
     blend = base_m + adoption * (candidate_m.astype(np.float64) - base_m)
-    deficit = parent_m - parent_means(blend, weights)
+    deficit = parent_m - means(blend)
     offsets = np.divide(deficit, capacity, out=np.zeros_like(deficit), where=capacity > 0)
-    factor = weights.shape[1]
     blend += freedom * offsets.repeat(factor, 0).repeat(factor, 1)
-    return np.asarray(np.where(adoption == 1, candidate_m, blend), dtype="<f4")
+    return np.where(adoption == 1, candidate_m, blend)
 
 
 def shortwave_candidate(

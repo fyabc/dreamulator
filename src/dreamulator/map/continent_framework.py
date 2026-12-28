@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 # Margin codes shared by consumers.
 MARGIN_NONE = 0
@@ -56,7 +56,7 @@ class ContinentFramework:
 
 
 def _bfs_distance(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     sources: np.ndarray,
     allowed: np.ndarray,
     step_km: float,
@@ -83,7 +83,7 @@ def _bfs_distance(
     return np.asarray(dist)
 
 
-def _components(mesh: CVTMesh, mask: np.ndarray) -> list[list[int]]:
+def _components(mesh: SurfaceGrid, mask: np.ndarray) -> list[list[int]]:
     """Connected components of *mask* (4-neighbour on the cell graph)."""
     from collections import deque
 
@@ -107,7 +107,7 @@ def _components(mesh: CVTMesh, mask: np.ndarray) -> list[list[int]]:
 
 
 def build_continent_framework(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     *,
     radius_km: float,
     active_margin_km: float = 300.0,

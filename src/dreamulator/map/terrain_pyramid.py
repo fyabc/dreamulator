@@ -16,18 +16,23 @@ import numpy as np
 
 from dreamulator.utils.resources import worker_budget
 
+from .cube_grid import DEFAULT_FACE_PIXELS, ROOT, CubeGrid, Tile
 from .layout import PlanetLayout
 from .published_terrain import pyramid_root
 from .region_inputs import file_sha256
-from .terrain_truth import TruthRaster, read_truth, truth_pixel_sha256
+from .terrain_truth import TruthRaster, read_cube_codes, read_truth, truth_pixel_sha256
 from .water_snapshot import SCHEMA
-from .world_hydrology import OCEAN, RIVER_Q_M3S, WorldWater, solve_world_water
+from .world_hydrology import OCEAN, RIVER_AREA_KM2, RIVER_Q_M3S, WorldWater, solve_world_water
 from .world_runoff import ClimateRunoff
 
 WORLD_SCHEMA = "terrain-pyramid-root-v1"
+CUBE_SCHEMA = "terrain-pyramid-cube-v1"
+CUBE_ROUTING = "eac-d8-v2"
 ROUTING = "spherical-two-ring-v1"
 TILE_PX = 256
-_FIELDS = tuple(field.name for field in fields(WorldWater) if field.name != "budget")
+_FIELDS = tuple(
+    field.name for field in fields(WorldWater) if field.name not in {"budget", "catchment_km2"}
+)
 _INPUTS = (
     "truth_json",
     "mesh_combined",
@@ -60,6 +65,34 @@ def _tile_index(truth: TruthRaster, water: WorldWater) -> dict[str, str]:
     return result
 
 
+def tile_key(tile: Tile) -> str:
+    return f"{tile.depth}/{tile.x}/{tile.y}"
+
+
+def _cube_index(grid: CubeGrid, ground: np.ndarray, water: WorldWater) -> dict[str, str]:
+    if water.catchment_km2 is None:
+        raise ValueError("Missing contributing areas for cube drainage")
+    channels = (
+        ground,
+        water.bodies,
+        water.receiver,
+        water.discharge_m3s,
+        water.active_months,
+        water.catchment_km2,
+    )
+    size = grid.level(1).size
+    if any(channel.shape != (6, size, size) for channel in channels):
+        raise ValueError("Inconsistent cube root shapes")
+    result = {}
+    for tile in grid.children(ROOT):
+        face, left, top, right, bottom = grid.bounds(tile)
+        digest = hashlib.sha256()
+        for channel in channels:
+            digest.update(channel[face, top:bottom, left:right].tobytes())
+        result[tile_key(tile)] = digest.hexdigest()
+    return result
+
+
 def _sources(planet: Path) -> dict[str, str]:
     """Hash metadata by content. The separate pixel digest identifies the decoded TIFF."""
     layout = PlanetLayout.for_planet(planet)
@@ -71,7 +104,13 @@ def _sources(planet: Path) -> dict[str, str]:
                 continue
             raise FileNotFoundError(f"Missing {key}; build geology and monthly climate first")
         if key.endswith("_json"):
-            result[key] = hashlib.sha256(_encode(json.loads(path.read_bytes()))).hexdigest()
+            meta = json.loads(path.read_bytes())
+            result[key] = hashlib.sha256(_encode(meta)).hexdigest()
+            if key == "truth_json" and "cube" in meta:
+                cube_path = layout.read_path("truth_cube")
+                if cube_path is None:
+                    raise ValueError("Missing native cube terrain; rebuild geology")
+                result["truth_cube"] = file_sha256(cube_path)
         else:
             result[key] = file_sha256(path)
     return result
@@ -107,15 +146,27 @@ def _links(water: WorldWater) -> np.ndarray:
     return np.column_stack((targets, sources))[np.argsort(targets, kind="stable")]
 
 
-def build_world_hydrology(planet: Path) -> str:
+def build_world_hydrology(
+    planet: Path, *, cube_size: int | None = None, activate: bool = True
+) -> str:
     """Publish nothing until all outputs and the original inputs have been checked."""
     inputs = _sources(planet)
     truth = _checked_truth(planet)
+    native = truth.meta.get("cube")
+    if native is not None:
+        if cube_size is not None and cube_size != native["face_pixels"]:
+            raise ValueError("Native cube terrain cannot be resized during hydrology registration")
+        cube_size = int(native["face_pixels"])
     if truth.width != 2 * truth.height:
         raise ValueError("Expected a registered 2:1 terrain truth")
     if truth.width > 8192 or truth.meta["projection"] != "equirectangular":
         raise ValueError("Whole-world hydrology supports equirectangular truth up to 8192 pixels")
-    worker_budget(128 * truth.values.size + 2**30, cap=1, memory_fraction=0.5)
+    if cube_size is not None and not 2 <= cube_size <= DEFAULT_FACE_PIXELS:
+        raise ValueError("Unsupported cube face size")
+    memory = 128 * truth.values.size
+    if cube_size is not None:
+        memory = max(memory, 192 * 6 * cube_size**2)
+    worker_budget(memory + 2**30, cap=1, memory_fraction=0.5)
     meta_path = PlanetLayout.for_planet(planet).read_path("climate_metadata_json")
     if meta_path is None:
         raise FileNotFoundError("Missing climate metadata")
@@ -125,7 +176,42 @@ def build_world_hydrology(planet: Path) -> str:
     radius = float(truth.meta["radius_km"])
     sea = float(truth.meta["sea_level_m"])
     climate = ClimateRunoff.read(planet)
-    water = solve_world_water(truth.metres(), radius, sea, climate)
+    extra = {}
+    layout: dict[str, Any]
+    if cube_size is None:
+        water = solve_world_water(truth.metres(), radius, sea, climate)
+        layout = {
+            "schema": WORLD_SCHEMA,
+            "routing": ROUTING,
+            "width": truth.width,
+            "height": truth.height,
+            "tile_px": TILE_PX,
+            "tiles": _tile_index(truth, water),
+        }
+    else:
+        from .cube_hydrology import solve_cube_water
+        from .cube_remap import remap_truth
+
+        grid = CubeGrid.plan(radius, cube_size)
+        if native is None:
+            ground = remap_truth(truth, cube_size)
+        else:
+            ground = truth.metres(read_cube_codes(planet, truth.meta)).astype("<f4")
+        water, _, months = solve_cube_water(ground, radius, climate, sea)
+        assert water.catchment_km2 is not None
+        extra["catchment_km2"] = water.catchment_km2
+        extra["elevation_m"] = ground
+        layout = {
+            "schema": CUBE_SCHEMA,
+            "routing": CUBE_ROUTING,
+            "river_area_km2": RIVER_AREA_KM2,
+            "projection": "eac-v1",
+            "registration": "native-eac-v1" if native else "spherical-overlap-v1",
+            "grid_id": grid.grid_id,
+            "face_pixels": cube_size,
+            "tiles": _cube_index(grid, ground, water),
+            "monthly_routing": months,
+        }
     links = _links(water)
     root = pyramid_root(planet)
     root.mkdir(parents=True, exist_ok=True)
@@ -133,22 +219,18 @@ def build_world_hydrology(planet: Path) -> str:
         staging = Path(temporary) / "product"
         staging.mkdir()
         hashes = {}
-        for name in (*_FIELDS, "links"):
+        channels = {name: getattr(water, name) for name in _FIELDS}
+        for name, values in {**channels, "links": links, **extra}.items():
             target = staging / f"{name}.npy"
-            np.save(target, links if name == "links" else getattr(water, name), allow_pickle=False)
+            np.save(target, values, allow_pickle=False)
             hashes[name] = file_sha256(target)
         manifest = {
-            "schema": WORLD_SCHEMA,
-            "routing": ROUTING,
+            **layout,
             "planet": truth.meta["planet_id"],
             "inputs": inputs,
-            "pixels_sha256": truth.meta["sha256"],
+            "pixels_sha256": (native or truth.meta)["sha256"],
             "radius_km": radius,
             "sea_level_m": sea,
-            "width": truth.width,
-            "height": truth.height,
-            "tile_px": TILE_PX,
-            "tiles": _tile_index(truth, water),
             "channel_q_m3s": RIVER_Q_M3S["truth"],
             "river_q_m3s": RIVER_Q_M3S,
             "budget": water.budget,
@@ -163,9 +245,10 @@ def build_world_hydrology(planet: Path) -> str:
         if not (root / revision).exists():
             staging.rename(root / revision)
         TerrainPyramid(planet, revision)
-        pointer = Path(temporary) / "current"
-        pointer.write_text(revision, encoding="utf-8")
-        pointer.replace(root / "current")
+        if activate:
+            pointer = Path(temporary) / "current"
+            pointer.write_text(revision, encoding="utf-8")
+            pointer.replace(root / "current")
     return revision
 
 
@@ -198,7 +281,14 @@ class TerrainPyramid:
             directory / "manifest.json",
             *(directory / f"{key}.npy" for key in (*_FIELDS, "links")),
         ]
-        paths.extend(path for key in (*_INPUTS, "truth_tif") if (path := layout.read_path(key)))
+        paths.extend(
+            path for key in (*_INPUTS, "truth_tif", "truth_cube") if (path := layout.read_path(key))
+        )
+        if (directory / "elevation_m.npy").exists():
+            paths.append(directory / "elevation_m.npy")
+            if not (directory / "catchment_km2.npy").is_file():
+                raise ValueError("Missing cube catchments; run region hydrology-build")
+            paths.append(directory / "catchment_km2.npy")
         stamps = []
         for path in paths:
             info = path.stat()
@@ -221,29 +311,72 @@ class TerrainPyramid:
             raise ValueError("Corrupt hydrology manifest")
         self.revision = revision
         self.meta = json.loads(payload)
+        cube = self.meta["schema"] == CUBE_SCHEMA
         if (
-            self.meta["schema"] != WORLD_SCHEMA
-            or self.meta.get("routing") != ROUTING
+            self.meta["schema"] not in {WORLD_SCHEMA, CUBE_SCHEMA}
+            or self.meta.get("routing") != (CUBE_ROUTING if cube else ROUTING)
+            or (
+                cube
+                and (
+                    self.meta.get("river_area_km2") != RIVER_AREA_KM2
+                    or self.meta.get("river_q_m3s") != RIVER_Q_M3S
+                )
+            )
             or self.meta["inputs"] != _sources(planet)
         ):
             raise ValueError("Stale hydrology: rebuild for the current terrain and climate")
         truth = _checked_truth(planet)
-        if truth.meta["sha256"] != self.meta["pixels_sha256"]:
+        native = truth.meta.get("cube")
+        if native is not None and (
+            not cube
+            or self.meta.get("registration") != "native-eac-v1"
+            or self.meta["face_pixels"] != native["face_pixels"]
+        ):
+            raise ValueError("The root does not match the native cube grid")
+        if (native or truth.meta)["sha256"] != self.meta["pixels_sha256"]:
             raise ValueError("The elevation does not match this water revision")
-        self.truth = truth
+        self._truth = None if cube else truth
+        self.terrain_seed = int(
+            (truth.meta.get("provisional") or {}).get(
+                "seed", int(self.meta["pixels_sha256"][:16], 16)
+            )
+        )
+        self.grid: CubeGrid | None = None
+        self.elevation_m: np.ndarray | None = None
         arrays = {}
-        for name in (*_FIELDS, "links"):
+        names = (*_FIELDS, "links", "elevation_m", "catchment_km2") if cube else (*_FIELDS, "links")
+        for name in names:
             path = directory / f"{name}.npy"
             if file_sha256(path) != self.meta["files"][name]:
                 raise ValueError(f"Corrupt hydrology data: {name}")
             arrays[name] = np.load(path, mmap_mode="r", allow_pickle=False)
         self.links = arrays.pop("links")
+        if cube:
+            self.elevation_m = arrays.pop("elevation_m")
+            self.grid = CubeGrid.plan(self.meta["radius_km"], self.meta["face_pixels"])
+            if self.meta["grid_id"] != self.grid.grid_id or self.meta["projection"] != "eac-v1":
+                raise ValueError("Incompatible cube grid")
         self.water = WorldWater(**arrays, budget=self.meta["budget"])
-        if self.meta["tile_px"] != TILE_PX or self.meta["tiles"] != _tile_index(truth, self.water):
+        if self.grid is not None and self.elevation_m is not None:
+            tiles = _cube_index(self.grid, self.elevation_m, self.water)
+        else:
+            if self.meta["tile_px"] != TILE_PX:
+                raise ValueError("Corrupt terrain and water tile size")
+            tiles = _tile_index(truth, self.water)
+        if self.meta["tiles"] != tiles:
             raise ValueError("Corrupt terrain and water tile index")
-        self.step = 360 / self.truth.width
         self.directory = directory
         self.planet = planet
+
+    @property
+    def truth(self) -> TruthRaster:
+        if self._truth is None:
+            raise ValueError("This operation requires a longitude-latitude root, not cube tiles")
+        return self._truth
+
+    @property
+    def step(self) -> float:
+        return 360 / self.truth.width
 
     def review_inland(
         self,
@@ -416,6 +549,13 @@ class TerrainPyramid:
     ) -> dict[str, Any]:
         """Cover the display rectangle's circumcircle plus an interpolation and river halo."""
         height = span_km if span_km_y is None else span_km_y
+        if self.grid is not None:
+            from .cube_view import cube_window
+
+            if review is not None:
+                raise ValueError("Longitude-latitude reviews cannot be used with cube roots")
+            view = {"lat": lat, "lon": lon, "span_km": span_km, "span_km_y": height}
+            return cube_window(self, view, tier, pair, allow_fallback)
         if not (
             -90 < lat < 90
             and -180 <= lon <= 180

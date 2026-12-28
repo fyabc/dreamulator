@@ -61,6 +61,11 @@ class Terrain720m(StrEnum):
 DEFAULT_TERRAIN_720M = Terrain720m.VALLEYS
 
 
+class WaterMode(StrEnum):
+    STRICT = "strict"
+    DISPLAY = "display"
+
+
 class FineTerrain(StrEnum):
     SPLINE = "spline"
     TD = "td"
@@ -689,19 +694,13 @@ class TectonicPlate(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class CVTMesh(BaseModel):
-    """Spherical CVT mesh — primary data structure for the terrain pipeline.
-
-    Contains all cell data, adjacency information, SphericalVoronoi vertices,
-    and region-to-vertex mappings for polygon rendering.
-    """
+class SurfaceGrid(BaseModel):
+    """Spherical solver cells, their physical areas and shared polygon vertices."""
 
     model_config = {"arbitrary_types_allowed": True}
 
     seed: int = Field(description="RNG seed used for generation")
     num_cells: int = Field(gt=0, description="Number of cells in the mesh")
-    jitter_sigma: float = Field(default=0.3, description="Jitter applied to initial lattice")
-    lloyd_iterations: int = Field(default=8, description="Number of Lloyd relaxation iterations")
 
     cells: list[VoronoiCell] = Field(
         default_factory=list,
@@ -757,6 +756,19 @@ class CVTMesh(BaseModel):
 
             self._lat = np.array([c.lat for c in self.cells], dtype=np.float64)
         return self._lat
+
+
+class CVTMesh(SurfaceGrid):
+    """Centroidal Voronoi grid for downstream simulation and map exchange."""
+
+    jitter_sigma: float = Field(default=0.3, description="Jitter applied to initial lattice")
+    lloyd_iterations: int = Field(default=8, description="Number of Lloyd relaxation iterations")
+
+
+class CubeWorkGrid(SurfaceGrid):
+    """Geological solver sites in native face, row and column order."""
+
+    face_size: int = Field(ge=2)
 
 
 # ---------------------------------------------------------------------------

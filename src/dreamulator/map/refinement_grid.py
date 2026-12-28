@@ -369,10 +369,6 @@ def _chart_channels(
     """Conditioning channels of one coarse-cell rectangle of a chart."""
     rr, cc = np.mgrid[r0:r1, c0:c1]
     lat, lon = spec.cell_to_latlon(rr, cc)
-    ty = (90.0 - lat) / 180.0 * th - 0.5
-    tx = (np.mod(lon + 180.0, 360.0) / 360.0) * tw - 0.5
-    chart_elev = _sample_bilinear(elev_m, ty, tx, wrap_x=True)
-
     lat_r = np.radians(lat)
     lon_r = np.radians(lon)
     q_xyz = np.column_stack(
@@ -382,6 +378,16 @@ def _chart_channels(
             (np.cos(lat_r) * np.sin(lon_r)).ravel(),
         )
     )
+    if elev_m.ndim == 3:
+        from .cube_grid import from_engine_xyz, interpolate, inverse
+
+        faces, coordinates = inverse(from_engine_xyz(q_xyz))
+        height = interpolate(faces, coordinates, th, lambda ids: elev_m.ravel()[ids])
+        chart_elev = height.reshape(lat.shape).astype(np.float32)
+    else:
+        ty = (90.0 - lat) / 180.0 * th - 0.5
+        tx = (np.mod(lon + 180.0, 360.0) / 360.0) * tw - 0.5
+        chart_elev = _sample_bilinear(elev_m, ty, tx, wrap_x=True)
     _, idx = tree.query(q_xyz, workers=1)
     shape = (r1 - r0, c1 - c0)
     c_tmean = t_mean[idx].reshape(shape)

@@ -6,6 +6,31 @@ import type { TerrainWaterQuery } from './terrainWater'
 describe('published terrain and water snapshots', () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
+  it.each(['true', 'false'])('reads a cube seam without truncating addresses in static mode %s', async mode => {
+    vi.stubEnv('VITE_STATIC_MODE', mode)
+    const parent = 'a'.repeat(64)
+    const pair = 'b'.repeat(64)
+    const snapshot = {
+      schema: 'terrain-water-cube-v1', planet: 'gaia', state: 'accepted', parent, pair,
+      tier: '30m', grid: { projection: 'eac-v1', face_pixels: 345600 },
+      tiles: { '4/0/1100': pair, '4/8319/1100': pair },
+      pixels: [63208857600, 421527283199], receiver_pixel: [421527283199, -1],
+      water: [null, null], discharge_m3s: [0, 0], elevation_m: [500, 490],
+    }
+    let payload = new Blob([JSON.stringify(snapshot)])
+    vi.stubGlobal('fetch', async () => new Response(payload))
+    const read = async () => api.getTerrainWaterWindow('demo', 'gaia', parent, await sha256(payload), null, pair)
+    expect(await read()).toEqual(snapshot)
+    const display = { ...snapshot, state: 'display', water_mode: 'display', strict_verified: false }
+    payload = new Blob([JSON.stringify(display)])
+    expect(await read()).toEqual(display)
+    await expect(api.getTerrainWaterWindow('demo', 'gaia', parent, await sha256(payload), null, pair, false, true)).rejects.toThrow('strict_required')
+    payload = new Blob([JSON.stringify({ ...display, state: 'accepted' })])
+    await expect(read()).rejects.toThrow('corrupt')
+    payload = new Blob([JSON.stringify({ ...snapshot, tiles: { '4/0/1100': parent } })])
+    await expect(read()).rejects.toThrow('corrupt')
+  })
+
   it.each(['true', 'false'])('checks both fine tiles against a pinned pair in static mode %s', async mode => {
     vi.stubEnv('VITE_STATIC_MODE', mode)
     const parent = 'a'.repeat(64)

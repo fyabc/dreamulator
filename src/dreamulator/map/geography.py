@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .pipeline_types import TerrainPipelineConfig
 
 logger = logging.getLogger(__name__)
@@ -394,7 +394,7 @@ def _feature_contribution(
 
 
 def build_land_bias_field(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     spec: GeographySpec,
     *,
     raster_bias: np.ndarray | None = None,
@@ -480,7 +480,7 @@ def load_geography_raster(path: Path | None) -> np.ndarray | None:
     return np.asarray(2.0 * result.elevation - 1.0)
 
 
-def sample_raster_at_cells(mesh: CVTMesh, raster: np.ndarray) -> np.ndarray:
+def sample_raster_at_cells(mesh: SurfaceGrid, raster: np.ndarray) -> np.ndarray:
     """Nearest-pixel sampling of a (H, W) equirectangular raster at cells."""
     from .elevation_codec import lon_lat_to_pixel
 
@@ -493,7 +493,7 @@ def sample_raster_at_cells(mesh: CVTMesh, raster: np.ndarray) -> np.ndarray:
 
 
 def build_elevation_pins(
-    mesh: CVTMesh, spec: GeographySpec, *, crosses_sea_level: bool | None = None
+    mesh: SurfaceGrid, spec: GeographySpec, *, crosses_sea_level: bool | None = None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
     """Kernel-weighted elevation pins for features with ``elevation_target_m``.
 
@@ -609,7 +609,7 @@ def plate_geography_at_xyz(
 
 
 def compute_geography_land_mask(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     anchor_weight: float | None = None,
@@ -665,7 +665,7 @@ def compute_geography_land_mask(
 _SPECK_MAX_CELLS = 20
 
 
-def _fill_oceanic_specks(mesh: CVTMesh, mask: np.ndarray, authored: np.ndarray) -> int:
+def _fill_oceanic_specks(mesh: SurfaceGrid, mask: np.ndarray, authored: np.ndarray) -> int:
     """Turn oceanic specks inside continents into continental crust (``mask`` in place).
 
     The partition takes the top cells of a noisy score, so the noise leaves specks of
@@ -705,7 +705,7 @@ def _fill_oceanic_specks(mesh: CVTMesh, mask: np.ndarray, authored: np.ndarray) 
 
 
 def build_geography_coast_cost(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,
@@ -754,7 +754,7 @@ def build_geography_coast_cost(
 
 
 def apply_geography_crust(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     *,
     anchor_weight: float | None = None,

@@ -16,8 +16,15 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 SOURCE_LIMIT = 0.005
+SMALL_RIVER_LIMIT = 0.10
 TRACE_BITS = np.iinfo(np.int64).bits - 1
 MouthGauges = Mapping[int, int | tuple[int, ...]]
+
+
+def discharge_allowance_m3s(reference_m3s: float, limit: float = SOURCE_LIMIT) -> float:
+    """Allow a bounded absolute difference for small rivers, never for source budgets."""
+    per_step = SMALL_RIVER_LIMIT * min(reference_m3s, CHANNEL_Q_M3S)
+    return max(limit * reference_m3s, per_step * (limit / SOURCE_LIMIT))
 
 
 @dataclass(frozen=True)

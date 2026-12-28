@@ -3,7 +3,7 @@ import { isStaticMode } from './mode'
 import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { MapResultMetadata } from './resultContract'
 import { staticApi } from './staticClient'
-import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite } from './terrainWater'
+import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
 import { readTerrainPreview } from './terrainPreview'
 import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
@@ -674,10 +674,10 @@ const readApi = {
     return readTerrainWaterIndex(readApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
   },
 
-  getTerrainWaterWindow: (world: string, planet: string, parent: string, digest: string, branch?: string | null, pair?: string, allowFallback = false) => {
-    if (isStaticMode()) return staticApi.getTerrainWaterWindow(world, planet, parent, digest, branch, pair, allowFallback)
+  getTerrainWaterWindow: (world: string, planet: string, parent: string, digest: string, branch?: string | null, pair?: string, allowFallback = false, requireStrict = false): Promise<TerrainWaterSnapshot | null> => {
+    if (isStaticMode()) return staticApi.getTerrainWaterWindow(world, planet, parent, digest, branch, pair, allowFallback, requireStrict)
     const url = readApi.nativeTerrainUrl(world, planet, `windows/${digest}.json`, branch)
-    return readTerrainWaterWindow(url, planet, parent, digest, pair, allowFallback)
+    return readTerrainWaterWindow(url, planet, parent, digest, pair, allowFallback, requireStrict)
   },
 
   queryTerrainWaterSite: (world: string, planet: string, query: TerrainWaterQuery, branch?: string | null) => {
